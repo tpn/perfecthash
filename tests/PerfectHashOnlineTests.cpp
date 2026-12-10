@@ -5626,4 +5626,107 @@ TEST_F(PerfectHashOnlineTests, KeysLoadLinearFlagTracksContiguousRange) {
   fs::remove(temp_keys_path, ec);
 }
 
+#ifdef PH_USE_CUDA
+TEST_F(PerfectHashOnlineTests, CudaChm02ParallelPeelingAndAssignBijection) {
+  // Verify Chm02 CUDA parallel peeling + reverse assignment across:
+  //   1. Sparse 16-bit graph (64 keys -> heavy K_2 isolated-edge components)
+  //   2. Medium 32-bit graph (33,000 keys -> > 65,536 vertices)
+  //   3. SkipMemoryCoverageInFirstGraphWinsMode both OFF and ON
+  //   4. Both cooperative-grid and multi-launch fallback modes
+  const char *prev_env = std::getenv("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK");
+  const std::string saved_env = prev_env ? prev_env : "";
+  const bool had_env = (prev_env != nullptr);
+  auto set_fallback_env = [](const char *val) {
+#ifdef PH_WINDOWS
+    _putenv_s("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK", val ? val : "");
+#else
+    if (val) {
+      setenv("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK", val, 1);
+    } else {
+      unsetenv("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK");
+    }
+#endif
+  };
+  struct EnvGuard {
+    bool had;
+    std::string saved;
+    decltype(set_fallback_env) setter;
+    ~EnvGuard() { setter(had ? saved.c_str() : nullptr); }
+  } env_guard{had_env, saved_env, set_fallback_env};
+
+  for (bool force_fallback : {false, true}) {
+    set_fallback_env(force_fallback ? "1" : "0");
+    for (size_t key_count : {static_cast<size_t>(64), static_cast<size_t>(33000)}) {
+      std::vector<ULONG> keys;
+      keys.reserve(key_count);
+      for (uint32_t i = 1; keys.size() < key_count; ++i) {
+        uint32_t k = (i * 2654435761u) ^ 0x13579BDFu;
+        if (k != 0u && k != 0xFFFFFFFFu) {
+          keys.push_back(k);
+        }
+      }
+      std::sort(keys.begin(), keys.end());
+
+      for (BOOLEAN skip_cov : {FALSE, TRUE}) {
+        PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
+        load_flags.KeysAreSorted = TRUE;
+
+        PERFECT_HASH_TABLE_CREATE_FLAGS flags = {0};
+        flags.NoFileIo = TRUE;
+        flags.Quiet = TRUE;
+        flags.SkipMemoryCoverageInFirstGraphWinsMode = skip_cov;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETER params[2] = {};
+        params[0].Id = TableCreateParameterCuConcurrencyId;
+        params[0].AsULong = 1;
+        params[1].Id = TableCreateParameterRngId;
+        params[1].AsRngId = PerfectHashRngPhilox43210Id;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETERS create_params = {};
+        create_params.SizeOfStruct = sizeof(create_params);
+        create_params.NumberOfElements = 2;
+        create_params.Params = params;
+
+        PPERFECT_HASH_TABLE table = nullptr;
+        HRESULT hr = PhOnlineCreateRawTableWithConcurrency(
+            online_,
+            PerfectHashChm02AlgorithmId,
+            PerfectHashHashMulshrolate3RXFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            keys.size(),
+            keys.data(),
+            &load_flags,
+            &flags,
+            &create_params,
+            1,
+            reinterpret_cast<void **>(&table));
+        if (hr == PH_E_NVCUDA_DLL_LOAD_LIBRARY_FAILED ||
+            hr == PH_E_CURAND_DLL_LOAD_LIBRARY_FAILED ||
+            hr == PH_E_PERFECT_HASH_CUDA_DLL_LOAD_LIBRARY_FAILED ||
+            hr == PH_E_CUDA_DRIVER_API_CALL_FAILED) {
+          GTEST_SKIP() << "CUDA runtime/device unavailable on host (hr=0x"
+                       << std::hex << static_cast<uint32_t>(hr) << ")";
+        }
+        ASSERT_EQ(hr, S_OK) << "key_count=" << key_count
+                            << " skip_cov=" << static_cast<int>(skip_cov)
+                            << " force_fallback=" << force_fallback;
+        ASSERT_NE(table, nullptr);
+        auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
+
+        std::vector<uint8_t> seen(keys.size(), 0);
+        for (size_t i = 0; i < keys.size(); ++i) {
+          ULONG idx = 0xFFFFFFFFu;
+          ASSERT_GE(shim->Vtbl->Index(table, keys[i], &idx), 0);
+          ASSERT_LT(idx, keys.size());
+          EXPECT_EQ(seen[idx], 0u) << "Duplicate index " << idx;
+          seen[idx] = 1u;
+        }
+        shim->Vtbl->Release(table);
+      }
+    }
+  }
+}
+#endif
+
 } // namespace
