@@ -1,6 +1,6 @@
 /*++
 
-Copyright (c) 2018-2023 Trent Nelson <trent@trent.me>
+Copyright (c) 2018-2026 Trent Nelson <trent@trent.me>
 
 Module Name:
 
@@ -10,10 +10,18 @@ Abstract:
 
     This module is our third implementation of the graph module for the perfect
     hash library.  It is derived from improvements made to NetBSD's nbperf
-    module in late 2020/early 2021.
+    module in late 2020/early 2021, overhauled in 2026 with:
 
-    I've included the copyright from NetBSD nbperf's nbperf-chm.c* for this
-    reason; thanks Joerg Sonnenberger <joerg at bec dot de>!
+      - Packed 32-bit (Degree8 << 24) | XorEdge24 vertex representation for
+        graphs with < 2^24 keys (halving Vertices3 footprint for L1/L2 cache
+        residency).
+      - Single-pass register-carried chain-following O(V + E) degree-1 peeling
+        with branchless XOR neighbor resolution (eliminating multi-pass queue
+        rescans and redundant endpoint loads).
+      - Companion PeeledVertices recording during peeling for branchless,
+        VisitedVerticesBitmap-free reverse assignment in GraphAssign3/16.
+      - Dirty-tracking integration and O(k) early-collision touched-vertex
+        cleanup to eliminate full-buffer GraphReset zeroing on failed attempts.
 
     [*]: https://github.com/tpn/nbperf/blob/master/v2/nbperf-chm.c
 
@@ -56,19 +64,60 @@ Abstract:
 #include "GraphImpl3.h"
 #include "PerfectHashEventsPrivate.h"
 
-//
-// Define helper macros.
-//
+#define PH_PACKED_DEGREE_ONE      0x01000000u
+#define PH_PACKED_DEGREE_MAX_MASK 0xFF000000u
+#define PH_PACKED_EDGE_MASK       0x00FFFFFFu
 
-#define EMPTY ((VERTEX)-1)
-#define IsEmpty(Value) ((ULONG)Value == EMPTY)
+#if defined(__GNUC__) || defined(__clang__)
+#define PH_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define PH_UNLIKELY(x) (x)
+#endif
 
-//
-// When a solution has been found and the assignment step begins, the initial
-// value assigned to a vertex is govered by the following macro.
-//
+FORCEINLINE
+VOID
+GraphRecordHighestDeletedEdges(
+    _In_ PGRAPH Graph,
+    _In_ ULONG NumberOfEdgesDeleted
+    )
+{
+    ULONG HighestDeletedEdges;
+    PPERFECT_HASH_CONTEXT Context;
 
-#define INITIAL_ASSIGNMENT_VALUE 0
+    Context = Graph->Info->Context;
+
+    if (NumberOfEdgesDeleted > Context->HighestDeletedEdgesCount) {
+        while (TRUE) {
+            HighestDeletedEdges = Context->HighestDeletedEdgesCount;
+            if (NumberOfEdgesDeleted <= HighestDeletedEdges) {
+                break;
+            }
+            InterlockedCompareExchange(
+                (PLONG)&Context->HighestDeletedEdgesCount,
+                (LONG)NumberOfEdgesDeleted,
+                (LONG)HighestDeletedEdges
+            );
+        }
+    }
+}
+
+FORCEINLINE
+VOID
+GraphPromotePackedVertices3(
+    _Inout_ PGRAPH Graph
+    )
+{
+    LONGLONG Index;
+    PULONG Packed = Graph->PackedVertices3;
+    PVERTEX3 Unpacked = Graph->Vertices3;
+
+    for (Index = (LONGLONG)Graph->NumberOfVertices - 1; Index >= 0; --Index) {
+        ULONG Word = Packed[Index];
+        Unpacked[Index].Degree = Word >> 24;
+        Unpacked[Index].Edges = Word & PH_PACKED_EDGE_MASK;
+    }
+    Graph->Flags.AttemptPromotedVertices3 = TRUE;
+}
 
 GRAPH_ADD_EDGE GraphAddEdge3;
 
@@ -80,62 +129,32 @@ GraphAddEdge3(
     VERTEX Vertex1Index,
     VERTEX Vertex2Index
     )
-/*++
-
-Routine Description:
-
-    This routine adds an edge to the hypergraph for two vertices.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the edge is to be added.
-
-    Edge - Supplies the edge to add to the graph.
-
-    Vertex1 - Supplies the first vertex.
-
-    Vertex2 - Supplies the second vertex.
-
-Return Value:
-
-    None.
-
---*/
 {
-    PVERTEX3 Vertex1;
-    PVERTEX3 Vertex2;
+    if (Graph->Flags.UsingPackedVertices3 != FALSE &&
+        Graph->Flags.AttemptPromotedVertices3 == FALSE) {
+        PULONG PackedVertices = Graph->PackedVertices3;
+        ULONG P1 = PackedVertices[Vertex1Index];
+        ULONG P2 = PackedVertices[Vertex2Index];
+        if (PH_UNLIKELY(P1 >= PH_PACKED_DEGREE_MAX_MASK ||
+                        P2 >= PH_PACKED_DEGREE_MAX_MASK)) {
+            GraphPromotePackedVertices3(Graph);
+        } else {
+            PackedVertices[Vertex1Index] = (P1 ^ Edge) + PH_PACKED_DEGREE_ONE;
+            PackedVertices[Vertex2Index] = (P2 ^ Edge) + PH_PACKED_DEGREE_ONE;
+            return;
+        }
+    }
 
-#ifdef _DEBUG
-    //
-    // Invariant checks:
-    //
-    //      - Vertex1Index should be less than the number of vertices.
-    //      - Vertex2Index should be less than the number of vertices.
-    //      - Edge should be less than the number of edges.
-    //      - The graph must not have started deletions.
-    //
+    {
+        PVERTEX3 Vertex1 = &Graph->Vertices3[Vertex1Index];
+        PVERTEX3 Vertex2 = &Graph->Vertices3[Vertex2Index];
 
-    ASSERT(Vertex1Index < Graph->NumberOfVertices);
-    ASSERT(Vertex2Index < Graph->NumberOfVertices);
-    ASSERT(Edge < Graph->NumberOfEdges);
-    ASSERT(!Graph->Flags.Shrinking);
-#endif
+        Vertex1->Edges ^= Edge;
+        ++Vertex1->Degree;
 
-    //
-    // Insert the first edge.
-    //
-
-    Vertex1 = &Graph->Vertices3[Vertex1Index];
-    Vertex1->Edges ^= Edge;
-    ++Vertex1->Degree;
-
-    //
-    // Insert the second edge.
-    //
-
-    Vertex2 = &Graph->Vertices3[Vertex2Index];
-    Vertex2->Edges ^= Edge;
-    ++Vertex2->Degree;
+        Vertex2->Edges ^= Edge;
+        ++Vertex2->Degree;
+    }
 }
 
 GRAPH_ADD_EDGE16 GraphAddEdge16;
@@ -148,70 +167,18 @@ GraphAddEdge16(
     VERTEX16 Vertex1Index,
     VERTEX16 Vertex2Index
     )
-/*++
-
-Routine Description:
-
-    This routine adds an edge to the hypergraph for two vertices.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the edge is to be added.
-
-    Edge - Supplies the edge to add to the graph.
-
-    Vertex1 - Supplies the first vertex.
-
-    Vertex2 - Supplies the second vertex.
-
-Return Value:
-
-    None.
-
---*/
 {
     PVERTEX163 Vertex1;
     PVERTEX163 Vertex2;
 
-#ifdef _DEBUG
-    //
-    // Invariant checks:
-    //
-    //      - Vertex1Index should be less than the number of vertices.
-    //      - Vertex2Index should be less than the number of vertices.
-    //      - Edge should be less than the number of edges.
-    //      - The graph must not have started deletions.
-    //
-
-    ASSERT(Vertex1Index < Graph->NumberOfVertices);
-    ASSERT(Vertex2Index < Graph->NumberOfVertices);
-    ASSERT(Edge < Graph->NumberOfEdges);
-    ASSERT(!Graph->Flags.Shrinking);
-#endif
-
-    //
-    // Insert the first edge.
-    //
-
     Vertex1 = &Graph->Vertices163[Vertex1Index];
     Vertex1->Edges ^= Edge;
-#ifdef _DEBUG
-    ASSERT(Vertex1->Degree <= (0x00007fff - 1));
-#endif
     ++Vertex1->Degree;
-
-    //
-    // Insert the second edge.
-    //
 
     Vertex2 = &Graph->Vertices163[Vertex2Index];
     Vertex2->Edges ^= Edge;
-#ifdef _DEBUG
-    ASSERT(Vertex2->Degree <= (0x00007fff - 1));
-#endif
     ++Vertex2->Degree;
 }
-
 
 GRAPH_ADD_KEYS GraphAddKeys3;
 
@@ -222,30 +189,6 @@ GraphAddKeys3(
     ULONG NumberOfKeys,
     PKEY Keys
     )
-/*++
-
-Routine Description:
-
-    Add all keys to the hypergraph using the unique seeds to hash each key into
-    two vertex values, connected by a "hyper-edge".  This implementation uses
-    the newer "Ex" version of the seeded hash routines.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the keys will be added.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
---*/
 {
     KEY Key = 0;
     EDGE Edge;
@@ -259,42 +202,125 @@ Return Value:
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
-    //
-    // Initialize aliases.
-    //
-
     Table = Graph->Context->Table;
     Mask = Table->HashMask;
     SeededHashEx = SeededHashExRoutines[Table->HashFunctionId];
     Edges = (PEDGE)Keys;
-
-    //
-    // Enumerate all keys in the input set, hash them into two unique vertices,
-    // then add them to the hypergraph.
-    //
 
     Result = S_OK;
     VertexPairs = (PULONGLONG)Graph->VertexPairs;
 
     START_GRAPH_COUNTER();
 
-    for (Edge = 0; Edge < NumberOfKeys; Edge++) {
-        Key = *Edges++;
+    Edge = 0;
 
-        Hash.QuadPart = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+    if (Graph->Flags.UsingPackedVertices3 != FALSE &&
+        Graph->Flags.AttemptPromotedVertices3 == FALSE) {
+        PULONG PackedVertices = Graph->PackedVertices3;
 
-        if (Hash.HighPart == Hash.LowPart) {
-            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-            break;
+        for (; Edge < NumberOfKeys; Edge++) {
+            ULONG P1;
+            ULONG P2;
+
+            Key = *Edges++;
+            Hash.QuadPart = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+
+            if (Hash.HighPart == Hash.LowPart) {
+                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+                break;
+            }
+
+            P1 = PackedVertices[Hash.LowPart];
+            P2 = PackedVertices[Hash.HighPart];
+            if (PH_UNLIKELY(P1 >= PH_PACKED_DEGREE_MAX_MASK ||
+                            P2 >= PH_PACKED_DEGREE_MAX_MASK)) {
+                PVERTEX3 Vertices3;
+                PVERTEX3 V1;
+                PVERTEX3 V2;
+
+                GraphPromotePackedVertices3(Graph);
+                Vertices3 = Graph->Vertices3;
+                VertexPairs[Edge] = Hash.QuadPart;
+                V1 = &Vertices3[Hash.LowPart];
+                V1->Edges ^= Edge;
+                ++V1->Degree;
+                V2 = &Vertices3[Hash.HighPart];
+                V2->Edges ^= Edge;
+                ++V2->Degree;
+                ++Edge;
+                break;
+            }
+
+            VertexPairs[Edge] = Hash.QuadPart;
+            PackedVertices[Hash.LowPart] = (P1 ^ Edge) + PH_PACKED_DEGREE_ONE;
+            PackedVertices[Hash.HighPart] = (P2 ^ Edge) + PH_PACKED_DEGREE_ONE;
         }
 
-        *VertexPairs++ = Hash.QuadPart;
+        if (Graph->Flags.AttemptPromotedVertices3 == FALSE) {
+            if (FAILED(Result)) {
+                if (Edge == 0) {
+                    // Vertices3 was never modified.
+                } else if (Edge <= (Graph->NumberOfVertices >> 4)) {
+                    ULONG CleanIndex;
+                    PVERTEX_PAIR Pairs = Graph->VertexPairs;
+                    for (CleanIndex = 0; CleanIndex < Edge; CleanIndex++) {
+                        PackedVertices[Pairs[CleanIndex].Vertex1] = 0;
+                        PackedVertices[Pairs[CleanIndex].Vertex2] = 0;
+                    }
+                } else {
+                    Graph->Flags.Vertices3Dirty = TRUE;
+                }
+            } else {
+                Graph->Flags.Vertices3Dirty = TRUE;
+            }
+        }
+    }
 
-        //
-        // Add the edge to the graph connecting these two vertices.
-        //
+    if (SUCCEEDED(Result) && Edge < NumberOfKeys) {
+        PVERTEX3 Vertices3 = Graph->Vertices3;
 
-        GraphAddEdge3(Graph, Edge, Hash.LowPart, Hash.HighPart);
+        for (; Edge < NumberOfKeys; Edge++) {
+            PVERTEX3 V1;
+            PVERTEX3 V2;
+
+            Key = *Edges++;
+            Hash.QuadPart = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+
+            if (Hash.HighPart == Hash.LowPart) {
+                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+                break;
+            }
+
+            VertexPairs[Edge] = Hash.QuadPart;
+
+            V1 = &Vertices3[Hash.LowPart];
+            V1->Edges ^= Edge;
+            ++V1->Degree;
+
+            V2 = &Vertices3[Hash.HighPart];
+            V2->Edges ^= Edge;
+            ++V2->Degree;
+        }
+
+        if (FAILED(Result)) {
+            if (Edge == 0) {
+                // Vertices3 was never modified.
+            } else if (Graph->Flags.AttemptPromotedVertices3 == FALSE &&
+                       Edge <= (Graph->NumberOfVertices >> 4)) {
+                ULONG CleanIndex;
+                PVERTEX_PAIR Pairs = Graph->VertexPairs;
+                for (CleanIndex = 0; CleanIndex < Edge; CleanIndex++) {
+                    Vertices3[Pairs[CleanIndex].Vertex1].Combined.AsULongLong = 0;
+                    Vertices3[Pairs[CleanIndex].Vertex2].Combined.AsULongLong = 0;
+                }
+            } else {
+                Graph->Flags.Vertices3Dirty = TRUE;
+            }
+        } else {
+            Graph->Flags.Vertices3Dirty = TRUE;
+        }
+    } else if (Graph->Flags.AttemptPromotedVertices3 != FALSE) {
+        Graph->Flags.Vertices3Dirty = TRUE;
     }
 
     STOP_GRAPH_COUNTER(AddKeys);
@@ -313,65 +339,36 @@ GraphAddKeys16(
     ULONG NumberOfKeys,
     PKEY Keys
     )
-/*++
-
-Routine Description:
-
-    Add all keys to the hypergraph using the unique seeds to hash each key into
-    two vertex values, connected by a "hyper-edge".  This implementation uses
-    the newer "Ex" version of the seeded hash routines.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the keys will be added.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
---*/
 {
     KEY Key = 0;
-    EDGE16 Edge;
+    ULONG Edge;
     PEDGE Edges;
     USHORT Mask;
     HRESULT Result;
     ULONG_INTEGER Hash;
     PULONG VertexPairs;
+    PVERTEX163 Vertices163;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_TABLE_SEEDED_HASH16_EX SeededHashEx;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Initialize aliases.
-    //
 
     Table = Graph->Context->Table;
     Mask = (USHORT)Table->HashMask;
     SeededHashEx = SeededHash16ExRoutines[Table->HashFunctionId];
     Edges = (PEDGE)Keys;
 
-    //
-    // Enumerate all keys in the input set, hash them into two unique vertices,
-    // then add them to the hypergraph.
-    //
-
     Result = S_OK;
     VertexPairs = (PULONG)Graph->Vertex16Pairs;
+    Vertices163 = Graph->Vertices163;
 
     START_GRAPH_COUNTER();
 
     for (Edge = 0; Edge < NumberOfKeys; Edge++) {
-        Key = *Edges++;
+        PVERTEX163 V1;
+        PVERTEX163 V2;
 
+        Key = *Edges++;
         Hash.LongPart = SeededHashEx(Key, &Graph->FirstSeed, Mask);
 
         if (Hash.HighPart == Hash.LowPart) {
@@ -379,13 +376,32 @@ Return Value:
             break;
         }
 
-        *VertexPairs++ = Hash.LongPart;
+        VertexPairs[Edge] = Hash.LongPart;
 
-        //
-        // Add the edge to the graph connecting these two vertices.
-        //
+        V1 = &Vertices163[Hash.LowPart];
+        V1->Edges ^= (EDGE16)Edge;
+        ++V1->Degree;
 
-        GraphAddEdge16(Graph, Edge, Hash.LowPart, Hash.HighPart);
+        V2 = &Vertices163[Hash.HighPart];
+        V2->Edges ^= (EDGE16)Edge;
+        ++V2->Degree;
+    }
+
+    if (FAILED(Result)) {
+        if (Edge == 0) {
+            // Vertices163 was never modified.
+        } else if (Edge <= (Graph->NumberOfVertices >> 4)) {
+            ULONG CleanIndex;
+            PVERTEX16_PAIR Pairs = Graph->Vertex16Pairs;
+            for (CleanIndex = 0; CleanIndex < Edge; CleanIndex++) {
+                Vertices163[Pairs[CleanIndex].Vertex1].Combined.AsULong = 0;
+                Vertices163[Pairs[CleanIndex].Vertex2].Combined.AsULong = 0;
+            }
+        } else {
+            Graph->Flags.Vertices3Dirty = TRUE;
+        }
+    } else {
+        Graph->Flags.Vertices3Dirty = TRUE;
     }
 
     STOP_GRAPH_COUNTER(AddKeys);
@@ -404,75 +420,65 @@ GraphHashKeysThenAdd3(
     ULONG NumberOfKeys,
     PKEY Keys
     )
-/*++
-
-Routine Description:
-
-    This routine is a drop-in replacement for Graph->Vtbl->AddKeys (handled by
-    GraphInitialize()), and is responsible for hashing all keys into vertices
-    first, then adding all resulting vertices to the graph.  This differs from
-    the normal GraphAddKeys() behavior, which hashes a key into two vertices
-    and immediately adds them to the graph via GraphAddEdge().  (This routine
-    loops over the keys twice; once to construct all the vertices, then again
-    to add them all to the graph.)
-
-    The motivation behind this routine is to separate out the action of hashing
-    keys versus adding them to the graph to better analyze performance.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the keys will be added.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
-        N.B. Unlike GraphAddKeys(), when this code is returned, none of the
-             vertices will have been added to the graph at this point (versus
-             having the graph in a partially-constructed state).  This has no
-             impact on the behavior of the graph solving, other than potentially
-             being faster overall for graphs encountering a lot of collisions
-             (because the overhead of writing to all the graph's First/Next
-             arrays will have been avoided).
-
---*/
 {
     EDGE Edge;
     HRESULT Result;
     VERTEX_PAIR VertexPair;
-    PVERTEX_PAIR VertexPairs;
+    const VERTEX_PAIR *VertexPairs;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Attempt to hash the keys first.
-    //
 
     Result = Graph->Vtbl->HashKeys(Graph, NumberOfKeys, Keys);
     if (FAILED(Result)) {
         return Result;
     }
 
-    //
-    // No vertex collisions were encountered.  All the vertex pairs have been
-    // written to Graph->VertexPairs, indexed by Edge.  Loop through the number
-    // of edges and add the vertices to the graph.
-    //
-
     VertexPairs = Graph->VertexPairs;
+    Graph->Flags.Vertices3Dirty = TRUE;
 
     START_GRAPH_COUNTER();
 
-    for (Edge = 0; Edge < NumberOfKeys; Edge++) {
-        VertexPair = *(VertexPairs++);
-        GraphAddEdge3(Graph, Edge, VertexPair.Vertex1, VertexPair.Vertex2);
+    Edge = 0;
+
+    if (Graph->Flags.UsingPackedVertices3 != FALSE &&
+        Graph->Flags.AttemptPromotedVertices3 == FALSE) {
+        PULONG PackedVertices = Graph->PackedVertices3;
+
+        for (; Edge < NumberOfKeys; Edge++) {
+            ULONG P1;
+            ULONG P2;
+
+            VertexPair = VertexPairs[Edge];
+            P1 = PackedVertices[VertexPair.Vertex1];
+            P2 = PackedVertices[VertexPair.Vertex2];
+            if (PH_UNLIKELY(P1 >= PH_PACKED_DEGREE_MAX_MASK ||
+                            P2 >= PH_PACKED_DEGREE_MAX_MASK)) {
+                GraphPromotePackedVertices3(Graph);
+                break;
+            }
+            PackedVertices[VertexPair.Vertex1] =
+                (P1 ^ Edge) + PH_PACKED_DEGREE_ONE;
+            PackedVertices[VertexPair.Vertex2] =
+                (P2 ^ Edge) + PH_PACKED_DEGREE_ONE;
+        }
+    }
+
+    if (Edge < NumberOfKeys) {
+        PVERTEX3 Vertices3 = Graph->Vertices3;
+
+        for (; Edge < NumberOfKeys; Edge++) {
+            PVERTEX3 V1;
+            PVERTEX3 V2;
+
+            VertexPair = VertexPairs[Edge];
+            V1 = &Vertices3[VertexPair.Vertex1];
+            V1->Edges ^= Edge;
+            ++V1->Degree;
+
+            V2 = &Vertices3[VertexPair.Vertex2];
+            V2->Edges ^= Edge;
+            ++V2->Degree;
+        }
     }
 
     STOP_GRAPH_COUNTER(AddHashedKeys);
@@ -491,30 +497,6 @@ GraphHashKeys16(
     ULONG NumberOfKeys,
     PKEY Keys
     )
-/*++
-
-Routine Description:
-
-    This routine hashes all keys into vertices without adding the resulting
-    vertices to the graph.  It is used by GraphHashKeysThenAdd().
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the hash values will be
-        created.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
---*/
 {
     KEY Key = 0;
     EDGE Edge;
@@ -527,10 +509,7 @@ Return Value:
     PPERFECT_HASH_TABLE_SEEDED_HASH16_EX SeededHashEx;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Initialize aliases.
-    //
+    C_ASSERT(sizeof(*VertexPairs) == sizeof(*Graph->Vertex16Pairs));
 
     Result = S_OK;
     Table = Graph->Context->Table;
@@ -538,17 +517,7 @@ Return Value:
     SeededHashEx = SeededHash16ExRoutines[Table->HashFunctionId];
     Edges = (PEDGE)Keys;
 
-    //
-    // Sanity check we can enumerate over the vertex pair elements via a
-    // ULONG pointer.
-    //
-
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(*Graph->Vertex16Pairs));
     VertexPairs = (PULONG)Graph->Vertex16Pairs;
-
-    //
-    // Enumerate all keys in the input set and hash them into the vertex arrays.
-    //
 
     START_GRAPH_COUNTER();
 
@@ -574,7 +543,6 @@ Return Value:
     return Result;
 }
 
-
 GRAPH_ADD_KEYS GraphHashKeysThenAdd16;
 
 _Use_decl_annotations_
@@ -584,75 +552,38 @@ GraphHashKeysThenAdd16(
     ULONG NumberOfKeys,
     PKEY Keys
     )
-/*++
-
-Routine Description:
-
-    This routine is a drop-in replacement for Graph->Vtbl->AddKeys (handled by
-    GraphInitialize()), and is responsible for hashing all keys into vertices
-    first, then adding all resulting vertices to the graph.  This differs from
-    the normal GraphAddKeys() behavior, which hashes a key into two vertices
-    and immediately adds them to the graph via GraphAddEdge().  (This routine
-    loops over the keys twice; once to construct all the vertices, then again
-    to add them all to the graph.)
-
-    The motivation behind this routine is to separate out the action of hashing
-    keys versus adding them to the graph to better analyze performance.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the keys will be added.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
-        N.B. Unlike GraphAddKeys(), when this code is returned, none of the
-             vertices will have been added to the graph at this point (versus
-             having the graph in a partially-constructed state).  This has no
-             impact on the behavior of the graph solving, other than potentially
-             being faster overall for graphs encountering a lot of collisions
-             (because the overhead of writing to all the graph's First/Next
-             arrays will have been avoided).
-
---*/
 {
-    EDGE16 Edge;
+    ULONG Edge;
     HRESULT Result;
     VERTEX16_PAIR VertexPair;
-    PVERTEX16_PAIR VertexPairs;
+    const VERTEX16_PAIR *VertexPairs;
+    PVERTEX163 Vertices163;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Attempt to hash the keys first.
-    //
 
     Result = Graph->Vtbl->HashKeys(Graph, NumberOfKeys, Keys);
     if (FAILED(Result)) {
         return Result;
     }
 
-    //
-    // No vertex collisions were encountered.  All the vertex pairs have been
-    // written to Graph->VertexPairs, indexed by Edge.  Loop through the number
-    // of edges and add the vertices to the graph.
-    //
-
     VertexPairs = Graph->Vertex16Pairs;
+    Vertices163 = Graph->Vertices163;
+    Graph->Flags.Vertices3Dirty = TRUE;
 
     START_GRAPH_COUNTER();
 
     for (Edge = 0; Edge < NumberOfKeys; Edge++) {
-        VertexPair = *(VertexPairs++);
-        GraphAddEdge16(Graph, Edge, VertexPair.Vertex1, VertexPair.Vertex2);
+        PVERTEX163 V1;
+        PVERTEX163 V2;
+
+        VertexPair = VertexPairs[Edge];
+        V1 = &Vertices163[VertexPair.Vertex1];
+        V1->Edges ^= (EDGE16)Edge;
+        ++V1->Degree;
+
+        V2 = &Vertices163[VertexPair.Vertex2];
+        V2->Edges ^= (EDGE16)Edge;
+        ++V2->Degree;
     }
 
     STOP_GRAPH_COUNTER(AddHashedKeys);
@@ -662,301 +593,7 @@ Return Value:
     return S_OK;
 }
 
-
-VOID
-GraphRemoveVertex3(
-    _In_ PGRAPH Graph,
-    _In_ VERTEX VertexIndex
-    )
-{
-    EDGE Edge;
-    PEDGE3 Edge3;
-    LONG OrderIndex;
-    PVERTEX3 Vertex;
-    PVERTEX3 Vertex1;
-    PVERTEX3 Vertex2;
-
-    Vertex = &Graph->Vertices3[VertexIndex];
-    if (Vertex->Degree != 1) {
-        return;
-    }
-
-    ASSERT(Vertex->Degree > 0);
-
-    Edge = Vertex->Edges;
-    Edge3 = &Graph->Edges3[Edge];
-
-    if (IsEmpty(Edge3->Vertex1)) {
-        ASSERT(IsEmpty(Edge3->Vertex2));
-        return;
-    } else if (IsEmpty(Edge3->Vertex2)) {
-        ASSERT(IsEmpty(Edge3->Vertex1));
-        return;
-    }
-
-    Vertex1 = &Graph->Vertices3[Edge3->Vertex1];
-    if (Vertex1->Degree >= 1) {
-        Vertex1->Edges ^= Edge;
-        --Vertex1->Degree;
-    }
-
-    Vertex2 = &Graph->Vertices3[Edge3->Vertex2];
-    if (Vertex2->Degree >= 1) {
-        Vertex2->Edges ^= Edge;
-        --Vertex2->Degree;
-    }
-
-    Graph->DeletedEdgeCount++;
-    OrderIndex = --Graph->OrderIndex;
-#ifdef _DEBUG
-    ASSERT(Graph->DeletedEdgeCount <= Graph->NumberOfEdges);
-    ASSERT(OrderIndex >= 0);
-#endif
-    Graph->Order[OrderIndex] = Edge;
-}
-
-VOID
-GraphRemoveVertex16(
-    _In_ PGRAPH Graph,
-    _In_ VERTEX VertexIndex
-    )
-{
-    EDGE Edge;
-    PEDGE163 Edge3;
-    ORDER16 OrderIndex;
-    PVERTEX163 Vertex;
-    PVERTEX163 Vertex1;
-    PVERTEX163 Vertex2;
-
-    Vertex = &Graph->Vertices163[VertexIndex];
-    if (Vertex->Degree != 1) {
-        return;
-    }
-
-    ASSERT(Vertex->Degree > 0);
-
-    Edge = Vertex->Edges;
-    Edge3 = &Graph->Edges163[Edge];
-
-    if (IsEmpty(Edge3->Vertex1)) {
-        ASSERT(IsEmpty(Edge3->Vertex2));
-        return;
-    } else if (IsEmpty(Edge3->Vertex2)) {
-        ASSERT(IsEmpty(Edge3->Vertex1));
-        return;
-    }
-
-    Vertex1 = &Graph->Vertices163[Edge3->Vertex1];
-    if (Vertex1->Degree >= 1) {
-        Vertex1->Edges ^= Edge;
-        --Vertex1->Degree;
-    }
-
-    Vertex2 = &Graph->Vertices163[Edge3->Vertex2];
-    if (Vertex2->Degree >= 1) {
-        Vertex2->Edges ^= Edge;
-        --Vertex2->Degree;
-    }
-
-    Graph->DeletedEdgeCount++;
-    OrderIndex = --Graph->Order16Index;
-#ifdef _DEBUG
-    ASSERT(Graph->DeletedEdgeCount <= Graph->NumberOfEdges);
-    ASSERT(OrderIndex >= 0);
-    ASSERT(Edge <= 0x00007fff);
-#endif
-    Graph->Order16[OrderIndex] = (SHORT)Edge;
-}
-
-HRESULT
-SaveGraphVertices3FileChm01(
-    PPERFECT_HASH_CONTEXT Context,
-    PFILE_WORK_ITEM Item
-    );
-
-VOID
-GraphIsAcyclic3Phase1(
-    _In_ PGRAPH Graph
-    )
-/*++
-
-Routine Description:
-
-    This routine determines whether or not the graph is acyclic.  An acyclic
-    graph is one where, after deletion of all edges in the graph with vertices
-    of degree 1, no edges remain.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph to operate on.
-
-Return Value:
-
-    TRUE if the graph is acyclic, FALSE if it's cyclic.
-
---*/
-{
-    VERTEX Vertex;
-    ULONG NumberOfVertices;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Resolve aliases.
-    //
-
-    NumberOfVertices = Graph->NumberOfVertices;
-
-    //
-    // Invariant check: we should not be shrinking prior to this point, our
-    // deleted edge count should be 0, and our order index should match the
-    // number of keys.
-    //
-
-    ASSERT(Graph->Flags.Shrinking == FALSE);
-    ASSERT(Graph->DeletedEdgeCount == 0);
-    ASSERT(Graph->OrderIndex == (LONG)Graph->NumberOfKeys);
-
-    //
-    // Toggle the shrinking bit to indicate we've started edge deletion.
-    //
-
-    Graph->Flags.Shrinking = TRUE;
-
-    //
-    // Enumerate through all vertices in the graph and attempt to delete those
-    // connected by edges that have degree 1.
-    //
-
-    START_GRAPH_COUNTER();
-
-    for (Vertex = 0; Vertex < NumberOfVertices; Vertex++) {
-        GraphRemoveVertex3(Graph, Vertex);
-    }
-
-    STOP_GRAPH_COUNTER(IsAcyclicPhase1);
-
-    return;
-}
-
 GRAPH_IS_ACYCLIC GraphIsAcyclic3;
-
-HRESULT
-GraphIsAcyclic3Phase2(
-    _In_ PGRAPH Graph
-    )
-/*++
-
-Routine Description:
-
-    This routine determines whether or not the graph is acyclic.  An acyclic
-    graph is one where, after deletion of all edges in the graph with vertices
-    of degree 1, no edges remain.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph to operate on.
-
-Return Value:
-
-    TRUE if the graph is acyclic, FALSE if it's cyclic.
-
---*/
-{
-    LONG Index;
-    ULONG EdgeIndex;
-    PEDGE3 OtherEdge;
-    BOOLEAN IsAcyclic;
-    ULONG NumberOfKeys;
-    ULONG NumberOfEdges;
-    ULONG NumberOfVertices;
-    ULONG NumberOfEdgesDeleted;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Resolve aliases.
-    //
-
-    NumberOfKeys = Graph->NumberOfKeys;
-    NumberOfEdges = Graph->NumberOfEdges;
-    NumberOfVertices = Graph->NumberOfVertices;
-
-    START_GRAPH_COUNTER();
-
-    for (Index = (LONG)NumberOfKeys;
-         Graph->OrderIndex > 0 && Index > Graph->OrderIndex;
-         NOTHING)
-    {
-        EdgeIndex = Graph->Order[--Index];
-        OtherEdge = &Graph->Edges3[EdgeIndex];
-        GraphRemoveVertex3(Graph, OtherEdge->Vertex1);
-        GraphRemoveVertex3(Graph, OtherEdge->Vertex2);
-    }
-
-    ASSERT(Graph->OrderIndex >= 0);
-
-    NumberOfEdgesDeleted = Graph->DeletedEdgeCount;
-    IsAcyclic = (NumberOfKeys == NumberOfEdgesDeleted);
-
-    //
-    // Invariant check: if we're acyclic, the order index should be zero (as all
-    // keys were deleted once), greater than zero otherwise.
-    //
-
-    if (IsAcyclic) {
-        ASSERT(Graph->OrderIndex == 0);
-    } else {
-        ASSERT(Graph->OrderIndex > 0);
-    }
-
-    //
-    // Make a note that we're acyclic if applicable in the graph's flags.
-    // This is checked by GraphAssign() to ensure we only operate on acyclic
-    // graphs.
-    //
-
-    if (IsAcyclic) {
-
-        Graph->Flags.IsAcyclic = TRUE;
-
-    } else {
-
-        ULONG HighestDeletedEdges;
-        PPERFECT_HASH_CONTEXT Context;
-
-        Context = Graph->Info->Context;
-
-        if (NumberOfEdgesDeleted > Context->HighestDeletedEdgesCount) {
-
-            //
-            // Register as the highest deleted edges count if applicable.
-            //
-
-            while (TRUE) {
-
-                HighestDeletedEdges = Context->HighestDeletedEdgesCount;
-
-                if (NumberOfEdgesDeleted <= HighestDeletedEdges) {
-                    break;
-                }
-
-                InterlockedCompareExchange(
-                    (PLONG)&Context->HighestDeletedEdgesCount,
-                    NumberOfEdgesDeleted,
-                    HighestDeletedEdges
-                );
-
-            }
-        }
-    }
-
-    STOP_GRAPH_COUNTER(IsAcyclicPhase2);
-
-    EVENT_WRITE_GRAPH_IS_ACYCLIC();
-
-    return (IsAcyclic ? S_OK : PH_E_GRAPH_CYCLIC_FAILURE);
-}
 
 _Use_decl_annotations_
 HRESULT
@@ -967,214 +604,116 @@ GraphIsAcyclic3(
 
 Routine Description:
 
-    This routine determines whether or not the graph is acyclic.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph to operate on.
-
-Return Value:
-
-    TRUE if the graph is acyclic, FALSE if it's cyclic.
+    Single-pass register-carried chain-following O(V + E) degree-1 peeling.
+    Records both the peeled edge Order[OrderIndex] and the degree-1 leaf
+    vertex PeeledVertices[OrderIndex] so GraphAssign3 runs branchlessly
+    without VisitedVerticesBitmap.
 
 --*/
 {
-    HRESULT Result;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    START_GRAPH_COUNTER();
-
-    GraphIsAcyclic3Phase1(Graph);
-
-    Result = GraphIsAcyclic3Phase2(Graph);
-
-    STOP_GRAPH_COUNTER(IsAcyclic);
-
-    return Result;
-}
-
-//
-// 16-bit VERTEX versions.
-//
-
-VOID
-GraphIsAcyclic16Phase1(
-    _In_ PGRAPH Graph
-    )
-/*++
-
-Routine Description:
-
-    This routine determines whether or not the graph is acyclic.  An acyclic
-    graph is one where, after deletion of all edges in the graph with vertices
-    of degree 1, no edges remain.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph to operate on.
-
-Return Value:
-
-    TRUE if the graph is acyclic, FALSE if it's cyclic.
-
---*/
-{
-    VERTEX Vertex;
+    VERTEX StartVertex;
+    ULONG NumberOfKeys;
     ULONG NumberOfVertices;
+    ULONG DeletedEdgeCount;
+    LONG OrderIndex;
+    PLONG Order;
+    PVERTEX PeeledVertices;
+    const EDGE3 *Edges3;
+    BOOLEAN IsAcyclic;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
-    //
-    // Resolve aliases.
-    //
-
+    NumberOfKeys = Graph->NumberOfKeys;
     NumberOfVertices = Graph->NumberOfVertices;
-
-    //
-    // Invariant check: we should not be shrinking prior to this point, our
-    // deleted edge count should be 0, and our order index should match the
-    // number of keys.
-    //
+    DeletedEdgeCount = 0;
+    OrderIndex = (LONG)NumberOfKeys;
+    Order = Graph->Order;
+    PeeledVertices = Graph->PeeledVertices;
+    Edges3 = Graph->Edges3;
 
     ASSERT(Graph->Flags.Shrinking == FALSE);
     ASSERT(Graph->DeletedEdgeCount == 0);
-    ASSERT(Graph->OrderIndex == (SHORT)Graph->NumberOfKeys);
-
-    //
-    // Toggle the shrinking bit to indicate we've started edge deletion.
-    //
 
     Graph->Flags.Shrinking = TRUE;
 
-    //
-    // Enumerate through all vertices in the graph and attempt to delete those
-    // connected by edges that have degree 1.
-    //
-
     START_GRAPH_COUNTER();
 
-    for (Vertex = 0; Vertex < NumberOfVertices; Vertex++) {
-        GraphRemoveVertex16(Graph, Vertex);
-    }
+    if (Graph->Flags.UsingPackedVertices3 != FALSE &&
+        Graph->Flags.AttemptPromotedVertices3 == FALSE) {
+        PULONG PackedVertices = Graph->PackedVertices3;
 
-    STOP_GRAPH_COUNTER(IsAcyclicPhase1);
+        for (StartVertex = 0; StartVertex < NumberOfVertices; StartVertex++) {
+            ULONG Packed = PackedVertices[StartVertex];
+            VERTEX Current = StartVertex;
 
-    return;
-}
+            while ((Packed >> 24) == 1u) {
+                EDGE Edge = Packed & PH_PACKED_EDGE_MASK;
+                EDGE3 EdgePair;
+                VERTEX Neighbor;
+                ULONG NeighborPacked;
 
-_Must_inspect_result_
-HRESULT
-GraphIsAcyclic16Phase2(
-    PGRAPH Graph
-    )
-/*++
+                PackedVertices[Current] = 0;
+                --OrderIndex;
+                Order[OrderIndex] = (LONG)Edge;
+                PeeledVertices[OrderIndex] = Current;
+                ++DeletedEdgeCount;
 
-Routine Description:
+                EdgePair = Edges3[Edge];
+                Neighbor = EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ Current;
+                NeighborPacked =
+                    (PackedVertices[Neighbor] ^ Edge) - PH_PACKED_DEGREE_ONE;
+                PackedVertices[Neighbor] = NeighborPacked;
 
-    This routine determines whether or not the graph is acyclic.  An acyclic
-    graph is one where, after deletion of all edges in the graph with vertices
-    of degree 1, no edges remain.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph to operate on.
-
-Return Value:
-
-    TRUE if the graph is acyclic, FALSE if it's cyclic.
-
---*/
-{
-    SHORT Index;
-    USHORT EdgeIndex;
-    PEDGE163 OtherEdge;
-    BOOLEAN IsAcyclic;
-    ULONG NumberOfKeys;
-    ULONG NumberOfEdges;
-    ULONG NumberOfVertices;
-    ULONG NumberOfEdgesDeleted;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Resolve aliases.
-    //
-
-    NumberOfKeys = Graph->NumberOfKeys;
-    NumberOfEdges = Graph->NumberOfEdges;
-    NumberOfVertices = Graph->NumberOfVertices;
-
-    START_GRAPH_COUNTER();
-
-    for (Index = (SHORT)NumberOfKeys;
-         Graph->Order16Index > 0 && Index > Graph->Order16Index;
-         NOTHING)
-    {
-        EdgeIndex = Graph->Order16[--Index];
-        OtherEdge = &Graph->Edges163[EdgeIndex];
-        GraphRemoveVertex16(Graph, OtherEdge->Vertex1);
-        GraphRemoveVertex16(Graph, OtherEdge->Vertex2);
-    }
-
-    ASSERT(Graph->Order16Index >= 0);
-
-    NumberOfEdgesDeleted = Graph->DeletedEdgeCount;
-    IsAcyclic = (NumberOfKeys == NumberOfEdgesDeleted);
-
-    //
-    // Invariant check: if we're acyclic, the order index should be zero (as all
-    // keys were deleted once), greater than zero otherwise.
-    //
-
-    if (IsAcyclic) {
-        ASSERT(Graph->Order16Index == 0);
+                Current = Neighbor;
+                Packed = NeighborPacked;
+            }
+        }
     } else {
-        ASSERT(Graph->Order16Index > 0);
-    }
+        PVERTEX3 Vertices3 = Graph->Vertices3;
 
-    //
-    // Make a note that we're acyclic if applicable in the graph's flags.
-    // This is checked by GraphAssign() to ensure we only operate on acyclic
-    // graphs.
-    //
+        for (StartVertex = 0; StartVertex < NumberOfVertices; StartVertex++) {
+            VERTEX Current = StartVertex;
+            DEGREE CurrentDegree = Vertices3[Current].Degree;
 
-    if (IsAcyclic) {
+            while (CurrentDegree == 1u) {
+                EDGE Edge = Vertices3[Current].Edges;
+                EDGE3 EdgePair;
+                VERTEX Neighbor;
+                PVERTEX3 NeighborPtr;
 
-        Graph->Flags.IsAcyclic = TRUE;
-
-    } else {
-
-        ULONG HighestDeletedEdges;
-        PPERFECT_HASH_CONTEXT Context;
-
-        Context = Graph->Info->Context;
-
-        if (NumberOfEdgesDeleted > Context->HighestDeletedEdgesCount) {
-
-            //
-            // Register as the highest deleted edges count if applicable.
-            //
-
-            while (TRUE) {
-
-                HighestDeletedEdges = Context->HighestDeletedEdgesCount;
-
-                if (NumberOfEdgesDeleted <= HighestDeletedEdges) {
-                    break;
+                Vertices3[Current].Combined.AsULongLong = 0;
+                --OrderIndex;
+                Order[OrderIndex] = (LONG)Edge;
+                if (PeeledVertices != NULL) {
+                    PeeledVertices[OrderIndex] = Current;
                 }
+                ++DeletedEdgeCount;
 
-                InterlockedCompareExchange(
-                    (PLONG)&Context->HighestDeletedEdgesCount,
-                    NumberOfEdgesDeleted,
-                    HighestDeletedEdges
-                );
-
+                EdgePair = Edges3[Edge];
+                Neighbor = EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ Current;
+                NeighborPtr = &Vertices3[Neighbor];
+                NeighborPtr->Edges ^= Edge;
+                CurrentDegree = --NeighborPtr->Degree;
+                Current = Neighbor;
             }
         }
     }
 
-    STOP_GRAPH_COUNTER(IsAcyclicPhase2);
+    Graph->DeletedEdgeCount = DeletedEdgeCount;
+    Graph->OrderIndex = OrderIndex;
+
+    IsAcyclic = (DeletedEdgeCount == NumberOfKeys);
+    if (IsAcyclic) {
+        ASSERT(OrderIndex == 0);
+        Graph->Flags.IsAcyclic = TRUE;
+        // Every single vertex in an acyclic graph had all of its incident edges
+        // peeled back to Degree == 0 and Edges == 0!
+        Graph->Flags.Vertices3Dirty = FALSE;
+    } else {
+        GraphRecordHighestDeletedEdges(Graph, DeletedEdgeCount);
+    }
+
+    STOP_GRAPH_COUNTER(IsAcyclic);
 
     EVENT_WRITE_GRAPH_IS_ACYCLIC();
 
@@ -1188,37 +727,80 @@ HRESULT
 GraphIsAcyclic16(
     PGRAPH Graph
     )
-/*++
-
-Routine Description:
-
-    This routine determines whether or not the graph is acyclic.  An acyclic
-    graph is one where, after deletion of all edges in the graph with vertices
-    of degree 1, no edges remain.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph to operate on.
-
-Return Value:
-
-    TRUE if the graph is acyclic, FALSE if it's cyclic.
-
---*/
 {
-    HRESULT Result;
+    ULONG StartVertex;
+    ULONG NumberOfKeys;
+    ULONG NumberOfVertices;
+    ULONG DeletedEdgeCount;
+    LONG OrderIndex;
+    PSHORT Order16;
+    PVERTEX16 PeeledVertices16;
+    PVERTEX163 Vertices163;
+    const EDGE163 *Edges163;
+    BOOLEAN IsAcyclic;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
+    NumberOfKeys = Graph->NumberOfKeys;
+    NumberOfVertices = Graph->NumberOfVertices;
+    DeletedEdgeCount = 0;
+    OrderIndex = (LONG)NumberOfKeys;
+    Order16 = Graph->Order16;
+    PeeledVertices16 = Graph->PeeledVertices16;
+    Vertices163 = Graph->Vertices163;
+    Edges163 = Graph->Edges163;
+
+    ASSERT(Graph->Flags.Shrinking == FALSE);
+    ASSERT(Graph->DeletedEdgeCount == 0);
+
+    Graph->Flags.Shrinking = TRUE;
+
     START_GRAPH_COUNTER();
 
-    GraphIsAcyclic16Phase1(Graph);
+    for (StartVertex = 0; StartVertex < NumberOfVertices; StartVertex++) {
+        VERTEX16 Current = (VERTEX16)StartVertex;
+        DEGREE16 CurrentDegree = Vertices163[Current].Degree;
 
-    Result = GraphIsAcyclic16Phase2(Graph);
+        while (CurrentDegree == 1u) {
+            EDGE16 Edge = Vertices163[Current].Edges;
+            EDGE163 EdgePair;
+            VERTEX16 Neighbor;
+            PVERTEX163 NeighborPtr;
+
+            Vertices163[Current].Combined.AsULong = 0;
+            --OrderIndex;
+            Order16[OrderIndex] = (SHORT)Edge;
+            if (PeeledVertices16 != NULL) {
+                PeeledVertices16[OrderIndex] = Current;
+            }
+            ++DeletedEdgeCount;
+
+            EdgePair = Edges163[Edge];
+            Neighbor = (VERTEX16)(EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ Current);
+            NeighborPtr = &Vertices163[Neighbor];
+            NeighborPtr->Edges ^= Edge;
+            CurrentDegree = --NeighborPtr->Degree;
+            Current = Neighbor;
+        }
+    }
+
+    Graph->DeletedEdgeCount = DeletedEdgeCount;
+    Graph->Order16Index = (SHORT)OrderIndex;
+
+    IsAcyclic = (DeletedEdgeCount == NumberOfKeys);
+    if (IsAcyclic) {
+        ASSERT(OrderIndex == 0);
+        Graph->Flags.IsAcyclic = TRUE;
+        Graph->Flags.Vertices3Dirty = FALSE;
+    } else {
+        GraphRecordHighestDeletedEdges(Graph, DeletedEdgeCount);
+    }
 
     STOP_GRAPH_COUNTER(IsAcyclic);
 
-    return Result;
+    EVENT_WRITE_GRAPH_IS_ACYCLIC();
+
+    return (IsAcyclic ? S_OK : PH_E_GRAPH_CYCLIC_FAILURE);
 }
 
 GRAPH_ASSIGN GraphAssign3;
@@ -1232,88 +814,79 @@ GraphAssign3(
 
 Routine Description:
 
-    This routine is called after a graph has determined to be acyclic.  It is
-    responsible for walking the graph and assigning values to edges in order to
-    complete the perfect hash solution.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph to operate on.
-
-Return Value:
-
-    None.
+    Branchless VisitedVerticesBitmap-free reverse peeling assignment.
+    Each peeled record (Order[Index], PeeledVertices[Index]) specifies the
+    exact degree-1 leaf vertex u whose Assigned[u] value has not yet been
+    written and does not affect any previously assigned edge.
 
 --*/
 {
-    PEDGE3 Edge3;
+    PRTL Rtl;
     ULONG Index;
-    LONG Order;
-    ULONG Assigned;
-    ULONG IndexMask;
-    VERTEX Vertex1;
-    VERTEX Vertex2;
+    ULONG Edge;
+    ULONG AssignedValue;
+    VERTEX LeafVertex;
+    VERTEX NeighborVertex;
+    EDGE3 EdgePair;
     ULONG NumberOfKeys;
     ULONG NumberOfEdges;
-    PPERFECT_HASH_TABLE Table;
+    PASSIGNED AssignedArray;
+    const LONG *Order;
+    const VERTEX *PeeledVertices;
+    const EDGE3 *Edges3;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
-    //
-    // Initialize aliases.
-    //
-
-    Table = Graph->Context->Table;
-    IndexMask = Table->IndexMask;
+    Rtl = Graph->Context->Rtl;
+    UNREFERENCED_PARAMETER(Rtl);
     NumberOfKeys = Graph->NumberOfKeys;
     NumberOfEdges = Graph->NumberOfEdges;
-
-    //
-    // Invariant check: we should only be called on graphs that have already
-    // been determined to be invariant.
-    //
+    AssignedArray = Graph->Assigned;
+    Order = Graph->Order;
+    PeeledVertices = Graph->PeeledVertices;
+    Edges3 = Graph->Edges3;
 
     ASSERT(Graph->Flags.IsAcyclic);
 
-    EVENT_WRITE_GRAPH_ASSIGN_START();
+    ZeroMemory(AssignedArray, Graph->Info->AssignedSizeInBytes);
 
-    //
-    // Walk the graph and assign values.
-    //
+    EVENT_WRITE_GRAPH_ASSIGN_START();
 
     START_GRAPH_COUNTER();
 
-    for (Index = 0; Index < NumberOfKeys; Index++) {
+    if (PeeledVertices != NULL) {
+        for (Index = 0; Index < NumberOfKeys; Index++) {
+            Edge = (ULONG)Order[Index];
+            LeafVertex = PeeledVertices[Index];
+            EdgePair = Edges3[Edge];
+            NeighborVertex = EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex;
 
-        //
-        // Obtain the edge for the deletion order at this index.
-        //
+            AssignedValue = Edge - AssignedArray[NeighborVertex];
+            if (AssignedValue >= NumberOfEdges) {
+                AssignedValue += NumberOfEdges;
+            }
 
-        Order = Graph->Order[Index];
-        Edge3 = &Graph->Edges3[Order];
-
-        if (!IsVisitedVertex3(Graph, Edge3->Vertex1)) {
-            Vertex1 = Edge3->Vertex1;
-            Vertex2 = Edge3->Vertex2;
-        } else {
-            Vertex1 = Edge3->Vertex2;
-            Vertex2 = Edge3->Vertex1;
+            AssignedArray[LeafVertex] = AssignedValue;
         }
-
-        Assigned = Order - Graph->Assigned[Vertex2];
-        if (Assigned >= NumberOfEdges) {
-            Assigned += NumberOfEdges;
+    } else {
+        for (Index = 0; Index < NumberOfKeys; Index++) {
+            Edge = (ULONG)Order[Index];
+            EdgePair = Edges3[Edge];
+            if (!IsVisitedVertex3(Graph, EdgePair.Vertex1)) {
+                LeafVertex = EdgePair.Vertex1;
+                NeighborVertex = EdgePair.Vertex2;
+            } else {
+                LeafVertex = EdgePair.Vertex2;
+                NeighborVertex = EdgePair.Vertex1;
+            }
+            AssignedValue = Edge - AssignedArray[NeighborVertex];
+            if (AssignedValue >= NumberOfEdges) {
+                AssignedValue += NumberOfEdges;
+            }
+            AssignedArray[LeafVertex] = AssignedValue;
+            RegisterVertexVisit3(Graph, LeafVertex);
+            RegisterVertexVisit3(Graph, NeighborVertex);
         }
-
-        ASSERT(Graph->Assigned[Vertex1] == INITIAL_ASSIGNMENT_VALUE);
-        Graph->Assigned[Vertex1] = Assigned;
-
-        //
-        // Set both vertices as visited.
-        //
-
-        RegisterVertexVisit3(Graph, Vertex1);
-        RegisterVertexVisit3(Graph, Vertex2);
     }
 
     STOP_GRAPH_COUNTER(Assign);
@@ -1332,91 +905,74 @@ HRESULT
 GraphAssign16(
     PGRAPH Graph
     )
-/*++
-
-Routine Description:
-
-    This routine is called after a graph has determined to be acyclic.  It is
-    responsible for walking the graph and assigning values to edges in order to
-    complete the perfect hash solution.  This implementation deals with USHORT
-    assigned arrays, i.e. tables with vertex counts less than or equal to 65535.
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph to operate on.
-
-Return Value:
-
-    None.
-
---*/
 {
-    PEDGE163 Edge3;
-    SHORT Order;
-    USHORT Index;
-    VERTEX16 Vertex1;
-    VERTEX16 Vertex2;
-    USHORT Assigned;
-    USHORT NumberOfKeys;
+    PRTL Rtl;
+    ULONG Index;
+    USHORT Edge;
+    USHORT AssignedValue;
+    VERTEX16 LeafVertex;
+    VERTEX16 NeighborVertex;
+    EDGE163 EdgePair;
+    ULONG NumberOfKeys;
     USHORT NumberOfEdges;
-    PPERFECT_HASH_TABLE Table;
+    PASSIGNED16 AssignedArray;
+    const SHORT *Order16;
+    const VERTEX16 *PeeledVertices16;
+    const EDGE163 *Edges163;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
-    //
-    // Initialize aliases.
-    //
-
-    Table = Graph->Context->Table;
-    NumberOfKeys = (USHORT)Graph->NumberOfKeys;
+    Rtl = Graph->Context->Rtl;
+    UNREFERENCED_PARAMETER(Rtl);
+    NumberOfKeys = Graph->NumberOfKeys;
     NumberOfEdges = (USHORT)Graph->NumberOfEdges;
-
-    //
-    // Invariant check: we should only be called on graphs that have already
-    // been determined to be invariant.
-    //
+    AssignedArray = Graph->Assigned16;
+    Order16 = Graph->Order16;
+    PeeledVertices16 = Graph->PeeledVertices16;
+    Edges163 = Graph->Edges163;
 
     ASSERT(Graph->Flags.IsAcyclic);
 
-    EVENT_WRITE_GRAPH_ASSIGN_START();
+    ZeroMemory(AssignedArray, Graph->Info->AssignedSizeInBytes);
 
-    //
-    // Walk the graph and assign values.
-    //
+    EVENT_WRITE_GRAPH_ASSIGN_START();
 
     START_GRAPH_COUNTER();
 
-    for (Index = Graph->Order16Index; Index < NumberOfKeys; Index++) {
+    if (PeeledVertices16 != NULL) {
+        for (Index = 0; Index < NumberOfKeys; Index++) {
+            Edge = (USHORT)Order16[Index];
+            LeafVertex = PeeledVertices16[Index];
+            EdgePair = Edges163[Edge];
+            NeighborVertex =
+                (VERTEX16)(EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex);
 
-        //
-        // Obtain the edge for the deletion order at this index.
-        //
+            AssignedValue = (USHORT)(Edge - AssignedArray[NeighborVertex]);
+            if (AssignedValue >= NumberOfEdges) {
+                AssignedValue = (USHORT)(AssignedValue + NumberOfEdges);
+            }
 
-        Order = Graph->Order16[Index];
-        Edge3 = &Graph->Edges163[Order];
-
-        if (!IsVisitedVertex16(Graph, Edge3->Vertex1)) {
-            Vertex1 = Edge3->Vertex1;
-            Vertex2 = Edge3->Vertex2;
-        } else {
-            Vertex1 = Edge3->Vertex2;
-            Vertex2 = Edge3->Vertex1;
+            AssignedArray[LeafVertex] = AssignedValue;
         }
-
-        Assigned = Order - Graph->Assigned16[Vertex2];
-        if (Assigned >= NumberOfEdges) {
-            Assigned += NumberOfEdges;
+    } else {
+        for (Index = 0; Index < NumberOfKeys; Index++) {
+            Edge = (USHORT)Order16[Index];
+            EdgePair = Edges163[Edge];
+            if (!IsVisitedVertex16(Graph, EdgePair.Vertex1)) {
+                LeafVertex = EdgePair.Vertex1;
+                NeighborVertex = EdgePair.Vertex2;
+            } else {
+                LeafVertex = EdgePair.Vertex2;
+                NeighborVertex = EdgePair.Vertex1;
+            }
+            AssignedValue = (USHORT)(Edge - AssignedArray[NeighborVertex]);
+            if (AssignedValue >= NumberOfEdges) {
+                AssignedValue = (USHORT)(AssignedValue + NumberOfEdges);
+            }
+            AssignedArray[LeafVertex] = AssignedValue;
+            RegisterVertex16Visit(Graph, LeafVertex);
+            RegisterVertex16Visit(Graph, NeighborVertex);
         }
-
-        ASSERT(Graph->Assigned16[Vertex1] == INITIAL_ASSIGNMENT_VALUE);
-        Graph->Assigned16[Vertex1] = Assigned;
-
-        //
-        // Set both vertices as visited.
-        //
-
-        RegisterVertex16Visit(Graph, Vertex1);
-        RegisterVertex16Visit(Graph, Vertex2);
     }
 
     STOP_GRAPH_COUNTER(Assign);

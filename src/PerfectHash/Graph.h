@@ -930,7 +930,30 @@ typedef union _GRAPH_FLAGS {
         //
 
         ULONG UsedJitHashFunction:1;
-        ULONG Unused:7;
+
+        //
+        // When set, GraphImpl3 uses packed 32-bit (Degree8 << 24) | XorEdge24
+        // words in PackedVertices3 instead of 64-bit VERTEX3 elements.
+        //
+
+        ULONG UsingPackedVertices3:1;
+
+        //
+        // Dirty-state tracking flags to eliminate redundant full-buffer clears
+        // across failed graph-solving attempts in GraphReset().
+        //
+
+        ULONG Vertices3Dirty:1;
+        ULONG AssignedBitmapDirty:1;
+        ULONG CoverageDirty:1;
+        ULONG OrderDirty:1;
+        ULONG AttemptPromotedVertices3:1;
+
+        //
+        // Unused bits.
+        //
+
+        ULONG Unused:1;
     };
     LONG AsLong;
     ULONG AsULong;
@@ -1136,6 +1159,7 @@ typedef struct _GRAPH_INFO {
     ULONGLONG Vertices3SizeInBytes;
     ULONGLONG VertexPairsSizeInBytes;
     ULONGLONG ValuesSizeInBytes;
+    ULONGLONG PeeledVerticesSizeInBytes;
 
     ULONGLONG CuVertexLocksSizeInBytes;
     ULONGLONG CuEdgeLocksSizeInBytes;
@@ -1689,6 +1713,17 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     };
 
     //
+    // Degree-1 leaf vertex peeled alongside each Order[i] edge in GraphImpl3,
+    // enabling branchless VisitedVerticesBitmap-free GraphAssign3/16.
+    //
+
+    _Writable_elements_(NumberOfKeys)
+    union {
+        PVERTEX PeeledVertices;
+        PVERTEX16 PeeledVertices16;
+    };
+
+    //
     // Array of the "next" edge array, as per the referenced papers.
     //
 
@@ -1726,6 +1761,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     union {
         PVERTEX3 Vertices3;
         PVERTEX163 Vertices163;
+        PULONG PackedVertices3;
     };
 
     //

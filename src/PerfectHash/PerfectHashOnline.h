@@ -54,6 +54,22 @@ extern PERFECT_HASH_ONLINE_RUNDOWN PerfectHashOnlineRundown;
 extern PERFECT_HASH_ONLINE_CREATE_TABLE_FROM_KEYS
     PerfectHashOnlineCreateTableFromKeys;
 extern PERFECT_HASH_ONLINE_COMPILE_TABLE PerfectHashOnlineCompileTable;
+
+HRESULT
+PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+    _In_ PPERFECT_HASH_ONLINE Online,
+    _In_ PERFECT_HASH_ALGORITHM_ID AlgorithmId,
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
+    _In_ PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId,
+    _In_ ULONG KeySizeInBytes,
+    _In_ ULONGLONG NumberOfKeys,
+    _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) PVOID KeysArray,
+    _In_opt_ PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlagsPointer,
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlagsPointer,
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters,
+    _In_ ULONG RequestedMaximumConcurrency,
+    _COM_Outptr_ PPERFECT_HASH_TABLE *TablePointer
+    );
 #endif
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

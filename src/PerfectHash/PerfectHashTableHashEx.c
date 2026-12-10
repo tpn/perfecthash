@@ -843,7 +843,8 @@ Return Value:
 
 --*/
 {
-#if defined(_M_X64) || defined(_M_AMD64) || defined(__x86_64__)
+#if (defined(_M_X64) || defined(_M_AMD64) || defined(__x86_64__)) && \
+    (defined(_MSC_VER) || defined(__AES__))
     XMMWORD KeyXmm;
     XMMWORD Seed1Xmm;
     XMMWORD Seed2Xmm;

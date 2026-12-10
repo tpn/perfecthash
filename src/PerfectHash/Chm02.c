@@ -795,6 +795,21 @@ Return Value:
                    GraphInfoOnDisk,
                    sizeof(*NewGraphInfoOnDisk));
 
+        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfAttempts =
+            Context->Attempts;
+        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfFailedAttempts =
+            Context->FailedAttempts;
+        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfSolutionsFound =
+            Context->FinishedCount;
+        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfTableResizeEvents =
+            Context->NumberOfTableResizeEvents;
+        NewGraphInfoOnDisk->TableInfoOnDisk.TotalNumberOfAttemptsWithSmallerTableSizes =
+            Context->TotalNumberOfAttemptsWithSmallerTableSizes;
+        NewGraphInfoOnDisk->TableInfoOnDisk.InitialTableSize =
+            Context->InitialTableSize;
+        NewGraphInfoOnDisk->TableInfoOnDisk.ClosestWeCameToSolvingGraphWithSmallerTableSizes =
+            Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes;
+
         if (DebugCuda) {
             fprintf(stderr, "[Chm02] Copied GraphInfoOnDisk.\n");
         }
@@ -1165,8 +1180,14 @@ ReleaseGraphs:
     }
 
     //
-    // Release the table's output path if applicable.
+    // Release the table's output path if applicable, and ensure no stack
+    // pointers escape on failure.
     //
+
+    Context->GraphInfoOnDisk = NULL;
+    if (Table->TableInfoOnDisk == &GraphInfo.TableInfoOnDisk) {
+        Table->TableInfoOnDisk = NULL;
+    }
 
     RELEASE(Table->OutputPath);
 

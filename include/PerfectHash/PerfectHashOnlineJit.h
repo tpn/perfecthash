@@ -95,6 +95,11 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
     PhOnlineJitMaxIsaSve2,
 } PH_ONLINE_JIT_MAX_ISA;
 
+#define PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS          (1u << 0)
+#define PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER (1u << 1)
+#define PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED    (1u << 2)
+#define PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16      (1u << 3)
+
 // Require the requested batch width. A failed compile keeps the table's
 // previous index implementation available to subsequent lookups.
 #define PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH (1u << 0)
@@ -115,6 +120,30 @@ PhOnlineJitClose(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineJitSetMaxConcurrency(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t MaxConcurrency
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetDeterministicRngSeed(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint64_t RngSeed,
+    uint32_t Enabled
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetCreateSeeds(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t InitialResizes,
+    const uint32_t *Seeds,
+    uint32_t SeedCount
+    );
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitCreateTable32(
     PH_ONLINE_JIT_CONTEXT *Context,
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
@@ -125,11 +154,33 @@ PhOnlineJitCreateTable32(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineJitCreateTable32Ex(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    );
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitCreateTable64(
     PH_ONLINE_JIT_CONTEXT *Context,
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     const uint64_t *Keys,
     uint64_t NumberOfKeys,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable64Ex(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint64_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
     PH_ONLINE_JIT_TABLE **TablePointer
     );
 
@@ -195,11 +246,59 @@ PhOnlineJitFreeCudaTableData(
     void *TableData
     );
 
+typedef struct PH_ONLINE_JIT_TABLE_METRICS {
+    uint32_t SizeOfStruct;
+    uint32_t AlgorithmId;
+    uint32_t HashFunctionId;
+    uint32_t MaskFunctionId;
+    uint32_t AssignedElementSizeInBytes;
+    uint32_t Flags;
+    uint64_t NumberOfKeys;
+    uint64_t NumberOfTableElements;
+    uint64_t TableDataSizeInBytes;
+    uint64_t NumberOfAttempts;
+    uint64_t NumberOfFailedAttempts;
+    uint64_t NumberOfSolutionsFound;
+    uint64_t NumberOfTableResizeEvents;
+    uint64_t TotalNumberOfAttemptsWithSmallerTableSizes;
+} PH_ONLINE_JIT_TABLE_METRICS;
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetTableInfo(
     PH_ONLINE_JIT_TABLE *Table,
     PH_ONLINE_JIT_TABLE_INFO *TableInfo
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetTableMetrics(
+    PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_TABLE_METRICS *Metrics
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineGetRawTableMetrics(
+    void *RawPerfectHashTable,
+    PH_ONLINE_JIT_TABLE_METRICS *Metrics
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineCreateRawTableWithConcurrency(
+    void *RawPerfectHashOnline,
+    uint32_t AlgorithmId,
+    uint32_t HashFunctionId,
+    uint32_t MaskFunctionId,
+    uint32_t KeySizeInBytes,
+    uint64_t NumberOfKeys,
+    void *KeysArray,
+    void *KeysLoadFlags,
+    void *TableCreateFlags,
+    void *TableCreateParameters,
+    uint32_t MaximumConcurrency,
+    void **RawPerfectHashTablePointer
     );
 
 PH_ONLINE_JIT_API
@@ -247,6 +346,24 @@ int32_t
 PhOnlineJitIndex32x16(
     PH_ONLINE_JIT_TABLE *Table,
     const uint32_t *Keys,
+    uint32_t *Indexes
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex32Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex64Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *Keys,
+    size_t NumberOfKeys,
     uint32_t *Indexes
     );
 

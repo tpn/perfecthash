@@ -35,12 +35,12 @@ extern "C" {
 static inline
 uint32_t
 RotateLeft32_C(
-    uint32_t a,
-    uint32_t b
+    uint32_t Value,
+    uint32_t Count
     )
 {
-    b &= 31;
-    return (a << b) | (a >> (32 - b));
+    Count &= 31u;
+    return (Value << Count) | (Value >> ((0u - Count) & 31u));
 }
 
 //
@@ -50,12 +50,12 @@ RotateLeft32_C(
 static inline
 uint32_t
 RotateRight32_C(
-    uint32_t a,
-    uint32_t b
+    uint32_t Value,
+    uint32_t Count
     )
 {
-    b &= 31;
-    return (a >> b) | (a << (32 - b));
+    Count &= 31u;
+    return (Value >> Count) | (Value << ((0u - Count) & 31u));
 }
 
 //
@@ -65,12 +65,12 @@ RotateRight32_C(
 static inline
 uint64_t
 RotateLeft64_C(
-    uint64_t a,
-    uint64_t b
+    uint64_t Value,
+    uint64_t Count
     )
 {
-    b &= 63;
-    return (a << b) | (a >> (64 - b));
+    Count &= 63u;
+    return (Value << Count) | (Value >> ((0u - Count) & 63u));
 }
 
 //
@@ -80,12 +80,12 @@ RotateLeft64_C(
 static inline
 uint64_t
 RotateRight64_C(
-    uint64_t a,
-    uint64_t b
+    uint64_t Value,
+    uint64_t Count
     )
 {
-    b &= 63;
-    return (a >> b) | (a << (64 - b));
+    Count &= 63u;
+    return (Value >> Count) | (Value << ((0u - Count) & 63u));
 }
 
 //
@@ -95,24 +95,24 @@ RotateRight64_C(
 static inline
 uint64_t
 ExtractBits64_C(
-    uint64_t value,
-    uint64_t mask
+    uint64_t Value,
+    uint64_t Mask
     )
 {
-    uint64_t result = 0;
-    uint64_t bit_position = 0;
+    uint64_t Result = 0;
+    uint64_t BitPosition = 0;
 
-    while (mask != 0) {
-        if (mask & 1) {
-            result |= (value & 1) << bit_position;
-            bit_position++;
+    while (Mask != 0) {
+        if (Mask & 1) {
+            Result |= (Value & 1) << BitPosition;
+            BitPosition++;
         }
 
-        mask >>= 1;
-        value >>= 1;
+        Mask >>= 1;
+        Value >>= 1;
     }
 
-    return result;
+    return Result;
 }
 
 //
@@ -122,31 +122,33 @@ ExtractBits64_C(
 static inline
 uint32_t
 Crc32cU8_C(
-    uint32_t crc,
-    uint8_t value
+    uint32_t Crc,
+    uint8_t Value
     )
 {
-    uint32_t i;
-    crc ^= value;
-    for (i = 0; i < 8; i++) {
-        uint32_t mask = (uint32_t)-(int)(crc & 1);
-        crc = (crc >> 1) ^ (0x82F63B78u & mask);
+    uint32_t Index;
+    uint32_t Mask;
+
+    Crc ^= Value;
+    for (Index = 0; Index < 8; Index++) {
+        Mask = (uint32_t)-(int)(Crc & 1);
+        Crc = (Crc >> 1) ^ (0x82F63B78u & Mask);
     }
-    return crc;
+    return Crc;
 }
 
 static inline
 uint32_t
 Crc32u32_C(
-    uint32_t crc,
-    uint32_t value
+    uint32_t Crc,
+    uint32_t Value
     )
 {
-    crc = Crc32cU8_C(crc, (uint8_t)value);
-    crc = Crc32cU8_C(crc, (uint8_t)(value >> 8));
-    crc = Crc32cU8_C(crc, (uint8_t)(value >> 16));
-    crc = Crc32cU8_C(crc, (uint8_t)(value >> 24));
-    return crc;
+    Crc = Crc32cU8_C(Crc, (uint8_t)Value);
+    Crc = Crc32cU8_C(Crc, (uint8_t)(Value >> 8));
+    Crc = Crc32cU8_C(Crc, (uint8_t)(Value >> 16));
+    Crc = Crc32cU8_C(Crc, (uint8_t)(Value >> 24));
+    return Crc;
 }
 
 //
@@ -204,8 +206,16 @@ Crc32u32_C(
 #define RotateLeft32  _rotl
 #define RotateRight64 _rotr64
 #define RotateLeft64  _rotl64
+#ifdef __BMI2__
 #define ExtractBits64 _pext_u64
+#else
+#define ExtractBits64 ExtractBits64_C
+#endif
+#ifdef __SSE4_2__
 #define Crc32u32      _mm_crc32_u32
+#else
+#define Crc32u32      Crc32u32_C
+#endif
 
 #   endif // arm64
 #else
@@ -239,7 +249,7 @@ Crc32u32_C(
 #define CPHAPI
 #endif
 
-#ifdef _M_X64
+#if defined(_WIN32) && defined(_M_X64)
 
 #define RotateRight32 _rotr
 #define RotateLeft32  _rotl

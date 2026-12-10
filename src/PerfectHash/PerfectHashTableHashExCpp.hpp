@@ -102,11 +102,10 @@ RotateRight(
 {
     constexpr ShiftType Bits = sizeof(ValueType) * 8;
 
+    Shift %= Bits;
     if (Shift == 0) {
         return Value;
     }
-
-    Shift %= Bits;
 
     return (Value >> Shift) | (Value << (Bits - Shift));
 }
@@ -123,11 +122,10 @@ RotateLeft(
 {
     constexpr ShiftType Bits = sizeof(ValueType) * 8;
 
+    Shift %= Bits;
     if (Shift == 0) {
         return Value;
     }
-
-    Shift %= Bits;
 
     return (Value << Shift) | (Value >> (Bits - Shift));
 }

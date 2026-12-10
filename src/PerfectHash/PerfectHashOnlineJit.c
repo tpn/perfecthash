@@ -22,6 +22,181 @@ Abstract:
 
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 
+#define PH_ONLINE_JIT_VALID_CREATE_FLAGS (        \
+    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |         \
+    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |\
+    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |   \
+    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16       \
+)
+
+static
+int32_t
+PhNormalizeOnlineJitResult(
+    _In_ HRESULT Result
+    )
+{
+    if (Result == S_OK) {
+        return S_OK;
+    }
+
+    if (Result == PH_I_OUT_OF_MEMORY ||
+        Result == PH_I_LOW_MEMORY ||
+        Result == PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS) {
+        return E_OUTOFMEMORY;
+    }
+
+    if (Result > 0) {
+        return (int32_t)((uint32_t)Result | 0x80000000u);
+    }
+
+    return (int32_t)Result;
+}
+
+static
+HRESULT
+PhResolveOnlineJitCreateFlags(
+    _In_ uint32_t Flags,
+    _Out_ PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags,
+    _Out_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags
+    )
+{
+    uint32_t OrderFlags;
+
+    if (!ARGUMENT_PRESENT(KeysLoadFlags) ||
+        !ARGUMENT_PRESENT(TableCreateFlags)) {
+        return E_POINTER;
+    }
+
+    if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0) {
+        return E_INVALIDARG;
+    }
+
+    OrderFlags = Flags & (
+        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+        PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
+        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
+    );
+
+    if ((OrderFlags & (OrderFlags - 1u)) != 0) {
+        return E_INVALIDARG;
+    }
+
+    KeysLoadFlags->AsULong = 0;
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER) != 0) {
+        KeysLoadFlags->PreserveKeyOrder = TRUE;
+    } else if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0) {
+        KeysLoadFlags->KeysAreSorted = TRUE;
+    } else {
+        KeysLoadFlags->SortKeys = TRUE;
+    }
+
+    TableCreateFlags->AsULongLong = 0;
+    TableCreateFlags->NoFileIo = TRUE;
+    TableCreateFlags->Quiet = TRUE;
+    TableCreateFlags->HashAllKeysFirst = TRUE;
+#if (defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)) && !defined(PH_MAC)
+    TableCreateFlags->TryUseAvx2HashFunction = TRUE;
+    TableCreateFlags->TryUseAvx512HashFunction = TRUE;
+#endif
+    TableCreateFlags->DoNotTryUseHash16Impl =
+        ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16) != 0) ? TRUE : FALSE;
+
+    return S_OK;
+}
+
+static
+VOID
+PhPopulateOnlineJitCreateParameters(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _Out_writes_(4) PPERFECT_HASH_TABLE_CREATE_PARAMETER Params,
+    _Out_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams,
+    _Out_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS *CreateParamsPointer
+    )
+{
+    ULONG ParamCount = 0;
+
+    memset(Params, 0, sizeof(*Params) * 4);
+    memset(CreateParams, 0, sizeof(*CreateParams));
+
+    if (Context->HasDeterministicRngSeed != 0) {
+        Params[ParamCount].Id = TableCreateParameterRngId;
+        Params[ParamCount].AsRngId = PerfectHashRngPhilox43210Id;
+        ParamCount++;
+
+        Params[ParamCount].Id = TableCreateParameterRngSeedId;
+        Params[ParamCount].AsULongLong =
+            (ULONGLONG)Context->DeterministicRngSeed;
+        ParamCount++;
+    }
+
+    if (Context->InitialResizes > 0) {
+        Params[ParamCount].Id =
+            TableCreateParameterInitialNumberOfTableResizesId;
+        Params[ParamCount].AsULong = (ULONG)Context->InitialResizes;
+        ParamCount++;
+    }
+
+    if (Context->SeedCount > 0) {
+        Params[ParamCount].Id = TableCreateParameterSeedsId;
+        Params[ParamCount].AsValueArray.Values = Context->Seeds;
+        Params[ParamCount].AsValueArray.NumberOfValues =
+            (ULONG)Context->SeedCount;
+        Params[ParamCount].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+        ParamCount++;
+    }
+
+    if (ParamCount > 0) {
+        CreateParams->SizeOfStruct = sizeof(*CreateParams);
+        CreateParams->NumberOfElements = ParamCount;
+        CreateParams->Params = Params;
+        *CreateParamsPointer = CreateParams;
+    } else {
+        *CreateParamsPointer = NULL;
+    }
+}
+
+static
+uint32_t
+PhEffectiveOnlineJitVectorWidth(
+    _In_ PH_ONLINE_JIT_TABLE *Table
+    )
+{
+    PPERFECT_HASH_TABLE_JIT Jit;
+
+    if (!ARGUMENT_PRESENT(Table)) {
+        return 0;
+    }
+
+    if (Table->CompiledVectorWidth != 0) {
+        return Table->CompiledVectorWidth;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table) ||
+        !ARGUMENT_PRESENT(Table->Table->Jit) ||
+        !Table->Table->Jit->Flags.Valid) {
+        return 0;
+    }
+
+    Jit = Table->Table->Jit;
+    if (Jit->Flags.Index32x16Compiled) {
+        return 16;
+    }
+    if (Jit->Flags.Index32x8Compiled) {
+        return 8;
+    }
+    if (Jit->Flags.Index32x4Compiled) {
+        return 4;
+    }
+    if (Jit->Flags.Index32x2Compiled) {
+        return 2;
+    }
+    if (Jit->Flags.Index32Compiled) {
+        return 1;
+    }
+
+    return 0;
+}
+
 // The table owns this interface and its executable code. Callers quiesce
 // lookups before recompiling or releasing the table (see the public API).
 static
@@ -740,6 +915,108 @@ PhOnlineJitClose(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineJitSetMaxConcurrency(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t MaxConcurrency
+    )
+{
+    if (!ARGUMENT_PRESENT(Context)) {
+        return E_INVALIDARG;
+    }
+
+    Context->MaxConcurrency = MaxConcurrency;
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetDeterministicRngSeed(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint64_t RngSeed,
+    uint32_t Enabled
+    )
+{
+    if (!ARGUMENT_PRESENT(Context)) {
+        return E_INVALIDARG;
+    }
+
+    Context->DeterministicRngSeed = RngSeed;
+    Context->HasDeterministicRngSeed = Enabled ? 1u : 0u;
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetCreateSeeds(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t InitialResizes,
+    const uint32_t *Seeds,
+    uint32_t SeedCount
+    )
+{
+    uint32_t Index;
+
+    if (!ARGUMENT_PRESENT(Context)) {
+        return E_INVALIDARG;
+    }
+
+    if (SeedCount > 8u || (SeedCount > 0u && !ARGUMENT_PRESENT(Seeds))) {
+        return E_INVALIDARG;
+    }
+
+    Context->InitialResizes = InitialResizes;
+    Context->SeedCount = SeedCount;
+    memset(Context->Seeds, 0, sizeof(Context->Seeds));
+    for (Index = 0; Index < SeedCount; ++Index) {
+        Context->Seeds[Index] = (ULONG)Seeds[Index];
+    }
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineCreateRawTableWithConcurrency(
+    void *RawPerfectHashOnline,
+    uint32_t AlgorithmId,
+    uint32_t HashFunctionId,
+    uint32_t MaskFunctionId,
+    uint32_t KeySizeInBytes,
+    uint64_t NumberOfKeys,
+    void *KeysArray,
+    void *KeysLoadFlags,
+    void *TableCreateFlags,
+    void *TableCreateParameters,
+    uint32_t MaximumConcurrency,
+    void **RawPerfectHashTablePointer
+    )
+{
+    HRESULT Result;
+
+    if (!ARGUMENT_PRESENT(RawPerfectHashOnline) ||
+        !ARGUMENT_PRESENT(RawPerfectHashTablePointer)) {
+        return E_INVALIDARG;
+    }
+
+    Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+        (PPERFECT_HASH_ONLINE)RawPerfectHashOnline,
+        (PERFECT_HASH_ALGORITHM_ID)AlgorithmId,
+        (PERFECT_HASH_HASH_FUNCTION_ID)HashFunctionId,
+        (PERFECT_HASH_MASK_FUNCTION_ID)MaskFunctionId,
+        (ULONG)KeySizeInBytes,
+        (ULONGLONG)NumberOfKeys,
+        KeysArray,
+        (PPERFECT_HASH_KEYS_LOAD_FLAGS)KeysLoadFlags,
+        (PPERFECT_HASH_TABLE_CREATE_FLAGS)TableCreateFlags,
+        (PPERFECT_HASH_TABLE_CREATE_PARAMETERS)TableCreateParameters,
+        (ULONG)MaximumConcurrency,
+        (PPERFECT_HASH_TABLE *)RawPerfectHashTablePointer
+    );
+
+    return PhNormalizeOnlineJitResult(Result);
+}
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitCreateTable32(
     PH_ONLINE_JIT_CONTEXT *Context,
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
@@ -748,9 +1025,31 @@ PhOnlineJitCreateTable32(
     PH_ONLINE_JIT_TABLE **TablePointer
     )
 {
+    return PhOnlineJitCreateTable32Ex(Context,
+                                      HashFunction,
+                                      Keys,
+                                      NumberOfKeys,
+                                      0,
+                                      TablePointer);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable32Ex(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    )
+{
     HRESULT Result;
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags = {0};
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags = {0};
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[4];
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParamsPointer = NULL;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     PPERFECT_HASH_TABLE Table = NULL;
     PH_ONLINE_JIT_TABLE *Wrapper = NULL;
@@ -770,28 +1069,57 @@ PhOnlineJitCreateTable32(
         return Result;
     }
 
-    KeysLoadFlags.SortKeys = TRUE;
-    KeysLoadFlags.KeysAreSorted = FALSE;
-
-    TableCreateFlags.NoFileIo = TRUE;
-    TableCreateFlags.Quiet = TRUE;
-    TableCreateFlags.DoNotTryUseHash16Impl = TRUE;
-
-    Result = Context->Online->Vtbl->CreateTableFromKeys(
-        Context->Online,
-        PerfectHashChm01AlgorithmId,
-        HashFunctionId,
-        PerfectHashAndMaskFunctionId,
-        sizeof(ULONG),
-        (ULONGLONG)NumberOfKeys,
-        (PVOID)Keys,
-        &KeysLoadFlags,
-        &TableCreateFlags,
-        NULL,
-        &Table
-    );
+    Result = PhResolveOnlineJitCreateFlags(Flags,
+                                           &KeysLoadFlags,
+                                           &TableCreateFlags);
     if (FAILED(Result)) {
         return Result;
+    }
+
+    PhPopulateOnlineJitCreateParameters(Context,
+                                        Params,
+                                        &CreateParams,
+                                        &CreateParamsPointer);
+
+    if (Context->MaxConcurrency == 0 && CreateParamsPointer == NULL) {
+        Result = Context->Online->Vtbl->CreateTableFromKeys(
+            Context->Online,
+            PerfectHashChm01AlgorithmId,
+            HashFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            (ULONGLONG)NumberOfKeys,
+            (PVOID)Keys,
+            &KeysLoadFlags,
+            &TableCreateFlags,
+            NULL,
+            &Table
+        );
+    } else {
+        Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+            Context->Online,
+            PerfectHashChm01AlgorithmId,
+            HashFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            (ULONGLONG)NumberOfKeys,
+            (PVOID)Keys,
+            &KeysLoadFlags,
+            &TableCreateFlags,
+            CreateParamsPointer,
+            Context->MaxConcurrency,
+            &Table
+        );
+    }
+
+    if (Result != S_OK) {
+        if (Table) {
+            Table->Vtbl->Release(Table);
+        }
+        return PhNormalizeOnlineJitResult(Result);
+    }
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_UNEXPECTED;
     }
 
     Wrapper = (PH_ONLINE_JIT_TABLE *)calloc(1, sizeof(*Wrapper));
@@ -816,9 +1144,31 @@ PhOnlineJitCreateTable64(
     PH_ONLINE_JIT_TABLE **TablePointer
     )
 {
+    return PhOnlineJitCreateTable64Ex(Context,
+                                      HashFunction,
+                                      Keys,
+                                      NumberOfKeys,
+                                      0,
+                                      TablePointer);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable64Ex(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint64_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    )
+{
     HRESULT Result;
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags = {0};
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags = {0};
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[4];
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParamsPointer = NULL;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     PPERFECT_HASH_TABLE Table = NULL;
     PH_ONLINE_JIT_TABLE *Wrapper = NULL;
@@ -838,36 +1188,61 @@ PhOnlineJitCreateTable64(
         return Result;
     }
 
-    KeysLoadFlags.SortKeys = TRUE;
-    KeysLoadFlags.KeysAreSorted = FALSE;
-
-    TableCreateFlags.NoFileIo = TRUE;
-    TableCreateFlags.Quiet = TRUE;
-    TableCreateFlags.DoNotTryUseHash16Impl = TRUE;
-
-    Result = Context->Online->Vtbl->CreateTableFromKeys(
-        Context->Online,
-        PerfectHashChm01AlgorithmId,
-        HashFunctionId,
-        PerfectHashAndMaskFunctionId,
-        sizeof(ULONGLONG),
-        (ULONGLONG)NumberOfKeys,
-        (PVOID)Keys,
-        &KeysLoadFlags,
-        &TableCreateFlags,
-        NULL,
-        &Table
-    );
+    Result = PhResolveOnlineJitCreateFlags(Flags,
+                                           &KeysLoadFlags,
+                                           &TableCreateFlags);
     if (FAILED(Result)) {
         return Result;
+    }
+
+    PhPopulateOnlineJitCreateParameters(Context,
+                                        Params,
+                                        &CreateParams,
+                                        &CreateParamsPointer);
+
+    if (Context->MaxConcurrency == 0 && CreateParamsPointer == NULL) {
+        Result = Context->Online->Vtbl->CreateTableFromKeys(
+            Context->Online,
+            PerfectHashChm01AlgorithmId,
+            HashFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONGLONG),
+            (ULONGLONG)NumberOfKeys,
+            (PVOID)Keys,
+            &KeysLoadFlags,
+            &TableCreateFlags,
+            NULL,
+            &Table
+        );
+    } else {
+        Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+            Context->Online,
+            PerfectHashChm01AlgorithmId,
+            HashFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONGLONG),
+            (ULONGLONG)NumberOfKeys,
+            (PVOID)Keys,
+            &KeysLoadFlags,
+            &TableCreateFlags,
+            CreateParamsPointer,
+            Context->MaxConcurrency,
+            &Table
+        );
+    }
+
+    if (Result != S_OK) {
+        if (Table) {
+            Table->Vtbl->Release(Table);
+        }
+        return PhNormalizeOnlineJitResult(Result);
     }
     if (!ARGUMENT_PRESENT(Table)) {
         return E_UNEXPECTED;
     }
 
     if (!ARGUMENT_PRESENT(Table->TableInfoOnDisk) ||
-        Table->TableInfoOnDisk->OriginalKeySizeInBytes <= sizeof(uint32_t) ||
-        Table->TableInfoOnDisk->KeySizeInBytes > sizeof(uint32_t)) {
+        Table->TableInfoOnDisk->KeySizeInBytes > sizeof(ULONG)) {
         Table->Vtbl->Release(Table);
         return PH_E_NOT_IMPLEMENTED;
     }
@@ -934,6 +1309,10 @@ PhOnlineJitCompileTableEx(
         !ARGUMENT_PRESENT(Context->Online) ||
         !ARGUMENT_PRESENT(Table) ||
         !ARGUMENT_PRESENT(Table->Table)) {
+        return E_INVALIDARG;
+    }
+
+    if ((Flags & ~PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH) != 0) {
         return E_INVALIDARG;
     }
 
@@ -1006,6 +1385,8 @@ PhOnlineJitCompileTableEx(
                                                CandidateWidths[Index],
                                                JitMaxIsa);
             if (SUCCEEDED(Result)) {
+                Table->CompiledVectorWidth =
+                    (CandidateWidths[Index] == 0) ? 1 : CandidateWidths[Index];
                 if (ARGUMENT_PRESENT(EffectiveBackend)) {
                     *EffectiveBackend = CandidateBackend;
                 }
@@ -1226,6 +1607,8 @@ PhOnlineJitGetTableInfo(
 {
     HRESULT Result;
     PTABLE_INFO_ON_DISK Info;
+    PUCHAR TableInfoBytes;
+    size_t Offset;
 
     if (!ARGUMENT_PRESENT(Table) ||
         !ARGUMENT_PRESENT(Table->Table) ||
@@ -1235,11 +1618,9 @@ PhOnlineJitGetTableInfo(
     }
 
     Info = Table->Table->TableInfoOnDisk;
-    {
-        PUCHAR TableInfoBytes = (PUCHAR)TableInfo;
-        for (size_t Offset = 0; Offset < sizeof(*TableInfo); Offset++) {
-            TableInfoBytes[Offset] = 0;
-        }
+    TableInfoBytes = (PUCHAR)TableInfo;
+    for (Offset = 0; Offset < sizeof(*TableInfo); Offset++) {
+        TableInfoBytes[Offset] = 0;
     }
 
     TableInfo->KeySizeInBytes = Info->KeySizeInBytes;
@@ -1274,6 +1655,136 @@ PhOnlineJitGetTableInfo(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineGetRawTableMetrics(
+    void *RawPerfectHashTable,
+    PH_ONLINE_JIT_TABLE_METRICS *Metrics
+    )
+{
+    PPERFECT_HASH_TABLE InnerTable;
+    PTABLE_INFO_ON_DISK Info;
+
+    if (!ARGUMENT_PRESENT(RawPerfectHashTable) ||
+        !ARGUMENT_PRESENT(Metrics)) {
+        return E_INVALIDARG;
+    }
+
+    if (Metrics->SizeOfStruct != 0 &&
+        Metrics->SizeOfStruct < sizeof(*Metrics)) {
+        return E_INVALIDARG;
+    }
+
+    InnerTable = (PPERFECT_HASH_TABLE)RawPerfectHashTable;
+    Info = InnerTable->TableInfoOnDisk;
+    if (!ARGUMENT_PRESENT(Info)) {
+        return E_INVALIDARG;
+    }
+
+    memset(Metrics, 0, sizeof(*Metrics));
+    Metrics->SizeOfStruct = sizeof(*Metrics);
+    Metrics->AlgorithmId = (uint32_t)InnerTable->AlgorithmId;
+    Metrics->HashFunctionId = (uint32_t)InnerTable->HashFunctionId;
+    Metrics->MaskFunctionId = (uint32_t)InnerTable->MaskFunctionId;
+    Metrics->AssignedElementSizeInBytes = Info->AssignedElementSizeInBytes;
+    Metrics->Flags = Info->Flags.AsULong;
+    Metrics->NumberOfKeys = Info->NumberOfKeys.QuadPart;
+    Metrics->NumberOfTableElements = Info->NumberOfTableElements.QuadPart;
+    Metrics->TableDataSizeInBytes = (InnerTable->TableDataSizeInBytes > 0)
+        ? (uint64_t)InnerTable->TableDataSizeInBytes
+        : (Info->NumberOfTableElements.QuadPart *
+           (uint64_t)Info->AssignedElementSizeInBytes);
+    Metrics->NumberOfAttempts = Info->NumberOfAttempts;
+    Metrics->NumberOfFailedAttempts = Info->NumberOfFailedAttempts;
+    Metrics->NumberOfSolutionsFound = Info->NumberOfSolutionsFound;
+    Metrics->NumberOfTableResizeEvents = Info->NumberOfTableResizeEvents;
+    Metrics->TotalNumberOfAttemptsWithSmallerTableSizes =
+        Info->TotalNumberOfAttemptsWithSmallerTableSizes;
+
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetTableMetrics(
+    PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_TABLE_METRICS *Metrics
+    )
+{
+    if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table) ||
+        !ARGUMENT_PRESENT(Metrics)) {
+        return E_INVALIDARG;
+    }
+
+    return PhOnlineGetRawTableMetrics(Table->Table, Metrics);
+}
+
+static
+HRESULT
+PhDispatchOnlineJitVectorChunk(
+    _In_ PPERFECT_HASH_TABLE_JIT_INTERFACE Jit,
+    _In_ uint32_t VectorWidth,
+    _In_reads_(VectorWidth) const uint32_t *Keys,
+    _Out_writes_(VectorWidth) uint32_t *Indexes
+    )
+{
+    switch (VectorWidth) {
+        case 16:
+            return Jit->Vtbl->Index32x16(
+                Jit,
+                (ULONG)Keys[0],  (ULONG)Keys[1],
+                (ULONG)Keys[2],  (ULONG)Keys[3],
+                (ULONG)Keys[4],  (ULONG)Keys[5],
+                (ULONG)Keys[6],  (ULONG)Keys[7],
+                (ULONG)Keys[8],  (ULONG)Keys[9],
+                (ULONG)Keys[10], (ULONG)Keys[11],
+                (ULONG)Keys[12], (ULONG)Keys[13],
+                (ULONG)Keys[14], (ULONG)Keys[15],
+                (PULONG)&Indexes[0],  (PULONG)&Indexes[1],
+                (PULONG)&Indexes[2],  (PULONG)&Indexes[3],
+                (PULONG)&Indexes[4],  (PULONG)&Indexes[5],
+                (PULONG)&Indexes[6],  (PULONG)&Indexes[7],
+                (PULONG)&Indexes[8],  (PULONG)&Indexes[9],
+                (PULONG)&Indexes[10], (PULONG)&Indexes[11],
+                (PULONG)&Indexes[12], (PULONG)&Indexes[13],
+                (PULONG)&Indexes[14], (PULONG)&Indexes[15]
+            );
+
+        case 8:
+            return Jit->Vtbl->Index32x8(
+                Jit,
+                (ULONG)Keys[0], (ULONG)Keys[1],
+                (ULONG)Keys[2], (ULONG)Keys[3],
+                (ULONG)Keys[4], (ULONG)Keys[5],
+                (ULONG)Keys[6], (ULONG)Keys[7],
+                (PULONG)&Indexes[0], (PULONG)&Indexes[1],
+                (PULONG)&Indexes[2], (PULONG)&Indexes[3],
+                (PULONG)&Indexes[4], (PULONG)&Indexes[5],
+                (PULONG)&Indexes[6], (PULONG)&Indexes[7]
+            );
+
+        case 4:
+            return Jit->Vtbl->Index32x4(
+                Jit,
+                (ULONG)Keys[0], (ULONG)Keys[1],
+                (ULONG)Keys[2], (ULONG)Keys[3],
+                (PULONG)&Indexes[0], (PULONG)&Indexes[1],
+                (PULONG)&Indexes[2], (PULONG)&Indexes[3]
+            );
+
+        case 2:
+            return Jit->Vtbl->Index32x2(
+                Jit,
+                (ULONG)Keys[0], (ULONG)Keys[1],
+                (PULONG)&Indexes[0], (PULONG)&Indexes[1]
+            );
+
+        default:
+            return PH_E_NOT_IMPLEMENTED;
+    }
+}
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitIndex32x2(
     PH_ONLINE_JIT_TABLE *Table,
     const uint32_t *Keys,
@@ -1281,12 +1792,20 @@ PhOnlineJitIndex32x2(
     )
 {
     HRESULT Result;
+    PTABLE_INFO_ON_DISK TableInfo;
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
 
     if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Keys) ||
         !ARGUMENT_PRESENT(Indexes)) {
         return E_INVALIDARG;
+    }
+
+    TableInfo = Table->Table->TableInfoOnDisk;
+    if (ARGUMENT_PRESENT(TableInfo) &&
+        TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
     }
 
     Result = PhGetOnlineJitInterface(Table, &Jit);
@@ -1294,13 +1813,7 @@ PhOnlineJitIndex32x2(
         return Result;
     }
 
-    return Jit->Vtbl->Index32x2(
-        Jit,
-        (ULONG)Keys[0],
-        (ULONG)Keys[1],
-        (PULONG)&Indexes[0],
-        (PULONG)&Indexes[1]
-    );
+    return PhDispatchOnlineJitVectorChunk(Jit, 2, Keys, Indexes);
 }
 
 PH_ONLINE_JIT_API
@@ -1354,7 +1867,8 @@ PhOnlineJitIndex64(
         TableInfo->KeySizeInBytes > sizeof(uint32_t)) {
         return PH_E_NOT_IMPLEMENTED;
     }
-    DownsizedKey = (ULONG)ExtractBits64((ULONGLONG)Key, Table->Table->DownsizeBitmap);
+    DownsizedKey = (ULONG)ExtractBits64((ULONGLONG)Key,
+                                        Table->Table->DownsizeBitmap);
     return Table->Table->Vtbl->Index(Table->Table, DownsizedKey, (PULONG)Index);
 }
 
@@ -1367,12 +1881,20 @@ PhOnlineJitIndex32x4(
     )
 {
     HRESULT Result;
+    PTABLE_INFO_ON_DISK TableInfo;
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
 
     if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Keys) ||
         !ARGUMENT_PRESENT(Indexes)) {
         return E_INVALIDARG;
+    }
+
+    TableInfo = Table->Table->TableInfoOnDisk;
+    if (ARGUMENT_PRESENT(TableInfo) &&
+        TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
     }
 
     Result = PhGetOnlineJitInterface(Table, &Jit);
@@ -1380,17 +1902,7 @@ PhOnlineJitIndex32x4(
         return Result;
     }
 
-    return Jit->Vtbl->Index32x4(
-        Jit,
-        (ULONG)Keys[0],
-        (ULONG)Keys[1],
-        (ULONG)Keys[2],
-        (ULONG)Keys[3],
-        (PULONG)&Indexes[0],
-        (PULONG)&Indexes[1],
-        (PULONG)&Indexes[2],
-        (PULONG)&Indexes[3]
-    );
+    return PhDispatchOnlineJitVectorChunk(Jit, 4, Keys, Indexes);
 }
 
 PH_ONLINE_JIT_API
@@ -1402,12 +1914,20 @@ PhOnlineJitIndex32x8(
     )
 {
     HRESULT Result;
+    PTABLE_INFO_ON_DISK TableInfo;
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
 
     if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Keys) ||
         !ARGUMENT_PRESENT(Indexes)) {
         return E_INVALIDARG;
+    }
+
+    TableInfo = Table->Table->TableInfoOnDisk;
+    if (ARGUMENT_PRESENT(TableInfo) &&
+        TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
     }
 
     Result = PhGetOnlineJitInterface(Table, &Jit);
@@ -1415,25 +1935,7 @@ PhOnlineJitIndex32x8(
         return Result;
     }
 
-    return Jit->Vtbl->Index32x8(
-        Jit,
-        (ULONG)Keys[0],
-        (ULONG)Keys[1],
-        (ULONG)Keys[2],
-        (ULONG)Keys[3],
-        (ULONG)Keys[4],
-        (ULONG)Keys[5],
-        (ULONG)Keys[6],
-        (ULONG)Keys[7],
-        (PULONG)&Indexes[0],
-        (PULONG)&Indexes[1],
-        (PULONG)&Indexes[2],
-        (PULONG)&Indexes[3],
-        (PULONG)&Indexes[4],
-        (PULONG)&Indexes[5],
-        (PULONG)&Indexes[6],
-        (PULONG)&Indexes[7]
-    );
+    return PhDispatchOnlineJitVectorChunk(Jit, 8, Keys, Indexes);
 }
 
 PH_ONLINE_JIT_API
@@ -1445,12 +1947,20 @@ PhOnlineJitIndex32x16(
     )
 {
     HRESULT Result;
+    PTABLE_INFO_ON_DISK TableInfo;
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
 
     if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Keys) ||
         !ARGUMENT_PRESENT(Indexes)) {
         return E_INVALIDARG;
+    }
+
+    TableInfo = Table->Table->TableInfoOnDisk;
+    if (ARGUMENT_PRESENT(TableInfo) &&
+        TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
     }
 
     Result = PhGetOnlineJitInterface(Table, &Jit);
@@ -1458,41 +1968,164 @@ PhOnlineJitIndex32x16(
         return Result;
     }
 
-    return Jit->Vtbl->Index32x16(
-        Jit,
-        (ULONG)Keys[0],
-        (ULONG)Keys[1],
-        (ULONG)Keys[2],
-        (ULONG)Keys[3],
-        (ULONG)Keys[4],
-        (ULONG)Keys[5],
-        (ULONG)Keys[6],
-        (ULONG)Keys[7],
-        (ULONG)Keys[8],
-        (ULONG)Keys[9],
-        (ULONG)Keys[10],
-        (ULONG)Keys[11],
-        (ULONG)Keys[12],
-        (ULONG)Keys[13],
-        (ULONG)Keys[14],
-        (ULONG)Keys[15],
-        (PULONG)&Indexes[0],
-        (PULONG)&Indexes[1],
-        (PULONG)&Indexes[2],
-        (PULONG)&Indexes[3],
-        (PULONG)&Indexes[4],
-        (PULONG)&Indexes[5],
-        (PULONG)&Indexes[6],
-        (PULONG)&Indexes[7],
-        (PULONG)&Indexes[8],
-        (PULONG)&Indexes[9],
-        (PULONG)&Indexes[10],
-        (PULONG)&Indexes[11],
-        (PULONG)&Indexes[12],
-        (PULONG)&Indexes[13],
-        (PULONG)&Indexes[14],
-        (PULONG)&Indexes[15]
-    );
+    return PhDispatchOnlineJitVectorChunk(Jit, 16, Keys, Indexes);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex32Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
+    HRESULT Result;
+    size_t Offset = 0;
+    uint32_t Width;
+    PPERFECT_HASH_TABLE InnerTable;
+    PTABLE_INFO_ON_DISK TableInfo;
+    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
+    PPERFECT_HASH_TABLE_INDEX ScalarIndex;
+
+    if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table)) {
+        return E_INVALIDARG;
+    }
+
+    if (NumberOfKeys > 0 &&
+        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
+        return E_INVALIDARG;
+    }
+
+    InnerTable = Table->Table;
+    TableInfo = InnerTable->TableInfoOnDisk;
+    if (ARGUMENT_PRESENT(TableInfo) &&
+        TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys == 0) {
+        return S_OK;
+    }
+
+    Width = PhEffectiveOnlineJitVectorWidth(Table);
+    if ((Width == 16 || Width == 8 || Width == 4 || Width == 2) &&
+        NumberOfKeys >= (size_t)Width &&
+        SUCCEEDED(PhGetOnlineJitInterface(Table, &Jit))) {
+
+        while ((NumberOfKeys - Offset) >= (size_t)Width) {
+            Result = PhDispatchOnlineJitVectorChunk(Jit,
+                                                    Width,
+                                                    Keys + Offset,
+                                                    Indexes + Offset);
+            if (FAILED(Result)) {
+                if (Result == PH_E_NOT_IMPLEMENTED) {
+                    break;
+                }
+                return Result;
+            }
+            Offset += (size_t)Width;
+        }
+    }
+
+    ScalarIndex = InnerTable->Vtbl->Index;
+    for (; Offset < NumberOfKeys; Offset++) {
+        Result = ScalarIndex(InnerTable,
+                             (ULONG)Keys[Offset],
+                             (PULONG)&Indexes[Offset]);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
+
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex64Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
+    HRESULT Result;
+    size_t Offset = 0;
+    uint32_t Lane;
+    uint32_t Width;
+    ULONGLONG DownsizeBitmap;
+    uint32_t DownsizedChunk[16];
+    ULONG DownsizedKey;
+    PPERFECT_HASH_TABLE InnerTable;
+    PTABLE_INFO_ON_DISK TableInfo;
+    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
+    PPERFECT_HASH_TABLE_INDEX ScalarIndex;
+
+    if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table) ||
+        !ARGUMENT_PRESENT(Table->Table->TableInfoOnDisk)) {
+        return E_INVALIDARG;
+    }
+
+    if (NumberOfKeys > 0 &&
+        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
+        return E_INVALIDARG;
+    }
+
+    InnerTable = Table->Table;
+    TableInfo = InnerTable->TableInfoOnDisk;
+    if (TableInfo->OriginalKeySizeInBytes <= sizeof(uint32_t) ||
+        TableInfo->KeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys == 0) {
+        return S_OK;
+    }
+
+    DownsizeBitmap = InnerTable->DownsizeBitmap;
+    Width = PhEffectiveOnlineJitVectorWidth(Table);
+    if ((Width == 16 || Width == 8 || Width == 4 || Width == 2) &&
+        NumberOfKeys >= (size_t)Width &&
+        SUCCEEDED(PhGetOnlineJitInterface(Table, &Jit))) {
+
+        while ((NumberOfKeys - Offset) >= (size_t)Width) {
+            for (Lane = 0; Lane < Width; Lane++) {
+                DownsizedChunk[Lane] = (uint32_t)ExtractBits64(
+                    (ULONGLONG)Keys[Offset + Lane],
+                    DownsizeBitmap
+                );
+            }
+
+            Result = PhDispatchOnlineJitVectorChunk(Jit,
+                                                    Width,
+                                                    DownsizedChunk,
+                                                    Indexes + Offset);
+            if (FAILED(Result)) {
+                if (Result == PH_E_NOT_IMPLEMENTED) {
+                    break;
+                }
+                return Result;
+            }
+            Offset += (size_t)Width;
+        }
+    }
+
+    ScalarIndex = InnerTable->Vtbl->Index;
+    for (; Offset < NumberOfKeys; Offset++) {
+        DownsizedKey = (ULONG)ExtractBits64((ULONGLONG)Keys[Offset],
+                                            DownsizeBitmap);
+        Result = ScalarIndex(InnerTable,
+                             DownsizedKey,
+                             (PULONG)&Indexes[Offset]);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
+
+    return S_OK;
 }
 
 PH_ONLINE_JIT_API

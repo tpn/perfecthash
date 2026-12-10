@@ -2298,7 +2298,37 @@ int RunBackendCompareProcess(const BenchmarkOptions &base, const char *argv0) {
 
 } // namespace
 
+#if defined(PH_HAS_GBENCH)
+int RunGoogleBenchmarks(int argc, char **argv);
+#endif
+
 int main(int argc, char **argv) {
+  for (int i = 1; i < argc; ++i) {
+    if (argv[i] &&
+        (std::strcmp(argv[i], "--gbench") == 0 ||
+         std::strncmp(argv[i], "--benchmark_", 12) == 0)) {
+#if defined(PH_HAS_GBENCH)
+      std::vector<char *> gbenchArgv;
+      gbenchArgv.reserve(static_cast<size_t>(argc));
+      if (argc > 0) {
+        gbenchArgv.push_back(argv[0]);
+      }
+      for (int j = 1; j < argc; ++j) {
+        if (argv[j] && std::strcmp(argv[j], "--gbench") == 0) {
+          continue;
+        }
+        gbenchArgv.push_back(argv[j]);
+      }
+      int gbenchArgc = static_cast<int>(gbenchArgv.size());
+      return RunGoogleBenchmarks(gbenchArgc, gbenchArgv.data());
+#else
+      std::cerr << "Google Benchmark support was disabled at build time "
+                   "(-DPERFECTHASH_ENABLE_GBENCH=OFF).\n";
+      return 1;
+#endif
+    }
+  }
+
   BenchmarkOptions options;
   if (!ParseArguments(argc, argv, &options)) {
     PrintUsage(argv ? argv[0] : nullptr);

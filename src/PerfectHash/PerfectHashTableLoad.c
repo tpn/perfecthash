@@ -467,10 +467,26 @@ Return Value:
     // :Info header.
     //
 
-    ExpectedEndOfFile.QuadPart = (
-        NumberOfTableElements *
-        TableInfoOnDisk->KeySizeInBytes
-    );
+    {
+        const ULONG ExpectedAssignedElemBytes =
+            (TableInfoOnDisk->Flags.UsingAssigned16 != FALSE)
+                ? (ULONG)sizeof(USHORT)
+                : (ULONG)sizeof(ULONG);
+        if (TableInfoOnDisk->AssignedElementSizeInBytes != 0 &&
+            TableInfoOnDisk->AssignedElementSizeInBytes !=
+                ExpectedAssignedElemBytes) {
+            Result = PH_E_INVARIANT_CHECK_FAILED;
+            PH_ERROR(PerfectHashTableLoad, Result);
+            goto Error;
+        }
+
+        ExpectedEndOfFile.QuadPart = (
+            NumberOfTableElements *
+            (TableInfoOnDisk->AssignedElementSizeInBytes
+                ? TableInfoOnDisk->AssignedElementSizeInBytes
+                : ExpectedAssignedElemBytes)
+        );
+    }
 
     //
     // Sanity check that the expected end of file is not 0.

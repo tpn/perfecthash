@@ -27,7 +27,60 @@ struct PH_ONLINE_RAWDOG_CONTEXT {
 
 struct PH_ONLINE_RAWDOG_TABLE {
     PPERFECT_HASH_TABLE Table;
+    uint32_t CompiledVectorWidth;
+    uint32_t Reserved;
 };
+
+#define PH_ONLINE_RAWDOG_VALID_CREATE_FLAGS (        \
+    PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |         \
+    PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER |\
+    PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED |   \
+    PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16       \
+)
+
+static
+int32_t
+PhNormalizeOnlineRawdogResult(
+    _In_ HRESULT Result
+    )
+{
+    if (Result == S_OK) {
+        return S_OK;
+    }
+
+    if (Result == PH_I_OUT_OF_MEMORY ||
+        Result == PH_I_LOW_MEMORY ||
+        Result == PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS) {
+        return E_OUTOFMEMORY;
+    }
+
+    if (Result > 0) {
+        return (int32_t)((uint32_t)Result | 0x80000000u);
+    }
+
+    return (int32_t)Result;
+}
+
+static
+HRESULT
+PhGetRawdogJitInterface(
+    _In_ PH_ONLINE_RAWDOG_TABLE *Table,
+    _Out_ PPERFECT_HASH_TABLE_JIT_INTERFACE *Interface
+    )
+{
+    if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table) ||
+        !ARGUMENT_PRESENT(Interface)) {
+        return E_INVALIDARG;
+    }
+
+    if (!Table->Table->Jit || !Table->Table->Jit->Flags.Valid) {
+        return E_NOINTERFACE;
+    }
+
+    *Interface = &Table->Table->JitInterface;
+    return S_OK;
+}
 
 static
 HRESULT
@@ -130,6 +183,7 @@ PhCompileRawdogTableWithVectorWidth(
     }
 
     CompileFlags.JitMaxIsa = (ULONG)JitMaxIsa;
+    CompileFlags.JitRequireRequestedWidth = TRUE;
 
     return Context->Online->Vtbl->CompileTable(Context->Online,
                                                Table->Table,
@@ -231,7 +285,27 @@ PhOnlineRawdogCreateTable32(
     PH_ONLINE_RAWDOG_TABLE **TablePointer
     )
 {
+    return PhOnlineRawdogCreateTable32Ex(Context,
+                                         HashFunction,
+                                         Keys,
+                                         NumberOfKeys,
+                                         0,
+                                         TablePointer);
+}
+
+PH_ONLINE_RAWDOG_API
+int32_t
+PhOnlineRawdogCreateTable32Ex(
+    PH_ONLINE_RAWDOG_CONTEXT *Context,
+    PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    PH_ONLINE_RAWDOG_TABLE **TablePointer
+    )
+{
     HRESULT Result;
+    uint32_t OrderFlags;
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags = {0};
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags = {0};
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
@@ -248,17 +322,44 @@ PhOnlineRawdogCreateTable32(
 
     *TablePointer = NULL;
 
+    if ((Flags & ~PH_ONLINE_RAWDOG_VALID_CREATE_FLAGS) != 0) {
+        return E_INVALIDARG;
+    }
+
+    OrderFlags = Flags & (
+        PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |
+        PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER |
+        PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED
+    );
+    if ((OrderFlags & (OrderFlags - 1u)) != 0) {
+        return E_INVALIDARG;
+    }
+
     Result = PhMapRawdogHashFunction(HashFunction, &HashFunctionId);
     if (FAILED(Result)) {
         return Result;
     }
 
-    KeysLoadFlags.SortKeys = TRUE;
-    KeysLoadFlags.KeysAreSorted = FALSE;
+    if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER) != 0) {
+        KeysLoadFlags.PreserveKeyOrder = TRUE;
+    } else if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED) != 0) {
+        KeysLoadFlags.KeysAreSorted = TRUE;
+    } else {
+        KeysLoadFlags.SortKeys = TRUE;
+    }
 
     TableCreateFlags.NoFileIo = TRUE;
     TableCreateFlags.Quiet = TRUE;
-    TableCreateFlags.DoNotTryUseHash16Impl = TRUE;
+    TableCreateFlags.HashAllKeysFirst = TRUE;
+#if defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)
+    TableCreateFlags.TryUseAvx2HashFunction = TRUE;
+    TableCreateFlags.TryUseAvx512HashFunction = TRUE;
+#endif
+    if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16) != 0) {
+        TableCreateFlags.DoNotTryUseHash16Impl = TRUE;
+    } else {
+        TableCreateFlags.DoNotTryUseHash16Impl = FALSE;
+    }
 
     Result = Context->Online->Vtbl->CreateTableFromKeys(
         Context->Online,
@@ -273,8 +374,14 @@ PhOnlineRawdogCreateTable32(
         NULL,
         &Table
     );
-    if (FAILED(Result)) {
-        return Result;
+    if (Result != S_OK) {
+        if (Table) {
+            Table->Vtbl->Release(Table);
+        }
+        return PhNormalizeOnlineRawdogResult(Result);
+    }
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_UNEXPECTED;
     }
 
     Wrapper = (PH_ONLINE_RAWDOG_TABLE *)calloc(1, sizeof(*Wrapper));
@@ -357,6 +464,8 @@ PhOnlineRawdogCompileTable(
                                                      CandidateWidths[Index],
                                                      JitMaxIsa);
         if (SUCCEEDED(Result)) {
+            Table->CompiledVectorWidth =
+                (CandidateWidths[Index] == 0) ? 1 : CandidateWidths[Index];
             return S_OK;
         }
 
@@ -386,6 +495,119 @@ PhOnlineRawdogIndex32(
     }
 
     return Table->Table->Vtbl->Index(Table->Table, (ULONG)Key, (PULONG)Index);
+}
+
+PH_ONLINE_RAWDOG_API
+int32_t
+PhOnlineRawdogIndex32Batch(
+    PH_ONLINE_RAWDOG_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
+    HRESULT Result;
+    size_t Offset = 0;
+    uint32_t Width;
+    const uint32_t *ChunkKeys;
+    uint32_t *ChunkOut;
+    PPERFECT_HASH_TABLE InnerTable;
+    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
+    PPERFECT_HASH_TABLE_INDEX ScalarIndex;
+
+    if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(Table->Table)) {
+        return E_INVALIDARG;
+    }
+
+    if (NumberOfKeys > 0 &&
+        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
+        return E_INVALIDARG;
+    }
+
+    if (NumberOfKeys == 0) {
+        return S_OK;
+    }
+
+    InnerTable = Table->Table;
+    Width = Table->CompiledVectorWidth;
+    if ((Width == 16 || Width == 8 || Width == 4 || Width == 2) &&
+        NumberOfKeys >= (size_t)Width &&
+        SUCCEEDED(PhGetRawdogJitInterface(Table, &Jit))) {
+
+        while ((NumberOfKeys - Offset) >= (size_t)Width) {
+            ChunkKeys = Keys + Offset;
+            ChunkOut = Indexes + Offset;
+
+            if (Width == 16) {
+                Result = Jit->Vtbl->Index32x16(
+                    Jit,
+                    (ULONG)ChunkKeys[0],  (ULONG)ChunkKeys[1],
+                    (ULONG)ChunkKeys[2],  (ULONG)ChunkKeys[3],
+                    (ULONG)ChunkKeys[4],  (ULONG)ChunkKeys[5],
+                    (ULONG)ChunkKeys[6],  (ULONG)ChunkKeys[7],
+                    (ULONG)ChunkKeys[8],  (ULONG)ChunkKeys[9],
+                    (ULONG)ChunkKeys[10], (ULONG)ChunkKeys[11],
+                    (ULONG)ChunkKeys[12], (ULONG)ChunkKeys[13],
+                    (ULONG)ChunkKeys[14], (ULONG)ChunkKeys[15],
+                    (PULONG)&ChunkOut[0],  (PULONG)&ChunkOut[1],
+                    (PULONG)&ChunkOut[2],  (PULONG)&ChunkOut[3],
+                    (PULONG)&ChunkOut[4],  (PULONG)&ChunkOut[5],
+                    (PULONG)&ChunkOut[6],  (PULONG)&ChunkOut[7],
+                    (PULONG)&ChunkOut[8],  (PULONG)&ChunkOut[9],
+                    (PULONG)&ChunkOut[10], (PULONG)&ChunkOut[11],
+                    (PULONG)&ChunkOut[12], (PULONG)&ChunkOut[13],
+                    (PULONG)&ChunkOut[14], (PULONG)&ChunkOut[15]
+                );
+            } else if (Width == 8) {
+                Result = Jit->Vtbl->Index32x8(
+                    Jit,
+                    (ULONG)ChunkKeys[0], (ULONG)ChunkKeys[1],
+                    (ULONG)ChunkKeys[2], (ULONG)ChunkKeys[3],
+                    (ULONG)ChunkKeys[4], (ULONG)ChunkKeys[5],
+                    (ULONG)ChunkKeys[6], (ULONG)ChunkKeys[7],
+                    (PULONG)&ChunkOut[0], (PULONG)&ChunkOut[1],
+                    (PULONG)&ChunkOut[2], (PULONG)&ChunkOut[3],
+                    (PULONG)&ChunkOut[4], (PULONG)&ChunkOut[5],
+                    (PULONG)&ChunkOut[6], (PULONG)&ChunkOut[7]
+                );
+            } else if (Width == 4) {
+                Result = Jit->Vtbl->Index32x4(
+                    Jit,
+                    (ULONG)ChunkKeys[0], (ULONG)ChunkKeys[1],
+                    (ULONG)ChunkKeys[2], (ULONG)ChunkKeys[3],
+                    (PULONG)&ChunkOut[0], (PULONG)&ChunkOut[1],
+                    (PULONG)&ChunkOut[2], (PULONG)&ChunkOut[3]
+                );
+            } else {
+                Result = Jit->Vtbl->Index32x2(
+                    Jit,
+                    (ULONG)ChunkKeys[0], (ULONG)ChunkKeys[1],
+                    (PULONG)&ChunkOut[0], (PULONG)&ChunkOut[1]
+                );
+            }
+
+            if (FAILED(Result)) {
+                if (Result == PH_E_NOT_IMPLEMENTED) {
+                    break;
+                }
+                return Result;
+            }
+            Offset += (size_t)Width;
+        }
+    }
+
+    ScalarIndex = InnerTable->Vtbl->Index;
+    for (; Offset < NumberOfKeys; Offset++) {
+        Result = ScalarIndex(InnerTable,
+                             (ULONG)Keys[Offset],
+                             (PULONG)&Indexes[Offset]);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
+
+    return S_OK;
 }
 
 PH_ONLINE_RAWDOG_API
