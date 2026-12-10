@@ -322,8 +322,12 @@ static const CHAR RawDogTargetCpu[] = "";
 #endif
 
 #if defined(PH_RAWDOG_ARM64)
-// Copy the template before specializing its shift immediates. The last three
+
+//
+// Copy the template before specializing its shift immediates.  The last three
 // words are byte offsets emitted by the assembler in NeonShiftOffsets.
+//
+
 static
 HRESULT
 SpecializeRawDogNeonX8Shifts(
@@ -335,40 +339,55 @@ SpecializeRawDogNeonX8Shifts(
     const ULONG Shifts[] = { Seed3.Byte2, Seed3.Byte3, Seed3.Byte1 };
     const SIZE_T WordCount = Template->Size / sizeof(*Words);
     const ULONG *Offsets;
+    ULONG Group;
+    ULONG Index;
 
-    if (Template->Size % sizeof(*Words) != 0 || WordCount < ARRAYSIZE(Shifts) + 4) {
+    if (Template->Size % sizeof(*Words) != 0 ||
+        WordCount < ARRAYSIZE(Shifts) + 4) {
         return PH_E_INVARIANT_CHECK_FAILED;
     }
+
     memcpy(Words, Template->Code, Template->Size);
     Offsets = Words + WordCount - ARRAYSIZE(Shifts);
 
-    for (ULONG Group = 0; Group < ARRAYSIZE(Shifts); Group++) {
+    for (Group = 0; Group < ARRAYSIZE(Shifts); Group++) {
         ULONG Offset = Offsets[Group];
         ULONG Shift = Shifts[Group] & 31;
         PULONG Instructions;
+
         if (Offset % sizeof(*Words) != 0 ||
             Offset / sizeof(*Words) > WordCount - ARRAYSIZE(Shifts) - 4) {
             return PH_E_INVARIANT_CHECK_FAILED;
         }
+
         Instructions = Words + Offset / sizeof(*Words);
-        for (ULONG Index = 0; Index < 4; Index++) {
-            // Rotations use SHL #0 twice, then SRI #32 twice. The final
-            // group uses four in-place USHR #32 instructions. Bits 0..9
-            // identify the registers and bits 16..20 encode the shift.
+        for (Index = 0; Index < 4; Index++) {
             const ULONG Shl = 0x4f205400u;
             const ULONG Sri = 0x6f204400u;
             const ULONG Ushr = 0x6f200400u;
             ULONG Opcode = Group == 2 ? Ushr : (Index < 2 ? Shl : Sri);
+
+            //
+            // Rotations use SHL #0 twice, then SRI #32 twice.  The final
+            // group uses four in-place USHR #32 instructions.  Bits 0..9
+            // identify the registers and bits 16..20 encode the shift.
+            //
+
             if ((Instructions[Index] & ~0x3ffu) != Opcode) {
                 return PH_E_INVARIANT_CHECK_FAILED;
             }
             if (Group == 2 && Shift == 0) {
-                Instructions[Index] = 0xd503201fu; // NOP: USHR has no #0 encoding.
+                //
+                // NOP: USHR has no #0 encoding.
+                //
+
+                Instructions[Index] = 0xd503201fu;
             } else {
                 Instructions[Index] |= ((0u - Shift) & 31u) << 16;
             }
         }
     }
+
     return S_OK;
 }
 #endif
@@ -2573,8 +2592,12 @@ CompileChm01IndexVectorJitRawDog(
         } else if (Table->HashFunctionId ==
                    PerfectHashHashMulshrolate4RXFunctionId) {
             if (UseNeonX8) {
-                const RAW_DOG_BLOB *Neon = &RawDogMulshrolate4RXIndex32x8Neon[UseAssigned16];
-                Result = SpecializeRawDogNeonX8Shifts(NeonWords, Neon, Seed3Bytes);
+                const RAW_DOG_BLOB *Neon =
+                    &RawDogMulshrolate4RXIndex32x8Neon[UseAssigned16];
+
+                Result = SpecializeRawDogNeonX8Shifts(NeonWords,
+                                                      Neon,
+                                                      Seed3Bytes);
                 if (FAILED(Result)) {
                     return Result;
                 }
@@ -2641,10 +2664,15 @@ CompileChm01IndexVectorJitRawDog(
 
         Jit->Index32x8Function = Code;
 #if defined(PH_WINDOWS)
+        //
         // The NEON x8 kernel is a leaf that leaves SP, LR and nonvolatile
-        // registers untouched. Only the scalar x8 kernel needs unwind data.
+        // registers untouched.  Only the scalar x8 kernel needs unwind data.
+        //
+
         if (!UseNeonX8) {
-            Result = RegisterRawDogBatchUnwind(Code, CodeSize, 48,
+            Result = RegisterRawDogBatchUnwind(Code,
+                                               CodeSize,
+                                               48,
                                                &Jit->RawDogBatchUnwind[1]);
             if (FAILED(Result)) {
                 return Result;
@@ -2656,7 +2684,8 @@ CompileChm01IndexVectorJitRawDog(
     }
 
     if (ARGUMENT_PRESENT(UsedIsa)) {
-        *UsedIsa = UseNeonX8 ? PerfectHashJitMaxIsaNeon : PerfectHashJitMaxIsaAuto;
+        *UsedIsa =
+            UseNeonX8 ? PerfectHashJitMaxIsaNeon : PerfectHashJitMaxIsaAuto;
     }
 
     return S_OK;
@@ -3806,7 +3835,9 @@ PerfectHashTableCompileJitRawDog(
         }
 
         if (UsedIsa == PerfectHashJitMaxIsaNeon) {
-            CopyRawDogString(Jit->TargetFeatures, sizeof(Jit->TargetFeatures), "neon");
+            CopyRawDogString(Jit->TargetFeatures,
+                             sizeof(Jit->TargetFeatures),
+                             "neon");
             Jit->JitMaxIsa = UsedIsa;
         } else if (UsedIsa == PerfectHashJitMaxIsaAvx) {
             CopyRawDogString(Jit->TargetFeatures,
