@@ -159,7 +159,12 @@ extern const STRING NtTypeNames[];
 // Hacky forward-decl of the 16-bit assigned index impl for Chm01.
 //
 
+extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexImplChm01;
 extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndex16ImplChm01;
+extern const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE BipartiteIndexImplStringTuples[];
+extern const BYTE NumberOfBipartiteIndexImplStrings;
+extern const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE FastRangeIndexImplStringTuples[];
+extern const BYTE NumberOfFastRangeIndexImplStrings;
 
 //
 // Helper inline routine for initializing the extended vtbl interface and any
@@ -214,6 +219,14 @@ CompletePerfectHashTableInitialization(
         Vtbl->SlowIndex = NULL;
         Vtbl->FastIndex = NULL;
 
+    } else if ((Table->State.UsingBipartite != FALSE ||
+                Table->State.UsingFastRange != FALSE) &&
+               (AlgorithmId == PerfectHashChm01AlgorithmId)) {
+
+        Vtbl->SlowIndex = PerfectHashTableIndexImplChm01;
+        Vtbl->FastIndex = NULL;
+        Vtbl->Index = PerfectHashTableIndexImplChm01;
+
     } else {
 
         //
@@ -262,6 +275,38 @@ CompletePerfectHashTableInitialization(
 
     if (AlgorithmId == PerfectHashChm02AlgorithmId) {
         AlgorithmId = PerfectHashChm01AlgorithmId;
+    }
+
+    if (Table->State.UsingFastRange != FALSE) {
+        for (Index = 0; Index < NumberOfFastRangeIndexImplStrings; Index++) {
+            StringTuple = &FastRangeIndexImplStringTuples[Index];
+            IsMatch = (
+                AlgorithmId == StringTuple->AlgorithmId &&
+                HashFunctionId == StringTuple->HashFunctionId &&
+                MaskFunctionId == StringTuple->MaskFunctionId
+            );
+            if (IsMatch) {
+                Table->IndexImplString = StringTuple->RawCString;
+                break;
+            }
+        }
+        return;
+    }
+
+    if (Table->State.UsingBipartite != FALSE) {
+        for (Index = 0; Index < NumberOfBipartiteIndexImplStrings; Index++) {
+            StringTuple = &BipartiteIndexImplStringTuples[Index];
+            IsMatch = (
+                AlgorithmId == StringTuple->AlgorithmId &&
+                HashFunctionId == StringTuple->HashFunctionId &&
+                MaskFunctionId == StringTuple->MaskFunctionId
+            );
+            if (IsMatch) {
+                Table->IndexImplString = StringTuple->RawCString;
+                break;
+            }
+        }
+        return;
     }
 
     for (Index = 0; Index < NumberOfIndexImplStrings; Index++) {

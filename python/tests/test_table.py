@@ -5,7 +5,7 @@ from array import array
 import pytest
 
 from perfecthash import BuildTableOptions, TableBackend, build_table
-from perfecthash.hash_functions import GoodHashFunction
+from perfecthash.hash_functions import GOOD_HASH_FUNCTIONS, GoodHashFunction
 from perfecthash.online.rawdog_jit import find_default_rawdog_jit_library_path
 
 pytestmark = pytest.mark.skipif(
@@ -104,3 +104,75 @@ def test_build_table_rejects_zero_key_and_bool_and_closed_use() -> None:
     table.close()
     with pytest.raises(RuntimeError, match="closed"):
         table.index(1)
+
+
+@pytest.mark.parametrize("hash_fn", GOOD_HASH_FUNCTIONS)
+@pytest.mark.parametrize("fast_range", [False, True])
+def test_build_table_bipartite_and_fast_range_support_zero_key_all_good_hashes(
+    hash_fn: GoodHashFunction,
+    fast_range: bool,
+) -> None:
+    keys = [0] + [((i * 2654435761) ^ 0x5A5A5A5A) & 0xFFFFFFFF for i in range(1, 65)]
+
+    with build_table(
+        keys,
+        hash_function=hash_fn,
+        preserve_order=True,
+        bipartite=not fast_range,
+        fast_range=fast_range,
+    ) as ordered_table:
+        assert ordered_table.bipartite is True
+        assert ordered_table.fast_range is fast_range
+        assert ordered_table.index(0) == 0
+        assert ordered_table.index_many(keys) == list(range(len(keys)))
+
+    with build_table(
+        keys,
+        hash_function=hash_fn,
+        preserve_order=False,
+        bipartite=True,
+        fast_range=fast_range,
+    ) as unordered_table:
+        indexes = unordered_table.index_many(keys)
+        assert len(indexes) == len(set(indexes))
+        if fast_range:
+            assert set(indexes) == set(range(len(keys)))
+
+
+def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
+    keys32 = array(
+        "I",
+        [0] + [((i * 2654435761) ^ 0x13579BDF) & 0xFFFFFFFF for i in range(1, 32769)],
+    )
+    out32 = array("I", [0]) * len(keys32)
+    options = BuildTableOptions(
+        hash_function=GoodHashFunction.Mulshrolate3RX,
+        bipartite=True,
+        fast_range=True,
+    )
+    assert options.bipartite is True
+    assert options.fast_range is True
+
+    with build_table(
+        memoryview(keys32),
+        hash_function=options.hash_function,
+        preserve_order=True,
+        fast_range=True,
+    ) as table32:
+        assert table32.bipartite is True
+        assert table32.fast_range is True
+        assert table32.index_into(memoryview(keys32), out32) == 32769
+        assert out32[0] == 0
+        assert out32[32768] == 32768
+        assert out32.tolist() == list(range(32769))
+
+    keys64 = [0] + [(1 << 42) | ((33 - i) << 17) for i in range(1, 33)]
+    with build_table(
+        keys64,
+        hash_function=GoodHashFunction.MultiplyShiftRX,
+        preserve_order=True,
+        key_size_bytes=8,
+        fast_range=True,
+    ) as table64:
+        assert table64.index(0) == 0
+        assert table64.index_many(keys64) == list(range(len(keys64)))

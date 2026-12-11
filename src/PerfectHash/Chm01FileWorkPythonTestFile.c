@@ -66,7 +66,11 @@ SavePythonTestFileChm01(
     OUTPUT_RAW("            raise AssertionError(\n");
     OUTPUT_RAW("                f\"collision: {key} -> {idx} ");
     OUTPUT_RAW("(prev {seen[idx]})\")\n");
-    OUTPUT_RAW("        if idx < 0 or idx > ph.INDEX_MASK:\n");
+    if (Table->State.UsingFastRange != FALSE) {
+        OUTPUT_RAW("        if idx < 0 or idx >= len(ph.KEYS):\n");
+    } else {
+        OUTPUT_RAW("        if idx < 0 or idx > ph.INDEX_MASK:\n");
+    }
     OUTPUT_RAW("            raise AssertionError(\n");
     OUTPUT_RAW("                f\"index out of range: {idx}\")\n");
     OUTPUT_RAW("        seen[idx] = key\n");

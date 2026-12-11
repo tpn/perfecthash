@@ -389,6 +389,44 @@ Return Value:
         goto Error;
     }
 
+    if (TableInfoOnDisk->Flags.UsingBipartite ||
+        TableInfoOnDisk->Flags.UsingFastRange) {
+        ULONGLONG HalfElements;
+        ULONGLONG TotalElements;
+
+        if (AlgorithmId != PerfectHashChm01AlgorithmId) {
+            Result = PH_E_INVALID_ALGORITHM_ID;
+            goto Error;
+        }
+        if (TableInfoOnDisk->MaskFunctionId != PerfectHashAndMaskFunctionId) {
+            Result = PH_E_INVALID_MASK_FUNCTION_ID;
+            goto Error;
+        }
+        if (!IsGoodPerfectHashHashFunctionId(TableInfoOnDisk->HashFunctionId)) {
+            Result = PH_E_INVALID_HASH_FUNCTION_ID;
+            goto Error;
+        }
+
+        HalfElements = (ULONGLONG)TableInfoOnDisk->HashModulus;
+        TotalElements = TableInfoOnDisk->NumberOfTableElements.QuadPart;
+        if (HalfElements == 0ULL || (HalfElements * 2ULL) != TotalElements) {
+            Result = PH_E_INVARIANT_CHECK_FAILED;
+            goto Error;
+        }
+        if (TableInfoOnDisk->Flags.UsingFastRange) {
+            if (TableInfoOnDisk->HashMask != TableInfoOnDisk->HashModulus) {
+                Result = PH_E_INVARIANT_CHECK_FAILED;
+                goto Error;
+            }
+        } else {
+            if ((HalfElements & (HalfElements - 1ULL)) != 0ULL ||
+                TableInfoOnDisk->HashMask != (TableInfoOnDisk->HashModulus - 1u)) {
+                Result = PH_E_INVARIANT_CHECK_FAILED;
+                goto Error;
+            }
+        }
+    }
+
     //
     // We only support 32-bit (4 byte) keys at the moment.  Enforce this
     // restriction now.
@@ -537,6 +575,11 @@ Return Value:
     Table->MaskFunctionId = TableInfoOnDisk->MaskFunctionId;
     Table->HashFunctionId = TableInfoOnDisk->HashFunctionId;
     Table->State.UsingAssigned16 = TableInfoOnDisk->Flags.UsingAssigned16;
+    Table->State.UsingBipartite = (
+        TableInfoOnDisk->Flags.UsingBipartite ||
+        TableInfoOnDisk->Flags.UsingFastRange
+    );
+    Table->State.UsingFastRange = TableInfoOnDisk->Flags.UsingFastRange;
 
     //
     // Complete initialization of the table now that the algo/hash/mask IDs

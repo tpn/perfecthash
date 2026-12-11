@@ -198,6 +198,10 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(WaitForCudaGdb);
     DECL_ARG(UseGdbForHostDebugging);
     DECL_ARG(CompareGpuAndCpuGraphs);
+    DECL_ARG(UseBipartiteGraph);
+    DECL_ARG(Bipartite);
+    DECL_ARG(UseFastRange);
+    DECL_ARG(FastRange);
 
     UNREFERENCED_PARAMETER(Allocator);
 
@@ -257,6 +261,18 @@ TryExtractArgTableCreateFlags(
     SET_FLAG_AND_RETURN_IF_EQUAL(WaitForCudaGdb);
     SET_FLAG_AND_RETURN_IF_EQUAL(UseGdbForHostDebugging);
     SET_FLAG_AND_RETURN_IF_EQUAL(CompareGpuAndCpuGraphs);
+    SET_FLAG_AND_RETURN_IF_EQUAL(UseBipartiteGraph);
+
+    if (IS_EQUAL(Bipartite)) {
+        Flags->UseBipartiteGraph = TRUE;
+        return S_OK;
+    }
+
+    if (IS_EQUAL(UseFastRange) || IS_EQUAL(FastRange)) {
+        Flags->UseFastRange = TRUE;
+        Flags->UseBipartiteGraph = TRUE;
+        return S_OK;
+    }
 
     //
     // Handle inverting default flags.  --DoNotHashAllKeysFirst needs

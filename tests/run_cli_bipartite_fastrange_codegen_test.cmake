@@ -1,0 +1,74 @@
+if(NOT DEFINED TEST_EXE)
+  message(FATAL_ERROR "TEST_EXE is required")
+endif()
+if(NOT DEFINED TEST_OUTPUT)
+  message(FATAL_ERROR "TEST_OUTPUT is required")
+endif()
+if(NOT DEFINED TEST_PYTHON)
+  message(FATAL_ERROR "TEST_PYTHON is required")
+endif()
+if(NOT DEFINED TEST_MODE_FLAG)
+  message(FATAL_ERROR "TEST_MODE_FLAG is required")
+endif()
+
+if(NOT DEFINED TEST_CARGO)
+  set(TEST_CARGO "")
+endif()
+
+file(REMOVE_RECURSE "${TEST_OUTPUT}")
+file(MAKE_DIRECTORY "${TEST_OUTPUT}")
+
+set(keys_file "${TEST_OUTPUT}/ZeroAndBoundary32769.keys")
+set(gen_script "${TEST_OUTPUT}/generate_keys.py")
+
+file(WRITE "${gen_script}"
+"import struct\n"
+"from pathlib import Path\n"
+"keys = [0]\n"
+"i = 1\n"
+"while len(keys) < 32769:\n"
+"    k = ((i * 2654435761) ^ 0x5A5A5A5A) & 0xFFFFFFFF\n"
+"    if k != 0 and k != 0xFFFFFFFF:\n"
+"        keys.append(k)\n"
+"    i += 1\n"
+"keys.sort()\n"
+"Path(r'''${keys_file}''').write_bytes(b''.join(struct.pack('<I', v) for v in keys))\n"
+)
+
+execute_process(
+  COMMAND "${TEST_PYTHON}" "${gen_script}"
+  RESULT_VARIABLE gen_res
+  OUTPUT_VARIABLE gen_out
+  ERROR_VARIABLE gen_err
+)
+if(NOT gen_res EQUAL 0)
+  message(STATUS "stdout: ${gen_out}")
+  message(STATUS "stderr: ${gen_err}")
+  message(FATAL_ERROR "Failed to generate 32769+zero keys (exit ${gen_res})")
+endif()
+
+set(codegen_args
+  "-DTEST_EXE=${TEST_EXE}"
+  "-DTEST_KEYS=${keys_file}"
+  "-DTEST_OUTPUT=${TEST_OUTPUT}/codegen"
+  "-DTEST_ARGS=Chm01|Mulshrolate3RX|And|4"
+  "-DTEST_FLAGS=--Quiet|${TEST_MODE_FLAG}"
+  "-DTEST_PYTHON=${TEST_PYTHON}"
+  "-DTEST_CARGO=${TEST_CARGO}"
+)
+if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
+  list(APPEND codegen_args "-DTEST_BUILD_CONFIG=${TEST_BUILD_CONFIG}")
+endif()
+
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" ${codegen_args}
+          -P "${CMAKE_CURRENT_LIST_DIR}/run_cli_codegen_test.cmake"
+  RESULT_VARIABLE res
+  OUTPUT_VARIABLE out
+  ERROR_VARIABLE err
+)
+if(NOT res EQUAL 0)
+  message(STATUS "stdout: ${out}")
+  message(STATUS "stderr: ${err}")
+  message(FATAL_ERROR "run_cli_codegen_test failed for ${TEST_MODE_FLAG} (exit ${res})")
+endif()

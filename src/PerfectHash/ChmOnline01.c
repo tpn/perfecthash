@@ -5319,7 +5319,9 @@ PerfectHashTableCompileJit(
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    if (Table->MaskFunctionId != PerfectHashAndMaskFunctionId) {
+    if (Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+        Table->State.UsingBipartite != FALSE ||
+        Table->State.UsingFastRange != FALSE) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -5419,7 +5421,9 @@ PerfectHashTableCompileHashJit(
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    if (Table->MaskFunctionId != PerfectHashAndMaskFunctionId) {
+    if (Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+        Table->State.UsingBipartite != FALSE ||
+        Table->State.UsingFastRange != FALSE) {
         return PH_E_NOT_IMPLEMENTED;
     }
 

@@ -99,6 +99,20 @@ def create(
             help="Emit the C CLI --DoNotTryUseHash16Impl flag.",
         ),
     ] = False,
+    bipartite: Annotated[
+        bool,
+        typer.Option(
+            "--bipartite",
+            help="Emit the C CLI --UseBipartiteGraph flag.",
+        ),
+    ] = False,
+    fast_range: Annotated[
+        bool,
+        typer.Option(
+            "--fast-range",
+            help="Emit the C CLI --UseFastRange flag.",
+        ),
+    ] = False,
     graph_impl: Annotated[
         int | None,
         typer.Option(
@@ -146,6 +160,8 @@ def create(
         compile=compile_,
         disable_csv_output_file=disable_csv_output_file,
         do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
+        use_bipartite_graph=bipartite,
+        use_fast_range=fast_range,
         graph_impl=graph_impl,
         max_solve_time_in_seconds=max_solve_time_in_seconds,
     )
@@ -252,6 +268,20 @@ def bulk_create(
             help="Emit the C CLI --DoNotTryUseHash16Impl flag.",
         ),
     ] = False,
+    bipartite: Annotated[
+        bool,
+        typer.Option(
+            "--bipartite",
+            help="Emit the C CLI --UseBipartiteGraph flag.",
+        ),
+    ] = False,
+    fast_range: Annotated[
+        bool,
+        typer.Option(
+            "--fast-range",
+            help="Emit the C CLI --UseFastRange flag.",
+        ),
+    ] = False,
     graph_impl: Annotated[
         int | None,
         typer.Option(
@@ -303,6 +333,8 @@ def bulk_create(
         omit_csv_row_if_table_create_failed=omit_csv_row_if_table_create_failed,
         omit_csv_row_if_table_create_succeeded=omit_csv_row_if_table_create_succeeded,
         do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
+        use_bipartite_graph=bipartite,
+        use_fast_range=fast_range,
         graph_impl=graph_impl,
         max_solve_time_in_seconds=max_solve_time_in_seconds,
     )

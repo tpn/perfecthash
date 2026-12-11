@@ -342,7 +342,7 @@ Return Value:
     MaxScore = ((DOUBLE)TotalNumberOfAssigned / 16.0) * (DOUBLE)256;
 
     *Score = Sum;
-    *Rank = Sum / MaxScore;
+    *Rank = (MaxScore > 0.0) ? (Sum / MaxScore) : 0.0;
 
     return;
 }
@@ -410,7 +410,7 @@ Return Value:
     MaxScore = ((DOUBLE)TotalNumberOfAssigned / 32.0) * (DOUBLE)1024;
 
     *Score = Sum;
-    *Rank = Sum / MaxScore;
+    *Rank = (MaxScore > 0.0) ? (Sum / MaxScore) : 0.0;
 
     return;
 }

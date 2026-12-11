@@ -72,7 +72,7 @@ SavePythonFileChm01(
     NumberOfSeeds = Graph->NumberOfSeeds;
     Seeds = &Graph->FirstSeed;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
-    UsingAssigned16 = IsUsingAssigned16(Graph);
+    UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
     Supported = (
         Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)
@@ -194,29 +194,43 @@ SavePythonFileChm01(
     OUTPUT_RAW("TABLE_DATA = [\n");
 
     if (UsingAssigned16) {
-
-        Source16 = Graph->Assigned16;
-
-        for (Index = 0, Count = 0;
-             Index < TotalNumberOfElements;
-             Index++) {
-
-            if (Count == 0) {
-                INDENT();
+        if (IsUsingAssigned16(Graph)) {
+            Source16 = Graph->Assigned16;
+            for (Index = 0, Count = 0;
+                 Index < TotalNumberOfElements;
+                 Index++) {
+                if (Count == 0) {
+                    INDENT();
+                }
+                OUTPUT_HEX(*Source16++);
+                *Output++ = ',';
+                if (++Count == 4) {
+                    Count = 0;
+                    *Output++ = '\n';
+                } else {
+                    *Output++ = ' ';
+                }
             }
-
-            OUTPUT_HEX(*Source16++);
-
-            *Output++ = ',';
-
-            if (++Count == 4) {
-                Count = 0;
-                *Output++ = '\n';
-            } else {
-                *Output++ = ' ';
+        } else {
+            Source = Graph->Assigned;
+            for (Index = 0, Count = 0;
+                 Index < TotalNumberOfElements;
+                 Index++) {
+                USHORT Narrowed;
+                if (Count == 0) {
+                    INDENT();
+                }
+                Narrowed = (USHORT)*Source++;
+                OUTPUT_HEX(Narrowed);
+                *Output++ = ',';
+                if (++Count == 4) {
+                    Count = 0;
+                    *Output++ = '\n';
+                } else {
+                    *Output++ = ' ';
+                }
             }
         }
-
     } else {
 
         Source = Graph->Assigned;
@@ -354,7 +368,58 @@ SavePythonFileChm01(
 
     if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
 
-        if (Table->HashFunctionId ==
+        if (Table->State.UsingFastRange != FALSE &&
+            IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
+            OUTPUT_RAW("def index(key):\n");
+            OUTPUT_RAW("    d32 = _downsize_key(key) & 0xFFFFFFFF\n");
+            if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                OUTPUT_RAW("    u1 = _rotr32((d32 * SEED1) & 0xFFFFFFFF, SEED3_BYTE1)\n");
+                OUTPUT_RAW("    u2 = _rotr32((d32 * SEED2) & 0xFFFFFFFF, SEED3_BYTE2)\n");
+            } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+                OUTPUT_RAW("    u1 = (d32 * SEED1) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    u2 = (d32 * SEED2) & 0xFFFFFFFF\n");
+            } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
+                OUTPUT_RAW("    u1 = _rotr32((d32 * SEED1) & 0xFFFFFFFF, SEED3_BYTE2)\n");
+                OUTPUT_RAW("    u2 = (d32 * SEED2) & 0xFFFFFFFF\n");
+            } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+                OUTPUT_RAW("    u1 = _rotr32((d32 * SEED1) & 0xFFFFFFFF, SEED3_BYTE2)\n");
+                OUTPUT_RAW("    u2 = _rotr32((d32 * SEED2) & 0xFFFFFFFF, SEED3_BYTE3)\n");
+            } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+                OUTPUT_RAW("    u1 = (_rotr32((d32 * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) * SEED4) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    u2 = _rotr32((d32 * SEED2) & 0xFFFFFFFF, SEED3_BYTE3)\n");
+            } else {
+                OUTPUT_RAW("    u1 = (_rotr32((d32 * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) * SEED4) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    u2 = (_rotr32((d32 * SEED2) & 0xFFFFFFFF, SEED3_BYTE3) * SEED5) & 0xFFFFFFFF\n");
+            }
+            OUTPUT_RAW("    v1 = (u1 * HASH_MASK) >> 32\n");
+            OUTPUT_RAW("    v2 = HASH_MASK + ((u2 * HASH_MASK) >> 32)\n");
+            OUTPUT_RAW("    return (TABLE_DATA[v1] + TABLE_DATA[v2]) & INDEX_MASK\n");
+        } else if (Table->State.UsingBipartite != FALSE &&
+                   IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
+            OUTPUT_RAW("def index(key):\n");
+            OUTPUT_RAW("    key = _downsize_key(key)\n");
+            OUTPUT_RAW("    half = HASH_MASK + 1\n");
+            if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                OUTPUT_RAW("    v1 = (((key * SEED1) & KEY_TYPE_MASK) >> SEED3_BYTE1) & HASH_MASK\n");
+                OUTPUT_RAW("    v2 = half + ((((key * SEED2) & KEY_TYPE_MASK) >> SEED3_BYTE2) & HASH_MASK)\n");
+            } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+                OUTPUT_RAW("    v1 = ((key * SEED1) & KEY_TYPE_MASK) >> SEED3_BYTE1\n");
+                OUTPUT_RAW("    v2 = half + (((key * SEED2) & KEY_TYPE_MASK) >> SEED3_BYTE1)\n");
+            } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
+                OUTPUT_RAW("    v1 = _rotr32((key * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) >> SEED3_BYTE1\n");
+                OUTPUT_RAW("    v2 = half + (((key * SEED2) & 0xFFFFFFFF) >> SEED3_BYTE1)\n");
+            } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+                OUTPUT_RAW("    v1 = _rotr32((key * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) >> SEED3_BYTE1\n");
+                OUTPUT_RAW("    v2 = half + (_rotr32((key * SEED2) & 0xFFFFFFFF, SEED3_BYTE3) >> SEED3_BYTE1)\n");
+            } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+                OUTPUT_RAW("    v1 = ((_rotr32((key * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) * SEED4) & 0xFFFFFFFF) >> SEED3_BYTE1\n");
+                OUTPUT_RAW("    v2 = half + (_rotr32((key * SEED2) & 0xFFFFFFFF, SEED3_BYTE3) >> SEED3_BYTE1)\n");
+            } else {
+                OUTPUT_RAW("    v1 = ((_rotr32((key * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) * SEED4) & 0xFFFFFFFF) >> SEED3_BYTE1\n");
+                OUTPUT_RAW("    v2 = half + (((_rotr32((key * SEED2) & 0xFFFFFFFF, SEED3_BYTE3) * SEED5) & 0xFFFFFFFF) >> SEED3_BYTE1)\n");
+            }
+            OUTPUT_RAW("    return (TABLE_DATA[v1] + TABLE_DATA[v2]) & INDEX_MASK\n");
+        } else if (Table->HashFunctionId ==
             PerfectHashHashMultiplyShiftRFunctionId) {
 
             OUTPUT_RAW("def index(key):\n");

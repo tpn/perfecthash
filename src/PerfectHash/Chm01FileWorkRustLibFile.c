@@ -72,7 +72,7 @@ SaveRustLibFileChm01(
     NumberOfSeeds = Graph->NumberOfSeeds;
     Seeds = &Graph->FirstSeed;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
-    UsingAssigned16 = IsUsingAssigned16(Graph);
+    UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
     Supported = (
         Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)
@@ -245,28 +245,43 @@ SaveRustLibFileChm01(
                "NUMBER_OF_TABLE_ELEMENTS] = [\n");
 
     if (UsingAssigned16) {
-        Source16 = Graph->Assigned16;
-
-        for (Index = 0, Count = 0;
-             Index < TotalNumberOfElements;
-             Index++) {
-
-            if (Count == 0) {
-                INDENT();
+        if (IsUsingAssigned16(Graph)) {
+            Source16 = Graph->Assigned16;
+            for (Index = 0, Count = 0;
+                 Index < TotalNumberOfElements;
+                 Index++) {
+                if (Count == 0) {
+                    INDENT();
+                }
+                OUTPUT_HEX(*Source16++);
+                *Output++ = ',';
+                if (++Count == 4) {
+                    Count = 0;
+                    *Output++ = '\n';
+                } else {
+                    *Output++ = ' ';
+                }
             }
-
-            OUTPUT_HEX(*Source16++);
-
-            *Output++ = ',';
-
-            if (++Count == 4) {
-                Count = 0;
-                *Output++ = '\n';
-            } else {
-                *Output++ = ' ';
+        } else {
+            Source = Graph->Assigned;
+            for (Index = 0, Count = 0;
+                 Index < TotalNumberOfElements;
+                 Index++) {
+                USHORT Narrowed;
+                if (Count == 0) {
+                    INDENT();
+                }
+                Narrowed = (USHORT)*Source++;
+                OUTPUT_HEX(Narrowed);
+                *Output++ = ',';
+                if (++Count == 4) {
+                    Count = 0;
+                    *Output++ = '\n';
+                } else {
+                    *Output++ = ' ';
+                }
             }
         }
-
     } else {
         Source = Graph->Assigned;
 
@@ -407,7 +422,61 @@ SaveRustLibFileChm01(
     OUTPUT_RAW("        panic!(\"Unsupported hash/mask combination\");\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("    let downsized = downsize_key(key as u64);\n");
-    if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+    if (Table->State.UsingFastRange != FALSE) {
+        OUTPUT_RAW("    let d32 = downsized as u32;\n");
+        if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE1);\n");
+            OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE2);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+            OUTPUT_RAW("    let u1 = d32.wrapping_mul(SEED1);\n");
+            OUTPUT_RAW("    let u2 = d32.wrapping_mul(SEED2);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
+            OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2);\n");
+            OUTPUT_RAW("    let u2 = d32.wrapping_mul(SEED2);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+            OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2);\n");
+            OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+            OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4);\n");
+            OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3);\n");
+        } else {
+            OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4);\n");
+            OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3).wrapping_mul(SEED5);\n");
+        }
+        OUTPUT_RAW("    let v1 = (((u1 as u64) * (HASH_MASK as u64)) >> 32) as usize;\n");
+        OUTPUT_RAW("    let v2 = (HASH_MASK as usize) + ((((u2 as u64) * (HASH_MASK as u64)) >> 32) as usize);\n");
+        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[v1] as u32;\n");
+        OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[v2] as u32;\n");
+        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
+    } else if (Table->State.UsingBipartite != FALSE) {
+        OUTPUT_RAW("    let half = (HASH_MASK as usize) + 1;\n");
+        if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            OUTPUT_RAW("    let v1 = (((downsized.wrapping_mul(SEED1 as KeyType) >> SEED3_BYTE1) as u32) & HASH_MASK) as usize;\n");
+            OUTPUT_RAW("    let v2 = half + ((((downsized.wrapping_mul(SEED2 as KeyType) >> SEED3_BYTE2) as u32) & HASH_MASK) as usize);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+            OUTPUT_RAW("    let v1 = (downsized.wrapping_mul(SEED1 as KeyType) >> SEED3_BYTE1) as usize;\n");
+            OUTPUT_RAW("    let v2 = half + ((downsized.wrapping_mul(SEED2 as KeyType) >> SEED3_BYTE1) as usize);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
+            OUTPUT_RAW("    let d32 = downsized as u32;\n");
+            OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2) >> SEED3_BYTE1) as usize;\n");
+            OUTPUT_RAW("    let v2 = half + ((d32.wrapping_mul(SEED2) >> SEED3_BYTE1) as usize);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+            OUTPUT_RAW("    let d32 = downsized as u32;\n");
+            OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2) >> SEED3_BYTE1) as usize;\n");
+            OUTPUT_RAW("    let v2 = half + ((rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3) >> SEED3_BYTE1) as usize);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+            OUTPUT_RAW("    let d32 = downsized as u32;\n");
+            OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4) >> SEED3_BYTE1) as usize;\n");
+            OUTPUT_RAW("    let v2 = half + ((rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3) >> SEED3_BYTE1) as usize);\n");
+        } else {
+            OUTPUT_RAW("    let d32 = downsized as u32;\n");
+            OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4) >> SEED3_BYTE1) as usize;\n");
+            OUTPUT_RAW("    let v2 = half + ((rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3).wrapping_mul(SEED5) >> SEED3_BYTE1) as usize);\n");
+        }
+        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[v1] as u32;\n");
+        OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[v2] as u32;\n");
+        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
+    } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
         OUTPUT_RAW("    let mut vertex1: KeyType = "
                    "downsized.wrapping_mul(SEED1 as KeyType);\n");
         OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1;\n");
@@ -549,7 +618,11 @@ SaveRustLibFileChm01(
     OUTPUT_RAW("        if !SUPPORTED {\n");
     OUTPUT_RAW("            return;\n");
     OUTPUT_RAW("        }\n");
-    OUTPUT_RAW("        let mut seen = vec![0u8; INDEX_MASK as usize + 1];\n");
+    if (Table->State.UsingFastRange != FALSE) {
+        OUTPUT_RAW("        let mut seen = vec![0u8; NUMBER_OF_KEYS];\n");
+    } else {
+        OUTPUT_RAW("        let mut seen = vec![0u8; INDEX_MASK as usize + 1];\n");
+    }
     OUTPUT_RAW("        let mut count = 0usize;\n");
     OUTPUT_RAW("        for &key in KEYS_STORAGE.iter() {\n");
     OUTPUT_RAW("            let idx = index(key);\n");

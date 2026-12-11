@@ -3320,7 +3320,31 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         //
 
         ULONGLONG DoNotTryUseNeonHashFunction:1;
-        ULONGLONG Unused:21;
+
+        //
+        // When set, partitions the CHM 2-graph into two disjoint vertex
+        // halves [0, m/2) and [m/2, m), eliminating v1 == v2 self-loops,
+        // enabling native zero-key solving for multiplicative/rotational
+        // hash families, and improving solve probability with zero extra
+        // lookup instructions.
+        //
+
+        ULONGLONG UseBipartiteGraph:1;
+
+        //
+        // When set, enables Lemire FastRange32 non-power-of-two bipartite
+        // vertex sizing (implies UseBipartiteGraph), eliminating the 2x/4x
+        // power-of-two memory cliff and extending 16-bit Assigned16 tables
+        // up to 65,536 keys via modular wraparound addition.
+        //
+
+        ULONGLONG UseFastRange:1;
+
+        //
+        // Unused bits.
+        //
+
+        ULONGLONG Unused:19;
     };
 
     LONGLONG AsLongLong;

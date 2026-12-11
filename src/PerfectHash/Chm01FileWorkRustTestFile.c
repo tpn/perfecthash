@@ -26,13 +26,13 @@ SaveRustTestFileChm01(
     PCHAR Base;
     PCHAR Output;
     PPERFECT_HASH_FILE File;
+    PPERFECT_HASH_TABLE Table;
 
     //
     // Initialize aliases.
     //
 
-    UNREFERENCED_PARAMETER(Context);
-
+    Table = Context->Table;
     File = *Item->FilePointer;
 
     Base = (PCHAR)File->BaseAddress;
@@ -51,7 +51,11 @@ SaveRustTestFileChm01(
     OUTPUT_RAW("        println!(\"unsupported\");\n");
     OUTPUT_RAW("        return;\n");
     OUTPUT_RAW("    }\n");
-    OUTPUT_RAW("    let mut seen = vec![0u8; ph::INDEX_MASK as usize + 1];\n");
+    if (Table->State.UsingFastRange != FALSE) {
+        OUTPUT_RAW("    let mut seen = vec![0u8; ph::NUMBER_OF_KEYS];\n");
+    } else {
+        OUTPUT_RAW("    let mut seen = vec![0u8; ph::INDEX_MASK as usize + 1];\n");
+    }
     OUTPUT_RAW("    let mut count = 0usize;\n");
     OUTPUT_RAW("    for &key in ph::KEYS_STORAGE.iter() {\n");
     OUTPUT_RAW("        let idx = ph::index(key);\n");

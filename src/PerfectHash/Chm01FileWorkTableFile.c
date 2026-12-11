@@ -65,10 +65,22 @@ SaveTableFileChm01(
 
     //
     // The graph has been solved.  Copy the array of assigned values to the
-    // backing memory map.
+    // backing memory map.  When FastRange extends 16-bit table output up to
+    // 65,536 keys (with > 65,536 vertices solved via 32-bit Graph->Assigned),
+    // narrow the 32-bit elements (already masked to 0..65535) into USHORTs.
     //
 
-    CopyMemory(Dest, Source, SizeInBytes);
+    if (Table->State.UsingAssigned16 != FALSE && !IsUsingAssigned16(Graph)) {
+        ULONGLONG ElementIndex;
+        const ULONGLONG ElementCount =
+            TableInfoOnDisk->NumberOfTableElements.QuadPart;
+        PUSHORT Dest16 = (PUSHORT)Dest;
+        for (ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++) {
+            Dest16[ElementIndex] = (USHORT)Source[ElementIndex];
+        }
+    } else {
+        CopyMemory(Dest, Source, SizeInBytes);
+    }
 
     EndOfFile.QuadPart = (LONGLONG)SizeInBytes;
 
@@ -129,7 +141,7 @@ SaveTableFileChm01(
     // Copy the table data over to the newly allocated buffer.
     //
 
-    CopyMemory(Table->TableDataBaseAddress, Source, SizeInBytes);
+    CopyMemory(Table->TableDataBaseAddress, Dest, SizeInBytes);
 
     //
     // We're done, finish up.

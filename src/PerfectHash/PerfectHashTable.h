@@ -73,10 +73,23 @@ typedef union _PERFECT_HASH_TABLE_STATE {
         ULONG DownsizeMetadataValid:1;
 
         //
+        // When set, indicates bipartite 2-graph vertex partitioning is active.
+        //
+
+        ULONG UsingBipartite:1;
+
+        //
+        // When set, indicates Lemire FastRange32 non-power-of-two vertex
+        // sizing and modular wraparound index addition are active.
+        //
+
+        ULONG UsingFastRange:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:26;
+        ULONG Unused:24;
     };
     LONG AsLong;
     ULONG AsULong;

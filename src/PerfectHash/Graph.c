@@ -202,9 +202,16 @@ GraphInitializeRoutines(
 
     //
     // Override vtbl methods based on table state and table create flags.
+    // Note that in FastRange mode, Table->State.UsingAssigned16 is enabled up
+    // to 65,536 keys, while the 16-bit graph solver (VERTEX16 / ORDER16) is
+    // only used when vertices <= 65,536, edges <= 32,768, and keys <= 32,767.
     //
 
-    if (Table->State.UsingAssigned16 != FALSE) {
+    if (Table->State.UsingAssigned16 != FALSE &&
+        (Table->Keys == NULL || Table->Keys->NumberOfKeys.QuadPart <= 0x7fffULL) &&
+        ((Graph->Info == NULL) ||
+         (((Graph->Info->Dimensions.NumberOfVertices - 1) <= 0x0000ffff) &&
+          (Graph->Info->Dimensions.NumberOfEdges <= 0x00008000)))) {
 
         Graph->Flags.UsingAssigned16 = TRUE;
         Graph->Vtbl->HashKeys = GraphHashKeys16;
@@ -226,7 +233,9 @@ GraphInitializeRoutines(
                                            TableCreateFlags,
                                            TRUE);
 
-            if (TableCreateFlags.TryUseJitHashFunction) {
+            if (TableCreateFlags.TryUseJitHashFunction &&
+                Table->State.UsingBipartite == FALSE &&
+                Table->State.UsingFastRange == FALSE) {
                 PERFECT_HASH_TABLE_COMPILE_FLAGS HashJitFlags;
                 HRESULT HashJitResult;
 
@@ -275,7 +284,9 @@ GraphInitializeRoutines(
                                            FALSE);
 
             if (TableCreateFlags.TryUseJitHashFunction &&
-                Table->State.UsingAssigned16 == FALSE) {
+                Graph->Flags.UsingAssigned16 == FALSE &&
+                Table->State.UsingBipartite == FALSE &&
+                Table->State.UsingFastRange == FALSE) {
                 PERFECT_HASH_TABLE_COMPILE_FLAGS HashJitFlags;
                 HRESULT HashJitResult;
 
@@ -314,24 +325,24 @@ GraphInitializeRoutines(
     }
 #endif
 
-#if defined(_M_AMD64) || defined(_M_X64)
+#if defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)
 
     //
     // Use the optimized AVX2 routine for calculating assigned memory coverage
-    // if the CPU supports the instruction set and we haven't been told *not*
-    // to use it.
+    // if the CPU and OS support AVX2 (including OSXSAVE/XCR0) and we haven't
+    // been told *not* to use it.
     //
 
     if (TableCreateFlags.DoNotTryUseAvx2MemoryCoverageFunction == FALSE &&
-        Rtl->CpuFeatures.AVX2 != FALSE &&
-        Table->State.UsingAssigned16 == FALSE) {
+        PhGraphHostHasAvx2(Rtl) != FALSE &&
+        Graph->Flags.UsingAssigned16 == FALSE) {
 
         Graph->Vtbl->CalculateAssignedMemoryCoverage =
             GraphCalculateAssignedMemoryCoverage_AVX2;
         Graph->Flags.UsedAvx2MemoryCoverageFunction = TRUE;
     }
 
-#endif // _M_AMD64 || _M_X64
+#endif // _M_AMD64 || _M_X64 || __x86_64__
 
 }
 
@@ -918,7 +929,6 @@ Return Value:
     ULARGE_INTEGER Hash;
     HRESULT Result;
     PPERFECT_HASH_TABLE Table;
-    PPERFECT_HASH_TABLE_SEEDED_HASH_EX SeededHashEx;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
@@ -930,7 +940,6 @@ Return Value:
 
     Table = Graph->Context->Table;
     Mask = Table->HashMask;
-    SeededHashEx = SeededHashExRoutines[Table->HashFunctionId];
     Edges = (PEDGE)Keys;
 
     //
@@ -945,7 +954,7 @@ Return Value:
     for (Edge = 0; Edge < NumberOfKeys; Edge++) {
         Key = *Edges++;
 
-        Hash.QuadPart = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+        Hash.QuadPart = PhChm01HashPair32(Table, Key, &Graph->FirstSeed, Mask);
 
         if (Hash.HighPart == Hash.LowPart) {
             Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
@@ -1559,7 +1568,6 @@ Return Value:
     VERTEX_PAIR Hash;
     PULONGLONG VertexPairs;
     PPERFECT_HASH_TABLE Table;
-    PPERFECT_HASH_TABLE_SEEDED_HASH_EX SeededHashEx;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
@@ -1572,7 +1580,6 @@ Return Value:
     Result = S_OK;
     Table = Graph->Context->Table;
     Mask = Table->HashMask;
-    SeededHashEx = SeededHashExRoutines[Table->HashFunctionId];
     Edges = (PEDGE)Keys;
 
     //
@@ -1592,7 +1599,10 @@ Return Value:
     for (Edge = 0; Edge < NumberOfKeys; Edge++) {
         Key = *Edges++;
 
-        Hash.AsULongLong = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+        Hash.AsULongLong = PhChm01HashPair32(Table,
+                                             Key,
+                                             &Graph->FirstSeed,
+                                             Mask);
 
         if (Hash.Vertex1 == Hash.Vertex2) {
             Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
@@ -2120,7 +2130,6 @@ Return Value:
     PALLOCATOR Allocator;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_CONTEXT Context;
-    PPERFECT_HASH_TABLE_SEEDED_HASH_EX SeededHashEx;
 
     ASSERT(!IsUsingAssigned16(Graph));
 
@@ -2150,7 +2159,6 @@ Return Value:
     NumberOfKeys = Graph->NumberOfKeys;
     Edges = Keys = (PKEY)Table->Keys->KeyArrayBaseAddress;
     Assigned = Graph->Assigned;
-    SeededHashEx = SeededHashExRoutines[Table->HashFunctionId];
 
     //
     // Sanity check our assigned bitmap is clear.
@@ -2199,7 +2207,10 @@ Return Value:
         // Hash the key.
         //
 
-        Hash.QuadPart = SeededHashEx(Key, &Graph->FirstSeed, HashMask);
+        Hash.QuadPart = PhChm01HashPair32(Table,
+                                          Key,
+                                          &Graph->FirstSeed,
+                                          HashMask);
 
         ASSERT(Hash.QuadPart);
         ASSERT(Hash.HighPart != Hash.LowPart);
@@ -2232,9 +2243,10 @@ Return Value:
 
             PreviousKey = Values[Index];
 
-            PrevHash.QuadPart = SeededHashEx(PreviousKey,
-                                             &Graph->FirstSeed,
-                                             HashMask);
+            PrevHash.QuadPart = PhChm01HashPair32(Table,
+                                                  PreviousKey,
+                                                  &Graph->FirstSeed,
+                                                  HashMask);
 
             PrevVertex1 = Assigned[PrevHash.LowPart];
             PrevVertex2 = Assigned[PrevHash.HighPart];
@@ -4371,6 +4383,7 @@ Return Value:
     PTABLE_INFO_ON_DISK TableInfoOnDisk;
     PRTL_TRY_LARGE_PAGE_VIRTUAL_ALLOC Alloc;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
+    BOOLEAN WantAssigned16;
 
     //
     // Validate arguments.
@@ -4454,10 +4467,16 @@ Return Value:
 
     Result = S_OK;
 
+    WantAssigned16 = (
+        (Table->State.UsingAssigned16 != FALSE) &&
+        ((Info->Dimensions.NumberOfVertices - 1) <= 0x0000ffff) &&
+        (Info->Dimensions.NumberOfEdges <= 0x00008000) &&
+        (Graph->NumberOfKeys <= 0x00007fff)
+    );
+
     // A resize or graph reuse can change the 16-bit vertex width.  Reset every
     // routine that interprets graph storage before selecting the implementation.
-    if ((IsUsingAssigned16(Graph) != FALSE) !=
-        (Table->State.UsingAssigned16 != FALSE)) {
+    if ((IsUsingAssigned16(Graph) != FALSE) != WantAssigned16) {
         PERFECT_HASH_TABLE_CREATE_FLAGS ResizeFlags = TableCreateFlags;
 
         // Workers must not replace the shared LLVM execution engine here.
@@ -5395,6 +5414,56 @@ Return Value:
         Graph->Seed3Bytes.Byte1 = (BYTE)Table->HashShift;
     }
 
+    //
+    // In Bipartite / FastRange modes (when explicit user seeds and custom user
+    // seed masks are not active), force all 32-bit multiplicative seeds for the
+    // curated good hash functions to be odd (bijective modulo 2^32, preventing
+    // top-bit key collisions at 10^6-10^7 keys) and avoid over-shifted bit-loss
+    // seeds.  Running this prior to GraphApplyWeightedSeedMasks /
+    // GraphApplyUserSeeds / GraphApplySeedMasks guarantees explicit user masks
+    // and seeds always take final precedence.
+    //
+
+    if ((Table->State.UsingBipartite != FALSE ||
+         Table->State.UsingFastRange != FALSE) &&
+        !Context->UserSeeds &&
+        (!Context->SeedMasks ||
+         Context->SeedMasks == HashRoutineSeedMasks[Table->HashFunctionId]) &&
+        IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
+
+        Graph->Seeds[0] |= 1u;
+        Graph->Seeds[1] |= 1u;
+        if (NumberOfSeeds >= 4) {
+            Graph->Seeds[3] |= 1u;
+        }
+        if (NumberOfSeeds >= 5) {
+            Graph->Seeds[4] |= 1u;
+        }
+
+        if (Params->Flags.HasSeedMaskCounts == FALSE) {
+            if (Table->HashFunctionId ==
+                PerfectHashHashMultiplyShiftRFunctionId) {
+                if (Table->State.UsingFastRange == FALSE &&
+                    Table->HashShift > 0 && Table->HashShift < 32) {
+                    Graph->Seed3Bytes.Byte1 = (BYTE)(
+                        Graph->Seed3Bytes.Byte1 % (Table->HashShift + 1u));
+                    Graph->Seed3Bytes.Byte2 = (BYTE)(
+                        Graph->Seed3Bytes.Byte2 % (Table->HashShift + 1u));
+                }
+            } else if (Table->HashFunctionId !=
+                       PerfectHashHashMultiplyShiftRXFunctionId) {
+                if ((Graph->Seed3Bytes.Byte2 & 31u) == 0u) {
+                    Graph->Seed3Bytes.Byte2 |= 13u;
+                }
+                if (Table->HashFunctionId !=
+                        PerfectHashHashMulshrolate1RXFunctionId &&
+                    (Graph->Seed3Bytes.Byte3 & 31u) == 0u) {
+                    Graph->Seed3Bytes.Byte3 |= 17u;
+                }
+            }
+        }
+    }
+
     if (Params->Flags.HasSeedMaskCounts != FALSE) {
 
         Result = GraphApplyWeightedSeedMasks(Graph,
@@ -5922,7 +5991,6 @@ Return Value:
     PALLOCATOR Allocator;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_CONTEXT Context;
-    PPERFECT_HASH_TABLE_SEEDED_HASH16_EX SeededHashEx;
 
     ASSERT(IsUsingAssigned16(Graph));
 
@@ -5952,7 +6020,6 @@ Return Value:
     NumberOfKeys = Graph->NumberOfKeys;
     Edges = Keys = (PKEY)Table->Keys->KeyArrayBaseAddress;
     Assigned = Graph->Assigned16;
-    SeededHashEx = SeededHash16ExRoutines[Table->HashFunctionId];
 
     //
     // Sanity check our assigned bitmap is clear.
@@ -6001,7 +6068,10 @@ Return Value:
         // Hash the key.
         //
 
-        Hash.LongPart = SeededHashEx(Key, &Graph->FirstSeed, HashMask);
+        Hash.LongPart = PhChm01HashPair16(Table,
+                                          Key,
+                                          &Graph->FirstSeed,
+                                          HashMask);
 
         ASSERT(Hash.LongPart);
         ASSERT(Hash.HighPart != Hash.LowPart);
@@ -6034,7 +6104,10 @@ Return Value:
 
             PreviousKey = Values[Index];
 
-            PrevHash.LongPart = SeededHashEx(Key, &Graph->FirstSeed, HashMask);
+            PrevHash.LongPart = PhChm01HashPair16(Table,
+                                                  PreviousKey,
+                                                  &Graph->FirstSeed,
+                                                  HashMask);
 
             PrevVertex1 = Assigned[PrevHash.LowPart];
             PrevVertex2 = Assigned[PrevHash.HighPart];

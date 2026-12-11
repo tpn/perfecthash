@@ -198,13 +198,11 @@ GraphAddKeys3(
     ULARGE_INTEGER Hash;
     PULONGLONG VertexPairs;
     PPERFECT_HASH_TABLE Table;
-    PPERFECT_HASH_TABLE_SEEDED_HASH_EX SeededHashEx;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     Table = Graph->Context->Table;
     Mask = Table->HashMask;
-    SeededHashEx = SeededHashExRoutines[Table->HashFunctionId];
     Edges = (PEDGE)Keys;
 
     Result = S_OK;
@@ -223,7 +221,10 @@ GraphAddKeys3(
             ULONG P2;
 
             Key = *Edges++;
-            Hash.QuadPart = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+            Hash.QuadPart = PhChm01HashPair32(Table,
+                                              Key,
+                                              &Graph->FirstSeed,
+                                              Mask);
 
             if (Hash.HighPart == Hash.LowPart) {
                 Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
@@ -284,7 +285,10 @@ GraphAddKeys3(
             PVERTEX3 V2;
 
             Key = *Edges++;
-            Hash.QuadPart = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+            Hash.QuadPart = PhChm01HashPair32(Table,
+                                              Key,
+                                              &Graph->FirstSeed,
+                                              Mask);
 
             if (Hash.HighPart == Hash.LowPart) {
                 Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
@@ -349,13 +353,11 @@ GraphAddKeys16(
     PULONG VertexPairs;
     PVERTEX163 Vertices163;
     PPERFECT_HASH_TABLE Table;
-    PPERFECT_HASH_TABLE_SEEDED_HASH16_EX SeededHashEx;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     Table = Graph->Context->Table;
     Mask = (USHORT)Table->HashMask;
-    SeededHashEx = SeededHash16ExRoutines[Table->HashFunctionId];
     Edges = (PEDGE)Keys;
 
     Result = S_OK;
@@ -369,7 +371,10 @@ GraphAddKeys16(
         PVERTEX163 V2;
 
         Key = *Edges++;
-        Hash.LongPart = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+        Hash.LongPart = PhChm01HashPair16(Table,
+                                          Key,
+                                          &Graph->FirstSeed,
+                                          Mask);
 
         if (Hash.HighPart == Hash.LowPart) {
             Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
@@ -506,7 +511,6 @@ GraphHashKeys16(
     VERTEX16_PAIR Hash;
     PULONG VertexPairs;
     PPERFECT_HASH_TABLE Table;
-    PPERFECT_HASH_TABLE_SEEDED_HASH16_EX SeededHashEx;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
     C_ASSERT(sizeof(*VertexPairs) == sizeof(*Graph->Vertex16Pairs));
@@ -514,7 +518,6 @@ GraphHashKeys16(
     Result = S_OK;
     Table = Graph->Context->Table;
     Mask = (USHORT)Table->HashMask;
-    SeededHashEx = SeededHash16ExRoutines[Table->HashFunctionId];
     Edges = (PEDGE)Keys;
 
     VertexPairs = (PULONG)Graph->Vertex16Pairs;
@@ -524,7 +527,10 @@ GraphHashKeys16(
     for (Edge = 0; Edge < NumberOfKeys; Edge++) {
         Key = *Edges++;
 
-        Hash.AsULong = SeededHashEx(Key, &Graph->FirstSeed, Mask);
+        Hash.AsULong = PhChm01HashPair16(Table,
+                                         Key,
+                                         &Graph->FirstSeed,
+                                         Mask);
 
         if (Hash.Vertex1 == Hash.Vertex2) {
             Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
@@ -854,7 +860,36 @@ Routine Description:
 
     START_GRAPH_COUNTER();
 
-    if (PeeledVertices != NULL) {
+    if (!IsModulusMasking(Graph->Context->Table->MaskFunctionId)) {
+        const ULONG IndexMask = Graph->Context->Table->IndexMask;
+        if (PeeledVertices != NULL) {
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                Edge = (ULONG)Order[Index];
+                LeafVertex = PeeledVertices[Index];
+                EdgePair = Edges3[Edge];
+                NeighborVertex =
+                    EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex;
+                AssignedArray[LeafVertex] =
+                    (Edge - AssignedArray[NeighborVertex]) & IndexMask;
+            }
+        } else {
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                Edge = (ULONG)Order[Index];
+                EdgePair = Edges3[Edge];
+                if (!IsVisitedVertex3(Graph, EdgePair.Vertex1)) {
+                    LeafVertex = EdgePair.Vertex1;
+                    NeighborVertex = EdgePair.Vertex2;
+                } else {
+                    LeafVertex = EdgePair.Vertex2;
+                    NeighborVertex = EdgePair.Vertex1;
+                }
+                AssignedArray[LeafVertex] =
+                    (Edge - AssignedArray[NeighborVertex]) & IndexMask;
+                RegisterVertexVisit3(Graph, LeafVertex);
+                RegisterVertexVisit3(Graph, NeighborVertex);
+            }
+        }
+    } else if (PeeledVertices != NULL) {
         for (Index = 0; Index < NumberOfKeys; Index++) {
             Edge = (ULONG)Order[Index];
             LeafVertex = PeeledVertices[Index];
@@ -939,7 +974,36 @@ GraphAssign16(
 
     START_GRAPH_COUNTER();
 
-    if (PeeledVertices16 != NULL) {
+    if (!IsModulusMasking(Graph->Context->Table->MaskFunctionId)) {
+        const USHORT IndexMask16 = (USHORT)Graph->Context->Table->IndexMask;
+        if (PeeledVertices16 != NULL) {
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                Edge = (USHORT)Order16[Index];
+                LeafVertex = PeeledVertices16[Index];
+                EdgePair = Edges163[Edge];
+                NeighborVertex =
+                    (VERTEX16)(EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex);
+                AssignedArray[LeafVertex] =
+                    (USHORT)((Edge - AssignedArray[NeighborVertex]) & IndexMask16);
+            }
+        } else {
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                Edge = (USHORT)Order16[Index];
+                EdgePair = Edges163[Edge];
+                if (!IsVisitedVertex16(Graph, EdgePair.Vertex1)) {
+                    LeafVertex = EdgePair.Vertex1;
+                    NeighborVertex = EdgePair.Vertex2;
+                } else {
+                    LeafVertex = EdgePair.Vertex2;
+                    NeighborVertex = EdgePair.Vertex1;
+                }
+                AssignedArray[LeafVertex] =
+                    (USHORT)((Edge - AssignedArray[NeighborVertex]) & IndexMask16);
+                RegisterVertex16Visit(Graph, LeafVertex);
+                RegisterVertex16Visit(Graph, NeighborVertex);
+            }
+        }
+    } else if (PeeledVertices16 != NULL) {
         for (Index = 0; Index < NumberOfKeys; Index++) {
             Edge = (USHORT)Order16[Index];
             LeafVertex = PeeledVertices16[Index];

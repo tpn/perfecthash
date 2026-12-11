@@ -19,6 +19,8 @@ PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS = 1 << 0
 PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER = 1 << 1
 PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
 PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 = 1 << 3
+PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
+PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE = 1 << 5
 
 PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
 PH_E_LLVM_BACKEND_NOT_FOUND = 0xE004041C - (1 << 32)
@@ -594,6 +596,8 @@ def build_jit_table(
     vector_width: int = 16,
     preserve_order: bool = False,
     keys_are_sorted: bool = False,
+    bipartite: bool = False,
+    fast_range: bool = False,
     key_size_bytes: Literal[4, 8] = 4,
     compile_jit: bool = True,
     library_path: str | Path | None = None,
@@ -630,6 +634,14 @@ def build_jit_table(
     else:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS
 
+    if fast_range:
+        create_flags |= (
+            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
+            | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
+        )
+    elif bipartite:
+        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
+
     context = _ContextPointer()
     result = library.PhOnlineJitOpen(ctypes.byref(context))
     _check_hresult("PhOnlineJitOpen", result)
@@ -652,9 +664,10 @@ def build_jit_table(
                 )
                 _check_hresult("PhOnlineJitCreateTable32Ex", result)
             else:
-                if preserve_order:
+                if preserve_order or bipartite or fast_range:
                     raise NotImplementedError(
-                        "Loaded PerfectHash library does not support preserve_order"
+                        "Loaded PerfectHash library does not support "
+                        "extended create flags"
                     )
                 result = library.PhOnlineJitCreateTable32(
                     context,
@@ -677,9 +690,10 @@ def build_jit_table(
                 )
                 _check_hresult("PhOnlineJitCreateTable64Ex", result)
             else:
-                if preserve_order:
+                if preserve_order or bipartite or fast_range:
                     raise NotImplementedError(
-                        "Loaded PerfectHash library does not support preserve_order"
+                        "Loaded PerfectHash library does not support "
+                        "extended create flags"
                     )
                 result = library.PhOnlineJitCreateTable64(
                     context,

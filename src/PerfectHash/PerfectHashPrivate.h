@@ -109,10 +109,24 @@ typedef union _TABLE_INFO_ON_DISK_FLAGS {
         ULONG UsingAssigned16:1;
 
         //
+        // When set, indicates bipartite 2-graph vertex partitioning
+        // (v1 in [0, m/2), v2 in [m/2, m)) is active.
+        //
+
+        ULONG UsingBipartite:1;
+
+        //
+        // When set, indicates Lemire FastRange32 non-power-of-two vertex
+        // sizing and modular wraparound index addition are active.
+        //
+
+        ULONG UsingFastRange:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:31;
+        ULONG Unused:29;
 
     };
 
