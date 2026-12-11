@@ -148,6 +148,16 @@ if(PERFECTHASH_ARCH_X86_64 AND PERFECTHASH_HAS_RAWDOG_JIT AND TARGET PerfectHash
             ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:perfecthash_benchmarks>)
 endif()
 
+if(PERFECTHASH_HAS_RAWDOG_JIT AND TARGET PerfectHashLLVM)
+    if(NOT PERFECTHASH_ARCH_X86_64)
+        add_dependencies(perfecthash_benchmarks PerfectHashLLVM)
+    endif()
+    add_test(NAME perfecthash.benchmarks.sota_modes
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_benchmark_sota_modes.py
+            ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:perfecthash_benchmarks>)
+    set_tests_properties(perfecthash.benchmarks.sota_modes PROPERTIES LABELS fast)
+endif()
+
 include(GoogleTest)
 if(PERFECTHASH_ARCH_ARM64)
     add_executable(perfecthash_neon_collision_test GraphNeonCollisionTest.c)
