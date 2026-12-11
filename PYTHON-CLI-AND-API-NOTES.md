@@ -178,21 +178,21 @@
 
 ## Higher-Level Table API
 
-- There is now a backend-neutral public `Table` layer on top of the low-level `rawdog_jit` binding.
+- There is now a backend-neutral public `Table` layer on top of `OnlineJitTable` (`perfecthash.online.jit`).
 - Public entry points:
   - `perfecthash.build_table()`
   - `perfecthash.Table`
   - `perfecthash.BuildTableOptions`
-  - `perfecthash.TableBackend`
-- Current backend behavior:
-  - `TableBackend.Auto` currently resolves to `TableBackend.RawdogJit`
-  - the internal implementation still delegates to the low-level `RawdogJitTable`
-- Current public `Table` surface is intentionally small:
-  - `index()`
-  - `index_many()`
-  - `close()`
-  - context-manager support
-  - metadata such as `backend`, `hash_function`, `key_count`, and `library_path`
+  - `perfecthash.TableAlgorithm` (`Chm01`, `PilotMphf`)
+  - `perfecthash.TableBackend` (`Auto`, `RawdogJit`, `LlvmJit`)
+- Current backend and algorithm behavior:
+  - `TableBackend.Auto` prefers `RawdogJit` when available and falls back to `LlvmJit` / native C vtbl lookup as needed, delegating through `OnlineJitTable`.
+  - Supports 32-bit and 64-bit keys (`key_size_bytes=4` or `8`), `preserve_order`, `bipartite`, `fast_range` (for `Chm01`), compact ~2.6 bits/key `TableAlgorithm.PilotMphf`, and 2-stage software-prefetched batch lookup (`prefetch=True`).
+- Current public `Table` surface:
+  - `index()`, `index_many()`, `index_into()`
+  - `close()` and context-manager support
+  - metadata such as `algorithm`, `backend`, `hash_function`, `key_count`, `table_size_bytes`, `bits_per_key`, and `library_path`
+- The CLI also includes `ph build-online` to construct and verify an in-process `chm01` or `pilot_mphf` table directly from a `.keys` file, alongside `--bipartite` and `--fast-range` flags on `ph create` and `ph bulk-create`.
 - A compatibility shim remains at `perfecthash.online.rawdog` for the bootstrap slice, but the preferred naming is now `rawdog_jit`.
 - This higher-level `Table` API is currently best understood as the foundation for the programmatic Python runtime story, not as the implementation target for `ph create`.
 

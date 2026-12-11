@@ -248,35 +248,142 @@ def test_bulk_create_executes_c_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     }
 
 
-def test_create_and_bulk_create_emit_bipartite_and_fast_range_flags() -> None:
-    res_bipartite = runner.invoke(
+def test_cli_bipartite_fastrange_flags_and_build_online(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    res_fr = runner.invoke(
         app,
         [
             "create",
             "keys/example.keys",
             "out",
             "--hash-function",
-            "MultiplyShiftR",
-            "--bipartite",
+            "Mulshrolate3RX",
+            "--fast-range",
             "--emit-c-argv",
         ],
     )
-    assert res_bipartite.exit_code == 0
-    assert "--UseBipartiteGraph" in res_bipartite.stdout
+    assert res_fr.exit_code == 0
+    assert "--UseFastRange" in res_fr.stdout
 
-    res_fast_range = runner.invoke(
+    res_bp = runner.invoke(
         app,
         [
             "bulk-create",
             "keys",
             "out",
             "--hash-function",
-            "MultiplyShiftR",
+            "MultiplyShiftRX",
+            "--bipartite",
+            "--emit-c-argv",
+        ],
+    )
+    assert res_bp.exit_code == 0
+    assert "--UseBipartiteGraph" in res_bp.stdout
+
+    res_both = runner.invoke(
+        app,
+        [
+            "bulk-create",
+            "keys",
+            "out",
+            "--hash-function",
+            "MultiplyShiftRX",
             "--bipartite",
             "--fast-range",
             "--emit-c-argv",
         ],
     )
-    assert res_fast_range.exit_code == 0
-    assert "--UseFastRange" in res_fast_range.stdout
-    assert "--UseBipartiteGraph" not in res_fast_range.stdout
+    assert res_both.exit_code == 0
+    assert "--UseFastRange" in res_both.stdout
+    assert "--UseBipartiteGraph" not in res_both.stdout
+
+    from perfecthash.online.rawdog_jit import find_default_rawdog_jit_library_path
+
+    if find_default_rawdog_jit_library_path() is not None:
+        from array import array
+
+        keys_file = tmp_path / "online_pilot.keys"
+        keys_arr = array(
+            "I",
+            [0]
+            + [((i * 2654435761) ^ 0x5A5A5A5A) & 0xFFFFFFFF for i in range(1, 2048)],
+        )
+        keys_file.write_bytes(keys_arr.tobytes())
+        res_online = runner.invoke(
+            app,
+            [
+                "build-online",
+                str(keys_file),
+                "--algorithm",
+                "pilot_mphf",
+                "--prefetch",
+            ],
+        )
+        assert res_online.exit_code == 0
+        assert "algorithm=pilot_mphf" in res_online.stdout
+        assert "keys=2048" in res_online.stdout
+
+        res_fr_online = runner.invoke(
+            app,
+            [
+                "build-online",
+                str(keys_file),
+                "--fast-range",
+            ],
+        )
+        assert res_fr_online.exit_code == 0
+        assert "algorithm=chm01" in res_fr_online.stdout
+
+        res_bad = runner.invoke(
+            app,
+            [
+                "build-online",
+                str(keys_file),
+                "--algorithm",
+                "pilot_mphf",
+                "--fast-range",
+            ],
+        )
+        assert res_bad.exit_code == 2
+
+    from array import array as _arr
+
+    from perfecthash import cli as cli_mod
+    from perfecthash.table import TableAlgorithm
+
+    class _FakeOutOfRangePilotTable:
+        algorithm = TableAlgorithm.PilotMphf
+        key_count = 4
+        table_size_bytes = 16
+        bits_per_key = 2.5
+
+        def __enter__(self) -> _FakeOutOfRangePilotTable:
+            return self
+
+        def __exit__(
+            self,
+            exc_type: object,
+            exc: object,
+            tb: object,
+        ) -> None:
+            del exc_type, exc, tb
+
+        def index_many(self, keys: object) -> list[int]:
+            del keys
+            return [0, 1, 2, 4]
+
+    oor_keys = tmp_path / "oor_pilot.keys"
+    oor_keys.write_bytes(_arr("I", [10, 20, 30, 40]).tobytes())
+    monkeypatch.setattr(
+        cli_mod,
+        "build_table",
+        lambda *args, **kwargs: _FakeOutOfRangePilotTable(),
+    )
+    res_oor = runner.invoke(
+        app,
+        ["build-online", str(oor_keys), "--algorithm", "pilot_mphf"],
+    )
+    assert res_oor.exit_code == 1
+    assert "out of [0, key_count) range" in res_oor.output

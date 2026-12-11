@@ -3,7 +3,7 @@ from __future__ import annotations
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 
@@ -18,6 +18,7 @@ from .c_cli import (
 )
 from .hash_functions import GOOD_HASH_FUNCTION_NAMES, GoodHashFunction
 from .models import BulkCreateRequest, CreateRequest
+from .table import TableAlgorithm, build_table
 
 app = typer.Typer(
     add_completion=True,
@@ -361,6 +362,127 @@ def bulk_create(
         bulk_create_binary=bulk_create_binary,
     )
     raise typer.Exit(code=result.returncode)
+
+
+@app.command("build-online")
+def build_online(
+    keys_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the input .keys binary file."),
+    ],
+    algorithm: Annotated[
+        TableAlgorithm | None,
+        typer.Option(
+            "--algorithm",
+            case_sensitive=False,
+            help="Online algorithm: chm01 or pilot_mphf (~2.55 bits/key compact MPHF).",
+        ),
+    ] = None,
+    hash_function: Annotated[
+        GoodHashFunction | None,
+        typer.Option(
+            "--hash-function",
+            case_sensitive=True,
+            help=(
+                "Curated hash function (for chm01; selects chm01 when "
+                "--algorithm is omitted)."
+            ),
+        ),
+    ] = None,
+    key_size_bytes: Annotated[
+        int,
+        typer.Option(
+            "--key-size-bytes",
+            help="Key width in bytes inside the .keys file (4 or 8).",
+        ),
+    ] = 4,
+    bipartite: Annotated[
+        bool,
+        typer.Option("--bipartite", help="Enable bipartite 2-graph CHM."),
+    ] = False,
+    fast_range: Annotated[
+        bool,
+        typer.Option("--fast-range", help="Enable Lemire FastRange sizing."),
+    ] = False,
+    prefetch: Annotated[
+        bool,
+        typer.Option(
+            "--prefetch",
+            help="Enable 2-stage software-prefetched batch lookup.",
+        ),
+    ] = False,
+) -> None:
+    """Build and verify an online table (chm01 or compact pilot_mphf) from .keys."""
+    from array import array
+
+    if key_size_bytes not in (4, 8):
+        typer.echo("Error: --key-size-bytes must be 4 or 8.", err=True)
+        raise typer.Exit(code=2)
+
+    raw_bytes = keys_path.read_bytes()
+    if len(raw_bytes) == 0 or (len(raw_bytes) % key_size_bytes) != 0:
+        typer.echo(
+            f"Error: {keys_path} byte length ({len(raw_bytes)}) is not a "
+            f"non-zero multiple of {key_size_bytes}.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
+    typecode = "I" if key_size_bytes == 4 else "Q"
+    key_buf = array(typecode)
+    key_buf.frombytes(raw_bytes)
+    width_lit: Literal[4, 8] = 4 if key_size_bytes == 4 else 8
+
+    effective_algorithm = (
+        algorithm
+        if algorithm is not None
+        else (
+            TableAlgorithm.Chm01
+            if (bipartite or fast_range or hash_function is not None)
+            else TableAlgorithm.PilotMphf
+        )
+    )
+    effective_hash = (
+        hash_function
+        if hash_function is not None
+        else GoodHashFunction.Mulshrolate3RX
+    )
+
+    try:
+        with build_table(
+            memoryview(key_buf),
+            algorithm=effective_algorithm,
+            hash_function=effective_hash,
+            bipartite=bipartite,
+            fast_range=fast_range,
+            prefetch=prefetch,
+            key_size_bytes=width_lit,
+        ) as table:
+            indexes = table.index_many(memoryview(key_buf))
+            if len(indexes) != len(set(indexes)):
+                typer.echo(
+                    "Verification failed: duplicate index detected.", err=True
+                )
+                raise typer.Exit(code=1)
+            if table.algorithm == TableAlgorithm.PilotMphf and any(
+                idx < 0 or idx >= table.key_count for idx in indexes
+            ):
+                typer.echo(
+                    "Verification failed: pilot_mphf index out of "
+                    "[0, key_count) range.",
+                    err=True,
+                )
+                raise typer.Exit(code=1)
+            typer.echo(
+                f"algorithm={table.algorithm.value} keys={table.key_count} "
+                f"bytes={table.table_size_bytes} "
+                f"bits_per_key={table.bits_per_key:.3f}"
+            )
+    except typer.Exit:
+        raise
+    except (ValueError, RuntimeError, TypeError, OSError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
 
 
 def main(argv: Sequence[str] | None = None) -> int:
