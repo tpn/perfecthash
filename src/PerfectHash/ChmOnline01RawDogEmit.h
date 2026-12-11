@@ -1,0 +1,112 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+
+Module Name:
+
+    ChmOnline01RawDogEmit.h
+
+Abstract:
+
+    Programmatic x86-64 (Scalar, AVX, AVX2, AVX-512 EVEX vprord) and ARM64
+    (A64 + AdvSIMD NEON) machine-code emitter for RawDog JIT scalar, fixed-width
+    pointer vector, and loop-in-JIT batch lookup kernels with inline immediates.
+
+--*/
+
+#pragma once
+
+#include "stdafx.h"
+
+#if defined(PH_HAS_RAWDOG_JIT)
+
+typedef
+ULONG
+(PH_JIT_INDEX32_SCALAR_FUNCTION)(
+    _In_ ULONG Key
+    );
+typedef PH_JIT_INDEX32_SCALAR_FUNCTION *PPH_JIT_INDEX32_SCALAR_FUNCTION;
+
+typedef
+VOID
+(PH_JIT_INDEX32_FIXED_PTR_FUNCTION)(
+    _In_reads_(4) const ULONG *Keys,
+    _Out_writes_(4) PULONG Outputs
+    );
+typedef PH_JIT_INDEX32_FIXED_PTR_FUNCTION *PPH_JIT_INDEX32_FIXED_PTR_FUNCTION;
+
+typedef
+VOID
+(PH_JIT_INDEX32_BATCH_FUNCTION)(
+    _In_reads_(Count) const ULONG *Keys,
+    _Out_writes_(Count) PULONG Outputs,
+    _In_ SIZE_T Count
+    );
+typedef PH_JIT_INDEX32_BATCH_FUNCTION *PPH_JIT_INDEX32_BATCH_FUNCTION;
+
+typedef struct _RAWDOG_EMIT_SPEC {
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
+    PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
+    ULONGLONG AssignedBase;
+    ULONGLONG Assigned2Base;
+    ULONG Seed1;
+    ULONG Seed2;
+    ULONG Seed4;
+    ULONG Seed5;
+    ULONG Shift1;
+    ULONG Shift2;
+    ULONG Rot1;
+    ULONG Rot2;
+    ULONG HashMask;
+    ULONG IndexMask;
+    ULONG HalfVertices;
+    BOOLEAN UseAssigned16;
+    BOOLEAN UseBipartite;
+    BOOLEAN UseFastRange;
+    BOOLEAN OmitIndexMask;
+    BOOLEAN HasRot1;
+    BOOLEAN HasRot2;
+    BOOLEAN HasSeed4;
+    BOOLEAN HasSeed5;
+    BOOLEAN HasHashMask;
+    BYTE Reserved[3];
+} RAWDOG_EMIT_SPEC;
+typedef RAWDOG_EMIT_SPEC *PRAWDOG_EMIT_SPEC;
+typedef const RAWDOG_EMIT_SPEC *PCRAWDOG_EMIT_SPEC;
+
+_Must_inspect_result_
+HRESULT
+RawDogBuildEmitSpecFromTable(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONGLONG AssignedBase,
+    _Out_ PRAWDOG_EMIT_SPEC Spec
+    );
+
+_Must_inspect_result_
+HRESULT
+RawDogEmitScalarIndex32(
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _Out_ PBYTE *CodeOut
+    );
+
+_Must_inspect_result_
+HRESULT
+RawDogEmitVectorFixedPtr(
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG VectorWidth,
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    _Out_ PBYTE *CodeOut
+    );
+
+_Must_inspect_result_
+HRESULT
+RawDogEmitIndex32Batch(
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG VectorWidth,
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    _Out_ PBYTE *CodeOut
+    );
+
+#endif // PH_HAS_RAWDOG_JIT
+
+// vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

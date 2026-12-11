@@ -22,6 +22,52 @@ Abstract:
 
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 
+typedef
+VOID
+(PH_ONLINE_JIT_BATCH32_FN)(
+    _In_reads_(Count) const ULONG *Keys,
+    _Out_writes_(Count) PULONG Outputs,
+    _In_ SIZE_T Count
+    );
+typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
+
+#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
+    (defined(__GNUC__) || defined(__clang__))
+__attribute__((target("bmi2")))
+static
+uint32_t
+PhExtractBits64Bmi2(
+    _In_ uint64_t Value,
+    _In_ uint64_t Mask
+    )
+{
+    return (uint32_t)__builtin_ia32_pext_di(
+        (unsigned long long)Value,
+        (unsigned long long)Mask
+    );
+}
+
+__attribute__((target("bmi2")))
+static
+void
+PhDownsizeChunk64Bmi2(
+    _In_reads_(Count) const uint64_t *Keys,
+    _In_ size_t Count,
+    _In_ uint64_t Mask,
+    _Out_writes_(Count) uint32_t *Out32
+    )
+{
+    size_t Index;
+
+    for (Index = 0; Index < Count; Index++) {
+        Out32[Index] = (uint32_t)__builtin_ia32_pext_di(
+            (unsigned long long)Keys[Index],
+            (unsigned long long)Mask
+        );
+    }
+}
+#endif
+
 #define PH_ONLINE_JIT_VALID_CREATE_FLAGS (        \
     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |         \
     PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |\
@@ -1729,6 +1775,9 @@ PhDispatchOnlineJitVectorChunk(
 {
     switch (VectorWidth) {
         case 16:
+            if (Jit->Vtbl->Index32x16Ptr) {
+                return Jit->Vtbl->Index32x16Ptr(Jit, (const ULONG *)Keys, (PULONG)Indexes);
+            }
             return Jit->Vtbl->Index32x16(
                 Jit,
                 (ULONG)Keys[0],  (ULONG)Keys[1],
@@ -1750,6 +1799,9 @@ PhDispatchOnlineJitVectorChunk(
             );
 
         case 8:
+            if (Jit->Vtbl->Index32x8Ptr) {
+                return Jit->Vtbl->Index32x8Ptr(Jit, (const ULONG *)Keys, (PULONG)Indexes);
+            }
             return Jit->Vtbl->Index32x8(
                 Jit,
                 (ULONG)Keys[0], (ULONG)Keys[1],
@@ -1763,6 +1815,9 @@ PhDispatchOnlineJitVectorChunk(
             );
 
         case 4:
+            if (Jit->Vtbl->Index32x4Ptr) {
+                return Jit->Vtbl->Index32x4Ptr(Jit, (const ULONG *)Keys, (PULONG)Indexes);
+            }
             return Jit->Vtbl->Index32x4(
                 Jit,
                 (ULONG)Keys[0], (ULONG)Keys[1],
@@ -1867,8 +1922,19 @@ PhOnlineJitIndex64(
         TableInfo->KeySizeInBytes > sizeof(uint32_t)) {
         return PH_E_NOT_IMPLEMENTED;
     }
-    DownsizedKey = (ULONG)ExtractBits64((ULONGLONG)Key,
-                                        Table->Table->DownsizeBitmap);
+#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
+    (defined(__GNUC__) || defined(__clang__))
+    if (Table->Table->Rtl && Table->Table->Rtl->CpuFeatures.BMI2 != FALSE) {
+        DownsizedKey = (ULONG)PhExtractBits64Bmi2(
+            (uint64_t)Key,
+            (uint64_t)Table->Table->DownsizeBitmap
+        );
+    } else
+#endif
+    {
+        DownsizedKey = (ULONG)ExtractBits64((ULONGLONG)Key,
+                                            Table->Table->DownsizeBitmap);
+    }
     return Table->Table->Vtbl->Index(Table->Table, DownsizedKey, (PULONG)Index);
 }
 
@@ -2009,10 +2075,28 @@ PhOnlineJitIndex32Batch(
         return S_OK;
     }
 
+    if (InnerTable->Jit &&
+        InnerTable->Jit->Flags.Valid &&
+        InnerTable->Jit->Flags.Index32BatchCompiled &&
+        InnerTable->Jit->Index32BatchFunction != NULL) {
+        PPH_ONLINE_JIT_BATCH32_FN BatchFn =
+            (PPH_ONLINE_JIT_BATCH32_FN)InnerTable->Jit->Index32BatchFunction;
+        BatchFn((const ULONG *)Keys, (PULONG)Indexes, (SIZE_T)NumberOfKeys);
+        return S_OK;
+    }
+
     Width = PhEffectiveOnlineJitVectorWidth(Table);
     if ((Width == 16 || Width == 8 || Width == 4 || Width == 2) &&
         NumberOfKeys >= (size_t)Width &&
         SUCCEEDED(PhGetOnlineJitInterface(Table, &Jit))) {
+
+        if (Jit->Vtbl->Index32Batch &&
+            SUCCEEDED(Jit->Vtbl->Index32Batch(Jit,
+                                              (const ULONG *)Keys,
+                                              (PULONG)Indexes,
+                                              (SIZE_T)NumberOfKeys))) {
+            return S_OK;
+        }
 
         while ((NumberOfKeys - Offset) >= (size_t)Width) {
             Result = PhDispatchOnlineJitVectorChunk(Jit,
@@ -2056,12 +2140,18 @@ PhOnlineJitIndex64Batch(
     uint32_t Lane;
     uint32_t Width;
     ULONGLONG DownsizeBitmap;
-    uint32_t DownsizedChunk[16];
+    uint32_t DownsizedChunk[64];
+    size_t Chunk;
+    size_t Idx;
     ULONG DownsizedKey;
     PPERFECT_HASH_TABLE InnerTable;
     PTABLE_INFO_ON_DISK TableInfo;
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
     PPERFECT_HASH_TABLE_INDEX ScalarIndex;
+#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
+    (defined(__GNUC__) || defined(__clang__))
+    BOOLEAN UseBmi2 = FALSE;
+#endif
 
     if (!ARGUMENT_PRESENT(Table) ||
         !ARGUMENT_PRESENT(Table->Table) ||
@@ -2086,6 +2176,43 @@ PhOnlineJitIndex64Batch(
     }
 
     DownsizeBitmap = InnerTable->DownsizeBitmap;
+#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
+    (defined(__GNUC__) || defined(__clang__))
+    UseBmi2 = (InnerTable->Rtl && InnerTable->Rtl->CpuFeatures.BMI2 != FALSE);
+#endif
+
+    if (InnerTable->Jit &&
+        InnerTable->Jit->Flags.Valid &&
+        InnerTable->Jit->Flags.Index32BatchCompiled &&
+        InnerTable->Jit->Index32BatchFunction != NULL) {
+        PPH_ONLINE_JIT_BATCH32_FN BatchFn =
+            (PPH_ONLINE_JIT_BATCH32_FN)InnerTable->Jit->Index32BatchFunction;
+        while (Offset < NumberOfKeys) {
+            Chunk = ((NumberOfKeys - Offset) > 64) ? 64 : (NumberOfKeys - Offset);
+#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
+    (defined(__GNUC__) || defined(__clang__))
+            if (UseBmi2) {
+                PhDownsizeChunk64Bmi2(Keys + Offset,
+                                      Chunk,
+                                      (uint64_t)DownsizeBitmap,
+                                      DownsizedChunk);
+            } else
+#endif
+            {
+                for (Idx = 0; Idx < Chunk; Idx++) {
+                    DownsizedChunk[Idx] = (uint32_t)ExtractBits64(
+                        (ULONGLONG)Keys[Offset + Idx],
+                        DownsizeBitmap
+                    );
+                }
+            }
+            BatchFn((const ULONG *)DownsizedChunk,
+                    (PULONG)(Indexes + Offset),
+                    (SIZE_T)Chunk);
+            Offset += Chunk;
+        }
+        return S_OK;
+    }
     Width = PhEffectiveOnlineJitVectorWidth(Table);
     if ((Width == 16 || Width == 8 || Width == 4 || Width == 2) &&
         NumberOfKeys >= (size_t)Width &&

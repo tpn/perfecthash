@@ -49,6 +49,7 @@ set(Private_Header_Files
     "PerfectHashKeys.h"
     "PerfectHashNames.h"
     "PerfectHashOnline.h"
+    "ChmOnline01RawDogEmit.h"
     "PerfectHashOnlineJitPrivate.h"
     "PerfectHashPath.h"
     "PerfectHashPrimes.h"
@@ -1510,7 +1511,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND PERFECTHASH_ARCH_X86_64 AND
                  "${RAWDOG_M3_AVX512_V2_HDR}"
                  "${RAWDOG_M3RX16_AVX512_V1_HDR}"
                  "${RAWDOG_M3RX16_AVX512_V2_HDR}")
-            list(APPEND Source_Files "ChmOnline01RawDog.c")
+            list(APPEND Source_Files "ChmOnline01RawDog.c" "ChmOnline01RawDogEmit.c")
         else()
             message(WARNING "RawDog JIT disabled (missing nasm/objcopy).")
             set(PERFECTHASH_HAS_RAWDOG_JIT OFF CACHE BOOL "RawDog JIT availability" FORCE)
@@ -3666,7 +3667,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND PERFECTHASH_IS_WINDOWS)
                  "${RAWDOG_M3_AVX512_V2_HDR}"
                  "${RAWDOG_M3RX16_AVX512_V1_HDR}"
                  "${RAWDOG_M3RX16_AVX512_V2_HDR}")
-            list(APPEND Source_Files "ChmOnline01RawDog.c")
+            list(APPEND Source_Files "ChmOnline01RawDog.c" "ChmOnline01RawDogEmit.c")
         else()
             message(WARNING "RawDog JIT disabled (missing ml64/llvm-objcopy).")
             set(PERFECTHASH_HAS_RAWDOG_JIT OFF CACHE BOOL "RawDog JIT availability" FORCE)
@@ -5118,7 +5119,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
                  "${RAWDOG_M3RX16_ARM64_X8_HDR}"
                  "${RAWDOG_M3_ARM64_X16_HDR}"
                  "${RAWDOG_M3RX16_ARM64_X16_HDR}")
-            list(APPEND Source_Files "ChmOnline01RawDog.c")
+            list(APPEND Source_Files "ChmOnline01RawDog.c" "ChmOnline01RawDogEmit.c")
         else()
             message(WARNING "RawDog JIT disabled (missing clang/llvm-objcopy).")
             set(PERFECTHASH_HAS_RAWDOG_JIT OFF CACHE BOOL "RawDog JIT availability" FORCE)

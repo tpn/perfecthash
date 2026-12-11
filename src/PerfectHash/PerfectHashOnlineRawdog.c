@@ -530,6 +530,17 @@ PhOnlineRawdogIndex32Batch(
     }
 
     InnerTable = Table->Table;
+    if (InnerTable->Jit &&
+        InnerTable->Jit->Flags.Valid &&
+        InnerTable->Jit->Flags.Index32BatchCompiled &&
+        InnerTable->Jit->Index32BatchFunction != NULL) {
+        VOID (*BatchFn)(const ULONG *, PULONG, SIZE_T) =
+            (VOID (*)(const ULONG *, PULONG, SIZE_T))
+                InnerTable->Jit->Index32BatchFunction;
+        BatchFn((const ULONG *)Keys, (PULONG)Indexes, (SIZE_T)NumberOfKeys);
+        return S_OK;
+    }
+
     Width = Table->CompiledVectorWidth;
     if ((Width == 16 || Width == 8 || Width == 4 || Width == 2) &&
         NumberOfKeys >= (size_t)Width &&
