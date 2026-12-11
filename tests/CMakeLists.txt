@@ -608,7 +608,25 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_chm02_cuda_perf_benchmark.cmake
         )
 
+        add_test(
+            NAME perfecthash.cuda.cmake.arch-default
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_arch_default.py
+                ${CMAKE_COMMAND}
+                ${PERFECTHASH_ROOT_DIR}
+                ${CMAKE_C_COMPILER}
+                ${CMAKE_CXX_COMPILER}
+                "${CMAKE_CUDA_COMPILER}"
+                "${CMAKE_GENERATOR}"
+        )
+        add_test(
+            NAME perfecthash.cuda.chm02.bipartite-fastrange-resize
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_fastrange_peeling.py
+                $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
+        )
+
         set_tests_properties(
+            perfecthash.cuda.cmake.arch-default
+            perfecthash.cuda.chm02.bipartite-fastrange-resize
             perfecthash.cuda.chm02.hologram.nofileio
             perfecthash.cuda.chm02.hologram.fileio
             perfecthash.cuda.chm02.hologram.nondebug

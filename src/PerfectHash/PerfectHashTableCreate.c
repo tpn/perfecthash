@@ -318,7 +318,8 @@ Return Value:
 
     if (TableCreateFlags.UseBipartiteGraph != FALSE ||
         TableCreateFlags.UseFastRange != FALSE) {
-        if (AlgorithmId != PerfectHashChm01AlgorithmId ||
+        if ((AlgorithmId != PerfectHashChm01AlgorithmId &&
+             AlgorithmId != PerfectHashChm02AlgorithmId) ||
             !IsGoodPerfectHashHashFunctionId(HashFunctionId) ||
             IsModulusMasking(MaskFunctionId) ||
             TableCreateFlags.UseOriginalSeededHashRoutines != FALSE) {

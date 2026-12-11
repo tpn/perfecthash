@@ -194,7 +194,11 @@ Return Value:
     TableCreateFlags.AsULongLong = TlsContext->TableCreateFlags.AsULongLong;
 
     Graph->HashFunctionId = TlsContext->Table->HashFunctionId;
-    Graph->Flags.UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
+    Graph->Flags.UsingAssigned16 = (
+        Table->State.UsingAssigned16 != FALSE &&
+        (Table->Keys == NULL ||
+         Table->Keys->NumberOfKeys.QuadPart <= 0x7fffULL)
+    );
 
     //
     // Mirror the CPU graph's appropriate vtbl function pointers.
@@ -258,10 +262,10 @@ Return Value:
 --*/
 {
     PCU Cu;
+    BOOLEAN PushedContext;
     CU_RESULT CuResult;
     PPERFECT_HASH_CONTEXT Context;
-    PASSIGNED_MEMORY_COVERAGE Coverage;
-    PASSIGNED16_MEMORY_COVERAGE Coverage16;
+    PPH_CU_DEVICE_CONTEXT DeviceContext;
 
     //
     // Sanity check structure size.
@@ -270,80 +274,75 @@ Return Value:
     ASSERT(Graph->SizeOfStruct == sizeof(*Graph));
 
     //
-    // Initialize aliases.
+    // Free pure device-memory solver buffers if allocated.
     //
 
-    Context = Graph->Info->Context;
-    Cu = Context->Cu;
+    PushedContext = FALSE;
+    DeviceContext = NULL;
 
-    //
-    // Free applicable arrays.
-    //
+    if (Graph->Info && Graph->Info->Context) {
+        Context = Graph->Info->Context;
+        Cu = Context->Cu;
 
-#define FREE_MANAGED_ARRAY(Name)                                              \
-    if (Graph->Name != NULL) {                                                \
-        CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name);               \
-        if (CU_FAILED(CuResult)) {                                            \
-            CU_ERROR(GraphCuRundown_MemFree_##Name##_ManagedArray, CuResult); \
-        } else {                                                              \
-            Graph->Name = NULL;                                               \
-        }                                                                     \
+        if (Graph->CuSolveContext &&
+            Graph->CuSolveContext->DeviceContext &&
+            Graph->CuSolveContext->DeviceContext->Context) {
+            DeviceContext = Graph->CuSolveContext->DeviceContext;
+        }
+
+        if (Cu &&
+            (Graph->CuDeviceOrder != NULL ||
+             Graph->CuDeviceAssigned != NULL ||
+             Graph->CuDeviceVertices3 != NULL ||
+             Graph->CuDeviceVertexPairs != NULL ||
+             Graph->PeeledVertices != NULL ||
+             Graph->CuVertexLocks != NULL ||
+             Graph->CuEdgeLocks != NULL)) {
+
+            if (DeviceContext != NULL) {
+                CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+                if (CU_SUCCEEDED(CuResult)) {
+                    PushedContext = TRUE;
+                } else {
+                    CU_ERROR(GraphCuRundown_CtxPushCurrent, CuResult);
+                }
+            }
+
+#define FREE_DEVICE_ARRAY(Name)                                              \
+            if (Graph->Name != NULL) {                                       \
+                CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name);      \
+                if (CU_FAILED(CuResult)) {                                   \
+                    CU_ERROR(GraphCuRundown_MemFree_##Name##_DeviceArray,    \
+                             CuResult);                                      \
+                } else {                                                     \
+                    Graph->Name = NULL;                                      \
+                }                                                            \
+            }
+
+            FREE_DEVICE_ARRAY(CuDeviceOrder);
+            FREE_DEVICE_ARRAY(CuDeviceAssigned);
+            FREE_DEVICE_ARRAY(CuDeviceVertices3);
+            FREE_DEVICE_ARRAY(CuDeviceVertexPairs);
+            FREE_DEVICE_ARRAY(PeeledVertices);
+            FREE_DEVICE_ARRAY(CuVertexLocks);
+            FREE_DEVICE_ARRAY(CuEdgeLocks);
+
+#undef FREE_DEVICE_ARRAY
+
+            if (PushedContext != FALSE) {
+                CuResult = Cu->CtxPopCurrent(NULL);
+                if (CU_FAILED(CuResult)) {
+                    CU_ERROR(GraphCuRundown_CtxPopCurrent, CuResult);
+                }
+            }
+        }
     }
 
-    FREE_MANAGED_ARRAY(Order);
-    FREE_MANAGED_ARRAY(Assigned);
-    FREE_MANAGED_ARRAY(Vertices3);
-    FREE_MANAGED_ARRAY(VertexPairs);
-    FREE_MANAGED_ARRAY(PeeledVertices);
-
-    FREE_MANAGED_ARRAY(CuVertexLocks);
-    FREE_MANAGED_ARRAY(CuEdgeLocks);
-
-#define FREE_MANAGED_BITMAP_BUFFER(Name)                                   \
-    if (Graph->Name.Buffer != NULL) {                                      \
-        CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name.Buffer);     \
-        if (CU_FAILED(CuResult)) {                                         \
-            CU_ERROR(GraphCuRundown_MemFree_##Name##_ManagedBitmapBuffer,  \
-                     CuResult);                                             \
-        } else {                                                           \
-            Graph->Name.Buffer = NULL;                                     \
-        }                                                                  \
-    }
-
-    FREE_MANAGED_BITMAP_BUFFER(VisitedVerticesBitmap);
-
-    //
-    // Free applicable assigned arrays.
-    //
-
-#define FREE_MANAGED_ASSIGNED_ARRAY(Coverage_, Name)                       \
-    if (Coverage_->Name != NULL) {                                         \
-        CuResult = Cu->MemFree((CU_DEVICE_POINTER)Coverage_->Name);        \
-        if (CU_FAILED(CuResult)) {                                         \
-            CU_ERROR(GraphCuRundown_MemFree_##Name##_ManagedAssignedArray, \
-                     CuResult);                                            \
-        } else {                                                           \
-            Coverage_->Name = NULL;                                        \
-        }                                                                  \
-    }
-
-    if (!IsUsingAssigned16(Graph)) {
-
-        Coverage = &Graph->AssignedMemoryCoverage;
-
-        FREE_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerPage);
-        FREE_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerCacheLine);
-        FREE_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerLargePage);
-
-    } else {
-
-        Coverage16 = &Graph->Assigned16MemoryCoverage;
-
-        FREE_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerPage);
-        FREE_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerCacheLine);
-        FREE_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerLargePage);
-
-    }
+    Graph->Order = NULL;
+    Graph->Assigned = NULL;
+    Graph->Vertices3 = NULL;
+    Graph->VertexPairs = NULL;
+    Graph->CuDeviceGraphStaging = NULL;
 
     //
     // Release applicable COM references.
@@ -406,11 +405,14 @@ Return Value:
 
     Graph->Info = Info;
     Graph->Flags.IsInfoSet = TRUE;
+    Graph->Flags.IsInfoLoaded = FALSE;
 
     if (Graph->CpuGraph) {
         Result = Graph->CpuGraph->Vtbl->SetInfo(Graph->CpuGraph, Info);
         if (FAILED(Result)) {
             PH_ERROR(GraphCuSetInfo_CpuGraph_SetInfo, Result);
+        } else {
+            Graph->CpuGraph->Flags.IsInfoLoaded = FALSE;
         }
     }
 
@@ -420,36 +422,30 @@ End:
 
 static
 CU_RESULT
-CuAllocateSolverManagedMemory(
+GraphCuSyncHostGraphToDevice(
+    _In_ PGRAPH Graph,
     _In_ PCU Cu,
-    _In_ CU_STREAM Stream,
-    _In_ SIZE_T Size,
-    _Out_ PCU_DEVICE_POINTER Address
+    _In_ PGRAPH DeviceGraph,
+    _In_ CU_STREAM Stream
     )
 {
-    CU_RESULT Result;
-    CU_DEVICE_POINTER Allocation;
+    PRTL Rtl;
+    PGRAPH Staging;
 
-    *Address = 0;
+    Rtl = Graph->Rtl;
+    Staging = Graph->CuDeviceGraphStaging;
+    ASSERT(Staging != NULL);
 
-    // A worker reads its graph on the CPU after its stream completes.
-    // A different worker can still be running on a basic Unified Memory GPU.
-    Result = Cu->MemAllocManaged(&Allocation, Size, CU_MEM_ATTACH_HOST);
-    if (CU_FAILED(Result)) {
-        return Result;
-    }
+    CopyMemory(Staging, Graph, Graph->SizeOfStruct);
+    Staging->Order = (PLONG)Graph->CuDeviceOrder;
+    Staging->Assigned = (PASSIGNED)Graph->CuDeviceAssigned;
+    Staging->Vertices3 = (PVERTEX3)Graph->CuDeviceVertices3;
+    Staging->VertexPairs = (PVERTEX_PAIR)Graph->CuDeviceVertexPairs;
 
-    Result = Cu->StreamAttachMemAsync(Stream, Allocation, 0, CU_MEM_ATTACH_SINGLE);
-    if (CU_FAILED(Result)) {
-        CU_RESULT FreeResult = Cu->MemFree(Allocation);
-        if (CU_FAILED(FreeResult)) {
-            CU_ERROR(CuAllocateSolverManagedMemory_MemFree, FreeResult);
-        }
-        return Result;
-    }
-
-    *Address = Allocation;
-    return CUDA_SUCCESS;
+    return Cu->MemcpyHtoDAsync((CU_DEVICE_POINTER)DeviceGraph,
+                               Staging,
+                               Graph->SizeOfStruct,
+                               Stream);
 }
 
 GRAPH_LOAD_INFO GraphCuLoadInfo;
@@ -491,6 +487,7 @@ Return Value:
     PCU Cu;
     PRTL Rtl;
     HRESULT Result;
+    BOOLEAN WantAssigned16;
     CU_RESULT CuResult;
     PGRAPH SpareGraph = NULL;
     PGRAPH DeviceGraph;
@@ -506,8 +503,10 @@ Return Value:
     PTABLE_INFO_ON_DISK TableInfoOnDisk;
     PASSIGNED_MEMORY_COVERAGE Coverage;
     PASSIGNED16_MEMORY_COVERAGE Coverage16;
-    CU_MEM_HOST_ALLOC_FLAGS CuMemHostAllocFlags;
+    PASSIGNED_PAGE_COUNT NumberOfAssignedPerPage;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
+    PASSIGNED_LARGE_PAGE_COUNT NumberOfAssignedPerLargePage;
+    PASSIGNED_CACHE_LINE_COUNT NumberOfAssignedPerCacheLine;
 
     //
     // Validate arguments.
@@ -574,6 +573,14 @@ Return Value:
                &Info->Dimensions,
                sizeof(Graph->Dimensions));
 
+    WantAssigned16 = (
+        (Table->State.UsingAssigned16 != FALSE) &&
+        ((Info->Dimensions.NumberOfVertices - 1) <= 0x0000ffff) &&
+        (Info->Dimensions.NumberOfEdges <= 0x00008000) &&
+        (Graph->NumberOfKeys <= 0x00007fff)
+    );
+    Graph->Flags.UsingAssigned16 = WantAssigned16;
+
     //
     // Wire up the keys pointer and file name buffer pointer.
     //
@@ -614,21 +621,21 @@ Return Value:
     Graph->CuGraphInfo = (PGRAPH_INFO)DeviceContext->DeviceGraphInfoAddress;
 
     //
-    // Set the CUDA context if we're not the spare graph.
+    // Activate the owning CUDA context on the calling thread and log worker
+    // assignment on primary graphs when debug output is enabled.
     //
 
-    if (!IsSpareGraph(Graph)) {
-        CuResult = Cu->CtxSetCurrent(DeviceContext->Context);
-        CU_CHECK(CuResult, CtxSetCurrent);
-        if (IsCudaDebugGraph(Graph)) {
-            CU_DEVICE ActiveDevice;
-            ULONG Solver = (ULONG)(SolveContext -
-                                    Context->CuSolveContexts->SolveContexts);
-            CuResult = Cu->CtxGetDevice(&ActiveDevice);
-            CU_CHECK(CuResult, CtxGetDevice);
-            fprintf(stderr, "[Chm02] Worker %u CUDA device %d\n",
-                    (unsigned)Solver, (int)ActiveDevice);
-        }
+    CuResult = Cu->CtxSetCurrent(DeviceContext->Context);
+    CU_CHECK(CuResult, CtxSetCurrent);
+
+    if (!IsSpareGraph(Graph) && IsCudaDebugGraph(Graph)) {
+        CU_DEVICE ActiveDevice;
+        ULONG Solver = (ULONG)(SolveContext -
+                                Context->CuSolveContexts->SolveContexts);
+        CuResult = Cu->CtxGetDevice(&ActiveDevice);
+        CU_CHECK(CuResult, CtxGetDevice);
+        fprintf(stderr, "[Chm02] Worker %u CUDA device %d\n",
+                (unsigned)Solver, (int)ActiveDevice);
     }
 
     if (!FindBestGraph(Context)) {
@@ -645,10 +652,14 @@ Return Value:
             Graph->CuHostSpareGraph = SpareGraph;
             Graph->CuDeviceSpareGraph = SolveContext->DeviceSpareGraph;
 
-            ASSERT(SpareGraph->CuHostGraph == NULL);
-            ASSERT(SpareGraph->CuHostSpareGraph == NULL);
-            ASSERT(SpareGraph->CuDeviceGraph == NULL);
-            ASSERT(SpareGraph->CuDeviceSpareGraph == NULL);
+            ASSERT(SpareGraph->CuHostGraph == NULL ||
+                   SpareGraph->CuHostGraph == Graph);
+            ASSERT(SpareGraph->CuHostSpareGraph == NULL ||
+                   SpareGraph->CuHostSpareGraph == SpareGraph);
+            ASSERT(SpareGraph->CuDeviceGraph == NULL ||
+                   SpareGraph->CuDeviceGraph == SolveContext->DeviceSpareGraph);
+            ASSERT(SpareGraph->CuDeviceSpareGraph == NULL ||
+                   SpareGraph->CuDeviceSpareGraph == SolveContext->DeviceSpareGraph);
 
             SpareGraph->CuHostGraph = Graph;
             SpareGraph->CuHostSpareGraph = SpareGraph;
@@ -666,79 +677,122 @@ Return Value:
 
     ASSERT(DeviceGraph != NULL);
 
-    CuMemHostAllocFlags.AsULong = 0;
+    if (Graph->CuDeviceOrder != NULL ||
+        Graph->CuDeviceAssigned != NULL ||
+        Graph->CuDeviceVertices3 != NULL ||
+        Graph->CuDeviceVertexPairs != NULL ||
+        Graph->PeeledVertices != NULL ||
+        Graph->CuVertexLocks != NULL ||
+        Graph->CuEdgeLocks != NULL) {
 
-#define ALLOC_DEVICE_ARRAY(Name)                                     \
-    ASSERT(Graph->Name == NULL);                                     \
-    CuResult = Cu->MemAlloc(                                         \
-        (PCU_DEVICE_POINTER)&Graph->Name,                            \
-        (SIZE_T)Info->Name##SizeInBytes                              \
-    );                                                               \
-    if (CU_FAILED(CuResult)) {                                       \
-        CU_ERROR(GraphCuLoadInfo_MemAlloc_##Name##_Array, CuResult); \
-        if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {                  \
-            Result = PH_E_CUDA_OUT_OF_MEMORY;                        \
-        } else {                                                     \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;               \
-        }                                                            \
-        goto Error;                                                  \
+        CuResult = Cu->StreamSynchronize(SolveContext->Stream);
+        CU_CHECK(CuResult, StreamSynchronize);
     }
 
-#define ALLOC_HOST_ARRAY(Name)                                   \
-    ASSERT(Graph->Name == NULL);                                 \
-    CuResult = Cu->MemHostAlloc(                                 \
-        (PVOID *)&Graph->Name,                                   \
-        (SIZE_T)Info->Name##SizeInBytes,                         \
-        CuMemHostAllocFlags                                      \
-    );                                                           \
-    if (CU_FAILED(CuResult)) {                                   \
-        CU_ERROR(GraphCuLoadInfo_MemHostAlloc_##Name, CuResult); \
-        if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {              \
-            Result = PH_E_CUDA_OUT_OF_MEMORY;                    \
-        } else {                                                 \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;           \
-        }                                                        \
-        goto Error;                                              \
+#define FREE_EXISTING_CUDA_ARRAY(Field)                                     \
+    if (Graph->Field != NULL) {                                             \
+        CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Field);            \
+        if (CU_FAILED(CuResult)) {                                          \
+            CU_ERROR(GraphCuLoadInfo_MemFree_##Field##_Array, CuResult);    \
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                      \
+            goto Error;                                                     \
+        }                                                                   \
+        Graph->Field = NULL;                                                \
     }
 
-#define ALLOC_MANAGED_ARRAY(Name)                                   \
-    ASSERT(Graph->Name == NULL);                                    \
-    CuResult = CuAllocateSolverManagedMemory(                       \
-        Cu, SolveContext->Stream,                                   \
-        (SIZE_T)Info->Name##SizeInBytes,                            \
-        (PCU_DEVICE_POINTER)&Graph->Name                            \
-    );                                                              \
-    if (CU_FAILED(CuResult)) {                                      \
-        CU_ERROR(GraphCuLoadInfo_MemAllocManaged_##Name, CuResult); \
-        if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {                 \
-            Result = PH_E_CUDA_OUT_OF_MEMORY;                       \
-        } else {                                                    \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;              \
-        }                                                           \
-        goto Error;                                                 \
+    FREE_EXISTING_CUDA_ARRAY(CuDeviceOrder);
+    FREE_EXISTING_CUDA_ARRAY(CuDeviceAssigned);
+    FREE_EXISTING_CUDA_ARRAY(CuDeviceVertices3);
+    FREE_EXISTING_CUDA_ARRAY(CuDeviceVertexPairs);
+    FREE_EXISTING_CUDA_ARRAY(PeeledVertices);
+    FREE_EXISTING_CUDA_ARRAY(CuVertexLocks);
+    FREE_EXISTING_CUDA_ARRAY(CuEdgeLocks);
+
+#undef FREE_EXISTING_CUDA_ARRAY
+
+    if (!Graph->CuDeviceGraphStaging) {
+        Graph->CuDeviceGraphStaging = (PGRAPH)(
+            Allocator->Vtbl->AlignedMalloc(
+                Allocator,
+                sizeof(*Graph->CuDeviceGraphStaging),
+                YMMWORD_ALIGNMENT
+            )
+        );
+        if (!Graph->CuDeviceGraphStaging) {
+            Result = E_OUTOFMEMORY;
+            goto Error;
+        }
+    }
+
+#define ALLOC_PURE_DEVICE_ARRAY(Field, SizeName)                          \
+    ASSERT(Graph->Field == NULL);                                         \
+    CuResult = Cu->MemAlloc(                                              \
+        (PCU_DEVICE_POINTER)&Graph->Field,                                \
+        (SIZE_T)Info->SizeName##SizeInBytes                               \
+    );                                                                    \
+    if (CU_FAILED(CuResult)) {                                            \
+        CU_ERROR(GraphCuLoadInfo_MemAlloc_##Field##_Array, CuResult);     \
+        if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {                       \
+            Result = PH_E_CUDA_OUT_OF_MEMORY;                             \
+        } else {                                                          \
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                    \
+        }                                                                 \
+        goto Error;                                                       \
     }
 
     //
-    // Allocate arrays.  Order, Assigned, Vertices3, and VertexPairs use
-    // stream-attached managed memory so any winning-graph file or debug
-    // observer can read them after stream sync while avoiding host faults
-    // during GPU solving; PeeledVertices and the frontier/level scratch
-    // buffers (CuVertexLocks / CuEdgeLocks) stay purely device-resident.
+    // Allocate all GPU solver arrays in pure device VRAM (Cu->MemAlloc) so
+    // coherent NVLink-C2C platforms (e.g. Grace-Blackwell GB300) place them in
+    // HBM3e rather than pinning backing pages in host LPDDR5X via
+    // CU_MEM_ATTACH_HOST.  Host-accessible Order and Assigned buffers live in
+    // Graph->Allocator memory and receive only the winning solve's D2H copy.
     //
 
-    ALLOC_MANAGED_ARRAY(Order);
-    ALLOC_MANAGED_ARRAY(Assigned);
-    ALLOC_MANAGED_ARRAY(Vertices3);
-    ALLOC_MANAGED_ARRAY(VertexPairs);
-    ALLOC_DEVICE_ARRAY(PeeledVertices);
+    ALLOC_PURE_DEVICE_ARRAY(CuDeviceOrder, Order);
+    ALLOC_PURE_DEVICE_ARRAY(CuDeviceAssigned, Assigned);
+    ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertices3, Vertices3);
+    ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertexPairs, VertexPairs);
+    ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
+    ALLOC_PURE_DEVICE_ARRAY(CuVertexLocks, CuVertexLocks);
+    ALLOC_PURE_DEVICE_ARRAY(CuEdgeLocks, CuEdgeLocks);
 
-    ALLOC_DEVICE_ARRAY(CuVertexLocks);
-    ALLOC_DEVICE_ARRAY(CuEdgeLocks);
+#undef ALLOC_PURE_DEVICE_ARRAY
+
+#define ALLOC_HOST_ALIGNED_ARRAY(Name, Type)        \
+    if (!Graph->Name) {                             \
+        Graph->Name = (Type)(                       \
+            Allocator->Vtbl->AlignedMalloc(         \
+                Allocator,                          \
+                (ULONG_PTR)Info->Name##SizeInBytes, \
+                YMMWORD_ALIGNMENT                   \
+            )                                       \
+        );                                          \
+    } else {                                        \
+        Graph->Name = (Type)(                       \
+            Allocator->Vtbl->AlignedReAlloc(        \
+                Allocator,                          \
+                Graph->Name,                        \
+                (ULONG_PTR)Info->Name##SizeInBytes, \
+                YMMWORD_ALIGNMENT                   \
+            )                                       \
+        );                                          \
+    }                                               \
+    if (!Graph->Name) {                             \
+        Result = E_OUTOFMEMORY;                     \
+        goto Error;                                 \
+    }
+
+    ALLOC_HOST_ALIGNED_ARRAY(Order, PLONG);
+    ALLOC_HOST_ALIGNED_ARRAY(Assigned, PASSIGNED);
+    ZeroMemory(Graph->Assigned, (SIZE_T)Info->AssignedSizeInBytes);
+
+#undef ALLOC_HOST_ALIGNED_ARRAY
 
     Graph->Flags.Vertices3Dirty = TRUE;
+    Graph->Flags.CoverageDirty = FALSE;
 
     //
-    // Set the bitmap sizes and then allocate (or reallocate) the bitmap
+    // Set the bitmap sizes and then allocate (or reallocate) the host bitmap
     // buffers.
     //
 
@@ -772,35 +826,11 @@ Return Value:
     }
 
     ALLOC_HOST_BITMAP_BUFFER(DeletedEdgesBitmap);
+    ALLOC_HOST_BITMAP_BUFFER(VisitedVerticesBitmap);
     ALLOC_HOST_BITMAP_BUFFER(AssignedBitmap);
     ALLOC_HOST_BITMAP_BUFFER(IndexBitmap);
 
-#define ALLOC_MANAGED_BITMAP_BUFFER(Name)                                 \
-    if (Info->Name##BufferSizeInBytes > 0) {                              \
-        if (Graph->Name.Buffer != NULL) {                                 \
-            CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name.Buffer); \
-            if (CU_FAILED(CuResult)) {                                    \
-                CU_ERROR(GraphCuLoadInfo_MemFree_##Name##_ManagedBitmap,   \
-                         CuResult);                                        \
-                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                \
-                goto Error;                                               \
-            }                                                             \
-            Graph->Name.Buffer = NULL;                                    \
-        }                                                                 \
-        CuResult = CuAllocateSolverManagedMemory(                         \
-            Cu, SolveContext->Stream,                                     \
-            (SIZE_T)Info->Name##BufferSizeInBytes,                        \
-            (PCU_DEVICE_POINTER)&Graph->Name.Buffer                       \
-        );                                                                \
-        if (CU_FAILED(CuResult)) {                                        \
-            CU_ERROR(GraphCuLoadInfo_MemAllocManaged_##Name##_Bitmap,     \
-                     CuResult);                                            \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                    \
-            goto Error;                                                   \
-        }                                                                 \
-    }
-
-    ALLOC_MANAGED_BITMAP_BUFFER(VisitedVerticesBitmap);
+#undef ALLOC_HOST_BITMAP_BUFFER
 
     //
     // Check to see if we're in "first graph wins" mode, and have also been
@@ -818,78 +848,137 @@ Return Value:
     Graph->Flags.WantsAssignedMemoryCoverage =
         !BestMemoryCoverageForKeysSubset(Context);
 
-#define ALLOC_DEVICE_ASSIGNED_ARRAY(Name)                                    \
-    ASSERT(Coverage->Name == NULL);                                          \
-    CuResult = Cu->MemAlloc(                                                 \
-        (PCU_DEVICE_POINTER)&Coverage->Name,                                 \
-        (SIZE_T)Info->Name##SizeInBytes                                      \
-    );                                                                       \
-    if (CU_FAILED(CuResult)) {                                               \
-        CU_ERROR(GraphCuLoadInfo_MemAlloc_##Name##_AssignedArray, CuResult); \
-        if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {                          \
-            Result = PH_E_CUDA_OUT_OF_MEMORY;                                \
-        } else {                                                             \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                       \
-        }                                                                    \
-        goto Error;                                                          \
+#define ALLOC_HOST_ASSIGNED_ARRAY(Coverage_, Name, Type) \
+    if (!(Coverage_)->Name) {                            \
+        (Coverage_)->Name = (PASSIGNED_##Type##_COUNT)(  \
+            Allocator->Vtbl->AlignedMalloc(              \
+                Allocator,                               \
+                (ULONG_PTR)Info->Name##SizeInBytes,      \
+                YMMWORD_ALIGNMENT                        \
+            )                                            \
+        );                                               \
+    } else {                                             \
+        (Coverage_)->Name = (PASSIGNED_##Type##_COUNT)(  \
+            Allocator->Vtbl->AlignedReAlloc(             \
+                Allocator,                               \
+                (Coverage_)->Name,                       \
+                (ULONG_PTR)Info->Name##SizeInBytes,      \
+                YMMWORD_ALIGNMENT                        \
+            )                                            \
+        );                                               \
+    }                                                    \
+    if (!(Coverage_)->Name) {                            \
+        Result = E_OUTOFMEMORY;                          \
+        goto Error;                                      \
     }
 
-#define ALLOC_MANAGED_ASSIGNED_ARRAY(Coverage_, Name)                    \
-    ASSERT(Coverage_->Name == NULL);                                     \
-    CuResult = CuAllocateSolverManagedMemory(                            \
-        Cu, SolveContext->Stream,                                        \
-        (SIZE_T)Info->Name##SizeInBytes,                                 \
-        (PCU_DEVICE_POINTER)&Coverage_->Name                             \
-    );                                                                   \
-    if (CU_FAILED(CuResult)) {                                           \
-        CU_ERROR(GraphCuLoadInfo_MemAllocManaged_##Name##_AssignedArray, \
-                 CuResult);                                              \
-        if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {                      \
-            Result = PH_E_CUDA_OUT_OF_MEMORY;                            \
-        } else {                                                         \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                   \
-        }                                                                \
-        goto Error;                                                      \
+#define ALLOC_HOST_ASSIGNED_LARGE_PAGE_ARRAY(Coverage_, Name)             \
+    if (!(Coverage_)->Name) {                                             \
+        (Coverage_)->Name = (PASSIGNED_LARGE_PAGE_COUNT)(                 \
+            Allocator->Vtbl->AlignedMalloc(                               \
+                Allocator,                                                \
+                (ULONG_PTR)Info->Name##SizeInBytes,                       \
+                YMMWORD_ALIGNMENT                                         \
+            )                                                             \
+        );                                                                \
+    } else {                                                              \
+        BOOLEAN DoReAlloc = TRUE;                                         \
+        if (PrevInfo &&                                                   \
+            PrevInfo->Name##SizeInBytes == Info->Name##SizeInBytes) {     \
+            DoReAlloc = FALSE;                                            \
+        }                                                                 \
+        if (DoReAlloc) {                                                  \
+            (Coverage_)->Name = (PASSIGNED_LARGE_PAGE_COUNT)(             \
+                Allocator->Vtbl->AlignedReAlloc(                          \
+                    Allocator,                                            \
+                    (Coverage_)->Name,                                    \
+                    (ULONG_PTR)Info->Name##SizeInBytes,                   \
+                    YMMWORD_ALIGNMENT                                     \
+                )                                                         \
+            );                                                            \
+        }                                                                 \
+    }                                                                     \
+    if (!(Coverage_)->Name) {                                             \
+        Result = E_OUTOFMEMORY;                                           \
+        goto Error;                                                       \
     }
 
     //
-    // Fill out the assigned memory coverage structure and allocate buffers.
+    // Fill out the assigned memory coverage structure and allocate host
+    // coverage arrays.
     //
 
     if (!IsUsingAssigned16(Graph)) {
 
         Coverage = &Graph->AssignedMemoryCoverage;
 
-        Coverage->TotalNumberOfPages =
-            Info->AssignedArrayNumberOfPages;
+        ALLOC_HOST_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerPage, PAGE);
+        ALLOC_HOST_ASSIGNED_ARRAY(Coverage,
+                                  NumberOfAssignedPerCacheLine,
+                                  CACHE_LINE);
+        ALLOC_HOST_ASSIGNED_LARGE_PAGE_ARRAY(Coverage,
+                                             NumberOfAssignedPerLargePage);
 
+        NumberOfAssignedPerPage = Coverage->NumberOfAssignedPerPage;
+        NumberOfAssignedPerLargePage = Coverage->NumberOfAssignedPerLargePage;
+        NumberOfAssignedPerCacheLine = Coverage->NumberOfAssignedPerCacheLine;
+
+        ZeroStructPointer(Coverage);
+
+        Coverage->TotalNumberOfPages = Info->AssignedArrayNumberOfPages;
         Coverage->TotalNumberOfLargePages =
             Info->AssignedArrayNumberOfLargePages;
-
         Coverage->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
 
-        ALLOC_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerPage);
-        ALLOC_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerCacheLine);
-        ALLOC_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerLargePage);
+        Coverage->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
+        Coverage->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
+        Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+
+        ZeroMemory(Coverage->NumberOfAssignedPerPage,
+                   (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
+        ZeroMemory(Coverage->NumberOfAssignedPerLargePage,
+                   (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
+        ZeroMemory(Coverage->NumberOfAssignedPerCacheLine,
+                   (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
 
     } else {
 
         Coverage16 = &Graph->Assigned16MemoryCoverage;
 
-        Coverage16->TotalNumberOfPages =
-            Info->AssignedArrayNumberOfPages;
+        ALLOC_HOST_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerPage, PAGE);
+        ALLOC_HOST_ASSIGNED_ARRAY(Coverage16,
+                                  NumberOfAssignedPerCacheLine,
+                                  CACHE_LINE);
+        ALLOC_HOST_ASSIGNED_LARGE_PAGE_ARRAY(Coverage16,
+                                             NumberOfAssignedPerLargePage);
 
+        NumberOfAssignedPerPage = Coverage16->NumberOfAssignedPerPage;
+        NumberOfAssignedPerLargePage = Coverage16->NumberOfAssignedPerLargePage;
+        NumberOfAssignedPerCacheLine = Coverage16->NumberOfAssignedPerCacheLine;
+
+        ZeroStructPointer(Coverage16);
+
+        Coverage16->TotalNumberOfPages = Info->AssignedArrayNumberOfPages;
         Coverage16->TotalNumberOfLargePages =
             Info->AssignedArrayNumberOfLargePages;
-
         Coverage16->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
 
-        ALLOC_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerPage);
-        ALLOC_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerCacheLine);
-        ALLOC_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerLargePage);
+        Coverage16->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
+        Coverage16->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
+        Coverage16->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+
+        ZeroMemory(Coverage16->NumberOfAssignedPerPage,
+                   (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
+        ZeroMemory(Coverage16->NumberOfAssignedPerLargePage,
+                   (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
+        ZeroMemory(Coverage16->NumberOfAssignedPerCacheLine,
+                   (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
     }
+
+#undef ALLOC_HOST_ASSIGNED_LARGE_PAGE_ARRAY
+#undef ALLOC_HOST_ASSIGNED_ARRAY
 
     //
     // Intentional follow-on to Finalize.
@@ -902,25 +991,32 @@ Finalize:
     Graph->Flags.IsInfoLoaded = TRUE;
     Graph->LastLoadedNumberOfVertices = Graph->NumberOfVertices;
 
-    //
-    // At this point, we've prepared the host-backed Graph instance, and need to
-    // copy the entire structure over to the GPU device.
-    //
-
-    CuResult = Cu->MemcpyHtoDAsync((CU_DEVICE_POINTER)DeviceGraph,
-                                   Graph,
-                                   Graph->SizeOfStruct,
-                                   SolveContext->Stream);
-
-    CU_CHECK(CuResult, MemcpyHtoDAsync);
-
     if (Graph->CpuGraph) {
         Result = Graph->CpuGraph->Vtbl->LoadInfo(Graph->CpuGraph);
         if (FAILED(Result)) {
             PH_ERROR(GraphCuLoadInfo_CpuGraph_LoadInfo, Result);
             goto Error;
         }
+        Graph->Vertices3 = Graph->CpuGraph->Vertices3;
+        Graph->VertexPairs = Graph->CpuGraph->VertexPairs;
+        Graph->Vtbl->RegisterSolved = Graph->CpuGraph->Vtbl->RegisterSolved;
+        Graph->Vtbl->CalculateAssignedMemoryCoverage =
+            Graph->CpuGraph->Vtbl->CalculateAssignedMemoryCoverage;
+        Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
+            Graph->CpuGraph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset;
     }
+
+    //
+    // Synchronize the prepared host Graph metadata (with device buffer pointers
+    // substituted into the device snapshot) onto DeviceGraph.
+    //
+
+    CuResult = GraphCuSyncHostGraphToDevice(Graph,
+                                            Cu,
+                                            DeviceGraph,
+                                            SolveContext->Stream);
+
+    CU_CHECK(CuResult, MemcpyHtoDAsync);
 
     //
     // We're done, finish up.
@@ -1038,6 +1134,18 @@ Return Value:
 
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
 
+    if ((Context->FinishedCount == 0) &&
+        Graph->Attempt - 1 == Context->ResizeTableThreshold) {
+
+        if (!SetEvent(Context->TryLargerTableSizeEvent)) {
+            SYS_ERROR(SetEvent);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+        SetStopSolving(Context);
+        return PH_S_TABLE_RESIZE_IMMINENT;
+    }
+
     //
     // Check if we're capping fixed or maximum attempts; if so, and we've made
     // sufficient attempts, indicate stop solving.
@@ -1069,25 +1177,23 @@ Return Value:
     // Assigned is zeroed on device inside GraphCuAssign on the winning solve.
     //
 
-#define ZERO_DEVICE_OR_MANAGED_ARRAY(Name)                                     \
-    if (Info->Name##SizeInBytes > 0) {                                         \
-        ASSERT(0 == Info->Name##SizeInBytes -                                  \
-               ((Info->Name##SizeInBytes >> 3) << 3));                         \
-        CuResult = Cu->MemsetD8Async(                                          \
-            (PVOID)Graph->Name,                                                \
-            0,                                                                 \
-            Info->Name##SizeInBytes,                                           \
-            SolveContext->Stream                                               \
-        );                                                                     \
-        if (CU_FAILED(CuResult)) {                                             \
-            CU_ERROR(GraphCuReset_MemsetD8Async_##Name##_ZeroArray, CuResult); \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                         \
-            goto Error;                                                        \
-        }                                                                      \
-    }
-
     if (Graph->Flags.Vertices3Dirty != FALSE) {
-        ZERO_DEVICE_OR_MANAGED_ARRAY(Vertices3);
+        if (Info->Vertices3SizeInBytes > 0) {
+            ASSERT(0 == Info->Vertices3SizeInBytes -
+                   ((Info->Vertices3SizeInBytes >> 3) << 3));
+            CuResult = Cu->MemsetD8Async(
+                Graph->CuDeviceVertices3,
+                0,
+                Info->Vertices3SizeInBytes,
+                SolveContext->Stream
+            );
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(GraphCuReset_MemsetD8Async_Vertices3_ZeroArray,
+                         CuResult);
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                goto Error;
+            }
+        }
         Graph->Flags.Vertices3Dirty = FALSE;
     }
 
@@ -1153,30 +1259,20 @@ Return Value:
     }
 
     //
-    // Avoid the overhead of resetting the memory coverage if we're in "first
-    // graph wins" mode and have been requested to skip memory coverage, while
-    // still synchronizing the updated host GRAPH metadata to DeviceGraph.
+    // Avoid resetting host memory coverage unless a prior solved attempt on
+    // this graph actually dirtied its coverage buffers.
     //
 
-    if (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context)) {
+    if (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
+        Graph->Flags.CoverageDirty == FALSE) {
         goto CopyGraphToDevice;
     }
 
-    //
-    // Clear the assigned memory coverage counts and arrays.
-    //
+    Graph->Flags.CoverageDirty = FALSE;
 
-#define ZERO_MANAGED_ASSIGNED_ARRAY(Coverage_, Name)                           \
-        CuResult = Cu->MemsetD8Async((PVOID)Coverage_->Name,                   \
-                                     0,                                        \
-                                     Info->Name##SizeInBytes,                  \
-                                     SolveContext->Stream);                    \
-        if (CU_FAILED(CuResult)) {                                             \
-            CU_ERROR(GraphCuLoadInfo_MemsetD8Async_##Name##_ZeroAssignedArray, \
-                     CuResult);                                                \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                         \
-            goto Error;                                                        \
-        }
+    //
+    // Clear the host-backed assigned memory coverage counts and arrays.
+    //
 
     if (!IsUsingAssigned16(Graph)) {
         Coverage = &Graph->AssignedMemoryCoverage;
@@ -1207,9 +1303,12 @@ Return Value:
         Coverage->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
 
-        ZERO_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerPage);
-        ZERO_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerLargePage);
-        ZERO_MANAGED_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerCacheLine);
+        ZeroMemory(Coverage->NumberOfAssignedPerPage,
+                   (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
+        ZeroMemory(Coverage->NumberOfAssignedPerLargePage,
+                   (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
+        ZeroMemory(Coverage->NumberOfAssignedPerCacheLine,
+                   (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
 
     } else {
 
@@ -1241,23 +1340,26 @@ Return Value:
         Coverage16->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage16->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
 
-        ZERO_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerPage);
-        ZERO_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerLargePage);
-        ZERO_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerCacheLine);
+        ZeroMemory(Coverage16->NumberOfAssignedPerPage,
+                   (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
+        ZeroMemory(Coverage16->NumberOfAssignedPerLargePage,
+                   (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
+        ZeroMemory(Coverage16->NumberOfAssignedPerCacheLine,
+                   (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
     }
 
 CopyGraphToDevice:
 
     //
-    // At this point, we've reset the host-backed Graph instance, and need to
-    // copy the entire structure over to the GPU device.
+    // Synchronize the reset host-backed Graph metadata (with device buffer
+    // pointers substituted into the device snapshot) onto DeviceGraph.
     //
 
     DeviceGraph = Graph->CuDeviceGraph;
-    CuResult = Cu->MemcpyHtoDAsync((CU_DEVICE_POINTER)DeviceGraph,
-                                   Graph,
-                                   Graph->SizeOfStruct,
-                                   SolveContext->Stream);
+    CuResult = GraphCuSyncHostGraphToDevice(Graph,
+                                            Cu,
+                                            DeviceGraph,
+                                            SolveContext->Stream);
 
     CU_CHECK(CuResult, MemcpyHtoDAsync);
 
@@ -1773,15 +1875,32 @@ GraphCuIsAcyclic(
     }
 
     if (IsCudaDebugGraph(Graph)) {
+        CU_RESULT CuResult;
         HRESULT CpuAcyclicResult;
         HRESULT GpuOrderValidationResult;
         LONG InvalidEdge;
+        ULONG Index;
         ULONG Degree1;
         ULONG Degree2;
         ULONG MismatchIndex;
         ULONG CpuOrder;
         ULONG GpuOrder;
         PCSTR Reason;
+
+        CuResult = Cu->MemcpyDtoHAsync(Graph->Order,
+                                       (CU_DEVICE_POINTER)Graph->CuDeviceOrder,
+                                       (SIZE_T)Info->OrderSizeInBytes,
+                                       SolveContext->Stream);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(GraphCuIsAcyclic_MemcpyDtoHAsync_Order, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+
+        CuResult = Cu->StreamSynchronize(SolveContext->Stream);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(GraphCuIsAcyclic_StreamSynchronize_Order, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
 
         // Validate against the original degrees before the CPU oracle peels edges.
         MismatchIndex = (ULONG)-1;
@@ -1832,7 +1951,7 @@ GraphCuIsAcyclic(
             MismatchIndex = (ULONG)-1;
 
             if (IsUsingAssigned16(Graph)) {
-                for (ULONG Index = 0; Index < NumberOfKeys; Index++) {
+                for (Index = 0; Index < NumberOfKeys; Index++) {
                     CpuOrder = ((PUSHORT)Graph->CpuGraph->Order16)[Index];
                     GpuOrder = ((PUSHORT)Graph->Order16)[Index];
                     if (CpuOrder != GpuOrder) {
@@ -1847,7 +1966,7 @@ GraphCuIsAcyclic(
                     }
                 }
             } else {
-                for (ULONG Index = 0; Index < NumberOfKeys; Index++) {
+                for (Index = 0; Index < NumberOfKeys; Index++) {
                     CpuOrder = ((PULONG)Graph->CpuGraph->Order)[Index];
                     GpuOrder = ((PULONG)Graph->Order)[Index];
                     if (CpuOrder != GpuOrder) {
@@ -1868,17 +1987,11 @@ GraphCuIsAcyclic(
                         "[GraphCuIsAcyclic] Order arrays match CPU oracle.\n");
             }
         }
+
+        CopyMemory(Graph->CpuGraph->Order,
+                   Graph->Order,
+                   (SIZE_T)Info->OrderSizeInBytes);
     }
-
-    //
-    // The GPU path now owns the peel order.  Feed the captured Order[] into the
-    // CPU graph so Assign()/Verify() can act as an oracle during bring-up
-    // without recomputing IsAcyclic() on the CPU.
-    //
-
-    CopyMemory(Graph->CpuGraph->Order,
-               Graph->Order,
-               Info->OrderSizeInBytes);
 
     Graph->Flags.IsAcyclic = TRUE;
     Graph->DeletedEdgeCount = NumberOfKeys;
@@ -1912,8 +2025,15 @@ GraphCuAssign(
     LARGE_INTEGER Start;
     LARGE_INTEGER End;
     PCU Cu;
-    PRTL Rtl = Graph->Rtl;
+    PRTL Rtl;
     HRESULT Result;
+    CU_RESULT CuResult;
+    SIZE_T AssignedSizeInBytes;
+    PPH_CU_SOLVE_CONTEXT SolveContext;
+
+    Rtl = Graph->Rtl;
+    SolveContext = Graph->CuSolveContext;
+    Cu = SolveContext->DeviceContext->Cu;
 
     if (IsCudaDebugGraph(Graph)) {
         fprintf(stderr,
@@ -1923,8 +2043,6 @@ GraphCuAssign(
                 (long)Graph->CpuGraph->OrderIndex);
     }
 
-    Cu = Graph->CuSolveContext->DeviceContext->Cu;
-
     QueryPerformanceCounter(&Start);
 
     Result = Cu->Assign(Graph,
@@ -1932,24 +2050,45 @@ GraphCuAssign(
                         Graph->CuThreadsPerBlock,
                         Graph->CuSharedMemory);
 
-    if (IsCudaDebugGraph(Graph)) {
-        fprintf(stderr, "[GraphCuAssign] GpuAssignResult=0x%08x\n", (unsigned)Result);
-        if (SUCCEEDED(Result)) {
-            fprintf(stderr, "PH_CHM02_CUDA_ASSIGN_OK\n");
-        }
-    }
     if (FAILED(Result)) {
+        if (IsCudaDebugGraph(Graph)) {
+            fprintf(stderr,
+                    "[GraphCuAssign] GpuAssignResult=0x%08x\n",
+                    (unsigned)Result);
+        }
         return Result;
     }
 
     //
-    // The Cu graph load-info path allocates Assigned as managed memory and
-    // Cu->Assign() synchronizes the stream before returning, so the host copy
-    // below is reading coherent data.
+    // Copy the solved graph's device-resident Assigned array back to host
+    // memory once via MemcpyDtoHAsync so downstream coverage, verification,
+    // and file writers read fast host RAM without Unified Memory migration.
     //
+
+    AssignedSizeInBytes = (SIZE_T)Graph->Info->AssignedSizeInBytes;
+    CuResult = Cu->MemcpyDtoHAsync(Graph->Assigned,
+                                   (CU_DEVICE_POINTER)Graph->CuDeviceAssigned,
+                                   AssignedSizeInBytes,
+                                   SolveContext->Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(GraphCuAssign_MemcpyDtoHAsync_Assigned, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    CuResult = Cu->StreamSynchronize(SolveContext->Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(GraphCuAssign_StreamSynchronize, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    if (IsCudaDebugGraph(Graph)) {
+        fprintf(stderr, "[GraphCuAssign] GpuAssignResult=0x%08x\n", (unsigned)Result);
+        fprintf(stderr, "PH_CHM02_CUDA_ASSIGN_OK\n");
+    }
+
     CopyMemory(Graph->CpuGraph->Assigned,
                Graph->Assigned,
-               Graph->Info->AssignedSizeInBytes);
+               AssignedSizeInBytes);
 
     QueryPerformanceCounter(&End);
     CaptureCuElapsedMicroseconds(Graph,

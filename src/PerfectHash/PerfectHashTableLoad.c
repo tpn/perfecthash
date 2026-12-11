@@ -394,7 +394,8 @@ Return Value:
         ULONGLONG HalfElements;
         ULONGLONG TotalElements;
 
-        if (AlgorithmId != PerfectHashChm01AlgorithmId) {
+        if (AlgorithmId != PerfectHashChm01AlgorithmId &&
+            AlgorithmId != PerfectHashChm02AlgorithmId) {
             Result = PH_E_INVALID_ALGORITHM_ID;
             goto Error;
         }

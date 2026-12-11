@@ -1971,6 +1971,18 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     struct _GRAPH *CpuGraph;
 
     //
+    // Pure device-memory solver buffers (allocated via Cu->MemAlloc) and
+    // persistent host staging snapshot used to populate CuDeviceGraph via
+    // MemcpyHtoDAsync while keeping host-accessible pointers on Graph.
+    //
+
+    PVOID CuDeviceOrder;
+    PVOID CuDeviceAssigned;
+    PVOID CuDeviceVertices3;
+    PVOID CuDeviceVertexPairs;
+    struct _GRAPH *CuDeviceGraphStaging;
+
+    //
     // Opaque context for kernels.
     //
 

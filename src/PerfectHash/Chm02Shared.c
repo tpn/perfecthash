@@ -1082,6 +1082,7 @@ Return Value:
 --*/
 {
     HRESULT Result;
+    BOOLEAN UseAssigned16;
     ULONG NumberOfKeys;
     ULONG NumberOfVertices;
 
@@ -1100,6 +1101,12 @@ Return Value:
 
     NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
     NumberOfVertices = Info->Dimensions.NumberOfVertices;
+    UseAssigned16 = (
+        Table->State.UsingAssigned16 != FALSE &&
+        Table->Keys->NumberOfKeys.QuadPart <= 0x7fffULL &&
+        ((NumberOfVertices - 1) <= 0x0000ffff) &&
+        (Info->Dimensions.NumberOfEdges <= 0x00008000)
+    );
 
     Info->VertexPairsSizeInBytes = (
         RTL_ELEMENT_SIZE(GRAPH, VertexPairs) *
@@ -1108,19 +1115,21 @@ Return Value:
 
     if (Info->Vertices3SizeInBytes == 0) {
         Info->Vertices3SizeInBytes = ALIGN_UP_YMMWORD(
-            (Table->State.UsingAssigned16
+            (UseAssigned16
                 ? RTL_ELEMENT_SIZE(GRAPH, Vertices163)
                 : RTL_ELEMENT_SIZE(GRAPH, Vertices3)) *
             (ULONGLONG)NumberOfVertices
         );
     }
 
-    Info->PeeledVerticesSizeInBytes = ALIGN_UP_YMMWORD(
-        (Table->State.UsingAssigned16
-            ? RTL_ELEMENT_SIZE(GRAPH, PeeledVertices16)
-            : RTL_ELEMENT_SIZE(GRAPH, PeeledVertices)) *
-        (ULONGLONG)Info->Dimensions.NumberOfEdges
-    );
+    if (Info->PeeledVerticesSizeInBytes == 0) {
+        Info->PeeledVerticesSizeInBytes = ALIGN_UP_YMMWORD(
+            (UseAssigned16
+                ? RTL_ELEMENT_SIZE(GRAPH, PeeledVertices16)
+                : RTL_ELEMENT_SIZE(GRAPH, PeeledVertices)) *
+            (ULONGLONG)Info->Dimensions.NumberOfEdges
+        );
+    }
 
     //
     // CuVertexLocks holds dual ping-pong 32-bit vertex frontiers (2 * V), and

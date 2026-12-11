@@ -123,6 +123,9 @@ endif()
 
 if(CUDAToolkit_FOUND)
     target_link_libraries(${target} PRIVATE CUDA::cudart)
+    if(TARGET CUDA::cudadevrt)
+        target_link_libraries(${target} PRIVATE CUDA::cudadevrt)
+    endif()
 endif()
 
 #  vim:set ts=8 sw=4 sts=4 tw=80 expandtab syntax=cmake                        :
