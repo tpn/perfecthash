@@ -349,8 +349,21 @@ if(EXISTS "${gen_dir}/Cargo.toml")
     message(FATAL_ERROR "Cargo.toml present but TEST_CARGO is empty")
   endif()
 
+  file(READ "${gen_dir}/${table_name}_RustLib.rs" rust_lib_text)
+  foreach(inline_sig
+          "#[inline]\nfn extract_bits64("
+          "#[inline]\nfn downsize_key("
+          "#[inline]\nfn rotr32("
+          "#[inline]\npub fn index(")
+    string(FIND "${rust_lib_text}" "${inline_sig}" inline_pos)
+    if(inline_pos EQUAL -1)
+      message(FATAL_ERROR
+              "Expected cross-crate #[inline] signature '${inline_sig}' in ${gen_dir}/${table_name}_RustLib.rs")
+    endif()
+  endforeach()
+
   execute_process(
-    COMMAND "${TEST_CARGO}" test --quiet
+    COMMAND "${TEST_CARGO}" test --quiet --release
     WORKING_DIRECTORY "${gen_dir}"
     RESULT_VARIABLE result
     OUTPUT_VARIABLE stdout
@@ -363,7 +376,7 @@ if(EXISTS "${gen_dir}/Cargo.toml")
   endif()
 
   execute_process(
-    COMMAND "${TEST_CARGO}" run --quiet --bin rust_test
+    COMMAND "${TEST_CARGO}" run --quiet --release --bin rust_test
     WORKING_DIRECTORY "${gen_dir}"
     RESULT_VARIABLE result
     OUTPUT_VARIABLE stdout
