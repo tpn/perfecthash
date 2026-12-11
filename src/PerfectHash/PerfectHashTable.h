@@ -213,12 +213,16 @@ typedef union _PERFECT_HASH_TABLE_JIT_FLAGS {
         //
 
         ULONG Index32x16Vector:1;
+        ULONG Index32BatchCompiled:1;
+        ULONG Index32x4PtrCompiled:1;
+        ULONG Index32x8PtrCompiled:1;
+        ULONG Index32x16PtrCompiled:1;
 
         //
         // Unused bits.
         //
 
-        ULONG Unused:12;
+        ULONG Unused:8;
     };
 
     LONG AsLong;
@@ -416,6 +420,11 @@ typedef struct _PERFECT_HASH_TABLE_JIT {
     // One OS function table per separately allocated RawDog batch routine.
     RUNTIME_FUNCTION RawDogBatchUnwind[3];
 #endif
+    // Append RawDog pointer-batch routines here to preserve LLVM plugin offsets.
+    PVOID Index32BatchFunction;
+    PVOID Index32x4PtrFunction;
+    PVOID Index32x8PtrFunction;
+    PVOID Index32x16PtrFunction;
 } PERFECT_HASH_TABLE_JIT;
 typedef PERFECT_HASH_TABLE_JIT *PPERFECT_HASH_TABLE_JIT;
 

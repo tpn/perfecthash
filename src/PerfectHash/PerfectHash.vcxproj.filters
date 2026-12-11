@@ -85,6 +85,9 @@
     <ClCompile Include="PerfectHashOnlineRawdog.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ChmOnline01RawDogEmit.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="PerfectHashTls.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -478,6 +481,9 @@
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PerfectHashPath.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ChmOnline01RawDogEmit.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PerfectHashOnlineJitPrivate.h">

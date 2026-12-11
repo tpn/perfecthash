@@ -198,6 +198,23 @@ VOID
     );
 typedef PH_JIT_INDEX64X16_FUNCTION *PPH_JIT_INDEX64X16_FUNCTION;
 
+typedef
+VOID
+(PH_JIT_INDEX32_FIXED_PTR_FN)(
+    _In_ const ULONG *Keys,
+    _Out_ PULONG Outputs
+    );
+typedef PH_JIT_INDEX32_FIXED_PTR_FN *PPH_JIT_INDEX32_FIXED_PTR_FN;
+
+typedef
+VOID
+(PH_JIT_INDEX32_BATCH_FN)(
+    _In_reads_(Count) const ULONG *Keys,
+    _Out_writes_(Count) PULONG Outputs,
+    _In_ SIZE_T Count
+    );
+typedef PH_JIT_INDEX32_BATCH_FN *PPH_JIT_INDEX32_BATCH_FN;
+
 static PERFECT_HASH_TABLE_JIT_INTERFACE_QUERY_INTERFACE
     PerfectHashTableJitInterfaceQueryInterface;
 static PERFECT_HASH_TABLE_JIT_INTERFACE_ADD_REF
@@ -219,6 +236,14 @@ static PERFECT_HASH_TABLE_JIT_INDEX64X4 PerfectHashTableJitInterfaceIndex64x4;
 static PERFECT_HASH_TABLE_JIT_INDEX64X8 PerfectHashTableJitInterfaceIndex64x8;
 static PERFECT_HASH_TABLE_JIT_INDEX64X16 PerfectHashTableJitInterfaceIndex64x16;
 static PERFECT_HASH_TABLE_JIT_GET_INFO PerfectHashTableJitInterfaceGetInfo;
+static PERFECT_HASH_TABLE_JIT_INDEX32_BATCH
+    PerfectHashTableJitInterfaceIndex32Batch;
+static PERFECT_HASH_TABLE_JIT_INDEX32X4_PTR
+    PerfectHashTableJitInterfaceIndex32x4Ptr;
+static PERFECT_HASH_TABLE_JIT_INDEX32X8_PTR
+    PerfectHashTableJitInterfaceIndex32x8Ptr;
+static PERFECT_HASH_TABLE_JIT_INDEX32X16_PTR
+    PerfectHashTableJitInterfaceIndex32x16Ptr;
 
 PERFECT_HASH_TABLE_JIT_INTERFACE_VTBL PerfectHashTableJitInterfaceVtbl = {
     PerfectHashTableJitInterfaceQueryInterface,
@@ -237,6 +262,10 @@ PERFECT_HASH_TABLE_JIT_INTERFACE_VTBL PerfectHashTableJitInterfaceVtbl = {
     PerfectHashTableJitInterfaceIndex64x8,
     PerfectHashTableJitInterfaceIndex64x16,
     PerfectHashTableJitInterfaceGetInfo,
+    PerfectHashTableJitInterfaceIndex32Batch,
+    PerfectHashTableJitInterfaceIndex32x4Ptr,
+    PerfectHashTableJitInterfaceIndex32x8Ptr,
+    PerfectHashTableJitInterfaceIndex32x16Ptr,
 };
 
 _Use_decl_annotations_
@@ -481,6 +510,23 @@ PerfectHashTableJitInterfaceIndex32x4(
 
     IndexFunction = (PPH_JIT_INDEX32X4_FUNCTION)JitState->Index32x4Function;
     if (!ARGUMENT_PRESENT(IndexFunction)) {
+        if (JitState->Flags.Index32x4PtrCompiled &&
+            ARGUMENT_PRESENT(JitState->Index32x4PtrFunction)) {
+            ULONG KeysBuf[4];
+            ULONG OutBuf[4];
+            PPH_JIT_INDEX32_FIXED_PTR_FN PtrFn =
+                (PPH_JIT_INDEX32_FIXED_PTR_FN)JitState->Index32x4PtrFunction;
+            KeysBuf[0] = Key1;
+            KeysBuf[1] = Key2;
+            KeysBuf[2] = Key3;
+            KeysBuf[3] = Key4;
+            PtrFn(KeysBuf, OutBuf);
+            *Index1 = OutBuf[0];
+            *Index2 = OutBuf[1];
+            *Index3 = OutBuf[2];
+            *Index4 = OutBuf[3];
+            return S_OK;
+        }
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -548,6 +594,31 @@ PerfectHashTableJitInterfaceIndex32x8(
 
     IndexFunction = (PPH_JIT_INDEX32X8_FUNCTION)JitState->Index32x8Function;
     if (!ARGUMENT_PRESENT(IndexFunction)) {
+        if (JitState->Flags.Index32x8PtrCompiled &&
+            ARGUMENT_PRESENT(JitState->Index32x8PtrFunction)) {
+            ULONG KeysBuf[8];
+            ULONG OutBuf[8];
+            PPH_JIT_INDEX32_FIXED_PTR_FN PtrFn =
+                (PPH_JIT_INDEX32_FIXED_PTR_FN)JitState->Index32x8PtrFunction;
+            KeysBuf[0] = Key1;
+            KeysBuf[1] = Key2;
+            KeysBuf[2] = Key3;
+            KeysBuf[3] = Key4;
+            KeysBuf[4] = Key5;
+            KeysBuf[5] = Key6;
+            KeysBuf[6] = Key7;
+            KeysBuf[7] = Key8;
+            PtrFn(KeysBuf, OutBuf);
+            *Index1 = OutBuf[0];
+            *Index2 = OutBuf[1];
+            *Index3 = OutBuf[2];
+            *Index4 = OutBuf[3];
+            *Index5 = OutBuf[4];
+            *Index6 = OutBuf[5];
+            *Index7 = OutBuf[6];
+            *Index8 = OutBuf[7];
+            return S_OK;
+        }
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -647,6 +718,31 @@ PerfectHashTableJitInterfaceIndex32x16(
 
     IndexFunction = (PPH_JIT_INDEX32X16_FUNCTION)JitState->Index32x16Function;
     if (!ARGUMENT_PRESENT(IndexFunction)) {
+        if (JitState->Flags.Index32x16PtrCompiled &&
+            ARGUMENT_PRESENT(JitState->Index32x16PtrFunction)) {
+            ULONG KeysBuf[16];
+            ULONG OutBuf[16];
+            PPH_JIT_INDEX32_FIXED_PTR_FN PtrFn =
+                (PPH_JIT_INDEX32_FIXED_PTR_FN)JitState->Index32x16PtrFunction;
+            KeysBuf[0] = Key1;   KeysBuf[1] = Key2;
+            KeysBuf[2] = Key3;   KeysBuf[3] = Key4;
+            KeysBuf[4] = Key5;   KeysBuf[5] = Key6;
+            KeysBuf[6] = Key7;   KeysBuf[7] = Key8;
+            KeysBuf[8] = Key9;   KeysBuf[9] = Key10;
+            KeysBuf[10] = Key11; KeysBuf[11] = Key12;
+            KeysBuf[12] = Key13; KeysBuf[13] = Key14;
+            KeysBuf[14] = Key15; KeysBuf[15] = Key16;
+            PtrFn(KeysBuf, OutBuf);
+            *Index1 = OutBuf[0];   *Index2 = OutBuf[1];
+            *Index3 = OutBuf[2];   *Index4 = OutBuf[3];
+            *Index5 = OutBuf[4];   *Index6 = OutBuf[5];
+            *Index7 = OutBuf[6];   *Index8 = OutBuf[7];
+            *Index9 = OutBuf[8];   *Index10 = OutBuf[9];
+            *Index11 = OutBuf[10]; *Index12 = OutBuf[11];
+            *Index13 = OutBuf[12]; *Index14 = OutBuf[13];
+            *Index15 = OutBuf[14]; *Index16 = OutBuf[15];
+            return S_OK;
+        }
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -1005,6 +1101,227 @@ PerfectHashTableJitInterfaceGetInfo(
     memcpy(Info->TargetFeatures,
            JitState->TargetFeatures,
            sizeof(Info->TargetFeatures));
+
+    return S_OK;
+}
+
+_Use_decl_annotations_
+static
+HRESULT
+PerfectHashTableJitInterfaceIndex32x4Ptr(
+    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit,
+    const ULONG *Keys,
+    PULONG Outputs
+    )
+{
+    PPERFECT_HASH_TABLE Table;
+    PPERFECT_HASH_TABLE_JIT JitState;
+    PPH_JIT_INDEX32_FIXED_PTR_FN PtrFn;
+
+    if (!ARGUMENT_PRESENT(Jit) ||
+        !ARGUMENT_PRESENT(Keys) ||
+        !ARGUMENT_PRESENT(Outputs)) {
+        return E_POINTER;
+    }
+
+    Table = Jit->Table;
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_POINTER;
+    }
+
+    JitState = Table->Jit;
+    if (!ARGUMENT_PRESENT(JitState) || !JitState->Flags.Valid) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (JitState->Flags.Index32x4PtrCompiled &&
+        ARGUMENT_PRESENT(JitState->Index32x4PtrFunction)) {
+        PtrFn = (PPH_JIT_INDEX32_FIXED_PTR_FN)JitState->Index32x4PtrFunction;
+        PtrFn(Keys, Outputs);
+        return S_OK;
+    }
+
+    return PerfectHashTableJitInterfaceIndex32x4(
+        Jit,
+        Keys[0], Keys[1], Keys[2], Keys[3],
+        &Outputs[0], &Outputs[1], &Outputs[2], &Outputs[3]
+    );
+}
+
+_Use_decl_annotations_
+static
+HRESULT
+PerfectHashTableJitInterfaceIndex32x8Ptr(
+    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit,
+    const ULONG *Keys,
+    PULONG Outputs
+    )
+{
+    PPERFECT_HASH_TABLE Table;
+    PPERFECT_HASH_TABLE_JIT JitState;
+    PPH_JIT_INDEX32_FIXED_PTR_FN PtrFn;
+
+    if (!ARGUMENT_PRESENT(Jit) ||
+        !ARGUMENT_PRESENT(Keys) ||
+        !ARGUMENT_PRESENT(Outputs)) {
+        return E_POINTER;
+    }
+
+    Table = Jit->Table;
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_POINTER;
+    }
+
+    JitState = Table->Jit;
+    if (!ARGUMENT_PRESENT(JitState) || !JitState->Flags.Valid) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (JitState->Flags.Index32x8PtrCompiled &&
+        ARGUMENT_PRESENT(JitState->Index32x8PtrFunction)) {
+        PtrFn = (PPH_JIT_INDEX32_FIXED_PTR_FN)JitState->Index32x8PtrFunction;
+        PtrFn(Keys, Outputs);
+        return S_OK;
+    }
+
+    return PerfectHashTableJitInterfaceIndex32x8(
+        Jit,
+        Keys[0], Keys[1], Keys[2], Keys[3],
+        Keys[4], Keys[5], Keys[6], Keys[7],
+        &Outputs[0], &Outputs[1], &Outputs[2], &Outputs[3],
+        &Outputs[4], &Outputs[5], &Outputs[6], &Outputs[7]
+    );
+}
+
+_Use_decl_annotations_
+static
+HRESULT
+PerfectHashTableJitInterfaceIndex32x16Ptr(
+    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit,
+    const ULONG *Keys,
+    PULONG Outputs
+    )
+{
+    PPERFECT_HASH_TABLE Table;
+    PPERFECT_HASH_TABLE_JIT JitState;
+    PPH_JIT_INDEX32_FIXED_PTR_FN PtrFn;
+
+    if (!ARGUMENT_PRESENT(Jit) ||
+        !ARGUMENT_PRESENT(Keys) ||
+        !ARGUMENT_PRESENT(Outputs)) {
+        return E_POINTER;
+    }
+
+    Table = Jit->Table;
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_POINTER;
+    }
+
+    JitState = Table->Jit;
+    if (!ARGUMENT_PRESENT(JitState) || !JitState->Flags.Valid) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (JitState->Flags.Index32x16PtrCompiled &&
+        ARGUMENT_PRESENT(JitState->Index32x16PtrFunction)) {
+        PtrFn = (PPH_JIT_INDEX32_FIXED_PTR_FN)JitState->Index32x16PtrFunction;
+        PtrFn(Keys, Outputs);
+        return S_OK;
+    }
+
+    return PerfectHashTableJitInterfaceIndex32x16(
+        Jit,
+        Keys[0],  Keys[1],  Keys[2],  Keys[3],
+        Keys[4],  Keys[5],  Keys[6],  Keys[7],
+        Keys[8],  Keys[9],  Keys[10], Keys[11],
+        Keys[12], Keys[13], Keys[14], Keys[15],
+        &Outputs[0],  &Outputs[1],  &Outputs[2],  &Outputs[3],
+        &Outputs[4],  &Outputs[5],  &Outputs[6],  &Outputs[7],
+        &Outputs[8],  &Outputs[9],  &Outputs[10], &Outputs[11],
+        &Outputs[12], &Outputs[13], &Outputs[14], &Outputs[15]
+    );
+}
+
+_Use_decl_annotations_
+static
+HRESULT
+PerfectHashTableJitInterfaceIndex32Batch(
+    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit,
+    const ULONG *Keys,
+    PULONG Outputs,
+    SIZE_T Count
+    )
+{
+    HRESULT Result;
+    SIZE_T Offset = 0;
+    PPERFECT_HASH_TABLE Table;
+    PPERFECT_HASH_TABLE_JIT JitState;
+    PPH_JIT_INDEX32_BATCH_FN BatchFn;
+
+    if (!ARGUMENT_PRESENT(Jit)) {
+        return E_POINTER;
+    }
+    if (Count > 0 && (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Outputs))) {
+        return E_POINTER;
+    }
+    if (Count == 0) {
+        return S_OK;
+    }
+
+    Table = Jit->Table;
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_POINTER;
+    }
+
+    JitState = Table->Jit;
+    if (!ARGUMENT_PRESENT(JitState) || !JitState->Flags.Valid) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (JitState->Flags.Index32BatchCompiled &&
+        ARGUMENT_PRESENT(JitState->Index32BatchFunction)) {
+        BatchFn = (PPH_JIT_INDEX32_BATCH_FN)JitState->Index32BatchFunction;
+        BatchFn(Keys, Outputs, Count);
+        return S_OK;
+    }
+
+    if (JitState->Flags.Index32x16Compiled) {
+        while ((Count - Offset) >= 16) {
+            Result = PerfectHashTableJitInterfaceIndex32x16Ptr(
+                Jit, Keys + Offset, Outputs + Offset);
+            if (FAILED(Result)) {
+                return Result;
+            }
+            Offset += 16;
+        }
+    } else if (JitState->Flags.Index32x8Compiled) {
+        while ((Count - Offset) >= 8) {
+            Result = PerfectHashTableJitInterfaceIndex32x8Ptr(
+                Jit, Keys + Offset, Outputs + Offset);
+            if (FAILED(Result)) {
+                return Result;
+            }
+            Offset += 8;
+        }
+    } else if (JitState->Flags.Index32x4Compiled) {
+        while ((Count - Offset) >= 4) {
+            Result = PerfectHashTableJitInterfaceIndex32x4Ptr(
+                Jit, Keys + Offset, Outputs + Offset);
+            if (FAILED(Result)) {
+                return Result;
+            }
+            Offset += 4;
+        }
+    }
+
+    for (; Offset < Count; Offset++) {
+        Result = PerfectHashTableJitInterfaceIndex32(Jit,
+                                                     Keys[Offset],
+                                                     &Outputs[Offset]);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
 
     return S_OK;
 }

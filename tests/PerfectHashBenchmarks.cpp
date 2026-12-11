@@ -1239,6 +1239,15 @@ int RunBenchmark(const BenchmarkOptions &base,
       if (options.index32x16) {
         for (size_t loop = 0; loop < options.loops; ++loop) {
           size_t limit = keys.size() - (keys.size() % 16);
+          if (jitInterface->Vtbl->Index32x16Ptr != nullptr) {
+            ULONG out16[16];
+            for (size_t i = 0; i < limit; i += 16) {
+              jitInterface->Vtbl->Index32x16Ptr(jitInterface, &keys[i], out16);
+              for (size_t lane = 0; lane < 16; ++lane) {
+                sink ^= out16[lane];
+              }
+            }
+          } else {
           for (size_t i = 0; i < limit; i += 16) {
             ULONG index1 = 0;
             ULONG index2 = 0;
@@ -1293,6 +1302,7 @@ int RunBenchmark(const BenchmarkOptions &base,
                     index5 ^ index6 ^ index7 ^ index8 ^
                     index9 ^ index10 ^ index11 ^ index12 ^
                     index13 ^ index14 ^ index15 ^ index16;
+          }
           }
           for (size_t i = limit; i < keys.size(); ++i) {
             ULONG index = 0;
