@@ -14,11 +14,14 @@ endif()
 if(NOT DEFINED TEST_CARGO)
   set(TEST_CARGO "")
 endif()
+if(NOT DEFINED TEST_KEY_COUNT)
+  set(TEST_KEY_COUNT 32769)
+endif()
 
 file(REMOVE_RECURSE "${TEST_OUTPUT}")
 file(MAKE_DIRECTORY "${TEST_OUTPUT}")
 
-set(keys_file "${TEST_OUTPUT}/ZeroAndBoundary32769.keys")
+set(keys_file "${TEST_OUTPUT}/ZeroAndBoundary${TEST_KEY_COUNT}.keys")
 set(gen_script "${TEST_OUTPUT}/generate_keys.py")
 
 file(WRITE "${gen_script}"
@@ -26,7 +29,7 @@ file(WRITE "${gen_script}"
 "from pathlib import Path\n"
 "keys = [0]\n"
 "i = 1\n"
-"while len(keys) < 32769:\n"
+"while len(keys) < ${TEST_KEY_COUNT}:\n"
 "    k = ((i * 2654435761) ^ 0x5A5A5A5A) & 0xFFFFFFFF\n"
 "    if k != 0 and k != 0xFFFFFFFF:\n"
 "        keys.append(k)\n"
@@ -58,6 +61,9 @@ set(codegen_args
 )
 if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
   list(APPEND codegen_args "-DTEST_BUILD_CONFIG=${TEST_BUILD_CONFIG}")
+endif()
+if(TEST_EXPECT_ASSIGNED16)
+  list(APPEND codegen_args "-DTEST_EXPECT_ASSIGNED16=ON")
 endif()
 
 execute_process(

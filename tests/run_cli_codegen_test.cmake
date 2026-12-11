@@ -80,6 +80,22 @@ assert row['UsedAssigned16'] == 'N', row
   endif()
 endif()
 
+if(TEST_EXPECT_ASSIGNED16)
+  execute_process(
+    COMMAND "${TEST_PYTHON}" -c [=[
+import csv, glob, sys
+paths = glob.glob(sys.argv[1] + '/PerfectHashTableCreate*.csv')
+with open(paths[0], newline='') as stream:
+    row = list(csv.DictReader(stream))[-1]
+assert row['UsedAssigned16'] == 'Y', row
+]=] "${TEST_OUTPUT}"
+    RESULT_VARIABLE assigned16_result
+  )
+  if(NOT assigned16_result EQUAL 0)
+    message(FATAL_ERROR "Expected 16-bit Assigned table (UsedAssigned16 == Y)")
+  endif()
+endif()
+
 file(GLOB cmake_lists "${test_output_native}/*/CMakeLists.txt")
 list(LENGTH cmake_lists cmake_lists_count)
 if(cmake_lists_count LESS 1)
@@ -350,6 +366,13 @@ if(EXISTS "${gen_dir}/Cargo.toml")
   endif()
 
   file(READ "${gen_dir}/${table_name}_RustLib.rs" rust_lib_text)
+  if(TEST_EXPECT_ASSIGNED16)
+    string(FIND "${rust_lib_text}" "pub type TableDataType = u16;" u16_pos)
+    if(u16_pos EQUAL -1)
+      message(FATAL_ERROR
+              "Expected 'pub type TableDataType = u16;' in ${gen_dir}/${table_name}_RustLib.rs")
+    endif()
+  endif()
   foreach(inline_sig
           "#[inline]\nfn extract_bits64("
           "#[inline]\nfn downsize_key("
