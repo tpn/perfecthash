@@ -364,10 +364,17 @@ PhPilotTestParallelSolve64Workers(
     VOID
     )
 {
-    const size_t KeyCount = 600000u;
+    //
+    // 16,800,000 keys -> ceil(16,800,000 / 262,144) = 65 shards (>= 64), so
+    // MaximumConcurrency = 64 exercises the full 64-worker path (63 spawned
+    // threads + 1 inline worker, testing Handles[63] / Tasks[64] and multi-
+    // group thread affinity distribution) during standard CTest execution.
+    //
+
+    const size_t KeyCount = 16800000u;
     uint32_t *Keys = NULL;
     size_t Index;
-    uint32_t ConcurrencyList[3] = { 0u, 32u, 64u };
+    uint32_t ConcurrencyList[2] = { 0u, PH_PILOT_MAX_THREADS };
     size_t ModeIndex;
 
     Keys = (uint32_t *)malloc(KeyCount * sizeof(uint32_t));
@@ -379,7 +386,7 @@ PhPilotTestParallelSolve64Workers(
         Keys[Index] = PhPilotTestPermute32((uint32_t)Index ^ 0xA5A55A5Au);
     }
 
-    for (ModeIndex = 0; ModeIndex < 3u; ModeIndex++) {
+    for (ModeIndex = 0; ModeIndex < 2u; ModeIndex++) {
         PPH_PILOT_MPHF_TABLE Table = NULL;
         const HRESULT Hr = PhPilotMphfCreate32(Keys,
                                                (uint64_t)KeyCount,
@@ -391,6 +398,15 @@ PhPilotTestParallelSolve64Workers(
                     "PhPilotMphfCreate32 failed (threads=%u): 0x%08x\n",
                     ConcurrencyList[ModeIndex],
                     (unsigned)Hr);
+            free(Keys);
+            return 1;
+        }
+        if (Table->NumParts < PH_PILOT_MAX_THREADS) {
+            fprintf(stderr,
+                    "Expected >= %u shards to exercise full 64-worker cap, got %u\n",
+                    PH_PILOT_MAX_THREADS,
+                    Table->NumParts);
+            PhPilotMphfDestroy(Table);
             free(Keys);
             return 1;
         }
