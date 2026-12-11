@@ -29,6 +29,9 @@ Abstract:
 extern "C" {
 #endif
 
+#define PH_PILOT_MAX_THREADS 64u
+#define PH_PILOT_MAX_PROCESSOR_GROUPS 64u
+
 typedef struct _PH_PILOT_MPHF_TABLE {
     uint64_t NumberOfKeys;
     uint64_t GlobalSeed;
@@ -110,6 +113,20 @@ PhPilotMphfIndex64BatchPrefetch(
     _In_reads_(Count) const uint64_t *Keys,
     _In_ size_t Count,
     _Out_writes_(Count) uint32_t *Indexes
+    );
+
+uint32_t
+PhPilotResolveConcurrency(
+    _In_ uint32_t RequestedConcurrency,
+    _In_ uint32_t NumParts
+    );
+
+uint32_t
+PhPilotSelectProcessorGroupWeighted(
+    _In_reads_(GroupCount) const uint32_t *GroupWeights,
+    _In_ uint32_t GroupCount,
+    _Inout_updates_(GroupCount) int64_t *CurrentWeights,
+    _In_ int64_t TotalWeight
     );
 
 #ifdef __cplusplus
