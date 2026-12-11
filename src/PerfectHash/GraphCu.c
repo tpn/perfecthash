@@ -264,8 +264,10 @@ Return Value:
     PCU Cu;
     BOOLEAN PushedContext;
     CU_RESULT CuResult;
+    PALLOCATOR Allocator;
     PPERFECT_HASH_CONTEXT Context;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
+    PASSIGNED_MEMORY_COVERAGE Coverage;
 
     //
     // Sanity check structure size.
@@ -274,7 +276,8 @@ Return Value:
     ASSERT(Graph->SizeOfStruct == sizeof(*Graph));
 
     //
-    // Free pure device-memory solver buffers if allocated.
+    // Free pure device-memory solver buffers if allocated on a valid device
+    // context.
     //
 
     PushedContext = FALSE;
@@ -291,6 +294,7 @@ Return Value:
         }
 
         if (Cu &&
+            DeviceContext != NULL &&
             (Graph->CuDeviceOrder != NULL ||
              Graph->CuDeviceAssigned != NULL ||
              Graph->CuDeviceVertices3 != NULL ||
@@ -299,37 +303,36 @@ Return Value:
              Graph->CuVertexLocks != NULL ||
              Graph->CuEdgeLocks != NULL)) {
 
-            if (DeviceContext != NULL) {
-                CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
-                if (CU_SUCCEEDED(CuResult)) {
-                    PushedContext = TRUE;
-                } else {
-                    CU_ERROR(GraphCuRundown_CtxPushCurrent, CuResult);
-                }
+            CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+            if (CU_SUCCEEDED(CuResult)) {
+                PushedContext = TRUE;
+            } else {
+                CU_ERROR(GraphCuRundown_CtxPushCurrent, CuResult);
             }
+
+            if (PushedContext != FALSE) {
 
 #define FREE_DEVICE_ARRAY(Name)                                              \
-            if (Graph->Name != NULL) {                                       \
-                CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name);      \
-                if (CU_FAILED(CuResult)) {                                   \
-                    CU_ERROR(GraphCuRundown_MemFree_##Name##_DeviceArray,    \
-                             CuResult);                                      \
-                } else {                                                     \
-                    Graph->Name = NULL;                                      \
-                }                                                            \
-            }
+                if (Graph->Name != NULL) {                                   \
+                    CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name);  \
+                    if (CU_FAILED(CuResult)) {                               \
+                        CU_ERROR(GraphCuRundown_MemFree_##Name##_DeviceArray,\
+                                 CuResult);                                  \
+                    } else {                                                 \
+                        Graph->Name = NULL;                                  \
+                    }                                                        \
+                }
 
-            FREE_DEVICE_ARRAY(CuDeviceOrder);
-            FREE_DEVICE_ARRAY(CuDeviceAssigned);
-            FREE_DEVICE_ARRAY(CuDeviceVertices3);
-            FREE_DEVICE_ARRAY(CuDeviceVertexPairs);
-            FREE_DEVICE_ARRAY(PeeledVertices);
-            FREE_DEVICE_ARRAY(CuVertexLocks);
-            FREE_DEVICE_ARRAY(CuEdgeLocks);
+                FREE_DEVICE_ARRAY(CuDeviceOrder);
+                FREE_DEVICE_ARRAY(CuDeviceAssigned);
+                FREE_DEVICE_ARRAY(CuDeviceVertices3);
+                FREE_DEVICE_ARRAY(CuDeviceVertexPairs);
+                FREE_DEVICE_ARRAY(PeeledVertices);
+                FREE_DEVICE_ARRAY(CuVertexLocks);
+                FREE_DEVICE_ARRAY(CuEdgeLocks);
 
 #undef FREE_DEVICE_ARRAY
 
-            if (PushedContext != FALSE) {
                 CuResult = Cu->CtxPopCurrent(NULL);
                 if (CU_FAILED(CuResult)) {
                     CU_ERROR(GraphCuRundown_CtxPopCurrent, CuResult);
@@ -338,11 +341,59 @@ Return Value:
         }
     }
 
-    Graph->Order = NULL;
-    Graph->Assigned = NULL;
+    //
+    // Free host buffers allocated from Graph->Allocator (which may reference
+    // the process-wide GlobalAllocatorComponent singleton).  Note that
+    // AssignedMemoryCoverage and Assigned16MemoryCoverage share identical
+    // pointer offsets within their enclosing union on GRAPH, while
+    // Graph->Vertices3 and Graph->VertexPairs are non-owning aliases of
+    // Graph->CpuGraph's host allocations (reclaimed by RELEASE(Graph->CpuGraph)
+    // below).
+    //
+
+    Allocator = Graph->Allocator;
+    if (Allocator != NULL) {
+        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Order));
+        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Assigned));
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Graph->CuDeviceGraphStaging)
+        );
+
+        Coverage = &Graph->AssignedMemoryCoverage;
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Coverage->NumberOfAssignedPerPage)
+        );
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Coverage->NumberOfAssignedPerCacheLine)
+        );
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Coverage->NumberOfAssignedPerLargePage)
+        );
+
+        Allocator->Vtbl->FreePointer(
+            Allocator,
+            PPV(&Graph->DeletedEdgesBitmap.Buffer)
+        );
+        Allocator->Vtbl->FreePointer(
+            Allocator,
+            PPV(&Graph->VisitedVerticesBitmap.Buffer)
+        );
+        Allocator->Vtbl->FreePointer(
+            Allocator,
+            PPV(&Graph->AssignedBitmap.Buffer)
+        );
+        Allocator->Vtbl->FreePointer(
+            Allocator,
+            PPV(&Graph->IndexBitmap.Buffer)
+        );
+    }
+
     Graph->Vertices3 = NULL;
     Graph->VertexPairs = NULL;
-    Graph->CuDeviceGraphStaging = NULL;
 
     //
     // Release applicable COM references.
@@ -1873,6 +1924,14 @@ GraphCuIsAcyclic(
     } else {
         InterlockedIncrement64(&Context->GpuAndCpuAddKeysSuccess);
     }
+
+    //
+    // GPU assignment (Cu->Assign) consumes DeviceGraph->Order (CuDeviceOrder)
+    // directly in device VRAM, and no non-debug host path or file writer reads
+    // Graph->Order or Graph->CpuGraph->Order.  Copy CuDeviceOrder back to host
+    // memory only when PH_DEBUG_CUDA_CHM02=1 (IsCudaDebugGraph) so the debug
+    // peel-order validator and CPU oracle comparison can inspect it.
+    //
 
     if (IsCudaDebugGraph(Graph)) {
         CU_RESULT CuResult;
