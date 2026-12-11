@@ -101,12 +101,16 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16      (1u << 3)
 #define PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE          (1u << 4)
 #define PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE          (1u << 5)
+#define PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT      (1u << 6)
 
 // Require the requested batch width. A failed compile keeps the table's
 // previous index implementation available to subsequent lookups.
 #define PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH (1u << 0)
+#define PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH      (1u << 1)
 #define PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS    (1u << 0)
 #define PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA (1u << 1)
+
+#define PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF     100u
 
 PH_ONLINE_JIT_API
 int32_t
@@ -363,6 +367,24 @@ PhOnlineJitIndex32Batch(
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex64Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex32BatchPrefetch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex64BatchPrefetch(
     PH_ONLINE_JIT_TABLE *Table,
     const uint64_t *Keys,
     size_t NumberOfKeys,

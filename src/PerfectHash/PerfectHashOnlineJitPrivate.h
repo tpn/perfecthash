@@ -26,8 +26,13 @@ struct PH_ONLINE_JIT_CONTEXT {
     ULONG Seeds[8];
 };
 
+struct _PH_PILOT_MPHF_TABLE;
+
 struct PH_ONLINE_JIT_TABLE {
     PPERFECT_HASH_TABLE Table;
+    struct _PH_PILOT_MPHF_TABLE *PilotTable;
     uint32_t CompiledVectorWidth;
-    uint32_t Reserved;
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction;
+    BOOLEAN UsePrefetchBatch;
+    BYTE Reserved[7];
 };

@@ -4,7 +4,7 @@ from array import array
 
 import pytest
 
-from perfecthash import BuildTableOptions, TableBackend, build_table
+from perfecthash import BuildTableOptions, TableAlgorithm, TableBackend, build_table
 from perfecthash.hash_functions import GOOD_HASH_FUNCTIONS, GoodHashFunction
 from perfecthash.online.rawdog_jit import find_default_rawdog_jit_library_path
 
@@ -176,3 +176,68 @@ def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
     ) as table64:
         assert table64.index(0) == 0
         assert table64.index_many(keys64) == list(range(len(keys64)))
+
+
+def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
+    with pytest.raises(ValueError, match="non-order-preserving"):
+        build_table([0, 1, 2, 3], algorithm="pilot_mphf", preserve_order=True)
+
+    with pytest.raises(ValueError, match="chm01"):
+        build_table([0, 1, 2, 3], algorithm=TableAlgorithm.PilotMphf, fast_range=True)
+
+    keys32 = array(
+        "I",
+        [0] + [((i * 2654435761) ^ 0x9E3779B9) & 0xFFFFFFFF for i in range(1, 100000)],
+    )
+    out32 = array("I", [0]) * len(keys32)
+
+    with build_table(
+        memoryview(keys32),
+        algorithm="pilot_mphf",
+        vector_width=0,
+        prefetch=True,
+    ) as pilot32:
+        assert pilot32.algorithm == TableAlgorithm.PilotMphf
+        assert pilot32.prefetch is True
+        assert pilot32.vector_width == 16
+        assert 2.2 <= pilot32.bits_per_key <= 2.8
+        assert pilot32.index_into(memoryview(keys32), out32) == len(keys32)
+        assert set(out32.tolist()) == set(range(len(keys32)))
+        assert pilot32.index(0) == out32[0]
+
+    from perfecthash.online.jit import build_jit_table
+
+    with build_jit_table([3, 7, 11, 19]) as list_jit_table:
+        assert tuple(list_jit_table.keys) == (3, 7, 11, 19)
+        assert list_jit_table.key_count == 4
+    with build_jit_table(memoryview(array("I", [3, 7, 11, 19]))) as buf_jit_table:
+        assert tuple(buf_jit_table.keys) == ()
+        assert buf_jit_table.key_count == 4
+
+    # Full-width non-downsized 64-bit keys spanning all 64 bits + literal 0 + UINT64_MAX
+    keys64 = [0, 0xFFFFFFFFFFFFFFFF] + [
+        ((i * 0x9E3779B97F4A7C15) ^ (i >> 17) ^ 0xBF58476D1CE4E5B9)
+        & 0xFFFFFFFFFFFFFFFF
+        for i in range(1, 2047)
+    ]
+    with build_table(
+        keys64,
+        algorithm=TableAlgorithm.PilotMphf,
+        key_size_bytes=8,
+        prefetch=True,
+    ) as pilot64:
+        indexes64 = pilot64.index_many(keys64)
+        assert set(indexes64) == set(range(len(keys64)))
+        assert pilot64.index(0) == indexes64[0]
+        assert pilot64.index(0xFFFFFFFFFFFFFFFF) == indexes64[1]
+
+    # Also test CHM01 with prefetch=True
+    with build_table(
+        [0, 7, 19, 42, 99, 1025, 65535] + [100000 + i for i in range(128)],
+        hash_function=GoodHashFunction.Mulshrolate4RX,
+        fast_range=True,
+        preserve_order=True,
+        prefetch=True,
+    ) as chm_pref:
+        assert chm_pref.prefetch is True
+        assert chm_pref.index(0) == 0

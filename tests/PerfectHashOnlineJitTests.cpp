@@ -971,6 +971,7 @@ TEST(PerfectHashOnlineJitTests, Downsized64Bmi2BatchChunkBoundariesParity) {
     EXPECT_EQ(out[len], 0xCAFEBABEu);
   }
 }
+#endif // defined(PH_HAS_RAWDOG_JIT)
 
 TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeZeroKeyAllGoodHashes32And64) {
   ScopedEnvVar concurrency_cap("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "4");
@@ -1114,6 +1115,7 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeZeroKeyAllGoodHashes32And64
   }
 }
 
+#if defined(PH_HAS_RAWDOG_JIT)
 TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeBoundarySizesAndMemoryCliffEliminated) {
   ScopedEnvVar concurrency_cap("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "8");
 
@@ -1445,7 +1447,441 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeRawDogAllWidthsAndIsasExact
     }
   }
 }
-#endif
+#endif // defined(PH_HAS_RAWDOG_JIT)
+
+TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKeyAndSpaceBudget) {
+  ScopedEnvVar concurrency_cap("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "8");
+
+  auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+      nullptr, &PhOnlineJitClose);
+  PH_ONLINE_JIT_CONTEXT *raw_context = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_context), 0);
+  context.reset(raw_context);
+
+  // Reject preserve_order=True on compact pilot MPHF.
+  {
+    std::vector<uint32_t> small_keys = {0u, 1u, 2u, 3u, 4u};
+    PH_ONLINE_JIT_TABLE *rejected = nullptr;
+    EXPECT_EQ(PhOnlineJitCreateTable32Ex(
+                  context.get(),
+                  PhOnlineJitHashMulshrolate3RX,
+                  small_keys.data(),
+                  small_keys.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                      PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                  &rejected),
+              E_INVALIDARG);
+    EXPECT_EQ(rejected, nullptr);
+
+    // Reject duplicate 32-bit keys.
+    std::vector<uint32_t> dup32 = {0u, 42u, 99u, 42u, 123u};
+    EXPECT_LT(PhOnlineJitCreateTable32Ex(context.get(),
+                                         PhOnlineJitHashMulshrolate3RX,
+                                         dup32.data(),
+                                         dup32.size(),
+                                         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                         &rejected),
+              0);
+    EXPECT_EQ(rejected, nullptr);
+
+    // Reject 70 identical 32-bit keys (> PH_PILOT_MAX_BUCKET_KEYS = 64) with
+    // PH_E_DUPLICATE_KEYS_DETECTED rather than generic E_FAIL.
+    std::vector<uint32_t> dup70(70, 0x12345678u);
+    EXPECT_EQ(PhOnlineJitCreateTable32Ex(context.get(),
+                                         PhOnlineJitHashMulshrolate3RX,
+                                         dup70.data(),
+                                         dup70.size(),
+                                         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                         &rejected),
+              PH_E_DUPLICATE_KEYS_DETECTED);
+    EXPECT_EQ(rejected, nullptr);
+
+    // Reject duplicate 64-bit keys.
+    std::vector<uint64_t> dup64 = {0ULL, Mix64(1), Mix64(2), Mix64(1), 0xFFFFFFFFFFFFFFFFULL};
+    EXPECT_LT(PhOnlineJitCreateTable64Ex(context.get(),
+                                         PhOnlineJitHashMulshrolate3RX,
+                                         dup64.data(),
+                                         dup64.size(),
+                                         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                         &rejected),
+              0);
+    EXPECT_EQ(rejected, nullptr);
+  }
+
+  // Test 32-bit compact Pilot-MPHF across boundary sizes up to 1,000,000 keys
+  // (including literal 0 and 0xFFFFFFFF, plus multi-shard parallel solve at 1M).
+  std::vector<uint32_t> master32;
+  master32.reserve(1000000);
+  master32.push_back(0u);
+  master32.push_back(0xFFFFFFFFu);
+  for (uint32_t i = 1; master32.size() < 1000000; ++i) {
+    uint32_t k = (i * 2654435761u) ^ 0x9E3779B9u;
+    if (k != 0u && k != 0xFFFFFFFFu) {
+      master32.push_back(k);
+    }
+  }
+
+  for (size_t n : {size_t{1}, size_t{2}, size_t{3}, size_t{31}, size_t{32},
+                   size_t{33}, size_t{64}, size_t{1000}, size_t{32769},
+                   size_t{100000}, size_t{1000000}}) {
+    PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable32Ex(context.get(),
+                                         PhOnlineJitHashMulshrolate3RX,
+                                         master32.data(),
+                                         n,
+                                         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                         &raw_table),
+              0)
+        << "n=" << n;
+    auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+        raw_table, &PhOnlineJitReleaseTable);
+
+    // 64-bit lookup on 32-bit table must return PH_E_NOT_IMPLEMENTED.
+    uint32_t dummy = 0;
+    EXPECT_EQ(PhOnlineJitIndex64(table.get(), 0ULL, &dummy), PH_E_NOT_IMPLEMENTED);
+
+    ASSERT_GE(PhOnlineJitCompileTableEx(context.get(),
+                                        table.get(),
+                                        PhOnlineJitBackendAuto,
+                                        16u,
+                                        PhOnlineJitMaxIsaAuto,
+                                        0u,
+                                        nullptr,
+                                        nullptr),
+              0);
+
+    PH_ONLINE_JIT_TABLE_METRICS metrics = {};
+    metrics.SizeOfStruct = sizeof(metrics);
+    ASSERT_GE(PhOnlineJitGetTableMetrics(table.get(), &metrics), 0);
+    EXPECT_EQ(metrics.AlgorithmId, PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF);
+    EXPECT_EQ(metrics.NumberOfKeys, n);
+    if (n >= 100000) {
+      const double bpk =
+          (static_cast<double>(metrics.TableDataSizeInBytes) * 8.0) /
+          static_cast<double>(n);
+      EXPECT_GE(bpk, 2.50) << "n=" << n;
+      EXPECT_LE(bpk, 2.70) << "n=" << n;
+    }
+
+    std::vector<uint32_t> batch_out(n, 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex32Batch(table.get(),
+                                      master32.data(),
+                                      n,
+                                      batch_out.data()),
+              0);
+
+    std::vector<uint32_t> prefetch_out(n, 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex32BatchPrefetch(table.get(),
+                                              master32.data(),
+                                              n,
+                                              prefetch_out.data()),
+              0);
+    EXPECT_EQ(batch_out, prefetch_out) << "n=" << n;
+
+    std::vector<uint8_t> seen(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+      ASSERT_LT(batch_out[i], static_cast<uint32_t>(n)) << "n=" << n << " i=" << i;
+      EXPECT_EQ(seen[batch_out[i]], 0u) << "collision at n=" << n << " idx=" << batch_out[i];
+      seen[batch_out[i]] = 1u;
+    }
+
+    if (n == 1000 || n == 1000000) {
+      const size_t stride = (n == 1000000) ? 997u : 1u;
+      for (size_t i = 0; i < n; i += stride) {
+        uint32_t single = 0xFFFFFFFFu;
+        ASSERT_GE(PhOnlineJitIndex32(table.get(), master32[i], &single), 0);
+        EXPECT_EQ(single, batch_out[i]);
+      }
+      uint32_t out16[16];
+      ASSERT_GE(PhOnlineJitIndex32x16(table.get(), master32.data(), out16), 0);
+      for (size_t lane = 0; lane < 16; ++lane) {
+        EXPECT_EQ(out16[lane], batch_out[lane]);
+      }
+    }
+  }
+
+  // Full-width NON-DOWNSIZED 64-bit keys (including 0ULL and UINT64_MAX) up to 300,000 keys
+  // (exercising multi-shard parallel 64-bit PilotMphf + prefetched 64-bit lookup!).
+  std::vector<uint64_t> master64;
+  master64.reserve(300000);
+  master64.push_back(0ULL);
+  master64.push_back(0xFFFFFFFFFFFFFFFFULL);
+  for (uint64_t i = 1; master64.size() < 300000; ++i) {
+    uint64_t k = Mix64(i);
+    if (k != 0ULL && k != 0xFFFFFFFFFFFFFFFFULL) {
+      master64.push_back(k);
+    }
+  }
+
+  for (size_t n : {size_t{1}, size_t{65}, size_t{4096}, size_t{300000}}) {
+    PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable64Ex(context.get(),
+                                         PhOnlineJitHashMulshrolate3RX,
+                                         master64.data(),
+                                         n,
+                                         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                         &raw_table),
+              0)
+        << "n64=" << n;
+    auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+        raw_table, &PhOnlineJitReleaseTable);
+
+    uint32_t dummy = 0;
+    EXPECT_EQ(PhOnlineJitIndex32(table.get(), 0u, &dummy), PH_E_NOT_IMPLEMENTED);
+
+    if (n >= 300000) {
+      PH_ONLINE_JIT_TABLE_METRICS m64 = {};
+      m64.SizeOfStruct = sizeof(m64);
+      ASSERT_GE(PhOnlineJitGetTableMetrics(table.get(), &m64), 0);
+      const double bpk64 =
+          (static_cast<double>(m64.TableDataSizeInBytes) * 8.0) /
+          static_cast<double>(n);
+      EXPECT_GE(bpk64, 2.55);
+      EXPECT_LE(bpk64, 2.68);
+    }
+
+    std::vector<uint32_t> batch_out(n, 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex64Batch(table.get(),
+                                      master64.data(),
+                                      n,
+                                      batch_out.data()),
+              0);
+    std::vector<uint32_t> pref_out(n, 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex64BatchPrefetch(table.get(),
+                                              master64.data(),
+                                              n,
+                                              pref_out.data()),
+              0);
+    EXPECT_EQ(batch_out, pref_out);
+
+    std::vector<uint8_t> seen(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+      ASSERT_LT(batch_out[i], static_cast<uint32_t>(n));
+      EXPECT_EQ(seen[batch_out[i]], 0u);
+      seen[batch_out[i]] = 1u;
+    }
+
+    if (n == 65) {
+      for (size_t i = 0; i < n; ++i) {
+        uint32_t single = 0xFFFFFFFFu;
+        ASSERT_GE(PhOnlineJitIndex64(table.get(), master64[i], &single), 0);
+        EXPECT_EQ(single, batch_out[i]);
+      }
+    }
+  }
+
+  // Multi-shard parallel duplicate-key rejection (300,000 keys across multiple worker threads).
+  {
+    std::vector<uint64_t> dup_multi(master64.begin(), master64.begin() + 300000);
+    dup_multi[299999] = dup_multi[12345];
+    PH_ONLINE_JIT_TABLE *rejected_multi = nullptr;
+    EXPECT_LT(PhOnlineJitCreateTable64Ex(context.get(),
+                                         PhOnlineJitHashMulshrolate3RX,
+                                         dup_multi.data(),
+                                         dup_multi.size(),
+                                         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                         &rejected_multi),
+              0);
+    EXPECT_EQ(rejected_multi, nullptr);
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, PrefetchedStreamingBatchChm01ExactParityAllModesAndGoodHashes) {
+  ScopedEnvVar concurrency_cap("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "4");
+
+  auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+      nullptr, &PhOnlineJitClose);
+  PH_ONLINE_JIT_CONTEXT *raw_context = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_context), 0);
+  context.reset(raw_context);
+
+  std::vector<uint32_t> keys;
+  keys.reserve(257);
+  for (uint32_t i = 1; keys.size() < 257; ++i) {
+    uint32_t k = (i * 2654435761u) ^ 0xC3A5C85Cu;
+    if (k != 0u && k != 0xFFFFFFFFu) {
+      keys.push_back(k);
+    }
+  }
+
+  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[6] = {
+      PhOnlineJitHashMultiplyShiftR,
+      PhOnlineJitHashMultiplyShiftRX,
+      PhOnlineJitHashMulshrolate1RX,
+      PhOnlineJitHashMulshrolate2RX,
+      PhOnlineJitHashMulshrolate3RX,
+      PhOnlineJitHashMulshrolate4RX,
+  };
+
+  for (auto hash_fn : kHashes) {
+    for (uint32_t mode_flag : {0u,
+                               static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
+                               static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)}) {
+      for (bool no_a16 : {false, true}) {
+        uint32_t create_flags =
+            PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS | mode_flag |
+            (no_a16 ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
+        PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+        ASSERT_GE(PhOnlineJitCreateTable32Ex(context.get(),
+                                             hash_fn,
+                                             keys.data(),
+                                             keys.size(),
+                                             create_flags,
+                                             &raw_table),
+                  0);
+        auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+            raw_table, &PhOnlineJitReleaseTable);
+
+        std::vector<uint32_t> expected(keys.size(), 0xFFFFFFFFu);
+        for (size_t i = 0; i < keys.size(); ++i) {
+          ASSERT_GE(PhOnlineJitIndex32(table.get(), keys[i], &expected[i]), 0);
+        }
+
+        // Test explicit PhOnlineJitIndex32BatchPrefetch across ring-buffer boundary lengths.
+        for (size_t len : {size_t{0}, size_t{1}, size_t{31}, size_t{32}, size_t{33},
+                           size_t{63}, size_t{64}, size_t{65}, size_t{257}}) {
+          std::vector<uint32_t> out(len + 1, 0xBEEFCAFEu);
+          ASSERT_GE(PhOnlineJitIndex32BatchPrefetch(
+                        table.get(),
+                        len > 0 ? keys.data() : nullptr,
+                        len,
+                        len > 0 ? out.data() : nullptr),
+                    0);
+          for (size_t i = 0; i < len; ++i) {
+            EXPECT_EQ(out[i], expected[i])
+                << "hash=" << static_cast<int>(hash_fn) << " mode=" << mode_flag
+                << " no_a16=" << no_a16 << " len=" << len << " i=" << i;
+          }
+          EXPECT_EQ(out[len], 0xBEEFCAFEu);
+        }
+
+        // Also test compile-flag PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH via PhOnlineJitIndex32Batch.
+        const int32_t pref_compile_hr = PhOnlineJitCompileTableEx(
+            context.get(),
+            table.get(),
+            PhOnlineJitBackendAuto,
+            16u,
+            PhOnlineJitMaxIsaAuto,
+            PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+            nullptr,
+            nullptr);
+        EXPECT_TRUE(pref_compile_hr >= 0 ||
+                    pref_compile_hr == PH_E_NOT_IMPLEMENTED ||
+                    pref_compile_hr == PH_E_LLVM_BACKEND_NOT_FOUND);
+        std::vector<uint32_t> batch_out(keys.size(), 0xFFFFFFFFu);
+        ASSERT_GE(PhOnlineJitIndex32Batch(table.get(),
+                                          keys.data(),
+                                          keys.size(),
+                                          batch_out.data()),
+                  0);
+        EXPECT_EQ(batch_out, expected);
+      }
+    }
+  }
+
+  // Also test 64-bit downsized PhOnlineJitIndex64BatchPrefetch across chunk boundaries.
+  auto keys64 = MakeDownsized64Keys(305);
+  PH_ONLINE_JIT_TABLE *raw_t64 = nullptr;
+  ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                context.get(),
+                PhOnlineJitHashMulshrolate4RX,
+                keys64.data(),
+                keys64.size(),
+                PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
+                    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                &raw_t64),
+            0);
+  auto t64 = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+      raw_t64, &PhOnlineJitReleaseTable);
+  std::vector<uint32_t> out64(keys64.size(), 0xFFFFFFFFu);
+  ASSERT_GE(PhOnlineJitIndex64BatchPrefetch(t64.get(),
+                                            keys64.data(),
+                                            keys64.size(),
+                                            out64.data()),
+            0);
+  for (size_t i = 0; i < keys64.size(); ++i) {
+    EXPECT_EQ(out64[i], static_cast<uint32_t>(i));
+  }
+
+  // Regression test for non-curated legacy hash (MultiplyShiftLR) compiled with
+  // PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH on both 32-bit and downsized 64-bit:
+  // must gracefully fall back without recursion and match expected indices.
+  {
+    PH_ONLINE_JIT_TABLE *raw_lr32 = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                  context.get(),
+                  PhOnlineJitHashMultiplyShiftLR,
+                  keys.data(),
+                  keys.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                  &raw_lr32),
+              0);
+    auto lr32 = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+        raw_lr32, &PhOnlineJitReleaseTable);
+    int32_t compile32_hr = PhOnlineJitCompileTableEx(
+        context.get(),
+        lr32.get(),
+        PhOnlineJitBackendAuto,
+        4u,
+        PhOnlineJitMaxIsaAuto,
+        PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+        nullptr,
+        nullptr);
+    EXPECT_TRUE(compile32_hr >= 0 ||
+                compile32_hr == PH_E_LLVM_BACKEND_NOT_FOUND ||
+                compile32_hr == PH_E_NOT_IMPLEMENTED);
+
+    std::vector<uint32_t> lr32_batch(keys.size(), 0xFFFFFFFFu);
+    std::vector<uint32_t> lr32_pref(keys.size(), 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex32Batch(
+                  lr32.get(), keys.data(), keys.size(), lr32_batch.data()),
+              0);
+    ASSERT_GE(PhOnlineJitIndex32BatchPrefetch(
+                  lr32.get(), keys.data(), keys.size(), lr32_pref.data()),
+              0);
+    for (size_t i = 0; i < keys.size(); ++i) {
+      EXPECT_EQ(lr32_batch[i], static_cast<uint32_t>(i));
+      EXPECT_EQ(lr32_pref[i], static_cast<uint32_t>(i));
+    }
+
+    PH_ONLINE_JIT_TABLE *raw_lr64 = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                  context.get(),
+                  PhOnlineJitHashMultiplyShiftLR,
+                  keys64.data(),
+                  keys64.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                  &raw_lr64),
+              0);
+    auto lr64 = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+        raw_lr64, &PhOnlineJitReleaseTable);
+    int32_t compile64_hr = PhOnlineJitCompileTableEx(
+        context.get(),
+        lr64.get(),
+        PhOnlineJitBackendAuto,
+        4u,
+        PhOnlineJitMaxIsaAuto,
+        PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+        nullptr,
+        nullptr);
+    EXPECT_TRUE(compile64_hr >= 0 ||
+                compile64_hr == PH_E_LLVM_BACKEND_NOT_FOUND ||
+                compile64_hr == PH_E_NOT_IMPLEMENTED);
+
+    std::vector<uint32_t> lr_batch(keys64.size(), 0xFFFFFFFFu);
+    std::vector<uint32_t> lr_pref(keys64.size(), 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex64Batch(
+                  lr64.get(), keys64.data(), keys64.size(), lr_batch.data()),
+              0);
+    ASSERT_GE(PhOnlineJitIndex64BatchPrefetch(
+                  lr64.get(), keys64.data(), keys64.size(), lr_pref.data()),
+              0);
+    for (size_t i = 0; i < keys64.size(); ++i) {
+      EXPECT_EQ(lr_batch[i], static_cast<uint32_t>(i));
+      EXPECT_EQ(lr_pref[i], static_cast<uint32_t>(i));
+    }
+  }
+}
 
 TEST(PerfectHashOnlineJitTests,
      BipartiteAndFastRangeDefaultAutoResizeAnd1MKeysBijection) {
@@ -1459,6 +1895,11 @@ TEST(PerfectHashOnlineJitTests,
       PhOnlineJitSetDeterministicRngSeed(ctx.get(), 0x2021050819811025ULL, 1u),
       0);
 
+  // 1. Real-world clustered HologramWorld-31016 keyset under FastRange with
+  // default flags (no explicit attempts/resize parameters): deterministic 1T
+  // RNG seed guarantees reproducible verification that the 4096-attempt
+  // auto-resize threshold fires cleanly and preserves 16-bit Assigned16 output
+  // + exact [0, n) bijection.
 #ifdef PERFECTHASH_TEST_ROOT_DIR
   {
     const std::string holo_path =
@@ -1510,6 +1951,10 @@ TEST(PerfectHashOnlineJitTests,
   ASSERT_GE(PhOnlineJitSetDeterministicRngSeed(ctx.get(), 0ULL, 0u), 0);
   ASSERT_GE(PhOnlineJitSetMaxConcurrency(ctx.get(), 16u), 0);
 
+  // 2. 1,000,000 uniform 32-bit keys (including literal key 0, spanning all
+  // 32 bits up to > 0x80000000u) under default Bipartite and FastRange modes:
+  // verifies forced-odd multiplicative seed normalization prevents top-bit
+  // collisions and produces an exact [0, 1000000) bijection.
   {
     constexpr size_t kOneMillion = 1000000;
     auto permute32 = [](uint32_t x) -> uint32_t {
@@ -1557,4 +2002,87 @@ TEST(PerfectHashOnlineJitTests,
       }
     }
   }
+}
+
+TEST(PerfectHashOnlineJitTests,
+     PilotEffectiveVectorWidthAndExplicitLlvmStrictWidth) {
+  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_ctx), 0);
+  auto ctx =
+      std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+          raw_ctx, &PhOnlineJitClose);
+
+  std::vector<uint32_t> keys = {1, 3, 5, 7, 11, 13, 17, 19};
+  PH_ONLINE_JIT_TABLE *raw_pilot = nullptr;
+  ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                ctx.get(),
+                PhOnlineJitHashMultiplyShiftR,
+                keys.data(),
+                keys.size(),
+                PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                &raw_pilot),
+            0);
+  auto pilot =
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+          raw_pilot, &PhOnlineJitReleaseTable);
+
+  PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
+  uint32_t eff_width = 0;
+  ASSERT_GE(PhOnlineJitCompileTableEx(ctx.get(),
+                                      pilot.get(),
+                                      PhOnlineJitBackendAuto,
+                                      0,
+                                      PhOnlineJitMaxIsaAuto,
+                                      0,
+                                      &eff_backend,
+                                      &eff_width),
+            0);
+  EXPECT_EQ(eff_backend, PhOnlineJitBackendRawDogJit);
+  EXPECT_EQ(eff_width, 16u);
+
+  PH_ONLINE_JIT_TABLE *raw_chm = nullptr;
+  ASSERT_GE(PhOnlineJitCreateTable32(ctx.get(),
+                                     PhOnlineJitHashMultiplyShiftR,
+                                     keys.data(),
+                                     keys.size(),
+                                     &raw_chm),
+            0);
+  auto chm =
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+          raw_chm, &PhOnlineJitReleaseTable);
+
+  // Explicit LLVM backend with invalid width (3) must return E_INVALIDARG
+  // directly rather than silently falling back across widths, and must not
+  // mutate Table->UsePrefetchBatch on failure.
+  eff_backend = PhOnlineJitBackendAuto;
+  eff_width = 99u;
+  EXPECT_EQ(chm->UsePrefetchBatch, FALSE);
+  const int32_t bad_llvm_hr = PhOnlineJitCompileTableEx(
+      ctx.get(),
+      chm.get(),
+      PhOnlineJitBackendLlvmJit,
+      3,
+      PhOnlineJitMaxIsaAuto,
+      PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+      &eff_backend,
+      &eff_width);
+  EXPECT_LT(bad_llvm_hr, 0);
+  EXPECT_EQ(chm->UsePrefetchBatch, FALSE);
+
+  // Explicit LLVM backend with strict width 16 under AVX must return
+  // PH_E_NOT_IMPLEMENTED (or PH_E_LLVM_BACKEND_NOT_FOUND if absent) rather
+  // than silently stepping down to a narrower width.
+  eff_backend = PhOnlineJitBackendAuto;
+  eff_width = 0u;
+  const int32_t llvm16_hr = PhOnlineJitCompileTableEx(
+      ctx.get(),
+      chm.get(),
+      PhOnlineJitBackendLlvmJit,
+      16,
+      PhOnlineJitMaxIsaAvx,
+      PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+      &eff_backend,
+      &eff_width);
+  EXPECT_LT(llvm16_hr, 0);
 }

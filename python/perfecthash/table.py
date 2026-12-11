@@ -23,6 +23,31 @@ class TableBackend(StrEnum):
     LlvmJit = "llvm_jit"
 
 
+class TableAlgorithm(StrEnum):
+    Chm01 = "chm01"
+    PilotMphf = "pilot_mphf"
+
+
+_ALGORITHM_ALIASES: dict[str, TableAlgorithm] = {
+    "chm01": TableAlgorithm.Chm01,
+    "chm": TableAlgorithm.Chm01,
+    "pilot_mphf": TableAlgorithm.PilotMphf,
+    "pilot-mphf": TableAlgorithm.PilotMphf,
+    "pilotmphf": TableAlgorithm.PilotMphf,
+    "pilot": TableAlgorithm.PilotMphf,
+    "ptrhash": TableAlgorithm.PilotMphf,
+}
+
+
+def normalize_table_algorithm(value: TableAlgorithm | str) -> TableAlgorithm:
+    if isinstance(value, TableAlgorithm):
+        return value
+    alias = _ALGORITHM_ALIASES.get(value.strip().lower())
+    if alias is not None:
+        return alias
+    return TableAlgorithm(value)
+
+
 _BACKEND_TO_NATIVE: dict[TableBackend, int] = {
     TableBackend.Auto: PH_ONLINE_JIT_BACKEND_AUTO,
     TableBackend.RawdogJit: PH_ONLINE_JIT_BACKEND_RAWDOG_JIT,
@@ -39,12 +64,14 @@ _NATIVE_TO_BACKEND: dict[int, TableBackend] = {
 class BuildTableOptions(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    algorithm: TableAlgorithm = TableAlgorithm.Chm01
     hash_function: GoodHashFunction = GoodHashFunction.MultiplyShiftR
     backend: TableBackend = TableBackend.Auto
     preserve_order: bool = False
     keys_are_sorted: bool = False
     bipartite: bool = False
     fast_range: bool = False
+    prefetch: bool = False
     vector_width: int = 16
     key_size_bytes: Literal[4, 8] = 4
     library_path: Path | None = None
@@ -56,6 +83,12 @@ class _TableImpl(Protocol):
 
     @property
     def key_count(self) -> int: ...
+
+    @property
+    def table_size_bytes(self) -> int: ...
+
+    @property
+    def bits_per_key(self) -> float: ...
 
     @property
     def library_path(self) -> Path: ...
@@ -84,22 +117,34 @@ class Table:
         self,
         impl: _TableImpl,
         *,
+        algorithm: TableAlgorithm = TableAlgorithm.Chm01,
         backend: TableBackend,
         bipartite: bool = False,
         fast_range: bool = False,
+        prefetch: bool = False,
     ) -> None:
         self._impl = impl
+        self.algorithm = algorithm
         self.backend = backend
         self.hash_function = impl.hash_function
         self.library_path = impl.library_path
         self.preserve_order = impl.preserve_order
         self.bipartite = bipartite or fast_range
         self.fast_range = fast_range
+        self.prefetch = prefetch
         self.vector_width = impl.effective_vector_width
 
     @property
     def key_count(self) -> int:
         return self._impl.key_count
+
+    @property
+    def table_size_bytes(self) -> int:
+        return self._impl.table_size_bytes
+
+    @property
+    def bits_per_key(self) -> float:
+        return self._impl.bits_per_key
 
     def close(self) -> None:
         self._impl.close()
@@ -131,16 +176,19 @@ class Table:
 def build_table(
     keys: Sequence[int] | Iterable[int] | Buffer,
     *,
+    algorithm: TableAlgorithm | str = TableAlgorithm.Chm01,
     hash_function: GoodHashFunction | str = GoodHashFunction.MultiplyShiftR,
     backend: TableBackend | str = TableBackend.Auto,
     preserve_order: bool = False,
     keys_are_sorted: bool = False,
     bipartite: bool = False,
     fast_range: bool = False,
+    prefetch: bool = False,
     vector_width: int = 16,
     key_size_bytes: Literal[4, 8] = 4,
     library_path: str | Path | None = None,
 ) -> Table:
+    normalized_algorithm = normalize_table_algorithm(algorithm)
     normalized_hash_function = (
         hash_function
         if isinstance(hash_function, GoodHashFunction)
@@ -155,13 +203,26 @@ def build_table(
         else Path(library_path)
     )
 
+    is_pilot = normalized_algorithm == TableAlgorithm.PilotMphf
+    if is_pilot and preserve_order:
+        raise ValueError(
+            "Compact PilotMphf algorithm is non-order-preserving; "
+            "set preserve_order=False."
+        )
+    if is_pilot and (bipartite or fast_range):
+        raise ValueError(
+            "bipartite and fast_range flags only apply to the chm01 algorithm."
+        )
+
     options = BuildTableOptions(
+        algorithm=normalized_algorithm,
         hash_function=normalized_hash_function,
         backend=normalized_backend,
         preserve_order=preserve_order,
         keys_are_sorted=keys_are_sorted,
-        bipartite=bipartite or fast_range,
-        fast_range=fast_range,
+        bipartite=(bipartite or fast_range) if not is_pilot else False,
+        fast_range=fast_range if not is_pilot else False,
+        prefetch=prefetch,
         vector_width=vector_width,
         key_size_bytes=key_size_bytes,
         library_path=normalized_library_path,
@@ -180,6 +241,8 @@ def build_table(
         keys_are_sorted=options.keys_are_sorted,
         bipartite=options.bipartite,
         fast_range=options.fast_range,
+        compact_pilot=is_pilot,
+        prefetch=options.prefetch,
         key_size_bytes=options.key_size_bytes,
         library_path=options.library_path,
     )
@@ -191,7 +254,9 @@ def build_table(
     )
     return Table(
         impl,
+        algorithm=options.algorithm,
         backend=resolved_backend,
         bipartite=options.bipartite,
         fast_range=options.fast_range,
+        prefetch=options.prefetch,
     )

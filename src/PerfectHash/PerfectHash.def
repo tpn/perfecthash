@@ -35,6 +35,8 @@ EXPORTS
     PhOnlineJitIndex32x16
     PhOnlineJitIndex32Batch
     PhOnlineJitIndex64Batch
+    PhOnlineJitIndex32BatchPrefetch
+    PhOnlineJitIndex64BatchPrefetch
     PhOnlineJitReleaseTable
     PhOnlineRawdogOpen
     PhOnlineRawdogClose

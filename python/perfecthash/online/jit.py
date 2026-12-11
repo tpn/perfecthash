@@ -21,6 +21,10 @@ PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
 PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 = 1 << 3
 PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
 PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE = 1 << 5
+PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT = 1 << 6
+
+PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH = 1 << 0
+PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH = 1 << 1
 
 PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
 PH_E_LLVM_BACKEND_NOT_FOUND = 0xE004041C - (1 << 32)
@@ -69,6 +73,25 @@ class _PhOnlineJitTableInfo(ctypes.Structure):
         ("NumberOfKeys", ctypes.c_uint64),
         ("NumberOfTableElements", ctypes.c_uint64),
         ("DownsizeBitmap", ctypes.c_uint64),
+    ]
+
+
+class _PhOnlineJitTableMetrics(ctypes.Structure):
+    _fields_ = [
+        ("SizeOfStruct", ctypes.c_uint32),
+        ("AlgorithmId", ctypes.c_uint32),
+        ("HashFunctionId", ctypes.c_uint32),
+        ("MaskFunctionId", ctypes.c_uint32),
+        ("AssignedElementSizeInBytes", ctypes.c_uint32),
+        ("Flags", ctypes.c_uint32),
+        ("NumberOfKeys", ctypes.c_uint64),
+        ("NumberOfTableElements", ctypes.c_uint64),
+        ("TableDataSizeInBytes", ctypes.c_uint64),
+        ("NumberOfAttempts", ctypes.c_uint64),
+        ("NumberOfFailedAttempts", ctypes.c_uint64),
+        ("NumberOfSolutionsFound", ctypes.c_uint64),
+        ("NumberOfTableResizeEvents", ctypes.c_uint64),
+        ("TotalNumberOfAttemptsWithSmallerTableSizes", ctypes.c_uint64),
     ]
 
 
@@ -225,6 +248,13 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
     ]
     library.PhOnlineJitGetTableInfo.restype = ctypes.c_int32
 
+    if hasattr(library, "PhOnlineJitGetTableMetrics"):
+        library.PhOnlineJitGetTableMetrics.argtypes = [
+            _TablePointer,
+            ctypes.POINTER(_PhOnlineJitTableMetrics),
+        ]
+        library.PhOnlineJitGetTableMetrics.restype = ctypes.c_int32
+
     library.PhOnlineJitIndex32.argtypes = [
         _TablePointer,
         ctypes.c_uint32,
@@ -256,6 +286,24 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
             ctypes.POINTER(ctypes.c_uint32),
         ]
         library.PhOnlineJitIndex64Batch.restype = ctypes.c_int32
+
+    if hasattr(library, "PhOnlineJitIndex32BatchPrefetch"):
+        library.PhOnlineJitIndex32BatchPrefetch.argtypes = [
+            _TablePointer,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        library.PhOnlineJitIndex32BatchPrefetch.restype = ctypes.c_int32
+
+    if hasattr(library, "PhOnlineJitIndex64BatchPrefetch"):
+        library.PhOnlineJitIndex64BatchPrefetch.argtypes = [
+            _TablePointer,
+            ctypes.POINTER(ctypes.c_uint64),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        library.PhOnlineJitIndex64BatchPrefetch.restype = ctypes.c_int32
 
     library.PhOnlineJitReleaseTable.argtypes = [_TablePointer]
     library.PhOnlineJitReleaseTable.restype = None
@@ -437,7 +485,36 @@ class OnlineJitTable:
 
     @property
     def keys(self) -> Sequence[int]:
+        """Captured input keys tuple for iterable inputs, or ``()`` for 1D buffers.
+
+        The zero-copy 1D buffer fast path avoids materializing a Python tuple of
+        integers; callers should use :attr:`key_count` for table cardinality.
+        """
         return self._keys_snapshot if self._keys_snapshot is not None else ()
+
+    @property
+    def table_size_bytes(self) -> int:
+        self._ensure_open()
+        if hasattr(self._library, "PhOnlineJitGetTableMetrics"):
+            metrics = _PhOnlineJitTableMetrics()
+            metrics.SizeOfStruct = ctypes.sizeof(_PhOnlineJitTableMetrics)
+            result = self._library.PhOnlineJitGetTableMetrics(
+                self._table,
+                ctypes.byref(metrics),
+            )
+            _check_hresult("PhOnlineJitGetTableMetrics", result)
+            return int(metrics.TableDataSizeInBytes)
+        info = _PhOnlineJitTableInfo()
+        result = self._library.PhOnlineJitGetTableInfo(
+            self._table,
+            ctypes.byref(info),
+        )
+        _check_hresult("PhOnlineJitGetTableInfo", result)
+        return int(info.NumberOfTableElements * info.AssignedElementSizeInBytes)
+
+    @property
+    def bits_per_key(self) -> float:
+        return (self.table_size_bytes * 8.0) / float(self._key_count)
 
     def _ensure_open(self) -> None:
         if self._closed or not self._table:
@@ -598,12 +675,23 @@ def build_jit_table(
     keys_are_sorted: bool = False,
     bipartite: bool = False,
     fast_range: bool = False,
+    compact_pilot: bool = False,
+    prefetch: bool = False,
     key_size_bytes: Literal[4, 8] = 4,
     compile_jit: bool = True,
     library_path: str | Path | None = None,
 ) -> OnlineJitTable:
     if preserve_order and keys_are_sorted:
         raise ValueError("preserve_order and keys_are_sorted are mutually exclusive")
+    if compact_pilot and preserve_order:
+        raise ValueError(
+            "Compact PilotMphf algorithm is non-order-preserving; "
+            "set preserve_order=False"
+        )
+    if compact_pilot and (bipartite or fast_range):
+        raise ValueError(
+            "bipartite and fast_range flags only apply to the chm01 algorithm"
+        )
     if key_size_bytes not in (4, 8):
         raise ValueError(f"key_size_bytes must be 4 or 8, got {key_size_bytes}")
     if vector_width not in (0, 1, 2, 4, 8, 16):
@@ -634,13 +722,17 @@ def build_jit_table(
     else:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS
 
-    if fast_range:
+    if compact_pilot:
+        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
+    elif fast_range:
         create_flags |= (
             PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
             | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
         )
     elif bipartite:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
+
+    compile_flags = PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH if prefetch else 0
 
     context = _ContextPointer()
     result = library.PhOnlineJitOpen(ctypes.byref(context))
@@ -664,7 +756,7 @@ def build_jit_table(
                 )
                 _check_hresult("PhOnlineJitCreateTable32Ex", result)
             else:
-                if preserve_order or bipartite or fast_range:
+                if preserve_order or bipartite or fast_range or compact_pilot:
                     raise NotImplementedError(
                         "Loaded PerfectHash library does not support "
                         "extended create flags"
@@ -690,7 +782,7 @@ def build_jit_table(
                 )
                 _check_hresult("PhOnlineJitCreateTable64Ex", result)
             else:
-                if preserve_order or bipartite or fast_range:
+                if preserve_order or bipartite or fast_range or compact_pilot:
                     raise NotImplementedError(
                         "Loaded PerfectHash library does not support "
                         "extended create flags"
@@ -711,7 +803,7 @@ def build_jit_table(
                 ctypes.c_int32(backend_id),
                 ctypes.c_uint32(vector_width),
                 ctypes.c_int32(PH_ONLINE_JIT_MAX_ISA_AUTO),
-                ctypes.c_uint32(0),
+                ctypes.c_uint32(compile_flags),
                 ctypes.byref(effective_backend),
                 ctypes.byref(effective_vector_width),
             )

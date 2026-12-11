@@ -14,11 +14,27 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include "Chm01.h"
+#include "PilotMphf.h"
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PerfectHashOnlineJitPrivate.h"
 
 #include <stdint.h>
 #include <stdlib.h>
+
+#if defined(__GNUC__) || defined(__clang__)
+#define PH_JIT_PREFETCH_L1(Addr) __builtin_prefetch((const void *)(Addr), 0, 3)
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#pragma warning(push)
+#pragma warning(disable: 4255 4514 4668 4820 28251)
+#include <xmmintrin.h>
+#pragma warning(pop)
+#define PH_JIT_PREFETCH_L1(Addr) _mm_prefetch((const char *)(Addr), _MM_HINT_T0)
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+#define PH_JIT_PREFETCH_L1(Addr) __prefetch((const void *)(Addr))
+#else
+#define PH_JIT_PREFETCH_L1(Addr) ((void)(Addr))
+#endif
 
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 
@@ -74,7 +90,8 @@ PhDownsizeChunk64Bmi2(
     PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |   \
     PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |     \
     PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |         \
-    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE           \
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |         \
+    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT       \
 )
 
 static
@@ -1187,6 +1204,49 @@ PhOnlineJitCreateTable32Ex(
         return Result;
     }
 
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0) {
+        PPH_PILOT_MPHF_TABLE PilotTable = NULL;
+        uint32_t OrderFlags;
+
+        if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0) {
+            return E_INVALIDARG;
+        }
+        if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER) != 0) {
+            return E_INVALIDARG;
+        }
+        if ((Flags & (PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
+                      PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
+                      PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)) != 0) {
+            return E_INVALIDARG;
+        }
+        OrderFlags = Flags & (PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                              PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED);
+        if ((OrderFlags & (OrderFlags - 1u)) != 0) {
+            return E_INVALIDARG;
+        }
+
+        Result = PhPilotMphfCreate32(
+            Keys,
+            NumberOfKeys,
+            Context->MaxConcurrency,
+            Context->HasDeterministicRngSeed ? Context->DeterministicRngSeed : 0ULL,
+            &PilotTable
+        );
+        if (FAILED(Result)) {
+            return PhNormalizeOnlineJitResult(Result);
+        }
+
+        Wrapper = (PH_ONLINE_JIT_TABLE *)calloc(1, sizeof(*Wrapper));
+        if (!Wrapper) {
+            PhPilotMphfDestroy(PilotTable);
+            return E_OUTOFMEMORY;
+        }
+        Wrapper->PilotTable = PilotTable;
+        Wrapper->HashFunction = HashFunction;
+        *TablePointer = Wrapper;
+        return S_OK;
+    }
+
     Result = PhResolveOnlineJitCreateFlags(Flags,
                                            &KeysLoadFlags,
                                            &TableCreateFlags);
@@ -1247,6 +1307,7 @@ PhOnlineJitCreateTable32Ex(
     }
 
     Wrapper->Table = Table;
+    Wrapper->HashFunction = HashFunction;
     *TablePointer = Wrapper;
 
     return S_OK;
@@ -1304,6 +1365,49 @@ PhOnlineJitCreateTable64Ex(
     Result = PhMapOnlineJitHashFunction(HashFunction, &HashFunctionId);
     if (FAILED(Result)) {
         return Result;
+    }
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0) {
+        PPH_PILOT_MPHF_TABLE PilotTable = NULL;
+        uint32_t OrderFlags;
+
+        if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0) {
+            return E_INVALIDARG;
+        }
+        if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER) != 0) {
+            return E_INVALIDARG;
+        }
+        if ((Flags & (PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
+                      PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
+                      PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)) != 0) {
+            return E_INVALIDARG;
+        }
+        OrderFlags = Flags & (PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                              PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED);
+        if ((OrderFlags & (OrderFlags - 1u)) != 0) {
+            return E_INVALIDARG;
+        }
+
+        Result = PhPilotMphfCreate64(
+            Keys,
+            NumberOfKeys,
+            Context->MaxConcurrency,
+            Context->HasDeterministicRngSeed ? Context->DeterministicRngSeed : 0ULL,
+            &PilotTable
+        );
+        if (FAILED(Result)) {
+            return PhNormalizeOnlineJitResult(Result);
+        }
+
+        Wrapper = (PH_ONLINE_JIT_TABLE *)calloc(1, sizeof(*Wrapper));
+        if (!Wrapper) {
+            PhPilotMphfDestroy(PilotTable);
+            return E_OUTOFMEMORY;
+        }
+        Wrapper->PilotTable = PilotTable;
+        Wrapper->HashFunction = HashFunction;
+        *TablePointer = Wrapper;
+        return S_OK;
     }
 
     Result = PhResolveOnlineJitCreateFlags(Flags,
@@ -1372,6 +1476,7 @@ PhOnlineJitCreateTable64Ex(
     }
 
     Wrapper->Table = Table;
+    Wrapper->HashFunction = HashFunction;
     *TablePointer = Wrapper;
 
     return S_OK;
@@ -1426,11 +1531,12 @@ PhOnlineJitCompileTableEx(
     if (!ARGUMENT_PRESENT(Context) ||
         !ARGUMENT_PRESENT(Context->Online) ||
         !ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table)) {
+        (!ARGUMENT_PRESENT(Table->Table) && !ARGUMENT_PRESENT(Table->PilotTable))) {
         return E_INVALIDARG;
     }
 
-    if ((Flags & ~PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH) != 0) {
+    if ((Flags & ~(PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH |
+                   PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH)) != 0) {
         return E_INVALIDARG;
     }
 
@@ -1442,6 +1548,33 @@ PhOnlineJitCompileTableEx(
         Backend != PhOnlineJitBackendRawDogJit &&
         Backend != PhOnlineJitBackendLlvmJit) {
         return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        switch (VectorWidth) {
+            case 0:
+            case 1:
+            case 2:
+            case 4:
+            case 8:
+            case 16:
+                break;
+            default:
+                return E_INVALIDARG;
+        }
+        if (Backend == PhOnlineJitBackendLlvmJit) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        Table->UsePrefetchBatch =
+            ((Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0);
+        Table->CompiledVectorWidth = (VectorWidth == 0) ? 16u : VectorWidth;
+        if (ARGUMENT_PRESENT(EffectiveBackend)) {
+            *EffectiveBackend = PhOnlineJitBackendRawDogJit;
+        }
+        if (ARGUMENT_PRESENT(EffectiveVectorWidth)) {
+            *EffectiveVectorWidth = Table->CompiledVectorWidth;
+        }
+        return S_OK;
     }
 
     StrictVectorWidth = ((Flags & PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH) != 0);
@@ -1503,6 +1636,8 @@ PhOnlineJitCompileTableEx(
                                                CandidateWidths[Index],
                                                JitMaxIsa);
             if (SUCCEEDED(Result)) {
+                Table->UsePrefetchBatch =
+                    ((Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0);
                 Table->CompiledVectorWidth =
                     (CandidateWidths[Index] == 0) ? 1 : CandidateWidths[Index];
                 if (ARGUMENT_PRESENT(EffectiveBackend)) {
@@ -1729,8 +1864,31 @@ PhOnlineJitGetTableInfo(
     size_t Offset;
 
     if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table) ||
-        !ARGUMENT_PRESENT(TableInfo) ||
+        !ARGUMENT_PRESENT(TableInfo)) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        const PH_PILOT_MPHF_TABLE *Pilot = Table->PilotTable;
+        memset(TableInfo, 0, sizeof(*TableInfo));
+        TableInfo->KeySizeInBytes = Pilot->KeySizeInBytes;
+        TableInfo->OriginalKeySizeInBytes = Pilot->KeySizeInBytes;
+        TableInfo->AssignedElementSizeInBytes = sizeof(uint8_t);
+        TableInfo->HashFunctionId = (uint32_t)Table->HashFunction;
+        TableInfo->MaskFunctionId = 0u;
+        TableInfo->HashMask = Pilot->BucketsPerPart;
+        TableInfo->IndexMask = (Pilot->NumberOfKeys > 0)
+                                   ? (uint32_t)(Pilot->NumberOfKeys - 1ULL)
+                                   : 0u;
+        TableInfo->Seed1 = (uint32_t)Pilot->GlobalSeed;
+        TableInfo->Seed2 = (uint32_t)(Pilot->GlobalSeed >> 32);
+        TableInfo->NumberOfKeys = Pilot->NumberOfKeys;
+        TableInfo->NumberOfTableElements = Pilot->TotalBuckets;
+        TableInfo->DownsizeBitmap = 0ULL;
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Table->Table->TableInfoOnDisk)) {
         return E_INVALIDARG;
     }
@@ -1828,8 +1986,38 @@ PhOnlineJitGetTableMetrics(
     )
 {
     if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Metrics)) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        const PH_PILOT_MPHF_TABLE *Pilot = Table->PilotTable;
+        if (Metrics->SizeOfStruct != 0 &&
+            Metrics->SizeOfStruct < sizeof(*Metrics)) {
+            return E_INVALIDARG;
+        }
+        memset(Metrics, 0, sizeof(*Metrics));
+        Metrics->SizeOfStruct = sizeof(*Metrics);
+        Metrics->AlgorithmId = PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF;
+        Metrics->HashFunctionId = (uint32_t)Table->HashFunction;
+        Metrics->MaskFunctionId = 0u;
+        Metrics->AssignedElementSizeInBytes = sizeof(uint8_t);
+        Metrics->Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+        Metrics->NumberOfKeys = Pilot->NumberOfKeys;
+        Metrics->NumberOfTableElements = Pilot->TotalBuckets;
+        Metrics->TableDataSizeInBytes =
+            Pilot->TotalBuckets * (uint64_t)sizeof(uint8_t) +
+            (uint64_t)Pilot->RemapCount * (uint64_t)sizeof(uint32_t);
+        Metrics->NumberOfAttempts = Pilot->Attempts;
+        Metrics->NumberOfFailedAttempts =
+            (Pilot->Attempts > 0ULL) ? (Pilot->Attempts - 1ULL) : 0ULL;
+        Metrics->NumberOfSolutionsFound = 1ULL;
+        Metrics->NumberOfTableResizeEvents = 0ULL;
+        Metrics->TotalNumberOfAttemptsWithSmallerTableSizes = 0ULL;
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table)) {
         return E_INVALIDARG;
     }
 
@@ -1923,9 +2111,20 @@ PhOnlineJitIndex32x2(
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
 
     if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Keys) ||
         !ARGUMENT_PRESENT(Indexes)) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        PhPilotMphfIndex32BatchScalar(Table->PilotTable, Keys, 2u, Indexes);
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table)) {
         return E_INVALIDARG;
     }
 
@@ -1954,8 +2153,19 @@ PhOnlineJitIndex32(
     PTABLE_INFO_ON_DISK TableInfo;
 
     if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Index)) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        *Index = PhPilotMphfIndex32(Table->PilotTable, Key);
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table)) {
         return E_INVALIDARG;
     }
 
@@ -1982,6 +2192,14 @@ PhOnlineJitIndex64(
     if (!ARGUMENT_PRESENT(Table) ||
         !ARGUMENT_PRESENT(Index)) {
         return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint64_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        *Index = PhPilotMphfIndex64(Table->PilotTable, Key);
+        return S_OK;
     }
 
     if (!ARGUMENT_PRESENT(Table->Table) ||
@@ -2023,9 +2241,20 @@ PhOnlineJitIndex32x4(
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
 
     if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Keys) ||
         !ARGUMENT_PRESENT(Indexes)) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        PhPilotMphfIndex32BatchScalar(Table->PilotTable, Keys, 4u, Indexes);
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table)) {
         return E_INVALIDARG;
     }
 
@@ -2056,9 +2285,20 @@ PhOnlineJitIndex32x8(
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
 
     if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Keys) ||
         !ARGUMENT_PRESENT(Indexes)) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        PhPilotMphfIndex32BatchScalar(Table->PilotTable, Keys, 8u, Indexes);
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table)) {
         return E_INVALIDARG;
     }
 
@@ -2089,9 +2329,20 @@ PhOnlineJitIndex32x16(
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
 
     if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table) ||
         !ARGUMENT_PRESENT(Keys) ||
         !ARGUMENT_PRESENT(Indexes)) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        PhPilotMphfIndex32BatchScalar(Table->PilotTable, Keys, 16u, Indexes);
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table)) {
         return E_INVALIDARG;
     }
 
@@ -2109,43 +2360,383 @@ PhOnlineJitIndex32x16(
     return PhDispatchOnlineJitVectorChunk(Jit, 16, Keys, Indexes);
 }
 
-PH_ONLINE_JIT_API
+//
+// 2-stage software-prefetched streaming ring-buffer batch lookup for CHM01
+// tables (standard And, Bipartite And, and Bipartite FastRange, Assigned16 &
+// Assigned32).  Prefetches 2 * 32 = 64 cache lines ahead in Assigned[] to hide
+// L3/DRAM latency on large tables (n >= 10^6).
+//
+
+#define PH_CHM_PREFETCH_DISTANCE 32u
+#define PH_CHM_PREFETCH_MASK (PH_CHM_PREFETCH_DISTANCE - 1u)
+
+FORCEINLINE
+BOOLEAN
+PhChm01SupportsPrefetchBatch(
+    _In_ PPERFECT_HASH_TABLE InnerTable
+    )
+{
+    return (InnerTable != NULL &&
+            InnerTable->TableInfoOnDisk != NULL &&
+            InnerTable->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            InnerTable->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+            IsGoodPerfectHashHashFunctionId(InnerTable->HashFunctionId));
+}
+
+FORCEINLINE
+VOID
+PhChm01ComputeVerticesFastInline(
+    _In_ uint32_t Key,
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashId,
+    _In_ BOOLEAN UsingFastRange,
+    _In_ BOOLEAN UsingBipartite,
+    _In_ uint32_t Seed1,
+    _In_ uint32_t Seed2,
+    _In_ uint32_t Seed3Byte1,
+    _In_ uint32_t Seed3Byte2,
+    _In_ uint32_t Seed3Byte3,
+    _In_ uint32_t Seed4,
+    _In_ uint32_t Seed5,
+    _In_ uint32_t HashMask,
+    _In_ uint32_t HashModulus,
+    _Out_ uint32_t *OutV1,
+    _Out_ uint32_t *OutV2
+    )
+{
+    uint32_t U1;
+    uint32_t U2;
+
+    if (UsingFastRange) {
+        switch ((ULONG)HashId) {
+            case PerfectHashHashMultiplyShiftRFunctionId:
+                U1 = RotateRight32(Key * Seed1, Seed3Byte1);
+                U2 = RotateRight32(Key * Seed2, Seed3Byte2);
+                break;
+            case PerfectHashHashMultiplyShiftRXFunctionId:
+                U1 = Key * Seed1;
+                U2 = Key * Seed2;
+                break;
+            case PerfectHashHashMulshrolate1RXFunctionId:
+                U1 = RotateRight32(Key * Seed1, Seed3Byte2);
+                U2 = Key * Seed2;
+                break;
+            case PerfectHashHashMulshrolate2RXFunctionId:
+                U1 = RotateRight32(Key * Seed1, Seed3Byte2);
+                U2 = RotateRight32(Key * Seed2, Seed3Byte3);
+                break;
+            case PerfectHashHashMulshrolate3RXFunctionId:
+                U1 = RotateRight32(Key * Seed1, Seed3Byte2) * Seed4;
+                U2 = RotateRight32(Key * Seed2, Seed3Byte3);
+                break;
+            case PerfectHashHashMulshrolate4RXFunctionId:
+            default:
+                U1 = RotateRight32(Key * Seed1, Seed3Byte2) * Seed4;
+                U2 = RotateRight32(Key * Seed2, Seed3Byte3) * Seed5;
+                break;
+        }
+        *OutV1 = (uint32_t)(((uint64_t)U1 * (uint64_t)HashMask) >> 32);
+        *OutV2 = HashMask +
+                 (uint32_t)(((uint64_t)U2 * (uint64_t)HashMask) >> 32);
+        return;
+    }
+
+    switch ((ULONG)HashId) {
+        case PerfectHashHashMultiplyShiftRFunctionId:
+            U1 = ((Key * Seed1) >> Seed3Byte1) & HashMask;
+            U2 = ((Key * Seed2) >> Seed3Byte2) & HashMask;
+            break;
+        case PerfectHashHashMultiplyShiftRXFunctionId:
+            U1 = (Key * Seed1) >> Seed3Byte1;
+            U2 = (Key * Seed2) >> Seed3Byte1;
+            break;
+        case PerfectHashHashMulshrolate1RXFunctionId:
+            U1 = RotateRight32(Key * Seed1, Seed3Byte2) >> Seed3Byte1;
+            U2 = (Key * Seed2) >> Seed3Byte1;
+            break;
+        case PerfectHashHashMulshrolate2RXFunctionId:
+            U1 = RotateRight32(Key * Seed1, Seed3Byte2) >> Seed3Byte1;
+            U2 = RotateRight32(Key * Seed2, Seed3Byte3) >> Seed3Byte1;
+            break;
+        case PerfectHashHashMulshrolate3RXFunctionId:
+            U1 = (RotateRight32(Key * Seed1, Seed3Byte2) * Seed4) >> Seed3Byte1;
+            U2 = RotateRight32(Key * Seed2, Seed3Byte3) >> Seed3Byte1;
+            break;
+        case PerfectHashHashMulshrolate4RXFunctionId:
+        default:
+            U1 = (RotateRight32(Key * Seed1, Seed3Byte2) * Seed4) >> Seed3Byte1;
+            U2 = (RotateRight32(Key * Seed2, Seed3Byte3) * Seed5) >> Seed3Byte1;
+            break;
+    }
+
+    *OutV1 = U1;
+    *OutV2 = UsingBipartite ? (HashModulus + U2) : U2;
+}
+
+static
+HRESULT
+PhChm01Index32BatchPrefetchInternal(
+    _In_ PPERFECT_HASH_TABLE InnerTable,
+    _In_reads_(NumberOfKeys) const uint32_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _Out_writes_(NumberOfKeys) uint32_t *Indexes
+    )
+{
+    PTABLE_INFO_ON_DISK TableInfo = InnerTable->TableInfoOnDisk;
+    PERFECT_HASH_HASH_FUNCTION_ID HashId;
+    BOOLEAN UsingFastRange;
+    BOOLEAN UsingBipartite;
+    BOOLEAN Is16;
+    uint32_t Seed1;
+    uint32_t Seed2;
+    ULONG_BYTES Seed3;
+    uint32_t Seed3Byte1;
+    uint32_t Seed3Byte2;
+    uint32_t Seed3Byte3;
+    uint32_t Seed4;
+    uint32_t Seed5;
+    uint32_t HashMask;
+    uint32_t HashModulus;
+    uint32_t IndexMask;
+    uint32_t RingV1[PH_CHM_PREFETCH_DISTANCE];
+    uint32_t RingV2[PH_CHM_PREFETCH_DISTANCE];
+    size_t MainLimit;
+    size_t Index;
+
+    if (!ARGUMENT_PRESENT(TableInfo)) {
+        return E_INVALIDARG;
+    }
+
+    if (InnerTable->AlgorithmId != PerfectHashChm01AlgorithmId ||
+        InnerTable->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+        !IsGoodPerfectHashHashFunctionId(InnerTable->HashFunctionId)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys == 0u) {
+        return S_OK;
+    }
+
+    HashId = InnerTable->HashFunctionId;
+    UsingFastRange = (InnerTable->State.UsingFastRange != FALSE);
+    UsingBipartite = (InnerTable->State.UsingBipartite != FALSE);
+    Seed1 = TableInfo->Seed1;
+    Seed2 = TableInfo->Seed2;
+    Seed3.AsULong = TableInfo->Seed3;
+    Seed3Byte1 = (uint32_t)(Seed3.Byte1 & 31u);
+    Seed3Byte2 = (uint32_t)(Seed3.Byte2 & 31u);
+    Seed3Byte3 = (uint32_t)(Seed3.Byte3 & 31u);
+    Seed4 = TableInfo->Seed4;
+    Seed5 = TableInfo->Seed5;
+    HashMask = InnerTable->HashMask;
+    HashModulus = InnerTable->HashModulus;
+    IndexMask = InnerTable->IndexMask;
+    Is16 = (TableInfo->AssignedElementSizeInBytes == sizeof(USHORT));
+
+    if (NumberOfKeys < PH_CHM_PREFETCH_DISTANCE * 2u) {
+        if (Is16) {
+            const uint16_t *Assigned16 = (const uint16_t *)InnerTable->Assigned16;
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                uint32_t V1;
+                uint32_t V2;
+                PhChm01ComputeVerticesFastInline(Keys[Index],
+                                                 HashId,
+                                                 UsingFastRange,
+                                                 UsingBipartite,
+                                                 Seed1,
+                                                 Seed2,
+                                                 Seed3Byte1,
+                                                 Seed3Byte2,
+                                                 Seed3Byte3,
+                                                 Seed4,
+                                                 Seed5,
+                                                 HashMask,
+                                                 HashModulus,
+                                                 &V1,
+                                                 &V2);
+                Indexes[Index] =
+                    ((uint32_t)Assigned16[V1] + (uint32_t)Assigned16[V2]) &
+                    IndexMask;
+            }
+        } else {
+            const uint32_t *Assigned32 = (const uint32_t *)InnerTable->Assigned;
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                uint32_t V1;
+                uint32_t V2;
+                PhChm01ComputeVerticesFastInline(Keys[Index],
+                                                 HashId,
+                                                 UsingFastRange,
+                                                 UsingBipartite,
+                                                 Seed1,
+                                                 Seed2,
+                                                 Seed3Byte1,
+                                                 Seed3Byte2,
+                                                 Seed3Byte3,
+                                                 Seed4,
+                                                 Seed5,
+                                                 HashMask,
+                                                 HashModulus,
+                                                 &V1,
+                                                 &V2);
+                Indexes[Index] = (Assigned32[V1] + Assigned32[V2]) & IndexMask;
+            }
+        }
+        return S_OK;
+    }
+
+    MainLimit = NumberOfKeys - PH_CHM_PREFETCH_DISTANCE;
+
+    if (Is16) {
+        const uint16_t *Assigned16 = (const uint16_t *)InnerTable->Assigned16;
+        for (Index = 0; Index < PH_CHM_PREFETCH_DISTANCE; Index++) {
+            uint32_t V1;
+            uint32_t V2;
+            PhChm01ComputeVerticesFastInline(Keys[Index],
+                                             HashId,
+                                             UsingFastRange,
+                                             UsingBipartite,
+                                             Seed1,
+                                             Seed2,
+                                             Seed3Byte1,
+                                             Seed3Byte2,
+                                             Seed3Byte3,
+                                             Seed4,
+                                             Seed5,
+                                             HashMask,
+                                             HashModulus,
+                                             &V1,
+                                             &V2);
+            PH_JIT_PREFETCH_L1(&Assigned16[V1]);
+            PH_JIT_PREFETCH_L1(&Assigned16[V2]);
+            RingV1[Index] = V1;
+            RingV2[Index] = V2;
+        }
+        for (Index = 0; Index < MainLimit; Index++) {
+            uint32_t NextV1;
+            uint32_t NextV2;
+            size_t Slot;
+            uint32_t CurV1;
+            uint32_t CurV2;
+
+            PhChm01ComputeVerticesFastInline(
+                Keys[Index + PH_CHM_PREFETCH_DISTANCE],
+                HashId,
+                UsingFastRange,
+                UsingBipartite,
+                Seed1,
+                Seed2,
+                Seed3Byte1,
+                Seed3Byte2,
+                Seed3Byte3,
+                Seed4,
+                Seed5,
+                HashMask,
+                HashModulus,
+                &NextV1,
+                &NextV2
+            );
+            PH_JIT_PREFETCH_L1(&Assigned16[NextV1]);
+            PH_JIT_PREFETCH_L1(&Assigned16[NextV2]);
+
+            Slot = Index & PH_CHM_PREFETCH_MASK;
+            CurV1 = RingV1[Slot];
+            CurV2 = RingV2[Slot];
+            RingV1[Slot] = NextV1;
+            RingV2[Slot] = NextV2;
+            Indexes[Index] =
+                ((uint32_t)Assigned16[CurV1] + (uint32_t)Assigned16[CurV2]) &
+                IndexMask;
+        }
+        for (Index = MainLimit; Index < NumberOfKeys; Index++) {
+            const size_t Slot = Index & PH_CHM_PREFETCH_MASK;
+            Indexes[Index] = ((uint32_t)Assigned16[RingV1[Slot]] +
+                              (uint32_t)Assigned16[RingV2[Slot]]) &
+                             IndexMask;
+        }
+    } else {
+        const uint32_t *Assigned32 = (const uint32_t *)InnerTable->Assigned;
+        for (Index = 0; Index < PH_CHM_PREFETCH_DISTANCE; Index++) {
+            uint32_t V1;
+            uint32_t V2;
+            PhChm01ComputeVerticesFastInline(Keys[Index],
+                                             HashId,
+                                             UsingFastRange,
+                                             UsingBipartite,
+                                             Seed1,
+                                             Seed2,
+                                             Seed3Byte1,
+                                             Seed3Byte2,
+                                             Seed3Byte3,
+                                             Seed4,
+                                             Seed5,
+                                             HashMask,
+                                             HashModulus,
+                                             &V1,
+                                             &V2);
+            PH_JIT_PREFETCH_L1(&Assigned32[V1]);
+            PH_JIT_PREFETCH_L1(&Assigned32[V2]);
+            RingV1[Index] = V1;
+            RingV2[Index] = V2;
+        }
+        for (Index = 0; Index < MainLimit; Index++) {
+            uint32_t NextV1;
+            uint32_t NextV2;
+            size_t Slot;
+            uint32_t CurV1;
+            uint32_t CurV2;
+
+            PhChm01ComputeVerticesFastInline(
+                Keys[Index + PH_CHM_PREFETCH_DISTANCE],
+                HashId,
+                UsingFastRange,
+                UsingBipartite,
+                Seed1,
+                Seed2,
+                Seed3Byte1,
+                Seed3Byte2,
+                Seed3Byte3,
+                Seed4,
+                Seed5,
+                HashMask,
+                HashModulus,
+                &NextV1,
+                &NextV2
+            );
+            PH_JIT_PREFETCH_L1(&Assigned32[NextV1]);
+            PH_JIT_PREFETCH_L1(&Assigned32[NextV2]);
+
+            Slot = Index & PH_CHM_PREFETCH_MASK;
+            CurV1 = RingV1[Slot];
+            CurV2 = RingV2[Slot];
+            RingV1[Slot] = NextV1;
+            RingV2[Slot] = NextV2;
+            Indexes[Index] = (Assigned32[CurV1] + Assigned32[CurV2]) & IndexMask;
+        }
+        for (Index = MainLimit; Index < NumberOfKeys; Index++) {
+            const size_t Slot = Index & PH_CHM_PREFETCH_MASK;
+            Indexes[Index] =
+                (Assigned32[RingV1[Slot]] + Assigned32[RingV2[Slot]]) &
+                IndexMask;
+        }
+    }
+
+    return S_OK;
+}
+
+static
 int32_t
-PhOnlineJitIndex32Batch(
-    PH_ONLINE_JIT_TABLE *Table,
-    const uint32_t *Keys,
-    size_t NumberOfKeys,
-    uint32_t *Indexes
+PhOnlineJitIndex32BatchChmNoPrefetch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_(NumberOfKeys) const uint32_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _Out_writes_(NumberOfKeys) uint32_t *Indexes
     )
 {
     HRESULT Result;
     size_t Offset = 0;
     uint32_t Width;
-    PPERFECT_HASH_TABLE InnerTable;
-    PTABLE_INFO_ON_DISK TableInfo;
+    PPERFECT_HASH_TABLE InnerTable = Table->Table;
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
     PPERFECT_HASH_TABLE_INDEX ScalarIndex;
-
-    if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table)) {
-        return E_INVALIDARG;
-    }
-
-    if (NumberOfKeys > 0 &&
-        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
-        return E_INVALIDARG;
-    }
-
-    InnerTable = Table->Table;
-    TableInfo = InnerTable->TableInfoOnDisk;
-    if (ARGUMENT_PRESENT(TableInfo) &&
-        TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
-        return PH_E_NOT_IMPLEMENTED;
-    }
-
-    if (NumberOfKeys == 0) {
-        return S_OK;
-    }
 
     if (InnerTable->Jit &&
         InnerTable->Jit->Flags.Valid &&
@@ -2198,13 +2789,13 @@ PhOnlineJitIndex32Batch(
     return S_OK;
 }
 
-PH_ONLINE_JIT_API
+static
 int32_t
-PhOnlineJitIndex64Batch(
-    PH_ONLINE_JIT_TABLE *Table,
-    const uint64_t *Keys,
-    size_t NumberOfKeys,
-    uint32_t *Indexes
+PhOnlineJitIndex64BatchChmNoPrefetch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_(NumberOfKeys) const uint64_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _Out_writes_(NumberOfKeys) uint32_t *Indexes
     )
 {
     HRESULT Result;
@@ -2214,44 +2805,18 @@ PhOnlineJitIndex64Batch(
     ULONGLONG DownsizeBitmap;
     uint32_t DownsizedChunk[64];
     size_t Chunk;
-    size_t Idx;
+    size_t ChunkIndex;
     ULONG DownsizedKey;
-    PPERFECT_HASH_TABLE InnerTable;
-    PTABLE_INFO_ON_DISK TableInfo;
+    PPERFECT_HASH_TABLE InnerTable = Table->Table;
     PPERFECT_HASH_TABLE_JIT_INTERFACE Jit;
     PPERFECT_HASH_TABLE_INDEX ScalarIndex;
 #if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
     (defined(__GNUC__) || defined(__clang__))
-    BOOLEAN UseBmi2 = FALSE;
+    BOOLEAN UseBmi2 =
+        (InnerTable->Rtl && InnerTable->Rtl->CpuFeatures.BMI2 != FALSE);
 #endif
-
-    if (!ARGUMENT_PRESENT(Table) ||
-        !ARGUMENT_PRESENT(Table->Table) ||
-        !ARGUMENT_PRESENT(Table->Table->TableInfoOnDisk)) {
-        return E_INVALIDARG;
-    }
-
-    if (NumberOfKeys > 0 &&
-        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
-        return E_INVALIDARG;
-    }
-
-    InnerTable = Table->Table;
-    TableInfo = InnerTable->TableInfoOnDisk;
-    if (TableInfo->OriginalKeySizeInBytes <= sizeof(uint32_t) ||
-        TableInfo->KeySizeInBytes > sizeof(uint32_t)) {
-        return PH_E_NOT_IMPLEMENTED;
-    }
-
-    if (NumberOfKeys == 0) {
-        return S_OK;
-    }
 
     DownsizeBitmap = InnerTable->DownsizeBitmap;
-#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
-    (defined(__GNUC__) || defined(__clang__))
-    UseBmi2 = (InnerTable->Rtl && InnerTable->Rtl->CpuFeatures.BMI2 != FALSE);
-#endif
 
     if (InnerTable->Jit &&
         InnerTable->Jit->Flags.Valid &&
@@ -2271,9 +2836,9 @@ PhOnlineJitIndex64Batch(
             } else
 #endif
             {
-                for (Idx = 0; Idx < Chunk; Idx++) {
-                    DownsizedChunk[Idx] = (uint32_t)ExtractBits64(
-                        (ULONGLONG)Keys[Offset + Idx],
+                for (ChunkIndex = 0; ChunkIndex < Chunk; ChunkIndex++) {
+                    DownsizedChunk[ChunkIndex] = (uint32_t)ExtractBits64(
+                        (ULONGLONG)Keys[Offset + ChunkIndex],
                         DownsizeBitmap
                     );
                 }
@@ -2328,6 +2893,312 @@ PhOnlineJitIndex64Batch(
 }
 
 PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex32BatchPrefetch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
+    PTABLE_INFO_ON_DISK TableInfo;
+
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_INVALIDARG;
+    }
+
+    if (NumberOfKeys > 0 &&
+        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        if (NumberOfKeys == 0u) {
+            return S_OK;
+        }
+        PhPilotMphfIndex32BatchPrefetch(Table->PilotTable,
+                                        Keys,
+                                        NumberOfKeys,
+                                        Indexes);
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table)) {
+        return E_INVALIDARG;
+    }
+
+    TableInfo = Table->Table->TableInfoOnDisk;
+    if (ARGUMENT_PRESENT(TableInfo) &&
+        TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys == 0u) {
+        return S_OK;
+    }
+
+    if (!PhChm01SupportsPrefetchBatch(Table->Table)) {
+        return PhOnlineJitIndex32BatchChmNoPrefetch(Table,
+                                                    Keys,
+                                                    NumberOfKeys,
+                                                    Indexes);
+    }
+
+    return PhChm01Index32BatchPrefetchInternal(Table->Table,
+                                               Keys,
+                                               NumberOfKeys,
+                                               Indexes);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex64BatchPrefetch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
+    size_t Offset = 0;
+    uint32_t DownsizedChunk[256];
+    PPERFECT_HASH_TABLE InnerTable;
+    PTABLE_INFO_ON_DISK TableInfo;
+    ULONGLONG DownsizeBitmap;
+#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
+    (defined(__GNUC__) || defined(__clang__))
+    BOOLEAN UseBmi2 = FALSE;
+#endif
+
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_INVALIDARG;
+    }
+
+    if (NumberOfKeys > 0 &&
+        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint64_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        if (NumberOfKeys == 0u) {
+            return S_OK;
+        }
+        PhPilotMphfIndex64BatchPrefetch(Table->PilotTable,
+                                        Keys,
+                                        NumberOfKeys,
+                                        Indexes);
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table) ||
+        !ARGUMENT_PRESENT(Table->Table->TableInfoOnDisk)) {
+        return E_INVALIDARG;
+    }
+
+    InnerTable = Table->Table;
+    TableInfo = InnerTable->TableInfoOnDisk;
+    if (TableInfo->OriginalKeySizeInBytes <= sizeof(uint32_t) ||
+        TableInfo->KeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys == 0u) {
+        return S_OK;
+    }
+
+    if (!PhChm01SupportsPrefetchBatch(InnerTable)) {
+        return PhOnlineJitIndex64BatchChmNoPrefetch(Table,
+                                                    Keys,
+                                                    NumberOfKeys,
+                                                    Indexes);
+    }
+
+    DownsizeBitmap = InnerTable->DownsizeBitmap;
+#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
+    (defined(__GNUC__) || defined(__clang__))
+    UseBmi2 = (InnerTable->Rtl && InnerTable->Rtl->CpuFeatures.BMI2 != FALSE);
+#endif
+
+    while (Offset < NumberOfKeys) {
+        HRESULT Hr;
+        const size_t Chunk =
+            (NumberOfKeys - Offset > 256u) ? 256u : (NumberOfKeys - Offset);
+#if (defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)) && \
+    (defined(__GNUC__) || defined(__clang__))
+        if (UseBmi2) {
+            PhDownsizeChunk64Bmi2(Keys + Offset,
+                                  Chunk,
+                                  (uint64_t)DownsizeBitmap,
+                                  DownsizedChunk);
+        } else
+#endif
+        {
+            size_t ChunkIndex;
+
+            for (ChunkIndex = 0; ChunkIndex < Chunk; ChunkIndex++) {
+                DownsizedChunk[ChunkIndex] = (uint32_t)ExtractBits64(
+                    (ULONGLONG)Keys[Offset + ChunkIndex],
+                    DownsizeBitmap
+                );
+            }
+        }
+        Hr = PhChm01Index32BatchPrefetchInternal(InnerTable,
+                                                 DownsizedChunk,
+                                                 Chunk,
+                                                 Indexes + Offset);
+        if (FAILED(Hr)) {
+            return Hr;
+        }
+        Offset += Chunk;
+    }
+
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex32Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
+    PPERFECT_HASH_TABLE InnerTable;
+    PTABLE_INFO_ON_DISK TableInfo;
+
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_INVALIDARG;
+    }
+
+    if (NumberOfKeys > 0 &&
+        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        const PH_PILOT_MPHF_TABLE *Pilot = Table->PilotTable;
+        uint64_t Footprint;
+
+        if (Pilot->KeySizeInBytes != sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        if (NumberOfKeys == 0u) {
+            return S_OK;
+        }
+        Footprint =
+            Pilot->TotalBuckets + (uint64_t)Pilot->RemapCount * sizeof(uint32_t);
+        if (Table->UsePrefetchBatch ||
+            (Footprint >= (256ULL * 1024ULL) && NumberOfKeys >= 64u)) {
+            PhPilotMphfIndex32BatchPrefetch(Pilot, Keys, NumberOfKeys, Indexes);
+        } else {
+            PhPilotMphfIndex32BatchScalar(Pilot, Keys, NumberOfKeys, Indexes);
+        }
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table)) {
+        return E_INVALIDARG;
+    }
+
+    InnerTable = Table->Table;
+    TableInfo = InnerTable->TableInfoOnDisk;
+    if (ARGUMENT_PRESENT(TableInfo) &&
+        TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys == 0) {
+        return S_OK;
+    }
+
+    if (Table->UsePrefetchBatch && PhChm01SupportsPrefetchBatch(InnerTable)) {
+        return PhChm01Index32BatchPrefetchInternal(InnerTable,
+                                                   Keys,
+                                                   NumberOfKeys,
+                                                   Indexes);
+    }
+
+    return PhOnlineJitIndex32BatchChmNoPrefetch(Table,
+                                                Keys,
+                                                NumberOfKeys,
+                                                Indexes);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex64Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
+    PPERFECT_HASH_TABLE InnerTable;
+    PTABLE_INFO_ON_DISK TableInfo;
+
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_INVALIDARG;
+    }
+
+    if (NumberOfKeys > 0 &&
+        (!ARGUMENT_PRESENT(Keys) || !ARGUMENT_PRESENT(Indexes))) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable != NULL) {
+        const PH_PILOT_MPHF_TABLE *Pilot = Table->PilotTable;
+        uint64_t Footprint;
+
+        if (Pilot->KeySizeInBytes != sizeof(uint64_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        if (NumberOfKeys == 0u) {
+            return S_OK;
+        }
+        Footprint =
+            Pilot->TotalBuckets + (uint64_t)Pilot->RemapCount * sizeof(uint32_t);
+        if (Table->UsePrefetchBatch ||
+            (Footprint >= (256ULL * 1024ULL) && NumberOfKeys >= 64u)) {
+            PhPilotMphfIndex64BatchPrefetch(Pilot, Keys, NumberOfKeys, Indexes);
+        } else {
+            PhPilotMphfIndex64BatchScalar(Pilot, Keys, NumberOfKeys, Indexes);
+        }
+        return S_OK;
+    }
+
+    if (!ARGUMENT_PRESENT(Table->Table) ||
+        !ARGUMENT_PRESENT(Table->Table->TableInfoOnDisk)) {
+        return E_INVALIDARG;
+    }
+
+    InnerTable = Table->Table;
+    TableInfo = InnerTable->TableInfoOnDisk;
+    if (TableInfo->OriginalKeySizeInBytes <= sizeof(uint32_t) ||
+        TableInfo->KeySizeInBytes > sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys == 0) {
+        return S_OK;
+    }
+
+    if (Table->UsePrefetchBatch && PhChm01SupportsPrefetchBatch(InnerTable)) {
+        return PhOnlineJitIndex64BatchPrefetch(Table, Keys, NumberOfKeys, Indexes);
+    }
+
+    return PhOnlineJitIndex64BatchChmNoPrefetch(Table,
+                                                Keys,
+                                                NumberOfKeys,
+                                                Indexes);
+}
+
+PH_ONLINE_JIT_API
 void
 PhOnlineJitReleaseTable(
     PH_ONLINE_JIT_TABLE *Table
@@ -2335,6 +3206,11 @@ PhOnlineJitReleaseTable(
 {
     if (!Table) {
         return;
+    }
+
+    if (Table->PilotTable) {
+        PhPilotMphfDestroy(Table->PilotTable);
+        Table->PilotTable = NULL;
     }
 
     if (Table->Table) {
