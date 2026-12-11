@@ -1183,7 +1183,11 @@ int RunBenchmark(const BenchmarkOptions &base,
         return unsupported ? kUnsupportedCompareWidth : 1;
       }
       if (verbose) {
-        std::cout << "  Active JIT backend: rawdog\n";
+        const char *activeBackend =
+            effectiveBackend == PhOnlineJitBackendLlvmJit   ? "llvm" :
+            effectiveBackend == PhOnlineJitBackendRawDogJit ? "rawdog" :
+                                                              "unknown";
+        std::cout << "  Active JIT backend: " << activeBackend << "\n";
         std::cout << "  JIT compiled widths: " << effectiveWidth << "\n";
       }
     }
@@ -2535,6 +2539,13 @@ int RunBackendCompare(const BenchmarkOptions &base) {
   }
 
   BenchmarkOptions templateOptions = options;
+  templateOptions.index32x2 = false;
+  templateOptions.index32x4 = false;
+  templateOptions.index32x8 = false;
+  templateOptions.index32x16 = false;
+  templateOptions.jit_vector_index32x2 = false;
+  templateOptions.jit_vector_index32x4 = false;
+  templateOptions.jit_vector_index32x8 = false;
 
   struct BackendEntry {
     const char *label = nullptr;
@@ -2670,6 +2681,13 @@ int RunBackendCompareProcess(const BenchmarkOptions &base, const char *argv0) {
   }
 
   BenchmarkOptions templateOptions = options;
+  templateOptions.index32x2 = false;
+  templateOptions.index32x4 = false;
+  templateOptions.index32x8 = false;
+  templateOptions.index32x16 = false;
+  templateOptions.jit_vector_index32x2 = false;
+  templateOptions.jit_vector_index32x4 = false;
+  templateOptions.jit_vector_index32x8 = false;
   templateOptions.compare_backends = false;
   templateOptions.compare_backends_process = false;
   templateOptions.compare_isa = false;
