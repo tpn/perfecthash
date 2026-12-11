@@ -39,6 +39,60 @@ option(PERFECTHASH_ENABLE_RAWDOG_JIT "Enable RawDog JIT support if available" ON
 option(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS
        "Embed human-readable error/message payloads into binaries."
        ON)
+option(PERFECTHASH_ENABLE_PGO_GENERATE
+       "Enable Profile-Guided Optimization (PGO) instrumentation build."
+       OFF)
+option(PERFECTHASH_ENABLE_PGO_USE
+       "Enable Profile-Guided Optimization (PGO) profile-use build."
+       OFF)
+set(
+    PERFECTHASH_PGO_DIR
+    ""
+    CACHE PATH
+    "Directory for PGO profile data (defaults to <build-dir>/pgo-profiles)."
+)
+
+if(PERFECTHASH_ENABLE_PGO_GENERATE AND PERFECTHASH_ENABLE_PGO_USE)
+    message(
+        FATAL_ERROR
+        "PERFECTHASH_ENABLE_PGO_GENERATE and PERFECTHASH_ENABLE_PGO_USE "
+        "are mutually exclusive; enable at most one at a time."
+    )
+endif()
+
+set(
+    PERFECTHASH_DETECTED_C_COMPILER_ID
+    "${CMAKE_C_COMPILER_ID}"
+    CACHE INTERNAL
+    "Detected C compiler ID for PGO tooling."
+    FORCE
+)
+set(PERFECTHASH_PGO_ACTIVE OFF)
+set(PERFECTHASH_PGO_EFFECTIVE_DIR "")
+if(PERFECTHASH_ENABLE_PGO_GENERATE OR PERFECTHASH_ENABLE_PGO_USE)
+    set(PERFECTHASH_PGO_ACTIVE ON)
+    if(PERFECTHASH_PGO_DIR STREQUAL "")
+        set(PERFECTHASH_PGO_EFFECTIVE_DIR "${CMAKE_BINARY_DIR}/pgo-profiles")
+    else()
+        get_filename_component(
+            PERFECTHASH_PGO_EFFECTIVE_DIR
+            "${PERFECTHASH_PGO_DIR}"
+            ABSOLUTE
+            BASE_DIR "${CMAKE_BINARY_DIR}"
+        )
+    endif()
+    file(TO_CMAKE_PATH "${PERFECTHASH_PGO_EFFECTIVE_DIR}" PERFECTHASH_PGO_EFFECTIVE_DIR)
+    if(PERFECTHASH_ENABLE_PGO_GENERATE)
+        file(MAKE_DIRECTORY "${PERFECTHASH_PGO_EFFECTIVE_DIR}")
+    endif()
+    message(
+        STATUS
+        "PerfectHash PGO mode: "
+        "GENERATE=${PERFECTHASH_ENABLE_PGO_GENERATE}, "
+        "USE=${PERFECTHASH_ENABLE_PGO_USE}, "
+        "DIR=${PERFECTHASH_PGO_EFFECTIVE_DIR}"
+    )
+endif()
 set(
     PERFECTHASH_BUILD_PROFILE
     "full"

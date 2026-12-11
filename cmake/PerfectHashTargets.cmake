@@ -1,5 +1,184 @@
 include_guard(GLOBAL)
 
+if(MSVC AND PERFECTHASH_ENABLE_PGO_GENERATE AND NOT TARGET PerfectHashPgoAtexitShim)
+    #
+    # Compile the /NODEFAULTLIB atexit -> __imp__crt_atexit forwarding shim as a
+    # native COFF object (intentionally without /GL) so LTCG does not prune
+    # atexit before pgort.lib(pogoinit.obj) is pulled into the link during
+    # /GENPROFILE builds. /USEPROFILE builds never create or link this target.
+    #
+    add_library(
+        PerfectHashPgoAtexitShim
+        OBJECT
+        "${PERFECTHASH_ROOT_DIR}/cmake/PerfectHashMsvcPgoAtexitShim.c"
+    )
+    target_compile_options(
+        PerfectHashPgoAtexitShim
+        PRIVATE
+        /Gz
+        /TC
+        /WX
+        /Wall
+        /FC
+        /GS-
+        $<$<CONFIG:Debug>:/Zi;/Od;/Ob0>
+        $<$<NOT:$<CONFIG:Debug>>:/Zi;/O2>
+    )
+endif()
+
+function(perfecthash_apply_pgo_settings target)
+    if(NOT PERFECTHASH_ENABLE_PGO_GENERATE AND NOT PERFECTHASH_ENABLE_PGO_USE)
+        return()
+    endif()
+
+    get_target_property(ph_target_type ${target} TYPE)
+    get_target_property(ph_uses_nodefaultlib ${target} PERFECTHASH_USES_NODEFAULTLIB)
+
+    if(MSVC)
+        # Under /GL + /Wall + /WX, LTCG backend codegen in link.exe re-evaluates
+        # inline heuristics across Windows SDK headers (e.g. winbase.h C4710/C4711).
+        target_compile_options(
+            ${target}
+            PRIVATE
+            $<$<AND:$<NOT:$<CONFIG:Debug>>,$<COMPILE_LANGUAGE:C,CXX>>:/GL;/wd4710;/wd4711>
+        )
+        if(PERFECTHASH_ENABLE_PGO_USE)
+            # Secondary targets that were not exercised during training emit
+            # C4961/C4962 during LTCG; keep /WX clean just like GCC
+            # -Wno-missing-profile and Clang -Wno-profile-instr-unprofiled.
+            target_compile_options(
+                ${target}
+                PRIVATE
+                $<$<AND:$<NOT:$<CONFIG:Debug>>,$<COMPILE_LANGUAGE:C,CXX>>:/wd4961;/wd4962>
+            )
+        endif()
+
+        if(ph_target_type STREQUAL "STATIC_LIBRARY")
+            set_property(
+                TARGET ${target}
+                APPEND PROPERTY STATIC_LIBRARY_OPTIONS
+                $<$<NOT:$<CONFIG:Debug>>:/LTCG>
+            )
+            target_link_options(
+                ${target}
+                INTERFACE
+                $<$<NOT:$<CONFIG:Debug>>:/LTCG>
+            )
+        else()
+            set(_ph_pgd_path "${PERFECTHASH_PGO_EFFECTIVE_DIR}/${target}.pgd")
+            file(TO_NATIVE_PATH "${_ph_pgd_path}" _ph_pgd_native)
+            if(PERFECTHASH_ENABLE_PGO_GENERATE)
+                target_link_options(
+                    ${target}
+                    PRIVATE
+                    "$<$<NOT:$<CONFIG:Debug>>:/LTCG;/GENPROFILE:PGD=${_ph_pgd_native};/IGNORE:4210>"
+                )
+                if(ph_uses_nodefaultlib)
+                    target_link_libraries(
+                        ${target}
+                        PRIVATE
+                        $<$<NOT:$<CONFIG:Debug>>:pgort>
+                    )
+                    if(NOT PERFECTHASH_ARCH_ARM64 AND NOT "${target}" STREQUAL "PerfectHashLLVM")
+                        target_sources(
+                            ${target}
+                            PRIVATE
+                            $<$<NOT:$<CONFIG:Debug>>:$<TARGET_OBJECTS:PerfectHashPgoAtexitShim>>
+                        )
+                    endif()
+                endif()
+            elseif(PERFECTHASH_ENABLE_PGO_USE)
+                if(EXISTS "${_ph_pgd_path}")
+                    target_link_options(
+                        ${target}
+                        PRIVATE
+                        "$<$<NOT:$<CONFIG:Debug>>:/LTCG;/USEPROFILE:PGD=${_ph_pgd_native}>"
+                    )
+                else()
+                    message(
+                        WARNING
+                        "PGO database '${_ph_pgd_path}' not found for target "
+                        "'${target}'; falling back to /LTCG without /USEPROFILE."
+                    )
+                    target_link_options(
+                        ${target}
+                        PRIVATE
+                        $<$<NOT:$<CONFIG:Debug>>:/LTCG>
+                    )
+                endif()
+            endif()
+        endif()
+    elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        set(_ph_link_scope PRIVATE)
+        if(ph_target_type STREQUAL "STATIC_LIBRARY")
+            set(_ph_link_scope PUBLIC)
+        endif()
+        if(PERFECTHASH_ENABLE_PGO_GENERATE)
+            target_compile_options(
+                ${target}
+                PRIVATE
+                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-generate=${PERFECTHASH_PGO_EFFECTIVE_DIR};-fprofile-update=atomic>"
+            )
+            target_link_options(
+                ${target}
+                ${_ph_link_scope}
+                "-fprofile-generate=${PERFECTHASH_PGO_EFFECTIVE_DIR}"
+            )
+        elseif(PERFECTHASH_ENABLE_PGO_USE)
+            target_compile_options(
+                ${target}
+                PRIVATE
+                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-use=${PERFECTHASH_PGO_EFFECTIVE_DIR};-fprofile-correction;-Wno-missing-profile>"
+            )
+            target_link_options(
+                ${target}
+                ${_ph_link_scope}
+                "-fprofile-use=${PERFECTHASH_PGO_EFFECTIVE_DIR}"
+                "-fprofile-correction"
+            )
+        endif()
+    elseif(CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
+        set(_ph_link_scope PRIVATE)
+        if(ph_target_type STREQUAL "STATIC_LIBRARY")
+            set(_ph_link_scope PUBLIC)
+        endif()
+        if(PERFECTHASH_ENABLE_PGO_GENERATE)
+            target_compile_options(
+                ${target}
+                PRIVATE
+                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-generate>"
+            )
+            target_link_options(
+                ${target}
+                ${_ph_link_scope}
+                "-fprofile-instr-generate"
+            )
+        elseif(PERFECTHASH_ENABLE_PGO_USE)
+            if(PERFECTHASH_PGO_EFFECTIVE_DIR MATCHES "\\.profdata$")
+                set(_ph_profdata "${PERFECTHASH_PGO_EFFECTIVE_DIR}")
+            else()
+                set(_ph_profdata "${PERFECTHASH_PGO_EFFECTIVE_DIR}/perfecthash.profdata")
+            endif()
+            target_compile_options(
+                ${target}
+                PRIVATE
+                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-use=${_ph_profdata};-Wno-profile-instr-out-of-date;-Wno-profile-instr-unprofiled>"
+            )
+            target_link_options(
+                ${target}
+                ${_ph_link_scope}
+                "-fprofile-instr-use=${_ph_profdata}"
+            )
+        endif()
+    else()
+        message(
+            FATAL_ERROR
+            "PerfectHash PGO options are not supported for C compiler "
+            "'${CMAKE_C_COMPILER_ID}'."
+        )
+    endif()
+endfunction()
+
 function(perfecthash_apply_common_definitions target)
     target_include_directories(
         ${target}
@@ -47,8 +226,10 @@ function(perfecthash_apply_common_settings target)
 
     if(MSVC)
         set(ph_debug_info_option /ZI)
-        if(PERFECTHASH_ARCH_ARM64)
+        if(PERFECTHASH_ARCH_ARM64 OR PERFECTHASH_PGO_ACTIVE)
             set(ph_debug_info_option /Zi)
+        endif()
+        if(PERFECTHASH_ARCH_ARM64)
             # Preserve the acquire/release volatile semantics used by the
             # Windows implementation, also on ARM64 (whose default is ISO).
             target_compile_options(${target} PRIVATE /volatile:ms /wd4746)
@@ -87,6 +268,7 @@ function(perfecthash_apply_common_settings target)
             $<$<CONFIG:Debug>:${ph_debug_info_option};/Od;/Ob0>
             $<$<NOT:$<CONFIG:Debug>>:/Zi>
         )
+        set_property(TARGET ${target} PROPERTY PERFECTHASH_USES_NODEFAULTLIB TRUE)
         target_link_options(
             ${target}
             PRIVATE
@@ -142,6 +324,8 @@ function(perfecthash_apply_common_settings target)
             target_link_libraries(${target} PRIVATE rt)
         endif()
     endif()
+
+    perfecthash_apply_pgo_settings(${target})
 endfunction()
 
 function(perfecthash_apply_cuda_settings target)

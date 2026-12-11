@@ -29,6 +29,7 @@ output
 ctags.exe
 build
 build-*
+!scripts/build-pgo.py
 !scripts/build-python-release.py
 !conda/recipe/build-python.sh
 CMakeCache.txt
