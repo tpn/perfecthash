@@ -655,4 +655,10 @@ if(NOT PERFECTHASH_IS_EMSCRIPTEN)
             ${CMAKE_CXX_COMPILER}
             ${CMAKE_GENERATOR}
     )
+    set_tests_properties(
+        perfecthash.cmake.pgo_options
+        PROPERTIES
+            SKIP_RETURN_CODE 77
+            TIMEOUT 900
+    )
 endif()

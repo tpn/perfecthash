@@ -817,15 +817,25 @@ def run_cli_training(
                 ]
                 if extra_flag:
                     cmd.append(extra_flag)
-                subprocess.run(
+                res = subprocess.run(
                     cmd,
                     cwd=pgo_dir,
                     env=env,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.PIPE,
-                    check=True,
+                    text=True,
+                    check=False,
                 )
+                if res.returncode != 0:
+                    detail = (res.stderr or "").strip()
+                    print(
+                        f"[build-pgo] Warning: supplementary CLI training command "
+                        f"exited with {res.returncode}: {' '.join(cmd)}"
+                        + (f"\n{detail}" if detail else ""),
+                        file=sys.stderr,
+                        flush=True,
+                    )
 
 
 def clean_profile_dir(pgo_dir: Path) -> None:

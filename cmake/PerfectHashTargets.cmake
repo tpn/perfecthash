@@ -159,16 +159,24 @@ function(perfecthash_apply_pgo_settings target)
             else()
                 set(_ph_profdata "${PERFECTHASH_PGO_EFFECTIVE_DIR}/perfecthash.profdata")
             endif()
-            target_compile_options(
-                ${target}
-                PRIVATE
-                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-use=${_ph_profdata};-Wno-profile-instr-out-of-date;-Wno-profile-instr-unprofiled>"
-            )
-            target_link_options(
-                ${target}
-                ${_ph_link_scope}
-                "-fprofile-instr-use=${_ph_profdata}"
-            )
+            if(EXISTS "${_ph_profdata}")
+                target_compile_options(
+                    ${target}
+                    PRIVATE
+                    "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-use=${_ph_profdata};-Wno-profile-instr-out-of-date;-Wno-profile-instr-unprofiled>"
+                )
+                target_link_options(
+                    ${target}
+                    ${_ph_link_scope}
+                    "-fprofile-instr-use=${_ph_profdata}"
+                )
+            else()
+                message(
+                    WARNING
+                    "Clang PGO profile '${_ph_profdata}' not found for target "
+                    "'${target}'; building without -fprofile-instr-use."
+                )
+            endif()
         endif()
     else()
         message(

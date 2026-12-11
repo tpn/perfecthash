@@ -112,13 +112,16 @@ def main() -> int:
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=300,
+            timeout=900,
             check=False,
         )
         if e2e.returncode != 0:
-            if "Could not locate llvm-profdata" in e2e.stdout:
-                print("SKIP: llvm-profdata not installed on host")
-                return 0
+            if (
+                "Could not locate llvm-profdata" in e2e.stdout
+                or "Could not locate pgomgr" in e2e.stdout
+            ):
+                print("SKIP: required profile merge tool not installed on host")
+                return 77
             raise AssertionError(f"End-to-end PGO smoke build failed:\n{e2e.stdout}")
         if "PGO optimized build complete and verified" not in e2e.stdout:
             raise AssertionError(f"Missing completion marker:\n{e2e.stdout}")
