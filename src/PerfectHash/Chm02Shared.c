@@ -1106,12 +1106,34 @@ Return Value:
         (ULONGLONG)NumberOfKeys
     );
 
+    if (Info->Vertices3SizeInBytes == 0) {
+        Info->Vertices3SizeInBytes = ALIGN_UP_YMMWORD(
+            (Table->State.UsingAssigned16
+                ? RTL_ELEMENT_SIZE(GRAPH, Vertices163)
+                : RTL_ELEMENT_SIZE(GRAPH, Vertices3)) *
+            (ULONGLONG)NumberOfVertices
+        );
+    }
+
+    Info->PeeledVerticesSizeInBytes = ALIGN_UP_YMMWORD(
+        (Table->State.UsingAssigned16
+            ? RTL_ELEMENT_SIZE(GRAPH, PeeledVertices16)
+            : RTL_ELEMENT_SIZE(GRAPH, PeeledVertices)) *
+        (ULONGLONG)Info->Dimensions.NumberOfEdges
+    );
+
+    //
+    // CuVertexLocks holds dual ping-pong 32-bit vertex frontiers (2 * V), and
+    // CuEdgeLocks holds 16 device control counters + (NumberOfEdges + 16)
+    // level-boundary indices for parallel GPU peeling & reverse assignment.
+    //
+
     Info->CuVertexLocksSizeInBytes = (
-        PH_CUDA_LOCK_SIZE * NumberOfVertices
+        sizeof(ULONG) * 2ULL * (ULONGLONG)NumberOfVertices
     );
 
     Info->CuEdgeLocksSizeInBytes = (
-        PH_CUDA_LOCK_SIZE * Info->Dimensions.NumberOfEdges
+        sizeof(ULONG) * ((ULONGLONG)Info->Dimensions.NumberOfEdges + 32ULL)
     );
 
     return Result;

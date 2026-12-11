@@ -12,10 +12,13 @@ Abstract:
 
 --*/
 
+#include <atomic>
+#include <cstdlib>
 #include <iostream>
 #include <mutex>
 #include <thread>
 #include <fstream>
+#include <vector>
 
 #include <cuda.h>
 #include <cuda_device_runtime_api.h>
@@ -72,7 +75,8 @@ template<typename GraphType>
 GLOBAL
 VOID
 GraphCuHashKeysKernel(
-    GraphType* Graph
+    GraphType* Graph,
+    const GRAPH_SEEDS GraphSeeds
     )
 {
     using KeyType = typename GraphType::KeyType;
@@ -101,7 +105,7 @@ GraphCuHashKeysKernel(
     while (Index < NumberOfKeys) {
 
         Key = Keys[Index];
-        Hash = HashFunction(Key, Mask, Graph->GraphSeeds);
+        Hash = HashFunction(Key, Mask, GraphSeeds);
 
         //
         // For each active thread in the group, check if any thread has
@@ -381,11 +385,16 @@ GraphCuAddHashedKeysKernel(
     )
 {
     uint32_t Index;
-    uint32_t NumberOfKeys = Graph->NumberOfKeys;
+    uint32_t NumberOfKeys;
     typename GraphType::EdgeType Edge;
     typename GraphType::VertexPairType VertexPair;
     typename GraphType::VertexPairType *VertexPairs;
 
+    if (Graph->CuHashKeysCollisionFailures.QuadPart != 0) {
+        return;
+    }
+
+    NumberOfKeys = Graph->NumberOfKeys;
     const int32_t Stride = gridDim.x * blockDim.x;
 
     VertexPairs = (typename GraphType::VertexPairType *)Graph->VertexPairs;
@@ -454,6 +463,57 @@ GraphCuAddHashedKeysKernel1(
     }
 }
 
+struct PH_CU_CACHED_DEVICE_ATTRS {
+    int MultiProcessorCount;
+    int SupportsCooperativeLaunch;
+    std::atomic<int> Initialized;
+};
+
+static PH_CU_CACHED_DEVICE_ATTRS CuCachedDeviceAttrs[32];
+static std::mutex CuCachedDeviceAttrsMutex;
+
+HOST
+static
+HRESULT
+GetCachedCuDeviceAttrs(
+    _Out_ int &MultiProcessorCount,
+    _Out_ int &SupportsCooperativeLaunch
+    )
+{
+    int Device = 0;
+    CUDA_CALL(cudaGetDevice(&Device));
+    if (Device < 0 || Device >= 32) {
+        Device = 0;
+    }
+
+    if (CuCachedDeviceAttrs[Device].Initialized.load(std::memory_order_acquire)) {
+        MultiProcessorCount = CuCachedDeviceAttrs[Device].MultiProcessorCount;
+        SupportsCooperativeLaunch =
+            CuCachedDeviceAttrs[Device].SupportsCooperativeLaunch;
+        return S_OK;
+    }
+
+    std::lock_guard<std::mutex> Lock(CuCachedDeviceAttrsMutex);
+    if (!CuCachedDeviceAttrs[Device].Initialized.load(std::memory_order_relaxed)) {
+        int MpCount = 1;
+        int Coop = 0;
+        CUDA_CALL(cudaDeviceGetAttribute(
+            &MpCount, cudaDevAttrMultiProcessorCount, Device));
+        CUDA_CALL(cudaDeviceGetAttribute(
+            &Coop, cudaDevAttrCooperativeLaunch, Device));
+        CuCachedDeviceAttrs[Device].MultiProcessorCount =
+            (MpCount > 0) ? MpCount : 1;
+        CuCachedDeviceAttrs[Device].SupportsCooperativeLaunch = Coop;
+        CuCachedDeviceAttrs[Device].Initialized.store(
+            1, std::memory_order_release);
+    }
+
+    MultiProcessorCount = CuCachedDeviceAttrs[Device].MultiProcessorCount;
+    SupportsCooperativeLaunch =
+        CuCachedDeviceAttrs[Device].SupportsCooperativeLaunch;
+    return S_OK;
+}
+
 HOST
 HRESULT
 GetKernelConfig(
@@ -464,10 +524,11 @@ GetKernelConfig(
     _In_ ULONG& SharedMemory
     )
 {
-    int NumberOfBlocksPerSm;
+    int NumberOfBlocksPerSm = 0;
+    int MultiProcessorCount = 1;
+    int SupportsCoop = 0;
     ULONG LocalBlocksPerGrid;
-    cudaDeviceProp DeviceProperties;
-    CUfunction Function = (CUfunction)Kernel;
+    HRESULT Result;
 
     if (ThreadsPerBlock == 0) {
         ThreadsPerBlock = DEFAULT_BLOCK_SIZE;
@@ -479,28 +540,81 @@ GetKernelConfig(
         );
     }
 
-    CUDA_CALL(
-        cudaGetDeviceProperties(
-            &DeviceProperties,
-            0
-            //Graph->CuDeviceIndex-1
-        )
-    );
+    Result = GetCachedCuDeviceAttrs(MultiProcessorCount, SupportsCoop);
+    if (FAILED(Result)) {
+        return Result;
+    }
 
     CUDA_CALL(
         cudaOccupancyMaxActiveBlocksPerMultiprocessor(
             &NumberOfBlocksPerSm,
-            Function,
-            (int)BlocksPerGrid,
+            Kernel,
+            (int)ThreadsPerBlock,
             (size_t)SharedMemory
         )
     );
 
-    LocalBlocksPerGrid = (
-        DeviceProperties.multiProcessorCount * NumberOfBlocksPerSm
-    );
+    LocalBlocksPerGrid = (ULONG)(MultiProcessorCount * NumberOfBlocksPerSm);
     BlocksPerGrid = max(BlocksPerGrid, LocalBlocksPerGrid);
 
+    return S_OK;
+}
+
+HOST
+static
+HRESULT
+GetCoopKernelConfig(
+    _In_ PVOID Kernel,
+    _In_ ULONG WorkItems,
+    _Out_ ULONG &CoopBlocks,
+    _Out_ ULONG &CoopThreads
+    )
+{
+    int MultiProcessorCount = 1;
+    int SupportsCoop = 0;
+    int MaxBlocksPerSm = 0;
+    HRESULT Result;
+
+    CoopBlocks = 0;
+    CoopThreads = 256;
+
+    const char *ForceFallback = std::getenv("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK");
+    if (ForceFallback && ForceFallback[0] != '\0' && ForceFallback[0] != '0') {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    Result = GetCachedCuDeviceAttrs(MultiProcessorCount, SupportsCoop);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if (!SupportsCoop) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    CUDA_CALL(
+        cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+            &MaxBlocksPerSm,
+            Kernel,
+            (int)CoopThreads,
+            0
+        )
+    );
+
+    if (MaxBlocksPerSm <= 0) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    const ULONG MaxResidentBlocks =
+        (ULONG)MultiProcessorCount * (ULONG)MaxBlocksPerSm;
+    ULONG NeededBlocks = (WorkItems + CoopThreads - 1) / CoopThreads;
+    if (NeededBlocks == 0) {
+        NeededBlocks = 1;
+    }
+
+    CoopBlocks = (NeededBlocks < MaxResidentBlocks)
+                     ? NeededBlocks
+                     : MaxResidentBlocks;
     return S_OK;
 }
 
@@ -518,7 +632,12 @@ GraphCuAddKeys(
     PGRAPH DeviceGraph;
     CUstream_st* Stream;
     PPH_CU_SOLVE_CONTEXT SolveContext;
-    ULONG SharedMemory = SharedMemoryInBytes;
+    ULONG HashBlocks = BlocksPerGrid;
+    ULONG HashThreads = ThreadsPerBlock;
+    ULONG HashShared = SharedMemoryInBytes;
+    ULONG AddBlocks = BlocksPerGrid;
+    ULONG AddThreads = ThreadsPerBlock;
+    ULONG AddShared = SharedMemoryInBytes;
     ULONG CuVertexCollisionFailures;
     ULONG CuWarpVertexCollisionFailures;
     ULARGE_INTEGER CuHashKeysCollisionFailures;
@@ -532,21 +651,36 @@ GraphCuAddKeys(
     }
 
     //
-    // Get suitable launch parameters for the HashKeys() kernel.
+    // Compute launch configs for both HashKeys and AddHashedKeys up front so
+    // both kernels pipeline back-to-back on Stream with a single host sync.
     //
 
     if (IsUsingAssigned16(Graph)) {
         Result = GetKernelConfig(Graph,
                                  (PVOID)GraphCuHashKeysKernel<GRAPH16>,
-                                 BlocksPerGrid,
-                                 ThreadsPerBlock,
-                                 SharedMemory);
+                                 HashBlocks,
+                                 HashThreads,
+                                 HashShared);
+        if (SUCCEEDED(Result)) {
+            Result = GetKernelConfig(Graph,
+                                     (PVOID)GraphCuAddHashedKeysKernel<GRAPH16>,
+                                     AddBlocks,
+                                     AddThreads,
+                                     AddShared);
+        }
     } else {
         Result = GetKernelConfig(Graph,
                                  (PVOID)GraphCuHashKeysKernel<GRAPH32>,
-                                 BlocksPerGrid,
-                                 ThreadsPerBlock,
-                                 SharedMemory);
+                                 HashBlocks,
+                                 HashThreads,
+                                 HashShared);
+        if (SUCCEEDED(Result)) {
+            Result = GetKernelConfig(Graph,
+                                     (PVOID)GraphCuAddHashedKeysKernel<GRAPH32>,
+                                     AddBlocks,
+                                     AddThreads,
+                                     AddShared);
+        }
     }
 
     if (FAILED(Result)) {
@@ -562,30 +696,53 @@ GraphCuAddKeys(
     Stream = (CUstream_st *)SolveContext->Stream;
 
     //
-    // Launch the kernel.
+    // Launch HashKeys followed immediately by AddHashedKeys on the same stream,
+    // passing Graph->GraphSeeds by value so CUDA places per-launch seeds in
+    // constant parameter memory without device-global symbol contention.
+    // AddHashedKeys exits immediately in 1 check if HashKeys recorded any
+    // vertex or warp collision, leaving Vertices3 untouched (clean).
     //
 
     if (IsUsingAssigned16(Graph)) {
-        GraphCuHashKeysKernel<<<BlocksPerGrid,
-                                ThreadsPerBlock,
-                                SharedMemory,
-                                Stream>>>((PGRAPH16)DeviceGraph);
+        GraphCuHashKeysKernel<<<HashBlocks,
+                                HashThreads,
+                                HashShared,
+                                Stream>>>((PGRAPH16)DeviceGraph,
+                                          Graph->GraphSeeds);
+        GraphCuAddHashedKeysKernel<GRAPH16><<<AddBlocks,
+                                              AddThreads,
+                                              AddShared,
+                                              Stream>>>((PGRAPH16)DeviceGraph);
     } else {
-        GraphCuHashKeysKernel<<<BlocksPerGrid,
-                                ThreadsPerBlock,
-                                SharedMemory,
-                                Stream>>>((PGRAPH32)DeviceGraph);
+        GraphCuHashKeysKernel<<<HashBlocks,
+                                HashThreads,
+                                HashShared,
+                                Stream>>>((PGRAPH32)DeviceGraph,
+                                          Graph->GraphSeeds);
+        GraphCuAddHashedKeysKernel<GRAPH32><<<AddBlocks,
+                                              AddThreads,
+                                              AddShared,
+                                              Stream>>>((PGRAPH32)DeviceGraph);
     }
 
-    CUDA_CALL(
-        cudaMemcpyAsync((PVOID)&CuHashKeysCollisionFailures.QuadPart,
-                        &DeviceGraph->CuHashKeysCollisionFailures.QuadPart,
-                        sizeof(CuHashKeysCollisionFailures.QuadPart),
-                        cudaMemcpyDeviceToHost,
-                        Stream)
-    );
-
-    CUDA_CALL(cudaStreamSynchronize(Stream));
+    {
+        cudaError_t CopyErr = cudaMemcpyAsync(
+            (PVOID)&CuHashKeysCollisionFailures.QuadPart,
+            (const void *)&DeviceGraph->CuHashKeysCollisionFailures.QuadPart,
+            sizeof(CuHashKeysCollisionFailures.QuadPart),
+            cudaMemcpyDeviceToHost,
+            Stream);
+        cudaError_t SyncErr = (CopyErr == cudaSuccess)
+                                  ? cudaStreamSynchronize(Stream)
+                                  : CopyErr;
+        if (SyncErr != cudaSuccess) {
+            printf("Error %s at %s:%d\n",
+                   cudaGetErrorString(cudaGetLastError()),
+                   __FILE__,
+                   __LINE__ - 1);
+            return PH_E_CUDA_ERROR;
+        }
+    }
 
     CuVertexCollisionFailures = CuHashKeysCollisionFailures.LowPart;
     CuWarpVertexCollisionFailures = CuHashKeysCollisionFailures.HighPart;
@@ -599,61 +756,6 @@ GraphCuAddKeys(
     }
 
     Graph->CuHashKeysResult = Result;
-
-    if (FAILED(Result)) {
-        goto End;
-    }
-
-    //
-    // All of the keys were hashed without any vertex collisions.  Proceed to
-    // add the keys to the graph.
-    //
-
-    //
-    // Get suitable launch parameters for the AddHashedKeys() kernel.
-    //
-
-    if (IsUsingAssigned16(Graph)) {
-        Result = GetKernelConfig(Graph,
-                                 (PVOID)GraphCuAddHashedKeysKernel<GRAPH16>,
-                                 BlocksPerGrid,
-                                 ThreadsPerBlock,
-                                 SharedMemory);
-    } else {
-        Result = GetKernelConfig(Graph,
-                                 (PVOID)GraphCuAddHashedKeysKernel<GRAPH32>,
-                                 BlocksPerGrid,
-                                 ThreadsPerBlock,
-                                 SharedMemory);
-    }
-
-    if (FAILED(Result)) {
-        goto End;
-    }
-
-    //
-    // Launch the kernel.
-    //
-
-    if (IsUsingAssigned16(Graph)) {
-        GraphCuAddHashedKeysKernel<GRAPH16><<<BlocksPerGrid,
-                                              ThreadsPerBlock,
-                                              SharedMemory,
-                                              Stream>>>((PGRAPH16)DeviceGraph);
-    } else {
-        GraphCuAddHashedKeysKernel<GRAPH32><<<BlocksPerGrid,
-                                              ThreadsPerBlock,
-                                              SharedMemory,
-                                              Stream>>>((PGRAPH32)DeviceGraph);
-    }
-
-    CUDA_CALL(cudaStreamSynchronize(Stream));
-
-    //
-    // Intentional follow-on to End.
-    //
-
-    Result = S_OK;
 
 End:
 
@@ -877,11 +979,67 @@ GraphCuIsAcyclicPhase1Kernel(
     return;
 }
 
+//
+// Parallel Frontier-Driven GPU Peeling & Reverse Level-Order GPU Assignment
+//
+// Scratch buffer layout in pure device VRAM:
+//   Graph->CuVertexLocks:
+//     [0 .. V - 1]         -> FrontierA (uint32_t)
+//     [V .. 2*V - 1]       -> FrontierB (uint32_t)
+//   Graph->CuEdgeLocks:
+//     [0]                  -> NextFrontierCount (uint32_t)
+//     [1]                  -> CurrFrontierCount (uint32_t)
+//     [2]                  -> RoundCount        (uint32_t)
+//     [3]                  -> PrevOrderIndex    (uint32_t)
+//     [4]                  -> VerifyFailures    (uint32_t)
+//     [16 .. 16 + N + 1]   -> LevelStarts       (uint32_t)
+//
+
+#define PH_CU_COUNTER_NEXT_FRONTIER 0u
+#define PH_CU_COUNTER_CURR_FRONTIER 1u
+#define PH_CU_COUNTER_ROUND_COUNT   2u
+#define PH_CU_COUNTER_PREV_ORDER    3u
+#define PH_CU_COUNTER_VERIFY_FAILS  4u
+#define PH_CU_LEVEL_STARTS_OFFSET   16u
+
+__forceinline__ __device__
+int32_t
+GraphCuClaimOrderSlot(
+    _Inout_ int32_t *OrderIndexAddress
+    )
+{
+    cg::coalesced_group Group = cg::coalesced_threads();
+    int32_t Prev = 0;
+    if (Group.thread_rank() == 0) {
+        Prev = atomicSub(OrderIndexAddress, (int32_t)Group.size());
+    }
+    return Group.shfl(Prev, 0) - 1 - (int32_t)Group.thread_rank();
+}
+
+__forceinline__ __device__
+uint32_t
+GraphCuClaimFrontierSlot(
+    _Inout_ uint32_t *CounterAddress
+    )
+{
+    cg::coalesced_group Group = cg::coalesced_threads();
+    uint32_t Base = 0;
+    if (Group.thread_rank() == 0) {
+        Base = atomicAdd(CounterAddress, (uint32_t)Group.size());
+    }
+    return Group.shfl(Base, 0) + (uint32_t)Group.thread_rank();
+}
+
 template<typename GraphType>
-GLOBAL
-VOID
-GraphCuIsAcyclicSerialKernel(
-    GraphType* Graph
+__forceinline__ __device__
+void
+GraphCuTryClaimLeafVertex(
+    _In_ const typename GraphType::Vertex3Type *Vertices3,
+    _In_ const typename GraphType::Edge3Type *Edges3,
+    _Inout_ int32_t *OrderIndexAddress,
+    _Out_ typename GraphType::OrderType *Order,
+    _Out_ typename GraphType::VertexType *PeeledVertices,
+    _In_ uint32_t VertexRaw
     )
 {
     using EdgeType = typename GraphType::EdgeType;
@@ -890,89 +1048,400 @@ GraphCuIsAcyclicSerialKernel(
     using VertexType = typename GraphType::VertexType;
     using Vertex3Type = typename GraphType::Vertex3Type;
 
-    if (blockIdx.x != 0 || threadIdx.x != 0) {
+    const VertexType VertexIndex = (VertexType)VertexRaw;
+    const Vertex3Type Vtx = Vertices3[VertexIndex];
+    if (Vtx.Degree != 1) {
         return;
     }
 
-    auto *Vertices3 = (Vertex3Type *)Graph->Vertices3;
-    auto *Edges3 = (Edge3Type *)Graph->Edges3;
-    auto *Order = (OrderType *)Graph->Order;
+    const EdgeType Edge = Vtx.Edges;
+    const Edge3Type Pair = Edges3[Edge];
+    const VertexType NeighborIndex =
+        (VertexType)(Pair.Vertex1 ^ Pair.Vertex2 ^ VertexIndex);
+    const Vertex3Type Neighbor = Vertices3[NeighborIndex];
 
-    Graph->Flags.Shrinking = TRUE;
+    //
+    // Deterministic K_2 isolated-edge tie-break: when both endpoints of an
+    // isolated single-edge component have Degree == 1, only the smaller vertex
+    // claims the edge (leaving the larger vertex as the unassigned 0-valued
+    // root during reverse assignment).
+    //
 
-    while (TRUE) {
-        bool Progress = false;
-
-        for (uint32_t Index = 0; Index < Graph->NumberOfVertices; Index++) {
-            VertexType VertexIndex = (VertexType)Index;
-            Vertex3Type *Vertex = &Vertices3[VertexIndex];
-
-            if (Vertex->Degree != 1) {
-                continue;
-            }
-
-            EdgeType Edge = Vertex->Edges;
-            Edge3Type *Edge3 = &Edges3[Edge];
-            VertexType Vertex1 = Edge3->Vertex1;
-            VertexType Vertex2 = Edge3->Vertex2;
-
-            if (Vertices3[Vertex1].Degree > 0) {
-                --Vertices3[Vertex1].Degree;
-                Vertices3[Vertex1].Edges ^= Edge;
-            }
-
-            if (Vertices3[Vertex2].Degree > 0) {
-                --Vertices3[Vertex2].Degree;
-                Vertices3[Vertex2].Edges ^= Edge;
-            }
-
-            ++Graph->DeletedEdgeCount;
-            Graph->OrderIndex -= 1;
-            Order[Graph->OrderIndex] = (OrderType)Edge;
-            Progress = true;
-        }
-
-        if (!Progress) {
-            break;
-        }
+    if (Neighbor.Degree == 1 && Neighbor.Edges == Edge &&
+        VertexIndex > NeighborIndex) {
+        return;
     }
 
-    if (Graph->DeletedEdgeCount == Graph->NumberOfKeys) {
-        Graph->Flags.IsAcyclic = TRUE;
+    const int32_t Slot = GraphCuClaimOrderSlot(OrderIndexAddress);
+    if (Slot >= 0) {
+        Order[Slot] = (OrderType)Edge;
+        PeeledVertices[Slot] = VertexIndex;
     }
 }
 
 template<typename GraphType>
-DEVICE
-bool
-GraphCuIsVisitedVertex(
-    _In_ GraphType *Graph,
-    _In_ typename GraphType::VertexType Vertex
-    )
-{
-    auto *Bitmap = (uint64_t *)Graph->VisitedVerticesBitmap.Buffer;
-    const uint64_t Mask = (1ull << ((uint64_t)Vertex & 63ull));
-    return ((Bitmap[(uint64_t)Vertex >> 6] & Mask) != 0);
-}
-
-template<typename GraphType>
-DEVICE
+__forceinline__ __device__
 void
-GraphCuRegisterVertexVisit(
-    _In_ GraphType *Graph,
-    _In_ typename GraphType::VertexType Vertex
+GraphCuPeelNeighborVertex(
+    _Inout_ typename GraphType::Vertex3Type *Vertices3,
+    _In_ typename GraphType::VertexType NeighborIndex,
+    _In_ typename GraphType::EdgeType Edge,
+    _Out_ uint32_t *NextFrontier,
+    _Inout_ uint32_t *NextFrontierCount
     )
 {
-    auto *Bitmap = (uint64_t *)Graph->VisitedVerticesBitmap.Buffer;
-    const uint64_t Mask = (1ull << ((uint64_t)Vertex & 63ull));
-    Bitmap[(uint64_t)Vertex >> 6] |= Mask;
+    using EdgeType = typename GraphType::EdgeType;
+    using DegreeType = typename GraphType::DegreeType;
+    using VertexType = typename GraphType::VertexType;
+    using Vertex3Type = typename GraphType::Vertex3Type;
+    using AtomicCASType = typename GraphType::AtomicVertex3CASType;
+
+    cg::coalesced_group Group = cg::coalesced_threads();
+    auto LabeledGroup = cg::labeled_partition(Group, NeighborIndex);
+
+    const EdgeType CumulativeXor =
+        cg::reduce(LabeledGroup, Edge, cg::bit_xor<EdgeType>());
+    const DegreeType GroupSize = (DegreeType)LabeledGroup.num_threads();
+
+    bool PushNeighbor = false;
+    if (LabeledGroup.thread_rank() == 0) {
+        Vertex3Type *Vertex = &Vertices3[NeighborIndex];
+        if constexpr (sizeof(VertexType) == sizeof(uint32_t)) {
+            atomicXor((uint32_t *)&Vertex->Edges, (uint32_t)CumulativeXor);
+            const uint32_t OldDeg =
+                atomicSub((uint32_t *)&Vertex->Degree, (uint32_t)GroupSize);
+            PushNeighbor = (OldDeg > (uint32_t)GroupSize) &&
+                           ((OldDeg - (uint32_t)GroupSize) == 1u);
+        } else {
+            AtomicCASType *Address = reinterpret_cast<AtomicCASType *>(Vertex);
+            AtomicCASType CurAtomic = *(const volatile AtomicCASType *)Address;
+            DegreeType PrevDeg = 0;
+            for (;;) {
+                Vertex3Type PrevVtx;
+                PrevVtx.Combined.AsLargestIntegral = CurAtomic;
+                PrevDeg = PrevVtx.Degree;
+
+                Vertex3Type NextVtx;
+                NextVtx.Degree = (DegreeType)(PrevDeg - GroupSize);
+                NextVtx.Edges = (EdgeType)(PrevVtx.Edges ^ CumulativeXor);
+
+                const AtomicCASType NextAtomic =
+                    NextVtx.Combined.AsLargestIntegral;
+                const AtomicCASType OldAtomic =
+                    atomicCAS(Address, CurAtomic, NextAtomic);
+                if (OldAtomic == CurAtomic) {
+                    break;
+                }
+                CurAtomic = OldAtomic;
+            }
+            PushNeighbor =
+                (PrevDeg > GroupSize) &&
+                ((DegreeType)(PrevDeg - GroupSize) == (DegreeType)1);
+        }
+    }
+
+    LabeledGroup.sync();
+
+    if (PushNeighbor) {
+        const uint32_t Slot = GraphCuClaimFrontierSlot(NextFrontierCount);
+        NextFrontier[Slot] = (uint32_t)NeighborIndex;
+    }
 }
 
 template<typename GraphType>
 GLOBAL
 VOID
-GraphCuAssignSerialKernel(
-    _In_ GraphType *Graph
+GraphCuIsAcyclicCoopKernel(
+    _Inout_ GraphType *Graph
+    )
+{
+    using EdgeType = typename GraphType::EdgeType;
+    using Edge3Type = typename GraphType::Edge3Type;
+    using OrderType = typename GraphType::OrderType;
+    using VertexType = typename GraphType::VertexType;
+    using Vertex3Type = typename GraphType::Vertex3Type;
+
+    cg::grid_group Grid = cg::this_grid();
+    const uint32_t Tid = GlobalThreadIndex();
+    const uint32_t Stride = gridDim.x * blockDim.x;
+    const uint32_t NumberOfVertices = Graph->NumberOfVertices;
+    const uint32_t NumberOfKeys = Graph->NumberOfKeys;
+
+    auto *Vertices3 = (Vertex3Type *)Graph->Vertices3;
+    const auto *Edges3 = (const Edge3Type *)Graph->Edges3;
+    auto *Order = (OrderType *)Graph->Order;
+    auto *Peeled = (VertexType *)Graph->PeeledVertices;
+    int32_t *OrderIndexAddr = (int32_t *)&Graph->OrderIndex;
+
+    uint32_t *FrontierA = (uint32_t *)Graph->CuVertexLocks;
+    uint32_t *FrontierB = FrontierA + NumberOfVertices;
+    uint32_t *Counters = (uint32_t *)Graph->CuEdgeLocks;
+    uint32_t *LevelStarts = Counters + PH_CU_LEVEL_STARTS_OFFSET;
+
+    if (Tid == 0) {
+        Graph->Flags.Shrinking = TRUE;
+        Counters[PH_CU_COUNTER_NEXT_FRONTIER] = 0u;
+        Counters[PH_CU_COUNTER_CURR_FRONTIER] = 0u;
+        Counters[PH_CU_COUNTER_ROUND_COUNT] = 0u;
+        Counters[PH_CU_COUNTER_PREV_ORDER] = NumberOfKeys;
+        LevelStarts[0] = NumberOfKeys;
+    }
+    Grid.sync();
+
+    //
+    // Round 0: Parallel scan across all V vertices.
+    //
+
+    for (uint32_t Vertex = Tid; Vertex < NumberOfVertices; Vertex += Stride) {
+        GraphCuTryClaimLeafVertex<GraphType>(Vertices3,
+                                             Edges3,
+                                             OrderIndexAddr,
+                                             Order,
+                                             Peeled,
+                                             Vertex);
+    }
+    Grid.sync();
+
+    uint32_t *CurrFrontier = FrontierA;
+    uint32_t *NextFrontier = FrontierB;
+
+    for (;;) {
+        const int32_t PrevOrder = (int32_t)Counters[PH_CU_COUNTER_PREV_ORDER];
+        const int32_t NewOrder = *(const volatile int32_t *)OrderIndexAddr;
+
+        if (NewOrder >= PrevOrder) {
+            break;
+        }
+
+        if (Tid == 0) {
+            const uint32_t Round = Counters[PH_CU_COUNTER_ROUND_COUNT];
+            LevelStarts[Round + 1u] = (uint32_t)(NewOrder > 0 ? NewOrder : 0);
+            Counters[PH_CU_COUNTER_ROUND_COUNT] = Round + 1u;
+            Counters[PH_CU_COUNTER_NEXT_FRONTIER] = 0u;
+        }
+
+        if (NewOrder <= 0) {
+            Grid.sync();
+            break;
+        }
+
+        Grid.sync();
+
+        //
+        // Peel edges claimed in this round and collect newly created degree-1
+        // neighbors into NextFrontier in O(peeled_edges) work.
+        //
+
+        for (int32_t OrderOffset = NewOrder + (int32_t)Tid;
+             OrderOffset < PrevOrder;
+             OrderOffset += (int32_t)Stride)
+        {
+            const EdgeType Edge = (EdgeType)Order[OrderOffset];
+            const VertexType Leaf = Peeled[OrderOffset];
+            const Edge3Type Pair = Edges3[Edge];
+            const VertexType Neighbor =
+                (VertexType)(Pair.Vertex1 ^ Pair.Vertex2 ^ Leaf);
+
+            Vertex3Type ZeroVtx;
+            ZeroVtx.Combined.AsLargestIntegral = 0;
+            Vertices3[Leaf] = ZeroVtx;
+
+            GraphCuPeelNeighborVertex<GraphType>(
+                Vertices3,
+                Neighbor,
+                Edge,
+                NextFrontier,
+                &Counters[PH_CU_COUNTER_NEXT_FRONTIER]);
+        }
+
+        Grid.sync();
+
+        const uint32_t NextCount = Counters[PH_CU_COUNTER_NEXT_FRONTIER];
+        if (Tid == 0) {
+            Counters[PH_CU_COUNTER_PREV_ORDER] = (uint32_t)NewOrder;
+            Counters[PH_CU_COUNTER_CURR_FRONTIER] = NextCount;
+        }
+
+        if (NextCount == 0u) {
+            Grid.sync();
+            break;
+        }
+
+        uint32_t *Tmp = CurrFrontier;
+        CurrFrontier = NextFrontier;
+        NextFrontier = Tmp;
+
+        Grid.sync();
+
+        //
+        // Subsequent rounds scan ONLY the active degree-1 candidate frontier.
+        //
+
+        for (uint32_t Index = Tid; Index < NextCount; Index += Stride) {
+            GraphCuTryClaimLeafVertex<GraphType>(Vertices3,
+                                                 Edges3,
+                                                 OrderIndexAddr,
+                                                 Order,
+                                                 Peeled,
+                                                 CurrFrontier[Index]);
+        }
+
+        Grid.sync();
+    }
+
+    if (Tid == 0) {
+        int32_t FinalOrder = *(const volatile int32_t *)OrderIndexAddr;
+        if (FinalOrder < 0) {
+            FinalOrder = 0;
+            *OrderIndexAddr = 0;
+        }
+        const uint32_t Deleted = NumberOfKeys - (uint32_t)FinalOrder;
+        Graph->DeletedEdgeCount = Deleted;
+        Graph->CuIsAcyclicPhase1Attempts = Counters[PH_CU_COUNTER_ROUND_COUNT];
+        if (FinalOrder == 0) {
+            Graph->Flags.IsAcyclic = TRUE;
+        }
+    }
+}
+
+//
+// Multi-launch fallback kernels for devices without cudaLaunchCooperativeKernel.
+//
+
+template<typename GraphType>
+GLOBAL
+VOID
+GraphCuPeelInitKernel(
+    _Inout_ GraphType *Graph
+    )
+{
+    if (blockIdx.x == 0 && threadIdx.x == 0) {
+        uint32_t *Counters = (uint32_t *)Graph->CuEdgeLocks;
+        uint32_t *LevelStarts = Counters + PH_CU_LEVEL_STARTS_OFFSET;
+        Graph->Flags.Shrinking = TRUE;
+        Counters[PH_CU_COUNTER_NEXT_FRONTIER] = 0u;
+        Counters[PH_CU_COUNTER_CURR_FRONTIER] = 0u;
+        Counters[PH_CU_COUNTER_ROUND_COUNT] = 0u;
+        Counters[PH_CU_COUNTER_PREV_ORDER] = Graph->NumberOfKeys;
+        LevelStarts[0] = Graph->NumberOfKeys;
+    }
+}
+
+template<typename GraphType>
+GLOBAL
+VOID
+GraphCuPeelScanAllKernel(
+    _Inout_ GraphType *Graph
+    )
+{
+    using Edge3Type = typename GraphType::Edge3Type;
+    using OrderType = typename GraphType::OrderType;
+    using VertexType = typename GraphType::VertexType;
+    using Vertex3Type = typename GraphType::Vertex3Type;
+
+    const uint32_t Tid = GlobalThreadIndex();
+    const uint32_t Stride = gridDim.x * blockDim.x;
+    const uint32_t V = Graph->NumberOfVertices;
+    const auto *Vertices3 = (const Vertex3Type *)Graph->Vertices3;
+    const auto *Edges3 = (const Edge3Type *)Graph->Edges3;
+    auto *Order = (OrderType *)Graph->Order;
+    auto *Peeled = (VertexType *)Graph->PeeledVertices;
+    int32_t *OrderIndexAddr = (int32_t *)&Graph->OrderIndex;
+
+    for (uint32_t Vertex = Tid; Vertex < V; Vertex += Stride) {
+        GraphCuTryClaimLeafVertex<GraphType>(Vertices3,
+                                             Edges3,
+                                             OrderIndexAddr,
+                                             Order,
+                                             Peeled,
+                                             Vertex);
+    }
+}
+
+template<typename GraphType>
+GLOBAL
+VOID
+GraphCuPeelScanFrontierKernel(
+    _Inout_ GraphType *Graph,
+    _In_ const uint32_t *Frontier,
+    _In_ uint32_t FrontierCount
+    )
+{
+    using Edge3Type = typename GraphType::Edge3Type;
+    using OrderType = typename GraphType::OrderType;
+    using VertexType = typename GraphType::VertexType;
+    using Vertex3Type = typename GraphType::Vertex3Type;
+
+    const uint32_t Tid = GlobalThreadIndex();
+    const uint32_t Stride = gridDim.x * blockDim.x;
+    const auto *Vertices3 = (const Vertex3Type *)Graph->Vertices3;
+    const auto *Edges3 = (const Edge3Type *)Graph->Edges3;
+    auto *Order = (OrderType *)Graph->Order;
+    auto *Peeled = (VertexType *)Graph->PeeledVertices;
+    int32_t *OrderIndexAddr = (int32_t *)&Graph->OrderIndex;
+
+    for (uint32_t Index = Tid; Index < FrontierCount; Index += Stride) {
+        GraphCuTryClaimLeafVertex<GraphType>(Vertices3,
+                                             Edges3,
+                                             OrderIndexAddr,
+                                             Order,
+                                             Peeled,
+                                             Frontier[Index]);
+    }
+}
+
+template<typename GraphType>
+GLOBAL
+VOID
+GraphCuPeelApplyKernel(
+    _Inout_ GraphType *Graph,
+    _In_ int32_t NewOrder,
+    _In_ int32_t PrevOrder,
+    _Out_ uint32_t *NextFrontier
+    )
+{
+    using EdgeType = typename GraphType::EdgeType;
+    using Edge3Type = typename GraphType::Edge3Type;
+    using OrderType = typename GraphType::OrderType;
+    using VertexType = typename GraphType::VertexType;
+    using Vertex3Type = typename GraphType::Vertex3Type;
+
+    const uint32_t Tid = GlobalThreadIndex();
+    const uint32_t Stride = gridDim.x * blockDim.x;
+    auto *Vertices3 = (Vertex3Type *)Graph->Vertices3;
+    const auto *Edges3 = (const Edge3Type *)Graph->Edges3;
+    const auto *Order = (const OrderType *)Graph->Order;
+    const auto *Peeled = (const VertexType *)Graph->PeeledVertices;
+    uint32_t *Counters = (uint32_t *)Graph->CuEdgeLocks;
+
+    for (int32_t OrderOffset = NewOrder + (int32_t)Tid;
+         OrderOffset < PrevOrder;
+         OrderOffset += (int32_t)Stride)
+    {
+        const EdgeType Edge = (EdgeType)Order[OrderOffset];
+        const VertexType Leaf = Peeled[OrderOffset];
+        const Edge3Type Pair = Edges3[Edge];
+        const VertexType Neighbor =
+            (VertexType)(Pair.Vertex1 ^ Pair.Vertex2 ^ Leaf);
+
+        Vertex3Type ZeroVtx;
+        ZeroVtx.Combined.AsLargestIntegral = 0;
+        Vertices3[Leaf] = ZeroVtx;
+
+        GraphCuPeelNeighborVertex<GraphType>(
+            Vertices3,
+            Neighbor,
+            Edge,
+            NextFrontier,
+            &Counters[PH_CU_COUNTER_NEXT_FRONTIER]);
+    }
+}
+
+template<typename GraphType>
+GLOBAL
+VOID
+GraphCuAssignCoopKernel(
+    _Inout_ GraphType *Graph
     )
 {
     using AssignedType = typename GraphType::AssignedType;
@@ -981,52 +1450,278 @@ GraphCuAssignSerialKernel(
     using OrderType = typename GraphType::OrderType;
     using VertexType = typename GraphType::VertexType;
 
-    if (blockIdx.x != 0 || threadIdx.x != 0) {
-        return;
-    }
+    cg::grid_group Grid = cg::this_grid();
+    const uint32_t Tid = GlobalThreadIndex();
+    const uint32_t Stride = gridDim.x * blockDim.x;
+    const uint32_t NumberOfVertices = Graph->NumberOfVertices;
+    const uint32_t NumberOfEdges = (uint32_t)Graph->NumberOfEdges;
 
     auto *Assigned = (AssignedType *)Graph->Assigned;
-    auto *Edges3 = (Edge3Type *)Graph->Edges3;
-    auto *Order = (OrderType *)Graph->Order;
-    const EdgeType NumberOfEdges = (EdgeType)Graph->NumberOfEdges;
+    const auto *Edges3 = (const Edge3Type *)Graph->Edges3;
+    const auto *Order = (const OrderType *)Graph->Order;
+    const auto *Peeled = (const VertexType *)Graph->PeeledVertices;
+    const uint32_t *Counters = (const uint32_t *)Graph->CuEdgeLocks;
+    const uint32_t *LevelStarts = Counters + PH_CU_LEVEL_STARTS_OFFSET;
+    const uint32_t RoundCount = Counters[PH_CU_COUNTER_ROUND_COUNT];
 
-    ASSERT(Graph->Flags.IsAcyclic);
-
-    for (uint32_t Index = (uint32_t)Graph->OrderIndex;
-         Index < Graph->NumberOfKeys;
-         Index++)
-    {
-        const EdgeType Edge = (EdgeType)Order[Index];
-        const Edge3Type *Edge3 = &Edges3[Edge];
-        VertexType Vertex1;
-        VertexType Vertex2;
-        uint32_t Value;
-
-        if (!GraphCuIsVisitedVertex(Graph, Edge3->Vertex1)) {
-            Vertex1 = Edge3->Vertex1;
-            Vertex2 = Edge3->Vertex2;
-        } else {
-            Vertex1 = Edge3->Vertex2;
-            Vertex2 = Edge3->Vertex1;
-        }
-
-        Value = ((uint32_t)Edge +
-                 (uint32_t)NumberOfEdges -
-                 (uint32_t)Assigned[Vertex2]);
-        if (Value >= (uint32_t)NumberOfEdges) {
-            Value -= (uint32_t)NumberOfEdges;
-        }
-
-        //
-        // Assigned[] is expected to be reset to INITIAL_ASSIGNMENT_VALUE before
-        // this kernel runs.  Avoid trapping the device here; surface any
-        // actual behavioral regressions through the normal verify path.
-        //
-        Assigned[Vertex1] = (AssignedType)Value;
-
-        GraphCuRegisterVertexVisit(Graph, Vertex1);
-        GraphCuRegisterVertexVisit(Graph, Vertex2);
+    for (uint32_t Vertex = Tid; Vertex < NumberOfVertices; Vertex += Stride) {
+        Assigned[Vertex] = (AssignedType)INITIAL_ASSIGNMENT_VALUE;
     }
+    Grid.sync();
+
+    for (int32_t Round = (int32_t)RoundCount - 1; Round >= 0; --Round) {
+        const uint32_t Start = LevelStarts[Round + 1];
+        const uint32_t End = LevelStarts[Round];
+        for (uint32_t OrderOffset = Start + Tid;
+             OrderOffset < End;
+             OrderOffset += Stride) {
+            const EdgeType Edge = (EdgeType)Order[OrderOffset];
+            const VertexType Leaf = Peeled[OrderOffset];
+            const Edge3Type Pair = Edges3[Edge];
+            const VertexType Neighbor =
+                (VertexType)(Pair.Vertex1 ^ Pair.Vertex2 ^ Leaf);
+
+            uint32_t Value =
+                (uint32_t)Edge + NumberOfEdges - (uint32_t)Assigned[Neighbor];
+            if (Value >= NumberOfEdges) {
+                Value -= NumberOfEdges;
+            }
+            Assigned[Leaf] = (AssignedType)Value;
+        }
+        Grid.sync();
+    }
+}
+
+template<typename GraphType>
+GLOBAL
+VOID
+GraphCuAssignLevelKernel(
+    _Inout_ GraphType *Graph,
+    _In_ uint32_t Start,
+    _In_ uint32_t End
+    )
+{
+    using AssignedType = typename GraphType::AssignedType;
+    using Edge3Type = typename GraphType::Edge3Type;
+    using EdgeType = typename GraphType::EdgeType;
+    using OrderType = typename GraphType::OrderType;
+    using VertexType = typename GraphType::VertexType;
+
+    const uint32_t Tid = GlobalThreadIndex();
+    const uint32_t Stride = gridDim.x * blockDim.x;
+    const uint32_t NumberOfEdges = (uint32_t)Graph->NumberOfEdges;
+
+    auto *Assigned = (AssignedType *)Graph->Assigned;
+    const auto *Edges3 = (const Edge3Type *)Graph->Edges3;
+    const auto *Order = (const OrderType *)Graph->Order;
+    const auto *Peeled = (const VertexType *)Graph->PeeledVertices;
+
+    for (uint32_t OrderOffset = Start + Tid;
+         OrderOffset < End;
+         OrderOffset += Stride) {
+        const EdgeType Edge = (EdgeType)Order[OrderOffset];
+        const VertexType Leaf = Peeled[OrderOffset];
+        const Edge3Type Pair = Edges3[Edge];
+        const VertexType Neighbor =
+            (VertexType)(Pair.Vertex1 ^ Pair.Vertex2 ^ Leaf);
+
+        uint32_t Value =
+            (uint32_t)Edge + NumberOfEdges - (uint32_t)Assigned[Neighbor];
+        if (Value >= NumberOfEdges) {
+            Value -= NumberOfEdges;
+        }
+        Assigned[Leaf] = (AssignedType)Value;
+    }
+}
+
+template<typename GraphType>
+HOST
+static
+HRESULT
+GraphCuRunIsAcyclicMultiLaunch(
+    _In_ PGRAPH HostGraph,
+    _In_ GraphType *DeviceGraph,
+    _In_ CUstream_st *Stream
+    )
+{
+    const uint32_t V = HostGraph->NumberOfVertices;
+    const uint32_t N = HostGraph->NumberOfKeys;
+    uint32_t *FrontierA = (uint32_t *)HostGraph->CuVertexLocks;
+    uint32_t *FrontierB = FrontierA + V;
+    uint32_t *Counters = (uint32_t *)HostGraph->CuEdgeLocks;
+    uint32_t *LevelStarts = Counters + PH_CU_LEVEL_STARTS_OFFSET;
+
+    const ULONG Threads = 256;
+    ULONG Blocks = (V + Threads - 1) / Threads;
+    if (Blocks == 0) {
+        Blocks = 1;
+    }
+    if (Blocks > 2048) {
+        Blocks = 2048;
+    }
+
+    GraphCuPeelInitKernel<GraphType><<<1, 1, 0, Stream>>>(DeviceGraph);
+    GraphCuPeelScanAllKernel<GraphType><<<Blocks, Threads, 0, Stream>>>(
+        DeviceGraph);
+
+    int32_t PrevOrder = (int32_t)N;
+    uint32_t RoundCount = 0;
+    uint32_t *CurrFrontier = FrontierA;
+    uint32_t *NextFrontier = FrontierB;
+
+    for (;;) {
+        int32_t NewOrder = 0;
+        CUDA_CALL(cudaMemcpyAsync(&NewOrder,
+                                  (const void *)&DeviceGraph->OrderIndex,
+                                  sizeof(NewOrder),
+                                  cudaMemcpyDeviceToHost,
+                                  Stream));
+        CUDA_CALL(cudaStreamSynchronize(Stream));
+
+        if (NewOrder >= PrevOrder) {
+            break;
+        }
+
+        const uint32_t ClampedOrder = (uint32_t)(NewOrder > 0 ? NewOrder : 0);
+        CUDA_CALL(cudaMemcpyAsync(&LevelStarts[RoundCount + 1u],
+                                  &ClampedOrder,
+                                  sizeof(ClampedOrder),
+                                  cudaMemcpyHostToDevice,
+                                  Stream));
+        RoundCount++;
+
+        if (NewOrder <= 0) {
+            PrevOrder = 0;
+            break;
+        }
+
+        CUDA_CALL(cudaMemsetAsync(&Counters[PH_CU_COUNTER_NEXT_FRONTIER],
+                                  0,
+                                  sizeof(uint32_t),
+                                  Stream));
+
+        const uint32_t PeeledThisRound = (uint32_t)(PrevOrder - NewOrder);
+        ULONG ApplyBlocks = (PeeledThisRound + Threads - 1) / Threads;
+        if (ApplyBlocks == 0) {
+            ApplyBlocks = 1;
+        }
+        if (ApplyBlocks > 2048) {
+            ApplyBlocks = 2048;
+        }
+
+        GraphCuPeelApplyKernel<GraphType><<<ApplyBlocks, Threads, 0, Stream>>>(
+            DeviceGraph,
+            NewOrder,
+            PrevOrder,
+            NextFrontier);
+
+        uint32_t NextCount = 0;
+        CUDA_CALL(cudaMemcpyAsync(&NextCount,
+                                  &Counters[PH_CU_COUNTER_NEXT_FRONTIER],
+                                  sizeof(NextCount),
+                                  cudaMemcpyDeviceToHost,
+                                  Stream));
+        CUDA_CALL(cudaStreamSynchronize(Stream));
+
+        PrevOrder = NewOrder;
+        if (NextCount == 0u) {
+            break;
+        }
+
+        uint32_t *Tmp = CurrFrontier;
+        CurrFrontier = NextFrontier;
+        NextFrontier = Tmp;
+
+        ULONG ScanBlocks = (NextCount + Threads - 1) / Threads;
+        if (ScanBlocks == 0) {
+            ScanBlocks = 1;
+        }
+        if (ScanBlocks > 2048) {
+            ScanBlocks = 2048;
+        }
+        GraphCuPeelScanFrontierKernel<GraphType>
+            <<<ScanBlocks, Threads, 0, Stream>>>(
+                DeviceGraph,
+                CurrFrontier,
+                NextCount);
+    }
+
+    const uint32_t Deleted = N - (uint32_t)(PrevOrder > 0 ? PrevOrder : 0);
+    CUDA_CALL(cudaMemcpyAsync(&Counters[PH_CU_COUNTER_ROUND_COUNT],
+                              &RoundCount,
+                              sizeof(RoundCount),
+                              cudaMemcpyHostToDevice,
+                              Stream));
+    CUDA_CALL(cudaMemcpyAsync((void *)&DeviceGraph->DeletedEdgeCount,
+                              &Deleted,
+                              sizeof(Deleted),
+                              cudaMemcpyHostToDevice,
+                              Stream));
+    CUDA_CALL(cudaMemcpyAsync((void *)&DeviceGraph->CuIsAcyclicPhase1Attempts,
+                              &RoundCount,
+                              sizeof(RoundCount),
+                              cudaMemcpyHostToDevice,
+                              Stream));
+    CUDA_CALL(cudaStreamSynchronize(Stream));
+    return S_OK;
+}
+
+template<typename GraphType>
+HOST
+static
+HRESULT
+GraphCuRunAssignMultiLaunch(
+    _In_ PGRAPH HostGraph,
+    _In_ GraphType *DeviceGraph,
+    _In_ CUstream_st *Stream
+    )
+{
+    uint32_t RoundCount = 0;
+    const uint32_t *Counters = (const uint32_t *)HostGraph->CuEdgeLocks;
+    const uint32_t *DeviceLevelStarts = Counters + PH_CU_LEVEL_STARTS_OFFSET;
+
+    CUDA_CALL(cudaMemsetAsync(HostGraph->Assigned,
+                              0,
+                              (size_t)HostGraph->Info->AssignedSizeInBytes,
+                              Stream));
+    CUDA_CALL(cudaMemcpyAsync(&RoundCount,
+                              &Counters[PH_CU_COUNTER_ROUND_COUNT],
+                              sizeof(RoundCount),
+                              cudaMemcpyDeviceToHost,
+                              Stream));
+    CUDA_CALL(cudaStreamSynchronize(Stream));
+
+    if (RoundCount == 0u) {
+        return S_OK;
+    }
+
+    std::vector<uint32_t> HostLevels(RoundCount + 1u);
+    CUDA_CALL(cudaMemcpyAsync(HostLevels.data(),
+                              DeviceLevelStarts,
+                              HostLevels.size() * sizeof(uint32_t),
+                              cudaMemcpyDeviceToHost,
+                              Stream));
+    CUDA_CALL(cudaStreamSynchronize(Stream));
+
+    const ULONG Threads = 256;
+    for (int32_t Round = (int32_t)RoundCount - 1; Round >= 0; --Round) {
+        const uint32_t Start = HostLevels[(size_t)Round + 1u];
+        const uint32_t End = HostLevels[(size_t)Round];
+        if (End <= Start) {
+            continue;
+        }
+        ULONG Blocks = ((End - Start) + Threads - 1) / Threads;
+        if (Blocks > 2048) {
+            Blocks = 2048;
+        }
+        GraphCuAssignLevelKernel<GraphType><<<Blocks, Threads, 0, Stream>>>(
+            DeviceGraph,
+            Start,
+            End);
+    }
+
+    CUDA_CALL(cudaStreamSynchronize(Stream));
+    return S_OK;
 }
 
 template<typename GraphType>
@@ -1034,7 +1729,8 @@ GLOBAL
 VOID
 GraphCuVerifyKernel(
     _In_ GraphType *Graph,
-    _Inout_ uint32_t *Failures
+    _Inout_ uint32_t *Failures,
+    const GRAPH_SEEDS GraphSeeds
     )
 {
     using AssignedType = typename GraphType::AssignedType;
@@ -1059,7 +1755,7 @@ GraphCuVerifyKernel(
 
     while (Index < NumberOfKeys) {
         Key = Keys[Index];
-        Hash = HashFunction(Key, HashMask, Graph->GraphSeeds);
+        Hash = HashFunction(Key, HashMask, GraphSeeds);
 
         if (Hash.Vertex1 == Hash.Vertex2) {
             atomicAdd(Failures, 1u);
@@ -1079,6 +1775,47 @@ GraphCuVerifyKernel(
     }
 }
 
+template<typename GraphType>
+static
+HRESULT
+GraphCuTryLaunchCoopGraphKernel(
+    _In_ PVOID KernelFn,
+    _In_ ULONG WorkItems,
+    _In_ GraphType *DeviceGraph,
+    _In_ CUstream_st *Stream,
+    _In_ BOOLEAN SyncStream
+    )
+{
+    ULONG CoopBlocks = 0;
+    ULONG CoopThreads = 0;
+    HRESULT CoopResult = GetCoopKernelConfig(KernelFn,
+                                             WorkItems,
+                                             CoopBlocks,
+                                             CoopThreads);
+    if (FAILED(CoopResult)) {
+        return CoopResult;
+    }
+
+    GraphType *Arg = DeviceGraph;
+    void *CoopArgs[] = { &Arg };
+    cudaError_t LaunchErr = cudaLaunchCooperativeKernel(KernelFn,
+                                                        dim3(CoopBlocks),
+                                                        dim3(CoopThreads),
+                                                        CoopArgs,
+                                                        0,
+                                                        Stream);
+    if (LaunchErr == cudaErrorCooperativeLaunchTooLarge ||
+        LaunchErr == cudaErrorNotSupported) {
+        (void)cudaGetLastError();
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    CUDA_CALL(LaunchErr);
+    if (SyncStream) {
+        CUDA_CALL(cudaStreamSynchronize(Stream));
+    }
+    return S_OK;
+}
+
 EXTERN_C
 HOST
 HRESULT
@@ -1092,63 +1829,84 @@ GraphCuIsAcyclic(
     BOOLEAN IsAcyclic = FALSE;
     LONG DeviceOrderIndex = 0;
     ULONG DeviceDeletedEdges = 0;
+    ULONG DeviceRoundCount = 0;
+    HRESULT CoopResult;
 
     PGRAPH DeviceGraph;
     CUstream_st* Stream;
     PPH_CU_SOLVE_CONTEXT SolveContext;
-    ULONG SharedMemory = SharedMemoryInBytes;
 
-    //
-    // Initialize aliases.
-    //
+    (void)BlocksPerGrid;
+    (void)ThreadsPerBlock;
+    (void)SharedMemoryInBytes;
 
     SolveContext = Graph->CuSolveContext;
     DeviceGraph = Graph->CuDeviceGraph;
     Stream = (CUstream_st *)SolveContext->Stream;
 
-    BlocksPerGrid = 1;
-    ThreadsPerBlock = 1;
-    SharedMemory = 0;
-
     if (IsUsingAssigned16(Graph)) {
-        GraphCuIsAcyclicSerialKernel<<<BlocksPerGrid,
-                                       ThreadsPerBlock,
-                                       SharedMemory,
-                                       Stream>>>((PGRAPH16)DeviceGraph);
+        CoopResult = GraphCuTryLaunchCoopGraphKernel<GRAPH16>(
+            (PVOID)GraphCuIsAcyclicCoopKernel<GRAPH16>,
+            Graph->NumberOfVertices,
+            (PGRAPH16)DeviceGraph,
+            Stream,
+            FALSE);
+        if (FAILED(CoopResult)) {
+            if (CoopResult != PH_E_NOT_IMPLEMENTED) {
+                return CoopResult;
+            }
+            HRESULT FallbackHr = GraphCuRunIsAcyclicMultiLaunch<GRAPH16>(
+                Graph, (PGRAPH16)DeviceGraph, Stream);
+            if (FAILED(FallbackHr)) {
+                return FallbackHr;
+            }
+        }
     } else {
-        GraphCuIsAcyclicSerialKernel<<<BlocksPerGrid,
-                                       ThreadsPerBlock,
-                                       SharedMemory,
-                                       Stream>>>((PGRAPH32)DeviceGraph);
+        CoopResult = GraphCuTryLaunchCoopGraphKernel<GRAPH32>(
+            (PVOID)GraphCuIsAcyclicCoopKernel<GRAPH32>,
+            Graph->NumberOfVertices,
+            (PGRAPH32)DeviceGraph,
+            Stream,
+            FALSE);
+        if (FAILED(CoopResult)) {
+            if (CoopResult != PH_E_NOT_IMPLEMENTED) {
+                return CoopResult;
+            }
+            HRESULT FallbackHr = GraphCuRunIsAcyclicMultiLaunch<GRAPH32>(
+                Graph, (PGRAPH32)DeviceGraph, Stream);
+            if (FAILED(FallbackHr)) {
+                return FallbackHr;
+            }
+        }
     }
 
     CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceOrderIndex,
-                              (PVOID)&DeviceGraph->OrderIndex,
+                              (const void *)&DeviceGraph->OrderIndex,
                               sizeof(DeviceOrderIndex),
                               cudaMemcpyDeviceToHost,
                               Stream));
 
     CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceDeletedEdges,
-                              (PVOID)&DeviceGraph->DeletedEdgeCount,
+                              (const void *)&DeviceGraph->DeletedEdgeCount,
                               sizeof(DeviceDeletedEdges),
+                              cudaMemcpyDeviceToHost,
+                              Stream));
+
+    CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceRoundCount,
+                              (const void *)&DeviceGraph->CuIsAcyclicPhase1Attempts,
+                              sizeof(DeviceRoundCount),
                               cudaMemcpyDeviceToHost,
                               Stream));
 
     CUDA_CALL(cudaStreamSynchronize(Stream));
 
-    Graph->CuIsAcyclicPhase1Attempts = 1;
+    Graph->CuIsAcyclicPhase1Attempts = (DeviceRoundCount > 0) ? DeviceRoundCount : 1u;
     Graph->DeletedEdgeCount = DeviceDeletedEdges;
     Graph->OrderIndex = DeviceOrderIndex;
 
     if (DeviceOrderIndex <= 0) {
         IsAcyclic = TRUE;
     }
-
-    //
-    // Make a note that we're acyclic if applicable in the graph's flags.
-    // This is checked by GraphAssign() to ensure we only operate on acyclic
-    // graphs.
-    //
 
     if (IsAcyclic) {
         Graph->Flags.IsAcyclic = TRUE;
@@ -1168,6 +1926,9 @@ GraphCuAssign(
     )
 {
     HRESULT Result = S_OK;
+    HRESULT CoopResult;
+    ULONG CoopBlocks = 0;
+    ULONG CoopThreads = 0;
     PGRAPH DeviceGraph;
     CUstream_st *Stream;
     PPH_CU_SOLVE_CONTEXT SolveContext;
@@ -1181,16 +1942,34 @@ GraphCuAssign(
     Stream = (CUstream_st *)SolveContext->Stream;
 
     if (IsUsingAssigned16(Graph)) {
-        GraphCuAssignSerialKernel<GRAPH16><<<1, 1, 0, Stream>>>(
-            (PGRAPH16)DeviceGraph
-        );
+        CoopResult = GraphCuTryLaunchCoopGraphKernel<GRAPH16>(
+            (PVOID)GraphCuAssignCoopKernel<GRAPH16>,
+            Graph->NumberOfVertices,
+            (PGRAPH16)DeviceGraph,
+            Stream,
+            TRUE);
+        if (FAILED(CoopResult)) {
+            if (CoopResult != PH_E_NOT_IMPLEMENTED) {
+                return CoopResult;
+            }
+            return GraphCuRunAssignMultiLaunch<GRAPH16>(
+                Graph, (PGRAPH16)DeviceGraph, Stream);
+        }
     } else {
-        GraphCuAssignSerialKernel<GRAPH32><<<1, 1, 0, Stream>>>(
-            (PGRAPH32)DeviceGraph
-        );
+        CoopResult = GraphCuTryLaunchCoopGraphKernel<GRAPH32>(
+            (PVOID)GraphCuAssignCoopKernel<GRAPH32>,
+            Graph->NumberOfVertices,
+            (PGRAPH32)DeviceGraph,
+            Stream,
+            TRUE);
+        if (FAILED(CoopResult)) {
+            if (CoopResult != PH_E_NOT_IMPLEMENTED) {
+                return CoopResult;
+            }
+            return GraphCuRunAssignMultiLaunch<GRAPH32>(
+                Graph, (PGRAPH32)DeviceGraph, Stream);
+        }
     }
-
-    CUDA_CALL(cudaStreamSynchronize(Stream));
 
     return Result;
 }
@@ -1236,15 +2015,8 @@ GraphCuVerify(
         goto End;
     }
 
-    CuResult = cudaMalloc((void **)&DeviceFailures, sizeof(*DeviceFailures));
-    if (CuResult != cudaSuccess) {
-        printf("Error %s at %s:%d\n",
-               cudaGetErrorString(cudaGetLastError()),
-               __FILE__,
-               __LINE__-1);
-        Result = PH_E_CUDA_ERROR;
-        goto End;
-    }
+    DeviceFailures =
+        &((uint32_t *)Graph->CuEdgeLocks)[PH_CU_COUNTER_VERIFY_FAILS];
 
     CuResult = cudaMemsetAsync(DeviceFailures, 0, sizeof(*DeviceFailures), Stream);
     if (CuResult != cudaSuccess) {
@@ -1261,13 +2033,15 @@ GraphCuVerify(
                                        ThreadsPerBlock,
                                        SharedMemory,
                                        Stream>>>((PGRAPH16)DeviceGraph,
-                                                 DeviceFailures);
+                                                 DeviceFailures,
+                                                 Graph->GraphSeeds);
     } else {
         GraphCuVerifyKernel<GRAPH32><<<BlocksPerGrid,
                                        ThreadsPerBlock,
                                        SharedMemory,
                                        Stream>>>((PGRAPH32)DeviceGraph,
-                                                 DeviceFailures);
+                                                 DeviceFailures,
+                                                 Graph->GraphSeeds);
     }
 
     CuResult = cudaMemcpyAsync(&Failures,
@@ -1299,11 +2073,6 @@ GraphCuVerify(
     }
 
 End:
-    if (DeviceFailures) {
-        cudaFree(DeviceFailures);
-        DeviceFailures = nullptr;
-    }
-
     return Result;
 }
 

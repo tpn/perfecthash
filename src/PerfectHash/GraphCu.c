@@ -294,6 +294,7 @@ Return Value:
     FREE_MANAGED_ARRAY(Assigned);
     FREE_MANAGED_ARRAY(Vertices3);
     FREE_MANAGED_ARRAY(VertexPairs);
+    FREE_MANAGED_ARRAY(PeeledVertices);
 
     FREE_MANAGED_ARRAY(CuVertexLocks);
     FREE_MANAGED_ARRAY(CuEdgeLocks);
@@ -718,16 +719,23 @@ Return Value:
     }
 
     //
-    // Allocate arrays.
+    // Allocate arrays.  Order, Assigned, Vertices3, and VertexPairs use
+    // stream-attached managed memory so any winning-graph file or debug
+    // observer can read them after stream sync while avoiding host faults
+    // during GPU solving; PeeledVertices and the frontier/level scratch
+    // buffers (CuVertexLocks / CuEdgeLocks) stay purely device-resident.
     //
 
     ALLOC_MANAGED_ARRAY(Order);
     ALLOC_MANAGED_ARRAY(Assigned);
     ALLOC_MANAGED_ARRAY(Vertices3);
     ALLOC_MANAGED_ARRAY(VertexPairs);
+    ALLOC_DEVICE_ARRAY(PeeledVertices);
 
-    ALLOC_MANAGED_ARRAY(CuVertexLocks);
-    ALLOC_MANAGED_ARRAY(CuEdgeLocks);
+    ALLOC_DEVICE_ARRAY(CuVertexLocks);
+    ALLOC_DEVICE_ARRAY(CuEdgeLocks);
+
+    Graph->Flags.Vertices3Dirty = TRUE;
 
     //
     // Set the bitmap sizes and then allocate (or reallocate) the bitmap
@@ -1055,61 +1063,13 @@ Return Value:
     }
 
     //
-    // Clear the bitmap buffers.
+    // Only clear device Vertices3 when a previous attempt actually populated
+    // it (failed HashKeys collision checks exit before touching Vertices3).
+    // Order, PeeledVertices, and VertexPairs are overwritten on use, and
+    // Assigned is zeroed on device inside GraphCuAssign on the winning solve.
     //
 
-#define ZERO_BITMAP_BUFFER(Name)                             \
-    if (Info->Name##BufferSizeInBytes > 0) {                 \
-        ASSERT(0 == Info->Name##BufferSizeInBytes -          \
-               ((Info->Name##BufferSizeInBytes >> 3) << 3)); \
-        ZeroMemory((PDWORD64)Graph->Name.Buffer,             \
-                   Info->Name##BufferSizeInBytes);           \
-    }
-
-    ZERO_BITMAP_BUFFER(DeletedEdgesBitmap);
-    ZERO_BITMAP_BUFFER(AssignedBitmap);
-    ZERO_BITMAP_BUFFER(IndexBitmap);
-
-#define ZERO_MANAGED_BITMAP_BUFFER(Name)                                 \
-    if (Info->Name##BufferSizeInBytes > 0) {                             \
-        CuResult = Cu->MemsetD8Async(                                    \
-            (PVOID)Graph->Name.Buffer,                                   \
-            0,                                                           \
-            Info->Name##BufferSizeInBytes,                               \
-            SolveContext->Stream                                         \
-        );                                                               \
-        if (CU_FAILED(CuResult)) {                                       \
-            CU_ERROR(GraphCuReset_MemsetD8Async_##Name##_Bitmap,         \
-                     CuResult);                                           \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                   \
-            goto Error;                                                  \
-        }                                                                \
-    }
-
-    ZERO_MANAGED_BITMAP_BUFFER(VisitedVerticesBitmap);
-
-    //
-    // "Empty" all of the nodes.
-    //
-
-#define EMPTY_ARRAY(Name)                              \
-    if (Info->Name##SizeInBytes > 0) {                 \
-        ASSERT(0 == Info->Name##SizeInBytes -          \
-               ((Info->Name##SizeInBytes >> 3) << 3)); \
-        FillMemory((PDWORD64)Graph->Name,              \
-                   Info->Name##SizeInBytes,            \
-                   (BYTE)~0);                          \
-    }
-
-    EMPTY_ARRAY(Next);
-    EMPTY_ARRAY(First);
-    EMPTY_ARRAY(Edges);
-
-    //
-    // The Order and Assigned arrays get zeroed.
-    //
-
-#define ZERO_MANAGED_ARRAY(Name)                                               \
+#define ZERO_DEVICE_OR_MANAGED_ARRAY(Name)                                     \
     if (Info->Name##SizeInBytes > 0) {                                         \
         ASSERT(0 == Info->Name##SizeInBytes -                                  \
                ((Info->Name##SizeInBytes >> 3) << 3));                         \
@@ -1126,42 +1086,16 @@ Return Value:
         }                                                                      \
     }
 
-#define EMPTY_MANAGED_ARRAY(Name)                                               \
-    if (Info->Name##SizeInBytes > 0) {                                          \
-        ASSERT(0 == Info->Name##SizeInBytes -                                   \
-               ((Info->Name##SizeInBytes >> 3) << 3));                          \
-        CuResult = Cu->MemsetD8Async(                                           \
-            (PVOID)Graph->Name,                                                 \
-            ((BYTE)~0),                                                         \
-            Info->Name##SizeInBytes,                                            \
-            SolveContext->Stream                                                \
-        );                                                                      \
-        if (CU_FAILED(CuResult)) {                                              \
-            CU_ERROR(GraphCuReset_MemsetD8Async_##Name##_EmptyArray, CuResult); \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                          \
-            goto Error;                                                         \
-        }                                                                       \
+    if (Graph->Flags.Vertices3Dirty != FALSE) {
+        ZERO_DEVICE_OR_MANAGED_ARRAY(Vertices3);
+        Graph->Flags.Vertices3Dirty = FALSE;
     }
 
-    ZERO_MANAGED_ARRAY(Order);
-    ZERO_MANAGED_ARRAY(Assigned);
-    ZERO_MANAGED_ARRAY(Vertices3);
-
-    //
-    // The vertex pairs and locks default to -1 (0xffffffff).
-    //
-
-    EMPTY_MANAGED_ARRAY(VertexPairs);
-    EMPTY_MANAGED_ARRAY(CuVertexLocks);
-    EMPTY_MANAGED_ARRAY(CuEdgeLocks);
-
-    if (!IsUsingAssigned16(Graph)) {
-        Graph->OrderIndex = (LONG)Graph->NumberOfKeys;
-        ASSERT(Graph->OrderIndex > 0);
-    } else {
-        Graph->Order16Index = (SHORT)Graph->NumberOfKeys;
-        ASSERT(Graph->Order16Index > 0);
-    }
+    Graph->OrderIndex = (LONG)Graph->NumberOfKeys;
+    ASSERT(Graph->OrderIndex > 0);
+    Graph->CuHashKeysCollisionFailures.QuadPart = 0;
+    Graph->CuHashKeysResult = S_OK;
+    Graph->CuIsAcyclicResult = S_OK;
 
     //
     // Clear any remaining values.
@@ -1220,11 +1154,12 @@ Return Value:
 
     //
     // Avoid the overhead of resetting the memory coverage if we're in "first
-    // graph wins" mode and have been requested to skip memory coverage.
+    // graph wins" mode and have been requested to skip memory coverage, while
+    // still synchronizing the updated host GRAPH metadata to DeviceGraph.
     //
 
     if (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context)) {
-        goto End;
+        goto CopyGraphToDevice;
     }
 
     //
@@ -1311,6 +1246,8 @@ Return Value:
         ZERO_MANAGED_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerCacheLine);
     }
 
+CopyGraphToDevice:
+
     //
     // At this point, we've reset the host-backed Graph instance, and need to
     // copy the entire structure over to the GPU device.
@@ -1325,7 +1262,8 @@ Return Value:
     CU_CHECK(CuResult, MemcpyHtoDAsync);
 
 
-    if (Graph->CpuGraph) {
+    if (Graph->CpuGraph &&
+        !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context)) {
         Result = Graph->CpuGraph->Vtbl->Reset(Graph->CpuGraph);
         if (FAILED(Result)) {
             PH_ERROR(GraphReset_CpuGraphReset, Result);
@@ -1502,9 +1440,21 @@ Name(                                                            \
         goto End;                                                \
     }                                                            \
                                                                  \
-    CopyMemory(ScratchVertices,                                  \
-               CpuGraph->VerticesField,                          \
-               NumberOfVertices * sizeof(*ScratchVertices));      \
+    if (CpuGraph->Flags.UsingPackedVertices3 != FALSE &&         \
+        CpuGraph->Flags.AttemptPromotedVertices3 == FALSE &&     \
+        sizeof(*ScratchVertices) == sizeof(VERTEX3)) {           \
+        for (Index = 0; Index < NumberOfVertices; Index++) {     \
+            ULONG Packed = CpuGraph->PackedVertices3[Index];     \
+            ScratchVertices[Index].Degree =                      \
+                (EdgeType)(Packed >> 24);                        \
+            ScratchVertices[Index].Edges =                       \
+                (EdgeType)(Packed & 0x00FFFFFFu);                \
+        }                                                        \
+    } else {                                                     \
+        CopyMemory(ScratchVertices,                              \
+                   CpuGraph->VerticesField,                      \
+                   NumberOfVertices * sizeof(*ScratchVertices)); \
+    }                                                            \
                                                                  \
     for (Index = NumberOfKeys; Index > 0; Index--) {             \
         ULONG OrderIndex;                                        \
@@ -1656,6 +1606,10 @@ GraphCuAddKeys(
                          Graph->CuThreadsPerBlock,
                          Graph->CuSharedMemory);
 
+    if (SUCCEEDED(Graph->CuHashKeysResult)) {
+        Graph->Flags.Vertices3Dirty = TRUE;
+    }
+
     QueryPerformanceCounter(&End);
     CaptureCuElapsedMicroseconds(Graph,
                                  Start,
@@ -1800,6 +1754,12 @@ GraphCuIsAcyclic(
 
     ASSERT(Graph->CpuGraph != NULL);
     ASSERT(Graph->Impl == 3);
+
+    if (Graph->CpuGraph->Flags.Vertices3Dirty != FALSE &&
+        Info->Vertices3SizeInBytes > 0) {
+        ZeroMemory(Graph->CpuGraph->Vertices3, Info->Vertices3SizeInBytes);
+        Graph->CpuGraph->Flags.Vertices3Dirty = FALSE;
+    }
 
     Result = Graph->CpuGraph->Vtbl->AddKeys(Graph->CpuGraph,
                                             NumberOfKeys,
