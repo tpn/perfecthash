@@ -11,6 +11,10 @@ Abstract:
     This header exposes a minimal public API for runtime creation of
     32-bit perfect hash tables via online mode and RawDog JIT.
 
+    Lookups on a stable table may run concurrently. Finish all lookups
+    before compiling or releasing that table, since recompilation can
+    replace its executable code.
+
 --*/
 
 #pragma once
@@ -61,6 +65,11 @@ typedef enum PH_ONLINE_RAWDOG_JIT_MAX_ISA {
     PhOnlineRawdogJitMaxIsaSve2,
 } PH_ONLINE_RAWDOG_JIT_MAX_ISA;
 
+#define PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS          (1u << 0)
+#define PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER (1u << 1)
+#define PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED    (1u << 2)
+#define PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16      (1u << 3)
+
 PH_ONLINE_RAWDOG_API
 int32_t
 PhOnlineRawdogOpen(
@@ -85,6 +94,17 @@ PhOnlineRawdogCreateTable32(
 
 PH_ONLINE_RAWDOG_API
 int32_t
+PhOnlineRawdogCreateTable32Ex(
+    PH_ONLINE_RAWDOG_CONTEXT *Context,
+    PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    PH_ONLINE_RAWDOG_TABLE **TablePointer
+    );
+
+PH_ONLINE_RAWDOG_API
+int32_t
 PhOnlineRawdogCompileTable(
     PH_ONLINE_RAWDOG_CONTEXT *Context,
     PH_ONLINE_RAWDOG_TABLE *Table,
@@ -98,6 +118,15 @@ PhOnlineRawdogIndex32(
     PH_ONLINE_RAWDOG_TABLE *Table,
     uint32_t Key,
     uint32_t *Index
+    );
+
+PH_ONLINE_RAWDOG_API
+int32_t
+PhOnlineRawdogIndex32Batch(
+    PH_ONLINE_RAWDOG_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
     );
 
 PH_ONLINE_RAWDOG_API

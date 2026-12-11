@@ -22,7 +22,15 @@ extern "C" {
 
 #include <PerfectHash/PerfectHashErrors.h>
 
-#ifdef PH_WINDOWS
+#if defined(PH_WINDOWS) || (defined(_WIN32) && !defined(PH_COMPAT))
+#ifndef PH_WINDOWS
+#define PH_WINDOWS
+#endif
+#ifndef _PERFECT_HASH_INTERNAL_BUILD
+#if defined(__cplusplus) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+#endif
 
 //
 // N.B. The warning disable glue is necessary to get the system headers to
@@ -52,6 +60,9 @@ extern "C" {
 #pragma warning(disable: 4255)
 #pragma warning(disable: 4668)
 #include <Windows.h>
+#ifdef WIN32_LEAN_AND_MEAN
+#include <unknwn.h>
+#endif
 #pragma warning(pop)
 #include <sal.h>
 #include <specstrings.h>
@@ -322,28 +333,33 @@ typedef HRESULT *PHRESULT;
 // Bitmap macro helpers.  (Thanks ChatGPT!)
 //
 
-#define TestBit32(Address, Bit) (                          \
-    ((((PLONG32)(Address))[(Bit >> 5)] >> (Bit & 31)) & 1) \
+#define TestBit32(Address, Bit) (                              \
+    (((((PULONG)(Address))[((Bit) >> 5)]) >> ((Bit) & 31)) & 1u) \
 )
 
-#define TestBit64(Address, Bit) (                          \
-    ((((PLONG64)(Address))[(Bit >> 6)] >> (Bit & 63)) & 1) \
+#define TestBit64(Address, Bit) (                                  \
+    (((((PULONGLONG)(Address))[((Bit) >> 6)]) >> ((Bit) & 63)) & 1ULL) \
 )
 
-#define SetBit32(Address, Bit) (                               \
-    ((((PLONG32)(Address))[(Bit) >> 5] |= (1L << (Bit & 31)))) \
+#define SetBit32(Address, Bit) (                                    \
+    ((((PULONG)(Address))[((Bit) >> 5)] |= (1UL << ((Bit) & 31)))) \
 )
 
-#define SetBit64(Address, Bit) (                                \
-    ((((PLONG64)(Address))[(Bit) >> 6] |= (1LL << (Bit & 63)))) \
+#define SetBit64(Address, Bit) (                                         \
+    ((((PULONGLONG)(Address))[((Bit) >> 6)] |= (1ULL << ((Bit) & 63)))) \
 )
 
 //
 // Define start/end markers for IACA.
 //
 
+#if defined(_WIN32) && defined(_M_X64)
 #define IACA_VC_START() __writegsbyte(111, 111)
 #define IACA_VC_END()   __writegsbyte(222, 222)
+#else
+#define IACA_VC_START()
+#define IACA_VC_END()
+#endif
 
 //
 // Define an enumeration for identifying CPU architectures.
@@ -425,7 +441,7 @@ PerfectHashGetCurrentCpuArch(
 #elif defined(_M_ARM) || defined(__arm__)
     return PerfectHashArmCpuArchId;
 #elif defined(__CUDA_ARCH__)
-    return PerfectHashCudaArchId;
+    return PerfectHashCudaCpuArchId;
 #elif defined(PH_CUDA)
     return PerfectHashCudaCpuArchId;
 #else
@@ -744,7 +760,8 @@ PerfectHashInterfaceGuidToId(
             break;
         }
 #else
-        if (InlineIsEqualGUID(Guid, PerfectHashInterfaceGuids[Index])) {
+        if (PerfectHashInterfaceGuids[Index] &&
+            InlineIsEqualGUID(Guid, PerfectHashInterfaceGuids[Index])) {
             Id = (PERFECT_HASH_INTERFACE_ID)Index;
             break;
         }
@@ -2038,10 +2055,17 @@ typedef union _PERFECT_HASH_KEYS_LOAD_FLAGS {
         ULONG SortKeys:1;
 
         //
+        // When set, preserves caller key order without requiring pre-sorted
+        // inputs (while still checking for duplicates and computing key stats).
+        //
+
+        ULONG PreserveKeyOrder:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:26;
+        ULONG Unused:25;
     };
 
     LONG AsLong;
@@ -2061,6 +2085,11 @@ IsValidKeysLoadFlags(
     }
 
     if (LoadFlags->KeysAreSorted && LoadFlags->SortKeys) {
+        return E_FAIL;
+    }
+
+    if (LoadFlags->PreserveKeyOrder &&
+        (LoadFlags->SortKeys || LoadFlags->KeysAreSorted)) {
         return E_FAIL;
     }
 
@@ -3314,6 +3343,7 @@ LoadDefaultTableCreateFlags(
 
     TableCreateFlags->HashAllKeysFirst = TRUE;
     TableCreateFlags->TryUseAvx2HashFunction = TRUE;
+    TableCreateFlags->TryUseAvx512HashFunction = TRUE;
     TableCreateFlags->IncludeKeysInCompiledDll = TRUE;
     TableCreateFlags->UseRwsSectionForTableValues = TRUE;
 

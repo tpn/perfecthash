@@ -34,18 +34,69 @@ GRAPH_REGISTER_SOLVED GraphRegisterSolvedNoBestCoverage;
 GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
     GraphCalculateAssigned16MemoryCoverage;
 
-#if defined(_M_AMD64) || defined(_M_X64)
+#if defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)
 GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
     GraphCalculateAssignedMemoryCoverage_AVX2;
 
 #if !defined(PH_MAC)
-GRAPH_HASH_KEYS GraphHashKeysMultiplyShiftR_AVX2;
-GRAPH_HASH_KEYS GraphHashKeysMultiplyShiftR_AVX512;
+#define PH_DECLARE_AVX_HASH_KEYS(Name)               \
+    GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX2;      \
+    GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX512;    \
+    GRAPH_HASH_KEYS GraphHashKeys16##Name##_AVX2;    \
+    GRAPH_HASH_KEYS GraphHashKeys16##Name##_AVX512;
 
-GRAPH_HASH_KEYS GraphHashKeysMultiplyShiftRX_AVX2;
-GRAPH_HASH_KEYS GraphHashKeysMultiplyShiftRX_AVX512;
-GRAPH_HASH_KEYS GraphHashKeys16MultiplyShiftRX_AVX512;
+PH_DECLARE_AVX_HASH_KEYS(MultiplyShiftR)
+PH_DECLARE_AVX_HASH_KEYS(MultiplyShiftRX)
+PH_DECLARE_AVX_HASH_KEYS(Mulshrolate1RX)
+PH_DECLARE_AVX_HASH_KEYS(Mulshrolate2RX)
+PH_DECLARE_AVX_HASH_KEYS(Mulshrolate3RX)
+PH_DECLARE_AVX_HASH_KEYS(Mulshrolate4RX)
+
+#undef PH_DECLARE_AVX_HASH_KEYS
 #endif
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("xsave")))
+#endif
+static
+ULONGLONG
+PhGraphReadXcr0(
+    VOID
+    )
+{
+    return (ULONGLONG)_xgetbv(0);
+}
+
+static
+BOOLEAN
+PhGraphHostHasAvx2(
+    _In_opt_ PRTL Rtl
+    )
+{
+    if (!ARGUMENT_PRESENT(Rtl) ||
+        Rtl->CpuFeatures.AVX2 == FALSE ||
+        Rtl->CpuFeatures.OSXSAVE == FALSE) {
+        return FALSE;
+    }
+    return ((PhGraphReadXcr0() & 0x6ULL) == 0x6ULL);
+}
+
+static
+BOOLEAN
+PhGraphHostHasAvx512(
+    _In_opt_ PRTL Rtl
+    )
+{
+    if (!ARGUMENT_PRESENT(Rtl) ||
+        Rtl->CpuFeatures.AVX512F == FALSE ||
+        Rtl->CpuFeatures.AVX512VL == FALSE ||
+        Rtl->CpuFeatures.AVX512BW == FALSE ||
+        Rtl->CpuFeatures.AVX512DQ == FALSE ||
+        Rtl->CpuFeatures.OSXSAVE == FALSE) {
+        return FALSE;
+    }
+    return ((PhGraphReadXcr0() & 0xE6ULL) == 0xE6ULL);
+}
 #endif
 
 GRAPH_HASH_KEYS GraphHashKeysJitBound;
@@ -69,6 +120,69 @@ GRAPH_IS_ACYCLIC GraphIsAcyclic16;
 GRAPH_ADD_KEYS GraphHashKeysThenAdd16;
 GRAPH_REGISTER_SOLVED GraphRegisterSolved16;
 GRAPH_REGISTER_SOLVED GraphRegisterSolved16NoBestCoverage;
+
+static
+VOID
+GraphSelectSimdHashKeysRoutine(
+    _Inout_ PGRAPH Graph,
+    _In_ PRTL Rtl,
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
+    _In_ PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags,
+    _In_ BOOLEAN UseAssigned16
+    )
+{
+    Graph->Flags.UsedAvx2HashFunction = FALSE;
+    Graph->Flags.UsedAvx512HashFunction = FALSE;
+
+    if (TableCreateFlags.HashAllKeysFirst == FALSE) {
+        return;
+    }
+
+#if (defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)) && !defined(PH_MAC)
+    {
+        const BOOLEAN UseAvx512 =
+            (TableCreateFlags.TryUseAvx512HashFunction != FALSE) &&
+            PhGraphHostHasAvx512(Rtl);
+        const BOOLEAN UseAvx2 =
+            (!UseAvx512) &&
+            (TableCreateFlags.TryUseAvx2HashFunction != FALSE) &&
+            PhGraphHostHasAvx2(Rtl);
+
+#define PH_DISPATCH_X64_HASH_KEYS(Name)                                        \
+        case PerfectHashHash##Name##FunctionId:                                \
+            if (UseAvx512) {                                                   \
+                Graph->Vtbl->HashKeys = UseAssigned16                          \
+                    ? GraphHashKeys16##Name##_AVX512                           \
+                    : GraphHashKeys##Name##_AVX512;                            \
+                Graph->Flags.UsedAvx512HashFunction = TRUE;                    \
+            } else if (UseAvx2) {                                              \
+                Graph->Vtbl->HashKeys = UseAssigned16                          \
+                    ? GraphHashKeys16##Name##_AVX2                             \
+                    : GraphHashKeys##Name##_AVX2;                              \
+                Graph->Flags.UsedAvx2HashFunction = TRUE;                      \
+            }                                                                  \
+            break;
+
+        switch ((ULONG)HashFunctionId) {
+            PH_DISPATCH_X64_HASH_KEYS(MultiplyShiftR)
+            PH_DISPATCH_X64_HASH_KEYS(MultiplyShiftRX)
+            PH_DISPATCH_X64_HASH_KEYS(Mulshrolate1RX)
+            PH_DISPATCH_X64_HASH_KEYS(Mulshrolate2RX)
+            PH_DISPATCH_X64_HASH_KEYS(Mulshrolate3RX)
+            PH_DISPATCH_X64_HASH_KEYS(Mulshrolate4RX)
+            default:
+                break;
+        }
+
+#undef PH_DISPATCH_X64_HASH_KEYS
+    }
+
+#else
+    UNREFERENCED_PARAMETER(Rtl);
+    UNREFERENCED_PARAMETER(HashFunctionId);
+    UNREFERENCED_PARAMETER(UseAssigned16);
+#endif
+}
 
 //
 // COM scaffolding routines for initialization and rundown.
@@ -106,54 +220,11 @@ GraphInitializeRoutines(
         if (TableCreateFlags.HashAllKeysFirst != FALSE) {
             Graph->Vtbl->AddKeys = GraphHashKeysThenAdd16;
 
-            //
-            // If we have an applicable hash function, determine if we need
-            // to swap out the hash keys routine with an AVX-optimized version.
-            //
-
-            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-
-                if (TableCreateFlags.TryUseAvx512HashFunction &&
-                    Rtl->CpuFeatures.AVX512F) {
-
-                    //
-                    // Not yet implemented.
-                    //
-
-                    NOTHING;
-
-                } else if (TableCreateFlags.TryUseAvx2HashFunction &&
-                           Rtl->CpuFeatures.AVX2) {
-
-                    //
-                    // Not yet implemented.
-                    //
-
-                    NOTHING;
-                }
-
-            } else if (HashFunctionId ==
-                       PerfectHashHashMultiplyShiftRXFunctionId) {
-
-                if (TableCreateFlags.TryUseAvx512HashFunction &&
-                    Rtl->CpuFeatures.AVX512F) {
-
-#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC)
-                    Graph->Vtbl->HashKeys =
-                        GraphHashKeys16MultiplyShiftRX_AVX512;
-                    Graph->Flags.UsedAvx512HashFunction = TRUE;
-#endif
-
-                } else if (TableCreateFlags.TryUseAvx2HashFunction &&
-                           Rtl->CpuFeatures.AVX2) {
-
-                    //
-                    // Not yet implemented.
-                    //
-
-                    NOTHING;
-                }
-            }
+            GraphSelectSimdHashKeysRoutine(Graph,
+                                           Rtl,
+                                           HashFunctionId,
+                                           TableCreateFlags,
+                                           TRUE);
 
             if (TableCreateFlags.TryUseJitHashFunction) {
                 PERFECT_HASH_TABLE_COMPILE_FLAGS HashJitFlags;
@@ -197,49 +268,11 @@ GraphInitializeRoutines(
         if (TableCreateFlags.HashAllKeysFirst != FALSE) {
             Graph->Vtbl->AddKeys = GraphHashKeysThenAdd;
 
-            //
-            // If we have an applicable hash function, determine if we need
-            // to swap out the hash keys routine with an AVX-optimized version.
-            //
-
-            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-
-                if (TableCreateFlags.TryUseAvx512HashFunction &&
-                    Rtl->CpuFeatures.AVX512F) {
-
-#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC)
-                    Graph->Vtbl->HashKeys = GraphHashKeysMultiplyShiftR_AVX512;
-                    Graph->Flags.UsedAvx512HashFunction = TRUE;
-#endif
-
-                } else if (TableCreateFlags.TryUseAvx2HashFunction &&
-                           Rtl->CpuFeatures.AVX2) {
-
-#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC)
-                    Graph->Vtbl->HashKeys = GraphHashKeysMultiplyShiftR_AVX2;
-                    Graph->Flags.UsedAvx2HashFunction = TRUE;
-#endif
-                }
-            } else if (HashFunctionId ==
-                       PerfectHashHashMultiplyShiftRXFunctionId) {
-
-                if (TableCreateFlags.TryUseAvx512HashFunction &&
-                    Rtl->CpuFeatures.AVX512F) {
-
-#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC)
-                    Graph->Vtbl->HashKeys = GraphHashKeysMultiplyShiftRX_AVX512;
-                    Graph->Flags.UsedAvx512HashFunction = TRUE;
-#endif
-
-                } else if (TableCreateFlags.TryUseAvx2HashFunction &&
-                           Rtl->CpuFeatures.AVX2) {
-
-#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC)
-                    Graph->Vtbl->HashKeys = GraphHashKeysMultiplyShiftRX_AVX2;
-                    Graph->Flags.UsedAvx2HashFunction = TRUE;
-#endif
-                }
-            }
+            GraphSelectSimdHashKeysRoutine(Graph,
+                                           Rtl,
+                                           HashFunctionId,
+                                           TableCreateFlags,
+                                           FALSE);
 
             if (TableCreateFlags.TryUseJitHashFunction &&
                 Table->State.UsingAssigned16 == FALSE) {
@@ -742,6 +775,7 @@ Return Value:
         CONTEXT_END_TIMERS(Solve);
         SetStopSolving(Context);
         if (WantsAssignedMemoryCoverage(Graph)) {
+            Graph->Flags.CoverageDirty = TRUE;
             Graph->Vtbl->CalculateAssignedMemoryCoverage(Graph);
             if (IsUsingAssigned16(Graph)) {
                 CopyCoverage16(Context->Table->Coverage16,
@@ -772,8 +806,10 @@ Return Value:
     //
 
     if (WantsAssignedMemoryCoverage(Graph)) {
+        Graph->Flags.CoverageDirty = TRUE;
         Graph->Vtbl->CalculateAssignedMemoryCoverage(Graph);
     } else if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
+        Graph->Flags.CoverageDirty = TRUE;
         Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset(Graph);
     }
 
@@ -1873,8 +1909,16 @@ Return Value:
     // Sanity check our assigned bitmap is clear.
     //
 
+    if (Graph->Flags.AssignedBitmapDirty != FALSE &&
+        Info->AssignedBitmapBufferSizeInBytes > 0) {
+        ZeroMemory((PDWORD64)Graph->AssignedBitmap.Buffer,
+                   Info->AssignedBitmapBufferSizeInBytes);
+        Graph->Flags.AssignedBitmapDirty = FALSE;
+    }
+
     NumberOfAssignments = Rtl->RtlNumberOfSetBits(&Graph->AssignedBitmap);
     ASSERT(NumberOfAssignments == 0);
+    Graph->Flags.AssignedBitmapDirty = TRUE;
 
     //
     // Allocate a values array if one is not present.
@@ -2112,8 +2156,16 @@ Return Value:
     // Sanity check our assigned bitmap is clear.
     //
 
+    if (Graph->Flags.AssignedBitmapDirty != FALSE &&
+        Info->AssignedBitmapBufferSizeInBytes > 0) {
+        ZeroMemory((PDWORD64)Graph->AssignedBitmap.Buffer,
+                   Info->AssignedBitmapBufferSizeInBytes);
+        Graph->Flags.AssignedBitmapDirty = FALSE;
+    }
+
     NumberOfAssignments = Rtl->RtlNumberOfSetBits(&Graph->AssignedBitmap);
     ASSERT(NumberOfAssignments == 0);
+    Graph->Flags.AssignedBitmapDirty = TRUE;
 
     //
     // Allocate a values array if one is not present.
@@ -2573,6 +2625,9 @@ Return Value:
 
 
 #if defined(_M_X64) || defined(_M_AMD64) || defined(__x86_64__)
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("avx2,popcnt")))
+#endif
 _Use_decl_annotations_
 VOID
 GraphCalculateAssignedMemoryCoverage_AVX2(
@@ -2657,15 +2712,17 @@ Return Value:
         //
 
         //
-        // First 32 bytes of the cache line.
+        // First 32 bytes of the cache line.  Use unsigned equality against
+        // AllZeros (8 - popcnt(ZeroLanes)) rather than signed _mm256_cmpgt_epi32
+        // so 32-bit Assigned values >= 0x80000000 are counted accurately.
         //
 
         Assigned = (PBYTE)AssignedCacheLine;
         AssignedYmm = _mm256_stream_load_si256((PYMMWORD)Assigned);
-        NotZerosYmm = _mm256_cmpgt_epi32(AssignedYmm, AllZeros);
+        NotZerosYmm = _mm256_cmpeq_epi32(AssignedYmm, AllZeros);
         ShiftedYmm = _mm256_srli_epi32(NotZerosYmm, 24);
         Mask = _mm256_movemask_epi8(ShiftedYmm);
-        FirstCount = (BYTE)__popcnt(Mask);
+        FirstCount = (BYTE)(8 - __popcnt(Mask));
         ASSERT(FirstCount >= 0 && FirstCount <= 8);
 
         //
@@ -2674,10 +2731,10 @@ Return Value:
 
         Assigned += 32;
         AssignedYmm = _mm256_stream_load_si256((PYMMWORD)Assigned);
-        NotZerosYmm = _mm256_cmpgt_epi32(AssignedYmm, AllZeros);
+        NotZerosYmm = _mm256_cmpeq_epi32(AssignedYmm, AllZeros);
         ShiftedYmm = _mm256_srli_epi32(NotZerosYmm, 24);
         Mask = _mm256_movemask_epi8(ShiftedYmm);
-        SecondCount = (BYTE)__popcnt(Mask);
+        SecondCount = (BYTE)(8 - __popcnt(Mask));
         ASSERT(SecondCount >= 0 && SecondCount <= 8);
 
         Count = FirstCount + SecondCount;
@@ -4397,9 +4454,10 @@ Return Value:
 
     Result = S_OK;
 
-    // A resize can cross the 16-bit vertex limit.  Reset every routine
-    // that interprets graph storage before selecting the graph implementation.
-    if (IsUsingAssigned16(Graph) && !Table->State.UsingAssigned16) {
+    // A resize or graph reuse can change the 16-bit vertex width.  Reset every
+    // routine that interprets graph storage before selecting the implementation.
+    if ((IsUsingAssigned16(Graph) != FALSE) !=
+        (Table->State.UsingAssigned16 != FALSE)) {
         PERFECT_HASH_TABLE_CREATE_FLAGS ResizeFlags = TableCreateFlags;
 
         // Workers must not replace the shared LLVM execution engine here.
@@ -4428,16 +4486,8 @@ Return Value:
     // Do some more gross vtbl hacking based on graph impl.
     //
 
-    if (Graph->Impl) {
-
-        //
-        // If the impl has already been set and matches the incoming table's,
-        // skip this initialization.
-        //
-
-        if (Graph->Impl == Table->GraphImpl) {
-            goto SkipGraphVtblHackery;
-        }
+    if (Graph->Impl && Graph->Impl == Table->GraphImpl) {
+        goto SkipGraphVtblHackery;
     }
 
     Graph->Impl = Table->GraphImpl;
@@ -4547,12 +4597,22 @@ SkipGraphVtblHackery:
     ALLOC_ARRAY(Order, PLONG);
     ALLOC_ARRAY(Assigned, PASSIGNED);
 
+    if (Info->PeeledVerticesSizeInBytes > 0) {
+        ALLOC_ARRAY(PeeledVertices, PVERTEX);
+    }
+
     if (Graph->Impl == 1 || Graph->Impl == 2) {
+        Graph->Flags.UsingPackedVertices3 = FALSE;
         ALLOC_ARRAY(Edges, PEDGE);
         ALLOC_ARRAY(Next, PEDGE);
         ALLOC_ARRAY(First, PVERTEX);
     } else {
         ASSERT(Graph->Impl == 3);
+        Graph->Flags.UsingPackedVertices3 = (
+            Table->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            !IsUsingAssigned16(Graph) &&
+            Graph->NumberOfKeys < (1u << 24)
+        );
         ALLOC_ARRAY(Vertices3, PVERTEX3);
 
         //
@@ -4560,6 +4620,11 @@ SkipGraphVtblHackery:
         //      the code block below (via VertexPairs allocation).
         //
     }
+
+    Graph->Flags.Vertices3Dirty = TRUE;
+    Graph->Flags.OrderDirty = TRUE;
+    Graph->Flags.AssignedBitmapDirty = TRUE;
+    Graph->Flags.CoverageDirty = TRUE;
 
     //
     // If we're hashing all keys first, prepare the vertex pairs array if it
@@ -4963,7 +5028,10 @@ Return Value:
 
     ZERO_BITMAP_BUFFER(DeletedEdgesBitmap);
     ZERO_BITMAP_BUFFER(VisitedVerticesBitmap);
-    ZERO_BITMAP_BUFFER(AssignedBitmap);
+    if (Graph->Impl != 3 || Graph->Flags.AssignedBitmapDirty != FALSE) {
+        ZERO_BITMAP_BUFFER(AssignedBitmap);
+        Graph->Flags.AssignedBitmapDirty = FALSE;
+    }
     ZERO_BITMAP_BUFFER(IndexBitmap);
 
     //
@@ -4984,7 +5052,7 @@ Return Value:
     EMPTY_ARRAY(Edges);
 
     //
-    // The Order and Assigned arrays get zeroed.
+    // Selective dirty-tracked reset for GraphImpl3 vs full reset for Impl 1/2.
     //
 
 #define ZERO_ARRAY(Name)                               \
@@ -4995,9 +5063,36 @@ Return Value:
                    Info->Name##SizeInBytes);           \
     }
 
-    ZERO_ARRAY(Order);
-    ZERO_ARRAY(Assigned);
-    ZERO_ARRAY(Vertices3);
+    if (Graph->Impl == 3 && !IsCuGraph(Graph)) {
+        // Order[] is zeroed once per allocation/resize and rewritten across all
+        // [0, NumberOfKeys) slots on every acyclic solve (cyclic attempts never
+        // read Order[]).
+        if (Graph->Flags.OrderDirty != FALSE) {
+            ZERO_ARRAY(Order);
+            Graph->Flags.OrderDirty = FALSE;
+        }
+        if (Graph->Flags.Vertices3Dirty != FALSE) {
+            if (Graph->Flags.UsingPackedVertices3 != FALSE &&
+                Graph->Flags.AttemptPromotedVertices3 == FALSE) {
+                ULONGLONG PackedSizeInBytes = ALIGN_UP_YMMWORD(
+                    sizeof(ULONG) * (ULONGLONG)Graph->NumberOfVertices
+                );
+                ZeroMemory((PDWORD64)Graph->PackedVertices3, PackedSizeInBytes);
+            } else {
+                ZERO_ARRAY(Vertices3);
+                Graph->Flags.AttemptPromotedVertices3 = FALSE;
+            }
+            Graph->Flags.Vertices3Dirty = FALSE;
+        } else {
+            Graph->Flags.AttemptPromotedVertices3 = FALSE;
+        }
+    } else {
+        ZERO_ARRAY(Order);
+        ZERO_ARRAY(Assigned);
+        ZERO_ARRAY(Vertices3);
+        Graph->Flags.OrderDirty = FALSE;
+        Graph->Flags.Vertices3Dirty = FALSE;
+    }
 
     if (!IsUsingAssigned16(Graph)) {
         Graph->OrderIndex = (LONG)Graph->NumberOfKeys;
@@ -5011,31 +5106,10 @@ Return Value:
 
         ASSERT(Graph->VertexPairs != NULL);
 
-        //
-        // If this is not the first time Reset() has been called for this graph
-        // instance, the vertex pairs array's page protection may be set to
-        // PAGE_READONLY.  This will occur if the previous graph attempt was
-        // able to hash all keys without collision, but detected a cyclic graph,
-        // and thus, wasn't a successful solve.  Or it was a successful solve,
-        // became the best graph for a while, but then was beaten by another,
-        // better graph solving attempt, and thus, was thrown back into the
-        // solving mix (when in find best graph mode).
-        //
-        // We can detect this situation by determining if the write-combining
-        // behavior is requested but the array is not currently indicating as
-        // write-combined.
-        //
-
         if (Graph->Flags.WantsWriteCombiningForVertexPairsArray &&
             !Graph->Flags.VertexPairsArrayIsWriteCombined) {
 
             ASSERT(!IsUsingAssigned16(Graph));
-
-            //
-            // Restore the write-combine (and read/write) page protection so
-            // that the vertex pairs can be subsequently written to without
-            // trapping.
-            //
 
             ASSERT(Info->VertexPairsSizeInBytes != 0);
             VertexPairsSizeInBytes = (SIZE_T)Info->VertexPairsSizeInBytes;
@@ -5053,23 +5127,6 @@ Return Value:
                 Result = PH_E_SYSTEM_CALL_FAILED;
                 goto End;
             }
-        }
-
-        //
-        // For graph impl 1 and 2, We don't need to clear the individual vertex
-        // pair array elements like we do with the first/next/edge arrays as
-        // they have no state associated with the notion of being visited or
-        // not.  (Whereas we need to set the first/next/edge arrays to -1 before
-        // solving.)
-        //
-
-        //
-        // For graph impl 3, the vertex pairs have state, and need to be set to
-        // -1.
-        //
-
-        if (Graph->Impl == 3) {
-            EMPTY_ARRAY(VertexPairs);
         }
     }
 
@@ -5132,6 +5189,12 @@ Return Value:
     if (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context)) {
         goto End;
     }
+
+    if (Graph->Impl == 3 && !IsCuGraph(Graph) &&
+        Graph->Flags.CoverageDirty == FALSE) {
+        goto End;
+    }
+    Graph->Flags.CoverageDirty = FALSE;
 
     //
     // Clear the assigned memory coverage counts and arrays.
@@ -5895,8 +5958,16 @@ Return Value:
     // Sanity check our assigned bitmap is clear.
     //
 
+    if (Graph->Flags.AssignedBitmapDirty != FALSE &&
+        Info->AssignedBitmapBufferSizeInBytes > 0) {
+        ZeroMemory((PDWORD64)Graph->AssignedBitmap.Buffer,
+                   Info->AssignedBitmapBufferSizeInBytes);
+        Graph->Flags.AssignedBitmapDirty = FALSE;
+    }
+
     NumberOfAssignments = Rtl->RtlNumberOfSetBits(&Graph->AssignedBitmap);
     ASSERT(NumberOfAssignments == 0);
+    Graph->Flags.AssignedBitmapDirty = TRUE;
 
     //
     // Allocate a values array if one is not present.

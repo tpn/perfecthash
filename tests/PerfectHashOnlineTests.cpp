@@ -1,14 +1,17 @@
 #include <gtest/gtest.h>
 
 #include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashOnline.h>
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include <PerfectHash/PerfectHashOnlineJitPrivate.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <memory>
+#include <random>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -5220,5 +5223,407 @@ TEST_F(PerfectHashOnlineTests,
   GTEST_SKIP() << "LLVM support is disabled.";
 }
 #endif
+
+TEST_F(PerfectHashOnlineTests, SimdHashKeysParityAcrossAllGoodHashes32And16) {
+  const PERFECT_HASH_HASH_FUNCTION_ID kGoodHashes[] = {
+      PerfectHashHashMultiplyShiftRFunctionId,
+      PerfectHashHashMultiplyShiftRXFunctionId,
+      PerfectHashHashMulshrolate1RXFunctionId,
+      PerfectHashHashMulshrolate2RXFunctionId,
+      PerfectHashHashMulshrolate3RXFunctionId,
+      PerfectHashHashMulshrolate4RXFunctionId,
+  };
+
+  // 79 keys exercises 4x16 AVX-512 vectors + 15 tail keys and 9x8 AVX2 vectors
+  // + 7 tail keys, while requiring multiple failed seed attempts (testing
+  // dirty-tracked GraphReset and early-collision cleanup).
+  const auto keys = MakePseudoRandomKeys(79, 0x13579BDFu);
+  PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
+  load_flags.KeysAreSorted = TRUE;
+
+  struct ModeConfig {
+    const char *name;
+    BOOLEAN hash_all_first;
+    BOOLEAN try_avx2;
+    BOOLEAN try_avx512;
+  };
+  const ModeConfig kModes[] = {
+      {"InlineAddKeys", FALSE, FALSE, FALSE},
+      {"ScalarHashKeys", TRUE, FALSE, FALSE},
+      {"Avx2HashKeys", TRUE, TRUE, FALSE},
+      {"Avx512HashKeys", TRUE, TRUE, TRUE},
+  };
+
+  bool saw_multi_attempt_hash = false;
+  for (PERFECT_HASH_HASH_FUNCTION_ID hash_id : kGoodHashes) {
+    for (bool allow_assigned16 : {false, true}) {
+      std::vector<ULONG> baseline_indexes;
+      uint64_t baseline_attempts = 0;
+
+      for (size_t mode_idx = 0; mode_idx < 4; ++mode_idx) {
+        const auto &mode = kModes[mode_idx];
+        PERFECT_HASH_TABLE_CREATE_FLAGS create_flags = {0};
+        create_flags.NoFileIo = TRUE;
+        create_flags.Quiet = TRUE;
+        create_flags.DoNotTryUseHash16Impl = allow_assigned16 ? FALSE : TRUE;
+        create_flags.HashAllKeysFirst = mode.hash_all_first;
+        create_flags.TryUseAvx2HashFunction = mode.try_avx2;
+        create_flags.TryUseAvx512HashFunction = mode.try_avx512;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETER params[3] = {};
+        params[0].Id = TableCreateParameterGraphImplId;
+        params[0].AsULong = 3;
+        params[1].Id = TableCreateParameterRngId;
+        params[1].AsRngId = PerfectHashRngPhilox43210Id;
+        params[2].Id = TableCreateParameterRngSeedId;
+        params[2].AsULongLong = 0x2021050819811025ULL;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETERS create_params = {};
+        create_params.SizeOfStruct = sizeof(create_params);
+        create_params.NumberOfElements = 3;
+        create_params.Params = params;
+
+        void *raw_table = nullptr;
+        int32_t hr = PhOnlineCreateRawTableWithConcurrency(
+            online_,
+            static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+            static_cast<uint32_t>(hash_id),
+            static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+            sizeof(ULONG),
+            static_cast<uint64_t>(keys.size()),
+            const_cast<ULONG *>(keys.data()),
+            &load_flags,
+            &create_flags,
+            &create_params,
+            1u,
+            &raw_table);
+        ASSERT_GE(hr, 0) << "hash=" << hash_id << " a16=" << allow_assigned16
+                         << " mode=" << mode.name;
+        ASSERT_NE(raw_table, nullptr);
+
+        auto *table = reinterpret_cast<PPERFECT_HASH_TABLE>(raw_table);
+        auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
+
+        PH_ONLINE_JIT_TABLE_METRICS metrics = {};
+        metrics.SizeOfStruct = sizeof(metrics);
+        ASSERT_GE(PhOnlineGetRawTableMetrics(raw_table, &metrics), 0);
+        EXPECT_EQ(metrics.AssignedElementSizeInBytes,
+                  allow_assigned16 ? 2u : 4u);
+
+        std::vector<ULONG> indexes(keys.size(), 0);
+        std::unordered_set<ULONG> unique_check;
+        for (size_t i = 0; i < keys.size(); ++i) {
+          ASSERT_GE(shim->Vtbl->Index(table, keys[i], &indexes[i]), 0);
+          EXPECT_LT(indexes[i], static_cast<ULONG>(metrics.NumberOfTableElements));
+          EXPECT_TRUE(unique_check.insert(indexes[i]).second);
+        }
+
+        if (mode_idx == 0) {
+          baseline_indexes = std::move(indexes);
+          baseline_attempts = metrics.NumberOfAttempts;
+          if (baseline_attempts > 1u) {
+            saw_multi_attempt_hash = true;
+          }
+        } else {
+          EXPECT_EQ(metrics.NumberOfAttempts, baseline_attempts)
+              << "Attempt divergence on hash=" << hash_id
+              << " a16=" << allow_assigned16 << " mode=" << mode.name;
+          EXPECT_EQ(indexes, baseline_indexes)
+              << "Index divergence on hash=" << hash_id
+              << " a16=" << allow_assigned16 << " mode=" << mode.name;
+        }
+
+        shim->Vtbl->Release(table);
+      }
+    }
+  }
+  EXPECT_TRUE(saw_multi_attempt_hash);
+}
+
+TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
+  // 19 keys -> 64 vertices (HashShift = 32 - 6 = 26). Setting Seed3 =
+  // 0x0020201A supplies non-zero Byte2 = 0x20 and Byte3 = 0x20 so
+  // GraphApplyUserSeeds overwrites both RNG bytes, after which
+  // GraphApplySeedMasks (& 0x1f) forces Byte2 (Rot1) = 0 and Byte3 (Rot2) = 0.
+  const auto keys = MakePseudoRandomKeys(19, 0x2468ACE0u);
+  PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
+  load_flags.KeysAreSorted = TRUE;
+
+  const PERFECT_HASH_HASH_FUNCTION_ID kRotateHashes[] = {
+      PerfectHashHashMulshrolate1RXFunctionId,
+      PerfectHashHashMulshrolate2RXFunctionId,
+      PerfectHashHashMulshrolate3RXFunctionId,
+      PerfectHashHashMulshrolate4RXFunctionId,
+  };
+
+  for (PERFECT_HASH_HASH_FUNCTION_ID hash_id : kRotateHashes) {
+    // Keep Seed1/Seed2/Seed4/Seed5 = 0 (drawn deterministically from Philox RNG)
+    // while fixing Seed3 = 0x0020201A so every attempt has Rotate1 = Rotate2 = 0.
+    ULONG user_seeds[5] = {0u, 0u, 0x0020201Au, 0u, 0u};
+    ULONG num_seeds =
+        (hash_id == PerfectHashHashMulshrolate3RXFunctionId)   ? 4u
+        : (hash_id == PerfectHashHashMulshrolate4RXFunctionId) ? 5u
+                                                               : 3u;
+
+    for (bool allow_assigned16 : {false, true}) {
+      std::vector<ULONG> ref_indexes;
+      uint64_t ref_attempts = 0;
+      for (int mode = 0; mode < 4; ++mode) {
+        PERFECT_HASH_TABLE_CREATE_FLAGS flags = {0};
+        flags.NoFileIo = TRUE;
+        flags.Quiet = TRUE;
+        flags.DoNotTryUseHash16Impl = allow_assigned16 ? FALSE : TRUE;
+        flags.HashAllKeysFirst = (mode > 0) ? TRUE : FALSE;
+        flags.TryUseAvx2HashFunction = (mode >= 2) ? TRUE : FALSE;
+        flags.TryUseAvx512HashFunction = (mode == 3) ? TRUE : FALSE;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETER params[4] = {};
+        params[0].Id = TableCreateParameterGraphImplId;
+        params[0].AsULong = 3;
+        params[1].Id = TableCreateParameterSeedsId;
+        params[1].AsValueArray.Values = user_seeds;
+        params[1].AsValueArray.NumberOfValues = num_seeds;
+        params[1].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+        params[2].Id = TableCreateParameterRngId;
+        params[2].AsRngId = PerfectHashRngPhilox43210Id;
+        params[3].Id = TableCreateParameterRngSeedId;
+        params[3].AsULongLong = 0x2021050819811025ULL;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETERS create_params = {};
+        create_params.SizeOfStruct = sizeof(create_params);
+        create_params.NumberOfElements = 4;
+        create_params.Params = params;
+
+        void *raw_table = nullptr;
+        ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                      online_,
+                      static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                      static_cast<uint32_t>(hash_id),
+                      static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                      sizeof(ULONG),
+                      static_cast<uint64_t>(keys.size()),
+                      const_cast<ULONG *>(keys.data()),
+                      &load_flags,
+                      &flags,
+                      &create_params,
+                      1u,
+                      &raw_table),
+                  0);
+        ASSERT_NE(raw_table, nullptr);
+        auto *table = reinterpret_cast<PPERFECT_HASH_TABLE>(raw_table);
+        auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
+        PH_ONLINE_JIT_TABLE_INFO info = {};
+        PH_ONLINE_JIT_TABLE fake_wrapper = {};
+        fake_wrapper.Table = table;
+        ASSERT_GE(PhOnlineJitGetTableInfo(&fake_wrapper, &info), 0);
+        EXPECT_EQ((info.Seed3 & 0x0000FF00u), 0u);
+        if (hash_id != PerfectHashHashMulshrolate1RXFunctionId) {
+          EXPECT_EQ((info.Seed3 & 0x00FF0000u), 0u);
+        }
+
+        PH_ONLINE_JIT_TABLE_METRICS metrics = {};
+        metrics.SizeOfStruct = sizeof(metrics);
+        ASSERT_GE(PhOnlineGetRawTableMetrics(raw_table, &metrics), 0);
+
+        std::vector<ULONG> cur_indexes(keys.size(), 0);
+        for (size_t i = 0; i < keys.size(); ++i) {
+          ASSERT_GE(shim->Vtbl->Index(table, keys[i], &cur_indexes[i]), 0);
+        }
+        if (mode == 0) {
+          ref_indexes = std::move(cur_indexes);
+          ref_attempts = metrics.NumberOfAttempts;
+        } else {
+          EXPECT_EQ(metrics.NumberOfAttempts, ref_attempts)
+              << "Zero-rotate attempt mismatch hash=" << hash_id
+              << " a16=" << allow_assigned16 << " mode=" << mode;
+          EXPECT_EQ(cur_indexes, ref_indexes)
+              << "Zero-rotate mismatch hash=" << hash_id
+              << " a16=" << allow_assigned16 << " mode=" << mode;
+        }
+        shim->Vtbl->Release(table);
+      }
+    }
+  }
+}
+
+TEST_F(PerfectHashOnlineTests, HighDegreeStarHubPackedVertices3Promotion) {
+  // 600 keys with DoNotTryUseHash16Impl=TRUE uses PackedVertices3 (Degree8).
+  // Setting MultiplyShiftR Seed3.Byte2 = 31 forces Vertex2 into {0, 1}, so
+  // vertices 0 and 1 receive ~300 incident edges each (>255), exercising
+  // GraphPromotePackedVertices3 in both InlineAddKeys and HashKeysThenAdd3.
+  std::vector<ULONG> keys;
+  keys.reserve(600);
+  for (ULONG i = 1; i <= 600; ++i) {
+    keys.push_back(i);
+  }
+
+  PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
+  load_flags.KeysAreSorted = TRUE;
+
+  // 600 keys -> 1024 edges -> 2048 vertices (11 bits, shift = 21).
+  ULONG seeds[3] = {0, 0, (31u << 8) | 21u};
+  bool found = false;
+  for (uint32_t trial = 1; trial <= 4096 && !found; ++trial) {
+    seeds[0] = (trial * 0x9E3779B1u) | 1u;
+    seeds[1] = (trial * 0x85EBCA77u) | 1u;
+
+    PERFECT_HASH_TABLE_CREATE_FLAGS flags = {0};
+    flags.NoFileIo = TRUE;
+    flags.Quiet = TRUE;
+    flags.DoNotTryUseHash16Impl = TRUE;
+    flags.HashAllKeysFirst = TRUE;
+    flags.TryUseAvx2HashFunction = TRUE;
+    flags.TryUseAvx512HashFunction = TRUE;
+
+    PERFECT_HASH_TABLE_CREATE_PARAMETER params[2] = {};
+    params[0].Id = TableCreateParameterGraphImplId;
+    params[0].AsULong = 3;
+    params[1].Id = TableCreateParameterSeedsId;
+    params[1].AsValueArray.Values = seeds;
+    params[1].AsValueArray.NumberOfValues = 3;
+    params[1].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS create_params = {};
+    create_params.SizeOfStruct = sizeof(create_params);
+    create_params.NumberOfElements = 2;
+    create_params.Params = params;
+
+    PPERFECT_HASH_TABLE table = nullptr;
+    if (online_->Vtbl->CreateTableFromKeys(
+            online_,
+            PerfectHashChm01AlgorithmId,
+            PerfectHashHashMultiplyShiftRFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            keys.size(),
+            keys.data(),
+            &load_flags,
+            &flags,
+            &create_params,
+            &table) >= 0 &&
+        table != nullptr) {
+      reinterpret_cast<PerfectHashTableShim *>(table)->Vtbl->Release(table);
+      found = true;
+    }
+  }
+  ASSERT_TRUE(found) << "Expected a valid high-degree star-hub graph solution";
+
+  std::vector<ULONG> ref_indexes;
+  for (BOOLEAN hash_all_first : {FALSE, TRUE}) {
+    PERFECT_HASH_TABLE_CREATE_FLAGS flags = {0};
+    flags.NoFileIo = TRUE;
+    flags.Quiet = TRUE;
+    flags.DoNotTryUseHash16Impl = TRUE;
+    flags.HashAllKeysFirst = hash_all_first;
+    flags.TryUseAvx2HashFunction = hash_all_first;
+    flags.TryUseAvx512HashFunction = hash_all_first;
+
+    PERFECT_HASH_TABLE_CREATE_PARAMETER params[2] = {};
+    params[0].Id = TableCreateParameterGraphImplId;
+    params[0].AsULong = 3;
+    params[1].Id = TableCreateParameterSeedsId;
+    params[1].AsValueArray.Values = seeds;
+    params[1].AsValueArray.NumberOfValues = 3;
+    params[1].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS create_params = {};
+    create_params.SizeOfStruct = sizeof(create_params);
+    create_params.NumberOfElements = 2;
+    create_params.Params = params;
+
+    PPERFECT_HASH_TABLE table = nullptr;
+    ASSERT_GE(online_->Vtbl->CreateTableFromKeys(
+                  online_,
+                  PerfectHashChm01AlgorithmId,
+                  PerfectHashHashMultiplyShiftRFunctionId,
+                  PerfectHashAndMaskFunctionId,
+                  sizeof(ULONG),
+                  keys.size(),
+                  keys.data(),
+                  &load_flags,
+                  &flags,
+                  &create_params,
+                  &table),
+              0);
+    ASSERT_NE(table, nullptr);
+    auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
+
+    std::vector<ULONG> indexes(keys.size(), 0);
+    std::unordered_set<ULONG> seen;
+    for (size_t i = 0; i < keys.size(); ++i) {
+      ASSERT_GE(shim->Vtbl->Index(table, keys[i], &indexes[i]), 0);
+      EXPECT_TRUE(seen.insert(indexes[i]).second);
+    }
+    if (ref_indexes.empty()) {
+      ref_indexes = std::move(indexes);
+    } else {
+      EXPECT_EQ(indexes, ref_indexes);
+    }
+    shim->Vtbl->Release(table);
+  }
+}
+
+TEST_F(PerfectHashOnlineTests, KeysLoadLinearFlagTracksContiguousRange) {
+  namespace fs = std::filesystem;
+  const fs::path temp_keys_path =
+      fs::temp_directory_path() /
+      ("ph_linear_flag_" + std::to_string(std::random_device{}()) + ".keys");
+
+  auto check_linear = [&](const std::vector<ULONG> &input_keys,
+                          bool preserve_order,
+                          bool expected_linear) {
+    {
+      std::ofstream out(temp_keys_path, std::ios::binary | std::ios::trunc);
+      ASSERT_TRUE(static_cast<bool>(out));
+      out.write(reinterpret_cast<const char *>(input_keys.data()),
+                static_cast<std::streamsize>(input_keys.size() * sizeof(ULONG)));
+    }
+
+    PPERFECT_HASH_KEYS keys_obj = nullptr;
+    const HRESULT create_keys_hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+#ifdef PH_WINDOWS
+        IID_PERFECT_HASH_KEYS,
+#else
+        &IID_PERFECT_HASH_KEYS,
+#endif
+        reinterpret_cast<void **>(&keys_obj));
+    ASSERT_GE(create_keys_hr, 0);
+    ASSERT_NE(keys_obj, nullptr);
+
+    PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
+    if (preserve_order) {
+      load_flags.PreserveKeyOrder = TRUE;
+    }
+
+    std::wstring wide_path = temp_keys_path.wstring();
+    UNICODE_STRING path_string = {};
+    path_string.Length = static_cast<USHORT>(wide_path.size() * sizeof(WCHAR));
+    path_string.MaximumLength = path_string.Length + sizeof(WCHAR);
+    path_string.Buffer = wide_path.data();
+
+    ASSERT_GE(keys_obj->Vtbl->Load(keys_obj,
+                                   &load_flags,
+                                   &path_string,
+                                   sizeof(ULONG)),
+              0);
+    PERFECT_HASH_KEYS_FLAGS keys_flags = {0};
+    ASSERT_GE(keys_obj->Vtbl->GetFlags(keys_obj,
+                                       sizeof(keys_flags),
+                                       &keys_flags),
+              0);
+    EXPECT_EQ(keys_flags.Linear != FALSE, expected_linear);
+    keys_obj->Vtbl->Release(keys_obj);
+  };
+
+  check_linear({10, 11, 12, 13}, false, true);
+  check_linear({13, 10, 12, 11}, true, true);
+  check_linear({10, 11, 12, 14}, false, false);
+  check_linear({14, 10, 12, 11}, true, false);
+
+  std::error_code ec;
+  fs::remove(temp_keys_path, ec);
+}
 
 } // namespace

@@ -90,6 +90,7 @@ Return Value:
     ULONGLONG ValuesSizeInBytes;
     ULONGLONG AssignedSizeInBytes;
     ULONGLONG VertexPairsSizeInBytes;
+    ULONGLONG PeeledVerticesSizeInBytes = 0;
     PPERFECT_HASH_CONTEXT Context;
     ULARGE_INTEGER AllocSize;
     ULARGE_INTEGER NumberOfEdges;
@@ -160,6 +161,23 @@ Return Value:
 
     if (Table->Keys->NumberOfKeys.HighPart) {
         return PH_E_TOO_MANY_KEYS;
+    }
+
+    //
+    // Purely multiplicative/rotational hash families always map key 0 to
+    // (Vertex1 = 0, Vertex2 = 0), which is an unsolvable self-loop in a
+    // non-bipartite 2-graph regardless of seeds or table resizes.  Fail fast
+    // instead of spinning through every resize threshold.
+    //
+
+    if (!SkipKeysVerification(Table->Keys) &&
+        Table->Keys->Stats.KeysBitmap.Flags.HasZero != FALSE &&
+        (IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
+         Table->HashFunctionId == PerfectHashHashMultiplyShiftLRFunctionId ||
+         Table->HashFunctionId == PerfectHashHashMultiplyShiftRMultiplyFunctionId ||
+         Table->HashFunctionId == PerfectHashHashMultiplyShiftR2FunctionId ||
+         Table->HashFunctionId == PerfectHashHashMultiplyFunctionId)) {
+        return PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
     }
 
     NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
@@ -399,9 +417,11 @@ Return Value:
     } else {
         UseAssigned16 = FALSE;
         AssignedShift = ASSIGNED_SHIFT;
-        if (Table->State.UsingAssigned16) {
+        if (Table->State.UsingAssigned16 != FALSE) {
             Table->State.UsingAssigned16 = FALSE;
             CompletePerfectHashTableInitialization(Table);
+        } else {
+            Table->State.UsingAssigned16 = FALSE;
         }
     }
 
@@ -512,6 +532,10 @@ Return Value:
         }
 
         DeletedEdgesBitmapBufferSizeInBytes.QuadPart = 0;
+        if (Table->AlgorithmId == PerfectHashChm01AlgorithmId) {
+            VisitedVerticesBitmapBufferSizeInBytes.QuadPart = 0;
+            IndexBitmapBufferSizeInBytes.QuadPart = 0;
+        }
     }
 
     if (!UseAssigned16) {
@@ -534,6 +558,20 @@ Return Value:
             RTL_ELEMENT_SIZE(GRAPH, Assigned16) * NumberOfVertices.QuadPart
         );
 
+    }
+
+    if (GraphImpl == 3) {
+        if (!UseAssigned16) {
+            PeeledVerticesSizeInBytes = ALIGN_UP_YMMWORD(
+                RTL_ELEMENT_SIZE(GRAPH, PeeledVertices) *
+                NumberOfEdges.QuadPart
+            );
+        } else {
+            PeeledVerticesSizeInBytes = ALIGN_UP_YMMWORD(
+                RTL_ELEMENT_SIZE(GRAPH, PeeledVertices16) *
+                NumberOfEdges.QuadPart
+            );
+        }
     }
 
     //
@@ -634,6 +672,7 @@ Return Value:
         AssignedSizeInBytes +
         VertexPairsSizeInBytes +
         ValuesSizeInBytes +
+        PeeledVerticesSizeInBytes +
 
         Info->NumberOfAssignedPerPageSizeInBytes +
         Info->NumberOfAssignedPerLargePageSizeInBytes +
@@ -692,6 +731,7 @@ Return Value:
     Info->AssignedSizeInBytes = AssignedSizeInBytes;
     Info->VertexPairsSizeInBytes = VertexPairsSizeInBytes;
     Info->ValuesSizeInBytes = ValuesSizeInBytes;
+    Info->PeeledVerticesSizeInBytes = PeeledVerticesSizeInBytes;
 
     Info->DeletedEdgesBitmapBufferSizeInBytes = (
         DeletedEdgesBitmapBufferSizeInBytes.QuadPart

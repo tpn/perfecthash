@@ -1,26 +1,50 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Buffer, Iterable, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
 from .hash_functions import GoodHashFunction
-from .online.rawdog_jit import RawdogJitTable, build_rawdog_jit_table
+from .online.jit import (
+    PH_ONLINE_JIT_BACKEND_AUTO,
+    PH_ONLINE_JIT_BACKEND_LLVM_JIT,
+    PH_ONLINE_JIT_BACKEND_RAWDOG_JIT,
+    OnlineJitTable,
+    build_jit_table,
+)
 
 
 class TableBackend(StrEnum):
     Auto = "auto"
     RawdogJit = "rawdog_jit"
+    LlvmJit = "llvm_jit"
+
+
+_BACKEND_TO_NATIVE: dict[TableBackend, int] = {
+    TableBackend.Auto: PH_ONLINE_JIT_BACKEND_AUTO,
+    TableBackend.RawdogJit: PH_ONLINE_JIT_BACKEND_RAWDOG_JIT,
+    TableBackend.LlvmJit: PH_ONLINE_JIT_BACKEND_LLVM_JIT,
+}
+
+_NATIVE_TO_BACKEND: dict[int, TableBackend] = {
+    PH_ONLINE_JIT_BACKEND_AUTO: TableBackend.Auto,
+    PH_ONLINE_JIT_BACKEND_RAWDOG_JIT: TableBackend.RawdogJit,
+    PH_ONLINE_JIT_BACKEND_LLVM_JIT: TableBackend.LlvmJit,
+}
 
 
 class BuildTableOptions(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    hash_function: GoodHashFunction
+    hash_function: GoodHashFunction = GoodHashFunction.MultiplyShiftR
     backend: TableBackend = TableBackend.Auto
+    preserve_order: bool = False
+    keys_are_sorted: bool = False
+    vector_width: int = 16
+    key_size_bytes: Literal[4, 8] = 4
     library_path: Path | None = None
 
 
@@ -29,16 +53,28 @@ class _TableImpl(Protocol):
     def hash_function(self) -> GoodHashFunction: ...
 
     @property
-    def keys(self) -> Sequence[int]: ...
+    def key_count(self) -> int: ...
 
     @property
     def library_path(self) -> Path: ...
+
+    @property
+    def preserve_order(self) -> bool: ...
+
+    @property
+    def effective_vector_width(self) -> int: ...
 
     def close(self) -> None: ...
 
     def index(self, key: int) -> int: ...
 
-    def indexes(self, keys: Sequence[int] | Iterable[int]) -> list[int]: ...
+    def index_into(
+        self,
+        keys: Sequence[int] | Iterable[int] | Buffer,
+        out: Buffer,
+    ) -> int: ...
+
+    def indexes(self, keys: Sequence[int] | Iterable[int] | Buffer) -> list[int]: ...
 
 
 class Table:
@@ -47,10 +83,12 @@ class Table:
         self.backend = backend
         self.hash_function = impl.hash_function
         self.library_path = impl.library_path
+        self.preserve_order = impl.preserve_order
+        self.vector_width = impl.effective_vector_width
 
     @property
     def key_count(self) -> int:
-        return len(self._impl.keys)
+        return self._impl.key_count
 
     def close(self) -> None:
         self._impl.close()
@@ -58,8 +96,18 @@ class Table:
     def index(self, key: int) -> int:
         return self._impl.index(key)
 
-    def index_many(self, keys: Sequence[int] | Iterable[int]) -> list[int]:
+    def index_many(
+        self,
+        keys: Sequence[int] | Iterable[int] | Buffer,
+    ) -> list[int]:
         return self._impl.indexes(keys)
+
+    def index_into(
+        self,
+        keys: Sequence[int] | Iterable[int] | Buffer,
+        out: Buffer,
+    ) -> int:
+        return self._impl.index_into(keys, out)
 
     def __enter__(self) -> Table:
         return self
@@ -70,10 +118,14 @@ class Table:
 
 
 def build_table(
-    keys: Sequence[int] | Iterable[int],
+    keys: Sequence[int] | Iterable[int] | Buffer,
     *,
-    hash_function: GoodHashFunction | str,
+    hash_function: GoodHashFunction | str = GoodHashFunction.MultiplyShiftR,
     backend: TableBackend | str = TableBackend.Auto,
+    preserve_order: bool = False,
+    keys_are_sorted: bool = False,
+    vector_width: int = 16,
+    key_size_bytes: Literal[4, 8] = 4,
     library_path: str | Path | None = None,
 ) -> Table:
     normalized_hash_function = (
@@ -93,15 +145,31 @@ def build_table(
     options = BuildTableOptions(
         hash_function=normalized_hash_function,
         backend=normalized_backend,
+        preserve_order=preserve_order,
+        keys_are_sorted=keys_are_sorted,
+        vector_width=vector_width,
+        key_size_bytes=key_size_bytes,
         library_path=normalized_library_path,
     )
 
-    if options.backend in (TableBackend.Auto, TableBackend.RawdogJit):
-        impl: RawdogJitTable = build_rawdog_jit_table(
-            keys,
-            options.hash_function,
-            library_path=options.library_path,
-        )
-        return Table(impl, backend=TableBackend.RawdogJit)
+    native_backend = _BACKEND_TO_NATIVE.get(options.backend)
+    if native_backend is None:
+        raise NotImplementedError(f"Unsupported backend: {options.backend}")
 
-    raise NotImplementedError(f"Unsupported backend: {options.backend}")
+    impl: OnlineJitTable = build_jit_table(
+        keys,
+        options.hash_function,
+        backend_id=native_backend,
+        vector_width=options.vector_width,
+        preserve_order=options.preserve_order,
+        keys_are_sorted=options.keys_are_sorted,
+        key_size_bytes=options.key_size_bytes,
+        library_path=options.library_path,
+    )
+    resolved_backend = _NATIVE_TO_BACKEND.get(
+        impl.effective_backend_id,
+        TableBackend.RawdogJit
+        if options.backend == TableBackend.Auto
+        else options.backend,
+    )
+    return Table(impl, backend=resolved_backend)

@@ -1188,6 +1188,21 @@ FinishedSolution:
                    GraphInfoOnDisk,
                    sizeof(*NewGraphInfoOnDisk));
 
+        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfAttempts =
+            Context->Attempts;
+        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfFailedAttempts =
+            Context->FailedAttempts;
+        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfSolutionsFound =
+            Context->FinishedCount;
+        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfTableResizeEvents =
+            Context->NumberOfTableResizeEvents;
+        NewGraphInfoOnDisk->TableInfoOnDisk.TotalNumberOfAttemptsWithSmallerTableSizes =
+            Context->TotalNumberOfAttemptsWithSmallerTableSizes;
+        NewGraphInfoOnDisk->TableInfoOnDisk.InitialTableSize =
+            Context->InitialTableSize;
+        NewGraphInfoOnDisk->TableInfoOnDisk.ClosestWeCameToSolvingGraphWithSmallerTableSizes =
+            Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes;
+
         //
         // Sanity check the first seed is not 0.
         //
@@ -1352,8 +1367,10 @@ Error:
     }
 
     SetEvent(Context->ShutdownEvent);
-    ThreadpoolWait(GraphThreadpool);
-    if (!NoFileIo(Table)) {
+    if (GraphThreadpool) {
+        ThreadpoolWait(GraphThreadpool);
+    }
+    if (!NoFileIo(Table) && FileWorkThreadpool) {
         ThreadpoolWait(FileWorkThreadpool);
     }
 
@@ -1378,7 +1395,7 @@ End:
     // Likewise for no file I/O.
     //
 
-    if (Attempt == 0 || NoFileIo(Table)) {
+    if (Attempt == 0 || NoFileIo(Table) || !FileWorkThreadpool) {
         goto ReleaseGraphs;
     }
 
@@ -1498,8 +1515,14 @@ ReleaseGraphs:
     }
 
     //
-    // Release the table's output path if applicable.
+    // Release the table's output path if applicable, and ensure no stack
+    // pointers escape on failure.
     //
+
+    Context->GraphInfoOnDisk = NULL;
+    if (Table->TableInfoOnDisk == &GraphInfo.TableInfoOnDisk) {
+        Table->TableInfoOnDisk = NULL;
+    }
 
     RELEASE(Table->OutputPath);
 

@@ -68,6 +68,7 @@
   <ItemGroup>
     <ClInclude Include="..\..\include\PerfectHash\CompiledPerfectHash.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHash.h" />
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnline.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineJit.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineRawdog.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h" />

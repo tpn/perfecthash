@@ -48,6 +48,78 @@ extern "C" {
 #endif // PH_WINDOWS
 
 //
+// Portable C fallbacks for BMI2 PEXT and SSE4.2 CRC32C when not enabled in the
+// compiler target baseline or on non-x86 architectures.
+//
+
+#ifndef PH_CUDA
+static inline uint64_t
+PhPextU64Fallback(
+    uint64_t Value,
+    uint64_t Mask
+    )
+{
+    uint64_t Result = 0;
+    uint64_t BitPosition = 0;
+
+    while (Mask != 0) {
+        if (Mask & 1) {
+            Result |= (Value & 1) << BitPosition;
+            BitPosition++;
+        }
+
+        Mask >>= 1;
+        Value >>= 1;
+    }
+
+    return Result;
+}
+
+static inline uint32_t
+PhCrc32cU8(
+    uint32_t Crc,
+    uint8_t Value
+    )
+{
+    uint32_t Index;
+    uint32_t Mask;
+
+    Crc ^= Value;
+    for (Index = 0; Index < 8; Index++) {
+        Mask = (uint32_t)-(int)(Crc & 1);
+        Crc = (Crc >> 1) ^ (0x82F63B78u & Mask);
+    }
+    return Crc;
+}
+
+static inline uint32_t
+PhCrc32cU32(
+    uint32_t Crc,
+    uint32_t Value
+    )
+{
+    Crc = PhCrc32cU8(Crc, (uint8_t)Value);
+    Crc = PhCrc32cU8(Crc, (uint8_t)(Value >> 8));
+    Crc = PhCrc32cU8(Crc, (uint8_t)(Value >> 16));
+    Crc = PhCrc32cU8(Crc, (uint8_t)(Value >> 24));
+    return Crc;
+}
+
+#if (defined(__i386__) || defined(__x86_64__) || defined(_M_IX86) || defined(_M_X64))
+#if !defined(__BMI2__)
+#undef _pext_u64
+#define _pext_u64(Value, Mask) PhPextU64Fallback((uint64_t)(Value), (uint64_t)(Mask))
+#endif
+#if !defined(__SSE4_2__)
+#undef _mm_crc32_u8
+#define _mm_crc32_u8(Crc, Value) PhCrc32cU8((uint32_t)(Crc), (uint8_t)(Value))
+#undef _mm_crc32_u32
+#define _mm_crc32_u32(Crc, Value) PhCrc32cU32((uint32_t)(Crc), (uint32_t)(Value))
+#endif
+#endif
+#endif // !PH_CUDA
+
+//
 // Provide fallbacks for x86 intrinsics on non-x86 platforms.
 //
 
@@ -121,68 +193,15 @@ ph_rotr64(
 #endif
 
 #ifndef _pext_u64
-static inline uint64_t
-_pext_u64(
-    uint64_t value,
-    uint64_t mask
-    )
-{
-    uint64_t result = 0;
-    uint64_t bit_position = 0;
-
-    while (mask != 0) {
-        if (mask & 1) {
-            result |= (value & 1) << bit_position;
-            bit_position++;
-        }
-
-        mask >>= 1;
-        value >>= 1;
-    }
-
-    return result;
-}
+#define _pext_u64(Value, Mask) PhPextU64Fallback((uint64_t)(Value), (uint64_t)(Mask))
 #endif
 
-static inline uint32_t
-ph_crc32c_u8(
-    uint32_t crc,
-    uint8_t value
-    )
-{
-    uint32_t i;
-    crc ^= value;
-    for (i = 0; i < 8; i++) {
-        uint32_t mask = (uint32_t)-(int)(crc & 1);
-        crc = (crc >> 1) ^ (0x82F63B78u & mask);
-    }
-    return crc;
-}
-
 #ifndef _mm_crc32_u8
-static inline uint32_t
-_mm_crc32_u8(
-    uint32_t crc,
-    uint8_t value
-    )
-{
-    return ph_crc32c_u8(crc, value);
-}
+#define _mm_crc32_u8(Crc, Value) PhCrc32cU8((uint32_t)(Crc), (uint8_t)(Value))
 #endif
 
 #ifndef _mm_crc32_u32
-static inline uint32_t
-_mm_crc32_u32(
-    uint32_t crc,
-    uint32_t value
-    )
-{
-    crc = ph_crc32c_u8(crc, (uint8_t)value);
-    crc = ph_crc32c_u8(crc, (uint8_t)(value >> 8));
-    crc = ph_crc32c_u8(crc, (uint8_t)(value >> 16));
-    crc = ph_crc32c_u8(crc, (uint8_t)(value >> 24));
-    return crc;
-}
+#define _mm_crc32_u32(Crc, Value) PhCrc32cU32((uint32_t)(Crc), (uint32_t)(Value))
 #endif
 
 static inline uint64_t
@@ -1441,11 +1460,19 @@ InitOnceComplete(
 #define __debugbreak()
 #endif
 
-#if defined(__x86_64__) || defined(_M_X64) || defined(_M_AMD64) || defined(PH_CUDA)
+#if defined(__x86_64__) || defined(_M_X64) || defined(_M_AMD64)
+#ifndef _M_X64
 #define _M_X64
+#endif
+#ifndef _M_AMD64
 #define _M_AMD64
+#endif
+#ifndef _AMD64_
 #define _AMD64_
+#endif
+#ifndef _WIN64
 #define _WIN64
+#endif
 #ifndef PH_CUDA
 #include <immintrin.h>
 
@@ -1878,21 +1905,53 @@ InterlockedCompareExchangePointer(
 #endif
 #if defined(PH_COMPILER_GCC) || defined(PH_COMPILER_GNU) || \
     defined(__GNUC__) || defined(__clang__)
+static inline unsigned int
+PhCompatTzcnt32(
+    unsigned int Value
+    )
+{
+    return Value ? (unsigned int)__builtin_ctz(Value) : 32u;
+}
+
+static inline unsigned long long
+PhCompatTzcnt64(
+    unsigned long long Value
+    )
+{
+    return Value ? (unsigned long long)__builtin_ctzll(Value) : 64ULL;
+}
+
+static inline unsigned int
+PhCompatLzcnt32(
+    unsigned int Value
+    )
+{
+    return Value ? (unsigned int)__builtin_clz(Value) : 32u;
+}
+
+static inline unsigned long long
+PhCompatLzcnt64(
+    unsigned long long Value
+    )
+{
+    return Value ? (unsigned long long)__builtin_clzll(Value) : 64ULL;
+}
+
 #ifndef _tzcnt_u32
-#define _tzcnt_u32 __builtin_ctz
+#define _tzcnt_u32 PhCompatTzcnt32
 #endif
 #ifndef _tzcnt_u64
-#define _tzcnt_u64 __builtin_ctzll
+#define _tzcnt_u64 PhCompatTzcnt64
 #endif
 #ifndef _lzcnt_u32
-#define _lzcnt_u32 __builtin_clz
+#define _lzcnt_u32 PhCompatLzcnt32
 #endif
 #ifndef _lzcnt_u64
-#define _lzcnt_u64 __builtin_clzll
+#define _lzcnt_u64 PhCompatLzcnt64
 #endif
 #endif
 
-#if (!defined PH_WINDOWS && !defined PH_CUDA)
+#if (!defined(PH_WINDOWS) && !defined(__CUDA_ARCH__))
 #define InterlockedIncrement(v) __sync_add_and_fetch(v, 1)
 #define InterlockedIncrement64(v) __sync_add_and_fetch(v, 1)
 #define InterlockedIncrementULongPtr(v) __sync_add_and_fetch(v, 1)
@@ -2812,7 +2871,11 @@ SetConsoleCtrlHandler(
 
 
 #ifndef PH_CUDA
+#if defined(__GNUC__) || defined(__clang__)
+#define MemoryBarrier() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#else
 #define MemoryBarrier()
+#endif
 #endif
 
 #ifndef TLS_OUT_OF_INDEXES

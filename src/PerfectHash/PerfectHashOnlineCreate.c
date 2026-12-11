@@ -141,7 +141,7 @@ GetPerfectHashOnlineMaxConcurrencyOverride(
 
 _Use_decl_annotations_
 HRESULT
-PerfectHashOnlineCreateTableFromKeys(
+PerfectHashOnlineCreateTableFromKeysWithConcurrency(
     PPERFECT_HASH_ONLINE Online,
     PERFECT_HASH_ALGORITHM_ID AlgorithmId,
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
@@ -152,6 +152,7 @@ PerfectHashOnlineCreateTableFromKeys(
     PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlagsPointer,
     PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlagsPointer,
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters,
+    ULONG RequestedMaximumConcurrency,
     PPERFECT_HASH_TABLE *TablePointer
     )
 /*++
@@ -278,6 +279,9 @@ Return Value:
     } else {
         TableCreateFlags.AsULongLong = 0;
         TableCreateFlags.Quiet = TRUE;
+        TableCreateFlags.HashAllKeysFirst = TRUE;
+        TableCreateFlags.TryUseAvx2HashFunction = TRUE;
+        TableCreateFlags.TryUseAvx512HashFunction = TRUE;
     }
 
     //
@@ -334,7 +338,8 @@ Return Value:
     }
 
     {
-        ULONG MaximumConcurrency;
+        ULONG MaximumConcurrency = 0;
+        ULONG EnvMaximumConcurrency = 0;
         ULONG DefaultMaximumConcurrency;
 
         //
@@ -343,12 +348,21 @@ Return Value:
         // we snapshot it once and then treat it as a fixed process-wide cap.
         //
 
-        Result = GetPerfectHashOnlineMaxConcurrencyOverride(&MaximumConcurrency);
+        Result = GetPerfectHashOnlineMaxConcurrencyOverride(&EnvMaximumConcurrency);
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashContextSetMaximumConcurrency, Result);
             goto Error;
         }
         if (Result == S_OK) {
+            MaximumConcurrency = EnvMaximumConcurrency;
+        }
+        if (RequestedMaximumConcurrency > 0) {
+            if (MaximumConcurrency == 0 ||
+                RequestedMaximumConcurrency < MaximumConcurrency) {
+                MaximumConcurrency = RequestedMaximumConcurrency;
+            }
+        }
+        if (MaximumConcurrency > 0) {
             Result = Context->Vtbl->GetMaximumConcurrency(Context,
                                                           &DefaultMaximumConcurrency);
             if (FAILED(Result)) {
@@ -358,13 +372,11 @@ Return Value:
             if (MaximumConcurrency > DefaultMaximumConcurrency) {
                 MaximumConcurrency = DefaultMaximumConcurrency;
             }
-            if (MaximumConcurrency > 0) {
-                Result = Context->Vtbl->SetMaximumConcurrency(Context,
-                                                              MaximumConcurrency);
-                if (FAILED(Result)) {
-                    PH_ERROR(PerfectHashContextSetMaximumConcurrency, Result);
-                    goto Error;
-                }
+            Result = Context->Vtbl->SetMaximumConcurrency(Context,
+                                                          MaximumConcurrency);
+            if (FAILED(Result)) {
+                PH_ERROR(PerfectHashContextSetMaximumConcurrency, Result);
+                goto Error;
             }
         }
     }
@@ -491,6 +503,38 @@ Error:
     RELEASE(Context);
 
     return Result;
+}
+
+_Use_decl_annotations_
+HRESULT
+PerfectHashOnlineCreateTableFromKeys(
+    PPERFECT_HASH_ONLINE Online,
+    PERFECT_HASH_ALGORITHM_ID AlgorithmId,
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
+    PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId,
+    ULONG KeySizeInBytes,
+    ULONGLONG NumberOfKeys,
+    PVOID KeysArray,
+    PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlagsPointer,
+    PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlagsPointer,
+    PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters,
+    PPERFECT_HASH_TABLE *TablePointer
+    )
+{
+    return PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+        Online,
+        AlgorithmId,
+        HashFunctionId,
+        MaskFunctionId,
+        KeySizeInBytes,
+        NumberOfKeys,
+        KeysArray,
+        KeysLoadFlagsPointer,
+        TableCreateFlagsPointer,
+        TableCreateParameters,
+        0,
+        TablePointer
+    );
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

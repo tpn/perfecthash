@@ -1,6 +1,11 @@
 include(FetchContent)
 
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 if(MSVC AND POLICY CMP0091)
     cmake_policy(SET CMP0091 NEW)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL" CACHE STRING "" FORCE)
@@ -12,8 +17,39 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(googletest)
 
+option(PERFECTHASH_ENABLE_GBENCH
+    "Enable Google Benchmark suites in perfecthash_benchmarks"
+    OFF
+)
+
+if(PERFECTHASH_ENABLE_GBENCH)
+    set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_GTEST_TESTS OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_INSTALL_DOCS OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
+
+    FetchContent_Declare(
+        googlebenchmark
+        URL https://github.com/google/benchmark/archive/refs/tags/v1.9.1.tar.gz
+        )
+    FetchContent_MakeAvailable(googlebenchmark)
+
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        foreach(_gbench_target benchmark benchmark_main)
+            if(TARGET ${_gbench_target})
+                target_compile_options(${_gbench_target} PRIVATE
+                    -Wno-error
+                    -Wno-unknown-warning-option
+                    -Wno-c2y-extensions
+                )
+            endif()
+        endforeach()
+    endif()
+endif()
+
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
-find_program(CARGO_EXECUTABLE cargo)
+find_program(CARGO_EXECUTABLE cargo PATHS "$ENV{HOME}/.cargo/bin")
 if(NOT CARGO_EXECUTABLE)
     set(CARGO_EXECUTABLE "")
 endif()
@@ -71,16 +107,30 @@ set_target_properties(perfecthash_online_jit_invalid_env PROPERTIES
     CXX_STANDARD_REQUIRED YES
 )
 
-add_executable(perfecthash_benchmarks
+set(PERFECTHASH_BENCHMARK_SOURCES
     PerfectHashBenchmarks.cpp
+)
+if(PERFECTHASH_ENABLE_GBENCH)
+    list(APPEND PERFECTHASH_BENCHMARK_SOURCES PerfectHashGoogleBenchmarks.cpp)
+endif()
+
+add_executable(perfecthash_benchmarks
+    ${PERFECTHASH_BENCHMARK_SOURCES}
 )
 
 target_link_libraries(perfecthash_benchmarks
     PRIVATE
         PerfectHash
 )
+if(PERFECTHASH_ENABLE_GBENCH)
+    target_link_libraries(perfecthash_benchmarks PRIVATE benchmark::benchmark)
+    target_compile_definitions(perfecthash_benchmarks PRIVATE PH_HAS_GBENCH)
+endif()
 
 perfecthash_apply_common_definitions(perfecthash_benchmarks)
+target_compile_definitions(perfecthash_benchmarks
+    PRIVATE PERFECTHASH_TEST_ROOT_DIR="${PERFECTHASH_ROOT_DIR}"
+)
 
 set_target_properties(perfecthash_benchmarks PROPERTIES
     CXX_STANDARD 17
@@ -431,6 +481,10 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_driver_names.py
                     $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE} $<TARGET_FILE:PerfectHash>
             )
+            set_tests_properties(perfecthash.cuda.driver-library-names PROPERTIES
+                LABELS "cuda"
+                RESOURCE_LOCK "cuda_gpu"
+            )
         endif()
 
         add_test(
@@ -453,6 +507,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         )
         set_tests_properties(perfecthash.cuda.chm02.device-selection PROPERTIES
             LABELS "cuda"
+            RESOURCE_LOCK "cuda_gpu"
             SKIP_RETURN_CODE 77
         )
 
@@ -543,6 +598,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             perfecthash.cuda.chm02.perf-surface
             PROPERTIES
                 LABELS "cuda"
+                RESOURCE_LOCK "cuda_gpu"
         )
     endif()
 else()

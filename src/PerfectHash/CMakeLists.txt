@@ -141,6 +141,7 @@ source_group("Private Header Files %28Auto-Generated%29" FILES ${Private_Header_
 set(Public_Header_Files
     "../../include/PerfectHash/CompiledPerfectHash.h"
     "../../include/PerfectHash/PerfectHash.h"
+    "../../include/PerfectHash/PerfectHashOnline.h"
     "../../include/PerfectHash/PerfectHashOnlineJit.h"
     "../../include/PerfectHash/PerfectHashOnlineRawdog.h"
     "../../include/PerfectHash/PerfectHashEvents.h"

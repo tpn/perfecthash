@@ -7,10 +7,40 @@ EXPORTS
     PerfectHashPrintError
     PerfectHashPrintCuError
     PerfectHashPrintMessage
+    PhOnlineJitOpen
+    PhOnlineJitClose
+    PhOnlineJitSetMaxConcurrency
+    PhOnlineJitSetDeterministicRngSeed
+    PhOnlineJitSetCreateSeeds
+    PhOnlineCreateRawTableWithConcurrency
+    PhOnlineJitCreateTable32
+    PhOnlineJitCreateTable32Ex
+    PhOnlineJitCreateTable64
+    PhOnlineJitCreateTable64Ex
+    PhOnlineJitCompileTable
+    PhOnlineJitCompileTableEx
     PhOnlineJitGetCudaSource
     PhOnlineJitGetCudaSourceEx
     PhOnlineJitFreeCudaSource
     PhOnlineJitGetCudaTableData
     PhOnlineJitFreeCudaTableData
     PhOnlineJitGetTableInfo
+    PhOnlineJitGetTableMetrics
+    PhOnlineGetRawTableMetrics
+    PhOnlineJitIndex32
+    PhOnlineJitIndex64
     PhOnlineJitIndex32x2
+    PhOnlineJitIndex32x4
+    PhOnlineJitIndex32x8
+    PhOnlineJitIndex32x16
+    PhOnlineJitIndex32Batch
+    PhOnlineJitIndex64Batch
+    PhOnlineJitReleaseTable
+    PhOnlineRawdogOpen
+    PhOnlineRawdogClose
+    PhOnlineRawdogCreateTable32
+    PhOnlineRawdogCreateTable32Ex
+    PhOnlineRawdogCompileTable
+    PhOnlineRawdogIndex32
+    PhOnlineRawdogIndex32Batch
+    PhOnlineRawdogReleaseTable

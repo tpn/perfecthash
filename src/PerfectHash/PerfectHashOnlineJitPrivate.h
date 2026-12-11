@@ -18,8 +18,16 @@ Abstract:
 struct PH_ONLINE_JIT_CONTEXT {
     PICLASSFACTORY ClassFactory;
     PPERFECT_HASH_ONLINE Online;
+    uint32_t MaxConcurrency;
+    uint32_t HasDeterministicRngSeed;
+    uint64_t DeterministicRngSeed;
+    uint32_t InitialResizes;
+    uint32_t SeedCount;
+    ULONG Seeds[8];
 };
 
 struct PH_ONLINE_JIT_TABLE {
     PPERFECT_HASH_TABLE Table;
+    uint32_t CompiledVectorWidth;
+    uint32_t Reserved;
 };

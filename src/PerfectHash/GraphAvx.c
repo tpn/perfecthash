@@ -1,6 +1,6 @@
 /*++
 
-Copyright (c) 2022-2024 Trent Nelson <trent@trent.me>
+Copyright (c) 2022-2026 Trent Nelson <trent@trent.me>
 
 Module Name:
 
@@ -8,1301 +8,766 @@ Module Name:
 
 Abstract:
 
-    This module implements various AVX-optimized routines related to graphs.
-    This includes AVX, AVX2, and AVX-512.
+    This module implements AVX2 and AVX-512 vectorized GraphHashKeys and
+    GraphHashKeys16 routines across all six curated PerfectHash hash functions:
+    MultiplyShiftR, MultiplyShiftRX, Mulshrolate1RX, Mulshrolate2RX,
+    Mulshrolate3RX, and Mulshrolate4RX.
+
+    All functions carry explicit per-function target attributes so portable
+    builds (-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF) compile cleanly while runtime
+    CPUID + OSXSAVE dispatch selects the optimal ISA at execution time.
 
 --*/
 
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
 
-//
-// The AVX2 routines in this file must contain only instructions that an
-// AVX2-only processor can execute, so they use AVX/AVX2 intrinsics exclusively
-// and the file is not compiled with AVX-512 enabled.  GCC and Clang instead
-// enable the AVX-512 extensions per routine via PH_TARGET_AVX512.  (MSVC emits
-// the instruction each intrinsic names and needs no annotation.)
-//
+#if defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)
 
 #if defined(__GNUC__) || defined(__clang__)
+#define PH_TARGET_AVX2 __attribute__((target("avx2")))
 #define PH_TARGET_AVX512 \
     __attribute__((target("avx512f,avx512bw,avx512vl,avx512dq,avx512cd")))
+#define PH_INLINE_AVX2 static inline __attribute__((always_inline, target("avx2")))
+#define PH_INLINE_AVX512 \
+    static inline __attribute__((always_inline, target("avx512f,avx512bw,avx512vl,avx512dq,avx512cd")))
 #else
+#define PH_TARGET_AVX2
 #define PH_TARGET_AVX512
+#define PH_INLINE_AVX2 FORCEINLINE
+#define PH_INLINE_AVX512 FORCEINLINE
 #endif
 
-_Must_inspect_result_
-_Success_(return >= 0)
-_Requires_exclusive_lock_held_(Graph->Lock)
-HRESULT
-GraphHashKeysMultiplyShiftR_AVX2(
-    _In_ PGRAPH Graph,
-    _In_ ULONG NumberOfKeys,
-    _In_reads_(NumberOfKeys) PKEY Keys
+static const ULONG PhAvx512InterleaveLowIdx[16] = {
+    0, 16, 1, 17, 2, 18, 3, 19,
+    4, 20, 5, 21, 6, 22, 7, 23
+};
+
+static const ULONG PhAvx512InterleaveHighIdx[16] = {
+    8,  24, 9,  25, 10, 26, 11, 27,
+    12, 28, 13, 29, 14, 30, 15, 31
+};
+
+PH_INLINE_AVX2
+__m256i
+PhAvx2RotateRight32(
+    __m256i Value,
+    __m128i RightShiftCount,
+    __m128i LeftShiftCount
     )
-/*++
-
-Routine Description:
-
-    This routine hashes all keys into vertices without adding the resulting
-    vertices to the graph.  It is used by GraphHashKeysThenAdd().
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the hash values will be
-        created.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
---*/
 {
-    KEY Key = 0;
-    EDGE Edge;
-    ULONG Mask;
-    ULONG NumberOfYmmWords;
-    ULONG TrailingKeys;
-    PULONG Seeds;
-    PEDGE Edges;
-    HRESULT Result;
-    PULONGLONG VertexPairs;
-    PPERFECT_HASH_TABLE Table;
-    ULONG Vertex1;
-    ULONG Vertex2;
-    ULONG Seed1;
-    ULONG Seed2;
-    ULONG_BYTES Seed3;
-    YMMWORD Ymm1;
-    YMMWORD Ymm2;
-    YMMWORD Ymm3;
-    YMMWORD Imm0;
-    YMMWORD Imm1;
-    YMMWORD HashMaskYmm;
-    YMMWORD KeysYmm;
-    YMMWORD Seed1Ymm;
-    YMMWORD Seed2Ymm;
-    YMMWORD Vertex1Ymm;
-    YMMWORD Vertex2Ymm;
-    YMMWORD VertexCompareYmm;
-    LONG VertexCompareMask;
-    ULARGE_INTEGER Pair;
-    PYMMWORD VertexPairsYmm;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Initialize aliases.
-    //
-
-    Result = S_OK;
-    Table = Graph->Context->Table;
-    Mask = Table->HashMask;
-    Edges = (PEDGE)Keys;
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
-    VertexPairs = (PULONGLONG)Graph->VertexPairs;
-    VertexPairsYmm = (PYMMWORD)VertexPairs;;
-
-    //
-    // Determine the number of YMM words we'll use to iterate over the keys,
-    // 8 x 32-bit keys at a time.  Capture the number of trailing keys that
-    // we'll handle at the end with a scalar loop.
-    //
-
-    NumberOfYmmWords = NumberOfKeys >> 3;
-    TrailingKeys = NumberOfKeys % 8;
-
-    //
-    // Initialize seeds.
-    //
-
-    Seeds = &Graph->FirstSeed;
-    Seed1 = Seeds[0];
-    Seed2 = Seeds[1];
-    Seed3.AsULong = Seeds[2];
-    Seed1Ymm = _mm256_broadcastd_epi32(_mm_set1_epi32(Seed1));
-    Seed2Ymm = _mm256_broadcastd_epi32(_mm_set1_epi32(Seed2));
-
-    //
-    // Broadcast the hash across 8 x 32-bit YMM lanes.
-    //
-
-    HashMaskYmm = _mm256_broadcastd_epi32(_mm_set1_epi32(Mask));
-
-    //
-    // Initialize the permute control variables (described below).
-    //
-
-    Imm0 = _mm256_setr_epi32(0,  0,  1,  1,  2,  2,  3,  3);
-    Imm1 = _mm256_setr_epi32(4,  4,  5,  5,  6,  6,  7,  7);
-
-    START_GRAPH_COUNTER();
-
-    for (Edge = 0; Edge < NumberOfYmmWords; Edge++, Edges += 8) {
-
-        //IACA_VC_START();
-
-        //
-        // Load 8 keys into our YMM register.
-        //
-
-        KeysYmm = _mm256_loadu_si256((const __m256i *)Edges);
-
-        //
-        // Perform vectorized multiply, shift, then and-masking against 8
-        // keys at a time, once for each vertex.
-        //
-
-        //
-        // Vertex 1: (((Key * SEED1) >> SEED3_BYTE1) & Mask)
-        //
-
-        Vertex1Ymm = _mm256_mullo_epi32(KeysYmm, Seed1Ymm);
-        Vertex1Ymm = _mm256_srli_epi32(Vertex1Ymm, Seed3.Byte1);
-        Vertex1Ymm = _mm256_and_si256(Vertex1Ymm, HashMaskYmm);
-
-        //
-        // Vertex 2: (((Key * SEED2) >> SEED3_BYTE2) & Mask)
-        //
-
-        Vertex2Ymm = _mm256_mullo_epi32(KeysYmm, Seed2Ymm);
-        Vertex2Ymm = _mm256_srli_epi32(Vertex2Ymm, Seed3.Byte2);
-        Vertex2Ymm = _mm256_and_si256(Vertex2Ymm, HashMaskYmm);
-
-        //
-        // Compare each pair of vertices against each other to see if there
-        // are any conflicts (i.e. a key hashed to the same final vertex value
-        // for both seeds).  If there are, abort, indicating vertex collision.
-        //
-
-        VertexCompareYmm = _mm256_cmpeq_epi32(Vertex1Ymm, Vertex2Ymm);
-        VertexCompareMask = _mm256_movemask_epi8(VertexCompareYmm);
-        if (VertexCompareMask > 0) {
-            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-            goto End;
-        }
-
-        //
-        // No collisions were detected, so we can save these vertices to memory.
-        // We need to do this in two steps, with the help of SIMD permutation
-        // and blend intrinsics, processing the first four 32-bit vertices in
-        // the lower-half of each YMM register, and interleaving them such that
-        // we get a third YMM register whose layout matches what we want to
-        // write to memory.
-        //
-        // The first step is the SIMD permute8x32, and the second is a blend.
-        // The permute8x32 is responsible for taking a vertex YMM register with
-        // 8 values and yielding a new YMM register with only four values, but
-        // with each value repeated twice, e.g.:
-        //
-        //      # Ymm1 = permute8x32_epi32(Vertex1Ymm, Imm0)
-        //      #   Where: Imm0 = (0, 0, 1, 1, 2, 2, 3, 3);
-        //      Ymm1 = [
-        //          (Vertex1Ymm[0], Vertex1Ymm[0]),
-        //          (Vertex1Ymm[1], Vertex1Ymm[1]),
-        //          (Vertex1Ymm[2], Vertex1Ymm[2]),
-        //          (Vertex1Ymm[3], Vertex1Ymm[3]),
-        //      ]
-        //
-        //      # Ymm2 = permute8x32_epi32(Vertex2Ymm, Imm0)
-        //      #   Where: Imm0 = (0, 0, 1, 1, 2, 2, 3, 3);
-        //      Ymm2 = [
-        //          (Vertex1Ymm[0], Vertex1Ymm[0]),
-        //          (Vertex1Ymm[1], Vertex1Ymm[1]),
-        //          (Vertex1Ymm[2], Vertex1Ymm[2]),
-        //          (Vertex1Ymm[3], Vertex1Ymm[3]),
-        //      ]
-        //
-        //  N.B. We don't actually care about the second values in Ymm1 and the
-        //       first values in Ymm2, i.e., if we look at the final values that
-        //       actually get used, the Ymm1 and Ymm2 registers would look like
-        //       this:
-        //          Ymm1 = [
-        //              (Vertex1Ymm[0], _),
-        //              (Vertex1Ymm[1], _),
-        //              (Vertex1Ymm[2], _),
-        //              (Vertex1Ymm[3], _),
-        //          ]
-        //          Ymm2 = [
-        //              (_, Vertex1Ymm[0]),
-        //              (_, Vertex1Ymm[1]),
-        //              (_, Vertex1Ymm[2]),
-        //              (_, Vertex1Ymm[3]),
-        //          ]
-        //
-        //  The second step of the permutation is to blend these resulting Ymm1
-        //  and Ymm2 registers into a third Ymm3 register, which consists of the
-        //  (Vertex1, Vertex2) pairs that we want to write to memory, e.g.:
-        //
-        //      # Ymm3 = blend_epi32(Ymm1, Ymm2, 0xaa)
-        //      #   Where 0xaa = '0b10101010', e.g. alternate between each input
-        //      #   YMM register.
-        //      Ymm3 = [
-        //          (Ymm1[0], Ymm2[0]),
-        //          (Ymm1[1], Ymm2[1]),
-        //          (Ymm1[2], Ymm2[2]),
-        //          (Ymm1[3], Ymm2[3]),
-        //      ]
-        //      *VertexPairsYmm++ = Ymm3
-        //
-        //  The process is repeated for the last four 32-bit vertices, using
-        //  Imm1, where Imm1 = (4, 4, 5, 5, 6, 6, 7, 7), and the results are
-        //  saved to the next 8 byte location.  Thus, each 32-bit key results
-        //  in a 64-bit "vertex pair" consisting of (vertex1, vertex2) being
-        //  written to memory.
-        //
-
-        //
-        // Permute, blend, then store the first four vertex pairs.
-        //
-
-        Ymm1 = _mm256_permutevar8x32_epi32(Vertex1Ymm, Imm0);
-        Ymm2 = _mm256_permutevar8x32_epi32(Vertex2Ymm, Imm0);
-        Ymm3 = _mm256_blend_epi32(Ymm1, Ymm2, 0xaa);
-        _mm256_storeu_si256((__m256i *)VertexPairsYmm, Ymm3);
-        VertexPairsYmm++;
-
-        //
-        // Permute, blend, then store the last four vertex pairs.
-        //
-
-        Ymm1 = _mm256_permutevar8x32_epi32(Vertex1Ymm, Imm1);
-        Ymm2 = _mm256_permutevar8x32_epi32(Vertex2Ymm, Imm1);
-        Ymm3 = _mm256_blend_epi32(Ymm1, Ymm2, 0xaa);
-        _mm256_storeu_si256((__m256i *)VertexPairsYmm, Ymm3);
-        VertexPairsYmm++;
-
-        //IACA_VC_END();
-    }
-
-    if (TrailingKeys > 0) {
-
-        //
-        // Handle the remaining 1-7 keys using a normal, non-SIMD loop.
-        //
-
-        VertexPairs = (PULONGLONG)VertexPairsYmm;
-
-        for (Edge = 0; Edge < TrailingKeys; Edge++) {
-            Key = *Edges++;
-
-            Vertex1 = Key * Seed1;
-            Vertex1 = Vertex1 >> Seed3.Byte1;;
-            Vertex1 = Vertex1 & Mask;
-
-            Vertex2 = Key * Seed2;
-            Vertex2 = Vertex2 >> Seed3.Byte2;
-            Vertex2 = Vertex2 & Mask;
-
-            if (Vertex1 == Vertex2) {
-                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-                goto End;
-            }
-
-            Pair.LowPart = Vertex1;
-            Pair.HighPart = Vertex2;
-
-            *VertexPairs++ = Pair.QuadPart;
-        }
-    }
-
-End:
-
-    STOP_GRAPH_COUNTER(HashKeys);
-
-    EVENT_WRITE_GRAPH(HashKeys);
-
-    Result = GraphPostHashKeys(Result, Graph);
-
-    return Result;
+    return _mm256_or_si256(_mm256_srl_epi32(Value, RightShiftCount),
+                           _mm256_sll_epi32(Value, LeftShiftCount));
 }
 
-
-PH_TARGET_AVX512
-_Must_inspect_result_
-_Success_(return >= 0)
-_Requires_exclusive_lock_held_(Graph->Lock)
-HRESULT
-GraphHashKeysMultiplyShiftR_AVX512(
-    _In_ PGRAPH Graph,
-    _In_ ULONG NumberOfKeys,
-    _In_reads_(NumberOfKeys) PKEY Keys
-    )
-/*++
-
-Routine Description:
-
-    This routine hashes all keys into vertices without adding the resulting
-    vertices to the graph.  It is used by GraphHashKeysThenAdd().
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the hash values will be
-        created.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
---*/
-{
-    KEY Key = 0;
-    EDGE Edge;
-    ULONG Mask;
-    ULONG NumberOfZmmWords;
-    ULONG TrailingKeys;
-    PULONG Seeds;
-    PEDGE Edges;
-    HRESULT Result;
-    PPERFECT_HASH_TABLE Table;
-    ULONG Vertex1;
-    ULONG Vertex2;
-    ULONG Seed1;
-    ULONG Seed2;
-    ULONG_BYTES Seed3;
-    ZMMWORD Zmm1;
-    ZMMWORD Zmm2;
-    ZMASK16 ZmmMask;
-    ZMMWORD KeysZmm;
-    ZMMWORD Seed1Zmm;
-    ZMMWORD Seed2Zmm;
-    ZMMWORD Index1Zmm;
-    ZMMWORD Index2Zmm;
-    ZMMWORD Vertex1Zmm;
-    ZMMWORD Vertex2Zmm;
-    ZMMWORD HashMaskZmm;
-    ULARGE_INTEGER Pair;
-    PULONGLONG VertexPairs;
-    PZMMWORD VertexPairsZmm;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // The following structures are fed to _mm512_permutex2var_epi32() below.
-    // They form the index tables that direct the SIMD permute operation to
-    // unpack and interleave our two vertex registers into the final vertex pair
-    // form we want to write to memory.
-    //
-
-    ZMM_PERMUTEX2VAR_INDEX32 PermuteIndex1[] = {
-        { .Index = 0, .Selector = 0, .Unused = 0 },
-        { .Index = 0, .Selector = 1, .Unused = 0 },
-
-        { .Index = 1, .Selector = 0, .Unused = 0 },
-        { .Index = 1, .Selector = 1, .Unused = 0 },
-
-        { .Index = 2, .Selector = 0, .Unused = 0 },
-        { .Index = 2, .Selector = 1, .Unused = 0 },
-
-        { .Index = 3, .Selector = 0, .Unused = 0 },
-        { .Index = 3, .Selector = 1, .Unused = 0 },
-
-        { .Index = 4, .Selector = 0, .Unused = 0 },
-        { .Index = 4, .Selector = 1, .Unused = 0 },
-
-        { .Index = 5, .Selector = 0, .Unused = 0 },
-        { .Index = 5, .Selector = 1, .Unused = 0 },
-
-        { .Index = 6, .Selector = 0, .Unused = 0 },
-        { .Index = 6, .Selector = 1, .Unused = 0 },
-
-        { .Index = 7, .Selector = 0, .Unused = 0 },
-        { .Index = 7, .Selector = 1, .Unused = 0 },
-    };
-
-    ZMM_PERMUTEX2VAR_INDEX32 PermuteIndex2[] = {
-        { .Index = 8, .Selector = 0, .Unused = 0 },
-        { .Index = 8, .Selector = 1, .Unused = 0 },
-
-        { .Index = 9, .Selector = 0, .Unused = 0 },
-        { .Index = 9, .Selector = 1, .Unused = 0 },
-
-        { .Index = 10, .Selector = 0, .Unused = 0 },
-        { .Index = 10, .Selector = 1, .Unused = 0 },
-
-        { .Index = 11, .Selector = 0, .Unused = 0 },
-        { .Index = 11, .Selector = 1, .Unused = 0 },
-
-        { .Index = 12, .Selector = 0, .Unused = 0 },
-        { .Index = 12, .Selector = 1, .Unused = 0 },
-
-        { .Index = 13, .Selector = 0, .Unused = 0 },
-        { .Index = 13, .Selector = 1, .Unused = 0 },
-
-        { .Index = 14, .Selector = 0, .Unused = 0 },
-        { .Index = 14, .Selector = 1, .Unused = 0 },
-
-        { .Index = 15, .Selector = 0, .Unused = 0 },
-        { .Index = 15, .Selector = 1, .Unused = 0 },
-    };
-
-    //
-    // Initialize aliases.
-    //
-
-    Result = S_OK;
-    Table = Graph->Context->Table;
-    Mask = Table->HashMask;
-    Edges = (PEDGE)Keys;
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
-    VertexPairs = (PULONGLONG)Graph->VertexPairs;
-    VertexPairsZmm = (PZMMWORD)VertexPairs;;
-
-    //
-    // Determine the number of ZMM words we'll use to iterate over the keys,
-    // 16 x 32-bit keys at a time.  Capture the number of trailing keys that
-    // we'll handle at the end with a scalar loop.
-    //
-
-    NumberOfZmmWords = NumberOfKeys >> 4;
-    TrailingKeys = NumberOfKeys % 16;
-
-    //
-    // Initialize seeds.
-    //
-
-    Seeds = &Graph->FirstSeed;
-    Seed1 = Seeds[0];
-    Seed2 = Seeds[1];
-    Seed3.AsULong = Seeds[2];
-    Seed1Zmm = _mm512_broadcastd_epi32(_mm_set1_epi32(Seed1));
-    Seed2Zmm = _mm512_broadcastd_epi32(_mm_set1_epi32(Seed2));
-
-    //
-    // Broadcast the hash across 16 x 32-bit ZMM lanes.
-    //
-
-    HashMaskZmm = _mm512_broadcastd_epi32(_mm_set1_epi32(Mask));
-
-    //
-    // Load the permute indexes.
-    //
-
-    Index1Zmm = _mm512_loadu_epi32(&PermuteIndex1[0]);
-    Index2Zmm = _mm512_loadu_epi32(&PermuteIndex2[0]);
-
-    START_GRAPH_COUNTER();
-
-    for (Edge = 0; Edge < NumberOfZmmWords; Edge++, Edges += 16) {
-
-        //IACA_VC_START();
-
-        //
-        // Load 16 keys into our ZMM register.
-        //
-
-        KeysZmm = _mm512_loadu_epi32(Edges);
-
-        //
-        // Perform vectorized multiply, shift, then and-masking against 16
-        // keys at a time, once for each vertex.
-        //
-
-        //
-        // Vertex 1: (((Key * SEED1) >> SEED3_BYTE1) & Mask)
-        //
-
-        Vertex1Zmm = _mm512_mullo_epi32(KeysZmm, Seed1Zmm);
-        Vertex1Zmm = _mm512_srli_epi32(Vertex1Zmm, Seed3.Byte1);
-        Vertex1Zmm = _mm512_and_epi32(Vertex1Zmm, HashMaskZmm);
-
-        //
-        // Vertex 2: (((Key * SEED2) >> SEED3_BYTE2) & Mask)
-        //
-
-        Vertex2Zmm = _mm512_mullo_epi32(KeysZmm, Seed2Zmm);
-        Vertex2Zmm = _mm512_srli_epi32(Vertex2Zmm, Seed3.Byte2);
-        Vertex2Zmm = _mm512_and_epi32(Vertex2Zmm, HashMaskZmm);
-
-        //
-        // Compare each pair of vertices against each other to see if there
-        // are any conflicts (i.e. a key hashed to the same final vertex value
-        // for both seeds).  If there are, abort, indicating vertex collision.
-        //
-
-        ZmmMask = _mm512_cmpeq_epi32_mask(Vertex1Zmm, Vertex2Zmm);
-        if (ZmmMask > 0) {
-            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-            goto End;
-        }
-
-        //
-        // No collisions were detected, so we can save these vertices to memory.
-        // This is a lot easier in AVX512 versus AVX2; the vperm2td instruction
-        // allows us to unpack and interleave the values from each vertex in a
-        // single instruction (versus the two permutes then blend we need for
-        // AVX2).
-        //
-
-        //
-        // Unpack-and-interleave the first 8 vertex pairs, then store.
-        //
-
-        Zmm1 = _mm512_permutex2var_epi32(Vertex1Zmm, Index1Zmm, Vertex2Zmm);
-        _mm512_storeu_epi32(VertexPairsZmm, Zmm1);
-        VertexPairsZmm++;
-
-        //
-        // Unpack-and-interleave the second 8 vertex pairs, then store.
-        //
-
-        Zmm2 = _mm512_permutex2var_epi32(Vertex1Zmm, Index2Zmm, Vertex2Zmm);
-        _mm512_storeu_epi32(VertexPairsZmm, Zmm2);
-        VertexPairsZmm++;
-
-        //IACA_VC_END();
-    }
-
-    if (TrailingKeys > 0) {
-
-        //
-        // Handle the remaining 1-15 keys using a normal, non-SIMD loop.
-        //
-
-        VertexPairs = (PULONGLONG)VertexPairsZmm;
-
-        for (Edge = 0; Edge < TrailingKeys; Edge++) {
-            Key = *Edges++;
-
-            Vertex1 = Key * Seed1;
-            Vertex1 = Vertex1 >> Seed3.Byte1;;
-            Vertex1 = Vertex1 & Mask;
-
-            Vertex2 = Key * Seed2;
-            Vertex2 = Vertex2 >> Seed3.Byte2;
-            Vertex2 = Vertex2 & Mask;
-
-            if (Vertex1 == Vertex2) {
-                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-                goto End;
-            }
-
-            Pair.LowPart = Vertex1;
-            Pair.HighPart = Vertex2;
-
-            *VertexPairs++ = Pair.QuadPart;
-        }
-    }
-
-End:
-
-    STOP_GRAPH_COUNTER(HashKeys);
-
-    EVENT_WRITE_GRAPH(HashKeys);
-
-    Result = GraphPostHashKeys(Result, Graph);
-
-    return Result;
+// ---------------------------------------------------------------------------
+// AVX2 32-bit Vertex-Pair HashKeys Generator
+// ---------------------------------------------------------------------------
+
+#define DEFINE_GRAPH_HASH_KEYS_AVX2(Name, AVX2_VEC_BODY, SCALAR_BODY)          \
+_Must_inspect_result_                                                          \
+_Success_(return >= 0)                                                         \
+_Requires_exclusive_lock_held_(Graph->Lock)                                    \
+PH_TARGET_AVX2                                                                 \
+HRESULT                                                                        \
+GraphHashKeys##Name##_AVX2(                                                    \
+    _In_ PGRAPH Graph,                                                         \
+    _In_ ULONG NumberOfKeys,                                                   \
+    _In_reads_(NumberOfKeys) PKEY Keys                                         \
+    )                                                                          \
+{                                                                              \
+    KEY Key = 0;                                                               \
+    EDGE Edge;                                                                 \
+    ULONG Mask;                                                                \
+    ULONG NumberOfYmmWords;                                                    \
+    ULONG TrailingKeys;                                                        \
+    PULONG Seeds;                                                              \
+    PEDGE Edges;                                                               \
+    HRESULT Result = S_OK;                                                     \
+    PULONGLONG VertexPairs;                                                    \
+    PPERFECT_HASH_TABLE Table;                                                 \
+    ULONG Vertex1;                                                             \
+    ULONG Vertex2;                                                             \
+    ULONG Seed1;                                                               \
+    ULONG Seed2;                                                               \
+    ULONG Seed4;                                                               \
+    ULONG Seed5;                                                               \
+    ULONG_BYTES Seed3;                                                         \
+    ULONG Rot1;                                                                \
+    ULONG Rot2;                                                                \
+    ULARGE_INTEGER Pair;                                                       \
+    __m256i *VertexPairsYmm;                                                   \
+    __m256i Seed1Ymm;                                                          \
+    __m256i Seed2Ymm;                                                          \
+    __m256i Seed4Ymm;                                                          \
+    __m256i Seed5Ymm;                                                          \
+    __m256i HashMaskYmm;                                                       \
+    __m128i Shift1Xmm;                                                         \
+    __m128i Shift2Xmm;                                                         \
+    __m128i Rot1RightXmm;                                                      \
+    __m128i Rot1LeftXmm;                                                       \
+    __m128i Rot2RightXmm;                                                      \
+    __m128i Rot2LeftXmm;                                                       \
+                                                                               \
+    DECL_GRAPH_COUNTER_LOCAL_VARS();                                           \
+                                                                               \
+    Table = Graph->Context->Table;                                             \
+    Mask = Table->HashMask;                                                    \
+    Edges = (PEDGE)Keys;                                                       \
+    VertexPairs = (PULONGLONG)Graph->VertexPairs;                              \
+    VertexPairsYmm = (__m256i *)VertexPairs;                                   \
+    NumberOfYmmWords = NumberOfKeys >> 3;                                      \
+    TrailingKeys = NumberOfKeys & 7u;                                          \
+                                                                               \
+    Seeds = &Graph->FirstSeed;                                                 \
+    Seed1 = Seeds[0];                                                          \
+    Seed2 = Seeds[1];                                                          \
+    Seed3.AsULong = Seeds[2];                                                  \
+    Seed4 = (Graph->NumberOfSeeds >= 4) ? Seeds[3] : 0;                        \
+    Seed5 = (Graph->NumberOfSeeds >= 5) ? Seeds[4] : 0;                        \
+    Rot1 = (ULONG)Seed3.Byte2 & 31u;                                           \
+    Rot2 = (ULONG)Seed3.Byte3 & 31u;                                           \
+                                                                               \
+    Seed1Ymm = _mm256_set1_epi32((int)Seed1);                                  \
+    Seed2Ymm = _mm256_set1_epi32((int)Seed2);                                  \
+    Seed4Ymm = _mm256_set1_epi32((int)Seed4);                                  \
+    Seed5Ymm = _mm256_set1_epi32((int)Seed5);                                  \
+    HashMaskYmm = _mm256_set1_epi32((int)Mask);                                \
+    Shift1Xmm = _mm_cvtsi32_si128((int)Seed3.Byte1);                           \
+    Shift2Xmm = _mm_cvtsi32_si128((int)Seed3.Byte2);                           \
+    Rot1RightXmm = _mm_cvtsi32_si128((int)Rot1);                               \
+    Rot1LeftXmm = _mm_cvtsi32_si128((int)((32u - Rot1) & 31u));                \
+    Rot2RightXmm = _mm_cvtsi32_si128((int)Rot2);                               \
+    Rot2LeftXmm = _mm_cvtsi32_si128((int)((32u - Rot2) & 31u));                \
+    (void)Seed4Ymm;                                                            \
+    (void)Seed5Ymm;                                                            \
+    (void)HashMaskYmm;                                                         \
+    (void)Shift2Xmm;                                                           \
+    (void)Rot1RightXmm;                                                        \
+    (void)Rot1LeftXmm;                                                         \
+    (void)Rot2RightXmm;                                                        \
+    (void)Rot2LeftXmm;                                                         \
+                                                                               \
+    START_GRAPH_COUNTER();                                                     \
+                                                                               \
+    for (Edge = 0; Edge < NumberOfYmmWords; Edge++, Edges += 8) {              \
+        __m256i KeysYmm = _mm256_loadu_si256((const __m256i *)Edges);          \
+        __m256i Vertex1Ymm;                                                    \
+        __m256i Vertex2Ymm;                                                    \
+        __m256i UnpackLo;                                                      \
+        __m256i UnpackHi;                                                      \
+                                                                               \
+        AVX2_VEC_BODY                                                          \
+                                                                               \
+        if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(Vertex1Ymm, Vertex2Ymm)) != \
+            0) {                                                               \
+            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;                      \
+            goto End;                                                          \
+        }                                                                      \
+                                                                               \
+        UnpackLo = _mm256_unpacklo_epi32(Vertex1Ymm, Vertex2Ymm);              \
+        UnpackHi = _mm256_unpackhi_epi32(Vertex1Ymm, Vertex2Ymm);              \
+        _mm256_storeu_si256(VertexPairsYmm,                                    \
+                            _mm256_permute2x128_si256(UnpackLo, UnpackHi, 0x20)); \
+        _mm256_storeu_si256(VertexPairsYmm + 1,                                \
+                            _mm256_permute2x128_si256(UnpackLo, UnpackHi, 0x31)); \
+        VertexPairsYmm += 2;                                                   \
+    }                                                                          \
+                                                                               \
+    if (TrailingKeys > 0) {                                                    \
+        VertexPairs = (PULONGLONG)VertexPairsYmm;                              \
+        for (Edge = 0; Edge < TrailingKeys; Edge++) {                          \
+            Key = *Edges++;                                                    \
+            SCALAR_BODY                                                        \
+            if (Vertex1 == Vertex2) {                                          \
+                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;                  \
+                goto End;                                                      \
+            }                                                                  \
+            Pair.LowPart = Vertex1;                                            \
+            Pair.HighPart = Vertex2;                                           \
+            *VertexPairs++ = Pair.QuadPart;                                    \
+        }                                                                      \
+    }                                                                          \
+                                                                               \
+End:                                                                           \
+    STOP_GRAPH_COUNTER(HashKeys);                                              \
+    EVENT_WRITE_GRAPH(HashKeys);                                               \
+    Result = GraphPostHashKeys(Result, Graph);                                 \
+    return Result;                                                             \
 }
 
-_Must_inspect_result_
-_Success_(return >= 0)
-_Requires_exclusive_lock_held_(Graph->Lock)
-HRESULT
-GraphHashKeysMultiplyShiftRX_AVX2(
-    _In_ PGRAPH Graph,
-    _In_ ULONG NumberOfKeys,
-    _In_reads_(NumberOfKeys) PKEY Keys
-    )
-/*++
+// ---------------------------------------------------------------------------
+// AVX2 16-bit Vertex-Pair (Assigned16) HashKeys Generator
+// ---------------------------------------------------------------------------
 
-Routine Description:
-
-    This routine hashes all keys into vertices without adding the resulting
-    vertices to the graph.  It is used by GraphHashKeysThenAdd().
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the hash values will be
-        created.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
---*/
-{
-    KEY Key = 0;
-    EDGE Edge;
-    ULONG NumberOfYmmWords;
-    ULONG TrailingKeys;
-    PULONG Seeds;
-    PEDGE Edges;
-    HRESULT Result;
-    PULONGLONG VertexPairs;
-    PPERFECT_HASH_TABLE Table;
-    ULONG Vertex1;
-    ULONG Vertex2;
-    ULONG Seed1;
-    ULONG Seed2;
-    ULONG_BYTES Seed3;
-    YMMWORD Ymm1;
-    YMMWORD Ymm2;
-    YMMWORD Ymm3;
-    YMMWORD Imm0;
-    YMMWORD Imm1;
-    YMMWORD KeysYmm;
-    YMMWORD Seed1Ymm;
-    YMMWORD Seed2Ymm;
-    YMMWORD Vertex1Ymm;
-    YMMWORD Vertex2Ymm;
-    YMMWORD VertexCompareYmm;
-    LONG VertexCompareMask;
-    ULARGE_INTEGER Pair;
-    PYMMWORD VertexPairsYmm;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Initialize aliases.
-    //
-
-    Result = S_OK;
-    Table = Graph->Context->Table;
-    Edges = (PEDGE)Keys;
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
-    VertexPairs = (PULONGLONG)Graph->VertexPairs;
-    VertexPairsYmm = (PYMMWORD)VertexPairs;;
-
-    //
-    // Determine the number of YMM words we'll use to iterate over the keys,
-    // 8 x 32-bit keys at a time.  Capture the number of trailing keys that
-    // we'll handle at the end with a scalar loop.
-    //
-
-    NumberOfYmmWords = NumberOfKeys >> 3;
-    TrailingKeys = NumberOfKeys % 8;
-
-    //
-    // Initialize seeds.
-    //
-
-    Seeds = &Graph->FirstSeed;
-    Seed1 = Seeds[0];
-    Seed2 = Seeds[1];
-    Seed3.AsULong = Seeds[2];
-    Seed1Ymm = _mm256_broadcastd_epi32(_mm_set1_epi32(Seed1));
-    Seed2Ymm = _mm256_broadcastd_epi32(_mm_set1_epi32(Seed2));
-
-    //
-    // Initialize the permute control variables (described below).
-    //
-
-    Imm0 = _mm256_setr_epi32(0,  0,  1,  1,  2,  2,  3,  3);
-    Imm1 = _mm256_setr_epi32(4,  4,  5,  5,  6,  6,  7,  7);
-
-    START_GRAPH_COUNTER();
-
-    for (Edge = 0; Edge < NumberOfYmmWords; Edge++, Edges += 8) {
-
-        //IACA_VC_START();
-
-        //
-        // Load 8 keys into our YMM register.
-        //
-
-        KeysYmm = _mm256_loadu_si256((const __m256i *)Edges);
-
-        //
-        // Perform vectorized multiply and shift ops against 8 keys at a time,
-        // once for each vertex.
-        //
-
-        //
-        // Vertex 1: ((Key * SEED1) >> SEED3_BYTE1)
-        //
-
-        Vertex1Ymm = _mm256_mullo_epi32(KeysYmm, Seed1Ymm);
-        Vertex1Ymm = _mm256_srli_epi32(Vertex1Ymm, Seed3.Byte1);
-
-        //
-        // Vertex 2: ((Key * SEED2) >> SEED3_BYTE1)
-        //
-
-        Vertex2Ymm = _mm256_mullo_epi32(KeysYmm, Seed2Ymm);
-        Vertex2Ymm = _mm256_srli_epi32(Vertex2Ymm, Seed3.Byte1);
-
-        //
-        // Compare each pair of vertices against each other to see if there
-        // are any conflicts (i.e. a key hashed to the same final vertex value
-        // for both seeds).  If there are, abort, indicating vertex collision.
-        //
-
-        VertexCompareYmm = _mm256_cmpeq_epi32(Vertex1Ymm, Vertex2Ymm);
-        VertexCompareMask = _mm256_movemask_epi8(VertexCompareYmm);
-        if (VertexCompareMask > 0) {
-            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-            goto End;
-        }
-
-        //
-        // No collisions were detected, so we can save these vertices to memory.
-        //
-        // N.B. See the comment in GraphHashKeysMultiplyShiftR_AVX2() for a
-        //      detailed explanation of the following logic.
-        //
-
-        //
-        // Permute, blend, then store the first four vertex pairs.
-        //
-
-        Ymm1 = _mm256_permutevar8x32_epi32(Vertex1Ymm, Imm0);
-        Ymm2 = _mm256_permutevar8x32_epi32(Vertex2Ymm, Imm0);
-        Ymm3 = _mm256_blend_epi32(Ymm1, Ymm2, 0xaa);
-        _mm256_storeu_si256((__m256i *)VertexPairsYmm, Ymm3);
-        VertexPairsYmm++;
-
-        //
-        // Permute, blend, then store the last four vertex pairs.
-        //
-
-        Ymm1 = _mm256_permutevar8x32_epi32(Vertex1Ymm, Imm1);
-        Ymm2 = _mm256_permutevar8x32_epi32(Vertex2Ymm, Imm1);
-        Ymm3 = _mm256_blend_epi32(Ymm1, Ymm2, 0xaa);
-        _mm256_storeu_si256((__m256i *)VertexPairsYmm, Ymm3);
-        VertexPairsYmm++;
-
-        //IACA_VC_END();
-    }
-
-    if (TrailingKeys > 0) {
-
-        //
-        // Handle the remaining 1-7 keys using a normal, non-SIMD loop.
-        //
-
-        VertexPairs = (PULONGLONG)VertexPairsYmm;
-
-        for (Edge = 0; Edge < TrailingKeys; Edge++) {
-            Key = *Edges++;
-
-            Vertex1 = Key * Seed1;
-            Vertex1 = Vertex1 >> Seed3.Byte1;;
-
-            Vertex2 = Key * Seed2;
-            Vertex2 = Vertex2 >> Seed3.Byte1;
-
-            if (Vertex1 == Vertex2) {
-                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-                goto End;
-            }
-
-            Pair.LowPart = Vertex1;
-            Pair.HighPart = Vertex2;
-
-            *VertexPairs++ = Pair.QuadPart;
-        }
-    }
-
-End:
-
-    STOP_GRAPH_COUNTER(HashKeys);
-
-    EVENT_WRITE_GRAPH(HashKeys);
-
-    Result = GraphPostHashKeys(Result, Graph);
-
-    return Result;
+#define DEFINE_GRAPH_HASH_KEYS16_AVX2(Name, AVX2_VEC_BODY, SCALAR_BODY)        \
+_Must_inspect_result_                                                          \
+_Success_(return >= 0)                                                         \
+_Requires_exclusive_lock_held_(Graph->Lock)                                    \
+PH_TARGET_AVX2                                                                 \
+HRESULT                                                                        \
+GraphHashKeys16##Name##_AVX2(                                                  \
+    _In_ PGRAPH Graph,                                                         \
+    _In_ ULONG NumberOfKeys,                                                   \
+    _In_reads_(NumberOfKeys) PKEY Keys                                         \
+    )                                                                          \
+{                                                                              \
+    KEY Key = 0;                                                               \
+    EDGE Edge;                                                                 \
+    ULONG Mask;                                                                \
+    ULONG NumberOfYmmWords;                                                    \
+    ULONG TrailingKeys;                                                        \
+    PULONG Seeds;                                                              \
+    PEDGE Edges;                                                               \
+    HRESULT Result = S_OK;                                                     \
+    PULONG VertexPairs;                                                        \
+    PPERFECT_HASH_TABLE Table;                                                 \
+    ULONG Vertex1;                                                             \
+    ULONG Vertex2;                                                             \
+    ULONG Seed1;                                                               \
+    ULONG Seed2;                                                               \
+    ULONG Seed4;                                                               \
+    ULONG Seed5;                                                               \
+    ULONG_BYTES Seed3;                                                         \
+    ULONG Rot1;                                                                \
+    ULONG Rot2;                                                                \
+    ULONG_INTEGER Pair;                                                        \
+    __m256i *VertexPairsYmm;                                                   \
+    __m256i Seed1Ymm;                                                          \
+    __m256i Seed2Ymm;                                                          \
+    __m256i Seed4Ymm;                                                          \
+    __m256i Seed5Ymm;                                                          \
+    __m256i HashMaskYmm;                                                       \
+    __m256i Mask16Ymm;                                                         \
+    __m128i Shift1Xmm;                                                         \
+    __m128i Shift2Xmm;                                                         \
+    __m128i Rot1RightXmm;                                                      \
+    __m128i Rot1LeftXmm;                                                       \
+    __m128i Rot2RightXmm;                                                      \
+    __m128i Rot2LeftXmm;                                                       \
+                                                                               \
+    DECL_GRAPH_COUNTER_LOCAL_VARS();                                           \
+                                                                               \
+    Table = Graph->Context->Table;                                             \
+    Mask = (USHORT)Table->HashMask;                                            \
+    Edges = (PEDGE)Keys;                                                       \
+    VertexPairs = (PULONG)Graph->Vertex16Pairs;                                \
+    VertexPairsYmm = (__m256i *)VertexPairs;                                   \
+    NumberOfYmmWords = NumberOfKeys >> 3;                                      \
+    TrailingKeys = NumberOfKeys & 7u;                                          \
+                                                                               \
+    Seeds = &Graph->FirstSeed;                                                 \
+    Seed1 = Seeds[0];                                                          \
+    Seed2 = Seeds[1];                                                          \
+    Seed3.AsULong = Seeds[2];                                                  \
+    Seed4 = (Graph->NumberOfSeeds >= 4) ? Seeds[3] : 0;                        \
+    Seed5 = (Graph->NumberOfSeeds >= 5) ? Seeds[4] : 0;                        \
+    Rot1 = (ULONG)Seed3.Byte2 & 31u;                                           \
+    Rot2 = (ULONG)Seed3.Byte3 & 31u;                                           \
+                                                                               \
+    Seed1Ymm = _mm256_set1_epi32((int)Seed1);                                  \
+    Seed2Ymm = _mm256_set1_epi32((int)Seed2);                                  \
+    Seed4Ymm = _mm256_set1_epi32((int)Seed4);                                  \
+    Seed5Ymm = _mm256_set1_epi32((int)Seed5);                                  \
+    HashMaskYmm = _mm256_set1_epi32((int)Mask);                                \
+    Mask16Ymm = _mm256_set1_epi32(0x0000FFFF);                                 \
+    Shift1Xmm = _mm_cvtsi32_si128((int)Seed3.Byte1);                           \
+    Shift2Xmm = _mm_cvtsi32_si128((int)Seed3.Byte2);                           \
+    Rot1RightXmm = _mm_cvtsi32_si128((int)Rot1);                               \
+    Rot1LeftXmm = _mm_cvtsi32_si128((int)((32u - Rot1) & 31u));                \
+    Rot2RightXmm = _mm_cvtsi32_si128((int)Rot2);                               \
+    Rot2LeftXmm = _mm_cvtsi32_si128((int)((32u - Rot2) & 31u));                \
+    (void)Seed4Ymm;                                                            \
+    (void)Seed5Ymm;                                                            \
+    (void)HashMaskYmm;                                                         \
+    (void)Shift2Xmm;                                                           \
+    (void)Rot1RightXmm;                                                        \
+    (void)Rot1LeftXmm;                                                         \
+    (void)Rot2RightXmm;                                                        \
+    (void)Rot2LeftXmm;                                                         \
+                                                                               \
+    START_GRAPH_COUNTER();                                                     \
+                                                                               \
+    for (Edge = 0; Edge < NumberOfYmmWords; Edge++, Edges += 8) {              \
+        __m256i KeysYmm = _mm256_loadu_si256((const __m256i *)Edges);          \
+        __m256i Vertex1Ymm;                                                    \
+        __m256i Vertex2Ymm;                                                    \
+        __m256i PackedYmm;                                                     \
+                                                                               \
+        AVX2_VEC_BODY                                                          \
+        Vertex1Ymm = _mm256_and_si256(Vertex1Ymm, Mask16Ymm);                  \
+        Vertex2Ymm = _mm256_and_si256(Vertex2Ymm, Mask16Ymm);                  \
+                                                                               \
+        if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(Vertex1Ymm, Vertex2Ymm)) != \
+            0) {                                                               \
+            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;                      \
+            goto End;                                                          \
+        }                                                                      \
+                                                                               \
+        PackedYmm = _mm256_or_si256(Vertex1Ymm,                                \
+                                    _mm256_slli_epi32(Vertex2Ymm, 16));        \
+        _mm256_storeu_si256(VertexPairsYmm++, PackedYmm);                      \
+    }                                                                          \
+                                                                               \
+    if (TrailingKeys > 0) {                                                    \
+        VertexPairs = (PULONG)VertexPairsYmm;                                  \
+        for (Edge = 0; Edge < TrailingKeys; Edge++) {                          \
+            Key = *Edges++;                                                    \
+            SCALAR_BODY                                                        \
+            Pair.LowPart = (USHORT)Vertex1;                                    \
+            Pair.HighPart = (USHORT)Vertex2;                                   \
+            if (Pair.LowPart == Pair.HighPart) {                               \
+                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;                  \
+                goto End;                                                      \
+            }                                                                  \
+            *VertexPairs++ = Pair.LongPart;                                    \
+        }                                                                      \
+    }                                                                          \
+                                                                               \
+End:                                                                           \
+    STOP_GRAPH_COUNTER(HashKeys);                                              \
+    EVENT_WRITE_GRAPH(HashKeys);                                               \
+    Result = GraphPostHashKeys(Result, Graph);                                 \
+    return Result;                                                             \
 }
 
-PH_TARGET_AVX512
-_Must_inspect_result_
-_Success_(return >= 0)
-_Requires_exclusive_lock_held_(Graph->Lock)
-HRESULT
-GraphHashKeysMultiplyShiftRX_AVX512(
-    _In_ PGRAPH Graph,
-    _In_ ULONG NumberOfKeys,
-    _In_reads_(NumberOfKeys) PKEY Keys
-    )
-/*++
-
-Routine Description:
-
-    This routine hashes all keys into vertices without adding the resulting
-    vertices to the graph.  It is used by GraphHashKeysThenAdd().
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the hash values will be
-        created.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
---*/
-{
-    KEY Key = 0;
-    EDGE Edge;
-    ULONG NumberOfZmmWords;
-    ULONG TrailingKeys;
-    PULONG Seeds;
-    PEDGE Edges;
-    HRESULT Result;
-    PPERFECT_HASH_TABLE Table;
-    ULONG Vertex1;
-    ULONG Vertex2;
-    ULONG Seed1;
-    ULONG Seed2;
-    ULONG_BYTES Seed3;
-    ZMMWORD Zmm1;
-    ZMMWORD Zmm2;
-    ZMASK16 ZmmMask;
-    ZMMWORD KeysZmm;
-    ZMMWORD Seed1Zmm;
-    ZMMWORD Seed2Zmm;
-    ZMMWORD Index1Zmm;
-    ZMMWORD Index2Zmm;
-    ZMMWORD Vertex1Zmm;
-    ZMMWORD Vertex2Zmm;
-    ULARGE_INTEGER Pair;
-    PULONGLONG VertexPairs;
-    PZMMWORD VertexPairsZmm;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // The following structures are fed to _mm512_permutex2var_epi32() below.
-    // They form the index tables that direct the SIMD permute operation to
-    // unpack and interleave our two vertex registers into the final vertex pair
-    // form we want to write to memory.
-    //
-
-    ZMM_PERMUTEX2VAR_INDEX32 PermuteIndex1[] = {
-        { .Index = 0, .Selector = 0, .Unused = 0 },
-        { .Index = 0, .Selector = 1, .Unused = 0 },
-
-        { .Index = 1, .Selector = 0, .Unused = 0 },
-        { .Index = 1, .Selector = 1, .Unused = 0 },
-
-        { .Index = 2, .Selector = 0, .Unused = 0 },
-        { .Index = 2, .Selector = 1, .Unused = 0 },
-
-        { .Index = 3, .Selector = 0, .Unused = 0 },
-        { .Index = 3, .Selector = 1, .Unused = 0 },
-
-        { .Index = 4, .Selector = 0, .Unused = 0 },
-        { .Index = 4, .Selector = 1, .Unused = 0 },
-
-        { .Index = 5, .Selector = 0, .Unused = 0 },
-        { .Index = 5, .Selector = 1, .Unused = 0 },
-
-        { .Index = 6, .Selector = 0, .Unused = 0 },
-        { .Index = 6, .Selector = 1, .Unused = 0 },
-
-        { .Index = 7, .Selector = 0, .Unused = 0 },
-        { .Index = 7, .Selector = 1, .Unused = 0 },
-    };
-
-    ZMM_PERMUTEX2VAR_INDEX32 PermuteIndex2[] = {
-        { .Index = 8, .Selector = 0, .Unused = 0 },
-        { .Index = 8, .Selector = 1, .Unused = 0 },
-
-        { .Index = 9, .Selector = 0, .Unused = 0 },
-        { .Index = 9, .Selector = 1, .Unused = 0 },
-
-        { .Index = 10, .Selector = 0, .Unused = 0 },
-        { .Index = 10, .Selector = 1, .Unused = 0 },
-
-        { .Index = 11, .Selector = 0, .Unused = 0 },
-        { .Index = 11, .Selector = 1, .Unused = 0 },
-
-        { .Index = 12, .Selector = 0, .Unused = 0 },
-        { .Index = 12, .Selector = 1, .Unused = 0 },
-
-        { .Index = 13, .Selector = 0, .Unused = 0 },
-        { .Index = 13, .Selector = 1, .Unused = 0 },
-
-        { .Index = 14, .Selector = 0, .Unused = 0 },
-        { .Index = 14, .Selector = 1, .Unused = 0 },
-
-        { .Index = 15, .Selector = 0, .Unused = 0 },
-        { .Index = 15, .Selector = 1, .Unused = 0 },
-    };
-
-    //
-    // Initialize aliases.
-    //
-
-    Result = S_OK;
-    Table = Graph->Context->Table;
-    Edges = (PEDGE)Keys;
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
-    VertexPairs = (PULONGLONG)Graph->VertexPairs;
-    VertexPairsZmm = (PZMMWORD)VertexPairs;;
-
-    //
-    // Determine the number of ZMM words we'll use to iterate over the keys,
-    // 16 x 32-bit keys at a time.  Capture the number of trailing keys that
-    // we'll handle at the end with a scalar loop.
-    //
-
-    NumberOfZmmWords = NumberOfKeys >> 4;
-    TrailingKeys = NumberOfKeys % 16;
-
-    //
-    // Initialize seeds.
-    //
-
-    Seeds = &Graph->FirstSeed;
-    Seed1 = Seeds[0];
-    Seed2 = Seeds[1];
-    Seed3.AsULong = Seeds[2];
-    Seed1Zmm = _mm512_broadcastd_epi32(_mm_set1_epi32(Seed1));
-    Seed2Zmm = _mm512_broadcastd_epi32(_mm_set1_epi32(Seed2));
-
-    //
-    // Load the permute indexes.
-    //
-
-    Index1Zmm = _mm512_loadu_epi32(&PermuteIndex1[0]);
-    Index2Zmm = _mm512_loadu_epi32(&PermuteIndex2[0]);
-
-    START_GRAPH_COUNTER();
-
-    for (Edge = 0; Edge < NumberOfZmmWords; Edge++, Edges += 16) {
-
-        //IACA_VC_START();
-
-        //
-        // Load 16 keys into our ZMM register.
-        //
-
-        KeysZmm = _mm512_loadu_epi32(Edges);
-
-        //
-        // Perform vectorized multiply and shift ops against 16 keys at a time,
-        // once for each vertex.
-        //
-
-        //
-        // Vertex 1: ((Key * SEED1) >> SEED3_BYTE1)
-        //
-
-        Vertex1Zmm = _mm512_mullo_epi32(KeysZmm, Seed1Zmm);
-        Vertex1Zmm = _mm512_srli_epi32(Vertex1Zmm, Seed3.Byte1);
-
-        //
-        // Vertex 2: ((Key * SEED2) >> SEED3_BYTE1)
-        //
-
-        Vertex2Zmm = _mm512_mullo_epi32(KeysZmm, Seed2Zmm);
-        Vertex2Zmm = _mm512_srli_epi32(Vertex2Zmm, Seed3.Byte1);
-
-        //
-        // Compare each pair of vertices against each other to see if there
-        // are any conflicts (i.e. a key hashed to the same final vertex value
-        // for both seeds).  If there are, abort, indicating vertex collision.
-        //
-
-        ZmmMask = _mm512_cmpeq_epi32_mask(Vertex1Zmm, Vertex2Zmm);
-        if (ZmmMask > 0) {
-            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-            goto End;
-        }
-
-        //
-        // No collisions were detected, so we can save these vertices to memory.
-        // This is a lot easier in AVX512 versus AVX2; the vperm2td instruction
-        // allows us to unpack and interleave the values from each vertex in a
-        // single instruction (versus the two permutes then blend we need for
-        // AVX2).
-        //
-
-        //
-        // Unpack-and-interleave the first 8 vertex pairs, then store.
-        //
-
-        Zmm1 = _mm512_permutex2var_epi32(Vertex1Zmm, Index1Zmm, Vertex2Zmm);
-        _mm512_storeu_epi32(VertexPairsZmm, Zmm1);
-        VertexPairsZmm++;
-
-        //
-        // Unpack-and-interleave the second 8 vertex pairs, then store.
-        //
-
-        Zmm2 = _mm512_permutex2var_epi32(Vertex1Zmm, Index2Zmm, Vertex2Zmm);
-        _mm512_storeu_epi32(VertexPairsZmm, Zmm2);
-        VertexPairsZmm++;
-
-        //IACA_VC_END();
-    }
-
-    if (TrailingKeys > 0) {
-
-        //
-        // Handle the remaining 1-15 keys using a normal, non-SIMD loop.
-        //
-
-        VertexPairs = (PULONGLONG)VertexPairsZmm;
-
-        for (Edge = 0; Edge < TrailingKeys; Edge++) {
-            Key = *Edges++;
-
-            Vertex1 = Key * Seed1;
-            Vertex1 = Vertex1 >> Seed3.Byte1;;
-
-            Vertex2 = Key * Seed2;
-            Vertex2 = Vertex2 >> Seed3.Byte1;
-
-            if (Vertex1 == Vertex2) {
-                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-                goto End;
-            }
-
-            Pair.LowPart = Vertex1;
-            Pair.HighPart = Vertex2;
-
-            *VertexPairs++ = Pair.QuadPart;
-        }
-    }
-
-End:
-
-    STOP_GRAPH_COUNTER(HashKeys);
-
-    EVENT_WRITE_GRAPH(HashKeys);
-
-    Result = GraphPostHashKeys(Result, Graph);
-
-    return Result;
+// ---------------------------------------------------------------------------
+// AVX-512 32-bit Vertex-Pair HashKeys Generator
+// ---------------------------------------------------------------------------
+
+#define DEFINE_GRAPH_HASH_KEYS_AVX512(Name, AVX512_VEC_BODY, SCALAR_BODY)      \
+_Must_inspect_result_                                                          \
+_Success_(return >= 0)                                                         \
+_Requires_exclusive_lock_held_(Graph->Lock)                                    \
+PH_TARGET_AVX512                                                               \
+HRESULT                                                                        \
+GraphHashKeys##Name##_AVX512(                                                  \
+    _In_ PGRAPH Graph,                                                         \
+    _In_ ULONG NumberOfKeys,                                                   \
+    _In_reads_(NumberOfKeys) PKEY Keys                                         \
+    )                                                                          \
+{                                                                              \
+    KEY Key = 0;                                                               \
+    EDGE Edge;                                                                 \
+    ULONG Mask;                                                                \
+    ULONG NumberOfZmmWords;                                                    \
+    ULONG TrailingKeys;                                                        \
+    PULONG Seeds;                                                              \
+    PEDGE Edges;                                                               \
+    HRESULT Result = S_OK;                                                     \
+    PULONGLONG VertexPairs;                                                    \
+    PPERFECT_HASH_TABLE Table;                                                 \
+    ULONG Vertex1;                                                             \
+    ULONG Vertex2;                                                             \
+    ULONG Seed1;                                                               \
+    ULONG Seed2;                                                               \
+    ULONG Seed4;                                                               \
+    ULONG Seed5;                                                               \
+    ULONG_BYTES Seed3;                                                         \
+    ULARGE_INTEGER Pair;                                                       \
+    __m512i *VertexPairsZmm;                                                   \
+    __m512i Seed1Zmm;                                                          \
+    __m512i Seed2Zmm;                                                          \
+    __m512i Seed4Zmm;                                                          \
+    __m512i Seed5Zmm;                                                          \
+    __m512i HashMaskZmm;                                                       \
+    __m512i Rot1Zmm;                                                           \
+    __m512i Rot2Zmm;                                                           \
+    __m512i Index1Zmm;                                                         \
+    __m512i Index2Zmm;                                                         \
+    __m128i Shift1Xmm;                                                         \
+    __m128i Shift2Xmm;                                                         \
+                                                                               \
+    DECL_GRAPH_COUNTER_LOCAL_VARS();                                           \
+                                                                               \
+    Table = Graph->Context->Table;                                             \
+    Mask = Table->HashMask;                                                    \
+    Edges = (PEDGE)Keys;                                                       \
+    VertexPairs = (PULONGLONG)Graph->VertexPairs;                              \
+    VertexPairsZmm = (__m512i *)VertexPairs;                                   \
+    NumberOfZmmWords = NumberOfKeys >> 4;                                      \
+    TrailingKeys = NumberOfKeys & 15u;                                         \
+                                                                               \
+    Seeds = &Graph->FirstSeed;                                                 \
+    Seed1 = Seeds[0];                                                          \
+    Seed2 = Seeds[1];                                                          \
+    Seed3.AsULong = Seeds[2];                                                  \
+    Seed4 = (Graph->NumberOfSeeds >= 4) ? Seeds[3] : 0;                        \
+    Seed5 = (Graph->NumberOfSeeds >= 5) ? Seeds[4] : 0;                        \
+                                                                               \
+    Seed1Zmm = _mm512_set1_epi32((int)Seed1);                                  \
+    Seed2Zmm = _mm512_set1_epi32((int)Seed2);                                  \
+    Seed4Zmm = _mm512_set1_epi32((int)Seed4);                                  \
+    Seed5Zmm = _mm512_set1_epi32((int)Seed5);                                  \
+    HashMaskZmm = _mm512_set1_epi32((int)Mask);                                \
+    Rot1Zmm = _mm512_set1_epi32((int)(Seed3.Byte2 & 31u));                     \
+    Rot2Zmm = _mm512_set1_epi32((int)(Seed3.Byte3 & 31u));                     \
+    Shift1Xmm = _mm_cvtsi32_si128((int)Seed3.Byte1);                           \
+    Shift2Xmm = _mm_cvtsi32_si128((int)Seed3.Byte2);                           \
+    Index1Zmm = _mm512_loadu_si512((const __m512i *)&PhAvx512InterleaveLowIdx[0]); \
+    Index2Zmm = _mm512_loadu_si512((const __m512i *)&PhAvx512InterleaveHighIdx[0]); \
+    (void)Seed4Zmm;                                                            \
+    (void)Seed5Zmm;                                                            \
+    (void)HashMaskZmm;                                                         \
+    (void)Rot1Zmm;                                                             \
+    (void)Rot2Zmm;                                                             \
+    (void)Shift2Xmm;                                                           \
+                                                                               \
+    START_GRAPH_COUNTER();                                                     \
+                                                                               \
+    for (Edge = 0; Edge < NumberOfZmmWords; Edge++, Edges += 16) {             \
+        __m512i KeysZmm = _mm512_loadu_si512((const __m512i *)Edges);          \
+        __m512i Vertex1Zmm;                                                    \
+        __m512i Vertex2Zmm;                                                    \
+                                                                               \
+        AVX512_VEC_BODY                                                        \
+                                                                               \
+        if (_mm512_cmpeq_epi32_mask(Vertex1Zmm, Vertex2Zmm) != 0) {            \
+            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;                      \
+            goto End;                                                          \
+        }                                                                      \
+                                                                               \
+        _mm512_storeu_si512(                                                   \
+            VertexPairsZmm,                                                    \
+            _mm512_permutex2var_epi32(Vertex1Zmm, Index1Zmm, Vertex2Zmm));     \
+        _mm512_storeu_si512(                                                   \
+            VertexPairsZmm + 1,                                                \
+            _mm512_permutex2var_epi32(Vertex1Zmm, Index2Zmm, Vertex2Zmm));     \
+        VertexPairsZmm += 2;                                                   \
+    }                                                                          \
+                                                                               \
+    if (TrailingKeys > 0) {                                                    \
+        VertexPairs = (PULONGLONG)VertexPairsZmm;                              \
+        for (Edge = 0; Edge < TrailingKeys; Edge++) {                          \
+            Key = *Edges++;                                                    \
+            SCALAR_BODY                                                        \
+            if (Vertex1 == Vertex2) {                                          \
+                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;                  \
+                goto End;                                                      \
+            }                                                                  \
+            Pair.LowPart = Vertex1;                                            \
+            Pair.HighPart = Vertex2;                                           \
+            *VertexPairs++ = Pair.QuadPart;                                    \
+        }                                                                      \
+    }                                                                          \
+                                                                               \
+End:                                                                           \
+    STOP_GRAPH_COUNTER(HashKeys);                                              \
+    EVENT_WRITE_GRAPH(HashKeys);                                               \
+    Result = GraphPostHashKeys(Result, Graph);                                 \
+    return Result;                                                             \
 }
 
-PH_TARGET_AVX512
-_Must_inspect_result_
-_Success_(return >= 0)
-_Requires_exclusive_lock_held_(Graph->Lock)
-HRESULT
-GraphHashKeys16MultiplyShiftRX_AVX512(
-    _In_ PGRAPH Graph,
-    _In_ ULONG NumberOfKeys,
-    _In_reads_(NumberOfKeys) PKEY Keys
-    )
-/*++
+// ---------------------------------------------------------------------------
+// AVX-512 16-bit Vertex-Pair (Assigned16) HashKeys Generator
+// ---------------------------------------------------------------------------
 
-Routine Description:
-
-    This routine hashes all keys into vertices without adding the resulting
-    vertices to the graph.  It is used by GraphHashKeysThenAdd().
-
-Arguments:
-
-    Graph - Supplies a pointer to the graph for which the hash values will be
-        created.
-
-    NumberOfKeys - Supplies the number of keys.
-
-    Keys - Supplies the base address of the keys array.
-
-Return Value:
-
-    S_OK - Success.
-
-    PH_E_GRAPH_VERTEX_COLLISION_FAILURE - The graph encountered two vertices
-        that, when masked, were identical.
-
---*/
-{
-    KEY Key = 0;
-    EDGE Edge;
-    ULONG NumberOfZmmWords;
-    ULONG TrailingKeys;
-    PULONG Seeds;
-    PEDGE Edges;
-    HRESULT Result;
-    PPERFECT_HASH_TABLE Table;
-    VERTEX Vertex1;
-    VERTEX Vertex2;
-    ULONG Seed1;
-    ULONG Seed2;
-    ULONG_BYTES Seed3;
-    ZMMWORD Zmm1;
-    ZMMWORD Zmm2;
-    ZMMWORD Zmm3;
-    ZMMWORD Imm0;
-    ZMASK8 ZmmMask;
-    ZMASK32 BlendMask;
-    ZMMWORD KeysZmm;
-    ZMMWORD Seed1Zmm;
-    ZMMWORD Seed2Zmm;
-    ZMMWORD Vertex1Zmm;
-    ZMMWORD Vertex2Zmm;
-    ULONG_INTEGER Pair;
-    PULONG VertexPairs;
-    PZMMWORD VertexPairsZmm;
-
-    DECL_GRAPH_COUNTER_LOCAL_VARS();
-
-    //
-    // Initialize aliases.
-    //
-
-    Result = S_OK;
-    Table = Graph->Context->Table;
-    Edges = (PEDGE)Keys;
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(*Graph->Vertex16Pairs));
-    VertexPairs = (PULONG)Graph->Vertex16Pairs;
-    VertexPairsZmm = (PZMMWORD)VertexPairs;
-
-    //
-    // Determine the number of ZMM words we'll use to iterate over the keys,
-    // 16 x 32-bit keys at a time.  Capture the number of trailing keys that
-    // we'll handle at the end with a scalar loop.
-    //
-
-    NumberOfZmmWords = NumberOfKeys >> 4;
-    TrailingKeys = NumberOfKeys % 16;
-
-    //
-    // Initialize seeds.
-    //
-
-    Seeds = &Graph->FirstSeed;
-    Seed1 = Seeds[0];
-    Seed2 = Seeds[1];
-    Seed3.AsULong = Seeds[2];
-    Seed1Zmm = _mm512_broadcastd_epi32(_mm_set1_epi32(Seed1));
-    Seed2Zmm = _mm512_broadcastd_epi32(_mm_set1_epi32(Seed2));
-
-    //
-    // Load the permute index and blend mask.
-    //
-
-    Imm0 = _mm512_setr_epi16( 0,  0,  2,  2,
-                              4,  4,  6,  6,
-                              8,  8, 10, 10,
-                             12, 12, 14, 14,
-                             16, 16, 18, 18,
-                             20, 20, 22, 22,
-                             24, 24, 26, 26,
-                             28, 28, 30, 30);
-
-    BlendMask = 0xaaaaaaaa;
-
-    START_GRAPH_COUNTER();
-
-    for (Edge = 0; Edge < NumberOfZmmWords; Edge++, Edges += 16) {
-
-        //IACA_VC_START();
-
-        //
-        // Load 16 keys into our ZMM register.
-        //
-
-        KeysZmm = _mm512_loadu_epi32(Edges);
-
-        //
-        // Perform vectorized multiply and shift ops against 16 keys at a time,
-        // once for each vertex.
-        //
-
-        //
-        // Vertex 1: ((Key * SEED1) >> SEED3_BYTE1)
-        //
-
-        Vertex1Zmm = _mm512_mullo_epi32(KeysZmm, Seed1Zmm);
-        Vertex1Zmm = _mm512_srli_epi32(Vertex1Zmm, Seed3.Byte1);
-
-        //
-        // Vertex 2: ((Key * SEED2) >> SEED3_BYTE1)
-        //
-
-        Vertex2Zmm = _mm512_mullo_epi32(KeysZmm, Seed2Zmm);
-        Vertex2Zmm = _mm512_srli_epi32(Vertex2Zmm, Seed3.Byte1);
-
-        //
-        // Compare each pair of vertices against each other to see if there
-        // are any conflicts (i.e. a key hashed to the same final vertex value
-        // for both seeds).  If there are, abort, indicating vertex collision.
-        //
-
-        ZmmMask = _mm512_cmpeq_epi32_mask(Vertex1Zmm, Vertex2Zmm);
-        if (ZmmMask > 0) {
-            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-            goto End;
-        }
-
-        //
-        // No collisions were detected, so we can save these vertices to memory.
-        //
-
-        Zmm1 = _mm512_permutexvar_epi16(Imm0, Vertex1Zmm);
-        Zmm2 = _mm512_permutexvar_epi16(Imm0, Vertex2Zmm);
-        Zmm3 = _mm512_mask_blend_epi16(BlendMask, Zmm1, Zmm2);
-
-        _mm512_storeu_epi32(VertexPairsZmm, Zmm3);
-        VertexPairsZmm++;
-
-        //IACA_VC_END();
-    }
-
-    if (TrailingKeys > 0) {
-
-        //
-        // Handle the remaining keys using a normal, non-SIMD loop.
-        //
-
-        VertexPairs = (PULONG)VertexPairsZmm;
-
-        for (Edge = 0; Edge < TrailingKeys; Edge++) {
-            Key = *Edges++;
-
-            Vertex1 = Key * Seed1;
-            Vertex1 >>= Seed3.Byte1;
-
-            Vertex2 = Key * Seed2;
-            Vertex2 >>= Seed3.Byte1;
-
-            if (Vertex1 == Vertex2) {
-                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-                goto End;
-            }
-
-            Pair.LowPart = (USHORT)Vertex1;
-            Pair.HighPart = (USHORT)Vertex2;
-
-            *VertexPairs++ = Pair.LongPart;
-        }
-    }
-
-End:
-
-    STOP_GRAPH_COUNTER(HashKeys);
-
-    EVENT_WRITE_GRAPH(HashKeys);
-
-    Result = GraphPostHashKeys(Result, Graph);
-
-    return Result;
+#define DEFINE_GRAPH_HASH_KEYS16_AVX512(Name, AVX512_VEC_BODY, SCALAR_BODY)    \
+_Must_inspect_result_                                                          \
+_Success_(return >= 0)                                                         \
+_Requires_exclusive_lock_held_(Graph->Lock)                                    \
+PH_TARGET_AVX512                                                               \
+HRESULT                                                                        \
+GraphHashKeys16##Name##_AVX512(                                                \
+    _In_ PGRAPH Graph,                                                         \
+    _In_ ULONG NumberOfKeys,                                                   \
+    _In_reads_(NumberOfKeys) PKEY Keys                                         \
+    )                                                                          \
+{                                                                              \
+    KEY Key = 0;                                                               \
+    EDGE Edge;                                                                 \
+    ULONG Mask;                                                                \
+    ULONG NumberOfZmmWords;                                                    \
+    ULONG TrailingKeys;                                                        \
+    PULONG Seeds;                                                              \
+    PEDGE Edges;                                                               \
+    HRESULT Result = S_OK;                                                     \
+    PULONG VertexPairs;                                                        \
+    PPERFECT_HASH_TABLE Table;                                                 \
+    ULONG Vertex1;                                                             \
+    ULONG Vertex2;                                                             \
+    ULONG Seed1;                                                               \
+    ULONG Seed2;                                                               \
+    ULONG Seed4;                                                               \
+    ULONG Seed5;                                                               \
+    ULONG_BYTES Seed3;                                                         \
+    ULONG_INTEGER Pair;                                                        \
+    __m512i *VertexPairsZmm;                                                   \
+    __m512i Seed1Zmm;                                                          \
+    __m512i Seed2Zmm;                                                          \
+    __m512i Seed4Zmm;                                                          \
+    __m512i Seed5Zmm;                                                          \
+    __m512i HashMaskZmm;                                                       \
+    __m512i Mask16Zmm;                                                         \
+    __m512i Rot1Zmm;                                                           \
+    __m512i Rot2Zmm;                                                           \
+    __m128i Shift1Xmm;                                                         \
+    __m128i Shift2Xmm;                                                         \
+                                                                               \
+    DECL_GRAPH_COUNTER_LOCAL_VARS();                                           \
+                                                                               \
+    Table = Graph->Context->Table;                                             \
+    Mask = (USHORT)Table->HashMask;                                            \
+    Edges = (PEDGE)Keys;                                                       \
+    VertexPairs = (PULONG)Graph->Vertex16Pairs;                                \
+    VertexPairsZmm = (__m512i *)VertexPairs;                                   \
+    NumberOfZmmWords = NumberOfKeys >> 4;                                      \
+    TrailingKeys = NumberOfKeys & 15u;                                         \
+                                                                               \
+    Seeds = &Graph->FirstSeed;                                                 \
+    Seed1 = Seeds[0];                                                          \
+    Seed2 = Seeds[1];                                                          \
+    Seed3.AsULong = Seeds[2];                                                  \
+    Seed4 = (Graph->NumberOfSeeds >= 4) ? Seeds[3] : 0;                        \
+    Seed5 = (Graph->NumberOfSeeds >= 5) ? Seeds[4] : 0;                        \
+                                                                               \
+    Seed1Zmm = _mm512_set1_epi32((int)Seed1);                                  \
+    Seed2Zmm = _mm512_set1_epi32((int)Seed2);                                  \
+    Seed4Zmm = _mm512_set1_epi32((int)Seed4);                                  \
+    Seed5Zmm = _mm512_set1_epi32((int)Seed5);                                  \
+    HashMaskZmm = _mm512_set1_epi32((int)Mask);                                \
+    Mask16Zmm = _mm512_set1_epi32(0x0000FFFF);                                 \
+    Rot1Zmm = _mm512_set1_epi32((int)(Seed3.Byte2 & 31u));                     \
+    Rot2Zmm = _mm512_set1_epi32((int)(Seed3.Byte3 & 31u));                     \
+    Shift1Xmm = _mm_cvtsi32_si128((int)Seed3.Byte1);                           \
+    Shift2Xmm = _mm_cvtsi32_si128((int)Seed3.Byte2);                           \
+    (void)Seed4Zmm;                                                            \
+    (void)Seed5Zmm;                                                            \
+    (void)HashMaskZmm;                                                         \
+    (void)Rot1Zmm;                                                             \
+    (void)Rot2Zmm;                                                             \
+    (void)Shift2Xmm;                                                           \
+                                                                               \
+    START_GRAPH_COUNTER();                                                     \
+                                                                               \
+    for (Edge = 0; Edge < NumberOfZmmWords; Edge++, Edges += 16) {             \
+        __m512i KeysZmm = _mm512_loadu_si512((const __m512i *)Edges);          \
+        __m512i Vertex1Zmm;                                                    \
+        __m512i Vertex2Zmm;                                                    \
+        __m512i PackedZmm;                                                     \
+                                                                               \
+        AVX512_VEC_BODY                                                        \
+        Vertex1Zmm = _mm512_and_si512(Vertex1Zmm, Mask16Zmm);                  \
+        Vertex2Zmm = _mm512_and_si512(Vertex2Zmm, Mask16Zmm);                  \
+                                                                               \
+        if (_mm512_cmpeq_epi32_mask(Vertex1Zmm, Vertex2Zmm) != 0) {            \
+            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;                      \
+            goto End;                                                          \
+        }                                                                      \
+                                                                               \
+        PackedZmm = _mm512_or_si512(Vertex1Zmm,                                \
+                                    _mm512_slli_epi32(Vertex2Zmm, 16));        \
+        _mm512_storeu_si512(VertexPairsZmm++, PackedZmm);                      \
+    }                                                                          \
+                                                                               \
+    if (TrailingKeys > 0) {                                                    \
+        VertexPairs = (PULONG)VertexPairsZmm;                                  \
+        for (Edge = 0; Edge < TrailingKeys; Edge++) {                          \
+            Key = *Edges++;                                                    \
+            SCALAR_BODY                                                        \
+            Pair.LowPart = (USHORT)Vertex1;                                    \
+            Pair.HighPart = (USHORT)Vertex2;                                   \
+            if (Pair.LowPart == Pair.HighPart) {                               \
+                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;                  \
+                goto End;                                                      \
+            }                                                                  \
+            *VertexPairs++ = Pair.LongPart;                                    \
+        }                                                                      \
+    }                                                                          \
+                                                                               \
+End:                                                                           \
+    STOP_GRAPH_COUNTER(HashKeys);                                              \
+    EVENT_WRITE_GRAPH(HashKeys);                                               \
+    Result = GraphPostHashKeys(Result, Graph);                                 \
+    return Result;                                                             \
 }
+
+// ---------------------------------------------------------------------------
+// Per-Hash-Function Bodies (Bit-for-Bit Identical to PerfectHashTableHash*Ex)
+// ---------------------------------------------------------------------------
+
+// 1. MultiplyShiftR
+#define AVX2_BODY_MSR                                                       \
+    Vertex1Ymm = _mm256_and_si256(                                          \
+        _mm256_srl_epi32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm), Shift1Xmm), \
+        HashMaskYmm);                                                       \
+    Vertex2Ymm = _mm256_and_si256(                                          \
+        _mm256_srl_epi32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm), Shift2Xmm), \
+        HashMaskYmm);
+
+#define AVX512_BODY_MSR                                                     \
+    Vertex1Zmm = _mm512_and_si512(                                          \
+        _mm512_srl_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm), Shift1Xmm), \
+        HashMaskZmm);                                                       \
+    Vertex2Zmm = _mm512_and_si512(                                          \
+        _mm512_srl_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm), Shift2Xmm), \
+        HashMaskZmm);
+
+#define SCALAR_BODY_MSR                              \
+    Vertex1 = ((Key * Seed1) >> Seed3.Byte1) & Mask; \
+    Vertex2 = ((Key * Seed2) >> Seed3.Byte2) & Mask;
+
+// 2. MultiplyShiftRX
+#define AVX2_BODY_MSRX                                                      \
+    Vertex1Ymm = _mm256_srl_epi32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),    \
+                                  Shift1Xmm);                               \
+    Vertex2Ymm = _mm256_srl_epi32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm),    \
+                                  Shift1Xmm);
+
+#define AVX512_BODY_MSRX                                                    \
+    Vertex1Zmm = _mm512_srl_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm),    \
+                                  Shift1Xmm);                               \
+    Vertex2Zmm = _mm512_srl_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm),    \
+                                  Shift1Xmm);
+
+#define SCALAR_BODY_MSRX                    \
+    Vertex1 = (Key * Seed1) >> Seed3.Byte1; \
+    Vertex2 = (Key * Seed2) >> Seed3.Byte1;
+
+// 3. Mulshrolate1RX
+#define AVX2_BODY_MS1RX                                                     \
+    Vertex1Ymm = _mm256_srl_epi32(                                          \
+        PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),          \
+                            Rot1RightXmm,                                   \
+                            Rot1LeftXmm),                                   \
+        Shift1Xmm);                                                         \
+    Vertex2Ymm = _mm256_srl_epi32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm),    \
+                                  Shift1Xmm);
+
+#define AVX512_BODY_MS1RX                                                   \
+    Vertex1Zmm = _mm512_srl_epi32(                                          \
+        _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm), Rot1Zmm),  \
+        Shift1Xmm);                                                         \
+    Vertex2Zmm = _mm512_srl_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm),    \
+                                  Shift1Xmm);
+
+#define SCALAR_BODY_MS1RX                                             \
+    Vertex1 = RotateRight32(Key * Seed1, Seed3.Byte2) >> Seed3.Byte1; \
+    Vertex2 = (Key * Seed2) >> Seed3.Byte1;
+
+// 4. Mulshrolate2RX
+#define AVX2_BODY_MS2RX                                                     \
+    Vertex1Ymm = _mm256_srl_epi32(                                          \
+        PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),          \
+                            Rot1RightXmm,                                   \
+                            Rot1LeftXmm),                                   \
+        Shift1Xmm);                                                         \
+    Vertex2Ymm = _mm256_srl_epi32(                                          \
+        PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm),          \
+                            Rot2RightXmm,                                   \
+                            Rot2LeftXmm),                                   \
+        Shift1Xmm);
+
+#define AVX512_BODY_MS2RX                                                   \
+    Vertex1Zmm = _mm512_srl_epi32(                                          \
+        _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm), Rot1Zmm),  \
+        Shift1Xmm);                                                         \
+    Vertex2Zmm = _mm512_srl_epi32(                                          \
+        _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm), Rot2Zmm),  \
+        Shift1Xmm);
+
+#define SCALAR_BODY_MS2RX                                             \
+    Vertex1 = RotateRight32(Key * Seed1, Seed3.Byte2) >> Seed3.Byte1; \
+    Vertex2 = RotateRight32(Key * Seed2, Seed3.Byte3) >> Seed3.Byte1;
+
+// 5. Mulshrolate3RX
+#define AVX2_BODY_MS3RX                                                     \
+    Vertex1Ymm = _mm256_srl_epi32(                                          \
+        _mm256_mullo_epi32(                                                 \
+            PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),      \
+                                Rot1RightXmm,                               \
+                                Rot1LeftXmm),                               \
+            Seed4Ymm),                                                      \
+        Shift1Xmm);                                                         \
+    Vertex2Ymm = _mm256_srl_epi32(                                          \
+        PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm),          \
+                            Rot2RightXmm,                                   \
+                            Rot2LeftXmm),                                   \
+        Shift1Xmm);
+
+#define AVX512_BODY_MS3RX                                                   \
+    Vertex1Zmm = _mm512_srl_epi32(                                          \
+        _mm512_mullo_epi32(                                                 \
+            _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm),        \
+                              Rot1Zmm),                                     \
+            Seed4Zmm),                                                      \
+        Shift1Xmm);                                                         \
+    Vertex2Zmm = _mm512_srl_epi32(                                          \
+        _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm), Rot2Zmm),  \
+        Shift1Xmm);
+
+#define SCALAR_BODY_MS3RX                                                       \
+    Vertex1 = (RotateRight32(Key * Seed1, Seed3.Byte2) * Seed4) >> Seed3.Byte1; \
+    Vertex2 = RotateRight32(Key * Seed2, Seed3.Byte3) >> Seed3.Byte1;
+
+// 6. Mulshrolate4RX
+#define AVX2_BODY_MS4RX                                                     \
+    Vertex1Ymm = _mm256_srl_epi32(                                          \
+        _mm256_mullo_epi32(                                                 \
+            PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),      \
+                                Rot1RightXmm,                               \
+                                Rot1LeftXmm),                               \
+            Seed4Ymm),                                                      \
+        Shift1Xmm);                                                         \
+    Vertex2Ymm = _mm256_srl_epi32(                                          \
+        _mm256_mullo_epi32(                                                 \
+            PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm),      \
+                                Rot2RightXmm,                               \
+                                Rot2LeftXmm),                               \
+            Seed5Ymm),                                                      \
+        Shift1Xmm);
+
+#define AVX512_BODY_MS4RX                                                   \
+    Vertex1Zmm = _mm512_srl_epi32(                                          \
+        _mm512_mullo_epi32(                                                 \
+            _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm),        \
+                              Rot1Zmm),                                     \
+            Seed4Zmm),                                                      \
+        Shift1Xmm);                                                         \
+    Vertex2Zmm = _mm512_srl_epi32(                                          \
+        _mm512_mullo_epi32(                                                 \
+            _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm),        \
+                              Rot2Zmm),                                     \
+            Seed5Zmm),                                                      \
+        Shift1Xmm);
+
+#define SCALAR_BODY_MS4RX                                                       \
+    Vertex1 = (RotateRight32(Key * Seed1, Seed3.Byte2) * Seed4) >> Seed3.Byte1; \
+    Vertex2 = (RotateRight32(Key * Seed2, Seed3.Byte3) * Seed5) >> Seed3.Byte1;
+
+// Instantiate all 24 routines (6 curated hashes x {32, 16} x {AVX2, AVX512})
+DEFINE_GRAPH_HASH_KEYS_AVX2(MultiplyShiftR, AVX2_BODY_MSR, SCALAR_BODY_MSR)
+DEFINE_GRAPH_HASH_KEYS_AVX2(MultiplyShiftRX, AVX2_BODY_MSRX, SCALAR_BODY_MSRX)
+DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate1RX, AVX2_BODY_MS1RX, SCALAR_BODY_MS1RX)
+DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate2RX, AVX2_BODY_MS2RX, SCALAR_BODY_MS2RX)
+DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate3RX, AVX2_BODY_MS3RX, SCALAR_BODY_MS3RX)
+DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate4RX, AVX2_BODY_MS4RX, SCALAR_BODY_MS4RX)
+
+DEFINE_GRAPH_HASH_KEYS16_AVX2(MultiplyShiftR, AVX2_BODY_MSR, SCALAR_BODY_MSR)
+DEFINE_GRAPH_HASH_KEYS16_AVX2(MultiplyShiftRX, AVX2_BODY_MSRX, SCALAR_BODY_MSRX)
+DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate1RX, AVX2_BODY_MS1RX, SCALAR_BODY_MS1RX)
+DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate2RX, AVX2_BODY_MS2RX, SCALAR_BODY_MS2RX)
+DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate3RX, AVX2_BODY_MS3RX, SCALAR_BODY_MS3RX)
+DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate4RX, AVX2_BODY_MS4RX, SCALAR_BODY_MS4RX)
+
+DEFINE_GRAPH_HASH_KEYS_AVX512(MultiplyShiftR, AVX512_BODY_MSR, SCALAR_BODY_MSR)
+DEFINE_GRAPH_HASH_KEYS_AVX512(MultiplyShiftRX, AVX512_BODY_MSRX, SCALAR_BODY_MSRX)
+DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate1RX, AVX512_BODY_MS1RX, SCALAR_BODY_MS1RX)
+DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate2RX, AVX512_BODY_MS2RX, SCALAR_BODY_MS2RX)
+DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate3RX, AVX512_BODY_MS3RX, SCALAR_BODY_MS3RX)
+DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate4RX, AVX512_BODY_MS4RX, SCALAR_BODY_MS4RX)
+
+DEFINE_GRAPH_HASH_KEYS16_AVX512(MultiplyShiftR, AVX512_BODY_MSR, SCALAR_BODY_MSR)
+DEFINE_GRAPH_HASH_KEYS16_AVX512(MultiplyShiftRX, AVX512_BODY_MSRX, SCALAR_BODY_MSRX)
+DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate1RX, AVX512_BODY_MS1RX, SCALAR_BODY_MS1RX)
+DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate2RX, AVX512_BODY_MS2RX, SCALAR_BODY_MS2RX)
+DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate3RX, AVX512_BODY_MS3RX, SCALAR_BODY_MS3RX)
+DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate4RX, AVX512_BODY_MS4RX, SCALAR_BODY_MS4RX)
+
+#else
+
+typedef int PhGraphAvxTranslationUnitNonEmpty;
+
+#endif
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

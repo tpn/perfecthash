@@ -485,3 +485,189 @@ TEST(PerfectHashOnlineJitTests, CreateTable64RejectsNonDownsizedKeys) {
             PH_E_NOT_IMPLEMENTED);
   ASSERT_EQ(raw_table, nullptr);
 }
+
+TEST(PerfectHashOnlineJitTests, PreserveKeyOrder32AndBatchLookup) {
+  auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+      nullptr, &PhOnlineJitClose);
+  auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+      nullptr, &PhOnlineJitReleaseTable);
+  PH_ONLINE_JIT_CONTEXT *raw_context = nullptr;
+  PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+
+  std::vector<uint32_t> keys;
+  for (uint32_t i = 0; i < 37; ++i) {
+    keys.push_back(100000u - (i * 997u) + (i & 3u));
+  }
+
+  ASSERT_GE(PhOnlineJitOpen(&raw_context), 0);
+  context.reset(raw_context);
+
+  ASSERT_GE(PhOnlineJitCreateTable32Ex(context.get(),
+                                       PhOnlineJitHashMultiplyShiftR,
+                                       keys.data(),
+                                       static_cast<uint64_t>(keys.size()),
+                                       PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                                       &raw_table),
+            0);
+  ASSERT_NE(raw_table, nullptr);
+  table.reset(raw_table);
+
+  ASSERT_GE(PhOnlineJitCompileTableEx(context.get(),
+                                      table.get(),
+                                      PhOnlineJitBackendAuto,
+                                      16,
+                                      PhOnlineJitMaxIsaAuto,
+                                      0,
+                                      nullptr,
+                                      nullptr),
+            0);
+
+  std::vector<uint32_t> batch_indexes(keys.size(), 0xFFFFFFFFu);
+  ASSERT_GE(PhOnlineJitIndex32Batch(table.get(),
+                                    keys.data(),
+                                    keys.size(),
+                                    batch_indexes.data()),
+            0);
+
+  for (size_t i = 0; i < keys.size(); ++i) {
+    uint32_t single_index = 0xFFFFFFFFu;
+    ASSERT_GE(PhOnlineJitIndex32(table.get(), keys[i], &single_index), 0);
+    EXPECT_EQ(single_index, static_cast<uint32_t>(i));
+    EXPECT_EQ(batch_indexes[i], static_cast<uint32_t>(i));
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, PreserveKeyOrder64AndBatchLookup) {
+  auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+      nullptr, &PhOnlineJitClose);
+  auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+      nullptr, &PhOnlineJitReleaseTable);
+  PH_ONLINE_JIT_CONTEXT *raw_context = nullptr;
+  PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+
+  std::vector<uint64_t> keys;
+  for (uint64_t i = 0; i < 35; ++i) {
+    keys.push_back((1ULL << 42) | ((35ULL - i) << 18));
+  }
+
+  ASSERT_GE(PhOnlineJitOpen(&raw_context), 0);
+  context.reset(raw_context);
+
+  ASSERT_GE(PhOnlineJitCreateTable64Ex(context.get(),
+                                       PhOnlineJitHashMultiplyShiftRX,
+                                       keys.data(),
+                                       static_cast<uint64_t>(keys.size()),
+                                       PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                                       &raw_table),
+            0);
+  ASSERT_NE(raw_table, nullptr);
+  table.reset(raw_table);
+
+  ASSERT_GE(PhOnlineJitCompileTableEx(context.get(),
+                                      table.get(),
+                                      PhOnlineJitBackendAuto,
+                                      16,
+                                      PhOnlineJitMaxIsaAuto,
+                                      0,
+                                      nullptr,
+                                      nullptr),
+            0);
+
+  std::vector<uint32_t> batch_indexes(keys.size(), 0xFFFFFFFFu);
+  ASSERT_GE(PhOnlineJitIndex64Batch(table.get(),
+                                    keys.data(),
+                                    keys.size(),
+                                    batch_indexes.data()),
+            0);
+
+  for (size_t i = 0; i < keys.size(); ++i) {
+    uint32_t single_index = 0xFFFFFFFFu;
+    ASSERT_GE(PhOnlineJitIndex64(table.get(), keys[i], &single_index), 0);
+    EXPECT_EQ(single_index, static_cast<uint32_t>(i));
+    EXPECT_EQ(batch_indexes[i], static_cast<uint32_t>(i));
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, ZeroKeyReturnsFailureInsteadOfInvalidTable) {
+  ScopedEnvVar concurrency_cap("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "2");
+
+  auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+      nullptr, &PhOnlineJitClose);
+  PH_ONLINE_JIT_CONTEXT *raw_context = nullptr;
+  PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+  std::vector<uint32_t> keys = {0, 1, 2, 3, 4, 5, 6, 7};
+
+  ASSERT_GE(PhOnlineJitOpen(&raw_context), 0);
+  context.reset(raw_context);
+
+  auto hr = PhOnlineJitCreateTable32(context.get(),
+                                     PhOnlineJitHashMultiplyShiftR,
+                                     keys.data(),
+                                     static_cast<uint64_t>(keys.size()),
+                                     &raw_table);
+  EXPECT_LT(hr, 0);
+  EXPECT_EQ(raw_table, nullptr);
+}
+
+TEST(PerfectHashOnlineJitTests, MetricsConcurrencyAndCreateSeedControls) {
+  auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+      nullptr, &PhOnlineJitClose);
+  PH_ONLINE_JIT_CONTEXT *raw_context = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_context), 0);
+  context.reset(raw_context);
+
+  EXPECT_LT(PhOnlineJitSetMaxConcurrency(nullptr, 1u), 0);
+  ASSERT_GE(PhOnlineJitSetMaxConcurrency(context.get(), 1u), 0);
+  ASSERT_GE(PhOnlineJitSetDeterministicRngSeed(context.get(), 0x2021050819811025ULL, 1u), 0);
+
+  // Validate PhOnlineJitSetCreateSeeds argument validation.
+  uint32_t dummy_seeds[9] = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+  EXPECT_LT(PhOnlineJitSetCreateSeeds(context.get(), 0u, dummy_seeds, 9u), 0);
+  EXPECT_LT(PhOnlineJitSetCreateSeeds(context.get(), 0u, nullptr, 3u), 0);
+  ASSERT_GE(PhOnlineJitSetCreateSeeds(context.get(), 0u, nullptr, 0u), 0);
+
+  std::vector<uint32_t> keys;
+  for (uint32_t i = 1; i <= 79; ++i) {
+    keys.push_back(i * 2654435761u);
+  }
+
+  PH_ONLINE_JIT_TABLE *raw_table_a = nullptr;
+  PH_ONLINE_JIT_TABLE *raw_table_b = nullptr;
+  ASSERT_GE(PhOnlineJitCreateTable32(context.get(),
+                                     PhOnlineJitHashMulshrolate3RX,
+                                     keys.data(),
+                                     keys.size(),
+                                     &raw_table_a),
+            0);
+  auto table_a = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+      raw_table_a, &PhOnlineJitReleaseTable);
+
+  ASSERT_GE(PhOnlineJitCreateTable32(context.get(),
+                                     PhOnlineJitHashMulshrolate3RX,
+                                     keys.data(),
+                                     keys.size(),
+                                     &raw_table_b),
+            0);
+  auto table_b = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+      raw_table_b, &PhOnlineJitReleaseTable);
+
+  PH_ONLINE_JIT_TABLE_METRICS bad_metrics = {};
+  bad_metrics.SizeOfStruct = 4;
+  EXPECT_LT(PhOnlineJitGetTableMetrics(table_a.get(), &bad_metrics), 0);
+
+  PH_ONLINE_JIT_TABLE_METRICS metrics_a = {};
+  PH_ONLINE_JIT_TABLE_METRICS metrics_b = {};
+  metrics_a.SizeOfStruct = sizeof(metrics_a);
+  metrics_b.SizeOfStruct = sizeof(metrics_b);
+  ASSERT_GE(PhOnlineJitGetTableMetrics(table_a.get(), &metrics_a), 0);
+  ASSERT_GE(PhOnlineJitGetTableMetrics(table_b.get(), &metrics_b), 0);
+
+  EXPECT_EQ(metrics_a.NumberOfKeys, keys.size());
+  EXPECT_GE(metrics_a.NumberOfTableElements, keys.size() * 2);
+  EXPECT_EQ(metrics_a.AssignedElementSizeInBytes, 2u);
+  EXPECT_EQ(metrics_a.TableDataSizeInBytes,
+            metrics_a.NumberOfTableElements * metrics_a.AssignedElementSizeInBytes);
+  EXPECT_GE(metrics_a.NumberOfAttempts, 1ULL);
+  // Deterministic Philox RNG + Concurrency=1 must produce identical attempt counts.
+  EXPECT_EQ(metrics_a.NumberOfAttempts, metrics_b.NumberOfAttempts);
+}
