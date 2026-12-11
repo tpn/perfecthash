@@ -1345,6 +1345,7 @@ PhPilotRunParallelPhase(
                     Handles[Spawned] = ThreadHandle;
                     Spawned++;
                 } else {
+                    (VOID)TerminateThread(ThreadHandle, 0u);
                     CloseHandle(ThreadHandle);
                     InlineWorker(&Tasks[ThreadIndex]);
                 }
