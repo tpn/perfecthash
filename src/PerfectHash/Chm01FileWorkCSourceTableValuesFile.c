@@ -49,7 +49,11 @@ PrepareCSourceTableValuesFileChm01(
     Name = &Path->TableNameA;
     TableInfo = Table->TableInfoOnDisk;
     TotalNumberOfElements = TableInfo->NumberOfTableElements.QuadPart;
-    NumberOfElements = TotalNumberOfElements >> 1;
+    if (Table->State.UsingFastRange != FALSE) {
+        NumberOfElements = Table->Keys->NumberOfKeys.QuadPart;
+    } else {
+        NumberOfElements = TotalNumberOfElements >> 1;
+    }
     Output = Base = (PCHAR)File->BaseAddress;
 
     //

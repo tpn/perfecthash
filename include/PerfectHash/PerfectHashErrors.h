@@ -544,6 +544,22 @@ Abstract:
 //         graph solving probability for a given key set.  Only applies to
 //         And masking (i.e. not modulus masking).
 // 
+//     --UseBipartiteGraph | --Bipartite
+// 
+//         Partitions the CHM01 2-graph into two disjoint vertex halves
+//         (v1 in [0, m/2), v2 in [m/2, m)), eliminating self-loops (v1 == v2)
+//         and odd cycles while supporting literal key 0 across all curated
+//         multiplicative/rotational hash functions with zero extra lookup
+//         instructions.
+// 
+//     --UseFastRange | --FastRange
+// 
+//         Uses Lemire FastRange32 non-power-of-two bipartite vertex mapping
+//         (~2.10n smooth table sizing) with modular uint16/uint32 direct sum
+//         assignment, eliminating the 4x power-of-two memory cliff at n = 2^k + 1
+//         and extending 16-bit Assigned16 tables up to n = 65,536 keys.  Implies
+//         bipartite vertex partitioning.
+// 
 //     --UseOriginalSeededHashRoutines
 // 
 //         When set, uses the original (slower) seeded hash routines (the ones

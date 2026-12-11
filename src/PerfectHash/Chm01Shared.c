@@ -74,6 +74,9 @@ Return Value:
     ULONG NumberOfKeys;
     BOOLEAN UseAssigned16;
     BOOLEAN UseSubsetCoverage;
+    BOOLEAN UseTableAssigned16;
+    BOOLEAN UsingBipartite;
+    BOOLEAN UsingFastRange;
     USHORT NumberOfBitmaps;
     PGRAPH_DIMENSIONS Dim;
     SYSTEM_INFO SystemInfo;
@@ -163,14 +166,30 @@ Return Value:
         return PH_E_TOO_MANY_KEYS;
     }
 
+    UsingFastRange = (TableCreateFlags.UseFastRange != FALSE);
+    UsingBipartite = (
+        TableCreateFlags.UseBipartiteGraph != FALSE ||
+        UsingFastRange
+    );
+
+    if (UsingBipartite &&
+        (GraphImpl != 3 ||
+         !IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
+         IsModulusMasking(MaskFunctionId))) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
     //
     // Purely multiplicative/rotational hash families always map key 0 to
     // (Vertex1 = 0, Vertex2 = 0), which is an unsolvable self-loop in a
     // non-bipartite 2-graph regardless of seeds or table resizes.  Fail fast
-    // instead of spinning through every resize threshold.
+    // instead of spinning through every resize threshold.  In bipartite mode
+    // (v1 in [0, H), v2 in [H, 2H)), key 0 maps to (0, H) with 0 != H and is
+    // natively solvable across all multiplicative/rotational hash families.
     //
 
-    if (!SkipKeysVerification(Table->Keys) &&
+    if (!UsingBipartite &&
+        !SkipKeysVerification(Table->Keys) &&
         Table->Keys->Stats.KeysBitmap.Flags.HasZero != FALSE &&
         (IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
          Table->HashFunctionId == PerfectHashHashMultiplyShiftLRFunctionId ||
@@ -184,21 +203,28 @@ Return Value:
 
     //
     // The number of edges in our graph is equal to the number of keys in the
-    // input data set if modulus masking is in use.  It will be rounded up to
-    // a power of 2 otherwise.
+    // input data set if modulus masking or FastRange sizing is in use.  It
+    // will be rounded up to a power of 2 otherwise.
     //
 
     NumberOfEdges.QuadPart = NumberOfKeys;
 
-    //
-    // Make sure we have at least 8 edges; this ensures the assigned array
-    // will consume at least one cache line, which is required for our memory
-    // coverage routine (see Graph.c) to work correctly, as it operates on
-    // cache line sized strides.
-    //
+    if (UsingFastRange) {
+        if (NumberOfEdges.QuadPart == 0) {
+            NumberOfEdges.QuadPart = 1;
+        }
+    } else {
 
-    if (NumberOfEdges.QuadPart < 8) {
-        NumberOfEdges.QuadPart = 8;
+        //
+        // Make sure we have at least 8 edges; this ensures the assigned array
+        // will consume at least one cache line, which is required for our memory
+        // coverage routine (see Graph.c) to work correctly, as it operates on
+        // cache line sized strides.
+        //
+
+        if (NumberOfEdges.QuadPart < 8) {
+            NumberOfEdges.QuadPart = 8;
+        }
     }
 
     //
@@ -213,7 +239,20 @@ Return Value:
             Table->RequestedNumberOfTableElements.QuadPart
         );
 
-        if (IsModulusMasking(MaskFunctionId)) {
+        if (UsingFastRange) {
+            ULONGLONG HalfVertices = ALIGN_UP(
+                (NumberOfVertices.QuadPart + 1ULL) >> 1ULL,
+                16ULL
+            );
+            if (HalfVertices < 16ULL) {
+                HalfVertices = 16ULL;
+            }
+            if (HalfVertices <= NumberOfEdges.QuadPart) {
+                HalfVertices = ALIGN_UP(NumberOfEdges.QuadPart + 8ULL, 16ULL);
+            }
+            NumberOfVertices.QuadPart = (HalfVertices << 1ULL);
+
+        } else if (IsModulusMasking(MaskFunctionId)) {
 
             //
             // Nothing more to do with modulus masking; we'll verify the number
@@ -249,26 +288,12 @@ Return Value:
 
     } else {
 
-        //
-        // No table size was requested, so we need to determine how many
-        // vertices to use heuristically.  The main factor is what type of
-        // masking has been requested.  The chm.c implementation, which is
-        // modulus based, uses a size multiplier (c) of 2.09, and calculates
-        // the final size via ceil(nedges * (double)2.09).  We can avoid the
-        // need for doubles and linking with a math library (to get ceil())
-        // and just use ~2.25, which we can calculate by adding the result
-        // of right shifting the number of edges by 1 to the result of left
-        // shifting said edge count by 2 (simulating multiplication by 0.25).
-        //
-        // If we're dealing with modulus masking, this will be the exact number
-        // of vertices used.  For other types of masking, we need the edges size
-        // to be a power of 2, and the vertices size to be the next power of 2.
-        //
-        // Update: attempt to use primes for modulus masking.  Still doesn't
-        //         work.
-        //
+        if (UsingFastRange) {
 
-        if (IsModulusMasking(MaskFunctionId)) {
+            NumberOfVertices.QuadPart =
+                PhChm01ComputeInitialFastRangeVertices(NumberOfKeys);
+
+        } else if (IsModulusMasking(MaskFunctionId)) {
             SHORT PrimeIndex;
             ULONGLONG Value;
             ULONGLONG Prime;
@@ -372,6 +397,7 @@ Return Value:
     //
 
     if ((!IsModulusMasking(MaskFunctionId)) &&
+        (!UsingFastRange) &&
         (Table->TableCreateFlags.ClampNumberOfEdges == FALSE)) {
 
         if ((NumberOfVertices.QuadPart >> 1) != NumberOfEdges.QuadPart) {
@@ -382,15 +408,13 @@ Return Value:
     }
 
     //
-    // If our graph impl is v3 and the user hasn't supplied the flag to the
-    // contrary, use the 16-bit hash/assigned implementation only when all
-    // 16-bit infrastructure limits are respected:
-    //
-    //  1) vertex ids are USHORT-based, so max vertex id <= 65535
-    //  2) edge ids stored in ORDER16 must remain representable as SHORT, so
-    //     NumberOfEdges <= 32768 (max edge id == 32767)
-    //  3) Order16Index is a signed SHORT, so NumberOfKeys <= 32767
-    //  4) Key-subset coverage uses the 32-bit assigned layout.
+    // UseAssigned16 tracks whether the 16-bit graph solver infrastructure
+    // (USHORT vertex IDs <= 65535, NumberOfEdges <= 32768, SHORT Order16 <=
+    // 32767, and key-subset coverage inactive) can run.
+    // UseTableAssigned16 tracks whether the final Assigned output table uses
+    // 16-bit USHORT elements: in FastRange mode, 16-bit modular wraparound
+    // addition (uint16_t)(a + b) extends 16-bit table output all the way up
+    // to NumberOfKeys <= 65,536 even when NumberOfVertices > 65,536.
     //
 
     UseSubsetCoverage = BestMemoryCoverageForKeysSubset(Context);
@@ -404,25 +428,32 @@ Return Value:
 
         UseAssigned16 = TRUE;
         AssignedShift = ASSIGNED16_SHIFT;
-        Table->State.UsingAssigned16 = TRUE;
-
-        //
-        // Overwrite the vtbl Index routines accordingly.
-        //
-
-        Table->Vtbl->Index = PerfectHashTableIndex16ImplChm01;
-        Table->Vtbl->FastIndex = NULL;
-        Table->Vtbl->SlowIndex = NULL;
-
     } else {
         UseAssigned16 = FALSE;
         AssignedShift = ASSIGNED_SHIFT;
-        if (Table->State.UsingAssigned16 != FALSE) {
-            Table->State.UsingAssigned16 = FALSE;
-            CompletePerfectHashTableInitialization(Table);
-        } else {
-            Table->State.UsingAssigned16 = FALSE;
-        }
+    }
+
+    UseTableAssigned16 = (
+        UseAssigned16 ||
+        ((GraphImpl == 3) &&
+         (UsingFastRange != FALSE) &&
+         (NumberOfKeys <= 0x00010000) &&
+         !UseSubsetCoverage &&
+         (TableCreateFlags.DoNotTryUseHash16Impl == FALSE))
+    );
+
+    Table->State.UsingBipartite = UsingBipartite;
+    Table->State.UsingFastRange = UsingFastRange;
+
+    if (UseTableAssigned16) {
+        Table->State.UsingAssigned16 = TRUE;
+        CompletePerfectHashTableInitialization(Table);
+        Table->Vtbl->Index = PerfectHashTableIndex16ImplChm01;
+        Table->Vtbl->FastIndex = NULL;
+        Table->Vtbl->SlowIndex = NULL;
+    } else {
+        Table->State.UsingAssigned16 = FALSE;
+        CompletePerfectHashTableInitialization(Table);
     }
 
     //
@@ -789,62 +820,66 @@ Return Value:
 
     if (!IsModulusMasking(MaskFunctionId)) {
 
-        ULONG_PTR EdgeValue;
+        if (UsingFastRange) {
 
-        Info->EdgeMask = NumberOfEdges.LowPart - 1;
-        Info->VertexMask = NumberOfVertices.LowPart - 1;
+            Info->EdgeMask = UseTableAssigned16 ? 0x0000ffffUL : 0xffffffffUL;
+            Info->VertexMask = NumberOfVertices.LowPart >> 1;
 
-        NumberOfEdgeMaskBits = PopulationCount32(Info->EdgeMask);
-        NumberOfVertexMaskBits = PopulationCount32(Info->VertexMask);
+            Table->TableDataArrayType = UseTableAssigned16 ? ShortType : LongType;
+            Table->TableDataArrayTypeName =
+                &TypeNames[Table->TableDataArrayType];
 
-        //
-        // Sanity check our masks are correct: their popcnts should match the
-        // exponent value identified above whilst filling out the dimensions
-        // structure.
-        //
+            Table->ValueType = LongType;
+            Table->TableValuesArrayTypeName = &TypeNames[LongType];
+            Table->KeysArrayTypeName = &TypeNames[LongType];
 
-        if (NumberOfEdgeMaskBits != Dim->NumberOfEdgesPowerOf2Exponent) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PrepareGraphInfoChm01_EdgeMaskPopcountMismatch, Result);
-            goto Error;
+        } else {
+
+            ULONG_PTR EdgeValue;
+
+            Info->EdgeMask = NumberOfEdges.LowPart - 1;
+            Info->VertexMask = NumberOfVertices.LowPart - 1;
+
+            NumberOfEdgeMaskBits = PopulationCount32(Info->EdgeMask);
+            NumberOfVertexMaskBits = PopulationCount32(Info->VertexMask);
+
+            //
+            // Sanity check our masks are correct: their popcnts should match the
+            // exponent value identified above whilst filling out the dimensions
+            // structure.
+            //
+
+            if (NumberOfEdgeMaskBits != Dim->NumberOfEdgesPowerOf2Exponent) {
+                Result = PH_E_INVARIANT_CHECK_FAILED;
+                PH_ERROR(PrepareGraphInfoChm01_EdgeMaskPopcountMismatch, Result);
+                goto Error;
+            }
+
+            if (NumberOfVertexMaskBits != Dim->NumberOfVerticesPowerOf2Exponent) {
+                Result = PH_E_INVARIANT_CHECK_FAILED;
+                PH_ERROR(PrepareGraphInfoChm01_VertexMaskPopcountMismatch, Result);
+                goto Error;
+            }
+
+            //
+            // Use the number of bits set in the edge mask to derive an appropriate
+            // containing data type (i.e. USHORT if there are less than 65k keys,
+            // ULONG otherwise, etc).
+            //
+
+            EdgeValue = (ULONG_PTR)1 << NumberOfEdgeMaskBits;
+            Result = GetContainingType(Rtl, EdgeValue, &Table->TableDataArrayType);
+            if (FAILED(Result)) {
+                PH_ERROR(PrepareGraphInfoChm01_GetContainingType, Result);
+                goto Error;
+            }
+
+            Table->TableDataArrayTypeName = &TypeNames[Table->TableDataArrayType];
+
+            Table->ValueType = LongType;
+            Table->TableValuesArrayTypeName = &TypeNames[LongType];
+            Table->KeysArrayTypeName = &TypeNames[LongType];
         }
-
-        if (NumberOfVertexMaskBits != Dim->NumberOfVerticesPowerOf2Exponent) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PrepareGraphInfoChm01_VertexMaskPopcountMismatch, Result);
-            goto Error;
-        }
-
-        //
-        // Use the number of bits set in the edge mask to derive an appropriate
-        // containing data type (i.e. USHORT if there are less than 65k keys,
-        // ULONG otherwise, etc).  The Table->TableDataArrayType field is used
-        // as the type for the TableData/Assigned array; if we have less than
-        // 65k keys, we know that the two values derived from this table will
-        // never exceed 65536, so the array can be USHORT, saving 2 bytes per
-        // entry vs keeping it at ULONG.  The 256->65536 USHORT sweet spot is
-        // common enough (based on the typical number of keys we're targeting)
-        // to warrant this logic.
-        //
-
-        EdgeValue = (ULONG_PTR)1 << NumberOfEdgeMaskBits;
-        Result = GetContainingType(Rtl, EdgeValue, &Table->TableDataArrayType);
-        if (FAILED(Result)) {
-            PH_ERROR(PrepareGraphInfoChm01_GetContainingType, Result);
-            goto Error;
-        }
-
-        Table->TableDataArrayTypeName = &TypeNames[Table->TableDataArrayType];
-
-        //
-        // Default the table values type name to ULONG for now until we add
-        // more comprehensive support for varying the type name (i.e. wire up
-        // a command line parameter to it at the very least).  Ditto for keys.
-        //
-
-        Table->ValueType = LongType;
-        Table->TableValuesArrayTypeName = &TypeNames[LongType];
-        Table->KeysArrayTypeName = &TypeNames[LongType];
 
     } else {
 
@@ -875,16 +910,35 @@ Return Value:
     //      in LoadPerfectHashTableImplChm01() too.
     //
 
-    Table->HashModulus = NumberOfVertices.LowPart;
     Table->IndexModulus = NumberOfEdges.LowPart;
     Table->HashSize = NumberOfVertices.LowPart;
     Table->IndexSize = NumberOfEdges.LowPart;
-    Table->HashShift = 32 - Rtl->TrailingZeros32(Table->HashSize);
-    Table->IndexShift = 32 - Rtl->TrailingZeros32(Table->IndexSize);
-    Table->HashMask = (Table->HashSize - 1);
-    Table->IndexMask = (Table->IndexSize - 1);
-    Table->HashFold = Table->HashShift >> 3;
-    Table->IndexFold = Table->IndexShift >> 3;
+
+    if (UsingFastRange) {
+        Table->HashModulus = NumberOfVertices.LowPart >> 1;
+        Table->HashShift = 0;
+        Table->IndexShift = 0;
+        Table->HashMask = Table->HashModulus;
+        Table->IndexMask = UseTableAssigned16 ? 0x0000ffffUL : 0xffffffffUL;
+        Table->HashFold = 0;
+        Table->IndexFold = 0;
+    } else if (UsingBipartite) {
+        Table->HashModulus = NumberOfVertices.LowPart >> 1;
+        Table->HashShift = 32 - Rtl->TrailingZeros32(Table->HashModulus);
+        Table->IndexShift = 32 - Rtl->TrailingZeros32(Table->IndexSize);
+        Table->HashMask = (Table->HashModulus - 1);
+        Table->IndexMask = (Table->IndexSize - 1);
+        Table->HashFold = Table->HashShift >> 3;
+        Table->IndexFold = Table->IndexShift >> 3;
+    } else {
+        Table->HashModulus = NumberOfVertices.LowPart;
+        Table->HashShift = 32 - Rtl->TrailingZeros32(Table->HashSize);
+        Table->IndexShift = 32 - Rtl->TrailingZeros32(Table->IndexSize);
+        Table->HashMask = (Table->HashSize - 1);
+        Table->IndexMask = (Table->IndexSize - 1);
+        Table->HashFold = Table->HashShift >> 3;
+        Table->IndexFold = Table->IndexShift >> 3;
+    }
 
     //
     // Fill out the in-memory representation of the on-disk table/graph info.
@@ -898,7 +952,9 @@ Return Value:
     TableInfoOnDisk->Magic.HighPart = TABLE_INFO_ON_DISK_MAGIC_HIGHPART;
     TableInfoOnDisk->SizeOfStruct = sizeof(*GraphInfoOnDisk);
     TableInfoOnDisk->Flags.AsULong = 0;
-    TableInfoOnDisk->Flags.UsingAssigned16 = (UseAssigned16 != FALSE);
+    TableInfoOnDisk->Flags.UsingAssigned16 = (UseTableAssigned16 != FALSE);
+    TableInfoOnDisk->Flags.UsingBipartite = (UsingBipartite != FALSE);
+    TableInfoOnDisk->Flags.UsingFastRange = (UsingFastRange != FALSE);
     TableInfoOnDisk->Concurrency = Context->MaximumConcurrency;
     TableInfoOnDisk->AlgorithmId = Context->AlgorithmId;
     TableInfoOnDisk->MaskFunctionId = Context->MaskFunctionId;
@@ -924,7 +980,7 @@ Return Value:
     TableInfoOnDisk->NumberOfSeeds = (
         HashRoutineNumberOfSeeds[Table->HashFunctionId]
     );
-    TableInfoOnDisk->AssignedElementSizeInBytes = UseAssigned16 ? 2 : 4;
+    TableInfoOnDisk->AssignedElementSizeInBytes = UseTableAssigned16 ? 2 : 4;
 
     //
     // This will change based on masking type and whether or not the caller
@@ -942,7 +998,9 @@ Return Value:
     // Capture ratios.
     //
 
-    Table->KeysToEdgesRatio = Table->Keys->KeysToEdgesRatio;
+    Table->KeysToEdgesRatio = UsingFastRange
+        ? 1.0
+        : Table->Keys->KeysToEdgesRatio;
 
     Table->KeysToVerticesRatio = (DOUBLE)(
         ((DOUBLE)Table->Keys->NumberOfKeys.QuadPart) /

@@ -35,7 +35,9 @@ struct PH_ONLINE_RAWDOG_TABLE {
     PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |         \
     PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER |\
     PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED |   \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16       \
+    PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16 |     \
+    PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE |         \
+    PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE           \
 )
 
 static
@@ -359,6 +361,13 @@ PhOnlineRawdogCreateTable32Ex(
         TableCreateFlags.DoNotTryUseHash16Impl = TRUE;
     } else {
         TableCreateFlags.DoNotTryUseHash16Impl = FALSE;
+    }
+
+    if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE) != 0) {
+        TableCreateFlags.UseFastRange = TRUE;
+        TableCreateFlags.UseBipartiteGraph = TRUE;
+    } else if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE) != 0) {
+        TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 
     Result = Context->Online->Vtbl->CreateTableFromKeys(

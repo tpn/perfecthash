@@ -176,9 +176,13 @@ SaveCSourceTableDataFileChm01(
                 INDENT();
             }
 
-            Value = *Source++;
-
-            OUTPUT_HEX(Value);
+            if (Table->State.UsingAssigned16 != FALSE) {
+                Value16 = (USHORT)*Source++;
+                OUTPUT_HEX(Value16);
+            } else {
+                Value = *Source++;
+                OUTPUT_HEX(Value);
+            }
 
             *Output++ = ',';
 

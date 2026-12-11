@@ -395,7 +395,10 @@ Return Value:
                 break;
 
             case EofInitTypeAssignedSize:
-                EndOfFile.QuadPart = Info->AssignedSizeInBytes;
+                EndOfFile.QuadPart = (
+                    Table->TableInfoOnDisk->NumberOfTableElements.QuadPart *
+                    Table->TableInfoOnDisk->AssignedElementSizeInBytes
+                );
                 break;
 
             case EofInitTypeFixed:

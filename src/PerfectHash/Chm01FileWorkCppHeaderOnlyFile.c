@@ -72,7 +72,7 @@ SaveCppHeaderOnlyFileChm01(
     NumberOfSeeds = Graph->NumberOfSeeds;
     Seeds = &Graph->FirstSeed;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
-    UsingAssigned16 = IsUsingAssigned16(Graph);
+    UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
     Supported = (
         Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)
@@ -227,28 +227,43 @@ SaveCppHeaderOnlyFileChm01(
                "number_of_table_elements> table_data = {\n");
 
     if (UsingAssigned16) {
-        Source16 = Graph->Assigned16;
-
-        for (Index = 0, Count = 0;
-             Index < TotalNumberOfElements;
-             Index++) {
-
-            if (Count == 0) {
-                INDENT();
+        if (IsUsingAssigned16(Graph)) {
+            Source16 = Graph->Assigned16;
+            for (Index = 0, Count = 0;
+                 Index < TotalNumberOfElements;
+                 Index++) {
+                if (Count == 0) {
+                    INDENT();
+                }
+                OUTPUT_HEX(*Source16++);
+                *Output++ = ',';
+                if (++Count == 4) {
+                    Count = 0;
+                    *Output++ = '\n';
+                } else {
+                    *Output++ = ' ';
+                }
             }
-
-            OUTPUT_HEX(*Source16++);
-
-            *Output++ = ',';
-
-            if (++Count == 4) {
-                Count = 0;
-                *Output++ = '\n';
-            } else {
-                *Output++ = ' ';
+        } else {
+            Source = Graph->Assigned;
+            for (Index = 0, Count = 0;
+                 Index < TotalNumberOfElements;
+                 Index++) {
+                USHORT Narrowed;
+                if (Count == 0) {
+                    INDENT();
+                }
+                Narrowed = (USHORT)*Source++;
+                OUTPUT_HEX(Narrowed);
+                *Output++ = ',';
+                if (++Count == 4) {
+                    Count = 0;
+                    *Output++ = '\n';
+                } else {
+                    *Output++ = ' ';
+                }
             }
         }
-
     } else {
         Source = Graph->Assigned;
 
@@ -389,7 +404,67 @@ SaveCppHeaderOnlyFileChm01(
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
     OUTPUT_RAW("        const key_type downsized = downsize_key("
                "static_cast<std::uint64_t>(key));\n");
-    if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+    if (Table->State.UsingFastRange != FALSE) {
+        OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
+        if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte1);\n");
+            OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte2);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t u1 = d32 * seed1;\n");
+            OUTPUT_RAW("        const std::uint32_t u2 = d32 * seed2;\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2);\n");
+            OUTPUT_RAW("        const std::uint32_t u2 = d32 * seed2;\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2);\n");
+            OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte3);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2) * seed4;\n");
+            OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte3);\n");
+        } else {
+            OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2) * seed4;\n");
+            OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte3) * seed5;\n");
+        }
+        OUTPUT_RAW("        const std::uint32_t v1 = static_cast<std::uint32_t>("
+                   "(static_cast<std::uint64_t>(u1) * static_cast<std::uint64_t>(hash_mask)) >> 32u);\n");
+        OUTPUT_RAW("        const std::uint32_t v2 = hash_mask + static_cast<std::uint32_t>("
+                   "(static_cast<std::uint64_t>(u2) * static_cast<std::uint64_t>(hash_mask)) >> 32u);\n");
+        OUTPUT_RAW("        const std::uint32_t value_low = static_cast<std::uint32_t>(table_data[v1]);\n");
+        OUTPUT_RAW("        const std::uint32_t value_high = static_cast<std::uint32_t>(table_data[v2]);\n");
+        OUTPUT_RAW("        return static_cast<std::uint32_t>((value_low + value_high) & index_mask);\n");
+    } else if (Table->State.UsingBipartite != FALSE) {
+        OUTPUT_RAW("        constexpr std::uint32_t half_elements = hash_mask + 1u;\n");
+        if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t v1 = static_cast<std::uint32_t>("
+                       "((downsized * static_cast<key_type>(seed1)) >> seed3_byte1) & hash_mask);\n");
+            OUTPUT_RAW("        const std::uint32_t v2 = half_elements + static_cast<std::uint32_t>("
+                       "((downsized * static_cast<key_type>(seed2)) >> seed3_byte2) & hash_mask);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t v1 = static_cast<std::uint32_t>("
+                       "(downsized * static_cast<key_type>(seed1)) >> seed3_byte1);\n");
+            OUTPUT_RAW("        const std::uint32_t v2 = half_elements + static_cast<std::uint32_t>("
+                       "(downsized * static_cast<key_type>(seed2)) >> seed3_byte1);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
+            OUTPUT_RAW("        const std::uint32_t v1 = rotr32(d32 * seed1, seed3_byte2) >> seed3_byte1;\n");
+            OUTPUT_RAW("        const std::uint32_t v2 = half_elements + ((d32 * seed2) >> seed3_byte1);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
+            OUTPUT_RAW("        const std::uint32_t v1 = rotr32(d32 * seed1, seed3_byte2) >> seed3_byte1;\n");
+            OUTPUT_RAW("        const std::uint32_t v2 = half_elements + (rotr32(d32 * seed2, seed3_byte3) >> seed3_byte1);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
+            OUTPUT_RAW("        const std::uint32_t v1 = (rotr32(d32 * seed1, seed3_byte2) * seed4) >> seed3_byte1;\n");
+            OUTPUT_RAW("        const std::uint32_t v2 = half_elements + (rotr32(d32 * seed2, seed3_byte3) >> seed3_byte1);\n");
+        } else {
+            OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
+            OUTPUT_RAW("        const std::uint32_t v1 = (rotr32(d32 * seed1, seed3_byte2) * seed4) >> seed3_byte1;\n");
+            OUTPUT_RAW("        const std::uint32_t v2 = half_elements + ((rotr32(d32 * seed2, seed3_byte3) * seed5) >> seed3_byte1);\n");
+        }
+        OUTPUT_RAW("        const std::uint32_t value_low = static_cast<std::uint32_t>(table_data[v1]);\n");
+        OUTPUT_RAW("        const std::uint32_t value_high = static_cast<std::uint32_t>(table_data[v2]);\n");
+        OUTPUT_RAW("        return static_cast<std::uint32_t>((value_low + value_high) & index_mask);\n");
+    } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
         OUTPUT_RAW("        key_type vertex1 = static_cast<key_type>(\n");
         OUTPUT_RAW("            downsized * static_cast<key_type>(seed1));\n");
         OUTPUT_RAW("        vertex1 >>= seed3_byte1;\n");

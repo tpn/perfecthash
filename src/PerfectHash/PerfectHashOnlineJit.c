@@ -72,7 +72,9 @@ PhDownsizeChunk64Bmi2(
     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |         \
     PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |\
     PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |   \
-    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16       \
+    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |     \
+    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |         \
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE           \
 )
 
 static
@@ -146,6 +148,13 @@ PhResolveOnlineJitCreateFlags(
 #endif
     TableCreateFlags->DoNotTryUseHash16Impl =
         ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16) != 0) ? TRUE : FALSE;
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0) {
+        TableCreateFlags->UseFastRange = TRUE;
+        TableCreateFlags->UseBipartiteGraph = TRUE;
+    } else if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0) {
+        TableCreateFlags->UseBipartiteGraph = TRUE;
+    }
 
     return S_OK;
 }
@@ -752,10 +761,73 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("    uint32_t second;\n");
     OUTPUT_RAW("};\n\n");
 
+    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t fast_range32("
+               "uint32_t value, uint32_t range) noexcept {\n");
+    OUTPUT_RAW("    return static_cast<uint32_t>("
+               "(static_cast<uint64_t>(value) * static_cast<uint64_t>(range)) >> 32u);\n");
+    OUTPUT_RAW("}\n\n");
+
     OUTPUT_RAW("__host__ __device__ __forceinline__ slot_pair_type slot_pair_from_key("
                "original_key_type key) noexcept {\n");
     OUTPUT_RAW("    const key_type downsized = downsize_key(static_cast<uint64_t>(key));\n");
-    if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+    if (Table->State.UsingFastRange != FALSE) {
+        OUTPUT_RAW("    const uint32_t downsized32 = static_cast<uint32_t>(downsized);\n");
+        if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            OUTPUT_RAW("    const uint32_t u1 = rotr32(downsized32 * seed1, seed3_byte1);\n");
+            OUTPUT_RAW("    const uint32_t u2 = rotr32(downsized32 * seed2, seed3_byte2);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+            OUTPUT_RAW("    const uint32_t u1 = downsized32 * seed1;\n");
+            OUTPUT_RAW("    const uint32_t u2 = downsized32 * seed2;\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
+            OUTPUT_RAW("    const uint32_t u1 = rotr32(downsized32 * seed1, seed3_byte2);\n");
+            OUTPUT_RAW("    const uint32_t u2 = downsized32 * seed2;\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+            OUTPUT_RAW("    const uint32_t u1 = rotr32(downsized32 * seed1, seed3_byte2);\n");
+            OUTPUT_RAW("    const uint32_t u2 = rotr32(downsized32 * seed2, seed3_byte3);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+            OUTPUT_RAW("    const uint32_t u1 = rotr32(downsized32 * seed1, seed3_byte2) * seed4;\n");
+            OUTPUT_RAW("    const uint32_t u2 = rotr32(downsized32 * seed2, seed3_byte3);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+            OUTPUT_RAW("    const uint32_t u1 = rotr32(downsized32 * seed1, seed3_byte2) * seed4;\n");
+            OUTPUT_RAW("    const uint32_t u2 = rotr32(downsized32 * seed2, seed3_byte3) * seed5;\n");
+        } else {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        OUTPUT_RAW("    return slot_pair_type{fast_range32(u1, hash_mask), hash_mask + fast_range32(u2, hash_mask)};\n");
+    } else if (Table->State.UsingBipartite != FALSE) {
+        OUTPUT_RAW("    constexpr uint32_t half_elements = hash_mask + 1u;\n");
+        if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            OUTPUT_RAW("    key_type vertex1 = static_cast<key_type>(downsized * static_cast<key_type>(seed1)) >> seed3_byte1;\n");
+            OUTPUT_RAW("    key_type vertex2 = static_cast<key_type>(downsized * static_cast<key_type>(seed2)) >> seed3_byte2;\n");
+            OUTPUT_RAW("    return slot_pair_type{static_cast<uint32_t>(vertex1 & hash_mask), half_elements + static_cast<uint32_t>(vertex2 & hash_mask)};\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+            OUTPUT_RAW("    key_type vertex1 = static_cast<key_type>(downsized * static_cast<key_type>(seed1)) >> seed3_byte1;\n");
+            OUTPUT_RAW("    key_type vertex2 = static_cast<key_type>(downsized * static_cast<key_type>(seed2)) >> seed3_byte1;\n");
+            OUTPUT_RAW("    return slot_pair_type{static_cast<uint32_t>(vertex1), half_elements + static_cast<uint32_t>(vertex2)};\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
+            OUTPUT_RAW("    const uint32_t d32 = static_cast<uint32_t>(downsized);\n");
+            OUTPUT_RAW("    const uint32_t v1 = rotr32(d32 * seed1, seed3_byte2) >> seed3_byte1;\n");
+            OUTPUT_RAW("    const uint32_t v2 = (d32 * seed2) >> seed3_byte1;\n");
+            OUTPUT_RAW("    return slot_pair_type{v1, half_elements + v2};\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+            OUTPUT_RAW("    const uint32_t d32 = static_cast<uint32_t>(downsized);\n");
+            OUTPUT_RAW("    const uint32_t v1 = rotr32(d32 * seed1, seed3_byte2) >> seed3_byte1;\n");
+            OUTPUT_RAW("    const uint32_t v2 = rotr32(d32 * seed2, seed3_byte3) >> seed3_byte1;\n");
+            OUTPUT_RAW("    return slot_pair_type{v1, half_elements + v2};\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+            OUTPUT_RAW("    const uint32_t d32 = static_cast<uint32_t>(downsized);\n");
+            OUTPUT_RAW("    const uint32_t v1 = (rotr32(d32 * seed1, seed3_byte2) * seed4) >> seed3_byte1;\n");
+            OUTPUT_RAW("    const uint32_t v2 = rotr32(d32 * seed2, seed3_byte3) >> seed3_byte1;\n");
+            OUTPUT_RAW("    return slot_pair_type{v1, half_elements + v2};\n");
+        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+            OUTPUT_RAW("    const uint32_t d32 = static_cast<uint32_t>(downsized);\n");
+            OUTPUT_RAW("    const uint32_t v1 = (rotr32(d32 * seed1, seed3_byte2) * seed4) >> seed3_byte1;\n");
+            OUTPUT_RAW("    const uint32_t v2 = (rotr32(d32 * seed2, seed3_byte3) * seed5) >> seed3_byte1;\n");
+            OUTPUT_RAW("    return slot_pair_type{v1, half_elements + v2};\n");
+        } else {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+    } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
         OUTPUT_RAW("    key_type vertex1 = static_cast<key_type>(downsized * static_cast<key_type>(seed1));\n");
         OUTPUT_RAW("    vertex1 >>= seed3_byte1;\n");
         OUTPUT_RAW("    key_type vertex2 = static_cast<key_type>(downsized * static_cast<key_type>(seed2));\n");

@@ -27,13 +27,13 @@ SaveCppHeaderOnlyTestFileChm01(
     PCHAR Output;
     PCSTRING Name;
     PPERFECT_HASH_FILE File;
+    PPERFECT_HASH_TABLE Table;
 
     //
     // Initialize aliases.
     //
 
-    UNREFERENCED_PARAMETER(Context);
-
+    Table = Context->Table;
     File = *Item->FilePointer;
     Name = &GetActivePath(File)->TableNameA;
 
@@ -60,8 +60,12 @@ SaveCppHeaderOnlyTestFileChm01(
     OUTPUT_RAW("        std::cout << \"unsupported\" << std::endl;\n");
     OUTPUT_RAW("        return 0;\n");
     OUTPUT_RAW("    }\n");
-    OUTPUT_RAW("    std::vector<std::uint8_t> seen(\n");
-    OUTPUT_RAW("        static_cast<std::size_t>(index_mask) + 1, 0);\n");
+    if (Table->State.UsingFastRange != FALSE) {
+        OUTPUT_RAW("    std::vector<std::uint8_t> seen(number_of_keys, 0);\n");
+    } else {
+        OUTPUT_RAW("    std::vector<std::uint8_t> seen(\n");
+        OUTPUT_RAW("        static_cast<std::size_t>(index_mask) + 1, 0);\n");
+    }
     OUTPUT_RAW("    std::size_t count = 0;\n");
     OUTPUT_RAW("    for (auto key : keys) {\n");
     OUTPUT_RAW("        const auto idx = index(key);\n");

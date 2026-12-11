@@ -66,6 +66,23 @@ Return Value:
     ULONGLONG Combined;
     ULARGE_INTEGER Hash;
 
+    if (Table->State.UsingBipartite != FALSE ||
+        Table->State.UsingFastRange != FALSE) {
+        PTABLE_INFO_ON_DISK TableInfo = Table->TableInfoOnDisk;
+        Hash.QuadPart = PhChm01HashPair32(Table,
+                                          Key,
+                                          &TableInfo->FirstSeed,
+                                          TableInfo->HashMask);
+        if (Hash.LowPart == Hash.HighPart) {
+            goto Error;
+        }
+        Assigned = Table->Assigned;
+        Vertex1 = Assigned[Hash.LowPart];
+        Vertex2 = Assigned[Hash.HighPart];
+        *Index = (ULONG)((Vertex1 + Vertex2) & TableInfo->IndexMask);
+        return S_OK;
+    }
+
     //
     // Hash the incoming key into the 64-bit representation, which is two
     // 32-bit ULONGs in disguise, each one driven by a separate seed value.
@@ -198,6 +215,25 @@ Return Value:
     //
 
     TableInfo = Table->TableInfoOnDisk;
+    if (Table->State.UsingBipartite != FALSE ||
+        Table->State.UsingFastRange != FALSE) {
+        ULARGE_INTEGER Pair32;
+        Seeds = &TableInfo->FirstSeed;
+        Pair32.QuadPart = PhChm01HashPair32(Table,
+                                            Key,
+                                            Seeds,
+                                            TableInfo->HashMask);
+        if (Pair32.LowPart == Pair32.HighPart) {
+            goto Error;
+        }
+        Assigned = Table->Assigned16;
+        Vertex1 = Assigned[Pair32.LowPart];
+        Vertex2 = Assigned[Pair32.HighPart];
+        Combined = (ULONG)Vertex1 + (ULONG)Vertex2;
+        *Index = Combined & TableInfo->IndexMask;
+        return S_OK;
+    }
+
     HashMask = (USHORT)TableInfo->HashMask;
     IndexMask = (USHORT)TableInfo->IndexMask;
     Seeds = &TableInfo->FirstSeed;

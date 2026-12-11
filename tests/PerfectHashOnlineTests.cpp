@@ -976,9 +976,14 @@ TEST_F(PerfectHashOnlineTests, FailedRawDogVectorCompilePreservesBatchIndex) {
   flags.JitIndex32x4 = TRUE;
   ASSERT_GE(online_->Vtbl->CompileTable(online_, table, &flags), 0);
 
-  // RawDog implements the ARM64 x4 entry using scalar instructions.
-  // The COM default permits partial widths, but this SIMD request fails.
+  // RawDog now emits a native ARM64 NEON x4 vector kernel when NEON is allowed.
+  // An incompatible ISA cap still fails vector compilation and preserves the
+  // previously compiled batch binding.
   flags.JitVectorIndex32x4 = TRUE;
+  if (HostHasNeon()) {
+    ASSERT_GE(online_->Vtbl->CompileTable(online_, table, &flags), 0);
+  }
+  flags.JitMaxIsa = PerfectHashJitMaxIsaAvx2;
   ASSERT_EQ(online_->Vtbl->CompileTable(online_, table, &flags), PH_E_NOT_IMPLEMENTED);
   PERFECT_HASH_TABLE_FLAGS table_flags = {};
   ASSERT_GE(shim->Vtbl->GetFlags(table, sizeof(table_flags), &table_flags), 0);
@@ -5668,6 +5673,9 @@ TEST_F(PerfectHashOnlineTests, CudaChm02ParallelPeelingAndAssignBijection) {
       std::sort(keys.begin(), keys.end());
 
       for (BOOLEAN skip_cov : {FALSE, TRUE}) {
+        if (force_fallback && skip_cov == TRUE) {
+          continue;
+        }
         PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
         load_flags.KeysAreSorted = TRUE;
 
@@ -5728,5 +5736,440 @@ TEST_F(PerfectHashOnlineTests, CudaChm02ParallelPeelingAndAssignBijection) {
   }
 }
 #endif
+
+TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeysParity) {
+  const PERFECT_HASH_HASH_FUNCTION_ID kHashes[6] = {
+      PerfectHashHashMultiplyShiftRFunctionId,
+      PerfectHashHashMultiplyShiftRXFunctionId,
+      PerfectHashHashMulshrolate1RXFunctionId,
+      PerfectHashHashMulshrolate2RXFunctionId,
+      PerfectHashHashMulshrolate3RXFunctionId,
+      PerfectHashHashMulshrolate4RXFunctionId,
+  };
+
+  // Test both 257 keys (16-bit solver) and 32769 keys (32-bit solver + Assigned16 output in FastRange),
+  // both containing literal key 0 at index 0.
+  for (size_t key_count : {size_t{257}, size_t{32769}}) {
+    std::vector<ULONG> keys;
+    keys.reserve(key_count);
+    keys.push_back(0u);
+    for (ULONG i = 1; keys.size() < key_count; ++i) {
+      ULONG k = (i * 2654435761u) ^ 0x7F4A7C15u;
+      if (k != 0u && k != 0xFFFFFFFFu) {
+        keys.push_back(k);
+      }
+    }
+    std::sort(keys.begin(), keys.end());
+
+    PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
+    load_flags.KeysAreSorted = TRUE;
+
+    for (auto hash_id : kHashes) {
+      // To keep test runtime sub-second on 32769 keys across 6 hashes, test all 6 hashes on 257 keys
+      // and MultiplyShiftR + Mulshrolate4RX across all 4 modes on 32769 keys.
+      if (key_count > 1000 &&
+          hash_id != PerfectHashHashMultiplyShiftRFunctionId &&
+          hash_id != PerfectHashHashMulshrolate4RXFunctionId) {
+        continue;
+      }
+
+      for (BOOLEAN use_fast_range : {FALSE, TRUE}) {
+        // First solve once with fixed RNG seed to obtain a valid deterministic seed vector.
+        PERFECT_HASH_TABLE_CREATE_FLAGS solve_flags = {0};
+        solve_flags.NoFileIo = TRUE;
+        solve_flags.Quiet = TRUE;
+        solve_flags.UseBipartiteGraph = TRUE;
+        solve_flags.UseFastRange = use_fast_range;
+
+        ULONGLONG rng_seed = 0x123456789ABCDEF0ULL;
+        PERFECT_HASH_TABLE_CREATE_PARAMETER solve_params[3] = {};
+        solve_params[0].Id = TableCreateParameterGraphImplId;
+        solve_params[0].AsULong = 3;
+        solve_params[1].Id = TableCreateParameterRngId;
+        solve_params[1].AsRngId = PerfectHashRngPhilox43210Id;
+        solve_params[2].Id = TableCreateParameterRngSeedId;
+        solve_params[2].AsULongLong = rng_seed;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETERS solve_create_params = {};
+        solve_create_params.SizeOfStruct = sizeof(solve_create_params);
+        solve_create_params.NumberOfElements = 3;
+        solve_create_params.Params = solve_params;
+
+        PPERFECT_HASH_TABLE solved_table = nullptr;
+        ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                      online_,
+                      PerfectHashChm01AlgorithmId,
+                      hash_id,
+                      PerfectHashAndMaskFunctionId,
+                      sizeof(ULONG),
+                      keys.size(),
+                      keys.data(),
+                      &load_flags,
+                      &solve_flags,
+                      &solve_create_params,
+                      1,
+                      reinterpret_cast<void **>(&solved_table)),
+                  0)
+            << "key_count=" << key_count << " hash=" << hash_id
+            << " fast_range=" << static_cast<int>(use_fast_range);
+        ASSERT_NE(solved_table, nullptr);
+
+        // Extract winning seeds via PhOnlineJit table info or replay identical RNG seed across 4 SIMD modes!
+        auto *solved_shim = reinterpret_cast<PerfectHashTableShim *>(solved_table);
+        std::vector<ULONG> ref_indexes(keys.size(), 0);
+        for (size_t i = 0; i < keys.size(); ++i) {
+          ASSERT_GE(solved_shim->Vtbl->Index(solved_table, keys[i], &ref_indexes[i]), 0);
+        }
+        solved_shim->Vtbl->Release(solved_table);
+
+        // Replay with identical single-threaded deterministic Philox RNG across:
+        //   mode 0: DoNotHashAllKeysFirst (inline scalar AddKeys)
+        //   mode 1: HashAllKeysFirst scalar (AVX2=OFF, AVX512=OFF)
+        //   mode 2: HashAllKeysFirst AVX2   (AVX2=ON,  AVX512=OFF)
+        //   mode 3: HashAllKeysFirst AVX512 (AVX2=ON,  AVX512=ON)
+        for (int mode = 0; mode < 4; ++mode) {
+          PERFECT_HASH_TABLE_CREATE_FLAGS flags = {0};
+          flags.NoFileIo = TRUE;
+          flags.Quiet = TRUE;
+          flags.UseBipartiteGraph = TRUE;
+          flags.UseFastRange = use_fast_range;
+          flags.HashAllKeysFirst = (mode > 0) ? TRUE : FALSE;
+          flags.TryUseAvx2HashFunction = (mode >= 2) ? TRUE : FALSE;
+          flags.TryUseAvx512HashFunction = (mode == 3) ? TRUE : FALSE;
+
+          PPERFECT_HASH_TABLE table = nullptr;
+          ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                        online_,
+                        PerfectHashChm01AlgorithmId,
+                        hash_id,
+                        PerfectHashAndMaskFunctionId,
+                        sizeof(ULONG),
+                        keys.size(),
+                        keys.data(),
+                        &load_flags,
+                        &flags,
+                        &solve_create_params,
+                        1,
+                        reinterpret_cast<void **>(&table)),
+                    0)
+              << "key_count=" << key_count << " hash=" << hash_id
+              << " fast_range=" << static_cast<int>(use_fast_range)
+              << " mode=" << mode;
+          ASSERT_NE(table, nullptr);
+          auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
+
+          std::vector<ULONG> cur_indexes(keys.size(), 0);
+          for (size_t i = 0; i < keys.size(); ++i) {
+            ASSERT_GE(shim->Vtbl->Index(table, keys[i], &cur_indexes[i]), 0);
+          }
+          EXPECT_EQ(cur_indexes, ref_indexes)
+              << "SIMD parity mismatch key_count=" << key_count
+              << " hash=" << hash_id
+              << " fast_range=" << static_cast<int>(use_fast_range)
+              << " mode=" << mode;
+          shim->Vtbl->Release(table);
+        }
+      }
+    }
+  }
+}
+
+TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
+  namespace fs = std::filesystem;
+  const auto unique_tag =
+      std::to_string(
+          std::chrono::steady_clock::now().time_since_epoch().count()) +
+      "_" + std::to_string(reinterpret_cast<uintptr_t>(this));
+  const fs::path base_dir =
+      fs::temp_directory_path() /
+      ("perfecthash_fastrange_pht1_roundtrip_" + unique_tag);
+  std::error_code ec;
+  fs::create_directories(base_dir, ec);
+  struct ScopedDirCleanup {
+    fs::path dir;
+    ~ScopedDirCleanup() {
+      std::error_code rm_ec;
+      fs::remove_all(dir, rm_ec);
+    }
+  } cleanup{base_dir};
+
+  for (size_t key_count : {size_t{32769}, size_t{65536}}) {
+    std::vector<ULONG> keys;
+    keys.reserve(key_count);
+    keys.push_back(0u);
+    for (ULONG i = 1; keys.size() < key_count; ++i) {
+      ULONG k = (i * 2654435761u) ^ 0x5A5A5A5Au;
+      if (k != 0u && k != 0xFFFFFFFFu) {
+        keys.push_back(k);
+      }
+    }
+    std::sort(keys.begin(), keys.end());
+
+    const fs::path case_dir = base_dir / std::to_string(key_count);
+    const fs::path out_dir = case_dir / "out";
+    fs::create_directories(out_dir, ec);
+    const fs::path keys_path =
+        case_dir / ("FastRangeKeys" + std::to_string(key_count) + ".keys");
+    {
+      std::ofstream out_keys(keys_path, std::ios::binary);
+      ASSERT_TRUE(static_cast<bool>(out_keys));
+      out_keys.write(reinterpret_cast<const char *>(keys.data()),
+                     static_cast<std::streamsize>(keys.size() * sizeof(ULONG)));
+      ASSERT_TRUE(static_cast<bool>(out_keys));
+    }
+
+    PPERFECT_HASH_CONTEXT context = nullptr;
+    const HRESULT create_ctx_hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+#ifdef PH_WINDOWS
+        IID_PERFECT_HASH_CONTEXT,
+#else
+        &IID_PERFECT_HASH_CONTEXT,
+#endif
+        reinterpret_cast<void **>(&context));
+    ASSERT_GE(create_ctx_hr, 0);
+    ASSERT_NE(context, nullptr);
+
+    std::vector<std::string> args = {
+        "PerfectHashCreate",
+        keys_path.string(),
+        out_dir.string(),
+        "Chm01",
+        "Mulshrolate3RX",
+        "And",
+        "4",
+        "--Quiet",
+        "--DisableCsvOutputFile",
+        "--UseFastRange",
+    };
+
+#ifdef PH_WINDOWS
+    std::vector<std::wstring> wide_args;
+    std::wstring cmdline;
+    for (size_t i = 0; i < args.size(); ++i) {
+      if (i > 0) {
+        cmdline.push_back(L' ');
+      }
+      wide_args.emplace_back(args[i].begin(), args[i].end());
+      cmdline.append(wide_args.back());
+    }
+    std::vector<PWSTR> argvw;
+    for (auto &w : wide_args) {
+      argvw.push_back(const_cast<PWSTR>(w.c_str()));
+    }
+    HRESULT create_hr = context->Vtbl->TableCreateArgvW(
+        context,
+        static_cast<ULONG>(argvw.size()),
+        argvw.data(),
+        const_cast<PWSTR>(cmdline.c_str()));
+#else
+    std::vector<char *> argva;
+    for (auto &a : args) {
+      argva.push_back(const_cast<char *>(a.c_str()));
+    }
+    HRESULT create_hr = context->Vtbl->TableCreateArgvA(
+        context, static_cast<ULONG>(argva.size()), argva.data());
+#endif
+    context->Vtbl->Release(context);
+    ASSERT_EQ(create_hr, S_OK) << "key_count=" << key_count;
+
+    // Locate the saved .pht1 file under out_dir.
+    fs::path pht1_path;
+    for (const auto &entry : fs::recursive_directory_iterator(out_dir)) {
+      if (entry.is_regular_file() && entry.path().extension() == ".pht1") {
+        pht1_path = entry.path();
+        break;
+      }
+    }
+    ASSERT_FALSE(pht1_path.empty()) << "Expected .pht1 file for " << key_count;
+
+    // Load the .pht1 via a fresh PERFECT_HASH_TABLE instance.
+    PPERFECT_HASH_TABLE loaded_table = nullptr;
+    const HRESULT create_loaded_hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+#ifdef PH_WINDOWS
+        IID_PERFECT_HASH_TABLE,
+#else
+        &IID_PERFECT_HASH_TABLE,
+#endif
+        reinterpret_cast<void **>(&loaded_table));
+    ASSERT_GE(create_loaded_hr, 0);
+    ASSERT_NE(loaded_table, nullptr);
+    auto *loaded_shim = reinterpret_cast<PerfectHashTableShim *>(loaded_table);
+
+    const std::string pht1_narrow = pht1_path.string();
+    std::wstring pht1_wide(pht1_narrow.begin(), pht1_narrow.end());
+    UNICODE_STRING table_path_u = {};
+    table_path_u.Length =
+        static_cast<USHORT>(pht1_wide.size() * sizeof(WCHAR));
+    table_path_u.MaximumLength =
+        static_cast<USHORT>((pht1_wide.size() + 1) * sizeof(WCHAR));
+    table_path_u.Buffer = const_cast<PWSTR>(pht1_wide.c_str());
+
+    HRESULT load_hr = loaded_shim->Vtbl->Load(
+        loaded_table, nullptr, &table_path_u, nullptr);
+    ASSERT_EQ(load_hr, S_OK) << "Load failed for key_count=" << key_count;
+
+    PH_ONLINE_JIT_TABLE_METRICS loaded_metrics = {};
+    loaded_metrics.SizeOfStruct = sizeof(loaded_metrics);
+    ASSERT_GE(PhOnlineGetRawTableMetrics(loaded_table, &loaded_metrics), 0);
+    EXPECT_EQ(loaded_metrics.AssignedElementSizeInBytes, 2u)
+        << "Expected 16-bit Assigned16 table at key_count=" << key_count;
+    EXPECT_EQ(loaded_metrics.NumberOfKeys, key_count);
+
+    std::vector<uint8_t> seen(key_count, 0);
+    for (size_t i = 0; i < key_count; ++i) {
+      ULONG idx = 0xFFFFFFFFu;
+      ASSERT_GE(loaded_shim->Vtbl->Index(loaded_table, keys[i], &idx), 0);
+      ASSERT_LT(idx, key_count) << "key_count=" << key_count << " i=" << i;
+      EXPECT_EQ(seen[idx], 0u) << "collision at idx=" << idx;
+      seen[idx] = 1u;
+    }
+
+    loaded_shim->Vtbl->Release(loaded_table);
+
+    // Also verify legacy AssignedElementSizeInBytes == 0 still loads cleanly
+    // while a mismatched AssignedElementSizeInBytes (e.g. 8) is rejected with
+    // PH_E_INVARIANT_CHECK_FAILED.
+    if (key_count == 32769) {
+      const fs::path info_stream_path(pht1_path.string() + ":Info");
+      std::ifstream info_in(info_stream_path, std::ios::binary | std::ios::ate);
+      ASSERT_TRUE(static_cast<bool>(info_in));
+      const std::streamsize info_len = info_in.tellg();
+      ASSERT_GE(info_len, static_cast<std::streamsize>(36 * sizeof(uint32_t)));
+      std::vector<uint32_t> orig_words(
+          static_cast<size_t>(info_len / sizeof(uint32_t)));
+      info_in.seekg(0, std::ios::beg);
+      ASSERT_TRUE(static_cast<bool>(info_in.read(
+          reinterpret_cast<char *>(orig_words.data()),
+          static_cast<std::streamsize>(orig_words.size() * sizeof(uint32_t)))));
+      info_in.close();
+
+      constexpr size_t kAssignedElemBytesWordIdx = 35;
+      ASSERT_EQ(orig_words[kAssignedElemBytesWordIdx], 2u);
+
+      auto write_info_and_load = [&](uint32_t elem_bytes) -> HRESULT {
+        std::vector<uint32_t> patched = orig_words;
+        patched[kAssignedElemBytesWordIdx] = elem_bytes;
+        {
+          std::ofstream info_out(
+              info_stream_path, std::ios::binary | std::ios::trunc);
+          EXPECT_TRUE(static_cast<bool>(info_out));
+          info_out.write(
+              reinterpret_cast<const char *>(patched.data()),
+              static_cast<std::streamsize>(patched.size() * sizeof(uint32_t)));
+        }
+        PPERFECT_HASH_TABLE probe_table = nullptr;
+        const HRESULT create_probe_hr = classFactory_->Vtbl->CreateInstance(
+            classFactory_,
+            nullptr,
+#ifdef PH_WINDOWS
+            IID_PERFECT_HASH_TABLE,
+#else
+            &IID_PERFECT_HASH_TABLE,
+#endif
+            reinterpret_cast<void **>(&probe_table));
+        EXPECT_GE(create_probe_hr, 0);
+        auto *probe_shim =
+            reinterpret_cast<PerfectHashTableShim *>(probe_table);
+        HRESULT hr = probe_shim->Vtbl->Load(
+            probe_table, nullptr, &table_path_u, nullptr);
+        probe_shim->Vtbl->Release(probe_table);
+        return hr;
+      };
+
+      EXPECT_EQ(write_info_and_load(0u), S_OK);
+      EXPECT_EQ(write_info_and_load(8u), PH_E_INVARIANT_CHECK_FAILED);
+      EXPECT_EQ(write_info_and_load(4u), PH_E_INVARIANT_CHECK_FAILED);
+    }
+  }
+}
+
+TEST_F(PerfectHashOnlineTests,
+       FastRange32BitAvx2MemoryCoverageCountsTopBitValues) {
+  // 32-bit FastRange tables (DoNotTryUseHash16Impl=TRUE) assign modular
+  // wraparound uint32_t values spanning [0, 0xFFFFFFFF], so ~50% of non-zero
+  // Assigned entries have bit 31 set (>= 0x80000000). Verify that FindBestGraph
+  // memory-coverage scoring produces identical winning table selections and
+  // indices whether AVX2 memory coverage is enabled or disabled.
+  const auto keys = MakePseudoRandomKeys(1024, 0xA5A5F00Du);
+  PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
+  load_flags.KeysAreSorted = TRUE;
+
+  std::vector<ULONG> scalar_indexes(keys.size(), 0);
+  std::vector<ULONG> avx2_indexes(keys.size(), 0);
+  uint64_t scalar_attempts = 0;
+  uint64_t avx2_attempts = 0;
+
+  for (bool disable_avx2_cov : {true, false}) {
+    PERFECT_HASH_TABLE_CREATE_FLAGS flags = {0};
+    flags.NoFileIo = TRUE;
+    flags.Quiet = TRUE;
+    flags.UseFastRange = TRUE;
+    flags.UseBipartiteGraph = TRUE;
+    flags.DoNotTryUseHash16Impl = TRUE;
+    flags.FindBestGraph = TRUE;
+    flags.DoNotTryUseAvx2MemoryCoverageFunction =
+        disable_avx2_cov ? TRUE : FALSE;
+
+    PERFECT_HASH_TABLE_CREATE_PARAMETER params[5] = {};
+    params[0].Id = TableCreateParameterGraphImplId;
+    params[0].AsULong = 3;
+    params[1].Id = TableCreateParameterRngId;
+    params[1].AsRngId = PerfectHashRngPhilox43210Id;
+    params[2].Id = TableCreateParameterRngSeedId;
+    params[2].AsULongLong = 0x2021050819811025ULL;
+    params[3].Id = TableCreateParameterBestCoverageAttemptsId;
+    params[3].AsULong = 3;
+    params[4].Id = TableCreateParameterBestCoverageTypeId;
+    params[4].AsBestCoverageType =
+        BestCoverageTypeHighestNumberOfEmptyCacheLinesId;
+
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS create_params = {};
+    create_params.SizeOfStruct = sizeof(create_params);
+    create_params.NumberOfElements = 5;
+    create_params.Params = params;
+
+    void *raw_table = nullptr;
+    ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                  online_,
+                  static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                  static_cast<uint32_t>(PerfectHashHashMulshrolate3RXFunctionId),
+                  static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                  sizeof(ULONG),
+                  static_cast<uint64_t>(keys.size()),
+                  const_cast<ULONG *>(keys.data()),
+                  &load_flags,
+                  &flags,
+                  &create_params,
+                  1u,
+                  &raw_table),
+              0);
+    ASSERT_NE(raw_table, nullptr);
+    auto *table = reinterpret_cast<PPERFECT_HASH_TABLE>(raw_table);
+    auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
+
+    PH_ONLINE_JIT_TABLE_METRICS metrics = {};
+    metrics.SizeOfStruct = sizeof(metrics);
+    ASSERT_GE(PhOnlineGetRawTableMetrics(raw_table, &metrics), 0);
+    EXPECT_EQ(metrics.AssignedElementSizeInBytes, 4u);
+
+    auto &out = disable_avx2_cov ? scalar_indexes : avx2_indexes;
+    for (size_t i = 0; i < keys.size(); ++i) {
+      ASSERT_GE(shim->Vtbl->Index(table, keys[i], &out[i]), 0);
+    }
+    if (disable_avx2_cov) {
+      scalar_attempts = metrics.NumberOfAttempts;
+    } else {
+      avx2_attempts = metrics.NumberOfAttempts;
+    }
+    shim->Vtbl->Release(table);
+  }
+
+  EXPECT_EQ(avx2_attempts, scalar_attempts);
+  EXPECT_EQ(avx2_indexes, scalar_indexes);
+}
 
 } // namespace

@@ -23,6 +23,11 @@ def render_create_c_argv(request: CreateRequest) -> list[str]:
     if request.do_not_try_use_hash16_impl:
         argv.append("--DoNotTryUseHash16Impl")
 
+    if request.use_fast_range:
+        argv.append("--UseFastRange")
+    elif request.use_bipartite_graph:
+        argv.append("--UseBipartiteGraph")
+
     if request.graph_impl is not None:
         argv.append(f"--GraphImpl={request.graph_impl}")
 
@@ -63,6 +68,11 @@ def render_bulk_create_c_argv(request: BulkCreateRequest) -> list[str]:
 
     if request.do_not_try_use_hash16_impl:
         argv.append("--DoNotTryUseHash16Impl")
+
+    if request.use_fast_range:
+        argv.append("--UseFastRange")
+    elif request.use_bipartite_graph:
+        argv.append("--UseBipartiteGraph")
 
     if request.graph_impl is not None:
         argv.append(f"--GraphImpl={request.graph_impl}")

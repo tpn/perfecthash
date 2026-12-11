@@ -32,7 +32,7 @@ if(PERFECTHASH_ENABLE_GBENCH)
     FetchContent_Declare(
         googlebenchmark
         URL https://github.com/google/benchmark/archive/refs/tags/v1.9.1.tar.gz
-        )
+    )
     FetchContent_MakeAvailable(googlebenchmark)
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -282,6 +282,7 @@ if(PERFECTHASH_HAS_CUDA)
         perfecthash.cuda.threshold2_bitset
         PROPERTIES
             LABELS "cuda"
+            RESOURCE_LOCK "cuda_gpu"
     )
 endif()
 
@@ -428,6 +429,30 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -DTEST_CARGO=${CARGO_EXECUTABLE}
             -DTEST_BUILD_CONFIG=$<CONFIG>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.bipartite
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-bipartite-zero-32769
+            -DTEST_MODE_FLAG=--UseBipartiteGraph
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.fastrange
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-fastrange-zero-32769
+            -DTEST_MODE_FLAG=--UseFastRange
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
     )
 
     add_test(

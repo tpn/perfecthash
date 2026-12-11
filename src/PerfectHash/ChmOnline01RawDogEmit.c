@@ -174,8 +174,22 @@ RawDogBuildEmitSpecFromTable(
     Spec->HashMask = Table->HashMask;
     Spec->IndexMask = Table->IndexMask;
     Spec->UseAssigned16 = (Table->State.UsingAssigned16 != FALSE);
-    Spec->UseFastRange = FALSE;
-    Spec->UseBipartite = FALSE;
+    Spec->UseFastRange = (Table->State.UsingFastRange != FALSE);
+    Spec->UseBipartite = (
+        Table->State.UsingBipartite != FALSE ||
+        Spec->UseFastRange
+    );
+
+    if (Spec->UseBipartite) {
+        const ULONG HalfVertices = Spec->UseFastRange
+            ? Table->HashMask
+            : Table->HashModulus;
+        const uint64_t ElemBytes = Spec->UseAssigned16
+            ? sizeof(uint16_t)
+            : sizeof(uint32_t);
+        Spec->HalfVertices = HalfVertices;
+        Spec->Assigned2Base = AssignedBase + (uint64_t)HalfVertices * ElemBytes;
+    }
 
     if (Spec->UseFastRange) {
         Spec->OmitIndexMask = TRUE;

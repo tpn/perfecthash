@@ -99,6 +99,8 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER (1u << 1)
 #define PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED    (1u << 2)
 #define PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16      (1u << 3)
+#define PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE          (1u << 4)
+#define PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE          (1u << 5)
 
 // Require the requested batch width. A failed compile keeps the table's
 // previous index implementation available to subsequent lookups.

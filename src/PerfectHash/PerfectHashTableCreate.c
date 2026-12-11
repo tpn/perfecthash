@@ -29,6 +29,7 @@ Abstract:
 //
 
 #define GRAPH_SOLVING_ATTEMPTS_THRESHOLD ((ULONG)(~0))
+#define BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD 4096
 
 //
 // Define a limit for how many times the table resizing will be attempted before
@@ -37,6 +38,7 @@ Abstract:
 //
 
 #define GRAPH_SOLVING_RESIZE_TABLE_LIMIT 5
+#define FASTRANGE_SOLVING_RESIZE_TABLE_LIMIT 16
 
 //
 // Define a default for the minimum number of keys that need to be present in
@@ -310,7 +312,24 @@ Return Value:
     // Copy create flags.
     //
 
+    if (TableCreateFlags.UseFastRange != FALSE) {
+        TableCreateFlags.UseBipartiteGraph = TRUE;
+    }
+
+    if (TableCreateFlags.UseBipartiteGraph != FALSE ||
+        TableCreateFlags.UseFastRange != FALSE) {
+        if (AlgorithmId != PerfectHashChm01AlgorithmId ||
+            !IsGoodPerfectHashHashFunctionId(HashFunctionId) ||
+            IsModulusMasking(MaskFunctionId) ||
+            TableCreateFlags.UseOriginalSeededHashRoutines != FALSE) {
+            Result = PH_E_NOT_IMPLEMENTED;
+            goto Error;
+        }
+    }
+
     Table->TableCreateFlags.AsULongLong = TableCreateFlags.AsULongLong;
+    Table->State.UsingFastRange = (TableCreateFlags.UseFastRange != FALSE);
+    Table->State.UsingBipartite = (TableCreateFlags.UseBipartiteGraph != FALSE);
 
     //
     // Enable non-temporal AVX2 routines here if requested.  This is a bit
@@ -479,6 +498,7 @@ Return Value:
             }
 
             if (!IsModulusMasking(MaskFunctionId) &&
+                Table->State.UsingFastRange == FALSE &&
                 !IsPowerOfTwo(RequestedNumberOfTableElements->QuadPart)) {
                 Result = PH_E_INVARIANT_CHECK_FAILED;
                 PH_ERROR(PerfectHashTableCreate_NumTableElemsNotPow2, Result);
@@ -950,11 +970,25 @@ Return Value:
     //
 
     if (!SawResizeThreshold) {
-        Context->ResizeTableThreshold = GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
+        if ((Table->TableCreateFlags.UseBipartiteGraph != FALSE ||
+             Table->TableCreateFlags.UseFastRange != FALSE) &&
+            !SawFixedAttempts &&
+            !SawMinAttempts &&
+            !SawMaxAttempts &&
+            Table->TableCreateFlags.FindBestGraph == FALSE) {
+            Context->ResizeTableThreshold =
+                BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD;
+        } else {
+            Context->ResizeTableThreshold = GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
+        }
     }
 
     if (!SawResizeLimit) {
-        Context->ResizeLimit = GRAPH_SOLVING_RESIZE_TABLE_LIMIT;
+        if (Table->TableCreateFlags.UseFastRange != FALSE) {
+            Context->ResizeLimit = FASTRANGE_SOLVING_RESIZE_TABLE_LIMIT;
+        } else {
+            Context->ResizeLimit = GRAPH_SOLVING_RESIZE_TABLE_LIMIT;
+        }
     } else if (SawInitialResizes) {
 
         //
@@ -1067,6 +1101,12 @@ Return Value:
 
     if (GraphImpl != 1 && GraphImpl != 2 && GraphImpl != 3) {
         Result = PH_E_INVALID_GRAPH_IMPL;
+        goto Error;
+    }
+    if ((Table->State.UsingBipartite != FALSE ||
+         Table->State.UsingFastRange != FALSE) &&
+        GraphImpl != 3) {
+        Result = PH_E_NOT_IMPLEMENTED;
         goto Error;
     }
     Table->GraphImpl = GraphImpl;

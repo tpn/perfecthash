@@ -246,3 +246,37 @@ def test_bulk_create_executes_c_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     assert recorded_kwargs == {
         "bulk_create_binary": Path("/tmp/PerfectHashBulkCreate"),
     }
+
+
+def test_create_and_bulk_create_emit_bipartite_and_fast_range_flags() -> None:
+    res_bipartite = runner.invoke(
+        app,
+        [
+            "create",
+            "keys/example.keys",
+            "out",
+            "--hash-function",
+            "MultiplyShiftR",
+            "--bipartite",
+            "--emit-c-argv",
+        ],
+    )
+    assert res_bipartite.exit_code == 0
+    assert "--UseBipartiteGraph" in res_bipartite.stdout
+
+    res_fast_range = runner.invoke(
+        app,
+        [
+            "bulk-create",
+            "keys",
+            "out",
+            "--hash-function",
+            "MultiplyShiftR",
+            "--bipartite",
+            "--fast-range",
+            "--emit-c-argv",
+        ],
+    )
+    assert res_fast_range.exit_code == 0
+    assert "--UseFastRange" in res_fast_range.stdout
+    assert "--UseBipartiteGraph" not in res_fast_range.stdout

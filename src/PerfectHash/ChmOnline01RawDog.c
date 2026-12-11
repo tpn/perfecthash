@@ -926,6 +926,25 @@ CompileChm01IndexJitRawDog(
         Assigned = (ULONGLONG)(ULONG_PTR)(PVOID)Table->TableData;
     }
 
+    if (Table->State.UsingBipartite != FALSE ||
+        Table->State.UsingFastRange != FALSE) {
+        RAWDOG_EMIT_SPEC Spec;
+
+        UNREFERENCED_PARAMETER(CompileFlags);
+        Result = RawDogBuildEmitSpecFromTable(Table, Assigned, &Spec);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Code = NULL;
+        Result = RawDogEmitScalarIndex32(&Spec, &Code);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Jit->Index32Function = Code;
+        Jit->Flags.Index32Compiled = TRUE;
+        return S_OK;
+    }
+
     SourceCode = NULL;
     CodeSize = 0;
 
@@ -3778,8 +3797,11 @@ CompileChm01VectorFallbackEmitRawDog(
     }
 
     // Preserve the explicit AVX1-only skip for Mulshrolate1RX..3RX x4 expected
-    // by --compare-isa, while enabling x4 on AVX2/Auto and 2x8/vprord on x16.
-    if (MaxIsa == PerfectHashJitMaxIsaAvx &&
+    // by --compare-isa on legacy non-bipartite CHM tables, while enabling the
+    // full emitter matrix for Bipartite and FastRange tables.
+    if (Table->State.UsingBipartite == FALSE &&
+        Table->State.UsingFastRange == FALSE &&
+        MaxIsa == PerfectHashJitMaxIsaAvx &&
         WantsIndex32x4 &&
         !WantsIndex32x8 &&
         !WantsIndex32x16 &&
@@ -3805,6 +3827,12 @@ CompileChm01VectorFallbackEmitRawDog(
              MaxIsa == PerfectHashJitMaxIsaAvx512) &&
             HasAvx512F) {
             Isa16 = PerfectHashJitMaxIsaAvx512;
+        } else if ((Table->State.UsingBipartite != FALSE ||
+                    Table->State.UsingFastRange != FALSE) &&
+                   (MaxIsa == PerfectHashJitMaxIsaAuto ||
+                    MaxIsa == PerfectHashJitMaxIsaAvx2) &&
+                   HasAvx2) {
+            Isa16 = PerfectHashJitMaxIsaAvx2;
         } else {
             return PH_E_NOT_IMPLEMENTED;
         }
@@ -3881,6 +3909,92 @@ CompileChm01VectorFallbackEmitRawDog(
         *UsedIsa = ChosenIsa;
     }
     return S_OK;
+#elif defined(PH_RAWDOG_ARM64)
+    HRESULT Result;
+    ULONGLONG AssignedBase = 0;
+    RAWDOG_EMIT_SPEC Spec;
+    PBYTE Code = NULL;
+    PERFECT_HASH_JIT_MAX_ISA_ID MaxIsa =
+        (PERFECT_HASH_JIT_MAX_ISA_ID)CompileFlags->JitMaxIsa;
+#if defined(PH_HAS_ARM64_NEON)
+    BOOLEAN HasNeon = (GraphHasNeon() != FALSE);
+#else
+    BOOLEAN HasNeon = FALSE;
+#endif
+
+    if (!HasNeon ||
+        (MaxIsa != PerfectHashJitMaxIsaAuto &&
+         MaxIsa != PerfectHashJitMaxIsaNeon &&
+         MaxIsa != PerfectHashJitMaxIsaSve &&
+         MaxIsa != PerfectHashJitMaxIsaSve2)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    Result = RawDogResolveAssignedBase(Table, Jit, &AssignedBase);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    Result = RawDogBuildEmitSpecFromTable(Table, AssignedBase, &Spec);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if (WantsIndex32x16) {
+        Code = NULL;
+        Result = RawDogEmitVectorFixedPtr(&Spec,
+                                          16u,
+                                          PerfectHashJitMaxIsaNeon,
+                                          &Code);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Jit->Index32x16PtrFunction = Code;
+        Jit->Flags.Index32x16PtrCompiled = TRUE;
+        Jit->Flags.Index32x16Compiled = TRUE;
+        Jit->Flags.Index32x16Vector = TRUE;
+    }
+
+    if (WantsIndex32x8) {
+        Code = NULL;
+        Result = RawDogEmitVectorFixedPtr(&Spec,
+                                          8u,
+                                          PerfectHashJitMaxIsaNeon,
+                                          &Code);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Jit->Index32x8PtrFunction = Code;
+        Jit->Flags.Index32x8PtrCompiled = TRUE;
+        Jit->Flags.Index32x8Compiled = TRUE;
+        Jit->Flags.Index32x8Vector = TRUE;
+    }
+
+    if (WantsIndex32x4) {
+        Code = NULL;
+        Result = RawDogEmitVectorFixedPtr(&Spec,
+                                          4u,
+                                          PerfectHashJitMaxIsaNeon,
+                                          &Code);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Jit->Index32x4PtrFunction = Code;
+        Jit->Flags.Index32x4PtrCompiled = TRUE;
+        Jit->Flags.Index32x4Compiled = TRUE;
+        Jit->Flags.Index32x4Vector = TRUE;
+    }
+
+    if (!Jit->Flags.Index32x4Compiled &&
+        !Jit->Flags.Index32x8Compiled &&
+        !Jit->Flags.Index32x16Compiled) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (ARGUMENT_PRESENT(UsedIsa)) {
+        *UsedIsa = PerfectHashJitMaxIsaNeon;
+    }
+    return S_OK;
 #else
     UNREFERENCED_PARAMETER(Table);
     UNREFERENCED_PARAMETER(Jit);
@@ -3911,12 +4025,12 @@ CompileChm01PointerBatchJitRawDog(
 
     Result = RawDogResolveAssignedBase(Table, Jit, &AssignedBase);
     if (FAILED(Result)) {
-        return S_OK;
+        return (Result == PH_E_NOT_IMPLEMENTED) ? S_OK : Result;
     }
 
     Result = RawDogBuildEmitSpecFromTable(Table, AssignedBase, &Spec);
     if (FAILED(Result)) {
-        return S_OK;
+        return (Result == PH_E_NOT_IMPLEMENTED) ? S_OK : Result;
     }
 
 #if defined(PH_RAWDOG_ARM64)
@@ -4163,14 +4277,8 @@ PerfectHashTableCompileJitRawDog(
     }
 
     if (WantsVector) {
-        Result = CompileChm01IndexVectorJitRawDog(Table,
-                                                  Jit,
-                                                  &CompileFlags,
-                                                  WantsIndex32x4,
-                                                  WantsIndex32x8,
-                                                  WantsIndex32x16,
-                                                  &UsedIsa);
-        if (Result == PH_E_NOT_IMPLEMENTED) {
+        if (Table->State.UsingBipartite != FALSE ||
+            Table->State.UsingFastRange != FALSE) {
             Result = CompileChm01VectorFallbackEmitRawDog(Table,
                                                           Jit,
                                                           &CompileFlags,
@@ -4178,6 +4286,23 @@ PerfectHashTableCompileJitRawDog(
                                                           WantsIndex32x8,
                                                           WantsIndex32x16,
                                                           &UsedIsa);
+        } else {
+            Result = CompileChm01IndexVectorJitRawDog(Table,
+                                                      Jit,
+                                                      &CompileFlags,
+                                                      WantsIndex32x4,
+                                                      WantsIndex32x8,
+                                                      WantsIndex32x16,
+                                                      &UsedIsa);
+            if (Result == PH_E_NOT_IMPLEMENTED) {
+                Result = CompileChm01VectorFallbackEmitRawDog(Table,
+                                                              Jit,
+                                                              &CompileFlags,
+                                                              WantsIndex32x4,
+                                                              WantsIndex32x8,
+                                                              WantsIndex32x16,
+                                                              &UsedIsa);
+            }
         }
         if (FAILED(Result)) {
             PerfectHashTableJitRundownRawDog(Table);

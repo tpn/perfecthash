@@ -116,7 +116,11 @@ PrepareCppSourceUnityFileChm01(
     TableInfoOnDisk = Table->TableInfoOnDisk;
     NumberOfSeeds = TableInfoOnDisk->NumberOfSeeds;
     TotalNumberOfElements = TableInfoOnDisk->NumberOfTableElements.QuadPart;
-    NumberOfElements = TotalNumberOfElements >> 1;
+    if (Table->State.UsingFastRange != FALSE) {
+        NumberOfElements = NumberOfKeys;
+    } else {
+        NumberOfElements = TotalNumberOfElements >> 1;
+    }
 
     Base = (PCHAR)File->BaseAddress;
     Output = Base;
@@ -642,9 +646,13 @@ SaveCppSourceUnityFileChm01(
                 INDENT();
             }
 
-            Value = *Source++;
-
-            OUTPUT_HEX(Value);
+            if (Table->State.UsingAssigned16 != FALSE) {
+                Value16 = (USHORT)*Source++;
+                OUTPUT_HEX(Value16);
+            } else {
+                Value = *Source++;
+                OUTPUT_HEX(Value);
+            }
 
             *Output++ = ',';
 

@@ -321,60 +321,83 @@ Return Value:
         //      masking.
         //
 
-        //
-        // Initialize number of edges to number of keys, then round up the
-        // edges to a power of 2.
-        //
+        if (Table->TableCreateFlags.UseFastRange != FALSE) {
+            Table->RequestedNumberOfTableElements.QuadPart =
+                PhChm01ComputeInitialFastRangeVertices(
+                    Table->Keys->NumberOfKeys.LowPart
+                );
 
-        NumberOfEdges.QuadPart = Table->Keys->NumberOfKeys.QuadPart;
-        ASSERT(NumberOfEdges.HighPart == 0);
+            for (InitialResizes = Context->InitialResizes;
+                 InitialResizes > 0;
+                 InitialResizes--) {
 
-        NumberOfEdges.QuadPart = (
-            Rtl->RoundUpPowerOfTwo32(
-                NumberOfEdges.LowPart
-            )
-        );
+                Table->RequestedNumberOfTableElements.QuadPart =
+                    PhChm01GrowFastRangeVertices(
+                        Table->RequestedNumberOfTableElements.QuadPart
+                    );
 
-        if (NumberOfEdges.QuadPart < 8) {
-            NumberOfEdges.QuadPart = 8;
-        }
+                if (Table->RequestedNumberOfTableElements.HighPart) {
+                    Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
+                    goto Error;
+                }
+            }
+        } else {
 
-        //
-        // Make sure we haven't overflowed.
-        //
+            //
+            // Initialize number of edges to number of keys, then round up the
+            // edges to a power of 2.
+            //
 
-        if (NumberOfEdges.HighPart) {
-            Result = PH_E_TOO_MANY_EDGES;
-            goto Error;
-        }
+            NumberOfEdges.QuadPart = Table->Keys->NumberOfKeys.QuadPart;
+            ASSERT(NumberOfEdges.HighPart == 0);
 
-        //
-        // For the number of vertices, round the number of edges up to the
-        // next power of 2.
-        //
+            NumberOfEdges.QuadPart = (
+                Rtl->RoundUpPowerOfTwo32(
+                    NumberOfEdges.LowPart
+                )
+            );
 
-        NumberOfVertices.QuadPart = (
-            Rtl->RoundUpNextPowerOfTwo32(NumberOfEdges.LowPart)
-        );
+            if (NumberOfEdges.QuadPart < 8) {
+                NumberOfEdges.QuadPart = 8;
+            }
 
-        Table->RequestedNumberOfTableElements.QuadPart = (
-            NumberOfVertices.QuadPart
-        );
+            //
+            // Make sure we haven't overflowed.
+            //
 
-        //
-        // Keep doubling the number of vertices for each requested resize,
-        // or until we exceed MAX_ULONG, whatever comes first.
-        //
-
-        for (InitialResizes = Context->InitialResizes;
-             InitialResizes > 0;
-             InitialResizes--) {
-
-            Table->RequestedNumberOfTableElements.QuadPart <<= 1ULL;
-
-            if (Table->RequestedNumberOfTableElements.HighPart) {
-                Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
+            if (NumberOfEdges.HighPart) {
+                Result = PH_E_TOO_MANY_EDGES;
                 goto Error;
+            }
+
+            //
+            // For the number of vertices, round the number of edges up to the
+            // next power of 2.
+            //
+
+            NumberOfVertices.QuadPart = (
+                Rtl->RoundUpNextPowerOfTwo32(NumberOfEdges.LowPart)
+            );
+
+            Table->RequestedNumberOfTableElements.QuadPart = (
+                NumberOfVertices.QuadPart
+            );
+
+            //
+            // Keep doubling the number of vertices for each requested resize,
+            // or until we exceed MAX_ULONG, whatever comes first.
+            //
+
+            for (InitialResizes = Context->InitialResizes;
+                 InitialResizes > 0;
+                 InitialResizes--) {
+
+                Table->RequestedNumberOfTableElements.QuadPart <<= 1ULL;
+
+                if (Table->RequestedNumberOfTableElements.HighPart) {
+                    Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
+                    goto Error;
+                }
             }
         }
 
@@ -892,14 +915,21 @@ RetryWithLargerTableSize:
         Context->HighestDeletedEdgesCount = 0;
 
         //
-        // Double the vertex count.  If we have overflowed max ULONG, abort.
+        // Grow the vertex count (smooth +25% growth in FastRange mode, 2x
+        // doubling in power-of-two mode).  If we have overflowed max ULONG,
+        // abort.
         //
 
-        Table->RequestedNumberOfTableElements.QuadPart = (
-            Info.Dimensions.NumberOfVertices
-        );
+        if (Table->TableCreateFlags.UseFastRange != FALSE) {
+            Table->RequestedNumberOfTableElements.QuadPart =
+                PhChm01GrowFastRangeVertices(Info.Dimensions.NumberOfVertices);
+        } else {
+            Table->RequestedNumberOfTableElements.QuadPart = (
+                Info.Dimensions.NumberOfVertices
+            );
 
-        Table->RequestedNumberOfTableElements.QuadPart <<= 1ULL;
+            Table->RequestedNumberOfTableElements.QuadPart <<= 1ULL;
+        }
 
         if (Table->RequestedNumberOfTableElements.HighPart) {
             Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
@@ -1294,9 +1324,22 @@ FinishedSolution:
             // Copy the table data over to the newly allocated buffer.
             //
 
-            CopyMemory(Table->TableDataBaseAddress,
-                       Graph->Assigned,
-                       SizeInBytes);
+            if (Table->State.UsingAssigned16 != FALSE &&
+                !IsUsingAssigned16(Graph)) {
+                ULONGLONG ElementIndex;
+                const ULONGLONG ElementCount =
+                    TableInfoOnDisk->NumberOfTableElements.QuadPart;
+                PUSHORT Dest16 = (PUSHORT)Table->TableDataBaseAddress;
+                for (ElementIndex = 0;
+                     ElementIndex < ElementCount;
+                     ElementIndex++) {
+                    Dest16[ElementIndex] = (USHORT)Graph->Assigned[ElementIndex];
+                }
+            } else {
+                CopyMemory(Table->TableDataBaseAddress,
+                           Graph->Assigned,
+                           SizeInBytes);
+            }
 
         }
 

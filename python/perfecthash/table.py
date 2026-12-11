@@ -43,6 +43,8 @@ class BuildTableOptions(BaseModel):
     backend: TableBackend = TableBackend.Auto
     preserve_order: bool = False
     keys_are_sorted: bool = False
+    bipartite: bool = False
+    fast_range: bool = False
     vector_width: int = 16
     key_size_bytes: Literal[4, 8] = 4
     library_path: Path | None = None
@@ -78,12 +80,21 @@ class _TableImpl(Protocol):
 
 
 class Table:
-    def __init__(self, impl: _TableImpl, *, backend: TableBackend) -> None:
+    def __init__(
+        self,
+        impl: _TableImpl,
+        *,
+        backend: TableBackend,
+        bipartite: bool = False,
+        fast_range: bool = False,
+    ) -> None:
         self._impl = impl
         self.backend = backend
         self.hash_function = impl.hash_function
         self.library_path = impl.library_path
         self.preserve_order = impl.preserve_order
+        self.bipartite = bipartite or fast_range
+        self.fast_range = fast_range
         self.vector_width = impl.effective_vector_width
 
     @property
@@ -124,6 +135,8 @@ def build_table(
     backend: TableBackend | str = TableBackend.Auto,
     preserve_order: bool = False,
     keys_are_sorted: bool = False,
+    bipartite: bool = False,
+    fast_range: bool = False,
     vector_width: int = 16,
     key_size_bytes: Literal[4, 8] = 4,
     library_path: str | Path | None = None,
@@ -147,6 +160,8 @@ def build_table(
         backend=normalized_backend,
         preserve_order=preserve_order,
         keys_are_sorted=keys_are_sorted,
+        bipartite=bipartite or fast_range,
+        fast_range=fast_range,
         vector_width=vector_width,
         key_size_bytes=key_size_bytes,
         library_path=normalized_library_path,
@@ -163,6 +178,8 @@ def build_table(
         vector_width=options.vector_width,
         preserve_order=options.preserve_order,
         keys_are_sorted=options.keys_are_sorted,
+        bipartite=options.bipartite,
+        fast_range=options.fast_range,
         key_size_bytes=options.key_size_bytes,
         library_path=options.library_path,
     )
@@ -172,4 +189,9 @@ def build_table(
         if options.backend == TableBackend.Auto
         else options.backend,
     )
-    return Table(impl, backend=resolved_backend)
+    return Table(
+        impl,
+        backend=resolved_backend,
+        bipartite=options.bipartite,
+        fast_range=options.fast_range,
+    )

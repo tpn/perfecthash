@@ -20,6 +20,8 @@ class CreateRequest(BaseModel):
     compile: bool = False
     disable_csv_output_file: bool = False
     do_not_try_use_hash16_impl: bool = False
+    use_bipartite_graph: bool = False
+    use_fast_range: bool = False
     graph_impl: PositiveInt | None = None
     max_solve_time_in_seconds: PositiveInt | None = None
 
@@ -40,5 +42,7 @@ class BulkCreateRequest(BaseModel):
     omit_csv_row_if_table_create_failed: bool = False
     omit_csv_row_if_table_create_succeeded: bool = False
     do_not_try_use_hash16_impl: bool = False
+    use_bipartite_graph: bool = False
+    use_fast_range: bool = False
     graph_impl: PositiveInt | None = None
     max_solve_time_in_seconds: PositiveInt | None = None
