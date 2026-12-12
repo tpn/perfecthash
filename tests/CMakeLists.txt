@@ -265,6 +265,16 @@ target_compile_definitions(perfecthash_subset_hits_test PRIVATE _PERFECT_HASH_IN
 target_include_directories(perfecthash_subset_hits_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
 add_test(NAME perfecthash_unit_tests.KeysSubsetCacheLineHits COMMAND perfecthash_subset_hits_test)
 
+add_executable(perfecthash_downsize64_test Downsize64Test.c)
+target_link_libraries(perfecthash_downsize64_test PRIVATE PerfectHashOnlineCoreStatic)
+target_compile_definitions(perfecthash_downsize64_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+if(PERFECTHASH_HAS_ARM64_SVE2_BITPERM)
+    target_compile_definitions(perfecthash_downsize64_test PRIVATE PH_HAS_ARM64_SVE2_BITPERM=1)
+endif()
+target_include_directories(perfecthash_downsize64_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+add_test(NAME perfecthash_unit_tests.Downsize64BitPermParity COMMAND perfecthash_downsize64_test)
+set_tests_properties(perfecthash_unit_tests.Downsize64BitPermParity PROPERTIES LABELS fast)
+
 add_executable(perfecthash_pilot_concurrency_test PilotMphfConcurrencyTest.c)
 target_link_libraries(perfecthash_pilot_concurrency_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_pilot_concurrency_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
@@ -563,6 +573,135 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -DTEST_BUILD_CONFIG=$<CONFIG>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
     )
+
+    set(_ph_test_target_arch "unknown")
+    if(PERFECTHASH_ARCH_X86_64)
+        set(_ph_test_target_arch "x86_64")
+    elseif(PERFECTHASH_ARCH_ARM64)
+        set(_ph_test_target_arch "arm64")
+    endif()
+    if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+        list(LENGTH CMAKE_OSX_ARCHITECTURES _ph_osx_arch_count)
+        if(_ph_osx_arch_count EQUAL 1)
+            if(CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
+                set(_ph_test_target_arch "x86_64")
+            elseif(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+                set(_ph_test_target_arch "arm64")
+            endif()
+        else()
+            set(_ph_test_target_arch "universal")
+        endif()
+        unset(_ph_osx_arch_count)
+    endif()
+    string(REPLACE ";" "|" _ph_test_osx_arch "${CMAKE_OSX_ARCHITECTURES}")
+    string(REPLACE ";" "|" _ph_test_emu "${CMAKE_CROSSCOMPILING_EMULATOR}")
+    set(_ph_test_tc_vars_file "${CMAKE_CURRENT_BINARY_DIR}/downsized64_toolchain_vars.cmake")
+    file(WRITE "${_ph_test_tc_vars_file}" "# Auto-generated toolchain and cross-target settings\n")
+    set(_ph_forward_nonempty_vars
+        CMAKE_C_COMPILER_ARG1
+        CMAKE_CXX_COMPILER_ARG1
+        CMAKE_C_COMPILER_TARGET
+        CMAKE_CXX_COMPILER_TARGET
+        CMAKE_C_COMPILER_LAUNCHER
+        CMAKE_CXX_COMPILER_LAUNCHER
+        CMAKE_SYSROOT
+        CMAKE_SYSROOT_COMPILE
+        CMAKE_SYSROOT_LINK
+        CMAKE_OSX_SYSROOT
+        CMAKE_OSX_DEPLOYMENT_TARGET
+        CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN
+        CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN
+    )
+    if(CMAKE_CROSSCOMPILING)
+        list(PREPEND _ph_forward_nonempty_vars CMAKE_SYSTEM_NAME CMAKE_SYSTEM_PROCESSOR)
+    endif()
+    list(REMOVE_DUPLICATES _ph_forward_nonempty_vars)
+    foreach(_ph_plat_var IN LISTS _ph_forward_nonempty_vars)
+        if(DEFINED ${_ph_plat_var} AND NOT "${${_ph_plat_var}}" STREQUAL "")
+            string(REPLACE "\\" "\\\\" _ph_plat_val "${${_ph_plat_var}}")
+            string(REPLACE "\"" "\\\"" _ph_plat_val "${_ph_plat_val}")
+            file(APPEND "${_ph_test_tc_vars_file}"
+                "set(${_ph_plat_var} \"${_ph_plat_val}\" CACHE STRING \"\" FORCE)\n"
+            )
+            unset(_ph_plat_val)
+        endif()
+    endforeach()
+    unset(_ph_forward_nonempty_vars)
+
+    set(_ph_forward_defined_vars
+        CMAKE_C_STANDARD_INCLUDE_DIRECTORIES
+        CMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES
+        CMAKE_C_FLAGS
+        CMAKE_CXX_FLAGS
+        CMAKE_EXE_LINKER_FLAGS
+        CMAKE_SHARED_LINKER_FLAGS
+        ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES}
+    )
+    set(_ph_forward_cfgs ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE} Debug Release RelWithDebInfo MinSizeRel)
+    list(REMOVE_DUPLICATES _ph_forward_cfgs)
+    foreach(_ph_fcfg IN LISTS _ph_forward_cfgs)
+        if(NOT "${_ph_fcfg}" STREQUAL "")
+            string(TOUPPER "${_ph_fcfg}" _ph_fcfg_upper)
+            list(APPEND _ph_forward_defined_vars
+                "CMAKE_C_FLAGS_${_ph_fcfg_upper}"
+                "CMAKE_CXX_FLAGS_${_ph_fcfg_upper}"
+                "CMAKE_EXE_LINKER_FLAGS_${_ph_fcfg_upper}"
+                "CMAKE_SHARED_LINKER_FLAGS_${_ph_fcfg_upper}"
+            )
+            unset(_ph_fcfg_upper)
+        endif()
+    endforeach()
+    unset(_ph_forward_cfgs)
+    list(REMOVE_DUPLICATES _ph_forward_defined_vars)
+    foreach(_ph_plat_var IN LISTS _ph_forward_defined_vars)
+        if(DEFINED ${_ph_plat_var})
+            string(REPLACE "\\" "\\\\" _ph_plat_val "${${_ph_plat_var}}")
+            string(REPLACE "\"" "\\\"" _ph_plat_val "${_ph_plat_val}")
+            file(APPEND "${_ph_test_tc_vars_file}"
+                "set(${_ph_plat_var} \"${_ph_plat_val}\" CACHE STRING \"\" FORCE)\n"
+            )
+            unset(_ph_plat_val)
+        endif()
+    endforeach()
+    unset(_ph_forward_defined_vars)
+
+    add_test(
+        NAME perfecthash.cli.codegen.downsized64
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-downsized64-1024
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_GENERATOR=${CMAKE_GENERATOR}
+            -DTEST_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}
+            -DTEST_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
+            -DTEST_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+            -DTEST_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+            -DTEST_TOOLCHAIN_VARS_FILE=${_ph_test_tc_vars_file}
+            -DTEST_C_COMPILER=${CMAKE_C_COMPILER}
+            -DTEST_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+            -DTEST_CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}
+            -DTEST_C_COMPILER_TARGET=${CMAKE_C_COMPILER_TARGET}
+            -DTEST_CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}
+            -DTEST_SYSROOT=${CMAKE_SYSROOT}
+            -DTEST_SYSROOT_COMPILE=${CMAKE_SYSROOT_COMPILE}
+            -DTEST_SYSROOT_LINK=${CMAKE_SYSROOT_LINK}
+            -DTEST_OSX_ARCHITECTURES=${_ph_test_osx_arch}
+            -DTEST_TARGET_ARCH=${_ph_test_target_arch}
+            -DTEST_TARGET_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}
+            -DTEST_CROSSCOMPILING=${CMAKE_CROSSCOMPILING}
+            -DTEST_CROSSCOMPILING_EMULATOR=${_ph_test_emu}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_downsized64_codegen_test.cmake
+    )
+    set_tests_properties(
+        perfecthash.cli.codegen.downsized64
+        PROPERTIES
+            SKIP_REGULAR_EXPRESSION "PH_CTEST_SKIPPED:"
+    )
+    unset(_ph_test_tc_vars_file)
+    unset(_ph_test_emu)
+    unset(_ph_test_osx_arch)
+    unset(_ph_test_target_arch)
 
     add_test(
         NAME perfecthash.fast.cli.create

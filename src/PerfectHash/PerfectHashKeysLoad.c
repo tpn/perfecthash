@@ -14,6 +14,7 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include "Downsize64.h"
 
 static
 int
@@ -1175,7 +1176,9 @@ Return Value:
     if (NumberOfClearBits >= 32 && !DisableImplicitKeyDownsizing(Keys)) {
 
         const ULONG DownsizedKeySizeInBytes = sizeof(ULONG);
-        ULONGLONG DownsizedKey;
+
+        C_ASSERT(sizeof(ULONGLONG) == sizeof(uint64_t));
+        C_ASSERT(sizeof(ULONG) == sizeof(uint32_t));
 
         //
         // Allocate a new array for the downsized keys.
@@ -1191,20 +1194,17 @@ Return Value:
         }
 
         //
-        // Loop through all of the keys again and downsize each one into its
-        // corresponding location in the newly-allocated array.
+        // Downsize all 64-bit keys into the newly-allocated 32-bit array using
+        // hardware parallel bit extraction (BMI2 PEXT or ARMv9 SVE2 BEXT) when
+        // available, falling back to portable scalar extraction otherwise.
         //
 
-        Values = KeyArray;
-
-        for (Index = 0; Index < NumberOfKeys; Index++) {
-            Key = *Values++;
-
-            DownsizedKey = ExtractBits64(Key, Bitmap);
-            ASSERT(Rtl->LeadingZeros64(DownsizedKey) >= 32);
-
-            DownsizedKeyArray[Index] = (ULONG)DownsizedKey;
-        }
+        ASSERT(Rtl->PopulationCount64(Bitmap) <= 32);
+        PhDownsizeKeys64To32(Rtl,
+                             KeyArray,
+                             (size_t)NumberOfKeys,
+                             (uint64_t)Bitmap,
+                             DownsizedKeyArray);
 
         //
         // Keys have been downsized successfully.  Update the key size, capture

@@ -133,6 +133,12 @@
     <ClCompile Include="GraphNeon.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Downsize64.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Downsize64Sve2.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="PerfectHashTableCompile.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -478,6 +484,9 @@
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Graph.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Downsize64.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PerfectHashFile.h">

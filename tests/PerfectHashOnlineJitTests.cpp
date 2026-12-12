@@ -2590,3 +2590,101 @@ TEST(PerfectHashOnlineJitTests,
     }
   }
 }
+
+TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
+  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_ctx), 0);
+  auto ctx =
+      std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+          raw_ctx, &PhOnlineJitClose);
+
+  // Construct 1,029 sparse 64-bit keys spanning bit 0 through bit 63 using
+  // 24 active bit positions (non-contiguous downsize bitmap <= 32 set bits).
+  constexpr uint32_t kActiveBits[24] = {
+      0,  2,  5,  8,  11, 14, 17, 20, 23, 26, 29, 32,
+      35, 38, 41, 44, 47, 50, 53, 56, 59, 61, 62, 63};
+  std::vector<uint64_t> keys(1029);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    const uint32_t pattern =
+        static_cast<uint32_t>(((i + 1u) * 0x9E3779B1u) & 0x00FFFFFFu);
+    uint64_t k = 0;
+    for (uint32_t b = 0; b < 24u; ++b) {
+      if ((pattern >> b) & 1u) {
+        k |= (1ULL << kActiveBits[b]);
+      }
+    }
+    keys[i] = k;
+  }
+  std::sort(keys.begin(), keys.end());
+  keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+  ASSERT_EQ(keys.size(), 1029u);
+
+  PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+  ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                ctx.get(),
+                PhOnlineJitHashMulshrolate3RX,
+                keys.data(),
+                keys.size(),
+                PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+                &raw_tbl),
+            0);
+  auto tbl =
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+          raw_tbl, &PhOnlineJitReleaseTable);
+
+  PH_ONLINE_JIT_TABLE_INFO tinfo = {};
+  ASSERT_GE(PhOnlineJitGetTableInfo(tbl.get(), &tinfo), 0);
+  EXPECT_NE(tinfo.DownsizeBitmap, 0ULL);
+
+  std::vector<uint32_t> ref_indices(keys.size(), UINT32_MAX);
+  std::vector<uint8_t> seen(keys.size(), 0);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    ASSERT_GE(PhOnlineJitIndex64(tbl.get(), keys[i], &ref_indices[i]), 0);
+    ASSERT_LT(ref_indices[i], keys.size());
+    EXPECT_EQ(seen[ref_indices[i]]++, 0u);
+  }
+
+  // Exercise uncompiled batch + prefetched batch across odd tail lengths.
+  const size_t batch_sizes[] = {0, 1, 2, 3, 5, 7, 8, 9, 15, 16, 17,
+                                63, 64, 65, 255, 256, 257, keys.size()};
+  for (size_t bs : batch_sizes) {
+    std::vector<uint32_t> out_batch(bs + 1, 0xDEADBEEFu);
+    std::vector<uint32_t> out_pref(bs + 1, 0xDEADBEEFu);
+    ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
+                                      bs ? out_batch.data() : nullptr),
+              0);
+    ASSERT_GE(PhOnlineJitIndex64BatchPrefetch(tbl.get(), keys.data(), bs,
+                                              bs ? out_pref.data() : nullptr),
+              0);
+    for (size_t i = 0; i < bs; ++i) {
+      EXPECT_EQ(out_batch[i], ref_indices[i]);
+      EXPECT_EQ(out_pref[i], ref_indices[i]);
+    }
+    EXPECT_EQ(out_batch[bs], 0xDEADBEEFu);
+    EXPECT_EQ(out_pref[bs], 0xDEADBEEFu);
+  }
+
+#if defined(PH_HAS_RAWDOG_JIT)
+  PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
+  uint32_t eff_width = 0;
+  ASSERT_GE(PhOnlineJitCompileTableEx(ctx.get(),
+                                      tbl.get(),
+                                      PhOnlineJitBackendRawDogJit,
+                                      16,
+                                      PhOnlineJitMaxIsaAuto,
+                                      0,
+                                      &eff_backend,
+                                      &eff_width),
+            0);
+  for (size_t bs : batch_sizes) {
+    std::vector<uint32_t> out_jit(bs + 1, 0xCAFEBABEu);
+    ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
+                                      bs ? out_jit.data() : nullptr),
+              0);
+    for (size_t i = 0; i < bs; ++i) {
+      EXPECT_EQ(out_jit[i], ref_indices[i]);
+    }
+    EXPECT_EQ(out_jit[bs], 0xCAFEBABEu);
+  }
+#endif
+}
