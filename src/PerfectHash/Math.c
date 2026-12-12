@@ -415,4 +415,123 @@ Return Value:
     return;
 }
 
+VOID
+ScoreNumberOfAssignedPerGpuSectorCounts(
+    _In_reads_(TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR) PULONG YCounts,
+    _In_ ULONG TotalNumberOfAssigned,
+    _Out_ PULONGLONG Score,
+    _Out_ PDOUBLE Rank
+    )
+/*++
+
+Routine Description:
+
+    Given an array of 9 GPU 32-byte sector occupancy counts (0..8 ULONG
+    elements per 32-byte sector), construct a quadratic occupancy score and
+    normalized rank in (0, 1].
+
+Arguments:
+
+    YCounts - Supplies the array of GPU sector occupancy counts.
+
+    TotalNumberOfAssigned - Supplies the total number of non-zero assigned
+        elements across the table.
+
+    Score - Supplies a pointer to a variable that receives the score.
+
+    Rank - Supplies a pointer to a variable that receives the rank.
+
+Return Value:
+
+    None.
+
+--*/
+{
+    BYTE Index;
+    ULONGLONG X;
+    ULONGLONG Y;
+    ULONGLONG Sum;
+    DOUBLE MaxScore;
+    CONST BYTE Total = TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR;
+    CONST SHORT XMultipliers[TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR] = {
+        0, 1, 4, 9, 16, 25, 36, 49, 64
+    };
+
+    Sum = 0;
+
+    for (Index = 1; Index < Total; Index++) {
+        X = (ULONGLONG)XMultipliers[Index];
+        Y = (ULONGLONG)YCounts[Index];
+
+        Sum += (Y * X);
+    }
+
+    MaxScore = ((DOUBLE)TotalNumberOfAssigned / 8.0) * (DOUBLE)64;
+
+    *Score = Sum;
+    *Rank = (MaxScore > 0.0) ? (Sum / MaxScore) : 0.0;
+
+    return;
+}
+
+VOID
+ScoreNumberOfAssigned16PerGpuSectorCounts(
+    _In_reads_(TOTAL_NUM_ASSIGNED16_PER_GPU_SECTOR) PULONG YCounts,
+    _In_ ULONG TotalNumberOfAssigned,
+    _Out_ PULONGLONG Score,
+    _Out_ PDOUBLE Rank
+    )
+/*++
+
+Routine Description:
+
+    Given an array of 17 GPU 32-byte sector occupancy counts (0..16 USHORT
+    elements per 32-byte sector), construct a quadratic occupancy score and
+    normalized rank in (0, 1].
+
+Arguments:
+
+    YCounts - Supplies the array of GPU sector occupancy counts.
+
+    TotalNumberOfAssigned - Supplies the total number of non-zero assigned
+        elements across the table.
+
+    Score - Supplies a pointer to a variable that receives the score.
+
+    Rank - Supplies a pointer to a variable that receives the rank.
+
+Return Value:
+
+    None.
+
+--*/
+{
+    BYTE Index;
+    ULONGLONG X;
+    ULONGLONG Y;
+    ULONGLONG Sum;
+    DOUBLE MaxScore;
+    CONST BYTE Total = TOTAL_NUM_ASSIGNED16_PER_GPU_SECTOR;
+    CONST SHORT XMultipliers[TOTAL_NUM_ASSIGNED16_PER_GPU_SECTOR] = {
+        0, 1, 4, 9, 16, 25, 36, 49, 64, 81,
+        100, 121, 144, 169, 196, 225, 256
+    };
+
+    Sum = 0;
+
+    for (Index = 1; Index < Total; Index++) {
+        X = (ULONGLONG)XMultipliers[Index];
+        Y = (ULONGLONG)YCounts[Index];
+
+        Sum += (Y * X);
+    }
+
+    MaxScore = ((DOUBLE)TotalNumberOfAssigned / 16.0) * (DOUBLE)256;
+
+    *Score = Sum;
+    *Rank = (MaxScore > 0.0) ? (Sum / MaxScore) : 0.0;
+
+    return;
+}
+
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

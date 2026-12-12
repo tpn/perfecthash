@@ -106,4 +106,20 @@ ScoreNumberOfAssigned16PerCacheLineCounts(
     _Out_ PDOUBLE Rank
     );
 
+VOID
+ScoreNumberOfAssignedPerGpuSectorCounts(
+    _In_reads_(TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR) PULONG YCounts,
+    _In_ ULONG TotalNumberOfAssigned,
+    _Out_ PULONGLONG Score,
+    _Out_ PDOUBLE Rank
+    );
+
+VOID
+ScoreNumberOfAssigned16PerGpuSectorCounts(
+    _In_reads_(TOTAL_NUM_ASSIGNED16_PER_GPU_SECTOR) PULONG YCounts,
+    _In_ ULONG TotalNumberOfAssigned,
+    _Out_ PULONGLONG Score,
+    _Out_ PDOUBLE Rank
+    );
+
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

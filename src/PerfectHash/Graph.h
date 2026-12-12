@@ -251,20 +251,40 @@ C_ASSERT((sizeof(ASSIGNED) >> 1) == ASSIGNED_SHIFT);
 #define CACHE_LINE_SIZE (1 << CACHE_LINE_SHIFT) // 64
 #endif
 
-#define NUM_ASSIGNED_PER_PAGE       (PAGE_SIZE       / sizeof(ASSIGNED))
-#define NUM_ASSIGNED_PER_LARGE_PAGE (LARGE_PAGE_SIZE / sizeof(ASSIGNED))
-#define NUM_ASSIGNED_PER_CACHE_LINE (CACHE_LINE_SIZE / sizeof(ASSIGNED))
-#define NUM_CACHE_LINES_PER_PAGE    (PAGE_SIZE / CACHE_LINE_SIZE)
+#ifndef GPU_SECTOR_SHIFT
+#define GPU_SECTOR_SHIFT 5
+#endif
+
+#ifndef GPU_SECTOR_SIZE
+#define GPU_SECTOR_SIZE (1 << GPU_SECTOR_SHIFT) // 32
+#endif
+
+#ifndef GPU_CACHE_LINE_SHIFT
+#define GPU_CACHE_LINE_SHIFT 7
+#endif
+
+#ifndef GPU_CACHE_LINE_SIZE
+#define GPU_CACHE_LINE_SIZE (1 << GPU_CACHE_LINE_SHIFT) // 128
+#endif
+
+#define NUM_ASSIGNED_PER_PAGE           (PAGE_SIZE           / sizeof(ASSIGNED))
+#define NUM_ASSIGNED_PER_LARGE_PAGE     (LARGE_PAGE_SIZE     / sizeof(ASSIGNED))
+#define NUM_ASSIGNED_PER_CACHE_LINE     (CACHE_LINE_SIZE     / sizeof(ASSIGNED))
+#define NUM_ASSIGNED_PER_GPU_SECTOR     (GPU_SECTOR_SIZE     / sizeof(ASSIGNED))
+#define NUM_ASSIGNED_PER_GPU_CACHE_LINE (GPU_CACHE_LINE_SIZE / sizeof(ASSIGNED))
+#define NUM_CACHE_LINES_PER_PAGE        (PAGE_SIZE / CACHE_LINE_SIZE)
 
 //
 // For the human readers that don't like doing C preprocessor mental math,
 // some C_ASSERTs to clarify the sizes above:
 //
 
-C_ASSERT(NUM_ASSIGNED_PER_PAGE       <= USHRT_MAX);
-C_ASSERT(NUM_ASSIGNED_PER_LARGE_PAGE <= ULONG_MAX);
-C_ASSERT(NUM_ASSIGNED_PER_CACHE_LINE <= UCHAR_MAX);
-C_ASSERT(NUM_CACHE_LINES_PER_PAGE    <= USHRT_MAX);
+C_ASSERT(NUM_ASSIGNED_PER_PAGE           <= USHRT_MAX);
+C_ASSERT(NUM_ASSIGNED_PER_LARGE_PAGE     <= ULONG_MAX);
+C_ASSERT(NUM_ASSIGNED_PER_CACHE_LINE     <= UCHAR_MAX);
+C_ASSERT(NUM_ASSIGNED_PER_GPU_SECTOR     <= UCHAR_MAX);
+C_ASSERT(NUM_ASSIGNED_PER_GPU_CACHE_LINE <= UCHAR_MAX);
+C_ASSERT(NUM_CACHE_LINES_PER_PAGE        <= USHRT_MAX);
 
 typedef ASSIGNED ASSIGNED_PAGE[NUM_ASSIGNED_PER_PAGE];
 typedef ASSIGNED_PAGE *PASSIGNED_PAGE;
@@ -292,6 +312,8 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
+    ULONG TotalNumberOfGpuSectors;
+    ULONG TotalNumberOfGpuCacheLines;
 
     union {
         ULONG NumberOfUsedPages;
@@ -336,6 +358,9 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
         PASSIGNED_CACHE_LINE_COUNT NumberOfAssignedPerCacheLine;
         PULONG SubsetHitsPerCacheLine;
     };
+
+    _Writable_elements_(TotalNumberOfGpuSectors)
+    PULONG SubsetHitsPerGpuSector;
 
     //
     // Histogram of cache line counts.  The +1 accounts for the fact that we
@@ -400,6 +425,43 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
     ULONGLONG Score;
     DOUBLE Rank;
 
+    //
+    // GPU 32-byte sector and 128-byte cache line coverage metrics.
+    //
+
+    union {
+        ULONG NumberOfUsedGpuSectors;
+        ULONG NumberOfGpuSectorsUsedByKeysSubset;
+    };
+
+    union {
+        ULONG NumberOfUsedGpuCacheLines;
+        ULONG NumberOfGpuCacheLinesUsedByKeysSubset;
+    };
+
+    ULONG NumberOfEmptyGpuSectors;
+    ULONG NumberOfEmptyGpuCacheLines;
+
+#define TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR (NUM_ASSIGNED_PER_GPU_SECTOR + 1)
+
+    ULONG NumberOfAssignedPerGpuSectorCounts[TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR];
+
+    union {
+        ULONG MaxAssignedPerGpuSectorCount;
+        ULONG MaxAssignedPerGpuSectorCountForKeysSubset;
+    };
+
+    union {
+        ULONG MaxAssignedPerGpuCacheLineCount;
+        ULONG MaxAssignedPerGpuCacheLineCountForKeysSubset;
+    };
+
+    ULONG NumberOfKeysWithVerticesMappingToSameGpuSector;
+    ULONG NumberOfKeysWithVerticesMappingToSameGpuCacheLine;
+
+    ULONGLONG GpuSectorScore;
+    DOUBLE GpuSectorRank;
+
 } ASSIGNED_MEMORY_COVERAGE;
 typedef ASSIGNED_MEMORY_COVERAGE *PASSIGNED_MEMORY_COVERAGE;
 typedef const ASSIGNED_MEMORY_COVERAGE *PCASSIGNED_MEMORY_COVERAGE;
@@ -420,6 +482,7 @@ CopyCoverage(
     Dest->NumberOfAssignedPerPage = NULL;
     Dest->NumberOfAssignedPerLargePage = NULL;
     Dest->NumberOfAssignedPerCacheLine = NULL;
+    Dest->SubsetHitsPerGpuSector = NULL;
 }
 
 //
@@ -555,18 +618,22 @@ typedef union _VERTEX163 {
 #define ASSIGNED16_SHIFT 1
 C_ASSERT((sizeof(ASSIGNED16) >> 1) == ASSIGNED16_SHIFT);
 
-#define NUM_ASSIGNED16_PER_PAGE       (PAGE_SIZE       / sizeof(ASSIGNED16))
-#define NUM_ASSIGNED16_PER_LARGE_PAGE (LARGE_PAGE_SIZE / sizeof(ASSIGNED16))
-#define NUM_ASSIGNED16_PER_CACHE_LINE (CACHE_LINE_SIZE / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_PAGE           (PAGE_SIZE           / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_LARGE_PAGE     (LARGE_PAGE_SIZE     / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_CACHE_LINE     (CACHE_LINE_SIZE     / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_GPU_SECTOR     (GPU_SECTOR_SIZE     / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_GPU_CACHE_LINE (GPU_CACHE_LINE_SIZE / sizeof(ASSIGNED16))
 
 //
 // For the human readers that don't like doing C preprocessor mental math,
 // some C_ASSERTs to clarify the sizes above:
 //
 
-C_ASSERT(NUM_ASSIGNED16_PER_PAGE       <= USHRT_MAX);
-C_ASSERT(NUM_ASSIGNED16_PER_LARGE_PAGE <= ULONG_MAX);
-C_ASSERT(NUM_ASSIGNED16_PER_CACHE_LINE <= UCHAR_MAX);
+C_ASSERT(NUM_ASSIGNED16_PER_PAGE           <= USHRT_MAX);
+C_ASSERT(NUM_ASSIGNED16_PER_LARGE_PAGE     <= ULONG_MAX);
+C_ASSERT(NUM_ASSIGNED16_PER_CACHE_LINE     <= UCHAR_MAX);
+C_ASSERT(NUM_ASSIGNED16_PER_GPU_SECTOR     <= UCHAR_MAX);
+C_ASSERT(NUM_ASSIGNED16_PER_GPU_CACHE_LINE <= UCHAR_MAX);
 
 typedef ASSIGNED16 ASSIGNED16_PAGE[NUM_ASSIGNED16_PER_PAGE];
 typedef ASSIGNED16_PAGE *PASSIGNED16_PAGE;
@@ -604,6 +671,8 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
+    ULONG TotalNumberOfGpuSectors;
+    ULONG TotalNumberOfGpuCacheLines;
 
     union {
         ULONG NumberOfUsedPages;
@@ -642,6 +711,9 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
 
     _Writable_elements_(TotalNumberOfCacheLines)
     PASSIGNED16_CACHE_LINE_COUNT NumberOfAssignedPerCacheLine;
+
+    _Writable_elements_(TotalNumberOfGpuSectors)
+    PULONG SubsetHitsPerGpuSector;
 
     //
     // Histogram of cache line counts.  The +1 accounts for the fact that we
@@ -710,6 +782,44 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
     ULONGLONG Score;
     DOUBLE Rank;
 
+    //
+    // GPU 32-byte sector and 128-byte cache line coverage metrics.
+    //
+
+    union {
+        ULONG NumberOfUsedGpuSectors;
+        ULONG NumberOfGpuSectorsUsedByKeysSubset;
+    };
+
+    union {
+        ULONG NumberOfUsedGpuCacheLines;
+        ULONG NumberOfGpuCacheLinesUsedByKeysSubset;
+    };
+
+    ULONG NumberOfEmptyGpuSectors;
+    ULONG NumberOfEmptyGpuCacheLines;
+
+#define TOTAL_NUM_ASSIGNED16_PER_GPU_SECTOR (NUM_ASSIGNED16_PER_GPU_SECTOR + 1)
+
+    ULONG NumberOfAssignedPerGpuSectorCounts[
+                                           TOTAL_NUM_ASSIGNED16_PER_GPU_SECTOR];
+
+    union {
+        ULONG MaxAssignedPerGpuSectorCount;
+        ULONG MaxAssignedPerGpuSectorCountForKeysSubset;
+    };
+
+    union {
+        ULONG MaxAssignedPerGpuCacheLineCount;
+        ULONG MaxAssignedPerGpuCacheLineCountForKeysSubset;
+    };
+
+    ULONG NumberOfKeysWithVerticesMappingToSameGpuSector;
+    ULONG NumberOfKeysWithVerticesMappingToSameGpuCacheLine;
+
+    ULONGLONG GpuSectorScore;
+    DOUBLE GpuSectorRank;
+
 } ASSIGNED16_MEMORY_COVERAGE;
 typedef ASSIGNED16_MEMORY_COVERAGE *PASSIGNED16_MEMORY_COVERAGE;
 typedef const ASSIGNED16_MEMORY_COVERAGE *PCASSIGNED16_MEMORY_COVERAGE;
@@ -722,10 +832,40 @@ typedef const ASSIGNED16_MEMORY_COVERAGE *PCASSIGNED16_MEMORY_COVERAGE;
 //                                              1,
 //                                              sizeof(*Table->Coverage16));
 //
+// Additionally, both structs share an enclosing union on GRAPH; verify that all
+// total-count and dynamic-buffer pointer fields share identical byte offsets so
+// resize, device reset, and rundown paths operate safely across either variant.
 //
 
 C_ASSERT(sizeof(ASSIGNED16_MEMORY_COVERAGE) >=
          sizeof(ASSIGNED_MEMORY_COVERAGE));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, TotalNumberOfPages) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, TotalNumberOfPages));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, TotalNumberOfLargePages) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, TotalNumberOfLargePages));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, TotalNumberOfCacheLines) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, TotalNumberOfCacheLines));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, TotalNumberOfGpuSectors) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, TotalNumberOfGpuSectors));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, TotalNumberOfGpuCacheLines) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, TotalNumberOfGpuCacheLines));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, NumberOfAssignedPerPage) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, NumberOfAssignedPerPage));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, NumberOfAssignedPerLargePage) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, NumberOfAssignedPerLargePage));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, NumberOfAssignedPerCacheLine) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, NumberOfAssignedPerCacheLine));
+
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, SubsetHitsPerGpuSector) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, SubsetHitsPerGpuSector));
 
 FORCEINLINE
 VOID
@@ -743,6 +883,7 @@ CopyCoverage16(
     Dest->NumberOfAssignedPerPage = NULL;
     Dest->NumberOfAssignedPerLargePage = NULL;
     Dest->NumberOfAssignedPerCacheLine = NULL;
+    Dest->SubsetHitsPerGpuSector = NULL;
 }
 
 //
@@ -1113,13 +1254,15 @@ typedef struct _GRAPH_INFO {
     ULONG VertexMask;
 
     //
-    // Number of pages, large pages and cache lines covered by the assigned
-    // array.
+    // Number of pages, large pages, cache lines, GPU 32-byte sectors, and
+    // GPU 128-byte cache lines covered by the assigned array.
     //
 
     ULONG AssignedArrayNumberOfPages;
     ULONG AssignedArrayNumberOfLargePages;
     ULONG AssignedArrayNumberOfCacheLines;
+    ULONG AssignedArrayNumberOfGpuSectors;
+    ULONG AssignedArrayNumberOfGpuCacheLines;
 
     //
     // Graph dimensions.  This information is duplicated in the graph due to
@@ -1191,6 +1334,7 @@ typedef struct _GRAPH_INFO {
     ULONGLONG NumberOfAssignedPerCacheLineSizeInBytes;
     ULONGLONG NumberOfAssignedPerPageSizeInBytes;
     ULONGLONG NumberOfAssignedPerLargePageSizeInBytes;
+    ULONGLONG SubsetHitsPerGpuSectorSizeInBytes;
 
     //
     // The allocation size of all the arrays, bitmap buffers, and memory
@@ -2242,6 +2386,10 @@ extern GRAPH_IS_ACYCLIC GraphIsAcyclic16;
 extern GRAPH_ASSIGN GraphAssign;
 extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
     GraphCalculateAssignedMemoryCoverage;
+extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
+    GraphCalculateAssignedMemoryCoverage_AVX2;
+extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
+    GraphCalculateAssigned16MemoryCoverage;
 extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE_FOR_KEYS_SUBSET
     GraphCalculateAssignedMemoryCoverageForKeysSubset;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved;

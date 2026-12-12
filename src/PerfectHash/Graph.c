@@ -2339,12 +2339,17 @@ Return Value:
 --*/
 {
     BYTE Count;
+    BYTE FirstCount;
+    BYTE SecondCount;
+    BYTE GpuCacheLineCount;
     USHORT PageCount;
     ULONG LargePageCount;
     ULONG PageIndex;
     ULONG CacheLineIndex;
     ULONG LargePageIndex;
     ULONG NumberOfCacheLines;
+    ULONG NumberOfGpuSectors;
+    ULONG SecondGpuSectorIndex;
     ULONG TotalBytesProcessed;
     ULONG PageSizeBytesProcessed;
     ULONG LargePageSizeBytesProcessed;
@@ -2361,10 +2366,14 @@ Return Value:
     Coverage = &Graph->AssignedMemoryCoverage;
     Coverage->Attempt = Graph->Attempt;
     NumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+    NumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors
+                             ? Coverage->TotalNumberOfGpuSectors
+                             : (NumberOfCacheLines << 1);
     AssignedCacheLine = (PASSIGNED_CACHE_LINE)Graph->Assigned;
 
     PageIndex = 0;
     LargePageIndex = 0;
+    GpuCacheLineCount = 0;
     TotalBytesProcessed = 0;
     PageSizeBytesProcessed = 0;
     LargePageSizeBytesProcessed = 0;
@@ -2379,7 +2388,8 @@ Return Value:
          CacheLineIndex < NumberOfCacheLines;
          CacheLineIndex++) {
 
-        Count = 0;
+        FirstCount = 0;
+        SecondCount = 0;
         IsLastCacheLine = (CacheLineIndex == NumberOfCacheLines - 1);
 
         //
@@ -2389,19 +2399,66 @@ Return Value:
         Assigned = (PASSIGNED)(AssignedCacheLine[CacheLineIndex]);
 
         //
-        // For each cache line, enumerate over each individual element, and,
-        // if it is not NULL, increment the local count and total count.
+        // For each 64-byte cache line, count the two 32-byte GPU sectors.
         //
 
-        for (Index = 0; Index < NUM_ASSIGNED_PER_CACHE_LINE; Index++) {
+        for (Index = 0; Index < NUM_ASSIGNED_PER_GPU_SECTOR; Index++) {
             if (*Assigned++) {
-                Count++;
-                Coverage->TotalNumberOfAssigned++;
+                FirstCount++;
             }
         }
 
-        ASSERT(Count >= 0 && Count <= 16);
+        for (Index = 0; Index < NUM_ASSIGNED_PER_GPU_SECTOR; Index++) {
+            if (*Assigned++) {
+                SecondCount++;
+            }
+        }
+
+        Count = (BYTE)(FirstCount + SecondCount);
+        Coverage->TotalNumberOfAssigned += Count;
+
+        ASSERT(FirstCount <= NUM_ASSIGNED_PER_GPU_SECTOR);
+        ASSERT(SecondCount <= NUM_ASSIGNED_PER_GPU_SECTOR);
+        ASSERT(Count <= NUM_ASSIGNED_PER_CACHE_LINE);
         Coverage->NumberOfAssignedPerCacheLineCounts[Count]++;
+
+        Coverage->NumberOfAssignedPerGpuSectorCounts[FirstCount]++;
+        if (!FirstCount) {
+            Coverage->NumberOfEmptyGpuSectors++;
+        } else {
+            Coverage->NumberOfUsedGpuSectors++;
+            if (Coverage->MaxAssignedPerGpuSectorCount < FirstCount) {
+                Coverage->MaxAssignedPerGpuSectorCount = FirstCount;
+            }
+        }
+
+        SecondGpuSectorIndex = (CacheLineIndex << 1) + 1;
+        if (SecondGpuSectorIndex < NumberOfGpuSectors) {
+            Coverage->NumberOfAssignedPerGpuSectorCounts[SecondCount]++;
+            if (!SecondCount) {
+                Coverage->NumberOfEmptyGpuSectors++;
+            } else {
+                Coverage->NumberOfUsedGpuSectors++;
+                if (Coverage->MaxAssignedPerGpuSectorCount < SecondCount) {
+                    Coverage->MaxAssignedPerGpuSectorCount = SecondCount;
+                }
+            }
+        }
+
+        GpuCacheLineCount = (BYTE)(GpuCacheLineCount + Count);
+        if (((CacheLineIndex & 1) != 0) || IsLastCacheLine) {
+            if (!GpuCacheLineCount) {
+                Coverage->NumberOfEmptyGpuCacheLines++;
+            } else {
+                Coverage->NumberOfUsedGpuCacheLines++;
+                if (Coverage->MaxAssignedPerGpuCacheLineCount <
+                    GpuCacheLineCount) {
+                    Coverage->MaxAssignedPerGpuCacheLineCount =
+                        GpuCacheLineCount;
+                }
+            }
+            GpuCacheLineCount = 0;
+        }
 
         //
         // Increment the empty or used counters depending on whether or not
@@ -2503,6 +2560,13 @@ Return Value:
         Coverage->TotalNumberOfAssigned,
         &Coverage->Score,
         &Coverage->Rank
+    );
+
+    ScoreNumberOfAssignedPerGpuSectorCounts(
+        (PULONG)&Coverage->NumberOfAssignedPerGpuSectorCounts,
+        Coverage->TotalNumberOfAssigned,
+        &Coverage->GpuSectorScore,
+        &Coverage->GpuSectorRank
     );
 
     //
@@ -2665,12 +2729,15 @@ Return Value:
     BYTE Count;
     BYTE FirstCount;
     BYTE SecondCount;
+    BYTE GpuCacheLineCount;
     USHORT PageCount;
     ULONG LargePageCount;
     ULONG PageIndex;
     ULONG CacheLineIndex;
     ULONG LargePageIndex;
     ULONG NumberOfCacheLines;
+    ULONG NumberOfGpuSectors;
+    ULONG SecondGpuSectorIndex;
     ULONG TotalBytesProcessed;
     ULONG PageSizeBytesProcessed;
     ULONG LargePageSizeBytesProcessed;
@@ -2691,10 +2758,14 @@ Return Value:
     Coverage = &Graph->AssignedMemoryCoverage;
     Coverage->Attempt = Graph->Attempt;
     NumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+    NumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors
+                             ? Coverage->TotalNumberOfGpuSectors
+                             : (NumberOfCacheLines << 1);
     AssignedCacheLine = (PASSIGNED_CACHE_LINE)Graph->Assigned;
 
     PageIndex = 0;
     LargePageIndex = 0;
+    GpuCacheLineCount = 0;
     TotalBytesProcessed = 0;
     PageSizeBytesProcessed = 0;
     LargePageSizeBytesProcessed = 0;
@@ -2754,6 +2825,44 @@ Return Value:
 
         ASSERT(Count >= 0 && Count <= 16);
         Coverage->NumberOfAssignedPerCacheLineCounts[Count]++;
+
+        Coverage->NumberOfAssignedPerGpuSectorCounts[FirstCount]++;
+        if (!FirstCount) {
+            Coverage->NumberOfEmptyGpuSectors++;
+        } else {
+            Coverage->NumberOfUsedGpuSectors++;
+            if (Coverage->MaxAssignedPerGpuSectorCount < FirstCount) {
+                Coverage->MaxAssignedPerGpuSectorCount = FirstCount;
+            }
+        }
+
+        SecondGpuSectorIndex = (CacheLineIndex << 1) + 1;
+        if (SecondGpuSectorIndex < NumberOfGpuSectors) {
+            Coverage->NumberOfAssignedPerGpuSectorCounts[SecondCount]++;
+            if (!SecondCount) {
+                Coverage->NumberOfEmptyGpuSectors++;
+            } else {
+                Coverage->NumberOfUsedGpuSectors++;
+                if (Coverage->MaxAssignedPerGpuSectorCount < SecondCount) {
+                    Coverage->MaxAssignedPerGpuSectorCount = SecondCount;
+                }
+            }
+        }
+
+        GpuCacheLineCount = (BYTE)(GpuCacheLineCount + Count);
+        if (((CacheLineIndex & 1) != 0) || IsLastCacheLine) {
+            if (!GpuCacheLineCount) {
+                Coverage->NumberOfEmptyGpuCacheLines++;
+            } else {
+                Coverage->NumberOfUsedGpuCacheLines++;
+                if (Coverage->MaxAssignedPerGpuCacheLineCount <
+                    GpuCacheLineCount) {
+                    Coverage->MaxAssignedPerGpuCacheLineCount =
+                        GpuCacheLineCount;
+                }
+            }
+            GpuCacheLineCount = 0;
+        }
 
         //
         // Advance the cache line pointer.
@@ -2863,6 +2972,13 @@ Return Value:
         &Coverage->Rank
     );
 
+    ScoreNumberOfAssignedPerGpuSectorCounts(
+        (PULONG)&Coverage->NumberOfAssignedPerGpuSectorCounts,
+        Coverage->TotalNumberOfAssigned,
+        &Coverage->GpuSectorScore,
+        &Coverage->GpuSectorRank
+    );
+
     //
     // Everything has been completed; verify invariants, then return.
     //
@@ -2918,6 +3034,8 @@ Return Value:
     KEY Key;
     ULONG Index;
     ULONG Count;
+    ULONG GpuLineHits;
+    ULONG EffectiveGpuSectors;
     PULONG Value;
     VERTEX Vertex1;
     VERTEX Vertex2;
@@ -2929,6 +3047,10 @@ Return Value:
     ULONG LargePageIndex2;
     ULONG CacheLineIndex1;
     ULONG CacheLineIndex2;
+    ULONG GpuSectorIndex1;
+    ULONG GpuSectorIndex2;
+    ULONG GpuCacheLineIndex1;
+    ULONG GpuCacheLineIndex2;
     PKEYS_SUBSET Subset;
     ULARGE_INTEGER Hash;
     HRESULT Result = S_OK;
@@ -2938,6 +3060,7 @@ Return Value:
     PULONG PageCount;
     PASSIGNED_LARGE_PAGE_COUNT LargePageCount;
     PULONG CacheLineCount;
+    PULONG GpuSectorCount;
 
     ASSERT(!IsUsingAssigned16(Graph));
 
@@ -3003,10 +3126,15 @@ Return Value:
         PageIndex1 = (ULONG)(Offset1 >> PAGE_SHIFT);
         LargePageIndex1 = (ULONG)(Offset1 >> LARGE_PAGE_SHIFT);
         CacheLineIndex1 = (ULONG)(Offset1 >> CACHE_LINE_SHIFT);
+        GpuSectorIndex1 = (ULONG)(Offset1 >> GPU_SECTOR_SHIFT);
+        GpuCacheLineIndex1 = (ULONG)(Offset1 >> GPU_CACHE_LINE_SHIFT);
 
         Coverage->SubsetHitsPerPage[PageIndex1]++;
         Coverage->NumberOfAssignedPerLargePage[LargePageIndex1]++;
         Coverage->SubsetHitsPerCacheLine[CacheLineIndex1]++;
+        if (Coverage->SubsetHitsPerGpuSector != NULL) {
+            Coverage->SubsetHitsPerGpuSector[GpuSectorIndex1]++;
+        }
 
         //
         // Process the second vertex.
@@ -3017,22 +3145,34 @@ Return Value:
         PageIndex2 = (ULONG)(Offset2 >> PAGE_SHIFT);
         LargePageIndex2 = (ULONG)(Offset2 >> LARGE_PAGE_SHIFT);
         CacheLineIndex2 = (ULONG)(Offset2 >> CACHE_LINE_SHIFT);
+        GpuSectorIndex2 = (ULONG)(Offset2 >> GPU_SECTOR_SHIFT);
+        GpuCacheLineIndex2 = (ULONG)(Offset2 >> GPU_CACHE_LINE_SHIFT);
 
         Coverage->SubsetHitsPerPage[PageIndex2]++;
         Coverage->NumberOfAssignedPerLargePage[LargePageIndex2]++;
         Coverage->SubsetHitsPerCacheLine[CacheLineIndex2]++;
+        if (Coverage->SubsetHitsPerGpuSector != NULL) {
+            Coverage->SubsetHitsPerGpuSector[GpuSectorIndex2]++;
+        }
 
         //
-        // Increment relevant counters if the same large page, page or cache
-        // line is shared between the vertices.
+        // Increment relevant counters if the same large page, page, cache line,
+        // GPU 128-byte cache line, or GPU 32-byte sector is shared between the
+        // vertices.
         //
 
         if (LargePageIndex1 == LargePageIndex2) {
             Coverage->NumberOfKeysWithVerticesMappingToSameLargePage++;
             if (PageIndex1 == PageIndex2) {
                 Coverage->NumberOfKeysWithVerticesMappingToSamePage++;
-                if (CacheLineIndex1 == CacheLineIndex2) {
-                    Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine++;
+                if (GpuCacheLineIndex1 == GpuCacheLineIndex2) {
+                    Coverage->NumberOfKeysWithVerticesMappingToSameGpuCacheLine++;
+                    if (CacheLineIndex1 == CacheLineIndex2) {
+                        Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine++;
+                        if (GpuSectorIndex1 == GpuSectorIndex2) {
+                            Coverage->NumberOfKeysWithVerticesMappingToSameGpuSector++;
+                        }
+                    }
                 }
             }
         }
@@ -3071,6 +3211,39 @@ Return Value:
         // distinct assigned values. Repeated subset visits can exceed it.
         if (Count < ARRAYSIZE(Coverage->NumberOfAssignedPerCacheLineCounts)) {
             Coverage->NumberOfAssignedPerCacheLineCounts[Count]++;
+        }
+    }
+
+    for (Index = 0; Index < Coverage->TotalNumberOfCacheLines; Index += 2) {
+        GpuLineHits = Coverage->SubsetHitsPerCacheLine[Index];
+        if ((Index + 1) < Coverage->TotalNumberOfCacheLines) {
+            GpuLineHits += Coverage->SubsetHitsPerCacheLine[Index + 1];
+        }
+        if (GpuLineHits > 0) {
+            Coverage->NumberOfUsedGpuCacheLines++;
+            if (Coverage->MaxAssignedPerGpuCacheLineCount < GpuLineHits) {
+                Coverage->MaxAssignedPerGpuCacheLineCount = GpuLineHits;
+            }
+        }
+    }
+
+    if (Coverage->SubsetHitsPerGpuSector != NULL) {
+        EffectiveGpuSectors = Coverage->TotalNumberOfGpuSectors
+                                  ? Coverage->TotalNumberOfGpuSectors
+                                  : (Coverage->TotalNumberOfCacheLines << 1);
+        GpuSectorCount = Coverage->SubsetHitsPerGpuSector;
+        for (Index = 0; Index < EffectiveGpuSectors; Index++) {
+            Count = *GpuSectorCount++;
+            if (Count > 0) {
+                Coverage->NumberOfUsedGpuSectors++;
+                if (Coverage->MaxAssignedPerGpuSectorCount < Count) {
+                    Coverage->MaxAssignedPerGpuSectorCount = Count;
+                }
+            }
+            if (Count <
+                ARRAYSIZE(Coverage->NumberOfAssignedPerGpuSectorCounts)) {
+                Coverage->NumberOfAssignedPerGpuSectorCounts[Count]++;
+            }
         }
     }
 
@@ -3140,6 +3313,19 @@ VerifyMemoryCoverageInvariants(
         PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
     }
 
+    if (Coverage->TotalNumberOfGpuSectors > 0 &&
+        Coverage->NumberOfUsedGpuSectors + Coverage->NumberOfEmptyGpuSectors !=
+            Coverage->TotalNumberOfGpuSectors) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    if (Coverage->TotalNumberOfGpuCacheLines > 0 &&
+        Coverage->NumberOfUsedGpuCacheLines +
+                Coverage->NumberOfEmptyGpuCacheLines !=
+            Coverage->TotalNumberOfGpuCacheLines) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
     //
     // Invariant check: the last used element should be greater than or equal
     // to the first used element.
@@ -3193,6 +3379,19 @@ VerifyMemoryCoverage16Invariants(
 
     if (Coverage->NumberOfUsedCacheLines + Coverage->NumberOfEmptyCacheLines !=
         Coverage->TotalNumberOfCacheLines) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    if (Coverage->TotalNumberOfGpuSectors > 0 &&
+        Coverage->NumberOfUsedGpuSectors + Coverage->NumberOfEmptyGpuSectors !=
+            Coverage->TotalNumberOfGpuSectors) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    if (Coverage->TotalNumberOfGpuCacheLines > 0 &&
+        Coverage->NumberOfUsedGpuCacheLines +
+                Coverage->NumberOfEmptyGpuCacheLines !=
+            Coverage->TotalNumberOfGpuCacheLines) {
         PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
     }
 
@@ -3756,9 +3955,29 @@ End:
                 CoverageLimit = Coverage->TotalNumberOfCacheLines;
                 break;
 
+            case BestCoverageTypeHighestNumberOfEmptyGpuSectorsId:
+                HasLimit = TRUE;
+                CoverageLimit = Coverage->TotalNumberOfGpuSectors;
+                break;
+
+            case BestCoverageTypeHighestNumberOfEmptyGpuCacheLinesId:
+                HasLimit = TRUE;
+                CoverageLimit = Coverage->TotalNumberOfGpuCacheLines;
+                break;
+
             case BestCoverageTypeHighestMaxAssignedPerCacheLineCountId:
                 HasLimit = TRUE;
                 CoverageLimit = 16;
+                break;
+
+            case BestCoverageTypeHighestMaxAssignedPerGpuSectorCountId:
+                HasLimit = TRUE;
+                CoverageLimit = 8;
+                break;
+
+            case BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountId:
+                HasLimit = TRUE;
+                CoverageLimit = 32;
                 break;
 
             default:
@@ -4878,6 +5097,12 @@ SkipGraphVtblHackery:
         Coverage->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
 
+        Coverage->TotalNumberOfGpuSectors =
+            Info->AssignedArrayNumberOfGpuSectors;
+
+        Coverage->TotalNumberOfGpuCacheLines =
+            Info->AssignedArrayNumberOfGpuCacheLines;
+
         ALLOC_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerPage, PAGE);
         ALLOC_ASSIGNED_ARRAY(Coverage,
                              NumberOfAssignedPerCacheLine,
@@ -4885,6 +5110,31 @@ SkipGraphVtblHackery:
 
         ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Coverage,
                                         NumberOfAssignedPerLargePage);
+
+        if (Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+            if (!Coverage->SubsetHitsPerGpuSector) {
+                Coverage->SubsetHitsPerGpuSector = (PULONG)(
+                    Allocator->Vtbl->AlignedMalloc(
+                        Allocator,
+                        (ULONG_PTR)Info->SubsetHitsPerGpuSectorSizeInBytes,
+                        YMMWORD_ALIGNMENT
+                    )
+                );
+            } else {
+                Coverage->SubsetHitsPerGpuSector = (PULONG)(
+                    Allocator->Vtbl->AlignedReAlloc(
+                        Allocator,
+                        Coverage->SubsetHitsPerGpuSector,
+                        (ULONG_PTR)Info->SubsetHitsPerGpuSectorSizeInBytes,
+                        YMMWORD_ALIGNMENT
+                    )
+                );
+            }
+            if (!Coverage->SubsetHitsPerGpuSector) {
+                Result = E_OUTOFMEMORY;
+                goto Error;
+            }
+        }
     } else {
 
         Coverage16 = &Graph->Assigned16MemoryCoverage;
@@ -4897,6 +5147,12 @@ SkipGraphVtblHackery:
 
         Coverage16->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
+
+        Coverage16->TotalNumberOfGpuSectors =
+            Info->AssignedArrayNumberOfGpuSectors;
+
+        Coverage16->TotalNumberOfGpuCacheLines =
+            Info->AssignedArrayNumberOfGpuCacheLines;
 
         ALLOC_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerPage, PAGE);
 
@@ -4979,6 +5235,8 @@ Return Value:
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
+    ULONG TotalNumberOfGpuSectors;
+    ULONG TotalNumberOfGpuCacheLines;
     PPERFECT_HASH_CONTEXT Context;
     SIZE_T VertexPairsSizeInBytes;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
@@ -4987,6 +5245,7 @@ Return Value:
     PASSIGNED_PAGE_COUNT NumberOfAssignedPerPage;
     PASSIGNED_LARGE_PAGE_COUNT NumberOfAssignedPerLargePage;
     PASSIGNED_CACHE_LINE_COUNT NumberOfAssignedPerCacheLine;
+    PULONG SubsetHitsPerGpuSector;
 
     //
     // Initialize aliases.
@@ -5243,10 +5502,13 @@ Return Value:
         TotalNumberOfPages = Coverage->TotalNumberOfPages;
         TotalNumberOfLargePages = Coverage->TotalNumberOfLargePages;
         TotalNumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+        TotalNumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors;
+        TotalNumberOfGpuCacheLines = Coverage->TotalNumberOfGpuCacheLines;
 
         NumberOfAssignedPerPage = Coverage->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage->NumberOfAssignedPerCacheLine;
+        SubsetHitsPerGpuSector = Coverage->SubsetHitsPerGpuSector;
 
         ZeroStructPointer(Coverage);
 
@@ -5257,10 +5519,13 @@ Return Value:
         Coverage->TotalNumberOfPages = TotalNumberOfPages;
         Coverage->TotalNumberOfLargePages = TotalNumberOfLargePages;
         Coverage->TotalNumberOfCacheLines = TotalNumberOfCacheLines;
+        Coverage->TotalNumberOfGpuSectors = TotalNumberOfGpuSectors;
+        Coverage->TotalNumberOfGpuCacheLines = TotalNumberOfGpuCacheLines;
 
         Coverage->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
         Coverage->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+        Coverage->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
 #define ZERO_ASSIGNED_ARRAY(Name) \
         ZeroMemory(Coverage->Name, Info->Name##SizeInBytes)
@@ -5268,6 +5533,10 @@ Return Value:
         ZERO_ASSIGNED_ARRAY(NumberOfAssignedPerPage);
         ZERO_ASSIGNED_ARRAY(NumberOfAssignedPerLargePage);
         ZERO_ASSIGNED_ARRAY(NumberOfAssignedPerCacheLine);
+        if (Coverage->SubsetHitsPerGpuSector != NULL &&
+            Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+            ZERO_ASSIGNED_ARRAY(SubsetHitsPerGpuSector);
+        }
 
     } else {
 
@@ -5280,10 +5549,13 @@ Return Value:
         TotalNumberOfPages = Coverage16->TotalNumberOfPages;
         TotalNumberOfLargePages = Coverage16->TotalNumberOfLargePages;
         TotalNumberOfCacheLines = Coverage16->TotalNumberOfCacheLines;
+        TotalNumberOfGpuSectors = Coverage16->TotalNumberOfGpuSectors;
+        TotalNumberOfGpuCacheLines = Coverage16->TotalNumberOfGpuCacheLines;
 
         NumberOfAssignedPerPage = Coverage16->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage16->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage16->NumberOfAssignedPerCacheLine;
+        SubsetHitsPerGpuSector = Coverage16->SubsetHitsPerGpuSector;
 
         ZeroStructPointer(Coverage16);
 
@@ -5294,10 +5566,13 @@ Return Value:
         Coverage16->TotalNumberOfPages = TotalNumberOfPages;
         Coverage16->TotalNumberOfLargePages = TotalNumberOfLargePages;
         Coverage16->TotalNumberOfCacheLines = TotalNumberOfCacheLines;
+        Coverage16->TotalNumberOfGpuSectors = TotalNumberOfGpuSectors;
+        Coverage16->TotalNumberOfGpuCacheLines = TotalNumberOfGpuCacheLines;
 
         Coverage16->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
         Coverage16->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage16->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+        Coverage16->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
 #define ZERO_ASSIGNED16_ARRAY(Name) \
         ZeroMemory(Coverage16->Name, Info->Name##SizeInBytes)
@@ -6214,12 +6489,17 @@ Return Value:
 --*/
 {
     BYTE Count;
+    BYTE FirstCount;
+    BYTE SecondCount;
+    BYTE GpuCacheLineCount;
     USHORT PageCount;
     ULONG LargePageCount;
     ULONG PageIndex;
     ULONG CacheLineIndex;
     ULONG LargePageIndex;
     ULONG NumberOfCacheLines;
+    ULONG NumberOfGpuSectors;
+    ULONG SecondGpuSectorIndex;
     ULONG TotalBytesProcessed;
     ULONG PageSizeBytesProcessed;
     ULONG LargePageSizeBytesProcessed;
@@ -6236,10 +6516,14 @@ Return Value:
     Coverage = &Graph->Assigned16MemoryCoverage;
     Coverage->Attempt = Graph->Attempt;
     NumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+    NumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors
+                             ? Coverage->TotalNumberOfGpuSectors
+                             : (NumberOfCacheLines << 1);
     AssignedCacheLine = (PASSIGNED16_CACHE_LINE)Graph->Assigned16;
 
     PageIndex = 0;
     LargePageIndex = 0;
+    GpuCacheLineCount = 0;
     TotalBytesProcessed = 0;
     PageSizeBytesProcessed = 0;
     LargePageSizeBytesProcessed = 0;
@@ -6254,7 +6538,8 @@ Return Value:
          CacheLineIndex < NumberOfCacheLines;
          CacheLineIndex++) {
 
-        Count = 0;
+        FirstCount = 0;
+        SecondCount = 0;
         IsLastCacheLine = (CacheLineIndex == NumberOfCacheLines - 1);
 
         //
@@ -6264,19 +6549,66 @@ Return Value:
         Assigned = (PASSIGNED16)(AssignedCacheLine[CacheLineIndex]);
 
         //
-        // For each cache line, enumerate over each individual element, and,
-        // if it is not NULL, increment the local count and total count.
+        // For each 64-byte cache line, count the two 32-byte GPU sectors.
         //
 
-        for (Index = 0; Index < NUM_ASSIGNED16_PER_CACHE_LINE; Index++) {
+        for (Index = 0; Index < NUM_ASSIGNED16_PER_GPU_SECTOR; Index++) {
             if (*Assigned++) {
-                Count++;
-                Coverage->TotalNumberOfAssigned++;
+                FirstCount++;
             }
         }
 
-        ASSERT(Count >= 0 && Count <= 32);
+        for (Index = 0; Index < NUM_ASSIGNED16_PER_GPU_SECTOR; Index++) {
+            if (*Assigned++) {
+                SecondCount++;
+            }
+        }
+
+        Count = (BYTE)(FirstCount + SecondCount);
+        Coverage->TotalNumberOfAssigned += Count;
+
+        ASSERT(FirstCount <= NUM_ASSIGNED16_PER_GPU_SECTOR);
+        ASSERT(SecondCount <= NUM_ASSIGNED16_PER_GPU_SECTOR);
+        ASSERT(Count <= NUM_ASSIGNED16_PER_CACHE_LINE);
         Coverage->NumberOfAssignedPerCacheLineCounts[Count]++;
+
+        Coverage->NumberOfAssignedPerGpuSectorCounts[FirstCount]++;
+        if (!FirstCount) {
+            Coverage->NumberOfEmptyGpuSectors++;
+        } else {
+            Coverage->NumberOfUsedGpuSectors++;
+            if (Coverage->MaxAssignedPerGpuSectorCount < FirstCount) {
+                Coverage->MaxAssignedPerGpuSectorCount = FirstCount;
+            }
+        }
+
+        SecondGpuSectorIndex = (CacheLineIndex << 1) + 1;
+        if (SecondGpuSectorIndex < NumberOfGpuSectors) {
+            Coverage->NumberOfAssignedPerGpuSectorCounts[SecondCount]++;
+            if (!SecondCount) {
+                Coverage->NumberOfEmptyGpuSectors++;
+            } else {
+                Coverage->NumberOfUsedGpuSectors++;
+                if (Coverage->MaxAssignedPerGpuSectorCount < SecondCount) {
+                    Coverage->MaxAssignedPerGpuSectorCount = SecondCount;
+                }
+            }
+        }
+
+        GpuCacheLineCount = (BYTE)(GpuCacheLineCount + Count);
+        if (((CacheLineIndex & 1) != 0) || IsLastCacheLine) {
+            if (!GpuCacheLineCount) {
+                Coverage->NumberOfEmptyGpuCacheLines++;
+            } else {
+                Coverage->NumberOfUsedGpuCacheLines++;
+                if (Coverage->MaxAssignedPerGpuCacheLineCount <
+                    GpuCacheLineCount) {
+                    Coverage->MaxAssignedPerGpuCacheLineCount =
+                        GpuCacheLineCount;
+                }
+            }
+            GpuCacheLineCount = 0;
+        }
 
         //
         // Increment the empty or used counters depending on whether or not
@@ -6378,6 +6710,13 @@ Return Value:
         Coverage->TotalNumberOfAssigned,
         &Coverage->Score,
         &Coverage->Rank
+    );
+
+    ScoreNumberOfAssigned16PerGpuSectorCounts(
+        (PULONG)&Coverage->NumberOfAssignedPerGpuSectorCounts,
+        Coverage->TotalNumberOfAssigned,
+        &Coverage->GpuSectorScore,
+        &Coverage->GpuSectorRank
     );
 
     //
@@ -7005,9 +7344,29 @@ End:
                 CoverageLimit = Coverage->TotalNumberOfCacheLines;
                 break;
 
+            case BestCoverageTypeHighestNumberOfEmptyGpuSectorsId:
+                HasLimit = TRUE;
+                CoverageLimit = Coverage->TotalNumberOfGpuSectors;
+                break;
+
+            case BestCoverageTypeHighestNumberOfEmptyGpuCacheLinesId:
+                HasLimit = TRUE;
+                CoverageLimit = Coverage->TotalNumberOfGpuCacheLines;
+                break;
+
             case BestCoverageTypeHighestMaxAssignedPerCacheLineCountId:
                 HasLimit = TRUE;
                 CoverageLimit = 32;
+                break;
+
+            case BestCoverageTypeHighestMaxAssignedPerGpuSectorCountId:
+                HasLimit = TRUE;
+                CoverageLimit = 16;
+                break;
+
+            case BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountId:
+                HasLimit = TRUE;
+                CoverageLimit = 64;
                 break;
 
             default:

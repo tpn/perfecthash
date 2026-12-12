@@ -643,6 +643,20 @@ Return Value:
         BYTES_TO_CACHE_LINES(NumberOfVertices.QuadPart << AssignedShift)
     );
 
+    Info->AssignedArrayNumberOfGpuSectors = (ULONG)(
+        BYTES_TO_GPU_SECTORS(NumberOfVertices.QuadPart << AssignedShift)
+    );
+
+    Info->AssignedArrayNumberOfGpuCacheLines = (ULONG)(
+        BYTES_TO_GPU_CACHE_LINES(NumberOfVertices.QuadPart << AssignedShift)
+    );
+
+    Info->SubsetHitsPerGpuSectorSizeInBytes = (
+        UseSubsetCoverage ?
+            ((ULONGLONG)Info->AssignedArrayNumberOfGpuSectors * sizeof(ULONG)) :
+            0ULL
+    );
+
     //
     // Array sizes for the number of assigned per page, large page and cache
     // line.
@@ -708,6 +722,7 @@ Return Value:
         Info->NumberOfAssignedPerPageSizeInBytes +
         Info->NumberOfAssignedPerLargePageSizeInBytes +
         Info->NumberOfAssignedPerCacheLineSizeInBytes +
+        Info->SubsetHitsPerGpuSectorSizeInBytes +
 
         //
         // Begin bitmaps.

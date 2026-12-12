@@ -892,10 +892,13 @@ Return Value:
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
+    ULONG TotalNumberOfGpuSectors;
+    ULONG TotalNumberOfGpuCacheLines;
     PASSIGNED_MEMORY_COVERAGE Coverage;
     PASSIGNED_PAGE_COUNT NumberOfAssignedPerPage;
     PASSIGNED_LARGE_PAGE_COUNT NumberOfAssignedPerLargePage;
     PASSIGNED_CACHE_LINE_COUNT NumberOfAssignedPerCacheLine;
+    PULONG SubsetHitsPerGpuSector;
 
     //
     // Initialize aliases.
@@ -984,12 +987,19 @@ Return Value:
     TotalNumberOfPages = Coverage->TotalNumberOfPages;
     TotalNumberOfLargePages = Coverage->TotalNumberOfLargePages;
     TotalNumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+    TotalNumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors;
+    TotalNumberOfGpuCacheLines = Coverage->TotalNumberOfGpuCacheLines;
 
     NumberOfAssignedPerPage = Coverage->NumberOfAssignedPerPage;
     NumberOfAssignedPerLargePage = Coverage->NumberOfAssignedPerLargePage;
     NumberOfAssignedPerCacheLine = Coverage->NumberOfAssignedPerCacheLine;
+    SubsetHitsPerGpuSector = Coverage->SubsetHitsPerGpuSector;
 
-    CU_ZERO(Coverage, sizeof(*Coverage), Stream);
+    CU_ZERO(Coverage,
+            (IsUsingAssigned16(Graph) ?
+                sizeof(Graph->Assigned16MemoryCoverage) :
+                sizeof(*Coverage)),
+            Stream);
 
     //
     // Restore the totals and pointers.
@@ -998,10 +1008,13 @@ Return Value:
     Coverage->TotalNumberOfPages = TotalNumberOfPages;
     Coverage->TotalNumberOfLargePages = TotalNumberOfLargePages;
     Coverage->TotalNumberOfCacheLines = TotalNumberOfCacheLines;
+    Coverage->TotalNumberOfGpuSectors = TotalNumberOfGpuSectors;
+    Coverage->TotalNumberOfGpuCacheLines = TotalNumberOfGpuCacheLines;
 
     Coverage->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
     Coverage->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
     Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+    Coverage->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
 #define ZERO_ASSIGNED_ARRAY(Name) \
     CU_ZERO(Coverage->Name, Info->Name##SizeInBytes, Stream)

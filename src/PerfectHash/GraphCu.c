@@ -377,6 +377,10 @@ Return Value:
             Allocator,
             PPV(&Coverage->NumberOfAssignedPerLargePage)
         );
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Coverage->SubsetHitsPerGpuSector)
+        );
 
         Allocator->Vtbl->FreePointer(
             Allocator,
@@ -561,6 +565,7 @@ Return Value:
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     PASSIGNED_LARGE_PAGE_COUNT NumberOfAssignedPerLargePage;
     PASSIGNED_CACHE_LINE_COUNT NumberOfAssignedPerCacheLine;
+    PULONG SubsetHitsPerGpuSector;
 
     //
     // Validate arguments.
@@ -942,9 +947,35 @@ Return Value:
                                   NumberOfAssignedPerLargePage,
                                   LARGE_PAGE);
 
+        if (Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+            if (!Coverage->SubsetHitsPerGpuSector) {
+                Coverage->SubsetHitsPerGpuSector = (PULONG)(
+                    Allocator->Vtbl->AlignedMalloc(
+                        Allocator,
+                        (ULONG_PTR)Info->SubsetHitsPerGpuSectorSizeInBytes,
+                        YMMWORD_ALIGNMENT
+                    )
+                );
+            } else {
+                Coverage->SubsetHitsPerGpuSector = (PULONG)(
+                    Allocator->Vtbl->AlignedReAlloc(
+                        Allocator,
+                        Coverage->SubsetHitsPerGpuSector,
+                        (ULONG_PTR)Info->SubsetHitsPerGpuSectorSizeInBytes,
+                        YMMWORD_ALIGNMENT
+                    )
+                );
+            }
+            if (!Coverage->SubsetHitsPerGpuSector) {
+                Result = E_OUTOFMEMORY;
+                goto Error;
+            }
+        }
+
         NumberOfAssignedPerPage = Coverage->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage->NumberOfAssignedPerCacheLine;
+        SubsetHitsPerGpuSector = Coverage->SubsetHitsPerGpuSector;
 
         ZeroStructPointer(Coverage);
 
@@ -953,10 +984,15 @@ Return Value:
             Info->AssignedArrayNumberOfLargePages;
         Coverage->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
+        Coverage->TotalNumberOfGpuSectors =
+            Info->AssignedArrayNumberOfGpuSectors;
+        Coverage->TotalNumberOfGpuCacheLines =
+            Info->AssignedArrayNumberOfGpuCacheLines;
 
         Coverage->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
         Coverage->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+        Coverage->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
         ZeroMemory(Coverage->NumberOfAssignedPerPage,
                    (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
@@ -964,6 +1000,11 @@ Return Value:
                    (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
         ZeroMemory(Coverage->NumberOfAssignedPerCacheLine,
                    (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
+        if (Coverage->SubsetHitsPerGpuSector != NULL &&
+            Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+            ZeroMemory(Coverage->SubsetHitsPerGpuSector,
+                       (SIZE_T)Info->SubsetHitsPerGpuSectorSizeInBytes);
+        }
 
     } else {
 
@@ -980,6 +1021,7 @@ Return Value:
         NumberOfAssignedPerPage = Coverage16->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage16->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage16->NumberOfAssignedPerCacheLine;
+        SubsetHitsPerGpuSector = Coverage16->SubsetHitsPerGpuSector;
 
         ZeroStructPointer(Coverage16);
 
@@ -988,10 +1030,15 @@ Return Value:
             Info->AssignedArrayNumberOfLargePages;
         Coverage16->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
+        Coverage16->TotalNumberOfGpuSectors =
+            Info->AssignedArrayNumberOfGpuSectors;
+        Coverage16->TotalNumberOfGpuCacheLines =
+            Info->AssignedArrayNumberOfGpuCacheLines;
 
         Coverage16->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
         Coverage16->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage16->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+        Coverage16->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
         ZeroMemory(Coverage16->NumberOfAssignedPerPage,
                    (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
@@ -1133,6 +1180,8 @@ Return Value:
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
+    ULONG TotalNumberOfGpuSectors;
+    ULONG TotalNumberOfGpuCacheLines;
     PPERFECT_HASH_CONTEXT Context;
     PPH_CU_SOLVE_CONTEXT SolveContext;
     PASSIGNED_MEMORY_COVERAGE Coverage;
@@ -1141,6 +1190,7 @@ Return Value:
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     PASSIGNED_LARGE_PAGE_COUNT NumberOfAssignedPerLargePage;
     PASSIGNED_CACHE_LINE_COUNT NumberOfAssignedPerCacheLine;
+    PULONG SubsetHitsPerGpuSector;
 
     //
     // Initialize aliases.
@@ -1323,10 +1373,13 @@ Return Value:
         TotalNumberOfPages = Coverage->TotalNumberOfPages;
         TotalNumberOfLargePages = Coverage->TotalNumberOfLargePages;
         TotalNumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+        TotalNumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors;
+        TotalNumberOfGpuCacheLines = Coverage->TotalNumberOfGpuCacheLines;
 
         NumberOfAssignedPerPage = Coverage->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage->NumberOfAssignedPerCacheLine;
+        SubsetHitsPerGpuSector = Coverage->SubsetHitsPerGpuSector;
 
         ZeroStructPointer(Coverage);
 
@@ -1337,10 +1390,13 @@ Return Value:
         Coverage->TotalNumberOfPages = TotalNumberOfPages;
         Coverage->TotalNumberOfLargePages = TotalNumberOfLargePages;
         Coverage->TotalNumberOfCacheLines = TotalNumberOfCacheLines;
+        Coverage->TotalNumberOfGpuSectors = TotalNumberOfGpuSectors;
+        Coverage->TotalNumberOfGpuCacheLines = TotalNumberOfGpuCacheLines;
 
         Coverage->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
         Coverage->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+        Coverage->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
         ZeroMemory(Coverage->NumberOfAssignedPerPage,
                    (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
@@ -1348,6 +1404,11 @@ Return Value:
                    (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
         ZeroMemory(Coverage->NumberOfAssignedPerCacheLine,
                    (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
+        if (Coverage->SubsetHitsPerGpuSector != NULL &&
+            Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+            ZeroMemory(Coverage->SubsetHitsPerGpuSector,
+                       (SIZE_T)Info->SubsetHitsPerGpuSectorSizeInBytes);
+        }
 
     } else {
 
@@ -1360,10 +1421,13 @@ Return Value:
         TotalNumberOfPages = Coverage16->TotalNumberOfPages;
         TotalNumberOfLargePages = Coverage16->TotalNumberOfLargePages;
         TotalNumberOfCacheLines = Coverage16->TotalNumberOfCacheLines;
+        TotalNumberOfGpuSectors = Coverage16->TotalNumberOfGpuSectors;
+        TotalNumberOfGpuCacheLines = Coverage16->TotalNumberOfGpuCacheLines;
 
         NumberOfAssignedPerPage = Coverage16->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage16->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage16->NumberOfAssignedPerCacheLine;
+        SubsetHitsPerGpuSector = Coverage16->SubsetHitsPerGpuSector;
 
         ZeroStructPointer(Coverage16);
 
@@ -1374,10 +1438,13 @@ Return Value:
         Coverage16->TotalNumberOfPages = TotalNumberOfPages;
         Coverage16->TotalNumberOfLargePages = TotalNumberOfLargePages;
         Coverage16->TotalNumberOfCacheLines = TotalNumberOfCacheLines;
+        Coverage16->TotalNumberOfGpuSectors = TotalNumberOfGpuSectors;
+        Coverage16->TotalNumberOfGpuCacheLines = TotalNumberOfGpuCacheLines;
 
         Coverage16->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
         Coverage16->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage16->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+        Coverage16->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
         ZeroMemory(Coverage16->NumberOfAssignedPerPage,
                    (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
