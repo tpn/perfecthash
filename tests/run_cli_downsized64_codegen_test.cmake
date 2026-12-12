@@ -145,8 +145,12 @@ if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
     file(APPEND "${init_cache_file}"
       "if(NOT DEFINED CMAKE_CONFIGURATION_TYPES OR CMAKE_CONFIGURATION_TYPES STREQUAL \"\")\n"
       "  set(CMAKE_CONFIGURATION_TYPES \"${multi_cfgs}\" CACHE STRING \"\" FORCE)\n"
-      "elseif(NOT \"${TEST_BUILD_CONFIG}\" IN_LIST CMAKE_CONFIGURATION_TYPES)\n"
-      "  set(CMAKE_CONFIGURATION_TYPES \"\${CMAKE_CONFIGURATION_TYPES};${TEST_BUILD_CONFIG}\" CACHE STRING \"\" FORCE)\n"
+      "else()\n"
+      "  list(FIND CMAKE_CONFIGURATION_TYPES \"${TEST_BUILD_CONFIG}\" _ph_cfg_find_idx)\n"
+      "  if(_ph_cfg_find_idx EQUAL -1)\n"
+      "    set(CMAKE_CONFIGURATION_TYPES \"\${CMAKE_CONFIGURATION_TYPES};${TEST_BUILD_CONFIG}\" CACHE STRING \"\" FORCE)\n"
+      "  endif()\n"
+      "  unset(_ph_cfg_find_idx)\n"
       "endif()\n"
     )
   else()
@@ -601,11 +605,11 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "        add_executable(cpp_parity_accel parity_driver.cpp)\n"
 "        target_compile_definitions(cpp_parity_accel PRIVATE PH_REQUIRE_ISA_NS=\${ACCEL_ISA_NS})\n"
 "        target_compile_options(cpp_parity_accel PRIVATE \${ACCEL_FLAGS})\n"
-"        if(NOT MSVC)\n"
+"        if(NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES \"GNU|Clang\")\n"
 "            set(BUILT_MIXED_ISA 1)\n"
 "            add_executable(cpp_mixed_isa_o0 tu_accel.cpp tu_base.cpp)\n"
 "            target_compile_definitions(cpp_mixed_isa_o0 PRIVATE PH_ACCEL_ISA_NS=\${ACCEL_ISA_NS})\n"
-"            target_compile_options(cpp_mixed_isa_o0 PRIVATE -O0 -U_FORTIFY_SOURCE)\n"
+"            target_compile_options(cpp_mixed_isa_o0 PRIVATE -O0 -U_FORTIFY_SOURCE -save-temps=obj)\n"
 "            set_source_files_properties(tu_accel.cpp PROPERTIES COMPILE_OPTIONS \"\${ACCEL_FLAGS}\")\n"
 "            if(NOT BASE_FLAGS STREQUAL \"\")\n"
 "                set_source_files_properties(tu_base.cpp PROPERTIES COMPILE_OPTIONS \"\${BASE_FLAGS}\")\n"
@@ -692,6 +696,71 @@ file(READ "${isa_bld_dir}/built_accel_c.txt" built_accel_c)
 string(STRIP "${built_accel_c}" built_accel_c)
 file(READ "${isa_bld_dir}/used_msvc_avx2.txt" used_msvc_avx2)
 string(STRIP "${used_msvc_avx2}" used_msvc_avx2)
+
+if(built_mixed_isa STREQUAL "1")
+  set(odr_check_py "${TEST_OUTPUT}/verify_odr_preproc.py")
+  file(WRITE "${odr_check_py}"
+"import re\n"
+"import sys\n"
+"from pathlib import Path\n\n"
+"bld = Path(sys.argv[1])\n"
+"acc_ii = sorted(bld.rglob('*tu_accel*.ii'))\n"
+"bas_ii = sorted(bld.rglob('*tu_base*.ii'))\n"
+"if not acc_ii or not bas_ii:\n"
+"    sys.stderr.write(f'Missing preprocessed .ii files under {bld}\\n')\n"
+"    sys.exit(2)\n\n"
+"def clean_pp(path: Path) -> str:\n"
+"    lines = [\n"
+"        ln for ln in path.read_text(encoding='utf-8', errors='replace').splitlines()\n"
+"        if not ln.lstrip().startswith('#')\n"
+"    ]\n"
+"    return ' '.join(' '.join(lines).split())\n\n"
+"def extract_balanced_block(src: str, start_pos: int) -> str:\n"
+"    brace_open = src.find('{', start_pos)\n"
+"    if brace_open < 0:\n"
+"        raise RuntimeError('Opening brace not found')\n"
+"    depth = 0\n"
+"    for idx in range(brace_open, len(src)):\n"
+"        ch = src[idx]\n"
+"        if ch == '{':\n"
+"            depth += 1\n"
+"        elif ch == '}':\n"
+"            depth -= 1\n"
+"            if depth == 0:\n"
+"                return src[start_pos:idx + 1]\n"
+"    raise RuntimeError('Unbalanced braces in preprocessed output')\n\n"
+"def extract_shared_api(src: str) -> str:\n"
+"    m_ext = re.search(r'constexpr\\s+[\\w:]+\\s+extract_bits64\\s*\\(', src)\n"
+"    m_isa = re.search(r'namespace\\s+isa_portable\\s*\\{', src)\n"
+"    m_wrp = re.search(r'inline\\s+[\\w:]+\\s+ph_shared_wrapper_index\\s*\\(', src)\n"
+"    if not m_ext or not m_isa or not m_wrp:\n"
+"        raise RuntimeError('Expected generated C++ symbols missing from preprocessed TU')\n"
+"    isa_block = extract_balanced_block(src, m_isa.start())\n"
+"    isa_end = m_isa.start() + len(isa_block)\n"
+"    wrp_block = extract_balanced_block(src, m_wrp.start())\n"
+"    return src[m_ext.start():isa_end] + ' || ' + wrp_block\n\n"
+"acc_api = extract_shared_api(clean_pp(acc_ii[0]))\n"
+"bas_api = extract_shared_api(clean_pp(bas_ii[0]))\n"
+"if acc_api != bas_api:\n"
+"    sys.stderr.write('ODR mismatch: preprocessed public index()/portable definitions differ between accelerated and baseline TUs\\n')\n"
+"    sys.exit(3)\n"
+"for forbidden in ('_pext_u64', '__builtin_ia32_pext', 'svbext'):\n"
+"    if forbidden in acc_api:\n"
+"        sys.stderr.write(f'Forbidden ISA intrinsic {forbidden} found in portable public C++ definitions\\n')\n"
+"        sys.exit(4)\n"
+  )
+  execute_process(
+    COMMAND "${TEST_PYTHON}" "${odr_check_py}" "${isa_bld_dir}"
+    RESULT_VARIABLE odr_res
+    OUTPUT_VARIABLE odr_out
+    ERROR_VARIABLE odr_err
+  )
+  if(NOT odr_res EQUAL 0)
+    message(STATUS "stdout: ${odr_out}")
+    message(STATUS "stderr: ${odr_err}")
+    message(FATAL_ERROR "Preprocessed mixed-ISA ODR equivalence check failed (exit ${odr_res})")
+  endif()
+endif()
 
 find_built_exe(probe_isa_exe "${isa_bld_dir}" "probe_host_isa")
 execute_process(
