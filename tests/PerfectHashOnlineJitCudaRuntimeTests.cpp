@@ -496,6 +496,7 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table,
         host_tbl_guard(host_tbl_raw, &PhOnlineJitFreeCudaTableData);
 
     const auto *tbl_bytes_ptr = static_cast<const uint8_t *>(host_tbl_raw);
+    ext_tu = "#include <cstring>\n" + ext_tu;
     ext_tu += "\nint main() {\n";
     ext_tu += "  namespace gen = perfecthash::generated::online_jit_table;\n";
     ext_tu += "  alignas(8) const unsigned char kRawBytes[" +
@@ -506,15 +507,13 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table,
     }
     ext_tu += "  };\n";
     if (host_elem_size == 1u) {
-      ext_tu += "  const auto* tbl = reinterpret_cast<const "
-                "gen::table_data_type*>(kRawBytes + 1u);\n";
+      ext_tu += "  const gen::table_data_type* tbl = kRawBytes + 1u;\n";
     } else {
-      ext_tu += "  alignas(8) unsigned char aligned_copy[" +
-                std::to_string(host_tbl_bytes) + "];\n";
-      ext_tu += "  for (size_t i = 0; i < " + std::to_string(host_tbl_bytes) +
-                "u; ++i) { aligned_copy[i] = kRawBytes[i + 1u]; }\n";
-      ext_tu += "  const auto* tbl = reinterpret_cast<const "
-                "gen::table_data_type*>(aligned_copy);\n";
+      ext_tu += "  gen::table_data_type aligned_copy["
+                "gen::number_of_table_elements];\n";
+      ext_tu += "  std::memcpy(aligned_copy, kRawBytes + 1u, "
+                "sizeof(aligned_copy));\n";
+      ext_tu += "  const gen::table_data_type* tbl = aligned_copy;\n";
     }
     ext_tu += "  const gen::original_key_type kKeys[] = {\n";
     for (size_t i = 0; i < keys.size(); ++i) {
