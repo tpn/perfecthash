@@ -482,4 +482,221 @@ TEST_F(PerfectHashArgvTests, InvalidCommandLineArg) {
   EXPECT_EQ(PH_E_INVALID_COMMANDLINE_ARG, RunTableCreate(args));
 }
 
+TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
+  std::random_device entropy;
+  const auto candidate = std::filesystem::temp_directory_path() /
+      ("perfecthash-gpu-best-" + std::to_string(entropy()) + "-" +
+       std::to_string(entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(candidate));
+  retryDirectory_ = candidate;
+
+  const auto keysDir = retryDirectory_ / "keys";
+  const auto tableOut = retryDirectory_ / "table-out";
+  const auto bulkOut = retryDirectory_ / "bulk-out";
+  const auto targetOut = retryDirectory_ / "target-out";
+  ASSERT_TRUE(std::filesystem::create_directory(keysDir));
+  ASSERT_TRUE(std::filesystem::create_directory(tableOut));
+  ASSERT_TRUE(std::filesystem::create_directory(bulkOut));
+  ASSERT_TRUE(std::filesystem::create_directory(targetOut));
+
+  const auto keysPath = keysDir / "GpuBest600.keys";
+  {
+    std::vector<ULONG> keys(600);
+    for (size_t i = 0; i < keys.size(); ++i) {
+      keys[i] = static_cast<ULONG>((i + 1) * 17u);
+    }
+    std::ofstream file(keysPath, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(keys.data()),
+               static_cast<std::streamsize>(keys.size() * sizeof(ULONG)));
+    ASSERT_TRUE(file.good());
+  }
+
+  auto runFreshContext = [&](bool bulk,
+                             const std::vector<std::string> &args) -> HRESULT {
+    PPERFECT_HASH_CONTEXT fresh = nullptr;
+    HRESULT hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+#ifdef PH_WINDOWS
+        IID_PERFECT_HASH_CONTEXT,
+#else
+        &IID_PERFECT_HASH_CONTEXT,
+#endif
+        reinterpret_cast<void **>(&fresh));
+    if (hr < 0 || fresh == nullptr) {
+      return hr;
+    }
+#ifdef PH_WINDOWS
+    std::vector<std::wstring> wideArgs;
+    std::wstring cmd;
+    for (size_t i = 0; i < args.size(); ++i) {
+      wideArgs.emplace_back(args[i].begin(), args[i].end());
+      if (i > 0) {
+        cmd.push_back(L' ');
+      }
+      cmd.append(wideArgs.back());
+    }
+    std::vector<PWSTR> argvw;
+    for (auto &w : wideArgs) {
+      argvw.push_back(const_cast<PWSTR>(w.c_str()));
+    }
+    hr = bulk ? fresh->Vtbl->BulkCreateArgvW(
+                    fresh, static_cast<ULONG>(argvw.size()), argvw.data(),
+                    const_cast<PWSTR>(cmd.c_str()))
+              : fresh->Vtbl->TableCreateArgvW(
+                    fresh, static_cast<ULONG>(argvw.size()), argvw.data(),
+                    const_cast<PWSTR>(cmd.c_str()));
+#else
+    std::vector<char *> argva;
+    for (const auto &a : args) {
+      argva.push_back(const_cast<char *>(a.c_str()));
+    }
+    hr = bulk ? fresh->Vtbl->BulkCreateArgvA(
+                    fresh, static_cast<ULONG>(argva.size()), argva.data())
+              : fresh->Vtbl->TableCreateArgvA(
+                    fresh, static_cast<ULONG>(argva.size()), argva.data());
+#endif
+    fresh->Vtbl->Release(fresh);
+    return hr;
+  };
+
+  // Negative and >64-bit integer targets must be rejected.
+  EXPECT_EQ(
+      PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), tableOut.string(), "Chm01",
+           "MultiplyShiftR", "And", "1", "--FindBestGraph",
+           "--BestCoverageType=HighestGpuSectorScore",
+           "--BestCoverageTargetValue=-1"}));
+  EXPECT_EQ(
+      PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), tableOut.string(), "Chm01",
+           "MultiplyShiftR", "And", "1", "--FindBestGraph",
+           "--BestCoverageType=HighestGpuSectorScore",
+           "--BestCoverageTargetValue=18446744073709551616"}));
+
+  auto parseFirstCsv = [](const std::filesystem::path &dir) {
+    std::filesystem::path csvPath;
+    for (const auto &entry : std::filesystem::directory_iterator(dir)) {
+      if (entry.path().extension() == ".csv") {
+        csvPath = entry.path();
+        break;
+      }
+    }
+    std::ifstream in(csvPath);
+    std::string headerLine;
+    std::string rowLine;
+    std::getline(in, headerLine);
+    std::getline(in, rowLine);
+
+    auto splitCsv = [](const std::string &line) {
+      std::vector<std::string> cols;
+      size_t start = 0;
+      bool inQuotes = false;
+      for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == '"') {
+          inQuotes = !inQuotes;
+        } else if (line[i] == ',' && !inQuotes) {
+          cols.push_back(line.substr(start, i - start));
+          start = i + 1;
+        }
+      }
+      cols.push_back(line.substr(start));
+      return cols;
+    };
+
+    return std::make_pair(splitCsv(headerLine), splitCsv(rowLine));
+  };
+
+  // Single-table CSV with native Assigned16 + HighestGpuSectorRank.
+  ASSERT_EQ(
+      S_OK,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), tableOut.string(), "Chm01",
+           "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+           "--SkipTestAfterCreate", "--FindBestGraph",
+           "--BestCoverageType=HighestGpuSectorRank",
+           "--BestCoverageAttempts=1"}));
+  {
+    const auto [headers, row] = parseFirstCsv(tableOut);
+    ASSERT_EQ(headers.size(), row.size());
+    auto colVal = [&](const std::string &name) -> std::string {
+      for (size_t i = 0; i < headers.size(); ++i) {
+        if (headers[i] == name) {
+          return row[i];
+        }
+      }
+      return {};
+    };
+    const double bestVal = std::stod(colVal("BestGraph1_Value"));
+    const unsigned long long score = std::stoull(colVal("Score"));
+    const double rank = std::stod(colVal("Rank"));
+    EXPECT_GT(bestVal, 0.01);
+    EXPECT_LT(bestVal, 1.0);
+    EXPECT_NE(std::string::npos, colVal("BestGraph1_Value").find('.'));
+    EXPECT_GT(score, 0ULL);
+    EXPECT_GT(rank, 0.01);
+    EXPECT_LT(rank, 1.0);
+  }
+
+  // Bulk-create CSV with native Assigned16 + HighestGpuSectorRank.
+  ASSERT_EQ(
+      S_OK,
+      runFreshContext(
+          true,
+          {"PerfectHashBulkCreate", keysDir.string(), bulkOut.string(), "Chm01",
+           "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+           "--SkipTestAfterCreate", "--FindBestGraph",
+           "--BestCoverageType=HighestGpuSectorRank",
+           "--BestCoverageAttempts=1"}));
+  {
+    const auto [headers, row] = parseFirstCsv(bulkOut);
+    ASSERT_EQ(headers.size(), row.size());
+    auto colVal = [&](const std::string &name) -> std::string {
+      for (size_t i = 0; i < headers.size(); ++i) {
+        if (headers[i] == name) {
+          return row[i];
+        }
+      }
+      return {};
+    };
+    const double bestVal = std::stod(colVal("BestGraph1_Value"));
+    const unsigned long long score = std::stoull(colVal("Score"));
+    const double rank = std::stod(colVal("Rank"));
+    EXPECT_GT(bestVal, 0.01);
+    EXPECT_LT(bestVal, 1.0);
+    EXPECT_NE(std::string::npos, colVal("BestGraph1_Value").find('.'));
+    EXPECT_GT(score, 0ULL);
+    EXPECT_GT(rank, 0.01);
+    EXPECT_LT(rank, 1.0);
+  }
+
+  // 64-bit GpuSectorScore target 4294967296 (2^32) must parse as 2^32, not 0,
+  // so solving runs all FixedAttempts=3 attempts rather than stopping on the
+  // first solved graph.
+  ASSERT_EQ(
+      S_OK,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), targetOut.string(), "Chm01",
+           "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+           "--SkipTestAfterCreate", "--FindBestGraph",
+           "--BestCoverageType=HighestGpuSectorScore",
+           "--BestCoverageTargetValue=4294967296",
+           "--FixedAttempts=3"}));
+  {
+    const auto [headers, row] = parseFirstCsv(targetOut);
+    ASSERT_EQ(headers.size(), row.size());
+    for (size_t i = 0; i < headers.size(); ++i) {
+      if (headers[i] == "NumberOfAttempts") {
+        EXPECT_EQ(3ULL, std::stoull(row[i]));
+      }
+    }
+  }
+}
+
 } // namespace

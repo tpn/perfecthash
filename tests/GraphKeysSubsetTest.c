@@ -22,7 +22,9 @@ Abstract:
 
 #if defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)
 #if defined(_MSC_VER)
+#pragma warning(push, 0)
 #include <intrin.h>
+#pragma warning(pop)
 #else
 #include <cpuid.h>
 #include <immintrin.h>
@@ -354,6 +356,65 @@ TestGpuSectorSubsetLocality(
         return 30;
     }
 
+    //
+    // Verify keys-subset GPU coverage with an odd TotalNumberOfGpuSectors = 3
+    // (NumberOfVertices = 20) and with the 1-sector TotalNumberOfGpuSectors = 0
+    // fallback (NumberOfVertices = 8, TotalNumberOfCacheLines = 1).
+    //
+
+    ZeroMemory(Pages, sizeof(Pages));
+    ZeroMemory(LargePages, sizeof(LargePages));
+    ZeroMemory(Lines, sizeof(Lines));
+    ZeroMemory(Sectors, sizeof(Sectors));
+    ZeroStructPointer(Coverage);
+    Graph.NumberOfVertices = 20;
+    Keys[0] = 1;
+    Keys[1] = 3;
+    Subset.NumberOfValues = 2;
+    Coverage->TotalNumberOfPages = 1;
+    Coverage->TotalNumberOfLargePages = 1;
+    Coverage->TotalNumberOfCacheLines = 2;
+    Coverage->TotalNumberOfGpuSectors = 3;
+    Coverage->TotalNumberOfGpuCacheLines = 1;
+    Coverage->SubsetHitsPerPage = Pages;
+    Coverage->NumberOfAssignedPerLargePage = LargePages;
+    Coverage->SubsetHitsPerCacheLine = Lines;
+    Coverage->SubsetHitsPerGpuSector = Sectors;
+
+    GraphCalculateAssignedMemoryCoverageForKeysSubset(&Graph);
+    if (Coverage->NumberOfGpuSectorsUsedByKeysSubset != 2 ||
+        Coverage->NumberOfAssignedPerGpuSectorCounts[0] != 1 ||
+        Coverage->NumberOfAssignedPerGpuSectorCounts[1] != 1 ||
+        Coverage->NumberOfAssignedPerGpuSectorCounts[3] != 1) {
+        return 40;
+    }
+
+    ZeroMemory(Pages, sizeof(Pages));
+    ZeroMemory(LargePages, sizeof(LargePages));
+    ZeroMemory(Lines, sizeof(Lines));
+    ZeroMemory(Sectors, sizeof(Sectors));
+    Sectors[1] = 99u;
+    ZeroStructPointer(Coverage);
+    Graph.NumberOfVertices = 8;
+    Keys[0] = 1;
+    Subset.NumberOfValues = 1;
+    Coverage->TotalNumberOfPages = 1;
+    Coverage->TotalNumberOfLargePages = 1;
+    Coverage->TotalNumberOfCacheLines = 1;
+    Coverage->TotalNumberOfGpuSectors = 0;
+    Coverage->TotalNumberOfGpuCacheLines = 0;
+    Coverage->SubsetHitsPerPage = Pages;
+    Coverage->NumberOfAssignedPerLargePage = LargePages;
+    Coverage->SubsetHitsPerCacheLine = Lines;
+    Coverage->SubsetHitsPerGpuSector = Sectors;
+
+    GraphCalculateAssignedMemoryCoverageForKeysSubset(&Graph);
+    if (Coverage->NumberOfGpuSectorsUsedByKeysSubset != 1 ||
+        Coverage->NumberOfAssignedPerGpuSectorCounts[2] != 1 ||
+        Coverage->NumberOfAssignedPerGpuSectorCounts[0] != 0) {
+        return 41;
+    }
+
     return 0;
 }
 
@@ -366,7 +427,7 @@ TestOddSectorGuardPageAndMixedFastRange(
     BOOLEAN HasAvx2;
     static ASSIGNED_PAGE_COUNT PageCounts[1];
     static ASSIGNED_LARGE_PAGE_COUNT LargePageCounts[1];
-    static ASSIGNED_CACHE_LINE_COUNT LineCounts[2];
+    static ASSIGNED_CACHE_LINE_COUNT LineCounts[5];
     static ASSIGNED16_PAGE_COUNT Page16Counts[1];
     static ASSIGNED16_LARGE_PAGE_COUNT LargePage16Counts[1];
     static ASSIGNED16_CACHE_LINE_COUNT Line16Counts[1];
@@ -380,10 +441,10 @@ TestOddSectorGuardPageAndMixedFastRange(
     PUSHORT Tight16 = NULL;
 #if defined(_MSC_VER)
     __declspec(align(32)) static BYTE FallbackBuf[64];
-    __declspec(align(32)) static ULONG MixedBuf[32];
+    __declspec(align(32)) static ULONG MixedBuf[80];
 #else
     static BYTE FallbackBuf[64] __attribute__((aligned(32)));
-    static ULONG MixedBuf[32] __attribute__((aligned(32)));
+    static ULONG MixedBuf[80] __attribute__((aligned(32)));
 #endif
 
     HasAvx2 = HostSupportsAvx2();
@@ -534,14 +595,18 @@ TestOddSectorGuardPageAndMixedFastRange(
 #endif
 
     //
-    // 3. Mixed-width FastRange (ULONG solver graph with Table.State
-    //    .UsingAssigned16 == TRUE): vertices 0 and 8 occupy two 32B ULONG
-    //    halves during solving, yet map to a single 32B USHORT GPU sector!
+    // 3. Mixed-width FastRange across 5 host cache lines (72 vertices, ULONG
+    //    solver graph with Table.State.UsingAssigned16 == TRUE) so both the
+    //    (CacheLineIndex & 3) == 3 128-byte GPU cache-line flush (line 0:
+    //    vertices 0..63) and the IsLastCacheLine flush (line 1: vertices
+    //    64..71) execute across scalar and AVX2.
     //
 
     ZeroMemory(MixedBuf, sizeof(MixedBuf));
     MixedBuf[0] = 11u;
     MixedBuf[8] = 22u;
+    MixedBuf[48] = 33u;
+    MixedBuf[64] = 44u;
 
     ZeroStruct(MixedTable);
     ZeroStruct(MixedContext);
@@ -553,27 +618,29 @@ TestOddSectorGuardPageAndMixedFastRange(
     ZeroMemory(LineCounts, sizeof(LineCounts));
     ZeroStruct(Graph);
     Graph.Context = &MixedContext;
-    Graph.NumberOfVertices = 32;
+    Graph.NumberOfVertices = 72;
     Graph.Assigned = MixedBuf;
     Cov = &Graph.AssignedMemoryCoverage;
     Cov->TotalNumberOfPages = 1;
     Cov->TotalNumberOfLargePages = 1;
-    Cov->TotalNumberOfCacheLines = 2;
-    Cov->TotalNumberOfGpuSectors = 2;
-    Cov->TotalNumberOfGpuCacheLines = 1;
+    Cov->TotalNumberOfCacheLines = 5;
+    Cov->TotalNumberOfGpuSectors = 5;
+    Cov->TotalNumberOfGpuCacheLines = 2;
     Cov->NumberOfAssignedPerPage = PageCounts;
     Cov->NumberOfAssignedPerLargePage = LargePageCounts;
     Cov->NumberOfAssignedPerCacheLine = LineCounts;
 
     GraphCalculateAssignedMemoryCoverage(&Graph);
-    if (Cov->NumberOfUsedGpuSectors != 1 ||
-        Cov->NumberOfEmptyGpuSectors != 1 ||
+    if (Cov->NumberOfUsedGpuSectors != 3 ||
+        Cov->NumberOfEmptyGpuSectors != 2 ||
         Cov->MaxAssignedPerGpuSectorCount != 2 ||
-        Cov->NumberOfAssignedPerGpuSectorCounts[0] != 1 ||
+        Cov->NumberOfAssignedPerGpuSectorCounts[0] != 2 ||
+        Cov->NumberOfAssignedPerGpuSectorCounts[1] != 2 ||
         Cov->NumberOfAssignedPerGpuSectorCounts[2] != 1 ||
-        Cov->NumberOfUsedGpuCacheLines != 1 ||
-        Cov->MaxAssignedPerGpuCacheLineCount != 2 ||
-        Cov->GpuSectorScore != 4ULL) {
+        Cov->NumberOfUsedGpuCacheLines != 2 ||
+        Cov->NumberOfEmptyGpuCacheLines != 0 ||
+        Cov->MaxAssignedPerGpuCacheLineCount != 3 ||
+        Cov->GpuSectorScore != 6ULL) {
         return 34;
     }
 
@@ -583,26 +650,82 @@ TestOddSectorGuardPageAndMixedFastRange(
         ZeroMemory(LineCounts, sizeof(LineCounts));
         ZeroStruct(Graph);
         Graph.Context = &MixedContext;
-        Graph.NumberOfVertices = 32;
+        Graph.NumberOfVertices = 72;
         Graph.Assigned = MixedBuf;
         Cov = &Graph.AssignedMemoryCoverage;
         Cov->TotalNumberOfPages = 1;
         Cov->TotalNumberOfLargePages = 1;
-        Cov->TotalNumberOfCacheLines = 2;
-        Cov->TotalNumberOfGpuSectors = 2;
-        Cov->TotalNumberOfGpuCacheLines = 1;
+        Cov->TotalNumberOfCacheLines = 5;
+        Cov->TotalNumberOfGpuSectors = 5;
+        Cov->TotalNumberOfGpuCacheLines = 2;
+        Cov->NumberOfAssignedPerPage = PageCounts;
+        Cov->NumberOfAssignedPerLargePage = LargePageCounts;
+        Cov->NumberOfAssignedPerCacheLine = LineCounts;
+
+        GraphCalculateAssignedMemoryCoverage_AVX2(&Graph);
+        if (Cov->NumberOfUsedGpuSectors != 3 ||
+            Cov->NumberOfEmptyGpuSectors != 2 ||
+            Cov->MaxAssignedPerGpuSectorCount != 2 ||
+            Cov->NumberOfAssignedPerGpuSectorCounts[0] != 2 ||
+            Cov->NumberOfAssignedPerGpuSectorCounts[1] != 2 ||
+            Cov->NumberOfAssignedPerGpuSectorCounts[2] != 1 ||
+            Cov->NumberOfUsedGpuCacheLines != 2 ||
+            Cov->NumberOfEmptyGpuCacheLines != 0 ||
+            Cov->MaxAssignedPerGpuCacheLineCount != 3 ||
+            Cov->GpuSectorScore != 6ULL) {
+            return 35;
+        }
+    }
+
+    //
+    // 4. Verify 1-sector TotalNumberOfGpuSectors == 0 fallback derives exact
+    //    sector count from NumberOfVertices and element width without
+    //    inventing a phantom empty tail sector.
+    //
+
+    ZeroMemory(MixedBuf, sizeof(MixedBuf));
+    MixedBuf[0] = 7u;
+    ZeroMemory(PageCounts, sizeof(PageCounts));
+    ZeroMemory(LargePageCounts, sizeof(LargePageCounts));
+    ZeroMemory(LineCounts, sizeof(LineCounts));
+    ZeroStruct(Graph);
+    Graph.NumberOfVertices = 8;
+    Graph.Assigned = MixedBuf;
+    Cov = &Graph.AssignedMemoryCoverage;
+    Cov->TotalNumberOfPages = 1;
+    Cov->TotalNumberOfLargePages = 1;
+    Cov->TotalNumberOfCacheLines = 1;
+    Cov->TotalNumberOfGpuSectors = 0;
+    Cov->NumberOfAssignedPerPage = PageCounts;
+    Cov->NumberOfAssignedPerLargePage = LargePageCounts;
+    Cov->NumberOfAssignedPerCacheLine = LineCounts;
+
+    GraphCalculateAssignedMemoryCoverage(&Graph);
+    if (Cov->NumberOfUsedGpuSectors != 1 ||
+        Cov->NumberOfEmptyGpuSectors != 0) {
+        return 36;
+    }
+
+    if (HasAvx2) {
+        ZeroMemory(PageCounts, sizeof(PageCounts));
+        ZeroMemory(LargePageCounts, sizeof(LargePageCounts));
+        ZeroMemory(LineCounts, sizeof(LineCounts));
+        ZeroStruct(Graph);
+        Graph.NumberOfVertices = 8;
+        Graph.Assigned = MixedBuf;
+        Cov = &Graph.AssignedMemoryCoverage;
+        Cov->TotalNumberOfPages = 1;
+        Cov->TotalNumberOfLargePages = 1;
+        Cov->TotalNumberOfCacheLines = 1;
+        Cov->TotalNumberOfGpuSectors = 0;
         Cov->NumberOfAssignedPerPage = PageCounts;
         Cov->NumberOfAssignedPerLargePage = LargePageCounts;
         Cov->NumberOfAssignedPerCacheLine = LineCounts;
 
         GraphCalculateAssignedMemoryCoverage_AVX2(&Graph);
         if (Cov->NumberOfUsedGpuSectors != 1 ||
-            Cov->NumberOfEmptyGpuSectors != 1 ||
-            Cov->MaxAssignedPerGpuSectorCount != 2 ||
-            Cov->NumberOfAssignedPerGpuSectorCounts[0] != 1 ||
-            Cov->NumberOfAssignedPerGpuSectorCounts[2] != 1 ||
-            Cov->GpuSectorScore != 4ULL) {
-            return 35;
+            Cov->NumberOfEmptyGpuSectors != 0) {
+            return 37;
         }
     }
 
@@ -623,10 +746,10 @@ TestFullTableGpuCoverageScalarAvx2And16(
 
 #if defined(_MSC_VER)
     __declspec(align(32)) static ULONG AssignedBuf[48];
-    __declspec(align(32)) static USHORT Assigned16Buf[64];
+    __declspec(align(32)) static USHORT Assigned16Buf[96];
 #else
     static ULONG AssignedBuf[48] __attribute__((aligned(32)));
-    static USHORT Assigned16Buf[64] __attribute__((aligned(32)));
+    static USHORT Assigned16Buf[96] __attribute__((aligned(32)));
 #endif
     static ASSIGNED_PAGE_COUNT PageCountsA[1];
     static ASSIGNED_LARGE_PAGE_COUNT LargePageCountsA[1];
@@ -636,7 +759,7 @@ TestFullTableGpuCoverageScalarAvx2And16(
     static ASSIGNED_CACHE_LINE_COUNT LineCountsB[3];
     static ASSIGNED16_PAGE_COUNT Page16Counts[1];
     static ASSIGNED16_LARGE_PAGE_COUNT LargePage16Counts[1];
-    static ASSIGNED16_CACHE_LINE_COUNT Line16Counts[2];
+    static ASSIGNED16_CACHE_LINE_COUNT Line16Counts[3];
     static GRAPH GraphScalar;
     static GRAPH GraphAvx2;
     static GRAPH Graph16;
@@ -705,8 +828,8 @@ TestFullTableGpuCoverageScalarAvx2And16(
         CovA->NumberOfEmptyGpuCacheLines != 0 ||
         CovA->MaxAssignedPerGpuCacheLineCount != 10 ||
         CovA->GpuSectorScore != 77ULL ||
-        CovA->GpuSectorRank <= 0.74 ||
-        CovA->GpuSectorRank >= 0.75) {
+        !(CovA->GpuSectorRank > 0.74) ||
+        !(CovA->GpuSectorRank < 0.75)) {
         return 4;
     }
 
@@ -736,15 +859,16 @@ TestFullTableGpuCoverageScalarAvx2And16(
                 CovA->NumberOfEmptyGpuCacheLines ||
             CovB->MaxAssignedPerGpuCacheLineCount !=
                 CovA->MaxAssignedPerGpuCacheLineCount ||
-            CovB->GpuSectorScore != CovA->GpuSectorScore) {
+            CovB->GpuSectorScore != CovA->GpuSectorScore ||
+            !(CovB->GpuSectorRank == CovA->GpuSectorRank)) {
             return 5;
         }
     }
 
     //
     // Verify Assigned16 full-table GPU sector (16 USHORTs / 32B), 128B GPU
-    // cache-line (64 USHORTs / 128B), and TotalNumberOfGpuSectors == 0
-    // backwards-compatible fallback (NumberOfCacheLines << 1 = 4).
+    // cache-line (64 USHORTs / 128B), rank, and TotalNumberOfGpuSectors == 0
+    // fallback.
     //
 
     ZeroMemory(Assigned16Buf, sizeof(Assigned16Buf));
@@ -786,8 +910,303 @@ TestFullTableGpuCoverageScalarAvx2And16(
         Cov16->NumberOfUsedGpuCacheLines != 1 ||
         Cov16->NumberOfEmptyGpuCacheLines != 0 ||
         Cov16->MaxAssignedPerGpuCacheLineCount != 20 ||
-        Cov16->GpuSectorScore != (256ULL + 16ULL)) {
+        Cov16->GpuSectorScore != (256ULL + 16ULL) ||
+        !(Cov16->GpuSectorRank > 0.84) ||
+        !(Cov16->GpuSectorRank < 0.86)) {
         return 6;
+    }
+
+    //
+    // Multi-cache-line Assigned16 with an odd GPU sector tail (70 USHORTs =
+    // 5 GPU sectors across 3 host cache lines), poisoning [70..95] with 0xBEEF.
+    //
+
+    ZeroMemory(Assigned16Buf, sizeof(Assigned16Buf));
+    ZeroMemory(Page16Counts, sizeof(Page16Counts));
+    ZeroMemory(LargePage16Counts, sizeof(LargePage16Counts));
+    ZeroMemory(Line16Counts, sizeof(Line16Counts));
+    ZeroStruct(Graph16);
+
+    Assigned16Buf[0] = 1;
+    Assigned16Buf[17] = 2;
+    Assigned16Buf[64] = 3;
+    Assigned16Buf[69] = 4;
+    for (Index = 70; Index < 96; Index++) {
+        Assigned16Buf[Index] = 0xBEEFu;
+    }
+
+    Graph16.Flags.UsingAssigned16 = TRUE;
+    Graph16.NumberOfVertices = 70;
+    Graph16.Assigned16 = Assigned16Buf;
+    Cov16 = &Graph16.Assigned16MemoryCoverage;
+    Cov16->TotalNumberOfPages = 1;
+    Cov16->TotalNumberOfLargePages = 1;
+    Cov16->TotalNumberOfCacheLines = 3;
+    Cov16->TotalNumberOfGpuSectors = 5;
+    Cov16->TotalNumberOfGpuCacheLines = 2;
+    Cov16->NumberOfAssignedPerPage = Page16Counts;
+    Cov16->NumberOfAssignedPerLargePage = LargePage16Counts;
+    Cov16->NumberOfAssignedPerCacheLine = Line16Counts;
+
+    GraphCalculateAssigned16MemoryCoverage(&Graph16);
+    if (Cov16->TotalNumberOfAssigned != 4 ||
+        Cov16->NumberOfUsedGpuSectors != 3 ||
+        Cov16->NumberOfEmptyGpuSectors != 2 ||
+        Cov16->NumberOfAssignedPerGpuSectorCounts[0] != 2 ||
+        Cov16->NumberOfAssignedPerGpuSectorCounts[1] != 2 ||
+        Cov16->NumberOfAssignedPerGpuSectorCounts[2] != 1 ||
+        Cov16->NumberOfUsedGpuCacheLines != 2 ||
+        Cov16->NumberOfEmptyGpuCacheLines != 0 ||
+        Cov16->MaxAssignedPerGpuCacheLineCount != 2 ||
+        Cov16->GpuSectorScore != 6ULL) {
+        return 7;
+    }
+
+    //
+    // Zero-assigned score and rank checks for Assigned32 and Assigned16.
+    //
+
+    ZeroMemory(AssignedBuf, sizeof(AssignedBuf));
+    ZeroMemory(PageCountsA, sizeof(PageCountsA));
+    ZeroMemory(LargePageCountsA, sizeof(LargePageCountsA));
+    ZeroMemory(LineCountsA, sizeof(LineCountsA));
+    ZeroStruct(GraphScalar);
+    GraphScalar.NumberOfVertices = 16;
+    GraphScalar.Assigned = AssignedBuf;
+    CovA = &GraphScalar.AssignedMemoryCoverage;
+    CovA->TotalNumberOfPages = 1;
+    CovA->TotalNumberOfLargePages = 1;
+    CovA->TotalNumberOfCacheLines = 1;
+    CovA->TotalNumberOfGpuSectors = 2;
+    CovA->TotalNumberOfGpuCacheLines = 1;
+    CovA->NumberOfAssignedPerPage = PageCountsA;
+    CovA->NumberOfAssignedPerLargePage = LargePageCountsA;
+    CovA->NumberOfAssignedPerCacheLine = LineCountsA;
+    GraphCalculateAssignedMemoryCoverage(&GraphScalar);
+    if (CovA->GpuSectorScore != 0ULL || !(CovA->GpuSectorRank == 0.0)) {
+        return 8;
+    }
+
+    ZeroMemory(Assigned16Buf, sizeof(Assigned16Buf));
+    ZeroMemory(Page16Counts, sizeof(Page16Counts));
+    ZeroMemory(LargePage16Counts, sizeof(LargePage16Counts));
+    ZeroMemory(Line16Counts, sizeof(Line16Counts));
+    ZeroStruct(Graph16);
+    Graph16.Flags.UsingAssigned16 = TRUE;
+    Graph16.NumberOfVertices = 32;
+    Graph16.Assigned16 = Assigned16Buf;
+    Cov16 = &Graph16.Assigned16MemoryCoverage;
+    Cov16->TotalNumberOfPages = 1;
+    Cov16->TotalNumberOfLargePages = 1;
+    Cov16->TotalNumberOfCacheLines = 1;
+    Cov16->TotalNumberOfGpuSectors = 2;
+    Cov16->TotalNumberOfGpuCacheLines = 1;
+    Cov16->NumberOfAssignedPerPage = Page16Counts;
+    Cov16->NumberOfAssignedPerLargePage = LargePage16Counts;
+    Cov16->NumberOfAssignedPerCacheLine = Line16Counts;
+    GraphCalculateAssigned16MemoryCoverage(&Graph16);
+    if (Cov16->GpuSectorScore != 0ULL || !(Cov16->GpuSectorRank == 0.0)) {
+        return 9;
+    }
+
+    return 0;
+}
+
+#ifdef PH_WINDOWS
+static
+VOID
+CALLBACK
+NoopFinishedWorkCallback(
+    _Inout_ PTP_CALLBACK_INSTANCE Instance,
+    _Inout_opt_ PVOID Parameter,
+    _Inout_ PTP_WORK Work
+    )
+{
+    UNREFERENCED_PARAMETER(Instance);
+    UNREFERENCED_PARAMETER(Parameter);
+    UNREFERENCED_PARAMETER(Work);
+}
+#endif
+
+static
+INT
+TestGraphRegistrationBoundsAndTargetFound(
+    VOID
+    )
+{
+    static PERFECT_HASH_CONTEXT RegContext;
+    static PERFECT_HASH_TABLE RegTable;
+    static GRAPH Winner32;
+    static GRAPH Spare32;
+    static GRAPH Winner16;
+    static GRAPH Spare16;
+    PGRAPH NextGraph = NULL;
+    PTP_WORK DummyWork = NULL;
+    HANDLE NewBestEvent;
+    HRESULT Result;
+
+#ifdef PH_WINDOWS
+    DummyWork = CreateThreadpoolWork(NoopFinishedWorkCallback, NULL, NULL);
+    if (DummyWork == NULL) {
+        return 50;
+    }
+#endif
+
+    NewBestEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (NewBestEvent == NULL) {
+#ifdef PH_WINDOWS
+        CloseThreadpoolWork(DummyWork);
+#endif
+        return 51;
+    }
+
+    //
+    // 1. Assigned32 HighestMaxAssignedPerGpuSectorCount at exact ceiling 8
+    //    with --BestCoverageTargetValue=8 must stop solving AND mark
+    //    Context->State.BestCoverageTargetValueFound = TRUE.
+    //
+
+    ZeroStruct(RegContext);
+    ZeroStruct(RegTable);
+    ZeroStruct(Winner32);
+    ZeroStruct(Spare32);
+    (VOID)InitializeCriticalSectionAndSpinCount(
+        &RegContext.BestGraphCriticalSection,
+        4000
+    );
+    RegContext.Table = &RegTable;
+    RegContext.Frequency.QuadPart = 1000000LL;
+    RegContext.FinishedWork = DummyWork;
+    RegContext.NewBestGraphFoundEvent = NewBestEvent;
+    RegContext.BestCoverageType =
+        BestCoverageTypeHighestMaxAssignedPerGpuSectorCountId;
+    RegContext.BestCoverageAttempts = 10;
+    RegContext.State.HasBestCoverageTargetValue = TRUE;
+    RegContext.State.BestCoverageTargetValueIsDouble = FALSE;
+    RegContext.BestCoverageTargetValue.AsULongLong = 8ULL;
+
+    Winner32.Context = &RegContext;
+    Spare32.Context = &RegContext;
+    Spare32.Flags.IsSpare = TRUE;
+    RegContext.SpareGraph = &Spare32;
+    Winner32.NumberOfKeys = 8;
+    Winner32.AssignedMemoryCoverage.TotalNumberOfGpuSectors = 4;
+    Winner32.AssignedMemoryCoverage.MaxAssignedPerGpuSectorCount = 8;
+
+    Result = GraphRegisterSolved(&Winner32, &NextGraph);
+#ifdef PH_WINDOWS
+    WaitForThreadpoolWorkCallbacks(DummyWork, FALSE);
+#endif
+    DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
+
+    if (Result != PH_S_GRAPH_SOLVING_STOPPED ||
+        NextGraph != NULL ||
+        RegContext.State.BestCoverageTargetValueFound == FALSE) {
+        CloseEvent(NewBestEvent);
+#ifdef PH_WINDOWS
+        CloseThreadpoolWork(DummyWork);
+#endif
+        return 52;
+    }
+
+    //
+    // 2. Assigned32 64-bit GpuSectorScore target 4294967296ULL (2^32) must NOT
+    //    wrap to 0 and match a small score on registration.
+    //
+
+    ResetEvent(NewBestEvent);
+    ZeroStruct(RegContext);
+    ZeroStruct(Winner32);
+    ZeroStruct(Spare32);
+    (VOID)InitializeCriticalSectionAndSpinCount(
+        &RegContext.BestGraphCriticalSection,
+        4000
+    );
+    RegContext.Table = &RegTable;
+    RegContext.Frequency.QuadPart = 1000000LL;
+    RegContext.FinishedWork = DummyWork;
+    RegContext.NewBestGraphFoundEvent = NewBestEvent;
+    RegContext.BestCoverageType = BestCoverageTypeHighestGpuSectorScoreId;
+    RegContext.BestCoverageAttempts = 10;
+    RegContext.State.HasBestCoverageTargetValue = TRUE;
+    RegContext.State.BestCoverageTargetValueIsDouble = FALSE;
+    RegContext.BestCoverageTargetValue.AsULongLong = 4294967296ULL;
+
+    Winner32.Context = &RegContext;
+    Spare32.Context = &RegContext;
+    Spare32.Flags.IsSpare = TRUE;
+    RegContext.SpareGraph = &Spare32;
+    Winner32.NumberOfKeys = 8;
+    Winner32.AssignedMemoryCoverage.GpuSectorScore = 64ULL;
+
+    NextGraph = NULL;
+    Result = GraphRegisterSolved(&Winner32, &NextGraph);
+#ifdef PH_WINDOWS
+    WaitForThreadpoolWorkCallbacks(DummyWork, FALSE);
+#endif
+    DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
+
+    if (Result != PH_S_USE_NEW_GRAPH_FOR_SOLVING ||
+        NextGraph != &Spare32 ||
+        RegContext.State.BestCoverageTargetValueFound != FALSE) {
+        CloseEvent(NewBestEvent);
+#ifdef PH_WINDOWS
+        CloseThreadpoolWork(DummyWork);
+#endif
+        return 53;
+    }
+
+    //
+    // 3. Assigned16 HighestNumberOfEmptyGpuSectors with NumberOfKeys >= 2
+    //    stops early at TotalNumberOfGpuSectors - 1 = 3 and sets
+    //    BestCoverageTargetValueFound when target is 3.
+    //
+
+    ResetEvent(NewBestEvent);
+    ZeroStruct(RegContext);
+    ZeroStruct(Winner16);
+    ZeroStruct(Spare16);
+    (VOID)InitializeCriticalSectionAndSpinCount(
+        &RegContext.BestGraphCriticalSection,
+        4000
+    );
+    RegContext.Table = &RegTable;
+    RegContext.Frequency.QuadPart = 1000000LL;
+    RegContext.FinishedWork = DummyWork;
+    RegContext.NewBestGraphFoundEvent = NewBestEvent;
+    RegContext.BestCoverageType =
+        BestCoverageTypeHighestNumberOfEmptyGpuSectorsId;
+    RegContext.BestCoverageAttempts = 10;
+    RegContext.State.HasBestCoverageTargetValue = TRUE;
+    RegContext.State.BestCoverageTargetValueIsDouble = FALSE;
+    RegContext.BestCoverageTargetValue.AsULongLong = 3ULL;
+
+    Winner16.Context = &RegContext;
+    Winner16.Flags.UsingAssigned16 = TRUE;
+    Spare16.Context = &RegContext;
+    Spare16.Flags.UsingAssigned16 = TRUE;
+    Spare16.Flags.IsSpare = TRUE;
+    RegContext.SpareGraph = &Spare16;
+    Winner16.NumberOfKeys = 4;
+    Winner16.Assigned16MemoryCoverage.TotalNumberOfGpuSectors = 4;
+    Winner16.Assigned16MemoryCoverage.NumberOfEmptyGpuSectors = 3;
+
+    NextGraph = NULL;
+    Result = GraphRegisterSolved16(&Winner16, &NextGraph);
+#ifdef PH_WINDOWS
+    WaitForThreadpoolWorkCallbacks(DummyWork, FALSE);
+#endif
+    DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
+
+    CloseEvent(NewBestEvent);
+#ifdef PH_WINDOWS
+    CloseThreadpoolWork(DummyWork);
+#endif
+
+    if (Result != PH_S_GRAPH_SOLVING_STOPPED ||
+        NextGraph != NULL ||
+        RegContext.State.BestCoverageTargetValueFound == FALSE) {
+        return 54;
     }
 
     return 0;
@@ -816,6 +1235,11 @@ main(
     }
 
     Status = TestFullTableGpuCoverageScalarAvx2And16();
+    if (Status != 0) {
+        return Status;
+    }
+
+    Status = TestGraphRegistrationBoundsAndTargetFound();
     if (Status != 0) {
         return Status;
     }

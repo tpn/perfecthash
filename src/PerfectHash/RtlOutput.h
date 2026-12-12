@@ -787,4 +787,20 @@ static PCSZ Exclamation = "!";
     }                                                       \
     WideOutput = WideOutputBuffer
 
+#define OUTPUT_BEST_GRAPH_VALUE(Info)                      \
+    do {                                                   \
+        if (DoesBestCoverageTypeUseDouble(                 \
+                Context->BestCoverageType)) {              \
+            OUTPUT_DOUBLE((Info).ValueAsDouble);           \
+        } else {                                           \
+            OUTPUT_INT((Info).Value);                      \
+        }                                                  \
+    } while (0)
+
+#define COVERAGE_POST_HISTOGRAM_FIELD(Field)               \
+    ((Coverage != &EmptyCoverage &&                        \
+      Table->State.CoverageUsesAssigned16 != FALSE)        \
+         ? Table->Coverage16->Field                        \
+         : Coverage->Field)
+
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

@@ -784,27 +784,27 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(Slope,                                                                             \
-          Coverage->Slope,                                                                   \
+          COVERAGE_POST_HISTOGRAM_FIELD(Slope),                                              \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(Intercept,                                                                         \
-          Coverage->Intercept,                                                               \
+          COVERAGE_POST_HISTOGRAM_FIELD(Intercept),                                          \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(CorrelationCoefficient,                                                            \
-          Coverage->CorrelationCoefficient,                                                  \
+          COVERAGE_POST_HISTOGRAM_FIELD(CorrelationCoefficient),                             \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(PredictedNumberOfFilledCacheLines,                                                 \
-          Coverage->PredictedNumberOfFilledCacheLines,                                       \
+          COVERAGE_POST_HISTOGRAM_FIELD(PredictedNumberOfFilledCacheLines),                  \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(Score,                                                                             \
-          Coverage->Score,                                                                   \
+          COVERAGE_POST_HISTOGRAM_FIELD(Score),                                              \
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(Rank,                                                                              \
-          Coverage->Rank,                                                                    \
+          COVERAGE_POST_HISTOGRAM_FIELD(Rank),                                               \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(BestGraph1_Attempt,                                                                \
@@ -6639,16 +6639,6 @@ Abstract:
 // Define a macro for initializing the local variables prior to writing a row.
 //
 
-#define OUTPUT_BEST_GRAPH_VALUE(Info)                          \
-    do {                                                       \
-        if (DoesBestCoverageTypeUseDouble(                     \
-                Context->BestCoverageType)) {                  \
-            OUTPUT_DOUBLE((Info).ValueAsDouble);               \
-        } else {                                               \
-            OUTPUT_INT((Info).Value);                          \
-        }                                                      \
-    } while (0)
-
 #define TABLE_CREATE_BEST_CSV_PRE_ROW()                                       \
     PCHAR Base;                                                               \
     PCHAR Output;                                                             \
@@ -6678,8 +6668,8 @@ Abstract:
     OUTPUT_CHR('\n');
 
 #define WRITE_TABLE_CREATE_BEST_CSV_ROW() do {                 \
-    _dtoa_Allocator = Context->Allocator;                      \
     TABLE_CREATE_BEST_CSV_PRE_ROW();                           \
+    _dtoa_Allocator = Context->Allocator;                      \
     TABLE_CREATE_BEST_CSV_ROW_TABLE(                           \
         EXPAND_AS_WRITE_TABLE_CREATE_BEST_ROW_NOT_LAST_COLUMN, \
         EXPAND_AS_WRITE_TABLE_CREATE_BEST_ROW_NOT_LAST_COLUMN, \

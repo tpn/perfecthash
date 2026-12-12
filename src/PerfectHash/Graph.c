@@ -789,9 +789,11 @@ Return Value:
             Graph->Flags.CoverageDirty = TRUE;
             Graph->Vtbl->CalculateAssignedMemoryCoverage(Graph);
             if (IsUsingAssigned16(Graph)) {
+                Context->Table->State.CoverageUsesAssigned16 = TRUE;
                 CopyCoverage16(Context->Table->Coverage16,
                                &Graph->Assigned16MemoryCoverage);
             } else {
+                Context->Table->State.CoverageUsesAssigned16 = FALSE;
                 CopyCoverage(Context->Table->Coverage,
                              &Graph->AssignedMemoryCoverage);
             }
@@ -2377,15 +2379,20 @@ Return Value:
         Graph->Context->Table != NULL &&
         Graph->Context->Table->State.UsingAssigned16 != FALSE
     );
-    NumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors
-                             ? Coverage->TotalNumberOfGpuSectors
-                             : (UsingEmittedAssigned16
-                                    ? NumberOfCacheLines
-                                    : (NumberOfCacheLines << 1));
     TotalNumberOfVertices = Graph->NumberOfVertices
                                 ? Graph->NumberOfVertices
                                 : (NumberOfCacheLines *
                                    NUM_ASSIGNED_PER_CACHE_LINE);
+    NumberOfGpuSectors =
+        Coverage->TotalNumberOfGpuSectors
+            ? Coverage->TotalNumberOfGpuSectors
+            : (UsingEmittedAssigned16
+                   ? ((TotalNumberOfVertices +
+                       NUM_ASSIGNED16_PER_GPU_SECTOR - 1) /
+                      NUM_ASSIGNED16_PER_GPU_SECTOR)
+                   : ((TotalNumberOfVertices +
+                       NUM_ASSIGNED_PER_GPU_SECTOR - 1) /
+                      NUM_ASSIGNED_PER_GPU_SECTOR));
     AssignedCacheLine = (PASSIGNED_CACHE_LINE)Graph->Assigned;
 
     PageIndex = 0;
@@ -2834,15 +2841,20 @@ Return Value:
         Graph->Context->Table != NULL &&
         Graph->Context->Table->State.UsingAssigned16 != FALSE
     );
-    NumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors
-                             ? Coverage->TotalNumberOfGpuSectors
-                             : (UsingEmittedAssigned16
-                                    ? NumberOfCacheLines
-                                    : (NumberOfCacheLines << 1));
     TotalNumberOfVertices = Graph->NumberOfVertices
                                 ? Graph->NumberOfVertices
                                 : (NumberOfCacheLines *
                                    NUM_ASSIGNED_PER_CACHE_LINE);
+    NumberOfGpuSectors =
+        Coverage->TotalNumberOfGpuSectors
+            ? Coverage->TotalNumberOfGpuSectors
+            : (UsingEmittedAssigned16
+                   ? ((TotalNumberOfVertices +
+                       NUM_ASSIGNED16_PER_GPU_SECTOR - 1) /
+                      NUM_ASSIGNED16_PER_GPU_SECTOR)
+                   : ((TotalNumberOfVertices +
+                       NUM_ASSIGNED_PER_GPU_SECTOR - 1) /
+                      NUM_ASSIGNED_PER_GPU_SECTOR));
     AssignedCacheLine = (PASSIGNED_CACHE_LINE)Graph->Assigned;
 
     PageIndex = 0;
@@ -3183,6 +3195,7 @@ Return Value:
     ULONG Index;
     ULONG Count;
     ULONG GpuLineHits;
+    ULONG EffectiveVertices;
     ULONG EffectiveGpuSectors;
     PULONG Value;
     VERTEX Vertex1;
@@ -3380,9 +3393,15 @@ Return Value:
     }
 
     if (Coverage->SubsetHitsPerGpuSector != NULL) {
-        EffectiveGpuSectors = Coverage->TotalNumberOfGpuSectors
-                                  ? Coverage->TotalNumberOfGpuSectors
-                                  : (Coverage->TotalNumberOfCacheLines << 1);
+        EffectiveVertices = Graph->NumberOfVertices
+                                ? Graph->NumberOfVertices
+                                : (Coverage->TotalNumberOfCacheLines *
+                                   NUM_ASSIGNED_PER_CACHE_LINE);
+        EffectiveGpuSectors =
+            Coverage->TotalNumberOfGpuSectors
+                ? Coverage->TotalNumberOfGpuSectors
+                : ((EffectiveVertices + NUM_ASSIGNED_PER_GPU_SECTOR - 1) /
+                   NUM_ASSIGNED_PER_GPU_SECTOR);
         GpuSectorCount = Coverage->SubsetHitsPerGpuSector;
         for (Index = 0; Index < EffectiveGpuSectors; Index++) {
             Count = *GpuSectorCount++;
@@ -3657,6 +3676,7 @@ Return Value:
     ULONG BestGraphIndex = 0;
     ULONGLONG TargetValue = 0;
     ULONGLONG CoverageValue = 0;
+    ULONGLONG BestCoverageValue = 0;
     ULONGLONG CoverageLimit = 0;
     BOOLEAN UsingEmittedAssigned16 = FALSE;
     DOUBLE TargetValueAsDouble = 0.0;
@@ -3671,8 +3691,12 @@ Return Value:
     PPERFECT_HASH_CONTEXT Context;
     PASSIGNED_MEMORY_COVERAGE Coverage;
     PASSIGNED_MEMORY_COVERAGE BestCoverage = NULL;
+    PASSIGNED_MEMORY_COVERAGE CurrentBestCoverage;
     PASSIGNED_MEMORY_COVERAGE PreviousBestCoverage;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
+
+    C_ASSERT(sizeof(((PBEST_GRAPH_INFO)0)->Seeds) ==
+             sizeof(((PGRAPH)0)->Seeds));
 
     ASSERT(!IsUsingAssigned16(Graph));
 
@@ -3809,7 +3833,7 @@ Return Value:
 
 #define EXPAND_AS_DETERMINE_IF_BEST_GRAPH(Name, Comparison, Comparator) \
     case BestCoverageType##Comparison##Name##Id:                        \
-        CoverageValue = (ULONG)Coverage->Name;                        \
+        CoverageValue = (ULONGLONG)Coverage->Name;                      \
         if (Coverage->Name Comparator PreviousBestCoverage->Name) { \
             FOUND_BEST_GRAPH();                                         \
         } else if (Coverage->Name == PreviousBestCoverage->Name) {  \
@@ -3821,6 +3845,7 @@ Return Value:
 
         case BestCoverageTypeNullId:
         case BestCoverageTypeInvalidId:
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
             PH_RAISE(PH_E_UNREACHABLE_CODE);
             break;
 
@@ -3914,6 +3939,7 @@ End:
 
                 case BestCoverageTypeNullId:
                 case BestCoverageTypeInvalidId:
+                    LeaveCriticalSection(&Context->BestGraphCriticalSection);
                     PH_RAISE(PH_E_UNREACHABLE_CODE);
                     break;
 
@@ -3939,7 +3965,7 @@ End:
     }
 
     //
-    // Update the solutions found ratio prior to leaving the critical section.
+    // Update the solutions found ratio while holding the critical section.
     //
 
     Context->RunningSolutionsFoundRatio = (DOUBLE)(
@@ -3948,16 +3974,11 @@ End:
     );
 
     //
-    // Leave the critical section and complete processing.
-    //
-
-    LeaveCriticalSection(&Context->BestGraphCriticalSection);
-
-    //
     // Any failure code at this point is a critical internal invariant failure.
     //
 
     if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
     }
 
@@ -3976,8 +3997,6 @@ End:
         BestGraphInfo->Attempt = Attempt;
         BestGraphInfo->ElapsedMilliseconds = ElapsedMilliseconds;
 
-        C_ASSERT(sizeof(BestGraphInfo->Seeds) == sizeof(Graph->Seeds));
-
         ASSERT(BestGraphInfo != NULL);
 
         for (Index = 0; Index < Graph->NumberOfSeeds; Index++) {
@@ -3987,54 +4006,27 @@ End:
     }
 
     //
-    // We need to determine what type of comparator is being used (i.e. lowest
-    // or highest), because depending on what we're using for comparison, we
-    // may have hit the lowest or highest possible value, in which case, graph
-    // solving can be stopped (even if we haven't hit the target specified by
-    // --BestCoverageAttempts).  For example, if the best coverage type is
-    // LowestNumberOfEmptyCacheLines, and the coverage value is 0, we'll never
-    // beat this, so we can stop graph solving now.
-    //
-    // So, leverage another X-macro expansion to extract the comparator type and
-    // coverage value.  We need to do this here, after the End: label, as the
-    // very first graph being registered may have hit the limit (which we have
-    // seen happen regularly in practice).
+    // Capture the comparator direction, this graph's predicate values (for ETW
+    // and target evaluation), and the active best graph's predicate value and
+    // bounds while still holding BestGraphCriticalSection so a losing worker
+    // never reads a displaced and recycled BestGraph.
     //
 
-    //
-    // N.B. This doesn't apply to the coverage types like Slope which use
-    //      DOUBLEs instead of ULONGs, so, skip comparator check in these
-    //      cases, as long as we're not looking for a target value (in which
-    //      case, we want to capture the coverage value in the appropriate
-    //      local variable (e.g., CoverageValueAsDouble or CoverageValue),
-    //      in order for the final logic that checks to see if we met our
-    //      target to work).
-    //
-
-    if (IsCoverageValueDouble &&
-        !IsLookingForBestCoverageTargetValue(Context)) {
-        goto SkipComparatorCheck;
-    }
-
-    //
-    // Suppress SAL warnings; not sure why it complains here.
-    //
-
-    _No_competing_thread_begin_
-    Coverage = &BestGraph->AssignedMemoryCoverage;
-    _No_competing_thread_end_
+    CurrentBestCoverage = &BestGraph->AssignedMemoryCoverage;
 
 #define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator) \
     case BestCoverageType##Comparison##Name##Id:                    \
         IsLowestComparator = (0 Comparator 1);                      \
         CoverageValue = (ULONGLONG)Coverage->Name;                  \
         CoverageValueAsDouble = (DOUBLE)Coverage->Name;             \
+        BestCoverageValue = (ULONGLONG)CurrentBestCoverage->Name;   \
         break;
 
     switch (CoverageType) {
 
         case BestCoverageTypeNullId:
         case BestCoverageTypeInvalidId:
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
             PH_RAISE(PH_E_UNREACHABLE_CODE);
             break;
 
@@ -4050,16 +4042,15 @@ End:
     //
 
     if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
     }
 
     //
-    // Now we can skip the remaining comparator checks if we're a double and
-    // looking for a target value.
+    // Skip integer floor/ceiling checks for floating-point predicates.
     //
 
-    if (IsCoverageValueDouble &&
-        IsLookingForBestCoverageTargetValue(Context)) {
+    if (IsCoverageValueDouble) {
         goto SkipComparatorCheck;
     }
 
@@ -4070,7 +4061,7 @@ End:
         // indicate stop solving, as we'll never be able to get lower than this.
         //
 
-        if (CoverageValue == 0) {
+        if (BestCoverageValue == 0) {
             StopGraphSolving = TRUE;
         }
 
@@ -4104,6 +4095,7 @@ End:
 
             case BestCoverageTypeNullId:
             case BestCoverageTypeInvalidId:
+                LeaveCriticalSection(&Context->BestGraphCriticalSection);
                 PH_RAISE(PH_E_UNREACHABLE_CODE);
                 break;
 
@@ -4111,9 +4103,9 @@ End:
                 HasLimit = TRUE;
                 CoverageLimit = (
                     (Graph->NumberOfKeys >= 2 &&
-                     Coverage->TotalNumberOfCacheLines > 0)
-                        ? (Coverage->TotalNumberOfCacheLines - 1)
-                        : Coverage->TotalNumberOfCacheLines
+                     CurrentBestCoverage->TotalNumberOfCacheLines > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfCacheLines - 1)
+                        : CurrentBestCoverage->TotalNumberOfCacheLines
                 );
                 break;
 
@@ -4121,9 +4113,9 @@ End:
                 HasLimit = TRUE;
                 CoverageLimit = (
                     (Graph->NumberOfKeys >= 2 &&
-                     Coverage->TotalNumberOfGpuSectors > 0)
-                        ? (Coverage->TotalNumberOfGpuSectors - 1)
-                        : Coverage->TotalNumberOfGpuSectors
+                     CurrentBestCoverage->TotalNumberOfGpuSectors > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfGpuSectors - 1)
+                        : CurrentBestCoverage->TotalNumberOfGpuSectors
                 );
                 break;
 
@@ -4131,9 +4123,9 @@ End:
                 HasLimit = TRUE;
                 CoverageLimit = (
                     (Graph->NumberOfKeys >= 2 &&
-                     Coverage->TotalNumberOfGpuCacheLines > 0)
-                        ? (Coverage->TotalNumberOfGpuCacheLines - 1)
-                        : Coverage->TotalNumberOfGpuCacheLines
+                     CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfGpuCacheLines - 1)
+                        : CurrentBestCoverage->TotalNumberOfGpuCacheLines
                 );
                 break;
 
@@ -4159,7 +4151,7 @@ End:
 #pragma warning(pop)
 
         if (HasLimit) {
-            if (CoverageValue >= CoverageLimit) {
+            if (BestCoverageValue >= CoverageLimit) {
                 StopGraphSolving = TRUE;
             }
         }
@@ -4182,15 +4174,13 @@ SkipComparatorCheck:
     }
 
     //
-    // If we a) haven't already been told stop graph solving, b) found a best
-    // graph, and c) have been told to look for a target value, then check to
-    // see if our coverage value meets the target criteria, factoring in the
-    // underlying data type (i.e. double vs long) and comparator type (lowest
-    // vs highest).
+    // If we found a best graph and have been told to look for a target value,
+    // check whether our coverage value meets the target criteria even if the
+    // theoretical floor/ceiling check above also set StopGraphSolving so
+    // BestCoverageTargetValueFound reflects reaching an exact boundary target.
     //
 
-    if ((StopGraphSolving == FALSE) &&
-        (FoundBestGraph != FALSE) &&
+    if ((FoundBestGraph != FALSE) &&
         IsLookingForBestCoverageTargetValue(Context)) {
 
         if (IsCoverageValueDouble) {
@@ -4209,7 +4199,7 @@ SkipComparatorCheck:
             }
         } else {
             ASSERT(!BestCoverageTargetValueIsDouble(Context));
-            TargetValue = Context->BestCoverageTargetValue.AsULong;
+            TargetValue = Context->BestCoverageTargetValue.AsULongLong;
             if (IsLowestComparator) {
                 if (CoverageValue <= TargetValue) {
                     Context->State.BestCoverageTargetValueFound = TRUE;
@@ -4223,6 +4213,8 @@ SkipComparatorCheck:
             }
         }
     }
+
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
     //
     // Communicate back to the context that solving can stop if indicated.
@@ -6700,13 +6692,15 @@ Return Value:
     Coverage = &Graph->Assigned16MemoryCoverage;
     Coverage->Attempt = Graph->Attempt;
     NumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
-    NumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors
-                             ? Coverage->TotalNumberOfGpuSectors
-                             : (NumberOfCacheLines << 1);
     TotalNumberOfVertices = Graph->NumberOfVertices
                                 ? Graph->NumberOfVertices
                                 : (NumberOfCacheLines *
                                    NUM_ASSIGNED16_PER_CACHE_LINE);
+    NumberOfGpuSectors =
+        Coverage->TotalNumberOfGpuSectors
+            ? Coverage->TotalNumberOfGpuSectors
+            : ((TotalNumberOfVertices + NUM_ASSIGNED16_PER_GPU_SECTOR - 1) /
+               NUM_ASSIGNED16_PER_GPU_SECTOR);
     AssignedCacheLine = (PASSIGNED16_CACHE_LINE)Graph->Assigned16;
 
     PageIndex = 0;
@@ -7092,8 +7086,8 @@ Return Value:
     ULONG BestGraphIndex = 0;
     ULONGLONG TargetValue = 0;
     ULONGLONG CoverageValue = 0;
+    ULONGLONG BestCoverageValue = 0;
     ULONGLONG CoverageLimit = 0;
-    BOOLEAN UsingEmittedAssigned16 = FALSE;
     DOUBLE TargetValueAsDouble = 0.0;
     DOUBLE CoverageValueAsDouble = 0.0;
     LONG EqualBestGraphIndex = 0;
@@ -7106,8 +7100,12 @@ Return Value:
     PPERFECT_HASH_CONTEXT Context;
     PASSIGNED16_MEMORY_COVERAGE Coverage;
     PASSIGNED16_MEMORY_COVERAGE BestCoverage = NULL;
+    PASSIGNED16_MEMORY_COVERAGE CurrentBestCoverage;
     PASSIGNED16_MEMORY_COVERAGE PreviousBestCoverage;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
+
+    C_ASSERT(sizeof(((PBEST_GRAPH_INFO)0)->Seeds) ==
+             sizeof(((PGRAPH)0)->Seeds));
 
     ASSERT(IsUsingAssigned16(Graph));
 
@@ -7244,7 +7242,7 @@ Return Value:
 
 #define EXPAND_AS_DETERMINE_IF_BEST_GRAPH(Name, Comparison, Comparator) \
     case BestCoverageType##Comparison##Name##Id:                        \
-        CoverageValue = (ULONG)Coverage->Name;                          \
+        CoverageValue = (ULONGLONG)Coverage->Name;                      \
         if (Coverage->Name Comparator PreviousBestCoverage->Name) {     \
             FOUND_BEST_GRAPH();                                         \
         } else if (Coverage->Name == PreviousBestCoverage->Name) {      \
@@ -7256,6 +7254,7 @@ Return Value:
 
         case BestCoverageTypeNullId:
         case BestCoverageTypeInvalidId:
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
             PH_RAISE(PH_E_UNREACHABLE_CODE);
             break;
 
@@ -7348,6 +7347,7 @@ End:
 
                 case BestCoverageTypeNullId:
                 case BestCoverageTypeInvalidId:
+                    LeaveCriticalSection(&Context->BestGraphCriticalSection);
                     PH_RAISE(PH_E_UNREACHABLE_CODE);
                     break;
 
@@ -7373,7 +7373,7 @@ End:
     }
 
     //
-    // Update the solutions found ratio prior to leaving the critical section.
+    // Update the solutions found ratio while holding the critical section.
     //
 
     Context->RunningSolutionsFoundRatio = (DOUBLE)(
@@ -7382,16 +7382,11 @@ End:
     );
 
     //
-    // Leave the critical section and complete processing.
-    //
-
-    LeaveCriticalSection(&Context->BestGraphCriticalSection);
-
-    //
     // Any failure code at this point is a critical internal invariant failure.
     //
 
     if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
     }
 
@@ -7410,8 +7405,6 @@ End:
         BestGraphInfo->Attempt = Attempt;
         BestGraphInfo->ElapsedMilliseconds = ElapsedMilliseconds;
 
-        C_ASSERT(sizeof(BestGraphInfo->Seeds) == sizeof(Graph->Seeds));
-
         ASSERT(BestGraphInfo != NULL);
 
         for (Index = 0; Index < Graph->NumberOfSeeds; Index++) {
@@ -7420,54 +7413,27 @@ End:
     }
 
     //
-    // We need to determine what type of comparator is being used (i.e. lowest
-    // or highest), because depending on what we're using for comparison, we
-    // may have hit the lowest or highest possible value, in which case, graph
-    // solving can be stopped (even if we haven't hit the target specified by
-    // --BestCoverageAttempts).  For example, if the best coverage type is
-    // LowestNumberOfEmptyCacheLines, and the coverage value is 0, we'll never
-    // beat this, so we can stop graph solving now.
-    //
-    // So, leverage another X-macro expansion to extract the comparator type and
-    // coverage value.  We need to do this here, after the End: label, as the
-    // very first graph being registered may have hit the limit (which we have
-    // seen happen regularly in practice).
+    // Capture the comparator direction, this graph's predicate values (for ETW
+    // and target evaluation), and the active best graph's predicate value and
+    // bounds while still holding BestGraphCriticalSection so a losing worker
+    // never reads a displaced and recycled BestGraph.
     //
 
-    //
-    // N.B. This doesn't apply to the coverage types like Slope which use
-    //      DOUBLEs instead of ULONGs, so, skip comparator check in these
-    //      cases, as long as we're not looking for a target value (in which
-    //      case, we want to capture the coverage value in the appropriate
-    //      local variable (e.g., CoverageValueAsDouble or CoverageValue),
-    //      in order for the final logic that checks to see if we met our
-    //      target to work).
-    //
-
-    if (IsCoverageValueDouble &&
-        !IsLookingForBestCoverageTargetValue(Context)) {
-        goto SkipComparatorCheck;
-    }
-
-    //
-    // Suppress SAL warnings; not sure why it complains here.
-    //
-
-    _No_competing_thread_begin_
-    Coverage = &BestGraph->Assigned16MemoryCoverage;
-    _No_competing_thread_end_
+    CurrentBestCoverage = &BestGraph->Assigned16MemoryCoverage;
 
 #define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator) \
     case BestCoverageType##Comparison##Name##Id:                    \
         IsLowestComparator = (0 Comparator 1);                      \
         CoverageValue = (ULONGLONG)Coverage->Name;                  \
         CoverageValueAsDouble = (DOUBLE)Coverage->Name;             \
+        BestCoverageValue = (ULONGLONG)CurrentBestCoverage->Name;   \
         break;
 
     switch (CoverageType) {
 
         case BestCoverageTypeNullId:
         case BestCoverageTypeInvalidId:
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
             PH_RAISE(PH_E_UNREACHABLE_CODE);
             break;
 
@@ -7483,16 +7449,15 @@ End:
     //
 
     if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
     }
 
     //
-    // Now we can skip the remaining comparator checks if we're a double and
-    // looking for a target value.
+    // Skip integer floor/ceiling checks for floating-point predicates.
     //
 
-    if (IsCoverageValueDouble &&
-        IsLookingForBestCoverageTargetValue(Context)) {
+    if (IsCoverageValueDouble) {
         goto SkipComparatorCheck;
     }
 
@@ -7503,7 +7468,7 @@ End:
         // indicate stop solving, as we'll never be able to get lower than this.
         //
 
-        if (CoverageValue == 0) {
+        if (BestCoverageValue == 0) {
             StopGraphSolving = TRUE;
         }
 
@@ -7517,7 +7482,6 @@ End:
         //
 
         HasLimit = FALSE;
-        (VOID)UsingEmittedAssigned16;
 
         //
         // Disable "enum not handled in switch statement" warning.
@@ -7534,6 +7498,7 @@ End:
 
             case BestCoverageTypeNullId:
             case BestCoverageTypeInvalidId:
+                LeaveCriticalSection(&Context->BestGraphCriticalSection);
                 PH_RAISE(PH_E_UNREACHABLE_CODE);
                 break;
 
@@ -7541,9 +7506,9 @@ End:
                 HasLimit = TRUE;
                 CoverageLimit = (
                     (Graph->NumberOfKeys >= 2 &&
-                     Coverage->TotalNumberOfCacheLines > 0)
-                        ? (Coverage->TotalNumberOfCacheLines - 1)
-                        : Coverage->TotalNumberOfCacheLines
+                     CurrentBestCoverage->TotalNumberOfCacheLines > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfCacheLines - 1)
+                        : CurrentBestCoverage->TotalNumberOfCacheLines
                 );
                 break;
 
@@ -7551,9 +7516,9 @@ End:
                 HasLimit = TRUE;
                 CoverageLimit = (
                     (Graph->NumberOfKeys >= 2 &&
-                     Coverage->TotalNumberOfGpuSectors > 0)
-                        ? (Coverage->TotalNumberOfGpuSectors - 1)
-                        : Coverage->TotalNumberOfGpuSectors
+                     CurrentBestCoverage->TotalNumberOfGpuSectors > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfGpuSectors - 1)
+                        : CurrentBestCoverage->TotalNumberOfGpuSectors
                 );
                 break;
 
@@ -7561,9 +7526,9 @@ End:
                 HasLimit = TRUE;
                 CoverageLimit = (
                     (Graph->NumberOfKeys >= 2 &&
-                     Coverage->TotalNumberOfGpuCacheLines > 0)
-                        ? (Coverage->TotalNumberOfGpuCacheLines - 1)
-                        : Coverage->TotalNumberOfGpuCacheLines
+                     CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfGpuCacheLines - 1)
+                        : CurrentBestCoverage->TotalNumberOfGpuCacheLines
                 );
                 break;
 
@@ -7589,7 +7554,7 @@ End:
 #pragma warning(pop)
 
         if (HasLimit) {
-            if (CoverageValue >= CoverageLimit) {
+            if (BestCoverageValue >= CoverageLimit) {
                 StopGraphSolving = TRUE;
             }
         }
@@ -7612,15 +7577,13 @@ SkipComparatorCheck:
     }
 
     //
-    // If we a) haven't already been told stop graph solving, b) found a best
-    // graph, and c) have been told to look for a target value, then check to
-    // see if our coverage value meets the target criteria, factoring in the
-    // underlying data type (i.e. double vs long) and comparator type (lowest
-    // vs highest).
+    // If we found a best graph and have been told to look for a target value,
+    // check whether our coverage value meets the target criteria even if the
+    // theoretical floor/ceiling check above also set StopGraphSolving so
+    // BestCoverageTargetValueFound reflects reaching an exact boundary target.
     //
 
-    if ((StopGraphSolving == FALSE) &&
-        (FoundBestGraph != FALSE) &&
+    if ((FoundBestGraph != FALSE) &&
         IsLookingForBestCoverageTargetValue(Context)) {
 
         if (IsCoverageValueDouble) {
@@ -7639,7 +7602,7 @@ SkipComparatorCheck:
             }
         } else {
             ASSERT(!BestCoverageTargetValueIsDouble(Context));
-            TargetValue = Context->BestCoverageTargetValue.AsULong;
+            TargetValue = Context->BestCoverageTargetValue.AsULongLong;
             if (IsLowestComparator) {
                 if (CoverageValue <= TargetValue) {
                     Context->State.BestCoverageTargetValueFound = TRUE;
@@ -7653,6 +7616,8 @@ SkipComparatorCheck:
             }
         }
     }
+
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
     //
     // Communicate back to the context that solving can stop if indicated.

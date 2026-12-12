@@ -468,6 +468,7 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
 
     ULONG NumberOfKeysWithVerticesMappingToSameGpuSector;
     ULONG NumberOfKeysWithVerticesMappingToSameGpuCacheLine;
+    ULONG GpuPadding;
 
     ULONGLONG GpuSectorScore;
     DOUBLE GpuSectorRank;
@@ -827,6 +828,7 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
 
     ULONG NumberOfKeysWithVerticesMappingToSameGpuSector;
     ULONG NumberOfKeysWithVerticesMappingToSameGpuCacheLine;
+    ULONG GpuPadding;
 
     ULONGLONG GpuSectorScore;
     DOUBLE GpuSectorRank;
@@ -2408,6 +2410,7 @@ extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
 extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE_FOR_KEYS_SUBSET
     GraphCalculateAssignedMemoryCoverageForKeysSubset;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved;
+extern GRAPH_REGISTER_SOLVED GraphRegisterSolved16;
 PGRAPH
 GraphGetReplacementForNewBest(
     _In_ PGRAPH Graph,

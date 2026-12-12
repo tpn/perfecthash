@@ -166,7 +166,9 @@ Abstract:
         Graph->SolutionNumber,                                    \
         ElapsedMilliseconds,                                      \
         (ULONG)CoverageType,                                      \
-        CoverageValue,                                            \
+        ((CoverageValue > (ULONGLONG)MAXULONG)                    \
+             ? MAXULONG                                           \
+             : (ULONG)CoverageValue),                             \
         CoverageValueAsDouble,                                    \
         (StopGraphSolving != FALSE),                              \
         (FoundBestGraph != FALSE),                                \

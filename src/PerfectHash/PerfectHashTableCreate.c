@@ -889,7 +889,8 @@ Return Value:
                     Context->BestCoverageTargetValue.AsDouble = Param->AsDouble;
                 } else {
                     Context->State.BestCoverageTargetValueIsDouble = FALSE;
-                    Context->BestCoverageTargetValue.AsULong = Param->AsULong;
+                    Context->BestCoverageTargetValue.AsULongLong =
+                        Param->AsULongLong;
                 }
 
                 break;

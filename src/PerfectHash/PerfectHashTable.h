@@ -86,10 +86,18 @@ typedef union _PERFECT_HASH_TABLE_STATE {
         ULONG UsingFastRange:1;
 
         //
+        // When set, indicates Table->Coverage16 holds a native 16-bit
+        // ASSIGNED16_MEMORY_COVERAGE snapshot rather than 32-bit
+        // ASSIGNED_MEMORY_COVERAGE.
+        //
+
+        ULONG CoverageUsesAssigned16:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:24;
+        ULONG Unused:23;
     };
     LONG AsLong;
     ULONG AsULong;

@@ -4263,30 +4263,32 @@ DoesBestCoverageTypeRequireKeysSubset(
     _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
     )
 {
-    switch (Type) {
-        case BestCoverageTypeHighestMaxAssignedPerCacheLineCountForKeysSubsetId:
-        case BestCoverageTypeLowestMaxAssignedPerCacheLineCountForKeysSubsetId:
-        case BestCoverageTypeHighestMaxAssignedPerGpuSectorCountForKeysSubsetId:
-        case BestCoverageTypeLowestMaxAssignedPerGpuSectorCountForKeysSubsetId:
-        case
-          BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountForKeysSubsetId:
-        case
-          BestCoverageTypeLowestMaxAssignedPerGpuCacheLineCountForKeysSubsetId:
-        case BestCoverageTypeLowestNumberOfPagesUsedByKeysSubsetId:
-        case BestCoverageTypeLowestNumberOfLargePagesUsedByKeysSubsetId:
-        case BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId:
-        case BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId:
-        case BestCoverageTypeLowestNumberOfGpuCacheLinesUsedByKeysSubsetId:
-        case BestCoverageTypeHighestNumberOfPagesUsedByKeysSubsetId:
-        case BestCoverageTypeHighestNumberOfLargePagesUsedByKeysSubsetId:
-        case BestCoverageTypeHighestNumberOfCacheLinesUsedByKeysSubsetId:
-        case BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId:
-        case BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId:
-            return TRUE;
-
-        default:
-            return FALSE;
-    }
+    return (
+        Type ==
+          BestCoverageTypeHighestMaxAssignedPerCacheLineCountForKeysSubsetId ||
+        Type ==
+          BestCoverageTypeLowestMaxAssignedPerCacheLineCountForKeysSubsetId  ||
+        Type ==
+          BestCoverageTypeHighestMaxAssignedPerGpuSectorCountForKeysSubsetId ||
+        Type ==
+          BestCoverageTypeLowestMaxAssignedPerGpuSectorCountForKeysSubsetId  ||
+        Type ==
+          BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountForKeysSubsetId
+                                                                             ||
+        Type ==
+          BestCoverageTypeLowestMaxAssignedPerGpuCacheLineCountForKeysSubsetId
+                                                                             ||
+        Type == BestCoverageTypeLowestNumberOfPagesUsedByKeysSubsetId        ||
+        Type == BestCoverageTypeLowestNumberOfLargePagesUsedByKeysSubsetId   ||
+        Type == BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId   ||
+        Type == BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId   ||
+        Type == BestCoverageTypeLowestNumberOfGpuCacheLinesUsedByKeysSubsetId ||
+        Type == BestCoverageTypeHighestNumberOfPagesUsedByKeysSubsetId       ||
+        Type == BestCoverageTypeHighestNumberOfLargePagesUsedByKeysSubsetId  ||
+        Type == BestCoverageTypeHighestNumberOfCacheLinesUsedByKeysSubsetId  ||
+        Type == BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId  ||
+        Type == BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId
+    );
 }
 
 FORCEINLINE

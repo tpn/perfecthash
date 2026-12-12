@@ -20,6 +20,100 @@ Abstract:
 
 double wstrtod(wchar_t *string, wchar_t **endPtr);
 
+static
+BOOLEAN
+TryParseULongLongFromUnicodeString(
+    _In_ PCUNICODE_STRING String,
+    _Out_ PULONGLONG ValuePointer
+    )
+{
+    ULONG Base;
+    ULONG Digit;
+    WCHAR Current;
+    PCWSTR Cursor;
+    USHORT Remaining;
+    BOOLEAN SawDigit;
+    ULONGLONG RunningTotal;
+
+    if (ValuePointer == NULL) {
+        return FALSE;
+    }
+
+    *ValuePointer = 0;
+    if (String == NULL || String->Buffer == NULL || String->Length == 0) {
+        return FALSE;
+    }
+
+    Cursor = String->Buffer;
+    Remaining = String->Length / sizeof(WCHAR);
+    if (Remaining == 0) {
+        return FALSE;
+    }
+
+    if (*Cursor == L'+') {
+        Cursor++;
+        Remaining--;
+    } else if (*Cursor == L'-') {
+        return FALSE;
+    }
+
+    Base = 10;
+    if (Remaining >= 2 && Cursor[0] == L'0') {
+        if (Cursor[1] == L'x' || Cursor[1] == L'X') {
+            Base = 16;
+            Cursor += 2;
+            Remaining -= 2;
+        } else if (Cursor[1] == L'o' || Cursor[1] == L'O') {
+            Base = 8;
+            Cursor += 2;
+            Remaining -= 2;
+        } else if (Cursor[1] == L'b' || Cursor[1] == L'B') {
+            Base = 2;
+            Cursor += 2;
+            Remaining -= 2;
+        }
+    }
+
+    if (Remaining == 0) {
+        return FALSE;
+    }
+
+    SawDigit = FALSE;
+    RunningTotal = 0;
+    while (Remaining > 0) {
+        Current = *Cursor;
+        if (Current >= L'0' && Current <= L'9') {
+            Digit = (ULONG)(Current - L'0');
+        } else if (Current >= L'A' && Current <= L'Z') {
+            Digit = (ULONG)(Current - L'A' + 10);
+        } else if (Current >= L'a' && Current <= L'z') {
+            Digit = (ULONG)(Current - L'a' + 10);
+        } else {
+            return FALSE;
+        }
+
+        if (Digit >= Base) {
+            return FALSE;
+        }
+
+        if (RunningTotal > ((~0ULL) - (ULONGLONG)Digit) / (ULONGLONG)Base) {
+            return FALSE;
+        }
+
+        RunningTotal = (RunningTotal * (ULONGLONG)Base) + (ULONGLONG)Digit;
+        SawDigit = TRUE;
+        Cursor++;
+        Remaining--;
+    }
+
+    if (!SawDigit) {
+        return FALSE;
+    }
+
+    *ValuePointer = RunningTotal;
+    return TRUE;
+}
+
 //
 // Helper macro for defining local UNICODE_STRING structures.
 //
@@ -1088,6 +1182,7 @@ Return Value:
     USHORT Index;
     ULONG Value = 0;
     LONG64 Value64 = 0;
+    ULONGLONG TargetULongLong = 0;
     PWSTR Source;
     DOUBLE Double;
     PCHAR Buffer;
@@ -1599,7 +1694,14 @@ Return Value:
             ADD_PARAM_IF_EQUAL_AND_VALUE_IS_DOUBLE(BestCoverageTargetValue,
                                                    BEST_COVERAGE_TARGET_VALUE);
         } else {
-            ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(BestCoverageTargetValue);
+            if (!TryParseULongLongFromUnicodeString(ValueString,
+                                                    &TargetULongLong)) {
+                Result = PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE;
+                goto Error;
+            }
+            SET_PARAM_ID(BestCoverageTargetValue);
+            LocalParam.AsULongLong = TargetULongLong;
+            goto AddParam;
         }
     }
 

@@ -568,6 +568,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     union {
         DOUBLE AsDouble;
         ULONG AsULong;
+        ULONGLONG AsULongLong;
     } BestCoverageTargetValue;
 
     //
