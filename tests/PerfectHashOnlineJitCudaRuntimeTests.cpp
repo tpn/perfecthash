@@ -773,6 +773,50 @@ int main() {
 #ifndef _WIN32
     RunCompilerSmokeChecks(smoke_tbl.get());
 #endif
+
+    // Also run headless NVRTC, NVCC embedded-table, and plain C++17 checks on
+    // a full-width 64-bit PilotMphf table.
+    std::vector<uint64_t> pilot_smoke_keys;
+    pilot_smoke_keys.push_back(0ULL);
+    pilot_smoke_keys.push_back(0xFFFFFFFFFFFFFFFFULL);
+    for (uint64_t i = 1; pilot_smoke_keys.size() < 128; ++i) {
+      uint64_t v = i * 0x9E3779B97F4A7C15ULL;
+      v ^= v >> 30u;
+      v *= 0xBF58476D1CE4E5B9ULL;
+      v ^= v >> 31u;
+      if (v != 0ULL && v != 0xFFFFFFFFFFFFFFFFULL) {
+        pilot_smoke_keys.push_back(v);
+      }
+    }
+    PH_ONLINE_JIT_TABLE *raw_pilot_smoke = nullptr;
+    if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
+                                   PhOnlineJitHashMulshrolate4RX,
+                                   pilot_smoke_keys.data(),
+                                   pilot_smoke_keys.size(),
+                                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                   &raw_pilot_smoke) < 0) {
+      std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot smoke) failed\n");
+      return 1;
+    }
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        pilot_smoke_tbl(raw_pilot_smoke, &PhOnlineJitReleaseTable);
+
+    char *raw_pilot_src = nullptr;
+    size_t pilot_src_size = 0;
+    if (PhOnlineJitGetCudaSourceEx(
+            pilot_smoke_tbl.get(), 0u, &raw_pilot_src, &pilot_src_size) < 0 ||
+        raw_pilot_src == nullptr) {
+      std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(pilot smoke) failed\n");
+      return 1;
+    }
+    std::string pilot_smoke_src(raw_pilot_src, pilot_src_size);
+    PhOnlineJitFreeCudaSource(raw_pilot_src);
+
+    (void)CompileJitCudaSourceToPtx(
+        pilot_smoke_src, false, SelectDefaultHeadlessNvrtcArch());
+#ifndef _WIN32
+    RunCompilerSmokeChecks(pilot_smoke_tbl.get());
+#endif
   }
 
   CudaDriverApi cu;
@@ -1058,6 +1102,175 @@ int main() {
                      max_smem_optin,
                      "x = (x ^ t) | (t >>",
                      "chm64_pext6stage_emb");
+  }
+
+  // 4. 32-bit PilotMphf (including literal key 0 and UINT32_MAX).
+  {
+    std::vector<uint32_t> pilot32_keys;
+    pilot32_keys.reserve(1024);
+    pilot32_keys.push_back(0u);
+    pilot32_keys.push_back(0xFFFFFFFFu);
+    for (uint32_t i = 1; pilot32_keys.size() < 1024; ++i) {
+      const uint32_t k = (i * 2654435761u) ^ 0x3C6EF372u;
+      if (k != 0u && k != 0xFFFFFFFFu) {
+        pilot32_keys.push_back(k);
+      }
+    }
+
+    PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+    if (PhOnlineJitCreateTable32Ex(ph_ctx.get(),
+                                   PhOnlineJitHashMulshrolate4RX,
+                                   pilot32_keys.data(),
+                                   pilot32_keys.size(),
+                                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                   &raw_tbl) < 0) {
+      std::fprintf(stderr, "PhOnlineJitCreateTable32Ex(pilot32) failed\n");
+      return 1;
+    }
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)> tbl(
+        raw_tbl, &PhOnlineJitReleaseTable);
+
+    std::vector<uint32_t> probes;
+    probes.reserve(3119);
+    for (size_t i = 0; i < 3119; ++i) {
+      probes.push_back(pilot32_keys[(i * 43u) % pilot32_keys.size()]);
+    }
+    std::vector<uint32_t> expected(probes.size(), 0xFFFFFFFFu);
+    if (PhOnlineJitIndex32Batch(
+            tbl.get(), probes.data(), probes.size(), expected.data()) < 0) {
+      std::fprintf(stderr, "PhOnlineJitIndex32Batch(pilot32) failed\n");
+      return 1;
+    }
+    VerifyTableOnGpu(cu,
+                     tbl.get(),
+                     probes,
+                     expected,
+                     true,
+                     target_arch,
+                     max_smem_default,
+                     max_smem_optin,
+                     "__umul64hi(a, coeff)",
+                     "pilot32_ext");
+    VerifyTableOnGpu(cu,
+                     tbl.get(),
+                     probes,
+                     expected,
+                     false,
+                     target_arch,
+                     max_smem_default,
+                     max_smem_optin,
+                     "__umul64hi(a, coeff)",
+                     "pilot32_emb");
+  }
+
+  // 5. Full-width non-downsized 64-bit PilotMphf:
+  //    - Single-part N=2048 (embedded & external)
+  //    - Multi-part N=262,144 (NumParts == 2, ~84 KB packed Remap+Pilots ->
+  //      exercises multi-part shard routing, overflow-hole remap loads, and
+  //      opt-in dynamic CTA smem lookup across all 262,144 keys!).
+  {
+    auto mix64 = [](uint64_t x) -> uint64_t {
+      x ^= x >> 30u;
+      x *= 0xBF58476D1CE4E5B9ULL;
+      x ^= x >> 27u;
+      x *= 0x94D049BB133111EBULL;
+      x ^= x >> 31u;
+      return x;
+    };
+    std::vector<uint64_t> master64;
+    master64.reserve(262144);
+    master64.push_back(0ULL);
+    master64.push_back(0xFFFFFFFFFFFFFFFFULL);
+    for (uint64_t i = 1; master64.size() < 262144; ++i) {
+      const uint64_t k = mix64(i);
+      if (k != 0ULL && k != 0xFFFFFFFFFFFFFFFFULL) {
+        master64.push_back(k);
+      }
+    }
+
+    // Single-part N=2048 (both external and embedded).
+    {
+      PH_ONLINE_JIT_TABLE *raw_t2k = nullptr;
+      if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
+                                     PhOnlineJitHashMulshrolate4RX,
+                                     master64.data(),
+                                     2048,
+                                     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                     &raw_t2k) < 0) {
+        std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot64_2k) failed\n");
+        return 1;
+      }
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          t2k(raw_t2k, &PhOnlineJitReleaseTable);
+
+      std::vector<uint64_t> probes(master64.begin(), master64.begin() + 2048);
+      for (size_t i = 0; i < 777; ++i) {
+        probes.push_back(master64[(i * 53u) % 2048]);
+      }
+      std::vector<uint32_t> expected(probes.size(), 0xFFFFFFFFu);
+      if (PhOnlineJitIndex64Batch(
+              t2k.get(), probes.data(), probes.size(), expected.data()) < 0) {
+        std::fprintf(stderr, "PhOnlineJitIndex64Batch(pilot64_2k) failed\n");
+        return 1;
+      }
+      VerifyTableOnGpu(cu,
+                       t2k.get(),
+                       probes,
+                       expected,
+                       true,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "inline constexpr uint32_t algorithm_id = 100u;",
+                       "pilot64_2k_ext");
+      VerifyTableOnGpu(cu,
+                       t2k.get(),
+                       probes,
+                       expected,
+                       false,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "inline constexpr uint32_t algorithm_id = 100u;",
+                       "pilot64_2k_emb");
+    }
+
+    // Multi-part N=262,144 (NumParts == 2, ~84 KB packed Remap+Pilots,
+    // exercises all 262,144 keys including overflow remap slots in both global
+    // and opt-in dynamic CTA smem!).
+    {
+      (void)PhOnlineJitSetMaxConcurrency(ph_ctx.get(), 4u);
+      PH_ONLINE_JIT_TABLE *raw_t256k = nullptr;
+      if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
+                                     PhOnlineJitHashMulshrolate4RX,
+                                     master64.data(),
+                                     master64.size(),
+                                     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                     &raw_t256k) < 0) {
+        std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot64_256k) failed\n");
+        return 1;
+      }
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          t256k(raw_t256k, &PhOnlineJitReleaseTable);
+
+      std::vector<uint32_t> expected(master64.size(), 0xFFFFFFFFu);
+      if (PhOnlineJitIndex64Batch(
+              t256k.get(), master64.data(), master64.size(), expected.data()) <
+          0) {
+        std::fprintf(stderr, "PhOnlineJitIndex64Batch(pilot64_256k) failed\n");
+        return 1;
+      }
+      VerifyTableOnGpu(cu,
+                       t256k.get(),
+                       master64,
+                       expected,
+                       true,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "if constexpr (num_parts == 1u)",
+                       "pilot64_256k_multipart_ext");
+    }
   }
 
   CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device), "cuDevicePrimaryCtxRelease");
