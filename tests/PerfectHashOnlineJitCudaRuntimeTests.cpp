@@ -267,22 +267,52 @@ CompiledPtx CompileJitCudaSourceToPtx(const std::string &base_source,
       "    }\n"
       "}\n";
 
-  const char *header_names[] = {"stddef.h", "stdint.h"};
-  const char *header_sources[] = {
-      "using size_t = decltype(sizeof(0));\n",
-      "using uint8_t = unsigned char;\n"
-      "using uint16_t = unsigned short;\n"
-      "using uint32_t = unsigned int;\n"
-      "using uint64_t = unsigned long long;\n",
-  };
+  // 1. Also verify NVRTC composition when the consumer supplies an LP64
+  // `<stdint.h>` virtual header defining `uint64_t` as `unsigned long`.
+  {
+    const std::string lp64_source = "#include <stdint.h>\n" + source;
+    const char *lp64_hdr_name = "stdint.h";
+    const char *lp64_hdr_src = "#pragma once\nusing uint64_t = unsigned long;\n";
+    nvrtcProgram lp64_prog = nullptr;
+    CheckNvrtc(nvrtcCreateProgram(&lp64_prog,
+                                  lp64_source.c_str(),
+                                  "online_jit_cuda_lp64_stdint_test.cu",
+                                  1,
+                                  &lp64_hdr_src,
+                                  &lp64_hdr_name),
+               "nvrtcCreateProgram(lp64 stdint.h)");
+    const std::string lp64_arch_opt =
+        "--gpu-architecture=compute_" + std::to_string(target_arch);
+    const char *lp64_opts[] = {
+        "--std=c++17",
+        "--device-as-default-execution-space",
+        lp64_arch_opt.c_str(),
+    };
+    const nvrtcResult lp64_res = nvrtcCompileProgram(lp64_prog, 3, lp64_opts);
+    if (lp64_res != NVRTC_SUCCESS) {
+      size_t lp64_log_size = 0;
+      nvrtcGetProgramLogSize(lp64_prog, &lp64_log_size);
+      std::string lp64_log(lp64_log_size, '\0');
+      if (lp64_log_size > 1) {
+        nvrtcGetProgramLog(lp64_prog, lp64_log.data());
+      }
+      std::fprintf(stderr,
+                   "LP64 virtual stdint.h NVRTC compile log:\n%s\n",
+                   lp64_log.c_str());
+    }
+    CheckNvrtc(lp64_res, "nvrtcCompileProgram(lp64 stdint.h)");
+    CheckNvrtc(nvrtcDestroyProgram(&lp64_prog),
+               "nvrtcDestroyProgram(lp64 stdint.h)");
+  }
 
+  // 2. Verify standalone NVRTC compilation with zero virtual headers!
   nvrtcProgram prog = nullptr;
   CheckNvrtc(nvrtcCreateProgram(&prog,
                                 source.c_str(),
                                 "online_jit_cuda_runtime_test.cu",
-                                2,
-                                header_sources,
-                                header_names),
+                                0,
+                                nullptr,
+                                nullptr),
              "nvrtcCreateProgram");
 
   const char *kIndexExpr =
@@ -334,7 +364,10 @@ CompiledPtx CompileJitCudaSourceToPtx(const std::string &base_source,
 }
 
 #ifndef _WIN32
-void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table32) {
+template <typename KeyT>
+void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table,
+                            const std::vector<KeyT> &keys,
+                            const std::vector<uint32_t> &expected) {
   namespace fs = std::filesystem;
   std::string tmpl =
       (fs::temp_directory_path() / "ph_cuda_emit_smoke_XXXXXX").string();
@@ -349,12 +382,14 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table32) {
 
 #if defined(PH_TEST_CXX_COMPILER)
   if (fs::exists(PH_TEST_CXX_COMPILER)) {
+    // Emit host-compatible fragment WITH embedded table_data, compile under
+    // strict ISO C++17 (`-std=c++17 -pedantic-errors`), and execute the binary
+    // to verify host C++ `index_from_key` matches `PhOnlineJitIndex*Batch`!
     char *raw_src = nullptr;
     size_t src_size = 0;
     if (PhOnlineJitGetCudaSourceEx(
-            table32,
-            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS |
-                PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA,
+            table,
+            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS,
             &raw_src,
             &src_size) < 0 ||
         raw_src == nullptr) {
@@ -362,22 +397,174 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table32) {
       fs::remove_all(temp_dir);
       std::exit(1);
     }
-    const fs::path cpp_path = temp_dir / "host_fragment_check.cpp";
-    {
-      std::ofstream out(cpp_path, std::ios::binary);
-      out.write(raw_src, static_cast<std::streamsize>(src_size));
-    }
+    std::string host_tu(raw_src, src_size);
     PhOnlineJitFreeCudaSource(raw_src);
 
-    const std::string cmd =
+    host_tu += "\nint main() {\n";
+    host_tu += "  namespace gen = perfecthash::generated::online_jit_table;\n";
+    host_tu += "  const gen::original_key_type kKeys[] = {\n";
+    for (size_t i = 0; i < keys.size(); ++i) {
+      host_tu += "    static_cast<gen::original_key_type>(" +
+                 std::to_string(static_cast<unsigned long long>(keys[i])) +
+                 "ULL),\n";
+    }
+    host_tu += "  };\n";
+    host_tu += "  const uint32_t kExpected[] = {\n";
+    for (size_t i = 0; i < expected.size(); ++i) {
+      host_tu += "    " + std::to_string(expected[i]) + "u,\n";
+    }
+    host_tu += "  };\n";
+    host_tu += "  for (size_t i = 0; i < " + std::to_string(keys.size()) +
+               "u; ++i) {\n";
+    host_tu += "    if (gen::index_from_key(kKeys[i], gen::table_data) != "
+               "kExpected[i]) {\n";
+    host_tu += "      return 1;\n";
+    host_tu += "    }\n";
+    host_tu += "  }\n";
+    host_tu += "  return 0;\n";
+    host_tu += "}\n";
+
+    const fs::path cpp_path = temp_dir / "host_fragment_exec_check.cpp";
+    const fs::path bin_path = temp_dir / "host_fragment_exec_check";
+    {
+      std::ofstream out(cpp_path, std::ios::binary);
+      out.write(host_tu.data(), static_cast<std::streamsize>(host_tu.size()));
+    }
+
+    const std::string compile_cmd =
         "\"" + std::string(PH_TEST_CXX_COMPILER) +
-        "\" -std=c++17 -fsyntax-only \"" + cpp_path.string() + "\"";
-    const int rc = std::system(cmd.c_str());
+        "\" -std=c++17 -pedantic-errors -Wall -Wextra \"" + cpp_path.string() +
+        "\" -o \"" + bin_path.string() + "\"";
+    int rc = std::system(compile_cmd.c_str());
     if (rc != 0) {
       std::fprintf(stderr,
-                   "Plain C++17 syntax check failed (rc=%d): %s\n",
+                   "Strict ISO C++17 compile check failed (rc=%d): %s\n",
                    rc,
-                   cmd.c_str());
+                   compile_cmd.c_str());
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+
+    const std::string run_cmd = "\"" + bin_path.string() + "\"";
+    rc = std::system(run_cmd.c_str());
+    if (rc != 0) {
+      std::fprintf(stderr,
+                   "Host C++17 index_from_key execution mismatch (rc=%d)\n",
+                   rc);
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+
+    // Also verify `OMIT_KERNELS | OMIT_TABLE_DATA` external-table fragment
+    // compiles under `-std=c++17 -pedantic-errors -Wall -Wextra` AND executes
+    // `index_from_key` against exported `PhOnlineJitGetCudaTableData` (placed
+    // at an intentionally 1-byte-unaligned offset for byte-addressed PilotMphf
+    // tables).
+    char *raw_ext_src = nullptr;
+    size_t ext_src_size = 0;
+    if (PhOnlineJitGetCudaSourceEx(
+            table,
+            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS |
+                PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA,
+            &raw_ext_src,
+            &ext_src_size) < 0 ||
+        raw_ext_src == nullptr) {
+      std::fprintf(stderr,
+                   "PhOnlineJitGetCudaSourceEx(host external smoke) failed\n");
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+    std::string ext_tu(raw_ext_src, ext_src_size);
+    PhOnlineJitFreeCudaSource(raw_ext_src);
+
+    void *host_tbl_raw = nullptr;
+    size_t host_tbl_bytes = 0;
+    uint32_t host_elem_size = 0;
+    size_t host_elem_count = 0;
+    if (PhOnlineJitGetCudaTableData(table,
+                                    &host_tbl_raw,
+                                    &host_tbl_bytes,
+                                    &host_elem_size,
+                                    &host_elem_count) < 0 ||
+        host_tbl_raw == nullptr) {
+      std::fprintf(stderr,
+                   "PhOnlineJitGetCudaTableData(host external smoke) failed\n");
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+    std::unique_ptr<void, decltype(&PhOnlineJitFreeCudaTableData)>
+        host_tbl_guard(host_tbl_raw, &PhOnlineJitFreeCudaTableData);
+
+    const auto *tbl_bytes_ptr = static_cast<const uint8_t *>(host_tbl_raw);
+    ext_tu = "#include <cstring>\n" + ext_tu;
+    ext_tu += "\nint main() {\n";
+    ext_tu += "  namespace gen = perfecthash::generated::online_jit_table;\n";
+    ext_tu += "  alignas(8) const unsigned char kRawBytes[" +
+              std::to_string(host_tbl_bytes + 8u) + "] = {\n    0xFFu,\n";
+    for (size_t i = 0; i < host_tbl_bytes; ++i) {
+      ext_tu += "    " + std::to_string(static_cast<unsigned>(tbl_bytes_ptr[i])) +
+                "u,\n";
+    }
+    ext_tu += "  };\n";
+    if (host_elem_size == 1u) {
+      ext_tu += "  const gen::table_data_type* tbl = kRawBytes + 1u;\n";
+    } else {
+      ext_tu += "  gen::table_data_type aligned_copy["
+                "gen::number_of_table_elements];\n";
+      ext_tu += "  std::memcpy(aligned_copy, kRawBytes + 1u, "
+                "sizeof(aligned_copy));\n";
+      ext_tu += "  const gen::table_data_type* tbl = aligned_copy;\n";
+    }
+    ext_tu += "  const gen::original_key_type kKeys[] = {\n";
+    for (size_t i = 0; i < keys.size(); ++i) {
+      ext_tu += "    static_cast<gen::original_key_type>(" +
+                std::to_string(static_cast<unsigned long long>(keys[i])) +
+                "ULL),\n";
+    }
+    ext_tu += "  };\n";
+    ext_tu += "  const uint32_t kExpected[] = {\n";
+    for (size_t i = 0; i < expected.size(); ++i) {
+      ext_tu += "    " + std::to_string(expected[i]) + "u,\n";
+    }
+    ext_tu += "  };\n";
+    ext_tu += "  for (size_t i = 0; i < " + std::to_string(keys.size()) +
+              "u; ++i) {\n";
+    ext_tu += "    if (gen::index_from_key(kKeys[i], tbl) != kExpected[i]) {\n";
+    ext_tu += "      return 1;\n";
+    ext_tu += "    }\n";
+    ext_tu += "  }\n";
+    ext_tu += "  return 0;\n";
+    ext_tu += "}\n";
+
+    const fs::path ext_cpp_path =
+        temp_dir / "host_external_fragment_exec_check.cpp";
+    const fs::path ext_bin_path =
+        temp_dir / "host_external_fragment_exec_check";
+    {
+      std::ofstream out(ext_cpp_path, std::ios::binary);
+      out.write(ext_tu.data(), static_cast<std::streamsize>(ext_tu.size()));
+    }
+    const std::string ext_compile_cmd =
+        "\"" + std::string(PH_TEST_CXX_COMPILER) +
+        "\" -std=c++17 -pedantic-errors -Wall -Wextra \"" +
+        ext_cpp_path.string() + "\" -o \"" + ext_bin_path.string() + "\"";
+    rc = std::system(ext_compile_cmd.c_str());
+    if (rc != 0) {
+      std::fprintf(
+          stderr,
+          "Strict ISO C++17 external-table compile check failed (rc=%d): %s\n",
+          rc,
+          ext_compile_cmd.c_str());
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+    const std::string ext_run_cmd = "\"" + ext_bin_path.string() + "\"";
+    rc = std::system(ext_run_cmd.c_str());
+    if (rc != 0) {
+      std::fprintf(
+          stderr,
+          "Host C++17 external-table index_from_key mismatch (rc=%d)\n",
+          rc);
       fs::remove_all(temp_dir);
       std::exit(1);
     }
@@ -388,7 +575,7 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table32) {
   if (fs::exists(PH_TEST_NVCC_COMPILER)) {
     char *raw_src = nullptr;
     size_t src_size = 0;
-    if (PhOnlineJitGetCudaSourceEx(table32, 0u, &raw_src, &src_size) < 0 ||
+    if (PhOnlineJitGetCudaSourceEx(table, 0u, &raw_src, &src_size) < 0 ||
         raw_src == nullptr) {
       std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(nvcc smoke) failed\n");
       fs::remove_all(temp_dir);
@@ -396,6 +583,7 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table32) {
     }
     const fs::path cu_path = temp_dir / "embedded_default_check.cu";
     const fs::path obj_path = temp_dir / "embedded_default_check.o";
+    const fs::path const_ptx_path = temp_dir / "embedded_constant_check.ptx";
     {
       std::ofstream out(cu_path, std::ios::binary);
       out.write(raw_src, static_cast<std::streamsize>(src_size));
@@ -408,12 +596,43 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table32) {
         "\" -std=c++17 -arch=compute_" + std::to_string(headless_arch) +
         " -code=compute_" + std::to_string(headless_arch) + " -c \"" +
         cu_path.string() + "\" -o \"" + obj_path.string() + "\"";
-    const int rc = std::system(cmd.c_str());
+    int rc = std::system(cmd.c_str());
     if (rc != 0) {
       std::fprintf(stderr,
                    "NVCC embedded-table compile check failed (rc=%d): %s\n",
                    rc,
                    cmd.c_str());
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+
+    // Also verify `-DPERFECTHASH_CUDA_TABLE_STORAGE="static __constant__"`
+    // compiles cleanly to PTX and emits zero `ld.global.nc` (`__ldg`) loads
+    // against `.const` storage!
+    const std::string const_cmd =
+        "\"" + std::string(PH_TEST_NVCC_COMPILER) +
+        "\" -std=c++17 -DPERFECTHASH_CUDA_TABLE_STORAGE=\"static __constant__\""
+        " -arch=compute_" +
+        std::to_string(headless_arch) + " -ptx \"" + cu_path.string() +
+        "\" -o \"" + const_ptx_path.string() + "\"";
+    rc = std::system(const_cmd.c_str());
+    if (rc != 0) {
+      std::fprintf(
+          stderr,
+          "NVCC static __constant__ compile check failed (rc=%d): %s\n",
+          rc,
+          const_cmd.c_str());
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+    std::ifstream ptx_in(const_ptx_path, std::ios::binary);
+    const std::string const_ptx((std::istreambuf_iterator<char>(ptx_in)),
+                                std::istreambuf_iterator<char>());
+    if (const_ptx.find(".const") == std::string::npos ||
+        const_ptx.find("ld.global.nc") != std::string::npos) {
+      std::fprintf(stderr,
+                   "NVCC static __constant__ PTX emitted invalid ld.global.nc "
+                   "or omitted .const table_data\n");
       fs::remove_all(temp_dir);
       std::exit(1);
     }
@@ -570,6 +789,46 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
     }
   }
 
+  // Exercise multi-dimensional grid & block flattening (`flat_bid`/`flat_tid`)
+  // in `index_kernel` via a 2D grid (`2 x 2 x 1`) and 3D block (`32 x 2 x 2`).
+  CheckCu(cu,
+          cu.cuMemsetD32(d_out, 0xDEADBEEFu, count),
+          "cuMemsetD32(index_3d)");
+  if (omit_table_data) {
+    void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
+    CheckCu(cu,
+            cu.cuLaunchKernel(mod.index_fn,
+                              2u, 2u, 1u,
+                              32u, 2u, 2u,
+                              0, nullptr, args, nullptr),
+            "cuLaunchKernel(index_fn 3D, external)");
+  } else {
+    void *args[] = {&d_keys, &d_out, &count_arg};
+    CheckCu(cu,
+            cu.cuLaunchKernel(mod.index_fn,
+                              2u, 2u, 1u,
+                              32u, 2u, 2u,
+                              0, nullptr, args, nullptr),
+            "cuLaunchKernel(index_fn 3D, embedded)");
+  }
+  CheckCu(cu, cu.cuCtxSynchronize(), "cuCtxSynchronize(index_fn 3D)");
+  std::fill(actual.begin(), actual.end(), 0xFFFFFFFFu);
+  CheckCu(cu,
+          cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+          "cuMemcpyDtoH(index_fn 3D)");
+  for (size_t i = 0; i < count; ++i) {
+    if (actual[i] != expected[i]) {
+      std::fprintf(
+          stderr,
+          "[%s] index_kernel(3D grid/block) mismatch at %zu: got %u expected %u\n",
+          case_label,
+          i,
+          actual[i],
+          expected[i]);
+      std::exit(1);
+    }
+  }
+
   const size_t smem_alloc = (table_bytes + 7u) & ~static_cast<size_t>(7u);
   const size_t smem_limit = static_cast<size_t>(
       (std::max)(max_smem_default, max_smem_optin));
@@ -589,47 +848,64 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
               "cuFuncSetAttribute(generic_smem_caller_fn)");
     }
 
-    // 1. Verify under-allocated (0-byte) dynamic shared memory launch safely
-    // writes 0xFFFFFFFFu without out-of-bounds shared-memory writes.
-    CheckCu(cu,
-            cu.cuMemsetD32(d_out, 0x12345678u, count),
-            "cuMemsetD32(smem_zero)");
-    if (omit_table_data) {
-      void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
+    // 1. Verify under-allocated (`0` and `required_smem_bytes - 4u`) dynamic
+    // shared memory launches safely write 0xFFFFFFFFu without out-of-bounds
+    // shared-memory writes.
+    const unsigned int kUnderAllocSizes[] = {
+        0u,
+        (smem_alloc >= 4u) ? static_cast<unsigned int>(smem_alloc - 4u) : 0u,
+    };
+    for (unsigned int under_bytes : kUnderAllocSizes) {
       CheckCu(cu,
-              cu.cuLaunchKernel(mod.smem_fn,
-                                2u, 1, 1,
-                                threads, 1, 1,
-                                0u, nullptr, args, nullptr),
-              "cuLaunchKernel(smem_fn, 0-byte guard)");
-    } else {
-      void *args[] = {&d_keys, &d_out, &count_arg};
+              cu.cuMemsetD32(d_out, 0x12345678u, count),
+              "cuMemsetD32(smem_under)");
+      if (omit_table_data) {
+        void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
+        CheckCu(cu,
+                cu.cuLaunchKernel(mod.smem_fn,
+                                  2u, 1, 1,
+                                  threads, 1, 1,
+                                  under_bytes, nullptr, args, nullptr),
+                "cuLaunchKernel(smem_fn, under-alloc guard)");
+      } else {
+        void *args[] = {&d_keys, &d_out, &count_arg};
+        CheckCu(cu,
+                cu.cuLaunchKernel(mod.smem_fn,
+                                  2u, 1, 1,
+                                  threads, 1, 1,
+                                  under_bytes, nullptr, args, nullptr),
+                "cuLaunchKernel(smem_fn, under-alloc guard)");
+      }
       CheckCu(cu,
-              cu.cuLaunchKernel(mod.smem_fn,
-                                2u, 1, 1,
-                                threads, 1, 1,
-                                0u, nullptr, args, nullptr),
-              "cuLaunchKernel(smem_fn, 0-byte guard)");
-    }
-    CheckCu(cu, cu.cuCtxSynchronize(), "cuCtxSynchronize(smem_fn 0-byte guard)");
-    CheckCu(cu,
-            cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes),
-            "cuMemcpyDtoH(smem_fn 0-byte guard)");
-    for (size_t i = 0; i < count; ++i) {
-      if (actual[i] != 0xFFFFFFFFu) {
-        std::fprintf(stderr,
-                     "[%s] 0-byte smem guard failed at %zu: got 0x%08x\n",
-                     case_label,
-                     i,
-                     actual[i]);
-        std::exit(1);
+              cu.cuCtxSynchronize(),
+              "cuCtxSynchronize(smem_fn under-alloc guard)");
+      CheckCu(cu,
+              cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+              "cuMemcpyDtoH(smem_fn under-alloc guard)");
+      for (size_t i = 0; i < count; ++i) {
+        if (actual[i] != 0xFFFFFFFFu) {
+          std::fprintf(
+              stderr,
+              "[%s] under-alloc (%u < %zu) smem guard failed at %zu: got 0x%08x\n",
+              case_label,
+              under_bytes,
+              smem_alloc,
+              i,
+              actual[i]);
+          std::exit(1);
+        }
       }
     }
 
-    // 2. Verify both compact grid-stride (2 blocks) and over-provisioned
-    // idle-CTA early-exit (8 blocks) launches, refilling d_out with sentinel
-    // BEFORE EACH launch.
-    for (unsigned int smem_blocks : {2u, 8u}) {
+    // 2. Verify compact grid-stride (2 blocks), over-provisioned idle-CTA
+    // early-exit (8 blocks), and multi-dimensional 3D grid/block (`2x2x1` grid,
+    // `32x2x2` CTA) launches, refilling d_out with sentinel BEFORE EACH launch.
+    const unsigned int kGridConfigs[][6] = {
+        {2u, 1u, 1u, threads, 1u, 1u},
+        {8u, 1u, 1u, threads, 1u, 1u},
+        {2u, 2u, 1u, 32u, 2u, 2u},
+    };
+    for (const auto &cfg : kGridConfigs) {
       CheckCu(cu,
               cu.cuMemsetD32(d_out, 0xCAFEBABEu, count),
               "cuMemsetD32(smem)");
@@ -637,8 +913,8 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
         void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
         CheckCu(cu,
                 cu.cuLaunchKernel(mod.smem_fn,
-                                  smem_blocks, 1, 1,
-                                  threads, 1, 1,
+                                  cfg[0], cfg[1], cfg[2],
+                                  cfg[3], cfg[4], cfg[5],
                                   static_cast<unsigned int>(smem_alloc),
                                   nullptr, args, nullptr),
                 "cuLaunchKernel(smem_fn, external)");
@@ -646,8 +922,8 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
         void *args[] = {&d_keys, &d_out, &count_arg};
         CheckCu(cu,
                 cu.cuLaunchKernel(mod.smem_fn,
-                                  smem_blocks, 1, 1,
-                                  threads, 1, 1,
+                                  cfg[0], cfg[1], cfg[2],
+                                  cfg[3], cfg[4], cfg[5],
                                   static_cast<unsigned int>(smem_alloc),
                                   nullptr, args, nullptr),
                 "cuLaunchKernel(smem_fn, embedded)");
@@ -662,9 +938,11 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
         if (actual[i] != expected[i]) {
           std::fprintf(
               stderr,
-              "[%s] index_smem_kernel(blocks=%u) mismatch at %zu: got %u expected %u\n",
+              "[%s] index_smem_kernel(grid=%ux%ux%u) mismatch at %zu: got %u expected %u\n",
               case_label,
-              smem_blocks,
+              cfg[0],
+              cfg[1],
+              cfg[2],
               i,
               actual[i],
               expected[i]);
@@ -716,6 +994,101 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
         std::exit(1);
       }
     }
+  }
+
+  // Verify count == 0 launches do not touch d_out, and for byte-addressed
+  // external PilotMphf tables (elem_size == 1u) verify intentionally unaligned
+  // `d_unaligned + 1` external pointers execute cleanly without alignment faults.
+  {
+    size_t zero_count = 0u;
+    CheckCu(cu, cu.cuMemsetD32(d_out, 0xA5A5A5A5u, 1u), "cuMemsetD32(zero)");
+    if (omit_table_data) {
+      void *args[] = {&d_keys, &d_table, &d_out, &zero_count};
+      CheckCu(cu,
+              cu.cuLaunchKernel(mod.index_fn,
+                                blocks, 1, 1,
+                                threads, 1, 1,
+                                0, nullptr, args, nullptr),
+              "cuLaunchKernel(index_fn, count=0)");
+    } else {
+      void *args[] = {&d_keys, &d_out, &zero_count};
+      CheckCu(cu,
+              cu.cuLaunchKernel(mod.index_fn,
+                                blocks, 1, 1,
+                                threads, 1, 1,
+                                0, nullptr, args, nullptr),
+              "cuLaunchKernel(index_fn, count=0)");
+    }
+    CheckCu(cu, cu.cuCtxSynchronize(), "cuCtxSynchronize(count=0)");
+    if (table_bytes > 0 && smem_alloc <= smem_limit) {
+      if (omit_table_data) {
+        void *args[] = {&d_keys, &d_table, &d_out, &zero_count};
+        CheckCu(cu,
+                cu.cuLaunchKernel(mod.smem_fn,
+                                  blocks, 1, 1,
+                                  threads, 1, 1,
+                                  static_cast<unsigned int>(smem_alloc),
+                                  nullptr, args, nullptr),
+                "cuLaunchKernel(smem_fn, count=0)");
+      } else {
+        void *args[] = {&d_keys, &d_out, &zero_count};
+        CheckCu(cu,
+                cu.cuLaunchKernel(mod.smem_fn,
+                                  blocks, 1, 1,
+                                  threads, 1, 1,
+                                  static_cast<unsigned int>(smem_alloc),
+                                  nullptr, args, nullptr),
+                "cuLaunchKernel(smem_fn, count=0)");
+      }
+      CheckCu(cu, cu.cuCtxSynchronize(), "cuCtxSynchronize(smem count=0)");
+    }
+    uint32_t sentinel = 0u;
+    CheckCu(cu,
+            cu.cuMemcpyDtoH(&sentinel, d_out, sizeof(uint32_t)),
+            "cuMemcpyDtoH(count=0)");
+    if (sentinel != 0xA5A5A5A5u) {
+      std::fprintf(stderr, "[%s] count=0 overwrote output!\n", case_label);
+      std::exit(1);
+    }
+  }
+
+  if (omit_table_data && elem_size == 1u && table_bytes > 0) {
+    CUdeviceptr d_unaligned_raw = 0;
+    CheckCu(cu,
+            cu.cuMemAlloc(&d_unaligned_raw, table_bytes + 16u),
+            "cuMemAlloc(d_unaligned_raw)");
+    CUdeviceptr d_unaligned = d_unaligned_raw + 1u;
+    CheckCu(cu,
+            cu.cuMemcpyHtoD(d_unaligned, host_table_data, table_bytes),
+            "cuMemcpyHtoD(d_unaligned)");
+    CheckCu(cu,
+            cu.cuMemsetD32(d_out, 0xDEADBEEFu, count),
+            "cuMemsetD32(unaligned)");
+    void *args[] = {&d_keys, &d_unaligned, &d_out, &count_arg};
+    CheckCu(cu,
+            cu.cuLaunchKernel(mod.index_fn,
+                              blocks, 1, 1,
+                              threads, 1, 1,
+                              0, nullptr, args, nullptr),
+            "cuLaunchKernel(index_fn, unaligned)");
+    CheckCu(cu, cu.cuCtxSynchronize(), "cuCtxSynchronize(unaligned)");
+    std::fill(actual.begin(), actual.end(), 0xFFFFFFFFu);
+    CheckCu(cu,
+            cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+            "cuMemcpyDtoH(unaligned)");
+    for (size_t i = 0; i < count; ++i) {
+      if (actual[i] != expected[i]) {
+        std::fprintf(
+            stderr,
+            "[%s] unaligned external table mismatch at %zu: got %u expected %u\n",
+            case_label,
+            i,
+            actual[i],
+            expected[i]);
+        std::exit(1);
+      }
+    }
+    CheckCu(cu, cu.cuMemFree(d_unaligned_raw), "cuMemFree(d_unaligned_raw)");
   }
 
   if (d_table != 0) {
@@ -771,7 +1144,69 @@ int main() {
     (void)CompileJitCudaSourceToPtx(
         smoke_src, false, SelectDefaultHeadlessNvrtcArch());
 #ifndef _WIN32
-    RunCompilerSmokeChecks(smoke_tbl.get());
+    std::vector<uint32_t> smoke_expected(smoke_keys.size(), 0xFFFFFFFFu);
+    if (PhOnlineJitIndex32Batch(smoke_tbl.get(),
+                                smoke_keys.data(),
+                                smoke_keys.size(),
+                                smoke_expected.data()) < 0) {
+      std::fprintf(stderr, "PhOnlineJitIndex32Batch(smoke) failed\n");
+      return 1;
+    }
+    RunCompilerSmokeChecks(smoke_tbl.get(), smoke_keys, smoke_expected);
+#endif
+
+    // Also run headless NVRTC, NVCC embedded-table, and plain C++17 checks on
+    // a full-width 64-bit PilotMphf table.
+    std::vector<uint64_t> pilot_smoke_keys;
+    pilot_smoke_keys.push_back(0ULL);
+    pilot_smoke_keys.push_back(0xFFFFFFFFFFFFFFFFULL);
+    for (uint64_t i = 1; pilot_smoke_keys.size() < 128; ++i) {
+      uint64_t v = i * 0x9E3779B97F4A7C15ULL;
+      v ^= v >> 30u;
+      v *= 0xBF58476D1CE4E5B9ULL;
+      v ^= v >> 31u;
+      if (v != 0ULL && v != 0xFFFFFFFFFFFFFFFFULL) {
+        pilot_smoke_keys.push_back(v);
+      }
+    }
+    PH_ONLINE_JIT_TABLE *raw_pilot_smoke = nullptr;
+    if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
+                                   PhOnlineJitHashMulshrolate4RX,
+                                   pilot_smoke_keys.data(),
+                                   pilot_smoke_keys.size(),
+                                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                   &raw_pilot_smoke) < 0) {
+      std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot smoke) failed\n");
+      return 1;
+    }
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        pilot_smoke_tbl(raw_pilot_smoke, &PhOnlineJitReleaseTable);
+
+    char *raw_pilot_src = nullptr;
+    size_t pilot_src_size = 0;
+    if (PhOnlineJitGetCudaSourceEx(
+            pilot_smoke_tbl.get(), 0u, &raw_pilot_src, &pilot_src_size) < 0 ||
+        raw_pilot_src == nullptr) {
+      std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(pilot smoke) failed\n");
+      return 1;
+    }
+    std::string pilot_smoke_src(raw_pilot_src, pilot_src_size);
+    PhOnlineJitFreeCudaSource(raw_pilot_src);
+
+    (void)CompileJitCudaSourceToPtx(
+        pilot_smoke_src, false, SelectDefaultHeadlessNvrtcArch());
+#ifndef _WIN32
+    std::vector<uint32_t> pilot_smoke_expected(pilot_smoke_keys.size(),
+                                               0xFFFFFFFFu);
+    if (PhOnlineJitIndex64Batch(pilot_smoke_tbl.get(),
+                                pilot_smoke_keys.data(),
+                                pilot_smoke_keys.size(),
+                                pilot_smoke_expected.data()) < 0) {
+      std::fprintf(stderr, "PhOnlineJitIndex64Batch(pilot smoke) failed\n");
+      return 1;
+    }
+    RunCompilerSmokeChecks(
+        pilot_smoke_tbl.get(), pilot_smoke_keys, pilot_smoke_expected);
 #endif
   }
 
@@ -1058,6 +1493,185 @@ int main() {
                      max_smem_optin,
                      "x = (x ^ t) | (t >>",
                      "chm64_pext6stage_emb");
+  }
+
+  // 4. 32-bit PilotMphf (including literal key 0 and UINT32_MAX).
+  {
+    std::vector<uint32_t> pilot32_keys;
+    pilot32_keys.reserve(1024);
+    pilot32_keys.push_back(0u);
+    pilot32_keys.push_back(0xFFFFFFFFu);
+    for (uint32_t i = 1; pilot32_keys.size() < 1024; ++i) {
+      const uint32_t k = (i * 2654435761u) ^ 0x3C6EF372u;
+      if (k != 0u && k != 0xFFFFFFFFu) {
+        pilot32_keys.push_back(k);
+      }
+    }
+
+    PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+    if (PhOnlineJitCreateTable32Ex(ph_ctx.get(),
+                                   PhOnlineJitHashMulshrolate4RX,
+                                   pilot32_keys.data(),
+                                   pilot32_keys.size(),
+                                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                   &raw_tbl) < 0) {
+      std::fprintf(stderr, "PhOnlineJitCreateTable32Ex(pilot32) failed\n");
+      return 1;
+    }
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)> tbl(
+        raw_tbl, &PhOnlineJitReleaseTable);
+
+    std::vector<uint32_t> probes;
+    probes.reserve(3119);
+    for (size_t i = 0; i < 3119; ++i) {
+      probes.push_back(pilot32_keys[(i * 43u) % pilot32_keys.size()]);
+    }
+    std::vector<uint32_t> expected(probes.size(), 0xFFFFFFFFu);
+    if (PhOnlineJitIndex32Batch(
+            tbl.get(), probes.data(), probes.size(), expected.data()) < 0) {
+      std::fprintf(stderr, "PhOnlineJitIndex32Batch(pilot32) failed\n");
+      return 1;
+    }
+    VerifyTableOnGpu(cu,
+                     tbl.get(),
+                     probes,
+                     expected,
+                     true,
+                     target_arch,
+                     max_smem_default,
+                     max_smem_optin,
+                     "__umul64hi(a, coeff)",
+                     "pilot32_ext");
+    VerifyTableOnGpu(cu,
+                     tbl.get(),
+                     probes,
+                     expected,
+                     false,
+                     target_arch,
+                     max_smem_default,
+                     max_smem_optin,
+                     "__umul64hi(a, coeff)",
+                     "pilot32_emb");
+  }
+
+  // 5. Full-width non-downsized 64-bit PilotMphf:
+  //    - Single-part N=2048 (embedded & external)
+  //    - Multi-part N=262,144 (NumParts == 2, ~84 KB packed Remap+Pilots ->
+  //      exercises multi-part shard routing, overflow-hole remap loads, and
+  //      opt-in dynamic CTA smem lookup across all 262,144 keys!).
+  {
+    auto mix64 = [](uint64_t x) -> uint64_t {
+      x ^= x >> 30u;
+      x *= 0xBF58476D1CE4E5B9ULL;
+      x ^= x >> 27u;
+      x *= 0x94D049BB133111EBULL;
+      x ^= x >> 31u;
+      return x;
+    };
+    std::vector<uint64_t> master64;
+    master64.reserve(262144);
+    master64.push_back(0ULL);
+    master64.push_back(0xFFFFFFFFFFFFFFFFULL);
+    for (uint64_t i = 1; master64.size() < 262144; ++i) {
+      const uint64_t k = mix64(i);
+      if (k != 0ULL && k != 0xFFFFFFFFFFFFFFFFULL) {
+        master64.push_back(k);
+      }
+    }
+
+    // Single-part N=2048 (both external and embedded).
+    {
+      PH_ONLINE_JIT_TABLE *raw_t2k = nullptr;
+      if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
+                                     PhOnlineJitHashMulshrolate4RX,
+                                     master64.data(),
+                                     2048,
+                                     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                     &raw_t2k) < 0) {
+        std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot64_2k) failed\n");
+        return 1;
+      }
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          t2k(raw_t2k, &PhOnlineJitReleaseTable);
+
+      std::vector<uint64_t> probes(master64.begin(), master64.begin() + 2048);
+      for (size_t i = 0; i < 777; ++i) {
+        probes.push_back(master64[(i * 53u) % 2048]);
+      }
+      std::vector<uint32_t> expected(probes.size(), 0xFFFFFFFFu);
+      if (PhOnlineJitIndex64Batch(
+              t2k.get(), probes.data(), probes.size(), expected.data()) < 0) {
+        std::fprintf(stderr, "PhOnlineJitIndex64Batch(pilot64_2k) failed\n");
+        return 1;
+      }
+      VerifyTableOnGpu(cu,
+                       t2k.get(),
+                       probes,
+                       expected,
+                       true,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "inline constexpr uint32_t algorithm_id = 100u;",
+                       "pilot64_2k_ext");
+      VerifyTableOnGpu(cu,
+                       t2k.get(),
+                       probes,
+                       expected,
+                       false,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "inline constexpr uint32_t algorithm_id = 100u;",
+                       "pilot64_2k_emb");
+    }
+
+    // Multi-part N=262,144 (NumParts == 2, ~84 KB packed Remap+Pilots,
+    // exercises all 262,144 keys including overflow remap slots in both global
+    // and opt-in dynamic CTA smem!).
+    {
+      (void)PhOnlineJitSetMaxConcurrency(ph_ctx.get(), 4u);
+      PH_ONLINE_JIT_TABLE *raw_t256k = nullptr;
+      if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
+                                     PhOnlineJitHashMulshrolate4RX,
+                                     master64.data(),
+                                     master64.size(),
+                                     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                     &raw_t256k) < 0) {
+        std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot64_256k) failed\n");
+        return 1;
+      }
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          t256k(raw_t256k, &PhOnlineJitReleaseTable);
+
+      std::vector<uint32_t> expected(master64.size(), 0xFFFFFFFFu);
+      if (PhOnlineJitIndex64Batch(
+              t256k.get(), master64.data(), master64.size(), expected.data()) <
+          0) {
+        std::fprintf(stderr, "PhOnlineJitIndex64Batch(pilot64_256k) failed\n");
+        return 1;
+      }
+      VerifyTableOnGpu(cu,
+                       t256k.get(),
+                       master64,
+                       expected,
+                       true,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "if constexpr (num_parts == 1u)",
+                       "pilot64_256k_multipart_ext");
+      VerifyTableOnGpu(cu,
+                       t256k.get(),
+                       master64,
+                       expected,
+                       false,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "if constexpr (num_parts == 1u)",
+                       "pilot64_256k_multipart_emb");
+    }
   }
 
   CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device), "cuDevicePrimaryCtxRelease");

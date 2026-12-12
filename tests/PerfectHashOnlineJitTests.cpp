@@ -2266,3 +2266,327 @@ TEST(PerfectHashOnlineJitTests,
     EXPECT_EQ(src.find("while (bitmap)"), std::string::npos);
   }
 }
+
+TEST(PerfectHashOnlineJitTests,
+     PilotMphfCudaSourceAndPackedTableData32AndFullWidth64) {
+  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_ctx), 0);
+  auto ctx =
+      std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+          raw_ctx, &PhOnlineJitClose);
+  ASSERT_GE(PhOnlineJitSetMaxConcurrency(ctx.get(), 4u), 0);
+
+  auto fetch_cuda_source = [](PH_ONLINE_JIT_TABLE *tbl,
+                              uint32_t flags) -> std::string {
+    char *raw_src = nullptr;
+    size_t src_size = 0;
+    if (PhOnlineJitGetCudaSourceEx(tbl, flags, &raw_src, &src_size) < 0 ||
+        raw_src == nullptr) {
+      return {};
+    }
+    std::string out(raw_src, src_size);
+    PhOnlineJitFreeCudaSource(raw_src);
+    return out;
+  };
+
+  auto parse_u64_const = [](const std::string &src,
+                            const char *decl_prefix,
+                            bool hex) -> uint64_t {
+    const size_t pos = src.find(decl_prefix);
+    if (pos == std::string::npos) {
+      return 0ULL;
+    }
+    const char *start = src.c_str() + pos + std::char_traits<char>::length(decl_prefix);
+    return static_cast<uint64_t>(std::strtoull(start, nullptr, hex ? 16 : 10));
+  };
+
+  auto host_eval_packed_pilot = [](uint64_t key64,
+                                   uint64_t number_of_keys,
+                                   uint64_t global_seed,
+                                   uint32_t num_parts,
+                                   uint32_t buckets_per_part,
+                                   uint32_t slots_per_part,
+                                   size_t remap_bytes,
+                                   const uint8_t *packed) -> uint32_t {
+    uint64_t hx = key64 ^ global_seed;
+    hx ^= hx >> 30u;
+    hx *= 0xBF58476D1CE4E5B9ULL;
+    hx ^= hx >> 27u;
+    hx *= 0x94D049BB133111EBULL;
+    hx ^= hx >> 31u;
+
+    const uint32_t h_top = static_cast<uint32_t>(hx >> 32u);
+    uint32_t part = 0u;
+    uint32_t rem = h_top;
+    if (num_parts > 1u) {
+      const uint64_t part_prod =
+          static_cast<uint64_t>(h_top) * static_cast<uint64_t>(num_parts);
+      part = static_cast<uint32_t>(part_prod >> 32u);
+      rem = static_cast<uint32_t>(part_prod);
+    }
+    const uint32_t sq = static_cast<uint32_t>(
+        (static_cast<uint64_t>(rem) * static_cast<uint64_t>(rem)) >> 32u);
+    const uint32_t skew = sq - (sq >> 2u) + (rem >> 2u);
+    const uint32_t rel_bucket = static_cast<uint32_t>(
+        (static_cast<uint64_t>(skew) * static_cast<uint64_t>(buckets_per_part)) >>
+        32u);
+    const size_t global_bucket =
+        static_cast<size_t>(part) * static_cast<size_t>(buckets_per_part) +
+        static_cast<size_t>(rel_bucket);
+    const uint8_t pilot = packed[remap_bytes + global_bucket];
+
+    uint64_t coeff =
+        (static_cast<uint64_t>(pilot) + 1ULL) * 0x9E3779B97F4A7C15ULL;
+    coeff = ((coeff ^ (coeff >> 30u)) * 0xBF58476D1CE4E5B9ULL) | 1ULL;
+
+    const uint64_t a = hx ^ coeff;
+    const uint64_t a0 = static_cast<uint32_t>(a);
+    const uint64_t a1 = a >> 32u;
+    const uint64_t b0 = static_cast<uint32_t>(coeff);
+    const uint64_t b1 = coeff >> 32u;
+    const uint64_t p00 = a0 * b0;
+    const uint64_t p01 = a0 * b1;
+    const uint64_t p10 = a1 * b0;
+    const uint64_t p11 = a1 * b1;
+    const uint64_t mid =
+        (p00 >> 32u) + static_cast<uint32_t>(p01) + static_cast<uint32_t>(p10);
+    const uint64_t lo = (p00 & 0xFFFFFFFFULL) | (mid << 32u);
+    const uint64_t hi = p11 + (p01 >> 32u) + (p10 >> 32u) + (mid >> 32u);
+    const uint64_t fold = lo ^ hi;
+    const uint32_t mix32 =
+        static_cast<uint32_t>(fold >> 32u) ^ static_cast<uint32_t>(fold);
+    const uint32_t rel_slot = static_cast<uint32_t>(
+        (static_cast<uint64_t>(mix32) * static_cast<uint64_t>(slots_per_part)) >>
+        32u);
+    const uint64_t global_slot =
+        static_cast<uint64_t>(part) * static_cast<uint64_t>(slots_per_part) +
+        static_cast<uint64_t>(rel_slot);
+    if (global_slot < number_of_keys) {
+      return static_cast<uint32_t>(global_slot);
+    }
+    const size_t base = static_cast<size_t>(global_slot - number_of_keys) * 4u;
+    return static_cast<uint32_t>(packed[base]) |
+           (static_cast<uint32_t>(packed[base + 1u]) << 8u) |
+           (static_cast<uint32_t>(packed[base + 2u]) << 16u) |
+           (static_cast<uint32_t>(packed[base + 3u]) << 24u);
+  };
+
+  // 1. 32-bit PilotMphf across both N < 64 (N = 17) and N = 1024 (including
+  // literal key 0 and UINT32_MAX), verifying packed table layout, TableInfo vs
+  // TableMetrics consistency, absence of CHM01 two-slot symbols, and 100%
+  // lookup parity against PhOnlineJitIndex32Batch.
+  for (size_t target_n : {size_t{17}, size_t{1024}}) {
+    std::vector<uint32_t> keys32;
+    keys32.reserve(target_n);
+    keys32.push_back(0u);
+    keys32.push_back(0xFFFFFFFFu);
+    for (uint32_t i = 1; keys32.size() < target_n; ++i) {
+      const uint32_t k = (i * 2654435761u) ^ 0x5A5AA5A5u;
+      if (k != 0u && k != 0xFFFFFFFFu) {
+        keys32.push_back(k);
+      }
+    }
+
+    PH_ONLINE_JIT_TABLE *raw_t32 = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                  ctx.get(),
+                  PhOnlineJitHashMulshrolate4RX,
+                  keys32.data(),
+                  keys32.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                  &raw_t32),
+              0);
+    auto t32 =
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+            raw_t32, &PhOnlineJitReleaseTable);
+
+    PH_ONLINE_JIT_TABLE_INFO info32 = {};
+    ASSERT_GE(PhOnlineJitGetTableInfo(t32.get(), &info32), 0);
+    EXPECT_EQ(info32.AssignedElementSizeInBytes, 1u);
+
+    PH_ONLINE_JIT_TABLE_METRICS metrics32 = {};
+    metrics32.SizeOfStruct = sizeof(metrics32);
+    ASSERT_GE(PhOnlineJitGetTableMetrics(t32.get(), &metrics32), 0);
+
+    void *raw_data = nullptr;
+    size_t data_bytes = 0;
+    uint32_t elem_size = 0;
+    size_t elem_count = 0;
+    ASSERT_GE(PhOnlineJitGetCudaTableData(t32.get(),
+                                          &raw_data,
+                                          &data_bytes,
+                                          &elem_size,
+                                          &elem_count),
+              0);
+    std::unique_ptr<void, decltype(&PhOnlineJitFreeCudaTableData)> data_guard(
+        raw_data, &PhOnlineJitFreeCudaTableData);
+    EXPECT_EQ(elem_size, 1u);
+    EXPECT_EQ(data_bytes, elem_count);
+    EXPECT_EQ(data_bytes, static_cast<size_t>(metrics32.TableDataSizeInBytes));
+    EXPECT_EQ(info32.NumberOfTableElements * info32.AssignedElementSizeInBytes,
+              metrics32.TableDataSizeInBytes);
+
+    // Also exercise optional nullptr output pointers on PhOnlineJitGetCudaTableData.
+    void *raw_data_opt = nullptr;
+    size_t opt_count = 0;
+    ASSERT_GE(PhOnlineJitGetCudaTableData(
+                  t32.get(), &raw_data_opt, nullptr, nullptr, &opt_count),
+              0);
+    PhOnlineJitFreeCudaTableData(raw_data_opt);
+    EXPECT_EQ(opt_count, data_bytes);
+
+    const std::string full_src = fetch_cuda_source(t32.get(), 0u);
+    ASSERT_FALSE(full_src.empty());
+    EXPECT_NE(full_src.find("inline constexpr uint32_t algorithm_id = 100u;"),
+              std::string::npos);
+    EXPECT_NE(full_src.find("using original_key_type = uint32_t;"),
+              std::string::npos);
+    EXPECT_NE(full_src.find("using table_data_type = unsigned char;"),
+              std::string::npos);
+    EXPECT_NE(full_src.find("__umul64hi(a, coeff)"), std::string::npos);
+    EXPECT_NE(full_src.find("PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME"),
+              std::string::npos);
+    EXPECT_NE(
+        full_src.find("dynamic_smem_size_bytes() < required_smem_bytes"),
+        std::string::npos);
+    EXPECT_EQ(full_src.find("slot_pair_from_key"), std::string::npos);
+    EXPECT_EQ(full_src.find("slot_pair_type"), std::string::npos);
+    EXPECT_EQ(full_src.find("hash_mask"), std::string::npos);
+    EXPECT_EQ(full_src.find("index_mask"), std::string::npos);
+    EXPECT_EQ(full_src.find("downsize_bitmap"), std::string::npos);
+    EXPECT_EQ(full_src.find("__SIZEOF_INT128__"), std::string::npos);
+
+    const uint64_t global_seed32 = parse_u64_const(
+        full_src, "inline constexpr uint64_t global_seed = ", true);
+    const uint32_t num_parts32 = static_cast<uint32_t>(parse_u64_const(
+        full_src, "inline constexpr uint32_t num_parts = ", false));
+    const uint32_t buckets_per_part32 = static_cast<uint32_t>(parse_u64_const(
+        full_src, "inline constexpr uint32_t buckets_per_part = ", false));
+    const uint32_t slots_per_part32 = static_cast<uint32_t>(parse_u64_const(
+        full_src, "inline constexpr uint32_t slots_per_part = ", false));
+    const size_t remap_count32 = static_cast<size_t>(parse_u64_const(
+        full_src, "inline constexpr size_t remap_count = ", false));
+
+    std::vector<uint32_t> expected32(keys32.size(), 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex32Batch(
+                  t32.get(), keys32.data(), keys32.size(), expected32.data()),
+              0);
+    const auto *packed32 = static_cast<const uint8_t *>(raw_data);
+    for (size_t i = 0; i < keys32.size(); ++i) {
+      const uint32_t got =
+          host_eval_packed_pilot(static_cast<uint64_t>(keys32[i]),
+                                 keys32.size(),
+                                 global_seed32,
+                                 num_parts32,
+                                 buckets_per_part32,
+                                 slots_per_part32,
+                                 remap_count32 * 4u,
+                                 packed32);
+      ASSERT_EQ(got, expected32[i]) << "n=" << target_n << " i=" << i;
+    }
+  }
+
+  // 2. Multi-part full-width non-downsized 64-bit PilotMphf (262,144 keys ->
+  // NumParts == 2, including 0ULL and UINT64_MAX): verify packed table data
+  // layout and host-visible plain C++17 fragment invariants across all keys.
+  {
+    std::vector<uint64_t> keys64;
+    keys64.reserve(262144);
+    keys64.push_back(0ULL);
+    keys64.push_back(0xFFFFFFFFFFFFFFFFULL);
+    for (uint64_t i = 1; keys64.size() < 262144; ++i) {
+      const uint64_t k = Mix64(i);
+      if (k != 0ULL && k != 0xFFFFFFFFFFFFFFFFULL) {
+        keys64.push_back(k);
+      }
+    }
+
+    PH_ONLINE_JIT_TABLE *raw_t64 = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                  ctx.get(),
+                  PhOnlineJitHashMulshrolate4RX,
+                  keys64.data(),
+                  keys64.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                  &raw_t64),
+              0);
+    auto t64 =
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+            raw_t64, &PhOnlineJitReleaseTable);
+
+    PH_ONLINE_JIT_TABLE_METRICS metrics64 = {};
+    metrics64.SizeOfStruct = sizeof(metrics64);
+    ASSERT_GE(PhOnlineJitGetTableMetrics(t64.get(), &metrics64), 0);
+
+    void *raw_data = nullptr;
+    size_t data_bytes = 0;
+    uint32_t elem_size = 0;
+    size_t elem_count = 0;
+    ASSERT_GE(PhOnlineJitGetCudaTableData(t64.get(),
+                                          &raw_data,
+                                          &data_bytes,
+                                          &elem_size,
+                                          &elem_count),
+              0);
+    std::unique_ptr<void, decltype(&PhOnlineJitFreeCudaTableData)> data_guard(
+        raw_data, &PhOnlineJitFreeCudaTableData);
+    ASSERT_NE(raw_data, nullptr);
+    EXPECT_EQ(elem_size, 1u);
+    EXPECT_EQ(data_bytes, static_cast<size_t>(metrics64.TableDataSizeInBytes));
+
+    const std::string omit_both = fetch_cuda_source(
+        t64.get(),
+        PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS |
+            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA);
+    ASSERT_FALSE(omit_both.empty());
+    EXPECT_NE(omit_both.find("using original_key_type = uint64_t;"),
+              std::string::npos);
+    EXPECT_EQ(omit_both.find("slot_pair_from_key"), std::string::npos);
+    EXPECT_EQ(omit_both.find("slot_pair_type"), std::string::npos);
+    EXPECT_EQ(omit_both.find("hash_mask"), std::string::npos);
+    EXPECT_EQ(omit_both.find("index_mask"), std::string::npos);
+    EXPECT_EQ(omit_both.find("downsize_bitmap"), std::string::npos);
+    EXPECT_EQ(omit_both.find("__SIZEOF_INT128__"), std::string::npos);
+
+    const size_t cuda_guard_pos =
+        omit_both.rfind("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)");
+    ASSERT_NE(cuda_guard_pos, std::string::npos);
+    const std::string host_prefix = omit_both.substr(0, cuda_guard_pos);
+    const size_t ns_pos = host_prefix.find("namespace perfecthash");
+    ASSERT_NE(ns_pos, std::string::npos);
+    const std::string ns_host_body = host_prefix.substr(ns_pos);
+    EXPECT_EQ(ns_host_body.find("__host__"), std::string::npos);
+    EXPECT_EQ(ns_host_body.find("threadIdx"), std::string::npos);
+
+    const uint64_t global_seed = parse_u64_const(
+        omit_both, "inline constexpr uint64_t global_seed = ", true);
+    const uint32_t num_parts = static_cast<uint32_t>(parse_u64_const(
+        omit_both, "inline constexpr uint32_t num_parts = ", false));
+    const uint32_t buckets_per_part = static_cast<uint32_t>(parse_u64_const(
+        omit_both, "inline constexpr uint32_t buckets_per_part = ", false));
+    const uint32_t slots_per_part = static_cast<uint32_t>(parse_u64_const(
+        omit_both, "inline constexpr uint32_t slots_per_part = ", false));
+    const size_t remap_count = static_cast<size_t>(parse_u64_const(
+        omit_both, "inline constexpr size_t remap_count = ", false));
+    EXPECT_GT(num_parts, 1u);
+    EXPECT_GT(remap_count, 0u);
+
+    std::vector<uint32_t> expected(keys64.size(), 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex64Batch(
+                  t64.get(), keys64.data(), keys64.size(), expected.data()),
+              0);
+
+    const auto *packed = static_cast<const uint8_t *>(raw_data);
+    for (size_t i = 0; i < keys64.size(); ++i) {
+      const uint32_t got = host_eval_packed_pilot(keys64[i],
+                                                  keys64.size(),
+                                                  global_seed,
+                                                  num_parts,
+                                                  buckets_per_part,
+                                                  slots_per_part,
+                                                  remap_count * 4u,
+                                                  packed);
+      ASSERT_EQ(got, expected[i]) << "i=" << i;
+    }
+  }
+}
