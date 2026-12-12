@@ -113,6 +113,7 @@ Return Value:
     HRESULT CloseResult = S_OK;
     CU_RESULT CuResult;
     ULONG Attempt = 0;
+    // Referenced implicitly by MAYBE_PLUS() macro on table resize.
     ULONG BytesWritten = 0;
     ULONG WaitResult;
     ULONGLONG Closest;

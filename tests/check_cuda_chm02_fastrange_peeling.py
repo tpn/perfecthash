@@ -107,6 +107,8 @@ def run_chm02(
     env = dict(os.environ)
     if require_debug_tokens:
         env["PH_DEBUG_CUDA_CHM02"] = "1"
+    else:
+        env.pop("PH_DEBUG_CUDA_CHM02", None)
     if extra_env:
         env.update(extra_env)
 
@@ -360,6 +362,72 @@ def main() -> int:
         verify_fastrange_pht1_mulshrolate3rx(
             pht1_best[0], keys_12k_z, row_best_fr, assigned16=True
         )
+
+        # 8. Production non-debug path (PH_DEBUG_CUDA_CHM02 unset, where host
+        #    Order is not copied back from CuDeviceOrder) across FindBestGraph
+        #    FastRange (.pht1 verified), V > 262,144 tail-launch (.pht1 verified),
+        #    and automatic GPU table resize.
+        row_prod_best, _ = run_chm02(
+            exe,
+            path_12k_z,
+            root / "out-prod-bestgraph-fastrange",
+            "Mulshrolate3RX",
+            [
+                "--UseFastRange",
+                "--FindBestGraph",
+                "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+                "--FixedAttempts=48",
+                "--Rng=Philox43210",
+                "--RngSeed=2026",
+            ],
+            require_debug_tokens=False,
+        )
+        pht1_prod_best = list((root / "out-prod-bestgraph-fastrange").rglob("*.pht1"))
+        if len(pht1_prod_best) != 1:
+            raise AssertionError(
+                f"Expected 1 .pht1 for non-debug FindBestGraph, found {pht1_prod_best}"
+            )
+        verify_fastrange_pht1_mulshrolate3rx(
+            pht1_prod_best[0], keys_12k_z, row_prod_best, assigned16=True
+        )
+
+        row_prod_tail32, _ = run_chm02(
+            exe,
+            path_140k_z,
+            root / "out-prod-tail-launch-32",
+            "Mulshrolate3RX",
+            ["--UseFastRange"],
+            extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
+            require_debug_tokens=False,
+        )
+        pht1_prod_tail = list((root / "out-prod-tail-launch-32").rglob("*.pht1"))
+        if len(pht1_prod_tail) != 1:
+            raise AssertionError(
+                f"Expected 1 .pht1 for non-debug tail-launch, found {pht1_prod_tail}"
+            )
+        verify_fastrange_pht1_mulshrolate3rx(
+            pht1_prod_tail[0], keys_140k_z, row_prod_tail32, assigned16=False
+        )
+
+        row_prod_resize, _ = run_chm02(
+            exe,
+            hologram_copy,
+            root / "out-prod-resize",
+            "MultiplyShiftR",
+            [
+                "--Rng=Philox43210",
+                "--RngSeed=12345",
+                "--AttemptsBeforeTableResize=8",
+                "--MaxNumberOfTableResizes=4",
+                "--NoFileIo",
+            ],
+            require_debug_tokens=False,
+        )
+        if int(row_prod_resize["NumberOfTableResizeEvents"]) < 1:
+            raise AssertionError(
+                "Expected >= 1 GPU resize event in production non-debug mode, "
+                f"got {row_prod_resize['NumberOfTableResizeEvents']}"
+            )
 
     return 0
 

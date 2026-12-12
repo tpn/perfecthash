@@ -121,6 +121,31 @@ def main() -> int:
                 f"Expected explicit CMAKE_CUDA_ARCHITECTURES='89', got '{arch_val}'"
             )
 
+    # 3. GPU-less configure (CUDA_VISIBLE_DEVICES="") -> must not force "native"
+    #    (which would fail nvcc -arch=native on headless/conda build hosts).
+    gpuless_env = dict(clean_env, CUDA_VISIBLE_DEVICES="")
+    with tempfile.TemporaryDirectory(prefix="ph-cuda-arch-nogpu-") as tmp_nogpu:
+        res = subprocess.run(
+            [*base_args, "-B", tmp_nogpu],
+            env=gpuless_env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=180,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise AssertionError(
+                "CMake GPU-less configure (CUDA_VISIBLE_DEVICES='') failed:\n"
+                f"{res.stdout}"
+            )
+        arch_val = read_cached_cuda_arch(Path(tmp_nogpu))
+        if arch_val == "native" or not arch_val:
+            raise AssertionError(
+                "Expected compiler default non-'native' CMAKE_CUDA_ARCHITECTURES "
+                f"when no GPU is visible, got '{arch_val}'"
+            )
+
     return 0
 
 
