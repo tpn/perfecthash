@@ -217,7 +217,7 @@ int SelectNvrtcTargetArch(int device_major, int device_minor) {
   // Fallback for CUDA 11.0 / 11.1 (which lack nvrtcGetSupportedArchs and
   // support up to compute_80): pick the highest known CUDA 11.0 target at or
   // below the device capability, or 0 to skip cleanly.
-  const int kLegacyTargets[] = {80, 75, 70, 60, 52};
+  const int kLegacyTargets[] = {80, 75, 70, 60, 52, 50, 37, 35};
   for (int arch : kLegacyTargets) {
     if (arch <= device_arch) {
       return arch;
