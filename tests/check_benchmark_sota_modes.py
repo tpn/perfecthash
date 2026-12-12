@@ -11,7 +11,7 @@ HAS_PROCESS_COMPARE = sys.platform != "win32"
 SKIP_LLVM_NOTICE = "Skipping unsupported llvm backend for requested table mode"
 
 
-def run(*arguments, expect_ok=True):
+def run(*arguments, expect_ok=True, env=None):
     cmd = [*EXE, *arguments]
     proc = subprocess.run(
         cmd,
@@ -19,7 +19,7 @@ def run(*arguments, expect_ok=True):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         timeout=90,
-        env=ENV,
+        env=ENV if env is None else env,
     )
     if expect_ok and proc.returncode != 0:
         raise AssertionError(
@@ -350,18 +350,46 @@ def main():
     if "Lookup avg (PerfectHash):" not in out_pcore:
         raise AssertionError(f"Expected lookup output with --pin-pcore:\n{out_pcore}")
 
+    # Multi-threaded solve (without PERFECT_HASH_ONLINE_MAX_CONCURRENCY=1) must
+    # remain unpinned during table creation while pinning the lookup phase.
+    mt_env = dict(os.environ)
+    mt_env.pop("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", None)
+    out_pcore_mt = run("--keys=1024", "--pin-pcore", *fast, env=mt_env)
+    if "Lookup avg (PerfectHash):" not in out_pcore_mt:
+        raise AssertionError(
+            f"Expected lookup output for multi-threaded --pin-pcore:\n{out_pcore_mt}"
+        )
+
     out_keep_qos = run("--keys=256", "--keep-os-qos", *fast)
     if "Lookup avg (PerfectHash):" not in out_keep_qos:
         raise AssertionError(
             f"Expected lookup output with --keep-os-qos:\n{out_keep_qos}"
         )
 
+    if sys.platform == "darwin":
+        out_darwin_conflict = run(
+            "--keys=256", "--pin-pcore", "--keep-os-qos", *fast, expect_ok=False
+        )
+        if "cannot be combined" not in out_darwin_conflict.lower():
+            raise AssertionError(
+                "Expected macOS --pin-pcore + --keep-os-qos diagnostic:\n"
+                f"{out_darwin_conflict}"
+            )
+        darwin_env_qos = dict(ENV, PERFECT_HASH_KEEP_OS_QOS="1")
+        out_darwin_env_conflict = run(
+            "--keys=256", "--pin-pcore", *fast, expect_ok=False, env=darwin_env_qos
+        )
+        if "cannot be combined" not in out_darwin_env_conflict.lower():
+            raise AssertionError(
+                "Expected macOS --pin-pcore + PERFECT_HASH_KEEP_OS_QOS diagnostic:\n"
+                f"{out_darwin_env_conflict}"
+            )
+
     if HAS_PROCESS_COMPARE:
         out_proc_pcore = run(
             "--keys=256",
             "--compare-backends-process",
             "--pin-pcore",
-            "--keep-os-qos",
             "--process-iterations=1",
             *fast,
         )
@@ -370,11 +398,26 @@ def main():
                 f"Missing rawdog row in process --pin-pcore:\n{out_proc_pcore}"
             )
 
+        out_proc_keep_qos = run(
+            "--keys=256",
+            "--compare-backends-process",
+            "--keep-os-qos",
+            "--process-iterations=1",
+            *fast,
+        )
+        if not re.search(r"^rawdog\s+\d", out_proc_keep_qos, re.MULTILINE):
+            raise AssertionError(
+                f"Missing rawdog row in process --keep-os-qos:\n{out_proc_keep_qos}"
+            )
+
     # Mutually exclusive --pin-pcore and --pin-cpu=0 must fail cleanly.
-    out_conflict = run("--keys=256", "--pin-pcore", "--pin-cpu=0", *fast, expect_ok=False)
+    out_conflict = run(
+        "--keys=256", "--pin-pcore", "--pin-cpu=0", *fast, expect_ok=False
+    )
     if "mutually exclusive" not in out_conflict.lower():
         raise AssertionError(
-            f"Expected mutual-exclusion diagnostic for --pin-pcore --pin-cpu=0:\n{out_conflict}"
+            "Expected mutual-exclusion diagnostic for --pin-pcore --pin-cpu=0:\n"
+            f"{out_conflict}"
         )
 
     # Out-of-range --pin-cpu must fail cleanly.

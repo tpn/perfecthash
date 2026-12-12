@@ -90,7 +90,7 @@ EnableCliExecutionSpeedHighQos(
 #pragma warning(pop)
 #endif
 
-    if (SetProcessInformationFn == NULL) {
+    if (GetProcessInformationFn == NULL || SetProcessInformationFn == NULL) {
         return;
     }
 
@@ -98,23 +98,25 @@ EnableCliExecutionSpeedHighQos(
     ThrottlingState.ControlMask = 0u;
     ThrottlingState.StateMask = 0u;
 
-    if (GetProcessInformationFn != NULL &&
-        GetProcessInformationFn(GetCurrentProcess(),
+    if (GetProcessInformationFn(GetCurrentProcess(),
                                 PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
                                 &ThrottlingState,
-                                (DWORD)sizeof(ThrottlingState)) != FALSE) {
-        if ((ThrottlingState.ControlMask &
-             PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0u &&
-            (ThrottlingState.StateMask &
-             PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0u) {
-            return;
-        }
+                                (DWORD)sizeof(ThrottlingState)) == FALSE) {
+        return;
+    }
+
+    if ((ThrottlingState.ControlMask &
+         PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0u &&
+        (ThrottlingState.StateMask &
+         PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0u) {
+        return;
     }
 
     ThrottlingState.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    ThrottlingState.ControlMask =
+    ThrottlingState.ControlMask |=
         PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
-    ThrottlingState.StateMask = 0u;
+    ThrottlingState.StateMask &=
+        ~PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
     (VOID)SetProcessInformationFn(GetCurrentProcess(),
                                   PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
                                   &ThrottlingState,

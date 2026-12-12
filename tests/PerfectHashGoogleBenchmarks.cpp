@@ -14,7 +14,28 @@
 #include <PerfectHash/PerfectHashOnline.h>
 #include <PerfectHash/PerfectHash.h>
 
+void PhBenchTemporaryMultiThreadUnpinBegin(bool *did_unpin_out);
+void PhBenchTemporaryMultiThreadUnpinEnd(bool did_unpin);
+
 namespace {
+
+class ScopedMultiThreadSolveUnpin {
+ public:
+  explicit ScopedMultiThreadSolveUnpin(bool multi_threaded) {
+    if (multi_threaded) {
+      PhBenchTemporaryMultiThreadUnpinBegin(&did_unpin_);
+    }
+  }
+  ~ScopedMultiThreadSolveUnpin() {
+    PhBenchTemporaryMultiThreadUnpinEnd(did_unpin_);
+  }
+  ScopedMultiThreadSolveUnpin(const ScopedMultiThreadSolveUnpin &) = delete;
+  ScopedMultiThreadSolveUnpin &operator=(const ScopedMultiThreadSolveUnpin &) =
+      delete;
+
+ private:
+  bool did_unpin_ = false;
+};
 
 constexpr uint64_t kDeterministicRngSeed = 0x2021050819811025ULL;
 constexpr uint32_t kKnown10MSeeds[5] = {
@@ -201,6 +222,7 @@ void BM_Solve32(benchmark::State &state,
                 PH_ONLINE_JIT_HASH_FUNCTION hash_fn,
                 KeyDistribution dist,
                 uint32_t max_concurrency) {
+  ScopedMultiThreadSolveUnpin unpin(max_concurrency != 1u);
   const size_t count = static_cast<size_t>(state.range(0));
   const CachedKeySet32 &ks = GetCachedKeySet32(count, dist);
 
@@ -248,6 +270,7 @@ void BM_Solve32(benchmark::State &state,
 void BM_Solve64_Downsized(benchmark::State &state,
                           PH_ONLINE_JIT_HASH_FUNCTION hash_fn,
                           uint32_t max_concurrency) {
+  ScopedMultiThreadSolveUnpin unpin(max_concurrency != 1u);
   const size_t count = static_cast<size_t>(state.range(0));
   const CachedKeySet64 &ks = GetCachedKeySet64(count);
 
@@ -300,6 +323,7 @@ struct PerfectHashTableShim {
 void BM_SolveCudaChm02(benchmark::State &state,
                        PERFECT_HASH_HASH_FUNCTION_ID hash_id,
                        KeyDistribution dist) {
+  ScopedMultiThreadSolveUnpin unpin(true);
   const size_t count = static_cast<size_t>(state.range(0));
   const CachedKeySet32 &ks = GetCachedKeySet32(count, dist);
 
@@ -448,14 +472,17 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
     cache.emplace(std::move(key), nullptr);
     return nullptr;
   }
+  uint32_t solve_concurrency = 0u;
   if (count >= 10000000) {
     if (extra_create_flags == 0u) {
+      solve_concurrency = 1u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 1u);
       if (hash_fn == PhOnlineJitHashMulshrolate4RX) {
         PhOnlineJitSetCreateSeeds(entry->ctx, 3u, kKnown10MSeeds, 5u);
       }
     } else if ((extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) !=
                0u) {
+      solve_concurrency = 1u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 1u);
       if (hash_fn == PhOnlineJitHashMulshrolate4RX) {
         PhOnlineJitSetCreateSeeds(
@@ -468,21 +495,25 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
              (extra_create_flags & (PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
                                     PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE)) !=
                  0u) {
+    solve_concurrency = 16u;
     PhOnlineJitSetMaxConcurrency(entry->ctx, 16u);
   }
   PhOnlineJitSetDeterministicRngSeed(entry->ctx, kDeterministicRngSeed, 1u);
 
   const uint32_t create_flags =
       PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED | extra_create_flags;
-  if (PhOnlineJitCreateTable32Ex(entry->ctx,
-                                 hash_fn,
-                                 ks.sorted_keys.data(),
-                                 ks.sorted_keys.size(),
-                                 create_flags,
-                                 &entry->table) < 0 ||
-      !entry->table) {
-    cache.emplace(std::move(key), nullptr);
-    return nullptr;
+  {
+    ScopedMultiThreadSolveUnpin unpin(solve_concurrency != 1u);
+    if (PhOnlineJitCreateTable32Ex(entry->ctx,
+                                   hash_fn,
+                                   ks.sorted_keys.data(),
+                                   ks.sorted_keys.size(),
+                                   create_flags,
+                                   &entry->table) < 0 ||
+        !entry->table) {
+      cache.emplace(std::move(key), nullptr);
+      return nullptr;
+    }
   }
 
   entry->metrics.SizeOfStruct = sizeof(entry->metrics);
@@ -617,16 +648,19 @@ void BM_Lookup64_Batch(benchmark::State &state,
   }
   PhOnlineJitSetDeterministicRngSeed(ctx, kDeterministicRngSeed, 1u);
 
-  if (PhOnlineJitCreateTable64Ex(ctx,
-                                 hash_fn,
-                                 ks.sorted_keys.data(),
-                                 ks.sorted_keys.size(),
-                                 PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
-                                 &table) < 0 ||
-      !table) {
-    PhOnlineJitClose(ctx);
-    state.SkipWithError("PhOnlineJitCreateTable64Ex failed");
-    return;
+  {
+    ScopedMultiThreadSolveUnpin unpin(true);
+    if (PhOnlineJitCreateTable64Ex(ctx,
+                                   hash_fn,
+                                   ks.sorted_keys.data(),
+                                   ks.sorted_keys.size(),
+                                   PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+                                   &table) < 0 ||
+        !table) {
+      PhOnlineJitClose(ctx);
+      state.SkipWithError("PhOnlineJitCreateTable64Ex failed");
+      return;
+    }
   }
 
   PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
@@ -680,6 +714,7 @@ void BM_Solve32_Mode(benchmark::State &state,
                      KeyDistribution dist,
                      uint32_t extra_create_flags,
                      uint32_t max_concurrency) {
+  ScopedMultiThreadSolveUnpin unpin(max_concurrency != 1u);
   const size_t count = static_cast<size_t>(state.range(0));
   const CachedKeySet32 &ks = GetCachedKeySet32(count, dist);
 

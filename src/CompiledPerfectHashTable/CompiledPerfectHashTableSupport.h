@@ -37,11 +37,16 @@ typedef struct _CPH_GROUP_AFFINITY {
     USHORT Group;
     USHORT Reserved[3];
 } CPH_GROUP_AFFINITY;
-typedef struct _CPH_THREAD_POWER_THROTTLING_STATE {
+typedef struct _CPH_PROCESSOR_NUMBER {
+    USHORT Group;
+    BYTE Number;
+    BYTE Reserved;
+} CPH_PROCESSOR_NUMBER;
+typedef struct _CPH_POWER_THROTTLING_STATE {
     ULONG Version;
     ULONG ControlMask;
     ULONG StateMask;
-} CPH_THREAD_POWER_THROTTLING_STATE;
+} CPH_POWER_THROTTLING_STATE;
 typedef struct _CPH_SYSTEM_CPU_SET_ENTRY {
     ULONG Size;
     ULONG Type;
@@ -57,6 +62,12 @@ typedef struct _CPH_SYSTEM_CPU_SET_ENTRY {
     BYTE Reserved[3];
     ULONGLONG AllocationTag;
 } CPH_SYSTEM_CPU_SET_ENTRY;
+typedef BOOL (__stdcall *PCPH_GET_PROCESS_INFORMATION)(
+    PVOID Process,
+    int ProcessInformationClass,
+    PVOID ProcessInformation,
+    ULONG ProcessInformationSize
+    );
 typedef BOOL (__stdcall *PCPH_GET_THREAD_INFORMATION)(
     PVOID Thread,
     int ThreadInformationClass,
@@ -68,6 +79,14 @@ typedef BOOL (__stdcall *PCPH_SET_THREAD_INFORMATION)(
     int ThreadInformationClass,
     PVOID ThreadInformation,
     ULONG ThreadInformationSize
+    );
+typedef BOOL (__stdcall *PCPH_GET_PROCESS_AFFINITY_MASK)(
+    PVOID Process,
+    uintptr_t *ProcessAffinityMask,
+    uintptr_t *SystemAffinityMask
+    );
+typedef void (__stdcall *PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX)(
+    CPH_PROCESSOR_NUMBER *ProcNumber
     );
 typedef BOOL (__stdcall *PCPH_GET_THREAD_GROUP_AFFINITY)(
     PVOID Thread,
@@ -103,15 +122,27 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     ULONG EnvLength;
     PVOID KernelModule;
     PVOID Heap;
+    PCPH_GET_PROCESS_INFORMATION GetProcessInfoFn = 0;
     PCPH_GET_THREAD_INFORMATION GetThreadInfoFn = 0;
     PCPH_SET_THREAD_INFORMATION SetThreadInfoFn = 0;
+    PCPH_GET_PROCESS_AFFINITY_MASK GetProcessAffinityFn = 0;
+    PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX GetCurrentProcExFn = 0;
     PCPH_GET_THREAD_GROUP_AFFINITY GetGroupAffinityFn = 0;
     PCPH_SET_THREAD_GROUP_AFFINITY SetGroupAffinityFn = 0;
     PCPH_GET_PROCESS_DEFAULT_CPU_SETS GetDefaultCpuSetsFn = 0;
     PCPH_GET_SYSTEM_CPU_SET_INFORMATION GetCpuSetsFn = 0;
-    CPH_THREAD_POWER_THROTTLING_STATE ThrottlingState;
+    CPH_POWER_THROTTLING_STATE ProcessThrottling;
+    CPH_POWER_THROTTLING_STATE ThreadThrottling;
     CPH_GROUP_AFFINITY CurrentAffinity;
     CPH_GROUP_AFFINITY TargetAffinity;
+    CPH_PROCESSOR_NUMBER CurrentProc;
+    uintptr_t ProcessMask = 0;
+    uintptr_t SystemMask = 0;
+    BOOLEAN SingleGroupRestricted = 0;
+    BOOLEAN HasCurrentAffinity = 0;
+    BOOLEAN HasCurrentProc = 0;
+    BOOLEAN CurrentProcPermitted = 0;
+    BYTE CurrentProcEfficiency = 0;
     ULONG StackCpuSetIds[64];
     ULONG *AllowedCpuSetIds = 0;
     ULONG AllowedCpuSetCount = 0;
@@ -124,6 +155,7 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     ULONG Offset;
     ULONG SetIndex;
     BOOLEAN HasBest = 0;
+    USHORT BestGroup = 0;
     BYTE BestEfficiency = 0;
     BYTE BestScheduling = 0;
     BYTE BestLogicalIndex = 0;
@@ -139,11 +171,20 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
 #pragma warning(push)
 #pragma warning(disable: 4191)
 #endif
+        GetProcessInfoFn = (PCPH_GET_PROCESS_INFORMATION)(
+            GetProcAddress(KernelModule, "GetProcessInformation")
+        );
         GetThreadInfoFn = (PCPH_GET_THREAD_INFORMATION)(
             GetProcAddress(KernelModule, "GetThreadInformation")
         );
         SetThreadInfoFn = (PCPH_SET_THREAD_INFORMATION)(
             GetProcAddress(KernelModule, "SetThreadInformation")
+        );
+        GetProcessAffinityFn = (PCPH_GET_PROCESS_AFFINITY_MASK)(
+            GetProcAddress(KernelModule, "GetProcessAffinityMask")
+        );
+        GetCurrentProcExFn = (PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX)(
+            GetProcAddress(KernelModule, "GetCurrentProcessorNumberEx")
         );
         GetGroupAffinityFn = (PCPH_GET_THREAD_GROUP_AFFINITY)(
             GetProcAddress(KernelModule, "GetThreadGroupAffinity")
@@ -165,31 +206,69 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     EnvLength = GetEnvironmentVariableA("PERFECT_HASH_KEEP_OS_QOS",
                                         EnvBuffer,
                                         (ULONG)sizeof(EnvBuffer));
-    if (SetThreadInfoFn &&
+    if (GetProcessInfoFn && GetThreadInfoFn && SetThreadInfoFn &&
         !(EnvLength > 0u && !(EnvLength == 1u && EnvBuffer[0] == '0'))) {
-        ThrottlingState.Version = 1u;
-        ThrottlingState.ControlMask = 0u;
-        ThrottlingState.StateMask = 0u;
-        if (!GetThreadInfoFn ||
-            !GetThreadInfoFn(CurrentThread,
-                             3,
-                             &ThrottlingState,
-                             (ULONG)sizeof(ThrottlingState)) ||
-            !((ThrottlingState.ControlMask & 1u) != 0u &&
-              (ThrottlingState.StateMask & 1u) != 0u)) {
-            ThrottlingState.Version = 1u;
-            ThrottlingState.ControlMask = 1u;
-            ThrottlingState.StateMask = 0u;
+        ProcessThrottling.Version = 1u;
+        ProcessThrottling.ControlMask = 0u;
+        ProcessThrottling.StateMask = 0u;
+        ThreadThrottling.Version = 1u;
+        ThreadThrottling.ControlMask = 0u;
+        ThreadThrottling.StateMask = 0u;
+        if (GetProcessInfoFn(CurrentProcess,
+                             4,
+                             &ProcessThrottling,
+                             (ULONG)sizeof(ProcessThrottling)) &&
+            !((ProcessThrottling.ControlMask & 1u) != 0u &&
+              (ProcessThrottling.StateMask & 1u) != 0u) &&
+            GetThreadInfoFn(CurrentThread,
+                            3,
+                            &ThreadThrottling,
+                            (ULONG)sizeof(ThreadThrottling)) &&
+            !((ThreadThrottling.ControlMask & 1u) != 0u &&
+              (ThreadThrottling.StateMask & 1u) != 0u)) {
+            ThreadThrottling.Version = 1u;
+            ThreadThrottling.ControlMask |= 1u;
+            ThreadThrottling.StateMask &= ~1u;
             (void)SetThreadInfoFn(CurrentThread,
                                   3,
-                                  &ThrottlingState,
-                                  (ULONG)sizeof(ThrottlingState));
+                                  &ThreadThrottling,
+                                  (ULONG)sizeof(ThreadThrottling));
         }
     }
 
-    if (GetGroupAffinityFn && SetGroupAffinityFn && GetCpuSetsFn &&
+    if (GetGroupAffinityFn &&
         GetGroupAffinityFn(CurrentThread, &CurrentAffinity) &&
         CurrentAffinity.Mask != 0) {
+        HasCurrentAffinity = 1;
+    }
+
+    if (GetProcessAffinityFn &&
+        GetProcessAffinityFn(CurrentProcess, &ProcessMask, &SystemMask) &&
+        ProcessMask != 0 &&
+        ProcessMask != SystemMask) {
+        SingleGroupRestricted = 1;
+    }
+
+    if (GetCurrentProcExFn) {
+        CurrentProc.Group = 0u;
+        CurrentProc.Number = 0u;
+        CurrentProc.Reserved = 0u;
+        GetCurrentProcExFn(&CurrentProc);
+        if (CurrentProc.Number < 64u) {
+            HasCurrentProc = 1;
+        }
+    } else if (HasCurrentAffinity) {
+        FallbackProcessor = GetCurrentProcessorNumber();
+        if (FallbackProcessor < 64u) {
+            CurrentProc.Group = CurrentAffinity.Group;
+            CurrentProc.Number = (BYTE)FallbackProcessor;
+            CurrentProc.Reserved = 0u;
+            HasCurrentProc = 1;
+        }
+    }
+
+    if (SetGroupAffinityFn && GetCpuSetsFn &&
+        (!SingleGroupRestricted || HasCurrentAffinity)) {
         if (GetDefaultCpuSetsFn) {
             (void)GetDefaultCpuSetsFn(CurrentProcess,
                                       StackCpuSetIds,
@@ -250,33 +329,46 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
                 break;
             }
             if (Entry->Type == 0u &&
-                Entry->Group == CurrentAffinity.Group &&
                 Entry->LogicalProcessorIndex < 64u &&
-                (CurrentAffinity.Mask &
-                 ((uintptr_t)1 << Entry->LogicalProcessorIndex)) != 0 &&
                 ((Entry->AllFlags & 0x2u) == 0u ||
                  (Entry->AllFlags & 0x4u) != 0u)) {
-                BOOLEAN PermittedBySet = 1;
-                if (AllowedCpuSetCount > 0u && AllowedCpuSetIds) {
-                    PermittedBySet = 0;
+                BOOLEAN Permitted = 1;
+                if (SingleGroupRestricted) {
+                    if (Entry->Group != CurrentAffinity.Group ||
+                        (ProcessMask &
+                         ((uintptr_t)1 << Entry->LogicalProcessorIndex)) == 0) {
+                        Permitted = 0;
+                    }
+                }
+                if (Permitted && AllowedCpuSetCount > 0u && AllowedCpuSetIds) {
+                    Permitted = 0;
                     for (SetIndex = 0u;
                          SetIndex < AllowedCpuSetCount;
                          SetIndex++) {
                         if (AllowedCpuSetIds[SetIndex] == Entry->Id) {
-                            PermittedBySet = 1;
+                            Permitted = 1;
                             break;
                         }
                     }
                 }
-                if (PermittedBySet) {
+                if (Permitted) {
+                    if (HasCurrentProc &&
+                        Entry->Group == CurrentProc.Group &&
+                        Entry->LogicalProcessorIndex == CurrentProc.Number) {
+                        CurrentProcPermitted = 1;
+                        CurrentProcEfficiency = Entry->EfficiencyClass;
+                    }
                     if (!HasBest ||
                         Entry->EfficiencyClass > BestEfficiency ||
                         (Entry->EfficiencyClass == BestEfficiency &&
                          Entry->SchedulingClass > BestScheduling) ||
                         (Entry->EfficiencyClass == BestEfficiency &&
                          Entry->SchedulingClass == BestScheduling &&
-                         Entry->LogicalProcessorIndex > BestLogicalIndex)) {
+                         (Entry->Group > BestGroup ||
+                          (Entry->Group == BestGroup &&
+                           Entry->LogicalProcessorIndex > BestLogicalIndex)))) {
                         HasBest = 1;
+                        BestGroup = Entry->Group;
                         BestEfficiency = Entry->EfficiencyClass;
                         BestScheduling = Entry->SchedulingClass;
                         BestLogicalIndex = Entry->LogicalProcessorIndex;
@@ -294,14 +386,31 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
         }
 
         if (HasBest) {
-            TargetAffinity.Mask = (uintptr_t)1 << BestLogicalIndex;
-            TargetAffinity.Group = CurrentAffinity.Group;
+            if (CurrentProcPermitted &&
+                CurrentProcEfficiency == BestEfficiency) {
+                TargetAffinity.Mask = (uintptr_t)1 << CurrentProc.Number;
+                TargetAffinity.Group = CurrentProc.Group;
+            } else {
+                TargetAffinity.Mask = (uintptr_t)1 << BestLogicalIndex;
+                TargetAffinity.Group = BestGroup;
+            }
             TargetAffinity.Reserved[0] = 0u;
             TargetAffinity.Reserved[1] = 0u;
             TargetAffinity.Reserved[2] = 0u;
             if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
                 return TRUE;
             }
+        }
+    }
+
+    if (HasCurrentProc && SetGroupAffinityFn) {
+        TargetAffinity.Mask = (uintptr_t)1 << CurrentProc.Number;
+        TargetAffinity.Group = CurrentProc.Group;
+        TargetAffinity.Reserved[0] = 0u;
+        TargetAffinity.Reserved[1] = 0u;
+        TargetAffinity.Reserved[2] = 0u;
+        if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
+            return TRUE;
         }
     }
 
