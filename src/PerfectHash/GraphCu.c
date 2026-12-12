@@ -543,7 +543,6 @@ Return Value:
     PGRAPH SpareGraph = NULL;
     PGRAPH DeviceGraph;
     PGRAPH_INFO Info;
-    PGRAPH_INFO PrevInfo;
     PCWSTR KeysFileName;
     PALLOCATOR Allocator;
     PPERFECT_HASH_KEYS Keys;
@@ -589,7 +588,6 @@ Return Value:
     Context = Info->Context;
     Cu = Context->Cu;
     Rtl = Context->Rtl;
-    PrevInfo = Info->PrevInfo;
     Allocator = Graph->Allocator;
     Table = Context->Table;
     TableInfoOnDisk = Table->TableInfoOnDisk;
@@ -923,37 +921,6 @@ Return Value:
         goto Error;                                      \
     }
 
-#define ALLOC_HOST_ASSIGNED_LARGE_PAGE_ARRAY(Coverage_, Name)             \
-    if (!(Coverage_)->Name) {                                             \
-        (Coverage_)->Name = (PASSIGNED_LARGE_PAGE_COUNT)(                 \
-            Allocator->Vtbl->AlignedMalloc(                               \
-                Allocator,                                                \
-                (ULONG_PTR)Info->Name##SizeInBytes,                       \
-                YMMWORD_ALIGNMENT                                         \
-            )                                                             \
-        );                                                                \
-    } else {                                                              \
-        BOOLEAN DoReAlloc = TRUE;                                         \
-        if (PrevInfo &&                                                   \
-            PrevInfo->Name##SizeInBytes == Info->Name##SizeInBytes) {     \
-            DoReAlloc = FALSE;                                            \
-        }                                                                 \
-        if (DoReAlloc) {                                                  \
-            (Coverage_)->Name = (PASSIGNED_LARGE_PAGE_COUNT)(             \
-                Allocator->Vtbl->AlignedReAlloc(                          \
-                    Allocator,                                            \
-                    (Coverage_)->Name,                                    \
-                    (ULONG_PTR)Info->Name##SizeInBytes,                   \
-                    YMMWORD_ALIGNMENT                                     \
-                )                                                         \
-            );                                                            \
-        }                                                                 \
-    }                                                                     \
-    if (!(Coverage_)->Name) {                                             \
-        Result = E_OUTOFMEMORY;                                           \
-        goto Error;                                                       \
-    }
-
     //
     // Fill out the assigned memory coverage structure and allocate host
     // coverage arrays.
@@ -967,8 +934,9 @@ Return Value:
         ALLOC_HOST_ASSIGNED_ARRAY(Coverage,
                                   NumberOfAssignedPerCacheLine,
                                   CACHE_LINE);
-        ALLOC_HOST_ASSIGNED_LARGE_PAGE_ARRAY(Coverage,
-                                             NumberOfAssignedPerLargePage);
+        ALLOC_HOST_ASSIGNED_ARRAY(Coverage,
+                                  NumberOfAssignedPerLargePage,
+                                  LARGE_PAGE);
 
         NumberOfAssignedPerPage = Coverage->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage->NumberOfAssignedPerLargePage;
@@ -1001,8 +969,9 @@ Return Value:
         ALLOC_HOST_ASSIGNED_ARRAY(Coverage16,
                                   NumberOfAssignedPerCacheLine,
                                   CACHE_LINE);
-        ALLOC_HOST_ASSIGNED_LARGE_PAGE_ARRAY(Coverage16,
-                                             NumberOfAssignedPerLargePage);
+        ALLOC_HOST_ASSIGNED_ARRAY(Coverage16,
+                                  NumberOfAssignedPerLargePage,
+                                  LARGE_PAGE);
 
         NumberOfAssignedPerPage = Coverage16->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage16->NumberOfAssignedPerLargePage;
@@ -1028,7 +997,6 @@ Return Value:
                    (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
     }
 
-#undef ALLOC_HOST_ASSIGNED_LARGE_PAGE_ARRAY
 #undef ALLOC_HOST_ASSIGNED_ARRAY
 
     //
