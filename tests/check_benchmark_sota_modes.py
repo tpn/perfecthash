@@ -7,6 +7,7 @@ import sys
 
 EXE = sys.argv[1:]
 ENV = dict(os.environ, PERFECT_HASH_ONLINE_MAX_CONCURRENCY="1")
+ENV.pop("PERFECT_HASH_KEEP_OS_QOS", None)
 HAS_PROCESS_COMPARE = sys.platform != "win32"
 SKIP_LLVM_NOTICE = "Skipping unsupported llvm backend for requested table mode"
 
@@ -354,6 +355,7 @@ def main():
     # remain unpinned during table creation while pinning the lookup phase.
     mt_env = dict(os.environ)
     mt_env.pop("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", None)
+    mt_env.pop("PERFECT_HASH_KEEP_OS_QOS", None)
     out_pcore_mt = run("--keys=1024", "--pin-pcore", *fast, env=mt_env)
     if "Lookup avg (PerfectHash):" not in out_pcore_mt:
         raise AssertionError(
@@ -422,6 +424,29 @@ def main():
 
     # Out-of-range --pin-cpu must fail cleanly.
     run("--keys=256", "--pin-cpu=999999", *fast, expect_ok=False)
+
+    # When built with Google Benchmark enabled, verify --gbench --pin-pcore
+    # executes both pinned lookup and unpinned multi-threaded solve benchmarks.
+    gb_probe = subprocess.run(
+        [*EXE, "--gbench", "--benchmark_list_tests=true"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=30,
+        env=mt_env,
+    )
+    if gb_probe.returncode == 0:
+        out_gb_pin = run(
+            "--gbench",
+            "--pin-pcore",
+            "--benchmark_filter=^(BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time|BM_Lookup_CRuntime_Scalar/MSR/1000/1000)$",
+            "--benchmark_min_time=0.001s",
+            env=mt_env,
+        )
+        if "BM_Lookup_CRuntime_Scalar/MSR/1000" not in out_gb_pin:
+            raise AssertionError(
+                f"Expected pinned gbench lookup result in output:\n{out_gb_pin}"
+            )
 
 
 if __name__ == "__main__":

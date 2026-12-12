@@ -68,12 +68,6 @@ typedef BOOL (__stdcall *PCPH_GET_PROCESS_INFORMATION)(
     PVOID ProcessInformation,
     ULONG ProcessInformationSize
     );
-typedef BOOL (__stdcall *PCPH_GET_THREAD_INFORMATION)(
-    PVOID Thread,
-    int ThreadInformationClass,
-    PVOID ThreadInformation,
-    ULONG ThreadInformationSize
-    );
 typedef BOOL (__stdcall *PCPH_SET_THREAD_INFORMATION)(
     PVOID Thread,
     int ThreadInformationClass,
@@ -123,7 +117,6 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     PVOID KernelModule;
     PVOID Heap;
     PCPH_GET_PROCESS_INFORMATION GetProcessInfoFn = 0;
-    PCPH_GET_THREAD_INFORMATION GetThreadInfoFn = 0;
     PCPH_SET_THREAD_INFORMATION SetThreadInfoFn = 0;
     PCPH_GET_PROCESS_AFFINITY_MASK GetProcessAffinityFn = 0;
     PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX GetCurrentProcExFn = 0;
@@ -174,9 +167,6 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
         GetProcessInfoFn = (PCPH_GET_PROCESS_INFORMATION)(
             GetProcAddress(KernelModule, "GetProcessInformation")
         );
-        GetThreadInfoFn = (PCPH_GET_THREAD_INFORMATION)(
-            GetProcAddress(KernelModule, "GetThreadInformation")
-        );
         SetThreadInfoFn = (PCPH_SET_THREAD_INFORMATION)(
             GetProcAddress(KernelModule, "SetThreadInformation")
         );
@@ -206,29 +196,20 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     EnvLength = GetEnvironmentVariableA("PERFECT_HASH_KEEP_OS_QOS",
                                         EnvBuffer,
                                         (ULONG)sizeof(EnvBuffer));
-    if (GetProcessInfoFn && GetThreadInfoFn && SetThreadInfoFn &&
+    if (GetProcessInfoFn && SetThreadInfoFn &&
         !(EnvLength > 0u && !(EnvLength == 1u && EnvBuffer[0] == '0'))) {
         ProcessThrottling.Version = 1u;
         ProcessThrottling.ControlMask = 0u;
         ProcessThrottling.StateMask = 0u;
-        ThreadThrottling.Version = 1u;
-        ThreadThrottling.ControlMask = 0u;
-        ThreadThrottling.StateMask = 0u;
         if (GetProcessInfoFn(CurrentProcess,
                              4,
                              &ProcessThrottling,
                              (ULONG)sizeof(ProcessThrottling)) &&
             !((ProcessThrottling.ControlMask & 1u) != 0u &&
-              (ProcessThrottling.StateMask & 1u) != 0u) &&
-            GetThreadInfoFn(CurrentThread,
-                            3,
-                            &ThreadThrottling,
-                            (ULONG)sizeof(ThreadThrottling)) &&
-            !((ThreadThrottling.ControlMask & 1u) != 0u &&
-              (ThreadThrottling.StateMask & 1u) != 0u)) {
+              (ProcessThrottling.StateMask & 1u) != 0u)) {
             ThreadThrottling.Version = 1u;
-            ThreadThrottling.ControlMask |= 1u;
-            ThreadThrottling.StateMask &= ~1u;
+            ThreadThrottling.ControlMask = 1u;
+            ThreadThrottling.StateMask = 0u;
             (void)SetThreadInfoFn(CurrentThread,
                                   3,
                                   &ThreadThrottling,
