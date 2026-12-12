@@ -4138,17 +4138,39 @@ End:
                 break;
 
             case BestCoverageTypeHighestNumberOfUsedGpuSectorsId:
-            case BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId:
                 HasLimit = (CurrentBestCoverage->TotalNumberOfGpuSectors > 0);
                 CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuSectors;
                 break;
 
+            case BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId:
+                HasLimit = (CurrentBestCoverage->TotalNumberOfGpuSectors > 0);
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuSectors;
+                if (Context->KeysSubset != NULL &&
+                    2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues <
+                        CoverageLimit) {
+                    CoverageLimit =
+                        2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues;
+                }
+                break;
+
             case BestCoverageTypeHighestNumberOfUsedGpuCacheLinesId:
+                HasLimit = (
+                    CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0
+                );
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuCacheLines;
+                break;
+
             case BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId:
                 HasLimit = (
                     CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0
                 );
                 CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuCacheLines;
+                if (Context->KeysSubset != NULL &&
+                    2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues <
+                        CoverageLimit) {
+                    CoverageLimit =
+                        2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues;
+                }
                 break;
 
             case BestCoverageTypeHighestMaxAssignedPerCacheLineCountId:
@@ -7563,17 +7585,39 @@ End:
                 break;
 
             case BestCoverageTypeHighestNumberOfUsedGpuSectorsId:
-            case BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId:
                 HasLimit = (CurrentBestCoverage->TotalNumberOfGpuSectors > 0);
                 CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuSectors;
                 break;
 
+            case BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId:
+                HasLimit = (CurrentBestCoverage->TotalNumberOfGpuSectors > 0);
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuSectors;
+                if (Context->KeysSubset != NULL &&
+                    2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues <
+                        CoverageLimit) {
+                    CoverageLimit =
+                        2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues;
+                }
+                break;
+
             case BestCoverageTypeHighestNumberOfUsedGpuCacheLinesId:
+                HasLimit = (
+                    CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0
+                );
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuCacheLines;
+                break;
+
             case BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId:
                 HasLimit = (
                     CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0
                 );
                 CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuCacheLines;
+                if (Context->KeysSubset != NULL &&
+                    2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues <
+                        CoverageLimit) {
+                    CoverageLimit =
+                        2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues;
+                }
                 break;
 
             case BestCoverageTypeHighestMaxAssignedPerCacheLineCountId:

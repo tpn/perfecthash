@@ -1487,17 +1487,98 @@ TestGraphRegistrationBoundsAndTargetFound(
 #endif
     DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
 
+    if (Result != PH_S_GRAPH_SOLVING_STOPPED || NextGraph != NULL) {
+        CloseEvent(NewBestEvent);
+#ifdef PH_WINDOWS
+        CloseThreadpoolWork(DummyWork);
+#endif
+        return 59;
+    }
+
+    //
+    // Subset ceiling clamp: a 2-key subset has at most 4 vertex endpoints, so
+    // HighestNumberOfGpuCacheLinesUsedByKeysSubset must stop at 4 even in a
+    // 32-line table.
+    //
+
+    {
+        static KEYS_SUBSET SmallSubset;
+
+        memset(&SmallSubset, 0, sizeof(SmallSubset));
+        SmallSubset.NumberOfValues = 2;
+
+        ResetEvent(NewBestEvent);
+        memset(&RegContext, 0, sizeof(RegContext));
+        memset(&Winner32, 0, sizeof(Winner32));
+        memset(&Spare32, 0, sizeof(Spare32));
+        (VOID)InitializeCriticalSectionAndSpinCount(
+            &RegContext.BestGraphCriticalSection,
+            4000
+        );
+        RegContext.Table = &RegTable;
+        RegContext.KeysSubset = &SmallSubset;
+        RegContext.Frequency.QuadPart = 1000000LL;
+        RegContext.FinishedWork = DummyWork;
+        RegContext.NewBestGraphFoundEvent = NewBestEvent;
+        RegContext.BestCoverageType =
+            BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId;
+        RegContext.BestCoverageAttempts = 2;
+
+        Winner32.Context = &RegContext;
+        Spare32.Context = &RegContext;
+        Spare32.Flags.IsSpare = TRUE;
+        RegContext.SpareGraph = &Spare32;
+        Winner32.NumberOfKeys = 64;
+        Winner32.AssignedMemoryCoverage.TotalNumberOfGpuCacheLines = 32;
+        Winner32.AssignedMemoryCoverage.NumberOfGpuCacheLinesUsedByKeysSubset =
+            4;
+
+        NextGraph = NULL;
+        Result = GraphRegisterSolved(&Winner32, &NextGraph);
+#ifdef PH_WINDOWS
+        WaitForThreadpoolWorkCallbacks(DummyWork, FALSE);
+#endif
+        DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
+    }
+
     CloseEvent(NewBestEvent);
 #ifdef PH_WINDOWS
     CloseThreadpoolWork(DummyWork);
 #endif
 
     if (Result != PH_S_GRAPH_SOLVING_STOPPED || NextGraph != NULL) {
-        return 59;
+        return 65;
     }
 
     return 0;
 }
+
+#ifdef PH_WINDOWS
+static
+PVOID
+STDAPICALLTYPE
+TestDtoaCalloc(
+    _In_ PALLOCATOR Allocator,
+    _In_ SIZE_T NumberOfElements,
+    _In_ SIZE_T ElementSize
+    )
+{
+    UNREFERENCED_PARAMETER(Allocator);
+    return calloc(NumberOfElements, ElementSize);
+}
+
+static
+VOID
+STDAPICALLTYPE
+TestDtoaFree(
+    _In_ PALLOCATOR Allocator,
+    _Frees_ptr_opt_ PVOID Address
+    )
+{
+    UNREFERENCED_PARAMETER(Allocator);
+    free(Address);
+}
+#endif
 
 static
 INT
@@ -1510,6 +1591,10 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     static PERFECT_HASH_KEYS ValKeys;
     static PERFECT_HASH_TABLE_CREATE_PARAMETER Params[2];
     static PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
+#ifdef PH_WINDOWS
+    static ALLOCATOR_VTBL DtoaVtbl;
+    static ALLOCATOR DtoaAllocator;
+#endif
     static const DOUBLE DoubleInputs[4] = { 2.0, -1.0, 20.0, 0.5 };
     CHAR NumberBuf[64];
     PCHAR Cursor;
@@ -1523,6 +1608,15 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     //    20.0) with an explicit decimal point on both POSIX and Windows _dtoa.
     //
 
+#ifdef PH_WINDOWS
+    memset(&DtoaVtbl, 0, sizeof(DtoaVtbl));
+    memset(&DtoaAllocator, 0, sizeof(DtoaAllocator));
+    DtoaVtbl.Calloc = TestDtoaCalloc;
+    DtoaVtbl.Free = TestDtoaFree;
+    DtoaAllocator.Vtbl = &DtoaVtbl;
+    _dtoa_Allocator = &DtoaAllocator;
+#endif
+
     for (Index = 0; Index < ARRAYSIZE(DoubleInputs); Index++) {
         memset(NumberBuf, 0, sizeof(NumberBuf));
         Cursor = NumberBuf;
@@ -1530,6 +1624,9 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
         if (Cursor <= NumberBuf ||
             *Cursor != '\0' ||
             strchr(NumberBuf, '.') == NULL) {
+#ifdef PH_WINDOWS
+            _dtoa_Allocator = NULL;
+#endif
             return 60;
         }
         EndPtr = NULL;
@@ -1537,9 +1634,16 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
         if (EndPtr != Cursor ||
             Parsed < DoubleInputs[Index] - 1e-6 ||
             Parsed > DoubleInputs[Index] + 1e-6) {
+#ifdef PH_WINDOWS
+            _dtoa_Allocator = NULL;
+#endif
             return 61;
         }
     }
+
+#ifdef PH_WINDOWS
+    _dtoa_Allocator = NULL;
+#endif
 
     //
     // 2. Legacy C callers passing HighestScore with Param->AsULong = 8 and a
