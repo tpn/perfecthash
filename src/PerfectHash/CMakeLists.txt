@@ -5435,7 +5435,7 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
         foreach(_ph_plat_var IN ITEMS CMAKE_C_COMPILER_ARG1 CMAKE_C_COMPILER_LAUNCHER CMAKE_C_STANDARD_INCLUDE_DIRECTORIES CMAKE_C_STANDARD_LIBRARIES ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
             if(DEFINED ${_ph_plat_var})
                 if("${_ph_plat_var}" STREQUAL "CMAKE_C_COMPILER_LAUNCHER" AND
-                   "${${_ph_plat_var}}" MATCHES "\\$<")
+                   "${${_ph_plat_var}}" MATCHES "\\$<TARGET_")
                     continue()
                 endif()
                 string(REPLACE "\\" "\\\\" _ph_plat_val "${${_ph_plat_var}}")

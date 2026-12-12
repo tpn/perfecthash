@@ -619,7 +619,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     foreach(_ph_plat_var IN LISTS _ph_forward_nonempty_vars)
         if(DEFINED ${_ph_plat_var} AND NOT "${${_ph_plat_var}}" STREQUAL "")
             if(_ph_plat_var MATCHES "_COMPILER_LAUNCHER$" AND
-               "${${_ph_plat_var}}" MATCHES "\\$<")
+               "${${_ph_plat_var}}" MATCHES "\\$<TARGET_")
                 continue()
             endif()
             string(REPLACE "\\" "\\\\" _ph_plat_val "${${_ph_plat_var}}")
