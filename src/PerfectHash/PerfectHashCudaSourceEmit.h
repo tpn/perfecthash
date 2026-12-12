@@ -19,12 +19,14 @@ Abstract:
 #include "stdafx.h"
 
 #define PERFECT_HASH_MAX_CUDA_DOWNSIZE_INLINE_RUNS 8u
+#define PERFECT_HASH_MAX_CUDA_DOWNSIZE_BIT_RUNS 32u
 
 typedef struct _PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN {
     ULONG StartBit;
     ULONG RunLength;
     ULONG OutOffset;
 } PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN;
+typedef PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN *PPERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN;
 
 /*++
 
@@ -79,15 +81,17 @@ EmitPerfectHashCudaDownsizeKeyRoutine(
     ULONGLONG RunMask;
     ULONGLONG ShiftedMask;
     ULONGLONG MoveMasks[6];
-    PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN Runs[32];
+    PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN Runs[
+        PERFECT_HASH_MAX_CUDA_DOWNSIZE_BIT_RUNS
+    ];
 
     Output = *OutputPointer;
 
     if (UseStdNamespace != FALSE) {
-        OUTPUT_RAW("__host__ __device__ __forceinline__ key_type "
+        OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE key_type "
                    "downsize_key(std::uint64_t key) noexcept {\n");
     } else {
-        OUTPUT_RAW("__host__ __device__ __forceinline__ key_type "
+        OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE key_type "
                    "downsize_key(uint64_t key) noexcept {\n");
     }
     OUTPUT_RAW("    key &= original_key_mask;\n");

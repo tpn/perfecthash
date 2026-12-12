@@ -3,10 +3,22 @@
 #include <cuda.h>
 #include <nvrtc.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#include <sys/wait.h>
+#endif
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,18 +27,136 @@ namespace {
 
 constexpr int kSkipReturnCode = 77;
 
+struct CudaDriverApi {
+#ifdef _WIN32
+  HMODULE handle = nullptr;
+#else
+  void *handle = nullptr;
+#endif
+
+  CUresult(CUDAAPI *cuInit)(unsigned int) = nullptr;
+  CUresult(CUDAAPI *cuGetErrorName)(CUresult, const char **) = nullptr;
+  CUresult(CUDAAPI *cuGetErrorString)(CUresult, const char **) = nullptr;
+  CUresult(CUDAAPI *cuDeviceGetCount)(int *) = nullptr;
+  CUresult(CUDAAPI *cuDeviceGet)(CUdevice *, int) = nullptr;
+  CUresult(CUDAAPI *cuDeviceGetAttribute)(int *, CUdevice_attribute, CUdevice) =
+      nullptr;
+  CUresult(CUDAAPI *cuDevicePrimaryCtxRetain)(CUcontext *, CUdevice) = nullptr;
+  CUresult(CUDAAPI *cuDevicePrimaryCtxRelease)(CUdevice) = nullptr;
+  CUresult(CUDAAPI *cuCtxSetCurrent)(CUcontext) = nullptr;
+  CUresult(CUDAAPI *cuCtxSynchronize)(void) = nullptr;
+  CUresult(CUDAAPI *cuModuleLoadData)(CUmodule *, const void *) = nullptr;
+  CUresult(CUDAAPI *cuModuleUnload)(CUmodule) = nullptr;
+  CUresult(CUDAAPI *cuModuleGetFunction)(CUfunction *,
+                                         CUmodule,
+                                         const char *) = nullptr;
+  CUresult(CUDAAPI *cuFuncSetAttribute)(CUfunction,
+                                        CUfunction_attribute,
+                                        int) = nullptr;
+  CUresult(CUDAAPI *cuMemAlloc)(CUdeviceptr *, size_t) = nullptr;
+  CUresult(CUDAAPI *cuMemFree)(CUdeviceptr) = nullptr;
+  CUresult(CUDAAPI *cuMemcpyHtoD)(CUdeviceptr, const void *, size_t) = nullptr;
+  CUresult(CUDAAPI *cuMemcpyDtoH)(void *, CUdeviceptr, size_t) = nullptr;
+  CUresult(CUDAAPI *cuMemsetD32)(CUdeviceptr, unsigned int, size_t) = nullptr;
+  CUresult(CUDAAPI *cuLaunchKernel)(CUfunction,
+                                    unsigned int,
+                                    unsigned int,
+                                    unsigned int,
+                                    unsigned int,
+                                    unsigned int,
+                                    unsigned int,
+                                    unsigned int,
+                                    CUstream,
+                                    void **,
+                                    void **) = nullptr;
+
+  ~CudaDriverApi() {
+    if (handle != nullptr) {
+#ifdef _WIN32
+      FreeLibrary(handle);
+#else
+      dlclose(handle);
+#endif
+    }
+  }
+
+  void *LookupRaw(const char *primary, const char *fallback = nullptr) const {
+#ifdef _WIN32
+    void *sym = reinterpret_cast<void *>(GetProcAddress(handle, primary));
+    if (sym == nullptr && fallback != nullptr) {
+      sym = reinterpret_cast<void *>(GetProcAddress(handle, fallback));
+    }
+    return sym;
+#else
+    void *sym = dlsym(handle, primary);
+    if (sym == nullptr && fallback != nullptr) {
+      sym = dlsym(handle, fallback);
+    }
+    return sym;
+#endif
+  }
+
+  template <typename FnPtr>
+  bool Bind(FnPtr *slot, const char *primary, const char *fallback = nullptr) {
+    void *raw = LookupRaw(primary, fallback);
+    if (raw == nullptr) {
+      std::fprintf(stderr, "Missing CUDA driver symbol: %s\n", primary);
+      return false;
+    }
+    *slot = reinterpret_cast<FnPtr>(raw);
+    return true;
+  }
+
+  bool Load() {
+#ifdef _WIN32
+    handle = LoadLibraryA("nvcuda.dll");
+#else
+    handle = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
+#endif
+    if (handle == nullptr) {
+      return false;
+    }
+    return Bind(&cuInit, "cuInit") &&
+           Bind(&cuGetErrorName, "cuGetErrorName") &&
+           Bind(&cuGetErrorString, "cuGetErrorString") &&
+           Bind(&cuDeviceGetCount, "cuDeviceGetCount") &&
+           Bind(&cuDeviceGet, "cuDeviceGet") &&
+           Bind(&cuDeviceGetAttribute, "cuDeviceGetAttribute") &&
+           Bind(&cuDevicePrimaryCtxRetain, "cuDevicePrimaryCtxRetain") &&
+           Bind(&cuDevicePrimaryCtxRelease,
+                "cuDevicePrimaryCtxRelease_v2",
+                "cuDevicePrimaryCtxRelease") &&
+           Bind(&cuCtxSetCurrent, "cuCtxSetCurrent") &&
+           Bind(&cuCtxSynchronize, "cuCtxSynchronize") &&
+           Bind(&cuModuleLoadData, "cuModuleLoadData") &&
+           Bind(&cuModuleUnload, "cuModuleUnload") &&
+           Bind(&cuModuleGetFunction, "cuModuleGetFunction") &&
+           Bind(&cuFuncSetAttribute, "cuFuncSetAttribute") &&
+           Bind(&cuMemAlloc, "cuMemAlloc_v2", "cuMemAlloc") &&
+           Bind(&cuMemFree, "cuMemFree_v2", "cuMemFree") &&
+           Bind(&cuMemcpyHtoD, "cuMemcpyHtoD_v2", "cuMemcpyHtoD") &&
+           Bind(&cuMemcpyDtoH, "cuMemcpyDtoH_v2", "cuMemcpyDtoH") &&
+           Bind(&cuMemsetD32, "cuMemsetD32_v2", "cuMemsetD32") &&
+           Bind(&cuLaunchKernel, "cuLaunchKernel");
+  }
+};
+
 bool ShouldSkipCudaStatus(CUresult res) {
   return res == CUDA_ERROR_NO_DEVICE ||
          res == CUDA_ERROR_STUB_LIBRARY ||
          res == CUDA_ERROR_NOT_INITIALIZED;
 }
 
-void CheckCu(CUresult res, const char *what) {
+void CheckCu(const CudaDriverApi &cu, CUresult res, const char *what) {
   if (res != CUDA_SUCCESS) {
     const char *name = nullptr;
     const char *desc = nullptr;
-    cuGetErrorName(res, &name);
-    cuGetErrorString(res, &desc);
+    if (cu.cuGetErrorName != nullptr) {
+      cu.cuGetErrorName(res, &name);
+    }
+    if (cu.cuGetErrorString != nullptr) {
+      cu.cuGetErrorString(res, &desc);
+    }
     std::fprintf(stderr,
                  "CUDA driver error in %s: %s (%s)\n",
                  what,
@@ -46,8 +176,23 @@ void CheckNvrtc(nvrtcResult res, const char *what) {
   }
 }
 
+int SelectDefaultHeadlessNvrtcArch() {
+#if defined(PH_NVRTC_HAS_ARCH_QUERY)
+  int num_archs = 0;
+  if (nvrtcGetNumSupportedArchs(&num_archs) == NVRTC_SUCCESS && num_archs > 0) {
+    std::vector<int> archs(static_cast<size_t>(num_archs), 0);
+    if (nvrtcGetSupportedArchs(archs.data()) == NVRTC_SUCCESS &&
+        archs.front() > 0) {
+      return archs.front();
+    }
+  }
+#endif
+  return 75;
+}
+
 int SelectNvrtcTargetArch(int device_major, int device_minor) {
   const int device_arch = device_major * 10 + device_minor;
+#if defined(PH_NVRTC_HAS_ARCH_QUERY)
   int num_archs = 0;
   if (nvrtcGetNumSupportedArchs(&num_archs) != NVRTC_SUCCESS ||
       num_archs <= 0) {
@@ -63,33 +208,25 @@ int SelectNvrtcTargetArch(int device_major, int device_minor) {
       best = arch;
     }
   }
-  return (best > 0) ? best : archs.front();
+  return best;
+#else
+  return device_arch;
+#endif
 }
 
-struct CompiledModule {
-  CUmodule module = nullptr;
-  CUfunction index_fn = nullptr;
-  CUfunction smem_fn = nullptr;
-  CUfunction generic_smem_caller_fn = nullptr;
-
-  ~CompiledModule() {
-    if (module != nullptr) {
-      cuModuleUnload(module);
-    }
-  }
+struct CompiledPtx {
+  std::string ptx;
+  std::string index_symbol;
+  std::string smem_symbol;
 };
 
-void CompileJitCudaSource(const std::string &base_source,
-                          bool omit_table_data,
-                          int target_arch,
-                          CompiledModule *out) {
-  // Append an explicit caller kernel that stages the table into __shared__
-  // memory using a 2D CTA and invokes generic `index_from_key(key, smem_ptr)`
-  // directly (regression guard ensuring `index_from_key` never emits
-  // `ld.global.nc` on shared-memory pointers).
+CompiledPtx CompileJitCudaSourceToPtx(const std::string &base_source,
+                                      bool omit_table_data,
+                                      int target_arch) {
   std::string source = base_source;
-  source += "\nextern \"C\" __global__ void test_generic_smem_caller_kernel(\n"
-            "    const perfecthash::generated::online_jit_table::original_key_type* keys,\n";
+  source +=
+      "\nextern \"C\" __global__ void test_generic_smem_caller_kernel(\n"
+      "    const perfecthash::generated::online_jit_table::original_key_type* keys,\n";
   if (omit_table_data) {
     source +=
         "    const perfecthash::generated::online_jit_table::table_data_type* table_data,\n";
@@ -167,8 +304,9 @@ void CompileJitCudaSource(const std::string &base_source,
 
   size_t ptx_size = 0;
   CheckNvrtc(nvrtcGetPTXSize(prog, &ptx_size), "nvrtcGetPTXSize");
-  std::string ptx(ptx_size, '\0');
-  CheckNvrtc(nvrtcGetPTX(prog, ptx.data()), "nvrtcGetPTX");
+  CompiledPtx result;
+  result.ptx.resize(ptx_size, '\0');
+  CheckNvrtc(nvrtcGetPTX(prog, result.ptx.data()), "nvrtcGetPTX");
 
   const char *lowered_index = nullptr;
   const char *lowered_smem = nullptr;
@@ -176,24 +314,116 @@ void CompileJitCudaSource(const std::string &base_source,
              "nvrtcGetLoweredName(index_kernel)");
   CheckNvrtc(nvrtcGetLoweredName(prog, kSmemExpr, &lowered_smem),
              "nvrtcGetLoweredName(index_smem_kernel)");
-  const std::string index_symbol = lowered_index;
-  const std::string smem_symbol = lowered_smem;
+  result.index_symbol = lowered_index;
+  result.smem_symbol = lowered_smem;
 
   CheckNvrtc(nvrtcDestroyProgram(&prog), "nvrtcDestroyProgram");
-
-  CheckCu(cuModuleLoadData(&out->module, ptx.data()), "cuModuleLoadData");
-  CheckCu(cuModuleGetFunction(&out->index_fn, out->module, index_symbol.c_str()),
-          "cuModuleGetFunction(index_kernel)");
-  CheckCu(cuModuleGetFunction(&out->smem_fn, out->module, smem_symbol.c_str()),
-          "cuModuleGetFunction(index_smem_kernel)");
-  CheckCu(cuModuleGetFunction(&out->generic_smem_caller_fn,
-                              out->module,
-                              "test_generic_smem_caller_kernel"),
-          "cuModuleGetFunction(test_generic_smem_caller_kernel)");
+  return result;
 }
 
+#ifndef _WIN32
+void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table32) {
+  namespace fs = std::filesystem;
+  const fs::path temp_dir =
+      fs::temp_directory_path() /
+      ("ph_cuda_emit_smoke_" + std::to_string(static_cast<unsigned long>(
+                                   reinterpret_cast<uintptr_t>(table32))));
+  fs::create_directories(temp_dir);
+
+#if defined(PH_TEST_CXX_COMPILER)
+  if (fs::exists(PH_TEST_CXX_COMPILER)) {
+    char *raw_src = nullptr;
+    size_t src_size = 0;
+    if (PhOnlineJitGetCudaSourceEx(
+            table32,
+            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS |
+                PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA,
+            &raw_src,
+            &src_size) < 0 ||
+        raw_src == nullptr) {
+      std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(host smoke) failed\n");
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+    const fs::path cpp_path = temp_dir / "host_fragment_check.cpp";
+    {
+      std::ofstream out(cpp_path, std::ios::binary);
+      out.write(raw_src, static_cast<std::streamsize>(src_size));
+    }
+    PhOnlineJitFreeCudaSource(raw_src);
+
+    const std::string cmd =
+        "\"" + std::string(PH_TEST_CXX_COMPILER) +
+        "\" -std=c++17 -fsyntax-only \"" + cpp_path.string() + "\"";
+    const int rc = std::system(cmd.c_str());
+    if (rc != 0) {
+      std::fprintf(stderr,
+                   "Plain C++17 syntax check failed (rc=%d): %s\n",
+                   rc,
+                   cmd.c_str());
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+  }
+#endif
+
+#if defined(PH_TEST_NVCC_COMPILER)
+  if (fs::exists(PH_TEST_NVCC_COMPILER)) {
+    char *raw_src = nullptr;
+    size_t src_size = 0;
+    if (PhOnlineJitGetCudaSourceEx(table32, 0u, &raw_src, &src_size) < 0 ||
+        raw_src == nullptr) {
+      std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(nvcc smoke) failed\n");
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+    const fs::path cu_path = temp_dir / "embedded_default_check.cu";
+    const fs::path obj_path = temp_dir / "embedded_default_check.o";
+    {
+      std::ofstream out(cu_path, std::ios::binary);
+      out.write(raw_src, static_cast<std::streamsize>(src_size));
+    }
+    PhOnlineJitFreeCudaSource(raw_src);
+
+    const int headless_arch = SelectDefaultHeadlessNvrtcArch();
+    const std::string cmd =
+        "\"" + std::string(PH_TEST_NVCC_COMPILER) +
+        "\" -std=c++17 -arch=compute_" + std::to_string(headless_arch) +
+        " -code=compute_" + std::to_string(headless_arch) + " -c \"" +
+        cu_path.string() + "\" -o \"" + obj_path.string() + "\"";
+    const int rc = std::system(cmd.c_str());
+    if (rc != 0) {
+      std::fprintf(stderr,
+                   "NVCC embedded-table compile check failed (rc=%d): %s\n",
+                   rc,
+                   cmd.c_str());
+      fs::remove_all(temp_dir);
+      std::exit(1);
+    }
+  }
+#endif
+
+  fs::remove_all(temp_dir);
+}
+#endif
+
+struct LoadedModule {
+  const CudaDriverApi *cu = nullptr;
+  CUmodule module = nullptr;
+  CUfunction index_fn = nullptr;
+  CUfunction smem_fn = nullptr;
+  CUfunction generic_smem_caller_fn = nullptr;
+
+  ~LoadedModule() {
+    if (cu != nullptr && module != nullptr) {
+      cu->cuModuleUnload(module);
+    }
+  }
+};
+
 template <typename KeyT>
-void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
+void VerifyTableOnGpu(const CudaDriverApi &cu,
+                      PH_ONLINE_JIT_TABLE *table,
                       const std::vector<KeyT> &probe_keys,
                       const std::vector<uint32_t> &expected,
                       bool omit_table_data,
@@ -208,7 +438,9 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
   size_t src_size = 0;
   if (PhOnlineJitGetCudaSourceEx(table, src_flags, &raw_src, &src_size) < 0 ||
       raw_src == nullptr) {
-    std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx failed for %s\n", case_label);
+    std::fprintf(stderr,
+                 "PhOnlineJitGetCudaSourceEx failed for %s\n",
+                 case_label);
     std::exit(1);
   }
   std::string cuda_source(raw_src, src_size);
@@ -232,14 +464,35 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
                                   &table_bytes,
                                   &elem_size,
                                   &elem_count) < 0) {
-    std::fprintf(stderr, "PhOnlineJitGetCudaTableData failed for %s\n", case_label);
+    std::fprintf(stderr,
+                 "PhOnlineJitGetCudaTableData failed for %s\n",
+                 case_label);
     std::exit(1);
   }
   std::unique_ptr<void, decltype(&PhOnlineJitFreeCudaTableData)> table_guard(
       host_table_data, &PhOnlineJitFreeCudaTableData);
 
-  CompiledModule mod;
-  CompileJitCudaSource(cuda_source, omit_table_data, target_arch, &mod);
+  const CompiledPtx compiled =
+      CompileJitCudaSourceToPtx(cuda_source, omit_table_data, target_arch);
+
+  LoadedModule mod;
+  mod.cu = &cu;
+  CheckCu(cu,
+          cu.cuModuleLoadData(&mod.module, compiled.ptx.data()),
+          "cuModuleLoadData");
+  CheckCu(cu,
+          cu.cuModuleGetFunction(
+              &mod.index_fn, mod.module, compiled.index_symbol.c_str()),
+          "cuModuleGetFunction(index_kernel)");
+  CheckCu(cu,
+          cu.cuModuleGetFunction(
+              &mod.smem_fn, mod.module, compiled.smem_symbol.c_str()),
+          "cuModuleGetFunction(index_smem_kernel)");
+  CheckCu(cu,
+          cu.cuModuleGetFunction(&mod.generic_smem_caller_fn,
+                                 mod.module,
+                                 "test_generic_smem_caller_kernel"),
+          "cuModuleGetFunction(test_generic_smem_caller_kernel)");
 
   const size_t count = probe_keys.size();
   const size_t keys_bytes = count * sizeof(KeyT);
@@ -248,13 +501,15 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
   CUdeviceptr d_keys = 0;
   CUdeviceptr d_table = 0;
   CUdeviceptr d_out = 0;
-  CheckCu(cuMemAlloc(&d_keys, keys_bytes), "cuMemAlloc(d_keys)");
-  CheckCu(cuMemAlloc(&d_out, out_bytes), "cuMemAlloc(d_out)");
-  CheckCu(cuMemcpyHtoD(d_keys, probe_keys.data(), keys_bytes),
+  CheckCu(cu, cu.cuMemAlloc(&d_keys, keys_bytes), "cuMemAlloc(d_keys)");
+  CheckCu(cu, cu.cuMemAlloc(&d_out, out_bytes), "cuMemAlloc(d_out)");
+  CheckCu(cu,
+          cu.cuMemcpyHtoD(d_keys, probe_keys.data(), keys_bytes),
           "cuMemcpyHtoD(d_keys)");
   if (omit_table_data && table_bytes > 0) {
-    CheckCu(cuMemAlloc(&d_table, table_bytes), "cuMemAlloc(d_table)");
-    CheckCu(cuMemcpyHtoD(d_table, host_table_data, table_bytes),
+    CheckCu(cu, cu.cuMemAlloc(&d_table, table_bytes), "cuMemAlloc(d_table)");
+    CheckCu(cu,
+            cu.cuMemcpyHtoD(d_table, host_table_data, table_bytes),
             "cuMemcpyHtoD(d_table)");
   }
 
@@ -262,26 +517,29 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
   const unsigned int blocks = 2u;
   size_t count_arg = count;
 
-  CheckCu(cuMemsetD32(d_out, 0xDEADBEEFu, count), "cuMemsetD32(index)");
+  CheckCu(cu, cu.cuMemsetD32(d_out, 0xDEADBEEFu, count), "cuMemsetD32(index)");
   if (omit_table_data) {
     void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
-    CheckCu(cuLaunchKernel(mod.index_fn,
-                           blocks, 1, 1,
-                           threads, 1, 1,
-                           0, nullptr, args, nullptr),
+    CheckCu(cu,
+            cu.cuLaunchKernel(mod.index_fn,
+                              blocks, 1, 1,
+                              threads, 1, 1,
+                              0, nullptr, args, nullptr),
             "cuLaunchKernel(index_fn, external)");
   } else {
     void *args[] = {&d_keys, &d_out, &count_arg};
-    CheckCu(cuLaunchKernel(mod.index_fn,
-                           blocks, 1, 1,
-                           threads, 1, 1,
-                           0, nullptr, args, nullptr),
+    CheckCu(cu,
+            cu.cuLaunchKernel(mod.index_fn,
+                              blocks, 1, 1,
+                              threads, 1, 1,
+                              0, nullptr, args, nullptr),
             "cuLaunchKernel(index_fn, embedded)");
   }
-  CheckCu(cuCtxSynchronize(), "cuCtxSynchronize(index_fn)");
+  CheckCu(cu, cu.cuCtxSynchronize(), "cuCtxSynchronize(index_fn)");
 
   std::vector<uint32_t> actual(count, 0xFFFFFFFFu);
-  CheckCu(cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+  CheckCu(cu,
+          cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes),
           "cuMemcpyDtoH(index_fn)");
   for (size_t i = 0; i < count; ++i) {
     if (actual[i] != expected[i]) {
@@ -300,12 +558,14 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
       std::max(max_smem_default, max_smem_optin));
   if (table_bytes > 0 && smem_alloc <= smem_limit) {
     if (smem_alloc > static_cast<size_t>(max_smem_default)) {
-      CheckCu(cuFuncSetAttribute(
+      CheckCu(cu,
+              cu.cuFuncSetAttribute(
                   mod.smem_fn,
                   CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
                   static_cast<int>(smem_alloc)),
               "cuFuncSetAttribute(smem_fn)");
-      CheckCu(cuFuncSetAttribute(
+      CheckCu(cu,
+              cu.cuFuncSetAttribute(
                   mod.generic_smem_caller_fn,
                   CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
                   static_cast<int>(smem_alloc)),
@@ -314,24 +574,29 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
 
     // 1. Verify under-allocated (0-byte) dynamic shared memory launch safely
     // writes 0xFFFFFFFFu without out-of-bounds shared-memory writes.
-    CheckCu(cuMemsetD32(d_out, 0x12345678u, count), "cuMemsetD32(smem_zero)");
+    CheckCu(cu,
+            cu.cuMemsetD32(d_out, 0x12345678u, count),
+            "cuMemsetD32(smem_zero)");
     if (omit_table_data) {
       void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
-      CheckCu(cuLaunchKernel(mod.smem_fn,
-                             2u, 1, 1,
-                             threads, 1, 1,
-                             0u, nullptr, args, nullptr),
+      CheckCu(cu,
+              cu.cuLaunchKernel(mod.smem_fn,
+                                2u, 1, 1,
+                                threads, 1, 1,
+                                0u, nullptr, args, nullptr),
               "cuLaunchKernel(smem_fn, 0-byte guard)");
     } else {
       void *args[] = {&d_keys, &d_out, &count_arg};
-      CheckCu(cuLaunchKernel(mod.smem_fn,
-                             2u, 1, 1,
-                             threads, 1, 1,
-                             0u, nullptr, args, nullptr),
+      CheckCu(cu,
+              cu.cuLaunchKernel(mod.smem_fn,
+                                2u, 1, 1,
+                                threads, 1, 1,
+                                0u, nullptr, args, nullptr),
               "cuLaunchKernel(smem_fn, 0-byte guard)");
     }
-    CheckCu(cuCtxSynchronize(), "cuCtxSynchronize(smem_fn 0-byte guard)");
-    CheckCu(cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+    CheckCu(cu, cu.cuCtxSynchronize(), "cuCtxSynchronize(smem_fn 0-byte guard)");
+    CheckCu(cu,
+            cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes),
             "cuMemcpyDtoH(smem_fn 0-byte guard)");
     for (size_t i = 0; i < count; ++i) {
       if (actual[i] != 0xFFFFFFFFu) {
@@ -346,30 +611,35 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
 
     // 2. Verify both compact grid-stride (2 blocks) and over-provisioned
     // idle-CTA early-exit (8 blocks) launches, refilling d_out with sentinel
-    // BEFORE EACH launch so no pass can inherit prior results.
+    // BEFORE EACH launch.
     for (unsigned int smem_blocks : {2u, 8u}) {
-      CheckCu(cuMemsetD32(d_out, 0xCAFEBABEu, count), "cuMemsetD32(smem)");
+      CheckCu(cu,
+              cu.cuMemsetD32(d_out, 0xCAFEBABEu, count),
+              "cuMemsetD32(smem)");
       if (omit_table_data) {
         void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
-        CheckCu(cuLaunchKernel(mod.smem_fn,
-                               smem_blocks, 1, 1,
-                               threads, 1, 1,
-                               static_cast<unsigned int>(smem_alloc),
-                               nullptr, args, nullptr),
+        CheckCu(cu,
+                cu.cuLaunchKernel(mod.smem_fn,
+                                  smem_blocks, 1, 1,
+                                  threads, 1, 1,
+                                  static_cast<unsigned int>(smem_alloc),
+                                  nullptr, args, nullptr),
                 "cuLaunchKernel(smem_fn, external)");
       } else {
         void *args[] = {&d_keys, &d_out, &count_arg};
-        CheckCu(cuLaunchKernel(mod.smem_fn,
-                               smem_blocks, 1, 1,
-                               threads, 1, 1,
-                               static_cast<unsigned int>(smem_alloc),
-                               nullptr, args, nullptr),
+        CheckCu(cu,
+                cu.cuLaunchKernel(mod.smem_fn,
+                                  smem_blocks, 1, 1,
+                                  threads, 1, 1,
+                                  static_cast<unsigned int>(smem_alloc),
+                                  nullptr, args, nullptr),
                 "cuLaunchKernel(smem_fn, embedded)");
       }
-      CheckCu(cuCtxSynchronize(), "cuCtxSynchronize(smem_fn)");
+      CheckCu(cu, cu.cuCtxSynchronize(), "cuCtxSynchronize(smem_fn)");
 
       std::fill(actual.begin(), actual.end(), 0xFFFFFFFFu);
-      CheckCu(cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+      CheckCu(cu,
+              cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes),
               "cuMemcpyDtoH(smem_fn)");
       for (size_t i = 0; i < count; ++i) {
         if (actual[i] != expected[i]) {
@@ -388,28 +658,34 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
 
     // 3. Verify 2D CTA (dim3(32, 4, 1)) staging via `load_table_to_smem` +
     // generic `index_from_key(key, smem_tbl)` caller.
-    CheckCu(cuMemsetD32(d_out, 0xFEEDFACEu, count),
+    CheckCu(cu,
+            cu.cuMemsetD32(d_out, 0xFEEDFACEu, count),
             "cuMemsetD32(generic_smem_caller)");
     if (omit_table_data) {
       void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
-      CheckCu(cuLaunchKernel(mod.generic_smem_caller_fn,
-                             4u, 1, 1,
-                             32u, 4u, 1,
-                             static_cast<unsigned int>(smem_alloc),
-                             nullptr, args, nullptr),
+      CheckCu(cu,
+              cu.cuLaunchKernel(mod.generic_smem_caller_fn,
+                                4u, 1, 1,
+                                32u, 4u, 1,
+                                static_cast<unsigned int>(smem_alloc),
+                                nullptr, args, nullptr),
               "cuLaunchKernel(generic_smem_caller_fn, external)");
     } else {
       void *args[] = {&d_keys, &d_out, &count_arg};
-      CheckCu(cuLaunchKernel(mod.generic_smem_caller_fn,
-                             4u, 1, 1,
-                             32u, 4u, 1,
-                             static_cast<unsigned int>(smem_alloc),
-                             nullptr, args, nullptr),
+      CheckCu(cu,
+              cu.cuLaunchKernel(mod.generic_smem_caller_fn,
+                                4u, 1, 1,
+                                32u, 4u, 1,
+                                static_cast<unsigned int>(smem_alloc),
+                                nullptr, args, nullptr),
               "cuLaunchKernel(generic_smem_caller_fn, embedded)");
     }
-    CheckCu(cuCtxSynchronize(), "cuCtxSynchronize(generic_smem_caller_fn)");
+    CheckCu(cu,
+            cu.cuCtxSynchronize(),
+            "cuCtxSynchronize(generic_smem_caller_fn)");
     std::fill(actual.begin(), actual.end(), 0xFFFFFFFFu);
-    CheckCu(cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+    CheckCu(cu,
+            cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes),
             "cuMemcpyDtoH(generic_smem_caller_fn)");
     for (size_t i = 0; i < count; ++i) {
       if (actual[i] != expected[i]) {
@@ -426,68 +702,15 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
   }
 
   if (d_table != 0) {
-    CheckCu(cuMemFree(d_table), "cuMemFree(d_table)");
+    CheckCu(cu, cu.cuMemFree(d_table), "cuMemFree(d_table)");
   }
-  CheckCu(cuMemFree(d_out), "cuMemFree(d_out)");
-  CheckCu(cuMemFree(d_keys), "cuMemFree(d_keys)");
+  CheckCu(cu, cu.cuMemFree(d_out), "cuMemFree(d_out)");
+  CheckCu(cu, cu.cuMemFree(d_keys), "cuMemFree(d_keys)");
 }
 
 }  // namespace
 
 int main() {
-  const CUresult init_res = cuInit(0);
-  if (init_res != CUDA_SUCCESS) {
-    if (ShouldSkipCudaStatus(init_res)) {
-      std::printf("Skipping CUDA NVRTC runtime test: no CUDA driver/device.\n");
-      return kSkipReturnCode;
-    }
-    CheckCu(init_res, "cuInit");
-  }
-
-  int device_count = 0;
-  const CUresult count_res = cuDeviceGetCount(&device_count);
-  if (count_res != CUDA_SUCCESS) {
-    if (ShouldSkipCudaStatus(count_res)) {
-      std::printf("Skipping CUDA NVRTC runtime test: no CUDA device.\n");
-      return kSkipReturnCode;
-    }
-    CheckCu(count_res, "cuDeviceGetCount");
-  }
-  if (device_count <= 0) {
-    std::printf("Skipping CUDA NVRTC runtime test: device_count == 0.\n");
-    return kSkipReturnCode;
-  }
-
-  CUdevice device = 0;
-  CheckCu(cuDeviceGet(&device, 0), "cuDeviceGet");
-  int major = 0;
-  int minor = 0;
-  int max_smem_default = 0;
-  int max_smem_optin = 0;
-  CheckCu(cuDeviceGetAttribute(
-              &major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device),
-          "CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR");
-  CheckCu(cuDeviceGetAttribute(
-              &minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device),
-          "CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR");
-  CheckCu(cuDeviceGetAttribute(
-              &max_smem_default,
-              CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK,
-              device),
-          "CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK");
-  CheckCu(cuDeviceGetAttribute(
-              &max_smem_optin,
-              CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
-              device),
-          "CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN");
-
-  const int target_arch = SelectNvrtcTargetArch(major, minor);
-
-  CUcontext cu_ctx = nullptr;
-  CheckCu(cuDevicePrimaryCtxRetain(&cu_ctx, device),
-          "cuDevicePrimaryCtxRetain");
-  CheckCu(cuCtxSetCurrent(cu_ctx), "cuCtxSetCurrent");
-
   PH_ONLINE_JIT_CONTEXT *raw_ph_ctx = nullptr;
   if (PhOnlineJitOpen(&raw_ph_ctx) < 0 || raw_ph_ctx == nullptr) {
     std::fprintf(stderr, "PhOnlineJitOpen failed\n");
@@ -495,6 +718,120 @@ int main() {
   }
   std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)> ph_ctx(
       raw_ph_ctx, &PhOnlineJitClose);
+
+  // Always run headless NVRTC PTX, NVCC embedded-table, and plain C++17
+  // compile checks first so toolkit-only build hosts get compile coverage
+  // even when no NVIDIA driver/device is installed.
+  {
+    std::vector<uint32_t> smoke_keys;
+    for (uint32_t i = 1; i <= 64; ++i) {
+      smoke_keys.push_back(i * 2654435761u);
+    }
+    PH_ONLINE_JIT_TABLE *raw_smoke = nullptr;
+    if (PhOnlineJitCreateTable32Ex(ph_ctx.get(),
+                                   PhOnlineJitHashMulshrolate4RX,
+                                   smoke_keys.data(),
+                                   smoke_keys.size(),
+                                   PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS,
+                                   &raw_smoke) < 0) {
+      std::fprintf(stderr, "PhOnlineJitCreateTable32Ex(smoke) failed\n");
+      return 1;
+    }
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        smoke_tbl(raw_smoke, &PhOnlineJitReleaseTable);
+
+    char *raw_src = nullptr;
+    size_t src_size = 0;
+    if (PhOnlineJitGetCudaSourceEx(smoke_tbl.get(), 0u, &raw_src, &src_size) <
+            0 ||
+        raw_src == nullptr) {
+      std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(smoke) failed\n");
+      return 1;
+    }
+    std::string smoke_src(raw_src, src_size);
+    PhOnlineJitFreeCudaSource(raw_src);
+
+    (void)CompileJitCudaSourceToPtx(
+        smoke_src, false, SelectDefaultHeadlessNvrtcArch());
+#ifndef _WIN32
+    RunCompilerSmokeChecks(smoke_tbl.get());
+#endif
+  }
+
+  CudaDriverApi cu;
+  if (!cu.Load()) {
+    std::printf(
+        "Headless NVRTC/NVCC/C++17 compile checks passed; skipping GPU runtime (CUDA driver library unavailable).\n");
+    return kSkipReturnCode;
+  }
+
+  const CUresult init_res = cu.cuInit(0);
+  if (init_res != CUDA_SUCCESS) {
+    if (ShouldSkipCudaStatus(init_res)) {
+      std::printf(
+          "Headless compile checks passed; skipping GPU runtime (no CUDA device).\n");
+      return kSkipReturnCode;
+    }
+    CheckCu(cu, init_res, "cuInit");
+  }
+
+  int device_count = 0;
+  const CUresult count_res = cu.cuDeviceGetCount(&device_count);
+  if (count_res != CUDA_SUCCESS) {
+    if (ShouldSkipCudaStatus(count_res)) {
+      std::printf(
+          "Headless compile checks passed; skipping GPU runtime (no CUDA device).\n");
+      return kSkipReturnCode;
+    }
+    CheckCu(cu, count_res, "cuDeviceGetCount");
+  }
+  if (device_count <= 0) {
+    std::printf(
+        "Headless compile checks passed; skipping GPU runtime (device_count == 0).\n");
+    return kSkipReturnCode;
+  }
+
+  CUdevice device = 0;
+  CheckCu(cu, cu.cuDeviceGet(&device, 0), "cuDeviceGet");
+  int major = 0;
+  int minor = 0;
+  int max_smem_default = 0;
+  int max_smem_optin = 0;
+  CheckCu(cu,
+          cu.cuDeviceGetAttribute(
+              &major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device),
+          "CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR");
+  CheckCu(cu,
+          cu.cuDeviceGetAttribute(
+              &minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device),
+          "CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR");
+  CheckCu(cu,
+          cu.cuDeviceGetAttribute(
+              &max_smem_default,
+              CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK,
+              device),
+          "CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK");
+  CheckCu(cu,
+          cu.cuDeviceGetAttribute(
+              &max_smem_optin,
+              CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
+              device),
+          "CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN");
+
+  const int target_arch = SelectNvrtcTargetArch(major, minor);
+  if (target_arch <= 0) {
+    std::printf(
+        "Skipping GPU runtime: NVRTC targets exceed device capability sm_%d%d.\n",
+        major,
+        minor);
+    return kSkipReturnCode;
+  }
+
+  CUcontext cu_ctx = nullptr;
+  CheckCu(cu,
+          cu.cuDevicePrimaryCtxRetain(&cu_ctx, device),
+          "cuDevicePrimaryCtxRetain");
+  CheckCu(cu, cu.cuCtxSetCurrent(cu_ctx), "cuCtxSetCurrent");
 
   // 1. 32-bit tables across PowerOfTwo, Bipartite, FastRange, Assigned16 & Assigned32.
   {
@@ -540,7 +877,8 @@ int main() {
 
       const std::string label_ext = "chm32_mode" + std::to_string(m) + "_ext";
       const std::string label_emb = "chm32_mode" + std::to_string(m) + "_emb";
-      VerifyTableOnGpu(tbl.get(),
+      VerifyTableOnGpu(cu,
+                       tbl.get(),
                        probes32,
                        expected,
                        true,
@@ -549,7 +887,8 @@ int main() {
                        max_smem_optin,
                        "return static_cast<key_type>(key & key_mask);",
                        label_ext.c_str());
-      VerifyTableOnGpu(tbl.get(),
+      VerifyTableOnGpu(cu,
+                       tbl.get(),
                        probes32,
                        expected,
                        false,
@@ -591,7 +930,8 @@ int main() {
     PH_ONLINE_JIT_TABLE_INFO info = {};
     if (PhOnlineJitGetTableInfo(tbl.get(), &info) < 0 ||
         info.DownsizeBitmap == 0ULL) {
-      std::fprintf(stderr, "Expected non-zero DownsizeBitmap for bit-runs case\n");
+      std::fprintf(stderr,
+                   "Expected non-zero DownsizeBitmap for bit-runs case\n");
       return 1;
     }
 
@@ -606,7 +946,8 @@ int main() {
       std::fprintf(stderr, "PhOnlineJitIndex64Batch(runs) failed\n");
       return 1;
     }
-    VerifyTableOnGpu(tbl.get(),
+    VerifyTableOnGpu(cu,
+                     tbl.get(),
                      probes,
                      expected,
                      true,
@@ -615,7 +956,8 @@ int main() {
                      max_smem_optin,
                      "uint64_t result =",
                      "chm64_bitruns_ext");
-    VerifyTableOnGpu(tbl.get(),
+    VerifyTableOnGpu(cu,
+                     tbl.get(),
                      probes,
                      expected,
                      false,
@@ -663,7 +1005,8 @@ int main() {
     PH_ONLINE_JIT_TABLE_INFO info = {};
     if (PhOnlineJitGetTableInfo(tbl.get(), &info) < 0 ||
         info.DownsizeBitmap == 0ULL) {
-      std::fprintf(stderr, "Expected non-zero DownsizeBitmap for 6-stage PEXT case\n");
+      std::fprintf(stderr,
+                   "Expected non-zero DownsizeBitmap for 6-stage PEXT case\n");
       return 1;
     }
 
@@ -678,7 +1021,8 @@ int main() {
       std::fprintf(stderr, "PhOnlineJitIndex64Batch(pext) failed\n");
       return 1;
     }
-    VerifyTableOnGpu(tbl.get(),
+    VerifyTableOnGpu(cu,
+                     tbl.get(),
                      probes,
                      expected,
                      true,
@@ -687,7 +1031,8 @@ int main() {
                      max_smem_optin,
                      "x = (x ^ t) | (t >>",
                      "chm64_pext6stage_ext");
-    VerifyTableOnGpu(tbl.get(),
+    VerifyTableOnGpu(cu,
+                     tbl.get(),
                      probes,
                      expected,
                      false,
@@ -698,7 +1043,7 @@ int main() {
                      "chm64_pext6stage_emb");
   }
 
-  CheckCu(cuDevicePrimaryCtxRelease(device), "cuDevicePrimaryCtxRelease");
+  CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device), "cuDevicePrimaryCtxRelease");
   std::printf("ok\n");
   return 0;
 }

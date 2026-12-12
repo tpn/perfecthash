@@ -589,6 +589,22 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("#ifndef PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME\n");
     OUTPUT_RAW("#define PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME "
                "index_smem_kernel\n");
+    OUTPUT_RAW("#endif\n");
+    OUTPUT_RAW("#ifndef PERFECTHASH_CUDA_HOST_DEVICE\n");
+    OUTPUT_RAW("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_HOST_DEVICE "
+               "__host__ __device__ __forceinline__\n");
+    OUTPUT_RAW("#else\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_HOST_DEVICE inline\n");
+    OUTPUT_RAW("#endif\n");
+    OUTPUT_RAW("#endif\n");
+    OUTPUT_RAW("#ifndef PERFECTHASH_CUDA_TABLE_STORAGE\n");
+    OUTPUT_RAW("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_TABLE_STORAGE "
+               "static __device__ constexpr\n");
+    OUTPUT_RAW("#else\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_TABLE_STORAGE inline constexpr\n");
+    OUTPUT_RAW("#endif\n");
     OUTPUT_RAW("#endif\n\n");
     OUTPUT_RAW("#include <stddef.h>\n");
     OUTPUT_RAW("#include <stdint.h>\n\n");
@@ -706,7 +722,8 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("u;\n\n");
 
     if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) == 0) {
-        OUTPUT_RAW("inline constexpr table_data_type table_data[number_of_table_elements] = {\n");
+        OUTPUT_RAW("PERFECTHASH_CUDA_TABLE_STORAGE table_data_type "
+                   "table_data[number_of_table_elements] = {\n");
         if (UsingAssigned16) {
             Source16 = Table->Assigned16;
             for (Index = 0, Count = 0; Index < TableInfo->NumberOfTableElements.QuadPart; Index++) {
@@ -746,7 +763,7 @@ PhEmitOnlineCudaSource(
         OUTPUT_RAW("// table_data is supplied by the consumer at runtime.\n\n");
     }
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ constexpr uint64_t "
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE constexpr uint64_t "
                "mask_from_bits(uint32_t bits) noexcept {\n");
     OUTPUT_RAW("    return (bits >= 64u) ? ~0ULL : ((1ULL << bits) - 1ULL);\n");
     OUTPUT_RAW("}\n");
@@ -761,7 +778,7 @@ PhEmitOnlineCudaSource(
         FALSE
     );
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t rotr32("
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t rotr32("
                "uint32_t value, uint32_t shift) noexcept {\n");
     OUTPUT_RAW("    shift &= 31u;\n");
     OUTPUT_RAW("    if (shift == 0u) { return value; }\n");
@@ -773,13 +790,13 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("    uint32_t second;\n");
     OUTPUT_RAW("};\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t fast_range32("
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t fast_range32("
                "uint32_t value, uint32_t range) noexcept {\n");
     OUTPUT_RAW("    return static_cast<uint32_t>("
                "(static_cast<uint64_t>(value) * static_cast<uint64_t>(range)) >> 32u);\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ slot_pair_type slot_pair_from_key("
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE slot_pair_type slot_pair_from_key("
                "original_key_type key) noexcept {\n");
     OUTPUT_RAW("    const key_type downsized = downsize_key(static_cast<uint64_t>(key));\n");
     if (Table->State.UsingFastRange != FALSE) {
@@ -918,7 +935,7 @@ PhEmitOnlineCudaSource(
     }
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t\n"
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t\n"
                "load_global_table_value(const table_data_type* global_table,\n"
                "                        uint32_t index) noexcept {\n");
     OUTPUT_RAW("#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 350)\n");
@@ -929,7 +946,7 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("#endif\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t index_from_key(\n"
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t index_from_key(\n"
                "    original_key_type key, const table_data_type* table) "
                "noexcept {\n");
     OUTPUT_RAW("    const slot_pair_type slots = slot_pair_from_key(key);\n");
@@ -941,7 +958,7 @@ PhEmitOnlineCudaSource(
                "(value_low + value_high) & index_mask);\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t\n"
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t\n"
                "index_from_key_global(original_key_type key,\n"
                "                      const table_data_type* global_table) "
                "noexcept {\n");

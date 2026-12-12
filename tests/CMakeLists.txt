@@ -318,16 +318,35 @@ if(PERFECTHASH_HAS_CUDA)
             RESOURCE_LOCK "cuda_gpu"
     )
 
-    if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc AND TARGET CUDA::cuda_driver)
+    if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc)
         add_executable(perfecthash_online_jit_cuda_runtime_tests
             PerfectHashOnlineJitCudaRuntimeTests.cpp
+        )
+        target_include_directories(perfecthash_online_jit_cuda_runtime_tests
+            PRIVATE
+                ${CUDAToolkit_INCLUDE_DIRS}
         )
         target_link_libraries(perfecthash_online_jit_cuda_runtime_tests
             PRIVATE
                 PerfectHash
                 CUDA::nvrtc
-                CUDA::cuda_driver
+                ${CMAKE_DL_LIBS}
         )
+        if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.2")
+            target_compile_definitions(perfecthash_online_jit_cuda_runtime_tests
+                PRIVATE PH_NVRTC_HAS_ARCH_QUERY=1
+            )
+        endif()
+        if(CMAKE_CXX_COMPILER)
+            target_compile_definitions(perfecthash_online_jit_cuda_runtime_tests
+                PRIVATE PH_TEST_CXX_COMPILER="${CMAKE_CXX_COMPILER}"
+            )
+        endif()
+        if(CMAKE_CUDA_COMPILER)
+            target_compile_definitions(perfecthash_online_jit_cuda_runtime_tests
+                PRIVATE PH_TEST_NVCC_COMPILER="${CMAKE_CUDA_COMPILER}"
+            )
+        endif()
         perfecthash_apply_common_definitions(perfecthash_online_jit_cuda_runtime_tests)
         set_target_properties(perfecthash_online_jit_cuda_runtime_tests PROPERTIES
             CXX_STANDARD 17

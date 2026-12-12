@@ -165,6 +165,14 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("#include <cuda_runtime.h>\n");
     OUTPUT_RAW("#include <cstdint>\n");
     OUTPUT_RAW("#include <cstddef>\n");
+    OUTPUT_RAW("#ifndef PERFECTHASH_CUDA_HOST_DEVICE\n");
+    OUTPUT_RAW("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_HOST_DEVICE "
+               "__host__ __device__ __forceinline__\n");
+    OUTPUT_RAW("#else\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_HOST_DEVICE inline\n");
+    OUTPUT_RAW("#endif\n");
+    OUTPUT_RAW("#endif\n");
     OUTPUT_RAW("#ifndef PERFECTHASH_GENERATED_CUDA_LIBRARY_ONLY\n");
     OUTPUT_RAW("#include <cstdio>\n");
     OUTPUT_RAW("#include <vector>\n");
@@ -464,7 +472,7 @@ SaveCudaSourceFileChm01(
         TRUE
     );
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ std::uint32_t "
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE std::uint32_t "
                "rotr32(std::uint32_t value, std::uint32_t shift) noexcept {\n");
     OUTPUT_RAW("    shift &= 31u;\n");
     OUTPUT_RAW("    if (shift == 0u) {\n");
@@ -478,7 +486,7 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("    std::uint32_t second;\n");
     OUTPUT_RAW("};\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ std::uint32_t\n"
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE std::uint32_t\n"
                "load_global_table_value(const table_data_type* global_table,\n"
                "                        std::uint32_t index) noexcept {\n");
     OUTPUT_RAW("#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 350)\n");
@@ -489,7 +497,7 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("#endif\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ slot_pair_type "
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE slot_pair_type "
                "slot_pair_from_key(original_key_type key) noexcept {\n");
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
     OUTPUT_RAW("        const key_type downsized = "
@@ -670,7 +678,7 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("    return slot_pair_type{0u, 0u};\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ std::uint32_t "
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE std::uint32_t "
                "index_from_key(original_key_type key, "
                "const table_data_type* table) noexcept {\n");
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
@@ -687,7 +695,7 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("    return 0u;\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ std::uint32_t\n"
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE std::uint32_t\n"
                "index_from_key_global(original_key_type key,\n"
                "                      const table_data_type* global_table) "
                "noexcept {\n");
@@ -707,7 +715,7 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("    return 0u;\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ "
+    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE "
                "original_key_type lookup_key(original_key_type key, "
                "const table_data_type* table, "
                "const original_key_type* key_table) noexcept {\n");
@@ -886,6 +894,20 @@ SaveCudaSourceFileChm01(
                "grid_blocks * tile_items;\n");
     OUTPUT_RAW("    std::size_t tile_base = flat_bid * tile_items;\n");
     OUTPUT_RAW("    if (tile_base >= count) {\n");
+    OUTPUT_RAW("        return;\n");
+    OUTPUT_RAW("    }\n");
+    OUTPUT_RAW("    if constexpr (!kSupported) {\n");
+    OUTPUT_RAW("        while (tile_base < count) {\n");
+    OUTPUT_RAW("            for (std::size_t item = 0u;\n"
+               "                 item < kItemsPerThread; ++item) {\n");
+    OUTPUT_RAW("                const std::size_t idx =\n"
+               "                    tile_base + item * block_threads + "
+               "flat_tid;\n");
+    OUTPUT_RAW("                if (idx < count) { out[idx] = 0u; }\n");
+    OUTPUT_RAW("            }\n");
+    OUTPUT_RAW("            if (count - tile_base <= grid_stride) { break; }\n");
+    OUTPUT_RAW("            tile_base += grid_stride;\n");
+    OUTPUT_RAW("        }\n");
     OUTPUT_RAW("        return;\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("    if (dynamic_smem_size_bytes() < table_data_bytes) {\n");

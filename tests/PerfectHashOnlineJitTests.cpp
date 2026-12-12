@@ -2108,7 +2108,7 @@ TEST(PerfectHashOnlineJitTests,
     return out;
   };
 
-  // 1. 32-bit table: verify __ldg load_table_value, load_table_to_smem,
+  // 1. 32-bit table: verify __ldg load_global_table_value, load_table_to_smem,
   // index_from_key_smem, hoisted-MLP index_kernel, and index_smem_kernel.
   {
     std::vector<uint32_t> keys32;
@@ -2130,6 +2130,10 @@ TEST(PerfectHashOnlineJitTests,
 
     const std::string full_src = fetch_cuda_source(t32.get(), 0u);
     ASSERT_FALSE(full_src.empty());
+    EXPECT_NE(full_src.find("PERFECTHASH_CUDA_HOST_DEVICE"), std::string::npos);
+    EXPECT_NE(full_src.find("PERFECTHASH_CUDA_TABLE_STORAGE"),
+              std::string::npos);
+    EXPECT_NE(full_src.find("static __device__ constexpr"), std::string::npos);
     EXPECT_NE(full_src.find("PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME"),
               std::string::npos);
     EXPECT_NE(full_src.find("inline constexpr size_t table_data_bytes ="),
@@ -2157,13 +2161,21 @@ TEST(PerfectHashOnlineJitTests,
     EXPECT_NE(omit_both.find("has_embedded_table_data = false"),
               std::string::npos);
     const size_t cuda_guard_pos =
-        omit_both.find("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)");
+        omit_both.rfind("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)");
     ASSERT_NE(cuda_guard_pos, std::string::npos);
     const std::string host_visible_prefix = omit_both.substr(0, cuda_guard_pos);
     EXPECT_NE(host_visible_prefix.find("index_from_key("), std::string::npos);
     EXPECT_EQ(host_visible_prefix.find("threadIdx"), std::string::npos);
     EXPECT_EQ(host_visible_prefix.find("blockDim"), std::string::npos);
     EXPECT_EQ(host_visible_prefix.find("__syncthreads"), std::string::npos);
+    // Every host-visible helper uses PERFECTHASH_CUDA_HOST_DEVICE rather than
+    // bare __host__/__device__, so plain C++17 (-fsyntax-only without CUDA
+    // headers) parses cleanly.
+    const size_t ns_pos = host_visible_prefix.find("namespace perfecthash");
+    ASSERT_NE(ns_pos, std::string::npos);
+    const std::string ns_host_body = host_visible_prefix.substr(ns_pos);
+    EXPECT_EQ(ns_host_body.find("__host__"), std::string::npos);
+    EXPECT_EQ(ns_host_body.find("__forceinline__"), std::string::npos);
     EXPECT_NE(omit_both.find("load_table_to_smem("), std::string::npos);
     EXPECT_NE(omit_both.find("index_from_key_smem("), std::string::npos);
     EXPECT_EQ(omit_both.find("PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME("),
