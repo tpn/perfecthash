@@ -103,20 +103,31 @@ Return Value:
     PULONG Keys;
     PGRAPH *Graphs;
     PGRAPH Graph;
+    DOUBLE Limit;
+    DOUBLE Current;
     BOOLEAN Silent;
     BOOLEAN Success;
+    BOOLEAN TryLargerTableSize;
     BYTE NumberOfEvents;
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
     CU_RESULT CuResult;
+    ULONG Attempt = 0;
+    // Referenced implicitly by MAYBE_PLUS() macro on table resize.
+    ULONG BytesWritten = 0;
     ULONG WaitResult;
+    ULONGLONG Closest;
+    ULONGLONG LastClosest;
+    ULONGLONG NumberOfKeys;
+    ULONGLONG ResizeAttempts;
+    ULONGLONG SolveDeadline = 0;
     GRAPH_INFO Info;
+    GRAPH_INFO PrevInfo;
     PALLOCATOR Allocator;
     HANDLE OutputHandle = NULL;
     PHANDLE Event;
     ULONG Concurrency;
     ULONG CuConcurrency;
-    ULONG TotalNumberOfGraphs;
     ULONG NumberOfSolveContexts;
     PLIST_ENTRY ListEntry;
     ULONG CloseFileErrorCount = 0;
@@ -148,17 +159,18 @@ Return Value:
 )                                   \
     FILE_WORK_ITEM Verb##Name;
 
-    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR);
-    SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR);
-    CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR);
+    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR)
+    SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR)
+    CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR)
 
-#define SUCCEEDED_EVENT     WAIT_OBJECT_0+0
-#define COMPLETED_EVENT     WAIT_OBJECT_0+1
-#define SHUTDOWN_EVENT      WAIT_OBJECT_0+2
-#define FAILED_EVENT        WAIT_OBJECT_0+3
-#define LOW_MEMORY_EVENT    WAIT_OBJECT_0+4
-#define LAST_EVENT          LOW_MEMORY_EVENT
-#define NUMBER_OF_EVENTS    LAST_EVENT + 1
+#define SUCCEEDED_EVENT             WAIT_OBJECT_0+0
+#define COMPLETED_EVENT             WAIT_OBJECT_0+1
+#define SHUTDOWN_EVENT              WAIT_OBJECT_0+2
+#define FAILED_EVENT                WAIT_OBJECT_0+3
+#define TRY_LARGER_TABLE_SIZE_EVENT WAIT_OBJECT_0+4
+#define LOW_MEMORY_EVENT            WAIT_OBJECT_0+5
+#define LAST_EVENT                  LOW_MEMORY_EVENT
+#define NUMBER_OF_EVENTS            LAST_EVENT + 1
 
     HANDLE Events[NUMBER_OF_EVENTS];
 
@@ -191,7 +203,6 @@ Return Value:
 
     Context = Table->Context;
     Allocator = Table->Allocator;
-    TotalNumberOfGraphs = 0;
 
     //
     // Initialize aliases.
@@ -231,6 +242,79 @@ Return Value:
 
     if (NumberOfSeedsAvailable < NumberOfSeedsRequired) {
         return PH_E_INVALID_NUMBER_OF_SEEDS;
+    }
+
+    if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table)) {
+        Limit = Table->AutoResizeWhenKeysToEdgesRatioExceeds;
+        Current = Table->Keys->KeysToEdgesRatio;
+        if (Current > Limit) {
+            Context->InitialResizes = 1;
+        }
+    }
+
+    if (Context->InitialResizes > 0) {
+        ULONG InitialResizes;
+        ULARGE_INTEGER NumberOfEdges;
+        ULARGE_INTEGER NumberOfVertices;
+
+        if (Table->TableCreateFlags.UseFastRange != FALSE) {
+            Table->RequestedNumberOfTableElements.QuadPart =
+                PhChm01ComputeInitialFastRangeVertices(
+                    Table->Keys->NumberOfKeys.LowPart
+                );
+
+            for (InitialResizes = Context->InitialResizes;
+                 InitialResizes > 0;
+                 InitialResizes--) {
+
+                Table->RequestedNumberOfTableElements.QuadPart =
+                    PhChm01GrowFastRangeVertices(
+                        Table->RequestedNumberOfTableElements.QuadPart
+                    );
+
+                if (Table->RequestedNumberOfTableElements.HighPart) {
+                    Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
+                    return Result;
+                }
+            }
+        } else {
+            NumberOfEdges.QuadPart = Table->Keys->NumberOfKeys.QuadPart;
+            ASSERT(NumberOfEdges.HighPart == 0);
+
+            NumberOfEdges.QuadPart = (
+                Rtl->RoundUpPowerOfTwo32(NumberOfEdges.LowPart)
+            );
+
+            if (NumberOfEdges.QuadPart < 8) {
+                NumberOfEdges.QuadPart = 8;
+            }
+
+            if (NumberOfEdges.HighPart) {
+                return PH_E_TOO_MANY_EDGES;
+            }
+
+            NumberOfVertices.QuadPart = (
+                Rtl->RoundUpNextPowerOfTwo32(NumberOfEdges.LowPart)
+            );
+
+            Table->RequestedNumberOfTableElements.QuadPart = (
+                NumberOfVertices.QuadPart
+            );
+
+            for (InitialResizes = Context->InitialResizes;
+                 InitialResizes > 0;
+                 InitialResizes--) {
+
+                Table->RequestedNumberOfTableElements.QuadPart <<= 1ULL;
+
+                if (Table->RequestedNumberOfTableElements.HighPart) {
+                    Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
+                    return Result;
+                }
+            }
+        }
+
+        Context->NumberOfTableResizeEvents = Context->InitialResizes;
     }
 
     //
@@ -293,6 +377,7 @@ Return Value:
     Events[COMPLETED_EVENT] = Context->CompletedEvent;
     Events[SHUTDOWN_EVENT] = Context->ShutdownEvent;
     Events[FAILED_EVENT] = Context->FailedEvent;
+    Events[TRY_LARGER_TABLE_SIZE_EVENT] = Context->TryLargerTableSizeEvent;
     Events[LOW_MEMORY_EVENT] = Context->LowMemoryEvent;
 
 #define EXPAND_AS_ASSIGN_EVENT(                     \
@@ -305,11 +390,30 @@ Return Value:
     PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_ASSIGN_EVENT);
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_ASSIGN_EVENT);
 
-    //
-    // N.B. We don't explicitly reset all events here like in Chm01 as we're
-    //      not supporting table resizes, so the events should always be reset
-    //      at this point.
-    //
+    if (Table->MaxSolveTimeInSeconds > 0) {
+        SolveDeadline = (
+            GetTickCount64() +
+            ((ULONGLONG)Table->MaxSolveTimeInSeconds * 1000ULL)
+        );
+    }
+
+RetryWithLargerTableSize:
+
+    if (SolveDeadline != 0 && GetTickCount64() >= SolveDeadline) {
+        Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+        goto Error;
+    }
+
+    Event = (PHANDLE)&Context->FirstEvent;
+    NumberOfEvents = GetNumberOfContextEvents(Context);
+
+    for (Index = 0; Index < NumberOfEvents; Index++, Event++) {
+        if (!ResetEvent(*Event)) {
+            SYS_ERROR(ResetEvent);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+    }
 
     //
     // Clear the counter of low-memory events observed.  (An interlocked
@@ -318,6 +422,23 @@ Return Value:
     //
 
     Context->LowMemoryObserved = 0;
+
+    if (++Attempt > 1) {
+        ASSERT(Context->ResizeLimit > 0);
+        Result = PrepareGraphInfoChm02(Table, &Info, &PrevInfo);
+        if (FAILED(Result)) {
+            PH_ERROR(CreatePerfectHashTableImplChm02_PrepareGraphInfo, Result);
+            goto Error;
+        }
+
+        Result = CopyGraphInfoToDevices(Context, &Info);
+        if (FAILED(Result)) {
+            PH_ERROR(CopyGraphInfoToDevices, Result);
+            goto Error;
+        }
+    }
+
+    ResetChm02GraphRolesAndSolveState(Context, (BOOLEAN)(Attempt > 1));
 
     //
     // Set the context's main work callback to our worker routine, and the algo
@@ -338,7 +459,8 @@ Return Value:
     // Prepare the table output directory if applicable.
     //
 
-    if (!NoFileIo(Table)) {
+    if (!NoFileIo(Table) &&
+        (Attempt == 1 || TableResizeRequiresRename(Table))) {
         Result = PrepareTableOutputDirectory(Table);
         if (FAILED(Result)) {
             PH_ERROR(PrepareTableOutputDirectory, Result);
@@ -452,6 +574,8 @@ Return Value:
 
         Graph = Graphs[Index];
 
+        ResetSRWLock(&Graph->Lock);
+
         AcquireGraphLockExclusive(Graph);
         Result = Graph->Vtbl->SetInfo(Graph, &Info);
         ReleaseGraphLockExclusive(Graph);
@@ -461,7 +585,11 @@ Return Value:
             goto Error;
         }
 
+        Graph->Flags.IsInfoLoaded = FALSE;
+        Graph->Context = Context;
+
         if (Graph->CpuGraph) {
+            ResetSRWLock(&Graph->CpuGraph->Lock);
             AcquireGraphLockExclusive(Graph->CpuGraph);
             Result = Graph->CpuGraph->Vtbl->SetInfo(Graph->CpuGraph, &Info);
             ReleaseGraphLockExclusive(Graph->CpuGraph);
@@ -469,6 +597,8 @@ Return Value:
                 PH_ERROR(GraphSetInfo_CpuGraph, Result);
                 goto Error;
             }
+            Graph->CpuGraph->Flags.IsInfoLoaded = FALSE;
+            Graph->CpuGraph->Context = Context;
         }
 
     }
@@ -482,6 +612,26 @@ Return Value:
         }
         InitializeListHead(&Graph->ListEntry);
         InsertTailMainWork(Context, &Graph->ListEntry);
+    }
+
+    if (Table->MaxSolveTimeInSeconds > 0) {
+        ULONGLONG Now = GetTickCount64();
+        FILETIME64 DueTime;
+
+        if (Now >= SolveDeadline) {
+            SetStopSolving(Context);
+            Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            goto Error;
+        }
+        DueTime.AsULongLong = (ULONGLONG)(
+            -(LONGLONG)((SolveDeadline - Now) * 10000ULL)
+        );
+        SetThreadpoolTimer(Context->SolveTimeout, &DueTime.AsFileTime, 0, 0);
+    }
+
+    Context->SolveDeadlineMilliseconds = SolveDeadline;
+
+    for (Index = 0; Index < Concurrency; Index++) {
         SubmitThreadpoolWork(Context->MainWork);
     }
 
@@ -520,6 +670,113 @@ Return Value:
         goto Error;
     }
 
+    TryLargerTableSize = (
+        WaitResult == TRY_LARGER_TABLE_SIZE_EVENT || (
+            WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
+            WAIT_OBJECT_0
+        )
+    );
+
+    if (TryLargerTableSize) {
+
+        WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
+        WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+        SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+        WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
+        WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+
+        if (!NoFileIo(Table)) {
+            WaitResult = WaitForMultipleObjects(ARRAYSIZE(PrepareEvents),
+                                                PrepareEvents,
+                                                WaitForAllEvents,
+                                                INFINITE);
+
+            if (WaitResult != WAIT_OBJECT_0) {
+                SYS_ERROR(WaitForSingleObject);
+                Result = PH_E_SYSTEM_CALL_FAILED;
+                goto Error;
+            }
+
+            CHECK_ALL_PREPARE_ERRORS();
+        }
+
+        if (Context->State.UserRequestedResize != FALSE) {
+            Context->State.UserRequestedResize = FALSE;
+        } else if (Context->FinishedCount > 0) {
+            goto FinishedSolution;
+        }
+
+        if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
+            WAIT_OBJECT_0 ||
+            (SolveDeadline != 0 && GetTickCount64() >= SolveDeadline)) {
+            Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            goto Error;
+        }
+
+        if (Context->NumberOfTableResizeEvents >= Context->ResizeLimit) {
+            Result = PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED;
+            goto Error;
+        }
+
+        Context->NumberOfTableResizeEvents++;
+        ResizeAttempts = (ULONGLONG)Context->Attempts;
+        if (Context->ResizeTableThreshold > 0 &&
+            ResizeAttempts > Context->ResizeTableThreshold) {
+            ResizeAttempts = Context->ResizeTableThreshold;
+        }
+        Context->TotalNumberOfAttemptsWithSmallerTableSizes += ResizeAttempts;
+
+        NumberOfKeys = Table->Keys->NumberOfKeys.QuadPart;
+        Closest = (
+            (NumberOfKeys > Context->HighestDeletedEdgesCount)
+                ? (NumberOfKeys - Context->HighestDeletedEdgesCount)
+                : 0
+        );
+        LastClosest = (
+            Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes
+        );
+
+        if (!LastClosest || Closest < LastClosest) {
+            Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes = (
+                Closest
+            );
+        }
+
+        if (!Context->InitialTableSize) {
+            Context->InitialTableSize = Info.Dimensions.NumberOfVertices;
+        }
+
+        Context->Attempts = 0;
+        Context->FailedAttempts = 0;
+        Context->HighestDeletedEdgesCount = 0;
+
+        if (Table->TableCreateFlags.UseFastRange != FALSE) {
+            Table->RequestedNumberOfTableElements.QuadPart =
+                PhChm01GrowFastRangeVertices(Info.Dimensions.NumberOfVertices);
+        } else {
+            Table->RequestedNumberOfTableElements.QuadPart = (
+                Info.Dimensions.NumberOfVertices
+            );
+
+            Table->RequestedNumberOfTableElements.QuadPart <<= 1ULL;
+        }
+
+        if (Table->RequestedNumberOfTableElements.HighPart) {
+            Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
+            goto Error;
+        }
+
+        ResetMainWorkList(Context);
+        ResetFinishedWorkList(Context);
+        if (!NoFileIo(Table)) {
+            ResetFileWorkList(Context);
+        }
+
+        MAYBE_PLUS();
+
+        goto RetryWithLargerTableSize;
+    }
+
     //
     // Ignore the remaining results for now; determine if the graph solving was
     // successful by the finished count of the context.  We'll corroborate that
@@ -527,6 +784,9 @@ Return Value:
     //
 
     WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
     WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
     if (DebugCuda) {
@@ -580,6 +840,11 @@ Return Value:
 
             if (Context->State.AllGraphsFailedMemoryAllocation == TRUE) {
                 Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
+            } else if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
+                                           0) == WAIT_OBJECT_0 ||
+                       (SolveDeadline != 0 &&
+                        GetTickCount64() >= SolveDeadline)) {
+                Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }
@@ -593,13 +858,15 @@ Return Value:
 
         //
         // Wait for the main thread work group members.  This will block until
-        // all the worker threads have returned.  We need to put this in place
-        // prior to jumping to the End: label as that step will release all the
-        // graph references and verify the resulting reference count for each
-        // one is 0.  This won't be the case if any threads are still working.
+        // all the worker threads have returned.
         //
 
         WaitForThreadpoolWorkCallbacks(Context->MainWork, CancelPending);
+        WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+        SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+        WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
+        WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+        ResetMainWorkList(Context);
 
         //
         // Perform the same operation for the file work threadpool.  Note that
@@ -628,7 +895,12 @@ Return Value:
         goto End;
     }
 
+FinishedSolution:
+
     WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
     WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
     if (CtrlCPressed) {
@@ -740,9 +1012,9 @@ Return Value:
     }
 
     //
-    // CPU winners can be saved while verification runs. CUDA winners use
-    // managed memory, so host file workers must wait for the verification
-    // stream to finish reading the same assigned array.
+    // CPU winners can be saved while verification runs. For CUDA winners,
+    // defer save file work until after GPU verification completes and sets
+    // VerifiedTableEvent.
     //
 
     if (!NoFileIo(Table)) {
@@ -754,6 +1026,8 @@ Return Value:
 
     } else {
 
+        PGRAPH_INFO_ON_DISK NewGraphInfoOnDisk;
+
         if (DebugCuda) {
             fprintf(stderr,
                     "[Chm02] NoFileIo path entered. IsCuGraph=%u "
@@ -762,8 +1036,6 @@ Return Value:
                     (unsigned)TableInfoOnDisk->AssignedElementSizeInBytes,
                     (unsigned long long)TableInfoOnDisk->NumberOfTableElements.QuadPart);
         }
-
-        PGRAPH_INFO_ON_DISK NewGraphInfoOnDisk;
 
         //
         // Normally, when we're performing file I/O, the save file work callback
@@ -920,9 +1192,22 @@ Return Value:
             // Copy the table data over to the newly allocated buffer.
             //
 
-            CopyMemory(Table->TableDataBaseAddress,
-                       Graph->Assigned,
-                       SizeInBytes);
+            if (Table->State.UsingAssigned16 != FALSE &&
+                !IsUsingAssigned16(Graph)) {
+                ULONGLONG ElementIndex;
+                const ULONGLONG ElementCount =
+                    TableInfoOnDisk->NumberOfTableElements.QuadPart;
+                PUSHORT Dest16 = (PUSHORT)Table->TableDataBaseAddress;
+                for (ElementIndex = 0;
+                     ElementIndex < ElementCount;
+                     ElementIndex++) {
+                    Dest16[ElementIndex] = (USHORT)Graph->Assigned[ElementIndex];
+                }
+            } else {
+                CopyMemory(Table->TableDataBaseAddress,
+                           Graph->Assigned,
+                           SizeInBytes);
+            }
 
             if (DebugCuda) {
                 fprintf(stderr, "[Chm02] Copied table data from Graph->Assigned.\n");
@@ -1031,6 +1316,10 @@ Error:
     SetEvent(Context->ShutdownEvent);
     WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
     WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+    ResetMainWorkList(Context);
     if (!NoFileIo(Table)) {
         // Drop canceled items after active callbacks finish, so rollback
         // callbacks consume only the newly submitted closes.
@@ -1125,42 +1414,13 @@ ReleaseGraphs:
         Result = PH_I_CUDA_OUT_OF_MEMORY;
     }
 
-    Graphs = Context->Graphs;
+    //
+    // Clear stack-local GRAPH_INFO pointers on context-owned Chm02 graphs.
+    // The graph instances themselves are cached on Context for reuse and
+    // released during PerfectHashContextRundown while CUDA contexts remain live.
+    //
 
-#if 0
-    if (Graphs) {
-        ULONG ReferenceCount;
-
-        //
-        // Walk the array of graph instances and release each one (assuming it
-        // is not NULL), then free the array buffer.
-        //
-
-        for (Index = 0; Index < TotalNumberOfGraphs; Index++) {
-
-            Graph = Graphs[Index];
-
-            if (Graph) {
-
-                ReferenceCount = Graph->Vtbl->Release(Graph);
-
-                //
-                // Invariant check: reference count should always be 0 here.
-                //
-
-                if (ReferenceCount != 0) {
-                    Result = PH_E_INVARIANT_CHECK_FAILED;
-                    PH_ERROR(GraphReferenceCountNotZero, Result);
-                    PH_RAISE(Result);
-                }
-
-                Graphs[Index] = NULL;
-            }
-        }
-
-        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Graphs);
-    }
-#endif
+    ClearChm02GraphStackInfoPointers(Context);
 
     //
     // Explicitly reset all events before returning.
@@ -1263,8 +1523,9 @@ Return Value:
         //
 
         PermissibleErrorCode = (
-            Result == E_OUTOFMEMORY      ||
-            Result == PH_E_NO_MORE_SEEDS
+            Result == E_OUTOFMEMORY       ||
+            Result == PH_E_NO_MORE_SEEDS  ||
+            Result == PH_E_CTRL_C_PRESSED
         );
 
         if (!PermissibleErrorCode) {

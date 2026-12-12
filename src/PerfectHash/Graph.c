@@ -2960,18 +2960,32 @@ Return Value:
     for (Index = 0; Index < Subset->NumberOfValues; Index++) {
         Key = *Value++;
 
-        //
-        // Generate both hashes for the key.
-        //
+        if (Table->State.UsingBipartite != FALSE ||
+            Table->State.UsingFastRange != FALSE) {
+            Hash.QuadPart = PhChm01HashPair32(Table,
+                                              Key,
+                                              &Graph->FirstSeed,
+                                              Table->HashMask);
+            if (Hash.LowPart == Hash.HighPart) {
+                goto Error;
+            }
+            Vertex1 = Hash.LowPart;
+            Vertex2 = Hash.HighPart;
+        } else {
 
-        SEEDED_HASH(Key, &Hash.QuadPart);
+            //
+            // Generate both hashes for the key.
+            //
 
-        //
-        // Mask the individual vertices.
-        //
+            SEEDED_HASH(Key, &Hash.QuadPart);
 
-        MASK_HASH(Hash.LowPart, &Vertex1);
-        MASK_HASH(Hash.HighPart, &Vertex2);
+            //
+            // Mask the individual vertices.
+            //
+
+            MASK_HASH(Hash.LowPart, &Vertex1);
+            MASK_HASH(Hash.HighPart, &Vertex2);
+        }
 
         //
         // Invariant check: the vertices must differ by this point (see the

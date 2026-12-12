@@ -336,12 +336,14 @@ cmake --build build-pgo --config Release
 CUDA build (Ninja Multi-Config):
 
 ```
-cmake -S . -B build-cuda -G"Ninja Multi-Config" \
-    -DUSE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
+cmake -S . -B build-cuda -G"Ninja Multi-Config" -DPERFECTHASH_USE_CUDA=ON
 cmake --build build-cuda --config Release
 ```
-CUDA builds require CUDAToolkit on PATH. Set
-`CMAKE_CUDA_ARCHITECTURES` to your GPU (e.g., 86, 89, 90).
+CUDA builds require CUDAToolkit on PATH. When `CMAKE_CUDA_ARCHITECTURES` (and
+`CUDAARCHS`) is unset, native builds (`PERFECTHASH_ENABLE_NATIVE_ARCH=ON` and
+not cross-compiling) with a visible GPU default `CMAKE_CUDA_ARCHITECTURES` to
+`native`; pass `-DCMAKE_CUDA_ARCHITECTURES=<sm>` (e.g., `86`, `89`, `90`, `103`,
+`120`) to target specific GPU architectures explicitly.
 For normal Makefile support:
 
 ```

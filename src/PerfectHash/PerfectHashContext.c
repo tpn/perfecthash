@@ -933,6 +933,31 @@ Return Value:
     }
 #endif
 
+#ifdef PH_USE_CUDA
+    //
+    // Release any context-owned Chm02 GPU/CPU graphs prior to tearing down the
+    // CUDA runtime and device contexts so GraphCuRundown can free pure-device
+    // buffers cleanly.
+    //
+
+    if (Context->GpuGraphs != NULL) {
+        for (Index = 0; Index < Context->TotalNumberOfGraphs; Index++) {
+            if (Context->GpuGraphs[Index] != NULL) {
+                Context->GpuGraphs[Index]->Info = NULL;
+                if (Context->GpuGraphs[Index]->CpuGraph != NULL) {
+                    Context->GpuGraphs[Index]->CpuGraph->Info = NULL;
+                }
+                RELEASE(Context->GpuGraphs[Index]);
+            }
+        }
+        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Context->GpuGraphs);
+        Context->CpuGraphs = NULL;
+        Context->TotalNumberOfGraphs = 0;
+        Context->NumberOfGpuGraphs = 0;
+        Context->NumberOfCpuGraphs = 0;
+    }
+#endif
+
     DestroyCuRuntimeContext(&Context->CuRuntimeContext);
 
     //

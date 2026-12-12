@@ -6172,4 +6172,219 @@ TEST_F(PerfectHashOnlineTests,
   EXPECT_EQ(avx2_indexes, scalar_indexes);
 }
 
+#ifdef PH_USE_CUDA
+TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const fs::path base_dir =
+      fs::temp_directory_path(ec) /
+      ("ph_chm02_load_idx_" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  ASSERT_FALSE(static_cast<bool>(ec));
+  fs::create_directories(base_dir, ec);
+  ASSERT_FALSE(static_cast<bool>(ec));
+
+  struct ScopedDirCleanup {
+    fs::path dir;
+    ~ScopedDirCleanup() {
+      std::error_code rm_ec;
+      fs::remove_all(dir, rm_ec);
+    }
+  } cleanup{base_dir};
+
+  struct Chm02Case {
+    const char *name;
+    size_t key_count;
+    const char *hash_name;
+    std::vector<std::string> extra_flags;
+    uint32_t expected_elem_bytes;
+    bool expect_resizes;
+  };
+
+  const std::vector<Chm02Case> cases = {
+      {"bipartite16",
+       12000,
+       "Mulshrolate3RX",
+       {"--UseBipartiteGraph", "--FindBestGraph",
+        "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+        "--FixedAttempts=16", "--Rng=Philox43210", "--RngSeed=2026"},
+       2u,
+       false},
+      {"fastrange_hybrid16",
+       33000,
+       "Mulshrolate3RX",
+       {"--UseFastRange", "--FindBestGraph",
+        "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+        "--FixedAttempts=16", "--Rng=Philox43210", "--RngSeed=2026"},
+       2u,
+       false},
+      {"resized32",
+       32500,
+       "MultiplyShiftR",
+       {"--UseBipartiteGraph", "--Rng=Philox43210", "--RngSeed=12345",
+        "--AttemptsBeforeTableResize=8", "--MaxNumberOfTableResizes=4"},
+       4u,
+       true},
+  };
+
+  bool cuda_available = true;
+
+  for (const auto &tc : cases) {
+    std::vector<ULONG> keys;
+    keys.reserve(tc.key_count);
+    keys.push_back(0u);
+    for (ULONG i = 1; keys.size() < tc.key_count; ++i) {
+      ULONG k = (i * 2654435761u) ^ 0x5A5A5A5Au;
+      if (k != 0u && k != 0xFFFFFFFFu) {
+        keys.push_back(k);
+      }
+    }
+    std::sort(keys.begin(), keys.end());
+
+    const fs::path case_dir = base_dir / tc.name;
+    const fs::path out_dir = case_dir / "out";
+    fs::create_directories(out_dir, ec);
+    const fs::path keys_path =
+        case_dir / (std::string(tc.name) + "_" +
+                    std::to_string(tc.key_count) + ".keys");
+    {
+      std::ofstream out_keys(keys_path, std::ios::binary);
+      ASSERT_TRUE(static_cast<bool>(out_keys));
+      out_keys.write(reinterpret_cast<const char *>(keys.data()),
+                     static_cast<std::streamsize>(keys.size() * sizeof(ULONG)));
+      ASSERT_TRUE(static_cast<bool>(out_keys));
+    }
+
+    PPERFECT_HASH_CONTEXT context = nullptr;
+    const HRESULT create_ctx_hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+#ifdef PH_WINDOWS
+        IID_PERFECT_HASH_CONTEXT,
+#else
+        &IID_PERFECT_HASH_CONTEXT,
+#endif
+        reinterpret_cast<void **>(&context));
+    ASSERT_GE(create_ctx_hr, 0);
+    ASSERT_NE(context, nullptr);
+
+    std::vector<std::string> args = {
+        "PerfectHashCreate",
+        keys_path.string(),
+        out_dir.string(),
+        "Chm02",
+        tc.hash_name,
+        "And",
+        "1",
+        "--CuConcurrency=1",
+        "--Quiet",
+        "--DisableCsvOutputFile",
+    };
+    args.insert(args.end(), tc.extra_flags.begin(), tc.extra_flags.end());
+
+#ifdef PH_WINDOWS
+    std::vector<std::wstring> wide_args;
+    std::wstring cmdline;
+    for (size_t i = 0; i < args.size(); ++i) {
+      if (i > 0) {
+        cmdline.push_back(L' ');
+      }
+      wide_args.emplace_back(args[i].begin(), args[i].end());
+      cmdline.append(wide_args.back());
+    }
+    std::vector<PWSTR> argvw;
+    for (auto &w : wide_args) {
+      argvw.push_back(const_cast<PWSTR>(w.c_str()));
+    }
+    HRESULT create_hr = context->Vtbl->TableCreateArgvW(
+        context,
+        static_cast<ULONG>(argvw.size()),
+        argvw.data(),
+        const_cast<PWSTR>(cmdline.c_str()));
+#else
+    std::vector<char *> argva;
+    for (auto &a : args) {
+      argva.push_back(const_cast<char *>(a.c_str()));
+    }
+    HRESULT create_hr = context->Vtbl->TableCreateArgvA(
+        context, static_cast<ULONG>(argva.size()), argva.data());
+#endif
+    context->Vtbl->Release(context);
+    if (create_hr == PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+        create_hr == PH_E_CUDA_ERROR) {
+      cuda_available = false;
+      break;
+    }
+    ASSERT_EQ(create_hr, S_OK) << "case=" << tc.name;
+
+    fs::path pht1_path;
+    for (const auto &entry : fs::recursive_directory_iterator(out_dir)) {
+      if (entry.is_regular_file() && entry.path().extension() == ".pht1") {
+        pht1_path = entry.path();
+        break;
+      }
+    }
+    ASSERT_FALSE(pht1_path.empty()) << "Expected .pht1 for " << tc.name;
+
+    PPERFECT_HASH_TABLE loaded_table = nullptr;
+    const HRESULT create_loaded_hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+#ifdef PH_WINDOWS
+        IID_PERFECT_HASH_TABLE,
+#else
+        &IID_PERFECT_HASH_TABLE,
+#endif
+        reinterpret_cast<void **>(&loaded_table));
+    ASSERT_GE(create_loaded_hr, 0);
+    ASSERT_NE(loaded_table, nullptr);
+    auto *loaded_shim = reinterpret_cast<PerfectHashTableShim *>(loaded_table);
+
+    const std::string pht1_narrow = pht1_path.string();
+    std::wstring pht1_wide(pht1_narrow.begin(), pht1_narrow.end());
+    UNICODE_STRING table_path_u = {};
+    table_path_u.Length =
+        static_cast<USHORT>(pht1_wide.size() * sizeof(WCHAR));
+    table_path_u.MaximumLength =
+        static_cast<USHORT>((pht1_wide.size() + 1) * sizeof(WCHAR));
+    table_path_u.Buffer = const_cast<PWSTR>(pht1_wide.c_str());
+
+    ASSERT_EQ(loaded_shim->Vtbl->Load(
+                  loaded_table, nullptr, &table_path_u, nullptr),
+              S_OK)
+        << "Load failed for " << tc.name;
+
+    PH_ONLINE_JIT_TABLE_METRICS loaded_metrics = {};
+    loaded_metrics.SizeOfStruct = sizeof(loaded_metrics);
+    ASSERT_GE(PhOnlineGetRawTableMetrics(loaded_table, &loaded_metrics), 0);
+    EXPECT_EQ(loaded_metrics.AssignedElementSizeInBytes, tc.expected_elem_bytes)
+        << "case=" << tc.name;
+    EXPECT_EQ(loaded_metrics.NumberOfKeys, tc.key_count) << "case=" << tc.name;
+    if (tc.expect_resizes) {
+      EXPECT_GE(loaded_metrics.NumberOfTableResizeEvents, 1u);
+      EXPECT_EQ(loaded_metrics.TotalNumberOfAttemptsWithSmallerTableSizes,
+                8ULL * loaded_metrics.NumberOfTableResizeEvents);
+    }
+
+    std::vector<uint8_t> seen(tc.key_count, 0);
+    for (size_t i = 0; i < tc.key_count; ++i) {
+      ULONG idx = 0xFFFFFFFFu;
+      ASSERT_GE(loaded_shim->Vtbl->Index(loaded_table, keys[i], &idx), 0)
+          << "case=" << tc.name << " i=" << i;
+      ASSERT_EQ(idx, static_cast<ULONG>(i))
+          << "case=" << tc.name << " i=" << i;
+      ASSERT_EQ(seen[idx], 0u);
+      seen[idx] = 1u;
+    }
+
+    loaded_shim->Vtbl->Release(loaded_table);
+  }
+
+  if (!cuda_available) {
+    GTEST_SKIP() << "No usable CUDA device available for Chm02 round-trip test.";
+  }
+}
+#endif
+
 } // namespace

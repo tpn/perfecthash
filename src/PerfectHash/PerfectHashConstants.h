@@ -207,7 +207,16 @@ CompletePerfectHashTableInitialization(
     Vtbl->SeededHashEx = SeededHashExRoutines[HashFunctionId];
 
     //
-    // If we're using the Chm01 algorithm as the table indicates it's
+    // Chm02 uses all of Chm01's runtime lookup and codegen resources, so
+    // normalize AlgorithmId to Chm01 prior to selecting Index() routines.
+    //
+
+    if (AlgorithmId == PerfectHashChm02AlgorithmId) {
+        AlgorithmId = PerfectHashChm01AlgorithmId;
+    }
+
+    //
+    // If we're using the Chm01/Chm02 algorithm and the table indicates it's
     // using 16-bit assigned table data, override the Index routines
     // accordingly.
     //
@@ -268,14 +277,6 @@ CompletePerfectHashTableInitialization(
     //
 
     Table->IndexImplString = NULL;
-
-    //
-    // Chm02 uses all of Chm01's resources, so switch the ID if applicable.
-    //
-
-    if (AlgorithmId == PerfectHashChm02AlgorithmId) {
-        AlgorithmId = PerfectHashChm01AlgorithmId;
-    }
 
     if (Table->State.UsingFastRange != FALSE) {
         for (Index = 0; Index < NumberOfFastRangeIndexImplStrings; Index++) {

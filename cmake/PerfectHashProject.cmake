@@ -356,6 +356,30 @@ if(PERFECTHASH_USE_CUDA)
     include(CheckLanguage)
     check_language(CUDA)
     if(CMAKE_CUDA_COMPILER)
+        if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
+           AND NOT CMAKE_CROSSCOMPILING
+           AND PERFECTHASH_ENABLE_NATIVE_ARCH
+           AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES
+           AND "$ENV{CUDAARCHS}" STREQUAL "")
+            get_filename_component(_ph_cuda_bin_dir "${CMAKE_CUDA_COMPILER}" DIRECTORY)
+            find_program(_ph_nvcc_device_query
+                NAMES __nvcc_device_query
+                HINTS "${_ph_cuda_bin_dir}"
+                NO_CACHE
+            )
+            if(_ph_nvcc_device_query)
+                execute_process(
+                    COMMAND "${_ph_nvcc_device_query}"
+                    RESULT_VARIABLE _ph_nvcc_dq_rc
+                    OUTPUT_VARIABLE _ph_nvcc_dq_out
+                    ERROR_QUIET
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                )
+                if(_ph_nvcc_dq_rc EQUAL 0 AND NOT "${_ph_nvcc_dq_out}" STREQUAL "")
+                    set(CMAKE_CUDA_ARCHITECTURES "native" CACHE STRING "CUDA architectures to compile for")
+                endif()
+            endif()
+        endif()
         enable_language(CUDA)
         set(CMAKE_CUDA_STANDARD 17)
         set(CMAKE_CUDA_STANDARD_REQUIRED ON)

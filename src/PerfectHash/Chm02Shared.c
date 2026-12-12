@@ -31,8 +31,9 @@ WaitForChm02WinnerStream(
         return S_OK;
     }
 
-    // The worker may have queued a reset of its spare before it stopped.
-    // Both graphs belong to this stream on basic unified-memory devices.
+    // The worker may have queued a reset or async device-to-host winner copy
+    // before it stopped. Synchronize the winning solve stream so host Assigned
+    // data is complete before verification and file save callbacks read it.
     SolveContext = Graph->CuSolveContext;
     Cu = SolveContext->DeviceContext->Cu;
     CuResult = Cu->CtxPushCurrent(SolveContext->DeviceContext->Context);
@@ -965,6 +966,7 @@ Error:
         Result = E_UNEXPECTED;
     }
 
+    ReleaseChm02Graphs(Context);
     DestroyCuRuntimeContext(&Context->CuRuntimeContext);
     if (Context->Cu == NULL) {
         RELEASE(Cu);
@@ -1082,6 +1084,7 @@ Return Value:
 --*/
 {
     HRESULT Result;
+    BOOLEAN UseAssigned16;
     ULONG NumberOfKeys;
     ULONG NumberOfVertices;
 
@@ -1100,6 +1103,12 @@ Return Value:
 
     NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
     NumberOfVertices = Info->Dimensions.NumberOfVertices;
+    UseAssigned16 = (
+        Table->State.UsingAssigned16 != FALSE &&
+        Table->Keys->NumberOfKeys.QuadPart <= 0x7fffULL &&
+        ((NumberOfVertices - 1) <= 0x0000ffff) &&
+        (Info->Dimensions.NumberOfEdges <= 0x00008000)
+    );
 
     Info->VertexPairsSizeInBytes = (
         RTL_ELEMENT_SIZE(GRAPH, VertexPairs) *
@@ -1108,19 +1117,21 @@ Return Value:
 
     if (Info->Vertices3SizeInBytes == 0) {
         Info->Vertices3SizeInBytes = ALIGN_UP_YMMWORD(
-            (Table->State.UsingAssigned16
+            (UseAssigned16
                 ? RTL_ELEMENT_SIZE(GRAPH, Vertices163)
                 : RTL_ELEMENT_SIZE(GRAPH, Vertices3)) *
             (ULONGLONG)NumberOfVertices
         );
     }
 
-    Info->PeeledVerticesSizeInBytes = ALIGN_UP_YMMWORD(
-        (Table->State.UsingAssigned16
-            ? RTL_ELEMENT_SIZE(GRAPH, PeeledVertices16)
-            : RTL_ELEMENT_SIZE(GRAPH, PeeledVertices)) *
-        (ULONGLONG)Info->Dimensions.NumberOfEdges
-    );
+    if (Info->PeeledVerticesSizeInBytes == 0) {
+        Info->PeeledVerticesSizeInBytes = ALIGN_UP_YMMWORD(
+            (UseAssigned16
+                ? RTL_ELEMENT_SIZE(GRAPH, PeeledVertices16)
+                : RTL_ELEMENT_SIZE(GRAPH, PeeledVertices)) *
+            (ULONGLONG)Info->Dimensions.NumberOfEdges
+        );
+    }
 
     //
     // CuVertexLocks holds dual ping-pong 32-bit vertex frontiers (2 * V), and
@@ -1394,6 +1405,170 @@ Error:
 End:
 
     return Result;
+}
+
+_Use_decl_annotations_
+VOID
+ResetChm02GraphRolesAndSolveState(
+    PPERFECT_HASH_CONTEXT Context,
+    BOOLEAN IsResize
+    )
+/*++
+
+Routine Description:
+
+    Restores canonical primary vs. spare graph roles across GPU solve contexts
+    and CPU graphs prior to launching a solve pass (covering both table-resize
+    retries and multi-table context reuse), and clears any retained winner state
+    from a smaller table size when resizing.
+
+--*/
+{
+    PRTL Rtl;
+    ULONG Index;
+    ULONG NumberOfSolveContexts;
+    PGRAPH PrimaryGraph;
+    PGRAPH SpareGraph;
+    PPH_CU_SOLVE_CONTEXT SolveContext;
+    PPH_CU_SOLVE_CONTEXTS SolveContexts;
+
+    Rtl = Context->Rtl;
+    UNREFERENCED_PARAMETER(Rtl);
+
+    if (IsResize != FALSE) {
+        _Benign_race_begin_
+        Context->BestGraph = NULL;
+        Context->SpareGraph = NULL;
+        Context->SolvedContext = NULL;
+        Context->FinishedCount = 0;
+        Context->NewBestGraphCount = 0;
+        Context->EqualBestGraphCount = 0;
+        Context->CurrentBestGraphEqualCount = 0;
+        Context->FirstAttemptSolved = 0;
+        Context->MostRecentSolvedAttempt = 0;
+        Context->RunningSolutionsFoundRatio = 0.0;
+        ZeroArray(Context->BestGraphInfo);
+        _Benign_race_end_
+        ResetFinishedWorkList(Context);
+    }
+
+    SolveContexts = Context->CuSolveContexts;
+    if (SolveContexts != NULL && Context->GpuGraphs != NULL) {
+        NumberOfSolveContexts = SolveContexts->NumberOfSolveContexts;
+        for (Index = 0; Index < NumberOfSolveContexts; Index++) {
+            SolveContext = &SolveContexts->SolveContexts[Index];
+            if (FindBestGraph(Context) &&
+                Context->NumberOfGpuGraphs == (NumberOfSolveContexts * 2)) {
+                PrimaryGraph = Context->GpuGraphs[Index * 2];
+                SpareGraph = Context->GpuGraphs[(Index * 2) + 1];
+                PrimaryGraph->Flags.IsSpare = FALSE;
+                SpareGraph->Flags.IsSpare = TRUE;
+                SolveContext->HostGraph = PrimaryGraph;
+                SolveContext->HostSpareGraph = SpareGraph;
+            } else if (Index < Context->NumberOfGpuGraphs) {
+                PrimaryGraph = Context->GpuGraphs[Index];
+                PrimaryGraph->Flags.IsSpare = FALSE;
+                SolveContext->HostGraph = PrimaryGraph;
+                SolveContext->HostSpareGraph = NULL;
+            }
+        }
+    }
+
+    if (Context->CpuGraphs != NULL && Context->NumberOfCpuGraphs > 0) {
+        _Benign_race_begin_
+        Context->SpareGraph = NULL;
+        for (Index = 0; Index < Context->NumberOfCpuGraphs; Index++) {
+            PrimaryGraph = Context->CpuGraphs[Index];
+            if (PrimaryGraph == NULL) {
+                continue;
+            }
+            if (FindBestGraph(Context) && Index >= Context->NumberOfCpuThreads) {
+                PrimaryGraph->Flags.IsSpare = TRUE;
+                Context->SpareGraph = PrimaryGraph;
+            } else {
+                PrimaryGraph->Flags.IsSpare = FALSE;
+            }
+        }
+        _Benign_race_end_
+    }
+}
+
+_Use_decl_annotations_
+VOID
+ClearChm02GraphStackInfoPointers(
+    PPERFECT_HASH_CONTEXT Context
+    )
+/*++
+
+Routine Description:
+
+    Clears stack-allocated GRAPH_INFO pointers from context-owned Chm02 graphs
+    before CreatePerfectHashTableImplChm02 returns.
+
+--*/
+{
+    ULONG Index;
+    PGRAPH Graph;
+
+    if (Context == NULL || Context->GpuGraphs == NULL) {
+        return;
+    }
+
+    for (Index = 0; Index < Context->TotalNumberOfGraphs; Index++) {
+        Graph = Context->GpuGraphs[Index];
+        if (Graph != NULL) {
+            Graph->Info = NULL;
+            if (Graph->CpuGraph != NULL) {
+                Graph->CpuGraph->Info = NULL;
+            }
+        }
+    }
+}
+
+_Use_decl_annotations_
+VOID
+ReleaseChm02Graphs(
+    PPERFECT_HASH_CONTEXT Context
+    )
+/*++
+
+Routine Description:
+
+    Releases all context-owned Chm02 GPU/CPU graph instances while the CUDA
+    device contexts are still valid.
+
+--*/
+{
+    ULONG Index;
+    PGRAPH Graph;
+    PALLOCATOR Allocator;
+
+    if (Context == NULL || Context->GpuGraphs == NULL) {
+        return;
+    }
+
+    for (Index = 0; Index < Context->TotalNumberOfGraphs; Index++) {
+        Graph = Context->GpuGraphs[Index];
+        if (Graph != NULL) {
+            Graph->Info = NULL;
+            if (Graph->CpuGraph != NULL) {
+                Graph->CpuGraph->Info = NULL;
+            }
+            RELEASE(Context->GpuGraphs[Index]);
+        }
+    }
+
+    Allocator = Context->Allocator;
+    if (Allocator != NULL) {
+        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Context->GpuGraphs);
+    } else {
+        Context->GpuGraphs = NULL;
+    }
+
+    Context->CpuGraphs = NULL;
+    Context->TotalNumberOfGraphs = 0;
+    Context->NumberOfGpuGraphs = 0;
+    Context->NumberOfCpuGraphs = 0;
 }
 
 

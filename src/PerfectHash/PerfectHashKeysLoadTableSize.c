@@ -297,12 +297,17 @@ Return Value:
 
     //
     // Invariant check: if the number of table elements is greater than zero
-    // and non-modulus masking is active, verify it is a power of 2.
+    // and non-modulus masking is active, verify it fits in 32 bits and is an
+    // even vertex count >= 2 (accommodating both power-of-two And/Bipartite
+    // sizes and smooth even FastRange sizes; power-of-two compatibility when
+    // FastRange is inactive is enforced by the caller).
     //
 
     if (RequestedNumberOfTableElements->QuadPart > 0 &&
         !IsModulusMasking(MaskFunctionId) &&
-        !IsPowerOfTwo(RequestedNumberOfTableElements->QuadPart)) {
+        (RequestedNumberOfTableElements->HighPart != 0 ||
+         RequestedNumberOfTableElements->QuadPart < 2ULL ||
+         (RequestedNumberOfTableElements->QuadPart & 1ULL) != 0)) {
 
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(PerfectHashKeysLoadTableSize_NumTableElemsNotPow2, Result);
