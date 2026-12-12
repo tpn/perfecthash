@@ -2665,26 +2665,60 @@ TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
   }
 
 #if defined(PH_HAS_RAWDOG_JIT)
-  PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
-  uint32_t eff_width = 0;
-  ASSERT_GE(PhOnlineJitCompileTableEx(ctx.get(),
-                                      tbl.get(),
-                                      PhOnlineJitBackendRawDogJit,
-                                      16,
-                                      PhOnlineJitMaxIsaAuto,
-                                      0,
-                                      &eff_backend,
-                                      &eff_width),
-            0);
-  for (size_t bs : batch_sizes) {
-    std::vector<uint32_t> out_jit(bs + 1, 0xCAFEBABEu);
-    ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
-                                      bs ? out_jit.data() : nullptr),
+  {
+    PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
+    uint32_t eff_width = 0;
+    ASSERT_GE(PhOnlineJitCompileTableEx(ctx.get(),
+                                        tbl.get(),
+                                        PhOnlineJitBackendRawDogJit,
+                                        16,
+                                        PhOnlineJitMaxIsaAuto,
+                                        0,
+                                        &eff_backend,
+                                        &eff_width),
               0);
-    for (size_t i = 0; i < bs; ++i) {
-      EXPECT_EQ(out_jit[i], ref_indices[i]);
+    for (size_t bs : batch_sizes) {
+      std::vector<uint32_t> out_jit(bs + 1, 0xCAFEBABEu);
+      ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
+                                        bs ? out_jit.data() : nullptr),
+                0);
+      for (size_t i = 0; i < bs; ++i) {
+        EXPECT_EQ(out_jit[i], ref_indices[i]);
+      }
+      EXPECT_EQ(out_jit[bs], 0xCAFEBABEu);
     }
-    EXPECT_EQ(out_jit[bs], 0xCAFEBABEu);
   }
 #endif
+
+  // Also exercise the fixed-width vector chunk + scalar tail loop in
+  // PhOnlineJitIndex64BatchChmNoPrefetch via the LLVM JIT backend (which
+  // compiles Index32x4/8/16 without setting Index32BatchCompiled).
+  {
+    PH_ONLINE_JIT_BACKEND llvm_backend = PhOnlineJitBackendAuto;
+    uint32_t llvm_width = 0;
+    const int32_t llvm_hr = PhOnlineJitCompileTableEx(
+        ctx.get(),
+        tbl.get(),
+        PhOnlineJitBackendLlvmJit,
+        8,
+        PhOnlineJitMaxIsaAuto,
+        0,
+        &llvm_backend,
+        &llvm_width);
+    if (llvm_hr != PH_E_LLVM_BACKEND_NOT_FOUND) {
+      ASSERT_GE(llvm_hr, 0);
+      EXPECT_EQ(llvm_backend, PhOnlineJitBackendLlvmJit);
+      EXPECT_GT(llvm_width, 1u);
+      for (size_t bs : batch_sizes) {
+        std::vector<uint32_t> out_llvm(bs + 1, 0xFEEDFACEu);
+        ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
+                                          bs ? out_llvm.data() : nullptr),
+                  0);
+        for (size_t i = 0; i < bs; ++i) {
+          EXPECT_EQ(out_llvm[i], ref_indices[i]);
+        }
+        EXPECT_EQ(out_llvm[bs], 0xFEEDFACEu);
+      }
+    }
+  }
 }

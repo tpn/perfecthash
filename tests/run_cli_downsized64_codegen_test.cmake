@@ -187,11 +187,21 @@ if(DEFINED TEST_SYSROOT_LINK AND NOT TEST_SYSROOT_LINK STREQUAL "")
   list(APPEND sub_cmake_args "-DCMAKE_SYSROOT_LINK=${TEST_SYSROOT_LINK}")
 endif()
 
-# 1. Build CPU-only generated C & C++ targets (Test_<table_name> and CppHeaderOnlyTest_<table_name>).
+# 1. Build CPU-only generated C & C++ targets (Test_<table_name> and CppHeaderOnlyTest_${table_name}).
 set(c_build_dir "${TEST_OUTPUT}/_build_cpu")
 file(MAKE_DIRECTORY "${c_build_dir}")
+file(TO_CMAKE_PATH "${c_build_dir}" c_build_dir_cmake)
+set(cpu_targets_hook "${TEST_OUTPUT}/record_cpu_targets.cmake")
+file(WRITE "${cpu_targets_hook}"
+  "file(GENERATE OUTPUT \"${c_build_dir_cmake}/target_paths.cmake\" CONTENT\n"
+  "[=======[\n"
+  "set(_PH_TARGET_EXE_Test_${table_name} [=====[$<TARGET_FILE:Test_${table_name}>]=====])\n"
+  "set(_PH_TARGET_EXE_CppHeaderOnlyTest_${table_name} [=====[$<TARGET_FILE:CppHeaderOnlyTest_${table_name}>]=====])\n"
+  "]=======])\n"
+)
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -S "${gen_dir}" -B "${c_build_dir}" ${sub_cmake_args}
+  COMMAND "${CMAKE_COMMAND}" -S "${gen_dir}" -B "${c_build_dir}"
+          "-DCMAKE_PROJECT_${table_name}_INCLUDE=${cpu_targets_hook}" ${sub_cmake_args}
   RESULT_VARIABLE cfg_res
   OUTPUT_VARIABLE cfg_out
   ERROR_VARIABLE cfg_err
@@ -218,20 +228,45 @@ if(NOT bld_res EQUAL 0)
   message(STATUS "stderr: ${bld_err}")
   message(FATAL_ERROR "Generated CPU project build failed (exit ${bld_res})")
 endif()
+if(EXISTS "${c_build_dir}/target_paths.cmake")
+  include("${c_build_dir}/target_paths.cmake")
+endif()
 
 function(find_built_exe out_var root_dir base_name)
+  if(DEFINED "_PH_TARGET_EXE_${base_name}" AND
+     EXISTS "${_PH_TARGET_EXE_${base_name}}" AND
+     NOT IS_DIRECTORY "${_PH_TARGET_EXE_${base_name}}")
+    set(${out_var} "${_PH_TARGET_EXE_${base_name}}" PARENT_SCOPE)
+    return()
+  endif()
   set(candidates
     "${root_dir}/${base_name}"
     "${root_dir}/${base_name}.exe"
+    "${root_dir}/bin/${base_name}"
+    "${root_dir}/bin/${base_name}.exe"
   )
   if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
     list(APPEND candidates
       "${root_dir}/${TEST_BUILD_CONFIG}/${base_name}"
       "${root_dir}/${TEST_BUILD_CONFIG}/${base_name}.exe"
+      "${root_dir}/bin/${TEST_BUILD_CONFIG}/${base_name}"
+      "${root_dir}/bin/${TEST_BUILD_CONFIG}/${base_name}.exe"
+      "${root_dir}/${TEST_BUILD_CONFIG}/bin/${base_name}"
+      "${root_dir}/${TEST_BUILD_CONFIG}/bin/${base_name}.exe"
     )
   endif()
   foreach(cand IN LISTS candidates)
-    if(EXISTS "${cand}")
+    if(EXISTS "${cand}" AND NOT IS_DIRECTORY "${cand}")
+      set(${out_var} "${cand}" PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+  file(GLOB_RECURSE glob_hits LIST_DIRECTORIES false
+    "${root_dir}/${base_name}"
+    "${root_dir}/${base_name}.exe"
+  )
+  foreach(cand IN LISTS glob_hits)
+    if(NOT cand MATCHES "/CMakeFiles/" AND EXISTS "${cand}")
       set(${out_var} "${cand}" PARENT_SCOPE)
       return()
     endif()
@@ -496,6 +531,7 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "    target_compile_options(cpp_parity_baseline PRIVATE \${BASE_FLAGS})\n"
 "endif()\n\n"
 "set(BUILT_ACCEL_CXX 0)\n"
+"set(BUILT_MIXED_ISA 0)\n"
 "set(BUILT_ACCEL_C 0)\n"
 "if(NOT ACCEL_FLAGS STREQUAL \"\" AND NOT STANDALONE_PROBE_SRC STREQUAL \"\")\n"
 "    set(_probe_dir \"\${CMAKE_CURRENT_BINARY_DIR}/accel_probe\")\n"
@@ -527,6 +563,7 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "        target_compile_definitions(cpp_parity_accel PRIVATE PH_REQUIRE_ISA_NS=\${ACCEL_ISA_NS})\n"
 "        target_compile_options(cpp_parity_accel PRIVATE \${ACCEL_FLAGS})\n"
 "        if(NOT MSVC)\n"
+"            set(BUILT_MIXED_ISA 1)\n"
 "            add_executable(cpp_mixed_isa_o0 tu_accel.cpp tu_base.cpp)\n"
 "            target_compile_options(cpp_mixed_isa_o0 PRIVATE -O0 -U_FORTIFY_SOURCE)\n"
 "            set_source_files_properties(tu_accel.cpp PROPERTIES COMPILE_OPTIONS \"\${ACCEL_FLAGS}\")\n"
@@ -553,8 +590,23 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "    set(USED_MSVC_AVX2 1)\n"
 "endif()\n"
 "file(WRITE \"\${CMAKE_CURRENT_BINARY_DIR}/built_accel_cxx.txt\" \"\${BUILT_ACCEL_CXX}\")\n"
+"file(WRITE \"\${CMAKE_CURRENT_BINARY_DIR}/built_mixed_isa.txt\" \"\${BUILT_MIXED_ISA}\")\n"
 "file(WRITE \"\${CMAKE_CURRENT_BINARY_DIR}/built_accel_c.txt\" \"\${BUILT_ACCEL_C}\")\n"
 "file(WRITE \"\${CMAKE_CURRENT_BINARY_DIR}/used_msvc_avx2.txt\" \"\${USED_MSVC_AVX2}\")\n"
+"string(CONCAT _isa_paths_content\n"
+"    \"set(_PH_TARGET_EXE_probe_host_isa [=====[$<TARGET_FILE:probe_host_isa>]=====])\\n\"\n"
+"    \"set(_PH_TARGET_EXE_cpp_parity_baseline [=====[$<TARGET_FILE:cpp_parity_baseline>]=====])\\n\"\n"
+")\n"
+"if(TARGET cpp_parity_accel)\n"
+"    string(APPEND _isa_paths_content \"set(_PH_TARGET_EXE_cpp_parity_accel [=====[$<TARGET_FILE:cpp_parity_accel>]=====])\\n\")\n"
+"endif()\n"
+"if(TARGET cpp_mixed_isa_o0)\n"
+"    string(APPEND _isa_paths_content \"set(_PH_TARGET_EXE_cpp_mixed_isa_o0 [=====[$<TARGET_FILE:cpp_mixed_isa_o0>]=====])\\n\")\n"
+"endif()\n"
+"if(TARGET c_parity_accel)\n"
+"    string(APPEND _isa_paths_content \"set(_PH_TARGET_EXE_c_parity_accel [=====[$<TARGET_FILE:c_parity_accel>]=====])\\n\")\n"
+"endif()\n"
+"file(GENERATE OUTPUT \"\${CMAKE_CURRENT_BINARY_DIR}/target_paths.cmake\" CONTENT \"\${_isa_paths_content}\")\n"
 )
 
 execute_process(
@@ -586,9 +638,14 @@ if(NOT isa_bld_res EQUAL 0)
   message(STATUS "stderr: ${isa_bld_err}")
   message(FATAL_ERROR "ISA parity subproject build failed (exit ${isa_bld_res})")
 endif()
+if(EXISTS "${isa_bld_dir}/target_paths.cmake")
+  include("${isa_bld_dir}/target_paths.cmake")
+endif()
 
 file(READ "${isa_bld_dir}/built_accel_cxx.txt" built_accel_cxx)
 string(STRIP "${built_accel_cxx}" built_accel_cxx)
+file(READ "${isa_bld_dir}/built_mixed_isa.txt" built_mixed_isa)
+string(STRIP "${built_mixed_isa}" built_mixed_isa)
 file(READ "${isa_bld_dir}/built_accel_c.txt" built_accel_c)
 string(STRIP "${built_accel_c}" built_accel_c)
 file(READ "${isa_bld_dir}/used_msvc_avx2.txt" used_msvc_avx2)
@@ -694,8 +751,7 @@ if(hw_supports_accel AND built_accel_cxx STREQUAL "1")
     message(FATAL_ERROR "Per-key index mismatch between baseline and accelerated C++ header builds")
   endif()
 
-  if(EXISTS "${isa_bld_dir}/cpp_mixed_isa_o0" OR
-     EXISTS "${isa_bld_dir}/${TEST_BUILD_CONFIG}/cpp_mixed_isa_o0")
+  if(built_mixed_isa STREQUAL "1")
     find_built_exe(mixed_exe "${isa_bld_dir}" "cpp_mixed_isa_o0")
     execute_process(
       COMMAND ${emu_cmd} "${mixed_exe}"
