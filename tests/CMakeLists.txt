@@ -697,3 +697,24 @@ if(IS_DIRECTORY "${ph_console_cmake}" AND IS_DIRECTORY "${ph_sqlite_cmake}")
         )
     endforeach()
 endif()
+
+if(NOT PERFECTHASH_IS_EMSCRIPTEN)
+    add_test(
+        NAME perfecthash.cmake.pgo_options
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cmake_pgo_options.py
+            ${CMAKE_COMMAND}
+            ${PERFECTHASH_ROOT_DIR}
+            ${CMAKE_C_COMPILER}
+            ${CMAKE_CXX_COMPILER}
+            ${CMAKE_GENERATOR}
+            "$<BOOL:${CMAKE_CROSSCOMPILING}>"
+    )
+    set_tests_properties(
+        perfecthash.cmake.pgo_options
+        PROPERTIES
+            SKIP_RETURN_CODE 77
+            PROCESSORS 8
+            LABELS "pgo"
+            TIMEOUT 1200
+    )
+endif()

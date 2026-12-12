@@ -51,13 +51,13 @@ MODULEINFO PerfectHashModuleInfo;
 
 #ifndef PH_WINDOWS_STATIC_ONLINE
 //
-// We need to define a _fltused ULONG symbol as we're working with floats and
-// doubles but not linking to the CRT.  Without this, we'll get a missing
-// symbol error during linking.  (It is used by the kernel to know if a given
-// routine is using floating point state during trap handling.)
+// We need to define an _fltused INT symbol (matching MSVC's compiler-generated
+// extern int _fltused declaration under /GL + /LTCG) as we're working with
+// floats and doubles without linking the CRT.  Without this, linking fails with
+// an unresolved external symbol (or C4744 under LTCG if typed unsigned).
 //
 
-ULONG _fltused;
+INT _fltused = 0x9875;
 
 BOOL
 RunSingleFunctionCtrlCHandler(

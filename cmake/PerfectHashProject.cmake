@@ -39,6 +39,108 @@ option(PERFECTHASH_ENABLE_RAWDOG_JIT "Enable RawDog JIT support if available" ON
 option(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS
        "Embed human-readable error/message payloads into binaries."
        ON)
+option(PERFECTHASH_ENABLE_PGO_GENERATE
+       "Enable Profile-Guided Optimization (PGO) instrumentation build."
+       OFF)
+option(PERFECTHASH_ENABLE_PGO_USE
+       "Enable Profile-Guided Optimization (PGO) profile-use build."
+       OFF)
+set(
+    PERFECTHASH_PGO_DIR
+    ""
+    CACHE PATH
+    "Directory for PGO profile data (defaults to <build-dir>/pgo-profiles)."
+)
+
+if(PERFECTHASH_ENABLE_PGO_GENERATE AND PERFECTHASH_ENABLE_PGO_USE)
+    message(
+        FATAL_ERROR
+        "PERFECTHASH_ENABLE_PGO_GENERATE and PERFECTHASH_ENABLE_PGO_USE "
+        "are mutually exclusive; enable at most one at a time."
+    )
+endif()
+
+set(
+    PERFECTHASH_DETECTED_C_COMPILER_ID
+    "${CMAKE_C_COMPILER_ID}"
+    CACHE INTERNAL
+    "Detected C compiler ID for PGO tooling."
+    FORCE
+)
+set(
+    PERFECTHASH_DETECTED_C_COMPILER_VERSION
+    "${CMAKE_C_COMPILER_VERSION}"
+    CACHE INTERNAL
+    "Detected C compiler version for PGO tooling."
+    FORCE
+)
+set(PERFECTHASH_PGO_ACTIVE OFF)
+set(PERFECTHASH_PGO_EFFECTIVE_DIR "")
+set(PERFECTHASH_PGO_TOOLCHAIN "")
+if(PERFECTHASH_ENABLE_PGO_GENERATE OR PERFECTHASH_ENABLE_PGO_USE)
+    set(PERFECTHASH_PGO_ACTIVE ON)
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        set(_ph_pgo_toolchain "msvc")
+    elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        set(_ph_pgo_toolchain "gcc")
+        include(CheckCCompilerFlag)
+        check_c_compiler_flag(
+            "-fprofile-prefix-path=/tmp"
+            PERFECTHASH_GCC_HAS_PROFILE_PREFIX_PATH
+        )
+    elseif(CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
+           AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
+           AND NOT MSVC)
+        set(_ph_pgo_toolchain "clang")
+    else()
+        message(
+            FATAL_ERROR
+            "PerfectHash PGO requires matching supported C and C++ compilers "
+            "(MSVC cl.exe, GCC, or non-MSVC Clang/AppleClang); got "
+            "C='${CMAKE_C_COMPILER_ID}' (simulate='${CMAKE_C_SIMULATE_ID}') and "
+            "CXX='${CMAKE_CXX_COMPILER_ID}' (simulate='${CMAKE_CXX_SIMULATE_ID}')."
+        )
+    endif()
+    set(
+        PERFECTHASH_PGO_TOOLCHAIN
+        "${_ph_pgo_toolchain}"
+        CACHE INTERNAL
+        "Validated PGO toolchain family (msvc, gcc, or clang)."
+        FORCE
+    )
+    if(PERFECTHASH_PGO_DIR STREQUAL "")
+        set(PERFECTHASH_PGO_EFFECTIVE_DIR "${CMAKE_BINARY_DIR}/pgo-profiles")
+    else()
+        get_filename_component(
+            PERFECTHASH_PGO_EFFECTIVE_DIR
+            "${PERFECTHASH_PGO_DIR}"
+            ABSOLUTE
+            BASE_DIR "${CMAKE_BINARY_DIR}"
+        )
+    endif()
+    file(TO_CMAKE_PATH "${PERFECTHASH_PGO_EFFECTIVE_DIR}" PERFECTHASH_PGO_EFFECTIVE_DIR)
+    if(PERFECTHASH_ENABLE_PGO_GENERATE)
+        file(MAKE_DIRECTORY "${PERFECTHASH_PGO_EFFECTIVE_DIR}")
+    elseif(PERFECTHASH_ENABLE_PGO_USE AND PERFECTHASH_PGO_TOOLCHAIN STREQUAL "gcc")
+        file(GLOB_RECURSE _ph_gcc_gcda_files "${PERFECTHASH_PGO_EFFECTIVE_DIR}/*.gcda")
+        if(NOT _ph_gcc_gcda_files)
+            message(
+                WARNING
+                "No GCC PGO profile (*.gcda) files found under "
+                "'${PERFECTHASH_PGO_EFFECTIVE_DIR}'; building with "
+                "-Wno-missing-profile."
+            )
+        endif()
+    endif()
+    message(
+        STATUS
+        "PerfectHash PGO mode: "
+        "TOOLCHAIN=${PERFECTHASH_PGO_TOOLCHAIN}, "
+        "GENERATE=${PERFECTHASH_ENABLE_PGO_GENERATE}, "
+        "USE=${PERFECTHASH_ENABLE_PGO_USE}, "
+        "DIR=${PERFECTHASH_PGO_EFFECTIVE_DIR}"
+    )
+endif()
 set(
     PERFECTHASH_BUILD_PROFILE
     "full"
