@@ -2705,8 +2705,14 @@ TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
         0,
         &llvm_backend,
         &llvm_width);
+#if defined(PH_HAS_LLVM)
+    ASSERT_GE(llvm_hr, 0);
+#else
     if (llvm_hr != PH_E_LLVM_BACKEND_NOT_FOUND) {
       ASSERT_GE(llvm_hr, 0);
+    }
+#endif
+    if (llvm_hr >= 0) {
       EXPECT_EQ(llvm_backend, PhOnlineJitBackendLlvmJit);
       EXPECT_GT(llvm_width, 1u);
       for (size_t bs : batch_sizes) {

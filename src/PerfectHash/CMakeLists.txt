@@ -5393,7 +5393,7 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
     endforeach()
 
     set(_ph_sve2_probe_fingerprint
-        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${PERFECTHASH_ENABLE_NATIVE_ARCH}|${_ph_sve2_kernel_flags}${_ph_sve2_cfg_flags_sig}"
+        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_C_STANDARD_LIBRARIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${PERFECTHASH_ENABLE_NATIVE_ARCH}|${_ph_sve2_kernel_flags}${_ph_sve2_cfg_flags_sig}"
     )
     unset(_ph_sve2_cfg_flags_sig)
     if(NOT "${_PERFECTHASH_SVE2_PROBE_FINGERPRINT}" STREQUAL "${_ph_sve2_probe_fingerprint}")
@@ -5432,8 +5432,12 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
         file(WRITE "${_ph_sve2_probe_root}/probe_plat_vars.cmake"
             "# Auto-generated platform variables for SVE2 try_compile probe\n"
         )
-        foreach(_ph_plat_var IN ITEMS CMAKE_C_COMPILER_ARG1 CMAKE_C_COMPILER_LAUNCHER CMAKE_C_STANDARD_INCLUDE_DIRECTORIES ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
+        foreach(_ph_plat_var IN ITEMS CMAKE_C_COMPILER_ARG1 CMAKE_C_COMPILER_LAUNCHER CMAKE_C_STANDARD_INCLUDE_DIRECTORIES CMAKE_C_STANDARD_LIBRARIES ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
             if(DEFINED ${_ph_plat_var})
+                if("${_ph_plat_var}" STREQUAL "CMAKE_C_COMPILER_LAUNCHER" AND
+                   "${${_ph_plat_var}}" MATCHES "\\$<")
+                    continue()
+                endif()
                 string(REPLACE "\\" "\\\\" _ph_plat_val "${${_ph_plat_var}}")
                 string(REPLACE "\"" "\\\"" _ph_plat_val "${_ph_plat_val}")
                 string(REPLACE "$" "\\$" _ph_plat_val "${_ph_plat_val}")
