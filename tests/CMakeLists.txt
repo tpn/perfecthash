@@ -250,8 +250,15 @@ add_executable(perfecthash_pilot_concurrency_test PilotMphfConcurrencyTest.c)
 target_link_libraries(perfecthash_pilot_concurrency_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_pilot_concurrency_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
 target_include_directories(perfecthash_pilot_concurrency_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
-add_test(NAME perfecthash_unit_tests.PilotMphfConcurrency COMMAND perfecthash_pilot_concurrency_test)
-set_tests_properties(perfecthash_unit_tests.PilotMphfConcurrency PROPERTIES LABELS fast)
+add_test(
+    NAME perfecthash_unit_tests.PilotMphfConcurrencyQuick
+    COMMAND perfecthash_pilot_concurrency_test --quick
+)
+set_tests_properties(perfecthash_unit_tests.PilotMphfConcurrencyQuick PROPERTIES LABELS fast)
+add_test(
+    NAME perfecthash_unit_tests.PilotMphfConcurrency
+    COMMAND perfecthash_pilot_concurrency_test
+)
 
 if(PERFECTHASH_HAS_CUDA)
     add_executable(perfecthash_cuda_best_graph_test GraphCuBestGraphTest.c)

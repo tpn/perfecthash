@@ -10,12 +10,18 @@ Abstract:
 
     Regression and multi-group concurrency test for PilotMphf worker scaling
     up to 64 threads, ALL_PROCESSOR_GROUPS core detection on Windows >64-core
-    systems, and weighted round-robin processor group distribution.
+    systems, weighted round-robin processor group distribution, and host CPU
+    Set / process affinity policy preservation.
 
-    Also supports an optional `--bench-10m` mode to benchmark 10,000,000 keys
-    (39 shards) across `threads=0`, `threads=32`, and `threads=64` (including
-    pinning the calling thread to a secondary Windows processor group when
-    `GetActiveProcessorGroupCount() > 1`).
+    Supports:
+      - `--quick`: Fast unit checks + lightweight 3-shard parallel smoke test
+        for `fast`-labeled CTest presets.
+      - Default (no flags): Full fast checks + 16,800,000-key (65-shard)
+        64-worker solve, actual multi-group worker placement verification, and
+        Windows `SetProcessDefaultCpuSets` policy verification.
+      - `--bench-10m`: 10,000,000-key (39-shard) benchmark across `threads=0`,
+        `threads=32`, and `threads=64`, plus a disposable-thread secondary-group
+        pinned-caller benchmark on multi-group Windows hosts.
 
 --*/
 
@@ -29,6 +35,21 @@ Abstract:
 #include <time.h>
 #include <unistd.h>
 #endif
+
+static
+uint32_t
+PhPilotTestPopcnt64(
+    _In_ uint64_t Value
+    )
+{
+    uint32_t Count = 0u;
+
+    while (Value != 0ULL) {
+        Value &= (Value - 1ULL);
+        Count++;
+    }
+    return Count;
+}
 
 static
 double
@@ -100,6 +121,419 @@ PhPilotTestVerifyBijection32(
     free(Indexes);
     return Failed;
 }
+
+#ifdef PH_WINDOWS
+typedef struct _PH_PILOT_PINNED_RESOLVE_PROBE {
+    GROUP_AFFINITY TargetAffinity;
+    BOOL PinSucceeded;
+    uint32_t ResolvedConcurrency;
+} PH_PILOT_PINNED_RESOLVE_PROBE;
+
+static
+DWORD
+WINAPI
+PhPilotPinnedResolveProbeThreadProc(
+    _In_ LPVOID Param
+    )
+{
+    PH_PILOT_PINNED_RESOLVE_PROBE *Probe =
+        (PH_PILOT_PINNED_RESOLVE_PROBE *)Param;
+
+    Probe->PinSucceeded = SetThreadGroupAffinity(GetCurrentThread(),
+                                                 &Probe->TargetAffinity,
+                                                 NULL);
+    if (Probe->PinSucceeded) {
+        Probe->ResolvedConcurrency = PhPilotResolveConcurrency(0u, 128u);
+    }
+    return 0u;
+}
+
+typedef struct _PH_PILOT_PINNED_BENCH_PROBE {
+    GROUP_AFFINITY TargetAffinity;
+    const uint32_t *Keys;
+    size_t KeyCount;
+    size_t Iterations;
+    BOOL PinSucceeded;
+    int Failed;
+    double BestMs;
+} PH_PILOT_PINNED_BENCH_PROBE;
+
+static
+DWORD
+WINAPI
+PhPilotPinnedBenchThreadProc(
+    _In_ LPVOID Param
+    )
+{
+    PH_PILOT_PINNED_BENCH_PROBE *Probe =
+        (PH_PILOT_PINNED_BENCH_PROBE *)Param;
+    size_t Iter;
+
+    Probe->BestMs = 1e30;
+    Probe->Failed = 0;
+    Probe->PinSucceeded = SetThreadGroupAffinity(GetCurrentThread(),
+                                                 &Probe->TargetAffinity,
+                                                 NULL);
+    if (!Probe->PinSucceeded) {
+        return 0u;
+    }
+
+    for (Iter = 0u; Iter < Probe->Iterations; Iter++) {
+        PPH_PILOT_MPHF_TABLE Table = NULL;
+        const double T0 = PhPilotTestNowMilliseconds();
+        const HRESULT Hr = PhPilotMphfCreate32(Probe->Keys,
+                                               (uint64_t)Probe->KeyCount,
+                                               0u,
+                                               0x70494C4F544D5048ULL,
+                                               &Table);
+        const double ElapsedMs = PhPilotTestNowMilliseconds() - T0;
+        if (FAILED(Hr) || !Table) {
+            Probe->Failed = 1;
+            return 0u;
+        }
+        PhPilotMphfDestroy(Table);
+        if (ElapsedMs < Probe->BestMs) {
+            Probe->BestMs = ElapsedMs;
+        }
+    }
+
+    return 0u;
+}
+
+static
+BOOLEAN
+PhPilotFindSecondaryActiveGroup(
+    _Out_ WORD *OutGroup,
+    _Out_ uint32_t *OutWeight,
+    _Out_ KAFFINITY *OutMask
+    )
+{
+    uint32_t GroupWeights[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    KAFFINITY GroupMasks[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    int64_t TotalWeight = 0;
+    uint32_t ActiveGroupCount = 0u;
+    uint32_t GroupCount;
+    uint32_t GroupIndex;
+
+    *OutGroup = 0u;
+    *OutWeight = 0u;
+    *OutMask = 0;
+
+    GroupCount = PhPilotQueryProcessorGroups(GroupWeights,
+                                             GroupMasks,
+                                             &TotalWeight,
+                                             &ActiveGroupCount);
+    if (GroupCount <= 1u || ActiveGroupCount <= 1u || TotalWeight <= 0) {
+        return FALSE;
+    }
+
+    for (GroupIndex = 1u; GroupIndex < GroupCount; GroupIndex++) {
+        if (GroupWeights[GroupIndex] > 0u && GroupMasks[GroupIndex] != 0) {
+            *OutGroup = (WORD)GroupIndex;
+            *OutWeight = GroupWeights[GroupIndex];
+            *OutMask = GroupMasks[GroupIndex];
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+typedef
+BOOL
+(WINAPI *PPH_TEST_GET_PROCESS_DEFAULT_CPU_SETS)(
+    _In_ HANDLE Process,
+    _Out_writes_opt_(CpuSetIdCount) PULONG CpuSetIds,
+    _In_ ULONG CpuSetIdCount,
+    _Out_ PULONG RequiredIdCount
+    );
+
+typedef
+BOOL
+(WINAPI *PPH_TEST_SET_PROCESS_DEFAULT_CPU_SETS)(
+    _In_ HANDLE Process,
+    _In_reads_opt_(CpuSetIdCount) const ULONG *CpuSetIds,
+    _In_ ULONG CpuSetIdCount
+    );
+
+typedef
+BOOL
+(WINAPI *PPH_TEST_GET_SYSTEM_CPU_SET_INFORMATION)(
+    _Out_writes_bytes_to_opt_(BufferLength, *ReturnedLength)
+        PSYSTEM_CPU_SET_INFORMATION Information,
+    _In_ ULONG BufferLength,
+    _Always_(_Out_) PULONG ReturnedLength,
+    _In_opt_ HANDLE Process,
+    _Reserved_ ULONG Flags
+    );
+
+static
+BOOLEAN
+PhPilotTestHostHasRestrictedPolicy(
+    VOID
+    )
+{
+    HMODULE KernelModule;
+    PPH_TEST_GET_PROCESS_DEFAULT_CPU_SETS GetDefaultCpuSetsFn = NULL;
+    DWORD_PTR ProcessMask = 0;
+    DWORD_PTR SystemMask = 0;
+
+    KernelModule = GetModuleHandleW(L"kernel32.dll");
+    if (KernelModule != NULL) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+        GetDefaultCpuSetsFn = (PPH_TEST_GET_PROCESS_DEFAULT_CPU_SETS)(
+            GetProcAddress(KernelModule, "GetProcessDefaultCpuSets")
+        );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    }
+    if (GetDefaultCpuSetsFn != NULL) {
+        ULONG RequiredIds = 0u;
+        (VOID)GetDefaultCpuSetsFn(GetCurrentProcess(), NULL, 0u, &RequiredIds);
+        if (RequiredIds > 0u) {
+            return TRUE;
+        }
+    }
+
+    if (GetProcessAffinityMask(GetCurrentProcess(),
+                               &ProcessMask,
+                               &SystemMask)) {
+        if (ProcessMask != 0 && ProcessMask != SystemMask) {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+static
+uint64_t
+PhPilotComputeGuaranteedMultiGroupMask(
+    _In_ uint32_t ThreadCount
+    )
+{
+    uint32_t GroupWeights[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    KAFFINITY GroupMasks[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    int64_t TotalWeight = 0;
+    uint32_t ActiveGroupCount = 0u;
+    uint32_t GroupCount;
+    uint32_t StartGroup;
+    uint64_t GuaranteedMask = ~0ULL;
+    BOOLEAN AnyStartGroup = FALSE;
+
+    if (ThreadCount <= 1u || PhPilotTestHostHasRestrictedPolicy()) {
+        return 0ULL;
+    }
+
+    GroupCount = PhPilotQueryProcessorGroups(GroupWeights,
+                                             GroupMasks,
+                                             &TotalWeight,
+                                             &ActiveGroupCount);
+    if (GroupCount <= 1u || ActiveGroupCount <= 1u || TotalWeight <= 0) {
+        return 0ULL;
+    }
+
+    for (StartGroup = 0u; StartGroup < GroupCount; StartGroup++) {
+        int64_t CurrentWeights[PH_PILOT_MAX_PROCESSOR_GROUPS];
+        uint32_t GroupIndex;
+        uint32_t Step;
+        uint64_t RunMask = 0ULL;
+
+        if (GroupWeights[StartGroup] == 0u || GroupMasks[StartGroup] == 0) {
+            continue;
+        }
+
+        memset(CurrentWeights, 0, sizeof(CurrentWeights));
+        for (GroupIndex = 0u; GroupIndex < GroupCount; GroupIndex++) {
+            CurrentWeights[GroupIndex] += (int64_t)GroupWeights[GroupIndex];
+        }
+        CurrentWeights[StartGroup] -= TotalWeight;
+        if (StartGroup < 64u) {
+            RunMask |= (1ULL << StartGroup);
+        }
+
+        for (Step = 1u; Step < ThreadCount; Step++) {
+            const uint32_t Selected = PhPilotSelectProcessorGroupWeighted(
+                GroupWeights,
+                GroupCount,
+                CurrentWeights,
+                TotalWeight
+            );
+            if (Selected < 64u) {
+                RunMask |= (1ULL << Selected);
+            }
+        }
+
+        GuaranteedMask &= RunMask;
+        AnyStartGroup = TRUE;
+    }
+
+    return AnyStartGroup ? GuaranteedMask : 0ULL;
+}
+
+static
+int
+PhPilotTestCpuSetPolicyPreservation(
+    VOID
+    )
+{
+    HMODULE KernelModule;
+    PPH_TEST_GET_PROCESS_DEFAULT_CPU_SETS GetDefaultCpuSetsFn = NULL;
+    PPH_TEST_SET_PROCESS_DEFAULT_CPU_SETS SetDefaultCpuSetsFn = NULL;
+    PPH_TEST_GET_SYSTEM_CPU_SET_INFORMATION GetCpuSetInfoFn = NULL;
+    uint32_t GroupWeights[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    KAFFINITY GroupMasks[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    int64_t TotalWeight = 0;
+    uint32_t ActiveGroupCount = 0u;
+    uint32_t GroupCount;
+    uint32_t TargetGroup = UINT32_MAX;
+    uint32_t GroupIndex;
+    ULONG BufferLength = 0u;
+    BYTE *CpuSetBuffer = NULL;
+    ULONG Offset = 0u;
+    ULONG GroupCpuSetIds[256];
+    ULONG GroupCpuSetCount = 0u;
+    const size_t KeyCount = 1600000u;
+    uint32_t *Keys = NULL;
+    size_t Index;
+    PPH_PILOT_MPHF_TABLE Table = NULL;
+    HRESULT Hr;
+    int Failed = 0;
+
+    if (PhPilotTestHostHasRestrictedPolicy()) {
+        return 0;
+    }
+
+    GroupCount = PhPilotQueryProcessorGroups(GroupWeights,
+                                             GroupMasks,
+                                             &TotalWeight,
+                                             &ActiveGroupCount);
+    if (GroupCount <= 1u || ActiveGroupCount <= 1u || TotalWeight <= 0) {
+        return 0;
+    }
+
+    for (GroupIndex = 0u; GroupIndex < GroupCount; GroupIndex++) {
+        if (GroupWeights[GroupIndex] > 0u && GroupMasks[GroupIndex] != 0) {
+            TargetGroup = GroupIndex;
+            break;
+        }
+    }
+    if (TargetGroup == UINT32_MAX || TargetGroup >= 64u) {
+        return 0;
+    }
+
+    KernelModule = GetModuleHandleW(L"kernel32.dll");
+    if (KernelModule == NULL) {
+        return 0;
+    }
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    GetDefaultCpuSetsFn = (PPH_TEST_GET_PROCESS_DEFAULT_CPU_SETS)(
+        GetProcAddress(KernelModule, "GetProcessDefaultCpuSets")
+    );
+    SetDefaultCpuSetsFn = (PPH_TEST_SET_PROCESS_DEFAULT_CPU_SETS)(
+        GetProcAddress(KernelModule, "SetProcessDefaultCpuSets")
+    );
+    GetCpuSetInfoFn = (PPH_TEST_GET_SYSTEM_CPU_SET_INFORMATION)(
+        GetProcAddress(KernelModule, "GetSystemCpuSetInformation")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+    if (!GetDefaultCpuSetsFn || !SetDefaultCpuSetsFn || !GetCpuSetInfoFn) {
+        return 0;
+    }
+
+    (VOID)GetCpuSetInfoFn(NULL, 0u, &BufferLength, GetCurrentProcess(), 0u);
+    if (BufferLength == 0u) {
+        return 0;
+    }
+
+    CpuSetBuffer = (BYTE *)malloc((size_t)BufferLength);
+    if (!CpuSetBuffer) {
+        return 1;
+    }
+
+    if (!GetCpuSetInfoFn((PSYSTEM_CPU_SET_INFORMATION)CpuSetBuffer,
+                         BufferLength,
+                         &BufferLength,
+                         GetCurrentProcess(),
+                         0u)) {
+        free(CpuSetBuffer);
+        return 0;
+    }
+
+    while (Offset + sizeof(DWORD) <= BufferLength) {
+        const SYSTEM_CPU_SET_INFORMATION *Entry =
+            (const SYSTEM_CPU_SET_INFORMATION *)(CpuSetBuffer + Offset);
+        if (Entry->Size == 0u || Offset + Entry->Size > BufferLength) {
+            break;
+        }
+        if (Entry->Type == CpuSetInformation &&
+            (uint32_t)Entry->CpuSet.Group == TargetGroup &&
+            GroupCpuSetCount < (ULONG)(sizeof(GroupCpuSetIds) /
+                                       sizeof(GroupCpuSetIds[0]))) {
+            GroupCpuSetIds[GroupCpuSetCount++] = Entry->CpuSet.Id;
+        }
+        Offset += Entry->Size;
+    }
+    free(CpuSetBuffer);
+
+    if (GroupCpuSetCount == 0u) {
+        return 0;
+    }
+
+    Keys = (uint32_t *)malloc(KeyCount * sizeof(uint32_t));
+    if (!Keys) {
+        return 1;
+    }
+    for (Index = 0u; Index < KeyCount; Index++) {
+        Keys[Index] = PhPilotTestPermute32((uint32_t)Index ^ 0x5A5AA5A5u);
+    }
+
+    if (!SetDefaultCpuSetsFn(GetCurrentProcess(),
+                             GroupCpuSetIds,
+                             GroupCpuSetCount)) {
+        free(Keys);
+        return 0;
+    }
+
+    Hr = PhPilotMphfCreate32(Keys,
+                             (uint64_t)KeyCount,
+                             PH_PILOT_MAX_THREADS,
+                             0x123456789ABCDEF0ULL,
+                             &Table);
+    (VOID)SetDefaultCpuSetsFn(GetCurrentProcess(), NULL, 0u);
+
+    if (FAILED(Hr) || !Table) {
+        fprintf(stderr,
+                "PhPilotMphfCreate32 failed under CPU Set restriction: 0x%08x\n",
+                (unsigned)Hr);
+        free(Keys);
+        return 1;
+    }
+
+    if ((Table->ObservedGroupMask & ~(1ULL << TargetGroup)) != 0ULL) {
+        fprintf(stderr,
+                "Workers escaped CPU Set group %u (ObservedGroupMask=0x%llx)\n",
+                TargetGroup,
+                (unsigned long long)Table->ObservedGroupMask);
+        Failed = 1;
+    }
+
+    PhPilotMphfDestroy(Table);
+    free(Keys);
+    return Failed;
+}
+#endif
 
 static
 int
@@ -280,6 +714,11 @@ PhPilotTestResolveConcurrencyRules(
 #ifdef PH_WINDOWS
     {
         DWORD ActiveAll = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+        if (ActiveAll == 0u) {
+            SYSTEM_INFO SysInfo;
+            GetSystemInfo(&SysInfo);
+            ActiveAll = SysInfo.dwNumberOfProcessors;
+        }
         ExpectedDefault = (ActiveAll > 0u) ? (uint32_t)ActiveAll : 1u;
     }
 #else
@@ -304,34 +743,42 @@ PhPilotTestResolveConcurrencyRules(
 #ifdef PH_WINDOWS
     //
     // On multi-group Windows hosts (e.g., 72-core `bolt` with Group 0 = 64 and
-    // Group 1 = 8), pin the calling thread to Group 1 and verify
-    // PhPilotResolveConcurrency(0, 128) still resolves across ALL_PROCESSOR_GROUPS
-    // rather than dropping to Group 1's core count.
+    // Group 1 = 8), pin a disposable probe thread to a secondary active group
+    // using its reported ActiveProcessorMask (so the main thread's default
+    // multi-group affinity is preserved) and verify PhPilotResolveConcurrency
+    // still resolves across ALL_PROCESSOR_GROUPS.
     //
 
-    if (GetActiveProcessorGroupCount() > 1u) {
-        DWORD Group1Count = GetActiveProcessorCount(1u);
-        if (Group1Count > 0u) {
-            GROUP_AFFINITY SavedAffinity;
-            GROUP_AFFINITY Group1Affinity;
-            memset(&SavedAffinity, 0, sizeof(SavedAffinity));
-            memset(&Group1Affinity, 0, sizeof(Group1Affinity));
-            Group1Affinity.Group = 1u;
-            Group1Affinity.Mask =
-                (Group1Count >= (DWORD)(sizeof(KAFFINITY) * 8u))
-                    ? ~(KAFFINITY)0
-                    : (((KAFFINITY)1 << Group1Count) - (KAFFINITY)1);
-            if (SetThreadGroupAffinity(GetCurrentThread(),
-                                       &Group1Affinity,
-                                       &SavedAffinity)) {
-                const uint32_t FromGroup1 = PhPilotResolveConcurrency(0u, 128u);
-                (VOID)SetThreadGroupAffinity(GetCurrentThread(),
-                                             &SavedAffinity,
-                                             NULL);
-                if (FromGroup1 != ExpectedDefault) {
+    {
+        WORD SecondaryGroup = 0u;
+        uint32_t SecondaryWeight = 0u;
+        KAFFINITY SecondaryMask = 0;
+
+        if (PhPilotFindSecondaryActiveGroup(&SecondaryGroup,
+                                            &SecondaryWeight,
+                                            &SecondaryMask)) {
+            PH_PILOT_PINNED_RESOLVE_PROBE Probe;
+            HANDLE ThreadHandle;
+
+            memset(&Probe, 0, sizeof(Probe));
+            Probe.TargetAffinity.Group = SecondaryGroup;
+            Probe.TargetAffinity.Mask = SecondaryMask;
+
+            ThreadHandle = CreateThread(NULL,
+                                        0,
+                                        PhPilotPinnedResolveProbeThreadProc,
+                                        &Probe,
+                                        0,
+                                        NULL);
+            if (ThreadHandle != NULL) {
+                WaitForSingleObject(ThreadHandle, INFINITE);
+                CloseHandle(ThreadHandle);
+                if (Probe.PinSucceeded &&
+                    Probe.ResolvedConcurrency != ExpectedDefault) {
                     fprintf(stderr,
-                            "Group 1 caller dropped concurrency to %u (expected %u)\n",
-                            FromGroup1,
+                            "Group %u caller dropped concurrency to %u (expected %u)\n",
+                            (unsigned)SecondaryGroup,
+                            Probe.ResolvedConcurrency,
                             ExpectedDefault);
                     return 1;
                 }
@@ -360,6 +807,62 @@ PhPilotTestResolveConcurrencyRules(
 
 static
 int
+PhPilotTestQuickParallelSmoke(
+    VOID
+    )
+{
+    const size_t KeyCount = 600000u;
+    uint32_t *Keys = NULL;
+    size_t Index;
+    PPH_PILOT_MPHF_TABLE Table = NULL;
+    HRESULT Hr;
+
+    Keys = (uint32_t *)malloc(KeyCount * sizeof(uint32_t));
+    if (!Keys) {
+        return 1;
+    }
+
+    for (Index = 0u; Index < KeyCount; Index++) {
+        Keys[Index] = PhPilotTestPermute32((uint32_t)Index ^ 0x3C3CC3C3u);
+    }
+
+    Hr = PhPilotMphfCreate32(Keys,
+                             (uint64_t)KeyCount,
+                             0u,
+                             0x123456789ABCDEF0ULL,
+                             &Table);
+    if (FAILED(Hr) || !Table) {
+        fprintf(stderr,
+                "Quick parallel PhPilotMphfCreate32 failed: 0x%08x\n",
+                (unsigned)Hr);
+        free(Keys);
+        return 1;
+    }
+
+    if (Table->NumParts < 3u || Table->ObservedGroupMask == 0ULL) {
+        fprintf(stderr,
+                "Unexpected quick smoke state: NumParts=%u ObservedGroupMask=0x%llx\n",
+                Table->NumParts,
+                (unsigned long long)Table->ObservedGroupMask);
+        PhPilotMphfDestroy(Table);
+        free(Keys);
+        return 1;
+    }
+
+    if (PhPilotTestVerifyBijection32(Table, Keys, KeyCount) != 0) {
+        fprintf(stderr, "Quick parallel bijection check failed\n");
+        PhPilotMphfDestroy(Table);
+        free(Keys);
+        return 1;
+    }
+
+    PhPilotMphfDestroy(Table);
+    free(Keys);
+    return 0;
+}
+
+static
+int
 PhPilotTestParallelSolve64Workers(
     VOID
     )
@@ -368,7 +871,7 @@ PhPilotTestParallelSolve64Workers(
     // 16,800,000 keys -> ceil(16,800,000 / 262,144) = 65 shards (>= 64), so
     // MaximumConcurrency = 64 exercises the full 64-worker path (63 spawned
     // threads + 1 inline worker, testing Handles[63] / Tasks[64] and multi-
-    // group thread affinity distribution) during standard CTest execution.
+    // group thread affinity distribution) during full CTest execution.
     //
 
     const size_t KeyCount = 16800000u;
@@ -388,6 +891,7 @@ PhPilotTestParallelSolve64Workers(
 
     for (ModeIndex = 0; ModeIndex < 2u; ModeIndex++) {
         PPH_PILOT_MPHF_TABLE Table = NULL;
+        uint32_t ResolvedThreads;
         const HRESULT Hr = PhPilotMphfCreate32(Keys,
                                                (uint64_t)KeyCount,
                                                ConcurrencyList[ModeIndex],
@@ -410,6 +914,36 @@ PhPilotTestParallelSolve64Workers(
             free(Keys);
             return 1;
         }
+        if (Table->ObservedGroupMask == 0ULL) {
+            fprintf(stderr,
+                    "Expected non-zero ObservedGroupMask (threads=%u)\n",
+                    ConcurrencyList[ModeIndex]);
+            PhPilotMphfDestroy(Table);
+            free(Keys);
+            return 1;
+        }
+        ResolvedThreads = PhPilotResolveConcurrency(ConcurrencyList[ModeIndex],
+                                                    Table->NumParts);
+        (VOID)ResolvedThreads;
+#ifdef PH_WINDOWS
+        {
+            const uint64_t GuaranteedGroups =
+                PhPilotComputeGuaranteedMultiGroupMask(ResolvedThreads);
+            if (PhPilotTestPopcnt64(GuaranteedGroups) >= 2u &&
+                (Table->ObservedGroupMask & GuaranteedGroups) !=
+                    GuaranteedGroups) {
+                fprintf(stderr,
+                        "Expected multi-group worker placement mask 0x%llx (threads=%u, resolved=%u), observed 0x%llx\n",
+                        (unsigned long long)GuaranteedGroups,
+                        ConcurrencyList[ModeIndex],
+                        ResolvedThreads,
+                        (unsigned long long)Table->ObservedGroupMask);
+                PhPilotMphfDestroy(Table);
+                free(Keys);
+                return 1;
+            }
+        }
+#endif
         if (PhPilotTestVerifyBijection32(Table, Keys, KeyCount) != 0) {
             fprintf(stderr,
                     "Bijection check failed (threads=%u)\n",
@@ -422,6 +956,13 @@ PhPilotTestParallelSolve64Workers(
     }
 
     free(Keys);
+
+#ifdef PH_WINDOWS
+    if (PhPilotTestCpuSetPolicyPreservation() != 0) {
+        return 1;
+    }
+#endif
+
     return 0;
 }
 
@@ -463,6 +1004,7 @@ PhPilotRunBenchmark10M(
         double BestMs = 1e30;
         double SumMs = 0.0;
         uint32_t NumParts = 0u;
+        uint64_t LastGroupMask = 0ULL;
         size_t Iter;
 
         for (Iter = 0; Iter < Iterations; Iter++) {
@@ -480,6 +1022,7 @@ PhPilotRunBenchmark10M(
                 return 1;
             }
             NumParts = Table->NumParts;
+            LastGroupMask = Table->ObservedGroupMask;
             if (Iter == 0u &&
                 PhPilotTestVerifyBijection32(Table, Keys, KeyCount) != 0) {
                 fprintf(stderr, "10M bijection failed for threads=%u\n", ReqThreads);
@@ -498,10 +1041,11 @@ PhPilotRunBenchmark10M(
             const double AvgMs = SumMs / (double)Iterations;
             const double BestMkeys = ((double)KeyCount / 1e6) / (BestMs / 1000.0);
             const double AvgMkeys = ((double)KeyCount / 1e6) / (AvgMs / 1000.0);
-            printf("  threads=%-2u (resolved=%-2u, shards=%u): best=%7.2f ms (%6.2f Mkeys/s), avg=%7.2f ms (%6.2f Mkeys/s)\n",
+            printf("  threads=%-2u (resolved=%-2u, shards=%u, groups=0x%llx): best=%7.2f ms (%6.2f Mkeys/s), avg=%7.2f ms (%6.2f Mkeys/s)\n",
                    ReqThreads,
                    PhPilotResolveConcurrency(ReqThreads, NumParts),
                    NumParts,
+                   (unsigned long long)LastGroupMask,
                    BestMs,
                    BestMkeys,
                    AvgMs,
@@ -510,51 +1054,44 @@ PhPilotRunBenchmark10M(
     }
 
 #ifdef PH_WINDOWS
-    if (GetActiveProcessorGroupCount() > 1u) {
-        const DWORD Group1Count = GetActiveProcessorCount(1u);
-        if (Group1Count > 0u) {
-            GROUP_AFFINITY SavedAffinity;
-            GROUP_AFFINITY Group1Affinity;
-            memset(&SavedAffinity, 0, sizeof(SavedAffinity));
-            memset(&Group1Affinity, 0, sizeof(Group1Affinity));
-            Group1Affinity.Group = 1u;
-            Group1Affinity.Mask =
-                (Group1Count >= (DWORD)(sizeof(KAFFINITY) * 8u))
-                    ? ~(KAFFINITY)0
-                    : (((KAFFINITY)1 << Group1Count) - (KAFFINITY)1);
-            if (SetThreadGroupAffinity(GetCurrentThread(),
-                                       &Group1Affinity,
-                                       &SavedAffinity)) {
-                double BestMs = 1e30;
-                size_t Iter;
-                for (Iter = 0; Iter < Iterations; Iter++) {
-                    PPH_PILOT_MPHF_TABLE Table = NULL;
-                    const double T0 = PhPilotTestNowMilliseconds();
-                    const HRESULT Hr = PhPilotMphfCreate32(Keys,
-                                                           (uint64_t)KeyCount,
-                                                           0u,
-                                                           0x70494C4F544D5048ULL,
-                                                           &Table);
-                    const double ElapsedMs = PhPilotTestNowMilliseconds() - T0;
-                    if (FAILED(Hr) || !Table) {
-                        (VOID)SetThreadGroupAffinity(GetCurrentThread(),
-                                                     &SavedAffinity,
-                                                     NULL);
-                        free(Keys);
-                        return 1;
-                    }
-                    PhPilotMphfDestroy(Table);
-                    if (ElapsedMs < BestMs) {
-                        BestMs = ElapsedMs;
-                    }
+    {
+        WORD SecondaryGroup = 0u;
+        uint32_t SecondaryWeight = 0u;
+        KAFFINITY SecondaryMask = 0;
+
+        if (PhPilotFindSecondaryActiveGroup(&SecondaryGroup,
+                                            &SecondaryWeight,
+                                            &SecondaryMask)) {
+            PH_PILOT_PINNED_BENCH_PROBE Probe;
+            HANDLE ThreadHandle;
+
+            memset(&Probe, 0, sizeof(Probe));
+            Probe.TargetAffinity.Group = SecondaryGroup;
+            Probe.TargetAffinity.Mask = SecondaryMask;
+            Probe.Keys = Keys;
+            Probe.KeyCount = KeyCount;
+            Probe.Iterations = Iterations;
+
+            ThreadHandle = CreateThread(NULL,
+                                        0,
+                                        PhPilotPinnedBenchThreadProc,
+                                        &Probe,
+                                        0,
+                                        NULL);
+            if (ThreadHandle != NULL) {
+                WaitForSingleObject(ThreadHandle, INFINITE);
+                CloseHandle(ThreadHandle);
+                if (Probe.Failed != 0) {
+                    free(Keys);
+                    return 1;
                 }
-                (VOID)SetThreadGroupAffinity(GetCurrentThread(),
-                                             &SavedAffinity,
-                                             NULL);
-                printf("  threads=0  (caller pinned to Group 1 [%lu cores]): best=%7.2f ms (%6.2f Mkeys/s)\n",
-                       (unsigned long)Group1Count,
-                       BestMs,
-                       ((double)KeyCount / 1e6) / (BestMs / 1000.0));
+                if (Probe.PinSucceeded) {
+                    printf("  threads=0  (caller pinned to Group %u [%u cores]): best=%7.2f ms (%6.2f Mkeys/s)\n",
+                           (unsigned)SecondaryGroup,
+                           SecondaryWeight,
+                           Probe.BestMs,
+                           ((double)KeyCount / 1e6) / (Probe.BestMs / 1000.0));
+                }
             }
         }
     }
@@ -572,10 +1109,16 @@ main(
 {
     int ArgIndex;
     BOOLEAN Bench10M = FALSE;
+    BOOLEAN QuickOnly = FALSE;
 
     for (ArgIndex = 1; ArgIndex < Argc; ArgIndex++) {
-        if (Argv[ArgIndex] && strcmp(Argv[ArgIndex], "--bench-10m") == 0) {
+        if (!Argv[ArgIndex]) {
+            continue;
+        }
+        if (strcmp(Argv[ArgIndex], "--bench-10m") == 0) {
             Bench10M = TRUE;
+        } else if (strcmp(Argv[ArgIndex], "--quick") == 0) {
+            QuickOnly = TRUE;
         }
     }
 
@@ -587,8 +1130,14 @@ main(
         return 1;
     }
 
-    if (PhPilotTestParallelSolve64Workers() != 0) {
-        return 1;
+    if (QuickOnly) {
+        if (PhPilotTestQuickParallelSmoke() != 0) {
+            return 1;
+        }
+    } else {
+        if (PhPilotTestParallelSolve64Workers() != 0) {
+            return 1;
+        }
     }
 
     if (Bench10M) {
