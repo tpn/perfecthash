@@ -317,6 +317,34 @@ if(PERFECTHASH_HAS_CUDA)
             LABELS "cuda"
             RESOURCE_LOCK "cuda_gpu"
     )
+
+    if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc AND TARGET CUDA::cuda_driver)
+        add_executable(perfecthash_online_jit_cuda_runtime_tests
+            PerfectHashOnlineJitCudaRuntimeTests.cpp
+        )
+        target_link_libraries(perfecthash_online_jit_cuda_runtime_tests
+            PRIVATE
+                PerfectHash
+                CUDA::nvrtc
+                CUDA::cuda_driver
+        )
+        perfecthash_apply_common_definitions(perfecthash_online_jit_cuda_runtime_tests)
+        set_target_properties(perfecthash_online_jit_cuda_runtime_tests PROPERTIES
+            CXX_STANDARD 17
+            CXX_STANDARD_REQUIRED YES
+        )
+        add_test(
+            NAME perfecthash.cuda.online_jit_runtime
+            COMMAND $<TARGET_FILE:perfecthash_online_jit_cuda_runtime_tests>
+        )
+        set_tests_properties(
+            perfecthash.cuda.online_jit_runtime
+            PROPERTIES
+                LABELS "cuda"
+                RESOURCE_LOCK "cuda_gpu"
+                SKIP_RETURN_CODE 77
+        )
+    endif()
 endif()
 
 set(TEST_KEYS_FILE "${PERFECTHASH_ROOT_DIR}/keys/HologramWorld-31016.keys")
