@@ -3169,9 +3169,10 @@ options parse_args(int argc, char** argv)
     throw std::runtime_error("probe-count must be > 0");
   }
   if (opts.compact_pilot &&
-      (opts.lookup_mode_name == "twophase-smem" ||
-       opts.lookup_mode_name == "twophase-smem-coalesced")) {
-    throw std::runtime_error("twophase-smem applies to two-slot CHM01 tables");
+      opts.lookup_mode_name != "direct" &&
+      opts.lookup_mode_name != "smem") {
+    throw std::runtime_error(
+      "--compact-pilot supports --lookup-mode direct or smem; other modes apply to two-slot CHM01 tables");
   }
   const std::uint64_t max_synth_keys =
     opts.compact_pilot ? kMaxPilotBuildKeys : kMaxChm01BuildKeys;
@@ -3910,50 +3911,60 @@ benchmark_result run_benchmark(options const& opts)
         const std::size_t window_bytes = std::min(result.table_data_bytes, hw_cap);
         const std::size_t limit_bytes = std::min(window_bytes, result.l2_persist_max_bytes);
         std::size_t prev_persist_limit = 0u;
-        if (cudaDeviceGetLimit(&prev_persist_limit, cudaLimitPersistingL2CacheSize) != cudaSuccess) {
-          prev_persist_limit = 0u;
-        }
-        cudaError_t const limit_err =
-          cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, limit_bytes);
-        if (limit_err != cudaSuccess) {
+        cudaError_t const prev_err =
+          cudaDeviceGetLimit(&prev_persist_limit, cudaLimitPersistingL2CacheSize);
+        if (prev_err != cudaSuccess) {
           if (result.l2_persist_requested == l2_persist_mode::on) {
-            throw std::runtime_error("cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize) failed: " +
-                                     std::string(cudaGetErrorString(limit_err)));
+            throw std::runtime_error("cudaDeviceGetLimit(cudaLimitPersistingL2CacheSize) failed: " +
+                                     std::string(cudaGetErrorString(prev_err)));
           }
         } else {
-          stream.previous_persist_limit = prev_persist_limit;
-          stream.persist_limit_modified = true;
-          std::size_t effective_persist_limit = 0u;
-          cudaError_t const eff_err =
-            cudaDeviceGetLimit(&effective_persist_limit, cudaLimitPersistingL2CacheSize);
-          if (eff_err != cudaSuccess || effective_persist_limit == 0u) {
-            cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, prev_persist_limit);
-            stream.persist_limit_modified = false;
+          cudaError_t const limit_err =
+            cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, limit_bytes);
+          if (limit_err != cudaSuccess) {
             if (result.l2_persist_requested == l2_persist_mode::on) {
-              throw std::runtime_error(
-                "--l2-persist on requested, but effective cudaLimitPersistingL2CacheSize is 0");
+              throw std::runtime_error("cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize) failed: " +
+                                       std::string(cudaGetErrorString(limit_err)));
             }
           } else {
-            const std::size_t effective_window_bytes =
-              std::min(window_bytes, effective_persist_limit);
-            CUstreamAttrValue attr{};
-            attr.accessPolicyWindow.base_ptr = reinterpret_cast<void*>(d_table.value);
-            attr.accessPolicyWindow.num_bytes = effective_window_bytes;
-            attr.accessPolicyWindow.hitRatio = 1.0f;
-            attr.accessPolicyWindow.hitProp = CU_ACCESS_PROPERTY_PERSISTING;
-            attr.accessPolicyWindow.missProp = CU_ACCESS_PROPERTY_STREAMING;
-            CUresult const stream_err = cuStreamSetAttribute(
-              stream.value, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &attr);
-            if (stream_err == CUDA_SUCCESS) {
-              stream.persist_configured = true;
-              result.l2_persist_active = true;
-              result.l2_persist_window_bytes = effective_window_bytes;
-            } else {
-              cudaCtxResetPersistingL2Cache();
-              cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, prev_persist_limit);
-              stream.persist_limit_modified = false;
+            stream.previous_persist_limit = prev_persist_limit;
+            stream.persist_limit_modified = true;
+            std::size_t effective_persist_limit = 0u;
+            cudaError_t const eff_err =
+              cudaDeviceGetLimit(&effective_persist_limit, cudaLimitPersistingL2CacheSize);
+            if (eff_err != cudaSuccess || effective_persist_limit == 0u) {
+              if (cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, prev_persist_limit) ==
+                  cudaSuccess) {
+                stream.persist_limit_modified = false;
+              }
               if (result.l2_persist_requested == l2_persist_mode::on) {
-                throw_if_bad(stream_err, "cuStreamSetAttribute(ACCESS_POLICY_WINDOW)");
+                throw std::runtime_error(
+                  "--l2-persist on requested, but effective cudaLimitPersistingL2CacheSize is 0");
+              }
+            } else {
+              const std::size_t effective_window_bytes =
+                std::min(window_bytes, effective_persist_limit);
+              CUstreamAttrValue attr{};
+              attr.accessPolicyWindow.base_ptr = reinterpret_cast<void*>(d_table.value);
+              attr.accessPolicyWindow.num_bytes = effective_window_bytes;
+              attr.accessPolicyWindow.hitRatio = 1.0f;
+              attr.accessPolicyWindow.hitProp = CU_ACCESS_PROPERTY_PERSISTING;
+              attr.accessPolicyWindow.missProp = CU_ACCESS_PROPERTY_STREAMING;
+              CUresult const stream_err = cuStreamSetAttribute(
+                stream.value, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &attr);
+              if (stream_err == CUDA_SUCCESS) {
+                stream.persist_configured = true;
+                result.l2_persist_active = true;
+                result.l2_persist_window_bytes = effective_window_bytes;
+              } else {
+                cudaCtxResetPersistingL2Cache();
+                if (cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, prev_persist_limit) ==
+                    cudaSuccess) {
+                  stream.persist_limit_modified = false;
+                }
+                if (result.l2_persist_requested == l2_persist_mode::on) {
+                  throw_if_bad(stream_err, "cuStreamSetAttribute(ACCESS_POLICY_WINDOW)");
+                }
               }
             }
           }
