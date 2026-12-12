@@ -213,6 +213,24 @@ PhOnlineJitCompileTableEx(
     uint32_t *EffectiveVectorWidth
     );
 
+// Emits a standalone CUDA C++17 / NVRTC translation unit defining a generated
+// namespace (`perfecthash::generated::online_jit_table`) with:
+//   - Constants `table_data_bytes` and `required_smem_bytes` (8-byte rounded).
+//   - Generic address-space `index_from_key(key, table)` (safe for host,
+//     global, shared, or constant pointers) and read-only global-memory
+//     `load_global_table_value` / `index_from_key_global` (`__ldg`).
+//   - Device shared-memory staging helpers `load_table_to_smem(smem, global)`
+//     and `index_from_key_smem(key, smem)` (guarded under CUDA compilation).
+//   - Unless `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS` is set, two grid-
+//     stride kernels: `PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME` (defaults to
+//     `index_kernel`, 4 items/thread hoisted MLP) and
+//     `PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME` (defaults to
+//     `index_smem_kernel`, 8 items/thread). Launching `index_smem_kernel`
+//     requires at least `required_smem_bytes` of dynamic shared memory (and
+//     opting into `cudaFuncAttributeMaxDynamicSharedMemorySize` /
+//     `CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES` when exceeding the
+//     device default per-block limit); under-allocated launches safely write
+//     `0xFFFFFFFFu` instead of performing out-of-bounds shared-memory writes.
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetCudaSource(

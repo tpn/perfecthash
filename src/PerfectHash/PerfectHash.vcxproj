@@ -166,6 +166,7 @@
     <ClInclude Include="PerfectHashPath.h" />
     <ClInclude Include="PerfectHashPrimes.h" />
     <ClInclude Include="ChmOnline01RawDogEmit.h" />
+    <ClInclude Include="PerfectHashCudaSourceEmit.h" />
     <ClInclude Include="PilotMphf.h" />
     <ClInclude Include="PerfectHashOnlineJitPrivate.h" />
     <ClInclude Include="PerfectHashPrivate.h" />

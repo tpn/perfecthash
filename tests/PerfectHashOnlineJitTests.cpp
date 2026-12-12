@@ -2086,3 +2086,183 @@ TEST(PerfectHashOnlineJitTests,
       &eff_width);
   EXPECT_LT(llvm16_hr, 0);
 }
+
+TEST(PerfectHashOnlineJitTests,
+     CudaSourceEmitsConstantTimeDownsizeSmemHelpersAndHoistedMlpKernels) {
+  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_ctx), 0);
+  auto ctx =
+      std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+          raw_ctx, &PhOnlineJitClose);
+
+  auto fetch_cuda_source = [](PH_ONLINE_JIT_TABLE *tbl,
+                              uint32_t flags) -> std::string {
+    char *raw_src = nullptr;
+    size_t src_size = 0;
+    if (PhOnlineJitGetCudaSourceEx(tbl, flags, &raw_src, &src_size) < 0 ||
+        raw_src == nullptr) {
+      return {};
+    }
+    std::string out(raw_src, src_size);
+    PhOnlineJitFreeCudaSource(raw_src);
+    return out;
+  };
+
+  // 1. 32-bit table: verify __ldg load_global_table_value, load_table_to_smem,
+  // index_from_key_smem, hoisted-MLP index_kernel, and index_smem_kernel.
+  {
+    std::vector<uint32_t> keys32;
+    for (uint32_t i = 1; i <= 128; ++i) {
+      keys32.push_back(i * 2654435761u);
+    }
+    PH_ONLINE_JIT_TABLE *raw_t32 = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable32Ex(ctx.get(),
+                                         PhOnlineJitHashMulshrolate4RX,
+                                         keys32.data(),
+                                         keys32.size(),
+                                         PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                                             PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                                         &raw_t32),
+              0);
+    auto t32 =
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+            raw_t32, &PhOnlineJitReleaseTable);
+
+    const std::string full_src = fetch_cuda_source(t32.get(), 0u);
+    ASSERT_FALSE(full_src.empty());
+    EXPECT_NE(full_src.find("PERFECTHASH_CUDA_HOST_DEVICE"), std::string::npos);
+    EXPECT_NE(full_src.find("PERFECTHASH_CUDA_TABLE_STORAGE"),
+              std::string::npos);
+    EXPECT_NE(full_src.find("static __device__ constexpr"), std::string::npos);
+    EXPECT_NE(full_src.find("PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME"),
+              std::string::npos);
+    EXPECT_NE(full_src.find("inline constexpr size_t table_data_bytes ="),
+              std::string::npos);
+    EXPECT_NE(full_src.find("inline constexpr size_t required_smem_bytes ="),
+              std::string::npos);
+    EXPECT_NE(full_src.find("load_global_table_value("), std::string::npos);
+    EXPECT_NE(full_src.find("__ldg(global_table + index)"), std::string::npos);
+    EXPECT_NE(full_src.find("index_from_key_global("), std::string::npos);
+    EXPECT_NE(full_src.find("static_cast<uint32_t>(table[slots.first])"),
+              std::string::npos);
+    EXPECT_NE(full_src.find("load_table_to_smem("), std::string::npos);
+    EXPECT_NE(full_src.find("index_from_key_smem("), std::string::npos);
+    EXPECT_NE(full_src.find("dynamic_smem_size_bytes()"), std::string::npos);
+    EXPECT_NE(full_src.find("local_slots[kItemsPerThread]"), std::string::npos);
+    EXPECT_EQ(full_src.find("extract_bits64"), std::string::npos);
+    EXPECT_EQ(full_src.find("fits_in_default_smem"), std::string::npos);
+    EXPECT_EQ(full_src.find("while (bitmap)"), std::string::npos);
+
+    const std::string omit_both = fetch_cuda_source(
+        t32.get(),
+        PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS |
+            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA);
+    ASSERT_FALSE(omit_both.empty());
+    EXPECT_NE(omit_both.find("has_embedded_table_data = false"),
+              std::string::npos);
+    const size_t cuda_guard_pos =
+        omit_both.rfind("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)");
+    ASSERT_NE(cuda_guard_pos, std::string::npos);
+    const std::string host_visible_prefix = omit_both.substr(0, cuda_guard_pos);
+    EXPECT_NE(host_visible_prefix.find("index_from_key("), std::string::npos);
+    EXPECT_EQ(host_visible_prefix.find("threadIdx"), std::string::npos);
+    EXPECT_EQ(host_visible_prefix.find("blockDim"), std::string::npos);
+    EXPECT_EQ(host_visible_prefix.find("__syncthreads"), std::string::npos);
+    // Every host-visible helper uses PERFECTHASH_CUDA_HOST_DEVICE rather than
+    // bare __host__/__device__, so plain C++17 (-fsyntax-only without CUDA
+    // headers) parses cleanly.
+    const size_t ns_pos = host_visible_prefix.find("namespace perfecthash");
+    ASSERT_NE(ns_pos, std::string::npos);
+    const std::string ns_host_body = host_visible_prefix.substr(ns_pos);
+    EXPECT_EQ(ns_host_body.find("__host__"), std::string::npos);
+    EXPECT_EQ(ns_host_body.find("__forceinline__"), std::string::npos);
+    EXPECT_NE(omit_both.find("load_table_to_smem("), std::string::npos);
+    EXPECT_NE(omit_both.find("index_from_key_smem("), std::string::npos);
+    EXPECT_EQ(omit_both.find("PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME("),
+              std::string::npos);
+    EXPECT_EQ(omit_both.find("PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME("),
+              std::string::npos);
+  }
+
+  // 2. Downsized 64-bit table with <= 8 bit-runs (2 separate runs: bits [12..15]
+  // and bits [40..47]): verify fused shift+mask bit-run expression in downsize_key.
+  {
+    std::vector<uint64_t> run2_keys;
+    for (uint64_t i = 1; i <= 96; ++i) {
+      const uint64_t lo_nib = (i & 0xFULL) << 12u;
+      const uint64_t hi_byte = ((i * 17ULL) & 0xFFULL) << 40u;
+      run2_keys.push_back((1ULL << 58u) | hi_byte | lo_nib);
+    }
+    PH_ONLINE_JIT_TABLE *raw_run2 = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                  ctx.get(),
+                  PhOnlineJitHashMulshrolate3RX,
+                  run2_keys.data(),
+                  run2_keys.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                  &raw_run2),
+              0);
+    auto run2 =
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+            raw_run2, &PhOnlineJitReleaseTable);
+
+    PH_ONLINE_JIT_TABLE_INFO info = {};
+    ASSERT_GE(PhOnlineJitGetTableInfo(run2.get(), &info), 0);
+    ASSERT_NE(info.DownsizeBitmap, 0ULL);
+
+    const std::string src = fetch_cuda_source(
+        run2.get(), PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA);
+    ASSERT_FALSE(src.empty());
+    EXPECT_NE(src.find("uint64_t result ="), std::string::npos);
+    EXPECT_EQ(src.find("while (bitmap)"), std::string::npos);
+  }
+
+  // 3. Downsized 64-bit table with > 8 non-adjacent 1-bit runs (12 alternating
+  // even bit positions 0, 4, 8, ..., 44 plus constant bit 60): verify 6-stage
+  // parallel-prefix compress emission in downsize_key with zero while-loops.
+  {
+    auto spread12 = [](uint32_t v) -> uint64_t {
+      uint64_t out = (1ULL << 60u);
+      for (unsigned b = 0; b < 12u; ++b) {
+        if ((v >> b) & 1u) {
+          out |= (1ULL << (b * 4u));
+        }
+      }
+      return out;
+    };
+    std::vector<uint64_t> scattered_keys;
+    for (uint32_t i = 1; i <= 256; ++i) {
+      scattered_keys.push_back(spread12((i * 73u) & 0xFFFu));
+    }
+    std::sort(scattered_keys.begin(), scattered_keys.end());
+    scattered_keys.erase(
+        std::unique(scattered_keys.begin(), scattered_keys.end()),
+        scattered_keys.end());
+    ASSERT_GE(scattered_keys.size(), 128u);
+
+    PH_ONLINE_JIT_TABLE *raw_scat = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                  ctx.get(),
+                  PhOnlineJitHashMulshrolate4RX,
+                  scattered_keys.data(),
+                  scattered_keys.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+                  &raw_scat),
+              0);
+    auto scat =
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
+            raw_scat, &PhOnlineJitReleaseTable);
+
+    PH_ONLINE_JIT_TABLE_INFO info = {};
+    ASSERT_GE(PhOnlineJitGetTableInfo(scat.get(), &info), 0);
+    ASSERT_NE(info.DownsizeBitmap, 0ULL);
+
+    const std::string src = fetch_cuda_source(
+        scat.get(), PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA);
+    ASSERT_FALSE(src.empty());
+    EXPECT_NE(src.find("uint64_t x = key & downsize_bitmap;"),
+              std::string::npos);
+    EXPECT_NE(src.find("x = (x ^ t) | (t >>"), std::string::npos);
+    EXPECT_EQ(src.find("while (bitmap)"), std::string::npos);
+  }
+}
