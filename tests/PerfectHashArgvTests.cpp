@@ -578,6 +578,16 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "--BestCoverageType=HighestGpuSectorScore",
            "--BestCoverageTargetValue=18446744073709551616"}));
 
+  // 32-bit count predicates must reject >32-bit targets.
+  EXPECT_EQ(
+      PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), tableOut.string(), "Chm01",
+           "MultiplyShiftR", "And", "1", "--FindBestGraph",
+           "--BestCoverageType=LowestNumberOfUsedGpuSectors",
+           "--BestCoverageTargetValue=4294967296"}));
+
   auto parseFirstCsv = [](const std::filesystem::path &dir) {
     std::filesystem::path csvPath;
     for (const auto &entry : std::filesystem::directory_iterator(dir)) {
@@ -632,12 +642,15 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       }
       return {};
     };
-    const double bestVal = std::stod(colVal("BestGraph1_Value"));
+    const std::string bestStr = colVal("BestGraph1_Value");
+    const double bestVal = std::stod(bestStr);
     const unsigned long long score = std::stoull(colVal("Score"));
     const double rank = std::stod(colVal("Rank"));
     EXPECT_GT(bestVal, 0.01);
     EXPECT_LT(bestVal, 1.0);
-    EXPECT_NE(std::string::npos, colVal("BestGraph1_Value").find('.'));
+    const auto dotPos = bestStr.find('.');
+    ASSERT_NE(std::string::npos, dotPos);
+    EXPECT_EQ(6u, bestStr.size() - dotPos - 1u);
     EXPECT_GT(score, 0ULL);
     EXPECT_GT(rank, 0.01);
     EXPECT_LT(rank, 1.0);
@@ -664,12 +677,15 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       }
       return {};
     };
-    const double bestVal = std::stod(colVal("BestGraph1_Value"));
+    const std::string bestStr = colVal("BestGraph1_Value");
+    const double bestVal = std::stod(bestStr);
     const unsigned long long score = std::stoull(colVal("Score"));
     const double rank = std::stod(colVal("Rank"));
     EXPECT_GT(bestVal, 0.01);
     EXPECT_LT(bestVal, 1.0);
-    EXPECT_NE(std::string::npos, colVal("BestGraph1_Value").find('.'));
+    const auto dotPos = bestStr.find('.');
+    ASSERT_NE(std::string::npos, dotPos);
+    EXPECT_EQ(6u, bestStr.size() - dotPos - 1u);
     EXPECT_GT(score, 0ULL);
     EXPECT_GT(rank, 0.01);
     EXPECT_LT(rank, 1.0);
@@ -687,14 +703,50 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "--SkipTestAfterCreate", "--FindBestGraph",
            "--BestCoverageType=HighestGpuSectorScore",
            "--BestCoverageTargetValue=4294967296",
-           "--FixedAttempts=3"}));
+           "--FixedAttempts=8"}));
   {
     const auto [headers, row] = parseFirstCsv(targetOut);
     ASSERT_EQ(headers.size(), row.size());
+    bool foundAttempts = false;
+    bool foundSuccessful = false;
     for (size_t i = 0; i < headers.size(); ++i) {
-      if (headers[i] == "NumberOfAttempts") {
-        EXPECT_EQ(3ULL, std::stoull(row[i]));
+      if (headers[i] == "Attempts") {
+        foundAttempts = true;
+        EXPECT_GE(std::stoull(row[i]), 8ULL);
+      } else if (headers[i] == "SuccessfulAttempts") {
+        foundSuccessful = true;
+        EXPECT_GE(std::stoull(row[i]), 2ULL);
       }
+    }
+    EXPECT_TRUE(foundAttempts);
+    EXPECT_TRUE(foundSuccessful);
+  }
+
+  // Ordinary (non-FindBestGraph) FixedAttempts CSV with native Assigned16
+  // must also read Score and Rank from Table->Coverage16 offsets.
+  const auto ordinaryOut = retryDirectory_ / "ordinary-out";
+  ASSERT_TRUE(std::filesystem::create_directory(ordinaryOut));
+  ASSERT_EQ(
+      S_OK,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), ordinaryOut.string(),
+           "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+           "--SkipTestAfterCreate", "--FixedAttempts=5"}));
+  {
+    const auto [headers, row] = parseFirstCsv(ordinaryOut);
+    ASSERT_EQ(headers.size(), row.size());
+    auto colVal = [&](const std::string &name) -> std::string {
+      for (size_t i = 0; i < headers.size(); ++i) {
+        if (headers[i] == name) {
+          return row[i];
+        }
+      }
+      return {};
+    };
+    if (std::stoull(colVal("SuccessfulAttempts")) > 0ULL) {
+      EXPECT_GT(std::stoull(colVal("Score")), 0ULL);
+      EXPECT_GT(std::stod(colVal("Rank")), 0.01);
     }
   }
 }

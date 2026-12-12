@@ -856,7 +856,7 @@ AppendDoubleToCharBuffer(
     //
 
     ASSERT(Buffer[Count] == 0);
-    *BufferPointer = Buffer + (Count - 1);
+    *BufferPointer = Buffer + Count;
 }
 
 #endif // !PH_WINDOWS

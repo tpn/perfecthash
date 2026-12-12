@@ -3833,10 +3833,12 @@ Return Value:
 
 #define EXPAND_AS_DETERMINE_IF_BEST_GRAPH(Name, Comparison, Comparator) \
     case BestCoverageType##Comparison##Name##Id:                        \
-        CoverageValue = (ULONGLONG)Coverage->Name;                      \
-        if (Coverage->Name Comparator PreviousBestCoverage->Name) { \
+        CoverageValue = (IsCoverageValueDouble                          \
+                             ? 0ULL                                     \
+                             : (ULONGLONG)Coverage->Name);              \
+        if (Coverage->Name Comparator PreviousBestCoverage->Name) {     \
             FOUND_BEST_GRAPH();                                         \
-        } else if (Coverage->Name == PreviousBestCoverage->Name) {  \
+        } else if (Coverage->Name == PreviousBestCoverage->Name) {      \
             FOUND_EQUAL_BEST_GRAPH();                                   \
         }                                                               \
         break;
@@ -3931,7 +3933,9 @@ End:
 
 #define EXPAND_AS_SAVE_BEST_GRAPH_VALUE(Name, Comparison, Comparator) \
         case BestCoverageType##Comparison##Name##Id:                      \
-            BestGraphInfo->Value = (ULONGLONG)Coverage->Name;             \
+            BestGraphInfo->Value = (IsCoverageValueDouble                 \
+                                        ? 0ULL                            \
+                                        : (ULONGLONG)Coverage->Name);     \
             BestGraphInfo->ValueAsDouble = (DOUBLE)Coverage->Name;        \
             break;
 
@@ -4014,12 +4018,16 @@ End:
 
     CurrentBestCoverage = &BestGraph->AssignedMemoryCoverage;
 
-#define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator) \
-    case BestCoverageType##Comparison##Name##Id:                    \
-        IsLowestComparator = (0 Comparator 1);                      \
-        CoverageValue = (ULONGLONG)Coverage->Name;                  \
-        CoverageValueAsDouble = (DOUBLE)Coverage->Name;             \
-        BestCoverageValue = (ULONGLONG)CurrentBestCoverage->Name;   \
+#define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator)       \
+    case BestCoverageType##Comparison##Name##Id:                          \
+        IsLowestComparator = (0 Comparator 1);                            \
+        CoverageValue = (IsCoverageValueDouble                            \
+                             ? 0ULL                                       \
+                             : (ULONGLONG)Coverage->Name);                \
+        CoverageValueAsDouble = (DOUBLE)Coverage->Name;                   \
+        BestCoverageValue = (IsCoverageValueDouble                        \
+                                 ? 0ULL                                   \
+                                 : (ULONGLONG)CurrentBestCoverage->Name); \
         break;
 
     switch (CoverageType) {
@@ -7242,7 +7250,9 @@ Return Value:
 
 #define EXPAND_AS_DETERMINE_IF_BEST_GRAPH(Name, Comparison, Comparator) \
     case BestCoverageType##Comparison##Name##Id:                        \
-        CoverageValue = (ULONGLONG)Coverage->Name;                      \
+        CoverageValue = (IsCoverageValueDouble                          \
+                             ? 0ULL                                     \
+                             : (ULONGLONG)Coverage->Name);              \
         if (Coverage->Name Comparator PreviousBestCoverage->Name) {     \
             FOUND_BEST_GRAPH();                                         \
         } else if (Coverage->Name == PreviousBestCoverage->Name) {      \
@@ -7339,7 +7349,9 @@ End:
 
 #define EXPAND_AS_SAVE_BEST_GRAPH_VALUE(Name, Comparison, Comparator) \
         case BestCoverageType##Comparison##Name##Id:                      \
-            BestGraphInfo->Value = (ULONGLONG)Coverage->Name;             \
+            BestGraphInfo->Value = (IsCoverageValueDouble                 \
+                                        ? 0ULL                            \
+                                        : (ULONGLONG)Coverage->Name);     \
             BestGraphInfo->ValueAsDouble = (DOUBLE)Coverage->Name;        \
             break;
 
@@ -7421,12 +7433,16 @@ End:
 
     CurrentBestCoverage = &BestGraph->Assigned16MemoryCoverage;
 
-#define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator) \
-    case BestCoverageType##Comparison##Name##Id:                    \
-        IsLowestComparator = (0 Comparator 1);                      \
-        CoverageValue = (ULONGLONG)Coverage->Name;                  \
-        CoverageValueAsDouble = (DOUBLE)Coverage->Name;             \
-        BestCoverageValue = (ULONGLONG)CurrentBestCoverage->Name;   \
+#define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator)       \
+    case BestCoverageType##Comparison##Name##Id:                          \
+        IsLowestComparator = (0 Comparator 1);                            \
+        CoverageValue = (IsCoverageValueDouble                            \
+                             ? 0ULL                                       \
+                             : (ULONGLONG)Coverage->Name);                \
+        CoverageValueAsDouble = (DOUBLE)Coverage->Name;                   \
+        BestCoverageValue = (IsCoverageValueDouble                        \
+                                 ? 0ULL                                   \
+                                 : (ULONGLONG)CurrentBestCoverage->Name); \
         break;
 
     switch (CoverageType) {

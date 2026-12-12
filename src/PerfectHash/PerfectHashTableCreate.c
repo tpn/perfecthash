@@ -887,10 +887,14 @@ Return Value:
                 if (DoesBestCoverageTypeUseDouble(CoverageType)) {
                     Context->State.BestCoverageTargetValueIsDouble = TRUE;
                     Context->BestCoverageTargetValue.AsDouble = Param->AsDouble;
-                } else {
+                } else if (DoesBestCoverageTypeUseULongLong(CoverageType)) {
                     Context->State.BestCoverageTargetValueIsDouble = FALSE;
                     Context->BestCoverageTargetValue.AsULongLong =
                         Param->AsULongLong;
+                } else {
+                    Context->State.BestCoverageTargetValueIsDouble = FALSE;
+                    Context->BestCoverageTargetValue.AsULongLong =
+                        (ULONGLONG)Param->AsULong;
                 }
 
                 break;

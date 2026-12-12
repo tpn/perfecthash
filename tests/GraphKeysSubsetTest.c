@@ -1198,6 +1198,108 @@ TestGraphRegistrationBoundsAndTargetFound(
 #endif
     DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
 
+    if (Result != PH_S_GRAPH_SOLVING_STOPPED ||
+        NextGraph != NULL ||
+        RegContext.State.BestCoverageTargetValueFound == FALSE) {
+        CloseEvent(NewBestEvent);
+#ifdef PH_WINDOWS
+        CloseThreadpoolWork(DummyWork);
+#endif
+        return 54;
+    }
+
+    //
+    // 4. Independent ceiling stop WITHOUT any user target, plus losing-graph
+    //    registration and negative-slope floating-point registration.
+    //
+
+    ResetEvent(NewBestEvent);
+    ZeroStruct(RegContext);
+    ZeroStruct(Winner32);
+    ZeroStruct(Spare32);
+    (VOID)InitializeCriticalSectionAndSpinCount(
+        &RegContext.BestGraphCriticalSection,
+        4000
+    );
+    RegContext.Table = &RegTable;
+    RegContext.Frequency.QuadPart = 1000000LL;
+    RegContext.FinishedWork = DummyWork;
+    RegContext.NewBestGraphFoundEvent = NewBestEvent;
+    RegContext.BestCoverageType = BestCoverageTypeLowestSlopeId;
+    RegContext.BestCoverageAttempts = 10;
+
+    Winner32.Context = &RegContext;
+    Spare32.Context = &RegContext;
+    Spare32.Flags.IsSpare = TRUE;
+    RegContext.SpareGraph = &Spare32;
+    Winner32.NumberOfKeys = 8;
+    Winner32.AssignedMemoryCoverage.Slope = -2.5;
+
+    NextGraph = NULL;
+    Result = GraphRegisterSolved(&Winner32, &NextGraph);
+    if (Result != PH_S_USE_NEW_GRAPH_FOR_SOLVING || NextGraph != &Spare32) {
+        DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
+        CloseEvent(NewBestEvent);
+#ifdef PH_WINDOWS
+        CloseThreadpoolWork(DummyWork);
+#endif
+        return 55;
+    }
+
+    //
+    // Register a losing second graph (-1.25 > -2.5 for LowestSlope).
+    //
+
+    Spare32.NumberOfKeys = 8;
+    Spare32.AssignedMemoryCoverage.Slope = -1.25;
+    NextGraph = NULL;
+    Result = GraphRegisterSolved(&Spare32, &NextGraph);
+    DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
+    if (Result != PH_S_CONTINUE_GRAPH_SOLVING) {
+        CloseEvent(NewBestEvent);
+#ifdef PH_WINDOWS
+        CloseThreadpoolWork(DummyWork);
+#endif
+        return 56;
+    }
+
+    //
+    // Pure ceiling stop with HasBestCoverageTargetValue == FALSE.
+    //
+
+    ResetEvent(NewBestEvent);
+    ZeroStruct(RegContext);
+    ZeroStruct(Winner16);
+    ZeroStruct(Spare16);
+    (VOID)InitializeCriticalSectionAndSpinCount(
+        &RegContext.BestGraphCriticalSection,
+        4000
+    );
+    RegContext.Table = &RegTable;
+    RegContext.Frequency.QuadPart = 1000000LL;
+    RegContext.FinishedWork = DummyWork;
+    RegContext.NewBestGraphFoundEvent = NewBestEvent;
+    RegContext.BestCoverageType =
+        BestCoverageTypeHighestNumberOfEmptyGpuSectorsId;
+    RegContext.BestCoverageAttempts = 10;
+
+    Winner16.Context = &RegContext;
+    Winner16.Flags.UsingAssigned16 = TRUE;
+    Spare16.Context = &RegContext;
+    Spare16.Flags.UsingAssigned16 = TRUE;
+    Spare16.Flags.IsSpare = TRUE;
+    RegContext.SpareGraph = &Spare16;
+    Winner16.NumberOfKeys = 4;
+    Winner16.Assigned16MemoryCoverage.TotalNumberOfGpuSectors = 4;
+    Winner16.Assigned16MemoryCoverage.NumberOfEmptyGpuSectors = 3;
+
+    NextGraph = NULL;
+    Result = GraphRegisterSolved16(&Winner16, &NextGraph);
+#ifdef PH_WINDOWS
+    WaitForThreadpoolWorkCallbacks(DummyWork, FALSE);
+#endif
+    DeleteCriticalSection(&RegContext.BestGraphCriticalSection);
+
     CloseEvent(NewBestEvent);
 #ifdef PH_WINDOWS
     CloseThreadpoolWork(DummyWork);
@@ -1205,8 +1307,8 @@ TestGraphRegistrationBoundsAndTargetFound(
 
     if (Result != PH_S_GRAPH_SOLVING_STOPPED ||
         NextGraph != NULL ||
-        RegContext.State.BestCoverageTargetValueFound == FALSE) {
-        return 54;
+        RegContext.State.BestCoverageTargetValueFound != FALSE) {
+        return 57;
     }
 
     return 0;

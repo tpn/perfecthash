@@ -1693,7 +1693,7 @@ Return Value:
         if (DoesBestCoverageTypeUseDouble(CoverageType)) {
             ADD_PARAM_IF_EQUAL_AND_VALUE_IS_DOUBLE(BestCoverageTargetValue,
                                                    BEST_COVERAGE_TARGET_VALUE);
-        } else {
+        } else if (DoesBestCoverageTypeUseULongLong(CoverageType)) {
             if (!TryParseULongLongFromUnicodeString(ValueString,
                                                     &TargetULongLong)) {
                 Result = PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE;
@@ -1701,6 +1701,16 @@ Return Value:
             }
             SET_PARAM_ID(BestCoverageTargetValue);
             LocalParam.AsULongLong = TargetULongLong;
+            goto AddParam;
+        } else {
+            if (!TryParseULongLongFromUnicodeString(ValueString,
+                                                    &TargetULongLong) ||
+                TargetULongLong > (ULONGLONG)0xFFFFFFFFUL) {
+                Result = PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE;
+                goto Error;
+            }
+            SET_PARAM_ID(BestCoverageTargetValue);
+            LocalParam.AsULong = (ULONG)TargetULongLong;
             goto AddParam;
         }
     }

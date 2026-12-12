@@ -4354,6 +4354,20 @@ DoesBestCoverageTypeUseDouble(
     );
 }
 
+FORCEINLINE
+BOOLEAN
+DoesBestCoverageTypeUseULongLong(
+    _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
+    )
+{
+    return (
+        Type == BestCoverageTypeLowestScoreId          ||
+        Type == BestCoverageTypeHighestScoreId         ||
+        Type == BestCoverageTypeLowestGpuSectorScoreId ||
+        Type == BestCoverageTypeHighestGpuSectorScoreId
+    );
+}
+
 typedef struct _PERFECT_HASH_TABLE_CREATE_PARAMETER {
     PERFECT_HASH_TABLE_CREATE_PARAMETER_ID Id;
     ULONG Padding;
