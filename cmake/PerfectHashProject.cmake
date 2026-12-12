@@ -83,6 +83,11 @@ if(PERFECTHASH_ENABLE_PGO_GENERATE OR PERFECTHASH_ENABLE_PGO_USE)
         set(_ph_pgo_toolchain "msvc")
     elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         set(_ph_pgo_toolchain "gcc")
+        include(CheckCCompilerFlag)
+        check_c_compiler_flag(
+            "-fprofile-prefix-path=/tmp"
+            PERFECTHASH_GCC_HAS_PROFILE_PREFIX_PATH
+        )
     elseif(CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
            AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
            AND NOT MSVC)

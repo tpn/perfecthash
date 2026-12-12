@@ -28,6 +28,37 @@ if(PERFECTHASH_PGO_TOOLCHAIN STREQUAL "msvc"
     )
 endif()
 
+function(perfecthash_attach_clang_pgo_object_depends target profdata_path)
+    if(NOT TARGET "${target}")
+        return()
+    endif()
+    get_target_property(_ph_target_source_dir "${target}" SOURCE_DIR)
+    get_target_property(_ph_target_sources "${target}" SOURCES)
+    if(NOT _ph_target_sources)
+        return()
+    endif()
+    foreach(_ph_src IN LISTS _ph_target_sources)
+        set(_ph_src_clean "${_ph_src}")
+        if(_ph_src_clean MATCHES "^\\$<[^:>]+:([^>$]+)>$")
+            set(_ph_src_clean "${CMAKE_MATCH_1}")
+        elseif(_ph_src_clean MATCHES "\\$<")
+            continue()
+        endif()
+        if(IS_ABSOLUTE "${_ph_src_clean}")
+            set(_ph_src_abs "${_ph_src_clean}")
+        else()
+            set(_ph_src_abs "${_ph_target_source_dir}/${_ph_src_clean}")
+        endif()
+        if(EXISTS "${_ph_src_abs}")
+            set_property(
+                SOURCE "${_ph_src_abs}"
+                TARGET_DIRECTORY "${target}"
+                APPEND PROPERTY OBJECT_DEPENDS "${profdata_path}"
+            )
+        endif()
+    endforeach()
+endfunction()
+
 function(perfecthash_apply_pgo_settings target)
     if(NOT PERFECTHASH_ENABLE_PGO_GENERATE AND NOT PERFECTHASH_ENABLE_PGO_USE)
         return()
@@ -113,7 +144,7 @@ function(perfecthash_apply_pgo_settings target)
     elseif(PERFECTHASH_PGO_TOOLCHAIN STREQUAL "gcc")
         file(TO_CMAKE_PATH "${CMAKE_BINARY_DIR}" _ph_gcc_build_root)
         set(_ph_gcc_prefix_opt "")
-        if(CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL "8.0")
+        if(PERFECTHASH_GCC_HAS_PROFILE_PREFIX_PATH)
             set(_ph_gcc_prefix_opt ";-fprofile-prefix-path=${_ph_gcc_build_root}")
         endif()
         if(PERFECTHASH_ENABLE_PGO_GENERATE)
@@ -191,24 +222,13 @@ function(perfecthash_apply_pgo_settings target)
                     )
                 endif()
                 get_target_property(_ph_target_source_dir ${target} SOURCE_DIR)
-                get_target_property(_ph_target_sources ${target} SOURCES)
-                if(_ph_target_sources)
-                    foreach(_ph_src IN LISTS _ph_target_sources)
-                        if(_ph_src MATCHES "^\\$<")
-                            continue()
-                        endif()
-                        if(IS_ABSOLUTE "${_ph_src}")
-                            set(_ph_src_abs "${_ph_src}")
-                        else()
-                            set(_ph_src_abs "${_ph_target_source_dir}/${_ph_src}")
-                        endif()
-                        set_property(
-                            SOURCE "${_ph_src_abs}"
-                            TARGET_DIRECTORY ${target}
-                            APPEND PROPERTY OBJECT_DEPENDS "${_ph_profdata}"
-                        )
-                    endforeach()
-                endif()
+                cmake_language(
+                    DEFER
+                    DIRECTORY "${_ph_target_source_dir}"
+                    CALL perfecthash_attach_clang_pgo_object_depends
+                    "${target}"
+                    "${_ph_profdata}"
+                )
             else()
                 message(
                     WARNING
