@@ -1,6 +1,6 @@
 # cpp-console-online-cuda-nvrtc
 
-Minimal C++ example and benchmark driver that:
+Standalone C++17 integration example and GPU runtime lookup benchmark driver that:
 
 1. builds a perfect hash table on CPU via `PerfectHashOnlineJit` (classic `Chm01`,
    `--bipartite`, `--fastrange`, or 8-bit sharded `--compact-pilot` `PilotMphf`),
@@ -90,21 +90,36 @@ cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 - `direct`: Warp-striped coalesced key loads (`tile_base + item * blockDim.x + threadIdx.x`)
   and hoisted multi-item MLP before table gathers (`slot_pair_from_key` for `Chm01`,
   `pilot_bucket_from_key` + `pilot_finalize_slot*` for `PilotMphf`).
-- `smem`: Persistent-wave CTA dynamic `__shared__` table residency using
-  `generated::load_table_to_smem` + `generated::index_from_key_smem` up to the
+- `smem`: Persistent-wave CTA dynamic `__shared__` table residency up to the
   device opt-in shared-memory limit (`CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`).
+  With `--table-load-mode readonly`, stages via `generated::load_table_to_smem`
+  (`__ldg`); with `generic`, stages via generic global pointer loads.
 - `twophase-smem` & `twophase-smem-coalesced`: Two-phase CTA-partitioned `smem`
   streaming for `Chm01` tables larger than single-CTA shared memory. Phase 1 bins
   half-lookups by power-of-two table partition (`slot >> PART_SHIFT`); Phase 2
-  loads each partition once into CTA `__shared__` memory and services its bin
-  entirely on-chip (`twophase-smem` accumulates back into input order;
-  `twophase-smem-coalesced` emits coalesced partition-ordered resolved values
-  for order-insensitive join/aggregation consumers).
-- `--l2-persist <off|auto|on>`: Configures a `CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW`
-  pinning the device table buffer in L2 (`CU_ACCESS_PROPERTY_PERSISTING`). In
-  `auto` mode, persistence activates only when
-  `table_data_bytes <= min(persistingL2CacheMaxSize, 0.75 * l2CacheSize)` so
-  oversized tables never thrash smaller unified-cache GPUs.
+  assigns CTA slices per partition, stages the partition into each CTA's
+  `__shared__` memory, and resolves its bin slice on-chip (`twophase-smem`
+  accumulates and masks full MPHF indices back into input order;
+  `twophase-smem-coalesced` benchmarks Phase 1 binning + Phase 2 coalesced
+  half-value partition gather without final per-probe pair reduction).
+- `split`: Two-kernel `Chm01` pipeline separating slot-pair hash computation
+  (`compute_slots_kernel`) from `Assigned[]` table gathering (`gather_kernel`).
+- `warpcache`: Warp-cooperative `Chm01` lookup deduplicating intra-warp
+  `Assigned[]` slot requests via `__match_any_sync` + `__shfl_sync` (requires SM 7.0+).
+- `blocksort`: CTA shared-memory bitonic-sort `Chm01` lookup deduplicating
+  intra-block `Assigned[]` slot requests before table loads (`threads * items_per_thread * 2`
+  must be a power of two).
+- **Mode compatibility**:
+  - `--compact-pilot` supports `direct` and `smem` (and `--cpu-backend auto` for host baselines).
+  - External `--probe-keys-file` device membership filtering (`0xFFFFFFFF` for
+    non-members) is supported in `direct`, `smem`, and `twophase-smem`.
+- `--l2-persist <off|auto|on>`: Configures `cudaLimitPersistingL2CacheSize` and
+  `CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW` (`CU_ACCESS_PROPERTY_PERSISTING`) on
+  detached global table buffers (incompatible with `--embed-table-data`; `on`
+  fails explicitly if detached persisting L2 is unavailable, while `auto`
+  activates only when `table_data_bytes <= min(persist_max, window_max, 0.75 * l2_bytes)`).
+- `--l2-flush-mb <N>`: Streams a device-to-device `N` MiB copy before each timed
+  iteration to evict non-persisting L2 lines and measure cold/multi-tenant L2 behavior.
 - `--stream-io`: Uses cache-streaming global PTX loads/stores (`ld.global.cs` /
   `st.global.cs`) for probe keys and output indices so large streaming batches do
   not evict L2-resident hash tables.

@@ -168,3 +168,9 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
   at the semicolons.
 - Validation status: Linux x86_64 and Windows ARM64 verified locally. Windows
   x64 and macOS are covered only by hosted CI and were not run locally.
+
+## CUDA NVRTC Runtime Lookup Driver (`cpp-console-online-cuda-nvrtc`, 2026-12-12)
+- `PhOnlineJitCreateTable64Ex` produces tables with `OriginalKeySizeInBytes == 8` (downsized to 32-bit for `Chm01`, or full 64-bit for `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`). Host CPU baselines therefore dispatch through `PhOnlineJitIndex64Batch` (`Chm01` compiled `rawdog-jit` / `llvm-jit`) and `PhOnlineJitIndex64BatchPrefetch` (`PilotMphf`), applying `ordered_build_keys` membership filtering when `--probe-keys-file` is active.
+- Synthetic `Chm01` 64-bit keys (`--synthetic-keys <N>`) use a 4-round Feistel permutation within the exact minimal bit budget `ceil(log2(N + 1))` split across two non-adjacent bit-runs (`<< 4` and `<< 36`), exercising device 64-to-32 bit-run downsizing while avoiding exhaustive `C(32, k)` subset-mask searches at multi-million-key scale.
+- `--l2-persist auto` enables `CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW` only on detached global tables when `table_data_bytes <= min(persist_max, window_max, 0.75 * l2_bytes)`, preventing cache thrashing on unified-L2 devices when tables exceed safe set-aside capacity; `--l2-persist on` fails explicitly if persistence cannot be activated, and rolls back `cudaLimitPersistingL2CacheSize` if stream attribute configuration fails.
+- Validation status: Verified end-to-end on Linux x86_64 (`nv1` RTX 5080), Windows 11 x64 (`viper` RTX 5090, MSVC 19.52 + CUDA 13.5), Linux ARM64 (`fuse` and `spark` GB10), and WSL2 ARM64 (`bolt-wsl2` GB300 + RTX PRO 6000).

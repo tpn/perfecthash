@@ -228,6 +228,8 @@ struct options {
   std::uint64_t max_keys = 0;
   std::uint64_t max_probe_keys = 0;
   std::size_t l2_flush_mb = 0;
+  bool has_synthetic_keys = false;
+  bool has_probe_count = false;
   bool compact_pilot = false;
   bool fastrange = false;
   bool bipartite = false;
@@ -489,8 +491,8 @@ std::vector<std::uint64_t> make_synthetic_keys(std::uint64_t count, bool full_wi
   if (count == 0) {
     throw std::runtime_error("synthetic-keys must be > 0");
   }
-  if (!full_width_64 && count >= (1ULL << 32)) {
-    throw std::runtime_error("CHM01 synthetic 64-bit keys must downsize to 32 bits (N < 2^32)");
+  if (count > 0x7FFFFFFFULL) {
+    throw std::runtime_error("synthetic-keys exceeds PerfectHash maximum key count (2^31 - 1)");
   }
 
   std::vector<std::uint64_t> keys(static_cast<std::size_t>(count));
@@ -500,7 +502,7 @@ std::vector<std::uint64_t> make_synthetic_keys(std::uint64_t count, bool full_wi
     }
   } else {
     unsigned active_bits = 2u;
-    while ((1ULL << active_bits) <= (count + 1ULL) && active_bits < 32u) {
+    while ((1ULL << active_bits) <= count && active_bits < 32u) {
       ++active_bits;
     }
     const unsigned lo_bits = active_bits / 2u;
@@ -653,17 +655,6 @@ std::uint32_t downsize_key64(std::uint64_t key, PH_ONLINE_JIT_TABLE_INFO const& 
     return static_cast<std::uint32_t>(extract_bits64(key, info.DownsizeBitmap) & key_mask);
   }
   return static_cast<std::uint32_t>(key & key_mask);
-}
-
-std::vector<std::uint32_t> make_downsized_keys32(std::vector<std::uint64_t> const& keys,
-                                                 PH_ONLINE_JIT_TABLE_INFO const& info)
-{
-  std::vector<std::uint32_t> downsized;
-  downsized.reserve(keys.size());
-  for (auto key : keys) {
-    downsized.push_back(downsize_key64(key, info));
-  }
-  return downsized;
 }
 
 std::uint32_t rotr32_host(std::uint32_t value, std::uint32_t shift)
@@ -823,48 +814,56 @@ tile_reuse_stats analyze_slot_reuse_for_tile(std::vector<std::uint64_t> const& k
                                              PH_ONLINE_JIT_TABLE_INFO const& info,
                                              bool fastrange,
                                              bool bipartite,
-                                             std::size_t threads_per_tile,
+                                             std::size_t block_threads,
+                                             std::size_t group_threads,
                                              std::size_t items_per_thread)
 {
   tile_reuse_stats stats;
-  if (keys.empty() || threads_per_tile == 0 || items_per_thread == 0) {
+  if (keys.empty() || block_threads == 0 || group_threads == 0 || items_per_thread == 0) {
     return stats;
   }
 
-  auto const keys_per_tile = threads_per_tile * items_per_thread;
+  auto const keys_per_block_tile = block_threads * items_per_thread;
   std::vector<std::uint32_t> requests;
-  requests.reserve(keys_per_tile * 2u);
+  requests.reserve(group_threads * items_per_thread * 2u);
 
-  std::size_t total_tiles = 0;
+  std::size_t total_groups = 0;
   std::size_t total_requests = 0;
   std::size_t total_unique = 0;
 
-  for (std::size_t base = 0; base < keys.size(); base += keys_per_tile) {
-    requests.clear();
-    auto const limit = std::min(base + keys_per_tile, keys.size());
-    // Match warp-striped coalesced tile ordering (`base + item * threads_per_tile + lane`).
-    for (std::size_t lane = 0; lane < threads_per_tile; ++lane) {
-      for (std::size_t item = 0; item < items_per_thread; ++item) {
-        const std::size_t idx = base + item * threads_per_tile + lane;
-        if (idx < limit) {
-          auto const slots =
-            slot_pair_from_key_host(keys[idx], hash_function, info, fastrange, bipartite);
-          requests.push_back(slots.first);
-          requests.push_back(slots.second);
+  for (std::size_t base = 0; base < keys.size(); base += keys_per_block_tile) {
+    auto const limit = std::min(base + keys_per_block_tile, keys.size());
+    // Match warp-striped coalesced block tile ordering (`base + item * block_threads + tid`),
+    // grouping threads into sub-tiles of `group_threads` (32 for warps, `block_threads` for CTA).
+    for (std::size_t group_start = 0; group_start < block_threads; group_start += group_threads) {
+      requests.clear();
+      auto const group_end = std::min(group_start + group_threads, block_threads);
+      for (std::size_t tid = group_start; tid < group_end; ++tid) {
+        for (std::size_t item = 0; item < items_per_thread; ++item) {
+          const std::size_t idx = base + item * block_threads + tid;
+          if (idx < limit) {
+            auto const slots =
+              slot_pair_from_key_host(keys[idx], hash_function, info, fastrange, bipartite);
+            requests.push_back(slots.first);
+            requests.push_back(slots.second);
+          }
         }
       }
+      if (requests.empty()) {
+        continue;
+      }
+      std::sort(requests.begin(), requests.end());
+      auto const unique_end = std::unique(requests.begin(), requests.end());
+      auto const unique_count = static_cast<std::size_t>(unique_end - requests.begin());
+      total_groups += 1;
+      total_requests += requests.size();
+      total_unique += unique_count;
     }
-    std::sort(requests.begin(), requests.end());
-    auto const unique_end = std::unique(requests.begin(), requests.end());
-    auto const unique_count = static_cast<std::size_t>(unique_end - requests.begin());
-    total_tiles += 1;
-    total_requests += requests.size();
-    total_unique += unique_count;
   }
 
-  if (total_tiles != 0) {
+  if (total_groups != 0) {
     stats.unique_requests_avg = static_cast<double>(total_unique) /
-                                static_cast<double>(total_tiles);
+                                static_cast<double>(total_groups);
   }
   if (total_requests != 0) {
     stats.duplicate_ratio = 1.0 -
@@ -1142,7 +1141,9 @@ __device__ __forceinline__ uint32_t direct_probe_scalar(
   const uint32_t idx = static_cast<uint32_t>((value_low + value_high) & generated::index_mask);
   return finalize_member_index(idx, key, ordered_build_keys, build_key_count);
 }
-
+)";
+    if (mode == lookup_mode::warpcache) {
+      source << R"(
 __device__ __forceinline__ uint32_t warp_cached_load(
   const generated::table_data_type* table_data,
   uint32_t slot)
@@ -1188,7 +1189,9 @@ __device__ __forceinline__ void warp_cached_probe_tile(
     output[item] = static_cast<uint32_t>((value_low + value_high) & generated::index_mask);
   }
 }
-
+)";
+    }
+    source << R"(
 template <int ITEMS_PER_THREAD>
 __device__ __forceinline__ void compute_slot_tile(
   const generated::original_key_type (&input)[ITEMS_PER_THREAD],
@@ -1388,8 +1391,17 @@ extern "C" __global__ void smem_probe_kernel(
   extern __shared__ uint64_t ph_smem_u64[];
   generated::table_data_type* smem_table =
     reinterpret_cast<generated::table_data_type*>(ph_smem_u64);
-  generated::load_table_to_smem(smem_table, )" << emit_table_ptr_expr << R"();
-
+)";
+    if (table_load == table_load_mode::readonly) {
+      source << "  generated::load_table_to_smem(smem_table, " << emit_table_ptr_expr << ");\n";
+    } else {
+      source << R"(  for (size_t i = flat_tid; i < generated::number_of_table_elements; i += block_threads) {
+    smem_table[i] = ()" << emit_table_ptr_expr << R"()[i];
+  }
+  __syncthreads();
+)";
+    }
+    source << R"(
   while (tile_idx < total_tiles) {
     const size_t tile_base = tile_idx * tile_items;
     if (tile_idx < full_tiles) {
@@ -1553,16 +1565,18 @@ extern "C" __global__ void twophase_probe_smem_kernel(
   const uint32_t sub_id = blockIdx.x % CTAS_PER_PART;
   if (part_id >= NUM_PARTS) { return; }
 
-  const uint32_t part_begin = part_offsets[part_id];
-  const uint32_t part_end = part_offsets[part_id + 1u];
+  const size_t part_begin = static_cast<size_t>(part_offsets[part_id]);
+  const size_t part_end = static_cast<size_t>(part_offsets[part_id + 1u]);
   if (part_begin >= part_end) { return; }
 
-  const uint32_t total_part_reqs = part_end - part_begin;
-  const uint32_t slice_size = (total_part_reqs + CTAS_PER_PART - 1u) / CTAS_PER_PART;
-  const uint32_t slice_begin = part_begin + sub_id * slice_size;
+  const size_t total_part_reqs = part_end - part_begin;
+  const size_t slice_size =
+    (total_part_reqs + static_cast<size_t>(CTAS_PER_PART) - 1u) /
+    static_cast<size_t>(CTAS_PER_PART);
+  const size_t slice_begin = part_begin + static_cast<size_t>(sub_id) * slice_size;
   if (slice_begin >= part_end) { return; }
-  const uint32_t slice_end =
-    (slice_begin + slice_size < part_end) ? (slice_begin + slice_size) : part_end;
+  const size_t slice_end =
+    (part_end - slice_begin > slice_size) ? (slice_begin + slice_size) : part_end;
 
   extern __shared__ uint64_t ph_part_smem_u64[];
   generated::table_data_type* smem_part =
@@ -1582,7 +1596,9 @@ extern "C" __global__ void twophase_probe_smem_kernel(
   }
   __syncthreads();
 
-  for (uint32_t r = slice_begin + threadIdx.x; r < slice_end; r += blockDim.x) {
+  for (size_t r = slice_begin + static_cast<size_t>(threadIdx.x);
+       r < slice_end;
+       r += static_cast<size_t>(blockDim.x)) {
     const uint32_t local_slot = binned_local_slot[r];
     const uint32_t val = static_cast<uint32_t>(smem_part[local_slot]);
 )";
@@ -1616,19 +1632,21 @@ extern "C" __global__ void twophase_finalize_kernel(
        idx < count;
        idx += stride) {
     if (out_invalid_flags != nullptr && out_invalid_flags[idx] != 0u) {
-      out[idx] = 0xFFFFFFFFu;
+      perfecthash::consumer::store_probe_index(out + idx, 0xFFFFFFFFu);
       continue;
     }
     const uint32_t candidate = static_cast<uint32_t>(out[idx] & generated::index_mask);
 )";
     if (validate_membership) {
-      source << R"(    const auto key = keys[idx];
-    out[idx] = perfecthash::consumer::finalize_member_index(
-      candidate, key, ordered_build_keys, build_key_count);
+      source << R"(    const auto key = perfecthash::consumer::load_probe_key(keys + idx);
+    perfecthash::consumer::store_probe_index(
+      out + idx,
+      perfecthash::consumer::finalize_member_index(
+        candidate, key, ordered_build_keys, build_key_count));
 )";
     } else {
       source << R"(    (void)keys;
-    out[idx] = candidate;
+    perfecthash::consumer::store_probe_index(out + idx, candidate);
 )";
     }
     source << R"(  }
@@ -1644,33 +1662,42 @@ extern "C" __global__ void compute_slots_kernel(
 {
   namespace generated = perfecthash::generated::online_jit_table;
   constexpr int ITEMS = )" << items_per_thread << R"(;
+  if (count == 0) { return; }
   const size_t block_threads = static_cast<size_t>(blockDim.x);
   const size_t flat_tid = static_cast<size_t>(threadIdx.x);
-  const size_t tile_base = static_cast<size_t>(blockIdx.x) * block_threads * ITEMS;
+  const size_t tile_items = block_threads * static_cast<size_t>(ITEMS);
+  const size_t grid_blocks = static_cast<size_t>(gridDim.x);
+  const size_t total_tiles = 1u + ((count - 1u) / tile_items);
 
-  generated::original_key_type local_keys[ITEMS] = {};
-  bool local_valid[ITEMS] = {};
-  uint32_t local_slot1[ITEMS] = {};
-  uint32_t local_slot2[ITEMS] = {};
-
-#pragma unroll
-  for (int item = 0; item < ITEMS; ++item) {
-    const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
-    if (idx < count) {
-      local_keys[item] = perfecthash::consumer::load_probe_key(keys + idx);
-      local_valid[item] = true;
-    }
-  }
-
-  perfecthash::consumer::compute_slot_tile<ITEMS>(local_keys, local_valid, local_slot1, local_slot2);
+  for (size_t tile_idx = static_cast<size_t>(blockIdx.x);
+       tile_idx < total_tiles; ) {
+    const size_t tile_base = tile_idx * tile_items;
+    generated::original_key_type local_keys[ITEMS] = {};
+    bool local_valid[ITEMS] = {};
+    uint32_t local_slot1[ITEMS] = {};
+    uint32_t local_slot2[ITEMS] = {};
 
 #pragma unroll
-  for (int item = 0; item < ITEMS; ++item) {
-    const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
-    if (idx < count) {
-      slot1_out[idx] = local_slot1[item];
-      slot2_out[idx] = local_slot2[item];
+    for (int item = 0; item < ITEMS; ++item) {
+      const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
+      if (idx < count) {
+        local_keys[item] = perfecthash::consumer::load_probe_key(keys + idx);
+        local_valid[item] = true;
+      }
     }
+
+    perfecthash::consumer::compute_slot_tile<ITEMS>(local_keys, local_valid, local_slot1, local_slot2);
+
+#pragma unroll
+    for (int item = 0; item < ITEMS; ++item) {
+      const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
+      if (idx < count) {
+        slot1_out[idx] = local_slot1[item];
+        slot2_out[idx] = local_slot2[item];
+      }
+    }
+    if (total_tiles - tile_idx <= grid_blocks) { break; }
+    tile_idx += grid_blocks;
   }
 }
 
@@ -1687,34 +1714,43 @@ extern "C" __global__ void gather_kernel(
 {
   namespace generated = perfecthash::generated::online_jit_table;
   constexpr int ITEMS = )" << items_per_thread << R"(;
+  if (count == 0) { return; }
   const size_t block_threads = static_cast<size_t>(blockDim.x);
   const size_t flat_tid = static_cast<size_t>(threadIdx.x);
-  const size_t tile_base = static_cast<size_t>(blockIdx.x) * block_threads * ITEMS;
+  const size_t tile_items = block_threads * static_cast<size_t>(ITEMS);
+  const size_t grid_blocks = static_cast<size_t>(gridDim.x);
+  const size_t total_tiles = 1u + ((count - 1u) / tile_items);
 
-  uint32_t local_slot1[ITEMS] = {};
-  uint32_t local_slot2[ITEMS] = {};
-  bool local_valid[ITEMS] = {};
-  uint32_t local_out[ITEMS] = {};
-
-#pragma unroll
-  for (int item = 0; item < ITEMS; ++item) {
-    const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
-    if (idx < count) {
-      local_slot1[item] = slot1_in[idx];
-      local_slot2[item] = slot2_in[idx];
-      local_valid[item] = true;
-    }
-  }
-
-  perfecthash::consumer::gather_tile<ITEMS>(
-    local_slot1, local_slot2, local_valid, )" << emit_table_ptr_expr << R"(, local_out);
+  for (size_t tile_idx = static_cast<size_t>(blockIdx.x);
+       tile_idx < total_tiles; ) {
+    const size_t tile_base = tile_idx * tile_items;
+    uint32_t local_slot1[ITEMS] = {};
+    uint32_t local_slot2[ITEMS] = {};
+    bool local_valid[ITEMS] = {};
+    uint32_t local_out[ITEMS] = {};
 
 #pragma unroll
-  for (int item = 0; item < ITEMS; ++item) {
-    const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
-    if (idx < count) {
-      perfecthash::consumer::store_probe_index(out + idx, local_out[item]);
+    for (int item = 0; item < ITEMS; ++item) {
+      const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
+      if (idx < count) {
+        local_slot1[item] = slot1_in[idx];
+        local_slot2[item] = slot2_in[idx];
+        local_valid[item] = true;
+      }
     }
+
+    perfecthash::consumer::gather_tile<ITEMS>(
+      local_slot1, local_slot2, local_valid, )" << emit_table_ptr_expr << R"(, local_out);
+
+#pragma unroll
+    for (int item = 0; item < ITEMS; ++item) {
+      const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
+      if (idx < count) {
+        perfecthash::consumer::store_probe_index(out + idx, local_out[item]);
+      }
+    }
+    if (total_tiles - tile_idx <= grid_blocks) { break; }
+    tile_idx += grid_blocks;
   }
 }
 )";
@@ -1732,32 +1768,41 @@ extern "C" __global__ void warpcache_probe_kernel(
 {
   namespace generated = perfecthash::generated::online_jit_table;
   constexpr int ITEMS = )" << items_per_thread << R"(;
+  if (count == 0) { return; }
   const size_t block_threads = static_cast<size_t>(blockDim.x);
   const size_t flat_tid = static_cast<size_t>(threadIdx.x);
-  const size_t tile_base = static_cast<size_t>(blockIdx.x) * block_threads * ITEMS;
+  const size_t tile_items = block_threads * static_cast<size_t>(ITEMS);
+  const size_t grid_blocks = static_cast<size_t>(gridDim.x);
+  const size_t total_tiles = 1u + ((count - 1u) / tile_items);
 
-  generated::original_key_type local_keys[ITEMS] = {};
-  bool local_valid[ITEMS] = {};
-  uint32_t local_out[ITEMS] = {};
-
-#pragma unroll
-  for (int item = 0; item < ITEMS; ++item) {
-    const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
-    if (idx < count) {
-      local_keys[item] = perfecthash::consumer::load_probe_key(keys + idx);
-      local_valid[item] = true;
-    }
-  }
-
-  perfecthash::consumer::warp_cached_probe_tile<ITEMS>(
-    local_keys, local_valid, )" << emit_table_ptr_expr << R"(, local_out);
+  for (size_t tile_idx = static_cast<size_t>(blockIdx.x);
+       tile_idx < total_tiles; ) {
+    const size_t tile_base = tile_idx * tile_items;
+    generated::original_key_type local_keys[ITEMS] = {};
+    bool local_valid[ITEMS] = {};
+    uint32_t local_out[ITEMS] = {};
 
 #pragma unroll
-  for (int item = 0; item < ITEMS; ++item) {
-    const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
-    if (idx < count) {
-      perfecthash::consumer::store_probe_index(out + idx, local_out[item]);
+    for (int item = 0; item < ITEMS; ++item) {
+      const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
+      if (idx < count) {
+        local_keys[item] = perfecthash::consumer::load_probe_key(keys + idx);
+        local_valid[item] = true;
+      }
     }
+
+    perfecthash::consumer::warp_cached_probe_tile<ITEMS>(
+      local_keys, local_valid, )" << emit_table_ptr_expr << R"(, local_out);
+
+#pragma unroll
+    for (int item = 0; item < ITEMS; ++item) {
+      const size_t idx = tile_base + static_cast<size_t>(item) * block_threads + flat_tid;
+      if (idx < count) {
+        perfecthash::consumer::store_probe_index(out + idx, local_out[item]);
+      }
+    }
+    if (total_tiles - tile_idx <= grid_blocks) { break; }
+    tile_idx += grid_blocks;
   }
 }
 )";
@@ -1779,6 +1824,7 @@ extern "C" __global__ void blocksort_probe_kernel(
   constexpr int TOTAL_ITEMS = THREADS * ITEMS;
   constexpr int TOTAL_REQUESTS = TOTAL_ITEMS * 2;
   constexpr uint32_t INVALID_SLOT = 0xFFFFFFFFu;
+  if (count == 0) { return; }
 
   __shared__ uint32_t shared_slots[TOTAL_REQUESTS];
   __shared__ uint32_t shared_dests[TOTAL_REQUESTS];
@@ -1786,106 +1832,115 @@ extern "C" __global__ void blocksort_probe_kernel(
   __shared__ uint32_t shared_partials[TOTAL_REQUESTS];
 
   const uint32_t tid = threadIdx.x;
-  const size_t block_base = static_cast<size_t>(blockIdx.x) * static_cast<size_t>(TOTAL_ITEMS);
+  const size_t grid_blocks = static_cast<size_t>(gridDim.x);
+  const size_t total_tiles = 1u + ((count - 1u) / static_cast<size_t>(TOTAL_ITEMS));
+
+  for (size_t tile_idx = static_cast<size_t>(blockIdx.x);
+       tile_idx < total_tiles; ) {
+    const size_t block_base = tile_idx * static_cast<size_t>(TOTAL_ITEMS);
 
 #pragma unroll
-  for (int item = 0; item < ITEMS; ++item) {
-    const uint32_t tile_offset = static_cast<uint32_t>(item) * THREADS + tid;
-    const size_t global_idx = block_base + static_cast<size_t>(tile_offset);
-    const uint32_t request_base = tile_offset * 2u;
-    if (global_idx < count) {
-      const auto key = perfecthash::consumer::load_probe_key(keys + global_idx);
-      const generated::slot_pair_type slots = generated::slot_pair_from_key(key);
-      shared_slots[request_base] = slots.first;
-      shared_slots[request_base + 1] = slots.second;
-      shared_dests[request_base] = request_base;
-      shared_dests[request_base + 1] = request_base + 1u;
-      shared_values[request_base] = 0;
-      shared_values[request_base + 1] = 0;
-      shared_partials[request_base] = 0;
-      shared_partials[request_base + 1] = 0;
-    } else {
-      shared_slots[request_base] = INVALID_SLOT;
-      shared_slots[request_base + 1] = INVALID_SLOT;
-      shared_dests[request_base] = request_base;
-      shared_dests[request_base + 1] = request_base + 1u;
-      shared_values[request_base] = 0;
-      shared_values[request_base + 1] = 0;
-      shared_partials[request_base] = 0;
-      shared_partials[request_base + 1] = 0;
+    for (int item = 0; item < ITEMS; ++item) {
+      const uint32_t tile_offset = static_cast<uint32_t>(item) * THREADS + tid;
+      const size_t global_idx = block_base + static_cast<size_t>(tile_offset);
+      const uint32_t request_base = tile_offset * 2u;
+      if (global_idx < count) {
+        const auto key = perfecthash::consumer::load_probe_key(keys + global_idx);
+        const generated::slot_pair_type slots = generated::slot_pair_from_key(key);
+        shared_slots[request_base] = slots.first;
+        shared_slots[request_base + 1] = slots.second;
+        shared_dests[request_base] = request_base;
+        shared_dests[request_base + 1] = request_base + 1u;
+        shared_values[request_base] = 0;
+        shared_values[request_base + 1] = 0;
+        shared_partials[request_base] = 0;
+        shared_partials[request_base + 1] = 0;
+      } else {
+        shared_slots[request_base] = INVALID_SLOT;
+        shared_slots[request_base + 1] = INVALID_SLOT;
+        shared_dests[request_base] = request_base;
+        shared_dests[request_base + 1] = request_base + 1u;
+        shared_values[request_base] = 0;
+        shared_values[request_base + 1] = 0;
+        shared_partials[request_base] = 0;
+        shared_partials[request_base + 1] = 0;
+      }
     }
-  }
-  __syncthreads();
+    __syncthreads();
 
-  for (uint32_t k = 2; k <= TOTAL_REQUESTS; k <<= 1) {
-    for (uint32_t j = k >> 1; j > 0; j >>= 1) {
-      for (uint32_t i = tid; i < TOTAL_REQUESTS; i += THREADS) {
-        const uint32_t ixj = i ^ j;
-        if (ixj > i) {
-          const bool i_invalid = (shared_slots[i] == INVALID_SLOT);
-          const bool ixj_invalid = (shared_slots[ixj] == INVALID_SLOT);
-          const bool ascending = ((i & k) == 0);
-          bool should_swap = false;
-          if (i_invalid != ixj_invalid) {
-            should_swap = i_invalid && !ixj_invalid;
-          } else if (!i_invalid) {
-            should_swap =
-              ascending ? (shared_slots[i] > shared_slots[ixj])
-                        : (shared_slots[i] < shared_slots[ixj]);
-          }
-          if (should_swap) {
-            perfecthash::consumer::swap_request(shared_slots[i],
-                                                shared_slots[ixj],
-                                                shared_dests[i],
-                                                shared_dests[ixj]);
+    for (uint32_t k = 2; k <= TOTAL_REQUESTS; k <<= 1) {
+      for (uint32_t j = k >> 1; j > 0; j >>= 1) {
+        for (uint32_t i = tid; i < TOTAL_REQUESTS; i += THREADS) {
+          const uint32_t ixj = i ^ j;
+          if (ixj > i) {
+            const bool i_invalid = (shared_slots[i] == INVALID_SLOT);
+            const bool ixj_invalid = (shared_slots[ixj] == INVALID_SLOT);
+            const bool ascending = ((i & k) == 0);
+            bool should_swap = false;
+            if (i_invalid != ixj_invalid) {
+              should_swap = i_invalid && !ixj_invalid;
+            } else if (!i_invalid) {
+              should_swap =
+                ascending ? (shared_slots[i] > shared_slots[ixj])
+                          : (shared_slots[i] < shared_slots[ixj]);
+            }
+            if (should_swap) {
+              perfecthash::consumer::swap_request(shared_slots[i],
+                                                  shared_slots[ixj],
+                                                  shared_dests[i],
+                                                  shared_dests[ixj]);
+            }
           }
         }
+        __syncthreads();
       }
-      __syncthreads();
     }
-  }
 
-  for (uint32_t i = tid; i < TOTAL_REQUESTS; i += THREADS) {
-    const uint32_t slot = shared_slots[i];
-    if (slot != INVALID_SLOT && (i == 0 || shared_slots[i - 1] != slot)) {
-      shared_values[i] =
-        perfecthash::consumer::load_table_value()" << emit_table_ptr_expr << R"(, slot);
-    }
-  }
-  __syncthreads();
-
-  for (uint32_t i = tid; i < TOTAL_REQUESTS; i += THREADS) {
-    const uint32_t slot = shared_slots[i];
-    if (slot != INVALID_SLOT && i > 0 && shared_slots[i - 1] == slot) {
-      uint32_t first = i - 1;
-      while (first > 0 && shared_slots[first - 1] == slot) {
-        --first;
+    for (uint32_t i = tid; i < TOTAL_REQUESTS; i += THREADS) {
+      const uint32_t slot = shared_slots[i];
+      if (slot != INVALID_SLOT && (i == 0 || shared_slots[i - 1] != slot)) {
+        shared_values[i] =
+          perfecthash::consumer::load_table_value()" << emit_table_ptr_expr << R"(, slot);
       }
-      shared_values[i] = shared_values[first];
     }
-  }
-  __syncthreads();
+    __syncthreads();
 
-  for (uint32_t i = tid; i < TOTAL_REQUESTS; i += THREADS) {
-    const uint32_t slot = shared_slots[i];
-    if (slot != INVALID_SLOT) {
-      shared_partials[shared_dests[i]] = shared_values[i];
+    for (uint32_t i = tid; i < TOTAL_REQUESTS; i += THREADS) {
+      const uint32_t slot = shared_slots[i];
+      if (slot != INVALID_SLOT && i > 0 && shared_slots[i - 1] == slot) {
+        uint32_t first = i - 1;
+        while (first > 0 && shared_slots[first - 1] == slot) {
+          --first;
+        }
+        shared_values[i] = shared_values[first];
+      }
     }
-  }
-  __syncthreads();
+    __syncthreads();
+
+    for (uint32_t i = tid; i < TOTAL_REQUESTS; i += THREADS) {
+      const uint32_t slot = shared_slots[i];
+      if (slot != INVALID_SLOT) {
+        shared_partials[shared_dests[i]] = shared_values[i];
+      }
+    }
+    __syncthreads();
 
 #pragma unroll
-  for (int item = 0; item < ITEMS; ++item) {
-    const uint32_t tile_offset = static_cast<uint32_t>(item) * THREADS + tid;
-    const uint32_t output_base = tile_offset * 2u;
-    const size_t global_idx = block_base + static_cast<size_t>(tile_offset);
-    if (global_idx < count) {
-      const uint32_t value_low = shared_partials[output_base];
-      const uint32_t value_high = shared_partials[output_base + 1u];
-      perfecthash::consumer::store_probe_index(
-        out + global_idx,
-        static_cast<uint32_t>((value_low + value_high) & generated::index_mask));
+    for (int item = 0; item < ITEMS; ++item) {
+      const uint32_t tile_offset = static_cast<uint32_t>(item) * THREADS + tid;
+      const uint32_t output_base = tile_offset * 2u;
+      const size_t global_idx = block_base + static_cast<size_t>(tile_offset);
+      if (global_idx < count) {
+        const uint32_t value_low = shared_partials[output_base];
+        const uint32_t value_high = shared_partials[output_base + 1u];
+        perfecthash::consumer::store_probe_index(
+          out + global_idx,
+          static_cast<uint32_t>((value_low + value_high) & generated::index_mask));
+      }
     }
+    if (total_tiles - tile_idx <= grid_blocks) { break; }
+    __syncthreads();
+    tile_idx += grid_blocks;
   }
 }
 )";
@@ -2139,6 +2194,7 @@ struct stream_handle {
         reset_attr.accessPolicyWindow.num_bytes = 0;
         cuStreamSetAttribute(value, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &reset_attr);
         cudaCtxResetPersistingL2Cache();
+        cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, 0u);
       }
       cuStreamDestroy(value);
     }
@@ -2473,101 +2529,74 @@ split_timing_stats run_twophase_iterations(CUfunction count_fn,
   return stats;
 }
 
-void run_cpu_bulk_index_once(PH_ONLINE_JIT_TABLE* table,
-                             std::vector<std::uint32_t> const& keys32,
-                             int vector_width,
-                             std::vector<std::uint32_t>* indexes)
+void apply_cpu_membership_filter(std::vector<std::uint64_t> const& probe_keys,
+                                 std::vector<std::uint64_t> const& ordered_build_keys,
+                                 std::vector<std::uint32_t>* indexes)
+{
+  auto* out = indexes->data();
+  const std::size_t n_build = ordered_build_keys.size();
+  for (std::size_t i = 0; i < probe_keys.size(); ++i) {
+    const std::uint32_t cand = out[i];
+    out[i] = (static_cast<std::size_t>(cand) < n_build &&
+              ordered_build_keys[cand] == probe_keys[i])
+               ? cand
+               : 0xFFFFFFFFu;
+  }
+}
+
+void run_cpu_bulk_index64_once(PH_ONLINE_JIT_TABLE* table,
+                               std::vector<std::uint64_t> const& keys64,
+                               bool use_prefetch,
+                               bool validate_membership,
+                               std::vector<std::uint64_t> const& ordered_build_keys,
+                               std::vector<std::uint32_t>* indexes)
 {
   if (indexes == nullptr) {
     throw std::runtime_error("indexes output cannot be null");
   }
-  indexes->resize(keys32.size());
-
-  std::size_t index = 0;
-  auto* output = indexes->data();
-  auto const* input = keys32.data();
-
-  auto call_scalar = [&](std::size_t i) {
-    throw_if_bad(PhOnlineJitIndex32(table, input[i], &output[i]), "PhOnlineJitIndex32");
-  };
-
-  if (vector_width == 16) {
-    for (; index + 16 <= keys32.size(); index += 16) {
-      throw_if_bad(PhOnlineJitIndex32x16(table, input + index, output + index),
-                   "PhOnlineJitIndex32x16");
-    }
-  } else if (vector_width == 8) {
-    for (; index + 8 <= keys32.size(); index += 8) {
-      throw_if_bad(PhOnlineJitIndex32x8(table, input + index, output + index),
-                   "PhOnlineJitIndex32x8");
-    }
-  } else if (vector_width == 4) {
-    for (; index + 4 <= keys32.size(); index += 4) {
-      throw_if_bad(PhOnlineJitIndex32x4(table, input + index, output + index),
-                   "PhOnlineJitIndex32x4");
-    }
-  } else if (vector_width == 2) {
-    for (; index + 2 <= keys32.size(); index += 2) {
-      throw_if_bad(PhOnlineJitIndex32x2(table, input + index, output + index),
-                   "PhOnlineJitIndex32x2");
-    }
-  }
-
-  for (; index < keys32.size(); ++index) {
-    call_scalar(index);
-  }
-}
-
-timing_stats benchmark_cpu_lookup(PH_ONLINE_JIT_TABLE* table,
-                                  std::vector<std::uint32_t> const& keys32,
-                                  int vector_width,
-                                  int warmup,
-                                  int iterations,
-                                  std::vector<std::uint32_t>* last_indexes)
-{
-  for (int iteration = 0; iteration < warmup; ++iteration) {
-    run_cpu_bulk_index_once(table, keys32, vector_width, last_indexes);
-  }
-
-  std::vector<double> timings;
-  timings.reserve(static_cast<std::size_t>(iterations));
-  for (int iteration = 0; iteration < iterations; ++iteration) {
-    auto const start = steady_clock::now();
-    run_cpu_bulk_index_once(table, keys32, vector_width, last_indexes);
-    auto const stop = steady_clock::now();
-    timings.push_back(elapsed_ms(start, stop));
-  }
-
-  return summarize_timings(timings);
-}
-
-timing_stats benchmark_cpu_pilot64_lookup(PH_ONLINE_JIT_TABLE* table,
-                                          std::vector<std::uint64_t> const& keys64,
-                                          int warmup,
-                                          int iterations,
-                                          std::vector<std::uint32_t>* last_indexes)
-{
-  last_indexes->resize(keys64.size());
-  for (int iteration = 0; iteration < warmup; ++iteration) {
+  indexes->resize(keys64.size());
+  if (use_prefetch) {
     throw_if_bad(PhOnlineJitIndex64BatchPrefetch(table,
                                                  keys64.data(),
                                                  keys64.size(),
-                                                 last_indexes->data()),
-                 "PhOnlineJitIndex64BatchPrefetch(warmup)");
-  }
-
-  std::vector<double> timings;
-  timings.reserve(static_cast<std::size_t>(iterations));
-  for (int iteration = 0; iteration < iterations; ++iteration) {
-    auto const start = steady_clock::now();
-    throw_if_bad(PhOnlineJitIndex64BatchPrefetch(table,
-                                                 keys64.data(),
-                                                 keys64.size(),
-                                                 last_indexes->data()),
+                                                 indexes->data()),
                  "PhOnlineJitIndex64BatchPrefetch");
+  } else {
+    throw_if_bad(PhOnlineJitIndex64Batch(table,
+                                         keys64.data(),
+                                         keys64.size(),
+                                         indexes->data()),
+                 "PhOnlineJitIndex64Batch");
+  }
+  if (validate_membership) {
+    apply_cpu_membership_filter(keys64, ordered_build_keys, indexes);
+  }
+}
+
+timing_stats benchmark_cpu_lookup64(PH_ONLINE_JIT_TABLE* table,
+                                    std::vector<std::uint64_t> const& keys64,
+                                    bool use_prefetch,
+                                    bool validate_membership,
+                                    std::vector<std::uint64_t> const& ordered_build_keys,
+                                    int warmup,
+                                    int iterations,
+                                    std::vector<std::uint32_t>* last_indexes)
+{
+  for (int iteration = 0; iteration < warmup; ++iteration) {
+    run_cpu_bulk_index64_once(
+      table, keys64, use_prefetch, validate_membership, ordered_build_keys, last_indexes);
+  }
+
+  std::vector<double> timings;
+  timings.reserve(static_cast<std::size_t>(iterations));
+  for (int iteration = 0; iteration < iterations; ++iteration) {
+    auto const start = steady_clock::now();
+    run_cpu_bulk_index64_once(
+      table, keys64, use_prefetch, validate_membership, ordered_build_keys, last_indexes);
     auto const stop = steady_clock::now();
     timings.push_back(elapsed_ms(start, stop));
   }
+
   return summarize_timings(timings);
 }
 
@@ -2602,7 +2631,6 @@ void verify_indexes(std::vector<std::uint32_t> const& indexes,
                     std::vector<std::uint64_t> const& ordered_build_keys,
                     std::vector<std::uint64_t> const& probe_keys,
                     bool validate_membership,
-                    PH_ONLINE_JIT_TABLE* table,
                     benchmark_result* result)
 {
   if (indexes.empty()) { return; }
@@ -2626,22 +2654,27 @@ void verify_indexes(std::vector<std::uint32_t> const& indexes,
       }
     }
   } else {
-    std::vector<std::uint32_t> host_candidates(probe_keys.size());
-    throw_if_bad(PhOnlineJitIndex64BatchPrefetch(table,
-                                                 probe_keys.data(),
-                                                 probe_keys.size(),
-                                                 host_candidates.data()),
-                 "PhOnlineJitIndex64BatchPrefetch(verify)");
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> key_to_slot;
+    key_to_slot.reserve(ordered_build_keys.size());
+    for (std::size_t slot = 0; slot < ordered_build_keys.size(); ++slot) {
+      key_to_slot.emplace_back(ordered_build_keys[slot], static_cast<std::uint32_t>(slot));
+    }
+    std::sort(key_to_slot.begin(), key_to_slot.end(), [](auto const& a, auto const& b) {
+      return a.first < b.first;
+    });
+
     std::uint32_t min_index = std::numeric_limits<std::uint32_t>::max();
     std::uint32_t max_index = 0;
     bool saw_hit = false;
     for (std::size_t i = 0; i < probe_keys.size(); ++i) {
-      const std::uint32_t cand = host_candidates[i];
+      const std::uint64_t probe = probe_keys[i];
+      auto const it = std::lower_bound(
+        key_to_slot.begin(),
+        key_to_slot.end(),
+        probe,
+        [](auto const& entry, std::uint64_t key) { return entry.first < key; });
       const std::uint32_t expected =
-        (static_cast<std::size_t>(cand) < ordered_build_keys.size() &&
-         ordered_build_keys[cand] == probe_keys[i])
-          ? cand
-          : 0xFFFFFFFFu;
+        (it != key_to_slot.end() && it->first == probe) ? it->second : 0xFFFFFFFFu;
       if (indexes[i] != expected) {
         throw std::runtime_error("Membership verification failed at probe index " +
                                  std::to_string(i));
@@ -2840,7 +2873,11 @@ void print_human_summary(benchmark_result const& result)
     std::cout << " [phase1=" << result.slot_compute_ns_per_key
               << " ns/key, phase2=" << result.slot_gather_ns_per_key
               << " ns/key (" << gkeys_per_sec(result.slot_gather_avg_ms, result.probe_key_count)
-              << " Gkeys/s)]";
+              << " Gkeys/s)";
+    if (result.lookup == lookup_mode::twophase_smem_coalesced) {
+      std::cout << "; coalesced half-value partition gather, pair reduction excluded";
+    }
+    std::cout << "]";
   }
   if (result.cpu_enabled) {
     std::cout << ", cpu=" << result.cpu_lookup_ns_per_key << " ns/key ("
@@ -2863,6 +2900,50 @@ void print_human_summary(benchmark_result const& result)
   }
 }
 
+std::string require_arg_value(int argc, char** argv, int* index, char const* flag)
+{
+  if (*index + 1 >= argc) {
+    throw std::runtime_error(std::string("Missing value for ") + flag);
+  }
+  *index += 1;
+  return argv[*index];
+}
+
+int parse_i32_arg(std::string const& text, char const* flag)
+{
+  std::size_t pos = 0;
+  long long val = 0;
+  try {
+    val = std::stoll(text, &pos, 10);
+  } catch (std::exception const&) {
+    throw std::runtime_error(std::string("Invalid integer value for ") + flag + ": " + text);
+  }
+  if (pos != text.size() ||
+      val < static_cast<long long>(std::numeric_limits<int>::min()) ||
+      val > static_cast<long long>(std::numeric_limits<int>::max())) {
+    throw std::runtime_error(std::string("Invalid integer value for ") + flag + ": " + text);
+  }
+  return static_cast<int>(val);
+}
+
+std::uint64_t parse_u64_arg(std::string const& text, char const* flag)
+{
+  if (text.empty() || text[0] == '-') {
+    throw std::runtime_error(std::string("Invalid unsigned integer value for ") + flag + ": " + text);
+  }
+  std::size_t pos = 0;
+  unsigned long long val = 0;
+  try {
+    val = std::stoull(text, &pos, 10);
+  } catch (std::exception const&) {
+    throw std::runtime_error(std::string("Invalid unsigned integer value for ") + flag + ": " + text);
+  }
+  if (pos != text.size()) {
+    throw std::runtime_error(std::string("Invalid unsigned integer value for ") + flag + ": " + text);
+  }
+  return static_cast<std::uint64_t>(val);
+}
+
 options parse_args(int argc, char** argv)
 {
   options opts;
@@ -2873,8 +2954,8 @@ options parse_args(int argc, char** argv)
       print_usage(argv[0]);
       std::exit(0);
     }
-    if (arg == "--hash" && index + 1 < argc) {
-      opts.hash_name = argv[++index];
+    if (arg == "--hash") {
+      opts.hash_name = require_arg_value(argc, argv, &index, "--hash");
       continue;
     }
     if (arg == "--compact-pilot") {
@@ -2889,72 +2970,91 @@ options parse_args(int argc, char** argv)
       opts.bipartite = true;
       continue;
     }
-    if (arg == "--build-threads" && index + 1 < argc) {
-      opts.build_threads = std::stoi(argv[++index]);
+    if (arg == "--build-threads") {
+      opts.build_threads = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--build-threads"), "--build-threads");
       continue;
     }
-    if (arg == "--initial-resizes" && index + 1 < argc) {
-      opts.initial_resizes = std::stoi(argv[++index]);
+    if (arg == "--initial-resizes") {
+      opts.initial_resizes = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--initial-resizes"), "--initial-resizes");
       continue;
     }
-    if (arg == "--synthetic-keys" && index + 1 < argc) {
-      opts.synthetic_keys = std::stoull(argv[++index]);
+    if (arg == "--synthetic-keys") {
+      opts.synthetic_keys = parse_u64_arg(
+        require_arg_value(argc, argv, &index, "--synthetic-keys"), "--synthetic-keys");
+      opts.has_synthetic_keys = true;
       continue;
     }
-    if (arg == "--probe-count" && index + 1 < argc) {
-      opts.probe_count = std::stoull(argv[++index]);
+    if (arg == "--probe-count") {
+      opts.probe_count = parse_u64_arg(
+        require_arg_value(argc, argv, &index, "--probe-count"), "--probe-count");
+      opts.has_probe_count = true;
       continue;
     }
-    if (arg == "--items-per-thread" && index + 1 < argc) {
-      opts.items_per_thread = std::stoi(argv[++index]);
+    if (arg == "--items-per-thread") {
+      opts.items_per_thread = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--items-per-thread"), "--items-per-thread");
       continue;
     }
-    if (arg == "--threads" && index + 1 < argc) {
-      opts.threads = std::stoi(argv[++index]);
+    if (arg == "--threads") {
+      opts.threads = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--threads"), "--threads");
       continue;
     }
-    if (arg == "--iterations" && index + 1 < argc) {
-      opts.iterations = std::stoi(argv[++index]);
+    if (arg == "--iterations") {
+      opts.iterations = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--iterations"), "--iterations");
       continue;
     }
-    if (arg == "--warmup" && index + 1 < argc) {
-      opts.warmup = std::stoi(argv[++index]);
+    if (arg == "--warmup") {
+      opts.warmup = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--warmup"), "--warmup");
       continue;
     }
-    if (arg == "--compile-mode" && index + 1 < argc) {
-      opts.compile_mode_name = argv[++index];
+    if (arg == "--compile-mode") {
+      opts.compile_mode_name = require_arg_value(argc, argv, &index, "--compile-mode");
       continue;
     }
-    if (arg == "--lookup-mode" && index + 1 < argc) {
-      opts.lookup_mode_name = argv[++index];
+    if (arg == "--lookup-mode") {
+      opts.lookup_mode_name = require_arg_value(argc, argv, &index, "--lookup-mode");
       continue;
     }
-    if (arg == "--table-load-mode" && index + 1 < argc) {
-      opts.table_load_mode_name = argv[++index];
+    if (arg == "--table-load-mode") {
+      opts.table_load_mode_name = require_arg_value(argc, argv, &index, "--table-load-mode");
       continue;
     }
-    if (arg == "--l2-persist" && index + 1 < argc) {
-      opts.l2_persist_name = argv[++index];
+    if (arg == "--l2-persist") {
+      opts.l2_persist_name = require_arg_value(argc, argv, &index, "--l2-persist");
       continue;
     }
-    if (arg == "--l2-flush-mb" && index + 1 < argc) {
-      opts.l2_flush_mb = static_cast<std::size_t>(std::stoull(argv[++index]));
+    if (arg == "--l2-flush-mb") {
+      auto const mb = parse_u64_arg(
+        require_arg_value(argc, argv, &index, "--l2-flush-mb"), "--l2-flush-mb");
+      if (mb > static_cast<std::uint64_t>(
+                 std::numeric_limits<std::size_t>::max() / (2ull * 1024ull * 1024ull))) {
+        throw std::runtime_error("--l2-flush-mb overflows addressable byte count");
+      }
+      opts.l2_flush_mb = static_cast<std::size_t>(mb);
       continue;
     }
     if (arg == "--stream-io") {
       opts.stream_io = true;
       continue;
     }
-    if (arg == "--cpu-backend" && index + 1 < argc) {
-      opts.cpu_backend_name = argv[++index];
+    if (arg == "--cpu-backend") {
+      opts.cpu_backend_name = require_arg_value(argc, argv, &index, "--cpu-backend");
       continue;
     }
-    if (arg == "--cpu-vector-width" && index + 1 < argc) {
-      opts.cpu_vector_width = std::stoi(argv[++index]);
+    if (arg == "--cpu-vector-width") {
+      opts.cpu_vector_width = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--cpu-vector-width"), "--cpu-vector-width");
       continue;
     }
-    if (arg == "--cpu-strict-vector-width" && index + 1 < argc) {
-      opts.cpu_strict_vector_width = (std::stoi(argv[++index]) != 0);
+    if (arg == "--cpu-strict-vector-width") {
+      opts.cpu_strict_vector_width = (parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--cpu-strict-vector-width"),
+        "--cpu-strict-vector-width") != 0);
       continue;
     }
     if (arg == "--analyze-slot-reuse") {
@@ -2966,32 +3066,35 @@ options parse_args(int argc, char** argv)
       opts.analysis_only = true;
       continue;
     }
-    if (arg == "--device" && index + 1 < argc) {
-      opts.device_ordinal = std::stoi(argv[++index]);
+    if (arg == "--device") {
+      opts.device_ordinal = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--device"), "--device");
       continue;
     }
-    if (arg == "--keys-file" && index + 1 < argc) {
-      opts.keys_file = argv[++index];
+    if (arg == "--keys-file") {
+      opts.keys_file = require_arg_value(argc, argv, &index, "--keys-file");
       continue;
     }
-    if (arg == "--probe-keys-file" && index + 1 < argc) {
-      opts.probe_keys_file = argv[++index];
+    if (arg == "--probe-keys-file") {
+      opts.probe_keys_file = require_arg_value(argc, argv, &index, "--probe-keys-file");
       continue;
     }
-    if (arg == "--max-keys" && index + 1 < argc) {
-      opts.max_keys = std::stoull(argv[++index]);
+    if (arg == "--max-keys") {
+      opts.max_keys = parse_u64_arg(
+        require_arg_value(argc, argv, &index, "--max-keys"), "--max-keys");
       continue;
     }
-    if (arg == "--max-probe-keys" && index + 1 < argc) {
-      opts.max_probe_keys = std::stoull(argv[++index]);
+    if (arg == "--max-probe-keys") {
+      opts.max_probe_keys = parse_u64_arg(
+        require_arg_value(argc, argv, &index, "--max-probe-keys"), "--max-probe-keys");
       continue;
     }
     if (arg == "--dump-fragment") {
       opts.dump_fragment = true;
       continue;
     }
-    if (arg == "--source-out" && index + 1 < argc) {
-      opts.source_out_path = argv[++index];
+    if (arg == "--source-out") {
+      opts.source_out_path = require_arg_value(argc, argv, &index, "--source-out");
       continue;
     }
     if (arg == "--csv") {
@@ -3036,10 +3139,25 @@ options parse_args(int argc, char** argv)
   if (!is_supported_backend_name(opts.cpu_backend_name)) {
     throw std::runtime_error("Unsupported CPU backend: " + opts.cpu_backend_name);
   }
-  if (!opts.keys_file.empty() && opts.synthetic_keys != 0) {
+  if (opts.has_synthetic_keys && opts.synthetic_keys == 0) {
+    throw std::runtime_error("synthetic-keys must be > 0");
+  }
+  if (opts.has_probe_count && opts.probe_count == 0) {
+    throw std::runtime_error("probe-count must be > 0");
+  }
+  if (opts.has_synthetic_keys && opts.synthetic_keys > 0x7FFFFFFFULL) {
+    throw std::runtime_error("synthetic-keys exceeds PerfectHash maximum key count (2^31 - 1)");
+  }
+  if ((opts.lookup_mode_name == "twophase-smem" ||
+       opts.lookup_mode_name == "twophase-smem-coalesced") &&
+      opts.has_probe_count &&
+      opts.probe_count > (static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) / 2ull)) {
+    throw std::runtime_error("twophase-smem supports up to 2^31 - 1 probe keys per batch");
+  }
+  if (!opts.keys_file.empty() && opts.has_synthetic_keys) {
     throw std::runtime_error("Specify either --keys-file or --synthetic-keys, not both");
   }
-  if (!opts.probe_keys_file.empty() && opts.probe_count != 0) {
+  if (!opts.probe_keys_file.empty() && opts.has_probe_count) {
     throw std::runtime_error("Specify either --probe-keys-file or --probe-count, not both");
   }
   if (opts.compact_pilot && (opts.fastrange || opts.bipartite)) {
@@ -3108,9 +3226,22 @@ benchmark_result run_benchmark(options const& opts)
   result.cpu_backend_requested = opts.cpu_backend_name;
   result.cpu_vector_requested = opts.cpu_vector_width;
   result.cpu_strict_vector_width = opts.cpu_strict_vector_width;
+  if (result.cpu_enabled && opts.compact_pilot) {
+    if (opts.cpu_backend_name != "auto") {
+      throw std::runtime_error(
+        "--compact-pilot CPU baseline only supports --cpu-backend auto (software-prefetched PilotMphf batch)");
+    }
+    if (opts.cpu_strict_vector_width && opts.cpu_vector_width != 1) {
+      throw std::runtime_error(
+        "--compact-pilot CPU baseline uses scalar software-prefetched batching (effective vector width 1)");
+    }
+  }
   if (result.cpu_enabled && !opts.compact_pilot &&
       opts.cpu_backend_name == "rawdog-jit" && opts.cpu_vector_width == 2) {
     throw std::runtime_error("cpu-backend=rawdog-jit does not support cpu-vector-width=2");
+  }
+  if (opts.embed_table_data && result.l2_persist_requested == l2_persist_mode::on) {
+    throw std::runtime_error("--l2-persist on requires detached global table storage (omit --embed-table-data)");
   }
   bool const validate_membership = !opts.probe_keys_file.empty();
 
@@ -3242,6 +3373,7 @@ benchmark_result run_benchmark(options const& opts)
                                   cpu_table_info,
                                   result.fastrange,
                                   result.bipartite,
+                                  static_cast<std::size_t>(opts.threads),
                                   32u,
                                   static_cast<std::size_t>(opts.items_per_thread));
     auto const block_stats =
@@ -3250,6 +3382,7 @@ benchmark_result run_benchmark(options const& opts)
                                   cpu_table_info,
                                   result.fastrange,
                                   result.bipartite,
+                                  static_cast<std::size_t>(opts.threads),
                                   static_cast<std::size_t>(opts.threads),
                                   static_cast<std::size_t>(opts.items_per_thread));
     result.slot_reuse_analyzed = true;
@@ -3269,6 +3402,7 @@ benchmark_result run_benchmark(options const& opts)
     ordered_build_keys = make_ordered_build_keys(table.value, build_keys);
   }
 
+  std::vector<std::uint32_t> cached_cpu_indexes;
   if (result.cpu_enabled) {
     if (opts.compact_pilot) {
       result.cpu_compile_hr = 0;
@@ -3277,13 +3411,15 @@ benchmark_result run_benchmark(options const& opts)
       result.cpu_backend_effective = "pilot-prefetch";
       result.cpu_vector_effective = 1;
       result.cpu_key_mode = "full64-prefetch";
-      std::vector<std::uint32_t> cpu_indexes;
       auto const cpu_stats =
-        benchmark_cpu_pilot64_lookup(table.value,
-                                     probe_keys,
-                                     opts.warmup,
-                                     opts.iterations,
-                                     &cpu_indexes);
+        benchmark_cpu_lookup64(table.value,
+                               probe_keys,
+                               true,
+                               validate_membership,
+                               ordered_build_keys,
+                               opts.warmup,
+                               opts.iterations,
+                               &cached_cpu_indexes);
       result.cpu_lookup_avg_ms = cpu_stats.avg;
       result.cpu_lookup_min_ms = cpu_stats.min;
       result.cpu_lookup_max_ms = cpu_stats.max;
@@ -3293,15 +3429,9 @@ benchmark_result run_benchmark(options const& opts)
         throw std::runtime_error(
           "CPU CHM01 bulk-index benchmark requires a table downsized to 32-bit keys");
       }
-      if (cpu_table_info.OriginalKeySizeInBytes > 4) {
-        if (cpu_table_info.DownsizeBitmap == 0) {
-          throw std::runtime_error(
-            "CPU bulk-index benchmark requires a lossless 64-to-32 downsizing transform");
-        }
-        if (validate_membership) {
-          throw std::runtime_error(
-            "CPU bulk-index benchmark on downsized 64-bit tables is only supported for member-probe workloads");
-        }
+      if (cpu_table_info.OriginalKeySizeInBytes > 4 && cpu_table_info.DownsizeBitmap == 0) {
+        throw std::runtime_error(
+          "CPU bulk-index benchmark requires a lossless 64-to-32 downsizing transform");
       }
 
       preload_llvm_runtime_library(opts.cpu_backend_name);
@@ -3327,17 +3457,17 @@ benchmark_result run_benchmark(options const& opts)
       result.cpu_jit_enabled = true;
       result.cpu_backend_effective = backend_to_string(effective_backend);
       result.cpu_vector_effective = static_cast<int>(effective_vector_width == 0 ? 1 : effective_vector_width);
-      result.cpu_key_mode = "downsized32";
+      result.cpu_key_mode = "batch64-downsized32";
 
-      auto const downsized_keys32 = make_downsized_keys32(probe_keys, cpu_table_info);
-      std::vector<std::uint32_t> cpu_indexes;
       auto const cpu_stats =
-        benchmark_cpu_lookup(table.value,
-                             downsized_keys32,
-                             result.cpu_vector_effective,
-                             opts.warmup,
-                             opts.iterations,
-                             &cpu_indexes);
+        benchmark_cpu_lookup64(table.value,
+                               probe_keys,
+                               false,
+                               validate_membership,
+                               ordered_build_keys,
+                               opts.warmup,
+                               opts.iterations,
+                               &cached_cpu_indexes);
       result.cpu_lookup_avg_ms = cpu_stats.avg;
       result.cpu_lookup_min_ms = cpu_stats.min;
       result.cpu_lookup_max_ms = cpu_stats.max;
@@ -3385,6 +3515,7 @@ benchmark_result run_benchmark(options const& opts)
   int num_sms = 1;
   int l2_cache_size = 0;
   int l2_persist_max = 0;
+  int l2_window_max = 0;
   throw_if_bad(cuDeviceGetAttribute(&max_smem_default,
                                     CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK,
                                     device),
@@ -3404,8 +3535,13 @@ benchmark_result run_benchmark(options const& opts)
   cuDeviceGetAttribute(&l2_persist_max,
                        CU_DEVICE_ATTRIBUTE_MAX_PERSISTING_L2_CACHE_SIZE,
                        device);
+  cuDeviceGetAttribute(&l2_window_max,
+                       CU_DEVICE_ATTRIBUTE_MAX_ACCESS_POLICY_WINDOW_SIZE,
+                       device);
   result.l2_cache_bytes = l2_cache_size > 0 ? static_cast<std::size_t>(l2_cache_size) : 0u;
   result.l2_persist_max_bytes = l2_persist_max > 0 ? static_cast<std::size_t>(l2_persist_max) : 0u;
+  const std::size_t max_access_window_bytes =
+    l2_window_max > 0 ? static_cast<std::size_t>(l2_window_max) : 0u;
   const std::size_t effective_max_smem =
     static_cast<std::size_t>(std::max(max_smem_default, max_smem_optin));
 
@@ -3483,8 +3619,15 @@ benchmark_result run_benchmark(options const& opts)
 
   if (!opts.source_out_path.empty()) {
     std::ofstream out(opts.source_out_path, std::ios::binary);
+    if (!out) {
+      throw std::runtime_error("Failed to open --source-out file: " + opts.source_out_path);
+    }
     out.write(combined_source.data(),
               static_cast<std::streamsize>(combined_source.size()));
+    out.flush();
+    if (!out) {
+      throw std::runtime_error("Failed to write --source-out file: " + opts.source_out_path);
+    }
   }
 
   primary_context_handle primary_context;
@@ -3686,30 +3829,51 @@ benchmark_result run_benchmark(options const& opts)
   stream_handle stream;
   throw_if_bad(cuStreamCreate(&stream.value, CU_STREAM_DEFAULT), "cuStreamCreate");
 
-  if (!opts.embed_table_data && result.l2_persist_requested != l2_persist_mode::off &&
-      result.l2_persist_max_bytes > 0 && result.table_data_bytes > 0) {
-    const std::size_t safe_auto_cap =
-      std::min(result.l2_persist_max_bytes, (result.l2_cache_bytes * 3u) / 4u);
-    const bool should_enable =
-      (result.l2_persist_requested == l2_persist_mode::on) ||
-      (result.l2_persist_requested == l2_persist_mode::auto_guard &&
-       result.table_data_bytes <= safe_auto_cap);
-    if (should_enable) {
-      const std::size_t window_bytes =
-        std::min(result.table_data_bytes, result.l2_persist_max_bytes);
-      if (cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, window_bytes) == cudaSuccess) {
-        CUstreamAttrValue attr{};
-        attr.accessPolicyWindow.base_ptr = reinterpret_cast<void*>(d_table.value);
-        attr.accessPolicyWindow.num_bytes = window_bytes;
-        attr.accessPolicyWindow.hitRatio = 1.0f;
-        attr.accessPolicyWindow.hitProp = CU_ACCESS_PROPERTY_PERSISTING;
-        attr.accessPolicyWindow.missProp = CU_ACCESS_PROPERTY_STREAMING;
-        if (cuStreamSetAttribute(stream.value,
-                                 CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW,
-                                 &attr) == CUDA_SUCCESS) {
-          stream.persist_configured = true;
-          result.l2_persist_active = true;
-          result.l2_persist_window_bytes = window_bytes;
+  if (result.l2_persist_requested != l2_persist_mode::off) {
+    if (result.l2_persist_requested == l2_persist_mode::on &&
+        (opts.embed_table_data || result.l2_persist_max_bytes == 0 ||
+         max_access_window_bytes == 0 || result.table_data_bytes == 0)) {
+      throw std::runtime_error(
+        "--l2-persist on requested, but device persisting L2 or detached table window is unavailable");
+    }
+    if (!opts.embed_table_data && result.l2_persist_max_bytes > 0 &&
+        max_access_window_bytes > 0 && result.table_data_bytes > 0) {
+      const std::size_t hw_cap = std::min(result.l2_persist_max_bytes, max_access_window_bytes);
+      const std::size_t safe_auto_cap = std::min(hw_cap, (result.l2_cache_bytes * 3u) / 4u);
+      const bool should_enable =
+        (result.l2_persist_requested == l2_persist_mode::on) ||
+        (result.l2_persist_requested == l2_persist_mode::auto_guard &&
+         result.table_data_bytes <= safe_auto_cap);
+      if (should_enable) {
+        const std::size_t window_bytes = std::min(result.table_data_bytes, hw_cap);
+        const std::size_t limit_bytes = std::min(window_bytes, result.l2_persist_max_bytes);
+        cudaError_t const limit_err =
+          cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, limit_bytes);
+        if (limit_err != cudaSuccess) {
+          if (result.l2_persist_requested == l2_persist_mode::on) {
+            throw std::runtime_error("cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize) failed: " +
+                                     std::string(cudaGetErrorString(limit_err)));
+          }
+        } else {
+          CUstreamAttrValue attr{};
+          attr.accessPolicyWindow.base_ptr = reinterpret_cast<void*>(d_table.value);
+          attr.accessPolicyWindow.num_bytes = window_bytes;
+          attr.accessPolicyWindow.hitRatio = 1.0f;
+          attr.accessPolicyWindow.hitProp = CU_ACCESS_PROPERTY_PERSISTING;
+          attr.accessPolicyWindow.missProp = CU_ACCESS_PROPERTY_STREAMING;
+          CUresult const stream_err = cuStreamSetAttribute(
+            stream.value, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &attr);
+          if (stream_err == CUDA_SUCCESS) {
+            stream.persist_configured = true;
+            result.l2_persist_active = true;
+            result.l2_persist_window_bytes = window_bytes;
+          } else {
+            cudaCtxResetPersistingL2Cache();
+            cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, 0u);
+            if (result.l2_persist_requested == l2_persist_mode::on) {
+              throw_if_bad(stream_err, "cuStreamSetAttribute(ACCESS_POLICY_WINDOW)");
+            }
+          }
         }
       }
     }
@@ -3947,39 +4111,21 @@ benchmark_result run_benchmark(options const& opts)
                    ordered_build_keys,
                    probe_keys,
                    validate_membership,
-                   table.value,
                    &result);
     auto verify_stop = steady_clock::now();
     result.verify_ms = elapsed_ms(verify_start, verify_stop);
   }
 
   if (opts.verify && result.cpu_enabled) {
-    std::vector<std::uint32_t> cpu_indexes;
-    if (opts.compact_pilot) {
-      cpu_indexes.resize(probe_keys.size());
-      throw_if_bad(PhOnlineJitIndex64BatchPrefetch(table.value,
-                                                   probe_keys.data(),
-                                                   probe_keys.size(),
-                                                   cpu_indexes.data()),
-                   "PhOnlineJitIndex64BatchPrefetch(verify cpu)");
-      if (validate_membership) {
-        for (std::size_t i = 0; i < cpu_indexes.size(); ++i) {
-          auto const cand = cpu_indexes[i];
-          cpu_indexes[i] =
-            (static_cast<std::size_t>(cand) < ordered_build_keys.size() &&
-             ordered_build_keys[cand] == probe_keys[i])
-              ? cand
-              : 0xFFFFFFFFu;
-        }
-      }
-    } else {
-      auto const downsized_keys32 = make_downsized_keys32(probe_keys, cpu_table_info);
-      run_cpu_bulk_index_once(table.value,
-                              downsized_keys32,
-                              result.cpu_vector_effective,
-                              &cpu_indexes);
+    if (cached_cpu_indexes.size() != probe_keys.size()) {
+      run_cpu_bulk_index64_once(table.value,
+                                probe_keys,
+                                opts.compact_pilot,
+                                validate_membership,
+                                ordered_build_keys,
+                                &cached_cpu_indexes);
     }
-    if (cpu_indexes != indexes) {
+    if (cached_cpu_indexes != indexes) {
       throw std::runtime_error("CPU and GPU index outputs differed");
     }
   }
