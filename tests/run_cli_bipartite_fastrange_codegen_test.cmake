@@ -47,7 +47,7 @@ execute_process(
 if(NOT gen_res EQUAL 0)
   message(STATUS "stdout: ${gen_out}")
   message(STATUS "stderr: ${gen_err}")
-  message(FATAL_ERROR "Failed to generate 32769+zero keys (exit ${gen_res})")
+  message(FATAL_ERROR "Failed to generate ${TEST_KEY_COUNT} keys including zero (exit ${gen_res})")
 endif()
 
 set(codegen_args
@@ -64,6 +64,9 @@ if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
 endif()
 if(TEST_EXPECT_ASSIGNED16)
   list(APPEND codegen_args "-DTEST_EXPECT_ASSIGNED16=ON")
+endif()
+if(TEST_EXPECT_ASSIGNED16_HYBRID)
+  list(APPEND codegen_args "-DTEST_EXPECT_ASSIGNED16_HYBRID=ON")
 endif()
 
 execute_process(

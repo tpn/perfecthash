@@ -88,11 +88,29 @@ paths = glob.glob(sys.argv[1] + '/PerfectHashTableCreate*.csv')
 with open(paths[0], newline='') as stream:
     row = list(csv.DictReader(stream))[-1]
 assert row['UsedAssigned16'] == 'Y', row
+assert int(row['NumberOfVertices']) <= 65536, row
 ]=] "${TEST_OUTPUT}"
     RESULT_VARIABLE assigned16_result
   )
   if(NOT assigned16_result EQUAL 0)
-    message(FATAL_ERROR "Expected 16-bit Assigned table (UsedAssigned16 == Y)")
+    message(FATAL_ERROR "Expected 16-bit Assigned graph (UsedAssigned16 == Y and NumberOfVertices <= 65536)")
+  endif()
+endif()
+
+if(TEST_EXPECT_ASSIGNED16_HYBRID)
+  execute_process(
+    COMMAND "${TEST_PYTHON}" -c [=[
+import csv, glob, sys
+paths = glob.glob(sys.argv[1] + '/PerfectHashTableCreate*.csv')
+with open(paths[0], newline='') as stream:
+    row = list(csv.DictReader(stream))[-1]
+assert row['UsedAssigned16'] == 'Y', row
+assert int(row['NumberOfVertices']) > 65536, row
+]=] "${TEST_OUTPUT}"
+    RESULT_VARIABLE assigned16_hybrid_result
+  )
+  if(NOT assigned16_hybrid_result EQUAL 0)
+    message(FATAL_ERROR "Expected hybrid 16-bit Assigned table (UsedAssigned16 == Y and NumberOfVertices > 65536)")
   endif()
 endif()
 
@@ -366,7 +384,7 @@ if(EXISTS "${gen_dir}/Cargo.toml")
   endif()
 
   file(READ "${gen_dir}/${table_name}_RustLib.rs" rust_lib_text)
-  if(TEST_EXPECT_ASSIGNED16)
+  if(TEST_EXPECT_ASSIGNED16 OR TEST_EXPECT_ASSIGNED16_HYBRID)
     string(FIND "${rust_lib_text}" "pub type TableDataType = u16;" u16_pos)
     if(u16_pos EQUAL -1)
       message(FATAL_ERROR
@@ -386,7 +404,7 @@ if(EXISTS "${gen_dir}/Cargo.toml")
   endforeach()
 
   execute_process(
-    COMMAND "${TEST_CARGO}" test --quiet --release
+    COMMAND "${TEST_CARGO}" test --quiet
     WORKING_DIRECTORY "${gen_dir}"
     RESULT_VARIABLE result
     OUTPUT_VARIABLE stdout
