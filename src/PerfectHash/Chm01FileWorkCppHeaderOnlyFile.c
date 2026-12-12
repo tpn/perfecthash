@@ -389,10 +389,12 @@ SaveCppHeaderOnlyFileChm01(
     // isa_sve2_bitperm / isa_bmi2 (alongside isa_portable).
     //
 
-    OUTPUT_RAW("// Note: index() uses portable C++ bit extraction for ODR consistency;\n");
-    OUTPUT_RAW("// use isa_sve2_bitperm::index() or isa_bmi2::index() in ISA-targeted TUs\n");
-    OUTPUT_RAW("// (note that compiling any TU with -mbmi2/+sve2-bitperm lets the compiler\n");
-    OUTPUT_RAW("// emit those instructions in non-inlined COMDAT definitions).\n");
+    if (KeysWereDownsized(Keys)) {
+        OUTPUT_RAW("// Note: index() uses portable C++ bit extraction for ODR consistency;\n");
+        OUTPUT_RAW("// use isa_sve2_bitperm::index() or isa_bmi2::index() in ISA-targeted TUs\n");
+        OUTPUT_RAW("// (note that compiling any TU with -mbmi2/+sve2-bitperm lets the compiler\n");
+        OUTPUT_RAW("// emit those instructions in non-inlined COMDAT definitions).\n");
+    }
 
     OUTPUT_RAW("constexpr std::uint64_t extract_bits64("
                "std::uint64_t value, std::uint64_t bitmap) noexcept {\n");

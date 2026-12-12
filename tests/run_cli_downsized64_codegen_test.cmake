@@ -140,8 +140,14 @@ if(DEFINED TEST_OSX_ARCHITECTURES AND NOT TEST_OSX_ARCHITECTURES STREQUAL "")
 endif()
 if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
   if(TEST_GENERATOR MATCHES "Visual Studio|Xcode|Multi-Config")
+    set(multi_cfgs Debug Release RelWithDebInfo MinSizeRel "${TEST_BUILD_CONFIG}")
+    list(REMOVE_DUPLICATES multi_cfgs)
     file(APPEND "${init_cache_file}"
-      "set(CMAKE_CONFIGURATION_TYPES \"${TEST_BUILD_CONFIG}\" CACHE STRING \"\" FORCE)\n"
+      "if(NOT DEFINED CMAKE_CONFIGURATION_TYPES OR CMAKE_CONFIGURATION_TYPES STREQUAL \"\")\n"
+      "  set(CMAKE_CONFIGURATION_TYPES \"${multi_cfgs}\" CACHE STRING \"\" FORCE)\n"
+      "elseif(NOT \"${TEST_BUILD_CONFIG}\" IN_LIST CMAKE_CONFIGURATION_TYPES)\n"
+      "  set(CMAKE_CONFIGURATION_TYPES \"\${CMAKE_CONFIGURATION_TYPES};${TEST_BUILD_CONFIG}\" CACHE STRING \"\" FORCE)\n"
+      "endif()\n"
     )
   else()
     file(APPEND "${init_cache_file}"
@@ -194,7 +200,7 @@ file(MAKE_DIRECTORY "${c_build_dir}")
 file(TO_CMAKE_PATH "${c_build_dir}" c_build_dir_cmake)
 set(cpu_targets_hook "${TEST_OUTPUT}/record_cpu_targets.cmake")
 file(WRITE "${cpu_targets_hook}"
-  "file(GENERATE OUTPUT \"${c_build_dir_cmake}/target_paths.cmake\" CONTENT\n"
+  "file(GENERATE OUTPUT \"${c_build_dir_cmake}/target_paths_$<CONFIG>.cmake\" CONTENT\n"
   "[=======[\n"
   "set(_PH_TARGET_EXE_Test_${table_name} [=====[$<TARGET_FILE:Test_${table_name}>]=====])\n"
   "set(_PH_TARGET_EXE_CppHeaderOnlyTest_${table_name} [=====[$<TARGET_FILE:CppHeaderOnlyTest_${table_name}>]=====])\n"
@@ -229,8 +235,10 @@ if(NOT bld_res EQUAL 0)
   message(STATUS "stderr: ${bld_err}")
   message(FATAL_ERROR "Generated CPU project build failed (exit ${bld_res})")
 endif()
-if(EXISTS "${c_build_dir}/target_paths.cmake")
-  include("${c_build_dir}/target_paths.cmake")
+if(EXISTS "${c_build_dir}/target_paths_${TEST_BUILD_CONFIG}.cmake")
+  include("${c_build_dir}/target_paths_${TEST_BUILD_CONFIG}.cmake")
+elseif(EXISTS "${c_build_dir}/target_paths_.cmake")
+  include("${c_build_dir}/target_paths_.cmake")
 endif()
 
 function(find_built_exe out_var root_dir base_name)
@@ -638,7 +646,7 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "if(TARGET c_parity_accel)\n"
 "    string(APPEND _isa_paths_content \"set(_PH_TARGET_EXE_c_parity_accel [=====[$<TARGET_FILE:c_parity_accel>]=====])\\n\")\n"
 "endif()\n"
-"file(GENERATE OUTPUT \"\${CMAKE_CURRENT_BINARY_DIR}/target_paths.cmake\" CONTENT \"\${_isa_paths_content}\")\n"
+"file(GENERATE OUTPUT \"\${CMAKE_CURRENT_BINARY_DIR}/target_paths_$<CONFIG>.cmake\" CONTENT \"\${_isa_paths_content}\")\n"
 )
 
 execute_process(
@@ -670,8 +678,10 @@ if(NOT isa_bld_res EQUAL 0)
   message(STATUS "stderr: ${isa_bld_err}")
   message(FATAL_ERROR "ISA parity subproject build failed (exit ${isa_bld_res})")
 endif()
-if(EXISTS "${isa_bld_dir}/target_paths.cmake")
-  include("${isa_bld_dir}/target_paths.cmake")
+if(EXISTS "${isa_bld_dir}/target_paths_${TEST_BUILD_CONFIG}.cmake")
+  include("${isa_bld_dir}/target_paths_${TEST_BUILD_CONFIG}.cmake")
+elseif(EXISTS "${isa_bld_dir}/target_paths_.cmake")
+  include("${isa_bld_dir}/target_paths_.cmake")
 endif()
 
 file(READ "${isa_bld_dir}/built_accel_cxx.txt" built_accel_cxx)

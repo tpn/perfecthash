@@ -598,6 +598,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     set(_ph_test_tc_vars_file "${CMAKE_CURRENT_BINARY_DIR}/downsized64_toolchain_vars.cmake")
     file(WRITE "${_ph_test_tc_vars_file}" "# Auto-generated toolchain and cross-target settings\n")
     set(_ph_forward_nonempty_vars
+        CMAKE_CONFIGURATION_TYPES
         CMAKE_C_COMPILER_ARG1
         CMAKE_CXX_COMPILER_ARG1
         CMAKE_C_COMPILER_TARGET
