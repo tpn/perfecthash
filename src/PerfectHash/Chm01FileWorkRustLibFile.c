@@ -389,6 +389,7 @@ SaveRustLibFileChm01(
     // Write helpers and index routine.
     //
 
+    OUTPUT_RAW("#[inline]\n");
     OUTPUT_RAW("fn extract_bits64(value: u64, bitmap: u64) -> u64 {\n");
     OUTPUT_RAW("    let mut result = 0u64;\n");
     OUTPUT_RAW("    let mut out_bit = 0u32;\n");
@@ -404,6 +405,7 @@ SaveRustLibFileChm01(
     OUTPUT_RAW("    result\n");
     OUTPUT_RAW("}\n\n");
 
+    OUTPUT_RAW("#[inline]\n");
     OUTPUT_RAW("fn downsize_key(key: u64) -> KeyType {\n");
     OUTPUT_RAW("    let key = key & ORIGINAL_KEY_MASK;\n");
     OUTPUT_RAW("    if DOWNSIZE_BITMAP != 0 {\n");
@@ -413,10 +415,12 @@ SaveRustLibFileChm01(
     OUTPUT_RAW("    (key & KEY_MASK) as KeyType\n");
     OUTPUT_RAW("}\n\n");
 
+    OUTPUT_RAW("#[inline]\n");
     OUTPUT_RAW("fn rotr32(value: u32, shift: u32) -> u32 {\n");
     OUTPUT_RAW("    value.rotate_right(shift & 31)\n");
     OUTPUT_RAW("}\n\n");
 
+    OUTPUT_RAW("#[inline]\n");
     OUTPUT_RAW("pub fn index(key: OriginalKeyType) -> u32 {\n");
     OUTPUT_RAW("    if !SUPPORTED {\n");
     OUTPUT_RAW("        panic!(\"Unsupported hash/mask combination\");\n");

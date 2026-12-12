@@ -458,10 +458,39 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     )
 
     add_test(
+        NAME perfecthash.cli.codegen.bipartite.assigned16
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-bipartite-zero-16000-assigned16
+            -DTEST_KEY_COUNT=16000
+            -DTEST_EXPECT_ASSIGNED16=ON
+            -DTEST_MODE_FLAG=--UseBipartiteGraph
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
+    add_test(
         NAME perfecthash.cli.codegen.fastrange
         COMMAND ${CMAKE_COMMAND}
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
             -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-fastrange-zero-32769
+            -DTEST_EXPECT_ASSIGNED16_HYBRID=ON
+            -DTEST_MODE_FLAG=--UseFastRange
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.fastrange.assigned16
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-fastrange-zero-16000-assigned16
+            -DTEST_KEY_COUNT=16000
+            -DTEST_EXPECT_ASSIGNED16=ON
             -DTEST_MODE_FLAG=--UseFastRange
             -DTEST_PYTHON=${Python3_EXECUTABLE}
             -DTEST_CARGO=${CARGO_EXECUTABLE}
