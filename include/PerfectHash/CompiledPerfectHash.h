@@ -180,7 +180,26 @@ Crc32u32_C(
 #define RotateLeft32  _rotl
 #define RotateRight64 _rotr64
 #define RotateLeft64  _rotl64
+#if defined(__ARM_FEATURE_SVE2_BITPERM) && \
+    (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
+static inline
+uint64_t
+ExtractBits64Sve2BitPerm(
+    uint64_t Value,
+    uint64_t Mask
+    )
+{
+    svuint64_t Vec;
+    svuint64_t Extracted;
+
+    Vec = svdup_n_u64(Value);
+    Extracted = svbext_n_u64(Vec, Mask);
+    return svlastb_u64(svptrue_pat_b64(SV_VL1), Extracted);
+}
+#define ExtractBits64 ExtractBits64Sve2BitPerm
+#else
 #define ExtractBits64 ExtractBits64_C
+#endif
 #define Crc32u32      __crc32cw
 // PMCCNTR_EL0: S3_3_C9_C13_0, matching Windows ReadTimeStampCounter().
 #define __rdtsc() ((uint64_t)_ReadStatusReg(0x5ce8))

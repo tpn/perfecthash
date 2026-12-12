@@ -5369,8 +5369,17 @@ if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_X86_64)
 endif()
 
 set(PERFECTHASH_HAS_ARM64_SVE2_BITPERM FALSE CACHE INTERNAL "SVE2 BitPerm kernel compiled" FORCE)
-if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
-    set(_ph_sve2_kernel_flags "-march=armv8-a+sve2-bitperm" "-msve-vector-bits=scalable")
+if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        set(_ph_sve2_kernel_flags "")
+        set(_ph_sve2_native_arch_flag "")
+    elseif(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set(_ph_sve2_kernel_flags "/clang:-march=armv8-a+sve2-bitperm" "/clang:-msve-vector-bits=scalable")
+        set(_ph_sve2_native_arch_flag "/clang:-march=native")
+    else()
+        set(_ph_sve2_kernel_flags "-march=armv8-a+sve2-bitperm" "-msve-vector-bits=scalable")
+        set(_ph_sve2_native_arch_flag "-march=native")
+    endif()
     set(_ph_try_configs "")
     if(CMAKE_CONFIGURATION_TYPES)
         set(_ph_try_configs ${CMAKE_CONFIGURATION_TYPES})
@@ -5425,12 +5434,32 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
         file(MAKE_DIRECTORY "${_ph_sve2_probe_src}")
         file(WRITE "${_ph_sve2_probe_src}/sve2_probe.c"
             "#include <arm_sve.h>\n"
+            "#include <stddef.h>\n"
             "#include <stdint.h>\n"
-            "uint64_t PhProbeSve2BitPerm(uint64_t Value, uint64_t Mask);\n"
-            "uint64_t PhProbeSve2BitPerm(uint64_t Value, uint64_t Mask) {\n"
-            "    svuint64_t Vec = svdup_n_u64(Value);\n"
-            "    svuint64_t Ext = svbext_n_u64(Vec, Mask);\n"
-            "    return svlastb_u64(svptrue_pat_b64(SV_VL1), Ext);\n"
+            "uint64_t PhProbeSve2BitPerm(const uint64_t *Keys64, size_t Count, uint64_t Mask, uint32_t *Dest32);\n"
+            "uint64_t PhProbeSve2BitPerm(const uint64_t *Keys64, size_t Count, uint64_t Mask, uint32_t *Dest32) {\n"
+            "    size_t Lanes64 = (size_t)svcntd();\n"
+            "    size_t Lanes32 = (size_t)svcntw();\n"
+            "    svbool_t PgAll64 = svptrue_b64();\n"
+            "    svbool_t PgAll32 = svptrue_b32();\n"
+            "    svuint64_t MaskVec = svdup_n_u64(Mask);\n"
+            "    if (Count >= Lanes64 * 2) {\n"
+            "        svuint64_t Vec0 = svld1_u64(PgAll64, Keys64);\n"
+            "        svuint64_t Vec1 = svld1_u64(PgAll64, Keys64 + Lanes64);\n"
+            "        svuint64_t Ext0 = svbext_u64(Vec0, MaskVec);\n"
+            "        svuint64_t Ext1 = svbext_u64(Vec1, MaskVec);\n"
+            "        svuint32_t Pack = svuzp1_u32(svreinterpret_u32_u64(Ext0), svreinterpret_u32_u64(Ext1));\n"
+            "        svst1_u32(PgAll32, Dest32, Pack);\n"
+            "    }\n"
+            "    if (Lanes32 > 0 && Count > 0) {\n"
+            "        svbool_t PgTail = svwhilelt_b64_u64((uint64_t)0, (uint64_t)Count);\n"
+            "        svuint64_t VecTail = svld1_u64(PgTail, Keys64);\n"
+            "        svuint64_t ExtTail = svbext_u64(VecTail, MaskVec);\n"
+            "        svst1w_u64(PgTail, Dest32, ExtTail);\n"
+            "    }\n"
+            "    svuint64_t ScalarVec = svdup_n_u64(Mask);\n"
+            "    svuint64_t ScalarExt = svbext_n_u64(ScalarVec, Mask);\n"
+            "    return svlastb_u64(svptrue_pat_b64(SV_VL1), ScalarExt);\n"
             "}\n"
         )
         file(WRITE "${_ph_sve2_probe_root}/probe_plat_vars.cmake"
@@ -5457,12 +5486,14 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
             "endif()\n"
             "project(PhSve2Probe LANGUAGES C)\n"
             "add_library(ph_sve2_probe OBJECT sve2_probe.c)\n"
-            "if(PH_ENABLE_NATIVE_ARCH)\n"
-            "    target_compile_options(ph_sve2_probe PRIVATE -march=native)\n"
+            "if(PH_ENABLE_NATIVE_ARCH AND NOT \"${_ph_sve2_native_arch_flag}\" STREQUAL \"\")\n"
+            "    target_compile_options(ph_sve2_probe PRIVATE \"${_ph_sve2_native_arch_flag}\")\n"
             "endif()\n"
-            "set_source_files_properties(sve2_probe.c PROPERTIES\n"
-            "    COMPILE_OPTIONS \"-march=armv8-a+sve2-bitperm;-msve-vector-bits=scalable\"\n"
-            ")\n"
+            "if(NOT \"${_ph_sve2_kernel_flags}\" STREQUAL \"\")\n"
+            "    set_source_files_properties(sve2_probe.c PROPERTIES\n"
+            "        COMPILE_OPTIONS \"${_ph_sve2_kernel_flags}\"\n"
+            "    )\n"
+            "endif()\n"
         )
         set(_ph_saved_try_cfg "${CMAKE_TRY_COMPILE_CONFIGURATION}")
         set(_ph_had_try_plat_vars FALSE)
@@ -5593,13 +5624,16 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
     if(PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM)
         add_compile_definitions(PH_HAS_ARM64_SVE2_BITPERM=1)
         set(PERFECTHASH_HAS_ARM64_SVE2_BITPERM TRUE CACHE INTERNAL "SVE2 BitPerm kernel compiled" FORCE)
-        set_source_files_properties(
-            "Downsize64Sve2.c"
-            PROPERTIES
-            COMPILE_OPTIONS "${_ph_sve2_kernel_flags}"
-        )
+        if(NOT "${_ph_sve2_kernel_flags}" STREQUAL "")
+            set_source_files_properties(
+                "Downsize64Sve2.c"
+                PROPERTIES
+                COMPILE_OPTIONS "${_ph_sve2_kernel_flags}"
+            )
+        endif()
     endif()
     unset(_ph_sve2_kernel_flags)
+    unset(_ph_sve2_native_arch_flag)
 endif()
 
 if(WIN32)

@@ -345,6 +345,41 @@ def main():
                 f"Unexpected JIT row in process --compact-pilot:\n{out_proc_pilot}"
             )
 
+    # 7. Execution-speed QoS & heterogeneous performance-core pinning flags.
+    out_pcore = run("--keys=256", "--pin-pcore", *fast)
+    if "Lookup avg (PerfectHash):" not in out_pcore:
+        raise AssertionError(f"Expected lookup output with --pin-pcore:\n{out_pcore}")
+
+    out_keep_qos = run("--keys=256", "--keep-os-qos", *fast)
+    if "Lookup avg (PerfectHash):" not in out_keep_qos:
+        raise AssertionError(
+            f"Expected lookup output with --keep-os-qos:\n{out_keep_qos}"
+        )
+
+    if HAS_PROCESS_COMPARE:
+        out_proc_pcore = run(
+            "--keys=256",
+            "--compare-backends-process",
+            "--pin-pcore",
+            "--keep-os-qos",
+            "--process-iterations=1",
+            *fast,
+        )
+        if not re.search(r"^rawdog\s+\d", out_proc_pcore, re.MULTILINE):
+            raise AssertionError(
+                f"Missing rawdog row in process --pin-pcore:\n{out_proc_pcore}"
+            )
+
+    # Mutually exclusive --pin-pcore and --pin-cpu=0 must fail cleanly.
+    out_conflict = run("--keys=256", "--pin-pcore", "--pin-cpu=0", *fast, expect_ok=False)
+    if "mutually exclusive" not in out_conflict.lower():
+        raise AssertionError(
+            f"Expected mutual-exclusion diagnostic for --pin-pcore --pin-cpu=0:\n{out_conflict}"
+        )
+
+    # Out-of-range --pin-cpu must fail cleanly.
+    run("--keys=256", "--pin-cpu=999999", *fast, expect_ok=False)
+
 
 if __name__ == "__main__":
     main()

@@ -22,6 +22,105 @@ Abstract:
 //
 
 #ifdef PH_WINDOWS
+
+#define PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS 4
+#define PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION 1u
+#define PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED 0x1u
+
+typedef struct _PH_CLI_POWER_THROTTLING_STATE {
+    ULONG Version;
+    ULONG ControlMask;
+    ULONG StateMask;
+} PH_CLI_POWER_THROTTLING_STATE, *PPH_CLI_POWER_THROTTLING_STATE;
+
+typedef BOOL (WINAPI *PPH_CLI_GET_PROCESS_INFORMATION)(
+    _In_ HANDLE Process,
+    _In_ INT ProcessInformationClass,
+    _Out_writes_bytes_(ProcessInformationSize) PVOID ProcessInformation,
+    _In_ DWORD ProcessInformationSize
+    );
+
+typedef BOOL (WINAPI *PPH_CLI_SET_PROCESS_INFORMATION)(
+    _In_ HANDLE Process,
+    _In_ INT ProcessInformationClass,
+    _In_reads_bytes_(ProcessInformationSize) PVOID ProcessInformation,
+    _In_ DWORD ProcessInformationSize
+    );
+
+static
+VOID
+EnableCliExecutionSpeedHighQos(
+    VOID
+    )
+{
+    WCHAR EnvBuffer[16] = { 0 };
+    DWORD EnvLength;
+    HMODULE KernelModule;
+    PPH_CLI_GET_PROCESS_INFORMATION GetProcessInformationFn = NULL;
+    PPH_CLI_SET_PROCESS_INFORMATION SetProcessInformationFn = NULL;
+    PH_CLI_POWER_THROTTLING_STATE ThrottlingState;
+
+    EnvLength = GetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS",
+                                        EnvBuffer,
+                                        ARRAYSIZE(EnvBuffer));
+    if (EnvLength > 0 &&
+        !(EnvLength == 1 && EnvBuffer[0] == L'0')) {
+        return;
+    }
+
+    KernelModule = GetModuleHandleW(L"kernel32.dll");
+    if (KernelModule == NULL) {
+        KernelModule = GetModuleHandleW(L"KernelBase.dll");
+    }
+    if (KernelModule == NULL) {
+        return;
+    }
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    GetProcessInformationFn = (PPH_CLI_GET_PROCESS_INFORMATION)(
+        GetProcAddress(KernelModule, "GetProcessInformation")
+    );
+    SetProcessInformationFn = (PPH_CLI_SET_PROCESS_INFORMATION)(
+        GetProcAddress(KernelModule, "SetProcessInformation")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+    if (SetProcessInformationFn == NULL) {
+        return;
+    }
+
+    ThrottlingState.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    ThrottlingState.ControlMask = 0u;
+    ThrottlingState.StateMask = 0u;
+
+    if (GetProcessInformationFn != NULL &&
+        GetProcessInformationFn(GetCurrentProcess(),
+                                PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                                &ThrottlingState,
+                                (DWORD)sizeof(ThrottlingState)) != FALSE) {
+        if ((ThrottlingState.ControlMask &
+             PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0u &&
+            (ThrottlingState.StateMask &
+             PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0u) {
+            return;
+        }
+    }
+
+    ThrottlingState.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    ThrottlingState.ControlMask =
+        PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    ThrottlingState.StateMask = 0u;
+    (VOID)SetProcessInformationFn(GetCurrentProcess(),
+                                  PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                                  &ThrottlingState,
+                                  (DWORD)sizeof(ThrottlingState));
+}
+
 DECLSPEC_NORETURN
 VOID
 WINAPI
@@ -39,6 +138,8 @@ mainCRTStartup(
     PPERFECT_HASH_PRINT_MESSAGE PerfectHashPrintMessage;
     PICLASSFACTORY_CREATE_INSTANCE CreateInstance;
     INT NumberOfArguments = 0;
+
+    EnableCliExecutionSpeedHighQos();
 
     CommandLineW = GetCommandLineW();
     ArgvW = CommandLineToArgvW(CommandLineW, &NumberOfArguments);
