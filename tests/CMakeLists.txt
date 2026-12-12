@@ -654,11 +654,14 @@ if(NOT PERFECTHASH_IS_EMSCRIPTEN)
             ${CMAKE_C_COMPILER}
             ${CMAKE_CXX_COMPILER}
             ${CMAKE_GENERATOR}
+            "$<BOOL:${CMAKE_CROSSCOMPILING}>"
     )
     set_tests_properties(
         perfecthash.cmake.pgo_options
         PROPERTIES
             SKIP_RETURN_CODE 77
-            TIMEOUT 900
+            PROCESSORS 8
+            LABELS "pgo"
+            TIMEOUT 1200
     )
 endif()

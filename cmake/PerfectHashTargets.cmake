@@ -1,6 +1,8 @@
 include_guard(GLOBAL)
 
-if(MSVC AND PERFECTHASH_ENABLE_PGO_GENERATE AND NOT TARGET PerfectHashPgoAtexitShim)
+if(PERFECTHASH_PGO_TOOLCHAIN STREQUAL "msvc"
+   AND PERFECTHASH_ENABLE_PGO_GENERATE
+   AND NOT TARGET PerfectHashPgoAtexitShim)
     #
     # Compile the /NODEFAULTLIB atexit -> __imp__crt_atexit forwarding shim as a
     # native COFF object (intentionally without /GL) so LTCG does not prune
@@ -34,7 +36,7 @@ function(perfecthash_apply_pgo_settings target)
     get_target_property(ph_target_type ${target} TYPE)
     get_target_property(ph_uses_nodefaultlib ${target} PERFECTHASH_USES_NODEFAULTLIB)
 
-    if(MSVC)
+    if(PERFECTHASH_PGO_TOOLCHAIN STREQUAL "msvc")
         # Under /GL + /Wall + /WX, LTCG backend codegen in link.exe re-evaluates
         # inline heuristics across Windows SDK headers (e.g. winbase.h C4710/C4711).
         target_compile_options(
@@ -62,7 +64,7 @@ function(perfecthash_apply_pgo_settings target)
             target_link_options(
                 ${target}
                 INTERFACE
-                $<$<NOT:$<CONFIG:Debug>>:/LTCG>
+                "$<BUILD_INTERFACE:$<$<NOT:$<CONFIG:Debug>>:/LTCG>>"
             )
         else()
             set(_ph_pgd_path "${PERFECTHASH_PGO_EFFECTIVE_DIR}/${target}.pgd")
@@ -108,51 +110,67 @@ function(perfecthash_apply_pgo_settings target)
                 endif()
             endif()
         endif()
-    elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-        set(_ph_link_scope PRIVATE)
-        if(ph_target_type STREQUAL "STATIC_LIBRARY")
-            set(_ph_link_scope PUBLIC)
+    elseif(PERFECTHASH_PGO_TOOLCHAIN STREQUAL "gcc")
+        file(TO_CMAKE_PATH "${CMAKE_BINARY_DIR}" _ph_gcc_build_root)
+        set(_ph_gcc_prefix_opt "")
+        if(CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL "8.0")
+            set(_ph_gcc_prefix_opt ";-fprofile-prefix-path=${_ph_gcc_build_root}")
         endif()
         if(PERFECTHASH_ENABLE_PGO_GENERATE)
             target_compile_options(
                 ${target}
                 PRIVATE
-                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-generate=${PERFECTHASH_PGO_EFFECTIVE_DIR};-fprofile-update=atomic>"
+                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-generate=${PERFECTHASH_PGO_EFFECTIVE_DIR};-fprofile-update=atomic${_ph_gcc_prefix_opt}>"
             )
-            target_link_options(
-                ${target}
-                ${_ph_link_scope}
-                "-fprofile-generate=${PERFECTHASH_PGO_EFFECTIVE_DIR}"
-            )
+            if(ph_target_type STREQUAL "STATIC_LIBRARY")
+                target_link_options(
+                    ${target}
+                    PUBLIC
+                    "$<BUILD_INTERFACE:-fprofile-generate=${PERFECTHASH_PGO_EFFECTIVE_DIR}>"
+                )
+            else()
+                target_link_options(
+                    ${target}
+                    PRIVATE
+                    "-fprofile-generate=${PERFECTHASH_PGO_EFFECTIVE_DIR}"
+                )
+            endif()
         elseif(PERFECTHASH_ENABLE_PGO_USE)
             target_compile_options(
                 ${target}
                 PRIVATE
-                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-use=${PERFECTHASH_PGO_EFFECTIVE_DIR};-fprofile-correction;-Wno-missing-profile>"
+                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-use=${PERFECTHASH_PGO_EFFECTIVE_DIR};-fprofile-correction;-Wno-missing-profile${_ph_gcc_prefix_opt}>"
             )
-            target_link_options(
-                ${target}
-                ${_ph_link_scope}
-                "-fprofile-use=${PERFECTHASH_PGO_EFFECTIVE_DIR}"
-                "-fprofile-correction"
-            )
+            if(NOT ph_target_type STREQUAL "STATIC_LIBRARY")
+                target_link_options(
+                    ${target}
+                    PRIVATE
+                    "-fprofile-use=${PERFECTHASH_PGO_EFFECTIVE_DIR}"
+                    "-fprofile-correction"
+                )
+            endif()
         endif()
-    elseif(CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
-        set(_ph_link_scope PRIVATE)
-        if(ph_target_type STREQUAL "STATIC_LIBRARY")
-            set(_ph_link_scope PUBLIC)
-        endif()
+    elseif(PERFECTHASH_PGO_TOOLCHAIN STREQUAL "clang")
         if(PERFECTHASH_ENABLE_PGO_GENERATE)
+            set(_ph_clang_raw_pattern "${PERFECTHASH_PGO_EFFECTIVE_DIR}/perfecthash-%p-%m.profraw")
             target_compile_options(
                 ${target}
                 PRIVATE
-                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-generate>"
+                "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-generate=${_ph_clang_raw_pattern}>"
             )
-            target_link_options(
-                ${target}
-                ${_ph_link_scope}
-                "-fprofile-instr-generate"
-            )
+            if(ph_target_type STREQUAL "STATIC_LIBRARY")
+                target_link_options(
+                    ${target}
+                    PUBLIC
+                    "$<BUILD_INTERFACE:-fprofile-instr-generate>"
+                )
+            else()
+                target_link_options(
+                    ${target}
+                    PRIVATE
+                    "-fprofile-instr-generate"
+                )
+            endif()
         elseif(PERFECTHASH_ENABLE_PGO_USE)
             if(PERFECTHASH_PGO_EFFECTIVE_DIR MATCHES "\\.profdata$")
                 set(_ph_profdata "${PERFECTHASH_PGO_EFFECTIVE_DIR}")
@@ -165,11 +183,32 @@ function(perfecthash_apply_pgo_settings target)
                     PRIVATE
                     "$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-use=${_ph_profdata};-Wno-profile-instr-out-of-date;-Wno-profile-instr-unprofiled>"
                 )
-                target_link_options(
-                    ${target}
-                    ${_ph_link_scope}
-                    "-fprofile-instr-use=${_ph_profdata}"
-                )
+                if(NOT ph_target_type STREQUAL "STATIC_LIBRARY")
+                    target_link_options(
+                        ${target}
+                        PRIVATE
+                        "-fprofile-instr-use=${_ph_profdata}"
+                    )
+                endif()
+                get_target_property(_ph_target_source_dir ${target} SOURCE_DIR)
+                get_target_property(_ph_target_sources ${target} SOURCES)
+                if(_ph_target_sources)
+                    foreach(_ph_src IN LISTS _ph_target_sources)
+                        if(_ph_src MATCHES "^\\$<")
+                            continue()
+                        endif()
+                        if(IS_ABSOLUTE "${_ph_src}")
+                            set(_ph_src_abs "${_ph_src}")
+                        else()
+                            set(_ph_src_abs "${_ph_target_source_dir}/${_ph_src}")
+                        endif()
+                        set_property(
+                            SOURCE "${_ph_src_abs}"
+                            TARGET_DIRECTORY ${target}
+                            APPEND PROPERTY OBJECT_DEPENDS "${_ph_profdata}"
+                        )
+                    endforeach()
+                endif()
             else()
                 message(
                     WARNING

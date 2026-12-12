@@ -8,6 +8,13 @@ Orchestrates:
      lookups, JIT compilation/dispatch, and PerfectHashCreate CLI (when built)
   3. Profile verification & merge (pgomgr on MSVC, llvm-profdata on Clang, .gcda on GCC)
   4. Optimized PGO configure + build (-DPERFECTHASH_ENABLE_PGO_USE=ON) and smoke check
+
+Note on static archives:
+  Clang shares merged `perfecthash.profdata` across shared and static targets; on
+  GCC and MSVC, static archive targets (`PerfectHashOnlineStatic`,
+  `PerfectHashOnlineCoreStatic`) compile cleanly without profile warnings while
+  all active shared `PhOnlineJit` libraries and `PerfectHashCreateExe` in the
+  selected target/profile set are trained directly.
 """
 
 from __future__ import annotations
@@ -33,6 +40,12 @@ CURATED_HASHES: tuple[tuple[str, int], ...] = (
     ("Mulshrolate4RX", 8),
 )
 
+SHARED_ONLINE_TARGETS: tuple[str, ...] = (
+    "PerfectHash",
+    "PerfectHashOnlineCore",
+    "PerfectHashOnline",
+)
+
 PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
 PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 = 1 << 3
 PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
@@ -45,6 +58,69 @@ PH_ONLINE_JIT_BACKEND_AUTO = 0
 PH_ONLINE_JIT_BACKEND_RAWDOG = 1
 PH_ONLINE_JIT_BACKEND_LLVM = 2
 PH_ONLINE_JIT_MAX_ISA_AUTO = 0
+
+
+def verify_curated_hashes_in_sync(source_dir: Path) -> None:
+    ph_header = source_dir / "include" / "PerfectHash" / "PerfectHash.h"
+    jit_header = source_dir / "include" / "PerfectHash" / "PerfectHashOnlineJit.h"
+    if not ph_header.is_file() or not jit_header.is_file():
+        return
+
+    ph_text = ph_header.read_text(encoding="utf-8", errors="replace")
+    macro_match = re.search(
+        r"#define\s+PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY\(ENTRY\)\s*"
+        r"((?:\\\r?\n|[^\r\n])*)",
+        ph_text,
+    )
+    if not macro_match:
+        raise RuntimeError(
+            "Could not parse PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY in "
+            f"{ph_header}"
+        )
+    header_good_names = tuple(
+        re.findall(r"ENTRY\(\s*([A-Za-z0-9_]+)\s*\)", macro_match.group(1))
+    )
+    if not header_good_names:
+        raise RuntimeError(
+            "Found zero ENTRY(...) items in "
+            f"PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY ({ph_header})"
+        )
+
+    jit_text = jit_header.read_text(encoding="utf-8", errors="replace")
+    enum_match = re.search(
+        r"typedef\s+enum\s+PH_ONLINE_JIT_HASH_FUNCTION\s*\{([^}]*)\}",
+        jit_text,
+        re.DOTALL,
+    )
+    if not enum_match:
+        raise RuntimeError(
+            f"Could not parse PH_ONLINE_JIT_HASH_FUNCTION in {jit_header}"
+        )
+    enum_values: dict[str, int] = {}
+    next_val = 0
+    for raw_item in enum_match.group(1).split(","):
+        cleaned = re.sub(r"//.*", "", raw_item).strip()
+        if not cleaned:
+            continue
+        item_match = re.match(
+            r"^PhOnlineJitHash([A-Za-z0-9_]+)(?:\s*=\s*(\d+))?$", cleaned
+        )
+        if not item_match:
+            continue
+        name = item_match.group(1)
+        if item_match.group(2) is not None:
+            next_val = int(item_match.group(2))
+        enum_values[name] = next_val
+        next_val += 1
+
+    expected = tuple(
+        (name, enum_values[name]) for name in header_good_names if name in enum_values
+    )
+    if expected != CURATED_HASHES:
+        raise RuntimeError(
+            f"CURATED_HASHES {CURATED_HASHES} out of sync with "
+            f"canonical headers {expected}"
+        )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -192,7 +268,19 @@ def read_cmake_cache_var(build_dir: Path, key: str) -> str | None:
     return None
 
 
+def cmake_bool_is_true(value: str | None, *, default: bool = False) -> bool:
+    if value is None or value == "":
+        return default
+    return value.strip().upper() in ("1", "ON", "YES", "TRUE", "Y")
+
+
 def detect_compiler_family(build_dir: Path) -> str:
+    toolchain = (
+        read_cmake_cache_var(build_dir, "PERFECTHASH_PGO_TOOLCHAIN") or ""
+    ).strip()
+    if toolchain in ("msvc", "gcc", "clang"):
+        return toolchain
+
     compiler_id = (
         read_cmake_cache_var(build_dir, "PERFECTHASH_DETECTED_C_COMPILER_ID")
         or read_cmake_cache_var(build_dir, "CMAKE_C_COMPILER_ID")
@@ -217,6 +305,31 @@ def detect_compiler_family(build_dir: Path) -> str:
     )
 
 
+def detect_compiler_major_version(
+    build_dir: Path, c_compiler: str | None
+) -> str | None:
+    ver = (
+        read_cmake_cache_var(build_dir, "PERFECTHASH_DETECTED_C_COMPILER_VERSION")
+        or read_cmake_cache_var(build_dir, "CMAKE_C_COMPILER_VERSION")
+        or ""
+    ).strip()
+    if not ver:
+        for comp_cmake in (build_dir / "CMakeFiles").rglob("CMakeCCompiler.cmake"):
+            text = comp_cmake.read_text(encoding="utf-8", errors="replace")
+            match = re.search(r'set\(CMAKE_C_COMPILER_VERSION\s+"([^"]+)"\)', text)
+            if match:
+                ver = match.group(1).strip()
+                break
+    ver_match = re.match(r"^(\d+)", ver)
+    if ver_match:
+        return ver_match.group(1)
+    if c_compiler:
+        suffix_match = re.search(r"-(\d+)(?:\.exe)?$", Path(c_compiler).name)
+        if suffix_match:
+            return suffix_match.group(1)
+    return None
+
+
 def discover_llvm_profdata(explicit: str | None, build_dir: Path) -> str:
     if explicit:
         found = shutil.which(explicit) or (
@@ -227,18 +340,28 @@ def discover_llvm_profdata(explicit: str | None, build_dir: Path) -> str:
         raise FileNotFoundError(f"Explicit llvm-profdata not found: {explicit}")
 
     c_compiler = read_cmake_cache_var(build_dir, "CMAKE_C_COMPILER")
+    major_ver = detect_compiler_major_version(build_dir, c_compiler)
+
     if c_compiler:
         compiler_path = Path(c_compiler)
-        sibling_names = ["llvm-profdata"]
-        ver_match = re.search(r"-(\d+)(?:\.exe)?$", compiler_path.name)
-        if ver_match:
-            sibling_names.insert(0, f"llvm-profdata-{ver_match.group(1)}")
-        for name in sibling_names:
-            candidate = compiler_path.parent / (
-                f"{name}.exe" if os.name == "nt" else name
-            )
-            if candidate.is_file():
-                return str(candidate)
+        candidate_dirs: list[Path] = []
+        for parent in (compiler_path.resolve().parent, compiler_path.parent):
+            if parent not in candidate_dirs:
+                candidate_dirs.append(parent)
+        sibling_names: list[str] = []
+        if major_ver:
+            sibling_names.append(f"llvm-profdata-{major_ver}")
+        sibling_names.append("llvm-profdata")
+        for directory in candidate_dirs:
+            for name in sibling_names:
+                candidate = directory / (f"{name}.exe" if os.name == "nt" else name)
+                if candidate.is_file():
+                    return str(candidate)
+
+    if major_ver:
+        matched_major = shutil.which(f"llvm-profdata-{major_ver}")
+        if matched_major:
+            return matched_major
 
     direct = shutil.which("llvm-profdata")
     if direct:
@@ -273,7 +396,6 @@ def discover_msvc_pgo_tools(
     if c_compiler:
         cl_dir = Path(c_compiler).resolve().parent
         extra_dirs.append(cl_dir)
-        # Cross-host layout (e.g. Hostx64/arm64 -> check Hostarm64/arm64 & Hostx64/x64).
         vc_bin_root = cl_dir.parent.parent
         if vc_bin_root.is_dir():
             for sub in ("Hostarm64/arm64", "Hostx64/x64", "Hostx64/arm64"):
@@ -313,57 +435,118 @@ def discover_msvc_pgo_tools(
     return pgomgr_path, extra_dirs
 
 
-def find_built_shared_library(build_dir: Path, config: str) -> Path:
+def normalize_build_profile(raw_profile: str | None) -> str:
+    norm = (raw_profile or "full").strip().lower()
+    if norm == "online-rawdog":
+        return "online-rawdog-jit"
+    if norm == "online-rawdog-llvm":
+        return "online-rawdog-and-llvm-jit"
+    return norm or "full"
+
+
+def resolve_selected_target_names(
+    build_dir: Path, explicit_targets: list[str] | None
+) -> tuple[list[str], bool]:
+    if explicit_targets:
+        requested = {t.strip() for t in explicit_targets if t and t.strip()}
+        if "all" in {r.lower() for r in requested}:
+            return resolve_selected_target_names(build_dir, None)
+        shared = [t for t in SHARED_ONLINE_TARGETS if t in requested]
+        want_cli = (
+            "PerfectHashCreateExe" in requested or "PerfectHashCreate" in requested
+        )
+        if not shared and not want_cli:
+            raise RuntimeError(
+                f"Requested --target {sorted(requested)} does not include any "
+                f"trainable shared library ({', '.join(SHARED_ONLINE_TARGETS)}) "
+                "or PerfectHashCreateExe."
+            )
+        return shared, want_cli
+
+    profile = normalize_build_profile(
+        read_cmake_cache_var(build_dir, "PERFECTHASH_BUILD_PROFILE")
+    )
+    build_exes = cmake_bool_is_true(
+        read_cmake_cache_var(build_dir, "PERFECTHASH_BUILD_EXES"),
+        default=(profile == "full"),
+    )
+    if profile == "online-rawdog-jit":
+        return ["PerfectHashOnlineCore"], False
+    if profile in ("online-rawdog-and-llvm-jit", "online-llvm-jit"):
+        return ["PerfectHash", "PerfectHashOnlineCore"], False
+    return list(SHARED_ONLINE_TARGETS), build_exes
+
+
+def shared_library_filename(target_name: str) -> str:
     if os.name == "nt":
-        names = (
-            "PerfectHash.dll",
-            "PerfectHashOnlineCore.dll",
-            "PerfectHashOnline.dll",
-        )
+        return f"{target_name}.dll"
+    if sys.platform == "darwin":
+        return f"lib{target_name}.dylib"
+    return f"lib{target_name}.so"
+
+
+def find_target_shared_library(build_dir: Path, config: str, target_name: str) -> Path:
+    filename = shared_library_filename(target_name)
+    is_multi_config = bool(read_cmake_cache_var(build_dir, "CMAKE_CONFIGURATION_TYPES"))
+    if os.name == "nt":
         subdirs = (
-            build_dir / "bin" / config,
-            build_dir / "bin",
-            build_dir / "lib" / config,
-            build_dir / "lib",
+            (build_dir / "bin" / config, build_dir / "lib" / config)
+            if is_multi_config
+            else (build_dir / "bin", build_dir / "lib", build_dir / "bin" / config)
         )
-    elif sys.platform == "darwin":
-        names = (
-            "libPerfectHash.dylib",
-            "libPerfectHashOnlineCore.dylib",
-            "libPerfectHashOnline.dylib",
-        )
-        subdirs = (build_dir / "lib" / config, build_dir / "lib")
     else:
-        names = (
-            "libPerfectHash.so",
-            "libPerfectHashOnlineCore.so",
-            "libPerfectHashOnline.so",
+        subdirs = (
+            (build_dir / "lib" / config,)
+            if is_multi_config
+            else (build_dir / "lib", build_dir / "lib" / config)
         )
-        subdirs = (build_dir / "lib" / config, build_dir / "lib")
 
     for subdir in subdirs:
-        for name in names:
-            candidate = subdir / name
-            if candidate.is_file():
-                return candidate
-
-    for name in names:
-        matches = list(build_dir.rglob(name))
-        if matches:
-            return matches[0]
+        candidate = subdir / filename
+        if candidate.is_file():
+            return candidate
 
     raise FileNotFoundError(
-        f"Failed to locate built PerfectHash shared library under {build_dir}"
+        f"Failed to locate built shared library '{filename}' for target "
+        f"'{target_name}' (config='{config}') under {build_dir}"
     )
 
 
 def find_built_cli_exe(build_dir: Path, config: str) -> Path | None:
     exe_name = "PerfectHashCreate.exe" if os.name == "nt" else "PerfectHashCreate"
-    for subdir in (build_dir / "bin" / config, build_dir / "bin"):
+    is_multi_config = bool(read_cmake_cache_var(build_dir, "CMAKE_CONFIGURATION_TYPES"))
+    subdirs = (
+        (build_dir / "bin" / config,)
+        if is_multi_config
+        else (build_dir / "bin", build_dir / "bin" / config)
+    )
+    for subdir in subdirs:
         candidate = subdir / exe_name
         if candidate.is_file():
             return candidate
     return None
+
+
+def resolve_built_training_artifacts(
+    build_dir: Path,
+    config: str,
+    selected_shared_targets: list[str],
+    want_cli: bool,
+) -> tuple[list[tuple[str, Path]], Path | None]:
+    libs: list[tuple[str, Path]] = []
+    for target_name in selected_shared_targets:
+        libs.append(
+            (target_name, find_target_shared_library(build_dir, config, target_name))
+        )
+    cli_exe: Path | None = None
+    if want_cli:
+        cli_exe = find_built_cli_exe(build_dir, config)
+        if cli_exe is None and not libs:
+            raise FileNotFoundError(
+                f"Failed to locate built PerfectHashCreate CLI for config='{config}' "
+                f"under {build_dir}"
+            )
+    return libs, cli_exe
 
 
 def make_sorted_keys(count: int, *, include_zero: bool) -> list[int]:
@@ -616,7 +799,6 @@ def run_inproc_training_worker(
             passes += 1
             for _hash_name, hash_id in CURATED_HASHES:
                 workloads = (
-                    # Chm01 And (Assigned16 & Assigned32)
                     (
                         c_16_nz,
                         len(keys_16_nz),
@@ -628,7 +810,6 @@ def run_inproc_training_worker(
                         PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
                         | PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
                     ),
-                    # Bipartite And (Assigned16 & Assigned32)
                     (
                         c_16_z,
                         len(keys_16_z),
@@ -641,7 +822,6 @@ def run_inproc_training_worker(
                         PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
                         | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
                     ),
-                    # Bipartite FastRange (Assigned16 & Assigned32)
                     (
                         c_16_z,
                         len(keys_16_z),
@@ -667,7 +847,6 @@ def run_inproc_training_worker(
                             f"failed: 0x{hr & 0xFFFFFFFF:08x}"
                         )
                     try:
-                        # CRuntime scalar & software-prefetched batch lookups
                         scalar_iters = min(count, 4096)
                         for k in range(scalar_iters):
                             lib.PhOnlineJitIndex32(tbl, c_arr[k], ctypes.byref(idx_val))
@@ -677,7 +856,6 @@ def run_inproc_training_worker(
                                 tbl, c_arr, count, c_out
                             )
 
-                        # RawDog / Auto JIT compile + vector/loop-in-JIT batch
                         eff_b = ctypes.c_int32()
                         eff_w = ctypes.c_uint32()
                         if (
@@ -696,7 +874,6 @@ def run_inproc_training_worker(
                             for _ in range(4):
                                 lib.PhOnlineJitIndex32Batch(tbl, c_arr, count, c_out)
 
-                        # LLVM JIT compile when supported (standard Chm01 And)
                         non_llvm_flags = (
                             PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
                             | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
@@ -718,7 +895,6 @@ def run_inproc_training_worker(
                     finally:
                         lib.PhOnlineJitReleaseTable(tbl)
 
-                # Multi-shard parallel PilotMphf solve + scalar/batch/prefetch lookups
                 pilot_tbl = ctypes.c_void_p()
                 hr = lib.PhOnlineJitCreateTable32Ex(
                     ctx,
@@ -773,7 +949,8 @@ def run_inproc_training_worker(
 
     elapsed = time.monotonic() - start
     print(
-        f"[build-pgo] Completed {passes} training sweep pass(es) in {elapsed:.1f}s",
+        f"[build-pgo] Completed {passes} training sweep pass(es) in {elapsed:.1f}s "
+        f"({lib_path.name})",
         flush=True,
     )
 
@@ -841,9 +1018,44 @@ def run_cli_training(
 def clean_profile_dir(pgo_dir: Path) -> None:
     if not pgo_dir.exists():
         return
-    for ext in ("*.gcda", "*.profraw", "*.profdata", "*.pgc", "*.pgd"):
+    # Preserve MSVC *.pgd link databases across reruns so up-to-date Ninja
+    # instrumented targets do not lose their link-generated database; stale
+    # counts in existing .pgd databases are cleared via `pgomgr /clear`.
+    for ext in ("*.gcda", "*.profraw", "*.profdata", "*.pgc"):
         for item in pgo_dir.rglob(ext):
             item.unlink(missing_ok=True)
+
+
+def prepare_msvc_pgd_databases(
+    pgo_dir: Path,
+    pgomgr: str,
+    build_cmd: list[str],
+    trained_artifacts: list[tuple[str, Path]],
+    *,
+    clean_profiles: bool,
+    env: dict[str, str],
+) -> None:
+    missing_binaries: list[Path] = []
+    for target_name, binary_path in trained_artifacts:
+        pgd_path = pgo_dir / f"{target_name}.pgd"
+        if not pgd_path.is_file() and binary_path.is_file():
+            missing_binaries.append(binary_path)
+
+    if missing_binaries:
+        for binary_path in missing_binaries:
+            print(
+                f"[build-pgo] Removing {binary_path} to regenerate "
+                "missing MSVC .pgd database",
+                flush=True,
+            )
+            binary_path.unlink(missing_ok=True)
+        run_cmd(build_cmd)
+
+    if clean_profiles:
+        for target_name, _ in trained_artifacts:
+            pgd_path = pgo_dir / f"{target_name}.pgd"
+            if pgd_path.is_file():
+                run_cmd([pgomgr, "/clear", str(pgd_path)], cwd=pgo_dir, env=env)
 
 
 def merge_and_verify_profiles(
@@ -851,6 +1063,7 @@ def merge_and_verify_profiles(
     build_dir: Path,
     pgo_dir: Path,
     *,
+    expected_targets: list[str],
     llvm_profdata_arg: str | None,
     pgomgr_arg: str | None,
     env: dict[str, str],
@@ -861,9 +1074,19 @@ def merge_and_verify_profiles(
             raise RuntimeError(
                 f"GCC PGO training produced zero .gcda files under {pgo_dir}"
             )
+        missing_targets: list[str] = []
+        for target_name in expected_targets:
+            marker = f"{target_name}.dir"
+            if not any(marker in str(p) for p in gcda_files):
+                missing_targets.append(target_name)
+        if missing_targets:
+            raise RuntimeError(
+                f"GCC PGO training produced zero .gcda files for target(s) "
+                f"{missing_targets} under {pgo_dir}"
+            )
         print(
             f"[build-pgo] Verified {len(gcda_files)} GCC .gcda "
-            f"profile file(s) in {pgo_dir}",
+            f"profile file(s) across {expected_targets} in {pgo_dir}",
             flush=True,
         )
         return
@@ -903,21 +1126,25 @@ def merge_and_verify_profiles(
                 f"MSVC PGO training produced zero .pgc files in {pgo_dir}"
             )
         pgomgr, _ = discover_msvc_pgo_tools(pgomgr_arg, build_dir)
-        merged_count = 0
-        for pgd_file in sorted(pgo_dir.glob("*.pgd")):
-            matching_pgc = list(pgo_dir.glob(f"{pgd_file.stem}!*.pgc"))
-            if not matching_pgc:
+        merged_targets: list[str] = []
+        missing_targets = []
+        for target_name in expected_targets:
+            pgd_file = pgo_dir / f"{target_name}.pgd"
+            matching_pgc = list(pgo_dir.glob(f"{target_name}!*.pgc"))
+            if not pgd_file.is_file() or not matching_pgc:
+                missing_targets.append(target_name)
                 continue
             run_cmd([pgomgr, "/merge", str(pgd_file)], cwd=pgo_dir, env=env)
-            merged_count += 1
-        if merged_count == 0:
+            merged_targets.append(target_name)
+        if missing_targets:
             names = [p.name for p in pgc_files]
             raise RuntimeError(
-                f"Found .pgc files ({names}) but no matching .pgd in {pgo_dir}"
+                f"Missing .pgd or .pgc profile data for target(s) {missing_targets} "
+                f"in {pgo_dir} (found .pgc files: {names})"
             )
         print(
             f"[build-pgo] Merged {len(pgc_files)} MSVC .pgc file(s) "
-            f"across {merged_count} .pgd database(s)",
+            f"across {merged_targets}",
             flush=True,
         )
         return
@@ -971,6 +1198,8 @@ def build_cmake_build_cmd(
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     source_dir = args.source_dir.resolve()
+    verify_curated_hashes_in_sync(source_dir)
+
     build_dir = args.build_dir.resolve()
     pgo_dir = (
         args.pgo_dir.resolve()
@@ -1047,21 +1276,51 @@ def main(argv: list[str] | None = None) -> int:
     run_cmd(gen_configure_cmd)
     compiler_family = detect_compiler_family(build_dir)
     print(f"[build-pgo] Detected compiler family: {compiler_family}", flush=True)
+    if compiler_family == "msvc" and args.config.strip().lower() == "debug":
+        raise RuntimeError(
+            "MSVC PGO instrumentation is disabled for Debug builds; "
+            "select --config Release or --config RelWithDebInfo."
+        )
+
+    selected_shared_targets, want_cli = resolve_selected_target_names(
+        build_dir, args.targets
+    )
     run_cmd(build_cmd)
 
     # Prepare runtime environment so instrumented libraries write profiles into pgo_dir.
     train_env = dict(os.environ)
     train_env["LLVM_PROFILE_FILE"] = str(pgo_dir / "perfecthash-%p-%m.profraw")
     train_env["VCPROFILE_PATH"] = str(pgo_dir)
+    pgomgr_exe: str | None = None
     if compiler_family == "msvc":
-        _, extra_vc_dirs = discover_msvc_pgo_tools(args.pgomgr, build_dir)
+        pgomgr_exe, extra_vc_dirs = discover_msvc_pgo_tools(args.pgomgr, build_dir)
         if extra_vc_dirs:
             prepended = os.pathsep.join(str(d) for d in extra_vc_dirs)
             train_env["PATH"] = f"{prepended}{os.pathsep}{train_env.get('PATH', '')}"
 
-    lib_path = find_built_shared_library(build_dir, args.config)
-    cli_exe = find_built_cli_exe(build_dir, args.config)
-    lib_dir_str = str(lib_path.parent)
+    trained_libs, cli_exe = resolve_built_training_artifacts(
+        build_dir, args.config, selected_shared_targets, want_cli
+    )
+    all_trained_artifacts: list[tuple[str, Path]] = list(trained_libs)
+    if cli_exe is not None:
+        all_trained_artifacts.append(("PerfectHashCreateExe", cli_exe))
+
+    if compiler_family == "msvc" and pgomgr_exe is not None:
+        prepare_msvc_pgd_databases(
+            pgo_dir,
+            pgomgr_exe,
+            build_cmd,
+            all_trained_artifacts,
+            clean_profiles=args.clean_profiles,
+            env=train_env,
+        )
+
+    primary_dir = (
+        trained_libs[0][1].parent
+        if trained_libs
+        else (cli_exe.parent if cli_exe is not None else build_dir)
+    )
+    lib_dir_str = str(primary_dir)
     if sys.platform == "darwin":
         prev_dyld = train_env.get("DYLD_LIBRARY_PATH", "")
         train_env["DYLD_LIBRARY_PATH"] = (
@@ -1073,30 +1332,39 @@ def main(argv: list[str] | None = None) -> int:
             f"{lib_dir_str}{os.pathsep}{prev_ld}" if prev_ld else lib_dir_str
         )
 
-    # Phase 2: Execute training workload in a child process so profile runtimes
-    # flush deterministically on normal process exit.
+    # Phase 2: Execute training workload in isolated child process(es) so profile
+    # runtimes flush deterministically on normal process exit.
     print(
         f"[build-pgo] === Phase 2/4: PGO Training Sweep "
-        f"(preset={args.training_preset}, target={target_seconds:.1f}s) ===",
+        f"(preset={args.training_preset}, target={target_seconds:.1f}s, "
+        f"targets={[t for t, _ in all_trained_artifacts]}) ===",
         flush=True,
     )
-    run_cmd(
-        [
-            sys.executable,
-            str(Path(__file__).resolve()),
-            "--internal-train-worker",
-            "--source-dir",
-            str(source_dir),
-            "--training-preset",
-            args.training_preset,
-            "--training-seconds",
-            str(target_seconds),
-            "--internal-lib-path",
-            str(lib_path),
-        ],
-        cwd=pgo_dir,
-        env=train_env,
+    per_lib_seconds = (
+        target_seconds / max(len(trained_libs), 1) if trained_libs else target_seconds
     )
+    for target_name, lib_path in trained_libs:
+        print(
+            f"[build-pgo] Training shared library target {target_name}: {lib_path}",
+            flush=True,
+        )
+        run_cmd(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--internal-train-worker",
+                "--source-dir",
+                str(source_dir),
+                "--training-preset",
+                args.training_preset,
+                "--training-seconds",
+                str(per_lib_seconds),
+                "--internal-lib-path",
+                str(lib_path),
+            ],
+            cwd=pgo_dir,
+            env=train_env,
+        )
     if cli_exe is not None:
         print(f"[build-pgo] Training CLI executable: {cli_exe}", flush=True)
         run_cli_training(cli_exe, source_dir, pgo_dir, train_env, args.training_preset)
@@ -1107,6 +1375,7 @@ def main(argv: list[str] | None = None) -> int:
         compiler_family,
         build_dir,
         pgo_dir,
+        expected_targets=[t for t, _ in all_trained_artifacts],
         llvm_profdata_arg=args.llvm_profdata,
         pgomgr_arg=args.pgomgr,
         env=train_env,
@@ -1119,19 +1388,27 @@ def main(argv: list[str] | None = None) -> int:
     run_cmd(use_configure_cmd)
     run_cmd(build_cmd)
 
-    opt_lib_path = find_built_shared_library(build_dir, args.config)
-    run_cmd(
-        [
-            sys.executable,
-            str(Path(__file__).resolve()),
-            "--internal-verify-only",
-            "--internal-lib-path",
-            str(opt_lib_path),
-        ],
-        cwd=build_dir,
+    opt_libs, opt_cli = resolve_built_training_artifacts(
+        build_dir, args.config, selected_shared_targets, want_cli
+    )
+    for _target_name, opt_lib_path in opt_libs:
+        run_cmd(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--internal-verify-only",
+                "--internal-lib-path",
+                str(opt_lib_path),
+            ],
+            cwd=build_dir,
+        )
+    verified_desc = (
+        ", ".join(str(p) for _, p in opt_libs)
+        if opt_libs
+        else (str(opt_cli) if opt_cli is not None else str(build_dir))
     )
     print(
-        f"[build-pgo] PGO optimized build complete and verified: {opt_lib_path}",
+        f"[build-pgo] PGO optimized build complete and verified: {verified_desc}",
         flush=True,
     )
     return 0

@@ -67,10 +67,42 @@ set(
     "Detected C compiler ID for PGO tooling."
     FORCE
 )
+set(
+    PERFECTHASH_DETECTED_C_COMPILER_VERSION
+    "${CMAKE_C_COMPILER_VERSION}"
+    CACHE INTERNAL
+    "Detected C compiler version for PGO tooling."
+    FORCE
+)
 set(PERFECTHASH_PGO_ACTIVE OFF)
 set(PERFECTHASH_PGO_EFFECTIVE_DIR "")
+set(PERFECTHASH_PGO_TOOLCHAIN "")
 if(PERFECTHASH_ENABLE_PGO_GENERATE OR PERFECTHASH_ENABLE_PGO_USE)
     set(PERFECTHASH_PGO_ACTIVE ON)
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        set(_ph_pgo_toolchain "msvc")
+    elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        set(_ph_pgo_toolchain "gcc")
+    elseif(CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
+           AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
+           AND NOT MSVC)
+        set(_ph_pgo_toolchain "clang")
+    else()
+        message(
+            FATAL_ERROR
+            "PerfectHash PGO requires matching supported C and C++ compilers "
+            "(MSVC cl.exe, GCC, or non-MSVC Clang/AppleClang); got "
+            "C='${CMAKE_C_COMPILER_ID}' (simulate='${CMAKE_C_SIMULATE_ID}') and "
+            "CXX='${CMAKE_CXX_COMPILER_ID}' (simulate='${CMAKE_CXX_SIMULATE_ID}')."
+        )
+    endif()
+    set(
+        PERFECTHASH_PGO_TOOLCHAIN
+        "${_ph_pgo_toolchain}"
+        CACHE INTERNAL
+        "Validated PGO toolchain family (msvc, gcc, or clang)."
+        FORCE
+    )
     if(PERFECTHASH_PGO_DIR STREQUAL "")
         set(PERFECTHASH_PGO_EFFECTIVE_DIR "${CMAKE_BINARY_DIR}/pgo-profiles")
     else()
@@ -84,10 +116,21 @@ if(PERFECTHASH_ENABLE_PGO_GENERATE OR PERFECTHASH_ENABLE_PGO_USE)
     file(TO_CMAKE_PATH "${PERFECTHASH_PGO_EFFECTIVE_DIR}" PERFECTHASH_PGO_EFFECTIVE_DIR)
     if(PERFECTHASH_ENABLE_PGO_GENERATE)
         file(MAKE_DIRECTORY "${PERFECTHASH_PGO_EFFECTIVE_DIR}")
+    elseif(PERFECTHASH_ENABLE_PGO_USE AND PERFECTHASH_PGO_TOOLCHAIN STREQUAL "gcc")
+        file(GLOB_RECURSE _ph_gcc_gcda_files "${PERFECTHASH_PGO_EFFECTIVE_DIR}/*.gcda")
+        if(NOT _ph_gcc_gcda_files)
+            message(
+                WARNING
+                "No GCC PGO profile (*.gcda) files found under "
+                "'${PERFECTHASH_PGO_EFFECTIVE_DIR}'; building with "
+                "-Wno-missing-profile."
+            )
+        endif()
     endif()
     message(
         STATUS
         "PerfectHash PGO mode: "
+        "TOOLCHAIN=${PERFECTHASH_PGO_TOOLCHAIN}, "
         "GENERATE=${PERFECTHASH_ENABLE_PGO_GENERATE}, "
         "USE=${PERFECTHASH_ENABLE_PGO_USE}, "
         "DIR=${PERFECTHASH_PGO_EFFECTIVE_DIR}"

@@ -300,6 +300,39 @@ cmake -S . -B build-online-rawdog-llvm -G"Ninja Multi-Config" -DPERFECTHASH_BUIL
 cmake -S . -B build-online-llvm -G"Ninja Multi-Config" -DPERFECTHASH_BUILD_PROFILE=online-llvm-jit
 ```
 
+Profile-Guided Optimization (PGO) build (MSVC, GCC, and Clang / AppleClang):
+
+```
+# Automated 4-stage PGO build + ~35s training sweep across all 6 curated hashes:
+python3 scripts/build-pgo.py --build-dir build-pgo -G Ninja
+
+# Or target a specific library/profile (e.g., lean online-rawdog-jit):
+python3 scripts/build-pgo.py --build-dir build-pgo-online -G Ninja \
+    --cmake-arg=-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+    --target PerfectHashOnlineCore
+```
+
+Direct CMake PGO cache options (`PERFECTHASH_ENABLE_PGO_GENERATE` and
+`PERFECTHASH_ENABLE_PGO_USE` are mutually exclusive; `PERFECTHASH_PGO_DIR`
+defaults to `<build-dir>/pgo-profiles`):
+
+```
+cmake -S . -B build-pgo -G Ninja \
+    -DPERFECTHASH_ENABLE_PGO_GENERATE=ON \
+    -DPERFECTHASH_PGO_DIR="$PWD/build-pgo/pgo-profiles"
+cmake --build build-pgo --config Release
+
+# Run representative training workload(s); on Clang merge raw profiles to
+# <pgo-dir>/perfecthash.profdata (on MSVC merge with `pgomgr /merge`):
+#   llvm-profdata merge -output=build-pgo/pgo-profiles/perfecthash.profdata \
+#       build-pgo/pgo-profiles/*.profraw
+
+cmake -S . -B build-pgo -G Ninja \
+    -DPERFECTHASH_ENABLE_PGO_USE=ON \
+    -DPERFECTHASH_PGO_DIR="$PWD/build-pgo/pgo-profiles"
+cmake --build build-pgo --config Release
+```
+
 CUDA build (Ninja Multi-Config):
 
 ```

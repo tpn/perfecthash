@@ -73,13 +73,23 @@ Python packaging currently targets the `full` profile only:
   the prior release tag.
 - `release.yml` uses the generated markdown as the GitHub release body.
 
-## Windows PGO Strategy (Planned)
+## Profile-Guided Optimization (PGO) Build Strategy
 
 - Keep baseline non-PGO assets for every release.
-- Add a dedicated Windows PGO pipeline stage with:
-  1. `PGInstrument` build
-  2. deterministic training workload execution
-  3. `PGOptimize` build and packaging
+- First-class CMake PGO options (`PERFECTHASH_ENABLE_PGO_GENERATE`,
+  `PERFECTHASH_ENABLE_PGO_USE`, and `PERFECTHASH_PGO_DIR`) and
+  `scripts/build-pgo.py` support MSVC (`/GL` + `/LTCG /GENPROFILE` ->
+  `pgomgr /merge` -> `/USEPROFILE`), GCC (`-fprofile-generate` ->
+  `-fprofile-use`), and Clang / AppleClang (`-fprofile-instr-generate` ->
+  `llvm-profdata merge` -> `-fprofile-instr-use`):
+  1. Instrumented build (`-DPERFECTHASH_ENABLE_PGO_GENERATE=ON`, including the
+     automatic `/NODEFAULTLIB` `atexit` forwarding shim on x64 MSVC only during
+     `/GENPROFILE`)
+  2. Representative ~35s training sweep across all 6 curated hashes (`Chm01`,
+     `Bipartite`, `FastRange`, `PilotMphf`, CRuntime scalar/batch/prefetch
+     lookups, JIT compilation, and `PerfectHashCreate` CLI when built)
+  3. Profile merge/verification and clean `/NODEFAULTLIB` production build
+     (`-DPERFECTHASH_ENABLE_PGO_USE=ON`)
 - Publish PGO assets alongside baseline assets with explicit suffixes
   (`-pgo-windows-x86_64.zip`).
 
