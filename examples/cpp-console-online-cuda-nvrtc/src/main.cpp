@@ -6,6 +6,7 @@
 #include <nvrtc.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -486,13 +487,23 @@ std::vector<std::uint64_t> make_sample_keys()
   return keys;
 }
 
+constexpr std::uint64_t kMaxChm01BuildKeys = 2000000000ULL;
+constexpr std::uint64_t kMaxPilotBuildKeys = 0xFFFFFFFFULL;
+constexpr std::uint64_t kMaxTwophaseProbeKeys =
+  static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) / 2ull;
+constexpr std::uint64_t kMaxAddressableKeys =
+  static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max() / sizeof(std::uint64_t));
+
 std::vector<std::uint64_t> make_synthetic_keys(std::uint64_t count, bool full_width_64)
 {
   if (count == 0) {
     throw std::runtime_error("synthetic-keys must be > 0");
   }
-  if (count > 0x7FFFFFFFULL) {
-    throw std::runtime_error("synthetic-keys exceeds PerfectHash maximum key count (2^31 - 1)");
+  const std::uint64_t max_keys = full_width_64 ? kMaxPilotBuildKeys : kMaxChm01BuildKeys;
+  if (count > max_keys || count > kMaxAddressableKeys) {
+    throw std::runtime_error(full_width_64
+      ? "synthetic-keys exceeds PerfectHash PilotMphf maximum key count (2^32 - 1)"
+      : "synthetic-keys exceeds PerfectHash CHM01 maximum key count (2,000,000,000)");
   }
 
   std::vector<std::uint64_t> keys(static_cast<std::size_t>(count));
@@ -501,7 +512,7 @@ std::vector<std::uint64_t> make_synthetic_keys(std::uint64_t count, bool full_wi
       keys[static_cast<std::size_t>(i)] = splitmix64_bijection(i + 0x9e3779b97f4a7c15ULL);
     }
   } else {
-    unsigned active_bits = 2u;
+    unsigned active_bits = 1u;
     while ((1ULL << active_bits) <= count && active_bits < 32u) {
       ++active_bits;
     }
@@ -544,6 +555,9 @@ std::vector<std::uint64_t> make_synthetic_keys(std::uint64_t count, bool full_wi
 std::vector<std::uint64_t> make_random_member_probes(std::vector<std::uint64_t> const& build_keys,
                                                      std::uint64_t probe_count)
 {
+  if (probe_count > kMaxAddressableKeys) {
+    throw std::runtime_error("probe-count exceeds addressable key capacity");
+  }
   std::vector<std::uint64_t> probes(static_cast<std::size_t>(probe_count));
   const std::uint64_t n = static_cast<std::uint64_t>(build_keys.size());
   for (std::uint64_t i = 0; i < probe_count; ++i) {
@@ -553,7 +567,10 @@ std::vector<std::uint64_t> make_random_member_probes(std::vector<std::uint64_t> 
   return probes;
 }
 
-std::vector<std::uint64_t> load_keys_file(std::string const& path, std::uint64_t max_keys)
+std::vector<std::uint64_t> load_keys_file(std::string const& path,
+                                          std::uint64_t max_keys,
+                                          std::uint64_t hard_limit_keys,
+                                          char const* hard_limit_error)
 {
   std::ifstream input(path, std::ios::binary | std::ios::ate);
   if (!input) {
@@ -572,6 +589,9 @@ std::vector<std::uint64_t> load_keys_file(std::string const& path, std::uint64_t
     static_cast<std::uint64_t>(size) / static_cast<std::uint64_t>(sizeof(std::uint64_t));
   auto const keys_to_read =
     (max_keys != 0 && max_keys < available_keys) ? max_keys : available_keys;
+  if (keys_to_read > hard_limit_keys || keys_to_read > kMaxAddressableKeys) {
+    throw std::runtime_error(hard_limit_error);
+  }
 
   std::vector<std::uint64_t> keys(static_cast<std::size_t>(keys_to_read));
   input.seekg(0, std::ios::beg);
@@ -2186,6 +2206,8 @@ struct event_handle {
 struct stream_handle {
   CUstream value{};
   bool persist_configured = false;
+  bool persist_limit_modified = false;
+  std::size_t previous_persist_limit = 0u;
   ~stream_handle()
   {
     if (value != nullptr) {
@@ -2194,7 +2216,9 @@ struct stream_handle {
         reset_attr.accessPolicyWindow.num_bytes = 0;
         cuStreamSetAttribute(value, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &reset_attr);
         cudaCtxResetPersistingL2Cache();
-        cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, 0u);
+      }
+      if (persist_limit_modified) {
+        cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, previous_persist_limit);
       }
       cuStreamDestroy(value);
     }
@@ -2905,43 +2929,38 @@ std::string require_arg_value(int argc, char** argv, int* index, char const* fla
   if (*index + 1 >= argc) {
     throw std::runtime_error(std::string("Missing value for ") + flag);
   }
+  std::string value = argv[*index + 1];
+  if (value.empty() || value == "-h" || value.rfind("--", 0) == 0) {
+    throw std::runtime_error(std::string("Missing value for ") + flag);
+  }
   *index += 1;
-  return argv[*index];
+  return value;
 }
 
 int parse_i32_arg(std::string const& text, char const* flag)
 {
-  std::size_t pos = 0;
-  long long val = 0;
-  try {
-    val = std::stoll(text, &pos, 10);
-  } catch (std::exception const&) {
+  if (text.empty()) {
     throw std::runtime_error(std::string("Invalid integer value for ") + flag + ": " + text);
   }
-  if (pos != text.size() ||
-      val < static_cast<long long>(std::numeric_limits<int>::min()) ||
-      val > static_cast<long long>(std::numeric_limits<int>::max())) {
+  int val = 0;
+  auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), val, 10);
+  if (ec != std::errc{} || ptr != text.data() + text.size()) {
     throw std::runtime_error(std::string("Invalid integer value for ") + flag + ": " + text);
   }
-  return static_cast<int>(val);
+  return val;
 }
 
 std::uint64_t parse_u64_arg(std::string const& text, char const* flag)
 {
-  if (text.empty() || text[0] == '-') {
+  if (text.empty()) {
     throw std::runtime_error(std::string("Invalid unsigned integer value for ") + flag + ": " + text);
   }
-  std::size_t pos = 0;
-  unsigned long long val = 0;
-  try {
-    val = std::stoull(text, &pos, 10);
-  } catch (std::exception const&) {
+  std::uint64_t val = 0;
+  auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), val, 10);
+  if (ec != std::errc{} || ptr != text.data() + text.size()) {
     throw std::runtime_error(std::string("Invalid unsigned integer value for ") + flag + ": " + text);
   }
-  if (pos != text.size()) {
-    throw std::runtime_error(std::string("Invalid unsigned integer value for ") + flag + ": " + text);
-  }
-  return static_cast<std::uint64_t>(val);
+  return val;
 }
 
 options parse_args(int argc, char** argv)
@@ -3052,9 +3071,13 @@ options parse_args(int argc, char** argv)
       continue;
     }
     if (arg == "--cpu-strict-vector-width") {
-      opts.cpu_strict_vector_width = (parse_i32_arg(
+      int const strict_val = parse_i32_arg(
         require_arg_value(argc, argv, &index, "--cpu-strict-vector-width"),
-        "--cpu-strict-vector-width") != 0);
+        "--cpu-strict-vector-width");
+      if (strict_val != 0 && strict_val != 1) {
+        throw std::runtime_error("cpu-strict-vector-width must be 0 or 1");
+      }
+      opts.cpu_strict_vector_width = (strict_val != 0);
       continue;
     }
     if (arg == "--analyze-slot-reuse") {
@@ -3145,14 +3168,27 @@ options parse_args(int argc, char** argv)
   if (opts.has_probe_count && opts.probe_count == 0) {
     throw std::runtime_error("probe-count must be > 0");
   }
-  if (opts.has_synthetic_keys && opts.synthetic_keys > 0x7FFFFFFFULL) {
-    throw std::runtime_error("synthetic-keys exceeds PerfectHash maximum key count (2^31 - 1)");
+  if (opts.compact_pilot &&
+      (opts.lookup_mode_name == "twophase-smem" ||
+       opts.lookup_mode_name == "twophase-smem-coalesced")) {
+    throw std::runtime_error("twophase-smem applies to two-slot CHM01 tables");
+  }
+  const std::uint64_t max_synth_keys =
+    opts.compact_pilot ? kMaxPilotBuildKeys : kMaxChm01BuildKeys;
+  if (opts.has_synthetic_keys &&
+      (opts.synthetic_keys > max_synth_keys || opts.synthetic_keys > kMaxAddressableKeys)) {
+    throw std::runtime_error(opts.compact_pilot
+      ? "synthetic-keys exceeds PerfectHash PilotMphf maximum key count (2^32 - 1)"
+      : "synthetic-keys exceeds PerfectHash CHM01 maximum key count (2,000,000,000)");
   }
   if ((opts.lookup_mode_name == "twophase-smem" ||
        opts.lookup_mode_name == "twophase-smem-coalesced") &&
       opts.has_probe_count &&
-      opts.probe_count > (static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) / 2ull)) {
+      opts.probe_count > kMaxTwophaseProbeKeys) {
     throw std::runtime_error("twophase-smem supports up to 2^31 - 1 probe keys per batch");
+  }
+  if (opts.has_probe_count && opts.probe_count > kMaxAddressableKeys) {
+    throw std::runtime_error("probe-count exceeds addressable key capacity");
   }
   if (!opts.keys_file.empty() && opts.has_synthetic_keys) {
     throw std::runtime_error("Specify either --keys-file or --synthetic-keys, not both");
@@ -3170,6 +3206,9 @@ options parse_args(int argc, char** argv)
       opts.cpu_vector_width != 4 && opts.cpu_vector_width != 8 &&
       opts.cpu_vector_width != 16) {
     throw std::runtime_error("cpu-vector-width must be one of 1,2,4,8,16");
+  }
+  if (opts.device_ordinal < 0) {
+    throw std::runtime_error("device must be >= 0");
   }
   if (opts.items_per_thread <= 0) {
     throw std::runtime_error("items-per-thread must be > 0");
@@ -3255,6 +3294,20 @@ benchmark_result run_benchmark(options const& opts)
     }
   }
 
+  const std::uint64_t max_build_keys =
+    opts.compact_pilot ? kMaxPilotBuildKeys : kMaxChm01BuildKeys;
+  char const* const max_build_keys_error = opts.compact_pilot
+    ? "Build key count exceeds PerfectHash PilotMphf maximum (2^32 - 1)"
+    : "Build key count exceeds PerfectHash CHM01 maximum (2,000,000,000)";
+  const bool is_twophase_lookup =
+    (result.lookup == lookup_mode::twophase_smem ||
+     result.lookup == lookup_mode::twophase_smem_coalesced);
+  const std::uint64_t max_probe_keys_limit =
+    is_twophase_lookup ? kMaxTwophaseProbeKeys : kMaxAddressableKeys;
+  char const* const max_probe_keys_error = is_twophase_lookup
+    ? "twophase-smem supports up to 2^31 - 1 probe keys per batch"
+    : "Probe key count exceeds addressable key capacity";
+
   std::vector<std::uint64_t> build_keys;
   if (opts.synthetic_keys != 0) {
     build_keys = make_synthetic_keys(opts.synthetic_keys, opts.compact_pilot);
@@ -3262,7 +3315,8 @@ benchmark_result run_benchmark(options const& opts)
       (opts.compact_pilot ? "synthetic-full64:" : "synthetic-bitrun64:") +
       std::to_string(opts.synthetic_keys);
   } else if (!opts.keys_file.empty()) {
-    build_keys = load_keys_file(opts.keys_file, opts.max_keys);
+    build_keys = load_keys_file(
+      opts.keys_file, opts.max_keys, max_build_keys, max_build_keys_error);
     result.key_source = opts.keys_file;
   } else {
     build_keys = make_sample_keys();
@@ -3285,26 +3339,34 @@ benchmark_result run_benchmark(options const& opts)
 
   std::vector<std::uint64_t> probe_keys;
   if (!opts.probe_keys_file.empty()) {
-    probe_keys = load_keys_file(opts.probe_keys_file, opts.max_probe_keys);
+    probe_keys = load_keys_file(opts.probe_keys_file,
+                                opts.max_probe_keys,
+                                max_probe_keys_limit,
+                                max_probe_keys_error);
     result.probe_source = opts.probe_keys_file;
   } else if (opts.probe_count != 0) {
+    if (opts.probe_count > max_probe_keys_limit) {
+      throw std::runtime_error(max_probe_keys_error);
+    }
     probe_keys = make_random_member_probes(build_keys, opts.probe_count);
     result.probe_source = "random-member-probes:" + std::to_string(opts.probe_count);
   } else {
-    probe_keys = build_keys;
-    if (opts.max_probe_keys > 0 && probe_keys.size() > opts.max_probe_keys) {
-      probe_keys.resize(static_cast<std::size_t>(opts.max_probe_keys));
+    const std::size_t implicit_probe_count =
+      (opts.max_probe_keys > 0 && build_keys.size() > opts.max_probe_keys)
+        ? static_cast<std::size_t>(opts.max_probe_keys)
+        : build_keys.size();
+    if (static_cast<std::uint64_t>(implicit_probe_count) > max_probe_keys_limit) {
+      throw std::runtime_error(max_probe_keys_error);
     }
+    probe_keys.assign(build_keys.begin(),
+                      build_keys.begin() + static_cast<std::ptrdiff_t>(implicit_probe_count));
     result.probe_source = result.key_source;
   }
 
   if (probe_keys.empty()) {
     throw std::runtime_error("No probe keys available to benchmark");
   }
-  if ((result.lookup == lookup_mode::twophase_smem ||
-       result.lookup == lookup_mode::twophase_smem_coalesced) &&
-      probe_keys.size() >
-        (static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()) / 2u)) {
+  if (is_twophase_lookup && probe_keys.size() > static_cast<std::size_t>(kMaxTwophaseProbeKeys)) {
     throw std::runtime_error("twophase-smem supports up to 2^31 - 1 probe keys per batch");
   }
 
@@ -3847,6 +3909,10 @@ benchmark_result run_benchmark(options const& opts)
       if (should_enable) {
         const std::size_t window_bytes = std::min(result.table_data_bytes, hw_cap);
         const std::size_t limit_bytes = std::min(window_bytes, result.l2_persist_max_bytes);
+        std::size_t prev_persist_limit = 0u;
+        if (cudaDeviceGetLimit(&prev_persist_limit, cudaLimitPersistingL2CacheSize) != cudaSuccess) {
+          prev_persist_limit = 0u;
+        }
         cudaError_t const limit_err =
           cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, limit_bytes);
         if (limit_err != cudaSuccess) {
@@ -3855,23 +3921,40 @@ benchmark_result run_benchmark(options const& opts)
                                      std::string(cudaGetErrorString(limit_err)));
           }
         } else {
-          CUstreamAttrValue attr{};
-          attr.accessPolicyWindow.base_ptr = reinterpret_cast<void*>(d_table.value);
-          attr.accessPolicyWindow.num_bytes = window_bytes;
-          attr.accessPolicyWindow.hitRatio = 1.0f;
-          attr.accessPolicyWindow.hitProp = CU_ACCESS_PROPERTY_PERSISTING;
-          attr.accessPolicyWindow.missProp = CU_ACCESS_PROPERTY_STREAMING;
-          CUresult const stream_err = cuStreamSetAttribute(
-            stream.value, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &attr);
-          if (stream_err == CUDA_SUCCESS) {
-            stream.persist_configured = true;
-            result.l2_persist_active = true;
-            result.l2_persist_window_bytes = window_bytes;
-          } else {
-            cudaCtxResetPersistingL2Cache();
-            cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, 0u);
+          stream.previous_persist_limit = prev_persist_limit;
+          stream.persist_limit_modified = true;
+          std::size_t effective_persist_limit = 0u;
+          cudaError_t const eff_err =
+            cudaDeviceGetLimit(&effective_persist_limit, cudaLimitPersistingL2CacheSize);
+          if (eff_err != cudaSuccess || effective_persist_limit == 0u) {
+            cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, prev_persist_limit);
+            stream.persist_limit_modified = false;
             if (result.l2_persist_requested == l2_persist_mode::on) {
-              throw_if_bad(stream_err, "cuStreamSetAttribute(ACCESS_POLICY_WINDOW)");
+              throw std::runtime_error(
+                "--l2-persist on requested, but effective cudaLimitPersistingL2CacheSize is 0");
+            }
+          } else {
+            const std::size_t effective_window_bytes =
+              std::min(window_bytes, effective_persist_limit);
+            CUstreamAttrValue attr{};
+            attr.accessPolicyWindow.base_ptr = reinterpret_cast<void*>(d_table.value);
+            attr.accessPolicyWindow.num_bytes = effective_window_bytes;
+            attr.accessPolicyWindow.hitRatio = 1.0f;
+            attr.accessPolicyWindow.hitProp = CU_ACCESS_PROPERTY_PERSISTING;
+            attr.accessPolicyWindow.missProp = CU_ACCESS_PROPERTY_STREAMING;
+            CUresult const stream_err = cuStreamSetAttribute(
+              stream.value, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &attr);
+            if (stream_err == CUDA_SUCCESS) {
+              stream.persist_configured = true;
+              result.l2_persist_active = true;
+              result.l2_persist_window_bytes = effective_window_bytes;
+            } else {
+              cudaCtxResetPersistingL2Cache();
+              cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, prev_persist_limit);
+              stream.persist_limit_modified = false;
+              if (result.l2_persist_requested == l2_persist_mode::on) {
+                throw_if_bad(stream_err, "cuStreamSetAttribute(ACCESS_POLICY_WINDOW)");
+              }
             }
           }
         }
