@@ -902,7 +902,6 @@ FinishedSolution:
     SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
     WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
     WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
-    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
     if (CtrlCPressed) {
         Result = PH_E_CTRL_C_PRESSED;
