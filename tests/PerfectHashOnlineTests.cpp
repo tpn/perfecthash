@@ -4078,6 +4078,7 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate4RXStrictWidthsMatchIndex) {
                                      queries.data(), queries.size(), &probe), 0);
   std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
       probe_owner(probe, &PhOnlineJitReleaseTable);
+  bool has_avx2 = false;
   for (uint32_t width : {4u, 8u}) {
     const auto result = compile(probe, {width, PhOnlineJitMaxIsaAuto});
     if (result == PH_E_NOT_IMPLEMENTED) {
@@ -4087,6 +4088,7 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate4RXStrictWidthsMatchIndex) {
     if (width == 4) {
       add_capped_requests(width);
     } else {
+      has_avx2 = true;
       requests.push_back({width, PhOnlineJitMaxIsaAuto});
     }
   }
@@ -4123,11 +4125,27 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate4RXStrictWidthsMatchIndex) {
       SCOPED_TRACE(request.mask_extra_features);
       const auto compiled = compile(&wrapper, request);
 #if defined(_M_X64) || defined(__x86_64__)
+      const bool eff_has_avx2 = has_avx2 && !request.mask_extra_features;
+#if defined(PH_HAS_RAWDOG_JIT_BLOBS)
+      (void)eff_has_avx2;
       if (width == 16 && (!has_avx512f || request.max_isa == PhOnlineJitMaxIsaAvx ||
                           request.max_isa == PhOnlineJitMaxIsaAvx2)) {
         ASSERT_EQ(compiled, PH_E_NOT_IMPLEMENTED);
         continue;
       }
+#else
+      const bool x16_avx512 =
+          has_avx512f && (request.max_isa == PhOnlineJitMaxIsaAuto ||
+                          request.max_isa == PhOnlineJitMaxIsaAvx512);
+      const bool x16_avx2 =
+          !x16_avx512 && eff_has_avx2 &&
+          (request.max_isa == PhOnlineJitMaxIsaAuto ||
+           request.max_isa == PhOnlineJitMaxIsaAvx2);
+      if (width == 16 && !x16_avx512 && !x16_avx2) {
+        ASSERT_EQ(compiled, PH_E_NOT_IMPLEMENTED);
+        continue;
+      }
+#endif
 #endif
       ASSERT_GE(compiled, 0);
 #if defined(_M_X64) || defined(__x86_64__)
@@ -4148,8 +4166,19 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate4RXStrictWidthsMatchIndex) {
         result = jit->Vtbl->GetInfo(jit, &jit_info);
         jit->Vtbl->Release(jit);
         ASSERT_GE(result, 0);
+#if defined(PH_HAS_RAWDOG_JIT_BLOBS)
         EXPECT_EQ(jit_info.JitMaxIsa,
                   width == 4 ? PerfectHashJitMaxIsaAvx : PerfectHashJitMaxIsaAvx512);
+#else
+        const auto expected_isa =
+            width == 4
+                ? ((eff_has_avx2 && request.max_isa != PhOnlineJitMaxIsaAvx)
+                       ? PerfectHashJitMaxIsaAvx2
+                       : PerfectHashJitMaxIsaAvx)
+                : (x16_avx512 ? PerfectHashJitMaxIsaAvx512
+                              : PerfectHashJitMaxIsaAvx2);
+        EXPECT_EQ(jit_info.JitMaxIsa, expected_isa);
+#endif
       }
 #endif
       std::vector<uint32_t> actual(keys.size());

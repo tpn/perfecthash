@@ -1939,8 +1939,7 @@ RawDogEmitVectorFixedPtr(
     RAWDOG_EMIT_BUFFER Buf;
     ULONG Blocks;
     ULONG BlockIdx;
-
-    UNREFERENCED_PARAMETER(Isa);
+    ULONG Lane;
 
     if (!ARGUMENT_PRESENT(Spec) || !ARGUMENT_PRESENT(CodeOut)) {
         return E_POINTER;
@@ -1950,10 +1949,24 @@ RawDogEmitVectorFixedPtr(
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    Blocks = VectorWidth >> 2;
     RawDogBufInit(&Buf, Storage, sizeof(Storage));
-
     A64EmitLoadConstants(&Buf, Spec);
+
+    if (Isa == PerfectHashJitMaxIsaAuto) {
+        for (Lane = 0; Lane < VectorWidth; Lane++) {
+            // ldr w5, [x0, #(Lane * 4)]
+            RawDogEmitU32(&Buf,
+                          0xB9400000u | ((Lane & 0xFFFu) << 10) | (0u << 5) | 5u);
+            A64EmitScalarFromKeyRegToW3(&Buf, Spec, 5u);
+            // str w3, [x1, #(Lane * 4)]
+            RawDogEmitU32(&Buf,
+                          0xB9000000u | ((Lane & 0xFFFu) << 10) | (1u << 5) | 3u);
+        }
+        RawDogEmitU32(&Buf, 0xD65F03C0u); // ret
+        return RawDogFinalizeExecutableCode(&Buf, CodeOut);
+    }
+
+    Blocks = VectorWidth >> 2;
     A64EmitNeonBroadcasts(&Buf, Spec);
     for (BlockIdx = 0; BlockIdx < Blocks; BlockIdx++) {
         A64EmitNeonBlock4(&Buf, Spec, BlockIdx);
