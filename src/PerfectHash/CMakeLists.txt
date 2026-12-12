@@ -406,9 +406,18 @@ endif()
 
 if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
    PERFECTHASH_ARCH_X86_64 AND NOT PERFECTHASH_IS_WINDOWS)
-        if(NOT DEFINED PERFECTHASH_NASM_EXECUTABLE)
+        get_property(
+            _rawdog_nasm_cache_type
+            CACHE PERFECTHASH_NASM_EXECUTABLE
+            PROPERTY TYPE
+        )
+        if(NOT (DEFINED PERFECTHASH_NASM_EXECUTABLE AND
+                NOT PERFECTHASH_NASM_EXECUTABLE AND
+                ("${PERFECTHASH_NASM_EXECUTABLE}" STREQUAL "" OR
+                 _rawdog_nasm_cache_type STREQUAL "UNINITIALIZED")))
             find_program(PERFECTHASH_NASM_EXECUTABLE nasm)
         endif()
+        unset(_rawdog_nasm_cache_type)
         find_program(
             PERFECTHASH_OBJCOPY_EXECUTABLE
             NAMES

@@ -6,9 +6,20 @@ set(Assembly_Source_Files)
 set(ASM_LANGUAGE "")
 
 # CMake's ASM_NASM detection doesn't always search PATH; seed it explicitly.
+# Preserve standard find_program re-search when a prior search cached a
+# FILEPATH -NOTFOUND, while honoring an explicit -DPERFECTHASH_NASM_EXECUTABLE=
+# command-line opt-out (cached as UNINITIALIZED or empty string).
 set(_perfecthash_skip_nasm FALSE)
 if(NOT CMAKE_ASM_NASM_COMPILER)
-    if(DEFINED PERFECTHASH_NASM_EXECUTABLE AND NOT PERFECTHASH_NASM_EXECUTABLE)
+    get_property(
+        _perfecthash_nasm_cache_type
+        CACHE PERFECTHASH_NASM_EXECUTABLE
+        PROPERTY TYPE
+    )
+    if(DEFINED PERFECTHASH_NASM_EXECUTABLE AND
+       NOT PERFECTHASH_NASM_EXECUTABLE AND
+       ("${PERFECTHASH_NASM_EXECUTABLE}" STREQUAL "" OR
+        _perfecthash_nasm_cache_type STREQUAL "UNINITIALIZED"))
         set(_perfecthash_skip_nasm TRUE)
     else()
         find_program(PERFECTHASH_NASM_EXECUTABLE nasm)
@@ -17,6 +28,7 @@ if(NOT CMAKE_ASM_NASM_COMPILER)
                 CACHE FILEPATH "NASM compiler" FORCE)
         endif()
     endif()
+    unset(_perfecthash_nasm_cache_type)
 endif()
 
 if(NOT _perfecthash_skip_nasm)
