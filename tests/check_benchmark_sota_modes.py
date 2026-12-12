@@ -1,12 +1,14 @@
 """Verify deferred preset seed selection and 2026 SOTA benchmark CLI flags."""
+
 import os
 import re
 import subprocess
 import sys
 
-
 EXE = sys.argv[1:]
 ENV = dict(os.environ, PERFECT_HASH_ONLINE_MAX_CONCURRENCY="1")
+HAS_PROCESS_COMPARE = sys.platform != "win32"
+SKIP_LLVM_NOTICE = "Skipping unsupported llvm backend for requested table mode"
 
 
 def run(*arguments, expect_ok=True):
@@ -56,10 +58,11 @@ def main():
                 f"Expected 16-bit Assigned elements for {flag_order}:\n{out16}"
             )
 
-    # 3. Explicit --seed1/2/3 overrides preset seed selection.
+    # 3. Explicit --seed1/2/3 overrides preset seed selection (verified without
+    #    --allow-assigned16 so the explicit tuple differs from the 32-bit preset
+    #    default and genuinely discriminates override precedence).
     out_override = run(
         "--preset=hologramworld-msr",
-        "--allow-assigned16",
         "--seed1=0x41AD0EDF",
         "--seed2=0x5F8D672D",
         "--seed3=0x0D09",
@@ -69,25 +72,50 @@ def main():
     if "0x41ad0edf,0x5f8d672d,0xd09" not in out_override.lower():
         raise AssertionError(f"Explicit seed override lost:\n{out_override}")
 
-    # 4. --preset=hologramworld-msr + --compare-backends-process + --allow-assigned16
-    #    with --fixed-attempts=1 succeeds across isolated child processes.
-    out_proc_preset = run(
+    # 3b. Partial explicit seed overrides preserve unspecified preset slots.
+    out_partial = run(
         "--preset=hologramworld-msr",
-        "--compare-backends-process",
-        "--allow-assigned16",
+        "--seed3=0x1010",
         "--fixed-attempts=1",
-        "--process-iterations=1",
         *fast,
     )
-    if "0x41ad0edf,0x5f8d672d,0xd09" not in out_proc_preset.lower():
+    if "0xd5557d96,0x37bc1058,0x1010" not in out_partial.lower():
         raise AssertionError(
-            f"Expected 16-bit preset seed in process comparison:\n{out_proc_preset}"
+            f"Partial --seed3 override dropped preset seeds:\n{out_partial}"
         )
-    for backend in ("llvm", "rawdog"):
-        if not re.search(rf"^{backend}\s+\d", out_proc_preset, re.MULTILINE):
+
+    out_partial_bytes = run(
+        "--preset=hologramworld-msr",
+        "--allow-assigned16",
+        "--seed3-byte1=0x09",
+        "--fixed-attempts=1",
+        *fast,
+    )
+    if "0x41ad0edf,0x5f8d672d,0xd09" not in out_partial_bytes.lower():
+        raise AssertionError(
+            f"Partial --seed3-byte1 override dropped preset seeds:\n{out_partial_bytes}"
+        )
+
+    # 4. --preset=hologramworld-msr + --compare-backends-process + --allow-assigned16
+    #    with --fixed-attempts=1 succeeds across isolated child processes on POSIX.
+    if HAS_PROCESS_COMPARE:
+        out_proc_preset = run(
+            "--preset=hologramworld-msr",
+            "--compare-backends-process",
+            "--allow-assigned16",
+            "--fixed-attempts=1",
+            "--process-iterations=1",
+            *fast,
+        )
+        if "0x41ad0edf,0x5f8d672d,0xd09" not in out_proc_preset.lower():
             raise AssertionError(
-                f"Missing {backend} row in process comparison:\n{out_proc_preset}"
+                f"Expected 16-bit preset seed in process compare:\n{out_proc_preset}"
             )
+        for backend in ("llvm", "rawdog"):
+            if not re.search(rf"^{backend}\s+\d", out_proc_preset, re.MULTILINE):
+                raise AssertionError(
+                    f"Missing {backend} row in process compare:\n{out_proc_preset}"
+                )
 
     # 5. Individual 2026 SOTA modes: --bipartite, --fast-range, --compact-pilot,
     #    --prefetch-batch, and --index-batch.
@@ -99,15 +127,43 @@ def main():
     if "Bipartite:  on" not in out_fr or "FastRange:  on" not in out_fr:
         raise AssertionError(f"Unexpected fast-range status:\n{out_fr}")
 
-    out_pilot = run("--keys=256", "--compact-pilot", *fast)
-    if "Compact Pilot: on" not in out_pilot or "Assigned element bits:   8" not in out_pilot:
-        raise AssertionError(f"Unexpected compact-pilot output:\n{out_pilot}")
+    # Verify standalone --compact-pilot prints std::unordered_map and std::map
+    # lookup baselines and omits fabricated JIT backend / JIT compile lines.
+    out_pilot_baselines = run(
+        "--keys=128", "--compact-pilot", "--iterations=1", "--loops=1"
+    )
+    if (
+        "Compact Pilot: on" not in out_pilot_baselines
+        or "Assigned element bits:   8" not in out_pilot_baselines
+        or "Lookup avg (unordered_map):" not in out_pilot_baselines
+        or "Lookup avg (map):" not in out_pilot_baselines
+    ):
+        raise AssertionError(
+            "Missing baselines or status in compact-pilot output:\n"
+            f"{out_pilot_baselines}"
+        )
+    if (
+        "Active JIT backend:" in out_pilot_baselines
+        or "JIT compile time:" in out_pilot_baselines
+    ):
+        raise AssertionError(
+            "Unexpected JIT attribution in compact-pilot output:\n"
+            f"{out_pilot_baselines}"
+        )
+
+    # Compact-pilot x2 works consistently even when --jit-backend=rawdog is set.
+    out_pilot_x2 = run(
+        "--keys=128", "--compact-pilot", "--index32x2", "--jit-backend=rawdog", *fast
+    )
+    if "Compact Pilot: on" not in out_pilot_x2:
+        raise AssertionError(f"Expected compact-pilot x2 to succeed:\n{out_pilot_x2}")
 
     out_prefetch_nojit = run("--keys=256", "--no-jit", "--prefetch-batch", *fast)
     if "Prefetch Batch: on" not in out_prefetch_nojit:
         raise AssertionError(f"Unexpected prefetch-batch output:\n{out_prefetch_nojit}")
 
-    out_batch = run("--keys=256", "--fast-range", "--index-batch", "--index32x8", *fast)
+    # Host-independent --fast-range --index-batch (no hardcoded AVX2/NEON-x8 width).
+    out_batch = run("--keys=256", "--fast-range", "--index-batch", *fast)
     if "Index Batch: on" not in out_batch:
         raise AssertionError(f"Unexpected index-batch output:\n{out_batch}")
 
@@ -115,107 +171,179 @@ def main():
         "--keys=256", "--compact-pilot", "--prefetch-batch", "--index-batch", *fast
     )
     if "Compact Pilot: on" not in out_pilot_batch:
-        raise AssertionError(f"Unexpected compact-pilot batch output:\n{out_pilot_batch}")
+        raise AssertionError(
+            f"Unexpected compact-pilot batch output:\n{out_pilot_batch}"
+        )
 
-    # Invalid combination is rejected cleanly.
-    out_invalid = run("--keys=64", "--compact-pilot", "--fast-range", *fast, expect_ok=False)
+    # Invalid combinations and unsupported CHM solver controls on --compact-pilot
+    # are rejected cleanly.
+    out_invalid = run(
+        "--keys=64", "--compact-pilot", "--fast-range", *fast, expect_ok=False
+    )
     if "--compact-pilot cannot be combined" not in out_invalid:
         raise AssertionError(f"Expected conflict diagnostic:\n{out_invalid}")
 
-    # 6. --compare-isa and --compare-backends-process across SOTA modes.
-    # Standard And + --prefetch-batch + --index-batch exercises both llvm and rawdog.
-    out_isa_batch = run(
-        "--keys=256", "--compare-isa", "--prefetch-batch", "--index-batch", *fast
-    )
+    for unsupported_flag in (
+        "--hash=Mulshrolate2RX",
+        "--graph-impl=2",
+        "--fixed-attempts=1",
+        "--max-solve-time=1",
+        "--seed1=1",
+        "--allow-assigned16",
+    ):
+        out_bad_pilot = run(
+            "--keys=64", "--compact-pilot", unsupported_flag, *fast, expect_ok=False
+        )
+        if "--compact-pilot does not support" not in out_bad_pilot:
+            raise AssertionError(
+                f"Expected compact-pilot diagnostic for {unsupported_flag}:\n"
+                f"{out_bad_pilot}"
+            )
+
+    # 6. --compare-isa, --compare-backends, and --compare-backends-process across
+    #    SOTA modes.
+    # 6a. Standard And + --index-batch (without --prefetch-batch) genuinely runs
+    #     both llvm and rawdog JIT batch code.
+    out_isa_batch = run("--keys=256", "--compare-isa", "--index-batch", *fast)
     for backend in ("llvm", "rawdog"):
         if not re.search(
             rf"^{backend}\s+\w+\s+\w+\s+x1\s+\d", out_isa_batch, re.MULTILINE
         ):
             raise AssertionError(
-                f"Missing {backend} scalar row in --compare-isa --index-batch:\n{out_isa_batch}"
+                f"Missing {backend} scalar row in --compare-isa --index-batch:\n"
+                f"{out_isa_batch}"
             )
 
-    out_proc_batch = run(
-        "--keys=256",
-        "--compare-backends-process",
-        "--prefetch-batch",
-        "--index-batch",
-        "--process-iterations=1",
-        *fast,
+    # 6b. --prefetch-batch alone reports a single native prefetch baseline row
+    #     without fabricating llvm/rawdog JIT rows; combining --prefetch-batch
+    #     with --index-batch reports the native prefetch baseline plus genuine
+    #     JIT --index-batch rows.
+    out_isa_prefetch_only = run(
+        "--keys=256", "--compare-isa", "--prefetch-batch", *fast
     )
-    for backend in ("llvm", "rawdog"):
-        if not re.search(rf"^{backend}\s+\d", out_proc_batch, re.MULTILINE):
+    if not re.search(
+        r"^native\s+prefetch\s+none\s+batch\s+\d",
+        out_isa_prefetch_only,
+        re.MULTILINE,
+    ):
+        raise AssertionError(
+            "Missing native prefetch row in --compare-isa --prefetch-batch:\n"
+            f"{out_isa_prefetch_only}"
+        )
+    if re.search(r"^(llvm|rawdog)\s+", out_isa_prefetch_only, re.MULTILINE):
+        raise AssertionError(
+            "Unexpected JIT rows in --compare-isa --prefetch-batch:\n"
+            f"{out_isa_prefetch_only}"
+        )
+
+    out_isa_prefetch_vs_jit = run(
+        "--keys=256", "--compare-isa", "--prefetch-batch", "--index-batch", *fast
+    )
+    for pattern in (
+        r"^native\s+prefetch\s+none\s+batch\s+\d",
+        r"^llvm\s+\w+\s+\w+\s+x1\s+\d",
+        r"^rawdog\s+\w+\s+\w+\s+x1\s+\d",
+    ):
+        if not re.search(pattern, out_isa_prefetch_vs_jit, re.MULTILINE):
             raise AssertionError(
-                f"Missing {backend} row in --compare-backends-process --index-batch:\n{out_proc_batch}"
+                f"Missing {pattern!r} in --compare-isa --prefetch-batch "
+                f"--index-batch:\n{out_isa_prefetch_vs_jit}"
             )
 
-    # Bipartite/FastRange and CompactPilot skip unsupported llvm cleanly and run rawdog.
+    if HAS_PROCESS_COMPARE:
+        out_proc_batch = run(
+            "--keys=256",
+            "--compare-backends-process",
+            "--index-batch",
+            "--process-iterations=1",
+            *fast,
+        )
+        for backend in ("llvm", "rawdog"):
+            if not re.search(rf"^{backend}\s+\d", out_proc_batch, re.MULTILINE):
+                raise AssertionError(
+                    f"Missing {backend} row in process --index-batch:\n"
+                    f"{out_proc_batch}"
+                )
+
+    # 6c. Bipartite/FastRange skip unsupported llvm cleanly and run rawdog.
     out_isa_fr = run(
         "--keys=256", "--compare-isa", "--fast-range", "--index-batch", *fast
     )
-    if "Skipping unsupported llvm backend for requested table mode" not in out_isa_fr:
-        raise AssertionError(f"Expected llvm skip notice for --fast-range:\n{out_isa_fr}")
+    if SKIP_LLVM_NOTICE not in out_isa_fr:
+        raise AssertionError(
+            f"Expected llvm skip notice for --fast-range:\n{out_isa_fr}"
+        )
     if not re.search(r"^rawdog\s+\w+\s+\w+\s+x1\s+\d", out_isa_fr, re.MULTILINE):
         raise AssertionError(
             f"Missing rawdog scalar row in --compare-isa --fast-range:\n{out_isa_fr}"
         )
 
-    out_proc_fr = run(
-        "--keys=256",
-        "--compare-backends-process",
-        "--fast-range",
-        "--prefetch-batch",
-        "--index-batch",
-        "--process-iterations=1",
-        *fast,
-    )
-    if "Skipping unsupported llvm backend for requested table mode" not in out_proc_fr:
-        raise AssertionError(
-            f"Expected llvm skip notice in --compare-backends-process --fast-range:\n{out_proc_fr}"
+    if HAS_PROCESS_COMPARE:
+        out_proc_fr = run(
+            "--keys=256",
+            "--compare-backends-process",
+            "--fast-range",
+            "--prefetch-batch",
+            "--index-batch",
+            "--process-iterations=1",
+            *fast,
         )
-    if not re.search(r"^rawdog\s+\d", out_proc_fr, re.MULTILINE):
-        raise AssertionError(
-            f"Missing rawdog row in --compare-backends-process --fast-range:\n{out_proc_fr}"
-        )
+        if SKIP_LLVM_NOTICE not in out_proc_fr:
+            raise AssertionError(
+                f"Expected llvm skip notice in process --fast-range:\n{out_proc_fr}"
+            )
+        for row_label in ("native", "rawdog"):
+            if not re.search(rf"^{row_label}\s+\d", out_proc_fr, re.MULTILINE):
+                raise AssertionError(
+                    f"Missing {row_label} row in process --fast-range:\n"
+                    f"{out_proc_fr}"
+                )
 
     out_inproc_fr = run(
         "--keys=256", "--compare-backends", "--fast-range", "--index-batch", *fast
     )
-    if "Skipping unsupported llvm backend for requested table mode" not in out_inproc_fr:
+    if SKIP_LLVM_NOTICE not in out_inproc_fr:
         raise AssertionError(
-            f"Expected llvm skip notice in --compare-backends --fast-range:\n{out_inproc_fr}"
+            f"Expected llvm skip notice in --compare-backends:\n{out_inproc_fr}"
         )
     if not re.search(r"^rawdog\s+\d", out_inproc_fr, re.MULTILINE):
         raise AssertionError(
             f"Missing rawdog row in --compare-backends --fast-range:\n{out_inproc_fr}"
         )
 
+    # 6d. CompactPilot compare modes report native C rows only (no fabricated
+    #     rawdog AVX/AVX2/AVX-512 ISA rows).
     out_isa_pilot = run(
         "--keys=256", "--compare-isa", "--compact-pilot", "--index-batch", *fast
     )
-    if "Skipping unsupported llvm backend for requested table mode" not in out_isa_pilot:
-        raise AssertionError(f"Expected llvm skip notice for --compact-pilot:\n{out_isa_pilot}")
-    if not re.search(r"^rawdog\s+\w+\s+\w+\s+x1\s+\d", out_isa_pilot, re.MULTILINE):
+    if not re.search(
+        r"^native\s+batch\s+none\s+batch\s+\d", out_isa_pilot, re.MULTILINE
+    ):
         raise AssertionError(
-            f"Missing rawdog row in --compare-isa --compact-pilot:\n{out_isa_pilot}"
+            f"Missing native batch row in --compare-isa:\n{out_isa_pilot}"
+        )
+    if re.search(r"^(llvm|rawdog)\s+", out_isa_pilot, re.MULTILINE):
+        raise AssertionError(
+            f"Unexpected JIT rows in --compare-isa --compact-pilot:\n{out_isa_pilot}"
         )
 
-    out_proc_pilot = run(
-        "--keys=256",
-        "--compare-backends-process",
-        "--compact-pilot",
-        "--prefetch-batch",
-        "--process-iterations=1",
-        *fast,
-    )
-    if "Skipping unsupported llvm backend for requested table mode" not in out_proc_pilot:
-        raise AssertionError(
-            f"Expected llvm skip notice in process compare:\n{out_proc_pilot}"
+    if HAS_PROCESS_COMPARE:
+        out_proc_pilot = run(
+            "--keys=256",
+            "--compare-backends-process",
+            "--compact-pilot",
+            "--prefetch-batch",
+            "--process-iterations=1",
+            *fast,
         )
-    if not re.search(r"^rawdog\s+\d", out_proc_pilot, re.MULTILINE):
-        raise AssertionError(
-            f"Missing rawdog row in process compare --compact-pilot:\n{out_proc_pilot}"
-        )
+        if not re.search(r"^native\s+\d", out_proc_pilot, re.MULTILINE):
+            raise AssertionError(
+                f"Missing native row in process --compact-pilot:\n{out_proc_pilot}"
+            )
+        if re.search(r"^(llvm|rawdog)\s+", out_proc_pilot, re.MULTILINE):
+            raise AssertionError(
+                f"Unexpected JIT row in process --compact-pilot:\n{out_proc_pilot}"
+            )
 
 
 if __name__ == "__main__":
