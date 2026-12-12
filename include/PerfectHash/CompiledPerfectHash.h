@@ -17,6 +17,10 @@ Abstract:
 #ifndef _COMPILED_PERFECT_HASH_H_
 #define _COMPILED_PERFECT_HASH_H_
 
+#if defined(__ARM_FEATURE_SVE2_BITPERM) && \
+    (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
+#include <arm_sve.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -196,7 +200,26 @@ Crc32u32_C(
 #define RotateLeft32  RotateLeft32_C
 #define RotateRight64 RotateRight64_C
 #define RotateLeft64  RotateLeft64_C
+#if defined(__ARM_FEATURE_SVE2_BITPERM) && \
+    (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
+static inline
+uint64_t
+ExtractBits64Sve2BitPerm(
+    uint64_t Value,
+    uint64_t Mask
+    )
+{
+    svuint64_t Vec;
+    svuint64_t Extracted;
+
+    Vec = svdup_n_u64(Value);
+    Extracted = svbext_n_u64(Vec, Mask);
+    return svlastb_u64(svptrue_pat_b64(SV_VL1), Extracted);
+}
+#define ExtractBits64 ExtractBits64Sve2BitPerm
+#else
 #define ExtractBits64 ExtractBits64_C
+#endif
 #define Crc32u32      Crc32u32_C
 
 #   else // !arm64
@@ -204,8 +227,8 @@ Crc32u32_C(
 
 #define RotateRight32 _rotr
 #define RotateLeft32  _rotl
-#define RotateRight64 _rotr64
-#define RotateLeft64  _rotl64
+#define RotateRight64 RotateRight64_C
+#define RotateLeft64  RotateLeft64_C
 #ifdef __BMI2__
 #define ExtractBits64 _pext_u64
 #else

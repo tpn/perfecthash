@@ -45,6 +45,7 @@ set(Private_Header_Files
     "Chunk.h"
     "Component.h"
     "Cu.h"
+    "Downsize64.h"
     "ExtractArg.h"
     "Graph.h"
     "GraphCounters.h"
@@ -236,6 +237,8 @@ set(Source_Files
     "Chunk.c"
     "Component.c"
     "dllmain.c"
+    "Downsize64.c"
+    "Downsize64Sve2.c"
     "Graph.c"
     "GraphNeon.c"
     "GraphImpl1.c"
@@ -5363,6 +5366,240 @@ if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_X86_64)
         PROPERTIES
         COMPILE_OPTIONS "-mavx2"
     )
+endif()
+
+set(PERFECTHASH_HAS_ARM64_SVE2_BITPERM FALSE CACHE INTERNAL "SVE2 BitPerm kernel compiled" FORCE)
+if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
+    set(_ph_sve2_kernel_flags "-march=armv8-a+sve2-bitperm" "-msve-vector-bits=scalable")
+    set(_ph_try_configs "")
+    if(CMAKE_CONFIGURATION_TYPES)
+        set(_ph_try_configs ${CMAKE_CONFIGURATION_TYPES})
+    elseif(CMAKE_BUILD_TYPE)
+        set(_ph_try_configs "${CMAKE_BUILD_TYPE}")
+    else()
+        set(_ph_try_configs "__NOCONFIG__")
+    endif()
+
+    set(_ph_sve2_cfg_flags_sig "")
+    foreach(_ph_cfg IN LISTS _ph_try_configs)
+        if("${_ph_cfg}" STREQUAL "__NOCONFIG__")
+            string(APPEND _ph_sve2_cfg_flags_sig "|noconfig")
+        else()
+            string(TOUPPER "${_ph_cfg}" _ph_cfg_upper)
+            string(APPEND _ph_sve2_cfg_flags_sig "|${_ph_cfg}=${CMAKE_C_FLAGS_${_ph_cfg_upper}}")
+            unset(_ph_cfg_upper)
+        endif()
+    endforeach()
+    foreach(_ph_plat_var IN LISTS CMAKE_TRY_COMPILE_PLATFORM_VARIABLES)
+        if(DEFINED ${_ph_plat_var})
+            string(APPEND _ph_sve2_cfg_flags_sig "|plat:${_ph_plat_var}=${${_ph_plat_var}}")
+        endif()
+    endforeach()
+
+    set(_ph_sve2_probe_fingerprint
+        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_C_STANDARD_LIBRARIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${PERFECTHASH_ENABLE_NATIVE_ARCH}|${_ph_sve2_kernel_flags}${_ph_sve2_cfg_flags_sig}"
+    )
+    unset(_ph_sve2_cfg_flags_sig)
+    if(NOT "${_PERFECTHASH_SVE2_PROBE_FINGERPRINT}" STREQUAL "${_ph_sve2_probe_fingerprint}")
+        unset(PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM CACHE)
+        set(_PERFECTHASH_SVE2_PROBE_FINGERPRINT
+            "${_ph_sve2_probe_fingerprint}"
+            CACHE INTERNAL
+            "Fingerprint of effective flags for SVE2 BitPerm CMake probes"
+            FORCE
+        )
+    endif()
+    unset(_ph_sve2_probe_fingerprint)
+
+    set_source_files_properties(
+        "Downsize64Sve2.c"
+        PROPERTIES
+        COMPILE_OPTIONS ""
+    )
+
+    if(NOT DEFINED PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM)
+        set(_ph_sve2_probe_root "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/ph_sve2_bitperm_probe")
+        set(_ph_sve2_probe_src "${_ph_sve2_probe_root}/src")
+        set(_ph_sve2_probe_bin "${_ph_sve2_probe_root}/build")
+        file(REMOVE_RECURSE "${_ph_sve2_probe_root}")
+        file(MAKE_DIRECTORY "${_ph_sve2_probe_src}")
+        file(WRITE "${_ph_sve2_probe_src}/sve2_probe.c"
+            "#include <arm_sve.h>\n"
+            "#include <stdint.h>\n"
+            "uint64_t PhProbeSve2BitPerm(uint64_t Value, uint64_t Mask);\n"
+            "uint64_t PhProbeSve2BitPerm(uint64_t Value, uint64_t Mask) {\n"
+            "    svuint64_t Vec = svdup_n_u64(Value);\n"
+            "    svuint64_t Ext = svbext_n_u64(Vec, Mask);\n"
+            "    return svlastb_u64(svptrue_pat_b64(SV_VL1), Ext);\n"
+            "}\n"
+        )
+        file(WRITE "${_ph_sve2_probe_root}/probe_plat_vars.cmake"
+            "# Auto-generated platform variables for SVE2 try_compile probe\n"
+        )
+        foreach(_ph_plat_var IN ITEMS CMAKE_C_COMPILER_ARG1 CMAKE_C_COMPILER_LAUNCHER CMAKE_C_STANDARD_INCLUDE_DIRECTORIES CMAKE_C_STANDARD_LIBRARIES CMAKE_CONFIGURATION_TYPES ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
+            if(DEFINED ${_ph_plat_var})
+                if("${${_ph_plat_var}}" MATCHES "\\$<TARGET_")
+                    continue()
+                endif()
+                string(REPLACE "\\" "\\\\" _ph_plat_val "${${_ph_plat_var}}")
+                string(REPLACE "\"" "\\\"" _ph_plat_val "${_ph_plat_val}")
+                string(REPLACE "$" "\\$" _ph_plat_val "${_ph_plat_val}")
+                file(APPEND "${_ph_sve2_probe_root}/probe_plat_vars.cmake"
+                    "set(${_ph_plat_var} \"${_ph_plat_val}\" CACHE STRING \"\" FORCE)\n"
+                )
+                unset(_ph_plat_val)
+            endif()
+        endforeach()
+        file(WRITE "${_ph_sve2_probe_src}/CMakeLists.txt"
+            "cmake_minimum_required(VERSION 3.20)\n"
+            "if(DEFINED PH_PROBE_CFG_CACHE AND EXISTS \"\${PH_PROBE_CFG_CACHE}\")\n"
+            "    include(\"\${PH_PROBE_CFG_CACHE}\")\n"
+            "endif()\n"
+            "project(PhSve2Probe LANGUAGES C)\n"
+            "add_library(ph_sve2_probe OBJECT sve2_probe.c)\n"
+            "if(PH_ENABLE_NATIVE_ARCH)\n"
+            "    target_compile_options(ph_sve2_probe PRIVATE -march=native)\n"
+            "endif()\n"
+            "set_source_files_properties(sve2_probe.c PROPERTIES\n"
+            "    COMPILE_OPTIONS \"-march=armv8-a+sve2-bitperm;-msve-vector-bits=scalable\"\n"
+            ")\n"
+        )
+        set(_ph_saved_try_cfg "${CMAKE_TRY_COMPILE_CONFIGURATION}")
+        set(_ph_had_try_plat_vars FALSE)
+        if(DEFINED CMAKE_TRY_COMPILE_PLATFORM_VARIABLES)
+            set(_ph_had_try_plat_vars TRUE)
+            set(_ph_saved_try_plat_vars ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
+            set(_ph_filtered_try_plat_vars "")
+            foreach(_ph_tpv IN LISTS CMAKE_TRY_COMPILE_PLATFORM_VARIABLES)
+                if(DEFINED ${_ph_tpv} AND "${${_ph_tpv}}" MATCHES "\\$<TARGET_")
+                    continue()
+                endif()
+                list(APPEND _ph_filtered_try_plat_vars "${_ph_tpv}")
+            endforeach()
+            set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES "${_ph_filtered_try_plat_vars}")
+            unset(_ph_filtered_try_plat_vars)
+            unset(_ph_tpv)
+        endif()
+        set(_ph_all_configs_ok TRUE)
+        foreach(_ph_cfg IN LISTS _ph_try_configs)
+            set(_ph_cfg_cache_file "${_ph_sve2_probe_root}/probe_cache_${_ph_cfg}.cmake")
+            file(TO_CMAKE_PATH "${_ph_cfg_cache_file}" _ph_cfg_cache_cmake)
+            file(READ "${_ph_sve2_probe_root}/probe_plat_vars.cmake" _ph_plat_base_txt)
+            file(WRITE "${_ph_cfg_cache_file}" "${_ph_plat_base_txt}")
+            unset(_ph_plat_base_txt)
+            set(_ph_cflag_vars CMAKE_C_FLAGS)
+            if(NOT "${_ph_cfg}" STREQUAL "__NOCONFIG__")
+                string(TOUPPER "${_ph_cfg}" _ph_cfg_upper)
+                list(APPEND _ph_cflag_vars "CMAKE_C_FLAGS_${_ph_cfg_upper}")
+            endif()
+            foreach(_ph_cflag_var IN LISTS _ph_cflag_vars)
+                if(DEFINED ${_ph_cflag_var})
+                    string(REPLACE "\\" "\\\\" _ph_cflag_esc "${${_ph_cflag_var}}")
+                    string(REPLACE "\"" "\\\"" _ph_cflag_esc "${_ph_cflag_esc}")
+                    string(REPLACE "$" "\\$" _ph_cflag_esc "${_ph_cflag_esc}")
+                    file(APPEND "${_ph_cfg_cache_file}"
+                        "set(${_ph_cflag_var} \"${_ph_cflag_esc}\" CACHE STRING \"\" FORCE)\n"
+                    )
+                    unset(_ph_cflag_esc)
+                endif()
+            endforeach()
+            unset(_ph_cflag_vars)
+            if("${_ph_cfg}" STREQUAL "__NOCONFIG__")
+                file(APPEND "${_ph_cfg_cache_file}"
+                    "set(CMAKE_BUILD_TYPE \"\" CACHE STRING \"\" FORCE)\n"
+                )
+                unset(CMAKE_TRY_COMPILE_CONFIGURATION)
+            else()
+                set(CMAKE_TRY_COMPILE_CONFIGURATION "${_ph_cfg}")
+            endif()
+            unset(_ph_sve2_cfg_ok CACHE)
+            unset(_ph_sve2_cfg_ok)
+            set(_ph_try_cmake_flags
+                "-DPH_PROBE_CFG_CACHE=${_ph_cfg_cache_cmake}"
+                "-DPH_ENABLE_NATIVE_ARCH=${PERFECTHASH_ENABLE_NATIVE_ARCH}"
+                "-DCMAKE_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}"
+                "-DCMAKE_SYSTEM_PROCESSOR=${CMAKE_SYSTEM_PROCESSOR}"
+            )
+            unset(_ph_cfg_cache_cmake)
+            unset(_ph_cfg_cache_file)
+            if(DEFINED CMAKE_C_COMPILER_TARGET AND NOT "${CMAKE_C_COMPILER_TARGET}" STREQUAL "")
+                list(APPEND _ph_try_cmake_flags "-DCMAKE_C_COMPILER_TARGET=${CMAKE_C_COMPILER_TARGET}")
+            endif()
+            if(DEFINED CMAKE_SYSROOT AND NOT "${CMAKE_SYSROOT}" STREQUAL "")
+                list(APPEND _ph_try_cmake_flags "-DCMAKE_SYSROOT=${CMAKE_SYSROOT}")
+            endif()
+            if(DEFINED CMAKE_SYSROOT_COMPILE AND NOT "${CMAKE_SYSROOT_COMPILE}" STREQUAL "")
+                list(APPEND _ph_try_cmake_flags "-DCMAKE_SYSROOT_COMPILE=${CMAKE_SYSROOT_COMPILE}")
+            endif()
+            if(DEFINED CMAKE_SYSROOT_LINK AND NOT "${CMAKE_SYSROOT_LINK}" STREQUAL "")
+                list(APPEND _ph_try_cmake_flags "-DCMAKE_SYSROOT_LINK=${CMAKE_SYSROOT_LINK}")
+            endif()
+            if(DEFINED CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN AND NOT "${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}" STREQUAL "")
+                list(APPEND _ph_try_cmake_flags "-DCMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN=${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}")
+            endif()
+            if(NOT CMAKE_CONFIGURATION_TYPES)
+                if("${_ph_cfg}" STREQUAL "__NOCONFIG__")
+                    list(APPEND _ph_try_cmake_flags "-DCMAKE_BUILD_TYPE=")
+                else()
+                    list(APPEND _ph_try_cmake_flags "-DCMAKE_BUILD_TYPE=${_ph_cfg}")
+                endif()
+            endif()
+            cmake_policy(PUSH)
+            if(POLICY CMP0137)
+                cmake_policy(SET CMP0137 NEW)
+            endif()
+            try_compile(
+                _ph_sve2_cfg_ok
+                "${_ph_sve2_probe_bin}_${_ph_cfg}"
+                "${_ph_sve2_probe_src}"
+                PhSve2Probe
+                ph_sve2_probe
+                CMAKE_FLAGS ${_ph_try_cmake_flags}
+            )
+            cmake_policy(POP)
+            unset(_ph_try_cmake_flags)
+            unset(_ph_cfg_upper)
+            if(NOT _ph_sve2_cfg_ok)
+                set(_ph_all_configs_ok FALSE)
+                break()
+            endif()
+        endforeach()
+        if(_ph_had_try_plat_vars)
+            set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES "${_ph_saved_try_plat_vars}")
+            unset(_ph_saved_try_plat_vars)
+        endif()
+        unset(_ph_had_try_plat_vars)
+        if("${_ph_saved_try_cfg}" STREQUAL "")
+            unset(CMAKE_TRY_COMPILE_CONFIGURATION)
+        else()
+            set(CMAKE_TRY_COMPILE_CONFIGURATION "${_ph_saved_try_cfg}")
+        endif()
+        set(PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM
+            "${_ph_all_configs_ok}"
+            CACHE INTERNAL
+            "Whether C compiler supports ARM64 SVE2 BitPerm kernel across active configs"
+            FORCE
+        )
+        unset(_ph_sve2_cfg_ok CACHE)
+        unset(_ph_sve2_cfg_ok)
+        unset(_ph_all_configs_ok)
+        unset(_ph_saved_try_cfg)
+        unset(_ph_sve2_probe_bin)
+        unset(_ph_sve2_probe_src)
+        unset(_ph_sve2_probe_root)
+    endif()
+    unset(_ph_try_configs)
+
+    if(PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM)
+        add_compile_definitions(PH_HAS_ARM64_SVE2_BITPERM=1)
+        set(PERFECTHASH_HAS_ARM64_SVE2_BITPERM TRUE CACHE INTERNAL "SVE2 BitPerm kernel compiled" FORCE)
+        set_source_files_properties(
+            "Downsize64Sve2.c"
+            PROPERTIES
+            COMPILE_OPTIONS "${_ph_sve2_kernel_flags}"
+        )
+    endif()
+    unset(_ph_sve2_kernel_flags)
 endif()
 
 if(WIN32)
