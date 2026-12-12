@@ -1557,8 +1557,15 @@ Return Value:
             //
 
             BestGraph = Context->BestGraph;
-            BestCoverage = &BestGraph->AssignedMemoryCoverage;
-            CopyCoverage(Context->Table->Coverage, BestCoverage);
+            if (IsUsingAssigned16(BestGraph)) {
+                Context->Table->State.CoverageUsesAssigned16 = TRUE;
+                CopyCoverage16(Context->Table->Coverage16,
+                               &BestGraph->Assigned16MemoryCoverage);
+            } else {
+                Context->Table->State.CoverageUsesAssigned16 = FALSE;
+                BestCoverage = &BestGraph->AssignedMemoryCoverage;
+                CopyCoverage(Context->Table->Coverage, BestCoverage);
+            }
 
         } else {
 

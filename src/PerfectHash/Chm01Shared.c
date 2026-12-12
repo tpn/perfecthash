@@ -70,6 +70,7 @@ Return Value:
     PRTL Rtl;
     HRESULT Result = S_OK;
     BYTE AssignedShift;
+    BYTE GpuAssignedShift;
     ULONG GraphImpl;
     ULONG NumberOfKeys;
     BOOLEAN UseAssigned16;
@@ -575,8 +576,9 @@ Return Value:
             RTL_ELEMENT_SIZE(GRAPH, Order) * NumberOfEdges.QuadPart
         );
 
-        AssignedSizeInBytes = ALIGN_UP_YMMWORD(
-            RTL_ELEMENT_SIZE(GRAPH, Assigned) * NumberOfVertices.QuadPart
+        AssignedSizeInBytes = ALIGN_UP(
+            RTL_ELEMENT_SIZE(GRAPH, Assigned) * NumberOfVertices.QuadPart,
+            CACHE_LINE_SIZE
         );
 
     } else {
@@ -585,8 +587,9 @@ Return Value:
             RTL_ELEMENT_SIZE(GRAPH, Order16) * NumberOfEdges.QuadPart
         );
 
-        AssignedSizeInBytes = ALIGN_UP_YMMWORD(
-            RTL_ELEMENT_SIZE(GRAPH, Assigned16) * NumberOfVertices.QuadPart
+        AssignedSizeInBytes = ALIGN_UP(
+            RTL_ELEMENT_SIZE(GRAPH, Assigned16) * NumberOfVertices.QuadPart,
+            CACHE_LINE_SIZE
         );
 
     }
@@ -641,6 +644,23 @@ Return Value:
 
     Info->AssignedArrayNumberOfCacheLines = (ULONG)(
         BYTES_TO_CACHE_LINES(NumberOfVertices.QuadPart << AssignedShift)
+    );
+
+    GpuAssignedShift = UseTableAssigned16 ? ASSIGNED16_SHIFT : AssignedShift;
+
+    Info->AssignedArrayNumberOfGpuSectors = (ULONG)(
+        BYTES_TO_GPU_SECTORS(NumberOfVertices.QuadPart << GpuAssignedShift)
+    );
+
+    Info->AssignedArrayNumberOfGpuCacheLines = (ULONG)(
+        BYTES_TO_GPU_CACHE_LINES(NumberOfVertices.QuadPart << GpuAssignedShift)
+    );
+
+    Info->SubsetHitsPerGpuSectorSizeInBytes = (
+        UseSubsetCoverage ?
+            ((ULONGLONG)Info->AssignedArrayNumberOfGpuSectors *
+             sizeof(ULONG)) :
+            0ULL
     );
 
     //
@@ -708,6 +728,7 @@ Return Value:
         Info->NumberOfAssignedPerPageSizeInBytes +
         Info->NumberOfAssignedPerLargePageSizeInBytes +
         Info->NumberOfAssignedPerCacheLineSizeInBytes +
+        Info->SubsetHitsPerGpuSectorSizeInBytes +
 
         //
         // Begin bitmaps.

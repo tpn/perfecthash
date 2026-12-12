@@ -845,6 +845,12 @@ Table Create Parameters:
             HighestNumberOfEmptyCacheLines
             LowestNumberOfEmptyCacheLines
 
+            HighestNumberOfEmptyGpuSectors
+            LowestNumberOfEmptyGpuSectors
+
+            HighestNumberOfEmptyGpuCacheLines
+            LowestNumberOfEmptyGpuCacheLines
+
             HighestNumberOfUsedPages
             LowestNumberOfUsedPages
 
@@ -853,6 +859,12 @@ Table Create Parameters:
 
             HighestNumberOfUsedCacheLines
             LowestNumberOfUsedCacheLines
+
+            HighestNumberOfUsedGpuSectors
+            LowestNumberOfUsedGpuSectors
+
+            HighestNumberOfUsedGpuCacheLines
+            LowestNumberOfUsedGpuCacheLines
 
             HighestMaxGraphTraversalDepth
             LowestMaxGraphTraversalDepth
@@ -869,6 +881,12 @@ Table Create Parameters:
             HighestMaxAssignedPerCacheLineCount
             LowestMaxAssignedPerCacheLineCount
 
+            HighestMaxAssignedPerGpuSectorCount
+            LowestMaxAssignedPerGpuSectorCount
+
+            HighestMaxAssignedPerGpuCacheLineCount
+            LowestMaxAssignedPerGpuCacheLineCount
+
             HighestPredictedNumberOfFilledCacheLines
             LowestPredictedNumberOfFilledCacheLines
 
@@ -881,14 +899,32 @@ Table Create Parameters:
             HighestRank
             LowestRank
 
+            HighestGpuSectorScore
+            LowestGpuSectorScore
+
+            HighestGpuSectorRank
+            LowestGpuSectorRank
+
         The following predicates must be used in conjunction with --KeysSubset
         (only applies to PerfectHashCreate.exe):
 
             HighestMaxAssignedPerCacheLineCountForKeysSubset
             LowestMaxAssignedPerCacheLineCountForKeysSubset
 
+            HighestMaxAssignedPerGpuSectorCountForKeysSubset
+            LowestMaxAssignedPerGpuSectorCountForKeysSubset
+
+            HighestMaxAssignedPerGpuCacheLineCountForKeysSubset
+            LowestMaxAssignedPerGpuCacheLineCountForKeysSubset
+
             HighestNumberOfCacheLinesUsedByKeysSubset
             LowestNumberOfCacheLinesUsedByKeysSubset
+
+            HighestNumberOfGpuSectorsUsedByKeysSubset
+            LowestNumberOfGpuSectorsUsedByKeysSubset
+
+            HighestNumberOfGpuCacheLinesUsedByKeysSubset
+            LowestNumberOfGpuCacheLinesUsedByKeysSubset
 
             HighestNumberOfLargePagesUsedByKeysSubset
             LowestNumberOfLargePagesUsedByKeysSubset

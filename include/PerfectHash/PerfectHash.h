@@ -4157,45 +4157,69 @@ IsValidPerfectHashTableCreateParameterId(
 //      role of the X-macro.
 //
 
-#define BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
-    FIRST_ENTRY(NumberOfEmptyPages, Highest, >)                  \
-    ENTRY(NumberOfEmptyLargePages, Highest, >)                   \
-    ENTRY(NumberOfEmptyCacheLines, Highest, >)                   \
-    ENTRY(NumberOfEmptyPages, Lowest, <)                         \
-    ENTRY(NumberOfEmptyLargePages, Lowest, <)                    \
-    ENTRY(NumberOfEmptyCacheLines, Lowest, <)                    \
-    ENTRY(NumberOfUsedPages, Highest, >)                         \
-    ENTRY(NumberOfUsedLargePages, Highest, >)                    \
-    ENTRY(NumberOfUsedCacheLines, Highest, >)                    \
-    ENTRY(NumberOfUsedPages, Lowest, <)                          \
-    ENTRY(NumberOfUsedLargePages, Lowest, <)                     \
-    ENTRY(NumberOfUsedCacheLines, Lowest, <)                     \
-    ENTRY(MaxGraphTraversalDepth, Highest, >)                    \
-    ENTRY(MaxGraphTraversalDepth, Lowest, <)                     \
-    ENTRY(TotalGraphTraversals, Highest, >)                      \
-    ENTRY(TotalGraphTraversals, Lowest, <)                       \
-    ENTRY(NumberOfEmptyVertices, Highest, >)                     \
-    ENTRY(NumberOfEmptyVertices, Lowest, <)                      \
-    ENTRY(NumberOfCollisionsDuringAssignment, Highest, >)        \
-    ENTRY(NumberOfCollisionsDuringAssignment, Lowest, <)         \
-    ENTRY(MaxAssignedPerCacheLineCount, Highest, >)              \
-    ENTRY(MaxAssignedPerCacheLineCountForKeysSubset, Highest, >) \
-    ENTRY(MaxAssignedPerCacheLineCount, Lowest, <)               \
-    ENTRY(MaxAssignedPerCacheLineCountForKeysSubset, Lowest, <)  \
-    ENTRY(NumberOfPagesUsedByKeysSubset, Lowest, <)              \
-    ENTRY(NumberOfLargePagesUsedByKeysSubset, Lowest, <)         \
-    ENTRY(NumberOfCacheLinesUsedByKeysSubset, Lowest, <)         \
-    ENTRY(NumberOfPagesUsedByKeysSubset, Highest, >)             \
-    ENTRY(NumberOfLargePagesUsedByKeysSubset, Highest, >)        \
-    ENTRY(NumberOfCacheLinesUsedByKeysSubset, Highest, >)        \
-    ENTRY(PredictedNumberOfFilledCacheLines, Lowest, <)          \
-    ENTRY(PredictedNumberOfFilledCacheLines, Highest, >)         \
-    ENTRY(Slope, Lowest, <)                                      \
-    ENTRY(Slope, Highest, >)                                     \
-    ENTRY(Score, Lowest , <)                                     \
-    ENTRY(Score, Highest , >)                                    \
-    ENTRY(Rank, Lowest , <)                                      \
-    LAST_ENTRY(Rank, Highest , >)
+#define BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY)      \
+    FIRST_ENTRY(NumberOfEmptyPages, Highest, >)                       \
+    ENTRY(NumberOfEmptyLargePages, Highest, >)                        \
+    ENTRY(NumberOfEmptyCacheLines, Highest, >)                        \
+    ENTRY(NumberOfEmptyPages, Lowest, <)                              \
+    ENTRY(NumberOfEmptyLargePages, Lowest, <)                         \
+    ENTRY(NumberOfEmptyCacheLines, Lowest, <)                         \
+    ENTRY(NumberOfUsedPages, Highest, >)                              \
+    ENTRY(NumberOfUsedLargePages, Highest, >)                         \
+    ENTRY(NumberOfUsedCacheLines, Highest, >)                         \
+    ENTRY(NumberOfUsedPages, Lowest, <)                               \
+    ENTRY(NumberOfUsedLargePages, Lowest, <)                          \
+    ENTRY(NumberOfUsedCacheLines, Lowest, <)                          \
+    ENTRY(MaxGraphTraversalDepth, Highest, >)                         \
+    ENTRY(MaxGraphTraversalDepth, Lowest, <)                          \
+    ENTRY(TotalGraphTraversals, Highest, >)                           \
+    ENTRY(TotalGraphTraversals, Lowest, <)                            \
+    ENTRY(NumberOfEmptyVertices, Highest, >)                          \
+    ENTRY(NumberOfEmptyVertices, Lowest, <)                           \
+    ENTRY(NumberOfCollisionsDuringAssignment, Highest, >)             \
+    ENTRY(NumberOfCollisionsDuringAssignment, Lowest, <)              \
+    ENTRY(MaxAssignedPerCacheLineCount, Highest, >)                   \
+    ENTRY(MaxAssignedPerCacheLineCountForKeysSubset, Highest, >)      \
+    ENTRY(MaxAssignedPerCacheLineCount, Lowest, <)                    \
+    ENTRY(MaxAssignedPerCacheLineCountForKeysSubset, Lowest, <)       \
+    ENTRY(NumberOfPagesUsedByKeysSubset, Lowest, <)                   \
+    ENTRY(NumberOfLargePagesUsedByKeysSubset, Lowest, <)              \
+    ENTRY(NumberOfCacheLinesUsedByKeysSubset, Lowest, <)              \
+    ENTRY(NumberOfPagesUsedByKeysSubset, Highest, >)                  \
+    ENTRY(NumberOfLargePagesUsedByKeysSubset, Highest, >)             \
+    ENTRY(NumberOfCacheLinesUsedByKeysSubset, Highest, >)             \
+    ENTRY(PredictedNumberOfFilledCacheLines, Lowest, <)               \
+    ENTRY(PredictedNumberOfFilledCacheLines, Highest, >)              \
+    ENTRY(Slope, Lowest, <)                                           \
+    ENTRY(Slope, Highest, >)                                          \
+    ENTRY(Score, Lowest , <)                                          \
+    ENTRY(Score, Highest , >)                                         \
+    ENTRY(Rank, Lowest , <)                                           \
+    ENTRY(Rank, Highest , >)                                          \
+    ENTRY(NumberOfEmptyGpuSectors, Highest, >)                        \
+    ENTRY(NumberOfEmptyGpuCacheLines, Highest, >)                     \
+    ENTRY(NumberOfEmptyGpuSectors, Lowest, <)                         \
+    ENTRY(NumberOfEmptyGpuCacheLines, Lowest, <)                      \
+    ENTRY(NumberOfUsedGpuSectors, Highest, >)                         \
+    ENTRY(NumberOfUsedGpuCacheLines, Highest, >)                      \
+    ENTRY(NumberOfUsedGpuSectors, Lowest, <)                          \
+    ENTRY(NumberOfUsedGpuCacheLines, Lowest, <)                       \
+    ENTRY(MaxAssignedPerGpuSectorCount, Highest, >)                   \
+    ENTRY(MaxAssignedPerGpuSectorCountForKeysSubset, Highest, >)      \
+    ENTRY(MaxAssignedPerGpuSectorCount, Lowest, <)                    \
+    ENTRY(MaxAssignedPerGpuSectorCountForKeysSubset, Lowest, <)       \
+    ENTRY(MaxAssignedPerGpuCacheLineCount, Highest, >)                \
+    ENTRY(MaxAssignedPerGpuCacheLineCountForKeysSubset, Highest, >)   \
+    ENTRY(MaxAssignedPerGpuCacheLineCount, Lowest, <)                 \
+    ENTRY(MaxAssignedPerGpuCacheLineCountForKeysSubset, Lowest, <)    \
+    ENTRY(NumberOfGpuSectorsUsedByKeysSubset, Lowest, <)              \
+    ENTRY(NumberOfGpuCacheLinesUsedByKeysSubset, Lowest, <)           \
+    ENTRY(NumberOfGpuSectorsUsedByKeysSubset, Highest, >)             \
+    ENTRY(NumberOfGpuCacheLinesUsedByKeysSubset, Highest, >)          \
+    ENTRY(GpuSectorScore, Lowest, <)                                  \
+    ENTRY(GpuSectorScore, Highest, >)                                 \
+    ENTRY(GpuSectorRank, Lowest, <)                                   \
+    LAST_ENTRY(GpuSectorRank, Highest, >)
 
 #define BEST_COVERAGE_TYPE_TABLE_ENTRY(ENTRY) \
     BEST_COVERAGE_TYPE_TABLE(ENTRY, ENTRY, ENTRY)
@@ -4244,12 +4268,26 @@ DoesBestCoverageTypeRequireKeysSubset(
           BestCoverageTypeHighestMaxAssignedPerCacheLineCountForKeysSubsetId ||
         Type ==
           BestCoverageTypeLowestMaxAssignedPerCacheLineCountForKeysSubsetId  ||
+        Type ==
+          BestCoverageTypeHighestMaxAssignedPerGpuSectorCountForKeysSubsetId ||
+        Type ==
+          BestCoverageTypeLowestMaxAssignedPerGpuSectorCountForKeysSubsetId  ||
+        Type ==
+          BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountForKeysSubsetId
+                                                                             ||
+        Type ==
+          BestCoverageTypeLowestMaxAssignedPerGpuCacheLineCountForKeysSubsetId
+                                                                             ||
         Type == BestCoverageTypeLowestNumberOfPagesUsedByKeysSubsetId        ||
         Type == BestCoverageTypeLowestNumberOfLargePagesUsedByKeysSubsetId   ||
         Type == BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId   ||
+        Type == BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId   ||
+        Type == BestCoverageTypeLowestNumberOfGpuCacheLinesUsedByKeysSubsetId ||
         Type == BestCoverageTypeHighestNumberOfPagesUsedByKeysSubsetId       ||
         Type == BestCoverageTypeHighestNumberOfLargePagesUsedByKeysSubsetId  ||
-        Type == BestCoverageTypeHighestNumberOfCacheLinesUsedByKeysSubsetId
+        Type == BestCoverageTypeHighestNumberOfCacheLinesUsedByKeysSubsetId  ||
+        Type == BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId  ||
+        Type == BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId
     );
 }
 
@@ -4310,7 +4348,23 @@ DoesBestCoverageTypeUseDouble(
         Type == BestCoverageTypeLowestPredictedNumberOfFilledCacheLinesId  ||
         Type == BestCoverageTypeHighestPredictedNumberOfFilledCacheLinesId ||
         Type == BestCoverageTypeLowestRankId                               ||
-        Type == BestCoverageTypeHighestRankId
+        Type == BestCoverageTypeHighestRankId                              ||
+        Type == BestCoverageTypeLowestGpuSectorRankId                      ||
+        Type == BestCoverageTypeHighestGpuSectorRankId
+    );
+}
+
+FORCEINLINE
+BOOLEAN
+DoesBestCoverageTypeUseULongLong(
+    _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
+    )
+{
+    return (
+        Type == BestCoverageTypeLowestScoreId          ||
+        Type == BestCoverageTypeHighestScoreId         ||
+        Type == BestCoverageTypeLowestGpuSectorScoreId ||
+        Type == BestCoverageTypeHighestGpuSectorScoreId
     );
 }
 
@@ -4362,10 +4416,17 @@ typedef union _PERFECT_HASH_TABLE_CREATE_PARAMETERS_FLAGS {
         ULONG HasBestCoverageTargetValue:1;
 
         //
+        // When set, indicates the integer best coverage target value parameter
+        // was populated via AsULongLong rather than AsULong.
+        //
+
+        ULONG BestCoverageTargetValueIsULongLong:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:30;
+        ULONG Unused:29;
     };
 
     LONG AsLong;

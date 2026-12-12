@@ -887,9 +887,19 @@ Return Value:
                 if (DoesBestCoverageTypeUseDouble(CoverageType)) {
                     Context->State.BestCoverageTargetValueIsDouble = TRUE;
                     Context->BestCoverageTargetValue.AsDouble = Param->AsDouble;
+                } else if (
+                    TableCreateParams->Flags.BestCoverageTargetValueIsULongLong !=
+                        FALSE ||
+                    CoverageType == BestCoverageTypeLowestGpuSectorScoreId ||
+                    CoverageType == BestCoverageTypeHighestGpuSectorScoreId
+                ) {
+                    Context->State.BestCoverageTargetValueIsDouble = FALSE;
+                    Context->BestCoverageTargetValue.AsULongLong =
+                        Param->AsULongLong;
                 } else {
                     Context->State.BestCoverageTargetValueIsDouble = FALSE;
-                    Context->BestCoverageTargetValue.AsULong = Param->AsULong;
+                    Context->BestCoverageTargetValue.AsULongLong =
+                        (ULONGLONG)Param->AsULong;
                 }
 
                 break;

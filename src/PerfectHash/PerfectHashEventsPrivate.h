@@ -166,12 +166,15 @@ Abstract:
         Graph->SolutionNumber,                                    \
         ElapsedMilliseconds,                                      \
         (ULONG)CoverageType,                                      \
-        CoverageValue,                                            \
+        ((CoverageValue > (ULONGLONG)0xFFFFFFFFUL)                \
+             ? (ULONG)0xFFFFFFFFUL                                \
+             : (ULONG)CoverageValue),                             \
         CoverageValueAsDouble,                                    \
         (StopGraphSolving != FALSE),                              \
         (FoundBestGraph != FALSE),                                \
         (FoundEqualBestGraph != FALSE),                           \
-        (IsCoverageValueDouble != FALSE),                         \
+        ((IsCoverageValueDouble != FALSE) ||                      \
+         (CoverageValue > (ULONGLONG)0xFFFFFFFFUL)),              \
         EqualCount,                                               \
         Coverage->TotalNumberOfPages,                             \
         Coverage->TotalNumberOfLargePages,                        \

@@ -177,6 +177,19 @@ typedef const WCHAR *PCWCHAR;
 )
 #endif
 
+#ifndef BYTES_TO_GPU_SECTORS
+#define BYTES_TO_GPU_SECTORS(Size) (                                         \
+    (((Size) >> GPU_SECTOR_SHIFT) + (((Size) & (GPU_SECTOR_SIZE - 1)) != 0)) \
+)
+#endif
+
+#ifndef BYTES_TO_GPU_CACHE_LINES
+#define BYTES_TO_GPU_CACHE_LINES(Size) (               \
+    (((Size) >> GPU_CACHE_LINE_SHIFT) +                \
+     (((Size) & (GPU_CACHE_LINE_SIZE - 1)) != 0))      \
+)
+#endif
+
 #define BYTES_TO_QUADWORDS(Bytes) ((Bytes) >> 3)
 
 #define QUADWORD_SIZEOF(Type) (BYTES_TO_QUADWORDS(sizeof(Type)))

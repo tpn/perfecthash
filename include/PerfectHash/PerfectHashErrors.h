@@ -908,6 +908,12 @@ Abstract:
 //             HighestNumberOfEmptyCacheLines
 //             LowestNumberOfEmptyCacheLines
 // 
+//             HighestNumberOfEmptyGpuSectors
+//             LowestNumberOfEmptyGpuSectors
+//
+//             HighestNumberOfEmptyGpuCacheLines
+//             LowestNumberOfEmptyGpuCacheLines
+//
 //             HighestNumberOfUsedPages
 //             LowestNumberOfUsedPages
 // 
@@ -917,6 +923,12 @@ Abstract:
 //             HighestNumberOfUsedCacheLines
 //             LowestNumberOfUsedCacheLines
 // 
+//             HighestNumberOfUsedGpuSectors
+//             LowestNumberOfUsedGpuSectors
+//
+//             HighestNumberOfUsedGpuCacheLines
+//             LowestNumberOfUsedGpuCacheLines
+//
 //             HighestMaxGraphTraversalDepth
 //             LowestMaxGraphTraversalDepth
 // 
@@ -932,6 +944,12 @@ Abstract:
 //             HighestMaxAssignedPerCacheLineCount
 //             LowestMaxAssignedPerCacheLineCount
 // 
+//             HighestMaxAssignedPerGpuSectorCount
+//             LowestMaxAssignedPerGpuSectorCount
+//
+//             HighestMaxAssignedPerGpuCacheLineCount
+//             LowestMaxAssignedPerGpuCacheLineCount
+//
 //             HighestPredictedNumberOfFilledCacheLines
 //             LowestPredictedNumberOfFilledCacheLines
 // 
@@ -944,15 +962,33 @@ Abstract:
 //             HighestRank
 //             LowestRank
 // 
+//             HighestGpuSectorScore
+//             LowestGpuSectorScore
+//
+//             HighestGpuSectorRank
+//             LowestGpuSectorRank
+//
 //         The following predicates must be used in conjunction with --KeysSubset
 //         (only applies to PerfectHashCreate.exe):
 // 
 //             HighestMaxAssignedPerCacheLineCountForKeysSubset
 //             LowestMaxAssignedPerCacheLineCountForKeysSubset
 // 
+//             HighestMaxAssignedPerGpuSectorCountForKeysSubset
+//             LowestMaxAssignedPerGpuSectorCountForKeysSubset
+//
+//             HighestMaxAssignedPerGpuCacheLineCountForKeysSubset
+//             LowestMaxAssignedPerGpuCacheLineCountForKeysSubset
+//
 //             HighestNumberOfCacheLinesUsedByKeysSubset
 //             LowestNumberOfCacheLinesUsedByKeysSubset
 // 
+//             HighestNumberOfGpuSectorsUsedByKeysSubset
+//             LowestNumberOfGpuSectorsUsedByKeysSubset
+//
+//             HighestNumberOfGpuCacheLinesUsedByKeysSubset
+//             LowestNumberOfGpuCacheLinesUsedByKeysSubset
+//
 //             HighestNumberOfLargePagesUsedByKeysSubset
 //             LowestNumberOfLargePagesUsedByKeysSubset
 // 

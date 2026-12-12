@@ -789,9 +789,11 @@ Return Value:
             Graph->Flags.CoverageDirty = TRUE;
             Graph->Vtbl->CalculateAssignedMemoryCoverage(Graph);
             if (IsUsingAssigned16(Graph)) {
+                Context->Table->State.CoverageUsesAssigned16 = TRUE;
                 CopyCoverage16(Context->Table->Coverage16,
                                &Graph->Assigned16MemoryCoverage);
             } else {
+                Context->Table->State.CoverageUsesAssigned16 = FALSE;
                 CopyCoverage(Context->Table->Coverage,
                              &Graph->AssignedMemoryCoverage);
             }
@@ -2339,17 +2341,28 @@ Return Value:
 --*/
 {
     BYTE Count;
+    BYTE FirstCount;
+    BYTE SecondCount;
+    BYTE GpuCacheLineCount;
     USHORT PageCount;
     ULONG LargePageCount;
     ULONG PageIndex;
     ULONG CacheLineIndex;
     ULONG LargePageIndex;
     ULONG NumberOfCacheLines;
+    ULONG NumberOfGpuSectors;
+    ULONG TotalNumberOfVertices;
+    ULONG BaseVertex;
+    ULONG SecondBase;
+    ULONG FirstLimit;
+    ULONG SecondLimit;
+    ULONG SecondGpuSectorIndex;
     ULONG TotalBytesProcessed;
     ULONG PageSizeBytesProcessed;
     ULONG LargePageSizeBytesProcessed;
     BOOLEAN FoundFirst = FALSE;
     BOOLEAN IsLastCacheLine = FALSE;
+    BOOLEAN UsingEmittedAssigned16 = FALSE;
     PASSIGNED_CACHE_LINE AssignedCacheLine;
     PASSIGNED_MEMORY_COVERAGE Coverage;
 
@@ -2361,10 +2374,30 @@ Return Value:
     Coverage = &Graph->AssignedMemoryCoverage;
     Coverage->Attempt = Graph->Attempt;
     NumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+    UsingEmittedAssigned16 = (
+        Graph->Context != NULL &&
+        Graph->Context->Table != NULL &&
+        Graph->Context->Table->State.UsingAssigned16 != FALSE
+    );
+    TotalNumberOfVertices = Graph->NumberOfVertices
+                                ? Graph->NumberOfVertices
+                                : (NumberOfCacheLines *
+                                   NUM_ASSIGNED_PER_CACHE_LINE);
+    NumberOfGpuSectors =
+        Coverage->TotalNumberOfGpuSectors
+            ? Coverage->TotalNumberOfGpuSectors
+            : (UsingEmittedAssigned16
+                   ? ((TotalNumberOfVertices +
+                       NUM_ASSIGNED16_PER_GPU_SECTOR - 1) /
+                      NUM_ASSIGNED16_PER_GPU_SECTOR)
+                   : ((TotalNumberOfVertices +
+                       NUM_ASSIGNED_PER_GPU_SECTOR - 1) /
+                      NUM_ASSIGNED_PER_GPU_SECTOR));
     AssignedCacheLine = (PASSIGNED_CACHE_LINE)Graph->Assigned;
 
     PageIndex = 0;
     LargePageIndex = 0;
+    GpuCacheLineCount = 0;
     TotalBytesProcessed = 0;
     PageSizeBytesProcessed = 0;
     LargePageSizeBytesProcessed = 0;
@@ -2379,29 +2412,114 @@ Return Value:
          CacheLineIndex < NumberOfCacheLines;
          CacheLineIndex++) {
 
-        Count = 0;
+        FirstCount = 0;
+        SecondCount = 0;
         IsLastCacheLine = (CacheLineIndex == NumberOfCacheLines - 1);
 
         //
-        // Point at the first element in this cache line.
+        // Point at the first element in this cache line and bound element reads
+        // strictly by TotalNumberOfVertices so odd-sector tails never read past
+        // the end of the vertex array.
         //
 
         Assigned = (PASSIGNED)(AssignedCacheLine[CacheLineIndex]);
+        BaseVertex = CacheLineIndex * NUM_ASSIGNED_PER_CACHE_LINE;
+        FirstLimit = (BaseVertex < TotalNumberOfVertices)
+                         ? min((ULONG)NUM_ASSIGNED_PER_GPU_SECTOR,
+                               TotalNumberOfVertices - BaseVertex)
+                         : 0;
+        SecondBase = BaseVertex + NUM_ASSIGNED_PER_GPU_SECTOR;
+        SecondLimit = (SecondBase < TotalNumberOfVertices)
+                          ? min((ULONG)NUM_ASSIGNED_PER_GPU_SECTOR,
+                                TotalNumberOfVertices - SecondBase)
+                          : 0;
 
-        //
-        // For each cache line, enumerate over each individual element, and,
-        // if it is not NULL, increment the local count and total count.
-        //
-
-        for (Index = 0; Index < NUM_ASSIGNED_PER_CACHE_LINE; Index++) {
-            if (*Assigned++) {
-                Count++;
-                Coverage->TotalNumberOfAssigned++;
+        for (Index = 0; Index < FirstLimit; Index++) {
+            if (Assigned[Index]) {
+                FirstCount++;
             }
         }
 
-        ASSERT(Count >= 0 && Count <= 16);
+        for (Index = 0; Index < SecondLimit; Index++) {
+            if (Assigned[NUM_ASSIGNED_PER_GPU_SECTOR + Index]) {
+                SecondCount++;
+            }
+        }
+
+        Count = (BYTE)(FirstCount + SecondCount);
+        Coverage->TotalNumberOfAssigned += Count;
+
+        ASSERT(FirstCount <= NUM_ASSIGNED_PER_GPU_SECTOR);
+        ASSERT(SecondCount <= NUM_ASSIGNED_PER_GPU_SECTOR);
+        ASSERT(Count <= NUM_ASSIGNED_PER_CACHE_LINE);
         Coverage->NumberOfAssignedPerCacheLineCounts[Count]++;
+
+        if (UsingEmittedAssigned16) {
+            if (CacheLineIndex < NumberOfGpuSectors) {
+                Coverage->NumberOfAssignedPerGpuSectorCounts[Count]++;
+                if (!Count) {
+                    Coverage->NumberOfEmptyGpuSectors++;
+                } else {
+                    Coverage->NumberOfUsedGpuSectors++;
+                    if (Coverage->MaxAssignedPerGpuSectorCount < Count) {
+                        Coverage->MaxAssignedPerGpuSectorCount = Count;
+                    }
+                }
+            }
+
+            GpuCacheLineCount = (BYTE)(GpuCacheLineCount + Count);
+            if (((CacheLineIndex & 3) == 3) || IsLastCacheLine) {
+                if (!GpuCacheLineCount) {
+                    Coverage->NumberOfEmptyGpuCacheLines++;
+                } else {
+                    Coverage->NumberOfUsedGpuCacheLines++;
+                    if (Coverage->MaxAssignedPerGpuCacheLineCount <
+                        GpuCacheLineCount) {
+                        Coverage->MaxAssignedPerGpuCacheLineCount =
+                            GpuCacheLineCount;
+                    }
+                }
+                GpuCacheLineCount = 0;
+            }
+        } else {
+            Coverage->NumberOfAssignedPerGpuSectorCounts[FirstCount]++;
+            if (!FirstCount) {
+                Coverage->NumberOfEmptyGpuSectors++;
+            } else {
+                Coverage->NumberOfUsedGpuSectors++;
+                if (Coverage->MaxAssignedPerGpuSectorCount < FirstCount) {
+                    Coverage->MaxAssignedPerGpuSectorCount = FirstCount;
+                }
+            }
+
+            SecondGpuSectorIndex = (CacheLineIndex << 1) + 1;
+            if (SecondGpuSectorIndex < NumberOfGpuSectors) {
+                Coverage->NumberOfAssignedPerGpuSectorCounts[SecondCount]++;
+                if (!SecondCount) {
+                    Coverage->NumberOfEmptyGpuSectors++;
+                } else {
+                    Coverage->NumberOfUsedGpuSectors++;
+                    if (Coverage->MaxAssignedPerGpuSectorCount < SecondCount) {
+                        Coverage->MaxAssignedPerGpuSectorCount = SecondCount;
+                    }
+                }
+            }
+
+            GpuCacheLineCount = (BYTE)(GpuCacheLineCount + Count);
+            if (((CacheLineIndex & 1) != 0) || IsLastCacheLine) {
+                if (!GpuCacheLineCount) {
+                    Coverage->NumberOfEmptyGpuCacheLines++;
+                } else {
+                    Coverage->NumberOfUsedGpuCacheLines++;
+                    if (Coverage->MaxAssignedPerGpuCacheLineCount <
+                        GpuCacheLineCount) {
+                        Coverage->MaxAssignedPerGpuCacheLineCount =
+                            GpuCacheLineCount;
+                    }
+                }
+                GpuCacheLineCount = 0;
+            }
+        }
 
         //
         // Increment the empty or used counters depending on whether or not
@@ -2504,6 +2622,22 @@ Return Value:
         &Coverage->Score,
         &Coverage->Rank
     );
+
+    if (UsingEmittedAssigned16) {
+        ScoreNumberOfAssigned16PerGpuSectorCounts(
+            (PULONG)&Coverage->NumberOfAssignedPerGpuSectorCounts,
+            Coverage->TotalNumberOfAssigned,
+            &Coverage->GpuSectorScore,
+            &Coverage->GpuSectorRank
+        );
+    } else {
+        ScoreNumberOfAssignedPerGpuSectorCounts(
+            (PULONG)&Coverage->NumberOfAssignedPerGpuSectorCounts,
+            Coverage->TotalNumberOfAssigned,
+            &Coverage->GpuSectorScore,
+            &Coverage->GpuSectorRank
+        );
+    }
 
     //
     // Everything has been completed; verify invariants, then return.
@@ -2665,22 +2799,33 @@ Return Value:
     BYTE Count;
     BYTE FirstCount;
     BYTE SecondCount;
+    BYTE GpuCacheLineCount;
     USHORT PageCount;
     ULONG LargePageCount;
     ULONG PageIndex;
     ULONG CacheLineIndex;
     ULONG LargePageIndex;
     ULONG NumberOfCacheLines;
+    ULONG NumberOfGpuSectors;
+    ULONG TotalNumberOfVertices;
+    ULONG BaseVertex;
+    ULONG SecondBase;
+    ULONG FirstLimit;
+    ULONG SecondLimit;
+    ULONG TailIndex;
+    ULONG SecondGpuSectorIndex;
     ULONG TotalBytesProcessed;
     ULONG PageSizeBytesProcessed;
     ULONG LargePageSizeBytesProcessed;
     BOOLEAN FoundFirst = FALSE;
     BOOLEAN IsLastCacheLine = FALSE;
+    BOOLEAN UsingEmittedAssigned16 = FALSE;
     PASSIGNED_CACHE_LINE AssignedCacheLine;
     PASSIGNED_MEMORY_COVERAGE Coverage;
 
     ULONG Mask;
     PBYTE Assigned;
+    PASSIGNED AssignedElements;
     YMMWORD NotZerosYmm;
     YMMWORD AssignedYmm;
     YMMWORD ShiftedYmm;
@@ -2691,10 +2836,30 @@ Return Value:
     Coverage = &Graph->AssignedMemoryCoverage;
     Coverage->Attempt = Graph->Attempt;
     NumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+    UsingEmittedAssigned16 = (
+        Graph->Context != NULL &&
+        Graph->Context->Table != NULL &&
+        Graph->Context->Table->State.UsingAssigned16 != FALSE
+    );
+    TotalNumberOfVertices = Graph->NumberOfVertices
+                                ? Graph->NumberOfVertices
+                                : (NumberOfCacheLines *
+                                   NUM_ASSIGNED_PER_CACHE_LINE);
+    NumberOfGpuSectors =
+        Coverage->TotalNumberOfGpuSectors
+            ? Coverage->TotalNumberOfGpuSectors
+            : (UsingEmittedAssigned16
+                   ? ((TotalNumberOfVertices +
+                       NUM_ASSIGNED16_PER_GPU_SECTOR - 1) /
+                      NUM_ASSIGNED16_PER_GPU_SECTOR)
+                   : ((TotalNumberOfVertices +
+                       NUM_ASSIGNED_PER_GPU_SECTOR - 1) /
+                      NUM_ASSIGNED_PER_GPU_SECTOR));
     AssignedCacheLine = (PASSIGNED_CACHE_LINE)Graph->Assigned;
 
     PageIndex = 0;
     LargePageIndex = 0;
+    GpuCacheLineCount = 0;
     TotalBytesProcessed = 0;
     PageSizeBytesProcessed = 0;
     LargePageSizeBytesProcessed = 0;
@@ -2730,23 +2895,51 @@ Return Value:
         //
 
         Assigned = (PBYTE)AssignedCacheLine;
-        AssignedYmm = _mm256_stream_load_si256((PYMMWORD)Assigned);
-        NotZerosYmm = _mm256_cmpeq_epi32(AssignedYmm, AllZeros);
-        ShiftedYmm = _mm256_srli_epi32(NotZerosYmm, 24);
-        Mask = _mm256_movemask_epi8(ShiftedYmm);
-        FirstCount = (BYTE)(8 - __popcnt(Mask));
+        AssignedElements = (PASSIGNED)Assigned;
+        BaseVertex = CacheLineIndex * NUM_ASSIGNED_PER_CACHE_LINE;
+        if (BaseVertex + NUM_ASSIGNED_PER_GPU_SECTOR <= TotalNumberOfVertices) {
+            AssignedYmm = _mm256_stream_load_si256((PYMMWORD)Assigned);
+            NotZerosYmm = _mm256_cmpeq_epi32(AssignedYmm, AllZeros);
+            ShiftedYmm = _mm256_srli_epi32(NotZerosYmm, 24);
+            Mask = _mm256_movemask_epi8(ShiftedYmm);
+            FirstCount = (BYTE)(8 - __popcnt(Mask));
+        } else {
+            FirstCount = 0;
+            FirstLimit = (BaseVertex < TotalNumberOfVertices)
+                             ? (TotalNumberOfVertices - BaseVertex)
+                             : 0;
+            for (TailIndex = 0; TailIndex < FirstLimit; TailIndex++) {
+                if (AssignedElements[TailIndex]) {
+                    FirstCount++;
+                }
+            }
+        }
         ASSERT(FirstCount >= 0 && FirstCount <= 8);
 
         //
-        // Second 32 bytes of the cache line.
+        // Second 32 bytes of the cache line (only read when in bounds of
+        // TotalNumberOfVertices).
         //
 
-        Assigned += 32;
-        AssignedYmm = _mm256_stream_load_si256((PYMMWORD)Assigned);
-        NotZerosYmm = _mm256_cmpeq_epi32(AssignedYmm, AllZeros);
-        ShiftedYmm = _mm256_srli_epi32(NotZerosYmm, 24);
-        Mask = _mm256_movemask_epi8(ShiftedYmm);
-        SecondCount = (BYTE)(8 - __popcnt(Mask));
+        SecondBase = BaseVertex + NUM_ASSIGNED_PER_GPU_SECTOR;
+        if (SecondBase + NUM_ASSIGNED_PER_GPU_SECTOR <= TotalNumberOfVertices) {
+            Assigned += 32;
+            AssignedYmm = _mm256_stream_load_si256((PYMMWORD)Assigned);
+            NotZerosYmm = _mm256_cmpeq_epi32(AssignedYmm, AllZeros);
+            ShiftedYmm = _mm256_srli_epi32(NotZerosYmm, 24);
+            Mask = _mm256_movemask_epi8(ShiftedYmm);
+            SecondCount = (BYTE)(8 - __popcnt(Mask));
+        } else {
+            SecondCount = 0;
+            SecondLimit = (SecondBase < TotalNumberOfVertices)
+                              ? (TotalNumberOfVertices - SecondBase)
+                              : 0;
+            for (TailIndex = 0; TailIndex < SecondLimit; TailIndex++) {
+                if (AssignedElements[NUM_ASSIGNED_PER_GPU_SECTOR + TailIndex]) {
+                    SecondCount++;
+                }
+            }
+        }
         ASSERT(SecondCount >= 0 && SecondCount <= 8);
 
         Count = FirstCount + SecondCount;
@@ -2754,6 +2947,73 @@ Return Value:
 
         ASSERT(Count >= 0 && Count <= 16);
         Coverage->NumberOfAssignedPerCacheLineCounts[Count]++;
+
+        if (UsingEmittedAssigned16) {
+            if (CacheLineIndex < NumberOfGpuSectors) {
+                Coverage->NumberOfAssignedPerGpuSectorCounts[Count]++;
+                if (!Count) {
+                    Coverage->NumberOfEmptyGpuSectors++;
+                } else {
+                    Coverage->NumberOfUsedGpuSectors++;
+                    if (Coverage->MaxAssignedPerGpuSectorCount < Count) {
+                        Coverage->MaxAssignedPerGpuSectorCount = Count;
+                    }
+                }
+            }
+
+            GpuCacheLineCount = (BYTE)(GpuCacheLineCount + Count);
+            if (((CacheLineIndex & 3) == 3) || IsLastCacheLine) {
+                if (!GpuCacheLineCount) {
+                    Coverage->NumberOfEmptyGpuCacheLines++;
+                } else {
+                    Coverage->NumberOfUsedGpuCacheLines++;
+                    if (Coverage->MaxAssignedPerGpuCacheLineCount <
+                        GpuCacheLineCount) {
+                        Coverage->MaxAssignedPerGpuCacheLineCount =
+                            GpuCacheLineCount;
+                    }
+                }
+                GpuCacheLineCount = 0;
+            }
+        } else {
+            Coverage->NumberOfAssignedPerGpuSectorCounts[FirstCount]++;
+            if (!FirstCount) {
+                Coverage->NumberOfEmptyGpuSectors++;
+            } else {
+                Coverage->NumberOfUsedGpuSectors++;
+                if (Coverage->MaxAssignedPerGpuSectorCount < FirstCount) {
+                    Coverage->MaxAssignedPerGpuSectorCount = FirstCount;
+                }
+            }
+
+            SecondGpuSectorIndex = (CacheLineIndex << 1) + 1;
+            if (SecondGpuSectorIndex < NumberOfGpuSectors) {
+                Coverage->NumberOfAssignedPerGpuSectorCounts[SecondCount]++;
+                if (!SecondCount) {
+                    Coverage->NumberOfEmptyGpuSectors++;
+                } else {
+                    Coverage->NumberOfUsedGpuSectors++;
+                    if (Coverage->MaxAssignedPerGpuSectorCount < SecondCount) {
+                        Coverage->MaxAssignedPerGpuSectorCount = SecondCount;
+                    }
+                }
+            }
+
+            GpuCacheLineCount = (BYTE)(GpuCacheLineCount + Count);
+            if (((CacheLineIndex & 1) != 0) || IsLastCacheLine) {
+                if (!GpuCacheLineCount) {
+                    Coverage->NumberOfEmptyGpuCacheLines++;
+                } else {
+                    Coverage->NumberOfUsedGpuCacheLines++;
+                    if (Coverage->MaxAssignedPerGpuCacheLineCount <
+                        GpuCacheLineCount) {
+                        Coverage->MaxAssignedPerGpuCacheLineCount =
+                            GpuCacheLineCount;
+                    }
+                }
+                GpuCacheLineCount = 0;
+            }
+        }
 
         //
         // Advance the cache line pointer.
@@ -2863,6 +3123,22 @@ Return Value:
         &Coverage->Rank
     );
 
+    if (UsingEmittedAssigned16) {
+        ScoreNumberOfAssigned16PerGpuSectorCounts(
+            (PULONG)&Coverage->NumberOfAssignedPerGpuSectorCounts,
+            Coverage->TotalNumberOfAssigned,
+            &Coverage->GpuSectorScore,
+            &Coverage->GpuSectorRank
+        );
+    } else {
+        ScoreNumberOfAssignedPerGpuSectorCounts(
+            (PULONG)&Coverage->NumberOfAssignedPerGpuSectorCounts,
+            Coverage->TotalNumberOfAssigned,
+            &Coverage->GpuSectorScore,
+            &Coverage->GpuSectorRank
+        );
+    }
+
     //
     // Everything has been completed; verify invariants, then return.
     //
@@ -2918,6 +3194,9 @@ Return Value:
     KEY Key;
     ULONG Index;
     ULONG Count;
+    ULONG GpuLineHits;
+    ULONG EffectiveVertices;
+    ULONG EffectiveGpuSectors;
     PULONG Value;
     VERTEX Vertex1;
     VERTEX Vertex2;
@@ -2929,6 +3208,10 @@ Return Value:
     ULONG LargePageIndex2;
     ULONG CacheLineIndex1;
     ULONG CacheLineIndex2;
+    ULONG GpuSectorIndex1;
+    ULONG GpuSectorIndex2;
+    ULONG GpuCacheLineIndex1;
+    ULONG GpuCacheLineIndex2;
     PKEYS_SUBSET Subset;
     ULARGE_INTEGER Hash;
     HRESULT Result = S_OK;
@@ -2938,6 +3221,7 @@ Return Value:
     PULONG PageCount;
     PASSIGNED_LARGE_PAGE_COUNT LargePageCount;
     PULONG CacheLineCount;
+    PULONG GpuSectorCount;
 
     ASSERT(!IsUsingAssigned16(Graph));
 
@@ -3003,10 +3287,15 @@ Return Value:
         PageIndex1 = (ULONG)(Offset1 >> PAGE_SHIFT);
         LargePageIndex1 = (ULONG)(Offset1 >> LARGE_PAGE_SHIFT);
         CacheLineIndex1 = (ULONG)(Offset1 >> CACHE_LINE_SHIFT);
+        GpuSectorIndex1 = (ULONG)(Offset1 >> GPU_SECTOR_SHIFT);
+        GpuCacheLineIndex1 = (ULONG)(Offset1 >> GPU_CACHE_LINE_SHIFT);
 
         Coverage->SubsetHitsPerPage[PageIndex1]++;
         Coverage->NumberOfAssignedPerLargePage[LargePageIndex1]++;
         Coverage->SubsetHitsPerCacheLine[CacheLineIndex1]++;
+        if (Coverage->SubsetHitsPerGpuSector != NULL) {
+            Coverage->SubsetHitsPerGpuSector[GpuSectorIndex1]++;
+        }
 
         //
         // Process the second vertex.
@@ -3017,22 +3306,38 @@ Return Value:
         PageIndex2 = (ULONG)(Offset2 >> PAGE_SHIFT);
         LargePageIndex2 = (ULONG)(Offset2 >> LARGE_PAGE_SHIFT);
         CacheLineIndex2 = (ULONG)(Offset2 >> CACHE_LINE_SHIFT);
+        GpuSectorIndex2 = (ULONG)(Offset2 >> GPU_SECTOR_SHIFT);
+        GpuCacheLineIndex2 = (ULONG)(Offset2 >> GPU_CACHE_LINE_SHIFT);
 
         Coverage->SubsetHitsPerPage[PageIndex2]++;
         Coverage->NumberOfAssignedPerLargePage[LargePageIndex2]++;
         Coverage->SubsetHitsPerCacheLine[CacheLineIndex2]++;
+        if (Coverage->SubsetHitsPerGpuSector != NULL) {
+            Coverage->SubsetHitsPerGpuSector[GpuSectorIndex2]++;
+        }
 
         //
-        // Increment relevant counters if the same large page, page or cache
-        // line is shared between the vertices.
+        // Increment relevant counters if the same large page, page, cache line,
+        // GPU 128-byte cache line, or GPU 32-byte sector is shared between the
+        // vertices.
         //
 
         if (LargePageIndex1 == LargePageIndex2) {
             Coverage->NumberOfKeysWithVerticesMappingToSameLargePage++;
             if (PageIndex1 == PageIndex2) {
                 Coverage->NumberOfKeysWithVerticesMappingToSamePage++;
-                if (CacheLineIndex1 == CacheLineIndex2) {
-                    Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine++;
+                if (GpuCacheLineIndex1 == GpuCacheLineIndex2) {
+                    Coverage->NumberOfKeysWithVerticesMappingToSameGpuCacheLine
+                        += 1;
+                    if (CacheLineIndex1 == CacheLineIndex2) {
+                        Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine
+                            += 1;
+                        if (GpuSectorIndex1 == GpuSectorIndex2) {
+                            Coverage->
+                                NumberOfKeysWithVerticesMappingToSameGpuSector
+                                    += 1;
+                        }
+                    }
                 }
             }
         }
@@ -3071,6 +3376,45 @@ Return Value:
         // distinct assigned values. Repeated subset visits can exceed it.
         if (Count < ARRAYSIZE(Coverage->NumberOfAssignedPerCacheLineCounts)) {
             Coverage->NumberOfAssignedPerCacheLineCounts[Count]++;
+        }
+    }
+
+    for (Index = 0; Index < Coverage->TotalNumberOfCacheLines; Index += 2) {
+        GpuLineHits = Coverage->SubsetHitsPerCacheLine[Index];
+        if ((Index + 1) < Coverage->TotalNumberOfCacheLines) {
+            GpuLineHits += Coverage->SubsetHitsPerCacheLine[Index + 1];
+        }
+        if (GpuLineHits > 0) {
+            Coverage->NumberOfUsedGpuCacheLines++;
+            if (Coverage->MaxAssignedPerGpuCacheLineCount < GpuLineHits) {
+                Coverage->MaxAssignedPerGpuCacheLineCount = GpuLineHits;
+            }
+        }
+    }
+
+    if (Coverage->SubsetHitsPerGpuSector != NULL) {
+        EffectiveVertices = Graph->NumberOfVertices
+                                ? Graph->NumberOfVertices
+                                : (Coverage->TotalNumberOfCacheLines *
+                                   NUM_ASSIGNED_PER_CACHE_LINE);
+        EffectiveGpuSectors =
+            Coverage->TotalNumberOfGpuSectors
+                ? Coverage->TotalNumberOfGpuSectors
+                : ((EffectiveVertices + NUM_ASSIGNED_PER_GPU_SECTOR - 1) /
+                   NUM_ASSIGNED_PER_GPU_SECTOR);
+        GpuSectorCount = Coverage->SubsetHitsPerGpuSector;
+        for (Index = 0; Index < EffectiveGpuSectors; Index++) {
+            Count = *GpuSectorCount++;
+            if (Count > 0) {
+                Coverage->NumberOfUsedGpuSectors++;
+                if (Coverage->MaxAssignedPerGpuSectorCount < Count) {
+                    Coverage->MaxAssignedPerGpuSectorCount = Count;
+                }
+            }
+            if (Count <
+                ARRAYSIZE(Coverage->NumberOfAssignedPerGpuSectorCounts)) {
+                Coverage->NumberOfAssignedPerGpuSectorCounts[Count]++;
+            }
         }
     }
 
@@ -3140,6 +3484,19 @@ VerifyMemoryCoverageInvariants(
         PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
     }
 
+    if (Coverage->TotalNumberOfGpuSectors > 0 &&
+        Coverage->NumberOfUsedGpuSectors + Coverage->NumberOfEmptyGpuSectors !=
+            Coverage->TotalNumberOfGpuSectors) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    if (Coverage->TotalNumberOfGpuCacheLines > 0 &&
+        Coverage->NumberOfUsedGpuCacheLines +
+                Coverage->NumberOfEmptyGpuCacheLines !=
+            Coverage->TotalNumberOfGpuCacheLines) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
     //
     // Invariant check: the last used element should be greater than or equal
     // to the first used element.
@@ -3193,6 +3550,19 @@ VerifyMemoryCoverage16Invariants(
 
     if (Coverage->NumberOfUsedCacheLines + Coverage->NumberOfEmptyCacheLines !=
         Coverage->TotalNumberOfCacheLines) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    if (Coverage->TotalNumberOfGpuSectors > 0 &&
+        Coverage->NumberOfUsedGpuSectors + Coverage->NumberOfEmptyGpuSectors !=
+            Coverage->TotalNumberOfGpuSectors) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    if (Coverage->TotalNumberOfGpuCacheLines > 0 &&
+        Coverage->NumberOfUsedGpuCacheLines +
+                Coverage->NumberOfEmptyGpuCacheLines !=
+            Coverage->TotalNumberOfGpuCacheLines) {
         PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
     }
 
@@ -3303,10 +3673,12 @@ Return Value:
     BOOLEAN IsSlopeCoverageType;
     ULONG Index;
     ULONG EqualCount = 0;
-    ULONG TargetValue = 0;
     ULONG BestGraphIndex = 0;
-    ULONG CoverageValue = 0;
-    ULONG CoverageLimit = 0;
+    ULONGLONG TargetValue = 0;
+    ULONGLONG CoverageValue = 0;
+    ULONGLONG BestCoverageValue = 0;
+    ULONGLONG CoverageLimit = 0;
+    BOOLEAN UsingEmittedAssigned16 = FALSE;
     DOUBLE TargetValueAsDouble = 0.0;
     DOUBLE CoverageValueAsDouble = 0.0;
     LONG EqualBestGraphIndex = 0;
@@ -3319,8 +3691,12 @@ Return Value:
     PPERFECT_HASH_CONTEXT Context;
     PASSIGNED_MEMORY_COVERAGE Coverage;
     PASSIGNED_MEMORY_COVERAGE BestCoverage = NULL;
+    PASSIGNED_MEMORY_COVERAGE CurrentBestCoverage;
     PASSIGNED_MEMORY_COVERAGE PreviousBestCoverage;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
+
+    C_ASSERT(sizeof(((PBEST_GRAPH_INFO)0)->Seeds) ==
+             sizeof(((PGRAPH)0)->Seeds));
 
     ASSERT(!IsUsingAssigned16(Graph));
 
@@ -3457,10 +3833,12 @@ Return Value:
 
 #define EXPAND_AS_DETERMINE_IF_BEST_GRAPH(Name, Comparison, Comparator) \
     case BestCoverageType##Comparison##Name##Id:                        \
-        CoverageValue = (ULONG)Coverage->Name;                        \
-        if (Coverage->Name Comparator PreviousBestCoverage->Name) { \
+        CoverageValue = (IsCoverageValueDouble                          \
+                             ? 0ULL                                     \
+                             : (ULONGLONG)Coverage->Name);              \
+        if (Coverage->Name Comparator PreviousBestCoverage->Name) {     \
             FOUND_BEST_GRAPH();                                         \
-        } else if (Coverage->Name == PreviousBestCoverage->Name) {  \
+        } else if (Coverage->Name == PreviousBestCoverage->Name) {      \
             FOUND_EQUAL_BEST_GRAPH();                                   \
         }                                                               \
         break;
@@ -3469,6 +3847,7 @@ Return Value:
 
         case BestCoverageTypeNullId:
         case BestCoverageTypeInvalidId:
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
             PH_RAISE(PH_E_UNREACHABLE_CODE);
             break;
 
@@ -3554,14 +3933,17 @@ End:
 
 #define EXPAND_AS_SAVE_BEST_GRAPH_VALUE(Name, Comparison, Comparator) \
         case BestCoverageType##Comparison##Name##Id:                      \
-            BestGraphInfo->Value = (ULONG)Coverage->Name;               \
-            BestGraphInfo->ValueAsDouble = (DOUBLE)Coverage->Name;      \
+            BestGraphInfo->Value = (IsCoverageValueDouble                 \
+                                        ? 0ULL                            \
+                                        : (ULONGLONG)Coverage->Name);     \
+            BestGraphInfo->ValueAsDouble = (DOUBLE)Coverage->Name;        \
             break;
 
             switch (CoverageType) {
 
                 case BestCoverageTypeNullId:
                 case BestCoverageTypeInvalidId:
+                    LeaveCriticalSection(&Context->BestGraphCriticalSection);
                     PH_RAISE(PH_E_UNREACHABLE_CODE);
                     break;
 
@@ -3587,7 +3969,7 @@ End:
     }
 
     //
-    // Update the solutions found ratio prior to leaving the critical section.
+    // Update the solutions found ratio while holding the critical section.
     //
 
     Context->RunningSolutionsFoundRatio = (DOUBLE)(
@@ -3596,16 +3978,11 @@ End:
     );
 
     //
-    // Leave the critical section and complete processing.
-    //
-
-    LeaveCriticalSection(&Context->BestGraphCriticalSection);
-
-    //
     // Any failure code at this point is a critical internal invariant failure.
     //
 
     if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
     }
 
@@ -3624,8 +4001,6 @@ End:
         BestGraphInfo->Attempt = Attempt;
         BestGraphInfo->ElapsedMilliseconds = ElapsedMilliseconds;
 
-        C_ASSERT(sizeof(BestGraphInfo->Seeds) == sizeof(Graph->Seeds));
-
         ASSERT(BestGraphInfo != NULL);
 
         for (Index = 0; Index < Graph->NumberOfSeeds; Index++) {
@@ -3635,54 +4010,31 @@ End:
     }
 
     //
-    // We need to determine what type of comparator is being used (i.e. lowest
-    // or highest), because depending on what we're using for comparison, we
-    // may have hit the lowest or highest possible value, in which case, graph
-    // solving can be stopped (even if we haven't hit the target specified by
-    // --BestCoverageAttempts).  For example, if the best coverage type is
-    // LowestNumberOfEmptyCacheLines, and the coverage value is 0, we'll never
-    // beat this, so we can stop graph solving now.
-    //
-    // So, leverage another X-macro expansion to extract the comparator type and
-    // coverage value.  We need to do this here, after the End: label, as the
-    // very first graph being registered may have hit the limit (which we have
-    // seen happen regularly in practice).
+    // Capture the comparator direction, this graph's predicate values (for ETW
+    // and target evaluation), and the active best graph's predicate value and
+    // bounds while still holding BestGraphCriticalSection so a losing worker
+    // never reads a displaced and recycled BestGraph.
     //
 
-    //
-    // N.B. This doesn't apply to the coverage types like Slope which use
-    //      DOUBLEs instead of ULONGs, so, skip comparator check in these
-    //      cases, as long as we're not looking for a target value (in which
-    //      case, we want to capture the coverage value in the appropriate
-    //      local variable (e.g., CoverageValueAsDouble or CoverageValue),
-    //      in order for the final logic that checks to see if we met our
-    //      target to work).
-    //
+    CurrentBestCoverage = &BestGraph->AssignedMemoryCoverage;
 
-    if (IsCoverageValueDouble &&
-        !IsLookingForBestCoverageTargetValue(Context)) {
-        goto SkipComparatorCheck;
-    }
-
-    //
-    // Suppress SAL warnings; not sure why it complains here.
-    //
-
-    _No_competing_thread_begin_
-    Coverage = &BestGraph->AssignedMemoryCoverage;
-    _No_competing_thread_end_
-
-#define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator) \
-    case BestCoverageType##Comparison##Name##Id:                    \
-        IsLowestComparator = (0 Comparator 1);                      \
-        CoverageValue = (ULONG)Coverage->Name;                    \
-        CoverageValueAsDouble = (DOUBLE)Coverage->Name;           \
+#define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator)       \
+    case BestCoverageType##Comparison##Name##Id:                          \
+        IsLowestComparator = (0 Comparator 1);                            \
+        CoverageValue = (IsCoverageValueDouble                            \
+                             ? 0ULL                                       \
+                             : (ULONGLONG)Coverage->Name);                \
+        CoverageValueAsDouble = (DOUBLE)Coverage->Name;                   \
+        BestCoverageValue = (IsCoverageValueDouble                        \
+                                 ? 0ULL                                   \
+                                 : (ULONGLONG)CurrentBestCoverage->Name); \
         break;
 
     switch (CoverageType) {
 
         case BestCoverageTypeNullId:
         case BestCoverageTypeInvalidId:
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
             PH_RAISE(PH_E_UNREACHABLE_CODE);
             break;
 
@@ -3698,16 +4050,15 @@ End:
     //
 
     if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
     }
 
     //
-    // Now we can skip the remaining comparator checks if we're a double and
-    // looking for a target value.
+    // Skip integer floor/ceiling checks for floating-point predicates.
     //
 
-    if (IsCoverageValueDouble &&
-        IsLookingForBestCoverageTargetValue(Context)) {
+    if (IsCoverageValueDouble) {
         goto SkipComparatorCheck;
     }
 
@@ -3718,7 +4069,7 @@ End:
         // indicate stop solving, as we'll never be able to get lower than this.
         //
 
-        if (CoverageValue == 0) {
+        if (BestCoverageValue == 0) {
             StopGraphSolving = TRUE;
         }
 
@@ -3732,6 +4083,10 @@ End:
         //
 
         HasLimit = FALSE;
+        UsingEmittedAssigned16 = (
+            Context->Table != NULL &&
+            Context->Table->State.UsingAssigned16 != FALSE
+        );
 
         //
         // Disable "enum not handled in switch statement" warning.
@@ -3748,17 +4103,89 @@ End:
 
             case BestCoverageTypeNullId:
             case BestCoverageTypeInvalidId:
+                LeaveCriticalSection(&Context->BestGraphCriticalSection);
                 PH_RAISE(PH_E_UNREACHABLE_CODE);
                 break;
 
             case BestCoverageTypeHighestNumberOfEmptyCacheLinesId:
                 HasLimit = TRUE;
-                CoverageLimit = Coverage->TotalNumberOfCacheLines;
+                CoverageLimit = (
+                    (Graph->NumberOfKeys >= 2 &&
+                     CurrentBestCoverage->TotalNumberOfCacheLines > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfCacheLines - 1)
+                        : CurrentBestCoverage->TotalNumberOfCacheLines
+                );
+                break;
+
+            case BestCoverageTypeHighestNumberOfEmptyGpuSectorsId:
+                HasLimit = TRUE;
+                CoverageLimit = (
+                    (Graph->NumberOfKeys >= 2 &&
+                     CurrentBestCoverage->TotalNumberOfGpuSectors > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfGpuSectors - 1)
+                        : CurrentBestCoverage->TotalNumberOfGpuSectors
+                );
+                break;
+
+            case BestCoverageTypeHighestNumberOfEmptyGpuCacheLinesId:
+                HasLimit = TRUE;
+                CoverageLimit = (
+                    (Graph->NumberOfKeys >= 2 &&
+                     CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfGpuCacheLines - 1)
+                        : CurrentBestCoverage->TotalNumberOfGpuCacheLines
+                );
+                break;
+
+            case BestCoverageTypeHighestNumberOfUsedGpuSectorsId:
+                HasLimit = (CurrentBestCoverage->TotalNumberOfGpuSectors > 0);
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuSectors;
+                break;
+
+            case BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId:
+                HasLimit = (CurrentBestCoverage->TotalNumberOfGpuSectors > 0);
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuSectors;
+                if (Context->KeysSubset != NULL &&
+                    2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues <
+                        CoverageLimit) {
+                    CoverageLimit =
+                        2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues;
+                }
+                break;
+
+            case BestCoverageTypeHighestNumberOfUsedGpuCacheLinesId:
+                HasLimit = (
+                    CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0
+                );
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuCacheLines;
+                break;
+
+            case BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId:
+                HasLimit = (
+                    CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0
+                );
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuCacheLines;
+                if (Context->KeysSubset != NULL &&
+                    2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues <
+                        CoverageLimit) {
+                    CoverageLimit =
+                        2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues;
+                }
                 break;
 
             case BestCoverageTypeHighestMaxAssignedPerCacheLineCountId:
                 HasLimit = TRUE;
                 CoverageLimit = 16;
+                break;
+
+            case BestCoverageTypeHighestMaxAssignedPerGpuSectorCountId:
+                HasLimit = TRUE;
+                CoverageLimit = (UsingEmittedAssigned16 ? 16 : 8);
+                break;
+
+            case BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountId:
+                HasLimit = TRUE;
+                CoverageLimit = (UsingEmittedAssigned16 ? 64 : 32);
                 break;
 
             default:
@@ -3768,7 +4195,7 @@ End:
 #pragma warning(pop)
 
         if (HasLimit) {
-            if (CoverageValue == CoverageLimit) {
+            if (BestCoverageValue >= CoverageLimit) {
                 StopGraphSolving = TRUE;
             }
         }
@@ -3791,15 +4218,13 @@ SkipComparatorCheck:
     }
 
     //
-    // If we a) haven't already been told stop graph solving, b) found a best
-    // graph, and c) have been told to look for a target value, then check to
-    // see if our coverage value meets the target criteria, factoring in the
-    // underlying data type (i.e. double vs long) and comparator type (lowest
-    // vs highest).
+    // If we found a best graph and have been told to look for a target value,
+    // check whether our coverage value meets the target criteria even if the
+    // theoretical floor/ceiling check above also set StopGraphSolving so
+    // BestCoverageTargetValueFound reflects reaching an exact boundary target.
     //
 
-    if ((StopGraphSolving == FALSE) &&
-        (FoundBestGraph != FALSE) &&
+    if ((FoundBestGraph != FALSE) &&
         IsLookingForBestCoverageTargetValue(Context)) {
 
         if (IsCoverageValueDouble) {
@@ -3818,7 +4243,7 @@ SkipComparatorCheck:
             }
         } else {
             ASSERT(!BestCoverageTargetValueIsDouble(Context));
-            TargetValue = Context->BestCoverageTargetValue.AsULong;
+            TargetValue = Context->BestCoverageTargetValue.AsULongLong;
             if (IsLowestComparator) {
                 if (CoverageValue <= TargetValue) {
                     Context->State.BestCoverageTargetValueFound = TRUE;
@@ -3832,6 +4257,8 @@ SkipComparatorCheck:
             }
         }
     }
+
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
     //
     // Communicate back to the context that solving can stop if indicated.
@@ -4878,6 +5305,12 @@ SkipGraphVtblHackery:
         Coverage->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
 
+        Coverage->TotalNumberOfGpuSectors =
+            Info->AssignedArrayNumberOfGpuSectors;
+
+        Coverage->TotalNumberOfGpuCacheLines =
+            Info->AssignedArrayNumberOfGpuCacheLines;
+
         ALLOC_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerPage, PAGE);
         ALLOC_ASSIGNED_ARRAY(Coverage,
                              NumberOfAssignedPerCacheLine,
@@ -4885,6 +5318,38 @@ SkipGraphVtblHackery:
 
         ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Coverage,
                                         NumberOfAssignedPerLargePage);
+
+        if (Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+            if (!Coverage->SubsetHitsPerGpuSector) {
+                Coverage->SubsetHitsPerGpuSector = (PULONG)(
+                    Allocator->Vtbl->AlignedMalloc(
+                        Allocator,
+                        (ULONG_PTR)Info->SubsetHitsPerGpuSectorSizeInBytes,
+                        YMMWORD_ALIGNMENT
+                    )
+                );
+                if (!Coverage->SubsetHitsPerGpuSector) {
+                    Result = E_OUTOFMEMORY;
+                    goto Error;
+                }
+            } else {
+                PULONG NewSubsetHitsPerGpuSector;
+
+                NewSubsetHitsPerGpuSector = (PULONG)(
+                    Allocator->Vtbl->AlignedReAlloc(
+                        Allocator,
+                        Coverage->SubsetHitsPerGpuSector,
+                        (ULONG_PTR)Info->SubsetHitsPerGpuSectorSizeInBytes,
+                        YMMWORD_ALIGNMENT
+                    )
+                );
+                if (!NewSubsetHitsPerGpuSector) {
+                    Result = E_OUTOFMEMORY;
+                    goto Error;
+                }
+                Coverage->SubsetHitsPerGpuSector = NewSubsetHitsPerGpuSector;
+            }
+        }
     } else {
 
         Coverage16 = &Graph->Assigned16MemoryCoverage;
@@ -4897,6 +5362,12 @@ SkipGraphVtblHackery:
 
         Coverage16->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
+
+        Coverage16->TotalNumberOfGpuSectors =
+            Info->AssignedArrayNumberOfGpuSectors;
+
+        Coverage16->TotalNumberOfGpuCacheLines =
+            Info->AssignedArrayNumberOfGpuCacheLines;
 
         ALLOC_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerPage, PAGE);
 
@@ -4979,6 +5450,8 @@ Return Value:
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
+    ULONG TotalNumberOfGpuSectors;
+    ULONG TotalNumberOfGpuCacheLines;
     PPERFECT_HASH_CONTEXT Context;
     SIZE_T VertexPairsSizeInBytes;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
@@ -4987,6 +5460,7 @@ Return Value:
     PASSIGNED_PAGE_COUNT NumberOfAssignedPerPage;
     PASSIGNED_LARGE_PAGE_COUNT NumberOfAssignedPerLargePage;
     PASSIGNED_CACHE_LINE_COUNT NumberOfAssignedPerCacheLine;
+    PULONG SubsetHitsPerGpuSector;
 
     //
     // Initialize aliases.
@@ -5243,10 +5717,13 @@ Return Value:
         TotalNumberOfPages = Coverage->TotalNumberOfPages;
         TotalNumberOfLargePages = Coverage->TotalNumberOfLargePages;
         TotalNumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+        TotalNumberOfGpuSectors = Coverage->TotalNumberOfGpuSectors;
+        TotalNumberOfGpuCacheLines = Coverage->TotalNumberOfGpuCacheLines;
 
         NumberOfAssignedPerPage = Coverage->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage->NumberOfAssignedPerCacheLine;
+        SubsetHitsPerGpuSector = Coverage->SubsetHitsPerGpuSector;
 
         ZeroStructPointer(Coverage);
 
@@ -5257,10 +5734,13 @@ Return Value:
         Coverage->TotalNumberOfPages = TotalNumberOfPages;
         Coverage->TotalNumberOfLargePages = TotalNumberOfLargePages;
         Coverage->TotalNumberOfCacheLines = TotalNumberOfCacheLines;
+        Coverage->TotalNumberOfGpuSectors = TotalNumberOfGpuSectors;
+        Coverage->TotalNumberOfGpuCacheLines = TotalNumberOfGpuCacheLines;
 
         Coverage->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
         Coverage->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+        Coverage->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
 #define ZERO_ASSIGNED_ARRAY(Name) \
         ZeroMemory(Coverage->Name, Info->Name##SizeInBytes)
@@ -5268,6 +5748,10 @@ Return Value:
         ZERO_ASSIGNED_ARRAY(NumberOfAssignedPerPage);
         ZERO_ASSIGNED_ARRAY(NumberOfAssignedPerLargePage);
         ZERO_ASSIGNED_ARRAY(NumberOfAssignedPerCacheLine);
+        if (Coverage->SubsetHitsPerGpuSector != NULL &&
+            Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+            ZERO_ASSIGNED_ARRAY(SubsetHitsPerGpuSector);
+        }
 
     } else {
 
@@ -5280,10 +5764,13 @@ Return Value:
         TotalNumberOfPages = Coverage16->TotalNumberOfPages;
         TotalNumberOfLargePages = Coverage16->TotalNumberOfLargePages;
         TotalNumberOfCacheLines = Coverage16->TotalNumberOfCacheLines;
+        TotalNumberOfGpuSectors = Coverage16->TotalNumberOfGpuSectors;
+        TotalNumberOfGpuCacheLines = Coverage16->TotalNumberOfGpuCacheLines;
 
         NumberOfAssignedPerPage = Coverage16->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage16->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage16->NumberOfAssignedPerCacheLine;
+        SubsetHitsPerGpuSector = Coverage16->SubsetHitsPerGpuSector;
 
         ZeroStructPointer(Coverage16);
 
@@ -5294,10 +5781,13 @@ Return Value:
         Coverage16->TotalNumberOfPages = TotalNumberOfPages;
         Coverage16->TotalNumberOfLargePages = TotalNumberOfLargePages;
         Coverage16->TotalNumberOfCacheLines = TotalNumberOfCacheLines;
+        Coverage16->TotalNumberOfGpuSectors = TotalNumberOfGpuSectors;
+        Coverage16->TotalNumberOfGpuCacheLines = TotalNumberOfGpuCacheLines;
 
         Coverage16->NumberOfAssignedPerPage = NumberOfAssignedPerPage;
         Coverage16->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage16->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
+        Coverage16->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
 #define ZERO_ASSIGNED16_ARRAY(Name) \
         ZeroMemory(Coverage16->Name, Info->Name##SizeInBytes)
@@ -6214,12 +6704,22 @@ Return Value:
 --*/
 {
     BYTE Count;
+    BYTE FirstCount;
+    BYTE SecondCount;
+    BYTE GpuCacheLineCount;
     USHORT PageCount;
     ULONG LargePageCount;
     ULONG PageIndex;
     ULONG CacheLineIndex;
     ULONG LargePageIndex;
     ULONG NumberOfCacheLines;
+    ULONG NumberOfGpuSectors;
+    ULONG TotalNumberOfVertices;
+    ULONG BaseVertex;
+    ULONG SecondBase;
+    ULONG FirstLimit;
+    ULONG SecondLimit;
+    ULONG SecondGpuSectorIndex;
     ULONG TotalBytesProcessed;
     ULONG PageSizeBytesProcessed;
     ULONG LargePageSizeBytesProcessed;
@@ -6236,10 +6736,20 @@ Return Value:
     Coverage = &Graph->Assigned16MemoryCoverage;
     Coverage->Attempt = Graph->Attempt;
     NumberOfCacheLines = Coverage->TotalNumberOfCacheLines;
+    TotalNumberOfVertices = Graph->NumberOfVertices
+                                ? Graph->NumberOfVertices
+                                : (NumberOfCacheLines *
+                                   NUM_ASSIGNED16_PER_CACHE_LINE);
+    NumberOfGpuSectors =
+        Coverage->TotalNumberOfGpuSectors
+            ? Coverage->TotalNumberOfGpuSectors
+            : ((TotalNumberOfVertices + NUM_ASSIGNED16_PER_GPU_SECTOR - 1) /
+               NUM_ASSIGNED16_PER_GPU_SECTOR);
     AssignedCacheLine = (PASSIGNED16_CACHE_LINE)Graph->Assigned16;
 
     PageIndex = 0;
     LargePageIndex = 0;
+    GpuCacheLineCount = 0;
     TotalBytesProcessed = 0;
     PageSizeBytesProcessed = 0;
     LargePageSizeBytesProcessed = 0;
@@ -6254,29 +6764,85 @@ Return Value:
          CacheLineIndex < NumberOfCacheLines;
          CacheLineIndex++) {
 
-        Count = 0;
+        FirstCount = 0;
+        SecondCount = 0;
         IsLastCacheLine = (CacheLineIndex == NumberOfCacheLines - 1);
 
         //
-        // Point at the first element in this cache line.
+        // Point at the first element in this cache line and bound element reads
+        // strictly by TotalNumberOfVertices so odd-sector tails never read past
+        // the end of the vertex array.
         //
 
         Assigned = (PASSIGNED16)(AssignedCacheLine[CacheLineIndex]);
+        BaseVertex = CacheLineIndex * NUM_ASSIGNED16_PER_CACHE_LINE;
+        FirstLimit = (BaseVertex < TotalNumberOfVertices)
+                         ? min((ULONG)NUM_ASSIGNED16_PER_GPU_SECTOR,
+                               TotalNumberOfVertices - BaseVertex)
+                         : 0;
+        SecondBase = BaseVertex + NUM_ASSIGNED16_PER_GPU_SECTOR;
+        SecondLimit = (SecondBase < TotalNumberOfVertices)
+                          ? min((ULONG)NUM_ASSIGNED16_PER_GPU_SECTOR,
+                                TotalNumberOfVertices - SecondBase)
+                          : 0;
 
-        //
-        // For each cache line, enumerate over each individual element, and,
-        // if it is not NULL, increment the local count and total count.
-        //
-
-        for (Index = 0; Index < NUM_ASSIGNED16_PER_CACHE_LINE; Index++) {
-            if (*Assigned++) {
-                Count++;
-                Coverage->TotalNumberOfAssigned++;
+        for (Index = 0; Index < FirstLimit; Index++) {
+            if (Assigned[Index]) {
+                FirstCount++;
             }
         }
 
-        ASSERT(Count >= 0 && Count <= 32);
+        for (Index = 0; Index < SecondLimit; Index++) {
+            if (Assigned[NUM_ASSIGNED16_PER_GPU_SECTOR + Index]) {
+                SecondCount++;
+            }
+        }
+
+        Count = (BYTE)(FirstCount + SecondCount);
+        Coverage->TotalNumberOfAssigned += Count;
+
+        ASSERT(FirstCount <= NUM_ASSIGNED16_PER_GPU_SECTOR);
+        ASSERT(SecondCount <= NUM_ASSIGNED16_PER_GPU_SECTOR);
+        ASSERT(Count <= NUM_ASSIGNED16_PER_CACHE_LINE);
         Coverage->NumberOfAssignedPerCacheLineCounts[Count]++;
+
+        Coverage->NumberOfAssignedPerGpuSectorCounts[FirstCount]++;
+        if (!FirstCount) {
+            Coverage->NumberOfEmptyGpuSectors++;
+        } else {
+            Coverage->NumberOfUsedGpuSectors++;
+            if (Coverage->MaxAssignedPerGpuSectorCount < FirstCount) {
+                Coverage->MaxAssignedPerGpuSectorCount = FirstCount;
+            }
+        }
+
+        SecondGpuSectorIndex = (CacheLineIndex << 1) + 1;
+        if (SecondGpuSectorIndex < NumberOfGpuSectors) {
+            Coverage->NumberOfAssignedPerGpuSectorCounts[SecondCount]++;
+            if (!SecondCount) {
+                Coverage->NumberOfEmptyGpuSectors++;
+            } else {
+                Coverage->NumberOfUsedGpuSectors++;
+                if (Coverage->MaxAssignedPerGpuSectorCount < SecondCount) {
+                    Coverage->MaxAssignedPerGpuSectorCount = SecondCount;
+                }
+            }
+        }
+
+        GpuCacheLineCount = (BYTE)(GpuCacheLineCount + Count);
+        if (((CacheLineIndex & 1) != 0) || IsLastCacheLine) {
+            if (!GpuCacheLineCount) {
+                Coverage->NumberOfEmptyGpuCacheLines++;
+            } else {
+                Coverage->NumberOfUsedGpuCacheLines++;
+                if (Coverage->MaxAssignedPerGpuCacheLineCount <
+                    GpuCacheLineCount) {
+                    Coverage->MaxAssignedPerGpuCacheLineCount =
+                        GpuCacheLineCount;
+                }
+            }
+            GpuCacheLineCount = 0;
+        }
 
         //
         // Increment the empty or used counters depending on whether or not
@@ -6378,6 +6944,13 @@ Return Value:
         Coverage->TotalNumberOfAssigned,
         &Coverage->Score,
         &Coverage->Rank
+    );
+
+    ScoreNumberOfAssigned16PerGpuSectorCounts(
+        (PULONG)&Coverage->NumberOfAssignedPerGpuSectorCounts,
+        Coverage->TotalNumberOfAssigned,
+        &Coverage->GpuSectorScore,
+        &Coverage->GpuSectorRank
     );
 
     //
@@ -6554,10 +7127,11 @@ Return Value:
     BOOLEAN IsSlopeCoverageType;
     ULONG Index;
     ULONG EqualCount = 0;
-    ULONG TargetValue = 0;
     ULONG BestGraphIndex = 0;
-    ULONG CoverageValue = 0;
-    ULONG CoverageLimit = 0;
+    ULONGLONG TargetValue = 0;
+    ULONGLONG CoverageValue = 0;
+    ULONGLONG BestCoverageValue = 0;
+    ULONGLONG CoverageLimit = 0;
     DOUBLE TargetValueAsDouble = 0.0;
     DOUBLE CoverageValueAsDouble = 0.0;
     LONG EqualBestGraphIndex = 0;
@@ -6570,8 +7144,12 @@ Return Value:
     PPERFECT_HASH_CONTEXT Context;
     PASSIGNED16_MEMORY_COVERAGE Coverage;
     PASSIGNED16_MEMORY_COVERAGE BestCoverage = NULL;
+    PASSIGNED16_MEMORY_COVERAGE CurrentBestCoverage;
     PASSIGNED16_MEMORY_COVERAGE PreviousBestCoverage;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
+
+    C_ASSERT(sizeof(((PBEST_GRAPH_INFO)0)->Seeds) ==
+             sizeof(((PGRAPH)0)->Seeds));
 
     ASSERT(IsUsingAssigned16(Graph));
 
@@ -6708,7 +7286,9 @@ Return Value:
 
 #define EXPAND_AS_DETERMINE_IF_BEST_GRAPH(Name, Comparison, Comparator) \
     case BestCoverageType##Comparison##Name##Id:                        \
-        CoverageValue = (ULONG)Coverage->Name;                          \
+        CoverageValue = (IsCoverageValueDouble                          \
+                             ? 0ULL                                     \
+                             : (ULONGLONG)Coverage->Name);              \
         if (Coverage->Name Comparator PreviousBestCoverage->Name) {     \
             FOUND_BEST_GRAPH();                                         \
         } else if (Coverage->Name == PreviousBestCoverage->Name) {      \
@@ -6720,6 +7300,7 @@ Return Value:
 
         case BestCoverageTypeNullId:
         case BestCoverageTypeInvalidId:
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
             PH_RAISE(PH_E_UNREACHABLE_CODE);
             break;
 
@@ -6804,7 +7385,9 @@ End:
 
 #define EXPAND_AS_SAVE_BEST_GRAPH_VALUE(Name, Comparison, Comparator) \
         case BestCoverageType##Comparison##Name##Id:                      \
-            BestGraphInfo->Value = (ULONG)Coverage->Name;                 \
+            BestGraphInfo->Value = (IsCoverageValueDouble                 \
+                                        ? 0ULL                            \
+                                        : (ULONGLONG)Coverage->Name);     \
             BestGraphInfo->ValueAsDouble = (DOUBLE)Coverage->Name;        \
             break;
 
@@ -6812,6 +7395,7 @@ End:
 
                 case BestCoverageTypeNullId:
                 case BestCoverageTypeInvalidId:
+                    LeaveCriticalSection(&Context->BestGraphCriticalSection);
                     PH_RAISE(PH_E_UNREACHABLE_CODE);
                     break;
 
@@ -6837,7 +7421,7 @@ End:
     }
 
     //
-    // Update the solutions found ratio prior to leaving the critical section.
+    // Update the solutions found ratio while holding the critical section.
     //
 
     Context->RunningSolutionsFoundRatio = (DOUBLE)(
@@ -6846,16 +7430,11 @@ End:
     );
 
     //
-    // Leave the critical section and complete processing.
-    //
-
-    LeaveCriticalSection(&Context->BestGraphCriticalSection);
-
-    //
     // Any failure code at this point is a critical internal invariant failure.
     //
 
     if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
     }
 
@@ -6874,8 +7453,6 @@ End:
         BestGraphInfo->Attempt = Attempt;
         BestGraphInfo->ElapsedMilliseconds = ElapsedMilliseconds;
 
-        C_ASSERT(sizeof(BestGraphInfo->Seeds) == sizeof(Graph->Seeds));
-
         ASSERT(BestGraphInfo != NULL);
 
         for (Index = 0; Index < Graph->NumberOfSeeds; Index++) {
@@ -6884,54 +7461,31 @@ End:
     }
 
     //
-    // We need to determine what type of comparator is being used (i.e. lowest
-    // or highest), because depending on what we're using for comparison, we
-    // may have hit the lowest or highest possible value, in which case, graph
-    // solving can be stopped (even if we haven't hit the target specified by
-    // --BestCoverageAttempts).  For example, if the best coverage type is
-    // LowestNumberOfEmptyCacheLines, and the coverage value is 0, we'll never
-    // beat this, so we can stop graph solving now.
-    //
-    // So, leverage another X-macro expansion to extract the comparator type and
-    // coverage value.  We need to do this here, after the End: label, as the
-    // very first graph being registered may have hit the limit (which we have
-    // seen happen regularly in practice).
+    // Capture the comparator direction, this graph's predicate values (for ETW
+    // and target evaluation), and the active best graph's predicate value and
+    // bounds while still holding BestGraphCriticalSection so a losing worker
+    // never reads a displaced and recycled BestGraph.
     //
 
-    //
-    // N.B. This doesn't apply to the coverage types like Slope which use
-    //      DOUBLEs instead of ULONGs, so, skip comparator check in these
-    //      cases, as long as we're not looking for a target value (in which
-    //      case, we want to capture the coverage value in the appropriate
-    //      local variable (e.g., CoverageValueAsDouble or CoverageValue),
-    //      in order for the final logic that checks to see if we met our
-    //      target to work).
-    //
+    CurrentBestCoverage = &BestGraph->Assigned16MemoryCoverage;
 
-    if (IsCoverageValueDouble &&
-        !IsLookingForBestCoverageTargetValue(Context)) {
-        goto SkipComparatorCheck;
-    }
-
-    //
-    // Suppress SAL warnings; not sure why it complains here.
-    //
-
-    _No_competing_thread_begin_
-    Coverage = &BestGraph->Assigned16MemoryCoverage;
-    _No_competing_thread_end_
-
-#define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator) \
-    case BestCoverageType##Comparison##Name##Id:                    \
-        IsLowestComparator = (0 Comparator 1);                      \
-        CoverageValue = (ULONG)Coverage->Name;                      \
-        CoverageValueAsDouble = (DOUBLE)Coverage->Name;             \
+#define EXPAND_AS_DETERMINE_IF_LOWEST(Name, Comparison, Comparator)       \
+    case BestCoverageType##Comparison##Name##Id:                          \
+        IsLowestComparator = (0 Comparator 1);                            \
+        CoverageValue = (IsCoverageValueDouble                            \
+                             ? 0ULL                                       \
+                             : (ULONGLONG)Coverage->Name);                \
+        CoverageValueAsDouble = (DOUBLE)Coverage->Name;                   \
+        BestCoverageValue = (IsCoverageValueDouble                        \
+                                 ? 0ULL                                   \
+                                 : (ULONGLONG)CurrentBestCoverage->Name); \
         break;
 
     switch (CoverageType) {
 
         case BestCoverageTypeNullId:
         case BestCoverageTypeInvalidId:
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
             PH_RAISE(PH_E_UNREACHABLE_CODE);
             break;
 
@@ -6947,16 +7501,15 @@ End:
     //
 
     if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
     }
 
     //
-    // Now we can skip the remaining comparator checks if we're a double and
-    // looking for a target value.
+    // Skip integer floor/ceiling checks for floating-point predicates.
     //
 
-    if (IsCoverageValueDouble &&
-        IsLookingForBestCoverageTargetValue(Context)) {
+    if (IsCoverageValueDouble) {
         goto SkipComparatorCheck;
     }
 
@@ -6967,7 +7520,7 @@ End:
         // indicate stop solving, as we'll never be able to get lower than this.
         //
 
-        if (CoverageValue == 0) {
+        if (BestCoverageValue == 0) {
             StopGraphSolving = TRUE;
         }
 
@@ -6997,17 +7550,89 @@ End:
 
             case BestCoverageTypeNullId:
             case BestCoverageTypeInvalidId:
+                LeaveCriticalSection(&Context->BestGraphCriticalSection);
                 PH_RAISE(PH_E_UNREACHABLE_CODE);
                 break;
 
             case BestCoverageTypeHighestNumberOfEmptyCacheLinesId:
                 HasLimit = TRUE;
-                CoverageLimit = Coverage->TotalNumberOfCacheLines;
+                CoverageLimit = (
+                    (Graph->NumberOfKeys >= 2 &&
+                     CurrentBestCoverage->TotalNumberOfCacheLines > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfCacheLines - 1)
+                        : CurrentBestCoverage->TotalNumberOfCacheLines
+                );
+                break;
+
+            case BestCoverageTypeHighestNumberOfEmptyGpuSectorsId:
+                HasLimit = TRUE;
+                CoverageLimit = (
+                    (Graph->NumberOfKeys >= 2 &&
+                     CurrentBestCoverage->TotalNumberOfGpuSectors > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfGpuSectors - 1)
+                        : CurrentBestCoverage->TotalNumberOfGpuSectors
+                );
+                break;
+
+            case BestCoverageTypeHighestNumberOfEmptyGpuCacheLinesId:
+                HasLimit = TRUE;
+                CoverageLimit = (
+                    (Graph->NumberOfKeys >= 2 &&
+                     CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0)
+                        ? (CurrentBestCoverage->TotalNumberOfGpuCacheLines - 1)
+                        : CurrentBestCoverage->TotalNumberOfGpuCacheLines
+                );
+                break;
+
+            case BestCoverageTypeHighestNumberOfUsedGpuSectorsId:
+                HasLimit = (CurrentBestCoverage->TotalNumberOfGpuSectors > 0);
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuSectors;
+                break;
+
+            case BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId:
+                HasLimit = (CurrentBestCoverage->TotalNumberOfGpuSectors > 0);
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuSectors;
+                if (Context->KeysSubset != NULL &&
+                    2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues <
+                        CoverageLimit) {
+                    CoverageLimit =
+                        2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues;
+                }
+                break;
+
+            case BestCoverageTypeHighestNumberOfUsedGpuCacheLinesId:
+                HasLimit = (
+                    CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0
+                );
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuCacheLines;
+                break;
+
+            case BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId:
+                HasLimit = (
+                    CurrentBestCoverage->TotalNumberOfGpuCacheLines > 0
+                );
+                CoverageLimit = CurrentBestCoverage->TotalNumberOfGpuCacheLines;
+                if (Context->KeysSubset != NULL &&
+                    2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues <
+                        CoverageLimit) {
+                    CoverageLimit =
+                        2ULL * (ULONGLONG)Context->KeysSubset->NumberOfValues;
+                }
                 break;
 
             case BestCoverageTypeHighestMaxAssignedPerCacheLineCountId:
                 HasLimit = TRUE;
                 CoverageLimit = 32;
+                break;
+
+            case BestCoverageTypeHighestMaxAssignedPerGpuSectorCountId:
+                HasLimit = TRUE;
+                CoverageLimit = 16;
+                break;
+
+            case BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountId:
+                HasLimit = TRUE;
+                CoverageLimit = 64;
                 break;
 
             default:
@@ -7017,7 +7642,7 @@ End:
 #pragma warning(pop)
 
         if (HasLimit) {
-            if (CoverageValue == CoverageLimit) {
+            if (BestCoverageValue >= CoverageLimit) {
                 StopGraphSolving = TRUE;
             }
         }
@@ -7040,15 +7665,13 @@ SkipComparatorCheck:
     }
 
     //
-    // If we a) haven't already been told stop graph solving, b) found a best
-    // graph, and c) have been told to look for a target value, then check to
-    // see if our coverage value meets the target criteria, factoring in the
-    // underlying data type (i.e. double vs long) and comparator type (lowest
-    // vs highest).
+    // If we found a best graph and have been told to look for a target value,
+    // check whether our coverage value meets the target criteria even if the
+    // theoretical floor/ceiling check above also set StopGraphSolving so
+    // BestCoverageTargetValueFound reflects reaching an exact boundary target.
     //
 
-    if ((StopGraphSolving == FALSE) &&
-        (FoundBestGraph != FALSE) &&
+    if ((FoundBestGraph != FALSE) &&
         IsLookingForBestCoverageTargetValue(Context)) {
 
         if (IsCoverageValueDouble) {
@@ -7067,7 +7690,7 @@ SkipComparatorCheck:
             }
         } else {
             ASSERT(!BestCoverageTargetValueIsDouble(Context));
-            TargetValue = Context->BestCoverageTargetValue.AsULong;
+            TargetValue = Context->BestCoverageTargetValue.AsULongLong;
             if (IsLowestComparator) {
                 if (CoverageValue <= TargetValue) {
                     Context->State.BestCoverageTargetValueFound = TRUE;
@@ -7081,6 +7704,8 @@ SkipComparatorCheck:
             }
         }
     }
+
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
     //
     // Communicate back to the context that solving can stop if indicated.

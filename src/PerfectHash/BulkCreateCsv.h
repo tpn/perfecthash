@@ -791,27 +791,27 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(Slope,                                                                             \
-          Coverage->Slope,                                                                   \
+          COVERAGE_POST_HISTOGRAM_FIELD(Slope),                                              \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(Intercept,                                                                         \
-          Coverage->Intercept,                                                               \
+          COVERAGE_POST_HISTOGRAM_FIELD(Intercept),                                          \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(CorrelationCoefficient,                                                            \
-          Coverage->CorrelationCoefficient,                                                  \
+          COVERAGE_POST_HISTOGRAM_FIELD(CorrelationCoefficient),                             \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(PredictedNumberOfFilledCacheLines,                                                 \
-          Coverage->PredictedNumberOfFilledCacheLines,                                       \
+          COVERAGE_POST_HISTOGRAM_FIELD(PredictedNumberOfFilledCacheLines),                  \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(Score,                                                                             \
-          Coverage->Score,                                                                   \
+          COVERAGE_POST_HISTOGRAM_FIELD(Score),                                              \
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(Rank,                                                                              \
-          Coverage->Rank,                                                                    \
+          COVERAGE_POST_HISTOGRAM_FIELD(Rank),                                               \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
     ENTRY(KeysMinValue,                                                                      \
