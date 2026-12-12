@@ -489,6 +489,9 @@
     <ClInclude Include="ChmOnline01RawDogEmit.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PerfectHashCudaSourceEmit.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="PilotMphf.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>

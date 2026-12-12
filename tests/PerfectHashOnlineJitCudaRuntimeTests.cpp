@@ -15,6 +15,12 @@ namespace {
 
 constexpr int kSkipReturnCode = 77;
 
+bool ShouldSkipCudaStatus(CUresult res) {
+  return res == CUDA_ERROR_NO_DEVICE ||
+         res == CUDA_ERROR_STUB_LIBRARY ||
+         res == CUDA_ERROR_NOT_INITIALIZED;
+}
+
 void CheckCu(CUresult res, const char *what) {
   if (res != CUDA_SUCCESS) {
     const char *name = nullptr;
@@ -40,10 +46,31 @@ void CheckNvrtc(nvrtcResult res, const char *what) {
   }
 }
 
+int SelectNvrtcTargetArch(int device_major, int device_minor) {
+  const int device_arch = device_major * 10 + device_minor;
+  int num_archs = 0;
+  if (nvrtcGetNumSupportedArchs(&num_archs) != NVRTC_SUCCESS ||
+      num_archs <= 0) {
+    return device_arch;
+  }
+  std::vector<int> archs(static_cast<size_t>(num_archs), 0);
+  if (nvrtcGetSupportedArchs(archs.data()) != NVRTC_SUCCESS) {
+    return device_arch;
+  }
+  int best = 0;
+  for (int arch : archs) {
+    if (arch <= device_arch && arch > best) {
+      best = arch;
+    }
+  }
+  return (best > 0) ? best : archs.front();
+}
+
 struct CompiledModule {
   CUmodule module = nullptr;
   CUfunction index_fn = nullptr;
   CUfunction smem_fn = nullptr;
+  CUfunction generic_smem_caller_fn = nullptr;
 
   ~CompiledModule() {
     if (module != nullptr) {
@@ -52,10 +79,45 @@ struct CompiledModule {
   }
 };
 
-void CompileJitCudaSource(const std::string &source,
-                          int major,
-                          int minor,
+void CompileJitCudaSource(const std::string &base_source,
+                          bool omit_table_data,
+                          int target_arch,
                           CompiledModule *out) {
+  // Append an explicit caller kernel that stages the table into __shared__
+  // memory using a 2D CTA and invokes generic `index_from_key(key, smem_ptr)`
+  // directly (regression guard ensuring `index_from_key` never emits
+  // `ld.global.nc` on shared-memory pointers).
+  std::string source = base_source;
+  source += "\nextern \"C\" __global__ void test_generic_smem_caller_kernel(\n"
+            "    const perfecthash::generated::online_jit_table::original_key_type* keys,\n";
+  if (omit_table_data) {
+    source +=
+        "    const perfecthash::generated::online_jit_table::table_data_type* table_data,\n";
+  }
+  source +=
+      "    uint32_t* out,\n"
+      "    size_t count) {\n"
+      "    namespace gen = perfecthash::generated::online_jit_table;\n"
+      "    extern __shared__ uint64_t caller_smem_raw[];\n"
+      "    auto* smem_tbl = reinterpret_cast<gen::table_data_type*>(caller_smem_raw);\n";
+  if (omit_table_data) {
+    source += "    gen::load_table_to_smem(smem_tbl, table_data);\n";
+  } else {
+    source += "    gen::load_table_to_smem(smem_tbl, gen::table_data);\n";
+  }
+  source +=
+      "    const size_t block_threads =\n"
+      "        static_cast<size_t>(blockDim.x) * static_cast<size_t>(blockDim.y);\n"
+      "    const size_t flat_tid =\n"
+      "        static_cast<size_t>(threadIdx.y) * static_cast<size_t>(blockDim.x) +\n"
+      "        static_cast<size_t>(threadIdx.x);\n"
+      "    for (size_t idx = static_cast<size_t>(blockIdx.x) * block_threads + flat_tid;\n"
+      "         idx < count;\n"
+      "         idx += static_cast<size_t>(gridDim.x) * block_threads) {\n"
+      "        out[idx] = gen::index_from_key(keys[idx], smem_tbl);\n"
+      "    }\n"
+      "}\n";
+
   const char *header_names[] = {"stddef.h", "stdint.h"};
   const char *header_sources[] = {
       "using size_t = decltype(sizeof(0));\n",
@@ -84,8 +146,7 @@ void CompileJitCudaSource(const std::string &source,
              "nvrtcAddNameExpression(index_smem_kernel)");
 
   const std::string arch_opt =
-      "--gpu-architecture=compute_" + std::to_string(major) +
-      std::to_string(minor);
+      "--gpu-architecture=compute_" + std::to_string(target_arch);
   const char *opts[] = {
       "--std=c++17",
       "--device-as-default-execution-space",
@@ -125,6 +186,10 @@ void CompileJitCudaSource(const std::string &source,
           "cuModuleGetFunction(index_kernel)");
   CheckCu(cuModuleGetFunction(&out->smem_fn, out->module, smem_symbol.c_str()),
           "cuModuleGetFunction(index_smem_kernel)");
+  CheckCu(cuModuleGetFunction(&out->generic_smem_caller_fn,
+                              out->module,
+                              "test_generic_smem_caller_kernel"),
+          "cuModuleGetFunction(test_generic_smem_caller_kernel)");
 }
 
 template <typename KeyT>
@@ -132,10 +197,10 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
                       const std::vector<KeyT> &probe_keys,
                       const std::vector<uint32_t> &expected,
                       bool omit_table_data,
-                      int major,
-                      int minor,
+                      int target_arch,
                       int max_smem_default,
                       int max_smem_optin,
+                      const char *expected_source_token,
                       const char *case_label) {
   const uint32_t src_flags =
       omit_table_data ? PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA : 0u;
@@ -148,6 +213,15 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
   }
   std::string cuda_source(raw_src, src_size);
   PhOnlineJitFreeCudaSource(raw_src);
+
+  if (expected_source_token != nullptr &&
+      cuda_source.find(expected_source_token) == std::string::npos) {
+    std::fprintf(stderr,
+                 "[%s] missing expected emitted source token '%s'\n",
+                 case_label,
+                 expected_source_token);
+    std::exit(1);
+  }
 
   void *host_table_data = nullptr;
   size_t table_bytes = 0;
@@ -165,7 +239,7 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
       host_table_data, &PhOnlineJitFreeCudaTableData);
 
   CompiledModule mod;
-  CompileJitCudaSource(cuda_source, major, minor, &mod);
+  CompileJitCudaSource(cuda_source, omit_table_data, target_arch, &mod);
 
   const size_t count = probe_keys.size();
   const size_t keys_bytes = count * sizeof(KeyT);
@@ -184,8 +258,6 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
             "cuMemcpyHtoD(d_table)");
   }
 
-  // Exercise grid-stride loop AND partial tail tile by launching a deliberately
-  // compact grid (2 blocks of 128 threads = 1024 items/step for >2500 probes).
   const unsigned int threads = 128u;
   const unsigned int blocks = 2u;
   size_t count_arg = count;
@@ -233,12 +305,50 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
                   CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
                   static_cast<int>(smem_alloc)),
               "cuFuncSetAttribute(smem_fn)");
+      CheckCu(cuFuncSetAttribute(
+                  mod.generic_smem_caller_fn,
+                  CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+                  static_cast<int>(smem_alloc)),
+              "cuFuncSetAttribute(generic_smem_caller_fn)");
     }
-    CheckCu(cuMemsetD32(d_out, 0xCAFEBABEu, count), "cuMemsetD32(smem)");
-    // Launch extra blocks (8 blocks * 128 * 8 = 8192 > count) on odd iterations
-    // and compact grid-stride blocks (2 blocks) on even iterations so both
-    // grid-stride looping and block-uniform idle-CTA early exit are verified.
+
+    // 1. Verify under-allocated (0-byte) dynamic shared memory launch safely
+    // writes 0xFFFFFFFFu without out-of-bounds shared-memory writes.
+    CheckCu(cuMemsetD32(d_out, 0x12345678u, count), "cuMemsetD32(smem_zero)");
+    if (omit_table_data) {
+      void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
+      CheckCu(cuLaunchKernel(mod.smem_fn,
+                             2u, 1, 1,
+                             threads, 1, 1,
+                             0u, nullptr, args, nullptr),
+              "cuLaunchKernel(smem_fn, 0-byte guard)");
+    } else {
+      void *args[] = {&d_keys, &d_out, &count_arg};
+      CheckCu(cuLaunchKernel(mod.smem_fn,
+                             2u, 1, 1,
+                             threads, 1, 1,
+                             0u, nullptr, args, nullptr),
+              "cuLaunchKernel(smem_fn, 0-byte guard)");
+    }
+    CheckCu(cuCtxSynchronize(), "cuCtxSynchronize(smem_fn 0-byte guard)");
+    CheckCu(cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+            "cuMemcpyDtoH(smem_fn 0-byte guard)");
+    for (size_t i = 0; i < count; ++i) {
+      if (actual[i] != 0xFFFFFFFFu) {
+        std::fprintf(stderr,
+                     "[%s] 0-byte smem guard failed at %zu: got 0x%08x\n",
+                     case_label,
+                     i,
+                     actual[i]);
+        std::exit(1);
+      }
+    }
+
+    // 2. Verify both compact grid-stride (2 blocks) and over-provisioned
+    // idle-CTA early-exit (8 blocks) launches, refilling d_out with sentinel
+    // BEFORE EACH launch so no pass can inherit prior results.
     for (unsigned int smem_blocks : {2u, 8u}) {
+      CheckCu(cuMemsetD32(d_out, 0xCAFEBABEu, count), "cuMemsetD32(smem)");
       if (omit_table_data) {
         void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
         CheckCu(cuLaunchKernel(mod.smem_fn,
@@ -275,6 +385,44 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
         }
       }
     }
+
+    // 3. Verify 2D CTA (dim3(32, 4, 1)) staging via `load_table_to_smem` +
+    // generic `index_from_key(key, smem_tbl)` caller.
+    CheckCu(cuMemsetD32(d_out, 0xFEEDFACEu, count),
+            "cuMemsetD32(generic_smem_caller)");
+    if (omit_table_data) {
+      void *args[] = {&d_keys, &d_table, &d_out, &count_arg};
+      CheckCu(cuLaunchKernel(mod.generic_smem_caller_fn,
+                             4u, 1, 1,
+                             32u, 4u, 1,
+                             static_cast<unsigned int>(smem_alloc),
+                             nullptr, args, nullptr),
+              "cuLaunchKernel(generic_smem_caller_fn, external)");
+    } else {
+      void *args[] = {&d_keys, &d_out, &count_arg};
+      CheckCu(cuLaunchKernel(mod.generic_smem_caller_fn,
+                             4u, 1, 1,
+                             32u, 4u, 1,
+                             static_cast<unsigned int>(smem_alloc),
+                             nullptr, args, nullptr),
+              "cuLaunchKernel(generic_smem_caller_fn, embedded)");
+    }
+    CheckCu(cuCtxSynchronize(), "cuCtxSynchronize(generic_smem_caller_fn)");
+    std::fill(actual.begin(), actual.end(), 0xFFFFFFFFu);
+    CheckCu(cuMemcpyDtoH(actual.data(), d_out, out_bytes),
+            "cuMemcpyDtoH(generic_smem_caller_fn)");
+    for (size_t i = 0; i < count; ++i) {
+      if (actual[i] != expected[i]) {
+        std::fprintf(
+            stderr,
+            "[%s] generic_smem_caller_fn(2D block) mismatch at %zu: got %u expected %u\n",
+            case_label,
+            i,
+            actual[i],
+            expected[i]);
+        std::exit(1);
+      }
+    }
   }
 
   if (d_table != 0) {
@@ -287,13 +435,26 @@ void VerifyTableOnGpu(PH_ONLINE_JIT_TABLE *table,
 }  // namespace
 
 int main() {
-  if (cuInit(0) != CUDA_SUCCESS) {
-    std::printf("Skipping CUDA NVRTC runtime test: cuInit failed.\n");
-    return kSkipReturnCode;
+  const CUresult init_res = cuInit(0);
+  if (init_res != CUDA_SUCCESS) {
+    if (ShouldSkipCudaStatus(init_res)) {
+      std::printf("Skipping CUDA NVRTC runtime test: no CUDA driver/device.\n");
+      return kSkipReturnCode;
+    }
+    CheckCu(init_res, "cuInit");
   }
+
   int device_count = 0;
-  if (cuDeviceGetCount(&device_count) != CUDA_SUCCESS || device_count <= 0) {
-    std::printf("Skipping CUDA NVRTC runtime test: no CUDA device present.\n");
+  const CUresult count_res = cuDeviceGetCount(&device_count);
+  if (count_res != CUDA_SUCCESS) {
+    if (ShouldSkipCudaStatus(count_res)) {
+      std::printf("Skipping CUDA NVRTC runtime test: no CUDA device.\n");
+      return kSkipReturnCode;
+    }
+    CheckCu(count_res, "cuDeviceGetCount");
+  }
+  if (device_count <= 0) {
+    std::printf("Skipping CUDA NVRTC runtime test: device_count == 0.\n");
     return kSkipReturnCode;
   }
 
@@ -319,6 +480,8 @@ int main() {
               CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
               device),
           "CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN");
+
+  const int target_arch = SelectNvrtcTargetArch(major, minor);
 
   CUcontext cu_ctx = nullptr;
   CheckCu(cuDevicePrimaryCtxRetain(&cu_ctx, device),
@@ -381,19 +544,19 @@ int main() {
                        probes32,
                        expected,
                        true,
-                       major,
-                       minor,
+                       target_arch,
                        max_smem_default,
                        max_smem_optin,
+                       "return static_cast<key_type>(key & key_mask);",
                        label_ext.c_str());
       VerifyTableOnGpu(tbl.get(),
                        probes32,
                        expected,
                        false,
-                       major,
-                       minor,
+                       target_arch,
                        max_smem_default,
                        max_smem_optin,
+                       "return static_cast<key_type>(key & key_mask);",
                        label_emb.c_str());
     }
   }
@@ -425,6 +588,13 @@ int main() {
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)> tbl(
         raw_tbl, &PhOnlineJitReleaseTable);
 
+    PH_ONLINE_JIT_TABLE_INFO info = {};
+    if (PhOnlineJitGetTableInfo(tbl.get(), &info) < 0 ||
+        info.DownsizeBitmap == 0ULL) {
+      std::fprintf(stderr, "Expected non-zero DownsizeBitmap for bit-runs case\n");
+      return 1;
+    }
+
     std::vector<uint64_t> probes;
     probes.reserve(2597);
     for (size_t i = 0; i < 2597; ++i) {
@@ -440,11 +610,20 @@ int main() {
                      probes,
                      expected,
                      true,
-                     major,
-                     minor,
+                     target_arch,
                      max_smem_default,
                      max_smem_optin,
+                     "uint64_t result =",
                      "chm64_bitruns_ext");
+    VerifyTableOnGpu(tbl.get(),
+                     probes,
+                     expected,
+                     false,
+                     target_arch,
+                     max_smem_default,
+                     max_smem_optin,
+                     "uint64_t result =",
+                     "chm64_bitruns_emb");
   }
 
   // 3. Downsized 64-bit table with > 8 scattered runs (12 non-adjacent bits ->
@@ -481,6 +660,13 @@ int main() {
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)> tbl(
         raw_tbl, &PhOnlineJitReleaseTable);
 
+    PH_ONLINE_JIT_TABLE_INFO info = {};
+    if (PhOnlineJitGetTableInfo(tbl.get(), &info) < 0 ||
+        info.DownsizeBitmap == 0ULL) {
+      std::fprintf(stderr, "Expected non-zero DownsizeBitmap for 6-stage PEXT case\n");
+      return 1;
+    }
+
     std::vector<uint64_t> probes;
     probes.reserve(2597);
     for (size_t i = 0; i < 2597; ++i) {
@@ -496,11 +682,20 @@ int main() {
                      probes,
                      expected,
                      true,
-                     major,
-                     minor,
+                     target_arch,
                      max_smem_default,
                      max_smem_optin,
+                     "x = (x ^ t) | (t >>",
                      "chm64_pext6stage_ext");
+    VerifyTableOnGpu(tbl.get(),
+                     probes,
+                     expected,
+                     false,
+                     target_arch,
+                     max_smem_default,
+                     max_smem_optin,
+                     "x = (x ^ t) | (t >>",
+                     "chm64_pext6stage_emb");
   }
 
   CheckCu(cuDevicePrimaryCtxRelease(device), "cuDevicePrimaryCtxRelease");

@@ -2134,12 +2134,19 @@ TEST(PerfectHashOnlineJitTests,
               std::string::npos);
     EXPECT_NE(full_src.find("inline constexpr size_t table_data_bytes ="),
               std::string::npos);
-    EXPECT_NE(full_src.find("inline constexpr bool fits_in_default_smem ="),
+    EXPECT_NE(full_src.find("inline constexpr size_t required_smem_bytes ="),
               std::string::npos);
-    EXPECT_NE(full_src.find("__ldg(table + index)"), std::string::npos);
+    EXPECT_NE(full_src.find("load_global_table_value("), std::string::npos);
+    EXPECT_NE(full_src.find("__ldg(global_table + index)"), std::string::npos);
+    EXPECT_NE(full_src.find("index_from_key_global("), std::string::npos);
+    EXPECT_NE(full_src.find("static_cast<uint32_t>(table[slots.first])"),
+              std::string::npos);
     EXPECT_NE(full_src.find("load_table_to_smem("), std::string::npos);
     EXPECT_NE(full_src.find("index_from_key_smem("), std::string::npos);
+    EXPECT_NE(full_src.find("dynamic_smem_size_bytes()"), std::string::npos);
     EXPECT_NE(full_src.find("local_slots[kItemsPerThread]"), std::string::npos);
+    EXPECT_EQ(full_src.find("extract_bits64"), std::string::npos);
+    EXPECT_EQ(full_src.find("fits_in_default_smem"), std::string::npos);
     EXPECT_EQ(full_src.find("while (bitmap)"), std::string::npos);
 
     const std::string omit_both = fetch_cuda_source(
@@ -2149,13 +2156,20 @@ TEST(PerfectHashOnlineJitTests,
     ASSERT_FALSE(omit_both.empty());
     EXPECT_NE(omit_both.find("has_embedded_table_data = false"),
               std::string::npos);
+    const size_t cuda_guard_pos =
+        omit_both.find("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)");
+    ASSERT_NE(cuda_guard_pos, std::string::npos);
+    const std::string host_visible_prefix = omit_both.substr(0, cuda_guard_pos);
+    EXPECT_NE(host_visible_prefix.find("index_from_key("), std::string::npos);
+    EXPECT_EQ(host_visible_prefix.find("threadIdx"), std::string::npos);
+    EXPECT_EQ(host_visible_prefix.find("blockDim"), std::string::npos);
+    EXPECT_EQ(host_visible_prefix.find("__syncthreads"), std::string::npos);
     EXPECT_NE(omit_both.find("load_table_to_smem("), std::string::npos);
     EXPECT_NE(omit_both.find("index_from_key_smem("), std::string::npos);
-    EXPECT_EQ(omit_both.find("__global__ void PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME"),
+    EXPECT_EQ(omit_both.find("PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME("),
               std::string::npos);
-    EXPECT_EQ(
-        omit_both.find("__global__ void PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME"),
-        std::string::npos);
+    EXPECT_EQ(omit_both.find("PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME("),
+              std::string::npos);
   }
 
   // 2. Downsized 64-bit table with <= 8 bit-runs (2 separate runs: bits [12..15]

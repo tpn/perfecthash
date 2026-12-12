@@ -66,6 +66,7 @@ set(Private_Header_Files
     "PerfectHashNames.h"
     "PerfectHashOnline.h"
     "ChmOnline01RawDogEmit.h"
+    "PerfectHashCudaSourceEmit.h"
     "PerfectHashOnlineJitPrivate.h"
     "PerfectHashPath.h"
     "PerfectHashPrimes.h"

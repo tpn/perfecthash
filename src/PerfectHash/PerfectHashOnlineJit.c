@@ -17,6 +17,7 @@ Abstract:
 #include "Chm01.h"
 #include "PilotMphf.h"
 #include <PerfectHash/PerfectHashOnlineJit.h>
+#include "PerfectHashCudaSourceEmit.h"
 #include "PerfectHashOnlineJitPrivate.h"
 
 #include <stdint.h>
@@ -524,159 +525,6 @@ PhEstimateCudaSourceBytes(
     *Output++ = ' ';                      \
 } while (0)
 
-#define PH_MAX_ONLINE_CUDA_DOWNSIZE_INLINE_RUNS 8u
-
-typedef struct _PH_ONLINE_CUDA_DOWNSIZE_BIT_RUN {
-    ULONG StartBit;
-    ULONG RunLength;
-    ULONG OutOffset;
-} PH_ONLINE_CUDA_DOWNSIZE_BIT_RUN;
-typedef PH_ONLINE_CUDA_DOWNSIZE_BIT_RUN *PPH_ONLINE_CUDA_DOWNSIZE_BIT_RUN;
-
-static
-VOID
-PhEmitOnlineCudaDownsizeKeyRoutine(
-    _Inout_ PCHAR *OutputPointer,
-    _In_ ULONGLONG DownsizeBitmap
-    )
-{
-    PCHAR Output;
-    ULONG Bit;
-    ULONG Stage;
-    ULONG Shift;
-    ULONG RunCount;
-    ULONG RunIndex;
-    ULONG StartBit;
-    ULONG RunLength;
-    ULONG OutOffset;
-    ULONG RightShift;
-    ULONGLONG Mask;
-    ULONGLONG Mk;
-    ULONGLONG Mp;
-    ULONGLONG Mv;
-    ULONGLONG RunMask;
-    ULONGLONG ShiftedMask;
-    ULONGLONG MoveMasks[6];
-    PH_ONLINE_CUDA_DOWNSIZE_BIT_RUN Runs[64];
-
-    Output = *OutputPointer;
-
-    OUTPUT_RAW("__host__ __device__ __forceinline__ key_type downsize_key("
-               "uint64_t key) noexcept {\n");
-    OUTPUT_RAW("    key &= original_key_mask;\n");
-
-    if (DownsizeBitmap == 0ULL) {
-        OUTPUT_RAW("    return static_cast<key_type>(key & key_mask);\n");
-        OUTPUT_RAW("}\n\n");
-        *OutputPointer = Output;
-        return;
-    }
-
-    //
-    // Decompose DownsizeBitmap into contiguous 1-bit runs.  Emit fused
-    // shift-and-mask expressions when the bitmap has at most
-    // PH_MAX_ONLINE_CUDA_DOWNSIZE_INLINE_RUNS contiguous runs; otherwise emit
-    // a 6-stage constant-mask parallel prefix compress with zero loops and
-    // zero branches.
-    //
-
-    Bit = 0;
-    RunCount = 0;
-    OutOffset = 0;
-
-    while (Bit < 64u) {
-        if (((DownsizeBitmap >> Bit) & 1ULL) == 0ULL) {
-            Bit++;
-            continue;
-        }
-        StartBit = Bit;
-        RunLength = 0;
-        while (Bit < 64u && ((DownsizeBitmap >> Bit) & 1ULL) != 0ULL) {
-            RunLength++;
-            Bit++;
-        }
-        Runs[RunCount].StartBit = StartBit;
-        Runs[RunCount].RunLength = RunLength;
-        Runs[RunCount].OutOffset = OutOffset;
-        OutOffset += RunLength;
-        RunCount++;
-    }
-
-    if (RunCount <= PH_MAX_ONLINE_CUDA_DOWNSIZE_INLINE_RUNS) {
-        OUTPUT_RAW("    uint64_t result = ");
-        for (RunIndex = 0; RunIndex < RunCount; RunIndex++) {
-            StartBit = Runs[RunIndex].StartBit;
-            RunLength = Runs[RunIndex].RunLength;
-            OutOffset = Runs[RunIndex].OutOffset;
-            RightShift = StartBit - OutOffset;
-            if (RunLength >= 64u) {
-                ShiftedMask = ~0ULL;
-            } else {
-                RunMask = (1ULL << RunLength) - 1ULL;
-                ShiftedMask = RunMask << OutOffset;
-            }
-            if (RunIndex > 0u) {
-                OUTPUT_RAW(" |\n        ");
-            }
-            if (RightShift == 0u) {
-                OUTPUT_RAW("(key & ");
-                OUTPUT_HEX64(ShiftedMask);
-                OUTPUT_RAW("ULL)");
-            } else {
-                OUTPUT_RAW("((key >> ");
-                OUTPUT_INT(RightShift);
-                OUTPUT_RAW("u) & ");
-                OUTPUT_HEX64(ShiftedMask);
-                OUTPUT_RAW("ULL)");
-            }
-        }
-        OUTPUT_RAW(";\n");
-        OUTPUT_RAW("    return static_cast<key_type>(result & key_mask);\n");
-        OUTPUT_RAW("}\n\n");
-        *OutputPointer = Output;
-        return;
-    }
-
-    Mask = DownsizeBitmap;
-    Mk = (~Mask) << 1;
-
-    for (Stage = 0; Stage < 6u; Stage++) {
-        Mp = Mk ^ (Mk << 1);
-        Mp = Mp ^ (Mp << 2);
-        Mp = Mp ^ (Mp << 4);
-        Mp = Mp ^ (Mp << 8);
-        Mp = Mp ^ (Mp << 16);
-        Mp = Mp ^ (Mp << 32);
-        Mv = Mp & Mask;
-        MoveMasks[Stage] = Mv;
-        Shift = (1u << Stage);
-        Mask = (Mask ^ Mv) | (Mv >> Shift);
-        Mk = Mk & (~Mp);
-    }
-
-    OUTPUT_RAW("    uint64_t x = key & downsize_bitmap;\n");
-    OUTPUT_RAW("    uint64_t t;\n");
-
-    for (Stage = 0; Stage < 6u; Stage++) {
-        if (MoveMasks[Stage] == 0ULL) {
-            continue;
-        }
-        Shift = (1u << Stage);
-        OUTPUT_RAW("    t = x & ");
-        OUTPUT_HEX64(MoveMasks[Stage]);
-        OUTPUT_RAW("ULL;\n");
-        OUTPUT_RAW("    x = (x ^ t) | (t >> ");
-        OUTPUT_INT(Shift);
-        OUTPUT_RAW("u);\n");
-    }
-
-    OUTPUT_RAW("    return static_cast<key_type>(x & key_mask);\n");
-    OUTPUT_RAW("}\n\n");
-
-    *OutputPointer = Output;
-    return;
-}
-
 static
 HRESULT
 PhEmitOnlineCudaSource(
@@ -818,10 +666,10 @@ PhEmitOnlineCudaSource(
         OUTPUT_RAW("using table_data_type = uint32_t;\n\n");
     }
 
-    OUTPUT_RAW("inline constexpr size_t table_data_bytes = "
-               "sizeof(table_data_type) * number_of_table_elements;\n");
-    OUTPUT_RAW("inline constexpr bool fits_in_default_smem = "
-               "(table_data_bytes > 0u && table_data_bytes <= 48u * 1024u);\n\n");
+    OUTPUT_RAW("inline constexpr size_t table_data_bytes =\n"
+               "    sizeof(table_data_type) * number_of_table_elements;\n");
+    OUTPUT_RAW("inline constexpr size_t required_smem_bytes =\n"
+               "    (table_data_bytes + 7u) & ~static_cast<size_t>(7u);\n\n");
 
     if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
         OUTPUT_RAW("inline constexpr bool has_embedded_table_data = false;\n\n");
@@ -898,26 +746,6 @@ PhEmitOnlineCudaSource(
         OUTPUT_RAW("// table_data is supplied by the consumer at runtime.\n\n");
     }
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ uint64_t extract_bits64("
-               "uint64_t value, uint64_t bitmap) noexcept {\n");
-    OUTPUT_RAW("    uint64_t x = value & bitmap;\n");
-    OUTPUT_RAW("    uint64_t mk = (~bitmap) << 1u;\n");
-    OUTPUT_RAW("    for (unsigned stage = 0u; stage < 6u; ++stage) {\n");
-    OUTPUT_RAW("        uint64_t mp = mk ^ (mk << 1u);\n");
-    OUTPUT_RAW("        mp ^= (mp << 2u);\n");
-    OUTPUT_RAW("        mp ^= (mp << 4u);\n");
-    OUTPUT_RAW("        mp ^= (mp << 8u);\n");
-    OUTPUT_RAW("        mp ^= (mp << 16u);\n");
-    OUTPUT_RAW("        mp ^= (mp << 32u);\n");
-    OUTPUT_RAW("        const uint64_t mv = mp & bitmap;\n");
-    OUTPUT_RAW("        bitmap = (bitmap ^ mv) | (mv >> (1u << stage));\n");
-    OUTPUT_RAW("        const uint64_t t = x & mv;\n");
-    OUTPUT_RAW("        x = (x ^ t) | (t >> (1u << stage));\n");
-    OUTPUT_RAW("        mk &= ~mp;\n");
-    OUTPUT_RAW("    }\n");
-    OUTPUT_RAW("    return x;\n");
-    OUTPUT_RAW("}\n\n");
-
     OUTPUT_RAW("__host__ __device__ __forceinline__ constexpr uint64_t "
                "mask_from_bits(uint32_t bits) noexcept {\n");
     OUTPUT_RAW("    return (bits >= 64u) ? ~0ULL : ((1ULL << bits) - 1ULL);\n");
@@ -927,7 +755,11 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("inline constexpr uint64_t original_key_mask = "
                "mask_from_bits(original_key_size_bytes * 8u);\n\n");
 
-    PhEmitOnlineCudaDownsizeKeyRoutine(&Output, Table->DownsizeBitmap);
+    EmitPerfectHashCudaDownsizeKeyRoutine(
+        &Output,
+        Table->DownsizeBitmap,
+        FALSE
+    );
 
     OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t rotr32("
                "uint32_t value, uint32_t shift) noexcept {\n");
@@ -1086,71 +918,126 @@ PhEmitOnlineCudaSource(
     }
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t load_table_value("
-               "const table_data_type* table, uint32_t index) noexcept {\n");
+    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t\n"
+               "load_global_table_value(const table_data_type* global_table,\n"
+               "                        uint32_t index) noexcept {\n");
     OUTPUT_RAW("#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 350)\n");
-    OUTPUT_RAW("    return static_cast<uint32_t>(__ldg(table + index));\n");
+    OUTPUT_RAW("    return static_cast<uint32_t>("
+               "__ldg(global_table + index));\n");
     OUTPUT_RAW("#else\n");
-    OUTPUT_RAW("    return static_cast<uint32_t>(table[index]);\n");
+    OUTPUT_RAW("    return static_cast<uint32_t>(global_table[index]);\n");
     OUTPUT_RAW("#endif\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t index_from_key("
-               "original_key_type key, const table_data_type* table) noexcept {\n");
+    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t index_from_key(\n"
+               "    original_key_type key, const table_data_type* table) "
+               "noexcept {\n");
     OUTPUT_RAW("    const slot_pair_type slots = slot_pair_from_key(key);\n");
     OUTPUT_RAW("    const uint32_t value_low = "
-               "load_table_value(table, slots.first);\n");
+               "static_cast<uint32_t>(table[slots.first]);\n");
     OUTPUT_RAW("    const uint32_t value_high = "
-               "load_table_value(table, slots.second);\n");
+               "static_cast<uint32_t>(table[slots.second]);\n");
     OUTPUT_RAW("    return static_cast<uint32_t>("
                "(value_low + value_high) & index_mask);\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__device__ __forceinline__ void load_table_to_smem("
-               "table_data_type* smem_table, "
-               "const table_data_type* global_table) noexcept {\n");
-    OUTPUT_RAW("    for (size_t idx = threadIdx.x; "
-               "idx < number_of_table_elements; idx += blockDim.x) {\n");
-    OUTPUT_RAW("        smem_table[idx] = static_cast<table_data_type>("
-               "load_table_value(global_table, static_cast<uint32_t>(idx)));\n");
+    OUTPUT_RAW("__host__ __device__ __forceinline__ uint32_t\n"
+               "index_from_key_global(original_key_type key,\n"
+               "                      const table_data_type* global_table) "
+               "noexcept {\n");
+    OUTPUT_RAW("    const slot_pair_type slots = slot_pair_from_key(key);\n");
+    OUTPUT_RAW("    const uint32_t value_low =\n"
+               "        load_global_table_value(global_table, slots.first);\n");
+    OUTPUT_RAW("    const uint32_t value_high =\n"
+               "        load_global_table_value(global_table, slots.second);\n");
+    OUTPUT_RAW("    return static_cast<uint32_t>("
+               "(value_low + value_high) & index_mask);\n");
+    OUTPUT_RAW("}\n\n");
+
+    OUTPUT_RAW("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)\n\n");
+
+    OUTPUT_RAW("__device__ __forceinline__ size_t "
+               "dynamic_smem_size_bytes() noexcept {\n");
+    OUTPUT_RAW("    unsigned bytes = 0u;\n");
+    OUTPUT_RAW("#if defined(__CUDA_ARCH__)\n");
+    OUTPUT_RAW("    asm(\"mov.u32 %0, %%dynamic_smem_size;\" : \"=r\"(bytes));\n");
+    OUTPUT_RAW("#endif\n");
+    OUTPUT_RAW("    return static_cast<size_t>(bytes);\n");
+    OUTPUT_RAW("}\n\n");
+
+    OUTPUT_RAW("__device__ __forceinline__ void load_table_to_smem(\n"
+               "    table_data_type* smem_table,\n"
+               "    const table_data_type* global_table) noexcept {\n");
+    OUTPUT_RAW("    const size_t block_threads =\n"
+               "        static_cast<size_t>(blockDim.x) *\n"
+               "        static_cast<size_t>(blockDim.y) *\n"
+               "        static_cast<size_t>(blockDim.z);\n");
+    OUTPUT_RAW("    const size_t flat_tid =\n"
+               "        (static_cast<size_t>(threadIdx.z) *\n"
+               "             static_cast<size_t>(blockDim.y) +\n"
+               "         static_cast<size_t>(threadIdx.y)) *\n"
+               "            static_cast<size_t>(blockDim.x) +\n"
+               "        static_cast<size_t>(threadIdx.x);\n");
+    OUTPUT_RAW("    for (size_t idx = flat_tid;\n"
+               "         idx < number_of_table_elements;\n"
+               "         idx += block_threads) {\n");
+    OUTPUT_RAW("        smem_table[idx] = static_cast<table_data_type>(\n"
+               "            load_global_table_value("
+               "global_table, static_cast<uint32_t>(idx)));\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("    __syncthreads();\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("__device__ __forceinline__ uint32_t index_from_key_smem("
-               "original_key_type key, "
-               "const table_data_type* smem_table) noexcept {\n");
-    OUTPUT_RAW("    const slot_pair_type slots = slot_pair_from_key(key);\n");
-    OUTPUT_RAW("    const uint32_t value_low = "
-               "static_cast<uint32_t>(smem_table[slots.first]);\n");
-    OUTPUT_RAW("    const uint32_t value_high = "
-               "static_cast<uint32_t>(smem_table[slots.second]);\n");
-    OUTPUT_RAW("    return static_cast<uint32_t>("
-               "(value_low + value_high) & index_mask);\n");
+    OUTPUT_RAW("__device__ __forceinline__ uint32_t index_from_key_smem(\n"
+               "    original_key_type key,\n"
+               "    const table_data_type* smem_table) noexcept {\n");
+    OUTPUT_RAW("    return index_from_key(key, smem_table);\n");
     OUTPUT_RAW("}\n\n");
 
     if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS) == 0) {
         if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
-            OUTPUT_RAW("__global__ void PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME("
-                       "const original_key_type* query_keys, "
-                       "const table_data_type* table_data, "
-                       "uint32_t* out, size_t count) {\n");
+            OUTPUT_RAW("__global__ void "
+                       "PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME(\n"
+                       "    const original_key_type* query_keys,\n"
+                       "    const table_data_type* table_data,\n"
+                       "    uint32_t* out, size_t count) {\n");
             OUTPUT_RAW("    const table_data_type* tbl = table_data;\n");
         } else {
-            OUTPUT_RAW("__global__ void PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME("
-                       "const original_key_type* query_keys, "
-                       "uint32_t* out, size_t count) {\n");
-            OUTPUT_RAW("    const table_data_type* tbl = perfecthash::generated::");
+            OUTPUT_RAW("__global__ void "
+                       "PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME(\n"
+                       "    const original_key_type* query_keys,\n"
+                       "    uint32_t* out, size_t count) {\n");
+            OUTPUT_RAW("    const table_data_type* tbl = "
+                       "perfecthash::generated::");
             OUTPUT_STRING(Name);
             OUTPUT_RAW("::table_data;\n");
         }
         OUTPUT_RAW("    constexpr size_t kItemsPerThread = 4u;\n");
+        OUTPUT_RAW("    const size_t block_threads =\n"
+                   "        static_cast<size_t>(blockDim.x) *\n"
+                   "        static_cast<size_t>(blockDim.y) *\n"
+                   "        static_cast<size_t>(blockDim.z);\n");
+        OUTPUT_RAW("    const size_t flat_tid =\n"
+                   "        (static_cast<size_t>(threadIdx.z) *\n"
+                   "             static_cast<size_t>(blockDim.y) +\n"
+                   "         static_cast<size_t>(threadIdx.y)) *\n"
+                   "            static_cast<size_t>(blockDim.x) +\n"
+                   "        static_cast<size_t>(threadIdx.x);\n");
+        OUTPUT_RAW("    const size_t grid_blocks =\n"
+                   "        static_cast<size_t>(gridDim.x) *\n"
+                   "        static_cast<size_t>(gridDim.y) *\n"
+                   "        static_cast<size_t>(gridDim.z);\n");
+        OUTPUT_RAW("    const size_t flat_bid =\n"
+                   "        (static_cast<size_t>(blockIdx.z) *\n"
+                   "             static_cast<size_t>(gridDim.y) +\n"
+                   "         static_cast<size_t>(blockIdx.y)) *\n"
+                   "            static_cast<size_t>(gridDim.x) +\n"
+                   "        static_cast<size_t>(blockIdx.x);\n");
         OUTPUT_RAW("    const size_t tile_items = "
-                   "static_cast<size_t>(blockDim.x) * kItemsPerThread;\n");
+                   "block_threads * kItemsPerThread;\n");
         OUTPUT_RAW("    const size_t grid_stride = "
-                   "static_cast<size_t>(gridDim.x) * tile_items;\n");
-        OUTPUT_RAW("    size_t tile_base = "
-                   "static_cast<size_t>(blockIdx.x) * tile_items;\n");
+                   "grid_blocks * tile_items;\n");
+        OUTPUT_RAW("    size_t tile_base = flat_bid * tile_items;\n");
         OUTPUT_RAW("    while (tile_base < count) {\n");
         OUTPUT_RAW("        if (count - tile_base >= tile_items) {\n");
         OUTPUT_RAW("            original_key_type local_keys[kItemsPerThread];\n");
@@ -1158,30 +1045,48 @@ PhEmitOnlineCudaSource(
         OUTPUT_RAW("            uint32_t low_vals[kItemsPerThread];\n");
         OUTPUT_RAW("            uint32_t high_vals[kItemsPerThread];\n");
         OUTPUT_RAW("            #pragma unroll\n");
-        OUTPUT_RAW("            for (size_t item = 0u; item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                local_keys[item] = "
-                   "query_keys[tile_base + item * blockDim.x + threadIdx.x];\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                local_keys[item] =\n"
+                   "                    query_keys[tile_base + "
+                   "item * block_threads + flat_tid];\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("            #pragma unroll\n");
-        OUTPUT_RAW("            for (size_t item = 0u; item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                local_slots[item] = slot_pair_from_key(local_keys[item]);\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                local_slots[item] = "
+                   "slot_pair_from_key(local_keys[item]);\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("            #pragma unroll\n");
-        OUTPUT_RAW("            for (size_t item = 0u; item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                low_vals[item] = load_table_value(tbl, local_slots[item].first);\n");
-        OUTPUT_RAW("                high_vals[item] = load_table_value(tbl, local_slots[item].second);\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                low_vals[item] =\n"
+                   "                    load_global_table_value("
+                   "tbl, local_slots[item].first);\n");
+        OUTPUT_RAW("                high_vals[item] =\n"
+                   "                    load_global_table_value("
+                   "tbl, local_slots[item].second);\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("            #pragma unroll\n");
-        OUTPUT_RAW("            for (size_t item = 0u; item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                out[tile_base + item * blockDim.x + threadIdx.x] =\n");
-        OUTPUT_RAW("                    static_cast<uint32_t>((low_vals[item] + high_vals[item]) & index_mask);\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                out[tile_base + item * block_threads + "
+                   "flat_tid] =\n");
+        OUTPUT_RAW("                    static_cast<uint32_t>(\n"
+                   "                        (low_vals[item] + high_vals[item])"
+                   " & index_mask);\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        } else {\n");
         OUTPUT_RAW("            #pragma unroll\n");
-        OUTPUT_RAW("            for (size_t item = 0u; item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                const size_t idx = tile_base + item * blockDim.x + threadIdx.x;\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                const size_t idx =\n"
+                   "                    tile_base + item * block_threads + "
+                   "flat_tid;\n");
         OUTPUT_RAW("                if (idx < count) {\n");
-        OUTPUT_RAW("                    out[idx] = index_from_key(query_keys[idx], tbl);\n");
+        OUTPUT_RAW("                    out[idx] =\n"
+                   "                        index_from_key_global("
+                   "query_keys[idx], tbl);\n");
         OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        }\n");
@@ -1190,53 +1095,102 @@ PhEmitOnlineCudaSource(
         OUTPUT_RAW("    }\n");
         OUTPUT_RAW("}\n\n");
 
+        OUTPUT_RAW("// Launch with at least `required_smem_bytes` of dynamic "
+                   "shared memory.\n");
         if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
-            OUTPUT_RAW("__global__ void PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME("
-                       "const original_key_type* query_keys, "
-                       "const table_data_type* table_data, "
-                       "uint32_t* out, size_t count) {\n");
+            OUTPUT_RAW("__global__ void "
+                       "PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME(\n"
+                       "    const original_key_type* query_keys,\n"
+                       "    const table_data_type* table_data,\n"
+                       "    uint32_t* out, size_t count) {\n");
             OUTPUT_RAW("    const table_data_type* tbl = table_data;\n");
         } else {
-            OUTPUT_RAW("__global__ void PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME("
-                       "const original_key_type* query_keys, "
-                       "uint32_t* out, size_t count) {\n");
-            OUTPUT_RAW("    const table_data_type* tbl = perfecthash::generated::");
+            OUTPUT_RAW("__global__ void "
+                       "PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME(\n"
+                       "    const original_key_type* query_keys,\n"
+                       "    uint32_t* out, size_t count) {\n");
+            OUTPUT_RAW("    const table_data_type* tbl = "
+                       "perfecthash::generated::");
             OUTPUT_STRING(Name);
             OUTPUT_RAW("::table_data;\n");
         }
         OUTPUT_RAW("    constexpr size_t kItemsPerThread = 8u;\n");
+        OUTPUT_RAW("    const size_t block_threads =\n"
+                   "        static_cast<size_t>(blockDim.x) *\n"
+                   "        static_cast<size_t>(blockDim.y) *\n"
+                   "        static_cast<size_t>(blockDim.z);\n");
+        OUTPUT_RAW("    const size_t flat_tid =\n"
+                   "        (static_cast<size_t>(threadIdx.z) *\n"
+                   "             static_cast<size_t>(blockDim.y) +\n"
+                   "         static_cast<size_t>(threadIdx.y)) *\n"
+                   "            static_cast<size_t>(blockDim.x) +\n"
+                   "        static_cast<size_t>(threadIdx.x);\n");
+        OUTPUT_RAW("    const size_t grid_blocks =\n"
+                   "        static_cast<size_t>(gridDim.x) *\n"
+                   "        static_cast<size_t>(gridDim.y) *\n"
+                   "        static_cast<size_t>(gridDim.z);\n");
+        OUTPUT_RAW("    const size_t flat_bid =\n"
+                   "        (static_cast<size_t>(blockIdx.z) *\n"
+                   "             static_cast<size_t>(gridDim.y) +\n"
+                   "         static_cast<size_t>(blockIdx.y)) *\n"
+                   "            static_cast<size_t>(gridDim.x) +\n"
+                   "        static_cast<size_t>(blockIdx.x);\n");
         OUTPUT_RAW("    const size_t tile_items = "
-                   "static_cast<size_t>(blockDim.x) * kItemsPerThread;\n");
+                   "block_threads * kItemsPerThread;\n");
         OUTPUT_RAW("    const size_t grid_stride = "
-                   "static_cast<size_t>(gridDim.x) * tile_items;\n");
-        OUTPUT_RAW("    size_t tile_base = "
-                   "static_cast<size_t>(blockIdx.x) * tile_items;\n");
+                   "grid_blocks * tile_items;\n");
+        OUTPUT_RAW("    size_t tile_base = flat_bid * tile_items;\n");
         OUTPUT_RAW("    if (tile_base >= count) {\n");
         OUTPUT_RAW("        return;\n");
         OUTPUT_RAW("    }\n");
+        OUTPUT_RAW("    if (dynamic_smem_size_bytes() < table_data_bytes) {\n");
+        OUTPUT_RAW("        while (tile_base < count) {\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                const size_t idx =\n"
+                   "                    tile_base + item * block_threads + "
+                   "flat_tid;\n");
+        OUTPUT_RAW("                if (idx < count) { out[idx] = 0xFFFFFFFFu; }\n");
+        OUTPUT_RAW("            }\n");
+        OUTPUT_RAW("            if (count - tile_base <= grid_stride) { break; }\n");
+        OUTPUT_RAW("            tile_base += grid_stride;\n");
+        OUTPUT_RAW("        }\n");
+        OUTPUT_RAW("        return;\n");
+        OUTPUT_RAW("    }\n");
         OUTPUT_RAW("    extern __shared__ uint64_t ph_dynamic_smem_u64[];\n");
-        OUTPUT_RAW("    table_data_type* smem_table = "
-                   "reinterpret_cast<table_data_type*>(ph_dynamic_smem_u64);\n");
+        OUTPUT_RAW("    table_data_type* smem_table =\n"
+                   "        reinterpret_cast<table_data_type*>("
+                   "ph_dynamic_smem_u64);\n");
         OUTPUT_RAW("    load_table_to_smem(smem_table, tbl);\n");
         OUTPUT_RAW("    while (tile_base < count) {\n");
         OUTPUT_RAW("        if (count - tile_base >= tile_items) {\n");
         OUTPUT_RAW("            original_key_type local_keys[kItemsPerThread];\n");
         OUTPUT_RAW("            #pragma unroll\n");
-        OUTPUT_RAW("            for (size_t item = 0u; item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                local_keys[item] = "
-                   "query_keys[tile_base + item * blockDim.x + threadIdx.x];\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                local_keys[item] =\n"
+                   "                    query_keys[tile_base + "
+                   "item * block_threads + flat_tid];\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("            #pragma unroll\n");
-        OUTPUT_RAW("            for (size_t item = 0u; item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                out[tile_base + item * blockDim.x + threadIdx.x] =\n");
-        OUTPUT_RAW("                    index_from_key_smem(local_keys[item], smem_table);\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                out[tile_base + item * block_threads + "
+                   "flat_tid] =\n");
+        OUTPUT_RAW("                    index_from_key_smem("
+                   "local_keys[item], smem_table);\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        } else {\n");
         OUTPUT_RAW("            #pragma unroll\n");
-        OUTPUT_RAW("            for (size_t item = 0u; item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                const size_t idx = tile_base + item * blockDim.x + threadIdx.x;\n");
+        OUTPUT_RAW("            for (size_t item = 0u;\n"
+                   "                 item < kItemsPerThread; ++item) {\n");
+        OUTPUT_RAW("                const size_t idx =\n"
+                   "                    tile_base + item * block_threads + "
+                   "flat_tid;\n");
         OUTPUT_RAW("                if (idx < count) {\n");
-        OUTPUT_RAW("                    out[idx] = index_from_key_smem(query_keys[idx], smem_table);\n");
+        OUTPUT_RAW("                    out[idx] =\n"
+                   "                        index_from_key_smem("
+                   "query_keys[idx], smem_table);\n");
         OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        }\n");
@@ -1245,6 +1199,8 @@ PhEmitOnlineCudaSource(
         OUTPUT_RAW("    }\n");
         OUTPUT_RAW("}\n\n");
     }
+
+    OUTPUT_RAW("#endif  // defined(__CUDACC__) || defined(__CUDACC_RTC__)\n\n");
 
     OUTPUT_RAW("} // namespace perfecthash::generated::");
     OUTPUT_STRING(Name);
