@@ -7,10 +7,13 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <dlfcn.h>
-#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 #include <algorithm>
@@ -143,7 +146,9 @@ struct CudaDriverApi {
 
 bool ShouldSkipCudaStatus(CUresult res) {
   return res == CUDA_ERROR_NO_DEVICE ||
+#if defined(CUDA_VERSION) && (CUDA_VERSION >= 11010)
          res == CUDA_ERROR_STUB_LIBRARY ||
+#endif
          res == CUDA_ERROR_NOT_INITIALIZED;
 }
 
@@ -181,9 +186,11 @@ int SelectDefaultHeadlessNvrtcArch() {
   int num_archs = 0;
   if (nvrtcGetNumSupportedArchs(&num_archs) == NVRTC_SUCCESS && num_archs > 0) {
     std::vector<int> archs(static_cast<size_t>(num_archs), 0);
-    if (nvrtcGetSupportedArchs(archs.data()) == NVRTC_SUCCESS &&
-        archs.front() > 0) {
-      return archs.front();
+    if (nvrtcGetSupportedArchs(archs.data()) == NVRTC_SUCCESS) {
+      const int min_arch = *std::min_element(archs.begin(), archs.end());
+      if (min_arch > 0) {
+        return min_arch;
+      }
     }
   }
 #endif
@@ -194,24 +201,29 @@ int SelectNvrtcTargetArch(int device_major, int device_minor) {
   const int device_arch = device_major * 10 + device_minor;
 #if defined(PH_NVRTC_HAS_ARCH_QUERY)
   int num_archs = 0;
-  if (nvrtcGetNumSupportedArchs(&num_archs) != NVRTC_SUCCESS ||
-      num_archs <= 0) {
-    return device_arch;
-  }
-  std::vector<int> archs(static_cast<size_t>(num_archs), 0);
-  if (nvrtcGetSupportedArchs(archs.data()) != NVRTC_SUCCESS) {
-    return device_arch;
-  }
-  int best = 0;
-  for (int arch : archs) {
-    if (arch <= device_arch && arch > best) {
-      best = arch;
+  if (nvrtcGetNumSupportedArchs(&num_archs) == NVRTC_SUCCESS && num_archs > 0) {
+    std::vector<int> archs(static_cast<size_t>(num_archs), 0);
+    if (nvrtcGetSupportedArchs(archs.data()) == NVRTC_SUCCESS) {
+      int best = 0;
+      for (int arch : archs) {
+        if (arch <= device_arch && arch > best) {
+          best = arch;
+        }
+      }
+      return best;
     }
   }
-  return best;
-#else
-  return device_arch;
 #endif
+  // Fallback for CUDA 11.0 / 11.1 (which lack nvrtcGetSupportedArchs and
+  // support up to compute_80): pick the highest known CUDA 11.0 target at or
+  // below the device capability, or 0 to skip cleanly.
+  const int kLegacyTargets[] = {80, 75, 70, 60, 52};
+  for (int arch : kLegacyTargets) {
+    if (arch <= device_arch) {
+      return arch;
+    }
+  }
+  return 0;
 }
 
 struct CompiledPtx {
@@ -324,11 +336,16 @@ CompiledPtx CompileJitCudaSourceToPtx(const std::string &base_source,
 #ifndef _WIN32
 void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table32) {
   namespace fs = std::filesystem;
-  const fs::path temp_dir =
-      fs::temp_directory_path() /
-      ("ph_cuda_emit_smoke_" + std::to_string(static_cast<unsigned long>(
-                                   reinterpret_cast<uintptr_t>(table32))));
-  fs::create_directories(temp_dir);
+  std::string tmpl =
+      (fs::temp_directory_path() / "ph_cuda_emit_smoke_XXXXXX").string();
+  std::vector<char> tmpl_buf(tmpl.begin(), tmpl.end());
+  tmpl_buf.push_back('\0');
+  char *made = ::mkdtemp(tmpl_buf.data());
+  if (made == nullptr) {
+    std::fprintf(stderr, "mkdtemp failed for compiler smoke checks\n");
+    std::exit(1);
+  }
+  const fs::path temp_dir(made);
 
 #if defined(PH_TEST_CXX_COMPILER)
   if (fs::exists(PH_TEST_CXX_COMPILER)) {
@@ -555,7 +572,7 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
 
   const size_t smem_alloc = (table_bytes + 7u) & ~static_cast<size_t>(7u);
   const size_t smem_limit = static_cast<size_t>(
-      std::max(max_smem_default, max_smem_optin));
+      (std::max)(max_smem_default, max_smem_optin));
   if (table_bytes > 0 && smem_alloc <= smem_limit) {
     if (smem_alloc > static_cast<size_t>(max_smem_default)) {
       CheckCu(cu,

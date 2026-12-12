@@ -342,9 +342,9 @@ if(PERFECTHASH_HAS_CUDA)
                 PRIVATE PH_TEST_CXX_COMPILER="${CMAKE_CXX_COMPILER}"
             )
         endif()
-        if(CMAKE_CUDA_COMPILER)
+        if(CUDAToolkit_NVCC_EXECUTABLE)
             target_compile_definitions(perfecthash_online_jit_cuda_runtime_tests
-                PRIVATE PH_TEST_NVCC_COMPILER="${CMAKE_CUDA_COMPILER}"
+                PRIVATE PH_TEST_NVCC_COMPILER="${CUDAToolkit_NVCC_EXECUTABLE}"
             )
         endif()
         perfecthash_apply_common_definitions(perfecthash_online_jit_cuda_runtime_tests)
