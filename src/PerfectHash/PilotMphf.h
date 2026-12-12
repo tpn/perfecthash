@@ -29,6 +29,9 @@ Abstract:
 extern "C" {
 #endif
 
+#define PH_PILOT_MAX_THREADS 64u
+#define PH_PILOT_MAX_PROCESSOR_GROUPS 64u
+
 typedef struct _PH_PILOT_MPHF_TABLE {
     uint64_t NumberOfKeys;
     uint64_t GlobalSeed;
@@ -41,6 +44,7 @@ typedef struct _PH_PILOT_MPHF_TABLE {
     uint32_t RemapCount;
     uint32_t Reserved;
     uint64_t Attempts;
+    uint64_t ObservedGroupMask;
     uint8_t *Pilots;
     uint32_t *Remap;
 } PH_PILOT_MPHF_TABLE, *PPH_PILOT_MPHF_TABLE;
@@ -111,6 +115,30 @@ PhPilotMphfIndex64BatchPrefetch(
     _In_ size_t Count,
     _Out_writes_(Count) uint32_t *Indexes
     );
+
+uint32_t
+PhPilotResolveConcurrency(
+    _In_ uint32_t RequestedConcurrency,
+    _In_ uint32_t NumParts
+    );
+
+uint32_t
+PhPilotSelectProcessorGroupWeighted(
+    _In_reads_(GroupCount) const uint32_t *GroupWeights,
+    _In_ uint32_t GroupCount,
+    _Inout_updates_(GroupCount) int64_t *CurrentWeights,
+    _In_ int64_t TotalWeight
+    );
+
+#ifdef PH_WINDOWS
+uint32_t
+PhPilotQueryProcessorGroups(
+    _Out_writes_(PH_PILOT_MAX_PROCESSOR_GROUPS) uint32_t *GroupWeights,
+    _Out_writes_(PH_PILOT_MAX_PROCESSOR_GROUPS) KAFFINITY *GroupMasks,
+    _Out_ int64_t *OutTotalWeight,
+    _Out_ uint32_t *OutActiveGroupCount
+    );
+#endif
 
 #ifdef __cplusplus
 }

@@ -58,6 +58,10 @@ Abstract:
 #define PH_PILOT_PREFETCH_DISTANCE 32u
 #define PH_PILOT_PREFETCH_MASK (PH_PILOT_PREFETCH_DISTANCE - 1u)
 
+#ifdef PH_WINDOWS
+C_ASSERT((PH_PILOT_MAX_THREADS - 1u) <= MAXIMUM_WAIT_OBJECTS);
+#endif
+
 FORCEINLINE
 uint32_t
 PhPilotCtz64(
@@ -246,7 +250,6 @@ PhPilotLookupCore(
     return Table->Remap[GlobalSlot - Table->NumberOfKeys];
 }
 
-static
 uint32_t
 PhPilotResolveConcurrency(
     _In_ uint32_t RequestedConcurrency,
@@ -275,11 +278,15 @@ PhPilotResolveConcurrency(
 
     if (Threads == 0u) {
 #ifdef PH_WINDOWS
-        SYSTEM_INFO SysInfo;
-        GetSystemInfo(&SysInfo);
-        Threads = (SysInfo.dwNumberOfProcessors > 0)
-                      ? (uint32_t)SysInfo.dwNumberOfProcessors
-                      : 1u;
+        DWORD ActiveCount;
+
+        ActiveCount = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+        if (ActiveCount == 0u) {
+            SYSTEM_INFO SysInfo;
+            GetSystemInfo(&SysInfo);
+            ActiveCount = SysInfo.dwNumberOfProcessors;
+        }
+        Threads = (ActiveCount > 0u) ? (uint32_t)ActiveCount : 1u;
 #else
         long Cores = sysconf(_SC_NPROCESSORS_ONLN);
         Threads = (Cores > 0) ? (uint32_t)Cores : 1u;
@@ -289,13 +296,49 @@ PhPilotResolveConcurrency(
     if (Threads > NumParts) {
         Threads = NumParts;
     }
-    if (Threads > 32u) {
-        Threads = 32u;
+    if (Threads > PH_PILOT_MAX_THREADS) {
+        Threads = PH_PILOT_MAX_THREADS;
     }
     if (Threads == 0u) {
         Threads = 1u;
     }
     return Threads;
+}
+
+uint32_t
+PhPilotSelectProcessorGroupWeighted(
+    _In_reads_(GroupCount) const uint32_t *GroupWeights,
+    _In_ uint32_t GroupCount,
+    _Inout_updates_(GroupCount) int64_t *CurrentWeights,
+    _In_ int64_t TotalWeight
+    )
+{
+    uint32_t GroupIndex;
+    uint32_t BestGroup = 0u;
+    int64_t BestWeight = INT64_MIN;
+    BOOLEAN Found = FALSE;
+
+    if (GroupCount == 0u || TotalWeight <= 0) {
+        return 0u;
+    }
+
+    for (GroupIndex = 0u; GroupIndex < GroupCount; GroupIndex++) {
+        if (GroupWeights[GroupIndex] == 0u) {
+            continue;
+        }
+        CurrentWeights[GroupIndex] += (int64_t)GroupWeights[GroupIndex];
+        if (!Found || CurrentWeights[GroupIndex] > BestWeight) {
+            BestWeight = CurrentWeights[GroupIndex];
+            BestGroup = GroupIndex;
+            Found = TRUE;
+        }
+    }
+
+    if (Found) {
+        CurrentWeights[BestGroup] -= TotalWeight;
+    }
+
+    return BestGroup;
 }
 
 static
@@ -843,8 +886,34 @@ typedef struct _PH_PILOT_BUILD_SHARED {
     volatile LONG NextPart;
     volatile LONG AbortFlag;
     volatile LONG FirstError;
+    volatile LONG ObservedGroupMaskLo;
+    volatile LONG ObservedGroupMaskHi;
     uint32_t Reserved1;
 } PH_PILOT_BUILD_SHARED;
+
+FORCEINLINE
+VOID
+PhPilotRecordWorkerProcessorGroup(
+    _Inout_ PH_PILOT_BUILD_SHARED *Shared
+    )
+{
+#ifdef PH_WINDOWS
+    PROCESSOR_NUMBER CurrentProc;
+    uint32_t Group;
+
+    memset(&CurrentProc, 0, sizeof(CurrentProc));
+    GetCurrentProcessorNumberEx(&CurrentProc);
+    Group = (uint32_t)CurrentProc.Group;
+    if (Group < 32u) {
+        InterlockedOr(&Shared->ObservedGroupMaskLo, (LONG)(1u << Group));
+    } else if (Group < 64u) {
+        InterlockedOr(&Shared->ObservedGroupMaskHi,
+                      (LONG)(1u << (Group - 32u)));
+    }
+#else
+    __atomic_or_fetch(&Shared->ObservedGroupMaskLo, 1L, __ATOMIC_RELAXED);
+#endif
+}
 
 FORCEINLINE
 int
@@ -924,6 +993,7 @@ PhPilotHistogramWorker(
     uint64_t Index;
 
     memset(Counts, 0, (size_t)NumParts * sizeof(uint32_t));
+    PhPilotRecordWorkerProcessorGroup(Shared);
 
     if (Shared->KeySizeInBytes == sizeof(uint32_t)) {
         const uint32_t *Keys32 = (const uint32_t *)Shared->Keys;
@@ -969,6 +1039,8 @@ PhPilotScatterWorker(
     uint64_t *AllPartHx = Shared->AllPartHx;
     uint64_t Index;
 
+    PhPilotRecordWorkerProcessorGroup(Shared);
+
     if (Shared->KeySizeInBytes == sizeof(uint32_t)) {
         const uint32_t *Keys32 = (const uint32_t *)Shared->Keys;
         for (Index = Task->KeyBegin; Index < Task->KeyEnd; Index++) {
@@ -1009,6 +1081,8 @@ PhPilotSolveShardsWorker(
     const uint32_t BucketsPerPart = Shared->BucketsPerPart;
     const uint32_t SlotsPerPart = Shared->SlotsPerPart;
     const size_t WordsPerPart = (size_t)(SlotsPerPart / 64u);
+
+    PhPilotRecordWorkerProcessorGroup(Shared);
 
     for (;;) {
         long Claimed;
@@ -1120,6 +1194,209 @@ PhPilotSolveThreadProc(
 }
 #endif
 
+#ifdef PH_WINDOWS
+typedef
+BOOL
+(WINAPI *PPH_PILOT_GET_PROCESS_DEFAULT_CPU_SETS)(
+    _In_ HANDLE Process,
+    _Out_writes_opt_(CpuSetIdCount) PULONG CpuSetIds,
+    _In_ ULONG CpuSetIdCount,
+    _Out_ PULONG RequiredIdCount
+    );
+
+//
+// Honor explicit host-process CPU placement policies before distributing
+// worker threads across Windows processor groups via SetThreadGroupAffinity:
+//
+//   1. If the host process has a non-empty SetProcessDefaultCpuSets policy,
+//      leave worker affinity unset so Windows schedules workers strictly within
+//      the process's allowed CPU Sets (hard thread group affinity overrides
+//      conflicting CPU Set assignments).
+//   2. If the host process has a single-group affinity mask that is a strict
+//      subset of that group's active processors (e.g., `start /affinity 0xFF`
+//      or SetProcessAffinityMask), keep inherited affinity so workers never
+//      escape the restricted processor mask.
+//
+// Unrestricted processes (spanning all groups on Windows 11+, or assigned to a
+// default primary group's full active mask on Windows 10) enable weighted
+// round-robin multi-group placement.
+//
+
+static
+BOOLEAN
+PhPilotProcessHasCustomPlacementPolicy(
+    VOID
+    )
+{
+    HMODULE KernelModule;
+    PPH_PILOT_GET_PROCESS_DEFAULT_CPU_SETS GetProcessDefaultCpuSetsFn = NULL;
+    DWORD_PTR ProcessAffinityMask = 0;
+    DWORD_PTR SystemAffinityMask = 0;
+
+    KernelModule = GetModuleHandleW(L"kernel32.dll");
+    if (KernelModule != NULL) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+        GetProcessDefaultCpuSetsFn =
+            (PPH_PILOT_GET_PROCESS_DEFAULT_CPU_SETS)(
+                GetProcAddress(KernelModule, "GetProcessDefaultCpuSets")
+            );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    }
+    if (GetProcessDefaultCpuSetsFn == NULL) {
+        KernelModule = GetModuleHandleW(L"KernelBase.dll");
+        if (KernelModule != NULL) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+            GetProcessDefaultCpuSetsFn =
+                (PPH_PILOT_GET_PROCESS_DEFAULT_CPU_SETS)(
+                    GetProcAddress(KernelModule, "GetProcessDefaultCpuSets")
+                );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+        }
+    }
+
+    if (GetProcessDefaultCpuSetsFn != NULL) {
+        ULONG RequiredIdCount = 0u;
+        (VOID)GetProcessDefaultCpuSetsFn(GetCurrentProcess(),
+                                         NULL,
+                                         0u,
+                                         &RequiredIdCount);
+        if (RequiredIdCount > 0u) {
+            return TRUE;
+        }
+    }
+
+    if (GetProcessAffinityMask(GetCurrentProcess(),
+                               &ProcessAffinityMask,
+                               &SystemAffinityMask)) {
+        if (ProcessAffinityMask != 0 &&
+            ProcessAffinityMask != SystemAffinityMask) {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+uint32_t
+PhPilotQueryProcessorGroups(
+    _Out_writes_(PH_PILOT_MAX_PROCESSOR_GROUPS) uint32_t *GroupWeights,
+    _Out_writes_(PH_PILOT_MAX_PROCESSOR_GROUPS) KAFFINITY *GroupMasks,
+    _Out_ int64_t *OutTotalWeight,
+    _Out_ uint32_t *OutActiveGroupCount
+    )
+{
+    uint64_t InfoStorage[512];
+    PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX InfoBuffer =
+        (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)InfoStorage;
+    PVOID HeapStorage = NULL;
+    DWORD BufferBytes = (DWORD)sizeof(InfoStorage);
+    BOOL QueryOk;
+    WORD RawGroupCount;
+    uint32_t GroupCount;
+    uint32_t GroupIndex;
+    uint32_t ActiveGroups = 0u;
+    int64_t TotalWeight = 0;
+    BOOLEAN UsedExInfo = FALSE;
+
+    memset(GroupWeights, 0, PH_PILOT_MAX_PROCESSOR_GROUPS * sizeof(uint32_t));
+    memset(GroupMasks, 0, PH_PILOT_MAX_PROCESSOR_GROUPS * sizeof(KAFFINITY));
+    *OutTotalWeight = 0;
+    *OutActiveGroupCount = 0u;
+
+    RawGroupCount = GetActiveProcessorGroupCount();
+    if (RawGroupCount <= 1u) {
+        return (uint32_t)RawGroupCount;
+    }
+
+    GroupCount = (RawGroupCount > PH_PILOT_MAX_PROCESSOR_GROUPS)
+                     ? PH_PILOT_MAX_PROCESSOR_GROUPS
+                     : (uint32_t)RawGroupCount;
+
+    QueryOk = GetLogicalProcessorInformationEx(RelationGroup,
+                                               InfoBuffer,
+                                               &BufferBytes);
+    if (!QueryOk &&
+        GetLastError() == ERROR_INSUFFICIENT_BUFFER &&
+        BufferBytes > (DWORD)sizeof(InfoStorage)) {
+        HeapStorage = malloc((size_t)BufferBytes);
+        if (HeapStorage != NULL) {
+            InfoBuffer = (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)HeapStorage;
+            QueryOk = GetLogicalProcessorInformationEx(RelationGroup,
+                                                       InfoBuffer,
+                                                       &BufferBytes);
+        }
+    }
+
+    if (QueryOk) {
+        const BYTE *Cursor = (const BYTE *)InfoBuffer;
+        const BYTE *End = Cursor + BufferBytes;
+
+        while (Cursor +
+                   FIELD_OFFSET(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Group) <=
+               End) {
+            const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *Entry =
+                (const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)Cursor;
+            if (Entry->Size == 0u || Cursor + Entry->Size > End) {
+                break;
+            }
+            if (Entry->Relationship == RelationGroup) {
+                uint32_t Reported = Entry->Group.ActiveGroupCount;
+                if (Reported > GroupCount) {
+                    Reported = GroupCount;
+                }
+                for (GroupIndex = 0u; GroupIndex < Reported; GroupIndex++) {
+                    const PROCESSOR_GROUP_INFO *GroupInfo =
+                        &Entry->Group.GroupInfo[GroupIndex];
+                    GroupWeights[GroupIndex] =
+                        (uint32_t)GroupInfo->ActiveProcessorCount;
+                    GroupMasks[GroupIndex] = GroupInfo->ActiveProcessorMask;
+                }
+                UsedExInfo = (Reported > 0u) ? TRUE : FALSE;
+                break;
+            }
+            Cursor += Entry->Size;
+        }
+    }
+
+    if (HeapStorage != NULL) {
+        free(HeapStorage);
+    }
+
+    if (!UsedExInfo) {
+        //
+        // Intentionally disable explicit multi-group pinning rather than
+        // synthesizing masks from GetActiveProcessorCount(), which can omit
+        // active processors on sparse group masks.
+        //
+        return 0u;
+    }
+
+    for (GroupIndex = 0u; GroupIndex < GroupCount; GroupIndex++) {
+        if (GroupWeights[GroupIndex] > 0u && GroupMasks[GroupIndex] != 0) {
+            TotalWeight += (int64_t)GroupWeights[GroupIndex];
+            ActiveGroups++;
+        } else {
+            GroupWeights[GroupIndex] = 0u;
+            GroupMasks[GroupIndex] = 0;
+        }
+    }
+
+    *OutTotalWeight = TotalWeight;
+    *OutActiveGroupCount = ActiveGroups;
+    return GroupCount;
+}
+#endif
+
 static
 VOID
 PhPilotRunParallelPhase(
@@ -1134,23 +1411,92 @@ PhPilotRunParallelPhase(
     )
 {
 #ifdef PH_WINDOWS
-    HANDLE Handles[32];
+    HANDLE Handles[PH_PILOT_MAX_THREADS - 1u];
+    uint32_t GroupWeights[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    KAFFINITY GroupMasks[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    int64_t CurrentWeights[PH_PILOT_MAX_PROCESSOR_GROUPS];
+    int64_t TotalWeight = 0;
+    uint32_t GroupCount = 0u;
+    uint32_t ActiveGroupCount = 0u;
+    BOOLEAN UseMultiGroupAffinity = FALSE;
     uint32_t Spawned = 0u;
     uint32_t ThreadIndex;
     uint32_t Index;
+
+    if (ThreadCount > PH_PILOT_MAX_THREADS) {
+        ThreadCount = PH_PILOT_MAX_THREADS;
+    }
 
     if (ThreadCount <= 1u) {
         InlineWorker(&Tasks[0]);
         return;
     }
 
+    if (!PhPilotProcessHasCustomPlacementPolicy()) {
+        GroupCount = PhPilotQueryProcessorGroups(GroupWeights,
+                                                 GroupMasks,
+                                                 &TotalWeight,
+                                                 &ActiveGroupCount);
+    }
+    if (GroupCount > 1u && ActiveGroupCount > 1u && TotalWeight > 0) {
+        PROCESSOR_NUMBER CallerProc;
+        uint32_t GroupIndex;
+
+        memset(CurrentWeights, 0, sizeof(CurrentWeights));
+        memset(&CallerProc, 0, sizeof(CallerProc));
+        GetCurrentProcessorNumberEx(&CallerProc);
+        if ((uint32_t)CallerProc.Group < GroupCount &&
+            GroupWeights[CallerProc.Group] > 0u) {
+            for (GroupIndex = 0u; GroupIndex < GroupCount; GroupIndex++) {
+                CurrentWeights[GroupIndex] +=
+                    (int64_t)GroupWeights[GroupIndex];
+            }
+            CurrentWeights[CallerProc.Group] -= TotalWeight;
+        }
+        UseMultiGroupAffinity = TRUE;
+    }
+
     for (ThreadIndex = 1u; ThreadIndex < ThreadCount; ThreadIndex++) {
-        Handles[Spawned] =
-            CreateThread(NULL, 0, ThreadProc, &Tasks[ThreadIndex], 0, NULL);
-        if (Handles[Spawned] != NULL) {
-            Spawned++;
+        if (UseMultiGroupAffinity) {
+            const uint32_t TargetGroup = PhPilotSelectProcessorGroupWeighted(
+                GroupWeights,
+                GroupCount,
+                CurrentWeights,
+                TotalWeight
+            );
+            HANDLE ThreadHandle = CreateThread(NULL,
+                                               0,
+                                               ThreadProc,
+                                               &Tasks[ThreadIndex],
+                                               CREATE_SUSPENDED,
+                                               NULL);
+            if (ThreadHandle != NULL) {
+                if (TargetGroup < GroupCount && GroupMasks[TargetGroup] != 0) {
+                    GROUP_AFFINITY Affinity;
+                    memset(&Affinity, 0, sizeof(Affinity));
+                    Affinity.Mask = GroupMasks[TargetGroup];
+                    Affinity.Group = (WORD)TargetGroup;
+                    (VOID)SetThreadGroupAffinity(ThreadHandle, &Affinity, NULL);
+                }
+                if (ResumeThread(ThreadHandle) != (DWORD)-1) {
+                    Handles[Spawned] = ThreadHandle;
+                    Spawned++;
+                } else {
+                    (VOID)TerminateThread(ThreadHandle, 0u);
+                    CloseHandle(ThreadHandle);
+                    InlineWorker(&Tasks[ThreadIndex]);
+                }
+            } else {
+                InlineWorker(&Tasks[ThreadIndex]);
+            }
         } else {
-            InlineWorker(&Tasks[ThreadIndex]);
+            Handles[Spawned] =
+                CreateThread(NULL, 0, ThreadProc, &Tasks[ThreadIndex], 0, NULL);
+            if (Handles[Spawned] != NULL) {
+                Spawned++;
+            } else {
+                InlineWorker(&Tasks[ThreadIndex]);
+            }
         }
     }
     InlineWorker(&Tasks[0]);
@@ -1161,9 +1507,13 @@ PhPilotRunParallelPhase(
         }
     }
 #else
-    pthread_t Threads[32];
-    uint8_t Created[32];
+    pthread_t Threads[PH_PILOT_MAX_THREADS];
+    uint8_t Created[PH_PILOT_MAX_THREADS];
     uint32_t ThreadIndex;
+
+    if (ThreadCount > PH_PILOT_MAX_THREADS) {
+        ThreadCount = PH_PILOT_MAX_THREADS;
+    }
 
     if (ThreadCount <= 1u) {
         InlineWorker(&Tasks[0]);
@@ -1425,6 +1775,17 @@ PhPilotMphfCreateInternal(
             );
 
             if (SolveHr == S_OK) {
+#ifdef PH_WINDOWS
+                PROCESSOR_NUMBER SingleProc;
+                memset(&SingleProc, 0, sizeof(SingleProc));
+                GetCurrentProcessorNumberEx(&SingleProc);
+                Table->ObservedGroupMask =
+                    ((uint32_t)SingleProc.Group < 64u)
+                        ? (1ULL << (uint32_t)SingleProc.Group)
+                        : 1ULL;
+#else
+                Table->ObservedGroupMask = 1ULL;
+#endif
                 Table->GlobalSeed = GlobalSeed;
                 Table->Attempts = Attempt;
                 Result = S_OK;
@@ -1437,7 +1798,7 @@ PhPilotMphfCreateInternal(
             }
         } else {
             PH_PILOT_BUILD_SHARED Shared;
-            PH_PILOT_THREAD_TASK Tasks[32];
+            PH_PILOT_THREAD_TASK Tasks[PH_PILOT_MAX_THREADS];
             uint64_t KeysPerThread;
             uint32_t ThreadIndex;
             uint32_t PartIndex;
@@ -1445,6 +1806,8 @@ PhPilotMphfCreateInternal(
             uint32_t RunningTotal;
             LONG FinalAbort;
             HRESULT FinalErr;
+            uint32_t ObsLo;
+            uint32_t ObsHi;
 
             memset(&Shared, 0, sizeof(Shared));
             Shared.Keys = Keys;
@@ -1538,12 +1901,28 @@ PhPilotMphfCreateInternal(
             FinalAbort = InterlockedCompareExchange(&Shared.AbortFlag, 0, 0);
             FinalErr =
                 (HRESULT)InterlockedCompareExchange(&Shared.FirstError, 0, 0);
+            ObsLo = (uint32_t)InterlockedCompareExchange(
+                &Shared.ObservedGroupMaskLo,
+                0,
+                0
+            );
+            ObsHi = (uint32_t)InterlockedCompareExchange(
+                &Shared.ObservedGroupMaskHi,
+                0,
+                0
+            );
 #else
             FinalAbort = __atomic_load_n(&Shared.AbortFlag, __ATOMIC_ACQUIRE);
             FinalErr =
                 (HRESULT)__atomic_load_n(&Shared.FirstError, __ATOMIC_ACQUIRE);
+            ObsLo = (uint32_t)__atomic_load_n(&Shared.ObservedGroupMaskLo,
+                                              __ATOMIC_RELAXED);
+            ObsHi = (uint32_t)__atomic_load_n(&Shared.ObservedGroupMaskHi,
+                                              __ATOMIC_RELAXED);
 #endif
             if (FinalAbort == 0 && FinalErr == S_OK) {
+                Table->ObservedGroupMask =
+                    (uint64_t)ObsLo | ((uint64_t)ObsHi << 32);
                 Table->GlobalSeed = GlobalSeed;
                 Table->Attempts = Attempt;
                 Result = S_OK;
