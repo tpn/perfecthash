@@ -800,14 +800,14 @@ AppendDoubleToCharBuffer(
     // Add zeros on the right.
     //
 
-    if (Length < DecimalPoint) {
+    if (Length <= DecimalPoint) {
         Count = DecimalPoint - Length;
         if (Count > 0) {
             while (Count--) {
                 *Buffer++ = '0';
             }
         }
-        *Buffer += '.';
+        *Buffer++ = '.';
         Count = VirtualDigitsEnd - DecimalPoint;
         if (Count > 0) {
             while (Count--) {

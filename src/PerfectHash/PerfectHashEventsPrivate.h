@@ -173,7 +173,8 @@ Abstract:
         (StopGraphSolving != FALSE),                              \
         (FoundBestGraph != FALSE),                                \
         (FoundEqualBestGraph != FALSE),                           \
-        (IsCoverageValueDouble != FALSE),                         \
+        ((IsCoverageValueDouble != FALSE) ||                      \
+         (CoverageValue > (ULONGLONG)0xFFFFFFFFUL)),              \
         EqualCount,                                               \
         Coverage->TotalNumberOfPages,                             \
         Coverage->TotalNumberOfLargePages,                        \

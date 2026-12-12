@@ -1691,6 +1691,9 @@ Return Value:
 
         CoverageType = Existing->AsBestCoverageType;
         if (DoesBestCoverageTypeUseDouble(CoverageType)) {
+            TableCreateParameters->Flags.HasBestCoverageTargetValue = TRUE;
+            TableCreateParameters->Flags.BestCoverageTargetValueIsULongLong =
+                FALSE;
             ADD_PARAM_IF_EQUAL_AND_VALUE_IS_DOUBLE(BestCoverageTargetValue,
                                                    BEST_COVERAGE_TARGET_VALUE);
         } else if (DoesBestCoverageTypeUseULongLong(CoverageType)) {
@@ -1699,6 +1702,9 @@ Return Value:
                 Result = PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE;
                 goto Error;
             }
+            TableCreateParameters->Flags.HasBestCoverageTargetValue = TRUE;
+            TableCreateParameters->Flags.BestCoverageTargetValueIsULongLong =
+                TRUE;
             SET_PARAM_ID(BestCoverageTargetValue);
             LocalParam.AsULongLong = TargetULongLong;
             goto AddParam;
@@ -1709,6 +1715,9 @@ Return Value:
                 Result = PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE;
                 goto Error;
             }
+            TableCreateParameters->Flags.HasBestCoverageTargetValue = TRUE;
+            TableCreateParameters->Flags.BestCoverageTargetValueIsULongLong =
+                FALSE;
             SET_PARAM_ID(BestCoverageTargetValue);
             LocalParam.AsULong = (ULONG)TargetULongLong;
             goto AddParam;

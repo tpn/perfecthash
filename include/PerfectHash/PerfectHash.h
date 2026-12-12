@@ -4416,10 +4416,17 @@ typedef union _PERFECT_HASH_TABLE_CREATE_PARAMETERS_FLAGS {
         ULONG HasBestCoverageTargetValue:1;
 
         //
+        // When set, indicates the integer best coverage target value parameter
+        // was populated via AsULongLong rather than AsULong.
+        //
+
+        ULONG BestCoverageTargetValueIsULongLong:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:30;
+        ULONG Unused:29;
     };
 
     LONG AsLong;

@@ -960,6 +960,18 @@ FinishedSolution:
         goto Error;
     }
 
+    if (!FirstSolvedGraphWins(Context)) {
+        if (IsUsingAssigned16(Graph)) {
+            Table->State.CoverageUsesAssigned16 = TRUE;
+            CopyCoverage16(Table->Coverage16,
+                           &Graph->Assigned16MemoryCoverage);
+        } else {
+            Table->State.CoverageUsesAssigned16 = FALSE;
+            CopyCoverage(Table->Coverage,
+                         &Graph->AssignedMemoryCoverage);
+        }
+    }
+
     //
     // Capture the maximum traversal depth, number of empty vertices, and graph
     // collisions during assignment.  (These are used in the .csv output, hence
