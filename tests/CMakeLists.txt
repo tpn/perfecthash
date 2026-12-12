@@ -620,6 +620,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         if(DEFINED ${_ph_plat_var} AND NOT "${${_ph_plat_var}}" STREQUAL "")
             string(REPLACE "\\" "\\\\" _ph_plat_val "${${_ph_plat_var}}")
             string(REPLACE "\"" "\\\"" _ph_plat_val "${_ph_plat_val}")
+            string(REPLACE "$" "\\$" _ph_plat_val "${_ph_plat_val}")
             file(APPEND "${_ph_test_tc_vars_file}"
                 "set(${_ph_plat_var} \"${_ph_plat_val}\" CACHE STRING \"\" FORCE)\n"
             )
@@ -657,6 +658,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         if(DEFINED ${_ph_plat_var})
             string(REPLACE "\\" "\\\\" _ph_plat_val "${${_ph_plat_var}}")
             string(REPLACE "\"" "\\\"" _ph_plat_val "${_ph_plat_val}")
+            string(REPLACE "$" "\\$" _ph_plat_val "${_ph_plat_val}")
             file(APPEND "${_ph_test_tc_vars_file}"
                 "set(${_ph_plat_var} \"${_ph_plat_val}\" CACHE STRING \"\" FORCE)\n"
             )
@@ -669,7 +671,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         NAME perfecthash.cli.codegen.downsized64
         COMMAND ${CMAKE_COMMAND}
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
-            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-downsized64-1024
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-downsized64-1024-$<CONFIG>
             -DTEST_PYTHON=${Python3_EXECUTABLE}
             -DTEST_GENERATOR=${CMAKE_GENERATOR}
             -DTEST_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}
