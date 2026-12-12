@@ -27,6 +27,8 @@
 #endif
 
 #include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include "../src/PerfectHash/PerfectHashOnlineJitPrivate.h"
 
 #ifdef min
 #undef min
@@ -69,6 +71,15 @@ struct BenchmarkOptions {
   bool process_child = false;
   size_t process_iterations = 3;
   bool allow_assigned16 = false;
+  bool bipartite = false;
+  bool fast_range = false;
+  bool compact_pilot = false;
+  bool prefetch_batch = false;
+  bool index_batch = false;
+  bool preset_hologramworld_msr = false;
+  std::array<bool, 3> explicit_seed_set = {};
+  bool explicit_hash_set = false;
+  bool explicit_graph_impl_set = false;
   bool no_std_map_baselines = false;
   std::string keys_file;
   bool use_keys_file = false;
@@ -269,6 +280,7 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
         return false;
       }
       options->seeds[0] = value;
+      options->explicit_seed_set[0] = true;
       options->seed_count = std::max(options->seed_count, size_t{1});
       continue;
     }
@@ -279,6 +291,7 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
         return false;
       }
       options->seeds[1] = value;
+      options->explicit_seed_set[1] = true;
       options->seed_count = std::max(options->seed_count, size_t{2});
       continue;
     }
@@ -289,6 +302,7 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
         return false;
       }
       options->seeds[2] = value;
+      options->explicit_seed_set[2] = true;
       options->seed_count = std::max(options->seed_count, size_t{3});
       continue;
     }
@@ -320,6 +334,7 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
                              &options->hash_function_name)) {
         return false;
       }
+      options->explicit_hash_set = true;
       continue;
     }
 
@@ -328,16 +343,13 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
       std::string preset = ToLower(value);
       if (preset == "hologramworld-msr" ||
           preset == "hologramworld-31016-msr") {
+        options->preset_hologramworld_msr = true;
         options->keys_file = "keys/HologramWorld-31016.keys";
         options->use_keys_file = true;
-        options->hash_function_id = PerfectHashHashMultiplyShiftRFunctionId;
-        options->hash_function_name = "MultiplyShiftR";
-        options->seeds[0] = 0xD5557D96u;
-        options->seeds[1] = 0x37BC1058u;
-        options->seeds[2] = 0x1010u;
-        options->seed_count = 3;
-        options->seed3_byte1_set = false;
-        options->seed3_byte2_set = false;
+        if (!options->explicit_hash_set) {
+          options->hash_function_id = PerfectHashHashMultiplyShiftRFunctionId;
+          options->hash_function_name = "MultiplyShiftR";
+        }
         continue;
       }
       return false;
@@ -349,6 +361,7 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
         return false;
       }
       options->graph_impl = static_cast<ULONG>(value);
+      options->explicit_graph_impl_set = true;
       continue;
     }
 
@@ -408,6 +421,32 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
 
     if (std::strcmp(arg, "--allow-assigned16") == 0) {
       options->allow_assigned16 = true;
+      continue;
+    }
+
+    if (std::strcmp(arg, "--bipartite") == 0) {
+      options->bipartite = true;
+      continue;
+    }
+
+    if (std::strcmp(arg, "--fast-range") == 0 ||
+        std::strcmp(arg, "--fastrange") == 0) {
+      options->fast_range = true;
+      continue;
+    }
+
+    if (std::strcmp(arg, "--compact-pilot") == 0) {
+      options->compact_pilot = true;
+      continue;
+    }
+
+    if (std::strcmp(arg, "--prefetch-batch") == 0) {
+      options->prefetch_batch = true;
+      continue;
+    }
+
+    if (std::strcmp(arg, "--index-batch") == 0) {
+      options->index_batch = true;
       continue;
     }
 
@@ -526,6 +565,21 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
     return false;
   }
 
+  if (options->preset_hologramworld_msr && !options->bipartite &&
+      !options->fast_range && !options->compact_pilot &&
+      options->hash_function_id == PerfectHashHashMultiplyShiftRFunctionId) {
+    const std::array<ULONG, 3> preset_seeds =
+        options->allow_assigned16
+            ? std::array<ULONG, 3>{0x41AD0EDFu, 0x5F8D672Du, 0x0D09u}
+            : std::array<ULONG, 3>{0xD5557D96u, 0x37BC1058u, 0x1010u};
+    for (size_t i = 0; i < preset_seeds.size(); ++i) {
+      if (!options->explicit_seed_set[i]) {
+        options->seeds[i] = preset_seeds[i];
+      }
+    }
+    options->seed_count = std::max(options->seed_count, size_t{3});
+  }
+
   return true;
 }
 
@@ -535,10 +589,15 @@ void ApplySeed3Bytes(BenchmarkOptions *options) {
   }
 
   if ((options->seed3_byte1_set || options->seed3_byte2_set) &&
-      options->seed_count < 3) {
-    ULONG seed3 = (options->seed3_byte1 & 0xffu) |
-                  ((options->seed3_byte2 & 0xffu) << 8);
-    options->seeds[2] = seed3;
+      !options->explicit_seed_set[2]) {
+    const ULONG byte1 = options->seed3_byte1_set
+                            ? (options->seed3_byte1 & 0xffu)
+                            : (options->seeds[2] & 0xffu);
+    const ULONG byte2 = options->seed3_byte2_set
+                            ? (options->seed3_byte2 & 0xffu)
+                            : ((options->seeds[2] >> 8) & 0xffu);
+    options->seeds[2] =
+        (options->seeds[2] & ~0xffffu) | byte1 | (byte2 << 8);
     options->seed_count = std::max(options->seed_count, size_t{3});
   }
 }
@@ -580,6 +639,8 @@ void PrintUsage(const char *exe) {
             << " [--jit-max-isa=auto|avx|avx2|avx512|neon|sve|sve2]"
             << " [--no-std-map-baselines]"
             << " [--allow-assigned16]"
+            << " [--bipartite] [--fast-range] [--compact-pilot]"
+            << " [--prefetch-batch] [--index-batch]"
             << " [--index32x2] [--index32x4] [--index32x8] [--index32x16]"
             << " [--jit-vector-index32x2] [--jit-vector-index32x4]"
             << " [--jit-vector-index32x8]\n";
@@ -649,12 +710,49 @@ double MeasureMillis(Fn &&fn) {
   return elapsed.count();
 }
 
+std::string ResolveKeysFilePath(const std::string &path) {
+  std::ifstream file(path, std::ios::binary);
+  if (file) {
+    return path;
+  }
+#ifdef PERFECTHASH_TEST_ROOT_DIR
+  if (!path.empty() && path[0] != '/' &&
+      (path.size() < 2 || path[1] != ':')) {
+    std::string candidate = std::string(PERFECTHASH_TEST_ROOT_DIR) + "/" + path;
+    std::ifstream fallback(candidate, std::ios::binary);
+    if (fallback) {
+      return candidate;
+    }
+  }
+#endif
+  return path;
+}
+
+bool MapHashFunctionToOnlineJit(PERFECT_HASH_HASH_FUNCTION_ID id,
+                                PH_ONLINE_JIT_HASH_FUNCTION *out) {
+  if (!out) {
+    return false;
+  }
+#define PH_BENCH_MAP_ONLINE_JIT_HASH_CASE(Name) \
+  case PerfectHashHash##Name##FunctionId:       \
+    *out = PhOnlineJitHash##Name;               \
+    return true;
+  switch (id) {
+    PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(
+        PH_BENCH_MAP_ONLINE_JIT_HASH_CASE);
+    default:
+      return false;
+  }
+#undef PH_BENCH_MAP_ONLINE_JIT_HASH_CASE
+}
+
 bool LoadKeysFromFile(const std::string &path, std::vector<ULONG> *keys) {
   if (!keys) {
     return false;
   }
 
-  std::ifstream file(path, std::ios::binary | std::ios::ate);
+  std::ifstream file(ResolveKeysFilePath(path),
+                     std::ios::binary | std::ios::ate);
   if (!file) {
     return false;
   }
@@ -729,11 +827,14 @@ std::vector<std::string> BuildChildArgs(const BenchmarkOptions &options,
     args.emplace_back(std::string("--keys-file=") + options.keys_file);
   }
 
-  if (!options.hash_function_name.empty()) {
+  if (!options.hash_function_name.empty() &&
+      (!options.compact_pilot || options.explicit_hash_set)) {
     args.emplace_back(std::string("--hash=") + options.hash_function_name);
   }
 
-  AppendUnsignedArg(&args, "--graph-impl", options.graph_impl);
+  if (!options.compact_pilot || options.explicit_graph_impl_set) {
+    AppendUnsignedArg(&args, "--graph-impl", options.graph_impl);
+  }
 
   if (options.seed_count > 0) {
     AppendUlongArg(&args, "--seed1", options.seeds[0]);
@@ -743,12 +844,13 @@ std::vector<std::string> BuildChildArgs(const BenchmarkOptions &options,
   }
   if (options.seed_count > 2) {
     AppendUlongArg(&args, "--seed3", options.seeds[2]);
-  }
-  if (options.seed3_byte1_set) {
-    AppendUlongArg(&args, "--seed3-byte1", options.seed3_byte1);
-  }
-  if (options.seed3_byte2_set) {
-    AppendUlongArg(&args, "--seed3-byte2", options.seed3_byte2);
+  } else {
+    if (options.seed3_byte1_set) {
+      AppendUlongArg(&args, "--seed3-byte1", options.seed3_byte1);
+    }
+    if (options.seed3_byte2_set) {
+      AppendUlongArg(&args, "--seed3-byte2", options.seed3_byte2);
+    }
   }
 
   if (options.use_fixed_attempts) {
@@ -763,6 +865,21 @@ std::vector<std::string> BuildChildArgs(const BenchmarkOptions &options,
 
   if (options.allow_assigned16) {
     args.emplace_back("--allow-assigned16");
+  }
+  if (options.bipartite) {
+    args.emplace_back("--bipartite");
+  }
+  if (options.fast_range) {
+    args.emplace_back("--fast-range");
+  }
+  if (options.compact_pilot) {
+    args.emplace_back("--compact-pilot");
+  }
+  if (options.prefetch_batch) {
+    args.emplace_back("--prefetch-batch");
+  }
+  if (options.index_batch) {
+    args.emplace_back("--index-batch");
   }
 
   if (options.index32x2) {
@@ -864,6 +981,38 @@ int RunBenchmark(const BenchmarkOptions &base,
   ApplySeed3Bytes(&options);
   NormalizeVectorOptions(&options);
 
+  if (options.compact_pilot && (options.bipartite || options.fast_range)) {
+    std::cerr << "--compact-pilot cannot be combined with --bipartite or "
+                 "--fast-range.\n";
+    return 1;
+  }
+
+  if (options.compact_pilot) {
+    const bool has_explicit_seeds =
+        options.explicit_seed_set[0] || options.explicit_seed_set[1] ||
+        options.explicit_seed_set[2] || options.seed3_byte1_set ||
+        options.seed3_byte2_set;
+    const bool has_jit_vector_flag =
+        options.jit_vector_index32x2 || options.jit_vector_index32x4 ||
+        options.jit_vector_index32x8;
+    if (options.explicit_hash_set || options.explicit_graph_impl_set ||
+        has_explicit_seeds || options.use_fixed_attempts ||
+        options.use_max_solve_time || options.allow_assigned16 ||
+        has_jit_vector_flag) {
+      std::cerr << "--compact-pilot does not support CHM solver or JIT vector "
+                   "controls (--hash, --graph-impl, --seed*, --fixed-attempts, "
+                   "--max-solve-time, --allow-assigned16, "
+                   "--jit-vector-index32x*).\n";
+      return 1;
+    }
+    options.jit = false;
+  } else if (options.prefetch_batch) {
+    options.jit = false;
+  } else if ((options.bipartite || options.fast_range) &&
+             options.jit_backend == BenchmarkOptions::JitBackend::Auto) {
+    options.jit_backend = BenchmarkOptions::JitBackend::RawDog;
+  }
+
 #ifndef PH_HAS_LLVM
   if (options.jit &&
       options.jit_backend != BenchmarkOptions::JitBackend::RawDog &&
@@ -880,12 +1029,14 @@ int RunBenchmark(const BenchmarkOptions &base,
       verbose) {
     std::cout << "RawDog support disabled; JIT benchmarks skipped.\n";
   }
+
   if (options.jit_backend == BenchmarkOptions::JitBackend::RawDog) {
     options.jit = false;
   }
 #endif
 
-  if (options.jit_backend == BenchmarkOptions::JitBackend::RawDog) {
+  if (!options.compact_pilot && options.jit &&
+      options.jit_backend == BenchmarkOptions::JitBackend::RawDog) {
     const bool wants_vector =
         options.index32x4 || options.index32x8 || options.index32x16 ||
         options.jit_vector_index32x4 || options.jit_vector_index32x8;
@@ -924,15 +1075,21 @@ int RunBenchmark(const BenchmarkOptions &base,
     if (options.use_keys_file) {
       std::cout << "  Keys file:  " << options.keys_file << "\n";
     }
-    std::cout << "  Hash:       " << options.hash_function_name << "\n";
-    std::cout << "  Graph Impl: " << options.graph_impl << "\n";
+    if (options.compact_pilot) {
+      std::cout << "  Algorithm:  PilotMphf (SplitMix64 8-bit pilots)\n";
+    } else {
+      std::cout << "  Hash:       " << options.hash_function_name << "\n";
+      std::cout << "  Graph Impl: " << options.graph_impl << "\n";
+    }
     std::cout << "  Iterations: " << options.iterations << "\n";
     std::cout << "  Loops:      " << options.loops << "\n";
     std::cout << "  JIT:        " << (options.jit ? "on" : "off") << "\n";
-    std::cout << "  JIT Backend: " << JitBackendToString(options.jit_backend)
-              << "\n";
-    std::cout << "  JIT Max ISA: " << JitMaxIsaToString(options.jit_max_isa)
-              << "\n";
+    if (!options.compact_pilot && !options.prefetch_batch) {
+      std::cout << "  JIT Backend: " << JitBackendToString(options.jit_backend)
+                << "\n";
+      std::cout << "  JIT Max ISA: " << JitMaxIsaToString(options.jit_max_isa)
+                << "\n";
+    }
     if (options.seed_count > 0) {
       std::cout << "  Seeds:      ";
       for (size_t i = 0; i < options.seed_count; ++i) {
@@ -965,6 +1122,268 @@ int RunBenchmark(const BenchmarkOptions &base,
               << (options.jit_vector_index32x8 ? "on" : "off") << "\n";
     std::cout << "  Allow Assigned16: "
               << (options.allow_assigned16 ? "on" : "off") << "\n";
+    std::cout << "  Bipartite:  "
+              << ((options.bipartite || options.fast_range) ? "on" : "off")
+              << "\n";
+    std::cout << "  FastRange:  " << (options.fast_range ? "on" : "off")
+              << "\n";
+    std::cout << "  Compact Pilot: " << (options.compact_pilot ? "on" : "off")
+              << "\n";
+    std::cout << "  Prefetch Batch: " << (options.prefetch_batch ? "on" : "off")
+              << "\n";
+    std::cout << "  Index Batch: " << (options.index_batch ? "on" : "off")
+              << "\n";
+  }
+
+  if (options.compact_pilot) {
+    PH_ONLINE_JIT_HASH_FUNCTION onlineHash = PhOnlineJitHashMultiplyShiftR;
+    if (!MapHashFunctionToOnlineJit(options.hash_function_id, &onlineHash)) {
+      std::cerr << "Unsupported hash function for --compact-pilot.\n";
+      return 1;
+    }
+
+    PH_ONLINE_JIT_CONTEXT *jitCtx = nullptr;
+    int32_t hr = PhOnlineJitOpen(&jitCtx);
+    if (hr < 0 || !jitCtx) {
+      std::cerr << "PhOnlineJitOpen failed: 0x" << std::hex
+                << static_cast<unsigned>(hr) << std::dec << "\n";
+      return 1;
+    }
+
+    PH_ONLINE_JIT_TABLE *jitTable = nullptr;
+    const uint32_t createFlags =
+        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
+        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    double tableCreateMs = MeasureMillis([&]() {
+      hr = PhOnlineJitCreateTable32Ex(
+          jitCtx,
+          onlineHash,
+          reinterpret_cast<const uint32_t *>(sorted_keys.data()),
+          sorted_keys.size(),
+          createFlags,
+          &jitTable);
+    });
+
+    if (hr < 0 || !jitTable) {
+      std::cerr << "PhOnlineJitCreateTable32Ex(CompactPilot) failed: 0x"
+                << std::hex << static_cast<unsigned>(hr) << std::dec << "\n";
+      PhOnlineJitClose(jitCtx);
+      return 1;
+    }
+
+    std::unordered_map<ULONG, ULONG> unordered;
+    double unorderedBuildMs = 0.0;
+    std::map<ULONG, ULONG> ordered;
+    double orderedBuildMs = 0.0;
+    if (!options.no_std_map_baselines) {
+      unorderedBuildMs = MeasureMillis([&]() {
+        unordered.reserve(keys.size());
+        for (size_t i = 0; i < keys.size(); ++i) {
+          unordered.emplace(keys[i], static_cast<ULONG>(i));
+        }
+      });
+      orderedBuildMs = MeasureMillis([&]() {
+        for (size_t i = 0; i < keys.size(); ++i) {
+          ordered.emplace(keys[i], static_cast<ULONG>(i));
+        }
+      });
+    }
+
+    volatile ULONG sink = 0;
+    std::vector<uint32_t> batch_outputs(
+        (options.index_batch || options.prefetch_batch) ? keys.size() : 1u, 0u);
+    const auto *keys_u32 = reinterpret_cast<const uint32_t *>(keys.data());
+
+    auto perfectHashLookup = [&]() {
+      if (options.prefetch_batch) {
+        for (size_t loop = 0; loop < options.loops; ++loop) {
+          PhOnlineJitIndex32BatchPrefetch(
+              jitTable, keys_u32, keys.size(), batch_outputs.data());
+          if (!keys.empty()) {
+            sink ^= static_cast<ULONG>(
+                batch_outputs[loop % keys.size()] ^
+                batch_outputs[keys.size() - 1u]);
+          }
+        }
+        return;
+      }
+
+      if (options.index_batch) {
+        for (size_t loop = 0; loop < options.loops; ++loop) {
+          PhOnlineJitIndex32Batch(
+              jitTable, keys_u32, keys.size(), batch_outputs.data());
+          if (!keys.empty()) {
+            sink ^= static_cast<ULONG>(
+                batch_outputs[loop % keys.size()] ^
+                batch_outputs[keys.size() - 1u]);
+          }
+        }
+        return;
+      }
+
+      if (options.index32x2 || options.index32x4 ||
+          options.index32x8 || options.index32x16) {
+        const size_t width =
+            options.index32x16 ? 16u :
+            options.index32x8  ? 8u  :
+            options.index32x4  ? 4u  : 2u;
+        uint32_t outChunk[16] = {};
+        for (size_t loop = 0; loop < options.loops; ++loop) {
+          const size_t limit = keys.size() - (keys.size() % width);
+          for (size_t i = 0; i < limit; i += width) {
+            if (width == 16u) {
+              PhOnlineJitIndex32x16(jitTable, keys_u32 + i, outChunk);
+            } else if (width == 8u) {
+              PhOnlineJitIndex32x8(jitTable, keys_u32 + i, outChunk);
+            } else if (width == 4u) {
+              PhOnlineJitIndex32x4(jitTable, keys_u32 + i, outChunk);
+            } else {
+              PhOnlineJitIndex32x2(jitTable, keys_u32 + i, outChunk);
+            }
+            for (size_t lane = 0; lane < width; ++lane) {
+              sink ^= static_cast<ULONG>(outChunk[lane]);
+            }
+          }
+          for (size_t i = limit; i < keys.size(); ++i) {
+            uint32_t idx = 0;
+            PhOnlineJitIndex32(jitTable, keys_u32[i], &idx);
+            sink ^= static_cast<ULONG>(idx);
+          }
+        }
+        return;
+      }
+
+      for (size_t loop = 0; loop < options.loops; ++loop) {
+        for (size_t i = 0; i < keys.size(); ++i) {
+          uint32_t idx = 0;
+          PhOnlineJitIndex32(jitTable, keys_u32[i], &idx);
+          sink ^= static_cast<ULONG>(idx);
+        }
+      }
+    };
+
+    auto unorderedLookup = [&]() {
+      if (options.no_std_map_baselines) {
+        return;
+      }
+      for (size_t loop = 0; loop < options.loops; ++loop) {
+        for (ULONG key : keys) {
+          auto it = unordered.find(key);
+          if (it != unordered.end()) {
+            sink ^= it->second;
+          }
+        }
+      }
+    };
+
+    auto orderedLookup = [&]() {
+      if (options.no_std_map_baselines) {
+        return;
+      }
+      for (size_t loop = 0; loop < options.loops; ++loop) {
+        for (ULONG key : keys) {
+          auto it = ordered.find(key);
+          if (it != ordered.end()) {
+            sink ^= it->second;
+          }
+        }
+      }
+    };
+
+    perfectHashLookup();
+    unorderedLookup();
+    orderedLookup();
+
+    double perfectHashTotal = 0.0;
+    double unorderedTotal = 0.0;
+    double orderedTotal = 0.0;
+    for (size_t iteration = 0; iteration < options.iterations; ++iteration) {
+      perfectHashTotal += MeasureMillis(perfectHashLookup);
+      unorderedTotal += MeasureMillis(unorderedLookup);
+      orderedTotal += MeasureMillis(orderedLookup);
+    }
+
+    const double perfectHashAvg = perfectHashTotal / options.iterations;
+    const double unorderedAvg = unorderedTotal / options.iterations;
+    const double orderedAvg = orderedTotal / options.iterations;
+    double perCallPhNs = 0.0;
+    double perCallUnorderedNs = 0.0;
+    double perCallOrderedNs = 0.0;
+    if (options.loops > 0 && !keys.empty()) {
+      const double totalOps = static_cast<double>(keys.size()) *
+                              static_cast<double>(options.loops);
+      perCallPhNs = (perfectHashAvg * 1e6) / totalOps;
+      if (!options.no_std_map_baselines) {
+        perCallUnorderedNs = (unorderedAvg * 1e6) / totalOps;
+        perCallOrderedNs = (orderedAvg * 1e6) / totalOps;
+      }
+    }
+
+    if (verbose) {
+      std::cout << "Key sort time:           " << sortMs << " ms\n";
+      std::cout << "Build time (PerfectHash): " << tableCreateMs << " ms\n";
+      if (options.no_std_map_baselines) {
+        std::cout << "Build time (unordered_map): n/a\n";
+        std::cout << "Build time (map): n/a\n";
+      } else {
+        std::cout << "Build time (unordered_map): " << unorderedBuildMs << " ms\n";
+        std::cout << "Build time (map): " << orderedBuildMs << " ms\n";
+      }
+      std::cout << "Lookup avg (PerfectHash): " << perfectHashAvg << " ms";
+      if (perCallPhNs > 0.0) {
+        std::cout << " (" << std::fixed << std::setprecision(1)
+                  << perCallPhNs << " ns/op)" << std::defaultfloat;
+      }
+      std::cout << "\n";
+      if (options.no_std_map_baselines) {
+        std::cout << "Lookup avg (unordered_map): n/a\n";
+        std::cout << "Lookup avg (map): n/a\n";
+      } else {
+        std::cout << "Lookup avg (unordered_map): " << unorderedAvg << " ms";
+        if (perCallUnorderedNs > 0.0) {
+          std::cout << " (" << std::fixed << std::setprecision(1)
+                    << perCallUnorderedNs << " ns/op)" << std::defaultfloat;
+        }
+        std::cout << "\n";
+        std::cout << "Lookup avg (map): " << orderedAvg << " ms";
+        if (perCallOrderedNs > 0.0) {
+          std::cout << " (" << std::fixed << std::setprecision(1)
+                    << perCallOrderedNs << " ns/op)" << std::defaultfloat;
+        }
+        std::cout << "\n";
+      }
+      std::cout << "Assigned element bits:   8\n";
+      if (sink == 0) {
+        std::cout << "Sink: 0\n";
+      }
+    }
+
+    PhOnlineJitReleaseTable(jitTable);
+    PhOnlineJitClose(jitCtx);
+
+    if (result) {
+      result->key_count = keys.size();
+      result->sort_ms = sortMs;
+      result->table_create_ms = tableCreateMs;
+      result->jit_compile_ms = 0.0;
+      result->unordered_build_ms = unorderedBuildMs;
+      result->ordered_build_ms = orderedBuildMs;
+      result->lookup_ph_ms = perfectHashAvg;
+      result->lookup_ph_ns = perCallPhNs;
+      result->lookup_unordered_ms = unorderedAvg;
+      result->lookup_unordered_ns = perCallUnorderedNs;
+      result->lookup_ordered_ms = orderedAvg;
+      result->lookup_ordered_ns = perCallOrderedNs;
+      result->jit = false;
+      result->jit_max_isa = options.jit_max_isa;
+      result->index32x2 = options.index32x2;
+      result->index32x4 = options.index32x4;
+      result->index32x8 = options.index32x8;
+      result->index32x16 = options.index32x16;
+      result->index32x16_available = true;
+      result->assigned_element_bits = 8u;
+    }
+    return 0;
   }
 
   PICLASSFACTORY classFactory = nullptr;
@@ -1007,6 +1426,12 @@ int RunBenchmark(const BenchmarkOptions &base,
   tableFlags.NoFileIo = TRUE;
   tableFlags.Quiet = TRUE;
   tableFlags.DoNotTryUseHash16Impl = options.allow_assigned16 ? FALSE : TRUE;
+  if (options.fast_range) {
+    tableFlags.UseBipartiteGraph = TRUE;
+    tableFlags.UseFastRange = TRUE;
+  } else if (options.bipartite) {
+    tableFlags.UseBipartiteGraph = TRUE;
+  }
 
   PPERFECT_HASH_TABLE table = nullptr;
   std::vector<PERFECT_HASH_TABLE_CREATE_PARAMETER> table_params;
@@ -1121,6 +1546,11 @@ int RunBenchmark(const BenchmarkOptions &base,
       compileFlags.JitBackendRawDog = TRUE;
       break;
     case BenchmarkOptions::JitBackend::Auto:
+#ifdef PH_HAS_RAWDOG_JIT
+      if (options.bipartite || options.fast_range) {
+        compileFlags.JitBackendRawDog = TRUE;
+      }
+#endif
       break;
   }
   compileFlags.JitMaxIsa = options.jit_max_isa;
@@ -1135,7 +1565,8 @@ int RunBenchmark(const BenchmarkOptions &base,
     });
 
     if (resultValue < 0) {
-      const bool unsupported = compareWidth && resultValue == PH_E_NOT_IMPLEMENTED;
+      const bool unsupported =
+          options.compare_isa && resultValue == PH_E_NOT_IMPLEMENTED;
       if (!unsupported) {
         std::cerr << "CompileTable failed: 0x" << std::hex
                   << static_cast<unsigned>(resultValue) << std::dec << "\n";
@@ -1231,8 +1662,46 @@ int RunBenchmark(const BenchmarkOptions &base,
   }
 
   volatile ULONG sink = 0;
+  std::vector<uint32_t> batch_outputs(
+      (options.index_batch || options.prefetch_batch) ? keys.size() : 1u, 0u);
+  PH_ONLINE_JIT_TABLE onlineJitWrapper = {};
+  onlineJitWrapper.Table = table;
+  onlineJitWrapper.CompiledVectorWidth =
+      options.index32x16 ? 16u :
+      options.index32x8  ? 8u  :
+      options.index32x4  ? 4u  :
+      options.index32x2  ? 2u  : 1u;
+  onlineJitWrapper.UsePrefetchBatch = options.prefetch_batch ? TRUE : FALSE;
 
   auto perfectHashLookup = [&]() {
+    if (options.prefetch_batch) {
+      const auto *keys_u32 = reinterpret_cast<const uint32_t *>(keys.data());
+      for (size_t loop = 0; loop < options.loops; ++loop) {
+        PhOnlineJitIndex32BatchPrefetch(
+            &onlineJitWrapper, keys_u32, keys.size(), batch_outputs.data());
+        if (!keys.empty()) {
+          sink ^= static_cast<ULONG>(
+              batch_outputs[loop % keys.size()] ^
+              batch_outputs[keys.size() - 1u]);
+        }
+      }
+      return;
+    }
+
+    if (options.index_batch) {
+      const auto *keys_u32 = reinterpret_cast<const uint32_t *>(keys.data());
+      for (size_t loop = 0; loop < options.loops; ++loop) {
+        PhOnlineJitIndex32Batch(
+            &onlineJitWrapper, keys_u32, keys.size(), batch_outputs.data());
+        if (!keys.empty()) {
+          sink ^= static_cast<ULONG>(
+              batch_outputs[loop % keys.size()] ^
+              batch_outputs[keys.size() - 1u]);
+        }
+      }
+      return;
+    }
+
     if (options.jit && jitInterface &&
         (options.index32x2 || options.index32x4 ||
          options.index32x8 || options.index32x16)) {
@@ -1554,18 +2023,22 @@ int RunCompare(const BenchmarkOptions &base) {
   BenchmarkOptions options = base;
   ApplySeed3Bytes(&options);
 
-#ifndef PH_HAS_LLVM
-  if (options.jit) {
-    std::cout << "LLVM support disabled; JIT benchmarks skipped.\n";
+  const bool nativeOnlyCompare =
+      options.compact_pilot || (options.prefetch_batch && !options.index_batch);
+#if !defined(PH_HAS_LLVM) && !defined(PH_HAS_RAWDOG_JIT)
+  if (!nativeOnlyCompare) {
+    if (options.jit) {
+      std::cout << "JIT support disabled; JIT benchmarks skipped.\n";
+    }
+    options.jit = false;
   }
-  options.jit = false;
 #endif
 
   if (options.jit_backend != BenchmarkOptions::JitBackend::Auto) {
     std::cerr << "--compare-isa ignores --jit-backend.\n";
   }
 
-  if (!options.jit) {
+  if (!nativeOnlyCompare && !options.jit) {
     std::cerr << "--compare-isa requires JIT support.\n";
     return 1;
   }
@@ -1649,6 +2122,7 @@ int RunCompare(const BenchmarkOptions &base) {
   struct CompareEntry {
     const char *label = nullptr;
     const char *backend_label = nullptr;
+    const char *isa_label = nullptr;
     const char *index_label = nullptr;
     BenchmarkOptions options;
     BenchmarkResult result;
@@ -1656,6 +2130,24 @@ int RunCompare(const BenchmarkOptions &base) {
 
   std::vector<CompareEntry> entries;
   entries.reserve(12);
+
+  auto addNativeEntry = [&](const char *modeLabel,
+                            const char *indexLabel,
+                            bool prefetchBatch,
+                            bool indexBatch) {
+    CompareEntry entry;
+    entry.label = modeLabel;
+    entry.backend_label = "native";
+    entry.isa_label = "none";
+    entry.index_label = indexLabel;
+    entry.options = templateOptions;
+    entry.options.jit = false;
+    entry.options.jit_backend = BenchmarkOptions::JitBackend::Auto;
+    entry.options.jit_max_isa = PerfectHashJitMaxIsaAuto;
+    entry.options.prefetch_batch = prefetchBatch;
+    entry.options.index_batch = indexBatch;
+    entries.push_back(entry);
+  };
 
   auto addEntry = [&](const char *label,
                       const char *backendLabel,
@@ -1672,6 +2164,7 @@ int RunCompare(const BenchmarkOptions &base) {
     entry.backend_label = backendLabel;
     entry.index_label = indexLabel;
     entry.options = templateOptions;
+    entry.options.prefetch_batch = false;
     entry.options.jit_backend = backend;
     entry.options.jit_max_isa = isa;
     entry.options.index32x4 = x4;
@@ -1682,205 +2175,237 @@ int RunCompare(const BenchmarkOptions &base) {
     entries.push_back(entry);
   };
 
-  const PERFECT_HASH_JIT_MAX_ISA_ID defaultScalarIsa =
-      arm64Compare ? PerfectHashJitMaxIsaNeon : PerfectHashJitMaxIsaAvx;
-  const bool incompatibleCap =
-      options.jit_max_isa != PerfectHashJitMaxIsaAuto &&
-      !isaInFamily(options.jit_max_isa);
-  if (incompatibleCap) {
-    std::cerr << "--compare-isa: --jit-max-isa="
-              << JitMaxIsaToString(options.jit_max_isa)
-              << " is incompatible with this architecture; using "
-              << JitMaxIsaToString(defaultScalarIsa)
-              << " scalar baseline only.\n";
-  }
-  PERFECT_HASH_JIT_MAX_ISA_ID scalarIsa =
-      options.jit_max_isa == PerfectHashJitMaxIsaAuto ? defaultScalarIsa
-                                                      : options.jit_max_isa;
-  if (!isaInFamily(scalarIsa)) {
-    scalarIsa = defaultScalarIsa;
-  }
-
-  addEntry("scalar",
-           "llvm",
-           "x1",
-           BenchmarkOptions::JitBackend::Llvm,
-           scalarIsa,
-           false,
-           false,
-           false,
-           false,
-           false);
-
-  if (arm64Compare) {
-    if (isaAllowed(PerfectHashJitMaxIsaNeon)) {
-      addEntry("neon",
-               "llvm",
-               "x4",
-               BenchmarkOptions::JitBackend::Llvm,
-               PerfectHashJitMaxIsaNeon,
-               true,
-               false,
-               false,
-               true,
-               false);
-      addEntry("neon",
-               "llvm",
-               "x8",
-               BenchmarkOptions::JitBackend::Llvm,
-               PerfectHashJitMaxIsaNeon,
-               false,
-               true,
-               false,
-               false,
-               true);
-      addEntry("neon", "llvm", "x16", BenchmarkOptions::JitBackend::Llvm,
-               PerfectHashJitMaxIsaNeon, false, false, true, false, false);
-    }
-
-    if (isaAllowed(PerfectHashJitMaxIsaSve)) {
-      addEntry("sve",
-               "llvm",
-               "x8",
-               BenchmarkOptions::JitBackend::Llvm,
-               PerfectHashJitMaxIsaSve,
-               false,
-               true,
-               false,
-               false,
-               true);
-    }
-
-    if (isaAllowed(PerfectHashJitMaxIsaSve2)) {
-      addEntry("sve2",
-               "llvm",
-               "x8",
-               BenchmarkOptions::JitBackend::Llvm,
-               PerfectHashJitMaxIsaSve2,
-               false,
-               true,
-               false,
-               false,
-               true);
+  if (options.compact_pilot) {
+    std::cout << "Skipping JIT backends for --compact-pilot (native C lookup)\n";
+    if (options.prefetch_batch) {
+      addNativeEntry("prefetch", "batch", true, false);
+    } else if (options.index_batch) {
+      addNativeEntry("batch", "batch", false, true);
+    } else {
+      addNativeEntry("scalar", "x1", false, false);
     }
   } else {
-    if (isaAllowed(PerfectHashJitMaxIsaAvx)) {
-      addEntry("avx",
-               "llvm",
-               "x4",
-               BenchmarkOptions::JitBackend::Llvm,
-               PerfectHashJitMaxIsaAvx,
-               true,
-               false,
-               false,
-               true,
-               false);
+    if (options.prefetch_batch) {
+      addNativeEntry("prefetch", "batch", true, false);
+      if (!options.index_batch) {
+        std::cout << "Skipping JIT backends for --prefetch-batch without "
+                     "--index-batch (native C lookup)\n";
+      }
     }
 
-    if (isaAllowed(PerfectHashJitMaxIsaAvx2)) {
-      addEntry("avx2",
-               "llvm",
-               "x8",
-               BenchmarkOptions::JitBackend::Llvm,
-               PerfectHashJitMaxIsaAvx2,
-               false,
-               true,
-               false,
-               false,
-               true);
-    }
+    if (!options.prefetch_batch || options.index_batch) {
+      const PERFECT_HASH_JIT_MAX_ISA_ID defaultScalarIsa =
+          arm64Compare ? PerfectHashJitMaxIsaNeon : PerfectHashJitMaxIsaAvx;
+      const bool incompatibleCap =
+          options.jit_max_isa != PerfectHashJitMaxIsaAuto &&
+          !isaInFamily(options.jit_max_isa);
+      if (incompatibleCap) {
+        std::cerr << "--compare-isa: --jit-max-isa="
+                  << JitMaxIsaToString(options.jit_max_isa)
+                  << " is incompatible with this architecture; using "
+                  << JitMaxIsaToString(defaultScalarIsa)
+                  << " scalar baseline only.\n";
+      }
+      PERFECT_HASH_JIT_MAX_ISA_ID scalarIsa =
+          options.jit_max_isa == PerfectHashJitMaxIsaAuto ? defaultScalarIsa
+                                                          : options.jit_max_isa;
+      if (!isaInFamily(scalarIsa)) {
+        scalarIsa = defaultScalarIsa;
+      }
 
-    if (isaAllowed(PerfectHashJitMaxIsaAvx512)) {
-      addEntry("avx512",
-               "llvm",
-               "x16",
-               BenchmarkOptions::JitBackend::Llvm,
-               PerfectHashJitMaxIsaAvx512,
-               false,
-               false,
-               true,
-               false,
-               false);
-    }
-  }
+#ifdef PH_HAS_LLVM
+      const bool llvm_supported = !options.bipartite && !options.fast_range;
+#else
+      const bool llvm_supported = false;
+#endif
+      if (llvm_supported) {
+        addEntry("scalar",
+                 "llvm",
+                 "x1",
+                 BenchmarkOptions::JitBackend::Llvm,
+                 scalarIsa,
+                 false,
+                 false,
+                 false,
+                 false,
+                 false);
+
+        if (arm64Compare) {
+          if (isaAllowed(PerfectHashJitMaxIsaNeon)) {
+            addEntry("neon",
+                     "llvm",
+                     "x4",
+                     BenchmarkOptions::JitBackend::Llvm,
+                     PerfectHashJitMaxIsaNeon,
+                     true,
+                     false,
+                     false,
+                     true,
+                     false);
+            addEntry("neon",
+                     "llvm",
+                     "x8",
+                     BenchmarkOptions::JitBackend::Llvm,
+                     PerfectHashJitMaxIsaNeon,
+                     false,
+                     true,
+                     false,
+                     false,
+                     true);
+            addEntry("neon", "llvm", "x16", BenchmarkOptions::JitBackend::Llvm,
+                     PerfectHashJitMaxIsaNeon, false, false, true, false, false);
+          }
+
+          if (isaAllowed(PerfectHashJitMaxIsaSve)) {
+            addEntry("sve",
+                     "llvm",
+                     "x8",
+                     BenchmarkOptions::JitBackend::Llvm,
+                     PerfectHashJitMaxIsaSve,
+                     false,
+                     true,
+                     false,
+                     false,
+                     true);
+          }
+
+          if (isaAllowed(PerfectHashJitMaxIsaSve2)) {
+            addEntry("sve2",
+                     "llvm",
+                     "x8",
+                     BenchmarkOptions::JitBackend::Llvm,
+                     PerfectHashJitMaxIsaSve2,
+                     false,
+                     true,
+                     false,
+                     false,
+                     true);
+          }
+        } else {
+          if (isaAllowed(PerfectHashJitMaxIsaAvx)) {
+            addEntry("avx",
+                     "llvm",
+                     "x4",
+                     BenchmarkOptions::JitBackend::Llvm,
+                     PerfectHashJitMaxIsaAvx,
+                     true,
+                     false,
+                     false,
+                     true,
+                     false);
+          }
+
+          if (isaAllowed(PerfectHashJitMaxIsaAvx2)) {
+            addEntry("avx2",
+                     "llvm",
+                     "x8",
+                     BenchmarkOptions::JitBackend::Llvm,
+                     PerfectHashJitMaxIsaAvx2,
+                     false,
+                     true,
+                     false,
+                     false,
+                     true);
+          }
+
+          if (isaAllowed(PerfectHashJitMaxIsaAvx512)) {
+            addEntry("avx512",
+                     "llvm",
+                     "x16",
+                     BenchmarkOptions::JitBackend::Llvm,
+                     PerfectHashJitMaxIsaAvx512,
+                     false,
+                     false,
+                     true,
+                     false,
+                     false);
+          }
+        }
+      } else {
+        std::cout
+            << "Skipping unsupported llvm backend for requested table mode\n";
+      }
 
 #if defined(PH_HAS_RAWDOG_JIT)
-  const bool rawdog_vector_supported =
-      IsGoodPerfectHashHashFunctionId(options.hash_function_id);
+      const bool rawdog_vector_supported =
+          IsGoodPerfectHashHashFunctionId(options.hash_function_id);
 
-  if (!arm64Compare || rawdog_vector_supported) {
-    addEntry("scalar", "rawdog", "x1", BenchmarkOptions::JitBackend::RawDog,
-             scalarIsa, false, false, false, false, false);
-  }
-
-  if (rawdog_vector_supported) {
-    if (arm64Compare) {
-      if (isaAllowed(PerfectHashJitMaxIsaNeon)) {
-        addEntry("batch",
-                 "rawdog",
-                 "x4",
-                 BenchmarkOptions::JitBackend::RawDog,
-                 PerfectHashJitMaxIsaNeon,
-                 true,
-                 false,
-                 false,
-                 false,
-                 false);
-        addEntry("batch",
-                 "rawdog",
-                 "x8",
-                 BenchmarkOptions::JitBackend::RawDog,
-                 PerfectHashJitMaxIsaNeon,
-                 false,
-                 true,
-                 false,
-                 false,
-                 false);
-        addEntry("batch", "rawdog", "x16", BenchmarkOptions::JitBackend::RawDog,
-                 PerfectHashJitMaxIsaNeon, false, false, true, false, false);
-      }
-    } else {
-      if (isaAllowed(PerfectHashJitMaxIsaAvx)) {
-        addEntry("avx",
-                 "rawdog",
-                 "x4",
-                 BenchmarkOptions::JitBackend::RawDog,
-                 PerfectHashJitMaxIsaAvx,
-                 true,
-                 false,
-                 false,
-                 true,
-                 false);
+      if (!arm64Compare || rawdog_vector_supported) {
+        addEntry("scalar", "rawdog", "x1", BenchmarkOptions::JitBackend::RawDog,
+                 scalarIsa, false, false, false, false, false);
       }
 
-      if (isaAllowed(PerfectHashJitMaxIsaAvx2)) {
-        addEntry("avx2",
-                 "rawdog",
-                 "x8",
-                 BenchmarkOptions::JitBackend::RawDog,
-                 PerfectHashJitMaxIsaAvx2,
-                 false,
-                 true,
-                 false,
-                 false,
-                 true);
-      }
+      if (rawdog_vector_supported) {
+        if (arm64Compare) {
+          if (isaAllowed(PerfectHashJitMaxIsaNeon)) {
+            addEntry("batch",
+                     "rawdog",
+                     "x4",
+                     BenchmarkOptions::JitBackend::RawDog,
+                     PerfectHashJitMaxIsaNeon,
+                     true,
+                     false,
+                     false,
+                     false,
+                     false);
+            addEntry("batch",
+                     "rawdog",
+                     "x8",
+                     BenchmarkOptions::JitBackend::RawDog,
+                     PerfectHashJitMaxIsaNeon,
+                     false,
+                     true,
+                     false,
+                     false,
+                     false);
+            addEntry("batch", "rawdog", "x16",
+                     BenchmarkOptions::JitBackend::RawDog,
+                     PerfectHashJitMaxIsaNeon, false, false, true, false, false);
+          }
+        } else {
+          if (isaAllowed(PerfectHashJitMaxIsaAvx)) {
+            addEntry("avx",
+                     "rawdog",
+                     "x4",
+                     BenchmarkOptions::JitBackend::RawDog,
+                     PerfectHashJitMaxIsaAvx,
+                     true,
+                     false,
+                     false,
+                     true,
+                     false);
+          }
 
-      if (isaAllowed(PerfectHashJitMaxIsaAvx512)) {
-        addEntry("avx512",
-                 "rawdog",
-                 "x16",
-                 BenchmarkOptions::JitBackend::RawDog,
-                 PerfectHashJitMaxIsaAvx512,
-                 false,
-                 false,
-                 true,
-                 false,
-                 false);
+          if (isaAllowed(PerfectHashJitMaxIsaAvx2)) {
+            addEntry("avx2",
+                     "rawdog",
+                     "x8",
+                     BenchmarkOptions::JitBackend::RawDog,
+                     PerfectHashJitMaxIsaAvx2,
+                     false,
+                     true,
+                     false,
+                     false,
+                     true);
+          }
+
+          if (isaAllowed(PerfectHashJitMaxIsaAvx512)) {
+            addEntry("avx512",
+                     "rawdog",
+                     "x16",
+                     BenchmarkOptions::JitBackend::RawDog,
+                     PerfectHashJitMaxIsaAvx512,
+                     false,
+                     false,
+                     true,
+                     false,
+                     false);
+          }
+        }
       }
+#endif
     }
   }
-#endif
 
   for (auto it = entries.begin(); it != entries.end();) {
     auto &entry = *it;
@@ -1906,6 +2431,11 @@ int RunCompare(const BenchmarkOptions &base) {
       entry.label = "neon";
     }
     ++it;
+  }
+
+  if (entries.empty()) {
+    std::cerr << "No supported comparison entries available.\n";
+    return 1;
   }
 
   const BenchmarkResult &baseline = entries.front().result;
@@ -2006,10 +2536,13 @@ int RunCompare(const BenchmarkOptions &base) {
       }
     }
 
+    const char *isaStr = entry.isa_label
+                             ? entry.isa_label
+                             : JitMaxIsaToString(entry.options.jit_max_isa);
     std::cout << std::left << std::setw(10)
               << (entry.backend_label ? entry.backend_label : "unknown")
               << std::setw(10) << entry.label
-              << std::setw(8) << JitMaxIsaToString(entry.options.jit_max_isa)
+              << std::setw(8) << isaStr
               << std::setw(8) << entry.index_label
               << std::right << std::setw(12) << std::setprecision(2)
               << res.lookup_ph_ms
@@ -2058,7 +2591,9 @@ int RunBackendCompare(const BenchmarkOptions &base) {
   return 1;
 #endif
 
-  if (!options.jit) {
+  const bool nativeOnlyBackendCompare =
+      options.compact_pilot || (options.prefetch_batch && !options.index_batch);
+  if (!nativeOnlyBackendCompare && !options.jit) {
     std::cerr << "--compare-backends requires JIT support.\n";
     return 1;
   }
@@ -2083,25 +2618,63 @@ int RunBackendCompare(const BenchmarkOptions &base) {
   };
 
   std::vector<BackendEntry> entries;
-  entries.reserve(2);
+  entries.reserve(3);
 
-  BackendEntry llvm;
-  llvm.label = "llvm";
-  llvm.options = templateOptions;
-  llvm.options.jit_backend = BenchmarkOptions::JitBackend::Llvm;
-  entries.push_back(llvm);
+  if (options.compact_pilot) {
+    std::cout << "Skipping JIT backends for --compact-pilot (native C lookup)\n";
+    BackendEntry nativeEntry;
+    nativeEntry.label = "native";
+    nativeEntry.options = templateOptions;
+    nativeEntry.options.jit = false;
+    entries.push_back(nativeEntry);
+  } else {
+    if (options.prefetch_batch) {
+      BackendEntry nativePrefetch;
+      nativePrefetch.label = "native";
+      nativePrefetch.options = templateOptions;
+      nativePrefetch.options.jit = false;
+      nativePrefetch.options.prefetch_batch = true;
+      nativePrefetch.options.index_batch = false;
+      entries.push_back(nativePrefetch);
+      if (!options.index_batch) {
+        std::cout << "Skipping JIT backends for --prefetch-batch without "
+                     "--index-batch (native C lookup)\n";
+      }
+    }
 
-  BackendEntry rawdog;
-  rawdog.label = "rawdog";
-  rawdog.options = templateOptions;
-  rawdog.options.jit_backend = BenchmarkOptions::JitBackend::RawDog;
-  entries.push_back(rawdog);
+    if (!options.prefetch_batch || options.index_batch) {
+      const bool llvm_supported = !options.bipartite && !options.fast_range;
+      if (llvm_supported) {
+        BackendEntry llvm;
+        llvm.label = "llvm";
+        llvm.options = templateOptions;
+        llvm.options.prefetch_batch = false;
+        llvm.options.jit_backend = BenchmarkOptions::JitBackend::Llvm;
+        entries.push_back(llvm);
+      } else {
+        std::cout
+            << "Skipping unsupported llvm backend for requested table mode\n";
+      }
+
+      BackendEntry rawdog;
+      rawdog.label = "rawdog";
+      rawdog.options = templateOptions;
+      rawdog.options.prefetch_batch = false;
+      rawdog.options.jit_backend = BenchmarkOptions::JitBackend::RawDog;
+      entries.push_back(rawdog);
+    }
+  }
 
   for (auto &entry : entries) {
     int runResult = RunBenchmark(entry.options, &entry.result, false);
     if (runResult != 0) {
       return runResult;
     }
+  }
+
+  if (entries.empty()) {
+    std::cerr << "No supported comparison entries available.\n";
+    return 1;
   }
 
   const BenchmarkResult &baseline = entries.front().result;
@@ -2184,7 +2757,9 @@ int RunBackendCompareProcess(const BenchmarkOptions &base, const char *argv0) {
   return 1;
 #endif
 
-  if (!options.jit) {
+  const bool nativeOnlyProcessCompare =
+      options.compact_pilot || (options.prefetch_batch && !options.index_batch);
+  if (!nativeOnlyProcessCompare && !options.jit) {
     std::cerr << "--compare-backends-process requires JIT support.\n";
     return 1;
   }
@@ -2212,23 +2787,56 @@ int RunBackendCompareProcess(const BenchmarkOptions &base, const char *argv0) {
   templateOptions.process_child = false;
 
   std::string exe = GetExecutablePath(argv0);
-  std::vector<std::string> baseArgs = BuildChildArgs(templateOptions, exe);
 
   struct BackendEntry {
     const char *label = nullptr;
-    BenchmarkOptions::JitBackend backend = BenchmarkOptions::JitBackend::Auto;
+    BenchmarkOptions options;
     double avg_ms = 0.0;
   };
 
   std::vector<BackendEntry> entries;
-  entries.reserve(2);
-  entries.push_back({"llvm", BenchmarkOptions::JitBackend::Llvm, 0.0});
-  entries.push_back({"rawdog", BenchmarkOptions::JitBackend::RawDog, 0.0});
+  entries.reserve(3);
+  if (options.compact_pilot) {
+    std::cout << "Skipping JIT backends for --compact-pilot (native C lookup)\n";
+    BenchmarkOptions nativeOpts = templateOptions;
+    nativeOpts.jit = false;
+    entries.push_back({"native", nativeOpts, 0.0});
+  } else {
+    if (options.prefetch_batch) {
+      BenchmarkOptions nativePrefetch = templateOptions;
+      nativePrefetch.jit = false;
+      nativePrefetch.prefetch_batch = true;
+      nativePrefetch.index_batch = false;
+      entries.push_back({"native", nativePrefetch, 0.0});
+      if (!options.index_batch) {
+        std::cout << "Skipping JIT backends for --prefetch-batch without "
+                     "--index-batch (native C lookup)\n";
+      }
+    }
+    if (!options.prefetch_batch || options.index_batch) {
+      const bool llvm_supported = !options.bipartite && !options.fast_range;
+      if (llvm_supported) {
+        BenchmarkOptions llvmOpts = templateOptions;
+        llvmOpts.prefetch_batch = false;
+        llvmOpts.jit_backend = BenchmarkOptions::JitBackend::Llvm;
+        entries.push_back({"llvm", llvmOpts, 0.0});
+      } else {
+        std::cout
+            << "Skipping unsupported llvm backend for requested table mode\n";
+      }
+      BenchmarkOptions rawdogOpts = templateOptions;
+      rawdogOpts.prefetch_batch = false;
+      rawdogOpts.jit_backend = BenchmarkOptions::JitBackend::RawDog;
+      entries.push_back({"rawdog", rawdogOpts, 0.0});
+    }
+  }
 
   for (auto &entry : entries) {
-    std::vector<std::string> args = baseArgs;
-    args.emplace_back(std::string("--jit-backend=") +
-                      JitBackendToString(entry.backend));
+    std::vector<std::string> args = BuildChildArgs(entry.options, exe);
+    if (entry.options.jit) {
+      args.emplace_back(std::string("--jit-backend=") +
+                        JitBackendToString(entry.options.jit_backend));
+    }
 
     double total_ms = 0.0;
     for (size_t i = 0; i < options.process_iterations; ++i) {
@@ -2244,7 +2852,8 @@ int RunBackendCompareProcess(const BenchmarkOptions &base, const char *argv0) {
 
   size_t key_count = options.key_count;
   if (options.use_keys_file) {
-    std::ifstream file(options.keys_file, std::ios::binary | std::ios::ate);
+    std::ifstream file(ResolveKeysFilePath(options.keys_file),
+                       std::ios::binary | std::ios::ate);
     if (file) {
       std::streamsize size = file.tellg();
       if (size > 0 &&
@@ -2252,6 +2861,11 @@ int RunBackendCompareProcess(const BenchmarkOptions &base, const char *argv0) {
         key_count = static_cast<size_t>(size / sizeof(ULONG));
       }
     }
+  }
+
+  if (entries.empty()) {
+    std::cerr << "No supported backend entries available.\n";
+    return 1;
   }
 
   const BackendEntry &baseline = entries.front();
