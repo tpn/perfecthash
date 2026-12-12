@@ -2451,7 +2451,9 @@ TEST(PerfectHashOnlineJitTests,
         std::string::npos);
     EXPECT_EQ(full_src.find("slot_pair_from_key"), std::string::npos);
     EXPECT_EQ(full_src.find("slot_pair_type"), std::string::npos);
+    EXPECT_EQ(full_src.find("hash_mask"), std::string::npos);
     EXPECT_EQ(full_src.find("index_mask"), std::string::npos);
+    EXPECT_EQ(full_src.find("downsize_bitmap"), std::string::npos);
     EXPECT_EQ(full_src.find("__SIZEOF_INT128__"), std::string::npos);
 
     const uint64_t global_seed32 = parse_u64_const(
@@ -2539,6 +2541,12 @@ TEST(PerfectHashOnlineJitTests,
     ASSERT_FALSE(omit_both.empty());
     EXPECT_NE(omit_both.find("using original_key_type = uint64_t;"),
               std::string::npos);
+    EXPECT_EQ(omit_both.find("slot_pair_from_key"), std::string::npos);
+    EXPECT_EQ(omit_both.find("slot_pair_type"), std::string::npos);
+    EXPECT_EQ(omit_both.find("hash_mask"), std::string::npos);
+    EXPECT_EQ(omit_both.find("index_mask"), std::string::npos);
+    EXPECT_EQ(omit_both.find("downsize_bitmap"), std::string::npos);
+    EXPECT_EQ(omit_both.find("__SIZEOF_INT128__"), std::string::npos);
 
     const size_t cuda_guard_pos =
         omit_both.rfind("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)");

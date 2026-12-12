@@ -104,8 +104,11 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE          (1u << 5)
 #define PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT      (1u << 6)
 
+//
 // Require the requested batch width. A failed compile keeps the table's
 // previous index implementation available to subsequent lookups.
+//
+
 #define PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH (1u << 0)
 #define PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH      (1u << 1)
 #define PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS    (1u << 0)
@@ -214,19 +217,23 @@ PhOnlineJitCompileTableEx(
     uint32_t *EffectiveVectorWidth
     );
 
+//
 // Emits a standalone CUDA C++17 / NVRTC translation unit defining a generated
 // namespace (`perfecthash::generated::online_jit_table`) for both CHM01 tables
 // and compact `PilotMphf` tables (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`,
 // supporting 32-bit and full-width 64-bit keys), with:
 //   - Self-contained NVRTC integer/size type aliases under `__CUDACC_RTC__`
-//     (no virtual headers required) and strict ISO C++17 compatibility when
+//     (preserving any `<stddef.h>` / `<stdint.h>` headers supplied by the
+//     caller, with an opt-out `PERFECTHASH_CUDA_NO_NVRTC_STDINT_ALIASES`) and
+//     strict ISO C++17 compatibility when
 //     `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS` is set.
 //   - Constants `table_data_bytes` and `required_smem_bytes` (8-byte rounded).
 //   - Overridable `PERFECTHASH_CUDA_TABLE_STORAGE` for embedded tables
 //     (defaults to `static __device__ constexpr` under CUDA and
 //     `inline constexpr` under host C++; overriding it, e.g. to
-//     `static __constant__`, automatically switches embedded-table loads from
-//     `__ldg` to generic address-space indexing).
+//     `static __constant__`, sets `PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL`
+//     to `0` unless explicitly defined by the caller, switching embedded-table
+//     loads from `__ldg` to generic address-space indexing).
 //   - Generic address-space `index_from_key(key, table)` (safe for host,
 //     global, shared, or constant pointers) and read-only global-memory
 //     `load_global_table_value` / `index_from_key_global` (`__ldg`).
@@ -248,6 +255,8 @@ PhOnlineJitCompileTableEx(
 //     `CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES` when exceeding the
 //     device default per-block limit); under-allocated launches safely write
 //     `0xFFFFFFFFu` instead of performing out-of-bounds shared-memory writes.
+//
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetCudaSource(
@@ -271,12 +280,16 @@ PhOnlineJitFreeCudaSource(
     char *SourceText
     );
 
+//
 // Exports the runtime table payload expected by `PhOnlineJitGetCudaSourceEx`.
 // For CHM01 tables, returns the `uint16_t` or `uint32_t` Assigned array.
 // For `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` tables, returns a packed byte
 // buffer (`TableDataElementSize = 1`) containing little-endian
 // `uint32_t Remap[RemapCount]` at byte offset 0 followed immediately by
-// `uint8_t Pilots[TotalBuckets]` (`TableDataSize = RemapCount * 4 + TotalBuckets`).
+// `uint8_t Pilots[TotalBuckets]`
+// (`TableDataSize = RemapCount * 4 + TotalBuckets`).
+//
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetCudaTableData(
@@ -310,12 +323,15 @@ typedef struct PH_ONLINE_JIT_TABLE_METRICS {
     uint64_t TotalNumberOfAttemptsWithSmallerTableSizes;
 } PH_ONLINE_JIT_TABLE_METRICS;
 
+//
 // Note: For `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` tables,
 // `PhOnlineJitGetTableInfo` sets `AssignedElementSizeInBytes = 1` and
 // `NumberOfTableElements = RemapCount * 4 + TotalBuckets` (the packed byte
 // count matching `PhOnlineJitGetCudaTableData`), whereas
 // `PhOnlineJitGetTableMetrics` reports `NumberOfTableElements = TotalBuckets`
 // alongside `TableDataSizeInBytes = RemapCount * 4 + TotalBuckets`.
+//
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetTableInfo(
