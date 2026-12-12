@@ -2371,13 +2371,16 @@ TEST(PerfectHashOnlineJitTests,
            (static_cast<uint32_t>(packed[base + 3u]) << 24u);
   };
 
-  // 1. 32-bit PilotMphf (including literal key 0 and UINT32_MAX).
-  {
+  // 1. 32-bit PilotMphf across both N < 64 (N = 17) and N = 1024 (including
+  // literal key 0 and UINT32_MAX), verifying packed table layout, TableInfo vs
+  // TableMetrics consistency, absence of CHM01 two-slot symbols, and 100%
+  // lookup parity against PhOnlineJitIndex32Batch.
+  for (size_t target_n : {size_t{17}, size_t{1024}}) {
     std::vector<uint32_t> keys32;
-    keys32.reserve(1024);
+    keys32.reserve(target_n);
     keys32.push_back(0u);
     keys32.push_back(0xFFFFFFFFu);
-    for (uint32_t i = 1; keys32.size() < 1024; ++i) {
+    for (uint32_t i = 1; keys32.size() < target_n; ++i) {
       const uint32_t k = (i * 2654435761u) ^ 0x5A5AA5A5u;
       if (k != 0u && k != 0xFFFFFFFFu) {
         keys32.push_back(k);
@@ -2396,6 +2399,10 @@ TEST(PerfectHashOnlineJitTests,
     auto t32 =
         std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
             raw_t32, &PhOnlineJitReleaseTable);
+
+    PH_ONLINE_JIT_TABLE_INFO info32 = {};
+    ASSERT_GE(PhOnlineJitGetTableInfo(t32.get(), &info32), 0);
+    EXPECT_EQ(info32.AssignedElementSizeInBytes, 1u);
 
     PH_ONLINE_JIT_TABLE_METRICS metrics32 = {};
     metrics32.SizeOfStruct = sizeof(metrics32);
@@ -2416,6 +2423,17 @@ TEST(PerfectHashOnlineJitTests,
     EXPECT_EQ(elem_size, 1u);
     EXPECT_EQ(data_bytes, elem_count);
     EXPECT_EQ(data_bytes, static_cast<size_t>(metrics32.TableDataSizeInBytes));
+    EXPECT_EQ(info32.NumberOfTableElements * info32.AssignedElementSizeInBytes,
+              metrics32.TableDataSizeInBytes);
+
+    // Also exercise optional nullptr output pointers on PhOnlineJitGetCudaTableData.
+    void *raw_data_opt = nullptr;
+    size_t opt_count = 0;
+    ASSERT_GE(PhOnlineJitGetCudaTableData(
+                  t32.get(), &raw_data_opt, nullptr, nullptr, &opt_count),
+              0);
+    PhOnlineJitFreeCudaTableData(raw_data_opt);
+    EXPECT_EQ(opt_count, data_bytes);
 
     const std::string full_src = fetch_cuda_source(t32.get(), 0u);
     ASSERT_FALSE(full_src.empty());
@@ -2428,6 +2446,42 @@ TEST(PerfectHashOnlineJitTests,
     EXPECT_NE(full_src.find("__umul64hi(a, coeff)"), std::string::npos);
     EXPECT_NE(full_src.find("PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME"),
               std::string::npos);
+    EXPECT_NE(
+        full_src.find("dynamic_smem_size_bytes() < required_smem_bytes"),
+        std::string::npos);
+    EXPECT_EQ(full_src.find("slot_pair_from_key"), std::string::npos);
+    EXPECT_EQ(full_src.find("slot_pair_type"), std::string::npos);
+    EXPECT_EQ(full_src.find("index_mask"), std::string::npos);
+    EXPECT_EQ(full_src.find("__SIZEOF_INT128__"), std::string::npos);
+
+    const uint64_t global_seed32 = parse_u64_const(
+        full_src, "inline constexpr uint64_t global_seed = ", true);
+    const uint32_t num_parts32 = static_cast<uint32_t>(parse_u64_const(
+        full_src, "inline constexpr uint32_t num_parts = ", false));
+    const uint32_t buckets_per_part32 = static_cast<uint32_t>(parse_u64_const(
+        full_src, "inline constexpr uint32_t buckets_per_part = ", false));
+    const uint32_t slots_per_part32 = static_cast<uint32_t>(parse_u64_const(
+        full_src, "inline constexpr uint32_t slots_per_part = ", false));
+    const size_t remap_count32 = static_cast<size_t>(parse_u64_const(
+        full_src, "inline constexpr size_t remap_count = ", false));
+
+    std::vector<uint32_t> expected32(keys32.size(), 0xFFFFFFFFu);
+    ASSERT_GE(PhOnlineJitIndex32Batch(
+                  t32.get(), keys32.data(), keys32.size(), expected32.data()),
+              0);
+    const auto *packed32 = static_cast<const uint8_t *>(raw_data);
+    for (size_t i = 0; i < keys32.size(); ++i) {
+      const uint32_t got =
+          host_eval_packed_pilot(static_cast<uint64_t>(keys32[i]),
+                                 keys32.size(),
+                                 global_seed32,
+                                 num_parts32,
+                                 buckets_per_part32,
+                                 slots_per_part32,
+                                 remap_count32 * 4u,
+                                 packed32);
+      ASSERT_EQ(got, expected32[i]) << "n=" << target_n << " i=" << i;
+    }
   }
 
   // 2. Multi-part full-width non-downsized 64-bit PilotMphf (262,144 keys ->

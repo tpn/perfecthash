@@ -793,19 +793,24 @@ SaveCudaSourceFileChm01(
                "        static_cast<std::size_t>(blockIdx.x);\n");
     OUTPUT_RAW("    const std::size_t tile_items = "
                "block_threads * kItemsPerThread;\n");
-    OUTPUT_RAW("    const std::size_t grid_stride = "
-               "grid_blocks * tile_items;\n");
-    OUTPUT_RAW("    std::size_t tile_base = flat_bid * tile_items;\n");
-    OUTPUT_RAW("    while (tile_base < count) {\n");
+    OUTPUT_RAW("    const std::size_t full_tiles = count / tile_items;\n");
+    OUTPUT_RAW("    const std::size_t total_tiles =\n"
+               "        full_tiles + ((count % tile_items) != 0u ? 1u : 0u);\n");
+    OUTPUT_RAW("    std::size_t tile_idx = flat_bid;\n");
+    OUTPUT_RAW("    while (tile_idx < total_tiles) {\n");
+    OUTPUT_RAW("        const std::size_t tile_base = tile_idx * tile_items;\n");
     OUTPUT_RAW("        if constexpr (!kSupported) {\n");
+    OUTPUT_RAW("            const std::size_t tile_rem =\n"
+               "                (tile_idx < full_tiles) ? tile_items : (count - tile_base);\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
                "                 item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("                const std::size_t idx =\n"
-               "                    tile_base + item * block_threads + "
-               "flat_tid;\n");
-    OUTPUT_RAW("                if (idx < count) { out[idx] = 0u; }\n");
+    OUTPUT_RAW("                const std::size_t item_offset =\n"
+               "                    item * block_threads + flat_tid;\n");
+    OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+    OUTPUT_RAW("                    out[tile_base + item_offset] = 0u;\n");
+    OUTPUT_RAW("                }\n");
     OUTPUT_RAW("            }\n");
-    OUTPUT_RAW("        } else if (count - tile_base >= tile_items) {\n");
+    OUTPUT_RAW("        } else if (tile_idx < full_tiles) {\n");
     OUTPUT_RAW("            original_key_type local_keys[kItemsPerThread];\n");
     OUTPUT_RAW("            slot_pair_type local_slots[kItemsPerThread];\n");
     OUTPUT_RAW("            std::uint32_t low_vals[kItemsPerThread];\n");
@@ -843,21 +848,22 @@ SaveCudaSourceFileChm01(
                "index_mask);\n");
     OUTPUT_RAW("            }\n");
     OUTPUT_RAW("        } else {\n");
+    OUTPUT_RAW("            const std::size_t tile_rem = count - tile_base;\n");
     OUTPUT_RAW("            #pragma unroll\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
                "                 item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("                const std::size_t idx =\n"
-               "                    tile_base + item * block_threads + "
-               "flat_tid;\n");
-    OUTPUT_RAW("                if (idx < count) {\n");
+    OUTPUT_RAW("                const std::size_t item_offset =\n"
+               "                    item * block_threads + flat_tid;\n");
+    OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+    OUTPUT_RAW("                    const std::size_t idx = tile_base + item_offset;\n");
     OUTPUT_RAW("                    out[idx] =\n"
                "                        index_from_key_global("
                "key_table[idx], table);\n");
     OUTPUT_RAW("                }\n");
     OUTPUT_RAW("            }\n");
     OUTPUT_RAW("        }\n");
-    OUTPUT_RAW("        if (count - tile_base <= grid_stride) { break; }\n");
-    OUTPUT_RAW("        tile_base += grid_stride;\n");
+    OUTPUT_RAW("        if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+    OUTPUT_RAW("        tile_idx += grid_blocks;\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("}\n\n");
 
@@ -890,37 +896,46 @@ SaveCudaSourceFileChm01(
                "        static_cast<std::size_t>(blockIdx.x);\n");
     OUTPUT_RAW("    const std::size_t tile_items = "
                "block_threads * kItemsPerThread;\n");
-    OUTPUT_RAW("    const std::size_t grid_stride = "
-               "grid_blocks * tile_items;\n");
-    OUTPUT_RAW("    std::size_t tile_base = flat_bid * tile_items;\n");
-    OUTPUT_RAW("    if (tile_base >= count) {\n");
+    OUTPUT_RAW("    const std::size_t full_tiles = count / tile_items;\n");
+    OUTPUT_RAW("    const std::size_t total_tiles =\n"
+               "        full_tiles + ((count % tile_items) != 0u ? 1u : 0u);\n");
+    OUTPUT_RAW("    std::size_t tile_idx = flat_bid;\n");
+    OUTPUT_RAW("    if (tile_idx >= total_tiles) {\n");
     OUTPUT_RAW("        return;\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("    if constexpr (!kSupported) {\n");
-    OUTPUT_RAW("        while (tile_base < count) {\n");
+    OUTPUT_RAW("        while (tile_idx < total_tiles) {\n");
+    OUTPUT_RAW("            const std::size_t tile_base = tile_idx * tile_items;\n");
+    OUTPUT_RAW("            const std::size_t tile_rem =\n"
+               "                (tile_idx < full_tiles) ? tile_items : (count - tile_base);\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
                "                 item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("                const std::size_t idx =\n"
-               "                    tile_base + item * block_threads + "
-               "flat_tid;\n");
-    OUTPUT_RAW("                if (idx < count) { out[idx] = 0u; }\n");
+    OUTPUT_RAW("                const std::size_t item_offset =\n"
+               "                    item * block_threads + flat_tid;\n");
+    OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+    OUTPUT_RAW("                    out[tile_base + item_offset] = 0u;\n");
+    OUTPUT_RAW("                }\n");
     OUTPUT_RAW("            }\n");
-    OUTPUT_RAW("            if (count - tile_base <= grid_stride) { break; }\n");
-    OUTPUT_RAW("            tile_base += grid_stride;\n");
+    OUTPUT_RAW("            if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+    OUTPUT_RAW("            tile_idx += grid_blocks;\n");
     OUTPUT_RAW("        }\n");
     OUTPUT_RAW("        return;\n");
     OUTPUT_RAW("    }\n");
-    OUTPUT_RAW("    if (dynamic_smem_size_bytes() < table_data_bytes) {\n");
-    OUTPUT_RAW("        while (tile_base < count) {\n");
+    OUTPUT_RAW("    if (dynamic_smem_size_bytes() < required_smem_bytes) {\n");
+    OUTPUT_RAW("        while (tile_idx < total_tiles) {\n");
+    OUTPUT_RAW("            const std::size_t tile_base = tile_idx * tile_items;\n");
+    OUTPUT_RAW("            const std::size_t tile_rem =\n"
+               "                (tile_idx < full_tiles) ? tile_items : (count - tile_base);\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
                "                 item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("                const std::size_t idx =\n"
-               "                    tile_base + item * block_threads + "
-               "flat_tid;\n");
-    OUTPUT_RAW("                if (idx < count) { out[idx] = 0xFFFFFFFFu; }\n");
+    OUTPUT_RAW("                const std::size_t item_offset =\n"
+               "                    item * block_threads + flat_tid;\n");
+    OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+    OUTPUT_RAW("                    out[tile_base + item_offset] = 0xFFFFFFFFu;\n");
+    OUTPUT_RAW("                }\n");
     OUTPUT_RAW("            }\n");
-    OUTPUT_RAW("            if (count - tile_base <= grid_stride) { break; }\n");
-    OUTPUT_RAW("            tile_base += grid_stride;\n");
+    OUTPUT_RAW("            if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+    OUTPUT_RAW("            tile_idx += grid_blocks;\n");
     OUTPUT_RAW("        }\n");
     OUTPUT_RAW("        return;\n");
     OUTPUT_RAW("    }\n");
@@ -931,16 +946,20 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
     OUTPUT_RAW("        load_table_to_smem(smem_table, table);\n");
     OUTPUT_RAW("    }\n");
-    OUTPUT_RAW("    while (tile_base < count) {\n");
+    OUTPUT_RAW("    while (tile_idx < total_tiles) {\n");
+    OUTPUT_RAW("        const std::size_t tile_base = tile_idx * tile_items;\n");
     OUTPUT_RAW("        if constexpr (!kSupported) {\n");
+    OUTPUT_RAW("            const std::size_t tile_rem =\n"
+               "                (tile_idx < full_tiles) ? tile_items : (count - tile_base);\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
                "                 item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("                const std::size_t idx =\n"
-               "                    tile_base + item * block_threads + "
-               "flat_tid;\n");
-    OUTPUT_RAW("                if (idx < count) { out[idx] = 0u; }\n");
+    OUTPUT_RAW("                const std::size_t item_offset =\n"
+               "                    item * block_threads + flat_tid;\n");
+    OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+    OUTPUT_RAW("                    out[tile_base + item_offset] = 0u;\n");
+    OUTPUT_RAW("                }\n");
     OUTPUT_RAW("            }\n");
-    OUTPUT_RAW("        } else if (count - tile_base >= tile_items) {\n");
+    OUTPUT_RAW("        } else if (tile_idx < full_tiles) {\n");
     OUTPUT_RAW("            original_key_type local_keys[kItemsPerThread];\n");
     OUTPUT_RAW("            #pragma unroll\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
@@ -958,21 +977,22 @@ SaveCudaSourceFileChm01(
                "local_keys[item], smem_table);\n");
     OUTPUT_RAW("            }\n");
     OUTPUT_RAW("        } else {\n");
+    OUTPUT_RAW("            const std::size_t tile_rem = count - tile_base;\n");
     OUTPUT_RAW("            #pragma unroll\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
                "                 item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("                const std::size_t idx =\n"
-               "                    tile_base + item * block_threads + "
-               "flat_tid;\n");
-    OUTPUT_RAW("                if (idx < count) {\n");
+    OUTPUT_RAW("                const std::size_t item_offset =\n"
+               "                    item * block_threads + flat_tid;\n");
+    OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+    OUTPUT_RAW("                    const std::size_t idx = tile_base + item_offset;\n");
     OUTPUT_RAW("                    out[idx] =\n"
                "                        index_from_key_smem("
                "key_table[idx], smem_table);\n");
     OUTPUT_RAW("                }\n");
     OUTPUT_RAW("            }\n");
     OUTPUT_RAW("        }\n");
-    OUTPUT_RAW("        if (count - tile_base <= grid_stride) { break; }\n");
-    OUTPUT_RAW("        tile_base += grid_stride;\n");
+    OUTPUT_RAW("        if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+    OUTPUT_RAW("        tile_idx += grid_blocks;\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("}\n\n");
 
@@ -1004,23 +1024,28 @@ SaveCudaSourceFileChm01(
                "        static_cast<std::size_t>(blockIdx.x);\n");
     OUTPUT_RAW("    const std::size_t tile_items = "
                "block_threads * kItemsPerThread;\n");
-    OUTPUT_RAW("    const std::size_t grid_stride = "
-               "grid_blocks * tile_items;\n");
-    OUTPUT_RAW("    std::size_t tile_base = flat_bid * tile_items;\n");
-    OUTPUT_RAW("    while (tile_base < count) {\n");
+    OUTPUT_RAW("    const std::size_t full_tiles = count / tile_items;\n");
+    OUTPUT_RAW("    const std::size_t total_tiles =\n"
+               "        full_tiles + ((count % tile_items) != 0u ? 1u : 0u);\n");
+    OUTPUT_RAW("    std::size_t tile_idx = flat_bid;\n");
+    OUTPUT_RAW("    while (tile_idx < total_tiles) {\n");
+    OUTPUT_RAW("        const std::size_t tile_base = tile_idx * tile_items;\n");
+    OUTPUT_RAW("        const std::size_t tile_rem =\n"
+               "            (tile_idx < full_tiles) ? tile_items : (count - tile_base);\n");
     OUTPUT_RAW("        #pragma unroll\n");
     OUTPUT_RAW("        for (std::size_t item = 0u;\n"
                "             item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("            const std::size_t idx =\n"
-               "                tile_base + item * block_threads + flat_tid;\n");
-    OUTPUT_RAW("            if (idx < count) {\n");
+    OUTPUT_RAW("            const std::size_t item_offset =\n"
+               "                item * block_threads + flat_tid;\n");
+    OUTPUT_RAW("            if (item_offset < tile_rem) {\n");
+    OUTPUT_RAW("                const std::size_t idx = tile_base + item_offset;\n");
     OUTPUT_RAW("                out[idx] =\n"
                "                    key_table[index_from_key_global("
                "query_keys[idx], table)];\n");
     OUTPUT_RAW("            }\n");
     OUTPUT_RAW("        }\n");
-    OUTPUT_RAW("        if (count - tile_base <= grid_stride) { break; }\n");
-    OUTPUT_RAW("        tile_base += grid_stride;\n");
+    OUTPUT_RAW("        if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+    OUTPUT_RAW("        tile_idx += grid_blocks;\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("}\n\n");
 

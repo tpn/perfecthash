@@ -585,8 +585,8 @@ PhEstimatePilotCudaSourceBytes(
     } else {
         ValuesPerLine = 12ULL;
         CharsPerValue = 8ULL;
-        if (TotalTableBytes > ((~0ULL - OverheadBytes - 1024ULL) /
-                               CharsPerValue)) {
+        if (TotalTableBytes > ((~0ULL - OverheadBytes - BaseSize - 1024ULL) /
+                               (CharsPerValue + 1ULL))) {
             return E_OUTOFMEMORY;
         }
         NumberOfLines = (TotalTableBytes + ValuesPerLine - 1ULL) /
@@ -649,9 +649,9 @@ PhEmitOnlinePilotCudaSource(
     ULONG RemapIndex;
     ULONG ByteShift;
     ULONG Count;
-    ULONG IndexMask;
+    ULONG RemapWord;
     BYTE ByteValue;
-    uint32_t RemapWord;
+    BOOLEAN OmitTableData;
     STRING DecimalString;
     CHAR DecimalBuffer[32];
 
@@ -675,9 +675,8 @@ PhEmitOnlinePilotCudaSource(
     if (TotalTableBytes == 0ULL) {
         return E_INVALIDARG;
     }
-    IndexMask = (Pilot->NumberOfKeys > 0ULL)
-                    ? (ULONG)(Pilot->NumberOfKeys - 1ULL)
-                    : 0u;
+    OmitTableData =
+        ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0);
 
     Output = Base;
     DecimalString.Buffer = DecimalBuffer;
@@ -704,12 +703,24 @@ PhEmitOnlinePilotCudaSource(
     OUTPUT_RAW("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)\n");
     OUTPUT_RAW("#define PERFECTHASH_CUDA_TABLE_STORAGE "
                "static __device__ constexpr\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL 1\n");
     OUTPUT_RAW("#else\n");
     OUTPUT_RAW("#define PERFECTHASH_CUDA_TABLE_STORAGE inline constexpr\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL 0\n");
     OUTPUT_RAW("#endif\n");
+    OUTPUT_RAW("#else\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL 0\n");
     OUTPUT_RAW("#endif\n\n");
+    OUTPUT_RAW("#if defined(__CUDACC_RTC__)\n");
+    OUTPUT_RAW("using size_t = decltype(sizeof(0));\n");
+    OUTPUT_RAW("using uint8_t = unsigned char;\n");
+    OUTPUT_RAW("using uint16_t = unsigned short;\n");
+    OUTPUT_RAW("using uint32_t = unsigned int;\n");
+    OUTPUT_RAW("using uint64_t = unsigned long long;\n\n");
+    OUTPUT_RAW("#else\n");
     OUTPUT_RAW("#include <stddef.h>\n");
     OUTPUT_RAW("#include <stdint.h>\n\n");
+    OUTPUT_RAW("#endif\n");
 
     OUTPUT_RAW("namespace perfecthash::generated::");
     OUTPUT_STRING(Name);
@@ -788,14 +799,6 @@ PhEmitOnlinePilotCudaSource(
     OUTPUT_RAW(";\n");
     OUTPUT_RAW("inline constexpr size_t remap_bytes = remap_count * 4u;\n\n");
 
-    OUTPUT_RAW("inline constexpr uint32_t hash_mask = ");
-    OUTPUT_HEX(Pilot->BucketsPerPart);
-    OUTPUT_RAW("u;\n");
-    OUTPUT_RAW("inline constexpr uint32_t index_mask = ");
-    OUTPUT_HEX(IndexMask);
-    OUTPUT_RAW("u;\n");
-    OUTPUT_RAW("inline constexpr uint64_t downsize_bitmap = 0ULL;\n\n");
-
     if (Pilot->KeySizeInBytes <= 4u) {
         OUTPUT_RAW("using key_type = uint32_t;\n");
         OUTPUT_RAW("using original_key_type = uint32_t;\n");
@@ -810,7 +813,7 @@ PhEmitOnlinePilotCudaSource(
     OUTPUT_RAW("inline constexpr size_t required_smem_bytes =\n"
                "    (table_data_bytes + 7u) & ~static_cast<size_t>(7u);\n\n");
 
-    if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
+    if (OmitTableData) {
         OUTPUT_RAW("inline constexpr bool has_embedded_table_data = false;\n\n");
         OUTPUT_RAW("// table_data is supplied by the consumer at runtime.\n\n");
     } else {
@@ -819,7 +822,7 @@ PhEmitOnlinePilotCudaSource(
                    "table_data[number_of_table_elements] = {\n");
         Count = 0;
         for (RemapIndex = 0; RemapIndex < Pilot->RemapCount; RemapIndex++) {
-            RemapWord = Pilot->Remap[RemapIndex];
+            RemapWord = (ULONG)Pilot->Remap[RemapIndex];
             for (ByteShift = 0; ByteShift < 32u; ByteShift += 8u) {
                 if (Count == 0u) {
                     PH_ONLINE_CUDA_INDENT();
@@ -902,12 +905,6 @@ PhEmitOnlinePilotCudaSource(
     OUTPUT_RAW("#if defined(__CUDA_ARCH__)\n");
     OUTPUT_RAW("    lo = a * coeff;\n");
     OUTPUT_RAW("    hi = __umul64hi(a, coeff);\n");
-    OUTPUT_RAW("#elif defined(__SIZEOF_INT128__)\n");
-    OUTPUT_RAW("    const unsigned __int128 prod =\n"
-               "        static_cast<unsigned __int128>(a) *\n"
-               "        static_cast<unsigned __int128>(coeff);\n");
-    OUTPUT_RAW("    lo = static_cast<uint64_t>(prod);\n");
-    OUTPUT_RAW("    hi = static_cast<uint64_t>(prod >> 64u);\n");
     OUTPUT_RAW("#else\n");
     OUTPUT_RAW("    const uint64_t a0 = static_cast<uint32_t>(a);\n");
     OUTPUT_RAW("    const uint64_t a1 = a >> 32u;\n");
@@ -970,21 +967,6 @@ PhEmitOnlinePilotCudaSource(
     OUTPUT_RAW("    return pilot_bucket_info_type{hx, global_bucket, part};\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("struct slot_pair_type {\n");
-    OUTPUT_RAW("    uint32_t first;\n");
-    OUTPUT_RAW("    uint32_t second;\n");
-    OUTPUT_RAW("};\n\n");
-
-    OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE slot_pair_type\n"
-               "slot_pair_from_key(original_key_type key) noexcept {\n");
-    OUTPUT_RAW("    const pilot_bucket_info_type info = "
-               "pilot_bucket_from_key(key);\n");
-    OUTPUT_RAW("    return slot_pair_type{\n"
-               "        static_cast<uint32_t>(remap_bytes + "
-               "info.global_bucket),\n"
-               "        info.part};\n");
-    OUTPUT_RAW("}\n\n");
-
     OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t\n"
                "load_global_table_value(const table_data_type* global_table,\n"
                "                        size_t index) noexcept {\n");
@@ -1009,13 +991,6 @@ PhEmitOnlinePilotCudaSource(
     OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t\n"
                "load_global_remap_value(const table_data_type* global_table,\n"
                "                        size_t remap_index) noexcept {\n");
-    OUTPUT_RAW("#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 350)\n");
-    OUTPUT_RAW("    if ((reinterpret_cast<size_t>(global_table) & 3u) == 0u) {\n");
-    OUTPUT_RAW("        const uint32_t* words =\n"
-               "            reinterpret_cast<const uint32_t*>(global_table);\n");
-    OUTPUT_RAW("        return __ldg(words + remap_index);\n");
-    OUTPUT_RAW("    }\n");
-    OUTPUT_RAW("#endif\n");
     OUTPUT_RAW("    const size_t base = remap_index * 4u;\n");
     OUTPUT_RAW("    return load_global_table_value(global_table, base) |\n"
                "           (load_global_table_value(global_table, base + 1u) "
@@ -1115,34 +1090,15 @@ PhEmitOnlinePilotCudaSource(
                "         static_cast<size_t>(threadIdx.y)) *\n"
                "            static_cast<size_t>(blockDim.x) +\n"
                "        static_cast<size_t>(threadIdx.x);\n");
-    OUTPUT_RAW("    if (((reinterpret_cast<size_t>(smem_table) | "
-               "reinterpret_cast<size_t>(global_table)) & 3u) == 0u) {\n");
-    OUTPUT_RAW("        uint32_t* smem_words =\n"
-               "            reinterpret_cast<uint32_t*>(smem_table);\n");
-    OUTPUT_RAW("        const uint32_t* global_words =\n"
-               "            reinterpret_cast<const uint32_t*>(global_table);\n");
-    OUTPUT_RAW("        const size_t word_count = "
-               "number_of_table_elements >> 2u;\n");
-    OUTPUT_RAW("        for (size_t w = flat_tid; w < word_count; "
-               "w += block_threads) {\n");
-    OUTPUT_RAW("#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 350)\n");
-    OUTPUT_RAW("            smem_words[w] = __ldg(global_words + w);\n");
-    OUTPUT_RAW("#else\n");
-    OUTPUT_RAW("            smem_words[w] = global_words[w];\n");
-    OUTPUT_RAW("#endif\n");
-    OUTPUT_RAW("        }\n");
-    OUTPUT_RAW("        for (size_t idx = (word_count << 2u) + flat_tid;\n"
-               "             idx < number_of_table_elements;\n"
-               "             idx += block_threads) {\n");
+    OUTPUT_RAW("    for (size_t idx = flat_tid;\n"
+               "         idx < number_of_table_elements;\n"
+               "         idx += block_threads) {\n");
+    OUTPUT_RAW("        if constexpr (!has_embedded_table_data ||\n"
+               "                      (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
     OUTPUT_RAW("            smem_table[idx] = static_cast<table_data_type>(\n"
                "                load_global_table_value(global_table, idx));\n");
-    OUTPUT_RAW("        }\n");
-    OUTPUT_RAW("    } else {\n");
-    OUTPUT_RAW("        for (size_t idx = flat_tid;\n"
-               "             idx < number_of_table_elements;\n"
-               "             idx += block_threads) {\n");
-    OUTPUT_RAW("            smem_table[idx] = static_cast<table_data_type>(\n"
-               "                load_global_table_value(global_table, idx));\n");
+    OUTPUT_RAW("        } else {\n");
+    OUTPUT_RAW("            smem_table[idx] = global_table[idx];\n");
     OUTPUT_RAW("        }\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("    __syncthreads();\n");
@@ -1155,7 +1111,7 @@ PhEmitOnlinePilotCudaSource(
     OUTPUT_RAW("}\n\n");
 
     if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS) == 0) {
-        if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
+        if (OmitTableData) {
             OUTPUT_RAW("__global__ void "
                        "PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME(\n"
                        "    const original_key_type* query_keys,\n"
@@ -1195,11 +1151,13 @@ PhEmitOnlinePilotCudaSource(
                    "        static_cast<size_t>(blockIdx.x);\n");
         OUTPUT_RAW("    const size_t tile_items = "
                    "block_threads * kItemsPerThread;\n");
-        OUTPUT_RAW("    const size_t grid_stride = "
-                   "grid_blocks * tile_items;\n");
-        OUTPUT_RAW("    size_t tile_base = flat_bid * tile_items;\n");
-        OUTPUT_RAW("    while (tile_base < count) {\n");
-        OUTPUT_RAW("        if (count - tile_base >= tile_items) {\n");
+        OUTPUT_RAW("    const size_t full_tiles = count / tile_items;\n");
+        OUTPUT_RAW("    const size_t total_tiles =\n"
+                   "        full_tiles + ((count % tile_items) != 0u ? 1u : 0u);\n");
+        OUTPUT_RAW("    size_t tile_idx = flat_bid;\n");
+        OUTPUT_RAW("    while (tile_idx < total_tiles) {\n");
+        OUTPUT_RAW("        const size_t tile_base = tile_idx * tile_items;\n");
+        OUTPUT_RAW("        if (tile_idx < full_tiles) {\n");
         OUTPUT_RAW("            original_key_type local_keys[kItemsPerThread];\n");
         OUTPUT_RAW("            pilot_bucket_info_type "
                    "local_info[kItemsPerThread];\n");
@@ -1220,45 +1178,70 @@ PhEmitOnlinePilotCudaSource(
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                local_pilots[item] = "
+        OUTPUT_RAW("                if constexpr (!has_embedded_table_data ||\n"
+                   "                              (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
+        OUTPUT_RAW("                    local_pilots[item] = "
                    "static_cast<unsigned char>(\n"
-                   "                    load_global_table_value(\n"
-                   "                        tbl,\n"
-                   "                        remap_bytes + "
+                   "                        load_global_table_value(\n"
+                   "                            tbl,\n"
+                   "                            remap_bytes + "
                    "local_info[item].global_bucket));\n");
+        OUTPUT_RAW("                } else {\n");
+        OUTPUT_RAW("                    local_pilots[item] =\n"
+                   "                        tbl[remap_bytes + "
+                   "local_info[item].global_bucket];\n");
+        OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                out[tile_base + item * block_threads + "
-                   "flat_tid] =\n");
-        OUTPUT_RAW("                    pilot_finalize_slot_global(\n"
-                   "                        local_info[item],\n"
-                   "                        local_pilots[item],\n"
-                   "                        tbl);\n");
+        OUTPUT_RAW("                if constexpr (!has_embedded_table_data ||\n"
+                   "                              (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
+        OUTPUT_RAW("                    out[tile_base + item * block_threads + "
+                   "flat_tid] =\n"
+                   "                        pilot_finalize_slot_global(\n"
+                   "                            local_info[item],\n"
+                   "                            local_pilots[item],\n"
+                   "                            tbl);\n");
+        OUTPUT_RAW("                } else {\n");
+        OUTPUT_RAW("                    out[tile_base + item * block_threads + "
+                   "flat_tid] =\n"
+                   "                        pilot_finalize_slot(\n"
+                   "                            local_info[item],\n"
+                   "                            local_pilots[item],\n"
+                   "                            tbl);\n");
+        OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        } else {\n");
+        OUTPUT_RAW("            const size_t tile_rem = count - tile_base;\n");
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                const size_t idx =\n"
-                   "                    tile_base + item * block_threads + "
-                   "flat_tid;\n");
-        OUTPUT_RAW("                if (idx < count) {\n");
-        OUTPUT_RAW("                    out[idx] =\n"
-                   "                        index_from_key_global("
+        OUTPUT_RAW("                const size_t item_offset =\n"
+                   "                    item * block_threads + flat_tid;\n");
+        OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+        OUTPUT_RAW("                    const size_t idx = tile_base + item_offset;\n");
+        OUTPUT_RAW("                    if constexpr (!has_embedded_table_data ||\n"
+                   "                                  (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
+        OUTPUT_RAW("                        out[idx] =\n"
+                   "                            index_from_key_global("
                    "query_keys[idx], tbl);\n");
+        OUTPUT_RAW("                    } else {\n");
+        OUTPUT_RAW("                        out[idx] =\n"
+                   "                            index_from_key("
+                   "query_keys[idx], tbl);\n");
+        OUTPUT_RAW("                    }\n");
         OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        }\n");
-        OUTPUT_RAW("        if (count - tile_base <= grid_stride) { break; }\n");
-        OUTPUT_RAW("        tile_base += grid_stride;\n");
+        OUTPUT_RAW("        if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+        OUTPUT_RAW("        tile_idx += grid_blocks;\n");
         OUTPUT_RAW("    }\n");
         OUTPUT_RAW("}\n\n");
 
         OUTPUT_RAW("// Launch with at least `required_smem_bytes` of dynamic "
                    "shared memory.\n");
-        if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
+        if (OmitTableData) {
             OUTPUT_RAW("__global__ void "
                        "PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME(\n"
                        "    const original_key_type* query_keys,\n"
@@ -1298,23 +1281,28 @@ PhEmitOnlinePilotCudaSource(
                    "        static_cast<size_t>(blockIdx.x);\n");
         OUTPUT_RAW("    const size_t tile_items = "
                    "block_threads * kItemsPerThread;\n");
-        OUTPUT_RAW("    const size_t grid_stride = "
-                   "grid_blocks * tile_items;\n");
-        OUTPUT_RAW("    size_t tile_base = flat_bid * tile_items;\n");
-        OUTPUT_RAW("    if (tile_base >= count) {\n");
+        OUTPUT_RAW("    const size_t full_tiles = count / tile_items;\n");
+        OUTPUT_RAW("    const size_t total_tiles =\n"
+                   "        full_tiles + ((count % tile_items) != 0u ? 1u : 0u);\n");
+        OUTPUT_RAW("    size_t tile_idx = flat_bid;\n");
+        OUTPUT_RAW("    if (tile_idx >= total_tiles) {\n");
         OUTPUT_RAW("        return;\n");
         OUTPUT_RAW("    }\n");
-        OUTPUT_RAW("    if (dynamic_smem_size_bytes() < table_data_bytes) {\n");
-        OUTPUT_RAW("        while (tile_base < count) {\n");
+        OUTPUT_RAW("    if (dynamic_smem_size_bytes() < required_smem_bytes) {\n");
+        OUTPUT_RAW("        while (tile_idx < total_tiles) {\n");
+        OUTPUT_RAW("            const size_t tile_base = tile_idx * tile_items;\n");
+        OUTPUT_RAW("            const size_t tile_rem =\n"
+                   "                (tile_idx < full_tiles) ? tile_items : (count - tile_base);\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                const size_t idx =\n"
-                   "                    tile_base + item * block_threads + "
-                   "flat_tid;\n");
-        OUTPUT_RAW("                if (idx < count) { out[idx] = 0xFFFFFFFFu; }\n");
+        OUTPUT_RAW("                const size_t item_offset =\n"
+                   "                    item * block_threads + flat_tid;\n");
+        OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+        OUTPUT_RAW("                    out[tile_base + item_offset] = 0xFFFFFFFFu;\n");
+        OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
-        OUTPUT_RAW("            if (count - tile_base <= grid_stride) { break; }\n");
-        OUTPUT_RAW("            tile_base += grid_stride;\n");
+        OUTPUT_RAW("            if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+        OUTPUT_RAW("            tile_idx += grid_blocks;\n");
         OUTPUT_RAW("        }\n");
         OUTPUT_RAW("        return;\n");
         OUTPUT_RAW("    }\n");
@@ -1323,8 +1311,9 @@ PhEmitOnlinePilotCudaSource(
                    "        reinterpret_cast<table_data_type*>("
                    "ph_dynamic_smem_u64);\n");
         OUTPUT_RAW("    load_table_to_smem(smem_table, tbl);\n");
-        OUTPUT_RAW("    while (tile_base < count) {\n");
-        OUTPUT_RAW("        if (count - tile_base >= tile_items) {\n");
+        OUTPUT_RAW("    while (tile_idx < total_tiles) {\n");
+        OUTPUT_RAW("        const size_t tile_base = tile_idx * tile_items;\n");
+        OUTPUT_RAW("        if (tile_idx < full_tiles) {\n");
         OUTPUT_RAW("            original_key_type local_keys[kItemsPerThread];\n");
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
@@ -1342,21 +1331,22 @@ PhEmitOnlinePilotCudaSource(
                    "local_keys[item], smem_table);\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        } else {\n");
+        OUTPUT_RAW("            const size_t tile_rem = count - tile_base;\n");
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                const size_t idx =\n"
-                   "                    tile_base + item * block_threads + "
-                   "flat_tid;\n");
-        OUTPUT_RAW("                if (idx < count) {\n");
+        OUTPUT_RAW("                const size_t item_offset =\n"
+                   "                    item * block_threads + flat_tid;\n");
+        OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+        OUTPUT_RAW("                    const size_t idx = tile_base + item_offset;\n");
         OUTPUT_RAW("                    out[idx] =\n"
                    "                        index_from_key_smem("
                    "query_keys[idx], smem_table);\n");
         OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        }\n");
-        OUTPUT_RAW("        if (count - tile_base <= grid_stride) { break; }\n");
-        OUTPUT_RAW("        tile_base += grid_stride;\n");
+        OUTPUT_RAW("        if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+        OUTPUT_RAW("        tile_idx += grid_blocks;\n");
         OUTPUT_RAW("    }\n");
         OUTPUT_RAW("}\n\n");
     }
@@ -1448,12 +1438,24 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("#if defined(__CUDACC__) || defined(__CUDACC_RTC__)\n");
     OUTPUT_RAW("#define PERFECTHASH_CUDA_TABLE_STORAGE "
                "static __device__ constexpr\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL 1\n");
     OUTPUT_RAW("#else\n");
     OUTPUT_RAW("#define PERFECTHASH_CUDA_TABLE_STORAGE inline constexpr\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL 0\n");
     OUTPUT_RAW("#endif\n");
+    OUTPUT_RAW("#else\n");
+    OUTPUT_RAW("#define PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL 0\n");
     OUTPUT_RAW("#endif\n\n");
+    OUTPUT_RAW("#if defined(__CUDACC_RTC__)\n");
+    OUTPUT_RAW("using size_t = decltype(sizeof(0));\n");
+    OUTPUT_RAW("using uint8_t = unsigned char;\n");
+    OUTPUT_RAW("using uint16_t = unsigned short;\n");
+    OUTPUT_RAW("using uint32_t = unsigned int;\n");
+    OUTPUT_RAW("using uint64_t = unsigned long long;\n\n");
+    OUTPUT_RAW("#else\n");
     OUTPUT_RAW("#include <stddef.h>\n");
     OUTPUT_RAW("#include <stdint.h>\n\n");
+    OUTPUT_RAW("#endif\n");
 
     OUTPUT_RAW("namespace perfecthash::generated::");
     OUTPUT_STRING(Name);
@@ -1844,9 +1846,14 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("    for (size_t idx = flat_tid;\n"
                "         idx < number_of_table_elements;\n"
                "         idx += block_threads) {\n");
-    OUTPUT_RAW("        smem_table[idx] = static_cast<table_data_type>(\n"
-               "            load_global_table_value("
+    OUTPUT_RAW("        if constexpr (!has_embedded_table_data ||\n"
+               "                      (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
+    OUTPUT_RAW("            smem_table[idx] = static_cast<table_data_type>(\n"
+               "                load_global_table_value("
                "global_table, static_cast<uint32_t>(idx)));\n");
+    OUTPUT_RAW("        } else {\n");
+    OUTPUT_RAW("            smem_table[idx] = global_table[idx];\n");
+    OUTPUT_RAW("        }\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("    __syncthreads();\n");
     OUTPUT_RAW("}\n\n");
@@ -1898,11 +1905,13 @@ PhEmitOnlineCudaSource(
                    "        static_cast<size_t>(blockIdx.x);\n");
         OUTPUT_RAW("    const size_t tile_items = "
                    "block_threads * kItemsPerThread;\n");
-        OUTPUT_RAW("    const size_t grid_stride = "
-                   "grid_blocks * tile_items;\n");
-        OUTPUT_RAW("    size_t tile_base = flat_bid * tile_items;\n");
-        OUTPUT_RAW("    while (tile_base < count) {\n");
-        OUTPUT_RAW("        if (count - tile_base >= tile_items) {\n");
+        OUTPUT_RAW("    const size_t full_tiles = count / tile_items;\n");
+        OUTPUT_RAW("    const size_t total_tiles =\n"
+                   "        full_tiles + ((count % tile_items) != 0u ? 1u : 0u);\n");
+        OUTPUT_RAW("    size_t tile_idx = flat_bid;\n");
+        OUTPUT_RAW("    while (tile_idx < total_tiles) {\n");
+        OUTPUT_RAW("        const size_t tile_base = tile_idx * tile_items;\n");
+        OUTPUT_RAW("        if (tile_idx < full_tiles) {\n");
         OUTPUT_RAW("            original_key_type local_keys[kItemsPerThread];\n");
         OUTPUT_RAW("            slot_pair_type local_slots[kItemsPerThread];\n");
         OUTPUT_RAW("            uint32_t low_vals[kItemsPerThread];\n");
@@ -1923,12 +1932,20 @@ PhEmitOnlineCudaSource(
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                low_vals[item] =\n"
-                   "                    load_global_table_value("
+        OUTPUT_RAW("                if constexpr (!has_embedded_table_data ||\n"
+                   "                              (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
+        OUTPUT_RAW("                    low_vals[item] =\n"
+                   "                        load_global_table_value("
                    "tbl, local_slots[item].first);\n");
-        OUTPUT_RAW("                high_vals[item] =\n"
-                   "                    load_global_table_value("
+        OUTPUT_RAW("                    high_vals[item] =\n"
+                   "                        load_global_table_value("
                    "tbl, local_slots[item].second);\n");
+        OUTPUT_RAW("                } else {\n");
+        OUTPUT_RAW("                    low_vals[item] = static_cast<uint32_t>("
+                   "tbl[local_slots[item].first]);\n");
+        OUTPUT_RAW("                    high_vals[item] = static_cast<uint32_t>("
+                   "tbl[local_slots[item].second]);\n");
+        OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
@@ -1940,21 +1957,29 @@ PhEmitOnlineCudaSource(
                    " & index_mask);\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        } else {\n");
+        OUTPUT_RAW("            const size_t tile_rem = count - tile_base;\n");
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                const size_t idx =\n"
-                   "                    tile_base + item * block_threads + "
-                   "flat_tid;\n");
-        OUTPUT_RAW("                if (idx < count) {\n");
-        OUTPUT_RAW("                    out[idx] =\n"
-                   "                        index_from_key_global("
+        OUTPUT_RAW("                const size_t item_offset =\n"
+                   "                    item * block_threads + flat_tid;\n");
+        OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+        OUTPUT_RAW("                    const size_t idx = tile_base + item_offset;\n");
+        OUTPUT_RAW("                    if constexpr (!has_embedded_table_data ||\n"
+                   "                                  (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
+        OUTPUT_RAW("                        out[idx] =\n"
+                   "                            index_from_key_global("
                    "query_keys[idx], tbl);\n");
+        OUTPUT_RAW("                    } else {\n");
+        OUTPUT_RAW("                        out[idx] =\n"
+                   "                            index_from_key("
+                   "query_keys[idx], tbl);\n");
+        OUTPUT_RAW("                    }\n");
         OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        }\n");
-        OUTPUT_RAW("        if (count - tile_base <= grid_stride) { break; }\n");
-        OUTPUT_RAW("        tile_base += grid_stride;\n");
+        OUTPUT_RAW("        if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+        OUTPUT_RAW("        tile_idx += grid_blocks;\n");
         OUTPUT_RAW("    }\n");
         OUTPUT_RAW("}\n\n");
 
@@ -2000,23 +2025,28 @@ PhEmitOnlineCudaSource(
                    "        static_cast<size_t>(blockIdx.x);\n");
         OUTPUT_RAW("    const size_t tile_items = "
                    "block_threads * kItemsPerThread;\n");
-        OUTPUT_RAW("    const size_t grid_stride = "
-                   "grid_blocks * tile_items;\n");
-        OUTPUT_RAW("    size_t tile_base = flat_bid * tile_items;\n");
-        OUTPUT_RAW("    if (tile_base >= count) {\n");
+        OUTPUT_RAW("    const size_t full_tiles = count / tile_items;\n");
+        OUTPUT_RAW("    const size_t total_tiles =\n"
+                   "        full_tiles + ((count % tile_items) != 0u ? 1u : 0u);\n");
+        OUTPUT_RAW("    size_t tile_idx = flat_bid;\n");
+        OUTPUT_RAW("    if (tile_idx >= total_tiles) {\n");
         OUTPUT_RAW("        return;\n");
         OUTPUT_RAW("    }\n");
-        OUTPUT_RAW("    if (dynamic_smem_size_bytes() < table_data_bytes) {\n");
-        OUTPUT_RAW("        while (tile_base < count) {\n");
+        OUTPUT_RAW("    if (dynamic_smem_size_bytes() < required_smem_bytes) {\n");
+        OUTPUT_RAW("        while (tile_idx < total_tiles) {\n");
+        OUTPUT_RAW("            const size_t tile_base = tile_idx * tile_items;\n");
+        OUTPUT_RAW("            const size_t tile_rem =\n"
+                   "                (tile_idx < full_tiles) ? tile_items : (count - tile_base);\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                const size_t idx =\n"
-                   "                    tile_base + item * block_threads + "
-                   "flat_tid;\n");
-        OUTPUT_RAW("                if (idx < count) { out[idx] = 0xFFFFFFFFu; }\n");
+        OUTPUT_RAW("                const size_t item_offset =\n"
+                   "                    item * block_threads + flat_tid;\n");
+        OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+        OUTPUT_RAW("                    out[tile_base + item_offset] = 0xFFFFFFFFu;\n");
+        OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
-        OUTPUT_RAW("            if (count - tile_base <= grid_stride) { break; }\n");
-        OUTPUT_RAW("            tile_base += grid_stride;\n");
+        OUTPUT_RAW("            if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+        OUTPUT_RAW("            tile_idx += grid_blocks;\n");
         OUTPUT_RAW("        }\n");
         OUTPUT_RAW("        return;\n");
         OUTPUT_RAW("    }\n");
@@ -2025,8 +2055,9 @@ PhEmitOnlineCudaSource(
                    "        reinterpret_cast<table_data_type*>("
                    "ph_dynamic_smem_u64);\n");
         OUTPUT_RAW("    load_table_to_smem(smem_table, tbl);\n");
-        OUTPUT_RAW("    while (tile_base < count) {\n");
-        OUTPUT_RAW("        if (count - tile_base >= tile_items) {\n");
+        OUTPUT_RAW("    while (tile_idx < total_tiles) {\n");
+        OUTPUT_RAW("        const size_t tile_base = tile_idx * tile_items;\n");
+        OUTPUT_RAW("        if (tile_idx < full_tiles) {\n");
         OUTPUT_RAW("            original_key_type local_keys[kItemsPerThread];\n");
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
@@ -2044,21 +2075,22 @@ PhEmitOnlineCudaSource(
                    "local_keys[item], smem_table);\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        } else {\n");
+        OUTPUT_RAW("            const size_t tile_rem = count - tile_base;\n");
         OUTPUT_RAW("            #pragma unroll\n");
         OUTPUT_RAW("            for (size_t item = 0u;\n"
                    "                 item < kItemsPerThread; ++item) {\n");
-        OUTPUT_RAW("                const size_t idx =\n"
-                   "                    tile_base + item * block_threads + "
-                   "flat_tid;\n");
-        OUTPUT_RAW("                if (idx < count) {\n");
+        OUTPUT_RAW("                const size_t item_offset =\n"
+                   "                    item * block_threads + flat_tid;\n");
+        OUTPUT_RAW("                if (item_offset < tile_rem) {\n");
+        OUTPUT_RAW("                    const size_t idx = tile_base + item_offset;\n");
         OUTPUT_RAW("                    out[idx] =\n"
                    "                        index_from_key_smem("
                    "query_keys[idx], smem_table);\n");
         OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("        }\n");
-        OUTPUT_RAW("        if (count - tile_base <= grid_stride) { break; }\n");
-        OUTPUT_RAW("        tile_base += grid_stride;\n");
+        OUTPUT_RAW("        if (total_tiles - tile_idx <= grid_blocks) { break; }\n");
+        OUTPUT_RAW("        tile_idx += grid_blocks;\n");
         OUTPUT_RAW("    }\n");
         OUTPUT_RAW("}\n\n");
     }
@@ -2929,10 +2961,11 @@ PhOnlineJitGetCudaTableData(
         ULONGLONG RemapBytes;
         ULONGLONG PilotBytes;
         ULONGLONG TotalBytes64;
-        size_t TotalBytes;
+        SIZE_T TotalBytes;
+        SIZE_T BaseOffset;
         PUCHAR OutBytes;
         ULONG RemapIndex;
-        uint32_t RemapWord;
+        ULONG RemapWord;
 
         Pilot = Table->PilotTable;
         if (!ARGUMENT_PRESENT(Pilot->Pilots) ||
@@ -2948,10 +2981,10 @@ PhOnlineJitGetCudaTableData(
         }
         TotalBytes64 = RemapBytes + PilotBytes;
         if (TotalBytes64 == 0ULL ||
-            TotalBytes64 > (ULONGLONG)~((size_t)0)) {
+            TotalBytes64 > (ULONGLONG)~((SIZE_T)0)) {
             return E_OUTOFMEMORY;
         }
-        TotalBytes = (size_t)TotalBytes64;
+        TotalBytes = (SIZE_T)TotalBytes64;
 
         OutBytes = (PUCHAR)malloc(TotalBytes);
         if (OutBytes == NULL) {
@@ -2959,29 +2992,30 @@ PhOnlineJitGetCudaTableData(
         }
 
         for (RemapIndex = 0; RemapIndex < Pilot->RemapCount; RemapIndex++) {
-            RemapWord = Pilot->Remap[RemapIndex];
-            OutBytes[RemapIndex * 4u] = (UCHAR)(RemapWord & 0xFFu);
-            OutBytes[RemapIndex * 4u + 1u] =
+            RemapWord = (ULONG)Pilot->Remap[RemapIndex];
+            BaseOffset = (SIZE_T)RemapIndex * 4u;
+            OutBytes[BaseOffset] = (UCHAR)(RemapWord & 0xFFu);
+            OutBytes[BaseOffset + 1u] =
                 (UCHAR)((RemapWord >> 8u) & 0xFFu);
-            OutBytes[RemapIndex * 4u + 2u] =
+            OutBytes[BaseOffset + 2u] =
                 (UCHAR)((RemapWord >> 16u) & 0xFFu);
-            OutBytes[RemapIndex * 4u + 3u] =
+            OutBytes[BaseOffset + 3u] =
                 (UCHAR)((RemapWord >> 24u) & 0xFFu);
         }
 
-        memmove(OutBytes + (size_t)RemapBytes,
+        memmove(OutBytes + (SIZE_T)RemapBytes,
                 Pilot->Pilots,
-                (size_t)PilotBytes);
+                (SIZE_T)PilotBytes);
 
         *TableData = OutBytes;
         if (ARGUMENT_PRESENT(TableDataSize)) {
-            *TableDataSize = TotalBytes;
+            *TableDataSize = (size_t)TotalBytes;
         }
         if (ARGUMENT_PRESENT(TableDataElementSize)) {
             *TableDataElementSize = sizeof(uint8_t);
         }
         if (ARGUMENT_PRESENT(NumberOfTableElements)) {
-            *NumberOfTableElements = TotalBytes;
+            *NumberOfTableElements = (size_t)TotalBytes;
         }
 
         return S_OK;
@@ -3064,7 +3098,9 @@ PhOnlineJitGetTableInfo(
     }
 
     if (Table->PilotTable != NULL) {
-        const PH_PILOT_MPHF_TABLE *Pilot = Table->PilotTable;
+        const PH_PILOT_MPHF_TABLE *Pilot;
+
+        Pilot = Table->PilotTable;
         memset(TableInfo, 0, sizeof(*TableInfo));
         TableInfo->KeySizeInBytes = Pilot->KeySizeInBytes;
         TableInfo->OriginalKeySizeInBytes = Pilot->KeySizeInBytes;
@@ -3078,7 +3114,9 @@ PhOnlineJitGetTableInfo(
         TableInfo->Seed1 = (uint32_t)Pilot->GlobalSeed;
         TableInfo->Seed2 = (uint32_t)(Pilot->GlobalSeed >> 32);
         TableInfo->NumberOfKeys = Pilot->NumberOfKeys;
-        TableInfo->NumberOfTableElements = Pilot->TotalBuckets;
+        TableInfo->NumberOfTableElements =
+            (uint64_t)Pilot->RemapCount * (uint64_t)sizeof(uint32_t) +
+            Pilot->TotalBuckets;
         TableInfo->DownsizeBitmap = 0ULL;
         return S_OK;
     }
