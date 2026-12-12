@@ -6,15 +6,23 @@ set(Assembly_Source_Files)
 set(ASM_LANGUAGE "")
 
 # CMake's ASM_NASM detection doesn't always search PATH; seed it explicitly.
+set(_perfecthash_skip_nasm FALSE)
 if(NOT CMAKE_ASM_NASM_COMPILER)
-    find_program(PERFECTHASH_NASM_EXECUTABLE nasm)
-    if(PERFECTHASH_NASM_EXECUTABLE)
-        set(CMAKE_ASM_NASM_COMPILER "${PERFECTHASH_NASM_EXECUTABLE}"
-            CACHE FILEPATH "NASM compiler" FORCE)
+    if(DEFINED PERFECTHASH_NASM_EXECUTABLE AND NOT PERFECTHASH_NASM_EXECUTABLE)
+        set(_perfecthash_skip_nasm TRUE)
+    else()
+        find_program(PERFECTHASH_NASM_EXECUTABLE nasm)
+        if(PERFECTHASH_NASM_EXECUTABLE)
+            set(CMAKE_ASM_NASM_COMPILER "${PERFECTHASH_NASM_EXECUTABLE}"
+                CACHE FILEPATH "NASM compiler" FORCE)
+        endif()
     endif()
 endif()
 
-check_language(ASM_NASM)
+if(NOT _perfecthash_skip_nasm)
+    check_language(ASM_NASM)
+endif()
+unset(_perfecthash_skip_nasm)
 if(CMAKE_ASM_NASM_COMPILER)
     enable_language(ASM_NASM)
     set(ASM_LANGUAGE ASM_NASM)
@@ -36,7 +44,12 @@ elseif (WIN32)
         "../PerfectHash/PerfectHashTableFastIndexEx_x64_01.asm"
     )
 else()
-    message(FATAL_ERROR "NASM is required to build PerfectHashAsm on non-Windows platforms.")
+    message(
+        STATUS
+        "NASM not found; skipping optional PerfectHashAsm x64 assembly "
+        "routines and using C fallbacks."
+    )
+    return()
 endif()
 
 ################################################################################

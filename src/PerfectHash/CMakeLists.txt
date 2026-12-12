@@ -3,15 +3,31 @@ set(target PerfectHash)
 if(NOT DEFINED PERFECTHASH_HAS_RAWDOG_JIT)
     set(PERFECTHASH_HAS_RAWDOG_JIT OFF CACHE BOOL "RawDog JIT availability")
 endif()
+if(NOT DEFINED PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
+    set(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS OFF CACHE BOOL
+        "RawDog JIT preassembled template blob availability")
+endif()
 if(NOT DEFINED PERFECTHASH_ENABLE_RAWDOG_JIT)
     set(PERFECTHASH_ENABLE_RAWDOG_JIT ON CACHE BOOL "Enable RawDog JIT support if available")
+endif()
+if(NOT DEFINED PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS)
+    set(PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS ON CACHE BOOL
+        "Enable preassembled RawDog JIT template blobs when toolchain is available")
 endif()
 if(NOT DEFINED PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS)
     set(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS ON CACHE BOOL
         "Embed human-readable error/message payloads into binaries")
 endif()
-if(NOT PERFECTHASH_ENABLE_RAWDOG_JIT)
+if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
+   (PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC OR PERFECTHASH_IS_WINDOWS) AND
+   (PERFECTHASH_ARCH_X86_64 OR PERFECTHASH_ARCH_ARM64))
+    set(PERFECTHASH_HAS_RAWDOG_JIT ON CACHE BOOL "RawDog JIT availability" FORCE)
+else()
     set(PERFECTHASH_HAS_RAWDOG_JIT OFF CACHE BOOL "RawDog JIT availability" FORCE)
+endif()
+if(NOT PERFECTHASH_HAS_RAWDOG_JIT OR NOT PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS)
+    set(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS OFF CACHE BOOL
+        "RawDog JIT preassembled template blob availability" FORCE)
 endif()
 
 # ###############################################################################
@@ -335,10 +351,27 @@ else()
     endif()
 endif()
 
-if((PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS AND
-    (PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)) OR
-   PERFECTHASH_ENABLE_RAWDOG_JIT)
+if(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS AND
+   (PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC))
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
+elseif(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+endif()
+
+set(_rawdog_has_python3 FALSE)
+if(Python3_Interpreter_FOUND AND Python3_EXECUTABLE AND EXISTS "${Python3_EXECUTABLE}")
+    set(_rawdog_has_python3 TRUE)
+endif()
+
+if(PERFECTHASH_HAS_RAWDOG_JIT)
+    list(APPEND Source_Files "ChmOnline01RawDog.c" "ChmOnline01RawDogEmit.c")
+    if(NOT PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS)
+        message(
+            STATUS
+            "RawDog JIT preassembled template blobs disabled "
+            "(PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF); using pure-C RawDog emitter."
+        )
+    endif()
 endif()
 
 if(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS AND
@@ -371,19 +404,38 @@ if(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS AND
     list(APPEND Private_Header_Files "${PERFECTHASH_MESSAGE_TABLE_H}")
 endif()
 
-if(PERFECTHASH_ENABLE_RAWDOG_JIT AND PERFECTHASH_ARCH_X86_64 AND
-   NOT PERFECTHASH_IS_WINDOWS)
-        find_program(PERFECTHASH_NASM_EXECUTABLE nasm)
-        find_program(PERFECTHASH_OBJCOPY_EXECUTABLE llvm-objcopy)
-        if(PERFECTHASH_IS_LINUX AND NOT PERFECTHASH_OBJCOPY_EXECUTABLE)
-            find_program(PERFECTHASH_OBJCOPY_EXECUTABLE objcopy)
+if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
+   PERFECTHASH_ARCH_X86_64 AND NOT PERFECTHASH_IS_WINDOWS)
+        if(NOT DEFINED PERFECTHASH_NASM_EXECUTABLE)
+            find_program(PERFECTHASH_NASM_EXECUTABLE nasm)
+        endif()
+        find_program(
+            PERFECTHASH_OBJCOPY_EXECUTABLE
+            NAMES
+                llvm-objcopy
+                llvm-objcopy-21
+                llvm-objcopy-20
+                llvm-objcopy-19
+                llvm-objcopy-18
+                llvm-objcopy-17
+                llvm-objcopy-16
+                objcopy
+        )
+
+        set(_rawdog_missing_tools)
+        if(NOT PERFECTHASH_NASM_EXECUTABLE)
+            list(APPEND _rawdog_missing_tools "nasm")
         endif()
         if(NOT PERFECTHASH_OBJCOPY_EXECUTABLE)
-            find_program(PERFECTHASH_OBJCOPY_EXECUTABLE objcopy)
+            list(APPEND _rawdog_missing_tools "objcopy")
+        endif()
+        if(NOT _rawdog_has_python3)
+            list(APPEND _rawdog_missing_tools "Python3")
         endif()
 
-        if(PERFECTHASH_NASM_EXECUTABLE AND PERFECTHASH_OBJCOPY_EXECUTABLE)
-            set(PERFECTHASH_HAS_RAWDOG_JIT ON CACHE BOOL "RawDog JIT availability" FORCE)
+        if(NOT _rawdog_missing_tools)
+            set(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS ON CACHE BOOL
+                "RawDog JIT preassembled template blob availability" FORCE)
             if(PERFECTHASH_IS_MAC)
                 set(RAWDOG_OBJCOPY_TEXT_SECTION "__TEXT,__text")
             else()
@@ -1513,22 +1565,50 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND PERFECTHASH_ARCH_X86_64 AND
                  "${RAWDOG_M3_AVX512_V2_HDR}"
                  "${RAWDOG_M3RX16_AVX512_V1_HDR}"
                  "${RAWDOG_M3RX16_AVX512_V2_HDR}")
-            list(APPEND Source_Files "ChmOnline01RawDog.c" "ChmOnline01RawDogEmit.c")
         else()
-            message(WARNING "RawDog JIT disabled (missing nasm/objcopy).")
-            set(PERFECTHASH_HAS_RAWDOG_JIT OFF CACHE BOOL "RawDog JIT availability" FORCE)
+            string(JOIN "/" _rawdog_missing_tools_str ${_rawdog_missing_tools})
+            message(
+                STATUS
+                "RawDog JIT preassembled template blobs disabled "
+                "(missing ${_rawdog_missing_tools_str}); using pure-C RawDog emitter."
+            )
+            set(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS OFF CACHE BOOL
+                "RawDog JIT preassembled template blob availability" FORCE)
+            unset(_rawdog_missing_tools_str)
         endif()
+        unset(_rawdog_missing_tools)
 endif()
 
-if(PERFECTHASH_ENABLE_RAWDOG_JIT AND PERFECTHASH_IS_WINDOWS)
-    find_package(Python3 COMPONENTS Interpreter REQUIRED)
-
+if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
+   PERFECTHASH_IS_WINDOWS)
     if(PERFECTHASH_ARCH_X86_64)
         find_program(PERFECTHASH_ML64_EXECUTABLE ml64)
-        find_program(PERFECTHASH_OBJCOPY_EXECUTABLE llvm-objcopy)
+        find_program(
+            PERFECTHASH_OBJCOPY_EXECUTABLE
+            NAMES
+                llvm-objcopy
+                llvm-objcopy-21
+                llvm-objcopy-20
+                llvm-objcopy-19
+                llvm-objcopy-18
+                llvm-objcopy-17
+                llvm-objcopy-16
+        )
 
-        if(PERFECTHASH_ML64_EXECUTABLE AND PERFECTHASH_OBJCOPY_EXECUTABLE)
-            set(PERFECTHASH_HAS_RAWDOG_JIT ON CACHE BOOL "RawDog JIT availability" FORCE)
+        set(_rawdog_missing_tools)
+        if(NOT PERFECTHASH_ML64_EXECUTABLE)
+            list(APPEND _rawdog_missing_tools "ml64")
+        endif()
+        if(NOT PERFECTHASH_OBJCOPY_EXECUTABLE)
+            list(APPEND _rawdog_missing_tools "llvm-objcopy")
+        endif()
+        if(NOT _rawdog_has_python3)
+            list(APPEND _rawdog_missing_tools "Python3")
+        endif()
+
+        if(NOT _rawdog_missing_tools)
+            set(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS ON CACHE BOOL
+                "RawDog JIT preassembled template blob availability" FORCE)
 
             set(RAWDOG_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMultiplyShiftR_x64.asm"
@@ -3669,26 +3749,110 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND PERFECTHASH_IS_WINDOWS)
                  "${RAWDOG_M3_AVX512_V2_HDR}"
                  "${RAWDOG_M3RX16_AVX512_V1_HDR}"
                  "${RAWDOG_M3RX16_AVX512_V2_HDR}")
-            list(APPEND Source_Files "ChmOnline01RawDog.c" "ChmOnline01RawDogEmit.c")
         else()
-            message(WARNING "RawDog JIT disabled (missing ml64/llvm-objcopy).")
-            set(PERFECTHASH_HAS_RAWDOG_JIT OFF CACHE BOOL "RawDog JIT availability" FORCE)
+            string(JOIN "/" _rawdog_missing_tools_str ${_rawdog_missing_tools})
+            message(
+                STATUS
+                "RawDog JIT preassembled template blobs disabled "
+                "(missing ${_rawdog_missing_tools_str}); using pure-C RawDog emitter."
+            )
+            set(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS OFF CACHE BOOL
+                "RawDog JIT preassembled template blob availability" FORCE)
+            unset(_rawdog_missing_tools_str)
         endif()
+        unset(_rawdog_missing_tools)
     endif()
 endif()
 
-if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
+if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
    (PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC OR PERFECTHASH_IS_WINDOWS))
     if(PERFECTHASH_ARCH_ARM64)
-        find_program(PERFECTHASH_CLANG_EXECUTABLE clang)
-        find_program(PERFECTHASH_OBJCOPY_EXECUTABLE llvm-objcopy)
+        find_program(
+            PERFECTHASH_CLANG_EXECUTABLE
+            NAMES
+                clang
+                clang-21
+                clang-20
+                clang-19
+                clang-18
+                clang-17
+                clang-16
+        )
+        set(_rawdog_arm64_objcopy_names
+            llvm-objcopy
+            llvm-objcopy-21
+            llvm-objcopy-20
+            llvm-objcopy-19
+            llvm-objcopy-18
+            llvm-objcopy-17
+            llvm-objcopy-16
+        )
+        if(PERFECTHASH_IS_LINUX)
+            list(APPEND _rawdog_arm64_objcopy_names objcopy)
+        endif()
+        find_program(
+            PERFECTHASH_OBJCOPY_EXECUTABLE
+            NAMES ${_rawdog_arm64_objcopy_names}
+        )
+        unset(_rawdog_arm64_objcopy_names)
 
-        if(PERFECTHASH_CLANG_EXECUTABLE AND PERFECTHASH_OBJCOPY_EXECUTABLE)
+        set(RAWDOG_ARM64_ASSEMBLER)
+        if(PERFECTHASH_IS_LINUX AND CMAKE_CROSSCOMPILING AND
+           CMAKE_C_COMPILER AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+            set(RAWDOG_ARM64_ASSEMBLER "${CMAKE_C_COMPILER}")
+            if(CMAKE_C_COMPILER_ARG1)
+                separate_arguments(
+                    _rawdog_cc_arg1
+                    NATIVE_COMMAND
+                    "${CMAKE_C_COMPILER_ARG1}"
+                )
+                list(APPEND RAWDOG_ARM64_ASSEMBLER ${_rawdog_cc_arg1})
+                unset(_rawdog_cc_arg1)
+            endif()
+        elseif(PERFECTHASH_CLANG_EXECUTABLE)
             set(RAWDOG_ARM64_ASSEMBLER "${PERFECTHASH_CLANG_EXECUTABLE}")
             if(PERFECTHASH_IS_WINDOWS)
                 list(APPEND RAWDOG_ARM64_ASSEMBLER --target=aarch64-pc-windows-msvc)
+            elseif(PERFECTHASH_IS_LINUX AND CMAKE_CROSSCOMPILING)
+                list(APPEND RAWDOG_ARM64_ASSEMBLER --target=aarch64-linux-gnu)
             endif()
-            set(PERFECTHASH_HAS_RAWDOG_JIT ON CACHE BOOL "RawDog JIT availability" FORCE)
+        elseif(PERFECTHASH_IS_LINUX AND
+               CMAKE_C_COMPILER AND
+               CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$")
+            set(RAWDOG_ARM64_ASSEMBLER "${CMAKE_C_COMPILER}")
+            if(CMAKE_C_COMPILER_ARG1)
+                separate_arguments(
+                    _rawdog_cc_arg1
+                    NATIVE_COMMAND
+                    "${CMAKE_C_COMPILER_ARG1}"
+                )
+                list(APPEND RAWDOG_ARM64_ASSEMBLER ${_rawdog_cc_arg1})
+                unset(_rawdog_cc_arg1)
+            endif()
+        endif()
+
+        set(_rawdog_missing_tools)
+        if(NOT RAWDOG_ARM64_ASSEMBLER)
+            if(PERFECTHASH_IS_LINUX)
+                list(APPEND _rawdog_missing_tools "clang/gcc")
+            else()
+                list(APPEND _rawdog_missing_tools "clang")
+            endif()
+        endif()
+        if(NOT PERFECTHASH_OBJCOPY_EXECUTABLE)
+            if(PERFECTHASH_IS_LINUX)
+                list(APPEND _rawdog_missing_tools "llvm-objcopy/objcopy")
+            else()
+                list(APPEND _rawdog_missing_tools "llvm-objcopy")
+            endif()
+        endif()
+        if(NOT _rawdog_has_python3)
+            list(APPEND _rawdog_missing_tools "Python3")
+        endif()
+
+        if(NOT _rawdog_missing_tools)
+            set(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS ON CACHE BOOL
+                "RawDog JIT preassembled template blob availability" FORCE)
             if(PERFECTHASH_IS_MAC)
                 set(RAWDOG_OBJCOPY_TEXT_SECTION "__TEXT,__text")
             else()
@@ -4536,7 +4700,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_MSR_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_MSR_ARM64_X16_OBJ}"
                         "${RAWDOG_MSR_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -4558,7 +4722,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_MSR16_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_MSR16_ARM64_X16_OBJ}"
                         "${RAWDOG_MSR16_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -4622,7 +4786,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_MSRX_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_MSRX_ARM64_X16_OBJ}"
                         "${RAWDOG_MSRX_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -4644,7 +4808,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_MSRX16_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_MSRX16_ARM64_X16_OBJ}"
                         "${RAWDOG_MSRX16_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -4729,7 +4893,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_M1_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_M1_ARM64_X16_OBJ}"
                         "${RAWDOG_M1_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -4751,7 +4915,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_M1RX16_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_M1RX16_ARM64_X16_OBJ}"
                         "${RAWDOG_M1RX16_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -4899,7 +5063,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_M2_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_M2_ARM64_X16_OBJ}"
                         "${RAWDOG_M2_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -4921,7 +5085,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_M2RX16_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_M2RX16_ARM64_X16_OBJ}"
                         "${RAWDOG_M2RX16_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -4985,7 +5149,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_M3_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_M3_ARM64_X16_OBJ}"
                         "${RAWDOG_M3_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -5007,7 +5171,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
             add_custom_command(
                 OUTPUT ${RAWDOG_M3RX16_ARM64_X16_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -c
+                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                         -o "${RAWDOG_M3RX16_ARM64_X16_OBJ}"
                         "${RAWDOG_M3RX16_ARM64_X16_ASM}"
                 COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
@@ -5052,7 +5216,7 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
                     add_custom_command(
                         OUTPUT "${header}"
                         COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                                -x assembler-with-cpp -c
+                                -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
                                 -DRAWDOG_FUNCTION=PerfectHashJitIndex${variant}
                                 -DRAWDOG_KEY_COUNT=${key_count}
                                 -DRAWDOG_ASSIGNED_BITS=${assigned_bits}
@@ -5121,13 +5285,21 @@ if(PERFECTHASH_ENABLE_RAWDOG_JIT AND
                  "${RAWDOG_M3RX16_ARM64_X8_HDR}"
                  "${RAWDOG_M3_ARM64_X16_HDR}"
                  "${RAWDOG_M3RX16_ARM64_X16_HDR}")
-            list(APPEND Source_Files "ChmOnline01RawDog.c" "ChmOnline01RawDogEmit.c")
         else()
-            message(WARNING "RawDog JIT disabled (missing clang/llvm-objcopy).")
-            set(PERFECTHASH_HAS_RAWDOG_JIT OFF CACHE BOOL "RawDog JIT availability" FORCE)
+            string(JOIN "/" _rawdog_missing_tools_str ${_rawdog_missing_tools})
+            message(
+                STATUS
+                "RawDog JIT preassembled template blobs disabled "
+                "(missing ${_rawdog_missing_tools_str}); using pure-C RawDog emitter."
+            )
+            set(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS OFF CACHE BOOL
+                "RawDog JIT preassembled template blob availability" FORCE)
+            unset(_rawdog_missing_tools_str)
         endif()
+        unset(_rawdog_missing_tools)
     endif()
 endif()
+unset(_rawdog_has_python3)
 
 source_group("Source Files" FILES ${Source_Files})
 
@@ -5270,12 +5442,19 @@ if(PERFECTHASH_HAS_RAWDOG_JIT)
         PRIVATE
         "PH_HAS_RAWDOG_JIT"
     )
-    if(PERFECTHASH_IS_WINDOWS AND PERFECTHASH_ARCH_X86_64)
+    if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
         target_compile_definitions(
             ${target}
             PRIVATE
-            "PH_RAWDOG_MSR_ONLY"
+            "PH_HAS_RAWDOG_JIT_BLOBS"
         )
+        if(PERFECTHASH_IS_WINDOWS AND PERFECTHASH_ARCH_X86_64)
+            target_compile_definitions(
+                ${target}
+                PRIVATE
+                "PH_RAWDOG_MSR_ONLY"
+            )
+        endif()
     endif()
     if(PERFECTHASH_ARCH_X86_64)
         target_compile_definitions(
@@ -5310,6 +5489,7 @@ if(TARGET PerfectHashAsm)
     add_dependencies(${target} PerfectHashAsm)
     set(ADDITIONAL_LIBRARY_DEPENDENCIES PerfectHashAsm)
     target_link_libraries(${target} PUBLIC "${ADDITIONAL_LIBRARY_DEPENDENCIES}")
+    target_compile_definitions(${target} PRIVATE "PH_HAS_PERFECTHASH_ASM")
 endif()
 
 if(MSVC)
@@ -5505,12 +5685,19 @@ foreach(ph_online_target ${online_target} ${online_static_target})
             PRIVATE
             "PH_HAS_RAWDOG_JIT"
         )
-        if(PERFECTHASH_IS_WINDOWS AND PERFECTHASH_ARCH_X86_64)
+        if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
             target_compile_definitions(
                 ${ph_online_target}
                 PRIVATE
-                "PH_RAWDOG_MSR_ONLY"
+                "PH_HAS_RAWDOG_JIT_BLOBS"
             )
+            if(PERFECTHASH_IS_WINDOWS AND PERFECTHASH_ARCH_X86_64)
+                target_compile_definitions(
+                    ${ph_online_target}
+                    PRIVATE
+                    "PH_RAWDOG_MSR_ONLY"
+                )
+            endif()
         endif()
         if(PERFECTHASH_ARCH_X86_64)
             target_compile_definitions(
@@ -5562,12 +5749,19 @@ foreach(ph_online_target ${online_core_target} ${online_core_static_target})
             PRIVATE
             "PH_HAS_RAWDOG_JIT"
         )
-        if(PERFECTHASH_IS_WINDOWS AND PERFECTHASH_ARCH_X86_64)
+        if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
             target_compile_definitions(
                 ${ph_online_target}
                 PRIVATE
-                "PH_RAWDOG_MSR_ONLY"
+                "PH_HAS_RAWDOG_JIT_BLOBS"
             )
+            if(PERFECTHASH_IS_WINDOWS AND PERFECTHASH_ARCH_X86_64)
+                target_compile_definitions(
+                    ${ph_online_target}
+                    PRIVATE
+                    "PH_RAWDOG_MSR_ONLY"
+                )
+            endif()
         endif()
         if(PERFECTHASH_ARCH_X86_64)
             target_compile_definitions(
@@ -5645,6 +5839,11 @@ foreach(ph_online_target ${online_target} ${online_static_target})
             PUBLIC
             "${ADDITIONAL_LIBRARY_DEPENDENCIES}"
         )
+        target_compile_definitions(
+            ${ph_online_target}
+            PRIVATE
+            "PH_HAS_PERFECTHASH_ASM"
+        )
     endif()
 
     if(MSVC)
@@ -5671,6 +5870,11 @@ foreach(ph_online_target ${online_core_target} ${online_core_static_target})
             ${ph_online_target}
             PUBLIC
             "${ADDITIONAL_LIBRARY_DEPENDENCIES}"
+        )
+        target_compile_definitions(
+            ${ph_online_target}
+            PRIVATE
+            "PH_HAS_PERFECTHASH_ASM"
         )
     endif()
 

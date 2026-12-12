@@ -276,7 +276,8 @@ RtlInitialize(
         goto Error;
     }
 
-#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC)
+#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC) && \
+    (defined(PH_HAS_PERFECTHASH_ASM) || !defined(PERFECT_HASH_CMAKE))
     if (Rtl->CpuFeatures.AVX2 != FALSE) {
         Rtl->Vtbl->CopyPages = RtlCopyPages_AVX2;
         Rtl->Vtbl->FillPages = RtlFillPages_AVX2;
@@ -302,7 +303,8 @@ RtlInitialize(
     Rtl->RtlUnicodeStringToInteger = RtlUnicodeStringToInteger;
     Rtl->RtlAppendUnicodeStringToString = RtlAppendUnicodeStringToString;
 
-#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC)
+#if (defined(_M_AMD64) || defined(_M_X64)) && !defined(PH_MAC) && \
+    (defined(PH_HAS_PERFECTHASH_ASM) || !defined(PERFECT_HASH_CMAKE))
     if (Rtl->CpuFeatures.AVX2 != FALSE) {
         Rtl->Vtbl->CopyPages = RtlCopyPages_AVX2;
         Rtl->Vtbl->FillPages = RtlFillPages_AVX2;

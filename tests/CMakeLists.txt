@@ -79,6 +79,9 @@ set_target_properties(perfecthash_unit_tests PROPERTIES
 
 if(PERFECTHASH_HAS_RAWDOG_JIT)
     target_compile_definitions(perfecthash_unit_tests PRIVATE PH_HAS_RAWDOG_JIT)
+    if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
+        target_compile_definitions(perfecthash_unit_tests PRIVATE PH_HAS_RAWDOG_JIT_BLOBS)
+    endif()
     if(PERFECTHASH_ARCH_X86_64)
         target_sources(perfecthash_unit_tests PRIVATE RawDogCpuFeaturesTest.c)
         set_source_files_properties(RawDogCpuFeaturesTest.c PROPERTIES
@@ -139,6 +142,9 @@ set_target_properties(perfecthash_benchmarks PROPERTIES
 
 if(PERFECTHASH_HAS_RAWDOG_JIT)
     target_compile_definitions(perfecthash_benchmarks PRIVATE PH_HAS_RAWDOG_JIT)
+    if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
+        target_compile_definitions(perfecthash_benchmarks PRIVATE PH_HAS_RAWDOG_JIT_BLOBS)
+    endif()
 endif()
 
 if(PERFECTHASH_ARCH_X86_64 AND PERFECTHASH_HAS_RAWDOG_JIT AND TARGET PerfectHashLLVM)
@@ -165,6 +171,9 @@ if((WIN32 OR PERFECTHASH_IS_LINUX) AND PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HA
     target_compile_features(perfecthash_arm64_online_core_tests PRIVATE cxx_std_17)
     perfecthash_apply_common_definitions(perfecthash_arm64_online_core_tests)
     target_compile_definitions(perfecthash_arm64_online_core_tests PRIVATE PH_HAS_RAWDOG_JIT)
+    if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
+        target_compile_definitions(perfecthash_arm64_online_core_tests PRIVATE PH_HAS_RAWDOG_JIT_BLOBS)
+    endif()
     add_dependencies(perfecthash_arm64_online_core_tests PerfectHashLLVM)
     add_test(NAME perfecthash_unit_tests.Arm64OnlineCoreJit COMMAND perfecthash_arm64_online_core_tests)
 endif()

@@ -36,6 +36,9 @@ option(PERFECTHASH_ENABLE_TESTS "Enable tests" ${_perfecthash_default_enable_tes
 option(PERFECTHASH_BUILD_EXES "Build CLI executables." ${_perfecthash_default_build_exes})
 option(PERFECTHASH_ENABLE_LLVM "Enable LLVM support if available" ON)
 option(PERFECTHASH_ENABLE_RAWDOG_JIT "Enable RawDog JIT support if available" ON)
+option(PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS
+       "Enable preassembled RawDog JIT template blobs when toolchain is available"
+       ON)
 option(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS
        "Embed human-readable error/message payloads into binaries."
        ON)
