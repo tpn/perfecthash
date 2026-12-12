@@ -956,8 +956,14 @@ Return Value:
                         YMMWORD_ALIGNMENT
                     )
                 );
+                if (!Coverage->SubsetHitsPerGpuSector) {
+                    Result = E_OUTOFMEMORY;
+                    goto Error;
+                }
             } else {
-                Coverage->SubsetHitsPerGpuSector = (PULONG)(
+                PULONG NewSubsetHitsPerGpuSector;
+
+                NewSubsetHitsPerGpuSector = (PULONG)(
                     Allocator->Vtbl->AlignedReAlloc(
                         Allocator,
                         Coverage->SubsetHitsPerGpuSector,
@@ -965,10 +971,11 @@ Return Value:
                         YMMWORD_ALIGNMENT
                     )
                 );
-            }
-            if (!Coverage->SubsetHitsPerGpuSector) {
-                Result = E_OUTOFMEMORY;
-                goto Error;
+                if (!NewSubsetHitsPerGpuSector) {
+                    Result = E_OUTOFMEMORY;
+                    goto Error;
+                }
+                Coverage->SubsetHitsPerGpuSector = NewSubsetHitsPerGpuSector;
             }
         }
 

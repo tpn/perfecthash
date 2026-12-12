@@ -816,8 +816,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph1_Value,                                                                  \
-          Context->BestGraphInfo[0].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[0],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph1_EqualCount,                                                             \
           Context->BestGraphInfo[0].EqualCount,                                              \
@@ -832,8 +832,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph2_Value,                                                                  \
-          Context->BestGraphInfo[1].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[1],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph2_EqualCount,                                                             \
           Context->BestGraphInfo[1].EqualCount,                                              \
@@ -848,8 +848,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph3_Value,                                                                  \
-          Context->BestGraphInfo[2].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[2],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph3_EqualCount,                                                             \
           Context->BestGraphInfo[2].EqualCount,                                              \
@@ -864,8 +864,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph4_Value,                                                                  \
-          Context->BestGraphInfo[3].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[3],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph4_EqualCount,                                                             \
           Context->BestGraphInfo[3].EqualCount,                                              \
@@ -880,8 +880,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph5_Value,                                                                  \
-          Context->BestGraphInfo[4].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[4],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph5_EqualCount,                                                             \
           Context->BestGraphInfo[4].EqualCount,                                              \
@@ -896,8 +896,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph6_Value,                                                                  \
-          Context->BestGraphInfo[5].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[5],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph6_EqualCount,                                                             \
           Context->BestGraphInfo[5].EqualCount,                                              \
@@ -912,8 +912,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph7_Value,                                                                  \
-          Context->BestGraphInfo[6].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[6],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph7_EqualCount,                                                             \
           Context->BestGraphInfo[6].EqualCount,                                              \
@@ -928,8 +928,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph8_Value,                                                                  \
-          Context->BestGraphInfo[7].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[7],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph8_EqualCount,                                                             \
           Context->BestGraphInfo[7].EqualCount,                                              \
@@ -944,8 +944,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph9_Value,                                                                  \
-          Context->BestGraphInfo[8].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[8],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph9_EqualCount,                                                             \
           Context->BestGraphInfo[8].EqualCount,                                              \
@@ -960,8 +960,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph10_Value,                                                                 \
-          Context->BestGraphInfo[9].Value,                                                   \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[9],                                                         \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph10_EqualCount,                                                            \
           Context->BestGraphInfo[9].EqualCount,                                              \
@@ -976,8 +976,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph11_Value,                                                                 \
-          Context->BestGraphInfo[10].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[10],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph11_EqualCount,                                                            \
           Context->BestGraphInfo[10].EqualCount,                                             \
@@ -992,8 +992,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph12_Value,                                                                 \
-          Context->BestGraphInfo[11].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[11],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph12_EqualCount,                                                            \
           Context->BestGraphInfo[11].EqualCount,                                             \
@@ -1008,8 +1008,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph13_Value,                                                                 \
-          Context->BestGraphInfo[12].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[12],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph13_EqualCount,                                                            \
           Context->BestGraphInfo[12].EqualCount,                                             \
@@ -1024,8 +1024,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph14_Value,                                                                 \
-          Context->BestGraphInfo[13].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[13],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph14_EqualCount,                                                            \
           Context->BestGraphInfo[13].EqualCount,                                             \
@@ -1040,8 +1040,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph15_Value,                                                                 \
-          Context->BestGraphInfo[14].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[14],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph15_EqualCount,                                                            \
           Context->BestGraphInfo[14].EqualCount,                                             \
@@ -1056,8 +1056,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph16_Value,                                                                 \
-          Context->BestGraphInfo[15].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[15],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph16_EqualCount,                                                            \
           Context->BestGraphInfo[15].EqualCount,                                             \
@@ -1072,8 +1072,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph17_Value,                                                                 \
-          Context->BestGraphInfo[16].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[16],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph17_EqualCount,                                                            \
           Context->BestGraphInfo[16].EqualCount,                                             \
@@ -1088,8 +1088,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph18_Value,                                                                 \
-          Context->BestGraphInfo[17].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[17],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph18_EqualCount,                                                            \
           Context->BestGraphInfo[17].EqualCount,                                             \
@@ -1104,8 +1104,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph19_Value,                                                                 \
-          Context->BestGraphInfo[18].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[18],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph19_EqualCount,                                                            \
           Context->BestGraphInfo[18].EqualCount,                                             \
@@ -1120,8 +1120,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph20_Value,                                                                 \
-          Context->BestGraphInfo[19].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[19],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph20_EqualCount,                                                            \
           Context->BestGraphInfo[19].EqualCount,                                             \
@@ -1136,8 +1136,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph21_Value,                                                                 \
-          Context->BestGraphInfo[20].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[20],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph21_EqualCount,                                                            \
           Context->BestGraphInfo[20].EqualCount,                                             \
@@ -1152,8 +1152,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph22_Value,                                                                 \
-          Context->BestGraphInfo[21].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[21],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph22_EqualCount,                                                            \
           Context->BestGraphInfo[21].EqualCount,                                             \
@@ -1168,8 +1168,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph23_Value,                                                                 \
-          Context->BestGraphInfo[22].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[22],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph23_EqualCount,                                                            \
           Context->BestGraphInfo[22].EqualCount,                                             \
@@ -1184,8 +1184,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph24_Value,                                                                 \
-          Context->BestGraphInfo[23].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[23],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph24_EqualCount,                                                            \
           Context->BestGraphInfo[23].EqualCount,                                             \
@@ -1200,8 +1200,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph25_Value,                                                                 \
-          Context->BestGraphInfo[24].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[24],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph25_EqualCount,                                                            \
           Context->BestGraphInfo[24].EqualCount,                                             \
@@ -1216,8 +1216,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph26_Value,                                                                 \
-          Context->BestGraphInfo[25].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[25],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph26_EqualCount,                                                            \
           Context->BestGraphInfo[25].EqualCount,                                             \
@@ -1232,8 +1232,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph27_Value,                                                                 \
-          Context->BestGraphInfo[26].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[26],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph27_EqualCount,                                                            \
           Context->BestGraphInfo[26].EqualCount,                                             \
@@ -1248,8 +1248,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph28_Value,                                                                 \
-          Context->BestGraphInfo[27].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[27],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph28_EqualCount,                                                            \
           Context->BestGraphInfo[27].EqualCount,                                             \
@@ -1264,8 +1264,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph29_Value,                                                                 \
-          Context->BestGraphInfo[28].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[28],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph29_EqualCount,                                                            \
           Context->BestGraphInfo[28].EqualCount,                                             \
@@ -1280,8 +1280,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph30_Value,                                                                 \
-          Context->BestGraphInfo[29].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[29],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph30_EqualCount,                                                            \
           Context->BestGraphInfo[29].EqualCount,                                             \
@@ -1296,8 +1296,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph31_Value,                                                                 \
-          Context->BestGraphInfo[30].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[30],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph31_EqualCount,                                                            \
           Context->BestGraphInfo[30].EqualCount,                                             \
@@ -1312,8 +1312,8 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph32_Value,                                                                 \
-          Context->BestGraphInfo[31].Value,                                                  \
-          OUTPUT_INT)                                                                        \
+          Context->BestGraphInfo[31],                                                        \
+          OUTPUT_BEST_GRAPH_VALUE)                                                           \
                                                                                              \
     ENTRY(BestGraph32_EqualCount,                                                            \
           Context->BestGraphInfo[31].EqualCount,                                             \
@@ -6638,6 +6638,16 @@ Abstract:
 //
 // Define a macro for initializing the local variables prior to writing a row.
 //
+
+#define OUTPUT_BEST_GRAPH_VALUE(Info)                          \
+    do {                                                       \
+        if (DoesBestCoverageTypeUseDouble(                     \
+                Context->BestCoverageType)) {                  \
+            OUTPUT_DOUBLE((Info).ValueAsDouble);               \
+        } else {                                               \
+            OUTPUT_INT((Info).Value);                          \
+        }                                                      \
+    } while (0)
 
 #define TABLE_CREATE_BEST_CSV_PRE_ROW()                                       \
     PCHAR Base;                                                               \

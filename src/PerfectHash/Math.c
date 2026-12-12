@@ -428,7 +428,8 @@ Routine Description:
 
     Given an array of 9 GPU 32-byte sector occupancy counts (0..8 ULONG
     elements per 32-byte sector), construct a quadratic occupancy score and
-    normalized rank in (0, 1].
+    normalized rank in [0.0, 1.0] (0.0 when nothing is assigned, otherwise in
+    (0.0, 1.0]).
 
 Arguments:
 
@@ -487,7 +488,8 @@ Routine Description:
 
     Given an array of 17 GPU 32-byte sector occupancy counts (0..16 USHORT
     elements per 32-byte sector), construct a quadratic occupancy score and
-    normalized rank in (0, 1].
+    normalized rank in [0.0, 1.0] (0.0 when nothing is assigned, otherwise in
+    (0.0, 1.0]).
 
 Arguments:
 

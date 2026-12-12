@@ -218,8 +218,8 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #define IsLookingForBestCoverageTargetValue(Context) \
     ((Context)->State.HasBestCoverageTargetValue != FALSE)
 
-#define BestCoverageTargetValueIsDouble(Context)           \
-    ((Context)->State.HasBestCoverageTargetValue != FALSE)
+#define BestCoverageTargetValueIsDouble(Context) \
+    ((Context)->State.BestCoverageTargetValueIsDouble != FALSE)
 
 #define FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) (                  \
     (Context)->State.FirstSolvedGraphWins == TRUE &&                          \

@@ -4161,23 +4161,15 @@ IsValidPerfectHashTableCreateParameterId(
     FIRST_ENTRY(NumberOfEmptyPages, Highest, >)                       \
     ENTRY(NumberOfEmptyLargePages, Highest, >)                        \
     ENTRY(NumberOfEmptyCacheLines, Highest, >)                        \
-    ENTRY(NumberOfEmptyGpuSectors, Highest, >)                        \
-    ENTRY(NumberOfEmptyGpuCacheLines, Highest, >)                     \
     ENTRY(NumberOfEmptyPages, Lowest, <)                              \
     ENTRY(NumberOfEmptyLargePages, Lowest, <)                         \
     ENTRY(NumberOfEmptyCacheLines, Lowest, <)                         \
-    ENTRY(NumberOfEmptyGpuSectors, Lowest, <)                         \
-    ENTRY(NumberOfEmptyGpuCacheLines, Lowest, <)                      \
     ENTRY(NumberOfUsedPages, Highest, >)                              \
     ENTRY(NumberOfUsedLargePages, Highest, >)                         \
     ENTRY(NumberOfUsedCacheLines, Highest, >)                         \
-    ENTRY(NumberOfUsedGpuSectors, Highest, >)                         \
-    ENTRY(NumberOfUsedGpuCacheLines, Highest, >)                      \
     ENTRY(NumberOfUsedPages, Lowest, <)                               \
     ENTRY(NumberOfUsedLargePages, Lowest, <)                          \
     ENTRY(NumberOfUsedCacheLines, Lowest, <)                          \
-    ENTRY(NumberOfUsedGpuSectors, Lowest, <)                          \
-    ENTRY(NumberOfUsedGpuCacheLines, Lowest, <)                       \
     ENTRY(MaxGraphTraversalDepth, Highest, >)                         \
     ENTRY(MaxGraphTraversalDepth, Lowest, <)                          \
     ENTRY(TotalGraphTraversals, Highest, >)                           \
@@ -4190,24 +4182,12 @@ IsValidPerfectHashTableCreateParameterId(
     ENTRY(MaxAssignedPerCacheLineCountForKeysSubset, Highest, >)      \
     ENTRY(MaxAssignedPerCacheLineCount, Lowest, <)                    \
     ENTRY(MaxAssignedPerCacheLineCountForKeysSubset, Lowest, <)       \
-    ENTRY(MaxAssignedPerGpuSectorCount, Highest, >)                   \
-    ENTRY(MaxAssignedPerGpuSectorCountForKeysSubset, Highest, >)      \
-    ENTRY(MaxAssignedPerGpuSectorCount, Lowest, <)                    \
-    ENTRY(MaxAssignedPerGpuSectorCountForKeysSubset, Lowest, <)       \
-    ENTRY(MaxAssignedPerGpuCacheLineCount, Highest, >)                \
-    ENTRY(MaxAssignedPerGpuCacheLineCountForKeysSubset, Highest, >)   \
-    ENTRY(MaxAssignedPerGpuCacheLineCount, Lowest, <)                 \
-    ENTRY(MaxAssignedPerGpuCacheLineCountForKeysSubset, Lowest, <)    \
     ENTRY(NumberOfPagesUsedByKeysSubset, Lowest, <)                   \
     ENTRY(NumberOfLargePagesUsedByKeysSubset, Lowest, <)              \
     ENTRY(NumberOfCacheLinesUsedByKeysSubset, Lowest, <)              \
-    ENTRY(NumberOfGpuSectorsUsedByKeysSubset, Lowest, <)              \
-    ENTRY(NumberOfGpuCacheLinesUsedByKeysSubset, Lowest, <)           \
     ENTRY(NumberOfPagesUsedByKeysSubset, Highest, >)                  \
     ENTRY(NumberOfLargePagesUsedByKeysSubset, Highest, >)             \
     ENTRY(NumberOfCacheLinesUsedByKeysSubset, Highest, >)             \
-    ENTRY(NumberOfGpuSectorsUsedByKeysSubset, Highest, >)             \
-    ENTRY(NumberOfGpuCacheLinesUsedByKeysSubset, Highest, >)          \
     ENTRY(PredictedNumberOfFilledCacheLines, Lowest, <)               \
     ENTRY(PredictedNumberOfFilledCacheLines, Highest, >)              \
     ENTRY(Slope, Lowest, <)                                           \
@@ -4216,6 +4196,26 @@ IsValidPerfectHashTableCreateParameterId(
     ENTRY(Score, Highest , >)                                         \
     ENTRY(Rank, Lowest , <)                                           \
     ENTRY(Rank, Highest , >)                                          \
+    ENTRY(NumberOfEmptyGpuSectors, Highest, >)                        \
+    ENTRY(NumberOfEmptyGpuCacheLines, Highest, >)                     \
+    ENTRY(NumberOfEmptyGpuSectors, Lowest, <)                         \
+    ENTRY(NumberOfEmptyGpuCacheLines, Lowest, <)                      \
+    ENTRY(NumberOfUsedGpuSectors, Highest, >)                         \
+    ENTRY(NumberOfUsedGpuCacheLines, Highest, >)                      \
+    ENTRY(NumberOfUsedGpuSectors, Lowest, <)                          \
+    ENTRY(NumberOfUsedGpuCacheLines, Lowest, <)                       \
+    ENTRY(MaxAssignedPerGpuSectorCount, Highest, >)                   \
+    ENTRY(MaxAssignedPerGpuSectorCountForKeysSubset, Highest, >)      \
+    ENTRY(MaxAssignedPerGpuSectorCount, Lowest, <)                    \
+    ENTRY(MaxAssignedPerGpuSectorCountForKeysSubset, Lowest, <)       \
+    ENTRY(MaxAssignedPerGpuCacheLineCount, Highest, >)                \
+    ENTRY(MaxAssignedPerGpuCacheLineCountForKeysSubset, Highest, >)   \
+    ENTRY(MaxAssignedPerGpuCacheLineCount, Lowest, <)                 \
+    ENTRY(MaxAssignedPerGpuCacheLineCountForKeysSubset, Lowest, <)    \
+    ENTRY(NumberOfGpuSectorsUsedByKeysSubset, Lowest, <)              \
+    ENTRY(NumberOfGpuCacheLinesUsedByKeysSubset, Lowest, <)           \
+    ENTRY(NumberOfGpuSectorsUsedByKeysSubset, Highest, >)             \
+    ENTRY(NumberOfGpuCacheLinesUsedByKeysSubset, Highest, >)          \
     ENTRY(GpuSectorScore, Lowest, <)                                  \
     ENTRY(GpuSectorScore, Highest, >)                                 \
     ENTRY(GpuSectorRank, Lowest, <)                                   \
@@ -4263,30 +4263,30 @@ DoesBestCoverageTypeRequireKeysSubset(
     _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
     )
 {
-    return (
-        Type ==
-          BestCoverageTypeHighestMaxAssignedPerCacheLineCountForKeysSubsetId ||
-        Type ==
-          BestCoverageTypeLowestMaxAssignedPerCacheLineCountForKeysSubsetId  ||
-        Type ==
-          BestCoverageTypeHighestMaxAssignedPerGpuSectorCountForKeysSubsetId ||
-        Type ==
-          BestCoverageTypeLowestMaxAssignedPerGpuSectorCountForKeysSubsetId  ||
-        Type ==
-          BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountForKeysSubsetId ||
-        Type ==
-          BestCoverageTypeLowestMaxAssignedPerGpuCacheLineCountForKeysSubsetId  ||
-        Type == BestCoverageTypeLowestNumberOfPagesUsedByKeysSubsetId        ||
-        Type == BestCoverageTypeLowestNumberOfLargePagesUsedByKeysSubsetId   ||
-        Type == BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId   ||
-        Type == BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId   ||
-        Type == BestCoverageTypeLowestNumberOfGpuCacheLinesUsedByKeysSubsetId ||
-        Type == BestCoverageTypeHighestNumberOfPagesUsedByKeysSubsetId       ||
-        Type == BestCoverageTypeHighestNumberOfLargePagesUsedByKeysSubsetId  ||
-        Type == BestCoverageTypeHighestNumberOfCacheLinesUsedByKeysSubsetId  ||
-        Type == BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId  ||
-        Type == BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId
-    );
+    switch (Type) {
+        case BestCoverageTypeHighestMaxAssignedPerCacheLineCountForKeysSubsetId:
+        case BestCoverageTypeLowestMaxAssignedPerCacheLineCountForKeysSubsetId:
+        case BestCoverageTypeHighestMaxAssignedPerGpuSectorCountForKeysSubsetId:
+        case BestCoverageTypeLowestMaxAssignedPerGpuSectorCountForKeysSubsetId:
+        case
+          BestCoverageTypeHighestMaxAssignedPerGpuCacheLineCountForKeysSubsetId:
+        case
+          BestCoverageTypeLowestMaxAssignedPerGpuCacheLineCountForKeysSubsetId:
+        case BestCoverageTypeLowestNumberOfPagesUsedByKeysSubsetId:
+        case BestCoverageTypeLowestNumberOfLargePagesUsedByKeysSubsetId:
+        case BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId:
+        case BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId:
+        case BestCoverageTypeLowestNumberOfGpuCacheLinesUsedByKeysSubsetId:
+        case BestCoverageTypeHighestNumberOfPagesUsedByKeysSubsetId:
+        case BestCoverageTypeHighestNumberOfLargePagesUsedByKeysSubsetId:
+        case BestCoverageTypeHighestNumberOfCacheLinesUsedByKeysSubsetId:
+        case BestCoverageTypeHighestNumberOfGpuSectorsUsedByKeysSubsetId:
+        case BestCoverageTypeHighestNumberOfGpuCacheLinesUsedByKeysSubsetId:
+            return TRUE;
+
+        default:
+            return FALSE;
+    }
 }
 
 FORCEINLINE

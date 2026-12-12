@@ -184,8 +184,9 @@ typedef const WCHAR *PCWCHAR;
 #endif
 
 #ifndef BYTES_TO_GPU_CACHE_LINES
-#define BYTES_TO_GPU_CACHE_LINES(Size) (                                             \
-    (((Size) >> GPU_CACHE_LINE_SHIFT) + (((Size) & (GPU_CACHE_LINE_SIZE - 1)) != 0)) \
+#define BYTES_TO_GPU_CACHE_LINES(Size) (               \
+    (((Size) >> GPU_CACHE_LINE_SHIFT) +                \
+     (((Size) & (GPU_CACHE_LINE_SIZE - 1)) != 0))      \
 )
 #endif
 

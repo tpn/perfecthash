@@ -1082,6 +1082,14 @@ FinishedSolution:
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
         ASSERT(Graph != NULL);
+
+        if (IsUsingAssigned16(Graph)) {
+            CopyCoverage16(Table->Coverage16,
+                           &Graph->Assigned16MemoryCoverage);
+        } else {
+            CopyCoverage(Table->Coverage,
+                         &Graph->AssignedMemoryCoverage);
+        }
     }
 
     //

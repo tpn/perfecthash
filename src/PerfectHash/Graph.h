@@ -267,10 +267,10 @@ C_ASSERT((sizeof(ASSIGNED) >> 1) == ASSIGNED_SHIFT);
 #define GPU_CACHE_LINE_SIZE (1 << GPU_CACHE_LINE_SHIFT) // 128
 #endif
 
-#define NUM_ASSIGNED_PER_PAGE           (PAGE_SIZE           / sizeof(ASSIGNED))
-#define NUM_ASSIGNED_PER_LARGE_PAGE     (LARGE_PAGE_SIZE     / sizeof(ASSIGNED))
-#define NUM_ASSIGNED_PER_CACHE_LINE     (CACHE_LINE_SIZE     / sizeof(ASSIGNED))
-#define NUM_ASSIGNED_PER_GPU_SECTOR     (GPU_SECTOR_SIZE     / sizeof(ASSIGNED))
+#define NUM_ASSIGNED_PER_PAGE           (PAGE_SIZE / sizeof(ASSIGNED))
+#define NUM_ASSIGNED_PER_LARGE_PAGE     (LARGE_PAGE_SIZE / sizeof(ASSIGNED))
+#define NUM_ASSIGNED_PER_CACHE_LINE     (CACHE_LINE_SIZE / sizeof(ASSIGNED))
+#define NUM_ASSIGNED_PER_GPU_SECTOR     (GPU_SECTOR_SIZE / sizeof(ASSIGNED))
 #define NUM_ASSIGNED_PER_GPU_CACHE_LINE (GPU_CACHE_LINE_SIZE / sizeof(ASSIGNED))
 #define NUM_CACHE_LINES_PER_PAGE        (PAGE_SIZE / CACHE_LINE_SIZE)
 
@@ -443,8 +443,18 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
     ULONG NumberOfEmptyGpuCacheLines;
 
 #define TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR (NUM_ASSIGNED_PER_GPU_SECTOR + 1)
+#define MAX_TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR \
+    ((GPU_SECTOR_SIZE / sizeof(USHORT)) + 1)
 
-    ULONG NumberOfAssignedPerGpuSectorCounts[TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR];
+    //
+    // Size the histogram for up to 16 USHORT elements per 32-byte GPU sector
+    // (17 bins: 0..16) so FastRange solves that use ULONG vertices during
+    // solving (32,768 < NumberOfKeys <= 65,536) while emitting a 16-bit USHORT
+    // GPU table can evaluate exact 16-bit GPU sector occupancy.
+    //
+
+    ULONG NumberOfAssignedPerGpuSectorCounts[
+                                         MAX_TOTAL_NUM_ASSIGNED_PER_GPU_SECTOR];
 
     union {
         ULONG MaxAssignedPerGpuSectorCount;
@@ -618,11 +628,12 @@ typedef union _VERTEX163 {
 #define ASSIGNED16_SHIFT 1
 C_ASSERT((sizeof(ASSIGNED16) >> 1) == ASSIGNED16_SHIFT);
 
-#define NUM_ASSIGNED16_PER_PAGE           (PAGE_SIZE           / sizeof(ASSIGNED16))
-#define NUM_ASSIGNED16_PER_LARGE_PAGE     (LARGE_PAGE_SIZE     / sizeof(ASSIGNED16))
-#define NUM_ASSIGNED16_PER_CACHE_LINE     (CACHE_LINE_SIZE     / sizeof(ASSIGNED16))
-#define NUM_ASSIGNED16_PER_GPU_SECTOR     (GPU_SECTOR_SIZE     / sizeof(ASSIGNED16))
-#define NUM_ASSIGNED16_PER_GPU_CACHE_LINE (GPU_CACHE_LINE_SIZE / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_PAGE         (PAGE_SIZE / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_LARGE_PAGE   (LARGE_PAGE_SIZE / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_CACHE_LINE   (CACHE_LINE_SIZE / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_GPU_SECTOR   (GPU_SECTOR_SIZE / sizeof(ASSIGNED16))
+#define NUM_ASSIGNED16_PER_GPU_CACHE_LINE \
+    (GPU_CACHE_LINE_SIZE / sizeof(ASSIGNED16))
 
 //
 // For the human readers that don't like doing C preprocessor mental math,
@@ -858,11 +869,15 @@ C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, TotalNumberOfGpuCacheLines) ==
 C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, NumberOfAssignedPerPage) ==
          FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, NumberOfAssignedPerPage));
 
-C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, NumberOfAssignedPerLargePage) ==
-         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, NumberOfAssignedPerLargePage));
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE,
+                      NumberOfAssignedPerLargePage) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE,
+                      NumberOfAssignedPerLargePage));
 
-C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, NumberOfAssignedPerCacheLine) ==
-         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, NumberOfAssignedPerCacheLine));
+C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE,
+                      NumberOfAssignedPerCacheLine) ==
+         FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE,
+                      NumberOfAssignedPerCacheLine));
 
 C_ASSERT(FIELD_OFFSET(ASSIGNED_MEMORY_COVERAGE, SubsetHitsPerGpuSector) ==
          FIELD_OFFSET(ASSIGNED16_MEMORY_COVERAGE, SubsetHitsPerGpuSector));
