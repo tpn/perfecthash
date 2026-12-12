@@ -1373,6 +1373,11 @@ PhPilotQueryProcessorGroups(
     }
 
     if (!UsedExInfo) {
+        //
+        // Intentionally disable explicit multi-group pinning rather than
+        // synthesizing masks from GetActiveProcessorCount(), which can omit
+        // active processors on sparse group masks.
+        //
         return 0u;
     }
 

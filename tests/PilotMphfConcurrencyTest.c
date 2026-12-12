@@ -36,6 +36,7 @@ Abstract:
 #include <unistd.h>
 #endif
 
+#ifdef PH_WINDOWS
 static
 uint32_t
 PhPilotTestPopcnt64(
@@ -50,6 +51,7 @@ PhPilotTestPopcnt64(
     }
     return Count;
 }
+#endif
 
 static
 double
@@ -375,6 +377,31 @@ PhPilotComputeGuaranteedMultiGroupMask(
     return AnyStartGroup ? GuaranteedMask : 0ULL;
 }
 
+typedef struct _PH_PILOT_CPU_SET_BUILD_CONTEXT {
+    const uint32_t *Keys;
+    uint64_t KeyCount;
+    HRESULT Hr;
+    PPH_PILOT_MPHF_TABLE Table;
+} PH_PILOT_CPU_SET_BUILD_CONTEXT;
+
+static
+DWORD
+WINAPI
+PhPilotCpuSetBuildThreadProc(
+    _In_ LPVOID Param
+    )
+{
+    PH_PILOT_CPU_SET_BUILD_CONTEXT *Context =
+        (PH_PILOT_CPU_SET_BUILD_CONTEXT *)Param;
+
+    Context->Hr = PhPilotMphfCreate32(Context->Keys,
+                                      Context->KeyCount,
+                                      PH_PILOT_MAX_THREADS,
+                                      0x123456789ABCDEF0ULL,
+                                      &Context->Table);
+    return 0u;
+}
+
 static
 int
 PhPilotTestCpuSetPolicyPreservation(
@@ -400,6 +427,8 @@ PhPilotTestCpuSetPolicyPreservation(
     const size_t KeyCount = 1600000u;
     uint32_t *Keys = NULL;
     size_t Index;
+    PH_PILOT_CPU_SET_BUILD_CONTEXT BuildContext;
+    HANDLE BuildThread;
     PPH_PILOT_MPHF_TABLE Table = NULL;
     HRESULT Hr;
     int Failed = 0;
@@ -506,11 +535,30 @@ PhPilotTestCpuSetPolicyPreservation(
         return 0;
     }
 
-    Hr = PhPilotMphfCreate32(Keys,
-                             (uint64_t)KeyCount,
-                             PH_PILOT_MAX_THREADS,
-                             0x123456789ABCDEF0ULL,
-                             &Table);
+    memset(&BuildContext, 0, sizeof(BuildContext));
+    BuildContext.Keys = Keys;
+    BuildContext.KeyCount = (uint64_t)KeyCount;
+    BuildContext.Hr = E_FAIL;
+
+    BuildThread = CreateThread(NULL,
+                               0,
+                               PhPilotCpuSetBuildThreadProc,
+                               &BuildContext,
+                               0,
+                               NULL);
+    if (BuildThread != NULL) {
+        WaitForSingleObject(BuildThread, INFINITE);
+        CloseHandle(BuildThread);
+        Hr = BuildContext.Hr;
+        Table = BuildContext.Table;
+    } else {
+        SwitchToThread();
+        Hr = PhPilotMphfCreate32(Keys,
+                                 (uint64_t)KeyCount,
+                                 PH_PILOT_MAX_THREADS,
+                                 0x123456789ABCDEF0ULL,
+                                 &Table);
+    }
     (VOID)SetDefaultCpuSetsFn(GetCurrentProcess(), NULL, 0u);
 
     if (FAILED(Hr) || !Table) {
