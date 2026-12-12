@@ -193,6 +193,7 @@ Return Value:
     Table = TlsContext->Table;
     TableCreateFlags.AsULongLong = TlsContext->TableCreateFlags.AsULongLong;
 
+    Graph->Context = Table->Context;
     Graph->HashFunctionId = TlsContext->Table->HashFunctionId;
     Graph->Flags.UsingAssigned16 = (
         Table->State.UsingAssigned16 != FALSE &&
@@ -282,9 +283,12 @@ Return Value:
 
     PushedContext = FALSE;
     DeviceContext = NULL;
-
-    if (Graph->Info && Graph->Info->Context) {
+    Context = Graph->Context;
+    if (Context == NULL && Graph->Info != NULL) {
         Context = Graph->Info->Context;
+    }
+
+    if (Context != NULL) {
         Cu = Context->Cu;
 
         if (Graph->CuSolveContext &&
@@ -425,8 +429,8 @@ GraphCuSetInfo(
 Routine Description:
 
     Registers information about a graph with an individual graph instance.
-    As table resizing isn't supported with GPU graphs, this routine will only
-    ever be called once per graph.
+    Called prior to initial solving and again whenever a table resize event
+    updates the graph dimensions.
 
 Arguments:
 
@@ -1123,6 +1127,9 @@ Return Value:
     HRESULT Result;
     CU_RESULT CuResult;
     PGRAPH DeviceGraph;
+    BOOLEAN SubmitFinished;
+    ULONGLONG AttemptIndex;
+    ULONGLONG GlobalAttempt;
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
@@ -1152,41 +1159,54 @@ Return Value:
     ++Graph->ThreadAttempt;
 
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
-
-    if ((Context->FinishedCount == 0) &&
-        Graph->Attempt - 1 == Context->ResizeTableThreshold) {
-
-        if (!SetEvent(Context->TryLargerTableSizeEvent)) {
-            SYS_ERROR(SetEvent);
-            Result = PH_E_SYSTEM_CALL_FAILED;
-            goto Error;
-        }
-        SetStopSolving(Context);
-        return PH_S_TABLE_RESIZE_IMMINENT;
-    }
+    AttemptIndex = (ULONGLONG)(Graph->Attempt - 1);
+    GlobalAttempt = (
+        Context->TotalNumberOfAttemptsWithSmallerTableSizes + AttemptIndex
+    );
 
     //
-    // Check if we're capping fixed or maximum attempts; if so, and we've made
-    // sufficient attempts, indicate stop solving.
+    // Check solve-wide fixed or maximum attempt caps first so that equal or
+    // exhausted global attempt budgets stop cleanly instead of triggering an
+    // unbounded resize loop.
     //
 
+    SubmitFinished = FALSE;
     if (Context->FixedAttempts > 0) {
-        if (Graph->Attempt - 1 == Context->FixedAttempts) {
+        if (GlobalAttempt >= Context->FixedAttempts) {
             Context->State.FixedAttemptsReached = TRUE;
             Result = PH_S_FIXED_ATTEMPTS_REACHED;
+            SubmitFinished = (BOOLEAN)(GlobalAttempt == Context->FixedAttempts);
         }
     } else if (Context->MaxAttempts > 0) {
-        if (Graph->Attempt - 1 == Context->MaxAttempts) {
+        if (GlobalAttempt >= Context->MaxAttempts) {
             Context->State.MaxAttemptsReached = TRUE;
             Result = PH_S_MAX_ATTEMPTS_REACHED;
+            SubmitFinished = (BOOLEAN)(GlobalAttempt == Context->MaxAttempts);
         }
     }
 
     if (Result != S_OK) {
         CONTEXT_END_TIMERS(Solve);
         SetStopSolving(Context);
-        SubmitThreadpoolWork(Context->FinishedWork);
+        if (SubmitFinished != FALSE) {
+            SubmitThreadpoolWork(Context->FinishedWork);
+        }
         return Result;
+    }
+
+    if ((Context->FinishedCount == 0) &&
+        (Context->ResizeTableThreshold > 0) &&
+        (AttemptIndex >= Context->ResizeTableThreshold)) {
+
+        if (AttemptIndex == Context->ResizeTableThreshold) {
+            if (!SetEvent(Context->TryLargerTableSizeEvent)) {
+                SYS_ERROR(SetEvent);
+                Result = PH_E_SYSTEM_CALL_FAILED;
+                goto Error;
+            }
+        }
+        SetStopSolving(Context);
+        return PH_S_TABLE_RESIZE_IMMINENT;
     }
 
     //

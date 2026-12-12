@@ -1,12 +1,30 @@
-"""Verify CMAKE_CUDA_ARCHITECTURES defaults to 'native' and honors explicit values."""
+"""Verify CMAKE_CUDA_ARCHITECTURES 'native' default and explicit/disabled overrides."""
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+
+def parse_cmake_version(cmake_exe: str) -> tuple[int, int]:
+    res = subprocess.run(
+        [cmake_exe, "--version"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=30,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise AssertionError(f"cmake --version failed:\n{res.stdout}")
+    match = re.search(r"cmake version (\d+)\.(\d+)", res.stdout, re.IGNORECASE)
+    if not match:
+        raise AssertionError(f"Unable to parse CMake version from:\n{res.stdout}")
+    return int(match.group(1)), int(match.group(2))
 
 
 def read_cached_cuda_arch(build_dir: Path) -> str:
@@ -18,6 +36,88 @@ def read_cached_cuda_arch(build_dir: Path) -> str:
             _, _, value = line.partition("=")
             return value.strip()
     raise AssertionError(f"CMAKE_CUDA_ARCHITECTURES not found in {cache_path}")
+
+
+def probe_visible_gpu_arches(cuda_compiler: str, env: dict[str, str]) -> set[str]:
+    """Probe visible GPU compute capabilities using __nvcc_device_query."""
+    arches: set[str] = set()
+    query_candidates: list[Path] = []
+    if cuda_compiler:
+        query_candidates.append(
+            Path(cuda_compiler).resolve().parent / "__nvcc_device_query"
+        )
+        query_candidates.append(
+            Path(cuda_compiler).resolve().parent / "__nvcc_device_query.exe"
+        )
+    for candidate in (*query_candidates, Path("__nvcc_device_query")):
+        try:
+            dq = subprocess.run(
+                [str(candidate)],
+                env=env,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
+            )
+        except FileNotFoundError:
+            continue
+        if dq.returncode == 0 and dq.stdout.strip():
+            for tok in re.split(r"[,;\s]+", dq.stdout.strip()):
+                cleaned = tok.strip().replace(".", "")
+                if cleaned.isdigit():
+                    arches.add(cleaned)
+            if arches:
+                return arches
+
+    if env.get("CUDA_VISIBLE_DEVICES", "unset") not in ("", "-1"):
+        try:
+            smi = subprocess.run(
+                ["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"],
+                env=env,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
+            )
+            if smi.returncode == 0:
+                for raw_cap in smi.stdout.splitlines():
+                    cleaned = raw_cap.strip().replace(".", "")
+                    if cleaned.isdigit():
+                        arches.add(cleaned)
+        except FileNotFoundError:
+            pass
+    return arches
+
+
+def choose_supported_explicit_arch(cuda_compiler: str, env: dict[str, str]) -> str:
+    """Pick an explicit SM number supported by the active nvcc toolchain."""
+    nvcc = cuda_compiler or "nvcc"
+    try:
+        res = subprocess.run(
+            [nvcc, "--list-gpu-arch"],
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
+        if res.returncode == 0:
+            supported: list[str] = []
+            for line in res.stdout.splitlines():
+                match = re.search(r"compute_(\d+)", line.strip())
+                if match:
+                    supported.append(match.group(1))
+            for preferred in ("89", "90", "86", "80", "75", "120"):
+                if preferred in supported:
+                    return preferred
+            if supported:
+                return supported[-1]
+    except FileNotFoundError:
+        pass
+    return "75"
 
 
 def main() -> int:
@@ -34,6 +134,7 @@ def main() -> int:
     cuda_compiler = sys.argv[5] if len(sys.argv) >= 6 and sys.argv[5] else ""
     generator = sys.argv[6] if len(sys.argv) >= 7 and sys.argv[6] else ""
 
+    cmake_ver = parse_cmake_version(cmake_exe)
     clean_env = dict(os.environ)
     clean_env.pop("CUDAARCHS", None)
 
@@ -53,22 +154,8 @@ def main() -> int:
         base_args.extend(["-G", generator])
 
     # 1. Unset CMAKE_CUDA_ARCHITECTURES & unset CUDAARCHS -> defaults to "native"
-    #    (which CMake's enable_language(CUDA) either keeps as "native" or resolves
-    #    to the active GPU's compute capability such as "120" or "103" rather than
-    #    falling back to legacy "52").
-    host_caps: set[str] = set()
-    smi = subprocess.run(
-        ["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"],
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    if smi.returncode == 0:
-        for raw_cap in smi.stdout.splitlines():
-            cleaned = raw_cap.strip().replace(".", "")
-            if cleaned.isdigit():
-                host_caps.add(cleaned)
+    #    when CMake >= 3.24 and a GPU is visible to __nvcc_device_query.
+    host_caps = probe_visible_gpu_arches(cuda_compiler, clean_env)
 
     with tempfile.TemporaryDirectory(prefix="ph-cuda-arch-def-") as tmp_def:
         res = subprocess.run(
@@ -89,20 +176,22 @@ def main() -> int:
         arch_tokens = {
             tok.split("-")[0].strip() for tok in arch_val.split(";") if tok.strip()
         }
-        if arch_val != "native":
-            if host_caps and not (arch_tokens & host_caps):
+        if cmake_ver >= (3, 24) and host_caps:
+            if arch_val != "native" and not (arch_tokens & host_caps):
                 raise AssertionError(
-                    f"Expected native GPU arch in {sorted(host_caps)}, got '{arch_val}'"
+                    f"Expected 'native' or GPU arch in {sorted(host_caps)}, "
+                    f"got '{arch_val}'"
                 )
-            if not host_caps and not arch_tokens:
-                raise AssertionError(
-                    f"Expected non-empty CMAKE_CUDA_ARCHITECTURES, got '{arch_val}'"
-                )
+        elif not arch_tokens:
+            raise AssertionError(
+                f"Expected non-empty CMAKE_CUDA_ARCHITECTURES, got '{arch_val}'"
+            )
 
-    # 2. Explicit -DCMAKE_CUDA_ARCHITECTURES=89 -> preserved as "89"
+    # 2. Explicit -DCMAKE_CUDA_ARCHITECTURES=<sm> -> preserved verbatim.
+    explicit_arch = choose_supported_explicit_arch(cuda_compiler, clean_env)
     with tempfile.TemporaryDirectory(prefix="ph-cuda-arch-exp-") as tmp_exp:
         res = subprocess.run(
-            [*base_args, "-B", tmp_exp, "-DCMAKE_CUDA_ARCHITECTURES=89"],
+            [*base_args, "-B", tmp_exp, f"-DCMAKE_CUDA_ARCHITECTURES={explicit_arch}"],
             env=clean_env,
             text=True,
             stdout=subprocess.PIPE,
@@ -112,18 +201,46 @@ def main() -> int:
         )
         if res.returncode != 0:
             raise AssertionError(
-                "CMake configure with explicit CMAKE_CUDA_ARCHITECTURES=89 failed:\n"
+                "CMake configure with explicit "
+                f"CMAKE_CUDA_ARCHITECTURES={explicit_arch} failed:\n"
                 f"{res.stdout}"
             )
         arch_val = read_cached_cuda_arch(Path(tmp_exp))
-        if arch_val != "89":
+        if arch_val != explicit_arch:
             raise AssertionError(
-                f"Expected explicit CMAKE_CUDA_ARCHITECTURES='89', got '{arch_val}'"
+                f"Expected explicit CMAKE_CUDA_ARCHITECTURES='{explicit_arch}', "
+                f"got '{arch_val}'"
             )
 
-    # 3. GPU-less configure (CUDA_VISIBLE_DEVICES="") -> must not force "native"
+    # 3. PERFECTHASH_ENABLE_NATIVE_ARCH=OFF -> must not force "native" even when a GPU
+    #    is visible (portable distribution / packaging builds).
+    with tempfile.TemporaryDirectory(prefix="ph-cuda-arch-nonative-") as tmp_nonative:
+        res = subprocess.run(
+            [*base_args, "-B", tmp_nonative, "-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF"],
+            env=clean_env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=180,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise AssertionError(
+                "CMake configure with PERFECTHASH_ENABLE_NATIVE_ARCH=OFF failed:\n"
+                f"{res.stdout}"
+            )
+        arch_val = read_cached_cuda_arch(Path(tmp_nonative))
+        if arch_val == "native" or not arch_val:
+            raise AssertionError(
+                "Expected non-'native' compiler default CMAKE_CUDA_ARCHITECTURES when "
+                f"PERFECTHASH_ENABLE_NATIVE_ARCH=OFF, got '{arch_val}'"
+            )
+
+    # 4. GPU-less configure (CUDA_VISIBLE_DEVICES="-1") -> must not force "native"
     #    (which would fail nvcc -arch=native on headless/conda build hosts).
-    gpuless_env = dict(clean_env, CUDA_VISIBLE_DEVICES="")
+    #    Note: "-1" hides CUDA devices on both Linux and Windows (where setting an
+    #    env var to "" deletes it from the child process environment).
+    gpuless_env = dict(clean_env, CUDA_VISIBLE_DEVICES="-1")
     with tempfile.TemporaryDirectory(prefix="ph-cuda-arch-nogpu-") as tmp_nogpu:
         res = subprocess.run(
             [*base_args, "-B", tmp_nogpu],
@@ -136,7 +253,7 @@ def main() -> int:
         )
         if res.returncode != 0:
             raise AssertionError(
-                "CMake GPU-less configure (CUDA_VISIBLE_DEVICES='') failed:\n"
+                "CMake GPU-less configure (CUDA_VISIBLE_DEVICES='-1') failed:\n"
                 f"{res.stdout}"
             )
         arch_val = read_cached_cuda_arch(Path(tmp_nogpu))

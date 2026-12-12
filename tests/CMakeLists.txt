@@ -624,9 +624,16 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
         )
 
+        add_test(
+            NAME perfecthash.cuda.chm02.load-index-roundtrip
+            COMMAND perfecthash_unit_tests
+                --gtest_filter=PerfectHashOnlineTests.Chm02FileSaveLoadAndIndexAssigned16And32
+        )
+
         set_tests_properties(
             perfecthash.cuda.cmake.arch-default
             perfecthash.cuda.chm02.bipartite-fastrange-resize
+            perfecthash.cuda.chm02.load-index-roundtrip
             perfecthash.cuda.chm02.hologram.nofileio
             perfecthash.cuda.chm02.hologram.fileio
             perfecthash.cuda.chm02.hologram.nondebug

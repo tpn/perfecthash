@@ -53,4 +53,20 @@ CopyGraphInfoToDevices(
     _In_ PGRAPH_INFO GraphInfo
     );
 
+VOID
+ResetChm02GraphRolesAndSolveState(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ BOOLEAN IsResize
+    );
+
+VOID
+ClearChm02GraphStackInfoPointers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+VOID
+ReleaseChm02Graphs(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

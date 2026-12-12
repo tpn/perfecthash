@@ -426,12 +426,24 @@ Return Value:
         }
 
         //
-        // If we haven't been asked to use the previous table size, reset the
-        // table's requested number of elements back to 0.
+        // If we haven't been asked to use the previous table size, or if a
+        // cached FastRange non-power-of-two table size is incompatible with
+        // standard power-of-two masking (or smaller than the key count),
+        // reset the table's requested number of elements back to 0.
         //
 
         if (TableCreateFlags.UsePreviousTableSize == FALSE) {
             Table->RequestedNumberOfTableElements.QuadPart = 0;
+        } else if (Table->RequestedNumberOfTableElements.QuadPart > 0 &&
+                   !IsModulusMasking(MaskFunctionId)) {
+            if (TableCreateFlags.UseFastRange == FALSE &&
+                !IsPowerOfTwo(Table->RequestedNumberOfTableElements.QuadPart)) {
+                Table->RequestedNumberOfTableElements.QuadPart = 0;
+            } else if (TableCreateFlags.UseFastRange != FALSE &&
+                       Table->RequestedNumberOfTableElements.QuadPart <
+                       Keys->NumberOfKeys.QuadPart) {
+                Table->RequestedNumberOfTableElements.QuadPart = 0;
+            }
         }
     } else {
         Table->RequestedNumberOfTableElements.QuadPart = 0;

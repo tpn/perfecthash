@@ -150,6 +150,8 @@ Return Value:
     ULONG WaitResult;
     ULONGLONG Closest;
     ULONGLONG LastClosest;
+    ULONGLONG NumberOfKeys;
+    ULONGLONG ResizeAttempts;
     GRAPH_INFO Info;
     GRAPH_INFO PrevInfo;
     PALLOCATOR Allocator;
@@ -157,7 +159,6 @@ Return Value:
     PHANDLE Event;
     ULONG Concurrency;
     ULONG CuConcurrency;
-    ULONG TotalNumberOfGraphs;
     ULONG NumberOfSolveContexts;
     ULONG NumberOfDeviceContexts;
     PVOID KeysBaseAddress;
@@ -237,7 +238,6 @@ Return Value:
 
     Context = Table->Context;
     Allocator = Table->Allocator;
-    TotalNumberOfGraphs = 0;
 
     //
     // Initialize aliases.
@@ -477,6 +477,8 @@ RetryWithLargerTableSize:
         }
     }
 
+    ResetChm02GraphRolesAndSolveState(Context, (BOOLEAN)(Attempt > 1));
+
     Context->AlgorithmContext = &Info;
 
     //
@@ -682,18 +684,32 @@ RetryWithLargerTableSize:
             goto FinishedSolution;
         }
 
+        if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
+            WAIT_OBJECT_0 ||
+            (Context->SolveDeadlineMilliseconds != 0 &&
+             GetTickCount64() >= Context->SolveDeadlineMilliseconds)) {
+            Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            goto Error;
+        }
+
         if (Context->NumberOfTableResizeEvents >= Context->ResizeLimit) {
             Result = PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED;
             goto Error;
         }
 
         Context->NumberOfTableResizeEvents++;
-        Context->TotalNumberOfAttemptsWithSmallerTableSizes += (
-            Context->Attempts
-        );
+        ResizeAttempts = (ULONGLONG)Context->Attempts;
+        if (Context->ResizeTableThreshold > 0 &&
+            ResizeAttempts > Context->ResizeTableThreshold) {
+            ResizeAttempts = Context->ResizeTableThreshold;
+        }
+        Context->TotalNumberOfAttemptsWithSmallerTableSizes += ResizeAttempts;
 
+        NumberOfKeys = Table->Keys->NumberOfKeys.QuadPart;
         Closest = (
-            Info.Dimensions.NumberOfEdges - Context->HighestDeletedEdgesCount
+            (NumberOfKeys > Context->HighestDeletedEdgesCount)
+                ? (NumberOfKeys - Context->HighestDeletedEdgesCount)
+                : 0
         );
         LastClosest = (
             Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes
@@ -783,6 +799,12 @@ RetryWithLargerTableSize:
 
             if (Context->State.AllGraphsFailedMemoryAllocation == TRUE) {
                 Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
+            } else if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
+                                           0) == WAIT_OBJECT_0 ||
+                       (Context->SolveDeadlineMilliseconds != 0 &&
+                        GetTickCount64() >=
+                            Context->SolveDeadlineMilliseconds)) {
+                Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }
@@ -964,9 +986,9 @@ FinishedSolution:
     Context->SolvedContext = Graph;
 
     //
-    // CPU winners can be saved while verification runs. CUDA winners use
-    // managed memory, so host file workers must wait for the verification
-    // stream to finish reading the same assigned array.
+    // CPU winners can be saved while verification runs. For CUDA winners,
+    // defer save file work until after GPU verification completes and sets
+    // VerifiedTableEvent.
     //
 
     if (!NoFileIo(Table)) {
@@ -1310,58 +1332,13 @@ ReleaseGraphs:
         Result = PH_I_CUDA_OUT_OF_MEMORY;
     }
 
-    Graphs = Context->Graphs;
+    //
+    // Clear stack-local GRAPH_INFO pointers on context-owned Chm02 graphs.
+    // The graph instances themselves are cached on Context for reuse and
+    // released during PerfectHashContextRundown while CUDA contexts remain live.
+    //
 
-    if (Graphs) {
-
-        ULONG ReferenceCount;
-
-        //
-        // Walk the array of graph instances and release each one (assuming it
-        // is not NULL), then free the array buffer.
-        //
-
-        for (Index = 0; Index < TotalNumberOfGraphs; Index++) {
-
-            Graph = Graphs[Index];
-
-            if (Graph != NULL) {
-
-                if (Graph->CpuGraph != NULL) {
-
-                    ReferenceCount = Graph->CpuGraph->Vtbl->Release(
-                        Graph->CpuGraph
-                    );
-
-                    //
-                    // Invariant check: reference count should always be 0 here.
-                    //
-
-                    if (ReferenceCount != 0) {
-                        Result = PH_E_INVARIANT_CHECK_FAILED;
-                        PH_ERROR(CpuGraphReferenceCountNotZero, Result);
-                        PH_RAISE(Result);
-                    }
-                }
-
-                ReferenceCount = Graph->Vtbl->Release(Graph);
-
-                //
-                // Invariant check: reference count should always be 0 here.
-                //
-
-                if (ReferenceCount != 0) {
-                    Result = PH_E_INVARIANT_CHECK_FAILED;
-                    PH_ERROR(GraphReferenceCountNotZero, Result);
-                    PH_RAISE(Result);
-                }
-
-                Graphs[Index] = NULL;
-            }
-        }
-
-        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Graphs);
-    }
+    ClearChm02GraphStackInfoPointers(Context);
 
     //
     // Explicitly reset all events before returning.
