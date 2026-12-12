@@ -112,10 +112,11 @@ endif()
 
 file(READ "${gen_hpp}" hpp_text)
 foreach(expected_token
+        "index_from_downsized("
         "downsize_key_fast("
-        "inline namespace isa_sve2_bitperm"
-        "inline namespace isa_bmi2"
-        "inline namespace isa_portable")
+        "namespace isa_sve2_bitperm"
+        "namespace isa_bmi2"
+        "namespace isa_portable")
   string(FIND "${hpp_text}" "${expected_token}" tok_pos)
   if(tok_pos EQUAL -1)
     message(FATAL_ERROR "Expected '${expected_token}' in downsized 64-bit header ${gen_hpp}")
@@ -343,8 +344,11 @@ file(WRITE "${isa_src_dir}/parity_driver.cpp"
 "    namespace tbl = perfecthash::generated::${table_name};\n"
 "    static_assert(tbl::kSupported, \"Expected downsized64 table kSupported\");\n"
 "#ifdef PH_REQUIRE_ISA_NS\n"
-"    (void)&tbl::PH_REQUIRE_ISA_NS::index;\n"
+"    namespace active_isa = tbl::PH_REQUIRE_ISA_NS;\n"
+"#else\n"
+"    namespace active_isa = tbl::isa_portable;\n"
 "#endif\n"
+"    (void)&active_isa::index;\n"
 "    std::vector<std::uint8_t> seen(static_cast<std::size_t>(tbl::index_mask) + 1u, 0u);\n"
 "    FILE* out = (argc > 1) ? std::fopen(argv[1], \"wb\") : nullptr;\n"
 "    if (argc > 1 && !out) {\n"
@@ -353,13 +357,13 @@ file(WRITE "${isa_src_dir}/parity_driver.cpp"
 "    for (auto key : tbl::keys) {\n"
 "        const auto u64 = static_cast<std::uint64_t>(key);\n"
 "        const auto slow_ds = tbl::downsize_key(u64);\n"
-"        const auto fast_ds = tbl::downsize_key_fast(u64);\n"
+"        const auto fast_ds = active_isa::downsize_key_fast(u64);\n"
 "        if (fast_ds != slow_ds) {\n"
 "            if (out) std::fclose(out);\n"
 "            return 3;\n"
 "        }\n"
-"        const std::uint32_t idx = tbl::index(key);\n"
-"        if (idx >= seen.size() || seen[idx] != 0u) {\n"
+"        const std::uint32_t idx = active_isa::index(key);\n"
+"        if (idx != tbl::index(key) || idx >= seen.size() || seen[idx] != 0u) {\n"
 "            if (out) std::fclose(out);\n"
 "            return 4;\n"
 "        }\n"
@@ -376,39 +380,66 @@ file(WRITE "${isa_src_dir}/parity_driver.cpp"
 "}\n"
 )
 
-file(WRITE "${isa_src_dir}/tu_accel.cpp"
+file(WRITE "${isa_src_dir}/shared_wrapper.hpp"
+"#pragma once\n"
 "#include \"${table_name}_CppHeaderOnly.hpp\"\n"
-"namespace tbl_acc = perfecthash::generated::${table_name};\n"
-"extern \"C\" const void* ph_accel_downsize_fn() {\n"
-"    return reinterpret_cast<const void*>(&tbl_acc::downsize_key_fast);\n"
+"inline std::uint32_t ph_shared_wrapper_index(std::uint64_t k) {\n"
+"    return perfecthash::generated::${table_name}::index(k);\n"
 "}\n"
-"extern \"C\" const void* ph_accel_index_fn() {\n"
+)
+
+file(WRITE "${isa_src_dir}/tu_accel.cpp"
+"#include \"shared_wrapper.hpp\"\n"
+"namespace tbl_acc = perfecthash::generated::${table_name};\n"
+"extern \"C\" const void* ph_accel_wrapper_fn() {\n"
+"    return reinterpret_cast<const void*>(&ph_shared_wrapper_index);\n"
+"}\n"
+"extern \"C\" const void* ph_accel_default_index_fn() {\n"
 "    return reinterpret_cast<const void*>(&tbl_acc::index);\n"
 "}\n"
+"extern \"C\" const void* ph_accel_downsize_fn() {\n"
+"    return reinterpret_cast<const void*>(&tbl_acc::PH_ACCEL_ISA_NS::downsize_key_fast);\n"
+"}\n"
+"extern \"C\" const void* ph_accel_index_fn() {\n"
+"    return reinterpret_cast<const void*>(&tbl_acc::PH_ACCEL_ISA_NS::index);\n"
+"}\n"
 "extern \"C\" std::uint32_t ph_call_accel(std::uint64_t k) {\n"
-"    return tbl_acc::index(k);\n"
+"    return tbl_acc::PH_ACCEL_ISA_NS::index(k);\n"
 "}\n"
 )
 
 file(WRITE "${isa_src_dir}/tu_base.cpp"
-"#include \"${table_name}_CppHeaderOnly.hpp\"\n"
+"#include \"shared_wrapper.hpp\"\n"
+"extern \"C\" const void* ph_accel_wrapper_fn();\n"
+"extern \"C\" const void* ph_accel_default_index_fn();\n"
 "extern \"C\" const void* ph_accel_downsize_fn();\n"
 "extern \"C\" const void* ph_accel_index_fn();\n"
 "extern \"C\" std::uint32_t ph_call_accel(std::uint64_t k);\n"
-"int main() {\n"
+"int main(int argc, char** argv) {\n"
+"    const bool run_accel = (argc > 1 && argv[1][0] == '1');\n"
 "    namespace tbl = perfecthash::generated::${table_name};\n"
-"    if (reinterpret_cast<const void*>(&tbl::downsize_key_fast) == ph_accel_downsize_fn()) {\n"
+"    if (reinterpret_cast<const void*>(&ph_shared_wrapper_index) != ph_accel_wrapper_fn()) {\n"
+"        return 6;\n"
+"    }\n"
+"    if (reinterpret_cast<const void*>(&tbl::index) != ph_accel_default_index_fn()) {\n"
+"        return 7;\n"
+"    }\n"
+"    if (reinterpret_cast<const void*>(&tbl::isa_portable::downsize_key_fast) == ph_accel_downsize_fn()) {\n"
 "        return 4;\n"
 "    }\n"
-"    if (reinterpret_cast<const void*>(&tbl::index) == ph_accel_index_fn()) {\n"
+"    if (reinterpret_cast<const void*>(&tbl::isa_portable::index) == ph_accel_index_fn()) {\n"
 "        return 5;\n"
 "    }\n"
 "    for (auto k : tbl::keys) {\n"
 "        const auto u64 = static_cast<std::uint64_t>(k);\n"
-"        if (tbl::downsize_key_fast(u64) != tbl::downsize_key(u64)) {\n"
+"        if (tbl::isa_portable::downsize_key_fast(u64) != tbl::downsize_key(u64)) {\n"
 "            return 2;\n"
 "        }\n"
-"        if (tbl::index(k) != ph_call_accel(u64)) {\n"
+"        const std::uint32_t base_idx = tbl::index(k);\n"
+"        if (ph_shared_wrapper_index(u64) != base_idx) {\n"
+"            return 8;\n"
+"        }\n"
+"        if (run_accel && ph_call_accel(u64) != base_idx) {\n"
 "            return 3;\n"
 "        }\n"
 "    }\n"
@@ -565,6 +596,7 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "        if(NOT MSVC)\n"
 "            set(BUILT_MIXED_ISA 1)\n"
 "            add_executable(cpp_mixed_isa_o0 tu_accel.cpp tu_base.cpp)\n"
+"            target_compile_definitions(cpp_mixed_isa_o0 PRIVATE PH_ACCEL_ISA_NS=\${ACCEL_ISA_NS})\n"
 "            target_compile_options(cpp_mixed_isa_o0 PRIVATE -O0 -U_FORTIFY_SOURCE)\n"
 "            set_source_files_properties(tu_accel.cpp PROPERTIES COMPILE_OPTIONS \"\${ACCEL_FLAGS}\")\n"
 "            if(NOT BASE_FLAGS STREQUAL \"\")\n"
@@ -732,6 +764,21 @@ elseif(TEST_TARGET_ARCH STREQUAL "arm64" AND runtime_has_sve2_bitperm)
   set(hw_supports_accel TRUE)
 endif()
 
+if(built_mixed_isa STREQUAL "1")
+  find_built_exe(mixed_exe "${isa_bld_dir}" "cpp_mixed_isa_o0")
+  set(mixed_accel_arg "0")
+  if(hw_supports_accel)
+    set(mixed_accel_arg "1")
+  endif()
+  execute_process(
+    COMMAND ${emu_cmd} "${mixed_exe}" "${mixed_accel_arg}"
+    RESULT_VARIABLE mixed_res
+  )
+  if(NOT mixed_res EQUAL 0)
+    message(FATAL_ERROR "cpp_mixed_isa_o0 failed mixed-ISA shared-wrapper/parity check (exit ${mixed_res})")
+  endif()
+endif()
+
 if(hw_supports_accel AND built_accel_cxx STREQUAL "1")
   find_built_exe(accel_parity_exe "${isa_bld_dir}" "cpp_parity_accel")
   set(accel_idx_bin "${TEST_OUTPUT}/accel_indices.bin")
@@ -749,17 +796,6 @@ if(hw_supports_accel AND built_accel_cxx STREQUAL "1")
   )
   if(NOT cmp_res EQUAL 0)
     message(FATAL_ERROR "Per-key index mismatch between baseline and accelerated C++ header builds")
-  endif()
-
-  if(built_mixed_isa STREQUAL "1")
-    find_built_exe(mixed_exe "${isa_bld_dir}" "cpp_mixed_isa_o0")
-    execute_process(
-      COMMAND ${emu_cmd} "${mixed_exe}"
-      RESULT_VARIABLE mixed_res
-    )
-    if(NOT mixed_res EQUAL 0)
-      message(FATAL_ERROR "cpp_mixed_isa_o0 failed mixed-ISA per-key parity check (exit ${mixed_res})")
-    endif()
   endif()
 endif()
 

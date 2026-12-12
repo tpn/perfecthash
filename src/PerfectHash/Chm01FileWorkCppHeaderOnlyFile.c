@@ -382,29 +382,12 @@ SaveCppHeaderOnlyFileChm01(
     OUTPUT_RAW("};\n\n");
 
     //
-    // Write helpers and index routine.
+    // Write helpers and ISA-stable public index routine.  Keep the default
+    // public entry point (index) independent of TU-local ISA macros so shared
+    // consumer inline wrappers remain ODR-identical across mixed-ISA TUs, and
+    // expose hardware-accelerated 64-bit downsizing explicitly under
+    // isa_sve2_bitperm / isa_bmi2 (alongside isa_portable).
     //
-
-    if (KeysWereDownsized(Keys)) {
-        //
-        // Note: real MSVC cl.exe does not define __BMI2__; its /arch:AVX2
-        // (and /arch:AVX512) switch defines __AVX2__ and enables the full
-        // Haswell BMI1+BMI2+AVX2+FMA instruction set (matching
-        // CompiledPerfectHash.h).  clang-cl defines __BMI2__ independently,
-        // so it is excluded via !defined(__clang__).
-        //
-
-        OUTPUT_RAW("#if defined(__ARM_FEATURE_SVE2_BITPERM) && "
-                   "(!defined(__BYTE_ORDER__) || "
-                   "(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))\n");
-        OUTPUT_RAW("inline namespace isa_sve2_bitperm {\n");
-        OUTPUT_RAW("#elif (defined(__BMI2__) || (defined(_MSC_VER) && !defined(__clang__) && defined(__AVX2__))) && "
-                   "(defined(__x86_64__) || defined(_M_X64))\n");
-        OUTPUT_RAW("inline namespace isa_bmi2 {\n");
-        OUTPUT_RAW("#else\n");
-        OUTPUT_RAW("inline namespace isa_portable {\n");
-        OUTPUT_RAW("#endif\n\n");
-    }
 
     OUTPUT_RAW("constexpr std::uint64_t extract_bits64("
                "std::uint64_t value, std::uint64_t bitmap) noexcept {\n");
@@ -440,43 +423,8 @@ SaveCppHeaderOnlyFileChm01(
     OUTPUT_RAW("    return (value >> shift) | (value << (32u - shift));\n");
     OUTPUT_RAW("}\n\n");
 
-    if (KeysWereDownsized(Keys)) {
-        OUTPUT_RAW("inline key_type downsize_key_fast("
-                   "std::uint64_t key) noexcept {\n");
-        OUTPUT_RAW("    key &= original_key_mask;\n");
-        OUTPUT_RAW("    if constexpr (downsize_bitmap != 0ULL) {\n");
-        OUTPUT_RAW("#if defined(__ARM_FEATURE_SVE2_BITPERM) && "
-                   "(!defined(__BYTE_ORDER__) || "
-                   "(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))\n");
-        OUTPUT_RAW("        const svuint64_t vec = svdup_n_u64(key);\n");
-        OUTPUT_RAW("        const svuint64_t ext = "
-                   "svbext_n_u64(vec, downsize_bitmap);\n");
-        OUTPUT_RAW("        return static_cast<key_type>(\n");
-        OUTPUT_RAW("            svlastb_u64(svptrue_pat_b64(SV_VL1), ext) & "
-                   "key_mask);\n");
-        OUTPUT_RAW("#elif (defined(__BMI2__) || (defined(_MSC_VER) && !defined(__clang__) && defined(__AVX2__))) && "
-                   "(defined(__x86_64__) || defined(_M_X64))\n");
-        OUTPUT_RAW("        return static_cast<key_type>(\n");
-        OUTPUT_RAW("            _pext_u64(key, downsize_bitmap) & key_mask);\n");
-        OUTPUT_RAW("#else\n");
-        OUTPUT_RAW("        return static_cast<key_type>(\n");
-        OUTPUT_RAW("            extract_bits64(key, downsize_bitmap) & "
-                   "key_mask);\n");
-        OUTPUT_RAW("#endif\n");
-        OUTPUT_RAW("    }\n");
-        OUTPUT_RAW("    return static_cast<key_type>(key & key_mask);\n");
-        OUTPUT_RAW("}\n\n");
-    }
-
-    OUTPUT_RAW("inline std::uint32_t index(original_key_type key) {\n");
+    OUTPUT_RAW("inline std::uint32_t index_from_downsized(key_type downsized) {\n");
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
-    if (KeysWereDownsized(Keys)) {
-        OUTPUT_RAW("        const key_type downsized = downsize_key_fast("
-                   "static_cast<std::uint64_t>(key));\n");
-    } else {
-        OUTPUT_RAW("        const key_type downsized = downsize_key("
-                   "static_cast<std::uint64_t>(key));\n");
-    }
     if (Table->State.UsingFastRange != FALSE) {
         OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
         if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
@@ -707,13 +655,73 @@ SaveCppHeaderOnlyFileChm01(
                    "\"Unsupported hash/mask combination\");\n");
     }
     OUTPUT_RAW("    }\n");
+    OUTPUT_RAW("    (void)downsized;\n");
+    OUTPUT_RAW("    throw std::logic_error("
+               "\"Unsupported hash/mask combination\");\n");
+    OUTPUT_RAW("}\n\n");
+
+    OUTPUT_RAW("inline std::uint32_t index(original_key_type key) {\n");
+    OUTPUT_RAW("    if constexpr (kSupported) {\n");
+    OUTPUT_RAW("        return index_from_downsized(\n");
+    OUTPUT_RAW("            downsize_key(static_cast<std::uint64_t>(key)));\n");
+    OUTPUT_RAW("    }\n");
     OUTPUT_RAW("    (void)key;\n");
     OUTPUT_RAW("    throw std::logic_error("
                "\"Unsupported hash/mask combination\");\n");
     OUTPUT_RAW("}\n\n");
 
     if (KeysWereDownsized(Keys)) {
-        OUTPUT_RAW("} // inline namespace isa_*\n\n");
+        OUTPUT_RAW("namespace isa_portable {\n");
+        OUTPUT_RAW("constexpr key_type downsize_key_fast("
+                   "std::uint64_t key) noexcept {\n");
+        OUTPUT_RAW("    return downsize_key(key);\n");
+        OUTPUT_RAW("}\n");
+        OUTPUT_RAW("inline std::uint32_t index(original_key_type key) {\n");
+        OUTPUT_RAW("    return index_from_downsized(\n");
+        OUTPUT_RAW("        downsize_key_fast(static_cast<std::uint64_t>(key)));\n");
+        OUTPUT_RAW("}\n");
+        OUTPUT_RAW("} // namespace isa_portable\n\n");
+
+        OUTPUT_RAW("#if defined(__ARM_FEATURE_SVE2_BITPERM) && "
+                   "(!defined(__BYTE_ORDER__) || "
+                   "(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))\n");
+        OUTPUT_RAW("namespace isa_sve2_bitperm {\n");
+        OUTPUT_RAW("inline key_type downsize_key_fast("
+                   "std::uint64_t key) noexcept {\n");
+        OUTPUT_RAW("    key &= original_key_mask;\n");
+        OUTPUT_RAW("    if constexpr (downsize_bitmap != 0ULL) {\n");
+        OUTPUT_RAW("        const svuint64_t vec = svdup_n_u64(key);\n");
+        OUTPUT_RAW("        const svuint64_t ext = "
+                   "svbext_n_u64(vec, downsize_bitmap);\n");
+        OUTPUT_RAW("        return static_cast<key_type>(\n");
+        OUTPUT_RAW("            svlastb_u64(svptrue_pat_b64(SV_VL1), ext) & "
+                   "key_mask);\n");
+        OUTPUT_RAW("    }\n");
+        OUTPUT_RAW("    return static_cast<key_type>(key & key_mask);\n");
+        OUTPUT_RAW("}\n");
+        OUTPUT_RAW("inline std::uint32_t index(original_key_type key) {\n");
+        OUTPUT_RAW("    return index_from_downsized(\n");
+        OUTPUT_RAW("        downsize_key_fast(static_cast<std::uint64_t>(key)));\n");
+        OUTPUT_RAW("}\n");
+        OUTPUT_RAW("} // namespace isa_sve2_bitperm\n");
+        OUTPUT_RAW("#elif (defined(__BMI2__) || (defined(_MSC_VER) && !defined(__clang__) && defined(__AVX2__))) && "
+                   "(defined(__x86_64__) || defined(_M_X64))\n");
+        OUTPUT_RAW("namespace isa_bmi2 {\n");
+        OUTPUT_RAW("inline key_type downsize_key_fast("
+                   "std::uint64_t key) noexcept {\n");
+        OUTPUT_RAW("    key &= original_key_mask;\n");
+        OUTPUT_RAW("    if constexpr (downsize_bitmap != 0ULL) {\n");
+        OUTPUT_RAW("        return static_cast<key_type>(\n");
+        OUTPUT_RAW("            _pext_u64(key, downsize_bitmap) & key_mask);\n");
+        OUTPUT_RAW("    }\n");
+        OUTPUT_RAW("    return static_cast<key_type>(key & key_mask);\n");
+        OUTPUT_RAW("}\n");
+        OUTPUT_RAW("inline std::uint32_t index(original_key_type key) {\n");
+        OUTPUT_RAW("    return index_from_downsized(\n");
+        OUTPUT_RAW("        downsize_key_fast(static_cast<std::uint64_t>(key)));\n");
+        OUTPUT_RAW("}\n");
+        OUTPUT_RAW("} // namespace isa_bmi2\n");
+        OUTPUT_RAW("#endif\n\n");
     }
 
     OUTPUT_RAW("} // namespace perfecthash::generated::");
