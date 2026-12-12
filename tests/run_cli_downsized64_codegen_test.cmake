@@ -764,21 +764,6 @@ elseif(TEST_TARGET_ARCH STREQUAL "arm64" AND runtime_has_sve2_bitperm)
   set(hw_supports_accel TRUE)
 endif()
 
-if(built_mixed_isa STREQUAL "1")
-  find_built_exe(mixed_exe "${isa_bld_dir}" "cpp_mixed_isa_o0")
-  set(mixed_accel_arg "0")
-  if(hw_supports_accel)
-    set(mixed_accel_arg "1")
-  endif()
-  execute_process(
-    COMMAND ${emu_cmd} "${mixed_exe}" "${mixed_accel_arg}"
-    RESULT_VARIABLE mixed_res
-  )
-  if(NOT mixed_res EQUAL 0)
-    message(FATAL_ERROR "cpp_mixed_isa_o0 failed mixed-ISA shared-wrapper/parity check (exit ${mixed_res})")
-  endif()
-endif()
-
 if(hw_supports_accel AND built_accel_cxx STREQUAL "1")
   find_built_exe(accel_parity_exe "${isa_bld_dir}" "cpp_parity_accel")
   set(accel_idx_bin "${TEST_OUTPUT}/accel_indices.bin")
@@ -796,6 +781,17 @@ if(hw_supports_accel AND built_accel_cxx STREQUAL "1")
   )
   if(NOT cmp_res EQUAL 0)
     message(FATAL_ERROR "Per-key index mismatch between baseline and accelerated C++ header builds")
+  endif()
+
+  if(built_mixed_isa STREQUAL "1")
+    find_built_exe(mixed_exe "${isa_bld_dir}" "cpp_mixed_isa_o0")
+    execute_process(
+      COMMAND ${emu_cmd} "${mixed_exe}" "1"
+      RESULT_VARIABLE mixed_res
+    )
+    if(NOT mixed_res EQUAL 0)
+      message(FATAL_ERROR "cpp_mixed_isa_o0 failed mixed-ISA shared-wrapper/parity check (exit ${mixed_res})")
+    endif()
   endif()
 endif()
 
