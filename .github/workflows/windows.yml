@@ -172,4 +172,17 @@ jobs:
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
           & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch arm64 -HostArch arm64 -SkipAutomaticLocation
           # The x64 job has no LLVM plugin or native ARM64 codegen check, so run them here.
+          $listed = ctest --test-dir build -C Release -N | Out-String
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($required in @(
+            'perfecthash_unit_tests.Downsize64BitPermParity',
+            'perfecthash.llvm.',
+            'perfecthash.cli.hash_jit',
+            'perfecthash.cli.codegen.downsized64',
+            'perfecthash.benchmarks.sota_modes'
+          )) {
+            if ($listed -notmatch [regex]::Escape($required)) {
+              throw "Missing required Windows ARM64 CTest gate '$required'.`n$listed"
+            }
+          }
           ctest --test-dir build -C Release -R '^perfecthash_unit_tests\.|^perfecthash\.llvm\.|^perfecthash\.cli\.hash_jit$|^perfecthash\.cli\.codegen\.downsized64$|^perfecthash\.benchmarks\.sota_modes$' --no-tests=error --output-on-failure --timeout 180

@@ -1528,6 +1528,11 @@ struct WinProcessorNumber {
 };
 static_assert(sizeof(WinProcessorNumber) == 4, "PROCESSOR_NUMBER ABI mismatch");
 
+constexpr unsigned kWinAffinityBits =
+    static_cast<unsigned>(sizeof(KAFFINITY) * 8u);
+constexpr unsigned kWinDwordPtrBits =
+    static_cast<unsigned>(sizeof(DWORD_PTR) * 8u);
+
 bool QueryWindowsSystemCpuSetBuffer(std::vector<BYTE> *buffer_out,
                                     ULONG *bytes_out,
                                     bool *has_api_out,
@@ -1820,7 +1825,8 @@ BenchmarkCallerCpuPolicy CaptureCallerCpuPolicy() {
       if (entry->Size == 0 || scan_off + entry->Size > cpu_set_bytes) {
         break;
       }
-      if (entry->Type == 0 && entry->LogicalProcessorIndex < 64) {
+      if (entry->Type == 0 &&
+          entry->LogicalProcessorIndex < kWinAffinityBits) {
         full_group_masks[entry->Group] |=
             (static_cast<KAFFINITY>(1) << entry->LogicalProcessorIndex);
         if (!have_other_group_probe &&
@@ -1870,7 +1876,12 @@ BenchmarkCallerCpuPolicy CaptureCallerCpuPolicy() {
         policy.caller_group_bound = true;
       } else if (orig_ideal.Group == policy.caller_ga.Group) {
         if (set_ideal_proc(GetCurrentThread(), &probe_proc, nullptr)) {
-          (void)set_ideal_proc(GetCurrentThread(), &orig_ideal, nullptr);
+          if (!set_ideal_proc(GetCurrentThread(), &orig_ideal, nullptr)) {
+            policy.query_failed = true;
+            policy.query_error =
+                "Failed to restore caller thread ideal processor on Windows.";
+            return policy;
+          }
         } else {
           policy.caller_group_bound = true;
         }
@@ -1937,10 +1948,10 @@ bool EnumeratePermittedWindowsCpus(const BenchmarkCallerCpuPolicy &policy,
     if (entry->Size == 0 || off + entry->Size > buf_bytes) {
       break;
     }
-    if (entry->Type == 0 && entry->LogicalProcessorIndex < 64) {
+    if (entry->Type == 0) {
       const uint32_t cur_flat = flat_idx++;
-      bool permitted = true;
-      if ((entry->AllFlags & 0x2u) != 0u &&
+      bool permitted = (entry->LogicalProcessorIndex < kWinAffinityBits);
+      if (permitted && (entry->AllFlags & 0x2u) != 0u &&
           (entry->AllFlags & 0x4u) == 0u) {
         permitted = false;
       }
@@ -1967,6 +1978,7 @@ bool EnumeratePermittedWindowsCpus(const BenchmarkCallerCpuPolicy &policy,
                                          ? policy.caller_ga.Group
                                          : static_cast<USHORT>(0);
         if (entry->Group != allowed_group ||
+            entry->LogicalProcessorIndex >= kWinDwordPtrBits ||
             (policy.proc_mask &
              (static_cast<DWORD_PTR>(1) << entry->LogicalProcessorIndex)) ==
                 0) {
@@ -2100,15 +2112,17 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
        (policy.process_groups.size() == 1 && policy.process_groups[0] == 0)) &&
       (!policy.has_caller_ga || policy.caller_ga.Group == 0);
   if (pin_cpu_set && single_group_unrestricted_cpu_sets) {
+    const bool in_mask_range =
+        pin_cpu < kWinDwordPtrBits && pin_cpu < kWinAffinityBits;
     const DWORD_PTR target_mask =
-        (pin_cpu < 64) ? (static_cast<DWORD_PTR>(1) << pin_cpu) : 0;
+        in_mask_range ? (static_cast<DWORD_PTR>(1) << pin_cpu) : 0;
     const bool caller_allows =
         !policy.has_caller_ga || policy.caller_ga.Mask == 0 ||
         (policy.caller_ga.Mask & static_cast<KAFFINITY>(target_mask)) != 0;
     const bool proc_allows =
         !policy.has_proc_mask || policy.proc_mask == 0 ||
         (policy.proc_mask & target_mask) != 0;
-    if (pin_cpu >= 64 || !caller_allows || !proc_allows ||
+    if (!in_mask_range || !caller_allows || !proc_allows ||
         !SetThreadAffinityMask(GetCurrentThread(), target_mask)) {
       if (error_out) {
         *error_out = "SetThreadAffinityMask failed for --pin-cpu=" +
@@ -2608,10 +2622,10 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
 
   int count = 0;
   int first_lp = -1;
-  for (int bit = 0; bit < 64; ++bit) {
+  for (unsigned bit = 0; bit < kWinAffinityBits; ++bit) {
     if ((ga.Mask & (static_cast<KAFFINITY>(1) << bit)) != 0) {
       if (count == 0) {
-        first_lp = bit;
+        first_lp = static_cast<int>(bit);
       }
       ++count;
     }
@@ -2637,9 +2651,10 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
       if (entry->Size == 0 || off + entry->Size > buf_bytes) {
         break;
       }
-      if (entry->Type == 0 && entry->LogicalProcessorIndex < 64) {
+      if (entry->Type == 0) {
         const uint32_t cur_flat = flat_idx++;
-        if (mapped_flat < 0 && entry->Group == ga.Group &&
+        if (entry->LogicalProcessorIndex < kWinAffinityBits &&
+            mapped_flat < 0 && entry->Group == ga.Group &&
             static_cast<int>(entry->LogicalProcessorIndex) == first_lp) {
           mapped_flat = static_cast<int>(cur_flat);
         }
@@ -2723,10 +2738,10 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
     }
     if (mask != 0) {
       int count = 0;
-      for (int bit = 0; bit < 64; ++bit) {
+      for (unsigned bit = 0; bit < kWinAffinityBits; ++bit) {
         if ((mask & (static_cast<KAFFINITY>(1) << bit)) != 0) {
           if (count == 0 && first_cpu_out) {
-            *first_cpu_out = bit;
+            *first_cpu_out = static_cast<int>(bit);
           }
           ++count;
         }
@@ -3452,20 +3467,6 @@ int RunBenchmark(const BenchmarkOptions &base,
   double unorderedBuildMs = 0.0;
   std::map<ULONG, ULONG> ordered;
   double orderedBuildMs = 0.0;
-  if (!options.no_std_map_baselines) {
-    unorderedBuildMs = MeasureMillis([&]() {
-      unordered.reserve(keys.size());
-      for (size_t i = 0; i < keys.size(); ++i) {
-        unordered.emplace(keys[i], static_cast<ULONG>(i));
-      }
-    });
-
-    orderedBuildMs = MeasureMillis([&]() {
-      for (size_t i = 0; i < keys.size(); ++i) {
-        ordered.emplace(keys[i], static_cast<ULONG>(i));
-      }
-    });
-  }
 
   double jitCompileMs = 0.0;
   PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
@@ -3506,6 +3507,21 @@ int RunBenchmark(const BenchmarkOptions &base,
             worker_rc = unsupported ? kUnsupportedCompareWidth : 1;
             return;
           }
+        }
+
+        if (!options.no_std_map_baselines) {
+          unorderedBuildMs = MeasureMillis([&]() {
+            unordered.reserve(keys.size());
+            for (size_t i = 0; i < keys.size(); ++i) {
+              unordered.emplace(keys[i], static_cast<ULONG>(i));
+            }
+          });
+
+          orderedBuildMs = MeasureMillis([&]() {
+            for (size_t i = 0; i < keys.size(); ++i) {
+              ordered.emplace(keys[i], static_cast<ULONG>(i));
+            }
+          });
         }
 
         if (options.jit) {
