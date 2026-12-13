@@ -469,6 +469,7 @@ Select(const DESCRIPTOR &D, bool Smem, bool Streaming)
 // Select the precompiled specialization once, before timing repeated
 // launches. Smem uses at most one persistent CTA per SM. Request the
 // device maximum opt-in size so concurrent prepares never lower it.
+// Descriptor may be Plan.Descriptor. Replace Plan only on success.
 //
 
 inline cudaError_t
@@ -481,7 +482,6 @@ Prepare(
     int Threads = 256
     )
 {
-    Plan = {};
     const void *Kernel = detail::Select(Descriptor, Smem, Streaming);
     if (!Kernel || !Count ||
         Count > SIZE_MAX / Descriptor.Info.OriginalKeySizeInBytes ||

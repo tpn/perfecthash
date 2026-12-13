@@ -521,8 +521,25 @@ def main() -> int:
                 "--NoFileIo",
             ],
         )
-        if int(row_budget["NumberOfTableResizeEvents"]) != 0:
-            raise AssertionError("Known seeds should solve before resizing")
+        if (
+            int(row_budget["Attempts"]) != 1
+            or int(row_budget["NumberOfTableResizeEvents"]) != 0
+        ):
+            raise AssertionError("Known seeds should solve in one GPU attempt")
+        row_fixed, _ = run_chm02(
+            exe,
+            hologram_copy,
+            root / "out-coverage-fixed",
+            "Mulshrolate3RX",
+            [
+                "--FixedAttempts=1",
+                "--Seeds=0xF0192B55,0xD9C83970,0x0C1E0D10,0xD11A5847",
+                "--NoFileIo",
+            ],
+        )
+
+        if int(row_fixed["Attempts"]) != 1:
+            raise AssertionError("FixedAttempts=1 should record one GPU attempt")
 
         # 5. Non-cooperative multi-block tail-launch AND host-wave-loop fallbacks
         #    across both GRAPH16 and GRAPH32.

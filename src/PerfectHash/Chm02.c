@@ -688,8 +688,8 @@ RetryWithLargerTableSize:
     WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
     WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
-    if (FAILED(Context->Chm02WorkerError)) {
-        Result = Context->Chm02WorkerError;
+    Result = READ_CHM02_WORKER_ERROR(Context);
+    if (FAILED(Result)) {
         goto Error;
     }
 
@@ -1535,11 +1535,10 @@ Return Value:
 
     if (InterlockedDecrement(&Context->RemainingSolverLoops) == 0) {
         Event = GetChm02CompletionEvent(Context);
+        SetStopSolving(Context);
         if (!SetEvent(*Event)) {
             SYS_ERROR(SetEvent);
         }
-
-        SetStopSolving(Context);
     }
 }
 

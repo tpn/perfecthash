@@ -1427,15 +1427,14 @@ RecordChm02WorkerFailure(
         return;
     }
 
+    //
+    // Publish cancellation through the error itself. Peers check it in
+    // GraphShouldWeContinueTryingToSolve(). Leave the packed state alone
+    // and let the last solver callback signal FailedEvent after they exit.
+    //
+
     Context = Graph->Context;
-    if (InterlockedCompareExchange(&Context->Chm02WorkerError,
-                                    Result,
-                                    S_OK) == S_OK) {
-        SetStopSolving(Context);
-        if (!SetEvent(Context->FailedEvent)) {
-            SYS_ERROR(SetEvent);
-        }
-    }
+    InterlockedCompareExchange(&Context->Chm02WorkerError, Result, S_OK);
 }
 
 _Use_decl_annotations_

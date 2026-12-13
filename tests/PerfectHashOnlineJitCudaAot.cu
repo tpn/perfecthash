@@ -69,6 +69,13 @@ VerifyAot(
                 continue;
             }
             Check(Result, "prepare");
+            Check(Ph::Prepare(Plan, Plan.Descriptor, Count, Smem, Streaming, 128),
+                  "prepare with saved descriptor");
+            if (Ph::Prepare(Plan, Corrupt, Count, Smem) != cudaErrorInvalidValue) {
+                std::fprintf(stderr, "[%s] accepted corrupt replacement\n", Label);
+                std::exit(1);
+            }
+            // A failed replacement must leave the original plan usable.
             auto Run = [&](bool UnderAllocated) {
                 Check(cudaMemset(Out, 0xA5, Bytes), "memset");
                 Check(Ph::Launch(Plan, Table, Keys, Out, OrderedKeys), "launch");

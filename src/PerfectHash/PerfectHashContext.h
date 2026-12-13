@@ -236,6 +236,14 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
     Context->State.FirstSolvedGraphWins = FALSE; \
     Context->State.FindBestMemoryCoverage = TRUE
 
+#ifdef PH_WINDOWS
+#define READ_CHM02_WORKER_ERROR(Context) \
+    ((HRESULT)InterlockedCompareExchange(&(Context)->Chm02WorkerError, 0, 0))
+#else
+#define READ_CHM02_WORKER_ERROR(Context) \
+    ((HRESULT)__atomic_load_n(&(Context)->Chm02WorkerError, __ATOMIC_ACQUIRE))
+#endif
+
 #define StopSolving(Context) (Context->State.StopSolving != FALSE)
 
 #define SetStopSolving(Context) (Context->State.StopSolving = TRUE)
@@ -1022,8 +1030,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     ULONG TotalNumberOfGraphs;
 
     //
-    // First unrecoverable Chm02 worker error, published before its callback
-    // exits and checked after all the workers drain.
+    // First unrecoverable Chm02 worker error. Also serves as the atomic
+    // cancellation signal for the other workers in this solve pass.
     //
 
     volatile LONG Chm02WorkerError;

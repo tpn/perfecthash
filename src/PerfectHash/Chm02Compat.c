@@ -649,8 +649,8 @@ RetryWithLargerTableSize:
 
     ThreadpoolWait(GraphThreadpool);
 
-    if (FAILED(Context->Chm02WorkerError)) {
-        Result = Context->Chm02WorkerError;
+    Result = READ_CHM02_WORKER_ERROR(Context);
+    if (FAILED(Result)) {
         goto Error;
     }
 

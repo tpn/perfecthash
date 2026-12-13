@@ -29,8 +29,11 @@ Choose among three key sources.
 ## Build
 
 The CUDA Toolkit is required in all modes. CMake enables
-`PH_ONLINE_CUDA_ENABLE_AOT` by default when it finds a working nvcc.
-With FetchContent this also enables `PERFECTHASH_USE_CUDA` by default.
+`PH_ONLINE_CUDA_ENABLE_AOT` by default when it finds a working nvcc
+and the selected PerfectHash SDK includes the lookup header and descriptor
+API. With an older SDK, automatic selection builds the NVRTC driver and
+explicit `-DPH_ONLINE_CUDA_ENABLE_AOT=ON` reports a configuration error.
+With FetchContent enabling AOT also enables `PERFECTHASH_USE_CUDA` by default.
 Set `-DPH_ONLINE_CUDA_ENABLE_AOT=OFF` to build the NVRTC-only host driver.
 Set `-DPERFECTHASH_USE_CUDA=OFF` to build only CPU solvers. With both
 options off, the entire example builds without a CUDA compiler.
@@ -191,8 +194,19 @@ Existing columns retain their order. The last three columns are new.
 
 Compare to [cuco::static_map](../cpp-console-cuco-static-map-bench/) using
 identical build and probe files. External probes check exact membership
-even when all probes hit. The setup estimate below excludes allocations,
-probe transfers, optional CPU baselines and verification on both sides.
+even when all probes hit. Use the default `--l2-persist off` and no L2
+flush for this comparison.
+
+The formula compares selected setup costs and steady-state probes.
+PerfectHash uses wall time for construction, including internal allocations
+and graph verification. Membership setup includes temporary storage and
+permutation checks. The cuco benchmark uses CUDA events for build-key
+upload, pair preparation and insertion. It creates and initializes the map
+before timing and can load its lookup kernel during warmup. Both estimates
+exclude driver and primary context startup, separate probe buffer allocation
+and upload, cache configuration, CPU baselines and final result verification.
+The omitted cuco costs can raise the estimated number of passes to break even.
+
 For the first table, the estimate includes any lazy loading of the
 precompiled kernel. For a subsequent table using the same specialization
 in the same context, substitute `aot_cached_setup_ms` for `kernel_setup_ms`.

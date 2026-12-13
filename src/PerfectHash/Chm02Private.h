@@ -87,7 +87,7 @@ GetChm02CompletionEvent(
     _In_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    if (FAILED(Context->Chm02WorkerError)) {
+    if (FAILED(READ_CHM02_WORKER_ERROR(Context))) {
         return &Context->FailedEvent;
     }
     if (Context->FinishedCount > 0) {

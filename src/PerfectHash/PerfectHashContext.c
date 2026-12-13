@@ -1523,7 +1523,7 @@ Return Value:
     // failure may leave a positive count without a graph to publish.
     //
 
-    if (FAILED(Context->Chm02WorkerError)) {
+    if (FAILED(READ_CHM02_WORKER_ERROR(Context))) {
         SetEvent(Context->FailedEvent);
         goto Shutdown;
     }

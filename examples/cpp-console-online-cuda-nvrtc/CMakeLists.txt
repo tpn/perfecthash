@@ -45,14 +45,46 @@ set(
 find_package(CUDAToolkit REQUIRED)
 list(GET CUDAToolkit_INCLUDE_DIRS 0 PH_ONLINE_CUDA_NVRTC_CUDA_INCLUDE_DIR)
 
+if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+    include(FetchContent)
+    # Inspect the selected revision before configuring its CUDA solver.
+    FetchContent_Declare(
+        PerfectHash
+        GIT_REPOSITORY ${PERFECTHASH_GIT_REPOSITORY}
+        GIT_TAG ${PERFECTHASH_GIT_TAG}
+        SOURCE_SUBDIR include
+    )
+    FetchContent_MakeAvailable(PerfectHash)
+    set(_ph_headers "${perfecthash_SOURCE_DIR}/include/PerfectHash")
+else()
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
+    set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
+    find_package(PerfectHashOnlineJit REQUIRED)
+    set(_ph_headers "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}/PerfectHash")
+    if(NOT EXISTS "${_ph_headers}/PerfectHashOnlineJit.h")
+        set(_ph_headers "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}")
+    endif()
+endif()
+
 # Toolkit-only installations can still build the NVRTC paths with a host
 # compiler. Explicitly disabling AOT also skips the CUDA compiler probe.
 set(_ph_aot_default OFF)
 if(NOT DEFINED PH_ONLINE_CUDA_ENABLE_AOT OR PH_ONLINE_CUDA_ENABLE_AOT)
-    include(CheckLanguage)
-    check_language(CUDA)
-    if(CMAKE_CUDA_COMPILER AND CMAKE_CUDA_COMPILER MATCHES "nvcc(\\.exe)?$")
-        set(_ph_aot_default ON)
+    if(EXISTS "${_ph_headers}/PerfectHashOnlineJitCudaRuntime.cuh")
+        file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_descriptor
+            REGEX "PhOnlineJitGetCudaTableDescriptor")
+    endif()
+    if(_ph_descriptor)
+        include(CheckLanguage)
+        check_language(CUDA)
+        if(CMAKE_CUDA_COMPILER AND CMAKE_CUDA_COMPILER MATCHES "nvcc(\\.exe)?$")
+            set(_ph_aot_default ON)
+        endif()
+    elseif(PH_ONLINE_CUDA_ENABLE_AOT)
+        message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT=ON requires a PerfectHash SDK with "
+            "PerfectHashOnlineJitCudaRuntime.cuh and PhOnlineJitGetCudaTableDescriptor.")
+    else()
+        message(STATUS "Selected PerfectHash SDK lacks AOT support. Building NVRTC only.")
     endif()
 endif()
 option(PH_ONLINE_CUDA_ENABLE_AOT "Precompile CUDA lookup kernels with nvcc." ${_ph_aot_default})
@@ -74,8 +106,6 @@ set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET "")
 set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET "")
 
 if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
-    include(FetchContent)
-
     if(PH_ONLINE_CUDA_ENABLE_AOT AND NOT DEFINED PERFECTHASH_USE_CUDA AND NOT DEFINED USE_CUDA)
         set(PERFECTHASH_USE_CUDA ON CACHE BOOL "Build the Chm02 solver.")
     endif()
@@ -84,12 +114,7 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
     set(PERFECTHASH_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
     set(PERFECTHASH_BUILD_PROFILE "${PERFECTHASH_BUILD_PROFILE}" CACHE STRING "" FORCE)
 
-    FetchContent_Declare(
-        PerfectHash
-        GIT_REPOSITORY ${PERFECTHASH_GIT_REPOSITORY}
-        GIT_TAG ${PERFECTHASH_GIT_TAG}
-    )
-    FetchContent_MakeAvailable(PerfectHash)
+    add_subdirectory("${perfecthash_SOURCE_DIR}" "${perfecthash_BINARY_DIR}")
 
     if(TARGET PerfectHash::PerfectHash)
         set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::PerfectHash)
@@ -112,9 +137,6 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
         set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET PerfectHash::PerfectHashLLVM)
     endif()
 else()
-    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
-    set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
-    find_package(PerfectHashOnlineJit REQUIRED)
     set(PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY "")
     if(EXISTS "${PERFECTHASH_ROOT}/build-verify-full/lib/libPerfectHash.so")
         set(PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY

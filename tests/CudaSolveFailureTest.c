@@ -30,6 +30,7 @@ static HRESULT AssignmentError;
 static volatile LONG AssignmentCalls;
 static PGRAPH_RESET OriginalReset;
 static volatile LONG RetiredPass;
+static volatile LONG CancelledPeers;
 
 static
 HRESULT
@@ -136,29 +137,42 @@ ContendedReset(
     LONG Pass;
     HRESULT Result;
     ULONGLONG Start;
+    BOOLEAN Retired;
 
     //
     // Hold the sole admitted attempt before it hashes any keys until the
-    // second worker has actually hit the budget at this graph size.
+    // second worker has actually hit the budget at this graph size. When
+    // injecting an assignment failure, keep that second worker in its
+    // callback until the ordinary solver checkpoint reports cancellation.
     //
 
     Pass = (LONG)Graph->Context->NumberOfTableResizeEvents + 1;
     Result = OriginalReset(Graph);
-    if (Result == PH_S_TABLE_RESIZE_IMMINENT) {
+    Retired = (Result == PH_S_TABLE_RESIZE_IMMINENT);
+    if (Retired) {
         InterlockedCompareExchange(&RetiredPass, Pass, Pass - 1);
-    } else if (Result == PH_S_CONTINUE_GRAPH_SOLVING) {
-        Start = GetTickCount64();
-        while (InterlockedCompareExchange(&RetiredPass, 0, 0) != Pass) {
-            if (GetTickCount64() - Start >= 5000) {
-                fprintf(stderr, "Second CUDA worker missed the budget.\n");
-                return PH_E_SOLVE_TIMEOUT_EXPIRED;
-            }
-#ifdef PH_WINDOWS
-            Sleep(1);
-#else
-            usleep(1000);
-#endif
+        if (Graph->Vtbl->Assign != FailAssignment) {
+            return Result;
         }
+    } else if (Result != PH_S_CONTINUE_GRAPH_SOLVING) {
+        return Result;
+    }
+
+    Start = GetTickCount64();
+    while (Retired ? GraphShouldWeContinueTryingToSolve(Graph) :
+                     InterlockedCompareExchange(&RetiredPass, 0, 0) != Pass) {
+        if (GetTickCount64() - Start >= 5000) {
+            fprintf(stderr, "Timed out waiting for CUDA solver peer.\n");
+            return PH_E_SOLVE_TIMEOUT_EXPIRED;
+        }
+#ifdef PH_WINDOWS
+        Sleep(1);
+#else
+        usleep(1000);
+#endif
+    }
+    if (Retired) {
+        InterlockedIncrement(&CancelledPeers);
     }
     return Result;
 }
@@ -169,7 +183,8 @@ CheckBudget(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
     _In_ uint32_t FirstSeed,
     _In_ uint32_t SecondSeed,
-    _In_ ULONG ExpectedResizes
+    _In_ ULONG ExpectedResizes,
+    _In_ BOOLEAN InjectFailure
     )
 {
     const uint32_t Keys[] = { 0, 1 };
@@ -177,6 +192,7 @@ CheckBudget(
     const uint32_t Flags = (PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
                             PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
     HRESULT Result;
+    PGRAPH_ASSIGN Assign;
     PH_ONLINE_JIT_TABLE *Table = NULL;
     PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
 
@@ -190,6 +206,13 @@ CheckBudget(
     }
 
     RetiredPass = 0;
+    Assign = GraphCuInterface.Assign;
+    if (InjectFailure) {
+        AssignmentCalls = 0;
+        CancelledPeers = 0;
+        AssignmentError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        GraphCuInterface.Assign = FailAssignment;
+    }
     OriginalReset = GraphCuInterface.Reset;
     GraphCuInterface.Reset = ContendedReset;
     Result = PhOnlineJitCreateTable32Ex(Online,
@@ -199,6 +222,22 @@ CheckBudget(
                                         Flags,
                                         &Table);
     GraphCuInterface.Reset = OriginalReset;
+    GraphCuInterface.Assign = Assign;
+    if (InjectFailure) {
+        if (Result == AssignmentError && !Table && AssignmentCalls == 1 &&
+            CancelledPeers == 1 && RetiredPass == 1) {
+            return 0;
+        }
+        fprintf(stderr,
+                "Concurrent failure: result=0x%08x calls=%ld cancelled=%ld\n",
+                (unsigned)Result,
+                (long)AssignmentCalls,
+                (long)CancelledPeers);
+        if (Table) {
+            PhOnlineJitReleaseTable(Table);
+        }
+        return 1;
+    }
     if (Result == S_OK && Table) {
         Result = PhOnlineJitGetTableMetrics(Table, &Metrics);
     }
@@ -268,9 +307,12 @@ main(
     }
 
     if (Budget) {
-        ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, 0);
+        ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, 0, TRUE);
         if (ExitCode == 0) {
-            ExitCode = CheckBudget(Online, 0x08000001u, 0x08000003u, 1);
+            ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, 0, FALSE);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckBudget(Online, 0x08000001u, 0x08000003u, 1, FALSE);
         }
     } else {
         ExitCode = CheckAssignmentFailures(Online);

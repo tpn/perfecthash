@@ -1191,8 +1191,8 @@ Return Value:
     CU_RESULT CuResult;
     PGRAPH DeviceGraph;
     BOOLEAN SubmitFinished;
-    BOOLEAN GpuOnlyFirstWinner;
-    BOOLEAN ShareAttempt;
+    BOOLEAN GpuOnly;
+    BOOLEAN UseCpuGraph;
     ULONGLONG AttemptIndex;
     ULONGLONG GlobalAttempt;
     ULONG TotalNumberOfPages;
@@ -1268,11 +1268,8 @@ Return Value:
     // permitted attempt has completed. A winner may still be assigning.
     //
 
-    GpuOnlyFirstWinner = (
-        FirstSolvedGraphWins(Context) &&
-        Context->CuConcurrency == Context->MaximumConcurrency
-    );
-    if (GpuOnlyFirstWinner &&
+    GpuOnly = (Context->CuConcurrency == Context->MaximumConcurrency);
+    if (GpuOnly && FirstSolvedGraphWins(Context) &&
         Context->ResizeTableThreshold > 0 &&
         AttemptIndex >= Context->ResizeTableThreshold) {
         InterlockedDecrement64(&Context->Attempts);
@@ -1354,10 +1351,11 @@ Return Value:
     //
     // Initialize the RNG.  The subsequence is derived from whatever the base
     // RNG subsequence was (via --RngSubsequence=N, or 0 default), plus the
-    // current solving attempt (Graph->Attempt).  Preserve the seeded Chm02
-    // sequence when a CPU oracle shares the attempt.  Historically the GPU
+    // current solving attempt (Graph->Attempt). Preserve the seeded GPU-only
+    // sequence when a CPU oracle shares the attempt. Historically the GPU
     // and oracle each consumed a subsequence, so the GPU takes 1, 3, 5, ...
-    // and the oracle takes 2, 4, 6, ... relative to the base.
+    // and the oracle takes 2, 4, 6, ... relative to the base. In a mixed
+    // pool, all independent workers use the reserved attempt directly.
     //
     // (Remember that the PRNG we support, Philox4x3210, is primarily included
     // in order to yield consistent benchmarking environments.  If actual graph
@@ -1367,8 +1365,8 @@ Return Value:
     // benchmarking).)
     //
 
-    ShareAttempt = (GpuOnlyFirstWinner && Graph->CpuGraph &&
-                    !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context));
+    UseCpuGraph = (Graph->CpuGraph != NULL &&
+                   !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context));
     Rng = Graph->Rng;
     Result = Rng->Vtbl->InitializePseudo(
         Rng,
@@ -1376,7 +1374,7 @@ Return Value:
         &Context->RngFlags,
         Context->RngSeed,
         Context->RngSubsequence + Graph->Attempt +
-            (ShareAttempt ? AttemptIndex : 0),
+            (GpuOnly && UseCpuGraph ? AttemptIndex : 0),
         Context->RngOffset
     );
 
@@ -1507,14 +1505,8 @@ CopyGraphToDevice:
 
     CU_CHECK(CuResult, MemcpyHtoDAsync);
 
-
-    if (Graph->CpuGraph &&
-        !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context)) {
-        if (ShareAttempt) {
-            Result = GraphResetForAttempt(Graph->CpuGraph, Graph->Attempt);
-        } else {
-            Result = Graph->CpuGraph->Vtbl->Reset(Graph->CpuGraph);
-        }
+    if (UseCpuGraph) {
+        Result = GraphResetForAttempt(Graph->CpuGraph, Graph->Attempt);
         if (FAILED(Result)) {
             PH_ERROR(GraphReset_CpuGraphReset, Result);
             goto End;

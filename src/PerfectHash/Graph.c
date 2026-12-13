@@ -556,6 +556,16 @@ Return Value:
 
     Context = Graph->Context;
 
+#ifdef PH_USE_CUDA
+    //
+    // A Chm02 pass may include both CPU and CUDA workers.
+    //
+
+    if (Context->CuConcurrency && FAILED(READ_CHM02_WORKER_ERROR(Context))) {
+        return FALSE;
+    }
+#endif
+
     if (Context->SolveDeadlineMilliseconds &&
         GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
         SetEvent(Context->SolveTimeoutExpiredEvent);
