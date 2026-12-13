@@ -100,3 +100,4 @@
 - [x] Keep a compatible solver target when older GPUs share a build host.
 - [x] Locate native GPU detection through nvcc wrappers and test the fetched solver fallback.
 - [x] Skip native builds when nvcc does not support a visible GPU.
+- [x] Reuse parent PerfectHash targets and pass compiler options to the solver-only CUDA check.

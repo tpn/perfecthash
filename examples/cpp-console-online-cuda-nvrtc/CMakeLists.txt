@@ -57,17 +57,21 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
     FetchContent_MakeAvailable(PerfectHash)
     set(_ph_online_targets PerfectHash::PerfectHash PerfectHash::PerfectHashOnlineCore
                            PerfectHash::PerfectHashOnline)
+    # A parent's declaration may already have configured the subproject.
+    # Only add the tree ourselves when populated for header inspection.
     if(perfecthash_SOURCE_DIR)
         set(_ph_includes "${perfecthash_SOURCE_DIR}/include")
-    else()
-        # FetchContent can resolve an installed package without fetching sources.
-        foreach(_target IN LISTS _ph_online_targets)
-            if(TARGET ${_target})
-                get_target_property(_ph_includes ${_target} INTERFACE_INCLUDE_DIRECTORIES)
-                break()
-            endif()
-        endforeach()
+        set(_ph_add_source ON)
     endif()
+    foreach(_target IN LISTS _ph_online_targets)
+        if(TARGET ${_target})
+            set(_ph_add_source OFF)
+            if(NOT perfecthash_SOURCE_DIR)
+                get_target_property(_ph_includes ${_target} INTERFACE_INCLUDE_DIRECTORIES)
+            endif()
+            break()
+        endif()
+    endforeach()
 else()
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
     set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
@@ -132,6 +136,20 @@ __global__ void Probe() {}
     endif()
 endfunction()
 
+# CheckLanguage uses a fresh cache. Pass the same flags as the final
+# build when testing a Visual Studio toolset or a solver-only compiler.
+macro(ph_check_cuda_language)
+    include(CheckLanguage)
+    set(_ph_saved_flags "$ENV{CUDAFLAGS}")
+    if(DEFINED CMAKE_CUDA_FLAGS)
+        set(ENV{CUDAFLAGS} "${CMAKE_CUDA_FLAGS} -std=c++17")
+    else()
+        set(ENV{CUDAFLAGS} "${_ph_saved_flags} ${CMAKE_CUDA_FLAGS_INIT} -std=c++17")
+    endif()
+    check_language(CUDA)
+    set(ENV{CUDAFLAGS} "${_ph_saved_flags}")
+endmacro()
+
 # Cache the user's preference and resolve AUTO afresh when the SDK changes.
 set(PH_ONLINE_CUDA_ENABLE_AOT AUTO CACHE STRING "Precompile CUDA lookup kernels with nvcc.")
 set_property(CACHE PH_ONLINE_CUDA_ENABLE_AOT PROPERTY STRINGS AUTO ON OFF)
@@ -148,7 +166,7 @@ set(_ph_solver "${PERFECTHASH_USE_CUDA}")
 if(NOT DEFINED PERFECTHASH_USE_CUDA)
     set(_ph_solver "${USE_CUDA}")
 endif()
-if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND perfecthash_SOURCE_DIR AND _ph_solver)
+if(_ph_add_source AND _ph_solver)
     set(_ph_build_solver ON)
 endif()
 
@@ -158,6 +176,14 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES
    AND "$ENV{CUDAARCHS}" STREQUAL "")
     set(_ph_auto_arch ON)
     set(CMAKE_CUDA_ARCHITECTURES OFF)
+endif()
+
+if(_ph_build_solver OR NOT _ph_aot_mode STREQUAL "OFF")
+    # Retry CheckLanguage's cached miss, respecting explicit overrides.
+    get_property(_ph_help CACHE CMAKE_CUDA_COMPILER PROPERTY HELPSTRING)
+    if(CMAKE_CUDA_COMPILER STREQUAL "NOTFOUND" AND _ph_help STREQUAL "CUDA compiler")
+        unset(CMAKE_CUDA_COMPILER CACHE)
+    endif()
 endif()
 
 set(_ph_aot OFF)
@@ -176,11 +202,6 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
             REGEX "PhOnlineJitGetCudaTableDescriptor")
     endif()
     if(_ph_descriptor)
-        # Retry CheckLanguage's cached miss, respecting explicit overrides.
-        get_property(_ph_help CACHE CMAKE_CUDA_COMPILER PROPERTY HELPSTRING)
-        if(CMAKE_CUDA_COMPILER STREQUAL "NOTFOUND" AND _ph_help STREQUAL "CUDA compiler")
-            unset(CMAKE_CUDA_COMPILER CACHE)
-        endif()
         # Visual Studio selects its own CUDA toolset and requires MSBuild
         # integration. Other generators need our host compiler and flags,
         # which CheckLanguage's subproject would drop.
@@ -190,17 +211,7 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
                 unset(CMAKE_CUDA_COMPILER)
                 unset(CMAKE_CUDA_COMPILER CACHE)
             endif()
-            include(CheckLanguage)
-            # CheckLanguage starts a fresh cache. Test the effective flags
-            # and C++17 in its CUDA compiler check, then restore CUDAFLAGS.
-            set(_ph_saved_flags "$ENV{CUDAFLAGS}")
-            if(DEFINED CMAKE_CUDA_FLAGS)
-                set(ENV{CUDAFLAGS} "${CMAKE_CUDA_FLAGS} -std=c++17")
-            else()
-                set(ENV{CUDAFLAGS} "${_ph_saved_flags} -std=c++17")
-            endif()
-            check_language(CUDA)
-            set(ENV{CUDAFLAGS} "${_ph_saved_flags}")
+            ph_check_cuda_language()
         elseif(NOT DEFINED CMAKE_CUDA_COMPILER)
             set(_ph_auto_nvcc ON)
             if(NOT "$ENV{CUDACXX}" STREQUAL "")
@@ -251,21 +262,17 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
 endif()
 
 # The fetched solver may use CUDA even when AOT lookup is disabled.
-# Match the subproject's optional compiler check. A Visual Studio toolset
-# can differ from the toolkit found for NVRTC.
-if(_ph_auto_arch AND _ph_build_solver)
-    if(NOT CMAKE_CUDA_COMPILER_LOADED)
-        include(CheckLanguage)
-        check_language(CUDA)
-        if(CMAKE_CUDA_COMPILER)
-            enable_language(CUDA)
-        endif()
+if(_ph_build_solver AND NOT CMAKE_CUDA_COMPILER_LOADED)
+    ph_check_cuda_language()
+    if(CMAKE_CUDA_COMPILER)
+        enable_language(CUDA)
     endif()
-    # CUDA 12 defaults to sm_52, below the solver's minimum.
-    if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND
-       CMAKE_CUDA_COMPILER_VERSION VERSION_LESS "13")
-        set(CMAKE_CUDA_ARCHITECTURES 70)
-    endif()
+endif()
+# The selected toolset can differ from the NVRTC toolkit. CUDA 12
+# defaults to sm_52, below the solver's minimum.
+if(_ph_auto_arch AND _ph_build_solver AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA"
+   AND CMAKE_CUDA_COMPILER_VERSION VERSION_LESS "13")
+    set(CMAKE_CUDA_ARCHITECTURES 70)
 endif()
 
 # Match PerfectHashProject.cmake. Probe on each configure since the
@@ -281,7 +288,9 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24" AND _ph_auto_arch
     endif()
     file(REAL_PATH "${_ph_nvcc}" _ph_nvcc)
     get_filename_component(_ph_bin "${_ph_nvcc}" DIRECTORY)
-    find_program(_ph_query __nvcc_device_query HINTS "${_ph_bin}" NO_CACHE)
+    get_filename_component(_ph_compiler_bin "${CMAKE_CUDA_COMPILER}" DIRECTORY)
+    find_program(_ph_query __nvcc_device_query NO_CACHE
+        HINTS "${_ph_bin}" "${CMAKE_CUDA_COMPILER_TOOLKIT_ROOT}/bin" "${_ph_compiler_bin}")
     if(_ph_query)
         execute_process(COMMAND "${_ph_query}" RESULT_VARIABLE _ph_status
                         OUTPUT_VARIABLE _ph_devices OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -312,7 +321,7 @@ set(PH_ONLINE_CUDA_NVRTC_TARGET "")
 set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET "")
 set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET "")
 
-if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND perfecthash_SOURCE_DIR)
+if(_ph_add_source)
     set(PERFECTHASH_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
     set(PERFECTHASH_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
