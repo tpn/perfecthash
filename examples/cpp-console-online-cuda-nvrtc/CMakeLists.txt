@@ -71,12 +71,21 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
 else()
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
     set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
+    set(_ph_library_path "${CMAKE_LIBRARY_PATH}")
     if(UNIX AND PH_ONLINE_JIT_PREFER_SHARED AND NOT PH_ONLINE_JIT_LIBRARY_NAMES)
         # A checkout can have a CUDA-enabled full build alongside a
         # CPU-only online build. Let the finder select a complete SDK.
         set(PH_ONLINE_JIT_LIBRARY_NAMES PerfectHash PerfectHashOnlineCore PerfectHashOnline)
+        # Keep the original verification build ahead of build/lib when
+        # both have libPerfectHash.so. The finder checks SDK ownership.
+        if(PERFECTHASH_ROOT AND NOT CMAKE_LIBRARY_PATH AND
+           "$ENV{CMAKE_LIBRARY_PATH}" STREQUAL "" AND
+           EXISTS "${PERFECTHASH_ROOT}/build-verify-full/lib/libPerfectHash.so")
+            set(CMAKE_LIBRARY_PATH "${PERFECTHASH_ROOT}/build-verify-full/lib")
+        endif()
     endif()
     find_package(PerfectHashOnlineJit REQUIRED)
+    set(CMAKE_LIBRARY_PATH "${_ph_library_path}")
     set(_ph_includes "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}")
 endif()
 
@@ -382,21 +391,35 @@ if(_ph_runtime_dirs AND (APPLE OR UNIX))
     )
 endif()
 
-if(WIN32 AND PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
-    # The solver loads by name. Stage it with the fetched runtime even
-    # when only the DLLs have changed since the executable was linked.
-    set(_ph_runtime_files)
-    foreach(_target IN ITEMS ${PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET}
-                             ${PH_ONLINE_CUDA_NVRTC_LLVM_TARGET}
-                             PerfectHash::PerfectHashCuda)
-        if(TARGET ${_target})
-            get_target_property(_type ${_target} TYPE)
-            if(_type STREQUAL "SHARED_LIBRARY" OR _type STREQUAL "MODULE_LIBRARY")
-                list(APPEND _ph_runtime_files "$<TARGET_FILE:${_target}>")
+if(WIN32)
+    # Use the fetched copy when building this example outside the repository.
+    set(_ph_stage "cpp-console-online-jit/cmake/StagePerfectHashRuntime.cmake")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../${_ph_stage}")
+        set(_ph_stage "${CMAKE_CURRENT_SOURCE_DIR}/../${_ph_stage}")
+    elseif(perfecthash_SOURCE_DIR AND EXISTS "${perfecthash_SOURCE_DIR}/examples/${_ph_stage}")
+        set(_ph_stage "${perfecthash_SOURCE_DIR}/examples/${_ph_stage}")
+    else()
+        message(STATUS "No runtime staging helper. Add PerfectHash DLLs to PATH.")
+        return()
+    endif()
+
+    # The solver loads by name. Update the staged set on SDK changes,
+    # including when the executable itself is already up to date.
+    if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+        set(_ph_runtime_files)
+        foreach(_target IN ITEMS ${PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET}
+                                 ${PH_ONLINE_CUDA_NVRTC_LLVM_TARGET}
+                                 PerfectHash::PerfectHashCuda)
+            if(TARGET ${_target})
+                get_target_property(_type ${_target} TYPE)
+                if(_type STREQUAL "SHARED_LIBRARY" OR _type STREQUAL "MODULE_LIBRARY")
+                    list(APPEND _ph_runtime_files "$<TARGET_FILE:${_target}>")
+                endif()
             endif()
-        endif()
-    endforeach()
-    set(_ph_stage "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake/StagePerfectHashRuntime.cmake")
+        endforeach()
+    else()
+        set(_ph_runtime_files "${PERFECTHASH_ONLINE_JIT_RUNTIME_FILES}")
+    endif()
     add_custom_target(cpp-console-online-cuda-nvrtc-runtime
         COMMAND ${CMAKE_COMMAND} "-Dfiles=${_ph_runtime_files}"
                 "-Ddestination=$<TARGET_FILE_DIR:cpp-console-online-cuda-nvrtc>"

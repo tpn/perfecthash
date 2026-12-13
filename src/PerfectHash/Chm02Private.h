@@ -80,8 +80,9 @@ ResetChm02GraphRolesAndSolveState(
     );
 
 VOID
-ClearChm02GraphStackInfoPointers(
-    _Inout_ PPERFECT_HASH_CONTEXT Context
+FinishChm02Solve(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ HRESULT Result
     );
 
 VOID

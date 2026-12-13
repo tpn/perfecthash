@@ -217,8 +217,8 @@ Return Value:
         }
 
         //
-        // Graph construction binds the hash and verification policy. GPU-only
-        // pools can keep extra spares. Mixed pools also need the right number
+        // Graph construction binds the hash, routines and allocation flags.
+        // GPU pools can keep spares. Mixed pools also need the right number
         // of CPU graphs, including one shared spare when retaining a winner.
         //
 
@@ -240,8 +240,8 @@ Return Value:
             Context->NumberOfGpuGraphs >= NumberOfGpuGraphs &&
             Context->NumberOfCpuGraphs == NumberOfCpuGraphs &&
             Graph->HashFunctionId == Context->Table->HashFunctionId &&
-            SkipGraphVerification(Graph) ==
-                (TableCreateFlags.SkipGraphVerification != FALSE)) {
+            Context->CuRuntimeContext->TableCreateFlags.AsULongLong ==
+                TableCreateFlags.AsULongLong) {
             return S_FALSE;
         }
 
@@ -273,6 +273,7 @@ Return Value:
         goto Error;
     }
     CuRuntimeContext = Context->CuRuntimeContext;
+    CuRuntimeContext->TableCreateFlags = TableCreateFlags;
 
     Result = InitializeCuRuntimeContext(Context,
                                         TableCreateParameters,
@@ -1592,8 +1593,9 @@ Routine Description:
 
 _Use_decl_annotations_
 VOID
-ClearChm02GraphStackInfoPointers(
-    PPERFECT_HASH_CONTEXT Context
+FinishChm02Solve(
+    PPERFECT_HASH_CONTEXT Context,
+    HRESULT Result
     )
 /*++
 
@@ -1608,7 +1610,21 @@ Routine Description:
     ULONG Index;
     PGRAPH Graph;
 
-    if (Context == NULL || Context->GpuGraphs == NULL) {
+    //
+    // The workers have drained. A failed launch can invalidate the private
+    // context, so a later solve must create a new pool after a CUDA error.
+    //
+
+    if (Result == PH_E_CUDA_ERROR ||
+        Result == PH_E_CUDA_DRIVER_API_CALL_FAILED) {
+        Context->BestGraph = NULL;
+        Context->SpareGraph = NULL;
+        Context->SolvedContext = NULL;
+        ReleaseChm02Pool(Context);
+        return;
+    }
+
+    if (Context->GpuGraphs == NULL) {
         return;
     }
 

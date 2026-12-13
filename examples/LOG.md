@@ -55,3 +55,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-12 verified compiler fallback and the legacy USE_CUDA spelling with fetched sources. Simulated a Visual Studio toolset detection failure on Linux. Native Windows CUDA remains untested.
 - 2026-12-12 tested propagation and restoration of CUDA flags in the isolated CMake compiler check on CMake 3.28 and 4.3 with nvcc on Linux.
 - 2026-12-12 verified six combinations of solver and LLVM DLL staging with Ninja Multi-Config on Linux using fixture libraries. Native Windows GPU execution remains untested.
+- 2026-12-12 checked that switching from fetched sources to a local SDK retires stale DLLs. An isolated copy of the example used the staging helper in its fetched sources. Both ran with Ninja Multi-Config fixtures on Linux.
+- 2026-12-12 documented lazy loading for reproducible first-use setup measurements.
+- 2026-12-12 verified checkout selection with two libPerfectHash.so builds. An explicit file or library directory still takes precedence. Documented the optional shared LLVM dependency on Windows.

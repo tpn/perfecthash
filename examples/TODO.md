@@ -85,3 +85,6 @@
 - [x] Check automatic CUDA compiler detection with a Visual Studio generator and the legacy solver option.
 - [x] Check the configured CUDA flags when probing the Visual Studio toolset.
 - [x] Stage the Windows GPU solver beside the fetched benchmark executable.
+- [x] Test Windows staging across fetched and local SDK selections and a standalone fetched build.
+- [x] Document the CUDA module loading mode for setup measurements.
+- [x] Verify that a CUDA-enabled verification build retains priority over a CPU-only library with the same name.

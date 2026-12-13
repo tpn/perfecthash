@@ -66,6 +66,8 @@ With Visual Studio, add `--config Release` to the build command. The fetched
 build stages its PerfectHash DLLs beside the executable, including
 `PerfectHashCuda.dll` when enabled. Keep the CUDA Toolkit runtime DLLs on
 `PATH`. With a local SDK, also add the SDK's runtime directory to `PATH`.
+If the optional LLVM plugin uses shared LLVM, put the directory containing
+`LLVM-C.dll` on `PATH` or place that DLL next to the plugin.
 
 ### Local Tree Fallback
 
@@ -76,6 +78,8 @@ to `LD_LIBRARY_PATH` if the runtime loader cannot find them.
 
 On Unix the shared build prefers `PerfectHash`, then `PerfectHashOnlineCore`
 and `PerfectHashOnline`. The finder searches by library name within an SDK.
+For a checkout with both `build-verify-full/lib/libPerfectHash.so` and
+`build/lib/libPerfectHash.so`, the former takes priority by default.
 A name alone does not indicate CUDA support. If a checkout has multiple
 builds, select the exact CUDA-enabled library with
 `-DPERFECTHASH_ONLINE_JIT_LIBRARY=/path/to/build/lib/libPerfectHashOnlineCore.so`
@@ -223,6 +227,10 @@ Existing columns retain their order. The last three columns are new.
 | `kernel_setup_ms` | Prepare the AOT launch plan and call `cudaFuncGetAttributes` to include [lazy kernel loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html) before warmup. For NVRTC, resolve module functions and configure launch geometry and shared memory. Excludes two-phase partition planning and phase-specific block counts. |
 | `membership_setup_ms` | For `--probe-keys-file`, build the slot-ordered key array on CPU and upload it. Only the upload overlaps `h2d_ms`. Zero for guaranteed-member streams. |
 | `aot_cached_setup_ms` | Repeat AOT plan preparation and the attribute query in the same context with the kernel resident. Zero in NVRTC modes. |
+
+Set `CUDA_MODULE_LOADING=LAZY` to measure first-use kernel loading in
+`kernel_setup_ms`. With eager loading, CUDA can load the kernel during
+context initialization before that timer starts.
 
 Compare to [cuco::static_map](../cpp-console-cuco-static-map-bench/) using
 identical build and probe files. External probes check exact membership

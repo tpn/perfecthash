@@ -638,6 +638,8 @@ typedef enum _SOLVER_REUSE_ACTION {
     ChangeHash,
     MinimumAttempts,
     MaximumAttempts,
+    WarpCollision,
+    FailWorker,
     SolutionTarget,
     InvalidDevice,
     InvalidLaunch,
@@ -668,6 +670,7 @@ CheckSolverReuse(
     const SOLVER_REUSE_CASE Cases[] = {
         { 1, 0, SolveNormally },
         { 2, 0, FailCreation },
+        { 1, 0, FailWorker },
         { 1, 0, SolveNormally },
         { 2, 0, FailLoad },
         { 2, 0, SolveNormally },
@@ -677,6 +680,8 @@ CheckSolverReuse(
         { 0, 0, SolveNormally },
         { 2, 0, MinimumAttempts },
         { 2, 0, MaximumAttempts },
+        { 1, 0, WarpCollision },
+        { 1, 0, SolveNormally },
         { 2, 0, SolutionTarget },
         { 1, 0, InvalidDevice },
         { 1, 0, InvalidLaunch },
@@ -694,6 +699,8 @@ CheckSolverReuse(
     };
     ULONG Values[] = { 0, 1, 2 };
     ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x200u };
+    PGRAPH_ASSIGN Assign;
+    ULONG CollidingSeeds[] = { 1, 1, 0 };
     ULONG Ordinal;
     ULONG Threads[] = { 128, 256 };
     ULONG GpuWorkers;
@@ -717,7 +724,6 @@ CheckSolverReuse(
 
     InitializeTableOptions(1, &Flags, &Create, Params);
     Flags.NoFileIo = TRUE;
-    Params[2].AsValueArray.Values = Seeds;
     Params[4].AsULong = ARRAYSIZE(Values);
     Create.NumberOfElements = 3;
 
@@ -757,6 +763,8 @@ CheckSolverReuse(
         }
         GpuWorkers = (Action == TwoGpuWorkers ? 2 : 1);
         Params[0].AsULong = GpuWorkers;
+        Params[2].AsValueArray.Values = (Action == WarpCollision ?
+                                         CollidingSeeds : Seeds);
         FailSpareLoad = (Action == FailLoad);
         Hash = (Action == ChangeHash ?
                 PerfectHashHashMulshrolate1RXFunctionId :
@@ -810,6 +818,11 @@ CheckSolverReuse(
         if (Result != S_OK) {
             goto End;
         }
+        Assign = GraphCuInterface.Assign;
+        if (Action == FailWorker) {
+            AssignmentError = PH_E_CUDA_ERROR;
+            GraphCuInterface.Assign = FailAssignment;
+        }
         if (Action == FailCreation) {
             Context->Vtbl->CreateInstance = FailSpareCreation;
         }
@@ -818,6 +831,7 @@ CheckSolverReuse(
                                      Hash,
                                      PerfectHashAndMaskFunctionId,
                                      Keys, &Flags, &Create);
+        GraphCuInterface.Assign = Assign;
         Context->Vtbl->CreateInstance = OriginalCreateInstance;
         for (KeyIndex = 0; Result == S_OK && KeyIndex < Count; KeyIndex++) {
             Result = Table->Vtbl->Index(Table, Values[KeyIndex], &Actual);
@@ -830,6 +844,22 @@ CheckSolverReuse(
         }
         RELEASE(Table);
         RELEASE(Keys);
+        if (Action == FailWorker) {
+            if (Result != AssignmentError || Context->Cu ||
+                Context->CuSolveContexts || Context->CuRuntimeContext) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+            continue;
+        }
+        if (Action == WarpCollision) {
+            if (Result != PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ||
+                Context->WarpVertexCollisionFailures != 1) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+            continue;
+        }
         if (Action == InvalidLaunch) {
             Params[4].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
             Params[4].AsULong = ARRAYSIZE(Values);
@@ -875,6 +905,7 @@ CheckSolverReuse(
         Expected = (Cases[Index].Budget ? Cases[Index].Budget : 1);
         Spare = Context->CuSolveContexts->SolveContexts[0].HostSpareGraph;
         if (Context->Attempts != Expected ||
+            Context->WarpVertexCollisionFailures != 0 ||
             Context->FinishedCount != Expected ||
             FindBestGraph(Context) != Coverage ||
             SkipGraphVerification(Context->GpuGraphs[0]) !=

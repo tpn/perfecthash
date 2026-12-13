@@ -1434,13 +1434,7 @@ ReleaseGraphs:
         Result = PH_I_CUDA_OUT_OF_MEMORY;
     }
 
-    //
-    // Clear stack-local GRAPH_INFO pointers on context-owned Chm02 graphs.
-    // The graph instances themselves are cached on Context for reuse and
-    // released during PerfectHashContextRundown while CUDA contexts remain live.
-    //
-
-    ClearChm02GraphStackInfoPointers(Context);
+    FinishChm02Solve(Context, Result);
 
     //
     // Explicitly reset all events before returning.

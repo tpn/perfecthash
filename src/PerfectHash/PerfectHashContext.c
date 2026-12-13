@@ -1181,6 +1181,7 @@ Return Value:
 
     Context->CyclicGraphFailures = 0;
     Context->VertexCollisionFailures = 0;
+    Context->WarpVertexCollisionFailures = 0;
 
     Context->MainWorkList->Vtbl->Reset(Context->MainWorkList);
     Context->FileWorkList->Vtbl->Reset(Context->FileWorkList);

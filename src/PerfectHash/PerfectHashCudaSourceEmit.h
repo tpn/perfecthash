@@ -17,6 +17,7 @@ Abstract:
 #pragma once
 
 #include "stdafx.h"
+#include <stdint.h>
 
 #define PERFECT_HASH_MAX_CUDA_DOWNSIZE_INLINE_RUNS 8u
 #define PERFECT_HASH_MAX_CUDA_DOWNSIZE_BIT_RUNS 32u
