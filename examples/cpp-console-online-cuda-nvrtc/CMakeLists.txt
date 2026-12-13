@@ -45,33 +45,42 @@ set(
 find_package(CUDAToolkit REQUIRED)
 list(GET CUDAToolkit_INCLUDE_DIRS 0 PH_ONLINE_CUDA_NVRTC_CUDA_INCLUDE_DIR)
 
+# Reuse the same SDK for the header probe and the final link, including
+# when a parent has already configured PerfectHash.
+function(ph_select_online_target)
+    foreach(_target IN ITEMS PerfectHash::PerfectHash PerfectHash::PerfectHashOnlineCore
+                             PerfectHash::PerfectHashOnline)
+        if(TARGET ${_target})
+            set(PH_ONLINE_CUDA_NVRTC_TARGET ${_target} PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+endfunction()
+
+set(PH_ONLINE_CUDA_NVRTC_TARGET "")
+set(_ph_add_source OFF)
 if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
-    include(FetchContent)
-    # Inspect the selected revision for AOT support before configuring it.
-    FetchContent_Declare(
-        PerfectHash
-        GIT_REPOSITORY ${PERFECTHASH_GIT_REPOSITORY}
-        GIT_TAG ${PERFECTHASH_GIT_TAG}
-        SOURCE_SUBDIR include
-    )
-    FetchContent_MakeAvailable(PerfectHash)
-    set(_ph_online_targets PerfectHash::PerfectHash PerfectHash::PerfectHashOnlineCore
-                           PerfectHash::PerfectHashOnline)
-    # A parent's declaration may already have configured the subproject.
-    # Only add the tree ourselves when populated for header inspection.
-    if(perfecthash_SOURCE_DIR)
+    ph_select_online_target()
+    if(NOT PH_ONLINE_CUDA_NVRTC_TARGET)
+        include(FetchContent)
+        # Inspect the selected revision before configuring it. A parent's
+        # FetchContent declaration can also configure it immediately.
+        FetchContent_Declare(
+            PerfectHash
+            GIT_REPOSITORY ${PERFECTHASH_GIT_REPOSITORY}
+            GIT_TAG ${PERFECTHASH_GIT_TAG}
+            SOURCE_SUBDIR include
+        )
+        FetchContent_MakeAvailable(PerfectHash)
+        ph_select_online_target()
+    endif()
+    if(PH_ONLINE_CUDA_NVRTC_TARGET)
+        get_target_property(_ph_includes ${PH_ONLINE_CUDA_NVRTC_TARGET}
+            INTERFACE_INCLUDE_DIRECTORIES)
+    elseif(perfecthash_SOURCE_DIR)
         set(_ph_includes "${perfecthash_SOURCE_DIR}/include")
         set(_ph_add_source ON)
     endif()
-    foreach(_target IN LISTS _ph_online_targets)
-        if(TARGET ${_target})
-            set(_ph_add_source OFF)
-            if(NOT perfecthash_SOURCE_DIR)
-                get_target_property(_ph_includes ${_target} INTERFACE_INCLUDE_DIRECTORIES)
-            endif()
-            break()
-        endif()
-    endforeach()
 else()
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
     set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
@@ -97,9 +106,10 @@ else()
 endif()
 
 # CheckLanguage skips a preset compiler. Test that the selected pair can
-# compile a C++17 CUDA kernel before enable_language makes failure fatal.
+# compile and link before enable_language makes a missing runtime fatal.
 function(ph_check_nvcc result)
     set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/CheckNvcc")
+    set(binary "${probe}${CMAKE_EXECUTABLE_SUFFIX}")
     set(host)
     if(CMAKE_CUDA_HOST_COMPILER)
         set(host -ccbin "${CMAKE_CUDA_HOST_COMPILER}")
@@ -124,13 +134,14 @@ function(ph_check_nvcc result)
 #error Expected nvcc
 #endif
 __global__ void Probe() {}
+int main() { return 0; }
 ]=])
-    file(REMOVE "${probe}.o")
+    file(REMOVE "${binary}")
     execute_process(
-        COMMAND ${compiler} ${host} ${flags} -std=c++17 -c "${probe}.cu" -o "${probe}.o"
+        COMMAND ${compiler} ${host} ${flags} -std=c++17 "${probe}.cu" -o "${binary}"
         RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET
     )
-    if(NOT status EQUAL 0 OR NOT EXISTS "${probe}.o")
+    if(NOT status EQUAL 0 OR NOT EXISTS "${binary}")
         message(STATUS "nvcc probe failed. Building NVRTC only.")
         set(${result} OFF PARENT_SCOPE)
     endif()
@@ -189,6 +200,7 @@ endif()
 set(_ph_aot OFF)
 if(NOT _ph_aot_mode STREQUAL "OFF")
     foreach(_dir IN LISTS _ph_includes)
+        string(REGEX REPLACE "^[$]<BUILD_INTERFACE:(.*)>$" "\\1" _dir "${_dir}")
         if(EXISTS "${_dir}/PerfectHash/PerfectHashOnlineJit.h")
             set(_ph_headers "${_dir}/PerfectHash")
             break()
@@ -317,8 +329,6 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24" AND _ph_auto_arch
     endif()
 endif()
 
-set(PH_ONLINE_CUDA_NVRTC_TARGET "")
-set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET "")
 set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET "")
 
 if(_ph_add_source)
@@ -328,16 +338,10 @@ if(_ph_add_source)
     set(PERFECTHASH_BUILD_PROFILE "${PERFECTHASH_BUILD_PROFILE}" CACHE STRING "" FORCE)
 
     add_subdirectory("${perfecthash_SOURCE_DIR}" "${perfecthash_BINARY_DIR}")
+    ph_select_online_target()
 endif()
 
 if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
-    foreach(_target IN LISTS _ph_online_targets)
-        if(TARGET ${_target})
-            set(PH_ONLINE_CUDA_NVRTC_TARGET ${_target})
-            set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET ${_target})
-            break()
-        endif()
-    endforeach()
     if(NOT PH_ONLINE_CUDA_NVRTC_TARGET)
         message(
             FATAL_ERROR
@@ -352,8 +356,8 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
 else()
     # Keep the SDK headers and library paired by the package finder.
     set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::OnlineJit)
-    set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET PerfectHash::OnlineJit)
 endif()
+set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET ${PH_ONLINE_CUDA_NVRTC_TARGET})
 
 add_executable(cpp-console-online-cuda-nvrtc
     src/main.cpp

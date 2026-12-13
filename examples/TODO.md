@@ -101,3 +101,5 @@
 - [x] Locate native GPU detection through nvcc wrappers and test the fetched solver fallback.
 - [x] Skip native builds when nvcc does not support a visible GPU.
 - [x] Reuse parent PerfectHash targets and pass compiler options to the solver-only CUDA check.
+- [x] Detect missing nvcc link inputs before enabling automatic AOT.
+- [x] Use the same headers for AOT detection and compilation when a parent already supplies the SDK.
