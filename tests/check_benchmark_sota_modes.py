@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import mmap
 import os
 import platform
 import re
@@ -11,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 EXE = sys.argv[1:]
 ENV = dict(os.environ, PERFECT_HASH_ONLINE_MAX_CONCURRENCY="1")
@@ -864,6 +866,58 @@ def main():
         except (OSError, ValueError):
             return None
 
+    def query_x86_cpuid_hybrid_bit() -> bool | None:
+        if len(EXE) > 1 or platform.machine().lower() not in (
+            "x86_64",
+            "amd64",
+            "i386",
+            "i686",
+        ):
+            return None
+        # push rbx/ebx; xor eax,eax; cpuid; cmp eax,7; jb .no;
+        # mov eax,7; xor ecx,ecx; cpuid; mov eax,edx; jmp .done;
+        # .no: xor eax,eax; .done: pop rbx/ebx; ret
+        stub = (
+            b"\x53\x31\xc0\x0f\xa2\x83\xf8\x07\x72\x0d"
+            b"\xb8\x07\x00\x00\x00\x31\xc9\x0f\xa2\x89\xd0\xeb\x02"
+            b"\x31\xc0\x5b\xc3"
+        )
+        buf = None
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            mprotect = getattr(libc, "mprotect", None)
+            if mprotect is None:
+                return None
+            mprotect.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+            mprotect.restype = ctypes.c_int
+            buf = mmap.mmap(-1, mmap.PAGESIZE, prot=mmap.PROT_READ | mmap.PROT_WRITE)
+            buf.write(stub)
+            addr = ctypes.addressof(ctypes.c_char.from_buffer(buf))
+            if (
+                mprotect(
+                    ctypes.c_void_p(addr),
+                    mmap.PAGESIZE,
+                    mmap.PROT_READ | mmap.PROT_EXEC,
+                )
+                != 0
+            ):
+                return None
+            try:
+                fn = ctypes.CFUNCTYPE(ctypes.c_uint32)(addr)
+                edx = int(fn())
+            finally:
+                mprotect(
+                    ctypes.c_void_p(addr),
+                    mmap.PAGESIZE,
+                    mmap.PROT_READ | mmap.PROT_WRITE,
+                )
+            return bool(edx & (1 << 15))
+        except OSError:
+            return None
+        finally:
+            if buf is not None:
+                buf.close()
+
     def rank_linux_pcore_candidates(
         allowed_cpus: list[int],
     ) -> dict[int, tuple[int, int, int, int]] | None:
@@ -902,9 +956,14 @@ def main():
                                 return None
             except OSError:
                 return None
-            # Without sysfs PMU core lists, an x86 host supporting CPUID leaf
-            # 0x1a (26) can still classify hybrid P/E cores directly via CPUID.
-            if is_x86 and (max_cpuid_level is None or max_cpuid_level >= 0x1A):
+            # Without sysfs PMU core lists, only an x86 host with the CPUID
+            # leaf 7 EDX[15] Hybrid feature bit set classifies P/E cores via
+            # CPUID leaf 0x1a; non-hybrid x86 hosts keep sysfs ranking.
+            if (
+                is_x86
+                and (max_cpuid_level is None or max_cpuid_level >= 0x1A)
+                and query_x86_cpuid_hybrid_bit() is not False
+            ):
                 return None
 
         tiers: dict[int, int] = {}
@@ -1610,6 +1669,54 @@ def main():
             k32_qos.CloseHandle.argtypes = [ctypes.c_void_p]
             k32_qos.CloseHandle.restype = ctypes.c_int
 
+            class QosSecurityAttributes(ctypes.Structure):
+                _fields_ = [
+                    ("nLength", ctypes.c_uint32),
+                    ("lpSecurityDescriptor", ctypes.c_void_p),
+                    ("bInheritHandle", ctypes.c_int),
+                ]
+
+            k32_qos.CreatePipe.argtypes = [
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.POINTER(QosSecurityAttributes),
+                ctypes.c_uint32,
+            ]
+            k32_qos.CreatePipe.restype = ctypes.c_int
+            k32_qos.SetHandleInformation.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+            ]
+            k32_qos.SetHandleInformation.restype = ctypes.c_int
+            k32_qos.CreateFileW.argtypes = [
+                ctypes.c_wchar_p,
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.POINTER(QosSecurityAttributes),
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.c_void_p,
+            ]
+            k32_qos.CreateFileW.restype = ctypes.c_void_p
+            k32_qos.PeekNamedPipe.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.c_void_p,
+            ]
+            k32_qos.PeekNamedPipe.restype = ctypes.c_int
+            k32_qos.ReadFile.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.c_void_p,
+            ]
+            k32_qos.ReadFile.restype = ctypes.c_int
+
             def probe_benchmark_qos_transition(
                 extra_args: tuple[str, ...],
                 keep_env_val: str | None,
@@ -1622,36 +1729,108 @@ def main():
                 k32_qos.SetEnvironmentVariableW(
                     "PERFECT_HASH_KEEP_OS_QOS", keep_env_val
                 )
+                r_pipe = ctypes.c_void_p()
+                w_pipe = ctypes.c_void_p()
+                nul_h = None
                 try:
-                    si = QosStartupInfoW()
-                    si.cb = ctypes.sizeof(QosStartupInfoW)
-                    pi = QosProcessInfo()
-                    cmd_str = subprocess.list2cmdline(
-                        [*EXE, "--keys=256", "--no-jit", *extra_args, *fast]
+                    sa = QosSecurityAttributes(
+                        ctypes.sizeof(QosSecurityAttributes), None, 1
                     )
-                    cmd_buf = ctypes.create_unicode_buffer(cmd_str)
-                    if not k32_qos.CreateProcessW(
-                        None,
-                        cmd_buf,
-                        None,
-                        None,
-                        False,
-                        0x08000004,  # CREATE_SUSPENDED | CREATE_NO_WINDOW
-                        None,
-                        None,
-                        ctypes.byref(si),
-                        ctypes.byref(pi),
+                    if not k32_qos.CreatePipe(
+                        ctypes.byref(r_pipe),
+                        ctypes.byref(w_pipe),
+                        ctypes.byref(sa),
+                        0,
                     ):
                         raise AssertionError(
-                            "CreateProcessW failed for QoS probe "
+                            "CreatePipe failed for QoS probe "
+                            f"(err={ctypes.get_last_error()})"
+                        )
+                    if not k32_qos.SetHandleInformation(r_pipe, 1, 0):
+                        k32_qos.CloseHandle(r_pipe)
+                        k32_qos.CloseHandle(w_pipe)
+                        raise AssertionError(
+                            "SetHandleInformation(r_pipe) failed "
+                            f"(err={ctypes.get_last_error()})"
+                        )
+                    nul_h = k32_qos.CreateFileW(
+                        "NUL",
+                        0xC0000000,
+                        3,
+                        ctypes.byref(sa),
+                        3,
+                        0,
+                        None,
+                    )
+                    invalid_handle = ctypes.c_void_p(-1).value
+                    if not nul_h or nul_h == invalid_handle:
+                        k32_qos.CloseHandle(r_pipe)
+                        k32_qos.CloseHandle(w_pipe)
+                        raise AssertionError(
+                            "CreateFileW(NUL) failed for QoS probe "
                             f"(err={ctypes.get_last_error()})"
                         )
 
-                    def abort_qos_child(pi_obj: QosProcessInfo) -> None:
-                        k32_qos.TerminateProcess(pi_obj.hProcess, 1)
+                    si = QosStartupInfoW()
+                    si.cb = ctypes.sizeof(QosStartupInfoW)
+                    si.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
+                    si.hStdInput = nul_h
+                    si.hStdOutput = w_pipe
+                    si.hStdError = nul_h
+                    pi = QosProcessInfo()
+                    # Colliding seeds keep perfecthash_benchmarks alive inside
+                    # the solve loop after ConfigureBenchmarkExecutionQos() and
+                    # the flushed startup banner, so we read ProcessPowerThrottling
+                    # while the child is still live (Windows 11 24H2 clears
+                    # EPROCESS power state during process exit).
+                    cmd_str = subprocess.list2cmdline(
+                        [
+                            *EXE,
+                            "--keys=256",
+                            "--no-jit",
+                            "--no-std-map-baselines",
+                            "--seed1=1",
+                            "--seed2=1",
+                            "--seed3=0x1010",
+                            "--max-solve-time=15",
+                            *extra_args,
+                        ]
+                    )
+                    cmd_buf = ctypes.create_unicode_buffer(cmd_str)
+                    created = bool(
+                        k32_qos.CreateProcessW(
+                            None,
+                            cmd_buf,
+                            None,
+                            None,
+                            True,
+                            0x08000004,  # CREATE_SUSPENDED | CREATE_NO_WINDOW
+                            None,
+                            None,
+                            ctypes.byref(si),
+                            ctypes.byref(pi),
+                        )
+                    )
+                    c_err = ctypes.get_last_error()
+                    k32_qos.CloseHandle(w_pipe)
+                    w_pipe = ctypes.c_void_p()
+                    k32_qos.CloseHandle(nul_h)
+                    nul_h = None
+                    if not created:
+                        k32_qos.CloseHandle(r_pipe)
+                        r_pipe = ctypes.c_void_p()
+                        raise AssertionError(
+                            f"CreateProcessW failed for QoS probe (err={c_err})"
+                        )
+
+                    def close_qos_child(pi_obj: QosProcessInfo) -> None:
+                        k32_qos.TerminateProcess(pi_obj.hProcess, 0)
                         k32_qos.WaitForSingleObject(pi_obj.hProcess, 5000)
                         k32_qos.CloseHandle(pi_obj.hThread)
                         k32_qos.CloseHandle(pi_obj.hProcess)
+                        if r_pipe.value:
+                            k32_qos.CloseHandle(r_pipe)
+                            r_pipe.value = None
 
                     init_qos = PowerThrottlingState(
                         1, 1 if preset_eco else 0, 1 if preset_eco else 0
@@ -1662,7 +1841,7 @@ def main():
                         ctypes.byref(init_qos),
                         ctypes.sizeof(init_qos),
                     ):
-                        abort_qos_child(pi)
+                        close_qos_child(pi)
                         raise AssertionError(
                             "SetProcessInformation failed on suspended QoS child"
                         )
@@ -1673,7 +1852,7 @@ def main():
                         ctypes.byref(pre_qos),
                         ctypes.sizeof(pre_qos),
                     ):
-                        abort_qos_child(pi)
+                        close_qos_child(pi)
                         raise AssertionError(
                             "GetProcessInformation(pre) failed on QoS child"
                         )
@@ -1683,47 +1862,77 @@ def main():
                         int(pre_qos.StateMask & 1),
                     )
                     if got_pre != exp_pre:
-                        abort_qos_child(pi)
+                        close_qos_child(pi)
                         raise AssertionError(
                             f"Unexpected pre-run QoS {got_pre}, wanted {exp_pre}"
                         )
                     if k32_qos.ResumeThread(pi.hThread) == 0xFFFFFFFF:
                         r_err = ctypes.get_last_error()
-                        abort_qos_child(pi)
+                        close_qos_child(pi)
                         raise AssertionError(
                             f"ResumeThread failed on QoS probe child (err={r_err})"
                         )
-                    wait_rc = k32_qos.WaitForSingleObject(pi.hProcess, 45000)
-                    if wait_rc != 0:
-                        abort_qos_child(pi)
-                        raise AssertionError(
-                            f"QoS probe child timed out or failed wait (wait={wait_rc})"
-                        )
-                    # NT retains EPROCESS power-throttling state until the last
-                    # process handle is closed.
-                    post_qos = PowerThrottlingState(1, 0, 0)
-                    ok_post = bool(
+
+                    marker = b"PerfectHash benchmarks"
+                    collected = bytearray()
+                    deadline = time.monotonic() + 12.0
+                    while len(collected) < len(marker) and time.monotonic() < deadline:
+                        avail = ctypes.c_uint32(0)
+                        if not k32_qos.PeekNamedPipe(
+                            r_pipe, None, 0, None, ctypes.byref(avail), None
+                        ):
+                            break
+                        if avail.value > 0:
+                            chunk = (ctypes.c_char * min(int(avail.value), 512))()
+                            n_read = ctypes.c_uint32(0)
+                            if k32_qos.ReadFile(
+                                r_pipe,
+                                chunk,
+                                ctypes.sizeof(chunk),
+                                ctypes.byref(n_read),
+                                None,
+                            ):
+                                collected.extend(chunk.raw[: n_read.value])
+                                if marker in collected:
+                                    break
+                        if k32_qos.WaitForSingleObject(pi.hProcess, 5) != 0x00000102:
+                            break
+
+                    alive_before = k32_qos.WaitForSingleObject(pi.hProcess, 0)
+                    live_qos = PowerThrottlingState(1, 0, 0)
+                    ok_live = bool(
                         get_proc_info(
                             pi.hProcess,
                             4,
-                            ctypes.byref(post_qos),
-                            ctypes.sizeof(post_qos),
+                            ctypes.byref(live_qos),
+                            ctypes.sizeof(live_qos),
                         )
                     )
-                    ec = ctypes.c_uint32(1)
-                    k32_qos.GetExitCodeProcess(pi.hProcess, ctypes.byref(ec))
-                    k32_qos.CloseHandle(pi.hThread)
-                    k32_qos.CloseHandle(pi.hProcess)
-                    if ec.value != 0 or not ok_post:
+                    alive_after = k32_qos.WaitForSingleObject(pi.hProcess, 0)
+                    close_qos_child(pi)
+                    if (
+                        marker not in collected
+                        or alive_before != 0x00000102
+                        or not ok_live
+                        or alive_after != 0x00000102
+                    ):
                         raise AssertionError(
-                            f"QoS probe child failed (exit={ec.value}, "
-                            f"ok_post={ok_post})"
+                            "Live QoS probe child failed synchronization "
+                            f"(banner={marker in collected}, "
+                            f"alive_before={alive_before:#x}, "
+                            f"ok_live={ok_live}, alive_after={alive_after:#x})"
                         )
                     return (
-                        int(post_qos.ControlMask & 1),
-                        int(post_qos.StateMask & 1),
+                        int(live_qos.ControlMask & 1),
+                        int(live_qos.StateMask & 1),
                     )
                 finally:
+                    if w_pipe.value:
+                        k32_qos.CloseHandle(w_pipe)
+                    if nul_h:
+                        k32_qos.CloseHandle(nul_h)
+                    if r_pipe.value:
+                        k32_qos.CloseHandle(r_pipe)
                     k32_qos.SetEnvironmentVariableW("PERFECT_HASH_KEEP_OS_QOS", None)
                     k32_qos.SetEnvironmentVariableW(
                         "PERFECT_HASH_ONLINE_MAX_CONCURRENCY", prev_conc

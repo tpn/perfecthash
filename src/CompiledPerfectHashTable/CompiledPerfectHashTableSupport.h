@@ -184,8 +184,8 @@ CphConfigureWorkerQosAndPinBestCore(
     ULONG RequiredCpuSetCount = 0;
     BOOLEAN CpuSetLookupFailed = 0;
     BOOLEAN CpuSetPolicyKnown = 0;
-    BYTE StackBuffer[2048];
-    BYTE *CpuSetBuffer = StackBuffer;
+    CPH_SYSTEM_CPU_SET_ENTRY StackBuffer[64];
+    BYTE *CpuSetBuffer = (BYTE *)StackBuffer;
     PVOID HeapCpuSetBuffer = 0;
     ULONG ReturnedLength = 0;
     ULONG Offset;
@@ -447,8 +447,11 @@ CphConfigureWorkerQosAndPinBestCore(
             while (Offset + sizeof(CPH_SYSTEM_CPU_SET_ENTRY) <=
                    ReturnedLength) {
                 const CPH_SYSTEM_CPU_SET_ENTRY *Entry =
-                    (const CPH_SYSTEM_CPU_SET_ENTRY *)(CpuSetBuffer + Offset);
+                    (const CPH_SYSTEM_CPU_SET_ENTRY *)(const void *)(
+                        CpuSetBuffer + Offset
+                    );
                 if (Entry->Size == 0u ||
+                    (Entry->Size & (ULONG)(sizeof(ULONGLONG) - 1u)) != 0u ||
                     Offset + Entry->Size > ReturnedLength) {
                     break;
                 }
@@ -526,8 +529,12 @@ CphConfigureWorkerQosAndPinBestCore(
         while (!CpuSetLookupFailed &&
                Offset + sizeof(CPH_SYSTEM_CPU_SET_ENTRY) <= ReturnedLength) {
             const CPH_SYSTEM_CPU_SET_ENTRY *Entry =
-                (const CPH_SYSTEM_CPU_SET_ENTRY *)(CpuSetBuffer + Offset);
-            if (Entry->Size == 0u || Offset + Entry->Size > ReturnedLength) {
+                (const CPH_SYSTEM_CPU_SET_ENTRY *)(const void *)(
+                    CpuSetBuffer + Offset
+                );
+            if (Entry->Size == 0u ||
+                (Entry->Size & (ULONG)(sizeof(ULONGLONG) - 1u)) != 0u ||
+                Offset + Entry->Size > ReturnedLength) {
                 break;
             }
             if (Entry->Type == 0u &&

@@ -1088,6 +1088,235 @@ TEST(PerfectHashCliQosTests,
     ASSERT_NE(FALSE, got_code);
     EXPECT_EQ(0u, exit_code);
   }
+
+#if defined(PERFECTHASH_TEST_CREATE_EXE) && \
+    defined(PERFECTHASH_TEST_BULK_CREATE_EXE)
+  struct ScopedKeepQosEnvRestore {
+    bool had_prev = false;
+    std::wstring prev_val;
+    ScopedKeepQosEnvRestore() {
+      WCHAR buf[64] = {};
+      const DWORD n = GetEnvironmentVariableW(
+          L"PERFECT_HASH_KEEP_OS_QOS", buf, ARRAYSIZE(buf));
+      if (n > 0 && n < ARRAYSIZE(buf)) {
+        had_prev = true;
+        prev_val.assign(buf, n);
+      } else if (GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+        const DWORD needed =
+            GetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", nullptr, 0);
+        if (needed > 1) {
+          std::vector<WCHAR> dyn(needed, L'\0');
+          const DWORD n2 = GetEnvironmentVariableW(
+              L"PERFECT_HASH_KEEP_OS_QOS", dyn.data(), needed);
+          if (n2 > 0 && n2 < needed) {
+            had_prev = true;
+            prev_val.assign(dyn.data(), n2);
+          }
+        }
+      }
+    }
+    ~ScopedKeepQosEnvRestore() {
+      (void)SetEnvironmentVariableW(
+          L"PERFECT_HASH_KEEP_OS_QOS",
+          had_prev ? prev_val.c_str() : nullptr);
+    }
+  } restore_keep_qos;
+
+  const std::filesystem::path temp_root =
+      std::filesystem::temp_directory_path() /
+      ("ph_cli_qos_" + std::to_string(GetCurrentProcessId()) + "_" +
+       std::to_string(GetTickCount64()));
+  struct ScopedTempDirCleanup {
+    std::filesystem::path dir;
+    ~ScopedTempDirCleanup() {
+      std::error_code ec;
+      std::filesystem::remove_all(dir, ec);
+    }
+  } temp_cleanup{temp_root};
+
+  const std::filesystem::path keys_dir = temp_root / "keys";
+  std::filesystem::create_directories(keys_dir);
+  const std::filesystem::path keys_file = keys_dir / "Test.keys";
+  {
+    const uint32_t sample_keys[4] = {1u, 3u, 5u, 7u};
+    std::ofstream kf(keys_file, std::ios::binary);
+    ASSERT_TRUE(kf.is_open());
+    kf.write(reinterpret_cast<const char *>(sample_keys), sizeof(sample_keys));
+    ASSERT_TRUE(kf.good());
+  }
+
+  struct CliTarget {
+    const char *label;
+    std::filesystem::path exe_path;
+    std::filesystem::path source_path;
+  };
+  const CliTarget cli_targets[] = {
+      {"PerfectHashCreate",
+       std::filesystem::path(PERFECTHASH_TEST_CREATE_EXE),
+       keys_file},
+      {"PerfectHashBulkCreate",
+       std::filesystem::path(PERFECTHASH_TEST_BULK_CREATE_EXE),
+       keys_dir},
+  };
+
+  struct CliQosCase {
+    const char *name;
+    const wchar_t *keep_env;
+    bool preset_eco;
+    DWORD want_ctrl;
+    DWORD want_state;
+  };
+  const CliQosCase cli_cases[] = {
+      {"default", nullptr, false,
+       PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0u},
+      {"keep_zero", L"0", false,
+       PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0u},
+      {"keep_env", L"1", false, 0u, 0u},
+      {"explicit_eco", nullptr, true,
+       PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+       PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED},
+  };
+
+  for (const CliTarget &target : cli_targets) {
+    ASSERT_TRUE(std::filesystem::exists(target.exe_path))
+        << "Missing CLI binary: " << target.exe_path.string();
+    for (const CliQosCase &qcase : cli_cases) {
+      SCOPED_TRACE(std::string(target.label) + "/" + qcase.name);
+      const std::filesystem::path out_dir =
+          temp_root / (std::string(target.label) + "_" + qcase.name);
+      std::filesystem::create_directories(out_dir);
+
+      if (qcase.keep_env != nullptr) {
+        ASSERT_NE(FALSE,
+                  SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS",
+                                          qcase.keep_env));
+      } else {
+        (void)SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", nullptr);
+      }
+
+      // Colliding seeds (1, 1, 0x1010) keep the CLI alive inside the solve
+      // loop after Prepare*CsvFile opens its report in out_dir, allowing the
+      // parent to read ProcessPowerThrottling while the child is still live
+      // (Windows 11 24H2 clears EPROCESS power state during process exit).
+      std::wstring cli_cmd =
+          L"\"" + target.exe_path.wstring() + L"\" \"" +
+          target.source_path.wstring() + L"\" \"" + out_dir.wstring() +
+          L"\" Chm01 MultiplyShiftR And 1 --NoFileIo --Quiet "
+          L"--DoNotTryUseHash16Impl --Seeds=1,1,0x1010 "
+          L"--MaxSolveTimeInSeconds=15";
+      STARTUPINFOW si{};
+      si.cb = sizeof(si);
+      PROCESS_INFORMATION pi{};
+      const BOOL created =
+          CreateProcessW(target.exe_path.wstring().c_str(),
+                         cli_cmd.data(),
+                         nullptr,
+                         nullptr,
+                         FALSE,
+                         CREATE_SUSPENDED | CREATE_NO_WINDOW,
+                         nullptr,
+                         nullptr,
+                         &si,
+                         &pi);
+      ASSERT_NE(FALSE, created) << "GetLastError=" << GetLastError();
+
+      auto cleanup_proc = [&]() {
+        (void)TerminateProcess(pi.hProcess, 0u);
+        (void)WaitForSingleObject(pi.hProcess, 5000u);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+      };
+
+      PH_CLI_POWER_THROTTLING_STATE init_state{};
+      init_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+      if (qcase.preset_eco) {
+        init_state.ControlMask =
+            PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        init_state.StateMask =
+            PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+      }
+      if (!set_proc_info(pi.hProcess,
+                         PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                         &init_state,
+                         static_cast<DWORD>(sizeof(init_state)))) {
+        const DWORD err = GetLastError();
+        cleanup_proc();
+        FAIL() << "SetProcessInformation(suspended CLI) failed: " << err;
+      }
+
+      PH_CLI_POWER_THROTTLING_STATE pre_state{};
+      pre_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+      if (!get_proc_info(pi.hProcess,
+                         PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                         &pre_state,
+                         static_cast<DWORD>(sizeof(pre_state)))) {
+        const DWORD err = GetLastError();
+        cleanup_proc();
+        FAIL() << "GetProcessInformation(pre CLI) failed: " << err;
+      }
+      const DWORD exp_pre =
+          qcase.preset_eco ? PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+                           : 0u;
+      if ((pre_state.ControlMask &
+           PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != exp_pre ||
+          (pre_state.StateMask &
+           PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != exp_pre) {
+        cleanup_proc();
+        FAIL() << "Unexpected pre-resume CLI ProcessPowerThrottling masks";
+      }
+
+      if (ResumeThread(pi.hThread) == static_cast<DWORD>(-1)) {
+        const DWORD err = GetLastError();
+        cleanup_proc();
+        FAIL() << "ResumeThread(CLI) failed: " << err;
+      }
+
+      bool csv_opened = false;
+      const ULONGLONG deadline = GetTickCount64() + 12000ULL;
+      while (GetTickCount64() < deadline) {
+        std::error_code ec;
+        for (const auto &entry :
+             std::filesystem::directory_iterator(out_dir, ec)) {
+          if (entry.path().extension() == ".csv") {
+            csv_opened = true;
+            break;
+          }
+        }
+        if (csv_opened) {
+          break;
+        }
+        if (WaitForSingleObject(pi.hProcess, 5u) != WAIT_TIMEOUT) {
+          break;
+        }
+      }
+
+      const DWORD alive_before = WaitForSingleObject(pi.hProcess, 0u);
+      PH_CLI_POWER_THROTTLING_STATE live_state{};
+      live_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+      const BOOL got_live =
+          get_proc_info(pi.hProcess,
+                        PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                        &live_state,
+                        static_cast<DWORD>(sizeof(live_state)));
+      const DWORD live_err = got_live ? 0u : GetLastError();
+      const DWORD alive_after = WaitForSingleObject(pi.hProcess, 0u);
+      cleanup_proc();
+
+      ASSERT_TRUE(csv_opened) << "CLI did not open its CSV report before exit";
+      ASSERT_EQ(WAIT_TIMEOUT, alive_before)
+          << "CLI exited before live ProcessPowerThrottling query";
+      ASSERT_NE(FALSE, got_live) << "GetLastError=" << live_err;
+      ASSERT_EQ(WAIT_TIMEOUT, alive_after)
+          << "CLI exited during live ProcessPowerThrottling query";
+      EXPECT_EQ(qcase.want_ctrl,
+                live_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      EXPECT_EQ(qcase.want_state,
+                live_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    }
+  }
+#endif
 }
 #endif
 

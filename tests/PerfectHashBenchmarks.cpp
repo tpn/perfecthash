@@ -2987,6 +2987,7 @@ int RunBenchmark(const BenchmarkOptions &base,
               << "\n";
     std::cout << "  Index Batch: " << (options.index_batch ? "on" : "off")
               << "\n";
+    std::cout.flush();
   }
 
   if (options.compact_pilot) {
