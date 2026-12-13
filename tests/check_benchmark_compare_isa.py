@@ -46,6 +46,9 @@ def width_available(hash_arg, backend, width, isa):
 for name in ("Mulshrolate4RX", "Mulshrolate2RX"):
     hash_arg = f"--hash={name}"
     output, rows, skipped = compare(hash_arg)
+    # RawDog's AVX1 x4 skip for 2RX must leave the later x8 and x16 entries intact.
+    if name == "Mulshrolate2RX" and ("rawdog", "x4") not in skipped:
+        raise AssertionError(f"Expected RawDog x4 skip\n{output}")
     for backend in ("llvm", "rawdog"):
         if (backend, "x1") not in rows:
             raise AssertionError(f"Missing {backend} scalar baseline\n{output}")

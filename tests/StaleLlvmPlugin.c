@@ -1,5 +1,6 @@
-// Model a plugin with the current index ABI but no hash JIT, or an older
-// plugin with all four unversioned entry points. Both must be rejected.
+// Model a plugin with the V2 index ABI but no V2 hash JIT entry points
+// (partial miss), or an older pre-V2 plugin with only unversioned entry points
+// (full miss). Both must be rejected.
 
 #ifdef _WIN32
 #define PH_PLUGIN_EXPORT __declspec(dllexport)
@@ -29,7 +30,7 @@ PerfectHashTableJitRundown(
     return -1;
 }
 
-#if defined(PH_TEST_UNVERSIONED_LLVM) || defined(PH_TEST_STALE_V1_LLVM)
+#if defined(PH_TEST_UNVERSIONED_LLVM)
 PH_PLUGIN_EXPORT
 int
 PerfectHashTableCompileHashJit(void *Table, void *CompileFlags)

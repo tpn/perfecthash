@@ -26,8 +26,11 @@
   retiring asymmetric `Mulshrolate1RX`/`Mulshrolate3RX` and 34 legacy hash
   variants. This is an intentional breaking renumbering of native/CLI numeric
   hash IDs (`1..4`), public online hash enums (`PH_ONLINE_JIT_HASH_FUNCTION`
-  and `PH_ONLINE_RAWDOG_HASH_FUNCTION` `0..3`, guarded by ABI v2 checks and
-  `PerfectHashLLVM`/`PerfectHashCuda` V2 plugin symbols), and `.pht1` on-disk
+  and `PH_ONLINE_RAWDOG_HASH_FUNCTION` `0..3`, guarded at runtime by Python
+  `PhOnline*GetHashAbiVersion() == 2` checks, advisory C ABI version queries,
+  and `PerfectHashLLVM`/`PerfectHashCuda` V2 plugin symbols;
+  `PhOnlineJitGetTableMetrics()` also now reports the public
+  `PH_ONLINE_JIT_HASH_FUNCTION` enum in `HashFunctionId`), and `.pht1` on-disk
   headers (bidirectional V2 magic + `CuratedHashSetV2`; pre-cull `.pht1` files
   must be regenerated).
 - The supported Python package now resolves its version from the same tag/CI

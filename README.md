@@ -220,8 +220,9 @@ continues to support native lookup.
 Windows ARM64 RawDog provides scalar and 4-, 8-, and 16-key batch lookup for
 MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX.
 These routines support both 16-bit and 32-bit assigned tables. On ARM64
-hosts with NEON, RawDog hashes eight keys in two groups of
-four SIMD lanes (except Mulshrolate4RX), then reads their assigned values. Ordinary eight-key
+hosts with NEON, RawDog hashes eight Mulshrolate4RX keys in two groups of
+four SIMD lanes (the other three classic batch kernels use unrolled scalar
+assembly), then reads their assigned values. Ordinary eight-key
 lookups use this kernel automatically when the ISA cap permits NEON.
 LLVM can generate SIMD lookup kernels for the same hashes.
 

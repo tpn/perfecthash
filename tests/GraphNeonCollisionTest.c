@@ -30,6 +30,8 @@ int main(void)
     Graph.Context = &Context;
     Context.Table = &Table;
     QueryPerformanceFrequency(&Context.Frequency);
+    // Chosen so key 1 produces > 0xffff vertices in 32-bit mode across the
+    // full curated 3-seed and 5-seed hash sets.
     Graph.Seed1 = 0xe7dd8da3;
     Graph.Seed2 = 0xa1be901b;
     Graph.Seed4 = 0xd445a349;

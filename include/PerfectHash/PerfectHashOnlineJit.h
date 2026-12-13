@@ -331,7 +331,11 @@ typedef struct PH_ONLINE_JIT_TABLE_METRICS {
 // `NumberOfTableElements = RemapCount * 4 + TotalBuckets` (the packed byte
 // count matching `PhOnlineJitGetCudaTableData`), whereas
 // `PhOnlineJitGetTableMetrics` reports `NumberOfTableElements = TotalBuckets`
-// alongside `TableDataSizeInBytes = RemapCount * 4 + TotalBuckets`.
+// alongside `TableDataSizeInBytes = RemapCount * 4 + TotalBuckets`. Both
+// `PhOnlineJitGetTableInfo` and `PhOnlineJitGetTableMetrics` report the public
+// `PH_ONLINE_JIT_HASH_FUNCTION` enum in `HashFunctionId` (note:
+// `PhOnlineGetRawTableMetrics` reports the raw internal `PERFECT_HASH_TABLE`
+// `HashFunctionId` for internal callers).
 //
 
 PH_ONLINE_JIT_API

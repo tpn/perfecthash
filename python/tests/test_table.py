@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from array import array
+from pathlib import Path
 
 import pytest
 
@@ -245,7 +246,7 @@ def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
 
 def test_stale_pre_cull_shared_library_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pytest.TempPathFactory,
+    tmp_path: Path,
 ) -> None:
     from perfecthash.online import jit as jit_mod
     from perfecthash.online import rawdog_jit as rawdog_mod
@@ -274,7 +275,7 @@ def test_stale_pre_cull_shared_library_is_rejected(
     with pytest.raises(OnlineLibraryNotFoundError, match="reports hash ABI v1"):
         jit_mod._bind_jit_library(FakeV1Lib())  # type: ignore[arg-type]
 
-    dummy_so = tmp_path / "libStalePerfectHash.so"  # type: ignore[operator]
+    dummy_so = tmp_path / "libStalePerfectHash.so"
     dummy_so.write_bytes(b"placeholder")
 
     monkeypatch.setattr(rawdog_mod.ctypes, "CDLL", lambda _p: FakeUnversionedLib())

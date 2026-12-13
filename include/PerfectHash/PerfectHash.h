@@ -2343,7 +2343,7 @@ IsValidSeedMasks(
 //      parallel execution pipe underutilized on Vertex2.  In Mulshrolate1RX,
 //      Vertex2 degenerates to plain (Key * Seed2) >> s with zero downward
 //      high-to-low bit mixing; in Mulshrolate3RX, Vertex2 lacks the second
-//      post-rotate multiply, so for an odd multiplier rotr32(Key * Seed2, r) >> s
+//      post-rotate multiply, so for odd Seed2, rotr32(Key * Seed2, r) >> s
 //      discards the top (32 - r) bits of Key whenever r >= 32 - s and rotates
 //      low product bits (bit 0 has fixed parity (Key & 1)) into surviving
 //      vertex bits whenever 1 <= r < 32 - s, paying 4RX critical-path latency

@@ -435,7 +435,8 @@ Arguments:
 
     AlgorithmOffset - Receives the byte offset of the algorithm name, relative
         to Suffix->Buffer, excluding the leading '_'.  E.g. given the suffix
-        "_Chm01_Crc32Rotate_And", the algorithm offset will be the position of
+        "_Chm01_MultiplyShiftR_And", the algorithm offset will be the position
+        of
         the 'C' in "_Chm01...".
 
 Return Value:

@@ -448,7 +448,7 @@ Return Value:
         //
         //  Table's base output directory:
         //
-        //      C:\Temp\output\KernelBase_2415_8192_Chm01_Crc32Rotate_And
+        //      C:\Temp\output\KernelBase_2415_8192_Chm01_MultiplyShiftR_And
         //
 
         if (IsContextFile) {

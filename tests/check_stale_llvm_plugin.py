@@ -9,12 +9,19 @@ import subprocess
 import sys
 
 PH_E_LLVM_BACKEND_NOT_FOUND = "0xe004041c"
-missing = [
-    "PerfectHashTableCompileJitV2",
-    "PerfectHashTableJitRundownV2",
-    "PerfectHashTableCompileHashJitV2",
-    "PerfectHashTableHashJitRundownV2",
-]
+variant = sys.argv[2] if len(sys.argv) > 2 else "unversioned"
+if variant == "stale":
+    missing = [
+        "PerfectHashTableCompileHashJitV2",
+        "PerfectHashTableHashJitRundownV2",
+    ]
+else:
+    missing = [
+        "PerfectHashTableCompileJitV2",
+        "PerfectHashTableJitRundownV2",
+        "PerfectHashTableCompileHashJitV2",
+        "PerfectHashTableHashJitRundownV2",
+    ]
 report = ("LLVM JIT support is unavailable: the PerfectHashLLVM library lacks "
           f"these entry points: {', '.join(missing)}. "
           "It was built from a different PerfectHash version.")

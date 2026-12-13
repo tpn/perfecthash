@@ -21,6 +21,8 @@ from perfecthash.online.jit import (
 _ContextPointer = ctypes.c_void_p
 _TablePointer = ctypes.c_void_p
 
+PH_ONLINE_RAWDOG_HASH_ABI_VERSION = 2
+
 PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS = 1 << 0
 PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER = 1 << 1
 PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
@@ -75,10 +77,11 @@ def _load_library(library_path: Path | None = None) -> ctypes.CDLL:
     version_fn.argtypes = []
     version_fn.restype = ctypes.c_uint32
     abi_version = int(version_fn())
-    if abi_version != 2:
+    if abi_version != PH_ONLINE_RAWDOG_HASH_ABI_VERSION:
         raise OnlineLibraryNotFoundError(
             "Loaded PerfectHash shared library reports RawDog hash ABI "
-            f"v{abi_version}, expected v2; rebuild the native library."
+            f"v{abi_version}, expected v{PH_ONLINE_RAWDOG_HASH_ABI_VERSION}; "
+            "rebuild the native library."
         )
     library.PhOnlineRawdogOpen.argtypes = [ctypes.POINTER(_ContextPointer)]
     library.PhOnlineRawdogOpen.restype = ctypes.c_int32

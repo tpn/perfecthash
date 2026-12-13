@@ -218,11 +218,8 @@ if(TARGET PerfectHashLLVM)
                 $<TARGET_FILE:${client}> ${variant})
     endforeach()
     target_compile_definitions(perfecthash_stale_llvm_plugin PRIVATE
-        PH_TEST_STALE_V1_LLVM
-        PerfectHashTableCompileJit=PerfectHashTableCompileJitV1
-        PerfectHashTableJitRundown=PerfectHashTableJitRundownV1
-        PerfectHashTableCompileHashJit=PerfectHashTableCompileHashJitV1
-        PerfectHashTableHashJitRundown=PerfectHashTableHashJitRundownV1)
+        PerfectHashTableCompileJit=PerfectHashTableCompileJitV2
+        PerfectHashTableJitRundown=PerfectHashTableJitRundownV2)
     target_compile_definitions(perfecthash_unversioned_llvm_plugin PRIVATE PH_TEST_UNVERSIONED_LLVM)
     if(WIN32)
         # Windows also says why a plugin could not be loaded. Run the same

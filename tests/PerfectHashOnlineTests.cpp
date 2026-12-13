@@ -4336,6 +4336,89 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
     }
   }
 
+  // Probe once on non-rotational MultiplyShiftRX whether RawDog vector
+  // Index32x8 (Bipartite) and LLVM vector Index32x8 (Classic) are compiled in
+  // and loadable/ISA-supported on this host.
+  bool rawdog_x8_supported = false;
+#if defined(PH_HAS_RAWDOG_JIT)
+  {
+    PERFECT_HASH_TABLE_CREATE_FLAGS probe_flags = {0};
+    probe_flags.NoFileIo = TRUE;
+    probe_flags.Quiet = TRUE;
+    probe_flags.UseBipartiteGraph = TRUE;
+    void *probe_raw = nullptr;
+    ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                  online_,
+                  static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                  static_cast<uint32_t>(PerfectHashHashMultiplyShiftRXFunctionId),
+                  static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                  sizeof(ULONG),
+                  static_cast<uint64_t>(keys.size()),
+                  const_cast<ULONG *>(keys.data()),
+                  &load_flags,
+                  &probe_flags,
+                  nullptr,
+                  1u,
+                  &probe_raw),
+              0);
+    ASSERT_NE(probe_raw, nullptr);
+    auto *probe_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(probe_raw);
+    auto *probe_shim = reinterpret_cast<PerfectHashTableShim *>(probe_raw);
+    PERFECT_HASH_TABLE_COMPILE_FLAGS probe_rd = {0};
+    probe_rd.Jit = TRUE;
+    probe_rd.JitBackendRawDog = TRUE;
+    probe_rd.JitIndex32x8 = TRUE;
+    probe_rd.JitVectorIndex32x8 = TRUE;
+    HRESULT probe_hr = online_->Vtbl->CompileTable(online_, probe_tbl, &probe_rd);
+    if (probe_hr >= 0) {
+      rawdog_x8_supported = true;
+    } else {
+      EXPECT_EQ(probe_hr, PH_E_NOT_IMPLEMENTED);
+    }
+    probe_shim->Vtbl->Release(probe_tbl);
+  }
+#endif
+
+  bool llvm_x8_supported = false;
+#if defined(PH_HAS_LLVM)
+  {
+    PERFECT_HASH_TABLE_CREATE_FLAGS probe_flags = {0};
+    probe_flags.NoFileIo = TRUE;
+    probe_flags.Quiet = TRUE;
+    void *probe_raw = nullptr;
+    ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                  online_,
+                  static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                  static_cast<uint32_t>(PerfectHashHashMultiplyShiftRXFunctionId),
+                  static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                  sizeof(ULONG),
+                  static_cast<uint64_t>(keys.size()),
+                  const_cast<ULONG *>(keys.data()),
+                  &load_flags,
+                  &probe_flags,
+                  nullptr,
+                  1u,
+                  &probe_raw),
+              0);
+    ASSERT_NE(probe_raw, nullptr);
+    auto *probe_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(probe_raw);
+    auto *probe_shim = reinterpret_cast<PerfectHashTableShim *>(probe_raw);
+    PERFECT_HASH_TABLE_COMPILE_FLAGS probe_llvm = {0};
+    probe_llvm.Jit = TRUE;
+    probe_llvm.JitBackendLlvm = TRUE;
+    probe_llvm.JitIndex32x8 = TRUE;
+    probe_llvm.JitVectorIndex32x8 = TRUE;
+    HRESULT probe_hr =
+        online_->Vtbl->CompileTable(online_, probe_tbl, &probe_llvm);
+    if (probe_hr >= 0) {
+      llvm_x8_supported = true;
+    } else {
+      EXPECT_EQ(probe_hr, PH_E_LLVM_BACKEND_NOT_FOUND);
+    }
+    probe_shim->Vtbl->Release(probe_tbl);
+  }
+#endif
+
   // Also verify Bipartite mode when one leg's rotate count is fixed to 0
   // (via Byte2 = 0x20 -> 0 or Byte3 = 0x20 -> 0) and the other leg's rotate
   // count is fixed to 7, checking bit-exact Rot==0 handling across Scalar,
@@ -4405,43 +4488,53 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
           ref_attempts = metrics.NumberOfAttempts;
 
           // Verify RawDog JIT (scalar + vector Index32x8) succeeds on this
-          // Bipartite Rot==0 table, and verify LLVM JIT explicitly rejects
-          // Bipartite tables with PH_E_NOT_IMPLEMENTED.
+          // Bipartite Rot==0 table whenever RawDog x8 vector ISA is available,
+          // and verify LLVM JIT explicitly rejects Bipartite tables with
+          // PH_E_NOT_IMPLEMENTED.
           {
             PERFECT_HASH_TABLE_COMPILE_FLAGS rd_flags = {0};
             rd_flags.Jit = TRUE;
             rd_flags.JitBackendRawDog = TRUE;
             rd_flags.JitIndex32x8 = TRUE;
             rd_flags.JitVectorIndex32x8 = TRUE;
-            ASSERT_GE(online_->Vtbl->CompileTable(online_, table, &rd_flags), 0);
-            for (size_t i = 0; i < keys.size(); ++i) {
-              ULONG jidx = 0;
-              ASSERT_GE(shim->Vtbl->Index(table, keys[i], &jidx), 0);
-              EXPECT_EQ(jidx, ref_indexes[i]);
-            }
-            PPERFECT_HASH_TABLE_JIT_INTERFACE jit_if = nullptr;
-            ASSERT_GE(shim->Vtbl->QueryInterface(
-                          table,
+            HRESULT rd_hr =
+                online_->Vtbl->CompileTable(online_, table, &rd_flags);
+            if (rawdog_x8_supported) {
+              ASSERT_GE(rd_hr, 0);
+              for (size_t i = 0; i < keys.size(); ++i) {
+                ULONG jidx = 0;
+                ASSERT_GE(shim->Vtbl->Index(table, keys[i], &jidx), 0);
+                EXPECT_EQ(jidx, ref_indexes[i]);
+              }
+              PPERFECT_HASH_TABLE_JIT_INTERFACE jit_if = nullptr;
 #ifdef PH_WINDOWS
-                          IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+              HRESULT qi_hr = shim->Vtbl->QueryInterface(
+                  table,
+                  IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                  reinterpret_cast<void **>(&jit_if));
 #else
-                          &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+              HRESULT qi_hr = shim->Vtbl->QueryInterface(
+                  table,
+                  &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                  reinterpret_cast<void **>(&jit_if));
 #endif
-                          reinterpret_cast<void **>(&jit_if)),
-                      0);
-            ASSERT_NE(jit_if, nullptr);
-            ULONG out8[8] = {};
-            ASSERT_GE(jit_if->Vtbl->Index32x8(
-                          jit_if,
-                          keys[0], keys[1], keys[2], keys[3],
-                          keys[4], keys[5], keys[6], keys[7],
-                          &out8[0], &out8[1], &out8[2], &out8[3],
-                          &out8[4], &out8[5], &out8[6], &out8[7]),
-                      0);
-            for (size_t lane = 0; lane < 8; ++lane) {
-              EXPECT_EQ(out8[lane], ref_indexes[lane]);
+              ASSERT_GE(qi_hr, 0);
+              ASSERT_NE(jit_if, nullptr);
+              ULONG out8[8] = {};
+              ASSERT_GE(jit_if->Vtbl->Index32x8(
+                            jit_if,
+                            keys[0], keys[1], keys[2], keys[3],
+                            keys[4], keys[5], keys[6], keys[7],
+                            &out8[0], &out8[1], &out8[2], &out8[3],
+                            &out8[4], &out8[5], &out8[6], &out8[7]),
+                        0);
+              for (size_t lane = 0; lane < 8; ++lane) {
+                EXPECT_EQ(out8[lane], ref_indexes[lane]);
+              }
+              jit_if->Vtbl->Release(jit_if);
+            } else {
+              EXPECT_EQ(rd_hr, PH_E_NOT_IMPLEMENTED);
             }
-            jit_if->Vtbl->Release(jit_if);
 
             PERFECT_HASH_TABLE_COMPILE_FLAGS llvm_bip_flags = {0};
             llvm_bip_flags.Jit = TRUE;
@@ -4450,12 +4543,12 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
             llvm_bip_flags.JitVectorIndex32x8 = TRUE;
             HRESULT llvm_bip_hr =
                 online_->Vtbl->CompileTable(online_, table, &llvm_bip_flags);
-#if defined(PH_HAS_LLVM)
-            EXPECT_EQ(llvm_bip_hr, PH_E_NOT_IMPLEMENTED);
-#else
-            EXPECT_TRUE(llvm_bip_hr == PH_E_NOT_IMPLEMENTED ||
-                        llvm_bip_hr == PH_E_LLVM_BACKEND_NOT_FOUND);
-#endif
+            if (llvm_x8_supported) {
+              EXPECT_EQ(llvm_bip_hr, PH_E_NOT_IMPLEMENTED);
+            } else {
+              EXPECT_TRUE(llvm_bip_hr == PH_E_NOT_IMPLEMENTED ||
+                          llvm_bip_hr == PH_E_LLVM_BACKEND_NOT_FOUND);
+            }
           }
 
           // Also solve an ordinary Classic (non-bipartite) Rot==0 table so
@@ -4495,39 +4588,42 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
             llvm_flags.JitVectorIndex32x8 = TRUE;
             HRESULT llvm_hr =
                 online_->Vtbl->CompileTable(online_, classic_tbl, &llvm_flags);
-#if defined(PH_HAS_LLVM)
-            ASSERT_GE(llvm_hr, 0);
-            for (size_t i = 0; i < keys.size(); ++i) {
-              ULONG lidx = 0;
-              ASSERT_GE(classic_shim->Vtbl->Index(classic_tbl, keys[i], &lidx), 0);
-              EXPECT_EQ(lidx, classic_ref[i]);
-            }
-            PPERFECT_HASH_TABLE_JIT_INTERFACE llvm_jit_if = nullptr;
-            ASSERT_GE(classic_shim->Vtbl->QueryInterface(
-                          classic_tbl,
+            if (llvm_x8_supported) {
+              ASSERT_GE(llvm_hr, 0);
+              for (size_t i = 0; i < keys.size(); ++i) {
+                ULONG lidx = 0;
+                ASSERT_GE(classic_shim->Vtbl->Index(classic_tbl, keys[i], &lidx), 0);
+                EXPECT_EQ(lidx, classic_ref[i]);
+              }
+              PPERFECT_HASH_TABLE_JIT_INTERFACE llvm_jit_if = nullptr;
 #ifdef PH_WINDOWS
-                          IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+              HRESULT llvm_qi_hr = classic_shim->Vtbl->QueryInterface(
+                  classic_tbl,
+                  IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                  reinterpret_cast<void **>(&llvm_jit_if));
 #else
-                          &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+              HRESULT llvm_qi_hr = classic_shim->Vtbl->QueryInterface(
+                  classic_tbl,
+                  &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                  reinterpret_cast<void **>(&llvm_jit_if));
 #endif
-                          reinterpret_cast<void **>(&llvm_jit_if)),
-                      0);
-            ASSERT_NE(llvm_jit_if, nullptr);
-            ULONG llvm_out8[8] = {};
-            ASSERT_GE(llvm_jit_if->Vtbl->Index32x8(
-                          llvm_jit_if,
-                          keys[0], keys[1], keys[2], keys[3],
-                          keys[4], keys[5], keys[6], keys[7],
-                          &llvm_out8[0], &llvm_out8[1], &llvm_out8[2], &llvm_out8[3],
-                          &llvm_out8[4], &llvm_out8[5], &llvm_out8[6], &llvm_out8[7]),
-                      0);
-            for (size_t lane = 0; lane < 8; ++lane) {
-              EXPECT_EQ(llvm_out8[lane], classic_ref[lane]);
+              ASSERT_GE(llvm_qi_hr, 0);
+              ASSERT_NE(llvm_jit_if, nullptr);
+              ULONG llvm_out8[8] = {};
+              ASSERT_GE(llvm_jit_if->Vtbl->Index32x8(
+                            llvm_jit_if,
+                            keys[0], keys[1], keys[2], keys[3],
+                            keys[4], keys[5], keys[6], keys[7],
+                            &llvm_out8[0], &llvm_out8[1], &llvm_out8[2], &llvm_out8[3],
+                            &llvm_out8[4], &llvm_out8[5], &llvm_out8[6], &llvm_out8[7]),
+                        0);
+              for (size_t lane = 0; lane < 8; ++lane) {
+                EXPECT_EQ(llvm_out8[lane], classic_ref[lane]);
+              }
+              llvm_jit_if->Vtbl->Release(llvm_jit_if);
+            } else {
+              EXPECT_EQ(llvm_hr, PH_E_LLVM_BACKEND_NOT_FOUND);
             }
-            llvm_jit_if->Vtbl->Release(llvm_jit_if);
-#else
-            EXPECT_EQ(llvm_hr, PH_E_LLVM_BACKEND_NOT_FOUND);
-#endif
             classic_shim->Vtbl->Release(classic_tbl);
           }
         } else {

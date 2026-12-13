@@ -218,7 +218,7 @@ Return Value:
     //
     // Table size path:
     //
-    //      C:\Temp\keys\KernelBase_2415.keys:Chm01_Crc32Rotate_And.TableSize
+    //      C:\Temp\keys\KernelBase_2415.keys:Chm01_MultiplyShiftR_And.TableSize
     //
     //
 
