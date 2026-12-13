@@ -272,6 +272,8 @@ def spawn_windows_child_with_verified_group_affinity(
     wait_timeout_ms: int,
     thread_only: bool = False,
     cpuset_only: bool = False,
+    create_no_window: bool = False,
+    keep_qos_env: bool | None = None,
 ) -> tuple[int, str | None]:
     """Launch cmd suspended, bind & verify CPU sets + group affinity, and wait."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -377,112 +379,128 @@ def spawn_windows_child_with_verified_group_affinity(
         k32.CloseHandle(pi_obj.hThread)
         k32.CloseHandle(pi_obj.hProcess)
 
-    si = StartupInfoW()
-    si.cb = ctypes.sizeof(StartupInfoW)
-    si.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
-    si.hStdInput = k32.GetStdHandle(0xFFFFFFF6)
-    si.hStdOutput = k32.GetStdHandle(0xFFFFFFF5)
-    si.hStdError = k32.GetStdHandle(0xFFFFFFF4)
-    pi = ProcessInformation()
-    cmd_buf = ctypes.create_unicode_buffer(subprocess.list2cmdline(cmd))
-    if not k32.CreateProcessW(
-        None,
-        cmd_buf,
-        None,
-        None,
-        True,
-        0x00000004,  # CREATE_SUSPENDED
-        None,
-        None,
-        ctypes.byref(si),
-        ctypes.byref(pi),
-    ):
-        return 97, f"CreateProcessW failed (err={ctypes.get_last_error()})"
-
-    set_def_sets = getattr(k32, "SetProcessDefaultCpuSets", None)
-    get_def_sets = getattr(k32, "GetProcessDefaultCpuSets", None)
-    if cpuset_only and (
-        set_def_sets is None or get_def_sets is None or not target_cpu_set_ids
-    ):
-        terminate_and_close(pi, 93)
-        return 93, "SetProcessDefaultCpuSets unavailable for cpuset_only mode"
-    if (
-        not thread_only
-        and set_def_sets is not None
-        and get_def_sets is not None
-        and target_cpu_set_ids
-    ):
-        set_def_sets.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(ctypes.c_uint32),
-            ctypes.c_uint32,
-        ]
-        set_def_sets.restype = ctypes.c_int
-        get_def_sets.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(ctypes.c_uint32),
-            ctypes.c_uint32,
-            ctypes.POINTER(ctypes.c_uint32),
-        ]
-        get_def_sets.restype = ctypes.c_int
-        n_sets = len(target_cpu_set_ids)
-        in_sets = (ctypes.c_uint32 * n_sets)(*target_cpu_set_ids)
-        out_sets = (ctypes.c_uint32 * (n_sets + 4))()
-        req_sets = ctypes.c_uint32(0)
-        ok_s = bool(set_def_sets(pi.hProcess, in_sets, n_sets))
-        s_err = ctypes.get_last_error()
-        ok_g = bool(
-            get_def_sets(pi.hProcess, out_sets, n_sets + 4, ctypes.byref(req_sets))
+    if keep_qos_env is not None:
+        k32.SetEnvironmentVariableW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+        k32.SetEnvironmentVariableW.restype = ctypes.c_int
+        k32.SetEnvironmentVariableW(
+            "PERFECT_HASH_KEEP_OS_QOS", "1" if keep_qos_env else None
         )
-        got_ids = {int(out_sets[i]) for i in range(req_sets.value)} if ok_g else set()
-        if not ok_s or not ok_g or got_ids != set(target_cpu_set_ids):
-            terminate_and_close(pi, 93)
-            return 93, (
-                f"SetProcessDefaultCpuSets bind/verify failed: set={ok_s} "
-                f"(err={s_err}), get={ok_g}, wanted={sorted(target_cpu_set_ids)}, "
-                f"got={sorted(got_ids)}"
-            )
-
-    if not cpuset_only:
-        req_ga = GroupAffinity(target_mask, target_group, (0, 0, 0))
-        obs_ga = GroupAffinity()
-        ok_set = bool(
-            k32.SetThreadGroupAffinity(pi.hThread, ctypes.byref(req_ga), None)
+    try:
+        si = StartupInfoW()
+        si.cb = ctypes.sizeof(StartupInfoW)
+        if not create_no_window:
+            si.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
+            si.hStdInput = k32.GetStdHandle(0xFFFFFFF6)
+            si.hStdOutput = k32.GetStdHandle(0xFFFFFFF5)
+            si.hStdError = k32.GetStdHandle(0xFFFFFFF4)
+        pi = ProcessInformation()
+        cmd_buf = ctypes.create_unicode_buffer(subprocess.list2cmdline(cmd))
+        creation_flags = (
+            0x08000004 if create_no_window else 0x00000004  # CREATE_SUSPENDED
         )
-        set_err = ctypes.get_last_error()
-        ok_get = bool(k32.GetThreadGroupAffinity(pi.hThread, ctypes.byref(obs_ga)))
-        if (
-            not ok_set
-            or not ok_get
-            or int(obs_ga.Group) != target_group
-            or int(obs_ga.Mask) != target_mask
+        if not k32.CreateProcessW(
+            None,
+            cmd_buf,
+            None,
+            None,
+            not create_no_window,
+            creation_flags,
+            None,
+            None,
+            ctypes.byref(si),
+            ctypes.byref(pi),
         ):
-            terminate_and_close(pi, 99)
-            return 99, (
-                f"Child group-affinity bind/verify failed: set={ok_set} "
-                f"(err={set_err}), get={ok_get}, "
-                f"wanted=({target_group}, 0x{target_mask:x}), "
-                f"got=({obs_ga.Group}, 0x{obs_ga.Mask:x})"
+            return 97, f"CreateProcessW failed (err={ctypes.get_last_error()})"
+
+        set_def_sets = getattr(k32, "SetProcessDefaultCpuSets", None)
+        get_def_sets = getattr(k32, "GetProcessDefaultCpuSets", None)
+        if cpuset_only and (
+            set_def_sets is None or get_def_sets is None or not target_cpu_set_ids
+        ):
+            terminate_and_close(pi, 93)
+            return 93, "SetProcessDefaultCpuSets unavailable for cpuset_only mode"
+        if (
+            not thread_only
+            and set_def_sets is not None
+            and get_def_sets is not None
+            and target_cpu_set_ids
+        ):
+            set_def_sets.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.c_uint32,
+            ]
+            set_def_sets.restype = ctypes.c_int
+            get_def_sets.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            get_def_sets.restype = ctypes.c_int
+            n_sets = len(target_cpu_set_ids)
+            in_sets = (ctypes.c_uint32 * n_sets)(*target_cpu_set_ids)
+            out_sets = (ctypes.c_uint32 * (n_sets + 4))()
+            req_sets = ctypes.c_uint32(0)
+            ok_s = bool(set_def_sets(pi.hProcess, in_sets, n_sets))
+            s_err = ctypes.get_last_error()
+            ok_g = bool(
+                get_def_sets(pi.hProcess, out_sets, n_sets + 4, ctypes.byref(req_sets))
+            )
+            got_ids = (
+                {int(out_sets[i]) for i in range(req_sets.value)} if ok_g else set()
+            )
+            if not ok_s or not ok_g or got_ids != set(target_cpu_set_ids):
+                terminate_and_close(pi, 93)
+                return 93, (
+                    f"SetProcessDefaultCpuSets bind/verify failed: set={ok_s} "
+                    f"(err={s_err}), get={ok_g}, wanted={sorted(target_cpu_set_ids)}, "
+                    f"got={sorted(got_ids)}"
+                )
+
+        if not cpuset_only:
+            req_ga = GroupAffinity(target_mask, target_group, (0, 0, 0))
+            obs_ga = GroupAffinity()
+            ok_set = bool(
+                k32.SetThreadGroupAffinity(pi.hThread, ctypes.byref(req_ga), None)
+            )
+            set_err = ctypes.get_last_error()
+            ok_get = bool(k32.GetThreadGroupAffinity(pi.hThread, ctypes.byref(obs_ga)))
+            if (
+                not ok_set
+                or not ok_get
+                or int(obs_ga.Group) != target_group
+                or int(obs_ga.Mask) != target_mask
+            ):
+                terminate_and_close(pi, 99)
+                return 99, (
+                    f"Child group-affinity bind/verify failed: set={ok_set} "
+                    f"(err={set_err}), get={ok_get}, "
+                    f"wanted=({target_group}, 0x{target_mask:x}), "
+                    f"got=({obs_ga.Group}, 0x{obs_ga.Mask:x})"
+                )
+
+        if k32.ResumeThread(pi.hThread) == 0xFFFFFFFF:
+            r_err = ctypes.get_last_error()
+            terminate_and_close(pi, 96)
+            return 96, f"ResumeThread failed (err={r_err})"
+
+        wait_rc = k32.WaitForSingleObject(pi.hProcess, wait_timeout_ms)
+        exit_code = ctypes.c_uint32(1)
+        if wait_rc != 0:
+            terminate_and_close(pi, 95)
+            return 95, (
+                f"WaitForSingleObject timed out/failed ({wait_rc}, "
+                f"budget={wait_timeout_ms}ms)"
             )
 
-    if k32.ResumeThread(pi.hThread) == 0xFFFFFFFF:
-        r_err = ctypes.get_last_error()
-        terminate_and_close(pi, 96)
-        return 96, f"ResumeThread failed (err={r_err})"
-
-    wait_rc = k32.WaitForSingleObject(pi.hProcess, wait_timeout_ms)
-    exit_code = ctypes.c_uint32(1)
-    if wait_rc != 0:
-        terminate_and_close(pi, 95)
-        return 95, (
-            f"WaitForSingleObject timed out/failed ({wait_rc}, "
-            f"budget={wait_timeout_ms}ms)"
-        )
-
-    k32.GetExitCodeProcess(pi.hProcess, ctypes.byref(exit_code))
-    k32.CloseHandle(pi.hThread)
-    k32.CloseHandle(pi.hProcess)
-    return int(exit_code.value), None
+        k32.GetExitCodeProcess(pi.hProcess, ctypes.byref(exit_code))
+        k32.CloseHandle(pi.hThread)
+        k32.CloseHandle(pi.hProcess)
+        return int(exit_code.value), None
+    finally:
+        if keep_qos_env is not None:
+            k32.SetEnvironmentVariableW("PERFECT_HASH_KEEP_OS_QOS", None)
 
 
 def run_windows_child_helper(argv: list[str]) -> int:
@@ -642,6 +660,300 @@ def run_windows_child_helper(argv: list[str]) -> int:
     with open(meta_path, "w", encoding="utf-8") as fh:
         json.dump(meta_record, fh)
     return rc
+
+
+def run_cph_worker_pin_child_mode(mode: str, exe_path: str) -> int:
+    """Run one generated CphCycleBenchmarkWorker placement/QoS mode on Windows ARM64."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    cpuset_only = mode == "cpuset_only_exclude_fastest"
+    if cpuset_only and (
+        getattr(k32, "SetProcessDefaultCpuSets", None) is None
+        or getattr(k32, "GetProcessDefaultCpuSets", None) is None
+    ):
+        print(
+            json.dumps(
+                {
+                    "skipped": True,
+                    "mode": mode,
+                    "reason": "no_process_default_cpu_sets",
+                }
+            )
+        )
+        return 0
+
+    try:
+        info = query_windows_own_group_cpus(all_groups=cpuset_only)
+    except RuntimeError as exc:
+        sys.stderr.write(f"GetSystemCpuSetInformation failed for {mode}: {exc}\n")
+        return 91
+    if info is None or not info[1]:
+        sys.stderr.write(
+            f"GetSystemCpuSetInformation unavailable or empty for {mode}\n"
+        )
+        return 92
+
+    own_grp, gcpus = info
+    if mode in ("full", "keep_qos"):
+        sel = list(gcpus)
+    elif mode == "exclude_fastest":
+        if len(gcpus) < 2:
+            print(
+                json.dumps(
+                    {"skipped": True, "mode": mode, "reason": "fewer_than_2_cpus"}
+                )
+            )
+            return 0
+        top = max(gcpus, key=lambda e: (e[3], e[4], e[1], e[2]))
+        sel = [e for e in gcpus if (e[1], e[2]) != (top[1], top[2])]
+    elif mode == "cpuset_only_exclude_fastest":
+        if len(gcpus) < 2:
+            print(
+                json.dumps(
+                    {"skipped": True, "mode": mode, "reason": "fewer_than_2_cpus"}
+                )
+            )
+            return 0
+        tiers = sorted({(e[3], e[4]) for e in gcpus})
+        if len(tiers) >= 2:
+            sel = [e for e in gcpus if (e[3], e[4]) != tiers[-1]]
+        else:
+            sel = [min(gcpus, key=lambda e: (e[3], e[4], e[1], e[2]))]
+    elif mode == "mixed_class":
+        if len(gcpus) < 2:
+            print(
+                json.dumps(
+                    {"skipped": True, "mode": mode, "reason": "fewer_than_2_cpus"}
+                )
+            )
+            return 0
+        top = max(gcpus, key=lambda e: (e[3], e[4], e[1], e[2]))
+        excl = [e for e in gcpus if (e[1], e[2]) != (top[1], top[2])]
+        pair: list[tuple[int, int, int, int, int, int]] = []
+        for pool in (excl, gcpus):
+            for pe in pool:
+                for le in pool:
+                    if (pe[3], pe[4]) > (le[3], le[4]) and le[2] > pe[2]:
+                        pair = [le, pe]
+                        break
+                if pair:
+                    break
+            if not pair:
+                for pe in pool:
+                    for le in pool:
+                        if (pe[3], pe[4]) > (le[3], le[4]):
+                            pair = [le, pe]
+                            break
+                    if pair:
+                        break
+            if pair:
+                break
+        if not pair:
+            print(
+                json.dumps(
+                    {
+                        "skipped": True,
+                        "mode": mode,
+                        "reason": "homogeneous_cpu_classes",
+                    }
+                )
+            )
+            return 0
+        sel = pair
+    else:
+        return 94
+
+    mask_bits = 0 if cpuset_only else sum(1 << e[2] for e in sel)
+    set_ids = [e[5] for e in sel]
+
+    class PowerThrottlingState(ctypes.Structure):
+        _fields_ = [
+            ("Version", ctypes.c_uint32),
+            ("ControlMask", ctypes.c_uint32),
+            ("StateMask", ctypes.c_uint32),
+        ]
+
+    set_pi = getattr(k32, "SetProcessInformation", None)
+    if set_pi is not None:
+        set_pi.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+        ]
+        set_pi.restype = ctypes.c_int
+        zero_pts = PowerThrottlingState(1, 0, 0)
+        set_pi(
+            ctypes.c_void_p(-1),
+            4,
+            ctypes.byref(zero_pts),
+            ctypes.sizeof(zero_pts),
+        )
+
+    worst = min(sel, key=lambda e: (e[3], e[4], e[1], e[2]))
+    best_tier = max((e[3], e[4]) for e in sel)
+    best_gps_lps = [(e[1], e[2]) for e in sel if (e[3], e[4]) == best_tier]
+    best_lps = [e[2] for e in sel if (e[3], e[4]) == best_tier]
+    with tempfile.TemporaryDirectory() as td:
+        rep_path = os.path.join(td, "worker_report.txt")
+        child_args = (
+            [exe_path, "-", "-", rep_path]
+            if cpuset_only
+            else [exe_path, str(worst[1]), str(worst[2]), rep_path]
+        )
+        rc, lerr = spawn_windows_child_with_verified_group_affinity(
+            child_args,
+            own_grp,
+            mask_bits,
+            set_ids,
+            40000,
+            cpuset_only=cpuset_only,
+            create_no_window=True,
+            keep_qos_env=(mode == "keep_qos"),
+        )
+        if lerr is not None:
+            sys.stderr.write(
+                f"cph_worker_pin_test ({mode}) launch failed ({rc}): {lerr}\n"
+            )
+            return rc
+        if rc != 0 or not os.path.exists(rep_path):
+            sys.stderr.write(f"cph_worker_pin_test ({mode}) failed ({rc})\n")
+            return 3
+        with open(rep_path, encoding="utf-8") as rfh:
+            rep_txt = rfh.read()
+
+    m = re.search(
+        r"init_group=(\d+)\s+group=(\d+)\s+lp=(\d+)\s+"
+        r"mask=0x([0-9a-fA-F]+)\s+qos_known=(\d+)\s+"
+        r"qos_status=0x([0-9a-fA-F]+)\s+qos_retlen=(\d+)\s+"
+        r"qos_ctrl=(\d+)\s+qos_state=(\d+)",
+        rep_txt,
+    )
+    if not m:
+        sys.stderr.write(f"Missing worker telemetry ({mode}): {rep_txt}\n")
+        return 4
+    if not cpuset_only and int(m.group(1)) != own_grp:
+        sys.stderr.write(f"Unexpected child init_group={m.group(1)} vs {own_grp}\n")
+        return 8
+    obs_g, obs_lp = int(m.group(2)), int(m.group(3))
+    obs_mask = int(m.group(4), 16)
+    obs_qk = int(m.group(5))
+    obs_qst = int(m.group(6), 16)
+    obs_qrl = int(m.group(7))
+    obs_qc, obs_qs = int(m.group(8)), int(m.group(9))
+    if obs_mask != (1 << obs_lp):
+        sys.stderr.write(
+            f"Generated worker ({mode}) thread mask 0x{obs_mask:x} "
+            f"did not single-pin lp={obs_lp}\n"
+        )
+        return 5
+    if (obs_g, obs_lp) not in best_gps_lps:
+        sys.stderr.write(
+            f"Generated worker ({mode}) picked (group={obs_g}, lp={obs_lp}), "
+            f"expected one of best tier {best_gps_lps} (all={sel})\n"
+        )
+        return 5
+    qos_skip_reason = None
+    if obs_qk == 1:
+        if mode == "keep_qos":
+            if (obs_qc & 1) != 0:
+                sys.stderr.write(
+                    "Expected PERFECT_HASH_KEEP_OS_QOS=1 to skip HighQoS, "
+                    f"got ctrl={obs_qc}\n"
+                )
+                return 6
+        elif (obs_qc & 1) != 1 or (obs_qs & 1) != 0:
+            sys.stderr.write(
+                f"Expected worker HighQoS (1, 0), got ({obs_qc}, {obs_qs})\n"
+            )
+            return 7
+    else:
+        unsupported_nt = {0xC0000002, 0xC0000003, 0xC00000BB}
+        if obs_qst not in unsupported_nt:
+            sys.stderr.write(
+                f"Unexpected NtQueryInformationThread(49) failure ({mode}): "
+                f"status=0x{obs_qst:08x}, retlen={obs_qrl}\n"
+            )
+            return 13
+        qos_skip_reason = f"unsupported_thread_qos_readback_ntstatus_0x{obs_qst:08x}"
+
+    out_rec: dict[str, object] = {
+        "skipped": False,
+        "mode": mode,
+        "group": obs_g,
+        "lp": obs_lp,
+        "best_lps": best_lps,
+        "qos_known": bool(obs_qk),
+    }
+    if qos_skip_reason is not None:
+        out_rec["qos_skipped"] = True
+        out_rec["qos_skip_reason"] = qos_skip_reason
+    print(json.dumps(out_rec))
+    return 0
+
+
+def run_verify_cph_worker_pin(argv: list[str]) -> int:
+    """Orchestrate isolated generated-worker pinning/QoS checks on Windows ARM64."""
+    exe_path = argv[0]
+    require_qos = (
+        len(argv) >= 2 and argv[1] in ("1", "ON", "TRUE", "True")
+    ) or os.environ.get("PERFECTHASH_TEST_REQUIRE_WIN_QOS_READBACK") == "1"
+    required_modes = {"full", "keep_qos"}
+    for mode in (
+        "full",
+        "exclude_fastest",
+        "cpuset_only_exclude_fastest",
+        "mixed_class",
+        "keep_qos",
+    ):
+        p = subprocess.run(
+            [
+                sys.executable,
+                os.path.abspath(__file__),
+                "--verify-cph-worker-pin-child",
+                mode,
+                exe_path,
+            ],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=60,
+        )
+        if p.returncode != 0:
+            sys.stderr.write(f"Mode {mode} failed ({p.returncode}):\n{p.stdout}\n")
+            return p.returncode
+        lines = [ln.strip() for ln in p.stdout.splitlines() if ln.strip()]
+        if not lines:
+            sys.stderr.write(f"Mode {mode} produced no JSON result\n")
+            return 10
+        try:
+            res = json.loads(lines[-1])
+        except ValueError:
+            sys.stderr.write(f"Mode {mode} produced invalid JSON:\n{p.stdout}\n")
+            return 11
+        if res.get("skipped"):
+            if mode in required_modes:
+                sys.stderr.write(
+                    f"Required worker mode {mode} unexpectedly skipped: {res}\n"
+                )
+                return 9
+            if not res.get("reason"):
+                sys.stderr.write(f"Skipped worker mode {mode} missing reason: {res}\n")
+                return 12
+        elif not res.get("qos_known"):
+            if require_qos and mode in required_modes:
+                sys.stderr.write(
+                    f"Required Windows ARM64 CI gate mode {mode} did not observe "
+                    f"worker thread QoS readback: {res}\n"
+                )
+                return 14
+            if not (res.get("qos_skipped") and res.get("qos_skip_reason")):
+                sys.stderr.write(
+                    f"Worker mode {mode} omitted QoS readback without skip "
+                    f"reason: {res}\n"
+                )
+                return 15
+            print(f"CAPABILITY_SKIP ({mode}): {res['qos_skip_reason']}")
+    return 0
 
 
 def run(*arguments, expect_ok=True, env=None):
@@ -2460,4 +2772,8 @@ def main():
 if __name__ == "__main__":
     if len(sys.argv) >= 5 and sys.argv[1] == "--win-child-helper":
         sys.exit(run_windows_child_helper(sys.argv[2:]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "--verify-cph-worker-pin-child":
+        sys.exit(run_cph_worker_pin_child_mode(sys.argv[2], sys.argv[3]))
+    if len(sys.argv) >= 3 and sys.argv[1] == "--verify-cph-worker-pin":
+        sys.exit(run_verify_cph_worker_pin(sys.argv[2:]))
     main()
