@@ -5407,9 +5407,44 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
         endif()
     endforeach()
 
-    set(_ph_sve2_probe_fingerprint
-        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_C_STANDARD_LIBRARIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${PERFECTHASH_ENABLE_NATIVE_ARCH}|${_ph_sve2_kernel_flags}${_ph_sve2_cfg_flags_sig}"
+    string(CONCAT _ph_sve2_probe_code
+        "#include <arm_sve.h>\n"
+        "#include <stddef.h>\n"
+        "#include <stdint.h>\n"
+        "uint64_t PhProbeSve2BitPerm(const uint64_t *Keys64, size_t Count, uint64_t Mask, uint32_t *Dest32);\n"
+        "uint64_t PhProbeSve2BitPerm(const uint64_t *Keys64, size_t Count, uint64_t Mask, uint32_t *Dest32) {\n"
+        "    size_t Lanes64 = (size_t)svcntd();\n"
+        "    size_t Lanes32 = (size_t)svcntw();\n"
+        "    svbool_t PgAll64 = svptrue_b64();\n"
+        "    svbool_t PgAll32 = svptrue_b32();\n"
+        "    svuint64_t MaskVec = svdup_n_u64(Mask);\n"
+        "    svuint64_t ScalarVec;\n"
+        "    svuint64_t ScalarExt;\n"
+        "    if (Count >= Lanes64 * 2) {\n"
+        "        svuint64_t Vec0 = svld1_u64(PgAll64, Keys64);\n"
+        "        svuint64_t Vec1 = svld1_u64(PgAll64, Keys64 + Lanes64);\n"
+        "        svuint64_t Ext0 = svbext_u64(Vec0, MaskVec);\n"
+        "        svuint64_t Ext1 = svbext_u64(Vec1, MaskVec);\n"
+        "        svuint32_t Pack = svuzp1_u32(svreinterpret_u32_u64(Ext0), svreinterpret_u32_u64(Ext1));\n"
+        "        svst1_u32(PgAll32, Dest32, Pack);\n"
+        "    }\n"
+        "    if (Lanes32 > 0 && Count > 0) {\n"
+        "        svbool_t PgTail = svwhilelt_b64_u64((uint64_t)0, (uint64_t)Count);\n"
+        "        svuint64_t VecTail = svld1_u64(PgTail, Keys64);\n"
+        "        svuint64_t ExtTail = svbext_u64(VecTail, MaskVec);\n"
+        "        svst1w_u64(PgTail, Dest32, ExtTail);\n"
+        "    }\n"
+        "    ScalarVec = svdup_n_u64(Mask);\n"
+        "    ScalarExt = svbext_n_u64(ScalarVec, Mask);\n"
+        "    return svlastb_u64(svptrue_pat_b64(SV_VL1), ScalarExt);\n"
+        "}\n"
     )
+    string(SHA256 _ph_sve2_probe_code_sha256 "${_ph_sve2_probe_code}")
+
+    set(_ph_sve2_probe_fingerprint
+        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_C_STANDARD_LIBRARIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${PERFECTHASH_ENABLE_NATIVE_ARCH}|${_ph_sve2_kernel_flags}|probe:${_ph_sve2_probe_code_sha256}${_ph_sve2_cfg_flags_sig}"
+    )
+    unset(_ph_sve2_probe_code_sha256)
     unset(_ph_sve2_cfg_flags_sig)
     if(NOT "${_PERFECTHASH_SVE2_PROBE_FINGERPRINT}" STREQUAL "${_ph_sve2_probe_fingerprint}")
         unset(PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM CACHE)
@@ -5434,38 +5469,7 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
         set(_ph_sve2_probe_bin "${_ph_sve2_probe_root}/build")
         file(REMOVE_RECURSE "${_ph_sve2_probe_root}")
         file(MAKE_DIRECTORY "${_ph_sve2_probe_src}")
-        file(WRITE "${_ph_sve2_probe_src}/sve2_probe.c"
-            "#include <arm_sve.h>\n"
-            "#include <stddef.h>\n"
-            "#include <stdint.h>\n"
-            "uint64_t PhProbeSve2BitPerm(const uint64_t *Keys64, size_t Count, uint64_t Mask, uint32_t *Dest32);\n"
-            "uint64_t PhProbeSve2BitPerm(const uint64_t *Keys64, size_t Count, uint64_t Mask, uint32_t *Dest32) {\n"
-            "    size_t Lanes64 = (size_t)svcntd();\n"
-            "    size_t Lanes32 = (size_t)svcntw();\n"
-            "    svbool_t PgAll64 = svptrue_b64();\n"
-            "    svbool_t PgAll32 = svptrue_b32();\n"
-            "    svuint64_t MaskVec = svdup_n_u64(Mask);\n"
-            "    svuint64_t ScalarVec;\n"
-            "    svuint64_t ScalarExt;\n"
-            "    if (Count >= Lanes64 * 2) {\n"
-            "        svuint64_t Vec0 = svld1_u64(PgAll64, Keys64);\n"
-            "        svuint64_t Vec1 = svld1_u64(PgAll64, Keys64 + Lanes64);\n"
-            "        svuint64_t Ext0 = svbext_u64(Vec0, MaskVec);\n"
-            "        svuint64_t Ext1 = svbext_u64(Vec1, MaskVec);\n"
-            "        svuint32_t Pack = svuzp1_u32(svreinterpret_u32_u64(Ext0), svreinterpret_u32_u64(Ext1));\n"
-            "        svst1_u32(PgAll32, Dest32, Pack);\n"
-            "    }\n"
-            "    if (Lanes32 > 0 && Count > 0) {\n"
-            "        svbool_t PgTail = svwhilelt_b64_u64((uint64_t)0, (uint64_t)Count);\n"
-            "        svuint64_t VecTail = svld1_u64(PgTail, Keys64);\n"
-            "        svuint64_t ExtTail = svbext_u64(VecTail, MaskVec);\n"
-            "        svst1w_u64(PgTail, Dest32, ExtTail);\n"
-            "    }\n"
-            "    ScalarVec = svdup_n_u64(Mask);\n"
-            "    ScalarExt = svbext_n_u64(ScalarVec, Mask);\n"
-            "    return svlastb_u64(svptrue_pat_b64(SV_VL1), ScalarExt);\n"
-            "}\n"
-        )
+        file(WRITE "${_ph_sve2_probe_src}/sve2_probe.c" "${_ph_sve2_probe_code}")
         file(WRITE "${_ph_sve2_probe_root}/probe_plat_vars.cmake"
             "# Auto-generated platform variables for SVE2 try_compile probe\n"
         )
@@ -5623,6 +5627,7 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
         unset(_ph_sve2_probe_src)
         unset(_ph_sve2_probe_root)
     endif()
+    unset(_ph_sve2_probe_code)
     unset(_ph_try_configs)
 
     if(PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM)

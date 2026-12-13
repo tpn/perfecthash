@@ -715,6 +715,99 @@ file(WRITE "${isa_src_dir}/cph_worker_pin_test.c"
 "#endif\n"
 )
 
+file(WRITE "${isa_src_dir}/win_bench_launcher.c"
+"#ifdef _WIN32\n"
+"#include <Windows.h>\n"
+"#include <shellapi.h>\n"
+"#include <stdio.h>\n"
+"#include <string.h>\n"
+"#include <wchar.h>\n\n"
+"int\n"
+"main(\n"
+"    void\n"
+"    )\n"
+"{\n"
+"    int WideArgc = 0;\n"
+"    LPWSTR *WideArgv;\n"
+"    SIZE_T PathLen;\n"
+"    WCHAR *CmdLine;\n"
+"    STARTUPINFOW StartupInfo;\n"
+"    PROCESS_INFORMATION ProcessInfo;\n"
+"    BOOL Created;\n"
+"    DWORD WaitResult;\n"
+"    DWORD ExitCode = 0xFFFFFFFFu;\n"
+"    DWORD LastError;\n\n"
+"    WideArgv = CommandLineToArgvW(GetCommandLineW(), &WideArgc);\n"
+"    if (!WideArgv || WideArgc < 2 || !WideArgv[1] || WideArgv[1][0] == L'\\0') {\n"
+"        if (WideArgv) {\n"
+"            LocalFree(WideArgv);\n"
+"        }\n"
+"        return 2;\n"
+"    }\n"
+"    PathLen = wcslen(WideArgv[1]);\n"
+"    CmdLine = (WCHAR *)HeapAlloc(\n"
+"        GetProcessHeap(), 0u, (PathLen + 3u) * sizeof(WCHAR));\n"
+"    if (!CmdLine) {\n"
+"        LocalFree(WideArgv);\n"
+"        return 2;\n"
+"    }\n"
+"    CmdLine[0] = L'\"';\n"
+"    memcpy(CmdLine + 1, WideArgv[1], PathLen * sizeof(WCHAR));\n"
+"    CmdLine[PathLen + 1] = L'\"';\n"
+"    CmdLine[PathLen + 2] = L'\\0';\n"
+"    ZeroMemory(&StartupInfo, sizeof(StartupInfo));\n"
+"    StartupInfo.cb = (DWORD)sizeof(StartupInfo);\n"
+"    ZeroMemory(&ProcessInfo, sizeof(ProcessInfo));\n"
+"    Created = CreateProcessW(\n"
+"        WideArgv[1],\n"
+"        CmdLine,\n"
+"        NULL,\n"
+"        NULL,\n"
+"        FALSE,\n"
+"        0u,\n"
+"        NULL,\n"
+"        NULL,\n"
+"        &StartupInfo,\n"
+"        &ProcessInfo);\n"
+"    LastError = GetLastError();\n"
+"    HeapFree(GetProcessHeap(), 0u, CmdLine);\n"
+"    LocalFree(WideArgv);\n"
+"    if (!Created) {\n"
+"        fprintf(stderr, \"CreateProcessW failed (%lu)\\n\", (unsigned long)LastError);\n"
+"        return 3;\n"
+"    }\n"
+"    WaitResult = WaitForSingleObject(ProcessInfo.hProcess, 120000u);\n"
+"    if (WaitResult != WAIT_OBJECT_0) {\n"
+"        TerminateProcess(ProcessInfo.hProcess, 95u);\n"
+"        WaitForSingleObject(ProcessInfo.hProcess, 5000u);\n"
+"        CloseHandle(ProcessInfo.hThread);\n"
+"        CloseHandle(ProcessInfo.hProcess);\n"
+"        fprintf(stderr, \"WaitForSingleObject failed (%lu)\\n\", (unsigned long)WaitResult);\n"
+"        return 4;\n"
+"    }\n"
+"    if (!GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode)) {\n"
+"        LastError = GetLastError();\n"
+"        CloseHandle(ProcessInfo.hThread);\n"
+"        CloseHandle(ProcessInfo.hProcess);\n"
+"        fprintf(stderr, \"GetExitCodeProcess failed (%lu)\\n\", (unsigned long)LastError);\n"
+"        return 5;\n"
+"    }\n"
+"    CloseHandle(ProcessInfo.hThread);\n"
+"    CloseHandle(ProcessInfo.hProcess);\n"
+"    if (ExitCode == 0xFFFFFFFFu ||\n"
+"        (ExitCode & 0xC0000000u) == 0xC0000000u ||\n"
+"        (ExitCode & 0xF0000000u) == 0x80000000u) {\n"
+"        fprintf(stderr, \"BenchmarkIndex failed with status 0x%08lx\\n\", (unsigned long)ExitCode);\n"
+"        return 1;\n"
+"    }\n"
+"    printf(\"%lu\\n\", (unsigned long)ExitCode);\n"
+"    return 0;\n"
+"}\n"
+"#else\n"
+"int main(void) { return 0; }\n"
+"#endif\n"
+)
+
 file(TO_CMAKE_PATH "${gen_dir}" gen_dir_cmake)
 file(TO_CMAKE_PATH "${codegen_dir}" codegen_dir_cmake)
 
@@ -727,6 +820,10 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n"
 "include_directories(\"${codegen_dir_cmake}\" \"${gen_dir_cmake}\")\n\n"
 "add_executable(probe_host_isa probe_host_isa.cpp)\n"
+"if(WIN32)\n"
+"    add_executable(win_bench_launcher win_bench_launcher.c)\n"
+"    target_link_libraries(win_bench_launcher PRIVATE shell32)\n"
+"endif()\n"
 "if(WIN32 AND PH_TARGET_ARCH STREQUAL \"arm64\")\n"
 "    add_executable(cph_worker_pin_test cph_worker_pin_test.c)\n"
 "endif()\n\n"
@@ -1104,21 +1201,19 @@ if(can_run_c_test)
     message(FATAL_ERROR "Generated C test failed (exit ${run_res})")
   endif()
   find_built_exe(c_bench_exe "${c_build_dir}" "BenchmarkIndex_${table_name}")
-  execute_process(
-    COMMAND ${emu_cmd} "${c_bench_exe}"
-    RESULT_VARIABLE bench_res
-    OUTPUT_VARIABLE bench_out
-    ERROR_VARIABLE bench_err
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-  )
-  if(NOT bench_res MATCHES "^-?[0-9]+$")
-    message(STATUS "stdout: ${bench_out}")
-    message(STATUS "stderr: ${bench_err}")
-    message(FATAL_ERROR "Generated C BenchmarkIndex crashed or failed to execute (${bench_res})")
-  endif()
   if(TEST_TARGET_SYSTEM_NAME STREQUAL "Windows")
-    if(bench_res EQUAL -1 OR bench_res STREQUAL "4294967295")
-      message(FATAL_ERROR "Generated Windows BenchmarkIndex worker returned failure sentinel (${bench_res})")
+    find_built_exe(win_bench_launcher_exe "${isa_bld_dir}" "win_bench_launcher")
+    execute_process(
+      COMMAND ${emu_cmd} "${win_bench_launcher_exe}" "${c_bench_exe}"
+      RESULT_VARIABLE bench_res
+      OUTPUT_VARIABLE bench_out
+      ERROR_VARIABLE bench_err
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+    if(NOT bench_res EQUAL 0 OR NOT bench_out MATCHES "^[0-9]+$" OR bench_out STREQUAL "4294967295")
+      message(STATUS "stdout: ${bench_out}")
+      message(STATUS "stderr: ${bench_err}")
+      message(FATAL_ERROR "Generated Windows BenchmarkIndex failed or returned failure sentinel (exit ${bench_res}, cycles '${bench_out}')")
     endif()
     if(TEST_TARGET_ARCH STREQUAL "arm64" AND NOT emu_cmd)
       find_built_exe(cph_worker_exe "${isa_bld_dir}" "cph_worker_pin_test")
@@ -1554,6 +1649,18 @@ if(can_run_c_test)
       endif()
     endif()
   else()
+    execute_process(
+      COMMAND ${emu_cmd} "${c_bench_exe}"
+      RESULT_VARIABLE bench_res
+      OUTPUT_VARIABLE bench_out
+      ERROR_VARIABLE bench_err
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+    if(NOT bench_res MATCHES "^-?[0-9]+$")
+      message(STATUS "stdout: ${bench_out}")
+      message(STATUS "stderr: ${bench_err}")
+      message(FATAL_ERROR "Generated C BenchmarkIndex crashed or failed to execute (${bench_res})")
+    endif()
     if(NOT bench_out MATCHES "^-?[0-9]+$" OR bench_out STREQUAL "-1")
       message(STATUS "stdout: ${bench_out}")
       message(STATUS "stderr: ${bench_err}")
