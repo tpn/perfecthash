@@ -150,7 +150,6 @@ Return Value:
     ULONGLONG Closest;
     ULONGLONG LastClosest;
     ULONGLONG NumberOfKeys;
-    ULONGLONG ResizeAttempts;
     GRAPH_INFO Info;
     GRAPH_INFO PrevInfo;
     PALLOCATOR Allocator;
@@ -706,12 +705,14 @@ RetryWithLargerTableSize:
         }
 
         Context->NumberOfTableResizeEvents++;
-        ResizeAttempts = (ULONGLONG)Context->Attempts;
-        if (Context->ResizeTableThreshold > 0 &&
-            ResizeAttempts > Context->ResizeTableThreshold) {
-            ResizeAttempts = Context->ResizeTableThreshold;
-        }
-        Context->TotalNumberOfAttemptsWithSmallerTableSizes += ResizeAttempts;
+
+        //
+        // Reservations count only admitted attempts. A manual resize
+        // after a winner can exceed the automatic resize threshold.
+        //
+
+        Context->TotalNumberOfAttemptsWithSmallerTableSizes +=
+            (ULONGLONG)Context->Attempts;
 
         NumberOfKeys = Table->Keys->NumberOfKeys.QuadPart;
         Closest = (

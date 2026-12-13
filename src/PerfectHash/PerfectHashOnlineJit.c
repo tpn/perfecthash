@@ -3123,7 +3123,8 @@ PhOnlineJitGetCudaTableDescriptor(
         return E_INVALIDARG;
     }
 
-    Descriptor->TableDataSizeInBytes = Info->NumberOfTableElements * ElementSize;
+    Descriptor->TableDataSizeInBytes =
+        Info->NumberOfTableElements * ElementSize;
     if (Table->PilotTable) {
         Descriptor->Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
         Descriptor->NumParts = Table->PilotTable->NumParts;

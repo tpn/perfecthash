@@ -144,12 +144,26 @@ elseif(NOT _ph_aot_mode MATCHES "^(AUTO|ON|OFF)$")
     message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT must be AUTO, ON or OFF.")
 endif()
 
-# Leave explicit targets alone. OFF lets nvcc use its default without
-# caching that default as an explicit selection on the next configure.
-if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24" AND NOT CMAKE_CROSSCOMPILING
-   AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND "$ENV{CUDAARCHS}" STREQUAL "")
-    set(_ph_auto_arch ON)
-    set(CMAKE_CUDA_ARCHITECTURES OFF)
+set(_ph_solver "${PERFECTHASH_USE_CUDA}")
+if(NOT DEFINED PERFECTHASH_USE_CUDA)
+    set(_ph_solver "${USE_CUDA}")
+endif()
+if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND perfecthash_SOURCE_DIR AND _ph_solver)
+    set(_ph_build_solver ON)
+endif()
+
+# Leave explicit targets alone. Avoid caching a compiler default as a
+# user selection. A fresh native query below can override this fallback.
+if(NOT CMAKE_CROSSCOMPILING AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES
+   AND "$ENV{CUDAARCHS}" STREQUAL "")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
+        set(_ph_auto_arch ON)
+        set(CMAKE_CUDA_ARCHITECTURES OFF)
+    endif()
+    # Older nvcc defaults to sm_52, below the solver's minimum of sm_70.
+    if(_ph_build_solver AND CUDAToolkit_VERSION VERSION_LESS "13")
+        set(CMAKE_CUDA_ARCHITECTURES 70)
+    endif()
 endif()
 
 set(_ph_aot OFF)
@@ -244,11 +258,7 @@ endif()
 
 # Match PerfectHashProject.cmake. Probe on each configure since the
 # compiler's cached native architecture can outlive device visibility.
-set(_ph_solver "${PERFECTHASH_USE_CUDA}")
-if(NOT DEFINED PERFECTHASH_USE_CUDA)
-    set(_ph_solver "${USE_CUDA}")
-endif()
-if(_ph_auto_arch AND (_ph_aot OR (PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND _ph_solver))
+if(_ph_auto_arch AND (_ph_aot OR _ph_build_solver)
    AND (NOT DEFINED PERFECTHASH_ENABLE_NATIVE_ARCH OR PERFECTHASH_ENABLE_NATIVE_ARCH))
     find_program(_ph_query __nvcc_device_query HINTS "${CUDAToolkit_BIN_DIR}" NO_CACHE)
     if(_ph_query)

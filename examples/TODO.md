@@ -95,3 +95,4 @@
 - [x] Align precompiled CUDA lookup and the benchmark with hash ABI v2.
 - [x] Check the hash ABI before building and probing CUDA tables.
 - [x] Ignore stale native GPU detection when nvcc cannot query current devices.
+- [x] Build the fetched Chm02 solver when older nvcc defaults to a pre-Volta GPU.

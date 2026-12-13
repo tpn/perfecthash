@@ -63,3 +63,4 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-13 aligned precompiled lookup with the four public hashes in hash ABI v2 and verified that the CUDA benchmark rejects all five retired online hash names.
 - 2026-12-13 reproduced incorrect lookup with a library that used different hash IDs. Verified rejection of an incompatible library and an incompatible CUDA descriptor before lookup. Both PTX and AOT passed with a matching SDK.
 - 2026-12-13 removed the fallback to cached GPU detection. Verified the nvcc default without a device query, native targeting with a visible device and explicit architecture overrides.
+- 2026-12-13 built the fetched solver and benchmark with CUDA 12.8 without the device-query helper and verified mixed probes on SM 12.0. Checked automatic selection and explicit targets with CUDA 12.8 and 13.5.

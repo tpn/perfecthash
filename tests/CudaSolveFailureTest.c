@@ -36,6 +36,7 @@ static BOOLEAN GpuFirst;
 static volatile LONG RetiredPass;
 static volatile LONG CancelledPeers;
 static volatile LONG SpareResets;
+static BOOLEAN ResizeAfterWinner;
 static PGRAPH_LOAD_INFO OriginalLoadInfo;
 static BOOLEAN FailSpareLoad;
 static PPERFECT_HASH_CONTEXT_CREATE_INSTANCE OriginalCreateInstance;
@@ -364,7 +365,7 @@ CreateCappedTable(
     HRESULT Result;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
     InitializeTableOptions(Mixed ? 1 : Workers, &Flags, &Create, Params);
@@ -375,7 +376,13 @@ CreateCappedTable(
         Flags.FindBestGraph = TRUE;
         Flags.SkipGraphVerification = TRUE;
         Params[4].AsULong = ARRAYSIZE(Keys);
-        Create.NumberOfElements = ARRAYSIZE(Params);
+        Create.NumberOfElements = 6;
+        if (ResizeAfterWinner) {
+            Params[3].AsULong = 3;
+            Params[6].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+            Params[6].AsULong = 1;
+            Create.NumberOfElements++;
+        }
     }
 
     Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
@@ -483,7 +490,8 @@ StopAfterSpareReset(
     PGRAPH Winner;
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
 
-    if (Graph != Graph->CuSolveContext->HostSpareGraph) {
+    if (Context->NumberOfTableResizeEvents ||
+        Graph != Graph->CuSolveContext->HostSpareGraph) {
         return OriginalReset(Graph);
     }
 
@@ -506,13 +514,27 @@ StopAfterSpareReset(
         return Result;
     }
     InterlockedIncrement(&SpareResets);
+    if (ResizeAfterWinner) {
+
+        //
+        // Simulate a manual resize after two reservations. The first
+        // attempt won, so the second ran past the automatic threshold.
+        //
+
+        Context->State.UserRequestedResize = TRUE;
+        SetStopSolving(Context);
+        if (!SetEvent(Context->TryLargerTableSizeEvent)) {
+            return PH_E_SYSTEM_CALL_FAILED;
+        }
+    }
     return PH_S_GRAPH_SOLVING_STOPPED;
 }
 
 static
 int
 CheckRetainedWinner(
-    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN Resize
     )
 {
     HRESULT Result;
@@ -520,6 +542,7 @@ CheckRetainedWinner(
 
     SpareResets = 0;
     OriginalReset = GraphCuInterface.Reset;
+    ResizeAfterWinner = Resize;
     GraphCuInterface.Reset = StopAfterSpareReset;
     Result = CreateCappedTable(Online,
                                TableCreateParameterFixedAttemptsId,
@@ -527,8 +550,13 @@ CheckRetainedWinner(
                                FALSE,
                                &Metrics);
     GraphCuInterface.Reset = OriginalReset;
+    ResizeAfterWinner = FALSE;
     if (Result != S_OK || SpareResets != 1 ||
-        Metrics.NumberOfAttempts != 2 || Metrics.NumberOfSolutionsFound != 1) {
+        Metrics.NumberOfTableResizeEvents != (Resize ? 1u : 0u) ||
+        Metrics.TotalNumberOfAttemptsWithSmallerTableSizes !=
+            (Resize ? 2u : 0u) ||
+        Metrics.NumberOfAttempts != (Resize ? 1u : 2u) ||
+        Metrics.NumberOfSolutionsFound != 1) {
         fprintf(stderr,
                 "Retained winner: result=0x%08x spare resets=%ld "
                 "attempts=%llu solutions=%llu\n",
@@ -862,7 +890,8 @@ CheckSolverReuse(
         RELEASE(Keys);
         if (Action == FailWorker || Action == FailVerify) {
             HRESULT Failure = (Action == FailVerify ?
-                               PH_E_TABLE_VERIFICATION_FAILED : AssignmentError);
+                               PH_E_TABLE_VERIFICATION_FAILED :
+                               AssignmentError);
 
             if (Result != Failure || Context->Cu ||
                 Context->CuSolveContexts || Context->CuRuntimeContext) {
@@ -880,7 +909,8 @@ CheckSolverReuse(
             continue;
         }
         if (Action == InvalidLaunch) {
-            Params[4].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
+            Params[4].Id =
+                TableCreateParameterMinNumberOfKeysForFindBestGraphId;
             Params[4].AsULong = ARRAYSIZE(Values);
             if (Result !=
                 PH_E_CU_THREADS_PER_BLOCK_COUNT_MUST_MATCH_CU_DEVICES_COUNT) {
@@ -1011,7 +1041,10 @@ main(
     } else {
         ExitCode = CheckAssignmentFailures(Online);
         if (ExitCode == 0) {
-            ExitCode = CheckRetainedWinner(Online);
+            ExitCode = CheckRetainedWinner(Online, FALSE);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckRetainedWinner(Online, TRUE);
         }
     }
     if (ExitCode == 0) {
