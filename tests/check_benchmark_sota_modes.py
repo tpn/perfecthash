@@ -23,6 +23,78 @@ WIN_PIN_PLACEHOLDER = "__PH_WIN_PIN_CPU_FLAG__"
 WIN_EXCLUDED_PIN_PLACEHOLDER = "__PH_WIN_EXCLUDED_PIN_CPU_FLAG__"
 
 
+def query_windows_fallback_pin_cpu() -> tuple[bool, int | None]:
+    """Return (has_cpu_sets_api, permitted_group0_cpu) for Windows fallback checks."""
+    if sys.platform != "win32":
+        return False, None
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    has_cpu_sets = getattr(k32, "GetSystemCpuSetInformation", None) is not None
+
+    get_active_groups = getattr(k32, "GetActiveProcessorGroupCount", None)
+    if get_active_groups is not None:
+        get_active_groups.argtypes = []
+        get_active_groups.restype = ctypes.c_uint16
+        if int(get_active_groups()) != 1:
+            return has_cpu_sets, None
+
+    cur_proc = ctypes.c_void_p(-1)
+    cur_thread = ctypes.c_void_p(-2)
+    ptr_bits = ctypes.sizeof(ctypes.c_size_t) * 8
+
+    get_proc_groups = getattr(k32, "GetProcessGroupAffinity", None)
+    if get_proc_groups is not None:
+        get_proc_groups.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint16),
+            ctypes.POINTER(ctypes.c_uint16),
+        ]
+        get_proc_groups.restype = ctypes.c_int
+        gcnt = ctypes.c_uint16(64)
+        garr = (ctypes.c_uint16 * 64)()
+        if get_proc_groups(cur_proc, ctypes.byref(gcnt), garr) and (
+            int(gcnt.value) > 1 or (int(gcnt.value) == 1 and int(garr[0]) != 0)
+        ):
+            return has_cpu_sets, None
+
+    k32.GetProcessAffinityMask.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_size_t),
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    k32.GetProcessAffinityMask.restype = ctypes.c_int
+    pmask = ctypes.c_size_t(0)
+    smask = ctypes.c_size_t(0)
+    if not k32.GetProcessAffinityMask(
+        cur_proc, ctypes.byref(pmask), ctypes.byref(smask)
+    ):
+        return has_cpu_sets, None
+    eff_mask = int(pmask.value)
+
+    get_tga = getattr(k32, "GetThreadGroupAffinity", None)
+    if get_tga is not None:
+
+        class GroupAffinity(ctypes.Structure):
+            _fields_ = [
+                ("Mask", ctypes.c_size_t),
+                ("Group", ctypes.c_uint16),
+                ("Reserved", ctypes.c_uint16 * 3),
+            ]
+
+        get_tga.argtypes = [ctypes.c_void_p, ctypes.POINTER(GroupAffinity)]
+        get_tga.restype = ctypes.c_int
+        tga = GroupAffinity()
+        if get_tga(cur_thread, ctypes.byref(tga)):
+            if int(tga.Group) != 0:
+                return has_cpu_sets, None
+            if int(tga.Mask) != 0:
+                eff_mask = (eff_mask & int(tga.Mask)) if eff_mask else int(tga.Mask)
+
+    eff_mask &= (1 << ptr_bits) - 1
+    if eff_mask == 0:
+        return has_cpu_sets, None
+    return has_cpu_sets, (eff_mask & -eff_mask).bit_length() - 1
+
+
 def query_windows_own_group_cpus() -> (
     tuple[int, list[tuple[int, int, int, int, int, int]]] | None
 ):
@@ -1182,6 +1254,10 @@ def main():
         "Unable to determine performance core on Linux without "
         "core-type or frequency/capacity topology (use --pin-cpu=N)."
     )
+    win_missing_pcore_msg = (
+        "Unable to select or pin a permitted performance core on Windows."
+    )
+    win_has_cpu_sets_api, win_fallback_pin_cpu = query_windows_fallback_pin_cpu()
 
     pcore_proc = subprocess.run(
         [*EXE, "--keys=256", "--pin-pcore", *fast],
@@ -1191,7 +1267,9 @@ def main():
         timeout=60,
         env=ENV,
     )
-    win_detected_pin_cpu = 0
+    win_detected_pin_cpu = (
+        win_fallback_pin_cpu if win_fallback_pin_cpu is not None else 0
+    )
     if pcore_proc.returncode == 0:
         if "Lookup avg (PerfectHash):" not in pcore_proc.stdout:
             raise AssertionError(
@@ -1403,6 +1481,12 @@ def main():
         and linux_missing_topo_msg in pcore_proc.stdout
     ):
         pass
+    elif (
+        sys.platform == "win32"
+        and not win_has_cpu_sets_api
+        and win_missing_pcore_msg in pcore_proc.stdout
+    ):
+        pass
     else:
         raise AssertionError(
             f"--pin-pcore failed unexpectedly ({pcore_proc.returncode}):\n"
@@ -1489,6 +1573,15 @@ def main():
                         f"solve_caller={w2_solve}, lookup={w2_lookup}, "
                         f"cpu={w2_cpu}:\n{w2_proc.stdout}"
                     )
+        elif not win_has_cpu_sets_api and win_fallback_pin_cpu is None:
+            out_no_fallback = run(
+                "--keys=256", "--pin-cpu=0", *fast, expect_ok=False, env=mt_env
+            )
+            if win_missing_pcore_msg not in out_no_fallback:
+                raise AssertionError(
+                    "Expected Windows multi-group without CPU sets to reject "
+                    f"--pin-cpu=0:\n{out_no_fallback}"
+                )
         else:
             out_pin_mt = run("--keys=1024", explicit_pin_flag, *fast, env=mt_env)
             lookup_cpus, pinned_cpu = parse_lookup_affinity(out_pin_mt)
@@ -1747,13 +1840,11 @@ def main():
                             f"(err={ctypes.get_last_error()})"
                         )
                     if not k32_qos.SetHandleInformation(r_pipe, 1, 0):
-                        k32_qos.CloseHandle(r_pipe)
-                        k32_qos.CloseHandle(w_pipe)
+                        h_err = ctypes.get_last_error()
                         raise AssertionError(
-                            "SetHandleInformation(r_pipe) failed "
-                            f"(err={ctypes.get_last_error()})"
+                            f"SetHandleInformation(r_pipe) failed (err={h_err})"
                         )
-                    nul_h = k32_qos.CreateFileW(
+                    raw_nul = k32_qos.CreateFileW(
                         "NUL",
                         0xC0000000,
                         3,
@@ -1763,13 +1854,12 @@ def main():
                         None,
                     )
                     invalid_handle = ctypes.c_void_p(-1).value
-                    if not nul_h or nul_h == invalid_handle:
-                        k32_qos.CloseHandle(r_pipe)
-                        k32_qos.CloseHandle(w_pipe)
+                    if not raw_nul or raw_nul == invalid_handle:
+                        f_err = ctypes.get_last_error()
                         raise AssertionError(
-                            "CreateFileW(NUL) failed for QoS probe "
-                            f"(err={ctypes.get_last_error()})"
+                            f"CreateFileW(NUL) failed for QoS probe (err={f_err})"
                         )
+                    nul_h = raw_nul
 
                     si = QosStartupInfoW()
                     si.cb = ctypes.sizeof(QosStartupInfoW)
@@ -2076,6 +2166,33 @@ def main():
                 "Expected --gbench to reject negative wraparound --pin-cpu:\n"
                 f"{gb_neg.stdout}"
             )
+        if (
+            sys.platform == "win32"
+            and not win_has_cpu_sets_api
+            and win_fallback_pin_cpu is None
+        ):
+            gb_no_fallback = subprocess.run(
+                [
+                    *EXE,
+                    "--gbench",
+                    "--pin-cpu=0",
+                    "--benchmark_filter=^BM_Lookup_CRuntime_Scalar/MSR/1000/1000$",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=30,
+                env=mt_env,
+            )
+            if (
+                gb_no_fallback.returncode == 0
+                or win_missing_pcore_msg not in gb_no_fallback.stdout
+            ):
+                raise AssertionError(
+                    "Expected --gbench on multi-group Windows without CPU sets "
+                    f"to reject --pin-cpu=0:\n{gb_no_fallback.stdout}"
+                )
+            return
         with tempfile.TemporaryDirectory() as td:
             gb_json_path = os.path.join(td, "gbench_pin.json")
             expected_gbench_names = (
