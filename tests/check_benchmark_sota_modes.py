@@ -95,10 +95,10 @@ def query_windows_fallback_pin_cpu() -> tuple[bool, int | None]:
     return has_cpu_sets, (eff_mask & -eff_mask).bit_length() - 1
 
 
-def query_windows_own_group_cpus() -> (
-    tuple[int, list[tuple[int, int, int, int, int, int]]] | None
-):
-    """Query process-inherited permitted CPUs in this fresh child's initial group."""
+def query_windows_own_group_cpus(
+    all_groups: bool = False,
+) -> tuple[int, list[tuple[int, int, int, int, int, int]]] | None:
+    """Query process-inherited permitted CPUs (own group or all groups)."""
     if sys.platform != "win32":
         return None
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -175,6 +175,12 @@ def query_windows_own_group_cpus() -> (
     has_proc_mask = bool(
         get_proc_aff(cur_proc, ctypes.byref(proc_mask), ctypes.byref(sys_mask))
     )
+    single_group_proc_restricted = (
+        len(proc_groups) <= 1
+        and has_proc_mask
+        and proc_mask.value != 0
+        and proc_mask.value != sys_mask.value
+    )
 
     get_cpu_sets.argtypes = [
         ctypes.c_void_p,
@@ -186,13 +192,35 @@ def query_windows_own_group_cpus() -> (
     get_cpu_sets.restype = ctypes.c_int
     needed = ctypes.c_uint32(0)
     get_cpu_sets(None, 0, ctypes.byref(needed), cur_proc, 0)
+    size_err = ctypes.get_last_error()
     if needed.value == 0:
-        return None
-    buf = ctypes.create_string_buffer(needed.value)
-    ret_bytes = ctypes.c_uint32(0)
-    if not get_cpu_sets(buf, needed.value, ctypes.byref(ret_bytes), cur_proc, 0):
-        return None
-    raw = buf.raw[: ret_bytes.value]
+        raise RuntimeError(
+            "GetSystemCpuSetInformation size query returned 0 bytes "
+            f"(err={size_err})"
+        )
+    buf_size = int(needed.value)
+    raw = b""
+    for _attempt in range(4):
+        buf = ctypes.create_string_buffer(buf_size)
+        ret_bytes = ctypes.c_uint32(0)
+        if get_cpu_sets(buf, buf_size, ctypes.byref(ret_bytes), cur_proc, 0):
+            if ret_bytes.value == 0:
+                raise RuntimeError("GetSystemCpuSetInformation succeeded with 0 bytes")
+            raw = buf.raw[: ret_bytes.value]
+            break
+        q_err = ctypes.get_last_error()
+        if q_err == 122 and ret_bytes.value > buf_size:
+            buf_size = int(ret_bytes.value)
+            continue
+        raise RuntimeError(
+            f"GetSystemCpuSetInformation data query failed (err={q_err}, "
+            f"buf_size={buf_size}, ret_bytes={ret_bytes.value})"
+        )
+    else:
+        raise RuntimeError(
+            "GetSystemCpuSetInformation exhausted ERROR_INSUFFICIENT_BUFFER "
+            f"retries (last buf_size={buf_size})"
+        )
 
     permitted: list[tuple[int, int, int, int, int, int]] = []
     off = 0
@@ -207,16 +235,29 @@ def query_windows_own_group_cpus() -> (
             )
             cur_flat = flat_idx
             flat_idx += 1
-            if (
-                group == own_group
-                and lp_idx < ptr_bits
-                and not ((flags & 0x2) != 0 and (flags & 0x4) == 0)
-                and (not proc_sets or eid in proc_sets)
-                and (
+            group_ok = (
+                (not proc_groups or group in proc_groups)
+                if all_groups
+                else (group == own_group)
+            )
+            mask_ok = (
+                (
+                    not single_group_proc_restricted
+                    or (group == own_group and (proc_mask.value & (1 << lp_idx)) != 0)
+                )
+                if all_groups
+                else (
                     not has_proc_mask
                     or proc_mask.value == 0
                     or (proc_mask.value & (1 << lp_idx)) != 0
                 )
+            )
+            if (
+                group_ok
+                and lp_idx < ptr_bits
+                and not ((flags & 0x2) != 0 and (flags & 0x4) == 0)
+                and (not proc_sets or eid in proc_sets)
+                and mask_ok
             ):
                 permitted.append((cur_flat, group, lp_idx, eff, sched, int(eid)))
         off += size
@@ -230,6 +271,7 @@ def spawn_windows_child_with_verified_group_affinity(
     target_cpu_set_ids: list[int],
     wait_timeout_ms: int,
     thread_only: bool = False,
+    cpuset_only: bool = False,
 ) -> tuple[int, str | None]:
     """Launch cmd suspended, bind & verify CPU sets + group affinity, and wait."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -359,6 +401,11 @@ def spawn_windows_child_with_verified_group_affinity(
 
     set_def_sets = getattr(k32, "SetProcessDefaultCpuSets", None)
     get_def_sets = getattr(k32, "GetProcessDefaultCpuSets", None)
+    if cpuset_only and (
+        set_def_sets is None or get_def_sets is None or not target_cpu_set_ids
+    ):
+        terminate_and_close(pi, 93)
+        return 93, "SetProcessDefaultCpuSets unavailable for cpuset_only mode"
     if (
         not thread_only
         and set_def_sets is not None
@@ -396,23 +443,27 @@ def spawn_windows_child_with_verified_group_affinity(
                 f"got={sorted(got_ids)}"
             )
 
-    req_ga = GroupAffinity(target_mask, target_group, (0, 0, 0))
-    obs_ga = GroupAffinity()
-    ok_set = bool(k32.SetThreadGroupAffinity(pi.hThread, ctypes.byref(req_ga), None))
-    set_err = ctypes.get_last_error()
-    ok_get = bool(k32.GetThreadGroupAffinity(pi.hThread, ctypes.byref(obs_ga)))
-    if (
-        not ok_set
-        or not ok_get
-        or int(obs_ga.Group) != target_group
-        or int(obs_ga.Mask) != target_mask
-    ):
-        terminate_and_close(pi, 99)
-        return 99, (
-            f"Child group-affinity bind/verify failed: set={ok_set} (err={set_err}), "
-            f"get={ok_get}, wanted=({target_group}, 0x{target_mask:x}), "
-            f"got=({obs_ga.Group}, 0x{obs_ga.Mask:x})"
+    if not cpuset_only:
+        req_ga = GroupAffinity(target_mask, target_group, (0, 0, 0))
+        obs_ga = GroupAffinity()
+        ok_set = bool(
+            k32.SetThreadGroupAffinity(pi.hThread, ctypes.byref(req_ga), None)
         )
+        set_err = ctypes.get_last_error()
+        ok_get = bool(k32.GetThreadGroupAffinity(pi.hThread, ctypes.byref(obs_ga)))
+        if (
+            not ok_set
+            or not ok_get
+            or int(obs_ga.Group) != target_group
+            or int(obs_ga.Mask) != target_mask
+        ):
+            terminate_and_close(pi, 99)
+            return 99, (
+                f"Child group-affinity bind/verify failed: set={ok_set} "
+                f"(err={set_err}), get={ok_get}, "
+                f"wanted=({target_group}, 0x{target_mask:x}), "
+                f"got=({obs_ga.Group}, 0x{obs_ga.Mask:x})"
+            )
 
     if k32.ResumeThread(pi.hThread) == 0xFFFFFFFF:
         r_err = ctypes.get_last_error()
@@ -441,18 +492,52 @@ def run_windows_child_helper(argv: list[str]) -> int:
     wait_timeout_ms = max(5000, int(argv[2]))
     cmd = list(argv[3:])
 
-    info = query_windows_own_group_cpus()
-    if info is None or not info[1]:
+    thread_only = mode in (
+        "thread_only_exclude_fastest_pcore",
+        "thread_only_reject_excluded_cpu",
+    )
+    cpuset_only = mode in (
+        "cpuset_only_exclude_fastest_pcore",
+        "cpuset_only_reject_excluded_cpu",
+    )
+    if cpuset_only:
+        k32_probe = ctypes.WinDLL("kernel32", use_last_error=True)
+        if (
+            getattr(k32_probe, "SetProcessDefaultCpuSets", None) is None
+            or getattr(k32_probe, "GetProcessDefaultCpuSets", None) is None
+        ):
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                json.dump({"supported": False, "skipped": True}, fh)
+            return 0
+
+    try:
+        info = query_windows_own_group_cpus(all_groups=cpuset_only)
+    except RuntimeError as exc:
+        with open(meta_path, "w", encoding="utf-8") as fh:
+            json.dump(
+                {"supported": True, "skipped": False, "error": str(exc)},
+                fh,
+            )
+        return 91
+    if info is None:
         with open(meta_path, "w", encoding="utf-8") as fh:
             json.dump({"supported": False, "skipped": True}, fh)
         return 0
 
     own_group, group_cpus = info
+    if not group_cpus:
+        with open(meta_path, "w", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "supported": True,
+                    "skipped": False,
+                    "error": "GetSystemCpuSetInformation returned 0 permitted CPUs",
+                },
+                fh,
+            )
+        return 92
+
     selected: list[tuple[int, int, int, int, int, int]] = []
-    thread_only = mode in (
-        "thread_only_exclude_fastest_pcore",
-        "thread_only_reject_excluded_cpu",
-    )
     excluded_cpu = -1
     if mode in ("full_pcore", "full_mt"):
         selected = list(group_cpus)
@@ -460,6 +545,8 @@ def run_windows_child_helper(argv: list[str]) -> int:
         "exclude_fastest_pcore",
         "thread_only_exclude_fastest_pcore",
         "thread_only_reject_excluded_cpu",
+        "cpuset_only_exclude_fastest_pcore",
+        "cpuset_only_reject_excluded_cpu",
     ):
         if len(group_cpus) < 2:
             with open(meta_path, "w", encoding="utf-8") as fh:
@@ -513,7 +600,7 @@ def run_windows_child_helper(argv: list[str]) -> int:
             )
         return 94
 
-    mask_bits = sum(1 << e[2] for e in selected)
+    mask_bits = 0 if cpuset_only else sum(1 << e[2] for e in selected)
     cpu_set_ids = [e[5] for e in selected]
     expected_best = max(selected, key=lambda e: (e[3], e[4], e[0]))[0]
     pin_cpu = selected[-1][0]
@@ -533,6 +620,7 @@ def run_windows_child_helper(argv: list[str]) -> int:
         "supported": True,
         "skipped": False,
         "thread_only": thread_only,
+        "cpuset_only": cpuset_only,
         "group": own_group,
         "mask": mask_bits,
         "permitted_count": len(selected),
@@ -547,6 +635,7 @@ def run_windows_child_helper(argv: list[str]) -> int:
         cpu_set_ids,
         wait_timeout_ms,
         thread_only=thread_only,
+        cpuset_only=cpuset_only,
     )
     if err_msg is not None:
         meta_record["error"] = err_msg
@@ -1429,6 +1518,7 @@ def main():
                     "full_pcore",
                     "exclude_fastest_pcore",
                     "thread_only_exclude_fastest_pcore",
+                    "cpuset_only_exclude_fastest_pcore",
                     "mixed_class_pcore",
                 ):
                     w_meta, w_proc = run_windows_policy_child(
@@ -1449,30 +1539,34 @@ def main():
                             f"{w_cpu} (lk={w_lk}), expected {exp_pcore} "
                             f"(meta={w_meta}):\n{w_proc.stdout}"
                         )
-                w_rej_meta, w_rej_proc = run_windows_policy_child(
+                for rej_mode in (
                     "thread_only_reject_excluded_cpu",
-                    "--keys=256",
-                    WIN_EXCLUDED_PIN_PLACEHOLDER,
-                    *fast,
-                )
-                if w_rej_meta.get("supported") and not w_rej_meta.get("skipped"):
-                    if w_rej_proc.returncode == 0:
-                        raise AssertionError(
-                            "Expected --pin-cpu on caller-thread-excluded CPU "
-                            f"({w_rej_meta.get('excluded_cpu')}) to fail "
-                            f"(meta={w_rej_meta}):\n{w_rej_proc.stdout}"
-                        )
-                    if (
-                        "excluded by process/thread affinity"
-                        not in w_rej_proc.stdout.lower()
-                        and "setthreadaffinitymask failed"
-                        not in w_rej_proc.stdout.lower()
-                    ):
-                        raise AssertionError(
-                            "Expected thread-affinity exclusion diagnostic for "
-                            f"--pin-cpu={w_rej_meta.get('excluded_cpu')}:\n"
-                            f"{w_rej_proc.stdout}"
-                        )
+                    "cpuset_only_reject_excluded_cpu",
+                ):
+                    w_rej_meta, w_rej_proc = run_windows_policy_child(
+                        rej_mode,
+                        "--keys=256",
+                        WIN_EXCLUDED_PIN_PLACEHOLDER,
+                        *fast,
+                    )
+                    if w_rej_meta.get("supported") and not w_rej_meta.get("skipped"):
+                        if w_rej_proc.returncode == 0:
+                            raise AssertionError(
+                                f"Expected --pin-cpu ({rej_mode}) on excluded CPU "
+                                f"({w_rej_meta.get('excluded_cpu')}) to fail "
+                                f"(meta={w_rej_meta}):\n{w_rej_proc.stdout}"
+                            )
+                        if (
+                            "excluded by process/thread affinity"
+                            not in w_rej_proc.stdout.lower()
+                            and "setthreadaffinitymask failed"
+                            not in w_rej_proc.stdout.lower()
+                        ):
+                            raise AssertionError(
+                                f"Expected exclusion diagnostic ({rej_mode}) for "
+                                f"--pin-cpu={w_rej_meta.get('excluded_cpu')}:\n"
+                                f"{w_rej_proc.stdout}"
+                            )
             win_detected_pin_cpu = pcore_cpu
     elif (
         sys.platform.startswith("linux")

@@ -622,19 +622,29 @@ CphConfigureWorkerQosAndPinBestCore(
                 CurrentProcScheduling == BestScheduling) {
                 TargetAffinity.Mask = (uintptr_t)1 << CurrentProc.Number;
                 TargetAffinity.Group = CurrentProc.Group;
-            } else {
+                TargetAffinity.Reserved[0] = 0u;
+                TargetAffinity.Reserved[1] = 0u;
+                TargetAffinity.Reserved[2] = 0u;
+                if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
+                    return TRUE;
+                }
+            }
+            if (!CurrentProcPermitted ||
+                CurrentProc.Group != BestGroup ||
+                CurrentProc.Number != BestLogicalIndex) {
                 TargetAffinity.Mask = (uintptr_t)1 << BestLogicalIndex;
                 TargetAffinity.Group = BestGroup;
+                TargetAffinity.Reserved[0] = 0u;
+                TargetAffinity.Reserved[1] = 0u;
+                TargetAffinity.Reserved[2] = 0u;
+                if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
+                    return TRUE;
+                }
             }
-            TargetAffinity.Reserved[0] = 0u;
-            TargetAffinity.Reserved[1] = 0u;
-            TargetAffinity.Reserved[2] = 0u;
-            if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
-                return TRUE;
-            }
+            return FALSE;
         }
 
-        if (CpuSetPolicyKnown && !CurrentProcPermitted) {
+        if (CpuSetPolicyKnown) {
             return FALSE;
         }
     }
