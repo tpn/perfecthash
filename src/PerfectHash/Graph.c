@@ -5425,12 +5425,16 @@ End:
 }
 
 
-GRAPH_RESET GraphReset;
-
-_Use_decl_annotations_
+#ifndef PH_USE_CUDA
+static
+#endif
+_Must_inspect_result_
+_Success_(return >= 0)
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
-GraphReset(
-    PGRAPH Graph
+GraphResetForAttempt(
+    _In_ PGRAPH Graph,
+    _In_ ULONGLONG ReservedAttempt
     )
 /*++
 
@@ -5442,6 +5446,9 @@ Routine Description:
 Arguments:
 
     Graph - Supplies a pointer to the graph instance to reset.
+
+    ReservedAttempt - Supplies the GPU attempt for a CPU oracle, or zero to
+        reserve a new solver attempt.
 
 Return Value:
 
@@ -5494,13 +5501,16 @@ Return Value:
     MAYBE_STOP_GRAPH_SOLVING(Graph);
 
     //
-    // Increment the thread attempt counter, and interlocked-increment the
-    // global context counter.  If the global attempt is equal to the resize
-    // table threshold, signal the event to try a larger table size and return
-    // with the error code indicating a table resize is imminent.
+    // A CPU oracle resets its buffers for the GPU's attempt.  Only an
+    // independent solver reserves an attempt or requests a resize.
     //
 
     ++Graph->ThreadAttempt;
+
+    if (ReservedAttempt != 0) {
+        Graph->Attempt = ReservedAttempt;
+        goto ResetBuffers;
+    }
 
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
 
@@ -5539,6 +5549,8 @@ Return Value:
         SubmitThreadpoolWork(Context->FinishedWork);
         return Result;
     }
+
+ResetBuffers:
 
     //
     // Clear the bitmap buffers.
@@ -5679,10 +5691,8 @@ Return Value:
     //
     // Initialize the RNG.  The subsequence is derived from whatever the base
     // RNG subsequence was (via --RngSubsequence=N, or 0 default), plus the
-    // current solving attempt (Graph->Attempt).  This guarantees that the
-    // subsequence is a) unique for a given run, and b) always monotonically
-    // increasing, which ensures we explore the same PRNG space regardless of
-    // concurrency level.
+    // current solving attempt (Graph->Attempt).  The Chm02 CPU oracle takes
+    // the second subsequence of the GPU/CPU pair for each reserved attempt.
     //
     // (Remember that the PRNG we support, Philox4x3210, is primarily included
     // in order to yield consistent benchmarking environments.  If actual graph
@@ -5698,7 +5708,7 @@ Return Value:
         Context->RngId,
         &Context->RngFlags,
         Context->RngSeed,
-        Context->RngSubsequence + Graph->Attempt,
+        Context->RngSubsequence + Graph->Attempt + ReservedAttempt,
         Context->RngOffset
     );
 
@@ -5846,6 +5856,17 @@ End:
     return Result;
 }
 
+
+GRAPH_RESET GraphReset;
+
+_Use_decl_annotations_
+HRESULT
+GraphReset(
+    PGRAPH Graph
+    )
+{
+    return GraphResetForAttempt(Graph, 0);
+}
 
 GRAPH_LOAD_NEW_SEEDS GraphLoadNewSeeds;
 

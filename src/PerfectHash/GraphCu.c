@@ -22,6 +22,15 @@ _Must_inspect_result_
 _Success_(return >= 0)
 _Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
+GraphResetForAttempt(
+    _In_ PGRAPH Graph,
+    _In_ ULONGLONG ReservedAttempt
+    );
+
+_Must_inspect_result_
+_Success_(return >= 0)
+_Requires_exclusive_lock_held_(Graph->Lock)
+HRESULT
 GraphAddKeys3(
     _In_ PGRAPH Graph,
     _In_ ULONG NumberOfKeys,
@@ -1182,6 +1191,8 @@ Return Value:
     CU_RESULT CuResult;
     PGRAPH DeviceGraph;
     BOOLEAN SubmitFinished;
+    BOOLEAN GpuOnlyFirstWinner;
+    BOOLEAN ShareAttempt;
     ULONGLONG AttemptIndex;
     ULONGLONG GlobalAttempt;
     ULONG TotalNumberOfPages;
@@ -1252,14 +1263,16 @@ Return Value:
     }
 
     //
-    // Without a CPU coverage graph, each reservation is one GPU attempt.
     // Retire this worker without stopping the workers that still own valid
     // attempts. The last worker decides whether to resize once every
     // permitted attempt has completed. A winner may still be assigning.
     //
 
-    if (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) &&
-        Context->CuConcurrency == Context->MaximumConcurrency &&
+    GpuOnlyFirstWinner = (
+        FirstSolvedGraphWins(Context) &&
+        Context->CuConcurrency == Context->MaximumConcurrency
+    );
+    if (GpuOnlyFirstWinner &&
         Context->ResizeTableThreshold > 0 &&
         AttemptIndex >= Context->ResizeTableThreshold) {
         InterlockedDecrement64(&Context->Attempts);
@@ -1341,10 +1354,10 @@ Return Value:
     //
     // Initialize the RNG.  The subsequence is derived from whatever the base
     // RNG subsequence was (via --RngSubsequence=N, or 0 default), plus the
-    // current solving attempt (Graph->Attempt).  This guarantees that the
-    // subsequence is a) unique for a given run, and b) always monotonically
-    // increasing, which ensures we explore the same PRNG space regardless of
-    // concurrency level.
+    // current solving attempt (Graph->Attempt).  Preserve the seeded Chm02
+    // sequence when a CPU oracle shares the attempt.  Historically the GPU
+    // and oracle each consumed a subsequence, so the GPU takes 1, 3, 5, ...
+    // and the oracle takes 2, 4, 6, ... relative to the base.
     //
     // (Remember that the PRNG we support, Philox4x3210, is primarily included
     // in order to yield consistent benchmarking environments.  If actual graph
@@ -1354,13 +1367,16 @@ Return Value:
     // benchmarking).)
     //
 
+    ShareAttempt = (GpuOnlyFirstWinner && Graph->CpuGraph &&
+                    !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context));
     Rng = Graph->Rng;
     Result = Rng->Vtbl->InitializePseudo(
         Rng,
         Context->RngId,
         &Context->RngFlags,
         Context->RngSeed,
-        Context->RngSubsequence + Graph->Attempt,
+        Context->RngSubsequence + Graph->Attempt +
+            (ShareAttempt ? AttemptIndex : 0),
         Context->RngOffset
     );
 
@@ -1494,7 +1510,11 @@ CopyGraphToDevice:
 
     if (Graph->CpuGraph &&
         !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context)) {
-        Result = Graph->CpuGraph->Vtbl->Reset(Graph->CpuGraph);
+        if (ShareAttempt) {
+            Result = GraphResetForAttempt(Graph->CpuGraph, Graph->Attempt);
+        } else {
+            Result = Graph->CpuGraph->Vtbl->Reset(Graph->CpuGraph);
+        }
         if (FAILED(Result)) {
             PH_ERROR(GraphReset_CpuGraphReset, Result);
             goto End;

@@ -1413,9 +1413,12 @@ RecordChm02WorkerFailure(
     PPERFECT_HASH_CONTEXT Context;
 
     //
-    // Initial allocation failures are already counted by the solving loop.
-    // Other workers may still succeed. Cancellation and seed exhaustion
-    // likewise have their own termination paths.
+    // The solving loop counts initial allocation failures. Other workers
+    // can still succeed. A post-load allocation failure is fatal because
+    // assignment may already have claimed the winning slot and incremented
+    // FinishedCount without producing a graph to publish.
+    //
+    // Cancellation and seed exhaustion have their own termination paths.
     //
 
     if ((Result == E_OUTOFMEMORY && !IsGraphInfoLoaded(Graph)) ||

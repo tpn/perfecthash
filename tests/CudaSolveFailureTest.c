@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Inject an assignment failure after Chm02 has claimed the winning graph.
-    The online API must return the worker's HRESULT and allow another solve.
+    Exercise Chm02 worker failures and contended one-attempt budgets. This
+    executable owns a private static copy of the CUDA graph vtable.
 
 --*/
 
@@ -19,10 +19,17 @@ Abstract:
 #include "PerfectHashOnlineJitPrivate.h"
 #include <cuda_runtime_api.h>
 #include <stdio.h>
+#include <string.h>
+#ifndef PH_WINDOWS
+#include <unistd.h>
+#endif
 
 extern GRAPH_CU_VTBL GraphCuInterface;
 
+static HRESULT AssignmentError;
 static volatile LONG AssignmentCalls;
+static PGRAPH_RESET OriginalReset;
+static volatile LONG RetiredPass;
 
 static
 HRESULT
@@ -33,77 +40,72 @@ FailAssignment(
 {
     UNREFERENCED_PARAMETER(Graph);
     InterlockedIncrement(&AssignmentCalls);
-    return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    return AssignmentError;
 }
 
+static
 int
-main(
-    void
+CheckAssignmentFailures(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online
     )
 {
     const uint32_t Keys[] = {
         1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53
     };
-    int Devices = 0;
+    const uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
+    const HRESULT Errors[] = {
+        PH_E_CUDA_DRIVER_API_CALL_FAILED, E_OUTOFMEMORY
+    };
     int ExitCode = 1;
+    ULONG Index;
     HRESULT Result;
-    cudaError_t Status;
+    HRESULT Expected;
     PGRAPH_ASSIGN Assign;
-    PH_ONLINE_JIT_CONTEXT *Online = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
 
-    Status = cudaGetDeviceCount(&Devices);
-    if (Status == cudaErrorNoDevice || Status == cudaErrorInsufficientDriver ||
-        (Status == cudaSuccess && Devices == 0)) {
-        fprintf(stderr, "No CUDA device available.\n");
-        return 77;
-    }
-    if (Status != cudaSuccess) {
-        fprintf(stderr, "CUDA probe failed: %s\n", cudaGetErrorString(Status));
-        return 1;
-    }
-
-    Result = PhOnlineJitOpen(&Online);
-    if (Result != S_OK) {
-        fprintf(stderr, "Online open failed: 0x%08x\n", (unsigned)Result);
-        return 1;
-    }
-    Result = PhOnlineJitSetCudaSolveOptions(Online, 0, 2, 32);
+    Result = PhOnlineJitSetCudaSolveOptions(Online, 0, 1, 32);
     if (Result != S_OK) {
         fprintf(stderr, "CUDA options failed: 0x%08x\n", (unsigned)Result);
         goto End;
     }
 
     //
-    // This executable owns a private static copy of the graph vtable.
-    // Keep the real solver and worker pools, replacing only assignment.
+    // Fail after the winner has incremented FinishedCount. The online
+    // wrapper translates an out-of-memory solve outcome to its own HRESULT.
     //
 
     Assign = GraphCuInterface.Assign;
-    GraphCuInterface.Assign = FailAssignment;
-    Result = PhOnlineJitCreateTable32Ex(Online,
-                                        PhOnlineJitHashMulshrolate3RX,
-                                        Keys,
-                                        ARRAYSIZE(Keys),
-                                        PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE,
-                                        &Table);
-    GraphCuInterface.Assign = Assign;
+    for (Index = 0; Index < ARRAYSIZE(Errors); Index++) {
+        AssignmentCalls = 0;
+        AssignmentError = Errors[Index];
+        Expected = (AssignmentError == E_OUTOFMEMORY ?
+                    PH_E_ONLINE_OUT_OF_MEMORY : AssignmentError);
+        GraphCuInterface.Assign = FailAssignment;
+        Result = PhOnlineJitCreateTable32Ex(Online,
+                                            PhOnlineJitHashMulshrolate3RX,
+                                            Keys,
+                                            ARRAYSIZE(Keys),
+                                            Flags,
+                                            &Table);
+        GraphCuInterface.Assign = Assign;
 
-    if (AssignmentCalls != 1 || Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
-        Table != NULL) {
-        fprintf(stderr,
-                "Assignment failure: calls=%ld result=0x%08x table=%p\n",
-                (long)AssignmentCalls,
-                (unsigned)Result,
-                (void *)Table);
-        goto End;
+        if (AssignmentCalls != 1 || Result != Expected || Table != NULL) {
+            fprintf(stderr,
+                    "Assignment failure: calls=%ld expected=0x%08x "
+                    "result=0x%08x table=%p\n",
+                    (long)AssignmentCalls,
+                    (unsigned)Expected,
+                    (unsigned)Result,
+                    (void *)Table);
+            goto End;
+        }
     }
 
     Result = PhOnlineJitCreateTable32Ex(Online,
                                         PhOnlineJitHashMulshrolate3RX,
                                         Keys,
                                         ARRAYSIZE(Keys),
-                                        PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE,
+                                        Flags,
                                         &Table);
     if (Result != S_OK || !Table || !Table->Table) {
         fprintf(stderr, "CUDA retry failed: 0x%08x\n", (unsigned)Result);
@@ -121,6 +123,159 @@ End:
     if (Table) {
         PhOnlineJitReleaseTable(Table);
     }
+    return ExitCode;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+ContendedReset(
+    _In_ PGRAPH Graph
+    )
+{
+    LONG Pass;
+    HRESULT Result;
+    ULONGLONG Start;
+
+    //
+    // Hold the sole admitted attempt before it hashes any keys until the
+    // second worker has actually hit the budget at this graph size.
+    //
+
+    Pass = (LONG)Graph->Context->NumberOfTableResizeEvents + 1;
+    Result = OriginalReset(Graph);
+    if (Result == PH_S_TABLE_RESIZE_IMMINENT) {
+        InterlockedCompareExchange(&RetiredPass, Pass, Pass - 1);
+    } else if (Result == PH_S_CONTINUE_GRAPH_SOLVING) {
+        Start = GetTickCount64();
+        while (InterlockedCompareExchange(&RetiredPass, 0, 0) != Pass) {
+            if (GetTickCount64() - Start >= 5000) {
+                fprintf(stderr, "Second CUDA worker missed the budget.\n");
+                return PH_E_SOLVE_TIMEOUT_EXPIRED;
+            }
+#ifdef PH_WINDOWS
+            Sleep(1);
+#else
+            usleep(1000);
+#endif
+        }
+    }
+    return Result;
+}
+
+static
+int
+CheckBudget(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ uint32_t FirstSeed,
+    _In_ uint32_t SecondSeed,
+    _In_ ULONG ExpectedResizes
+    )
+{
+    const uint32_t Keys[] = { 0, 1 };
+    const uint32_t Seeds[] = { FirstSeed, SecondSeed, 0 };
+    const uint32_t Flags = (PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
+                            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
+    HRESULT Result;
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+    PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
+
+    Result = PhOnlineJitSetCudaSolveOptions(Online, 0, 2, 1);
+    if (Result == S_OK) {
+        Result = PhOnlineJitSetCreateSeeds(Online, 0, Seeds, ARRAYSIZE(Seeds));
+    }
+    if (Result != S_OK) {
+        fprintf(stderr, "Budget setup failed: 0x%08x\n", (unsigned)Result);
+        return 1;
+    }
+
+    RetiredPass = 0;
+    OriginalReset = GraphCuInterface.Reset;
+    GraphCuInterface.Reset = ContendedReset;
+    Result = PhOnlineJitCreateTable32Ex(Online,
+                                        PhOnlineJitHashMultiplyShiftRX,
+                                        Keys,
+                                        ARRAYSIZE(Keys),
+                                        Flags,
+                                        &Table);
+    GraphCuInterface.Reset = OriginalReset;
+    if (Result == S_OK && Table) {
+        Result = PhOnlineJitGetTableMetrics(Table, &Metrics);
+    }
+    if (Table) {
+        PhOnlineJitReleaseTable(Table);
+    }
+
+    if (Result != S_OK ||
+        RetiredPass != (LONG)ExpectedResizes + 1 ||
+        Metrics.NumberOfAttempts != 1 ||
+        Metrics.NumberOfFailedAttempts != 0 ||
+        Metrics.NumberOfTableResizeEvents != ExpectedResizes ||
+        Metrics.TotalNumberOfAttemptsWithSmallerTableSizes != ExpectedResizes) {
+        fprintf(stderr,
+                "One-attempt budget failed: result=0x%08x passes=%ld "
+                "attempts=%llu failed=%llu resizes=%llu expected=%lu "
+                "prior attempts=%llu\n",
+                (unsigned)Result,
+                (long)RetiredPass,
+                (unsigned long long)Metrics.NumberOfAttempts,
+                (unsigned long long)Metrics.NumberOfFailedAttempts,
+                (unsigned long long)Metrics.NumberOfTableResizeEvents,
+                (unsigned long)ExpectedResizes,
+                (unsigned long long)
+                    Metrics.TotalNumberOfAttemptsWithSmallerTableSizes);
+        return 1;
+    }
+    return 0;
+}
+
+int
+main(
+    _In_ int Argc,
+    _In_reads_(Argc) char **Argv
+    )
+{
+    int Devices = 0;
+    int ExitCode;
+    HRESULT Result;
+    cudaError_t Status;
+    PH_ONLINE_JIT_CONTEXT *Online = NULL;
+    BOOLEAN Budget = (Argc == 2 && strcmp(Argv[1], "--budget") == 0);
+
+    if (!Budget && Argc != 1) {
+        return 1;
+    }
+    if (Budget && GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS) < 2) {
+        fprintf(stderr, "Budget test requires two host processors.\n");
+        return 77;
+    }
+
+    Status = cudaGetDeviceCount(&Devices);
+    if (Status == cudaErrorNoDevice || Status == cudaErrorInsufficientDriver ||
+        (Status == cudaSuccess && Devices == 0)) {
+        fprintf(stderr, "No CUDA device available.\n");
+        return 77;
+    }
+    if (Status != cudaSuccess) {
+        fprintf(stderr, "CUDA probe failed: %s\n", cudaGetErrorString(Status));
+        return 1;
+    }
+
+    Result = PhOnlineJitOpen(&Online);
+    if (Result != S_OK) {
+        fprintf(stderr, "Online open failed: 0x%08x\n", (unsigned)Result);
+        return 1;
+    }
+
+    if (Budget) {
+        ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, 0);
+        if (ExitCode == 0) {
+            ExitCode = CheckBudget(Online, 0x08000001u, 0x08000003u, 1);
+        }
+    } else {
+        ExitCode = CheckAssignmentFailures(Online);
+    }
+
     PhOnlineJitClose(Online);
     return ExitCode;
 }

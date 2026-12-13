@@ -173,7 +173,7 @@ Both CHM solvers support additional NVRTC modes.
 ### CSV timings and reuse
 
 `--csv-header` prints a header and one result row. `--csv` prints just the row.
-Existing columns retain their order. The last two columns are new.
+Existing columns retain their order. The last three columns are new.
 `table_variant` identifies the solver (`chm01-*`, `chm02-*`, or `pilot-mphf`).
 `mode` identifies the lookup implementation (`ptx`, `lto`, or `aot`).
 
@@ -184,14 +184,18 @@ Existing columns retain their order. The last two columns are new.
 | `emit_ms`, `compose_ms` | Generate the CUDA fragment and compose the benchmark translation unit. |
 | `compile_ms`, `link_ms`, `module_load_ms` | NVRTC compilation, optional nvJitLink and explicit `cuModuleLoadDataEx`. These and both source-generation times are zero for AOT. Its `fragment_bytes`, `combined_bytes` and `image_bytes` are also zero. |
 | `table_h2d_ms` | Upload the detached payload. Already included in `h2d_ms`, which also includes probe and membership keys. |
-| `kernel_avg_ms` | Mean CUDA event time for one pass over all probes, excluding warmups. CUDA can still initialize precompiled kernels on first use. |
-| `kernel_setup_ms` | Prepare the AOT launch plan or resolve functions from the NVRTC module and configure launch geometry and shared memory. |
+| `kernel_avg_ms` | Mean CUDA event time for one pass over all probes, excluding warmups. |
+| `kernel_setup_ms` | Prepare the AOT launch plan and call `cudaFuncGetAttributes` to include [lazy kernel loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html) before warmup. For NVRTC, resolve module functions and configure launch geometry and shared memory. |
 | `membership_setup_ms` | For `--probe-keys-file`, build the slot-ordered key array on CPU and upload it. Only the upload overlaps `h2d_ms`. Zero for guaranteed-member streams. |
+| `aot_cached_setup_ms` | Repeat AOT plan preparation and the attribute query in the same context with the kernel resident. Zero in NVRTC modes. |
 
 Compare to [cuco::static_map](../cpp-console-cuco-static-map-bench/) using
 identical build and probe files. External probes check exact membership
 even when all probes hit. The setup estimate below excludes allocations,
 probe transfers, optional CPU baselines and verification on both sides.
+For the first table, the estimate includes any lazy loading of the
+precompiled kernel. For a subsequent table using the same specialization
+in the same context, substitute `aot_cached_setup_ms` for `kernel_setup_ms`.
 
 ```text
 setup = build_ms + table_export_ms + emit_ms + compose_ms + compile_ms

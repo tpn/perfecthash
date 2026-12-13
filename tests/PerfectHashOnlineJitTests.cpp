@@ -1047,7 +1047,6 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   }
   ASSERT_EQ(status, 0);
 
-  ScopedEnvVar concurrency_cap("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "2");
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
   std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
@@ -1153,29 +1152,6 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
 #endif
     }
   }
-
-  // Both workers target device zero. With a one-attempt budget the second
-  // must let the first finish, whether it wins or forces a resize.
-  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 2), S_OK);
-  ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, 0, 2, 1), S_OK);
-  auto check_budget = [&](uint32_t first, uint32_t second, uint32_t resizes) {
-    const uint32_t keys[] = {0, 1};
-    const uint32_t seeds[] = {first, second, 0u};
-    ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds, 3), S_OK);
-    PH_ONLINE_JIT_TABLE *created = nullptr;
-    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMultiplyShiftRX,
-                                         keys, 2, gpu | fast, &created), S_OK);
-    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
-        table(created, &PhOnlineJitReleaseTable);
-    PH_ONLINE_JIT_TABLE_METRICS metrics{};
-    ASSERT_EQ(PhOnlineJitGetTableMetrics(created, &metrics), S_OK);
-    EXPECT_EQ(metrics.NumberOfAttempts, 1u);
-    EXPECT_EQ(metrics.NumberOfFailedAttempts, 0u);
-    EXPECT_EQ(metrics.NumberOfTableResizeEvents, resizes);
-    EXPECT_EQ(metrics.TotalNumberOfAttemptsWithSmallerTableSizes, resizes);
-  };
-  check_budget(0x80000001u, 0xc0000001u, 0);
-  check_budget(0x08000001u, 0x08000003u, 1);
 }
 #endif
 

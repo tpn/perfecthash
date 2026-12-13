@@ -94,7 +94,7 @@ GetChm02CompletionEvent(
         return &Context->SucceededEvent;
     }
     if (!StopSolving(Context) &&
-        FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) &&
+        FirstSolvedGraphWins(Context) &&
         Context->CuConcurrency == Context->MaximumConcurrency &&
         Context->ResizeTableThreshold > 0 &&
         Context->FailedAttempts == Context->ResizeTableThreshold) {

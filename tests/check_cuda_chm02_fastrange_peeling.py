@@ -507,6 +507,23 @@ def main() -> int:
             extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
         )
 
+        # With coverage enabled, resetting the CPU reference graph must
+        # not consume the only GPU attempt before the known seeds run.
+        row_budget, _ = run_chm02(
+            exe,
+            hologram_copy,
+            root / "out-coverage-budget",
+            "Mulshrolate3RX",
+            [
+                "--AttemptsBeforeTableResize=1",
+                "--MaxNumberOfTableResizes=1",
+                "--Seeds=0xF0192B55,0xD9C83970,0x0C1E0D10,0xD11A5847",
+                "--NoFileIo",
+            ],
+        )
+        if int(row_budget["NumberOfTableResizeEvents"]) != 0:
+            raise AssertionError("Known seeds should solve before resizing")
+
         # 5. Non-cooperative multi-block tail-launch AND host-wave-loop fallbacks
         #    across both GRAPH16 and GRAPH32.
         run_chm02(

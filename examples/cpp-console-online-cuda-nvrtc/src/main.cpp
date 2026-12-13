@@ -321,6 +321,7 @@ struct benchmark_result {
   double module_load_ms = 0.0;
   double kernel_setup_ms = 0.0;
   double membership_setup_ms = 0.0;
+  double aot_cached_setup_ms = 0.0;
   double alloc_ms = 0.0;
   double h2d_ms = 0.0;
   double table_h2d_ms = 0.0;
@@ -2743,7 +2744,7 @@ void print_csv_header()
        "slot_compute_avg_ms,slot_gather_avg_ms,kernel_avg_ms,kernel_min_ms,kernel_max_ms,d2h_ms,verify_ms,index_min,"
        "index_max,index_span,slot_compute_ns_per_key,slot_gather_ns_per_key,gpu_lookup_ns_per_key,gpu_lookup_gkeys_per_sec,"
        "warp_unique_requests_avg,warp_duplicate_ratio,block_unique_requests_avg,block_duplicate_ratio,"
-       "kernel_setup_ms,membership_setup_ms\n";
+       "kernel_setup_ms,membership_setup_ms,aot_cached_setup_ms\n";
 }
 
 void print_csv_row(benchmark_result const& result)
@@ -2828,7 +2829,8 @@ void print_csv_row(benchmark_result const& result)
             << result.block_unique_requests_avg << ','
             << result.block_duplicate_ratio << ','
             << result.kernel_setup_ms << ','
-            << result.membership_setup_ms << '\n';
+            << result.membership_setup_ms << ','
+            << result.aot_cached_setup_ms << '\n';
 }
 
 void print_human_summary(benchmark_result const& result)
@@ -2896,6 +2898,7 @@ void print_human_summary(benchmark_result const& result)
             << ", module_load=" << result.module_load_ms
             << ", kernel_setup=" << result.kernel_setup_ms
             << ", membership_setup=" << result.membership_setup_ms
+            << ", aot_cached_setup=" << result.aot_cached_setup_ms
             << ", alloc=" << result.alloc_ms
             << ", h2d=" << result.h2d_ms
             << ", table_h2d=" << result.table_h2d_ms
@@ -3838,12 +3841,19 @@ benchmark_result run_benchmark(options const& opts)
 
 #ifdef PH_ONLINE_CUDA_ENABLE_AOT
   perfecthash::cuda::PLAN plan{};
-  if (result.mode == compile_mode::aot) {
+  auto const prepare_aot = [&]() {
     throw_if_bad(PrepareAot(plan, descriptor, probe_keys.size(),
                             result.lookup == lookup_mode::smem, opts.stream_io, opts.threads),
                  "PrepareAot");
+    // Account for CUDA lazy loading before the first untimed warmup.
+    cudaFuncAttributes attributes{};
+    throw_if_bad(cudaFuncGetAttributes(&attributes, plan.Kernel),
+                 "cudaFuncGetAttributes(AOT)");
     result.blocks = plan.Blocks;
     result.dynamic_smem_bytes = plan.SharedBytes;
+  };
+  if (result.mode == compile_mode::aot) {
+    prepare_aot();
   } else
 #endif
   if (result.lookup == lookup_mode::direct) {
@@ -3901,6 +3911,14 @@ benchmark_result run_benchmark(options const& opts)
   }
 
   result.kernel_setup_ms = elapsed_ms(setup_start, steady_clock::now());
+#ifdef PH_ONLINE_CUDA_ENABLE_AOT
+  if (result.mode == compile_mode::aot) {
+    // Later tables can reuse the same kernel in this CUDA context.
+    auto const cached_start = steady_clock::now();
+    prepare_aot();
+    result.aot_cached_setup_ms = elapsed_ms(cached_start, steady_clock::now());
+  }
+#endif
 
   device_memory d_keys;
   device_memory d_ordered_build_keys;

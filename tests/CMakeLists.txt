@@ -249,7 +249,10 @@ if(PERFECTHASH_HAS_CUDA)
     # where gtest_discover_tests does not yet support TEST_FILTER.
     set(ph_cuda_solve_properties "${CMAKE_CURRENT_BINARY_DIR}/cuda_solve_properties.cmake")
     file(WRITE "${ph_cuda_solve_properties}"
-        "set_tests_properties(perfecthash_unit_tests.${ph_cuda_solve_test} PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)\n")
+        "list(FIND perfecthash_unit_tests_TESTS perfecthash_unit_tests.${ph_cuda_solve_test} index)\n"
+        "if(NOT index EQUAL -1)\n"
+        "    set_tests_properties(perfecthash_unit_tests.${ph_cuda_solve_test} PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)\n"
+        "endif()\n")
     set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${ph_cuda_solve_properties}")
 endif()
 
@@ -322,8 +325,13 @@ if(PERFECTHASH_HAS_CUDA)
         endif()
         add_test(NAME perfecthash.cuda.online_solve_failure
             COMMAND perfecthash_cuda_solve_failure_test)
-        set_tests_properties(perfecthash.cuda.online_solve_failure PROPERTIES
+        add_test(NAME perfecthash.cuda.online_solve_budget
+            COMMAND perfecthash_cuda_solve_failure_test --budget)
+        set_tests_properties(perfecthash.cuda.online_solve_failure
+            perfecthash.cuda.online_solve_budget PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
+        set_tests_properties(perfecthash.cuda.online_solve_budget PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=2")
     endif()
 
     add_executable(perfecthash_cuda_threshold2_bitset_tests
