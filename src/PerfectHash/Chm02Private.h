@@ -27,7 +27,7 @@ PREPARE_GRAPH_INFO PrepareGraphInfoChm02;
 PERFECT_HASH_MAIN_WORK_CALLBACK ProcessGraphCallbackChm02;
 
 //
-// Internal methods private to Chm02.c and Chm02Compat.c.
+// Internal methods shared by Chm02 and its graph workers.
 //
 
 HRESULT
@@ -57,6 +57,14 @@ HRESULT
 CopyGraphInfoToDevices(
     _In_ PPERFECT_HASH_CONTEXT Context,
     _In_ PGRAPH_INFO GraphInfo
+    );
+
+_Must_inspect_result_
+_Success_(return == S_OK)
+_Requires_exclusive_lock_held_(Graph->Lock)
+HRESULT
+ReserveChm02Attempt(
+    _Inout_ PGRAPH Graph
     );
 
 VOID
@@ -99,8 +107,7 @@ GetChm02CompletionEvent(
         return &Context->FailedEvent;
     }
 
-    if (!StopSolving(Context) &&
-        Context->CuConcurrency == Context->MaximumConcurrency) {
+    if (!StopSolving(Context)) {
         Total = Context->TotalNumberOfAttemptsWithSmallerTableSizes +
                 (ULONGLONG)Context->Attempts;
         if (Context->FixedAttempts && Total >= Context->FixedAttempts) {

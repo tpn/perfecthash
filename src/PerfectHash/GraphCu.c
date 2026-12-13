@@ -13,6 +13,7 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include "Chm02Private.h"
 
 //
 // Forward decls.
@@ -1151,15 +1152,15 @@ End:
 }
 
 //
-// In a GPU-only pool, reserve only admitted attempts. An exhausted worker
-// retires independently. The last worker decides whether the pass reached
-// a solve-wide cap or needs a resize, after all admitted attempts finish.
+// Reserve one attempt per independent Chm02 solver. An exhausted worker
+// retires without stopping its peers. The last worker checks whether the
+// pass reached a solve-wide cap or needs a resize.
 //
 
-static
+_Use_decl_annotations_
 HRESULT
-ReserveGpuAttempt(
-    _Inout_ PGRAPH Graph
+ReserveChm02Attempt(
+    PGRAPH Graph
     )
 {
     LONGLONG Attempts;
@@ -1257,11 +1258,8 @@ Return Value:
     HRESULT Result;
     CU_RESULT CuResult;
     PGRAPH DeviceGraph;
-    BOOLEAN SubmitFinished;
     BOOLEAN GpuOnly;
     BOOLEAN UseCpuGraph;
-    ULONGLONG AttemptIndex;
-    ULONGLONG GlobalAttempt;
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
@@ -1291,72 +1289,10 @@ Return Value:
 
     MAYBE_STOP_GRAPH_SOLVING(Graph);
 
-    GpuOnly = (Context->CuConcurrency == Context->MaximumConcurrency);
-    if (GpuOnly) {
-        Result = ReserveGpuAttempt(Graph);
-        if (Result != S_OK) {
-            return Result;
-        }
-        AttemptIndex = Graph->Attempt - 1;
-        goto ResetBuffers;
-    }
-
-    //
-    // Mixed pools share attempt and stop semantics with CPU solvers.
-    //
-
-    Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
-    AttemptIndex = (ULONGLONG)(Graph->Attempt - 1);
-    GlobalAttempt = (
-        Context->TotalNumberOfAttemptsWithSmallerTableSizes + AttemptIndex
-    );
-
-    //
-    // Check solve-wide fixed or maximum attempt caps first so that equal or
-    // exhausted global attempt budgets stop cleanly instead of triggering an
-    // unbounded resize loop.
-    //
-
-    SubmitFinished = FALSE;
-    if (Context->FixedAttempts > 0) {
-        if (GlobalAttempt >= Context->FixedAttempts) {
-            Context->State.FixedAttemptsReached = TRUE;
-            Result = PH_S_FIXED_ATTEMPTS_REACHED;
-            SubmitFinished = (BOOLEAN)(GlobalAttempt == Context->FixedAttempts);
-        }
-    } else if (Context->MaxAttempts > 0) {
-        if (GlobalAttempt >= Context->MaxAttempts) {
-            Context->State.MaxAttemptsReached = TRUE;
-            Result = PH_S_MAX_ATTEMPTS_REACHED;
-            SubmitFinished = (BOOLEAN)(GlobalAttempt == Context->MaxAttempts);
-        }
-    }
-
+    Result = ReserveChm02Attempt(Graph);
     if (Result != S_OK) {
-        CONTEXT_END_TIMERS(Solve);
-        SetStopSolving(Context);
-        if (SubmitFinished != FALSE) {
-            SubmitThreadpoolWork(Context->FinishedWork);
-        }
         return Result;
     }
-
-    if ((Context->FinishedCount == 0) &&
-        (Context->ResizeTableThreshold > 0) &&
-        (AttemptIndex >= Context->ResizeTableThreshold)) {
-
-        if (AttemptIndex == Context->ResizeTableThreshold) {
-            if (!SetEvent(Context->TryLargerTableSizeEvent)) {
-                SYS_ERROR(SetEvent);
-                Result = PH_E_SYSTEM_CALL_FAILED;
-                goto Error;
-            }
-        }
-        SetStopSolving(Context);
-        return PH_S_TABLE_RESIZE_IMMINENT;
-    }
-
-ResetBuffers:
 
     //
     // A retained winner's spare only needs buffers for an admitted attempt,
@@ -1446,6 +1382,7 @@ ResetBuffers:
     // benchmarking).)
     //
 
+    GpuOnly = (Context->CuConcurrency == Context->MaximumConcurrency);
     UseCpuGraph = (Graph->CpuGraph != NULL &&
                    !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context));
     Rng = Graph->Rng;
@@ -1455,7 +1392,7 @@ ResetBuffers:
         &Context->RngFlags,
         Context->RngSeed,
         Context->RngSubsequence + Graph->Attempt +
-            (GpuOnly && UseCpuGraph ? AttemptIndex : 0),
+            (GpuOnly && UseCpuGraph ? Graph->Attempt - 1 : 0),
         Context->RngOffset
     );
 

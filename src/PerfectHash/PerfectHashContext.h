@@ -223,6 +223,7 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
     FindBestGraph(Context) ||                                               \
     (Context)->FixedAttempts > 1 ||                                         \
     (Context)->MinAttempts > 1 ||                                           \
+    (Context)->MaxAttempts > 1 ||                                           \
     (Context)->TargetNumberOfSolutions > 1 ||                               \
     ((Context)->NumberOfCpuThreads != 0 && !FirstSolvedGraphWins(Context))  \
 )

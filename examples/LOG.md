@@ -53,3 +53,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-12 verified the fetched CUDA solver retains the native target across four AOT on/off configurations in the same directory.
 - 2026-12-12 checked compiler discovery with a required host compiler and arguments, and verified automatic native targeting with devices hidden, visible, hidden and visible again.
 - 2026-12-12 verified compiler fallback and the legacy USE_CUDA spelling with fetched sources. Simulated a Visual Studio toolset detection failure on Linux. Native Windows CUDA remains untested.
+- 2026-12-12 tested propagation and restoration of CUDA flags in the isolated CMake compiler check on CMake 3.28 and 4.3 with nvcc on Linux.
+- 2026-12-12 verified six combinations of solver and LLVM DLL staging with Ninja Multi-Config on Linux using fixture libraries. Native Windows GPU execution remains untested.

@@ -70,11 +70,8 @@ with tempfile.TemporaryDirectory() as tmp:
         if row["FindBestMemoryCoverageForKeysSubset"] != "N" or int(row["AttemptThatFoundBestGraph"]) < 1:
             raise AssertionError("Expected ordinary coverage and a recorded winning attempt after fallback")
         raise SystemExit(0)
-    # A mixed pool can count a CPU reset that observes the limit. GPU-only
-    # runs count each admitted attempt once, including its CPU oracle work.
     reported = int(row["Attempts"])
-    reached_limit = reported >= attempts if args.mixed else reported == attempts
-    if int(row["FixedAttempts"]) != attempts or not reached_limit:
+    if int(row["FixedAttempts"]) != attempts or reported != attempts:
         raise AssertionError(f"Expected to reach the {attempts}-attempt limit, got {reported}")
     winners = int(row["NewBestGraphCount"])
     if winners < 2:

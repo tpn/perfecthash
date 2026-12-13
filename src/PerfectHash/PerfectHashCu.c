@@ -640,12 +640,31 @@ DestroyCuRuntimeContext(
     Allocator->Vtbl->FreePointer(Allocator,
                                  &CuRuntimeContext->CuDeviceContexts);
 
+    RELEASE(CuRuntimeContext->PtxPath);
+    RELEASE(CuRuntimeContext->RuntimeLibPath);
+
     //
     // Release the runtime record while its component still owns the allocator.
     //
 
     Allocator->Vtbl->FreePointer(Allocator, (PVOID *)CuRuntimeContextPointer);
     RELEASE(Cu);
+}
+
+static
+BOOLEAN
+CuPathsMatch(
+    _In_ PRTL Rtl,
+    _In_opt_ PUNICODE_STRING Requested,
+    _In_opt_ PUNICODE_STRING Active
+    )
+{
+    if (!Requested || !Active) {
+        return (Requested == Active);
+    }
+
+    return (IsValidUnicodeString(Requested) &&
+            Rtl->RtlEqualUnicodeString(Requested, Active, FALSE));
 }
 
 //
@@ -688,8 +707,10 @@ CheckChm02WorkerLayout(
         Requested.CuRngSeed != Active->CuRngSeed ||
         Requested.CuRngSubsequence != Active->CuRngSubsequence ||
         Requested.CuRngOffset != Active->CuRngOffset ||
-        Requested.CuPtxPath || Active->CuPtxPath ||
-        Requested.CuCudaDevRuntimeLibPath || Active->CuCudaDevRuntimeLibPath) {
+        !CuPathsMatch(Context->Rtl, Requested.CuPtxPath, Active->CuPtxPath) ||
+        !CuPathsMatch(Context->Rtl,
+                      Requested.CuCudaDevRuntimeLibPath,
+                      Active->CuCudaDevRuntimeLibPath)) {
         return S_FALSE;
     }
 

@@ -382,6 +382,8 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PVALUE_ARRAY KernelRuntimeTarget;
     PUNICODE_STRING CuPtxPath;
     PUNICODE_STRING CuCudaDevRuntimeLibPath;
+    PPERFECT_HASH_PATH PtxPath;
+    PPERFECT_HASH_PATH RuntimeLibPath;
 
     //
     // CUDA devices.

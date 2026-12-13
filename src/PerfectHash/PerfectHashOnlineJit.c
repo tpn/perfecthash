@@ -2258,7 +2258,7 @@ PhOnlineJitSetCudaSolveOptions(
     )
 {
     //
-    // Chm02 indexes solving contexts with USHORTs. A zero threshold would
+    // The online API caps GPU workers at 65535. A zero threshold would
     // disable auto-resize and could leave an unsolvable graph retrying.
     //
 

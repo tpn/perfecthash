@@ -31,6 +31,8 @@ extern GRAPH_CU_VTBL GraphCuInterface;
 static HRESULT AssignmentError;
 static volatile LONG AssignmentCalls;
 static PGRAPH_RESET OriginalReset;
+static PGRAPH_RESET OriginalCpuReset;
+static BOOLEAN GpuFirst;
 static volatile LONG RetiredPass;
 static volatile LONG CancelledPeers;
 static volatile LONG SpareResets;
@@ -135,40 +137,16 @@ End:
 
 static
 HRESULT
-STDAPICALLTYPE
-ContendedReset(
-    _In_ PGRAPH Graph
+WaitForPeer(
+    _In_ PGRAPH Graph,
+    _In_opt_ volatile LONG *Counter,
+    _In_ LONG Expected
     )
 {
-    LONG Pass;
-    HRESULT Result;
-    ULONGLONG Start;
-    BOOLEAN Retired;
+    ULONGLONG Start = GetTickCount64();
 
-    //
-    // Hold the sole admitted attempt before it hashes any keys until the
-    // second worker has actually hit the budget at this graph size. When
-    // injecting an assignment failure, keep that second worker in its
-    // callback until the ordinary solver checkpoint reports cancellation.
-    //
-
-    Pass = (LONG)Graph->Context->NumberOfTableResizeEvents + 1;
-    Result = OriginalReset(Graph);
-    Retired = (Result == PH_S_TABLE_RESIZE_IMMINENT ||
-               Result == PH_S_FIXED_ATTEMPTS_REACHED ||
-               Result == PH_S_MAX_ATTEMPTS_REACHED);
-    if (Retired) {
-        InterlockedCompareExchange(&RetiredPass, Pass, Pass - 1);
-        if (Graph->Vtbl->Assign != FailAssignment) {
-            return Result;
-        }
-    } else if (Result != PH_S_CONTINUE_GRAPH_SOLVING) {
-        return Result;
-    }
-
-    Start = GetTickCount64();
-    while (Retired ? GraphShouldWeContinueTryingToSolve(Graph) :
-                     InterlockedCompareExchange(&RetiredPass, 0, 0) != Pass) {
+    while (Counter ? InterlockedCompareExchange(Counter, 0, 0) != Expected :
+                     GraphShouldWeContinueTryingToSolve(Graph)) {
         if (GetTickCount64() - Start >= 5000) {
             fprintf(stderr, "Timed out waiting for CUDA solver peer.\n");
             return PH_E_SOLVE_TIMEOUT_EXPIRED;
@@ -179,8 +157,63 @@ ContendedReset(
         usleep(1000);
 #endif
     }
-    if (Retired) {
-        InterlockedIncrement(&CancelledPeers);
+    return S_OK;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+ContendedReset(
+    _In_ PGRAPH Graph
+    )
+{
+    LONG Pass;
+    HRESULT Result;
+    HRESULT Wait;
+    BOOLEAN Mixed = (Graph->Context->NumberOfCpuThreads != 0);
+
+    //
+    // In the mixed case, let the winner reserve its spare before the other
+    // worker tries to claim a third attempt.
+    //
+
+    if (Mixed && IsCuGraph(Graph) != GpuFirst) {
+        Wait = WaitForPeer(Graph, &SpareResets, 1);
+        if (FAILED(Wait)) {
+            return Wait;
+        }
+    }
+
+    Pass = (LONG)Graph->Context->NumberOfTableResizeEvents + 1;
+    Result = (IsCuGraph(Graph) ? OriginalReset : OriginalCpuReset)(Graph);
+    if (Result == PH_S_TABLE_RESIZE_IMMINENT ||
+        Result == PH_S_FIXED_ATTEMPTS_REACHED ||
+        Result == PH_S_MAX_ATTEMPTS_REACHED) {
+        InterlockedCompareExchange(&RetiredPass, Pass, Pass - 1);
+        if (Graph->Vtbl->Assign == FailAssignment) {
+            Wait = WaitForPeer(Graph, NULL, 0);
+            if (FAILED(Wait)) {
+                return Wait;
+            }
+            InterlockedIncrement(&CancelledPeers);
+        }
+    } else if (Result == PH_S_CONTINUE_GRAPH_SOLVING) {
+        if (Mixed) {
+            if (Graph->Attempt == 1) {
+                return Result;
+            }
+            InterlockedIncrement(&SpareResets);
+        }
+
+        //
+        // Hold the last admitted attempt before hashing until the other
+        // worker observes the exhausted budget at this graph size.
+        //
+
+        Wait = WaitForPeer(Graph, &RetiredPass, Pass);
+        if (FAILED(Wait)) {
+            return Wait;
+        }
     }
     return Result;
 }
@@ -403,22 +436,6 @@ CheckAttemptCap(
     return 0;
 }
 
-//
-// Retire one worker before it reserves an attempt. The other worker must
-// keep the first winner intact and solve a second time on its own spare.
-//
-
-static
-HRESULT
-STDAPICALLTYPE
-RetireMixedPeer(
-    _In_ PGRAPH Graph
-    )
-{
-    UNREFERENCED_PARAMETER(Graph);
-    return S_OK;
-}
-
 static
 int
 CheckMixedMinimum(
@@ -427,23 +444,28 @@ CheckMixedMinimum(
     )
 {
     HRESULT Result;
-    PGRAPH_ENTER_SOLVING_LOOP *Peer;
-    PGRAPH_ENTER_SOLVING_LOOP Original;
     PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
 
-    Peer = (GpuWins ? &GraphInterface.EnterSolvingLoop :
-                      &GraphCuInterface.EnterSolvingLoop);
-    Original = *Peer;
-    *Peer = RetireMixedPeer;
+    RetiredPass = 0;
+    SpareResets = 0;
+    GpuFirst = GpuWins;
+    OriginalReset = GraphCuInterface.Reset;
+    OriginalCpuReset = GraphInterface.Reset;
+    GraphCuInterface.Reset = ContendedReset;
+    GraphInterface.Reset = ContendedReset;
     Result = CreateCappedTable(Online,
                                TableCreateParameterMinAttemptsId,
                                FALSE,
                                TRUE,
                                &Metrics);
-    *Peer = Original;
-    if (Result != S_OK || Metrics.NumberOfSolutionsFound != 2) {
-        fprintf(stderr, "Mixed %s winner: result=0x%08x solutions=%llu\n",
+    GraphInterface.Reset = OriginalCpuReset;
+    GraphCuInterface.Reset = OriginalReset;
+    if (Result != S_OK || RetiredPass != 1 || SpareResets != 1 ||
+        Metrics.NumberOfAttempts != 2 || Metrics.NumberOfSolutionsFound != 2) {
+        fprintf(stderr,
+                "Mixed %s winner: result=0x%08x attempts=%llu solutions=%llu\n",
                 GpuWins ? "GPU" : "CPU", (unsigned)Result,
+                (unsigned long long)Metrics.NumberOfAttempts,
                 (unsigned long long)Metrics.NumberOfSolutionsFound);
         return 1;
     }
@@ -615,6 +637,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     SkipCheck,
     ChangeHash,
     MinimumAttempts,
+    MaximumAttempts,
     SolutionTarget,
     InvalidDevice,
     InvalidLaunch,
@@ -653,6 +676,7 @@ CheckSolverReuse(
         { 2, 0, SolveNormally },
         { 0, 0, SolveNormally },
         { 2, 0, MinimumAttempts },
+        { 2, 0, MaximumAttempts },
         { 2, 0, SolutionTarget },
         { 1, 0, InvalidDevice },
         { 1, 0, InvalidLaunch },
@@ -747,6 +771,8 @@ CheckSolverReuse(
         Params[3].AsULongLong = Cases[Index].Budget;
         if (Action == MinimumAttempts) {
             Params[3].Id = TableCreateParameterMinAttemptsId;
+        } else if (Action == MaximumAttempts) {
+            Params[3].Id = TableCreateParameterMaxAttemptsId;
         } else if (Action == SolutionTarget) {
             Params[3].Id = TableCreateParameterTargetNumberOfSolutionsId;
         } else if (Action == InvalidDevice || Action == InvalidLaunch) {

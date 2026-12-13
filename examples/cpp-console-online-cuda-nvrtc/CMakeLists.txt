@@ -171,7 +171,16 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
                 unset(CMAKE_CUDA_COMPILER CACHE)
             endif()
             include(CheckLanguage)
+            # CheckLanguage starts a fresh cache. Test the effective flags
+            # and C++17 in its CUDA compiler check, then restore CUDAFLAGS.
+            set(_ph_saved_flags "$ENV{CUDAFLAGS}")
+            if(DEFINED CMAKE_CUDA_FLAGS)
+                set(ENV{CUDAFLAGS} "${CMAKE_CUDA_FLAGS} -std=c++17")
+            else()
+                set(ENV{CUDAFLAGS} "${_ph_saved_flags} -std=c++17")
+            endif()
             check_language(CUDA)
+            set(ENV{CUDAFLAGS} "${_ph_saved_flags}")
         elseif(NOT DEFINED CMAKE_CUDA_COMPILER)
             set(_ph_auto_nvcc ON)
             if(NOT "$ENV{CUDACXX}" STREQUAL "")
@@ -371,4 +380,29 @@ if(_ph_runtime_dirs AND (APPLE OR UNIX))
         TARGET cpp-console-online-cuda-nvrtc
         PROPERTY BUILD_RPATH "${_ph_build_rpath}"
     )
+endif()
+
+if(WIN32 AND PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+    # The solver loads by name. Stage it with the fetched runtime even
+    # when only the DLLs have changed since the executable was linked.
+    set(_ph_runtime_files)
+    foreach(_target IN ITEMS ${PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET}
+                             ${PH_ONLINE_CUDA_NVRTC_LLVM_TARGET}
+                             PerfectHash::PerfectHashCuda)
+        if(TARGET ${_target})
+            get_target_property(_type ${_target} TYPE)
+            if(_type STREQUAL "SHARED_LIBRARY" OR _type STREQUAL "MODULE_LIBRARY")
+                list(APPEND _ph_runtime_files "$<TARGET_FILE:${_target}>")
+            endif()
+        endif()
+    endforeach()
+    set(_ph_stage "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake/StagePerfectHashRuntime.cmake")
+    add_custom_target(cpp-console-online-cuda-nvrtc-runtime
+        COMMAND ${CMAKE_COMMAND} "-Dfiles=${_ph_runtime_files}"
+                "-Ddestination=$<TARGET_FILE_DIR:cpp-console-online-cuda-nvrtc>"
+                "-Dstate_dir=${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/perfecthash-runtime"
+                -P "${_ph_stage}"
+        DEPENDS "${_ph_runtime_files}"
+        VERBATIM)
+    add_dependencies(cpp-console-online-cuda-nvrtc cpp-console-online-cuda-nvrtc-runtime)
 endif()

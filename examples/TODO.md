@@ -83,3 +83,5 @@
 - [x] Verify that enabling and disabling AOT keeps the fetched solver on its selected architecture.
 - [x] Reconfigure AOT across changes in GPU visibility without changing explicit compiler targets.
 - [x] Check automatic CUDA compiler detection with a Visual Studio generator and the legacy solver option.
+- [x] Check the configured CUDA flags when probing the Visual Studio toolset.
+- [x] Stage the Windows GPU solver beside the fetched benchmark executable.

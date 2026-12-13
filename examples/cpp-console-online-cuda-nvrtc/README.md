@@ -60,6 +60,13 @@ cmake -S examples/cpp-console-online-cuda-nvrtc \
 cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 ```
 
+### Windows
+
+With Visual Studio, add `--config Release` to the build command. The fetched
+build stages its PerfectHash DLLs beside the executable, including
+`PerfectHashCuda.dll` when enabled. Keep the CUDA Toolkit runtime DLLs on
+`PATH`. With a local SDK, also add the SDK's runtime directory to `PATH`.
+
 ### Local Tree Fallback
 
 Use matching headers and libraries from the same checkout. GPU solving

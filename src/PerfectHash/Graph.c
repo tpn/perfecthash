@@ -14,6 +14,9 @@ Abstract:
 
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
+#ifdef PH_USE_CUDA
+#include "Chm02Private.h"
+#endif
 
 //
 // Forward decl.
@@ -5533,6 +5536,16 @@ Return Value:
         Graph->Attempt = ReservedAttempt;
         goto ResetBuffers;
     }
+
+#ifdef PH_USE_CUDA
+    if (Context->AlgorithmId == PerfectHashChm02AlgorithmId) {
+        Result = ReserveChm02Attempt(Graph);
+        if (Result != S_OK) {
+            return Result;
+        }
+        goto ResetBuffers;
+    }
+#endif
 
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
 

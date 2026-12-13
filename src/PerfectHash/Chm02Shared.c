@@ -350,8 +350,6 @@ Return Value:
 
         PtxString = (PCHAR)PtxFile->BaseAddress;
         PtxSizeInBytes = EndOfFile.QuadPart;
-
-        RELEASE(PtxPath);
     }
 
     CuCudaDevRuntimeLibPath = CuRuntimeContext->CuCudaDevRuntimeLibPath;
@@ -1026,8 +1024,20 @@ Return Value:
     }
 
     //
-    // We're done, finish up.
+    // Retain the path objects, which own copies of the supplied strings.
+    // The parameter array can change or go away before the next table.
     //
+
+    if (PtxPath) {
+        CuRuntimeContext->PtxPath = PtxPath;
+        CuRuntimeContext->CuPtxPath = &PtxPath->FullPath;
+        PtxPath = NULL;
+    }
+    if (RuntimeLibPath) {
+        CuRuntimeContext->RuntimeLibPath = RuntimeLibPath;
+        CuRuntimeContext->CuCudaDevRuntimeLibPath = &RuntimeLibPath->FullPath;
+        RuntimeLibPath = NULL;
+    }
 
     Result = S_OK;
     goto End;
