@@ -16,6 +16,7 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include "../PerfectHash/PerfectHashCliQos.h"
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -362,105 +363,6 @@ MaybeTriggerBulkCreateCrashTest(
         RaiseException(0xE0000001, 0, 0, NULL);
     }
 }
-#define PH_BULK_PROCESS_POWER_THROTTLING_INFO_CLASS 4
-#define PH_BULK_PROCESS_POWER_THROTTLING_CURRENT_VERSION 1u
-#define PH_BULK_PROCESS_POWER_THROTTLING_EXECUTION_SPEED 0x1u
-
-typedef struct _PH_BULK_POWER_THROTTLING_STATE {
-    ULONG Version;
-    ULONG ControlMask;
-    ULONG StateMask;
-} PH_BULK_POWER_THROTTLING_STATE, *PPH_BULK_POWER_THROTTLING_STATE;
-
-typedef BOOL (WINAPI *PPH_BULK_GET_PROCESS_INFORMATION)(
-    _In_ HANDLE Process,
-    _In_ INT ProcessInformationClass,
-    _Out_writes_bytes_(ProcessInformationSize) PVOID ProcessInformation,
-    _In_ DWORD ProcessInformationSize
-    );
-
-typedef BOOL (WINAPI *PPH_BULK_SET_PROCESS_INFORMATION)(
-    _In_ HANDLE Process,
-    _In_ INT ProcessInformationClass,
-    _In_reads_bytes_(ProcessInformationSize) PVOID ProcessInformation,
-    _In_ DWORD ProcessInformationSize
-    );
-
-static
-VOID
-EnableBulkCreateExecutionSpeedHighQos(
-    VOID
-    )
-{
-    WCHAR EnvBuffer[16] = { 0 };
-    DWORD EnvLength;
-    HMODULE KernelModule;
-    PPH_BULK_GET_PROCESS_INFORMATION GetProcessInformationFn = NULL;
-    PPH_BULK_SET_PROCESS_INFORMATION SetProcessInformationFn = NULL;
-    PH_BULK_POWER_THROTTLING_STATE ThrottlingState;
-
-    EnvLength = GetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS",
-                                        EnvBuffer,
-                                        ARRAYSIZE(EnvBuffer));
-    if (EnvLength > 0 &&
-        !(EnvLength == 1 && EnvBuffer[0] == L'0')) {
-        return;
-    }
-
-    KernelModule = GetModuleHandleW(L"kernel32.dll");
-    if (KernelModule == NULL) {
-        KernelModule = GetModuleHandleW(L"KernelBase.dll");
-    }
-    if (KernelModule == NULL) {
-        return;
-    }
-
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable: 4191)
-#endif
-    GetProcessInformationFn = (PPH_BULK_GET_PROCESS_INFORMATION)(
-        GetProcAddress(KernelModule, "GetProcessInformation")
-    );
-    SetProcessInformationFn = (PPH_BULK_SET_PROCESS_INFORMATION)(
-        GetProcAddress(KernelModule, "SetProcessInformation")
-    );
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
-
-    if (GetProcessInformationFn == NULL || SetProcessInformationFn == NULL) {
-        return;
-    }
-
-    ThrottlingState.Version = PH_BULK_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    ThrottlingState.ControlMask = 0u;
-    ThrottlingState.StateMask = 0u;
-
-    if (GetProcessInformationFn(GetCurrentProcess(),
-                                PH_BULK_PROCESS_POWER_THROTTLING_INFO_CLASS,
-                                &ThrottlingState,
-                                (DWORD)sizeof(ThrottlingState)) == FALSE) {
-        return;
-    }
-
-    if ((ThrottlingState.ControlMask &
-         PH_BULK_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0u &&
-        (ThrottlingState.StateMask &
-         PH_BULK_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0u) {
-        return;
-    }
-
-    ThrottlingState.Version = PH_BULK_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    ThrottlingState.ControlMask |=
-        PH_BULK_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
-    ThrottlingState.StateMask &=
-        ~PH_BULK_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
-    (VOID)SetProcessInformationFn(GetCurrentProcess(),
-                                  PH_BULK_PROCESS_POWER_THROTTLING_INFO_CLASS,
-                                  &ThrottlingState,
-                                  (DWORD)sizeof(ThrottlingState));
-}
 
 DECLSPEC_NORETURN
 VOID
@@ -480,7 +382,7 @@ mainCRTStartup(
     PICLASSFACTORY_CREATE_INSTANCE CreateInstance;
     INT NumberOfArguments = 0;
 
-    EnableBulkCreateExecutionSpeedHighQos();
+    PhEnableCliExecutionSpeedHighQos();
 
     CommandLineW = GetCommandLineW();
     ArgvW = CommandLineToArgvW(CommandLineW, &NumberOfArguments);

@@ -207,6 +207,7 @@ file(WRITE "${cpu_targets_hook}"
   "file(GENERATE OUTPUT \"${c_build_dir_cmake}/target_paths_$<CONFIG>.cmake\" CONTENT\n"
   "[=======[\n"
   "set(_PH_TARGET_EXE_Test_${table_name} [=====[$<TARGET_FILE:Test_${table_name}>]=====])\n"
+  "set(_PH_TARGET_EXE_BenchmarkIndex_${table_name} [=====[$<TARGET_FILE:BenchmarkIndex_${table_name}>]=====])\n"
   "set(_PH_TARGET_EXE_CppHeaderOnlyTest_${table_name} [=====[$<TARGET_FILE:CppHeaderOnlyTest_${table_name}>]=====])\n"
   "]=======])\n"
 )
@@ -224,7 +225,7 @@ if(NOT cfg_res EQUAL 0)
 endif()
 
 set(c_build_cmd "${CMAKE_COMMAND}" --build "${c_build_dir}"
-                --target "Test_${table_name}" "CppHeaderOnlyTest_${table_name}")
+                --target "Test_${table_name}" "BenchmarkIndex_${table_name}" "CppHeaderOnlyTest_${table_name}")
 if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
   list(APPEND c_build_cmd --config "${TEST_BUILD_CONFIG}")
 endif()
@@ -606,6 +607,9 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "if(NOT BASE_FLAGS STREQUAL \"\")\n"
 "    target_compile_options(cpp_parity_baseline PRIVATE \${BASE_FLAGS})\n"
 "endif()\n\n"
+"if(DEFINED PH_TEST_CONFIG AND NOT PH_TEST_CONFIG STREQUAL \"\")\n"
+"    set(CMAKE_TRY_COMPILE_CONFIGURATION \"\${PH_TEST_CONFIG}\")\n"
+"endif()\n\n"
 "if(PH_TARGET_ARCH STREQUAL \"arm64\" AND NOT APPLE AND NOT BASE_FLAGS STREQUAL \"\")\n"
 "    set(_neg_dir \"\${CMAKE_CURRENT_BINARY_DIR}/neg_base_probe\")\n"
 "    file(MAKE_DIRECTORY \"\${_neg_dir}/src\")\n"
@@ -620,7 +624,12 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "        \"add_library(neg_cxx OBJECT neg.cpp)\\n\"\n"
 "        \"target_compile_options(neg_cxx PRIVATE \${BASE_FLAGS})\\n\"\n"
 "    )\n"
+"    cmake_policy(PUSH)\n"
+"    if(POLICY CMP0137)\n"
+"        cmake_policy(SET CMP0137 NEW)\n"
+"    endif()\n"
 "    try_compile(BASE_EXPOSES_SVE2_NS \"\${_neg_dir}/bld\" \"\${_neg_dir}/src\" PhNegBaseProbe neg_cxx)\n"
+"    cmake_policy(POP)\n"
 "    if(BASE_EXPOSES_SVE2_NS)\n"
 "        message(FATAL_ERROR \"Baseline ARM64 C++ header build unexpectedly exposed isa_sve2_bitperm under BASE_FLAGS=\${BASE_FLAGS}\")\n"
 "    endif()\n"
@@ -656,9 +665,6 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "        \"add_library(probe_cxx OBJECT probe.cpp)\\n\"\n"
 "        \"target_compile_options(probe_cxx PRIVATE \${ACCEL_FLAGS})\\n\"\n"
 "    )\n"
-"    if(DEFINED PH_TEST_CONFIG AND NOT PH_TEST_CONFIG STREQUAL \"\")\n"
-"        set(CMAKE_TRY_COMPILE_CONFIGURATION \"\${PH_TEST_CONFIG}\")\n"
-"    endif()\n"
 "    cmake_policy(PUSH)\n"
 "    if(POLICY CMP0137)\n"
 "        cmake_policy(SET CMP0137 NEW)\n"
@@ -897,6 +903,30 @@ if(can_run_c_test)
     message(STATUS "stdout: ${run_out}")
     message(STATUS "stderr: ${run_err}")
     message(FATAL_ERROR "Generated C test failed (exit ${run_res})")
+  endif()
+  find_built_exe(c_bench_exe "${c_build_dir}" "BenchmarkIndex_${table_name}")
+  execute_process(
+    COMMAND ${emu_cmd} "${c_bench_exe}"
+    RESULT_VARIABLE bench_res
+    OUTPUT_VARIABLE bench_out
+    ERROR_VARIABLE bench_err
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+  )
+  if(NOT bench_res MATCHES "^-?[0-9]+$")
+    message(STATUS "stdout: ${bench_out}")
+    message(STATUS "stderr: ${bench_err}")
+    message(FATAL_ERROR "Generated C BenchmarkIndex crashed or failed to execute (${bench_res})")
+  endif()
+  if(TEST_TARGET_SYSTEM_NAME STREQUAL "Windows")
+    if(bench_res EQUAL -1 OR bench_res STREQUAL "4294967295")
+      message(FATAL_ERROR "Generated Windows BenchmarkIndex worker returned failure sentinel (${bench_res})")
+    endif()
+  else()
+    if(NOT bench_out MATCHES "^-?[0-9]+$" OR bench_out STREQUAL "-1")
+      message(STATUS "stdout: ${bench_out}")
+      message(STATUS "stderr: ${bench_err}")
+      message(FATAL_ERROR "Generated POSIX BenchmarkIndex reported invalid cycle count (${bench_out}, exit ${bench_res})")
+    endif()
   endif()
 endif()
 
