@@ -1047,23 +1047,35 @@ TEST(PerfectHashCliQosTests,
     return;
   }
 
-  WCHAR self_path[MAX_PATH] = {};
-  const DWORD path_len = GetModuleFileNameW(nullptr, self_path, MAX_PATH);
-  ASSERT_GT(path_len, 0u);
-  ASSERT_LT(path_len, static_cast<DWORD>(MAX_PATH));
+  std::vector<WCHAR> self_path_buf(MAX_PATH, L'\0');
+  DWORD path_len = 0u;
+  while (true) {
+    SetLastError(ERROR_SUCCESS);
+    path_len = GetModuleFileNameW(nullptr,
+                                  self_path_buf.data(),
+                                  static_cast<DWORD>(self_path_buf.size()));
+    ASSERT_GT(path_len, 0u) << "GetLastError=" << GetLastError();
+    if (path_len < self_path_buf.size()) {
+      break;
+    }
+    ASSERT_LT(self_path_buf.size(), 32768u)
+        << "Executable path exceeded Win32 extended path limit";
+    self_path_buf.assign(self_path_buf.size() * 2u, L'\0');
+  }
+  const std::wstring self_path(self_path_buf.data(), path_len);
 
   for (const wchar_t *submode :
        {L"default", L"keep_zero", L"keep_env", L"explicit_eco"}) {
     ASSERT_NE(FALSE,
               SetEnvironmentVariableW(L"PH_TEST_CLI_QOS_CHILD_MODE", submode));
     std::wstring cmd =
-        std::wstring(L"\"") + self_path +
+        L"\"" + self_path +
         L"\" --gtest_filter=PerfectHashCliQosTests."
         L"TransitionsDefaultToHighQosRespectsKeepEnvAndExplicitEcoQos";
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
-    const BOOL created = CreateProcessW(self_path,
+    const BOOL created = CreateProcessW(self_path.c_str(),
                                         cmd.data(),
                                         nullptr,
                                         nullptr,
