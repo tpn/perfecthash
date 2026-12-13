@@ -205,7 +205,7 @@ Existing columns retain their order. The last three columns are new.
 | `alloc_ms` | Device allocations for probes, outputs, the detached table, ordered membership keys and any mode-specific buffers. The estimate below excludes this combined timing. |
 | `table_h2d_ms` | Upload the detached payload. Already included in `h2d_ms`, which also includes probe and membership keys. |
 | `kernel_avg_ms` | Mean CUDA event time for one pass over all probes, excluding warmups. |
-| `kernel_setup_ms` | Prepare the AOT launch plan and call `cudaFuncGetAttributes` to include [lazy kernel loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html) before warmup. For NVRTC, resolve module functions and configure launch geometry and shared memory. |
+| `kernel_setup_ms` | Prepare the AOT launch plan and call `cudaFuncGetAttributes` to include [lazy kernel loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html) before warmup. For NVRTC, resolve module functions and configure launch geometry and shared memory. Excludes two-phase partition planning and phase-specific block counts. |
 | `membership_setup_ms` | For `--probe-keys-file`, build the slot-ordered key array on CPU and upload it. Only the upload overlaps `h2d_ms`. Zero for guaranteed-member streams. |
 | `aot_cached_setup_ms` | Repeat AOT plan preparation and the attribute query in the same context with the kernel resident. Zero in NVRTC modes. |
 

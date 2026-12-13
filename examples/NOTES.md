@@ -174,3 +174,10 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - Synthetic `Chm01` 64-bit keys (`--synthetic-keys <N>`) use a 4-round Feistel permutation within the exact minimal bit budget `ceil(log2(N + 1))` split across two non-adjacent bit-runs (`<< 4` and `<< 36`), exercising device 64-to-32 bit-run downsizing while avoiding exhaustive `C(32, k)` subset-mask searches at multi-million-key scale.
 - `--l2-persist auto` enables `CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW` only on detached global tables when `table_data_bytes <= min(persist_max, window_max, 0.75 * l2_bytes)`, preventing cache thrashing on unified-L2 devices when tables exceed safe set-aside capacity; `--l2-persist on` fails explicitly if persistence cannot be activated or if `cudaDeviceGetLimit(cudaLimitPersistingL2CacheSize)` reports zero effective set-aside, and restores the prior `cudaLimitPersistingL2CacheSize` value on teardown or stream attribute failure.
 - Validation status: Verified end-to-end across Linux x86_64 (GeForce RTX 5080, SM 12.0), Windows 11 x64 (GeForce RTX 5090, SM 12.0, MSVC + CUDA), Linux ARM64 (GB10, SM 12.1), and WSL2 ARM64 (SM 12.0 and SM 10.3).
+
+## Precompiled CUDA lookup in `cpp-console-online-cuda-nvrtc` (2026-12-12)
+
+- `--cuda-solve` selects Chm02 for table creation. `--compile-mode aot` selects the lookup implementation independently. CompactPilot retains its bucket and pilot solver.
+- `src/aot.cu` instantiates `PerfectHashOnlineJitCudaRuntime.cuh` with four items per thread. Direct lookup uses read-only table loads. Shared lookup stages the table with at most one persistent CTA per SM. Both check original-width keys for external probe streams.
+- AOT has no NVRTC or explicit module-load step. The driver charges lazy kernel loading to `kernel_setup_ms`. Use `aot_cached_setup_ms` only to estimate repeated preparation with the same kernel resident.
+- The [benchmark README](cpp-console-online-cuda-nvrtc/README.md) defines the setup and probe costs for comparisons with `cpp-console-cuco-static-map-bench`. Use identical external probe files and check the setup exclusions before interpreting a crossover.

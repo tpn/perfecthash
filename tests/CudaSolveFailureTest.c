@@ -32,6 +32,8 @@ static PGRAPH_RESET OriginalReset;
 static volatile LONG RetiredPass;
 static volatile LONG CancelledPeers;
 static volatile LONG SpareResets;
+static PGRAPH_LOAD_INFO OriginalLoadInfo;
+static BOOLEAN FailSpareLoad;
 
 static
 HRESULT
@@ -271,6 +273,39 @@ CheckBudget(
     return 0;
 }
 
+static
+VOID
+InitializeTableOptions(
+    _In_ ULONG Workers,
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_FLAGS Flags,
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Create,
+    _Inout_updates_(6) PPERFECT_HASH_TABLE_CREATE_PARAMETER Params
+    )
+{
+    static ULONG Seeds[] = { 0x80000001u, 0xc0000001u, 0 };
+
+    Flags->UseFastRange = TRUE;
+    Flags->UseBipartiteGraph = TRUE;
+    Flags->Quiet = TRUE;
+    Flags->HashAllKeysFirst = TRUE;
+
+    Create->SizeOfStruct = sizeof(*Create);
+    Create->Params = Params;
+    Create->NumberOfElements = 4;
+    Params[0].Id = TableCreateParameterCuConcurrencyId;
+    Params[0].AsULong = Workers;
+    Params[1].Id = TableCreateParameterRngId;
+    Params[1].AsRngId = PerfectHashRngPhilox43210Id;
+    Params[2].Id = TableCreateParameterSeedsId;
+    Params[2].AsValueArray.Values = Seeds;
+    Params[2].AsValueArray.NumberOfValues = ARRAYSIZE(Seeds);
+    Params[2].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+    Params[4].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
+    Params[5].Id = TableCreateParameterBestCoverageTypeId;
+    Params[5].AsBestCoverageType =
+        BestCoverageTypeHighestNumberOfEmptyCacheLinesId;
+}
+
 //
 // The simple online wrapper exposes the resize threshold. Use the underlying
 // online API to exercise solve-wide caps with CPU reference graphs enabled.
@@ -286,7 +321,6 @@ CreateCappedTable(
     )
 {
     ULONG Keys[] = { 0, 1 };
-    ULONG Seeds[] = { 0x80000001u, 0xc0000001u, 0 };
     ULONG Workers = (RetainBest ? 1 : 2);
     ULONG Index;
     ULONG Actual;
@@ -296,33 +330,14 @@ CreateCappedTable(
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
-    Flags.UseFastRange = TRUE;
-    Flags.UseBipartiteGraph = TRUE;
-    Flags.Quiet = TRUE;
-    Flags.HashAllKeysFirst = TRUE;
-
-    Create.SizeOfStruct = sizeof(Create);
-    Create.Params = Params;
-    Create.NumberOfElements = 4;
-    Params[0].Id = TableCreateParameterCuConcurrencyId;
-    Params[0].AsULong = Workers;
-    Params[1].Id = TableCreateParameterRngId;
-    Params[1].AsRngId = PerfectHashRngPhilox43210Id;
-    Params[2].Id = TableCreateParameterSeedsId;
-    Params[2].AsValueArray.Values = Seeds;
-    Params[2].AsValueArray.NumberOfValues = ARRAYSIZE(Seeds);
-    Params[2].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+    InitializeTableOptions(Workers, &Flags, &Create, Params);
     Params[3].Id = LimitId;
     Params[3].AsULong = (RetainBest ? 2 : 1);
 
     if (RetainBest) {
         Flags.FindBestGraph = TRUE;
         Flags.SkipGraphVerification = TRUE;
-        Params[4].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
         Params[4].AsULong = ARRAYSIZE(Keys);
-        Params[5].Id = TableCreateParameterBestCoverageTypeId;
-        Params[5].AsBestCoverageType =
-            BestCoverageTypeHighestNumberOfEmptyCacheLinesId;
         Create.NumberOfElements = ARRAYSIZE(Params);
     }
 
@@ -452,6 +467,156 @@ CheckRetainedWinner(
     return 0;
 }
 
+static
+HRESULT
+STDAPICALLTYPE
+LoadWithSpareFailure(
+    _In_ PGRAPH Graph
+    )
+{
+    PGRAPH Winner;
+
+    if (FailSpareLoad && Graph == Graph->CuSolveContext->HostSpareGraph) {
+        Winner = Graph->Context->BestGraph;
+        if (Graph->Attempt != 2 || Graph->Context->FinishedCount != 1 ||
+            !Winner || Winner != Graph->CuSolveContext->HostGraph ||
+            !Winner->CuDeviceAssigned) {
+            return E_UNEXPECTED;
+        }
+        return E_OUTOFMEMORY;
+    }
+    return OriginalLoadInfo(Graph);
+}
+
+//
+// Online table creation normally uses a fresh context. Exercise consecutive
+// creates on one raw context, changing the budget and crossing the minimum
+// key count for coverage in both directions.
+//
+
+static
+int
+CheckSolverReuse(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    )
+{
+    const struct {
+        ULONG Budget;
+        ULONG CoverageKeys;
+        BOOLEAN FailLoad;
+    } Cases[] = {
+        { 1, 0, FALSE }, { 2, 0, TRUE }, { 2, 0, FALSE }, { 1, 0, FALSE },
+        { 0, 0, FALSE }, { 2, 0, FALSE }, { 0, 0, FALSE },
+        { 1, 2, FALSE }, { 1, 3, FALSE }, { 1, 2, FALSE }, { 1, 3, FALSE },
+    };
+    ULONG Values[] = { 0, 1, 2 };
+    ULONG Count;
+    ULONG Index = 0;
+    ULONG Expected;
+    BOOLEAN Coverage;
+    PGRAPH Spare;
+    HRESULT Result;
+    PPERFECT_HASH_KEYS Keys = NULL;
+    PPERFECT_HASH_TABLE Table = NULL;
+    PPERFECT_HASH_CONTEXT Context = NULL;
+    PERFECT_HASH_KEYS_LOAD_FLAGS Load = { 0 };
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+
+    InitializeTableOptions(1, &Flags, &Create, Params);
+    Flags.NoFileIo = TRUE;
+    Params[4].AsULong = ARRAYSIZE(Values);
+    Create.NumberOfElements = 3;
+
+    OriginalLoadInfo = GraphCuInterface.LoadInfo;
+    GraphCuInterface.LoadInfo = LoadWithSpareFailure;
+    Result = Online->Online->Vtbl->CreateInstance(Online->Online,
+                                                  NULL,
+                                                  &IID_PERFECT_HASH_CONTEXT,
+                                                  PPV(&Context));
+    if (Result != S_OK) {
+        goto End;
+    }
+    Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+    if (Result != S_OK) {
+        goto End;
+    }
+    Result = PerfectHashContextInitializeRng(Context, &Flags, &Create);
+    if (Result != S_OK) {
+        goto End;
+    }
+    Result = PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE);
+    if (Result != S_OK) {
+        goto End;
+    }
+    for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
+        FailSpareLoad = Cases[Index].FailLoad;
+        Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
+        Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys : 2);
+        Params[3].Id = (Flags.FindBestGraph ?
+                        TableCreateParameterBestCoverageAttemptsId :
+                        TableCreateParameterFixedAttemptsId);
+        Params[3].AsULongLong = Cases[Index].Budget;
+        Create.NumberOfElements = (Flags.FindBestGraph ? 6 :
+                                   Cases[Index].Budget ? 4 : 3);
+        Result = Context->Vtbl->CreateInstance(Context,
+                                               NULL,
+                                               &IID_PERFECT_HASH_KEYS,
+                                               PPV(&Keys));
+        if (Result != S_OK) {
+            goto End;
+        }
+        Result = PerfectHashKeysLoadFromArray(Keys, &Load, sizeof(ULONG),
+                                              Count, Values);
+        if (Result != S_OK) {
+            goto End;
+        }
+        Result = Context->Vtbl->CreateInstance(Context,
+                                               NULL,
+                                               &IID_PERFECT_HASH_TABLE,
+                                               PPV(&Table));
+        if (Result != S_OK) {
+            goto End;
+        }
+        Result = Table->Vtbl->Create(Table, Context,
+                                     PerfectHashChm02AlgorithmId,
+                                     PerfectHashHashMultiplyShiftRXFunctionId,
+                                     PerfectHashAndMaskFunctionId,
+                                     Keys, &Flags, &Create);
+        RELEASE(Table);
+        RELEASE(Keys);
+        if (FailSpareLoad && Result == PH_I_OUT_OF_MEMORY) {
+            continue;
+        }
+        if (Result != S_OK) {
+            goto End;
+        }
+        Expected = (Cases[Index].Budget ? Cases[Index].Budget : 1);
+        Coverage = (Count == ARRAYSIZE(Values));
+        Spare = Context->CuSolveContexts->SolveContexts[0].HostSpareGraph;
+        if (FailSpareLoad || Context->Attempts != Expected ||
+            Context->FinishedCount != Expected ||
+            FindBestGraph(Context) != Coverage ||
+            (Spare && IsGraphInfoLoaded(Spare)) != (Expected > 1 || Coverage)) {
+            Result = E_UNEXPECTED;
+            goto End;
+        }
+    }
+
+End:
+    GraphCuInterface.LoadInfo = OriginalLoadInfo;
+    RELEASE(Table);
+    RELEASE(Keys);
+    RELEASE(Context);
+    if (Result != S_OK) {
+        fprintf(stderr, "Solver reuse case %u failed: 0x%08x\n",
+                (unsigned)Index, (unsigned)Result);
+        return 1;
+    }
+    return 0;
+}
+
 int
 main(
     _In_ int Argc,
@@ -510,6 +675,9 @@ main(
         ExitCode = CheckAssignmentFailures(Online);
         if (ExitCode == 0) {
             ExitCode = CheckRetainedWinner(Online);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckSolverReuse(Online);
         }
     }
 

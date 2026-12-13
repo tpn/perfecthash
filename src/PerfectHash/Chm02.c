@@ -99,7 +99,8 @@ Return Value:
 {
     PCU Cu;
     PRTL Rtl;
-    USHORT Index;
+    ULONG Index;
+    LONG DeviceIndex;
     PULONG Keys;
     PGRAPH *Graphs;
     PGRAPH Graph;
@@ -173,6 +174,12 @@ Return Value:
 #define NUMBER_OF_EVENTS            LAST_EVENT + 1
 
     HANDLE Events[NUMBER_OF_EVENTS];
+
+    //
+    // A pool of 32,768 workers with spares already has 65,536 graphs.
+    //
+
+    C_ASSERT(sizeof(Index) >= sizeof(Context->TotalNumberOfGraphs));
 
 #define EXPAND_AS_ZERO_STACK_VAR(   \
     Verb, VUpper, Name, Upper,      \
@@ -544,8 +551,10 @@ RetryWithLargerTableSize:
     //
 
     DeviceContexts = Context->CuRuntimeContext->CuDeviceContexts;
-    for (Index = 0; Index < DeviceContexts->NumberOfDeviceContexts; Index++) {
-        DeviceContext = &DeviceContexts->DeviceContexts[Index];
+    for (DeviceIndex = 0;
+         DeviceIndex < DeviceContexts->NumberOfDeviceContexts;
+         DeviceIndex++) {
+        DeviceContext = &DeviceContexts->DeviceContexts[DeviceIndex];
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         CU_CHECK(CuResult, Chm02_CtxPushCurrent);
         CuResult = Cu->StreamSynchronize(DeviceContext->Stream);

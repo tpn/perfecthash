@@ -71,9 +71,38 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
 else()
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
     set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
+    if(UNIX AND PH_ONLINE_JIT_PREFER_SHARED)
+        # A checkout can have a CUDA-enabled full build alongside a
+        # CPU-only online build. Let the finder select a complete SDK.
+        set(PH_ONLINE_JIT_LIBRARY_NAMES PerfectHash PerfectHashOnlineCore PerfectHashOnline)
+    endif()
     find_package(PerfectHashOnlineJit REQUIRED)
     set(_ph_includes "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}")
 endif()
+
+# CheckLanguage skips a preset compiler. Test that the selected pair can
+# compile a C++17 CUDA kernel before enable_language makes failure fatal.
+function(ph_check_nvcc result)
+    set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/CheckNvcc")
+    set(host)
+    if(CMAKE_CUDA_HOST_COMPILER)
+        set(host -ccbin "${CMAKE_CUDA_HOST_COMPILER}")
+    endif()
+    file(WRITE "${probe}.cu" [=[
+#ifndef __NVCC__
+#error Expected nvcc
+#endif
+__global__ void Probe() {}
+]=])
+    file(REMOVE "${probe}.o")
+    execute_process(
+        COMMAND "${CMAKE_CUDA_COMPILER}" ${host} -std=c++17 -c "${probe}.cu" -o "${probe}.o"
+        RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET
+    )
+    if(NOT status EQUAL 0 OR NOT EXISTS "${probe}.o")
+        set(${result} OFF PARENT_SCOPE)
+    endif()
+endfunction()
 
 # Cache the user's preference and resolve AUTO afresh when the SDK changes.
 set(PH_ONLINE_CUDA_ENABLE_AOT AUTO CACHE STRING "Precompile CUDA lookup kernels with nvcc.")
@@ -102,15 +131,24 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
             REGEX "PhOnlineJitGetCudaTableDescriptor")
     endif()
     if(_ph_descriptor)
+        # Retry CheckLanguage's cached miss, respecting explicit overrides.
+        get_property(_ph_help CACHE CMAKE_CUDA_COMPILER PROPERTY HELPSTRING)
+        if(CMAKE_CUDA_COMPILER STREQUAL "NOTFOUND" AND _ph_help STREQUAL "CUDA compiler")
+            unset(CMAKE_CUDA_COMPILER CACHE)
+        endif()
         if(NOT DEFINED CMAKE_CUDA_COMPILER)
+            set(_ph_host "${CMAKE_CUDA_HOST_COMPILER}")
             include(CheckLanguage)
             check_language(CUDA)
-            if(NOT CMAKE_CUDA_COMPILER)
-                # Retry automatic discovery after a toolkit upgrade.
-                unset(CMAKE_CUDA_COMPILER CACHE)
+            if(_ph_host)
+                set(CMAKE_CUDA_HOST_COMPILER "${_ph_host}" CACHE FILEPATH "CUDA host compiler" FORCE)
             endif()
         endif()
-        if(CMAKE_CUDA_COMPILER)
+        set(_ph_enable_cuda "${CMAKE_CUDA_COMPILER}")
+        if(_ph_enable_cuda AND _ph_aot_mode STREQUAL "AUTO")
+            ph_check_nvcc(_ph_enable_cuda)
+        endif()
+        if(_ph_enable_cuda)
             if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
                AND (NOT DEFINED PERFECTHASH_ENABLE_NATIVE_ARCH OR PERFECTHASH_ENABLE_NATIVE_ARCH)
                AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND "$ENV{CUDAARCHS}" STREQUAL ""

@@ -4755,6 +4755,15 @@ Return Value:
             ReleaseGraphLockExclusive(Graph);
             Graph = NewGraph;
 
+            //
+            // A fixed-attempt CUDA worker loads its spare in Reset() only
+            // after it has secured another attempt.
+            //
+
+            if (IsCuGraph(Graph) && !FindBestGraph(Graph->Context)) {
+                continue;
+            }
+
             if (!IsGraphInfoLoaded(Graph) ||
                 Graph->LastLoadedNumberOfVertices < PreviousNumberOfVertices) {
 

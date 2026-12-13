@@ -73,3 +73,8 @@
 - [x] Add persistent-wave CTA dynamic `__shared__` lookup mode (`--lookup-mode smem`) and two-phase CTA-partitioned shared-memory streaming modes (`twophase-smem`, `twophase-smem-coalesced`).
 - [x] Add guarded L2 access-policy-window persistence (`--l2-persist <off|auto|on>`, `--l2-flush-mb`) and `.cs` cache-streaming PTX loads/stores (`--stream-io`).
 - [x] Validate across Linux x86_64 (GeForce RTX 5080, SM 12.0), Windows 11 x64 (GeForce RTX 5090, SM 12.0), Linux ARM64 (GB10, SM 12.1), and WSL2 ARM64 (SM 12.0 and SM 10.3).
+
+## CUDA online solving and precompiled lookup (2026-12-12)
+- [x] Add independent `--cuda-solve` and `--compile-mode aot` controls to `cpp-console-online-cuda-nvrtc`.
+- [x] Compare all-hit and mixed external probes against `cpp-console-cuco-static-map-bench` on Linux x86-64 and ARM64 WSL.
+- [x] Verify the final SDK, compiler and architecture selection paths and retain the NVRTC-only build.

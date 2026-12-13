@@ -182,20 +182,38 @@ Return Value:
         }
 
         //
-        // A reused context must have the same workers and graph layout.
-        // A single graph cannot stand in for a primary and its spare.
+        // A reused context keeps its workers. A GPU-only pool can use
+        // existing pairs even if this solve needs only the primary.
         //
 
         NumberOfGpuGraphs = Context->CuConcurrency;
         if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
             NumberOfGpuGraphs *= 2;
         }
-        if (Context->NumberOfGpuGraphs != NumberOfGpuGraphs ||
-            Context->MaximumConcurrency != (Context->CuConcurrency +
-                                             Context->NumberOfCpuThreads)) {
+        if (Context->MaximumConcurrency != (Context->CuConcurrency +
+                                            Context->NumberOfCpuThreads)) {
             return E_INVALIDARG;
         }
-        return S_FALSE;
+        if (Context->NumberOfGpuGraphs == NumberOfGpuGraphs) {
+            return S_FALSE;
+        }
+        if (Context->NumberOfCpuThreads != 0) {
+            return E_INVALIDARG;
+        }
+        if (Context->NumberOfGpuGraphs > NumberOfGpuGraphs) {
+            return S_FALSE;
+        }
+
+        //
+        // The new budget requires a spare for the first time. Rebuild the
+        // private CUDA pool so each worker owns a pair on its own stream.
+        //
+
+        ReleaseChm02Graphs(Context);
+        DestroyCuRuntimeContext(&Context->CuRuntimeContext);
+        Allocator = Context->Allocator;
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&Context->CuSolveContexts));
+        RELEASE(Context->Cu);
     }
 
     PtxPath = NULL;
@@ -1506,8 +1524,7 @@ Routine Description:
         NumberOfSolveContexts = SolveContexts->NumberOfSolveContexts;
         for (Index = 0; Index < NumberOfSolveContexts; Index++) {
             SolveContext = &SolveContexts->SolveContexts[Index];
-            if (CHM02_NEEDS_SPARE_GRAPHS(Context) &&
-                Context->NumberOfGpuGraphs == (NumberOfSolveContexts * 2)) {
+            if (Context->NumberOfGpuGraphs == (NumberOfSolveContexts * 2)) {
                 PrimaryGraph = Context->GpuGraphs[Index * 2];
                 SpareGraph = Context->GpuGraphs[(Index * 2) + 1];
                 PrimaryGraph->Flags.IsSpare = FALSE;
@@ -1551,8 +1568,9 @@ ClearChm02GraphStackInfoPointers(
 
 Routine Description:
 
-    Clears stack-allocated GRAPH_INFO pointers from context-owned Chm02 graphs
-    before CreatePerfectHashTableImplChm02 returns.
+    Clears per-table pointers from context-owned Chm02 graphs before
+    CreatePerfectHashTableImplChm02 returns. The next table in a bulk
+    solve has its own keys object and filename.
 
 --*/
 {
@@ -1567,8 +1585,13 @@ Routine Description:
         Graph = Context->GpuGraphs[Index];
         if (Graph != NULL) {
             Graph->Info = NULL;
+            Graph->HostKeys = NULL;
+            Graph->KeysFileName = NULL;
+            RELEASE(Graph->Keys);
             if (Graph->CpuGraph != NULL) {
                 Graph->CpuGraph->Info = NULL;
+                Graph->CpuGraph->KeysFileName = NULL;
+                RELEASE(Graph->CpuGraph->Keys);
             }
         }
     }

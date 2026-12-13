@@ -695,7 +695,7 @@ Return Value:
     CuResult = Cu->CtxSetCurrent(DeviceContext->Context);
     CU_CHECK(CuResult, CtxSetCurrent);
 
-    if (!IsSpareGraph(Graph) && IsCudaDebugGraph(Graph)) {
+    if (Graph == SolveContext->HostGraph && IsCudaDebugGraph(Graph)) {
         CU_DEVICE ActiveDevice;
         ULONG Solver = (ULONG)(SolveContext -
                                 Context->CuSolveContexts->SolveContexts);
@@ -710,7 +710,7 @@ Return Value:
         Graph->CuHostGraph = Graph;
         Graph->CuDeviceGraph = DeviceGraph;
     } else {
-        if (!IsSpareGraph(Graph)) {
+        if (Graph == SolveContext->HostGraph) {
             DeviceGraph = SolveContext->DeviceGraph;
             Graph->CuHostGraph = Graph;
             Graph->CuDeviceGraph = DeviceGraph;
@@ -1132,12 +1132,13 @@ Error:
 End:
 
     if (SUCCEEDED(Result) &&
-        SolveContext->HostSpareGraph != NULL &&
-        !IsSpareGraph(Graph))
+        FindBestGraph(Context) &&
+        Graph == SolveContext->HostGraph)
     {
 
         //
-        // Call LoadInfo() against the spare graph, too.
+        // Best-coverage workers can switch graphs repeatedly. Fixed-attempt
+        // workers only need a spare after retaining their first winner.
         //
 
         ASSERT(SolveContext->HostSpareGraph != Graph);
@@ -1290,14 +1291,20 @@ Return Value:
 
     MAYBE_STOP_GRAPH_SOLVING(Graph);
 
-    ++Graph->ThreadAttempt;
-
     GpuOnly = (Context->CuConcurrency == Context->MaximumConcurrency);
     if (GpuOnly) {
         Result = ReserveGpuAttempt(Graph);
         if (Result != S_OK) {
             return Result;
         }
+        if (!IsGraphInfoLoaded(Graph)) {
+            ASSERT(Graph == SolveContext->HostSpareGraph);
+            Result = Graph->Vtbl->LoadInfo(Graph);
+            if (FAILED(Result)) {
+                return Result;
+            }
+        }
+        ++Graph->ThreadAttempt;
         AttemptIndex = Graph->Attempt - 1;
         goto ResetBuffers;
     }
@@ -1306,6 +1313,7 @@ Return Value:
     // Mixed pools share attempt and stop semantics with CPU solvers.
     //
 
+    ++Graph->ThreadAttempt;
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
     AttemptIndex = (ULONGLONG)(Graph->Attempt - 1);
     GlobalAttempt = (
