@@ -1,34 +1,51 @@
+#include <cerrno>
 #include <chrono>
 #include <cinttypes>
+#include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include <array>
+#include <exception>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #ifndef PH_WINDOWS
 #include <limits.h>
+#include <pthread.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#if defined(__APPLE__)
+#if defined(__linux__)
+#include <sched.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+#endif
+#elif defined(__APPLE__)
 #include <mach-o/dyld.h>
+#include <pthread/qos.h>
 #endif
 #endif
 
 #include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashCliQos.h>
 #include <PerfectHash/PerfectHashOnlineJit.h>
-#include "../src/PerfectHash/PerfectHashOnlineJitPrivate.h"
+#include <PerfectHash/PerfectHashOnlineJitPrivate.h>
+#include <PerfectHash/PerfectHashPcoreSelect.h>
+#include <PerfectHash/PilotMphf.h>
 
 #ifdef min
 #undef min
@@ -97,6 +114,10 @@ struct BenchmarkOptions {
       PerfectHashHashMultiplyShiftRFunctionId;
   std::string hash_function_name = "MultiplyShiftR";
   ULONG graph_impl = 3;
+  bool keep_os_qos = false;
+  bool pin_pcore = false;
+  bool pin_cpu_set = false;
+  uint32_t pin_cpu = 0;
 };
 
 struct BenchmarkResult {
@@ -141,6 +162,26 @@ bool ParseUnsigned(const char *value, uint64_t *out) {
   }
 
   *out = static_cast<uint64_t>(parsed);
+  return true;
+}
+
+bool ParseDecimalCpuId(const char *value, uint32_t *out) {
+  if (!value || !out || *value == '\0') {
+    return false;
+  }
+  for (const char *p = value; *p != '\0'; ++p) {
+    if (*p < '0' || *p > '9') {
+      return false;
+    }
+  }
+  errno = 0;
+  char *end = nullptr;
+  const unsigned long long parsed = std::strtoull(value, &end, 10);
+  if (errno != 0 || end == value || (end && *end != '\0') ||
+      parsed > 0x7fffffffULL) {
+    return false;
+  }
+  *out = static_cast<uint32_t>(parsed);
   return true;
 }
 
@@ -203,6 +244,51 @@ bool ParseHashFunction(std::string_view value,
   }
 
   return false;
+}
+
+bool ShouldKeepOsQos(bool keep_os_qos_flag);
+
+bool ValidatePinningArguments(bool pin_pcore,
+                              bool pin_cpu_set,
+                              bool keep_os_qos,
+                              std::string *error_out) {
+  if (pin_pcore && pin_cpu_set) {
+    if (error_out) {
+      *error_out = "--pin-pcore and --pin-cpu are mutually exclusive.";
+    }
+    return false;
+  }
+#if defined(__APPLE__)
+  if (pin_cpu_set) {
+    if (error_out) {
+      *error_out =
+          "Explicit --pin-cpu is not supported on macOS (use --pin-pcore).";
+    }
+    return false;
+  }
+  if (pin_pcore && ShouldKeepOsQos(keep_os_qos)) {
+    if (error_out) {
+      *error_out =
+          "--pin-pcore cannot be combined with --keep-os-qos or "
+          "PERFECT_HASH_KEEP_OS_QOS on macOS because P-core steering uses "
+          "thread QoS.";
+    }
+    return false;
+  }
+#elif !defined(PH_WINDOWS) && !defined(__linux__)
+  (void)keep_os_qos;
+  if (pin_pcore || pin_cpu_set) {
+    if (error_out) {
+      *error_out = pin_cpu_set
+                       ? "--pin-cpu is not supported on this platform."
+                       : "--pin-pcore is not supported on this platform.";
+    }
+    return false;
+  }
+#else
+  (void)keep_os_qos;
+#endif
+  return true;
 }
 
 bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
@@ -550,7 +636,38 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
       continue;
     }
 
+    if (std::strcmp(arg, "--keep-os-qos") == 0) {
+      options->keep_os_qos = true;
+      continue;
+    }
+
+    if (std::strcmp(arg, "--pin-pcore") == 0) {
+      options->pin_pcore = true;
+      continue;
+    }
+
+    if (StartsWith(arg, "--pin-cpu=")) {
+      uint32_t cpu_id = 0;
+      if (!ParseDecimalCpuId(arg + 10, &cpu_id)) {
+        return false;
+      }
+      options->pin_cpu = cpu_id;
+      options->pin_cpu_set = true;
+      continue;
+    }
+
     return false;
+  }
+
+  {
+    std::string pin_arg_err;
+    if (!ValidatePinningArguments(options->pin_pcore,
+                                  options->pin_cpu_set,
+                                  options->keep_os_qos,
+                                  &pin_arg_err)) {
+      std::cerr << pin_arg_err << "\n";
+      return false;
+    }
   }
 
   if (options->preset_hologramworld_msr && !options->bipartite &&
@@ -630,7 +747,15 @@ void PrintUsage(const char *exe) {
             << " [--prefetch-batch] [--index-batch]"
             << " [--index32x2] [--index32x4] [--index32x8] [--index32x16]"
             << " [--jit-vector-index32x2] [--jit-vector-index32x4]"
-            << " [--jit-vector-index32x8]\n";
+            << " [--jit-vector-index32x8]"
+            << " [--pin-pcore] [--pin-cpu=N] [--keep-os-qos]\n"
+            << "Note: --pin-pcore and --pin-cpu=N run lookups, JIT "
+               "compilation, std::unordered_map/std::map baselines, and "
+               "single-worker --compact-pilot solves on a dedicated worker "
+               "thread (hard CPU affinity on Linux/Windows; "
+               "QOS_CLASS_USER_INTERACTIVE P-core scheduling preference on "
+               "macOS for --pin-pcore) while leaving multi-worker table "
+               "solves unpinned.\n";
 }
 
 const char *JitMaxIsaToString(PERFECT_HASH_JIT_MAX_ISA_ID value) {
@@ -899,6 +1024,16 @@ std::vector<std::string> BuildChildArgs(const BenchmarkOptions &options,
     args.emplace_back("--no-jit");
   }
 
+  if (options.keep_os_qos) {
+    args.emplace_back("--keep-os-qos");
+  }
+  if (options.pin_pcore) {
+    args.emplace_back("--pin-pcore");
+  }
+  if (options.pin_cpu_set) {
+    AppendUnsignedArg(&args, "--pin-cpu", options.pin_cpu);
+  }
+
   return args;
 }
 
@@ -959,6 +1094,1738 @@ int RunChildProcess(const std::vector<std::string> &args,
 
   return 0;
 #endif
+}
+
+bool ShouldKeepOsQos(bool keep_os_qos_flag) {
+  if (keep_os_qos_flag) {
+    return true;
+  }
+#ifdef PH_WINDOWS
+  char env_buf[16] = {};
+  const DWORD env_len = GetEnvironmentVariableA(
+      "PERFECT_HASH_KEEP_OS_QOS", env_buf, static_cast<DWORD>(sizeof(env_buf)));
+  return env_len > 0 && !(env_len == 1 && env_buf[0] == '0');
+#else
+  const char *env_keep = std::getenv("PERFECT_HASH_KEEP_OS_QOS");
+  return env_keep && env_keep[0] != '\0' &&
+         !(env_keep[0] == '0' && env_keep[1] == '\0');
+#endif
+}
+
+void ConfigureBenchmarkExecutionQos(bool keep_os_qos) {
+  if (ShouldKeepOsQos(keep_os_qos)) {
+    return;
+  }
+
+#ifdef PH_WINDOWS
+  PhEnableCliExecutionSpeedHighQos();
+#endif
+}
+
+#if defined(__linux__)
+bool TryReadLinuxSysfsUint64(const std::string &path, uint64_t *val_out) {
+  if (!val_out) {
+    return false;
+  }
+  std::ifstream f(path);
+  if (!f) {
+    return false;
+  }
+  uint64_t val = 0;
+  if (!(f >> val)) {
+    return false;
+  }
+  *val_out = val;
+  return true;
+}
+
+std::string TrimAsciiWhitespace(std::string_view sv) {
+  size_t b = 0;
+  while (b < sv.size() &&
+         (sv[b] == ' ' || sv[b] == '\t' || sv[b] == '\r' || sv[b] == '\n')) {
+    ++b;
+  }
+  size_t e = sv.size();
+  while (e > b && (sv[e - 1] == ' ' || sv[e - 1] == '\t' || sv[e - 1] == '\r' ||
+                   sv[e - 1] == '\n')) {
+    --e;
+  }
+  return std::string(sv.substr(b, e - b));
+}
+
+bool TryReadLinuxSysfsString(const std::string &path, std::string *val_out) {
+  if (!val_out) {
+    return false;
+  }
+  std::ifstream f(path);
+  if (!f) {
+    return false;
+  }
+  std::string line;
+  if (!std::getline(f, line)) {
+    return false;
+  }
+  *val_out = TrimAsciiWhitespace(line);
+  return !val_out->empty();
+}
+
+bool TryParseLinuxCpuListFile(const std::string &path,
+                              std::unordered_set<int> *cpus_out) {
+  if (!cpus_out) {
+    return false;
+  }
+  std::string line;
+  if (!TryReadLinuxSysfsString(path, &line)) {
+    return false;
+  }
+  bool any_parsed = false;
+  size_t pos = 0;
+  while (pos < line.size()) {
+    size_t comma = line.find(',', pos);
+    std::string token = TrimAsciiWhitespace(
+        comma == std::string::npos
+            ? std::string_view(line).substr(pos)
+            : std::string_view(line).substr(pos, comma - pos));
+    if (!token.empty()) {
+      size_t dash = token.find('-');
+      uint64_t lo = 0;
+      uint64_t hi = 0;
+      if (dash == std::string::npos) {
+        if (!ParseUnsigned(token.c_str(), &lo) || lo > 1048576ULL) {
+          return false;
+        }
+        hi = lo;
+      } else {
+        std::string lo_s = token.substr(0, dash);
+        std::string hi_s = token.substr(dash + 1);
+        if (!ParseUnsigned(lo_s.c_str(), &lo) ||
+            !ParseUnsigned(hi_s.c_str(), &hi) || lo > hi || hi > 1048576ULL) {
+          return false;
+        }
+      }
+      for (uint64_t c = lo; c <= hi; ++c) {
+        cpus_out->insert(static_cast<int>(c));
+      }
+      any_parsed = true;
+    }
+    if (comma == std::string::npos) {
+      break;
+    }
+    pos = comma + 1;
+  }
+  return any_parsed;
+}
+
+bool ContainsWhitespaceToken(std::string_view text, std::string_view needle) {
+  size_t i = 0;
+  while (i < text.size()) {
+    while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
+      ++i;
+    }
+    size_t start = i;
+    while (i < text.size() && text[i] != ' ' && text[i] != '\t') {
+      ++i;
+    }
+    if (i > start && text.substr(start, i - start) == needle) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(
+    const std::vector<int> &allowed_cpus) {
+  if (allowed_cpus.size() <= 1) {
+    return true;
+  }
+  {
+    std::string dummy;
+    if (TryReadLinuxSysfsString("/sys/devices/cpu_atom/cpus", &dummy) ||
+        TryReadLinuxSysfsString("/sys/devices/cpu_lowpower/cpus", &dummy)) {
+      return false;
+    }
+  }
+
+  std::ifstream f("/proc/cpuinfo");
+  if (!f) {
+    return false;
+  }
+
+  std::unordered_set<int> allowed_set(allowed_cpus.begin(), allowed_cpus.end());
+  std::unordered_map<int, std::string> sig_by_cpu;
+
+  int cur_proc = -1;
+  std::string vendor_id;
+  std::string cpu_family;
+  std::string model;
+  std::string arm_impl;
+  std::string arm_arch;
+  std::string arm_variant;
+  std::string arm_part;
+  std::string riscv_isa;
+  std::string riscv_uarch;
+  bool saw_hybrid_flag = false;
+
+  auto flush_stanza = [&]() -> bool {
+    if (cur_proc >= 0 && allowed_set.count(cur_proc) != 0) {
+      if (saw_hybrid_flag) {
+        return false;
+      }
+      const bool has_x86_id = !vendor_id.empty() && !model.empty();
+      const bool has_arm_id = !arm_impl.empty() && !arm_part.empty();
+      const bool has_riscv_id = !riscv_isa.empty() || !riscv_uarch.empty();
+      if (!has_x86_id && !has_arm_id && !has_riscv_id) {
+        return false;
+      }
+      const std::string cache_base =
+          "/sys/devices/system/cpu/cpu" + std::to_string(cur_proc) + "/cache";
+      std::string l2_size;
+      std::string l3_size;
+      (void)TryReadLinuxSysfsString(cache_base + "/index2/size", &l2_size);
+      (void)TryReadLinuxSysfsString(cache_base + "/index3/size", &l3_size);
+
+      std::string sig = vendor_id + "|" + cpu_family + "|" + model + "|" +
+                        arm_impl + "|" + arm_arch + "|" + arm_variant + "|" +
+                        arm_part + "|" + riscv_isa + "|" + riscv_uarch + "|" +
+                        l2_size + "|" + l3_size;
+      sig_by_cpu[cur_proc] = std::move(sig);
+    }
+    cur_proc = -1;
+    vendor_id.clear();
+    cpu_family.clear();
+    model.clear();
+    arm_impl.clear();
+    arm_arch.clear();
+    arm_variant.clear();
+    arm_part.clear();
+    riscv_isa.clear();
+    riscv_uarch.clear();
+    saw_hybrid_flag = false;
+    return true;
+  };
+
+  std::string line;
+  while (std::getline(f, line)) {
+    std::string trimmed = TrimAsciiWhitespace(line);
+    if (trimmed.empty()) {
+      if (!flush_stanza()) {
+        return false;
+      }
+      continue;
+    }
+    size_t colon = line.find(':');
+    if (colon == std::string::npos) {
+      continue;
+    }
+    std::string key =
+        TrimAsciiWhitespace(std::string_view(line).substr(0, colon));
+    std::string val =
+        TrimAsciiWhitespace(std::string_view(line).substr(colon + 1));
+    if (key == "processor") {
+      if (cur_proc >= 0) {
+        if (!flush_stanza()) {
+          return false;
+        }
+      }
+      uint64_t p = 0;
+      if (ParseUnsigned(val.c_str(), &p) && p <= 1048576ULL) {
+        cur_proc = static_cast<int>(p);
+      } else {
+        cur_proc = -1;
+      }
+    } else if (key == "vendor_id") {
+      vendor_id = std::move(val);
+    } else if (key == "cpu family") {
+      cpu_family = std::move(val);
+    } else if (key == "model") {
+      model = std::move(val);
+    } else if (key == "CPU implementer") {
+      arm_impl = std::move(val);
+    } else if (key == "CPU architecture") {
+      arm_arch = std::move(val);
+    } else if (key == "CPU variant") {
+      arm_variant = std::move(val);
+    } else if (key == "CPU part") {
+      arm_part = std::move(val);
+    } else if (key == "isa") {
+      riscv_isa = std::move(val);
+    } else if (key == "uarch") {
+      riscv_uarch = std::move(val);
+    } else if (key == "flags" || key == "Features") {
+      if (ContainsWhitespaceToken(val, "hybrid")) {
+        saw_hybrid_flag = true;
+      }
+    }
+  }
+  if (!flush_stanza()) {
+    return false;
+  }
+
+  if (sig_by_cpu.size() != allowed_set.size()) {
+    return false;
+  }
+  const std::string &ref_sig = sig_by_cpu[allowed_cpus.front()];
+  for (int cpu : allowed_cpus) {
+    auto it = sig_by_cpu.find(cpu);
+    if (it == sig_by_cpu.end() || it->second != ref_sig) {
+      return false;
+    }
+  }
+  return true;
+}
+
+#if defined(__x86_64__) || defined(__i386__)
+bool QueryX86HybridCpuSupport(bool *can_query_native_model_id_out) {
+  if (can_query_native_model_id_out) {
+    *can_query_native_model_id_out = false;
+  }
+  const unsigned int max_leaf = __get_cpuid_max(0, nullptr);
+  if (max_leaf < 7u) {
+    return false;
+  }
+  unsigned int eax = 0;
+  unsigned int ebx = 0;
+  unsigned int ecx = 0;
+  unsigned int edx = 0;
+  if (!__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) {
+    return false;
+  }
+  const bool is_hybrid = (edx & (1u << 15)) != 0u;
+  if (is_hybrid && can_query_native_model_id_out) {
+    *can_query_native_model_id_out = (max_leaf >= 0x1au);
+  }
+  return is_hybrid;
+}
+#endif
+
+struct LinuxCpuMask {
+  cpu_set_t *ptr = nullptr;
+  size_t bytes = 0;
+  int num_cpus = 0;
+
+  LinuxCpuMask() = default;
+  ~LinuxCpuMask() { Reset(); }
+  LinuxCpuMask(const LinuxCpuMask &) = delete;
+  LinuxCpuMask &operator=(const LinuxCpuMask &) = delete;
+
+  bool Allocate(int cpus) {
+    Reset();
+    ptr = CPU_ALLOC(cpus);
+    if (!ptr) {
+      return false;
+    }
+    num_cpus = cpus;
+    bytes = CPU_ALLOC_SIZE(cpus);
+    CPU_ZERO_S(bytes, ptr);
+    return true;
+  }
+
+  bool CopyFrom(const LinuxCpuMask &other) {
+    if (!other.ptr || other.num_cpus <= 0) {
+      Reset();
+      return false;
+    }
+    if (!Allocate(other.num_cpus)) {
+      return false;
+    }
+    std::memcpy(ptr, other.ptr, bytes);
+    return true;
+  }
+
+  void Reset() {
+    if (ptr) {
+      CPU_FREE(ptr);
+      ptr = nullptr;
+      bytes = 0;
+      num_cpus = 0;
+    }
+  }
+};
+
+bool QueryLinuxThreadAffinity(LinuxCpuMask *mask_out) {
+  if (!mask_out) {
+    return false;
+  }
+  for (int cpus = 1024; cpus <= 1048576; cpus *= 2) {
+    if (!mask_out->Allocate(cpus)) {
+      return false;
+    }
+    if (sched_getaffinity(0, mask_out->bytes, mask_out->ptr) == 0) {
+      return true;
+    }
+    if (errno != EINVAL) {
+      mask_out->Reset();
+      return false;
+    }
+  }
+  mask_out->Reset();
+  return false;
+}
+#endif
+
+struct PinnedWorkerAffinitySnapshot {
+#if defined(__linux__)
+  LinuxCpuMask initial_mask;
+  LinuxCpuMask pinned_mask;
+  pthread_t worker_tid{};
+  bool valid = false;
+#endif
+};
+
+#ifdef PH_WINDOWS
+struct WinCpuSetEntry {
+  ULONG Size;
+  ULONG Type;
+  ULONG Id;
+  USHORT Group;
+  BYTE LogicalProcessorIndex;
+  BYTE CoreIndex;
+  BYTE LastLevelCacheIndex;
+  BYTE NumaNodeIndex;
+  BYTE EfficiencyClass;
+  BYTE AllFlags;
+  BYTE SchedulingClass;
+  BYTE Reserved[3];
+  ULONGLONG AllocationTag;
+};
+
+struct WinProcessorNumber {
+  WORD Group;
+  BYTE Number;
+  BYTE Reserved;
+};
+static_assert(sizeof(WinProcessorNumber) == 4, "PROCESSOR_NUMBER ABI mismatch");
+
+constexpr unsigned kWinAffinityBits =
+    static_cast<unsigned>(sizeof(KAFFINITY) * 8u);
+constexpr unsigned kWinDwordPtrBits =
+    static_cast<unsigned>(sizeof(DWORD_PTR) * 8u);
+
+bool QueryWindowsSystemCpuSetBuffer(std::vector<BYTE> *buffer_out,
+                                    ULONG *bytes_out,
+                                    bool *has_api_out,
+                                    std::string *error_out) {
+  if (buffer_out) {
+    buffer_out->clear();
+  }
+  if (bytes_out) {
+    *bytes_out = 0;
+  }
+  if (has_api_out) {
+    *has_api_out = false;
+  }
+  using GetSystemCpuSetInformationFn =
+      BOOL(WINAPI *)(PVOID, ULONG, PULONG, HANDLE, ULONG);
+
+  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
+  if (!kernel_mod) {
+    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
+  }
+  if (!kernel_mod) {
+    if (error_out) {
+      *error_out = "Unable to resolve kernel32.dll for CPU pinning.";
+    }
+    return false;
+  }
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
+  auto get_cpu_sets = reinterpret_cast<GetSystemCpuSetInformationFn>(
+      GetProcAddress(kernel_mod, "GetSystemCpuSetInformation"));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+  if (!get_cpu_sets) {
+    return true;
+  }
+  if (has_api_out) {
+    *has_api_out = true;
+  }
+
+  ULONG buf_bytes = 0;
+  (void)get_cpu_sets(nullptr, 0, &buf_bytes, GetCurrentProcess(), 0);
+  std::vector<BYTE> local_buf;
+  bool have_cpu_sets = false;
+  for (int attempt = 0; attempt < 4 && buf_bytes > 0; ++attempt) {
+    local_buf.resize(buf_bytes);
+    ULONG returned_bytes = 0;
+    if (get_cpu_sets(local_buf.data(),
+                     buf_bytes,
+                     &returned_bytes,
+                     GetCurrentProcess(),
+                     0)) {
+      buf_bytes = returned_bytes;
+      have_cpu_sets = true;
+      break;
+    }
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || returned_bytes == 0) {
+      break;
+    }
+    buf_bytes = returned_bytes;
+  }
+
+  if (!have_cpu_sets || buf_bytes == 0) {
+    if (error_out) {
+      *error_out = "GetSystemCpuSetInformation failed on Windows.";
+    }
+    return false;
+  }
+
+  local_buf.resize(buf_bytes);
+  if (buffer_out) {
+    *buffer_out = std::move(local_buf);
+  }
+  if (bytes_out) {
+    *bytes_out = buf_bytes;
+  }
+  return true;
+}
+#endif
+
+struct BenchmarkCallerCpuPolicy {
+#ifdef PH_WINDOWS
+  std::vector<ULONG> thread_set_ids;
+  std::vector<ULONG> process_set_ids;
+  std::vector<USHORT> process_groups;
+  std::vector<BYTE> cpu_set_buffer;
+  GROUP_AFFINITY caller_ga{};
+  DWORD_PTR proc_mask = 0;
+  DWORD_PTR sys_mask = 0;
+  WORD active_group_count = 1;
+  bool has_cpu_sets_api = false;
+  bool has_caller_ga = false;
+  bool caller_group_bound = false;
+  bool has_proc_mask = false;
+  bool query_failed = false;
+  std::string query_error;
+#endif
+};
+
+BenchmarkCallerCpuPolicy CaptureCallerCpuPolicy() {
+  BenchmarkCallerCpuPolicy policy;
+#ifdef PH_WINDOWS
+  using GetProcessDefaultCpuSetsFn =
+      BOOL(WINAPI *)(HANDLE, PULONG, ULONG, PULONG);
+  using GetThreadSelectedCpuSetsFn =
+      BOOL(WINAPI *)(HANDLE, PULONG, ULONG, PULONG);
+  using GetProcessGroupAffinityFn = BOOL(WINAPI *)(HANDLE, PUSHORT, PUSHORT);
+  using GetThreadGroupAffinityFn = BOOL(WINAPI *)(HANDLE, PGROUP_AFFINITY);
+  using GetActiveProcessorGroupCountFn = WORD(WINAPI *)();
+  using GetThreadIdealProcessorExFn =
+      BOOL(WINAPI *)(HANDLE, WinProcessorNumber *);
+  using SetThreadIdealProcessorExFn = BOOL(WINAPI *)(
+      HANDLE, const WinProcessorNumber *, WinProcessorNumber *);
+
+  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
+  if (!kernel_mod) {
+    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
+  }
+  if (!kernel_mod) {
+    policy.query_failed = true;
+    policy.query_error = "Unable to resolve kernel32.dll for CPU pinning.";
+    return policy;
+  }
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
+  auto get_default_sets = reinterpret_cast<GetProcessDefaultCpuSetsFn>(
+      GetProcAddress(kernel_mod, "GetProcessDefaultCpuSets"));
+  auto get_thread_sets = reinterpret_cast<GetThreadSelectedCpuSetsFn>(
+      GetProcAddress(kernel_mod, "GetThreadSelectedCpuSets"));
+  auto get_proc_groups = reinterpret_cast<GetProcessGroupAffinityFn>(
+      GetProcAddress(kernel_mod, "GetProcessGroupAffinity"));
+  auto get_thread_ga = reinterpret_cast<GetThreadGroupAffinityFn>(
+      GetProcAddress(kernel_mod, "GetThreadGroupAffinity"));
+  auto get_active_groups = reinterpret_cast<GetActiveProcessorGroupCountFn>(
+      GetProcAddress(kernel_mod, "GetActiveProcessorGroupCount"));
+  auto get_ideal_proc = reinterpret_cast<GetThreadIdealProcessorExFn>(
+      GetProcAddress(kernel_mod, "GetThreadIdealProcessorEx"));
+  auto set_ideal_proc = reinterpret_cast<SetThreadIdealProcessorExFn>(
+      GetProcAddress(kernel_mod, "SetThreadIdealProcessorEx"));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+  if (get_active_groups) {
+    const WORD groups = get_active_groups();
+    if (groups > 0) {
+      policy.active_group_count = groups;
+    }
+  }
+
+  if (get_thread_sets) {
+    ULONG required_ids = 0;
+    if (!get_thread_sets(GetCurrentThread(), nullptr, 0, &required_ids)) {
+      if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        policy.query_failed = true;
+        policy.query_error = "GetThreadSelectedCpuSets size query failed.";
+        return policy;
+      }
+    }
+    for (int attempt = 0; attempt < 4 && required_ids > 0; ++attempt) {
+      policy.thread_set_ids.resize(required_ids);
+      ULONG returned_ids = 0;
+      if (get_thread_sets(GetCurrentThread(),
+                          policy.thread_set_ids.data(),
+                          required_ids,
+                          &returned_ids)) {
+        policy.thread_set_ids.resize(returned_ids);
+        required_ids = 0;
+        break;
+      }
+      if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || returned_ids == 0) {
+        policy.query_failed = true;
+        policy.query_error = "GetThreadSelectedCpuSets query failed.";
+        return policy;
+      }
+      required_ids = returned_ids;
+    }
+    if (required_ids > 0) {
+      policy.query_failed = true;
+      policy.query_error = "GetThreadSelectedCpuSets retry limit exceeded.";
+      return policy;
+    }
+  }
+
+  if (get_default_sets) {
+    ULONG required_ids = 0;
+    if (!get_default_sets(GetCurrentProcess(), nullptr, 0, &required_ids)) {
+      if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        policy.query_failed = true;
+        policy.query_error = "GetProcessDefaultCpuSets size query failed.";
+        return policy;
+      }
+    }
+    for (int attempt = 0; attempt < 4 && required_ids > 0; ++attempt) {
+      policy.process_set_ids.resize(required_ids);
+      ULONG returned_ids = 0;
+      if (get_default_sets(GetCurrentProcess(),
+                           policy.process_set_ids.data(),
+                           required_ids,
+                           &returned_ids)) {
+        policy.process_set_ids.resize(returned_ids);
+        required_ids = 0;
+        break;
+      }
+      if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || returned_ids == 0) {
+        policy.query_failed = true;
+        policy.query_error = "GetProcessDefaultCpuSets query failed.";
+        return policy;
+      }
+      required_ids = returned_ids;
+    }
+    if (required_ids > 0) {
+      policy.query_failed = true;
+      policy.query_error = "GetProcessDefaultCpuSets retry limit exceeded.";
+      return policy;
+    }
+  }
+
+  if (get_proc_groups) {
+    USHORT group_count = 0;
+    if (!get_proc_groups(GetCurrentProcess(), &group_count, nullptr)) {
+      if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        policy.query_failed = true;
+        policy.query_error = "GetProcessGroupAffinity size query failed.";
+        return policy;
+      }
+    }
+    for (int attempt = 0; attempt < 4 && group_count > 0; ++attempt) {
+      policy.process_groups.resize(group_count);
+      USHORT cap = group_count;
+      if (get_proc_groups(
+              GetCurrentProcess(), &cap, policy.process_groups.data())) {
+        policy.process_groups.resize(cap);
+        group_count = 0;
+        break;
+      }
+      if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cap == 0) {
+        policy.query_failed = true;
+        policy.query_error = "GetProcessGroupAffinity query failed.";
+        return policy;
+      }
+      group_count = cap;
+    }
+    if (group_count > 0) {
+      policy.query_failed = true;
+      policy.query_error = "GetProcessGroupAffinity retry limit exceeded.";
+      return policy;
+    }
+  }
+
+  if (get_thread_ga) {
+    if (get_thread_ga(GetCurrentThread(), &policy.caller_ga) == 0 ||
+        policy.caller_ga.Mask == 0) {
+      policy.query_failed = true;
+      policy.query_error = "GetThreadGroupAffinity query failed.";
+      return policy;
+    }
+    policy.has_caller_ga = true;
+  }
+
+  if (GetProcessAffinityMask(
+          GetCurrentProcess(), &policy.proc_mask, &policy.sys_mask) != 0) {
+    policy.has_proc_mask = true;
+  } else if (policy.active_group_count <= 1 &&
+             policy.process_groups.size() <= 1) {
+    policy.query_failed = true;
+    policy.query_error = "GetProcessAffinityMask query failed.";
+    return policy;
+  }
+
+  ULONG cpu_set_bytes = 0;
+  if (!QueryWindowsSystemCpuSetBuffer(&policy.cpu_set_buffer,
+                                      &cpu_set_bytes,
+                                      &policy.has_cpu_sets_api,
+                                      &policy.query_error)) {
+    policy.query_failed = true;
+    return policy;
+  }
+
+  if (policy.has_cpu_sets_api && policy.has_caller_ga &&
+      policy.caller_ga.Mask != 0 && cpu_set_bytes > 0) {
+    std::unordered_map<USHORT, KAFFINITY> full_group_masks;
+    bool have_other_group_probe = false;
+    WinProcessorNumber probe_proc{};
+    const std::vector<ULONG> &effective_set_ids =
+        !policy.thread_set_ids.empty() ? policy.thread_set_ids
+                                       : policy.process_set_ids;
+
+    ULONG scan_off = 0;
+    while (scan_off + sizeof(WinCpuSetEntry) <= cpu_set_bytes) {
+      const auto *entry = reinterpret_cast<const WinCpuSetEntry *>(
+          policy.cpu_set_buffer.data() + scan_off);
+      if (entry->Size == 0 || scan_off + entry->Size > cpu_set_bytes) {
+        break;
+      }
+      if (entry->Type == 0 &&
+          entry->LogicalProcessorIndex < kWinAffinityBits) {
+        full_group_masks[entry->Group] |=
+            (static_cast<KAFFINITY>(1) << entry->LogicalProcessorIndex);
+        if (!have_other_group_probe &&
+            entry->Group != policy.caller_ga.Group) {
+          bool other_ok = true;
+          if ((entry->AllFlags & 0x2u) != 0u &&
+              (entry->AllFlags & 0x4u) == 0u) {
+            other_ok = false;
+          }
+          if (other_ok && !effective_set_ids.empty()) {
+            other_ok = std::find(effective_set_ids.begin(),
+                                 effective_set_ids.end(),
+                                 entry->Id) != effective_set_ids.end();
+          }
+          if (other_ok && !policy.process_groups.empty()) {
+            other_ok = std::find(policy.process_groups.begin(),
+                                 policy.process_groups.end(),
+                                 entry->Group) != policy.process_groups.end();
+          }
+          if (other_ok) {
+            probe_proc.Group = entry->Group;
+            probe_proc.Number = entry->LogicalProcessorIndex;
+            probe_proc.Reserved = 0;
+            have_other_group_probe = true;
+          }
+        }
+      }
+      scan_off += entry->Size;
+    }
+
+    const auto fg_it = full_group_masks.find(policy.caller_ga.Group);
+    const KAFFINITY full_caller_group_mask =
+        (fg_it != full_group_masks.end()) ? fg_it->second : 0;
+    if (full_caller_group_mask != 0 &&
+        (policy.caller_ga.Mask & full_caller_group_mask) !=
+            full_caller_group_mask) {
+      policy.caller_group_bound = true;
+    } else if (have_other_group_probe) {
+      // On multi-group Windows 11 systems, GetThreadGroupAffinity reports a
+      // full single-group mask both for unrestricted threads and for threads
+      // explicitly bound to one full group via SetThreadGroupAffinity. Probe
+      // KTHREAD.UserAffinity via SetThreadIdealProcessorEx across groups and
+      // restore the original ideal processor immediately if permitted.
+      WinProcessorNumber orig_ideal{};
+      if (!get_ideal_proc || !set_ideal_proc ||
+          !get_ideal_proc(GetCurrentThread(), &orig_ideal)) {
+        policy.caller_group_bound = true;
+      } else if (orig_ideal.Group == policy.caller_ga.Group) {
+        if (set_ideal_proc(GetCurrentThread(), &probe_proc, nullptr)) {
+          if (!set_ideal_proc(GetCurrentThread(), &orig_ideal, nullptr)) {
+            policy.query_failed = true;
+            policy.query_error =
+                "Failed to restore caller thread ideal processor on Windows.";
+            return policy;
+          }
+        } else {
+          policy.caller_group_bound = true;
+        }
+      }
+    }
+  }
+#endif
+  return policy;
+}
+
+#ifdef PH_WINDOWS
+using WinPermittedCpu = PH_WIN_PERMITTED_CPU;
+
+bool EnumeratePermittedWindowsCpus(const BenchmarkCallerCpuPolicy &policy,
+                                   std::vector<WinPermittedCpu> *out,
+                                   bool *has_cpu_sets_api_out,
+                                   std::string *error_out) {
+  if (out) {
+    out->clear();
+  }
+  if (has_cpu_sets_api_out) {
+    *has_cpu_sets_api_out = false;
+  }
+  if (policy.query_failed) {
+    if (error_out) {
+      *error_out = policy.query_error;
+    }
+    return false;
+  }
+
+  if (!policy.has_cpu_sets_api) {
+    return true;
+  }
+  if (has_cpu_sets_api_out) {
+    *has_cpu_sets_api_out = true;
+  }
+
+  const ULONG buf_bytes = static_cast<ULONG>(policy.cpu_set_buffer.size());
+  if (buf_bytes == 0) {
+    if (error_out) {
+      *error_out = "GetSystemCpuSetInformation failed on Windows.";
+    }
+    return false;
+  }
+
+  const bool single_group_proc_restricted =
+      policy.has_proc_mask && policy.proc_mask != 0 &&
+      policy.proc_mask != policy.sys_mask;
+  const std::vector<ULONG> &effective_set_ids =
+      !policy.thread_set_ids.empty() ? policy.thread_set_ids
+                                     : policy.process_set_ids;
+
+  uint32_t flat_idx = 0;
+  ULONG off = 0;
+  while (off + sizeof(WinCpuSetEntry) <= buf_bytes) {
+    const auto *entry = reinterpret_cast<const WinCpuSetEntry *>(
+        policy.cpu_set_buffer.data() + off);
+    if (entry->Size == 0 || off + entry->Size > buf_bytes) {
+      break;
+    }
+    if (entry->Type == 0) {
+      const uint32_t cur_flat = flat_idx++;
+      bool permitted = (entry->LogicalProcessorIndex < kWinAffinityBits);
+      if (permitted && (entry->AllFlags & 0x2u) != 0u &&
+          (entry->AllFlags & 0x4u) == 0u) {
+        permitted = false;
+      }
+      if (permitted && !effective_set_ids.empty()) {
+        permitted = std::find(effective_set_ids.begin(),
+                              effective_set_ids.end(),
+                              entry->Id) != effective_set_ids.end();
+      }
+      if (permitted && !policy.process_groups.empty()) {
+        permitted = std::find(policy.process_groups.begin(),
+                              policy.process_groups.end(),
+                              entry->Group) != policy.process_groups.end();
+      }
+      if (permitted && policy.caller_group_bound) {
+        if (entry->Group != policy.caller_ga.Group ||
+            (policy.caller_ga.Mask &
+             (static_cast<KAFFINITY>(1) << entry->LogicalProcessorIndex)) ==
+                0) {
+          permitted = false;
+        }
+      }
+      if (permitted && single_group_proc_restricted) {
+        const USHORT allowed_group = policy.has_caller_ga
+                                         ? policy.caller_ga.Group
+                                         : static_cast<USHORT>(0);
+        if (entry->Group != allowed_group ||
+            entry->LogicalProcessorIndex >= kWinDwordPtrBits ||
+            (policy.proc_mask &
+             (static_cast<DWORD_PTR>(1) << entry->LogicalProcessorIndex)) ==
+                0) {
+          permitted = false;
+        }
+      }
+      if (permitted && out) {
+        out->push_back({cur_flat,
+                        entry->Group,
+                        entry->LogicalProcessorIndex,
+                        entry->EfficiencyClass,
+                        entry->SchedulingClass});
+      }
+    }
+    off += entry->Size;
+  }
+  return true;
+}
+#endif
+
+bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
+                            bool pin_pcore,
+                            bool pin_cpu_set,
+                            uint32_t pin_cpu,
+                            bool keep_os_qos,
+                            PinnedWorkerAffinitySnapshot *snapshot_out,
+                            std::string *error_out) {
+  if (!pin_pcore && !pin_cpu_set) {
+    return true;
+  }
+  if (!ValidatePinningArguments(pin_pcore, pin_cpu_set, keep_os_qos, error_out)) {
+    return false;
+  }
+
+#ifdef PH_WINDOWS
+  (void)keep_os_qos;
+  (void)snapshot_out;
+  using SetThreadGroupAffinityFn =
+      BOOL(WINAPI *)(HANDLE, const GROUP_AFFINITY *, PGROUP_AFFINITY);
+
+  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
+  if (!kernel_mod) {
+    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
+  }
+  if (!kernel_mod) {
+    if (error_out) {
+      *error_out = "Unable to resolve kernel32.dll for CPU pinning.";
+    }
+    return false;
+  }
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
+  auto set_thread_ga = reinterpret_cast<SetThreadGroupAffinityFn>(
+      GetProcAddress(kernel_mod, "SetThreadGroupAffinity"));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+  std::vector<WinPermittedCpu> candidates;
+  bool has_cpu_sets_api = false;
+  if (!EnumeratePermittedWindowsCpus(
+          policy, &candidates, &has_cpu_sets_api, error_out)) {
+    return false;
+  }
+
+  if (has_cpu_sets_api) {
+    if (!set_thread_ga) {
+      if (error_out) {
+        *error_out = "SetThreadGroupAffinity unavailable on Windows.";
+      }
+      return false;
+    }
+
+    const WinPermittedCpu *chosen = nullptr;
+    if (pin_cpu_set) {
+      for (const auto &c : candidates) {
+        if (c.FlatIndex == pin_cpu) {
+          chosen = &c;
+          break;
+        }
+      }
+      if (!chosen) {
+        if (error_out) {
+          *error_out =
+              "Requested --pin-cpu=" + std::to_string(pin_cpu) +
+              " is out of range or excluded by process/thread affinity.";
+        }
+        return false;
+      }
+    } else if (!candidates.empty()) {
+      chosen = PhSelectBestWindowsPcore(candidates.data(), candidates.size());
+    }
+
+    if (!chosen) {
+      if (error_out) {
+        *error_out =
+            "Unable to select a permitted performance core on Windows.";
+      }
+      return false;
+    }
+
+    GROUP_AFFINITY target_ga{};
+    target_ga.Group = chosen->Group;
+    target_ga.Mask = static_cast<KAFFINITY>(1) << chosen->LpIndex;
+    if (!set_thread_ga(GetCurrentThread(), &target_ga, nullptr)) {
+      if (error_out) {
+        *error_out = "SetThreadGroupAffinity failed.";
+      }
+      return false;
+    }
+    return true;
+  }
+
+  const bool single_group_unrestricted_cpu_sets =
+      policy.active_group_count == 1 && policy.thread_set_ids.empty() &&
+      policy.process_set_ids.empty() &&
+      (policy.process_groups.empty() ||
+       (policy.process_groups.size() == 1 && policy.process_groups[0] == 0)) &&
+      (!policy.has_caller_ga || policy.caller_ga.Group == 0);
+  if (pin_cpu_set && single_group_unrestricted_cpu_sets) {
+    const bool in_mask_range =
+        pin_cpu < kWinDwordPtrBits && pin_cpu < kWinAffinityBits;
+    const DWORD_PTR target_mask =
+        in_mask_range ? (static_cast<DWORD_PTR>(1) << pin_cpu) : 0;
+    const bool caller_allows =
+        !policy.has_caller_ga || policy.caller_ga.Mask == 0 ||
+        (policy.caller_ga.Mask & static_cast<KAFFINITY>(target_mask)) != 0;
+    const bool proc_allows =
+        !policy.has_proc_mask || policy.proc_mask == 0 ||
+        (policy.proc_mask & target_mask) != 0;
+    if (!in_mask_range || !caller_allows || !proc_allows ||
+        !SetThreadAffinityMask(GetCurrentThread(), target_mask)) {
+      if (error_out) {
+        *error_out = "SetThreadAffinityMask failed for --pin-cpu=" +
+                     std::to_string(pin_cpu) + ".";
+      }
+      return false;
+    }
+    return true;
+  }
+
+  if (error_out) {
+    *error_out =
+        "Unable to select or pin a permitted performance core on Windows.";
+  }
+  return false;
+
+#elif defined(__linux__)
+  (void)policy;
+  (void)keep_os_qos;
+  LinuxCpuMask allowed_mask;
+  if (!QueryLinuxThreadAffinity(&allowed_mask)) {
+    if (error_out) {
+      *error_out = "sched_getaffinity failed.";
+    }
+    return false;
+  }
+
+  int chosen_cpu = -1;
+  if (pin_cpu_set) {
+    if (pin_cpu >= static_cast<uint32_t>(allowed_mask.num_cpus) ||
+        !CPU_ISSET_S(static_cast<int>(pin_cpu),
+                     allowed_mask.bytes,
+                     allowed_mask.ptr)) {
+      if (error_out) {
+        *error_out = "Requested --pin-cpu=" + std::to_string(pin_cpu) +
+                     " is out of range or excluded by current cpuset.";
+      }
+      return false;
+    }
+    chosen_cpu = static_cast<int>(pin_cpu);
+  } else {
+    std::vector<int> allowed_cpus;
+    for (int cpu = 0; cpu < allowed_mask.num_cpus; ++cpu) {
+      if (CPU_ISSET_S(cpu, allowed_mask.bytes, allowed_mask.ptr)) {
+        allowed_cpus.push_back(cpu);
+      }
+    }
+    if (allowed_cpus.empty()) {
+      if (error_out) {
+        *error_out = "No permitted logical CPU found for pinning.";
+      }
+      return false;
+    }
+    if (allowed_cpus.size() == 1) {
+      chosen_cpu = allowed_cpus.front();
+    } else {
+      std::unordered_set<int> core_cpus;
+      std::unordered_set<int> atom_cpus;
+      std::unordered_set<int> lowpower_cpus;
+      const bool have_core_list =
+          TryParseLinuxCpuListFile("/sys/devices/cpu_core/cpus", &core_cpus);
+      const bool have_atom_list =
+          TryParseLinuxCpuListFile("/sys/devices/cpu_atom/cpus", &atom_cpus);
+      const bool have_lowpower_list = TryParseLinuxCpuListFile(
+          "/sys/devices/cpu_lowpower/cpus", &lowpower_cpus);
+      const bool have_pmu_core_types =
+          have_core_list || have_atom_list || have_lowpower_list;
+
+      std::unordered_map<int, int> cpuid_tiers;
+      bool have_cpuid_types = false;
+      bool known_x86_hybrid = false;
+#if defined(__x86_64__) || defined(__i386__)
+      bool can_query_cpuid_0x1a = false;
+      known_x86_hybrid = QueryX86HybridCpuSupport(&can_query_cpuid_0x1a);
+      if (!have_pmu_core_types && known_x86_hybrid && can_query_cpuid_0x1a) {
+        LinuxCpuMask probe_mask;
+        if (probe_mask.Allocate(allowed_mask.num_cpus)) {
+          bool all_probed = true;
+          for (int cpu : allowed_cpus) {
+            CPU_ZERO_S(probe_mask.bytes, probe_mask.ptr);
+            CPU_SET_S(cpu, probe_mask.bytes, probe_mask.ptr);
+            if (sched_setaffinity(0, probe_mask.bytes, probe_mask.ptr) != 0) {
+              all_probed = false;
+              break;
+            }
+            unsigned int eax = 0;
+            unsigned int ebx = 0;
+            unsigned int ecx = 0;
+            unsigned int edx = 0;
+            __cpuid_count(0x1a, 0, eax, ebx, ecx, edx);
+            const unsigned int native_type = (eax >> 24) & 0xffu;
+            if (native_type == 0u) {
+              all_probed = false;
+              break;
+            }
+            cpuid_tiers[cpu] =
+                (native_type == 0x40u) ? 3 : (native_type == 0x20u ? 1 : 2);
+          }
+          if (sched_setaffinity(0, allowed_mask.bytes, allowed_mask.ptr) != 0) {
+            all_probed = false;
+          }
+          have_cpuid_types = all_probed && !cpuid_tiers.empty();
+        }
+      }
+#endif
+
+      std::vector<PH_LINUX_PCORE_CANDIDATE> candidates;
+      candidates.reserve(allowed_cpus.size());
+
+      bool all_have_cap = true;
+      bool all_have_freq = true;
+      bool all_have_cppc = true;
+      uint64_t min_cap = UINT64_MAX;
+      uint64_t max_cap = 0;
+      uint64_t min_freq = UINT64_MAX;
+      uint64_t max_freq = 0;
+      uint64_t min_cppc = UINT64_MAX;
+      uint64_t max_cppc = 0;
+
+      for (int cpu : allowed_cpus) {
+        int type_tier = 0;
+        if (have_pmu_core_types) {
+          if (core_cpus.count(cpu) != 0) {
+            type_tier = 3;
+          } else if (atom_cpus.count(cpu) != 0) {
+            type_tier = 1;
+          } else if (lowpower_cpus.count(cpu) != 0) {
+            type_tier = 0;
+          } else {
+            type_tier = 2;
+          }
+        } else if (have_cpuid_types) {
+          type_tier = cpuid_tiers[cpu];
+        }
+
+        const std::string base =
+            "/sys/devices/system/cpu/cpu" + std::to_string(cpu);
+        uint64_t cap = 0;
+        uint64_t freq = 0;
+        uint64_t cppc = 0;
+        if (TryReadLinuxSysfsUint64(base + "/cpu_capacity", &cap)) {
+          min_cap = std::min(min_cap, cap);
+          max_cap = std::max(max_cap, cap);
+        } else {
+          all_have_cap = false;
+        }
+        if (TryReadLinuxSysfsUint64(
+                base + "/cpufreq/cpuinfo_max_freq", &freq)) {
+          min_freq = std::min(min_freq, freq);
+          max_freq = std::max(max_freq, freq);
+        } else {
+          all_have_freq = false;
+        }
+        if (TryReadLinuxSysfsUint64(
+                base + "/acpi_cppc/highest_perf", &cppc)) {
+          min_cppc = std::min(min_cppc, cppc);
+          max_cppc = std::max(max_cppc, cppc);
+        } else {
+          all_have_cppc = false;
+        }
+        candidates.push_back({cpu, type_tier, cap, freq, cppc});
+      }
+
+      const bool has_distinct_capacity = all_have_cap && (min_cap != max_cap);
+      const bool has_distinct_freq = all_have_freq && (min_freq != max_freq);
+      const bool has_distinct_cppc = all_have_cppc && (min_cppc != max_cppc);
+      const bool has_distinguishing_topology =
+          have_pmu_core_types || have_cpuid_types || has_distinct_capacity ||
+          has_distinct_freq || has_distinct_cppc;
+      if (!has_distinguishing_topology &&
+          (known_x86_hybrid ||
+           !IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(allowed_cpus))) {
+        if (error_out) {
+          *error_out =
+              "Unable to determine performance core on Linux without "
+              "core-type or frequency/capacity topology (use --pin-cpu=N).";
+        }
+        return false;
+      }
+
+      const PH_LINUX_PCORE_CANDIDATE *best = PhSelectBestLinuxPcore(
+          candidates.data(),
+          candidates.size(),
+          all_have_cap ? 1 : 0,
+          all_have_freq ? 1 : 0,
+          all_have_cppc ? 1 : 0);
+      chosen_cpu = best ? best->Cpu : -1;
+    }
+  }
+
+  if (chosen_cpu < 0) {
+    if (error_out) {
+      *error_out = "No permitted logical CPU found for pinning.";
+    }
+    return false;
+  }
+
+  LinuxCpuMask target_mask;
+  if (!target_mask.Allocate(allowed_mask.num_cpus)) {
+    if (error_out) {
+      *error_out = "Unable to allocate CPU affinity mask.";
+    }
+    return false;
+  }
+  CPU_SET_S(chosen_cpu, target_mask.bytes, target_mask.ptr);
+  if (sched_setaffinity(0, target_mask.bytes, target_mask.ptr) != 0) {
+    if (error_out) {
+      *error_out = "sched_setaffinity failed.";
+    }
+    return false;
+  }
+  if (snapshot_out) {
+    if (!snapshot_out->initial_mask.CopyFrom(allowed_mask) ||
+        !snapshot_out->pinned_mask.CopyFrom(target_mask)) {
+      if (error_out) {
+        *error_out = "Unable to snapshot CPU affinity masks.";
+      }
+      return false;
+    }
+    snapshot_out->worker_tid = pthread_self();
+    snapshot_out->valid = true;
+  }
+  return true;
+
+#elif defined(__APPLE__)
+  (void)policy;
+  (void)keep_os_qos;
+  (void)snapshot_out;
+  if (pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) != 0) {
+    if (error_out) {
+      *error_out = "pthread_set_qos_class_self_np failed on macOS.";
+    }
+    return false;
+  }
+  return true;
+
+#else
+  (void)policy;
+  (void)keep_os_qos;
+  (void)snapshot_out;
+  if (error_out) {
+    *error_out = pin_cpu_set
+                     ? "--pin-cpu is not supported on this platform."
+                     : "--pin-pcore is not supported on this platform.";
+  }
+  return false;
+#endif
+}
+
+class PlatformThread8MiB {
+ public:
+  PlatformThread8MiB() = default;
+  ~PlatformThread8MiB() { Join(); }
+  PlatformThread8MiB(const PlatformThread8MiB &) = delete;
+  PlatformThread8MiB &operator=(const PlatformThread8MiB &) = delete;
+
+  bool Start(std::function<void()> fn, std::string *error_out) {
+    Join();
+    fn_ = std::move(fn);
+#ifdef PH_WINDOWS
+    try {
+      thread_ = std::thread([this]() { fn_(); });
+    } catch (const std::exception &ex) {
+      if (error_out) {
+        *error_out = std::string("std::thread creation failed: ") + ex.what();
+      }
+      return false;
+    }
+    started_ = true;
+    return true;
+#else
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+      if (error_out) {
+        *error_out = "pthread_attr_init failed.";
+      }
+      return false;
+    }
+    constexpr size_t kMinStackBytes = 8u * 1024u * 1024u;
+    size_t cur_stack = 0;
+    if (pthread_attr_getstacksize(&attr, &cur_stack) == 0 &&
+        cur_stack < kMinStackBytes) {
+      (void)pthread_attr_setstacksize(&attr, kMinStackBytes);
+    }
+    auto entry = [](void *arg) -> void * {
+      auto *self = static_cast<PlatformThread8MiB *>(arg);
+      self->fn_();
+      return nullptr;
+    };
+    const int rc = pthread_create(&tid_, &attr, entry, this);
+    (void)pthread_attr_destroy(&attr);
+    if (rc != 0) {
+      if (error_out) {
+        *error_out = "pthread_create failed.";
+      }
+      return false;
+    }
+    started_ = true;
+    return true;
+#endif
+  }
+
+  void Join() {
+    if (!started_) {
+      return;
+    }
+#ifdef PH_WINDOWS
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+#else
+    (void)pthread_join(tid_, nullptr);
+#endif
+    started_ = false;
+  }
+
+ private:
+  std::function<void()> fn_;
+  bool started_ = false;
+#ifdef PH_WINDOWS
+  std::thread thread_;
+#else
+  pthread_t tid_{};
+#endif
+};
+
+class PinnedBenchmarkExecutor {
+ public:
+  PinnedBenchmarkExecutor() = default;
+  ~PinnedBenchmarkExecutor() { Stop(); }
+  PinnedBenchmarkExecutor(const PinnedBenchmarkExecutor &) = delete;
+  PinnedBenchmarkExecutor &operator=(const PinnedBenchmarkExecutor &) = delete;
+
+  bool Start(const BenchmarkCallerCpuPolicy &policy,
+             bool pin_pcore,
+             bool pin_cpu_set,
+             uint32_t pin_cpu,
+             bool keep_os_qos,
+             std::string *error_out) {
+    Stop();
+    if (!pin_pcore && !pin_cpu_set) {
+      return true;
+    }
+    bool init_done = false;
+    bool init_ok = false;
+    std::string init_err;
+    if (!worker_.Start(
+            [this,
+             policy,
+             pin_pcore,
+             pin_cpu_set,
+             pin_cpu,
+             keep_os_qos,
+             &init_done,
+             &init_ok,
+             &init_err]() {
+              const bool ok = PinCurrentWorkerThread(policy,
+                                                     pin_pcore,
+                                                     pin_cpu_set,
+                                                     pin_cpu,
+                                                     keep_os_qos,
+                                                     nullptr,
+                                                     &init_err);
+              {
+                std::lock_guard<std::mutex> lock(mu_);
+                init_ok = ok;
+                init_done = true;
+              }
+              cv_.notify_all();
+              if (!ok) {
+                return;
+              }
+              std::unique_lock<std::mutex> lock(mu_);
+              while (true) {
+                cv_.wait(lock,
+                         [this]() { return has_task_ || stop_requested_; });
+                if (has_task_) {
+                  const std::function<void()> *fn = task_;
+                  task_ = nullptr;
+                  has_task_ = false;
+                  lock.unlock();
+                  (*fn)();
+                  lock.lock();
+                  task_done_ = true;
+                  cv_.notify_all();
+                } else if (stop_requested_) {
+                  break;
+                }
+              }
+            },
+            error_out)) {
+      return false;
+    }
+
+    {
+      std::unique_lock<std::mutex> lock(mu_);
+      cv_.wait(lock, [&]() { return init_done; });
+    }
+    if (!init_ok) {
+      worker_.Join();
+      if (error_out) {
+        *error_out = init_err;
+      }
+      return false;
+    }
+    active_ = true;
+    return true;
+  }
+
+  void Stop() {
+    if (active_) {
+      {
+        std::lock_guard<std::mutex> lock(mu_);
+        stop_requested_ = true;
+      }
+      cv_.notify_all();
+    }
+    worker_.Join();
+    active_ = false;
+    stop_requested_ = false;
+    has_task_ = false;
+    task_done_ = false;
+    task_ = nullptr;
+  }
+
+  bool IsActive() const { return active_; }
+
+  void Execute(const std::function<void()> &fn) {
+    if (!active_) {
+      fn();
+      return;
+    }
+    std::unique_lock<std::mutex> lock(mu_);
+    task_ = &fn;
+    task_done_ = false;
+    has_task_ = true;
+    cv_.notify_all();
+    cv_.wait(lock, [this]() { return task_done_; });
+  }
+
+ private:
+  PlatformThread8MiB worker_;
+  std::mutex mu_;
+  std::condition_variable cv_;
+  const std::function<void()> *task_ = nullptr;
+  bool has_task_ = false;
+  bool task_done_ = false;
+  bool stop_requested_ = false;
+  bool active_ = false;
+};
+
+PinnedBenchmarkExecutor *g_pinned_benchmark_executor = nullptr;
+
+#ifdef PH_WINDOWS
+int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out,
+                                         std::string *error_out = nullptr) {
+  if (first_cpu_out) {
+    *first_cpu_out = -1;
+  }
+  if (error_out) {
+    error_out->clear();
+  }
+  using GetThreadGroupAffinityFn = BOOL(WINAPI *)(HANDLE, PGROUP_AFFINITY);
+  using GetActiveProcessorGroupCountFn = WORD(WINAPI *)();
+
+  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
+  if (!kernel_mod) {
+    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
+  }
+  if (!kernel_mod) {
+    if (error_out) {
+      *error_out =
+          "Failed to resolve kernel32.dll for pinned worker affinity query.";
+    }
+    return -1;
+  }
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
+  auto get_thread_ga = reinterpret_cast<GetThreadGroupAffinityFn>(
+      GetProcAddress(kernel_mod, "GetThreadGroupAffinity"));
+  auto get_active_groups = reinterpret_cast<GetActiveProcessorGroupCountFn>(
+      GetProcAddress(kernel_mod, "GetActiveProcessorGroupCount"));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+  if (!get_thread_ga) {
+    if (error_out) {
+      *error_out =
+          "GetThreadGroupAffinity is unavailable on pinned benchmark worker.";
+    }
+    return -1;
+  }
+  GROUP_AFFINITY ga{};
+  if (!get_thread_ga(GetCurrentThread(), &ga) || ga.Mask == 0) {
+    if (error_out) {
+      *error_out =
+          "GetThreadGroupAffinity failed on pinned benchmark worker.";
+    }
+    return -1;
+  }
+
+  int count = 0;
+  int first_lp = -1;
+  for (unsigned bit = 0; bit < kWinAffinityBits; ++bit) {
+    if ((ga.Mask & (static_cast<KAFFINITY>(1) << bit)) != 0) {
+      if (count == 0) {
+        first_lp = static_cast<int>(bit);
+      }
+      ++count;
+    }
+  }
+  if (count <= 0 || first_lp < 0) {
+    if (error_out) {
+      *error_out =
+          "Pinned benchmark worker reported an empty group affinity mask.";
+    }
+    return -1;
+  }
+
+  std::vector<BYTE> buffer;
+  ULONG buf_bytes = 0;
+  bool has_cpu_sets_api = false;
+  std::string cpu_set_err;
+  if (!QueryWindowsSystemCpuSetBuffer(
+          &buffer, &buf_bytes, &has_cpu_sets_api, &cpu_set_err)) {
+    if (error_out) {
+      *error_out = cpu_set_err.empty()
+                       ? "GetSystemCpuSetInformation failed on pinned worker."
+                       : cpu_set_err;
+    }
+    return -1;
+  }
+  if (has_cpu_sets_api) {
+    uint32_t flat_idx = 0;
+    int mapped_flat = -1;
+    ULONG off = 0;
+    while (off + sizeof(WinCpuSetEntry) <= buf_bytes) {
+      const auto *entry =
+          reinterpret_cast<const WinCpuSetEntry *>(buffer.data() + off);
+      if (entry->Size == 0 || off + entry->Size > buf_bytes) {
+        break;
+      }
+      if (entry->Type == 0) {
+        const uint32_t cur_flat = flat_idx++;
+        if (entry->LogicalProcessorIndex < kWinAffinityBits &&
+            mapped_flat < 0 && entry->Group == ga.Group &&
+            static_cast<int>(entry->LogicalProcessorIndex) == first_lp) {
+          mapped_flat = static_cast<int>(cur_flat);
+        }
+      }
+      off += entry->Size;
+    }
+    if (mapped_flat < 0) {
+      if (error_out) {
+        *error_out =
+            "Failed to map pinned worker group/LP to Windows CPU-set index.";
+      }
+      return -1;
+    }
+    if (first_cpu_out) {
+      *first_cpu_out = mapped_flat;
+    }
+    return count;
+  }
+
+  const WORD active_groups = get_active_groups ? get_active_groups() : 1;
+  if (active_groups <= 1 && ga.Group == 0) {
+    if (first_cpu_out) {
+      *first_cpu_out = first_lp;
+    }
+    return count;
+  }
+  if (error_out) {
+    *error_out =
+        "Unable to map multi-group pinned worker affinity without CPU sets.";
+  }
+  return -1;
+}
+#endif
+
+void RecordPinnedGBenchErrorIfActive(const std::string &error_msg);
+
+int QueryCurrentThreadEligibleCpuCount(bool pinned_thread,
+                                       int *first_cpu_out,
+                                       std::string *error_out = nullptr) {
+  if (first_cpu_out) {
+    *first_cpu_out = -1;
+  }
+  if (error_out) {
+    error_out->clear();
+  }
+#if defined(__linux__)
+  (void)pinned_thread;
+  LinuxCpuMask mask;
+  if (!QueryLinuxThreadAffinity(&mask)) {
+    const std::string err = "Failed to query Linux thread CPU affinity.";
+    RecordPinnedGBenchErrorIfActive(err);
+    if (error_out) {
+      *error_out = err;
+    }
+    return -1;
+  }
+  int count = 0;
+  for (int cpu = 0; cpu < mask.num_cpus; ++cpu) {
+    if (CPU_ISSET_S(cpu, mask.bytes, mask.ptr)) {
+      if (count == 0 && first_cpu_out) {
+        *first_cpu_out = cpu;
+      }
+      ++count;
+    }
+  }
+  return count;
+#elif defined(PH_WINDOWS)
+  if (pinned_thread) {
+    std::string pinned_err;
+    const int count =
+        QueryWindowsPinnedThreadHardAffinity(first_cpu_out, &pinned_err);
+    if (count < 0) {
+      if (pinned_err.empty()) {
+        pinned_err = "Failed to query Windows pinned worker thread affinity.";
+      }
+      RecordPinnedGBenchErrorIfActive(pinned_err);
+      if (error_out) {
+        *error_out = pinned_err;
+      }
+    }
+    return count;
+  }
+  const BenchmarkCallerCpuPolicy current_policy = CaptureCallerCpuPolicy();
+  if (current_policy.query_failed) {
+    RecordPinnedGBenchErrorIfActive(current_policy.query_error);
+    if (error_out) {
+      *error_out = current_policy.query_error;
+    }
+    return -1;
+  }
+  std::vector<WinPermittedCpu> candidates;
+  bool has_cpu_sets_api = false;
+  std::string enum_err;
+  if (!EnumeratePermittedWindowsCpus(
+          current_policy, &candidates, &has_cpu_sets_api, &enum_err)) {
+    if (!enum_err.empty()) {
+      RecordPinnedGBenchErrorIfActive(enum_err);
+      if (error_out) {
+        *error_out = enum_err;
+      }
+    }
+    return -1;
+  }
+  if (has_cpu_sets_api) {
+    if (candidates.empty()) {
+      return -1;
+    }
+    if (first_cpu_out) {
+      *first_cpu_out = static_cast<int>(candidates.front().FlatIndex);
+    }
+    return static_cast<int>(candidates.size());
+  }
+  if (current_policy.active_group_count == 1 &&
+      (!current_policy.has_caller_ga || current_policy.caller_ga.Group == 0)) {
+    KAFFINITY mask = 0;
+    if (current_policy.has_proc_mask && current_policy.proc_mask != 0 &&
+        current_policy.has_caller_ga && current_policy.caller_ga.Mask != 0) {
+      mask = static_cast<KAFFINITY>(current_policy.proc_mask) &
+             current_policy.caller_ga.Mask;
+    } else if (current_policy.has_proc_mask && current_policy.proc_mask != 0) {
+      mask = static_cast<KAFFINITY>(current_policy.proc_mask);
+    } else if (current_policy.has_caller_ga) {
+      mask = current_policy.caller_ga.Mask;
+    }
+    if (mask != 0) {
+      int count = 0;
+      for (unsigned bit = 0; bit < kWinAffinityBits; ++bit) {
+        if ((mask & (static_cast<KAFFINITY>(1) << bit)) != 0) {
+          if (count == 0 && first_cpu_out) {
+            *first_cpu_out = static_cast<int>(bit);
+          }
+          ++count;
+        }
+      }
+      return count;
+    }
+  }
+  return -1;
+#else
+  (void)pinned_thread;
+  return -1;
+#endif
+}
+
+int QuerySolveCallerEligibleCpuCount(bool pinned_inline_solve,
+                                     std::string *error_out = nullptr) {
+  if (pinned_inline_solve) {
+    return QueryCurrentThreadEligibleCpuCount(true, nullptr, error_out);
+  }
+#if defined(__linux__) || defined(PH_WINDOWS)
+  return QueryCurrentThreadEligibleCpuCount(false, nullptr, error_out);
+#else
+  if (error_out) {
+    error_out->clear();
+  }
+  return -1;
+#endif
+}
+
+uint32_t EffectiveCompactPilotWorkers(size_t key_count,
+                                      uint32_t requested_concurrency) {
+  return PhPilotResolveEffectiveWorkers(static_cast<uint64_t>(key_count),
+                                        requested_concurrency);
+}
+
+template <typename Fn>
+bool RunOnPinnedBenchmarkWorker(bool pin_pcore,
+                                bool pin_cpu_set,
+                                uint32_t pin_cpu,
+                                bool keep_os_qos,
+                                std::string *error_out,
+                                Fn &&fn) {
+  if (!pin_pcore && !pin_cpu_set) {
+    fn();
+    return true;
+  }
+  if (g_pinned_benchmark_executor && g_pinned_benchmark_executor->IsActive()) {
+    g_pinned_benchmark_executor->Execute([&]() { fn(); });
+    return true;
+  }
+  PinnedBenchmarkExecutor local_executor;
+  if (!local_executor.Start(CaptureCallerCpuPolicy(),
+                            pin_pcore,
+                            pin_cpu_set,
+                            pin_cpu,
+                            keep_os_qos,
+                            error_out)) {
+    return false;
+  }
+  local_executor.Execute([&]() { fn(); });
+  return true;
 }
 
 int RunBenchmark(const BenchmarkOptions &base,
@@ -1120,6 +2987,7 @@ int RunBenchmark(const BenchmarkOptions &base,
               << "\n";
     std::cout << "  Index Batch: " << (options.index_batch ? "on" : "off")
               << "\n";
+    std::cout.flush();
   }
 
   if (options.compact_pilot) {
@@ -1141,15 +3009,72 @@ int RunBenchmark(const BenchmarkOptions &base,
     const uint32_t createFlags =
         PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-    double tableCreateMs = MeasureMillis([&]() {
-      hr = PhOnlineJitCreateTable32Ex(
-          jitCtx,
-          onlineHash,
-          reinterpret_cast<const uint32_t *>(sorted_keys.data()),
-          sorted_keys.size(),
-          createFlags,
-          &jitTable);
-    });
+    const bool inlineSingleWorkerPilot =
+        EffectiveCompactPilotWorkers(sorted_keys.size(), 0u) <= 1u;
+    int solveCallerEligibleCpus = -1;
+    double tableCreateMs = 0.0;
+    std::string solve_pin_err;
+    if (inlineSingleWorkerPilot && (options.pin_pcore || options.pin_cpu_set)) {
+      std::string inline_solve_aff_err;
+      if (!RunOnPinnedBenchmarkWorker(
+              options.pin_pcore,
+              options.pin_cpu_set,
+              options.pin_cpu,
+              options.keep_os_qos,
+              &solve_pin_err,
+              [&]() {
+                tableCreateMs = MeasureMillis([&]() {
+                  hr = PhOnlineJitCreateTable32Ex(
+                      jitCtx,
+                      onlineHash,
+                      reinterpret_cast<const uint32_t *>(sorted_keys.data()),
+                      sorted_keys.size(),
+                      createFlags,
+                      &jitTable);
+                });
+                if (verbose && hr >= 0 && jitTable) {
+                  solveCallerEligibleCpus =
+                      QuerySolveCallerEligibleCpuCount(true,
+                                                       &inline_solve_aff_err);
+                }
+              })) {
+        std::cerr << solve_pin_err << "\n";
+        PhOnlineJitClose(jitCtx);
+        return 1;
+      }
+      if (!inline_solve_aff_err.empty()) {
+        std::cerr << inline_solve_aff_err << "\n";
+        if (jitTable) {
+          PhOnlineJitReleaseTable(jitTable);
+        }
+        PhOnlineJitClose(jitCtx);
+        return 1;
+      }
+    } else {
+      std::string solve_affinity_err;
+      tableCreateMs = MeasureMillis([&]() {
+        hr = PhOnlineJitCreateTable32Ex(
+            jitCtx,
+            onlineHash,
+            reinterpret_cast<const uint32_t *>(sorted_keys.data()),
+            sorted_keys.size(),
+            createFlags,
+            &jitTable);
+      });
+      if (verbose && (options.pin_pcore || options.pin_cpu_set) && hr >= 0 &&
+          jitTable) {
+        solveCallerEligibleCpus =
+            QuerySolveCallerEligibleCpuCount(false, &solve_affinity_err);
+      }
+      if (!solve_affinity_err.empty()) {
+        std::cerr << solve_affinity_err << "\n";
+        if (jitTable) {
+          PhOnlineJitReleaseTable(jitTable);
+        }
+        PhOnlineJitClose(jitCtx);
+        return 1;
+      }
+    }
 
     if (hr < 0 || !jitTable) {
       std::cerr << "PhOnlineJitCreateTable32Ex(CompactPilot) failed: 0x"
@@ -1158,136 +3083,172 @@ int RunBenchmark(const BenchmarkOptions &base,
       return 1;
     }
 
+    int lookupEligibleCpus = -1;
+    int lookupPinnedCpu = -1;
+
     std::unordered_map<ULONG, ULONG> unordered;
     double unorderedBuildMs = 0.0;
     std::map<ULONG, ULONG> ordered;
     double orderedBuildMs = 0.0;
-    if (!options.no_std_map_baselines) {
-      unorderedBuildMs = MeasureMillis([&]() {
-        unordered.reserve(keys.size());
-        for (size_t i = 0; i < keys.size(); ++i) {
-          unordered.emplace(keys[i], static_cast<ULONG>(i));
-        }
-      });
-      orderedBuildMs = MeasureMillis([&]() {
-        for (size_t i = 0; i < keys.size(); ++i) {
-          ordered.emplace(keys[i], static_cast<ULONG>(i));
-        }
-      });
-    }
 
     volatile ULONG sink = 0;
-    std::vector<uint32_t> batch_outputs(
-        (options.index_batch || options.prefetch_batch) ? keys.size() : 1u, 0u);
-    const auto *keys_u32 = reinterpret_cast<const uint32_t *>(keys.data());
-
-    auto perfectHashLookup = [&]() {
-      if (options.prefetch_batch) {
-        for (size_t loop = 0; loop < options.loops; ++loop) {
-          PhOnlineJitIndex32BatchPrefetch(
-              jitTable, keys_u32, keys.size(), batch_outputs.data());
-          if (!keys.empty()) {
-            sink ^= static_cast<ULONG>(
-                batch_outputs[loop % keys.size()] ^
-                batch_outputs[keys.size() - 1u]);
-          }
-        }
-        return;
-      }
-
-      if (options.index_batch) {
-        for (size_t loop = 0; loop < options.loops; ++loop) {
-          PhOnlineJitIndex32Batch(
-              jitTable, keys_u32, keys.size(), batch_outputs.data());
-          if (!keys.empty()) {
-            sink ^= static_cast<ULONG>(
-                batch_outputs[loop % keys.size()] ^
-                batch_outputs[keys.size() - 1u]);
-          }
-        }
-        return;
-      }
-
-      if (options.index32x2 || options.index32x4 ||
-          options.index32x8 || options.index32x16) {
-        const size_t width =
-            options.index32x16 ? 16u :
-            options.index32x8  ? 8u  :
-            options.index32x4  ? 4u  : 2u;
-        uint32_t outChunk[16] = {};
-        for (size_t loop = 0; loop < options.loops; ++loop) {
-          const size_t limit = keys.size() - (keys.size() % width);
-          for (size_t i = 0; i < limit; i += width) {
-            if (width == 16u) {
-              PhOnlineJitIndex32x16(jitTable, keys_u32 + i, outChunk);
-            } else if (width == 8u) {
-              PhOnlineJitIndex32x8(jitTable, keys_u32 + i, outChunk);
-            } else if (width == 4u) {
-              PhOnlineJitIndex32x4(jitTable, keys_u32 + i, outChunk);
-            } else {
-              PhOnlineJitIndex32x2(jitTable, keys_u32 + i, outChunk);
-            }
-            for (size_t lane = 0; lane < width; ++lane) {
-              sink ^= static_cast<ULONG>(outChunk[lane]);
-            }
-          }
-          for (size_t i = limit; i < keys.size(); ++i) {
-            uint32_t idx = 0;
-            PhOnlineJitIndex32(jitTable, keys_u32[i], &idx);
-            sink ^= static_cast<ULONG>(idx);
-          }
-        }
-        return;
-      }
-
-      for (size_t loop = 0; loop < options.loops; ++loop) {
-        for (size_t i = 0; i < keys.size(); ++i) {
-          uint32_t idx = 0;
-          PhOnlineJitIndex32(jitTable, keys_u32[i], &idx);
-          sink ^= static_cast<ULONG>(idx);
-        }
-      }
-    };
-
-    auto unorderedLookup = [&]() {
-      if (options.no_std_map_baselines) {
-        return;
-      }
-      for (size_t loop = 0; loop < options.loops; ++loop) {
-        for (ULONG key : keys) {
-          auto it = unordered.find(key);
-          if (it != unordered.end()) {
-            sink ^= it->second;
-          }
-        }
-      }
-    };
-
-    auto orderedLookup = [&]() {
-      if (options.no_std_map_baselines) {
-        return;
-      }
-      for (size_t loop = 0; loop < options.loops; ++loop) {
-        for (ULONG key : keys) {
-          auto it = ordered.find(key);
-          if (it != ordered.end()) {
-            sink ^= it->second;
-          }
-        }
-      }
-    };
-
-    perfectHashLookup();
-    unorderedLookup();
-    orderedLookup();
-
     double perfectHashTotal = 0.0;
     double unorderedTotal = 0.0;
     double orderedTotal = 0.0;
-    for (size_t iteration = 0; iteration < options.iterations; ++iteration) {
-      perfectHashTotal += MeasureMillis(perfectHashLookup);
-      unorderedTotal += MeasureMillis(unorderedLookup);
-      orderedTotal += MeasureMillis(orderedLookup);
+
+    std::string pin_err;
+    std::string pilot_lookup_aff_err;
+    if (!RunOnPinnedBenchmarkWorker(
+            options.pin_pcore,
+            options.pin_cpu_set,
+            options.pin_cpu,
+            options.keep_os_qos,
+            &pin_err,
+            [&]() {
+              if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
+                lookupEligibleCpus = QueryCurrentThreadEligibleCpuCount(
+                    true, &lookupPinnedCpu, &pilot_lookup_aff_err);
+                if (!pilot_lookup_aff_err.empty()) {
+                  return;
+                }
+              }
+              if (!options.no_std_map_baselines) {
+                unorderedBuildMs = MeasureMillis([&]() {
+                  unordered.reserve(keys.size());
+                  for (size_t i = 0; i < keys.size(); ++i) {
+                    unordered.emplace(keys[i], static_cast<ULONG>(i));
+                  }
+                });
+                orderedBuildMs = MeasureMillis([&]() {
+                  for (size_t i = 0; i < keys.size(); ++i) {
+                    ordered.emplace(keys[i], static_cast<ULONG>(i));
+                  }
+                });
+              }
+              std::vector<uint32_t> batch_outputs(
+                  (options.index_batch || options.prefetch_batch) ? keys.size()
+                                                                  : 1u,
+                  0u);
+              const auto *keys_u32 =
+                  reinterpret_cast<const uint32_t *>(keys.data());
+
+              auto perfectHashLookup = [&]() {
+                if (options.prefetch_batch) {
+                  for (size_t loop = 0; loop < options.loops; ++loop) {
+                    PhOnlineJitIndex32BatchPrefetch(
+                        jitTable, keys_u32, keys.size(), batch_outputs.data());
+                    if (!keys.empty()) {
+                      sink ^= static_cast<ULONG>(
+                          batch_outputs[loop % keys.size()] ^
+                          batch_outputs[keys.size() - 1u]);
+                    }
+                  }
+                  return;
+                }
+
+                if (options.index_batch) {
+                  for (size_t loop = 0; loop < options.loops; ++loop) {
+                    PhOnlineJitIndex32Batch(
+                        jitTable, keys_u32, keys.size(), batch_outputs.data());
+                    if (!keys.empty()) {
+                      sink ^= static_cast<ULONG>(
+                          batch_outputs[loop % keys.size()] ^
+                          batch_outputs[keys.size() - 1u]);
+                    }
+                  }
+                  return;
+                }
+
+                if (options.index32x2 || options.index32x4 ||
+                    options.index32x8 || options.index32x16) {
+                  const size_t width =
+                      options.index32x16 ? 16u :
+                      options.index32x8  ? 8u  :
+                      options.index32x4  ? 4u  : 2u;
+                  uint32_t outChunk[16] = {};
+                  for (size_t loop = 0; loop < options.loops; ++loop) {
+                    const size_t limit = keys.size() - (keys.size() % width);
+                    for (size_t i = 0; i < limit; i += width) {
+                      if (width == 16u) {
+                        PhOnlineJitIndex32x16(jitTable, keys_u32 + i, outChunk);
+                      } else if (width == 8u) {
+                        PhOnlineJitIndex32x8(jitTable, keys_u32 + i, outChunk);
+                      } else if (width == 4u) {
+                        PhOnlineJitIndex32x4(jitTable, keys_u32 + i, outChunk);
+                      } else {
+                        PhOnlineJitIndex32x2(jitTable, keys_u32 + i, outChunk);
+                      }
+                      for (size_t lane = 0; lane < width; ++lane) {
+                        sink ^= static_cast<ULONG>(outChunk[lane]);
+                      }
+                    }
+                    for (size_t i = limit; i < keys.size(); ++i) {
+                      uint32_t idx = 0;
+                      PhOnlineJitIndex32(jitTable, keys_u32[i], &idx);
+                      sink ^= static_cast<ULONG>(idx);
+                    }
+                  }
+                  return;
+                }
+
+                for (size_t loop = 0; loop < options.loops; ++loop) {
+                  for (size_t i = 0; i < keys.size(); ++i) {
+                    uint32_t idx = 0;
+                    PhOnlineJitIndex32(jitTable, keys_u32[i], &idx);
+                    sink ^= static_cast<ULONG>(idx);
+                  }
+                }
+              };
+
+              auto unorderedLookup = [&]() {
+                if (options.no_std_map_baselines) {
+                  return;
+                }
+                for (size_t loop = 0; loop < options.loops; ++loop) {
+                  for (ULONG key : keys) {
+                    auto it = unordered.find(key);
+                    if (it != unordered.end()) {
+                      sink ^= it->second;
+                    }
+                  }
+                }
+              };
+
+              auto orderedLookup = [&]() {
+                if (options.no_std_map_baselines) {
+                  return;
+                }
+                for (size_t loop = 0; loop < options.loops; ++loop) {
+                  for (ULONG key : keys) {
+                    auto it = ordered.find(key);
+                    if (it != ordered.end()) {
+                      sink ^= it->second;
+                    }
+                  }
+                }
+              };
+
+              perfectHashLookup();
+              unorderedLookup();
+              orderedLookup();
+
+              for (size_t iteration = 0; iteration < options.iterations;
+                   ++iteration) {
+                perfectHashTotal += MeasureMillis(perfectHashLookup);
+                unorderedTotal += MeasureMillis(unorderedLookup);
+                orderedTotal += MeasureMillis(orderedLookup);
+              }
+            })) {
+      std::cerr << pin_err << "\n";
+      PhOnlineJitReleaseTable(jitTable);
+      PhOnlineJitClose(jitCtx);
+      return 1;
+    }
+    if (!pilot_lookup_aff_err.empty()) {
+      std::cerr << pilot_lookup_aff_err << "\n";
+      PhOnlineJitReleaseTable(jitTable);
+      PhOnlineJitClose(jitCtx);
+      return 1;
     }
 
     const double perfectHashAvg = perfectHashTotal / options.iterations;
@@ -1340,6 +3301,20 @@ int RunBenchmark(const BenchmarkOptions &base,
         std::cout << "\n";
       }
       std::cout << "Assigned element bits:   8\n";
+      if (solveCallerEligibleCpus > 0) {
+        std::cout << "Solve caller eligible CPUs: " << solveCallerEligibleCpus
+                  << "\n";
+      }
+      if (lookupEligibleCpus > 0) {
+        std::cout << "Lookup eligible CPUs:    " << lookupEligibleCpus
+                  << " (cpu " << lookupPinnedCpu << ")\n";
+      }
+#if defined(__APPLE__)
+      if (options.pin_pcore) {
+        std::cout << "Lookup worker QoS hint:  QOS_CLASS_USER_INTERACTIVE "
+                     "(macOS P-core scheduling preference, non-binding)\n";
+      }
+#endif
       if (sink == 0) {
         std::cout << "Sink: 0\n";
       }
@@ -1545,363 +3520,429 @@ int RunBenchmark(const BenchmarkOptions &base,
       (options.index32x4 || options.index32x8 || options.index32x16);
   compileFlags.JitRequireRequestedWidth = compareWidth;
 
-  double jitCompileMs = 0.0;
-  if (options.jit) {
-    jitCompileMs = MeasureMillis([&]() {
-      resultValue = online->Vtbl->CompileTable(online, table, &compileFlags);
-    });
-
-    if (resultValue < 0) {
-      const bool unsupported =
-          options.compare_isa && resultValue == PH_E_NOT_IMPLEMENTED;
-      if (!unsupported) {
-        std::cerr << "CompileTable failed: 0x" << std::hex
-                  << static_cast<unsigned>(resultValue) << std::dec << "\n";
-      }
-      shim->Vtbl->Release(table);
-      online->Vtbl->Release(online);
-      classFactory->Vtbl->Release(classFactory);
+  std::string solve_affinity_err;
+  const int solveCallerEligibleCpus =
+      (verbose && (options.pin_pcore || options.pin_cpu_set))
+          ? QuerySolveCallerEligibleCpuCount(false, &solve_affinity_err)
+          : -1;
+  if (!solve_affinity_err.empty()) {
+    std::cerr << solve_affinity_err << "\n";
+    shim->Vtbl->Release(table);
+    online->Vtbl->Release(online);
+    classFactory->Vtbl->Release(classFactory);
 #ifdef PH_WINDOWS
-      if (module) {
-        FreeLibrary(module);
-      }
+    if (module) {
+      FreeLibrary(module);
+    }
 #endif
-      return unsupported ? kUnsupportedCompareWidth : 1;
-    }
+    return 1;
   }
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  if (options.jit) {
-    resultValue = shim->Vtbl->QueryInterface(
-        table,
-#ifdef PH_WINDOWS
-        IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-        &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-        reinterpret_cast<void **>(&jitInterface));
-    if (resultValue < 0 || !jitInterface) {
-      jitInterface = nullptr;
-    }
-  }
-
-  bool index32x16_available = true;
-  if (jitInterface) {
-    PERFECT_HASH_TABLE_JIT_INFO info = {0};
-    resultValue = jitInterface->Vtbl->GetInfo(jitInterface, &info);
-    if (resultValue >= 0) {
-      const char *cpu = info.TargetCpu[0] ? info.TargetCpu : "<default>";
-      const char *features = info.TargetFeatures[0]
-                                 ? info.TargetFeatures
-                                 : "<default>";
-      if (verbose) {
-        const auto &flags = info.Flags;
-        std::cout << "  Active JIT backend: "
-                  << (flags.BackendLlvm ? "llvm" : flags.BackendRawDog ? "rawdog" : "unknown")
-                  << "\n";
-        std::cout << "  JIT compiled widths:"
-                  << (flags.Index32Compiled ? " 1" : "")
-                  << (flags.Index32x2Compiled ? " 2" : "")
-                  << (flags.Index32x4Compiled ? " 4" : "")
-                  << (flags.Index32x8Compiled ? " 8" : "")
-                  << (flags.Index32x16Compiled ? " 16" : "") << "\n";
-        std::cout << "  JIT vector widths:"
-                  << (flags.Index32x2Vector ? " 2" : "")
-                  << (flags.Index32x4Vector ? " 4" : "")
-                  << (flags.Index32x8Vector ? " 8" : "")
-                  << (flags.Index32x16Vector ? " 16" : "") << "\n";
-        std::cout << "  JIT Target CPU: " << cpu << "\n";
-        std::cout << "  JIT Target Features: " << features << "\n";
-      }
-      if (result) {
-        result->index32x8_vector = info.Flags.Index32x8Vector;
-        result->jit_target_cpu = cpu;
-        result->jit_target_features = features;
-      }
-      if (options.index32x16 && !info.Flags.Index32x16Compiled) {
-        index32x16_available = false;
-        if (verbose) {
-          std::cout << "  JIT Index32x16 unavailable; falling back to scalar.\n";
-        }
-        options.index32x16 = false;
-      }
-    }
-  }
+  int lookupEligibleCpus = -1;
+  int lookupPinnedCpu = -1;
 
   std::unordered_map<ULONG, ULONG> unordered;
   double unorderedBuildMs = 0.0;
   std::map<ULONG, ULONG> ordered;
   double orderedBuildMs = 0.0;
 
-  if (!options.no_std_map_baselines) {
-    unorderedBuildMs = MeasureMillis([&]() {
-      unordered.reserve(keys.size());
-      for (size_t i = 0; i < keys.size(); ++i) {
-        unordered.emplace(keys[i], static_cast<ULONG>(i));
-      }
-    });
-
-    orderedBuildMs = MeasureMillis([&]() {
-      for (size_t i = 0; i < keys.size(); ++i) {
-        ordered.emplace(keys[i], static_cast<ULONG>(i));
-      }
-    });
-  }
-
+  double jitCompileMs = 0.0;
+  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
+  bool index32x16_available = true;
   volatile ULONG sink = 0;
-  std::vector<uint32_t> batch_outputs(
-      (options.index_batch || options.prefetch_batch) ? keys.size() : 1u, 0u);
-  PH_ONLINE_JIT_TABLE onlineJitWrapper = {};
-  onlineJitWrapper.Table = table;
-  onlineJitWrapper.CompiledVectorWidth =
-      options.index32x16 ? 16u :
-      options.index32x8  ? 8u  :
-      options.index32x4  ? 4u  :
-      options.index32x2  ? 2u  : 1u;
-  onlineJitWrapper.UsePrefetchBatch = options.prefetch_batch ? TRUE : FALSE;
-
-  auto perfectHashLookup = [&]() {
-    if (options.prefetch_batch) {
-      const auto *keys_u32 = reinterpret_cast<const uint32_t *>(keys.data());
-      for (size_t loop = 0; loop < options.loops; ++loop) {
-        PhOnlineJitIndex32BatchPrefetch(
-            &onlineJitWrapper, keys_u32, keys.size(), batch_outputs.data());
-        if (!keys.empty()) {
-          sink ^= static_cast<ULONG>(
-              batch_outputs[loop % keys.size()] ^
-              batch_outputs[keys.size() - 1u]);
-        }
-      }
-      return;
-    }
-
-    if (options.index_batch) {
-      const auto *keys_u32 = reinterpret_cast<const uint32_t *>(keys.data());
-      for (size_t loop = 0; loop < options.loops; ++loop) {
-        PhOnlineJitIndex32Batch(
-            &onlineJitWrapper, keys_u32, keys.size(), batch_outputs.data());
-        if (!keys.empty()) {
-          sink ^= static_cast<ULONG>(
-              batch_outputs[loop % keys.size()] ^
-              batch_outputs[keys.size() - 1u]);
-        }
-      }
-      return;
-    }
-
-    if (options.jit && jitInterface &&
-        (options.index32x2 || options.index32x4 ||
-         options.index32x8 || options.index32x16)) {
-      if (options.index32x16) {
-        for (size_t loop = 0; loop < options.loops; ++loop) {
-          size_t limit = keys.size() - (keys.size() % 16);
-          if (jitInterface->Vtbl->Index32x16Ptr != nullptr) {
-            ULONG out16[16];
-            for (size_t i = 0; i < limit; i += 16) {
-              jitInterface->Vtbl->Index32x16Ptr(jitInterface, &keys[i], out16);
-              for (size_t lane = 0; lane < 16; ++lane) {
-                sink ^= out16[lane];
-              }
-            }
-          } else {
-          for (size_t i = 0; i < limit; i += 16) {
-            ULONG index1 = 0;
-            ULONG index2 = 0;
-            ULONG index3 = 0;
-            ULONG index4 = 0;
-            ULONG index5 = 0;
-            ULONG index6 = 0;
-            ULONG index7 = 0;
-            ULONG index8 = 0;
-            ULONG index9 = 0;
-            ULONG index10 = 0;
-            ULONG index11 = 0;
-            ULONG index12 = 0;
-            ULONG index13 = 0;
-            ULONG index14 = 0;
-            ULONG index15 = 0;
-            ULONG index16 = 0;
-            jitInterface->Vtbl->Index32x16(jitInterface,
-                                           keys[i],
-                                           keys[i + 1],
-                                           keys[i + 2],
-                                           keys[i + 3],
-                                           keys[i + 4],
-                                           keys[i + 5],
-                                           keys[i + 6],
-                                           keys[i + 7],
-                                           keys[i + 8],
-                                           keys[i + 9],
-                                           keys[i + 10],
-                                           keys[i + 11],
-                                           keys[i + 12],
-                                           keys[i + 13],
-                                           keys[i + 14],
-                                           keys[i + 15],
-                                           &index1,
-                                           &index2,
-                                           &index3,
-                                           &index4,
-                                           &index5,
-                                           &index6,
-                                           &index7,
-                                           &index8,
-                                           &index9,
-                                           &index10,
-                                           &index11,
-                                           &index12,
-                                           &index13,
-                                           &index14,
-                                           &index15,
-                                           &index16);
-            sink ^= index1 ^ index2 ^ index3 ^ index4 ^
-                    index5 ^ index6 ^ index7 ^ index8 ^
-                    index9 ^ index10 ^ index11 ^ index12 ^
-                    index13 ^ index14 ^ index15 ^ index16;
-          }
-          }
-          for (size_t i = limit; i < keys.size(); ++i) {
-            ULONG index = 0;
-            jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
-            sink ^= index;
-          }
-        }
-      } else if (options.index32x8) {
-        for (size_t loop = 0; loop < options.loops; ++loop) {
-          size_t limit = keys.size() - (keys.size() % 8);
-          for (size_t i = 0; i < limit; i += 8) {
-            ULONG index1 = 0;
-            ULONG index2 = 0;
-            ULONG index3 = 0;
-            ULONG index4 = 0;
-            ULONG index5 = 0;
-            ULONG index6 = 0;
-            ULONG index7 = 0;
-            ULONG index8 = 0;
-            jitInterface->Vtbl->Index32x8(jitInterface,
-                                          keys[i],
-                                          keys[i + 1],
-                                          keys[i + 2],
-                                          keys[i + 3],
-                                          keys[i + 4],
-                                          keys[i + 5],
-                                          keys[i + 6],
-                                          keys[i + 7],
-                                          &index1,
-                                          &index2,
-                                          &index3,
-                                          &index4,
-                                          &index5,
-                                          &index6,
-                                          &index7,
-                                          &index8);
-            sink ^= index1 ^ index2 ^ index3 ^ index4 ^
-                    index5 ^ index6 ^ index7 ^ index8;
-          }
-          for (size_t i = limit; i < keys.size(); ++i) {
-            ULONG index = 0;
-            jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
-            sink ^= index;
-          }
-        }
-      } else if (options.index32x4) {
-        for (size_t loop = 0; loop < options.loops; ++loop) {
-          size_t limit = keys.size() - (keys.size() % 4);
-          for (size_t i = 0; i < limit; i += 4) {
-            ULONG index1 = 0;
-            ULONG index2 = 0;
-            ULONG index3 = 0;
-            ULONG index4 = 0;
-            jitInterface->Vtbl->Index32x4(jitInterface,
-                                          keys[i],
-                                          keys[i + 1],
-                                          keys[i + 2],
-                                          keys[i + 3],
-                                          &index1,
-                                          &index2,
-                                          &index3,
-                                          &index4);
-            sink ^= index1 ^ index2 ^ index3 ^ index4;
-          }
-          for (size_t i = limit; i < keys.size(); ++i) {
-            ULONG index = 0;
-            jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
-            sink ^= index;
-          }
-        }
-      } else {
-        for (size_t loop = 0; loop < options.loops; ++loop) {
-          size_t limit = keys.size() - (keys.size() % 2);
-          for (size_t i = 0; i < limit; i += 2) {
-            ULONG index1 = 0;
-            ULONG index2 = 0;
-            jitInterface->Vtbl->Index32x2(jitInterface,
-                                          keys[i],
-                                          keys[i + 1],
-                                          &index1,
-                                          &index2);
-            sink ^= index1 ^ index2;
-          }
-          for (size_t i = limit; i < keys.size(); ++i) {
-            ULONG index = 0;
-            jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
-            sink ^= index;
-          }
-        }
-      }
-
-      return;
-    }
-
-    for (size_t loop = 0; loop < options.loops; ++loop) {
-      for (ULONG key : keys) {
-        ULONG index = 0;
-        shim->Vtbl->Index(table, key, &index);
-        sink ^= index;
-      }
-    }
-  };
-
-  auto unorderedLookup = [&]() {
-    if (options.no_std_map_baselines) {
-      return;
-    }
-    for (size_t loop = 0; loop < options.loops; ++loop) {
-      for (ULONG key : keys) {
-        auto it = unordered.find(key);
-        if (it != unordered.end()) {
-          sink ^= it->second;
-        }
-      }
-    }
-  };
-
-  auto orderedLookup = [&]() {
-    if (options.no_std_map_baselines) {
-      return;
-    }
-    for (size_t loop = 0; loop < options.loops; ++loop) {
-      for (ULONG key : keys) {
-        auto it = ordered.find(key);
-        if (it != ordered.end()) {
-          sink ^= it->second;
-        }
-      }
-    }
-  };
-
   double perfectHashTotal = 0.0;
   double unorderedTotal = 0.0;
   double orderedTotal = 0.0;
+  int worker_rc = 0;
+  std::string pin_err;
 
-  perfectHashLookup();
-  unorderedLookup();
-  orderedLookup();
+  const bool pin_ok = RunOnPinnedBenchmarkWorker(
+      options.pin_pcore,
+      options.pin_cpu_set,
+      options.pin_cpu,
+      options.keep_os_qos,
+      &pin_err,
+      [&]() {
+        if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
+          std::string lookup_aff_err;
+          lookupEligibleCpus = QueryCurrentThreadEligibleCpuCount(
+              true, &lookupPinnedCpu, &lookup_aff_err);
+          if (!lookup_aff_err.empty()) {
+            std::cerr << lookup_aff_err << "\n";
+            worker_rc = 1;
+            return;
+          }
+        }
 
-  for (size_t iteration = 0; iteration < options.iterations; ++iteration) {
-    perfectHashTotal += MeasureMillis(perfectHashLookup);
-    unorderedTotal += MeasureMillis(unorderedLookup);
-    orderedTotal += MeasureMillis(orderedLookup);
+        if (options.jit) {
+          jitCompileMs = MeasureMillis([&]() {
+            resultValue =
+                online->Vtbl->CompileTable(online, table, &compileFlags);
+          });
+
+          if (resultValue < 0) {
+            const bool unsupported =
+                options.compare_isa && resultValue == PH_E_NOT_IMPLEMENTED;
+            if (!unsupported) {
+              std::cerr << "CompileTable failed: 0x" << std::hex
+                        << static_cast<unsigned>(resultValue) << std::dec
+                        << "\n";
+            }
+            worker_rc = unsupported ? kUnsupportedCompareWidth : 1;
+            return;
+          }
+        }
+
+        if (!options.no_std_map_baselines) {
+          unorderedBuildMs = MeasureMillis([&]() {
+            unordered.reserve(keys.size());
+            for (size_t i = 0; i < keys.size(); ++i) {
+              unordered.emplace(keys[i], static_cast<ULONG>(i));
+            }
+          });
+
+          orderedBuildMs = MeasureMillis([&]() {
+            for (size_t i = 0; i < keys.size(); ++i) {
+              ordered.emplace(keys[i], static_cast<ULONG>(i));
+            }
+          });
+        }
+
+        if (options.jit) {
+          resultValue = shim->Vtbl->QueryInterface(
+              table,
+#ifdef PH_WINDOWS
+              IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#else
+              &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#endif
+              reinterpret_cast<void **>(&jitInterface));
+          if (resultValue < 0 || !jitInterface) {
+            jitInterface = nullptr;
+          }
+        }
+
+        if (jitInterface) {
+          PERFECT_HASH_TABLE_JIT_INFO info = {0};
+          resultValue = jitInterface->Vtbl->GetInfo(jitInterface, &info);
+          if (resultValue >= 0) {
+            const char *cpu = info.TargetCpu[0] ? info.TargetCpu : "<default>";
+            const char *features =
+                info.TargetFeatures[0] ? info.TargetFeatures : "<default>";
+            if (verbose) {
+              const auto &flags = info.Flags;
+              std::cout << "  Active JIT backend: "
+                        << (flags.BackendLlvm
+                                ? "llvm"
+                                : flags.BackendRawDog ? "rawdog" : "unknown")
+                        << "\n";
+              std::cout << "  JIT compiled widths:"
+                        << (flags.Index32Compiled ? " 1" : "")
+                        << (flags.Index32x2Compiled ? " 2" : "")
+                        << (flags.Index32x4Compiled ? " 4" : "")
+                        << (flags.Index32x8Compiled ? " 8" : "")
+                        << (flags.Index32x16Compiled ? " 16" : "") << "\n";
+              std::cout << "  JIT vector widths:"
+                        << (flags.Index32x2Vector ? " 2" : "")
+                        << (flags.Index32x4Vector ? " 4" : "")
+                        << (flags.Index32x8Vector ? " 8" : "")
+                        << (flags.Index32x16Vector ? " 16" : "") << "\n";
+              std::cout << "  JIT Target CPU: " << cpu << "\n";
+              std::cout << "  JIT Target Features: " << features << "\n";
+            }
+            if (result) {
+              result->index32x8_vector = info.Flags.Index32x8Vector;
+              result->jit_target_cpu = cpu;
+              result->jit_target_features = features;
+            }
+            if (options.index32x16 && !info.Flags.Index32x16Compiled) {
+              index32x16_available = false;
+              if (verbose) {
+                std::cout
+                    << "  JIT Index32x16 unavailable; falling back to scalar.\n";
+              }
+              options.index32x16 = false;
+            }
+          }
+        }
+
+        std::vector<uint32_t> batch_outputs(
+            (options.index_batch || options.prefetch_batch) ? keys.size() : 1u,
+            0u);
+        PH_ONLINE_JIT_TABLE onlineJitWrapper = {};
+        onlineJitWrapper.Table = table;
+        onlineJitWrapper.CompiledVectorWidth =
+            options.index32x16 ? 16u :
+            options.index32x8  ? 8u  :
+            options.index32x4  ? 4u  :
+            options.index32x2  ? 2u  : 1u;
+        onlineJitWrapper.UsePrefetchBatch =
+            options.prefetch_batch ? TRUE : FALSE;
+
+        auto perfectHashLookup = [&]() {
+          if (options.prefetch_batch) {
+            const auto *keys_u32 =
+                reinterpret_cast<const uint32_t *>(keys.data());
+            for (size_t loop = 0; loop < options.loops; ++loop) {
+              PhOnlineJitIndex32BatchPrefetch(&onlineJitWrapper,
+                                              keys_u32,
+                                              keys.size(),
+                                              batch_outputs.data());
+              if (!keys.empty()) {
+                sink ^= static_cast<ULONG>(
+                    batch_outputs[loop % keys.size()] ^
+                    batch_outputs[keys.size() - 1u]);
+              }
+            }
+            return;
+          }
+
+          if (options.index_batch) {
+            const auto *keys_u32 =
+                reinterpret_cast<const uint32_t *>(keys.data());
+            for (size_t loop = 0; loop < options.loops; ++loop) {
+              PhOnlineJitIndex32Batch(&onlineJitWrapper,
+                                      keys_u32,
+                                      keys.size(),
+                                      batch_outputs.data());
+              if (!keys.empty()) {
+                sink ^= static_cast<ULONG>(
+                    batch_outputs[loop % keys.size()] ^
+                    batch_outputs[keys.size() - 1u]);
+              }
+            }
+            return;
+          }
+
+          if (options.jit && jitInterface &&
+              (options.index32x2 || options.index32x4 ||
+               options.index32x8 || options.index32x16)) {
+            if (options.index32x16) {
+              for (size_t loop = 0; loop < options.loops; ++loop) {
+                size_t limit = keys.size() - (keys.size() % 16);
+                if (jitInterface->Vtbl->Index32x16Ptr != nullptr) {
+                  ULONG out16[16];
+                  for (size_t i = 0; i < limit; i += 16) {
+                    jitInterface->Vtbl->Index32x16Ptr(
+                        jitInterface, &keys[i], out16);
+                    for (size_t lane = 0; lane < 16; ++lane) {
+                      sink ^= out16[lane];
+                    }
+                  }
+                } else {
+                  for (size_t i = 0; i < limit; i += 16) {
+                    ULONG index1 = 0;
+                    ULONG index2 = 0;
+                    ULONG index3 = 0;
+                    ULONG index4 = 0;
+                    ULONG index5 = 0;
+                    ULONG index6 = 0;
+                    ULONG index7 = 0;
+                    ULONG index8 = 0;
+                    ULONG index9 = 0;
+                    ULONG index10 = 0;
+                    ULONG index11 = 0;
+                    ULONG index12 = 0;
+                    ULONG index13 = 0;
+                    ULONG index14 = 0;
+                    ULONG index15 = 0;
+                    ULONG index16 = 0;
+                    jitInterface->Vtbl->Index32x16(jitInterface,
+                                                   keys[i],
+                                                   keys[i + 1],
+                                                   keys[i + 2],
+                                                   keys[i + 3],
+                                                   keys[i + 4],
+                                                   keys[i + 5],
+                                                   keys[i + 6],
+                                                   keys[i + 7],
+                                                   keys[i + 8],
+                                                   keys[i + 9],
+                                                   keys[i + 10],
+                                                   keys[i + 11],
+                                                   keys[i + 12],
+                                                   keys[i + 13],
+                                                   keys[i + 14],
+                                                   keys[i + 15],
+                                                   &index1,
+                                                   &index2,
+                                                   &index3,
+                                                   &index4,
+                                                   &index5,
+                                                   &index6,
+                                                   &index7,
+                                                   &index8,
+                                                   &index9,
+                                                   &index10,
+                                                   &index11,
+                                                   &index12,
+                                                   &index13,
+                                                   &index14,
+                                                   &index15,
+                                                   &index16);
+                    sink ^= index1 ^ index2 ^ index3 ^ index4 ^
+                            index5 ^ index6 ^ index7 ^ index8 ^
+                            index9 ^ index10 ^ index11 ^ index12 ^
+                            index13 ^ index14 ^ index15 ^ index16;
+                  }
+                }
+                for (size_t i = limit; i < keys.size(); ++i) {
+                  ULONG index = 0;
+                  jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
+                  sink ^= index;
+                }
+              }
+            } else if (options.index32x8) {
+              for (size_t loop = 0; loop < options.loops; ++loop) {
+                size_t limit = keys.size() - (keys.size() % 8);
+                for (size_t i = 0; i < limit; i += 8) {
+                  ULONG index1 = 0;
+                  ULONG index2 = 0;
+                  ULONG index3 = 0;
+                  ULONG index4 = 0;
+                  ULONG index5 = 0;
+                  ULONG index6 = 0;
+                  ULONG index7 = 0;
+                  ULONG index8 = 0;
+                  jitInterface->Vtbl->Index32x8(jitInterface,
+                                                keys[i],
+                                                keys[i + 1],
+                                                keys[i + 2],
+                                                keys[i + 3],
+                                                keys[i + 4],
+                                                keys[i + 5],
+                                                keys[i + 6],
+                                                keys[i + 7],
+                                                &index1,
+                                                &index2,
+                                                &index3,
+                                                &index4,
+                                                &index5,
+                                                &index6,
+                                                &index7,
+                                                &index8);
+                  sink ^= index1 ^ index2 ^ index3 ^ index4 ^
+                          index5 ^ index6 ^ index7 ^ index8;
+                }
+                for (size_t i = limit; i < keys.size(); ++i) {
+                  ULONG index = 0;
+                  jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
+                  sink ^= index;
+                }
+              }
+            } else if (options.index32x4) {
+              for (size_t loop = 0; loop < options.loops; ++loop) {
+                size_t limit = keys.size() - (keys.size() % 4);
+                for (size_t i = 0; i < limit; i += 4) {
+                  ULONG index1 = 0;
+                  ULONG index2 = 0;
+                  ULONG index3 = 0;
+                  ULONG index4 = 0;
+                  jitInterface->Vtbl->Index32x4(jitInterface,
+                                                keys[i],
+                                                keys[i + 1],
+                                                keys[i + 2],
+                                                keys[i + 3],
+                                                &index1,
+                                                &index2,
+                                                &index3,
+                                                &index4);
+                  sink ^= index1 ^ index2 ^ index3 ^ index4;
+                }
+                for (size_t i = limit; i < keys.size(); ++i) {
+                  ULONG index = 0;
+                  jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
+                  sink ^= index;
+                }
+              }
+            } else {
+              for (size_t loop = 0; loop < options.loops; ++loop) {
+                size_t limit = keys.size() - (keys.size() % 2);
+                for (size_t i = 0; i < limit; i += 2) {
+                  ULONG index1 = 0;
+                  ULONG index2 = 0;
+                  jitInterface->Vtbl->Index32x2(jitInterface,
+                                                keys[i],
+                                                keys[i + 1],
+                                                &index1,
+                                                &index2);
+                  sink ^= index1 ^ index2;
+                }
+                for (size_t i = limit; i < keys.size(); ++i) {
+                  ULONG index = 0;
+                  jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
+                  sink ^= index;
+                }
+              }
+            }
+
+            return;
+          }
+
+          for (size_t loop = 0; loop < options.loops; ++loop) {
+            for (ULONG key : keys) {
+              ULONG index = 0;
+              shim->Vtbl->Index(table, key, &index);
+              sink ^= index;
+            }
+          }
+        };
+
+        auto unorderedLookup = [&]() {
+          if (options.no_std_map_baselines) {
+            return;
+          }
+          for (size_t loop = 0; loop < options.loops; ++loop) {
+            for (ULONG key : keys) {
+              auto it = unordered.find(key);
+              if (it != unordered.end()) {
+                sink ^= it->second;
+              }
+            }
+          }
+        };
+
+        auto orderedLookup = [&]() {
+          if (options.no_std_map_baselines) {
+            return;
+          }
+          for (size_t loop = 0; loop < options.loops; ++loop) {
+            for (ULONG key : keys) {
+              auto it = ordered.find(key);
+              if (it != ordered.end()) {
+                sink ^= it->second;
+              }
+            }
+          }
+        };
+
+        perfectHashLookup();
+        unorderedLookup();
+        orderedLookup();
+
+        for (size_t iteration = 0; iteration < options.iterations;
+             ++iteration) {
+          perfectHashTotal += MeasureMillis(perfectHashLookup);
+          unorderedTotal += MeasureMillis(unorderedLookup);
+          orderedTotal += MeasureMillis(orderedLookup);
+        }
+      });
+
+  if (!pin_ok || worker_rc != 0) {
+    if (!pin_ok) {
+      std::cerr << pin_err << "\n";
+    }
+    if (jitInterface) {
+      jitInterface->Vtbl->Release(jitInterface);
+    }
+    shim->Vtbl->Release(table);
+    online->Vtbl->Release(online);
+    classFactory->Vtbl->Release(classFactory);
+#ifdef PH_WINDOWS
+    if (module) {
+      FreeLibrary(module);
+    }
+#endif
+    return !pin_ok ? 1 : worker_rc;
   }
 
   double perfectHashAvg = perfectHashTotal / options.iterations;
@@ -1960,6 +4001,20 @@ int RunBenchmark(const BenchmarkOptions &base,
     if (assignedElementBits) {
       std::cout << "Assigned element bits:   " << assignedElementBits << "\n";
     }
+    if (solveCallerEligibleCpus > 0) {
+      std::cout << "Solve caller eligible CPUs: " << solveCallerEligibleCpus
+                << "\n";
+    }
+    if (lookupEligibleCpus > 0) {
+      std::cout << "Lookup eligible CPUs:    " << lookupEligibleCpus
+                << " (cpu " << lookupPinnedCpu << ")\n";
+    }
+#if defined(__APPLE__)
+    if (options.pin_pcore) {
+      std::cout << "Lookup worker QoS hint:  QOS_CLASS_USER_INTERACTIVE "
+                   "(macOS P-core scheduling preference, non-binding)\n";
+    }
+#endif
   }
 
   if (jitInterface) {
@@ -2907,37 +4962,299 @@ int RunBackendCompareProcess(const BenchmarkOptions &base, const char *argv0) {
   return 0;
 }
 
+#if defined(PH_HAS_GBENCH)
+struct GBenchPinningState {
+  PinnedWorkerAffinitySnapshot snapshot;
+#if defined(__linux__)
+  int unpin_depth = 0;
+#endif
+#if defined(PH_WINDOWS) || defined(__APPLE__)
+  std::thread::id worker_thread_id;
+  std::mutex dispatch_mu;
+  std::condition_variable dispatch_cv;
+  const std::function<void()> *pending_task = nullptr;
+  bool has_pending_task = false;
+  bool pending_task_done = false;
+  bool worker_finished = false;
+#endif
+  std::mutex err_mu;
+  std::string sticky_error;
+};
+
+GBenchPinningState *g_gbench_pinning_state = nullptr;
+
+void RecordPinnedGBenchErrorIfActive(const std::string &error_msg) {
+  GBenchPinningState *st = g_gbench_pinning_state;
+  if (!st || error_msg.empty()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(st->err_mu);
+  if (st->sticky_error.empty()) {
+    st->sticky_error = error_msg;
+  }
+}
+#else
+void RecordPinnedGBenchErrorIfActive(const std::string &error_msg) {
+  (void)error_msg;
+}
+#endif
+
 } // namespace
 
 #if defined(PH_HAS_GBENCH)
 int RunGoogleBenchmarks(int argc, char **argv);
+
+uint32_t PhBenchEffectiveCompactPilotWorkers(size_t key_count,
+                                             uint32_t requested_concurrency) {
+  return EffectiveCompactPilotWorkers(key_count, requested_concurrency);
+}
+
+void PhBenchRunOnOriginalSolveThread(bool uses_solver_workers,
+                                     const std::function<void()> &fn) {
+  if (!uses_solver_workers) {
+    fn();
+    return;
+  }
+#if defined(__linux__)
+  GBenchPinningState *st = g_gbench_pinning_state;
+  if (!st || !st->snapshot.valid ||
+      !pthread_equal(pthread_self(), st->snapshot.worker_tid)) {
+    fn();
+    return;
+  }
+  if (st->unpin_depth == 0) {
+    if (sched_setaffinity(0,
+                          st->snapshot.initial_mask.bytes,
+                          st->snapshot.initial_mask.ptr) != 0) {
+      std::lock_guard<std::mutex> lock(st->err_mu);
+      if (st->sticky_error.empty()) {
+        st->sticky_error =
+            "sched_setaffinity failed while unpinning solve benchmark.";
+      }
+      return;
+    }
+  }
+  ++st->unpin_depth;
+  struct LinuxUnpinRestoreGuard {
+    GBenchPinningState *state;
+    ~LinuxUnpinRestoreGuard() {
+      if (state->unpin_depth <= 0) {
+        return;
+      }
+      --state->unpin_depth;
+      if (state->unpin_depth == 0) {
+        if (sched_setaffinity(0,
+                              state->snapshot.pinned_mask.bytes,
+                              state->snapshot.pinned_mask.ptr) != 0) {
+          std::lock_guard<std::mutex> lock(state->err_mu);
+          if (state->sticky_error.empty()) {
+            state->sticky_error =
+                "sched_setaffinity failed while restoring pinned benchmark "
+                "CPU.";
+          }
+        }
+      }
+    }
+  } restore_guard{st};
+  fn();
+#elif defined(PH_WINDOWS) || defined(__APPLE__)
+  GBenchPinningState *st = g_gbench_pinning_state;
+  if (!st || std::this_thread::get_id() != st->worker_thread_id) {
+    fn();
+    return;
+  }
+  std::unique_lock<std::mutex> lock(st->dispatch_mu);
+  st->pending_task = &fn;
+  st->pending_task_done = false;
+  st->has_pending_task = true;
+  st->dispatch_cv.notify_all();
+  st->dispatch_cv.wait(lock, [st]() { return st->pending_task_done; });
+#else
+  fn();
+#endif
+}
+
+bool PhBenchHasPinningError(std::string *error_out) {
+  GBenchPinningState *st = g_gbench_pinning_state;
+  if (!st) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(st->err_mu);
+  if (st->sticky_error.empty()) {
+    return false;
+  }
+  if (error_out) {
+    *error_out = st->sticky_error;
+  }
+  return true;
+}
+
+bool PhBenchIsPinnedGBenchActive() {
+  return g_gbench_pinning_state != nullptr;
+}
+
+int PhBenchQuerySolveCallerEligibleCpus(bool pinned_inline_solve) {
+  return QuerySolveCallerEligibleCpuCount(pinned_inline_solve);
+}
+
+int PhBenchQueryPinnedLookupCpus(int *first_cpu_out) {
+  return QueryCurrentThreadEligibleCpuCount(true, first_cpu_out);
+}
 #endif
 
 int main(int argc, char **argv) {
+  bool gbench_mode = false;
   for (int i = 1; i < argc; ++i) {
-    if (argv[i] &&
-        (std::strcmp(argv[i], "--gbench") == 0 ||
-         std::strncmp(argv[i], "--benchmark_", 12) == 0)) {
-#if defined(PH_HAS_GBENCH)
-      std::vector<char *> gbenchArgv;
-      gbenchArgv.reserve(static_cast<size_t>(argc));
-      if (argc > 0) {
-        gbenchArgv.push_back(argv[0]);
-      }
-      for (int j = 1; j < argc; ++j) {
-        if (argv[j] && std::strcmp(argv[j], "--gbench") == 0) {
-          continue;
-        }
-        gbenchArgv.push_back(argv[j]);
-      }
-      int gbenchArgc = static_cast<int>(gbenchArgv.size());
-      return RunGoogleBenchmarks(gbenchArgc, gbenchArgv.data());
-#else
-      std::cerr << "Google Benchmark support was disabled at build time "
-                   "(-DPERFECTHASH_ENABLE_GBENCH=OFF).\n";
-      return 1;
-#endif
+    if (!argv[i]) {
+      continue;
     }
+    if (std::strcmp(argv[i], "--gbench") == 0 ||
+        std::strncmp(argv[i], "--benchmark_", 12) == 0) {
+      gbench_mode = true;
+      break;
+    }
+  }
+
+  if (gbench_mode) {
+#if defined(PH_HAS_GBENCH)
+    bool gbench_keep_os_qos = false;
+    bool gbench_pin_pcore = false;
+    bool gbench_pin_cpu_set = false;
+    uint32_t gbench_pin_cpu = 0;
+    std::vector<char *> gbenchArgv;
+    gbenchArgv.reserve(static_cast<size_t>(argc));
+    if (argc > 0) {
+      gbenchArgv.push_back(argv[0]);
+    }
+    for (int j = 1; j < argc; ++j) {
+      if (!argv[j]) {
+        continue;
+      }
+      if (std::strcmp(argv[j], "--gbench") == 0) {
+        continue;
+      }
+      if (std::strcmp(argv[j], "--keep-os-qos") == 0) {
+        gbench_keep_os_qos = true;
+        continue;
+      }
+      if (std::strcmp(argv[j], "--pin-pcore") == 0) {
+        gbench_pin_pcore = true;
+        continue;
+      }
+      if (StartsWith(argv[j], "--pin-cpu=")) {
+        uint32_t cpu_id = 0;
+        if (!ParseDecimalCpuId(argv[j] + 10, &cpu_id)) {
+          PrintUsage(argv ? argv[0] : nullptr);
+          return 1;
+        }
+        gbench_pin_cpu = cpu_id;
+        gbench_pin_cpu_set = true;
+        continue;
+      }
+      gbenchArgv.push_back(argv[j]);
+    }
+
+    {
+      std::string pin_arg_err;
+      if (!ValidatePinningArguments(gbench_pin_pcore,
+                                    gbench_pin_cpu_set,
+                                    gbench_keep_os_qos,
+                                    &pin_arg_err)) {
+        std::cerr << pin_arg_err << "\n";
+        return 1;
+      }
+    }
+
+    ConfigureBenchmarkExecutionQos(gbench_keep_os_qos);
+    int gbenchArgc = static_cast<int>(gbenchArgv.size());
+    if (!gbench_pin_pcore && !gbench_pin_cpu_set) {
+      return RunGoogleBenchmarks(gbenchArgc, gbenchArgv.data());
+    }
+
+    const BenchmarkCallerCpuPolicy caller_policy = CaptureCallerCpuPolicy();
+#ifdef PH_WINDOWS
+    if (caller_policy.query_failed) {
+      std::cerr << caller_policy.query_error << "\n";
+      return 1;
+    }
+#endif
+    GBenchPinningState pinning_state;
+    g_gbench_pinning_state = &pinning_state;
+    bool pin_ok = false;
+    std::string pin_err;
+    int rc = 1;
+    PlatformThread8MiB gbench_worker;
+    if (!gbench_worker.Start(
+            [&]() {
+#if defined(PH_WINDOWS) || defined(__APPLE__)
+              struct WorkerDoneGuard {
+                GBenchPinningState *state;
+                ~WorkerDoneGuard() {
+                  {
+                    std::lock_guard<std::mutex> lock(state->dispatch_mu);
+                    state->worker_finished = true;
+                  }
+                  state->dispatch_cv.notify_all();
+                }
+              } done_guard{&pinning_state};
+              pinning_state.worker_thread_id = std::this_thread::get_id();
+#endif
+              if (!PinCurrentWorkerThread(caller_policy,
+                                          gbench_pin_pcore,
+                                          gbench_pin_cpu_set,
+                                          gbench_pin_cpu,
+                                          gbench_keep_os_qos,
+                                          &pinning_state.snapshot,
+                                          &pin_err)) {
+                return;
+              }
+              pin_ok = true;
+              rc = RunGoogleBenchmarks(gbenchArgc, gbenchArgv.data());
+            },
+            &pin_err)) {
+      g_gbench_pinning_state = nullptr;
+      std::cerr << pin_err << "\n";
+      return 1;
+    }
+#if defined(PH_WINDOWS) || defined(__APPLE__)
+    {
+      std::unique_lock<std::mutex> lock(pinning_state.dispatch_mu);
+      while (true) {
+        pinning_state.dispatch_cv.wait(lock, [&]() {
+          return pinning_state.has_pending_task ||
+                 pinning_state.worker_finished;
+        });
+        if (pinning_state.has_pending_task) {
+          const std::function<void()> *fn = pinning_state.pending_task;
+          pinning_state.pending_task = nullptr;
+          pinning_state.has_pending_task = false;
+          lock.unlock();
+          (*fn)();
+          lock.lock();
+          pinning_state.pending_task_done = true;
+          pinning_state.dispatch_cv.notify_all();
+        } else if (pinning_state.worker_finished) {
+          break;
+        }
+      }
+    }
+#endif
+    gbench_worker.Join();
+    g_gbench_pinning_state = nullptr;
+    if (!pin_ok) {
+      std::cerr << pin_err << "\n";
+      return 1;
+    }
+    if (!pinning_state.sticky_error.empty()) {
+      std::cerr << pinning_state.sticky_error << "\n";
+      return 1;
+    }
+    return rc;
+#else
+    std::cerr << "Google Benchmark support was disabled at build time "
+                 "(-DPERFECTHASH_ENABLE_GBENCH=OFF).\n";
+    return 1;
+#endif
   }
 
   BenchmarkOptions options;
@@ -2946,25 +5263,60 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  if (options.compare_backends_process &&
+      (options.compare_isa || options.compare_backends)) {
+    std::cerr << "--compare-backends-process is mutually exclusive with "
+                 "--compare-isa and --compare-backends.\n";
+    return 1;
+  }
+  if (options.compare_backends && options.compare_isa) {
+    std::cerr << "--compare-isa and --compare-backends are mutually "
+                 "exclusive.\n";
+    return 1;
+  }
+
+  ConfigureBenchmarkExecutionQos(options.keep_os_qos);
+
+  if (options.compare_backends_process) {
+    return RunBackendCompareProcess(options, argv ? argv[0] : nullptr);
+  }
+
+  PinnedBenchmarkExecutor pinned_executor;
+  struct ScopedExecutorBinding {
+    explicit ScopedExecutorBinding(PinnedBenchmarkExecutor *exec) {
+      g_pinned_benchmark_executor = exec;
+    }
+    ~ScopedExecutorBinding() { g_pinned_benchmark_executor = nullptr; }
+  };
+
+  BenchmarkCallerCpuPolicy standalone_caller_policy;
+  if (options.pin_pcore || options.pin_cpu_set) {
+    standalone_caller_policy = CaptureCallerCpuPolicy();
+#ifdef PH_WINDOWS
+    if (standalone_caller_policy.query_failed) {
+      std::cerr << standalone_caller_policy.query_error << "\n";
+      return 1;
+    }
+#endif
+    std::string pin_err;
+    if (!pinned_executor.Start(standalone_caller_policy,
+                               options.pin_pcore,
+                               options.pin_cpu_set,
+                               options.pin_cpu,
+                               options.keep_os_qos,
+                               &pin_err)) {
+      std::cerr << pin_err << "\n";
+      return 1;
+    }
+  }
+  ScopedExecutorBinding executor_binding(
+      pinned_executor.IsActive() ? &pinned_executor : nullptr);
+
   if (options.process_child) {
     return RunBenchmark(options, nullptr, false);
   }
 
-  if (options.compare_backends_process) {
-    if (options.compare_isa || options.compare_backends) {
-      std::cerr << "--compare-backends-process is mutually exclusive with "
-                   "--compare-isa and --compare-backends.\n";
-      return 1;
-    }
-    return RunBackendCompareProcess(options, argv ? argv[0] : nullptr);
-  }
-
   if (options.compare_backends) {
-    if (options.compare_isa) {
-      std::cerr << "--compare-isa and --compare-backends are mutually "
-                   "exclusive.\n";
-      return 1;
-    }
     return RunBackendCompare(options);
   }
 

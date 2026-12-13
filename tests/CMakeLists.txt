@@ -93,6 +93,13 @@ endif()
 if(TARGET PerfectHashLLVM)
     add_dependencies(perfecthash_unit_tests PerfectHashLLVM)
 endif()
+if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
+    add_dependencies(perfecthash_unit_tests PerfectHashCreateExe PerfectHashBulkCreateExe)
+    target_compile_definitions(perfecthash_unit_tests PRIVATE
+        PERFECTHASH_TEST_CREATE_EXE="$<TARGET_FILE:PerfectHashCreateExe>"
+        PERFECTHASH_TEST_BULK_CREATE_EXE="$<TARGET_FILE:PerfectHashBulkCreateExe>"
+    )
+endif()
 
 add_executable(perfecthash_online_jit_invalid_env
     PerfectHashOnlineJitInvalidEnv.cpp
@@ -124,6 +131,7 @@ add_executable(perfecthash_benchmarks
 target_link_libraries(perfecthash_benchmarks
     PRIVATE
         PerfectHash
+        Threads::Threads
 )
 if(PERFECTHASH_ENABLE_GBENCH)
     target_link_libraries(perfecthash_benchmarks PRIVATE benchmark::benchmark)
@@ -161,7 +169,9 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND TARGET PerfectHashLLVM)
     add_test(NAME perfecthash.benchmarks.sota_modes
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_benchmark_sota_modes.py
             ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:perfecthash_benchmarks>)
-    set_tests_properties(perfecthash.benchmarks.sota_modes PROPERTIES LABELS fast)
+    set_tests_properties(perfecthash.benchmarks.sota_modes PROPERTIES
+        LABELS fast
+        ENVIRONMENT "PERFECTHASH_TEST_EXPECT_GBENCH=$<BOOL:${PERFECTHASH_ENABLE_GBENCH}>")
 endif()
 
 include(GoogleTest)
@@ -674,6 +684,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -DTEST_CROSSCOMPILING=${CMAKE_CROSSCOMPILING}
             -DTEST_CROSSCOMPILING_EMULATOR=${_ph_test_emu}
             -DTEST_BUILD_CONFIG=$<CONFIG>
+            -DTEST_REQUIRE_ACCEL_BUILD=$<BOOL:${PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD}>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_downsized64_codegen_test.cmake
     )
     set_tests_properties(

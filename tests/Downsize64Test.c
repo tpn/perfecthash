@@ -46,13 +46,26 @@ Abstract:
 #ifndef HWCAP2_SVEBITPERM
 #define HWCAP2_SVEBITPERM (1UL << 4)
 #endif
+#elif defined(_WIN32) && \
+    (defined(_M_ARM64) || defined(__aarch64__) || defined(__arm64__))
+#ifndef PF_ARM_SVE_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE_INSTRUCTIONS_AVAILABLE 46
+#endif
+
+#ifndef PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE 47
+#endif
+
+#ifndef PF_ARM_SVE_BITPERM_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE_BITPERM_INSTRUCTIONS_AVAILABLE 51
+#endif
 #endif
 
 static RTL TestRtlBmi2;
 
 static
 BOOLEAN
-HostSupportsLinuxArm64Sve2BitPerm(
+HostSupportsArm64Sve2BitPerm(
     VOID
     )
 {
@@ -65,6 +78,15 @@ HostSupportsLinuxArm64Sve2BitPerm(
     HwCap2 = getauxval(AT_HWCAP2);
     if ((HwCap & HWCAP_SVE) != 0 &&
         (HwCap2 & HWCAP2_SVEBITPERM) != 0) {
+        return TRUE;
+    }
+#elif defined(_WIN32) && \
+    (defined(_M_ARM64) || defined(__aarch64__) || defined(__arm64__)) && \
+    (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
+    if (IsProcessorFeaturePresent(PF_ARM_SVE_INSTRUCTIONS_AVAILABLE) != FALSE &&
+        IsProcessorFeaturePresent(PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE) != FALSE &&
+        IsProcessorFeaturePresent(
+            PF_ARM_SVE_BITPERM_INSTRUCTIONS_AVAILABLE) != FALSE) {
         return TRUE;
     }
 #endif
@@ -80,7 +102,12 @@ QueryRequireSve2BitPermMode(
     )
 {
     int ArgIndex;
+#if defined(_WIN32)
+    CHAR EnvBuffer[16] = { 0 };
+    DWORD EnvLength;
+#else
     const char *EnvValue;
+#endif
 
     for (ArgIndex = 1; ArgIndex < Argc; ArgIndex++) {
         if (strcmp(Argv[ArgIndex], "--require-sve2-bitperm") == 0) {
@@ -88,11 +115,20 @@ QueryRequireSve2BitPermMode(
         }
     }
 
+#if defined(_WIN32)
+    EnvLength = GetEnvironmentVariableA("PERFECT_HASH_REQUIRE_SVE2_BITPERM",
+                                        EnvBuffer,
+                                        ARRAYSIZE(EnvBuffer));
+    if (EnvLength > 0 && !(EnvLength == 1 && EnvBuffer[0] == '0')) {
+        return TRUE;
+    }
+#else
     EnvValue = getenv("PERFECT_HASH_REQUIRE_SVE2_BITPERM");
     if (EnvValue != NULL && EnvValue[0] != '\0' &&
         !(EnvValue[0] == '0' && EnvValue[1] == '\0')) {
         return TRUE;
     }
+#endif
 
     return FALSE;
 }
@@ -146,11 +182,7 @@ SetDisableSve2Env(
     )
 {
 #if defined(_WIN32)
-    if (Value == NULL) {
-        _putenv_s("PERFECT_HASH_DISABLE_SVE2_BITPERM", "");
-    } else {
-        _putenv_s("PERFECT_HASH_DISABLE_SVE2_BITPERM", Value);
-    }
+    (VOID)SetEnvironmentVariableA("PERFECT_HASH_DISABLE_SVE2_BITPERM", Value);
 #else
     if (Value == NULL) {
         unsetenv("PERFECT_HASH_DISABLE_SVE2_BITPERM");
@@ -189,7 +221,7 @@ main(
     size_t Count;
     size_t Offset;
     size_t Index;
-    BOOLEAN HostLinuxSve2BitPerm;
+    BOOLEAN HostArm64Sve2BitPerm;
     BOOLEAN RequireSve2BitPerm;
     BOOLEAN ExpectedSve2Dispatch;
     BOOLEAN HwHasSve2BitPerm;
@@ -206,12 +238,12 @@ main(
     KeysBuffer[3] = 0x7FFFFFFFFFFFFFFEULL;
 
     SetDisableSve2Env(NULL);
-    HostLinuxSve2BitPerm = HostSupportsLinuxArm64Sve2BitPerm();
+    HostArm64Sve2BitPerm = HostSupportsArm64Sve2BitPerm();
     RequireSve2BitPerm = QueryRequireSve2BitPermMode(Argc, Argv);
 #if defined(PH_HAS_ARM64_SVE2_BITPERM)
-    ExpectedSve2Dispatch = HostLinuxSve2BitPerm;
+    ExpectedSve2Dispatch = HostArm64Sve2BitPerm;
 #else
-    UNREFERENCED_PARAMETER(HostLinuxSve2BitPerm);
+    UNREFERENCED_PARAMETER(HostArm64Sve2BitPerm);
     ExpectedSve2Dispatch = FALSE;
 #endif
 

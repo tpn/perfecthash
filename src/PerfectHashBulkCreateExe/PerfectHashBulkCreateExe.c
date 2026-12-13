@@ -16,6 +16,7 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include <PerfectHash/PerfectHashCliQos.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -362,6 +363,7 @@ MaybeTriggerBulkCreateCrashTest(
         RaiseException(0xE0000001, 0, 0, NULL);
     }
 }
+
 DECLSPEC_NORETURN
 VOID
 WINAPI
@@ -379,6 +381,8 @@ mainCRTStartup(
     PPERFECT_HASH_PRINT_MESSAGE PerfectHashPrintMessage;
     PICLASSFACTORY_CREATE_INSTANCE CreateInstance;
     INT NumberOfArguments = 0;
+
+    PhEnableCliExecutionSpeedHighQos();
 
     CommandLineW = GetCommandLineW();
     ArgvW = CommandLineToArgvW(CommandLineW, &NumberOfArguments);

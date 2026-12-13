@@ -143,7 +143,13 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
           & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch arm64 -HostArch arm64 -SkipAutomaticLocation
-          cmake --preset ninja-multi -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DLLVM_DIR=$env:LLVM_DIR" -DPERFECTHASH_STATIC_LLVM=OFF
+          $mscCheck = "$env:RUNNER_TEMP/check_msc_ver_1951.c"
+          Set-Content -Path $mscCheck -Value "#if !defined(_MSC_VER) || (_MSC_VER < 1951)`n#error Windows ARM64 SVE2 BitPerm CI requires MSVC 19.51+ (Visual Studio 2026 18.6+).`n#endif" -Encoding ascii
+          cl.exe /nologo /Zs $mscCheck
+          if ($LASTEXITCODE) {
+            throw "Windows ARM64 SVE2 BitPerm CI gate requires MSVC toolset >= 19.51 (Visual Studio 2026 18.6+)."
+          }
+          cmake --preset ninja-multi -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DLLVM_DIR=$env:LLVM_DIR" -DPERFECTHASH_STATIC_LLVM=OFF -DPERFECTHASH_ENABLE_GBENCH=ON -DPERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD=ON
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -161,6 +167,23 @@ jobs:
         shell: pwsh
         env:
           PERFECT_HASH_ONLINE_MAX_CONCURRENCY: 1
+          PERFECTHASH_TEST_REQUIRE_WIN_QOS_READBACK: 1
         run: |
-          # The x64 job has no LLVM plugin, so the tests that need one run here.
-          ctest --test-dir build -C Release -R '^perfecthash_unit_tests\.|^perfecthash\.llvm\.|^perfecthash\.cli\.hash_jit$' --no-tests=error --output-on-failure --timeout 180
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
+          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch arm64 -HostArch arm64 -SkipAutomaticLocation
+          # The x64 job has no LLVM plugin or native ARM64 codegen check, so run them here.
+          $listed = ctest --test-dir build -C Release -N | Out-String
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($required in @(
+            'perfecthash_unit_tests.Downsize64BitPermParity',
+            'perfecthash.llvm.',
+            'perfecthash.cli.hash_jit',
+            'perfecthash.cli.codegen.downsized64',
+            'perfecthash.benchmarks.sota_modes'
+          )) {
+            if ($listed -notmatch [regex]::Escape($required)) {
+              throw "Missing required Windows ARM64 CTest gate '$required'.`n$listed"
+            }
+          }
+          ctest --test-dir build -C Release -R '^perfecthash_unit_tests\.|^perfecthash\.llvm\.|^perfecthash\.cli\.hash_jit$|^perfecthash\.cli\.codegen\.downsized64$|^perfecthash\.benchmarks\.sota_modes$' --no-tests=error --output-on-failure --timeout 180

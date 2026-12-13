@@ -70,6 +70,8 @@ set(Private_Header_Files
     "PerfectHashCudaSourceEmit.h"
     "PerfectHashOnlineJitPrivate.h"
     "PerfectHashPath.h"
+    "PerfectHashCliQos.h"
+    "PerfectHashPcoreSelect.h"
     "PerfectHashPrimes.h"
     "PerfectHashPrivate.h"
     "PerfectHashTable.h"
@@ -3497,8 +3499,17 @@ if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_X86_64)
 endif()
 
 set(PERFECTHASH_HAS_ARM64_SVE2_BITPERM FALSE CACHE INTERNAL "SVE2 BitPerm kernel compiled" FORCE)
-if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
-    set(_ph_sve2_kernel_flags "-march=armv8-a+sve2-bitperm" "-msve-vector-bits=scalable")
+if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        set(_ph_sve2_kernel_flags "")
+        set(_ph_sve2_native_arch_flag "")
+    elseif(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set(_ph_sve2_kernel_flags "/clang:-march=armv8-a+sve2-bitperm" "/clang:-msve-vector-bits=scalable")
+        set(_ph_sve2_native_arch_flag "/clang:-march=native")
+    else()
+        set(_ph_sve2_kernel_flags "-march=armv8-a+sve2-bitperm" "-msve-vector-bits=scalable")
+        set(_ph_sve2_native_arch_flag "-march=native")
+    endif()
     set(_ph_try_configs "")
     if(CMAKE_CONFIGURATION_TYPES)
         set(_ph_try_configs ${CMAKE_CONFIGURATION_TYPES})
@@ -3524,9 +3535,48 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
         endif()
     endforeach()
 
-    set(_ph_sve2_probe_fingerprint
-        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_C_STANDARD_LIBRARIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${PERFECTHASH_ENABLE_NATIVE_ARCH}|${_ph_sve2_kernel_flags}${_ph_sve2_cfg_flags_sig}"
+    string(CONCAT _ph_sve2_probe_code
+        "#include <arm_sve.h>\n"
+        "#include <stddef.h>\n"
+        "#include <stdint.h>\n"
+        "uint64_t PhProbeSve2BitPerm(const uint64_t *Keys64, size_t Count, uint64_t Mask, uint32_t *Dest32);\n"
+        "uint64_t PhProbeSve2BitPerm(const uint64_t *Keys64, size_t Count, uint64_t Mask, uint32_t *Dest32) {\n"
+        "    size_t Lanes64 = (size_t)svcntd();\n"
+        "    size_t Lanes32 = (size_t)svcntw();\n"
+        "    svbool_t PgAll64 = svptrue_b64();\n"
+        "    svbool_t PgAll32 = svptrue_b32();\n"
+        "    svuint64_t MaskVec = svdup_n_u64(Mask);\n"
+        "    svuint64_t ScalarVec;\n"
+        "    svuint64_t ScalarExt;\n"
+        "    if (Count >= Lanes64 * 2) {\n"
+        "        svuint64_t Vec0 = svld1_u64(PgAll64, Keys64);\n"
+        "        svuint64_t Vec1 = svld1_u64(PgAll64, Keys64 + Lanes64);\n"
+        "        svuint64_t Ext0 = svbext_u64(Vec0, MaskVec);\n"
+        "        svuint64_t Ext1 = svbext_u64(Vec1, MaskVec);\n"
+        "        svuint32_t Pack = svuzp1_u32(svreinterpret_u32_u64(Ext0), svreinterpret_u32_u64(Ext1));\n"
+        "        svst1_u32(PgAll32, Dest32, Pack);\n"
+        "    }\n"
+        "    if (Lanes32 > 0 && Count > 0) {\n"
+        "        svbool_t PgTail = svwhilelt_b64_u64((uint64_t)0, (uint64_t)Count);\n"
+        "        svuint64_t VecTail = svld1_u64(PgTail, Keys64);\n"
+        "        svuint64_t ExtTail = svbext_u64(VecTail, MaskVec);\n"
+        "        svst1w_u64(PgTail, Dest32, ExtTail);\n"
+        "    }\n"
+        "    ScalarVec = svdup_n_u64(Mask);\n"
+        "    ScalarExt = svbext_n_u64(ScalarVec, Mask);\n"
+        "    return svlastb_u64(svptrue_pat_b64(SV_VL1), ScalarExt);\n"
+        "}\n"
     )
+    string(SHA256 _ph_sve2_probe_code_sha256 "${_ph_sve2_probe_code}")
+    string(SHA256 _ph_sve2_env_sha256
+        "$ENV{INCLUDE}|$ENV{EXTERNAL_INCLUDE}|$ENV{CL}|$ENV{_CL_}|$ENV{CPATH}|$ENV{C_INCLUDE_PATH}|$ENV{PATH}"
+    )
+
+    set(_ph_sve2_probe_fingerprint
+        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_C_STANDARD_LIBRARIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${PERFECTHASH_ENABLE_NATIVE_ARCH}|${_ph_sve2_kernel_flags}|probe:${_ph_sve2_probe_code_sha256}|env:${_ph_sve2_env_sha256}${_ph_sve2_cfg_flags_sig}"
+    )
+    unset(_ph_sve2_env_sha256)
+    unset(_ph_sve2_probe_code_sha256)
     unset(_ph_sve2_cfg_flags_sig)
     if(NOT "${_PERFECTHASH_SVE2_PROBE_FINGERPRINT}" STREQUAL "${_ph_sve2_probe_fingerprint}")
         unset(PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM CACHE)
@@ -3551,16 +3601,7 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
         set(_ph_sve2_probe_bin "${_ph_sve2_probe_root}/build")
         file(REMOVE_RECURSE "${_ph_sve2_probe_root}")
         file(MAKE_DIRECTORY "${_ph_sve2_probe_src}")
-        file(WRITE "${_ph_sve2_probe_src}/sve2_probe.c"
-            "#include <arm_sve.h>\n"
-            "#include <stdint.h>\n"
-            "uint64_t PhProbeSve2BitPerm(uint64_t Value, uint64_t Mask);\n"
-            "uint64_t PhProbeSve2BitPerm(uint64_t Value, uint64_t Mask) {\n"
-            "    svuint64_t Vec = svdup_n_u64(Value);\n"
-            "    svuint64_t Ext = svbext_n_u64(Vec, Mask);\n"
-            "    return svlastb_u64(svptrue_pat_b64(SV_VL1), Ext);\n"
-            "}\n"
-        )
+        file(WRITE "${_ph_sve2_probe_src}/sve2_probe.c" "${_ph_sve2_probe_code}")
         file(WRITE "${_ph_sve2_probe_root}/probe_plat_vars.cmake"
             "# Auto-generated platform variables for SVE2 try_compile probe\n"
         )
@@ -3585,12 +3626,14 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
             "endif()\n"
             "project(PhSve2Probe LANGUAGES C)\n"
             "add_library(ph_sve2_probe OBJECT sve2_probe.c)\n"
-            "if(PH_ENABLE_NATIVE_ARCH)\n"
-            "    target_compile_options(ph_sve2_probe PRIVATE -march=native)\n"
+            "if(PH_ENABLE_NATIVE_ARCH AND NOT \"${_ph_sve2_native_arch_flag}\" STREQUAL \"\")\n"
+            "    target_compile_options(ph_sve2_probe PRIVATE \"${_ph_sve2_native_arch_flag}\")\n"
             "endif()\n"
-            "set_source_files_properties(sve2_probe.c PROPERTIES\n"
-            "    COMPILE_OPTIONS \"-march=armv8-a+sve2-bitperm;-msve-vector-bits=scalable\"\n"
-            ")\n"
+            "if(NOT \"${_ph_sve2_kernel_flags}\" STREQUAL \"\")\n"
+            "    set_source_files_properties(sve2_probe.c PROPERTIES\n"
+            "        COMPILE_OPTIONS \"${_ph_sve2_kernel_flags}\"\n"
+            "    )\n"
+            "endif()\n"
         )
         set(_ph_saved_try_cfg "${CMAKE_TRY_COMPILE_CONFIGURATION}")
         set(_ph_had_try_plat_vars FALSE)
@@ -3716,18 +3759,35 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC AND NOT MSVC)
         unset(_ph_sve2_probe_src)
         unset(_ph_sve2_probe_root)
     endif()
+    unset(_ph_sve2_probe_code)
     unset(_ph_try_configs)
 
     if(PERFECTHASH_COMPILER_SUPPORTS_SVE2_BITPERM)
         add_compile_definitions(PH_HAS_ARM64_SVE2_BITPERM=1)
         set(PERFECTHASH_HAS_ARM64_SVE2_BITPERM TRUE CACHE INTERNAL "SVE2 BitPerm kernel compiled" FORCE)
-        set_source_files_properties(
-            "Downsize64Sve2.c"
-            PROPERTIES
-            COMPILE_OPTIONS "${_ph_sve2_kernel_flags}"
-        )
+        if(NOT "${_ph_sve2_kernel_flags}" STREQUAL "")
+            set_source_files_properties(
+                "Downsize64Sve2.c"
+                PROPERTIES
+                COMPILE_OPTIONS "${_ph_sve2_kernel_flags}"
+            )
+        endif()
     endif()
     unset(_ph_sve2_kernel_flags)
+    unset(_ph_sve2_native_arch_flag)
+endif()
+
+option(
+    PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD
+    "Fail CMake configure/test if ARM64 SVE2 BitPerm accelerated code cannot be compiled"
+    OFF
+)
+if(PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD AND
+   NOT PERFECTHASH_HAS_ARM64_SVE2_BITPERM)
+    message(FATAL_ERROR
+        "PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD=ON, but the active "
+        "compiler configuration did not enable ARM64 SVE2 BitPerm support."
+    )
 endif()
 
 if(WIN32)

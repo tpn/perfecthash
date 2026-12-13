@@ -16,12 +16,14 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include <PerfectHash/PerfectHashCliQos.h>
 
 //
 // Main entry point.
 //
 
 #ifdef PH_WINDOWS
+
 DECLSPEC_NORETURN
 VOID
 WINAPI
@@ -39,6 +41,8 @@ mainCRTStartup(
     PPERFECT_HASH_PRINT_MESSAGE PerfectHashPrintMessage;
     PICLASSFACTORY_CREATE_INSTANCE CreateInstance;
     INT NumberOfArguments = 0;
+
+    PhEnableCliExecutionSpeedHighQos();
 
     CommandLineW = GetCommandLineW();
     ArgvW = CommandLineToArgvW(CommandLineW, &NumberOfArguments);

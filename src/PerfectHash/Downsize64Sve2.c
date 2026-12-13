@@ -19,11 +19,12 @@ Abstract:
 #include "Downsize64.h"
 
 #if defined(PH_HAS_ARM64_SVE2_BITPERM) && \
-    (defined(__aarch64__) || defined(__arm64__)) && \
+    (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)) && \
     (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
 
 #include <arm_sve.h>
 
+DECLSPEC_NOINLINE
 uint64_t
 PhExtractBits64Sve2BitPerm(
     _In_ uint64_t Value,
@@ -38,6 +39,7 @@ PhExtractBits64Sve2BitPerm(
     return svlastb_u64(svptrue_pat_b64(SV_VL1), Extracted);
 }
 
+DECLSPEC_NOINLINE
 VOID
 PhDownsizeChunk64Sve2BitPerm(
     _In_reads_bytes_(Count * sizeof(uint64_t)) const void *Keys,
@@ -149,6 +151,7 @@ PhDownsizeChunk64Sve2BitPerm(
 
 #else
 
+DECLSPEC_NOINLINE
 uint64_t
 PhExtractBits64Sve2BitPerm(
     _In_ uint64_t Value,
@@ -158,6 +161,7 @@ PhExtractBits64Sve2BitPerm(
     return (uint64_t)ExtractBits64_C((ULONGLONG)Value, (ULONGLONG)Mask);
 }
 
+DECLSPEC_NOINLINE
 VOID
 PhDownsizeChunk64Sve2BitPerm(
     _In_reads_bytes_(Count * sizeof(uint64_t)) const void *Keys,
