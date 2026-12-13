@@ -10,9 +10,7 @@ int main(void)
 {
 #ifdef PH_HAS_ARM64_NEON
     const PERFECT_HASH_HASH_FUNCTION_ID Hashes[] = {
-        PerfectHashHashMulshrolate1RXFunctionId,
         PerfectHashHashMulshrolate2RXFunctionId,
-        PerfectHashHashMulshrolate3RXFunctionId,
         PerfectHashHashMulshrolate4RXFunctionId,
     };
     KEY Keys[] = {1, 3, 5, 7, 9, 11, 13, 15, 17};

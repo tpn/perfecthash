@@ -70,21 +70,7 @@ extern const PLOAD_PERFECT_HASH_TABLE_IMPL LoaderRoutines[];
 extern const PPERFECT_HASH_TABLE_INDEX IndexRoutines[];
 
 //
-// Declare an array of fast-index routines.  Unlike our other arrays that are
-// all indexed by enumeration IDs, this array captures <algorith, hash, mask,
-// func> tuples of supporting fast index routines.  The inline method below
-// (CompletePerfectHashTableInitialization()) is responsible for walking the
-// array and determining if there is an entry present for the requested IDs.
-// This approach has been selected over a 3-dimensional array as there will only
-// typically be a small number of fast-index routines and maintaining a 3D array
-// of mostly NULLs is cumbersome.
-//
-
-extern const PERFECT_HASH_TABLE_FAST_INDEX_TUPLE FastIndexRoutines[];
-extern const BYTE NumberOfFastIndexRoutines;
-
-//
-// As above, but for raw C string representations of Index() routines.
+// Declare an array of raw C string representations of Index() routines.
 //
 
 extern const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE IndexImplStringTuples[];
@@ -182,7 +168,6 @@ CompletePerfectHashTableInitialization(
     PERFECT_HASH_ALGORITHM_ID AlgorithmId;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
-    PCPERFECT_HASH_TABLE_FAST_INDEX_TUPLE FastIndexTuple;
     PCPERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE StringTuple;
     PPERFECT_HASH_TABLE_VTBL Vtbl;
 
@@ -238,37 +223,9 @@ CompletePerfectHashTableInitialization(
 
     } else {
 
-        //
-        // Default the slow index to the normal index routine.
-        //
-
         Vtbl->SlowIndex = IndexRoutines[AlgorithmId];
-
-        //
-        // Walk the fast index routine tuples and see if any of the entries match
-        // the IDs being requested.  If so, save the routine to Vtbl->FastIndex.
-        //
-
         Vtbl->FastIndex = NULL;
-
-        for (Index = 0; Index < NumberOfFastIndexRoutines; Index++) {
-
-            FastIndexTuple = &FastIndexRoutines[Index];
-
-            IsMatch = (
-                AlgorithmId == FastIndexTuple->AlgorithmId &&
-                HashFunctionId == FastIndexTuple->HashFunctionId &&
-                MaskFunctionId == FastIndexTuple->MaskFunctionId
-            );
-
-            if (IsMatch) {
-                Vtbl->FastIndex = FastIndexTuple->FastIndex;
-                break;
-            }
-
-        }
-
-        Vtbl->Index = (Vtbl->FastIndex ? Vtbl->FastIndex : Vtbl->SlowIndex);
+        Vtbl->Index = Vtbl->SlowIndex;
     }
 
 

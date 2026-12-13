@@ -278,7 +278,7 @@ Table Create Flags:
         whilst searching for a perfect hash solution into the final output
         names, e.g.:
 
-            C:\Temp\output\KernelBase_2485_1_Chm01_Crc32Rotate_And\...
+            C:\Temp\output\KernelBase_2485_1_Chm01_MultiplyShiftR_And\...
                                            ^
                                            Number of resize events.
 
@@ -287,25 +287,25 @@ Table Create Flags:
         When set, incorporates the number of table elements (i.e. the final
         table size) into the output path, e.g.:
 
-            C:\Temp\output\KernelBase_2485_16384_Chm01_Crc32Rotate_And\...
+            C:\Temp\output\KernelBase_2485_16384_Chm01_MultiplyShiftR_And\...
                                            ^
                                            Number of table elements.
 
         N.B. These two flags can be combined, yielding a path as follows:
 
-            C:\Temp\output\KernelBase_2485_1_16384_Chm01_Crc32Rotate_And\...
+            C:\Temp\output\KernelBase_2485_1_16384_Chm01_MultiplyShiftR_And\...
 
         N.B. It is important to understand how table resize events impact the
              behavior of this program if one or both of these flags are present.
              Using the example above, the initial path that will be used for
              the solution will be:
 
-                C:\Temp\output\KernelBase_2485_0_8192_Chm01_Crc32Rotate_And\...
+                C:\Temp\output\KernelBase_2485_0_8192_Chm01_MultiplyShiftR_And\...
 
              After the maximum number of attempts are reached, a table resize
              event occurs; the new path component will be:
 
-                C:\Temp\output\KernelBase_2485_1_16384_Chm01_Crc32Rotate_And\...
+                C:\Temp\output\KernelBase_2485_1_16384_Chm01_MultiplyShiftR_And\...
 
              However, the actual renaming of the directory is not done until
              a solution has been found and all files have been written.  If
@@ -322,7 +322,7 @@ Table Create Flags:
              This program takes the latter approach.  The existing directory
              will be moved to:
 
-                C:\Temp\output\old\KernelBase_1_16384_Chm01_Crc32Rotate_And_2018-11-19-011023-512\...
+                C:\Temp\output\old\KernelBase_1_16384_Chm01_MultiplyShiftR_And_2018-11-19-011023-512\...
 
              The timestamp appended to the directory name is derived from the
              existing directory's creation time, which should ensure uniqueness.
@@ -371,9 +371,9 @@ Table Create Flags:
 
         When set, tries to hash keys with routines compiled for the table by
         the LLVM JIT.  Applies to Chm01 with 32-bit keys, the And mask function,
-        and the MultiplyShiftR, MultiplyShiftLR, MultiplyShiftRMultiply,
-        MultiplyShiftR2, MultiplyShiftRX and Mulshrolate1RX through
-        Mulshrolate4RX hash functions.  When the JIT routines are available,
+        and all curated hash functions (MultiplyShiftR, MultiplyShiftRX,
+        Mulshrolate2RX, and Mulshrolate4RX).  When the JIT routines are
+        available,
         they take precedence over the AVX2, AVX512 and NEON routines; when
         they are not (for example, if LLVM support is absent), solving
         continues with those routines.  The UsedJitHashFunction column of the
@@ -383,10 +383,10 @@ Table Create Flags:
 
     --DoNotTryUseNeonHashFunction
 
-        Disables ARM64 NEON key hashing for MultiplyShiftR, MultiplyShiftRX, and
-        Mulshrolate1RX through Mulshrolate4RX when HashAllKeysFirst is set.
-        Both 16-bit and 32-bit vertices support NEON. A selected hash JIT
-        takes precedence.
+        Disables ARM64 NEON key hashing for MultiplyShiftR, MultiplyShiftRX,
+        Mulshrolate2RX, and Mulshrolate4RX when HashAllKeysFirst is set.  Both
+        16-bit and 32-bit vertices support NEON.  A selected hash JIT takes
+        precedence.
 
     --DoNotTryUseAvx2MemoryCoverageFunction
 
@@ -892,41 +892,10 @@ Algorithms:
 All Hash Functions:
 
    ID | Name (Number of Seeds)
-    2   Jenkins (2)
-    4   RotateXor (4)
-    7   Dummy (3)
-    8   Crc32RotateXor (3)
-   10   Djb (2)
-   11   DjbXor (2)
-   12   Fnv (2)
-   13   Crc32Not (2)
-   14   Crc32RotateX (3)
-   15   Crc32RotateXY (3)
-   16   Crc32RotateWXYZ (3)
-   17   RotateMultiplyXorRotate (3)
-   18   ShiftMultiplyXorShift (3)
-   19   ShiftMultiplyXorShift2 (6)
-   20   RotateMultiplyXorRotate2 (6)
-   21   MultiplyRotateR (3)
-   22   MultiplyRotateLR (3)
-   23   MultiplyShiftR (3)
-   24   MultiplyShiftLR (3)
-   25   Multiply (2)
-   26   MultiplyXor (4)
-   27   MultiplyRotateRMultiply (5)
-   28   MultiplyRotateR2 (5)
-   29   MultiplyShiftRMultiply (5)
-   30   MultiplyShiftR2 (5)
-   31   RotateRMultiply (3)
-   32   RotateRMultiplyRotateR (3)
-   33   Multiply643ShiftR (5)
-   34   Multiply644ShiftR (5)
-   35   MultiplyShiftRX (3)
-   36   Mulshrolate1RX (3)
-   37   Mulshrolate2RX (3)
-   38   Mulshrolate3RX (4)
-   39   Mulshrolate4RX (5)
-   40   Scratch (8)
+    1   MultiplyShiftR (3)
+    2   MultiplyShiftRX (3)
+    3   Mulshrolate2RX (3)
+    4   Mulshrolate4RX (5)
 
 Mask Functions:
 

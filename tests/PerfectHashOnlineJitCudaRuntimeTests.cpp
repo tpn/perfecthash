@@ -1367,7 +1367,7 @@ int main() {
 
     PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
     if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
-                                   PhOnlineJitHashMulshrolate3RX,
+                                   PhOnlineJitHashMulshrolate4RX,
                                    keys64_runs.data(),
                                    keys64_runs.size(),
                                    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |

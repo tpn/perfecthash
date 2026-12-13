@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
             env.pop("LD_DEBUG_OUTPUT", None)
             env["LD_DEBUG"] = "libs"
         result = subprocess.run(
-            [exe, keys, directory, "Chm02", "Mulshrolate3RX", "And", "1",
+            [exe, keys, directory, "Chm02", "Mulshrolate2RX", "And", "1",
              "--NoFileIo", "--DisableCsvOutputFile", "--Quiet"],
             env=env,
             capture_output=True, text=True, timeout=30,

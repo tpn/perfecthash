@@ -70,13 +70,8 @@ typedef struct PH_ONLINE_JIT_TABLE_INFO {
 
 typedef enum PH_ONLINE_JIT_HASH_FUNCTION {
     PhOnlineJitHashMultiplyShiftR = 0,
-    PhOnlineJitHashMultiplyShiftLR,
-    PhOnlineJitHashMultiplyShiftRMultiply,
-    PhOnlineJitHashMultiplyShiftR2,
     PhOnlineJitHashMultiplyShiftRX,
-    PhOnlineJitHashMulshrolate1RX,
     PhOnlineJitHashMulshrolate2RX,
-    PhOnlineJitHashMulshrolate3RX,
     PhOnlineJitHashMulshrolate4RX,
 } PH_ONLINE_JIT_HASH_FUNCTION;
 

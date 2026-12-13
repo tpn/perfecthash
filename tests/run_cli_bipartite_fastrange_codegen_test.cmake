@@ -54,7 +54,7 @@ set(codegen_args
   "-DTEST_EXE=${TEST_EXE}"
   "-DTEST_KEYS=${keys_file}"
   "-DTEST_OUTPUT=${TEST_OUTPUT}/codegen"
-  "-DTEST_ARGS=Chm01|Mulshrolate3RX|And|4"
+  "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|4"
   "-DTEST_FLAGS=--Quiet|${TEST_MODE_FLAG}"
   "-DTEST_PYTHON=${TEST_PYTHON}"
   "-DTEST_CARGO=${TEST_CARGO}"

@@ -146,7 +146,7 @@ def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
     )
     out32 = array("I", [0]) * len(keys32)
     options = BuildTableOptions(
-        hash_function=GoodHashFunction.Mulshrolate3RX,
+        hash_function=GoodHashFunction.Mulshrolate4RX,
         bipartite=True,
         fast_range=True,
     )

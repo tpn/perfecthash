@@ -119,9 +119,7 @@ The currently supported curated set is:
 
 - `MultiplyShiftR`
 - `MultiplyShiftRX`
-- `Mulshrolate1RX`
 - `Mulshrolate2RX`
-- `Mulshrolate3RX`
 - `Mulshrolate4RX`
 
 These names are preserved exactly as-is in the Python CLI and API.

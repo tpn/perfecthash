@@ -43,12 +43,9 @@ def width_available(hash_arg, backend, width, isa):
     return str(width) in compiled[1].split()
 
 
-for name in ("Mulshrolate4RX", "Mulshrolate3RX"):
+for name in ("Mulshrolate4RX", "Mulshrolate2RX"):
     hash_arg = f"--hash={name}"
     output, rows, skipped = compare(hash_arg)
-    # RawDog's x4 skip for 3RX must leave the later x8 and x16 entries intact.
-    if name == "Mulshrolate3RX" and ("rawdog", "x4") not in skipped:
-        raise AssertionError(f"Expected RawDog x4 skip\n{output}")
     for backend in ("llvm", "rawdog"):
         if (backend, "x1") not in rows:
             raise AssertionError(f"Missing {backend} scalar baseline\n{output}")
@@ -58,7 +55,7 @@ for name in ("Mulshrolate4RX", "Mulshrolate3RX"):
             if (entry in rows) != available or (entry in skipped) == available:
                 raise AssertionError(f"{entry} availability was {available}\n{output}")
 
-    if name == "Mulshrolate3RX":
+    if name == "Mulshrolate2RX":
         output, capped_rows, capped_skips = compare(hash_arg, "--jit-max-isa=avx")
         avx_entries = {(backend, width) for backend in ("llvm", "rawdog")
                        for width in ("x1", "x4")}

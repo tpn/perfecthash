@@ -9,10 +9,10 @@ Module Name:
 Abstract:
 
     This module implements AVX2 and AVX-512 vectorized GraphHashKeys and
-    GraphHashKeys16 routines across all six curated PerfectHash hash functions:
-    MultiplyShiftR, MultiplyShiftRX, Mulshrolate1RX, Mulshrolate2RX,
-    Mulshrolate3RX, and Mulshrolate4RX, supporting standard power-of-two CHM,
-    bipartite power-of-two CHM, and Lemire FastRange32 bipartite CHM.
+    GraphHashKeys16 routines across all four curated PerfectHash hash
+    functions: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, and
+    Mulshrolate4RX, supporting standard power-of-two CHM, bipartite
+    power-of-two CHM, and Lemire FastRange32 bipartite CHM.
 
     All functions carry explicit per-function target attributes so portable
     builds (-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF) compile cleanly while runtime
@@ -963,38 +963,7 @@ End:                                                                           \
     Vertex1 = (Key * Seed1) >> Seed3.Byte1; \
     Vertex2 = (Key * Seed2) >> Seed3.Byte1;
 
-// 3. Mulshrolate1RX
-#define AVX2_BODY_MS1RX                                                     \
-    Vertex1Ymm = _mm256_srl_epi32(                                          \
-        PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),          \
-                            Rot1RightXmm,                                   \
-                            Rot1LeftXmm),                                   \
-        Shift1Xmm);                                                         \
-    Vertex2Ymm = _mm256_srl_epi32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm),    \
-                                  Shift1Xmm);
-
-#define AVX2_FR_MS1RX                                                  \
-    U1Ymm = PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm), \
-                                Rot1RightXmm,                          \
-                                Rot1LeftXmm);                          \
-    U2Ymm = _mm256_mullo_epi32(KeysYmm, Seed2Ymm);
-
-#define AVX512_BODY_MS1RX                                                   \
-    Vertex1Zmm = _mm512_srl_epi32(                                          \
-        _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm), Rot1Zmm),  \
-        Shift1Xmm);                                                         \
-    Vertex2Zmm = _mm512_srl_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm),    \
-                                  Shift1Xmm);
-
-#define AVX512_FR_MS1RX                                                     \
-    U1Zmm = _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm), Rot1Zmm); \
-    U2Zmm = _mm512_mullo_epi32(KeysZmm, Seed2Zmm);
-
-#define SCALAR_BODY_MS1RX                                             \
-    Vertex1 = RotateRight32(Key * Seed1, Seed3.Byte2) >> Seed3.Byte1; \
-    Vertex2 = (Key * Seed2) >> Seed3.Byte1;
-
-// 4. Mulshrolate2RX
+// 3. Mulshrolate2RX
 #define AVX2_BODY_MS2RX                                                     \
     Vertex1Ymm = _mm256_srl_epi32(                                          \
         PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),          \
@@ -1031,53 +1000,7 @@ End:                                                                           \
     Vertex1 = RotateRight32(Key * Seed1, Seed3.Byte2) >> Seed3.Byte1; \
     Vertex2 = RotateRight32(Key * Seed2, Seed3.Byte3) >> Seed3.Byte1;
 
-// 5. Mulshrolate3RX
-#define AVX2_BODY_MS3RX                                                     \
-    Vertex1Ymm = _mm256_srl_epi32(                                          \
-        _mm256_mullo_epi32(                                                 \
-            PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),      \
-                                Rot1RightXmm,                               \
-                                Rot1LeftXmm),                               \
-            Seed4Ymm),                                                      \
-        Shift1Xmm);                                                         \
-    Vertex2Ymm = _mm256_srl_epi32(                                          \
-        PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm),          \
-                            Rot2RightXmm,                                   \
-                            Rot2LeftXmm),                                   \
-        Shift1Xmm);
-
-#define AVX2_FR_MS3RX                                                       \
-    U1Ymm = _mm256_mullo_epi32(                                             \
-        PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed1Ymm),          \
-                            Rot1RightXmm,                                   \
-                            Rot1LeftXmm),                                   \
-        Seed4Ymm);                                                          \
-    U2Ymm = PhAvx2RotateRight32(_mm256_mullo_epi32(KeysYmm, Seed2Ymm),      \
-                                Rot2RightXmm,                               \
-                                Rot2LeftXmm);
-
-#define AVX512_BODY_MS3RX                                                   \
-    Vertex1Zmm = _mm512_srl_epi32(                                          \
-        _mm512_mullo_epi32(                                                 \
-            _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm),        \
-                              Rot1Zmm),                                     \
-            Seed4Zmm),                                                      \
-        Shift1Xmm);                                                         \
-    Vertex2Zmm = _mm512_srl_epi32(                                          \
-        _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm), Rot2Zmm),  \
-        Shift1Xmm);
-
-#define AVX512_FR_MS3RX                                                     \
-    U1Zmm = _mm512_mullo_epi32(                                             \
-        _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm), Rot1Zmm),  \
-        Seed4Zmm);                                                          \
-    U2Zmm = _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm), Rot2Zmm);
-
-#define SCALAR_BODY_MS3RX                                                       \
-    Vertex1 = (RotateRight32(Key * Seed1, Seed3.Byte2) * Seed4) >> Seed3.Byte1; \
-    Vertex2 = RotateRight32(Key * Seed2, Seed3.Byte3) >> Seed3.Byte1;
-
-// 6. Mulshrolate4RX
+// 4. Mulshrolate4RX
 #define AVX2_BODY_MS4RX                                                     \
     Vertex1Ymm = _mm256_srl_epi32(                                          \
         _mm256_mullo_epi32(                                                 \
@@ -1132,33 +1055,25 @@ End:                                                                           \
     Vertex1 = (RotateRight32(Key * Seed1, Seed3.Byte2) * Seed4) >> Seed3.Byte1; \
     Vertex2 = (RotateRight32(Key * Seed2, Seed3.Byte3) * Seed5) >> Seed3.Byte1;
 
-// Instantiate all 24 routines (6 curated hashes x {32, 16} x {AVX2, AVX512})
+// Instantiate all 16 routines (4 curated hashes x {32, 16} x {AVX2, AVX512})
 DEFINE_GRAPH_HASH_KEYS_AVX2(MultiplyShiftR, AVX2_BODY_MSR, AVX2_FR_MSR, SCALAR_BODY_MSR)
 DEFINE_GRAPH_HASH_KEYS_AVX2(MultiplyShiftRX, AVX2_BODY_MSRX, AVX2_FR_MSRX, SCALAR_BODY_MSRX)
-DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate1RX, AVX2_BODY_MS1RX, AVX2_FR_MS1RX, SCALAR_BODY_MS1RX)
 DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate2RX, AVX2_BODY_MS2RX, AVX2_FR_MS2RX, SCALAR_BODY_MS2RX)
-DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate3RX, AVX2_BODY_MS3RX, AVX2_FR_MS3RX, SCALAR_BODY_MS3RX)
 DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate4RX, AVX2_BODY_MS4RX, AVX2_FR_MS4RX, SCALAR_BODY_MS4RX)
 
 DEFINE_GRAPH_HASH_KEYS16_AVX2(MultiplyShiftR, AVX2_BODY_MSR, AVX2_FR_MSR, SCALAR_BODY_MSR)
 DEFINE_GRAPH_HASH_KEYS16_AVX2(MultiplyShiftRX, AVX2_BODY_MSRX, AVX2_FR_MSRX, SCALAR_BODY_MSRX)
-DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate1RX, AVX2_BODY_MS1RX, AVX2_FR_MS1RX, SCALAR_BODY_MS1RX)
 DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate2RX, AVX2_BODY_MS2RX, AVX2_FR_MS2RX, SCALAR_BODY_MS2RX)
-DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate3RX, AVX2_BODY_MS3RX, AVX2_FR_MS3RX, SCALAR_BODY_MS3RX)
 DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate4RX, AVX2_BODY_MS4RX, AVX2_FR_MS4RX, SCALAR_BODY_MS4RX)
 
 DEFINE_GRAPH_HASH_KEYS_AVX512(MultiplyShiftR, AVX512_BODY_MSR, AVX512_FR_MSR, SCALAR_BODY_MSR)
 DEFINE_GRAPH_HASH_KEYS_AVX512(MultiplyShiftRX, AVX512_BODY_MSRX, AVX512_FR_MSRX, SCALAR_BODY_MSRX)
-DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate1RX, AVX512_BODY_MS1RX, AVX512_FR_MS1RX, SCALAR_BODY_MS1RX)
 DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate2RX, AVX512_BODY_MS2RX, AVX512_FR_MS2RX, SCALAR_BODY_MS2RX)
-DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate3RX, AVX512_BODY_MS3RX, AVX512_FR_MS3RX, SCALAR_BODY_MS3RX)
 DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate4RX, AVX512_BODY_MS4RX, AVX512_FR_MS4RX, SCALAR_BODY_MS4RX)
 
 DEFINE_GRAPH_HASH_KEYS16_AVX512(MultiplyShiftR, AVX512_BODY_MSR, AVX512_FR_MSR, SCALAR_BODY_MSR)
 DEFINE_GRAPH_HASH_KEYS16_AVX512(MultiplyShiftRX, AVX512_BODY_MSRX, AVX512_FR_MSRX, SCALAR_BODY_MSRX)
-DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate1RX, AVX512_BODY_MS1RX, AVX512_FR_MS1RX, SCALAR_BODY_MS1RX)
 DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate2RX, AVX512_BODY_MS2RX, AVX512_FR_MS2RX, SCALAR_BODY_MS2RX)
-DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate3RX, AVX512_BODY_MS3RX, AVX512_FR_MS3RX, SCALAR_BODY_MS3RX)
 DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate4RX, AVX512_BODY_MS4RX, AVX512_FR_MS4RX, SCALAR_BODY_MS4RX)
 
 #else

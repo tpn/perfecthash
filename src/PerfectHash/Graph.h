@@ -134,11 +134,10 @@ typedef union _VERTEX3 {
 // "multiply-shift"-derived routines.)
 //
 // [*]: This was written well before we found a swath of much faster routines
-//      (i.e., MultiplyShiftR, RotateMultiplyXorRotate etc.) that also have
-//      never been observed to require a table resize in order to solve; albeit
-//      at much poorer solving rates for certain key sets.  Table resizes are
-//      still a useful tool to immediately improve the solving rate for a given
-//      hash function by many orders of magnitude, so the point still stands.
+//      (i.e., MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX) that solve
+//      tightly packed tables with ultra-low lookup latency.  Table resizes
+//      remain a useful tool to immediately improve the solving rate for a
+//      given hash function by orders of magnitude when needed.
 //
 // Typically, the more complex the hash function, the better it performs, and
 // vice versa.  Complexity in this case usually correlates directly to the

@@ -190,21 +190,9 @@ bool ParseHashFunction(std::string_view value,
     return true;
   }
 
-  if (lowered == "mulshrolate1rx" || lowered == "msrol1rx") {
-    *id = PerfectHashHashMulshrolate1RXFunctionId;
-    *name = "Mulshrolate1RX";
-    return true;
-  }
-
   if (lowered == "mulshrolate2rx" || lowered == "msrol2rx") {
     *id = PerfectHashHashMulshrolate2RXFunctionId;
     *name = "Mulshrolate2RX";
-    return true;
-  }
-
-  if (lowered == "mulshrolate3rx" || lowered == "msrol3rx") {
-    *id = PerfectHashHashMulshrolate3RXFunctionId;
-    *name = "Mulshrolate3RX";
     return true;
   }
 
@@ -628,8 +616,7 @@ void PrintUsage(const char *exe) {
             << " [--seed1=VALUE] [--seed2=VALUE] [--seed3=VALUE]"
             << " [--seed3-byte1=VALUE] [--seed3-byte2=VALUE]"
             << " [--hash=MultiplyShiftR|MultiplyShiftRX"
-            << "|Mulshrolate1RX|Mulshrolate2RX"
-            << "|Mulshrolate3RX|Mulshrolate4RX]"
+            << "|Mulshrolate2RX|Mulshrolate4RX]"
             << " [--preset=hologramworld-msr]"
             << " [--graph-impl=N]"
             << " [--fixed-attempts=N] [--max-solve-time=N]"
@@ -1050,7 +1037,7 @@ int RunBenchmark(const BenchmarkOptions &base,
     if (wants_vector &&
         !IsGoodPerfectHashHashFunctionId(options.hash_function_id)) {
       std::cerr << "RawDog vector JIT only supports MultiplyShiftR, "
-                   "MultiplyShiftRX, and Mulshrolate1RX through Mulshrolate4RX.\n";
+                   "MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX.\n";
       return 1;
     }
   }

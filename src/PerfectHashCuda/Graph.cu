@@ -109,27 +109,10 @@ GraphCuHashKey(
                 U2 = Key32 * GraphSeeds.Seed2;
                 break;
 
-            case PerfectHashHashMulshrolate1RXFunctionId:
-                U1 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed1,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u));
-                U2 = Key32 * GraphSeeds.Seed2;
-                break;
-
             case PerfectHashHashMulshrolate2RXFunctionId:
                 U1 = RotateRight<uint32_t, uint32_t>(
                     Key32 * GraphSeeds.Seed1,
                     (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u));
-                U2 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed2,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u));
-                break;
-
-            case PerfectHashHashMulshrolate3RXFunctionId:
-                U1 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed1,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u)) *
-                    GraphSeeds.Seed4;
                 U2 = RotateRight<uint32_t, uint32_t>(
                     Key32 * GraphSeeds.Seed2,
                     (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u));

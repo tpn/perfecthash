@@ -445,7 +445,7 @@ def build_online(
     effective_hash = (
         hash_function
         if hash_function is not None
-        else GoodHashFunction.Mulshrolate3RX
+        else GoodHashFunction.Mulshrolate2RX
     )
 
     try:

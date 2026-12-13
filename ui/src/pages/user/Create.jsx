@@ -7,13 +7,8 @@ const algorithmOptions = [
 
 const hashOptions = [
   "MultiplyShiftR",
-  "MultiplyShiftLR",
-  "MultiplyShiftRMultiply",
-  "MultiplyShiftR2",
   "MultiplyShiftRX",
-  "Mulshrolate1RX",
   "Mulshrolate2RX",
-  "Mulshrolate3RX",
   "Mulshrolate4RX"
 ];
 

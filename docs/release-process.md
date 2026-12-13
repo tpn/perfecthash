@@ -85,7 +85,7 @@ Python packaging currently targets the `full` profile only:
   1. Instrumented build (`-DPERFECTHASH_ENABLE_PGO_GENERATE=ON`, including the
      automatic `/NODEFAULTLIB` `atexit` forwarding shim on x64 MSVC only during
      `/GENPROFILE`)
-  2. Representative ~35s training sweep across all 6 curated hashes (`Chm01`,
+  2. Representative ~35s training sweep across all 4 curated hashes (`Chm01`,
      `Bipartite`, `FastRange`, `PilotMphf`, CRuntime scalar/batch/prefetch
      lookups, JIT compilation, and `PerfectHashCreate` CLI when built)
   3. Profile merge/verification and clean `/NODEFAULTLIB` production build

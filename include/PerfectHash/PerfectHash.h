@@ -2292,115 +2292,10 @@ IsValidSeedMasks(
     { m1, m2, m3, m4, m5, m6, m7, m8 }
 
 #define PERFECT_HASH_HASH_FUNCTION_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
-    FIRST_ENTRY(Crc32Rotate15, 2, NO_SEED_MASKS)                         \
-    ENTRY(Jenkins, 2, NO_SEED_MASKS)                                     \
-    ENTRY(JenkinsMod, 2, NO_SEED_MASKS)                                  \
-    ENTRY(RotateXor, 4, NO_SEED_MASKS)                                   \
-    ENTRY(AddSubXor, 4, NO_SEED_MASKS)                                   \
-    ENTRY(Xor, 2, NO_SEED_MASKS)                                         \
-    ENTRY(Dummy, 3, NO_SEED_MASKS)                                       \
-    ENTRY(Crc32RotateXor, 3, NO_SEED_MASKS)                              \
-    ENTRY(Crc32, 2, NO_SEED_MASKS)                                       \
-    ENTRY(Djb, 2, NO_SEED_MASKS)                                         \
-    ENTRY(DjbXor, 2, NO_SEED_MASKS)                                      \
-    ENTRY(Fnv, 2, NO_SEED_MASKS)                                         \
-    ENTRY(Crc32Not, 2, NO_SEED_MASKS)                                    \
-    ENTRY(                                                               \
-        Crc32RotateX,                                                    \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f, 0, 0, 0, 0, 0)                       \
-    )                                                                    \
-    ENTRY(                                                               \
-        Crc32RotateXY,                                                   \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(                                                               \
-        Crc32RotateWXYZ,                                                 \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    ENTRY(                                                               \
-        RotateMultiplyXorRotate,                                         \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    ENTRY(                                                               \
-        ShiftMultiplyXorShift,                                           \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    ENTRY(                                                               \
-        ShiftMultiplyXorShift2,                                          \
-        6,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f, 0, 0, 0x1f1f1f, 0, 0)            \
-    )                                                                    \
-    ENTRY(                                                               \
-        RotateMultiplyXorRotate2,                                        \
-        6,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f, 0, 0, 0x1f1f1f, 0, 0)            \
-    )                                                                    \
-    ENTRY(                                                               \
-        MultiplyRotateR,                                                 \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(                                                               \
-        MultiplyRotateLR,                                                \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(                                                               \
+    FIRST_ENTRY(                                                         \
         MultiplyShiftR,                                                  \
         3,                                                               \
         DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(                                                               \
-        MultiplyShiftLR,                                                 \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(Multiply, 2, NO_SEED_MASKS)                                    \
-    ENTRY(MultiplyXor, 4, NO_SEED_MASKS)                                 \
-    ENTRY(                                                               \
-        MultiplyRotateRMultiply,                                         \
-        5,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(                                                               \
-        MultiplyRotateR2,                                                \
-        5,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    ENTRY(                                                               \
-        MultiplyShiftRMultiply,                                          \
-        5,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(                                                               \
-        MultiplyShiftR2,                                                 \
-        5,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    ENTRY(                                                               \
-        RotateRMultiply,                                                 \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(                                                               \
-        RotateRMultiplyRotateR,                                          \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    ENTRY(                                                               \
-        Multiply643ShiftR,                                               \
-        5,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
-    )                                                                    \
-    ENTRY(                                                               \
-        Multiply644ShiftR,                                               \
-        5,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x3f3f, 0, 0, 0, 0, 0)                     \
     )                                                                    \
     ENTRY(                                                               \
         MultiplyShiftRX,                                                 \
@@ -2408,26 +2303,15 @@ IsValidSeedMasks(
         DECL_SEED_MASKS(0, 0, 0x1f1f, 0, 0, 0, 0, 0)                     \
     )                                                                    \
     ENTRY(                                                               \
-        Mulshrolate1RX,                                                  \
-        3,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    ENTRY(                                                               \
         Mulshrolate2RX,                                                  \
         3,                                                               \
         DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
     )                                                                    \
-    ENTRY(                                                               \
-        Mulshrolate3RX,                                                  \
-        4,                                                               \
-        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    ENTRY(                                                               \
+    LAST_ENTRY(                                                          \
         Mulshrolate4RX,                                                  \
         5,                                                               \
         DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
-    )                                                                    \
-    LAST_ENTRY(Scratch, 8, NO_SEED_MASKS)
+    )
 
 #define PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(ENTRY) \
     PERFECT_HASH_HASH_FUNCTION_TABLE(ENTRY, ENTRY, ENTRY)
@@ -2435,10 +2319,39 @@ IsValidSeedMasks(
 #define PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(ENTRY) \
     ENTRY(MultiplyShiftR)                                  \
     ENTRY(MultiplyShiftRX)                                 \
-    ENTRY(Mulshrolate1RX)                                  \
     ENTRY(Mulshrolate2RX)                                  \
-    ENTRY(Mulshrolate3RX)                                  \
     ENTRY(Mulshrolate4RX)
+
+//
+// Architectural notes on the curated symmetric hash function set (and why
+// retired/asymmetric variants must not be reintroduced):
+//
+// 1. Symmetric 2-leg execution & why odd-leg variants (Mulshrolate1RX and
+//    Mulshrolate3RX) were permanently culled:
+//
+//    CHM 2-graph lookups evaluate two independent dataflow chains (Vertex1 and
+//    Vertex2) in parallel across superscalar CPU ports, SIMD lanes, and GPU
+//    warps before combining TABLE_DATA[Vertex1] + TABLE_DATA[Vertex2].  Lookup
+//    latency is therefore governed by max(lat(Vertex1), lat(Vertex2)).
+//
+//    - MultiplyShiftRX acts as the symmetric "0RX" baseline (1 multiply +
+//      shared >> HashShift per leg, zero AND mask).
+//    - Asymmetric odd-step hashes (such as Mulshrolate1RX with 1 rotate on
+//      Vertex1 only, or Mulshrolate3RX with 2 multiplies on Vertex1 and 1
+//      multiply on Vertex2) pay the full critical-path latency of the deeper
+//      Vertex1 chain while leaving the parallel execution pipe idle on Vertex2
+//      and exposing Vertex2 to single-multiply high-bit blindness: because
+//      32-bit multiplication carries propagate strictly LSB -> MSB, a trailing
+//      rotr32(Key * Seed, r) >> s with no post-rotate multiply/xor completely
+//      discards the top (r - (32 - s) + 1) bits of Key whenever r >= 32 - s,
+//      and rotates unmixed LSBs (bit 0 is Key & 1) into surviving vertex bits
+//      whenever 1 <= r < 32 - s.  Do not reintroduce odd-leg hash variants.
+//
+// 2. Legacy Crc32*, Jenkins*, Djb*, Fnv, and post-whitened Scratch (AESENC(Key,
+//    Seed), where AddRoundKey runs after SubBytes/MixColumns and thus produces
+//    isomorphic graphs across all seeds unless pre-whitened) were retired for
+//    poor cross-platform portability or poor graph-solving performance.
+//
 
 #define EXPAND_AS_HASH_FUNCTION_ENUM(Name, NumberOfSeeds, SeedMasks) \
     PerfectHashHash##Name##FunctionId,
@@ -2513,9 +2426,7 @@ IsAndHashMaskRequired(
 {
     return !(
         HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId ||
-        HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId ||
         HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId ||
-        HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId ||
         HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId
     );
 }
@@ -2540,72 +2451,6 @@ IsGoodPerfectHashHashFunctionId(
 }
 
 #undef EXPAND_AS_GOOD_HASH_FUNCTION_CASE
-
-//
-// Define an enum for capturing the subset of hash functions that are unusable.
-// If you want to write your own hash function, feel free to repurpose one of
-// these instead of adding a new one.
-//
-// N.B. "Unusable" is any hash function that either a) can't find a solution
-//      for any keys file in the perfecthash-keys/sys32 directory without
-//      resorting to a table resize, or b) takes orders of magnitude longer
-//      than MultiplyShiftR (the slowest-solving algorithm) when processing
-//
-// N.B. This enum isn't used anywhere in the C code per se.  It is included
-//      in this header in order to generate a symbol that can be identified
-//      by the perfecthash.sourcefile.PerfectHashPdbexHeaderFile() class
-//      which uses it to skip these hash functions in the hash_functions()
-//      routine.
-//
-
-typedef enum _PERFECT_HASH_DISABLED_HASH_FUNCTION_ID {
-    //
-    // Keep this first.
-    //
-
-    PerfectHashDisabledNullFunctionId,
-
-    //
-    // Poor hash functions that can't solve sys32 keys such as
-    // HologramWorld-31016.keys.
-    //
-
-    PerfectHashDisabledHashJenkinsModFunctionId,
-    PerfectHashDisabledHashDummyFunctionId,
-    PerfectHashDisabledHashScratchFunctionId,
-    PerfectHashDisabledHashXorFunctionId,
-    PerfectHashDisabledHashAddSubXorFunctionId,
-    PerfectHashDisabledHashCrc32RotateXYFunctionId,
-    PerfectHashDisabledHashCrc32RotateWXYZFunctionId,
-    PerfectHashDisabledHashRotateXorFunctionId,
-    PerfectHashDisabledHashCrc32FunctionId,
-    PerfectHashDisabledHashDjbFunctionId,
-    PerfectHashDisabledHashDjbXorFunctionId,
-    PerfectHashDisabledHashCrc32Rotate15FunctionId,
-    PerfectHashDisabledHashCrc32RotateXorFunctionId,
-    PerfectHashDisabledHashCrc32NotFunctionId,
-    PerfectHashDisabledHashCrc32RotateXFunctionId,
-    PerfectHashDisabledHashMultiplyFunctionId,
-    PerfectHashDisabledHashMultiplyXorFunctionId,
-    PerfectHashDisabledHashMultiplyShiftLRFunctionId,
-    PerfectHashDisabledHashRotateRMultiplyFunctionId,
-    PerfectHashDisabledHashFnvFunctionId,
-
-    //
-    // Hash functions that can solve the sys32-2k+ keys, but don't do so within
-    // acceptable time limits (i.e. orders of magnitude slower than our slowest
-    // working function MultiplyShiftR).
-    //
-
-    PerfectHashDisabledHashMultiplyRotateRMultiplyFunctionId,
-    PerfectHashDisabledHashMultiplyShiftRMultiplyFunctionId,
-
-    //
-    // Keep this last.
-    //
-
-    PerfectHashDisabledInvalidFunctionId,
-} PERFECT_HASH_DISABLED_HASH_FUNCTION_ID;
 
 
 //

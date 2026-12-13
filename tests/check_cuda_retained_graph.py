@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Philox selects new seeds each attempt. This prefix produces several
     # successive winners and the best graph predates the final attempt.
     result = subprocess.run(
-        [args.exe, keys, output, "Chm02", "Mulshrolate3RX", "And", workers,
+        [args.exe, keys, output, "Chm02", "Mulshrolate2RX", "And", workers,
          "--CuConcurrency=1", "--FindBestGraph",
          *coverage_flags,
          f"--FixedAttempts={attempts}", *width_flags,

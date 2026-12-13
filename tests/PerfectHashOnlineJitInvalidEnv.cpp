@@ -17,7 +17,7 @@ int main() {
   context.reset(raw_context);
 
   auto result = PhOnlineJitCreateTable32(context.get(),
-                                         PhOnlineJitHashMulshrolate3RX,
+                                         PhOnlineJitHashMulshrolate2RX,
                                          keys.data(),
                                          static_cast<uint64_t>(keys.size()),
                                          &raw_table);

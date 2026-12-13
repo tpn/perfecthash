@@ -29,11 +29,9 @@ PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
 
 _RAWDOG_JIT_HASH_FUNCTIONS: dict[GoodHashFunction, int] = {
     GoodHashFunction.MultiplyShiftR: 0,
-    GoodHashFunction.MultiplyShiftRX: 4,
-    GoodHashFunction.Mulshrolate1RX: 5,
-    GoodHashFunction.Mulshrolate2RX: 6,
-    GoodHashFunction.Mulshrolate3RX: 7,
-    GoodHashFunction.Mulshrolate4RX: 8,
+    GoodHashFunction.MultiplyShiftRX: 1,
+    GoodHashFunction.Mulshrolate2RX: 2,
+    GoodHashFunction.Mulshrolate4RX: 3,
 }
 
 

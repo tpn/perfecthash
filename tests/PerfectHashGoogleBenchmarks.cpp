@@ -887,7 +887,7 @@ void RegisterAllPerfectHashBenchmarks() {
     }
   }
 
-  // All 6 curated good hashes on HologramWorld-31016 (ST deterministic)
+  // All 4 curated good hashes on HologramWorld-31016 (ST deterministic)
   struct HashEntry {
     const char *name;
     PH_ONLINE_JIT_HASH_FUNCTION fn;
@@ -895,9 +895,7 @@ void RegisterAllPerfectHashBenchmarks() {
   const HashEntry good_hashes[] = {
       {"MultiplyShiftR", PhOnlineJitHashMultiplyShiftR},
       {"MultiplyShiftRX", PhOnlineJitHashMultiplyShiftRX},
-      {"Mulshrolate1RX", PhOnlineJitHashMulshrolate1RX},
       {"Mulshrolate2RX", PhOnlineJitHashMulshrolate2RX},
-      {"Mulshrolate3RX", PhOnlineJitHashMulshrolate3RX},
       {"Mulshrolate4RX", PhOnlineJitHashMulshrolate4RX},
   };
 
@@ -925,7 +923,7 @@ void RegisterAllPerfectHashBenchmarks() {
 
   for (const auto &h :
        {HashEntry{"MultiplyShiftRX", PhOnlineJitHashMultiplyShiftRX},
-        HashEntry{"Mulshrolate3RX", PhOnlineJitHashMulshrolate3RX},
+        HashEntry{"Mulshrolate2RX", PhOnlineJitHashMulshrolate2RX},
         HashEntry{"Mulshrolate4RX", PhOnlineJitHashMulshrolate4RX}}) {
     benchmark::RegisterBenchmark(
         (std::string("BM_Solve_ST/HologramWorld31016/") + h.name).c_str(),
@@ -957,25 +955,25 @@ void RegisterAllPerfectHashBenchmarks() {
       ->UseRealTime();
 
 #ifdef PH_USE_CUDA
-  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/MS3RX/HologramWorld31016",
+  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/MS4RX/HologramWorld31016",
                                &BM_SolveCudaChm02,
-                               PerfectHashHashMulshrolate3RXFunctionId,
+                               PerfectHashHashMulshrolate4RXFunctionId,
                                KeyDistribution::HologramWorld)
       ->Arg(31016)
       ->Unit(benchmark::kMillisecond)
       ->UseRealTime();
 
-  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/MS3RX/Uniform32/100000",
+  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/MS4RX/Uniform32/100000",
                                &BM_SolveCudaChm02,
-                               PerfectHashHashMulshrolate3RXFunctionId,
+                               PerfectHashHashMulshrolate4RXFunctionId,
                                KeyDistribution::Uniform32)
       ->Arg(100000)
       ->Unit(benchmark::kMillisecond)
       ->UseRealTime();
 
-  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/MS3RX/Uniform32/1000000",
+  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/MS4RX/Uniform32/1000000",
                                &BM_SolveCudaChm02,
-                               PerfectHashHashMulshrolate3RXFunctionId,
+                               PerfectHashHashMulshrolate4RXFunctionId,
                                KeyDistribution::Uniform32)
       ->Arg(1000000)
       ->Unit(benchmark::kMillisecond)
@@ -1038,7 +1036,7 @@ void RegisterAllPerfectHashBenchmarks() {
         ->Unit(benchmark::kNanosecond);
   }
 
-  // All 6 curated hashes batch lookup comparison (31016 Assigned16 & 100K Assigned32)
+  // All 4 curated hashes batch lookup comparison (31016 Assigned16 & 100K Assigned32)
   for (const auto &h : good_hashes) {
     benchmark::RegisterBenchmark(
         (std::string("BM_Lookup_RawDog_Avx2_Batch/Hologram31016/") + h.name)
@@ -1132,7 +1130,7 @@ void RegisterAllPerfectHashBenchmarks() {
     benchmark::RegisterBenchmark(
         ("BM_Solve_PilotMphf_ST/Uniform32/" + std::to_string(n)).c_str(),
         &BM_Solve32_Mode,
-        PhOnlineJitHashMulshrolate3RX,
+        PhOnlineJitHashMulshrolate2RX,
         KeyDistribution::Uniform32,
         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
         1u)
@@ -1145,7 +1143,7 @@ void RegisterAllPerfectHashBenchmarks() {
     auto *pilot_mt = benchmark::RegisterBenchmark(
         ("BM_Solve_PilotMphf_MT/Uniform32/" + std::to_string(n)).c_str(),
         &BM_Solve32_Mode,
-        PhOnlineJitHashMulshrolate3RX,
+        PhOnlineJitHashMulshrolate2RX,
         KeyDistribution::Uniform32,
         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
         0u)
@@ -1190,7 +1188,7 @@ void RegisterAllPerfectHashBenchmarks() {
     benchmark::RegisterBenchmark(
         ("BM_Lookup_PilotMphf_Scalar/" + std::to_string(n)).c_str(),
         &BM_Lookup32_Mode_Scalar,
-        PhOnlineJitHashMulshrolate3RX,
+        PhOnlineJitHashMulshrolate2RX,
         dist,
         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT))
         ->Arg(n)
@@ -1199,7 +1197,7 @@ void RegisterAllPerfectHashBenchmarks() {
     benchmark::RegisterBenchmark(
         ("BM_Lookup_PilotMphf_Prefetch_Batch/" + std::to_string(n)).c_str(),
         &BM_Lookup32_Mode_Batch,
-        PhOnlineJitHashMulshrolate3RX,
+        PhOnlineJitHashMulshrolate2RX,
         dist,
         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
         true,

@@ -434,14 +434,8 @@ SaveRustLibFileChm01(
         } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
             OUTPUT_RAW("    let u1 = d32.wrapping_mul(SEED1);\n");
             OUTPUT_RAW("    let u2 = d32.wrapping_mul(SEED2);\n");
-        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
-            OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2);\n");
-            OUTPUT_RAW("    let u2 = d32.wrapping_mul(SEED2);\n");
         } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
             OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2);\n");
-            OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3);\n");
-        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
-            OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4);\n");
             OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3);\n");
         } else {
             OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4);\n");
@@ -460,17 +454,9 @@ SaveRustLibFileChm01(
         } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
             OUTPUT_RAW("    let v1 = (downsized.wrapping_mul(SEED1 as KeyType) >> SEED3_BYTE1) as usize;\n");
             OUTPUT_RAW("    let v2 = half + ((downsized.wrapping_mul(SEED2 as KeyType) >> SEED3_BYTE1) as usize);\n");
-        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId) {
-            OUTPUT_RAW("    let d32 = downsized as u32;\n");
-            OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2) >> SEED3_BYTE1) as usize;\n");
-            OUTPUT_RAW("    let v2 = half + ((d32.wrapping_mul(SEED2) >> SEED3_BYTE1) as usize);\n");
         } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
             OUTPUT_RAW("    let d32 = downsized as u32;\n");
             OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2) >> SEED3_BYTE1) as usize;\n");
-            OUTPUT_RAW("    let v2 = half + ((rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3) >> SEED3_BYTE1) as usize);\n");
-        } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
-            OUTPUT_RAW("    let d32 = downsized as u32;\n");
-            OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4) >> SEED3_BYTE1) as usize;\n");
             OUTPUT_RAW("    let v2 = half + ((rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3) >> SEED3_BYTE1) as usize);\n");
         } else {
             OUTPUT_RAW("    let d32 = downsized as u32;\n");
@@ -495,57 +481,6 @@ SaveRustLibFileChm01(
                    "TABLE_DATA_STORAGE[masked_high as usize] as u32;\n");
         OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
     } else if (Table->HashFunctionId ==
-               PerfectHashHashMultiplyShiftLRFunctionId) {
-        OUTPUT_RAW("    let mut vertex1: KeyType = "
-                   "downsized.wrapping_mul(SEED1 as KeyType);\n");
-        OUTPUT_RAW("    vertex1 <<= SEED3_BYTE1;\n");
-        OUTPUT_RAW("    let mut vertex2: KeyType = "
-                   "downsized.wrapping_mul(SEED2 as KeyType);\n");
-        OUTPUT_RAW("    vertex2 >>= SEED3_BYTE2;\n");
-        OUTPUT_RAW("    let masked_low = (vertex1 as u32) & HASH_MASK;\n");
-        OUTPUT_RAW("    let masked_high = (vertex2 as u32) & HASH_MASK;\n");
-        OUTPUT_RAW("    let value_low = "
-                   "TABLE_DATA_STORAGE[masked_low as usize] as u32;\n");
-        OUTPUT_RAW("    let value_high = "
-                   "TABLE_DATA_STORAGE[masked_high as usize] as u32;\n");
-        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
-    } else if (Table->HashFunctionId ==
-               PerfectHashHashMultiplyShiftRMultiplyFunctionId) {
-        OUTPUT_RAW("    let mut vertex1: KeyType = "
-                   "downsized.wrapping_mul(SEED1 as KeyType);\n");
-        OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1;\n");
-        OUTPUT_RAW("    vertex1 = vertex1.wrapping_mul(SEED2 as KeyType);\n");
-        OUTPUT_RAW("    let mut vertex2: KeyType = "
-                   "downsized.wrapping_mul(SEED4 as KeyType);\n");
-        OUTPUT_RAW("    vertex2 >>= SEED3_BYTE2;\n");
-        OUTPUT_RAW("    vertex2 = vertex2.wrapping_mul(SEED5 as KeyType);\n");
-        OUTPUT_RAW("    let masked_low = (vertex1 as u32) & HASH_MASK;\n");
-        OUTPUT_RAW("    let masked_high = (vertex2 as u32) & HASH_MASK;\n");
-        OUTPUT_RAW("    let value_low = "
-                   "TABLE_DATA_STORAGE[masked_low as usize] as u32;\n");
-        OUTPUT_RAW("    let value_high = "
-                   "TABLE_DATA_STORAGE[masked_high as usize] as u32;\n");
-        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
-    } else if (Table->HashFunctionId ==
-               PerfectHashHashMultiplyShiftR2FunctionId) {
-        OUTPUT_RAW("    let mut vertex1: KeyType = "
-                   "downsized.wrapping_mul(SEED1 as KeyType);\n");
-        OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1;\n");
-        OUTPUT_RAW("    vertex1 = vertex1.wrapping_mul(SEED2 as KeyType);\n");
-        OUTPUT_RAW("    vertex1 >>= SEED3_BYTE2;\n");
-        OUTPUT_RAW("    let mut vertex2: KeyType = "
-                   "downsized.wrapping_mul(SEED4 as KeyType);\n");
-        OUTPUT_RAW("    vertex2 >>= SEED3_BYTE3;\n");
-        OUTPUT_RAW("    vertex2 = vertex2.wrapping_mul(SEED5 as KeyType);\n");
-        OUTPUT_RAW("    vertex2 >>= SEED3_BYTE4;\n");
-        OUTPUT_RAW("    let masked_low = (vertex1 as u32) & HASH_MASK;\n");
-        OUTPUT_RAW("    let masked_high = (vertex2 as u32) & HASH_MASK;\n");
-        OUTPUT_RAW("    let value_low = "
-                   "TABLE_DATA_STORAGE[masked_low as usize] as u32;\n");
-        OUTPUT_RAW("    let value_high = "
-                   "TABLE_DATA_STORAGE[masked_high as usize] as u32;\n");
-        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
-    } else if (Table->HashFunctionId ==
                PerfectHashHashMultiplyShiftRXFunctionId) {
         OUTPUT_RAW("    let mut vertex1: KeyType = "
                    "downsized.wrapping_mul(SEED1 as KeyType);\n");
@@ -559,34 +494,10 @@ SaveRustLibFileChm01(
                    "TABLE_DATA_STORAGE[vertex2 as usize] as u32;\n");
         OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
     } else if (Table->HashFunctionId ==
-               PerfectHashHashMulshrolate1RXFunctionId) {
-        OUTPUT_RAW("    let downsized32 = downsized as u32;\n");
-        OUTPUT_RAW("    let mut vertex1 = downsized32.wrapping_mul(SEED1);\n");
-        OUTPUT_RAW("    vertex1 = rotr32(vertex1, SEED3_BYTE2);\n");
-        OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1;\n");
-        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[vertex1 as usize] as u32;\n");
-        OUTPUT_RAW("    let mut vertex2 = downsized32.wrapping_mul(SEED2);\n");
-        OUTPUT_RAW("    vertex2 >>= SEED3_BYTE1;\n");
-        OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[vertex2 as usize] as u32;\n");
-        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
-    } else if (Table->HashFunctionId ==
                PerfectHashHashMulshrolate2RXFunctionId) {
         OUTPUT_RAW("    let downsized32 = downsized as u32;\n");
         OUTPUT_RAW("    let mut vertex1 = downsized32.wrapping_mul(SEED1);\n");
         OUTPUT_RAW("    vertex1 = rotr32(vertex1, SEED3_BYTE2);\n");
-        OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1;\n");
-        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[vertex1 as usize] as u32;\n");
-        OUTPUT_RAW("    let mut vertex2 = downsized32.wrapping_mul(SEED2);\n");
-        OUTPUT_RAW("    vertex2 = rotr32(vertex2, SEED3_BYTE3);\n");
-        OUTPUT_RAW("    vertex2 >>= SEED3_BYTE1;\n");
-        OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[vertex2 as usize] as u32;\n");
-        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
-    } else if (Table->HashFunctionId ==
-               PerfectHashHashMulshrolate3RXFunctionId) {
-        OUTPUT_RAW("    let downsized32 = downsized as u32;\n");
-        OUTPUT_RAW("    let mut vertex1 = downsized32.wrapping_mul(SEED1);\n");
-        OUTPUT_RAW("    vertex1 = rotr32(vertex1, SEED3_BYTE2);\n");
-        OUTPUT_RAW("    vertex1 = vertex1.wrapping_mul(SEED4);\n");
         OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1;\n");
         OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[vertex1 as usize] as u32;\n");
         OUTPUT_RAW("    let mut vertex2 = downsized32.wrapping_mul(SEED2);\n");

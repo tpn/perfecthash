@@ -218,15 +218,15 @@ needs no other PerfectHash DLL. A build without the optional tools
 continues to support native lookup.
 
 Windows ARM64 RawDog provides scalar and 4-, 8-, and 16-key batch lookup for
-MultiplyShiftR, MultiplyShiftRX, and Mulshrolate1RX through Mulshrolate4RX.
+MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX.
 These routines support both 16-bit and 32-bit assigned tables. On ARM64
-hosts with NEON, RawDog hashes eight Mulshrolate4RX keys in two groups of
+hosts with NEON, RawDog hashes eight keys in two groups of
 four SIMD lanes, then reads their assigned values. Ordinary eight-key
 lookups use this kernel automatically when the ISA cap permits NEON.
 LLVM can generate SIMD lookup kernels for the same hashes.
 
 With `--HashAllKeysFirst`, the ARM64 solver can hash four keys at a time
-using NEON for MultiplyShiftR, MultiplyShiftRX, and Mulshrolate1RX through
+using NEON for MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, and
 Mulshrolate4RX. Both 16-bit and 32-bit vertex pairs are supported. A hash
 JIT selected with `--TryUseJitHashFunction` takes precedence, at any
 concurrency. To benchmark NEON against scalar, leave that option off in both
@@ -303,7 +303,7 @@ cmake -S . -B build-online-llvm -G"Ninja Multi-Config" -DPERFECTHASH_BUILD_PROFI
 Profile-Guided Optimization (PGO) build (MSVC, GCC, and Clang / AppleClang):
 
 ```
-# Automated 4-stage PGO build + ~35s training sweep across all 6 curated hashes:
+# Automated 4-stage PGO build + ~35s training sweep across all 4 curated hashes:
 python3 scripts/build-pgo.py --build-dir build-pgo -G Ninja
 
 # Or target a specific library/profile (e.g., lean online-rawdog-jit):

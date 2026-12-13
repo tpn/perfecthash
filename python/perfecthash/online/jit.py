@@ -41,11 +41,9 @@ PH_ONLINE_JIT_MAX_ISA_AUTO = 0
 
 _JIT_HASH_FUNCTIONS: dict[GoodHashFunction, int] = {
     GoodHashFunction.MultiplyShiftR: 0,
-    GoodHashFunction.MultiplyShiftRX: 4,
-    GoodHashFunction.Mulshrolate1RX: 5,
-    GoodHashFunction.Mulshrolate2RX: 6,
-    GoodHashFunction.Mulshrolate3RX: 7,
-    GoodHashFunction.Mulshrolate4RX: 8,
+    GoodHashFunction.MultiplyShiftRX: 1,
+    GoodHashFunction.Mulshrolate2RX: 2,
+    GoodHashFunction.Mulshrolate4RX: 3,
 }
 
 _WINDOWS_DLL_DIR_HANDLES: list[object] = []
@@ -756,7 +754,12 @@ def build_jit_table(
                 )
                 _check_hresult("PhOnlineJitCreateTable32Ex", result)
             else:
-                if preserve_order or bipartite or fast_range or compact_pilot:
+                if (
+                    preserve_order
+                    or bipartite
+                    or fast_range
+                    or compact_pilot
+                ):
                     raise NotImplementedError(
                         "Loaded PerfectHash library does not support "
                         "extended create flags"
@@ -782,7 +785,12 @@ def build_jit_table(
                 )
                 _check_hresult("PhOnlineJitCreateTable64Ex", result)
             else:
-                if preserve_order or bipartite or fast_range or compact_pilot:
+                if (
+                    preserve_order
+                    or bipartite
+                    or fast_range
+                    or compact_pilot
+                ):
                     raise NotImplementedError(
                         "Loaded PerfectHash library does not support "
                         "extended create flags"

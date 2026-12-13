@@ -10,7 +10,7 @@ inspect the `.so` to compare with RawDog assembly (useful for AVX2/AVX-512).
 ```bash
 ./build/bin/Release/PerfectHashCreateExe \
   keys/HologramWorld-31016.keys /tmp/ph-out \
-  Chm01 Mulshrolate1RX And 1 --Quiet
+  Chm01 Mulshrolate2RX And 1 --Quiet
 ```
 
 2) Find the generated project directory and project name:

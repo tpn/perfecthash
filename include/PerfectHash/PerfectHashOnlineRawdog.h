@@ -45,13 +45,8 @@ typedef struct PH_ONLINE_RAWDOG_TABLE PH_ONLINE_RAWDOG_TABLE;
 
 typedef enum PH_ONLINE_RAWDOG_HASH_FUNCTION {
     PhOnlineRawdogHashMultiplyShiftR = 0,
-    PhOnlineRawdogHashMultiplyShiftLR,
-    PhOnlineRawdogHashMultiplyShiftRMultiply,
-    PhOnlineRawdogHashMultiplyShiftR2,
     PhOnlineRawdogHashMultiplyShiftRX,
-    PhOnlineRawdogHashMulshrolate1RX,
     PhOnlineRawdogHashMulshrolate2RX,
-    PhOnlineRawdogHashMulshrolate3RX,
     PhOnlineRawdogHashMulshrolate4RX,
 } PH_ONLINE_RAWDOG_HASH_FUNCTION;
 

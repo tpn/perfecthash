@@ -8,7 +8,8 @@ Module Name:
 
 Abstract:
 
-    Four-lane ARM64 key hashing for the MultiplyShift and Mulshrolate solvers.
+    Four-lane ARM64 key hashing for the curated symmetric PerfectHash solvers:
+    MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX.
 
 --*/
 
@@ -24,8 +25,16 @@ Abstract:
 #include <sys/auxv.h>
 #endif
 
+typedef enum _PH_NEON_HASH_VARIANT {
+    PhNeonMultiplyShift = 0,
+    PhNeonMulshrolate2RX,
+    PhNeonMulshrolate4RX,
+} PH_NEON_HASH_VARIANT;
+
 BOOL
-GraphHasNeon(VOID)
+GraphHasNeon(
+    VOID
+    )
 {
 #if defined(PH_WINDOWS)
     return IsProcessorFeaturePresent(PF_ARM_NEON_INSTRUCTIONS_AVAILABLE);
@@ -40,56 +49,81 @@ GraphHasNeon(VOID)
 FORCEINLINE
 uint32x4_t
 PhNeonFastRange32(
-    uint32x4_t Value,
-    uint32x4_t Range
+    _In_ uint32x4_t Value,
+    _In_ uint32x4_t Range
     )
 {
-    uint64x2_t Lo = vmull_u32(vget_low_u32(Value), vget_low_u32(Range));
-    uint64x2_t Hi = vmull_high_u32(Value, Range);
+    uint64x2_t Lo;
+    uint64x2_t Hi;
+
+    Lo = vmull_u32(vget_low_u32(Value), vget_low_u32(Range));
+    Hi = vmull_high_u32(Value, Range);
     return vuzp2q_u32(vreinterpretq_u32_u64(Lo), vreinterpretq_u32_u64(Hi));
 }
 
-// Each Mulshrolate variant adds one operation to the previous variant.
-// A constant step count lets each vector loop omit unused rotates and multiplies.
 FORCEINLINE
 HRESULT
 HashKeysNeon(
-    PGRAPH Graph,
-    ULONG NumberOfKeys,
-    PKEY Keys,
-    ULONG MulshrolateSteps
+    _In_ PGRAPH Graph,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) PKEY Keys,
+    _In_ PH_NEON_HASH_VARIANT Variant
     )
 {
-    PPERFECT_HASH_TABLE Table = Graph->Context->Table;
-    BOOL Assigned16 = IsUsingAssigned16(Graph);
-    BOOLEAN UsingFastRange = (Table->State.UsingFastRange != FALSE);
-    BOOLEAN UsingBipartite = (Table->State.UsingBipartite != FALSE);
-    ULONG Mask = Table->HashMask;
-    ULONG Seed1 = Graph->Seed1;
-    ULONG Seed2 = Graph->Seed2;
-    ULONG Seed4 = MulshrolateSteps >= 3 ? Graph->Seed4 : 0;
-    ULONG Seed5 = MulshrolateSteps >= 4 ? Graph->Seed5 : 0;
+    PPERFECT_HASH_TABLE Table;
+    BOOL Assigned16;
+    BOOLEAN UsingFastRange;
+    BOOLEAN UsingBipartite;
+    ULONG Mask;
+    ULONG Seed1;
+    ULONG Seed2;
+    ULONG Seed4;
+    ULONG Seed5;
     ULONG_BYTES Seed3;
-    ULONG Shift1, Shift2;
+    ULONG Shift1;
+    ULONG Shift2;
     uint32x4_t MaskVector;
     uint32x4_t Mask16Vector;
     uint32x4_t BipartiteOffsetVector;
-    int32x4_t ShiftVector1, ShiftVector2;
-    int32x4_t RotateRight1, RotateLeft1, RotateRight2, RotateLeft2;
-    int32x4_t FrRotateRight1, FrRotateLeft1;
-    ULONG VectorEnd = NumberOfKeys & ~3u;
+    int32x4_t ShiftVector1;
+    int32x4_t ShiftVector2;
+    int32x4_t RotateRight1;
+    int32x4_t RotateLeft1;
+    int32x4_t RotateRight2;
+    int32x4_t RotateLeft2;
+    int32x4_t FrRotateRight1;
+    int32x4_t FrRotateLeft1;
+    ULONG VectorEnd;
     EDGE Edge;
-    KEY Key = NumberOfKeys ? Keys[NumberOfKeys - 1] : 0;
-    HRESULT Result = S_OK;
+    KEY Key;
+    HRESULT Result;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
+
+    Table = Graph->Context->Table;
+    Assigned16 = IsUsingAssigned16(Graph);
+    UsingFastRange = (Table->State.UsingFastRange != FALSE);
+    UsingBipartite = (Table->State.UsingBipartite != FALSE);
+    Mask = Table->HashMask;
+    Seed1 = Graph->Seed1;
+    Seed2 = Graph->Seed2;
+    Seed4 = (Graph->NumberOfSeeds >= 4) ? Graph->Seed4 : 0;
+    Seed5 = (Graph->NumberOfSeeds >= 5) ? Graph->Seed5 : 0;
+    VectorEnd = NumberOfKeys & ~3u;
+    Key = NumberOfKeys ? Keys[NumberOfKeys - 1] : 0;
+    Result = S_OK;
 
     Seed3.AsULong = Graph->Seed3;
     Shift1 = Seed3.Byte1 & 31;
     Shift2 = Seed3.Byte2 & 31;
     if (!UsingFastRange &&
         Table->HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId) {
-        // RX uses the first shift twice and only truncates to the vertex width.
+
+        //
+        // RX variants use Seed3.Byte1 as the final shift on both legs and omit
+        // an explicit AND mask.
+        //
+
         Shift2 = Shift1;
         Mask = Assigned16 ? 0xffffu : 0xffffffffu;
     }
@@ -109,29 +143,29 @@ HashKeysNeon(
     START_GRAPH_COUNTER();
 
     for (Edge = 0; Edge < VectorEnd; Edge += 4) {
-        uint32x4_t Input = vld1q_u32((const uint32_t *)&Keys[Edge]);
-        uint32x4_t Vertex1 = vmulq_n_u32(Input, Seed1);
-        uint32x4_t Vertex2 = vmulq_n_u32(Input, Seed2);
+        uint32x4_t Input;
+        uint32x4_t Vertex1;
+        uint32x4_t Vertex2;
+
+        Input = vld1q_u32((const uint32_t *)&Keys[Edge]);
+        Vertex1 = vmulq_n_u32(Input, Seed1);
+        Vertex2 = vmulq_n_u32(Input, Seed2);
 
         if (UsingFastRange &&
-            Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            Table->HashFunctionId ==
+                PerfectHashHashMultiplyShiftRFunctionId) {
             Vertex1 = vorrq_u32(vshlq_u32(Vertex1, FrRotateRight1),
                                 vshlq_u32(Vertex1, FrRotateLeft1));
             Vertex2 = vorrq_u32(vshlq_u32(Vertex2, RotateRight1),
                                 vshlq_u32(Vertex2, RotateLeft1));
-        } else {
-            if (MulshrolateSteps >= 1) {
-                Vertex1 = vorrq_u32(vshlq_u32(Vertex1, RotateRight1),
-                                    vshlq_u32(Vertex1, RotateLeft1));
-            }
-            if (MulshrolateSteps >= 2) {
-                Vertex2 = vorrq_u32(vshlq_u32(Vertex2, RotateRight2),
-                                    vshlq_u32(Vertex2, RotateLeft2));
-            }
-            if (MulshrolateSteps >= 3) {
+        } else if (Variant == PhNeonMulshrolate2RX ||
+                   Variant == PhNeonMulshrolate4RX) {
+            Vertex1 = vorrq_u32(vshlq_u32(Vertex1, RotateRight1),
+                                vshlq_u32(Vertex1, RotateLeft1));
+            Vertex2 = vorrq_u32(vshlq_u32(Vertex2, RotateRight2),
+                                vshlq_u32(Vertex2, RotateLeft2));
+            if (Variant == PhNeonMulshrolate4RX) {
                 Vertex1 = vmulq_n_u32(Vertex1, Seed4);
-            }
-            if (MulshrolateSteps >= 4) {
                 Vertex2 = vmulq_n_u32(Vertex2, Seed5);
             }
         }
@@ -224,18 +258,21 @@ GraphHashKeys_NEON(
     switch ((ULONG)Graph->Context->Table->HashFunctionId) {
         case PerfectHashHashMultiplyShiftRFunctionId:
         case PerfectHashHashMultiplyShiftRXFunctionId:
-            return HashKeysNeon(Graph, NumberOfKeys, Keys, 0);
-        case PerfectHashHashMulshrolate1RXFunctionId:
-            return HashKeysNeon(Graph, NumberOfKeys, Keys, 1);
+            return HashKeysNeon(Graph, NumberOfKeys, Keys, PhNeonMultiplyShift);
         case PerfectHashHashMulshrolate2RXFunctionId:
-            return HashKeysNeon(Graph, NumberOfKeys, Keys, 2);
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            return HashKeysNeon(Graph, NumberOfKeys, Keys, 3);
+            return HashKeysNeon(Graph,
+                                NumberOfKeys,
+                                Keys,
+                                PhNeonMulshrolate2RX);
         case PerfectHashHashMulshrolate4RXFunctionId:
-            return HashKeysNeon(Graph, NumberOfKeys, Keys, 4);
+            return HashKeysNeon(Graph,
+                                NumberOfKeys,
+                                Keys,
+                                PhNeonMulshrolate4RX);
         default:
-            return IsUsingAssigned16(Graph) ? GraphHashKeys16(Graph, NumberOfKeys, Keys) :
-                                              GraphHashKeys(Graph, NumberOfKeys, Keys);
+            return IsUsingAssigned16(Graph)
+                ? GraphHashKeys16(Graph, NumberOfKeys, Keys)
+                : GraphHashKeys(Graph, NumberOfKeys, Keys);
     }
 }
 

@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as tmp:
     keys = Path(shutil.copy(source, root))
     for width in WIDTHS:
         for hash_name, concurrency in (("MultiplyShiftR", 8),
-                                       ("Mulshrolate3RX", 4),
+                                       ("Mulshrolate2RX", 4),
                                        ("Mulshrolate4RX", 4)):
             solve_with_jit(create, keys, root / f"{hash_name}-{width}",
                            hash_name, concurrency, width)
@@ -55,9 +55,9 @@ with tempfile.TemporaryDirectory() as tmp:
         # One worker draws the same seeds either way, so equal attempt counts
         # show that the JIT hashed every attempt exactly as the scalar code did.
         jit = solve_with_jit(create, keys, root / f"single-jit-{width}",
-                             "Mulshrolate3RX", 1, width)
+                             "Mulshrolate2RX", 1, width)
         scalar = solve(create, keys, root / f"single-scalar-{width}",
-                       "Mulshrolate3RX", 1, *WIDTHS[width])
+                       "Mulshrolate2RX", 1, *WIDTHS[width])
         if scalar["UsedJitHashFunction"] != "N":
             raise AssertionError("The hash JIT was used without being requested")
         if jit["Attempts"] != scalar["Attempts"]:

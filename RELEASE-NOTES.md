@@ -21,6 +21,11 @@
   shared `release.yml` workflow before any real PyPI publish.
 
 ### Changed
+- Consolidated the supported hash roster to the curated symmetric 4-hash set
+  (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`),
+  retiring asymmetric `Mulshrolate1RX`/`Mulshrolate3RX` and 34 legacy hash
+  variants; pre-cull `.pht1` files must be regenerated (`PerfectHashTableLoad`
+  rejects headers predating `CuratedHashSetV2`).
 - The supported Python package now resolves its version from the same tag/CI
   inputs as the native release path instead of using a hard-coded pre-release
   version string.

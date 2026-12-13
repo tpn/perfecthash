@@ -96,7 +96,7 @@ Optional arguments:
 ```bash
 ./build/examples/cpp-console-online-jit/cpp-console-online-jit \
   --backend rawdog-jit \
-  --hash mulshrolate3rx \
+  --hash mulshrolate4rx \
   --source-out /tmp/online_jit_table.cu \
   --omit-kernels
 ```
