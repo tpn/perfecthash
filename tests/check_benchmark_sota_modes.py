@@ -1479,9 +1479,7 @@ def main():
         and len(linux_caller_cpus) >= 2
         and not linux_has_distinguishing_or_homogeneous_topology(linux_caller_cpus)
         and linux_missing_topo_msg in pcore_proc.stdout
-    ):
-        pass
-    elif (
+    ) or (
         sys.platform == "win32"
         and not win_has_cpu_sets_api
         and win_missing_pcore_msg in pcore_proc.stdout
