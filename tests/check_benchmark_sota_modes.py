@@ -54,6 +54,22 @@ def query_windows_own_group_cpus() -> (
         if get_thread_ga(cur_thread, ctypes.byref(ga)) and ga.Mask:
             own_group = int(ga.Group)
 
+    proc_groups: set[int] = set()
+    get_proc_groups = getattr(kernel32, "GetProcessGroupAffinity", None)
+    if get_proc_groups is not None:
+        get_proc_groups.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint16),
+            ctypes.POINTER(ctypes.c_uint16),
+        ]
+        get_proc_groups.restype = ctypes.c_int
+        gcount = ctypes.c_uint16(64)
+        garr = (ctypes.c_uint16 * 64)()
+        if get_proc_groups(cur_proc, ctypes.byref(gcount), garr) and gcount.value > 0:
+            proc_groups = {int(garr[i]) for i in range(gcount.value)}
+            if own_group not in proc_groups:
+                own_group = min(proc_groups)
+
     proc_sets: set[int] = set()
     get_default_sets = getattr(kernel32, "GetProcessDefaultCpuSets", None)
     if get_default_sets is not None:
@@ -132,8 +148,172 @@ def query_windows_own_group_cpus() -> (
     return own_group, permitted
 
 
+def spawn_windows_child_with_verified_group_affinity(
+    cmd: list[str], target_group: int, target_mask: int
+) -> tuple[int, str | None]:
+    """Launch cmd suspended, bind & verify its initial thread group+mask, and wait."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class GroupAffinity(ctypes.Structure):
+        _fields_ = [
+            ("Mask", ctypes.c_size_t),
+            ("Group", ctypes.c_uint16),
+            ("Reserved", ctypes.c_uint16 * 3),
+        ]
+
+    class StartupInfoW(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_uint32),
+            ("lpReserved", ctypes.c_wchar_p),
+            ("lpDesktop", ctypes.c_wchar_p),
+            ("lpTitle", ctypes.c_wchar_p),
+            ("dwX", ctypes.c_uint32),
+            ("dwY", ctypes.c_uint32),
+            ("dwXSize", ctypes.c_uint32),
+            ("dwYSize", ctypes.c_uint32),
+            ("dwXCountChars", ctypes.c_uint32),
+            ("dwYCountChars", ctypes.c_uint32),
+            ("dwFillAttribute", ctypes.c_uint32),
+            ("dwFlags", ctypes.c_uint32),
+            ("wShowWindow", ctypes.c_uint16),
+            ("cbReserved2", ctypes.c_uint16),
+            ("lpReserved2", ctypes.c_void_p),
+            ("hStdInput", ctypes.c_void_p),
+            ("hStdOutput", ctypes.c_void_p),
+            ("hStdError", ctypes.c_void_p),
+        ]
+
+    class ProcessInformation(ctypes.Structure):
+        _fields_ = [
+            ("hProcess", ctypes.c_void_p),
+            ("hThread", ctypes.c_void_p),
+            ("dwProcessId", ctypes.c_uint32),
+            ("dwThreadId", ctypes.c_uint32),
+        ]
+
+    active_groups = 1
+    get_groups = getattr(k32, "GetActiveProcessorGroupCount", None)
+    if get_groups is not None:
+        get_groups.argtypes = []
+        get_groups.restype = ctypes.c_uint16
+        active_groups = max(1, int(get_groups()))
+
+    if active_groups == 1:
+        k32.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        k32.SetProcessAffinityMask.restype = ctypes.c_int
+        if not k32.SetProcessAffinityMask(
+            ctypes.c_void_p(-1), ctypes.c_size_t(target_mask)
+        ):
+            return 98, (
+                f"SetProcessAffinityMask(0x{target_mask:x}) failed "
+                f"(err={ctypes.get_last_error()})"
+            )
+
+    k32.GetStdHandle.argtypes = [ctypes.c_uint32]
+    k32.GetStdHandle.restype = ctypes.c_void_p
+    k32.CreateProcessW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_wchar_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_wchar_p,
+        ctypes.POINTER(StartupInfoW),
+        ctypes.POINTER(ProcessInformation),
+    ]
+    k32.CreateProcessW.restype = ctypes.c_int
+    k32.SetThreadGroupAffinity.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(GroupAffinity),
+        ctypes.POINTER(GroupAffinity),
+    ]
+    k32.SetThreadGroupAffinity.restype = ctypes.c_int
+    k32.GetThreadGroupAffinity.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(GroupAffinity),
+    ]
+    k32.GetThreadGroupAffinity.restype = ctypes.c_int
+    k32.ResumeThread.argtypes = [ctypes.c_void_p]
+    k32.ResumeThread.restype = ctypes.c_uint32
+    k32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    k32.TerminateProcess.restype = ctypes.c_int
+    k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    k32.WaitForSingleObject.restype = ctypes.c_uint32
+    k32.GetExitCodeProcess.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    k32.GetExitCodeProcess.restype = ctypes.c_int
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    k32.CloseHandle.restype = ctypes.c_int
+
+    si = StartupInfoW()
+    si.cb = ctypes.sizeof(StartupInfoW)
+    si.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
+    si.hStdInput = k32.GetStdHandle(0xFFFFFFF6)
+    si.hStdOutput = k32.GetStdHandle(0xFFFFFFF5)
+    si.hStdError = k32.GetStdHandle(0xFFFFFFF4)
+    pi = ProcessInformation()
+    cmd_buf = ctypes.create_unicode_buffer(subprocess.list2cmdline(cmd))
+    if not k32.CreateProcessW(
+        None,
+        cmd_buf,
+        None,
+        None,
+        True,
+        0x00000004,  # CREATE_SUSPENDED
+        None,
+        None,
+        ctypes.byref(si),
+        ctypes.byref(pi),
+    ):
+        return 97, f"CreateProcessW failed (err={ctypes.get_last_error()})"
+
+    req_ga = GroupAffinity(target_mask, target_group, (0, 0, 0))
+    obs_ga = GroupAffinity()
+    ok_set = bool(k32.SetThreadGroupAffinity(pi.hThread, ctypes.byref(req_ga), None))
+    set_err = ctypes.get_last_error()
+    ok_get = bool(k32.GetThreadGroupAffinity(pi.hThread, ctypes.byref(obs_ga)))
+    if (
+        not ok_set
+        or not ok_get
+        or int(obs_ga.Group) != target_group
+        or int(obs_ga.Mask) != target_mask
+    ):
+        k32.TerminateProcess(pi.hProcess, 99)
+        k32.CloseHandle(pi.hThread)
+        k32.CloseHandle(pi.hProcess)
+        return 99, (
+            f"Child group-affinity bind/verify failed: set={ok_set} (err={set_err}), "
+            f"get={ok_get}, wanted=({target_group}, 0x{target_mask:x}), "
+            f"got=({obs_ga.Group}, 0x{obs_ga.Mask:x})"
+        )
+
+    if k32.ResumeThread(pi.hThread) == 0xFFFFFFFF:
+        r_err = ctypes.get_last_error()
+        k32.TerminateProcess(pi.hProcess, 96)
+        k32.CloseHandle(pi.hThread)
+        k32.CloseHandle(pi.hProcess)
+        return 96, f"ResumeThread failed (err={r_err})"
+
+    wait_rc = k32.WaitForSingleObject(pi.hProcess, 120000)
+    exit_code = ctypes.c_uint32(1)
+    if wait_rc != 0:
+        k32.TerminateProcess(pi.hProcess, 95)
+        k32.CloseHandle(pi.hThread)
+        k32.CloseHandle(pi.hProcess)
+        return 95, f"WaitForSingleObject timed out/failed ({wait_rc})"
+
+    k32.GetExitCodeProcess(pi.hProcess, ctypes.byref(exit_code))
+    k32.CloseHandle(pi.hThread)
+    k32.CloseHandle(pi.hProcess)
+    return int(exit_code.value), None
+
+
 def run_windows_child_helper(argv: list[str]) -> int:
-    """Establish an explicit process affinity policy in a fresh child before exec."""
+    """Establish and verify an explicit group+mask policy on the benchmark child."""
     mode = argv[0]
     meta_path = argv[1]
     cmd = list(argv[2:])
@@ -193,42 +373,36 @@ def run_windows_child_helper(argv: list[str]) -> int:
             return 0
         selected = [group_cpus[0], group_cpus[-1]]
     else:
-        raise ValueError(f"Unknown helper mode: {mode}")
+        with open(meta_path, "w", encoding="utf-8") as fh:
+            json.dump(
+                {"supported": True, "skipped": False, "error": f"Unknown mode: {mode}"},
+                fh,
+            )
+        return 94
 
     mask_bits = sum(1 << e[2] for e in selected)
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
-    k32.SetProcessAffinityMask.restype = ctypes.c_int
-    if not k32.SetProcessAffinityMask(ctypes.c_void_p(-1), ctypes.c_size_t(mask_bits)):
-        get_groups = getattr(k32, "GetActiveProcessorGroupCount", None)
-        if get_groups is not None:
-            get_groups.argtypes = []
-            get_groups.restype = ctypes.c_uint16
-            if get_groups() > 1:
-                with open(meta_path, "w", encoding="utf-8") as fh:
-                    json.dump({"supported": False, "skipped": True}, fh)
-                return 0
-        return 98
-
     expected_best = max(selected, key=lambda e: (e[3], e[4], e[0]))[0]
     pin_cpu = selected[-1][0]
     resolved_cmd = [
         f"--pin-cpu={pin_cpu}" if arg == WIN_PIN_PLACEHOLDER else arg for arg in cmd
     ]
+    meta_record: dict[str, int | bool | str] = {
+        "supported": True,
+        "skipped": False,
+        "group": own_group,
+        "mask": mask_bits,
+        "permitted_count": len(selected),
+        "expected_pcore": expected_best,
+        "pin_cpu": pin_cpu,
+    }
+    rc, err_msg = spawn_windows_child_with_verified_group_affinity(
+        resolved_cmd, own_group, mask_bits
+    )
+    if err_msg is not None:
+        meta_record["error"] = err_msg
     with open(meta_path, "w", encoding="utf-8") as fh:
-        json.dump(
-            {
-                "supported": True,
-                "skipped": False,
-                "group": own_group,
-                "mask": mask_bits,
-                "permitted_count": len(selected),
-                "expected_pcore": expected_best,
-                "pin_cpu": pin_cpu,
-            },
-            fh,
-        )
-    return subprocess.call(resolved_cmd)
+        json.dump(meta_record, fh)
+    return rc
 
 
 def run(*arguments, expect_ok=True, env=None):
@@ -828,7 +1002,7 @@ def main():
         *bench_args: str,
         env: dict[str, str] | None = None,
         timeout: int = 60,
-    ) -> tuple[dict[str, int | bool], subprocess.CompletedProcess[str]]:
+    ) -> tuple[dict[str, int | bool | str], subprocess.CompletedProcess[str]]:
         with tempfile.TemporaryDirectory() as meta_dir:
             meta_path = os.path.join(meta_dir, "win_policy_meta.json")
             proc = subprocess.run(
@@ -847,8 +1021,18 @@ def main():
                 timeout=timeout,
                 env=ENV if env is None else env,
             )
+            if not os.path.exists(meta_path):
+                raise AssertionError(
+                    f"Windows policy helper ({mode}) exited ({proc.returncode}) "
+                    f"without writing metadata:\n{proc.stdout}"
+                )
             with open(meta_path, encoding="utf-8") as fh:
                 meta = json.load(fh)
+        if meta.get("error"):
+            raise AssertionError(
+                f"Windows policy helper ({mode}) failed ({proc.returncode}): "
+                f"{meta['error']}\n{proc.stdout}"
+            )
         return meta, proc
 
     mt_env = dict(os.environ, PERFECT_HASH_ONLINE_MAX_CONCURRENCY="2")
@@ -1230,6 +1414,219 @@ def main():
         raise AssertionError(
             f"Expected lookup output with --keep-os-qos:\n{out_keep_qos}"
         )
+
+    if sys.platform == "win32":
+        k32_qos = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_proc_info = getattr(k32_qos, "GetProcessInformation", None)
+        set_proc_info = getattr(k32_qos, "SetProcessInformation", None)
+        if get_proc_info is not None and set_proc_info is not None:
+
+            class PowerThrottlingState(ctypes.Structure):
+                _fields_ = [
+                    ("Version", ctypes.c_uint32),
+                    ("ControlMask", ctypes.c_uint32),
+                    ("StateMask", ctypes.c_uint32),
+                ]
+
+            class QosStartupInfoW(ctypes.Structure):
+                _fields_ = [
+                    ("cb", ctypes.c_uint32),
+                    ("lpReserved", ctypes.c_wchar_p),
+                    ("lpDesktop", ctypes.c_wchar_p),
+                    ("lpTitle", ctypes.c_wchar_p),
+                    ("dwX", ctypes.c_uint32),
+                    ("dwY", ctypes.c_uint32),
+                    ("dwXSize", ctypes.c_uint32),
+                    ("dwYSize", ctypes.c_uint32),
+                    ("dwXCountChars", ctypes.c_uint32),
+                    ("dwYCountChars", ctypes.c_uint32),
+                    ("dwFillAttribute", ctypes.c_uint32),
+                    ("dwFlags", ctypes.c_uint32),
+                    ("wShowWindow", ctypes.c_uint16),
+                    ("cbReserved2", ctypes.c_uint16),
+                    ("lpReserved2", ctypes.c_void_p),
+                    ("hStdInput", ctypes.c_void_p),
+                    ("hStdOutput", ctypes.c_void_p),
+                    ("hStdError", ctypes.c_void_p),
+                ]
+
+            class QosProcessInfo(ctypes.Structure):
+                _fields_ = [
+                    ("hProcess", ctypes.c_void_p),
+                    ("hThread", ctypes.c_void_p),
+                    ("dwProcessId", ctypes.c_uint32),
+                    ("dwThreadId", ctypes.c_uint32),
+                ]
+
+            get_proc_info.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+            ]
+            get_proc_info.restype = ctypes.c_int
+            set_proc_info.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+            ]
+            set_proc_info.restype = ctypes.c_int
+            k32_qos.CreateProcessW.argtypes = [
+                ctypes.c_wchar_p,
+                ctypes.c_wchar_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_uint32,
+                ctypes.c_void_p,
+                ctypes.c_wchar_p,
+                ctypes.POINTER(QosStartupInfoW),
+                ctypes.POINTER(QosProcessInfo),
+            ]
+            k32_qos.CreateProcessW.restype = ctypes.c_int
+            k32_qos.SetEnvironmentVariableW.argtypes = [
+                ctypes.c_wchar_p,
+                ctypes.c_wchar_p,
+            ]
+            k32_qos.SetEnvironmentVariableW.restype = ctypes.c_int
+            k32_qos.ResumeThread.argtypes = [ctypes.c_void_p]
+            k32_qos.ResumeThread.restype = ctypes.c_uint32
+            k32_qos.WaitForSingleObject.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+            ]
+            k32_qos.WaitForSingleObject.restype = ctypes.c_uint32
+            k32_qos.GetExitCodeProcess.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            k32_qos.GetExitCodeProcess.restype = ctypes.c_int
+            k32_qos.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+            k32_qos.TerminateProcess.restype = ctypes.c_int
+            k32_qos.CloseHandle.argtypes = [ctypes.c_void_p]
+            k32_qos.CloseHandle.restype = ctypes.c_int
+
+            def probe_benchmark_qos_transition(
+                extra_args: tuple[str, ...],
+                keep_env_val: str | None,
+                preset_eco: bool,
+            ) -> tuple[int, int]:
+                prev_conc = os.environ.get("PERFECT_HASH_ONLINE_MAX_CONCURRENCY")
+                k32_qos.SetEnvironmentVariableW(
+                    "PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "1"
+                )
+                k32_qos.SetEnvironmentVariableW(
+                    "PERFECT_HASH_KEEP_OS_QOS", keep_env_val
+                )
+                try:
+                    si = QosStartupInfoW()
+                    si.cb = ctypes.sizeof(QosStartupInfoW)
+                    pi = QosProcessInfo()
+                    cmd_str = subprocess.list2cmdline(
+                        [*EXE, "--keys=256", "--no-jit", *extra_args, *fast]
+                    )
+                    cmd_buf = ctypes.create_unicode_buffer(cmd_str)
+                    if not k32_qos.CreateProcessW(
+                        None,
+                        cmd_buf,
+                        None,
+                        None,
+                        False,
+                        0x08000004,  # CREATE_SUSPENDED | CREATE_NO_WINDOW
+                        None,
+                        None,
+                        ctypes.byref(si),
+                        ctypes.byref(pi),
+                    ):
+                        raise AssertionError(
+                            "CreateProcessW failed for QoS probe "
+                            f"(err={ctypes.get_last_error()})"
+                        )
+                    init_qos = PowerThrottlingState(
+                        1, 1 if preset_eco else 0, 1 if preset_eco else 0
+                    )
+                    if not set_proc_info(
+                        pi.hProcess,
+                        4,
+                        ctypes.byref(init_qos),
+                        ctypes.sizeof(init_qos),
+                    ):
+                        k32_qos.TerminateProcess(pi.hProcess, 1)
+                        k32_qos.CloseHandle(pi.hThread)
+                        k32_qos.CloseHandle(pi.hProcess)
+                        raise AssertionError(
+                            "SetProcessInformation failed on suspended QoS child"
+                        )
+                    pre_qos = PowerThrottlingState(1, 0, 0)
+                    if not get_proc_info(
+                        pi.hProcess,
+                        4,
+                        ctypes.byref(pre_qos),
+                        ctypes.sizeof(pre_qos),
+                    ):
+                        k32_qos.TerminateProcess(pi.hProcess, 1)
+                        k32_qos.CloseHandle(pi.hThread)
+                        k32_qos.CloseHandle(pi.hProcess)
+                        raise AssertionError(
+                            "GetProcessInformation(pre) failed on QoS child"
+                        )
+                    exp_pre = (1, 1) if preset_eco else (0, 0)
+                    got_pre = (
+                        int(pre_qos.ControlMask & 1),
+                        int(pre_qos.StateMask & 1),
+                    )
+                    if got_pre != exp_pre:
+                        k32_qos.TerminateProcess(pi.hProcess, 1)
+                        k32_qos.CloseHandle(pi.hThread)
+                        k32_qos.CloseHandle(pi.hProcess)
+                        raise AssertionError(
+                            f"Unexpected pre-run QoS {got_pre}, wanted {exp_pre}"
+                        )
+                    k32_qos.ResumeThread(pi.hThread)
+                    wait_rc = k32_qos.WaitForSingleObject(pi.hProcess, 60000)
+                    post_qos = PowerThrottlingState(1, 0, 0)
+                    ok_post = bool(
+                        get_proc_info(
+                            pi.hProcess,
+                            4,
+                            ctypes.byref(post_qos),
+                            ctypes.sizeof(post_qos),
+                        )
+                    )
+                    ec = ctypes.c_uint32(1)
+                    k32_qos.GetExitCodeProcess(pi.hProcess, ctypes.byref(ec))
+                    k32_qos.CloseHandle(pi.hThread)
+                    k32_qos.CloseHandle(pi.hProcess)
+                    if wait_rc != 0 or ec.value != 0 or not ok_post:
+                        raise AssertionError(
+                            f"QoS probe child failed (wait={wait_rc}, "
+                            f"exit={ec.value}, ok_post={ok_post})"
+                        )
+                    return (
+                        int(post_qos.ControlMask & 1),
+                        int(post_qos.StateMask & 1),
+                    )
+                finally:
+                    k32_qos.SetEnvironmentVariableW("PERFECT_HASH_KEEP_OS_QOS", None)
+                    k32_qos.SetEnvironmentVariableW(
+                        "PERFECT_HASH_ONLINE_MAX_CONCURRENCY", prev_conc
+                    )
+
+            qos_cases = (
+                ("default_high_qos", (), None, False, (1, 0)),
+                ("keep_env_zero_high_qos", (), "0", False, (1, 0)),
+                ("flag_keep_os_qos", ("--keep-os-qos",), None, False, (0, 0)),
+                ("env_keep_os_qos", (), "1", False, (0, 0)),
+                ("preserve_explicit_eco_qos", (), None, True, (1, 1)),
+            )
+            for qlabel, qargs, qenv, qeco, qwant in qos_cases:
+                qgot = probe_benchmark_qos_transition(qargs, qenv, qeco)
+                if qgot != qwant:
+                    raise AssertionError(
+                        f"Windows ProcessPowerThrottling mismatch for {qlabel}: "
+                        f"got (ctrl, state)={qgot}, expected {qwant}"
+                    )
 
     if sys.platform == "darwin":
         out_darwin_cpu = run("--keys=256", "--pin-cpu=0", *fast, expect_ok=False)

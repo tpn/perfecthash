@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashCliQos.h>
 #include <PerfectHash/PerfectHashPcoreSelect.h>
 
 #include <string>
@@ -916,5 +917,158 @@ TEST(PerfectHashPcoreSelectTests,
   ASSERT_NE(nullptr, arm_runner_up);
   EXPECT_EQ(0, arm_runner_up->Cpu);
 }
+
+#ifdef PH_WINDOWS
+TEST(PerfectHashCliQosTests,
+     TransitionsDefaultToHighQosRespectsKeepEnvAndExplicitEcoQos) {
+  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
+  if (!kernel_mod) {
+    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
+  }
+  ASSERT_NE(nullptr, kernel_mod);
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
+  auto get_proc_info = reinterpret_cast<PPH_CLI_GET_PROCESS_INFORMATION>(
+      GetProcAddress(kernel_mod, "GetProcessInformation"));
+  auto set_proc_info = reinterpret_cast<PPH_CLI_SET_PROCESS_INFORMATION>(
+      GetProcAddress(kernel_mod, "SetProcessInformation"));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+  if (!get_proc_info || !set_proc_info) {
+    GTEST_SKIP() << "ProcessPowerThrottling APIs unavailable on this Windows";
+  }
+
+  WCHAR child_mode[32] = {};
+  const DWORD mode_len = GetEnvironmentVariableW(
+      L"PH_TEST_CLI_QOS_CHILD_MODE", child_mode, ARRAYSIZE(child_mode));
+  if (mode_len > 0 && mode_len < ARRAYSIZE(child_mode)) {
+    const std::wstring mode(child_mode, mode_len);
+    PH_CLI_POWER_THROTTLING_STATE init_state{};
+    init_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    if (mode == L"explicit_eco") {
+      init_state.ControlMask = PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+      init_state.StateMask = PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    } else {
+      init_state.ControlMask = 0u;
+      init_state.StateMask = 0u;
+    }
+    ASSERT_NE(FALSE,
+              set_proc_info(GetCurrentProcess(),
+                            PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                            &init_state,
+                            static_cast<DWORD>(sizeof(init_state))));
+
+    PH_CLI_POWER_THROTTLING_STATE before_state{};
+    before_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    ASSERT_NE(FALSE,
+              get_proc_info(GetCurrentProcess(),
+                            PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                            &before_state,
+                            static_cast<DWORD>(sizeof(before_state))));
+    if (mode == L"explicit_eco") {
+      ASSERT_NE(0u,
+                before_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      ASSERT_NE(0u,
+                before_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    } else {
+      ASSERT_EQ(0u,
+                before_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      ASSERT_EQ(0u,
+                before_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    }
+
+    if (mode == L"keep_env") {
+      ASSERT_NE(FALSE, SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", L"1"));
+    } else if (mode == L"keep_zero") {
+      ASSERT_NE(FALSE, SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", L"0"));
+    } else {
+      (void)SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", nullptr);
+    }
+
+    PhEnableCliExecutionSpeedHighQos();
+
+    PH_CLI_POWER_THROTTLING_STATE after_state{};
+    after_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    ASSERT_NE(FALSE,
+              get_proc_info(GetCurrentProcess(),
+                            PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                            &after_state,
+                            static_cast<DWORD>(sizeof(after_state))));
+
+    if (mode == L"default" || mode == L"keep_zero") {
+      EXPECT_NE(0u,
+                after_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      EXPECT_EQ(0u,
+                after_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    } else if (mode == L"keep_env") {
+      EXPECT_EQ(0u,
+                after_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      EXPECT_EQ(0u,
+                after_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    } else if (mode == L"explicit_eco") {
+      EXPECT_NE(0u,
+                after_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      EXPECT_NE(0u,
+                after_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    } else {
+      FAIL() << "Unknown PH_TEST_CLI_QOS_CHILD_MODE";
+    }
+    return;
+  }
+
+  WCHAR self_path[MAX_PATH] = {};
+  const DWORD path_len = GetModuleFileNameW(nullptr, self_path, MAX_PATH);
+  ASSERT_GT(path_len, 0u);
+  ASSERT_LT(path_len, static_cast<DWORD>(MAX_PATH));
+
+  for (const wchar_t *submode :
+       {L"default", L"keep_zero", L"keep_env", L"explicit_eco"}) {
+    ASSERT_NE(FALSE,
+              SetEnvironmentVariableW(L"PH_TEST_CLI_QOS_CHILD_MODE", submode));
+    std::wstring cmd =
+        std::wstring(L"\"") + self_path +
+        L"\" --gtest_filter=PerfectHashCliQosTests."
+        L"TransitionsDefaultToHighQosRespectsKeepEnvAndExplicitEcoQos";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    const BOOL created = CreateProcessW(self_path,
+                                        cmd.data(),
+                                        nullptr,
+                                        nullptr,
+                                        FALSE,
+                                        0,
+                                        nullptr,
+                                        nullptr,
+                                        &si,
+                                        &pi);
+    (void)SetEnvironmentVariableW(L"PH_TEST_CLI_QOS_CHILD_MODE", nullptr);
+    ASSERT_NE(FALSE, created);
+    const DWORD wait_rc = WaitForSingleObject(pi.hProcess, 30000u);
+    DWORD exit_code = 1u;
+    const BOOL got_code = GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    ASSERT_EQ(WAIT_OBJECT_0, wait_rc);
+    ASSERT_NE(FALSE, got_code);
+    EXPECT_EQ(0u, exit_code);
+  }
+}
+#endif
 
 } // namespace
