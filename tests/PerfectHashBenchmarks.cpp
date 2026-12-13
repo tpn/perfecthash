@@ -28,7 +28,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #if defined(__linux__)
+#include <dirent.h>
 #include <sched.h>
+#include <sys/syscall.h>
 #if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
 #endif
@@ -2055,6 +2057,10 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
       bool all_have_cppc = true;
       uint64_t min_cap = UINT64_MAX;
       uint64_t max_cap = 0;
+      uint64_t min_freq = UINT64_MAX;
+      uint64_t max_freq = 0;
+      uint64_t min_cppc = UINT64_MAX;
+      uint64_t max_cppc = 0;
 
       for (int cpu : allowed_cpus) {
         int type_tier = 0;
@@ -2083,22 +2089,30 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
         } else {
           all_have_cap = false;
         }
-        if (!TryReadLinuxSysfsUint64(
+        if (TryReadLinuxSysfsUint64(
                 base + "/cpufreq/cpuinfo_max_freq", &freq)) {
+          min_freq = std::min(min_freq, freq);
+          max_freq = std::max(max_freq, freq);
+        } else {
           all_have_freq = false;
         }
-        if (!TryReadLinuxSysfsUint64(
+        if (TryReadLinuxSysfsUint64(
                 base + "/acpi_cppc/highest_perf", &cppc)) {
+          min_cppc = std::min(min_cppc, cppc);
+          max_cppc = std::max(max_cppc, cppc);
+        } else {
           all_have_cppc = false;
         }
         candidates.push_back({cpu, type_tier, cap, freq, cppc});
       }
 
       const bool has_distinct_capacity = all_have_cap && (min_cap != max_cap);
-      const bool has_perf_or_type_topology =
+      const bool has_distinct_freq = all_have_freq && (min_freq != max_freq);
+      const bool has_distinct_cppc = all_have_cppc && (min_cppc != max_cppc);
+      const bool has_distinguishing_topology =
           have_pmu_core_types || have_cpuid_types || has_distinct_capacity ||
-          all_have_freq || all_have_cppc;
-      if (!has_perf_or_type_topology &&
+          has_distinct_freq || has_distinct_cppc;
+      if (!has_distinguishing_topology &&
           !IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(allowed_cpus)) {
         if (error_out) {
           *error_out =
@@ -2293,8 +2307,14 @@ class PinnedBenchmarkExecutor {
                                                      keep_os_qos,
                                                      nullptr,
                                                      &init_err);
+#if defined(__linux__)
+              const pid_t self_tid = static_cast<pid_t>(syscall(SYS_gettid));
+#endif
               {
                 std::lock_guard<std::mutex> lock(mu_);
+#if defined(__linux__)
+                worker_linux_tid_ = self_tid;
+#endif
                 init_ok = ok;
                 init_done = true;
               }
@@ -2356,6 +2376,9 @@ class PinnedBenchmarkExecutor {
   }
 
   bool IsActive() const { return active_; }
+#if defined(__linux__)
+  pid_t WorkerLinuxTid() const { return worker_linux_tid_; }
+#endif
 
   void Execute(const std::function<void()> &fn) {
     if (!active_) {
@@ -2379,9 +2402,131 @@ class PinnedBenchmarkExecutor {
   bool task_done_ = false;
   bool stop_requested_ = false;
   bool active_ = false;
+#if defined(__linux__)
+  pid_t worker_linux_tid_ = 0;
+#endif
 };
 
 PinnedBenchmarkExecutor *g_pinned_benchmark_executor = nullptr;
+
+int QueryCurrentThreadEligibleCpuCount(int *first_cpu_out) {
+  if (first_cpu_out) {
+    *first_cpu_out = -1;
+  }
+#if defined(__linux__)
+  LinuxCpuMask mask;
+  if (!QueryLinuxThreadAffinity(&mask)) {
+    return -1;
+  }
+  int count = 0;
+  for (int cpu = 0; cpu < mask.num_cpus; ++cpu) {
+    if (CPU_ISSET_S(cpu, mask.bytes, mask.ptr)) {
+      if (count == 0 && first_cpu_out) {
+        *first_cpu_out = cpu;
+      }
+      ++count;
+    }
+  }
+  return count;
+#elif defined(PH_WINDOWS)
+  using GetThreadGroupAffinityFn = BOOL(WINAPI *)(HANDLE, PGROUP_AFFINITY);
+  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
+  if (!kernel_mod) {
+    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
+  }
+  if (!kernel_mod) {
+    return -1;
+  }
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
+  auto get_thread_ga = reinterpret_cast<GetThreadGroupAffinityFn>(
+      GetProcAddress(kernel_mod, "GetThreadGroupAffinity"));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+  if (!get_thread_ga) {
+    return -1;
+  }
+  GROUP_AFFINITY ga{};
+  if (!get_thread_ga(GetCurrentThread(), &ga) || ga.Mask == 0) {
+    return -1;
+  }
+  int count = 0;
+  for (int bit = 0; bit < 64; ++bit) {
+    if ((ga.Mask & (static_cast<KAFFINITY>(1) << bit)) != 0) {
+      if (count == 0 && first_cpu_out) {
+        *first_cpu_out = bit;
+      }
+      ++count;
+    }
+  }
+  return count;
+#else
+  return -1;
+#endif
+}
+
+int QuerySolveEligibleCpuCount() {
+#if defined(__linux__)
+  int min_count = QueryCurrentThreadEligibleCpuCount(nullptr);
+  const pid_t excluded_tid =
+      (g_pinned_benchmark_executor && g_pinned_benchmark_executor->IsActive())
+          ? g_pinned_benchmark_executor->WorkerLinuxTid()
+          : 0;
+  DIR *dir = opendir("/proc/self/task");
+  if (!dir) {
+    return min_count;
+  }
+  LinuxCpuMask mask;
+  while (struct dirent *ent = readdir(dir)) {
+    if (ent->d_name[0] < '0' || ent->d_name[0] > '9') {
+      continue;
+    }
+    uint64_t parsed_tid = 0;
+    if (!ParseUnsigned(ent->d_name, &parsed_tid) || parsed_tid == 0 ||
+        parsed_tid > 0x7fffffffULL) {
+      continue;
+    }
+    const pid_t tid = static_cast<pid_t>(parsed_tid);
+    if (tid == excluded_tid) {
+      continue;
+    }
+    bool got = false;
+    for (int cpus = 1024; cpus <= 1048576; cpus *= 2) {
+      if (!mask.Allocate(cpus)) {
+        break;
+      }
+      if (sched_getaffinity(tid, mask.bytes, mask.ptr) == 0) {
+        got = true;
+        break;
+      }
+      if (errno != EINVAL) {
+        break;
+      }
+    }
+    if (!got) {
+      continue;
+    }
+    int count = 0;
+    for (int cpu = 0; cpu < mask.num_cpus; ++cpu) {
+      if (CPU_ISSET_S(cpu, mask.bytes, mask.ptr)) {
+        ++count;
+      }
+    }
+    if (count > 0 && (min_count < 0 || count < min_count)) {
+      min_count = count;
+    }
+  }
+  closedir(dir);
+  return min_count;
+#elif defined(PH_WINDOWS)
+  return QueryCurrentThreadEligibleCpuCount(nullptr);
+#else
+  return -1;
+#endif
+}
 
 template <typename Fn>
 bool RunOnPinnedBenchmarkWorker(bool pin_pcore,
@@ -2608,6 +2753,13 @@ int RunBenchmark(const BenchmarkOptions &base,
       return 1;
     }
 
+    const int solveEligibleCpus =
+        (verbose && (options.pin_pcore || options.pin_cpu_set))
+            ? QuerySolveEligibleCpuCount()
+            : -1;
+    int lookupEligibleCpus = -1;
+    int lookupPinnedCpu = -1;
+
     std::unordered_map<ULONG, ULONG> unordered;
     double unorderedBuildMs = 0.0;
     std::map<ULONG, ULONG> ordered;
@@ -2639,6 +2791,10 @@ int RunBenchmark(const BenchmarkOptions &base,
             options.keep_os_qos,
             &pin_err,
             [&]() {
+              if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
+                lookupEligibleCpus =
+                    QueryCurrentThreadEligibleCpuCount(&lookupPinnedCpu);
+              }
               std::vector<uint32_t> batch_outputs(
                   (options.index_batch || options.prefetch_batch) ? keys.size()
                                                                   : 1u,
@@ -2809,6 +2965,11 @@ int RunBenchmark(const BenchmarkOptions &base,
         std::cout << "\n";
       }
       std::cout << "Assigned element bits:   8\n";
+      if (solveEligibleCpus > 0 && lookupEligibleCpus > 0) {
+        std::cout << "Solve eligible CPUs:     " << solveEligibleCpus << "\n";
+        std::cout << "Lookup eligible CPUs:    " << lookupEligibleCpus
+                  << " (cpu " << lookupPinnedCpu << ")\n";
+      }
       if (sink == 0) {
         std::cout << "Sink: 0\n";
       }
@@ -3014,90 +3175,12 @@ int RunBenchmark(const BenchmarkOptions &base,
       (options.index32x4 || options.index32x8 || options.index32x16);
   compileFlags.JitRequireRequestedWidth = compareWidth;
 
-  double jitCompileMs = 0.0;
-  if (options.jit) {
-    jitCompileMs = MeasureMillis([&]() {
-      resultValue = online->Vtbl->CompileTable(online, table, &compileFlags);
-    });
-
-    if (resultValue < 0) {
-      const bool unsupported =
-          options.compare_isa && resultValue == PH_E_NOT_IMPLEMENTED;
-      if (!unsupported) {
-        std::cerr << "CompileTable failed: 0x" << std::hex
-                  << static_cast<unsigned>(resultValue) << std::dec << "\n";
-      }
-      shim->Vtbl->Release(table);
-      online->Vtbl->Release(online);
-      classFactory->Vtbl->Release(classFactory);
-#ifdef PH_WINDOWS
-      if (module) {
-        FreeLibrary(module);
-      }
-#endif
-      return unsupported ? kUnsupportedCompareWidth : 1;
-    }
-  }
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  if (options.jit) {
-    resultValue = shim->Vtbl->QueryInterface(
-        table,
-#ifdef PH_WINDOWS
-        IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-        &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-        reinterpret_cast<void **>(&jitInterface));
-    if (resultValue < 0 || !jitInterface) {
-      jitInterface = nullptr;
-    }
-  }
-
-  bool index32x16_available = true;
-  if (jitInterface) {
-    PERFECT_HASH_TABLE_JIT_INFO info = {0};
-    resultValue = jitInterface->Vtbl->GetInfo(jitInterface, &info);
-    if (resultValue >= 0) {
-      const char *cpu = info.TargetCpu[0] ? info.TargetCpu : "<default>";
-      const char *features =
-          info.TargetFeatures[0] ? info.TargetFeatures : "<default>";
-      if (verbose) {
-        const auto &flags = info.Flags;
-        std::cout << "  Active JIT backend: "
-                  << (flags.BackendLlvm
-                          ? "llvm"
-                          : flags.BackendRawDog ? "rawdog" : "unknown")
-                  << "\n";
-        std::cout << "  JIT compiled widths:"
-                  << (flags.Index32Compiled ? " 1" : "")
-                  << (flags.Index32x2Compiled ? " 2" : "")
-                  << (flags.Index32x4Compiled ? " 4" : "")
-                  << (flags.Index32x8Compiled ? " 8" : "")
-                  << (flags.Index32x16Compiled ? " 16" : "") << "\n";
-        std::cout << "  JIT vector widths:"
-                  << (flags.Index32x2Vector ? " 2" : "")
-                  << (flags.Index32x4Vector ? " 4" : "")
-                  << (flags.Index32x8Vector ? " 8" : "")
-                  << (flags.Index32x16Vector ? " 16" : "") << "\n";
-        std::cout << "  JIT Target CPU: " << cpu << "\n";
-        std::cout << "  JIT Target Features: " << features << "\n";
-      }
-      if (result) {
-        result->index32x8_vector = info.Flags.Index32x8Vector;
-        result->jit_target_cpu = cpu;
-        result->jit_target_features = features;
-      }
-      if (options.index32x16 && !info.Flags.Index32x16Compiled) {
-        index32x16_available = false;
-        if (verbose) {
-          std::cout
-              << "  JIT Index32x16 unavailable; falling back to scalar.\n";
-        }
-        options.index32x16 = false;
-      }
-    }
-  }
+  const int solveEligibleCpus =
+      (verbose && (options.pin_pcore || options.pin_cpu_set))
+          ? QuerySolveEligibleCpuCount()
+          : -1;
+  int lookupEligibleCpus = -1;
+  int lookupPinnedCpu = -1;
 
   std::unordered_map<ULONG, ULONG> unordered;
   double unorderedBuildMs = 0.0;
@@ -3118,10 +3201,14 @@ int RunBenchmark(const BenchmarkOptions &base,
     });
   }
 
+  double jitCompileMs = 0.0;
+  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
+  bool index32x16_available = true;
   volatile ULONG sink = 0;
   double perfectHashTotal = 0.0;
   double unorderedTotal = 0.0;
   double orderedTotal = 0.0;
+  int worker_rc = 0;
   std::string pin_err;
 
   const bool pin_ok = RunOnPinnedBenchmarkWorker(
@@ -3131,6 +3218,88 @@ int RunBenchmark(const BenchmarkOptions &base,
       options.keep_os_qos,
       &pin_err,
       [&]() {
+        if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
+          lookupEligibleCpus =
+              QueryCurrentThreadEligibleCpuCount(&lookupPinnedCpu);
+        }
+
+        if (options.jit) {
+          jitCompileMs = MeasureMillis([&]() {
+            resultValue =
+                online->Vtbl->CompileTable(online, table, &compileFlags);
+          });
+
+          if (resultValue < 0) {
+            const bool unsupported =
+                options.compare_isa && resultValue == PH_E_NOT_IMPLEMENTED;
+            if (!unsupported) {
+              std::cerr << "CompileTable failed: 0x" << std::hex
+                        << static_cast<unsigned>(resultValue) << std::dec
+                        << "\n";
+            }
+            worker_rc = unsupported ? kUnsupportedCompareWidth : 1;
+            return;
+          }
+        }
+
+        if (options.jit) {
+          resultValue = shim->Vtbl->QueryInterface(
+              table,
+#ifdef PH_WINDOWS
+              IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#else
+              &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#endif
+              reinterpret_cast<void **>(&jitInterface));
+          if (resultValue < 0 || !jitInterface) {
+            jitInterface = nullptr;
+          }
+        }
+
+        if (jitInterface) {
+          PERFECT_HASH_TABLE_JIT_INFO info = {0};
+          resultValue = jitInterface->Vtbl->GetInfo(jitInterface, &info);
+          if (resultValue >= 0) {
+            const char *cpu = info.TargetCpu[0] ? info.TargetCpu : "<default>";
+            const char *features =
+                info.TargetFeatures[0] ? info.TargetFeatures : "<default>";
+            if (verbose) {
+              const auto &flags = info.Flags;
+              std::cout << "  Active JIT backend: "
+                        << (flags.BackendLlvm
+                                ? "llvm"
+                                : flags.BackendRawDog ? "rawdog" : "unknown")
+                        << "\n";
+              std::cout << "  JIT compiled widths:"
+                        << (flags.Index32Compiled ? " 1" : "")
+                        << (flags.Index32x2Compiled ? " 2" : "")
+                        << (flags.Index32x4Compiled ? " 4" : "")
+                        << (flags.Index32x8Compiled ? " 8" : "")
+                        << (flags.Index32x16Compiled ? " 16" : "") << "\n";
+              std::cout << "  JIT vector widths:"
+                        << (flags.Index32x2Vector ? " 2" : "")
+                        << (flags.Index32x4Vector ? " 4" : "")
+                        << (flags.Index32x8Vector ? " 8" : "")
+                        << (flags.Index32x16Vector ? " 16" : "") << "\n";
+              std::cout << "  JIT Target CPU: " << cpu << "\n";
+              std::cout << "  JIT Target Features: " << features << "\n";
+            }
+            if (result) {
+              result->index32x8_vector = info.Flags.Index32x8Vector;
+              result->jit_target_cpu = cpu;
+              result->jit_target_features = features;
+            }
+            if (options.index32x16 && !info.Flags.Index32x16Compiled) {
+              index32x16_available = false;
+              if (verbose) {
+                std::cout
+                    << "  JIT Index32x16 unavailable; falling back to scalar.\n";
+              }
+              options.index32x16 = false;
+            }
+          }
+        }
+
         std::vector<uint32_t> batch_outputs(
             (options.index_batch || options.prefetch_batch) ? keys.size() : 1u,
             0u);
@@ -3393,8 +3562,10 @@ int RunBenchmark(const BenchmarkOptions &base,
         }
       });
 
-  if (!pin_ok) {
-    std::cerr << pin_err << "\n";
+  if (!pin_ok || worker_rc != 0) {
+    if (!pin_ok) {
+      std::cerr << pin_err << "\n";
+    }
     if (jitInterface) {
       jitInterface->Vtbl->Release(jitInterface);
     }
@@ -3406,7 +3577,7 @@ int RunBenchmark(const BenchmarkOptions &base,
       FreeLibrary(module);
     }
 #endif
-    return 1;
+    return !pin_ok ? 1 : worker_rc;
   }
 
   double perfectHashAvg = perfectHashTotal / options.iterations;
@@ -3464,6 +3635,11 @@ int RunBenchmark(const BenchmarkOptions &base,
     }
     if (assignedElementBits) {
       std::cout << "Assigned element bits:   " << assignedElementBits << "\n";
+    }
+    if (solveEligibleCpus > 0 && lookupEligibleCpus > 0) {
+      std::cout << "Solve eligible CPUs:     " << solveEligibleCpus << "\n";
+      std::cout << "Lookup eligible CPUs:    " << lookupEligibleCpus
+                << " (cpu " << lookupPinnedCpu << ")\n";
     }
   }
 
@@ -4599,6 +4775,10 @@ int main(int argc, char **argv) {
     g_gbench_pinning_state = nullptr;
     if (!pin_ok) {
       std::cerr << pin_err << "\n";
+      return 1;
+    }
+    if (!pinning_state.sticky_error.empty()) {
+      std::cerr << pinning_state.sticky_error << "\n";
       return 1;
     }
     return rc;

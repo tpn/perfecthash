@@ -162,7 +162,9 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND TARGET PerfectHashLLVM)
     add_test(NAME perfecthash.benchmarks.sota_modes
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_benchmark_sota_modes.py
             ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:perfecthash_benchmarks>)
-    set_tests_properties(perfecthash.benchmarks.sota_modes PROPERTIES LABELS fast)
+    set_tests_properties(perfecthash.benchmarks.sota_modes PROPERTIES
+        LABELS fast
+        ENVIRONMENT "PERFECTHASH_TEST_EXPECT_GBENCH=$<BOOL:${PERFECTHASH_ENABLE_GBENCH}>")
 endif()
 
 include(GoogleTest)

@@ -364,6 +364,61 @@ def main():
             f"Expected lookup output for multi-threaded --pin-pcore:\n{out_pcore_mt}"
         )
 
+    def parse_pin_affinities(output: str) -> tuple[int, int, int]:
+        m_solve = re.search(r"^Solve eligible CPUs:\s+(\d+)$", output, re.MULTILINE)
+        m_lookup = re.search(
+            r"^Lookup eligible CPUs:\s+(\d+)\s+\(cpu\s+(-?\d+)\)$",
+            output,
+            re.MULTILINE,
+        )
+        if not m_solve or not m_lookup:
+            raise AssertionError(
+                f"Missing solve/lookup eligible CPU telemetry:\n{output}"
+            )
+        return int(m_solve.group(1)), int(m_lookup.group(1)), int(m_lookup.group(2))
+
+    if sys.platform.startswith("linux") or sys.platform == "win32":
+        solve_cpus, lookup_cpus, pinned_cpu = parse_pin_affinities(out_pcore_mt)
+        if lookup_cpus != 1 or pinned_cpu < 0:
+            raise AssertionError(
+                f"Expected 1-CPU pinned lookup worker, got lookup_cpus={lookup_cpus}, "
+                f"pinned_cpu={pinned_cpu}:\n{out_pcore_mt}"
+            )
+        if hasattr(os, "sched_getaffinity"):
+            caller_cpus = sorted(os.sched_getaffinity(0))
+            if pinned_cpu not in caller_cpus:
+                raise AssertionError(
+                    f"Pinned CPU {pinned_cpu} outside caller cpuset {caller_cpus}"
+                )
+            if len(caller_cpus) >= 2:
+                if solve_cpus != len(caller_cpus):
+                    raise AssertionError(
+                        f"Expected solve threads to retain all {len(caller_cpus)} "
+                        f"permitted CPUs, got {solve_cpus}:\n{out_pcore_mt}"
+                    )
+                subset = {caller_cpus[0], caller_cpus[-1]}
+                sub_proc = subprocess.run(
+                    [*EXE, "--keys=1024", "--pin-pcore", *fast],
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    timeout=60,
+                    env=mt_env,
+                    preexec_fn=lambda: os.sched_setaffinity(0, subset),
+                )
+                if sub_proc.returncode != 0:
+                    raise AssertionError(
+                        "2-CPU restricted --pin-pcore failed "
+                        f"({sub_proc.returncode}):\n{sub_proc.stdout}"
+                    )
+                sub_solve, sub_lookup, sub_cpu = parse_pin_affinities(sub_proc.stdout)
+                if sub_solve != 2 or sub_lookup != 1 or sub_cpu not in subset:
+                    raise AssertionError(
+                        f"Expected 2-CPU solve & 1-CPU lookup within {sorted(subset)}, "
+                        f"got solve={sub_solve}, lookup={sub_lookup}, cpu={sub_cpu}:\n"
+                        f"{sub_proc.stdout}"
+                    )
+
     out_keep_qos = run("--keys=256", "--keep-os-qos", *fast)
     if "Lookup avg (PerfectHash):" not in out_keep_qos:
         raise AssertionError(
@@ -429,6 +484,7 @@ def main():
 
     # When built with Google Benchmark enabled, verify --gbench --pin-pcore
     # executes both pinned lookup and unpinned multi-threaded solve benchmarks.
+    expect_gbench = os.environ.get("PERFECTHASH_TEST_EXPECT_GBENCH", "")
     gb_probe = subprocess.run(
         [*EXE, "--gbench", "--benchmark_list_tests=true"],
         text=True,
@@ -437,7 +493,19 @@ def main():
         timeout=30,
         env=mt_env,
     )
-    if gb_probe.returncode == 0:
+    if gb_probe.returncode != 0:
+        disabled_msg = "Google Benchmark support was disabled at build time"
+        if expect_gbench == "1" or disabled_msg not in gb_probe.stdout:
+            raise AssertionError(
+                f"Unexpected --gbench probe failure ({gb_probe.returncode}):\n"
+                f"{gb_probe.stdout}"
+            )
+    else:
+        if expect_gbench == "0":
+            raise AssertionError(
+                "Expected --gbench to be disabled at build time, "
+                f"but probe succeeded:\n{gb_probe.stdout}"
+            )
         with tempfile.TemporaryDirectory() as td:
             gb_json_path = os.path.join(td, "gbench_pin.json")
             expected_gbench_names = (
@@ -470,7 +538,13 @@ def main():
                     raise AssertionError(
                         f"Failed or empty gbench row {expected_name!r}: {row}"
                     )
-                if float(row.get("cpu_time", 0.0)) <= 0.0:
+                if float(row.get("real_time", 0.0)) <= 0.0:
+                    raise AssertionError(
+                        f"Expected non-zero real_time for {expected_name!r}: {row}"
+                    )
+                if (
+                    sys.platform != "win32" or not expected_name.endswith("/real_time")
+                ) and float(row.get("cpu_time", 0.0)) <= 0.0:
                     raise AssertionError(
                         f"Expected non-zero cpu_time for {expected_name!r}: {row}"
                     )

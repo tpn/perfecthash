@@ -15,6 +15,7 @@ typedef ULONG (CPHCALLTYPE *CPH_CYCLE_BENCHMARK_ROUTINE)(ULONG Seconds);
 extern "C" {
 #endif
 extern ULONG __stdcall GetCurrentProcessorNumber(void);
+extern ULONG __stdcall GetLastError(void);
 extern uintptr_t __stdcall SetThreadAffinityMask(PVOID Thread, uintptr_t Mask);
 extern PVOID __stdcall GetModuleHandleA(const char *ModuleName);
 extern PVOID __stdcall GetProcAddress(PVOID Module, const char *ProcName);
@@ -63,46 +64,46 @@ typedef struct _CPH_SYSTEM_CPU_SET_ENTRY {
     ULONGLONG AllocationTag;
 } CPH_SYSTEM_CPU_SET_ENTRY;
 typedef BOOL (__stdcall *PCPH_GET_PROCESS_INFORMATION)(
-    PVOID Process,
-    int ProcessInformationClass,
-    PVOID ProcessInformation,
-    ULONG ProcessInformationSize
+    _In_ PVOID Process,
+    _In_ int ProcessInformationClass,
+    _Out_writes_bytes_(ProcessInformationSize) PVOID ProcessInformation,
+    _In_ ULONG ProcessInformationSize
     );
 typedef BOOL (__stdcall *PCPH_SET_THREAD_INFORMATION)(
-    PVOID Thread,
-    int ThreadInformationClass,
-    PVOID ThreadInformation,
-    ULONG ThreadInformationSize
+    _In_ PVOID Thread,
+    _In_ int ThreadInformationClass,
+    _In_reads_bytes_(ThreadInformationSize) PVOID ThreadInformation,
+    _In_ ULONG ThreadInformationSize
     );
 typedef BOOL (__stdcall *PCPH_GET_PROCESS_AFFINITY_MASK)(
-    PVOID Process,
-    uintptr_t *ProcessAffinityMask,
-    uintptr_t *SystemAffinityMask
+    _In_ PVOID Process,
+    _Out_ uintptr_t *ProcessAffinityMask,
+    _Out_ uintptr_t *SystemAffinityMask
     );
 typedef void (__stdcall *PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX)(
-    CPH_PROCESSOR_NUMBER *ProcNumber
+    _Out_ CPH_PROCESSOR_NUMBER *ProcNumber
     );
 typedef BOOL (__stdcall *PCPH_GET_THREAD_GROUP_AFFINITY)(
-    PVOID Thread,
-    CPH_GROUP_AFFINITY *GroupAffinity
+    _In_ PVOID Thread,
+    _Out_ CPH_GROUP_AFFINITY *GroupAffinity
     );
 typedef BOOL (__stdcall *PCPH_SET_THREAD_GROUP_AFFINITY)(
-    PVOID Thread,
-    const CPH_GROUP_AFFINITY *GroupAffinity,
-    CPH_GROUP_AFFINITY *PreviousGroupAffinity
+    _In_ PVOID Thread,
+    _In_ const CPH_GROUP_AFFINITY *GroupAffinity,
+    _Out_opt_ CPH_GROUP_AFFINITY *PreviousGroupAffinity
     );
 typedef BOOL (__stdcall *PCPH_GET_PROCESS_DEFAULT_CPU_SETS)(
-    PVOID Process,
-    ULONG *CpuSetIds,
-    ULONG CpuSetIdCount,
-    ULONG *RequiredIdCount
+    _In_ PVOID Process,
+    _Out_writes_to_opt_(CpuSetIdCount, *RequiredIdCount) ULONG *CpuSetIds,
+    _In_ ULONG CpuSetIdCount,
+    _Out_ ULONG *RequiredIdCount
     );
 typedef BOOL (__stdcall *PCPH_GET_SYSTEM_CPU_SET_INFORMATION)(
-    PVOID Information,
-    ULONG BufferLength,
-    ULONG *ReturnedLength,
-    PVOID Process,
-    ULONG Flags
+    _Out_writes_bytes_to_opt_(BufferLength, *ReturnedLength) PVOID Information,
+    _In_ ULONG BufferLength,
+    _Out_ ULONG *ReturnedLength,
+    _In_opt_ PVOID Process,
+    _In_ ULONG Flags
     );
 typedef struct _CPH_CYCLE_BENCHMARK_CONTEXT {
     CPH_CYCLE_BENCHMARK_ROUTINE Routine;
@@ -252,31 +253,37 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     if (SetGroupAffinityFn && GetCpuSetsFn &&
         (!SingleGroupRestricted || HasCurrentAffinity)) {
         if (GetDefaultCpuSetsFn) {
-            (void)GetDefaultCpuSetsFn(CurrentProcess,
-                                      StackCpuSetIds,
-                                      64u,
-                                      &RequiredCpuSetCount);
-            if (RequiredCpuSetCount > 0u) {
-                if (RequiredCpuSetCount <= 64u) {
-                    AllowedCpuSetIds = StackCpuSetIds;
-                    AllowedCpuSetCount = RequiredCpuSetCount;
-                } else {
-                    AllowedCpuSetIds = (ULONG *)HeapAlloc(
-                        Heap,
-                        0u,
-                        (uintptr_t)RequiredCpuSetCount * sizeof(ULONG)
-                    );
-                    if (AllowedCpuSetIds &&
-                        GetDefaultCpuSetsFn(CurrentProcess,
-                                            AllowedCpuSetIds,
-                                            RequiredCpuSetCount,
-                                            &RequiredCpuSetCount) &&
-                        RequiredCpuSetCount > 0u) {
+            if (GetDefaultCpuSetsFn(CurrentProcess,
+                                    StackCpuSetIds,
+                                    64u,
+                                    &RequiredCpuSetCount)) {
+                if (RequiredCpuSetCount > 0u) {
+                    if (RequiredCpuSetCount <= 64u) {
+                        AllowedCpuSetIds = StackCpuSetIds;
                         AllowedCpuSetCount = RequiredCpuSetCount;
                     } else {
                         CpuSetLookupFailed = 1;
                     }
                 }
+            } else if (GetLastError() == 122u && RequiredCpuSetCount > 64u) {
+                /* ERROR_INSUFFICIENT_BUFFER (122) */
+                AllowedCpuSetIds = (ULONG *)HeapAlloc(
+                    Heap,
+                    0u,
+                    (uintptr_t)RequiredCpuSetCount * sizeof(ULONG)
+                );
+                if (AllowedCpuSetIds &&
+                    GetDefaultCpuSetsFn(CurrentProcess,
+                                        AllowedCpuSetIds,
+                                        RequiredCpuSetCount,
+                                        &RequiredCpuSetCount) &&
+                    RequiredCpuSetCount > 0u) {
+                    AllowedCpuSetCount = RequiredCpuSetCount;
+                } else {
+                    CpuSetLookupFailed = 1;
+                }
+            } else {
+                CpuSetLookupFailed = 1;
             }
         }
 
@@ -285,20 +292,28 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
                           (ULONG)sizeof(StackBuffer),
                           &ReturnedLength,
                           CurrentProcess,
-                          0u) &&
-            ReturnedLength > (ULONG)sizeof(StackBuffer)) {
-            HeapCpuSetBuffer = HeapAlloc(Heap, 0u, (uintptr_t)ReturnedLength);
-            if (HeapCpuSetBuffer) {
-                CpuSetBuffer = (BYTE *)HeapCpuSetBuffer;
-                if (!GetCpuSetsFn(CpuSetBuffer,
-                                  ReturnedLength,
-                                  &ReturnedLength,
-                                  CurrentProcess,
-                                  0u)) {
+                          0u)) {
+            if (GetLastError() == 122u &&
+                ReturnedLength > (ULONG)sizeof(StackBuffer)) {
+                HeapCpuSetBuffer =
+                    HeapAlloc(Heap, 0u, (uintptr_t)ReturnedLength);
+                if (HeapCpuSetBuffer) {
+                    CpuSetBuffer = (BYTE *)HeapCpuSetBuffer;
+                    if (!GetCpuSetsFn(CpuSetBuffer,
+                                      ReturnedLength,
+                                      &ReturnedLength,
+                                      CurrentProcess,
+                                      0u)) {
+                        ReturnedLength = 0u;
+                        CpuSetLookupFailed = 1;
+                    }
+                } else {
                     ReturnedLength = 0u;
+                    CpuSetLookupFailed = 1;
                 }
             } else {
                 ReturnedLength = 0u;
+                CpuSetLookupFailed = 1;
             }
         }
 
