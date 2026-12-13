@@ -17,6 +17,218 @@ ENV = dict(os.environ, PERFECT_HASH_ONLINE_MAX_CONCURRENCY="1")
 ENV.pop("PERFECT_HASH_KEEP_OS_QOS", None)
 HAS_PROCESS_COMPARE = sys.platform != "win32"
 SKIP_LLVM_NOTICE = "Skipping unsupported llvm backend for requested table mode"
+WIN_PIN_PLACEHOLDER = "__PH_WIN_PIN_CPU_FLAG__"
+
+
+def query_windows_own_group_cpus() -> (
+    tuple[int, list[tuple[int, int, int, int, int]]] | None
+):
+    """Query process-inherited permitted CPUs in this fresh child's initial group."""
+    if sys.platform != "win32":
+        return None
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_cpu_sets = getattr(kernel32, "GetSystemCpuSetInformation", None)
+    if get_cpu_sets is None:
+        return None
+
+    cur_proc = ctypes.c_void_p(-1)
+    cur_thread = ctypes.c_void_p(-2)
+    ptr_bits = ctypes.sizeof(ctypes.c_size_t) * 8
+
+    class GroupAffinity(ctypes.Structure):
+        _fields_ = [
+            ("Mask", ctypes.c_size_t),
+            ("Group", ctypes.c_uint16),
+            ("Reserved", ctypes.c_uint16 * 3),
+        ]
+
+    own_group = 0
+    get_thread_ga = getattr(kernel32, "GetThreadGroupAffinity", None)
+    if get_thread_ga is not None:
+        get_thread_ga.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(GroupAffinity),
+        ]
+        get_thread_ga.restype = ctypes.c_int
+        ga = GroupAffinity()
+        if get_thread_ga(cur_thread, ctypes.byref(ga)) and ga.Mask:
+            own_group = int(ga.Group)
+
+    proc_sets: set[int] = set()
+    get_default_sets = getattr(kernel32, "GetProcessDefaultCpuSets", None)
+    if get_default_sets is not None:
+        get_default_sets.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        get_default_sets.restype = ctypes.c_int
+        req = ctypes.c_uint32(0)
+        ok = get_default_sets(cur_proc, None, 0, ctypes.byref(req))
+        if (ok or ctypes.get_last_error() == 122) and req.value > 0:
+            arr = (ctypes.c_uint32 * req.value)()
+            ret = ctypes.c_uint32(0)
+            if get_default_sets(cur_proc, arr, req.value, ctypes.byref(ret)):
+                proc_sets = {int(arr[i]) for i in range(ret.value)}
+
+    proc_mask = ctypes.c_size_t(0)
+    sys_mask = ctypes.c_size_t(0)
+    get_proc_aff = kernel32.GetProcessAffinityMask
+    get_proc_aff.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_size_t),
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    get_proc_aff.restype = ctypes.c_int
+    has_proc_mask = bool(
+        get_proc_aff(cur_proc, ctypes.byref(proc_mask), ctypes.byref(sys_mask))
+    )
+
+    get_cpu_sets.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+    ]
+    get_cpu_sets.restype = ctypes.c_int
+    needed = ctypes.c_uint32(0)
+    get_cpu_sets(None, 0, ctypes.byref(needed), cur_proc, 0)
+    if needed.value == 0:
+        return None
+    buf = ctypes.create_string_buffer(needed.value)
+    ret_bytes = ctypes.c_uint32(0)
+    if not get_cpu_sets(buf, needed.value, ctypes.byref(ret_bytes), cur_proc, 0):
+        return None
+    raw = buf.raw[: ret_bytes.value]
+
+    permitted: list[tuple[int, int, int, int, int]] = []
+    off = 0
+    flat_idx = 0
+    while off + 32 <= len(raw):
+        size, etype, eid, group = struct.unpack_from("<IIIH", raw, off)
+        if size == 0 or off + size > len(raw):
+            break
+        if etype == 0:
+            lp_idx, _core, _llc, _numa, eff, flags, sched = struct.unpack_from(
+                "<BBBBBBB", raw, off + 14
+            )
+            cur_flat = flat_idx
+            flat_idx += 1
+            if (
+                group == own_group
+                and lp_idx < ptr_bits
+                and not ((flags & 0x2) != 0 and (flags & 0x4) == 0)
+                and (not proc_sets or eid in proc_sets)
+                and (
+                    not has_proc_mask
+                    or proc_mask.value == 0
+                    or (proc_mask.value & (1 << lp_idx)) != 0
+                )
+            ):
+                permitted.append((cur_flat, group, lp_idx, eff, sched))
+        off += size
+    return own_group, permitted
+
+
+def run_windows_child_helper(argv: list[str]) -> int:
+    """Establish an explicit process affinity policy in a fresh child before exec."""
+    mode = argv[0]
+    meta_path = argv[1]
+    cmd = list(argv[2:])
+
+    info = query_windows_own_group_cpus()
+    if info is None or not info[1]:
+        with open(meta_path, "w", encoding="utf-8") as fh:
+            json.dump({"supported": False, "skipped": True}, fh)
+        return 0
+
+    own_group, group_cpus = info
+    selected: list[tuple[int, int, int, int, int]] = []
+    if mode in ("full_pcore", "full_mt"):
+        selected = list(group_cpus)
+    elif mode == "exclude_fastest_pcore":
+        if len(group_cpus) < 2:
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                json.dump({"supported": True, "skipped": True}, fh)
+            return 0
+        best_full = max(group_cpus, key=lambda e: (e[3], e[4], e[0]))
+        selected = [e for e in group_cpus if e[0] != best_full[0]]
+    elif mode == "mixed_class_pcore":
+        if len(group_cpus) < 2:
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                json.dump({"supported": True, "skipped": True}, fh)
+            return 0
+        best_full = max(group_cpus, key=lambda e: (e[3], e[4], e[0]))
+        excl_pool = [e for e in group_cpus if e[0] != best_full[0]]
+        pair: list[tuple[int, int, int, int, int]] = []
+        for pool in (excl_pool, group_cpus):
+            for p_e in pool:
+                for lo_e in pool:
+                    if (p_e[3], p_e[4]) > (lo_e[3], lo_e[4]) and lo_e[0] > p_e[0]:
+                        pair = [lo_e, p_e]
+                        break
+                if pair:
+                    break
+            if not pair:
+                for p_e in pool:
+                    for lo_e in pool:
+                        if (p_e[3], p_e[4]) > (lo_e[3], lo_e[4]):
+                            pair = [lo_e, p_e]
+                            break
+                    if pair:
+                        break
+            if pair:
+                break
+        if not pair:
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                json.dump({"supported": True, "skipped": True}, fh)
+            return 0
+        selected = pair
+    elif mode == "two_cpu_mt":
+        if len(group_cpus) < 2:
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                json.dump({"supported": True, "skipped": True}, fh)
+            return 0
+        selected = [group_cpus[0], group_cpus[-1]]
+    else:
+        raise ValueError(f"Unknown helper mode: {mode}")
+
+    mask_bits = sum(1 << e[2] for e in selected)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    k32.SetProcessAffinityMask.restype = ctypes.c_int
+    if not k32.SetProcessAffinityMask(ctypes.c_void_p(-1), ctypes.c_size_t(mask_bits)):
+        get_groups = getattr(k32, "GetActiveProcessorGroupCount", None)
+        if get_groups is not None:
+            get_groups.argtypes = []
+            get_groups.restype = ctypes.c_uint16
+            if get_groups() > 1:
+                with open(meta_path, "w", encoding="utf-8") as fh:
+                    json.dump({"supported": False, "skipped": True}, fh)
+                return 0
+        return 98
+
+    expected_best = max(selected, key=lambda e: (e[3], e[4], e[0]))[0]
+    pin_cpu = selected[-1][0]
+    resolved_cmd = [
+        f"--pin-cpu={pin_cpu}" if arg == WIN_PIN_PLACEHOLDER else arg for arg in cmd
+    ]
+    with open(meta_path, "w", encoding="utf-8") as fh:
+        json.dump(
+            {
+                "supported": True,
+                "skipped": False,
+                "group": own_group,
+                "mask": mask_bits,
+                "permitted_count": len(selected),
+                "expected_pcore": expected_best,
+                "pin_cpu": pin_cpu,
+            },
+            fh,
+        )
+    return subprocess.call(resolved_cmd)
 
 
 def run(*arguments, expect_ok=True, env=None):
@@ -611,205 +823,33 @@ def main():
             return False
         return len(set(sig_by_cpu.values())) == 1
 
-    def query_windows_permitted_cpus() -> list[tuple[int, int, int, int, int]] | None:
-        if sys.platform != "win32":
-            return None
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        get_cpu_sets = getattr(kernel32, "GetSystemCpuSetInformation", None)
-        if get_cpu_sets is None:
-            return None
-
-        cur_proc = ctypes.c_void_p(-1)
-        cur_thread = ctypes.c_void_p(-2)
-        ptr_bits = ctypes.sizeof(ctypes.c_size_t) * 8
-
-        class GroupAffinity(ctypes.Structure):
-            _fields_ = [
-                ("Mask", ctypes.c_size_t),
-                ("Group", ctypes.c_uint16),
-                ("Reserved", ctypes.c_uint16 * 3),
-            ]
-
-        class ProcessorNumber(ctypes.Structure):
-            _fields_ = [
-                ("Group", ctypes.c_uint16),
-                ("Number", ctypes.c_uint8),
-                ("Reserved", ctypes.c_uint8),
-            ]
-
-        def query_u32_id_array(fn_name: str, handle: ctypes.c_void_p) -> list[int]:
-            fn = getattr(kernel32, fn_name, None)
-            if fn is None:
-                return []
-            fn.argtypes = [
-                ctypes.c_void_p,
-                ctypes.POINTER(ctypes.c_uint32),
-                ctypes.c_uint32,
-                ctypes.POINTER(ctypes.c_uint32),
-            ]
-            fn.restype = ctypes.c_int
-            req = ctypes.c_uint32(0)
-            ok = fn(handle, None, 0, ctypes.byref(req))
-            if not ok and ctypes.get_last_error() != 122:
-                return []
-            if req.value == 0:
-                return []
-            arr = (ctypes.c_uint32 * req.value)()
-            ret = ctypes.c_uint32(0)
-            if not fn(handle, arr, req.value, ctypes.byref(ret)):
-                return []
-            return [int(arr[i]) for i in range(ret.value)]
-
-        thread_sets = query_u32_id_array("GetThreadSelectedCpuSets", cur_thread)
-        proc_sets = query_u32_id_array("GetProcessDefaultCpuSets", cur_proc)
-        effective_sets = set(thread_sets if thread_sets else proc_sets)
-
-        proc_groups: set[int] = set()
-        get_proc_groups = getattr(kernel32, "GetProcessGroupAffinity", None)
-        if get_proc_groups is not None:
-            get_proc_groups.argtypes = [
-                ctypes.c_void_p,
-                ctypes.POINTER(ctypes.c_uint16),
-                ctypes.POINTER(ctypes.c_uint16),
-            ]
-            get_proc_groups.restype = ctypes.c_int
-            gcount = ctypes.c_uint16(64)
-            garr = (ctypes.c_uint16 * 64)()
-            if get_proc_groups(cur_proc, ctypes.byref(gcount), garr):
-                proc_groups = {int(garr[i]) for i in range(gcount.value)}
-
-        caller_ga = GroupAffinity()
-        has_caller_ga = False
-        get_thread_ga = getattr(kernel32, "GetThreadGroupAffinity", None)
-        if get_thread_ga is not None:
-            get_thread_ga.argtypes = [
-                ctypes.c_void_p,
-                ctypes.POINTER(GroupAffinity),
-            ]
-            get_thread_ga.restype = ctypes.c_int
-            if get_thread_ga(cur_thread, ctypes.byref(caller_ga)) and caller_ga.Mask:
-                has_caller_ga = True
-
-        proc_mask = ctypes.c_size_t(0)
-        sys_mask = ctypes.c_size_t(0)
-        get_proc_aff = kernel32.GetProcessAffinityMask
-        get_proc_aff.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(ctypes.c_size_t),
-            ctypes.POINTER(ctypes.c_size_t),
-        ]
-        get_proc_aff.restype = ctypes.c_int
-        has_proc_mask = bool(
-            get_proc_aff(cur_proc, ctypes.byref(proc_mask), ctypes.byref(sys_mask))
-        )
-        single_group_proc_restricted = (
-            has_proc_mask and proc_mask.value != 0 and proc_mask.value != sys_mask.value
-        )
-
-        get_cpu_sets.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_uint32,
-            ctypes.POINTER(ctypes.c_uint32),
-            ctypes.c_void_p,
-            ctypes.c_uint32,
-        ]
-        get_cpu_sets.restype = ctypes.c_int
-        needed = ctypes.c_uint32(0)
-        get_cpu_sets(None, 0, ctypes.byref(needed), cur_proc, 0)
-        if needed.value == 0:
-            return None
-        buf = ctypes.create_string_buffer(needed.value)
-        ret_bytes = ctypes.c_uint32(0)
-        if not get_cpu_sets(buf, needed.value, ctypes.byref(ret_bytes), cur_proc, 0):
-            return None
-        raw = buf.raw[: ret_bytes.value]
-
-        raw_entries: list[tuple[int, int, int, int, int, int, int]] = []
-        full_group_masks: dict[int, int] = {}
-        probe_other: tuple[int, int] | None = None
-        off = 0
-        flat_idx = 0
-        while off + 32 <= len(raw):
-            size, etype, eid, group = struct.unpack_from("<IIIH", raw, off)
-            if size == 0 or off + size > len(raw):
-                break
-            if etype == 0:
-                lp_idx, _core, _llc, _numa, eff, flags, sched = struct.unpack_from(
-                    "<BBBBBBB", raw, off + 14
-                )
-                cur_flat = flat_idx
-                flat_idx += 1
-                raw_entries.append((cur_flat, eid, group, lp_idx, eff, flags, sched))
-                if lp_idx < ptr_bits:
-                    full_group_masks[group] = full_group_masks.get(group, 0) | (
-                        1 << lp_idx
-                    )
-                    if (
-                        has_caller_ga
-                        and probe_other is None
-                        and group != caller_ga.Group
-                        and not ((flags & 0x2) != 0 and (flags & 0x4) == 0)
-                        and (not effective_sets or eid in effective_sets)
-                        and (not proc_groups or group in proc_groups)
-                    ):
-                        probe_other = (group, lp_idx)
-            off += size
-
-        caller_group_bound = False
-        if has_caller_ga:
-            fg_mask = full_group_masks.get(int(caller_ga.Group), 0)
-            if fg_mask != 0 and (caller_ga.Mask & fg_mask) != fg_mask:
-                caller_group_bound = True
-            elif probe_other is not None:
-                get_ideal = getattr(kernel32, "GetThreadIdealProcessorEx", None)
-                set_ideal = getattr(kernel32, "SetThreadIdealProcessorEx", None)
-                if get_ideal is not None:
-                    get_ideal.argtypes = [
-                        ctypes.c_void_p,
-                        ctypes.POINTER(ProcessorNumber),
-                    ]
-                    get_ideal.restype = ctypes.c_int
-                if set_ideal is not None:
-                    set_ideal.argtypes = [
-                        ctypes.c_void_p,
-                        ctypes.POINTER(ProcessorNumber),
-                        ctypes.POINTER(ProcessorNumber),
-                    ]
-                    set_ideal.restype = ctypes.c_int
-                orig_ideal = ProcessorNumber()
-                if (
-                    get_ideal is None
-                    or set_ideal is None
-                    or not get_ideal(cur_thread, ctypes.byref(orig_ideal))
-                ):
-                    caller_group_bound = True
-                elif orig_ideal.Group == caller_ga.Group:
-                    probe_pn = ProcessorNumber(probe_other[0], probe_other[1], 0)
-                    if set_ideal(cur_thread, ctypes.byref(probe_pn), None):
-                        set_ideal(cur_thread, ctypes.byref(orig_ideal), None)
-                    else:
-                        caller_group_bound = True
-
-        permitted: list[tuple[int, int, int, int, int]] = []
-        for cur_flat, eid, group, lp_idx, eff, flags, sched in raw_entries:
-            if lp_idx >= ptr_bits:
-                continue
-            if (flags & 0x2) != 0 and (flags & 0x4) == 0:
-                continue
-            if effective_sets and eid not in effective_sets:
-                continue
-            if proc_groups and group not in proc_groups:
-                continue
-            if caller_group_bound and (
-                group != caller_ga.Group or (caller_ga.Mask & (1 << lp_idx)) == 0
-            ):
-                continue
-            if single_group_proc_restricted:
-                allowed_group = int(caller_ga.Group) if has_caller_ga else 0
-                if group != allowed_group or (proc_mask.value & (1 << lp_idx)) == 0:
-                    continue
-            permitted.append((cur_flat, group, lp_idx, eff, sched))
-        return permitted
+    def run_windows_policy_child(
+        mode: str,
+        *bench_args: str,
+        env: dict[str, str] | None = None,
+        timeout: int = 60,
+    ) -> tuple[dict[str, int | bool], subprocess.CompletedProcess[str]]:
+        with tempfile.TemporaryDirectory() as meta_dir:
+            meta_path = os.path.join(meta_dir, "win_policy_meta.json")
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    os.path.abspath(__file__),
+                    "--win-child-helper",
+                    mode,
+                    meta_path,
+                    *EXE,
+                    *bench_args,
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=timeout,
+                env=ENV if env is None else env,
+            )
+            with open(meta_path, encoding="utf-8") as fh:
+                meta = json.load(fh)
+        return meta, proc
 
     mt_env = dict(os.environ, PERFECT_HASH_ONLINE_MAX_CONCURRENCY="2")
     mt_env.pop("PERFECT_HASH_KEEP_OS_QOS", None)
@@ -821,19 +861,6 @@ def main():
         "Unable to determine performance core on Linux without "
         "core-type or frequency/capacity topology (use --pin-cpu=N)."
     )
-    win_helper = (
-        "import ctypes, subprocess, sys\n"
-        "mask = int(sys.argv[1])\n"
-        "k32 = ctypes.WinDLL('kernel32', use_last_error=True)\n"
-        "k32.SetProcessAffinityMask.argtypes = ["
-        "ctypes.c_void_p, ctypes.c_size_t]\n"
-        "k32.SetProcessAffinityMask.restype = ctypes.c_int\n"
-        "if not k32.SetProcessAffinityMask("
-        "ctypes.c_void_p(-1), ctypes.c_size_t(mask)):\n"
-        "    sys.exit(98)\n"
-        "sys.exit(subprocess.call(sys.argv[2:]))\n"
-    )
-    win_permitted = query_windows_permitted_cpus() if sys.platform == "win32" else None
 
     pcore_proc = subprocess.run(
         [*EXE, "--keys=256", "--pin-pcore", *fast],
@@ -999,92 +1026,29 @@ def main():
                                     f"{mix_proc.stdout}"
                                 )
             elif sys.platform == "win32":
-                if win_permitted:
-                    expected_win_best = max(
-                        win_permitted, key=lambda e: (e[3], e[4], e[0])
+                for win_mode in (
+                    "full_pcore",
+                    "exclude_fastest_pcore",
+                    "mixed_class_pcore",
+                ):
+                    w_meta, w_proc = run_windows_policy_child(
+                        win_mode, "--keys=256", "--pin-pcore", *fast
                     )
-                    if pcore_cpu != expected_win_best[0]:
+                    if not w_meta.get("supported") or w_meta.get("skipped"):
+                        continue
+                    if w_proc.returncode != 0:
                         raise AssertionError(
-                            f"Windows --pin-pcore selected CPU {pcore_cpu}, "
-                            f"expected independently ranked P-core "
-                            f"{expected_win_best[0]} from {win_permitted}:\n"
-                            f"{pcore_proc.stdout}"
+                            f"Windows {win_mode} --pin-pcore failed "
+                            f"({w_proc.returncode}, meta={w_meta}):\n{w_proc.stdout}"
                         )
-                    win_groups = {e[1] for e in win_permitted}
-                    if win_groups == {0} and len(win_permitted) >= 2:
-                        excl_entries = [
-                            e for e in win_permitted if e[0] != expected_win_best[0]
-                        ]
-                        expected_win_excl = max(
-                            excl_entries, key=lambda e: (e[3], e[4], e[0])
+                    w_lk, w_cpu = parse_lookup_affinity(w_proc.stdout)
+                    exp_pcore = int(w_meta["expected_pcore"])
+                    if w_lk != 1 or w_cpu != exp_pcore:
+                        raise AssertionError(
+                            f"Windows {win_mode} --pin-pcore selected CPU "
+                            f"{w_cpu} (lk={w_lk}), expected {exp_pcore} "
+                            f"(meta={w_meta}):\n{w_proc.stdout}"
                         )
-                        win_mask_cases: list[tuple[int, int, str]] = [
-                            (
-                                sum(1 << e[2] for e in excl_entries),
-                                expected_win_excl[0],
-                                "fastest-core-excluded",
-                            )
-                        ]
-                        win_mixed: tuple[int, int] | None = None
-                        for p_e in excl_entries:
-                            for lo_e in excl_entries:
-                                if (p_e[3], p_e[4]) > (lo_e[3], lo_e[4]) and (
-                                    lo_e[0] > p_e[0]
-                                ):
-                                    win_mixed = ((1 << p_e[2]) | (1 << lo_e[2]), p_e[0])
-                                    break
-                            if win_mixed is not None:
-                                break
-                        if win_mixed is None:
-                            for p_e in excl_entries:
-                                for lo_e in excl_entries:
-                                    if (p_e[3], p_e[4]) > (lo_e[3], lo_e[4]):
-                                        win_mixed = (
-                                            (1 << p_e[2]) | (1 << lo_e[2]),
-                                            p_e[0],
-                                        )
-                                        break
-                                if win_mixed is not None:
-                                    break
-                        if win_mixed is not None:
-                            win_mask_cases.append(
-                                (
-                                    win_mixed[0],
-                                    win_mixed[1],
-                                    "mixed-class-pcore-vs-ecore",
-                                )
-                            )
-                        for mask_bits, exp_flat, label in win_mask_cases:
-                            wsub = subprocess.run(
-                                [
-                                    sys.executable,
-                                    "-c",
-                                    win_helper,
-                                    str(mask_bits),
-                                    *EXE,
-                                    "--keys=256",
-                                    "--pin-pcore",
-                                    *fast,
-                                ],
-                                text=True,
-                                stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT,
-                                timeout=60,
-                                env=ENV,
-                            )
-                            if wsub.returncode != 0:
-                                raise AssertionError(
-                                    f"Windows {label} --pin-pcore failed "
-                                    f"({wsub.returncode}, mask=0x{mask_bits:x}):\n"
-                                    f"{wsub.stdout}"
-                                )
-                            w_lk, w_cpu = parse_lookup_affinity(wsub.stdout)
-                            if w_lk != 1 or w_cpu != exp_flat:
-                                raise AssertionError(
-                                    f"Windows {label} --pin-pcore selected CPU "
-                                    f"{w_cpu} (lk={w_lk}), expected {exp_flat} "
-                                    f"(mask=0x{mask_bits:x}):\n{wsub.stdout}"
-                                )
             win_detected_pin_cpu = pcore_cpu
     elif (
         sys.platform.startswith("linux")
@@ -1101,128 +1065,164 @@ def main():
 
     # Deterministic multi-threaded solve vs 1-CPU lookup affinity checks use an
     # explicitly permitted --pin-cpu on Linux/Windows (--pin-pcore on macOS).
-    use_win_2cpu_mask = (
-        sys.platform == "win32"
-        and bool(win_permitted)
-        and {e[1] for e in win_permitted} == {0}
-        and len(win_permitted) >= 2
-    )
-    win_2cpu_mask = 0
     if sys.platform.startswith("linux"):
         explicit_cpu = linux_caller_cpus[-1]
         explicit_pin_flag = f"--pin-cpu={explicit_cpu}"
     elif sys.platform == "win32":
-        if use_win_2cpu_mask and win_permitted:
-            win_2cpu_mask = (1 << win_permitted[0][2]) | (1 << win_permitted[-1][2])
-            explicit_cpu = win_permitted[-1][0]
-        else:
-            explicit_cpu = win_detected_pin_cpu
+        explicit_cpu = win_detected_pin_cpu
         explicit_pin_flag = f"--pin-cpu={explicit_cpu}"
     else:
         explicit_cpu = -1
         explicit_pin_flag = "--pin-pcore"
 
-    out_pin_mt = run("--keys=1024", explicit_pin_flag, *fast, env=mt_env)
-    if "Lookup avg (PerfectHash):" not in out_pin_mt:
-        raise AssertionError(
-            f"Expected lookup output for multi-threaded {explicit_pin_flag}:\n"
-            f"{out_pin_mt}"
+    if sys.platform == "win32":
+        w_mt_meta, w_mt_proc = run_windows_policy_child(
+            "full_mt", "--keys=1024", WIN_PIN_PLACEHOLDER, *fast, env=mt_env
         )
-
-    if sys.platform.startswith("linux") or sys.platform == "win32":
-        lookup_cpus, pinned_cpu = parse_lookup_affinity(out_pin_mt)
-        solve_caller_cpus = parse_solve_caller_affinity(out_pin_mt)
-        if lookup_cpus != 1 or pinned_cpu != explicit_cpu:
-            raise AssertionError(
-                f"Expected 1-CPU lookup on cpu {explicit_cpu}, got "
-                f"lookup_cpus={lookup_cpus}, pinned_cpu={pinned_cpu}:\n{out_pin_mt}"
-            )
-        if solve_caller_cpus is None or solve_caller_cpus < 1:
-            raise AssertionError(
-                "Expected positive solve_caller_cpus telemetry, got "
-                f"{solve_caller_cpus}:\n{out_pin_mt}"
-            )
-        out_pin_pilot_inline = run(
-            "--keys=1024", "--compact-pilot", explicit_pin_flag, *fast, env=mt_env
-        )
-        pilot_lk_cpus, pilot_lk_pin = parse_lookup_affinity(out_pin_pilot_inline)
-        pilot_solve_cpus = parse_solve_caller_affinity(out_pin_pilot_inline)
-        if pilot_lk_cpus != 1 or pilot_lk_pin != explicit_cpu or pilot_solve_cpus != 1:
-            raise AssertionError(
-                "Expected single-shard --compact-pilot solve & lookup on 1 pinned "
-                f"CPU ({explicit_cpu}), got solve={pilot_solve_cpus}, "
-                f"lookup=({pilot_lk_cpus}, {pilot_lk_pin}):\n{out_pin_pilot_inline}"
-            )
-        if sys.platform.startswith("linux") and len(linux_caller_cpus) >= 2:
-            if solve_caller_cpus != len(linux_caller_cpus):
+        if w_mt_meta.get("supported") and not w_mt_meta.get("skipped"):
+            if w_mt_proc.returncode != 0:
                 raise AssertionError(
-                    "Expected Linux solve-launch caller thread to retain all "
-                    f"{len(linux_caller_cpus)} permitted CPUs, got "
-                    f"{solve_caller_cpus}:\n{out_pin_mt}"
+                    f"Windows full_mt pinned run failed ({w_mt_proc.returncode}, "
+                    f"meta={w_mt_meta}):\n{w_mt_proc.stdout}"
                 )
-            subset = {linux_caller_cpus[0], linux_caller_cpus[-1]}
-            sub_proc = subprocess.run(
-                [*EXE, "--keys=1024", explicit_pin_flag, *fast],
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                timeout=60,
+            explicit_cpu = int(w_mt_meta["pin_cpu"])
+            explicit_pin_flag = f"--pin-cpu={explicit_cpu}"
+            out_pin_mt = w_mt_proc.stdout
+            lookup_cpus, pinned_cpu = parse_lookup_affinity(out_pin_mt)
+            solve_caller_cpus = parse_solve_caller_affinity(out_pin_mt)
+            exp_full_cnt = int(w_mt_meta["permitted_count"])
+            if (
+                lookup_cpus != 1
+                or pinned_cpu != explicit_cpu
+                or solve_caller_cpus != exp_full_cnt
+            ):
+                raise AssertionError(
+                    f"Expected Windows full_mt solve_caller={exp_full_cnt} & "
+                    f"1-CPU lookup on cpu {explicit_cpu}, got "
+                    f"solve_caller={solve_caller_cpus}, lookup={lookup_cpus}, "
+                    f"cpu={pinned_cpu}:\n{out_pin_mt}"
+                )
+            w_pil_meta, w_pil_proc = run_windows_policy_child(
+                "full_mt",
+                "--keys=1024",
+                "--compact-pilot",
+                WIN_PIN_PLACEHOLDER,
+                *fast,
                 env=mt_env,
-                preexec_fn=lambda: os.sched_setaffinity(0, subset),
             )
-            if sub_proc.returncode != 0:
+            if w_pil_proc.returncode != 0:
                 raise AssertionError(
-                    f"2-CPU restricted {explicit_pin_flag} failed "
-                    f"({sub_proc.returncode}):\n{sub_proc.stdout}"
+                    f"Windows full_mt compact-pilot failed ({w_pil_proc.returncode}):\n"
+                    f"{w_pil_proc.stdout}"
                 )
-            sub_lookup, sub_cpu = parse_lookup_affinity(sub_proc.stdout)
-            sub_solve_caller = parse_solve_caller_affinity(sub_proc.stdout)
-            if sub_solve_caller != 2 or sub_lookup != 1 or sub_cpu != explicit_cpu:
+            pil_lk, pil_pin = parse_lookup_affinity(w_pil_proc.stdout)
+            pil_solve = parse_solve_caller_affinity(w_pil_proc.stdout)
+            exp_pil_pin = int(w_pil_meta["pin_cpu"])
+            if pil_lk != 1 or pil_pin != exp_pil_pin or pil_solve != 1:
                 raise AssertionError(
-                    "Expected 2-CPU solve-caller mask & 1-CPU lookup on cpu "
-                    f"{explicit_cpu} within {sorted(subset)}, got "
-                    f"solve_caller={sub_solve_caller}, lookup={sub_lookup}, "
-                    f"cpu={sub_cpu}:\n{sub_proc.stdout}"
+                    "Expected Windows single-shard --compact-pilot solve & lookup "
+                    f"on 1 pinned CPU ({exp_pil_pin}), got solve={pil_solve}, "
+                    f"lookup=({pil_lk}, {pil_pin}):\n{w_pil_proc.stdout}"
                 )
-        elif sys.platform == "win32" and win_permitted:
-            if solve_caller_cpus != len(win_permitted):
+            w2_meta, w2_proc = run_windows_policy_child(
+                "two_cpu_mt", "--keys=1024", WIN_PIN_PLACEHOLDER, *fast, env=mt_env
+            )
+            if not w2_meta.get("skipped"):
+                if w2_proc.returncode != 0:
+                    raise AssertionError(
+                        f"Windows two_cpu_mt failed ({w2_proc.returncode}, "
+                        f"meta={w2_meta}):\n{w2_proc.stdout}"
+                    )
+                w2_lookup, w2_cpu = parse_lookup_affinity(w2_proc.stdout)
+                w2_solve = parse_solve_caller_affinity(w2_proc.stdout)
+                exp_w2_pin = int(w2_meta["pin_cpu"])
+                if w2_solve != 2 or w2_lookup != 1 or w2_cpu != exp_w2_pin:
+                    raise AssertionError(
+                        "Expected Windows 2-CPU solve-caller mask & 1-CPU lookup "
+                        f"on cpu {exp_w2_pin} (meta={w2_meta}), got "
+                        f"solve_caller={w2_solve}, lookup={w2_lookup}, "
+                        f"cpu={w2_cpu}:\n{w2_proc.stdout}"
+                    )
+        else:
+            out_pin_mt = run("--keys=1024", explicit_pin_flag, *fast, env=mt_env)
+            lookup_cpus, pinned_cpu = parse_lookup_affinity(out_pin_mt)
+            solve_caller_cpus = parse_solve_caller_affinity(out_pin_mt)
+            if (
+                lookup_cpus != 1
+                or pinned_cpu != explicit_cpu
+                or solve_caller_cpus is None
+                or solve_caller_cpus < 1
+            ):
                 raise AssertionError(
-                    "Expected Windows solve-launch caller thread to retain all "
-                    f"{len(win_permitted)} permitted CPUs, got "
+                    f"Unexpected fallback Windows affinity telemetry:\n{out_pin_mt}"
+                )
+    else:
+        out_pin_mt = run("--keys=1024", explicit_pin_flag, *fast, env=mt_env)
+        if "Lookup avg (PerfectHash):" not in out_pin_mt:
+            raise AssertionError(
+                f"Expected lookup output for multi-threaded {explicit_pin_flag}:\n"
+                f"{out_pin_mt}"
+            )
+        if sys.platform.startswith("linux"):
+            lookup_cpus, pinned_cpu = parse_lookup_affinity(out_pin_mt)
+            solve_caller_cpus = parse_solve_caller_affinity(out_pin_mt)
+            if lookup_cpus != 1 or pinned_cpu != explicit_cpu:
+                raise AssertionError(
+                    f"Expected 1-CPU lookup on cpu {explicit_cpu}, got "
+                    f"lookup_cpus={lookup_cpus}, pinned_cpu={pinned_cpu}:\n"
+                    f"{out_pin_mt}"
+                )
+            if solve_caller_cpus is None or solve_caller_cpus < 1:
+                raise AssertionError(
+                    "Expected positive solve_caller_cpus telemetry, got "
                     f"{solve_caller_cpus}:\n{out_pin_mt}"
                 )
-            if use_win_2cpu_mask:
-                w2_proc = subprocess.run(
-                    [
-                        sys.executable,
-                        "-c",
-                        win_helper,
-                        str(win_2cpu_mask),
-                        *EXE,
-                        "--keys=1024",
-                        explicit_pin_flag,
-                        *fast,
-                    ],
+            out_pin_pilot_inline = run(
+                "--keys=1024", "--compact-pilot", explicit_pin_flag, *fast, env=mt_env
+            )
+            pilot_lk_cpus, pilot_lk_pin = parse_lookup_affinity(out_pin_pilot_inline)
+            pilot_solve_cpus = parse_solve_caller_affinity(out_pin_pilot_inline)
+            if (
+                pilot_lk_cpus != 1
+                or pilot_lk_pin != explicit_cpu
+                or pilot_solve_cpus != 1
+            ):
+                raise AssertionError(
+                    "Expected single-shard --compact-pilot solve & lookup on 1 "
+                    f"pinned CPU ({explicit_cpu}), got solve={pilot_solve_cpus}, "
+                    f"lookup=({pilot_lk_cpus}, {pilot_lk_pin}):\n"
+                    f"{out_pin_pilot_inline}"
+                )
+            if len(linux_caller_cpus) >= 2:
+                if solve_caller_cpus != len(linux_caller_cpus):
+                    raise AssertionError(
+                        "Expected Linux solve-launch caller thread to retain all "
+                        f"{len(linux_caller_cpus)} permitted CPUs, got "
+                        f"{solve_caller_cpus}:\n{out_pin_mt}"
+                    )
+                subset = {linux_caller_cpus[0], linux_caller_cpus[-1]}
+                sub_proc = subprocess.run(
+                    [*EXE, "--keys=1024", explicit_pin_flag, *fast],
                     text=True,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     timeout=60,
                     env=mt_env,
+                    preexec_fn=lambda: os.sched_setaffinity(0, subset),
                 )
-                if w2_proc.returncode != 0:
+                if sub_proc.returncode != 0:
                     raise AssertionError(
-                        f"Windows 2-CPU restricted {explicit_pin_flag} failed "
-                        f"({w2_proc.returncode}, mask=0x{win_2cpu_mask:x}):\n"
-                        f"{w2_proc.stdout}"
+                        f"2-CPU restricted {explicit_pin_flag} failed "
+                        f"({sub_proc.returncode}):\n{sub_proc.stdout}"
                     )
-                w2_lookup, w2_cpu = parse_lookup_affinity(w2_proc.stdout)
-                w2_solve = parse_solve_caller_affinity(w2_proc.stdout)
-                if w2_solve != 2 or w2_lookup != 1 or w2_cpu != explicit_cpu:
+                sub_lookup, sub_cpu = parse_lookup_affinity(sub_proc.stdout)
+                sub_solve_caller = parse_solve_caller_affinity(sub_proc.stdout)
+                if sub_solve_caller != 2 or sub_lookup != 1 or sub_cpu != explicit_cpu:
                     raise AssertionError(
-                        "Expected Windows 2-CPU solve-caller mask & 1-CPU lookup "
-                        f"on cpu {explicit_cpu} (mask=0x{win_2cpu_mask:x}), got "
-                        f"solve_caller={w2_solve}, lookup={w2_lookup}, "
-                        f"cpu={w2_cpu}:\n{w2_proc.stdout}"
+                        "Expected 2-CPU solve-caller mask & 1-CPU lookup on cpu "
+                        f"{explicit_cpu} within {sorted(subset)}, got "
+                        f"solve_caller={sub_solve_caller}, lookup={sub_lookup}, "
+                        f"cpu={sub_cpu}:\n{sub_proc.stdout}"
                     )
 
     out_keep_qos = run("--keys=256", "--keep-os-qos", *fast)
@@ -1336,37 +1336,71 @@ def main():
                 if use_linux_2cpu_gbench
                 else None
             )
-            gb_cmd = [
-                *EXE,
-                "--gbench",
-                explicit_pin_flag,
-                f"--benchmark_filter={filter_re}",
-                "--benchmark_min_time=0.02s",
-                f"--benchmark_out={gb_json_path}",
-                "--benchmark_out_format=json",
-            ]
-            gb_exec_cmd = (
-                [sys.executable, "-c", win_helper, str(win_2cpu_mask), *gb_cmd]
-                if use_win_2cpu_mask
-                else gb_cmd
-            )
-            gb_run = subprocess.run(
-                gb_exec_cmd,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                timeout=120,
-                env=mt_env,
-                preexec_fn=(
-                    (lambda: os.sched_setaffinity(0, gb_subset))
-                    if gb_subset is not None
-                    else None
-                ),
-            )
+            win_gb_expected_solve_cpus: int | None = None
+            win_gb_expected_pin_cpu = explicit_cpu
+            if sys.platform == "win32":
+                gb_win_args = (
+                    "--gbench",
+                    WIN_PIN_PLACEHOLDER,
+                    f"--benchmark_filter={filter_re}",
+                    "--benchmark_min_time=0.02s",
+                    f"--benchmark_out={gb_json_path}",
+                    "--benchmark_out_format=json",
+                )
+                gb_meta, gb_run = run_windows_policy_child(
+                    "two_cpu_mt", *gb_win_args, env=mt_env, timeout=120
+                )
+                if gb_meta.get("supported") and gb_meta.get("skipped"):
+                    gb_meta, gb_run = run_windows_policy_child(
+                        "full_mt", *gb_win_args, env=mt_env, timeout=120
+                    )
+                if gb_meta.get("supported") and not gb_meta.get("skipped"):
+                    win_gb_expected_solve_cpus = int(gb_meta["permitted_count"])
+                    win_gb_expected_pin_cpu = int(gb_meta["pin_cpu"])
+                else:
+                    gb_cmd = [
+                        *EXE,
+                        "--gbench",
+                        explicit_pin_flag,
+                        f"--benchmark_filter={filter_re}",
+                        "--benchmark_min_time=0.02s",
+                        f"--benchmark_out={gb_json_path}",
+                        "--benchmark_out_format=json",
+                    ]
+                    gb_run = subprocess.run(
+                        gb_cmd,
+                        text=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        timeout=120,
+                        env=mt_env,
+                    )
+            else:
+                gb_cmd = [
+                    *EXE,
+                    "--gbench",
+                    explicit_pin_flag,
+                    f"--benchmark_filter={filter_re}",
+                    "--benchmark_min_time=0.02s",
+                    f"--benchmark_out={gb_json_path}",
+                    "--benchmark_out_format=json",
+                ]
+                gb_run = subprocess.run(
+                    gb_cmd,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    timeout=120,
+                    env=mt_env,
+                    preexec_fn=(
+                        (lambda: os.sched_setaffinity(0, gb_subset))
+                        if gb_subset is not None
+                        else None
+                    ),
+                )
             if gb_run.returncode != 0:
                 raise AssertionError(
-                    f"Pinned --gbench failed ({gb_run.returncode}): "
-                    f"{' '.join(gb_cmd)}\n{gb_run.stdout}"
+                    f"Pinned --gbench failed ({gb_run.returncode}):\n{gb_run.stdout}"
                 )
             with open(gb_json_path, encoding="utf-8") as fh:
                 gb_data = json.load(fh)
@@ -1394,12 +1428,15 @@ def main():
                     )
 
             if sys.platform.startswith("linux") or sys.platform == "win32":
+                expected_gb_pin = (
+                    win_gb_expected_pin_cpu if sys.platform == "win32" else explicit_cpu
+                )
                 lookup_row = by_name["BM_Lookup_CRuntime_Scalar/MSR/1000/1000"]
                 lk_cpus = round(float(lookup_row.get("lookup_eligible_cpus", -1)))
                 lk_pin = round(float(lookup_row.get("lookup_pinned_cpu", -1)))
-                if lk_cpus != 1 or lk_pin != explicit_cpu:
+                if lk_cpus != 1 or lk_pin != expected_gb_pin:
                     raise AssertionError(
-                        f"Expected gbench lookup pinned to cpu {explicit_cpu} "
+                        f"Expected gbench lookup pinned to cpu {expected_gb_pin} "
                         f"(eligible=1), got {lookup_row}"
                     )
                 for inline_pilot_name in (
@@ -1420,7 +1457,7 @@ def main():
                     "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
                     "BM_Solve_PilotMphf_MT/Uniform32/1000000/1000000/real_time",
                 )
-                if use_linux_2cpu_gbench or use_win_2cpu_mask:
+                if use_linux_2cpu_gbench:
                     for solve_name in unpinned_solve_names:
                         srow = by_name[solve_name]
                         scpus = round(float(srow.get("solve_caller_eligible_cpus", -1)))
@@ -1430,17 +1467,20 @@ def main():
                                 "solve_caller_eligible_cpus=2 "
                                 f"under 2-CPU mask, got {scpus}: {srow}"
                             )
-                elif sys.platform == "win32" and win_permitted:
+                elif sys.platform == "win32" and win_gb_expected_solve_cpus is not None:
                     for solve_name in unpinned_solve_names:
                         srow = by_name[solve_name]
                         scpus = round(float(srow.get("solve_caller_eligible_cpus", -1)))
-                        if scpus != len(win_permitted):
+                        if scpus != win_gb_expected_solve_cpus:
                             raise AssertionError(
                                 f"Expected Windows gbench {solve_name} "
-                                f"solve_caller_eligible_cpus={len(win_permitted)}, "
+                                "solve_caller_eligible_cpus="
+                                f"{win_gb_expected_solve_cpus}, "
                                 f"got {scpus}: {srow}"
                             )
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 4 and sys.argv[1] == "--win-child-helper":
+        sys.exit(run_windows_child_helper(sys.argv[2:]))
     main()
