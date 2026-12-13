@@ -722,6 +722,16 @@ string(STRIP "${built_accel_c}" built_accel_c)
 file(READ "${isa_bld_dir}/used_msvc_avx2.txt" used_msvc_avx2)
 string(STRIP "${used_msvc_avx2}" used_msvc_avx2)
 
+if(TEST_REQUIRE_ACCEL_BUILD)
+  if(NOT built_accel_cxx STREQUAL "1" OR NOT built_accel_c STREQUAL "1")
+    message(FATAL_ERROR
+      "TEST_REQUIRE_ACCEL_BUILD=1 requires both accelerated C++ and C parity "
+      "targets to compile (built_accel_cxx=${built_accel_cxx}, "
+      "built_accel_c=${built_accel_c})"
+    )
+  endif()
+endif()
+
 if(built_mixed_isa STREQUAL "1")
   set(odr_check_py "${TEST_OUTPUT}/verify_odr_preproc.py")
   file(WRITE "${odr_check_py}"

@@ -706,6 +706,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -DTEST_CROSSCOMPILING=${CMAKE_CROSSCOMPILING}
             -DTEST_CROSSCOMPILING_EMULATOR=${_ph_test_emu}
             -DTEST_BUILD_CONFIG=$<CONFIG>
+            -DTEST_REQUIRE_ACCEL_BUILD=$<BOOL:${PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD}>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_downsized64_codegen_test.cmake
     )
     set_tests_properties(

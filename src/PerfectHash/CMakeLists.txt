@@ -5638,6 +5638,19 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
     unset(_ph_sve2_native_arch_flag)
 endif()
 
+option(
+    PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD
+    "Fail CMake configure/test if ARM64 SVE2 BitPerm accelerated code cannot be compiled"
+    OFF
+)
+if(PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD AND
+   NOT PERFECTHASH_HAS_ARM64_SVE2_BITPERM)
+    message(FATAL_ERROR
+        "PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD=ON, but the active "
+        "compiler configuration did not enable ARM64 SVE2 BitPerm support."
+    )
+endif()
+
 if(WIN32)
     list(
         APPEND ALL_FILES

@@ -1678,23 +1678,26 @@ BenchmarkCallerCpuPolicy CaptureCallerCpuPolicy() {
   return policy;
 }
 
-bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
-                            bool pin_pcore,
-                            bool pin_cpu_set,
-                            uint32_t pin_cpu,
-                            bool keep_os_qos,
-                            PinnedWorkerAffinitySnapshot *snapshot_out,
-                            std::string *error_out) {
-  if (!pin_pcore && !pin_cpu_set) {
-    return true;
-  }
-  if (!ValidatePinningArguments(pin_pcore, pin_cpu_set, keep_os_qos, error_out)) {
-    return false;
-  }
-
 #ifdef PH_WINDOWS
-  (void)keep_os_qos;
-  (void)snapshot_out;
+struct WinPermittedCpu {
+  uint32_t flat_index;
+  USHORT group;
+  BYTE lp_index;
+  BYTE efficiency;
+  BYTE scheduling;
+};
+
+bool EnumeratePermittedWindowsCpus(const BenchmarkCallerCpuPolicy &policy,
+                                   bool enforce_thread_group_mask,
+                                   std::vector<WinPermittedCpu> *out,
+                                   bool *has_cpu_sets_api_out,
+                                   std::string *error_out) {
+  if (out) {
+    out->clear();
+  }
+  if (has_cpu_sets_api_out) {
+    *has_cpu_sets_api_out = false;
+  }
   if (policy.query_failed) {
     if (error_out) {
       *error_out = policy.query_error;
@@ -1719,8 +1722,6 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
   };
   using GetSystemCpuSetInformationFn =
       BOOL(WINAPI *)(PVOID, ULONG, PULONG, HANDLE, ULONG);
-  using SetThreadGroupAffinityFn =
-      BOOL(WINAPI *)(HANDLE, const GROUP_AFFINITY *, PGROUP_AFFINITY);
 
   HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
   if (!kernel_mod) {
@@ -1739,13 +1740,184 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
 #endif
   auto get_cpu_sets = reinterpret_cast<GetSystemCpuSetInformationFn>(
       GetProcAddress(kernel_mod, "GetSystemCpuSetInformation"));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+  if (!get_cpu_sets) {
+    return true;
+  }
+  if (has_cpu_sets_api_out) {
+    *has_cpu_sets_api_out = true;
+  }
+
+  ULONG buf_bytes = 0;
+  (void)get_cpu_sets(nullptr, 0, &buf_bytes, GetCurrentProcess(), 0);
+  std::vector<BYTE> buffer;
+  bool have_cpu_sets = false;
+  for (int attempt = 0; attempt < 4 && buf_bytes > 0; ++attempt) {
+    buffer.resize(buf_bytes);
+    ULONG returned_bytes = 0;
+    if (get_cpu_sets(buffer.data(),
+                     buf_bytes,
+                     &returned_bytes,
+                     GetCurrentProcess(),
+                     0)) {
+      buf_bytes = returned_bytes;
+      have_cpu_sets = true;
+      break;
+    }
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || returned_bytes == 0) {
+      break;
+    }
+    buf_bytes = returned_bytes;
+  }
+
+  if (!have_cpu_sets || buf_bytes == 0) {
+    if (error_out) {
+      *error_out = "GetSystemCpuSetInformation failed on Windows.";
+    }
+    return false;
+  }
+
+  std::unordered_map<USHORT, KAFFINITY> full_group_masks;
+  ULONG scan_off = 0;
+  while (scan_off + sizeof(WinCpuSetEntry) <= buf_bytes) {
+    const auto *entry = reinterpret_cast<const WinCpuSetEntry *>(
+        buffer.data() + scan_off);
+    if (entry->Size == 0 || scan_off + entry->Size > buf_bytes) {
+      break;
+    }
+    if (entry->Type == 0 && entry->LogicalProcessorIndex < 64) {
+      full_group_masks[entry->Group] |=
+          (static_cast<KAFFINITY>(1) << entry->LogicalProcessorIndex);
+    }
+    scan_off += entry->Size;
+  }
+
+  const auto fg_it = full_group_masks.find(policy.caller_ga.Group);
+  const KAFFINITY full_caller_group_mask =
+      (fg_it != full_group_masks.end()) ? fg_it->second : 0;
+  const bool caller_sub_group_restricted =
+      policy.has_caller_ga && policy.caller_ga.Mask != 0 &&
+      (enforce_thread_group_mask ||
+       (full_caller_group_mask != 0 &&
+        (policy.caller_ga.Mask & full_caller_group_mask) !=
+            full_caller_group_mask));
+  const bool single_group_proc_restricted =
+      policy.has_proc_mask && policy.proc_mask != 0 &&
+      policy.proc_mask != policy.sys_mask;
+  const std::vector<ULONG> &effective_set_ids =
+      !policy.thread_set_ids.empty() ? policy.thread_set_ids
+                                     : policy.process_set_ids;
+
+  uint32_t flat_idx = 0;
+  ULONG off = 0;
+  while (off + sizeof(WinCpuSetEntry) <= buf_bytes) {
+    const auto *entry =
+        reinterpret_cast<const WinCpuSetEntry *>(buffer.data() + off);
+    if (entry->Size == 0 || off + entry->Size > buf_bytes) {
+      break;
+    }
+    if (entry->Type == 0 && entry->LogicalProcessorIndex < 64) {
+      const uint32_t cur_flat = flat_idx++;
+      bool permitted = true;
+      if ((entry->AllFlags & 0x2u) != 0u &&
+          (entry->AllFlags & 0x4u) == 0u) {
+        permitted = false;
+      }
+      if (permitted && !effective_set_ids.empty()) {
+        permitted = std::find(effective_set_ids.begin(),
+                              effective_set_ids.end(),
+                              entry->Id) != effective_set_ids.end();
+      }
+      if (permitted && !policy.process_groups.empty()) {
+        permitted = std::find(policy.process_groups.begin(),
+                              policy.process_groups.end(),
+                              entry->Group) != policy.process_groups.end();
+      }
+      if (permitted && caller_sub_group_restricted) {
+        if (entry->Group != policy.caller_ga.Group ||
+            (policy.caller_ga.Mask &
+             (static_cast<KAFFINITY>(1) << entry->LogicalProcessorIndex)) ==
+                0) {
+          permitted = false;
+        }
+      }
+      if (permitted && single_group_proc_restricted) {
+        const USHORT allowed_group = policy.has_caller_ga
+                                         ? policy.caller_ga.Group
+                                         : static_cast<USHORT>(0);
+        if (entry->Group != allowed_group ||
+            (policy.proc_mask &
+             (static_cast<DWORD_PTR>(1) << entry->LogicalProcessorIndex)) ==
+                0) {
+          permitted = false;
+        }
+      }
+      if (permitted && out) {
+        out->push_back({cur_flat,
+                        entry->Group,
+                        entry->LogicalProcessorIndex,
+                        entry->EfficiencyClass,
+                        entry->SchedulingClass});
+      }
+    }
+    off += entry->Size;
+  }
+  return true;
+}
+#endif
+
+bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
+                            bool pin_pcore,
+                            bool pin_cpu_set,
+                            uint32_t pin_cpu,
+                            bool keep_os_qos,
+                            PinnedWorkerAffinitySnapshot *snapshot_out,
+                            std::string *error_out) {
+  if (!pin_pcore && !pin_cpu_set) {
+    return true;
+  }
+  if (!ValidatePinningArguments(pin_pcore, pin_cpu_set, keep_os_qos, error_out)) {
+    return false;
+  }
+
+#ifdef PH_WINDOWS
+  (void)keep_os_qos;
+  (void)snapshot_out;
+  using SetThreadGroupAffinityFn =
+      BOOL(WINAPI *)(HANDLE, const GROUP_AFFINITY *, PGROUP_AFFINITY);
+
+  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
+  if (!kernel_mod) {
+    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
+  }
+  if (!kernel_mod) {
+    if (error_out) {
+      *error_out = "Unable to resolve kernel32.dll for CPU pinning.";
+    }
+    return false;
+  }
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
   auto set_thread_ga = reinterpret_cast<SetThreadGroupAffinityFn>(
       GetProcAddress(kernel_mod, "SetThreadGroupAffinity"));
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
 
-  if (get_cpu_sets) {
+  std::vector<WinPermittedCpu> candidates;
+  bool has_cpu_sets_api = false;
+  if (!EnumeratePermittedWindowsCpus(
+          policy, false, &candidates, &has_cpu_sets_api, error_out)) {
+    return false;
+  }
+
+  if (has_cpu_sets_api) {
     if (!set_thread_ga) {
       if (error_out) {
         *error_out = "SetThreadGroupAffinity unavailable on Windows.";
@@ -1753,129 +1925,7 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
       return false;
     }
 
-    ULONG buf_bytes = 0;
-    (void)get_cpu_sets(nullptr, 0, &buf_bytes, GetCurrentProcess(), 0);
-    std::vector<BYTE> buffer;
-    bool have_cpu_sets = false;
-    for (int attempt = 0; attempt < 4 && buf_bytes > 0; ++attempt) {
-      buffer.resize(buf_bytes);
-      ULONG returned_bytes = 0;
-      if (get_cpu_sets(buffer.data(),
-                       buf_bytes,
-                       &returned_bytes,
-                       GetCurrentProcess(),
-                       0)) {
-        buf_bytes = returned_bytes;
-        have_cpu_sets = true;
-        break;
-      }
-      if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || returned_bytes == 0) {
-        break;
-      }
-      buf_bytes = returned_bytes;
-    }
-
-    if (!have_cpu_sets || buf_bytes == 0) {
-      if (error_out) {
-        *error_out = "GetSystemCpuSetInformation failed on Windows.";
-      }
-      return false;
-    }
-
-    std::unordered_map<USHORT, KAFFINITY> full_group_masks;
-    ULONG scan_off = 0;
-    while (scan_off + sizeof(WinCpuSetEntry) <= buf_bytes) {
-      const auto *entry = reinterpret_cast<const WinCpuSetEntry *>(
-          buffer.data() + scan_off);
-      if (entry->Size == 0 || scan_off + entry->Size > buf_bytes) {
-        break;
-      }
-      if (entry->Type == 0 && entry->LogicalProcessorIndex < 64) {
-        full_group_masks[entry->Group] |=
-            (static_cast<KAFFINITY>(1) << entry->LogicalProcessorIndex);
-      }
-      scan_off += entry->Size;
-    }
-
-    const auto fg_it = full_group_masks.find(policy.caller_ga.Group);
-    const KAFFINITY full_caller_group_mask =
-        (fg_it != full_group_masks.end()) ? fg_it->second : 0;
-    const bool caller_sub_group_restricted =
-        policy.has_caller_ga && policy.caller_ga.Mask != 0 &&
-        full_caller_group_mask != 0 &&
-        (policy.caller_ga.Mask & full_caller_group_mask) !=
-            full_caller_group_mask;
-    const bool single_group_proc_restricted =
-        policy.has_proc_mask && policy.proc_mask != 0 &&
-        policy.proc_mask != policy.sys_mask;
-    const std::vector<ULONG> &effective_set_ids =
-        !policy.thread_set_ids.empty() ? policy.thread_set_ids
-                                       : policy.process_set_ids;
-
-    struct Candidate {
-      uint32_t flat_index;
-      USHORT group;
-      BYTE lp_index;
-      BYTE efficiency;
-      BYTE scheduling;
-    };
-    std::vector<Candidate> candidates;
-    uint32_t flat_idx = 0;
-    ULONG off = 0;
-    while (off + sizeof(WinCpuSetEntry) <= buf_bytes) {
-      const auto *entry =
-          reinterpret_cast<const WinCpuSetEntry *>(buffer.data() + off);
-      if (entry->Size == 0 || off + entry->Size > buf_bytes) {
-        break;
-      }
-      if (entry->Type == 0 && entry->LogicalProcessorIndex < 64) {
-        const uint32_t cur_flat = flat_idx++;
-        bool permitted = true;
-        if ((entry->AllFlags & 0x2u) != 0u &&
-            (entry->AllFlags & 0x4u) == 0u) {
-          permitted = false;
-        }
-        if (permitted && !effective_set_ids.empty()) {
-          permitted = std::find(effective_set_ids.begin(),
-                                effective_set_ids.end(),
-                                entry->Id) != effective_set_ids.end();
-        }
-        if (permitted && !policy.process_groups.empty()) {
-          permitted = std::find(policy.process_groups.begin(),
-                                policy.process_groups.end(),
-                                entry->Group) != policy.process_groups.end();
-        }
-        if (permitted && caller_sub_group_restricted) {
-          if (entry->Group != policy.caller_ga.Group ||
-              (policy.caller_ga.Mask &
-               (static_cast<KAFFINITY>(1) << entry->LogicalProcessorIndex)) ==
-                  0) {
-            permitted = false;
-          }
-        }
-        if (permitted && single_group_proc_restricted) {
-          const USHORT allowed_group = policy.has_caller_ga
-                                           ? policy.caller_ga.Group
-                                           : static_cast<USHORT>(0);
-          if (entry->Group != allowed_group ||
-              (policy.proc_mask &
-               (static_cast<DWORD_PTR>(1) << entry->LogicalProcessorIndex)) ==
-                  0) {
-            permitted = false;
-          }
-        }
-        if (permitted) {
-          candidates.push_back({cur_flat,
-                                entry->Group,
-                                entry->LogicalProcessorIndex,
-                                entry->EfficiencyClass,
-                                entry->SchedulingClass});
-        }
-      }
-      off += entry->Size;
-    }
-
-    const Candidate *chosen = nullptr;
+    const WinPermittedCpu *chosen = nullptr;
     if (pin_cpu_set) {
       for (const auto &c : candidates) {
         if (c.flat_index == pin_cpu) {
@@ -2124,15 +2174,20 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
 
       const LinuxCandidate *best = &candidates.front();
       for (const auto &c : candidates) {
+        const uint64_t c_cap = all_have_cap ? c.cap : 0;
+        const uint64_t b_cap = all_have_cap ? best->cap : 0;
+        const uint64_t c_freq = all_have_freq ? c.freq : 0;
+        const uint64_t b_freq = all_have_freq ? best->freq : 0;
+        const uint64_t c_cppc = all_have_cppc ? c.cppc : 0;
+        const uint64_t b_cppc = all_have_cppc ? best->cppc : 0;
         if (c.type_tier > best->type_tier ||
-            (c.type_tier == best->type_tier && c.cap > best->cap) ||
-            (c.type_tier == best->type_tier && c.cap == best->cap &&
-             c.freq > best->freq) ||
-            (c.type_tier == best->type_tier && c.cap == best->cap &&
-             c.freq == best->freq && c.cppc > best->cppc) ||
-            (c.type_tier == best->type_tier && c.cap == best->cap &&
-             c.freq == best->freq && c.cppc == best->cppc &&
-             c.cpu > best->cpu)) {
+            (c.type_tier == best->type_tier && c_cap > b_cap) ||
+            (c.type_tier == best->type_tier && c_cap == b_cap &&
+             c_freq > b_freq) ||
+            (c.type_tier == best->type_tier && c_cap == b_cap &&
+             c_freq == b_freq && c_cppc > b_cppc) ||
+            (c.type_tier == best->type_tier && c_cap == b_cap &&
+             c_freq == b_freq && c_cppc == b_cppc && c.cpu > best->cpu)) {
           best = &c;
         }
       }
@@ -2409,11 +2464,12 @@ class PinnedBenchmarkExecutor {
 
 PinnedBenchmarkExecutor *g_pinned_benchmark_executor = nullptr;
 
-int QueryCurrentThreadEligibleCpuCount(int *first_cpu_out) {
+int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
   if (first_cpu_out) {
     *first_cpu_out = -1;
   }
 #if defined(__linux__)
+  (void)pinned_thread;
   LinuxCpuMask mask;
   if (!QueryLinuxThreadAffinity(&mask)) {
     return -1;
@@ -2429,52 +2485,85 @@ int QueryCurrentThreadEligibleCpuCount(int *first_cpu_out) {
   }
   return count;
 #elif defined(PH_WINDOWS)
-  using GetThreadGroupAffinityFn = BOOL(WINAPI *)(HANDLE, PGROUP_AFFINITY);
-  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
-  if (!kernel_mod) {
-    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
-  }
-  if (!kernel_mod) {
+  const BenchmarkCallerCpuPolicy current_policy = CaptureCallerCpuPolicy();
+  if (current_policy.query_failed) {
     return -1;
   }
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4191)
-#endif
-  auto get_thread_ga = reinterpret_cast<GetThreadGroupAffinityFn>(
-      GetProcAddress(kernel_mod, "GetThreadGroupAffinity"));
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
-  if (!get_thread_ga) {
+  std::vector<WinPermittedCpu> candidates;
+  bool has_cpu_sets_api = false;
+  if (!EnumeratePermittedWindowsCpus(current_policy,
+                                     pinned_thread,
+                                     &candidates,
+                                     &has_cpu_sets_api,
+                                     nullptr)) {
     return -1;
   }
-  GROUP_AFFINITY ga{};
-  if (!get_thread_ga(GetCurrentThread(), &ga) || ga.Mask == 0) {
-    return -1;
+  if (has_cpu_sets_api) {
+    if (candidates.empty()) {
+      return -1;
+    }
+    if (first_cpu_out) {
+      *first_cpu_out = static_cast<int>(candidates.front().flat_index);
+    }
+    return static_cast<int>(candidates.size());
   }
-  int count = 0;
-  for (int bit = 0; bit < 64; ++bit) {
-    if ((ga.Mask & (static_cast<KAFFINITY>(1) << bit)) != 0) {
-      if (count == 0 && first_cpu_out) {
-        *first_cpu_out = bit;
+  if (current_policy.active_group_count == 1 &&
+      (!current_policy.has_caller_ga || current_policy.caller_ga.Group == 0)) {
+    KAFFINITY mask = 0;
+    if (pinned_thread && current_policy.has_caller_ga &&
+        current_policy.caller_ga.Mask != 0) {
+      mask = current_policy.caller_ga.Mask;
+    } else if (current_policy.has_proc_mask && current_policy.proc_mask != 0) {
+      mask = static_cast<KAFFINITY>(current_policy.proc_mask);
+    } else if (current_policy.has_caller_ga) {
+      mask = current_policy.caller_ga.Mask;
+    }
+    if (mask != 0) {
+      int count = 0;
+      for (int bit = 0; bit < 64; ++bit) {
+        if ((mask & (static_cast<KAFFINITY>(1) << bit)) != 0) {
+          if (count == 0 && first_cpu_out) {
+            *first_cpu_out = bit;
+          }
+          ++count;
+        }
       }
-      ++count;
+      return count;
     }
   }
-  return count;
+  return -1;
 #else
+  (void)pinned_thread;
   return -1;
 #endif
 }
 
-int QuerySolveEligibleCpuCount() {
+std::vector<int> SnapshotProcessLinuxTids() {
+  std::vector<int> tids;
 #if defined(__linux__)
-  int min_count = QueryCurrentThreadEligibleCpuCount(nullptr);
-  const pid_t excluded_tid =
-      (g_pinned_benchmark_executor && g_pinned_benchmark_executor->IsActive())
-          ? g_pinned_benchmark_executor->WorkerLinuxTid()
-          : 0;
+  DIR *dir = opendir("/proc/self/task");
+  if (!dir) {
+    return tids;
+  }
+  while (struct dirent *ent = readdir(dir)) {
+    if (ent->d_name[0] < '0' || ent->d_name[0] > '9') {
+      continue;
+    }
+    uint64_t parsed = 0;
+    if (ParseUnsigned(ent->d_name, &parsed) && parsed > 0 &&
+        parsed <= 0x7fffffffULL) {
+      tids.push_back(static_cast<int>(parsed));
+    }
+  }
+  closedir(dir);
+#endif
+  return tids;
+}
+
+int QuerySolveEligibleCpuCount(const std::vector<int> &tids_before) {
+  int min_count = QueryCurrentThreadEligibleCpuCount(false, nullptr);
+#if defined(__linux__)
+  std::unordered_set<int> before_set(tids_before.begin(), tids_before.end());
   DIR *dir = opendir("/proc/self/task");
   if (!dir) {
     return min_count;
@@ -2489,8 +2578,8 @@ int QuerySolveEligibleCpuCount() {
         parsed_tid > 0x7fffffffULL) {
       continue;
     }
-    const pid_t tid = static_cast<pid_t>(parsed_tid);
-    if (tid == excluded_tid) {
+    const int tid = static_cast<int>(parsed_tid);
+    if (before_set.count(tid) != 0) {
       continue;
     }
     bool got = false;
@@ -2498,7 +2587,8 @@ int QuerySolveEligibleCpuCount() {
       if (!mask.Allocate(cpus)) {
         break;
       }
-      if (sched_getaffinity(tid, mask.bytes, mask.ptr) == 0) {
+      if (sched_getaffinity(
+              static_cast<pid_t>(tid), mask.bytes, mask.ptr) == 0) {
         got = true;
         break;
       }
@@ -2520,12 +2610,10 @@ int QuerySolveEligibleCpuCount() {
     }
   }
   closedir(dir);
-  return min_count;
-#elif defined(PH_WINDOWS)
-  return QueryCurrentThreadEligibleCpuCount(nullptr);
 #else
-  return -1;
+  (void)tids_before;
 #endif
+  return min_count;
 }
 
 template <typename Fn>
@@ -2736,6 +2824,10 @@ int RunBenchmark(const BenchmarkOptions &base,
     const uint32_t createFlags =
         PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    const std::vector<int> solveTidsBefore =
+        (verbose && (options.pin_pcore || options.pin_cpu_set))
+            ? SnapshotProcessLinuxTids()
+            : std::vector<int>{};
     double tableCreateMs = MeasureMillis([&]() {
       hr = PhOnlineJitCreateTable32Ex(
           jitCtx,
@@ -2755,7 +2847,7 @@ int RunBenchmark(const BenchmarkOptions &base,
 
     const int solveEligibleCpus =
         (verbose && (options.pin_pcore || options.pin_cpu_set))
-            ? QuerySolveEligibleCpuCount()
+            ? QuerySolveEligibleCpuCount(solveTidsBefore)
             : -1;
     int lookupEligibleCpus = -1;
     int lookupPinnedCpu = -1;
@@ -2793,7 +2885,7 @@ int RunBenchmark(const BenchmarkOptions &base,
             [&]() {
               if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
                 lookupEligibleCpus =
-                    QueryCurrentThreadEligibleCpuCount(&lookupPinnedCpu);
+                    QueryCurrentThreadEligibleCpuCount(true, &lookupPinnedCpu);
               }
               std::vector<uint32_t> batch_outputs(
                   (options.index_batch || options.prefetch_batch) ? keys.size()
@@ -3094,6 +3186,10 @@ int RunBenchmark(const BenchmarkOptions &base,
     tableCreateParamsPtr = &tableCreateParams;
   }
 
+  const std::vector<int> solveTidsBefore =
+      (verbose && (options.pin_pcore || options.pin_cpu_set))
+          ? SnapshotProcessLinuxTids()
+          : std::vector<int>{};
   double tableCreateMs = MeasureMillis([&]() {
     resultValue = online->Vtbl->CreateTableFromKeys(
         online,
@@ -3177,7 +3273,7 @@ int RunBenchmark(const BenchmarkOptions &base,
 
   const int solveEligibleCpus =
       (verbose && (options.pin_pcore || options.pin_cpu_set))
-          ? QuerySolveEligibleCpuCount()
+          ? QuerySolveEligibleCpuCount(solveTidsBefore)
           : -1;
   int lookupEligibleCpus = -1;
   int lookupPinnedCpu = -1;
@@ -3220,7 +3316,7 @@ int RunBenchmark(const BenchmarkOptions &base,
       [&]() {
         if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
           lookupEligibleCpus =
-              QueryCurrentThreadEligibleCpuCount(&lookupPinnedCpu);
+              QueryCurrentThreadEligibleCpuCount(true, &lookupPinnedCpu);
         }
 
         if (options.jit) {
@@ -4673,6 +4769,26 @@ bool PhBenchHasPinningError(std::string *error_out) {
     *error_out = st->sticky_error;
   }
   return true;
+}
+
+bool PhBenchIsPinnedGBenchActive() {
+  return g_gbench_pinning_state != nullptr;
+}
+
+std::vector<int> PhBenchSnapshotProcessTaskTids() {
+  return SnapshotProcessLinuxTids();
+}
+
+int PhBenchQuerySolveEligibleCpus(bool pinned_solve_thread,
+                                  const std::vector<int> &tids_before) {
+  if (pinned_solve_thread) {
+    return QueryCurrentThreadEligibleCpuCount(true, nullptr);
+  }
+  return QuerySolveEligibleCpuCount(tids_before);
+}
+
+int PhBenchQueryPinnedLookupCpus(int *first_cpu_out) {
+  return QueryCurrentThreadEligibleCpuCount(true, first_cpu_out);
 }
 #endif
 

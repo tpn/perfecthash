@@ -349,21 +349,6 @@ def main():
             )
 
     # 7. Execution-speed QoS & heterogeneous performance-core pinning flags.
-    out_pcore = run("--keys=256", "--pin-pcore", *fast)
-    if "Lookup avg (PerfectHash):" not in out_pcore:
-        raise AssertionError(f"Expected lookup output with --pin-pcore:\n{out_pcore}")
-
-    # Multi-threaded solve (without PERFECT_HASH_ONLINE_MAX_CONCURRENCY=1) must
-    # remain unpinned during table creation while pinning the lookup phase.
-    mt_env = dict(os.environ)
-    mt_env.pop("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", None)
-    mt_env.pop("PERFECT_HASH_KEEP_OS_QOS", None)
-    out_pcore_mt = run("--keys=1024", "--pin-pcore", *fast, env=mt_env)
-    if "Lookup avg (PerfectHash):" not in out_pcore_mt:
-        raise AssertionError(
-            f"Expected lookup output for multi-threaded --pin-pcore:\n{out_pcore_mt}"
-        )
-
     def parse_pin_affinities(output: str) -> tuple[int, int, int]:
         m_solve = re.search(r"^Solve eligible CPUs:\s+(\d+)$", output, re.MULTILINE)
         m_lookup = re.search(
@@ -377,47 +362,111 @@ def main():
             )
         return int(m_solve.group(1)), int(m_lookup.group(1)), int(m_lookup.group(2))
 
-    if sys.platform.startswith("linux") or sys.platform == "win32":
-        solve_cpus, lookup_cpus, pinned_cpu = parse_pin_affinities(out_pcore_mt)
-        if lookup_cpus != 1 or pinned_cpu < 0:
+    mt_env = dict(os.environ)
+    mt_env.pop("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", None)
+    mt_env.pop("PERFECT_HASH_KEEP_OS_QOS", None)
+
+    linux_caller_cpus = (
+        sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else []
+    )
+    linux_missing_topo_msg = (
+        "Unable to determine performance core on Linux without "
+        "core-type or frequency/capacity topology (use --pin-cpu=N)."
+    )
+
+    pcore_proc = subprocess.run(
+        [*EXE, "--keys=256", "--pin-pcore", *fast],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=60,
+        env=ENV,
+    )
+    win_detected_pin_cpu = 0
+    if pcore_proc.returncode == 0:
+        if "Lookup avg (PerfectHash):" not in pcore_proc.stdout:
             raise AssertionError(
-                f"Expected 1-CPU pinned lookup worker, got lookup_cpus={lookup_cpus}, "
-                f"pinned_cpu={pinned_cpu}:\n{out_pcore_mt}"
+                f"Expected lookup output with --pin-pcore:\n{pcore_proc.stdout}"
             )
-        if hasattr(os, "sched_getaffinity"):
-            caller_cpus = sorted(os.sched_getaffinity(0))
-            if pinned_cpu not in caller_cpus:
+        if sys.platform.startswith("linux") or sys.platform == "win32":
+            _, pcore_lookup_cpus, pcore_cpu = parse_pin_affinities(pcore_proc.stdout)
+            if pcore_lookup_cpus != 1 or pcore_cpu < 0:
                 raise AssertionError(
-                    f"Pinned CPU {pinned_cpu} outside caller cpuset {caller_cpus}"
+                    "Expected 1-CPU pinned lookup worker for --pin-pcore:\n"
+                    f"{pcore_proc.stdout}"
                 )
-            if len(caller_cpus) >= 2:
-                if solve_cpus != len(caller_cpus):
-                    raise AssertionError(
-                        f"Expected solve threads to retain all {len(caller_cpus)} "
-                        f"permitted CPUs, got {solve_cpus}:\n{out_pcore_mt}"
-                    )
-                subset = {caller_cpus[0], caller_cpus[-1]}
-                sub_proc = subprocess.run(
-                    [*EXE, "--keys=1024", "--pin-pcore", *fast],
-                    text=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    timeout=60,
-                    env=mt_env,
-                    preexec_fn=lambda: os.sched_setaffinity(0, subset),
+            if linux_caller_cpus and pcore_cpu not in linux_caller_cpus:
+                raise AssertionError(
+                    f"--pin-pcore selected CPU {pcore_cpu} outside "
+                    f"{linux_caller_cpus}"
                 )
-                if sub_proc.returncode != 0:
-                    raise AssertionError(
-                        "2-CPU restricted --pin-pcore failed "
-                        f"({sub_proc.returncode}):\n{sub_proc.stdout}"
-                    )
-                sub_solve, sub_lookup, sub_cpu = parse_pin_affinities(sub_proc.stdout)
-                if sub_solve != 2 or sub_lookup != 1 or sub_cpu not in subset:
-                    raise AssertionError(
-                        f"Expected 2-CPU solve & 1-CPU lookup within {sorted(subset)}, "
-                        f"got solve={sub_solve}, lookup={sub_lookup}, cpu={sub_cpu}:\n"
-                        f"{sub_proc.stdout}"
-                    )
+            win_detected_pin_cpu = pcore_cpu
+    elif (
+        sys.platform.startswith("linux")
+        and len(linux_caller_cpus) >= 2
+        and linux_missing_topo_msg in pcore_proc.stdout
+    ):
+        pass
+    else:
+        raise AssertionError(
+            f"--pin-pcore failed unexpectedly ({pcore_proc.returncode}):\n"
+            f"{pcore_proc.stdout}"
+        )
+
+    # Deterministic multi-threaded solve vs 1-CPU lookup affinity checks use an
+    # explicitly permitted --pin-cpu on Linux/Windows (--pin-pcore on macOS).
+    if sys.platform.startswith("linux"):
+        explicit_cpu = linux_caller_cpus[-1]
+        explicit_pin_flag = f"--pin-cpu={explicit_cpu}"
+    elif sys.platform == "win32":
+        explicit_cpu = win_detected_pin_cpu
+        explicit_pin_flag = f"--pin-cpu={explicit_cpu}"
+    else:
+        explicit_cpu = -1
+        explicit_pin_flag = "--pin-pcore"
+
+    out_pin_mt = run("--keys=1024", explicit_pin_flag, *fast, env=mt_env)
+    if "Lookup avg (PerfectHash):" not in out_pin_mt:
+        raise AssertionError(
+            f"Expected lookup output for multi-threaded {explicit_pin_flag}:\n"
+            f"{out_pin_mt}"
+        )
+
+    if sys.platform.startswith("linux") or sys.platform == "win32":
+        solve_cpus, lookup_cpus, pinned_cpu = parse_pin_affinities(out_pin_mt)
+        if lookup_cpus != 1 or pinned_cpu != explicit_cpu:
+            raise AssertionError(
+                f"Expected 1-CPU lookup on cpu {explicit_cpu}, got "
+                f"lookup_cpus={lookup_cpus}, pinned_cpu={pinned_cpu}:\n{out_pin_mt}"
+            )
+        if sys.platform.startswith("linux") and len(linux_caller_cpus) >= 2:
+            if solve_cpus != len(linux_caller_cpus):
+                raise AssertionError(
+                    f"Expected solve threads to retain all {len(linux_caller_cpus)} "
+                    f"permitted CPUs, got {solve_cpus}:\n{out_pin_mt}"
+                )
+            subset = {linux_caller_cpus[0], linux_caller_cpus[-1]}
+            sub_proc = subprocess.run(
+                [*EXE, "--keys=1024", explicit_pin_flag, *fast],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=60,
+                env=mt_env,
+                preexec_fn=lambda: os.sched_setaffinity(0, subset),
+            )
+            if sub_proc.returncode != 0:
+                raise AssertionError(
+                    f"2-CPU restricted {explicit_pin_flag} failed "
+                    f"({sub_proc.returncode}):\n{sub_proc.stdout}"
+                )
+            sub_solve, sub_lookup, sub_cpu = parse_pin_affinities(sub_proc.stdout)
+            if sub_solve != 2 or sub_lookup != 1 or sub_cpu != explicit_cpu:
+                raise AssertionError(
+                    f"Expected 2-CPU solve & 1-CPU lookup on cpu {explicit_cpu} "
+                    f"within {sorted(subset)}, got solve={sub_solve}, "
+                    f"lookup={sub_lookup}, cpu={sub_cpu}:\n{sub_proc.stdout}"
+                )
 
     out_keep_qos = run("--keys=256", "--keep-os-qos", *fast)
     if "Lookup avg (PerfectHash):" not in out_keep_qos:
@@ -426,6 +475,11 @@ def main():
         )
 
     if sys.platform == "darwin":
+        out_darwin_cpu = run("--keys=256", "--pin-cpu=0", *fast, expect_ok=False)
+        if "not supported on macos" not in out_darwin_cpu.lower():
+            raise AssertionError(
+                f"Expected macOS --pin-cpu rejection:\n{out_darwin_cpu}"
+            )
         out_darwin_conflict = run(
             "--keys=256", "--pin-pcore", "--keep-os-qos", *fast, expect_ok=False
         )
@@ -445,16 +499,16 @@ def main():
             )
 
     if HAS_PROCESS_COMPARE:
-        out_proc_pcore = run(
+        out_proc_pin = run(
             "--keys=256",
             "--compare-backends-process",
-            "--pin-pcore",
+            explicit_pin_flag,
             "--process-iterations=1",
             *fast,
         )
-        if not re.search(r"^rawdog\s+\d", out_proc_pcore, re.MULTILINE):
+        if not re.search(r"^rawdog\s+\d", out_proc_pin, re.MULTILINE):
             raise AssertionError(
-                f"Missing rawdog row in process --pin-pcore:\n{out_proc_pcore}"
+                f"Missing rawdog row in process {explicit_pin_flag}:\n{out_proc_pin}"
             )
 
         out_proc_keep_qos = run(
@@ -482,8 +536,8 @@ def main():
     # Out-of-range --pin-cpu must fail cleanly.
     run("--keys=256", "--pin-cpu=999999", *fast, expect_ok=False)
 
-    # When built with Google Benchmark enabled, verify --gbench --pin-pcore
-    # executes both pinned lookup and unpinned multi-threaded solve benchmarks.
+    # When built with Google Benchmark enabled, verify pinned --gbench runs
+    # unpinned threadpool/multi-threaded solves and restores 1-CPU lookup affinity.
     expect_gbench = os.environ.get("PERFECTHASH_TEST_EXPECT_GBENCH", "")
     gb_probe = subprocess.run(
         [*EXE, "--gbench", "--benchmark_list_tests=true"],
@@ -515,15 +569,41 @@ def main():
                 "BM_Lookup_CRuntime_Scalar/MSR/1000/1000",
             )
             filter_re = "^(" + "|".join(expected_gbench_names) + ")$"
-            run(
+            use_linux_2cpu_gbench = (
+                sys.platform.startswith("linux") and len(linux_caller_cpus) >= 2
+            )
+            gb_subset = (
+                {linux_caller_cpus[0], linux_caller_cpus[-1]}
+                if use_linux_2cpu_gbench
+                else None
+            )
+            gb_cmd = [
+                *EXE,
                 "--gbench",
-                "--pin-pcore",
+                explicit_pin_flag,
                 f"--benchmark_filter={filter_re}",
                 "--benchmark_min_time=0.05s",
                 f"--benchmark_out={gb_json_path}",
                 "--benchmark_out_format=json",
+            ]
+            gb_run = subprocess.run(
+                gb_cmd,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=120,
                 env=mt_env,
+                preexec_fn=(
+                    (lambda: os.sched_setaffinity(0, gb_subset))
+                    if gb_subset is not None
+                    else None
+                ),
             )
+            if gb_run.returncode != 0:
+                raise AssertionError(
+                    f"Pinned --gbench failed ({gb_run.returncode}): "
+                    f"{' '.join(gb_cmd)}\n{gb_run.stdout}"
+                )
             with open(gb_json_path, encoding="utf-8") as fh:
                 gb_data = json.load(fh)
             by_name = {b.get("name"): b for b in gb_data.get("benchmarks", [])}
@@ -548,6 +628,36 @@ def main():
                     raise AssertionError(
                         f"Expected non-zero cpu_time for {expected_name!r}: {row}"
                     )
+
+            if sys.platform.startswith("linux") or sys.platform == "win32":
+                lookup_row = by_name["BM_Lookup_CRuntime_Scalar/MSR/1000/1000"]
+                lk_cpus = round(float(lookup_row.get("lookup_eligible_cpus", -1)))
+                lk_pin = round(float(lookup_row.get("lookup_pinned_cpu", -1)))
+                if lk_cpus != 1 or lk_pin != explicit_cpu:
+                    raise AssertionError(
+                        f"Expected gbench lookup pinned to cpu {explicit_cpu} "
+                        f"(eligible=1), got {lookup_row}"
+                    )
+                pilot_st_row = by_name[
+                    "BM_Solve_PilotMphf_ST/Uniform32/1000/1000/real_time"
+                ]
+                if round(float(pilot_st_row.get("solve_eligible_cpus", -1))) != 1:
+                    raise AssertionError(
+                        "Expected inline PilotMphf_ST solve_eligible_cpus=1: "
+                        f"{pilot_st_row}"
+                    )
+                if use_linux_2cpu_gbench:
+                    for solve_name in (
+                        "BM_Solve_ST/MSR/Uniform32/1000/1000/real_time",
+                        "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
+                    ):
+                        srow = by_name[solve_name]
+                        scpus = round(float(srow.get("solve_eligible_cpus", -1)))
+                        if scpus != 2:
+                            raise AssertionError(
+                                f"Expected gbench {solve_name} solve_eligible_cpus=2 "
+                                f"under 2-CPU mask, got {scpus}: {srow}"
+                            )
 
 
 if __name__ == "__main__":
