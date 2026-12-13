@@ -50,9 +50,11 @@ off, the entire example builds without a CUDA compiler.
 
 Use native GPU code for the device under test to avoid the driver's PTX
 fallback. With CMake 3.24+ the example selects `native` when nvcc's
-`__nvcc_device_query` detects a GPU, native detection is enabled and
-no architectures were specified. Fetched solver builds skip native targeting
-if any visible GPU is older than SM 7.0 with nvcc 12 or SM 7.5 with nvcc 13.
+`__nvcc_device_query` detects GPUs, the compiler supports every visible GPU,
+native detection is enabled and no architectures were specified. Fetched
+solver builds also require SM 7.0 or later on all visible devices for native
+targeting.
+
 Without native detection or an explicit target, fetched solver builds with
 nvcc 12 target SM 7.0 with PTX for newer GPUs. Other builds use the nvcc
 default. Use a fresh build directory when changing the GPUs visible to a

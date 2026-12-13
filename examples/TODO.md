@@ -98,3 +98,5 @@
 - [x] Build the fetched Chm02 solver when older nvcc defaults to a pre-Volta GPU.
 - [x] Select the fetched solver fallback from the compiler that builds it.
 - [x] Keep a compatible solver target when older GPUs share a build host.
+- [x] Locate native GPU detection through nvcc wrappers and test the fetched solver fallback.
+- [x] Skip native builds when nvcc does not support a visible GPU.

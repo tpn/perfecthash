@@ -890,6 +890,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 ${CMAKE_CXX_COMPILER}
                 "${CMAKE_CUDA_COMPILER}"
                 "${CMAKE_GENERATOR}"
+                "$<TARGET_EXISTS:CUDA::nvJitLink>"
         )
         add_test(
             NAME perfecthash.cuda.chm02.bipartite-fastrange-resize

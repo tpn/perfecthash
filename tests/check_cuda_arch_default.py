@@ -124,7 +124,7 @@ def main() -> int:
     if len(sys.argv) < 5:
         raise SystemExit(
             "Usage: check_cuda_arch_default.py <cmake> <source_dir> "
-            "<c_compiler> <cxx_compiler> [cuda_compiler] [generator]"
+            "<c_compiler> <cxx_compiler> [cuda_compiler] [generator] [has_nvjitlink]"
         )
 
     cmake_exe = sys.argv[1]
@@ -261,6 +261,67 @@ def main() -> int:
             raise AssertionError(
                 "Expected compiler default non-'native' CMAKE_CUDA_ARCHITECTURES "
                 f"when no GPU is visible, got '{arch_val}'"
+            )
+
+    # The example also selects an architecture for its fetched solver when
+    # AOT lookup is off. Exercise that path without requiring two toolkits
+    # or a physical Pascal GPU. Check the actual target, not its cache.
+    if (
+        sys.platform == "linux"
+        and cmake_ver >= (3, 24)
+        and len(sys.argv) > 7
+        and sys.argv[7] == "1"
+    ):
+        with tempfile.TemporaryDirectory(prefix="ph-cuda-example-") as tmp:
+            root = Path(tmp)
+            query = root / "query"
+            query.write_text("#!/bin/sh\necho 80,61\n", encoding="utf-8")
+            query.chmod(0o700)
+            (root / "FindCUDAToolkit.cmake").write_text(
+                """
+include("${CMAKE_ROOT}/Modules/FindCUDAToolkit.cmake")
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    # Report the opposite toolkit generation for NVRTC discovery only.
+    if(CUDAToolkit_VERSION VERSION_LESS 13)
+        set(CUDAToolkit_VERSION 13.0)
+    else()
+        set(CUDAToolkit_VERSION 12.0)
+    endif()
+    function(check_solver_arch)
+        get_target_property(arch PerfectHashCuda CUDA_ARCHITECTURES)
+        get_target_property(src PerfectHashCuda SOURCE_DIR)
+        get_directory_property(version DIRECTORY "${src}" DEFINITION CMAKE_CUDA_COMPILER_VERSION)
+        if(version VERSION_LESS 13)
+            set(expected 70)
+        else()
+            set(expected OFF)
+        endif()
+        if(NOT arch STREQUAL expected)
+            message(FATAL_ERROR "Expected solver target ${expected}, got ${arch}")
+        endif()
+    endfunction()
+    cmake_language(DEFER CALL check_solver_arch)
+endif()
+""",
+                encoding="utf-8",
+            )
+            args = base_args.copy()
+            args[args.index("-S") + 1] = str(
+                source_dir / "examples" / "cpp-console-online-cuda-nvrtc"
+            )
+            subprocess.run(
+                [
+                    *args,
+                    "-B",
+                    str(root / "build"),
+                    f"-DCMAKE_MODULE_PATH={root}",
+                    f"-D_ph_query:FILEPATH={query}",
+                    f"-DFETCHCONTENT_SOURCE_DIR_PERFECTHASH={source_dir}",
+                    "-DPH_ONLINE_CUDA_ENABLE_AOT=OFF",
+                ],
+                env=clean_env,
+                timeout=180,
+                check=True,
             )
 
     return 0

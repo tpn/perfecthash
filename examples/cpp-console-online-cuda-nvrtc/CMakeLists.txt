@@ -261,37 +261,44 @@ if(_ph_auto_arch AND _ph_build_solver)
             enable_language(CUDA)
         endif()
     endif()
-    set(_ph_min_arch 70)
-    if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
-        if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS "13")
-            # CUDA 12 defaults to sm_52, below the solver's minimum.
-            set(CMAKE_CUDA_ARCHITECTURES 70)
-        else()
-            # CUDA 13 dropped Volta and defaults to sm_75.
-            set(_ph_min_arch 75)
-        endif()
+    # CUDA 12 defaults to sm_52, below the solver's minimum.
+    if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND
+       CMAKE_CUDA_COMPILER_VERSION VERSION_LESS "13")
+        set(CMAKE_CUDA_ARCHITECTURES 70)
     endif()
 endif()
 
 # Match PerfectHashProject.cmake. Probe on each configure since the
 # compiler's cached native architecture can outlive device visibility.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24" AND _ph_auto_arch
-   AND (_ph_aot OR _ph_build_solver)
+   AND CMAKE_CUDA_COMPILER_LOADED AND (_ph_aot OR _ph_build_solver)
    AND (NOT DEFINED PERFECTHASH_ENABLE_NATIVE_ARCH OR PERFECTHASH_ENABLE_NATIVE_ARCH))
-    get_filename_component(_ph_bin "${CMAKE_CUDA_COMPILER}" DIRECTORY)
+    # A compiler wrapper may live outside the toolkit. Resolve the toolkit's
+    # own nvcc, which can itself be a symlink in a conda environment.
+    set(_ph_nvcc "${CMAKE_CUDA_COMPILER_TOOLKIT_ROOT}/bin/nvcc${CMAKE_EXECUTABLE_SUFFIX}")
+    if(NOT EXISTS "${_ph_nvcc}")
+        set(_ph_nvcc "${CMAKE_CUDA_COMPILER}")
+    endif()
+    file(REAL_PATH "${_ph_nvcc}" _ph_nvcc)
+    get_filename_component(_ph_bin "${_ph_nvcc}" DIRECTORY)
     find_program(_ph_query __nvcc_device_query HINTS "${_ph_bin}" NO_CACHE)
     if(_ph_query)
         execute_process(COMMAND "${_ph_query}" RESULT_VARIABLE _ph_status
                         OUTPUT_VARIABLE _ph_devices OUTPUT_STRIP_TRAILING_WHITESPACE
                         ERROR_QUIET)
         if(_ph_status EQUAL 0 AND _ph_devices MATCHES "^[0-9]+(,[0-9]+)*$")
-            # Native targets every visible GPU. Keep the fallback if any
-            # would require compiling the solver for an older architecture.
+            # Native targets every visible GPU. All must be supported by
+            # this compiler and, when requested, the Chm02 solver.
+            execute_process(COMMAND "${_ph_nvcc}" --list-gpu-code
+                            OUTPUT_VARIABLE _ph_codes ERROR_QUIET)
+            string(REGEX MATCHALL "sm_[0-9]+" _ph_codes "${_ph_codes}")
             set(_ph_native ON)
             string(REPLACE "," ";" _ph_archs "${_ph_devices}")
             foreach(_arch IN LISTS _ph_archs)
-                if(_ph_build_solver AND _arch LESS _ph_min_arch)
+                if(NOT "sm_${_arch}" IN_LIST _ph_codes OR
+                   (_ph_build_solver AND _arch LESS 70))
                     set(_ph_native OFF)
+                    break()
                 endif()
             endforeach()
             if(_ph_native)
