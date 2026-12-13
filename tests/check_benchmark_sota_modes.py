@@ -1,5 +1,7 @@
 """Verify deferred preset seed selection and 2026 SOTA benchmark CLI flags."""
 
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -443,10 +445,21 @@ def main():
                 f"Expected 1-CPU lookup on cpu {explicit_cpu}, got "
                 f"lookup_cpus={lookup_cpus}, pinned_cpu={pinned_cpu}:\n{out_pin_mt}"
             )
-        if sys.platform == "win32" and solve_caller_cpus is not None:
+        if solve_caller_cpus is None or solve_caller_cpus < 1:
             raise AssertionError(
-                f"Unexpected caller solve_caller_cpus={solve_caller_cpus} "
-                f"reported on Windows:\n{out_pin_mt}"
+                "Expected positive solve_caller_cpus telemetry, got "
+                f"{solve_caller_cpus}:\n{out_pin_mt}"
+            )
+        out_pin_pilot_inline = run(
+            "--keys=1024", "--compact-pilot", explicit_pin_flag, *fast, env=mt_env
+        )
+        pilot_lk_cpus, pilot_lk_pin = parse_lookup_affinity(out_pin_pilot_inline)
+        pilot_solve_cpus = parse_solve_caller_affinity(out_pin_pilot_inline)
+        if pilot_lk_cpus != 1 or pilot_lk_pin != explicit_cpu or pilot_solve_cpus != 1:
+            raise AssertionError(
+                "Expected single-shard --compact-pilot solve & lookup on 1 pinned "
+                f"CPU ({explicit_cpu}), got solve={pilot_solve_cpus}, "
+                f"lookup=({pilot_lk_cpus}, {pilot_lk_pin}):\n{out_pin_pilot_inline}"
             )
         if sys.platform.startswith("linux") and len(linux_caller_cpus) >= 2:
             if solve_caller_cpus != len(linux_caller_cpus):
@@ -577,6 +590,8 @@ def main():
             expected_gbench_names = (
                 "BM_Solve_ST/MSR/Uniform32/1000/1000/real_time",
                 "BM_Solve_PilotMphf_ST/Uniform32/1000/1000/real_time",
+                "BM_Solve_PilotMphf_MT/Uniform32/100000/100000/real_time",
+                "BM_Solve_PilotMphf_MT/Uniform32/1000000/1000000/real_time",
                 "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
                 "BM_Lookup_CRuntime_Scalar/MSR/1000/1000",
             )
@@ -594,7 +609,7 @@ def main():
                 "--gbench",
                 explicit_pin_flag,
                 f"--benchmark_filter={filter_re}",
-                "--benchmark_min_time=0.05s",
+                "--benchmark_min_time=0.02s",
                 f"--benchmark_out={gb_json_path}",
                 "--benchmark_out_format=json",
             ]
@@ -650,33 +665,36 @@ def main():
                         f"Expected gbench lookup pinned to cpu {explicit_cpu} "
                         f"(eligible=1), got {lookup_row}"
                     )
-                pilot_st_row = by_name[
-                    "BM_Solve_PilotMphf_ST/Uniform32/1000/1000/real_time"
-                ]
-                pilot_st_cpus = round(
-                    float(pilot_st_row.get("solve_caller_eligible_cpus", -1))
-                )
-                if pilot_st_cpus != 1:
-                    raise AssertionError(
-                        "Expected inline PilotMphf_ST solve_caller_eligible_cpus=1: "
-                        f"{pilot_st_row}"
+                for inline_pilot_name in (
+                    "BM_Solve_PilotMphf_ST/Uniform32/1000/1000/real_time",
+                    "BM_Solve_PilotMphf_MT/Uniform32/100000/100000/real_time",
+                ):
+                    pilot_inline_row = by_name[inline_pilot_name]
+                    pilot_inline_cpus = round(
+                        float(pilot_inline_row.get("solve_caller_eligible_cpus", -1))
                     )
+                    if pilot_inline_cpus != 1:
+                        raise AssertionError(
+                            f"Expected inline {inline_pilot_name} "
+                            f"solve_caller_eligible_cpus=1: {pilot_inline_row}"
+                        )
+                unpinned_solve_names = (
+                    "BM_Solve_ST/MSR/Uniform32/1000/1000/real_time",
+                    "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
+                    "BM_Solve_PilotMphf_MT/Uniform32/1000000/1000000/real_time",
+                )
                 if sys.platform == "win32":
-                    for solve_name in (
-                        "BM_Solve_ST/MSR/Uniform32/1000/1000/real_time",
-                        "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
-                    ):
+                    for solve_name in unpinned_solve_names:
                         srow = by_name[solve_name]
-                        if "solve_caller_eligible_cpus" in srow:
+                        scpus = round(float(srow.get("solve_caller_eligible_cpus", -1)))
+                        if scpus != solve_caller_cpus:
                             raise AssertionError(
-                                "Unexpected Windows solve_caller_eligible_cpus on "
-                                f"{solve_name}: {srow}"
+                                f"Expected Windows gbench {solve_name} "
+                                f"solve_caller_eligible_cpus={solve_caller_cpus}, "
+                                f"got {scpus}: {srow}"
                             )
                 if use_linux_2cpu_gbench:
-                    for solve_name in (
-                        "BM_Solve_ST/MSR/Uniform32/1000/1000/real_time",
-                        "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
-                    ):
+                    for solve_name in unpinned_solve_names:
                         srow = by_name[solve_name]
                         scpus = round(float(srow.get("solve_caller_eligible_cpus", -1)))
                         if scpus != 2:

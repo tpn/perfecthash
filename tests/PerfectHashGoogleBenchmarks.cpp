@@ -15,8 +15,10 @@
 #include <PerfectHash/PerfectHashOnline.h>
 #include <PerfectHash/PerfectHash.h>
 
-void PhBenchSolveUnpinBegin(bool multi_threaded);
-void PhBenchSolveUnpinEnd(bool multi_threaded);
+uint32_t PhBenchEffectiveCompactPilotWorkers(size_t key_count,
+                                             uint32_t requested_concurrency);
+void PhBenchRunOnOriginalSolveThread(bool uses_solver_workers,
+                                     const std::function<void()> &fn);
 bool PhBenchHasPinningError(std::string *error_out);
 bool PhBenchIsPinnedGBenchActive();
 int PhBenchQuerySolveCallerEligibleCpus(bool pinned_inline_solve);
@@ -35,20 +37,6 @@ void RecordPinnedLookupCountersIfActive(benchmark::State &state) {
     state.counters["lookup_pinned_cpu"] = static_cast<double>(pinned_cpu);
   }
 }
-
-class ScopedSolveUnpinGuard {
- public:
-  explicit ScopedSolveUnpinGuard(bool multi_threaded)
-      : multi_threaded_(multi_threaded) {
-    PhBenchSolveUnpinBegin(multi_threaded_);
-  }
-  ~ScopedSolveUnpinGuard() { PhBenchSolveUnpinEnd(multi_threaded_); }
-  ScopedSolveUnpinGuard(const ScopedSolveUnpinGuard &) = delete;
-  ScopedSolveUnpinGuard &operator=(const ScopedSolveUnpinGuard &) = delete;
-
- private:
-  bool multi_threaded_ = false;
-};
 
 constexpr uint64_t kDeterministicRngSeed = 0x2021050819811025ULL;
 constexpr uint32_t kKnown10MSeeds[5] = {
@@ -254,15 +242,7 @@ void BM_Solve32(benchmark::State &state,
   last_metrics.SizeOfStruct = sizeof(last_metrics);
   int observed_solve_caller_cpus = -1;
 
-  {
-    ScopedSolveUnpinGuard solve_unpin(true);
-    std::string pin_err;
-    if (PhBenchHasPinningError(&pin_err)) {
-      PhOnlineJitClose(ctx);
-      state.SkipWithError(pin_err.c_str());
-      return;
-    }
-
+  PhBenchRunOnOriginalSolveThread(true, [&]() {
     for (auto _ : state) {
       PH_ONLINE_JIT_TABLE *table = nullptr;
       hr = PhOnlineJitCreateTable32Ex(ctx,
@@ -282,7 +262,7 @@ void BM_Solve32(benchmark::State &state,
     if (PhBenchIsPinnedGBenchActive() && last_metrics.NumberOfKeys > 0) {
       observed_solve_caller_cpus = PhBenchQuerySolveCallerEligibleCpus(false);
     }
-  }
+  });
 
   PhOnlineJitClose(ctx);
 
@@ -328,15 +308,7 @@ void BM_Solve64_Downsized(benchmark::State &state,
   last_metrics.SizeOfStruct = sizeof(last_metrics);
   int observed_solve_caller_cpus = -1;
 
-  {
-    ScopedSolveUnpinGuard solve_unpin(true);
-    std::string pin_err;
-    if (PhBenchHasPinningError(&pin_err)) {
-      PhOnlineJitClose(ctx);
-      state.SkipWithError(pin_err.c_str());
-      return;
-    }
-
+  PhBenchRunOnOriginalSolveThread(true, [&]() {
     for (auto _ : state) {
       PH_ONLINE_JIT_TABLE *table = nullptr;
       hr = PhOnlineJitCreateTable64Ex(ctx,
@@ -356,7 +328,7 @@ void BM_Solve64_Downsized(benchmark::State &state,
     if (PhBenchIsPinnedGBenchActive() && last_metrics.NumberOfKeys > 0) {
       observed_solve_caller_cpus = PhBenchQuerySolveCallerEligibleCpus(false);
     }
-  }
+  });
 
   PhOnlineJitClose(ctx);
 
@@ -447,16 +419,7 @@ void BM_SolveCudaChm02(benchmark::State &state,
   PH_ONLINE_JIT_TABLE_METRICS last_metrics = {};
   last_metrics.SizeOfStruct = sizeof(last_metrics);
 
-  {
-    ScopedSolveUnpinGuard solve_unpin(true);
-    std::string pin_err;
-    if (PhBenchHasPinningError(&pin_err)) {
-      online->Vtbl->Release(online);
-      class_factory->Vtbl->Release(class_factory);
-      state.SkipWithError(pin_err.c_str());
-      return;
-    }
-
+  PhBenchRunOnOriginalSolveThread(true, [&]() {
     for (auto _ : state) {
       void *raw_table = nullptr;
       const int32_t create_hr = PhOnlineCreateRawTableWithConcurrency(
@@ -481,7 +444,7 @@ void BM_SolveCudaChm02(benchmark::State &state,
       auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
       shim->Vtbl->Release(table_ptr);
     }
-  }
+  });
 
   online->Vtbl->Release(online);
   class_factory->Vtbl->Release(class_factory);
@@ -587,23 +550,19 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
 
   const uint32_t create_flags =
       PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED | extra_create_flags;
-  const bool spawns_solver_threads =
+  const bool uses_solver_workers =
       (extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) == 0u ||
-      solve_concurrency != 1u;
-  int32_t create_hr = 0;
-  {
-    ScopedSolveUnpinGuard solve_unpin(spawns_solver_threads);
-    if (!PhBenchHasPinningError(nullptr)) {
-      create_hr = PhOnlineJitCreateTable32Ex(entry->ctx,
-                                             hash_fn,
-                                             ks.sorted_keys.data(),
-                                             ks.sorted_keys.size(),
-                                             create_flags,
-                                             &entry->table);
-    } else {
-      create_hr = -1;
-    }
-  }
+      PhBenchEffectiveCompactPilotWorkers(ks.sorted_keys.size(),
+                                          solve_concurrency) > 1u;
+  int32_t create_hr = -1;
+  PhBenchRunOnOriginalSolveThread(uses_solver_workers, [&]() {
+    create_hr = PhOnlineJitCreateTable32Ex(entry->ctx,
+                                           hash_fn,
+                                           ks.sorted_keys.data(),
+                                           ks.sorted_keys.size(),
+                                           create_flags,
+                                           &entry->table);
+  });
   if (PhBenchHasPinningError(nullptr) || create_hr < 0 || !entry->table) {
     cache.emplace(std::move(key), nullptr);
     return nullptr;
@@ -757,15 +716,8 @@ void BM_Lookup64_Batch(benchmark::State &state,
   }
   PhOnlineJitSetDeterministicRngSeed(ctx, kDeterministicRngSeed, 1u);
 
-  int32_t create_hr = 0;
-  {
-    ScopedSolveUnpinGuard solve_unpin(true);
-    std::string pin_err;
-    if (PhBenchHasPinningError(&pin_err)) {
-      PhOnlineJitClose(ctx);
-      state.SkipWithError(pin_err.c_str());
-      return;
-    }
+  int32_t create_hr = -1;
+  PhBenchRunOnOriginalSolveThread(true, [&]() {
     create_hr = PhOnlineJitCreateTable64Ex(
         ctx,
         hash_fn,
@@ -773,7 +725,7 @@ void BM_Lookup64_Batch(benchmark::State &state,
         ks.sorted_keys.size(),
         PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
         &table);
-  }
+  });
   {
     std::string pin_err;
     if (PhBenchHasPinningError(&pin_err)) {
@@ -859,18 +811,11 @@ void BM_Solve32_Mode(benchmark::State &state,
   last_metrics.SizeOfStruct = sizeof(last_metrics);
   int observed_solve_caller_cpus = -1;
 
-  const bool spawns_solver_threads =
+  const bool uses_solver_workers =
       (extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) == 0u ||
-      max_concurrency != 1u;
-  {
-    ScopedSolveUnpinGuard solve_unpin(spawns_solver_threads);
-    std::string pin_err;
-    if (PhBenchHasPinningError(&pin_err)) {
-      PhOnlineJitClose(ctx);
-      state.SkipWithError(pin_err.c_str());
-      return;
-    }
-
+      PhBenchEffectiveCompactPilotWorkers(ks.sorted_keys.size(),
+                                          max_concurrency) > 1u;
+  PhBenchRunOnOriginalSolveThread(uses_solver_workers, [&]() {
     for (auto _ : state) {
       PH_ONLINE_JIT_TABLE *table = nullptr;
       hr = PhOnlineJitCreateTable32Ex(
@@ -890,9 +835,9 @@ void BM_Solve32_Mode(benchmark::State &state,
 
     if (PhBenchIsPinnedGBenchActive() && last_metrics.NumberOfKeys > 0) {
       observed_solve_caller_cpus =
-          PhBenchQuerySolveCallerEligibleCpus(!spawns_solver_threads);
+          PhBenchQuerySolveCallerEligibleCpus(!uses_solver_workers);
     }
-  }
+  });
 
   PhOnlineJitClose(ctx);
 

@@ -19,9 +19,12 @@ extern ULONG __stdcall GetLastError(void);
 extern uintptr_t __stdcall SetThreadAffinityMask(PVOID Thread, uintptr_t Mask);
 extern PVOID __stdcall GetModuleHandleA(const char *ModuleName);
 extern PVOID __stdcall GetProcAddress(PVOID Module, const char *ProcName);
-extern ULONG __stdcall GetEnvironmentVariableA(const char *Name,
-                                               char *Buffer,
-                                               ULONG Size);
+_Success_(return != 0 && return < Size)
+extern ULONG __stdcall GetEnvironmentVariableA(
+    _In_opt_ const char *Name,
+    _Out_writes_to_opt_(Size, return + 1) char *Buffer,
+    _In_ ULONG Size
+    );
 extern PVOID __stdcall GetProcessHeap(void);
 extern PVOID __stdcall HeapAlloc(PVOID Heap, ULONG Flags, uintptr_t Size);
 extern BOOL __stdcall HeapFree(PVOID Heap, ULONG Flags, PVOID Memory);

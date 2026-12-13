@@ -17,9 +17,16 @@ Abstract:
 #ifndef _COMPILED_PERFECT_HASH_H_
 #define _COMPILED_PERFECT_HASH_H_
 
-#if (defined(__ARM_FEATURE_SVE2_BITPERM) || \
-     (defined(_MSC_VER) && !defined(__clang__) && defined(_M_ARM64) && \
-      defined(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM))) && \
+#if defined(_MSC_VER) && !defined(__clang__) && defined(_M_ARM64) && \
+    defined(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM) && \
+    ((0 - PH_ENABLE_MSVC_ARM64_SVE2_BITPERM - 1) == 1 || \
+     (PH_ENABLE_MSVC_ARM64_SVE2_BITPERM + 0) != 0)
+#define CPH_MSVC_ARM64_SVE2_BITPERM 1
+#else
+#define CPH_MSVC_ARM64_SVE2_BITPERM 0
+#endif
+
+#if (defined(__ARM_FEATURE_SVE2_BITPERM) || CPH_MSVC_ARM64_SVE2_BITPERM) && \
     (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
 #include <arm_sve.h>
 #endif
@@ -182,9 +189,7 @@ Crc32u32_C(
 #define RotateLeft32  _rotl
 #define RotateRight64 _rotr64
 #define RotateLeft64  _rotl64
-#if (defined(__ARM_FEATURE_SVE2_BITPERM) || \
-     (defined(_MSC_VER) && !defined(__clang__) && defined(_M_ARM64) && \
-      defined(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM))) && \
+#if (defined(__ARM_FEATURE_SVE2_BITPERM) || CPH_MSVC_ARM64_SVE2_BITPERM) && \
     (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
 static inline
 uint64_t
@@ -223,9 +228,7 @@ ExtractBits64Sve2BitPerm(
 #define RotateLeft32  RotateLeft32_C
 #define RotateRight64 RotateRight64_C
 #define RotateLeft64  RotateLeft64_C
-#if (defined(__ARM_FEATURE_SVE2_BITPERM) || \
-     (defined(_MSC_VER) && !defined(__clang__) && defined(_M_ARM64) && \
-      defined(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM))) && \
+#if (defined(__ARM_FEATURE_SVE2_BITPERM) || CPH_MSVC_ARM64_SVE2_BITPERM) && \
     (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
 static inline
 uint64_t

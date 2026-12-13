@@ -477,7 +477,10 @@ file(WRITE "${isa_src_dir}/c_parity_driver.c"
 "#include <string.h>\n\n"
 "#define PH_EXPAND_STR_INNER(X) #X\n"
 "#define PH_EXPAND_STR(X) PH_EXPAND_STR_INNER(X)\n"
-"#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)\n"
+"#if defined(PH_EXPECT_C_BASELINE)\n"
+"typedef char PH_VERIFY_C_BASE_SELECTED[\n"
+"    (sizeof(PH_EXPAND_STR(ExtractBits64)) == sizeof(\"ExtractBits64_C\")) ? 1 : -1];\n"
+"#elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)\n"
 "typedef char PH_VERIFY_C_ACCEL_SELECTED[\n"
 "    (sizeof(PH_EXPAND_STR(ExtractBits64)) == sizeof(\"ExtractBits64Sve2BitPerm\")) ? 1 : -1];\n"
 "#elif defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)\n"
@@ -490,7 +493,11 @@ file(WRITE "${isa_src_dir}/c_parity_driver.c"
 "    uint64_t Key;\n"
 "    uint32_t IndexValue;\n"
 "    size_t Count;\n\n"
-"#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)\n"
+"#if defined(PH_EXPECT_C_BASELINE)\n"
+"    if (strcmp(PH_EXPAND_STR(ExtractBits64), \"ExtractBits64_C\") != 0) {\n"
+"        return 9;\n"
+"    }\n"
+"#elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)\n"
 "    if (strcmp(PH_EXPAND_STR(ExtractBits64), \"ExtractBits64Sve2BitPerm\") != 0) {\n"
 "        return 7;\n"
 "    }\n"
@@ -587,8 +594,9 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "        set(STANDALONE_PROBE_SRC \"#include <arm_sve.h>\\n#if !defined(__ARM_FEATURE_SVE2_BITPERM)\\n#error SVE2 BitPerm macro not active\\n#endif\\nint main(void){svuint64_t v=svdup_n_u64(1ULL);return (int)svlastb_u64(svptrue_pat_b64(SV_VL1),svbext_n_u64(v,1ULL));}\\n\")\n"
 "    elseif(MSVC)\n"
 "        set(ACCEL_ISA_NS \"isa_sve2_bitperm\")\n"
+"        set(BASE_FLAGS \"/DPH_ENABLE_MSVC_ARM64_SVE2_BITPERM=0\")\n"
 "        set(ACCEL_FLAGS \"/DPH_ENABLE_MSVC_ARM64_SVE2_BITPERM=1\")\n"
-"        set(STANDALONE_PROBE_SRC \"#include <arm_sve.h>\\n#if !defined(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM)\\n#error MSVC SVE2 BitPerm macro not active\\n#endif\\nint main(void){svuint64_t v=svdup_n_u64(1ULL);return (int)svlastb_u64(svptrue_pat_b64(SV_VL1),svbext_n_u64(v,1ULL));}\\n\")\n"
+"        set(STANDALONE_PROBE_SRC \"#include <arm_sve.h>\\n#if !defined(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM) || !((0 - PH_ENABLE_MSVC_ARM64_SVE2_BITPERM - 1) == 1 || (PH_ENABLE_MSVC_ARM64_SVE2_BITPERM + 0) != 0)\\n#error MSVC SVE2 BitPerm macro not active\\n#endif\\nint main(void){svuint64_t v=svdup_n_u64(1ULL);return (int)svlastb_u64(svptrue_pat_b64(SV_VL1),svbext_n_u64(v,1ULL));}\\n\")\n"
 "    endif()\n"
 "endif()\n\n"
 "add_executable(cpp_parity_baseline parity_driver.cpp)\n"
@@ -597,6 +605,39 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "endif()\n"
 "if(NOT BASE_FLAGS STREQUAL \"\")\n"
 "    target_compile_options(cpp_parity_baseline PRIVATE \${BASE_FLAGS})\n"
+"endif()\n\n"
+"if(PH_TARGET_ARCH STREQUAL \"arm64\" AND NOT APPLE AND NOT BASE_FLAGS STREQUAL \"\")\n"
+"    set(_neg_dir \"\${CMAKE_CURRENT_BINARY_DIR}/neg_base_probe\")\n"
+"    file(MAKE_DIRECTORY \"\${_neg_dir}/src\")\n"
+"    file(WRITE \"\${_neg_dir}/src/neg.cpp\" \"#include \\\"${table_name}_CppHeaderOnly.hpp\\\"\\nint main(){return (int)perfecthash::generated::${table_name}::isa_sve2_bitperm::index(0);}\\n\")\n"
+"    file(WRITE \"\${_neg_dir}/src/CMakeLists.txt\"\n"
+"        \"cmake_minimum_required(VERSION 3.20)\\n\"\n"
+"        \"include(\\\"${init_cache_cmake}\\\")\\n\"\n"
+"        \"project(PhNegBaseProbe LANGUAGES CXX)\\n\"\n"
+"        \"set(CMAKE_CXX_STANDARD 17)\\n\"\n"
+"        \"set(CMAKE_CXX_STANDARD_REQUIRED ON)\\n\"\n"
+"        \"include_directories(\\\"${codegen_dir_cmake}\\\" \\\"${gen_dir_cmake}\\\")\\n\"\n"
+"        \"add_library(neg_cxx OBJECT neg.cpp)\\n\"\n"
+"        \"target_compile_options(neg_cxx PRIVATE \${BASE_FLAGS})\\n\"\n"
+"    )\n"
+"    try_compile(BASE_EXPOSES_SVE2_NS \"\${_neg_dir}/bld\" \"\${_neg_dir}/src\" PhNegBaseProbe neg_cxx)\n"
+"    if(BASE_EXPOSES_SVE2_NS)\n"
+"        message(FATAL_ERROR \"Baseline ARM64 C++ header build unexpectedly exposed isa_sve2_bitperm under BASE_FLAGS=\${BASE_FLAGS}\")\n"
+"    endif()\n"
+"endif()\n\n"
+"if(NOT (WIN32 AND PH_TARGET_ARCH STREQUAL \"x86_64\"))\n"
+"    add_executable(c_parity_baseline\n"
+"        c_parity_driver.c\n"
+"        \"${gen_dir_cmake}/${table_name}.c\"\n"
+"        \"${gen_dir_cmake}/${table_name}_Keys.c\"\n"
+"        \"${gen_dir_cmake}/${table_name}_TableValues.c\"\n"
+"        \"${gen_dir_cmake}/${table_name}_TableData.c\"\n"
+"        \"${gen_dir_cmake}/${table_name}_StdAfx.c\"\n"
+"    )\n"
+"    target_compile_definitions(c_parity_baseline PRIVATE PH_EXPECT_C_BASELINE=1)\n"
+"    if(NOT BASE_FLAGS STREQUAL \"\")\n"
+"        target_compile_options(c_parity_baseline PRIVATE \${BASE_FLAGS})\n"
+"    endif()\n"
 "endif()\n\n"
 "set(BUILT_ACCEL_CXX 0)\n"
 "set(BUILT_MIXED_ISA 0)\n"
@@ -671,6 +712,9 @@ file(WRITE "${isa_src_dir}/CMakeLists.txt"
 "endif()\n"
 "if(TARGET cpp_mixed_isa_o0)\n"
 "    string(APPEND _isa_paths_content \"set(_PH_TARGET_EXE_cpp_mixed_isa_o0 [=====[$<TARGET_FILE:cpp_mixed_isa_o0>]=====])\\n\")\n"
+"endif()\n"
+"if(TARGET c_parity_baseline)\n"
+"    string(APPEND _isa_paths_content \"set(_PH_TARGET_EXE_c_parity_baseline [=====[$<TARGET_FILE:c_parity_baseline>]=====])\\n\")\n"
 "endif()\n"
 "if(TARGET c_parity_accel)\n"
 "    string(APPEND _isa_paths_content \"set(_PH_TARGET_EXE_c_parity_accel [=====[$<TARGET_FILE:c_parity_accel>]=====])\\n\")\n"
@@ -863,6 +907,29 @@ execute_process(
 )
 if(NOT base_run_res EQUAL 0)
   message(FATAL_ERROR "cpp_parity_baseline failed per-key downsize/index check (exit ${base_run_res})")
+endif()
+
+if(NOT (TEST_TARGET_SYSTEM_NAME STREQUAL "Windows" AND TEST_TARGET_ARCH STREQUAL "x86_64"))
+  find_built_exe(c_base_exe "${isa_bld_dir}" "c_parity_baseline")
+  set(c_base_idx_bin "${TEST_OUTPUT}/c_base_indices.bin")
+  execute_process(
+    COMMAND ${emu_cmd} "${c_base_exe}" "${keys_file}" "${c_base_idx_bin}"
+    RESULT_VARIABLE c_base_res
+    OUTPUT_VARIABLE c_base_out
+    ERROR_VARIABLE c_base_err
+  )
+  if(NOT c_base_res EQUAL 0)
+    message(STATUS "stdout: ${c_base_out}")
+    message(STATUS "stderr: ${c_base_err}")
+    message(FATAL_ERROR "c_parity_baseline failed baseline C header lookup check (exit ${c_base_res})")
+  endif()
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E compare_files "${base_idx_bin}" "${c_base_idx_bin}"
+    RESULT_VARIABLE c_base_cmp_res
+  )
+  if(NOT c_base_cmp_res EQUAL 0)
+    message(FATAL_ERROR "Per-key index mismatch between portable C++ baseline and baseline C header build")
+  endif()
 endif()
 
 set(hw_supports_accel FALSE)
