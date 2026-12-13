@@ -293,13 +293,13 @@ TEST_F(PerfectHashArgvTests, RejectedCudaOrdinalsCanBeCorrectedOnSameContext) {
       "keys" / "HologramWorld-31016.keys", keysPath);
   auto rejected = RunTableCreate({
       "PerfectHashCreate", keysPath.string(), candidate.string(), "Chm02",
-      "Mulshrolate3RX", "And", "1", "--CuConcurrency=1", "--CuDevices=0,0",
+      "Mulshrolate2RX", "And", "1", "--CuConcurrency=1", "--CuDevices=0,0",
       "--Quiet", "--NoFileIo", "--DisableCsvOutputFile"});
   ASSERT_EQ(PH_E_CU_DEVICES_COUNT_MUST_MATCH_CU_CONCONCURRENCY, rejected);
 
   ASSERT_NO_FATAL_FAILURE(OpenRetryTable(keysPath));
   ULONG ordinal = 0;
-  ULONG seeds[] = {0xF0192B55, 0xD9C83970, 0x0C1E0D10, 0xD11A5847};
+  ULONG seeds[] = {0x36B166E3, 0x059700B5, 0x1C080110};
   PERFECT_HASH_TABLE_CREATE_PARAMETER params[4] = {};
   params[0].Id = TableCreateParameterCuConcurrencyId;
   params[0].AsULong = 1;
@@ -309,7 +309,7 @@ TEST_F(PerfectHashArgvTests, RejectedCudaOrdinalsCanBeCorrectedOnSameContext) {
   params[1].AsValueArray.ValueSizeInBytes = sizeof(ordinal);
   params[2].Id = TableCreateParameterSeedsId;
   params[2].AsValueArray.Values = seeds;
-  params[2].AsValueArray.NumberOfValues = 4;
+  params[2].AsValueArray.NumberOfValues = 3;
   params[2].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
   auto missingPtx = (candidate / "missing.ptx").wstring();
   params[3].Id = TableCreateParameterCuPtxPathId;
@@ -326,7 +326,7 @@ TEST_F(PerfectHashArgvTests, RejectedCudaOrdinalsCanBeCorrectedOnSameContext) {
   auto vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
   auto create = [&]() {
     return vtbl->Create(retryTable_, context_, PerfectHashChm02AlgorithmId,
-        PerfectHashHashMulshrolate3RXFunctionId, PerfectHashAndMaskFunctionId,
+        PerfectHashHashMulshrolate2RXFunctionId, PerfectHashAndMaskFunctionId,
         retryKeys_, &flags, &parameters);
   };
   ASSERT_EQ(PH_E_SYSTEM_CALL_FAILED, create());
@@ -757,6 +757,21 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       EXPECT_GT(std::stod(colVal("Rank")), 0.01);
     }
   }
+
+  // Culled hash names and legacy pre-cull numeric hash IDs must be rejected
+  // specifically with PH_E_INVALID_HASH_FUNCTION_ID.
+  EXPECT_EQ(
+      PH_E_INVALID_HASH_FUNCTION_ID,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), ordinaryOut.string(),
+           "Chm01", "Mulshrolate3RX", "And", "1", "--Silent", "--NoFileIo"}));
+  EXPECT_EQ(
+      PH_E_INVALID_HASH_FUNCTION_ID,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), ordinaryOut.string(),
+           "Chm01", "23", "And", "1", "--Silent", "--NoFileIo"}));
 }
 
 } // namespace

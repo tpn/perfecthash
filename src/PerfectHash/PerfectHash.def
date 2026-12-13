@@ -7,6 +7,7 @@ EXPORTS
     PerfectHashPrintError
     PerfectHashPrintCuError
     PerfectHashPrintMessage
+    PhOnlineJitGetHashAbiVersion
     PhOnlineJitOpen
     PhOnlineJitClose
     PhOnlineJitSetMaxConcurrency
@@ -38,6 +39,7 @@ EXPORTS
     PhOnlineJitIndex32BatchPrefetch
     PhOnlineJitIndex64BatchPrefetch
     PhOnlineJitReleaseTable
+    PhOnlineRawdogGetHashAbiVersion
     PhOnlineRawdogOpen
     PhOnlineRawdogClose
     PhOnlineRawdogCreateTable32

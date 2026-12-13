@@ -21,6 +21,8 @@ from perfecthash.online.jit import (
 _ContextPointer = ctypes.c_void_p
 _TablePointer = ctypes.c_void_p
 
+PH_ONLINE_RAWDOG_HASH_ABI_VERSION = 2
+
 PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS = 1 << 0
 PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER = 1 << 1
 PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
@@ -29,11 +31,9 @@ PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
 
 _RAWDOG_JIT_HASH_FUNCTIONS: dict[GoodHashFunction, int] = {
     GoodHashFunction.MultiplyShiftR: 0,
-    GoodHashFunction.MultiplyShiftRX: 4,
-    GoodHashFunction.Mulshrolate1RX: 5,
-    GoodHashFunction.Mulshrolate2RX: 6,
-    GoodHashFunction.Mulshrolate3RX: 7,
-    GoodHashFunction.Mulshrolate4RX: 8,
+    GoodHashFunction.MultiplyShiftRX: 1,
+    GoodHashFunction.Mulshrolate2RX: 2,
+    GoodHashFunction.Mulshrolate4RX: 3,
 }
 
 
@@ -68,6 +68,21 @@ def _load_library(library_path: Path | None = None) -> ctypes.CDLL:
     resolved = candidate.resolve()
     _register_windows_dll_directories(resolved.parent)
     library = ctypes.CDLL(str(resolved))
+    version_fn = getattr(library, "PhOnlineRawdogGetHashAbiVersion", None)
+    if version_fn is None:
+        raise OnlineLibraryNotFoundError(
+            "Loaded PerfectHash shared library predates RawDog hash ABI v2 "
+            "(missing PhOnlineRawdogGetHashAbiVersion); rebuild the native library."
+        )
+    version_fn.argtypes = []
+    version_fn.restype = ctypes.c_uint32
+    abi_version = int(version_fn())
+    if abi_version != PH_ONLINE_RAWDOG_HASH_ABI_VERSION:
+        raise OnlineLibraryNotFoundError(
+            "Loaded PerfectHash shared library reports RawDog hash ABI "
+            f"v{abi_version}, expected v{PH_ONLINE_RAWDOG_HASH_ABI_VERSION}; "
+            "rebuild the native library."
+        )
     library.PhOnlineRawdogOpen.argtypes = [ctypes.POINTER(_ContextPointer)]
     library.PhOnlineRawdogOpen.restype = ctypes.c_int32
 

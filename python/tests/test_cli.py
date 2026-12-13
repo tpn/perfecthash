@@ -31,15 +31,19 @@ def test_module_version_output() -> None:
 
 
 def test_create_help_includes_curated_hash_functions() -> None:
-    result = runner.invoke(app, ["create", "--help"])
+    result = runner.invoke(
+        app,
+        ["create", "--help"],
+        env={"COLUMNS": "160", "NO_COLOR": "1"},
+    )
 
     assert result.exit_code == 0
     assert "MultiplyShiftR" in result.stdout
     assert "MultiplyShiftRX" in result.stdout
-    assert "Mulshrolate1RX" in result.stdout
     assert "Mulshrolate2RX" in result.stdout
-    assert "Mulshrolate3RX" in result.stdout
     assert "Mulshrolate4RX" in result.stdout
+    assert "Mulshrolate1RX" not in result.stdout
+    assert "Mulshrolate3RX" not in result.stdout
 
 
 def test_create_emit_c_argv_preserves_hash_function_name() -> None:
@@ -259,7 +263,7 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
             "keys/example.keys",
             "out",
             "--hash-function",
-            "Mulshrolate3RX",
+            "Mulshrolate2RX",
             "--fast-range",
             "--emit-c-argv",
         ],

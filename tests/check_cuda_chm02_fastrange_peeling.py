@@ -271,7 +271,7 @@ def fastrange32(word: int, span: int) -> int:
     return ((word & 0xFFFFFFFF) * (span & 0xFFFFFFFF)) >> 32
 
 
-def verify_fastrange_pht1_mulshrolate3rx(
+def verify_fastrange_pht1_mulshrolate4rx(
     pht1_path: Path,
     keys: list[int],
     row: dict[str, str],
@@ -292,13 +292,14 @@ def verify_fastrange_pht1_mulshrolate3rx(
     seed2 = int(row["Seed2"], 0)
     seed3 = int(row["Seed3"], 0)
     seed4 = int(row["Seed4"], 0)
-    s3_b2 = (seed3 >> 8) & 0xFF
-    s3_b3 = (seed3 >> 16) & 0xFF
+    seed5 = int(row["Seed5"], 0)
+    s3_b2 = (seed3 >> 8) & 0x1F
+    s3_b3 = (seed3 >> 16) & 0x1F
     index_mask = 0xFFFF if assigned16 else 0xFFFFFFFF
 
     for expected_idx, key in enumerate(keys):
         u1 = (rotr32((key * seed1) & 0xFFFFFFFF, s3_b2) * seed4) & 0xFFFFFFFF
-        u2 = rotr32((key * seed2) & 0xFFFFFFFF, s3_b3)
+        u2 = (rotr32((key * seed2) & 0xFFFFFFFF, s3_b3) * seed5) & 0xFFFFFFFF
         v1 = fastrange32(u1, half)
         v2 = half + fastrange32(u2, half)
         got = (table[v1] + table[v2]) & index_mask
@@ -452,7 +453,7 @@ def main() -> int:
             exe,
             path_12k_z,
             root / "out-bip16",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             ["--UseBipartiteGraph"],
         )
         if row_bip16["UsedAssigned16"] != "Y":
@@ -476,7 +477,7 @@ def main() -> int:
             exe,
             path_33k_z,
             root / "out-fr33k-nofileio",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             ["--UseFastRange", "--NoFileIo"],
         )
         if row_fr_hyb_mem["UsedAssigned16"] != "Y":
@@ -489,13 +490,13 @@ def main() -> int:
             exe,
             path_33k_z,
             root / "out-fr33k-fileio",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             ["--UseFastRange", "--UsePreviousTableSize"],
         )
         pht1_files = list((root / "out-fr33k-fileio").rglob("*.pht1"))
         if len(pht1_files) != 1:
             raise AssertionError(f"Expected 1 .pht1 file, found {pht1_files}")
-        verify_fastrange_pht1_mulshrolate3rx(
+        verify_fastrange_pht1_mulshrolate4rx(
             pht1_files[0], keys_33k_z, row_fr_hyb_disk, assigned16=True
         )
         verify_loaded_pht1_via_table_index(exe, pht1_files[0], keys_33k_z)
@@ -507,7 +508,7 @@ def main() -> int:
             exe,
             path_33k_z,
             root / "out-fr33k-prevsize",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             ["--UseFastRange", "--UsePreviousTableSize", "--NoFileIo"],
         )
         if row_fr_prev["NumberOfVertices"] != row_fr_hyb_disk["NumberOfVertices"]:
@@ -520,7 +521,7 @@ def main() -> int:
             exe,
             path_33k_z,
             root / "out-fr33k-switch-bipartite",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             ["--UseBipartiteGraph", "--UsePreviousTableSize", "--NoFileIo"],
         )
 
@@ -550,7 +551,7 @@ def main() -> int:
         for width in (16, 32):
             flags = [
                 "--FixedAttempts=2",
-                "--Seeds=0xF0192B55,0xD9C83970,0x0C1E0D10,0xD11A5847",
+                "--Seeds=0x36B166E3,0x059700B5,0x1C080110",
                 "--NoFileIo",
             ]
             if width == 32:
@@ -559,7 +560,7 @@ def main() -> int:
                 exe,
                 hologram_copy,
                 root / f"out-single-block-fallback-{width}",
-                "Mulshrolate3RX",
+                "Mulshrolate2RX",
                 flags,
                 extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
             )
@@ -583,11 +584,11 @@ def main() -> int:
             exe,
             hologram_copy,
             root / "out-coverage-budget",
-            "Mulshrolate3RX",
+            "Mulshrolate2RX",
             [
                 "--AttemptsBeforeTableResize=1",
                 "--MaxNumberOfTableResizes=1",
-                "--Seeds=0xF0192B55,0xD9C83970,0x0C1E0D10,0xD11A5847",
+                "--Seeds=0x36B166E3,0x059700B5,0x1C080110",
                 "--NoFileIo",
             ],
         )
@@ -600,10 +601,10 @@ def main() -> int:
             exe,
             hologram_copy,
             root / "out-coverage-fixed",
-            "Mulshrolate3RX",
+            "Mulshrolate2RX",
             [
                 "--FixedAttempts=1",
-                "--Seeds=0xF0192B55,0xD9C83970,0x0C1E0D10,0xD11A5847",
+                "--Seeds=0x36B166E3,0x059700B5,0x1C080110",
                 "--NoFileIo",
             ],
         )
@@ -643,7 +644,7 @@ def main() -> int:
             exe,
             path_140k_z,
             root / "out-tail-launch-32",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             ["--UseFastRange", "--NoFileIo"],
             extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
         )
@@ -656,7 +657,7 @@ def main() -> int:
             exe,
             path_140k_z,
             root / "out-host-wave-32",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             ["--UseFastRange", "--NoFileIo"],
             extra_env={
                 "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1",
@@ -749,7 +750,7 @@ def main() -> int:
             exe,
             path_12k_z,
             root / "out-bestgraph-fastrange",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             [
                 "--UseFastRange",
                 "--FindBestGraph",
@@ -769,7 +770,7 @@ def main() -> int:
             raise AssertionError(
                 f"Expected 1 .pht1 for FindBestGraph FastRange, found {pht1_best}"
             )
-        verify_fastrange_pht1_mulshrolate3rx(
+        verify_fastrange_pht1_mulshrolate4rx(
             pht1_best[0], keys_12k_z, row_best_fr, assigned16=True
         )
 
@@ -778,7 +779,7 @@ def main() -> int:
             exe,
             path_12k_z,
             root / "out-keyssubset-fastrange",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             [
                 "--UseFastRange",
                 "--FindBestGraph",
@@ -803,7 +804,7 @@ def main() -> int:
             root / "out-timeout-chm02",
             "MultiplyShiftR",
             [
-                "--Seeds=1,1,0x1010,1",
+                "--Seeds=1,1,0x1010",
                 "--MaxNumberOfTableResizes=0",
                 "--MaxSolveTimeInSeconds=1",
                 "--NoFileIo",
@@ -818,7 +819,7 @@ def main() -> int:
             exe,
             path_12k_z,
             root / "out-prod-bestgraph-fastrange",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             [
                 "--UseFastRange",
                 "--FindBestGraph",
@@ -834,7 +835,7 @@ def main() -> int:
             raise AssertionError(
                 f"Expected 1 .pht1 for non-debug FindBestGraph, found {pht1_prod_best}"
             )
-        verify_fastrange_pht1_mulshrolate3rx(
+        verify_fastrange_pht1_mulshrolate4rx(
             pht1_prod_best[0], keys_12k_z, row_prod_best, assigned16=True
         )
 
@@ -842,7 +843,7 @@ def main() -> int:
             exe,
             path_140k_z,
             root / "out-prod-tail-launch-32",
-            "Mulshrolate3RX",
+            "Mulshrolate4RX",
             ["--UseFastRange"],
             extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
             require_debug_tokens=False,
@@ -852,7 +853,7 @@ def main() -> int:
             raise AssertionError(
                 f"Expected 1 .pht1 for non-debug tail-launch, found {pht1_prod_tail}"
             )
-        verify_fastrange_pht1_mulshrolate3rx(
+        verify_fastrange_pht1_mulshrolate4rx(
             pht1_prod_tail[0], keys_140k_z, row_prod_tail32, assigned16=False
         )
         verify_loaded_pht1_via_table_index(exe, pht1_prod_tail[0], keys_140k_z)

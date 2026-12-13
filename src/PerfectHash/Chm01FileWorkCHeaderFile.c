@@ -12,7 +12,7 @@ Abstract:
     the C header file as part of the CHM v1 algorithm implementation for the
     perfect hash library.
 
-    Example C header file (e.g. KernelBase_2415_8196_Chm01_Crc32Rotate_And.h),
+    Example C header file (e.g. KernelBase_2415_8192_Chm01_MultiplyShiftR_And.h),
     where T## -> table name, U## -> uppercase table name:
 
     Prepare step:
@@ -44,7 +44,7 @@ Abstract:
 
         - Contents of specific Index() implementation for the given algo,
           hash and mask (as specified by Table->IndexImplString). E.g. the
-          contents of ../CompiledPerfectHashTableChm01IndexCrc32RotateAnd.c.
+          contents of ../CompiledPerfectHashTableChm01IndexMultiplyShiftRAnd.c.
 
         - Contents of ../CompiledPerfectHashTableRoutines.c
 

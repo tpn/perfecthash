@@ -54,25 +54,19 @@ bool succeeded(std::int32_t hr) { return hr >= 0; }
 
 bool is_supported_hash_name(std::string const& name)
 {
-  return (name == "multiplyshiftr" || name == "multiplyshiftlr" ||
-          name == "multiplyshiftrmultiply" || name == "multiplyshiftr2" ||
+  return (name == "multiplyshiftr" ||
           name == "multiplyshiftrx" ||
-          name == "mulshrolate1rx" || name == "mulshrolate2rx" ||
-          name == "mulshrolate3rx" || name == "mulshrolate4rx");
+          name == "mulshrolate2rx" ||
+          name == "mulshrolate4rx");
 }
 
 PH_ONLINE_JIT_HASH_FUNCTION parse_hash_function(std::string const& name)
 {
   if (name == "multiplyshiftr") { return PhOnlineJitHashMultiplyShiftR; }
-  if (name == "multiplyshiftlr") { return PhOnlineJitHashMultiplyShiftLR; }
-  if (name == "multiplyshiftrmultiply") { return PhOnlineJitHashMultiplyShiftRMultiply; }
-  if (name == "multiplyshiftr2") { return PhOnlineJitHashMultiplyShiftR2; }
   if (name == "multiplyshiftrx") { return PhOnlineJitHashMultiplyShiftRX; }
-  if (name == "mulshrolate1rx") { return PhOnlineJitHashMulshrolate1RX; }
   if (name == "mulshrolate2rx") { return PhOnlineJitHashMulshrolate2RX; }
-  if (name == "mulshrolate3rx") { return PhOnlineJitHashMulshrolate3RX; }
   if (name == "mulshrolate4rx") { return PhOnlineJitHashMulshrolate4RX; }
-  return PhOnlineJitHashMulshrolate3RX;
+  return PhOnlineJitHashMulshrolate4RX;
 }
 
 enum class compile_mode { ptx, lto, aot };
@@ -217,7 +211,7 @@ char const* l2_persist_mode_to_string(l2_persist_mode mode)
 }
 
 struct options {
-  std::string hash_name = "mulshrolate3rx";
+  std::string hash_name = "mulshrolate4rx";
   std::string compile_mode_name = "ptx";
   std::string lookup_mode_name = "direct";
   std::string table_load_mode_name;
@@ -371,8 +365,8 @@ void print_usage(char const* argv0)
        "       [--dump-fragment] [--source-out <path>] [--embed-table-data]\n"
        "       [--csv] [--csv-header]\n"
        "       [--no-verify]\n";
-  std::cout << "Hash names: multiplyshiftr, multiplyshiftrx, mulshrolate1rx,\n";
-  std::cout << "            mulshrolate2rx, mulshrolate3rx, mulshrolate4rx\n";
+  std::cout << "Hash names: multiplyshiftr, multiplyshiftrx,\n";
+  std::cout << "            mulshrolate2rx, mulshrolate4rx\n";
 }
 
 double elapsed_ms(steady_clock::time_point start, steady_clock::time_point end)
@@ -727,7 +721,6 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
   auto const seed3_byte1 = (info.Seed3 & 0xffu);
   auto const seed3_byte2 = ((info.Seed3 >> 8u) & 0xffu);
   auto const seed3_byte3 = ((info.Seed3 >> 16u) & 0xffu);
-  auto const seed3_byte4 = ((info.Seed3 >> 24u) & 0xffu);
 
   if (fastrange) {
     auto const d32 = static_cast<std::uint32_t>(downsized);
@@ -746,16 +739,8 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
         u1 = d32 * s1;
         u2 = d32 * s2;
         break;
-      case PhOnlineJitHashMulshrolate1RX:
-        u1 = rotr32_host(d32 * s1, seed3_byte2);
-        u2 = d32 * s2;
-        break;
       case PhOnlineJitHashMulshrolate2RX:
         u1 = rotr32_host(d32 * s1, seed3_byte2);
-        u2 = rotr32_host(d32 * s2, seed3_byte3);
-        break;
-      case PhOnlineJitHashMulshrolate3RX:
-        u1 = rotr32_host(d32 * s1, seed3_byte2) * s4;
         u2 = rotr32_host(d32 * s2, seed3_byte3);
         break;
       case PhOnlineJitHashMulshrolate4RX:
@@ -783,46 +768,13 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
       return {static_cast<std::uint32_t>(vertex1 & info.HashMask),
               second_offset + static_cast<std::uint32_t>(vertex2 & info.HashMask)};
     }
-    case PhOnlineJitHashMultiplyShiftLR: {
-      auto const vertex1 = (downsized32 * seed1_32) << seed3_byte1;
-      auto const vertex2 = (downsized32 * seed2_32) >> seed3_byte2;
-      return {static_cast<std::uint32_t>(vertex1 & info.HashMask),
-              second_offset + static_cast<std::uint32_t>(vertex2 & info.HashMask)};
-    }
-    case PhOnlineJitHashMultiplyShiftRMultiply: {
-      auto const vertex1 = ((downsized32 * seed1_32) >> seed3_byte1) * seed2_32;
-      auto const vertex2 = ((downsized32 * seed4_32) >> seed3_byte2) * seed5_32;
-      return {static_cast<std::uint32_t>(vertex1 & info.HashMask),
-              second_offset + static_cast<std::uint32_t>(vertex2 & info.HashMask)};
-    }
-    case PhOnlineJitHashMultiplyShiftR2: {
-      auto const vertex1 = (((downsized32 * seed1_32) >> seed3_byte1) * seed2_32) >> seed3_byte2;
-      auto const vertex2 = (((downsized32 * seed4_32) >> seed3_byte3) * seed5_32) >> seed3_byte4;
-      return {static_cast<std::uint32_t>(vertex1 & info.HashMask),
-              second_offset + static_cast<std::uint32_t>(vertex2 & info.HashMask)};
-    }
     case PhOnlineJitHashMultiplyShiftRX: {
       auto const vertex1 = (downsized32 * seed1_32) >> seed3_byte1;
       auto const vertex2 = (downsized32 * seed2_32) >> seed3_byte1;
       return {vertex1, second_offset + vertex2};
     }
-    case PhOnlineJitHashMulshrolate1RX: {
-      auto vertex1 = rotr32_host(downsized32 * seed1_32, seed3_byte2);
-      vertex1 >>= seed3_byte1;
-      auto vertex2 = downsized32 * seed2_32;
-      vertex2 >>= seed3_byte1;
-      return {vertex1, second_offset + vertex2};
-    }
     case PhOnlineJitHashMulshrolate2RX: {
       auto vertex1 = rotr32_host(downsized32 * seed1_32, seed3_byte2);
-      vertex1 >>= seed3_byte1;
-      auto vertex2 = rotr32_host(downsized32 * seed2_32, seed3_byte3);
-      vertex2 >>= seed3_byte1;
-      return {vertex1, second_offset + vertex2};
-    }
-    case PhOnlineJitHashMulshrolate3RX: {
-      auto vertex1 = rotr32_host(downsized32 * seed1_32, seed3_byte2);
-      vertex1 = vertex1 * seed4_32;
       vertex1 >>= seed3_byte1;
       auto vertex2 = rotr32_host(downsized32 * seed2_32, seed3_byte3);
       vertex2 >>= seed3_byte1;

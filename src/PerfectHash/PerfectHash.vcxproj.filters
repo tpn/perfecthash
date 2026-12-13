@@ -567,19 +567,16 @@
     <ClInclude Include="CompiledPerfectHash_VCProps_RawCString.h">
       <Filter>Private Header Files %28Auto-Generated%29</Filter>
     </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexJenkinsAnd_CSource_RawCString.h">
+    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyShiftRAnd_CSource_RawCString.h">
       <Filter>Private Header Files %28Auto-Generated%29</Filter>
     </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexJenkinsModAnd_CSource_RawCString.h">
+    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyShiftRXAnd_CSource_RawCString.h">
       <Filter>Private Header Files %28Auto-Generated%29</Filter>
     </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexRotateXorAnd_CSource_RawCString.h">
+    <ClInclude Include="CompiledPerfectHashTableChm01IndexMulshrolate2RXAnd_CSource_RawCString.h">
       <Filter>Private Header Files %28Auto-Generated%29</Filter>
     </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexAddSubXorAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexXorAnd_CSource_RawCString.h">
+    <ClInclude Include="CompiledPerfectHashTableChm01IndexMulshrolate4RXAnd_CSource_RawCString.h">
       <Filter>Private Header Files %28Auto-Generated%29</Filter>
     </ClInclude>
     <ClInclude Include="CompiledPerfectHashTableSupport_CHeader_RawCString.h">
@@ -600,110 +597,8 @@
     <ClInclude Include="CompiledPerfectHashMacroGlue_CHeader_RawCString.h">
       <Filter>Private Header Files %28Auto-Generated%29</Filter>
     </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexFnvAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexCrc32And_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexCrc32Rotate15And_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexCrc32RotateXAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexCrc32RotateXYAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexCrc32RotateWXYZAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexDjbAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexDjbXorAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexJenkinsModulus_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
     <ClInclude Include="GraphImpl.h">
       <Filter>Private Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexDummyAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexScratchAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexCrc32RotateXorAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexCrc32NotAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexRotateMultiplyXorRotateAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexShiftMultiplyXorShiftAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexShiftMultiplyXorShift2And_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexRotateMultiplyXorRotate2And_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyRotateRAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyRotateLRAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyShiftRAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyShiftRXAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyShiftLRAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyXorAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyRotateRMultiplyAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyRotateR2And_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyShiftRMultiplyAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiplyShiftR2And_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexRotateRMultiplyAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexRotateRMultiplyRotateRAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMulshrolate1RXAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMulshrolate2RXAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMulshrolate3RXAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMulshrolate4RXAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
     </ClInclude>
     <ClInclude Include="ExtractArg.h">
       <Filter>Private Header Files</Filter>
@@ -767,12 +662,6 @@
     </ClInclude>
     <ClInclude Include="Chm02Private.h">
       <Filter>Private Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiply643ShiftRAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
-    </ClInclude>
-    <ClInclude Include="CompiledPerfectHashTableChm01IndexMultiply644ShiftRAnd_CSource_RawCString.h">
-      <Filter>Private Header Files %28Auto-Generated%29</Filter>
     </ClInclude>
     <ClInclude Include="TableCreateBestCsv.h">
       <Filter>Private Header Files</Filter>

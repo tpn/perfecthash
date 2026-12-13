@@ -1,6 +1,6 @@
 LIBRARY PerfectHashLLVM
 EXPORTS
-    PerfectHashTableCompileJitV1
-    PerfectHashTableJitRundownV1
-    PerfectHashTableCompileHashJitV1
-    PerfectHashTableHashJitRundownV1
+    PerfectHashTableCompileJitV2
+    PerfectHashTableJitRundownV2
+    PerfectHashTableCompileHashJitV2
+    PerfectHashTableHashJitRundownV2

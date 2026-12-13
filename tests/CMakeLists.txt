@@ -220,8 +220,8 @@ if(TARGET PerfectHashLLVM)
                 $<TARGET_FILE:${client}> ${variant})
     endforeach()
     target_compile_definitions(perfecthash_stale_llvm_plugin PRIVATE
-        PerfectHashTableCompileJit=PerfectHashTableCompileJitV1
-        PerfectHashTableJitRundown=PerfectHashTableJitRundownV1)
+        PerfectHashTableCompileJit=PerfectHashTableCompileJitV2
+        PerfectHashTableJitRundown=PerfectHashTableJitRundownV2)
     target_compile_definitions(perfecthash_unversioned_llvm_plugin PRIVATE PH_TEST_UNVERSIONED_LLVM)
     if(WIN32)
         # Windows also says why a plugin could not be loaded. Run the same
@@ -492,41 +492,12 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     )
 
     add_test(
-        NAME perfecthash.cli.codegen.mulshrolate1rx
-        COMMAND ${CMAKE_COMMAND}
-            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
-            -DTEST_KEYS=${TEST_KEYS_FILE}
-            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-mulshrolate1rx
-            -DTEST_ARGS=Chm01|Mulshrolate1RX|And|1
-            -DTEST_EXPECT_RESIZE=ON
-            -DTEST_FLAGS=--Quiet|--AttemptsBeforeTableResize=1000
-            -DTEST_PYTHON=${Python3_EXECUTABLE}
-            -DTEST_CARGO=${CARGO_EXECUTABLE}
-            -DTEST_BUILD_CONFIG=$<CONFIG>
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
-    )
-
-    add_test(
         NAME perfecthash.cli.codegen.mulshrolate2rx
         COMMAND ${CMAKE_COMMAND}
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
             -DTEST_KEYS=${TEST_KEYS_FILE}
             -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-mulshrolate2rx
             -DTEST_ARGS=Chm01|Mulshrolate2RX|And|1
-            -DTEST_FLAGS=--Quiet
-            -DTEST_PYTHON=${Python3_EXECUTABLE}
-            -DTEST_CARGO=${CARGO_EXECUTABLE}
-            -DTEST_BUILD_CONFIG=$<CONFIG>
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
-    )
-
-    add_test(
-        NAME perfecthash.cli.codegen.mulshrolate3rx
-        COMMAND ${CMAKE_COMMAND}
-            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
-            -DTEST_KEYS=${TEST_KEYS_FILE}
-            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-mulshrolate3rx
-            -DTEST_ARGS=Chm01|Mulshrolate3RX|And|1
             -DTEST_FLAGS=--Quiet
             -DTEST_PYTHON=${Python3_EXECUTABLE}
             -DTEST_CARGO=${CARGO_EXECUTABLE}

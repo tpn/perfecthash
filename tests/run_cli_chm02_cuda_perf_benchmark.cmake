@@ -19,12 +19,12 @@ include("${CMAKE_CURRENT_LIST_DIR}/copy_cli_test_keys.cmake")
 
 set(test_args
   Chm02
-  Mulshrolate3RX
+  Mulshrolate2RX
   And
   1
   --CuConcurrency=1
   --FixedAttempts=2
-  --Seeds=0xF0192B55,0xD9C83970,0x0C1E0D10,0xD11A5847
+  --Seeds=0x36B166E3,0x059700B5,0x1C080110
   --NoFileIo
   --SkipTestAfterCreate
 )

@@ -121,7 +121,7 @@ An NVRTC example with custom tiling follows.
 ./build/examples/cpp-console-online-cuda-nvrtc/cpp-console-online-cuda-nvrtc \
   --synthetic-keys 14000 \
   --probe-count 16777216 \
-  --hash mulshrolate3rx \
+  --hash mulshrolate4rx \
   --lookup-mode smem \
   --table-load-mode readonly \
   --items-per-thread 8 \
@@ -133,7 +133,7 @@ An NVRTC example with custom tiling follows.
 - `--keys-file <path>` / `--synthetic-keys <N>`
 - `--probe-keys-file <path>` / `--probe-count <N>`
 - `--max-keys <N>` / `--max-probe-keys <N>`
-- `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate1rx`..`mulshrolate4rx`)
+- `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`)
 - `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, ~2.55–2.62 bits/key sharded 8-bit `PilotMphf` supporting full-width 64-bit keys)
 - `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and 32 attempts before resize, incompatible with `--compact-pilot`)
 - `--fastrange` (`PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)

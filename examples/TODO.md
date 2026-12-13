@@ -72,7 +72,10 @@
 - [x] Add `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`), `--fastrange`, `--bipartite`, `--synthetic-keys`, `--probe-count`, `--build-threads`, and `--initial-resizes` options to `examples/cpp-console-online-cuda-nvrtc`.
 - [x] Add persistent-wave CTA dynamic `__shared__` lookup mode (`--lookup-mode smem`) and two-phase CTA-partitioned shared-memory streaming modes (`twophase-smem`, `twophase-smem-coalesced`).
 - [x] Add guarded L2 access-policy-window persistence (`--l2-persist <off|auto|on>`, `--l2-flush-mb`) and `.cs` cache-streaming PTX loads/stores (`--stream-io`).
-- [x] Validate across Linux x86_64 (GeForce RTX 5080, SM 12.0), Windows 11 x64 (GeForce RTX 5090, SM 12.0), Linux ARM64 (GB10, SM 12.1), and WSL2 ARM64 (SM 12.0 and SM 10.3).
+- [x] Validate across Linux x86_64 (GeForce RTX 5080, SM 12.0), Windows 11 x64 (GeForce RTX 5090, SM 12.0), Linux ARM64 (GB10, SM 12.1), and WSL2 ARM64 (SM 10.3 and SM 12.0).
+
+## Curated Hash Roster Consolidation (`examples/*`, 2026-12-12)
+- [x] Align `cpp-console-online-jit`, `cpp-console-online-rawdog-jit`, `cpp-console-online-cuda-nvrtc`, and `sqlite-online-jit` CLI parsers, virtual-table hash mapping, matrix benchmarks, and READMEs with the symmetric 4-hash curated set (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`).
 
 ## CUDA online solving and precompiled lookup (2026-12-12)
 - [x] Add independent `--cuda-solve` and `--compile-mode aot` controls to `cpp-console-online-cuda-nvrtc`.
@@ -89,3 +92,4 @@
 - [x] Document the CUDA module loading mode for setup measurements.
 - [x] Verify that a CUDA-enabled verification build retains priority over a CPU-only library with the same name.
 - [x] Exercise alternate SDK roots and keep the staging manifest usable after a standalone build switches to an installed package.
+- [x] Align precompiled CUDA lookup and the benchmark with hash ABI v2.

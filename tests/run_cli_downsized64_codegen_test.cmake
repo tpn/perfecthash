@@ -79,7 +79,7 @@ endif()
 
 execute_process(
   COMMAND ${emu_cmd} "${test_exe_cli}" "${keys_file_cli}" "${codegen_dir_cli}"
-          Chm01 Mulshrolate3RX And 1 --Quiet --KeySizeInBytes=8
+          Chm01 Mulshrolate2RX And 1 --Quiet --KeySizeInBytes=8
   RESULT_VARIABLE create_res
   OUTPUT_VARIABLE create_out
   ERROR_VARIABLE create_err

@@ -1475,7 +1475,7 @@ int main() {
 
     PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
     if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
-                                   PhOnlineJitHashMulshrolate3RX,
+                                   PhOnlineJitHashMulshrolate4RX,
                                    keys64_runs.data(),
                                    keys64_runs.size(),
                                    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
@@ -1856,14 +1856,8 @@ int main() {
     nonzero[0] = 1;
     constexpr auto pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
     constexpr auto sorted = PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS;
-    for (auto hash : {PhOnlineJitHashMultiplyShiftLR,
-                      PhOnlineJitHashMultiplyShiftRMultiply,
-                      PhOnlineJitHashMultiplyShiftR2}) {
-      verify(nonzero, hash, sorted, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
-    }
     for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
-                      PhOnlineJitHashMulshrolate1RX, PhOnlineJitHashMulshrolate2RX,
-                      PhOnlineJitHashMulshrolate3RX, PhOnlineJitHashMulshrolate4RX}) {
+                      PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX}) {
       for (auto solve : {0u, PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE}) {
         verify(nonzero, hash, sorted | solve, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
         verify(runs, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,

@@ -93,8 +93,7 @@ This runs:
 
 - backends: `rawdog-jit`, `llvm-jit`
 - hash functions:
-  `multiplyshiftr`, `multiplyshiftrx`, `mulshrolate1rx`,
-  `mulshrolate2rx`, `mulshrolate3rx`, `mulshrolate4rx`
+  `multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`
 - vector widths: `1`, `2`, `4`, `8`, `16`
 
 Matrix mode strictly requests each width when compiling the JIT. SQLite builds

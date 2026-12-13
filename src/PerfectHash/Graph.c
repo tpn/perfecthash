@@ -50,9 +50,7 @@ GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
 
 PH_DECLARE_AVX_HASH_KEYS(MultiplyShiftR)
 PH_DECLARE_AVX_HASH_KEYS(MultiplyShiftRX)
-PH_DECLARE_AVX_HASH_KEYS(Mulshrolate1RX)
 PH_DECLARE_AVX_HASH_KEYS(Mulshrolate2RX)
-PH_DECLARE_AVX_HASH_KEYS(Mulshrolate3RX)
 PH_DECLARE_AVX_HASH_KEYS(Mulshrolate4RX)
 
 #undef PH_DECLARE_AVX_HASH_KEYS
@@ -169,9 +167,7 @@ GraphSelectSimdHashKeysRoutine(
         switch ((ULONG)HashFunctionId) {
             PH_DISPATCH_X64_HASH_KEYS(MultiplyShiftR)
             PH_DISPATCH_X64_HASH_KEYS(MultiplyShiftRX)
-            PH_DISPATCH_X64_HASH_KEYS(Mulshrolate1RX)
             PH_DISPATCH_X64_HASH_KEYS(Mulshrolate2RX)
-            PH_DISPATCH_X64_HASH_KEYS(Mulshrolate3RX)
             PH_DISPATCH_X64_HASH_KEYS(Mulshrolate4RX)
             default:
                 break;
@@ -6019,7 +6015,7 @@ Return Value:
             Graph->Seeds[4] |= 1u;
         }
 
-        if (Params->Flags.HasSeedMaskCounts == FALSE) {
+        if (Params == NULL || Params->Flags.HasSeedMaskCounts == FALSE) {
             if (Table->HashFunctionId ==
                 PerfectHashHashMultiplyShiftRFunctionId) {
                 if (Table->State.UsingFastRange == FALSE &&
@@ -6034,16 +6030,14 @@ Return Value:
                 if ((Graph->Seed3Bytes.Byte2 & 31u) == 0u) {
                     Graph->Seed3Bytes.Byte2 |= 13u;
                 }
-                if (Table->HashFunctionId !=
-                        PerfectHashHashMulshrolate1RXFunctionId &&
-                    (Graph->Seed3Bytes.Byte3 & 31u) == 0u) {
+                if ((Graph->Seed3Bytes.Byte3 & 31u) == 0u) {
                     Graph->Seed3Bytes.Byte3 |= 17u;
                 }
             }
         }
     }
 
-    if (Params->Flags.HasSeedMaskCounts != FALSE) {
+    if (Params != NULL && Params->Flags.HasSeedMaskCounts != FALSE) {
 
         Result = GraphApplyWeightedSeedMasks(Graph,
                                              Context->Seed3Byte1MaskCounts);

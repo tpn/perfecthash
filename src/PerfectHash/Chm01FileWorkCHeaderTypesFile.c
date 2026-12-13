@@ -12,7 +12,7 @@ Abstract:
     compiled perfect hash types.h C header file as part of the CHM v1 algorithm
     implementation for the perfect hash library.
 
-    The types file (e.g. KernelBase_2486_Chm01_Crc32Rotate_And_Types.h) is
+    The types file (e.g. KernelBase_2486_Chm01_MultiplyShiftR_And_Types.h) is
     responsible for defining the standard C->Nt-style typedefs (i.e. ULONG etc)
     as well as the CPHKEY and CPHVALUE types.
 

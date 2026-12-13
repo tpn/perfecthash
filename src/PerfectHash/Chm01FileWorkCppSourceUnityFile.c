@@ -48,7 +48,7 @@ Abstract:
 
         - Contents of specific Index() implementation for the given algo,
           hash and mask (as specified by Table->IndexImplString). E.g. the
-          contents of ../CompiledPerfectHashTableChm01IndexCrc32RotateAnd.c.
+          contents of ../CompiledPerfectHashTableChm01IndexMultiplyShiftRAnd.c.
 
         - Contents of ../CompiledPerfectHashTableRoutines.c
 

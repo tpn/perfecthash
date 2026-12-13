@@ -110,9 +110,7 @@ bool IsSupportedHashName(const std::string &name) {
   return (
       name == "multiplyshiftr" ||
       name == "multiplyshiftrx" ||
-      name == "mulshrolate1rx" ||
       name == "mulshrolate2rx" ||
-      name == "mulshrolate3rx" ||
       name == "mulshrolate4rx"
   );
 }
@@ -552,9 +550,7 @@ std::vector<BenchmarkCase> BuildMatrixCases() {
   static const char *kHashes[] = {
       "multiplyshiftr",
       "multiplyshiftrx",
-      "mulshrolate1rx",
       "mulshrolate2rx",
-      "mulshrolate3rx",
       "mulshrolate4rx",
   };
 

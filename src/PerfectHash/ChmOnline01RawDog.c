@@ -53,16 +53,6 @@ Abstract:
 #include "PerfectHashJitRawDogMultiplyShiftRX16Index32x8_x64.h"
 #include "PerfectHashJitRawDogMultiplyShiftRXIndex32x16_x64.h"
 #include "PerfectHashJitRawDogMultiplyShiftRX16Index32x16_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RXIndex32x4_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16Index32x4_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RXIndex32x4Avx2_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16Index32x4Avx2_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RXIndex32x8_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16Index32x8_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RXIndex32x16_x64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16Index32x16_x64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX_x64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX16_x64.h"
 #include "PerfectHashJitRawDogMulshrolate2RXIndex32x4_x64.h"
@@ -74,10 +64,6 @@ Abstract:
 #include "PerfectHashJitRawDogMulshrolate2RX16Index32x8_x64.h"
 #include "PerfectHashJitRawDogMulshrolate2RXIndex32x16_x64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX16Index32x16_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXIndex32x8_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Index32x8_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXIndex32x16_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Index32x16_x64.h"
 #endif
 #include "PerfectHashJitRawDogMulshrolate2RXAvx2_v1_x64.h"
 #include "PerfectHashJitRawDogMulshrolate2RXAvx2_v2_x64.h"
@@ -89,18 +75,6 @@ Abstract:
 #include "PerfectHashJitRawDogMulshrolate2RX16Avx2_v3_x64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX16Avx512_v1_x64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX16Avx512_v2_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64.h"
 #include "PerfectHashJitRawDogMulshrolate4RX_x64.h"
 #include "PerfectHashJitRawDogMulshrolate4RX16_x64.h"
 #include "PerfectHashJitRawDogMulshrolate4RXIndex32x4_x64.h"
@@ -126,30 +100,14 @@ Abstract:
 #include "PerfectHashJitRawDogMultiplyShiftRXIndex32x16_arm64.h"
 #include "PerfectHashJitRawDogMultiplyShiftRX16Index32x8_arm64.h"
 #include "PerfectHashJitRawDogMultiplyShiftRX16Index32x16_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate1RXIndex32x4_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16Index32x4_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate1RXIndex32x8_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16Index32x8_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate1RXIndex32x16_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate1RX16Index32x16_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX16_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate2RXIndex32x4_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX16Index32x4_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXIndex32x4_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Index32x4_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate2RXIndex32x8_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX16Index32x8_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate2RXIndex32x16_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate2RX16Index32x16_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXIndex32x8_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Index32x8_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate3RXIndex32x16_arm64.h"
-#include "PerfectHashJitRawDogMulshrolate3RX16Index32x16_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate4RX_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate4RX16_arm64.h"
 #include "PerfectHashJitRawDogMulshrolate4RXIndex32x4_arm64.h"
@@ -1124,56 +1082,6 @@ CompileChm01IndexJitRawDog(
             };
             break;
 
-        case PerfectHashHashMulshrolate1RXFunctionId:
-#if defined(PH_RAWDOG_ARM64)
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)PerfectHashJitRawDogMulshrolate1RX16_arm64;
-                CodeSize = sizeof(PerfectHashJitRawDogMulshrolate1RX16_arm64);
-            } else {
-                SourceCode = (PBYTE)PerfectHashJitRawDogMulshrolate1RX_arm64;
-                CodeSize = sizeof(PerfectHashJitRawDogMulshrolate1RX_arm64);
-            }
-#elif defined(PH_RAWDOG_X64)
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)PerfectHashJitRawDogMulshrolate1RX16_x64;
-                CodeSize = sizeof(PerfectHashJitRawDogMulshrolate1RX16_x64);
-            } else {
-                SourceCode = (PBYTE)PerfectHashJitRawDogMulshrolate1RX_x64;
-                CodeSize = sizeof(PerfectHashJitRawDogMulshrolate1RX_x64);
-            }
-#endif
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_ASSIGNED,
-                Assigned,
-                "Assigned"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED1,
-                (ULONGLONG)TableInfo->Seed1,
-                "Seed1"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED2,
-                (ULONGLONG)TableInfo->Seed2,
-                "Seed2"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED3_BYTE1,
-                (ULONGLONG)Seed3Bytes.Byte1,
-                "Seed3Byte1"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED3_BYTE2,
-                (ULONGLONG)Seed3Bytes.Byte2,
-                "Seed3Byte2"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_INDEX_MASK,
-                (ULONGLONG)Table->IndexMask,
-                "IndexMask"
-            };
-            break;
-
         case PerfectHashHashMulshrolate2RXFunctionId:
 #if defined(PH_RAWDOG_ARM64)
             if (UseAssigned16) {
@@ -1228,111 +1136,6 @@ CompileChm01IndexJitRawDog(
                 "IndexMask"
             };
             break;
-
-#if defined(PH_RAWDOG_ARM64)
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)PerfectHashJitRawDogMulshrolate3RX16_arm64;
-                CodeSize = sizeof(PerfectHashJitRawDogMulshrolate3RX16_arm64);
-            } else {
-                SourceCode = (PBYTE)PerfectHashJitRawDogMulshrolate3RX_arm64;
-                CodeSize = sizeof(PerfectHashJitRawDogMulshrolate3RX_arm64);
-            }
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_ASSIGNED,
-                Assigned,
-                "Assigned"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED1,
-                (ULONGLONG)TableInfo->Seed1,
-                "Seed1"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED2,
-                (ULONGLONG)TableInfo->Seed2,
-                "Seed2"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED3_BYTE1,
-                (ULONGLONG)Seed3Bytes.Byte1,
-                "Seed3Byte1"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED3_BYTE2,
-                (ULONGLONG)Seed3Bytes.Byte2,
-                "Seed3Byte2"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED3_BYTE3,
-                (ULONGLONG)Seed3Bytes.Byte3,
-                "Seed3Byte3"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED4,
-                (ULONGLONG)TableInfo->Seed4,
-                "Seed4"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_INDEX_MASK,
-                (ULONGLONG)Table->IndexMask,
-                "IndexMask"
-            };
-            break;
-
-#endif
-
-#if defined(PH_RAWDOG_X64)
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)PerfectHashJitRawDogMulshrolate3RX16_x64;
-                CodeSize = sizeof(PerfectHashJitRawDogMulshrolate3RX16_x64);
-            } else {
-                SourceCode = (PBYTE)PerfectHashJitRawDogMulshrolate3RX_x64;
-                CodeSize = sizeof(PerfectHashJitRawDogMulshrolate3RX_x64);
-            }
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_ASSIGNED,
-                Assigned,
-                "Assigned"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED1,
-                (ULONGLONG)TableInfo->Seed1,
-                "Seed1"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED2,
-                (ULONGLONG)TableInfo->Seed2,
-                "Seed2"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED3_BYTE1,
-                (ULONGLONG)Seed3Bytes.Byte1,
-                "Seed3Byte1"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED3_BYTE2,
-                (ULONGLONG)Seed3Bytes.Byte2,
-                "Seed3Byte2"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED3_BYTE3,
-                (ULONGLONG)Seed3Bytes.Byte3,
-                "Seed3Byte3"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED4,
-                (ULONGLONG)TableInfo->Seed4,
-                "Seed4"
-            };
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_INDEX_MASK,
-                (ULONGLONG)Table->IndexMask,
-                "IndexMask"
-            };
-            break;
-#endif
 
         case PerfectHashHashMulshrolate4RXFunctionId:
             SourceCode = RawDogMulshrolate4RXIndex32[UseAssigned16].Code;
@@ -1481,8 +1284,7 @@ CompileChm01IndexVectorJitRawDog(
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId ||
-        Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
+    if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
         if (CompileIndex32x4 && !CompileIndex32x8 && !CompileIndex32x16) {
             return PH_E_NOT_IMPLEMENTED;
         }
@@ -1575,23 +1377,6 @@ CompileChm01IndexVectorJitRawDog(
             "IndexMask"
         };
     } else if (Table->HashFunctionId ==
-               PerfectHashHashMulshrolate1RXFunctionId) {
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_SEED3_BYTE1,
-            (ULONGLONG)Seed3Bytes.Byte1,
-            "Seed3Byte1"
-        };
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_SEED3_BYTE2,
-            (ULONGLONG)Seed3Bytes.Byte2,
-            "Seed3Byte2"
-        };
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_INDEX_MASK,
-            (ULONGLONG)Table->IndexMask,
-            "IndexMask"
-        };
-    } else if (Table->HashFunctionId ==
                PerfectHashHashMulshrolate2RXFunctionId) {
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_SEED3_BYTE1,
@@ -1613,8 +1398,8 @@ CompileChm01IndexVectorJitRawDog(
             (ULONGLONG)Table->IndexMask,
             "IndexMask"
         };
-    } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId ||
-               Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+    } else if (Table->HashFunctionId ==
+               PerfectHashHashMulshrolate4RXFunctionId) {
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_SEED3_BYTE1,
             (ULONGLONG)Seed3Bytes.Byte1,
@@ -1635,13 +1420,11 @@ CompileChm01IndexVectorJitRawDog(
             (ULONGLONG)TableInfo->Seed4,
             "Seed4"
         };
-        if (Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED5,
-                (ULONGLONG)TableInfo->Seed5,
-                "Seed5"
-            };
-        }
+        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
+            RAWDOG_SENTINEL_SEED5,
+            (ULONGLONG)TableInfo->Seed5,
+            "Seed5"
+        };
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_INDEX_MASK,
             (ULONGLONG)Table->IndexMask,
@@ -1705,25 +1488,6 @@ CompileChm01IndexVectorJitRawDog(
 #endif
             }
         } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate1RXFunctionId) {
-            if (!AllowAvx512 || !HostHasAvx512) {
-                return PH_E_NOT_IMPLEMENTED;
-            }
-
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x16_x64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x16_x64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x16_x64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x16_x64
-                );
-            }
-        } else if (Table->HashFunctionId ==
                    PerfectHashHashMulshrolate2RXFunctionId) {
             if (UseAssigned16) {
 #if defined(PH_LINUX)
@@ -1769,55 +1533,6 @@ CompileChm01IndexVectorJitRawDog(
                         PerfectHashJitRawDogMulshrolate2RXAvx512_v1_x64;
                     CodeSize = sizeof(
                         PerfectHashJitRawDogMulshrolate2RXAvx512_v1_x64
-                    );
-                }
-            }
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate3RXFunctionId) {
-            if (UseAssigned16) {
-                #if defined(PH_LINUX)
-                if (VectorVersion >= 4) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RX16Index32x16_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RX16Index32x16_x64
-                    );
-                } else
-                #endif
-                if (VectorVersion >= 2) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64
-                    );
-                } else {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64
-                    );
-                }
-            } else {
-                #if defined(PH_LINUX)
-                if (VectorVersion >= 4) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RXIndex32x16_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RXIndex32x16_x64
-                    );
-                } else
-                #endif
-                if (VectorVersion >= 2) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64
-                    );
-                } else {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64
                     );
                 }
             }
@@ -1879,21 +1594,6 @@ CompileChm01IndexVectorJitRawDog(
                 );
             }
         } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate1RXFunctionId) {
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x8_x64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x8_x64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x8_x64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x8_x64
-                );
-            }
-        } else if (Table->HashFunctionId ==
                    PerfectHashHashMulshrolate2RXFunctionId) {
             if (UseAssigned16) {
 #if defined(PH_LINUX)
@@ -1951,67 +1651,6 @@ CompileChm01IndexVectorJitRawDog(
                         PerfectHashJitRawDogMulshrolate2RXAvx2_v1_x64;
                     CodeSize = sizeof(
                         PerfectHashJitRawDogMulshrolate2RXAvx2_v1_x64
-                    );
-                }
-            }
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate3RXFunctionId) {
-            if (UseAssigned16) {
-                #if defined(PH_LINUX)
-                if (VectorVersion >= 4) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RX16Index32x8_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RX16Index32x8_x64
-                    );
-                } else
-                #endif
-                if (VectorVersion == 3) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64
-                    );
-                } else if (VectorVersion == 2) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64
-                    );
-                } else {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64
-                    );
-                }
-            } else {
-                #if defined(PH_LINUX)
-                if (VectorVersion >= 4) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RXIndex32x8_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RXIndex32x8_x64
-                    );
-                } else
-                #endif
-                if (VectorVersion == 3) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64
-                    );
-                } else if (VectorVersion == 2) {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64
-                    );
-                } else {
-                    SourceCode = (PBYTE)
-                        PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64;
-                    CodeSize = sizeof(
-                        PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64
                     );
                 }
             }
@@ -2093,16 +1732,6 @@ CompileChm01IndexVectorJitRawDog(
                 CodeSize = UseAvx2 ?
                     sizeof(PerfectHashJitRawDogMultiplyShiftRX16Index32x4Avx2_x64) :
                     sizeof(PerfectHashJitRawDogMultiplyShiftRX16Index32x4_x64);
-            } else if (Table->HashFunctionId ==
-                       PerfectHashHashMulshrolate1RXFunctionId) {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x4Avx2_x64 :
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(PerfectHashJitRawDogMulshrolate1RX16Index32x4Avx2_x64) :
-                    sizeof(PerfectHashJitRawDogMulshrolate1RX16Index32x4_x64);
             } else {
                 SourceCode = (PBYTE)(
                     UseAvx2 ?
@@ -2124,16 +1753,6 @@ CompileChm01IndexVectorJitRawDog(
                 CodeSize = UseAvx2 ?
                     sizeof(PerfectHashJitRawDogMultiplyShiftRXIndex32x4Avx2_x64) :
                     sizeof(PerfectHashJitRawDogMultiplyShiftRXIndex32x4_x64);
-            } else if (Table->HashFunctionId ==
-                       PerfectHashHashMulshrolate1RXFunctionId) {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x4Avx2_x64 :
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(PerfectHashJitRawDogMulshrolate1RXIndex32x4Avx2_x64) :
-                    sizeof(PerfectHashJitRawDogMulshrolate1RXIndex32x4_x64);
             } else {
                 SourceCode = (PBYTE)(
                     UseAvx2 ?
@@ -2327,23 +1946,6 @@ CompileChm01IndexVectorJitRawDog(
             "IndexMask"
         };
     } else if (Table->HashFunctionId ==
-               PerfectHashHashMulshrolate1RXFunctionId) {
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_SEED3_BYTE1,
-            (ULONGLONG)Seed3Bytes.Byte1,
-            "Seed3Byte1"
-        };
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_SEED3_BYTE2,
-            (ULONGLONG)Seed3Bytes.Byte2,
-            "Seed3Byte2"
-        };
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_INDEX_MASK,
-            (ULONGLONG)Table->IndexMask,
-            "IndexMask"
-        };
-    } else if (Table->HashFunctionId ==
                PerfectHashHashMulshrolate2RXFunctionId) {
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_SEED3_BYTE1,
@@ -2365,8 +1967,8 @@ CompileChm01IndexVectorJitRawDog(
             (ULONGLONG)Table->IndexMask,
             "IndexMask"
         };
-    } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId ||
-               Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+    } else if (Table->HashFunctionId ==
+               PerfectHashHashMulshrolate4RXFunctionId) {
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_SEED3_BYTE1,
             (ULONGLONG)Seed3Bytes.Byte1,
@@ -2387,13 +1989,11 @@ CompileChm01IndexVectorJitRawDog(
             (ULONGLONG)TableInfo->Seed4,
             "Seed4"
         };
-        if (Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED5,
-                (ULONGLONG)TableInfo->Seed5,
-                "Seed5"
-            };
-        }
+        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
+            RAWDOG_SENTINEL_SEED5,
+            (ULONGLONG)TableInfo->Seed5,
+            "Seed5"
+        };
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_INDEX_MASK,
             (ULONGLONG)Table->IndexMask,
@@ -2447,47 +2047,17 @@ CompileChm01IndexVectorJitRawDog(
                    PerfectHashHashMulshrolate4RXFunctionId) {
             SourceCode = RawDogMulshrolate4RXIndex32x4[UseAssigned16].Code;
             CodeSize = RawDogMulshrolate4RXIndex32x4[UseAssigned16].Size;
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate3RXFunctionId) {
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate3RX16Index32x4_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate3RX16Index32x4_arm64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate3RXIndex32x4_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate3RXIndex32x4_arm64
-                );
-            }
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate2RXFunctionId) {
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate2RX16Index32x4_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate2RX16Index32x4_arm64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate2RXIndex32x4_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate2RXIndex32x4_arm64
-                );
-            }
         } else if (UseAssigned16) {
             SourceCode = (PBYTE)
-                PerfectHashJitRawDogMulshrolate1RX16Index32x4_arm64;
+                PerfectHashJitRawDogMulshrolate2RX16Index32x4_arm64;
             CodeSize = sizeof(
-                PerfectHashJitRawDogMulshrolate1RX16Index32x4_arm64
+                PerfectHashJitRawDogMulshrolate2RX16Index32x4_arm64
             );
         } else {
             SourceCode = (PBYTE)
-                PerfectHashJitRawDogMulshrolate1RXIndex32x4_arm64;
+                PerfectHashJitRawDogMulshrolate2RXIndex32x4_arm64;
             CodeSize = sizeof(
-                PerfectHashJitRawDogMulshrolate1RXIndex32x4_arm64
+                PerfectHashJitRawDogMulshrolate2RXIndex32x4_arm64
             );
         }
 
@@ -2548,47 +2118,17 @@ CompileChm01IndexVectorJitRawDog(
                    PerfectHashHashMulshrolate4RXFunctionId) {
             SourceCode = RawDogMulshrolate4RXIndex32x16[UseAssigned16].Code;
             CodeSize = RawDogMulshrolate4RXIndex32x16[UseAssigned16].Size;
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate3RXFunctionId) {
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate3RX16Index32x16_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate3RX16Index32x16_arm64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate3RXIndex32x16_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate3RXIndex32x16_arm64
-                );
-            }
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate2RXFunctionId) {
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate2RX16Index32x16_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate2RX16Index32x16_arm64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate2RXIndex32x16_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate2RXIndex32x16_arm64
-                );
-            }
         } else if (UseAssigned16) {
             SourceCode = (PBYTE)
-                PerfectHashJitRawDogMulshrolate1RX16Index32x16_arm64;
+                PerfectHashJitRawDogMulshrolate2RX16Index32x16_arm64;
             CodeSize = sizeof(
-                PerfectHashJitRawDogMulshrolate1RX16Index32x16_arm64
+                PerfectHashJitRawDogMulshrolate2RX16Index32x16_arm64
             );
         } else {
             SourceCode = (PBYTE)
-                PerfectHashJitRawDogMulshrolate1RXIndex32x16_arm64;
+                PerfectHashJitRawDogMulshrolate2RXIndex32x16_arm64;
             CodeSize = sizeof(
-                PerfectHashJitRawDogMulshrolate1RXIndex32x16_arm64
+                PerfectHashJitRawDogMulshrolate2RXIndex32x16_arm64
             );
         }
 
@@ -2666,47 +2206,17 @@ CompileChm01IndexVectorJitRawDog(
                 SourceCode = RawDogMulshrolate4RXIndex32x8[UseAssigned16].Code;
                 CodeSize = RawDogMulshrolate4RXIndex32x8[UseAssigned16].Size;
             }
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate3RXFunctionId) {
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate3RX16Index32x8_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate3RX16Index32x8_arm64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate3RXIndex32x8_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate3RXIndex32x8_arm64
-                );
-            }
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate2RXFunctionId) {
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate2RX16Index32x8_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate2RX16Index32x8_arm64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate2RXIndex32x8_arm64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate2RXIndex32x8_arm64
-                );
-            }
         } else if (UseAssigned16) {
             SourceCode = (PBYTE)
-                PerfectHashJitRawDogMulshrolate1RX16Index32x8_arm64;
+                PerfectHashJitRawDogMulshrolate2RX16Index32x8_arm64;
             CodeSize = sizeof(
-                PerfectHashJitRawDogMulshrolate1RX16Index32x8_arm64
+                PerfectHashJitRawDogMulshrolate2RX16Index32x8_arm64
             );
         } else {
             SourceCode = (PBYTE)
-                PerfectHashJitRawDogMulshrolate1RXIndex32x8_arm64;
+                PerfectHashJitRawDogMulshrolate2RXIndex32x8_arm64;
             CodeSize = sizeof(
-                PerfectHashJitRawDogMulshrolate1RXIndex32x8_arm64
+                PerfectHashJitRawDogMulshrolate2RXIndex32x8_arm64
             );
         }
 
@@ -2783,15 +2293,6 @@ CompileChm01IndexVectorJitRawDog(
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    // x64 has x8 and x16 kernels for Mulshrolate3RX, but no x4 kernel.
-    if (CompileIndex32x4 &&
-        Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId) {
-        if (!CompileIndex32x8 && !CompileIndex32x16) {
-            return PH_E_NOT_IMPLEMENTED;
-        }
-        CompileIndex32x4 = FALSE;
-    }
-
     UseAssigned16 = (Table->State.UsingAssigned16 != FALSE);
     if (UseAssigned16) {
         if (!ARGUMENT_PRESENT(Table->Assigned16)) {
@@ -2853,23 +2354,6 @@ CompileChm01IndexVectorJitRawDog(
             "IndexMask"
         };
     } else if (Table->HashFunctionId ==
-               PerfectHashHashMulshrolate1RXFunctionId) {
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_SEED3_BYTE1,
-            (ULONGLONG)Seed3Bytes.Byte1,
-            "Seed3Byte1"
-        };
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_SEED3_BYTE2,
-            (ULONGLONG)Seed3Bytes.Byte2,
-            "Seed3Byte2"
-        };
-        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-            RAWDOG_SENTINEL_INDEX_MASK,
-            (ULONGLONG)Table->IndexMask,
-            "IndexMask"
-        };
-    } else if (Table->HashFunctionId ==
                PerfectHashHashMulshrolate2RXFunctionId) {
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_SEED3_BYTE1,
@@ -2891,8 +2375,8 @@ CompileChm01IndexVectorJitRawDog(
             (ULONGLONG)Table->IndexMask,
             "IndexMask"
         };
-    } else if (Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId ||
-               Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+    } else if (Table->HashFunctionId ==
+               PerfectHashHashMulshrolate4RXFunctionId) {
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_SEED3_BYTE1,
             (ULONGLONG)Seed3Bytes.Byte1,
@@ -2913,13 +2397,11 @@ CompileChm01IndexVectorJitRawDog(
             (ULONGLONG)TableInfo->Seed4,
             "Seed4"
         };
-        if (Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
-            Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_SEED5,
-                (ULONGLONG)TableInfo->Seed5,
-                "Seed5"
-            };
-        }
+        Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
+            RAWDOG_SENTINEL_SEED5,
+            (ULONGLONG)TableInfo->Seed5,
+            "Seed5"
+        };
         Entries[EntryCount++] = (RAW_DOG_PATCH_ENTRY){
             RAWDOG_SENTINEL_INDEX_MASK,
             (ULONGLONG)Table->IndexMask,
@@ -3026,40 +2508,6 @@ CompileChm01IndexVectorJitRawDog(
             Jit->Flags.Index32x16Compiled = TRUE;
             Jit->Flags.Index32x16Vector = TRUE;
         } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate1RXFunctionId) {
-            if (!AllowAvx512 || !HostHasAvx512) {
-                return PH_E_NOT_IMPLEMENTED;
-            }
-
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x16_x64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x16_x64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x16_x64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x16_x64
-                );
-            }
-
-            Result = CreateRawDogCode(SourceCode,
-                                      CodeSize,
-                                      Entries,
-                                      EntryCount,
-                                      Seed3Bytes.Byte1,
-                                      GetRawDogSeed3Byte2ForImm8Patch(Table->HashFunctionId, Seed3Bytes.Byte1, Seed3Bytes.Byte2),
-                                      &Code);
-            if (FAILED(Result)) {
-                return Result;
-            }
-
-            Jit->Index32x16Function = Code;
-            Jit->Flags.Index32x16Compiled = TRUE;
-            Jit->Flags.Index32x16Vector = TRUE;
-        } else if (Table->HashFunctionId ==
                    PerfectHashHashMulshrolate4RXFunctionId) {
             if (!AllowAvx512 || !HostHasAvx512) {
                 return PH_E_NOT_IMPLEMENTED;
@@ -3122,42 +2570,7 @@ CompileChm01IndexVectorJitRawDog(
                 return PH_E_NOT_IMPLEMENTED;
             }
 
-            if (Table->HashFunctionId ==
-                PerfectHashHashMulshrolate3RXFunctionId) {
-                if (UseAssigned16) {
-                    if (VectorVersion >= 2) {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64
-                        );
-                    } else {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64
-                        );
-                    }
-                } else {
-                    if (VectorVersion >= 2) {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64
-                        );
-                    } else {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64
-                        );
-                    }
-                }
-            } else if (UseAssigned16) {
+            if (UseAssigned16) {
                 if (VectorVersion >= 2) {
                     SourceCode =
                         (PBYTE)PerfectHashJitRawDogMulshrolate2RX16Avx512_v2_x64;
@@ -3219,36 +2632,6 @@ CompileChm01IndexVectorJitRawDog(
                     PerfectHashJitRawDogMultiplyShiftRIndex32x8_x64;
                 CodeSize = sizeof(
                     PerfectHashJitRawDogMultiplyShiftRIndex32x8_x64
-                );
-            }
-
-            Result = CreateRawDogCode(SourceCode,
-                                      CodeSize,
-                                      Entries,
-                                      EntryCount,
-                                      Seed3Bytes.Byte1,
-                                      GetRawDogSeed3Byte2ForImm8Patch(Table->HashFunctionId, Seed3Bytes.Byte1, Seed3Bytes.Byte2),
-                                      &Code);
-            if (FAILED(Result)) {
-                return Result;
-            }
-
-            Jit->Index32x8Function = Code;
-            Jit->Flags.Index32x8Compiled = TRUE;
-            Jit->Flags.Index32x8Vector = TRUE;
-        } else if (Table->HashFunctionId ==
-                   PerfectHashHashMulshrolate1RXFunctionId) {
-            if (UseAssigned16) {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x8_x64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x8_x64
-                );
-            } else {
-                SourceCode = (PBYTE)
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x8_x64;
-                CodeSize = sizeof(
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x8_x64
                 );
             }
 
@@ -3333,56 +2716,7 @@ CompileChm01IndexVectorJitRawDog(
                 return PH_E_NOT_IMPLEMENTED;
             }
 
-            if (Table->HashFunctionId ==
-                PerfectHashHashMulshrolate3RXFunctionId) {
-                if (UseAssigned16) {
-                    if (VectorVersion == 3) {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64
-                        );
-                    } else if (VectorVersion == 2) {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64
-                        );
-                    } else {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64
-                        );
-                    }
-                } else {
-                    if (VectorVersion == 3) {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64
-                        );
-                    } else if (VectorVersion == 2) {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64
-                        );
-                    } else {
-                        SourceCode =
-                            (PBYTE)
-                            PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64;
-                        CodeSize = sizeof(
-                            PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64
-                        );
-                    }
-                }
-            } else if (UseAssigned16) {
+            if (UseAssigned16) {
                 if (VectorVersion == 3) {
                     SourceCode =
                         (PBYTE)PerfectHashJitRawDogMulshrolate2RX16Avx2_v3_x64;
@@ -3468,184 +2802,161 @@ CompileChm01IndexVectorJitRawDog(
         UseAvx2 = (AllowAvx2 && HostHasAvx2 &&
                    RequestedIsa != PerfectHashJitMaxIsaAvx);
 
-        if (Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
-            UseAvx2 = FALSE;
-            SourceCode = RawDogMulshrolate4RXIndex32x4[UseAssigned16].Code;
-            CodeSize = RawDogMulshrolate4RXIndex32x4[UseAssigned16].Size;
-        } else if (UseAssigned16) {
-            if (Table->HashFunctionId ==
-                PerfectHashHashMultiplyShiftRXFunctionId) {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMultiplyShiftRX16Index32x4Avx2_x64 :
-                    PerfectHashJitRawDogMultiplyShiftRX16Index32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(
-                        PerfectHashJitRawDogMultiplyShiftRX16Index32x4Avx2_x64
-                    ) :
-                    sizeof(
-                        PerfectHashJitRawDogMultiplyShiftRX16Index32x4_x64
-                    );
-            } else if (Table->HashFunctionId ==
-                       PerfectHashHashMulshrolate1RXFunctionId) {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x4Avx2_x64 :
-                    PerfectHashJitRawDogMulshrolate1RX16Index32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(
-                        PerfectHashJitRawDogMulshrolate1RX16Index32x4Avx2_x64
-                    ) :
-                    sizeof(
-                        PerfectHashJitRawDogMulshrolate1RX16Index32x4_x64
-                    );
-            } else if (Table->HashFunctionId ==
-                       PerfectHashHashMulshrolate2RXFunctionId) {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMulshrolate2RX16Index32x4Avx2_x64 :
-                    PerfectHashJitRawDogMulshrolate2RX16Index32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(
-                        PerfectHashJitRawDogMulshrolate2RX16Index32x4Avx2_x64
-                    ) :
-                    sizeof(
-                        PerfectHashJitRawDogMulshrolate2RX16Index32x4_x64
-                    );
-            } else {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMultiplyShiftR16Index32x4Avx2_x64 :
-                    PerfectHashJitRawDogMultiplyShiftR16Index32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(
-                        PerfectHashJitRawDogMultiplyShiftR16Index32x4Avx2_x64
-                    ) :
-                    sizeof(
-                        PerfectHashJitRawDogMultiplyShiftR16Index32x4_x64
-                    );
+        //
+        // The non-AVX2 Mulshrolate2RX Index32x4 NASM blob is scalar unrolled
+        // assembly rather than SIMD; skip it when AVX2 is unavailable or
+        // disallowed so we never label scalar code vectorized and preserve the
+        // AVX1-only x4 skip expected by --compare-isa.
+        //
+
+        if (!UseAvx2 &&
+            Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+            if (!CompileIndex32x8 && !CompileIndex32x16) {
+                return PH_E_NOT_IMPLEMENTED;
             }
         } else {
             if (Table->HashFunctionId ==
-                PerfectHashHashMultiplyShiftRXFunctionId) {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMultiplyShiftRXIndex32x4Avx2_x64 :
-                    PerfectHashJitRawDogMultiplyShiftRXIndex32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(
-                        PerfectHashJitRawDogMultiplyShiftRXIndex32x4Avx2_x64
-                    ) :
-                    sizeof(
+                PerfectHashHashMulshrolate4RXFunctionId) {
+                UseAvx2 = FALSE;
+                SourceCode = RawDogMulshrolate4RXIndex32x4[UseAssigned16].Code;
+                CodeSize = RawDogMulshrolate4RXIndex32x4[UseAssigned16].Size;
+            } else if (UseAssigned16) {
+                if (Table->HashFunctionId ==
+                    PerfectHashHashMultiplyShiftRXFunctionId) {
+                    SourceCode = (PBYTE)(
+                        UseAvx2 ?
+                        PerfectHashJitRawDogMultiplyShiftRX16Index32x4Avx2_x64 :
+                        PerfectHashJitRawDogMultiplyShiftRX16Index32x4_x64
+                    );
+                    CodeSize = UseAvx2 ?
+                        sizeof(
+                            PerfectHashJitRawDogMultiplyShiftRX16Index32x4Avx2_x64
+                        ) :
+                        sizeof(
+                            PerfectHashJitRawDogMultiplyShiftRX16Index32x4_x64
+                        );
+                } else if (Table->HashFunctionId ==
+                           PerfectHashHashMulshrolate2RXFunctionId) {
+                    SourceCode = (PBYTE)
+                        PerfectHashJitRawDogMulshrolate2RX16Index32x4Avx2_x64;
+                    CodeSize = sizeof(
+                        PerfectHashJitRawDogMulshrolate2RX16Index32x4Avx2_x64
+                    );
+                } else {
+                    SourceCode = (PBYTE)(
+                        UseAvx2 ?
+                        PerfectHashJitRawDogMultiplyShiftR16Index32x4Avx2_x64 :
+                        PerfectHashJitRawDogMultiplyShiftR16Index32x4_x64
+                    );
+                    CodeSize = UseAvx2 ?
+                        sizeof(
+                            PerfectHashJitRawDogMultiplyShiftR16Index32x4Avx2_x64
+                        ) :
+                        sizeof(
+                            PerfectHashJitRawDogMultiplyShiftR16Index32x4_x64
+                        );
+                }
+            } else {
+                if (Table->HashFunctionId ==
+                    PerfectHashHashMultiplyShiftRXFunctionId) {
+                    SourceCode = (PBYTE)(
+                        UseAvx2 ?
+                        PerfectHashJitRawDogMultiplyShiftRXIndex32x4Avx2_x64 :
                         PerfectHashJitRawDogMultiplyShiftRXIndex32x4_x64
                     );
-            } else if (Table->HashFunctionId ==
-                       PerfectHashHashMulshrolate1RXFunctionId) {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x4Avx2_x64 :
-                    PerfectHashJitRawDogMulshrolate1RXIndex32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(
-                        PerfectHashJitRawDogMulshrolate1RXIndex32x4Avx2_x64
-                    ) :
-                    sizeof(
-                        PerfectHashJitRawDogMulshrolate1RXIndex32x4_x64
-                    );
-            } else if (Table->HashFunctionId ==
-                       PerfectHashHashMulshrolate2RXFunctionId) {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMulshrolate2RXIndex32x4Avx2_x64 :
-                    PerfectHashJitRawDogMulshrolate2RXIndex32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(
+                    CodeSize = UseAvx2 ?
+                        sizeof(
+                            PerfectHashJitRawDogMultiplyShiftRXIndex32x4Avx2_x64
+                        ) :
+                        sizeof(
+                            PerfectHashJitRawDogMultiplyShiftRXIndex32x4_x64
+                        );
+                } else if (Table->HashFunctionId ==
+                           PerfectHashHashMulshrolate2RXFunctionId) {
+                    SourceCode = (PBYTE)
+                        PerfectHashJitRawDogMulshrolate2RXIndex32x4Avx2_x64;
+                    CodeSize = sizeof(
                         PerfectHashJitRawDogMulshrolate2RXIndex32x4Avx2_x64
-                    ) :
-                    sizeof(
-                        PerfectHashJitRawDogMulshrolate2RXIndex32x4_x64
                     );
-            } else {
-                SourceCode = (PBYTE)(
-                    UseAvx2 ?
-                    PerfectHashJitRawDogMultiplyShiftRIndex32x4Avx2_x64 :
-                    PerfectHashJitRawDogMultiplyShiftRIndex32x4_x64
-                );
-                CodeSize = UseAvx2 ?
-                    sizeof(
-                        PerfectHashJitRawDogMultiplyShiftRIndex32x4Avx2_x64
-                    ) :
-                    sizeof(
+                } else {
+                    SourceCode = (PBYTE)(
+                        UseAvx2 ?
+                        PerfectHashJitRawDogMultiplyShiftRIndex32x4Avx2_x64 :
                         PerfectHashJitRawDogMultiplyShiftRIndex32x4_x64
                     );
+                    CodeSize = UseAvx2 ?
+                        sizeof(
+                            PerfectHashJitRawDogMultiplyShiftRIndex32x4Avx2_x64
+                        ) :
+                        sizeof(
+                            PerfectHashJitRawDogMultiplyShiftRIndex32x4_x64
+                        );
+                }
             }
-        }
 
 #if defined(PH_RAWDOG_X64)
-        if (Table->HashFunctionId ==
-            PerfectHashHashMultiplyShiftRFunctionId &&
-            UseAvx2) {
-            ImmediateEntryCount = 0;
-            ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_ASSIGNED,
-                Assigned,
-                "Assigned",
-                sizeof(ULONGLONG)
-            };
-            ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_IMM32_SEED1,
-                (ULONGLONG)TableInfo->Seed1,
-                "Seed1Imm",
-                sizeof(ULONG)
-            };
-            ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_IMM32_SEED2,
-                (ULONGLONG)TableInfo->Seed2,
-                "Seed2Imm",
-                sizeof(ULONG)
-            };
-            ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_IMM32_HASH_MASK,
-                (ULONGLONG)Table->HashMask,
-                "HashMaskImm",
-                sizeof(ULONG)
-            };
-            ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
-                RAWDOG_SENTINEL_IMM32_INDEX_MASK,
-                (ULONGLONG)Table->IndexMask,
-                "IndexMaskImm",
-                sizeof(ULONG)
-            };
+            if (Table->HashFunctionId ==
+                PerfectHashHashMultiplyShiftRFunctionId &&
+                UseAvx2) {
+                ImmediateEntryCount = 0;
+                ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
+                    RAWDOG_SENTINEL_ASSIGNED,
+                    Assigned,
+                    "Assigned",
+                    sizeof(ULONGLONG)
+                };
+                ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
+                    RAWDOG_SENTINEL_IMM32_SEED1,
+                    (ULONGLONG)TableInfo->Seed1,
+                    "Seed1Imm",
+                    sizeof(ULONG)
+                };
+                ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
+                    RAWDOG_SENTINEL_IMM32_SEED2,
+                    (ULONGLONG)TableInfo->Seed2,
+                    "Seed2Imm",
+                    sizeof(ULONG)
+                };
+                ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
+                    RAWDOG_SENTINEL_IMM32_HASH_MASK,
+                    (ULONGLONG)Table->HashMask,
+                    "HashMaskImm",
+                    sizeof(ULONG)
+                };
+                ImmediateEntries[ImmediateEntryCount++] = (RAW_DOG_PATCH_ENTRY){
+                    RAWDOG_SENTINEL_IMM32_INDEX_MASK,
+                    (ULONGLONG)Table->IndexMask,
+                    "IndexMaskImm",
+                    sizeof(ULONG)
+                };
 
-            EntriesForX4 = ImmediateEntries;
-            EntryCountForX4 = ImmediateEntryCount;
-        }
+                EntriesForX4 = ImmediateEntries;
+                EntryCountForX4 = ImmediateEntryCount;
+            }
 #endif
 
-        Result = CreateRawDogCode(SourceCode,
-                                  CodeSize,
-                                  EntriesForX4,
-                                  EntryCountForX4,
-                                  Seed3Bytes.Byte1,
-                                  GetRawDogSeed3Byte2ForImm8Patch(Table->HashFunctionId, Seed3Bytes.Byte1, Seed3Bytes.Byte2),
-                                  &Code);
-        if (FAILED(Result)) {
-            return Result;
-        }
+            Result = CreateRawDogCode(
+                SourceCode,
+                CodeSize,
+                EntriesForX4,
+                EntryCountForX4,
+                Seed3Bytes.Byte1,
+                GetRawDogSeed3Byte2ForImm8Patch(Table->HashFunctionId,
+                                                Seed3Bytes.Byte1,
+                                                Seed3Bytes.Byte2),
+                &Code
+            );
+            if (FAILED(Result)) {
+                return Result;
+            }
 
-        Jit->Index32x4Function = Code;
-        Jit->Flags.Index32x4Compiled = TRUE;
-        Jit->Flags.Index32x4Vector = TRUE;
-        if (MaxIsa == PerfectHashJitMaxIsaAuto) {
-            MaxIsa = UseAvx2 ? PerfectHashJitMaxIsaAvx2 :
-                               PerfectHashJitMaxIsaAvx;
+            Jit->Index32x4Function = Code;
+            Jit->Flags.Index32x4Compiled = TRUE;
+            Jit->Flags.Index32x4Vector = TRUE;
+            if (MaxIsa == PerfectHashJitMaxIsaAuto) {
+                MaxIsa = UseAvx2 ? PerfectHashJitMaxIsaAvx2 :
+                                   PerfectHashJitMaxIsaAvx;
+            }
         }
     }
 
@@ -3821,8 +3132,8 @@ CompileChm01VectorFallbackEmitRawDog(
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    // Preserve the explicit AVX1-only skip for Mulshrolate1RX..3RX x4 expected
-    // by --compare-isa on legacy non-bipartite CHM tables, while enabling the
+    // Preserve the explicit AVX1-only skip for Mulshrolate2RX x4 expected by
+    // --compare-isa on legacy non-bipartite CHM tables, while enabling the
     // full emitter matrix for Bipartite and FastRange tables.
     if (Table->State.UsingBipartite == FALSE &&
         Table->State.UsingFastRange == FALSE &&
@@ -3830,9 +3141,7 @@ CompileChm01VectorFallbackEmitRawDog(
         WantsIndex32x4 &&
         !WantsIndex32x8 &&
         !WantsIndex32x16 &&
-        (Table->HashFunctionId == PerfectHashHashMulshrolate1RXFunctionId ||
-         Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId ||
-         Table->HashFunctionId == PerfectHashHashMulshrolate3RXFunctionId)) {
+        Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
         return PH_E_NOT_IMPLEMENTED;
     }
 

@@ -524,7 +524,6 @@ TEST_F(PerfectHashOnlineTests, NeonHashAllKeysHandlesWidthsTailsAndFallback) {
 #define NEON_TEST_HASH(Name) PerfectHashHash##Name##FunctionId,
       PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(NEON_TEST_HASH)
 #undef NEON_TEST_HASH
-      PerfectHashHashRotateMultiplyXorRotateFunctionId,
   };
   for (auto hash : hashes) {
     for (bool assigned16 : {false, true}) {
@@ -1042,65 +1041,7 @@ TEST_F(PerfectHashOnlineTests, RawDogJitIndexMatchesSlowIndex) {
   HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
   if (result == PH_E_NOT_IMPLEMENTED) {
     shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Mulshrolate1RX unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  for (ULONG key : keys) {
-    ULONG slowIndex = 0;
-    ULONG jitIndex = 0;
-
-    result = shim->Vtbl->SlowIndex(table, key, &slowIndex);
-    ASSERT_GE(result, 0);
-
-    result = shim->Vtbl->Index(table, key, &jitIndex);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(slowIndex, jitIndex);
-  }
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  PERFECT_HASH_TABLE_JIT_INFO info = {0};
-  result = jitInterface->Vtbl->GetInfo(jitInterface, &info);
-  ASSERT_GE(result, 0);
-  EXPECT_TRUE(info.Flags.BackendRawDog);
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate1RXMatchesSlowIndex) {
-  const std::vector<ULONG> keys = {
-      1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
-      59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113,
-  };
-
-  PPERFECT_HASH_TABLE table =
-      CreateTableFromKeys(keys, PerfectHashHashMulshrolate1RXFunctionId);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  ASSERT_NE(shim->Vtbl->SlowIndex, nullptr);
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Mulshrolate3RX unavailable on this host.";
+    GTEST_SKIP() << "RawDog MultiplyShiftR unavailable on this host.";
   }
   ASSERT_GE(result, 0);
 
@@ -1191,166 +1132,6 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate2RXMatchesSlowIndex) {
   result = jitInterface->Vtbl->GetInfo(jitInterface, &info);
   ASSERT_GE(result, 0);
   EXPECT_TRUE(info.Flags.BackendRawDog);
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate1RXIndex32x4MatchesIndex) {
-  const std::vector<ULONG> keys = {
-      1, 3, 5, 7, 11, 13, 17, 19,
-      23, 29, 31, 37, 41, 43, 47, 53,
-      59, 61, 67, 71, 73, 79, 83, 89,
-      97, 101, 103, 107, 109, 113, 127, 131,
-  };
-
-  PPERFECT_HASH_TABLE table =
-      CreateTableFromKeys(keys, PerfectHashHashMulshrolate1RXFunctionId);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x4 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Index32x4 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  for (size_t i = 0; i < keys.size(); i += 4) {
-    ULONG i1 = 0;
-    ULONG i2 = 0;
-    ULONG i3 = 0;
-    ULONG i4 = 0;
-
-    result = jitInterface->Vtbl->Index32x4(jitInterface,
-                                           keys[i],
-                                           keys[i + 1],
-                                           keys[i + 2],
-                                           keys[i + 3],
-                                           &i1,
-                                           &i2,
-                                           &i3,
-                                           &i4);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(expected[i], i1);
-    EXPECT_EQ(expected[i + 1], i2);
-    EXPECT_EQ(expected[i + 2], i3);
-    EXPECT_EQ(expected[i + 3], i4);
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate1RXIndex32x8MatchesIndex) {
-  const std::vector<ULONG> keys = {
-      1, 3, 5, 7, 11, 13, 17, 19,
-      23, 29, 31, 37, 41, 43, 47, 53,
-      59, 61, 67, 71, 73, 79, 83, 89,
-      97, 101, 103, 107, 109, 113, 127, 131,
-  };
-
-  PPERFECT_HASH_TABLE table =
-      CreateTableFromKeys(keys, PerfectHashHashMulshrolate1RXFunctionId);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x8 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Index32x8 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  for (size_t i = 0; i < keys.size(); i += 8) {
-    ULONG i1 = 0;
-    ULONG i2 = 0;
-    ULONG i3 = 0;
-    ULONG i4 = 0;
-    ULONG i5 = 0;
-    ULONG i6 = 0;
-    ULONG i7 = 0;
-    ULONG i8 = 0;
-
-    result = jitInterface->Vtbl->Index32x8(jitInterface,
-                                           keys[i],
-                                           keys[i + 1],
-                                           keys[i + 2],
-                                           keys[i + 3],
-                                           keys[i + 4],
-                                           keys[i + 5],
-                                           keys[i + 6],
-                                           keys[i + 7],
-                                           &i1,
-                                           &i2,
-                                           &i3,
-                                           &i4,
-                                           &i5,
-                                           &i6,
-                                           &i7,
-                                           &i8);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(expected[i], i1);
-    EXPECT_EQ(expected[i + 1], i2);
-    EXPECT_EQ(expected[i + 2], i3);
-    EXPECT_EQ(expected[i + 3], i4);
-    EXPECT_EQ(expected[i + 4], i5);
-    EXPECT_EQ(expected[i + 5], i6);
-    EXPECT_EQ(expected[i + 6], i7);
-    EXPECT_EQ(expected[i + 7], i8);
-  }
 
   jitInterface->Vtbl->Release(jitInterface);
   shim->Vtbl->Release(table);
@@ -2643,212 +2424,6 @@ TEST_F(PerfectHashOnlineTests,
 }
 
 TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate3RXIndex32x8Assigned16MatchesIndex) {
-  const std::string keysPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.keys";
-  const std::string seedsPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.Mulshrolate3RX.seeds";
-  std::vector<ULONG> keys;
-  std::vector<ULONG> seeds;
-  if (!LoadKeysFromFile(keysPath, &keys)) {
-    GTEST_SKIP() << "Keys file unavailable: " << keysPath;
-  }
-  if (!LoadSeedsFromFile(seedsPath, &seeds) || seeds.size() < 4) {
-    GTEST_SKIP() << "Seeds file unavailable: " << seedsPath;
-  }
-
-  ScopedEnvVar rawdogVectorVersion("PH_RAWDOG_VECTOR_VERSION", "4");
-  PPERFECT_HASH_TABLE table = CreateTableFromKeys(
-      keys, PerfectHashHashMulshrolate3RXFunctionId, true, 3, &seeds);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  PERFECT_HASH_TABLE_FLAGS flags = {0};
-  ASSERT_GE(shim->Vtbl->GetFlags(table, sizeof(flags), &flags), 0);
-  ASSERT_EQ(flags.AssignedElementSizeInBits << 3, 16u);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x8 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Index32x8 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  const size_t limit = keys.size() - (keys.size() % 8);
-  for (size_t i = 0; i < limit; i += 8) {
-    ULONG i1 = 0;
-    ULONG i2 = 0;
-    ULONG i3 = 0;
-    ULONG i4 = 0;
-    ULONG i5 = 0;
-    ULONG i6 = 0;
-    ULONG i7 = 0;
-    ULONG i8 = 0;
-
-    result = jitInterface->Vtbl->Index32x8(jitInterface,
-                                           keys[i],
-                                           keys[i + 1],
-                                           keys[i + 2],
-                                           keys[i + 3],
-                                           keys[i + 4],
-                                           keys[i + 5],
-                                           keys[i + 6],
-                                           keys[i + 7],
-                                           &i1,
-                                           &i2,
-                                           &i3,
-                                           &i4,
-                                           &i5,
-                                           &i6,
-                                           &i7,
-                                           &i8);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(expected[i], i1);
-    EXPECT_EQ(expected[i + 1], i2);
-    EXPECT_EQ(expected[i + 2], i3);
-    EXPECT_EQ(expected[i + 3], i4);
-    EXPECT_EQ(expected[i + 4], i5);
-    EXPECT_EQ(expected[i + 5], i6);
-    EXPECT_EQ(expected[i + 6], i7);
-    EXPECT_EQ(expected[i + 7], i8);
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate3RXIndex32x16Assigned16MatchesIndex) {
-  const std::string keysPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.keys";
-  const std::string seedsPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.Mulshrolate3RX.seeds";
-  std::vector<ULONG> keys;
-  std::vector<ULONG> seeds;
-  if (!LoadKeysFromFile(keysPath, &keys)) {
-    GTEST_SKIP() << "Keys file unavailable: " << keysPath;
-  }
-  if (!LoadSeedsFromFile(seedsPath, &seeds) || seeds.size() < 4) {
-    GTEST_SKIP() << "Seeds file unavailable: " << seedsPath;
-  }
-
-  ScopedEnvVar rawdogVectorVersion("PH_RAWDOG_VECTOR_VERSION", "4");
-  PPERFECT_HASH_TABLE table = CreateTableFromKeys(
-      keys, PerfectHashHashMulshrolate3RXFunctionId, true, 3, &seeds);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  PERFECT_HASH_TABLE_FLAGS flags = {0};
-  ASSERT_GE(shim->Vtbl->GetFlags(table, sizeof(flags), &flags), 0);
-  ASSERT_EQ(flags.AssignedElementSizeInBits << 3, 16u);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x16 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Index32x16 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  const size_t limit = keys.size() - (keys.size() % 16);
-  for (size_t i = 0; i < limit; i += 16) {
-    ULONG index[16] = {};
-
-    result = jitInterface->Vtbl->Index32x16(jitInterface,
-                                            keys[i],
-                                            keys[i + 1],
-                                            keys[i + 2],
-                                            keys[i + 3],
-                                            keys[i + 4],
-                                            keys[i + 5],
-                                            keys[i + 6],
-                                            keys[i + 7],
-                                            keys[i + 8],
-                                            keys[i + 9],
-                                            keys[i + 10],
-                                            keys[i + 11],
-                                            keys[i + 12],
-                                            keys[i + 13],
-                                            keys[i + 14],
-                                            keys[i + 15],
-                                            &index[0],
-                                            &index[1],
-                                            &index[2],
-                                            &index[3],
-                                            &index[4],
-                                            &index[5],
-                                            &index[6],
-                                            &index[7],
-                                            &index[8],
-                                            &index[9],
-                                            &index[10],
-                                            &index[11],
-                                            &index[12],
-                                            &index[13],
-                                            &index[14],
-                                            &index[15]);
-    ASSERT_GE(result, 0);
-
-    for (size_t lane = 0; lane < 16; ++lane) {
-      EXPECT_EQ(expected[i + lane], index[lane]);
-    }
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
        RawDogJitMulshrolate4RXIndex32x8Assigned16MatchesIndex) {
   const std::string keysPath =
       std::string(PERFECTHASH_TEST_ROOT_DIR) +
@@ -3054,466 +2629,6 @@ TEST_F(PerfectHashOnlineTests,
   shim->Vtbl->Release(table);
 }
 
-TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate1RXAssigned16MatchesIndex) {
-  const std::string keysPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.keys";
-  const std::string seedsPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.Mulshrolate1RX.seeds";
-  std::vector<ULONG> keys;
-  std::vector<ULONG> seeds;
-  if (!LoadKeysFromFile(keysPath, &keys)) {
-    GTEST_SKIP() << "Keys file unavailable: " << keysPath;
-  }
-  if (!LoadSeedsFromFile(seedsPath, &seeds) || seeds.size() < 3) {
-    GTEST_SKIP() << "Seeds file unavailable: " << seedsPath;
-  }
-
-  PPERFECT_HASH_TABLE table = CreateTableFromKeys(
-      keys, PerfectHashHashMulshrolate1RXFunctionId, true, 3, &seeds);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  PERFECT_HASH_TABLE_FLAGS flags = {0};
-  ASSERT_GE(shim->Vtbl->GetFlags(table, sizeof(flags), &flags), 0);
-  ASSERT_EQ(flags.AssignedElementSizeInBits << 3, 16u);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Mulshrolate1RX unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  for (size_t i = 0; i < keys.size(); ++i) {
-    ULONG index = 0;
-    result = shim->Vtbl->Index(table, keys[i], &index);
-    ASSERT_GE(result, 0);
-    EXPECT_EQ(expected[i], index);
-  }
-
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate1RXIndex32x4Assigned16MatchesIndex) {
-  const std::string keysPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.keys";
-  const std::string seedsPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.Mulshrolate1RX.seeds";
-  std::vector<ULONG> keys;
-  std::vector<ULONG> seeds;
-  if (!LoadKeysFromFile(keysPath, &keys)) {
-    GTEST_SKIP() << "Keys file unavailable: " << keysPath;
-  }
-  if (!LoadSeedsFromFile(seedsPath, &seeds) || seeds.size() < 3) {
-    GTEST_SKIP() << "Seeds file unavailable: " << seedsPath;
-  }
-
-  PPERFECT_HASH_TABLE table = CreateTableFromKeys(
-      keys, PerfectHashHashMulshrolate1RXFunctionId, true, 3, &seeds);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  PERFECT_HASH_TABLE_FLAGS flags = {0};
-  ASSERT_GE(shim->Vtbl->GetFlags(table, sizeof(flags), &flags), 0);
-  ASSERT_EQ(flags.AssignedElementSizeInBits << 3, 16u);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x4 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Index32x4 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  const size_t limit = keys.size() - (keys.size() % 4);
-  for (size_t i = 0; i < limit; i += 4) {
-    ULONG i1 = 0;
-    ULONG i2 = 0;
-    ULONG i3 = 0;
-    ULONG i4 = 0;
-
-    result = jitInterface->Vtbl->Index32x4(jitInterface,
-                                           keys[i],
-                                           keys[i + 1],
-                                           keys[i + 2],
-                                           keys[i + 3],
-                                           &i1,
-                                           &i2,
-                                           &i3,
-                                           &i4);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(expected[i], i1);
-    EXPECT_EQ(expected[i + 1], i2);
-    EXPECT_EQ(expected[i + 2], i3);
-    EXPECT_EQ(expected[i + 3], i4);
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate1RXIndex32x8Assigned16MatchesIndex) {
-  const std::string keysPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.keys";
-  const std::string seedsPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.Mulshrolate1RX.seeds";
-  std::vector<ULONG> keys;
-  std::vector<ULONG> seeds;
-  if (!LoadKeysFromFile(keysPath, &keys)) {
-    GTEST_SKIP() << "Keys file unavailable: " << keysPath;
-  }
-  if (!LoadSeedsFromFile(seedsPath, &seeds) || seeds.size() < 3) {
-    GTEST_SKIP() << "Seeds file unavailable: " << seedsPath;
-  }
-
-  PPERFECT_HASH_TABLE table = CreateTableFromKeys(
-      keys, PerfectHashHashMulshrolate1RXFunctionId, true, 3, &seeds);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  PERFECT_HASH_TABLE_FLAGS flags = {0};
-  ASSERT_GE(shim->Vtbl->GetFlags(table, sizeof(flags), &flags), 0);
-  ASSERT_EQ(flags.AssignedElementSizeInBits << 3, 16u);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x8 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Index32x8 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  const size_t limit = keys.size() - (keys.size() % 8);
-  for (size_t i = 0; i < limit; i += 8) {
-    ULONG i1 = 0;
-    ULONG i2 = 0;
-    ULONG i3 = 0;
-    ULONG i4 = 0;
-    ULONG i5 = 0;
-    ULONG i6 = 0;
-    ULONG i7 = 0;
-    ULONG i8 = 0;
-
-    result = jitInterface->Vtbl->Index32x8(jitInterface,
-                                           keys[i],
-                                           keys[i + 1],
-                                           keys[i + 2],
-                                           keys[i + 3],
-                                           keys[i + 4],
-                                           keys[i + 5],
-                                           keys[i + 6],
-                                           keys[i + 7],
-                                           &i1,
-                                           &i2,
-                                           &i3,
-                                           &i4,
-                                           &i5,
-                                           &i6,
-                                           &i7,
-                                           &i8);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(expected[i], i1);
-    EXPECT_EQ(expected[i + 1], i2);
-    EXPECT_EQ(expected[i + 2], i3);
-    EXPECT_EQ(expected[i + 3], i4);
-    EXPECT_EQ(expected[i + 4], i5);
-    EXPECT_EQ(expected[i + 5], i6);
-    EXPECT_EQ(expected[i + 6], i7);
-    EXPECT_EQ(expected[i + 7], i8);
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate1RXIndex32x16Assigned16MatchesIndex) {
-  const std::string keysPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.keys";
-  const std::string seedsPath =
-      std::string(PERFECTHASH_TEST_ROOT_DIR) +
-      "/keys/HologramWorld-31016.Mulshrolate1RX.seeds";
-  std::vector<ULONG> keys;
-  std::vector<ULONG> seeds;
-  if (!LoadKeysFromFile(keysPath, &keys)) {
-    GTEST_SKIP() << "Keys file unavailable: " << keysPath;
-  }
-  if (!LoadSeedsFromFile(seedsPath, &seeds) || seeds.size() < 3) {
-    GTEST_SKIP() << "Seeds file unavailable: " << seedsPath;
-  }
-
-  PPERFECT_HASH_TABLE table = CreateTableFromKeys(
-      keys, PerfectHashHashMulshrolate1RXFunctionId, true, 3, &seeds);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  PERFECT_HASH_TABLE_FLAGS flags = {0};
-  ASSERT_GE(shim->Vtbl->GetFlags(table, sizeof(flags), &flags), 0);
-  ASSERT_EQ(flags.AssignedElementSizeInBits << 3, 16u);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x16 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Index32x16 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  const size_t limit = keys.size() - (keys.size() % 16);
-  for (size_t i = 0; i < limit; i += 16) {
-    ULONG index[16] = {};
-
-    result = jitInterface->Vtbl->Index32x16(jitInterface,
-                                            keys[i],
-                                            keys[i + 1],
-                                            keys[i + 2],
-                                            keys[i + 3],
-                                            keys[i + 4],
-                                            keys[i + 5],
-                                            keys[i + 6],
-                                            keys[i + 7],
-                                            keys[i + 8],
-                                            keys[i + 9],
-                                            keys[i + 10],
-                                            keys[i + 11],
-                                            keys[i + 12],
-                                            keys[i + 13],
-                                            keys[i + 14],
-                                            keys[i + 15],
-                                            &index[0],
-                                            &index[1],
-                                            &index[2],
-                                            &index[3],
-                                            &index[4],
-                                            &index[5],
-                                            &index[6],
-                                            &index[7],
-                                            &index[8],
-                                            &index[9],
-                                            &index[10],
-                                            &index[11],
-                                            &index[12],
-                                            &index[13],
-                                            &index[14],
-                                            &index[15]);
-    ASSERT_GE(result, 0);
-
-    for (size_t lane = 0; lane < 16; ++lane) {
-      EXPECT_EQ(expected[i + lane], index[lane]);
-    }
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate1RXIndex32x16MatchesIndex) {
-  const std::vector<ULONG> keys = {
-      1, 3, 5, 7, 11, 13, 17, 19,
-      23, 29, 31, 37, 41, 43, 47, 53,
-      59, 61, 67, 71, 73, 79, 83, 89,
-      97, 101, 103, 107, 109, 113, 127, 131,
-  };
-
-  PPERFECT_HASH_TABLE table =
-      CreateTableFromKeys(keys, PerfectHashHashMulshrolate1RXFunctionId);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x16 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Index32x16 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  for (size_t i = 0; i < keys.size(); i += 16) {
-    ULONG i1 = 0;
-    ULONG i2 = 0;
-    ULONG i3 = 0;
-    ULONG i4 = 0;
-    ULONG i5 = 0;
-    ULONG i6 = 0;
-    ULONG i7 = 0;
-    ULONG i8 = 0;
-    ULONG i9 = 0;
-    ULONG i10 = 0;
-    ULONG i11 = 0;
-    ULONG i12 = 0;
-    ULONG i13 = 0;
-    ULONG i14 = 0;
-    ULONG i15 = 0;
-    ULONG i16 = 0;
-
-    result = jitInterface->Vtbl->Index32x16(jitInterface,
-                                            keys[i],
-                                            keys[i + 1],
-                                            keys[i + 2],
-                                            keys[i + 3],
-                                            keys[i + 4],
-                                            keys[i + 5],
-                                            keys[i + 6],
-                                            keys[i + 7],
-                                            keys[i + 8],
-                                            keys[i + 9],
-                                            keys[i + 10],
-                                            keys[i + 11],
-                                            keys[i + 12],
-                                            keys[i + 13],
-                                            keys[i + 14],
-                                            keys[i + 15],
-                                            &i1,
-                                            &i2,
-                                            &i3,
-                                            &i4,
-                                            &i5,
-                                            &i6,
-                                            &i7,
-                                            &i8,
-                                            &i9,
-                                            &i10,
-                                            &i11,
-                                            &i12,
-                                            &i13,
-                                            &i14,
-                                            &i15,
-                                            &i16);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(expected[i], i1);
-    EXPECT_EQ(expected[i + 1], i2);
-    EXPECT_EQ(expected[i + 2], i3);
-    EXPECT_EQ(expected[i + 3], i4);
-    EXPECT_EQ(expected[i + 4], i5);
-    EXPECT_EQ(expected[i + 5], i6);
-    EXPECT_EQ(expected[i + 6], i7);
-    EXPECT_EQ(expected[i + 7], i8);
-    EXPECT_EQ(expected[i + 8], i9);
-    EXPECT_EQ(expected[i + 9], i10);
-    EXPECT_EQ(expected[i + 10], i11);
-    EXPECT_EQ(expected[i + 11], i12);
-    EXPECT_EQ(expected[i + 12], i13);
-    EXPECT_EQ(expected[i + 13], i14);
-    EXPECT_EQ(expected[i + 14], i15);
-    EXPECT_EQ(expected[i + 15], i16);
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
 TEST_F(PerfectHashOnlineTests,
        RawDogJitMulshrolate2RXIndex32x4MatchesIndex) {
   const std::vector<ULONG> keys = {
@@ -3685,254 +2800,6 @@ TEST_F(PerfectHashOnlineTests,
 
   PPERFECT_HASH_TABLE table =
       CreateTableFromKeys(keys, PerfectHashHashMulshrolate2RXFunctionId);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x16 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog AVX-512 Index32x16 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  for (size_t i = 0; i < keys.size(); i += 16) {
-    ULONG i1 = 0;
-    ULONG i2 = 0;
-    ULONG i3 = 0;
-    ULONG i4 = 0;
-    ULONG i5 = 0;
-    ULONG i6 = 0;
-    ULONG i7 = 0;
-    ULONG i8 = 0;
-    ULONG i9 = 0;
-    ULONG i10 = 0;
-    ULONG i11 = 0;
-    ULONG i12 = 0;
-    ULONG i13 = 0;
-    ULONG i14 = 0;
-    ULONG i15 = 0;
-    ULONG i16 = 0;
-
-    result = jitInterface->Vtbl->Index32x16(jitInterface,
-                                            keys[i],
-                                            keys[i + 1],
-                                            keys[i + 2],
-                                            keys[i + 3],
-                                            keys[i + 4],
-                                            keys[i + 5],
-                                            keys[i + 6],
-                                            keys[i + 7],
-                                            keys[i + 8],
-                                            keys[i + 9],
-                                            keys[i + 10],
-                                            keys[i + 11],
-                                            keys[i + 12],
-                                            keys[i + 13],
-                                            keys[i + 14],
-                                            keys[i + 15],
-                                            &i1,
-                                            &i2,
-                                            &i3,
-                                            &i4,
-                                            &i5,
-                                            &i6,
-                                            &i7,
-                                            &i8,
-                                            &i9,
-                                            &i10,
-                                            &i11,
-                                            &i12,
-                                            &i13,
-                                            &i14,
-                                            &i15,
-                                            &i16);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(expected[i], i1);
-    EXPECT_EQ(expected[i + 1], i2);
-    EXPECT_EQ(expected[i + 2], i3);
-    EXPECT_EQ(expected[i + 3], i4);
-    EXPECT_EQ(expected[i + 4], i5);
-    EXPECT_EQ(expected[i + 5], i6);
-    EXPECT_EQ(expected[i + 6], i7);
-    EXPECT_EQ(expected[i + 7], i8);
-    EXPECT_EQ(expected[i + 8], i9);
-    EXPECT_EQ(expected[i + 9], i10);
-    EXPECT_EQ(expected[i + 10], i11);
-    EXPECT_EQ(expected[i + 11], i12);
-    EXPECT_EQ(expected[i + 12], i13);
-    EXPECT_EQ(expected[i + 13], i14);
-    EXPECT_EQ(expected[i + 14], i15);
-    EXPECT_EQ(expected[i + 15], i16);
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate3RXMatchesSlowIndex) {
-  const std::vector<ULONG> keys = {
-      1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
-      59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113,
-  };
-
-  PPERFECT_HASH_TABLE table =
-      CreateTableFromKeys(keys, PerfectHashHashMulshrolate3RXFunctionId);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  ASSERT_NE(shim->Vtbl->SlowIndex, nullptr);
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog Mulshrolate3RX unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  for (ULONG key : keys) {
-    ULONG slowIndex = 0;
-    ULONG jitIndex = 0;
-
-    result = shim->Vtbl->SlowIndex(table, key, &slowIndex);
-    ASSERT_GE(result, 0);
-
-    result = shim->Vtbl->Index(table, key, &jitIndex);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(slowIndex, jitIndex);
-  }
-
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate3RXIndex32x8MatchesIndex) {
-  const std::vector<ULONG> keys = {
-      1, 3, 5, 7, 11, 13, 17, 19,
-      23, 29, 31, 37, 41, 43, 47, 53,
-      59, 61, 67, 71, 73, 79, 83, 89,
-      97, 101, 103, 107, 109, 113, 127, 131,
-  };
-
-  PPERFECT_HASH_TABLE table =
-      CreateTableFromKeys(keys, PerfectHashHashMulshrolate3RXFunctionId);
-  ASSERT_NE(table, nullptr);
-
-  auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-
-  std::vector<ULONG> expected(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    HRESULT result = shim->Vtbl->Index(table, keys[i], &expected[i]);
-    ASSERT_GE(result, 0);
-  }
-
-  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
-  compileFlags.Jit = TRUE;
-  compileFlags.JitBackendRawDog = TRUE;
-  compileFlags.JitIndex32x8 = TRUE;
-
-  HRESULT result = online_->Vtbl->CompileTable(online_, table, &compileFlags);
-  if (result == PH_E_NOT_IMPLEMENTED) {
-    shim->Vtbl->Release(table);
-    GTEST_SKIP() << "RawDog AVX2 Index32x8 unavailable on this host.";
-  }
-  ASSERT_GE(result, 0);
-
-  PPERFECT_HASH_TABLE_JIT_INTERFACE jitInterface = nullptr;
-  result = shim->Vtbl->QueryInterface(
-      table,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
-
-  for (size_t i = 0; i < keys.size(); i += 8) {
-    ULONG i1 = 0;
-    ULONG i2 = 0;
-    ULONG i3 = 0;
-    ULONG i4 = 0;
-    ULONG i5 = 0;
-    ULONG i6 = 0;
-    ULONG i7 = 0;
-    ULONG i8 = 0;
-
-    result = jitInterface->Vtbl->Index32x8(jitInterface,
-                                           keys[i],
-                                           keys[i + 1],
-                                           keys[i + 2],
-                                           keys[i + 3],
-                                           keys[i + 4],
-                                           keys[i + 5],
-                                           keys[i + 6],
-                                           keys[i + 7],
-                                           &i1,
-                                           &i2,
-                                           &i3,
-                                           &i4,
-                                           &i5,
-                                           &i6,
-                                           &i7,
-                                           &i8);
-    ASSERT_GE(result, 0);
-
-    EXPECT_EQ(expected[i], i1);
-    EXPECT_EQ(expected[i + 1], i2);
-    EXPECT_EQ(expected[i + 2], i3);
-    EXPECT_EQ(expected[i + 3], i4);
-    EXPECT_EQ(expected[i + 4], i5);
-    EXPECT_EQ(expected[i + 5], i6);
-    EXPECT_EQ(expected[i + 6], i7);
-    EXPECT_EQ(expected[i + 7], i8);
-  }
-
-  jitInterface->Vtbl->Release(jitInterface);
-  shim->Vtbl->Release(table);
-}
-
-TEST_F(PerfectHashOnlineTests,
-       RawDogJitMulshrolate3RXIndex32x16MatchesIndex) {
-  const std::vector<ULONG> keys = {
-      1, 3, 5, 7, 11, 13, 17, 19,
-      23, 29, 31, 37, 41, 43, 47, 53,
-      59, 61, 67, 71, 73, 79, 83, 89,
-      97, 101, 103, 107, 109, 113, 127, 131,
-  };
-
-  PPERFECT_HASH_TABLE table =
-      CreateTableFromKeys(keys, PerfectHashHashMulshrolate3RXFunctionId);
   ASSERT_NE(table, nullptr);
 
   auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
@@ -4417,9 +3284,7 @@ TEST_F(PerfectHashOnlineTests, JitIndexMatchesSlowIndex) {
   const PERFECT_HASH_HASH_FUNCTION_ID hashFunctions[] = {
       PerfectHashHashMultiplyShiftRFunctionId,
       PerfectHashHashMultiplyShiftRXFunctionId,
-      PerfectHashHashMulshrolate1RXFunctionId,
       PerfectHashHashMulshrolate2RXFunctionId,
-      PerfectHashHashMulshrolate3RXFunctionId,
       PerfectHashHashMulshrolate4RXFunctionId,
   };
 
@@ -5262,9 +4127,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysParityAcrossAllGoodHashes32And16) {
   const PERFECT_HASH_HASH_FUNCTION_ID kGoodHashes[] = {
       PerfectHashHashMultiplyShiftRFunctionId,
       PerfectHashHashMultiplyShiftRXFunctionId,
-      PerfectHashHashMulshrolate1RXFunctionId,
       PerfectHashHashMulshrolate2RXFunctionId,
-      PerfectHashHashMulshrolate3RXFunctionId,
       PerfectHashHashMulshrolate4RXFunctionId,
   };
 
@@ -5384,9 +4247,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
   load_flags.KeysAreSorted = TRUE;
 
   const PERFECT_HASH_HASH_FUNCTION_ID kRotateHashes[] = {
-      PerfectHashHashMulshrolate1RXFunctionId,
       PerfectHashHashMulshrolate2RXFunctionId,
-      PerfectHashHashMulshrolate3RXFunctionId,
       PerfectHashHashMulshrolate4RXFunctionId,
   };
 
@@ -5395,9 +4256,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
     // while fixing Seed3 = 0x0020201A so every attempt has Rotate1 = Rotate2 = 0.
     ULONG user_seeds[5] = {0u, 0u, 0x0020201Au, 0u, 0u};
     ULONG num_seeds =
-        (hash_id == PerfectHashHashMulshrolate3RXFunctionId)   ? 4u
-        : (hash_id == PerfectHashHashMulshrolate4RXFunctionId) ? 5u
-                                                               : 3u;
+        (hash_id == PerfectHashHashMulshrolate4RXFunctionId) ? 5u : 3u;
 
     for (bool allow_assigned16 : {false, true}) {
       std::vector<ULONG> ref_indexes;
@@ -5451,9 +4310,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
         fake_wrapper.Table = table;
         ASSERT_GE(PhOnlineJitGetTableInfo(&fake_wrapper, &info), 0);
         EXPECT_EQ((info.Seed3 & 0x0000FF00u), 0u);
-        if (hash_id != PerfectHashHashMulshrolate1RXFunctionId) {
-          EXPECT_EQ((info.Seed3 & 0x00FF0000u), 0u);
-        }
+        EXPECT_EQ((info.Seed3 & 0x00FF0000u), 0u);
 
         PH_ONLINE_JIT_TABLE_METRICS metrics = {};
         metrics.SizeOfStruct = sizeof(metrics);
@@ -5473,6 +4330,305 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
           EXPECT_EQ(cur_indexes, ref_indexes)
               << "Zero-rotate mismatch hash=" << hash_id
               << " a16=" << allow_assigned16 << " mode=" << mode;
+        }
+        shim->Vtbl->Release(table);
+      }
+    }
+  }
+
+  // Probe once on non-rotational MultiplyShiftRX whether RawDog vector
+  // Index32x8 (Bipartite) and LLVM vector Index32x8 (Classic) are compiled in
+  // and loadable/ISA-supported on this host.
+  bool rawdog_x8_supported = false;
+#if defined(PH_HAS_RAWDOG_JIT)
+  {
+    PERFECT_HASH_TABLE_CREATE_FLAGS probe_flags = {0};
+    probe_flags.NoFileIo = TRUE;
+    probe_flags.Quiet = TRUE;
+    probe_flags.UseBipartiteGraph = TRUE;
+    void *probe_raw = nullptr;
+    ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                  online_,
+                  static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                  static_cast<uint32_t>(PerfectHashHashMultiplyShiftRXFunctionId),
+                  static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                  sizeof(ULONG),
+                  static_cast<uint64_t>(keys.size()),
+                  const_cast<ULONG *>(keys.data()),
+                  &load_flags,
+                  &probe_flags,
+                  nullptr,
+                  1u,
+                  &probe_raw),
+              0);
+    ASSERT_NE(probe_raw, nullptr);
+    auto *probe_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(probe_raw);
+    auto *probe_shim = reinterpret_cast<PerfectHashTableShim *>(probe_raw);
+    PERFECT_HASH_TABLE_COMPILE_FLAGS probe_rd = {0};
+    probe_rd.Jit = TRUE;
+    probe_rd.JitBackendRawDog = TRUE;
+    probe_rd.JitIndex32x8 = TRUE;
+    probe_rd.JitVectorIndex32x8 = TRUE;
+    HRESULT probe_hr = online_->Vtbl->CompileTable(online_, probe_tbl, &probe_rd);
+    if (probe_hr >= 0) {
+      rawdog_x8_supported = true;
+    } else {
+      EXPECT_EQ(probe_hr, PH_E_NOT_IMPLEMENTED);
+    }
+    probe_shim->Vtbl->Release(probe_tbl);
+  }
+#endif
+
+  bool llvm_x8_supported = false;
+#if defined(PH_HAS_LLVM)
+  {
+    PERFECT_HASH_TABLE_CREATE_FLAGS probe_flags = {0};
+    probe_flags.NoFileIo = TRUE;
+    probe_flags.Quiet = TRUE;
+    void *probe_raw = nullptr;
+    ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                  online_,
+                  static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                  static_cast<uint32_t>(PerfectHashHashMultiplyShiftRXFunctionId),
+                  static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                  sizeof(ULONG),
+                  static_cast<uint64_t>(keys.size()),
+                  const_cast<ULONG *>(keys.data()),
+                  &load_flags,
+                  &probe_flags,
+                  nullptr,
+                  1u,
+                  &probe_raw),
+              0);
+    ASSERT_NE(probe_raw, nullptr);
+    auto *probe_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(probe_raw);
+    auto *probe_shim = reinterpret_cast<PerfectHashTableShim *>(probe_raw);
+    PERFECT_HASH_TABLE_COMPILE_FLAGS probe_llvm = {0};
+    probe_llvm.Jit = TRUE;
+    probe_llvm.JitBackendLlvm = TRUE;
+    probe_llvm.JitIndex32x8 = TRUE;
+    probe_llvm.JitVectorIndex32x8 = TRUE;
+    HRESULT probe_hr =
+        online_->Vtbl->CompileTable(online_, probe_tbl, &probe_llvm);
+    if (probe_hr >= 0) {
+      llvm_x8_supported = true;
+    } else {
+      EXPECT_EQ(probe_hr, PH_E_LLVM_BACKEND_NOT_FOUND);
+    }
+    probe_shim->Vtbl->Release(probe_tbl);
+  }
+#endif
+
+  // Also verify Bipartite mode when one leg's rotate count is fixed to 0
+  // (via Byte2 = 0x20 -> 0 or Byte3 = 0x20 -> 0) and the other leg's rotate
+  // count is fixed to 7, checking bit-exact Rot==0 handling across Scalar,
+  // AVX2, AVX-512, RawDog JIT (scalar + vector), and LLVM JIT!
+  for (PERFECT_HASH_HASH_FUNCTION_ID hash_id : kRotateHashes) {
+    for (ULONG seed3_mask : {0x00072000u, 0x00200700u}) {
+      ULONG user_seeds[5] = {0u, 0u, seed3_mask, 0u, 0u};
+      ULONG num_seeds =
+          (hash_id == PerfectHashHashMulshrolate4RXFunctionId) ? 5u : 3u;
+      std::vector<ULONG> ref_indexes;
+      uint64_t ref_attempts = 0;
+      for (int mode = 0; mode < 4; ++mode) {
+        PERFECT_HASH_TABLE_CREATE_FLAGS flags = {0};
+        flags.NoFileIo = TRUE;
+        flags.Quiet = TRUE;
+        flags.UseBipartiteGraph = TRUE;
+        flags.HashAllKeysFirst = (mode > 0) ? TRUE : FALSE;
+        flags.TryUseAvx2HashFunction = (mode >= 2) ? TRUE : FALSE;
+        flags.TryUseAvx512HashFunction = (mode == 3) ? TRUE : FALSE;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETER params[4] = {};
+        params[0].Id = TableCreateParameterGraphImplId;
+        params[0].AsULong = 3;
+        params[1].Id = TableCreateParameterSeedsId;
+        params[1].AsValueArray.Values = user_seeds;
+        params[1].AsValueArray.NumberOfValues = num_seeds;
+        params[1].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+        params[2].Id = TableCreateParameterRngId;
+        params[2].AsRngId = PerfectHashRngPhilox43210Id;
+        params[3].Id = TableCreateParameterRngSeedId;
+        params[3].AsULongLong = 0x2021050819811025ULL;
+
+        PERFECT_HASH_TABLE_CREATE_PARAMETERS create_params = {};
+        create_params.SizeOfStruct = sizeof(create_params);
+        create_params.NumberOfElements = 4;
+        create_params.Params = params;
+
+        void *raw_table = nullptr;
+        ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                      online_,
+                      static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                      static_cast<uint32_t>(hash_id),
+                      static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                      sizeof(ULONG),
+                      static_cast<uint64_t>(keys.size()),
+                      const_cast<ULONG *>(keys.data()),
+                      &load_flags,
+                      &flags,
+                      &create_params,
+                      1u,
+                      &raw_table),
+                  0);
+        ASSERT_NE(raw_table, nullptr);
+        auto *table = reinterpret_cast<PPERFECT_HASH_TABLE>(raw_table);
+        auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
+
+        PH_ONLINE_JIT_TABLE_METRICS metrics = {};
+        metrics.SizeOfStruct = sizeof(metrics);
+        ASSERT_GE(PhOnlineGetRawTableMetrics(raw_table, &metrics), 0);
+
+        std::vector<ULONG> cur_indexes(keys.size(), 0);
+        for (size_t i = 0; i < keys.size(); ++i) {
+          ASSERT_GE(shim->Vtbl->Index(table, keys[i], &cur_indexes[i]), 0);
+        }
+        if (mode == 0) {
+          ref_indexes = cur_indexes;
+          ref_attempts = metrics.NumberOfAttempts;
+
+          // Verify RawDog JIT (scalar + vector Index32x8) succeeds on this
+          // Bipartite Rot==0 table whenever RawDog x8 vector ISA is available,
+          // and verify LLVM JIT explicitly rejects Bipartite tables with
+          // PH_E_NOT_IMPLEMENTED.
+          {
+            PERFECT_HASH_TABLE_COMPILE_FLAGS rd_flags = {0};
+            rd_flags.Jit = TRUE;
+            rd_flags.JitBackendRawDog = TRUE;
+            rd_flags.JitIndex32x8 = TRUE;
+            rd_flags.JitVectorIndex32x8 = TRUE;
+            HRESULT rd_hr =
+                online_->Vtbl->CompileTable(online_, table, &rd_flags);
+            if (rawdog_x8_supported) {
+              ASSERT_GE(rd_hr, 0);
+              for (size_t i = 0; i < keys.size(); ++i) {
+                ULONG jidx = 0;
+                ASSERT_GE(shim->Vtbl->Index(table, keys[i], &jidx), 0);
+                EXPECT_EQ(jidx, ref_indexes[i]);
+              }
+              PPERFECT_HASH_TABLE_JIT_INTERFACE jit_if = nullptr;
+#ifdef PH_WINDOWS
+              HRESULT qi_hr = shim->Vtbl->QueryInterface(
+                  table,
+                  IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                  reinterpret_cast<void **>(&jit_if));
+#else
+              HRESULT qi_hr = shim->Vtbl->QueryInterface(
+                  table,
+                  &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                  reinterpret_cast<void **>(&jit_if));
+#endif
+              ASSERT_GE(qi_hr, 0);
+              ASSERT_NE(jit_if, nullptr);
+              ULONG out8[8] = {};
+              ASSERT_GE(jit_if->Vtbl->Index32x8(
+                            jit_if,
+                            keys[0], keys[1], keys[2], keys[3],
+                            keys[4], keys[5], keys[6], keys[7],
+                            &out8[0], &out8[1], &out8[2], &out8[3],
+                            &out8[4], &out8[5], &out8[6], &out8[7]),
+                        0);
+              for (size_t lane = 0; lane < 8; ++lane) {
+                EXPECT_EQ(out8[lane], ref_indexes[lane]);
+              }
+              jit_if->Vtbl->Release(jit_if);
+            } else {
+              EXPECT_EQ(rd_hr, PH_E_NOT_IMPLEMENTED);
+            }
+
+            PERFECT_HASH_TABLE_COMPILE_FLAGS llvm_bip_flags = {0};
+            llvm_bip_flags.Jit = TRUE;
+            llvm_bip_flags.JitBackendLlvm = TRUE;
+            llvm_bip_flags.JitIndex32x8 = TRUE;
+            llvm_bip_flags.JitVectorIndex32x8 = TRUE;
+            HRESULT llvm_bip_hr =
+                online_->Vtbl->CompileTable(online_, table, &llvm_bip_flags);
+            if (llvm_x8_supported) {
+              EXPECT_EQ(llvm_bip_hr, PH_E_NOT_IMPLEMENTED);
+            } else {
+              EXPECT_TRUE(llvm_bip_hr == PH_E_NOT_IMPLEMENTED ||
+                          llvm_bip_hr == PH_E_LLVM_BACKEND_NOT_FOUND);
+            }
+          }
+
+          // Also solve an ordinary Classic (non-bipartite) Rot==0 table so
+          // LLVM JIT vector Index32x8 parity is genuinely compiled and tested!
+          {
+            PERFECT_HASH_TABLE_CREATE_FLAGS classic_flags = {0};
+            classic_flags.NoFileIo = TRUE;
+            classic_flags.Quiet = TRUE;
+            classic_flags.HashAllKeysFirst = TRUE;
+            void *classic_raw = nullptr;
+            ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                          online_,
+                          static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                          static_cast<uint32_t>(hash_id),
+                          static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                          sizeof(ULONG),
+                          static_cast<uint64_t>(keys.size()),
+                          const_cast<ULONG *>(keys.data()),
+                          &load_flags,
+                          &classic_flags,
+                          &create_params,
+                          1u,
+                          &classic_raw),
+                      0);
+            ASSERT_NE(classic_raw, nullptr);
+            auto *classic_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(classic_raw);
+            auto *classic_shim = reinterpret_cast<PerfectHashTableShim *>(classic_raw);
+            std::vector<ULONG> classic_ref(keys.size(), 0);
+            for (size_t i = 0; i < keys.size(); ++i) {
+              ASSERT_GE(classic_shim->Vtbl->Index(classic_tbl, keys[i], &classic_ref[i]), 0);
+            }
+
+            PERFECT_HASH_TABLE_COMPILE_FLAGS llvm_flags = {0};
+            llvm_flags.Jit = TRUE;
+            llvm_flags.JitBackendLlvm = TRUE;
+            llvm_flags.JitIndex32x8 = TRUE;
+            llvm_flags.JitVectorIndex32x8 = TRUE;
+            HRESULT llvm_hr =
+                online_->Vtbl->CompileTable(online_, classic_tbl, &llvm_flags);
+            if (llvm_x8_supported) {
+              ASSERT_GE(llvm_hr, 0);
+              for (size_t i = 0; i < keys.size(); ++i) {
+                ULONG lidx = 0;
+                ASSERT_GE(classic_shim->Vtbl->Index(classic_tbl, keys[i], &lidx), 0);
+                EXPECT_EQ(lidx, classic_ref[i]);
+              }
+              PPERFECT_HASH_TABLE_JIT_INTERFACE llvm_jit_if = nullptr;
+#ifdef PH_WINDOWS
+              HRESULT llvm_qi_hr = classic_shim->Vtbl->QueryInterface(
+                  classic_tbl,
+                  IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                  reinterpret_cast<void **>(&llvm_jit_if));
+#else
+              HRESULT llvm_qi_hr = classic_shim->Vtbl->QueryInterface(
+                  classic_tbl,
+                  &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                  reinterpret_cast<void **>(&llvm_jit_if));
+#endif
+              ASSERT_GE(llvm_qi_hr, 0);
+              ASSERT_NE(llvm_jit_if, nullptr);
+              ULONG llvm_out8[8] = {};
+              ASSERT_GE(llvm_jit_if->Vtbl->Index32x8(
+                            llvm_jit_if,
+                            keys[0], keys[1], keys[2], keys[3],
+                            keys[4], keys[5], keys[6], keys[7],
+                            &llvm_out8[0], &llvm_out8[1], &llvm_out8[2], &llvm_out8[3],
+                            &llvm_out8[4], &llvm_out8[5], &llvm_out8[6], &llvm_out8[7]),
+                        0);
+              for (size_t lane = 0; lane < 8; ++lane) {
+                EXPECT_EQ(llvm_out8[lane], classic_ref[lane]);
+              }
+              llvm_jit_if->Vtbl->Release(llvm_jit_if);
+            } else {
+              EXPECT_EQ(llvm_hr, PH_E_LLVM_BACKEND_NOT_FOUND);
+            }
+            classic_shim->Vtbl->Release(classic_tbl);
+          }
+        } else {
+          EXPECT_EQ(metrics.NumberOfAttempts, ref_attempts);
+          EXPECT_EQ(cur_indexes, ref_indexes);
         }
         shim->Vtbl->Release(table);
       }
@@ -5728,7 +4884,7 @@ TEST_F(PerfectHashOnlineTests, CudaChm02ParallelPeelingAndAssignBijection) {
         HRESULT hr = PhOnlineCreateRawTableWithConcurrency(
             online_,
             PerfectHashChm02AlgorithmId,
-            PerfectHashHashMulshrolate3RXFunctionId,
+            PerfectHashHashMulshrolate4RXFunctionId,
             PerfectHashAndMaskFunctionId,
             sizeof(ULONG),
             keys.size(),
@@ -5767,12 +4923,10 @@ TEST_F(PerfectHashOnlineTests, CudaChm02ParallelPeelingAndAssignBijection) {
 #endif
 
 TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeysParity) {
-  const PERFECT_HASH_HASH_FUNCTION_ID kHashes[6] = {
+  const PERFECT_HASH_HASH_FUNCTION_ID kHashes[4] = {
       PerfectHashHashMultiplyShiftRFunctionId,
       PerfectHashHashMultiplyShiftRXFunctionId,
-      PerfectHashHashMulshrolate1RXFunctionId,
       PerfectHashHashMulshrolate2RXFunctionId,
-      PerfectHashHashMulshrolate3RXFunctionId,
       PerfectHashHashMulshrolate4RXFunctionId,
   };
 
@@ -5794,7 +4948,7 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
     load_flags.KeysAreSorted = TRUE;
 
     for (auto hash_id : kHashes) {
-      // To keep test runtime sub-second on 32769 keys across 6 hashes, test all 6 hashes on 257 keys
+      // To keep test runtime sub-second on 32769 keys across 4 hashes, test all 4 hashes on 257 keys
       // and MultiplyShiftR + Mulshrolate4RX across all 4 modes on 32769 keys.
       if (key_count > 1000 &&
           hash_id != PerfectHashHashMultiplyShiftRFunctionId &&
@@ -5965,7 +5119,7 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
         keys_path.string(),
         out_dir.string(),
         "Chm01",
-        "Mulshrolate3RX",
+        "Mulshrolate4RX",
         "And",
         "4",
         "--Quiet",
@@ -6112,6 +5266,78 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
       EXPECT_EQ(write_info_and_load(0u), S_OK);
       EXPECT_EQ(write_info_and_load(8u), PH_E_INVARIANT_CHECK_FAILED);
       EXPECT_EQ(write_info_and_load(4u), PH_E_INVARIANT_CHECK_FAILED);
+
+      // Verify bidirectional .pht1 header versioning:
+      //   1. V2 magic differs from legacy V1 magic (so pre-cull V1 binaries
+      //      reject V2 .pht1 files with PH_E_INVALID_MAGIC_VALUES).
+      //   2. Pre-cull V1 magic (0x25101981 / 0x17071953) is recognized and
+      //      rejected with PH_E_INVALID_HASH_FUNCTION_ID.
+      //   3. V2 magic lacking Flags.CuratedHashSetV2 (bit 3 of word 3) is
+      //      rejected with PH_E_INVALID_HASH_FUNCTION_ID.
+      //   4. Arbitrary non-V1/non-V2 magic is rejected with
+      //      PH_E_INVALID_MAGIC_VALUES.
+      {
+        constexpr uint32_t kLegacyV1MagicLow = 0x25101981u;
+        constexpr uint32_t kLegacyV1MagicHigh = 0x17071953u;
+        constexpr size_t kFlagsWordIdx = 3;
+        constexpr uint32_t kCuratedHashSetV2Bit = (1u << 3);
+        EXPECT_NE(orig_words[0], kLegacyV1MagicLow);
+        EXPECT_EQ(orig_words[0], (kLegacyV1MagicLow ^ 0x00000002u));
+        EXPECT_EQ(orig_words[1], kLegacyV1MagicHigh);
+        ASSERT_NE(orig_words[kFlagsWordIdx] & kCuratedHashSetV2Bit, 0u);
+
+        auto probe_patched_words = [&](const std::vector<uint32_t> &words) -> HRESULT {
+          {
+            std::ofstream info_out(
+                info_stream_path, std::ios::binary | std::ios::trunc);
+            EXPECT_TRUE(static_cast<bool>(info_out));
+            info_out.write(
+                reinterpret_cast<const char *>(words.data()),
+                static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
+          }
+          PPERFECT_HASH_TABLE probe_table = nullptr;
+          const HRESULT create_probe_hr = classFactory_->Vtbl->CreateInstance(
+              classFactory_,
+              nullptr,
+#ifdef PH_WINDOWS
+              IID_PERFECT_HASH_TABLE,
+#else
+              &IID_PERFECT_HASH_TABLE,
+#endif
+              reinterpret_cast<void **>(&probe_table));
+          EXPECT_GE(create_probe_hr, 0);
+          auto *probe_shim =
+              reinterpret_cast<PerfectHashTableShim *>(probe_table);
+          HRESULT hr = probe_shim->Vtbl->Load(
+              probe_table, nullptr, &table_path_u, nullptr);
+          probe_shim->Vtbl->Release(probe_table);
+          return hr;
+        };
+
+        std::vector<uint32_t> legacy_v1_magic = orig_words;
+        legacy_v1_magic[0] = kLegacyV1MagicLow;
+        legacy_v1_magic[kFlagsWordIdx] &= ~kCuratedHashSetV2Bit;
+        EXPECT_EQ(probe_patched_words(legacy_v1_magic),
+                  PH_E_INVALID_HASH_FUNCTION_ID);
+
+        std::vector<uint32_t> missing_v2_flag = orig_words;
+        missing_v2_flag[kFlagsWordIdx] &= ~kCuratedHashSetV2Bit;
+        EXPECT_EQ(probe_patched_words(missing_v2_flag),
+                  PH_E_INVALID_HASH_FUNCTION_ID);
+
+        std::vector<uint32_t> bogus_magic = orig_words;
+        bogus_magic[0] = 0xDEADBEEFu;
+        EXPECT_EQ(probe_patched_words(bogus_magic),
+                  PH_E_INVALID_MAGIC_VALUES);
+
+        // Restore valid :Info stream.
+        std::ofstream restore_out(
+            info_stream_path, std::ios::binary | std::ios::trunc);
+        EXPECT_TRUE(static_cast<bool>(restore_out));
+        restore_out.write(
+            reinterpret_cast<const char *>(orig_words.data()),
+            static_cast<std::streamsize>(orig_words.size() * sizeof(uint32_t)));
+      }
     }
   }
 }
@@ -6165,7 +5391,7 @@ TEST_F(PerfectHashOnlineTests,
     ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
                   online_,
                   static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
-                  static_cast<uint32_t>(PerfectHashHashMulshrolate3RXFunctionId),
+                  static_cast<uint32_t>(PerfectHashHashMulshrolate4RXFunctionId),
                   static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
                   sizeof(ULONG),
                   static_cast<uint64_t>(keys.size()),
@@ -6234,7 +5460,7 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
   const std::vector<Chm02Case> cases = {
       {"bipartite16",
        12000,
-       "Mulshrolate3RX",
+       "Mulshrolate4RX",
        {"--UseBipartiteGraph", "--FindBestGraph",
         "--BestCoverageType=HighestNumberOfEmptyCacheLines",
         "--FixedAttempts=16", "--Rng=Philox43210", "--RngSeed=2026"},
@@ -6242,7 +5468,7 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
        false},
       {"fastrange_hybrid16",
        33000,
-       "Mulshrolate3RX",
+       "Mulshrolate4RX",
        {"--UseFastRange", "--FindBestGraph",
         "--BestCoverageType=HighestNumberOfEmptyCacheLines",
         "--FixedAttempts=16", "--Rng=Philox43210", "--RngSeed=2026"},

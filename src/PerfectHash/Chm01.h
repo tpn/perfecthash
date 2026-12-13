@@ -250,18 +250,8 @@ PhChm01HashPair32(
                 U2 = Key * Seed2;
                 break;
 
-            case PerfectHashHashMulshrolate1RXFunctionId:
-                U1 = RotateRight32(Key * Seed1, Seed3.Byte2 & 31u);
-                U2 = Key * Seed2;
-                break;
-
             case PerfectHashHashMulshrolate2RXFunctionId:
                 U1 = RotateRight32(Key * Seed1, Seed3.Byte2 & 31u);
-                U2 = RotateRight32(Key * Seed2, Seed3.Byte3 & 31u);
-                break;
-
-            case PerfectHashHashMulshrolate3RXFunctionId:
-                U1 = RotateRight32(Key * Seed1, Seed3.Byte2 & 31u) * Seeds[3];
                 U2 = RotateRight32(Key * Seed2, Seed3.Byte3 & 31u);
                 break;
 

@@ -123,10 +123,19 @@ typedef union _TABLE_INFO_ON_DISK_FLAGS {
         ULONG UsingFastRange:1;
 
         //
+        // When set, indicates HashFunctionId uses the post-cull curated 4-hash
+        // enumeration (IDs 1..4).  Older .pht1 headers lacking this bit are
+        // rejected on load so legacy hash IDs cannot silently alias onto a
+        // different hash routine.
+        //
+
+        ULONG CuratedHashSetV2:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:29;
+        ULONG Unused:28;
 
     };
 
@@ -452,54 +461,11 @@ PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexImplChm01;
 PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexImplChm02;
 
 //
-// For each algorithm, declare fast-index impl routines.  These differ from the
-// normal index routines in that they inline the hash and mask logic (for a
-// given hash and mask combo), removing the vtbl overhead.
-//
-
-PERFECT_HASH_TABLE_INDEX
-    PerfectHashTableFastIndexImplChm01Crc32Rotate15HashAndMask;
-
-PERFECT_HASH_TABLE_INDEX
-    PerfectHashTableFastIndexImplChm01Crc32RotateXHashAndMask;
-
-PERFECT_HASH_TABLE_INDEX
-    PerfectHashTableFastIndexImplChm01Crc32RotateXYHashAndMask;
-
-PERFECT_HASH_TABLE_INDEX
-    PerfectHashTableFastIndexImplChm01Crc32RotateWXYZHashAndMask;
-
-PERFECT_HASH_TABLE_INDEX PerfectHashTableFastIndexImplChm01JenkinsHashAndMask;
-
-//
-// Define a helper structure for capturing fast index routines for a subset
-// of hash/mask combinations.  These routines inline the hashing and masking
-// such that they're essentially leaf entries, and avoid the COM vtbl overhead.
-// This is used by our constants module.
-//
-
-//
-// Disable warning C4820:
-//      '<anonymous-tag>': '4' bytes padding added after data member ...
+// Define a helper structure for raw C strings of the Index() implementation.
 //
 
 #pragma warning(push)
 #pragma warning(disable: 4820)
-typedef struct _PERFECT_HASH_TABLE_FAST_INDEX_TUPLE {
-    PERFECT_HASH_ALGORITHM_ID AlgorithmId;
-    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
-    PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
-    PPERFECT_HASH_TABLE_INDEX FastIndex;
-} PERFECT_HASH_TABLE_FAST_INDEX_TUPLE;
-typedef PERFECT_HASH_TABLE_FAST_INDEX_TUPLE
-      *PPERFECT_HASH_TABLE_FAST_INDEX_TUPLE;
-typedef const PERFECT_HASH_TABLE_FAST_INDEX_TUPLE
-           *PCPERFECT_HASH_TABLE_FAST_INDEX_TUPLE;
-
-//
-// As above, but for raw C strings of the Index() implementation.
-//
-
 typedef struct _PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE {
     PERFECT_HASH_ALGORITHM_ID AlgorithmId;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;

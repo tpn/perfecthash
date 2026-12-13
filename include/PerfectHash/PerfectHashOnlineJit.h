@@ -69,14 +69,9 @@ typedef struct PH_ONLINE_JIT_TABLE_INFO {
 
 typedef enum PH_ONLINE_JIT_HASH_FUNCTION {
     PhOnlineJitHashMultiplyShiftR = 0,
-    PhOnlineJitHashMultiplyShiftLR,
-    PhOnlineJitHashMultiplyShiftRMultiply,
-    PhOnlineJitHashMultiplyShiftR2,
-    PhOnlineJitHashMultiplyShiftRX,
-    PhOnlineJitHashMulshrolate1RX,
-    PhOnlineJitHashMulshrolate2RX,
-    PhOnlineJitHashMulshrolate3RX,
-    PhOnlineJitHashMulshrolate4RX,
+    PhOnlineJitHashMultiplyShiftRX = 1,
+    PhOnlineJitHashMulshrolate2RX = 2,
+    PhOnlineJitHashMulshrolate4RX = 3,
 } PH_ONLINE_JIT_HASH_FUNCTION;
 
 typedef enum PH_ONLINE_JIT_BACKEND {
@@ -104,8 +99,8 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT      (1u << 6)
 
 //
-// Solve on the GPU with Chm02. Supports MultiplyShiftR, MultiplyShiftRX
-// and Mulshrolate1RX through Mulshrolate4RX. For literal key zero, specify
+// Solve on the GPU with Chm02. Supports MultiplyShiftR, MultiplyShiftRX,
+// Mulshrolate2RX and Mulshrolate4RX. For literal key zero, specify
 // BIPARTITE or FASTRANGE. COMPACT_PILOT uses its own bucket/pilot solver
 // and cannot be combined with CUDA_SOLVE. Lookup is independent of solving.
 //
@@ -123,6 +118,13 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA (1u << 1)
 
 #define PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF     100u
+#define PH_ONLINE_JIT_HASH_ABI_VERSION                 2u
+
+PH_ONLINE_JIT_API
+uint32_t
+PhOnlineJitGetHashAbiVersion(
+    void
+    );
 
 PH_ONLINE_JIT_API
 int32_t
@@ -395,7 +397,11 @@ typedef struct PH_ONLINE_JIT_TABLE_METRICS {
 // `NumberOfTableElements = RemapCount * 4 + TotalBuckets` (the packed byte
 // count matching `PhOnlineJitGetCudaTableData`), whereas
 // `PhOnlineJitGetTableMetrics` reports `NumberOfTableElements = TotalBuckets`
-// alongside `TableDataSizeInBytes = RemapCount * 4 + TotalBuckets`.
+// alongside `TableDataSizeInBytes = RemapCount * 4 + TotalBuckets`. Both
+// `PhOnlineJitGetTableInfo` and `PhOnlineJitGetTableMetrics` report the public
+// `PH_ONLINE_JIT_HASH_FUNCTION` enum in `HashFunctionId` (note:
+// `PhOnlineGetRawTableMetrics` reports the raw internal `PERFECT_HASH_TABLE`
+// `HashFunctionId` for internal callers).
 //
 
 PH_ONLINE_JIT_API

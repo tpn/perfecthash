@@ -101,47 +101,10 @@ set(Private_Header_Files_28Auto-Generated29
     "CompiledPerfectHashTableBenchmarkFullExe_CSource_RawCString.h"
     "CompiledPerfectHashTableBenchmarkIndex_CSource_RawCString.h"
     "CompiledPerfectHashTableBenchmarkIndexExe_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexAddSubXorAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexCrc32And_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexCrc32NotAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexCrc32Rotate15And_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexCrc32RotateWXYZAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexCrc32RotateXAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexCrc32RotateXorAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexCrc32RotateXYAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexDjbAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexDjbXorAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexDummyAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexFnvAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexJenkinsAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexJenkinsModAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexJenkinsModulus_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiply643ShiftRAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiply644ShiftRAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyRotateLRAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyRotateR2And_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyRotateRAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyRotateRMultiplyAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyShiftLRAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyShiftR2And_CSource_RawCString.h"
     "CompiledPerfectHashTableChm01IndexMultiplyShiftRAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyShiftRMultiplyAnd_CSource_RawCString.h"
     "CompiledPerfectHashTableChm01IndexMultiplyShiftRXAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMultiplyXorAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexRotateMultiplyXorRotate2And_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexRotateMultiplyXorRotateAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexRotateRMultiplyAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexRotateRMultiplyRotateRAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexRotateXorAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexScratchAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexShiftMultiplyXorShift2And_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexShiftMultiplyXorShiftAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMulshrolate1RXAnd_CSource_RawCString.h"
     "CompiledPerfectHashTableChm01IndexMulshrolate2RXAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexMulshrolate3RXAnd_CSource_RawCString.h"
     "CompiledPerfectHashTableChm01IndexMulshrolate4RXAnd_CSource_RawCString.h"
-    "CompiledPerfectHashTableChm01IndexXorAnd_CSource_RawCString.h"
     "CompiledPerfectHashTableIndexRoutines.h"
     "CompiledPerfectHashTableRoutines_CSource_RawCString.h"
     "CompiledPerfectHashTableRoutinesPost_CSource_RawCString.h"
@@ -467,18 +430,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             set(RAWDOG_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMultiplyShiftR_x64.h"
             )
-            set(RAWDOG_M1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX_x64.nasm"
-            )
-            set(RAWDOG_M1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX_x64.o"
-            )
-            set(RAWDOG_M1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX_x64.bin"
-            )
-            set(RAWDOG_M1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX_x64.h"
-            )
             set(RAWDOG_MSR16_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMultiplyShiftR16_x64.nasm"
             )
@@ -490,18 +441,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
             set(RAWDOG_MSR16_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMultiplyShiftR16_x64.h"
-            )
-            set(RAWDOG_M1RX16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16_x64.nasm"
-            )
-            set(RAWDOG_M1RX16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16_x64.o"
-            )
-            set(RAWDOG_M1RX16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16_x64.bin"
-            )
-            set(RAWDOG_M1RX16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16_x64.h"
             )
             set(RAWDOG_M2_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate2RX_x64.nasm"
@@ -648,152 +587,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate2RX16Avx512_v2_x64.h"
             )
 
-            set(RAWDOG_M3_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX_x64.nasm"
-            )
-            set(RAWDOG_M3_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX_x64.o"
-            )
-            set(RAWDOG_M3_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX_x64.bin"
-            )
-            set(RAWDOG_M3_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX_x64.h"
-            )
-            set(RAWDOG_M3RX16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16_x64.nasm"
-            )
-            set(RAWDOG_M3RX16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16_x64.o"
-            )
-            set(RAWDOG_M3RX16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16_x64.bin"
-            )
-            set(RAWDOG_M3RX16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16_x64.h"
-            )
-            set(RAWDOG_M3_AVX2_V1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v1_x64.nasm"
-            )
-            set(RAWDOG_M3_AVX2_V1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v1_x64.o"
-            )
-            set(RAWDOG_M3_AVX2_V1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v1_x64.bin"
-            )
-            set(RAWDOG_M3_AVX2_V1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX2_V1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v1_x64.nasm"
-            )
-            set(RAWDOG_M3RX16_AVX2_V1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v1_x64.o"
-            )
-            set(RAWDOG_M3RX16_AVX2_V1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v1_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX2_V1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64.h"
-            )
-            set(RAWDOG_M3_AVX2_V2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v2_x64.nasm"
-            )
-            set(RAWDOG_M3_AVX2_V2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v2_x64.o"
-            )
-            set(RAWDOG_M3_AVX2_V2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v2_x64.bin"
-            )
-            set(RAWDOG_M3_AVX2_V2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64.h"
-            )
-            set(RAWDOG_M3_AVX2_V3_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v3_x64.nasm"
-            )
-            set(RAWDOG_M3_AVX2_V3_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v3_x64.o"
-            )
-            set(RAWDOG_M3_AVX2_V3_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v3_x64.bin"
-            )
-            set(RAWDOG_M3_AVX2_V3_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX2_V2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v2_x64.nasm"
-            )
-            set(RAWDOG_M3RX16_AVX2_V2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v2_x64.o"
-            )
-            set(RAWDOG_M3RX16_AVX2_V2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v2_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX2_V2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX2_V3_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v3_x64.nasm"
-            )
-            set(RAWDOG_M3RX16_AVX2_V3_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v3_x64.o"
-            )
-            set(RAWDOG_M3RX16_AVX2_V3_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v3_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX2_V3_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64.h"
-            )
-            set(RAWDOG_M3_AVX512_V1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v1_x64.nasm"
-            )
-            set(RAWDOG_M3_AVX512_V1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v1_x64.o"
-            )
-            set(RAWDOG_M3_AVX512_V1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v1_x64.bin"
-            )
-            set(RAWDOG_M3_AVX512_V1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64.h"
-            )
-            set(RAWDOG_M3_AVX512_V2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v2_x64.nasm"
-            )
-            set(RAWDOG_M3_AVX512_V2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v2_x64.o"
-            )
-            set(RAWDOG_M3_AVX512_V2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v2_x64.bin"
-            )
-            set(RAWDOG_M3_AVX512_V2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX512_V1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v1_x64.nasm"
-            )
-            set(RAWDOG_M3RX16_AVX512_V1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v1_x64.o"
-            )
-            set(RAWDOG_M3RX16_AVX512_V1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v1_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX512_V1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX512_V2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v2_x64.nasm"
-            )
-            set(RAWDOG_M3RX16_AVX512_V2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v2_x64.o"
-            )
-            set(RAWDOG_M3RX16_AVX512_V2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v2_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX512_V2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64.h"
-            )
-
-
             set(RAWDOG_M4_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate4RX_x64.nasm"
             )
@@ -840,10 +633,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                 PerfectHashJitIndexMultiplyShiftRX16Index32x8_x64
                 PerfectHashJitIndexMultiplyShiftRXIndex32x16_x64
                 PerfectHashJitIndexMultiplyShiftRX16Index32x16_x64
-                PerfectHashJitIndexMulshrolate1RXIndex32x4_x64
-                PerfectHashJitIndexMulshrolate1RX16Index32x4_x64
-                PerfectHashJitIndexMulshrolate1RXIndex32x4Avx2_x64
-                PerfectHashJitIndexMulshrolate1RX16Index32x4Avx2_x64
                 PerfectHashJitIndexMulshrolate2RXIndex32x4_x64
                 PerfectHashJitIndexMulshrolate2RX16Index32x4_x64
                 PerfectHashJitIndexMulshrolate2RXIndex32x4Avx2_x64
@@ -852,20 +641,12 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                 PerfectHashJitIndexMulshrolate2RX16Index32x8_x64
                 PerfectHashJitIndexMulshrolate2RXIndex32x16_x64
                 PerfectHashJitIndexMulshrolate2RX16Index32x16_x64
-                PerfectHashJitIndexMulshrolate3RXIndex32x8_x64
-                PerfectHashJitIndexMulshrolate3RX16Index32x8_x64
-                PerfectHashJitIndexMulshrolate3RXIndex32x16_x64
-                PerfectHashJitIndexMulshrolate3RX16Index32x16_x64
                 PerfectHashJitIndexMulshrolate4RXIndex32x4_x64
                 PerfectHashJitIndexMulshrolate4RX16Index32x4_x64
                 PerfectHashJitIndexMulshrolate4RXIndex32x8_x64
                 PerfectHashJitIndexMulshrolate4RX16Index32x8_x64
                 PerfectHashJitIndexMulshrolate4RXIndex32x16_x64
                 PerfectHashJitIndexMulshrolate4RX16Index32x16_x64
-                PerfectHashJitIndexMulshrolate1RXIndex32x8_x64
-                PerfectHashJitIndexMulshrolate1RX16Index32x8_x64
-                PerfectHashJitIndexMulshrolate1RXIndex32x16_x64
-                PerfectHashJitIndexMulshrolate1RX16Index32x16_x64
             )
             set(RAWDOG_EXTRA_HDRS "")
             foreach(RAWDOG_EXTRA_BLOB ${RAWDOG_EXTRA_BLOBS})
@@ -938,27 +719,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
 
             add_custom_command(
-                OUTPUT ${RAWDOG_M1_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M1_OBJ}"
-                        "${RAWDOG_M1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M1_BIN}
-                        "${RAWDOG_M1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1_BIN}"
-                        --output "${RAWDOG_M1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX_x64
-                DEPENDS
-                    "${RAWDOG_M1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX..."
-                VERBATIM
-            )
-
-            add_custom_command(
                 OUTPUT ${RAWDOG_MSR16_HDR}
                 COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
                         -f elf64
@@ -976,27 +736,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                     "${RAWDOG_MSR16_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR16..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M1RX16_OBJ}"
-                        "${RAWDOG_M1RX16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M1RX16_BIN}
-                        "${RAWDOG_M1RX16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_BIN}"
-                        --output "${RAWDOG_M1RX16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16_x64
-                DEPENDS
-                    "${RAWDOG_M1RX16_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16..."
                 VERBATIM
             )
 
@@ -1253,259 +992,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
 
             add_custom_command(
-                OUTPUT ${RAWDOG_M3_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3_OBJ}"
-                        "${RAWDOG_M3_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3_BIN}
-                        "${RAWDOG_M3_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_BIN}"
-                        --output "${RAWDOG_M3_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX_x64
-                DEPENDS
-                    "${RAWDOG_M3_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3RX16_OBJ}"
-                        "${RAWDOG_M3RX16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3RX16_BIN}
-                        "${RAWDOG_M3RX16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_BIN}"
-                        --output "${RAWDOG_M3RX16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX2_V1_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3_AVX2_V1_OBJ}"
-                        "${RAWDOG_M3_AVX2_V1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3_AVX2_V1_BIN}
-                        "${RAWDOG_M3_AVX2_V1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX2_V1_BIN}"
-                        --output "${RAWDOG_M3_AVX2_V1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX2_V1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX2 v1..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX2_V2_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3_AVX2_V2_OBJ}"
-                        "${RAWDOG_M3_AVX2_V2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3_AVX2_V2_BIN}
-                        "${RAWDOG_M3_AVX2_V2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX2_V2_BIN}"
-                        --output "${RAWDOG_M3_AVX2_V2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX2_V2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX2 v2..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX2_V3_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3_AVX2_V3_OBJ}"
-                        "${RAWDOG_M3_AVX2_V3_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3_AVX2_V3_BIN}
-                        "${RAWDOG_M3_AVX2_V3_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX2_V3_BIN}"
-                        --output "${RAWDOG_M3_AVX2_V3_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX2_V3_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX2 v3..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX2_V1_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3RX16_AVX2_V1_OBJ}"
-                        "${RAWDOG_M3RX16_AVX2_V1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3RX16_AVX2_V1_BIN}
-                        "${RAWDOG_M3RX16_AVX2_V1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX2_V1_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX2_V1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX2_V1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX2 v1..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX2_V2_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3RX16_AVX2_V2_OBJ}"
-                        "${RAWDOG_M3RX16_AVX2_V2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3RX16_AVX2_V2_BIN}
-                        "${RAWDOG_M3RX16_AVX2_V2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX2_V2_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX2_V2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX2_V2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX2 v2..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX2_V3_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3RX16_AVX2_V3_OBJ}"
-                        "${RAWDOG_M3RX16_AVX2_V3_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3RX16_AVX2_V3_BIN}
-                        "${RAWDOG_M3RX16_AVX2_V3_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX2_V3_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX2_V3_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX2_V3_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX2 v3..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX512_V1_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3_AVX512_V1_OBJ}"
-                        "${RAWDOG_M3_AVX512_V1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3_AVX512_V1_BIN}
-                        "${RAWDOG_M3_AVX512_V1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX512_V1_BIN}"
-                        --output "${RAWDOG_M3_AVX512_V1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX512_V1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX-512 v1..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX512_V2_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3_AVX512_V2_OBJ}"
-                        "${RAWDOG_M3_AVX512_V2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3_AVX512_V2_BIN}
-                        "${RAWDOG_M3_AVX512_V2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX512_V2_BIN}"
-                        --output "${RAWDOG_M3_AVX512_V2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX512_V2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX-512 v2..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX512_V1_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3RX16_AVX512_V1_OBJ}"
-                        "${RAWDOG_M3RX16_AVX512_V1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3RX16_AVX512_V1_BIN}
-                        "${RAWDOG_M3RX16_AVX512_V1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX512_V1_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX512_V1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX512_V1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX-512 v1..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX512_V2_HDR}
-                COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
-                        -f elf64
-                        -o "${RAWDOG_M3RX16_AVX512_V2_OBJ}"
-                        "${RAWDOG_M3RX16_AVX512_V2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text=${RAWDOG_M3RX16_AVX512_V2_BIN}
-                        "${RAWDOG_M3RX16_AVX512_V2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX512_V2_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX512_V2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX512_V2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX-512 v2..."
-                VERBATIM
-            )
-
-
-            add_custom_command(
                 OUTPUT ${RAWDOG_M4_HDR}
                 COMMAND ${PERFECTHASH_NASM_EXECUTABLE}
                         -f elf64
@@ -1550,9 +1036,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             list(APPEND Private_Header_Files
                  ${RAWDOG_EXTRA_HDRS}
                  "${RAWDOG_HDR}"
-                 "${RAWDOG_M1_HDR}"
                  "${RAWDOG_MSR16_HDR}"
-                 "${RAWDOG_M1RX16_HDR}"
                  "${RAWDOG_M2_HDR}"
                  "${RAWDOG_M2RX16_HDR}"
                  "${RAWDOG_M2_AVX2_V1_HDR}"
@@ -1565,20 +1049,8 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                  "${RAWDOG_M2_AVX512_V2_HDR}"
                  "${RAWDOG_M2RX16_AVX512_V1_HDR}"
                  "${RAWDOG_M2RX16_AVX512_V2_HDR}"
-                 "${RAWDOG_M3_HDR}"
-                 "${RAWDOG_M3RX16_HDR}"
                  "${RAWDOG_M4_HDR}"
-                 "${RAWDOG_M4RX16_HDR}"
-                 "${RAWDOG_M3_AVX2_V1_HDR}"
-                 "${RAWDOG_M3RX16_AVX2_V1_HDR}"
-                 "${RAWDOG_M3_AVX2_V2_HDR}"
-                 "${RAWDOG_M3RX16_AVX2_V2_HDR}"
-                 "${RAWDOG_M3_AVX2_V3_HDR}"
-                 "${RAWDOG_M3RX16_AVX2_V3_HDR}"
-                 "${RAWDOG_M3_AVX512_V1_HDR}"
-                 "${RAWDOG_M3_AVX512_V2_HDR}"
-                 "${RAWDOG_M3RX16_AVX512_V1_HDR}"
-                 "${RAWDOG_M3RX16_AVX512_V2_HDR}")
+                 "${RAWDOG_M4RX16_HDR}")
         else()
             string(JOIN "/" _rawdog_missing_tools_str ${_rawdog_missing_tools})
             message(
@@ -1864,78 +1336,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             set(RAWDOG_MSRX16_INDEX32X16_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMultiplyShiftRX16Index32x16_x64.h"
             )
-            set(RAWDOG_M1RX_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX_x64.asm"
-            )
-            set(RAWDOG_M1RX_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX_x64.obj"
-            )
-            set(RAWDOG_M1RX_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX_x64.bin"
-            )
-            set(RAWDOG_M1RX_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX_x64.h"
-            )
-            set(RAWDOG_M1RX16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16_x64.asm"
-            )
-            set(RAWDOG_M1RX16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16_x64.obj"
-            )
-            set(RAWDOG_M1RX16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16_x64.bin"
-            )
-            set(RAWDOG_M1RX16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16_x64.h"
-            )
-            set(RAWDOG_M1RX_INDEX32X4_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4_x64.asm"
-            )
-            set(RAWDOG_M1RX_INDEX32X4_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4_x64.obj"
-            )
-            set(RAWDOG_M1RX_INDEX32X4_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4_x64.bin"
-            )
-            set(RAWDOG_M1RX_INDEX32X4_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RXIndex32x4_x64.h"
-            )
-            set(RAWDOG_M1RX16_INDEX32X4_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4_x64.asm"
-            )
-            set(RAWDOG_M1RX16_INDEX32X4_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4_x64.obj"
-            )
-            set(RAWDOG_M1RX16_INDEX32X4_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4_x64.bin"
-            )
-            set(RAWDOG_M1RX16_INDEX32X4_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16Index32x4_x64.h"
-            )
-            set(RAWDOG_M1RX_INDEX32X4_AVX2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4Avx2_x64.asm"
-            )
-            set(RAWDOG_M1RX_INDEX32X4_AVX2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4Avx2_x64.obj"
-            )
-            set(RAWDOG_M1RX_INDEX32X4_AVX2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4Avx2_x64.bin"
-            )
-            set(RAWDOG_M1RX_INDEX32X4_AVX2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RXIndex32x4Avx2_x64.h"
-            )
-            set(RAWDOG_M1RX16_INDEX32X4_AVX2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4Avx2_x64.asm"
-            )
-            set(RAWDOG_M1RX16_INDEX32X4_AVX2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4Avx2_x64.obj"
-            )
-            set(RAWDOG_M1RX16_INDEX32X4_AVX2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4Avx2_x64.bin"
-            )
-            set(RAWDOG_M1RX16_INDEX32X4_AVX2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16Index32x4Avx2_x64.h"
-            )
             set(RAWDOG_M2RX_INDEX32X4_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate2RXIndex32x4_x64.asm"
             )
@@ -1983,54 +1383,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
             set(RAWDOG_M2RX16_INDEX32X4_AVX2_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate2RX16Index32x4Avx2_x64.h"
-            )
-            set(RAWDOG_M1RX_INDEX32X8_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x8_x64.asm"
-            )
-            set(RAWDOG_M1RX_INDEX32X8_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x8_x64.obj"
-            )
-            set(RAWDOG_M1RX_INDEX32X8_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x8_x64.bin"
-            )
-            set(RAWDOG_M1RX_INDEX32X8_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RXIndex32x8_x64.h"
-            )
-            set(RAWDOG_M1RX16_INDEX32X8_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x8_x64.asm"
-            )
-            set(RAWDOG_M1RX16_INDEX32X8_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x8_x64.obj"
-            )
-            set(RAWDOG_M1RX16_INDEX32X8_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x8_x64.bin"
-            )
-            set(RAWDOG_M1RX16_INDEX32X8_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16Index32x8_x64.h"
-            )
-            set(RAWDOG_M1RX_INDEX32X16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x16_x64.asm"
-            )
-            set(RAWDOG_M1RX_INDEX32X16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x16_x64.obj"
-            )
-            set(RAWDOG_M1RX_INDEX32X16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x16_x64.bin"
-            )
-            set(RAWDOG_M1RX_INDEX32X16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RXIndex32x16_x64.h"
-            )
-            set(RAWDOG_M1RX16_INDEX32X16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x16_x64.asm"
-            )
-            set(RAWDOG_M1RX16_INDEX32X16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x16_x64.obj"
-            )
-            set(RAWDOG_M1RX16_INDEX32X16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x16_x64.bin"
-            )
-            set(RAWDOG_M1RX16_INDEX32X16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16Index32x16_x64.h"
             )
             set(RAWDOG_M2_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate2RX_x64.asm"
@@ -2175,150 +1527,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
             set(RAWDOG_M2RX16_AVX512_V2_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate2RX16Avx512_v2_x64.h"
-            )
-            set(RAWDOG_M3_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX_x64.asm"
-            )
-            set(RAWDOG_M3_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX_x64.obj"
-            )
-            set(RAWDOG_M3_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX_x64.bin"
-            )
-            set(RAWDOG_M3_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX_x64.h"
-            )
-            set(RAWDOG_M3RX16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16_x64.asm"
-            )
-            set(RAWDOG_M3RX16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16_x64.obj"
-            )
-            set(RAWDOG_M3RX16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16_x64.bin"
-            )
-            set(RAWDOG_M3RX16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16_x64.h"
-            )
-            set(RAWDOG_M3_AVX2_V1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v1_x64.asm"
-            )
-            set(RAWDOG_M3_AVX2_V1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v1_x64.obj"
-            )
-            set(RAWDOG_M3_AVX2_V1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v1_x64.bin"
-            )
-            set(RAWDOG_M3_AVX2_V1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX2_V1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v1_x64.asm"
-            )
-            set(RAWDOG_M3RX16_AVX2_V1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v1_x64.obj"
-            )
-            set(RAWDOG_M3RX16_AVX2_V1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v1_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX2_V1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64.h"
-            )
-            set(RAWDOG_M3_AVX2_V2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v2_x64.asm"
-            )
-            set(RAWDOG_M3_AVX2_V2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v2_x64.obj"
-            )
-            set(RAWDOG_M3_AVX2_V2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v2_x64.bin"
-            )
-            set(RAWDOG_M3_AVX2_V2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64.h"
-            )
-            set(RAWDOG_M3_AVX2_V3_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v3_x64.asm"
-            )
-            set(RAWDOG_M3_AVX2_V3_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v3_x64.obj"
-            )
-            set(RAWDOG_M3_AVX2_V3_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx2_v3_x64.bin"
-            )
-            set(RAWDOG_M3_AVX2_V3_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX2_V2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v2_x64.asm"
-            )
-            set(RAWDOG_M3RX16_AVX2_V2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v2_x64.obj"
-            )
-            set(RAWDOG_M3RX16_AVX2_V2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v2_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX2_V2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX2_V3_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v3_x64.asm"
-            )
-            set(RAWDOG_M3RX16_AVX2_V3_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v3_x64.obj"
-            )
-            set(RAWDOG_M3RX16_AVX2_V3_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx2_v3_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX2_V3_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64.h"
-            )
-            set(RAWDOG_M3_AVX512_V1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v1_x64.asm"
-            )
-            set(RAWDOG_M3_AVX512_V1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v1_x64.obj"
-            )
-            set(RAWDOG_M3_AVX512_V1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v1_x64.bin"
-            )
-            set(RAWDOG_M3_AVX512_V1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64.h"
-            )
-            set(RAWDOG_M3_AVX512_V2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v2_x64.asm"
-            )
-            set(RAWDOG_M3_AVX512_V2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v2_x64.obj"
-            )
-            set(RAWDOG_M3_AVX512_V2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXAvx512_v2_x64.bin"
-            )
-            set(RAWDOG_M3_AVX512_V2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX512_V1_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v1_x64.asm"
-            )
-            set(RAWDOG_M3RX16_AVX512_V1_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v1_x64.obj"
-            )
-            set(RAWDOG_M3RX16_AVX512_V1_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v1_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX512_V1_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64.h"
-            )
-            set(RAWDOG_M3RX16_AVX512_V2_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v2_x64.asm"
-            )
-            set(RAWDOG_M3RX16_AVX512_V2_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v2_x64.obj"
-            )
-            set(RAWDOG_M3RX16_AVX512_V2_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Avx512_v2_x64.bin"
-            )
-            set(RAWDOG_M3RX16_AVX512_V2_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64.h"
             )
             set(PERFECTHASH_ML64_INCLUDE_ARGS
                 /I "${PERFECTHASH_ROOT_DIR}/include"
@@ -2829,144 +2037,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
 
             add_custom_command(
-                OUTPUT ${RAWDOG_M1RX_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX_BIN}
-                        "${RAWDOG_M1RX_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX_BIN}"
-                        --output "${RAWDOG_M1RX_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX_x64
-                DEPENDS
-                    "${RAWDOG_M1RX_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX16_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX16_BIN}
-                        "${RAWDOG_M1RX16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_BIN}"
-                        --output "${RAWDOG_M1RX16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16_x64
-                DEPENDS
-                    "${RAWDOG_M1RX16_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX_INDEX32X4_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX_INDEX32X4_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX_INDEX32X4_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX_INDEX32X4_BIN}
-                        "${RAWDOG_M1RX_INDEX32X4_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX_INDEX32X4_BIN}"
-                        --output "${RAWDOG_M1RX_INDEX32X4_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RXIndex32x4_x64
-                DEPENDS
-                    "${RAWDOG_M1RX_INDEX32X4_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX Index32x4 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_INDEX32X4_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX16_INDEX32X4_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX16_INDEX32X4_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX16_INDEX32X4_BIN}
-                        "${RAWDOG_M1RX16_INDEX32X4_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_INDEX32X4_BIN}"
-                        --output "${RAWDOG_M1RX16_INDEX32X4_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16Index32x4_x64
-                DEPENDS
-                    "${RAWDOG_M1RX16_INDEX32X4_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 Index32x4 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX_INDEX32X4_AVX2_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX_INDEX32X4_AVX2_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX_INDEX32X4_AVX2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX_INDEX32X4_AVX2_BIN}
-                        "${RAWDOG_M1RX_INDEX32X4_AVX2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX_INDEX32X4_AVX2_BIN}"
-                        --output "${RAWDOG_M1RX_INDEX32X4_AVX2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RXIndex32x4Avx2_x64
-                DEPENDS
-                    "${RAWDOG_M1RX_INDEX32X4_AVX2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX Index32x4 Avx2 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_INDEX32X4_AVX2_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX16_INDEX32X4_AVX2_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX16_INDEX32X4_AVX2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX16_INDEX32X4_AVX2_BIN}
-                        "${RAWDOG_M1RX16_INDEX32X4_AVX2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_INDEX32X4_AVX2_BIN}"
-                        --output "${RAWDOG_M1RX16_INDEX32X4_AVX2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16Index32x4Avx2_x64
-                DEPENDS
-                    "${RAWDOG_M1RX16_INDEX32X4_AVX2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 Index32x4 Avx2 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
                 OUTPUT ${RAWDOG_M2RX_INDEX32X4_HDR}
                 COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
                         /nologo
@@ -3055,98 +2125,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                     "${RAWDOG_M2RX16_INDEX32X4_AVX2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 Index32x4 Avx2 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX_INDEX32X8_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX_INDEX32X8_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX_INDEX32X8_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX_INDEX32X8_BIN}
-                        "${RAWDOG_M1RX_INDEX32X8_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX_INDEX32X8_BIN}"
-                        --output "${RAWDOG_M1RX_INDEX32X8_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RXIndex32x8_x64
-                DEPENDS
-                    "${RAWDOG_M1RX_INDEX32X8_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX Index32x8 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_INDEX32X8_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX16_INDEX32X8_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX16_INDEX32X8_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX16_INDEX32X8_BIN}
-                        "${RAWDOG_M1RX16_INDEX32X8_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_INDEX32X8_BIN}"
-                        --output "${RAWDOG_M1RX16_INDEX32X8_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16Index32x8_x64
-                DEPENDS
-                    "${RAWDOG_M1RX16_INDEX32X8_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 Index32x8 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX_INDEX32X16_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX_INDEX32X16_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX_INDEX32X16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX_INDEX32X16_BIN}
-                        "${RAWDOG_M1RX_INDEX32X16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX_INDEX32X16_BIN}"
-                        --output "${RAWDOG_M1RX_INDEX32X16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RXIndex32x16_x64
-                DEPENDS
-                    "${RAWDOG_M1RX_INDEX32X16_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX Index32x16 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_INDEX32X16_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M1RX16_INDEX32X16_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M1RX16_INDEX32X16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M1RX16_INDEX32X16_BIN}
-                        "${RAWDOG_M1RX16_INDEX32X16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_INDEX32X16_BIN}"
-                        --output "${RAWDOG_M1RX16_INDEX32X16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16Index32x16_x64
-                DEPENDS
-                    "${RAWDOG_M1RX16_INDEX32X16_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 Index32x16 (MASM)..."
                 VERBATIM
             )
 
@@ -3426,282 +2404,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                 VERBATIM
             )
 
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3_BIN}
-                        "${RAWDOG_M3_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_BIN}"
-                        --output "${RAWDOG_M3_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX_x64
-                DEPENDS
-                    "${RAWDOG_M3_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3RX16_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3RX16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3RX16_BIN}
-                        "${RAWDOG_M3RX16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_BIN}"
-                        --output "${RAWDOG_M3RX16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX2_V1_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3_AVX2_V1_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3_AVX2_V1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3_AVX2_V1_BIN}
-                        "${RAWDOG_M3_AVX2_V1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX2_V1_BIN}"
-                        --output "${RAWDOG_M3_AVX2_V1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx2_v1_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX2_V1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX2 v1 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX2_V2_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3_AVX2_V2_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3_AVX2_V2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3_AVX2_V2_BIN}
-                        "${RAWDOG_M3_AVX2_V2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX2_V2_BIN}"
-                        --output "${RAWDOG_M3_AVX2_V2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx2_v2_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX2_V2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX2 v2 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX2_V3_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3_AVX2_V3_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3_AVX2_V3_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3_AVX2_V3_BIN}
-                        "${RAWDOG_M3_AVX2_V3_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX2_V3_BIN}"
-                        --output "${RAWDOG_M3_AVX2_V3_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx2_v3_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX2_V3_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX2 v3 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX2_V1_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3RX16_AVX2_V1_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3RX16_AVX2_V1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3RX16_AVX2_V1_BIN}
-                        "${RAWDOG_M3RX16_AVX2_V1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX2_V1_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX2_V1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx2_v1_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX2_V1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX2 v1 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX2_V2_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3RX16_AVX2_V2_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3RX16_AVX2_V2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3RX16_AVX2_V2_BIN}
-                        "${RAWDOG_M3RX16_AVX2_V2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX2_V2_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX2_V2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx2_v2_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX2_V2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX2 v2 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX2_V3_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3RX16_AVX2_V3_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3RX16_AVX2_V3_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3RX16_AVX2_V3_BIN}
-                        "${RAWDOG_M3RX16_AVX2_V3_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX2_V3_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX2_V3_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx2_v3_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX2_V3_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX2 v3 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX512_V1_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3_AVX512_V1_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3_AVX512_V1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3_AVX512_V1_BIN}
-                        "${RAWDOG_M3_AVX512_V1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX512_V1_BIN}"
-                        --output "${RAWDOG_M3_AVX512_V1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx512_v1_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX512_V1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX-512 v1 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_AVX512_V2_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3_AVX512_V2_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3_AVX512_V2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3_AVX512_V2_BIN}
-                        "${RAWDOG_M3_AVX512_V2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_AVX512_V2_BIN}"
-                        --output "${RAWDOG_M3_AVX512_V2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXAvx512_v2_x64
-                DEPENDS
-                    "${RAWDOG_M3_AVX512_V2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX AVX-512 v2 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX512_V1_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3RX16_AVX512_V1_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3RX16_AVX512_V1_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3RX16_AVX512_V1_BIN}
-                        "${RAWDOG_M3RX16_AVX512_V1_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX512_V1_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX512_V1_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx512_v1_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX512_V1_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX-512 v1 (MASM)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_AVX512_V2_HDR}
-                COMMAND ${PERFECTHASH_ML64_EXECUTABLE}
-                        /nologo
-                        /c
-                        /Fo "${RAWDOG_M3RX16_AVX512_V2_OBJ}"
-                        ${PERFECTHASH_ML64_INCLUDE_ARGS}
-                        "${RAWDOG_M3RX16_AVX512_V2_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=.text$mn$00=${RAWDOG_M3RX16_AVX512_V2_BIN}
-                        "${RAWDOG_M3RX16_AVX512_V2_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_AVX512_V2_BIN}"
-                        --output "${RAWDOG_M3RX16_AVX512_V2_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Avx512_v2_x64
-                DEPENDS
-                    "${RAWDOG_M3RX16_AVX512_V2_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 AVX-512 v2 (MASM)..."
-                VERBATIM
-            )
-
             list(APPEND Private_Header_Files
                  "${RAWDOG_HDR}"
                  "${RAWDOG_MSR16_HDR}"
@@ -3723,20 +2425,10 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                  "${RAWDOG_MSRX16_INDEX32X8_HDR}"
                  "${RAWDOG_MSRX_INDEX32X16_HDR}"
                  "${RAWDOG_MSRX16_INDEX32X16_HDR}"
-                 "${RAWDOG_M1RX_HDR}"
-                 "${RAWDOG_M1RX16_HDR}"
-                 "${RAWDOG_M1RX_INDEX32X4_HDR}"
-                 "${RAWDOG_M1RX16_INDEX32X4_HDR}"
-                 "${RAWDOG_M1RX_INDEX32X4_AVX2_HDR}"
-                 "${RAWDOG_M1RX16_INDEX32X4_AVX2_HDR}"
                  "${RAWDOG_M2RX_INDEX32X4_HDR}"
                  "${RAWDOG_M2RX16_INDEX32X4_HDR}"
                  "${RAWDOG_M2RX_INDEX32X4_AVX2_HDR}"
                  "${RAWDOG_M2RX16_INDEX32X4_AVX2_HDR}"
-                 "${RAWDOG_M1RX_INDEX32X8_HDR}"
-                 "${RAWDOG_M1RX16_INDEX32X8_HDR}"
-                 "${RAWDOG_M1RX_INDEX32X16_HDR}"
-                 "${RAWDOG_M1RX16_INDEX32X16_HDR}"
                  "${RAWDOG_M2_HDR}"
                  "${RAWDOG_M2RX16_HDR}"
                  "${RAWDOG_M2_AVX2_V1_HDR}"
@@ -3749,20 +2441,8 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                  "${RAWDOG_M2_AVX512_V2_HDR}"
                  "${RAWDOG_M2RX16_AVX512_V1_HDR}"
                  "${RAWDOG_M2RX16_AVX512_V2_HDR}"
-                 "${RAWDOG_M3_HDR}"
-                 "${RAWDOG_M3RX16_HDR}"
                  "${RAWDOG_M4_HDR}"
-                 "${RAWDOG_M4RX16_HDR}"
-                 "${RAWDOG_M3_AVX2_V1_HDR}"
-                 "${RAWDOG_M3_AVX2_V2_HDR}"
-                 "${RAWDOG_M3_AVX2_V3_HDR}"
-                 "${RAWDOG_M3RX16_AVX2_V1_HDR}"
-                 "${RAWDOG_M3RX16_AVX2_V2_HDR}"
-                 "${RAWDOG_M3RX16_AVX2_V3_HDR}"
-                 "${RAWDOG_M3_AVX512_V1_HDR}"
-                 "${RAWDOG_M3_AVX512_V2_HDR}"
-                 "${RAWDOG_M3RX16_AVX512_V1_HDR}"
-                 "${RAWDOG_M3RX16_AVX512_V2_HDR}")
+                 "${RAWDOG_M4RX16_HDR}")
         else()
             string(JOIN "/" _rawdog_missing_tools_str ${_rawdog_missing_tools})
             message(
@@ -3921,30 +2601,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             set(RAWDOG_MSRX_ARM64_16_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMultiplyShiftRX16_arm64.h"
             )
-            set(RAWDOG_M1_ARM64_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX_arm64.s"
-            )
-            set(RAWDOG_M1_ARM64_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX_arm64.o"
-            )
-            set(RAWDOG_M1_ARM64_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX_arm64.bin"
-            )
-            set(RAWDOG_M1_ARM64_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX_arm64.h"
-            )
-            set(RAWDOG_M1RX16_ARM64_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16_arm64.s"
-            )
-            set(RAWDOG_M1RX16_ARM64_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16_arm64.o"
-            )
-            set(RAWDOG_M1RX16_ARM64_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16_arm64.bin"
-            )
-            set(RAWDOG_M1RX16_ARM64_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16_arm64.h"
-            )
             set(RAWDOG_M2_ARM64_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate2RX_arm64.s"
             )
@@ -3968,30 +2624,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
             set(RAWDOG_M2RX16_ARM64_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate2RX16_arm64.h"
-            )
-            set(RAWDOG_M3_ARM64_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX_arm64.s"
-            )
-            set(RAWDOG_M3_ARM64_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX_arm64.o"
-            )
-            set(RAWDOG_M3_ARM64_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX_arm64.bin"
-            )
-            set(RAWDOG_M3_ARM64_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX_arm64.h"
-            )
-            set(RAWDOG_M3RX16_ARM64_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16_arm64.s"
-            )
-            set(RAWDOG_M3RX16_ARM64_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16_arm64.o"
-            )
-            set(RAWDOG_M3RX16_ARM64_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16_arm64.bin"
-            )
-            set(RAWDOG_M3RX16_ARM64_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16_arm64.h"
             )
             set(RAWDOG_MSR_ARM64_X4_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMultiplyShiftRIndex32x4_arm64.s"
@@ -4041,30 +2673,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             set(RAWDOG_MSRX16_ARM64_X4_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMultiplyShiftRX16Index32x4_arm64.h"
             )
-            set(RAWDOG_M1_ARM64_X4_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4_arm64.s"
-            )
-            set(RAWDOG_M1_ARM64_X4_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4_arm64.o"
-            )
-            set(RAWDOG_M1_ARM64_X4_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x4_arm64.bin"
-            )
-            set(RAWDOG_M1_ARM64_X4_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RXIndex32x4_arm64.h"
-            )
-            set(RAWDOG_M1RX16_ARM64_X4_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4_arm64.s"
-            )
-            set(RAWDOG_M1RX16_ARM64_X4_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4_arm64.o"
-            )
-            set(RAWDOG_M1RX16_ARM64_X4_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x4_arm64.bin"
-            )
-            set(RAWDOG_M1RX16_ARM64_X4_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16Index32x4_arm64.h"
-            )
             set(RAWDOG_M2_ARM64_X4_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate2RXIndex32x4_arm64.s"
             )
@@ -4088,30 +2696,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
             set(RAWDOG_M2RX16_ARM64_X4_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate2RX16Index32x4_arm64.h"
-            )
-            set(RAWDOG_M3_ARM64_X4_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x4_arm64.s"
-            )
-            set(RAWDOG_M3_ARM64_X4_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x4_arm64.o"
-            )
-            set(RAWDOG_M3_ARM64_X4_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x4_arm64.bin"
-            )
-            set(RAWDOG_M3_ARM64_X4_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXIndex32x4_arm64.h"
-            )
-            set(RAWDOG_M3RX16_ARM64_X4_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x4_arm64.s"
-            )
-            set(RAWDOG_M3RX16_ARM64_X4_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x4_arm64.o"
-            )
-            set(RAWDOG_M3RX16_ARM64_X4_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x4_arm64.bin"
-            )
-            set(RAWDOG_M3RX16_ARM64_X4_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Index32x4_arm64.h"
             )
             set(RAWDOG_MSR_ARM64_X8_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMultiplyShiftRIndex32x8_arm64.s"
@@ -4209,54 +2793,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             set(RAWDOG_MSRX16_ARM64_X16_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMultiplyShiftRX16Index32x16_arm64.h"
             )
-            set(RAWDOG_M1_ARM64_X8_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x8_arm64.s"
-            )
-            set(RAWDOG_M1_ARM64_X8_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x8_arm64.o"
-            )
-            set(RAWDOG_M1_ARM64_X8_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x8_arm64.bin"
-            )
-            set(RAWDOG_M1_ARM64_X8_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RXIndex32x8_arm64.h"
-            )
-            set(RAWDOG_M1RX16_ARM64_X8_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x8_arm64.s"
-            )
-            set(RAWDOG_M1RX16_ARM64_X8_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x8_arm64.o"
-            )
-            set(RAWDOG_M1RX16_ARM64_X8_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x8_arm64.bin"
-            )
-            set(RAWDOG_M1RX16_ARM64_X8_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16Index32x8_arm64.h"
-            )
-            set(RAWDOG_M1_ARM64_X16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x16_arm64.s"
-            )
-            set(RAWDOG_M1_ARM64_X16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x16_arm64.o"
-            )
-            set(RAWDOG_M1_ARM64_X16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RXIndex32x16_arm64.bin"
-            )
-            set(RAWDOG_M1_ARM64_X16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RXIndex32x16_arm64.h"
-            )
-            set(RAWDOG_M1RX16_ARM64_X16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x16_arm64.s"
-            )
-            set(RAWDOG_M1RX16_ARM64_X16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x16_arm64.o"
-            )
-            set(RAWDOG_M1RX16_ARM64_X16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate1RX16Index32x16_arm64.bin"
-            )
-            set(RAWDOG_M1RX16_ARM64_X16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate1RX16Index32x16_arm64.h"
-            )
             set(RAWDOG_M2_ARM64_X8_ASM
                 "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate2RXIndex32x8_arm64.s"
             )
@@ -4304,54 +2840,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
             set(RAWDOG_M2RX16_ARM64_X16_HDR
                 "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate2RX16Index32x16_arm64.h"
-            )
-            set(RAWDOG_M3_ARM64_X8_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x8_arm64.s"
-            )
-            set(RAWDOG_M3_ARM64_X8_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x8_arm64.o"
-            )
-            set(RAWDOG_M3_ARM64_X8_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x8_arm64.bin"
-            )
-            set(RAWDOG_M3_ARM64_X8_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXIndex32x8_arm64.h"
-            )
-            set(RAWDOG_M3RX16_ARM64_X8_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x8_arm64.s"
-            )
-            set(RAWDOG_M3RX16_ARM64_X8_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x8_arm64.o"
-            )
-            set(RAWDOG_M3RX16_ARM64_X8_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x8_arm64.bin"
-            )
-            set(RAWDOG_M3RX16_ARM64_X8_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Index32x8_arm64.h"
-            )
-            set(RAWDOG_M3_ARM64_X16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x16_arm64.s"
-            )
-            set(RAWDOG_M3_ARM64_X16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x16_arm64.o"
-            )
-            set(RAWDOG_M3_ARM64_X16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RXIndex32x16_arm64.bin"
-            )
-            set(RAWDOG_M3_ARM64_X16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RXIndex32x16_arm64.h"
-            )
-            set(RAWDOG_M3RX16_ARM64_X16_ASM
-                "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x16_arm64.s"
-            )
-            set(RAWDOG_M3RX16_ARM64_X16_OBJ
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x16_arm64.o"
-            )
-            set(RAWDOG_M3RX16_ARM64_X16_BIN
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitIndexMulshrolate3RX16Index32x16_arm64.bin"
-            )
-            set(RAWDOG_M3RX16_ARM64_X16_HDR
-                "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashJitRawDogMulshrolate3RX16Index32x16_arm64.h"
             )
 
             add_custom_command(
@@ -4435,27 +2923,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                     "${RAWDOG_MSRX_ARM64_16_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX16 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1_ARM64_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M1_ARM64_OBJ}"
-                        "${RAWDOG_M1_ARM64_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M1_ARM64_BIN}
-                        "${RAWDOG_M1_ARM64_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1_ARM64_BIN}"
-                        --output "${RAWDOG_M1_ARM64_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX_arm64
-                DEPENDS
-                    "${RAWDOG_M1_ARM64_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX (arm64)..."
                 VERBATIM
             )
 
@@ -4544,48 +3011,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
 
             add_custom_command(
-                OUTPUT ${RAWDOG_M1_ARM64_X4_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M1_ARM64_X4_OBJ}"
-                        "${RAWDOG_M1_ARM64_X4_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M1_ARM64_X4_BIN}
-                        "${RAWDOG_M1_ARM64_X4_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1_ARM64_X4_BIN}"
-                        --output "${RAWDOG_M1_ARM64_X4_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RXIndex32x4_arm64
-                DEPENDS
-                    "${RAWDOG_M1_ARM64_X4_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX Index32x4 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_ARM64_X4_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M1RX16_ARM64_X4_OBJ}"
-                        "${RAWDOG_M1RX16_ARM64_X4_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M1RX16_ARM64_X4_BIN}
-                        "${RAWDOG_M1RX16_ARM64_X4_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_ARM64_X4_BIN}"
-                        --output "${RAWDOG_M1RX16_ARM64_X4_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16Index32x4_arm64
-                DEPENDS
-                    "${RAWDOG_M1RX16_ARM64_X4_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 Index32x4 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
                 OUTPUT ${RAWDOG_M2_ARM64_X4_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
                         -c
@@ -4624,48 +3049,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                     "${RAWDOG_M2RX16_ARM64_X4_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 Index32x4 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_ARM64_X4_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M3_ARM64_X4_OBJ}"
-                        "${RAWDOG_M3_ARM64_X4_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M3_ARM64_X4_BIN}
-                        "${RAWDOG_M3_ARM64_X4_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_ARM64_X4_BIN}"
-                        --output "${RAWDOG_M3_ARM64_X4_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXIndex32x4_arm64
-                DEPENDS
-                    "${RAWDOG_M3_ARM64_X4_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX Index32x4 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_ARM64_X4_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M3RX16_ARM64_X4_OBJ}"
-                        "${RAWDOG_M3RX16_ARM64_X4_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M3RX16_ARM64_X4_BIN}
-                        "${RAWDOG_M3RX16_ARM64_X4_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_ARM64_X4_BIN}"
-                        --output "${RAWDOG_M3RX16_ARM64_X4_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Index32x4_arm64
-                DEPENDS
-                    "${RAWDOG_M3RX16_ARM64_X4_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 Index32x4 (arm64)..."
                 VERBATIM
             )
 
@@ -4842,113 +3225,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
             )
 
             add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_ARM64_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M1RX16_ARM64_OBJ}"
-                        "${RAWDOG_M1RX16_ARM64_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M1RX16_ARM64_BIN}
-                        "${RAWDOG_M1RX16_ARM64_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_ARM64_BIN}"
-                        --output "${RAWDOG_M1RX16_ARM64_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16_arm64
-                DEPENDS
-                    "${RAWDOG_M1RX16_ARM64_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1_ARM64_X8_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M1_ARM64_X8_OBJ}"
-                        "${RAWDOG_M1_ARM64_X8_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M1_ARM64_X8_BIN}
-                        "${RAWDOG_M1_ARM64_X8_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1_ARM64_X8_BIN}"
-                        --output "${RAWDOG_M1_ARM64_X8_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RXIndex32x8_arm64
-                DEPENDS
-                    "${RAWDOG_M1_ARM64_X8_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX Index32x8 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_ARM64_X8_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M1RX16_ARM64_X8_OBJ}"
-                        "${RAWDOG_M1RX16_ARM64_X8_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M1RX16_ARM64_X8_BIN}
-                        "${RAWDOG_M1RX16_ARM64_X8_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_ARM64_X8_BIN}"
-                        --output "${RAWDOG_M1RX16_ARM64_X8_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16Index32x8_arm64
-                DEPENDS
-                    "${RAWDOG_M1RX16_ARM64_X8_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 Index32x8 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1_ARM64_X16_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
-                        -o "${RAWDOG_M1_ARM64_X16_OBJ}"
-                        "${RAWDOG_M1_ARM64_X16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M1_ARM64_X16_BIN}
-                        "${RAWDOG_M1_ARM64_X16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1_ARM64_X16_BIN}"
-                        --output "${RAWDOG_M1_ARM64_X16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RXIndex32x16_arm64
-                DEPENDS
-                    "${RAWDOG_M1_ARM64_X16_ASM}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndex32x16Arm64.inc"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX Index32x16 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M1RX16_ARM64_X16_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
-                        -o "${RAWDOG_M1RX16_ARM64_X16_OBJ}"
-                        "${RAWDOG_M1RX16_ARM64_X16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M1RX16_ARM64_X16_BIN}
-                        "${RAWDOG_M1RX16_ARM64_X16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M1RX16_ARM64_X16_BIN}"
-                        --output "${RAWDOG_M1RX16_ARM64_X16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate1RX16Index32x16_arm64
-                DEPENDS
-                    "${RAWDOG_M1RX16_ARM64_X16_ASM}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndex32x16Arm64.inc"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate1RX16 Index32x16 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
                 OUTPUT ${RAWDOG_M2_ARM64_HDR}
                 COMMAND ${RAWDOG_ARM64_ASSEMBLER}
                         -c
@@ -4987,48 +3263,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                     "${RAWDOG_M2RX16_ARM64_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_ARM64_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M3_ARM64_OBJ}"
-                        "${RAWDOG_M3_ARM64_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M3_ARM64_BIN}
-                        "${RAWDOG_M3_ARM64_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_ARM64_BIN}"
-                        --output "${RAWDOG_M3_ARM64_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX_arm64
-                DEPENDS
-                    "${RAWDOG_M3_ARM64_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_ARM64_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M3RX16_ARM64_OBJ}"
-                        "${RAWDOG_M3RX16_ARM64_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M3RX16_ARM64_BIN}
-                        "${RAWDOG_M3RX16_ARM64_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_ARM64_BIN}"
-                        --output "${RAWDOG_M3RX16_ARM64_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16_arm64
-                DEPENDS
-                    "${RAWDOG_M3RX16_ARM64_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 (arm64)..."
                 VERBATIM
             )
 
@@ -5118,92 +3352,6 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                 VERBATIM
             )
 
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_ARM64_X8_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M3_ARM64_X8_OBJ}"
-                        "${RAWDOG_M3_ARM64_X8_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M3_ARM64_X8_BIN}
-                        "${RAWDOG_M3_ARM64_X8_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_ARM64_X8_BIN}"
-                        --output "${RAWDOG_M3_ARM64_X8_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXIndex32x8_arm64
-                DEPENDS
-                    "${RAWDOG_M3_ARM64_X8_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX Index32x8 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_ARM64_X8_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -c
-                        -o "${RAWDOG_M3RX16_ARM64_X8_OBJ}"
-                        "${RAWDOG_M3RX16_ARM64_X8_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M3RX16_ARM64_X8_BIN}
-                        "${RAWDOG_M3RX16_ARM64_X8_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_ARM64_X8_BIN}"
-                        --output "${RAWDOG_M3RX16_ARM64_X8_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Index32x8_arm64
-                DEPENDS
-                    "${RAWDOG_M3RX16_ARM64_X8_ASM}"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 Index32x8 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3_ARM64_X16_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
-                        -o "${RAWDOG_M3_ARM64_X16_OBJ}"
-                        "${RAWDOG_M3_ARM64_X16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M3_ARM64_X16_BIN}
-                        "${RAWDOG_M3_ARM64_X16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3_ARM64_X16_BIN}"
-                        --output "${RAWDOG_M3_ARM64_X16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RXIndex32x16_arm64
-                DEPENDS
-                    "${RAWDOG_M3_ARM64_X16_ASM}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndex32x16Arm64.inc"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX Index32x16 (arm64)..."
-                VERBATIM
-            )
-
-            add_custom_command(
-                OUTPUT ${RAWDOG_M3RX16_ARM64_X16_HDR}
-                COMMAND ${RAWDOG_ARM64_ASSEMBLER}
-                        -x assembler-with-cpp -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
-                        -o "${RAWDOG_M3RX16_ARM64_X16_OBJ}"
-                        "${RAWDOG_M3RX16_ARM64_X16_ASM}"
-                COMMAND ${PERFECTHASH_OBJCOPY_EXECUTABLE}
-                        --dump-section=${RAWDOG_OBJCOPY_TEXT_SECTION}=${RAWDOG_M3RX16_ARM64_X16_BIN}
-                        "${RAWDOG_M3RX16_ARM64_X16_OBJ}"
-                COMMAND "${Python3_EXECUTABLE}"
-                        "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                        --input "${RAWDOG_M3RX16_ARM64_X16_BIN}"
-                        --output "${RAWDOG_M3RX16_ARM64_X16_HDR}"
-                        --symbol PerfectHashJitRawDogMulshrolate3RX16Index32x16_arm64
-                DEPENDS
-                    "${RAWDOG_M3RX16_ARM64_X16_ASM}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndex32x16Arm64.inc"
-                    "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
-                COMMENT "Generating RawDog JIT blob for Mulshrolate3RX16 Index32x16 (arm64)..."
-                VERBATIM
-            )
-
             set(m4_arm64_asm "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashJitIndexMulshrolate4RX_arm64.s")
             foreach(assigned_bits IN ITEMS 16 32)
                 if(assigned_bits EQUAL 16)
@@ -5261,12 +3409,8 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                  "${RAWDOG_MSR16_ARM64_X4_HDR}"
                  "${RAWDOG_MSRX_ARM64_X4_HDR}"
                  "${RAWDOG_MSRX16_ARM64_X4_HDR}"
-                 "${RAWDOG_M1_ARM64_X4_HDR}"
-                 "${RAWDOG_M1RX16_ARM64_X4_HDR}"
                  "${RAWDOG_M2_ARM64_X4_HDR}"
                  "${RAWDOG_M2RX16_ARM64_X4_HDR}"
-                 "${RAWDOG_M3_ARM64_X4_HDR}"
-                 "${RAWDOG_M3RX16_ARM64_X4_HDR}"
                  "${RAWDOG_MSR_ARM64_X8_HDR}"
                  "${RAWDOG_MSR_ARM64_X16_HDR}"
                  "${RAWDOG_MSR16_ARM64_X8_HDR}"
@@ -5275,30 +3419,14 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                  "${RAWDOG_MSRX_ARM64_X16_HDR}"
                  "${RAWDOG_MSRX16_ARM64_X8_HDR}"
                  "${RAWDOG_MSRX16_ARM64_X16_HDR}"
-                 "${RAWDOG_M1_ARM64_HDR}"
-                 "${RAWDOG_M1RX16_ARM64_HDR}"
-                 "${RAWDOG_M1_ARM64_X4_HDR}"
-                 "${RAWDOG_M1RX16_ARM64_X4_HDR}"
-                 "${RAWDOG_M1_ARM64_X8_HDR}"
-                 "${RAWDOG_M1RX16_ARM64_X8_HDR}"
-                 "${RAWDOG_M1_ARM64_X16_HDR}"
-                 "${RAWDOG_M1RX16_ARM64_X16_HDR}"
                  "${RAWDOG_M2_ARM64_HDR}"
                  "${RAWDOG_M2RX16_ARM64_HDR}"
-                 "${RAWDOG_M3_ARM64_HDR}"
-                 "${RAWDOG_M3RX16_ARM64_HDR}"
                  "${RAWDOG_M2_ARM64_X4_HDR}"
                  "${RAWDOG_M2RX16_ARM64_X4_HDR}"
                  "${RAWDOG_M2_ARM64_X8_HDR}"
                  "${RAWDOG_M2RX16_ARM64_X8_HDR}"
                  "${RAWDOG_M2_ARM64_X16_HDR}"
-                 "${RAWDOG_M2RX16_ARM64_X16_HDR}"
-                 "${RAWDOG_M3_ARM64_X4_HDR}"
-                 "${RAWDOG_M3RX16_ARM64_X4_HDR}"
-                 "${RAWDOG_M3_ARM64_X8_HDR}"
-                 "${RAWDOG_M3RX16_ARM64_X8_HDR}"
-                 "${RAWDOG_M3_ARM64_X16_HDR}"
-                 "${RAWDOG_M3RX16_ARM64_X16_HDR}")
+                 "${RAWDOG_M2RX16_ARM64_X16_HDR}")
         else()
             string(JOIN "/" _rawdog_missing_tools_str ${_rawdog_missing_tools})
             message(
@@ -5784,10 +3912,10 @@ if(PERFECTHASH_HAS_LLVM)
     # A legacy host must fail lookup before passing its private table layout.
     # Only the loadable plugin uses these versioned names.
     target_compile_definitions(${llvm_target} PRIVATE
-        PerfectHashTableCompileJit=PerfectHashTableCompileJitV1
-        PerfectHashTableJitRundown=PerfectHashTableJitRundownV1
-        PerfectHashTableCompileHashJit=PerfectHashTableCompileHashJitV1
-        PerfectHashTableHashJitRundown=PerfectHashTableHashJitRundownV1)
+        PerfectHashTableCompileJit=PerfectHashTableCompileJitV2
+        PerfectHashTableJitRundown=PerfectHashTableJitRundownV2
+        PerfectHashTableCompileHashJit=PerfectHashTableCompileHashJitV2
+        PerfectHashTableHashJitRundown=PerfectHashTableHashJitRundownV2)
     # Online clients load this plugin on demand, including in a subproject
     # where only the downstream client's link dependencies are built.
     foreach(ph_library ${online_target} ${online_static_target} ${online_core_target} ${online_core_static_target})

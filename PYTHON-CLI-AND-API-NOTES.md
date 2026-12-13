@@ -82,9 +82,7 @@
 - Current curated set:
   - `MultiplyShiftR`
   - `MultiplyShiftRX`
-  - `Mulshrolate1RX`
   - `Mulshrolate2RX`
-  - `Mulshrolate3RX`
   - `Mulshrolate4RX`
 - Downstream generators already use this predicate to decide what is supported for emitted artifacts such as Python and Rust outputs.
 

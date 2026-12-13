@@ -15,16 +15,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 KEYS = ROOT / "keys/HologramWorld-31016.keys"
 MULTIPLY_SHIFT = ("MultiplyShiftR", "MultiplyShiftRX")
-MULSHROLATE = tuple(f"Mulshrolate{i}RX" for i in range(1, 5))
+MULSHROLATE = ("Mulshrolate2RX", "Mulshrolate4RX")
 SEEDS = {
     "MultiplyShiftR": (0x41AD0EDF, 0x5F8D672D, 0xD09),
     "MultiplyShiftRX": (0xC2E3C0B7, 0xE8D9CDF9, 0x1B10),
-    # The CLI treats the shipped seed's zero rotation byte as unspecified.
-    # Halving its even multiplier and rotating left once (ROR 31) preserves
-    # the upper 16 product bits and exercises a nonzero rotation.
-    "Mulshrolate1RX": (0x39D252C1, 0x6A37DC9E, 0x0C041F10),
     "Mulshrolate2RX": (0x36B166E3, 0x059700B5, 0x1C080110),
-    "Mulshrolate3RX": (0xF0192B55, 0xD9C83970, 0x0C1E0D10, 0xD11A5847),
     "Mulshrolate4RX": (0xED1BAA28, 0x5570F5A6, 0x0E050810, 0x76EA4FF2, 0xBA628C02),
 }
 
@@ -99,7 +94,7 @@ def main():
     parser.add_argument("--build", type=Path, default=ROOT / "build")
     parser.add_argument("--affinity", type=lambda x: int(x, 0), default=4)
     parser.add_argument("--mulshrolate-only", action="store_true",
-                        help="run only the four Mulshrolate solver comparisons")
+                        help="run only the surviving Mulshrolate solver comparisons")
     args = parser.parse_args()
     build = args.build.resolve()
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)

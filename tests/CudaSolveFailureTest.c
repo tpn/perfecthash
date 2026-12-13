@@ -91,7 +91,7 @@ CheckAssignmentFailures(
                     PH_E_ONLINE_OUT_OF_MEMORY : AssignmentError);
         GraphCuInterface.Assign = FailGraphOperation;
         Result = PhOnlineJitCreateTable32Ex(Online,
-                                            PhOnlineJitHashMulshrolate3RX,
+                                            PhOnlineJitHashMulshrolate4RX,
                                             Keys,
                                             ARRAYSIZE(Keys),
                                             Flags,
@@ -111,7 +111,7 @@ CheckAssignmentFailures(
     }
 
     Result = PhOnlineJitCreateTable32Ex(Online,
-                                        PhOnlineJitHashMulshrolate3RX,
+                                        PhOnlineJitHashMulshrolate4RX,
                                         Keys,
                                         ARRAYSIZE(Keys),
                                         Flags,
@@ -702,7 +702,7 @@ CheckSolverReuse(
         { 1, 0, ChangeHash },
     };
     ULONG Values[] = { 0, 1, 2 };
-    ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x200u };
+    ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x00200200u };
     PGRAPH_ASSIGN Assign;
     PGRAPH_VERIFY Verify;
     ULONG CollidingSeeds[] = { 1, 1, 0 };
@@ -772,7 +772,7 @@ CheckSolverReuse(
                                          CollidingSeeds : Seeds);
         FailSpareLoad = (Action == FailLoad);
         Hash = (Action == ChangeHash ?
-                PerfectHashHashMulshrolate1RXFunctionId :
+                PerfectHashHashMulshrolate2RXFunctionId :
                 PerfectHashHashMultiplyShiftRXFunctionId);
         Flags.Quiet = (Action != ToggleQuiet);
         Flags.SkipGraphVerification = (Action == SkipCheck);

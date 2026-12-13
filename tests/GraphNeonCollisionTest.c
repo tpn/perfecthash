@@ -10,15 +10,19 @@ int main(void)
 {
 #ifdef PH_HAS_ARM64_NEON
     const PERFECT_HASH_HASH_FUNCTION_ID Hashes[] = {
-        PerfectHashHashMulshrolate1RXFunctionId,
         PerfectHashHashMulshrolate2RXFunctionId,
-        PerfectHashHashMulshrolate3RXFunctionId,
         PerfectHashHashMulshrolate4RXFunctionId,
     };
     KEY Keys[] = {1, 3, 5, 7, 9, 11, 13, 15, 17};
     VERTEX_PAIR Scalar[ARRAYSIZE(Keys)], Output[ARRAYSIZE(Keys)];
     VERTEX_PAIR Expected[ARRAYSIZE(Keys)];
     ULONG Count = ARRAYSIZE(Keys);
+    ULONG Hash;
+    ULONG Bits;
+    ULONG Edge;
+    KEY Saved;
+    SIZE_T PairSize;
+    HRESULT Result;
 
     if (!GraphHasNeon()) {
         return 77;
@@ -26,21 +30,25 @@ int main(void)
     Graph.Context = &Context;
     Context.Table = &Table;
     QueryPerformanceFrequency(&Context.Frequency);
+    // Chosen so key 1 produces > 0xffff vertices in 32-bit mode across the
+    // full curated 3-seed and 5-seed hash sets.
     Graph.Seed1 = 0xe7dd8da3;
     Graph.Seed2 = 0xa1be901b;
     Graph.Seed4 = 0xd445a349;
-    Graph.Seed5 = 0x85bc199b;
+    Graph.Seed5 = 0x85bc199d;
 
-    for (ULONG Hash = 0; Hash < ARRAYSIZE(Hashes); Hash++) {
+    for (Hash = 0; Hash < ARRAYSIZE(Hashes); Hash++) {
         Table.HashFunctionId = Hashes[Hash];
-        for (ULONG Bits = 16; Bits <= 32; Bits += 16) {
+        Graph.NumberOfSeeds = HashRoutineNumberOfSeeds[Table.HashFunctionId];
+        for (Bits = 16; Bits <= 32; Bits += 16) {
             Graph.Flags.UsingAssigned16 = (Bits == 16);
             Table.HashMask = (Bits == 16 ? 0xffff : 0x1ffff);
             // Rotate 31 and 13, then retain 16 or 17 bits per vertex.
             Graph.Seed3 = (Bits == 16 ? 0x000d1f10 : 0x000d1f0f);
-            size_t PairSize = (Bits == 16 ? sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR));
+            PairSize = (Bits == 16 ? sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR));
+            memset(Scalar, 0x9d, sizeof(Scalar));
             Graph.VertexPairs = Scalar;
-            HRESULT Result = (Bits == 16 ? GraphHashKeys16 : GraphHashKeys)(
+            Result = (Bits == 16 ? GraphHashKeys16 : GraphHashKeys)(
                 &Graph, Count, Keys);
             if (Result != S_OK) {
                 fprintf(stderr, "Scalar fixture failed for hash %u, %u bits\n",
@@ -53,10 +61,24 @@ int main(void)
                 return 1;
             }
 
+            // First verify full-vector + tail NEON hashing succeeds with no
+            // spurious collision and matches scalar vertex pairs byte-for-byte.
+            memset(Output, 0x9d, sizeof(Output));
+            Graph.VertexPairs = Output;
+            Graph.Flags.UsedNeonHashFunction = FALSE;
+            Result = GraphHashKeys_NEON(&Graph, Count, Keys);
+            if (Result != S_OK ||
+                !Graph.Flags.UsedNeonHashFunction ||
+                memcmp(Scalar, Output, sizeof(Output)) != 0) {
+                fprintf(stderr, "No-collision NEON parity mismatch: hash %u, %u bits (hr=0x%08x)\n",
+                        (unsigned)Table.HashFunctionId, (unsigned)Bits, (unsigned)Result);
+                return 1;
+            }
+
             // Complete one vector, then collide at each lane of the next vector
             // and in the scalar tail. Zero hashes to a self-edge for every seed.
-            for (ULONG Edge = 4; Edge < Count; Edge++) {
-                KEY Saved = Keys[Edge];
+            for (Edge = 4; Edge < Count; Edge++) {
+                Saved = Keys[Edge];
                 Keys[Edge] = 0;
                 memset(Expected, 0x9d, sizeof(Expected));
                 memcpy(Expected, Scalar, Edge * PairSize);

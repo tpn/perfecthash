@@ -7,19 +7,13 @@ const algorithmOptions = [
 
 const hashOptions = [
   "MultiplyShiftR",
-  "MultiplyShiftLR",
-  "MultiplyShiftRMultiply",
-  "MultiplyShiftR2",
   "MultiplyShiftRX",
-  "Mulshrolate1RX",
   "Mulshrolate2RX",
-  "Mulshrolate3RX",
   "Mulshrolate4RX"
 ];
 
 const maskOptions = [
-  { value: "And", label: "And (power-of-two, fast)" },
-  { value: "Modulus", label: "Modulus (experimental)" }
+  { value: "And", label: "And (power-of-two, fast)" }
 ];
 
 const createFlags = [

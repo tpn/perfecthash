@@ -10,10 +10,10 @@
 static int CheckLoadedPlugin(const char *path)
 {
     static const char *entries[][2] = {
-        {"PerfectHashTableCompileJit", "PerfectHashTableCompileJitV1"},
-        {"PerfectHashTableJitRundown", "PerfectHashTableJitRundownV1"},
-        {"PerfectHashTableCompileHashJit", "PerfectHashTableCompileHashJitV1"},
-        {"PerfectHashTableHashJitRundown", "PerfectHashTableHashJitRundownV1"},
+        {"PerfectHashTableCompileJit", "PerfectHashTableCompileJitV2"},
+        {"PerfectHashTableJitRundown", "PerfectHashTableJitRundownV2"},
+        {"PerfectHashTableCompileHashJit", "PerfectHashTableCompileHashJitV2"},
+        {"PerfectHashTableHashJitRundown", "PerfectHashTableHashJitRundownV2"},
     };
 #ifdef _WIN32
     HMODULE plugin = GetModuleHandleA(path);
