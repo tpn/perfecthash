@@ -16,44 +16,63 @@ Abstract:
 #include "Chm01.h"
 #include "Chm02Private.h"
 
+//
+// Always restore the caller's CUDA context, including when synchronization
+// reports an earlier asynchronous failure.
+//
+
+_Use_decl_annotations_
+HRESULT
+SynchronizeChm02Stream(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    CU_STREAM Stream
+    )
+{
+    CU_RESULT CuResult;
+    HRESULT Result = S_OK;
+    PCU Cu = DeviceContext->Cu;
+
+    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPushCurrent, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    CuResult = Cu->StreamSynchronize(Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(StreamSynchronize, CuResult);
+        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    CuResult = Cu->CtxPopCurrent(NULL);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPopCurrent, CuResult);
+        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    return Result;
+}
+
 _Use_decl_annotations_
 HRESULT
 WaitForChm02WinnerStream(
     PGRAPH Graph
     )
 {
-    PCU Cu;
-    CU_RESULT CuResult;
-    HRESULT Result = S_OK;
+    HRESULT Result;
     PPH_CU_SOLVE_CONTEXT SolveContext;
 
     if (!IsCuGraph(Graph)) {
         return S_OK;
     }
 
-    // The worker may have queued a reset or async device-to-host winner copy
-    // before it stopped. Synchronize the winning solve stream so host Assigned
-    // data is complete before verification and file save callbacks read it.
+    //
+    // Finish the asynchronous copy of Assigned before verification and save.
+    //
+
     SolveContext = Graph->CuSolveContext;
-    Cu = SolveContext->DeviceContext->Cu;
-    CuResult = Cu->CtxPushCurrent(SolveContext->DeviceContext->Context);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(WaitForChm02WinnerStream_CtxPushCurrent, CuResult);
-        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
-
-    CuResult = Cu->StreamSynchronize(SolveContext->Stream);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(WaitForChm02WinnerStream_StreamSynchronize, CuResult);
-        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
-
-    CuResult = Cu->CtxPopCurrent(NULL);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(WaitForChm02WinnerStream_CtxPopCurrent, CuResult);
-        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
-
+    Result = SynchronizeChm02Stream(SolveContext->DeviceContext,
+                                    SolveContext->Stream);
     if (SUCCEEDED(Result) && IsPerfectHashCudaDebugEnabled()) {
         fprintf(stderr, "[Chm02] Winning CUDA stream synchronized.\n");
     }
@@ -77,6 +96,72 @@ ReleaseChm02Pool(
     DestroyCuRuntimeContext(&Context->CuRuntimeContext);
     Allocator->Vtbl->FreePointer(Allocator, PPV(&Context->CuSolveContexts));
     RELEASE(Context->Cu);
+}
+
+//
+// Compare the new request with the allocated workers. The caller may have
+// changed the parameter array in place, so compare against the ordinal on
+// each device context. As during initialization, repeat the last ordinal.
+//
+
+static
+HRESULT
+CheckChm02WorkerLayout(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
+    )
+{
+    ULONG Index;
+    ULONG Ordinal = 0;
+    PVALUE_ARRAY Ordinals = NULL;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Concurrency = NULL;
+    PPH_CU_SOLVE_CONTEXTS Workers = Context->CuSolveContexts;
+
+    Param = Parameters->Params;
+    for (Index = 0; Index < Parameters->NumberOfElements; Index++, Param++) {
+        if (Param->Id == TableCreateParameterCuConcurrencyId) {
+            Concurrency = Param;
+        } else if (Param->Id == TableCreateParameterCuDevicesId) {
+            Ordinals = &Param->AsValueArray;
+        }
+    }
+
+    if (!Concurrency) {
+        return PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
+    }
+    if (!Concurrency->AsULong) {
+        return PH_E_INVALID_CU_CONCURRENCY;
+    }
+    if (Concurrency->AsULong > Context->MaximumConcurrency) {
+        return PH_E_CU_CONCURRENCY_EXCEEDS_MAX_CONCURRENCY;
+    }
+    if (Ordinals && (!Ordinals->NumberOfValues ||
+                     Ordinals->NumberOfValues > Concurrency->AsULong)) {
+        return PH_E_CU_DEVICES_COUNT_MUST_MATCH_CU_CONCONCURRENCY;
+    }
+    if (Ordinals && !Ordinals->Values) {
+        return PH_E_INVALID_CU_DEVICES;
+    }
+
+    if (Concurrency->AsULong != Workers->NumberOfSolveContexts ||
+        Context->MaximumConcurrency - Concurrency->AsULong !=
+            Context->NumberOfCpuThreads) {
+        return S_FALSE;
+    }
+    for (Index = 0; Index < Workers->NumberOfSolveContexts; Index++) {
+        if (Ordinals && Index < Ordinals->NumberOfValues) {
+            Ordinal = Ordinals->Values[Index];
+            if (Ordinal >= Context->CuRuntimeContext->NumberOfDevices) {
+                return PH_E_INVALID_CU_DEVICES;
+            }
+        }
+        if ((LONG)Ordinal !=
+            Workers->SolveContexts[Index].DeviceContext->Ordinal) {
+            return S_FALSE;
+        }
+    }
+    return S_OK;
 }
 
 //
@@ -118,6 +203,7 @@ Return Value:
     BOOLEAN Found;
     BOOLEAN DebugCuda = IsPerfectHashCudaDebugEnabled();
     CU_RESULT CuResult;
+    BOOLEAN ContextPushed = FALSE;
     ULONG NumberOfDevices;
     ULONG NumberOfContexts;
     PULONG BitmapBuffer = NULL;
@@ -202,9 +288,9 @@ Return Value:
         // of CPU graphs, including one shared spare in best-coverage mode.
         //
 
-        if (Context->MaximumConcurrency != (Context->CuConcurrency +
-                                            Context->NumberOfCpuThreads)) {
-            return E_INVALIDARG;
+        Result = CheckChm02WorkerLayout(Context, TableCreateParameters);
+        if (FAILED(Result)) {
+            return Result;
         }
         NumberOfGpuGraphs = Context->CuConcurrency;
         NumberOfCpuGraphs = Context->NumberOfCpuThreads;
@@ -216,7 +302,8 @@ Return Value:
         }
 
         Graph = Context->GpuGraphs[0];
-        if (Context->NumberOfGpuGraphs >= NumberOfGpuGraphs &&
+        if (Result == S_OK &&
+            Context->NumberOfGpuGraphs >= NumberOfGpuGraphs &&
             Context->NumberOfCpuGraphs == NumberOfCpuGraphs &&
             Graph->HashFunctionId == Context->Table->HashFunctionId &&
             SkipGraphVerification(Graph) ==
@@ -461,6 +548,7 @@ Return Value:
                                  CU_CTX_SCHED_BLOCKING_SYNC,
                                  Device->Handle);
         CU_CHECK(CuResult, CtxCreate);
+        ContextPushed = TRUE;
 
 
         if (CuCudaDevRuntimeLibPath != NULL) {
@@ -554,6 +642,7 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
+        ContextPushed = FALSE;
         CU_CHECK(CuResult, CtxPopCurrent);
 
     }
@@ -638,6 +727,7 @@ Return Value:
 
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         CU_CHECK(CuResult, CtxPushCurrent);
+        ContextPushed = TRUE;
 
         if (DebugCuda) {
             fprintf(stderr, "[Chm02] Solver %u CUDA device %d\n",
@@ -669,6 +759,7 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
+        ContextPushed = FALSE;
         CU_CHECK(CuResult, CtxPopCurrent);
 
     }
@@ -705,6 +796,7 @@ Return Value:
 
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         CU_CHECK(CuResult, CtxPushCurrent);
+        ContextPushed = TRUE;
 
         SolveContext = &SolveContexts->SolveContexts[Index];
         ASSERT(SolveContext->DeviceContext == DeviceContext);
@@ -741,6 +833,7 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
+        ContextPushed = FALSE;
         CU_CHECK(CuResult, CtxPopCurrent);
 
     }
@@ -1011,6 +1104,12 @@ Error:
         Result = E_UNEXPECTED;
     }
 
+    if (ContextPushed) {
+        CuResult = Cu->CtxPopCurrent(NULL);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPopCurrent, CuResult);
+        }
+    }
     ReleaseChm02Pool(Context);
 
     //
@@ -1211,7 +1310,7 @@ Return Value:
 --*/
 {
     PCU Cu;
-    USHORT Index;
+    ULONG Index;
     HRESULT Result;
     CU_RESULT CuResult;
     PVOID KeysBaseAddress;
@@ -1238,14 +1337,13 @@ Return Value:
         DeviceContext = &DeviceContexts->DeviceContexts[Index];
 
         //
-        // Active the context.
+        // Activate the context.
         //
 
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-            goto Error;
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
         if (DeviceContext->KeysBaseAddress == 0) {
@@ -1278,6 +1376,7 @@ Return Value:
                 CU_CHECK(CuResult, MemFree);
 
                 DeviceContext->KeysBaseAddress = 0;
+                DeviceContext->KeysSizeInBytes = 0;
 
                 CuResult = Cu->MemAlloc(&DeviceContext->KeysBaseAddress,
                                         KeysSizeInBytes);
@@ -1311,28 +1410,20 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
-        CU_CHECK(CuResult, CtxPopCurrent);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPopCurrent, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
     }
 
-    //
-    // If we get here, we're done.  Indicate success and finish up.
-    //
-
-    Result = S_OK;
-    goto End;
+    return S_OK;
 
 Error:
 
-    if (Result == S_OK) {
-        Result = E_UNEXPECTED;
+    CuResult = Cu->CtxPopCurrent(NULL);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPopCurrent, CuResult);
     }
-
-    //
-    // Intentional follow-on to End.
-    //
-
-End:
-
     return Result;
 }
 
@@ -1360,7 +1451,7 @@ Return Value:
 --*/
 {
     PCU Cu;
-    USHORT Index;
+    ULONG Index;
     HRESULT Result;
     CU_RESULT CuResult;
     ULONG NumberOfDeviceContexts;
@@ -1388,8 +1479,7 @@ Return Value:
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-            goto Error;
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
         if (DeviceContext->DeviceGraphInfoAddress == 0) {
@@ -1419,28 +1509,20 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
-        CU_CHECK(CuResult, CtxPopCurrent);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPopCurrent, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
     }
 
-    //
-    // If we get here, we're done.  Indicate success and finish up.
-    //
-
-    Result = S_OK;
-    goto End;
+    return S_OK;
 
 Error:
 
-    if (Result == S_OK) {
-        Result = E_UNEXPECTED;
+    CuResult = Cu->CtxPopCurrent(NULL);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPopCurrent, CuResult);
     }
-
-    //
-    // Intentional follow-on to End.
-    //
-
-End:
-
     return Result;
 }
 

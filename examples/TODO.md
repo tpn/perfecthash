@@ -80,3 +80,5 @@
 - [x] Verify the final SDK, compiler and architecture selection paths and retain the NVRTC-only build.
 - [x] Check automatic AOT detection with user-supplied CUDA flags and SDK overrides.
 - [x] Verify switching between a local SDK and fetched sources in the same build directory.
+- [x] Verify that enabling and disabling AOT keeps the fetched solver on its selected architecture.
+- [x] Reconfigure AOT across changes in GPU visibility without changing explicit compiler targets.

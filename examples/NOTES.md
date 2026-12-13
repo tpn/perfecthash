@@ -182,3 +182,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - AOT has no NVRTC or explicit module-load step. The driver charges lazy kernel loading to `kernel_setup_ms`. Use `aot_cached_setup_ms` only to estimate repeated preparation with the same kernel resident.
 - The [benchmark README](cpp-console-online-cuda-nvrtc/README.md) defines the setup and probe costs for comparisons with `cpp-console-cuco-static-map-bench`. Use identical external probe files and check the setup exclusions before interpreting a crossover.
 - The shared SDK finder keeps the full library as the first default on Unix. With CPU and CUDA builds in one SDK, use `PERFECTHASH_ONLINE_JIT_LIBRARY` to choose the CUDA library explicitly.
+- Automatic architecture selection applies to the solver and the AOT driver independently of which lookup implementation is enabled.

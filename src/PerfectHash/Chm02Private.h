@@ -37,6 +37,12 @@ InitializeCudaAndGraphsChm02(
     );
 
 HRESULT
+SynchronizeChm02Stream(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ CU_STREAM Stream
+    );
+
+HRESULT
 WaitForChm02WinnerStream(
     _In_ PGRAPH Graph
     );

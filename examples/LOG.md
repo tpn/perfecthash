@@ -50,3 +50,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-12 checked SDK upgrades and downgrades, compiler wrappers, missing nvcc, architecture overrides and paired library selection. Built the example with AOT, with AOT and the CUDA solver, and with only the NVRTC host driver.
 - 2026-12-12 verified the AOT probe with CUDA flags, host compiler and wrapper arguments on CMake 3.28 and 4.3. Checked the shared SDK default, explicit library and library name preference.
 - 2026-12-12 built the NVRTC-only example with an older local SDK, switched to AOT with the fetched sources and switched back in the same directory. Verified native detection, disabling it on reconfigure and explicit CUDA architecture selections.
+- 2026-12-12 verified the fetched CUDA solver retains the native target across four AOT on/off configurations in the same directory.
+- 2026-12-12 checked compiler discovery with a required host compiler and arguments, and verified automatic native targeting with devices hidden, visible, hidden and visible again.

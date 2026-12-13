@@ -127,7 +127,6 @@ Return Value:
 
 --*/
 {
-    PCU Cu;
     PRNG Rng;
     PRTL Rtl;
     ULONG Index;
@@ -144,7 +143,6 @@ Return Value:
     SIZE_T KeysSizeInBytes;
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
-    CU_RESULT CuResult;
     ULONG Attempt = 0;
     // Referenced implicitly by MAYBE_PLUS() macro on table resize.
     ULONG BytesWritten = 0;
@@ -161,7 +159,6 @@ Return Value:
     ULONG Concurrency;
     ULONG CuConcurrency;
     ULONG NumberOfSolveContexts;
-    ULONG NumberOfDeviceContexts;
     PVOID KeysBaseAddress;
     PLIST_ENTRY ListEntry;
     ULONG CloseFileErrorCount = 0;
@@ -381,8 +378,7 @@ Return Value:
         return Result;
     }
 
-    Cu = Context->Cu;
-    ASSERT(Cu != NULL);
+    ASSERT(Context->Cu != NULL);
 
     Concurrency = Context->MaximumConcurrency;
     CuConcurrency = Context->CuConcurrency;
@@ -582,12 +578,10 @@ RetryWithLargerTableSize:
          DeviceIndex < DeviceContexts->NumberOfDeviceContexts;
          DeviceIndex++) {
         DeviceContext = &DeviceContexts->DeviceContexts[DeviceIndex];
-        CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
-        CU_CHECK(CuResult, CtxPushCurrent);
-        CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
-        CU_CHECK(CuResult, StreamSynchronize);
-        CuResult = Cu->CtxPopCurrent(NULL);
-        CU_CHECK(CuResult, CtxPopCurrent);
+        Result = SynchronizeChm02Stream(DeviceContext, DeviceContext->Stream);
+        if (FAILED(Result)) {
+            goto Error;
+        }
     }
 
     //

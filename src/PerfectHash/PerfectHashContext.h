@@ -214,14 +214,16 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #define FindBestGraph(Context) (FindBestMemoryCoverage(Context))
 
 //
-// A GPU-only fixed-attempt search must retain its first solution while its
-// owner continues on the other graph, even without a coverage comparison.
+// A GPU-only search may need more attempts or solutions after its first
+// winner. Keep that graph intact while its owner continues on the spare.
 //
 
 #define CHM02_NEEDS_SPARE_GRAPHS(Context) (                      \
     FindBestGraph(Context) ||                                    \
-    ((Context)->FixedAttempts > 1 &&                             \
-     (Context)->CuConcurrency == (Context)->MaximumConcurrency)  \
+    ((Context)->CuConcurrency == (Context)->MaximumConcurrency && \
+     ((Context)->FixedAttempts > 1 ||                             \
+      (Context)->MinAttempts > 1 ||                               \
+      (Context)->TargetNumberOfSolutions > 1))                    \
 )
 
 #define BestMemoryCoverageForKeysSubset(Context) \
@@ -239,10 +241,14 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
         == TRUE                                                               \
 )
 
-#define SetFirstSolvedGraphWins(Context)          \
-    ASSERT(Context->MinAttempts == 0);            \
-    Context->State.FirstSolvedGraphWins = TRUE;   \
-    Context->State.FindBestMemoryCoverage = FALSE
+//
+// Parameter validation sets the default before applying attempt limits.
+// A minimum attempt count already rules out first-solution termination.
+//
+
+#define SetFirstSolvedGraphWins(Context)                           \
+    (Context)->State.FirstSolvedGraphWins = ((Context)->MinAttempts == 0); \
+    (Context)->State.FindBestMemoryCoverage = FALSE
 
 #define SetFindBestMemoryCoverage(Context)       \
     Context->State.FirstSolvedGraphWins = FALSE; \

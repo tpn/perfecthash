@@ -17,6 +17,7 @@ Abstract:
 #include "stdafx.h"
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PerfectHashOnlineJitPrivate.h"
+#include "Chm02Private.h"
 #include <cuda_runtime_api.h>
 #include <stdio.h>
 #include <string.h>
@@ -510,12 +511,64 @@ LoadWithSpareFailure(
     return OriginalLoadInfo(Graph);
 }
 
+static
+CU_RESULT
+FailKeyCopy(
+    _In_ CU_DEVICE_POINTER Destination,
+    _In_reads_bytes_(ByteCount) PVOID Source,
+    _In_ SIZE_T ByteCount,
+    _In_opt_ CU_STREAM Stream
+    )
+{
+    UNREFERENCED_PARAMETER(Destination);
+    UNREFERENCED_PARAMETER(Source);
+    UNREFERENCED_PARAMETER(ByteCount);
+    UNREFERENCED_PARAMETER(Stream);
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+//
+// Keep the pool alive so context destruction cannot mask an unmatched push.
+//
+
+static
+HRESULT
+CheckFailedKeyCopy(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    HRESULT Result;
+    PCU_CONTEXT Before;
+    PCU_CONTEXT After;
+    PCU Cu = Context->Cu;
+    PCU_MEMCPY_HOST_TO_DEVICE_ASYNC Copy = Cu->MemcpyHtoDAsync;
+
+    if (CU_FAILED(Cu->CtxGetCurrent(&Before))) {
+        return E_UNEXPECTED;
+    }
+    Cu->MemcpyHtoDAsync = FailKeyCopy;
+    Result = CopyKeysToDevices(Context, Keys);
+    Cu->MemcpyHtoDAsync = Copy;
+    if (Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+        CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
+        return E_UNEXPECTED;
+    }
+
+    return S_OK;
+}
+
 typedef enum _SOLVER_REUSE_ACTION {
     SolveNormally,
     FailCreation,
     FailLoad,
     SkipCheck,
-    ChangeHash
+    ChangeHash,
+    MinimumAttempts,
+    SolutionTarget,
+    InvalidDevice,
+    TwoGpuWorkers,
+    OneGpuWorker
 } SOLVER_REUSE_ACTION;
 
 typedef struct _SOLVER_REUSE_CASE {
@@ -548,17 +601,26 @@ CheckSolverReuse(
         { 0, 0, SolveNormally },
         { 2, 0, SolveNormally },
         { 0, 0, SolveNormally },
+        { 2, 0, MinimumAttempts },
+        { 2, 0, SolutionTarget },
+        { 1, 0, InvalidDevice },
         { 1, 2, SolveNormally },
         { 1, 3, SolveNormally },
         { 1, 3, SolveNormally },
         { 1, 2, SolveNormally },
         { 1, 3, SolveNormally },
+        { 1, 3, TwoGpuWorkers },
+        { 1, 3, SolveNormally },
+        { 1, 3, OneGpuWorker },
         { 1, 0, SkipCheck },
         { 2, 0, SolveNormally },
         { 1, 0, ChangeHash },
     };
     ULONG Values[] = { 0, 1, 2 };
     ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x200u };
+    ULONG Ordinal = 0x7fffffffu;
+    ULONG GpuWorkers;
+    SOLVER_REUSE_ACTION Action;
     ULONG Count;
     ULONG KeyIndex;
     ULONG Actual;
@@ -605,14 +667,24 @@ CheckSolverReuse(
     }
     OriginalCreateInstance = Context->Vtbl->CreateInstance;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
-        if (Mixed && !Cases[Index].CoverageKeys) {
+        Action = Cases[Index].Action;
+        if ((Mixed && !Cases[Index].CoverageKeys) ||
+            (!Mixed && (Action == TwoGpuWorkers || Action == OneGpuWorker))) {
             continue;
         }
-        FailSpareLoad = (Cases[Index].Action == FailLoad);
-        Hash = (Cases[Index].Action == ChangeHash ?
+        if (Action == OneGpuWorker) {
+            Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+            if (Result != S_OK) {
+                goto End;
+            }
+        }
+        GpuWorkers = (Action == TwoGpuWorkers ? 2 : 1);
+        Params[0].AsULong = GpuWorkers;
+        FailSpareLoad = (Action == FailLoad);
+        Hash = (Action == ChangeHash ?
                 PerfectHashHashMulshrolate1RXFunctionId :
                 PerfectHashHashMultiplyShiftRXFunctionId);
-        Flags.SkipGraphVerification = (Cases[Index].Action == SkipCheck);
+        Flags.SkipGraphVerification = (Action == SkipCheck);
         Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
         Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
                                       ARRAYSIZE(Values));
@@ -620,6 +692,16 @@ CheckSolverReuse(
                         TableCreateParameterBestCoverageAttemptsId :
                         TableCreateParameterFixedAttemptsId);
         Params[3].AsULongLong = Cases[Index].Budget;
+        if (Action == MinimumAttempts) {
+            Params[3].Id = TableCreateParameterMinAttemptsId;
+        } else if (Action == SolutionTarget) {
+            Params[3].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        } else if (Action == InvalidDevice) {
+            Params[3].Id = TableCreateParameterCuDevicesId;
+            Params[3].AsValueArray.Values = &Ordinal;
+            Params[3].AsValueArray.NumberOfValues = 1;
+            Params[3].AsValueArray.ValueSizeInBytes = sizeof(Ordinal);
+        }
         Create.NumberOfElements = (Flags.FindBestGraph ? 6 :
                                    Cases[Index].Budget ? 4 : 3);
         Result = Context->Vtbl->CreateInstance(Context,
@@ -641,7 +723,7 @@ CheckSolverReuse(
         if (Result != S_OK) {
             goto End;
         }
-        if (Cases[Index].Action == FailCreation) {
+        if (Action == FailCreation) {
             Context->Vtbl->CreateInstance = FailSpareCreation;
         }
         Result = Table->Vtbl->Create(Table, Context,
@@ -656,9 +738,19 @@ CheckSolverReuse(
                 Result = PH_E_TABLE_VERIFICATION_FAILED;
             }
         }
+        if (Index == 0 && Result == S_OK) {
+            Result = CheckFailedKeyCopy(Context, Keys);
+        }
         RELEASE(Table);
         RELEASE(Keys);
-        if (FailSpareLoad || Cases[Index].Action == FailCreation) {
+        if (Action == InvalidDevice) {
+            if (Result != PH_E_INVALID_CU_DEVICES) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+            continue;
+        }
+        if (FailSpareLoad || Action == FailCreation) {
             if (Result != PH_I_OUT_OF_MEMORY ||
                 (!FailSpareLoad && (Context->Cu || Context->CuSolveContexts ||
                                     Context->CuRuntimeContext))) {
@@ -674,8 +766,10 @@ CheckSolverReuse(
         if (Mixed) {
             Expected = (Coverage ? 2 : 1);
             if (FindBestGraph(Context) != Coverage ||
-                Context->NumberOfCpuGraphs != Expected ||
-                Context->NumberOfGpuGraphs != Expected) {
+                Context->CuConcurrency != GpuWorkers ||
+                Context->NumberOfCpuGraphs !=
+                    (Context->MaximumConcurrency - GpuWorkers) * Expected ||
+                Context->NumberOfGpuGraphs != GpuWorkers * Expected) {
                 Result = E_UNEXPECTED;
                 goto End;
             }
@@ -687,7 +781,7 @@ CheckSolverReuse(
             Context->FinishedCount != Expected ||
             FindBestGraph(Context) != Coverage ||
             SkipGraphVerification(Context->GpuGraphs[0]) !=
-                (Cases[Index].Action == SkipCheck) ||
+                (Action == SkipCheck) ||
             (Spare && IsGraphInfoLoaded(Spare)) != (Expected > 1 || Coverage)) {
             Result = E_UNEXPECTED;
             goto End;

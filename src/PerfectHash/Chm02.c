@@ -97,7 +97,6 @@ Return Value:
 
 --*/
 {
-    PCU Cu;
     PRTL Rtl;
     ULONG Index;
     LONG DeviceIndex;
@@ -112,7 +111,6 @@ Return Value:
     BYTE NumberOfEvents;
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
-    CU_RESULT CuResult;
     ULONG Attempt = 0;
     // Referenced implicitly by MAYBE_PLUS() macro on table resize.
     ULONG BytesWritten = 0;
@@ -345,8 +343,7 @@ Return Value:
         return Result;
     }
 
-    Cu = Context->Cu;
-    ASSERT(Cu != NULL);
+    ASSERT(Context->Cu != NULL);
 
     Concurrency = Context->MaximumConcurrency;
     CuConcurrency = Context->CuConcurrency;
@@ -555,12 +552,10 @@ RetryWithLargerTableSize:
          DeviceIndex < DeviceContexts->NumberOfDeviceContexts;
          DeviceIndex++) {
         DeviceContext = &DeviceContexts->DeviceContexts[DeviceIndex];
-        CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
-        CU_CHECK(CuResult, Chm02_CtxPushCurrent);
-        CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
-        CU_CHECK(CuResult, StreamSynchronize);
-        CuResult = Cu->CtxPopCurrent(NULL);
-        CU_CHECK(CuResult, Chm02_CtxPopCurrent);
+        Result = SynchronizeChm02Stream(DeviceContext, DeviceContext->Stream);
+        if (FAILED(Result)) {
+            goto Error;
+        }
     }
 
     //
