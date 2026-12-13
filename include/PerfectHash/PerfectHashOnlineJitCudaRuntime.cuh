@@ -389,7 +389,9 @@ Select(const DESCRIPTOR &D, bool Smem, bool Streaming)
     const auto &Info = D.Info;
     const auto Width = Info.OriginalKeySizeInBytes;
     const auto Bytes = Info.AssignedElementSizeInBytes;
-    if (D.SizeOfStruct != sizeof(D) || !Info.NumberOfKeys ||
+    if (D.SizeOfStruct != sizeof(D) ||
+        D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
+        !Info.NumberOfKeys ||
         Info.NumberOfKeys > UINT32_MAX || (Width != 4 && Width != 8) ||
         !Bytes || Info.NumberOfTableElements > SIZE_MAX / Bytes ||
         D.TableDataSizeInBytes != Info.NumberOfTableElements * Bytes) {

@@ -61,3 +61,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-12 verified checkout selection with two libPerfectHash.so builds. An explicit file or library directory still takes precedence. Documented the optional shared LLVM dependency on Windows.
 - 2026-12-12 tested alternate SDK roots in the environment and CMake, explicit library overrides and standalone staging after removing the fetched SDK source hint.
 - 2026-12-13 aligned precompiled lookup with the four public hashes in hash ABI v2 and verified that the CUDA benchmark rejects all five retired online hash names.
+- 2026-12-13 reproduced incorrect lookup with a library that used different hash IDs. Verified rejection of an incompatible library and an incompatible CUDA descriptor before lookup. Both PTX and AOT passed with a matching SDK.
+- 2026-12-13 removed the fallback to cached GPU detection. Verified the nvcc default without a device query, native targeting with a visible device and explicit architecture overrides.

@@ -257,8 +257,6 @@ if(_ph_auto_arch AND (_ph_aot OR (PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND _ph_
         if(_ph_status EQUAL 0 AND _ph_devices MATCHES "^[0-9]")
             set(CMAKE_CUDA_ARCHITECTURES native)
         endif()
-    elseif(CMAKE_CUDA_ARCHITECTURES_NATIVE MATCHES "^[0-9]")
-        set(CMAKE_CUDA_ARCHITECTURES native)
     endif()
 endif()
 

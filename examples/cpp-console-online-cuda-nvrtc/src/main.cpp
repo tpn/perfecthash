@@ -4321,6 +4321,11 @@ int main(int argc, char** argv)
 {
   try {
     auto const opts = parse_args(argc, argv);
+#ifdef PH_ONLINE_JIT_HASH_ABI_VERSION
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+      throw std::runtime_error("PerfectHash headers and library use different hash ABIs");
+    }
+#endif
     auto const result = run_benchmark(opts);
     if (opts.csv_header) { print_csv_header(); }
     if (opts.csv) { print_csv_row(result); }

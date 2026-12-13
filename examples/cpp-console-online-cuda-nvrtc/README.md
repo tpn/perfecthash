@@ -33,8 +33,12 @@ The CUDA Toolkit is required in all modes. The default
 PerfectHash SDK with the lookup header and descriptor API on each configure.
 To restore automatic detection in a build directory with a cached `ON` or
 `OFF`, configure it once with `-DPH_ONLINE_CUDA_ENABLE_AOT=AUTO`.
-With an older SDK, automatic selection builds the NVRTC driver and
-explicit `-DPH_ONLINE_CUDA_ENABLE_AOT=ON` reports a configuration error.
+With an older SDK that provides the NVRTC APIs but lacks the AOT runtime,
+automatic selection builds the NVRTC driver. Explicitly enabling AOT then
+reports a configuration error. Use headers and libraries from the same SDK.
+The benchmark checks the library's hash ABI when the SDK exposes it.
+The precompiled runtime also checks the descriptor's hash ABI before
+selecting a kernel.
 Set `-DPH_ONLINE_CUDA_ENABLE_AOT=OFF` to build the NVRTC-only host driver.
 
 The Chm02 solver is a separate opt-in. For a fetched build, add
@@ -44,9 +48,11 @@ Leave it off for CPU solving with AOT or NVRTC lookup. With both options
 off, the entire example builds without a CUDA compiler.
 
 Use native GPU code for the device under test to avoid the driver's PTX
-fallback. With CMake 3.24+ the example selects `native` when it detects
-a local GPU, no architectures were specified, and native detection is
-enabled. Disable detection with `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`
+fallback. With CMake 3.24+ the example selects `native` when nvcc's
+`__nvcc_device_query` detects a GPU, native detection is enabled and
+no architectures were specified. If the helper is missing, the example
+leaves the default to nvcc. Use a fresh build directory when changing
+the GPUs visible to a native build. Disable detection with `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`
 or pass an explicit architecture such as `-DCMAKE_CUDA_ARCHITECTURES=120-real`.
 
 ### Linux/macOS

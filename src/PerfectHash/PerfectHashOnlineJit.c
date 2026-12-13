@@ -3111,6 +3111,7 @@ PhOnlineJitGetCudaTableDescriptor(
 
     memset(Descriptor, 0, sizeof(*Descriptor));
     Descriptor->SizeOfStruct = sizeof(*Descriptor);
+    Descriptor->HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
     Info = &Descriptor->Info;
     Result = PhOnlineJitGetTableInfo(Table, Info);
     if (FAILED(Result)) {

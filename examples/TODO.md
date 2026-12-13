@@ -93,3 +93,5 @@
 - [x] Verify that a CUDA-enabled verification build retains priority over a CPU-only library with the same name.
 - [x] Exercise alternate SDK roots and keep the staging manifest usable after a standalone build switches to an installed package.
 - [x] Align precompiled CUDA lookup and the benchmark with hash ABI v2.
+- [x] Check the hash ABI before building and probing CUDA tables.
+- [x] Ignore stale native GPU detection when nvcc cannot query current devices.

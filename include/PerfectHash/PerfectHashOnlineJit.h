@@ -341,6 +341,7 @@ PhOnlineJitFreeCudaTableData(
 // copy of PhOnlineJitGetCudaTableData from the same table. Both snapshots
 // are independent of the table lifetime.
 //
+// HashAbiVersion identifies the public hash IDs used in Info.HashFunctionId.
 // Flags contains only BIPARTITE, FASTRANGE and COMPACT_PILOT create flags.
 // For CHM, SecondOffset is zero or the second vertex partition's base.
 // For PilotMphf, Info.HashMask gives the number of buckets per part and
@@ -360,7 +361,8 @@ typedef struct _PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
     uint32_t NumParts;
     uint32_t SlotsPerPart;
     uint32_t RemapCount;
-    uint32_t DownsizeMode;
+    uint16_t DownsizeMode;
+    uint16_t HashAbiVersion;
     uint32_t RunCount;
     uint32_t RunShift[4];
     uint32_t RunMask[4];

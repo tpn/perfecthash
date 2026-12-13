@@ -2333,6 +2333,7 @@ TEST(PerfectHashOnlineJitTests, CudaDescriptorSizeAndDownsizeBoundary) {
     EXPECT_EQ(PhOnlineJitGetCudaTableDescriptor(nullptr, &d), E_INVALIDARG);
     ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(raw, &d), S_OK);
     EXPECT_EQ(d.SizeOfStruct, sizeof(d));
+    EXPECT_EQ(d.HashAbiVersion, PhOnlineJitGetHashAbiVersion());
     EXPECT_EQ(d.Info.DownsizeBitmap, mask);
     EXPECT_EQ(d.Flags, PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
                            PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE);

@@ -46,6 +46,12 @@ VerifyAot(
 
     Ph::PLAN Invalid{};
     auto Corrupt = Descriptor;
+    Corrupt.HashAbiVersion = 0;
+    if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue) {
+        std::fprintf(stderr, "[%s] accepted incompatible hash ABI\n", Label);
+        std::exit(1);
+    }
+    Corrupt = Descriptor;
     Corrupt.TableDataSizeInBytes++;
     if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue ||
         Ph::Prepare(Invalid, Descriptor, SIZE_MAX, false) != cudaErrorInvalidValue ||
