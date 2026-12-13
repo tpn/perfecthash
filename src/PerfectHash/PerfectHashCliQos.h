@@ -9,15 +9,20 @@ Module Name:
 Abstract:
 
     Private Windows process power-throttling helper shared by the standalone
-    PerfectHashCreate and PerfectHashBulkCreate CLI executables. Opts out of
-    inherited headless SSH EcoQoS execution-speed clamping unless the caller
-    set PERFECT_HASH_KEEP_OS_QOS or explicitly requested EcoQoS on the process.
+    PerfectHashCreate and PerfectHashBulkCreate CLI executables and
+    perfecthash_benchmarks. Opts out of inherited headless SSH EcoQoS
+    execution-speed clamping unless the caller set PERFECT_HASH_KEEP_OS_QOS or
+    explicitly requested EcoQoS on the process.
 
 --*/
 
 #pragma once
 
 #ifdef PH_WINDOWS
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS 4
 #define PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION 1u
@@ -118,6 +123,10 @@ PhEnableCliExecutionSpeedHighQos(
                                   &ThrottlingState,
                                   (DWORD)sizeof(ThrottlingState));
 }
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashPcoreSelect.h>
 
 #include <string>
 #include <vector>
@@ -757,6 +758,163 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       EXPECT_GT(std::stod(colVal("Rank")), 0.01);
     }
   }
+}
+
+TEST(PerfectHashPcoreSelectTests,
+     WindowsSelectsFastestClassAndHandlesFastestCoreExclusion) {
+  EXPECT_EQ(nullptr, PhSelectBestWindowsPcore(nullptr, 0));
+
+  // Mirror the GB10 / N1X Windows 11 ARM64 20-core CPU-set layout:
+  //   LP 0..4   : Cortex-A725 E-cores (Efficiency=0, Scheduling=1)
+  //   LP 5..9   : Cortex-X925 P-cores (Efficiency=1, Scheduling=5)
+  //   LP 10..14 : Cortex-A725 E-cores (Efficiency=0, Scheduling=1; LP=12 boosted to 2)
+  //   LP 15..18 : Cortex-X925 P-cores (Efficiency=1, Scheduling=5)
+  //   LP 19     : Cortex-X925 prime P-core (Efficiency=1, Scheduling=6)
+  // Append a trailing higher-FlatIndex E-core (FlatIndex=20, Group=1) so a
+  // reversed efficiency/scheduling comparator or pure index tie-break fails.
+  std::vector<PH_WIN_PERMITTED_CPU> all_cores;
+  for (uint32_t lp = 0; lp < 20; ++lp) {
+    const bool is_pcore = (lp >= 5 && lp <= 9) || (lp >= 15 && lp <= 19);
+    const uint8_t eff = is_pcore ? 1u : 0u;
+    const uint8_t sched =
+        (lp == 19) ? 6u : (is_pcore ? 5u : (lp == 12 ? 2u : 1u));
+    all_cores.push_back(
+        {lp, 0u, static_cast<uint8_t>(lp), eff, sched});
+  }
+  all_cores.push_back({20u, 1u, 0u, 0u, 4u});
+
+  const PH_WIN_PERMITTED_CPU *full_win =
+      PhSelectBestWindowsPcore(all_cores.data(), all_cores.size());
+  ASSERT_NE(nullptr, full_win);
+  EXPECT_EQ(19u, full_win->FlatIndex);
+  EXPECT_EQ(1u, full_win->Efficiency);
+  EXPECT_EQ(6u, full_win->Scheduling);
+
+  // Exclude the fastest CPU (LP=19): must pick runner-up P-core LP=18, not the
+  // higher-FlatIndex E-core at FlatIndex=20.
+  std::vector<PH_WIN_PERMITTED_CPU> without_fastest;
+  for (const auto &c : all_cores) {
+    if (c.FlatIndex != 19u) {
+      without_fastest.push_back(c);
+    }
+  }
+  const PH_WIN_PERMITTED_CPU *runner_up = PhSelectBestWindowsPcore(
+      without_fastest.data(), without_fastest.size());
+  ASSERT_NE(nullptr, runner_up);
+  EXPECT_EQ(18u, runner_up->FlatIndex);
+  EXPECT_EQ(1u, runner_up->Efficiency);
+  EXPECT_EQ(5u, runner_up->Scheduling);
+
+  // Exclude the entire upper P-core cluster (LP 15..19): must pick LP=9
+  // (Efficiency=1) despite E-cores LP 10..14 and FlatIndex=20 having higher
+  // FlatIndex values.
+  std::vector<PH_WIN_PERMITTED_CPU> lower_pcluster_only;
+  for (const auto &c : all_cores) {
+    if (c.FlatIndex < 15u || c.FlatIndex == 20u) {
+      lower_pcluster_only.push_back(c);
+    }
+  }
+  const PH_WIN_PERMITTED_CPU *lower_p_win = PhSelectBestWindowsPcore(
+      lower_pcluster_only.data(), lower_pcluster_only.size());
+  ASSERT_NE(nullptr, lower_p_win);
+  EXPECT_EQ(9u, lower_p_win->FlatIndex);
+  EXPECT_EQ(1u, lower_p_win->Efficiency);
+
+  // Exclude every Efficiency=1 P-core: must pick highest SchedulingClass among
+  // remaining E-cores (FlatIndex=20 in Group=1 with Scheduling=4, then LP=12
+  // with Scheduling=2 when Group=1 is also excluded).
+  std::vector<PH_WIN_PERMITTED_CPU> ecores_multi_group;
+  std::vector<PH_WIN_PERMITTED_CPU> ecores_group0;
+  for (const auto &c : all_cores) {
+    if (c.Efficiency == 0u) {
+      ecores_multi_group.push_back(c);
+      if (c.Group == 0u) {
+        ecores_group0.push_back(c);
+      }
+    }
+  }
+  const PH_WIN_PERMITTED_CPU *best_ecore_mg = PhSelectBestWindowsPcore(
+      ecores_multi_group.data(), ecores_multi_group.size());
+  ASSERT_NE(nullptr, best_ecore_mg);
+  EXPECT_EQ(20u, best_ecore_mg->FlatIndex);
+  EXPECT_EQ(1u, best_ecore_mg->Group);
+
+  const PH_WIN_PERMITTED_CPU *best_ecore_g0 =
+      PhSelectBestWindowsPcore(ecores_group0.data(), ecores_group0.size());
+  ASSERT_NE(nullptr, best_ecore_g0);
+  EXPECT_EQ(12u, best_ecore_g0->FlatIndex);
+}
+
+TEST(PerfectHashPcoreSelectTests,
+     LinuxSelectsFastestClassAndHandlesFastestCoreExclusion) {
+  EXPECT_EQ(nullptr, PhSelectBestLinuxPcore(nullptr, 0, 1, 1, 1));
+
+  // Mixed 3-tier hybrid topology where low-power and E-cores have higher CPU
+  // numbers than P-cores, ensuring TypeTier/Capacity/MaxFreq/HighestPerf
+  // dominate CPU index tie-breaking.
+  const std::vector<PH_LINUX_PCORE_CANDIDATE> hybrid = {
+      {0, 0, 256u, 1800000u, 80u},
+      {2, 3, 1024u, 3900000u, 220u},
+      {3, 3, 1024u, 4004000u, 255u},
+      {18, 1, 512u, 2808000u, 140u},
+      {19, 1, 512u, 2808000u, 160u},
+      {23, 0, 256u, 1800000u, 90u},
+  };
+
+  const PH_LINUX_PCORE_CANDIDATE *win_all =
+      PhSelectBestLinuxPcore(hybrid.data(), hybrid.size(), 1, 1, 1);
+  ASSERT_NE(nullptr, win_all);
+  EXPECT_EQ(3, win_all->Cpu);
+
+  // Exclude fastest P-core (Cpu=3): must select runner-up P-core (Cpu=2), not
+  // higher-indexed E-cores (Cpu=18, 19) or low-power core (Cpu=23).
+  std::vector<PH_LINUX_PCORE_CANDIDATE> without_cpu3;
+  for (const auto &c : hybrid) {
+    if (c.Cpu != 3) {
+      without_cpu3.push_back(c);
+    }
+  }
+  const PH_LINUX_PCORE_CANDIDATE *win_no_cpu3 = PhSelectBestLinuxPcore(
+      without_cpu3.data(), without_cpu3.size(), 1, 1, 1);
+  ASSERT_NE(nullptr, win_no_cpu3);
+  EXPECT_EQ(2, win_no_cpu3->Cpu);
+
+  // Exclude all TypeTier=3 P-cores: must select highest-CPPC E-core (Cpu=19)
+  // over Cpu=18 and higher-indexed TypeTier=0 low-power core (Cpu=23).
+  std::vector<PH_LINUX_PCORE_CANDIDATE> without_pcores;
+  for (const auto &c : hybrid) {
+    if (c.TypeTier < 3) {
+      without_pcores.push_back(c);
+    }
+  }
+  const PH_LINUX_PCORE_CANDIDATE *win_ecore = PhSelectBestLinuxPcore(
+      without_pcores.data(), without_pcores.size(), 1, 1, 1);
+  ASSERT_NE(nullptr, win_ecore);
+  EXPECT_EQ(19, win_ecore->Cpu);
+
+  // ARM big.LITTLE without PMU TypeTier (TypeTier=0 everywhere), with P-cores
+  // at lower indices (0..3) and E-cores at higher indices (4..7), plus partial
+  // cpu_capacity availability (AllHaveCapacity=0) so MaxFreq must decide.
+  const std::vector<PH_LINUX_PCORE_CANDIDATE> arm_freq_only = {
+      {0, 0, 0u, 3900000u, 0u},
+      {1, 0, 0u, 4004000u, 0u},
+      {4, 0, 9999u, 2808000u, 0u},
+      {7, 0, 9999u, 2808000u, 0u},
+  };
+  const PH_LINUX_PCORE_CANDIDATE *arm_best = PhSelectBestLinuxPcore(
+      arm_freq_only.data(), arm_freq_only.size(), 0, 1, 0);
+  ASSERT_NE(nullptr, arm_best);
+  EXPECT_EQ(1, arm_best->Cpu);
+
+  const std::vector<PH_LINUX_PCORE_CANDIDATE> arm_excl_best = {
+      arm_freq_only[0],
+      arm_freq_only[2],
+      arm_freq_only[3],
+  };
+  const PH_LINUX_PCORE_CANDIDATE *arm_runner_up = PhSelectBestLinuxPcore(
+      arm_excl_best.data(), arm_excl_best.size(), 0, 1, 0);
+  ASSERT_NE(nullptr, arm_runner_up);
+  EXPECT_EQ(0, arm_runner_up->Cpu);
 }
 
 } // namespace

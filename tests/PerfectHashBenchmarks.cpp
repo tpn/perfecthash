@@ -41,9 +41,11 @@
 #endif
 
 #include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashCliQos.h>
 #include <PerfectHash/PerfectHashOnlineJit.h>
-#include "../src/PerfectHash/PerfectHashOnlineJitPrivate.h"
-#include "../src/PerfectHash/PilotMphf.h"
+#include <PerfectHash/PerfectHashOnlineJitPrivate.h>
+#include <PerfectHash/PerfectHashPcoreSelect.h>
+#include <PerfectHash/PilotMphf.h>
 
 #ifdef min
 #undef min
@@ -1109,59 +1111,7 @@ void ConfigureBenchmarkExecutionQos(bool keep_os_qos) {
   }
 
 #ifdef PH_WINDOWS
-  struct WinPowerThrottlingState {
-    ULONG Version;
-    ULONG ControlMask;
-    ULONG StateMask;
-  };
-  using GetProcInfoFn = BOOL(WINAPI *)(HANDLE, INT, PVOID, DWORD);
-  using SetProcInfoFn = BOOL(WINAPI *)(HANDLE, INT, PVOID, DWORD);
-
-  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
-  if (!kernel_mod) {
-    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
-  }
-  if (!kernel_mod) {
-    return;
-  }
-
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4191)
-#endif
-  auto get_proc_info = reinterpret_cast<GetProcInfoFn>(
-      GetProcAddress(kernel_mod, "GetProcessInformation"));
-  auto set_proc_info = reinterpret_cast<SetProcInfoFn>(
-      GetProcAddress(kernel_mod, "SetProcessInformation"));
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
-
-  if (!get_proc_info || !set_proc_info) {
-    return;
-  }
-
-  constexpr INT kProcessPowerThrottling = 4;
-  constexpr ULONG kPowerThrottlingExecutionSpeed = 0x1u;
-  WinPowerThrottlingState state{1u, 0u, 0u};
-  if (!get_proc_info(GetCurrentProcess(),
-                     kProcessPowerThrottling,
-                     &state,
-                     static_cast<DWORD>(sizeof(state)))) {
-    return;
-  }
-  if ((state.ControlMask & kPowerThrottlingExecutionSpeed) != 0u &&
-      (state.StateMask & kPowerThrottlingExecutionSpeed) != 0u) {
-    return;
-  }
-
-  state.Version = 1u;
-  state.ControlMask |= kPowerThrottlingExecutionSpeed;
-  state.StateMask &= ~kPowerThrottlingExecutionSpeed;
-  (void)set_proc_info(GetCurrentProcess(),
-                      kProcessPowerThrottling,
-                      &state,
-                      static_cast<DWORD>(sizeof(state)));
+  PhEnableCliExecutionSpeedHighQos();
 #endif
 }
 
@@ -1927,13 +1877,7 @@ BenchmarkCallerCpuPolicy CaptureCallerCpuPolicy() {
 }
 
 #ifdef PH_WINDOWS
-struct WinPermittedCpu {
-  uint32_t flat_index;
-  USHORT group;
-  BYTE lp_index;
-  BYTE efficiency;
-  BYTE scheduling;
-};
+using WinPermittedCpu = PH_WIN_PERMITTED_CPU;
 
 bool EnumeratePermittedWindowsCpus(const BenchmarkCallerCpuPolicy &policy,
                                    std::vector<WinPermittedCpu> *out,
@@ -2092,7 +2036,7 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
     const WinPermittedCpu *chosen = nullptr;
     if (pin_cpu_set) {
       for (const auto &c : candidates) {
-        if (c.flat_index == pin_cpu) {
+        if (c.FlatIndex == pin_cpu) {
           chosen = &c;
           break;
         }
@@ -2106,17 +2050,7 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
         return false;
       }
     } else if (!candidates.empty()) {
-      chosen = &candidates.front();
-      for (const auto &c : candidates) {
-        if (c.efficiency > chosen->efficiency ||
-            (c.efficiency == chosen->efficiency &&
-             c.scheduling > chosen->scheduling) ||
-            (c.efficiency == chosen->efficiency &&
-             c.scheduling == chosen->scheduling &&
-             c.flat_index > chosen->flat_index)) {
-          chosen = &c;
-        }
-      }
+      chosen = PhSelectBestWindowsPcore(candidates.data(), candidates.size());
     }
 
     if (!chosen) {
@@ -2128,8 +2062,8 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
     }
 
     GROUP_AFFINITY target_ga{};
-    target_ga.Group = chosen->group;
-    target_ga.Mask = static_cast<KAFFINITY>(1) << chosen->lp_index;
+    target_ga.Group = chosen->Group;
+    target_ga.Mask = static_cast<KAFFINITY>(1) << chosen->LpIndex;
     if (!set_thread_ga(GetCurrentThread(), &target_ga, nullptr)) {
       if (error_out) {
         *error_out = "SetThreadGroupAffinity failed.";
@@ -2258,14 +2192,7 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
       }
 #endif
 
-      struct LinuxCandidate {
-        int cpu;
-        int type_tier;
-        uint64_t cap;
-        uint64_t freq;
-        uint64_t cppc;
-      };
-      std::vector<LinuxCandidate> candidates;
+      std::vector<PH_LINUX_PCORE_CANDIDATE> candidates;
       candidates.reserve(allowed_cpus.size());
 
       bool all_have_cap = true;
@@ -2338,26 +2265,13 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
         return false;
       }
 
-      const LinuxCandidate *best = &candidates.front();
-      for (const auto &c : candidates) {
-        const uint64_t c_cap = all_have_cap ? c.cap : 0;
-        const uint64_t b_cap = all_have_cap ? best->cap : 0;
-        const uint64_t c_freq = all_have_freq ? c.freq : 0;
-        const uint64_t b_freq = all_have_freq ? best->freq : 0;
-        const uint64_t c_cppc = all_have_cppc ? c.cppc : 0;
-        const uint64_t b_cppc = all_have_cppc ? best->cppc : 0;
-        if (c.type_tier > best->type_tier ||
-            (c.type_tier == best->type_tier && c_cap > b_cap) ||
-            (c.type_tier == best->type_tier && c_cap == b_cap &&
-             c_freq > b_freq) ||
-            (c.type_tier == best->type_tier && c_cap == b_cap &&
-             c_freq == b_freq && c_cppc > b_cppc) ||
-            (c.type_tier == best->type_tier && c_cap == b_cap &&
-             c_freq == b_freq && c_cppc == b_cppc && c.cpu > best->cpu)) {
-          best = &c;
-        }
-      }
-      chosen_cpu = best->cpu;
+      const PH_LINUX_PCORE_CANDIDATE *best = PhSelectBestLinuxPcore(
+          candidates.data(),
+          candidates.size(),
+          all_have_cap ? 1 : 0,
+          all_have_freq ? 1 : 0,
+          all_have_cppc ? 1 : 0);
+      chosen_cpu = best ? best->Cpu : -1;
     }
   }
 
@@ -2772,7 +2686,7 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
       return -1;
     }
     if (first_cpu_out) {
-      *first_cpu_out = static_cast<int>(candidates.front().flat_index);
+      *first_cpu_out = static_cast<int>(candidates.front().FlatIndex);
     }
     return static_cast<int>(candidates.size());
   }

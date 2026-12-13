@@ -183,6 +183,7 @@ CphConfigureWorkerQosAndPinBestCore(
     ULONG AllowedCpuSetCount = 0;
     ULONG RequiredCpuSetCount = 0;
     BOOLEAN CpuSetLookupFailed = 0;
+    BOOLEAN CpuSetPolicyKnown = 0;
     BYTE StackBuffer[2048];
     BYTE *CpuSetBuffer = StackBuffer;
     PVOID HeapCpuSetBuffer = 0;
@@ -517,6 +518,10 @@ CphConfigureWorkerQosAndPinBestCore(
             }
         }
 
+        if (!CpuSetLookupFailed) {
+            CpuSetPolicyKnown = 1;
+        }
+
         Offset = 0u;
         while (!CpuSetLookupFailed &&
                Offset + sizeof(CPH_SYSTEM_CPU_SET_ENTRY) <= ReturnedLength) {
@@ -621,6 +626,14 @@ CphConfigureWorkerQosAndPinBestCore(
                 return TRUE;
             }
         }
+
+        if (CpuSetPolicyKnown && !CurrentProcPermitted) {
+            return FALSE;
+        }
+    }
+
+    if (CpuSetLookupFailed) {
+        return FALSE;
     }
 
     if (HasCurrentProc && SetGroupAffinityFn) {
@@ -632,6 +645,10 @@ CphConfigureWorkerQosAndPinBestCore(
         if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
             return TRUE;
         }
+    }
+
+    if (CpuSetPolicyKnown) {
+        return FALSE;
     }
 
     FallbackProcessor = GetCurrentProcessorNumber();

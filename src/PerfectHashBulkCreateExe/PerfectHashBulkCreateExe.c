@@ -16,7 +16,7 @@ Abstract:
 --*/
 
 #include "stdafx.h"
-#include "../PerfectHash/PerfectHashCliQos.h"
+#include <PerfectHash/PerfectHashCliQos.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
