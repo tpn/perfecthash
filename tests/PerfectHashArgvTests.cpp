@@ -1108,22 +1108,32 @@ TEST(PerfectHashCliQosTests,
     std::wstring prev_val;
     ScopedKeepQosEnvRestore() {
       WCHAR buf[64] = {};
+      SetLastError(ERROR_SUCCESS);
       const DWORD n = GetEnvironmentVariableW(
           L"PERFECT_HASH_KEEP_OS_QOS", buf, ARRAYSIZE(buf));
-      if (n > 0 && n < ARRAYSIZE(buf)) {
+      if (n == 0) {
+        if (GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+          had_prev = true;
+          prev_val.clear();
+        }
+      } else if (n < ARRAYSIZE(buf)) {
         had_prev = true;
         prev_val.assign(buf, n);
-      } else if (GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
-        const DWORD needed =
-            GetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", nullptr, 0);
-        if (needed > 1) {
-          std::vector<WCHAR> dyn(needed, L'\0');
-          const DWORD n2 = GetEnvironmentVariableW(
-              L"PERFECT_HASH_KEEP_OS_QOS", dyn.data(), needed);
-          if (n2 > 0 && n2 < needed) {
+      } else {
+        std::vector<WCHAR> dyn(n, L'\0');
+        SetLastError(ERROR_SUCCESS);
+        const DWORD n2 = GetEnvironmentVariableW(
+            L"PERFECT_HASH_KEEP_OS_QOS",
+            dyn.data(),
+            static_cast<DWORD>(dyn.size()));
+        if (n2 == 0) {
+          if (GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
             had_prev = true;
-            prev_val.assign(dyn.data(), n2);
+            prev_val.clear();
           }
+        } else if (n2 < dyn.size()) {
+          had_prev = true;
+          prev_val.assign(dyn.data(), n2);
         }
       }
     }

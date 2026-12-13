@@ -1224,6 +1224,15 @@ def main():
         ):
             return False
 
+        is_x86_host = len(EXE) == 1 and platform.machine().lower() in (
+            "x86_64",
+            "amd64",
+            "i386",
+            "i686",
+        )
+        if is_x86_host and query_x86_cpuid_hybrid_bit() is not False:
+            return False
+
         try:
             with open("/proc/cpuinfo", encoding="utf-8") as fh:
                 lines = fh.readlines()

@@ -1388,9 +1388,12 @@ bool IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(
 }
 
 #if defined(__x86_64__) || defined(__i386__)
-bool IsX86HybridCpu() {
+bool QueryX86HybridCpuSupport(bool *can_query_native_model_id_out) {
+  if (can_query_native_model_id_out) {
+    *can_query_native_model_id_out = false;
+  }
   const unsigned int max_leaf = __get_cpuid_max(0, nullptr);
-  if (max_leaf < 0x1au) {
+  if (max_leaf < 7u) {
     return false;
   }
   unsigned int eax = 0;
@@ -1400,7 +1403,11 @@ bool IsX86HybridCpu() {
   if (!__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) {
     return false;
   }
-  return (edx & (1u << 15)) != 0u;
+  const bool is_hybrid = (edx & (1u << 15)) != 0u;
+  if (is_hybrid && can_query_native_model_id_out) {
+    *can_query_native_model_id_out = (max_leaf >= 0x1au);
+  }
+  return is_hybrid;
 }
 #endif
 
@@ -2161,8 +2168,11 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
 
       std::unordered_map<int, int> cpuid_tiers;
       bool have_cpuid_types = false;
+      bool known_x86_hybrid = false;
 #if defined(__x86_64__) || defined(__i386__)
-      if (!have_pmu_core_types && IsX86HybridCpu()) {
+      bool can_query_cpuid_0x1a = false;
+      known_x86_hybrid = QueryX86HybridCpuSupport(&can_query_cpuid_0x1a);
+      if (!have_pmu_core_types && known_x86_hybrid && can_query_cpuid_0x1a) {
         LinuxCpuMask probe_mask;
         if (probe_mask.Allocate(allowed_mask.num_cpus)) {
           bool all_probed = true;
@@ -2186,7 +2196,9 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
             cpuid_tiers[cpu] =
                 (native_type == 0x40u) ? 3 : (native_type == 0x20u ? 1 : 2);
           }
-          (void)sched_setaffinity(0, allowed_mask.bytes, allowed_mask.ptr);
+          if (sched_setaffinity(0, allowed_mask.bytes, allowed_mask.ptr) != 0) {
+            all_probed = false;
+          }
           have_cpuid_types = all_probed && !cpuid_tiers.empty();
         }
       }
@@ -2256,7 +2268,8 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
           have_pmu_core_types || have_cpuid_types || has_distinct_capacity ||
           has_distinct_freq || has_distinct_cppc;
       if (!has_distinguishing_topology &&
-          !IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(allowed_cpus)) {
+          (known_x86_hybrid ||
+           !IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(allowed_cpus))) {
         if (error_out) {
           *error_out =
               "Unable to determine performance core on Linux without "
