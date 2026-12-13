@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import platform
 import re
 import struct
 import subprocess
@@ -411,17 +412,37 @@ def main():
         lowpower_cpus = parse_linux_cpu_list_file("/sys/devices/cpu_lowpower/cpus")
         have_pmu = any(x is not None for x in (core_cpus, atom_cpus, lowpower_cpus))
         if not have_pmu:
+            is_x86 = platform.machine().lower() in (
+                "x86_64",
+                "amd64",
+                "i386",
+                "i686",
+            )
+            max_cpuid_level: int | None = None
             try:
                 with open("/proc/cpuinfo", encoding="utf-8") as fh:
                     for raw in fh:
                         if ":" not in raw:
                             continue
                         k, v = raw.split(":", 1)
-                        if k.strip() in ("flags", "Features") and (
-                            "hybrid" in v.split()
-                        ):
+                        key = k.strip()
+                        if key in ("flags", "Features") and ("hybrid" in v.split()):
                             return None
+                        if is_x86 and key == "cpuid level":
+                            try:
+                                lvl = int(v.strip())
+                                max_cpuid_level = (
+                                    lvl
+                                    if max_cpuid_level is None
+                                    else max(max_cpuid_level, lvl)
+                                )
+                            except ValueError:
+                                return None
             except OSError:
+                return None
+            # Without sysfs PMU core lists, an x86 host supporting CPUID leaf
+            # 0x1a (26) can still classify hybrid P/E cores directly via CPUID.
+            if is_x86 and (max_cpuid_level is None or max_cpuid_level >= 0x1A):
                 return None
 
         tiers: dict[int, int] = {}
@@ -765,22 +786,58 @@ def main():
                             f"({excl_proc.returncode}):\n{excl_proc.stdout}"
                         )
 
-                    linux_ranks = rank_linux_pcore_candidates(linux_caller_cpus)
-                    if linux_ranks is not None:
+                    full_excl_ranks = rank_linux_pcore_candidates(excl_cpus)
+                    if full_excl_ranks is not None:
+                        per_cpu_metrics: dict[
+                            int, tuple[int, int | None, int | None, int | None]
+                        ] = {}
+                        for c_id in excl_cpus:
+                            c_base = f"/sys/devices/system/cpu/cpu{c_id}"
+                            per_cpu_metrics[c_id] = (
+                                full_excl_ranks[c_id][0],
+                                read_linux_sysfs_u64(f"{c_base}/cpu_capacity"),
+                                read_linux_sysfs_u64(
+                                    f"{c_base}/cpufreq/cpuinfo_max_freq"
+                                ),
+                                read_linux_sysfs_u64(
+                                    f"{c_base}/acpi_cppc/highest_perf"
+                                ),
+                            )
                         mixed_pair: tuple[int, int] | None = None
                         for hi_c in excl_cpus:
+                            t_h, cap_h, fr_h, cp_h = per_cpu_metrics[hi_c]
                             for lo_c in excl_cpus:
-                                if (
-                                    linux_ranks[hi_c] > linux_ranks[lo_c]
-                                    and lo_c > hi_c
-                                ):
+                                if lo_c <= hi_c:
+                                    continue
+                                t_l, cap_l, fr_l, cp_l = per_cpu_metrics[lo_c]
+                                b_cap = cap_h is not None and cap_l is not None
+                                b_fr = fr_h is not None and fr_l is not None
+                                b_cp = cp_h is not None and cp_l is not None
+                                rk_h = (
+                                    t_h,
+                                    int(cap_h or 0) if b_cap else 0,
+                                    int(fr_h or 0) if b_fr else 0,
+                                    int(cp_h or 0) if b_cp else 0,
+                                )
+                                rk_l = (
+                                    t_l,
+                                    int(cap_l or 0) if b_cap else 0,
+                                    int(fr_l or 0) if b_fr else 0,
+                                    int(cp_l or 0) if b_cp else 0,
+                                )
+                                if rk_h > rk_l:
                                     mixed_pair = (hi_c, lo_c)
                                     break
                             if mixed_pair is not None:
                                 break
                         if mixed_pair is not None:
-                            p_expected, e_higher_idx = mixed_pair
-                            pair_set = {p_expected, e_higher_idx}
+                            hi_cand, e_higher_idx = mixed_pair
+                            pair_set = {hi_cand, e_higher_idx}
+                            p_expected = compute_expected_linux_pcore(sorted(pair_set))
+                            if p_expected is None:
+                                raise AssertionError(
+                                    f"Expected pair winner for {sorted(pair_set)}"
+                                )
                             mix_proc = subprocess.run(
                                 [*EXE, "--keys=256", "--pin-pcore", *fast],
                                 text=True,

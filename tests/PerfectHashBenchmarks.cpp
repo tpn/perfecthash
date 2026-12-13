@@ -1590,26 +1590,6 @@ struct BenchmarkCallerCpuPolicy {
 #endif
 };
 
-const BenchmarkCallerCpuPolicy *g_captured_caller_cpu_policy = nullptr;
-std::thread::id g_captured_caller_cpu_policy_tid;
-
-struct ScopedCallerCpuPolicyBinding {
-  explicit ScopedCallerCpuPolicyBinding(
-      const BenchmarkCallerCpuPolicy *policy) {
-    if (policy) {
-      g_captured_caller_cpu_policy = policy;
-      g_captured_caller_cpu_policy_tid = std::this_thread::get_id();
-    }
-  }
-  ~ScopedCallerCpuPolicyBinding() {
-    g_captured_caller_cpu_policy = nullptr;
-    g_captured_caller_cpu_policy_tid = std::thread::id{};
-  }
-  ScopedCallerCpuPolicyBinding(const ScopedCallerCpuPolicyBinding &) = delete;
-  ScopedCallerCpuPolicyBinding &operator=(
-      const ScopedCallerCpuPolicyBinding &) = delete;
-};
-
 BenchmarkCallerCpuPolicy CaptureCallerCpuPolicy() {
   BenchmarkCallerCpuPolicy policy;
 #ifdef PH_WINDOWS
@@ -2661,16 +2641,7 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
   if (pinned_thread) {
     return QueryWindowsPinnedThreadHardAffinity(first_cpu_out);
   }
-  BenchmarkCallerCpuPolicy local_policy;
-  const BenchmarkCallerCpuPolicy *policy_ptr = nullptr;
-  if (g_captured_caller_cpu_policy &&
-      std::this_thread::get_id() == g_captured_caller_cpu_policy_tid) {
-    policy_ptr = g_captured_caller_cpu_policy;
-  } else {
-    local_policy = CaptureCallerCpuPolicy();
-    policy_ptr = &local_policy;
-  }
-  const BenchmarkCallerCpuPolicy &current_policy = *policy_ptr;
+  const BenchmarkCallerCpuPolicy current_policy = CaptureCallerCpuPolicy();
   if (current_policy.query_failed) {
     RecordPinnedGBenchErrorIfActive(current_policy.query_error);
     return -1;
@@ -5067,7 +5038,6 @@ int main(int argc, char **argv) {
       return 1;
     }
 #endif
-    ScopedCallerCpuPolicyBinding caller_policy_binding(&caller_policy);
     GBenchPinningState pinning_state;
     g_gbench_pinning_state = &pinning_state;
     bool pin_ok = false;
@@ -5199,9 +5169,6 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
-  ScopedCallerCpuPolicyBinding standalone_policy_binding(
-      (options.pin_pcore || options.pin_cpu_set) ? &standalone_caller_policy
-                                                 : nullptr);
   ScopedExecutorBinding executor_binding(
       pinned_executor.IsActive() ? &pinned_executor : nullptr);
 
