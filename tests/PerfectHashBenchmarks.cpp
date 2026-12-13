@@ -740,10 +740,13 @@ void PrintUsage(const char *exe) {
             << " [--jit-vector-index32x2] [--jit-vector-index32x4]"
             << " [--jit-vector-index32x8]"
             << " [--pin-pcore] [--pin-cpu=N] [--keep-os-qos]\n"
-            << "Note: --pin-pcore and --pin-cpu=N pin a dedicated lookup/JIT "
-               "benchmark worker thread (including std::unordered_map/std::map "
-               "baselines and single-worker --compact-pilot solves) while "
-               "leaving multi-worker table solves unpinned.\n";
+            << "Note: --pin-pcore and --pin-cpu=N run lookups, JIT "
+               "compilation, std::unordered_map/std::map baselines, and "
+               "single-worker --compact-pilot solves on a dedicated worker "
+               "thread (hard CPU affinity on Linux/Windows; "
+               "QOS_CLASS_USER_INTERACTIVE P-core scheduling preference on "
+               "macOS for --pin-pcore) while leaving multi-worker table "
+               "solves unpinned.\n";
 }
 
 const char *JitMaxIsaToString(PERFECT_HASH_JIT_MAX_ISA_ID value) {
@@ -3300,6 +3303,12 @@ int RunBenchmark(const BenchmarkOptions &base,
         std::cout << "Lookup eligible CPUs:    " << lookupEligibleCpus
                   << " (cpu " << lookupPinnedCpu << ")\n";
       }
+#if defined(__APPLE__)
+      if (options.pin_pcore) {
+        std::cout << "Lookup worker QoS hint:  QOS_CLASS_USER_INTERACTIVE "
+                     "(macOS P-core scheduling preference, non-binding)\n";
+      }
+#endif
       if (sink == 0) {
         std::cout << "Sink: 0\n";
       }
@@ -3975,6 +3984,12 @@ int RunBenchmark(const BenchmarkOptions &base,
       std::cout << "Lookup eligible CPUs:    " << lookupEligibleCpus
                 << " (cpu " << lookupPinnedCpu << ")\n";
     }
+#if defined(__APPLE__)
+    if (options.pin_pcore) {
+      std::cout << "Lookup worker QoS hint:  QOS_CLASS_USER_INTERACTIVE "
+                   "(macOS P-core scheduling preference, non-binding)\n";
+    }
+#endif
   }
 
   if (jitInterface) {

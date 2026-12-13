@@ -392,6 +392,14 @@ def main():
             raise AssertionError(
                 f"Expected lookup output with --pin-pcore:\n{pcore_proc.stdout}"
             )
+        if (
+            sys.platform == "darwin"
+            and "QOS_CLASS_USER_INTERACTIVE" not in pcore_proc.stdout
+        ):
+            raise AssertionError(
+                "Expected macOS QoS scheduling hint telemetry for --pin-pcore:\n"
+                f"{pcore_proc.stdout}"
+            )
         if sys.platform.startswith("linux") or sys.platform == "win32":
             pcore_lookup_cpus, pcore_cpu = parse_lookup_affinity(pcore_proc.stdout)
             if pcore_lookup_cpus != 1 or pcore_cpu < 0:
