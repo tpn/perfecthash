@@ -100,7 +100,12 @@ SaveCppHeaderOnlyFileChm01(
         // so it is excluded via !defined(__clang__).
         //
 
-        OUTPUT_RAW("#if defined(__ARM_FEATURE_SVE2_BITPERM) && "
+        OUTPUT_RAW("#if (defined(__ARM_FEATURE_SVE2_BITPERM) || "
+                   "(defined(_MSC_VER) && !defined(__clang__) && "
+                   "defined(_M_ARM64) && "
+                   "defined(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM) && "
+                   "((0 - PH_ENABLE_MSVC_ARM64_SVE2_BITPERM - 1) == 1 || "
+                   "(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM + 0) != 0))) && "
                    "(!defined(__BYTE_ORDER__) || "
                    "(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))\n");
         OUTPUT_RAW("#include <arm_sve.h>\n");
@@ -578,7 +583,12 @@ SaveCppHeaderOnlyFileChm01(
         OUTPUT_RAW("}\n");
         OUTPUT_RAW("} // namespace isa_portable\n\n");
 
-        OUTPUT_RAW("#if defined(__ARM_FEATURE_SVE2_BITPERM) && "
+        OUTPUT_RAW("#if (defined(__ARM_FEATURE_SVE2_BITPERM) || "
+                   "(defined(_MSC_VER) && !defined(__clang__) && "
+                   "defined(_M_ARM64) && "
+                   "defined(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM) && "
+                   "((0 - PH_ENABLE_MSVC_ARM64_SVE2_BITPERM - 1) == 1 || "
+                   "(PH_ENABLE_MSVC_ARM64_SVE2_BITPERM + 0) != 0))) && "
                    "(!defined(__BYTE_ORDER__) || "
                    "(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))\n");
         OUTPUT_RAW("namespace isa_sve2_bitperm {\n");

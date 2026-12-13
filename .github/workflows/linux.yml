@@ -18,24 +18,28 @@ jobs:
             env_name: dev-linux_os-linux_arch-x86_64_py-313_cuda-none_compiler-llvm
             build_preset: ninja-multi
             build_dir: build
+            cmake_args: -DPERFECTHASH_ENABLE_GBENCH=ON
           - name: linux-x86_64-py314
             runner: ubuntu-24.04
             env_file: conda/environments/dev-linux_os-linux_arch-x86_64_py-314_cuda-none_compiler-llvm.yaml
             env_name: dev-linux_os-linux_arch-x86_64_py-314_cuda-none_compiler-llvm
             build_preset: ninja-multi
             build_dir: build
+            cmake_args: ""
           - name: linux-arm64-py313
             runner: ubuntu-24.04-arm
             env_file: conda/environments/dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm
             build_preset: ninja-multi
             build_dir: build
+            cmake_args: ""
           - name: linux-arm64-py314
             runner: ubuntu-24.04-arm
             env_file: conda/environments/dev-linux-arm64_os-linux_arch-aarch64_py-314_cuda-none_compiler-llvm.yaml
             env_name: dev-linux-arm64_os-linux_arch-aarch64_py-314_cuda-none_compiler-llvm
             build_preset: ninja-multi
             build_dir: build
+            cmake_args: ""
 
     steps:
       - name: Checkout
@@ -56,7 +60,7 @@ jobs:
       - name: Configure
         shell: bash -l {0}
         run: |
-          micromamba run -n "${{ matrix.env_name }}" cmake --preset "${{ matrix.build_preset }}"
+          micromamba run -n "${{ matrix.env_name }}" cmake --preset "${{ matrix.build_preset }}" ${{ matrix.cmake_args }}
 
       - name: Build (Release)
         shell: bash -l {0}

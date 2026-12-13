@@ -40,12 +40,14 @@ PhResetArm64Sve2BitPermCacheForTesting(
     VOID
     );
 
+DECLSPEC_NOINLINE
 uint64_t
 PhExtractBits64Sve2BitPerm(
     _In_ uint64_t Value,
     _In_ uint64_t Mask
     );
 
+DECLSPEC_NOINLINE
 VOID
 PhDownsizeChunk64Sve2BitPerm(
     _In_reads_bytes_(Count * sizeof(uint64_t)) const void *Keys,
@@ -199,7 +201,7 @@ PhExtractBits64Fast(
         return PhExtractBits64Bmi2Fast(Value, Mask);
     }
 #elif defined(PH_HAS_ARM64_SVE2_BITPERM) && \
-    (defined(__aarch64__) || defined(__arm64__)) && \
+    (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)) && \
     (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
     UNREFERENCED_PARAMETER(Rtl);
     if (PhHasArm64Sve2BitPerm() != FALSE) {
@@ -239,7 +241,7 @@ PhDownsizeKeys64To32(
         return;
     }
 #elif defined(PH_HAS_ARM64_SVE2_BITPERM) && \
-    (defined(__aarch64__) || defined(__arm64__)) && \
+    (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)) && \
     (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
     UNREFERENCED_PARAMETER(Rtl);
     if (PhHasArm64Sve2BitPerm() != FALSE) {

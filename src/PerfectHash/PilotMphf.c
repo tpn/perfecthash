@@ -256,53 +256,7 @@ PhPilotResolveConcurrency(
     _In_ uint32_t NumParts
     )
 {
-    uint32_t Threads = RequestedConcurrency;
-
-    if (NumParts <= 1u) {
-        return 1u;
-    }
-
-    if (Threads == 0u) {
-        const char *Env = getenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY");
-        if (Env && *Env && *Env != '-') {
-            char *End = NULL;
-            unsigned long long Parsed = 0;
-            errno = 0;
-            Parsed = strtoull(Env, &End, 10);
-            if (errno == 0 && End != Env && *End == '\0' && Parsed > 0 &&
-                Parsed <= UINT32_MAX) {
-                Threads = (uint32_t)Parsed;
-            }
-        }
-    }
-
-    if (Threads == 0u) {
-#ifdef PH_WINDOWS
-        DWORD ActiveCount;
-
-        ActiveCount = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
-        if (ActiveCount == 0u) {
-            SYSTEM_INFO SysInfo;
-            GetSystemInfo(&SysInfo);
-            ActiveCount = SysInfo.dwNumberOfProcessors;
-        }
-        Threads = (ActiveCount > 0u) ? (uint32_t)ActiveCount : 1u;
-#else
-        long Cores = sysconf(_SC_NPROCESSORS_ONLN);
-        Threads = (Cores > 0) ? (uint32_t)Cores : 1u;
-#endif
-    }
-
-    if (Threads > NumParts) {
-        Threads = NumParts;
-    }
-    if (Threads > PH_PILOT_MAX_THREADS) {
-        Threads = PH_PILOT_MAX_THREADS;
-    }
-    if (Threads == 0u) {
-        Threads = 1u;
-    }
-    return Threads;
+    return PhPilotResolveConcurrencyInline(RequestedConcurrency, NumParts);
 }
 
 uint32_t
@@ -355,20 +309,20 @@ PhPilotComputeDimensions(
     uint32_t SlotsPerPart;
 
     if (NumberOfKeys < 64ULL) {
-        NumParts = 1u;
+        NumParts = PhPilotComputeNumParts(NumberOfKeys);
         BucketsPerPart = (uint32_t)NumberOfKeys;
         if (BucketsPerPart == 0u) {
             BucketsPerPart = 1u;
         }
         SlotsPerPart = (uint32_t)NumberOfKeys + 8u;
-    } else if (NumberOfKeys < 262144ULL) {
+    } else if (NumberOfKeys < PH_PILOT_MULTI_SHARD_MIN_KEYS) {
         //
         // Single shard (zero cross-shard binomial variance):
         //   lambda = 3.60 keys/bucket (2.222 bits/key pilots)
         //   alpha  = 0.990 load factor (0.323 bits/key remap)
         //   Total ~= 2.545 bits/key.
         //
-        NumParts = 1u;
+        NumParts = PhPilotComputeNumParts(NumberOfKeys);
         BucketsPerPart = (uint32_t)((NumberOfKeys * 10ULL + 35ULL) / 36ULL);
         SlotsPerPart = (uint32_t)((NumberOfKeys * 1000ULL + 989ULL) / 990ULL);
         if (SlotsPerPart <= (uint32_t)NumberOfKeys + 1u) {
@@ -385,15 +339,11 @@ PhPilotComputeDimensions(
         // Round SlotsPerPart to a multiple of 64 so each shard owns disjoint
         // uint64_t words in the global occupancy bitmap with zero false sharing.
         //
-        const uint64_t TargetPerPart = 262144ULL;
         uint64_t DenomBuckets;
         uint64_t DenomSlots;
         uint64_t RawSlots;
 
-        NumParts = (uint32_t)((NumberOfKeys + TargetPerPart - 1ULL) / TargetPerPart);
-        if (NumParts < 2u) {
-            NumParts = 2u;
-        }
+        NumParts = PhPilotComputeNumParts(NumberOfKeys);
         DenomBuckets = 37ULL * (uint64_t)NumParts;
         BucketsPerPart =
             (uint32_t)((NumberOfKeys * 10ULL + DenomBuckets - 1ULL) / DenomBuckets);

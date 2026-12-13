@@ -18,10 +18,12 @@ Abstract:
 #include "stdafx.h"
 #include "Downsize64.h"
 
+#if !defined(PH_WINDOWS)
 #include <stdlib.h>
+#endif
 
 #if defined(PH_HAS_ARM64_SVE2_BITPERM) && \
-    (defined(__aarch64__) || defined(__arm64__)) && \
+    (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)) && \
     (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
 
 #if defined(PH_LINUX)
@@ -43,6 +45,18 @@ Abstract:
 #ifndef HWCAP2_SVEBITPERM
 #define HWCAP2_SVEBITPERM (1UL << 4)
 #endif
+#elif defined(PH_WINDOWS)
+#ifndef PF_ARM_SVE_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE_INSTRUCTIONS_AVAILABLE 46
+#endif
+
+#ifndef PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE 47
+#endif
+
+#ifndef PF_ARM_SVE_BITPERM_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE_BITPERM_INSTRUCTIONS_AVAILABLE 51
+#endif
 #endif
 
 //
@@ -54,12 +68,56 @@ Abstract:
 
 static volatile LONG PhSve2BitPermState = 0;
 
+static inline
+LONG
+PhSve2BitPermStateLoadAcquire(
+    _In_ volatile LONG *State
+    )
+{
+#if defined(_MSC_VER) && !defined(__clang__)
+    return ReadAcquire(State);
+#else
+    return __atomic_load_n(State, __ATOMIC_ACQUIRE);
+#endif
+}
+
+static inline
+VOID
+PhSve2BitPermStateStoreRelease(
+    _Inout_ volatile LONG *State,
+    _In_ LONG Value
+    )
+{
+#if defined(_MSC_VER) && !defined(__clang__)
+    WriteRelease(State, Value);
+#else
+    __atomic_store_n(State, Value, __ATOMIC_RELEASE);
+#endif
+}
+
 static
 BOOLEAN
 PhQueryEnvDisableSve2BitPerm(
     VOID
     )
 {
+#if defined(PH_WINDOWS)
+    CHAR EnvBuffer[16] = { 0 };
+    DWORD EnvLength;
+
+    EnvLength = GetEnvironmentVariableA("PERFECT_HASH_DISABLE_SVE2_BITPERM",
+                                        EnvBuffer,
+                                        ARRAYSIZE(EnvBuffer));
+    if (EnvLength == 0) {
+        return FALSE;
+    }
+
+    if (EnvLength == 1 && EnvBuffer[0] == '0') {
+        return FALSE;
+    }
+
+    return TRUE;
+#else
     const char *EnvValue;
 
     EnvValue = getenv("PERFECT_HASH_DISABLE_SVE2_BITPERM");
@@ -72,6 +130,7 @@ PhQueryEnvDisableSve2BitPerm(
     }
 
     return TRUE;
+#endif
 }
 
 static
@@ -91,6 +150,13 @@ PhDetectArm64Sve2BitPermHw(
         (HwCap2 & HWCAP2_SVEBITPERM) != 0) {
         return TRUE;
     }
+#elif defined(PH_WINDOWS)
+    if (IsProcessorFeaturePresent(PF_ARM_SVE_INSTRUCTIONS_AVAILABLE) != FALSE &&
+        IsProcessorFeaturePresent(PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE) != FALSE &&
+        IsProcessorFeaturePresent(
+            PF_ARM_SVE_BITPERM_INSTRUCTIONS_AVAILABLE) != FALSE) {
+        return TRUE;
+    }
 #endif
 
     return FALSE;
@@ -104,7 +170,7 @@ PhHasArm64Sve2BitPerm(
     LONG Cached;
     LONG Computed;
 
-    Cached = __atomic_load_n(&PhSve2BitPermState, __ATOMIC_ACQUIRE);
+    Cached = PhSve2BitPermStateLoadAcquire(&PhSve2BitPermState);
     if (Cached != 0) {
         return (Cached == 2) ? TRUE : FALSE;
     }
@@ -117,7 +183,7 @@ PhHasArm64Sve2BitPerm(
         Computed = 1;
     }
 
-    __atomic_store_n(&PhSve2BitPermState, Computed, __ATOMIC_RELEASE);
+    PhSve2BitPermStateStoreRelease(&PhSve2BitPermState, Computed);
     return (Computed == 2) ? TRUE : FALSE;
 }
 
@@ -126,7 +192,7 @@ PhResetArm64Sve2BitPermCacheForTesting(
     VOID
     )
 {
-    __atomic_store_n(&PhSve2BitPermState, 0, __ATOMIC_RELEASE);
+    PhSve2BitPermStateStoreRelease(&PhSve2BitPermState, 0);
 }
 
 #else

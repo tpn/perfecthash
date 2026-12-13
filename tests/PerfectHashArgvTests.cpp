@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashCliQos.h>
+#include <PerfectHash/PerfectHashPcoreSelect.h>
 
 #include <string>
 #include <vector>
@@ -1162,5 +1164,586 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
     EXPECT_TRUE(((hnS3 >> 8u) & 31u) == 0u || ((hnS3 >> 16u) & 31u) == 0u);
   }
 }
+
+TEST(PerfectHashPcoreSelectTests,
+     WindowsSelectsFastestClassAndHandlesFastestCoreExclusion) {
+  EXPECT_EQ(nullptr, PhSelectBestWindowsPcore(nullptr, 0));
+
+  // Mirror the GB10 / N1X Windows 11 ARM64 20-core CPU-set layout:
+  //   LP 0..4   : Cortex-A725 E-cores (Efficiency=0, Scheduling=1)
+  //   LP 5..9   : Cortex-X925 P-cores (Efficiency=1, Scheduling=5)
+  //   LP 10..14 : Cortex-A725 E-cores (Efficiency=0, Scheduling=1; LP=12 boosted to 2)
+  //   LP 15..18 : Cortex-X925 P-cores (Efficiency=1, Scheduling=5)
+  //   LP 19     : Cortex-X925 prime P-core (Efficiency=1, Scheduling=6)
+  // Append a trailing higher-FlatIndex E-core (FlatIndex=20, Group=1) so a
+  // reversed efficiency/scheduling comparator or pure index tie-break fails.
+  std::vector<PH_WIN_PERMITTED_CPU> all_cores;
+  for (uint32_t lp = 0; lp < 20; ++lp) {
+    const bool is_pcore = (lp >= 5 && lp <= 9) || (lp >= 15 && lp <= 19);
+    const uint8_t eff = is_pcore ? 1u : 0u;
+    const uint8_t sched =
+        (lp == 19) ? 6u : (is_pcore ? 5u : (lp == 12 ? 2u : 1u));
+    all_cores.push_back(
+        {lp, 0u, static_cast<uint8_t>(lp), eff, sched});
+  }
+  all_cores.push_back({20u, 1u, 0u, 0u, 4u});
+
+  const PH_WIN_PERMITTED_CPU *full_win =
+      PhSelectBestWindowsPcore(all_cores.data(), all_cores.size());
+  ASSERT_NE(nullptr, full_win);
+  EXPECT_EQ(19u, full_win->FlatIndex);
+  EXPECT_EQ(1u, full_win->Efficiency);
+  EXPECT_EQ(6u, full_win->Scheduling);
+
+  // Exclude the fastest CPU (LP=19): must pick runner-up P-core LP=18, not the
+  // higher-FlatIndex E-core at FlatIndex=20.
+  std::vector<PH_WIN_PERMITTED_CPU> without_fastest;
+  for (const auto &c : all_cores) {
+    if (c.FlatIndex != 19u) {
+      without_fastest.push_back(c);
+    }
+  }
+  const PH_WIN_PERMITTED_CPU *runner_up = PhSelectBestWindowsPcore(
+      without_fastest.data(), without_fastest.size());
+  ASSERT_NE(nullptr, runner_up);
+  EXPECT_EQ(18u, runner_up->FlatIndex);
+  EXPECT_EQ(1u, runner_up->Efficiency);
+  EXPECT_EQ(5u, runner_up->Scheduling);
+
+  // Exclude the entire upper P-core cluster (LP 15..19): must pick LP=9
+  // (Efficiency=1) despite E-cores LP 10..14 and FlatIndex=20 having higher
+  // FlatIndex values.
+  std::vector<PH_WIN_PERMITTED_CPU> lower_pcluster_only;
+  for (const auto &c : all_cores) {
+    if (c.FlatIndex < 15u || c.FlatIndex == 20u) {
+      lower_pcluster_only.push_back(c);
+    }
+  }
+  const PH_WIN_PERMITTED_CPU *lower_p_win = PhSelectBestWindowsPcore(
+      lower_pcluster_only.data(), lower_pcluster_only.size());
+  ASSERT_NE(nullptr, lower_p_win);
+  EXPECT_EQ(9u, lower_p_win->FlatIndex);
+  EXPECT_EQ(1u, lower_p_win->Efficiency);
+
+  // Exclude every Efficiency=1 P-core: must pick highest SchedulingClass among
+  // remaining E-cores (FlatIndex=20 in Group=1 with Scheduling=4, then LP=12
+  // with Scheduling=2 when Group=1 is also excluded).
+  std::vector<PH_WIN_PERMITTED_CPU> ecores_multi_group;
+  std::vector<PH_WIN_PERMITTED_CPU> ecores_group0;
+  for (const auto &c : all_cores) {
+    if (c.Efficiency == 0u) {
+      ecores_multi_group.push_back(c);
+      if (c.Group == 0u) {
+        ecores_group0.push_back(c);
+      }
+    }
+  }
+  const PH_WIN_PERMITTED_CPU *best_ecore_mg = PhSelectBestWindowsPcore(
+      ecores_multi_group.data(), ecores_multi_group.size());
+  ASSERT_NE(nullptr, best_ecore_mg);
+  EXPECT_EQ(20u, best_ecore_mg->FlatIndex);
+  EXPECT_EQ(1u, best_ecore_mg->Group);
+
+  const PH_WIN_PERMITTED_CPU *best_ecore_g0 =
+      PhSelectBestWindowsPcore(ecores_group0.data(), ecores_group0.size());
+  ASSERT_NE(nullptr, best_ecore_g0);
+  EXPECT_EQ(12u, best_ecore_g0->FlatIndex);
+}
+
+TEST(PerfectHashPcoreSelectTests,
+     LinuxSelectsFastestClassAndHandlesFastestCoreExclusion) {
+  EXPECT_EQ(nullptr, PhSelectBestLinuxPcore(nullptr, 0, 1, 1, 1));
+
+  // Mixed 3-tier hybrid topology where low-power and E-cores have higher CPU
+  // numbers than P-cores, ensuring TypeTier/Capacity/MaxFreq/HighestPerf
+  // dominate CPU index tie-breaking.
+  const std::vector<PH_LINUX_PCORE_CANDIDATE> hybrid = {
+      {0, 0, 256u, 1800000u, 80u},
+      {2, 3, 1024u, 3900000u, 220u},
+      {3, 3, 1024u, 4004000u, 255u},
+      {18, 1, 512u, 2808000u, 140u},
+      {19, 1, 512u, 2808000u, 160u},
+      {23, 0, 256u, 1800000u, 90u},
+  };
+
+  const PH_LINUX_PCORE_CANDIDATE *win_all =
+      PhSelectBestLinuxPcore(hybrid.data(), hybrid.size(), 1, 1, 1);
+  ASSERT_NE(nullptr, win_all);
+  EXPECT_EQ(3, win_all->Cpu);
+
+  // Exclude fastest P-core (Cpu=3): must select runner-up P-core (Cpu=2), not
+  // higher-indexed E-cores (Cpu=18, 19) or low-power core (Cpu=23).
+  std::vector<PH_LINUX_PCORE_CANDIDATE> without_cpu3;
+  for (const auto &c : hybrid) {
+    if (c.Cpu != 3) {
+      without_cpu3.push_back(c);
+    }
+  }
+  const PH_LINUX_PCORE_CANDIDATE *win_no_cpu3 = PhSelectBestLinuxPcore(
+      without_cpu3.data(), without_cpu3.size(), 1, 1, 1);
+  ASSERT_NE(nullptr, win_no_cpu3);
+  EXPECT_EQ(2, win_no_cpu3->Cpu);
+
+  // Exclude all TypeTier=3 P-cores: must select highest-CPPC E-core (Cpu=19)
+  // over Cpu=18 and higher-indexed TypeTier=0 low-power core (Cpu=23).
+  std::vector<PH_LINUX_PCORE_CANDIDATE> without_pcores;
+  for (const auto &c : hybrid) {
+    if (c.TypeTier < 3) {
+      without_pcores.push_back(c);
+    }
+  }
+  const PH_LINUX_PCORE_CANDIDATE *win_ecore = PhSelectBestLinuxPcore(
+      without_pcores.data(), without_pcores.size(), 1, 1, 1);
+  ASSERT_NE(nullptr, win_ecore);
+  EXPECT_EQ(19, win_ecore->Cpu);
+
+  // ARM big.LITTLE without PMU TypeTier (TypeTier=0 everywhere), with P-cores
+  // at lower indices (0..3) and E-cores at higher indices (4..7), plus partial
+  // cpu_capacity availability (AllHaveCapacity=0) so MaxFreq must decide.
+  const std::vector<PH_LINUX_PCORE_CANDIDATE> arm_freq_only = {
+      {0, 0, 0u, 3900000u, 0u},
+      {1, 0, 0u, 4004000u, 0u},
+      {4, 0, 9999u, 2808000u, 0u},
+      {7, 0, 9999u, 2808000u, 0u},
+  };
+  const PH_LINUX_PCORE_CANDIDATE *arm_best = PhSelectBestLinuxPcore(
+      arm_freq_only.data(), arm_freq_only.size(), 0, 1, 0);
+  ASSERT_NE(nullptr, arm_best);
+  EXPECT_EQ(1, arm_best->Cpu);
+
+  const std::vector<PH_LINUX_PCORE_CANDIDATE> arm_excl_best = {
+      arm_freq_only[0],
+      arm_freq_only[2],
+      arm_freq_only[3],
+  };
+  const PH_LINUX_PCORE_CANDIDATE *arm_runner_up = PhSelectBestLinuxPcore(
+      arm_excl_best.data(), arm_excl_best.size(), 0, 1, 0);
+  ASSERT_NE(nullptr, arm_runner_up);
+  EXPECT_EQ(0, arm_runner_up->Cpu);
+}
+
+#ifdef PH_WINDOWS
+TEST(PerfectHashCliQosTests,
+     TransitionsDefaultToHighQosRespectsKeepEnvAndExplicitEcoQos) {
+  HMODULE kernel_mod = GetModuleHandleW(L"kernel32.dll");
+  if (!kernel_mod) {
+    kernel_mod = GetModuleHandleW(L"KernelBase.dll");
+  }
+  ASSERT_NE(nullptr, kernel_mod);
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4191)
+#endif
+  auto get_proc_info = reinterpret_cast<PPH_CLI_GET_PROCESS_INFORMATION>(
+      GetProcAddress(kernel_mod, "GetProcessInformation"));
+  auto set_proc_info = reinterpret_cast<PPH_CLI_SET_PROCESS_INFORMATION>(
+      GetProcAddress(kernel_mod, "SetProcessInformation"));
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+  if (!get_proc_info || !set_proc_info) {
+    GTEST_SKIP() << "ProcessPowerThrottling APIs unavailable on this Windows";
+  }
+
+  PH_CLI_POWER_THROTTLING_STATE cap_probe{};
+  cap_probe.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+  if (!get_proc_info(GetCurrentProcess(),
+                     PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                     &cap_probe,
+                     static_cast<DWORD>(sizeof(cap_probe)))) {
+    const DWORD probe_err = GetLastError();
+    if (probe_err == ERROR_INVALID_PARAMETER ||
+        probe_err == ERROR_NOT_SUPPORTED) {
+      GTEST_SKIP() << "ProcessPowerThrottling class unsupported (" << probe_err
+                   << ")";
+    }
+    FAIL() << "Unexpected GetProcessInformation(ProcessPowerThrottling) error: "
+           << probe_err;
+  }
+
+  WCHAR child_mode[32] = {};
+  const DWORD mode_len = GetEnvironmentVariableW(
+      L"PH_TEST_CLI_QOS_CHILD_MODE", child_mode, ARRAYSIZE(child_mode));
+  if (mode_len > 0 && mode_len < ARRAYSIZE(child_mode)) {
+    const std::wstring mode(child_mode, mode_len);
+    PH_CLI_POWER_THROTTLING_STATE init_state{};
+    init_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    if (mode == L"explicit_eco") {
+      init_state.ControlMask = PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+      init_state.StateMask = PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    } else {
+      init_state.ControlMask = 0u;
+      init_state.StateMask = 0u;
+    }
+    ASSERT_NE(FALSE,
+              set_proc_info(GetCurrentProcess(),
+                            PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                            &init_state,
+                            static_cast<DWORD>(sizeof(init_state))));
+
+    PH_CLI_POWER_THROTTLING_STATE before_state{};
+    before_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    ASSERT_NE(FALSE,
+              get_proc_info(GetCurrentProcess(),
+                            PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                            &before_state,
+                            static_cast<DWORD>(sizeof(before_state))));
+    if (mode == L"explicit_eco") {
+      ASSERT_NE(0u,
+                before_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      ASSERT_NE(0u,
+                before_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    } else {
+      ASSERT_EQ(0u,
+                before_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      ASSERT_EQ(0u,
+                before_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    }
+
+    if (mode == L"keep_env") {
+      ASSERT_NE(FALSE, SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", L"1"));
+    } else if (mode == L"keep_zero") {
+      ASSERT_NE(FALSE, SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", L"0"));
+    } else {
+      (void)SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", nullptr);
+    }
+
+    PhEnableCliExecutionSpeedHighQos();
+
+    PH_CLI_POWER_THROTTLING_STATE after_state{};
+    after_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    ASSERT_NE(FALSE,
+              get_proc_info(GetCurrentProcess(),
+                            PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                            &after_state,
+                            static_cast<DWORD>(sizeof(after_state))));
+
+    if (mode == L"default" || mode == L"keep_zero") {
+      EXPECT_NE(0u,
+                after_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      EXPECT_EQ(0u,
+                after_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    } else if (mode == L"keep_env") {
+      EXPECT_EQ(0u,
+                after_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      EXPECT_EQ(0u,
+                after_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    } else if (mode == L"explicit_eco") {
+      EXPECT_NE(0u,
+                after_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      EXPECT_NE(0u,
+                after_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    } else {
+      FAIL() << "Unknown PH_TEST_CLI_QOS_CHILD_MODE";
+    }
+    return;
+  }
+
+  std::vector<WCHAR> self_path_buf(MAX_PATH, L'\0');
+  DWORD path_len = 0u;
+  while (true) {
+    SetLastError(ERROR_SUCCESS);
+    path_len = GetModuleFileNameW(nullptr,
+                                  self_path_buf.data(),
+                                  static_cast<DWORD>(self_path_buf.size()));
+    ASSERT_GT(path_len, 0u) << "GetLastError=" << GetLastError();
+    if (path_len < self_path_buf.size()) {
+      break;
+    }
+    ASSERT_LT(self_path_buf.size(), 32768u)
+        << "Executable path exceeded Win32 extended path limit";
+    self_path_buf.assign(self_path_buf.size() * 2u, L'\0');
+  }
+  const std::wstring self_path(self_path_buf.data(), path_len);
+
+  for (const wchar_t *submode :
+       {L"default", L"keep_zero", L"keep_env", L"explicit_eco"}) {
+    ASSERT_NE(FALSE,
+              SetEnvironmentVariableW(L"PH_TEST_CLI_QOS_CHILD_MODE", submode));
+    std::wstring cmd =
+        L"\"" + self_path +
+        L"\" --gtest_filter=PerfectHashCliQosTests."
+        L"TransitionsDefaultToHighQosRespectsKeepEnvAndExplicitEcoQos";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    const BOOL created = CreateProcessW(self_path.c_str(),
+                                        cmd.data(),
+                                        nullptr,
+                                        nullptr,
+                                        FALSE,
+                                        0,
+                                        nullptr,
+                                        nullptr,
+                                        &si,
+                                        &pi);
+    (void)SetEnvironmentVariableW(L"PH_TEST_CLI_QOS_CHILD_MODE", nullptr);
+    ASSERT_NE(FALSE, created);
+    const DWORD wait_rc = WaitForSingleObject(pi.hProcess, 30000u);
+    if (wait_rc != WAIT_OBJECT_0) {
+      (void)TerminateProcess(pi.hProcess, 1u);
+      (void)WaitForSingleObject(pi.hProcess, 5000u);
+    }
+    DWORD exit_code = 1u;
+    const BOOL got_code = GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    ASSERT_EQ(WAIT_OBJECT_0, wait_rc);
+    ASSERT_NE(FALSE, got_code);
+    EXPECT_EQ(0u, exit_code);
+  }
+
+#if defined(PERFECTHASH_TEST_CREATE_EXE) && \
+    defined(PERFECTHASH_TEST_BULK_CREATE_EXE)
+  struct ScopedKeepQosEnvRestore {
+    bool had_prev = false;
+    std::wstring prev_val;
+    ScopedKeepQosEnvRestore() {
+      WCHAR buf[64] = {};
+      SetLastError(ERROR_SUCCESS);
+      const DWORD n = GetEnvironmentVariableW(
+          L"PERFECT_HASH_KEEP_OS_QOS", buf, ARRAYSIZE(buf));
+      if (n == 0) {
+        if (GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+          had_prev = true;
+          prev_val.clear();
+        }
+      } else if (n < ARRAYSIZE(buf)) {
+        had_prev = true;
+        prev_val.assign(buf, n);
+      } else {
+        std::vector<WCHAR> dyn(n, L'\0');
+        SetLastError(ERROR_SUCCESS);
+        const DWORD n2 = GetEnvironmentVariableW(
+            L"PERFECT_HASH_KEEP_OS_QOS",
+            dyn.data(),
+            static_cast<DWORD>(dyn.size()));
+        if (n2 == 0) {
+          if (GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+            had_prev = true;
+            prev_val.clear();
+          }
+        } else if (n2 < dyn.size()) {
+          had_prev = true;
+          prev_val.assign(dyn.data(), n2);
+        }
+      }
+    }
+    ~ScopedKeepQosEnvRestore() {
+      (void)SetEnvironmentVariableW(
+          L"PERFECT_HASH_KEEP_OS_QOS",
+          had_prev ? prev_val.c_str() : nullptr);
+    }
+  } restore_keep_qos;
+
+  const std::filesystem::path temp_root =
+      std::filesystem::temp_directory_path() /
+      ("ph_cli_qos_" + std::to_string(GetCurrentProcessId()) + "_" +
+       std::to_string(GetTickCount64()));
+  struct ScopedTempDirCleanup {
+    std::filesystem::path dir;
+    ~ScopedTempDirCleanup() {
+      std::error_code ec;
+      std::filesystem::remove_all(dir, ec);
+    }
+  } temp_cleanup{temp_root};
+
+  const std::filesystem::path keys_dir = temp_root / "keys";
+  std::filesystem::create_directories(keys_dir);
+  const std::filesystem::path keys_file = keys_dir / "Test.keys";
+  {
+    const uint32_t sample_keys[4] = {1u, 3u, 5u, 7u};
+    std::ofstream kf(keys_file, std::ios::binary);
+    ASSERT_TRUE(kf.is_open());
+    kf.write(reinterpret_cast<const char *>(sample_keys), sizeof(sample_keys));
+    ASSERT_TRUE(kf.good());
+  }
+
+  struct CliTarget {
+    const char *label;
+    std::filesystem::path exe_path;
+    std::filesystem::path source_path;
+  };
+  const CliTarget cli_targets[] = {
+      {"PerfectHashCreate",
+       std::filesystem::path(PERFECTHASH_TEST_CREATE_EXE),
+       keys_file},
+      {"PerfectHashBulkCreate",
+       std::filesystem::path(PERFECTHASH_TEST_BULK_CREATE_EXE),
+       keys_dir},
+  };
+
+  struct CliQosCase {
+    const char *name;
+    const wchar_t *keep_env;
+    bool preset_eco;
+    DWORD want_ctrl;
+    DWORD want_state;
+  };
+  const CliQosCase cli_cases[] = {
+      {"default", nullptr, false,
+       PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0u},
+      {"keep_zero", L"0", false,
+       PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0u},
+      {"keep_env", L"1", false, 0u, 0u},
+      {"explicit_eco", nullptr, true,
+       PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+       PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED},
+  };
+
+  for (const CliTarget &target : cli_targets) {
+    ASSERT_TRUE(std::filesystem::exists(target.exe_path))
+        << "Missing CLI binary: " << target.exe_path.string();
+    for (const CliQosCase &qcase : cli_cases) {
+      SCOPED_TRACE(std::string(target.label) + "/" + qcase.name);
+      const std::filesystem::path out_dir =
+          temp_root / (std::string(target.label) + "_" + qcase.name);
+      std::filesystem::create_directories(out_dir);
+
+      if (qcase.keep_env != nullptr) {
+        ASSERT_NE(FALSE,
+                  SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS",
+                                          qcase.keep_env));
+      } else {
+        (void)SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", nullptr);
+      }
+
+      // Colliding seeds (1, 1, 0x1010) keep the CLI alive inside the solve
+      // loop after Prepare*CsvFile opens its report in out_dir, allowing the
+      // parent to read ProcessPowerThrottling while the child is still live
+      // (Windows 11 24H2 clears EPROCESS power state during process exit).
+      std::wstring cli_cmd =
+          L"\"" + target.exe_path.wstring() + L"\" \"" +
+          target.source_path.wstring() + L"\" \"" + out_dir.wstring() +
+          L"\" Chm01 MultiplyShiftR And 1 --NoFileIo --Quiet "
+          L"--DoNotTryUseHash16Impl --Seeds=1,1,0x1010 "
+          L"--MaxSolveTimeInSeconds=15";
+      STARTUPINFOW si{};
+      si.cb = sizeof(si);
+      PROCESS_INFORMATION pi{};
+      const BOOL created =
+          CreateProcessW(target.exe_path.wstring().c_str(),
+                         cli_cmd.data(),
+                         nullptr,
+                         nullptr,
+                         FALSE,
+                         CREATE_SUSPENDED | CREATE_NO_WINDOW,
+                         nullptr,
+                         nullptr,
+                         &si,
+                         &pi);
+      ASSERT_NE(FALSE, created) << "GetLastError=" << GetLastError();
+
+      auto cleanup_proc = [&]() {
+        (void)TerminateProcess(pi.hProcess, 0u);
+        (void)WaitForSingleObject(pi.hProcess, 5000u);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+      };
+
+      PH_CLI_POWER_THROTTLING_STATE init_state{};
+      init_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+      if (qcase.preset_eco) {
+        init_state.ControlMask =
+            PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        init_state.StateMask =
+            PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+      }
+      if (!set_proc_info(pi.hProcess,
+                         PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                         &init_state,
+                         static_cast<DWORD>(sizeof(init_state)))) {
+        const DWORD err = GetLastError();
+        cleanup_proc();
+        FAIL() << "SetProcessInformation(suspended CLI) failed: " << err;
+      }
+
+      PH_CLI_POWER_THROTTLING_STATE pre_state{};
+      pre_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+      if (!get_proc_info(pi.hProcess,
+                         PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                         &pre_state,
+                         static_cast<DWORD>(sizeof(pre_state)))) {
+        const DWORD err = GetLastError();
+        cleanup_proc();
+        FAIL() << "GetProcessInformation(pre CLI) failed: " << err;
+      }
+      const DWORD exp_pre =
+          qcase.preset_eco ? PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+                           : 0u;
+      if ((pre_state.ControlMask &
+           PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != exp_pre ||
+          (pre_state.StateMask &
+           PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != exp_pre) {
+        cleanup_proc();
+        FAIL() << "Unexpected pre-resume CLI ProcessPowerThrottling masks";
+      }
+
+      if (ResumeThread(pi.hThread) == static_cast<DWORD>(-1)) {
+        const DWORD err = GetLastError();
+        cleanup_proc();
+        FAIL() << "ResumeThread(CLI) failed: " << err;
+      }
+
+      bool csv_opened = false;
+      const ULONGLONG deadline = GetTickCount64() + 12000ULL;
+      while (GetTickCount64() < deadline) {
+        std::error_code ec;
+        for (const auto &entry :
+             std::filesystem::directory_iterator(out_dir, ec)) {
+          if (entry.path().extension() == ".csv") {
+            csv_opened = true;
+            break;
+          }
+        }
+        if (csv_opened) {
+          break;
+        }
+        if (WaitForSingleObject(pi.hProcess, 5u) != WAIT_TIMEOUT) {
+          break;
+        }
+      }
+
+      const DWORD alive_before = WaitForSingleObject(pi.hProcess, 0u);
+      PH_CLI_POWER_THROTTLING_STATE live_state{};
+      live_state.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+      const BOOL got_live =
+          get_proc_info(pi.hProcess,
+                        PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                        &live_state,
+                        static_cast<DWORD>(sizeof(live_state)));
+      const DWORD live_err = got_live ? 0u : GetLastError();
+      const DWORD alive_after = WaitForSingleObject(pi.hProcess, 0u);
+      cleanup_proc();
+
+      ASSERT_TRUE(csv_opened) << "CLI did not open its CSV report before exit";
+      ASSERT_EQ(WAIT_TIMEOUT, alive_before)
+          << "CLI exited before live ProcessPowerThrottling query";
+      ASSERT_NE(FALSE, got_live) << "GetLastError=" << live_err;
+      ASSERT_EQ(WAIT_TIMEOUT, alive_after)
+          << "CLI exited during live ProcessPowerThrottling query";
+      EXPECT_EQ(qcase.want_ctrl,
+                live_state.ControlMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+      EXPECT_EQ(qcase.want_state,
+                live_state.StateMask &
+                    PH_CLI_PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    }
+  }
+#endif
+}
+#endif
 
 } // namespace

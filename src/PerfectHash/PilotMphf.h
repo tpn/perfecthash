@@ -21,9 +21,18 @@ Abstract:
 
 #pragma once
 
+#ifdef _PERFECT_HASH_INTERNAL_BUILD
 #include "stdafx.h"
-#include <stdint.h>
+#else
+#include <PerfectHash/PerfectHash.h>
+#endif
+#include <errno.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#ifndef PH_WINDOWS
+#include <unistd.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,6 +40,97 @@ extern "C" {
 
 #define PH_PILOT_MAX_THREADS 64u
 #define PH_PILOT_MAX_PROCESSOR_GROUPS 64u
+#define PH_PILOT_MULTI_SHARD_MIN_KEYS 262144ULL
+#define PH_PILOT_TARGET_KEYS_PER_SHARD 262144ULL
+
+static inline
+uint32_t
+PhPilotComputeNumParts(
+    _In_ uint64_t NumberOfKeys
+    )
+{
+    uint32_t NumParts;
+
+    if (NumberOfKeys < PH_PILOT_MULTI_SHARD_MIN_KEYS) {
+        return 1u;
+    }
+
+    NumParts = (uint32_t)(
+        (NumberOfKeys + PH_PILOT_TARGET_KEYS_PER_SHARD - 1ULL) /
+        PH_PILOT_TARGET_KEYS_PER_SHARD
+    );
+    if (NumParts < 2u) {
+        NumParts = 2u;
+    }
+    return NumParts;
+}
+
+static inline
+uint32_t
+PhPilotResolveConcurrencyInline(
+    _In_ uint32_t RequestedConcurrency,
+    _In_ uint32_t NumParts
+    )
+{
+    uint32_t Threads = RequestedConcurrency;
+
+    if (NumParts <= 1u) {
+        return 1u;
+    }
+
+    if (Threads == 0u) {
+        const char *Env = getenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY");
+        if (Env && *Env && *Env != '-') {
+            char *End = NULL;
+            unsigned long long Parsed = 0;
+            errno = 0;
+            Parsed = strtoull(Env, &End, 10);
+            if (errno == 0 && End != Env && *End == '\0' && Parsed > 0 &&
+                Parsed <= UINT32_MAX) {
+                Threads = (uint32_t)Parsed;
+            }
+        }
+    }
+
+    if (Threads == 0u) {
+#ifdef PH_WINDOWS
+        DWORD ActiveCount;
+
+        ActiveCount = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+        if (ActiveCount == 0u) {
+            SYSTEM_INFO SysInfo;
+            GetSystemInfo(&SysInfo);
+            ActiveCount = SysInfo.dwNumberOfProcessors;
+        }
+        Threads = (ActiveCount > 0u) ? (uint32_t)ActiveCount : 1u;
+#else
+        long Cores = sysconf(_SC_NPROCESSORS_ONLN);
+        Threads = (Cores > 0) ? (uint32_t)Cores : 1u;
+#endif
+    }
+
+    if (Threads > NumParts) {
+        Threads = NumParts;
+    }
+    if (Threads > PH_PILOT_MAX_THREADS) {
+        Threads = PH_PILOT_MAX_THREADS;
+    }
+    if (Threads == 0u) {
+        Threads = 1u;
+    }
+    return Threads;
+}
+
+static inline
+uint32_t
+PhPilotResolveEffectiveWorkers(
+    _In_ uint64_t NumberOfKeys,
+    _In_ uint32_t RequestedConcurrency
+    )
+{
+    return PhPilotResolveConcurrencyInline(RequestedConcurrency,
+                                           PhPilotComputeNumParts(NumberOfKeys));
+}
 
 typedef struct _PH_PILOT_MPHF_TABLE {
     uint64_t NumberOfKeys;
