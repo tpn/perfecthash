@@ -117,7 +117,11 @@ typedef struct _CPH_CYCLE_BENCHMARK_CONTEXT {
     CPH_CYCLE_BENCHMARK_ROUTINE Routine;
     ULONG Seconds;
 } CPH_CYCLE_BENCHMARK_CONTEXT;
-static BOOL CphConfigureWorkerQosAndPinBestCore(void)
+static
+BOOL
+CphConfigureWorkerQosAndPinBestCore(
+    void
+    )
 {
     const PVOID CurrentProcess = (PVOID)(intptr_t)-1;
     const PVOID CurrentThread = (PVOID)(intptr_t)-2;
@@ -484,7 +488,12 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     }
     return TRUE;
 }
-static ULONG __stdcall CphCycleBenchmarkWorker(PVOID Parameter)
+static
+ULONG
+__stdcall
+CphCycleBenchmarkWorker(
+    _In_ PVOID Parameter
+    )
 {
     CPH_CYCLE_BENCHMARK_CONTEXT Context =
         *(CPH_CYCLE_BENCHMARK_CONTEXT *)Parameter;
@@ -494,8 +503,13 @@ static ULONG __stdcall CphCycleBenchmarkWorker(PVOID Parameter)
     }
     return Context.Routine(Context.Seconds);
 }
-static inline ULONG CphRunCycleBenchmark(CPH_CYCLE_BENCHMARK_ROUTINE Routine,
-                                         ULONG Seconds)
+
+static inline
+ULONG
+CphRunCycleBenchmark(
+    _In_ CPH_CYCLE_BENCHMARK_ROUTINE Routine,
+    _In_ ULONG Seconds
+    )
 {
     PVOID Thread;
     ULONG Cycles = (ULONG)-1;
@@ -522,8 +536,12 @@ static inline ULONG CphRunCycleBenchmark(CPH_CYCLE_BENCHMARK_ROUTINE Routine,
     return Cycles;
 }
 #else
-static inline ULONG CphRunCycleBenchmark(CPH_CYCLE_BENCHMARK_ROUTINE Routine,
-                                         ULONG Seconds)
+static inline
+ULONG
+CphRunCycleBenchmark(
+    _In_ CPH_CYCLE_BENCHMARK_ROUTINE Routine,
+    _In_ ULONG Seconds
+    )
 {
     return Routine(Seconds);
 }

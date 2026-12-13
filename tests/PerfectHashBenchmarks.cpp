@@ -7,6 +7,7 @@
 #include <cstring>
 #include <algorithm>
 #include <array>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <iomanip>
@@ -740,9 +741,9 @@ void PrintUsage(const char *exe) {
             << " [--jit-vector-index32x8]"
             << " [--pin-pcore] [--pin-cpu=N] [--keep-os-qos]\n"
             << "Note: --pin-pcore and --pin-cpu=N pin a dedicated lookup/JIT "
-               "benchmark worker thread while leaving multi-worker table "
-               "solves unpinned (single-worker --compact-pilot solves run on "
-               "the pinned CPU).\n";
+               "benchmark worker thread (including std::unordered_map/std::map "
+               "baselines and single-worker --compact-pilot solves) while "
+               "leaving multi-worker table solves unpinned.\n";
 }
 
 const char *JitMaxIsaToString(PERFECT_HASH_JIT_MAX_ISA_ID value) {
@@ -1636,6 +1637,26 @@ struct BenchmarkCallerCpuPolicy {
 #endif
 };
 
+const BenchmarkCallerCpuPolicy *g_captured_caller_cpu_policy = nullptr;
+std::thread::id g_captured_caller_cpu_policy_tid;
+
+struct ScopedCallerCpuPolicyBinding {
+  explicit ScopedCallerCpuPolicyBinding(
+      const BenchmarkCallerCpuPolicy *policy) {
+    if (policy) {
+      g_captured_caller_cpu_policy = policy;
+      g_captured_caller_cpu_policy_tid = std::this_thread::get_id();
+    }
+  }
+  ~ScopedCallerCpuPolicyBinding() {
+    g_captured_caller_cpu_policy = nullptr;
+    g_captured_caller_cpu_policy_tid = std::thread::id{};
+  }
+  ScopedCallerCpuPolicyBinding(const ScopedCallerCpuPolicyBinding &) = delete;
+  ScopedCallerCpuPolicyBinding &operator=(
+      const ScopedCallerCpuPolicyBinding &) = delete;
+};
+
 BenchmarkCallerCpuPolicy CaptureCallerCpuPolicy() {
   BenchmarkCallerCpuPolicy policy;
 #ifdef PH_WINDOWS
@@ -1790,14 +1811,24 @@ BenchmarkCallerCpuPolicy CaptureCallerCpuPolicy() {
     }
   }
 
-  if (get_thread_ga &&
-      get_thread_ga(GetCurrentThread(), &policy.caller_ga) != 0) {
+  if (get_thread_ga) {
+    if (get_thread_ga(GetCurrentThread(), &policy.caller_ga) == 0 ||
+        policy.caller_ga.Mask == 0) {
+      policy.query_failed = true;
+      policy.query_error = "GetThreadGroupAffinity query failed.";
+      return policy;
+    }
     policy.has_caller_ga = true;
   }
 
   if (GetProcessAffinityMask(
           GetCurrentProcess(), &policy.proc_mask, &policy.sys_mask) != 0) {
     policy.has_proc_mask = true;
+  } else if (policy.active_group_count <= 1 &&
+             policy.process_groups.size() <= 1) {
+    policy.query_failed = true;
+    policy.query_error = "GetProcessAffinityMask query failed.";
+    return policy;
   }
 
   ULONG cpu_set_bytes = 0;
@@ -2397,8 +2428,14 @@ class PlatformThread8MiB {
     Join();
     fn_ = std::move(fn);
 #ifdef PH_WINDOWS
-    (void)error_out;
-    thread_ = std::thread([this]() { fn_(); });
+    try {
+      thread_ = std::thread([this]() { fn_(); });
+    } catch (const std::exception &ex) {
+      if (error_out) {
+        *error_out = std::string("std::thread creation failed: ") + ex.what();
+      }
+      return false;
+    }
     started_ = true;
     return true;
 #else
@@ -2681,6 +2718,8 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
 }
 #endif
 
+void RecordPinnedGBenchErrorIfActive(const std::string &error_msg);
+
 int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
   if (first_cpu_out) {
     *first_cpu_out = -1;
@@ -2705,8 +2744,18 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
   if (pinned_thread) {
     return QueryWindowsPinnedThreadHardAffinity(first_cpu_out);
   }
-  const BenchmarkCallerCpuPolicy current_policy = CaptureCallerCpuPolicy();
+  BenchmarkCallerCpuPolicy local_policy;
+  const BenchmarkCallerCpuPolicy *policy_ptr = nullptr;
+  if (g_captured_caller_cpu_policy &&
+      std::this_thread::get_id() == g_captured_caller_cpu_policy_tid) {
+    policy_ptr = g_captured_caller_cpu_policy;
+  } else {
+    local_policy = CaptureCallerCpuPolicy();
+    policy_ptr = &local_policy;
+  }
+  const BenchmarkCallerCpuPolicy &current_policy = *policy_ptr;
   if (current_policy.query_failed) {
+    RecordPinnedGBenchErrorIfActive(current_policy.query_error);
     return -1;
   }
   std::vector<WinPermittedCpu> candidates;
@@ -3042,19 +3091,6 @@ int RunBenchmark(const BenchmarkOptions &base,
     double unorderedBuildMs = 0.0;
     std::map<ULONG, ULONG> ordered;
     double orderedBuildMs = 0.0;
-    if (!options.no_std_map_baselines) {
-      unorderedBuildMs = MeasureMillis([&]() {
-        unordered.reserve(keys.size());
-        for (size_t i = 0; i < keys.size(); ++i) {
-          unordered.emplace(keys[i], static_cast<ULONG>(i));
-        }
-      });
-      orderedBuildMs = MeasureMillis([&]() {
-        for (size_t i = 0; i < keys.size(); ++i) {
-          ordered.emplace(keys[i], static_cast<ULONG>(i));
-        }
-      });
-    }
 
     volatile ULONG sink = 0;
     double perfectHashTotal = 0.0;
@@ -3072,6 +3108,19 @@ int RunBenchmark(const BenchmarkOptions &base,
               if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
                 lookupEligibleCpus =
                     QueryCurrentThreadEligibleCpuCount(true, &lookupPinnedCpu);
+              }
+              if (!options.no_std_map_baselines) {
+                unorderedBuildMs = MeasureMillis([&]() {
+                  unordered.reserve(keys.size());
+                  for (size_t i = 0; i < keys.size(); ++i) {
+                    unordered.emplace(keys[i], static_cast<ULONG>(i));
+                  }
+                });
+                orderedBuildMs = MeasureMillis([&]() {
+                  for (size_t i = 0; i < keys.size(); ++i) {
+                    ordered.emplace(keys[i], static_cast<ULONG>(i));
+                  }
+                });
               }
               std::vector<uint32_t> batch_outputs(
                   (options.index_batch || options.prefetch_batch) ? keys.size()
@@ -4893,6 +4942,21 @@ struct GBenchPinningState {
 };
 
 GBenchPinningState *g_gbench_pinning_state = nullptr;
+
+void RecordPinnedGBenchErrorIfActive(const std::string &error_msg) {
+  GBenchPinningState *st = g_gbench_pinning_state;
+  if (!st || error_msg.empty()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(st->err_mu);
+  if (st->sticky_error.empty()) {
+    st->sticky_error = error_msg;
+  }
+}
+#else
+void RecordPinnedGBenchErrorIfActive(const std::string &error_msg) {
+  (void)error_msg;
+}
 #endif
 
 } // namespace
@@ -5068,6 +5132,13 @@ int main(int argc, char **argv) {
     }
 
     const BenchmarkCallerCpuPolicy caller_policy = CaptureCallerCpuPolicy();
+#ifdef PH_WINDOWS
+    if (caller_policy.query_failed) {
+      std::cerr << caller_policy.query_error << "\n";
+      return 1;
+    }
+#endif
+    ScopedCallerCpuPolicyBinding caller_policy_binding(&caller_policy);
     GBenchPinningState pinning_state;
     g_gbench_pinning_state = &pinning_state;
     bool pin_ok = false;
@@ -5179,9 +5250,17 @@ int main(int argc, char **argv) {
     ~ScopedExecutorBinding() { g_pinned_benchmark_executor = nullptr; }
   };
 
+  BenchmarkCallerCpuPolicy standalone_caller_policy;
   if (options.pin_pcore || options.pin_cpu_set) {
+    standalone_caller_policy = CaptureCallerCpuPolicy();
+#ifdef PH_WINDOWS
+    if (standalone_caller_policy.query_failed) {
+      std::cerr << standalone_caller_policy.query_error << "\n";
+      return 1;
+    }
+#endif
     std::string pin_err;
-    if (!pinned_executor.Start(CaptureCallerCpuPolicy(),
+    if (!pinned_executor.Start(standalone_caller_policy,
                                options.pin_pcore,
                                options.pin_cpu_set,
                                options.pin_cpu,
@@ -5191,6 +5270,9 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
+  ScopedCallerCpuPolicyBinding standalone_policy_binding(
+      (options.pin_pcore || options.pin_cpu_set) ? &standalone_caller_policy
+                                                 : nullptr);
   ScopedExecutorBinding executor_binding(
       pinned_executor.IsActive() ? &pinned_executor : nullptr);
 
