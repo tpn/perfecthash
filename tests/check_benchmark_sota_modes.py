@@ -367,8 +367,7 @@ def main():
         )
         return int(m_solve.group(1)) if m_solve else None
 
-    mt_env = dict(os.environ)
-    mt_env.pop("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", None)
+    mt_env = dict(os.environ, PERFECT_HASH_ONLINE_MAX_CONCURRENCY="2")
     mt_env.pop("PERFECT_HASH_KEEP_OS_QOS", None)
 
     linux_caller_cpus = (

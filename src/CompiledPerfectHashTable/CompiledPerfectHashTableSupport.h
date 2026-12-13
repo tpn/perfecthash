@@ -83,6 +83,11 @@ typedef BOOL (__stdcall *PCPH_GET_PROCESS_AFFINITY_MASK)(
     _Out_ uintptr_t *ProcessAffinityMask,
     _Out_ uintptr_t *SystemAffinityMask
     );
+typedef BOOL (__stdcall *PCPH_GET_PROCESS_GROUP_AFFINITY)(
+    _In_ PVOID Process,
+    _Inout_ USHORT *GroupCount,
+    _Out_writes_(*GroupCount) USHORT *GroupArray
+    );
 typedef void (__stdcall *PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX)(
     _Out_ CPH_PROCESSOR_NUMBER *ProcNumber
     );
@@ -123,6 +128,7 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     PCPH_GET_PROCESS_INFORMATION GetProcessInfoFn = 0;
     PCPH_SET_THREAD_INFORMATION SetThreadInfoFn = 0;
     PCPH_GET_PROCESS_AFFINITY_MASK GetProcessAffinityFn = 0;
+    PCPH_GET_PROCESS_GROUP_AFFINITY GetProcessGroupsFn = 0;
     PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX GetCurrentProcExFn = 0;
     PCPH_GET_THREAD_GROUP_AFFINITY GetGroupAffinityFn = 0;
     PCPH_SET_THREAD_GROUP_AFFINITY SetGroupAffinityFn = 0;
@@ -141,6 +147,10 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     BOOLEAN CurrentProcPermitted = 0;
     BYTE CurrentProcEfficiency = 0;
     BYTE CurrentProcScheduling = 0;
+    USHORT StackGroups[64];
+    USHORT *AllowedGroups = 0;
+    USHORT AllowedGroupCount = 0;
+    USHORT RequiredGroupCount = 64u;
     ULONG StackCpuSetIds[64];
     ULONG *AllowedCpuSetIds = 0;
     ULONG AllowedCpuSetCount = 0;
@@ -152,6 +162,7 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     ULONG ReturnedLength = 0;
     ULONG Offset;
     ULONG SetIndex;
+    USHORT GroupIndex;
     BOOLEAN HasBest = 0;
     USHORT BestGroup = 0;
     BYTE BestEfficiency = 0;
@@ -177,6 +188,9 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
         );
         GetProcessAffinityFn = (PCPH_GET_PROCESS_AFFINITY_MASK)(
             GetProcAddress(KernelModule, "GetProcessAffinityMask")
+        );
+        GetProcessGroupsFn = (PCPH_GET_PROCESS_GROUP_AFFINITY)(
+            GetProcAddress(KernelModule, "GetProcessGroupAffinity")
         );
         GetCurrentProcExFn = (PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX)(
             GetProcAddress(KernelModule, "GetCurrentProcessorNumberEx")
@@ -255,7 +269,37 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
 
     if (SetGroupAffinityFn && GetCpuSetsFn &&
         (!SingleGroupRestricted || HasCurrentAffinity)) {
-        if (GetDefaultCpuSetsFn) {
+        if (GetProcessGroupsFn) {
+            if (GetProcessGroupsFn(CurrentProcess,
+                                   &RequiredGroupCount,
+                                   StackGroups)) {
+                if (RequiredGroupCount > 0u && RequiredGroupCount <= 64u) {
+                    AllowedGroups = StackGroups;
+                    AllowedGroupCount = RequiredGroupCount;
+                } else if (RequiredGroupCount > 64u) {
+                    CpuSetLookupFailed = 1;
+                }
+            } else if (GetLastError() == 122u && RequiredGroupCount > 64u) {
+                AllowedGroups = (USHORT *)HeapAlloc(
+                    Heap,
+                    0u,
+                    (uintptr_t)RequiredGroupCount * sizeof(USHORT)
+                );
+                if (AllowedGroups &&
+                    GetProcessGroupsFn(CurrentProcess,
+                                       &RequiredGroupCount,
+                                       AllowedGroups) &&
+                    RequiredGroupCount > 0u) {
+                    AllowedGroupCount = RequiredGroupCount;
+                } else {
+                    CpuSetLookupFailed = 1;
+                }
+            } else {
+                CpuSetLookupFailed = 1;
+            }
+        }
+
+        if (!CpuSetLookupFailed && GetDefaultCpuSetsFn) {
             if (GetDefaultCpuSetsFn(CurrentProcess,
                                     StackCpuSetIds,
                                     64u,
@@ -340,6 +384,17 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
                         Permitted = 0;
                     }
                 }
+                if (Permitted && AllowedGroupCount > 0u && AllowedGroups) {
+                    Permitted = 0;
+                    for (GroupIndex = 0u;
+                         GroupIndex < AllowedGroupCount;
+                         GroupIndex++) {
+                        if (AllowedGroups[GroupIndex] == Entry->Group) {
+                            Permitted = 1;
+                            break;
+                        }
+                    }
+                }
                 if (Permitted && AllowedCpuSetCount > 0u && AllowedCpuSetIds) {
                     Permitted = 0;
                     for (SetIndex = 0u;
@@ -381,6 +436,9 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
 
         if (HeapCpuSetBuffer) {
             HeapFree(Heap, 0u, HeapCpuSetBuffer);
+        }
+        if (AllowedGroups && AllowedGroups != StackGroups) {
+            HeapFree(Heap, 0u, AllowedGroups);
         }
         if (AllowedCpuSetIds && AllowedCpuSetIds != StackCpuSetIds) {
             HeapFree(Heap, 0u, AllowedCpuSetIds);

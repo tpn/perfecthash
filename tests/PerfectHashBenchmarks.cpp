@@ -42,6 +42,7 @@
 #include <PerfectHash/PerfectHash.h>
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "../src/PerfectHash/PerfectHashOnlineJitPrivate.h"
+#include "../src/PerfectHash/PilotMphf.h"
 
 #ifdef min
 #undef min
@@ -739,8 +740,9 @@ void PrintUsage(const char *exe) {
             << " [--jit-vector-index32x8]"
             << " [--pin-pcore] [--pin-cpu=N] [--keep-os-qos]\n"
             << "Note: --pin-pcore and --pin-cpu=N pin a dedicated lookup/JIT "
-               "benchmark worker thread while leaving table-solve threads "
-               "unpinned.\n";
+               "benchmark worker thread while leaving multi-worker table "
+               "solves unpinned (single-worker --compact-pilot solves run on "
+               "the pinned CPU).\n";
 }
 
 const char *JitMaxIsaToString(PERFECT_HASH_JIT_MAX_ISA_ID value) {
@@ -2710,7 +2712,11 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
   if (current_policy.active_group_count == 1 &&
       (!current_policy.has_caller_ga || current_policy.caller_ga.Group == 0)) {
     KAFFINITY mask = 0;
-    if (current_policy.has_proc_mask && current_policy.proc_mask != 0) {
+    if (current_policy.has_proc_mask && current_policy.proc_mask != 0 &&
+        current_policy.has_caller_ga && current_policy.caller_ga.Mask != 0) {
+      mask = static_cast<KAFFINITY>(current_policy.proc_mask) &
+             current_policy.caller_ga.Mask;
+    } else if (current_policy.has_proc_mask && current_policy.proc_mask != 0) {
       mask = static_cast<KAFFINITY>(current_policy.proc_mask);
     } else if (current_policy.has_caller_ga) {
       mask = current_policy.caller_ga.Mask;
@@ -2748,53 +2754,8 @@ int QuerySolveCallerEligibleCpuCount(bool pinned_inline_solve) {
 
 uint32_t EffectiveCompactPilotWorkers(size_t key_count,
                                       uint32_t requested_concurrency) {
-  const uint64_t n = static_cast<uint64_t>(key_count);
-  if (n < 262144ULL) {
-    return 1u;
-  }
-  constexpr uint64_t kTargetPerPart = 262144ULL;
-  uint32_t num_parts =
-      static_cast<uint32_t>((n + kTargetPerPart - 1ULL) / kTargetPerPart);
-  if (num_parts < 2u) {
-    num_parts = 2u;
-  }
-  uint32_t threads = requested_concurrency;
-  if (threads == 0u) {
-    const char *env = std::getenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY");
-    if (env && *env && *env != '-') {
-      char *end = nullptr;
-      errno = 0;
-      const unsigned long long parsed = std::strtoull(env, &end, 10);
-      if (errno == 0 && end != env && *end == '\0' && parsed > 0ULL &&
-          parsed <= UINT32_MAX) {
-        threads = static_cast<uint32_t>(parsed);
-      }
-    }
-  }
-  if (threads == 0u) {
-#ifdef PH_WINDOWS
-    DWORD active_count = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
-    if (active_count == 0u) {
-      SYSTEM_INFO sys_info{};
-      GetSystemInfo(&sys_info);
-      active_count = sys_info.dwNumberOfProcessors;
-    }
-    threads = (active_count > 0u) ? static_cast<uint32_t>(active_count) : 1u;
-#else
-    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
-    threads = (cores > 0) ? static_cast<uint32_t>(cores) : 1u;
-#endif
-  }
-  if (threads > num_parts) {
-    threads = num_parts;
-  }
-  if (threads > 64u) {
-    threads = 64u;
-  }
-  if (threads == 0u) {
-    threads = 1u;
-  }
-  return threads;
+  return PhPilotResolveEffectiveWorkers(static_cast<uint64_t>(key_count),
+                                        requested_concurrency);
 }
 
 template <typename Fn>
@@ -4902,8 +4863,8 @@ struct GBenchPinningState {
 #if defined(__linux__)
   int unpin_depth = 0;
 #endif
-#ifdef PH_WINDOWS
-  DWORD worker_win_tid = 0;
+#if defined(PH_WINDOWS) || defined(__APPLE__)
+  std::thread::id worker_thread_id;
   std::mutex dispatch_mu;
   std::condition_variable dispatch_cv;
   const std::function<void()> *pending_task = nullptr;
@@ -4976,9 +4937,9 @@ void PhBenchRunOnOriginalSolveThread(bool uses_solver_workers,
     }
   } restore_guard{st};
   fn();
-#elif defined(PH_WINDOWS)
+#elif defined(PH_WINDOWS) || defined(__APPLE__)
   GBenchPinningState *st = g_gbench_pinning_state;
-  if (!st || GetCurrentThreadId() != st->worker_win_tid) {
+  if (!st || std::this_thread::get_id() != st->worker_thread_id) {
     fn();
     return;
   }
@@ -5099,7 +5060,7 @@ int main(int argc, char **argv) {
     PlatformThread8MiB gbench_worker;
     if (!gbench_worker.Start(
             [&]() {
-#ifdef PH_WINDOWS
+#if defined(PH_WINDOWS) || defined(__APPLE__)
               struct WorkerDoneGuard {
                 GBenchPinningState *state;
                 ~WorkerDoneGuard() {
@@ -5110,7 +5071,7 @@ int main(int argc, char **argv) {
                   state->dispatch_cv.notify_all();
                 }
               } done_guard{&pinning_state};
-              pinning_state.worker_win_tid = GetCurrentThreadId();
+              pinning_state.worker_thread_id = std::this_thread::get_id();
 #endif
               if (!PinCurrentWorkerThread(caller_policy,
                                           gbench_pin_pcore,
@@ -5129,7 +5090,7 @@ int main(int argc, char **argv) {
       std::cerr << pin_err << "\n";
       return 1;
     }
-#ifdef PH_WINDOWS
+#if defined(PH_WINDOWS) || defined(__APPLE__)
     {
       std::unique_lock<std::mutex> lock(pinning_state.dispatch_mu);
       while (true) {
