@@ -48,7 +48,6 @@ _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
 CuRuntimeContextProcessOrdinals(
-    _In_ PPERFECT_HASH_CONTEXT Context,
     _In_ PPH_CU_RUNTIME_CONTEXT CuRuntimeContext
     );
 
@@ -649,6 +648,63 @@ DestroyCuRuntimeContext(
     RELEASE(Cu);
 }
 
+//
+// Validate a new request without changing the active worker counts or
+// dereferencing any caller-owned arrays from the previous solve. S_FALSE
+// asks the caller to rebuild the pool with the validated configuration.
+//
+
+_Use_decl_annotations_
+HRESULT
+CheckChm02WorkerLayout(
+    PPERFECT_HASH_CONTEXT Context,
+    PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
+    )
+{
+    ULONG Index;
+    LONG Ordinal = 0;
+    HRESULT Result;
+    PH_CU_RUNTIME_CONTEXT Requested = { 0 };
+    PPH_CU_RUNTIME_CONTEXT Active = Context->CuRuntimeContext;
+    PPH_CU_SOLVE_CONTEXTS Workers = Context->CuSolveContexts;
+
+    Requested.Cu = Active->Cu;
+    Requested.CuDevices = Active->CuDevices;
+    Result = CuRuntimeContextProcessTableCreateParameters(Context,
+                                                         &Requested,
+                                                         Parameters);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    Result = CuRuntimeContextProcessOrdinals(&Requested);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if (Requested.NumberOfContexts != Workers->NumberOfSolveContexts ||
+        Context->MaximumConcurrency - Requested.NumberOfContexts !=
+            Context->NumberOfCpuThreads ||
+        Requested.CuRngId != Active->CuRngId ||
+        Requested.CuRngSeed != Active->CuRngSeed ||
+        Requested.CuRngSubsequence != Active->CuRngSubsequence ||
+        Requested.CuRngOffset != Active->CuRngOffset ||
+        Requested.CuPtxPath || Active->CuPtxPath ||
+        Requested.CuCudaDevRuntimeLibPath || Active->CuCudaDevRuntimeLibPath) {
+        return S_FALSE;
+    }
+
+    for (Index = 0; Index < Requested.NumberOfContexts; Index++) {
+        if (Requested.Ordinals && Index < Requested.Ordinals->NumberOfValues) {
+            Ordinal = (LONG)Requested.Ordinals->Values[Index];
+        }
+        if (Ordinal != Workers->SolveContexts[Index].DeviceContext->Ordinal) {
+            return S_FALSE;
+        }
+    }
+
+    return S_OK;
+}
+
 _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
@@ -706,10 +762,49 @@ Return Value:
     // Process the ordinals supplied via --CuDevices, if applicable.
     //
 
-    Result = CuRuntimeContextProcessOrdinals(Context, CuRuntimeContext);
+    Result = CuRuntimeContextProcessOrdinals(CuRuntimeContext);
     if (FAILED(Result)) {
         PH_ERROR(CuRuntimeContextProcessOrdinals, Result);
         goto Error;
+    }
+
+    Context->CuConcurrency = CuRuntimeContext->NumberOfContexts;
+
+    //
+    // Calculate the number of CPU solving threads; this may be zero.
+    //
+
+    Context->NumberOfCpuThreads = (
+        Context->MaximumConcurrency -
+        Context->CuConcurrency
+    );
+
+    //
+    // Initialize the number of graphs to use for CPU/GPU solving.  Initially,
+    // this will match the desired respective concurrency level.
+    //
+
+    Context->NumberOfGpuGraphs = Context->CuConcurrency;
+    Context->NumberOfCpuGraphs = Context->NumberOfCpuThreads;
+
+    if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
+
+        //
+        // Each CUDA worker needs its own spare on the same solve stream.
+        //
+
+        Context->NumberOfGpuGraphs *= 2;
+
+        //
+        // Only increment the number of CPU graphs if the number of CPU threads
+        // is greater than zero.  (We only need one extra spare graph for all
+        // CPU solver threads; this is a side-effect of the original Chm01 CPu
+        // solver implementation.)
+        //
+
+        if (Context->NumberOfCpuThreads > 0) {
+            Context->NumberOfCpuGraphs += 1;
+        }
     }
 
     //
@@ -825,7 +920,7 @@ Return Value:
                 break;
 
             case TableCreateParameterCuConcurrencyId:
-                Context->CuConcurrency = Param->AsULong;
+                CuRuntimeContext->NumberOfContexts = Param->AsULong;
                 SawCuConcurrency = TRUE;
                 break;
 
@@ -937,62 +1032,19 @@ Return Value:
     // addition to the 16 GPU solver threads.)
     //
 
-    //
-    // N.B. The fact that we have to mutate Context here is hacky.  Leaky
-    //      abstraction that's an artifact of bolting on GPU/CUDA support
-    //      after the fact.
-    //
-
     if (!SawCuConcurrency) {
         Result = PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
         goto Error;
     }
 
-    if (Context->CuConcurrency == 0) {
+    if (CuRuntimeContext->NumberOfContexts == 0) {
         Result = PH_E_INVALID_CU_CONCURRENCY;
         goto Error;
     }
 
-    if (Context->CuConcurrency > Context->MaximumConcurrency) {
+    if (CuRuntimeContext->NumberOfContexts > Context->MaximumConcurrency) {
         Result = PH_E_CU_CONCURRENCY_EXCEEDS_MAX_CONCURRENCY;
         goto Error;
-    }
-
-    //
-    // Calculate the number of CPU solving threads; this may be zero.
-    //
-
-    Context->NumberOfCpuThreads = (
-        Context->MaximumConcurrency -
-        Context->CuConcurrency
-    );
-
-    //
-    // Initialize the number of graphs to use for CPU/GPU solving.  Initially,
-    // this will match the desired respective concurrency level.
-    //
-
-    Context->NumberOfGpuGraphs = Context->CuConcurrency;
-    Context->NumberOfCpuGraphs = Context->NumberOfCpuThreads;
-
-    if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
-
-        //
-        // Each CUDA worker needs its own spare on the same solve stream.
-        //
-
-        Context->NumberOfGpuGraphs *= 2;
-
-        //
-        // Only increment the number of CPU graphs if the number of CPU threads
-        // is greater than zero.  (We only need one extra spare graph for all
-        // CPU solver threads; this is a side-effect of the original Chm01 CPu
-        // solver implementation.)
-        //
-
-        if (Context->NumberOfCpuThreads > 0) {
-            Context->NumberOfCpuGraphs += 1;
-        }
     }
 
     //
@@ -1021,7 +1073,6 @@ _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
 CuRuntimeContextProcessOrdinals(
-    _In_ PPERFECT_HASH_CONTEXT Context,
     _In_ PPH_CU_RUNTIME_CONTEXT CuRuntimeContext
     )
 /*++
@@ -1048,8 +1099,6 @@ Routine Description:
 
 
 Arguments:
-
-    Context - Supplies a pointer to a PERFECT_HASH_CONTEXT structure.
 
     CuRuntimeContext - Supplies a pointer to a CU_RUNTIME_CONTEXT structure.
 
@@ -1089,7 +1138,7 @@ Return Value:
         }
     } else {
         if (Ordinals->NumberOfValues == 0 ||
-            Ordinals->NumberOfValues > Context->CuConcurrency) {
+            Ordinals->NumberOfValues > CuRuntimeContext->NumberOfContexts) {
             return PH_E_CU_DEVICES_COUNT_MUST_MATCH_CU_CONCONCURRENCY;
         }
         if (BlocksPerGrid != NULL &&
@@ -1105,6 +1154,9 @@ Return Value:
             return PH_E_CU_KERNEL_RUNTIME_TARGET_IN_MILLISECONDS_COUNT_MUST_MATCH_CU_DEVICES_COUNT;
         }
 
+        if (!Ordinals->Values) {
+            return PH_E_INVALID_CU_DEVICES;
+        }
         Cu = CuRuntimeContext->Cu;
         for (Index = 0; Index < Ordinals->NumberOfValues; Index++) {
             CuResult = Cu->DeviceGet(&Device, (LONG)Ordinals->Values[Index]);
@@ -1116,7 +1168,6 @@ Return Value:
     }
 
     CuRuntimeContext->NumberOfDevices = CuRuntimeContext->CuDevices.NumberOfDevices;
-    CuRuntimeContext->NumberOfContexts = Context->CuConcurrency;
     return S_OK;
 }
 

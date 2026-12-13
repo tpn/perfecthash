@@ -1137,8 +1137,8 @@ End:
     {
 
         //
-        // Best-coverage workers can switch graphs repeatedly. Fixed-attempt
-        // workers only need a spare after retaining their first winner.
+        // Best-coverage workers can switch graphs repeatedly. Other workers
+        // only need a spare after retaining their first winner.
         //
 
         ASSERT(SolveContext->HostSpareGraph != Graph);
@@ -1297,14 +1297,6 @@ Return Value:
         if (Result != S_OK) {
             return Result;
         }
-        if (!IsGraphInfoLoaded(Graph)) {
-            ASSERT(Graph == SolveContext->HostSpareGraph);
-            Result = Graph->Vtbl->LoadInfo(Graph);
-            if (FAILED(Result)) {
-                return Result;
-            }
-        }
-        ++Graph->ThreadAttempt;
         AttemptIndex = Graph->Attempt - 1;
         goto ResetBuffers;
     }
@@ -1313,7 +1305,6 @@ Return Value:
     // Mixed pools share attempt and stop semantics with CPU solvers.
     //
 
-    ++Graph->ThreadAttempt;
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
     AttemptIndex = (ULONGLONG)(Graph->Attempt - 1);
     GlobalAttempt = (
@@ -1366,6 +1357,20 @@ Return Value:
     }
 
 ResetBuffers:
+
+    //
+    // A retained winner's spare only needs buffers for an admitted attempt,
+    // whether the other workers are CPU or CUDA solvers.
+    //
+
+    if (!IsGraphInfoLoaded(Graph)) {
+        ASSERT(Graph == SolveContext->HostSpareGraph);
+        Result = Graph->Vtbl->LoadInfo(Graph);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
+    ++Graph->ThreadAttempt;
 
     //
     // Only clear device Vertices3 when a previous attempt actually populated

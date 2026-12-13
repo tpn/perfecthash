@@ -99,72 +99,6 @@ ReleaseChm02Pool(
 }
 
 //
-// Compare the new request with the allocated workers. The caller may have
-// changed the parameter array in place, so compare against the ordinal on
-// each device context. As during initialization, repeat the last ordinal.
-//
-
-static
-HRESULT
-CheckChm02WorkerLayout(
-    _In_ PPERFECT_HASH_CONTEXT Context,
-    _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
-    )
-{
-    ULONG Index;
-    ULONG Ordinal = 0;
-    PVALUE_ARRAY Ordinals = NULL;
-    PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
-    PPERFECT_HASH_TABLE_CREATE_PARAMETER Concurrency = NULL;
-    PPH_CU_SOLVE_CONTEXTS Workers = Context->CuSolveContexts;
-
-    Param = Parameters->Params;
-    for (Index = 0; Index < Parameters->NumberOfElements; Index++, Param++) {
-        if (Param->Id == TableCreateParameterCuConcurrencyId) {
-            Concurrency = Param;
-        } else if (Param->Id == TableCreateParameterCuDevicesId) {
-            Ordinals = &Param->AsValueArray;
-        }
-    }
-
-    if (!Concurrency) {
-        return PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
-    }
-    if (!Concurrency->AsULong) {
-        return PH_E_INVALID_CU_CONCURRENCY;
-    }
-    if (Concurrency->AsULong > Context->MaximumConcurrency) {
-        return PH_E_CU_CONCURRENCY_EXCEEDS_MAX_CONCURRENCY;
-    }
-    if (Ordinals && (!Ordinals->NumberOfValues ||
-                     Ordinals->NumberOfValues > Concurrency->AsULong)) {
-        return PH_E_CU_DEVICES_COUNT_MUST_MATCH_CU_CONCONCURRENCY;
-    }
-    if (Ordinals && !Ordinals->Values) {
-        return PH_E_INVALID_CU_DEVICES;
-    }
-
-    if (Concurrency->AsULong != Workers->NumberOfSolveContexts ||
-        Context->MaximumConcurrency - Concurrency->AsULong !=
-            Context->NumberOfCpuThreads) {
-        return S_FALSE;
-    }
-    for (Index = 0; Index < Workers->NumberOfSolveContexts; Index++) {
-        if (Ordinals && Index < Ordinals->NumberOfValues) {
-            Ordinal = Ordinals->Values[Index];
-            if (Ordinal >= Context->CuRuntimeContext->NumberOfDevices) {
-                return PH_E_INVALID_CU_DEVICES;
-            }
-        }
-        if ((LONG)Ordinal !=
-            Workers->SolveContexts[Index].DeviceContext->Ordinal) {
-            return S_FALSE;
-        }
-    }
-    return S_OK;
-}
-
-//
 // Main initialization routine.
 //
 
@@ -285,7 +219,7 @@ Return Value:
         //
         // Graph construction binds the hash and verification policy. GPU-only
         // pools can keep extra spares. Mixed pools also need the right number
-        // of CPU graphs, including one shared spare in best-coverage mode.
+        // of CPU graphs, including one shared spare when retaining a winner.
         //
 
         Result = CheckChm02WorkerLayout(Context, TableCreateParameters);
@@ -1041,7 +975,7 @@ Return Value:
                 ASSERT(&Graphs[Index] == CpuGraphs);
             }
 
-            if (FindBestGraph(Context)) {
+            if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
 
                 if ((Index - NumberOfGpuGraphs) < Context->NumberOfCpuThreads) {
 
@@ -1635,7 +1569,7 @@ Routine Description:
             if (PrimaryGraph == NULL) {
                 continue;
             }
-            if (FindBestGraph(Context) && Index >= Context->NumberOfCpuThreads) {
+            if (Index >= Context->NumberOfCpuThreads) {
                 PrimaryGraph->Flags.IsSpare = TRUE;
                 Context->SpareGraph = PrimaryGraph;
             } else {

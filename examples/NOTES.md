@@ -183,3 +183,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - The [benchmark README](cpp-console-online-cuda-nvrtc/README.md) defines the setup and probe costs for comparisons with `cpp-console-cuco-static-map-bench`. Use identical external probe files and check the setup exclusions before interpreting a crossover.
 - The shared SDK finder keeps the full library as the first default on Unix. With CPU and CUDA builds in one SDK, use `PERFECTHASH_ONLINE_JIT_LIBRARY` to choose the CUDA library explicitly.
 - Automatic architecture selection applies to the solver and the AOT driver independently of which lookup implementation is enabled.
+- Visual Studio needs the CUDA build integration for its selected toolset. Its isolated CMake language check runs before enabling CUDA. Other generators probe nvcc with the selected host compiler and flags.

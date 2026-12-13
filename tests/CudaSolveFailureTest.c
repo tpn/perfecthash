@@ -25,6 +25,7 @@ Abstract:
 #include <unistd.h>
 #endif
 
+extern GRAPH_VTBL GraphInterface;
 extern GRAPH_CU_VTBL GraphCuInterface;
 
 static HRESULT AssignmentError;
@@ -319,6 +320,7 @@ CreateCappedTable(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
     _In_ PERFECT_HASH_TABLE_CREATE_PARAMETER_ID LimitId,
     _In_ BOOLEAN RetainBest,
+    _In_ BOOLEAN Mixed,
     _Out_ PH_ONLINE_JIT_TABLE_METRICS *Metrics
     )
 {
@@ -332,9 +334,9 @@ CreateCappedTable(
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
-    InitializeTableOptions(Workers, &Flags, &Create, Params);
+    InitializeTableOptions(Mixed ? 1 : Workers, &Flags, &Create, Params);
     Params[3].Id = LimitId;
-    Params[3].AsULong = (RetainBest ? 2 : 1);
+    Params[3].AsULong = (RetainBest || Mixed ? 2 : 1);
 
     if (RetainBest) {
         Flags.FindBestGraph = TRUE;
@@ -385,7 +387,7 @@ CheckAttemptCap(
     RetiredPass = 0;
     OriginalReset = GraphCuInterface.Reset;
     GraphCuInterface.Reset = ContendedReset;
-    Result = CreateCappedTable(Online, LimitId, FALSE, &Metrics);
+    Result = CreateCappedTable(Online, LimitId, FALSE, FALSE, &Metrics);
     GraphCuInterface.Reset = OriginalReset;
     if (Result != S_OK || RetiredPass != 1 ||
         Metrics.NumberOfAttempts != 1 || Metrics.NumberOfFailedAttempts != 0 ||
@@ -396,6 +398,53 @@ CheckAttemptCap(
                 (unsigned)Result,
                 (long)RetiredPass,
                 (unsigned long long)Metrics.NumberOfAttempts);
+        return 1;
+    }
+    return 0;
+}
+
+//
+// Retire one worker before it reserves an attempt. The other worker must
+// keep the first winner intact and solve a second time on its own spare.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+RetireMixedPeer(
+    _In_ PGRAPH Graph
+    )
+{
+    UNREFERENCED_PARAMETER(Graph);
+    return S_OK;
+}
+
+static
+int
+CheckMixedMinimum(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN GpuWins
+    )
+{
+    HRESULT Result;
+    PGRAPH_ENTER_SOLVING_LOOP *Peer;
+    PGRAPH_ENTER_SOLVING_LOOP Original;
+    PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
+
+    Peer = (GpuWins ? &GraphInterface.EnterSolvingLoop :
+                      &GraphCuInterface.EnterSolvingLoop);
+    Original = *Peer;
+    *Peer = RetireMixedPeer;
+    Result = CreateCappedTable(Online,
+                               TableCreateParameterMinAttemptsId,
+                               FALSE,
+                               TRUE,
+                               &Metrics);
+    *Peer = Original;
+    if (Result != S_OK || Metrics.NumberOfSolutionsFound != 2) {
+        fprintf(stderr, "Mixed %s winner: result=0x%08x solutions=%llu\n",
+                GpuWins ? "GPU" : "CPU", (unsigned)Result,
+                (unsigned long long)Metrics.NumberOfSolutionsFound);
         return 1;
     }
     return 0;
@@ -453,6 +502,7 @@ CheckRetainedWinner(
     Result = CreateCappedTable(Online,
                                TableCreateParameterFixedAttemptsId,
                                TRUE,
+                               FALSE,
                                &Metrics);
     GraphCuInterface.Reset = OriginalReset;
     if (Result != S_OK || SpareResets != 1 ||
@@ -567,6 +617,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     MinimumAttempts,
     SolutionTarget,
     InvalidDevice,
+    InvalidLaunch,
     TwoGpuWorkers,
     OneGpuWorker
 } SOLVER_REUSE_ACTION;
@@ -604,6 +655,7 @@ CheckSolverReuse(
         { 2, 0, MinimumAttempts },
         { 2, 0, SolutionTarget },
         { 1, 0, InvalidDevice },
+        { 1, 0, InvalidLaunch },
         { 1, 2, SolveNormally },
         { 1, 3, SolveNormally },
         { 1, 3, SolveNormally },
@@ -618,7 +670,8 @@ CheckSolverReuse(
     };
     ULONG Values[] = { 0, 1, 2 };
     ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x200u };
-    ULONG Ordinal = 0x7fffffffu;
+    ULONG Ordinal;
+    ULONG Threads[] = { 128, 256 };
     ULONG GpuWorkers;
     SOLVER_REUSE_ACTION Action;
     ULONG Count;
@@ -696,7 +749,8 @@ CheckSolverReuse(
             Params[3].Id = TableCreateParameterMinAttemptsId;
         } else if (Action == SolutionTarget) {
             Params[3].Id = TableCreateParameterTargetNumberOfSolutionsId;
-        } else if (Action == InvalidDevice) {
+        } else if (Action == InvalidDevice || Action == InvalidLaunch) {
+            Ordinal = (Action == InvalidDevice ? 0x7fffffffu : 0);
             Params[3].Id = TableCreateParameterCuDevicesId;
             Params[3].AsValueArray.Values = &Ordinal;
             Params[3].AsValueArray.NumberOfValues = 1;
@@ -704,6 +758,13 @@ CheckSolverReuse(
         }
         Create.NumberOfElements = (Flags.FindBestGraph ? 6 :
                                    Cases[Index].Budget ? 4 : 3);
+        if (Action == InvalidLaunch) {
+            Create.NumberOfElements = 5;
+            Params[4].Id = TableCreateParameterCuDevicesThreadsPerBlockId;
+            Params[4].AsValueArray.Values = Threads;
+            Params[4].AsValueArray.NumberOfValues = ARRAYSIZE(Threads);
+            Params[4].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+        }
         Result = Context->Vtbl->CreateInstance(Context,
                                                NULL,
                                                &IID_PERFECT_HASH_KEYS,
@@ -743,6 +804,16 @@ CheckSolverReuse(
         }
         RELEASE(Table);
         RELEASE(Keys);
+        if (Action == InvalidLaunch) {
+            Params[4].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
+            Params[4].AsULong = ARRAYSIZE(Values);
+            if (Result !=
+                PH_E_CU_THREADS_PER_BLOCK_COUNT_MUST_MATCH_CU_DEVICES_COUNT) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+            continue;
+        }
         if (Action == InvalidDevice) {
             if (Result != PH_E_INVALID_CU_DEVICES) {
                 Result = E_UNEXPECTED;
@@ -854,6 +925,12 @@ main(
         if (ExitCode == 0) {
             ExitCode = CheckAttemptCap(Online,
                                        TableCreateParameterMaxAttemptsId);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckMixedMinimum(Online, FALSE);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckMixedMinimum(Online, TRUE);
         }
     } else {
         ExitCode = CheckAssignmentFailures(Online);

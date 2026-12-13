@@ -214,16 +214,17 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #define FindBestGraph(Context) (FindBestMemoryCoverage(Context))
 
 //
-// A GPU-only search may need more attempts or solutions after its first
-// winner. Keep that graph intact while its owner continues on the spare.
+// A mixed pool needs a shared CPU spare and private CUDA spares whenever
+// it retains a winner. GPU-only workers can stop without switching graphs
+// if the first solution already satisfies the requested budget.
 //
 
-#define CHM02_NEEDS_SPARE_GRAPHS(Context) (                      \
-    FindBestGraph(Context) ||                                    \
-    ((Context)->CuConcurrency == (Context)->MaximumConcurrency && \
-     ((Context)->FixedAttempts > 1 ||                             \
-      (Context)->MinAttempts > 1 ||                               \
-      (Context)->TargetNumberOfSolutions > 1))                    \
+#define CHM02_NEEDS_SPARE_GRAPHS(Context) (                                 \
+    FindBestGraph(Context) ||                                               \
+    (Context)->FixedAttempts > 1 ||                                         \
+    (Context)->MinAttempts > 1 ||                                           \
+    (Context)->TargetNumberOfSolutions > 1 ||                               \
+    ((Context)->NumberOfCpuThreads != 0 && !FirstSolvedGraphWins(Context))  \
 )
 
 #define BestMemoryCoverageForKeysSubset(Context) \

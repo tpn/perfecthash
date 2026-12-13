@@ -161,22 +161,33 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
         if(CMAKE_CUDA_COMPILER STREQUAL "NOTFOUND" AND _ph_help STREQUAL "CUDA compiler")
             unset(CMAKE_CUDA_COMPILER CACHE)
         endif()
-        # CheckLanguage's subproject drops the selected host compiler and
-        # CUDA flags. Probe the candidate here and cache it only on success.
-        if(NOT DEFINED CMAKE_CUDA_COMPILER)
+        # Visual Studio selects its own CUDA toolset and requires MSBuild
+        # integration. Other generators need our host compiler and flags,
+        # which CheckLanguage's subproject would drop.
+        if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+            if(CMAKE_CUDA_COMPILER AND NOT CMAKE_CUDA_COMPILER_LOADED)
+                # A preset nvcc path would bypass the toolset check.
+                unset(CMAKE_CUDA_COMPILER)
+                unset(CMAKE_CUDA_COMPILER CACHE)
+            endif()
+            include(CheckLanguage)
+            check_language(CUDA)
+        elseif(NOT DEFINED CMAKE_CUDA_COMPILER)
             set(_ph_auto_nvcc ON)
             if(NOT "$ENV{CUDACXX}" STREQUAL "")
                 get_filename_component(CMAKE_CUDA_COMPILER "$ENV{CUDACXX}"
                     PROGRAM PROGRAM_ARGS _ph_args)
                 if(_ph_args AND NOT DEFINED CMAKE_CUDA_COMPILER_ARG1)
                     set(CMAKE_CUDA_COMPILER_ARG1 "${_ph_args}")
+                    set(_ph_auto_args ON)
                 endif()
             else()
                 set(CMAKE_CUDA_COMPILER "${CUDAToolkit_NVCC_EXECUTABLE}")
             endif()
         endif()
         set(_ph_enable_cuda "${CMAKE_CUDA_COMPILER}")
-        if(_ph_enable_cuda AND _ph_aot_mode STREQUAL "AUTO")
+        if(_ph_enable_cuda AND _ph_aot_mode STREQUAL "AUTO"
+           AND NOT CMAKE_GENERATOR MATCHES "^Visual Studio")
             ph_check_nvcc(_ph_enable_cuda)
         endif()
         if(_ph_enable_cuda)
@@ -192,6 +203,12 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
             if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
                 set(_ph_aot ON)
             endif()
+        elseif(_ph_auto_nvcc)
+            # Let the fetched solver perform its own compiler discovery.
+            unset(CMAKE_CUDA_COMPILER)
+            if(_ph_auto_args)
+                unset(CMAKE_CUDA_COMPILER_ARG1)
+            endif()
         endif()
         if(NOT _ph_aot AND _ph_aot_mode STREQUAL "ON")
             message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT=ON requires a working nvcc.")
@@ -206,7 +223,11 @@ endif()
 
 # Match PerfectHashProject.cmake. Probe on each configure since the
 # compiler's cached native architecture can outlive device visibility.
-if(_ph_auto_arch AND (_ph_aot OR (PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND PERFECTHASH_USE_CUDA))
+set(_ph_solver "${PERFECTHASH_USE_CUDA}")
+if(NOT DEFINED PERFECTHASH_USE_CUDA)
+    set(_ph_solver "${USE_CUDA}")
+endif()
+if(_ph_auto_arch AND (_ph_aot OR (PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND _ph_solver))
    AND (NOT DEFINED PERFECTHASH_ENABLE_NATIVE_ARCH OR PERFECTHASH_ENABLE_NATIVE_ARCH))
     find_program(_ph_query __nvcc_device_query HINTS "${CUDAToolkit_BIN_DIR}" NO_CACHE)
     if(_ph_query)

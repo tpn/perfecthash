@@ -477,6 +477,14 @@ DestroyCuRuntimeContext(
 _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
+CheckChm02WorkerLayout(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
+    );
+
+_Must_inspect_result_
+_Success_(return >= 0)
+HRESULT
 InitializeCuRuntimeContext(
     _In_ PPERFECT_HASH_CONTEXT Context,
     _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters,

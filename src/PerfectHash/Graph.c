@@ -4756,8 +4756,8 @@ Return Value:
             Graph = NewGraph;
 
             //
-            // A fixed-attempt CUDA worker loads its spare in Reset() only
-            // after it has secured another attempt.
+            // A CUDA worker retaining its first winner loads the spare only
+            // after Reset() has secured another attempt.
             //
 
             if (IsCuGraph(Graph) && !FindBestGraph(Graph->Context)) {
