@@ -1,0 +1,109 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
+"""Exercise --NoFileIo with missing and existing table-size caches."""
+
+import csv
+import struct
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+
+def solve(exe, source, output, *flags, expected_error=0):
+    output.mkdir()
+    args = [exe, source, output, "Chm01", "MultiplyShiftR", "And", "1",
+            "--Quiet", *flags]
+    result = subprocess.run(args, timeout=30)
+    expected = expected_error if sys.platform == "win32" else expected_error & 0xff
+    if result.returncode != expected:
+        raise AssertionError(
+            f"{args} returned {result.returncode:#x}, expected {expected:#x}"
+        )
+    if expected_error:
+        return
+    report, = output.glob("*.csv")
+    with report.open(newline="") as stream:
+        row, = csv.DictReader(stream)
+    if row["TableCreateResult"] != "S_OK":
+        raise AssertionError(f"{args} reported {row['TableCreateResult']}")
+    return int(row["NumberOfVertices"])
+
+
+def cache_bytes(sidecar):
+    # Windows alternate data streams do not appear in directory listings.
+    try:
+        return sidecar.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+@contextmanager
+def read_only(directory):
+    # On Windows the read-only attribute of the .keys file covers its streams.
+    files = list(directory.iterdir())
+    try:
+        for path in files:
+            path.chmod(0o444)
+        if sys.platform != "win32":
+            directory.chmod(0o555)
+        modified = {p: p.stat().st_mtime_ns for p in [directory, *files]}
+        yield
+        for path, timestamp in modified.items():
+            if path.stat().st_mtime_ns != timestamp:
+                raise AssertionError(f"--NoFileIo modified {path}")
+    finally:
+        if sys.platform != "win32":
+            directory.chmod(0o755)
+        for path in directory.iterdir():
+            path.chmod(0o644)
+
+
+create, bulk = sys.argv[1:]
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    keys = root / "keys"
+    keys.mkdir()
+    path = keys / "Test.keys"
+    path.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
+    sidecar = Path(f"{path}:Chm01_MultiplyShiftR_And.TableSize")
+    commands = ((create, path, "single"), (bulk, keys, "bulk"))
+    previous = "--UsePreviousTableSize"
+    defaults = {}
+    with read_only(keys):
+        for exe, source, name in commands:
+            defaults[name] = solve(exe, source, root / name, "--NoFileIo")
+            missing = solve(exe, source, root / f"{name}-missing",
+                            "--NoFileIo", previous)
+            if missing != defaults[name] or cache_bytes(sidecar) is not None:
+                raise AssertionError(f"{name} did not leave the missing cache alone")
+
+    # Force a non-default size so ignoring the cache cannot pass the reuse test.
+    saved = solve(create, path, root / "save", previous,
+                  "--InitialNumberOfTableResizes=2")
+    expected_bytes = struct.pack("<Q", saved)
+    if saved <= max(defaults.values()) or cache_bytes(sidecar) != expected_bytes:
+        raise AssertionError(f"Expected a larger persisted table, got {saved} vertices")
+    with read_only(keys):
+        for exe, source, name in commands:
+            ignored = solve(exe, source, root / f"{name}-ignore", "--NoFileIo")
+            reused = solve(exe, source, root / f"{name}-reuse", "--NoFileIo", previous)
+            if (ignored, reused) != (defaults[name], saved):
+                raise AssertionError(f"{name} used {ignored} and {reused} vertices")
+            if cache_bytes(sidecar) != expected_bytes:
+                raise AssertionError(f"{name} changed the cached size")
+
+    for label, data, error in (
+        ("truncated", b"short", 0xE0040264),  # PH_E_INVALID_END_OF_FILE
+        ("oversized", expected_bytes * 2, 0xE0040264),
+        ("odd", struct.pack("<Q", 129), 0xE0040236),  # PH_E_INVARIANT_CHECK_FAILED
+    ):
+        sidecar.write_bytes(data)
+        with read_only(keys):
+            solve(create, path, root / f"ignore-{label}", "--NoFileIo")
+            solve(create, path, root / label, "--NoFileIo", previous,
+                  expected_error=error)
+            if cache_bytes(sidecar) != data:
+                raise AssertionError(f"The {label} cache was modified")

@@ -68,6 +68,119 @@ extern PERFECT_HASH_KEYS_TABLE_SIZE_INITIALIZE_SUFFIX
     PerfectHashKeysTableSizeInitializeSuffix;
 
 //
+// Read an optional cached size without creating a file or mapping a stream
+// another process may truncate.  Ask for more than one value so we can
+// reject both short and oversized records.
+//
+
+static
+HRESULT
+PerfectHashKeysReadTableSize(
+    _In_ PCWSTR Path,
+    _Out_ PULARGE_INTEGER TableSize
+    )
+{
+    HRESULT Result = S_OK;
+    ULONGLONG Values[2];
+#ifdef PH_WINDOWS
+    HANDLE File;
+    DWORD LastError;
+    DWORD BytesRead;
+#else
+    INT File;
+    INT Error;
+    PSTR AnsiPath;
+    ssize_t Count;
+    SIZE_T BytesRead = 0;
+#endif
+
+    TableSize->QuadPart = 0;
+
+#ifdef PH_WINDOWS
+    File = CreateFileW(Path,
+                       GENERIC_READ,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                       NULL,
+                       OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL,
+                       NULL);
+
+    if (!IsValidHandle(File)) {
+        LastError = GetLastError();
+        if (LastError == ERROR_FILE_NOT_FOUND ||
+            LastError == ERROR_PATH_NOT_FOUND) {
+            return S_OK;
+        }
+        SYS_ERROR(CreateFileW);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    if (!ReadFile(File, Values, sizeof(Values), &BytesRead, NULL)) {
+        SYS_ERROR(ReadFile);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    if (!CloseHandle(File)) {
+        SYS_ERROR(CloseHandle);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+    }
+#else
+    AnsiPath = CreateStringFromWide(Path);
+    if (!AnsiPath) {
+        return E_OUTOFMEMORY;
+    }
+
+    do {
+        File = open(AnsiPath, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+    } while (File == -1 && errno == EINTR);
+
+    Error = errno;
+    FREE_PTR(&AnsiPath);
+    if (File == -1) {
+        if (Error == ENOENT) {
+            return S_OK;
+        }
+        SetLastError(Error);
+        SYS_ERROR(open);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    while (BytesRead <= KEYS_TABLE_SIZE_FILE_SIZE) {
+        Count = read(File,
+                     (PBYTE)Values + BytesRead,
+                     sizeof(Values) - BytesRead);
+        if (Count > 0) {
+            BytesRead += (SIZE_T)Count;
+        } else if (Count == 0) {
+            break;
+        } else if (errno != EINTR) {
+            SetLastError(errno);
+            SYS_ERROR(read);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            break;
+        }
+    }
+
+    if (close(File) != 0) {
+        SetLastError(errno);
+        SYS_ERROR(close);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+    }
+#endif
+
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if (BytesRead != KEYS_TABLE_SIZE_FILE_SIZE) {
+        return PH_E_INVALID_END_OF_FILE;
+    }
+
+    TableSize->QuadPart = Values[0];
+    return S_OK;
+}
+
+//
 // Begin method implementations.
 //
 
@@ -110,7 +223,8 @@ Arguments:
 
     MaskFunctionId - Supplies the type of masking to use.
 
-    FilePointer - Receives a pointer to a file instance backing the table size.
+    FilePointer - If NULL, read the existing size without creating or changing
+        the file.  Otherwise receives a writable file backing the table size.
         The caller is responsible for writing the final table size to this
         file instance (i.e. via the memory mapped File->BaseAddress), then
         calling Close() and Release() once it is no longer required.  That is,
@@ -128,7 +242,9 @@ Return Value:
 
     N.B. Not an exhaustive list of error codes.
 
-    E_POINTER - Keys, FilePointer or RequestedNumberOfTableElements were NULL.
+    E_POINTER - Keys or RequestedNumberOfTableElements was NULL.
+
+    PH_E_INVALID_END_OF_FILE - The read-only cache was not one ULONGLONG.
 
     PH_E_INVALID_ALGORITHM_ID - Invalid algorithm ID.
 
@@ -159,10 +275,6 @@ Return Value:
     //
 
     if (!ARGUMENT_PRESENT(Keys)) {
-        return E_POINTER;
-    }
-
-    if (!ARGUMENT_PRESENT(FilePointer)) {
         return E_POINTER;
     }
 
@@ -260,6 +372,19 @@ Return Value:
     }
 
     //
+    // If the caller won't be saving a size, read the cache directly.
+    //
+
+    if (!ARGUMENT_PRESENT(FilePointer)) {
+        Result = PerfectHashKeysReadTableSize(Path->FullPath.Buffer,
+                                              RequestedNumberOfTableElements);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+        goto ValidateSize;
+    }
+
+    //
     // Create a file instance.
     //
 
@@ -294,6 +419,8 @@ Return Value:
     }
 
     RequestedNumberOfTableElements->QuadPart = *((PULONGLONG)File->BaseAddress);
+
+ValidateSize:
 
     //
     // Invariant check: if the number of table elements is greater than zero
@@ -340,7 +467,9 @@ End:
     // Update the caller's pointer.  File may be NULL here, which is okay.
     //
 
-    *FilePointer = File;
+    if (ARGUMENT_PRESENT(FilePointer)) {
+        *FilePointer = File;
+    }
 
     ReleasePerfectHashKeysLockExclusive(Keys);
 

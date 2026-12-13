@@ -910,7 +910,10 @@ Return Value:
     //
 
     if (IsFileMapped(File)) {
+        File->State.IsBeingDeleted = (!IsFileReadOnly(File) &&
+                                      EndOfFile.QuadPart == 0);
         Result = File->Vtbl->Unmap(File);
+        File->State.IsBeingDeleted = FALSE;
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashFileUnmap, Result);
         }
@@ -1080,6 +1083,14 @@ Return Value:
 {
     HRESULT Result = S_OK;
     LARGE_INTEGER EndOfFile;
+#ifdef PH_WINDOWS
+    ULONG Access;
+    ULONG Protection;
+#else
+    int Prot;
+    int Flags;
+    PH_HANDLE Fd = { 0 };
+#endif
 
     //
     // Validate arguments.
@@ -1122,9 +1133,6 @@ Return Value:
     //
 
 #ifdef PH_WINDOWS
-
-    ULONG Access;
-    ULONG Protection;
 
     if (IsFileReadOnly(File)) {
         Protection = PAGE_READONLY;
@@ -1225,10 +1233,6 @@ Return Value:
 
 #else // PH_WINDOWS
 
-    int Prot;
-    int Flags;
-    PH_HANDLE Fd = { 0 };
-
     if (IsFileReadOnly(File)) {
         Prot = PROT_READ;
     } else {
@@ -1321,7 +1325,6 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
     HRESULT Result = S_OK;
 
     //
@@ -1347,8 +1350,6 @@ Return Value:
     //
     // Argument validation complete.
     //
-
-    Rtl = File->Rtl;
 
 #ifdef PH_WINDOWS
 
@@ -1381,6 +1382,7 @@ Return Value:
             ASSERT(NumberOfPagesForPending <= NumberOfPagesForAllocation);
 
             if (NumberOfPagesForPending > 0) {
+                PRTL Rtl = File->Rtl;
 
                 Rtl->Vtbl->CopyPages(Rtl,
                                      File->MappedAddress,
@@ -1431,7 +1433,13 @@ Return Value:
     if (File->BaseAddress != NULL) {
         off_t EndOfFile = File->FileInfo.EndOfFile.QuadPart;
 
-        if (msync(File->BaseAddress, EndOfFile, MS_SYNC) != 0) {
+        //
+        // Flush writable data we will keep, including standalone unmaps
+        // and extensions.  Only Close() knows when a zero EOF means delete.
+        //
+
+        if (!IsFileReadOnly(File) && !File->State.IsBeingDeleted &&
+            msync(File->BaseAddress, EndOfFile, MS_SYNC) != 0) {
             SetLastError(errno);
             SYS_ERROR(msync);
             Result = PH_E_SYSTEM_CALL_FAILED;

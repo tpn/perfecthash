@@ -892,139 +892,208 @@ typedef struct _PH_FILE_MAPPING {
 
 #define PH_FILE_MAPPING_SIGNATURE 0x4D504846u // 'FHP M'
 
-typedef struct _PH_MAPPED_VIEW {
-    void *Address;
-    size_t Size;
-    struct _PH_MAPPED_VIEW *Next;
-} PH_MAPPED_VIEW, *PPH_MAPPED_VIEW;
+//
+// Keep lengths out of band.  A mapping may be inaccessible, huge-page
+// aligned or backed directly by a file.  Both APIs use hints, never
+// MAP_FIXED, so mmap cannot replace any part of a live mapping.
+//
 
-static pthread_mutex_t PhMappedViewLock = PTHREAD_MUTEX_INITIALIZER;
-static PPH_MAPPED_VIEW PhMappedViewList;
+#define PH_MAPPING_SHARDS 128
+#define PH_MAPPINGS_PER_SLAB 16
 
-typedef struct _PH_VIRTUAL_ALLOC {
-    void *Address;
-    size_t Size;
-    struct _PH_VIRTUAL_ALLOC *Next;
-} PH_VIRTUAL_ALLOC, *PPH_VIRTUAL_ALLOC;
+typedef struct _PH_MAPPING {
+    PVOID Address;
+    SIZE_T Size;
+    BOOLEAN IsView;
+} PH_MAPPING, *PPH_MAPPING;
 
-static pthread_mutex_t PhVirtualAllocLock = PTHREAD_MUTEX_INITIALIZER;
-static PPH_VIRTUAL_ALLOC PhVirtualAllocList;
+typedef struct _PH_MAPPING_SLAB {
+    struct _PH_MAPPING_SLAB *Next;
+    ULONG Count;
+    PH_MAPPING Entries[PH_MAPPINGS_PER_SLAB];
+} PH_MAPPING_SLAB, *PPH_MAPPING_SLAB;
 
-static VOID
-PhTrackMappedView(
-    _In_ void *Address,
-    _In_ size_t Size
+typedef struct DECLSPEC_ALIGN(128) _PH_MAPPING_SHARD {
+    pthread_mutex_t Lock;
+    PPH_MAPPING_SLAB Head;
+    PH_MAPPING_SLAB InlineSlab;
+} PH_MAPPING_SHARD, *PPH_MAPPING_SHARD;
+
+static PH_MAPPING_SHARD PhMappingShards[PH_MAPPING_SHARDS];
+static pthread_once_t PhMappingOnce = PTHREAD_ONCE_INIT;
+static INT PhMappingInitError;
+
+static
+VOID
+PhInitializeMappingShards(
+    VOID
     )
 {
-    PPH_MAPPED_VIEW View;
+    ULONG Index;
+    PPH_MAPPING_SHARD Shard;
 
-    View = (PPH_MAPPED_VIEW)calloc(1, sizeof(*View));
-    if (!View) {
-        return;
-    }
-
-    View->Address = Address;
-    View->Size = Size;
-
-    pthread_mutex_lock(&PhMappedViewLock);
-    View->Next = PhMappedViewList;
-    PhMappedViewList = View;
-    pthread_mutex_unlock(&PhMappedViewLock);
-}
-
-static BOOL
-PhUntrackMappedView(
-    _In_ void *Address,
-    _Out_ size_t *Size
-    )
-{
-    BOOL Found;
-    PPH_MAPPED_VIEW Prev;
-    PPH_MAPPED_VIEW View;
-
-    Found = FALSE;
-    Prev = NULL;
-
-    pthread_mutex_lock(&PhMappedViewLock);
-    View = PhMappedViewList;
-    while (View) {
-        if (View->Address == Address) {
-            if (Prev) {
-                Prev->Next = View->Next;
-            } else {
-                PhMappedViewList = View->Next;
+    for (Index = 0; Index < PH_MAPPING_SHARDS; Index++) {
+        Shard = &PhMappingShards[Index];
+        PhMappingInitError = pthread_mutex_init(&Shard->Lock, NULL);
+        if (PhMappingInitError != 0) {
+            while (Index > 0) {
+                pthread_mutex_destroy(&PhMappingShards[--Index].Lock);
             }
-            *Size = View->Size;
-            free(View);
-            Found = TRUE;
-            break;
+            return;
         }
-        Prev = View;
-        View = View->Next;
+        Shard->Head = &Shard->InlineSlab;
     }
-    pthread_mutex_unlock(&PhMappedViewLock);
-
-    return Found;
 }
 
-static VOID
-PhTrackVirtualAlloc(
-    _In_ void *Address,
-    _In_ size_t Size
+static
+PPH_MAPPING_SHARD
+PhGetMappingShard(
+    _In_ PVOID Address
     )
 {
-    PPH_VIRTUAL_ALLOC Entry;
+    ULONGLONG Hash;
 
-    Entry = (PPH_VIRTUAL_ALLOC)calloc(1, sizeof(*Entry));
+    //
+    // Mix the page number with the SplitMix64 finalizer so larger page
+    // sizes and power-of-two strides also distribute across locks.
+    //
+
+    Hash = (uintptr_t)Address >> 12;
+    Hash = (Hash ^ (Hash >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    Hash = (Hash ^ (Hash >> 27)) * 0x94d049bb133111ebULL;
+    Hash ^= Hash >> 31;
+
+    pthread_once(&PhMappingOnce, PhInitializeMappingShards);
+    if (PhMappingInitError != 0) {
+        return NULL;
+    }
+    return &PhMappingShards[Hash & (PH_MAPPING_SHARDS - 1)];
+}
+
+static
+PPH_MAPPING
+PhFindMapping(
+    _In_ PPH_MAPPING_SHARD Shard,
+    _In_ PVOID Address
+    )
+{
+    ULONG Index;
+    PPH_MAPPING_SLAB Slab;
+
+    for (Slab = Shard->Head; Slab; Slab = Slab->Next) {
+        for (Index = 0; Index < Slab->Count; Index++) {
+            if (Slab->Entries[Index].Address == Address) {
+                return &Slab->Entries[Index];
+            }
+        }
+    }
+
+    return NULL;
+}
+
+static
+PVOID
+PhTrackMapping(
+    _In_ PVOID Address,
+    _In_ SIZE_T Size,
+    _In_ BOOLEAN IsView
+    )
+{
+    PPH_MAPPING Entry;
+    PPH_MAPPING_SLAB Slab;
+    PPH_MAPPING_SHARD Shard;
+
+    Shard = PhGetMappingShard(Address);
+    if (!Address || !Shard) {
+        goto Error;
+    }
+
+    //
+    // Replace an existing record at the same base in place.  Only the
+    // head slab can have free slots.
+    //
+
+    pthread_mutex_lock(&Shard->Lock);
+    Entry = PhFindMapping(Shard, Address);
     if (!Entry) {
-        return;
+        Slab = Shard->Head;
+        if (Slab->Count == PH_MAPPINGS_PER_SLAB) {
+            Slab = malloc(sizeof(*Slab));
+            if (!Slab) {
+                pthread_mutex_unlock(&Shard->Lock);
+                goto Error;
+            }
+
+            Slab->Next = Shard->Head;
+            Slab->Count = 0;
+            Shard->Head = Slab;
+        }
+        Entry = &Slab->Entries[Slab->Count++];
     }
 
     Entry->Address = Address;
     Entry->Size = Size;
+    Entry->IsView = IsView;
+    pthread_mutex_unlock(&Shard->Lock);
+    return Address;
 
-    pthread_mutex_lock(&PhVirtualAllocLock);
-    Entry->Next = PhVirtualAllocList;
-    PhVirtualAllocList = Entry;
-    pthread_mutex_unlock(&PhVirtualAllocLock);
+Error:
+
+    munmap(Address, Size);
+    SetLastError(PhMappingInitError ? PhMappingInitError : ENOMEM);
+    return NULL;
 }
 
-static BOOL
-PhUntrackVirtualAlloc(
-    _In_ void *Address,
-    _Out_ size_t *Size
+static
+BOOL
+PhReleaseMapping(
+    _In_ PVOID Address,
+    _In_ BOOLEAN IsView
     )
 {
-    BOOL Found;
-    PPH_VIRTUAL_ALLOC Prev;
-    PPH_VIRTUAL_ALLOC Entry;
+    INT Error;
+    PPH_MAPPING Entry;
+    PPH_MAPPING_SLAB Slab;
+    PPH_MAPPING_SHARD Shard;
 
-    Found = FALSE;
-    Prev = NULL;
-
-    pthread_mutex_lock(&PhVirtualAllocLock);
-    Entry = PhVirtualAllocList;
-    while (Entry) {
-        if (Entry->Address == Address) {
-            if (Prev) {
-                Prev->Next = Entry->Next;
-            } else {
-                PhVirtualAllocList = Entry->Next;
-            }
-            *Size = Entry->Size;
-            free(Entry);
-            Found = TRUE;
-            break;
-        }
-        Prev = Entry;
-        Entry = Entry->Next;
+    Shard = PhGetMappingShard(Address);
+    if (!Shard) {
+        SetLastError(PhMappingInitError);
+        return FALSE;
     }
-    pthread_mutex_unlock(&PhVirtualAllocLock);
 
-    return Found;
+    //
+    // Keep the record on munmap failure.  A new mapping reusing this
+    // address cannot be registered until we finish removing the old one.
+    //
+
+    pthread_mutex_lock(&Shard->Lock);
+    Entry = PhFindMapping(Shard, Address);
+    if (!Entry || Entry->IsView != IsView) {
+        Error = EINVAL;
+    } else if (munmap(Address, Entry->Size) != 0) {
+        Error = errno;
+    } else {
+        Slab = Shard->Head;
+        *Entry = Slab->Entries[--Slab->Count];
+        if (Slab->Count == 0 && Slab != &Shard->InlineSlab) {
+            Shard->Head = Slab->Next;
+            free(Slab);
+        }
+        Error = 0;
+    }
+    pthread_mutex_unlock(&Shard->Lock);
+
+    if (Error != 0) {
+        SetLastError(Error);
+        return FALSE;
+    }
+
+    return TRUE;
 }
 
-static BOOL
+static
+BOOL
 PhTryGetFileMappingFd(
     _In_ HANDLE MappingHandle,
     _Out_ int *FileDescriptor
@@ -1050,64 +1119,19 @@ _Ret_maybenull_
 LPVOID
 WINAPI
 MapViewOfFile(
-    _In_ HANDLE hFileMappingObject,
-    _In_ DWORD dwDesiredAccess,
-    _In_ DWORD dwFileOffsetHigh,
-    _In_ DWORD dwFileOffsetLow,
-    _In_ SIZE_T dwNumberOfBytesToMap
+    _In_ HANDLE MappingHandle,
+    _In_ DWORD DesiredAccess,
+    _In_ DWORD FileOffsetHigh,
+    _In_ DWORD FileOffsetLow,
+    _In_ SIZE_T NumberOfBytesToMap
     )
 {
-    int fd;
-    int Prot;
-    int Flags;
-    off_t Offset;
-    size_t Size;
-    void *Address;
-    struct stat Stat;
-
-    if (!PhTryGetFileMappingFd(hFileMappingObject, &fd)) {
-        fd = (int)(intptr_t)hFileMappingObject;
-    }
-
-    Offset = ((off_t)dwFileOffsetHigh << 32) | dwFileOffsetLow;
-    Size = (size_t)dwNumberOfBytesToMap;
-
-    if (Size == 0) {
-        if (fstat(fd, &Stat) != 0) {
-            SetLastError(errno);
-            return NULL;
-        }
-        if ((off_t)Stat.st_size <= Offset) {
-            SetLastError(EINVAL);
-            return NULL;
-        }
-        Size = (size_t)(Stat.st_size - Offset);
-    }
-
-    Prot = 0;
-    if (dwDesiredAccess & FILE_MAP_READ) {
-        Prot |= PROT_READ;
-    }
-    if (dwDesiredAccess & FILE_MAP_WRITE) {
-        Prot |= PROT_WRITE;
-    }
-    if (dwDesiredAccess & FILE_MAP_EXECUTE) {
-        Prot |= PROT_EXEC;
-    }
-    if (Prot == 0) {
-        Prot = PROT_READ;
-    }
-
-    Flags = MAP_SHARED;
-
-    Address = mmap(NULL, Size, Prot, Flags, fd, Offset);
-    if (Address == MAP_FAILED) {
-        SetLastError(errno);
-        return NULL;
-    }
-
-    PhTrackMappedView(Address, Size);
-    return Address;
+    return MapViewOfFileEx(MappingHandle,
+                           DesiredAccess,
+                           FileOffsetHigh,
+                           FileOffsetLow,
+                           NumberOfBytesToMap,
+                           NULL);
 }
 
 WINBASEAPI
@@ -1164,23 +1188,10 @@ WINBASEAPI
 BOOL
 WINAPI
 UnmapViewOfFile(
-    _In_ LPCVOID lpBaseAddress
+    _In_ LPCVOID BaseAddress
     )
 {
-    size_t Size;
-
-    if (!PhUntrackMappedView((void *)lpBaseAddress, &Size)) {
-        SetLastError(EINVAL);
-        return FALSE;
-    }
-
-    if (munmap((void *)lpBaseAddress, Size) != 0) {
-        SetLastError(errno);
-        SYS_ERROR(munmap);
-        return FALSE;
-    }
-
-    return TRUE;
+    return PhReleaseMapping((PVOID)BaseAddress, TRUE);
 }
 
 WINBASEAPI
@@ -1188,31 +1199,34 @@ _Ret_maybenull_
 LPVOID
 WINAPI
 MapViewOfFileEx(
-    _In_ HANDLE hFileMappingObject,
-    _In_ DWORD dwDesiredAccess,
-    _In_ DWORD dwFileOffsetHigh,
-    _In_ DWORD dwFileOffsetLow,
-    _In_ SIZE_T dwNumberOfBytesToMap,
-    _In_opt_ LPVOID lpBaseAddress
+    _In_ HANDLE MappingHandle,
+    _In_ DWORD DesiredAccess,
+    _In_ DWORD FileOffsetHigh,
+    _In_ DWORD FileOffsetLow,
+    _In_ SIZE_T NumberOfBytesToMap,
+    _In_opt_ LPVOID BaseAddress
     )
 {
-    int fd;
-    int Prot;
-    int Flags;
+    INT FileDescriptor;
+    INT Prot;
     off_t Offset;
-    size_t Size;
-    void *Address;
+    SIZE_T Size;
+    PVOID Address;
     struct stat Stat;
 
-    if (!PhTryGetFileMappingFd(hFileMappingObject, &fd)) {
-        fd = (int)(intptr_t)hFileMappingObject;
+    if (!PhTryGetFileMappingFd(MappingHandle, &FileDescriptor)) {
+        FileDescriptor = (int)(intptr_t)MappingHandle;
     }
 
-    Offset = ((off_t)dwFileOffsetHigh << 32) | dwFileOffsetLow;
-    Size = (size_t)dwNumberOfBytesToMap;
+    Offset = (off_t)(((ULONGLONG)FileOffsetHigh << 32) | FileOffsetLow);
+    if (Offset < 0) {
+        SetLastError(EINVAL);
+        return NULL;
+    }
+    Size = NumberOfBytesToMap;
 
     if (Size == 0) {
-        if (fstat(fd, &Stat) != 0) {
+        if (fstat(FileDescriptor, &Stat) != 0) {
             SetLastError(errno);
             return NULL;
         }
@@ -1224,29 +1238,26 @@ MapViewOfFileEx(
     }
 
     Prot = 0;
-    if (dwDesiredAccess & FILE_MAP_READ) {
+    if (DesiredAccess & FILE_MAP_READ) {
         Prot |= PROT_READ;
     }
-    if (dwDesiredAccess & FILE_MAP_WRITE) {
+    if (DesiredAccess & FILE_MAP_WRITE) {
         Prot |= PROT_WRITE;
     }
-    if (dwDesiredAccess & FILE_MAP_EXECUTE) {
+    if (DesiredAccess & FILE_MAP_EXECUTE) {
         Prot |= PROT_EXEC;
     }
     if (Prot == 0) {
         Prot = PROT_READ;
     }
 
-    Flags = MAP_SHARED;
-
-    Address = mmap(lpBaseAddress, Size, Prot, Flags, fd, Offset);
+    Address = mmap(BaseAddress, Size, Prot, MAP_SHARED, FileDescriptor, Offset);
     if (Address == MAP_FAILED) {
         SetLastError(errno);
         return NULL;
     }
 
-    PhTrackMappedView(Address, Size);
-    return Address;
+    return PhTrackMapping(Address, Size, TRUE);
 }
 
 WINBASEAPI
@@ -2676,10 +2687,10 @@ HeapFree(
     __drv_freesMem(Mem) _Frees_ptr_opt_ LPVOID Mem
     )
 {
-    UNREFERENCED_PARAMETER(Flags);
-
     PPH_HEAP PerfectHeap;
     PPH_HEAP_ALLOCATION Allocation;
+
+    (VOID)Flags;
 
     if (!Mem) {
         return TRUE;
@@ -2727,44 +2738,49 @@ VirtualAlloc(
     _In_ DWORD Protect
     )
 {
-    int prot;
-    int flags;
-    void *addr;
+    INT Prot;
+    INT Flags;
+    PVOID BaseAddress;
+    SIZE_T LargePageSize;
 
     ASSERT(BooleanFlagOn(AllocationType, MEM_COMMIT));
 
-    //
-    // Convert flags.
-    //
-
-    flags = MAP_ANONYMOUS | MAP_PRIVATE;
+    Flags = MAP_ANONYMOUS | MAP_PRIVATE;
     if (BooleanFlagOn(AllocationType, MEM_LARGE_PAGES)) {
-        flags |= (MAP_HUGETLB | MAP_HUGE_2MB);
+        Flags |= (MAP_HUGETLB | MAP_HUGE_2MB);
+
+        //
+        // Linux rounds up hugetlb mappings but requires the rounded
+        // length for munmap, including rollback on tracking failure.
+        //
+
+        if (MAP_HUGETLB != 0) {
+            LargePageSize = GetLargePageMinimum();
+            if (Size > SIZE_MAX - (LargePageSize - 1)) {
+                SetLastError(ENOMEM);
+                return NULL;
+            }
+            Size = ALIGN_UP(Size, LargePageSize);
+        }
     }
 
-    //
-    // Convert protection.
-    //
-
-    prot = 0;
+    Prot = PROT_NONE;
     if (BooleanFlagOn(Protect, PAGE_READWRITE)) {
-        prot = PROT_READ | PROT_WRITE;
+        Prot = PROT_READ | PROT_WRITE;
     } else if (BooleanFlagOn(Protect, PAGE_NOACCESS)) {
-        prot = PROT_NONE;
+        Prot = PROT_NONE;
     } else if (BooleanFlagOn(Protect, PAGE_READONLY)) {
-        prot = PROT_READ;
+        Prot = PROT_READ;
     }
 
-    addr = mmap(Address, Size, prot, flags, 0, 0);
-    if (addr == NULL || addr == (void *)-1) {
+    BaseAddress = mmap(Address, Size, Prot, Flags, -1, 0);
+    if (BaseAddress == MAP_FAILED) {
         SetLastError(errno);
         SYS_ERROR(mmap);
-        addr = NULL;
-    } else {
-        PhTrackVirtualAlloc(addr, Size);
+        return NULL;
     }
 
-    return addr;
+    return PhTrackMapping(BaseAddress, Size, FALSE);
 }
 
 WINBASEAPI
@@ -2874,35 +2890,16 @@ VirtualFree(
     _In_ DWORD FreeType
     )
 {
-    LONG Error;
-    size_t ActualSize;
-
     ASSERT(FreeType == MEM_RELEASE);
 
-    ActualSize = Size;
-    if (ActualSize == 0) {
-        if (!PhUntrackVirtualAlloc(Address, &ActualSize)) {
-            SetLastError(EINVAL);
-            return FALSE;
-        }
-    } else {
-        size_t TrackedSize;
-        PhUntrackVirtualAlloc(Address, &TrackedSize);
-    }
+    //
+    // MEM_RELEASE always releases the whole allocation.  The optional
+    // POSIX size may exclude a guard page or huge-page padding.  Only the
+    // tracked length can safely cover both without touching a neighbor.
+    //
 
-    if (ActualSize == 0) {
-        SetLastError(EINVAL);
-        return FALSE;
-    }
-
-    Error = munmap(Address, ActualSize);
-    if (Error != 0) {
-        SetLastError(errno);
-        SYS_ERROR(munmap);
-        return FALSE;
-    }
-
-    return TRUE;
+    (VOID)Size;
+    return PhReleaseMapping(Address, FALSE);
 }
 
 WINBASEAPI

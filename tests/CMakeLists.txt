@@ -66,6 +66,11 @@ target_link_libraries(perfecthash_unit_tests
         GTest::gtest_main
 )
 
+if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
+    target_sources(perfecthash_unit_tests PRIVATE PerfectHashCompatTests.cpp)
+    target_link_libraries(perfecthash_unit_tests PRIVATE Threads::Threads)
+endif()
+
 perfecthash_apply_common_definitions(perfecthash_unit_tests)
 target_compile_definitions(perfecthash_unit_tests
     PRIVATE PERFECTHASH_TEST_ROOT_DIR="${PERFECTHASH_ROOT_DIR}"
@@ -394,6 +399,12 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     add_test(
         NAME perfecthash.cli.exit_codes
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_exit_codes.py
+            $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+    )
+
+    add_test(
+        NAME perfecthash.cli.nofileio
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_nofileio.py
             $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
     )
 
