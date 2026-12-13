@@ -124,6 +124,7 @@ add_executable(perfecthash_benchmarks
 target_link_libraries(perfecthash_benchmarks
     PRIVATE
         PerfectHash
+        Threads::Threads
 )
 if(PERFECTHASH_ENABLE_GBENCH)
     target_link_libraries(perfecthash_benchmarks PRIVATE benchmark::benchmark)

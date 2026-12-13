@@ -136,6 +136,7 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
     BOOLEAN HasCurrentProc = 0;
     BOOLEAN CurrentProcPermitted = 0;
     BYTE CurrentProcEfficiency = 0;
+    BYTE CurrentProcScheduling = 0;
     ULONG StackCpuSetIds[64];
     ULONG *AllowedCpuSetIds = 0;
     ULONG AllowedCpuSetCount = 0;
@@ -338,6 +339,7 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
                         Entry->LogicalProcessorIndex == CurrentProc.Number) {
                         CurrentProcPermitted = 1;
                         CurrentProcEfficiency = Entry->EfficiencyClass;
+                        CurrentProcScheduling = Entry->SchedulingClass;
                     }
                     if (!HasBest ||
                         Entry->EfficiencyClass > BestEfficiency ||
@@ -368,7 +370,8 @@ static BOOL CphConfigureWorkerQosAndPinBestCore(void)
 
         if (HasBest) {
             if (CurrentProcPermitted &&
-                CurrentProcEfficiency == BestEfficiency) {
+                CurrentProcEfficiency == BestEfficiency &&
+                CurrentProcScheduling == BestScheduling) {
                 TargetAffinity.Mask = (uintptr_t)1 << CurrentProc.Number;
                 TargetAffinity.Group = CurrentProc.Group;
             } else {

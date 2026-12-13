@@ -1,9 +1,11 @@
 """Verify deferred preset seed selection and 2026 SOTA benchmark CLI flags."""
 
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 EXE = sys.argv[1:]
 ENV = dict(os.environ, PERFECT_HASH_ONLINE_MAX_CONCURRENCY="1")
@@ -436,17 +438,42 @@ def main():
         env=mt_env,
     )
     if gb_probe.returncode == 0:
-        out_gb_pin = run(
-            "--gbench",
-            "--pin-pcore",
-            "--benchmark_filter=^(BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time|BM_Lookup_CRuntime_Scalar/MSR/1000/1000)$",
-            "--benchmark_min_time=0.001s",
-            env=mt_env,
-        )
-        if "BM_Lookup_CRuntime_Scalar/MSR/1000" not in out_gb_pin:
-            raise AssertionError(
-                f"Expected pinned gbench lookup result in output:\n{out_gb_pin}"
+        with tempfile.TemporaryDirectory() as td:
+            gb_json_path = os.path.join(td, "gbench_pin.json")
+            expected_gbench_names = (
+                "BM_Solve_ST/MSR/Uniform32/1000/1000/real_time",
+                "BM_Solve_PilotMphf_ST/Uniform32/1000/1000/real_time",
+                "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
+                "BM_Lookup_CRuntime_Scalar/MSR/1000/1000",
             )
+            filter_re = "^(" + "|".join(expected_gbench_names) + ")$"
+            run(
+                "--gbench",
+                "--pin-pcore",
+                f"--benchmark_filter={filter_re}",
+                "--benchmark_min_time=0.05s",
+                f"--benchmark_out={gb_json_path}",
+                "--benchmark_out_format=json",
+                env=mt_env,
+            )
+            with open(gb_json_path, encoding="utf-8") as fh:
+                gb_data = json.load(fh)
+            by_name = {b.get("name"): b for b in gb_data.get("benchmarks", [])}
+            for expected_name in expected_gbench_names:
+                row = by_name.get(expected_name)
+                if not row:
+                    raise AssertionError(
+                        f"Missing expected gbench row {expected_name!r} "
+                        f"in {list(by_name)}"
+                    )
+                if row.get("error_occurred") or int(row.get("iterations", 0)) < 1:
+                    raise AssertionError(
+                        f"Failed or empty gbench row {expected_name!r}: {row}"
+                    )
+                if float(row.get("cpu_time", 0.0)) <= 0.0:
+                    raise AssertionError(
+                        f"Expected non-zero cpu_time for {expected_name!r}: {row}"
+                    )
 
 
 if __name__ == "__main__":
