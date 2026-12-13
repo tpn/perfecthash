@@ -21,9 +21,6 @@ args = parser.parse_args()
 width_flags = ["--DoNotTryUseHash16Impl"] if args.width == 32 and not args.subset else []
 # The CPU can consume the short CUDA-only budget while the GPU initializes.
 attempts = 8192 if args.mixed else 128
-if args.skip_verify:
-    # An odd limit stops the CPU oracle after its GPU spare has queued resets.
-    attempts = 127
 workers = "2" if args.mixed else "1"
 with tempfile.TemporaryDirectory() as tmp:
     output = Path(tmp)
@@ -73,10 +70,11 @@ with tempfile.TemporaryDirectory() as tmp:
         if row["FindBestMemoryCoverageForKeysSubset"] != "N" or int(row["AttemptThatFoundBestGraph"]) < 1:
             raise AssertionError("Expected ordinary coverage and a recorded winning attempt after fallback")
         raise SystemExit(0)
-    # The shared attempt counter can include the final reset that observes
-    # the fixed limit. It is also advanced by the CPU oracle's reset.
+    # A mixed pool can count a CPU reset that observes the limit. GPU-only
+    # runs count each admitted attempt once, including its CPU oracle work.
     reported = int(row["Attempts"])
-    if int(row["FixedAttempts"]) != attempts or reported < attempts:
+    reached_limit = reported >= attempts if args.mixed else reported == attempts
+    if int(row["FixedAttempts"]) != attempts or not reached_limit:
         raise AssertionError(f"Expected to reach the {attempts}-attempt limit, got {reported}")
     winners = int(row["NewBestGraphCount"])
     if winners < 2:

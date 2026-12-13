@@ -84,23 +84,34 @@ ReleaseChm02Graphs(
 FORCEINLINE
 PHANDLE
 GetChm02CompletionEvent(
-    _In_ PPERFECT_HASH_CONTEXT Context
+    _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
+    ULONGLONG Total;
+
     if (FAILED(READ_CHM02_WORKER_ERROR(Context))) {
         return &Context->FailedEvent;
     }
-    if (Context->FinishedCount > 0) {
-        return &Context->SucceededEvent;
-    }
+
     if (!StopSolving(Context) &&
-        FirstSolvedGraphWins(Context) &&
-        Context->CuConcurrency == Context->MaximumConcurrency &&
-        Context->ResizeTableThreshold > 0 &&
-        Context->FailedAttempts == Context->ResizeTableThreshold) {
-        return &Context->TryLargerTableSizeEvent;
+        Context->CuConcurrency == Context->MaximumConcurrency) {
+        Total = Context->TotalNumberOfAttemptsWithSmallerTableSizes +
+                (ULONGLONG)Context->Attempts;
+        if (Context->FixedAttempts && Total >= Context->FixedAttempts) {
+            Context->State.FixedAttemptsReached = TRUE;
+            CONTEXT_END_TIMERS(Solve);
+        } else if (Context->MaxAttempts && Total >= Context->MaxAttempts) {
+            Context->State.MaxAttemptsReached = TRUE;
+            CONTEXT_END_TIMERS(Solve);
+        } else if (Context->FinishedCount == 0 &&
+                   Context->ResizeTableThreshold > 0 &&
+                   Context->FailedAttempts == Context->ResizeTableThreshold) {
+            return &Context->TryLargerTableSizeEvent;
+        }
     }
-    return &Context->FailedEvent;
+
+    return (Context->FinishedCount > 0 ? &Context->SucceededEvent :
+                                        &Context->FailedEvent);
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

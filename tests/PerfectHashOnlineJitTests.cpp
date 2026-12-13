@@ -1152,6 +1152,45 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
 #endif
     }
   }
+
+  ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, 0, 1, 1), S_OK);
+  auto check_shift = [&](uint32_t mode, uint32_t first, uint32_t second,
+                         uint32_t shift, uint32_t expected, uint32_t resizes) {
+    SCOPED_TRACE(mode);
+    const bool split = (mode & bipartite) != 0;
+    const auto hash = split ? PhOnlineJitHashMulshrolate4RX
+                            : PhOnlineJitHashMultiplyShiftRX;
+    const uint32_t keys[] = {1u, 2u};
+    // Nonzero 0x20 rotation bytes mask to zero.
+    const uint32_t seeds[] = {first, second, 0x00202000u | shift, 1u, 1u};
+    ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds, split ? 5 : 3), S_OK);
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys, 2, gpu | mode,
+                                         &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_TABLE_INFO info{};
+    ASSERT_EQ(PhOnlineJitGetTableInfo(created, &info), S_OK);
+    EXPECT_EQ(info.AssignedElementSizeInBytes, mode & wide ? 4u : 2u);
+    EXPECT_EQ(info.Seed3 & 0xffu, expected);
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(created, &metrics), S_OK);
+    EXPECT_EQ(metrics.NumberOfTableResizeEvents, resizes);
+    for (uint32_t i = 0; i < 2; ++i) {
+      uint32_t index = UINT32_MAX;
+      ASSERT_EQ(PhOnlineJitIndex32(created, keys[i], &index), S_OK);
+      EXPECT_EQ(index, i);
+    }
+  };
+  // An undershift would index outside both graph widths. With the proper
+  // shift these fixtures collide at the initial size and solve on doubling.
+  for (uint32_t width : {0u, wide}) {
+    check_shift(width, 0x40000801u, 0x48001801u, 1, 27, 1);
+    check_shift(width | bipartite, 0x08000801u, 0x08001801u, 33, 28, 1);
+  }
+  // A larger valid shift and the unused FastRange shift should survive.
+  check_shift(0, 0x40000801u, 0x60001801u, 29, 29, 0);
+  check_shift(fast, 0x40000801u, 0x48001801u, 1, 1, 0);
 }
 #endif
 

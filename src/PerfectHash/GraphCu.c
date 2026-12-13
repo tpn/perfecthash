@@ -1149,6 +1149,72 @@ End:
 
 }
 
+//
+// In a GPU-only pool, reserve only admitted attempts. An exhausted worker
+// retires independently. The last worker decides whether the pass reached
+// a solve-wide cap or needs a resize, after all admitted attempts finish.
+//
+
+static
+HRESULT
+ReserveGpuAttempt(
+    _Inout_ PGRAPH Graph
+    )
+{
+    LONGLONG Attempts;
+    LONGLONG Finished;
+    ULONGLONG Total;
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+
+    for (;;) {
+#ifdef PH_WINDOWS
+        Attempts = InterlockedCompareExchange64(&Context->Attempts, 0, 0);
+#else
+        Attempts = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
+#endif
+        Total = Context->TotalNumberOfAttemptsWithSmallerTableSizes +
+                (ULONGLONG)Attempts;
+
+        if (Context->FixedAttempts && Total >= Context->FixedAttempts) {
+            return PH_S_FIXED_ATTEMPTS_REACHED;
+        }
+        if (Context->MaxAttempts && Total >= Context->MaxAttempts) {
+            return PH_S_MAX_ATTEMPTS_REACHED;
+        }
+
+        if (Context->ResizeTableThreshold > 0 &&
+            Attempts >= Context->ResizeTableThreshold) {
+#ifdef PH_WINDOWS
+            Finished = InterlockedCompareExchange64(&Context->FinishedCount,
+                                                      0,
+                                                      0);
+#else
+            Finished = __atomic_load_n(&Context->FinishedCount,
+                                       __ATOMIC_RELAXED);
+#endif
+            if (FirstSolvedGraphWins(Context) || Finished == 0) {
+                return PH_S_TABLE_RESIZE_IMMINENT;
+            }
+        }
+
+#ifdef PH_WINDOWS
+        if (InterlockedCompareExchange64(&Context->Attempts,
+                                          Attempts + 1,
+                                          Attempts) == Attempts) {
+#else
+        if (__atomic_compare_exchange_n(&Context->Attempts,
+                                        &Attempts,
+                                        Attempts + 1,
+                                        FALSE,
+                                        __ATOMIC_RELAXED,
+                                        __ATOMIC_RELAXED)) {
+#endif
+            Graph->Attempt = (ULONGLONG)Attempts + 1;
+            return S_OK;
+        }
+    }
+}
+
 GRAPH_RESET GraphCuReset;
 
 _Use_decl_annotations_
@@ -1226,6 +1292,20 @@ Return Value:
 
     ++Graph->ThreadAttempt;
 
+    GpuOnly = (Context->CuConcurrency == Context->MaximumConcurrency);
+    if (GpuOnly) {
+        Result = ReserveGpuAttempt(Graph);
+        if (Result != S_OK) {
+            return Result;
+        }
+        AttemptIndex = Graph->Attempt - 1;
+        goto ResetBuffers;
+    }
+
+    //
+    // Mixed pools share attempt and stop semantics with CPU solvers.
+    //
+
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
     AttemptIndex = (ULONGLONG)(Graph->Attempt - 1);
     GlobalAttempt = (
@@ -1262,20 +1342,6 @@ Return Value:
         return Result;
     }
 
-    //
-    // Retire this worker without stopping the workers that still own valid
-    // attempts. The last worker decides whether to resize once every
-    // permitted attempt has completed. A winner may still be assigning.
-    //
-
-    GpuOnly = (Context->CuConcurrency == Context->MaximumConcurrency);
-    if (GpuOnly && FirstSolvedGraphWins(Context) &&
-        Context->ResizeTableThreshold > 0 &&
-        AttemptIndex >= Context->ResizeTableThreshold) {
-        InterlockedDecrement64(&Context->Attempts);
-        return PH_S_TABLE_RESIZE_IMMINENT;
-    }
-
     if ((Context->FinishedCount == 0) &&
         (Context->ResizeTableThreshold > 0) &&
         (AttemptIndex >= Context->ResizeTableThreshold)) {
@@ -1290,6 +1356,8 @@ Return Value:
         SetStopSolving(Context);
         return PH_S_TABLE_RESIZE_IMMINENT;
     }
+
+ResetBuffers:
 
     //
     // Only clear device Vertices3 when a previous attempt actually populated

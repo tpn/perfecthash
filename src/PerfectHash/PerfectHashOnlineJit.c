@@ -2483,7 +2483,7 @@ PhCreateOnlineJitTable(
         }
 #ifndef PH_USE_CUDA
         return PH_E_NOT_IMPLEMENTED;
-#endif
+#else
 
         //
         // Chm02 starts CPU solvers for any spare concurrency. Limit the
@@ -2493,6 +2493,7 @@ PhCreateOnlineJitTable(
         MaximumConcurrency = Context->CuConcurrency;
         AlgorithmId = PerfectHashChm02AlgorithmId;
         TableCreateFlags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
+#endif
     }
 
     PhPopulateOnlineJitCreateParameters(Context,

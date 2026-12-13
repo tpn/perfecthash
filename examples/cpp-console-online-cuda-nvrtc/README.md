@@ -28,15 +28,18 @@ Choose among three key sources.
 
 ## Build
 
-The CUDA Toolkit is required in all modes. CMake enables
-`PH_ONLINE_CUDA_ENABLE_AOT` by default when it finds a working nvcc
-and the selected PerfectHash SDK includes the lookup header and descriptor
-API. With an older SDK, automatic selection builds the NVRTC driver and
+The CUDA Toolkit is required in all modes. The default
+`-DPH_ONLINE_CUDA_ENABLE_AOT=AUTO` checks for a working nvcc and a
+PerfectHash SDK with the lookup header and descriptor API on each configure.
+With an older SDK, automatic selection builds the NVRTC driver and
 explicit `-DPH_ONLINE_CUDA_ENABLE_AOT=ON` reports a configuration error.
-With FetchContent enabling AOT also enables `PERFECTHASH_USE_CUDA` by default.
 Set `-DPH_ONLINE_CUDA_ENABLE_AOT=OFF` to build the NVRTC-only host driver.
-Set `-DPERFECTHASH_USE_CUDA=OFF` to build only CPU solvers. With both
-options off, the entire example builds without a CUDA compiler.
+
+The Chm02 solver is a separate opt-in. For a fetched build, add
+`-DPERFECTHASH_USE_CUDA=ON` to the configure command below to use
+`--cuda-solve`. Its CUDA kernels require compute capability 7.0 or later.
+Leave it off for CPU solving with AOT or NVRTC lookup. With both options
+off, the entire example builds without a CUDA compiler.
 
 Use native GPU code for the device under test to avoid the driver's PTX
 fallback. With CMake 3.24+ the example selects `native` when it detects
@@ -74,8 +77,18 @@ cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 
 ## Run
 
+This NVRTC command works with both the fallback and AOT-enabled builds.
+
 ```bash
 bench=./build/examples/cpp-console-online-cuda-nvrtc/cpp-console-online-cuda-nvrtc
+"$bench" --compile-mode ptx --synthetic-keys 4096 --csv-header
+```
+
+The next commands require an SDK with the descriptor API and a driver
+built with AOT enabled. The first also requires a CUDA-enabled PerfectHash
+library and a loadable `PerfectHashCuda` solver.
+
+```bash
 "$bench" --cuda-solve --compile-mode aot --synthetic-keys 4096 --csv-header
 "$bench" --compact-pilot --compile-mode aot --keys-file build.keys \
          --probe-keys-file mixed.keys --lookup-mode smem --csv-header

@@ -47,7 +47,7 @@ list(GET CUDAToolkit_INCLUDE_DIRS 0 PH_ONLINE_CUDA_NVRTC_CUDA_INCLUDE_DIR)
 
 if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
     include(FetchContent)
-    # Inspect the selected revision before configuring its CUDA solver.
+    # Inspect the selected revision for AOT support before configuring it.
     FetchContent_Declare(
         PerfectHash
         GIT_REPOSITORY ${PERFECTHASH_GIT_REPOSITORY}
@@ -55,21 +55,44 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
         SOURCE_SUBDIR include
     )
     FetchContent_MakeAvailable(PerfectHash)
-    set(_ph_headers "${perfecthash_SOURCE_DIR}/include/PerfectHash")
+    set(_ph_online_targets PerfectHash::PerfectHash PerfectHash::PerfectHashOnlineCore
+                           PerfectHash::PerfectHashOnline)
+    if(perfecthash_SOURCE_DIR)
+        set(_ph_includes "${perfecthash_SOURCE_DIR}/include")
+    else()
+        # FetchContent can resolve an installed package without fetching sources.
+        foreach(_target IN LISTS _ph_online_targets)
+            if(TARGET ${_target})
+                get_target_property(_ph_includes ${_target} INTERFACE_INCLUDE_DIRECTORIES)
+                break()
+            endif()
+        endforeach()
+    endif()
 else()
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
     set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
     find_package(PerfectHashOnlineJit REQUIRED)
-    set(_ph_headers "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}/PerfectHash")
-    if(NOT EXISTS "${_ph_headers}/PerfectHashOnlineJit.h")
-        set(_ph_headers "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}")
-    endif()
+    set(_ph_includes "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}")
 endif()
 
-# Toolkit-only installations can still build the NVRTC paths with a host
-# compiler. Explicitly disabling AOT also skips the CUDA compiler probe.
-set(_ph_aot_default OFF)
-if(NOT DEFINED PH_ONLINE_CUDA_ENABLE_AOT OR PH_ONLINE_CUDA_ENABLE_AOT)
+# Cache the user's preference and resolve AUTO afresh when the SDK changes.
+set(PH_ONLINE_CUDA_ENABLE_AOT AUTO CACHE STRING "Precompile CUDA lookup kernels with nvcc.")
+set_property(CACHE PH_ONLINE_CUDA_ENABLE_AOT PROPERTY STRINGS AUTO ON OFF)
+string(TOUPPER "${PH_ONLINE_CUDA_ENABLE_AOT}" _ph_aot_mode)
+if(NOT _ph_aot_mode MATCHES "^(AUTO|ON|OFF)$")
+    message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT must be AUTO, ON or OFF.")
+endif()
+set(_ph_aot OFF)
+if(NOT _ph_aot_mode STREQUAL "OFF")
+    foreach(_dir IN LISTS _ph_includes)
+        if(EXISTS "${_dir}/PerfectHash/PerfectHashOnlineJit.h")
+            set(_ph_headers "${_dir}/PerfectHash")
+            break()
+        elseif(EXISTS "${_dir}/PerfectHashOnlineJit.h")
+            set(_ph_headers "${_dir}")
+            break()
+        endif()
+    endforeach()
     if(EXISTS "${_ph_headers}/PerfectHashOnlineJitCudaRuntime.cuh")
         file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_descriptor
             REGEX "PhOnlineJitGetCudaTableDescriptor")
@@ -78,17 +101,18 @@ if(NOT DEFINED PH_ONLINE_CUDA_ENABLE_AOT OR PH_ONLINE_CUDA_ENABLE_AOT)
         include(CheckLanguage)
         check_language(CUDA)
         if(CMAKE_CUDA_COMPILER AND CMAKE_CUDA_COMPILER MATCHES "nvcc(\\.exe)?$")
-            set(_ph_aot_default ON)
+            set(_ph_aot ON)
+        elseif(_ph_aot_mode STREQUAL "ON")
+            message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT=ON requires a working nvcc.")
         endif()
-    elseif(PH_ONLINE_CUDA_ENABLE_AOT)
+    elseif(_ph_aot_mode STREQUAL "ON")
         message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT=ON requires a PerfectHash SDK with "
             "PerfectHashOnlineJitCudaRuntime.cuh and PhOnlineJitGetCudaTableDescriptor.")
     else()
         message(STATUS "Selected PerfectHash SDK lacks AOT support. Building NVRTC only.")
     endif()
 endif()
-option(PH_ONLINE_CUDA_ENABLE_AOT "Precompile CUDA lookup kernels with nvcc." ${_ph_aot_default})
-if(PH_ONLINE_CUDA_ENABLE_AOT)
+if(_ph_aot)
     if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
        AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND "$ENV{CUDAARCHS}" STREQUAL ""
        AND NOT CMAKE_CROSSCOMPILING)
@@ -105,27 +129,24 @@ set(PH_ONLINE_CUDA_NVRTC_TARGET "")
 set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET "")
 set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET "")
 
-if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
-    if(PH_ONLINE_CUDA_ENABLE_AOT AND NOT DEFINED PERFECTHASH_USE_CUDA AND NOT DEFINED USE_CUDA)
-        set(PERFECTHASH_USE_CUDA ON CACHE BOOL "Build the Chm02 solver.")
-    endif()
+if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND perfecthash_SOURCE_DIR)
     set(PERFECTHASH_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
     set(PERFECTHASH_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
     set(PERFECTHASH_BUILD_PROFILE "${PERFECTHASH_BUILD_PROFILE}" CACHE STRING "" FORCE)
 
     add_subdirectory("${perfecthash_SOURCE_DIR}" "${perfecthash_BINARY_DIR}")
+endif()
 
-    if(TARGET PerfectHash::PerfectHash)
-        set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::PerfectHash)
-        set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET PerfectHash::PerfectHash)
-    elseif(TARGET PerfectHash::PerfectHashOnlineCore)
-        set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::PerfectHashOnlineCore)
-        set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET PerfectHash::PerfectHashOnlineCore)
-    elseif(TARGET PerfectHash::PerfectHashOnline)
-        set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::PerfectHashOnline)
-        set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET PerfectHash::PerfectHashOnline)
-    else()
+if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+    foreach(_target IN LISTS _ph_online_targets)
+        if(TARGET ${_target})
+            set(PH_ONLINE_CUDA_NVRTC_TARGET ${_target})
+            set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET ${_target})
+            break()
+        endif()
+    endforeach()
+    if(NOT PH_ONLINE_CUDA_NVRTC_TARGET)
         message(
             FATAL_ERROR
             "FetchContent build did not expose PerfectHash online targets. "
@@ -171,7 +192,7 @@ add_executable(cpp-console-online-cuda-nvrtc
     src/main.cpp
 )
 
-if(PH_ONLINE_CUDA_ENABLE_AOT)
+if(_ph_aot)
     target_sources(cpp-console-online-cuda-nvrtc PRIVATE src/aot.cu)
     target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE PH_ONLINE_CUDA_ENABLE_AOT)
     set_target_properties(cpp-console-online-cuda-nvrtc PROPERTIES

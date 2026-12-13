@@ -541,12 +541,12 @@ FreeCuDeviceContextBuffers(
 {
     ULONG Index;
     CU_RESULT CuResult;
-    const CU_DEVICE_POINTER Buffers[] = {
-        DeviceContext->DeviceGraphInfoAddress,
-        DeviceContext->KeysBaseAddress,
-        DeviceContext->DeviceAttributes,
-        (CU_DEVICE_POINTER)DeviceContext->DeviceGraphs
-    };
+    CU_DEVICE_POINTER Buffers[4];
+
+    Buffers[0] = DeviceContext->DeviceGraphInfoAddress;
+    Buffers[1] = DeviceContext->KeysBaseAddress;
+    Buffers[2] = DeviceContext->DeviceAttributes;
+    Buffers[3] = (CU_DEVICE_POINTER)DeviceContext->DeviceGraphs;
 
     //
     // Each private context owns these four allocations. Solver graphs

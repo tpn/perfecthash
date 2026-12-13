@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Exercise Chm02 worker failures and contended one-attempt budgets. This
-    executable owns a private static copy of the CUDA graph vtable.
+    Exercise Chm02 worker failures, contended budgets and a retained winner.
+    This executable owns a private static copy of the CUDA graph vtable.
 
 --*/
 
@@ -31,6 +31,7 @@ static volatile LONG AssignmentCalls;
 static PGRAPH_RESET OriginalReset;
 static volatile LONG RetiredPass;
 static volatile LONG CancelledPeers;
+static volatile LONG SpareResets;
 
 static
 HRESULT
@@ -148,7 +149,9 @@ ContendedReset(
 
     Pass = (LONG)Graph->Context->NumberOfTableResizeEvents + 1;
     Result = OriginalReset(Graph);
-    Retired = (Result == PH_S_TABLE_RESIZE_IMMINENT);
+    Retired = (Result == PH_S_TABLE_RESIZE_IMMINENT ||
+               Result == PH_S_FIXED_ATTEMPTS_REACHED ||
+               Result == PH_S_MAX_ATTEMPTS_REACHED);
     if (Retired) {
         InterlockedCompareExchange(&RetiredPass, Pass, Pass - 1);
         if (Graph->Vtbl->Assign != FailAssignment) {
@@ -268,6 +271,187 @@ CheckBudget(
     return 0;
 }
 
+//
+// The simple online wrapper exposes the resize threshold. Use the underlying
+// online API to exercise solve-wide caps with CPU reference graphs enabled.
+//
+
+static
+HRESULT
+CreateCappedTable(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ PERFECT_HASH_TABLE_CREATE_PARAMETER_ID LimitId,
+    _In_ BOOLEAN RetainBest,
+    _Out_ PH_ONLINE_JIT_TABLE_METRICS *Metrics
+    )
+{
+    ULONG Keys[] = { 0, 1 };
+    ULONG Seeds[] = { 0x80000001u, 0xc0000001u, 0 };
+    ULONG Workers = (RetainBest ? 1 : 2);
+    ULONG Index;
+    ULONG Actual;
+    HRESULT Result;
+    PPERFECT_HASH_TABLE Table = NULL;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+
+    Flags.UseFastRange = TRUE;
+    Flags.UseBipartiteGraph = TRUE;
+    Flags.Quiet = TRUE;
+    Flags.HashAllKeysFirst = TRUE;
+
+    Create.SizeOfStruct = sizeof(Create);
+    Create.Params = Params;
+    Create.NumberOfElements = 4;
+    Params[0].Id = TableCreateParameterCuConcurrencyId;
+    Params[0].AsULong = Workers;
+    Params[1].Id = TableCreateParameterRngId;
+    Params[1].AsRngId = PerfectHashRngPhilox43210Id;
+    Params[2].Id = TableCreateParameterSeedsId;
+    Params[2].AsValueArray.Values = Seeds;
+    Params[2].AsValueArray.NumberOfValues = ARRAYSIZE(Seeds);
+    Params[2].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+    Params[3].Id = LimitId;
+    Params[3].AsULong = (RetainBest ? 2 : 1);
+
+    if (RetainBest) {
+        Flags.FindBestGraph = TRUE;
+        Flags.SkipGraphVerification = TRUE;
+        Params[4].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
+        Params[4].AsULong = ARRAYSIZE(Keys);
+        Params[5].Id = TableCreateParameterBestCoverageTypeId;
+        Params[5].AsBestCoverageType =
+            BestCoverageTypeHighestNumberOfEmptyCacheLinesId;
+        Create.NumberOfElements = ARRAYSIZE(Params);
+    }
+
+    Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+        Online->Online,
+        PerfectHashChm02AlgorithmId,
+        PerfectHashHashMultiplyShiftRXFunctionId,
+        PerfectHashAndMaskFunctionId,
+        sizeof(ULONG),
+        ARRAYSIZE(Keys),
+        Keys,
+        NULL,
+        &Flags,
+        &Create,
+        Workers,
+        &Table
+    );
+    if (Result == S_OK && Table) {
+        Result = PhOnlineGetRawTableMetrics(Table, Metrics);
+        for (Index = 0; Result == S_OK && Index < ARRAYSIZE(Keys); Index++) {
+            Result = Table->Vtbl->Index(Table, Keys[Index], &Actual);
+            if (Result == S_OK && Actual != Index) {
+                Result = PH_E_TABLE_VERIFICATION_FAILED;
+            }
+        }
+    } else if (Result == S_OK) {
+        Result = E_UNEXPECTED;
+    }
+    RELEASE(Table);
+    return Result;
+}
+
+static
+int
+CheckAttemptCap(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ PERFECT_HASH_TABLE_CREATE_PARAMETER_ID LimitId
+    )
+{
+    HRESULT Result;
+    PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
+
+    RetiredPass = 0;
+    OriginalReset = GraphCuInterface.Reset;
+    GraphCuInterface.Reset = ContendedReset;
+    Result = CreateCappedTable(Online, LimitId, FALSE, &Metrics);
+    GraphCuInterface.Reset = OriginalReset;
+    if (Result != S_OK || RetiredPass != 1 ||
+        Metrics.NumberOfAttempts != 1 || Metrics.NumberOfFailedAttempts != 0 ||
+        Metrics.NumberOfTableResizeEvents != 0) {
+        fprintf(stderr,
+                "Attempt cap %u: result=0x%08x retired=%ld attempts=%llu\n",
+                (unsigned)LimitId,
+                (unsigned)Result,
+                (long)RetiredPass,
+                (unsigned long long)Metrics.NumberOfAttempts);
+        return 1;
+    }
+    return 0;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+StopAfterSpareReset(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PGRAPH Winner;
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+
+    if (Graph != Graph->CuSolveContext->HostSpareGraph) {
+        return OriginalReset(Graph);
+    }
+
+    //
+    // This worker retained its first graph. Stop once the spare has queued
+    // its reset on the same stream, before hashing or verification can
+    // synchronize that stream for the caller.
+    //
+
+    EnterCriticalSection(&Context->BestGraphCriticalSection);
+    Winner = Context->BestGraph;
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
+    if (!Winner || Winner != Graph->CuSolveContext->HostGraph ||
+        !SkipGraphVerification(Winner)) {
+        return E_UNEXPECTED;
+    }
+
+    Result = OriginalReset(Graph);
+    if (Result != PH_S_CONTINUE_GRAPH_SOLVING) {
+        return Result;
+    }
+    InterlockedIncrement(&SpareResets);
+    return PH_S_GRAPH_SOLVING_STOPPED;
+}
+
+static
+int
+CheckRetainedWinner(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    )
+{
+    HRESULT Result;
+    PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
+
+    SpareResets = 0;
+    OriginalReset = GraphCuInterface.Reset;
+    GraphCuInterface.Reset = StopAfterSpareReset;
+    Result = CreateCappedTable(Online,
+                               TableCreateParameterFixedAttemptsId,
+                               TRUE,
+                               &Metrics);
+    GraphCuInterface.Reset = OriginalReset;
+    if (Result != S_OK || SpareResets != 1 ||
+        Metrics.NumberOfAttempts != 2 || Metrics.NumberOfSolutionsFound != 1) {
+        fprintf(stderr,
+                "Retained winner: result=0x%08x spare resets=%ld "
+                "attempts=%llu solutions=%llu\n",
+                (unsigned)Result,
+                (long)SpareResets,
+                (unsigned long long)Metrics.NumberOfAttempts,
+                (unsigned long long)Metrics.NumberOfSolutionsFound);
+        return 1;
+    }
+    return 0;
+}
+
 int
 main(
     _In_ int Argc,
@@ -314,8 +498,19 @@ main(
         if (ExitCode == 0) {
             ExitCode = CheckBudget(Online, 0x08000001u, 0x08000003u, 1, FALSE);
         }
+        if (ExitCode == 0) {
+            ExitCode = CheckAttemptCap(Online,
+                                       TableCreateParameterFixedAttemptsId);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckAttemptCap(Online,
+                                       TableCreateParameterMaxAttemptsId);
+        }
     } else {
         ExitCode = CheckAssignmentFailures(Online);
+        if (ExitCode == 0) {
+            ExitCode = CheckRetainedWinner(Online);
+        }
     }
 
     PhOnlineJitClose(Online);

@@ -171,15 +171,13 @@ template<typename GraphType>
 GLOBAL
 VOID
 GraphCuHashKeysKernel(
-    GraphType* Graph,
-    const GRAPH_SEEDS GraphSeeds
+    _Inout_ GraphType *Graph,
+    _In_ const GRAPH_SEEDS GraphSeeds
     )
 {
     using KeyType = typename GraphType::KeyType;
     using VertexPairType = typename GraphType::VertexPairType;
 
-    bool VertexCollision;
-    bool WarpCollision;
     uint32_t Index;
     KeyType Key;
     KeyType *Keys;
@@ -196,47 +194,30 @@ GraphCuHashKeysKernel(
     Index = GlobalThreadIndex();
 
     while (Index < NumberOfKeys) {
+        auto Group = cg::coalesced_threads();
+        const auto Rank = Group.thread_rank();
+        uint32_t Inner;
 
         Key = Keys[Index];
         Hash = GraphCuHashKey<GraphType>(Graph, HashFunction, Key, GraphSeeds);
 
         //
-        // For each active thread in the group, check if any thread has
-        // the same vertex value as any other thread.  We consider this
-        // to be a "warp" vertex collision.
+        // Every lane in the group must participate in both shuffles,
+        // including the source lane. Check that lane for a self-loop and
+        // all other lanes for a duplicate edge in either direction.
         //
 
-        VertexCollision = false;
-        WarpCollision = false;
-        auto Group = cg::coalesced_threads();
-        auto Rank = Group.thread_rank();
-
-        for (auto Inner = 0; Inner < Group.size(); Inner++) {
+        for (Inner = 0; Inner < Group.size(); Inner++) {
+            const auto Vertex1 = Group.shfl(Hash.Vertex1, Inner);
+            const auto Vertex2 = Group.shfl(Hash.Vertex2, Inner);
 
             if (Rank == Inner) {
-
-                //
-                // Check for an edge-level vertex collision.
-                //
-
-                VertexCollision = (Hash.Vertex1 == Hash.Vertex2);
-                if (VertexCollision) {
+                if (Hash.Vertex1 == Hash.Vertex2) {
                     AtomicAggIncCGV(&Graph->CuVertexCollisionFailures);
                 }
-
-            } else {
-
-                auto Vertex1 = Group.shfl(Hash.Vertex1, Inner);
-                auto Vertex2 = Group.shfl(Hash.Vertex2, Inner);
-
-                WarpCollision = (
-                    (Vertex1 == Hash.Vertex1 && Vertex2 == Hash.Vertex2) ||
-                    (Vertex1 == Hash.Vertex2 && Vertex2 == Hash.Vertex1)
-                );
-
-                if (WarpCollision) {
-                    AtomicAggIncCGV(&Graph->CuWarpVertexCollisionFailures);
-                }
+            } else if ((Vertex1 == Hash.Vertex1 && Vertex2 == Hash.Vertex2) ||
+                       (Vertex1 == Hash.Vertex2 && Vertex2 == Hash.Vertex1)) {
+                AtomicAggIncCGV(&Graph->CuWarpVertexCollisionFailures);
             }
         }
 

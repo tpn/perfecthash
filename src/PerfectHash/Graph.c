@@ -5974,8 +5974,8 @@ Return Value:
     // curated good hash functions to be odd (bijective modulo 2^32, preventing
     // top-bit key collisions at 10^6-10^7 keys) and avoid over-shifted bit-loss
     // seeds.  Running this prior to GraphApplyWeightedSeedMasks /
-    // GraphApplyUserSeeds / GraphApplySeedMasks guarantees explicit user masks
-    // and seeds always take final precedence.
+    // GraphApplyUserSeeds / GraphApplySeedMasks lets callers override these
+    // defaults for the multiplicative seeds and rotations.
     //
 
     if ((Table->State.UsingBipartite != FALSE ||
@@ -6061,6 +6061,20 @@ Return Value:
                 PH_ERROR(GraphApplySeedMasks, Result);
                 goto End;
             }
+        }
+    }
+
+    //
+    // RX hashes omit the final AND. After all seed overrides, enforce
+    // the minimum shift for this graph size (or bipartite half) on every
+    // attempt, including after a resize. Larger shifts are already safe.
+    // FastRange scales the full hash and has a zero HashShift.
+    //
+
+    if (Table->HashShift && !IsAndHashMaskRequired(Table->HashFunctionId)) {
+        Graph->Seed3Bytes.Byte1 &= 31u;
+        if (Graph->Seed3Bytes.Byte1 < Table->HashShift) {
+            Graph->Seed3Bytes.Byte1 = (BYTE)Table->HashShift;
         }
     }
 

@@ -380,6 +380,56 @@ def run_chm02(
     return row, res.stderr
 
 
+def check_warp_collisions(exe: str, root: Path) -> None:
+    # With both multipliers set to one, FastRange maps evenly spaced keys
+    # to disjoint edges. Move the last active key in the first warp next to
+    # its predecessor to duplicate just that edge while keeping keys unique.
+    for count in (31, 32, 33):
+        for collision in (False, True):
+            keys = [(i << 32) // count for i in range(count)]
+            if collision:
+                lane = min(count, 32) - 1
+                keys[lane] = keys[lane - 1] + 1
+            name = "WarpCollision" if collision else "WarpDistinct"
+            path = root / f"{name}-{count}.keys"
+            write_keys(path, keys)
+            expected = (
+                "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"
+                if collision
+                else "S_OK"
+            )
+            for width in (16, 32):
+                flags = [
+                    "--UseFastRange",
+                    "--Seeds=1,1,0",
+                    "--FixedAttempts=1",
+                    "--NoFileIo",
+                ]
+                if width == 32:
+                    flags.append("--DoNotTryUseHash16Impl")
+                row, _ = run_chm02(
+                    exe,
+                    path,
+                    root / f"{name}-{count}-{width}",
+                    "MultiplyShiftRX",
+                    flags,
+                    expected_result=expected,
+                )
+                if (
+                    row["UsedAssigned16"] != ("Y" if width == 16 else "N")
+                    or int(row["WarpVertexCollisionFailures"]) != int(collision)
+                    or int(row["VertexCollisionFailures"]) != 0
+                    or int(row["Attempts"]) != 1
+                ):
+                    raise AssertionError(
+                        f"{name} failed with {count} keys and Assigned{width}: "
+                        f"warp={row['WarpVertexCollisionFailures']}, "
+                        f"vertex={row['VertexCollisionFailures']}, "
+                        f"attempts={row['Attempts']}, "
+                        f"UsedAssigned16={row['UsedAssigned16']}"
+                    )
+
+
 def main() -> int:
     if len(sys.argv) < 3:
         raise SystemExit(
@@ -392,6 +442,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
+        check_warp_collisions(exe, root)
 
         # 1. Bipartite Assigned16 + literal key 0 (file-backed + Table->Load/Index)
         keys_12k_z = make_sorted_keys(12000, include_zero=True)
