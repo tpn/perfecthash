@@ -21,7 +21,7 @@ WIN_PIN_PLACEHOLDER = "__PH_WIN_PIN_CPU_FLAG__"
 
 
 def query_windows_own_group_cpus() -> (
-    tuple[int, list[tuple[int, int, int, int, int]]] | None
+    tuple[int, list[tuple[int, int, int, int, int, int]]] | None
 ):
     """Query process-inherited permitted CPUs in this fresh child's initial group."""
     if sys.platform != "win32":
@@ -119,7 +119,7 @@ def query_windows_own_group_cpus() -> (
         return None
     raw = buf.raw[: ret_bytes.value]
 
-    permitted: list[tuple[int, int, int, int, int]] = []
+    permitted: list[tuple[int, int, int, int, int, int]] = []
     off = 0
     flat_idx = 0
     while off + 32 <= len(raw):
@@ -143,15 +143,19 @@ def query_windows_own_group_cpus() -> (
                     or (proc_mask.value & (1 << lp_idx)) != 0
                 )
             ):
-                permitted.append((cur_flat, group, lp_idx, eff, sched))
+                permitted.append((cur_flat, group, lp_idx, eff, sched, int(eid)))
         off += size
     return own_group, permitted
 
 
 def spawn_windows_child_with_verified_group_affinity(
-    cmd: list[str], target_group: int, target_mask: int
+    cmd: list[str],
+    target_group: int,
+    target_mask: int,
+    target_cpu_set_ids: list[int],
+    wait_timeout_ms: int,
 ) -> tuple[int, str | None]:
-    """Launch cmd suspended, bind & verify its initial thread group+mask, and wait."""
+    """Launch cmd suspended, bind & verify CPU sets + group affinity, and wait."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
     class GroupAffinity(ctypes.Structure):
@@ -249,6 +253,12 @@ def spawn_windows_child_with_verified_group_affinity(
     k32.CloseHandle.argtypes = [ctypes.c_void_p]
     k32.CloseHandle.restype = ctypes.c_int
 
+    def terminate_and_close(pi_obj: ProcessInformation, code: int) -> None:
+        k32.TerminateProcess(pi_obj.hProcess, code)
+        k32.WaitForSingleObject(pi_obj.hProcess, 5000)
+        k32.CloseHandle(pi_obj.hThread)
+        k32.CloseHandle(pi_obj.hProcess)
+
     si = StartupInfoW()
     si.cb = ctypes.sizeof(StartupInfoW)
     si.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
@@ -271,6 +281,40 @@ def spawn_windows_child_with_verified_group_affinity(
     ):
         return 97, f"CreateProcessW failed (err={ctypes.get_last_error()})"
 
+    set_def_sets = getattr(k32, "SetProcessDefaultCpuSets", None)
+    get_def_sets = getattr(k32, "GetProcessDefaultCpuSets", None)
+    if set_def_sets is not None and get_def_sets is not None and target_cpu_set_ids:
+        set_def_sets.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_uint32,
+        ]
+        set_def_sets.restype = ctypes.c_int
+        get_def_sets.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        get_def_sets.restype = ctypes.c_int
+        n_sets = len(target_cpu_set_ids)
+        in_sets = (ctypes.c_uint32 * n_sets)(*target_cpu_set_ids)
+        out_sets = (ctypes.c_uint32 * (n_sets + 4))()
+        req_sets = ctypes.c_uint32(0)
+        ok_s = bool(set_def_sets(pi.hProcess, in_sets, n_sets))
+        s_err = ctypes.get_last_error()
+        ok_g = bool(
+            get_def_sets(pi.hProcess, out_sets, n_sets + 4, ctypes.byref(req_sets))
+        )
+        got_ids = {int(out_sets[i]) for i in range(req_sets.value)} if ok_g else set()
+        if not ok_s or not ok_g or got_ids != set(target_cpu_set_ids):
+            terminate_and_close(pi, 93)
+            return 93, (
+                f"SetProcessDefaultCpuSets bind/verify failed: set={ok_s} "
+                f"(err={s_err}), get={ok_g}, wanted={sorted(target_cpu_set_ids)}, "
+                f"got={sorted(got_ids)}"
+            )
+
     req_ga = GroupAffinity(target_mask, target_group, (0, 0, 0))
     obs_ga = GroupAffinity()
     ok_set = bool(k32.SetThreadGroupAffinity(pi.hThread, ctypes.byref(req_ga), None))
@@ -282,9 +326,7 @@ def spawn_windows_child_with_verified_group_affinity(
         or int(obs_ga.Group) != target_group
         or int(obs_ga.Mask) != target_mask
     ):
-        k32.TerminateProcess(pi.hProcess, 99)
-        k32.CloseHandle(pi.hThread)
-        k32.CloseHandle(pi.hProcess)
+        terminate_and_close(pi, 99)
         return 99, (
             f"Child group-affinity bind/verify failed: set={ok_set} (err={set_err}), "
             f"get={ok_get}, wanted=({target_group}, 0x{target_mask:x}), "
@@ -293,18 +335,17 @@ def spawn_windows_child_with_verified_group_affinity(
 
     if k32.ResumeThread(pi.hThread) == 0xFFFFFFFF:
         r_err = ctypes.get_last_error()
-        k32.TerminateProcess(pi.hProcess, 96)
-        k32.CloseHandle(pi.hThread)
-        k32.CloseHandle(pi.hProcess)
+        terminate_and_close(pi, 96)
         return 96, f"ResumeThread failed (err={r_err})"
 
-    wait_rc = k32.WaitForSingleObject(pi.hProcess, 120000)
+    wait_rc = k32.WaitForSingleObject(pi.hProcess, wait_timeout_ms)
     exit_code = ctypes.c_uint32(1)
     if wait_rc != 0:
-        k32.TerminateProcess(pi.hProcess, 95)
-        k32.CloseHandle(pi.hThread)
-        k32.CloseHandle(pi.hProcess)
-        return 95, f"WaitForSingleObject timed out/failed ({wait_rc})"
+        terminate_and_close(pi, 95)
+        return 95, (
+            f"WaitForSingleObject timed out/failed ({wait_rc}, "
+            f"budget={wait_timeout_ms}ms)"
+        )
 
     k32.GetExitCodeProcess(pi.hProcess, ctypes.byref(exit_code))
     k32.CloseHandle(pi.hThread)
@@ -316,7 +357,8 @@ def run_windows_child_helper(argv: list[str]) -> int:
     """Establish and verify an explicit group+mask policy on the benchmark child."""
     mode = argv[0]
     meta_path = argv[1]
-    cmd = list(argv[2:])
+    wait_timeout_ms = max(5000, int(argv[2]))
+    cmd = list(argv[3:])
 
     info = query_windows_own_group_cpus()
     if info is None or not info[1]:
@@ -325,7 +367,7 @@ def run_windows_child_helper(argv: list[str]) -> int:
         return 0
 
     own_group, group_cpus = info
-    selected: list[tuple[int, int, int, int, int]] = []
+    selected: list[tuple[int, int, int, int, int, int]] = []
     if mode in ("full_pcore", "full_mt"):
         selected = list(group_cpus)
     elif mode == "exclude_fastest_pcore":
@@ -342,7 +384,7 @@ def run_windows_child_helper(argv: list[str]) -> int:
             return 0
         best_full = max(group_cpus, key=lambda e: (e[3], e[4], e[0]))
         excl_pool = [e for e in group_cpus if e[0] != best_full[0]]
-        pair: list[tuple[int, int, int, int, int]] = []
+        pair: list[tuple[int, int, int, int, int, int]] = []
         for pool in (excl_pool, group_cpus):
             for p_e in pool:
                 for lo_e in pool:
@@ -381,6 +423,7 @@ def run_windows_child_helper(argv: list[str]) -> int:
         return 94
 
     mask_bits = sum(1 << e[2] for e in selected)
+    cpu_set_ids = [e[5] for e in selected]
     expected_best = max(selected, key=lambda e: (e[3], e[4], e[0]))[0]
     pin_cpu = selected[-1][0]
     resolved_cmd = [
@@ -396,7 +439,7 @@ def run_windows_child_helper(argv: list[str]) -> int:
         "pin_cpu": pin_cpu,
     }
     rc, err_msg = spawn_windows_child_with_verified_group_affinity(
-        resolved_cmd, own_group, mask_bits
+        resolved_cmd, own_group, mask_bits, cpu_set_ids, wait_timeout_ms
     )
     if err_msg is not None:
         meta_record["error"] = err_msg
@@ -1003,6 +1046,7 @@ def main():
         env: dict[str, str] | None = None,
         timeout: int = 60,
     ) -> tuple[dict[str, int | bool | str], subprocess.CompletedProcess[str]]:
+        inner_wait_ms = max(5, timeout - 15) * 1000
         with tempfile.TemporaryDirectory() as meta_dir:
             meta_path = os.path.join(meta_dir, "win_policy_meta.json")
             proc = subprocess.run(
@@ -1012,6 +1056,7 @@ def main():
                     "--win-child-helper",
                     mode,
                     meta_path,
+                    str(inner_wait_ms),
                     *EXE,
                     *bench_args,
                 ],
@@ -1543,6 +1588,13 @@ def main():
                             "CreateProcessW failed for QoS probe "
                             f"(err={ctypes.get_last_error()})"
                         )
+
+                    def abort_qos_child(pi_obj: QosProcessInfo) -> None:
+                        k32_qos.TerminateProcess(pi_obj.hProcess, 1)
+                        k32_qos.WaitForSingleObject(pi_obj.hProcess, 5000)
+                        k32_qos.CloseHandle(pi_obj.hThread)
+                        k32_qos.CloseHandle(pi_obj.hProcess)
+
                     init_qos = PowerThrottlingState(
                         1, 1 if preset_eco else 0, 1 if preset_eco else 0
                     )
@@ -1552,9 +1604,7 @@ def main():
                         ctypes.byref(init_qos),
                         ctypes.sizeof(init_qos),
                     ):
-                        k32_qos.TerminateProcess(pi.hProcess, 1)
-                        k32_qos.CloseHandle(pi.hThread)
-                        k32_qos.CloseHandle(pi.hProcess)
+                        abort_qos_child(pi)
                         raise AssertionError(
                             "SetProcessInformation failed on suspended QoS child"
                         )
@@ -1565,9 +1615,7 @@ def main():
                         ctypes.byref(pre_qos),
                         ctypes.sizeof(pre_qos),
                     ):
-                        k32_qos.TerminateProcess(pi.hProcess, 1)
-                        k32_qos.CloseHandle(pi.hThread)
-                        k32_qos.CloseHandle(pi.hProcess)
+                        abort_qos_child(pi)
                         raise AssertionError(
                             "GetProcessInformation(pre) failed on QoS child"
                         )
@@ -1577,14 +1625,24 @@ def main():
                         int(pre_qos.StateMask & 1),
                     )
                     if got_pre != exp_pre:
-                        k32_qos.TerminateProcess(pi.hProcess, 1)
-                        k32_qos.CloseHandle(pi.hThread)
-                        k32_qos.CloseHandle(pi.hProcess)
+                        abort_qos_child(pi)
                         raise AssertionError(
                             f"Unexpected pre-run QoS {got_pre}, wanted {exp_pre}"
                         )
-                    k32_qos.ResumeThread(pi.hThread)
-                    wait_rc = k32_qos.WaitForSingleObject(pi.hProcess, 60000)
+                    if k32_qos.ResumeThread(pi.hThread) == 0xFFFFFFFF:
+                        r_err = ctypes.get_last_error()
+                        abort_qos_child(pi)
+                        raise AssertionError(
+                            f"ResumeThread failed on QoS probe child (err={r_err})"
+                        )
+                    wait_rc = k32_qos.WaitForSingleObject(pi.hProcess, 45000)
+                    if wait_rc != 0:
+                        abort_qos_child(pi)
+                        raise AssertionError(
+                            f"QoS probe child timed out or failed wait (wait={wait_rc})"
+                        )
+                    # NT retains EPROCESS power-throttling state until the last
+                    # process handle is closed.
                     post_qos = PowerThrottlingState(1, 0, 0)
                     ok_post = bool(
                         get_proc_info(
@@ -1598,10 +1656,10 @@ def main():
                     k32_qos.GetExitCodeProcess(pi.hProcess, ctypes.byref(ec))
                     k32_qos.CloseHandle(pi.hThread)
                     k32_qos.CloseHandle(pi.hProcess)
-                    if wait_rc != 0 or ec.value != 0 or not ok_post:
+                    if ec.value != 0 or not ok_post:
                         raise AssertionError(
-                            f"QoS probe child failed (wait={wait_rc}, "
-                            f"exit={ec.value}, ok_post={ok_post})"
+                            f"QoS probe child failed (exit={ec.value}, "
+                            f"ok_post={ok_post})"
                         )
                     return (
                         int(post_qos.ControlMask & 1),
@@ -1878,6 +1936,6 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) >= 4 and sys.argv[1] == "--win-child-helper":
+    if len(sys.argv) >= 5 and sys.argv[1] == "--win-child-helper":
         sys.exit(run_windows_child_helper(sys.argv[2:]))
     main()

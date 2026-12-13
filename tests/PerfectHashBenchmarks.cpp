@@ -2519,9 +2519,13 @@ class PinnedBenchmarkExecutor {
 PinnedBenchmarkExecutor *g_pinned_benchmark_executor = nullptr;
 
 #ifdef PH_WINDOWS
-int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
+int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out,
+                                         std::string *error_out = nullptr) {
   if (first_cpu_out) {
     *first_cpu_out = -1;
+  }
+  if (error_out) {
+    error_out->clear();
   }
   using GetThreadGroupAffinityFn = BOOL(WINAPI *)(HANDLE, PGROUP_AFFINITY);
   using GetActiveProcessorGroupCountFn = WORD(WINAPI *)();
@@ -2531,6 +2535,10 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
     kernel_mod = GetModuleHandleW(L"KernelBase.dll");
   }
   if (!kernel_mod) {
+    if (error_out) {
+      *error_out =
+          "Failed to resolve kernel32.dll for pinned worker affinity query.";
+    }
     return -1;
   }
 
@@ -2547,10 +2555,18 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
 #endif
 
   if (!get_thread_ga) {
+    if (error_out) {
+      *error_out =
+          "GetThreadGroupAffinity is unavailable on pinned benchmark worker.";
+    }
     return -1;
   }
   GROUP_AFFINITY ga{};
   if (!get_thread_ga(GetCurrentThread(), &ga) || ga.Mask == 0) {
+    if (error_out) {
+      *error_out =
+          "GetThreadGroupAffinity failed on pinned benchmark worker.";
+    }
     return -1;
   }
 
@@ -2565,14 +2581,24 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
     }
   }
   if (count <= 0 || first_lp < 0) {
+    if (error_out) {
+      *error_out =
+          "Pinned benchmark worker reported an empty group affinity mask.";
+    }
     return -1;
   }
 
   std::vector<BYTE> buffer;
   ULONG buf_bytes = 0;
   bool has_cpu_sets_api = false;
+  std::string cpu_set_err;
   if (!QueryWindowsSystemCpuSetBuffer(
-          &buffer, &buf_bytes, &has_cpu_sets_api, nullptr)) {
+          &buffer, &buf_bytes, &has_cpu_sets_api, &cpu_set_err)) {
+    if (error_out) {
+      *error_out = cpu_set_err.empty()
+                       ? "GetSystemCpuSetInformation failed on pinned worker."
+                       : cpu_set_err;
+    }
     return -1;
   }
   if (has_cpu_sets_api) {
@@ -2596,6 +2622,10 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
       off += entry->Size;
     }
     if (mapped_flat < 0) {
+      if (error_out) {
+        *error_out =
+            "Failed to map pinned worker group/LP to Windows CPU-set index.";
+      }
       return -1;
     }
     if (first_cpu_out) {
@@ -2610,6 +2640,10 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
       *first_cpu_out = first_lp;
     }
     return count;
+  }
+  if (error_out) {
+    *error_out =
+        "Unable to map multi-group pinned worker affinity without CPU sets.";
   }
   return -1;
 }
@@ -2630,6 +2664,11 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread,
   (void)pinned_thread;
   LinuxCpuMask mask;
   if (!QueryLinuxThreadAffinity(&mask)) {
+    const std::string err = "Failed to query Linux thread CPU affinity.";
+    RecordPinnedGBenchErrorIfActive(err);
+    if (error_out) {
+      *error_out = err;
+    }
     return -1;
   }
   int count = 0;
@@ -2644,7 +2683,19 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread,
   return count;
 #elif defined(PH_WINDOWS)
   if (pinned_thread) {
-    return QueryWindowsPinnedThreadHardAffinity(first_cpu_out);
+    std::string pinned_err;
+    const int count =
+        QueryWindowsPinnedThreadHardAffinity(first_cpu_out, &pinned_err);
+    if (count < 0) {
+      if (pinned_err.empty()) {
+        pinned_err = "Failed to query Windows pinned worker thread affinity.";
+      }
+      RecordPinnedGBenchErrorIfActive(pinned_err);
+      if (error_out) {
+        *error_out = pinned_err;
+      }
+    }
+    return count;
   }
   const BenchmarkCallerCpuPolicy current_policy = CaptureCallerCpuPolicy();
   if (current_policy.query_failed) {
@@ -2943,6 +2994,7 @@ int RunBenchmark(const BenchmarkOptions &base,
     double tableCreateMs = 0.0;
     std::string solve_pin_err;
     if (inlineSingleWorkerPilot && (options.pin_pcore || options.pin_cpu_set)) {
+      std::string inline_solve_aff_err;
       if (!RunOnPinnedBenchmarkWorker(
               options.pin_pcore,
               options.pin_cpu_set,
@@ -2961,10 +3013,19 @@ int RunBenchmark(const BenchmarkOptions &base,
                 });
                 if (verbose && hr >= 0 && jitTable) {
                   solveCallerEligibleCpus =
-                      QuerySolveCallerEligibleCpuCount(true);
+                      QuerySolveCallerEligibleCpuCount(true,
+                                                       &inline_solve_aff_err);
                 }
               })) {
         std::cerr << solve_pin_err << "\n";
+        PhOnlineJitClose(jitCtx);
+        return 1;
+      }
+      if (!inline_solve_aff_err.empty()) {
+        std::cerr << inline_solve_aff_err << "\n";
+        if (jitTable) {
+          PhOnlineJitReleaseTable(jitTable);
+        }
         PhOnlineJitClose(jitCtx);
         return 1;
       }
@@ -3015,6 +3076,7 @@ int RunBenchmark(const BenchmarkOptions &base,
     double orderedTotal = 0.0;
 
     std::string pin_err;
+    std::string pilot_lookup_aff_err;
     if (!RunOnPinnedBenchmarkWorker(
             options.pin_pcore,
             options.pin_cpu_set,
@@ -3023,8 +3085,11 @@ int RunBenchmark(const BenchmarkOptions &base,
             &pin_err,
             [&]() {
               if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
-                lookupEligibleCpus =
-                    QueryCurrentThreadEligibleCpuCount(true, &lookupPinnedCpu);
+                lookupEligibleCpus = QueryCurrentThreadEligibleCpuCount(
+                    true, &lookupPinnedCpu, &pilot_lookup_aff_err);
+                if (!pilot_lookup_aff_err.empty()) {
+                  return;
+                }
               }
               if (!options.no_std_map_baselines) {
                 unorderedBuildMs = MeasureMillis([&]() {
@@ -3154,6 +3219,12 @@ int RunBenchmark(const BenchmarkOptions &base,
               }
             })) {
       std::cerr << pin_err << "\n";
+      PhOnlineJitReleaseTable(jitTable);
+      PhOnlineJitClose(jitCtx);
+      return 1;
+    }
+    if (!pilot_lookup_aff_err.empty()) {
+      std::cerr << pilot_lookup_aff_err << "\n";
       PhOnlineJitReleaseTable(jitTable);
       PhOnlineJitClose(jitCtx);
       return 1;
@@ -3471,8 +3542,14 @@ int RunBenchmark(const BenchmarkOptions &base,
       &pin_err,
       [&]() {
         if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
-          lookupEligibleCpus =
-              QueryCurrentThreadEligibleCpuCount(true, &lookupPinnedCpu);
+          std::string lookup_aff_err;
+          lookupEligibleCpus = QueryCurrentThreadEligibleCpuCount(
+              true, &lookupPinnedCpu, &lookup_aff_err);
+          if (!lookup_aff_err.empty()) {
+            std::cerr << lookup_aff_err << "\n";
+            worker_rc = 1;
+            return;
+          }
         }
 
         if (options.jit) {
