@@ -2724,3 +2724,47 @@ TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
     }
   }
 }
+
+TEST(PerfectHashOnlineJitTests, HashAbiVersionAndMetricsHashIdConsistency) {
+  EXPECT_EQ(PhOnlineJitGetHashAbiVersion(), PH_ONLINE_JIT_HASH_ABI_VERSION);
+  EXPECT_EQ(PhOnlineRawdogGetHashAbiVersion(),
+            PH_ONLINE_RAWDOG_HASH_ABI_VERSION);
+
+  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_ctx), 0);
+  auto ctx =
+      std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+          raw_ctx, &PhOnlineJitClose);
+
+  const uint32_t keys[16] = {1u,  3u,  5u,  7u,  11u, 13u, 17u, 19u,
+                             23u, 29u, 31u, 37u, 41u, 43u, 47u, 53u};
+
+  for (auto hash_fn : {PhOnlineJitHashMultiplyShiftR,
+                       PhOnlineJitHashMultiplyShiftRX,
+                       PhOnlineJitHashMulshrolate2RX,
+                       PhOnlineJitHashMulshrolate4RX}) {
+    for (uint32_t extra_flag : {0u, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT}) {
+      PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+      ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                    ctx.get(),
+                    hash_fn,
+                    keys,
+                    16u,
+                    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED | extra_flag,
+                    &raw_tbl),
+                0);
+      auto tbl = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                 decltype(&PhOnlineJitReleaseTable)>(
+          raw_tbl, &PhOnlineJitReleaseTable);
+
+      PH_ONLINE_JIT_TABLE_INFO info = {};
+      ASSERT_GE(PhOnlineJitGetTableInfo(tbl.get(), &info), 0);
+      EXPECT_EQ(info.HashFunctionId, static_cast<uint32_t>(hash_fn));
+
+      PH_ONLINE_JIT_TABLE_METRICS metrics = {};
+      metrics.SizeOfStruct = sizeof(metrics);
+      ASSERT_GE(PhOnlineJitGetTableMetrics(tbl.get(), &metrics), 0);
+      EXPECT_EQ(metrics.HashFunctionId, static_cast<uint32_t>(hash_fn));
+    }
+  }
+}

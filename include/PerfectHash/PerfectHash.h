@@ -2337,15 +2337,17 @@ IsValidSeedMasks(
 //    - MultiplyShiftRX acts as the symmetric "0RX" baseline (1 multiply +
 //      shared >> HashShift per leg, zero AND mask).
 //    - Asymmetric odd-step hashes (such as Mulshrolate1RX with 1 rotate on
-//      Vertex1 only, or Mulshrolate3RX with 2 multiplies on Vertex1 and 1
-//      multiply on Vertex2) pay the full critical-path latency of the deeper
-//      Vertex1 chain while leaving the parallel execution pipe idle on Vertex2
-//      and exposing Vertex2 to single-multiply high-bit blindness: because
-//      32-bit multiplication carries propagate strictly LSB -> MSB, a trailing
-//      rotr32(Key * Seed, r) >> s with no post-rotate multiply/xor completely
-//      discards the top (r - (32 - s) + 1) bits of Key whenever r >= 32 - s,
-//      and rotates unmixed LSBs (bit 0 is Key & 1) into surviving vertex bits
-//      whenever 1 <= r < 32 - s.  Do not reintroduce odd-leg hash variants.
+//      Vertex1 while leaving Vertex2 unrotated, or Mulshrolate3RX with 2
+//      multiplies on Vertex1 and 1 multiply on Vertex2) pay the full
+//      critical-path latency of the deeper Vertex1 chain while leaving the
+//      parallel execution pipe underutilized on Vertex2.  In Mulshrolate1RX,
+//      Vertex2 degenerates to plain (Key * Seed2) >> s with zero downward
+//      high-to-low bit mixing; in Mulshrolate3RX, Vertex2 lacks the second
+//      post-rotate multiply, so for an odd multiplier rotr32(Key * Seed2, r) >> s
+//      discards the top (32 - r) bits of Key whenever r >= 32 - s and rotates
+//      low product bits (bit 0 has fixed parity (Key & 1)) into surviving
+//      vertex bits whenever 1 <= r < 32 - s, paying 4RX critical-path latency
+//      for 2RX Vertex2 mixing quality.  Do not reintroduce odd-leg variants.
 //
 // 2. Legacy Crc32*, Jenkins*, Djb*, Fnv, and post-whitened Scratch (AESENC(Key,
 //    Seed), where AddRoundKey runs after SubBytes/MixColumns and thus produces

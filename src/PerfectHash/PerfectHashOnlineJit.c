@@ -2027,6 +2027,15 @@ PhEmitOnlineCudaSource(
 }
 
 PH_ONLINE_JIT_API
+uint32_t
+PhOnlineJitGetHashAbiVersion(
+    void
+    )
+{
+    return PH_ONLINE_JIT_HASH_ABI_VERSION;
+}
+
+PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitOpen(
     PH_ONLINE_JIT_CONTEXT **ContextPointer
@@ -3175,7 +3184,24 @@ PhOnlineJitGetTableMetrics(
         return E_INVALIDARG;
     }
 
-    return PhOnlineGetRawTableMetrics(Table->Table, Metrics);
+    {
+        PH_ONLINE_JIT_HASH_FUNCTION PublicHashFunction;
+        int32_t Result;
+
+        Result = PhOnlineGetRawTableMetrics(Table->Table, Metrics);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Result = PhMapPerfectHashHashFunctionToOnlineJit(
+            Table->Table->HashFunctionId,
+            &PublicHashFunction
+        );
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Metrics->HashFunctionId = (uint32_t)PublicHashFunction;
+        return S_OK;
+    }
 }
 
 static

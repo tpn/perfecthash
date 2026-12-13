@@ -45,9 +45,9 @@ typedef struct PH_ONLINE_RAWDOG_TABLE PH_ONLINE_RAWDOG_TABLE;
 
 typedef enum PH_ONLINE_RAWDOG_HASH_FUNCTION {
     PhOnlineRawdogHashMultiplyShiftR = 0,
-    PhOnlineRawdogHashMultiplyShiftRX,
-    PhOnlineRawdogHashMulshrolate2RX,
-    PhOnlineRawdogHashMulshrolate4RX,
+    PhOnlineRawdogHashMultiplyShiftRX = 1,
+    PhOnlineRawdogHashMulshrolate2RX = 2,
+    PhOnlineRawdogHashMulshrolate4RX = 3,
 } PH_ONLINE_RAWDOG_HASH_FUNCTION;
 
 typedef enum PH_ONLINE_RAWDOG_JIT_MAX_ISA {
@@ -66,6 +66,14 @@ typedef enum PH_ONLINE_RAWDOG_JIT_MAX_ISA {
 #define PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16      (1u << 3)
 #define PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE          (1u << 4)
 #define PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE          (1u << 5)
+
+#define PH_ONLINE_RAWDOG_HASH_ABI_VERSION               2u
+
+PH_ONLINE_RAWDOG_API
+uint32_t
+PhOnlineRawdogGetHashAbiVersion(
+    void
+    );
 
 PH_ONLINE_RAWDOG_API
 int32_t

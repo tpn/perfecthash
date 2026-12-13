@@ -12,7 +12,7 @@ k.SetProcessAffinityMask.argtypes=[ctypes.c_void_p,ctypes.c_size_t]
 if not k.SetProcessAffinityMask(k.GetCurrentProcess(),4): raise ctypes.WinError(ctypes.get_last_error())
 os.environ['PERFECT_HASH_ONLINE_MAX_CONCURRENCY']='1'
 exe=root/'build/bin/Release/perfecthash_benchmarks.exe'
-hashes=['MultiplyShiftR','MultiplyShiftRX','Mulshrolate1RX','Mulshrolate2RX','Mulshrolate3RX','Mulshrolate4RX']
+hashes=['MultiplyShiftR','MultiplyShiftRX','Mulshrolate2RX','Mulshrolate4RX']
 cases=[('hologram-msr32',['--keys-file='+str(root/'keys/HologramWorld-31016.keys'),'--preset=hologramworld-msr']),('hologram-msr16',['--keys-file='+str(root/'keys/HologramWorld-31016.keys'),'--preset=hologramworld-msr','--allow-assigned16'])]
 cases += [('random100k-'+h,['--keys=100000','--hash='+h]) for h in hashes]
 cases += [('random1m-'+h,['--keys=1000000','--hash='+h]) for h in ['MultiplyShiftR','Mulshrolate4RX']]

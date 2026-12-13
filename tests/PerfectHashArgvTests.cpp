@@ -758,13 +758,20 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     }
   }
 
-  // Culled hash name must be rejected cleanly.
-  EXPECT_NE(
-      S_OK,
+  // Culled hash names and legacy pre-cull numeric hash IDs must be rejected
+  // specifically with PH_E_INVALID_HASH_FUNCTION_ID.
+  EXPECT_EQ(
+      PH_E_INVALID_HASH_FUNCTION_ID,
       runFreshContext(
           false,
           {"PerfectHashCreate", keysPath.string(), ordinaryOut.string(),
            "Chm01", "Mulshrolate3RX", "And", "1", "--Silent", "--NoFileIo"}));
+  EXPECT_EQ(
+      PH_E_INVALID_HASH_FUNCTION_ID,
+      runFreshContext(
+          false,
+          {"PerfectHashCreate", keysPath.string(), ordinaryOut.string(),
+           "Chm01", "23", "And", "1", "--Silent", "--NoFileIo"}));
 }
 
 } // namespace

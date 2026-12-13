@@ -178,6 +178,15 @@ PhCompileRawdogTableWithVectorWidth(
 }
 
 PH_ONLINE_RAWDOG_API
+uint32_t
+PhOnlineRawdogGetHashAbiVersion(
+    void
+    )
+{
+    return PH_ONLINE_RAWDOG_HASH_ABI_VERSION;
+}
+
+PH_ONLINE_RAWDOG_API
 int32_t
 PhOnlineRawdogOpen(
     PH_ONLINE_RAWDOG_CONTEXT **ContextPointer

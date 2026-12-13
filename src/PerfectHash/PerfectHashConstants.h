@@ -21,8 +21,13 @@ Abstract:
 // structure.
 //
 
-#define TABLE_INFO_ON_DISK_MAGIC_LOWPART  0x25101981 // My birthday!
-#define TABLE_INFO_ON_DISK_MAGIC_HIGHPART 0x17071953 // My mum's birthday!
+#define TABLE_INFO_ON_DISK_LEGACY_V1_MAGIC_LOWPART  0x25101981 // My birthday!
+#define TABLE_INFO_ON_DISK_LEGACY_V1_MAGIC_HIGHPART 0x17071953 // My mum's birthday!
+
+#define TABLE_INFO_ON_DISK_MAGIC_LOWPART  \
+    (TABLE_INFO_ON_DISK_LEGACY_V1_MAGIC_LOWPART ^ 0x00000002UL)
+#define TABLE_INFO_ON_DISK_MAGIC_HIGHPART \
+    TABLE_INFO_ON_DISK_LEGACY_V1_MAGIC_HIGHPART
 
 //
 // Define the size, in characters, of the stack-allocated buffer used to

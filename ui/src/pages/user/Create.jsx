@@ -13,8 +13,7 @@ const hashOptions = [
 ];
 
 const maskOptions = [
-  { value: "And", label: "And (power-of-two, fast)" },
-  { value: "Modulus", label: "Modulus (experimental)" }
+  { value: "And", label: "And (power-of-two, fast)" }
 ];
 
 const createFlags = [

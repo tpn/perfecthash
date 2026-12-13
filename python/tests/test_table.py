@@ -241,3 +241,46 @@ def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
     ) as chm_pref:
         assert chm_pref.prefetch is True
         assert chm_pref.index(0) == 0
+
+
+def test_stale_pre_cull_shared_library_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from perfecthash.online import jit as jit_mod
+    from perfecthash.online import rawdog_jit as rawdog_mod
+    from perfecthash.online.jit import OnlineLibraryNotFoundError
+
+    class FakeVersionFn:
+        def __init__(self, version: int) -> None:
+            self._version = version
+            self.argtypes: list[object] = []
+            self.restype: object = None
+
+        def __call__(self) -> int:
+            return self._version
+
+    class FakeUnversionedLib:
+        pass
+
+    class FakeV1Lib:
+        def __init__(self) -> None:
+            self.PhOnlineJitGetHashAbiVersion = FakeVersionFn(1)
+            self.PhOnlineRawdogGetHashAbiVersion = FakeVersionFn(1)
+
+    with pytest.raises(OnlineLibraryNotFoundError, match="predates hash ABI v2"):
+        jit_mod._bind_jit_library(FakeUnversionedLib())  # type: ignore[arg-type]
+
+    with pytest.raises(OnlineLibraryNotFoundError, match="reports hash ABI v1"):
+        jit_mod._bind_jit_library(FakeV1Lib())  # type: ignore[arg-type]
+
+    dummy_so = tmp_path / "libStalePerfectHash.so"  # type: ignore[operator]
+    dummy_so.write_bytes(b"placeholder")
+
+    monkeypatch.setattr(rawdog_mod.ctypes, "CDLL", lambda _p: FakeUnversionedLib())
+    with pytest.raises(OnlineLibraryNotFoundError, match="predates RawDog hash ABI v2"):
+        rawdog_mod._load_library(dummy_so)
+
+    monkeypatch.setattr(rawdog_mod.ctypes, "CDLL", lambda _p: FakeV1Lib())
+    with pytest.raises(OnlineLibraryNotFoundError, match="reports RawDog hash ABI v1"):
+        rawdog_mod._load_library(dummy_so)

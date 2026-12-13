@@ -1,6 +1,6 @@
 LIBRARY PerfectHashCuda
 EXPORTS
-    GraphCuIsAcyclic
-    GraphCuAddKeys
-    GraphCuAssign
-    GraphCuVerify
+    GraphCuIsAcyclicV2
+    GraphCuAddKeysV2
+    GraphCuAssignV2
+    GraphCuVerifyV2

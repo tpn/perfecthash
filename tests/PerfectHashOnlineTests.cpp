@@ -4404,44 +4404,131 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
           ref_indexes = cur_indexes;
           ref_attempts = metrics.NumberOfAttempts;
 
-          // Also compile RawDog JIT (scalar + vector) and LLVM JIT on this
-          // Rot==0 table and verify exact SlowIndex parity!
-          for (bool use_rawdog : {true, false}) {
-            PERFECT_HASH_TABLE_COMPILE_FLAGS cflags = {0};
-            cflags.Jit = TRUE;
-            cflags.JitBackendRawDog = use_rawdog ? TRUE : FALSE;
-            cflags.JitBackendLlvm = use_rawdog ? FALSE : TRUE;
-            cflags.JitIndex32x8 = TRUE;
-            HRESULT chr = online_->Vtbl->CompileTable(online_, table, &cflags);
-            if (chr >= 0) {
-              for (size_t i = 0; i < keys.size(); ++i) {
-                ULONG jidx = 0;
-                ASSERT_GE(shim->Vtbl->Index(table, keys[i], &jidx), 0);
-                EXPECT_EQ(jidx, ref_indexes[i]);
-              }
-              PPERFECT_HASH_TABLE_JIT_INTERFACE jit_if = nullptr;
-              if (shim->Vtbl->QueryInterface(
-                      table,
-#ifdef PH_WINDOWS
-                      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-                      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-                      reinterpret_cast<void **>(&jit_if)) >= 0 &&
-                  jit_if != nullptr) {
-                ULONG out8[8] = {};
-                if (jit_if->Vtbl->Index32x8(jit_if,
-                                            keys[0], keys[1], keys[2], keys[3],
-                                            keys[4], keys[5], keys[6], keys[7],
-                                            &out8[0], &out8[1], &out8[2], &out8[3],
-                                            &out8[4], &out8[5], &out8[6], &out8[7]) >= 0) {
-                  for (size_t lane = 0; lane < 8; ++lane) {
-                    EXPECT_EQ(out8[lane], ref_indexes[lane]);
-                  }
-                }
-                jit_if->Vtbl->Release(jit_if);
-              }
+          // Verify RawDog JIT (scalar + vector Index32x8) succeeds on this
+          // Bipartite Rot==0 table, and verify LLVM JIT explicitly rejects
+          // Bipartite tables with PH_E_NOT_IMPLEMENTED.
+          {
+            PERFECT_HASH_TABLE_COMPILE_FLAGS rd_flags = {0};
+            rd_flags.Jit = TRUE;
+            rd_flags.JitBackendRawDog = TRUE;
+            rd_flags.JitIndex32x8 = TRUE;
+            rd_flags.JitVectorIndex32x8 = TRUE;
+            ASSERT_GE(online_->Vtbl->CompileTable(online_, table, &rd_flags), 0);
+            for (size_t i = 0; i < keys.size(); ++i) {
+              ULONG jidx = 0;
+              ASSERT_GE(shim->Vtbl->Index(table, keys[i], &jidx), 0);
+              EXPECT_EQ(jidx, ref_indexes[i]);
             }
+            PPERFECT_HASH_TABLE_JIT_INTERFACE jit_if = nullptr;
+            ASSERT_GE(shim->Vtbl->QueryInterface(
+                          table,
+#ifdef PH_WINDOWS
+                          IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#else
+                          &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#endif
+                          reinterpret_cast<void **>(&jit_if)),
+                      0);
+            ASSERT_NE(jit_if, nullptr);
+            ULONG out8[8] = {};
+            ASSERT_GE(jit_if->Vtbl->Index32x8(
+                          jit_if,
+                          keys[0], keys[1], keys[2], keys[3],
+                          keys[4], keys[5], keys[6], keys[7],
+                          &out8[0], &out8[1], &out8[2], &out8[3],
+                          &out8[4], &out8[5], &out8[6], &out8[7]),
+                      0);
+            for (size_t lane = 0; lane < 8; ++lane) {
+              EXPECT_EQ(out8[lane], ref_indexes[lane]);
+            }
+            jit_if->Vtbl->Release(jit_if);
+
+            PERFECT_HASH_TABLE_COMPILE_FLAGS llvm_bip_flags = {0};
+            llvm_bip_flags.Jit = TRUE;
+            llvm_bip_flags.JitBackendLlvm = TRUE;
+            llvm_bip_flags.JitIndex32x8 = TRUE;
+            llvm_bip_flags.JitVectorIndex32x8 = TRUE;
+            HRESULT llvm_bip_hr =
+                online_->Vtbl->CompileTable(online_, table, &llvm_bip_flags);
+#if defined(PH_HAS_LLVM)
+            EXPECT_EQ(llvm_bip_hr, PH_E_NOT_IMPLEMENTED);
+#else
+            EXPECT_TRUE(llvm_bip_hr == PH_E_NOT_IMPLEMENTED ||
+                        llvm_bip_hr == PH_E_LLVM_BACKEND_NOT_FOUND);
+#endif
+          }
+
+          // Also solve an ordinary Classic (non-bipartite) Rot==0 table so
+          // LLVM JIT vector Index32x8 parity is genuinely compiled and tested!
+          {
+            PERFECT_HASH_TABLE_CREATE_FLAGS classic_flags = {0};
+            classic_flags.NoFileIo = TRUE;
+            classic_flags.Quiet = TRUE;
+            classic_flags.HashAllKeysFirst = TRUE;
+            void *classic_raw = nullptr;
+            ASSERT_GE(PhOnlineCreateRawTableWithConcurrency(
+                          online_,
+                          static_cast<uint32_t>(PerfectHashChm01AlgorithmId),
+                          static_cast<uint32_t>(hash_id),
+                          static_cast<uint32_t>(PerfectHashAndMaskFunctionId),
+                          sizeof(ULONG),
+                          static_cast<uint64_t>(keys.size()),
+                          const_cast<ULONG *>(keys.data()),
+                          &load_flags,
+                          &classic_flags,
+                          &create_params,
+                          1u,
+                          &classic_raw),
+                      0);
+            ASSERT_NE(classic_raw, nullptr);
+            auto *classic_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(classic_raw);
+            auto *classic_shim = reinterpret_cast<PerfectHashTableShim *>(classic_raw);
+            std::vector<ULONG> classic_ref(keys.size(), 0);
+            for (size_t i = 0; i < keys.size(); ++i) {
+              ASSERT_GE(classic_shim->Vtbl->Index(classic_tbl, keys[i], &classic_ref[i]), 0);
+            }
+
+            PERFECT_HASH_TABLE_COMPILE_FLAGS llvm_flags = {0};
+            llvm_flags.Jit = TRUE;
+            llvm_flags.JitBackendLlvm = TRUE;
+            llvm_flags.JitIndex32x8 = TRUE;
+            llvm_flags.JitVectorIndex32x8 = TRUE;
+            HRESULT llvm_hr =
+                online_->Vtbl->CompileTable(online_, classic_tbl, &llvm_flags);
+#if defined(PH_HAS_LLVM)
+            ASSERT_GE(llvm_hr, 0);
+            for (size_t i = 0; i < keys.size(); ++i) {
+              ULONG lidx = 0;
+              ASSERT_GE(classic_shim->Vtbl->Index(classic_tbl, keys[i], &lidx), 0);
+              EXPECT_EQ(lidx, classic_ref[i]);
+            }
+            PPERFECT_HASH_TABLE_JIT_INTERFACE llvm_jit_if = nullptr;
+            ASSERT_GE(classic_shim->Vtbl->QueryInterface(
+                          classic_tbl,
+#ifdef PH_WINDOWS
+                          IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#else
+                          &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#endif
+                          reinterpret_cast<void **>(&llvm_jit_if)),
+                      0);
+            ASSERT_NE(llvm_jit_if, nullptr);
+            ULONG llvm_out8[8] = {};
+            ASSERT_GE(llvm_jit_if->Vtbl->Index32x8(
+                          llvm_jit_if,
+                          keys[0], keys[1], keys[2], keys[3],
+                          keys[4], keys[5], keys[6], keys[7],
+                          &llvm_out8[0], &llvm_out8[1], &llvm_out8[2], &llvm_out8[3],
+                          &llvm_out8[4], &llvm_out8[5], &llvm_out8[6], &llvm_out8[7]),
+                      0);
+            for (size_t lane = 0; lane < 8; ++lane) {
+              EXPECT_EQ(llvm_out8[lane], classic_ref[lane]);
+            }
+            llvm_jit_if->Vtbl->Release(llvm_jit_if);
+#else
+            EXPECT_EQ(llvm_hr, PH_E_LLVM_BACKEND_NOT_FOUND);
+#endif
+            classic_shim->Vtbl->Release(classic_tbl);
           }
         } else {
           EXPECT_EQ(metrics.NumberOfAttempts, ref_attempts);
@@ -5084,40 +5171,68 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
       EXPECT_EQ(write_info_and_load(8u), PH_E_INVARIANT_CHECK_FAILED);
       EXPECT_EQ(write_info_and_load(4u), PH_E_INVARIANT_CHECK_FAILED);
 
-      // Verify pre-cull .pht1 headers lacking Flags.CuratedHashSetV2 (bit 3 of
-      // word 3) are rejected cleanly with PH_E_INVALID_HASH_FUNCTION_ID.
+      // Verify bidirectional .pht1 header versioning:
+      //   1. V2 magic differs from legacy V1 magic (so pre-cull V1 binaries
+      //      reject V2 .pht1 files with PH_E_INVALID_MAGIC_VALUES).
+      //   2. Pre-cull V1 magic (0x25101981 / 0x17071953) is recognized and
+      //      rejected with PH_E_INVALID_HASH_FUNCTION_ID.
+      //   3. V2 magic lacking Flags.CuratedHashSetV2 (bit 3 of word 3) is
+      //      rejected with PH_E_INVALID_HASH_FUNCTION_ID.
+      //   4. Arbitrary non-V1/non-V2 magic is rejected with
+      //      PH_E_INVALID_MAGIC_VALUES.
       {
+        constexpr uint32_t kLegacyV1MagicLow = 0x25101981u;
+        constexpr uint32_t kLegacyV1MagicHigh = 0x17071953u;
         constexpr size_t kFlagsWordIdx = 3;
         constexpr uint32_t kCuratedHashSetV2Bit = (1u << 3);
+        EXPECT_NE(orig_words[0], kLegacyV1MagicLow);
+        EXPECT_EQ(orig_words[0], (kLegacyV1MagicLow ^ 0x00000002u));
+        EXPECT_EQ(orig_words[1], kLegacyV1MagicHigh);
         ASSERT_NE(orig_words[kFlagsWordIdx] & kCuratedHashSetV2Bit, 0u);
-        std::vector<uint32_t> legacy_patched = orig_words;
-        legacy_patched[kFlagsWordIdx] &= ~kCuratedHashSetV2Bit;
-        {
-          std::ofstream info_out(
-              info_stream_path, std::ios::binary | std::ios::trunc);
-          EXPECT_TRUE(static_cast<bool>(info_out));
-          info_out.write(
-              reinterpret_cast<const char *>(legacy_patched.data()),
-              static_cast<std::streamsize>(
-                  legacy_patched.size() * sizeof(uint32_t)));
-        }
-        PPERFECT_HASH_TABLE probe_table = nullptr;
-        const HRESULT create_probe_hr = classFactory_->Vtbl->CreateInstance(
-            classFactory_,
-            nullptr,
+
+        auto probe_patched_words = [&](const std::vector<uint32_t> &words) -> HRESULT {
+          {
+            std::ofstream info_out(
+                info_stream_path, std::ios::binary | std::ios::trunc);
+            EXPECT_TRUE(static_cast<bool>(info_out));
+            info_out.write(
+                reinterpret_cast<const char *>(words.data()),
+                static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
+          }
+          PPERFECT_HASH_TABLE probe_table = nullptr;
+          const HRESULT create_probe_hr = classFactory_->Vtbl->CreateInstance(
+              classFactory_,
+              nullptr,
 #ifdef PH_WINDOWS
-            IID_PERFECT_HASH_TABLE,
+              IID_PERFECT_HASH_TABLE,
 #else
-            &IID_PERFECT_HASH_TABLE,
+              &IID_PERFECT_HASH_TABLE,
 #endif
-            reinterpret_cast<void **>(&probe_table));
-        EXPECT_GE(create_probe_hr, 0);
-        auto *probe_shim =
-            reinterpret_cast<PerfectHashTableShim *>(probe_table);
-        EXPECT_EQ(
-            probe_shim->Vtbl->Load(probe_table, nullptr, &table_path_u, nullptr),
-            PH_E_INVALID_HASH_FUNCTION_ID);
-        probe_shim->Vtbl->Release(probe_table);
+              reinterpret_cast<void **>(&probe_table));
+          EXPECT_GE(create_probe_hr, 0);
+          auto *probe_shim =
+              reinterpret_cast<PerfectHashTableShim *>(probe_table);
+          HRESULT hr = probe_shim->Vtbl->Load(
+              probe_table, nullptr, &table_path_u, nullptr);
+          probe_shim->Vtbl->Release(probe_table);
+          return hr;
+        };
+
+        std::vector<uint32_t> legacy_v1_magic = orig_words;
+        legacy_v1_magic[0] = kLegacyV1MagicLow;
+        legacy_v1_magic[kFlagsWordIdx] &= ~kCuratedHashSetV2Bit;
+        EXPECT_EQ(probe_patched_words(legacy_v1_magic),
+                  PH_E_INVALID_HASH_FUNCTION_ID);
+
+        std::vector<uint32_t> missing_v2_flag = orig_words;
+        missing_v2_flag[kFlagsWordIdx] &= ~kCuratedHashSetV2Bit;
+        EXPECT_EQ(probe_patched_words(missing_v2_flag),
+                  PH_E_INVALID_HASH_FUNCTION_ID);
+
+        std::vector<uint32_t> bogus_magic = orig_words;
+        bogus_magic[0] = 0xDEADBEEFu;
+        EXPECT_EQ(probe_patched_words(bogus_magic),
+                  PH_E_INVALID_MAGIC_VALUES);
 
         // Restore valid :Info stream.
         std::ofstream restore_out(

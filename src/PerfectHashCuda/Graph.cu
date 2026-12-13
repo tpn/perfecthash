@@ -699,7 +699,7 @@ GetCoopKernelConfig(
 EXTERN_C
 HOST
 HRESULT
-GraphCuAddKeys(
+GraphCuAddKeysV2(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -2436,7 +2436,7 @@ GraphCuTryLaunchCoopGraphKernel(
 EXTERN_C
 HOST
 HRESULT
-GraphCuIsAcyclic(
+GraphCuIsAcyclicV2(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -2536,7 +2536,7 @@ GraphCuIsAcyclic(
 EXTERN_C
 HOST
 HRESULT
-GraphCuAssign(
+GraphCuAssignV2(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -2595,7 +2595,7 @@ GraphCuAssign(
 EXTERN_C
 HOST
 HRESULT
-GraphCuVerify(
+GraphCuVerifyV2(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,

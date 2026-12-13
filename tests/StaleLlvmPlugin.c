@@ -29,7 +29,7 @@ PerfectHashTableJitRundown(
     return -1;
 }
 
-#ifdef PH_TEST_UNVERSIONED_LLVM
+#if defined(PH_TEST_UNVERSIONED_LLVM) || defined(PH_TEST_STALE_V1_LLVM)
 PH_PLUGIN_EXPORT
 int
 PerfectHashTableCompileHashJit(void *Table, void *CompileFlags)

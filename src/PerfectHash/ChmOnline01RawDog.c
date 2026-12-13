@@ -3130,6 +3130,16 @@ CompileChm01VectorFallbackEmitRawDog(
     // Preserve the explicit AVX1-only skip for Mulshrolate2RX x4 expected by
     // --compare-isa on legacy non-bipartite CHM tables, while enabling the
     // full emitter matrix for Bipartite and FastRange tables.
+    if (Table->State.UsingBipartite == FALSE &&
+        Table->State.UsingFastRange == FALSE &&
+        MaxIsa == PerfectHashJitMaxIsaAvx &&
+        WantsIndex32x4 &&
+        !WantsIndex32x8 &&
+        !WantsIndex32x16 &&
+        Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
     Result = RawDogResolveAssignedBase(Table, Jit, &AssignedBase);
     if (FAILED(Result)) {
         return Result;

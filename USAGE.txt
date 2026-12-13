@@ -373,11 +373,10 @@ Table Create Flags:
         the LLVM JIT.  Applies to Chm01 with 32-bit keys, the And mask function,
         and all curated hash functions (MultiplyShiftR, MultiplyShiftRX,
         Mulshrolate2RX, and Mulshrolate4RX).  When the JIT routines are
-        available,
-        they take precedence over the AVX2, AVX512 and NEON routines; when
-        they are not (for example, if LLVM support is absent), solving
-        continues with those routines.  The UsedJitHashFunction column of the
-        .csv output file reports whether the JIT routines were used.
+        available, they take precedence over the AVX2, AVX512 and NEON
+        routines; when they are not (for example, if LLVM support is absent),
+        solving continues with those routines.  The UsedJitHashFunction column
+        of the .csv output file reports whether the JIT routines were used.
 
         N.B. Only applies when HashAllKeysFirst is set.
 

@@ -66,6 +66,20 @@ def _load_library(library_path: Path | None = None) -> ctypes.CDLL:
     resolved = candidate.resolve()
     _register_windows_dll_directories(resolved.parent)
     library = ctypes.CDLL(str(resolved))
+    version_fn = getattr(library, "PhOnlineRawdogGetHashAbiVersion", None)
+    if version_fn is None:
+        raise OnlineLibraryNotFoundError(
+            "Loaded PerfectHash shared library predates RawDog hash ABI v2 "
+            "(missing PhOnlineRawdogGetHashAbiVersion); rebuild the native library."
+        )
+    version_fn.argtypes = []
+    version_fn.restype = ctypes.c_uint32
+    abi_version = int(version_fn())
+    if abi_version != 2:
+        raise OnlineLibraryNotFoundError(
+            "Loaded PerfectHash shared library reports RawDog hash ABI "
+            f"v{abi_version}, expected v2; rebuild the native library."
+        )
     library.PhOnlineRawdogOpen.argtypes = [ctypes.POINTER(_ContextPointer)]
     library.PhOnlineRawdogOpen.restype = ctypes.c_int32
 

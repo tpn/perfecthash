@@ -128,10 +128,10 @@ typedef union _VERTEX3 {
 //
 // Poorly performing hash functions will often require numerous table resize
 // events before finding a solution.  On the opposite side of the spectrum,
-// good hash functions will often require no table resize events.  (We've yet
-// to observe the Jenkins hash function resulting in a table resize event*;
-// however, its latency is much greater than that of our best performing
-// "multiply-shift"-derived routines.)
+// good hash functions will often require no table resize events.  (Legacy
+// multi-round byte-mixing hashes rarely needed resizes*, however their lookup
+// latency was far greater than that of our symmetric "multiply-shift"-derived
+// routines.)
 //
 // [*]: This was written well before we found a swath of much faster routines
 //      (i.e., MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX) that solve

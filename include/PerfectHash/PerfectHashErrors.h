@@ -312,7 +312,6 @@ Abstract:
 //   ID | Name
 //    2   And
 // 
-// 
 //
 #define PH_MSG_PERFECT_HASH_ALGO_HASH_MASK_NAMES ((HRESULT)0x60040100L)
 
@@ -696,11 +695,10 @@ Abstract:
 //         the LLVM JIT.  Applies to Chm01 with 32-bit keys, the And mask function,
 //         and all curated hash functions (MultiplyShiftR, MultiplyShiftRX,
 //         Mulshrolate2RX, and Mulshrolate4RX).  When the JIT routines are
-//         available,
-//         they take precedence over the AVX2, AVX512 and NEON routines; when
-//         they are not (for example, if LLVM support is absent), solving
-//         continues with those routines.  The UsedJitHashFunction column of the
-//         .csv output file reports whether the JIT routines were used.
+//         available, they take precedence over the AVX2, AVX512 and NEON
+//         routines; when they are not (for example, if LLVM support is absent),
+//         solving continues with those routines.  The UsedJitHashFunction column
+//         of the .csv output file reports whether the JIT routines were used.
 // 
 //         N.B. Only applies when HashAllKeysFirst is set.
 // 
@@ -751,7 +749,6 @@ Abstract:
 //              compiled perfect hash table generated files will still use the
 //              appropriate USHORT C-types if applicable (number of vertices less
 //              than or equal to 65,534).
-// 
 // 
 //
 #define PH_MSG_PERFECT_HASH_USAGE        ((HRESULT)0x60040101L)

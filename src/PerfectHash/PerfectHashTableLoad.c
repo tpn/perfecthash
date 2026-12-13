@@ -305,6 +305,20 @@ Return Value:
     if (TableInfoOnDisk->Magic.LowPart  != TABLE_INFO_ON_DISK_MAGIC_LOWPART ||
         TableInfoOnDisk->Magic.HighPart != TABLE_INFO_ON_DISK_MAGIC_HIGHPART) {
 
+        if (TableInfoOnDisk->Magic.LowPart ==
+                TABLE_INFO_ON_DISK_LEGACY_V1_MAGIC_LOWPART &&
+            TableInfoOnDisk->Magic.HighPart ==
+                TABLE_INFO_ON_DISK_LEGACY_V1_MAGIC_HIGHPART) {
+
+            //
+            // Pre-cull v1 .pht1 header detected; reject explicitly so legacy
+            // hash IDs cannot alias onto the renumbered curated roster.
+            //
+
+            Result = PH_E_INVALID_HASH_FUNCTION_ID;
+            goto Error;
+        }
+
         //
         // Magic values don't match what we expect.  Abort the loading efforts.
         //
