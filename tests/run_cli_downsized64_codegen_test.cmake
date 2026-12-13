@@ -20,6 +20,9 @@ endif()
 if(NOT DEFINED TEST_CROSSCOMPILING_EMULATOR)
   set(TEST_CROSSCOMPILING_EMULATOR "")
 endif()
+if(NOT DEFINED TEST_HASH)
+  set(TEST_HASH "Mulshrolate2RX")
+endif()
 
 set(emu_cmd "")
 if(TEST_CROSSCOMPILING)
@@ -36,7 +39,7 @@ endif()
 file(REMOVE_RECURSE "${TEST_OUTPUT}")
 file(MAKE_DIRECTORY "${TEST_OUTPUT}")
 
-set(keys_file "${TEST_OUTPUT}/SparseDownsized64_1024.8.keys")
+set(keys_file "${TEST_OUTPUT}/DS64.8.keys")
 set(gen_script "${TEST_OUTPUT}/generate_sparse64_keys.py")
 
 file(WRITE "${gen_script}"
@@ -65,7 +68,7 @@ if(NOT gen_res EQUAL 0)
   message(FATAL_ERROR "Failed to generate sparse 64-bit keys (exit ${gen_res})")
 endif()
 
-set(codegen_dir "${TEST_OUTPUT}/codegen")
+set(codegen_dir "${TEST_OUTPUT}/cg")
 file(MAKE_DIRECTORY "${codegen_dir}")
 
 set(test_exe_cli "${TEST_EXE}")
@@ -79,7 +82,7 @@ endif()
 
 execute_process(
   COMMAND ${emu_cmd} "${test_exe_cli}" "${keys_file_cli}" "${codegen_dir_cli}"
-          Chm01 Mulshrolate2RX And 1 --Quiet --KeySizeInBytes=8
+          Chm01 "${TEST_HASH}" And 1 --Quiet --KeySizeInBytes=8
   RESULT_VARIABLE create_res
   OUTPUT_VARIABLE create_out
   ERROR_VARIABLE create_err
@@ -199,7 +202,7 @@ if(DEFINED TEST_SYSROOT_LINK AND NOT TEST_SYSROOT_LINK STREQUAL "")
 endif()
 
 # 1. Build CPU-only generated C & C++ targets (Test_<table_name> and CppHeaderOnlyTest_${table_name}).
-set(c_build_dir "${TEST_OUTPUT}/_build_cpu")
+set(c_build_dir "${TEST_OUTPUT}/_b_cpu")
 file(MAKE_DIRECTORY "${c_build_dir}")
 file(TO_CMAKE_PATH "${c_build_dir}" c_build_dir_cmake)
 set(cpu_targets_hook "${TEST_OUTPUT}/record_cpu_targets.cmake")
@@ -290,7 +293,7 @@ endfunction()
 
 # 2. Build ISA probe + standalone-intrinsic-gated C & C++ accelerated parity targets.
 set(isa_src_dir "${TEST_OUTPUT}/isa_subproj")
-set(isa_bld_dir "${TEST_OUTPUT}/_build_isa")
+set(isa_bld_dir "${TEST_OUTPUT}/_b_isa")
 file(MAKE_DIRECTORY "${isa_src_dir}" "${isa_bld_dir}")
 
 file(WRITE "${isa_src_dir}/probe_host_isa.cpp"

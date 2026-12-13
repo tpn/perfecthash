@@ -381,6 +381,15 @@ SavePythonFileChm01(
             } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
                 OUTPUT_RAW("    u1 = _rotr32((d32 * SEED1) & 0xFFFFFFFF, SEED3_BYTE2)\n");
                 OUTPUT_RAW("    u2 = _rotr32((d32 * SEED2) & 0xFFFFFFFF, SEED3_BYTE3)\n");
+            } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+                OUTPUT_RAW("    u1 = ((d32 ^ (d32 >> (SEED3_BYTE2 & 31))) * SEED1) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    u2 = ((d32 ^ (d32 >> (SEED3_BYTE3 & 31))) * SEED2) & 0xFFFFFFFF\n");
+            } else if (Table->HashFunctionId ==
+                       PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+                OUTPUT_RAW("    p1 = (d32 * SEED1) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    p2 = (d32 * SEED2) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    u1 = ((p1 ^ (p1 >> (SEED3_BYTE2 & 31))) * SEED4) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    u2 = ((p2 ^ (p2 >> (SEED3_BYTE3 & 31))) * SEED5) & 0xFFFFFFFF\n");
             } else {
                 OUTPUT_RAW("    u1 = (_rotr32((d32 * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) * SEED4) & 0xFFFFFFFF\n");
                 OUTPUT_RAW("    u2 = (_rotr32((d32 * SEED2) & 0xFFFFFFFF, SEED3_BYTE3) * SEED5) & 0xFFFFFFFF\n");
@@ -402,6 +411,16 @@ SavePythonFileChm01(
             } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
                 OUTPUT_RAW("    v1 = _rotr32((key * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) >> SEED3_BYTE1\n");
                 OUTPUT_RAW("    v2 = half + (_rotr32((key * SEED2) & 0xFFFFFFFF, SEED3_BYTE3) >> SEED3_BYTE1)\n");
+            } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+                OUTPUT_RAW("    d32 = key & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    v1 = (((d32 ^ (d32 >> (SEED3_BYTE2 & 31))) * SEED1) & 0xFFFFFFFF) >> SEED3_BYTE1\n");
+                OUTPUT_RAW("    v2 = half + ((((d32 ^ (d32 >> (SEED3_BYTE3 & 31))) * SEED2) & 0xFFFFFFFF) >> SEED3_BYTE1)\n");
+            } else if (Table->HashFunctionId ==
+                       PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+                OUTPUT_RAW("    p1 = (key * SEED1) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    p2 = (key * SEED2) & 0xFFFFFFFF\n");
+                OUTPUT_RAW("    v1 = (((p1 ^ (p1 >> (SEED3_BYTE2 & 31))) * SEED4) & 0xFFFFFFFF) >> SEED3_BYTE1\n");
+                OUTPUT_RAW("    v2 = half + ((((p2 ^ (p2 >> (SEED3_BYTE3 & 31))) * SEED5) & 0xFFFFFFFF) >> SEED3_BYTE1)\n");
             } else {
                 OUTPUT_RAW("    v1 = ((_rotr32((key * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) * SEED4) & 0xFFFFFFFF) >> SEED3_BYTE1\n");
                 OUTPUT_RAW("    v2 = half + (((_rotr32((key * SEED2) & 0xFFFFFFFF, SEED3_BYTE3) * SEED5) & 0xFFFFFFFF) >> SEED3_BYTE1)\n");
@@ -459,6 +478,32 @@ SavePythonFileChm01(
             OUTPUT_RAW("    vertex2 = (key * SEED2) & 0xFFFFFFFF\n");
             OUTPUT_RAW("    vertex2 = _rotr32(vertex2, SEED3_BYTE3)\n");
             OUTPUT_RAW("    vertex2 = (vertex2 * SEED5) & 0xFFFFFFFF\n");
+            OUTPUT_RAW("    vertex2 >>= SEED3_BYTE1\n");
+            OUTPUT_RAW("    return (TABLE_DATA[vertex1] + ");
+            OUTPUT_RAW("TABLE_DATA[vertex2]) & INDEX_MASK\n");
+
+        } else if (Table->HashFunctionId ==
+                   PerfectHashHashXorShiftMultiplyRXFunctionId) {
+
+            OUTPUT_RAW("def index(key):\n");
+            OUTPUT_RAW("    key = _downsize_key(key) & 0xFFFFFFFF\n");
+            OUTPUT_RAW("    vertex1 = ((key ^ (key >> (SEED3_BYTE2 & 31))) * SEED1) & 0xFFFFFFFF\n");
+            OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1\n");
+            OUTPUT_RAW("    vertex2 = ((key ^ (key >> (SEED3_BYTE3 & 31))) * SEED2) & 0xFFFFFFFF\n");
+            OUTPUT_RAW("    vertex2 >>= SEED3_BYTE1\n");
+            OUTPUT_RAW("    return (TABLE_DATA[vertex1] + ");
+            OUTPUT_RAW("TABLE_DATA[vertex2]) & INDEX_MASK\n");
+
+        } else if (Table->HashFunctionId ==
+                   PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+
+            OUTPUT_RAW("def index(key):\n");
+            OUTPUT_RAW("    key = _downsize_key(key) & 0xFFFFFFFF\n");
+            OUTPUT_RAW("    vertex1 = (key * SEED1) & 0xFFFFFFFF\n");
+            OUTPUT_RAW("    vertex1 = ((vertex1 ^ (vertex1 >> (SEED3_BYTE2 & 31))) * SEED4) & 0xFFFFFFFF\n");
+            OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1\n");
+            OUTPUT_RAW("    vertex2 = (key * SEED2) & 0xFFFFFFFF\n");
+            OUTPUT_RAW("    vertex2 = ((vertex2 ^ (vertex2 >> (SEED3_BYTE3 & 31))) * SEED5) & 0xFFFFFFFF\n");
             OUTPUT_RAW("    vertex2 >>= SEED3_BYTE1\n");
             OUTPUT_RAW("    return (TABLE_DATA[vertex1] + ");
             OUTPUT_RAW("TABLE_DATA[vertex2]) & INDEX_MASK\n");

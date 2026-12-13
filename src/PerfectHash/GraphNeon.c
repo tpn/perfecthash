@@ -9,7 +9,8 @@ Module Name:
 Abstract:
 
     Four-lane ARM64 key hashing for the curated symmetric PerfectHash solvers:
-    MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX.
+    MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX,
+    XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX.
 
 --*/
 
@@ -29,6 +30,8 @@ typedef enum _PH_NEON_HASH_VARIANT {
     PhNeonMultiplyShift = 0,
     PhNeonMulshrolate2RX,
     PhNeonMulshrolate4RX,
+    PhNeonXorShiftMultiplyRX,
+    PhNeonMultiplyXorShiftMultiplyRX,
 } PH_NEON_HASH_VARIANT;
 
 BOOL
@@ -148,25 +151,42 @@ HashKeysNeon(
         uint32x4_t Vertex2;
 
         Input = vld1q_u32((const uint32_t *)&Keys[Edge]);
-        Vertex1 = vmulq_n_u32(Input, Seed1);
-        Vertex2 = vmulq_n_u32(Input, Seed2);
 
-        if (UsingFastRange &&
-            Table->HashFunctionId ==
-                PerfectHashHashMultiplyShiftRFunctionId) {
-            Vertex1 = vorrq_u32(vshlq_u32(Vertex1, FrRotateRight1),
-                                vshlq_u32(Vertex1, FrRotateLeft1));
-            Vertex2 = vorrq_u32(vshlq_u32(Vertex2, RotateRight1),
-                                vshlq_u32(Vertex2, RotateLeft1));
-        } else if (Variant == PhNeonMulshrolate2RX ||
-                   Variant == PhNeonMulshrolate4RX) {
-            Vertex1 = vorrq_u32(vshlq_u32(Vertex1, RotateRight1),
-                                vshlq_u32(Vertex1, RotateLeft1));
-            Vertex2 = vorrq_u32(vshlq_u32(Vertex2, RotateRight2),
-                                vshlq_u32(Vertex2, RotateLeft2));
-            if (Variant == PhNeonMulshrolate4RX) {
-                Vertex1 = vmulq_n_u32(Vertex1, Seed4);
-                Vertex2 = vmulq_n_u32(Vertex2, Seed5);
+        if (Variant == PhNeonXorShiftMultiplyRX) {
+            Vertex1 = vmulq_n_u32(
+                veorq_u32(Input, vshlq_u32(Input, RotateRight1)),
+                Seed1);
+            Vertex2 = vmulq_n_u32(
+                veorq_u32(Input, vshlq_u32(Input, RotateRight2)),
+                Seed2);
+        } else {
+            Vertex1 = vmulq_n_u32(Input, Seed1);
+            Vertex2 = vmulq_n_u32(Input, Seed2);
+
+            if (UsingFastRange &&
+                Table->HashFunctionId ==
+                    PerfectHashHashMultiplyShiftRFunctionId) {
+                Vertex1 = vorrq_u32(vshlq_u32(Vertex1, FrRotateRight1),
+                                    vshlq_u32(Vertex1, FrRotateLeft1));
+                Vertex2 = vorrq_u32(vshlq_u32(Vertex2, RotateRight1),
+                                    vshlq_u32(Vertex2, RotateLeft1));
+            } else if (Variant == PhNeonMulshrolate2RX ||
+                       Variant == PhNeonMulshrolate4RX) {
+                Vertex1 = vorrq_u32(vshlq_u32(Vertex1, RotateRight1),
+                                    vshlq_u32(Vertex1, RotateLeft1));
+                Vertex2 = vorrq_u32(vshlq_u32(Vertex2, RotateRight2),
+                                    vshlq_u32(Vertex2, RotateLeft2));
+                if (Variant == PhNeonMulshrolate4RX) {
+                    Vertex1 = vmulq_n_u32(Vertex1, Seed4);
+                    Vertex2 = vmulq_n_u32(Vertex2, Seed5);
+                }
+            } else if (Variant == PhNeonMultiplyXorShiftMultiplyRX) {
+                Vertex1 = vmulq_n_u32(
+                    veorq_u32(Vertex1, vshlq_u32(Vertex1, RotateRight1)),
+                    Seed4);
+                Vertex2 = vmulq_n_u32(
+                    veorq_u32(Vertex2, vshlq_u32(Vertex2, RotateRight2)),
+                    Seed5);
             }
         }
 
@@ -269,6 +289,16 @@ GraphHashKeys_NEON(
                                 NumberOfKeys,
                                 Keys,
                                 PhNeonMulshrolate4RX);
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            return HashKeysNeon(Graph,
+                                NumberOfKeys,
+                                Keys,
+                                PhNeonXorShiftMultiplyRX);
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            return HashKeysNeon(Graph,
+                                NumberOfKeys,
+                                Keys,
+                                PhNeonMultiplyXorShiftMultiplyRX);
         default:
             return IsUsingAssigned16(Graph)
                 ? GraphHashKeys16(Graph, NumberOfKeys, Keys)

@@ -9,10 +9,11 @@ Module Name:
 Abstract:
 
     This module implements AVX2 and AVX-512 vectorized GraphHashKeys and
-    GraphHashKeys16 routines across all four curated PerfectHash hash
-    functions: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, and
-    Mulshrolate4RX, supporting standard power-of-two CHM, bipartite
-    power-of-two CHM, and Lemire FastRange32 bipartite CHM.
+    GraphHashKeys16 routines across all six curated PerfectHash hash functions:
+    MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX,
+    XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX, supporting standard
+    power-of-two CHM, bipartite power-of-two CHM, and Lemire FastRange32
+    bipartite CHM.
 
     All functions carry explicit per-function target attributes so portable
     builds (-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF) compile cleanly while runtime
@@ -172,8 +173,8 @@ GraphHashKeys##Name##_AVX2(                                                    \
     Seed5Ymm = _mm256_set1_epi32((int)Seed5);                                  \
     HashMaskYmm = _mm256_set1_epi32((int)Mask);                                \
     BipartiteOffsetYmm = _mm256_set1_epi32((int)Table->HashModulus);           \
-    Shift1Xmm = _mm_cvtsi32_si128((int)Seed3.Byte1);                           \
-    Shift2Xmm = _mm_cvtsi32_si128((int)Seed3.Byte2);                           \
+    Shift1Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte1 & 31u));                   \
+    Shift2Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte2 & 31u));                   \
     Rot1RightXmm = _mm_cvtsi32_si128((int)Rot1);                               \
     Rot1LeftXmm = _mm_cvtsi32_si128((int)((32u - Rot1) & 31u));                \
     Rot2RightXmm = _mm_cvtsi32_si128((int)Rot2);                               \
@@ -395,8 +396,8 @@ GraphHashKeys16##Name##_AVX2(                                                  \
     HashMaskYmm = _mm256_set1_epi32((int)Mask);                                \
     BipartiteOffsetYmm = _mm256_set1_epi32((int)Table->HashModulus);           \
     Mask16Ymm = _mm256_set1_epi32(0x0000FFFF);                                 \
-    Shift1Xmm = _mm_cvtsi32_si128((int)Seed3.Byte1);                           \
-    Shift2Xmm = _mm_cvtsi32_si128((int)Seed3.Byte2);                           \
+    Shift1Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte1 & 31u));                   \
+    Shift2Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte2 & 31u));                   \
     Rot1RightXmm = _mm_cvtsi32_si128((int)Rot1);                               \
     Rot1LeftXmm = _mm_cvtsi32_si128((int)((32u - Rot1) & 31u));                \
     Rot2RightXmm = _mm_cvtsi32_si128((int)Rot2);                               \
@@ -597,8 +598,8 @@ GraphHashKeys##Name##_AVX512(                                                  \
     Rot2Zmm = _mm512_set1_epi32((int)(Seed3.Byte3 & 31u));                     \
     MsrRot1Zmm = _mm512_set1_epi32((int)(Seed3.Byte1 & 31u));                  \
     MsrRot2Zmm = _mm512_set1_epi32((int)(Seed3.Byte2 & 31u));                  \
-    Shift1Xmm = _mm_cvtsi32_si128((int)Seed3.Byte1);                           \
-    Shift2Xmm = _mm_cvtsi32_si128((int)Seed3.Byte2);                           \
+    Shift1Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte1 & 31u));                   \
+    Shift2Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte2 & 31u));                   \
     Index1Zmm = _mm512_loadu_si512((const __m512i *)&PhAvx512InterleaveLowIdx[0]); \
     Index2Zmm = _mm512_loadu_si512((const __m512i *)&PhAvx512InterleaveHighIdx[0]); \
     (void)Seed4Zmm;                                                            \
@@ -789,8 +790,8 @@ GraphHashKeys16##Name##_AVX512(                                                \
     Rot2Zmm = _mm512_set1_epi32((int)(Seed3.Byte3 & 31u));                     \
     MsrRot1Zmm = _mm512_set1_epi32((int)(Seed3.Byte1 & 31u));                  \
     MsrRot2Zmm = _mm512_set1_epi32((int)(Seed3.Byte2 & 31u));                  \
-    Shift1Xmm = _mm_cvtsi32_si128((int)Seed3.Byte1);                           \
-    Shift2Xmm = _mm_cvtsi32_si128((int)Seed3.Byte2);                           \
+    Shift1Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte1 & 31u));                   \
+    Shift2Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte2 & 31u));                   \
     (void)Seed4Zmm;                                                            \
     (void)Seed5Zmm;                                                            \
     (void)HashMaskZmm;                                                         \
@@ -934,9 +935,9 @@ End:                                                                           \
     U2Zmm = _mm512_rorv_epi32(                                 \
         _mm512_mullo_epi32(KeysZmm, Seed2Zmm), MsrRot2Zmm);
 
-#define SCALAR_BODY_MSR                              \
-    Vertex1 = ((Key * Seed1) >> Seed3.Byte1) & Mask; \
-    Vertex2 = ((Key * Seed2) >> Seed3.Byte2) & Mask;
+#define SCALAR_BODY_MSR                                      \
+    Vertex1 = ((Key * Seed1) >> (Seed3.Byte1 & 31u)) & Mask; \
+    Vertex2 = ((Key * Seed2) >> (Seed3.Byte2 & 31u)) & Mask;
 
 // 2. MultiplyShiftRX
 #define AVX2_BODY_MSRX                                                      \
@@ -959,9 +960,9 @@ End:                                                                           \
     U1Zmm = _mm512_mullo_epi32(KeysZmm, Seed1Zmm);    \
     U2Zmm = _mm512_mullo_epi32(KeysZmm, Seed2Zmm);
 
-#define SCALAR_BODY_MSRX                    \
-    Vertex1 = (Key * Seed1) >> Seed3.Byte1; \
-    Vertex2 = (Key * Seed2) >> Seed3.Byte1;
+#define SCALAR_BODY_MSRX                            \
+    Vertex1 = (Key * Seed1) >> (Seed3.Byte1 & 31u); \
+    Vertex2 = (Key * Seed2) >> (Seed3.Byte1 & 31u);
 
 // 3. Mulshrolate2RX
 #define AVX2_BODY_MS2RX                                                     \
@@ -996,9 +997,11 @@ End:                                                                           \
     U1Zmm = _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed1Zmm), Rot1Zmm); \
     U2Zmm = _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm), Rot2Zmm);
 
-#define SCALAR_BODY_MS2RX                                             \
-    Vertex1 = RotateRight32(Key * Seed1, Seed3.Byte2) >> Seed3.Byte1; \
-    Vertex2 = RotateRight32(Key * Seed2, Seed3.Byte3) >> Seed3.Byte1;
+#define SCALAR_BODY_MS2RX                                                     \
+    Vertex1 = RotateRight32(Key * Seed1, Seed3.Byte2 & 31u) >>                \
+              (Seed3.Byte1 & 31u);                                            \
+    Vertex2 = RotateRight32(Key * Seed2, Seed3.Byte3 & 31u) >>                \
+              (Seed3.Byte1 & 31u);
 
 // 4. Mulshrolate4RX
 #define AVX2_BODY_MS4RX                                                     \
@@ -1051,30 +1054,154 @@ End:                                                                           \
         _mm512_rorv_epi32(_mm512_mullo_epi32(KeysZmm, Seed2Zmm), Rot2Zmm),  \
         Seed5Zmm);
 
-#define SCALAR_BODY_MS4RX                                                       \
-    Vertex1 = (RotateRight32(Key * Seed1, Seed3.Byte2) * Seed4) >> Seed3.Byte1; \
-    Vertex2 = (RotateRight32(Key * Seed2, Seed3.Byte3) * Seed5) >> Seed3.Byte1;
+#define SCALAR_BODY_MS4RX                                                     \
+    Vertex1 = (RotateRight32(Key * Seed1, Seed3.Byte2 & 31u) * Seed4) >>      \
+              (Seed3.Byte1 & 31u);                                            \
+    Vertex2 = (RotateRight32(Key * Seed2, Seed3.Byte3 & 31u) * Seed5) >>      \
+              (Seed3.Byte1 & 31u);
 
-// Instantiate all 16 routines (4 curated hashes x {32, 16} x {AVX2, AVX512})
+// 5. XorShiftMultiplyRX
+#define AVX2_BODY_XSMRX                                                     \
+    Vertex1Ymm = _mm256_srl_epi32(                                          \
+        _mm256_mullo_epi32(                                                 \
+            _mm256_xor_si256(KeysYmm,                                       \
+                             _mm256_srl_epi32(KeysYmm, Rot1RightXmm)),      \
+            Seed1Ymm),                                                      \
+        Shift1Xmm);                                                         \
+    Vertex2Ymm = _mm256_srl_epi32(                                          \
+        _mm256_mullo_epi32(                                                 \
+            _mm256_xor_si256(KeysYmm,                                       \
+                             _mm256_srl_epi32(KeysYmm, Rot2RightXmm)),      \
+            Seed2Ymm),                                                      \
+        Shift1Xmm);
+
+#define AVX2_FR_XSMRX                                                       \
+    U1Ymm = _mm256_mullo_epi32(                                             \
+        _mm256_xor_si256(KeysYmm,                                           \
+                         _mm256_srl_epi32(KeysYmm, Rot1RightXmm)),          \
+        Seed1Ymm);                                                          \
+    U2Ymm = _mm256_mullo_epi32(                                             \
+        _mm256_xor_si256(KeysYmm,                                           \
+                         _mm256_srl_epi32(KeysYmm, Rot2RightXmm)),          \
+        Seed2Ymm);
+
+#define AVX512_BODY_XSMRX                                                   \
+    Vertex1Zmm = _mm512_srl_epi32(                                          \
+        _mm512_mullo_epi32(                                                 \
+            _mm512_xor_si512(KeysZmm,                                       \
+                             _mm512_srlv_epi32(KeysZmm, Rot1Zmm)),          \
+            Seed1Zmm),                                                      \
+        Shift1Xmm);                                                         \
+    Vertex2Zmm = _mm512_srl_epi32(                                          \
+        _mm512_mullo_epi32(                                                 \
+            _mm512_xor_si512(KeysZmm,                                       \
+                             _mm512_srlv_epi32(KeysZmm, Rot2Zmm)),          \
+            Seed2Zmm),                                                      \
+        Shift1Xmm);
+
+#define AVX512_FR_XSMRX                                                     \
+    U1Zmm = _mm512_mullo_epi32(                                             \
+        _mm512_xor_si512(KeysZmm, _mm512_srlv_epi32(KeysZmm, Rot1Zmm)),     \
+        Seed1Zmm);                                                          \
+    U2Zmm = _mm512_mullo_epi32(                                             \
+        _mm512_xor_si512(KeysZmm, _mm512_srlv_epi32(KeysZmm, Rot2Zmm)),     \
+        Seed2Zmm);
+
+#define SCALAR_BODY_XSMRX                                                     \
+    Vertex1 = ((Key ^ (Key >> (Seed3.Byte2 & 31u))) * Seed1) >>               \
+              (Seed3.Byte1 & 31u);                                            \
+    Vertex2 = ((Key ^ (Key >> (Seed3.Byte3 & 31u))) * Seed2) >>               \
+              (Seed3.Byte1 & 31u);
+
+// 6. MultiplyXorShiftMultiplyRX
+#define AVX2_BODY_MXSMRX                                                    \
+    Vertex1Ymm = _mm256_mullo_epi32(KeysYmm, Seed1Ymm);                     \
+    Vertex1Ymm = _mm256_srl_epi32(                                          \
+        _mm256_mullo_epi32(                                                 \
+            _mm256_xor_si256(Vertex1Ymm,                                    \
+                             _mm256_srl_epi32(Vertex1Ymm, Rot1RightXmm)),   \
+            Seed4Ymm),                                                      \
+        Shift1Xmm);                                                         \
+    Vertex2Ymm = _mm256_mullo_epi32(KeysYmm, Seed2Ymm);                     \
+    Vertex2Ymm = _mm256_srl_epi32(                                          \
+        _mm256_mullo_epi32(                                                 \
+            _mm256_xor_si256(Vertex2Ymm,                                    \
+                             _mm256_srl_epi32(Vertex2Ymm, Rot2RightXmm)),   \
+            Seed5Ymm),                                                      \
+        Shift1Xmm);
+
+#define AVX2_FR_MXSMRX                                                      \
+    U1Ymm = _mm256_mullo_epi32(KeysYmm, Seed1Ymm);                          \
+    U1Ymm = _mm256_mullo_epi32(                                             \
+        _mm256_xor_si256(U1Ymm, _mm256_srl_epi32(U1Ymm, Rot1RightXmm)),     \
+        Seed4Ymm);                                                          \
+    U2Ymm = _mm256_mullo_epi32(KeysYmm, Seed2Ymm);                          \
+    U2Ymm = _mm256_mullo_epi32(                                             \
+        _mm256_xor_si256(U2Ymm, _mm256_srl_epi32(U2Ymm, Rot2RightXmm)),     \
+        Seed5Ymm);
+
+#define AVX512_BODY_MXSMRX                                                  \
+    Vertex1Zmm = _mm512_mullo_epi32(KeysZmm, Seed1Zmm);                     \
+    Vertex1Zmm = _mm512_srl_epi32(                                          \
+        _mm512_mullo_epi32(                                                 \
+            _mm512_xor_si512(Vertex1Zmm,                                    \
+                             _mm512_srlv_epi32(Vertex1Zmm, Rot1Zmm)),       \
+            Seed4Zmm),                                                      \
+        Shift1Xmm);                                                         \
+    Vertex2Zmm = _mm512_mullo_epi32(KeysZmm, Seed2Zmm);                     \
+    Vertex2Zmm = _mm512_srl_epi32(                                          \
+        _mm512_mullo_epi32(                                                 \
+            _mm512_xor_si512(Vertex2Zmm,                                    \
+                             _mm512_srlv_epi32(Vertex2Zmm, Rot2Zmm)),       \
+            Seed5Zmm),                                                      \
+        Shift1Xmm);
+
+#define AVX512_FR_MXSMRX                                                    \
+    U1Zmm = _mm512_mullo_epi32(KeysZmm, Seed1Zmm);                          \
+    U1Zmm = _mm512_mullo_epi32(                                             \
+        _mm512_xor_si512(U1Zmm, _mm512_srlv_epi32(U1Zmm, Rot1Zmm)),         \
+        Seed4Zmm);                                                          \
+    U2Zmm = _mm512_mullo_epi32(KeysZmm, Seed2Zmm);                          \
+    U2Zmm = _mm512_mullo_epi32(                                             \
+        _mm512_xor_si512(U2Zmm, _mm512_srlv_epi32(U2Zmm, Rot2Zmm)),         \
+        Seed5Zmm);
+
+#define SCALAR_BODY_MXSMRX                                                     \
+    Vertex1 = Key * Seed1;                                                     \
+    Vertex1 = ((Vertex1 ^ (Vertex1 >> (Seed3.Byte2 & 31u))) * Seed4) >>        \
+              (Seed3.Byte1 & 31u);                                             \
+    Vertex2 = Key * Seed2;                                                     \
+    Vertex2 = ((Vertex2 ^ (Vertex2 >> (Seed3.Byte3 & 31u))) * Seed5) >>        \
+              (Seed3.Byte1 & 31u);
+
+// Instantiate all 24 routines (6 curated hashes x {32, 16} x {AVX2, AVX512})
 DEFINE_GRAPH_HASH_KEYS_AVX2(MultiplyShiftR, AVX2_BODY_MSR, AVX2_FR_MSR, SCALAR_BODY_MSR)
 DEFINE_GRAPH_HASH_KEYS_AVX2(MultiplyShiftRX, AVX2_BODY_MSRX, AVX2_FR_MSRX, SCALAR_BODY_MSRX)
 DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate2RX, AVX2_BODY_MS2RX, AVX2_FR_MS2RX, SCALAR_BODY_MS2RX)
 DEFINE_GRAPH_HASH_KEYS_AVX2(Mulshrolate4RX, AVX2_BODY_MS4RX, AVX2_FR_MS4RX, SCALAR_BODY_MS4RX)
+DEFINE_GRAPH_HASH_KEYS_AVX2(XorShiftMultiplyRX, AVX2_BODY_XSMRX, AVX2_FR_XSMRX, SCALAR_BODY_XSMRX)
+DEFINE_GRAPH_HASH_KEYS_AVX2(MultiplyXorShiftMultiplyRX, AVX2_BODY_MXSMRX, AVX2_FR_MXSMRX, SCALAR_BODY_MXSMRX)
 
 DEFINE_GRAPH_HASH_KEYS16_AVX2(MultiplyShiftR, AVX2_BODY_MSR, AVX2_FR_MSR, SCALAR_BODY_MSR)
 DEFINE_GRAPH_HASH_KEYS16_AVX2(MultiplyShiftRX, AVX2_BODY_MSRX, AVX2_FR_MSRX, SCALAR_BODY_MSRX)
 DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate2RX, AVX2_BODY_MS2RX, AVX2_FR_MS2RX, SCALAR_BODY_MS2RX)
 DEFINE_GRAPH_HASH_KEYS16_AVX2(Mulshrolate4RX, AVX2_BODY_MS4RX, AVX2_FR_MS4RX, SCALAR_BODY_MS4RX)
+DEFINE_GRAPH_HASH_KEYS16_AVX2(XorShiftMultiplyRX, AVX2_BODY_XSMRX, AVX2_FR_XSMRX, SCALAR_BODY_XSMRX)
+DEFINE_GRAPH_HASH_KEYS16_AVX2(MultiplyXorShiftMultiplyRX, AVX2_BODY_MXSMRX, AVX2_FR_MXSMRX, SCALAR_BODY_MXSMRX)
 
 DEFINE_GRAPH_HASH_KEYS_AVX512(MultiplyShiftR, AVX512_BODY_MSR, AVX512_FR_MSR, SCALAR_BODY_MSR)
 DEFINE_GRAPH_HASH_KEYS_AVX512(MultiplyShiftRX, AVX512_BODY_MSRX, AVX512_FR_MSRX, SCALAR_BODY_MSRX)
 DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate2RX, AVX512_BODY_MS2RX, AVX512_FR_MS2RX, SCALAR_BODY_MS2RX)
 DEFINE_GRAPH_HASH_KEYS_AVX512(Mulshrolate4RX, AVX512_BODY_MS4RX, AVX512_FR_MS4RX, SCALAR_BODY_MS4RX)
+DEFINE_GRAPH_HASH_KEYS_AVX512(XorShiftMultiplyRX, AVX512_BODY_XSMRX, AVX512_FR_XSMRX, SCALAR_BODY_XSMRX)
+DEFINE_GRAPH_HASH_KEYS_AVX512(MultiplyXorShiftMultiplyRX, AVX512_BODY_MXSMRX, AVX512_FR_MXSMRX, SCALAR_BODY_MXSMRX)
 
 DEFINE_GRAPH_HASH_KEYS16_AVX512(MultiplyShiftR, AVX512_BODY_MSR, AVX512_FR_MSR, SCALAR_BODY_MSR)
 DEFINE_GRAPH_HASH_KEYS16_AVX512(MultiplyShiftRX, AVX512_BODY_MSRX, AVX512_FR_MSRX, SCALAR_BODY_MSRX)
 DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate2RX, AVX512_BODY_MS2RX, AVX512_FR_MS2RX, SCALAR_BODY_MS2RX)
 DEFINE_GRAPH_HASH_KEYS16_AVX512(Mulshrolate4RX, AVX512_BODY_MS4RX, AVX512_FR_MS4RX, SCALAR_BODY_MS4RX)
+DEFINE_GRAPH_HASH_KEYS16_AVX512(XorShiftMultiplyRX, AVX512_BODY_XSMRX, AVX512_FR_XSMRX, SCALAR_BODY_XSMRX)
+DEFINE_GRAPH_HASH_KEYS16_AVX512(MultiplyXorShiftMultiplyRX, AVX512_BODY_MXSMRX, AVX512_FR_MXSMRX, SCALAR_BODY_MXSMRX)
 
 #else
 

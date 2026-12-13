@@ -12,6 +12,11 @@
 ## Unreleased
 
 ### Added
+- Added symmetric `XorShiftMultiplyRX` (3 seeds, 1 multiply/leg) and
+  `MultiplyXorShiftMultiplyRX` (5 seeds, 2 multiplies/leg) hash functions across
+  scalar C, AVX2, AVX-512, ARM64 NEON, RawDog JIT (x64 & ARM64), LLVM JIT,
+  CUDA `Chm02`, NVRTC/CUDA codegen, C/C++/Rust/Python codegen, Online C APIs,
+  and Python bindings.
 - Added `--DisableOddSeeds` (`--UseRawSeeds`), `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`,
   `PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS`, and Python `disable_odd_seeds` /
   `--disable-odd-seeds` to revert to unfiltered RNG seed draws for A/B comparison.
@@ -29,17 +34,19 @@
   `MultiplyShiftRX` and equal-5-bit-count `MultiplyShiftR`/`Mulshrolate2RX` so
   `0x80000000` avoids guaranteed odd-multiplier fixed-point self-loops whenever
   its shifted/rotated bit remains nonzero), shift/rotate seed bytes are
-  normalized into valid ranges (`[1, 31]` for rotational hashes and FastRange
-  `MultiplyShiftR`; `[0, HashShift]` for power-of-two `MultiplyShiftR`), and
-  after 64 attempts at a given table size every 4th attempt falls back to raw
-  RNG seed draws across all CPU solving modes and CUDA `Chm02` host-side
-  seeding (`GraphCuLoadNewSeeds`) unless `--DisableOddSeeds` is set.
-- Consolidated the supported hash roster to the curated symmetric 4-hash set
-  (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`),
-  retiring asymmetric `Mulshrolate1RX`/`Mulshrolate3RX` and 34 legacy hash
-  variants. This is an intentional breaking renumbering of native/CLI numeric
-  hash IDs (`1..4`), public online hash enums (`PH_ONLINE_JIT_HASH_FUNCTION`
-  and `PH_ONLINE_RAWDOG_HASH_FUNCTION` `0..3`, guarded at runtime by Python
+  normalized into valid ranges (`[1, 31]` for rotational/xorshift hashes and
+  FastRange `MultiplyShiftR`; `[0, HashShift]` for power-of-two
+  `MultiplyShiftR`), and after 64 attempts at a given table size every 4th
+  attempt falls back to raw RNG seed draws across all CPU solving modes and
+  CUDA `Chm02` host-side seeding (`GraphCuLoadNewSeeds`) unless
+  `--DisableOddSeeds` is set.
+- Consolidated the supported hash roster to the curated symmetric 6-hash set
+  (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`,
+  `XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX`), retiring asymmetric
+  `Mulshrolate1RX`/`Mulshrolate3RX` and 34 legacy hash variants. This is an
+  intentional breaking renumbering of native/CLI numeric hash IDs (`1..6`),
+  public online hash enums (`PH_ONLINE_JIT_HASH_FUNCTION` and
+  `PH_ONLINE_RAWDOG_HASH_FUNCTION` `0..5`, guarded at runtime by Python
   `PhOnline*GetHashAbiVersion() == 2` checks, advisory C ABI version queries,
   and `PerfectHashLLVM`/`PerfectHashCuda` V2 plugin symbols;
   `PhOnlineJitGetTableMetrics()` also now reports the public

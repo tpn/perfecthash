@@ -76,3 +76,4 @@
 
 ## Curated Hash Roster Consolidation (`examples/*`, 2026-12-12)
 - [x] Align `cpp-console-online-jit`, `cpp-console-online-rawdog-jit`, `cpp-console-online-cuda-nvrtc`, and `sqlite-online-jit` CLI parsers, virtual-table hash mapping, matrix benchmarks, and READMEs with the symmetric 4-hash curated set (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`).
+- [x] Extend all four standalone examples and their READMEs to support the new symmetric `XorShiftMultiplyRX` (`xorshiftmultiplyrx`) and `MultiplyXorShiftMultiplyRX` (`multiplyxorshiftmultiplyrx`) hash functions.

@@ -8,6 +8,8 @@ class GoodHashFunction(StrEnum):
     MultiplyShiftRX = "MultiplyShiftRX"
     Mulshrolate2RX = "Mulshrolate2RX"
     Mulshrolate4RX = "Mulshrolate4RX"
+    XorShiftMultiplyRX = "XorShiftMultiplyRX"
+    MultiplyXorShiftMultiplyRX = "MultiplyXorShiftMultiplyRX"
 
 
 GOOD_HASH_FUNCTIONS: tuple[GoodHashFunction, ...] = tuple(GoodHashFunction)

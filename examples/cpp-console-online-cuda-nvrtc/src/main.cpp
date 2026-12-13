@@ -49,7 +49,9 @@ bool is_supported_hash_name(std::string const& name)
   return (name == "multiplyshiftr" ||
           name == "multiplyshiftrx" ||
           name == "mulshrolate2rx" ||
-          name == "mulshrolate4rx");
+          name == "mulshrolate4rx" ||
+          name == "xorshiftmultiplyrx" ||
+          name == "multiplyxorshiftmultiplyrx");
 }
 
 PH_ONLINE_JIT_HASH_FUNCTION parse_hash_function(std::string const& name)
@@ -58,6 +60,8 @@ PH_ONLINE_JIT_HASH_FUNCTION parse_hash_function(std::string const& name)
   if (name == "multiplyshiftrx") { return PhOnlineJitHashMultiplyShiftRX; }
   if (name == "mulshrolate2rx") { return PhOnlineJitHashMulshrolate2RX; }
   if (name == "mulshrolate4rx") { return PhOnlineJitHashMulshrolate4RX; }
+  if (name == "xorshiftmultiplyrx") { return PhOnlineJitHashXorShiftMultiplyRX; }
+  if (name == "multiplyxorshiftmultiplyrx") { return PhOnlineJitHashMultiplyXorShiftMultiplyRX; }
   return PhOnlineJitHashMulshrolate4RX;
 }
 
@@ -347,8 +351,9 @@ void print_usage(char const* argv0)
        "       [--dump-fragment] [--source-out <path>] [--embed-table-data]\n"
        "       [--csv] [--csv-header]\n"
        "       [--no-verify]\n";
-  std::cout << "Hash names: multiplyshiftr, multiplyshiftrx,\n";
-  std::cout << "            mulshrolate2rx, mulshrolate4rx\n";
+  std::cout << "Hash names: multiplyshiftr, multiplyshiftrx, mulshrolate2rx,\n";
+  std::cout << "            mulshrolate4rx, xorshiftmultiplyrx,\n";
+  std::cout << "            multiplyxorshiftmultiplyrx\n";
 }
 
 double elapsed_ms(steady_clock::time_point start, steady_clock::time_point end)
@@ -729,6 +734,17 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
         u1 = rotr32_host(d32 * s1, seed3_byte2) * s4;
         u2 = rotr32_host(d32 * s2, seed3_byte3) * s5;
         break;
+      case PhOnlineJitHashXorShiftMultiplyRX:
+        u1 = (d32 ^ (d32 >> (seed3_byte2 & 31u))) * s1;
+        u2 = (d32 ^ (d32 >> (seed3_byte3 & 31u))) * s2;
+        break;
+      case PhOnlineJitHashMultiplyXorShiftMultiplyRX: {
+        auto const t1 = d32 * s1;
+        auto const t2 = d32 * s2;
+        u1 = (t1 ^ (t1 >> (seed3_byte2 & 31u))) * s4;
+        u2 = (t2 ^ (t2 >> (seed3_byte3 & 31u))) * s5;
+        break;
+      }
       default:
         throw std::runtime_error("Unsupported FastRange hash function for host slot analysis");
     }
@@ -769,6 +785,24 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
       auto vertex2 = rotr32_host(downsized32 * seed2_32, seed3_byte3);
       vertex2 = vertex2 * seed5_32;
       vertex2 >>= seed3_byte1;
+      return {vertex1, second_offset + vertex2};
+    }
+    case PhOnlineJitHashXorShiftMultiplyRX: {
+      auto const vertex1 =
+          ((downsized32 ^ (downsized32 >> (seed3_byte2 & 31u))) * seed1_32) >>
+          seed3_byte1;
+      auto const vertex2 =
+          ((downsized32 ^ (downsized32 >> (seed3_byte3 & 31u))) * seed2_32) >>
+          seed3_byte1;
+      return {vertex1, second_offset + vertex2};
+    }
+    case PhOnlineJitHashMultiplyXorShiftMultiplyRX: {
+      auto const t1 = downsized32 * seed1_32;
+      auto const t2 = downsized32 * seed2_32;
+      auto const vertex1 =
+          ((t1 ^ (t1 >> (seed3_byte2 & 31u))) * seed4_32) >> seed3_byte1;
+      auto const vertex2 =
+          ((t2 ^ (t2 >> (seed3_byte3 & 31u))) * seed5_32) >> seed3_byte1;
       return {vertex1, second_offset + vertex2};
     }
   }

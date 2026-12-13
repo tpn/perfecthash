@@ -22,10 +22,10 @@ Abstract:
 #define SEED4 Seed4
 #define SEED5 Seed5
 
-#define SEED3_BYTE1 Seed3.Byte1
-#define SEED3_BYTE2 Seed3.Byte2
-#define SEED3_BYTE3 Seed3.Byte3
-#define SEED3_BYTE4 Seed3.Byte4
+#define SEED3_BYTE1 (Seed3.Byte1 & 31u)
+#define SEED3_BYTE2 (Seed3.Byte2 & 31u)
+#define SEED3_BYTE3 (Seed3.Byte3 & 31u)
+#define SEED3_BYTE4 (Seed3.Byte4 & 31u)
 
 NOINLINE
 HRESULT
@@ -80,8 +80,14 @@ PerfectHashTableSeededHashMultiplyShiftR(
     ULARGE_INTEGER Result;
 
     UNREFERENCED_PARAMETER(Table);
-    ASSERT(NumberOfSeeds >= 3);
-    UNREFERENCED_PARAMETER(NumberOfSeeds);
+
+    if (!ARGUMENT_PRESENT(Seeds) || !ARGUMENT_PRESENT(Hash)) {
+        return E_POINTER;
+    }
+
+    if (NumberOfSeeds < 3) {
+        return PH_E_INVALID_NUMBER_OF_SEEDS;
+    }
 
     Seed1 = Seeds[0];
     Seed2 = Seeds[1];
@@ -125,8 +131,14 @@ PerfectHashTableSeededHashMultiplyShiftRX(
     ULARGE_INTEGER Result;
 
     UNREFERENCED_PARAMETER(Table);
-    ASSERT(NumberOfSeeds >= 3);
-    UNREFERENCED_PARAMETER(NumberOfSeeds);
+
+    if (!ARGUMENT_PRESENT(Seeds) || !ARGUMENT_PRESENT(Hash)) {
+        return E_POINTER;
+    }
+
+    if (NumberOfSeeds < 3) {
+        return PH_E_INVALID_NUMBER_OF_SEEDS;
+    }
 
     Seed1 = Seeds[0];
     Seed2 = Seeds[1];
@@ -170,8 +182,14 @@ PerfectHashTableSeededHashMulshrolate2RX(
     ULARGE_INTEGER Result;
 
     UNREFERENCED_PARAMETER(Table);
-    ASSERT(NumberOfSeeds >= 3);
-    UNREFERENCED_PARAMETER(NumberOfSeeds);
+
+    if (!ARGUMENT_PRESENT(Seeds) || !ARGUMENT_PRESENT(Hash)) {
+        return E_POINTER;
+    }
+
+    if (NumberOfSeeds < 3) {
+        return PH_E_INVALID_NUMBER_OF_SEEDS;
+    }
 
     Seed1 = Seeds[0];
     Seed2 = Seeds[1];
@@ -219,8 +237,14 @@ PerfectHashTableSeededHashMulshrolate4RX(
     ULARGE_INTEGER Result;
 
     UNREFERENCED_PARAMETER(Table);
-    ASSERT(NumberOfSeeds >= 5);
-    UNREFERENCED_PARAMETER(NumberOfSeeds);
+
+    if (!ARGUMENT_PRESENT(Seeds) || !ARGUMENT_PRESENT(Hash)) {
+        return E_POINTER;
+    }
+
+    if (NumberOfSeeds < 5) {
+        return PH_E_INVALID_NUMBER_OF_SEEDS;
+    }
 
     Seed1 = Seeds[0];
     Seed2 = Seeds[1];
@@ -237,6 +261,114 @@ PerfectHashTableSeededHashMulshrolate4RX(
     Vertex2 = DownsizedKey * SEED2;
     Vertex2 = RotateRight32(Vertex2, SEED3_BYTE3);
     Vertex2 = Vertex2 * SEED5;
+    Vertex2 = Vertex2 >> SEED3_BYTE1;
+
+    if (Vertex1 == Vertex2) {
+        return E_FAIL;
+    }
+
+    Result.LowPart = Vertex1;
+    Result.HighPart = Vertex2;
+
+    *Hash = Result.QuadPart;
+
+    return S_OK;
+}
+
+_Use_decl_annotations_
+HRESULT
+PerfectHashTableSeededHashXorShiftMultiplyRX(
+    PPERFECT_HASH_TABLE Table,
+    ULONG Key,
+    ULONG NumberOfSeeds,
+    PULONG Seeds,
+    PULONGLONG Hash
+    )
+{
+    ULONG Seed1;
+    ULONG Seed2;
+    ULONG_BYTES Seed3;
+    ULONG Vertex1;
+    ULONG Vertex2;
+    ULONG DownsizedKey;
+    ULARGE_INTEGER Result;
+
+    UNREFERENCED_PARAMETER(Table);
+
+    if (!ARGUMENT_PRESENT(Seeds) || !ARGUMENT_PRESENT(Hash)) {
+        return E_POINTER;
+    }
+
+    if (NumberOfSeeds < 3) {
+        return PH_E_INVALID_NUMBER_OF_SEEDS;
+    }
+
+    Seed1 = Seeds[0];
+    Seed2 = Seeds[1];
+    Seed3.AsULong = Seeds[2];
+    DownsizedKey = Key;
+
+    Vertex1 = (DownsizedKey ^ (DownsizedKey >> SEED3_BYTE2)) * SEED1;
+    Vertex1 = Vertex1 >> SEED3_BYTE1;
+
+    Vertex2 = (DownsizedKey ^ (DownsizedKey >> SEED3_BYTE3)) * SEED2;
+    Vertex2 = Vertex2 >> SEED3_BYTE1;
+
+    if (Vertex1 == Vertex2) {
+        return E_FAIL;
+    }
+
+    Result.LowPart = Vertex1;
+    Result.HighPart = Vertex2;
+
+    *Hash = Result.QuadPart;
+
+    return S_OK;
+}
+
+_Use_decl_annotations_
+HRESULT
+PerfectHashTableSeededHashMultiplyXorShiftMultiplyRX(
+    PPERFECT_HASH_TABLE Table,
+    ULONG Key,
+    ULONG NumberOfSeeds,
+    PULONG Seeds,
+    PULONGLONG Hash
+    )
+{
+    ULONG Seed1;
+    ULONG Seed2;
+    ULONG_BYTES Seed3;
+    ULONG Seed4;
+    ULONG Seed5;
+    ULONG Vertex1;
+    ULONG Vertex2;
+    ULONG DownsizedKey;
+    ULARGE_INTEGER Result;
+
+    UNREFERENCED_PARAMETER(Table);
+
+    if (!ARGUMENT_PRESENT(Seeds) || !ARGUMENT_PRESENT(Hash)) {
+        return E_POINTER;
+    }
+
+    if (NumberOfSeeds < 5) {
+        return PH_E_INVALID_NUMBER_OF_SEEDS;
+    }
+
+    Seed1 = Seeds[0];
+    Seed2 = Seeds[1];
+    Seed3.AsULong = Seeds[2];
+    Seed4 = Seeds[3];
+    Seed5 = Seeds[4];
+    DownsizedKey = Key;
+
+    Vertex1 = DownsizedKey * SEED1;
+    Vertex1 = (Vertex1 ^ (Vertex1 >> SEED3_BYTE2)) * SEED4;
+    Vertex1 = Vertex1 >> SEED3_BYTE1;
+
+    Vertex2 = DownsizedKey * SEED2;
+    Vertex2 = (Vertex2 ^ (Vertex2 >> SEED3_BYTE3)) * SEED5;
     Vertex2 = Vertex2 >> SEED3_BYTE1;
 
     if (Vertex1 == Vertex2) {

@@ -15,7 +15,7 @@ description: Agent companion for the PerfectHash UI: command builder guidance, e
   - Or `cd ui && npm run dev:full` to run UI + runner together.
 - Runner defaults to port 7071; override with `PERFECTHASH_UI_SERVER_PORT`.
 - UI can target a custom endpoint via `VITE_RUNNER_URL`.
-- Recommended hash set for exploration: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX.
+- Recommended hash set for exploration: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, MultiplyXorShiftMultiplyRX.
 - Common flags:
   - `--SkipTestAfterCreate` to skip verification/benchmarks.
   - `--Compile` to build generated outputs (msbuild must be on PATH).

@@ -480,10 +480,10 @@ InitializeHashJitSeeds(
 
     JitSeeds->Seed1 = Seeds[0];
     JitSeeds->Seed2 = Seeds[1];
-    JitSeeds->Seed3Byte1 = (Seed3 & 0xff);
-    JitSeeds->Seed3Byte2 = ((Seed3 >> 8) & 0xff);
-    JitSeeds->Seed3Byte3 = ((Seed3 >> 16) & 0xff);
-    JitSeeds->Seed3Byte4 = ((Seed3 >> 24) & 0xff);
+    JitSeeds->Seed3Byte1 = (Seed3 & 31u);
+    JitSeeds->Seed3Byte2 = ((Seed3 >> 8) & 31u);
+    JitSeeds->Seed3Byte3 = ((Seed3 >> 16) & 31u);
+    JitSeeds->Seed3Byte4 = ((Seed3 >> 24) & 31u);
     JitSeeds->Seed4 = Seeds[3];
     JitSeeds->Seed5 = Seeds[4];
     JitSeeds->HashMask = Mask;

@@ -1163,6 +1163,92 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
     EXPECT_EQ(0ULL, hnAttempts & 3ULL);
     EXPECT_TRUE(((hnS3 >> 8u) & 31u) == 0u || ((hnS3 >> 16u) & 31u) == 0u);
   }
+
+  // Verify both XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX clamp
+  // under-shifted explicit --Seeds and --Seed3Byte1MaskCounts Seed3.Byte1
+  // overrides across both 16-bit (Assigned16) and 32-bit
+  // (--DoNotTryUseHash16Impl) assignment widths without out-of-bounds writes.
+  int xsmIdx = 0;
+  for (const char *hashName :
+       {"XorShiftMultiplyRX", "MultiplyXorShiftMultiplyRX"}) {
+    for (bool force32 : {false, true}) {
+      const auto subSeedsOut =
+          retryDirectory_ / ("xsm-seeds-" + std::to_string(xsmIdx));
+      const auto subMaskOut =
+          retryDirectory_ / ("xsm-mask-" + std::to_string(xsmIdx));
+      ++xsmIdx;
+      ASSERT_TRUE(std::filesystem::create_directory(subSeedsOut));
+      ASSERT_TRUE(std::filesystem::create_directory(subMaskOut));
+
+      std::vector<std::string> seedsArgs = {
+          "PerfectHashCreate", keysPath.string(), subSeedsOut.string(),
+          "Chm01",             hashName,          "And",
+          "1",                 "--Silent",        "--NoFileIo",
+          "--Seeds=0,0,0x000b0710",
+          "--Rng=Philox43210", "--RngSeed=0x20261212"};
+      if (force32) {
+        seedsArgs.emplace_back("--DoNotTryUseHash16Impl");
+      }
+      ASSERT_EQ(S_OK, runCreate(seedsArgs));
+      {
+        const auto [sH, sR] = parseFirstCsv(subSeedsOut);
+        ASSERT_EQ(sH.size(), sR.size());
+        ASSERT_FALSE(getCol(sH, sR, "Seed3").empty());
+        ASSERT_FALSE(getCol(sH, sR, "NumberOfVertices").empty());
+        ASSERT_FALSE(getCol(sH, sR, "UsedAssigned16").empty());
+        EXPECT_EQ(force32 ? "N" : "Y", getCol(sH, sR, "UsedAssigned16"));
+        const uint32_t s3 =
+            static_cast<uint32_t>(std::stoul(getCol(sH, sR, "Seed3"), 0, 0));
+        const uint32_t numVerts = static_cast<uint32_t>(
+            std::stoul(getCol(sH, sR, "NumberOfVertices"), 0, 0));
+        uint32_t log2v = 0u;
+        while ((1u << log2v) < numVerts) {
+          ++log2v;
+        }
+        EXPECT_EQ(32u - log2v, s3 & 0xFFu);
+        EXPECT_EQ(0x07u, (s3 >> 8u) & 0xFFu);
+        EXPECT_EQ(0x0bu, (s3 >> 16u) & 0xFFu);
+      }
+
+      std::vector<std::string> maskArgs = {
+          "PerfectHashCreate",
+          keysPath.string(),
+          subMaskOut.string(),
+          "Chm01",
+          hashName,
+          "And",
+          "1",
+          "--Silent",
+          "--NoFileIo",
+          "--Seed3Byte1MaskCounts=0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,"
+          "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0",
+          "--Rng=Philox43210",
+          "--RngSeed=0x20261212"};
+      if (force32) {
+        maskArgs.emplace_back("--DoNotTryUseHash16Impl");
+      }
+      ASSERT_EQ(S_OK, runCreate(maskArgs));
+      {
+        const auto [wH, wR] = parseFirstCsv(subMaskOut);
+        ASSERT_EQ(wH.size(), wR.size());
+        ASSERT_FALSE(getCol(wH, wR, "Seed3").empty());
+        ASSERT_FALSE(getCol(wH, wR, "NumberOfVertices").empty());
+        ASSERT_FALSE(getCol(wH, wR, "UsedAssigned16").empty());
+        EXPECT_EQ(force32 ? "N" : "Y", getCol(wH, wR, "UsedAssigned16"));
+        const uint32_t s3 =
+            static_cast<uint32_t>(std::stoul(getCol(wH, wR, "Seed3"), 0, 0));
+        const uint32_t numVerts = static_cast<uint32_t>(
+            std::stoul(getCol(wH, wR, "NumberOfVertices"), 0, 0));
+        uint32_t log2v = 0u;
+        while ((1u << log2v) < numVerts) {
+          ++log2v;
+        }
+        EXPECT_EQ(32u - log2v, s3 & 0xFFu);
+        EXPECT_NE(0u, (s3 >> 8u) & 31u);
+        EXPECT_NE(0u, (s3 >> 16u) & 31u);
+      }
+    }
+  }
 }
 
 TEST(PerfectHashPcoreSelectTests,
