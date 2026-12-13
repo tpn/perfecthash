@@ -2120,7 +2120,8 @@ PhOnlineJitOpen(
     Context->ClassFactory = ClassFactory;
     Context->Online = Online;
     Context->CuConcurrency = 1;
-    Context->AttemptsBeforeTableResize = 32;
+    Context->AttemptsBeforeTableResize =
+        PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE;
 
     *ContextPointer = Context;
     return S_OK;

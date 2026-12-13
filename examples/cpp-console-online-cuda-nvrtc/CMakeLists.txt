@@ -74,14 +74,11 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
         FetchContent_MakeAvailable(PerfectHash)
         ph_select_online_target()
     endif()
-    if(PH_ONLINE_CUDA_NVRTC_TARGET)
-        get_target_property(_ph_includes ${PH_ONLINE_CUDA_NVRTC_TARGET}
-            INTERFACE_INCLUDE_DIRECTORIES)
-    elseif(perfecthash_SOURCE_DIR)
+    if(NOT PH_ONLINE_CUDA_NVRTC_TARGET AND perfecthash_SOURCE_DIR)
         set(_ph_includes "${perfecthash_SOURCE_DIR}/include")
         set(_ph_add_source ON)
     endif()
-else()
+elseif(NOT TARGET PerfectHash::OnlineJit)
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
     set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
     set(_ph_library_path "${CMAKE_LIBRARY_PATH}")
@@ -102,7 +99,14 @@ else()
     endif()
     find_package(PerfectHashOnlineJit REQUIRED)
     set(CMAKE_LIBRARY_PATH "${_ph_library_path}")
-    set(_ph_includes "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}")
+endif()
+
+if(NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+    set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::OnlineJit)
+endif()
+if(PH_ONLINE_CUDA_NVRTC_TARGET)
+    get_target_property(_ph_includes ${PH_ONLINE_CUDA_NVRTC_TARGET}
+        INTERFACE_INCLUDE_DIRECTORIES)
 endif()
 
 # CheckLanguage skips a preset compiler. Test that the selected pair can
@@ -197,18 +201,25 @@ if(_ph_build_solver OR NOT _ph_aot_mode STREQUAL "OFF")
     endif()
 endif()
 
+# A local SDK may expose the leaf itself. The driver includes <PerfectHash/...>.
+set(_ph_include_parent "")
+foreach(_dir IN LISTS _ph_includes)
+    string(REGEX REPLACE "^[$]<BUILD_INTERFACE:(.*)>$" "\\1" _dir "${_dir}")
+    if(EXISTS "${_dir}/PerfectHash/PerfectHashOnlineJit.h")
+        set(_ph_headers "${_dir}/PerfectHash")
+        break()
+    elseif(EXISTS "${_dir}/PerfectHashOnlineJit.h")
+        set(_ph_headers "${_dir}")
+        get_filename_component(_ph_include_name "${_dir}" NAME)
+        if(_ph_include_name STREQUAL "PerfectHash")
+            get_filename_component(_ph_include_parent "${_dir}" DIRECTORY)
+        endif()
+        break()
+    endif()
+endforeach()
+
 set(_ph_aot OFF)
 if(NOT _ph_aot_mode STREQUAL "OFF")
-    foreach(_dir IN LISTS _ph_includes)
-        string(REGEX REPLACE "^[$]<BUILD_INTERFACE:(.*)>$" "\\1" _dir "${_dir}")
-        if(EXISTS "${_dir}/PerfectHash/PerfectHashOnlineJit.h")
-            set(_ph_headers "${_dir}/PerfectHash")
-            break()
-        elseif(EXISTS "${_dir}/PerfectHashOnlineJit.h")
-            set(_ph_headers "${_dir}")
-            break()
-        endif()
-    endforeach()
     if(EXISTS "${_ph_headers}/PerfectHashOnlineJitCudaRuntime.cuh")
         file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_descriptor
             REGEX "PhOnlineJitGetCudaTableDescriptor")
@@ -353,9 +364,6 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
     if(TARGET PerfectHash::PerfectHashLLVM)
         set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET PerfectHash::PerfectHashLLVM)
     endif()
-else()
-    # Keep the SDK headers and library paired by the package finder.
-    set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::OnlineJit)
 endif()
 set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET ${PH_ONLINE_CUDA_NVRTC_TARGET})
 
@@ -388,18 +396,8 @@ target_link_libraries(cpp-console-online-cuda-nvrtc
         CUDA::cuda_driver
 )
 
-# The target supplies its SDK's headers. A local override may point at
-# the leaf itself, while the driver includes <PerfectHash/...>.
-if(NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
-    get_filename_component(_ph_include_name "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}" NAME)
-    if(_ph_include_name STREQUAL "PerfectHash")
-        get_filename_component(_ph_include_parent "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}" DIRECTORY)
-        target_include_directories(
-            cpp-console-online-cuda-nvrtc
-            PRIVATE
-                "${_ph_include_parent}"
-        )
-    endif()
+if(_ph_include_parent)
+    target_include_directories(cpp-console-online-cuda-nvrtc PRIVATE "${_ph_include_parent}")
 endif()
 
 target_compile_definitions(

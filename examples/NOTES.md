@@ -185,3 +185,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - Automatic architecture selection applies to the solver and the AOT driver independently of which lookup implementation is enabled.
 - Visual Studio needs the CUDA build integration for its selected toolset. Its isolated CMake language check runs before enabling CUDA. Other generators probe nvcc with the selected host compiler and flags.
 - The precompiled lookup uses the public hash ID from the same SDK as the library. Its value can differ from the internal raw table hash ID.
+- Chm02 resets its attempt counter on resize. The example uses the SDK default of 128 attempts per graph size to allow the periodic raw seed draws starting at attempt 68.

@@ -103,3 +103,5 @@
 - [x] Reuse parent PerfectHash targets and pass compiler options to the solver-only CUDA check.
 - [x] Detect missing nvcc link inputs before enabling automatic AOT.
 - [x] Use the same headers for AOT detection and compilation when a parent already supplies the SDK.
+- [x] Let online GPU solves reach the periodic raw seed fallback before resizing.
+- [x] Use the imported SDK target for both the header probe and the local link.

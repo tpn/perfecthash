@@ -3488,8 +3488,11 @@ benchmark_result run_benchmark(options const& opts)
 #ifdef PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE
     create_flags |= PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
     auto const workers = static_cast<std::uint32_t>(std::max(1, opts.build_threads));
-    throw_if_bad(PhOnlineJitSetCudaSolveOptions(context.value, opts.device_ordinal, workers, 32u),
-                 "PhOnlineJitSetCudaSolveOptions");
+    throw_if_bad(
+        PhOnlineJitSetCudaSolveOptions(
+            context.value, opts.device_ordinal, workers,
+            PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE),
+        "PhOnlineJitSetCudaSolveOptions");
 #else
     throw std::runtime_error("This PerfectHash SDK does not support --cuda-solve");
 #endif

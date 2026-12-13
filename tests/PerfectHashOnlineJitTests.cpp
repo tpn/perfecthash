@@ -1050,6 +1050,33 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   constexpr auto bipartite = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
   constexpr auto fast = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
   constexpr auto wide = PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
+
+  // With both rotations pinned to zero, odd multipliers make the high bit
+  // hash to the same vertex on both legs. The default resize budget must
+  // reach the raw seed fallback so the unpinned second multiplier can vary.
+  {
+    const uint32_t keys[] = {1u, 0x80000000u};
+    const uint32_t seeds[] = {0x80000001u, 0u, 0x00202000u, 1u, 1u};
+    ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(raw, 0x2019090319811024ULL, 1),
+              S_OK);
+    ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds, 5), S_OK);
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMulshrolate4RX,
+                                         keys, 2, gpu, &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(created, &metrics), S_OK);
+    EXPECT_EQ(metrics.NumberOfTableResizeEvents, 0u);
+    uint32_t indexes[2]{};
+    ASSERT_EQ(PhOnlineJitIndex32Batch(created, keys, 2, indexes), S_OK);
+    EXPECT_LT(indexes[0], 2u);
+    EXPECT_LT(indexes[1], 2u);
+    EXPECT_NE(indexes[0], indexes[1]);
+    ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, nullptr, 0), S_OK);
+    ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(raw, 0, 0), S_OK);
+  }
+
   bool first = true;
   for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
                     PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX}) {

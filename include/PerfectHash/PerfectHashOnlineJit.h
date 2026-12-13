@@ -148,12 +148,16 @@ PhOnlineJitSetMaxConcurrency(
 
 //
 // Configure subsequent CUDA_SOLVE creations. Defaults are device 0, one
-// solver, Philox43210 and 32 attempts per graph size. DeviceOrdinal must be
-// nonnegative and is checked against the visible devices at creation.
+// solver, Philox43210 and 128 attempts per graph size. The default allows
+// periodic raw seed draws after 64 attempts. A budget of at least 68
+// attempts is needed to reach the first such draw at a given graph size.
+// DeviceOrdinal must be nonnegative. Creation checks device visibility.
 // CuConcurrency (1..65535) must fit the host and online concurrency limits.
 // Each solver uses its own CUDA context on the selected device. No CPU
 // solvers participate. AttemptsBeforeTableResize must be positive.
 //
+
+#define PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE 128u
 
 PH_ONLINE_JIT_API
 int32_t

@@ -148,7 +148,11 @@ An NVRTC example with custom tiling follows.
 - `--max-keys <N>` / `--max-probe-keys <N>`
 - `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`)
 - `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, ~2.55–2.62 bits/key sharded 8-bit `PilotMphf` supporting full-width 64-bit keys)
-- `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and 32 attempts before resize, incompatible with `--compact-pilot`)
+- `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and
+  128 attempts before resize, incompatible with `--compact-pilot`). This budget
+  lets the solver try raw seeds every fourth attempt after 64 attempts.
+  Use `PhOnlineJitSetCudaSolveOptions` to select a different budget in an
+  application. A 32-attempt budget resizes before the first raw draw.
 - `--fastrange` (`PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--bipartite` (`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--build-threads <N>` (solver concurrency, defaults to one GPU solver with `--cuda-solve` or `min(16, hardware_concurrency)` on CPU)
