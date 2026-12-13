@@ -2349,7 +2349,31 @@ IsValidSeedMasks(
 //      vertex bits whenever 1 <= r < 32 - s, paying 4RX critical-path latency
 //      for 2RX Vertex2 mixing quality.  Do not reintroduce odd-leg variants.
 //
-// 2. Legacy Crc32*, Jenkins*, Djb*, Fnv, and post-whitened Scratch (AESENC(Key,
+// 2. Default odd multiplicands & normalized shift/rotate bytes:
+//
+//    Over Z / 2^32 Z, multiplication x -> (x * S) mod 2^32 is bijective iff S
+//    is odd.  An even multiplier S = 2^k * u annihilates the top k bits of the
+//    input and forces the bottom k bits of the product to 0; if followed by
+//    rotr32(..., r) >> s (1 <= r <= 32 - s), those constant 0 bits rotate into
+//    surviving bit-planes of the vertex index, rendering half (or more) of the
+//    vertex array unreachable.  Similarly, a zero rotation count (r == 0)
+//    collapses (Key * S1) * S4 into Key * (S1 * S4 mod 2^32) by associativity.
+//    The solver therefore normalizes multiplicative seeds to odd values (with
+//    an even-attempt singly-even alternation on one unpinned multiplier in
+//    Classic non-bipartite mode on MultiplyShiftRX, or on MultiplyShiftR /
+//    Mulshrolate2RX when both legs share the same 5-bit shift/rotate count,
+//    avoiding guaranteed odd-multiplier 0x80000000 fixed-point self-loops
+//    whenever the shifted/rotated 0x80000000 bit remains nonzero) and
+//    normalizes shift/rotate bytes into [1, 31] for rotational hashes and
+//    FastRange MultiplyShiftR, or [0, HashShift] for power-of-two
+//    MultiplyShiftR.  After 64 attempts at a given table size, every 4th
+//    attempt falls back to raw unfiltered RNG seed draws so keysets requiring
+//    zero rotation or even multipliers remain solvable without resizing
+//    (unless --DisableOddSeeds / DisableOddSeeds is explicitly requested; the
+//    memory-safety Seed3.Byte1 >= HashShift clamp on
+//    non-FastRange RX hashes always applies).
+//
+// 3. Legacy Crc32*, Jenkins*, Djb*, Fnv, and post-whitened Scratch (AESENC(Key,
 //    Seed), where AddRoundKey runs after SubBytes/MixColumns and thus produces
 //    isomorphic graphs across all seeds unless pre-whitened) were retired for
 //    poor cross-platform portability or poor graph-solving performance.
@@ -3188,10 +3212,24 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG UseFastRange:1;
 
         //
+        // When set, disables the default normalization of random multiplicative
+        // seeds to odd 32-bit integers (with Classic even-attempt singly-even
+        // alternation on MultiplyShiftRX and equal-5-bit-count MultiplyShiftR /
+        // Mulshrolate2RX), shift/rotate bytes ([1, 31] for rotational hashes
+        // and FastRange MultiplyShiftR; [0, HashShift] for power-of-two
+        // MultiplyShiftR), and the post-64-attempt 1-in-4 raw RNG fallback,
+        // reverting all attempts to unfiltered RNG seed draws for A/B
+        // benchmarking while retaining the non-FastRange RX
+        // Seed3.Byte1 >= HashShift memory-safety clamp.
+        //
+
+        ULONGLONG DisableOddSeeds:1;
+
+        //
         // Unused bits.
         //
 
-        ULONGLONG Unused:19;
+        ULONGLONG Unused:18;
     };
 
     LONGLONG AsLongLong;

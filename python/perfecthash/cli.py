@@ -114,6 +114,13 @@ def create(
             help="Emit the C CLI --UseFastRange flag.",
         ),
     ] = False,
+    disable_odd_seeds: Annotated[
+        bool,
+        typer.Option(
+            "--disable-odd-seeds",
+            help="Emit the C CLI --DisableOddSeeds flag.",
+        ),
+    ] = False,
     graph_impl: Annotated[
         int | None,
         typer.Option(
@@ -163,6 +170,7 @@ def create(
         do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
         use_bipartite_graph=bipartite,
         use_fast_range=fast_range,
+        disable_odd_seeds=disable_odd_seeds,
         graph_impl=graph_impl,
         max_solve_time_in_seconds=max_solve_time_in_seconds,
     )
@@ -283,6 +291,13 @@ def bulk_create(
             help="Emit the C CLI --UseFastRange flag.",
         ),
     ] = False,
+    disable_odd_seeds: Annotated[
+        bool,
+        typer.Option(
+            "--disable-odd-seeds",
+            help="Emit the C CLI --DisableOddSeeds flag.",
+        ),
+    ] = False,
     graph_impl: Annotated[
         int | None,
         typer.Option(
@@ -336,6 +351,7 @@ def bulk_create(
         do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
         use_bipartite_graph=bipartite,
         use_fast_range=fast_range,
+        disable_odd_seeds=disable_odd_seeds,
         graph_impl=graph_impl,
         max_solve_time_in_seconds=max_solve_time_in_seconds,
     )
@@ -404,6 +420,13 @@ def build_online(
         bool,
         typer.Option("--fast-range", help="Enable Lemire FastRange sizing."),
     ] = False,
+    disable_odd_seeds: Annotated[
+        bool,
+        typer.Option(
+            "--disable-odd-seeds",
+            help="Disable odd multiplicative seed biasing (use raw RNG seeds).",
+        ),
+    ] = False,
     prefetch: Annotated[
         bool,
         typer.Option(
@@ -438,7 +461,12 @@ def build_online(
         if algorithm is not None
         else (
             TableAlgorithm.Chm01
-            if (bipartite or fast_range or hash_function is not None)
+            if (
+                bipartite
+                or fast_range
+                or disable_odd_seeds
+                or hash_function is not None
+            )
             else TableAlgorithm.PilotMphf
         )
     )
@@ -455,6 +483,7 @@ def build_online(
             hash_function=effective_hash,
             bipartite=bipartite,
             fast_range=fast_range,
+            disable_odd_seeds=disable_odd_seeds,
             prefetch=prefetch,
             key_size_bytes=width_lit,
         ) as table:

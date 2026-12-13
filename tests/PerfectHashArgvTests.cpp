@@ -774,4 +774,393 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "Chm01", "23", "And", "1", "--Silent", "--NoFileIo"}));
 }
 
+TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
+  std::random_device entropy;
+  const auto candidate = std::filesystem::temp_directory_path() /
+      ("perfecthash-odd-seeds-" + std::to_string(entropy()) + "-" +
+       std::to_string(entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(candidate));
+  retryDirectory_ = candidate;
+
+  const auto keysDir = retryDirectory_ / "odd-seed-keys";
+  const auto oddOut = retryDirectory_ / "odd-seeds-out";
+  const auto rawOut1 = retryDirectory_ / "raw-seeds-out1";
+  const auto rawOut2 = retryDirectory_ / "raw-seeds-out2";
+  const auto msbOut = retryDirectory_ / "msb-classic-msrx-out";
+  const auto maskOut = retryDirectory_ / "partial-weighted-mask-out";
+  const auto rxClampOut = retryDirectory_ / "rx-byte1-clamp-out";
+  ASSERT_TRUE(std::filesystem::create_directory(keysDir));
+  ASSERT_TRUE(std::filesystem::create_directory(oddOut));
+  ASSERT_TRUE(std::filesystem::create_directory(rawOut1));
+  ASSERT_TRUE(std::filesystem::create_directory(rawOut2));
+  ASSERT_TRUE(std::filesystem::create_directory(msbOut));
+  ASSERT_TRUE(std::filesystem::create_directory(maskOut));
+  ASSERT_TRUE(std::filesystem::create_directory(rxClampOut));
+
+  const auto keysPath = keysDir / "OddSeeds600.keys";
+  {
+    std::vector<ULONG> keys(600);
+    for (size_t i = 0; i < keys.size(); ++i) {
+      keys[i] = static_cast<ULONG>((i + 1) * 17u);
+    }
+    std::ofstream file(keysPath, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(keys.data()),
+               static_cast<std::streamsize>(keys.size() * sizeof(ULONG)));
+    ASSERT_TRUE(file.good());
+  }
+
+  // Key 0x80000000 is fixed by every odd 32-bit multiplier modulo 2^32;
+  // Classic non-bipartite MultiplyShiftRX must solve this keyset cleanly via
+  // even-attempt singly-even Seed2 alternation.
+  const auto msbKeysPath = keysDir / "MsbFixedPoint8.keys";
+  {
+    const std::vector<ULONG> msbKeys = {1u, 2u, 3u, 4u,
+                                        5u, 6u, 7u, 0x80000000u};
+    std::ofstream file(msbKeysPath, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(msbKeys.data()),
+               static_cast<std::streamsize>(msbKeys.size() * sizeof(ULONG)));
+    ASSERT_TRUE(file.good());
+  }
+
+  auto runCreate = [&](const std::vector<std::string> &args) -> HRESULT {
+    PPERFECT_HASH_CONTEXT fresh = nullptr;
+#ifdef PH_WINDOWS
+    HRESULT hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+        IID_PERFECT_HASH_CONTEXT,
+        reinterpret_cast<void **>(&fresh));
+#else
+    HRESULT hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+        &IID_PERFECT_HASH_CONTEXT,
+        reinterpret_cast<void **>(&fresh));
+#endif
+    if (hr < 0 || fresh == nullptr) {
+      return hr;
+    }
+#ifdef PH_WINDOWS
+    std::vector<std::wstring> wideArgs;
+    std::wstring cmd;
+    for (size_t i = 0; i < args.size(); ++i) {
+      wideArgs.emplace_back(args[i].begin(), args[i].end());
+      if (i > 0) {
+        cmd.push_back(L' ');
+      }
+      cmd.append(wideArgs.back());
+    }
+    std::vector<PWSTR> argvw;
+    for (auto &w : wideArgs) {
+      argvw.push_back(const_cast<PWSTR>(w.c_str()));
+    }
+    hr = fresh->Vtbl->TableCreateArgvW(fresh,
+                                       static_cast<ULONG>(argvw.size()),
+                                       argvw.data(),
+                                       const_cast<PWSTR>(cmd.c_str()));
+#else
+    std::vector<char *> argva;
+    for (const auto &a : args) {
+      argva.push_back(const_cast<char *>(a.c_str()));
+    }
+    hr = fresh->Vtbl->TableCreateArgvA(
+        fresh, static_cast<ULONG>(argva.size()), argva.data());
+#endif
+    fresh->Vtbl->Release(fresh);
+    return hr;
+  };
+
+  auto parseFirstCsv = [](const std::filesystem::path &dir) {
+    std::filesystem::path csvPath;
+    for (const auto &entry : std::filesystem::directory_iterator(dir)) {
+      if (entry.path().extension() == ".csv") {
+        csvPath = entry.path();
+        break;
+      }
+    }
+    std::ifstream in(csvPath);
+    std::string headerLine;
+    std::string rowLine;
+    std::getline(in, headerLine);
+    std::getline(in, rowLine);
+
+    auto splitCsv = [](const std::string &line) {
+      std::vector<std::string> cols;
+      size_t start = 0;
+      bool inQuotes = false;
+      for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == '"') {
+          inQuotes = !inQuotes;
+        } else if (line[i] == ',' && !inQuotes) {
+          cols.push_back(line.substr(start, i - start));
+          start = i + 1;
+        }
+      }
+      cols.push_back(line.substr(start));
+      return cols;
+    };
+
+    return std::make_pair(splitCsv(headerLine), splitCsv(rowLine));
+  };
+
+  auto getCol = [](const std::vector<std::string> &h,
+                   const std::vector<std::string> &r,
+                   const std::string &name) -> std::string {
+    for (size_t i = 0; i < h.size() && i < r.size(); ++i) {
+      if (h[i] == name) {
+        return r[i];
+      }
+    }
+    return {};
+  };
+
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", keysPath.string(), oddOut.string(),
+                 "Chm01", "Mulshrolate4RX", "And", "1", "--Silent",
+                 "--NoFileIo", "--Rng=Philox43210", "--RngSeed=0x20261212"}));
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", keysPath.string(), rawOut1.string(),
+                 "Chm01", "Mulshrolate4RX", "And", "1", "--Silent",
+                 "--NoFileIo", "--DisableOddSeeds", "--Rng=Philox43210",
+                 "--RngSeed=0x20261212"}));
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", keysPath.string(), rawOut2.string(),
+                 "Chm01", "Mulshrolate4RX", "And", "1", "--Silent",
+                 "--NoFileIo", "--UseRawSeeds", "--Rng=Philox43210",
+                 "--RngSeed=0x20261212"}));
+
+  {
+    const auto [oddH, oddR] = parseFirstCsv(oddOut);
+    const auto [rawH1, rawR1] = parseFirstCsv(rawOut1);
+    const auto [rawH2, rawR2] = parseFirstCsv(rawOut2);
+    ASSERT_FALSE(oddH.empty());
+    ASSERT_EQ(oddH.size(), oddR.size());
+    ASSERT_FALSE(rawH1.empty());
+    ASSERT_EQ(rawH1.size(), rawR1.size());
+    ASSERT_FALSE(rawH2.empty());
+    ASSERT_EQ(rawH2.size(), rawR2.size());
+
+    for (const char *col :
+         {"Seed1", "Seed2", "Seed3", "Seed4", "Seed5", "Attempts"}) {
+      ASSERT_FALSE(getCol(oddH, oddR, col).empty()) << col;
+      ASSERT_FALSE(getCol(rawH1, rawR1, col).empty()) << col;
+      ASSERT_FALSE(getCol(rawH2, rawR2, col).empty()) << col;
+    }
+
+    const uint32_t oddS1 =
+        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed1"), 0, 0));
+    const uint32_t oddS2 =
+        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed2"), 0, 0));
+    const uint32_t oddS3 =
+        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed3"), 0, 0));
+    const uint32_t oddS4 =
+        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed4"), 0, 0));
+    const uint32_t oddS5 =
+        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed5"), 0, 0));
+    const uint64_t oddAttempts =
+        std::stoull(getCol(oddH, oddR, "Attempts"), 0, 0);
+    EXPECT_LE(oddAttempts, 64ULL);
+    EXPECT_EQ(1u, oddS1 & 1u);
+    EXPECT_EQ(1u, oddS2 & 1u);
+    EXPECT_EQ(1u, oddS4 & 1u);
+    EXPECT_EQ(1u, oddS5 & 1u);
+    EXPECT_NE(0u, (oddS3 >> 8u) & 31u);
+    EXPECT_NE(0u, (oddS3 >> 16u) & 31u);
+
+    // Raw opt-out on this deterministic seed draw yields an even Seed5
+    // (0x6e187bdc vs normalized 0x6e187bdd), proving normalization is off,
+    // and both alias spellings must produce bit-identical CSV outputs.
+    const uint32_t rawS5 = static_cast<uint32_t>(
+        std::stoul(getCol(rawH1, rawR1, "Seed5"), 0, 0));
+    EXPECT_EQ(0u, rawS5 & 1u);
+    EXPECT_NE(oddS5, rawS5);
+    for (const char *col :
+         {"Seed1", "Seed2", "Seed3", "Seed4", "Seed5", "Attempts"}) {
+      EXPECT_EQ(getCol(rawH1, rawR1, col), getCol(rawH2, rawR2, col));
+    }
+  }
+
+  // Bounded Classic non-bipartite regression tests with key 0x80000000
+  // present, including partial --Seeds overrides pinning one odd multiplier
+  // or equal shift/rotate bytes across both legs.
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", msbKeysPath.string(), msbOut.string(),
+                 "Chm01", "MultiplyShiftRX", "And", "1", "--Silent",
+                 "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
+                 "--Rng=Philox43210", "--RngSeed=0x20261212"}));
+  {
+    const auto [msbH, msbR] = parseFirstCsv(msbOut);
+    ASSERT_EQ(msbH.size(), msbR.size());
+    ASSERT_FALSE(getCol(msbH, msbR, "Seed1").empty());
+    ASSERT_FALSE(getCol(msbH, msbR, "Seed2").empty());
+    ASSERT_FALSE(getCol(msbH, msbR, "Attempts").empty());
+    const uint32_t s1 =
+        static_cast<uint32_t>(std::stoul(getCol(msbH, msbR, "Seed1"), 0, 0));
+    const uint32_t s2 =
+        static_cast<uint32_t>(std::stoul(getCol(msbH, msbR, "Seed2"), 0, 0));
+    const uint64_t msbAttempts =
+        std::stoull(getCol(msbH, msbR, "Attempts"), 0, 0);
+    EXPECT_LE(msbAttempts, 64ULL);
+    EXPECT_EQ(1u, s1 & 1u);
+    EXPECT_EQ(2u, s2 & 3u);
+  }
+
+  const auto msbPartial1 = retryDirectory_ / "msb-partial-s2-pinned";
+  const auto msbPartial2 = retryDirectory_ / "msb-partial-msr-eq-shift";
+  const auto msbPartial3 = retryDirectory_ / "msb-partial-m2rx-eq-rot";
+  ASSERT_TRUE(std::filesystem::create_directory(msbPartial1));
+  ASSERT_TRUE(std::filesystem::create_directory(msbPartial2));
+  ASSERT_TRUE(std::filesystem::create_directory(msbPartial3));
+
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", msbKeysPath.string(),
+                 msbPartial1.string(), "Chm01", "MultiplyShiftRX", "And", "1",
+                 "--Silent", "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
+                 "--Seeds=0,1", "--Rng=Philox43210",
+                 "--RngSeed=0x20261212"}));
+  {
+    const auto [pH, pR] = parseFirstCsv(msbPartial1);
+    ASSERT_EQ(pH.size(), pR.size());
+    ASSERT_FALSE(getCol(pH, pR, "Seed1").empty());
+    ASSERT_FALSE(getCol(pH, pR, "Seed2").empty());
+    ASSERT_FALSE(getCol(pH, pR, "Attempts").empty());
+    const uint32_t s1 =
+        static_cast<uint32_t>(std::stoul(getCol(pH, pR, "Seed1"), 0, 0));
+    const uint32_t s2 =
+        static_cast<uint32_t>(std::stoul(getCol(pH, pR, "Seed2"), 0, 0));
+    const uint64_t pAttempts =
+        std::stoull(getCol(pH, pR, "Attempts"), 0, 0);
+    EXPECT_LE(pAttempts, 64ULL);
+    EXPECT_EQ(2u, s1 & 3u);
+    EXPECT_EQ(1u, s2);
+  }
+
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", msbKeysPath.string(),
+                 msbPartial2.string(), "Chm01", "MultiplyShiftR", "And", "1",
+                 "--Silent", "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
+                 "--Seeds=0,0,0x1c1c", "--Rng=Philox43210",
+                 "--RngSeed=0x20261212"}));
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", msbKeysPath.string(),
+                 msbPartial3.string(), "Chm01", "Mulshrolate2RX", "And", "1",
+                 "--Silent", "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
+                 "--Seeds=0,0,0x010100",
+                 "--Rng=Philox43210", "--RngSeed=0x20261212"}));
+
+  // Partial weighted seed mask (--Seed3Byte1MaskCounts pinning Byte1 = 8) must
+  // still normalize and mask Seed3.Byte2 into [0, HashShift] (< 32) within the
+  // bounded normalized attempt window.
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", msbKeysPath.string(), maskOut.string(),
+                 "Chm01", "MultiplyShiftR", "And", "1", "--Silent",
+                 "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
+                 "--Rng=Philox43210", "--RngSeed=0x20261212",
+                 "--Seed3Byte1MaskCounts=0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,"
+                 "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"}));
+  {
+    const auto [mH, mR] = parseFirstCsv(maskOut);
+    ASSERT_EQ(mH.size(), mR.size());
+    ASSERT_FALSE(getCol(mH, mR, "Seed3").empty());
+    ASSERT_FALSE(getCol(mH, mR, "NumberOfVertices").empty());
+    ASSERT_FALSE(getCol(mH, mR, "Attempts").empty());
+    const uint32_t s3 =
+        static_cast<uint32_t>(std::stoul(getCol(mH, mR, "Seed3"), 0, 0));
+    const uint32_t numVerts = static_cast<uint32_t>(
+        std::stoul(getCol(mH, mR, "NumberOfVertices"), 0, 0));
+    const uint64_t mAttempts =
+        std::stoull(getCol(mH, mR, "Attempts"), 0, 0);
+    EXPECT_LE(mAttempts, 64ULL);
+    uint32_t log2v = 0u;
+    while ((1u << log2v) < numVerts) {
+      ++log2v;
+    }
+    const uint32_t hashShift = 32u - log2v;
+    EXPECT_EQ(8u, s3 & 0xFFu);
+    EXPECT_LE((s3 >> 8u) & 0xFFu, hashShift);
+    EXPECT_LT((s3 >> 8u) & 0xFFu, 32u);
+  }
+
+  // Explicit --Seeds supplying an under-shifted Seed3.Byte1 (0x08 < HashShift)
+  // on a maskless RX hash must clamp Byte1 up to HashShift while preserving
+  // explicit rotate bytes (0x01, 0x02).
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", msbKeysPath.string(), rxClampOut.string(),
+                 "Chm01", "Mulshrolate2RX", "And", "1", "--Silent",
+                 "--NoFileIo", "--Seeds=0,0,0x00020108",
+                 "--Rng=Philox43210", "--RngSeed=0x20261212"}));
+  {
+    const auto [rxH, rxR] = parseFirstCsv(rxClampOut);
+    ASSERT_EQ(rxH.size(), rxR.size());
+    ASSERT_FALSE(getCol(rxH, rxR, "Seed3").empty());
+    ASSERT_FALSE(getCol(rxH, rxR, "NumberOfVertices").empty());
+    const uint32_t s3 =
+        static_cast<uint32_t>(std::stoul(getCol(rxH, rxR, "Seed3"), 0, 0));
+    const uint32_t numVerts = static_cast<uint32_t>(
+        std::stoul(getCol(rxH, rxR, "NumberOfVertices"), 0, 0));
+    uint32_t log2v = 0u;
+    while ((1u << log2v) < numVerts) {
+      ++log2v;
+    }
+    EXPECT_EQ(32u - log2v, s3 & 0xFFu);
+    EXPECT_EQ(0x01u, (s3 >> 8u) & 0xFFu);
+    EXPECT_EQ(0x02u, (s3 >> 16u) & 0xFFu);
+  }
+
+  // Eight high-nibble multiples of 2^28 have no Classic Mulshrolate2RX
+  // solution at V = 16 when both rotation counts are forced nonzero; verify
+  // the post-64-attempt 1-in-4 raw RNG fallback solves without resizing.
+  const auto highNibKeysPath = keysDir / "HighNibble8.keys";
+  {
+    const std::vector<ULONG> highNibKeys = {
+        0x10000000u, 0x20000000u, 0x30000000u, 0x40000000u,
+        0x80000000u, 0x90000000u, 0xB0000000u, 0xC0000000u};
+    std::ofstream file(highNibKeysPath, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(highNibKeys.data()),
+               static_cast<std::streamsize>(highNibKeys.size() * sizeof(ULONG)));
+    ASSERT_TRUE(file.good());
+  }
+  const auto highNibOut = retryDirectory_ / "high-nibble-m2rx-out";
+  ASSERT_TRUE(std::filesystem::create_directory(highNibOut));
+  ASSERT_EQ(
+      S_OK,
+      runCreate({"PerfectHashCreate", highNibKeysPath.string(),
+                 highNibOut.string(), "Chm01", "Mulshrolate2RX", "And", "1",
+                 "--Silent", "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--TargetNumberOfSolutions=1", "--MaxAttempts=2048",
+                 "--Rng=Philox43210", "--RngSeed=0x2019090319811025"}));
+  {
+    const auto [hnH, hnR] = parseFirstCsv(highNibOut);
+    ASSERT_EQ(hnH.size(), hnR.size());
+    for (const char *col : {"Seed3", "NumberOfVertices", "Attempts"}) {
+      ASSERT_FALSE(getCol(hnH, hnR, col).empty()) << col;
+    }
+    const uint32_t hnS3 =
+        static_cast<uint32_t>(std::stoul(getCol(hnH, hnR, "Seed3"), 0, 0));
+    const uint32_t hnVerts = static_cast<uint32_t>(
+        std::stoul(getCol(hnH, hnR, "NumberOfVertices"), 0, 0));
+    const uint64_t hnAttempts =
+        std::stoull(getCol(hnH, hnR, "Attempts"), 0, 0);
+    EXPECT_EQ(16u, hnVerts);
+    EXPECT_GT(hnAttempts, 64ULL);
+    EXPECT_LE(hnAttempts, 2048ULL);
+    EXPECT_EQ(0ULL, hnAttempts & 3ULL);
+    EXPECT_TRUE(((hnS3 >> 8u) & 31u) == 0u || ((hnS3 >> 16u) & 31u) == 0u);
+  }
+}
+
 } // namespace

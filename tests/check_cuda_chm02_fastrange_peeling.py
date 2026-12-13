@@ -277,6 +277,7 @@ def verify_fastrange_pht1_mulshrolate4rx(
     row: dict[str, str],
     *,
     assigned16: bool,
+    expect_normalized_seeds: bool = True,
 ) -> None:
     raw = pht1_path.read_bytes()
     num_elements = int(row["NumberOfVertices"])
@@ -295,6 +296,19 @@ def verify_fastrange_pht1_mulshrolate4rx(
     seed5 = int(row["Seed5"], 0)
     s3_b2 = (seed3 >> 8) & 0x1F
     s3_b3 = (seed3 >> 16) & 0x1F
+    if expect_normalized_seeds and (
+        (seed1 & 1) == 0
+        or (seed2 & 1) == 0
+        or (seed4 & 1) == 0
+        or (seed5 & 1) == 0
+        or s3_b2 == 0
+        or s3_b3 == 0
+    ):
+        raise AssertionError(
+            f"Expected default odd/non-zero seeds in Chm02, got "
+            f"seed1=0x{seed1:08x} seed2=0x{seed2:08x} seed3=0x{seed3:08x} "
+            f"seed4=0x{seed4:08x} seed5=0x{seed5:08x}"
+        )
     index_mask = 0xFFFF if assigned16 else 0xFFFFFFFF
 
     for expected_idx, key in enumerate(keys):
@@ -838,6 +852,46 @@ def main() -> int:
         verify_fastrange_pht1_mulshrolate4rx(
             pht1_prod_best[0], keys_12k_z, row_prod_best, assigned16=True
         )
+
+        row_raw_fr, _ = run_chm02(
+            exe,
+            path_12k_z,
+            root / "out-raw-seeds-fastrange",
+            "Mulshrolate4RX",
+            [
+                "--UseFastRange",
+                "--DisableOddSeeds",
+                "--Rng=Philox43210",
+                "--RngSeed=2026",
+            ],
+            require_debug_tokens=False,
+        )
+        pht1_raw_fr = list((root / "out-raw-seeds-fastrange").rglob("*.pht1"))
+        if len(pht1_raw_fr) != 1:
+            raise AssertionError(
+                f"Expected 1 .pht1 for --DisableOddSeeds FastRange, found {pht1_raw_fr}"
+            )
+        verify_fastrange_pht1_mulshrolate4rx(
+            pht1_raw_fr[0],
+            keys_12k_z,
+            row_raw_fr,
+            assigned16=True,
+            expect_normalized_seeds=False,
+        )
+        raw_mults = [
+            int(row_raw_fr[col], 0)
+            for col in ("Seed1", "Seed2", "Seed4", "Seed5")
+        ]
+        raw_s3 = int(row_raw_fr["Seed3"], 0)
+        if (
+            all((m & 1) == 1 for m in raw_mults)
+            and ((raw_s3 >> 8) & 0x1F) != 0
+            and ((raw_s3 >> 16) & 0x1F) != 0
+        ):
+            raise AssertionError(
+                "Expected --DisableOddSeeds Chm02 solve to observe at least "
+                f"one unnormalized seed, got row={row_raw_fr}"
+            )
 
         row_prod_tail32, _ = run_chm02(
             exe,

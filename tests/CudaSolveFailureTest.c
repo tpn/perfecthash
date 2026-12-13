@@ -1031,6 +1031,9 @@ main(
             ExitCode = CheckBudget(Online, 0x08000001u, 0x08000003u, 1, FALSE);
         }
         if (ExitCode == 0) {
+            ExitCode = CheckBudget(Online, 0x02000001u, 0x02000003u, 3, FALSE);
+        }
+        if (ExitCode == 0) {
             ExitCode = CheckAttemptCap(Online,
                                        TableCreateParameterFixedAttemptsId);
         }
