@@ -22,6 +22,7 @@ PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 = 1 << 3
 PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
 PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE = 1 << 5
 PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT = 1 << 6
+PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 7
 
 PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH = 1 << 0
 PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH = 1 << 1
@@ -691,6 +692,7 @@ def build_jit_table(
     keys_are_sorted: bool = False,
     bipartite: bool = False,
     fast_range: bool = False,
+    disable_odd_seeds: bool = False,
     compact_pilot: bool = False,
     prefetch: bool = False,
     key_size_bytes: Literal[4, 8] = 4,
@@ -704,9 +706,10 @@ def build_jit_table(
             "Compact PilotMphf algorithm is non-order-preserving; "
             "set preserve_order=False"
         )
-    if compact_pilot and (bipartite or fast_range):
+    if compact_pilot and (bipartite or fast_range or disable_odd_seeds):
         raise ValueError(
-            "bipartite and fast_range flags only apply to the chm01 algorithm"
+            "bipartite, fast_range, and disable_odd_seeds flags only apply "
+            "to the chm01 algorithm"
         )
     if key_size_bytes not in (4, 8):
         raise ValueError(f"key_size_bytes must be 4 or 8, got {key_size_bytes}")
@@ -748,6 +751,9 @@ def build_jit_table(
     elif bipartite:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
 
+    if disable_odd_seeds:
+        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS
+
     compile_flags = PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH if prefetch else 0
 
     context = _ContextPointer()
@@ -776,6 +782,7 @@ def build_jit_table(
                     preserve_order
                     or bipartite
                     or fast_range
+                    or disable_odd_seeds
                     or compact_pilot
                 ):
                     raise NotImplementedError(
@@ -807,6 +814,7 @@ def build_jit_table(
                     preserve_order
                     or bipartite
                     or fast_range
+                    or disable_odd_seeds
                     or compact_pilot
                 ):
                     raise NotImplementedError(

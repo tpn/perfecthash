@@ -167,6 +167,26 @@ def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
         assert out32[32768] == 32768
         assert out32.tolist() == list(range(32769))
 
+    with build_table(
+        [1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37],
+        hash_function=GoodHashFunction.Mulshrolate2RX,
+        disable_odd_seeds=True,
+        preserve_order=True,
+    ) as raw_seeds_table:
+        assert raw_seeds_table.disable_odd_seeds is True
+        assert raw_seeds_table.index(1) == 0
+
+    from perfecthash.online.rawdog_jit import build_rawdog_jit_table
+
+    rawdog_keys = [1, 3, 5, 7, 11, 13, 17, 19]
+    with build_rawdog_jit_table(
+        rawdog_keys,
+        GoodHashFunction.Mulshrolate2RX,
+        disable_odd_seeds=True,
+    ) as rawdog_raw_tbl:
+        rawdog_indexes = [rawdog_raw_tbl.index(k) for k in rawdog_keys]
+        assert len(set(rawdog_indexes)) == len(rawdog_keys)
+
     keys64 = [0] + [(1 << 42) | ((33 - i) << 17) for i in range(1, 33)]
     with build_table(
         keys64,
@@ -185,6 +205,23 @@ def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
 
     with pytest.raises(ValueError, match="chm01"):
         build_table([0, 1, 2, 3], algorithm=TableAlgorithm.PilotMphf, fast_range=True)
+
+    with pytest.raises(ValueError, match="chm01"):
+        build_table(
+            [0, 1, 2, 3],
+            algorithm=TableAlgorithm.PilotMphf,
+            disable_odd_seeds=True,
+        )
+
+    from perfecthash.online.jit import build_jit_table
+
+    with pytest.raises(ValueError, match="chm01"):
+        build_jit_table(
+            [0, 1, 2, 3],
+            GoodHashFunction.Mulshrolate2RX,
+            compact_pilot=True,
+            disable_odd_seeds=True,
+        )
 
     keys32 = array(
         "I",

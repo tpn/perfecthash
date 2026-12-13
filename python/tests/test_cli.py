@@ -265,11 +265,13 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
             "--hash-function",
             "Mulshrolate2RX",
             "--fast-range",
+            "--disable-odd-seeds",
             "--emit-c-argv",
         ],
     )
     assert res_fr.exit_code == 0
     assert "--UseFastRange" in res_fr.stdout
+    assert "--DisableOddSeeds" in res_fr.stdout
 
     res_bp = runner.invoke(
         app,
@@ -340,6 +342,19 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
         assert res_fr_online.exit_code == 0
         assert "algorithm=chm01" in res_fr_online.stdout
 
+        nonzero_keys_file = tmp_path / "online_chm_nonzero.keys"
+        nonzero_keys_file.write_bytes(keys_arr[1:].tobytes())
+        res_raw_online = runner.invoke(
+            app,
+            [
+                "build-online",
+                str(nonzero_keys_file),
+                "--disable-odd-seeds",
+            ],
+        )
+        assert res_raw_online.exit_code == 0
+        assert "algorithm=chm01" in res_raw_online.stdout
+
         res_bad = runner.invoke(
             app,
             [
@@ -351,6 +366,18 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
             ],
         )
         assert res_bad.exit_code == 2
+
+        res_bad_raw = runner.invoke(
+            app,
+            [
+                "build-online",
+                str(keys_file),
+                "--algorithm",
+                "pilot_mphf",
+                "--disable-odd-seeds",
+            ],
+        )
+        assert res_bad_raw.exit_code == 2
 
     from array import array as _arr
 

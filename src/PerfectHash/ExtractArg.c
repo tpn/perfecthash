@@ -296,6 +296,8 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(Bipartite);
     DECL_ARG(UseFastRange);
     DECL_ARG(FastRange);
+    DECL_ARG(DisableOddSeeds);
+    DECL_ARG(UseRawSeeds);
 
     UNREFERENCED_PARAMETER(Allocator);
 
@@ -365,6 +367,11 @@ TryExtractArgTableCreateFlags(
     if (IS_EQUAL(UseFastRange) || IS_EQUAL(FastRange)) {
         Flags->UseFastRange = TRUE;
         Flags->UseBipartiteGraph = TRUE;
+        return S_OK;
+    }
+
+    if (IS_EQUAL(DisableOddSeeds) || IS_EQUAL(UseRawSeeds)) {
+        Flags->DisableOddSeeds = TRUE;
         return S_OK;
     }
 

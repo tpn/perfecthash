@@ -26,6 +26,7 @@ PH_ONLINE_RAWDOG_HASH_ABI_VERSION = 2
 PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS = 1 << 0
 PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER = 1 << 1
 PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
+PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 6
 
 PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
 
@@ -251,6 +252,7 @@ def build_rawdog_jit_table(
     *,
     preserve_order: bool = False,
     keys_are_sorted: bool = False,
+    disable_odd_seeds: bool = False,
     vector_width: int = 16,
     library_path: str | Path | None = None,
 ) -> RawdogJitTable:
@@ -294,6 +296,9 @@ def build_rawdog_jit_table(
     else:
         create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS
 
+    if disable_odd_seeds:
+        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS
+
     keys_ptr = ctypes.cast(c_keys, ctypes.POINTER(ctypes.c_uint32))
     table = _TablePointer()
 
@@ -309,9 +314,9 @@ def build_rawdog_jit_table(
             )
             _check_hresult("PhOnlineRawdogCreateTable32Ex", result)
         else:
-            if preserve_order:
+            if preserve_order or disable_odd_seeds:
                 raise NotImplementedError(
-                    "Loaded PerfectHash library does not support preserve_order"
+                    "Loaded PerfectHash library does not support extended create flags"
                 )
             result = library.PhOnlineRawdogCreateTable32(
                 context,

@@ -466,6 +466,21 @@ Table Create Flags:
         and extending 16-bit Assigned16 tables up to n = 65,536 keys.  Implies
         bipartite vertex partitioning.
 
+    --DisableOddSeeds | --UseRawSeeds
+
+        By default, 32-bit multiplicative seed draws are forced odd (seed |= 1,
+        with Classic even-attempt singly-even alternation on MultiplyShiftRX
+        and equal-5-bit-count MultiplyShiftR/Mulshrolate2RX to avoid guaranteed
+        odd-multiplier 0x80000000 fixed-point self-loops whenever its
+        shifted/rotated bit remains nonzero) and shift/rotate seed bytes are
+        normalized into valid ranges (1..31 for rotational hashes and FastRange
+        MultiplyShiftR; 0..HashShift for power-of-two MultiplyShiftR), falling
+        back to raw RNG draws every 4th attempt after 64 attempts.  Explicit
+        --Seeds and --Seed3Byte*MaskCounts values take precedence after
+        normalization.  Specifying this flag reverts all attempts to raw RNG
+        seed draws for A/B comparison (non-FastRange RX Seed3.Byte1 remains
+        clamped to [HashShift, 31] for memory safety).
+
     --UseOriginalSeededHashRoutines
 
         When set, uses the original (slower) seeded hash routines (the ones

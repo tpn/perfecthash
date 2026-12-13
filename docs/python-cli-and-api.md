@@ -65,6 +65,9 @@ Current `ph create` supports a small but real subset of the C create surface:
 - `--do-not-try-use-hash16-impl`
 - `--graph-impl`
 - `--max-solve-time-in-seconds`
+- `--bipartite`
+- `--fast-range`
+- `--disable-odd-seeds`
 
 It also supports:
 

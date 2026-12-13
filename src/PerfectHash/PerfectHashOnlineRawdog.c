@@ -37,7 +37,8 @@ struct PH_ONLINE_RAWDOG_TABLE {
     PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED |   \
     PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16 |     \
     PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE |         \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE           \
+    PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE |         \
+    PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS   \
 )
 
 static
@@ -363,6 +364,11 @@ PhOnlineRawdogCreateTable32Ex(
     } else if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE) != 0) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
+
+    TableCreateFlags.DisableOddSeeds =
+        ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS) != 0)
+            ? TRUE
+            : FALSE;
 
     Result = Context->Online->Vtbl->CreateTableFromKeys(
         Context->Online,

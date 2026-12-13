@@ -71,6 +71,7 @@ class BuildTableOptions(BaseModel):
     keys_are_sorted: bool = False
     bipartite: bool = False
     fast_range: bool = False
+    disable_odd_seeds: bool = False
     prefetch: bool = False
     vector_width: int = 16
     key_size_bytes: Literal[4, 8] = 4
@@ -121,6 +122,7 @@ class Table:
         backend: TableBackend,
         bipartite: bool = False,
         fast_range: bool = False,
+        disable_odd_seeds: bool = False,
         prefetch: bool = False,
     ) -> None:
         self._impl = impl
@@ -131,6 +133,7 @@ class Table:
         self.preserve_order = impl.preserve_order
         self.bipartite = bipartite or fast_range
         self.fast_range = fast_range
+        self.disable_odd_seeds = disable_odd_seeds
         self.prefetch = prefetch
         self.vector_width = impl.effective_vector_width
 
@@ -183,6 +186,7 @@ def build_table(
     keys_are_sorted: bool = False,
     bipartite: bool = False,
     fast_range: bool = False,
+    disable_odd_seeds: bool = False,
     prefetch: bool = False,
     vector_width: int = 16,
     key_size_bytes: Literal[4, 8] = 4,
@@ -209,9 +213,10 @@ def build_table(
             "Compact PilotMphf algorithm is non-order-preserving; "
             "set preserve_order=False."
         )
-    if is_pilot and (bipartite or fast_range):
+    if is_pilot and (bipartite or fast_range or disable_odd_seeds):
         raise ValueError(
-            "bipartite and fast_range flags only apply to the chm01 algorithm."
+            "bipartite, fast_range, and disable_odd_seeds flags only apply "
+            "to the chm01 algorithm."
         )
 
     options = BuildTableOptions(
@@ -222,6 +227,7 @@ def build_table(
         keys_are_sorted=keys_are_sorted,
         bipartite=(bipartite or fast_range) if not is_pilot else False,
         fast_range=fast_range if not is_pilot else False,
+        disable_odd_seeds=disable_odd_seeds if not is_pilot else False,
         prefetch=prefetch,
         vector_width=vector_width,
         key_size_bytes=key_size_bytes,
@@ -241,6 +247,7 @@ def build_table(
         keys_are_sorted=options.keys_are_sorted,
         bipartite=options.bipartite,
         fast_range=options.fast_range,
+        disable_odd_seeds=options.disable_odd_seeds,
         compact_pilot=is_pilot,
         prefetch=options.prefetch,
         key_size_bytes=options.key_size_bytes,
@@ -258,5 +265,6 @@ def build_table(
         backend=resolved_backend,
         bipartite=options.bipartite,
         fast_range=options.fast_range,
+        disable_odd_seeds=options.disable_odd_seeds,
         prefetch=options.prefetch,
     )

@@ -56,7 +56,8 @@ typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
     PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |     \
     PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |         \
     PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |         \
-    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT       \
+    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |     \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS   \
 )
 
 static
@@ -137,6 +138,11 @@ PhResolveOnlineJitCreateFlags(
     } else if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0) {
         TableCreateFlags->UseBipartiteGraph = TRUE;
     }
+
+    TableCreateFlags->DisableOddSeeds =
+        ((Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS) != 0)
+            ? TRUE
+            : FALSE;
 
     return S_OK;
 }
@@ -2288,7 +2294,8 @@ PhOnlineJitCreateTable32Ex(
         }
         if ((Flags & (PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
                       PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-                      PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)) != 0) {
+                      PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
+                      PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS)) != 0) {
             return E_INVALIDARG;
         }
         OrderFlags = Flags & (PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
@@ -2451,7 +2458,8 @@ PhOnlineJitCreateTable64Ex(
         }
         if ((Flags & (PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
                       PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-                      PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)) != 0) {
+                      PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
+                      PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS)) != 0) {
             return E_INVALIDARG;
         }
         OrderFlags = Flags & (PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
