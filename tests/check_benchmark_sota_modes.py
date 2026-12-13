@@ -18,6 +18,7 @@ ENV.pop("PERFECT_HASH_KEEP_OS_QOS", None)
 HAS_PROCESS_COMPARE = sys.platform != "win32"
 SKIP_LLVM_NOTICE = "Skipping unsupported llvm backend for requested table mode"
 WIN_PIN_PLACEHOLDER = "__PH_WIN_PIN_CPU_FLAG__"
+WIN_EXCLUDED_PIN_PLACEHOLDER = "__PH_WIN_EXCLUDED_PIN_CPU_FLAG__"
 
 
 def query_windows_own_group_cpus() -> (
@@ -154,6 +155,7 @@ def spawn_windows_child_with_verified_group_affinity(
     target_mask: int,
     target_cpu_set_ids: list[int],
     wait_timeout_ms: int,
+    thread_only: bool = False,
 ) -> tuple[int, str | None]:
     """Launch cmd suspended, bind & verify CPU sets + group affinity, and wait."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -202,7 +204,7 @@ def spawn_windows_child_with_verified_group_affinity(
         get_groups.restype = ctypes.c_uint16
         active_groups = max(1, int(get_groups()))
 
-    if active_groups == 1:
+    if active_groups == 1 and not thread_only:
         k32.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
         k32.SetProcessAffinityMask.restype = ctypes.c_int
         if not k32.SetProcessAffinityMask(
@@ -283,7 +285,12 @@ def spawn_windows_child_with_verified_group_affinity(
 
     set_def_sets = getattr(k32, "SetProcessDefaultCpuSets", None)
     get_def_sets = getattr(k32, "GetProcessDefaultCpuSets", None)
-    if set_def_sets is not None and get_def_sets is not None and target_cpu_set_ids:
+    if (
+        not thread_only
+        and set_def_sets is not None
+        and get_def_sets is not None
+        and target_cpu_set_ids
+    ):
         set_def_sets.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_uint32),
@@ -368,14 +375,24 @@ def run_windows_child_helper(argv: list[str]) -> int:
 
     own_group, group_cpus = info
     selected: list[tuple[int, int, int, int, int, int]] = []
+    thread_only = mode in (
+        "thread_only_exclude_fastest_pcore",
+        "thread_only_reject_excluded_cpu",
+    )
+    excluded_cpu = -1
     if mode in ("full_pcore", "full_mt"):
         selected = list(group_cpus)
-    elif mode == "exclude_fastest_pcore":
+    elif mode in (
+        "exclude_fastest_pcore",
+        "thread_only_exclude_fastest_pcore",
+        "thread_only_reject_excluded_cpu",
+    ):
         if len(group_cpus) < 2:
             with open(meta_path, "w", encoding="utf-8") as fh:
                 json.dump({"supported": True, "skipped": True}, fh)
             return 0
         best_full = max(group_cpus, key=lambda e: (e[3], e[4], e[0]))
+        excluded_cpu = best_full[0]
         selected = [e for e in group_cpus if e[0] != best_full[0]]
     elif mode == "mixed_class_pcore":
         if len(group_cpus) < 2:
@@ -427,19 +444,35 @@ def run_windows_child_helper(argv: list[str]) -> int:
     expected_best = max(selected, key=lambda e: (e[3], e[4], e[0]))[0]
     pin_cpu = selected[-1][0]
     resolved_cmd = [
-        f"--pin-cpu={pin_cpu}" if arg == WIN_PIN_PLACEHOLDER else arg for arg in cmd
+        (
+            f"--pin-cpu={pin_cpu}"
+            if arg == WIN_PIN_PLACEHOLDER
+            else (
+                f"--pin-cpu={excluded_cpu}"
+                if arg == WIN_EXCLUDED_PIN_PLACEHOLDER
+                else arg
+            )
+        )
+        for arg in cmd
     ]
     meta_record: dict[str, int | bool | str] = {
         "supported": True,
         "skipped": False,
+        "thread_only": thread_only,
         "group": own_group,
         "mask": mask_bits,
         "permitted_count": len(selected),
         "expected_pcore": expected_best,
+        "excluded_cpu": excluded_cpu,
         "pin_cpu": pin_cpu,
     }
     rc, err_msg = spawn_windows_child_with_verified_group_affinity(
-        resolved_cmd, own_group, mask_bits, cpu_set_ids, wait_timeout_ms
+        resolved_cmd,
+        own_group,
+        mask_bits,
+        cpu_set_ids,
+        wait_timeout_ms,
+        thread_only=thread_only,
     )
     if err_msg is not None:
         meta_record["error"] = err_msg
@@ -1258,6 +1291,7 @@ def main():
                 for win_mode in (
                     "full_pcore",
                     "exclude_fastest_pcore",
+                    "thread_only_exclude_fastest_pcore",
                     "mixed_class_pcore",
                 ):
                     w_meta, w_proc = run_windows_policy_child(
@@ -1277,6 +1311,30 @@ def main():
                             f"Windows {win_mode} --pin-pcore selected CPU "
                             f"{w_cpu} (lk={w_lk}), expected {exp_pcore} "
                             f"(meta={w_meta}):\n{w_proc.stdout}"
+                        )
+                w_rej_meta, w_rej_proc = run_windows_policy_child(
+                    "thread_only_reject_excluded_cpu",
+                    "--keys=256",
+                    WIN_EXCLUDED_PIN_PLACEHOLDER,
+                    *fast,
+                )
+                if w_rej_meta.get("supported") and not w_rej_meta.get("skipped"):
+                    if w_rej_proc.returncode == 0:
+                        raise AssertionError(
+                            "Expected --pin-cpu on caller-thread-excluded CPU "
+                            f"({w_rej_meta.get('excluded_cpu')}) to fail "
+                            f"(meta={w_rej_meta}):\n{w_rej_proc.stdout}"
+                        )
+                    if (
+                        "excluded by process/thread affinity"
+                        not in w_rej_proc.stdout.lower()
+                        and "setthreadaffinitymask failed"
+                        not in w_rej_proc.stdout.lower()
+                    ):
+                        raise AssertionError(
+                            "Expected thread-affinity exclusion diagnostic for "
+                            f"--pin-cpu={w_rej_meta.get('excluded_cpu')}:\n"
+                            f"{w_rej_proc.stdout}"
                         )
             win_detected_pin_cpu = pcore_cpu
     elif (
@@ -1763,8 +1821,9 @@ def main():
             f"{out_conflict}"
         )
 
-    # Out-of-range --pin-cpu must fail cleanly.
-    run("--keys=256", "--pin-cpu=999999", *fast, expect_ok=False)
+    # Out-of-range, negative, or signed/wraparound --pin-cpu must fail cleanly.
+    for bad_pin in ("999999", "-1", "-18446744073709551615", "+0"):
+        run("--keys=256", f"--pin-cpu={bad_pin}", *fast, expect_ok=False)
 
     # When built with Google Benchmark enabled, verify pinned --gbench runs
     # unpinned threadpool/multi-threaded solves and restores 1-CPU lookup affinity.
@@ -1789,6 +1848,24 @@ def main():
             raise AssertionError(
                 "Expected --gbench to be disabled at build time, "
                 f"but probe succeeded:\n{gb_probe.stdout}"
+            )
+        gb_neg = subprocess.run(
+            [
+                *EXE,
+                "--gbench",
+                "--pin-cpu=-18446744073709551615",
+                "--benchmark_list_tests=true",
+            ],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=30,
+            env=mt_env,
+        )
+        if gb_neg.returncode == 0:
+            raise AssertionError(
+                "Expected --gbench to reject negative wraparound --pin-cpu:\n"
+                f"{gb_neg.stdout}"
             )
         with tempfile.TemporaryDirectory() as td:
             gb_json_path = os.path.join(td, "gbench_pin.json")

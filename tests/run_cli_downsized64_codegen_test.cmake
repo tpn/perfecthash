@@ -1483,7 +1483,7 @@ if(can_run_c_test)
 "    main()\n"
       )
       execute_process(
-        COMMAND "${TEST_PYTHON}" "${cph_worker_py}" "${cph_worker_exe}" "${TEST_REQUIRE_ACCEL_BUILD}"
+        COMMAND "${TEST_PYTHON}" "${cph_worker_py}" "${cph_worker_exe}"
         RESULT_VARIABLE cph_pin_res
         OUTPUT_VARIABLE cph_pin_out
         ERROR_VARIABLE cph_pin_err

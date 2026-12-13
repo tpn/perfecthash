@@ -165,6 +165,26 @@ bool ParseUnsigned(const char *value, uint64_t *out) {
   return true;
 }
 
+bool ParseDecimalCpuId(const char *value, uint32_t *out) {
+  if (!value || !out || *value == '\0') {
+    return false;
+  }
+  for (const char *p = value; *p != '\0'; ++p) {
+    if (*p < '0' || *p > '9') {
+      return false;
+    }
+  }
+  errno = 0;
+  char *end = nullptr;
+  const unsigned long long parsed = std::strtoull(value, &end, 10);
+  if (errno != 0 || end == value || (end && *end != '\0') ||
+      parsed > 0x7fffffffULL) {
+    return false;
+  }
+  *out = static_cast<uint32_t>(parsed);
+  return true;
+}
+
 bool ParseUlongAuto(const char *value, ULONG *out) {
   if (!value || !out) {
     return false;
@@ -639,11 +659,11 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
     }
 
     if (StartsWith(arg, "--pin-cpu=")) {
-      uint64_t value = 0;
-      if (!ParseUnsigned(arg + 10, &value) || value > 0x7fffffffULL) {
+      uint32_t cpu_id = 0;
+      if (!ParseDecimalCpuId(arg + 10, &cpu_id)) {
         return false;
       }
-      options->pin_cpu = static_cast<uint32_t>(value);
+      options->pin_cpu = cpu_id;
       options->pin_cpu_set = true;
       continue;
     }
@@ -5121,12 +5141,12 @@ int main(int argc, char **argv) {
         continue;
       }
       if (StartsWith(argv[j], "--pin-cpu=")) {
-        uint64_t val = 0;
-        if (!ParseUnsigned(argv[j] + 10, &val) || val > 0x7fffffffULL) {
+        uint32_t cpu_id = 0;
+        if (!ParseDecimalCpuId(argv[j] + 10, &cpu_id)) {
           PrintUsage(argv ? argv[0] : nullptr);
           return 1;
         }
-        gbench_pin_cpu = static_cast<uint32_t>(val);
+        gbench_pin_cpu = cpu_id;
         gbench_pin_cpu_set = true;
         continue;
       }

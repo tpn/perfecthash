@@ -167,6 +167,7 @@ jobs:
         shell: pwsh
         env:
           PERFECT_HASH_ONLINE_MAX_CONCURRENCY: 1
+          PERFECTHASH_TEST_REQUIRE_WIN_QOS_READBACK: 1
         run: |
           $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
