@@ -432,6 +432,9 @@
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineJit.h">
       <Filter>Public Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineJitCudaRuntime.cuh">
+      <Filter>Public Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineRawdog.h">
       <Filter>Public Header Files</Filter>
     </ClInclude>

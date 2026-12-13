@@ -313,6 +313,10 @@ Return Value:
         goto End;
     }
 
+    if (Devices->NumberOfDevices <= 0) {
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
     Address = Allocator->Vtbl->Calloc(Allocator,
                                       Devices->NumberOfDevices,
                                       sizeof(Devices->Devices[0]));
@@ -454,9 +458,8 @@ Return Value:
     }
 
     //
-    // The CU component is a global component, which means it can't create
-    // instances of other global components like Rtl and Allocator during its
-    // initialization function.  So, we manually set them now.
+    // Each solver context owns a CU instance. Sharing one here would
+    // overwrite the allocator and leak both references on every solve.
     //
 
     Cu->Rtl = Context->Rtl;
@@ -534,7 +537,11 @@ DestroyCuRuntimeContext(
     )
 {
     PCU Cu;
+    LONG Index;
+    CU_RESULT CuResult;
     PALLOCATOR Allocator;
+    PPH_CU_DEVICE_CONTEXT DeviceContext;
+    PPH_CU_DEVICE_CONTEXTS DeviceContexts;
     PPH_CU_RUNTIME_CONTEXT CuRuntimeContext;
 
     if (!ARGUMENT_PRESENT(CuRuntimeContextPointer)) {
@@ -550,8 +557,25 @@ DestroyCuRuntimeContext(
     Allocator = Cu->Allocator;
 
     //
-    // TODO: loop through the device contexts and free any device-specific allocs.
+    // Graph rundown has finished. Destroy each private driver context
+    // and its streams, device allocations and modules. Initialization may
+    // have failed after creating only some of the contexts.
     //
+
+    DeviceContexts = CuRuntimeContext->CuDeviceContexts;
+    if (DeviceContexts) {
+        for (Index = 0;
+             Index < DeviceContexts->NumberOfDeviceContexts;
+             Index++) {
+            DeviceContext = &DeviceContexts->DeviceContexts[Index];
+            if (DeviceContext->Context) {
+                CuResult = Cu->CtxDestroy(DeviceContext->Context);
+                if (CU_FAILED(CuResult)) {
+                    CU_ERROR(DestroyCuRuntimeContext_CtxDestroy, CuResult);
+                }
+            }
+        }
+    }
 
     //
     // Free the array of PH_CU_DEVICE structs.

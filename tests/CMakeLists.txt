@@ -331,6 +331,7 @@ if(PERFECTHASH_HAS_CUDA)
     if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc)
         add_executable(perfecthash_online_jit_cuda_runtime_tests
             PerfectHashOnlineJitCudaRuntimeTests.cpp
+            PerfectHashOnlineJitCudaAot.cu
         )
         target_include_directories(perfecthash_online_jit_cuda_runtime_tests
             PRIVATE
@@ -340,6 +341,7 @@ if(PERFECTHASH_HAS_CUDA)
             PRIVATE
                 PerfectHash
                 CUDA::nvrtc
+                CUDA::cudart
                 ${CMAKE_DL_LIBS}
         )
         if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.2")
@@ -357,8 +359,11 @@ if(PERFECTHASH_HAS_CUDA)
                 PRIVATE PH_TEST_NVCC_COMPILER="${CUDAToolkit_NVCC_EXECUTABLE}"
             )
         endif()
-        perfecthash_apply_common_definitions(perfecthash_online_jit_cuda_runtime_tests)
+        perfecthash_apply_cuda_settings(perfecthash_online_jit_cuda_runtime_tests)
         set_target_properties(perfecthash_online_jit_cuda_runtime_tests PROPERTIES
+            CUDA_RUNTIME_LIBRARY Shared
+            CUDA_STANDARD 17
+            CUDA_STANDARD_REQUIRED YES
             CXX_STANDARD 17
             CXX_STANDARD_REQUIRED YES
         )

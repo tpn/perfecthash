@@ -28,6 +28,89 @@ typedef struct _PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN {
 } PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN;
 typedef PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN *PPERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN;
 
+//
+// Share the host-side bit extraction plan with the AOT descriptor. Each
+// consumer chooses its own cutoff for switching from runs to prefix masks.
+//
+
+FORCEINLINE
+ULONG
+PhGetCudaDownsizeRuns(
+    _In_ ULONGLONG DownsizeBitmap,
+    _Out_writes_to_(PERFECT_HASH_MAX_CUDA_DOWNSIZE_BIT_RUNS, return)
+        PPERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN Runs
+    )
+{
+    ULONG Bit;
+    ULONG RunCount;
+    ULONG StartBit;
+    ULONG RunLength;
+    ULONG OutOffset;
+
+    //
+    // Decompose DownsizeBitmap into contiguous 1-bit runs (at most 32 runs
+    // can exist in a 64-bit word).
+    //
+
+    Bit = 0;
+    RunCount = 0;
+    OutOffset = 0;
+
+    while (Bit < 64u) {
+        if (((DownsizeBitmap >> Bit) & 1ULL) == 0ULL) {
+            Bit++;
+            continue;
+        }
+
+        StartBit = Bit;
+        RunLength = 0;
+        while (Bit < 64u && ((DownsizeBitmap >> Bit) & 1ULL) != 0ULL) {
+            RunLength++;
+            Bit++;
+        }
+
+        Runs[RunCount].StartBit = StartBit;
+        Runs[RunCount].RunLength = RunLength;
+        Runs[RunCount].OutOffset = OutOffset;
+        OutOffset += RunLength;
+        RunCount++;
+    }
+
+    return RunCount;
+}
+
+FORCEINLINE
+VOID
+PhGetCudaDownsizeMoveMasks(
+    _In_ ULONGLONG DownsizeBitmap,
+    _Out_writes_(6) uint64_t *MoveMasks
+    )
+{
+    ULONG Stage;
+    ULONG Shift;
+    ULONGLONG Mask;
+    ULONGLONG Mk;
+    ULONGLONG Mp;
+    ULONGLONG Mv;
+
+    Mask = DownsizeBitmap;
+    Mk = (~Mask) << 1;
+
+    for (Stage = 0; Stage < 6u; Stage++) {
+        Mp = Mk ^ (Mk << 1);
+        Mp = Mp ^ (Mp << 2);
+        Mp = Mp ^ (Mp << 4);
+        Mp = Mp ^ (Mp << 8);
+        Mp = Mp ^ (Mp << 16);
+        Mp = Mp ^ (Mp << 32);
+        Mv = Mp & Mask;
+        MoveMasks[Stage] = Mv;
+        Shift = (1u << Stage);
+        Mask = (Mask ^ Mv) | (Mv >> Shift);
+        Mk = Mk & (~Mp);
+    }
+}
+
 /*++
 
 Routine Description:
@@ -65,7 +148,6 @@ EmitPerfectHashCudaDownsizeKeyRoutine(
     )
 {
     PCHAR Output;
-    ULONG Bit;
     ULONG Stage;
     ULONG Shift;
     ULONG RunCount;
@@ -74,13 +156,9 @@ EmitPerfectHashCudaDownsizeKeyRoutine(
     ULONG RunLength;
     ULONG OutOffset;
     ULONG RightShift;
-    ULONGLONG Mask;
-    ULONGLONG Mk;
-    ULONGLONG Mp;
-    ULONGLONG Mv;
     ULONGLONG RunMask;
     ULONGLONG ShiftedMask;
-    ULONGLONG MoveMasks[6];
+    uint64_t MoveMasks[6];
     PERFECT_HASH_CUDA_DOWNSIZE_BIT_RUN Runs[
         PERFECT_HASH_MAX_CUDA_DOWNSIZE_BIT_RUNS
     ];
@@ -103,35 +181,7 @@ EmitPerfectHashCudaDownsizeKeyRoutine(
         return;
     }
 
-    //
-    // Decompose DownsizeBitmap into contiguous 1-bit runs (at most 32 runs
-    // can exist in a 64-bit word).
-    //
-
-    Bit = 0;
-    RunCount = 0;
-    OutOffset = 0;
-
-    while (Bit < 64u) {
-        if (((DownsizeBitmap >> Bit) & 1ULL) == 0ULL) {
-            Bit++;
-            continue;
-        }
-
-        StartBit = Bit;
-        RunLength = 0;
-        while (Bit < 64u && ((DownsizeBitmap >> Bit) & 1ULL) != 0ULL) {
-            RunLength++;
-            Bit++;
-        }
-
-        Runs[RunCount].StartBit = StartBit;
-        Runs[RunCount].RunLength = RunLength;
-        Runs[RunCount].OutOffset = OutOffset;
-        OutOffset += RunLength;
-        RunCount++;
-    }
-
+    RunCount = PhGetCudaDownsizeRuns(DownsizeBitmap, Runs);
     if (RunCount <= PERFECT_HASH_MAX_CUDA_DOWNSIZE_INLINE_RUNS) {
         if (UseStdNamespace != FALSE) {
             OUTPUT_RAW("    std::uint64_t result = ");
@@ -176,22 +226,7 @@ EmitPerfectHashCudaDownsizeKeyRoutine(
         return;
     }
 
-    Mask = DownsizeBitmap;
-    Mk = (~Mask) << 1;
-
-    for (Stage = 0; Stage < 6u; Stage++) {
-        Mp = Mk ^ (Mk << 1);
-        Mp = Mp ^ (Mp << 2);
-        Mp = Mp ^ (Mp << 4);
-        Mp = Mp ^ (Mp << 8);
-        Mp = Mp ^ (Mp << 16);
-        Mp = Mp ^ (Mp << 32);
-        Mv = Mp & Mask;
-        MoveMasks[Stage] = Mv;
-        Shift = (1u << Stage);
-        Mask = (Mask ^ Mv) | (Mv >> Shift);
-        Mk = Mk & (~Mp);
-    }
+    PhGetCudaDownsizeMoveMasks(DownsizeBitmap, MoveMasks);
 
     if (UseStdNamespace != FALSE) {
         OUTPUT_RAW("    std::uint64_t x = key & downsize_bitmap;\n");

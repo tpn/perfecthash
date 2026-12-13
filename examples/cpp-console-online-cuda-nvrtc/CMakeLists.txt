@@ -45,6 +45,30 @@ set(
 find_package(CUDAToolkit REQUIRED)
 list(GET CUDAToolkit_INCLUDE_DIRS 0 PH_ONLINE_CUDA_NVRTC_CUDA_INCLUDE_DIR)
 
+# Toolkit-only installations can still build the NVRTC paths with a host
+# compiler. Explicitly disabling AOT also skips the CUDA compiler probe.
+set(_ph_aot_default OFF)
+if(NOT DEFINED PH_ONLINE_CUDA_ENABLE_AOT OR PH_ONLINE_CUDA_ENABLE_AOT)
+    include(CheckLanguage)
+    check_language(CUDA)
+    if(CMAKE_CUDA_COMPILER AND CMAKE_CUDA_COMPILER MATCHES "nvcc(\\.exe)?$")
+        set(_ph_aot_default ON)
+    endif()
+endif()
+option(PH_ONLINE_CUDA_ENABLE_AOT "Precompile CUDA lookup kernels with nvcc." ${_ph_aot_default})
+if(PH_ONLINE_CUDA_ENABLE_AOT)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
+       AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND "$ENV{CUDAARCHS}" STREQUAL ""
+       AND NOT CMAKE_CROSSCOMPILING)
+        set(_ph_detect_native ON)
+    endif()
+    enable_language(CUDA)
+    # Prefer native SASS to driver JIT when CMake found a local device.
+    if(_ph_detect_native AND CMAKE_CUDA_ARCHITECTURES_NATIVE)
+        set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA architectures" FORCE)
+    endif()
+endif()
+
 set(PH_ONLINE_CUDA_NVRTC_TARGET "")
 set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET "")
 set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET "")
@@ -52,6 +76,9 @@ set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET "")
 if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
     include(FetchContent)
 
+    if(PH_ONLINE_CUDA_ENABLE_AOT AND NOT DEFINED PERFECTHASH_USE_CUDA AND NOT DEFINED USE_CUDA)
+        set(PERFECTHASH_USE_CUDA ON CACHE BOOL "Build the Chm02 solver.")
+    endif()
     set(PERFECTHASH_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
     set(PERFECTHASH_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
@@ -121,6 +148,21 @@ endif()
 add_executable(cpp-console-online-cuda-nvrtc
     src/main.cpp
 )
+
+if(PH_ONLINE_CUDA_ENABLE_AOT)
+    target_sources(cpp-console-online-cuda-nvrtc PRIVATE src/aot.cu)
+    target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE PH_ONLINE_CUDA_ENABLE_AOT)
+    set_target_properties(cpp-console-online-cuda-nvrtc PROPERTIES
+        CUDA_STANDARD 17
+        CUDA_STANDARD_REQUIRED ON
+        CUDA_EXTENSIONS OFF
+        CUDA_RUNTIME_LIBRARY Shared
+    )
+endif()
+if(TARGET PerfectHash::PerfectHashCuda)
+    # The online library loads the GPU solver dynamically.
+    add_dependencies(cpp-console-online-cuda-nvrtc PerfectHash::PerfectHashCuda)
+endif()
 
 target_link_libraries(cpp-console-online-cuda-nvrtc
     PRIVATE

@@ -854,7 +854,7 @@ Return Value:
 --*/
 {
     PRTL Rtl;
-    BYTE Index;
+    ULONG Index;
     BYTE NumberOfEvents;
     PALLOCATOR Allocator;
     PHANDLE Event;
@@ -1079,9 +1079,7 @@ Return Value:
     RELEASE(Context->FinishedWorkList);
     RELEASE(Context->BulkCreateCsvFile);
     RELEASE(Context->BaseOutputDirectory);
-#ifdef PH_WINDOWS
     RELEASE(Context->Cu);
-#endif
     RELEASE(Context->Allocator);
     RELEASE(Context->Rtl);
 }

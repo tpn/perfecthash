@@ -233,7 +233,7 @@ void print_csv_row(result_row const& result)
             << result.capacity << ','
             << result.size << ','
             << result.actual_load_factor << ','
-            << result.h2d_keys_ms << ','
+            << std::setprecision(6) << result.h2d_keys_ms << ','
             << result.pair_prepare_ms << ','
             << result.insert_ms << ','
             << result.build_ms << ','

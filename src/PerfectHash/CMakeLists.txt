@@ -163,6 +163,7 @@ set(Public_Header_Files
     "../../include/PerfectHash/PerfectHash.h"
     "../../include/PerfectHash/PerfectHashOnline.h"
     "../../include/PerfectHash/PerfectHashOnlineJit.h"
+    "../../include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh"
     "../../include/PerfectHash/PerfectHashOnlineRawdog.h"
     "../../include/PerfectHash/PerfectHashEvents.h"
 )

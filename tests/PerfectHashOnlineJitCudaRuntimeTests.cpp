@@ -24,7 +24,13 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
+
+void VerifyAot(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &Descriptor,
+               const void *Table, const void *Keys, const void *OrderedKeys,
+               uint32_t *Out, const std::vector<uint32_t> &Expected,
+               bool FitsShared, const char *Label);
 
 namespace {
 
@@ -266,6 +272,29 @@ CompiledPtx CompileJitCudaSourceToPtx(const std::string &base_source,
       "        out[idx] = gen::index_from_key(keys[idx], smem_tbl);\n"
       "    }\n"
       "}\n";
+
+  if (omit_table_data) {
+    source += R"cuda(
+namespace ph = perfecthash::generated::online_jit_table;
+extern "C" __global__ void test_membership(
+    const ph::original_key_type *keys, const ph::table_data_type *table,
+    const ph::original_key_type *ordered, uint32_t *out, size_t count, int smem) {
+    extern __shared__ uint64_t storage[];
+    auto *local = reinterpret_cast<ph::table_data_type *>(storage);
+    if (smem) {
+        ph::load_table_to_smem(local, table);
+    }
+    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < count;
+         i += gridDim.x * blockDim.x) {
+        const auto key = keys[i];
+        const auto slot = smem ? ph::index_from_key_smem(key, local)
+                               : ph::index_from_key_global(key, table);
+        out[i] = slot < ph::number_of_keys && ordered[slot] == key
+                     ? slot : 0xFFFFFFFFu;
+    }
+}
+)cuda";
+  }
 
   // 1. Also verify NVRTC composition when the consumer supplies an LP64
   // `<stdint.h>` virtual header defining `uint64_t` as `unsigned long`.
@@ -667,7 +696,9 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
                       int max_smem_default,
                       int max_smem_optin,
                       const char *expected_source_token,
-                      const char *case_label) {
+                      const char *case_label,
+                      bool probes_are_build_keys = false) {
+  std::fprintf(stderr, "Testing %s\n", case_label);
   const uint32_t src_flags =
       omit_table_data ? PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA : 0u;
   char *raw_src = nullptr;
@@ -1089,6 +1120,81 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
       }
     }
     CheckCu(cu, cu.cuMemFree(d_unaligned_raw), "cuMemFree(d_unaligned_raw)");
+  }
+
+  if (omit_table_data) {
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
+    descriptor.SizeOfStruct = sizeof(descriptor);
+    if (PhOnlineJitGetCudaTableDescriptor(table, &descriptor) < 0 ||
+        descriptor.TableDataSizeInBytes != table_bytes ||
+        descriptor.Info.OriginalKeySizeInBytes != sizeof(KeyT)) {
+      std::fprintf(stderr, "[%s] bad CUDA descriptor\n", case_label);
+      std::exit(1);
+    }
+    auto verify_aot = [&](CUdeviceptr ordered, const std::vector<uint32_t> &want) {
+      VerifyAot(descriptor, reinterpret_cast<const void *>(d_table),
+                reinterpret_cast<const void *>(d_keys),
+                reinterpret_cast<const void *>(ordered),
+                reinterpret_cast<uint32_t *>(d_out), want,
+                smem_alloc <= smem_limit, case_label);
+    };
+    verify_aot(0, expected);
+
+    if (probes_are_build_keys) {
+      // Only members have defined perfect hash indices. Use the CPU bijection
+      // to construct the ordered keys. Keep misses out of the CPU index API.
+      std::vector<KeyT> ordered(count);
+      std::vector<bool> seen(count);
+      for (size_t i = 0; i < count; ++i) {
+        if (expected[i] >= count || seen[expected[i]]) {
+          std::fprintf(stderr, "[%s] invalid CPU permutation\n", case_label);
+          std::exit(1);
+        }
+        seen[expected[i]] = true;
+        ordered[expected[i]] = probe_keys[i];
+      }
+      CUdeviceptr d_ordered = 0;
+      CheckCu(cu, cu.cuMemAlloc(&d_ordered, keys_bytes), "alloc ordered");
+      CheckCu(cu, cu.cuMemcpyHtoD(d_ordered, ordered.data(), keys_bytes),
+              "upload ordered");
+      verify_aot(d_ordered, expected);
+
+      // Matrix keys have the top bit clear. For downsized keys these
+      // nonmembers alias a member after extraction of the downsize bitmap.
+      auto mixed = probe_keys;
+      auto want = expected;
+      for (size_t i = 1; i < count; i += 2) {
+        mixed[i] |= KeyT{1} << (sizeof(KeyT) * 8 - 1);
+        want[i] = UINT32_MAX;
+      }
+      CheckCu(cu, cu.cuMemcpyHtoD(d_keys, mixed.data(), keys_bytes), "upload mixed");
+      CUfunction filter = nullptr;
+      CheckCu(cu, cu.cuModuleGetFunction(&filter, mod.module, "test_membership"),
+              "cuModuleGetFunction(test_membership)");
+      if (smem_alloc > smem_limit) {
+        std::fprintf(stderr, "[%s] parity table too large for smem\n", case_label);
+        std::exit(1);
+      }
+      if (smem_alloc > static_cast<size_t>(max_smem_default)) {
+        CheckCu(cu, cu.cuFuncSetAttribute(filter,
+                CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+                static_cast<int>(smem_alloc)), "opt in membership smem");
+      }
+      for (int smem : {0, 1}) {
+        void *args[] = {&d_keys, &d_table, &d_ordered, &d_out, &count_arg, &smem};
+        CheckCu(cu, cu.cuMemsetD32(d_out, 0xBADu, count), "clear mixed");
+        CheckCu(cu, cu.cuLaunchKernel(filter, blocks, 1, 1, threads, 1, 1,
+                smem ? static_cast<unsigned>(smem_alloc) : 0u, nullptr, args,
+                nullptr), "launch membership");
+        CheckCu(cu, cu.cuMemcpyDtoH(actual.data(), d_out, out_bytes), "read mixed");
+        if (actual != want) {
+          std::fprintf(stderr, "[%s] mixed PTX mismatch smem=%d\n", case_label, smem);
+          std::exit(1);
+        }
+      }
+      verify_aot(d_ordered, want);
+      CheckCu(cu, cu.cuMemFree(d_ordered), "free ordered");
+    }
   }
 
   if (d_table != 0) {
@@ -1671,6 +1777,90 @@ int main() {
                        max_smem_optin,
                        "if constexpr (num_parts == 1u)",
                        "pilot64_256k_multipart_emb");
+    }
+  }
+
+  // Exercise the same table with CPU, generated PTX and precompiled CUDA
+  // lookups. The odd count crosses an entire 128 x 4 tile by one item.
+  {
+    std::vector<uint32_t> keys32;
+    std::vector<uint64_t> runs, scattered, full;
+    for (uint32_t i = 0; i < 513; ++i) {
+      const auto value = (i * 2654435761u) & 0x7FFFFFFFu;
+      keys32.push_back(value);
+      runs.push_back((uint64_t{value & 0xFFFF0000u} << 32) | (value & 0xFFFFu));
+      uint64_t spread = 0;
+      for (unsigned bit = 0; bit < 31; ++bit) {
+        spread |= uint64_t{(value >> bit) & 1u} << (2u * bit);
+      }
+      scattered.push_back(spread);
+      full.push_back((uint64_t{value} << 32) | (i * 0x85EBCA6Bu));
+    }
+
+    auto verify = [&](const auto &keys, PH_ONLINE_JIT_HASH_FUNCTION hash,
+                      uint32_t flags, uint32_t downsize) {
+      using Key = typename std::decay_t<decltype(keys)>::value_type;
+      PH_ONLINE_JIT_TABLE *raw = nullptr;
+      const auto label = "hash=" + std::to_string(hash) +
+                         " flags=" + std::to_string(flags) +
+                         " width=" + std::to_string(sizeof(Key)) +
+                         " downsize=" + std::to_string(downsize);
+      int32_t hr;
+      if constexpr (sizeof(Key) == 4) {
+        hr = PhOnlineJitCreateTable32Ex(ph_ctx.get(), hash, keys.data(),
+                                        keys.size(), flags, &raw);
+      } else {
+        hr = PhOnlineJitCreateTable64Ex(ph_ctx.get(), hash, keys.data(),
+                                        keys.size(), flags, &raw);
+      }
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          table(raw, &PhOnlineJitReleaseTable);
+      PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
+      descriptor.SizeOfStruct = sizeof(descriptor);
+      if (hr < 0 || !raw ||
+          PhOnlineJitGetCudaTableDescriptor(raw, &descriptor) < 0 ||
+          descriptor.DownsizeMode != downsize) {
+        std::fprintf(stderr, "[%s] create/descriptor failed hr=0x%08x\n",
+                     label.c_str(), static_cast<uint32_t>(hr));
+        std::exit(1);
+      }
+      std::vector<uint32_t> expected(keys.size());
+      if constexpr (sizeof(Key) == 4) {
+        hr = PhOnlineJitIndex32Batch(raw, keys.data(), keys.size(), expected.data());
+      } else {
+        hr = PhOnlineJitIndex64Batch(raw, keys.data(), keys.size(), expected.data());
+      }
+      if (hr < 0) {
+        std::fprintf(stderr, "[%s] CPU lookup failed\n", label.c_str());
+        std::exit(1);
+      }
+      VerifyTableOnGpu(cu, raw, keys, expected, true, target_arch,
+                       max_smem_default, max_smem_optin, nullptr, label.c_str(), true);
+    };
+
+    // Zero is a self-loop in the non-bipartite graph.
+    auto nonzero = keys32;
+    nonzero[0] = 1;
+    constexpr auto pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    constexpr auto sorted = PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS;
+    for (auto hash : {PhOnlineJitHashMultiplyShiftLR,
+                      PhOnlineJitHashMultiplyShiftRMultiply,
+                      PhOnlineJitHashMultiplyShiftR2}) {
+      verify(nonzero, hash, sorted, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
+    }
+    for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
+                      PhOnlineJitHashMulshrolate1RX, PhOnlineJitHashMulshrolate2RX,
+                      PhOnlineJitHashMulshrolate3RX, PhOnlineJitHashMulshrolate4RX}) {
+      for (auto solve : {0u, PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE}) {
+        verify(nonzero, hash, sorted | solve, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
+        verify(runs, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+               PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS);
+        verify(scattered, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
+                   PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
+               PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX);
+      }
+      verify(keys32, hash, pilot, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
+      verify(full, hash, pilot, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
     }
   }
 

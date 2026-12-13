@@ -1,35 +1,51 @@
 # cpp-console-online-cuda-nvrtc
 
-Standalone C++17 integration example and GPU runtime lookup benchmark driver that:
+This standalone C++17 driver times table construction and repeated GPU
+lookups independently. Choose the solver and lookup implementation separately.
 
-1. builds a perfect hash table on CPU via `PerfectHashOnlineJit` (classic `Chm01`,
-   `--bipartite`, `--fastrange`, or 8-bit sharded `--compact-pilot` `PilotMphf`),
-2. requests the fragment-only generated CUDA lookup source,
-3. uploads the table payload separately by default (`--embed-table-data` to inline),
-4. composes specialized warp-striped coalesced device kernels (`direct`,
-   persistent CTA `smem`, two-phase CTA-partitioned `twophase-smem` /
-   `twophase-smem-coalesced`, `warpcache`, `split`, `blocksort`),
-5. compiles the combined translation unit with NVRTC (`ptx` or `lto`), and
-6. launches and verifies the kernel via the CUDA driver API (with optional L2
-   access-policy-window persistence and `.cs` cache-streaming I/O).
+- The default CPU solver builds a `Chm01` table. `--cuda-solve` builds the same
+  representation with GPU `Chm02` on the selected device. Both support
+  `--bipartite` and `--fastrange`. Use one of these modes for literal key zero.
+  `--compact-pilot` selects the CPU `PilotMphf` bucket and pilot solver instead.
+- The default `--compile-mode ptx` generates and compiles table-specific
+  lookup code with NVRTC. `lto` adds a link step via nvJitLink. Both upload
+  detached table data unless `--embed-table-data` is specified.
+- `--compile-mode aot` selects an nvcc-compiled kernel from
+  [PerfectHashOnlineJitCudaRuntime.cuh](../../include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh).
+  The kernel takes a descriptor by value and reads a detached table.
+  The driver skips CUDA source generation, NVRTC, nvJitLink and explicit
+  driver module loading for each table.
 
-It can run against:
+Choose among three key sources.
 
 - the built-in 64-bit sample domain,
 - deterministic synthetic 64-bit domains (`--synthetic-keys <N>` — full-width
   non-downsized 64-bit SplitMix64 keys under `--compact-pilot`, or minimal-bit
-  two-run 64-bit keys under `Chm01`), with optional random probe streams
+  two-run 64-bit keys under `Chm01` or `Chm02`), with optional random probe streams
   (`--probe-count <N>`), or
 - raw little-endian `uint64_t` `.keys` files (`--keys-file <path>`, plus optional
   external `--probe-keys-file <path>` membership filtering).
 
 ## Build
 
+The CUDA Toolkit is required in all modes. CMake enables
+`PH_ONLINE_CUDA_ENABLE_AOT` by default when it finds a working nvcc.
+With FetchContent this also enables `PERFECTHASH_USE_CUDA` by default.
+Set `-DPH_ONLINE_CUDA_ENABLE_AOT=OFF` to build the NVRTC-only host driver.
+Set `-DPERFECTHASH_USE_CUDA=OFF` to build only CPU solvers. With both
+options off, the entire example builds without a CUDA compiler.
+
+Use native GPU code for the device under test to avoid the driver's PTX
+fallback. With CMake 3.24+ the example selects `native` when it detects
+a local GPU and no architectures were specified. For a different target,
+pass an explicit architecture such as `-DCMAKE_CUDA_ARCHITECTURES=120-real`.
+
 ### Linux/macOS
 
 ```bash
 cmake -S examples/cpp-console-online-cuda-nvrtc \
       -B build/examples/cpp-console-online-cuda-nvrtc \
+      -DCMAKE_BUILD_TYPE=Release \
       -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit
 
 cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
@@ -37,16 +53,32 @@ cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 
 ### Local Tree Fallback
 
+Use matching headers and libraries from the same checkout. GPU solving
+requires a library built with `-DPERFECTHASH_USE_CUDA=ON` and loadable
+`PerfectHashCuda` and cuRAND libraries. On Linux add their directories
+to `LD_LIBRARY_PATH` if the runtime loader cannot find them.
+
 ```bash
 cmake -S examples/cpp-console-online-cuda-nvrtc \
       -B build/examples/cpp-console-online-cuda-nvrtc \
+      -DCMAKE_BUILD_TYPE=Release \
       -DPH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT=OFF \
+      -DPERFECTHASH_ONLINE_JIT_INCLUDE_DIR=/path/to/perfecthash/include \
       -DPERFECTHASH_ROOT=/path/to/perfecthash/build-verify-full
 
 cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 ```
 
 ## Run
+
+```bash
+bench=./build/examples/cpp-console-online-cuda-nvrtc/cpp-console-online-cuda-nvrtc
+"$bench" --cuda-solve --compile-mode aot --synthetic-keys 4096 --csv-header
+"$bench" --compact-pilot --compile-mode aot --keys-file build.keys \
+         --probe-keys-file mixed.keys --lookup-mode smem --csv-header
+```
+
+An NVRTC example with custom tiling follows.
 
 ```bash
 ./build/examples/cpp-console-online-cuda-nvrtc/cpp-console-online-cuda-nvrtc \
@@ -66,14 +98,15 @@ cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 - `--max-keys <N>` / `--max-probe-keys <N>`
 - `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate1rx`..`mulshrolate4rx`)
 - `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, ~2.55–2.62 bits/key sharded 8-bit `PilotMphf` supporting full-width 64-bit keys)
+- `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and 32 attempts before resize, incompatible with `--compact-pilot`)
 - `--fastrange` (`PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--bipartite` (`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
-- `--build-threads <N>` (host CPU solver concurrency; `0` defaults to `min(16, hardware_concurrency)`)
-- `--initial-resizes <N>` (pre-scale initial CHM01 vertex capacity via `PhOnlineJitSetCreateSeeds`)
+- `--build-threads <N>` (solver concurrency, defaults to one GPU solver with `--cuda-solve` or `min(16, hardware_concurrency)` on CPU)
+- `--initial-resizes <N>` (pre-scale initial CHM vertex capacity via `PhOnlineJitSetCreateSeeds`)
 - `--items-per-thread <N>` / `--threads <N>`
 - `--iterations <N>` / `--warmup <N>`
-- `--device <ordinal>`
-- `--compile-mode <ptx|lto>`
+- `--device <ordinal>` (default 0, used for both solving and probing)
+- `--compile-mode <ptx|lto|aot>`
 - `--lookup-mode <direct|smem|twophase-smem|twophase-smem-coalesced|split|warpcache|blocksort>`
 - `--table-load-mode <generic|readonly>`
 - `--l2-persist <off|auto|on>` / `--l2-flush-mb <N>`
@@ -87,39 +120,87 @@ cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 
 ### Lookup Modes & Cache Controls
 
-- `direct`: Warp-striped coalesced key loads (`tile_base + item * blockDim.x + threadIdx.x`)
-  and hoisted multi-item MLP before table gathers (`slot_pair_from_key` for `Chm01`,
-  `pilot_bucket_from_key` + `pilot_finalize_slot*` for `PilotMphf`).
-- `smem`: Persistent-wave CTA dynamic `__shared__` table residency up to the
+- `direct` uses warp-striped coalesced key loads (`tile_base + item * blockDim.x + threadIdx.x`)
+  and computes several independent hashes before table gathers (vertex pairs for
+  `Chm01` and `Chm02`, pilot buckets and remapped slots for `PilotMphf`).
+- `smem` stages the table in each persistent CTA's dynamic shared memory up to the
   device opt-in shared-memory limit (`CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`).
-  With `--table-load-mode readonly`, stages via `generated::load_table_to_smem`
-  (`__ldg`); with `generic`, stages via generic global pointer loads.
-- `twophase-smem` & `twophase-smem-coalesced`: Two-phase CTA-partitioned `smem`
-  streaming for `Chm01` tables larger than single-CTA shared memory. Phase 1 bins
-  half-lookups by power-of-two table partition (`slot >> PART_SHIFT`); Phase 2
-  assigns CTA slices per partition, stages the partition into each CTA's
-  `__shared__` memory, and resolves its bin slice on-chip (`twophase-smem`
-  accumulates and masks full MPHF indices back into input order;
-  `twophase-smem-coalesced` benchmarks Phase 1 binning + Phase 2 coalesced
-  half-value partition gather without final per-probe pair reduction).
-- `split`: Two-kernel `Chm01` pipeline separating slot-pair hash computation
+  With `--table-load-mode readonly`, it uses `__ldg`. NVRTC also
+  supports `generic` global pointer loads.
+
+Both CHM solvers support additional NVRTC modes.
+
+- `twophase-smem` and `twophase-smem-coalesced` stream tables too large
+  for one CTA. Phase 1 bins half-lookups by power-of-two table partition
+  (`slot >> PART_SHIFT`). Phase 2 stages each partition into shared
+  memory for the CTAs assigned to its bin. `twophase-smem` combines
+  and masks full MPHF indices in input order. `twophase-smem-coalesced`
+  times binning and the coalesced gather without final pair reduction.
+- `split` separates slot-pair hash computation
   (`compute_slots_kernel`) from `Assigned[]` table gathering (`gather_kernel`).
-- `warpcache`: Warp-cooperative `Chm01` lookup deduplicating intra-warp
+- `warpcache` deduplicates intra-warp
   `Assigned[]` slot requests via `__match_any_sync` + `__shfl_sync` (requires SM 7.0+).
-- `blocksort`: CTA shared-memory bitonic-sort `Chm01` lookup deduplicating
+- `blocksort` uses a shared-memory bitonic sort to deduplicate
   intra-block `Assigned[]` slot requests before table loads (`threads * items_per_thread * 2`
   must be a power of two).
-- **Mode compatibility**:
-  - `--compact-pilot` supports `direct` and `smem` (and `--cpu-backend auto` for host baselines).
-  - External `--probe-keys-file` device membership filtering (`0xFFFFFFFF` for
-    non-members) is supported in `direct`, `smem`, and `twophase-smem`.
-- `--l2-persist <off|auto|on>`: Configures `cudaLimitPersistingL2CacheSize` and
+
+#### Mode compatibility
+
+- `aot` supports `direct` and `smem`, with four items per thread and
+  `readonly` table loads. These are the AOT defaults. Its `smem` grid
+  runs at most one persistent CTA per SM. It rejects `--embed-table-data`,
+  `--dump-fragment`, `--source-out` and incompatible tiling or load options.
+  Use `direct` for tables larger than the opt-in shared-memory limit.
+- `--compact-pilot` supports `direct` and `smem` (and `--cpu-backend auto` for host baselines).
+- External `--probe-keys-file` device membership filtering (`0xFFFFFFFF` for
+  non-members) is supported in `direct`, `smem`, and `twophase-smem`.
+
+#### Cache controls
+
+- `--l2-persist <off|auto|on>` configures `cudaLimitPersistingL2CacheSize` and
   `CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW` (`CU_ACCESS_PROPERTY_PERSISTING`) on
-  detached global table buffers (incompatible with `--embed-table-data`; `on`
+  detached global table buffers. Omit `--embed-table-data`. `on`
   fails explicitly if detached persisting L2 is unavailable, while `auto`
-  activates only when `table_data_bytes <= min(persist_max, window_max, 0.75 * l2_bytes)`).
-- `--l2-flush-mb <N>`: Streams a device-to-device `N` MiB copy before each timed
+  activates only when `table_data_bytes <= min(persist_max, window_max, 0.75 * l2_bytes)`.
+- `--l2-flush-mb <N>` streams a device-to-device `N` MiB copy before each timed
   iteration to evict non-persisting L2 lines and measure cold/multi-tenant L2 behavior.
-- `--stream-io`: Uses cache-streaming global PTX loads/stores (`ld.global.cs` /
+- `--stream-io` uses cache-streaming global PTX loads/stores (`ld.global.cs` /
   `st.global.cs`) for probe keys and output indices so large streaming batches do
   not evict L2-resident hash tables.
+
+### CSV timings and reuse
+
+`--csv-header` prints a header and one result row. `--csv` prints just the row.
+Existing columns retain their order. The last two columns are new.
+`table_variant` identifies the solver (`chm01-*`, `chm02-*`, or `pilot-mphf`).
+`mode` identifies the lookup implementation (`ptx`, `lto`, or `aot`).
+
+| Field | Measurement |
+| --- | --- |
+| `build_ms` | Open the online context, configure the solver, create the table and read its metadata. Includes Chm02 solver context creation. Excludes process-wide CUDA driver initialization and primary context retention. |
+| `table_export_ms` | Copy the detached payload and, for AOT, export its descriptor. |
+| `emit_ms`, `compose_ms` | Generate the CUDA fragment and compose the benchmark translation unit. |
+| `compile_ms`, `link_ms`, `module_load_ms` | NVRTC compilation, optional nvJitLink and explicit `cuModuleLoadDataEx`. These and both source-generation times are zero for AOT. Its `fragment_bytes`, `combined_bytes` and `image_bytes` are also zero. |
+| `table_h2d_ms` | Upload the detached payload. Already included in `h2d_ms`, which also includes probe and membership keys. |
+| `kernel_avg_ms` | Mean CUDA event time for one pass over all probes, excluding warmups. CUDA can still initialize precompiled kernels on first use. |
+| `kernel_setup_ms` | Prepare the AOT launch plan or resolve functions from the NVRTC module and configure launch geometry and shared memory. |
+| `membership_setup_ms` | For `--probe-keys-file`, build the slot-ordered key array on CPU and upload it. Only the upload overlaps `h2d_ms`. Zero for guaranteed-member streams. |
+
+Compare to [cuco::static_map](../cpp-console-cuco-static-map-bench/) using
+identical build and probe files. External probes check exact membership
+even when all probes hit. The setup estimate below excludes allocations,
+probe transfers, optional CPU baselines and verification on both sides.
+
+```text
+setup = build_ms + table_export_ms + emit_ms + compose_ms + compile_ms
+        + link_ms + module_load_ms + kernel_setup_ms + table_h2d_ms
+        + membership_setup_ms
+PerfectHash(K) = setup + K * kernel_avg_ms
+static_map(K) = cuco.build_ms + K * cuco.lookup_avg_ms
+```
+
+For a faster PerfectHash probe, the first positive pass count that recovers
+the setup cost is
+`max(1, ceil((setup - cuco.build_ms) / (cuco.lookup_avg_ms - kernel_avg_ms)))`.
+When PerfectHash starts more expensive and probes no faster, reuse cannot
+recover that difference.
