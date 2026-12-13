@@ -19,9 +19,7 @@ void PhBenchSolveUnpinBegin(bool multi_threaded);
 void PhBenchSolveUnpinEnd(bool multi_threaded);
 bool PhBenchHasPinningError(std::string *error_out);
 bool PhBenchIsPinnedGBenchActive();
-std::vector<int> PhBenchSnapshotProcessTaskTids();
-int PhBenchQuerySolveEligibleCpus(bool pinned_solve_thread,
-                                  const std::vector<int> &tids_before);
+int PhBenchQuerySolveCallerEligibleCpus(bool pinned_inline_solve);
 int PhBenchQueryPinnedLookupCpus(int *first_cpu_out);
 
 namespace {
@@ -254,7 +252,7 @@ void BM_Solve32(benchmark::State &state,
 
   PH_ONLINE_JIT_TABLE_METRICS last_metrics = {};
   last_metrics.SizeOfStruct = sizeof(last_metrics);
-  int observed_solve_cpus = -1;
+  int observed_solve_caller_cpus = -1;
 
   {
     ScopedSolveUnpinGuard solve_unpin(true);
@@ -264,9 +262,6 @@ void BM_Solve32(benchmark::State &state,
       state.SkipWithError(pin_err.c_str());
       return;
     }
-    const std::vector<int> tids_before =
-        PhBenchIsPinnedGBenchActive() ? PhBenchSnapshotProcessTaskTids()
-                                      : std::vector<int>{};
 
     for (auto _ : state) {
       PH_ONLINE_JIT_TABLE *table = nullptr;
@@ -280,11 +275,12 @@ void BM_Solve32(benchmark::State &state,
         state.SkipWithError("PhOnlineJitCreateTable32Ex failed");
         break;
       }
-      if (observed_solve_cpus < 0 && PhBenchIsPinnedGBenchActive()) {
-        observed_solve_cpus = PhBenchQuerySolveEligibleCpus(false, tids_before);
-      }
       PhOnlineJitGetTableMetrics(table, &last_metrics);
       PhOnlineJitReleaseTable(table);
+    }
+
+    if (PhBenchIsPinnedGBenchActive() && last_metrics.NumberOfKeys > 0) {
+      observed_solve_caller_cpus = PhBenchQuerySolveCallerEligibleCpus(false);
     }
   }
 
@@ -298,9 +294,9 @@ void BM_Solve32(benchmark::State &state,
     }
   }
 
-  if (observed_solve_cpus > 0) {
-    state.counters["solve_eligible_cpus"] =
-        static_cast<double>(observed_solve_cpus);
+  if (observed_solve_caller_cpus > 0) {
+    state.counters["solve_caller_eligible_cpus"] =
+        static_cast<double>(observed_solve_caller_cpus);
   }
   if (last_metrics.NumberOfKeys > 0) {
     RecordTableCounters(state, last_metrics);
@@ -330,7 +326,7 @@ void BM_Solve64_Downsized(benchmark::State &state,
 
   PH_ONLINE_JIT_TABLE_METRICS last_metrics = {};
   last_metrics.SizeOfStruct = sizeof(last_metrics);
-  int observed_solve_cpus = -1;
+  int observed_solve_caller_cpus = -1;
 
   {
     ScopedSolveUnpinGuard solve_unpin(true);
@@ -340,9 +336,6 @@ void BM_Solve64_Downsized(benchmark::State &state,
       state.SkipWithError(pin_err.c_str());
       return;
     }
-    const std::vector<int> tids_before =
-        PhBenchIsPinnedGBenchActive() ? PhBenchSnapshotProcessTaskTids()
-                                      : std::vector<int>{};
 
     for (auto _ : state) {
       PH_ONLINE_JIT_TABLE *table = nullptr;
@@ -356,11 +349,12 @@ void BM_Solve64_Downsized(benchmark::State &state,
         state.SkipWithError("PhOnlineJitCreateTable64Ex failed");
         break;
       }
-      if (observed_solve_cpus < 0 && PhBenchIsPinnedGBenchActive()) {
-        observed_solve_cpus = PhBenchQuerySolveEligibleCpus(false, tids_before);
-      }
       PhOnlineJitGetTableMetrics(table, &last_metrics);
       PhOnlineJitReleaseTable(table);
+    }
+
+    if (PhBenchIsPinnedGBenchActive() && last_metrics.NumberOfKeys > 0) {
+      observed_solve_caller_cpus = PhBenchQuerySolveCallerEligibleCpus(false);
     }
   }
 
@@ -374,9 +368,9 @@ void BM_Solve64_Downsized(benchmark::State &state,
     }
   }
 
-  if (observed_solve_cpus > 0) {
-    state.counters["solve_eligible_cpus"] =
-        static_cast<double>(observed_solve_cpus);
+  if (observed_solve_caller_cpus > 0) {
+    state.counters["solve_caller_eligible_cpus"] =
+        static_cast<double>(observed_solve_caller_cpus);
   }
 
   if (last_metrics.NumberOfKeys > 0) {
@@ -863,7 +857,7 @@ void BM_Solve32_Mode(benchmark::State &state,
 
   PH_ONLINE_JIT_TABLE_METRICS last_metrics = {};
   last_metrics.SizeOfStruct = sizeof(last_metrics);
-  int observed_solve_cpus = -1;
+  int observed_solve_caller_cpus = -1;
 
   const bool spawns_solver_threads =
       (extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) == 0u ||
@@ -876,10 +870,6 @@ void BM_Solve32_Mode(benchmark::State &state,
       state.SkipWithError(pin_err.c_str());
       return;
     }
-    const std::vector<int> tids_before =
-        (PhBenchIsPinnedGBenchActive() && spawns_solver_threads)
-            ? PhBenchSnapshotProcessTaskTids()
-            : std::vector<int>{};
 
     for (auto _ : state) {
       PH_ONLINE_JIT_TABLE *table = nullptr;
@@ -894,12 +884,13 @@ void BM_Solve32_Mode(benchmark::State &state,
         state.SkipWithError("PhOnlineJitCreateTable32Ex failed");
         break;
       }
-      if (observed_solve_cpus < 0 && PhBenchIsPinnedGBenchActive()) {
-        observed_solve_cpus = PhBenchQuerySolveEligibleCpus(
-            !spawns_solver_threads, tids_before);
-      }
       PhOnlineJitGetTableMetrics(table, &last_metrics);
       PhOnlineJitReleaseTable(table);
+    }
+
+    if (PhBenchIsPinnedGBenchActive() && last_metrics.NumberOfKeys > 0) {
+      observed_solve_caller_cpus =
+          PhBenchQuerySolveCallerEligibleCpus(!spawns_solver_threads);
     }
   }
 
@@ -913,9 +904,9 @@ void BM_Solve32_Mode(benchmark::State &state,
     }
   }
 
-  if (observed_solve_cpus > 0) {
-    state.counters["solve_eligible_cpus"] =
-        static_cast<double>(observed_solve_cpus);
+  if (observed_solve_caller_cpus > 0) {
+    state.counters["solve_caller_eligible_cpus"] =
+        static_cast<double>(observed_solve_caller_cpus);
   }
   if (last_metrics.NumberOfKeys > 0) {
     RecordTableCounters(state, last_metrics);

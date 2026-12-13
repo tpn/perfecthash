@@ -349,18 +349,21 @@ def main():
             )
 
     # 7. Execution-speed QoS & heterogeneous performance-core pinning flags.
-    def parse_pin_affinities(output: str) -> tuple[int, int, int]:
-        m_solve = re.search(r"^Solve eligible CPUs:\s+(\d+)$", output, re.MULTILINE)
+    def parse_lookup_affinity(output: str) -> tuple[int, int]:
         m_lookup = re.search(
             r"^Lookup eligible CPUs:\s+(\d+)\s+\(cpu\s+(-?\d+)\)$",
             output,
             re.MULTILINE,
         )
-        if not m_solve or not m_lookup:
-            raise AssertionError(
-                f"Missing solve/lookup eligible CPU telemetry:\n{output}"
-            )
-        return int(m_solve.group(1)), int(m_lookup.group(1)), int(m_lookup.group(2))
+        if not m_lookup:
+            raise AssertionError(f"Missing lookup eligible CPU telemetry:\n{output}")
+        return int(m_lookup.group(1)), int(m_lookup.group(2))
+
+    def parse_solve_caller_affinity(output: str) -> int | None:
+        m_solve = re.search(
+            r"^Solve caller eligible CPUs:\s+(\d+)$", output, re.MULTILINE
+        )
+        return int(m_solve.group(1)) if m_solve else None
 
     mt_env = dict(os.environ)
     mt_env.pop("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", None)
@@ -389,7 +392,7 @@ def main():
                 f"Expected lookup output with --pin-pcore:\n{pcore_proc.stdout}"
             )
         if sys.platform.startswith("linux") or sys.platform == "win32":
-            _, pcore_lookup_cpus, pcore_cpu = parse_pin_affinities(pcore_proc.stdout)
+            pcore_lookup_cpus, pcore_cpu = parse_lookup_affinity(pcore_proc.stdout)
             if pcore_lookup_cpus != 1 or pcore_cpu < 0:
                 raise AssertionError(
                     "Expected 1-CPU pinned lookup worker for --pin-pcore:\n"
@@ -433,17 +436,24 @@ def main():
         )
 
     if sys.platform.startswith("linux") or sys.platform == "win32":
-        solve_cpus, lookup_cpus, pinned_cpu = parse_pin_affinities(out_pin_mt)
+        lookup_cpus, pinned_cpu = parse_lookup_affinity(out_pin_mt)
+        solve_caller_cpus = parse_solve_caller_affinity(out_pin_mt)
         if lookup_cpus != 1 or pinned_cpu != explicit_cpu:
             raise AssertionError(
                 f"Expected 1-CPU lookup on cpu {explicit_cpu}, got "
                 f"lookup_cpus={lookup_cpus}, pinned_cpu={pinned_cpu}:\n{out_pin_mt}"
             )
+        if sys.platform == "win32" and solve_caller_cpus is not None:
+            raise AssertionError(
+                f"Unexpected caller solve_caller_cpus={solve_caller_cpus} "
+                f"reported on Windows:\n{out_pin_mt}"
+            )
         if sys.platform.startswith("linux") and len(linux_caller_cpus) >= 2:
-            if solve_cpus != len(linux_caller_cpus):
+            if solve_caller_cpus != len(linux_caller_cpus):
                 raise AssertionError(
-                    f"Expected solve threads to retain all {len(linux_caller_cpus)} "
-                    f"permitted CPUs, got {solve_cpus}:\n{out_pin_mt}"
+                    "Expected Linux solve-launch caller thread to retain all "
+                    f"{len(linux_caller_cpus)} permitted CPUs, got "
+                    f"{solve_caller_cpus}:\n{out_pin_mt}"
                 )
             subset = {linux_caller_cpus[0], linux_caller_cpus[-1]}
             sub_proc = subprocess.run(
@@ -460,12 +470,14 @@ def main():
                     f"2-CPU restricted {explicit_pin_flag} failed "
                     f"({sub_proc.returncode}):\n{sub_proc.stdout}"
                 )
-            sub_solve, sub_lookup, sub_cpu = parse_pin_affinities(sub_proc.stdout)
-            if sub_solve != 2 or sub_lookup != 1 or sub_cpu != explicit_cpu:
+            sub_lookup, sub_cpu = parse_lookup_affinity(sub_proc.stdout)
+            sub_solve_caller = parse_solve_caller_affinity(sub_proc.stdout)
+            if sub_solve_caller != 2 or sub_lookup != 1 or sub_cpu != explicit_cpu:
                 raise AssertionError(
-                    f"Expected 2-CPU solve & 1-CPU lookup on cpu {explicit_cpu} "
-                    f"within {sorted(subset)}, got solve={sub_solve}, "
-                    f"lookup={sub_lookup}, cpu={sub_cpu}:\n{sub_proc.stdout}"
+                    "Expected 2-CPU solve-caller mask & 1-CPU lookup on cpu "
+                    f"{explicit_cpu} within {sorted(subset)}, got "
+                    f"solve_caller={sub_solve_caller}, lookup={sub_lookup}, "
+                    f"cpu={sub_cpu}:\n{sub_proc.stdout}"
                 )
 
     out_keep_qos = run("--keys=256", "--keep-os-qos", *fast)
@@ -641,21 +653,36 @@ def main():
                 pilot_st_row = by_name[
                     "BM_Solve_PilotMphf_ST/Uniform32/1000/1000/real_time"
                 ]
-                if round(float(pilot_st_row.get("solve_eligible_cpus", -1))) != 1:
+                pilot_st_cpus = round(
+                    float(pilot_st_row.get("solve_caller_eligible_cpus", -1))
+                )
+                if pilot_st_cpus != 1:
                     raise AssertionError(
-                        "Expected inline PilotMphf_ST solve_eligible_cpus=1: "
+                        "Expected inline PilotMphf_ST solve_caller_eligible_cpus=1: "
                         f"{pilot_st_row}"
                     )
+                if sys.platform == "win32":
+                    for solve_name in (
+                        "BM_Solve_ST/MSR/Uniform32/1000/1000/real_time",
+                        "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
+                    ):
+                        srow = by_name[solve_name]
+                        if "solve_caller_eligible_cpus" in srow:
+                            raise AssertionError(
+                                "Unexpected Windows solve_caller_eligible_cpus on "
+                                f"{solve_name}: {srow}"
+                            )
                 if use_linux_2cpu_gbench:
                     for solve_name in (
                         "BM_Solve_ST/MSR/Uniform32/1000/1000/real_time",
                         "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
                     ):
                         srow = by_name[solve_name]
-                        scpus = round(float(srow.get("solve_eligible_cpus", -1)))
+                        scpus = round(float(srow.get("solve_caller_eligible_cpus", -1)))
                         if scpus != 2:
                             raise AssertionError(
-                                f"Expected gbench {solve_name} solve_eligible_cpus=2 "
+                                f"Expected gbench {solve_name} "
+                                "solve_caller_eligible_cpus=2 "
                                 f"under 2-CPU mask, got {scpus}: {srow}"
                             )
 
