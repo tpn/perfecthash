@@ -1634,10 +1634,16 @@ Routine Description:
     //
     // A failed launch can invalidate a private context, even when the
     // caller sees a translated error such as PH_E_TABLE_VERIFICATION_FAILED.
-    // The workers have drained. Reuse the pool only on nonfatal outcomes.
+    // Allocation failures can leave buffers on an unused spare graph.
+    // Both coordinators report memory pressure with informational codes.
+    // The workers have drained, so release these pools before retrying.
     //
 
-    if (FAILED(Result)) {
+    if (FAILED(Result) ||
+        Result == PH_I_OUT_OF_MEMORY ||
+        Result == PH_I_CUDA_OUT_OF_MEMORY ||
+        Result == PH_I_LOW_MEMORY ||
+        Result == PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS) {
         Context->BestGraph = NULL;
         Context->SpareGraph = NULL;
         Context->SolvedContext = NULL;

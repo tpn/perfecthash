@@ -96,3 +96,5 @@
 - [x] Check the hash ABI before building and probing CUDA tables.
 - [x] Ignore stale native GPU detection when nvcc cannot query current devices.
 - [x] Build the fetched Chm02 solver when older nvcc defaults to a pre-Volta GPU.
+- [x] Select the fetched solver fallback from the compiler that builds it.
+- [x] Keep a compatible solver target when older GPUs share a build host.

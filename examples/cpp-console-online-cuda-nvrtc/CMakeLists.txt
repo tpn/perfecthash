@@ -156,14 +156,8 @@ endif()
 # user selection. A fresh native query below can override this fallback.
 if(NOT CMAKE_CROSSCOMPILING AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES
    AND "$ENV{CUDAARCHS}" STREQUAL "")
-    if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
-        set(_ph_auto_arch ON)
-        set(CMAKE_CUDA_ARCHITECTURES OFF)
-    endif()
-    # Older nvcc defaults to sm_52, below the solver's minimum of sm_70.
-    if(_ph_build_solver AND CUDAToolkit_VERSION VERSION_LESS "13")
-        set(CMAKE_CUDA_ARCHITECTURES 70)
-    endif()
+    set(_ph_auto_arch ON)
+    set(CMAKE_CUDA_ARCHITECTURES OFF)
 endif()
 
 set(_ph_aot OFF)
@@ -256,16 +250,53 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
     endif()
 endif()
 
+# The fetched solver may use CUDA even when AOT lookup is disabled.
+# Match the subproject's optional compiler check. A Visual Studio toolset
+# can differ from the toolkit found for NVRTC.
+if(_ph_auto_arch AND _ph_build_solver)
+    if(NOT CMAKE_CUDA_COMPILER_LOADED)
+        include(CheckLanguage)
+        check_language(CUDA)
+        if(CMAKE_CUDA_COMPILER)
+            enable_language(CUDA)
+        endif()
+    endif()
+    set(_ph_min_arch 70)
+    if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+        if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS "13")
+            # CUDA 12 defaults to sm_52, below the solver's minimum.
+            set(CMAKE_CUDA_ARCHITECTURES 70)
+        else()
+            # CUDA 13 dropped Volta and defaults to sm_75.
+            set(_ph_min_arch 75)
+        endif()
+    endif()
+endif()
+
 # Match PerfectHashProject.cmake. Probe on each configure since the
 # compiler's cached native architecture can outlive device visibility.
-if(_ph_auto_arch AND (_ph_aot OR _ph_build_solver)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24" AND _ph_auto_arch
+   AND (_ph_aot OR _ph_build_solver)
    AND (NOT DEFINED PERFECTHASH_ENABLE_NATIVE_ARCH OR PERFECTHASH_ENABLE_NATIVE_ARCH))
-    find_program(_ph_query __nvcc_device_query HINTS "${CUDAToolkit_BIN_DIR}" NO_CACHE)
+    get_filename_component(_ph_bin "${CMAKE_CUDA_COMPILER}" DIRECTORY)
+    find_program(_ph_query __nvcc_device_query HINTS "${_ph_bin}" NO_CACHE)
     if(_ph_query)
         execute_process(COMMAND "${_ph_query}" RESULT_VARIABLE _ph_status
-                        OUTPUT_VARIABLE _ph_devices ERROR_QUIET)
-        if(_ph_status EQUAL 0 AND _ph_devices MATCHES "^[0-9]")
-            set(CMAKE_CUDA_ARCHITECTURES native)
+                        OUTPUT_VARIABLE _ph_devices OUTPUT_STRIP_TRAILING_WHITESPACE
+                        ERROR_QUIET)
+        if(_ph_status EQUAL 0 AND _ph_devices MATCHES "^[0-9]+(,[0-9]+)*$")
+            # Native targets every visible GPU. Keep the fallback if any
+            # would require compiling the solver for an older architecture.
+            set(_ph_native ON)
+            string(REPLACE "," ";" _ph_archs "${_ph_devices}")
+            foreach(_arch IN LISTS _ph_archs)
+                if(_ph_build_solver AND _arch LESS _ph_min_arch)
+                    set(_ph_native OFF)
+                endif()
+            endforeach()
+            if(_ph_native)
+                set(CMAKE_CUDA_ARCHITECTURES native)
+            endif()
         endif()
     endif()
 endif()

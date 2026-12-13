@@ -598,12 +598,17 @@ LoadWithSpareFailure(
     )
 {
     PGRAPH Winner;
+    HRESULT Result;
 
     if (FailSpareLoad && Graph == Graph->CuSolveContext->HostSpareGraph) {
         Winner = Graph->Context->BestGraph;
         if (Graph->Attempt != 2 || Graph->Context->FinishedCount != 1 ||
             !Winner || Winner != Graph->CuSolveContext->HostGraph ||
             !Winner->CuDeviceAssigned) {
+            return E_UNEXPECTED;
+        }
+        Result = OriginalLoadInfo(Graph);
+        if (Result != S_OK || !Graph->CuDeviceAssigned) {
             return E_UNEXPECTED;
         }
         return E_OUTOFMEMORY;
@@ -704,6 +709,7 @@ CheckSolverReuse(
         { 1, 0, FailVerify },
         { 1, 0, SolveNormally },
         { 2, 0, FailLoad },
+        { 1, 0, SolveNormally },
         { 2, 0, SolveNormally },
         { 2, 0, ToggleQuiet },
         { 1, 0, SolveNormally },
@@ -927,9 +933,9 @@ CheckSolverReuse(
             continue;
         }
         if (FailSpareLoad || Action == FailCreation) {
-            if (Result != PH_I_OUT_OF_MEMORY ||
-                (!FailSpareLoad && (Context->Cu || Context->CuSolveContexts ||
-                                    Context->CuRuntimeContext))) {
+            if (Result != PH_I_OUT_OF_MEMORY || Context->GpuGraphs ||
+                Context->Cu || Context->CuSolveContexts ||
+                Context->CuRuntimeContext) {
                 Result = E_UNEXPECTED;
                 goto End;
             }
