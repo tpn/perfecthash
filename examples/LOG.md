@@ -58,3 +58,4 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-12 checked that switching from fetched sources to a local SDK retires stale DLLs. An isolated copy of the example used the staging helper in its fetched sources. Both ran with Ninja Multi-Config fixtures on Linux.
 - 2026-12-12 documented lazy loading for reproducible first-use setup measurements.
 - 2026-12-12 verified checkout selection with two libPerfectHash.so builds. An explicit file or library directory still takes precedence. Documented the optional shared LLVM dependency on Windows.
+- 2026-12-12 tested alternate SDK roots in the environment and CMake, explicit library overrides and standalone staging after removing the fetched SDK source hint.

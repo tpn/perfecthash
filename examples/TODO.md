@@ -88,3 +88,4 @@
 - [x] Test Windows staging across fetched and local SDK selections and a standalone fetched build.
 - [x] Document the CUDA module loading mode for setup measurements.
 - [x] Verify that a CUDA-enabled verification build retains priority over a CPU-only library with the same name.
+- [x] Exercise alternate SDK roots and keep the staging manifest usable after a standalone build switches to an installed package.

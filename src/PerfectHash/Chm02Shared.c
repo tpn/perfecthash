@@ -178,6 +178,7 @@ Return Value:
     PPERFECT_HASH_PATH RuntimeLibPath;
     PPERFECT_HASH_FILE RuntimeLibFile;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
+    PERFECT_HASH_TABLE_CREATE_FLAGS GraphFlags = { 0 };
     PERFECT_HASH_FILE_LOAD_FLAGS FileLoadFlags = { 0 };
     LARGE_INTEGER EndOfFile = { 0 };
 
@@ -210,6 +211,26 @@ Return Value:
     TableCreateFlags.AsULongLong =
         Context->Table->TableCreateFlags.AsULongLong;
 
+    //
+    // Only the routines and memory policies bound to a graph at creation
+    // affect reuse. Output and progress flags may vary across a bulk solve.
+    //
+
+    GraphFlags.SkipGraphVerification = TRUE;
+    GraphFlags.HashAllKeysFirst = TRUE;
+    GraphFlags.UseOriginalSeededHashRoutines = TRUE;
+    GraphFlags.TryUseAvx2HashFunction = TRUE;
+    GraphFlags.TryUseAvx512HashFunction = TRUE;
+    GraphFlags.TryUseJitHashFunction = TRUE;
+    GraphFlags.DoNotTryUseNeonHashFunction = TRUE;
+    GraphFlags.DoNotTryUseAvx2MemoryCoverageFunction = TRUE;
+    GraphFlags.EnableWriteCombineForVertexPairs = TRUE;
+    GraphFlags.RemoveWriteCombineAfterSuccessfulHashKeys = TRUE;
+    GraphFlags.TryLargePagesForVertexPairs = TRUE;
+    GraphFlags.TryLargePagesForGraphEdgeAndVertexArrays = TRUE;
+    GraphFlags.TryLargePagesForGraphTableData = TRUE;
+    GraphFlags.AsULongLong &= TableCreateFlags.AsULongLong;
+
     if (Context->Cu != NULL) {
         if (!Context->CuRuntimeContext || !Context->CuSolveContexts ||
             !Context->GpuGraphs) {
@@ -240,8 +261,8 @@ Return Value:
             Context->NumberOfGpuGraphs >= NumberOfGpuGraphs &&
             Context->NumberOfCpuGraphs == NumberOfCpuGraphs &&
             Graph->HashFunctionId == Context->Table->HashFunctionId &&
-            Context->CuRuntimeContext->TableCreateFlags.AsULongLong ==
-                TableCreateFlags.AsULongLong) {
+            Context->CuRuntimeContext->GraphFlags.AsULongLong ==
+                GraphFlags.AsULongLong) {
             return S_FALSE;
         }
 
@@ -273,7 +294,7 @@ Return Value:
         goto Error;
     }
     CuRuntimeContext = Context->CuRuntimeContext;
-    CuRuntimeContext->TableCreateFlags = TableCreateFlags;
+    CuRuntimeContext->GraphFlags = GraphFlags;
 
     Result = InitializeCuRuntimeContext(Context,
                                         TableCreateParameters,
@@ -1611,12 +1632,12 @@ Routine Description:
     PGRAPH Graph;
 
     //
-    // The workers have drained. A failed launch can invalidate the private
-    // context, so a later solve must create a new pool after a CUDA error.
+    // A failed launch can invalidate a private context, even when the
+    // caller sees a translated error such as PH_E_TABLE_VERIFICATION_FAILED.
+    // The workers have drained. Reuse the pool only on nonfatal outcomes.
     //
 
-    if (Result == PH_E_CUDA_ERROR ||
-        Result == PH_E_CUDA_DRIVER_API_CALL_FAILED) {
+    if (FAILED(Result)) {
         Context->BestGraph = NULL;
         Context->SpareGraph = NULL;
         Context->SolvedContext = NULL;

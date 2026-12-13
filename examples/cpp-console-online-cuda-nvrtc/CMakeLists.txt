@@ -78,10 +78,13 @@ else()
         set(PH_ONLINE_JIT_LIBRARY_NAMES PerfectHash PerfectHashOnlineCore PerfectHashOnline)
         # Keep the original verification build ahead of build/lib when
         # both have libPerfectHash.so. The finder checks SDK ownership.
-        if(PERFECTHASH_ROOT AND NOT CMAKE_LIBRARY_PATH AND
-           "$ENV{CMAKE_LIBRARY_PATH}" STREQUAL "" AND
-           EXISTS "${PERFECTHASH_ROOT}/build-verify-full/lib/libPerfectHash.so")
-            set(CMAKE_LIBRARY_PATH "${PERFECTHASH_ROOT}/build-verify-full/lib")
+        if(NOT CMAKE_LIBRARY_PATH AND "$ENV{CMAKE_LIBRARY_PATH}" STREQUAL "")
+            include(PerfectHashOnlineJitRoots)
+            foreach(_root IN LISTS _ph_sdk_roots)
+                if(EXISTS "${_root}/build-verify-full/lib/libPerfectHash.so")
+                    list(APPEND CMAKE_LIBRARY_PATH "${_root}/build-verify-full/lib")
+                endif()
+            endforeach()
         endif()
     endif()
     find_package(PerfectHashOnlineJit REQUIRED)
@@ -392,13 +395,16 @@ if(_ph_runtime_dirs AND (APPLE OR UNIX))
 endif()
 
 if(WIN32)
-    # Use the fetched copy when building this example outside the repository.
-    set(_ph_stage "cpp-console-online-jit/cmake/StagePerfectHashRuntime.cmake")
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../${_ph_stage}")
-        set(_ph_stage "${CMAKE_CURRENT_SOURCE_DIR}/../${_ph_stage}")
-    elseif(perfecthash_SOURCE_DIR AND EXISTS "${perfecthash_SOURCE_DIR}/examples/${_ph_stage}")
-        set(_ph_stage "${perfecthash_SOURCE_DIR}/examples/${_ph_stage}")
-    else()
+    # Keep the helper with the staging manifest. A standalone copy can
+    # switch from fetched sources to an installed package with no sources.
+    set(_ph_state "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/perfecthash-runtime")
+    set(_ph_stage "${_ph_state}/StagePerfectHashRuntime.cmake")
+    set(_ph_helper "cpp-console-online-jit/cmake/StagePerfectHashRuntime.cmake")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../${_ph_helper}")
+        configure_file("../${_ph_helper}" "${_ph_stage}" COPYONLY)
+    elseif(perfecthash_SOURCE_DIR AND EXISTS "${perfecthash_SOURCE_DIR}/examples/${_ph_helper}")
+        configure_file("${perfecthash_SOURCE_DIR}/examples/${_ph_helper}" "${_ph_stage}" COPYONLY)
+    elseif(NOT EXISTS "${_ph_stage}")
         message(STATUS "No runtime staging helper. Add PerfectHash DLLs to PATH.")
         return()
     endif()
@@ -423,7 +429,7 @@ if(WIN32)
     add_custom_target(cpp-console-online-cuda-nvrtc-runtime
         COMMAND ${CMAKE_COMMAND} "-Dfiles=${_ph_runtime_files}"
                 "-Ddestination=$<TARGET_FILE_DIR:cpp-console-online-cuda-nvrtc>"
-                "-Dstate_dir=${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/perfecthash-runtime"
+                "-Dstate_dir=${_ph_state}"
                 -P "${_ph_stage}"
         DEPENDS "${_ph_runtime_files}"
         VERBATIM)

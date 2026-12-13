@@ -43,7 +43,7 @@ static PPERFECT_HASH_CONTEXT_CREATE_INSTANCE OriginalCreateInstance;
 static
 HRESULT
 STDAPICALLTYPE
-FailAssignment(
+FailGraphOperation(
     _In_ PGRAPH Graph
     )
 {
@@ -89,7 +89,7 @@ CheckAssignmentFailures(
         AssignmentError = Errors[Index];
         Expected = (AssignmentError == E_OUTOFMEMORY ?
                     PH_E_ONLINE_OUT_OF_MEMORY : AssignmentError);
-        GraphCuInterface.Assign = FailAssignment;
+        GraphCuInterface.Assign = FailGraphOperation;
         Result = PhOnlineJitCreateTable32Ex(Online,
                                             PhOnlineJitHashMulshrolate3RX,
                                             Keys,
@@ -190,7 +190,7 @@ ContendedReset(
         Result == PH_S_FIXED_ATTEMPTS_REACHED ||
         Result == PH_S_MAX_ATTEMPTS_REACHED) {
         InterlockedCompareExchange(&RetiredPass, Pass, Pass - 1);
-        if (Graph->Vtbl->Assign == FailAssignment) {
+        if (Graph->Vtbl->Assign == FailGraphOperation) {
             Wait = WaitForPeer(Graph, NULL, 0);
             if (FAILED(Wait)) {
                 return Wait;
@@ -252,7 +252,7 @@ CheckBudget(
         AssignmentCalls = 0;
         CancelledPeers = 0;
         AssignmentError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-        GraphCuInterface.Assign = FailAssignment;
+        GraphCuInterface.Assign = FailGraphOperation;
     }
     OriginalReset = GraphCuInterface.Reset;
     GraphCuInterface.Reset = ContendedReset;
@@ -640,6 +640,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     MaximumAttempts,
     WarpCollision,
     FailWorker,
+    FailVerify,
     SolutionTarget,
     InvalidDevice,
     InvalidLaunch,
@@ -671,6 +672,7 @@ CheckSolverReuse(
         { 1, 0, SolveNormally },
         { 2, 0, FailCreation },
         { 1, 0, FailWorker },
+        { 1, 0, FailVerify },
         { 1, 0, SolveNormally },
         { 2, 0, FailLoad },
         { 2, 0, SolveNormally },
@@ -700,6 +702,7 @@ CheckSolverReuse(
     ULONG Values[] = { 0, 1, 2 };
     ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x200u };
     PGRAPH_ASSIGN Assign;
+    PGRAPH_VERIFY Verify;
     ULONG CollidingSeeds[] = { 1, 1, 0 };
     ULONG Ordinal;
     ULONG Threads[] = { 128, 256 };
@@ -819,9 +822,13 @@ CheckSolverReuse(
             goto End;
         }
         Assign = GraphCuInterface.Assign;
+        Verify = GraphCuInterface.Verify;
         if (Action == FailWorker) {
             AssignmentError = PH_E_CUDA_ERROR;
-            GraphCuInterface.Assign = FailAssignment;
+            GraphCuInterface.Assign = FailGraphOperation;
+        } else if (Action == FailVerify) {
+            AssignmentError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            GraphCuInterface.Verify = FailGraphOperation;
         }
         if (Action == FailCreation) {
             Context->Vtbl->CreateInstance = FailSpareCreation;
@@ -832,6 +839,7 @@ CheckSolverReuse(
                                      PerfectHashAndMaskFunctionId,
                                      Keys, &Flags, &Create);
         GraphCuInterface.Assign = Assign;
+        GraphCuInterface.Verify = Verify;
         Context->Vtbl->CreateInstance = OriginalCreateInstance;
         for (KeyIndex = 0; Result == S_OK && KeyIndex < Count; KeyIndex++) {
             Result = Table->Vtbl->Index(Table, Values[KeyIndex], &Actual);
@@ -844,8 +852,11 @@ CheckSolverReuse(
         }
         RELEASE(Table);
         RELEASE(Keys);
-        if (Action == FailWorker) {
-            if (Result != AssignmentError || Context->Cu ||
+        if (Action == FailWorker || Action == FailVerify) {
+            HRESULT Failure = (Action == FailVerify ?
+                               PH_E_TABLE_VERIFICATION_FAILED : AssignmentError);
+
+            if (Result != Failure || Context->Cu ||
                 Context->CuSolveContexts || Context->CuRuntimeContext) {
                 Result = E_UNEXPECTED;
                 goto End;

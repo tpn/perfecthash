@@ -367,7 +367,7 @@ typedef union _PH_CU_RUNTIME_FLAGS {
 typedef struct _PH_CU_RUNTIME_CONTEXT {
     PCU Cu;
     PH_CU_RUNTIME_FLAGS Flags;
-    PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
+    PERFECT_HASH_TABLE_CREATE_FLAGS GraphFlags;
     ULONG NumberOfDevices;
     ULONG NumberOfContexts;
     ULONG NumberOfRandomHostSeeds;

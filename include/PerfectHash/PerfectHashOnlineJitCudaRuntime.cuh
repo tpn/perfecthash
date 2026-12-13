@@ -43,8 +43,9 @@ struct PLAN {
 };
 
 //
-// Launch asynchronously on the device where Prepare succeeded. Treat the
-// plan as immutable. Supply naturally aligned, non-overlapping device arrays
+// Launch asynchronously in the CUDA context where Prepare succeeded.
+// Prepare a separate plan in each context, even on the same device. Treat
+// the plan as immutable. Supply naturally aligned, non-overlapping device arrays
 // for the packed table (4-byte aligned for PilotMphf), Count original-width
 // keys and Count results. If supplied, OrderedBuildKeys must contain all
 // original-width build keys in slot order. Misses then return UINT32_MAX.
