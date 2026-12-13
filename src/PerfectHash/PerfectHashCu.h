@@ -367,10 +367,10 @@ typedef union _PH_CU_RUNTIME_FLAGS {
 typedef struct _PH_CU_RUNTIME_CONTEXT {
     PCU Cu;
     PH_CU_RUNTIME_FLAGS Flags;
-    PERFECT_HASH_TABLE_CREATE_FLAGS GraphFlags;
     ULONG NumberOfDevices;
     ULONG NumberOfContexts;
     ULONG NumberOfRandomHostSeeds;
+    PERFECT_HASH_TABLE_CREATE_FLAGS GraphFlags;
     PCUNICODE_STRING CuRngName;
     PERFECT_HASH_CU_RNG_ID CuRngId;
     ULONG Padding1;

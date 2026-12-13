@@ -633,6 +633,7 @@ CheckFailedKeyCopy(
 typedef enum _SOLVER_REUSE_ACTION {
     SolveNormally,
     FailCreation,
+    ToggleQuiet,
     FailLoad,
     SkipCheck,
     ChangeHash,
@@ -676,6 +677,7 @@ CheckSolverReuse(
         { 1, 0, SolveNormally },
         { 2, 0, FailLoad },
         { 2, 0, SolveNormally },
+        { 2, 0, ToggleQuiet },
         { 1, 0, SolveNormally },
         { 0, 0, SolveNormally },
         { 2, 0, SolveNormally },
@@ -772,6 +774,7 @@ CheckSolverReuse(
         Hash = (Action == ChangeHash ?
                 PerfectHashHashMulshrolate1RXFunctionId :
                 PerfectHashHashMultiplyShiftRXFunctionId);
+        Flags.Quiet = (Action != ToggleQuiet);
         Flags.SkipGraphVerification = (Action == SkipCheck);
         Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
         Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
@@ -830,7 +833,12 @@ CheckSolverReuse(
             AssignmentError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             GraphCuInterface.Verify = FailGraphOperation;
         }
-        if (Action == FailCreation) {
+        //
+        // Changing only the output policy must reuse the previous pair.
+        // Fail a new spare allocation so any rebuild fails the test.
+        //
+
+        if (Action == FailCreation || Action == ToggleQuiet) {
             Context->Vtbl->CreateInstance = FailSpareCreation;
         }
         Result = Table->Vtbl->Create(Table, Context,
