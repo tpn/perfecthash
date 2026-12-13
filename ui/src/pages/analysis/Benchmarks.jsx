@@ -11,13 +11,8 @@ const benchmarkCards = [
       "Run the curated good hash set and compare coverage and speed.",
     steps: [
       "MultiplyShiftR",
-      "MultiplyShiftLR",
-      "MultiplyShiftRMultiply",
-      "MultiplyShiftR2",
       "MultiplyShiftRX",
-      "Mulshrolate1RX",
       "Mulshrolate2RX",
-      "Mulshrolate3RX",
       "Mulshrolate4RX"
     ]
   },

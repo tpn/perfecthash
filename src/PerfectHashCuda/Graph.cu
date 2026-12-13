@@ -109,27 +109,10 @@ GraphCuHashKey(
                 U2 = Key32 * GraphSeeds.Seed2;
                 break;
 
-            case PerfectHashHashMulshrolate1RXFunctionId:
-                U1 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed1,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u));
-                U2 = Key32 * GraphSeeds.Seed2;
-                break;
-
             case PerfectHashHashMulshrolate2RXFunctionId:
                 U1 = RotateRight<uint32_t, uint32_t>(
                     Key32 * GraphSeeds.Seed1,
                     (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u));
-                U2 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed2,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u));
-                break;
-
-            case PerfectHashHashMulshrolate3RXFunctionId:
-                U1 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed1,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u)) *
-                    GraphSeeds.Seed4;
                 U2 = RotateRight<uint32_t, uint32_t>(
                     Key32 * GraphSeeds.Seed2,
                     (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u));
@@ -716,7 +699,7 @@ GetCoopKernelConfig(
 EXTERN_C
 HOST
 HRESULT
-GraphCuAddKeys(
+GraphCuAddKeysV2(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -2453,7 +2436,7 @@ GraphCuTryLaunchCoopGraphKernel(
 EXTERN_C
 HOST
 HRESULT
-GraphCuIsAcyclic(
+GraphCuIsAcyclicV2(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -2553,7 +2536,7 @@ GraphCuIsAcyclic(
 EXTERN_C
 HOST
 HRESULT
-GraphCuAssign(
+GraphCuAssignV2(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -2612,7 +2595,7 @@ GraphCuAssign(
 EXTERN_C
 HOST
 HRESULT
-GraphCuVerify(
+GraphCuVerifyV2(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,

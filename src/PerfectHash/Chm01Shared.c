@@ -192,11 +192,7 @@ Return Value:
     if (!UsingBipartite &&
         !SkipKeysVerification(Table->Keys) &&
         Table->Keys->Stats.KeysBitmap.Flags.HasZero != FALSE &&
-        (IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
-         Table->HashFunctionId == PerfectHashHashMultiplyShiftLRFunctionId ||
-         Table->HashFunctionId == PerfectHashHashMultiplyShiftRMultiplyFunctionId ||
-         Table->HashFunctionId == PerfectHashHashMultiplyShiftR2FunctionId ||
-         Table->HashFunctionId == PerfectHashHashMultiplyFunctionId)) {
+        IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
         return PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
     }
 
@@ -976,6 +972,7 @@ Return Value:
     TableInfoOnDisk->Flags.UsingAssigned16 = (UseTableAssigned16 != FALSE);
     TableInfoOnDisk->Flags.UsingBipartite = (UsingBipartite != FALSE);
     TableInfoOnDisk->Flags.UsingFastRange = (UsingFastRange != FALSE);
+    TableInfoOnDisk->Flags.CuratedHashSetV2 = TRUE;
     TableInfoOnDisk->Concurrency = Context->MaximumConcurrency;
     TableInfoOnDisk->AlgorithmId = Context->AlgorithmId;
     TableInfoOnDisk->MaskFunctionId = Context->MaskFunctionId;

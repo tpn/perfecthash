@@ -6,9 +6,7 @@ from enum import StrEnum
 class GoodHashFunction(StrEnum):
     MultiplyShiftR = "MultiplyShiftR"
     MultiplyShiftRX = "MultiplyShiftRX"
-    Mulshrolate1RX = "Mulshrolate1RX"
     Mulshrolate2RX = "Mulshrolate2RX"
-    Mulshrolate3RX = "Mulshrolate3RX"
     Mulshrolate4RX = "Mulshrolate4RX"
 
 

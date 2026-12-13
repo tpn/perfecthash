@@ -41,11 +41,9 @@ PH_ONLINE_JIT_MAX_ISA_AUTO = 0
 
 _JIT_HASH_FUNCTIONS: dict[GoodHashFunction, int] = {
     GoodHashFunction.MultiplyShiftR: 0,
-    GoodHashFunction.MultiplyShiftRX: 4,
-    GoodHashFunction.Mulshrolate1RX: 5,
-    GoodHashFunction.Mulshrolate2RX: 6,
-    GoodHashFunction.Mulshrolate3RX: 7,
-    GoodHashFunction.Mulshrolate4RX: 8,
+    GoodHashFunction.MultiplyShiftRX: 1,
+    GoodHashFunction.Mulshrolate2RX: 2,
+    GoodHashFunction.Mulshrolate4RX: 3,
 }
 
 _WINDOWS_DLL_DIR_HANDLES: list[object] = []
@@ -152,6 +150,9 @@ def _register_windows_dll_directories(extra_dir: Path | None = None) -> None:
         _WINDOWS_DLL_DIR_HANDLES.append(handle)
 
 
+PH_ONLINE_JIT_HASH_ABI_VERSION = 2
+
+
 def find_default_jit_library_path(*, prefer_full: bool = False) -> Path | None:
     for env_name in ("PERFECTHASH_LIBRARY_PATH", "PERFECTHASH_LIB_PATH"):
         env_value = os.environ.get(env_name)
@@ -184,6 +185,21 @@ def find_default_jit_library_path(*, prefer_full: bool = False) -> Path | None:
 
 
 def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
+    version_fn = getattr(library, "PhOnlineJitGetHashAbiVersion", None)
+    if version_fn is None:
+        raise OnlineLibraryNotFoundError(
+            "Loaded PerfectHash shared library predates hash ABI v2 "
+            "(missing PhOnlineJitGetHashAbiVersion); rebuild the native library."
+        )
+    version_fn.argtypes = []
+    version_fn.restype = ctypes.c_uint32
+    abi_version = int(version_fn())
+    if abi_version != PH_ONLINE_JIT_HASH_ABI_VERSION:
+        raise OnlineLibraryNotFoundError(
+            f"Loaded PerfectHash shared library reports hash ABI v{abi_version}, "
+            f"expected v{PH_ONLINE_JIT_HASH_ABI_VERSION}; rebuild the native library."
+        )
+
     library.PhOnlineJitOpen.argtypes = [ctypes.POINTER(_ContextPointer)]
     library.PhOnlineJitOpen.restype = ctypes.c_int32
 
@@ -756,7 +772,12 @@ def build_jit_table(
                 )
                 _check_hresult("PhOnlineJitCreateTable32Ex", result)
             else:
-                if preserve_order or bipartite or fast_range or compact_pilot:
+                if (
+                    preserve_order
+                    or bipartite
+                    or fast_range
+                    or compact_pilot
+                ):
                     raise NotImplementedError(
                         "Loaded PerfectHash library does not support "
                         "extended create flags"
@@ -782,7 +803,12 @@ def build_jit_table(
                 )
                 _check_hresult("PhOnlineJitCreateTable64Ex", result)
             else:
-                if preserve_order or bipartite or fast_range or compact_pilot:
+                if (
+                    preserve_order
+                    or bipartite
+                    or fast_range
+                    or compact_pilot
+                ):
                     raise NotImplementedError(
                         "Loaded PerfectHash library does not support "
                         "extended create flags"

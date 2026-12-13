@@ -99,26 +99,11 @@ PhMapRawdogHashFunction(
         case PhOnlineRawdogHashMultiplyShiftR:
             *HashFunctionId = PerfectHashHashMultiplyShiftRFunctionId;
             break;
-        case PhOnlineRawdogHashMultiplyShiftLR:
-            *HashFunctionId = PerfectHashHashMultiplyShiftLRFunctionId;
-            break;
-        case PhOnlineRawdogHashMultiplyShiftRMultiply:
-            *HashFunctionId = PerfectHashHashMultiplyShiftRMultiplyFunctionId;
-            break;
-        case PhOnlineRawdogHashMultiplyShiftR2:
-            *HashFunctionId = PerfectHashHashMultiplyShiftR2FunctionId;
-            break;
         case PhOnlineRawdogHashMultiplyShiftRX:
             *HashFunctionId = PerfectHashHashMultiplyShiftRXFunctionId;
             break;
-        case PhOnlineRawdogHashMulshrolate1RX:
-            *HashFunctionId = PerfectHashHashMulshrolate1RXFunctionId;
-            break;
         case PhOnlineRawdogHashMulshrolate2RX:
             *HashFunctionId = PerfectHashHashMulshrolate2RXFunctionId;
-            break;
-        case PhOnlineRawdogHashMulshrolate3RX:
-            *HashFunctionId = PerfectHashHashMulshrolate3RXFunctionId;
             break;
         case PhOnlineRawdogHashMulshrolate4RX:
             *HashFunctionId = PerfectHashHashMulshrolate4RXFunctionId;
@@ -190,6 +175,15 @@ PhCompileRawdogTableWithVectorWidth(
     return Context->Online->Vtbl->CompileTable(Context->Online,
                                                Table->Table,
                                                &CompileFlags);
+}
+
+PH_ONLINE_RAWDOG_API
+uint32_t
+PhOnlineRawdogGetHashAbiVersion(
+    void
+    )
+{
+    return PH_ONLINE_RAWDOG_HASH_ABI_VERSION;
 }
 
 PH_ONLINE_RAWDOG_API

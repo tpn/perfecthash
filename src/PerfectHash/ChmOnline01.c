@@ -228,13 +228,8 @@ IsSupportedJitHashFunctionId(
 #pragma warning(disable: 4061)
     switch (HashFunctionId) {
         case PerfectHashHashMultiplyShiftRFunctionId:
-        case PerfectHashHashMultiplyShiftRMultiplyFunctionId:
-        case PerfectHashHashMultiplyShiftR2FunctionId:
         case PerfectHashHashMultiplyShiftRXFunctionId:
-        case PerfectHashHashMultiplyShiftLRFunctionId:
-        case PerfectHashHashMulshrolate1RXFunctionId:
         case PerfectHashHashMulshrolate2RXFunctionId:
-        case PerfectHashHashMulshrolate3RXFunctionId:
         case PerfectHashHashMulshrolate4RXFunctionId:
             return TRUE;
         default:
@@ -914,204 +909,11 @@ BuildChm01IndexFunction(
                                                   MaskedHigh);
             break;
 
-        case PerfectHashHashMultiplyShiftRMultiplyFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed1Const,
-                                   "v1.mul1");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Ctx->Seed3Byte1Const,
-                                    "v1.shr1");
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Ctx->Seed2Const,
-                                   "v1.mul2");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed4Const,
-                                   "v2.mul1");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Ctx->Seed3Byte2Const,
-                                    "v2.shr1");
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex2,
-                                   Ctx->Seed5Const,
-                                   "v2.mul2");
-
-            MaskedLow = LLVMBuildAnd(Ctx->Builder,
-                                     Vertex1,
-                                     Ctx->HashMaskConst,
-                                     "masked_low");
-
-            MaskedHigh = LLVMBuildAnd(Ctx->Builder,
-                                      Vertex2,
-                                      Ctx->HashMaskConst,
-                                      "masked_high");
-
-            Vertex1 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  MaskedLow);
-
-            Vertex2 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  MaskedHigh);
-            break;
-
-        case PerfectHashHashMultiplyShiftR2FunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed1Const,
-                                   "v1.mul1");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Ctx->Seed3Byte1Const,
-                                    "v1.shr1");
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Ctx->Seed2Const,
-                                   "v1.mul2");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Ctx->Seed3Byte2Const,
-                                    "v1.shr2");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed4Const,
-                                   "v2.mul1");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Ctx->Seed3Byte3Const,
-                                    "v2.shr1");
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex2,
-                                   Ctx->Seed5Const,
-                                   "v2.mul2");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Ctx->Seed3Byte4Const,
-                                    "v2.shr2");
-
-            MaskedLow = LLVMBuildAnd(Ctx->Builder,
-                                     Vertex1,
-                                     Ctx->HashMaskConst,
-                                     "masked_low");
-
-            MaskedHigh = LLVMBuildAnd(Ctx->Builder,
-                                      Vertex2,
-                                      Ctx->HashMaskConst,
-                                      "masked_high");
-
-            Vertex1 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  MaskedLow);
-
-            Vertex2 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  MaskedHigh);
-            break;
-
         case PerfectHashHashMultiplyShiftRXFunctionId:
             Vertex1 = LLVMBuildMul(Ctx->Builder,
                                    Key32,
                                    Ctx->Seed1Const,
                                    "v1.mul");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Ctx->Seed3Byte1Const,
-                                    "v1.shr");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed2Const,
-                                   "v2.mul");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Ctx->Seed3Byte1Const,
-                                    "v2.shr");
-
-            Vertex1 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  Vertex1);
-
-            Vertex2 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  Vertex2);
-            break;
-
-        case PerfectHashHashMultiplyShiftLRFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed1Const,
-                                   "v1.mul");
-            Vertex1 = LLVMBuildShl(Ctx->Builder,
-                                   Vertex1,
-                                   Ctx->Seed3Byte1Const,
-                                   "v1.shl");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed2Const,
-                                   "v2.mul");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Ctx->Seed3Byte2Const,
-                                    "v2.shr");
-
-            MaskedLow = LLVMBuildAnd(Ctx->Builder,
-                                     Vertex1,
-                                     Ctx->HashMaskConst,
-                                     "masked_low");
-
-            MaskedHigh = LLVMBuildAnd(Ctx->Builder,
-                                      Vertex2,
-                                      Ctx->HashMaskConst,
-                                      "masked_high");
-
-            Vertex1 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  MaskedLow);
-
-            Vertex2 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  MaskedHigh);
-            break;
-
-        case PerfectHashHashMulshrolate1RXFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed1Const,
-                                   "v1.mul");
-            Vertex1 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex1,
-                                         Ctx->Seed3Byte2Const);
             Vertex1 = LLVMBuildLShr(Ctx->Builder,
                                     Vertex1,
                                     Ctx->Seed3Byte1Const,
@@ -1149,50 +951,6 @@ BuildChm01IndexFunction(
             Vertex1 = BuildRotateRight32(Ctx->Builder,
                                          Vertex1,
                                          Ctx->Seed3Byte2Const);
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Ctx->Seed3Byte1Const,
-                                    "v1.shr");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed2Const,
-                                   "v2.mul");
-            Vertex2 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex2,
-                                         Ctx->Seed3Byte3Const);
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Ctx->Seed3Byte1Const,
-                                    "v2.shr");
-
-            Vertex1 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  Vertex1);
-
-            Vertex2 = BuildTableDataLoadAndExtend(Ctx->Builder,
-                                                  Ctx->TableElementType,
-                                                  Ctx->I64,
-                                                  Ctx->I32,
-                                                  Ctx->TableDataConst,
-                                                  Vertex2);
-            break;
-
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Ctx->Seed1Const,
-                                   "v1.mul1");
-            Vertex1 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex1,
-                                         Ctx->Seed3Byte2Const);
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Ctx->Seed4Const,
-                                   "v1.mul2");
             Vertex1 = LLVMBuildLShr(Ctx->Builder,
                                     Vertex1,
                                     Ctx->Seed3Byte1Const,
@@ -1437,6 +1195,7 @@ BuildChm01HashFunction(
                               Ctx->HashMaskPointer,
                               "hash_mask");
 
+    UNREFERENCED_PARAMETER(Seed3Byte4);
     UseHashMask = FALSE;
 
 #pragma warning(push)
@@ -1464,121 +1223,11 @@ BuildChm01HashFunction(
             UseHashMask = TRUE;
             break;
 
-        case PerfectHashHashMultiplyShiftRMultiplyFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul1");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte1,
-                                    "v1.shr1");
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Seed2,
-                                   "v1.mul2");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed4,
-                                   "v2.mul1");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte2,
-                                    "v2.shr1");
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex2,
-                                   Seed5,
-                                   "v2.mul2");
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMultiplyShiftR2FunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul1");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte1,
-                                    "v1.shr1");
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Seed2,
-                                   "v1.mul2");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte2,
-                                    "v1.shr2");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed4,
-                                   "v2.mul1");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte3,
-                                    "v2.shr1");
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex2,
-                                   Seed5,
-                                   "v2.mul2");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte4,
-                                    "v2.shr2");
-            UseHashMask = TRUE;
-            break;
-
         case PerfectHashHashMultiplyShiftRXFunctionId:
             Vertex1 = LLVMBuildMul(Ctx->Builder,
                                    Key32,
                                    Seed1,
                                    "v1.mul");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte1,
-                                    "v1.shr");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed2,
-                                   "v2.mul");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte1,
-                                    "v2.shr");
-            break;
-
-        case PerfectHashHashMultiplyShiftLRFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul");
-            Vertex1 = LLVMBuildShl(Ctx->Builder,
-                                   Vertex1,
-                                   Seed3Byte1,
-                                   "v1.shl");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed2,
-                                   "v2.mul");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte2,
-                                    "v2.shr");
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMulshrolate1RXFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul");
-            Vertex1 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex1,
-                                         Seed3Byte2);
             Vertex1 = LLVMBuildLShr(Ctx->Builder,
                                     Vertex1,
                                     Seed3Byte1,
@@ -1602,36 +1251,6 @@ BuildChm01HashFunction(
             Vertex1 = BuildRotateRight32(Ctx->Builder,
                                          Vertex1,
                                          Seed3Byte2);
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte1,
-                                    "v1.shr");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed2,
-                                   "v2.mul");
-            Vertex2 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex2,
-                                         Seed3Byte3);
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte1,
-                                    "v2.shr");
-            break;
-
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul1");
-            Vertex1 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex1,
-                                         Seed3Byte2);
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Seed4,
-                                   "v1.mul2");
             Vertex1 = LLVMBuildLShr(Ctx->Builder,
                                     Vertex1,
                                     Seed3Byte1,
@@ -1938,6 +1557,7 @@ BuildChm01HashVectorFunction(
     Seed4Vec = BuildSplatVectorValue(Ctx, VecType, Seed4, Lanes);
     Seed5Vec = BuildSplatVectorValue(Ctx, VecType, Seed5, Lanes);
     HashMaskVec = BuildSplatVectorValue(Ctx, VecType, HashMask, Lanes);
+    UNREFERENCED_PARAMETER(Seed3Byte4Vec);
 
     UseHashMask = FALSE;
 
@@ -1966,121 +1586,11 @@ BuildChm01HashVectorFunction(
             UseHashMask = TRUE;
             break;
 
-        case PerfectHashHashMultiplyShiftRMultiplyFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr1");
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed2Vec,
-                                      "v1.mul2");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed4Vec,
-                                      "v2.mul1");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte2Vec,
-                                       "v2.shr1");
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex2Vec,
-                                      Seed5Vec,
-                                      "v2.mul2");
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMultiplyShiftR2FunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr1");
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed2Vec,
-                                      "v1.mul2");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte2Vec,
-                                       "v1.shr2");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed4Vec,
-                                      "v2.mul1");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte3Vec,
-                                       "v2.shr1");
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex2Vec,
-                                      Seed5Vec,
-                                      "v2.mul2");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte4Vec,
-                                       "v2.shr2");
-            UseHashMask = TRUE;
-            break;
-
         case PerfectHashHashMultiplyShiftRXFunctionId:
             Vertex1Vec = LLVMBuildMul(Ctx->Builder,
                                       KeyVec,
                                       Seed1Vec,
                                       "v1.mul");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte1Vec,
-                                       "v2.shr");
-            break;
-
-        case PerfectHashHashMultiplyShiftLRFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul");
-            Vertex1Vec = LLVMBuildShl(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed3Byte1Vec,
-                                      "v1.shl");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte2Vec,
-                                       "v2.shr");
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMulshrolate1RXFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul");
-            Vertex1Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex1Vec,
-                                            Seed3Byte2Vec);
             Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
                                        Vertex1Vec,
                                        Seed3Byte1Vec,
@@ -2104,36 +1614,6 @@ BuildChm01HashVectorFunction(
             Vertex1Vec = BuildRotateRight32(Ctx->Builder,
                                             Vertex1Vec,
                                             Seed3Byte2Vec);
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex2Vec,
-                                            Seed3Byte3Vec);
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte1Vec,
-                                       "v2.shr");
-            break;
-
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex1Vec,
-                                            Seed3Byte2Vec);
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed4Vec,
-                                      "v1.mul2");
             Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
                                        Vertex1Vec,
                                        Seed3Byte1Vec,
@@ -2338,6 +1818,7 @@ BuildChm01Hash16Function(
                               Ctx->HashMaskPointer,
                               "hash_mask");
 
+    UNREFERENCED_PARAMETER(Seed3Byte4);
     UseHashMask = FALSE;
 
 #pragma warning(push)
@@ -2365,121 +1846,11 @@ BuildChm01Hash16Function(
             UseHashMask = TRUE;
             break;
 
-        case PerfectHashHashMultiplyShiftRMultiplyFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul1");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte1,
-                                    "v1.shr1");
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Seed2,
-                                   "v1.mul2");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed4,
-                                   "v2.mul1");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte2,
-                                    "v2.shr1");
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex2,
-                                   Seed5,
-                                   "v2.mul2");
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMultiplyShiftR2FunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul1");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte1,
-                                    "v1.shr1");
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Seed2,
-                                   "v1.mul2");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte2,
-                                    "v1.shr2");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed4,
-                                   "v2.mul1");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte3,
-                                    "v2.shr1");
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex2,
-                                   Seed5,
-                                   "v2.mul2");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte4,
-                                    "v2.shr2");
-            UseHashMask = TRUE;
-            break;
-
         case PerfectHashHashMultiplyShiftRXFunctionId:
             Vertex1 = LLVMBuildMul(Ctx->Builder,
                                    Key32,
                                    Seed1,
                                    "v1.mul");
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte1,
-                                    "v1.shr");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed2,
-                                   "v2.mul");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte1,
-                                    "v2.shr");
-            break;
-
-        case PerfectHashHashMultiplyShiftLRFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul");
-            Vertex1 = LLVMBuildShl(Ctx->Builder,
-                                   Vertex1,
-                                   Seed3Byte1,
-                                   "v1.shl");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed2,
-                                   "v2.mul");
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte2,
-                                    "v2.shr");
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMulshrolate1RXFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul");
-            Vertex1 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex1,
-                                         Seed3Byte2);
             Vertex1 = LLVMBuildLShr(Ctx->Builder,
                                     Vertex1,
                                     Seed3Byte1,
@@ -2503,36 +1874,6 @@ BuildChm01Hash16Function(
             Vertex1 = BuildRotateRight32(Ctx->Builder,
                                          Vertex1,
                                          Seed3Byte2);
-            Vertex1 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex1,
-                                    Seed3Byte1,
-                                    "v1.shr");
-
-            Vertex2 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed2,
-                                   "v2.mul");
-            Vertex2 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex2,
-                                         Seed3Byte3);
-            Vertex2 = LLVMBuildLShr(Ctx->Builder,
-                                    Vertex2,
-                                    Seed3Byte1,
-                                    "v2.shr");
-            break;
-
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Key32,
-                                   Seed1,
-                                   "v1.mul1");
-            Vertex1 = BuildRotateRight32(Ctx->Builder,
-                                         Vertex1,
-                                         Seed3Byte2);
-            Vertex1 = LLVMBuildMul(Ctx->Builder,
-                                   Vertex1,
-                                   Seed4,
-                                   "v1.mul2");
             Vertex1 = LLVMBuildLShr(Ctx->Builder,
                                     Vertex1,
                                     Seed3Byte1,
@@ -2851,6 +2192,7 @@ BuildChm01Hash16VectorFunction(
     Seed4Vec = BuildSplatVectorValue(Ctx, VecType, Seed4, Lanes);
     Seed5Vec = BuildSplatVectorValue(Ctx, VecType, Seed5, Lanes);
     HashMaskVec = BuildSplatVectorValue(Ctx, VecType, HashMask, Lanes);
+    UNREFERENCED_PARAMETER(Seed3Byte4Vec);
 
     UseHashMask = FALSE;
 
@@ -2879,121 +2221,11 @@ BuildChm01Hash16VectorFunction(
             UseHashMask = TRUE;
             break;
 
-        case PerfectHashHashMultiplyShiftRMultiplyFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr1");
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed2Vec,
-                                      "v1.mul2");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed4Vec,
-                                      "v2.mul1");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte2Vec,
-                                       "v2.shr1");
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex2Vec,
-                                      Seed5Vec,
-                                      "v2.mul2");
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMultiplyShiftR2FunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr1");
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed2Vec,
-                                      "v1.mul2");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte2Vec,
-                                       "v1.shr2");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed4Vec,
-                                      "v2.mul1");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte3Vec,
-                                       "v2.shr1");
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex2Vec,
-                                      Seed5Vec,
-                                      "v2.mul2");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte4Vec,
-                                       "v2.shr2");
-            UseHashMask = TRUE;
-            break;
-
         case PerfectHashHashMultiplyShiftRXFunctionId:
             Vertex1Vec = LLVMBuildMul(Ctx->Builder,
                                       KeyVec,
                                       Seed1Vec,
                                       "v1.mul");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte1Vec,
-                                       "v2.shr");
-            break;
-
-        case PerfectHashHashMultiplyShiftLRFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul");
-            Vertex1Vec = LLVMBuildShl(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed3Byte1Vec,
-                                      "v1.shl");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte2Vec,
-                                       "v2.shr");
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMulshrolate1RXFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul");
-            Vertex1Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex1Vec,
-                                            Seed3Byte2Vec);
             Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
                                        Vertex1Vec,
                                        Seed3Byte1Vec,
@@ -3017,36 +2249,6 @@ BuildChm01Hash16VectorFunction(
             Vertex1Vec = BuildRotateRight32(Ctx->Builder,
                                             Vertex1Vec,
                                             Seed3Byte2Vec);
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex2Vec,
-                                            Seed3Byte3Vec);
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte1Vec,
-                                       "v2.shr");
-            break;
-
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex1Vec,
-                                            Seed3Byte2Vec);
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed4Vec,
-                                      "v1.mul2");
             Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
                                        Vertex1Vec,
                                        Seed3Byte1Vec,
@@ -3352,6 +2554,7 @@ BuildChm01IndexVectorFunction(
     HashMaskVec = BuildSplatVectorConstant(VecType,
                                            Ctx->HashMaskConst,
                                            Lanes);
+    UNREFERENCED_PARAMETER(Seed3Byte4Vec);
 
     UseHashMask = FALSE;
 
@@ -3381,124 +2584,11 @@ BuildChm01IndexVectorFunction(
             UseHashMask = TRUE;
             break;
 
-        case PerfectHashHashMultiplyShiftRMultiplyFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr1");
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed2Vec,
-                                      "v1.mul2");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed4Vec,
-                                      "v2.mul1");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte2Vec,
-                                       "v2.shr1");
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex2Vec,
-                                      Seed5Vec,
-                                      "v2.mul2");
-
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMultiplyShiftR2FunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr1");
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed2Vec,
-                                      "v1.mul2");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte2Vec,
-                                       "v1.shr2");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed4Vec,
-                                      "v2.mul1");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte3Vec,
-                                       "v2.shr1");
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex2Vec,
-                                      Seed5Vec,
-                                      "v2.mul2");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte4Vec,
-                                       "v2.shr2");
-
-            UseHashMask = TRUE;
-            break;
-
         case PerfectHashHashMultiplyShiftRXFunctionId:
             Vertex1Vec = LLVMBuildMul(Ctx->Builder,
                                       KeyVec,
                                       Seed1Vec,
                                       "v1.mul");
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte1Vec,
-                                       "v2.shr");
-            break;
-
-        case PerfectHashHashMultiplyShiftLRFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul");
-            Vertex1Vec = LLVMBuildShl(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed3Byte1Vec,
-                                      "v1.shl");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte2Vec,
-                                       "v2.shr");
-
-            UseHashMask = TRUE;
-            break;
-
-        case PerfectHashHashMulshrolate1RXFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul");
-            Vertex1Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex1Vec,
-                                            Seed3Byte2Vec);
             Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
                                        Vertex1Vec,
                                        Seed3Byte1Vec,
@@ -3522,36 +2612,6 @@ BuildChm01IndexVectorFunction(
             Vertex1Vec = BuildRotateRight32(Ctx->Builder,
                                             Vertex1Vec,
                                             Seed3Byte2Vec);
-            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex1Vec,
-                                       Seed3Byte1Vec,
-                                       "v1.shr");
-
-            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed2Vec,
-                                      "v2.mul");
-            Vertex2Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex2Vec,
-                                            Seed3Byte3Vec);
-            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
-                                       Vertex2Vec,
-                                       Seed3Byte1Vec,
-                                       "v2.shr");
-            break;
-
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      KeyVec,
-                                      Seed1Vec,
-                                      "v1.mul1");
-            Vertex1Vec = BuildRotateRight32(Ctx->Builder,
-                                            Vertex1Vec,
-                                            Seed3Byte2Vec);
-            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
-                                      Vertex1Vec,
-                                      Seed4Vec,
-                                      "v1.mul2");
             Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
                                        Vertex1Vec,
                                        Seed3Byte1Vec,

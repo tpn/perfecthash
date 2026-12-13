@@ -88,20 +88,10 @@ const char *HashToString(PH_ONLINE_JIT_HASH_FUNCTION hash) {
   switch (hash) {
     case PhOnlineJitHashMultiplyShiftR:
       return "multiplyshiftr";
-    case PhOnlineJitHashMultiplyShiftLR:
-      return "multiplyshiftlr";
-    case PhOnlineJitHashMultiplyShiftRMultiply:
-      return "multiplyshiftrmultiply";
-    case PhOnlineJitHashMultiplyShiftR2:
-      return "multiplyshiftr2";
     case PhOnlineJitHashMultiplyShiftRX:
       return "multiplyshiftrx";
-    case PhOnlineJitHashMulshrolate1RX:
-      return "mulshrolate1rx";
     case PhOnlineJitHashMulshrolate2RX:
       return "mulshrolate2rx";
-    case PhOnlineJitHashMulshrolate3RX:
-      return "mulshrolate3rx";
     case PhOnlineJitHashMulshrolate4RX:
       return "mulshrolate4rx";
     default:
@@ -178,16 +168,8 @@ bool ParseHashFunction(const std::string &name,
     *hash = PhOnlineJitHashMultiplyShiftRX;
     return true;
   }
-  if (name == "mulshrolate1rx") {
-    *hash = PhOnlineJitHashMulshrolate1RX;
-    return true;
-  }
   if (name == "mulshrolate2rx") {
     *hash = PhOnlineJitHashMulshrolate2RX;
-    return true;
-  }
-  if (name == "mulshrolate3rx") {
-    *hash = PhOnlineJitHashMulshrolate3RX;
     return true;
   }
   if (name == "mulshrolate4rx") {

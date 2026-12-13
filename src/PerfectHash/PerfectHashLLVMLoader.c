@@ -177,10 +177,10 @@ LoadPerfectHashLLVMFunctions(VOID)
     CONST PCSZ Names[] = {
         // Index and hash plugins have had independent loaders. Version every
         // entry point together when their private layouts or signatures change.
-        "PerfectHashTableCompileJitV1",
-        "PerfectHashTableJitRundownV1",
-        "PerfectHashTableCompileHashJitV1",
-        "PerfectHashTableHashJitRundownV1",
+        "PerfectHashTableCompileJitV2",
+        "PerfectHashTableJitRundownV2",
+        "PerfectHashTableCompileHashJitV2",
+        "PerfectHashTableHashJitRundownV2",
     };
     PULONG_PTR Addresses = (PULONG_PTR)&Functions;
     ULONG Missing = 0;

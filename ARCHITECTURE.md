@@ -36,8 +36,8 @@ Location: `src/CompiledPerfectHashTable/` and generated C headers in
 Responsibilities:
 - Provide the generated `Index()` routines and supporting code for compiled
   perfect hash tables.
-- Host multiple index/hash variants (e.g., multiply-shift, CRC32, Jenkins)
-  used by the generator to emit final code.
+- Host multiple index/hash variants (e.g., `MultiplyShiftR`, `MultiplyShiftRX`,
+  `Mulshrolate2RX`, `Mulshrolate4RX`) used by the generator to emit final code.
 
 ### CLI Tools
 Locations:

@@ -214,19 +214,9 @@ RawDogBuildEmitSpecFromTable(
         case PerfectHashHashMultiplyShiftRXFunctionId:
             break;
 
-        case PerfectHashHashMulshrolate1RXFunctionId:
-            Spec->HasRot1 = TRUE;
-            break;
-
         case PerfectHashHashMulshrolate2RXFunctionId:
             Spec->HasRot1 = TRUE;
             Spec->HasRot2 = TRUE;
-            break;
-
-        case PerfectHashHashMulshrolate3RXFunctionId:
-            Spec->HasRot1 = TRUE;
-            Spec->HasRot2 = TRUE;
-            Spec->HasSeed4 = TRUE;
             break;
 
         case PerfectHashHashMulshrolate4RXFunctionId:
