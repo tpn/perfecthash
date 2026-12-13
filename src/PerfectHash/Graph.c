@@ -668,7 +668,9 @@ Return Value:
         }
 
         PH_ERROR(GraphSolve_AddKeys, Result);
-        Result = PH_S_STOP_GRAPH_SOLVING;
+        if (!IsCuGraph(Graph)) {
+            Result = PH_S_STOP_GRAPH_SOLVING;
+        }
         goto End;
     }
 
@@ -691,8 +693,15 @@ Return Value:
     if (FAILED(Result)) {
 
         //
-        // Failed to create an acyclic graph.
+        // The CUDA path can also fail to launch a kernel or copy its
+        // results. Only a cycle or a CPU oracle collision merits a retry.
         //
+
+        if (IsCuGraph(Graph) &&
+            Result != PH_E_GRAPH_CYCLIC_FAILURE &&
+            Result != PH_E_GRAPH_VERTEX_COLLISION_FAILURE) {
+            goto End;
+        }
 
         InterlockedIncrement64(&Context->CyclicGraphFailures);
         goto Failed;
@@ -754,10 +763,14 @@ Return Value:
     }
 
     //
-    // Assign() should always succeed.
+    // CPU assignment is infallible. GPU assignment can fail while running
+    // the kernel or copying the result back to the host.
     //
 
     if (FAILED(Result)) {
+        if (IsCuGraph(Graph)) {
+            goto End;
+        }
         PH_RAISE(Result);
     }
 
@@ -1124,6 +1137,8 @@ Return Value:
     PPERFECT_HASH_JIT_HASH_EX_BATCH HashEx32x8;
     PPERFECT_HASH_JIT_HASH_EX_BATCH HashEx32x16;
 
+    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
+
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     if (!ARGUMENT_PRESENT(Graph) ||
@@ -1172,7 +1187,6 @@ Return Value:
     InitializeHashJitSeeds(&JitSeeds, &Graph->FirstSeed, Table->HashMask);
     Graph->Flags.UsedJitHashFunction = TRUE;
 
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
     VertexPairs = (PULONGLONG)Graph->VertexPairs;
     KeyPtr = (PULONG)Keys;
     Remaining = NumberOfKeys;
@@ -1299,6 +1313,8 @@ Return Value:
     ULONG Pairs32[16];
     ULONGLONG Pairs64[16];
 
+    C_ASSERT(sizeof(*VertexPairs) == sizeof(*Graph->Vertex16Pairs));
+
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     if (!ARGUMENT_PRESENT(Graph) ||
@@ -1378,7 +1394,6 @@ Return Value:
     InitializeHashJitSeeds(&JitSeeds, &Graph->FirstSeed, Table->HashMask);
     Graph->Flags.UsedJitHashFunction = TRUE;
 
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(*Graph->Vertex16Pairs));
     VertexPairs = (PULONG)Graph->Vertex16Pairs;
     KeyPtr = (PULONG)Keys;
     Remaining = NumberOfKeys;
@@ -1571,6 +1586,13 @@ Return Value:
     PULONGLONG VertexPairs;
     PPERFECT_HASH_TABLE Table;
 
+    //
+    // Sanity check we can enumerate over the vertex pair elements via a
+    // ULONGLONG pointer.
+    //
+
+    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
+
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     ASSERT(!IsUsingAssigned16(Graph));
@@ -1583,13 +1605,6 @@ Return Value:
     Table = Graph->Context->Table;
     Mask = Table->HashMask;
     Edges = (PEDGE)Keys;
-
-    //
-    // Sanity check we can enumerate over the vertex pair elements via a
-    // ULONGLONG pointer.
-    //
-
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
     VertexPairs = (PULONGLONG)Graph->VertexPairs;
 
     //
@@ -4619,11 +4634,14 @@ Return Value:
         if (Result != E_OUTOFMEMORY) {
 
             //
-            // Anything other than an out-of-memory indication from LoadInfo()
-            // indicates an internal error somewhere; log the error, then raise.
+            // GPU setup can fail at runtime. Preserve the underlying error
+            // for the Chm02 coordinator.
             //
 
             PH_ERROR(GraphLoadInfo, Result);
+            if (IsCuGraph(Graph)) {
+                goto End;
+            }
             PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
 
         }
@@ -4634,6 +4652,7 @@ Return Value:
         // context state flag and FailedEvent accordingly.
         //
 
+        Graph->Flags.IsInfoLoaded = FALSE;
         if (InterlockedDecrement(&Graph->Context->GraphMemoryFailures) == 0) {
             Graph->Context->State.AllGraphsFailedMemoryAllocation = TRUE;
             SetStopSolving(Graph->Context);

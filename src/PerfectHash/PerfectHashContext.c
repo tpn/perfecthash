@@ -1171,6 +1171,7 @@ Return Value:
     Context->ActiveSolvingLoops = 0;
     Context->RemainingSolverLoops = 0;
     Context->GraphMemoryFailures = 0;
+    Context->Chm02WorkerError = S_OK;
     Context->LowMemoryObserved = 0;
     Context->State.AllGraphsFailedMemoryAllocation = FALSE;
     Context->State.SolveTimeoutExpired = FALSE;
@@ -1517,6 +1518,16 @@ Return Value:
 
     WaitForThreadpoolWorkCallbacks(Context->MainWork, CancelPending);
 
+    //
+    // Chm02 reserves a solution number before GPU assignment. A worker
+    // failure may leave a positive count without a graph to publish.
+    //
+
+    if (FAILED(Context->Chm02WorkerError)) {
+        SetEvent(Context->FailedEvent);
+        goto Shutdown;
+    }
+
     if (FindBestMemoryCoverage(Context)) {
 
         //
@@ -1600,6 +1611,8 @@ Return Value:
     } else {
         SetEvent(Context->FailedEvent);
     }
+
+Shutdown:
 
     //
     // Signal the shutdown and completed events.

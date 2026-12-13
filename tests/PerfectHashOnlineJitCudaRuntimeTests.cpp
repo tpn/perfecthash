@@ -52,6 +52,7 @@ struct CudaDriverApi {
       nullptr;
   CUresult(CUDAAPI *cuDevicePrimaryCtxRetain)(CUcontext *, CUdevice) = nullptr;
   CUresult(CUDAAPI *cuDevicePrimaryCtxRelease)(CUdevice) = nullptr;
+  CUresult(CUDAAPI *cuCtxGetCurrent)(CUcontext *) = nullptr;
   CUresult(CUDAAPI *cuCtxSetCurrent)(CUcontext) = nullptr;
   CUresult(CUDAAPI *cuCtxSynchronize)(void) = nullptr;
   CUresult(CUDAAPI *cuModuleLoadData)(CUmodule *, const void *) = nullptr;
@@ -135,6 +136,7 @@ struct CudaDriverApi {
            Bind(&cuDevicePrimaryCtxRelease,
                 "cuDevicePrimaryCtxRelease_v2",
                 "cuDevicePrimaryCtxRelease") &&
+           Bind(&cuCtxGetCurrent, "cuCtxGetCurrent") &&
            Bind(&cuCtxSetCurrent, "cuCtxSetCurrent") &&
            Bind(&cuCtxSynchronize, "cuCtxSynchronize") &&
            Bind(&cuModuleLoadData, "cuModuleLoadData") &&
@@ -1834,8 +1836,19 @@ int main() {
         std::fprintf(stderr, "[%s] CPU lookup failed\n", label.c_str());
         std::exit(1);
       }
+      auto check_context = [&]() {
+        CUcontext current = nullptr;
+        CheckCu(cu, cu.cuCtxGetCurrent(&current), "cuCtxGetCurrent");
+        if (current != cu_ctx) {
+          std::fprintf(stderr, "[%s] caller CUDA context changed\n", label.c_str());
+          std::exit(1);
+        }
+      };
+      check_context();
       VerifyTableOnGpu(cu, raw, keys, expected, true, target_arch,
                        max_smem_default, max_smem_optin, nullptr, label.c_str(), true);
+      table.reset();
+      check_context();
     };
 
     // Zero is a self-loop in the non-bipartite graph.

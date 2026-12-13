@@ -112,6 +112,8 @@ An NVRTC example with custom tiling follows.
 - `--l2-persist <off|auto|on>` / `--l2-flush-mb <N>`
 - `--stream-io`
 - `--cpu-backend <none|rawdog-jit|llvm-jit|auto>`
+  - Both CHM solvers support the same CPU backends. LLVM supports plain And.
+    For bipartite and FastRange use RawDog, or `auto` with RawDog available.
 - `--cpu-vector-width <1|2|4|8|16>` / `--cpu-strict-vector-width <0|1>`
 - `--analyze-slot-reuse` / `--analysis-only`
 - `--dump-fragment` / `--source-out <path>` / `--embed-table-data`

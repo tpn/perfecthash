@@ -1021,7 +1021,12 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     ULONG TotalNumberOfGraphs;
 
-    ULONG Padding8;
+    //
+    // First unrecoverable Chm02 worker error, published before its callback
+    // exits and checked after all the workers drain.
+    //
+
+    volatile LONG Chm02WorkerError;
 
 #if 0
     //

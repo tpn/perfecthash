@@ -5815,6 +5815,12 @@ if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
         if(TARGET ${ph_library})
             set_property(TARGET ${ph_library} APPEND PROPERTY BUILD_RPATH "${ph_sibling_rpath}")
             set_property(TARGET ${ph_library} PROPERTY INSTALL_RPATH "${ph_sibling_rpath}")
+            # Cu.c loads cuRAND by name. The executable's RUNPATH does
+            # not cover dlopen() calls from these shared libraries.
+            if(PERFECTHASH_HAS_CUDA AND TARGET CUDA::curand)
+                set_property(TARGET ${ph_library} APPEND PROPERTY BUILD_RPATH
+                    "$<TARGET_FILE_DIR:CUDA::curand>")
+            endif()
         endif()
     endforeach()
 endif()

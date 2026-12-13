@@ -486,7 +486,8 @@ Return Value:
     }
 
     //
-    // Release our references to Keys and Context; the Table retains them.
+    // Table creation has dropped its references to Keys and Context.
+    // Release ours here so Chm02 solver buffers are freed before lookup.
     //
 
     RELEASE(Keys);

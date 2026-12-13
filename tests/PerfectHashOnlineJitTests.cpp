@@ -1020,6 +1020,34 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
 
 #ifdef PH_USE_CUDA
 TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
+  // Probe the driver independently. Once it reports a visible device,
+  // failing to load a solver component or complete a solve is a test failure.
+#ifdef PH_WINDOWS
+  auto driver = LoadLibraryA("nvcuda.dll");
+#else
+  auto driver = LoadLibraryA("libcuda.so.1");
+#endif
+  if (!driver) {
+    GTEST_SKIP() << "CUDA driver library unavailable";
+  }
+  using CuInit = int (STDAPICALLTYPE *)(unsigned);
+  using CuDeviceGetCount = int (STDAPICALLTYPE *)(int *);
+  auto init = reinterpret_cast<CuInit>(GetProcAddress(driver, "cuInit"));
+  auto get_count = reinterpret_cast<CuDeviceGetCount>(
+      GetProcAddress(driver, "cuDeviceGetCount"));
+  int devices = 0;
+  int status = init && get_count ? init(0) : -1;
+  if (status == 0) {
+    status = get_count(&devices);
+  }
+  FreeLibrary(driver);
+  // CUDA_ERROR_STUB_LIBRARY, CUDA_ERROR_NO_DEVICE, or no visible devices.
+  if (status == 34 || status == 100 || (status == 0 && devices == 0)) {
+    GTEST_SKIP() << "No visible CUDA device";
+  }
+  ASSERT_EQ(status, 0);
+
+  ScopedEnvVar concurrency_cap("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "2");
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
   std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
@@ -1062,13 +1090,6 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
                                        &created);
       std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
           table(created, &PhOnlineJitReleaseTable);
-      if (first && (hr == PH_E_NVCUDA_DLL_LOAD_LIBRARY_FAILED ||
-                    hr == PH_E_CURAND_DLL_LOAD_LIBRARY_FAILED ||
-                    hr == PH_E_PERFECT_HASH_CUDA_DLL_LOAD_LIBRARY_FAILED ||
-                    hr == PH_E_CUDA_DRIVER_API_CALL_FAILED)) {
-        EXPECT_EQ(created, nullptr);
-        GTEST_SKIP() << "CUDA unavailable, hr=0x" << std::hex << uint32_t(hr);
-      }
       ASSERT_EQ(hr, S_OK);
       ASSERT_NE(created, nullptr);
       if (first) {
@@ -1109,19 +1130,52 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
       for (uint32_t i = 0; i < count; ++i) {
         ASSERT_EQ(indexes[i], i);
       }
+#if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
+      auto check_jit = [&](PH_ONLINE_JIT_BACKEND backend) {
+        ASSERT_EQ(PhOnlineJitCompileTableEx(raw, created, backend, 1,
+                                            PhOnlineJitMaxIsaAuto, 0, nullptr,
+                                            nullptr), S_OK);
+        for (uint32_t i = 0; i < count; ++i) {
+          uint32_t slot = UINT32_MAX;
+          ASSERT_EQ(downsize ? PhOnlineJitIndex64(created, keys64[i], &slot)
+                             : PhOnlineJitIndex32(created, keys[i], &slot), S_OK);
+          ASSERT_EQ(slot, i);
+        }
+      };
 #ifdef PH_HAS_RAWDOG_JIT
-      ASSERT_EQ(PhOnlineJitCompileTableEx(raw, created, PhOnlineJitBackendRawDogJit,
-                                          1, PhOnlineJitMaxIsaAuto, 0, nullptr,
-                                          nullptr), S_OK);
-      for (uint32_t i = 0; i < count; ++i) {
-        uint32_t slot = UINT32_MAX;
-        ASSERT_EQ(downsize ? PhOnlineJitIndex64(created, keys64[i], &slot)
-                           : PhOnlineJitIndex32(created, keys[i], &slot), S_OK);
-        ASSERT_EQ(slot, i);
+      check_jit(PhOnlineJitBackendRawDogJit);
+#endif
+#ifdef PH_HAS_LLVM
+      if (mode == 0) {
+        check_jit(PhOnlineJitBackendLlvmJit);
       }
+#endif
 #endif
     }
   }
+
+  // Both workers target device zero. With a one-attempt budget the second
+  // must let the first finish, whether it wins or forces a resize.
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 2), S_OK);
+  ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, 0, 2, 1), S_OK);
+  auto check_budget = [&](uint32_t first, uint32_t second, uint32_t resizes) {
+    const uint32_t keys[] = {0, 1};
+    const uint32_t seeds[] = {first, second, 0u};
+    ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds, 3), S_OK);
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+                                         keys, 2, gpu | fast, &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(created, &metrics), S_OK);
+    EXPECT_EQ(metrics.NumberOfAttempts, 1u);
+    EXPECT_EQ(metrics.NumberOfFailedAttempts, 0u);
+    EXPECT_EQ(metrics.NumberOfTableResizeEvents, resizes);
+    EXPECT_EQ(metrics.TotalNumberOfAttemptsWithSmallerTableSizes, resizes);
+  };
+  check_budget(0x80000001u, 0xc0000001u, 0);
+  check_budget(0x08000001u, 0x08000003u, 1);
 }
 #endif
 

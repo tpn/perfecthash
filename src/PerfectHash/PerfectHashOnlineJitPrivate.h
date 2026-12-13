@@ -27,6 +27,7 @@ struct PH_ONLINE_JIT_CONTEXT {
     ULONG CuDeviceOrdinal;
     ULONG CuConcurrency;
     ULONG AttemptsBeforeTableResize;
+    ULONG Reserved;
 };
 
 struct _PH_PILOT_MPHF_TABLE;

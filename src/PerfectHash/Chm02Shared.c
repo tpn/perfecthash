@@ -973,10 +973,6 @@ Error:
     }
 
     //
-    // TODO: loop through any device contexts here and free?
-    //
-
-    //
     // Intentional follow-on to End.
     //
 
@@ -1409,6 +1405,38 @@ End:
 
 _Use_decl_annotations_
 VOID
+RecordChm02WorkerFailure(
+    PGRAPH Graph,
+    HRESULT Result
+    )
+{
+    PPERFECT_HASH_CONTEXT Context;
+
+    //
+    // Initial allocation failures are already counted by the solving loop.
+    // Other workers may still succeed. Cancellation and seed exhaustion
+    // likewise have their own termination paths.
+    //
+
+    if ((Result == E_OUTOFMEMORY && !IsGraphInfoLoaded(Graph)) ||
+        Result == PH_E_NO_MORE_SEEDS ||
+        Result == PH_E_CTRL_C_PRESSED) {
+        return;
+    }
+
+    Context = Graph->Context;
+    if (InterlockedCompareExchange(&Context->Chm02WorkerError,
+                                    Result,
+                                    S_OK) == S_OK) {
+        SetStopSolving(Context);
+        if (!SetEvent(Context->FailedEvent)) {
+            SYS_ERROR(SetEvent);
+        }
+    }
+}
+
+_Use_decl_annotations_
+VOID
 ResetChm02GraphRolesAndSolveState(
     PPERFECT_HASH_CONTEXT Context,
     BOOLEAN IsResize
@@ -1435,6 +1463,7 @@ Routine Description:
     Rtl = Context->Rtl;
     UNREFERENCED_PARAMETER(Rtl);
 
+    Context->Chm02WorkerError = S_OK;
     if (IsResize != FALSE) {
         _Benign_race_begin_
         Context->BestGraph = NULL;

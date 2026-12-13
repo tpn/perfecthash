@@ -677,13 +677,23 @@ RetryWithLargerTableSize:
         )
     );
 
-    if (TryLargerTableSize) {
+    //
+    // Drain workers before considering a resize or publishing a winner.
+    // FinishedCount can be positive even if assignment failed.
+    //
 
-        WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-        SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-        WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+
+    if (FAILED(Context->Chm02WorkerError)) {
+        Result = Context->Chm02WorkerError;
+        goto Error;
+    }
+
+    if (TryLargerTableSize) {
 
         if (!NoFileIo(Table)) {
             WaitResult = WaitForMultipleObjects(ARRAYSIZE(PrepareEvents),
@@ -782,12 +792,6 @@ RetryWithLargerTableSize:
     // successful by the finished count of the context.  We'll corroborate that
     // with whatever events have been signaled shortly.
     //
-
-    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
     if (DebugCuda) {
         fprintf(stderr,
@@ -1524,52 +1528,13 @@ Return Value:
     Result = Graph->Vtbl->EnterSolvingLoop(Graph);
 
     if (FAILED(Result)) {
-
-        BOOLEAN PermissibleErrorCode;
-
-        //
-        // There are only a few permissible errors at this point.  If a
-        // different error is encountered, raise a runtime exception.
-        // (We can't return an error code as we're running in a threadpool
-        // callback with a void return signature.)
-        //
-
-        PermissibleErrorCode = (
-            Result == E_OUTOFMEMORY       ||
-            Result == PH_E_NO_MORE_SEEDS  ||
-            Result == PH_E_CTRL_C_PRESSED
-        );
-
-        if (!PermissibleErrorCode) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(ProcessGraphCallbackChm02_InvalidErrorCode, Result);
-            PH_RAISE(Result);
-        }
+        RecordChm02WorkerFailure(Graph, Result);
     }
 
     InterlockedDecrement(&Context->ActiveSolvingLoops);
 
     if (InterlockedDecrement(&Context->RemainingSolverLoops) == 0) {
-
-        //
-        // We're the last graph; if the finished count indicates no solutions
-        // were found, signal FailedEvent.  Otherwise, signal SucceededEvent.
-        // This ensures we always unwait our parent thread's solving loop.
-        //
-        // N.B. There are numerous scenarios where this is a superfluous call,
-        //      as a terminating event (i.e. shutdown, low-memory etc) may have
-        //      already been set.  The effort required to distinguish this
-        //      situation and avoid setting the event is not warranted
-        //      (especially considering setting the event superfluously is
-        //      harmless).
-        //
-
-        if (Context->FinishedCount == 0) {
-            Event = &Context->FailedEvent;
-        } else {
-            Event = &Context->SucceededEvent;
-        }
-
+        Event = GetChm02CompletionEvent(Context);
         if (!SetEvent(*Event)) {
             SYS_ERROR(SetEvent);
         }

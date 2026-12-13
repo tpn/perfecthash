@@ -1251,6 +1251,21 @@ Return Value:
         return Result;
     }
 
+    //
+    // Without a CPU coverage graph, each reservation is one GPU attempt.
+    // Retire this worker without stopping the workers that still own valid
+    // attempts. The last worker decides whether to resize once every
+    // permitted attempt has completed. A winner may still be assigning.
+    //
+
+    if (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) &&
+        Context->CuConcurrency == Context->MaximumConcurrency &&
+        Context->ResizeTableThreshold > 0 &&
+        AttemptIndex >= Context->ResizeTableThreshold) {
+        InterlockedDecrement64(&Context->Attempts);
+        return PH_S_TABLE_RESIZE_IMMINENT;
+    }
+
     if ((Context->FinishedCount == 0) &&
         (Context->ResizeTableThreshold > 0) &&
         (AttemptIndex >= Context->ResizeTableThreshold)) {
