@@ -18,6 +18,16 @@ Abstract:
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef _WIN32
+#include <sal.h>
+#endif
+#ifndef _In_
+#define _In_
+#endif
+#ifndef _In_reads_opt_
+#define _In_reads_opt_(size)
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -50,8 +60,8 @@ typedef struct _PH_LINUX_PCORE_CANDIDATE {
 static inline
 const PH_WIN_PERMITTED_CPU *
 PhSelectBestWindowsPcore(
-    const PH_WIN_PERMITTED_CPU *Candidates,
-    size_t Count
+    _In_reads_opt_(Count) const PH_WIN_PERMITTED_CPU *Candidates,
+    _In_ size_t Count
     )
 {
     const PH_WIN_PERMITTED_CPU *Chosen;
@@ -80,11 +90,11 @@ PhSelectBestWindowsPcore(
 static inline
 const PH_LINUX_PCORE_CANDIDATE *
 PhSelectBestLinuxPcore(
-    const PH_LINUX_PCORE_CANDIDATE *Candidates,
-    size_t Count,
-    int AllHaveCapacity,
-    int AllHaveMaxFreq,
-    int AllHaveHighestPerf
+    _In_reads_opt_(Count) const PH_LINUX_PCORE_CANDIDATE *Candidates,
+    _In_ size_t Count,
+    _In_ int AllHaveCapacity,
+    _In_ int AllHaveMaxFreq,
+    _In_ int AllHaveHighestPerf
     )
 {
     const PH_LINUX_PCORE_CANDIDATE *Best;

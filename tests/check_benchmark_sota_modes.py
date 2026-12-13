@@ -320,7 +320,7 @@ def spawn_windows_child_with_verified_group_affinity(
         get_groups.restype = ctypes.c_uint16
         active_groups = max(1, int(get_groups()))
 
-    if active_groups == 1 and not thread_only:
+    if active_groups == 1 and not thread_only and not cpuset_only:
         k32.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
         k32.SetProcessAffinityMask.restype = ctypes.c_int
         if not k32.SetProcessAffinityMask(
