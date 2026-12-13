@@ -489,6 +489,128 @@ def main():
             return None
         return max(allowed_cpus, key=lambda c: (*ranks[c], c))
 
+    def read_linux_sysfs_str(path: str) -> str:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                line = fh.readline()
+                return line.strip() if line else ""
+        except OSError:
+            return ""
+
+    def linux_has_distinguishing_or_homogeneous_topology(
+        allowed_cpus: list[int],
+    ) -> bool:
+        if len(allowed_cpus) <= 1:
+            return True
+        if any(
+            parse_linux_cpu_list_file(p) is not None
+            for p in (
+                "/sys/devices/cpu_core/cpus",
+                "/sys/devices/cpu_atom/cpus",
+                "/sys/devices/cpu_lowpower/cpus",
+            )
+        ):
+            return True
+
+        caps = [
+            read_linux_sysfs_u64(f"/sys/devices/system/cpu/cpu{c}/cpu_capacity")
+            for c in allowed_cpus
+        ]
+        if all(v is not None for v in caps) and len(set(caps)) > 1:
+            return True
+
+        freqs = [
+            read_linux_sysfs_u64(
+                f"/sys/devices/system/cpu/cpu{c}/cpufreq/cpuinfo_max_freq"
+            )
+            for c in allowed_cpus
+        ]
+        if all(v is not None for v in freqs) and len(set(freqs)) > 1:
+            return True
+
+        cppcs = [
+            read_linux_sysfs_u64(
+                f"/sys/devices/system/cpu/cpu{c}/acpi_cppc/highest_perf"
+            )
+            for c in allowed_cpus
+        ]
+        if all(v is not None for v in cppcs) and len(set(cppcs)) > 1:
+            return True
+
+        if read_linux_sysfs_str("/sys/devices/cpu_atom/cpus") or read_linux_sysfs_str(
+            "/sys/devices/cpu_lowpower/cpus"
+        ):
+            return False
+
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8") as fh:
+                lines = fh.readlines()
+        except OSError:
+            return False
+
+        allowed_set = set(allowed_cpus)
+        sig_by_cpu: dict[int, tuple[str, ...]] = {}
+        cur_proc = -1
+        fields: dict[str, str] = {}
+        saw_hybrid = False
+
+        def flush_stanza() -> bool:
+            nonlocal cur_proc, fields, saw_hybrid
+            if cur_proc in allowed_set:
+                if saw_hybrid:
+                    return False
+                has_x86 = bool(fields.get("vendor_id") and fields.get("model"))
+                has_arm = bool(fields.get("CPU implementer") and fields.get("CPU part"))
+                has_rv = bool(fields.get("isa") or fields.get("uarch"))
+                if not (has_x86 or has_arm or has_rv):
+                    return False
+                cbase = f"/sys/devices/system/cpu/cpu{cur_proc}/cache"
+                sig_by_cpu[cur_proc] = (
+                    fields.get("vendor_id", ""),
+                    fields.get("cpu family", ""),
+                    fields.get("model", ""),
+                    fields.get("CPU implementer", ""),
+                    fields.get("CPU architecture", ""),
+                    fields.get("CPU variant", ""),
+                    fields.get("CPU part", ""),
+                    fields.get("isa", ""),
+                    fields.get("uarch", ""),
+                    read_linux_sysfs_str(f"{cbase}/index2/size"),
+                    read_linux_sysfs_str(f"{cbase}/index3/size"),
+                )
+            cur_proc = -1
+            fields = {}
+            saw_hybrid = False
+            return True
+
+        for raw in lines:
+            if not raw.strip():
+                if not flush_stanza():
+                    return False
+                continue
+            if ":" not in raw:
+                continue
+            k_raw, v_raw = raw.split(":", 1)
+            k = k_raw.strip()
+            v = v_raw.strip()
+            if k == "processor":
+                if cur_proc >= 0 and not flush_stanza():
+                    return False
+                try:
+                    cur_proc = int(v)
+                except ValueError:
+                    cur_proc = -1
+            elif k in ("flags", "Features"):
+                if "hybrid" in v.split():
+                    saw_hybrid = True
+            else:
+                fields[k] = v
+        if not flush_stanza():
+            return False
+        if len(sig_by_cpu) != len(allowed_set):
+            return False
+        return len(set(sig_by_cpu.values())) == 1
+
     def query_windows_permitted_cpus() -> list[tuple[int, int, int, int, int]] | None:
         if sys.platform != "win32":
             return None
@@ -699,6 +821,19 @@ def main():
         "Unable to determine performance core on Linux without "
         "core-type or frequency/capacity topology (use --pin-cpu=N)."
     )
+    win_helper = (
+        "import ctypes, subprocess, sys\n"
+        "mask = int(sys.argv[1])\n"
+        "k32 = ctypes.WinDLL('kernel32', use_last_error=True)\n"
+        "k32.SetProcessAffinityMask.argtypes = ["
+        "ctypes.c_void_p, ctypes.c_size_t]\n"
+        "k32.SetProcessAffinityMask.restype = ctypes.c_int\n"
+        "if not k32.SetProcessAffinityMask("
+        "ctypes.c_void_p(-1), ctypes.c_size_t(mask)):\n"
+        "    sys.exit(98)\n"
+        "sys.exit(subprocess.call(sys.argv[2:]))\n"
+    )
+    win_permitted = query_windows_permitted_cpus() if sys.platform == "win32" else None
 
     pcore_proc = subprocess.run(
         [*EXE, "--keys=256", "--pin-pcore", *fast],
@@ -777,6 +912,9 @@ def main():
                             )
                     elif (
                         len(excl_cpus) >= 2
+                        and not linux_has_distinguishing_or_homogeneous_topology(
+                            excl_cpus
+                        )
                         and linux_missing_topo_msg in excl_proc.stdout
                     ):
                         pass
@@ -861,7 +999,6 @@ def main():
                                     f"{mix_proc.stdout}"
                                 )
             elif sys.platform == "win32":
-                win_permitted = query_windows_permitted_cpus()
                 if win_permitted:
                     expected_win_best = max(
                         win_permitted, key=lambda e: (e[3], e[4], e[0])
@@ -917,18 +1054,6 @@ def main():
                                     "mixed-class-pcore-vs-ecore",
                                 )
                             )
-                        win_helper = (
-                            "import ctypes, subprocess, sys\n"
-                            "mask = int(sys.argv[1])\n"
-                            "k32 = ctypes.WinDLL('kernel32', use_last_error=True)\n"
-                            "k32.SetProcessAffinityMask.argtypes = ["
-                            "ctypes.c_void_p, ctypes.c_size_t]\n"
-                            "k32.SetProcessAffinityMask.restype = ctypes.c_int\n"
-                            "if not k32.SetProcessAffinityMask("
-                            "ctypes.c_void_p(-1), ctypes.c_size_t(mask)):\n"
-                            "    sys.exit(98)\n"
-                            "sys.exit(subprocess.call(sys.argv[2:]))\n"
-                        )
                         for mask_bits, exp_flat, label in win_mask_cases:
                             wsub = subprocess.run(
                                 [
@@ -964,6 +1089,7 @@ def main():
     elif (
         sys.platform.startswith("linux")
         and len(linux_caller_cpus) >= 2
+        and not linux_has_distinguishing_or_homogeneous_topology(linux_caller_cpus)
         and linux_missing_topo_msg in pcore_proc.stdout
     ):
         pass
@@ -975,11 +1101,22 @@ def main():
 
     # Deterministic multi-threaded solve vs 1-CPU lookup affinity checks use an
     # explicitly permitted --pin-cpu on Linux/Windows (--pin-pcore on macOS).
+    use_win_2cpu_mask = (
+        sys.platform == "win32"
+        and bool(win_permitted)
+        and {e[1] for e in win_permitted} == {0}
+        and len(win_permitted) >= 2
+    )
+    win_2cpu_mask = 0
     if sys.platform.startswith("linux"):
         explicit_cpu = linux_caller_cpus[-1]
         explicit_pin_flag = f"--pin-cpu={explicit_cpu}"
     elif sys.platform == "win32":
-        explicit_cpu = win_detected_pin_cpu
+        if use_win_2cpu_mask and win_permitted:
+            win_2cpu_mask = (1 << win_permitted[0][2]) | (1 << win_permitted[-1][2])
+            explicit_cpu = win_permitted[-1][0]
+        else:
+            explicit_cpu = win_detected_pin_cpu
         explicit_pin_flag = f"--pin-cpu={explicit_cpu}"
     else:
         explicit_cpu = -1
@@ -1047,6 +1184,46 @@ def main():
                     f"solve_caller={sub_solve_caller}, lookup={sub_lookup}, "
                     f"cpu={sub_cpu}:\n{sub_proc.stdout}"
                 )
+        elif sys.platform == "win32" and win_permitted:
+            if solve_caller_cpus != len(win_permitted):
+                raise AssertionError(
+                    "Expected Windows solve-launch caller thread to retain all "
+                    f"{len(win_permitted)} permitted CPUs, got "
+                    f"{solve_caller_cpus}:\n{out_pin_mt}"
+                )
+            if use_win_2cpu_mask:
+                w2_proc = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        win_helper,
+                        str(win_2cpu_mask),
+                        *EXE,
+                        "--keys=1024",
+                        explicit_pin_flag,
+                        *fast,
+                    ],
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    timeout=60,
+                    env=mt_env,
+                )
+                if w2_proc.returncode != 0:
+                    raise AssertionError(
+                        f"Windows 2-CPU restricted {explicit_pin_flag} failed "
+                        f"({w2_proc.returncode}, mask=0x{win_2cpu_mask:x}):\n"
+                        f"{w2_proc.stdout}"
+                    )
+                w2_lookup, w2_cpu = parse_lookup_affinity(w2_proc.stdout)
+                w2_solve = parse_solve_caller_affinity(w2_proc.stdout)
+                if w2_solve != 2 or w2_lookup != 1 or w2_cpu != explicit_cpu:
+                    raise AssertionError(
+                        "Expected Windows 2-CPU solve-caller mask & 1-CPU lookup "
+                        f"on cpu {explicit_cpu} (mask=0x{win_2cpu_mask:x}), got "
+                        f"solve_caller={w2_solve}, lookup={w2_lookup}, "
+                        f"cpu={w2_cpu}:\n{w2_proc.stdout}"
+                    )
 
     out_keep_qos = run("--keys=256", "--keep-os-qos", *fast)
     if "Lookup avg (PerfectHash):" not in out_keep_qos:
@@ -1168,8 +1345,13 @@ def main():
                 f"--benchmark_out={gb_json_path}",
                 "--benchmark_out_format=json",
             ]
+            gb_exec_cmd = (
+                [sys.executable, "-c", win_helper, str(win_2cpu_mask), *gb_cmd]
+                if use_win_2cpu_mask
+                else gb_cmd
+            )
             gb_run = subprocess.run(
-                gb_cmd,
+                gb_exec_cmd,
                 text=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -1238,17 +1420,7 @@ def main():
                     "BM_Solve_MT/MS4RX/Uniform32/1000/1000/real_time",
                     "BM_Solve_PilotMphf_MT/Uniform32/1000000/1000000/real_time",
                 )
-                if sys.platform == "win32":
-                    for solve_name in unpinned_solve_names:
-                        srow = by_name[solve_name]
-                        scpus = round(float(srow.get("solve_caller_eligible_cpus", -1)))
-                        if scpus != solve_caller_cpus:
-                            raise AssertionError(
-                                f"Expected Windows gbench {solve_name} "
-                                f"solve_caller_eligible_cpus={solve_caller_cpus}, "
-                                f"got {scpus}: {srow}"
-                            )
-                if use_linux_2cpu_gbench:
+                if use_linux_2cpu_gbench or use_win_2cpu_mask:
                     for solve_name in unpinned_solve_names:
                         srow = by_name[solve_name]
                         scpus = round(float(srow.get("solve_caller_eligible_cpus", -1)))
@@ -1257,6 +1429,16 @@ def main():
                                 f"Expected gbench {solve_name} "
                                 "solve_caller_eligible_cpus=2 "
                                 f"under 2-CPU mask, got {scpus}: {srow}"
+                            )
+                elif sys.platform == "win32" and win_permitted:
+                    for solve_name in unpinned_solve_names:
+                        srow = by_name[solve_name]
+                        scpus = round(float(srow.get("solve_caller_eligible_cpus", -1)))
+                        if scpus != len(win_permitted):
+                            raise AssertionError(
+                                f"Expected Windows gbench {solve_name} "
+                                f"solve_caller_eligible_cpus={len(win_permitted)}, "
+                                f"got {scpus}: {srow}"
                             )
 
 

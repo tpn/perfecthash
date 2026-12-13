@@ -2617,9 +2617,14 @@ int QueryWindowsPinnedThreadHardAffinity(int *first_cpu_out) {
 
 void RecordPinnedGBenchErrorIfActive(const std::string &error_msg);
 
-int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
+int QueryCurrentThreadEligibleCpuCount(bool pinned_thread,
+                                       int *first_cpu_out,
+                                       std::string *error_out = nullptr) {
   if (first_cpu_out) {
     *first_cpu_out = -1;
+  }
+  if (error_out) {
+    error_out->clear();
   }
 #if defined(__linux__)
   (void)pinned_thread;
@@ -2644,12 +2649,22 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
   const BenchmarkCallerCpuPolicy current_policy = CaptureCallerCpuPolicy();
   if (current_policy.query_failed) {
     RecordPinnedGBenchErrorIfActive(current_policy.query_error);
+    if (error_out) {
+      *error_out = current_policy.query_error;
+    }
     return -1;
   }
   std::vector<WinPermittedCpu> candidates;
   bool has_cpu_sets_api = false;
+  std::string enum_err;
   if (!EnumeratePermittedWindowsCpus(
-          current_policy, &candidates, &has_cpu_sets_api, nullptr)) {
+          current_policy, &candidates, &has_cpu_sets_api, &enum_err)) {
+    if (!enum_err.empty()) {
+      RecordPinnedGBenchErrorIfActive(enum_err);
+      if (error_out) {
+        *error_out = enum_err;
+      }
+    }
     return -1;
   }
   if (has_cpu_sets_api) {
@@ -2693,13 +2708,17 @@ int QueryCurrentThreadEligibleCpuCount(bool pinned_thread, int *first_cpu_out) {
 #endif
 }
 
-int QuerySolveCallerEligibleCpuCount(bool pinned_inline_solve) {
+int QuerySolveCallerEligibleCpuCount(bool pinned_inline_solve,
+                                     std::string *error_out = nullptr) {
   if (pinned_inline_solve) {
-    return QueryCurrentThreadEligibleCpuCount(true, nullptr);
+    return QueryCurrentThreadEligibleCpuCount(true, nullptr, error_out);
   }
 #if defined(__linux__) || defined(PH_WINDOWS)
-  return QueryCurrentThreadEligibleCpuCount(false, nullptr);
+  return QueryCurrentThreadEligibleCpuCount(false, nullptr, error_out);
 #else
+  if (error_out) {
+    error_out->clear();
+  }
   return -1;
 #endif
 }
@@ -2950,6 +2969,7 @@ int RunBenchmark(const BenchmarkOptions &base,
         return 1;
       }
     } else {
+      std::string solve_affinity_err;
       tableCreateMs = MeasureMillis([&]() {
         hr = PhOnlineJitCreateTable32Ex(
             jitCtx,
@@ -2961,7 +2981,16 @@ int RunBenchmark(const BenchmarkOptions &base,
       });
       if (verbose && (options.pin_pcore || options.pin_cpu_set) && hr >= 0 &&
           jitTable) {
-        solveCallerEligibleCpus = QuerySolveCallerEligibleCpuCount(false);
+        solveCallerEligibleCpus =
+            QuerySolveCallerEligibleCpuCount(false, &solve_affinity_err);
+      }
+      if (!solve_affinity_err.empty()) {
+        std::cerr << solve_affinity_err << "\n";
+        if (jitTable) {
+          PhOnlineJitReleaseTable(jitTable);
+        }
+        PhOnlineJitClose(jitCtx);
+        return 1;
       }
     }
 
@@ -3399,10 +3428,23 @@ int RunBenchmark(const BenchmarkOptions &base,
       (options.index32x4 || options.index32x8 || options.index32x16);
   compileFlags.JitRequireRequestedWidth = compareWidth;
 
+  std::string solve_affinity_err;
   const int solveCallerEligibleCpus =
       (verbose && (options.pin_pcore || options.pin_cpu_set))
-          ? QuerySolveCallerEligibleCpuCount(false)
+          ? QuerySolveCallerEligibleCpuCount(false, &solve_affinity_err)
           : -1;
+  if (!solve_affinity_err.empty()) {
+    std::cerr << solve_affinity_err << "\n";
+    shim->Vtbl->Release(table);
+    online->Vtbl->Release(online);
+    classFactory->Vtbl->Release(classFactory);
+#ifdef PH_WINDOWS
+    if (module) {
+      FreeLibrary(module);
+    }
+#endif
+    return 1;
+  }
   int lookupEligibleCpus = -1;
   int lookupPinnedCpu = -1;
 
