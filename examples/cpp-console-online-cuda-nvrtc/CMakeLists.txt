@@ -71,7 +71,7 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
 else()
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cpp-console-online-jit/cmake")
     set(PH_ONLINE_JIT_PREFER_SHARED "${PH_ONLINE_CUDA_NVRTC_PREFER_SHARED}")
-    if(UNIX AND PH_ONLINE_JIT_PREFER_SHARED)
+    if(UNIX AND PH_ONLINE_JIT_PREFER_SHARED AND NOT PH_ONLINE_JIT_LIBRARY_NAMES)
         # A checkout can have a CUDA-enabled full build alongside a
         # CPU-only online build. Let the finder select a complete SDK.
         set(PH_ONLINE_JIT_LIBRARY_NAMES PerfectHash PerfectHashOnlineCore PerfectHashOnline)
@@ -87,6 +87,21 @@ function(ph_check_nvcc result)
     set(host)
     if(CMAKE_CUDA_HOST_COMPILER)
         set(host -ccbin "${CMAKE_CUDA_HOST_COMPILER}")
+    elseif(NOT "$ENV{CUDAHOSTCXX}" STREQUAL "")
+        set(host -ccbin "$ENV{CUDAHOSTCXX}")
+    endif()
+    # CMake seeds its flags from CUDAFLAGS only before the cache is initialized.
+    if(DEFINED CMAKE_CUDA_FLAGS)
+        set(flags "${CMAKE_CUDA_FLAGS}")
+    else()
+        set(flags "$ENV{CUDAFLAGS} ${CMAKE_CUDA_FLAGS_INIT}")
+    endif()
+    separate_arguments(flags NATIVE_COMMAND "${flags}")
+    set(compiler "${CMAKE_CUDA_COMPILER}")
+    list(LENGTH compiler count)
+    if(count EQUAL 1 AND CMAKE_CUDA_COMPILER_ARG1)
+        separate_arguments(args NATIVE_COMMAND "${CMAKE_CUDA_COMPILER_ARG1}")
+        list(APPEND compiler ${args})
     endif()
     file(WRITE "${probe}.cu" [=[
 #ifndef __NVCC__
@@ -96,10 +111,11 @@ __global__ void Probe() {}
 ]=])
     file(REMOVE "${probe}.o")
     execute_process(
-        COMMAND "${CMAKE_CUDA_COMPILER}" ${host} -std=c++17 -c "${probe}.cu" -o "${probe}.o"
+        COMMAND ${compiler} ${host} ${flags} -std=c++17 -c "${probe}.cu" -o "${probe}.o"
         RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET
     )
     if(NOT status EQUAL 0 OR NOT EXISTS "${probe}.o")
+        message(STATUS "nvcc probe failed. Building NVRTC only.")
         set(${result} OFF PARENT_SCOPE)
     endif()
 endfunction()
@@ -115,6 +131,20 @@ elseif(_ph_aot_mode MATCHES "^(0|FALSE|NO|N)$")
 elseif(NOT _ph_aot_mode MATCHES "^(AUTO|ON|OFF)$")
     message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT must be AUTO, ON or OFF.")
 endif()
+# Keep automatic architecture choices local to this configure. CMake
+# computes the compiler default only on first enable, so retain it for
+# later configurations that disable native detection or AOT.
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    if(NOT "$ENV{CUDAARCHS}" STREQUAL "")
+        set(CMAKE_CUDA_ARCHITECTURES "$ENV{CUDAARCHS}")
+    else()
+        set(_ph_auto_arch ON)
+        if(DEFINED _ph_default_arch)
+            set(CMAKE_CUDA_ARCHITECTURES "${_ph_default_arch}")
+        endif()
+    endif()
+endif()
+
 set(_ph_aot OFF)
 if(NOT _ph_aot_mode STREQUAL "OFF")
     foreach(_dir IN LISTS _ph_includes)
@@ -149,17 +179,20 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
             ph_check_nvcc(_ph_enable_cuda)
         endif()
         if(_ph_enable_cuda)
-            if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
-               AND (NOT DEFINED PERFECTHASH_ENABLE_NATIVE_ARCH OR PERFECTHASH_ENABLE_NATIVE_ARCH)
-               AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND "$ENV{CUDAARCHS}" STREQUAL ""
-               AND NOT CMAKE_CROSSCOMPILING)
-                set(_ph_detect_native ON)
-            endif()
             enable_language(CUDA)
             if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
                 set(_ph_aot ON)
-                if(_ph_detect_native AND CMAKE_CUDA_ARCHITECTURES_NATIVE)
-                    set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA architectures" FORCE)
+                if(_ph_auto_arch AND CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
+                   AND NOT CMAKE_CROSSCOMPILING AND CMAKE_CUDA_ARCHITECTURES_NATIVE)
+                    if(NOT DEFINED _ph_default_arch)
+                        set(_ph_default_arch "${CMAKE_CUDA_ARCHITECTURES}" CACHE INTERNAL "nvcc default")
+                        unset(CMAKE_CUDA_ARCHITECTURES CACHE)
+                    endif()
+                    if(NOT DEFINED PERFECTHASH_ENABLE_NATIVE_ARCH OR PERFECTHASH_ENABLE_NATIVE_ARCH)
+                        set(CMAKE_CUDA_ARCHITECTURES native)
+                    else()
+                        set(CMAKE_CUDA_ARCHITECTURES "${_ph_default_arch}")
+                    endif()
                 endif()
             endif()
         endif()
@@ -241,14 +274,10 @@ target_link_libraries(cpp-console-online-cuda-nvrtc
         CUDA::cuda_driver
 )
 
-if(DEFINED PERFECTHASH_ONLINE_JIT_INCLUDE_DIR AND
-   NOT PERFECTHASH_ONLINE_JIT_INCLUDE_DIR STREQUAL "")
+# The target supplies its SDK's headers. A local override may point at
+# the leaf itself, while the driver includes <PerfectHash/...>.
+if(NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
     get_filename_component(_ph_include_name "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}" NAME)
-    target_include_directories(
-        cpp-console-online-cuda-nvrtc
-        PRIVATE
-            "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}"
-    )
     if(_ph_include_name STREQUAL "PerfectHash")
         get_filename_component(_ph_include_parent "${PERFECTHASH_ONLINE_JIT_INCLUDE_DIR}" DIRECTORY)
         target_include_directories(
@@ -280,24 +309,11 @@ if(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET)
         PRIVATE
             PH_ONLINE_JIT_LLVM_LIBRARY_PATH="$<TARGET_FILE:${PH_ONLINE_CUDA_NVRTC_LLVM_TARGET}>"
     )
-elseif(DEFINED PERFECTHASH_ONLINE_JIT_LLVM_LIBRARY AND
-       NOT PERFECTHASH_ONLINE_JIT_LLVM_LIBRARY STREQUAL "")
+elseif(NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND PERFECTHASH_ONLINE_JIT_LLVM_LIBRARY)
     target_compile_definitions(
         cpp-console-online-cuda-nvrtc
         PRIVATE
             PH_ONLINE_JIT_LLVM_LIBRARY_PATH="${PERFECTHASH_ONLINE_JIT_LLVM_LIBRARY}"
-    )
-elseif(EXISTS "${PERFECTHASH_ROOT}/build-verify-full/lib/libPerfectHashLLVM.so")
-    target_compile_definitions(
-        cpp-console-online-cuda-nvrtc
-        PRIVATE
-            PH_ONLINE_JIT_LLVM_LIBRARY_PATH="${PERFECTHASH_ROOT}/build-verify-full/lib/libPerfectHashLLVM.so"
-    )
-elseif(EXISTS "${PERFECTHASH_ROOT}/lib/libPerfectHashLLVM.so")
-    target_compile_definitions(
-        cpp-console-online-cuda-nvrtc
-        PRIVATE
-            PH_ONLINE_JIT_LLVM_LIBRARY_PATH="${PERFECTHASH_ROOT}/lib/libPerfectHashLLVM.so"
     )
 endif()
 

@@ -34,6 +34,7 @@ static volatile LONG CancelledPeers;
 static volatile LONG SpareResets;
 static PGRAPH_LOAD_INFO OriginalLoadInfo;
 static BOOLEAN FailSpareLoad;
+static PPERFECT_HASH_CONTEXT_CREATE_INSTANCE OriginalCreateInstance;
 
 static
 HRESULT
@@ -470,6 +471,27 @@ CheckRetainedWinner(
 static
 HRESULT
 STDAPICALLTYPE
+FailSpareCreation(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_opt_ PIUNKNOWN UnknownOuter,
+    _In_ REFIID InterfaceId,
+    _COM_Outptr_ PVOID *Interface
+    )
+{
+    if (InlineIsEqualGUID(InterfaceId, &IID_PERFECT_HASH_GRAPH_CU) &&
+        Context->GpuGraphs && Context->GpuGraphs[0]) {
+        *Interface = NULL;
+        return E_OUTOFMEMORY;
+    }
+    return OriginalCreateInstance(Context,
+                                  UnknownOuter,
+                                  InterfaceId,
+                                  Interface);
+}
+
+static
+HRESULT
+STDAPICALLTYPE
 LoadWithSpareFailure(
     _In_ PGRAPH Graph
     )
@@ -488,34 +510,64 @@ LoadWithSpareFailure(
     return OriginalLoadInfo(Graph);
 }
 
+typedef enum _SOLVER_REUSE_ACTION {
+    SolveNormally,
+    FailCreation,
+    FailLoad,
+    SkipCheck,
+    ChangeHash
+} SOLVER_REUSE_ACTION;
+
+typedef struct _SOLVER_REUSE_CASE {
+    ULONG Budget;
+    ULONG CoverageKeys;
+    SOLVER_REUSE_ACTION Action;
+} SOLVER_REUSE_CASE, *PSOLVER_REUSE_CASE;
+
 //
 // Online table creation normally uses a fresh context. Exercise consecutive
 // creates on one raw context, changing the budget and crossing the minimum
-// key count for coverage in both directions.
+// key count for coverage in both directions. The final hash change rotates
+// the first product by two bits, so an old assignment fails the index check.
 //
 
 static
 int
 CheckSolverReuse(
-    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN Mixed
     )
 {
-    const struct {
-        ULONG Budget;
-        ULONG CoverageKeys;
-        BOOLEAN FailLoad;
-    } Cases[] = {
-        { 1, 0, FALSE }, { 2, 0, TRUE }, { 2, 0, FALSE }, { 1, 0, FALSE },
-        { 0, 0, FALSE }, { 2, 0, FALSE }, { 0, 0, FALSE },
-        { 1, 2, FALSE }, { 1, 3, FALSE }, { 1, 2, FALSE }, { 1, 3, FALSE },
+    const SOLVER_REUSE_CASE Cases[] = {
+        { 1, 0, SolveNormally },
+        { 2, 0, FailCreation },
+        { 1, 0, SolveNormally },
+        { 2, 0, FailLoad },
+        { 2, 0, SolveNormally },
+        { 1, 0, SolveNormally },
+        { 0, 0, SolveNormally },
+        { 2, 0, SolveNormally },
+        { 0, 0, SolveNormally },
+        { 1, 2, SolveNormally },
+        { 1, 3, SolveNormally },
+        { 1, 3, SolveNormally },
+        { 1, 2, SolveNormally },
+        { 1, 3, SolveNormally },
+        { 1, 0, SkipCheck },
+        { 2, 0, SolveNormally },
+        { 1, 0, ChangeHash },
     };
     ULONG Values[] = { 0, 1, 2 };
+    ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x200u };
     ULONG Count;
+    ULONG KeyIndex;
+    ULONG Actual;
     ULONG Index = 0;
     ULONG Expected;
     BOOLEAN Coverage;
     PGRAPH Spare;
     HRESULT Result;
+    PERFECT_HASH_HASH_FUNCTION_ID Hash;
     PPERFECT_HASH_KEYS Keys = NULL;
     PPERFECT_HASH_TABLE Table = NULL;
     PPERFECT_HASH_CONTEXT Context = NULL;
@@ -526,6 +578,7 @@ CheckSolverReuse(
 
     InitializeTableOptions(1, &Flags, &Create, Params);
     Flags.NoFileIo = TRUE;
+    Params[2].AsValueArray.Values = Seeds;
     Params[4].AsULong = ARRAYSIZE(Values);
     Create.NumberOfElements = 3;
 
@@ -538,7 +591,7 @@ CheckSolverReuse(
     if (Result != S_OK) {
         goto End;
     }
-    Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+    Result = Context->Vtbl->SetMaximumConcurrency(Context, Mixed ? 2 : 1);
     if (Result != S_OK) {
         goto End;
     }
@@ -550,10 +603,19 @@ CheckSolverReuse(
     if (Result != S_OK) {
         goto End;
     }
+    OriginalCreateInstance = Context->Vtbl->CreateInstance;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
-        FailSpareLoad = Cases[Index].FailLoad;
+        if (Mixed && !Cases[Index].CoverageKeys) {
+            continue;
+        }
+        FailSpareLoad = (Cases[Index].Action == FailLoad);
+        Hash = (Cases[Index].Action == ChangeHash ?
+                PerfectHashHashMulshrolate1RXFunctionId :
+                PerfectHashHashMultiplyShiftRXFunctionId);
+        Flags.SkipGraphVerification = (Cases[Index].Action == SkipCheck);
         Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
-        Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys : 2);
+        Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
+                                      ARRAYSIZE(Values));
         Params[3].Id = (Flags.FindBestGraph ?
                         TableCreateParameterBestCoverageAttemptsId :
                         TableCreateParameterFixedAttemptsId);
@@ -579,25 +641,53 @@ CheckSolverReuse(
         if (Result != S_OK) {
             goto End;
         }
+        if (Cases[Index].Action == FailCreation) {
+            Context->Vtbl->CreateInstance = FailSpareCreation;
+        }
         Result = Table->Vtbl->Create(Table, Context,
                                      PerfectHashChm02AlgorithmId,
-                                     PerfectHashHashMultiplyShiftRXFunctionId,
+                                     Hash,
                                      PerfectHashAndMaskFunctionId,
                                      Keys, &Flags, &Create);
+        Context->Vtbl->CreateInstance = OriginalCreateInstance;
+        for (KeyIndex = 0; Result == S_OK && KeyIndex < Count; KeyIndex++) {
+            Result = Table->Vtbl->Index(Table, Values[KeyIndex], &Actual);
+            if (Result == S_OK && Actual != KeyIndex) {
+                Result = PH_E_TABLE_VERIFICATION_FAILED;
+            }
+        }
         RELEASE(Table);
         RELEASE(Keys);
-        if (FailSpareLoad && Result == PH_I_OUT_OF_MEMORY) {
+        if (FailSpareLoad || Cases[Index].Action == FailCreation) {
+            if (Result != PH_I_OUT_OF_MEMORY ||
+                (!FailSpareLoad && (Context->Cu || Context->CuSolveContexts ||
+                                    Context->CuRuntimeContext))) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
             continue;
         }
         if (Result != S_OK) {
             goto End;
         }
+        Coverage = (Cases[Index].CoverageKeys == ARRAYSIZE(Values));
+        if (Mixed) {
+            Expected = (Coverage ? 2 : 1);
+            if (FindBestGraph(Context) != Coverage ||
+                Context->NumberOfCpuGraphs != Expected ||
+                Context->NumberOfGpuGraphs != Expected) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+            continue;
+        }
         Expected = (Cases[Index].Budget ? Cases[Index].Budget : 1);
-        Coverage = (Count == ARRAYSIZE(Values));
         Spare = Context->CuSolveContexts->SolveContexts[0].HostSpareGraph;
-        if (FailSpareLoad || Context->Attempts != Expected ||
+        if (Context->Attempts != Expected ||
             Context->FinishedCount != Expected ||
             FindBestGraph(Context) != Coverage ||
+            SkipGraphVerification(Context->GpuGraphs[0]) !=
+                (Cases[Index].Action == SkipCheck) ||
             (Spare && IsGraphInfoLoaded(Spare)) != (Expected > 1 || Coverage)) {
             Result = E_UNEXPECTED;
             goto End;
@@ -676,9 +766,9 @@ main(
         if (ExitCode == 0) {
             ExitCode = CheckRetainedWinner(Online);
         }
-        if (ExitCode == 0) {
-            ExitCode = CheckSolverReuse(Online);
-        }
+    }
+    if (ExitCode == 0) {
+        ExitCode = CheckSolverReuse(Online, Budget);
     }
 
     PhOnlineJitClose(Online);

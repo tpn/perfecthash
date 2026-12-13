@@ -67,6 +67,13 @@ requires a library built with `-DPERFECTHASH_USE_CUDA=ON` and loadable
 `PerfectHashCuda` and cuRAND libraries. On Linux add their directories
 to `LD_LIBRARY_PATH` if the runtime loader cannot find them.
 
+On Unix the shared build prefers `PerfectHash`, then `PerfectHashOnlineCore`
+and `PerfectHashOnline`. The finder searches by library name within an SDK.
+A name alone does not indicate CUDA support. If a checkout has multiple
+builds, select the exact CUDA-enabled library with
+`-DPERFECTHASH_ONLINE_JIT_LIBRARY=/path/to/build/lib/libPerfectHashOnlineCore.so`
+or restrict the search to its build root as below.
+
 ```bash
 cmake -S examples/cpp-console-online-cuda-nvrtc \
       -B build/examples/cpp-console-online-cuda-nvrtc \
@@ -169,7 +176,8 @@ Both CHM solvers support additional NVRTC modes.
 
 - `aot` supports `direct` and `smem`, with four items per thread and
   `readonly` table loads. These are the AOT defaults. Its `smem` grid
-  runs at most one persistent CTA per SM. It rejects `--embed-table-data`,
+  has at most as many persistent CTAs as the GPU has SMs. It rejects
+  `--embed-table-data`,
   `--dump-fragment`, `--source-out` and incompatible tiling or load options.
   Use `direct` for tables larger than the opt-in shared-memory limit.
 - `--compact-pilot` supports `direct` and `smem` (and `--cpu-backend auto` for host baselines).

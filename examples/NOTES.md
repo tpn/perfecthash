@@ -178,6 +178,7 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 ## Precompiled CUDA lookup in `cpp-console-online-cuda-nvrtc` (2026-12-12)
 
 - `--cuda-solve` selects Chm02 for table creation. `--compile-mode aot` selects the lookup implementation independently. CompactPilot retains its bucket and pilot solver.
-- `src/aot.cu` instantiates `PerfectHashOnlineJitCudaRuntime.cuh` with four items per thread. Direct lookup uses read-only table loads. Shared lookup stages the table with at most one persistent CTA per SM. Both check original-width keys for external probe streams.
+- `src/aot.cu` instantiates `PerfectHashOnlineJitCudaRuntime.cuh` with four items per thread. Direct lookup uses read-only table loads. Shared lookup stages the table in each CTA and caps the grid at the SM count. Both check original-width keys for external probe streams.
 - AOT has no NVRTC or explicit module-load step. The driver charges lazy kernel loading to `kernel_setup_ms`. Use `aot_cached_setup_ms` only to estimate repeated preparation with the same kernel resident.
 - The [benchmark README](cpp-console-online-cuda-nvrtc/README.md) defines the setup and probe costs for comparisons with `cpp-console-cuco-static-map-bench`. Use identical external probe files and check the setup exclusions before interpreting a crossover.
+- The shared SDK finder keeps the full library as the first default on Unix. With CPU and CUDA builds in one SDK, use `PERFECTHASH_ONLINE_JIT_LIBRARY` to choose the CUDA library explicitly.

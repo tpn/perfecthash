@@ -61,6 +61,25 @@ WaitForChm02WinnerStream(
 }
 
 //
+// A failed rebuild must leave the context ready to initialize a new pool.
+// Release graphs while their private CUDA contexts are still valid.
+//
+
+static
+VOID
+ReleaseChm02Pool(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PALLOCATOR Allocator = Context->Allocator;
+
+    ReleaseChm02Graphs(Context);
+    DestroyCuRuntimeContext(&Context->CuRuntimeContext);
+    Allocator->Vtbl->FreePointer(Allocator, PPV(&Context->CuSolveContexts));
+    RELEASE(Context->Cu);
+}
+
+//
 // Main initialization routine.
 //
 
@@ -171,49 +190,41 @@ Return Value:
     TableCreateFlags.AsULongLong =
         Context->Table->TableCreateFlags.AsULongLong;
 
-    //
-    // Late driver setup failures release the runtime configuration. A context
-    // in that state has no solver arrays that can safely be reused.
-    //
-
     if (Context->Cu != NULL) {
-        if (Context->CuRuntimeContext == NULL) {
+        if (!Context->CuRuntimeContext || !Context->CuSolveContexts ||
+            !Context->GpuGraphs) {
             return PH_E_INVARIANT_CHECK_FAILED;
         }
 
         //
-        // A reused context keeps its workers. A GPU-only pool can use
-        // existing pairs even if this solve needs only the primary.
+        // Graph construction binds the hash and verification policy. GPU-only
+        // pools can keep extra spares. Mixed pools also need the right number
+        // of CPU graphs, including one shared spare in best-coverage mode.
         //
 
-        NumberOfGpuGraphs = Context->CuConcurrency;
-        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
-            NumberOfGpuGraphs *= 2;
-        }
         if (Context->MaximumConcurrency != (Context->CuConcurrency +
                                             Context->NumberOfCpuThreads)) {
             return E_INVALIDARG;
         }
-        if (Context->NumberOfGpuGraphs == NumberOfGpuGraphs) {
-            return S_FALSE;
+        NumberOfGpuGraphs = Context->CuConcurrency;
+        NumberOfCpuGraphs = Context->NumberOfCpuThreads;
+        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
+            NumberOfGpuGraphs *= 2;
+            if (NumberOfCpuGraphs != 0) {
+                NumberOfCpuGraphs++;
+            }
         }
-        if (Context->NumberOfCpuThreads != 0) {
-            return E_INVALIDARG;
-        }
-        if (Context->NumberOfGpuGraphs > NumberOfGpuGraphs) {
+
+        Graph = Context->GpuGraphs[0];
+        if (Context->NumberOfGpuGraphs >= NumberOfGpuGraphs &&
+            Context->NumberOfCpuGraphs == NumberOfCpuGraphs &&
+            Graph->HashFunctionId == Context->Table->HashFunctionId &&
+            SkipGraphVerification(Graph) ==
+                (TableCreateFlags.SkipGraphVerification != FALSE)) {
             return S_FALSE;
         }
 
-        //
-        // The new budget requires a spare for the first time. Rebuild the
-        // private CUDA pool so each worker owns a pair on its own stream.
-        //
-
-        ReleaseChm02Graphs(Context);
-        DestroyCuRuntimeContext(&Context->CuRuntimeContext);
-        Allocator = Context->Allocator;
-        Allocator->Vtbl->FreePointer(Allocator, PPV(&Context->CuSolveContexts));
-        RELEASE(Context->Cu);
+        ReleaseChm02Pool(Context);
     }
 
     PtxPath = NULL;
@@ -224,7 +235,7 @@ Return Value:
     DeviceContexts = NULL;
     CuCudaDevRuntimeLibPath = NULL;
 
-    Result = CreateCuInstance(Context, &Cu);
+    Result = CreateCuInstance(Context, &Context->Cu);
     if (FAILED(Result)) {
         PH_ERROR(InitializeCudaAndGraphsChm02_CreateCuInstance, Result);
         goto Error;
@@ -234,6 +245,7 @@ Return Value:
     // Create and initialize the CU runtime context.
     //
 
+    Cu = Context->Cu;
     Result = CreateCuRuntimeContext(Cu, &Context->CuRuntimeContext);
     if (FAILED(Result)) {
         PH_ERROR(InitializeCudaAndGraphsChm02_CreateCuRuntimeContext, Result);
@@ -410,9 +422,6 @@ Return Value:
     NumberOfContexts = CuRuntimeContext->NumberOfContexts;
     DeviceContexts = CuRuntimeContext->CuDeviceContexts;
 
-    // Parameter and input file failures can be retried before the first driver
-    // context is created. From here, the parent owns the CUDA component.
-    Context->Cu = Cu;
     for (Index = 0; Index < NumberOfContexts; Index++) {
         DeviceContext = &DeviceContexts->DeviceContexts[Index];
 
@@ -1002,11 +1011,7 @@ Error:
         Result = E_UNEXPECTED;
     }
 
-    ReleaseChm02Graphs(Context);
-    DestroyCuRuntimeContext(&Context->CuRuntimeContext);
-    if (Context->Cu == NULL) {
-        RELEASE(Cu);
-    }
+    ReleaseChm02Pool(Context);
 
     //
     // Intentional follow-on to End.

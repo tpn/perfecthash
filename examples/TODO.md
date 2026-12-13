@@ -78,3 +78,5 @@
 - [x] Add independent `--cuda-solve` and `--compile-mode aot` controls to `cpp-console-online-cuda-nvrtc`.
 - [x] Compare all-hit and mixed external probes against `cpp-console-cuco-static-map-bench` on Linux x86-64 and ARM64 WSL.
 - [x] Verify the final SDK, compiler and architecture selection paths and retain the NVRTC-only build.
+- [x] Check automatic AOT detection with user-supplied CUDA flags and SDK overrides.
+- [x] Verify switching between a local SDK and fetched sources in the same build directory.
