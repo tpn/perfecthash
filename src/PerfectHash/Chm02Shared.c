@@ -177,7 +177,25 @@ Return Value:
     //
 
     if (Context->Cu != NULL) {
-        return Context->CuRuntimeContext ? S_FALSE : PH_E_INVARIANT_CHECK_FAILED;
+        if (Context->CuRuntimeContext == NULL) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+
+        //
+        // A reused context must have the same workers and graph layout.
+        // A single graph cannot stand in for a primary and its spare.
+        //
+
+        NumberOfGpuGraphs = Context->CuConcurrency;
+        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
+            NumberOfGpuGraphs *= 2;
+        }
+        if (Context->NumberOfGpuGraphs != NumberOfGpuGraphs ||
+            Context->MaximumConcurrency != (Context->CuConcurrency +
+                                             Context->NumberOfCpuThreads)) {
+            return E_INVALIDARG;
+        }
+        return S_FALSE;
     }
 
     PtxPath = NULL;
@@ -630,8 +648,8 @@ Return Value:
 
     //
     // For each device context, allocate device memory to hold sufficient
-    // graphs.  If we're in "find best graph" mode, there are two graphs per
-    // solve context (to account for the spare graph); otherwise, there is one.
+    // graphs, including a spare per solve context when a worker may need
+    // to continue solving after retaining a winner.
     //
 
     for (Index = 0; Index < NumberOfContexts; Index++) {
@@ -642,7 +660,7 @@ Return Value:
 
         NumberOfGraphsForDevice = DeviceContext->NumberOfSolveContexts;
 
-        if (FindBestGraph(Context)) {
+        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
 
             //
             // Account for the spare graphs.
@@ -669,7 +687,7 @@ Return Value:
 
         DeviceContext->DeviceGraphs = DeviceGraphs;
         SolveContext->DeviceGraph = DeviceGraphs;
-        if (FindBestGraph(Context)) {
+        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
             SolveContext->DeviceSpareGraph = DeviceGraphs + 1;
         }
 
@@ -800,7 +818,7 @@ Return Value:
         Graph->CuRngSubsequence = CuRuntimeContext->CuRngSubsequence;
         Graph->CuRngOffset = CuRuntimeContext->CuRngOffset;
 
-        if (!FindBestGraph(Context)) {
+        if (!CHM02_NEEDS_SPARE_GRAPHS(Context)) {
             SolveContext->HostGraph = Graph;
             SolveContext++;
         } else {
@@ -1488,7 +1506,7 @@ Routine Description:
         NumberOfSolveContexts = SolveContexts->NumberOfSolveContexts;
         for (Index = 0; Index < NumberOfSolveContexts; Index++) {
             SolveContext = &SolveContexts->SolveContexts[Index];
-            if (FindBestGraph(Context) &&
+            if (CHM02_NEEDS_SPARE_GRAPHS(Context) &&
                 Context->NumberOfGpuGraphs == (NumberOfSolveContexts * 2)) {
                 PrimaryGraph = Context->GpuGraphs[Index * 2];
                 SpareGraph = Context->GpuGraphs[(Index * 2) + 1];

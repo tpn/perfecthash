@@ -212,6 +212,18 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #define FindBestMemoryCoverage(Context) \
     (((Context)->State.FindBestMemoryCoverage) != FALSE)
 #define FindBestGraph(Context) (FindBestMemoryCoverage(Context))
+
+//
+// A GPU-only fixed-attempt search must retain its first solution while its
+// owner continues on the other graph, even without a coverage comparison.
+//
+
+#define CHM02_NEEDS_SPARE_GRAPHS(Context) (                      \
+    FindBestGraph(Context) ||                                    \
+    ((Context)->FixedAttempts > 1 &&                             \
+     (Context)->CuConcurrency == (Context)->MaximumConcurrency)  \
+)
+
 #define BestMemoryCoverageForKeysSubset(Context) \
     ((Context)->State.BestMemoryCoverageForKeysSubset == TRUE)
 

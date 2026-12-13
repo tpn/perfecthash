@@ -545,18 +545,37 @@ def main() -> int:
         # 4. Device-resident non-cooperative single-block peeling (V <= 262,144)
         hologram_copy = root / "HologramWorld-31016.keys"
         hologram_copy.write_bytes(hologram_keys.read_bytes())
-        run_chm02(
-            exe,
-            hologram_copy,
-            root / "out-single-block-fallback",
-            "Mulshrolate3RX",
-            [
+        # The known seeds solve on every attempt. Without FindBestGraph the
+        # first winner must survive a second complete solve on the spare.
+        for width in (16, 32):
+            flags = [
                 "--FixedAttempts=2",
                 "--Seeds=0xF0192B55,0xD9C83970,0x0C1E0D10,0xD11A5847",
                 "--NoFileIo",
-            ],
-            extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
-        )
+            ]
+            if width == 32:
+                flags.append("--DoNotTryUseHash16Impl")
+            row, trace = run_chm02(
+                exe,
+                hologram_copy,
+                root / f"out-single-block-fallback-{width}",
+                "Mulshrolate3RX",
+                flags,
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
+            )
+            if (
+                row["UsedAssigned16"] != ("Y" if width == 16 else "N")
+                or int(row["Attempts"]) != 2
+                or int(row["NumberOfSolutionsFound"]) != 2
+                or int(row["AttemptThatFoundBestGraph"]) != 1
+                or trace.count("PH_CHM02_CUDA_ASSIGN_OK") != 2
+            ):
+                raise AssertionError(
+                    f"Assigned{width} should retain the first of two solves: "
+                    f"attempts={row['Attempts']}, "
+                    f"solutions={row['NumberOfSolutionsFound']}, "
+                    f"winner={row['AttemptThatFoundBestGraph']}"
+                )
 
         # With coverage enabled, resetting the CPU reference graph must
         # not consume the only GPU attempt before the known seeds run.

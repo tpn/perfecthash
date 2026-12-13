@@ -4454,7 +4454,10 @@ Return Value:
         Coverage->BestGraphNumber = ++Context->NewBestGraphCount;
         Context->FirstAttemptSolved = Graph->Attempt;
 
-        if (SpareGraph != NULL) {
+        if (IsCuGraph(Graph) && CHM02_NEEDS_SPARE_GRAPHS(Context)) {
+            SpareGraph = GraphGetReplacementForNewBest(Graph, NULL);
+            Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
+        } else if (SpareGraph != NULL) {
             ASSERT(IsSpareGraph(SpareGraph));
             SpareGraph->Flags.IsSpare = FALSE;
             Context->SpareGraph = NULL;
@@ -7947,7 +7950,10 @@ Return Value:
         FoundBestGraph = TRUE;
         Coverage->BestGraphNumber = ++Context->NewBestGraphCount;
         Context->FirstAttemptSolved = Graph->Attempt;
-        if (SpareGraph != NULL) {
+        if (IsCuGraph(Graph) && CHM02_NEEDS_SPARE_GRAPHS(Context)) {
+            SpareGraph = GraphGetReplacementForNewBest(Graph, NULL);
+            Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
+        } else if (SpareGraph != NULL) {
             ASSERT(IsSpareGraph(SpareGraph));
             SpareGraph->Flags.IsSpare = FALSE;
             Context->SpareGraph = NULL;

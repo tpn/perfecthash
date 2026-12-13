@@ -79,7 +79,11 @@ endif()
 set(PH_ONLINE_CUDA_ENABLE_AOT AUTO CACHE STRING "Precompile CUDA lookup kernels with nvcc.")
 set_property(CACHE PH_ONLINE_CUDA_ENABLE_AOT PROPERTY STRINGS AUTO ON OFF)
 string(TOUPPER "${PH_ONLINE_CUDA_ENABLE_AOT}" _ph_aot_mode)
-if(NOT _ph_aot_mode MATCHES "^(AUTO|ON|OFF)$")
+if(_ph_aot_mode MATCHES "^(1|TRUE|YES|Y)$")
+    set(_ph_aot_mode ON)
+elseif(_ph_aot_mode MATCHES "^(0|FALSE|NO|N)$")
+    set(_ph_aot_mode OFF)
+elseif(NOT _ph_aot_mode MATCHES "^(AUTO|ON|OFF)$")
     message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT must be AUTO, ON or OFF.")
 endif()
 set(_ph_aot OFF)
@@ -98,11 +102,30 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
             REGEX "PhOnlineJitGetCudaTableDescriptor")
     endif()
     if(_ph_descriptor)
-        include(CheckLanguage)
-        check_language(CUDA)
-        if(CMAKE_CUDA_COMPILER AND CMAKE_CUDA_COMPILER MATCHES "nvcc(\\.exe)?$")
-            set(_ph_aot ON)
-        elseif(_ph_aot_mode STREQUAL "ON")
+        if(NOT DEFINED CMAKE_CUDA_COMPILER)
+            include(CheckLanguage)
+            check_language(CUDA)
+            if(NOT CMAKE_CUDA_COMPILER)
+                # Retry automatic discovery after a toolkit upgrade.
+                unset(CMAKE_CUDA_COMPILER CACHE)
+            endif()
+        endif()
+        if(CMAKE_CUDA_COMPILER)
+            if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
+               AND (NOT DEFINED PERFECTHASH_ENABLE_NATIVE_ARCH OR PERFECTHASH_ENABLE_NATIVE_ARCH)
+               AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND "$ENV{CUDAARCHS}" STREQUAL ""
+               AND NOT CMAKE_CROSSCOMPILING)
+                set(_ph_detect_native ON)
+            endif()
+            enable_language(CUDA)
+            if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+                set(_ph_aot ON)
+                if(_ph_detect_native AND CMAKE_CUDA_ARCHITECTURES_NATIVE)
+                    set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA architectures" FORCE)
+                endif()
+            endif()
+        endif()
+        if(NOT _ph_aot AND _ph_aot_mode STREQUAL "ON")
             message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT=ON requires a working nvcc.")
         endif()
     elseif(_ph_aot_mode STREQUAL "ON")
@@ -110,18 +133,6 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
             "PerfectHashOnlineJitCudaRuntime.cuh and PhOnlineJitGetCudaTableDescriptor.")
     else()
         message(STATUS "Selected PerfectHash SDK lacks AOT support. Building NVRTC only.")
-    endif()
-endif()
-if(_ph_aot)
-    if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24"
-       AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND "$ENV{CUDAARCHS}" STREQUAL ""
-       AND NOT CMAKE_CROSSCOMPILING)
-        set(_ph_detect_native ON)
-    endif()
-    enable_language(CUDA)
-    # Prefer native SASS to driver JIT when CMake found a local device.
-    if(_ph_detect_native AND CMAKE_CUDA_ARCHITECTURES_NATIVE)
-        set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA architectures" FORCE)
     endif()
 endif()
 
@@ -158,34 +169,9 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
         set(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET PerfectHash::PerfectHashLLVM)
     endif()
 else()
-    set(PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY "")
-    if(EXISTS "${PERFECTHASH_ROOT}/build-verify-full/lib/libPerfectHash.so")
-        set(PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY
-            "${PERFECTHASH_ROOT}/build-verify-full/lib/libPerfectHash.so")
-    elseif(EXISTS "${PERFECTHASH_ROOT}/lib/libPerfectHash.so")
-        set(PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY
-            "${PERFECTHASH_ROOT}/lib/libPerfectHash.so")
-    else()
-        find_library(
-            PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY
-            NAMES PerfectHash
-            HINTS ${PERFECTHASH_ROOT}
-            PATH_SUFFIXES
-                lib
-                build/lib
-                build-verify-full/lib
-        )
-    endif()
-    if(PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY)
-        set(PH_ONLINE_CUDA_NVRTC_TARGET "${PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY}")
-        if((NOT DEFINED PERFECTHASH_ONLINE_JIT_INCLUDE_DIR OR
-            PERFECTHASH_ONLINE_JIT_INCLUDE_DIR STREQUAL "") AND
-           EXISTS "${PERFECTHASH_ROOT}/include/PerfectHash/PerfectHashOnlineJit.h")
-            set(PERFECTHASH_ONLINE_JIT_INCLUDE_DIR "${PERFECTHASH_ROOT}/include")
-        endif()
-    else()
-        set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::OnlineJit)
-    endif()
+    # Keep the SDK headers and library paired by the package finder.
+    set(PH_ONLINE_CUDA_NVRTC_TARGET PerfectHash::OnlineJit)
+    set(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET PerfectHash::OnlineJit)
 endif()
 
 add_executable(cpp-console-online-cuda-nvrtc
@@ -283,11 +269,6 @@ if(PH_ONLINE_CUDA_NVRTC_RUNTIME_TARGET)
 endif()
 if(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET)
     list(APPEND _ph_runtime_dirs "$<TARGET_FILE_DIR:${PH_ONLINE_CUDA_NVRTC_LLVM_TARGET}>")
-endif()
-if(DEFINED PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY AND
-   NOT PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY STREQUAL "")
-    get_filename_component(_ph_full_lib_dir "${PH_ONLINE_CUDA_NVRTC_FULL_LIBRARY}" DIRECTORY)
-    list(APPEND _ph_runtime_dirs "${_ph_full_lib_dir}")
 endif()
 list(APPEND _ph_runtime_dirs
     "$<TARGET_FILE_DIR:CUDA::cudart>"

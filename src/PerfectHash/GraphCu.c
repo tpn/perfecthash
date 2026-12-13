@@ -705,7 +705,7 @@ Return Value:
                 (unsigned)Solver, (int)ActiveDevice);
     }
 
-    if (!FindBestGraph(Context)) {
+    if (SolveContext->HostSpareGraph == NULL) {
         DeviceGraph = SolveContext->DeviceGraph;
         Graph->CuHostGraph = Graph;
         Graph->CuDeviceGraph = DeviceGraph;
@@ -1132,7 +1132,7 @@ Error:
 End:
 
     if (SUCCEEDED(Result) &&
-        FindBestGraph(Context) &&
+        SolveContext->HostSpareGraph != NULL &&
         !IsSpareGraph(Graph))
     {
 

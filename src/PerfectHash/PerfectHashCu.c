@@ -975,11 +975,10 @@ Return Value:
     Context->NumberOfGpuGraphs = Context->CuConcurrency;
     Context->NumberOfCpuGraphs = Context->NumberOfCpuThreads;
 
-    if (FindBestGraph(Context)) {
+    if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
 
         //
-        // Double the graph count if we're in "find best graph" mode to account
-        // for the spare graphs (one per solve context).
+        // Each CUDA worker needs its own spare on the same solve stream.
         //
 
         Context->NumberOfGpuGraphs *= 2;
@@ -1182,7 +1181,7 @@ Return Value:
             sizeof(CuRuntimeContext->CuDeviceContexts->DeviceContexts[0])
         );
 
-        if (FindBestGraph(Context)) {
+        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
 
             //
             // Sanity check our graph counts line up.

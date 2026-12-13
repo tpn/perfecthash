@@ -31,6 +31,8 @@ Choose among three key sources.
 The CUDA Toolkit is required in all modes. The default
 `-DPH_ONLINE_CUDA_ENABLE_AOT=AUTO` checks for a working nvcc and a
 PerfectHash SDK with the lookup header and descriptor API on each configure.
+To restore automatic detection in a build directory with a cached `ON` or
+`OFF`, configure it once with `-DPH_ONLINE_CUDA_ENABLE_AOT=AUTO`.
 With an older SDK, automatic selection builds the NVRTC driver and
 explicit `-DPH_ONLINE_CUDA_ENABLE_AOT=ON` reports a configuration error.
 Set `-DPH_ONLINE_CUDA_ENABLE_AOT=OFF` to build the NVRTC-only host driver.
@@ -43,8 +45,9 @@ off, the entire example builds without a CUDA compiler.
 
 Use native GPU code for the device under test to avoid the driver's PTX
 fallback. With CMake 3.24+ the example selects `native` when it detects
-a local GPU and no architectures were specified. For a different target,
-pass an explicit architecture such as `-DCMAKE_CUDA_ARCHITECTURES=120-real`.
+a local GPU, no architectures were specified, and native detection is
+enabled. Disable detection with `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`
+or pass an explicit architecture such as `-DCMAKE_CUDA_ARCHITECTURES=120-real`.
 
 ### Linux/macOS
 
@@ -199,6 +202,7 @@ Existing columns retain their order. The last three columns are new.
 | `table_export_ms` | Copy the detached payload and, for AOT, export its descriptor. |
 | `emit_ms`, `compose_ms` | Generate the CUDA fragment and compose the benchmark translation unit. |
 | `compile_ms`, `link_ms`, `module_load_ms` | NVRTC compilation, optional nvJitLink and explicit `cuModuleLoadDataEx`. These and both source-generation times are zero for AOT. Its `fragment_bytes`, `combined_bytes` and `image_bytes` are also zero. |
+| `alloc_ms` | Device allocations for probes, outputs, the detached table, ordered membership keys and any mode-specific buffers. The estimate below excludes this combined timing. |
 | `table_h2d_ms` | Upload the detached payload. Already included in `h2d_ms`, which also includes probe and membership keys. |
 | `kernel_avg_ms` | Mean CUDA event time for one pass over all probes, excluding warmups. |
 | `kernel_setup_ms` | Prepare the AOT launch plan and call `cudaFuncGetAttributes` to include [lazy kernel loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html) before warmup. For NVRTC, resolve module functions and configure launch geometry and shared memory. |
@@ -218,7 +222,9 @@ upload, pair preparation and insertion. It creates and initializes the map
 before timing and can load its lookup kernel during warmup. Both estimates
 exclude driver and primary context startup, separate probe buffer allocation
 and upload, cache configuration, CPU baselines and final result verification.
-The omitted cuco costs can raise the estimated number of passes to break even.
+Excluding `alloc_ms` also omits the device allocations for the detached
+table and ordered membership keys. This can lower the estimated pass count
+for PerfectHash. The omitted cuco costs can raise it.
 
 For the first table, the estimate includes any lazy loading of the
 precompiled kernel. For a subsequent table using the same specialization
