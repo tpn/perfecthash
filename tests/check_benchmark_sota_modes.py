@@ -1671,6 +1671,23 @@ def main():
                         "PERFECT_HASH_ONLINE_MAX_CONCURRENCY", prev_conc
                     )
 
+            cap_qos = PowerThrottlingState(1, 0, 0)
+            cap_qos_supported = bool(
+                get_proc_info(
+                    ctypes.c_void_p(-1),
+                    4,
+                    ctypes.byref(cap_qos),
+                    ctypes.sizeof(cap_qos),
+                )
+            )
+            if not cap_qos_supported:
+                cap_err = ctypes.get_last_error()
+                if cap_err not in (50, 87):
+                    raise AssertionError(
+                        "Unexpected GetProcessInformation(ProcessPowerThrottling) "
+                        f"probe failure (err={cap_err})"
+                    )
+
             qos_cases = (
                 ("default_high_qos", (), None, False, (1, 0)),
                 ("keep_env_zero_high_qos", (), "0", False, (1, 0)),
@@ -1678,13 +1695,14 @@ def main():
                 ("env_keep_os_qos", (), "1", False, (0, 0)),
                 ("preserve_explicit_eco_qos", (), None, True, (1, 1)),
             )
-            for qlabel, qargs, qenv, qeco, qwant in qos_cases:
-                qgot = probe_benchmark_qos_transition(qargs, qenv, qeco)
-                if qgot != qwant:
-                    raise AssertionError(
-                        f"Windows ProcessPowerThrottling mismatch for {qlabel}: "
-                        f"got (ctrl, state)={qgot}, expected {qwant}"
-                    )
+            if cap_qos_supported:
+                for qlabel, qargs, qenv, qeco, qwant in qos_cases:
+                    qgot = probe_benchmark_qos_transition(qargs, qenv, qeco)
+                    if qgot != qwant:
+                        raise AssertionError(
+                            f"Windows ProcessPowerThrottling mismatch for {qlabel}: "
+                            f"got (ctrl, state)={qgot}, expected {qwant}"
+                        )
 
     if sys.platform == "darwin":
         out_darwin_cpu = run("--keys=256", "--pin-cpu=0", *fast, expect_ok=False)

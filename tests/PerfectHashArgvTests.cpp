@@ -943,6 +943,22 @@ TEST(PerfectHashCliQosTests,
     GTEST_SKIP() << "ProcessPowerThrottling APIs unavailable on this Windows";
   }
 
+  PH_CLI_POWER_THROTTLING_STATE cap_probe{};
+  cap_probe.Version = PH_CLI_PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+  if (!get_proc_info(GetCurrentProcess(),
+                     PH_CLI_PROCESS_POWER_THROTTLING_INFO_CLASS,
+                     &cap_probe,
+                     static_cast<DWORD>(sizeof(cap_probe)))) {
+    const DWORD probe_err = GetLastError();
+    if (probe_err == ERROR_INVALID_PARAMETER ||
+        probe_err == ERROR_NOT_SUPPORTED) {
+      GTEST_SKIP() << "ProcessPowerThrottling class unsupported (" << probe_err
+                   << ")";
+    }
+    FAIL() << "Unexpected GetProcessInformation(ProcessPowerThrottling) error: "
+           << probe_err;
+  }
+
   WCHAR child_mode[32] = {};
   const DWORD mode_len = GetEnvironmentVariableW(
       L"PH_TEST_CLI_QOS_CHILD_MODE", child_mode, ARRAYSIZE(child_mode));
@@ -1060,6 +1076,10 @@ TEST(PerfectHashCliQosTests,
     (void)SetEnvironmentVariableW(L"PH_TEST_CLI_QOS_CHILD_MODE", nullptr);
     ASSERT_NE(FALSE, created);
     const DWORD wait_rc = WaitForSingleObject(pi.hProcess, 30000u);
+    if (wait_rc != WAIT_OBJECT_0) {
+      (void)TerminateProcess(pi.hProcess, 1u);
+      (void)WaitForSingleObject(pi.hProcess, 5000u);
+    }
     DWORD exit_code = 1u;
     const BOOL got_code = GetExitCodeProcess(pi.hProcess, &exit_code);
     CloseHandle(pi.hThread);

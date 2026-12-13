@@ -70,6 +70,8 @@ set(Private_Header_Files
     "PerfectHashCudaSourceEmit.h"
     "PerfectHashOnlineJitPrivate.h"
     "PerfectHashPath.h"
+    "PerfectHashCliQos.h"
+    "PerfectHashPcoreSelect.h"
     "PerfectHashPrimes.h"
     "PerfectHashPrivate.h"
     "PerfectHashTable.h"
