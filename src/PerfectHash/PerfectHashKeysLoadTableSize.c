@@ -172,6 +172,14 @@ PerfectHashKeysReadTableSize(
         return Result;
     }
 
+    //
+    // A writer may have opened a new cache but not yet extended it.
+    // An empty stream has no saved value.
+    //
+
+    if (BytesRead == 0) {
+        return S_OK;
+    }
     if (BytesRead != KEYS_TABLE_SIZE_FILE_SIZE) {
         return PH_E_INVALID_END_OF_FILE;
     }

@@ -7,6 +7,7 @@
 #include <memory>
 #include <thread>
 #include <vector>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <PerfectHash/PerfectHash.h>
@@ -35,6 +36,20 @@ protected:
   const DWORD page = static_cast<DWORD>(sysconf(_SC_PAGESIZE));
   HANDLE mapping = nullptr;
 };
+
+TEST(PosixDescriptorTests, RawDescriptorIsNotAMappingPointer) {
+  std::unique_ptr<FILE, int (*)(FILE *)> file(tmpfile(), fclose);
+  ASSERT_NE(file, nullptr);
+  const int fd = fileno(file.get());
+  const char marker = 'x';
+  ASSERT_EQ(pwrite(fd, &marker, 1, 0), 1);
+  const auto handle = reinterpret_cast<HANDLE>(intptr_t(fd));
+  auto view = static_cast<const char *>(MapViewOfFile(handle, FILE_MAP_READ,
+                                                       0, 0, 0));
+  ASSERT_NE(view, nullptr);
+  EXPECT_EQ(view[0], marker);
+  EXPECT_TRUE(UnmapViewOfFile(view));
+}
 
 TEST_F(PosixMappingTests, ConcurrentAllocationsAndViews) {
   std::vector<std::thread> workers;
@@ -70,9 +85,25 @@ TEST_F(PosixMappingTests, ConcurrentAllocationsAndViews) {
   }
 }
 
+TEST_F(PosixMappingTests, ReleaseIncludesTrailingGuardPage) {
+  // RtlCreateBuffer reports just the usable bytes to RtlDestroyBuffer.
+  auto base = static_cast<BYTE *>(
+      VirtualAlloc(nullptr, 2 * page, MEM_COMMIT, PAGE_READWRITE));
+  ASSERT_NE(base, nullptr);
+  DWORD old = 0;
+  ASSERT_TRUE(VirtualProtect(base + page, page, PAGE_NOACCESS, &old));
+  ASSERT_TRUE(VirtualFree(base, page, MEM_RELEASE));
+
+  // Probe both pages before any other allocation can reuse either one.
+  const int first = mprotect(base, page, PROT_NONE);
+  const int second = mprotect(base + page, page, PROT_NONE);
+  EXPECT_EQ(first, -1);
+  EXPECT_EQ(second, -1);
+}
+
 TEST_F(PosixMappingTests, OverflowAndReleaseByBase) {
-  // More than 128 shards of 16 entries each. Release in allocation order
-  // to exercise moves from overflow slabs into the inline storage.
+  // Exceed the 16-entry inline load limit in at least one of 128 shards.
+  // Remove entries in allocation order to exercise probe chain repair.
   std::vector<void *> bases(4096);
   for (size_t i = 0; i < bases.size(); ++i) {
     bases[i] = i % 2 ? VirtualAlloc(nullptr, page, MEM_COMMIT, PAGE_NOACCESS)

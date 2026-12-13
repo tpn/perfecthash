@@ -95,6 +95,13 @@ with tempfile.TemporaryDirectory() as tmp:
             if cache_bytes(sidecar) != expected_bytes:
                 raise AssertionError(f"{name} changed the cached size")
 
+    # An empty cache can be visible before a writer has extended it.
+    sidecar.write_bytes(b"")
+    with read_only(keys):
+        vertices = solve(create, path, root / "empty", "--NoFileIo", previous)
+        if vertices != defaults["single"] or cache_bytes(sidecar) != b"":
+            raise AssertionError("Expected an untouched empty cache and default size")
+
     for label, data, error in (
         ("truncated", b"short", 0xE0040264),  # PH_E_INVALID_END_OF_FILE
         ("oversized", expected_bytes * 2, 0xE0040264),

@@ -899,7 +899,7 @@ typedef struct _PH_FILE_MAPPING {
 //
 
 #define PH_MAPPING_SHARDS 128
-#define PH_MAPPINGS_PER_SLAB 16
+#define PH_INLINE_MAPPING_SLOTS 32
 
 typedef struct _PH_MAPPING {
     PVOID Address;
@@ -907,16 +907,12 @@ typedef struct _PH_MAPPING {
     BOOLEAN IsView;
 } PH_MAPPING, *PPH_MAPPING;
 
-typedef struct _PH_MAPPING_SLAB {
-    struct _PH_MAPPING_SLAB *Next;
-    ULONG Count;
-    PH_MAPPING Entries[PH_MAPPINGS_PER_SLAB];
-} PH_MAPPING_SLAB, *PPH_MAPPING_SLAB;
-
 typedef struct DECLSPEC_ALIGN(128) _PH_MAPPING_SHARD {
     pthread_mutex_t Lock;
-    PPH_MAPPING_SLAB Head;
-    PH_MAPPING_SLAB InlineSlab;
+    SIZE_T Count;
+    SIZE_T Capacity;
+    PPH_MAPPING Slots;
+    PH_MAPPING InlineSlots[PH_INLINE_MAPPING_SLOTS];
 } PH_MAPPING_SHARD, *PPH_MAPPING_SHARD;
 
 static PH_MAPPING_SHARD PhMappingShards[PH_MAPPING_SHARDS];
@@ -941,13 +937,14 @@ PhInitializeMappingShards(
             }
             return;
         }
-        Shard->Head = &Shard->InlineSlab;
+        Shard->Slots = Shard->InlineSlots;
+        Shard->Capacity = PH_INLINE_MAPPING_SLOTS;
     }
 }
 
 static
-PPH_MAPPING_SHARD
-PhGetMappingShard(
+ULONGLONG
+PhMappingHash(
     _In_ PVOID Address
     )
 {
@@ -963,32 +960,112 @@ PhGetMappingShard(
     Hash = (Hash ^ (Hash >> 27)) * 0x94d049bb133111ebULL;
     Hash ^= Hash >> 31;
 
-    pthread_once(&PhMappingOnce, PhInitializeMappingShards);
-    if (PhMappingInitError != 0) {
-        return NULL;
-    }
-    return &PhMappingShards[Hash & (PH_MAPPING_SHARDS - 1)];
+    return Hash;
 }
+
+//
+// Use independent hash bits for the lock and the initial probe.  Shards
+// are at most half full, so an unsuccessful probe always finds a vacancy.
+//
 
 static
 PPH_MAPPING
-PhFindMapping(
+PhFindMappingSlot(
     _In_ PPH_MAPPING_SHARD Shard,
     _In_ PVOID Address
     )
 {
-    ULONG Index;
-    PPH_MAPPING_SLAB Slab;
+    SIZE_T Index;
+    SIZE_T Mask = Shard->Capacity - 1;
 
-    for (Slab = Shard->Head; Slab; Slab = Slab->Next) {
-        for (Index = 0; Index < Slab->Count; Index++) {
-            if (Slab->Entries[Index].Address == Address) {
-                return &Slab->Entries[Index];
-            }
-        }
+    Index = (PhMappingHash(Address) / PH_MAPPING_SHARDS) & Mask;
+    while (Shard->Slots[Index].Address &&
+           Shard->Slots[Index].Address != Address) {
+        Index = (Index + 1) & Mask;
+    }
+    return &Shard->Slots[Index];
+}
+
+static
+BOOL
+PhGrowMappingShard(
+    _Inout_ PPH_MAPPING_SHARD Shard
+    )
+{
+    SIZE_T Index;
+    PPH_MAPPING Slots;
+    PPH_MAPPING Entry;
+    PPH_MAPPING OldSlots = Shard->Slots;
+    SIZE_T Capacity = Shard->Capacity;
+
+    if (Capacity > SIZE_MAX / 2 / sizeof(*Slots)) {
+        return FALSE;
     }
 
-    return NULL;
+    Slots = calloc(Capacity * 2, sizeof(*Slots));
+    if (!Slots) {
+        return FALSE;
+    }
+
+    Shard->Slots = Slots;
+    Shard->Capacity = Capacity * 2;
+    for (Index = 0; Index < Capacity; Index++) {
+        Entry = &OldSlots[Index];
+        if (Entry->Address) {
+            *PhFindMappingSlot(Shard, Entry->Address) = *Entry;
+        }
+    }
+    if (OldSlots != Shard->InlineSlots) {
+        free(OldSlots);
+    }
+    return TRUE;
+}
+
+static
+VOID
+PhRemoveMapping(
+    _Inout_ PPH_MAPPING_SHARD Shard,
+    _Inout_ PPH_MAPPING Entry
+    )
+{
+    SIZE_T Index;
+    SIZE_T Mask = Shard->Capacity - 1;
+    PH_MAPPING Next;
+
+    if (--Shard->Count == 0 && Shard->Slots != Shard->InlineSlots) {
+        free(Shard->Slots);
+        Shard->Slots = Shard->InlineSlots;
+        Shard->Capacity = PH_INLINE_MAPPING_SLOTS;
+        ZeroMemory(Shard->InlineSlots, sizeof(Shard->InlineSlots));
+        return;
+    }
+
+    //
+    // Reinsert the rest of this probe cluster.  Leaving a hole could
+    // hide an entry from the next lookup.  No growth is needed here.
+    //
+
+    Entry->Address = NULL;
+    Index = ((SIZE_T)(Entry - Shard->Slots) + 1) & Mask;
+    while (Shard->Slots[Index].Address) {
+        Next = Shard->Slots[Index];
+        Shard->Slots[Index].Address = NULL;
+        *PhFindMappingSlot(Shard, Next.Address) = Next;
+        Index = (Index + 1) & Mask;
+    }
+}
+
+static
+PPH_MAPPING_SHARD
+PhGetMappingShard(
+    _In_ PVOID Address
+    )
+{
+    pthread_once(&PhMappingOnce, PhInitializeMappingShards);
+    if (PhMappingInitError != 0) {
+        return NULL;
+    }
+    return &PhMappingShards[PhMappingHash(Address) & (PH_MAPPING_SHARDS - 1)];
 }
 
 static
@@ -1000,7 +1077,6 @@ PhTrackMapping(
     )
 {
     PPH_MAPPING Entry;
-    PPH_MAPPING_SLAB Slab;
     PPH_MAPPING_SHARD Shard;
 
     Shard = PhGetMappingShard(Address);
@@ -1009,26 +1085,21 @@ PhTrackMapping(
     }
 
     //
-    // Replace an existing record at the same base in place.  Only the
-    // head slab can have free slots.
+    // A reused base replaces its record in place, even at the growth
+    // threshold.  Publish only after all required storage is available.
     //
 
     pthread_mutex_lock(&Shard->Lock);
-    Entry = PhFindMapping(Shard, Address);
-    if (!Entry) {
-        Slab = Shard->Head;
-        if (Slab->Count == PH_MAPPINGS_PER_SLAB) {
-            Slab = malloc(sizeof(*Slab));
-            if (!Slab) {
+    Entry = PhFindMappingSlot(Shard, Address);
+    if (!Entry->Address) {
+        if (Shard->Count == Shard->Capacity / 2) {
+            if (!PhGrowMappingShard(Shard)) {
                 pthread_mutex_unlock(&Shard->Lock);
                 goto Error;
             }
-
-            Slab->Next = Shard->Head;
-            Slab->Count = 0;
-            Shard->Head = Slab;
+            Entry = PhFindMappingSlot(Shard, Address);
         }
-        Entry = &Slab->Entries[Slab->Count++];
+        Shard->Count++;
     }
 
     Entry->Address = Address;
@@ -1053,7 +1124,6 @@ PhReleaseMapping(
 {
     INT Error;
     PPH_MAPPING Entry;
-    PPH_MAPPING_SLAB Slab;
     PPH_MAPPING_SHARD Shard;
 
     Shard = PhGetMappingShard(Address);
@@ -1068,18 +1138,13 @@ PhReleaseMapping(
     //
 
     pthread_mutex_lock(&Shard->Lock);
-    Entry = PhFindMapping(Shard, Address);
-    if (!Entry || Entry->IsView != IsView) {
+    Entry = PhFindMappingSlot(Shard, Address);
+    if (!Entry->Address || Entry->IsView != IsView) {
         Error = EINVAL;
     } else if (munmap(Address, Entry->Size) != 0) {
         Error = errno;
     } else {
-        Slab = Shard->Head;
-        *Entry = Slab->Entries[--Slab->Count];
-        if (Slab->Count == 0 && Slab != &Shard->InlineSlab) {
-            Shard->Head = Slab->Next;
-            free(Slab);
-        }
+        PhRemoveMapping(Shard, Entry);
         Error = 0;
     }
     pthread_mutex_unlock(&Shard->Lock);
@@ -1096,16 +1161,25 @@ static
 BOOL
 PhTryGetFileMappingFd(
     _In_ HANDLE MappingHandle,
-    _Out_ int *FileDescriptor
+    _Out_ INT *FileDescriptor
     )
 {
     PPH_FILE_MAPPING Mapping;
+    uintptr_t Value = (uintptr_t)MappingHandle;
 
-    Mapping = (PPH_FILE_MAPPING)MappingHandle;
-    if (!Mapping || Mapping == INVALID_HANDLE_VALUE) {
+    //
+    // A file HANDLE can also be a descriptor encoded directly as an
+    // integer.  Do not dereference it to check the mapping signature.
+    // A descriptor can outlive a reduction in the open file limit.
+    //
+
+    if (MappingHandle == INVALID_HANDLE_VALUE ||
+        (Value <= INT_MAX && (Value < (uintptr_t)sysconf(_SC_OPEN_MAX) ||
+                              fcntl((INT)Value, F_GETFD) != -1))) {
         return FALSE;
     }
 
+    Mapping = (PPH_FILE_MAPPING)MappingHandle;
     if (Mapping->Signature == PH_FILE_MAPPING_SIGNATURE) {
         *FileDescriptor = Mapping->FileDescriptor;
         return TRUE;
