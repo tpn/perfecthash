@@ -98,6 +98,7 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE          (1u << 4)
 #define PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE          (1u << 5)
 #define PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT      (1u << 6)
+#define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS  (1u << 7)
 
 //
 // Require the requested batch width. A failed compile keeps the table's

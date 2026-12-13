@@ -584,6 +584,8 @@ typedef PERFECT_HASH_TABLE_HASH_JIT *PPERFECT_HASH_TABLE_HASH_JIT;
 
 #define NoFileIo(Table) ((Table)->TableCreateFlags.NoFileIo == TRUE)
 #define IsParanoid(Table) ((Table)->TableCreateFlags.Paranoid == TRUE)
+#define IsDisableOddSeeds(Table) \
+    ((Table)->TableCreateFlags.DisableOddSeeds != FALSE)
 #define IsIndexOnly(Table) ((Table)->TableCreateFlags.IndexOnly != FALSE)
 #define UseRwsSectionForTableValues(Table) \
     ((Table)->TableCreateFlags.UseRwsSectionForTableValues != FALSE)

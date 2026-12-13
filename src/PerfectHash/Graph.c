@@ -5860,6 +5860,7 @@ Return Value:
     HRESULT Result;
     ULONG SizeInBytes;
     ULONG NumberOfSeeds;
+    BOOLEAN UseNormalizedSeeds;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_CONTEXT Context;
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS Params;
@@ -5915,21 +5916,61 @@ Return Value:
     }
 
     //
-    // In Bipartite / FastRange modes (when explicit user seeds and custom user
-    // seed masks are not active), force all 32-bit multiplicative seeds for the
-    // curated good hash functions to be odd (bijective modulo 2^32, preventing
-    // top-bit key collisions at 10^6-10^7 keys) and avoid over-shifted bit-loss
-    // seeds.  Running this prior to GraphApplyWeightedSeedMasks /
-    // GraphApplyUserSeeds / GraphApplySeedMasks guarantees explicit user masks
-    // and seeds always take final precedence.
+    // By default across all CPU and CUDA solving modes (Classic Pow2,
+    // Bipartite Pow2, and FastRange; CUDA Chm02 seeds via GraphCuLoadNewSeeds
+    // calling this routine), unless --DisableOddSeeds / --UseRawSeeds is set:
+    //
+    //   1. Force 32-bit multiplicative seeds to be odd so every multiplier is
+    //      an invertible unit in (Z / 2^32 Z)* (bijective modulo 2^32,
+    //      eliminating MSB key-pair collisions caused by 2^k factors).  In
+    //      Classic (non-bipartite, non-FastRange) mode, key 0x80000000 is the
+    //      unique non-zero fixed point of every odd 32-bit multiplier
+    //      (0x80000000 * Odd == 0x80000000 mod 2^32); after applying user and
+    //      weighted overrides, even-numbered normalized attempts therefore
+    //      alternate one non-user-pinned multiplier (Seed2, or Seed1 if Seed2
+    //      is user-pinned) to singly-even (2 * odd) on the single-multiply
+    //      Classic hashes (MultiplyShiftRX, or MultiplyShiftR /
+    //      Mulshrolate2RX when both legs share the same 5-bit shift/rotate
+    //      count) whenever both multipliers remain odd, avoiding guaranteed
+    //      odd-multiplier fixed-point self-loops whenever the shifted/rotated
+    //      0x80000000 bit remains nonzero while preserving user overrides.
+    //
+    //   2. Normalize shift/rotate seed bytes into valid ranges:
+    //      - Non-FastRange MultiplyShiftR clamps Byte1 and Byte2 into
+    //        [0, HashShift] to prevent over-shifting high bits to zero.
+    //      - FastRange MultiplyShiftR and all rotational hashes
+    //        (Mulshrolate2RX and Mulshrolate4RX) map zero 5-bit rotate draws
+    //        into [1, 31] using unused high/Byte4 RNG entropy so normalized
+    //        attempts do not degenerate into unrotated legs.
+    //
+    //   3. Bounded periodic raw fallback: after 64 attempts at the current
+    //      table size, every 4th attempt (Attempt > 64 && (Attempt & 3) == 0)
+    //      falls back to raw unfiltered RNG seed draws so corner-case keysets
+    //      that require a zero rotation count or non-odd multiplier (such as
+    //      eight high-nibble multiples of 2^28 on Classic Mulshrolate2RX at
+    //      V = 16) remain solvable without stalling until table resize.
+    //
+    // Running pre-normalization prior to GraphApplyWeightedSeedMasks,
+    // GraphApplyUserSeeds, and GraphApplySeedMasks guarantees explicit
+    // --Seed3Byte*MaskCounts and --Seeds overrides are overlaid after
+    // normalization while leaving any non-overridden bytes normalized.
+    // Finally, clamping Seed3.Byte1 into [HashShift, 31] on non-FastRange
+    // maskless RX hashes preserves valid prefix-constraining user shifts
+    // (>= HashShift) while preventing out-of-bounds vertex writes
+    // (< HashShift).
     //
 
-    if ((Table->State.UsingBipartite != FALSE ||
-         Table->State.UsingFastRange != FALSE) &&
-        !Context->UserSeeds &&
-        (!Context->SeedMasks ||
-         Context->SeedMasks == HashRoutineSeedMasks[Table->HashFunctionId]) &&
-        IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
+    UseNormalizedSeeds = (
+        !IsDisableOddSeeds(Table) &&
+        IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
+        !(Graph->Attempt > 64ULL && (Graph->Attempt & 3ULL) == 0ULL)
+    );
+
+    if (UseNormalizedSeeds != FALSE) {
+
+        ULONG RawByte4;
+
+        RawByte4 = (ULONG)Graph->Seed3Bytes.Byte4;
 
         Graph->Seeds[0] |= 1u;
         Graph->Seeds[1] |= 1u;
@@ -5940,24 +5981,38 @@ Return Value:
             Graph->Seeds[4] |= 1u;
         }
 
-        if (Params == NULL || Params->Flags.HasSeedMaskCounts == FALSE) {
-            if (Table->HashFunctionId ==
-                PerfectHashHashMultiplyShiftRFunctionId) {
-                if (Table->State.UsingFastRange == FALSE &&
-                    Table->HashShift > 0 && Table->HashShift < 32) {
+        if (Table->HashFunctionId ==
+            PerfectHashHashMultiplyShiftRFunctionId) {
+            if (Table->State.UsingFastRange == FALSE) {
+                if (Table->HashShift > 0 && Table->HashShift < 32) {
                     Graph->Seed3Bytes.Byte1 = (BYTE)(
                         Graph->Seed3Bytes.Byte1 % (Table->HashShift + 1u));
                     Graph->Seed3Bytes.Byte2 = (BYTE)(
                         Graph->Seed3Bytes.Byte2 % (Table->HashShift + 1u));
                 }
-            } else if (Table->HashFunctionId !=
-                       PerfectHashHashMultiplyShiftRXFunctionId) {
+            } else {
+                if ((Graph->Seed3Bytes.Byte1 & 31u) == 0u) {
+                    Graph->Seed3Bytes.Byte1 = (BYTE)(
+                        1u + ((((ULONG)Graph->Seed3Bytes.Byte1 >> 5u) +
+                               RawByte4) % 31u));
+                }
                 if ((Graph->Seed3Bytes.Byte2 & 31u) == 0u) {
-                    Graph->Seed3Bytes.Byte2 |= 13u;
+                    Graph->Seed3Bytes.Byte2 = (BYTE)(
+                        1u + ((((ULONG)Graph->Seed3Bytes.Byte2 >> 5u) +
+                               (RawByte4 * 7u)) % 31u));
                 }
-                if ((Graph->Seed3Bytes.Byte3 & 31u) == 0u) {
-                    Graph->Seed3Bytes.Byte3 |= 17u;
-                }
+            }
+        } else if (Table->HashFunctionId !=
+                   PerfectHashHashMultiplyShiftRXFunctionId) {
+            if ((Graph->Seed3Bytes.Byte2 & 31u) == 0u) {
+                Graph->Seed3Bytes.Byte2 = (BYTE)(
+                    1u + ((((ULONG)Graph->Seed3Bytes.Byte2 >> 5u) +
+                           RawByte4) % 31u));
+            }
+            if ((Graph->Seed3Bytes.Byte3 & 31u) == 0u) {
+                Graph->Seed3Bytes.Byte3 = (BYTE)(
+                    1u + ((((ULONG)Graph->Seed3Bytes.Byte3 >> 5u) +
+                           (RawByte4 * 7u)) % 31u));
             }
         }
     }
@@ -5978,32 +6033,78 @@ Return Value:
             goto End;
         }
 
-        //
-        // Normalize the return code back to S_OK.
-        //
-
         ASSERT(Result == S_OK || Result == S_FALSE);
         Result = S_OK;
+    }
 
-    } else {
+    //
+    // Apply user seeds and seed masks if applicable.
+    //
 
-        //
-        // Apply user seeds and seed masks if applicable, then return.
-        //
-
-        if (Context->UserSeeds) {
-            Result = GraphApplyUserSeeds(Graph);
-            if (FAILED(Result)) {
-                PH_ERROR(GraphApplyUserSeeds, Result);
-                goto End;
-            }
+    if (Context->UserSeeds) {
+        Result = GraphApplyUserSeeds(Graph);
+        if (FAILED(Result)) {
+            PH_ERROR(GraphApplyUserSeeds, Result);
+            goto End;
         }
+        Result = S_OK;
+    }
 
-        if (Context->SeedMasks) {
-            Result = GraphApplySeedMasks(Graph);
-            if (FAILED(Result)) {
-                PH_ERROR(GraphApplySeedMasks, Result);
-                goto End;
+    if (Context->SeedMasks) {
+        Result = GraphApplySeedMasks(Graph);
+        if (FAILED(Result)) {
+            PH_ERROR(GraphApplySeedMasks, Result);
+            goto End;
+        }
+        Result = S_OK;
+    }
+
+    if (!IsAndHashMaskRequired(Table->HashFunctionId) &&
+        Table->State.UsingFastRange == FALSE &&
+        (Graph->Seed3Bytes.Byte1 < (BYTE)Table->HashShift ||
+         Graph->Seed3Bytes.Byte1 >= 32)) {
+        Graph->Seed3Bytes.Byte1 = (BYTE)Table->HashShift;
+    }
+
+    if (UseNormalizedSeeds != FALSE &&
+        Table->State.UsingBipartite == FALSE &&
+        Table->State.UsingFastRange == FALSE &&
+        (Graph->Attempt & 1ULL) == 0ULL &&
+        (Graph->Seeds[0] & 1u) != 0u &&
+        (Graph->Seeds[1] & 1u) != 0u) {
+
+        BOOLEAN SameLegShiftOrRotate;
+        BOOLEAN UserPinnedSeed1;
+        BOOLEAN UserPinnedSeed2;
+
+        SameLegShiftOrRotate = (
+            Table->HashFunctionId ==
+                PerfectHashHashMultiplyShiftRXFunctionId ||
+            (Table->HashFunctionId ==
+                 PerfectHashHashMultiplyShiftRFunctionId &&
+             (Graph->Seed3Bytes.Byte1 & 31u) ==
+                 (Graph->Seed3Bytes.Byte2 & 31u)) ||
+            (Table->HashFunctionId ==
+                 PerfectHashHashMulshrolate2RXFunctionId &&
+             (Graph->Seed3Bytes.Byte2 & 31u) ==
+                 (Graph->Seed3Bytes.Byte3 & 31u))
+        );
+
+        if (SameLegShiftOrRotate != FALSE) {
+            UserPinnedSeed1 = (
+                Context->UserSeeds != NULL &&
+                Context->UserSeeds->NumberOfValues >= 1 &&
+                Context->UserSeeds->Values[0] != 0
+            );
+            UserPinnedSeed2 = (
+                Context->UserSeeds != NULL &&
+                Context->UserSeeds->NumberOfValues >= 2 &&
+                Context->UserSeeds->Values[1] != 0
+            );
+            if (!UserPinnedSeed2) {
+                Graph->Seeds[1] = (Graph->Seeds[1] | 2u) & ~1u;
+            } else if (!UserPinnedSeed1) {
+                Graph->Seeds[0] = (Graph->Seeds[0] | 2u) & ~1u;
             }
         }
     }

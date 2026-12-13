@@ -7,12 +7,15 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <future>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -2767,4 +2770,376 @@ TEST(PerfectHashOnlineJitTests, HashAbiVersionAndMetricsHashIdConsistency) {
       EXPECT_EQ(metrics.HashFunctionId, static_cast<uint32_t>(hash_fn));
     }
   }
+}
+
+TEST(PerfectHashOnlineJitTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
+  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw_ctx), 0);
+  auto ctx =
+      std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+          raw_ctx, &PhOnlineJitClose);
+  ASSERT_GE(PhOnlineJitSetMaxConcurrency(ctx.get(), 1u), 0);
+
+  std::vector<uint32_t> keys;
+  keys.reserve(128);
+  for (uint32_t i = 1; i <= 128; ++i) {
+    keys.push_back((i * 2654435761u) ^ 0xA5A55A5Au);
+  }
+
+  // Across Classic, Bipartite, and FastRange modes, default solves must emit
+  // normalized multiplicative seeds and mode-appropriate shift/rotate bytes.
+  bool observed_singly_even_seed2 = false;
+  for (uint64_t rng_seed : {0x1111222233334444ULL,
+                            0x5555666677778888ULL,
+                            0x9999AAAABBBBCCCCULL,
+                            0x2019090319811025ULL,
+                            1ULL}) {
+    for (uint32_t mode_flag : {0u,
+                               PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                               PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE}) {
+      for (auto hash_fn : {PhOnlineJitHashMultiplyShiftR,
+                           PhOnlineJitHashMultiplyShiftRX,
+                           PhOnlineJitHashMulshrolate2RX,
+                           PhOnlineJitHashMulshrolate4RX}) {
+        ASSERT_GE(PhOnlineJitSetDeterministicRngSeed(ctx.get(), rng_seed, 1u),
+                  0);
+        PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+        ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                      ctx.get(),
+                      hash_fn,
+                      keys.data(),
+                      keys.size(),
+                      PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS | mode_flag,
+                      &raw_tbl),
+                  0);
+        auto tbl = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                   decltype(&PhOnlineJitReleaseTable)>(
+            raw_tbl, &PhOnlineJitReleaseTable);
+        PH_ONLINE_JIT_TABLE_INFO info = {};
+        ASSERT_GE(PhOnlineJitGetTableInfo(tbl.get(), &info), 0);
+        PH_ONLINE_JIT_TABLE_METRICS loop_metrics = {};
+        loop_metrics.SizeOfStruct = sizeof(loop_metrics);
+        ASSERT_GE(PhOnlineJitGetTableMetrics(tbl.get(), &loop_metrics), 0);
+        EXPECT_LE(loop_metrics.NumberOfAttempts, 64u);
+        EXPECT_EQ(info.Seed1 & 1u, 1u);
+        const bool same_leg_count =
+            (hash_fn == PhOnlineJitHashMultiplyShiftRX) ||
+            (hash_fn == PhOnlineJitHashMultiplyShiftR &&
+             (info.Seed3 & 31u) == ((info.Seed3 >> 8u) & 31u)) ||
+            (hash_fn == PhOnlineJitHashMulshrolate2RX &&
+             ((info.Seed3 >> 8u) & 31u) == ((info.Seed3 >> 16u) & 31u));
+        if (mode_flag == 0u && same_leg_count &&
+            (loop_metrics.NumberOfAttempts & 1u) == 0u) {
+          // Classic single-multiply equal-count solves alternate Seed2 to
+          // singly-even (2 * odd) specifically on even attempts.
+          EXPECT_EQ(info.Seed2 & 3u, 2u);
+          observed_singly_even_seed2 = true;
+        } else {
+          EXPECT_EQ(info.Seed2 & 1u, 1u);
+        }
+
+        if (hash_fn == PhOnlineJitHashMultiplyShiftR) {
+          if (mode_flag == PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) {
+            EXPECT_NE(info.Seed3 & 31u, 0u);
+            EXPECT_NE((info.Seed3 >> 8u) & 31u, 0u);
+          } else {
+            uint64_t half_or_full =
+                (mode_flag == PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE)
+                    ? (info.NumberOfTableElements >> 1u)
+                    : info.NumberOfTableElements;
+            uint32_t log2v = 0u;
+            while ((1ULL << log2v) < half_or_full) {
+              ++log2v;
+            }
+            const uint32_t hash_shift = 32u - log2v;
+            EXPECT_LE(info.Seed3 & 31u, hash_shift);
+            EXPECT_LE((info.Seed3 >> 8u) & 31u, hash_shift);
+          }
+        } else if (hash_fn != PhOnlineJitHashMultiplyShiftRX) {
+          EXPECT_NE((info.Seed3 >> 8u) & 31u, 0u);
+          EXPECT_NE((info.Seed3 >> 16u) & 31u, 0u);
+          if (hash_fn == PhOnlineJitHashMulshrolate4RX) {
+            EXPECT_EQ(info.Seed4 & 1u, 1u);
+            EXPECT_EQ(info.Seed5 & 1u, 1u);
+          }
+        }
+      }
+    }
+  }
+  EXPECT_TRUE(observed_singly_even_seed2);
+
+  // Classic MultiplyShiftRX with key 0x80000000 (both default and partial
+  // PhOnlineJitSetCreateSeeds pinning Seed2 = 1) and Classic Mulshrolate2RX on
+  // eight high-nibble multiples of 2^28 must solve within bounded attempts
+  // without resizing. Enforce a strict 5-second process timeout that cannot
+  // block in std::future destruction if a worker ever stalls.
+  {
+    const uint32_t msb_keys[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 0x80000000u};
+    const uint32_t high_nibble_keys[8] = {
+        0x10000000u, 0x20000000u, 0x30000000u, 0x40000000u,
+        0x80000000u, 0x90000000u, 0xB0000000u, 0xC0000000u};
+
+    std::promise<std::string> solve_promise;
+    auto solve_future = solve_promise.get_future();
+    std::thread worker([&]() {
+      auto run_checks = [&]() -> std::string {
+        PH_ONLINE_JIT_CONTEXT *sub_raw = nullptr;
+        int32_t hr = PhOnlineJitOpen(&sub_raw);
+        if (hr < 0) {
+          return "PhOnlineJitOpen failed";
+        }
+        auto sub_ctx =
+            std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
+                sub_raw, &PhOnlineJitClose);
+        PhOnlineJitSetMaxConcurrency(sub_ctx.get(), 1u);
+        PhOnlineJitSetDeterministicRngSeed(sub_ctx.get(), 0x20261212ULL, 1u);
+
+        PH_ONLINE_JIT_TABLE *raw_msb = nullptr;
+        hr = PhOnlineJitCreateTable32Ex(
+            sub_ctx.get(),
+            PhOnlineJitHashMultiplyShiftRX,
+            msb_keys,
+            8u,
+            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+            &raw_msb);
+        if (hr < 0) {
+          return "Default 0x80000000 MultiplyShiftRX solve failed";
+        }
+        auto msb_tbl = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                       decltype(&PhOnlineJitReleaseTable)>(
+            raw_msb, &PhOnlineJitReleaseTable);
+        PH_ONLINE_JIT_TABLE_INFO msb_info = {};
+        if (PhOnlineJitGetTableInfo(msb_tbl.get(), &msb_info) < 0 ||
+            (msb_info.Seed1 & 1u) != 1u || (msb_info.Seed2 & 3u) != 2u) {
+          return "Unexpected seed parity on default 0x80000000 solve";
+        }
+        PH_ONLINE_JIT_TABLE_METRICS msb_metrics = {};
+        msb_metrics.SizeOfStruct = sizeof(msb_metrics);
+        if (PhOnlineJitGetTableMetrics(msb_tbl.get(), &msb_metrics) < 0 ||
+            msb_metrics.NumberOfAttempts > 64u ||
+            msb_metrics.NumberOfTableResizeEvents != 0u) {
+          return "Unexpected attempts/resizes on default 0x80000000 solve";
+        }
+        std::vector<uint32_t> msb_out(8, UINT32_MAX);
+        if (PhOnlineJitIndex32Batch(
+                msb_tbl.get(), msb_keys, 8u, msb_out.data()) < 0 ||
+            std::unordered_set<uint32_t>(msb_out.begin(), msb_out.end())
+                    .size() != 8u) {
+          return "Bijection check failed on default 0x80000000 solve";
+        }
+
+        const uint32_t partial_seeds[3] = {0u, 1u, 0u};
+        if (PhOnlineJitSetCreateSeeds(
+                sub_ctx.get(), 0u, partial_seeds, 3u) < 0) {
+          return "PhOnlineJitSetCreateSeeds failed";
+        }
+        PH_ONLINE_JIT_TABLE *raw_pinned = nullptr;
+        hr = PhOnlineJitCreateTable32Ex(
+            sub_ctx.get(),
+            PhOnlineJitHashMultiplyShiftRX,
+            msb_keys,
+            8u,
+            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+            &raw_pinned);
+        if (hr < 0) {
+          return "Pinned {0, 1, 0} 0x80000000 MultiplyShiftRX solve failed";
+        }
+        auto pinned_tbl = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                          decltype(&PhOnlineJitReleaseTable)>(
+            raw_pinned, &PhOnlineJitReleaseTable);
+        PH_ONLINE_JIT_TABLE_INFO pinned_info = {};
+        if (PhOnlineJitGetTableInfo(pinned_tbl.get(), &pinned_info) < 0 ||
+            (pinned_info.Seed1 & 3u) != 2u || pinned_info.Seed2 != 1u) {
+          return "Unexpected seed parity on pinned {0, 1, 0} 0x80000000 solve";
+        }
+        PH_ONLINE_JIT_TABLE_METRICS pinned_metrics = {};
+        pinned_metrics.SizeOfStruct = sizeof(pinned_metrics);
+        if (PhOnlineJitGetTableMetrics(pinned_tbl.get(), &pinned_metrics) < 0 ||
+            pinned_metrics.NumberOfAttempts > 64u ||
+            pinned_metrics.NumberOfTableResizeEvents != 0u) {
+          return "Unexpected attempts/resizes on pinned 0x80000000 solve";
+        }
+        std::vector<uint32_t> pinned_out(8, UINT32_MAX);
+        if (PhOnlineJitIndex32Batch(
+                pinned_tbl.get(), msb_keys, 8u, pinned_out.data()) < 0 ||
+            std::unordered_set<uint32_t>(pinned_out.begin(), pinned_out.end())
+                    .size() != 8u) {
+          return "Bijection check failed on pinned 0x80000000 solve";
+        }
+
+        if (PhOnlineJitSetCreateSeeds(sub_ctx.get(), 0u, nullptr, 0u) < 0) {
+          return "PhOnlineJitSetCreateSeeds clear failed";
+        }
+        if (PhOnlineJitSetDeterministicRngSeed(
+                sub_ctx.get(), 0x2019090319811025ULL, 1u) < 0) {
+          return "PhOnlineJitSetDeterministicRngSeed high-nibble failed";
+        }
+        PH_ONLINE_JIT_TABLE *raw_hn = nullptr;
+        hr = PhOnlineJitCreateTable32Ex(
+            sub_ctx.get(),
+            PhOnlineJitHashMulshrolate2RX,
+            high_nibble_keys,
+            8u,
+            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+            &raw_hn);
+        if (hr < 0) {
+          return "High-nibble Classic Mulshrolate2RX solve failed";
+        }
+        auto hn_tbl = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                      decltype(&PhOnlineJitReleaseTable)>(
+            raw_hn, &PhOnlineJitReleaseTable);
+        PH_ONLINE_JIT_TABLE_INFO hn_info = {};
+        if (PhOnlineJitGetTableInfo(hn_tbl.get(), &hn_info) < 0 ||
+            (((hn_info.Seed3 >> 8u) & 31u) != 0u &&
+             ((hn_info.Seed3 >> 16u) & 31u) != 0u)) {
+          return "Expected zero rotation count on high-nibble V=16 fallback";
+        }
+        PH_ONLINE_JIT_TABLE_METRICS hn_metrics = {};
+        hn_metrics.SizeOfStruct = sizeof(hn_metrics);
+        if (PhOnlineJitGetTableMetrics(hn_tbl.get(), &hn_metrics) < 0 ||
+            hn_metrics.NumberOfAttempts <= 64u ||
+            hn_metrics.NumberOfAttempts > 2048u ||
+            (hn_metrics.NumberOfAttempts & 3u) != 0u ||
+            hn_metrics.NumberOfTableResizeEvents != 0u) {
+          return "Unexpected attempts/resizes on high-nibble fallback solve";
+        }
+        std::vector<uint32_t> hn_out(8, UINT32_MAX);
+        if (PhOnlineJitIndex32Batch(
+                hn_tbl.get(), high_nibble_keys, 8u, hn_out.data()) < 0 ||
+            std::unordered_set<uint32_t>(hn_out.begin(), hn_out.end()).size() !=
+                8u) {
+          return "Bijection check failed on high-nibble fallback solve";
+        }
+        if (PhOnlineJitCompileTable(sub_ctx.get(),
+                                    hn_tbl.get(),
+                                    PhOnlineJitBackendRawDogJit,
+                                    4u,
+                                    PhOnlineJitMaxIsaAuto) >= 0) {
+          std::vector<uint32_t> hn_jit_out(8, UINT32_MAX);
+          if (PhOnlineJitIndex32Batch(
+                  hn_tbl.get(), high_nibble_keys, 8u, hn_jit_out.data()) < 0 ||
+              hn_jit_out != hn_out) {
+            return "RawDog JIT batch mismatch on zero-rotate fallback solve";
+          }
+        }
+        return {};
+      };
+      solve_promise.set_value(run_checks());
+    });
+
+    if (solve_future.wait_for(std::chrono::seconds(5)) !=
+        std::future_status::ready) {
+      worker.detach();
+      ADD_FAILURE() << "Timed out waiting 5s for bounded Classic online solves";
+      std::fflush(nullptr);
+      std::_Exit(1);
+    }
+    worker.join();
+    const std::string solve_err = solve_future.get();
+    ASSERT_TRUE(solve_err.empty()) << solve_err;
+  }
+
+  // Compact PilotMphf must reject PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS
+  // on both 32-bit and 64-bit create entry points.
+  {
+    PH_ONLINE_JIT_TABLE *rejected = nullptr;
+    EXPECT_EQ(
+        PhOnlineJitCreateTable32Ex(ctx.get(),
+                                   PhOnlineJitHashMulshrolate2RX,
+                                   keys.data(),
+                                   keys.size(),
+                                   PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                                       PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                                       PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS,
+                                   &rejected),
+        E_INVALIDARG);
+    EXPECT_EQ(rejected, nullptr);
+
+    const uint64_t keys64[4] = {1ULL, 3ULL, 5ULL, 7ULL};
+    EXPECT_EQ(
+        PhOnlineJitCreateTable64Ex(ctx.get(),
+                                   PhOnlineJitHashMulshrolate2RX,
+                                   keys64,
+                                   4u,
+                                   PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
+                                       PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                                       PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS,
+                                   &rejected),
+        E_INVALIDARG);
+    EXPECT_EQ(rejected, nullptr);
+  }
+
+  // Verify PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS independently disables
+  // BOTH odd-multiplier normalization and zero-rotate normalization across
+  // deterministic RNG seeds on Mulshrolate4RX.
+  bool observed_even_multiplier = false;
+  bool observed_zero_rotate = false;
+  for (uint64_t i = 1; i <= 16; ++i) {
+    ASSERT_GE(PhOnlineJitSetDeterministicRngSeed(
+                  ctx.get(), 0x2019090319811024ULL + i, 1u),
+              0);
+    PH_ONLINE_JIT_TABLE *raw_unfiltered = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                  ctx.get(),
+                  PhOnlineJitHashMulshrolate4RX,
+                  keys.data(),
+                  keys.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                      PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS,
+                  &raw_unfiltered),
+              0);
+    auto unfiltered = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                      decltype(&PhOnlineJitReleaseTable)>(
+        raw_unfiltered, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_TABLE_INFO raw_info = {};
+    ASSERT_GE(PhOnlineJitGetTableInfo(unfiltered.get(), &raw_info), 0);
+    if ((raw_info.Seed1 & 1u) == 0u || (raw_info.Seed2 & 1u) == 0u ||
+        (raw_info.Seed4 & 1u) == 0u || (raw_info.Seed5 & 1u) == 0u) {
+      observed_even_multiplier = true;
+    }
+    if (((raw_info.Seed3 >> 8u) & 31u) == 0u ||
+        ((raw_info.Seed3 >> 16u) & 31u) == 0u) {
+      observed_zero_rotate = true;
+    }
+    if (i == 1) {
+      std::vector<uint32_t> batch_out(keys.size(), UINT32_MAX);
+      ASSERT_GE(PhOnlineJitIndex32Batch(
+                    unfiltered.get(), keys.data(), keys.size(), batch_out.data()),
+                0);
+      std::unordered_set<uint32_t> seen(batch_out.begin(), batch_out.end());
+      EXPECT_EQ(seen.size(), keys.size());
+    }
+  }
+  EXPECT_TRUE(observed_even_multiplier);
+  EXPECT_TRUE(observed_zero_rotate);
+
+  PH_ONLINE_RAWDOG_CONTEXT *raw_rd = nullptr;
+  ASSERT_GE(PhOnlineRawdogOpen(&raw_rd), 0);
+  auto rd_ctx =
+      std::unique_ptr<PH_ONLINE_RAWDOG_CONTEXT, decltype(&PhOnlineRawdogClose)>(
+          raw_rd, &PhOnlineRawdogClose);
+  PH_ONLINE_RAWDOG_TABLE *raw_rd_tbl = nullptr;
+  ASSERT_GE(PhOnlineRawdogCreateTable32Ex(
+                rd_ctx.get(),
+                PhOnlineRawdogHashMulshrolate2RX,
+                keys.data(),
+                keys.size(),
+                PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |
+                    PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS,
+                &raw_rd_tbl),
+            0);
+  auto rd_tbl = std::unique_ptr<PH_ONLINE_RAWDOG_TABLE,
+                                decltype(&PhOnlineRawdogReleaseTable)>(
+      raw_rd_tbl, &PhOnlineRawdogReleaseTable);
+#if defined(PH_HAS_RAWDOG_JIT)
+  ASSERT_GE(PhOnlineRawdogCompileTable(
+                rd_ctx.get(), rd_tbl.get(), 1u, PhOnlineRawdogJitMaxIsaAuto),
+            0);
+#endif
+  std::vector<uint32_t> rd_out(keys.size(), UINT32_MAX);
+  ASSERT_GE(PhOnlineRawdogIndex32Batch(
+                rd_tbl.get(), keys.data(), keys.size(), rd_out.data()),
+            0);
+  EXPECT_EQ(std::unordered_set<uint32_t>(rd_out.begin(), rd_out.end()).size(),
+            keys.size());
 }

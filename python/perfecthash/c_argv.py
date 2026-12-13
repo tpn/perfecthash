@@ -28,6 +28,9 @@ def render_create_c_argv(request: CreateRequest) -> list[str]:
     elif request.use_bipartite_graph:
         argv.append("--UseBipartiteGraph")
 
+    if request.disable_odd_seeds:
+        argv.append("--DisableOddSeeds")
+
     if request.graph_impl is not None:
         argv.append(f"--GraphImpl={request.graph_impl}")
 
@@ -73,6 +76,9 @@ def render_bulk_create_c_argv(request: BulkCreateRequest) -> list[str]:
         argv.append("--UseFastRange")
     elif request.use_bipartite_graph:
         argv.append("--UseBipartiteGraph")
+
+    if request.disable_odd_seeds:
+        argv.append("--DisableOddSeeds")
 
     if request.graph_impl is not None:
         argv.append(f"--GraphImpl={request.graph_impl}")

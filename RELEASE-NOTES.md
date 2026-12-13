@@ -12,6 +12,9 @@
 ## Unreleased
 
 ### Added
+- Added `--DisableOddSeeds` (`--UseRawSeeds`), `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`,
+  `PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS`, and Python `disable_odd_seeds` /
+  `--disable-odd-seeds` to revert to unfiltered RNG seed draws for A/B comparison.
 - Release automation now builds bundled standalone Python wheels for the `full`
   profile and a matching source distribution on Linux x86_64.
 - Conda packaging now includes a `perfecthash-python` output, and the top-level
@@ -21,6 +24,16 @@
   shared `release.yml` workflow before any real PyPI publish.
 
 ### Changed
+- Multiplicative 32-bit random seed draws now default to odd (`|= 1`, with
+  Classic non-bipartite even-attempt singly-even alternation on
+  `MultiplyShiftRX` and equal-5-bit-count `MultiplyShiftR`/`Mulshrolate2RX` so
+  `0x80000000` avoids guaranteed odd-multiplier fixed-point self-loops whenever
+  its shifted/rotated bit remains nonzero), shift/rotate seed bytes are
+  normalized into valid ranges (`[1, 31]` for rotational hashes and FastRange
+  `MultiplyShiftR`; `[0, HashShift]` for power-of-two `MultiplyShiftR`), and
+  after 64 attempts at a given table size every 4th attempt falls back to raw
+  RNG seed draws across all CPU solving modes and CUDA `Chm02` host-side
+  seeding (`GraphCuLoadNewSeeds`) unless `--DisableOddSeeds` is set.
 - Consolidated the supported hash roster to the curated symmetric 4-hash set
   (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`),
   retiring asymmetric `Mulshrolate1RX`/`Mulshrolate3RX` and 34 legacy hash

@@ -22,6 +22,7 @@ class CreateRequest(BaseModel):
     do_not_try_use_hash16_impl: bool = False
     use_bipartite_graph: bool = False
     use_fast_range: bool = False
+    disable_odd_seeds: bool = False
     graph_impl: PositiveInt | None = None
     max_solve_time_in_seconds: PositiveInt | None = None
 
@@ -44,5 +45,6 @@ class BulkCreateRequest(BaseModel):
     do_not_try_use_hash16_impl: bool = False
     use_bipartite_graph: bool = False
     use_fast_range: bool = False
+    disable_odd_seeds: bool = False
     graph_impl: PositiveInt | None = None
     max_solve_time_in_seconds: PositiveInt | None = None
