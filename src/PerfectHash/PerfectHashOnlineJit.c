@@ -1637,8 +1637,18 @@ PhEmitOnlineCudaSource(
 
     OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t fast_range32("
                "uint32_t value, uint32_t range) noexcept {\n");
+    //
+    // Keep the high multiply explicit on device.  For a downsized
+    // XorShiftMultiplyRX key, ptxas can fold the widened product into
+    // a low multiply and index beyond the shared table on SM120.
+    //
+
+    OUTPUT_RAW("#if defined(__CUDA_ARCH__)\n");
+    OUTPUT_RAW("    return __umulhi(value, range);\n");
+    OUTPUT_RAW("#else\n");
     OUTPUT_RAW("    return static_cast<uint32_t>("
                "(static_cast<uint64_t>(value) * static_cast<uint64_t>(range)) >> 32u);\n");
+    OUTPUT_RAW("#endif\n");
     OUTPUT_RAW("}\n\n");
 
     OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE slot_pair_type slot_pair_from_key("
