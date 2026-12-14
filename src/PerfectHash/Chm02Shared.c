@@ -145,7 +145,11 @@ SynchronizeChm02Stream(
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
-    CuResult = Cu->StreamSynchronize(Stream);
+    if (Stream == DeviceContext->Stream) {
+        CuResult = DrainChm02RundownStream(DeviceContext, NULL);
+    } else {
+        CuResult = Cu->StreamSynchronize(Stream);
+    }
     if (CU_FAILED(CuResult)) {
         CU_ERROR(StreamSynchronize, CuResult);
         Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -486,7 +490,8 @@ Return Value:
 
     BOOLEAN Silent = FALSE;
     DWORD BytesWritten = 0;
-    HANDLE OutputHandle = Context->Rtl->SysErrorOutputHandle;
+    PRTL Rtl = Context->Rtl;
+    HANDLE OutputHandle = Rtl->SysErrorOutputHandle;
 #endif
 
     CU_JIT_OPTION JitOptions[] = {
@@ -1063,11 +1068,22 @@ Return Value:
             CU_CHECK(CuResult, MemAlloc);
 
             //
-            // Copy the host attributes to the device.
+            // The array of host devices can be destroyed even if CUDA
+            // cannot confirm completion of this upload.
             //
 
+            DeviceContext->PendingAttributes = malloc(
+                sizeof(CU_DEVICE_ATTRIBUTES)
+            );
+            if (!DeviceContext->PendingAttributes) {
+                Result = E_OUTOFMEMORY;
+                goto Error;
+            }
+            CopyMemory(DeviceContext->PendingAttributes,
+                       &DeviceContext->Device->Attributes,
+                       sizeof(CU_DEVICE_ATTRIBUTES));
             CuResult = Cu->MemcpyHtoDAsync(DeviceContext->DeviceAttributes,
-                                           &DeviceContext->Device->Attributes,
+                                           DeviceContext->PendingAttributes,
                                            sizeof(CU_DEVICE_ATTRIBUTES),
                                            DeviceContext->Stream);
             CU_CHECK(CuResult, MemcpyHtoDAsync);
@@ -1669,9 +1685,13 @@ Return Value:
         }
 
         //
-        // Copy the keys over.
+        // Keep the original array alive until this stream drains. A
+        // submission error can report an earlier asynchronous failure.
         //
 
+        ASSERT(!DeviceContext->PendingKeys);
+        Keys->Vtbl->AddRef(Keys);
+        DeviceContext->PendingKeys = Keys;
         CuResult = Cu->MemcpyHtoDAsync(DeviceContext->KeysBaseAddress,
                                        KeysBaseAddress,
                                        KeysSizeInBytes,
@@ -1728,6 +1748,9 @@ Return Value:
     PPH_CU_DEVICE_CONTEXT DeviceContext;
     PPH_CU_DEVICE_CONTEXTS DeviceContexts;
     PPH_CU_RUNTIME_CONTEXT CuRuntimeContext;
+#ifdef PH_WINDOWS
+    PRTL Rtl = Context->Rtl;
+#endif
 
     //
     // Initialize aliases.
@@ -1775,11 +1798,19 @@ Return Value:
         }
 
         //
-        // Copy the graph info over.
+        // The coordinator's stack can go away before a failed upload
+        // drains. Each resize follows the previous size's stream wait.
         //
 
+        ASSERT(!DeviceContext->PendingGraphInfo);
+        DeviceContext->PendingGraphInfo = malloc(sizeof(*Info));
+        if (!DeviceContext->PendingGraphInfo) {
+            Result = E_OUTOFMEMORY;
+            goto Error;
+        }
+        CopyMemory(DeviceContext->PendingGraphInfo, Info, sizeof(*Info));
         CuResult = Cu->MemcpyHtoDAsync(DeviceContext->DeviceGraphInfoAddress,
-                                       Info,
+                                       DeviceContext->PendingGraphInfo,
                                        sizeof(*Info),
                                        DeviceContext->Stream);
 

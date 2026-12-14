@@ -510,6 +510,7 @@ typedef struct _BATCH_PROBE {
     PCU_MEM_FREE MemFree;
     CU_DEVICE_POINTER FailFree;
     ULONG FreeCalls;
+    ULONG PoolPushes;
     PPH_CU_POINTER_GET_ATTRIBUTES Query;
     ULONG IdentityQueries;
     ULONG FailedObservations;
@@ -1043,7 +1044,14 @@ FailFirstRundownPush(
         Probe.Injected = TRUE;
         return CUDA_ERROR_INVALID_VALUE;
     }
-    Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+    if (Probe.Fault == FailPoolRundownPush && Probe.ExpectedMask == 1) {
+        if (Probe.Injected) {
+            Probe.PoolPushes++;
+            return Probe.Push(Context);
+        }
+    } else {
+        Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+    }
     if (Probe.Fault == FailInstalledPush) {
         if (CU_SUCCEEDED(Probe.Push(Context))) {
             Probe.GetCurrent = Probe.WorkerCu->CtxGetCurrent;
@@ -1383,6 +1391,15 @@ VerifyWithBatchFault(
             Context->Vtbl->AddRef(Context);
         }
         Device = &Runtime->CuDeviceContexts->DeviceContexts[0];
+
+        //
+        // Both records share a primary. After one refused push, the
+        // single retry must also release the second worker's keys.
+        //
+
+        if (Probe.Fault == FailPoolRundownPush && Probe.ExpectedMask == 1) {
+            Device = &Runtime->CuDeviceContexts->DeviceContexts[1];
+        }
         if (Probe.Fault == DenyIdentityQueries) {
             Probe.Query = Device->PointerGetAttributes;
             if (!Probe.Query ||
@@ -1773,6 +1790,7 @@ CheckBatchFaults(
                 Result = E_UNEXPECTED;
             }
             free(Saved);
+            Saved = NULL;
 #endif
         }
         if (Probe.MemFree) {
@@ -1819,6 +1837,8 @@ CheckBatchFaults(
         }
         if (Result != Cases[Index].Result || Probe.Published ||
             (Probe.Push && !Probe.RolledBack) ||
+            (Probe.Fault == FailPoolRundownPush && !Cases[Index].Pair &&
+             Probe.PoolPushes != 1) ||
             (LoadFault && Probe.Loads !=
              (Probe.Fault == ExpireDuringSetup ? 0 :
               Probe.Fault == FailLoadAndPop || Probe.Fault == TimedWinner ||

@@ -437,9 +437,19 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     SIZE_T BatchBytes;
     ULONG BatchWidth;
     BOOLEAN RundownFailed;
-    BOOLEAN PendingRundown;
+    BOOLEAN BuffersProcessed;
     USHORT Reserved;
     PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
+
+    //
+    // Upload sources outlive a failed submission or wait. The keys
+    // object owns its array or file mapping. Linked PTX also requires
+    // private copies of the device attributes and per-size graph info.
+    //
+
+    PPERFECT_HASH_KEYS PendingKeys;
+    PVOID PendingAttributes;
+    PVOID PendingGraphInfo;
 
     //
     // An unpublished direct output must outlive any queued DMA even

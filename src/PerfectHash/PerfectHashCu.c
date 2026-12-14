@@ -1075,7 +1075,9 @@ HasChm02PendingTransfers(
     _In_ PPH_CU_DEVICE_CONTEXT Device
     )
 {
-    return (Device->PendingOutput || Device->PendingBatch ||
+    return (Device->PendingKeys || Device->PendingAttributes ||
+            Device->PendingGraphInfo || Device->PendingOutput ||
+            Device->PendingBatch ||
             Device->PendingHost[0].Allocator ||
             Device->PendingHost[1].Allocator);
 }
@@ -1091,6 +1093,15 @@ ReleaseChm02PendingTransfers(
     PALLOCATOR Allocator;
     PPH_CU_HOST_ARRAYS Host;
 
+    RELEASE(DeviceContext->PendingKeys);
+    if (DeviceContext->PendingAttributes) {
+        free(DeviceContext->PendingAttributes);
+        DeviceContext->PendingAttributes = NULL;
+    }
+    if (DeviceContext->PendingGraphInfo) {
+        free(DeviceContext->PendingGraphInfo);
+        DeviceContext->PendingGraphInfo = NULL;
+    }
     DeviceContext->PendingBatch = FALSE;
     if (DeviceContext->PendingOutput) {
         if (!VirtualFree(DeviceContext->PendingOutput,
@@ -1172,7 +1183,7 @@ FenceChm02PendingOutput(
 }
 
 //
-// Both graph and final device rundown hold the owning context. A
+// Upload completion and both rundown paths hold the owning context. A
 // failed synchronization alone is not proof that the DMA stopped.
 // Preserve the error even if a separate query confirms completion.
 //
@@ -1292,8 +1303,7 @@ DestroyCuRuntimeContext(
     HRESULT Cleanup;
     BOOLEAN KeepBatch = FALSE;
     LONG Index;
-    LONG Earlier;
-    LONG Pending = 0;
+    LONG WorkerIndex;
     PCU_CONTEXT Previous;
     CU_RESULT CuResult;
     PALLOCATOR Allocator;
@@ -1326,7 +1336,7 @@ DestroyCuRuntimeContext(
              Index < DeviceContexts->NumberOfDeviceContexts;
              Index++) {
             DeviceContext = &DeviceContexts->DeviceContexts[Index];
-            if (!DeviceContext->Context) {
+            if (!DeviceContext->Context || DeviceContext->BuffersProcessed) {
                 continue;
             }
 
@@ -1334,31 +1344,32 @@ DestroyCuRuntimeContext(
                                           &Previous,
                                           CHM02_CLEANUP_ATTEMPTS)) {
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-                DeviceContext->PendingRundown = TRUE;
-                Pending++;
                 continue;
             }
 
             //
             // Repeated ordinals have separate streams and allocations
-            // but share a primary. If an earlier worker could not make
-            // this exact context current, drain it now. No new push or
-            // caller snapshot is needed. Keep the activation error.
+            // but share a primary. Drain every matching worker while
+            // its context is current, including earlier workers whose
+            // activation failed. Never repeat a partial teardown.
             //
 
-            for (Earlier = 0; Pending && Earlier < Index; Earlier++) {
-                Worker = &DeviceContexts->DeviceContexts[Earlier];
-                if (Worker->PendingRundown &&
-                    Worker->Context == DeviceContext->Context) {
-                    Worker->PendingRundown = FALSE;
-                    Pending--;
-                    FreeCuDeviceContextBuffers(Cu, Worker);
+            for (WorkerIndex = 0;
+                 WorkerIndex < DeviceContexts->NumberOfDeviceContexts;
+                 WorkerIndex++) {
+                Worker = &DeviceContexts->DeviceContexts[WorkerIndex];
+                if (Worker->Context != DeviceContext->Context) {
+                    continue;
+                }
+
+                Worker->BuffersProcessed = TRUE;
+                Cleanup = FreeCuDeviceContextBuffers(Cu, Worker);
+                if (Cleanup != S_OK || Worker->RundownFailed) {
+                    Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
                 }
             }
 
-            Cleanup = FreeCuDeviceContextBuffers(Cu, DeviceContext);
-            if (FAILED(PopChm02Context(DeviceContext, Previous)) ||
-                Cleanup != S_OK || DeviceContext->RundownFailed) {
+            if (FAILED(PopChm02Context(DeviceContext, Previous))) {
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             }
         }
