@@ -202,18 +202,16 @@ Return Value:
     );
 
     //
-    // Mirror the CPU graph's appropriate vtbl function pointers.
+    // Mirror the CPU registration policy.  Coverage uses the CUDA summary.
     //
 
     Vtbl = Graph->CpuGraph->Vtbl;
 
     Graph->Vtbl->RegisterSolved = Vtbl->RegisterSolved;
 
-    Graph->Vtbl->CalculateAssignedMemoryCoverage =
-        Vtbl->CalculateAssignedMemoryCoverage;
-
+    Graph->Vtbl->CalculateAssignedMemoryCoverage = GraphCuFinalizeCoverage;
     Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
-        Vtbl->CalculateAssignedMemoryCoverageForKeysSubset;
+        GraphCuFinalizeCoverage;
 
     //
     // We're done!  Indicate success and finish up.
@@ -782,11 +780,11 @@ Return Value:
         }
     }
 
-#define ALLOC_PURE_DEVICE_ARRAY(Field, SizeName)                          \
+#define ALLOC_DEVICE_BYTES(Field, Bytes)                                  \
     ASSERT(Graph->Field == NULL);                                         \
     CuResult = Cu->MemAlloc(                                              \
         (PCU_DEVICE_POINTER)&Graph->Field,                                \
-        (SIZE_T)Info->SizeName##SizeInBytes                               \
+        (SIZE_T)(Bytes)                                                   \
     );                                                                    \
     if (CU_FAILED(CuResult)) {                                            \
         CU_ERROR(GraphCuLoadInfo_MemAlloc_##Field##_Array, CuResult);     \
@@ -803,17 +801,22 @@ Return Value:
     // coherent NVLink-C2C platforms (e.g. Grace-Blackwell GB300) place them in
     // HBM3e rather than pinning backing pages in host LPDDR5X via
     // CU_MEM_ATTACH_HOST.  Host-accessible Order and Assigned buffers live in
-    // Graph->Allocator memory and receive only the winning solve's D2H copy.
+    // Graph->Allocator memory.  Assigned is materialized for the winner or
+    // on demand by a tracing reader.
     //
+
+#define ALLOC_PURE_DEVICE_ARRAY(Field, SizeName) \
+    ALLOC_DEVICE_BYTES(Field, Info->SizeName##SizeInBytes)
 
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceOrder, Order);
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceAssigned, Assigned);
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertices3, Vertices3);
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertexPairs, VertexPairs);
     ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
-    ALLOC_PURE_DEVICE_ARRAY(CuVertexLocks, CuVertexLocks);
+    ALLOC_DEVICE_BYTES(CuVertexLocks, CU_COVERAGE_SCRATCH_BYTES(Info));
     ALLOC_PURE_DEVICE_ARRAY(CuEdgeLocks, CuEdgeLocks);
 
+#undef ALLOC_DEVICE_BYTES
 #undef ALLOC_PURE_DEVICE_ARRAY
 
 #define ALLOC_HOST_ALIGNED_ARRAY(Name, Type)        \
@@ -898,6 +901,7 @@ Return Value:
 
     if (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context)) {
         Graph->Flags.WantsAssignedMemoryCoverage = FALSE;
+        Graph->Flags.WantsAssignedMemoryCoverageForKeysSubset = FALSE;
         goto Finalize;
     }
 
@@ -1065,6 +1069,27 @@ Finalize:
 
     ASSERT(Result == S_OK);
 
+    //
+    // Upload the shared subset map once, into the spare's unused tail.
+    // A single graph owns its own map.  Neither case requires extra VRAM.
+    //
+
+    Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
+        GraphCuFinalizeCoverage;
+    if (!SpareGraph && WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
+        Result = Cu->AssignedCoverage(Graph, CuCoveragePrepare);
+        if (Result == S_FALSE) {
+            Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
+                GraphCalculateAssignedMemoryCoverageForKeysSubset;
+            Result = S_OK;
+        } else if (SUCCEEDED(Result)) {
+            Result = Cu->AssignedCoverage(Graph, CuCoverageUpload);
+        }
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
+
     Graph->Flags.IsInfoLoaded = TRUE;
     Graph->LastLoadedNumberOfVertices = Graph->NumberOfVertices;
 
@@ -1077,10 +1102,6 @@ Finalize:
         Graph->Vertices3 = Graph->CpuGraph->Vertices3;
         Graph->VertexPairs = Graph->CpuGraph->VertexPairs;
         Graph->Vtbl->RegisterSolved = Graph->CpuGraph->Vtbl->RegisterSolved;
-        Graph->Vtbl->CalculateAssignedMemoryCoverage =
-            Graph->CpuGraph->Vtbl->CalculateAssignedMemoryCoverage;
-        Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
-            Graph->CpuGraph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset;
     }
 
     //
@@ -1133,7 +1154,11 @@ End:
 
         ASSERT(SolveContext->HostSpareGraph != Graph);
         ASSERT(SolveContext->HostSpareGraph == Graph->CuHostSpareGraph);
-        Result = GraphCuLoadInfo(SolveContext->HostSpareGraph);
+        Result = GraphCuLoadInfo(SpareGraph);
+        if (SUCCEEDED(Result)) {
+            Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
+                SpareGraph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset;
+        }
     }
 
     return Result;
@@ -1367,7 +1392,9 @@ Return Value:
     Graph->Flags.CoverageDirty = FALSE;
 
     //
-    // Clear the host-backed assigned memory coverage counts and arrays.
+    // Clear the summary.  Device kernels overwrite all details.  Only
+    // the host fallback for unresolvable subset values accumulates into
+    // host arrays.
     //
 
     if (!IsUsingAssigned16(Graph)) {
@@ -1405,14 +1432,15 @@ Return Value:
         Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
         Coverage->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
-        ZeroMemory(Coverage->NumberOfAssignedPerPage,
-                   (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
-        ZeroMemory(Coverage->NumberOfAssignedPerLargePage,
-                   (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
-        ZeroMemory(Coverage->NumberOfAssignedPerCacheLine,
-                   (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
-        if (Coverage->SubsetHitsPerGpuSector != NULL &&
-            Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+        if (WantsAssignedMemoryCoverageForKeysSubset(Graph) &&
+            Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset !=
+                GraphCuFinalizeCoverage) {
+            ZeroMemory(Coverage->SubsetHitsPerPage,
+                       (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
+            ZeroMemory(Coverage->NumberOfAssignedPerLargePage,
+                       (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
+            ZeroMemory(Coverage->SubsetHitsPerCacheLine,
+                       (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
             ZeroMemory(Coverage->SubsetHitsPerGpuSector,
                        (SIZE_T)Info->SubsetHitsPerGpuSectorSizeInBytes);
         }
@@ -1452,13 +1480,6 @@ Return Value:
         Coverage16->NumberOfAssignedPerLargePage = NumberOfAssignedPerLargePage;
         Coverage16->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
         Coverage16->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
-
-        ZeroMemory(Coverage16->NumberOfAssignedPerPage,
-                   (SIZE_T)Info->NumberOfAssignedPerPageSizeInBytes);
-        ZeroMemory(Coverage16->NumberOfAssignedPerLargePage,
-                   (SIZE_T)Info->NumberOfAssignedPerLargePageSizeInBytes);
-        ZeroMemory(Coverage16->NumberOfAssignedPerCacheLine,
-                   (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
     }
 
 CopyGraphToDevice:
@@ -2146,13 +2167,9 @@ GraphCuAssign(
     LARGE_INTEGER Start;
     LARGE_INTEGER End;
     PCU Cu;
-    PRTL Rtl;
     HRESULT Result;
-    CU_RESULT CuResult;
-    SIZE_T AssignedSizeInBytes;
     PPH_CU_SOLVE_CONTEXT SolveContext;
 
-    Rtl = Graph->Rtl;
     SolveContext = Graph->CuSolveContext;
     Cu = SolveContext->DeviceContext->Cu;
 
@@ -2181,41 +2198,27 @@ GraphCuAssign(
     }
 
     //
-    // Copy the solved graph's device-resident Assigned array back to host
-    // memory once via MemcpyDtoHAsync so downstream coverage, verification,
-    // and file writers read fast host RAM without Unified Memory migration.
+    // CuAssignMicroseconds ends at the synchronized return from Assign.
+    // The subsequent coverage pass contributes to total solve time.
     //
-
-    AssignedSizeInBytes = (SIZE_T)Graph->Info->AssignedSizeInBytes;
-    CuResult = Cu->MemcpyDtoHAsync(Graph->Assigned,
-                                   (CU_DEVICE_POINTER)Graph->CuDeviceAssigned,
-                                   AssignedSizeInBytes,
-                                   SolveContext->Stream);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(GraphCuAssign_MemcpyDtoHAsync_Assigned, CuResult);
-        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
-
-    CuResult = Cu->StreamSynchronize(SolveContext->Stream);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(GraphCuAssign_StreamSynchronize, CuResult);
-        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
-
-    if (IsCudaDebugGraph(Graph)) {
-        fprintf(stderr, "[GraphCuAssign] GpuAssignResult=0x%08x\n", (unsigned)Result);
-        fprintf(stderr, "PH_CHM02_CUDA_ASSIGN_OK\n");
-    }
-
-    CopyMemory(Graph->CpuGraph->Assigned,
-               Graph->Assigned,
-               AssignedSizeInBytes);
 
     QueryPerformanceCounter(&End);
     CaptureCuElapsedMicroseconds(Graph,
                                  Start,
                                  End,
                                  &Graph->CuAssignElapsedMicroseconds);
+
+    if (USES_CU_COVERAGE(Graph)) {
+        Result = Cu->AssignedCoverage(Graph, CuCoverageCalculate);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
+
+    if (IsCudaDebugGraph(Graph)) {
+        fprintf(stderr, "[GraphCuAssign] GpuAssignResult=0x%08x\n", (unsigned)Result);
+        fprintf(stderr, "PH_CHM02_CUDA_ASSIGN_OK\n");
+    }
 
     return Result;
 }

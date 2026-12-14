@@ -528,13 +528,65 @@ CreateCuRuntimeContext(
     return S_OK;
 }
 
+static
+VOID
+FreeCuDeviceContextBuffers(
+    _In_ PCU Cu,
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    ULONG Index;
+    CU_RESULT CuResult;
+    CU_DEVICE_POINTER Buffers[4];
+
+    Buffers[0] = DeviceContext->DeviceGraphInfoAddress;
+    Buffers[1] = DeviceContext->KeysBaseAddress;
+    Buffers[2] = DeviceContext->DeviceAttributes;
+    Buffers[3] = (CU_DEVICE_POINTER)DeviceContext->DeviceGraphs;
+
+    //
+    // Each private context owns these four allocations. Solver graphs
+    // only borrow them. Drain any pending copies before freeing buffers,
+    // including when setup stopped after only some allocations succeeded.
+    //
+
+    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FreeCuDeviceContextBuffers_CtxPushCurrent, CuResult);
+        return;
+    }
+
+    CuResult = Cu->CtxSynchronize();
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FreeCuDeviceContextBuffers_CtxSynchronize, CuResult);
+    }
+
+    for (Index = 0; Index < ARRAYSIZE(Buffers); Index++) {
+        if (Buffers[Index] != 0) {
+            CuResult = Cu->MemFree(Buffers[Index]);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
+            }
+        }
+    }
+
+    CuResult = Cu->CtxPopCurrent(NULL);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FreeCuDeviceContextBuffers_CtxPopCurrent, CuResult);
+    }
+}
+
 VOID
 DestroyCuRuntimeContext(
     _Inout_ PPH_CU_RUNTIME_CONTEXT *CuRuntimeContextPointer
     )
 {
     PCU Cu;
+    LONG Index;
+    CU_RESULT CuResult;
     PALLOCATOR Allocator;
+    PPH_CU_DEVICE_CONTEXT DeviceContext;
+    PPH_CU_DEVICE_CONTEXTS DeviceContexts;
     PPH_CU_RUNTIME_CONTEXT CuRuntimeContext;
 
     if (!ARGUMENT_PRESENT(CuRuntimeContextPointer)) {
@@ -550,8 +602,26 @@ DestroyCuRuntimeContext(
     Allocator = Cu->Allocator;
 
     //
-    // TODO: loop through the device contexts and free any device-specific allocs.
+    // Graph rundown has finished. Free the device buffers first, then
+    // destroy each private context along with its streams and modules.
+    // Initialization may have stopped after creating only some contexts.
     //
+
+    DeviceContexts = CuRuntimeContext->CuDeviceContexts;
+    if (DeviceContexts) {
+        for (Index = 0;
+             Index < DeviceContexts->NumberOfDeviceContexts;
+             Index++) {
+            DeviceContext = &DeviceContexts->DeviceContexts[Index];
+            if (DeviceContext->Context) {
+                FreeCuDeviceContextBuffers(Cu, DeviceContext);
+                CuResult = Cu->CtxDestroy(DeviceContext->Context);
+                if (CU_FAILED(CuResult)) {
+                    CU_ERROR(DestroyCuRuntimeContext_CtxDestroy, CuResult);
+                }
+            }
+        }
+    }
 
     //
     // Free the array of PH_CU_DEVICE structs.
