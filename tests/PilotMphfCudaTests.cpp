@@ -110,7 +110,7 @@ template<class Key>
 bool
 CheckDuplicates(PH_ONLINE_JIT_CONTEXT *Context)
 {
-    for (size_t Count : {3u, 70u}) {
+    for (size_t Count : {3u, 70u, 256u, 257u, 65536u}) {
         std::vector<Key> Keys(Count, Key{42});
         if (Count == 3) {
             Keys[1] = 17;
@@ -133,14 +133,14 @@ CheckDuplicates(PH_ONLINE_JIT_CONTEXT *Context)
 }
 
 bool
-CheckRetry()
+CheckRetry(size_t Count)
 {
     //
-    // Invert the first attempt's SplitMix64 so all 65 distinct keys
+    // Invert the first attempt's SplitMix64 so all distinct keys
     // have the same high hash word. This forces an oversized bucket.
     //
 
-    std::vector<uint64_t> Keys(65);
+    std::vector<uint64_t> Keys(Count);
     for (size_t Index = 0; Index < Keys.size(); ++Index) {
         uint64_t Hash = (uint64_t{0x88776655} << 32) | Index;
         Hash ^= (Hash >> 31) ^ (Hash >> 62);
@@ -161,7 +161,9 @@ CheckRetry()
     Build.Packed = Packed.data();
     REQUIRE(PhCudaBuildPilotMphf(&Build) == PhPilotCudaSuccess);
     REQUIRE(Build.Attempts > 1);
-    Keys.back() = Keys.front();
+    // Straddle two blocks of sorted hashes in the larger case.
+    size_t Right = Count > 256 ? 256 : 1;
+    Keys[Right] = Keys[Right - 1];
     REQUIRE(PhCudaBuildPilotMphf(&Build) == PhPilotCudaDuplicateKeys);
     return true;
 }
@@ -321,7 +323,8 @@ Run(bool Batch)
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Context(Raw, PhOnlineJitClose);
     REQUIRE(PhOnlineJitSetDeterministicRngSeed(Raw, Seed, 1) >= 0);
-    REQUIRE(CheckRetry());
+    REQUIRE(CheckRetry(65));
+    REQUIRE(CheckRetry(513));
     REQUIRE(CheckDuplicates<uint32_t>(Raw));
     REQUIRE(CheckDuplicates<uint64_t>(Raw));
 
@@ -369,7 +372,7 @@ main(int Argc, char **Argv)
             cudaPeekAtLastError() != cudaErrorInvalidDevice) {
             return 1;
         }
-        return CheckRetry() ? 0 : 1;
+        return CheckRetry(65) ? 0 : 1;
     }
     bool Batch = Argc == 2 && std::strcmp(Argv[1], "--batch") == 0;
     if (Batch) {

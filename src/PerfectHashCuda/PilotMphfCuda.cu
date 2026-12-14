@@ -157,10 +157,24 @@ FindRanges(
     )
 {
     size_t Index = ThreadIndex();
+    size_t Right = Index < Solver.Count ? Index : Solver.Count - 1;
+    bool Duplicate = Right && Solver.Hashes[Right] == Solver.Hashes[Right - 1];
     uint32_t First;
     uint32_t Last;
     uint32_t Bucket;
 
+    //
+    // Report at most once per block and skip long runs of empty buckets
+    // on repeated input. Clamp the sentinel to check the final pair even
+    // when the trailing range belongs to a block of its own.
+    //
+
+    if (__syncthreads_or(Duplicate)) {
+        if (!threadIdx.x) {
+            atomicExch(Solver.Status, (uint32_t)PhPilotCudaDuplicateKeys);
+        }
+        return;
+    }
     if (Index > Solver.Count) {
         return;
     }
@@ -168,10 +182,6 @@ FindRanges(
     Last = Index == Solver.Count ? Solver.TotalBuckets :
            BucketForHash(Solver, Solver.Hashes[Index]);
 
-    if (Index && Index < Solver.Count &&
-        Solver.Hashes[Index] == Solver.Hashes[Index - 1]) {
-        atomicMax(Solver.Status, (uint32_t)PhPilotCudaDuplicateKeys);
-    }
     for (Bucket = First; Bucket <= Last; Bucket++) {
         Solver.Offsets[Bucket] = (uint32_t)Index;
     }
@@ -179,7 +189,9 @@ FindRanges(
 
 //
 // Reject an overloaded part before any part starts placing keys.
-// Preserve the duplicate error recorded by FindRanges on this stream.
+// FindRanges can leave offsets unwritten on duplicates. Read the status
+// once per block before accessing them. This must be an atomic read since
+// other blocks can report overloads when all keys are distinct.
 //
 
 __global__
@@ -190,7 +202,12 @@ CheckLoads(
 {
     uint32_t Bucket = (uint32_t)ThreadIndex();
     uint32_t Degree;
+    bool Duplicate = !threadIdx.x &&
+                     atomicAdd(Solver.Status, 0u) == PhPilotCudaDuplicateKeys;
 
+    if (__syncthreads_or(Duplicate)) {
+        return;
+    }
     if (Bucket >= Solver.TotalBuckets) {
         return;
     }
