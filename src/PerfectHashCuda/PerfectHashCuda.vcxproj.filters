@@ -9,12 +9,24 @@
       <UniqueIdentifier>{66BEEF5A-80C9-4D21-BBED-96FC56537572}</UniqueIdentifier>
       <Extensions>cuh;h;hpp</Extensions>
     </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{3D30F9FB-B8AE-49FC-807F-F8CCA17C10FC}</UniqueIdentifier>
+      <Extensions>rc</Extensions>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="PerfectHashCuda.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
     <CudaCompile Include="Coverage.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
     <CudaCompile Include="Graph.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
+    <CudaCompile Include="PilotMphfCuda.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
     <CudaCompile Include="GraphImpl.cu">
@@ -40,6 +52,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Coverage.cuh">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PilotMphfCuda.cuh">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Threshold2Bitset.cuh">

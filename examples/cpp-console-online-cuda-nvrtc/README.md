@@ -6,7 +6,8 @@ lookups independently. Choose the solver and lookup implementation separately.
 - The default CPU solver builds a `Chm01` table. `--cuda-solve` builds the same
   representation with GPU `Chm02` on the selected device. Both support
   `--bipartite` and `--fastrange`. Use one of these modes for literal key zero.
-  `--compact-pilot` selects the CPU `PilotMphf` bucket and pilot solver instead.
+  `--compact-pilot` selects the separate `PilotMphf` bucket and pilot solver,
+  which runs on the CPU by default.
 - The default `--compile-mode ptx` generates and compiles table-specific
   lookup code with NVRTC. `lto` adds a link step via nvJitLink. Both upload
   detached table data unless `--embed-table-data` is specified.
@@ -87,6 +88,11 @@ With Visual Studio, add `--config Release` to the build command. The fetched
 build stages its PerfectHash DLLs beside the executable, including
 `PerfectHashCuda.dll` when enabled. Keep the CUDA Toolkit runtime DLLs on
 `PATH`. With a local SDK, also add the SDK's runtime directory to `PATH`.
+Use separate output directories for fetched and local builds. A DLL left
+beside the executable can take precedence over the SDK on `PATH`. For the
+optional CUDA pilot builder, put the matching `PerfectHashCuda.dll` beside
+the loaded PerfectHash DLL or the statically linked executable.
+
 If the optional LLVM plugin uses shared LLVM, put the directory containing
 `LLVM-C.dll` on `PATH` or place that DLL next to the plugin.
 
@@ -167,7 +173,7 @@ An NVRTC example with custom tiling follows.
 - `--initial-resizes <N>` (pre-scale initial CHM vertex capacity via `PhOnlineJitSetCreateSeeds`)
 - `--items-per-thread <N>` / `--threads <N>`
 - `--iterations <N>` / `--warmup <N>`
-- `--device <ordinal>` (default 0, used for both solving and probing)
+- `--device <ordinal>` (default 0, used for Chm02 solving and GPU probing)
 - `--compile-mode <ptx|lto|aot>`
 - `--lookup-mode <direct|smem|twophase-smem|twophase-smem-coalesced|split|warpcache|blocksort>`
 - `--table-load-mode <generic|readonly>`
@@ -242,7 +248,7 @@ Existing columns retain their order. The last three columns are new.
 
 | Field | Measurement |
 | --- | --- |
-| `build_ms` | Open the online context, configure the solver, create the table and read its metadata. Includes Chm02 solver context creation. Excludes process-wide CUDA driver initialization and primary context retention. |
+| `build_ms` | Open the online context, configure the solver, create the table and read its metadata. Includes Chm02 solver context creation. Excludes driver initialization and lookup context retention performed by the benchmark. |
 | `table_export_ms` | Copy the detached payload and, for AOT, export its descriptor. |
 | `emit_ms`, `compose_ms` | Generate the CUDA fragment and compose the benchmark translation unit. |
 | `compile_ms`, `link_ms`, `module_load_ms` | NVRTC compilation, optional nvJitLink and explicit `cuModuleLoadDataEx`. These and both source-generation times are zero for AOT. Its `fragment_bytes`, `combined_bytes` and `image_bytes` are also zero. |
@@ -256,6 +262,14 @@ Existing columns retain their order. The last three columns are new.
 Set `CUDA_MODULE_LOADING=LAZY` to measure first-use kernel loading in
 `kernel_setup_ms`. With eager loading, CUDA can load the kernel during
 context initialization before that timer starts.
+
+Use `PERFECT_HASH_PILOT_CUDA=0` for the CPU CompactPilot baseline.
+In a CUDA-enabled SDK with the optional GPU pilot builder, setting it to
+`1` selects that builder independently of `--cuda-solve`. The builder uses
+the current CUDA runtime device before the benchmark selects its lookup
+context. Set `CUDA_VISIBLE_DEVICES` to a single GPU and use device 0 for
+both phases. Any CUDA initialization performed by the pilot builder
+counts toward `build_ms`.
 
 Compare to [cuco::static_map](../cpp-console-cuco-static-map-bench/) using
 identical build and probe files. External probes check exact membership

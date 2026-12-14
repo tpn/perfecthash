@@ -195,3 +195,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - A numeric solver architecture below SM 7.0 can come from a CUDA 12 parent that enabled CUDA before selecting an architecture. Diagnose it on the fetched target and leave the parent's architecture list intact.
 - With `CMAKE_CUDA_ARCHITECTURES=OFF` a parent can supply its own `-arch` or `-gencode` flags. Keep that path available to solver builds targeting SM 7.0 and newer.
 - Chm02 creates a private context. Defer the lookup primary context until the solve has finished so that a single solver worker can run on an exclusive-process device.
+- Set `PERFECT_HASH_PILOT_CUDA=0` to reproduce CPU CompactPilot measurements. For the optional CUDA builder, expose a single GPU so that construction and lookup use the same device.
