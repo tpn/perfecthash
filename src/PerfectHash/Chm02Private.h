@@ -158,6 +158,19 @@ ResetChm02GraphRolesAndSolveState(
 
 _Must_inspect_result_
 HRESULT
+PrepareChm02OutputDirectory(
+    _Inout_ PPERFECT_HASH_TABLE Table
+    );
+
+_Must_inspect_result_
+HRESULT
+ScheduleChm02OutputRename(
+    _Inout_ PPERFECT_HASH_TABLE Table,
+    _Inout_ PFILE_WORK_ITEM Item
+    );
+
+_Must_inspect_result_
+HRESULT
 FinishChm02Solve(
     _Inout_ PPERFECT_HASH_CONTEXT Context,
     _In_ HRESULT Result

@@ -471,6 +471,7 @@ typedef enum _BATCH_FAULT {
     FailFirstGraphLoad,
     FailGraphRundown,
     FailPoolRundown,
+    FailOnlineRundown,
     FailEagerSpareLoad,
     ExpireDuringSetup,
     ExpireDuringGraphLoad,
@@ -480,6 +481,8 @@ typedef enum _BATCH_FAULT {
     LimitToThreeRows,
     RetryWithoutFault,
     ScreenOnSecondWorker,
+    DenyFirstScratch,
+    DenyLastScratch,
     SecondDeviceWinner,
     ObserveHash
 } BATCH_FAULT;
@@ -495,9 +498,12 @@ typedef struct _BATCH_PROBE {
     PGRAPH Target;
     BOOLEAN OrderAllocated;
     BOOLEAN RolledBack;
+    BOOLEAN Verified;
     ULONG ExpectedMask;
+    LONG OtherOrdinal;
     ULONG LaunchMask;
     ULONG MemoryQueries;
+    ULONG DeniedQuery;
     ULONG RowLimit;
     ULONG Launches;
     ULONG CopyMask;
@@ -576,8 +582,8 @@ SelectSecondWorker(
 }
 
 //
-// Budget for the result records and exactly one or three whole rows.
-// The same allocation should serve every wave up to the first winner.
+// Budget for one or three resident rows. On a pair, leave just enough
+// for the result records on the first or last device, denying all rows.
 //
 
 static
@@ -589,10 +595,13 @@ LimitedMemoryInfo(
     )
 {
     SIZE_T PerRow = Probe.Target->NumberOfVertices * sizeof(ULONGLONG);
+    ULONG Rows = (Probe.RowLimit ? Probe.RowLimit : 1);
 
-    Probe.MemoryQueries++;
-    *FreeBytes = 4 * (sizeof(Probe.Devices->BatchResults) +
-                      Probe.RowLimit * PerRow);
+    if (++Probe.MemoryQueries == Probe.DeniedQuery) {
+        Rows = 0;
+        Probe.Injected = TRUE;
+    }
+    *FreeBytes = 4 * (sizeof(Probe.Devices->BatchResults) + Rows * PerRow);
     *TotalBytes = *FreeBytes;
     return CUDA_SUCCESS;
 }
@@ -619,7 +628,7 @@ LaunchBatchWithFault(
         Mask = 2;
     }
 
-    if (Probe.Fault == FallBackAfterWave && Probe.Retained &&
+    if (Probe.Fault == FallBackAfterWave && Probe.DrainMask &&
         (Probe.ExpectedMask == 1 || Mask == 2)) {
         Probe.Injected = TRUE;
         return PH_E_NOT_IMPLEMENTED;
@@ -1057,7 +1066,7 @@ ResetWithBatchFault(
         return OriginalReset(Graph);
     }
     MemoryInfo = Runtime->MemoryInfo;
-    if (Probe.RowLimit) {
+    if (Probe.RowLimit || Probe.DeniedQuery) {
         Probe.Target = Graph;
         Runtime->MemoryInfo = LimitedMemoryInfo;
     }
@@ -1077,15 +1086,6 @@ ResetWithBatchFault(
     if (Probe.Fault == FailLaunchAndPop && Result == PH_E_CUDA_ERROR) {
         FailNextPop(Cu);
     }
-    if (Runtime->Current && !Probe.Retained) {
-        //
-        // Keep the pool alive after the online helper releases its own
-        // reference. Rundown would otherwise hide unreleased scratch.
-        //
-
-        Probe.Retained = Graph->Context;
-        Probe.Retained->Vtbl->AddRef(Probe.Retained);
-    }
     if (Probe.Injected && Runtime->Ordered && !Runtime->UseBatch &&
         !Runtime->Current) {
         ULONG Index;
@@ -1101,6 +1101,70 @@ ResetWithBatchFault(
     }
     if (FAILED(Result) && (Runtime->Available || Runtime->Current)) {
         Probe.Published = TRUE;
+    }
+    return Result;
+}
+
+//
+// Check scratch and the second device's actual winner while the online
+// context is still live. Its pool must be gone before the table returns.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+VerifyWithBatchFault(
+    _In_ PGRAPH Graph
+    )
+{
+    ULONG Index;
+    HRESULT Result;
+    PPH_CU_DEVICE_CONTEXT Device;
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+
+    if (Runtime->DeviceCount != (Probe.ExpectedMask == 3 ? 2 : 1)) {
+        return E_UNEXPECTED;
+    }
+    for (Index = 0; Index < Runtime->DeviceCount; Index++) {
+        Device = Runtime->BatchDevices[Index];
+        if (Device->BatchScratch || Device->BatchBytes) {
+            fprintf(stderr, "Idle batch scratch on ordinal %d.\n",
+                    (int)Device->Ordinal);
+            return E_UNEXPECTED;
+        }
+    }
+    if (Probe.DeniedQuery &&
+        (Probe.MemoryQueries != 2 || Probe.CopyMask != Probe.ExpectedMask ||
+         Probe.DrainMask != Probe.ExpectedMask || !Runtime->Current ||
+         Runtime->Current->Deleted != Graph->NumberOfKeys)) {
+        return E_UNEXPECTED;
+    }
+    if (Probe.Fault == SecondDeviceWinner) {
+        PPH_CU_CANDIDATE Winner;
+        PTABLE_INFO_ON_DISK Info = Context->Table->TableInfoOnDisk;
+
+        // Subsequence 37 wins on attempt 6 from base 31.
+        Device = Runtime->BatchDevices[1];
+        Winner = &Device->BatchResults[1];
+        if (Device->Ordinal != Probe.OtherOrdinal || Probe.CopyMask != 3 ||
+            Winner->Deleted != Graph->NumberOfKeys || !Info ||
+            Winner->Seeds[0] != Info->Seed1 ||
+            Winner->Seeds[1] != Info->Seed2 ||
+            Winner->Seeds[2] != Info->Seed3) {
+            return E_UNEXPECTED;
+        }
+    }
+    Result = OriginalVerify(Graph);
+    Probe.Verified = (Result == S_OK);
+    if (Probe.Verified && Probe.Fault == FailOnlineRundown) {
+        if (Runtime->DiscardPool || Context->Attempts != 37) {
+            return E_UNEXPECTED;
+        }
+        Probe.FailFree = Graph->CuSolveContext->DeviceContext->KeysBaseAddress;
+        Probe.WorkerCu = Context->Cu;
+        Probe.MemFree = Context->Cu->MemFree;
+        Context->Cu->MemFree = FailRundownFree;
     }
     return Result;
 }
@@ -1240,6 +1304,7 @@ CheckBatchFaults(
         { FailFirstGraphLoad, FALSE, S_OK },
         { FailGraphRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailOnlineRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
 #ifndef PH_WINDOWS
@@ -1261,6 +1326,8 @@ CheckBatchFaults(
         { ExpireDuringGraphLoad, TRUE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { FailBothGraphLoads, TRUE,
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
+        { DenyFirstScratch, TRUE, S_OK },
+        { DenyLastScratch, TRUE, S_OK },
         { RetryWithoutFault, TRUE, S_OK },
         { SecondDeviceWinner, TRUE, S_OK }
     };
@@ -1274,9 +1341,6 @@ CheckBatchFaults(
     ULONG Ordinals[] = { Online->CuDeviceOrdinal, 0 };
     ULONG Index;
     HRESULT Result;
-    ULONG DeviceIndex;
-    PPH_CU_RUNTIME_CONTEXT Runtime;
-    PPH_CU_DEVICE_CONTEXT Device;
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
@@ -1357,14 +1421,21 @@ CheckBatchFaults(
         Probe.ExpectedMask = LoadFault ? 0 : (Cases[Index].Pair ? 3 : 1);
         OriginalLoadInfo = GraphCuInterface.LoadInfo;
         OriginalSetInfo = GraphCuInterface.SetInfo;
-        if (Probe.Fault == ExpireDuringSetup) {
+        if (Probe.Fault == DenyFirstScratch || Probe.Fault == DenyLastScratch) {
+            Probe.DeniedQuery = (Probe.Fault == DenyFirstScratch ? 1 : 2);
+            Probe.ExpectedMask = 3 - Probe.DeniedQuery;
+        } else if (Probe.Fault == ExpireDuringSetup) {
             GraphCuInterface.SetInfo = ExpireBeforeSubmission;
         } else if (Probe.Fault == ScreenOnSecondWorker) {
             GraphCuInterface.SetInfo = SelectSecondWorker;
             Probe.ExpectedMask = 2;
         }
+        OriginalVerify = GraphCuInterface.Verify;
         if (LoadFault) {
             GraphCuInterface.LoadInfo = LoadWithCoordinatorFailure;
+        } else {
+            Probe.OtherOrdinal = Other;
+            GraphCuInterface.Verify = VerifyWithBatchFault;
         }
         OriginalReset = GraphCuInterface.Reset;
         GraphCuInterface.Reset = ResetWithBatchFault;
@@ -1385,6 +1456,7 @@ CheckBatchFaults(
         GraphCuInterface.Reset = OriginalReset;
         GraphCuInterface.LoadInfo = OriginalLoadInfo;
         GraphCuInterface.SetInfo = OriginalSetInfo;
+        GraphCuInterface.Verify = OriginalVerify;
         if (Probe.RowLimit && (Probe.MemoryQueries != 1 ||
             Probe.Launches != (Probe.RowLimit == 1 ? 5 : 3))) {
             fprintf(stderr, "Row limit=%u memory queries=%u launches=%u\n",
@@ -1423,42 +1495,8 @@ CheckBatchFaults(
             fprintf(stderr, "Incomplete pool cleanup after load failure.\n");
             goto Error;
         }
-        if (Table && !LoadFault) {
-            Runtime = (Probe.Retained ? Probe.Retained->CuRuntimeContext :
-                                        NULL);
-            if (!Runtime ||
-                Runtime->DeviceCount != (Cases[Index].Pair ? 2 : 1)) {
-                goto Error;
-            }
-            for (DeviceIndex = 0;
-                 DeviceIndex < Runtime->DeviceCount;
-                 DeviceIndex++) {
-                Device = Runtime->BatchDevices[DeviceIndex];
-                if (Device->BatchScratch || Device->BatchBytes) {
-                    fprintf(stderr, "Idle batch scratch on ordinal %d.\n",
-                            (int)Device->Ordinal);
-                    goto Error;
-                }
-            }
-            if (SecondWinner) {
-                PPH_CU_CANDIDATE Winner;
-
-                //
-                // Subsequence 37 wins on attempt 6 from base 31. Check the
-                // actual second GPU result before dropping the pool.
-                //
-
-                Device = Runtime->BatchDevices[1];
-                Winner = &Device->BatchResults[1];
-                Info = Table->TableInfoOnDisk;
-                if (Device->Ordinal != Other || Probe.CopyMask != 3 ||
-                    Winner->Deleted != Count || !Info ||
-                    Winner->Seeds[0] != Info->Seed1 ||
-                    Winner->Seeds[1] != Info->Seed2 ||
-                    Winner->Seeds[2] != Info->Seed3) {
-                    goto Error;
-                }
-            }
+        if (Table && !LoadFault && !Probe.Verified) {
+            goto Error;
         }
         RELEASE(Probe.Retained);
         if (!Table) {

@@ -1491,13 +1491,15 @@ PrepareChm02Candidates(
                    Batch.NumberOfSeeds * sizeof(ULONG));
     }
 
-    for (Index = 0; Index < Count; Index++) {
-        Device = Runtime->BatchDevices[Index];
+    while (Launched < Count) {
+        ULONG Remaining = Count - Launched;
+
+        Device = Runtime->BatchDevices[Launched];
         Batch.Rows = (Capacity + Count - 1) / Count;
         Batch.Attempt = First + Issued;
         Batch.Subsequence = Context->RngSubsequence + 1 +
                             (Batch.Attempt - 1) * Batch.Stride;
-        Batch.Width = (Width - Issued + Count - Index - 1) / (Count - Index);
+        Batch.Width = (Width - Issued + Remaining - 1) / Remaining;
 
         CuResult = Cu->CtxPushCurrent(Device->Context);
         if (CU_FAILED(CuResult)) {
@@ -1506,11 +1508,28 @@ PrepareChm02Candidates(
             break;
         }
 
-        Launched++;
         Result = SubmitChm02Candidates(Device, Runtime, &Batch);
         if (FAILED(PopChm02Context(Device)) && SUCCEEDED(Result)) {
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
+
+        //
+        // A worker without scratch submitted nothing. Remove it for
+        // this size and offer the same prefix to the next device. Once
+        // scratch exists even a declined launch must be drained.
+        //
+
+        if (Result == S_FALSE && !Device->BatchScratch) {
+            Runtime->DeviceCount--;
+            for (Index = Launched; Index < Runtime->DeviceCount; Index++) {
+                Runtime->BatchDevices[Index] = Runtime->BatchDevices[Index + 1];
+            }
+            Count = min(Runtime->DeviceCount, Width);
+            Result = (Count ? S_OK : S_FALSE);
+            continue;
+        }
+
+        Launched++;
         if (Result != S_OK) {
             break;
         }

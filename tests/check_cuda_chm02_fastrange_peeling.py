@@ -407,6 +407,40 @@ def run_chm02(
     return row, res.stderr
 
 
+def check_failed_rebuild(exe: str, root: Path) -> None:
+    # Preparing the smaller replacement used to truncate a published table
+    # before the solver knew whether it could commit the new files.
+    keys = make_sorted_keys(4096, include_zero=False)
+    path = root / "Rebuild.keys"
+    write_keys(path, keys)
+    out = root / "rebuild"
+    run_chm02(
+        exe, path, out, "MultiplyShiftR",
+        ["--DoNotTryUseHash16Impl", "--Rng=Philox43210", "--RngSeed=13"],
+        require_debug_tokens=False,
+    )
+    table, = out.glob("*/*.pht1")
+    info = Path(f"{table}:Info")
+    original = table.read_bytes(), info.read_bytes()
+    for name in ("CMakeLists.txt", "Cargo.toml", f"test_{table.stem}_python.py"):
+        if table.stem.encode() not in (table.parent / name).read_bytes():
+            raise AssertionError(f"Missing published table name in {name}")
+
+    report, = out.glob("*.csv")
+    report.unlink()
+    run_chm02(
+        exe, path, out, "MultiplyShiftR",
+        ["--Seeds=1,1,0x1010", "--FixedAttempts=1"],
+        require_debug_tokens=False,
+        expected_result="PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION",
+    )
+    if (table.read_bytes(), info.read_bytes()) != original:
+        raise AssertionError("Failed rebuild damaged the published table")
+    if any(out.glob("PhStage_*")):
+        raise AssertionError("Failed rebuild left staged files")
+    verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
 def check_warp_collisions(exe: str, root: Path) -> None:
     # With both multipliers set to one, FastRange maps evenly spaced keys
     # to disjoint edges. Move the last active key in the first warp next to
@@ -517,6 +551,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
+        check_failed_rebuild(exe, root)
         check_warp_collisions(exe, root)
         if len(sys.argv) > 3:
             check_bulk_comparison(exe, sys.argv[3], root)

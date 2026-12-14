@@ -1990,6 +1990,66 @@ Routine Description:
     }
 }
 
+//
+// Even preparation can truncate an existing table. Use the binary
+// staging directory for full builds too. Restore the flag before any
+// workers see the table. Resizes already schedule the appropriate move.
+//
+
+_Use_decl_annotations_
+HRESULT
+PrepareChm02OutputDirectory(
+    PPERFECT_HASH_TABLE Table
+    )
+{
+    HRESULT Result;
+
+    if (Table->TableCreateFlags.BinaryOnly || Table->OutputDirectory) {
+        return PrepareTableOutputDirectory(Table);
+    }
+
+    Table->TableCreateFlags.BinaryOnly = TRUE;
+    Result = PrepareTableOutputDirectory(Table);
+    Table->TableCreateFlags.BinaryOnly = FALSE;
+    return Result;
+}
+
+//
+// Wait until all files have joined the directory before scheduling its
+// move. Table creation cancels the move on any error, including teardown.
+// Only CMakeLists.txt embeds the directory name during preparation. Write
+// it again with the final name before the save callbacks start.
+//
+
+_Use_decl_annotations_
+HRESULT
+ScheduleChm02OutputRename(
+    PPERFECT_HASH_TABLE Table,
+    PFILE_WORK_ITEM Item
+    )
+{
+#ifdef PH_ONLINE_ONLY
+    UNREFERENCED_PARAMETER(Table);
+    UNREFERENCED_PARAMETER(Item);
+    return E_UNEXPECTED;
+#else
+    HRESULT Result;
+    PPERFECT_HASH_DIRECTORY Directory = Table->OutputDirectory;
+
+    if (Table->TableCreateFlags.BinaryOnly ||
+        IsDirectoryRenameScheduled(Directory)) {
+        return S_OK;
+    }
+
+    Result = Directory->Vtbl->ScheduleRename(Directory, Table->OutputPath);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    return PrepareCMakeListsTextFileChm01(Table->Context, Item);
+#endif
+}
+
 _Use_decl_annotations_
 HRESULT
 FinishChm02Solve(
@@ -2010,7 +2070,12 @@ Routine Description:
     ULONG Index;
     PGRAPH Graph;
     HRESULT ReleaseResult;
+    PPERFECT_HASH_TLS_CONTEXT Tls = PerfectHashTlsGetContext();
 
+    //
+    // The online wrapper binds a temporary context to this thread.
+    // Release its pool here so a teardown failure can prevent publication.
+    // The argv wrapper also binds a context, which it can reuse.
     //
     // A failed launch can invalidate a solver pool, even when the
     // caller sees a translated error such as PH_E_TABLE_VERIFICATION_FAILED.
@@ -2020,6 +2085,8 @@ Routine Description:
     //
 
     if (FAILED(Result) ||
+        (Tls && Tls->Context == Context && NoFileIo(Context->Table) &&
+         !IsContextTableCreate(Context) && !IsContextBulkCreate(Context)) ||
         (Context->CuRuntimeContext && Context->CuRuntimeContext->DiscardPool) ||
         Result == PH_I_OUT_OF_MEMORY ||
         Result == PH_I_CUDA_OUT_OF_MEMORY ||

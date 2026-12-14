@@ -493,9 +493,9 @@ RetryWithLargerTableSize:
 
     if (!NoFileIo(Table) &&
         (Attempt == 1 || TableResizeRequiresRename(Table))) {
-        Result = PrepareTableOutputDirectory(Table);
+        Result = PrepareChm02OutputDirectory(Table);
         if (FAILED(Result)) {
-            PH_ERROR(PrepareTableOutputDirectory, Result);
+            PH_ERROR(PrepareChm02OutputDirectory, Result);
             goto Error;
         }
     }
@@ -1052,6 +1052,12 @@ FinishedSolution:
     if (!NoFileIo(Table)) {
         WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
         CHECK_ALL_PREPARE_ERRORS();
+
+        Result = ScheduleChm02OutputRename(Table, &PrepareCMakeListsTextFile);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+
         if (!IsCuGraph(Graph)) {
             SUBMIT_SAVE_FILE_WORK();
         }
