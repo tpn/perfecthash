@@ -585,7 +585,6 @@ def main() -> int:
             "--UseFastRange",
             "--InitialNumberOfTableResizes=16",
             "--Rng=Philox43210",
-            "--RngSeed=2026",
         ]
         for fallback in ("0", "1"):
             out_dir = root / f"out-sparse-{fallback}"
@@ -594,7 +593,7 @@ def main() -> int:
                 path_70k_z,
                 out_dir,
                 "Mulshrolate4RX",
-                sparse_args,
+                sparse_args + ["--RngSeed=2026"],
                 extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
             )
             if int(row["NumberOfVertices"]) < max(1 << 22, 8 * len(keys_70k_z)):
@@ -603,6 +602,56 @@ def main() -> int:
             verify_fastrange_pht1(
                 table, keys_70k_z, row, assigned16=False
             )
+
+        # Without the debug CPU graph, the cooperative path can skip the
+        # bulk vertex clear. Philox subsequence 1 leaves two parallel edges
+        # (key indices 25231 and 31851). Subsequence 3 must solve on that
+        # same graph and stay the winner while the spare solves twice more.
+        expected_sparse = {
+            "NumberOfTableResizeEvents": 16,
+            "Attempts": 4,
+            "GpuAndCpuAddKeysSuccess": 0,
+            "CyclicGraphFailures": 1,
+            "HighestDeletedEdgesCount": len(keys_70k_z) - 2,
+            "FailedAttempts": 1,
+            "SuccessfulAttempts": 3,
+            "NumberOfSolutionsFound": 3,
+            "FirstAttemptSolved": 2,
+            "AttemptThatFoundBestGraph": 2,
+            "RngWinningSubsequence": 3,
+            "Seed1": 1908011297,
+            "Seed2": 3881241967,
+            "Seed3": 50530304,
+            "Seed4": 282133785,
+            "Seed5": 3212395879,
+        }
+        for fallback in ("0", "1"):
+            out_dir = root / f"out-sparse-reuse-{fallback}"
+            row, _ = run_chm02(
+                exe,
+                path_70k_z,
+                out_dir,
+                "Mulshrolate4RX",
+                sparse_args + ["--RngSeed=3059", "--FixedAttempts=4"],
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
+                require_debug_tokens=False,
+            )
+            vertices = int(row["NumberOfVertices"])
+            if (
+                row["UsedAssigned16"] != "N"
+                or vertices <= (1 << 22)
+                or vertices < 8 * len(keys_70k_z)
+            ):
+                raise AssertionError("Expected sparse GRAPH32 outside the batch path")
+            for field, expected in expected_sparse.items():
+                if int(row[field], 0) != expected:
+                    raise AssertionError(
+                        f"Sparse reuse (fallback={fallback}) expected "
+                        f"{field}={expected}, got {row[field]}"
+                    )
+            (table,) = out_dir.rglob("*.pht1")
+            verify_fastrange_pht1(table, keys_70k_z, row, assigned16=False)
+            verify_loaded_pht1_via_table_index(exe, table, keys_70k_z)
 
         # 4. Device-resident non-cooperative single-block peeling (V <= 262,144)
         hologram_copy = root / "HologramWorld-31016.keys"

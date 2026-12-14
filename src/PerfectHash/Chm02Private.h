@@ -31,6 +31,33 @@ PERFECT_HASH_MAIN_WORK_CALLBACK ProcessGraphCallbackChm02;
 //
 
 //
+// The caller has made this device current and drained its stream. A
+// completed wave lives entirely on the host. Reclaim its optional scratch
+// before growing key storage or loading a spare or resized graph.
+//
+
+FORCEINLINE
+CU_RESULT
+ReleaseChm02BatchScratch(
+    _Inout_ PPH_CU_DEVICE_CONTEXT Device
+    )
+{
+    CU_RESULT Result;
+
+    if (!Device->BatchScratch) {
+        return CUDA_SUCCESS;
+    }
+
+    Result = Device->Cu->MemFree(Device->BatchScratch);
+    if (!CU_FAILED(Result)) {
+        Device->BatchScratch = 0;
+        Device->BatchBytes = 0;
+    }
+
+    return Result;
+}
+
+//
 // File writers, diagnostic comparisons and subset preparation require a
 // host graph buffer.  RegisterSolved may emit per-page ETW events even if
 // tracing was disabled at graph creation.  A first-winner solve bypasses

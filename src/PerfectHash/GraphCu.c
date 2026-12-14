@@ -740,6 +740,9 @@ Return Value:
         CU_CHECK(CuResult, StreamSynchronize);
     }
 
+    CuResult = ReleaseChm02BatchScratch(DeviceContext);
+    CU_CHECK(CuResult, MemFree);
+
 #define FREE_EXISTING_CUDA_ARRAY(Field)                                     \
     if (Graph->Field != NULL) {                                             \
         CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Field);            \
@@ -1161,12 +1164,8 @@ SubmitChm02Candidates(
     }
 
     if (Device->BatchBytes < PerRow * Rows + sizeof(Device->BatchResults)) {
-        if (Device->BatchScratch) {
-            CuResult = Cu->MemFree(Device->BatchScratch);
-            CU_CHECK(CuResult, MemFree);
-            Device->BatchScratch = 0;
-            Device->BatchBytes = 0;
-        }
+        CuResult = ReleaseChm02BatchScratch(Device);
+        CU_CHECK(CuResult, MemFree);
 
         CuResult = Runtime->MemoryInfo(&FreeBytes, &TotalBytes);
         CU_CHECK(CuResult, MemGetInfo);
@@ -2269,27 +2268,28 @@ GraphCuIsAcyclic(
                                                           &Reason);
         }
 
-        if (SUCCEEDED(GpuOrderValidationResult)) {
-            fprintf(stderr,
-                    "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x\n",
-                    (unsigned)GpuOrderValidationResult);
-            fprintf(stderr, "PH_CHM02_CUDA_ORDER_OK\n");
-        } else {
-            fprintf(stderr,
-                    "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x "
-                    "reason=%s index=%u edge=%ld degree1=%u degree2=%u\n",
-                    (unsigned)GpuOrderValidationResult,
-                    Reason,
-                    (unsigned)MismatchIndex,
-                    (long)InvalidEdge,
-                    (unsigned)Degree1,
-                    (unsigned)Degree2);
-        }
-
         CpuAcyclicResult = Graph->CpuGraph->Vtbl->IsAcyclic(Graph->CpuGraph);
-        fprintf(stderr,
-                "[GraphCuIsAcyclic] CpuAcyclicOracleResult=0x%08x\n",
-                (unsigned)CpuAcyclicResult);
+        if (IsCudaDebugGraph(Graph)) {
+            if (SUCCEEDED(GpuOrderValidationResult)) {
+                fprintf(stderr,
+                        "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x\n",
+                        (unsigned)GpuOrderValidationResult);
+                fprintf(stderr, "PH_CHM02_CUDA_ORDER_OK\n");
+            } else {
+                fprintf(stderr,
+                        "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x "
+                        "reason=%s index=%u edge=%ld degree1=%u degree2=%u\n",
+                        (unsigned)GpuOrderValidationResult,
+                        Reason,
+                        (unsigned)MismatchIndex,
+                        (long)InvalidEdge,
+                        (unsigned)Degree1,
+                        (unsigned)Degree2);
+            }
+            fprintf(stderr,
+                    "[GraphCuIsAcyclic] CpuAcyclicOracleResult=0x%08x\n",
+                    (unsigned)CpuAcyclicResult);
+        }
 
         if (CpuAcyclicResult == PH_E_GRAPH_CYCLIC_FAILURE) {
             InterlockedIncrement64(

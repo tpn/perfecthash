@@ -552,8 +552,12 @@ GetCachedCuDeviceAttrs(
 {
     int Device = 0;
     CUDA_CALL(cudaGetDevice(&Device));
-    if (Device < 0 || Device >= 32) {
-        Device = 0;
+    if ((ULONG)Device >= ARRAYSIZE(CuCachedDeviceAttrs)) {
+        CUDA_CALL(cudaDeviceGetAttribute(
+            &MultiProcessorCount, cudaDevAttrMultiProcessorCount, Device));
+        CUDA_CALL(cudaDeviceGetAttribute(
+            &SupportsCooperativeLaunch, cudaDevAttrCooperativeLaunch, Device));
+        return S_OK;
     }
 
     if (CuCachedDeviceAttrs[Device].Initialized.load(std::memory_order_acquire)) {
@@ -730,6 +734,12 @@ GraphCuLaunchAddKeys(
                                   Stream));
     }
 
+    //
+    // cudaPeekAtLastError() also sees failures from the calling thread.
+    // Start each sequence of checked launches with a clean error slot.
+    //
+
+    (void)cudaGetLastError();
     GraphCuHashKeysKernel<GraphType, Fuse, Sparse>
         <<<Blocks, Threads, Shared, Stream>>>(DeviceGraph, Graph->GraphSeeds);
     CUDA_CALL(cudaPeekAtLastError());
@@ -2289,6 +2299,8 @@ GraphCuRunIsAcyclicMultiLaunch(
     uint32_t Deleted;
     GRAPH_CU_STACK_COPIES Copies = {};
 
+    (void)cudaGetLastError();
+
     if constexpr (std::is_same_v<GraphType, GRAPH32>) {
         if (GraphCuUseBitmaps(HostGraph)) {
             //
@@ -2490,6 +2502,8 @@ GraphCuRunAssignMultiLaunch(
     uint32_t RoundCount = 0u;
     int32_t Round;
 
+    (void)cudaGetLastError();
+
     if (!ForceHostWaveLoop &&
         !ForceTailLaunch &&
         NumberOfVertices <= PH_CU_SINGLE_BLOCK_MAX_VERTICES) {
@@ -2600,6 +2614,27 @@ GraphCuVerifyKernel(
     }
 }
 
+//
+// Only these synchronous rejections allow a retry on the fallback path.
+// Clear the rejected launch before the caller submits more work.
+//
+
+HOST
+static
+HRESULT
+GraphCuCheckCooperativeLaunch(
+    _In_ cudaError_t LaunchErr
+    )
+{
+    if (LaunchErr == cudaErrorCooperativeLaunchTooLarge ||
+        LaunchErr == cudaErrorNotSupported) {
+        (void)cudaGetLastError();
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    CUDA_CALL(LaunchErr);
+    return S_OK;
+}
+
 template<typename GraphType>
 static
 HRESULT
@@ -2630,12 +2665,10 @@ GraphCuTryLaunchCoopGraphKernel(
                                             CoopArgs,
                                             0,
                                             Stream);
-    if (LaunchErr == cudaErrorCooperativeLaunchTooLarge ||
-        LaunchErr == cudaErrorNotSupported) {
-        (void)cudaGetLastError();
-        return PH_E_NOT_IMPLEMENTED;
+    CoopResult = GraphCuCheckCooperativeLaunch(LaunchErr);
+    if (FAILED(CoopResult)) {
+        return CoopResult;
     }
-    CUDA_CALL(LaunchErr);
     if (SyncStream) {
         CUDA_CALL(cudaStreamSynchronize(Stream));
     }
@@ -2868,6 +2901,7 @@ GraphCuVerifyV2(
         goto End;
     }
 
+    (void)cudaGetLastError();
     if (IsUsingAssigned16(Graph)) {
         GraphCuVerifyKernel<GRAPH16><<<BlocksPerGrid,
                                        ThreadsPerBlock,
@@ -3184,8 +3218,8 @@ GraphCuBatchKernel(
 
 //
 // Optional private entry point. Decline unsupported configurations only
-// before submission. Once submitted, the caller must collect this stream
-// and treat any launch failure as fatal.
+// before submission, including synchronous rejections. Once submitted,
+// the caller must collect this stream and treat any failure as fatal.
 //
 
 EXTERN_C
@@ -3207,6 +3241,7 @@ GraphCuBatchV1(
     ULONG Columns;
     ULONG Modulus;
     ULONG NumberOfSeeds;
+    cudaError_t LaunchErr;
     HRESULT Result;
 
     if (!Batch || Batch->SizeOfStruct != sizeof(*Batch) || Batch->Reserved ||
@@ -3263,13 +3298,13 @@ GraphCuBatchV1(
 
     Rows = min(Blocks, Batch->Rows);
     Columns = min(Blocks / Rows, 1u + (Batch->NumberOfVertices - 1u) / Threads);
-    CUDA_CALL(cudaLaunchCooperativeKernel(Kernel,
-                                          dim3(Columns, Rows),
-                                          dim3(Threads),
-                                          Args,
-                                          0,
-                                          Stream));
-    return S_OK;
+    LaunchErr = cudaLaunchCooperativeKernel(Kernel,
+                                            dim3(Columns, Rows),
+                                            dim3(Threads),
+                                            Args,
+                                            0,
+                                            Stream);
+    return GraphCuCheckCooperativeLaunch(LaunchErr);
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab filetype=cuda formatoptions=croql   :

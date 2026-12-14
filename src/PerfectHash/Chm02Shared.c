@@ -1508,6 +1508,9 @@ Return Value:
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
+        CuResult = ReleaseChm02BatchScratch(DeviceContext);
+        CU_CHECK(CuResult, MemFree);
+
         if (DeviceContext->KeysBaseAddress == 0) {
 
             //
@@ -1750,6 +1753,7 @@ ResetChm02Batch(
         !Context->RngFlags.UseRandomStartSeed && !Context->UserSeeds &&
         (!Table->TableCreateParameters ||
          !Table->TableCreateParameters->Flags.HasSeedMaskCounts) &&
+        !IsModulusMasking(Table->MaskFunctionId) &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
         !Runtime->LaunchOverrides &&
         !Runtime->CuPtxPath && !Runtime->CuCudaDevRuntimeLibPath &&

@@ -262,7 +262,7 @@ typedef struct _PH_CU_BATCH {
 } PH_CU_BATCH, *PPH_CU_BATCH;
 
 C_ASSERT(sizeof(PH_CU_CANDIDATE) == 32);
-C_ASSERT(sizeof(PH_CU_BATCH) == 136);
+C_ASSERT(sizeof(PVOID) != 8 || sizeof(PH_CU_BATCH) == 136);
 
 typedef
 HRESULT
