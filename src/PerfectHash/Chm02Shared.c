@@ -22,16 +22,16 @@ Abstract:
 #endif
 
 //
-// The ordered worker collected every submitted stream, including on a
-// scalar fallback. Release scratch before reporting completion so an idle
-// pool retains no batch allocations. On failure, pool rundown drains and
-// frees any remaining buffers.
+// The ordered worker has drained every submitted stream. Release scratch
+// before switching to scalar attempts or reporting completion so neither
+// the scalar solver nor an idle pool retains batch allocations. On failure,
+// pool rundown drains and frees any remaining buffers.
 //
 
-static
+_Use_decl_annotations_
 HRESULT
 ReleaseChm02Batch(
-    _Inout_ PPH_CU_RUNTIME_CONTEXT Runtime
+    PPH_CU_RUNTIME_CONTEXT Runtime
     )
 {
     ULONG Index;
@@ -1487,15 +1487,6 @@ Return Value:
         RTL_ELEMENT_SIZE(GRAPH, VertexPairs) *
         (ULONGLONG)NumberOfKeys
     );
-
-    if (Info->Vertices3SizeInBytes == 0) {
-        Info->Vertices3SizeInBytes = ALIGN_UP_YMMWORD(
-            (UseAssigned16
-                ? RTL_ELEMENT_SIZE(GRAPH, Vertices163)
-                : RTL_ELEMENT_SIZE(GRAPH, Vertices3)) *
-            (ULONGLONG)NumberOfVertices
-        );
-    }
 
     if (Info->PeeledVerticesSizeInBytes == 0) {
         Info->PeeledVerticesSizeInBytes = ALIGN_UP_YMMWORD(

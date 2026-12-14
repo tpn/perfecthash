@@ -109,6 +109,11 @@ InitializeCudaAndGraphsChm02(
     _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters
     );
 
+HRESULT
+ReleaseChm02Batch(
+    _Inout_ PPH_CU_RUNTIME_CONTEXT Runtime
+    );
+
 VOID
 SolveChm02Graph(
     _Inout_ PGRAPH Graph

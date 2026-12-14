@@ -597,6 +597,26 @@ RecreateGraphCuOracle(
     return Graph->CpuGraph->Vtbl->SetInfo(Graph->CpuGraph, Graph->Info);
 }
 
+//
+// The device always uses implementation 3. Keep the shared size zero
+// for implementation 1 and 2 CPU workers, which allocate adjacency lists
+// instead of a Vertices3 array and use the sizes in GRAPH_INFO to reset.
+//
+
+static
+SIZE_T
+GraphCuVertexBytes(
+    _In_ PGRAPH_INFO Info
+    )
+{
+    if (Info->Vertices3SizeInBytes) {
+        return (SIZE_T)Info->Vertices3SizeInBytes;
+    }
+    return ALIGN_UP_YMMWORD(
+        sizeof(VERTEX3) * (SIZE_T)Info->Dimensions.NumberOfVertices
+    );
+}
+
 GRAPH_LOAD_INFO GraphCuLoadInfo;
 
 _Use_decl_annotations_
@@ -885,7 +905,7 @@ Return Value:
 
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceOrder, Order);
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceAssigned, Assigned);
-    ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertices3, Vertices3);
+    ALLOC_DEVICE_BYTES(CuDeviceVertices3, GraphCuVertexBytes(Info));
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertexPairs, VertexPairs);
     ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
     ALLOC_DEVICE_BYTES(CuVertexLocks, CU_COVERAGE_SCRATCH_BYTES(Info));
@@ -1281,11 +1301,20 @@ SubmitChm02Candidates(
         CuResult = Runtime->MemoryInfo(&FreeBytes, &TotalBytes);
         CU_CHECK(CuResult, MemGetInfo);
 
+        //
+        // Reserve the result records first, then fit whole rows.
+        // Halve the request only if the allocation itself fails.
+        //
+
+        Size = FreeBytes / 4;
+        if (Size <= sizeof(Device->BatchResults)) {
+            return S_FALSE;
+        }
+        Size -= sizeof(Device->BatchResults);
+        Rows = (ULONG)min(Rows, Size / PerRow);
+
         for (; Rows; Rows >>= 1) {
             Size = PerRow * Rows + sizeof(Device->BatchResults);
-            if (Size > FreeBytes / 4) {
-                continue;
-            }
             CuResult = Cu->MemAlloc(&Scratch, Size);
             if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {
                 continue;
@@ -1617,7 +1646,10 @@ Return Value:
             }
             if (Result == S_FALSE) {
                 Runtime->UseBatch = FALSE;
-                Result = S_OK;
+                Result = ReleaseChm02Batch(Runtime);
+                if (FAILED(Result)) {
+                    return Result;
+                }
             }
         }
         if (Runtime->UseBatch) {
@@ -1636,21 +1668,17 @@ Return Value:
     if (Graph->Flags.Vertices3Dirty &&
         (!Runtime->Current || Runtime->ValidateBatch ||
          Runtime->Current->Deleted == Graph->NumberOfKeys)) {
-        if (Info->Vertices3SizeInBytes > 0) {
-            ASSERT(0 == Info->Vertices3SizeInBytes -
-                   ((Info->Vertices3SizeInBytes >> 3) << 3));
-            CuResult = Cu->MemsetD8Async(
-                Graph->CuDeviceVertices3,
-                0,
-                Info->Vertices3SizeInBytes,
-                SolveContext->Stream
-            );
-            if (CU_FAILED(CuResult)) {
-                CU_ERROR(GraphCuReset_MemsetD8Async_Vertices3_ZeroArray,
-                         CuResult);
-                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-                goto Error;
-            }
+        CuResult = Cu->MemsetD8Async(
+            Graph->CuDeviceVertices3,
+            0,
+            GraphCuVertexBytes(Info),
+            SolveContext->Stream
+        );
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(GraphCuReset_MemsetD8Async_Vertices3_ZeroArray,
+                     CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            goto Error;
         }
         Graph->Flags.Vertices3Dirty = FALSE;
     }
@@ -1940,6 +1968,12 @@ CaptureCuElapsedMicroseconds(
     );
 }
 
+//
+// For graph implementations 1 and 2, GraphAddEdge stores endpoints
+// in separate halves of Edges. Reconstruct the degrees in the existing
+// validation buffer, as the vertex pair array is optional.
+//
+
 #define DEFINE_VALIDATE_GPU_ORDER(Name,                               \
                                   OrderType,                          \
                                   EdgeType,                           \
@@ -2010,7 +2044,22 @@ Name(                                                            \
         goto End;                                                \
     }                                                            \
                                                                  \
-    if (CpuGraph->Flags.UsingPackedVertices3 != FALSE &&         \
+    if (CpuGraph->Impl != 3) {                                   \
+        for (Index = 0; Index < NumberOfKeys; Index++) {         \
+            ULONG First = CpuGraph->Edges[Index];                \
+            ULONG Second = CpuGraph->Edges[                      \
+                Index + CpuGraph->NumberOfEdges                  \
+            ];                                                   \
+                                                                 \
+            if (First >= NumberOfVertices ||                     \
+                Second >= NumberOfVertices) {                    \
+                Result = PH_E_INVARIANT_CHECK_FAILED;            \
+                goto End;                                        \
+            }                                                    \
+            ScratchVertices[First].Degree++;                     \
+            ScratchVertices[Second].Degree++;                    \
+        }                                                        \
+    } else if (CpuGraph->Flags.UsingPackedVertices3 &&            \
         CpuGraph->Flags.AttemptPromotedVertices3 == FALSE &&     \
         sizeof(*ScratchVertices) == sizeof(VERTEX3)) {           \
         for (Index = 0; Index < NumberOfVertices; Index++) {     \
@@ -2055,10 +2104,16 @@ Name(                                                            \
         }                                                        \
                                                                  \
         Seen[Edge] = TRUE;                                       \
-        Edge3 = &Edges[Edge];                                    \
-        Vertex1 = &ScratchVertices[Edge3->Vertex1];              \
-        Vertex2 = &ScratchVertices[Edge3->Vertex2];              \
+        if (CpuGraph->Impl != 3) {                               \
+            ULONG Other = Edge + CpuGraph->NumberOfEdges;        \
                                                                  \
+            Vertex1 = &ScratchVertices[CpuGraph->Edges[Other]];  \
+            Vertex2 = &ScratchVertices[CpuGraph->Edges[Edge]];   \
+        } else {                                                 \
+            Edge3 = &Edges[Edge];                                \
+            Vertex1 = &ScratchVertices[Edge3->Vertex1];          \
+            Vertex2 = &ScratchVertices[Edge3->Vertex2];          \
+        }                                                        \
         if (Vertex1->Degree == 0 || Vertex2->Degree == 0) {      \
             Result = PH_E_INVARIANT_CHECK_FAILED;                \
             if (ReasonPointer) {                                 \

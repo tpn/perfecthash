@@ -486,7 +486,8 @@ typedef enum _BATCH_FAULT {
     ExpireDuringGraphLoad,
     ExpireDuringLastLoad,
     FailBothGraphLoads,
-    LimitBatchRows,
+    LimitToOneRow,
+    LimitToThreeRows,
     RetryWithoutFault,
     SecondDeviceWinner,
     ObserveHash
@@ -504,7 +505,8 @@ typedef struct _BATCH_PROBE {
     ULONG ExpectedMask;
     ULONG LaunchMask;
     ULONG MemoryQueries;
-    ULONG SingleRowLaunches;
+    ULONG RowLimit;
+    ULONG Launches;
     ULONG CopyMask;
     ULONG DrainMask;
     BOOLEAN Injected;
@@ -546,21 +548,23 @@ ExpireBeforeSubmission(
 }
 
 //
-// Limit the quarter-memory budget to the result records and one row.
+// Budget for the result records and exactly one or three whole rows.
 // The same allocation should serve every wave up to the first winner.
 //
 
 static
 CU_RESULT
 STDAPICALLTYPE
-OneRowMemoryInfo(
+LimitedMemoryInfo(
     _Out_ PSIZE_T FreeBytes,
     _Out_ PSIZE_T TotalBytes
     )
 {
+    SIZE_T PerRow = Probe.Target->NumberOfVertices * sizeof(ULONGLONG);
+
     Probe.MemoryQueries++;
     *FreeBytes = 4 * (sizeof(Probe.Devices->BatchResults) +
-                      Probe.Target->NumberOfVertices * sizeof(ULONGLONG));
+                      Probe.RowLimit * PerRow);
     *TotalBytes = *FreeBytes;
     return CUDA_SUCCESS;
 }
@@ -629,8 +633,21 @@ LaunchBatchWithFault(
     }
     if (Result == S_OK) {
         Probe.LaunchMask |= Mask;
-        if (Batch->Rows == 1) {
-            Probe.SingleRowLaunches++;
+        if (Probe.RowLimit) {
+            ULONG Width = 8;
+
+            //
+            // One row runs eight candidates per grid. Three rows
+            // follow the first-winner ramp up to 24 candidates.
+            //
+
+            if (Probe.RowLimit == 3 && Probe.Launches) {
+                Width = (Probe.Launches == 1 ? 16 : 24);
+            }
+            if (Batch->Rows != Probe.RowLimit || Batch->Width != Width) {
+                return E_UNEXPECTED;
+            }
+            Probe.Launches++;
         }
 
         //
@@ -951,9 +968,9 @@ ResetWithBatchFault(
         return OriginalReset(Graph);
     }
     MemoryInfo = Runtime->MemoryInfo;
-    if (Probe.Fault == LimitBatchRows) {
+    if (Probe.RowLimit) {
         Probe.Target = Graph;
-        Runtime->MemoryInfo = OneRowMemoryInfo;
+        Runtime->MemoryInfo = LimitedMemoryInfo;
     }
     Probe.Devices = Runtime->CuDeviceContexts->DeviceContexts;
     Probe.Launch = Runtime->LaunchBatch;
@@ -982,6 +999,15 @@ ResetWithBatchFault(
     }
     if (Probe.Injected && Runtime->Ordered && !Runtime->UseBatch &&
         !Runtime->Current) {
+        ULONG Index;
+        PPH_CU_DEVICE_CONTEXT Device;
+
+        for (Index = 0; Index < Runtime->DeviceCount; Index++) {
+            Device = Runtime->BatchDevices[Index];
+            if (Device->BatchScratch || Device->BatchBytes) {
+                return E_UNEXPECTED;
+            }
+        }
         Probe.Fallback = TRUE;
     }
     if (FAILED(Result) && (Runtime->Available || Runtime->Current)) {
@@ -1111,7 +1137,8 @@ CheckBatchFaults(
         BOOLEAN Pair;
         HRESULT Result;
     } Cases[] = {
-        { LimitBatchRows, FALSE, S_OK },
+        { LimitToOneRow, FALSE, S_OK },
+        { LimitToThreeRows, FALSE, S_OK },
         { CorruptRejectedSeed, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { PromoteCyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { FailFirstDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
@@ -1198,6 +1225,11 @@ CheckBatchFaults(
         Ordinals[1] = (Cases[Index].Pair ? (ULONG)Other : Ordinals[0]);
         memset(&Probe, 0, sizeof(Probe));
         Probe.Fault = Cases[Index].Fault;
+        if (Probe.Fault == LimitToOneRow) {
+            Probe.RowLimit = 1;
+        } else if (Probe.Fault == LimitToThreeRows) {
+            Probe.RowLimit = 3;
+        }
         Flags.FindBestGraph = (Probe.Fault == FailEagerSpareLoad);
         Flags.SkipMemoryCoverageInFirstGraphWinsMode = !Flags.FindBestGraph;
         Create.NumberOfElements = (Flags.FindBestGraph ? 7 : 5);
@@ -1255,11 +1287,12 @@ CheckBatchFaults(
         GraphCuInterface.Reset = OriginalReset;
         GraphCuInterface.LoadInfo = OriginalLoadInfo;
         GraphCuInterface.SetInfo = OriginalSetInfo;
-        if (Probe.Fault == LimitBatchRows &&
-            (Probe.MemoryQueries != 1 || Probe.SingleRowLaunches < 2)) {
-            fprintf(stderr, "Memory queries=%u single-row launches=%u\n",
+        if (Probe.RowLimit && (Probe.MemoryQueries != 1 ||
+            Probe.Launches != (Probe.RowLimit == 1 ? 5 : 3))) {
+            fprintf(stderr, "Row limit=%u memory queries=%u launches=%u\n",
+                    (unsigned)Probe.RowLimit,
                     (unsigned)Probe.MemoryQueries,
-                    (unsigned)Probe.SingleRowLaunches);
+                    (unsigned)Probe.Launches);
             goto Error;
         }
         if (Result != Cases[Index].Result || Probe.Published ||
@@ -1268,7 +1301,7 @@ CheckBatchFaults(
               Probe.Fault == FailLoadAndPop ||
               Probe.Fault == ExpireDuringGraphLoad ? 1 : 2)) ||
             Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
-            Probe.Injected != (Probe.Fault != LimitBatchRows &&
+            Probe.Injected != (!Probe.RowLimit &&
                                Probe.Fault != RetryWithoutFault &&
                                !SecondWinner) ||
             Probe.LaunchMask != (Probe.Fault == FailSecondLaunch ?
@@ -2393,6 +2426,8 @@ typedef enum _SOLVER_REUSE_ACTION {
     InvalidDevice,
     InvalidLaunch,
     OtherDevice,
+    ParanoidImpl1,
+    CompareImpl2,
     ParanoidCheck,
     CompareGraphs,
     RejectWinner,
@@ -2541,6 +2576,8 @@ CheckSolverReuse(
         { 1, 0, SolveNormally },
         { 1, 0, OtherDevice },
         { 1, 0, SolveNormally },
+        { 0, 0, ParanoidImpl1 },
+        { 0, 0, CompareImpl2 },
         { 1, 0, ParanoidCheck },
         { 1, 0, ParanoidRejectWinner },
         { 1, 0, SolveNormally },
@@ -2581,6 +2618,7 @@ CheckSolverReuse(
     PCU Cu = NULL;
     PULONG Input;
     BOOLEAN InjectPeel;
+    BOOLEAN LegacyImpl;
     ULONG CollidingSeeds[] = { 1, 1, 0 };
     ULONG Ordinal = Online->CuDeviceOrdinal;
     ULONG GraphIndex;
@@ -2671,15 +2709,18 @@ CheckSolverReuse(
                 PerfectHashHashMultiplyShiftRXFunctionId);
         Flags.Quiet = (Action != ToggleQuiet);
         Flags.SkipGraphVerification = (Action == SkipCheck);
+        LegacyImpl = (Action == ParanoidImpl1 || Action == CompareImpl2);
+        Flags.SkipMemoryCoverageInFirstGraphWinsMode = LegacyImpl;
         Flags.Paranoid = (Action == ParanoidCheck || Action == ParanoidCycle ||
-                          Action == ParanoidRejectWinner);
+                          Action == ParanoidRejectWinner ||
+                          Action == ParanoidImpl1);
         InjectPeel = (Action == RejectWinner || Action == ShortPeel ||
                       Action == ParanoidRejectWinner);
         InjectCycle = (Action == CpuCycle || Action == ParanoidCycle);
         InjectComparison = (Action == CpuCollision || InjectCycle ||
                             Action == InvalidGpuOrder);
         Flags.CompareGpuAndCpuGraphs = (
-            Action == CompareGraphs ||
+            Action == CompareGraphs || Action == CompareImpl2 ||
             ((InjectComparison || InjectPeel) && !Flags.Paranoid)
         );
         if (Action == InvalidGpuOrder) {
@@ -2695,16 +2736,17 @@ CheckSolverReuse(
                                       ARRAYSIZE(Values));
         InjectHash = (Action == RejectVertex || Action == RejectWarp ||
                       Action == WrongHashStatus || Action == AcceptWarp);
-        Flags.UseFastRange = (Action != CompareSelfLoop);
+        Flags.UseFastRange = (!LegacyImpl && Action != CompareSelfLoop);
         Flags.UseBipartiteGraph = Flags.UseFastRange;
         if (InjectHash || Action == CompareWarp || Action == CompareSelfLoop) {
             Flags.CompareGpuAndCpuGraphs = TRUE;
         }
         Input = Values;
-        if (Action == CompareSelfLoop) {
+        if (LegacyImpl || Action == CompareSelfLoop) {
+            static ULONG ClassicSeeds[] = { 0x80000001u, 0xc0000001u, 0 };
             static ULONG Loops[] = { 0x80000001u, 0x80000001u, 0 };
 
-            Params[2].AsValueArray.Values = Loops;
+            Params[2].AsValueArray.Values = (LegacyImpl ? ClassicSeeds : Loops);
             Input = &Values[1];
             Count = 2;
         } else if (Action == ShortPeel) {
@@ -2727,7 +2769,11 @@ CheckSolverReuse(
                    Online->CuDeviceOrdinal);
         Create.NumberOfElements = (Flags.FindBestGraph ? 7 :
                                    Cases[Index].Budget ? 5 : 4);
-        if (Action == InvalidLaunch) {
+        if (LegacyImpl) {
+            Create.NumberOfElements = 5;
+            Params[4].Id = TableCreateParameterGraphImplId;
+            Params[4].AsULong = (Action == ParanoidImpl1 ? 1 : 2);
+        } else if (Action == InvalidLaunch) {
             Create.NumberOfElements = 5;
             Params[4].Id = TableCreateParameterCuDevicesThreadsPerBlockId;
             Params[4].AsValueArray.Values = Threads;
@@ -2966,7 +3012,16 @@ CheckSolverReuse(
         if (Result != S_OK) {
             goto End;
         }
-        Oracle = (Debug || Action == ParanoidCheck || Action == CompareGraphs);
+        //
+        // Skipping coverage must still reset and run the Classic CPU graph.
+        //
+        if (LegacyImpl && (Context->GpuAndCpuAddKeysSuccess != 1 ||
+                           Context->GpuAndCpuIsAcyclicSuccess != 1)) {
+            Result = E_UNEXPECTED;
+            goto End;
+        }
+        Oracle = (Debug || LegacyImpl || Action == ParanoidCheck ||
+                  Action == CompareGraphs);
         for (GraphIndex = 0; GraphIndex < Context->NumberOfGpuGraphs;
              GraphIndex++) {
             Graph = Context->GpuGraphs[GraphIndex];
