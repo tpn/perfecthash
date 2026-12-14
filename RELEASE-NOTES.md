@@ -71,8 +71,8 @@
   import package and CLI entry point remain `perfecthash` and `ph`.
 
 ### Fixed
-- If CUDA discovery fails after `PERFECTHASH_USE_CUDA=ON`, the library
-  builds without GPU support and no longer references missing solver symbols.
+- When CMake warns that it disabled CUDA because it could not find a
+  compiler or toolkit, the CPU build no longer references GPU symbols.
 - Chm02 reports worker failures to the caller and discards failed GPU
   contexts. A failed key upload no longer hangs the Windows solver when
   standard input is redirected.

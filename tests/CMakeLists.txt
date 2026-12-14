@@ -263,11 +263,19 @@ if(PERFECTHASH_HAS_CUDA)
     # Apply properties after GoogleTest discovery, including on CMake 3.20
     # where gtest_discover_tests does not yet support TEST_FILTER.
     set(ph_cuda_solve_properties "${CMAKE_CURRENT_BINARY_DIR}/cuda_solve_properties.cmake")
-    file(WRITE "${ph_cuda_solve_properties}"
-        "list(FIND perfecthash_unit_tests_TESTS perfecthash_unit_tests.${ph_cuda_solve_test} index)\n"
-        "if(NOT index EQUAL -1)\n"
-        "    set_tests_properties(perfecthash_unit_tests.${ph_cuda_solve_test} PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)\n"
-        "endif()\n")
+    file(WRITE "${ph_cuda_solve_properties}" "")
+    foreach(name IN ITEMS
+        ${ph_cuda_solve_test}
+        PerfectHashArgvTests.RejectedCudaOrdinalsCanBeCorrectedOnSameContext
+        PerfectHashOnlineTests.CudaChm02ParallelPeelingAndAssignBijection
+        PerfectHashOnlineTests.Chm02FileSaveLoadAndIndexAssigned16And32)
+        set(test_name "perfecthash_unit_tests.${name}")
+        file(APPEND "${ph_cuda_solve_properties}"
+            "list(FIND perfecthash_unit_tests_TESTS ${test_name} index)\n"
+            "if(NOT index EQUAL -1)\n"
+            "    set_tests_properties(${test_name} PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)\n"
+            "endif()\n")
+    endforeach()
     set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${ph_cuda_solve_properties}")
 endif()
 
@@ -301,6 +309,11 @@ add_test(
         "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn:PosixMappingTests.ReleaseRoundsUpToHugePage:${ph_cuda_solve_test}"
 )
 set_tests_properties(perfecthash.fast.unit PROPERTIES LABELS fast)
+if(PERFECTHASH_HAS_CUDA)
+    # The aggregate still runs the raw Chm02 tests. Keep the GPU free
+    # between image detection and private context creation in other tests.
+    set_tests_properties(perfecthash.fast.unit PROPERTIES RESOURCE_LOCK cuda_gpu)
+endif()
 
 add_executable(perfecthash_subset_hits_test GraphKeysSubsetTest.c)
 target_link_libraries(perfecthash_subset_hits_test PRIVATE PerfectHashOnlineCoreStatic)
