@@ -288,7 +288,17 @@ endif()
 
 # The fetched solver may use CUDA even when AOT lookup is disabled.
 if(_ph_build_solver AND NOT CMAKE_CUDA_COMPILER_LOADED)
-    ph_check_cuda_language()
+    # CheckLanguage's subproject does not inherit CUDAToolkit_ROOT.
+    # With no AOT probe, pass it the selected toolkit's compiler.
+    if(NOT _ph_descriptor AND NOT DEFINED CMAKE_CUDA_COMPILER
+       AND NOT CMAKE_GENERATOR MATCHES "^Visual Studio"
+       AND "$ENV{CUDACXX}" STREQUAL "" AND CUDAToolkit_NVCC_EXECUTABLE)
+        set(ENV{CUDACXX} "${CUDAToolkit_NVCC_EXECUTABLE}")
+        ph_check_cuda_language()
+        unset(ENV{CUDACXX})
+    else()
+        ph_check_cuda_language()
+    endif()
     if(CMAKE_CUDA_COMPILER)
         enable_language(CUDA)
     endif()

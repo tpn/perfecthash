@@ -118,3 +118,4 @@
 - [x] Defer the lookup context until Chm02 releases the solver GPU and avoid retaining one for analysis only.
 - [x] Clarify how counting one attempt per GPU graph affects seed normalization for raw Chm02 callers.
 - [x] Confirm the optional CUDA pilot builder works with detached lookup and document the CPU benchmark setting.
+- [x] Use the selected CUDA toolkit for a fetched Chm02 build when AOT is off and nvcc is outside PATH.

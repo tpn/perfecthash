@@ -196,3 +196,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - With `CMAKE_CUDA_ARCHITECTURES=OFF` a parent can supply its own `-arch` or `-gencode` flags. Keep that path available to solver builds targeting SM 7.0 and newer.
 - Chm02 creates a private context. Defer the lookup primary context until the solve has finished so that a single solver worker can run on an exclusive-process device.
 - Set `PERFECT_HASH_PILOT_CUDA=0` to reproduce CPU CompactPilot measurements. For the optional CUDA builder, expose a single GPU so that construction and lookup use the same device.
+- CMake checks CUDA in a separate project that does not inherit `CUDAToolkit_ROOT`. For solver-only builds, pass the toolkit compiler to this check when the caller and generator have left the compiler unspecified.

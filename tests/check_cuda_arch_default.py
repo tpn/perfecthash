@@ -314,9 +314,26 @@ endif()
             args[args.index("-S") + 1] = str(
                 source_dir / "examples" / "cpp-console-online-cuda-nvrtc"
             )
+            # CheckLanguage runs in a separate project. Make nvcc unavailable
+            # through PATH and let the selected toolkit supply it instead.
+            solver_env = clean_env.copy()
+            solver_args = args.copy()
+            if (
+                len(sys.argv) > 8 and sys.argv[8] and cuda_compiler
+                and (Path(sys.argv[8]) / "nvcc").resolve() == Path(cuda_compiler).resolve()
+            ):
+                solver_args.remove(f"-DCMAKE_CUDA_COMPILER={cuda_compiler}")
+                solver_env.pop("CUDACXX", None)
+                solver_env.pop("CUDA_PATH", None)
+                stub = root / "nvcc"
+                stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+                stub.chmod(0o700)
+                solver_env["PATH"] = os.pathsep.join(
+                    (str(root), solver_env.get("PATH", os.defpath))
+                )
             subprocess.run(
                 [
-                    *args,
+                    *solver_args,
                     "-B",
                     str(root / "build"),
                     f"-DCMAKE_MODULE_PATH={root}",
@@ -324,7 +341,7 @@ endif()
                     f"-DFETCHCONTENT_SOURCE_DIR_PERFECTHASH={source_dir}",
                     "-DPH_ONLINE_CUDA_ENABLE_AOT=OFF",
                 ],
-                env=clean_env,
+                env=solver_env,
                 timeout=180,
                 check=True,
             )
