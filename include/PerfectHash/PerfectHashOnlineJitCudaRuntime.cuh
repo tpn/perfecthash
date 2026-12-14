@@ -18,7 +18,7 @@ Abstract:
 
 #pragma once
 
-#include "PerfectHashOnlineJit.h"
+#include "PerfectHashCudaDeviceView.cuh"
 
 #if defined(__CUDACC__) || __has_include(<cuda_runtime_api.h>)
 #if defined(__CUDACC__)
@@ -174,53 +174,34 @@ Load(const T *Address)
     return __ldg(Address);
 }
 
-struct BUCKET {
-    uint64_t Hash;
-    size_t Offset;
-    uint32_t Part;
-};
-
-__device__ __forceinline__ BUCKET
-PilotBucket(const DESCRIPTOR &D, uint64_t Key)
+template<class Key>
+__device__ __forceinline__ Key
+LoadStreaming(const Key *Address)
 {
-    const auto &Info = D.Info;
-    const uint64_t Seed = (uint64_t(Info.Seed2) << 32) | Info.Seed1;
-    uint64_t X = Key ^ Seed;
-    X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    X = (X ^ (X >> 27)) * 0x94D049BB133111EBULL;
-    X ^= X >> 31;
-
-    const uint64_t Product = (X >> 32) * D.NumParts;
-    const uint32_t Part = uint32_t(Product >> 32);
-    const uint32_t Remainder = uint32_t(Product);
-    const uint32_t Square = __umulhi(Remainder, Remainder);
-    const uint32_t Skew = Square - (Square >> 2) + (Remainder >> 2);
-    const size_t Bucket = size_t(Part) * Info.HashMask +
-                          __umulhi(Skew, Info.HashMask);
-    return {X, size_t(D.RemapCount) * 4u + Bucket, Part};
+#if defined(__clang__) && defined(__CUDA__)
+    Key Value;
+    if constexpr (sizeof(Key) == 4) {
+        asm("ld.global.cs.u32 %0, [%1];"
+            : "=r"(Value) : "l"(Address) : "memory");
+    } else {
+        asm("ld.global.cs.u64 %0, [%1];"
+            : "=l"(Value) : "l"(Address) : "memory");
+    }
+    return Value;
+#else
+    return __ldcs(Address);
+#endif
 }
 
-template<bool Smem>
-__device__ __forceinline__ uint32_t
-PilotSlot(
-    const DESCRIPTOR &D,
-    BUCKET Bucket,
-    uint8_t Pilot,
-    const uint8_t *Data
-    )
+__device__ __forceinline__ void
+StoreStreaming(uint32_t *Address, uint32_t Value)
 {
-    uint64_t Coeff = (uint64_t(Pilot) + 1) * 0x9E3779B97F4A7C15ULL;
-    Coeff = ((Coeff ^ (Coeff >> 30)) * 0xBF58476D1CE4E5B9ULL) | 1ULL;
-    const uint64_t Value = Bucket.Hash ^ Coeff;
-    const uint64_t Fold = (Value * Coeff) ^ __umul64hi(Value, Coeff);
-    const uint32_t Mix = uint32_t(Fold >> 32) ^ uint32_t(Fold);
-    const uint64_t Slot = uint64_t(Bucket.Part) * D.SlotsPerPart +
-                          __umulhi(Mix, D.SlotsPerPart);
-    if (Slot < D.Info.NumberOfKeys) {
-        return uint32_t(Slot);
-    }
-    const auto *Remap = reinterpret_cast<const uint32_t *>(Data);
-    return Load<Smem>(Remap + (Slot - D.Info.NumberOfKeys));
+#if defined(__clang__) && defined(__CUDA__)
+    asm volatile("st.global.cs.u32 [%0], %1;"
+                 : : "l"(Address), "r"(Value) : "memory");
+#else
+    __stcs(Address, Value);
+#endif
 }
 
 template<class T>
@@ -276,26 +257,15 @@ Probe(
         for (unsigned I = 0; I < Items; ++I) {
             const size_t Index = Base + I * blockDim.x;
             if (Index < Count) {
-                Input[I] = Streaming ? __ldcs(Keys + Index)
+                Input[I] = Streaming ? LoadStreaming(Keys + Index)
                                      : __ldg(Keys + Index);
             }
         }
 
         if constexpr (sizeof(Element) == 1) {
-            BUCKET Buckets[Items];
-            uint8_t Pilots[Items];
-#pragma unroll
-            for (unsigned I = 0; I < Items; ++I) {
-                Buckets[I] = PilotBucket(D, Input[I]);
-            }
-#pragma unroll
-            for (unsigned I = 0; I < Items; ++I) {
-                Pilots[I] = Load<Smem>(Data + Buckets[I].Offset);
-            }
-#pragma unroll
-            for (unsigned I = 0; I < Items; ++I) {
-                Slots[I] = PilotSlot<Smem>(D, Buckets[I], Pilots[I], Data);
-            }
+            using Ref = static_mphf_ref<Key, Smem ? staging::table
+                                                 : staging::none>;
+            Ref::decode(D, Data).lookup_tile(Input, Slots);
         } else {
             uint2 Pair[Items];
 #pragma unroll
@@ -326,7 +296,7 @@ Probe(
             const size_t Index = Base + I * blockDim.x;
             if (Index < Count) {
                 if constexpr (Streaming) {
-                    __stcs(Indexes + Index, Slots[I]);
+                    StoreStreaming(Indexes + Index, Slots[I]);
                 } else {
                     Indexes[Index] = Slots[I];
                 }
@@ -413,18 +383,12 @@ Select(const DESCRIPTOR &D, bool Smem, bool Streaming)
     }
 
     if (D.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
-        const uint64_t RemapBytes = uint64_t(D.RemapCount) * 4;
-        const uint64_t Buckets = uint64_t(D.NumParts) * Info.HashMask;
-        const uint64_t Slots = uint64_t(D.NumParts) * D.SlotsPerPart;
-        if (Bytes != 1 || Info.KeySizeInBytes != Width || !Buckets ||
-            D.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
-            D.TableDataSizeInBytes < RemapBytes ||
-            D.TableDataSizeInBytes - RemapBytes != Buckets ||
-            Slots != Info.NumberOfKeys + D.RemapCount) {
-            return nullptr;
+        if (Width == 4) {
+            return static_mphf_ref<uint32_t>::valid(D) ?
+                   SelectIo<uint32_t>(Smem, Streaming) : nullptr;
         }
-        return Width == 4 ? SelectIo<uint32_t>(Smem, Streaming)
-                          : SelectIo<uint64_t>(Smem, Streaming);
+        return static_mphf_ref<uint64_t>::valid(D) ?
+               SelectIo<uint64_t>(Smem, Streaming) : nullptr;
     }
 
     constexpr auto Partition = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;

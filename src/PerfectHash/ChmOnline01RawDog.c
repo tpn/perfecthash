@@ -25,6 +25,9 @@ Abstract:
 
 #if defined(PH_RAWDOG_X64)
 #include <immintrin.h>
+#elif defined(PH_RAWDOG_ARM64) && defined(PH_LINUX)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
 #endif
 
 #if defined(PH_HAS_RAWDOG_JIT_BLOBS)
@@ -246,6 +249,51 @@ RawDogHostHasAvx512F(
     return TRUE;
 }
 #endif
+
+_Use_decl_annotations_
+PERFECT_HASH_JIT_MAX_ISA_ID
+RawDogPilotIsa(
+    PRTL Rtl,
+    PERFECT_HASH_JIT_MAX_ISA_ID MaxIsa
+    )
+{
+#if defined(PH_RAWDOG_X64)
+    if ((MaxIsa == PerfectHashJitMaxIsaAuto ||
+         MaxIsa == PerfectHashJitMaxIsaAvx512) &&
+        RawDogHostHasAvx512F(Rtl) && Rtl->CpuFeatures.AVX512DQ &&
+        RawDogHostHasAvx2(Rtl)) {
+        return PerfectHashJitMaxIsaAvx512;
+    }
+    if ((MaxIsa == PerfectHashJitMaxIsaAuto ||
+         MaxIsa == PerfectHashJitMaxIsaAvx512 ||
+         MaxIsa == PerfectHashJitMaxIsaAvx2) &&
+        RawDogHostHasAvx2(Rtl)) {
+        return PerfectHashJitMaxIsaAvx2;
+    }
+    return PerfectHashJitMaxIsaAvx;
+#else
+    UNREFERENCED_PARAMETER(Rtl);
+
+    //
+    // The scalar fold and NEON pipeline are faster on short vectors.
+    // Allow explicit SVE2 selection where the OS supports it.
+    //
+
+    if (MaxIsa == PerfectHashJitMaxIsaSve2) {
+#if defined(PH_LINUX) && defined(HWCAP_SVE) && defined(HWCAP2_SVE2)
+        if ((getauxval(AT_HWCAP) & HWCAP_SVE) &&
+            (getauxval(AT_HWCAP2) & HWCAP2_SVE2)) {
+            return PerfectHashJitMaxIsaSve2;
+        }
+#elif defined(PH_WINDOWS) && defined(PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE)
+        if (IsProcessorFeaturePresent(PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE)) {
+            return PerfectHashJitMaxIsaSve2;
+        }
+#endif
+    }
+    return PerfectHashJitMaxIsaNeon;
+#endif
+}
 
 #if defined(PH_RAWDOG_X64)
 static const CHAR RawDogTargetCpu[] = "rawdog-x64";

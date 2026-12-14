@@ -1,0 +1,466 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    PerfectHashCudaDeviceView.cuh
+
+Abstract:
+
+    Non-owning CUDA C++17 references to dense CompactPilot tables. Construct
+    on the host with make(), then pass the reference by value to a kernel.
+    Keep every backing allocation immutable and alive through the last use.
+    Match the original unsigned key width and supply payloads in slot order.
+
+--*/
+
+#pragma once
+
+#include "PerfectHashOnlineJit.h"
+#include <type_traits>
+
+#if defined(__CUDACC__) || defined(__CUDA__)
+#include <cuda_runtime.h>
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#include <cuda_pipeline_primitives.h>
+#endif
+#define PH_VIEW_HD __host__ __device__
+#define PH_VIEW_DEVICE __device__ __forceinline__
+#else
+#define PH_VIEW_HD
+#endif
+
+namespace perfecthash::cuda {
+
+enum class staging { none, pilots, table };
+
+template<class Key, staging Stage = staging::none>
+struct static_mphf_ref {
+    static_assert(std::is_unsigned<Key>::value &&
+                  (sizeof(Key) == 4 || sizeof(Key) == 8),
+                  "Expected unsigned 32-bit or 64-bit keys");
+
+    const uint32_t *Remap;
+    const uint8_t *Pilots;
+    uint64_t Seed;
+    uint32_t Count;
+    uint32_t NumParts;
+    uint32_t BucketsPerPart;
+    uint32_t SlotsPerPart;
+
+    //
+    // The CUDA runtime calls decode after validating the descriptor.
+    // Table must point to the full packed image in global memory for
+    // staging::none or shared memory for staging::table. Use make_smem_view
+    // to construct the split address spaces of staging::pilots.
+    //
+
+    PH_VIEW_HD static static_mphf_ref
+    decode(
+        const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
+        const void *Table
+        ) noexcept
+    {
+        static_assert(Stage != staging::pilots);
+        const auto &Info = D.Info;
+        const size_t Bytes = size_t(D.RemapCount) * sizeof(uint32_t);
+        return {static_cast<const uint32_t *>(Table),
+                static_cast<const uint8_t *>(Table) + Bytes,
+                (uint64_t(Info.Seed2) << 32) | Info.Seed1,
+                uint32_t(Info.NumberOfKeys), D.NumParts,
+                Info.HashMask, D.SlotsPerPart};
+    }
+
+    static bool
+    valid(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D) noexcept
+    {
+        const auto &Info = D.Info;
+        const uint64_t Buckets = uint64_t(D.NumParts) * Info.HashMask;
+        const uint64_t Slots = uint64_t(D.NumParts) * D.SlotsPerPart;
+        const uint64_t Bytes = uint64_t(D.RemapCount) * sizeof(uint32_t);
+        return D.SizeOfStruct == sizeof(D) &&
+            D.HashAbiVersion == PH_ONLINE_JIT_HASH_ABI_VERSION &&
+            D.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+            D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE &&
+            Info.AssignedElementSizeInBytes == 1 &&
+            Info.OriginalKeySizeInBytes == sizeof(Key) &&
+            Info.KeySizeInBytes == sizeof(Key) &&
+            Info.NumberOfKeys && Info.NumberOfKeys <= UINT32_MAX &&
+            Buckets && Slots == Info.NumberOfKeys + D.RemapCount &&
+            D.TableDataSizeInBytes <= SIZE_MAX &&
+            D.TableDataSizeInBytes == Info.NumberOfTableElements &&
+            D.TableDataSizeInBytes >= Bytes &&
+            D.TableDataSizeInBytes - Bytes == Buckets;
+    }
+
+    static bool
+    make(
+        static_mphf_ref &View,
+        const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
+        const void *Table
+        ) noexcept
+    {
+        static_assert(Stage == staging::none);
+        if (!Table || uintptr_t(Table) % alignof(uint32_t) || !valid(D)) {
+            return false;
+        }
+        View = decode(D, Table);
+        return true;
+    }
+
+    static bool
+    make(
+        static_mphf_ref &View,
+        const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table
+        ) noexcept
+    {
+        return Table.SizeOfStruct == sizeof(Table) && !Table.Reserved &&
+               make(View, Table.Descriptor, Table.TableData);
+    }
+
+    template<staging Mode = staging::table>
+    PH_VIEW_HD constexpr size_t shared_bytes() const noexcept
+    {
+        static_assert(Mode != staging::none);
+        const size_t Bytes = size_t(NumParts) * BucketsPerPart;
+        if constexpr (Mode == staging::table) {
+            return Bytes + (uint64_t(NumParts) * SlotsPerPart - Count) *
+                           sizeof(uint32_t);
+        }
+        return Bytes;
+    }
+
+#ifdef PH_VIEW_DEVICE
+    //
+    // Collective over the entire block. Supply the same 4-byte aligned
+    // shared buffer and its capacity in bytes from every thread. On success
+    // all threads may call make_smem_view with the same staging mode. Keys
+    // and payloads stay in global memory. This commits and waits for prior
+    // async copies on architectures supporting cp.async. Synchronize the
+    // block again after the last lookup before reusing this storage.
+    //
+
+    template<staging Mode = staging::table>
+    PH_VIEW_DEVICE bool
+    load_to_smem(void *Buffer, size_t Capacity) const noexcept
+    {
+        static_assert(Mode != staging::none && Stage == staging::none);
+        const size_t Bytes = shared_bytes<Mode>();
+        if (!Buffer || uintptr_t(Buffer) % 4 || Capacity < Bytes) {
+            return false;
+        }
+        const unsigned Rank = threadIdx.x + blockDim.x *
+            (threadIdx.y + blockDim.y * threadIdx.z);
+        const unsigned Threads = blockDim.x * blockDim.y * blockDim.z;
+        const auto *Input = Mode == staging::table ?
+            reinterpret_cast<const uint8_t *>(Remap) : Pilots;
+        auto *Output = static_cast<uint8_t *>(Buffer);
+        const size_t End = Bytes & ~size_t(3);
+        for (size_t Index = size_t(Rank) * 4; Index < End;
+             Index += size_t(Threads) * 4) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+            __pipeline_memcpy_async(Output + Index, Input + Index, 4);
+#else
+            memcpy(Output + Index, Input + Index, 4);
+#endif
+        }
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+        __pipeline_commit();
+#endif
+        for (size_t Index = End + Rank; Index < Bytes; Index += Threads) {
+            Output[Index] = Input[Index];
+        }
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+        __pipeline_wait_prior(0);
+#endif
+        __syncthreads();
+        return true;
+    }
+
+    template<staging Mode = staging::table>
+    PH_VIEW_DEVICE static_mphf_ref<Key, Mode>
+    make_smem_view(const void *Buffer) const noexcept
+    {
+        static_assert(Mode != staging::none && Stage == staging::none);
+        const size_t Prefix =
+            shared_bytes<Mode>() - shared_bytes<staging::pilots>();
+        return {Mode == staging::table ?
+                    static_cast<const uint32_t *>(Buffer) : Remap,
+                static_cast<const uint8_t *>(Buffer) + Prefix,
+                Seed, Count, NumParts, BucketsPerPart, SlotsPerPart};
+    }
+
+    //
+    // Each lane supplies Items valid keys. Hoist independent pilot reads
+    // ahead of slot computation. Only members have meaningful indices.
+    //
+
+    template<unsigned Items>
+    PH_VIEW_DEVICE void
+    lookup_tile(const Key (&Input)[Items],
+                uint32_t (&Slots)[Items]) const noexcept
+    {
+        uint64_t Hashes[Items];
+        uint32_t Parts[Items];
+        size_t Buckets[Items];
+        uint8_t Bytes[Items];
+#pragma unroll
+        for (unsigned Index = 0; Index < Items; ++Index) {
+            uint64_t X = Input[Index] ^ Seed;
+            X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
+            X = (X ^ (X >> 27)) * 0x94D049BB133111EBULL;
+            X ^= X >> 31;
+            const uint64_t Product = (X >> 32) * NumParts;
+            const uint32_t Part = uint32_t(Product >> 32);
+            const uint32_t Rem = uint32_t(Product);
+            const uint32_t Square = __umulhi(Rem, Rem);
+            const uint32_t Skew = Square - (Square >> 2) + (Rem >> 2);
+            Hashes[Index] = X;
+            Parts[Index] = Part;
+            Buckets[Index] = size_t(Part) * BucketsPerPart +
+                             __umulhi(Skew, BucketsPerPart);
+        }
+
+        //
+        // Keep the address space explicit. CUDA 12.8 can turn a generic
+        // staged load into LDG when global and shared views are used in
+        // the same kernel with relocatable device code.
+        //
+
+#pragma unroll
+        for (unsigned Index = 0; Index < Items; ++Index) {
+            if constexpr (Stage == staging::none) {
+                Bytes[Index] = __ldg(Pilots + Buckets[Index]);
+            } else {
+                const uint32_t Address = uint32_t(__cvta_generic_to_shared(
+                    Pilots + Buckets[Index]));
+                uint32_t Byte;
+                asm("ld.shared.u8 %0, [%1];"
+                    : "=r"(Byte) : "r"(Address) : "memory");
+                Bytes[Index] = uint8_t(Byte);
+            }
+        }
+#pragma unroll
+        for (unsigned Index = 0; Index < Items; ++Index) {
+            uint64_t C = (uint64_t(Bytes[Index]) + 1) * 0x9E3779B97F4A7C15ULL;
+            C = ((C ^ (C >> 30)) * 0xBF58476D1CE4E5B9ULL) | 1ULL;
+            const uint64_t Value = Hashes[Index] ^ C;
+            const uint64_t Fold = (Value * C) ^ __umul64hi(Value, C);
+            const uint32_t Mix = uint32_t(Fold >> 32) ^ uint32_t(Fold);
+            const uint64_t Slot = uint64_t(Parts[Index]) * SlotsPerPart +
+                                  __umulhi(Mix, SlotsPerPart);
+            if (Slot < Count) {
+                Slots[Index] = uint32_t(Slot);
+            } else if constexpr (Stage == staging::table) {
+                const uint32_t Address = uint32_t(__cvta_generic_to_shared(
+                    Remap + (Slot - Count)));
+                asm("ld.shared.u32 %0, [%1];" :
+                    "=r"(Slots[Index]) : "r"(Address) : "memory");
+            } else {
+                Slots[Index] = __ldg(Remap + (Slot - Count));
+            }
+        }
+    }
+
+    PH_VIEW_DEVICE uint32_t lookup(Key Value) const noexcept
+    {
+        uint32_t Slot[1];
+        const Key Input[1] = {Value};
+        lookup_tile(Input, Slot);
+        return Slot[0];
+    }
+#endif
+};
+
+//
+// Checked membership requires original-width build keys at every slot.
+// find() returns UINT32_MAX on misses. lookup() always computes a slot.
+//
+
+//
+// lookup and lookup_tile are unchecked. Use find for membership tests.
+// It returns the matching slot or UINT32_MAX on a miss. A checked view
+// requires the ordered keys column for the lifetime of the view.
+//
+
+template<class Key, staging Mode = staging::none>
+struct device_view {
+    static_mphf_ref<Key, Mode> Index;
+    const Key *OrderedKeys;
+
+    static bool
+    make(
+        device_view &View,
+        const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table
+        ) noexcept
+    {
+        static_assert(Mode == staging::none);
+        if (!Table.OrderedKeys || uintptr_t(Table.OrderedKeys) % alignof(Key) ||
+            !static_mphf_ref<Key>::make(View.Index, Table)) {
+            return false;
+        }
+        View.OrderedKeys = static_cast<const Key *>(Table.OrderedKeys);
+        return true;
+    }
+
+    template<staging Stage = staging::table>
+    PH_VIEW_HD constexpr size_t shared_bytes() const noexcept
+    {
+        return Index.template shared_bytes<Stage>();
+    }
+
+#ifdef PH_VIEW_DEVICE
+    template<staging Stage = staging::table>
+    PH_VIEW_DEVICE bool
+    load_to_smem(void *Buffer, size_t Capacity) const noexcept
+    {
+        return Index.template load_to_smem<Stage>(Buffer, Capacity);
+    }
+
+    template<staging Stage = staging::table>
+    PH_VIEW_DEVICE device_view<Key, Stage>
+    make_smem_view(const void *Buffer) const noexcept
+    {
+        return {Index.template make_smem_view<Stage>(Buffer), OrderedKeys};
+    }
+
+    template<unsigned Items>
+    PH_VIEW_DEVICE void
+    lookup_tile(const Key (&Input)[Items],
+                uint32_t (&Slots)[Items]) const noexcept
+    {
+        Index.lookup_tile(Input, Slots);
+    }
+
+    PH_VIEW_DEVICE uint32_t lookup(Key Value) const noexcept
+    {
+        return Index.lookup(Value);
+    }
+
+    PH_VIEW_DEVICE uint32_t find(Key Value) const noexcept
+    {
+        const uint32_t Slot = lookup(Value);
+        return Slot < Index.Count && OrderedKeys[Slot] == Value ?
+               Slot : UINT32_MAX;
+    }
+#endif
+};
+
+//
+// A split map borrows OrderedKeys and a separate payload array. A packed
+// map instead borrows an array of packed_entry objects containing both.
+// try_get() leaves the output untouched on misses.
+//
+
+template<class Key, class Payload>
+struct alignas(sizeof(Key) + sizeof(Payload) <= 8 ? 8 : 16) packed_entry {
+    static_assert(std::is_trivially_copyable_v<Payload> && sizeof(Payload) <= 8);
+    Key First;
+    Payload Second;
+};
+
+template<class Key, class Payload, staging Mode = staging::none,
+         bool Packed = false>
+struct static_perfect_map_ref {
+    device_view<Key, Mode> View;
+    const Payload *Payloads;
+
+    static bool
+    make(
+        static_perfect_map_ref &Ref,
+        const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table,
+        const Payload *Values
+        ) noexcept
+    {
+        static_assert(Mode == staging::none);
+        if (!Values || uintptr_t(Values) % alignof(Payload) ||
+            !device_view<Key>::make(Ref.View, Table)) {
+            return false;
+        }
+        Ref.Payloads = Values;
+        return true;
+    }
+
+#ifdef PH_VIEW_DEVICE
+    PH_VIEW_DEVICE bool try_get(Key Value, Payload &Result) const noexcept
+    {
+        const auto Slot = View.find(Value);
+        if (Slot == UINT32_MAX) {
+            return false;
+        }
+        Result = Payloads[Slot];
+        return true;
+    }
+#endif
+};
+
+template<class Key, class Payload, staging Mode>
+struct static_perfect_map_ref<Key, Payload, Mode, true> {
+    using Entry = packed_entry<Key, Payload>;
+    static_mphf_ref<Key, Mode> Index;
+    const Entry *Entries;
+
+    static bool
+    make(
+        static_perfect_map_ref &Ref,
+        const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table,
+        const Entry *Values
+        ) noexcept
+    {
+        static_assert(Mode == staging::none);
+        if (!Values || uintptr_t(Values) % alignof(Entry) ||
+            !static_mphf_ref<Key, Mode>::make(Ref.Index, Table)) {
+            return false;
+        }
+        Ref.Entries = Values;
+        return true;
+    }
+
+#ifdef PH_VIEW_DEVICE
+private:
+    //
+    // An ordinary aligned pair can still compile into two dependent
+    // loads. Fetch equal-width pairs in one vector instruction without
+    // aliasing a packed_entry through another type.
+    //
+
+    PH_VIEW_DEVICE Entry read(uint32_t Slot) const noexcept
+    {
+        if constexpr (sizeof(Key) == sizeof(Payload)) {
+            Key First;
+            Key Bits;
+            if constexpr (sizeof(Key) == 4) {
+                asm("ld.global.v2.u32 {%0, %1}, [%2];"
+                    : "=r"(First), "=r"(Bits) : "l"(Entries + Slot) : "memory");
+            } else {
+                asm("ld.global.v2.u64 {%0, %1}, [%2];"
+                    : "=l"(First), "=l"(Bits) : "l"(Entries + Slot) : "memory");
+            }
+            return {First, __builtin_bit_cast(Payload, Bits)};
+        } else {
+            return Entries[Slot];
+        }
+    }
+
+public:
+    PH_VIEW_DEVICE bool try_get(Key Value, Payload &Result) const noexcept
+    {
+        const uint32_t Slot = Index.lookup(Value);
+        if (Slot < Index.Count) {
+            const Entry Item = read(Slot);
+            if (Item.First == Value) {
+                Result = Item.Second;
+                return true;
+            }
+        }
+        return false;
+    }
+#endif
+};
+
+} // namespace perfecthash::cuda
+
+#undef PH_VIEW_HD
+#undef PH_VIEW_DEVICE

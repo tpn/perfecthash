@@ -17,17 +17,38 @@ Abstract:
 --*/
 
 #include <assert.h>
+#include <new>
 #include <cuda_runtime.h>
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_scan.cuh>
 #include <cub/version.cuh>
 #include "PilotMphfCuda.cuh"
 
+#define PERFECT_HASH_CUDA_PILOT_BUILD
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#undef PERFECT_HASH_CUDA_PILOT_BUILD
+
 #ifdef _WIN32
 #include <sal.h>
 #else
 #include <PerfectHash/no_sal2.h>
 #endif
+
+//
+// The packed table and any library-owned columns share an allocation.
+// Caller-supplied columns and the allocator context are borrowed. The
+// owner retains no reference to the stream used for construction.
+//
+
+struct _PH_ONLINE_JIT_CUDA_TABLE {
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor;
+    PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE Resource;
+    int Device;
+    uint8_t *Data;
+    size_t Bytes;
+    void *OrderedKeys;
+    uint32_t *SlotToRowId;
+};
 
 namespace {
 
@@ -722,7 +743,8 @@ MapOrdinals(
     _In_ const KeyType *Keys,
     _In_ uint64_t Seed,
     _In_ const uint32_t *Remap,
-    _Out_ uint32_t *Order
+    _Out_opt_ uint32_t *Order,
+    _Out_opt_ KeyType *OrderedKeys
     )
 {
     size_t Index = ThreadIndex();
@@ -736,7 +758,12 @@ MapOrdinals(
         uint32_t Result = Slot < Solver.Count ?
                           (uint32_t)Slot : Remap[Slot - Solver.Count];
 
-        Order[Result] = (uint32_t)Index;
+        if (Order) {
+            Order[Result] = (uint32_t)Index;
+        }
+        if (OrderedKeys) {
+            OrderedKeys[Result] = Keys[Index];
+        }
     }
 }
 
@@ -782,8 +809,131 @@ typedef struct _WORKSPACE {
         }                                                     \
     } while (0)
 
+constexpr size_t AllocationAlignment = 256;
+
+typedef struct _DEVICE_BUILD {
+    PH_ONLINE_JIT_CUDA_TABLE *Owner;
+    cudaStream_t Stream;
+    uint32_t *Control;
+    uint32_t *Mapped;
+} DEVICE_BUILD;
+
+bool
+IsDeviceBuffer(
+    _In_ const void *Pointer,
+    _In_ size_t Alignment,
+    _In_ int Device
+    )
+{
+    cudaPointerAttributes Attributes;
+
+    if ((uintptr_t)Pointer & (Alignment - 1)) {
+        return false;
+    }
+    if (cudaPointerGetAttributes(&Attributes, Pointer) != cudaSuccess) {
+        (void)cudaGetLastError();
+        return false;
+    }
+    return Attributes.type == cudaMemoryTypeDevice &&
+           Attributes.devicePointer == Pointer && Attributes.device == Device;
+}
+
+int32_t
+AllocateDeviceBuffer(
+    _In_ const DEVICE_BUILD &Direct,
+    _In_ size_t Bytes,
+    _Out_ uint8_t **Buffer
+    )
+{
+    const auto &Resource = Direct.Owner->Resource;
+
+    if (Resource.AllocAsync) {
+        *Buffer = static_cast<uint8_t *>(Resource.AllocAsync(
+            Bytes, AllocationAlignment, Direct.Stream, Resource.Context
+        ));
+        if (!*Buffer) {
+            return PhPilotCudaOutOfMemory;
+        }
+        if (!IsDeviceBuffer(*Buffer, AllocationAlignment,
+                            Direct.Owner->Device)) {
+            return PhPilotCudaInvalidArgument;
+        }
+    } else {
+#if CUDART_VERSION >= 11020
+        CHECK_CUDA(cudaMallocAsync(Buffer, Bytes, Direct.Stream));
+#else
+        return PhPilotCudaRuntimeError;
+#endif
+    }
+    return PhPilotCudaSuccess;
+}
+
+int32_t
+FreeDeviceBuffer(
+    _In_ const PH_ONLINE_JIT_CUDA_TABLE &Owner,
+    _In_opt_ cudaStream_t Stream,
+    _In_ uint8_t *Buffer,
+    _In_ size_t Bytes
+    )
+{
+    const auto &Resource = Owner.Resource;
+
+    if (Resource.FreeAsync) {
+        if (Resource.FreeAsync(Buffer, Bytes, AllocationAlignment,
+                               Stream, Resource.Context)) {
+            return PhPilotCudaRuntimeError;
+        }
+    } else {
+#if CUDART_VERSION >= 11020
+        CHECK_CUDA(cudaFreeAsync(Buffer, Stream));
+#else
+        return PhPilotCudaRuntimeError;
+#endif
+    }
+    return PhPilotCudaSuccess;
+}
+
+//
+// Keep hot status and pending counters on device. One GPU thread publishes
+// a single control word to mapped host memory at the existing solver
+// checkpoints. The host does not read it until the stream completes.
+//
+
+__global__
+void
+ReportControl(
+    _In_ const uint32_t *Source,
+    _Out_ uint32_t *Control
+    )
+{
+    *Control = *Source;
+}
+
+int32_t
+ReadControl(
+    _In_ const uint32_t *Source,
+    _Out_ uint32_t *Value,
+    _In_opt_ DEVICE_BUILD *Device,
+    _In_ cudaStream_t Stream
+    )
+{
+    if (Device) {
+        ReportControl<<<1, 1, 0, Stream>>>(Source, Device->Mapped);
+        CHECK_CUDA(cudaGetLastError());
+    } else {
+        CHECK_CUDA(cudaMemcpyAsync(Value, Source, sizeof(*Source),
+                                   cudaMemcpyDeviceToHost, Stream));
+    }
+    CHECK_CUDA(cudaStreamSynchronize(Stream));
+    if (Device) {
+        *Value = *Device->Control;
+    }
+    return PhPilotCudaSuccess;
+}
+
 int32_t
 Solve(
+    _In_opt_ DEVICE_BUILD *Device,
     _In_ SOLVER Solver,
     _In_ cudaStream_t Stream
     )
@@ -834,10 +984,11 @@ Solve(
         Solver.Next = Swap;
 
         if ((Round >= 24 && !(Round & 7)) || Round + 1 == RoundLimit) {
-            CHECK_CUDA(cudaMemcpyAsync(&Pending, Solver.Pending + Round + 1,
-                                       sizeof(Pending),
-                                       cudaMemcpyDeviceToHost, Stream));
-            CHECK_CUDA(cudaStreamSynchronize(Stream));
+            int32_t Result = ReadControl(Solver.Pending + Round + 1, &Pending,
+                                         Device, Stream);
+            if (Result != PhPilotCudaSuccess) {
+                return Result;
+            }
             if (!Pending) {
                 break;
             }
@@ -851,6 +1002,7 @@ int32_t
 Construct(
     _Inout_ PH_PILOT_CUDA_BUILD &Build,
     _Inout_ WORKSPACE &Workspace,
+    _In_opt_ DEVICE_BUILD *Direct,
     _In_ cudaStream_t Stream
     )
 {
@@ -879,6 +1031,10 @@ Construct(
     uint32_t *Holes = nullptr;
     uint8_t *Packed = Build.Packed;
     uint32_t *Order = Build.SlotToInput;
+    KeyType *Ordered = Direct ?
+                       static_cast<KeyType *>(Direct->Owner->OrderedKeys) :
+                       nullptr;
+    int32_t Result;
     uint32_t *Remap;
     uint32_t Pass;
     uint32_t Attempt;
@@ -927,7 +1083,13 @@ Construct(
                 Order = Workspace.Take<uint32_t>(Count);
             }
         }
-        if (!Pass) {
+        if (!Pass && Direct) {
+            Result = AllocateDeviceBuffer(*Direct, Workspace.Bytes,
+                                          &Workspace.Base);
+            if (Result != PhPilotCudaSuccess) {
+                return Result;
+            }
+        } else if (!Pass) {
             CHECK_CUDA(cudaMalloc(&Workspace.Base, Workspace.Bytes));
         }
     }
@@ -959,9 +1121,10 @@ Construct(
         CHECK_CUDA(cudaGetLastError());
         CheckLoads<<<Blocks(Buckets), Threads, 0, Stream>>>(Solver);
         CHECK_CUDA(cudaGetLastError());
-        CHECK_CUDA(cudaMemcpyAsync(&Status, Solver.Status, sizeof(Status),
-                                   cudaMemcpyDeviceToHost, Stream));
-        CHECK_CUDA(cudaStreamSynchronize(Stream));
+        Result = ReadControl(Solver.Status, &Status, Direct, Stream);
+        if (Result != PhPilotCudaSuccess) {
+            return Result;
+        }
         if (Status == PhPilotCudaDuplicateKeys) {
             return Status;
         }
@@ -981,7 +1144,7 @@ Construct(
             Solver.BeginBucket = First * Solver.Buckets;
             Solver.EndBucket = min(First + Batch, Solver.Parts) *
                                Solver.Buckets;
-            Status = Solve(Solver, Stream);
+            Status = Solve(Direct, Solver, Stream);
             if (Status != PhPilotCudaSuccess) {
                 break;
             }
@@ -1006,9 +1169,9 @@ Construct(
             Solver, Ranks, Holes, Remap
         );
         CHECK_CUDA(cudaGetLastError());
-        if (Order) {
+        if (Order || Ordered) {
             MapOrdinals<<<Blocks(Count), Threads, 0, Stream>>>(
-                Solver, Keys, Seed, Remap, Order
+                Solver, Keys, Seed, Remap, Order, Ordered
             );
             CHECK_CUDA(cudaGetLastError());
         }
@@ -1021,10 +1184,10 @@ Construct(
                                            cudaMemcpyDeviceToHost, Stream));
             }
         }
-        // Keep the stack copy last so no failed enqueue can outlive Status.
-        CHECK_CUDA(cudaMemcpyAsync(&Status, Solver.Status, sizeof(Status),
-                                   cudaMemcpyDeviceToHost, Stream));
-        CHECK_CUDA(cudaStreamSynchronize(Stream));
+        Result = ReadControl(Solver.Status, &Status, Direct, Stream);
+        if (Result != PhPilotCudaSuccess) {
+            return Result;
+        }
         if (!Status) {
             Build.GlobalSeed = Seed;
             Build.Attempts = Attempt;
@@ -1128,9 +1291,9 @@ PhCudaBuildPilotMphf(
 
     Stream = static_cast<cudaStream_t>(Build->Stream);
     if (Build->KeySizeInBytes == 4) {
-        Status = Construct<uint32_t>(*Build, Workspace, Stream);
+        Status = Construct<uint32_t>(*Build, Workspace, nullptr, Stream);
     } else {
-        Status = Construct<uint64_t>(*Build, Workspace, Stream);
+        Status = Construct<uint64_t>(*Build, Workspace, nullptr, Stream);
     }
     if (Workspace.Base) {
         if (Status != PhPilotCudaSuccess) {
@@ -1146,4 +1309,355 @@ PhCudaBuildPilotMphf(
         }
     }
     return Status;
+}
+
+namespace {
+
+int32_t
+OnlineStatus(
+    _In_ int32_t Status
+    )
+{
+    switch (Status) {
+        case PhPilotCudaSuccess:
+            return 0;
+        case PhPilotCudaInvalidArgument:
+            return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+        case PhPilotCudaOutOfMemory:
+            return PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY;
+        case PhPilotCudaDuplicateKeys:
+            return PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS;
+        case PhPilotCudaNoSolution:
+            return PH_ONLINE_JIT_CUDA_E_NO_SOLUTION;
+        case PhPilotCudaRuntimeError:
+            return PH_ONLINE_JIT_CUDA_E_RUNTIME;
+        default:
+            return PH_ONLINE_JIT_CUDA_E_INVARIANT;
+    }
+}
+
+int32_t
+CheckStream(
+    _In_opt_ cudaStream_t Stream,
+    _In_ int Device
+    )
+{
+    cudaStreamCaptureStatus Capture;
+#if CUDART_VERSION >= 12080
+    int StreamDevice;
+
+    CHECK_CUDA(cudaStreamGetDevice(Stream, &StreamDevice));
+    if (StreamDevice != Device) {
+        return PhPilotCudaInvalidArgument;
+    }
+#else
+    (void)Device;
+#endif
+    CHECK_CUDA(cudaStreamIsCapturing(Stream, &Capture));
+    return Capture == cudaStreamCaptureStatusNone ?
+           PhPilotCudaSuccess : PhPilotCudaInvalidArgument;
+}
+
+bool
+Overlap(
+    _In_ const void *First,
+    _In_ size_t FirstBytes,
+    _In_ const void *Second,
+    _In_ size_t SecondBytes
+    )
+{
+    uintptr_t Left = (uintptr_t)First;
+    uintptr_t Right = (uintptr_t)Second;
+
+    return Left <= Right ? Right - Left < FirstBytes :
+                           Left - Right < SecondBytes;
+}
+
+template<typename KeyType>
+int32_t
+BuildFromDevice(
+    _In_ const KeyType *Keys,
+    _In_ uint64_t Count,
+    _In_ const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS &Options,
+    _Inout_ DEVICE_BUILD &Direct,
+    _Inout_ WORKSPACE &Workspace
+    )
+{
+    PH_ONLINE_JIT_CUDA_TABLE &Owner = *Direct.Owner;
+    auto &Descriptor = Owner.Descriptor;
+    auto &Info = Descriptor.Info;
+    PH_PILOT_CUDA_BUILD Build = {};
+    const bool ExportKeys =
+        (Options.Flags & PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS) != 0;
+    const bool ExportRows =
+        (Options.Flags & PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID) != 0;
+    size_t KeyBytes;
+    size_t RowBytes;
+    size_t Offset;
+    int32_t Status;
+
+    //
+    // Use the same dimensions, bounds and addressing as the legacy API.
+    // The size query makes no CUDA calls.
+    //
+
+    Build.Keys = Keys;
+    Build.NumberOfKeys = Count;
+    Build.KeySizeInBytes = sizeof(KeyType);
+    Build.BaseSeed = Options.BaseSeed;
+    Build.DevicePointers = 1;
+    Build.Stream = Options.Stream;
+    Status = PhCudaBuildPilotMphf(&Build);
+    if (Status != PhPilotCudaSuccess) {
+        return Status;
+    }
+
+    KeyBytes = Count * sizeof(KeyType);
+    RowBytes = Count * sizeof(uint32_t);
+    Direct.Stream = static_cast<cudaStream_t>(Options.Stream);
+    if (Options.Resource) {
+        Owner.Resource = *Options.Resource;
+    }
+    //
+    // Match the original builder's handling of stale launch errors.
+    //
+
+    (void)cudaGetLastError();
+    CHECK_CUDA(cudaGetDevice(&Owner.Device));
+    Status = CheckStream(Direct.Stream, Owner.Device);
+    if (Status != PhPilotCudaSuccess) {
+        return Status;
+    }
+    if (!IsDeviceBuffer(Keys, sizeof(KeyType), Owner.Device) ||
+        (Options.OrderedKeys &&
+         (!ExportKeys ||
+          !IsDeviceBuffer(Options.OrderedKeys, sizeof(KeyType), Owner.Device) ||
+          Overlap(Keys, KeyBytes, Options.OrderedKeys, KeyBytes))) ||
+        (Options.SlotToRowId &&
+         (!ExportRows ||
+          !IsDeviceBuffer(Options.SlotToRowId, sizeof(uint32_t), Owner.Device) ||
+          Overlap(Keys, KeyBytes, Options.SlotToRowId, RowBytes) ||
+          (Options.OrderedKeys &&
+           Overlap(Options.OrderedKeys, KeyBytes,
+                   Options.SlotToRowId, RowBytes))))) {
+        return PhPilotCudaInvalidArgument;
+    }
+    if (Options.HostControl) {
+        cudaPointerAttributes Attributes;
+
+        if (((uintptr_t)Options.HostControl & 3) ||
+            cudaPointerGetAttributes(&Attributes, Options.HostControl) !=
+                cudaSuccess ||
+            Attributes.type != cudaMemoryTypeHost ||
+            Attributes.hostPointer != Options.HostControl) {
+            (void)cudaGetLastError();
+            return PhPilotCudaInvalidArgument;
+        }
+        Direct.Control = Options.HostControl;
+    } else {
+        CHECK_CUDA(cudaHostAlloc(&Direct.Control, sizeof(*Direct.Control),
+                                 cudaHostAllocMapped));
+    }
+    CHECK_CUDA(cudaHostGetDevicePointer(&Direct.Mapped, Direct.Control, 0));
+
+    //
+    // All counts are bounded by UINT32_MAX. Align the first optional
+    // array to eight bytes while keeping the exported packed size exact.
+    //
+
+    Offset = (Build.PackedSize + 7) & ~(size_t)7;
+    Owner.OrderedKeys = Options.OrderedKeys;
+    Owner.SlotToRowId = Options.SlotToRowId;
+    Owner.Bytes = Offset +
+                  (ExportKeys && !Owner.OrderedKeys ? KeyBytes : 0) +
+                  (ExportRows && !Owner.SlotToRowId ? RowBytes : 0);
+    Status = AllocateDeviceBuffer(Direct, Owner.Bytes, &Owner.Data);
+    if (Status != PhPilotCudaSuccess) {
+        return Status;
+    }
+    if (ExportKeys && !Owner.OrderedKeys) {
+        Owner.OrderedKeys = Owner.Data + Offset;
+        Offset += KeyBytes;
+    }
+    if (ExportRows && !Owner.SlotToRowId) {
+        Owner.SlotToRowId = reinterpret_cast<uint32_t *>(Owner.Data + Offset);
+    }
+    Build.Packed = Owner.Data;
+    Build.SlotToInput = Owner.SlotToRowId;
+    Status = Construct<KeyType>(Build, Workspace, &Direct, Direct.Stream);
+    if (Status != PhPilotCudaSuccess) {
+        return Status;
+    }
+
+    Descriptor.SizeOfStruct = sizeof(Descriptor);
+    Descriptor.HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
+    Descriptor.Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    Descriptor.NumParts = Build.NumParts;
+    Descriptor.SlotsPerPart = Build.SlotsPerPart;
+    Descriptor.RemapCount = (uint32_t)(
+        (size_t)Build.NumParts * Build.SlotsPerPart - Count
+    );
+    Descriptor.TableDataSizeInBytes = Build.PackedSize;
+    Info.KeySizeInBytes = sizeof(KeyType);
+    Info.OriginalKeySizeInBytes = sizeof(KeyType);
+    Info.AssignedElementSizeInBytes = 1;
+    Info.HashMask = Build.BucketsPerPart;
+    Info.IndexMask = (uint32_t)(Count - 1);
+    Info.NumberOfKeys = Count;
+    Info.NumberOfTableElements = Build.PackedSize;
+    Info.Seed1 = (uint32_t)Build.GlobalSeed;
+    Info.Seed2 = (uint32_t)(Build.GlobalSeed >> 32);
+    return PhPilotCudaSuccess;
+}
+
+template<typename KeyType>
+int32_t
+CreateDeviceTable(
+    _In_ const KeyType *Keys,
+    _In_ uint64_t NumberOfKeys,
+    _In_opt_ const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
+    _Outptr_ PH_ONLINE_JIT_CUDA_TABLE **TablePointer
+    )
+{
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Defaults = {};
+    PH_ONLINE_JIT_CUDA_TABLE *Owner;
+    DEVICE_BUILD Direct = {};
+    WORKSPACE Workspace;
+    int32_t Status;
+
+    if (!TablePointer) {
+        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+    }
+    *TablePointer = nullptr;
+    if (!Options) {
+        Defaults.SizeOfStruct = sizeof(Defaults);
+        Options = &Defaults;
+    }
+    if (!Keys || Options->SizeOfStruct < sizeof(*Options) ||
+        (Options->Flags & ~(PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
+                            PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID)) ||
+        (Options->Resource &&
+         (Options->Resource->SizeOfStruct < sizeof(*Options->Resource) ||
+          Options->Resource->Reserved || !Options->Resource->AllocAsync ||
+          !Options->Resource->FreeAsync))) {
+        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+    }
+    Owner = new (std::nothrow) PH_ONLINE_JIT_CUDA_TABLE{};
+    if (!Owner) {
+        return PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY;
+    }
+    Direct.Owner = Owner;
+    Status = BuildFromDevice(Keys, NumberOfKeys, *Options, Direct, Workspace);
+    if (Workspace.Base) {
+        if (Status != PhPilotCudaSuccess) {
+            //
+            // An early failure can leave the control word and inputs in use.
+            //
+            (void)cudaStreamSynchronize(Direct.Stream);
+        }
+        if (FreeDeviceBuffer(*Owner, Direct.Stream, Workspace.Base,
+                             Workspace.Bytes) &&
+            Status == PhPilotCudaSuccess) {
+            Status = PhPilotCudaRuntimeError;
+        }
+    }
+    if (Direct.Control && !Options->HostControl &&
+        cudaFreeHost(Direct.Control) != cudaSuccess &&
+        Status == PhPilotCudaSuccess) {
+        Status = PhPilotCudaRuntimeError;
+    }
+    if (Status != PhPilotCudaSuccess) {
+        if (Owner->Data) {
+            (void)FreeDeviceBuffer(*Owner, Direct.Stream, Owner->Data,
+                                   Owner->Bytes);
+        }
+        delete Owner;
+        return OnlineStatus(Status);
+    }
+    *TablePointer = Owner;
+    return 0;
+}
+
+} // namespace
+
+extern "C"
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitCreateTableFromDeviceKeys32Ex(
+    _In_ const uint32_t *Keys,
+    _In_ uint64_t NumberOfKeys,
+    _In_opt_ const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
+    _Outptr_ PH_ONLINE_JIT_CUDA_TABLE **TablePointer
+    )
+{
+    return CreateDeviceTable(Keys, NumberOfKeys, Options, TablePointer);
+}
+
+extern "C"
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitCreateTableFromDeviceKeys64Ex(
+    _In_ const uint64_t *Keys,
+    _In_ uint64_t NumberOfKeys,
+    _In_opt_ const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
+    _Outptr_ PH_ONLINE_JIT_CUDA_TABLE **TablePointer
+    )
+{
+    return CreateDeviceTable(Keys, NumberOfKeys, Options, TablePointer);
+}
+
+extern "C"
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitGetCudaDeviceTable(
+    _In_ const PH_ONLINE_JIT_CUDA_TABLE *Table,
+    _Inout_ PH_ONLINE_JIT_CUDA_DEVICE_TABLE *DeviceTable
+    )
+{
+    if (!Table || !DeviceTable ||
+        DeviceTable->SizeOfStruct < sizeof(*DeviceTable)) {
+        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+    }
+    *DeviceTable = {};
+    DeviceTable->SizeOfStruct = sizeof(*DeviceTable);
+    DeviceTable->Descriptor = Table->Descriptor;
+    DeviceTable->TableData = Table->Data;
+    DeviceTable->OrderedKeys = Table->OrderedKeys;
+    DeviceTable->SlotToRowId = Table->SlotToRowId;
+    return 0;
+}
+
+extern "C"
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitReleaseCudaTable(
+    _In_opt_ PH_ONLINE_JIT_CUDA_TABLE *Table,
+    _In_opt_ void *Stream
+    )
+{
+    cudaStream_t ReleaseStream = static_cast<cudaStream_t>(Stream);
+    int Device;
+    int32_t Status;
+
+    if (!Table) {
+        return 0;
+    }
+    if (cudaGetDevice(&Device) != cudaSuccess) {
+        return PH_ONLINE_JIT_CUDA_E_RUNTIME;
+    }
+    if (Device != Table->Device) {
+        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+    }
+    Status = CheckStream(ReleaseStream, Device);
+    if (Status != PhPilotCudaSuccess) {
+        return OnlineStatus(Status);
+    }
+    //
+    // Validation failures leave the handle available for retry. Once the
+    // free is attempted the handle is consumed, even on a callback error.
+    //
+
+    Status = FreeDeviceBuffer(*Table, ReleaseStream, Table->Data, Table->Bytes);
+    delete Table;
+    return Status == PhPilotCudaSuccess ? 0 : PH_ONLINE_JIT_CUDA_E_RELEASE;
 }

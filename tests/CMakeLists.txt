@@ -57,6 +57,7 @@ endif()
 add_executable(perfecthash_unit_tests
     PerfectHashArgvTests.cpp
     PerfectHashOnlineJitTests.cpp
+    PerfectHashCudaDeviceViewTests.cpp
     PerfectHashOnlineTests.cpp
 )
 
@@ -379,6 +380,36 @@ if(PERFECTHASH_HAS_CUDA)
             LABELS "cuda"
             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1;CUDA_VISIBLE_DEVICES=-1"
         )
+
+        if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.2")
+            add_executable(perfecthash_cuda_pilot_device
+                PilotDeviceBuildTests.cu)
+            perfecthash_apply_cuda_settings(perfecthash_cuda_pilot_device)
+            set_target_properties(perfecthash_cuda_pilot_device PROPERTIES
+                CUDA_RUNTIME_LIBRARY Shared
+                CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+            target_link_libraries(perfecthash_cuda_pilot_device PRIVATE
+                PerfectHashCuda CUDA::cudart)
+            add_test(NAME perfecthash.cuda.pilot_device
+                     COMMAND perfecthash_cuda_pilot_device)
+            set_tests_properties(perfecthash.cuda.pilot_device PROPERTIES
+                LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
+        endif()
+
+        add_executable(perfecthash_cuda_device_view_test
+            PerfectHashCudaDeviceViewTest.cu)
+        perfecthash_apply_cuda_settings(perfecthash_cuda_device_view_test)
+        target_link_libraries(perfecthash_cuda_device_view_test PRIVATE
+            PerfectHash CUDA::cudart)
+        set_target_properties(perfecthash_cuda_device_view_test PROPERTIES
+            CUDA_RUNTIME_LIBRARY Shared
+            CUDA_STANDARD 17
+            CUDA_STANDARD_REQUIRED YES)
+        add_test(NAME perfecthash.cuda.device_view
+                 COMMAND perfecthash_cuda_device_view_test)
+        set_tests_properties(perfecthash.cuda.device_view PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
 
         add_executable(perfecthash_cuda_pilot_tests PilotMphfCudaTests.cpp)
         target_compile_features(perfecthash_cuda_pilot_tests PRIVATE cxx_std_17)

@@ -109,6 +109,24 @@ RawDogEmitIndex32Batch(
     _Out_ PBYTE *CodeOut
     );
 
+struct _PH_PILOT_MPHF_TABLE;
+
+PERFECT_HASH_JIT_MAX_ISA_ID
+RawDogPilotIsa(
+    _In_ PRTL Rtl,
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID MaxIsa
+    );
+
+_Must_inspect_result_
+HRESULT
+RawDogEmitPilotBatch(
+    _In_ const struct _PH_PILOT_MPHF_TABLE *Table,
+    _In_ ULONG VectorWidth,
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    _In_ BOOLEAN Prefetch,
+    _Out_ PBYTE *CodeOut
+    );
+
 #endif // PH_HAS_RAWDOG_JIT
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :
