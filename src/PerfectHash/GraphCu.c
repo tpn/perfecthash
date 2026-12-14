@@ -544,7 +544,6 @@ Return Value:
     PCU Cu;
     PRTL Rtl;
     HRESULT Result;
-    ULONGLONG ScratchBytes;
     BOOLEAN WantAssigned16;
     CU_RESULT CuResult;
     PGRAPH SpareGraph = NULL;
@@ -814,8 +813,10 @@ Return Value:
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertices3, Vertices3);
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertexPairs, VertexPairs);
     ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
+    ALLOC_DEVICE_BYTES(CuVertexLocks, CU_COVERAGE_SCRATCH_BYTES(Info));
     ALLOC_PURE_DEVICE_ARRAY(CuEdgeLocks, CuEdgeLocks);
 
+#undef ALLOC_DEVICE_BYTES
 #undef ALLOC_PURE_DEVICE_ARRAY
 
 #define ALLOC_HOST_ALIGNED_ARRAY(Name, Type)        \
@@ -1069,54 +1070,25 @@ Finalize:
     ASSERT(Result == S_OK);
 
     //
-    // Both graphs use the same key indices.  Load the primary without
-    // a map, then put one read-only map after the spare's frontiers.
-    // This reserves all required buffers before the optional map.
+    // Upload the shared subset map once, into the spare's unused tail.
+    // A single graph owns its own map.  Neither case requires extra VRAM.
     //
 
-    ScratchBytes = CU_COVERAGE_SCRATCH_BYTES(Info);
     Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
         GraphCuFinalizeCoverage;
     if (!SpareGraph && WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
         Result = Cu->Coverage(Graph, CuCoveragePrepare);
-        if (FAILED(Result)) {
-            goto Error;
-        }
-        if (Result == S_OK) {
-            SIZE_T MapBytes;
-            CU_DEVICE_POINTER Base;
-
-            //
-            // The map is optional.  If it does not fit, retry with just
-            // the frontiers and use the host subset hash for this pair.
-            //
-
-            MapBytes = (SIZE_T)Context->KeysSubset->NumberOfValues *
-                       sizeof(ULONG);
-            CuResult = Cu->MemAlloc(&Base, (SIZE_T)ScratchBytes + MapBytes);
-            if (CuResult != CUDA_ERROR_OUT_OF_MEMORY) {
-                CU_CHECK(CuResult, MemAlloc);
-                Graph->CuVertexLocks = (PLONG)Base;
-            }
-        }
-
-        if (Graph->CuVertexLocks) {
-            Result = Cu->Coverage(Graph, CuCoverageUpload);
-            if (FAILED(Result)) {
-                goto Error;
-            }
-        } else {
+        if (Result == S_FALSE) {
             Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
                 GraphCalculateAssignedMemoryCoverageForKeysSubset;
             Result = S_OK;
+        } else if (SUCCEEDED(Result)) {
+            Result = Cu->Coverage(Graph, CuCoverageUpload);
+        }
+        if (FAILED(Result)) {
+            goto Error;
         }
     }
-
-    if (!Graph->CuVertexLocks) {
-        ALLOC_DEVICE_BYTES(CuVertexLocks, ScratchBytes);
-    }
-
-#undef ALLOC_DEVICE_BYTES
 
     Graph->Flags.IsInfoLoaded = TRUE;
     Graph->LastLoadedNumberOfVertices = Graph->NumberOfVertices;

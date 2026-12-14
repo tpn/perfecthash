@@ -304,8 +304,12 @@ RunCase(
         Subset.NumberOfValues = HotKeys;
         Subset.Values = Hot;
         for (Index = 0; Index < KeyCount; Index++) {
-            Keys[Index] = Index < ARRAYSIZE(Neighbors) ?
-                          Neighbors[Index] : Index * 16 + 1;
+            if (HotKeys == KeyCount) {
+                Keys[Index] = Index * 2 + 1;
+            } else {
+                Keys[Index] = Index < ARRAYSIZE(Neighbors) ?
+                              Neighbors[Index] : Index * 16 + 1;
+            }
             Pairs[Index].Vertex1 = 0;
             Pairs[Index].Vertex2 = Keys[Index];
         }
@@ -357,14 +361,32 @@ RunCase(
         Subset.NumberOfValues = KeyCount + 1;
         CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
         Subset.NumberOfValues = HotKeys;
-        Hot[0] = 1;
+        Hot[0] = 0;
         CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
         Hot[0] = Keys[0];
+        if (HotKeys == KeyCount) {
+            //
+            // V == 2N and K == N.  The map fits exactly after V + N.
+            // Reject a shorter allocation or overlapping detail arrays.
+            //
+
+            HostAssigned[0] = 0xffffffffu;
+            Gpu.NumberOfVertices++;
+            CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
+            CHECK(HostAssigned[0] == 0xffffffffu);
+            Gpu.NumberOfVertices--;
+            Info.SubsetHitsPerGpuSectorSizeInBytes += Vertices * 8;
+            CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
+            Info.SubsetHitsPerGpuSectorSizeInBytes -= Vertices * 8;
+            Info.AssignedSizeInBytes = (HotKeys - 1) * sizeof(ULONG);
+            CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
+            CHECK(HostAssigned[0] == 0xffffffffu);
+            Info.AssignedSizeInBytes = Bytes;
+        }
         CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_OK);
     }
 
     LocksSize = CU_COVERAGE_SCRATCH_BYTES(&Info);
-    LocksSize += HotKeys * sizeof(ULONG);
     CUDA_CHECK(cudaMalloc((PVOID *)&Gpu.CuVertexLocks, LocksSize));
     CUDA_CHECK(cudaMemsetAsync(Gpu.CuVertexLocks, 0xa5, LocksSize, Stream));
     //
@@ -383,14 +405,33 @@ RunCase(
 
     if (HotKeys) {
         CHECK(GraphCuCoverageV2(&Gpu, CuCoverageUpload) == S_OK);
+        CUDA_CHECK(cudaMemsetAsync(Gpu.CuVertexLocks, 0xa5,
+                                   (Vertices + KeyCount) * sizeof(ULONG),
+                                   Stream));
+        if (HotKeys == KeyCount) {
+            SIZE_T Offset;
+
+            Offset = (Vertices + KeyCount) * sizeof(ULONG);
+            CUDA_CHECK(cudaMemcpyAsync(HostAssigned,
+                                       (PBYTE)Gpu.CuVertexLocks + Offset,
+                                       HotKeys * sizeof(ULONG),
+                                       cudaMemcpyDeviceToHost,
+                                       Stream));
+            CUDA_CHECK(cudaStreamSynchronize(Stream));
+            for (Index = 0; Index < HotKeys; Index++) {
+                CHECK(HostAssigned[Index] == Index);
+            }
+        }
         if (HotKeys == 17) {
             //
             // Exercise the primary with only its own scratch.  All edge
             // indices must come from the paired spare's allocation.
             //
 
-            Spare.CuVertexLocks = Gpu.CuVertexLocks;
             Gpu.CuHostSpareGraph = &Spare;
+            CHECK(GraphCuCoverageV2(&Gpu, CuCoverageUpload) == E_INVALIDARG);
+            CHECK(GraphCuCoverageV2(&Gpu, CuCoverageCalculate) == E_UNEXPECTED);
+            Spare.CuVertexLocks = Gpu.CuVertexLocks;
             CUDA_CHECK(cudaMalloc((PVOID *)&Gpu.CuVertexLocks,
                                   CU_COVERAGE_SCRATCH_BYTES(&Info)));
         }
@@ -475,6 +516,15 @@ main(
     cudaStream_t Stream;
     cudaError_t DeviceCountResult;
 
+    //
+    // A word count that wraps at 32 bits must not admit a short buffer.
+    //
+
+    CHECK(!CuCoverageMapOffset(0xffffff00u, 255, 2, 4096, 272));
+    CHECK(!CuCoverageMapOffset(32, 48, 33, 4096, 272));
+    CHECK(CuCoverageMapOffset(0x80000000u, 0x40000000u, 0x40000000u,
+                              1ULL << 34, 272) == (3ULL << 32));
+
     DeviceCountResult = cudaGetDeviceCount(&Devices);
     if (DeviceCountResult == cudaErrorNoDevice ||
         DeviceCountResult == cudaErrorInsufficientDriver ||
@@ -488,6 +538,7 @@ main(
         CHECK(!RunCase(Sizes[Index], TRUE, FALSE, 0, 0, Stream));
         CHECK(!RunCase(Sizes[Index], FALSE, TRUE, 0, 0, Stream));
     }
+    CHECK(!RunCase(0, FALSE, FALSE, 1024, 1024, Stream));
     CHECK(!RunCase(0, FALSE, FALSE, 5, 6, Stream));
     CHECK(!RunCase(0, FALSE, FALSE, 5, MAX_HOT_KEYS + 1, Stream));
     //

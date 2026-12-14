@@ -51,10 +51,6 @@ PrepareCoverageIndices(
     ULONG Edge = 0;
     ULONG Index;
 
-    if (!Count || Count > NumberOfKeys || IsUsingAssigned16(Graph)) {
-        return S_FALSE;
-    }
-
     //
     // Host Assigned is idle until the first winner or tracing read.  During
     // LoadInfo it can stage one ULONG per subset key.  Merge dense sorted
@@ -199,6 +195,7 @@ GraphCuCoverageV2(
     const size_t LineBytes =
         (size_t)Info->NumberOfAssignedPerCacheLineSizeInBytes;
     const size_t Prefix = sizeof(COVERAGE_SUMMARY) + SectorBytes + LargeBytes;
+    const size_t DetailEnd = Prefix + PageBytes + LineBytes;
     const uint32_t NumberOfPages = Info->AssignedArrayNumberOfPages;
     const uint32_t NumberOfLines = Info->AssignedArrayNumberOfCacheLines;
     const uint32_t NumberOfSectors = Info->AssignedArrayNumberOfGpuSectors;
@@ -206,29 +203,49 @@ GraphCuCoverageV2(
     uint8_t *Base = (uint8_t *)Graph->CuVertexLocks;
     COVERAGE_SUMMARY *Device = (COVERAGE_SUMMARY *)Base;
     COVERAGE_SUMMARY Summary;
-    uint32_t *Indices;
+    const uint32_t *Indices = nullptr;
     uint32_t *Sectors;
     uint32_t *LargePages;
     uint8_t *Pages;
     uint8_t *Lines;
+    size_t MapOffset = Capacity;
 
+    if (Subset) {
+        const KEYS_SUBSET *Keys = Graph->Context->KeysSubset;
+
+        //
+        // Round zero scans vertices directly.  The apply loops in
+        // Graph.cu enqueue at most one neighbor per peeled order slot.
+        // Reserve all V + N words even on a cyclic attempt.  Check the
+        // identical layout before staging, uploading or using the map.
+        //
+
+        MapOffset = CuCoverageMapOffset(
+            Graph->NumberOfVertices,
+            Graph->NumberOfKeys,
+            Keys ? Keys->NumberOfValues : 0,
+            Capacity,
+            DetailEnd
+        );
+        if (Narrow || !MapOffset || !Graph->Assigned ||
+            Capacity - MapOffset > Info->AssignedSizeInBytes) {
+            return Operation == CuCoveragePrepare ? S_FALSE : E_INVALIDARG;
+        }
+    }
     if (Operation == CuCoveragePrepare) {
         return Subset ? PrepareCoverageIndices(Graph) : E_INVALIDARG;
     }
-    if (!Base || Prefix + PageBytes + LineBytes > Capacity) {
+    if (!Base || DetailEnd > Capacity) {
         return E_UNEXPECTED;
     }
-    Indices = (uint32_t *)(Base + Capacity);
     if (Operation == CuCoverageUpload) {
-        const KEYS_SUBSET *Keys = Graph->Context->KeysSubset;
-
-        if (!Subset || Narrow || !Keys || !Keys->NumberOfValues ||
-            Keys->NumberOfValues > Graph->NumberOfKeys) {
+        if (!Subset || (Graph->CuHostSpareGraph &&
+                        Graph->CuHostSpareGraph != Graph)) {
             return E_INVALIDARG;
         }
-        if (cudaMemcpyAsync(Indices,
+        if (cudaMemcpyAsync(Base + MapOffset,
                             Graph->Assigned,
-                            sizeof(ULONG) * Keys->NumberOfValues,
+                            Capacity - MapOffset,
                             cudaMemcpyHostToDevice,
                             Stream) != cudaSuccess ||
             cudaStreamSynchronize(Stream) != cudaSuccess) {
@@ -297,6 +314,17 @@ GraphCuCoverageV2(
         return E_INVALIDARG;
     }
 
+    if (Subset) {
+        const GRAPH *Spare = Graph->CuHostSpareGraph;
+        const uint8_t *Owner = Spare ? (const uint8_t *)Spare->CuVertexLocks :
+                                       Base;
+
+        if (!Owner) {
+            return E_UNEXPECTED;
+        }
+        Indices = (const uint32_t *)(Owner + MapOffset);
+    }
+
     //
     // Every atomic accumulator starts at zero, including the entire array
     // of sector visits. A single warp overwrites each 4 KiB subset page.
@@ -312,13 +340,6 @@ GraphCuCoverageV2(
         const uint32_t Count = Graph->Context->KeysSubset->NumberOfValues;
         const uint32_t Blocks = (Count - 1) / 256 + 1;
         const uint32_t FoldBlocks = (NumberOfLines - 1) / 512 + 1;
-        const GRAPH *Spare = Graph->CuHostSpareGraph;
-
-        if (Spare && Spare != Graph) {
-            uint8_t *Owner = (uint8_t *)Spare->CuVertexLocks;
-
-            Indices = (uint32_t *)(Owner + Capacity);
-        }
 
         GraphCuCoveragePairsKernel<<<Blocks, 256, 0, Stream>>>(
             (const uint2 *)Graph->CuDeviceVertexPairs, Indices, Count,

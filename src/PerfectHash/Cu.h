@@ -2132,11 +2132,46 @@ typedef enum _CU_COVERAGE_OPERATION {
 
 //
 // Allow for a fixed summary even on graphs with very small frontiers.
-// Persistent subset indices follow this region in the same allocation.
 //
 
 #define CU_COVERAGE_SCRATCH_BYTES(Info) \
     ALIGN_UP_XMMWORD(max((Info)->CuVertexLocksSizeInBytes, (ULONGLONG)4096))
+
+//
+// Place K immutable subset indices in the last K words of the spare's
+// scratch.  In Graph.cu, frontier A can use V words, but frontier B
+// gets at most N entries from GraphCuPeelNeighborVertex, one per key.
+// Also preserve all coverage details until selection.  Return zero to
+// use the host hash if either region would overlap the map.
+//
+
+FORCEINLINE
+ULONGLONG
+CuCoverageMapOffset(
+    _In_ ULONG Vertices,
+    _In_ ULONG NumberOfKeys,
+    _In_ ULONG Count,
+    _In_ ULONGLONG Capacity,
+    _In_ ULONGLONG DetailEnd
+    )
+{
+    ULONGLONG Offset;
+    ULONGLONG FrontierEnd;
+    ULONGLONG Bytes;
+
+    Bytes = (ULONGLONG)Count * sizeof(ULONG);
+    if (!Count || Count > NumberOfKeys || NumberOfKeys > Vertices ||
+        Bytes > Capacity) {
+        return 0;
+    }
+
+    Offset = Capacity - Bytes;
+    FrontierEnd = ((ULONGLONG)Vertices + NumberOfKeys) * sizeof(ULONG);
+    if (Offset < FrontierEnd || Offset < DetailEnd) {
+        return 0;
+    }
+    return Offset;
+}
 
 #define USES_CU_COVERAGE(Graph)                                          \
     (WantsAssignedMemoryCoverage(Graph) ||                               \
