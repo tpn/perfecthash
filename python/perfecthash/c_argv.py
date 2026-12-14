@@ -17,6 +17,12 @@ def render_create_c_argv(request: CreateRequest) -> list[str]:
     if request.compile:
         argv.append("--Compile")
 
+    if request.binary_only:
+        argv.append("--BinaryOnly")
+
+    if request.skip_test_after_create:
+        argv.append("--SkipTestAfterCreate")
+
     if request.disable_csv_output_file:
         argv.append("--DisableCsvOutputFile")
 
@@ -53,6 +59,9 @@ def render_bulk_create_c_argv(request: BulkCreateRequest) -> list[str]:
 
     if request.compile:
         argv.append("--Compile")
+
+    if request.binary_only:
+        argv.append("--BinaryOnly")
 
     if request.skip_test_after_create:
         argv.append("--SkipTestAfterCreate")

@@ -734,78 +734,58 @@ Return Value:
             KeysBitmap->Flags.HasZero = TRUE;
         }
 
-        if (Rtl->CpuFeatures.BMI1 && Rtl->CpuFeatures.POPCNT) {
+        //
+        // Count each bit position in a separate byte.  Accumulate at most
+        // 255 keys before merging into the histogram so that counts never
+        // carry into the next byte.
+        //
 
-            //
-            // Fast version that will inline popcnt and tzcnt.
-            //
+        Index = 0;
+        while (Index < NumberOfKeys) {
+            const ULONG_PTR Remaining = NumberOfKeys - Index;
+            const ULONG_PTR End = Index + (Remaining < 255 ? Remaining : 255);
+            const ULONGLONG LowBits = 0x0101010101010101ULL;
+            ULONGLONG Counts[4] = { 0 };
 
-            //
-            // Process the first element outside of the loop.
-            //
+            for (; Index < End; Index++) {
+                ULONGLONG Expanded;
 
-            Prev = Key = *Values++;
-
-            PopCount = (BYTE)PopulationCount32_POPCNT(Key);
-            Stats.PopCount[PopCount] += 1;
-
-            while (Key) {
-                Bit = TrailingZeros32_BMI1(Key);
-                Key &= Key - 1U;
-                Bitmap |= (1U << Bit);
-                Stats.BitCount[Bit] += 1;
-            }
-
-            //
-            // Process the remaining values whilst verifying that the keys are
-            // sorted and unique during each loop iteration.
-            //
-
-            for (Index = 1; Index < NumberOfKeys; Index++) {
-                Key = *Values++;
-
-                if (Prev > Key) {
-                    return PH_E_KEYS_NOT_SORTED;
-                } else if (Prev == Key) {
-                    return PH_E_DUPLICATE_KEYS_DETECTED;
-                }
-
-                Prev = Key;
-
-                PopCount = (BYTE)PopulationCount32_POPCNT(Key);
-                Stats.PopCount[PopCount] += 1;
-
-                while (Key) {
-                    Bit = TrailingZeros32_BMI1(Key);
-                    Key &= Key - 1U;
-                    Bitmap |= (1U << Bit);
-                    Stats.BitCount[Bit] += 1;
-                }
-            }
-
-        } else {
-
-            for (Index = 0; Index < NumberOfKeys; Index++) {
-                Key = *Values++;
-
-                if (Index > 0) {
-                    if (Prev > Key) {
-                        return PH_E_KEYS_NOT_SORTED;
-                    } else if (Prev == Key) {
+                Key = KeyArray[Index];
+                if (Index != 0 && Key <= Prev) {
+                    if (Key == Prev) {
                         return PH_E_DUPLICATE_KEYS_DETECTED;
                     }
+                    return PH_E_KEYS_NOT_SORTED;
                 }
 
                 Prev = Key;
-
-                PopCount = (BYTE)Rtl->PopulationCount32(Key);
+                Bitmap |= Key;
+                if (Rtl->CpuFeatures.POPCNT) {
+                    PopCount = (BYTE)__popcnt(Key);
+                } else {
+                    PopCount = (BYTE)Rtl->PopulationCount32(Key);
+                }
                 Stats.PopCount[PopCount] += 1;
 
-                while (Key) {
-                    Bit = Rtl->TrailingZeros32(Key);
-                    Key &= Key - 1U;
-                    Bitmap |= (1U << Bit);
-                    Stats.BitCount[Bit] += 1;
+                //
+                // The low four counters start at bits 0, 8, 16 and 24.
+                // Shift a copy left by 32 - 4 so bits 4, 12, 20 and 28
+                // start the high four counters.  With at most three right
+                // shifts the overlapping bits 28 through 31 are never read.
+                //
+
+                Expanded = (ULONGLONG)Key | ((ULONGLONG)Key << 28);
+                for (Bit = 0; Bit < 4; Bit++) {
+                    Counts[Bit] += (Expanded >> Bit) & LowBits;
+                }
+            }
+
+            for (Bit = 0; Bit < 4; Bit++) {
+                for (Offset = 0; Offset < 32; Offset += 8) {
+                    Stats.BitCount[Bit + Offset] +=
+                        (BYTE)(Counts[Bit] >> Offset);
+                    Stats.BitCount[Bit + Offset + 4] +=
+                        (BYTE)(Counts[Bit] >> (Offset + 32));
                 }
             }
         }
@@ -918,10 +898,8 @@ Routine Description:
 
     Loads statistics about a set of 64-bit keys during initialization.
 
-    N.B. This routine has been copied-and-pasted from the 32-bit routine above
-         with the necessary types and intrinsic function names changed.  If you
-         need to make additional changes to it, make sure the 32-bit routine
-         above is also updated accordingly.
+    Keep validation and statistics consistent with the 32-bit routine.
+    Only the sorted 32-bit path batches bit counts.
 
 Arguments:
 

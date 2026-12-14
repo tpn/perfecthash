@@ -183,6 +183,17 @@ Return Value:
     Item->FileId = FileId = FileWorkIdToFileId(FileWorkId);
 
     //
+    // Skip the same files during prepare, save and close. Complete the
+    // callback normally so waiters still receive each file event.
+    //
+
+    if (Table->TableCreateFlags.BinaryOnly &&
+        FileId != FileTableFileId &&
+        FileId != FileTableInfoStreamId) {
+        goto End;
+    }
+
+    //
     // Determine if this is a context file.  Context files get treated
     // differently to normal table output files in that they are only
     // prepared and saved once per context instance.
@@ -331,20 +342,21 @@ Return Value:
 
             if (IsValidUnicodeString(NewStreamName)) {
 
-                Item->Flags.PrepareOnce = TRUE;
+                //
+                // Windows renames a stream with its owning file. On POSIX,
+                // each stream is a separate file and must schedule its own
+                // rename when a resize changes the table name.
+                //
 
-                //
-                // Streams don't need more than one prepare call, as their path
-                // hangs off their owning file's path (and thus, will inherit
-                // its scheduled rename), and their size never changes.  If we
-                // dereference *File and it's non-NULL, it means the stream has
-                // already been prepared, in which case, we can jump straight to
-                // the end.
-                //
+#ifdef PH_WINDOWS
+                Item->Flags.PrepareOnce = TRUE;
+#else
+                Item->Flags.PrepareOnce = !TableResizeRequiresRename(Table);
+#endif
 
                 ASSERT(Eof->Type == EofInitTypeFixed);
 
-                if (*File) {
+                if (Item->Flags.PrepareOnce && *File) {
                     goto End;
                 }
 
@@ -678,12 +690,14 @@ Return Value:
         }
 
         //
-        // As above (in the save logic), if *File is NULL, use E_UNEXPECTED
-        // as our Result.
+        // During rollback a failure may have prevented file preparation.
+        // An absent file needs no cleanup and must not mask that failure.
         //
 
         if (!*File) {
-            Result = E_UNEXPECTED;
+            if (!Item->EndOfFile || Item->EndOfFile->QuadPart != 0) {
+                Result = E_UNEXPECTED;
+            }
             goto End;
         }
 
@@ -955,10 +969,14 @@ Return Value:
         }
 
         //
-        // If the table indicates a table resize requires rename, schedule one.
+        // Fixed names such as CMakeLists.txt move with their directory.
+        // Re-run their prepare callbacks to pick up the new table name.
         //
 
-        if (TableResizeRequiresRename(Table)) {
+        if (TableResizeRequiresRename(Table) &&
+            !Table->Rtl->RtlEqualUnicodeString(&File->Path->FullPath,
+                                               &Path->FullPath,
+                                               PH_PATH_CASE_INSENSITIVE)) {
             Result = File->Vtbl->ScheduleRename(File, Path);
             if (FAILED(Result)) {
                 PH_ERROR(PerfectHashFileScheduleRename, Result);

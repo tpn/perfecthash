@@ -138,6 +138,11 @@ Return Value:
     return PH_E_NOT_IMPLEMENTED;
 #else
 
+    if (!Table->VSSolutionFile) {
+        ReleasePerfectHashTableLockExclusive(Table);
+        return PH_E_TABLE_COMPILATION_NOT_AVAILABLE;
+    }
+
     //
     // Argument validation complete.
     //

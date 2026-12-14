@@ -86,6 +86,20 @@ def create(
             help="Emit the C CLI --Compile flag.",
         ),
     ] = False,
+    binary_only: Annotated[
+        bool,
+        typer.Option(
+            "--binary-only",
+            help="Emit --BinaryOnly to skip generated source and build files.",
+        ),
+    ] = False,
+    skip_test_after_create: Annotated[
+        bool,
+        typer.Option(
+            "--skip-test-after-create",
+            help="Emit the C CLI --SkipTestAfterCreate flag.",
+        ),
+    ] = False,
     disable_csv_output_file: Annotated[
         bool,
         typer.Option(
@@ -160,12 +174,16 @@ def create(
     ] = False,
 ) -> None:
     """Generate an offline table via the existing C create workflow."""
+    if binary_only and compile_:
+        raise typer.BadParameter("--binary-only cannot be combined with --compile")
     request = CreateRequest(
         keys_path=keys_path,
         output_dir=output_dir,
         hash_function=hash_function,
         maximum_concurrency=maximum_concurrency,
         compile=compile_,
+        binary_only=binary_only,
+        skip_test_after_create=skip_test_after_create,
         disable_csv_output_file=disable_csv_output_file,
         do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
         use_bipartite_graph=bipartite,
@@ -233,6 +251,13 @@ def bulk_create(
         typer.Option(
             "--compile",
             help="Emit the C CLI --Compile flag.",
+        ),
+    ] = False,
+    binary_only: Annotated[
+        bool,
+        typer.Option(
+            "--binary-only",
+            help="Emit --BinaryOnly to skip generated source and build files.",
         ),
     ] = False,
     skip_test_after_create: Annotated[
@@ -337,12 +362,15 @@ def bulk_create(
     ] = False,
 ) -> None:
     """Generate offline tables for a directory of keys via C bulk-create."""
+    if binary_only and compile_:
+        raise typer.BadParameter("--binary-only cannot be combined with --compile")
     request = BulkCreateRequest(
         keys_dir=keys_dir,
         output_dir=output_dir,
         hash_function=hash_function,
         maximum_concurrency=maximum_concurrency,
         compile=compile_,
+        binary_only=binary_only,
         skip_test_after_create=skip_test_after_create,
         quiet=quiet,
         disable_csv_output_file=disable_csv_output_file,

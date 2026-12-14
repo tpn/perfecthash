@@ -9,7 +9,29 @@ The branch promotes the legacy `Chm02` CUDA path from a CPU-assisted bring-up
  (`IsAcyclic`, `Assign`, `Verify`) onto the GPU while keeping CPU-oracle-style
  validation and debugging support available during bring-up.
 
-## Goals
+## Current FastRange behavior
+
+A verified 32-bit FastRange first winner can skip CPU replay when
+`--SkipMemoryCoverageInFirstGraphWinsMode` is set. The GPU still verifies
+each key and the winning assignment is copied to the host. Coverage,
+narrow tables, paranoid mode, skipped verification and comparison or debug
+requests retain CPU replay.
+
+`--CompareGpuAndCpuGraphs` validates the GPU peel order and runs the CPU
+acyclicity check independently of debug logging. Different valid orders
+are allowed. Once the GPU accepts a graph, a CPU-only collision, a CPU
+cycle or an invalid GPU order stops the solve with
+`PH_E_INVARIANT_CHECK_FAILED`. Failure to allocate comparison scratch
+returns `PH_I_OUT_OF_MEMORY` without saving a table. With only
+`PH_DEBUG_CUDA_CHM02` enabled, order validation is diagnostic.
+
+The CSV counters are per table. `GpuAndCpuAddKeysSuccess` counts successful
+replays. `GpuAndCpuIsAcyclicSuccess` counts successful comparisons.
+`GpuIsAcyclicButCpuIsCyclicFailures` counts CPU cycles after a successful
+GPU peel, even when the GPU order is also invalid. The last two counters
+stay zero unless the CPU acyclicity check runs.
+
+## Original branch goals
 
 - Fix correctness blockers in the existing `Chm02` CUDA path.
 - Make known-seed CLI runs succeed on Linux in both no-file-io and file-io
@@ -20,7 +42,7 @@ The branch promotes the legacy `Chm02` CUDA path from a CPU-assisted bring-up
   - timing-field presence
 - Expose explicit per-phase CUDA timing fields for measurement.
 
-## Current Mainline Meaning
+## Original Mainline Meaning
 
 For this branch, “mainline” means:
 
@@ -79,9 +101,8 @@ These are synchronized phase timings around the CUDA-backed phase wrappers, not
 
 Compatibility note:
 
-- this branch preserves the historical
-  `GpuIsAcyclicButCpuIsCyclicFailures` column as a zero-valued compatibility
-  stub in order to keep downstream CSV column positions stable
+- the original branch kept `GpuIsAcyclicButCpuIsCyclicFailures` as a
+  zero-valued stub. The column now records CPU cycles as described above.
 - this branch intentionally adds the four `Cu*` timing fields above
 - the existing non-CUDA timing fields should continue to use the same timing
   base; the Linux `QueryPerformanceFrequency()` fix is included specifically so
@@ -93,8 +114,8 @@ Compatibility note:
 - Cyclic graphs are expected to return normal non-success solve results; they
   are not considered internal errors.
 - CUDA-disabled builds are expected to continue using the non-CUDA code paths.
-- GPU order-validation and extra CPU-oracle diagnostics are debug-only aids,
-  controlled by `PH_DEBUG_CUDA_CHM02`.
+- The original branch enabled order validation and CPU checks through
+  `PH_DEBUG_CUDA_CHM02`. Callers can now request them explicitly.
 - Non-debug runs are expected to surface failure through the normal `HRESULT`
   and verification paths, not through verbose stderr diagnostics.
 - The current serial CUDA kernels are correctness-first and must not be treated

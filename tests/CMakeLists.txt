@@ -328,6 +328,13 @@ target_compile_definitions(perfecthash_subset_hits_test PRIVATE _PERFECT_HASH_IN
 target_include_directories(perfecthash_subset_hits_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
 add_test(NAME perfecthash_unit_tests.KeysSubsetCacheLineHits COMMAND perfecthash_subset_hits_test)
 
+add_executable(perfecthash_keys_stats_test KeysStatsTest.c)
+target_link_libraries(perfecthash_keys_stats_test PRIVATE PerfectHashOnlineCoreStatic)
+target_compile_definitions(perfecthash_keys_stats_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+target_include_directories(perfecthash_keys_stats_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+add_test(NAME perfecthash_unit_tests.KeysStats32 COMMAND perfecthash_keys_stats_test)
+set_tests_properties(perfecthash_unit_tests.KeysStats32 PROPERTIES LABELS fast)
+
 add_executable(perfecthash_downsize64_test Downsize64Test.c)
 target_link_libraries(perfecthash_downsize64_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_downsize64_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
@@ -625,6 +632,13 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         NAME perfecthash.cli.nofileio
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_nofileio.py
             $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+    )
+
+    add_test(
+        NAME perfecthash.cli.binary-only
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_binary_only.py
+            $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+            $<$<TARGET_EXISTS:PerfectHashLLVM>:--jit>
     )
 
     add_test(
@@ -1221,6 +1235,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             NAME perfecthash.cuda.chm02.bipartite-fastrange-resize
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_fastrange_peeling.py
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
+                $<TARGET_FILE:PerfectHashBulkCreateExe>
         )
 
         add_test(

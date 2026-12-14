@@ -116,7 +116,7 @@ Return Value:
 
     do {
         Count++;
-        Bytes += 2;
+        Bytes += sizeof(WCHAR);
         Digit = Value % 10;
         Value = Value / 10;
         Char = IntegerToWCharTable[Digit];
@@ -132,7 +132,7 @@ Return Value:
     if (NumberOfZerosToPad) {
         do {
             Count++;
-            Bytes += 2;
+            Bytes += sizeof(WCHAR);
             *Dest-- = L'0';
         } while (--NumberOfZerosToPad);
     }
@@ -257,7 +257,7 @@ Return Value:
 
     do {
         Count++;
-        Bytes += 2;
+        Bytes += sizeof(WCHAR);
         Digit = Value % 10;
         Value = Value / 10;
         Char = IntegerToWCharTable[Digit];
@@ -273,7 +273,7 @@ Return Value:
     if (NumberOfZerosToPad) {
         do {
             Count++;
-            Bytes += 2;
+            Bytes += sizeof(WCHAR);
             *Dest-- = L'0';
         } while (--NumberOfZerosToPad);
     }

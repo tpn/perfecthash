@@ -280,7 +280,7 @@ Abstract:
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(GpuIsAcyclicButCpuIsCyclicFailures,                                                \
-          0,                                                                                 \
+          Context->GpuIsAcyclicButCpuIsCyclicFailures,                                       \
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(GpuAndCpuAddKeysSuccess,                                                           \

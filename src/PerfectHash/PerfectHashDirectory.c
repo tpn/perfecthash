@@ -14,6 +14,14 @@ Abstract:
 
 --*/
 
+//
+// Expose O_PATH for search-only access to POSIX resize archives.
+//
+
+#if defined(PH_LINUX) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include "stdafx.h"
 
 PERFECT_HASH_DIRECTORY_INITIALIZE PerfectHashDirectoryInitialize;
@@ -1099,7 +1107,7 @@ Return Value:
     Rtl = Directory->Rtl;
     Equal = Rtl->RtlEqualUnicodeString(&Directory->Path->FullPath,
                                        &NewPath->FullPath,
-                                       TRUE);
+                                       PH_PATH_CASE_INSENSITIVE);
 
     if (Equal) {
         Result = PH_E_RENAME_PATH_IS_SAME_AS_CURRENT_PATH;
@@ -1163,6 +1171,201 @@ End:
     return Result;
 }
 
+#ifndef PH_WINDOWS
+
+static
+BOOL
+ArchiveAndReplaceDirectory(
+    _In_ PPERFECT_HASH_DIRECTORY Directory,
+    _In_ PPERFECT_HASH_PATH Archive
+    )
+{
+    INT Old;
+    INT Flags = O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+    INT Length;
+    ULONG Index;
+    PSTR Name;
+    PSTR Suffix;
+    PSTR Destination;
+    PSTR ArchivePath;
+    CHAR UniqueName[NAME_MAX + 1];
+    SIZE_T NameLimit = NAME_MAX;
+    BOOL Success = FALSE;
+
+    Destination = CreateStringFromWide(Directory->RenamePath->FullPath.Buffer);
+    if (!Destination) {
+        return FALSE;
+    }
+
+    ArchivePath = CreateStringFromWide(Archive->FullPath.Buffer);
+    if (!ArchivePath) {
+        FREE_PTR(&Destination);
+        return FALSE;
+    }
+
+    //
+    // Pin the "old" directory for both the move and any rollback. Never
+    // follow a symlink at this component, even if it replaces a directory
+    // we just created.
+    //
+
+    Suffix = strrchr(ArchivePath, '/');
+    if (!Suffix || !Suffix[1]) {
+        SetLastError(EINVAL);
+        goto End;
+    }
+    *Suffix++ = '\0';
+
+#if defined(PATH_MAX)
+    //
+    // The old directory may contain longer names than the new one.
+    // If the archive and a child could reach PATH_MAX, keep the entire
+    // archive path no longer than the directory being replaced. Retain
+    // the end of the timestamp and leave room for collision suffixes.
+    //
+
+    if (strlen(ArchivePath) + 2 * (1 + NAME_MAX) >= PATH_MAX) {
+        SIZE_T Prefix = strlen(ArchivePath) + 1;
+        SIZE_T Available;
+
+        if (strlen(Destination) <= Prefix) {
+            SetLastError(ENAMETOOLONG);
+            goto End;
+        }
+
+        NameLimit = min(NameLimit, strlen(Destination) - Prefix);
+        Available = (NameLimit > 11 ? NameLimit - 11 : 1);
+        if (strlen(Suffix) > Available) {
+            Suffix += strlen(Suffix) - Available;
+        }
+    }
+#endif
+
+#if defined(O_PATH)
+    Flags |= O_PATH;
+#elif defined(O_SEARCH)
+    Flags |= O_SEARCH;
+#else
+    Flags |= O_RDONLY;
+#endif
+    Old = open(ArchivePath, Flags);
+    if (Old == -1) {
+        SetLastError(errno);
+        goto End;
+    }
+
+    //
+    // Reserve an empty directory that renameat can replace. If the clock
+    // repeats a timestamp, keep the prior archive and try a new suffix.
+    //
+
+    Name = Suffix;
+    for (Index = 1; mkdirat(Old, Name, 0755) != 0; Index++) {
+        if (errno != EEXIST || Index == 0) {
+            SetLastError(errno);
+            goto Close;
+        }
+        Length = snprintf(UniqueName, sizeof(UniqueName), "%s_%u",
+                          Suffix, (unsigned)Index);
+        if (Length < 0 || (SIZE_T)Length > NameLimit) {
+            SetLastError(ENAMETOOLONG);
+            goto Close;
+        }
+        Name = UniqueName;
+    }
+
+    if (renameat(AT_FDCWD, Destination, Old, Name) != 0) {
+        SetLastError(errno);
+        unlinkat(Old, Name, AT_REMOVEDIR);
+        goto Close;
+    }
+
+    Success = MoveFileExW(Directory->Path->FullPath.Buffer,
+                          Directory->RenamePath->FullPath.Buffer,
+                          0);
+
+    //
+    // Reserve the destination before restoring the prior output. If
+    // another directory already occupies the name, leave the prior
+    // table in the archive.
+    //
+
+    if (!Success && mkdir(Destination, 0755) == 0) {
+        if (renameat(Old, Name, AT_FDCWD, Destination) != 0) {
+            ULONG Error = GetLastError();
+
+            SetLastError(errno);
+            SYS_ERROR(renameat);
+            rmdir(Destination);
+            SetLastError(Error);
+        }
+    }
+
+Close:
+    close(Old);
+
+End:
+    FREE_PTR(&ArchivePath);
+    FREE_PTR(&Destination);
+
+    return Success;
+}
+
+#endif
+
+static
+HRESULT
+PrepareRenamedFilePath(
+    _In_ PPERFECT_HASH_FILE File,
+    _In_ PCUNICODE_STRING NewDirectory,
+    _Out_ PPERFECT_HASH_PATH *NewPath
+    )
+{
+    HRESULT Result;
+    PPERFECT_HASH_PATH Path;
+
+    AcquirePerfectHashFileLockShared(File);
+
+    if (IsFileReadOnly(File) ||
+        !IsFileClosed(File) ||
+        IsFileRenameScheduled(File) ||
+        File->Rtl->RtlEqualUnicodeString(&File->Path->Directory,
+                                         NewDirectory,
+                                         PH_PATH_CASE_INSENSITIVE)) {
+        Result = PH_E_INVARIANT_CHECK_FAILED;
+        goto End;
+    }
+
+    Result = File->Vtbl->CreateInstance(File,
+                                        NULL,
+                                        &IID_PERFECT_HASH_PATH,
+                                        &Path);
+    if (FAILED(Result)) {
+        goto End;
+    }
+
+    Result = Path->Vtbl->Create(Path,
+                                File->Path,
+                                NewDirectory,
+                                NULL,           // DirectorySuffix
+                                NULL,           // NewBaseName
+                                NULL,           // BaseNameSuffix
+                                NULL,           // NewExtension
+                                NULL,           // NewStreamName
+                                NULL,           // Parts
+                                NULL);          // Reserved
+    if (FAILED(Result)) {
+        RELEASE(Path);
+        goto End;
+    }
+
+    *NewPath = Path;
+
+End:
+    ReleasePerfectHashFileLockShared(File);
+    return Result;
+}
+
 PERFECT_HASH_DIRECTORY_DO_RENAME PerfectHashDirectoryDoRename;
 
 _Use_decl_annotations_
@@ -1197,9 +1400,10 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
     BOOL Success;
-    BOOLEAN Equal;
+    SIZE_T Count;
+    SIZE_T Index;
+    PALLOCATOR Allocator;
     ULONG LastError;
     ULONG MoveFileFlags;
     HRESULT Result = S_OK;
@@ -1209,7 +1413,7 @@ Return Value:
     PPERFECT_HASH_FILE File = NULL;
     PPERFECT_HASH_PATH Path;
     PCUNICODE_STRING NewDirectory;
-    BOOLEAN FileInvariantCheckFailed = FALSE;
+    PPERFECT_HASH_PATH *Paths = NULL;
 
     //
     // Validate arguments.
@@ -1240,13 +1444,57 @@ Return Value:
     }
 
     //
+    // Prepare all file paths before moving either directory. The exclusive
+    // directory lock keeps the list stable until the paths are installed.
+    // On failure the caller can still release the original files normally.
+    //
+
+    Allocator = Directory->Allocator;
+    List = Directory->FilesList;
+    Count = List->NumberOfEntries;
+    NewDirectory = &Directory->RenamePath->FullPath;
+    if (Count) {
+        Paths = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(*Paths));
+        if (!Paths) {
+            return E_OUTOFMEMORY;
+        }
+    }
+
+    Entry = List->ListHead.Flink;
+    for (Index = 0; Index < Count; Index++) {
+        if (Entry == &List->ListHead) {
+            Result = PH_E_INVARIANT_CHECK_FAILED;
+            goto Error;
+        }
+
+        File = CONTAINING_RECORD(Entry, PERFECT_HASH_FILE, ListEntry);
+        Result = PrepareRenamedFilePath(File, NewDirectory, &Paths[Index]);
+        if (FAILED(Result)) {
+            PH_ERROR(PrepareRenamedFilePath, Result);
+            goto Error;
+        }
+
+#if !defined(PH_WINDOWS) && defined(PATH_MAX)
+        if (Paths[Index]->FullPath.Length / sizeof(WCHAR) >= PATH_MAX) {
+            Result = PH_E_STRING_BUFFER_OVERFLOW;
+            goto Error;
+        }
+#endif
+        Entry = Entry->Flink;
+    }
+
+    if (Entry != &List->ListHead) {
+        Result = PH_E_INVARIANT_CHECK_FAILED;
+        goto Error;
+    }
+
+    //
     // Argument validation complete.  Continue with rename.  Unlike files,
     // we can't just specify "replace existing" when moving directories.  As
     // it's highly likely there will already be a directory in place with our
     // desired final name (i.e. the path currently captured in RenamePath), we
     // will move the existing one into an "old" subdirectory (that we may need
-    // to create first), appending the directory's creation time whilst we're
-    // at it.
+    // to create first), appending a timestamp to the archived name.
     //
 
     MoveFileFlags = 0;
@@ -1264,7 +1512,8 @@ Return Value:
     } else if (LastError != ERROR_ALREADY_EXISTS) {
 
         SYS_ERROR(MoveDirectoryEx);
-        return PH_E_SYSTEM_CALL_FAILED;
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        goto Error;
 
     } else {
 
@@ -1272,29 +1521,32 @@ Return Value:
         // N.B. This should probably be moved into its own subroutine.
         //
 
+#ifdef PH_WINDOWS
         HANDLE Handle;
+        BY_HANDLE_FILE_INFORMATION Information;
+        ULONG Collision = 0;
+        USHORT TimestampLength;
+#endif
         ULONG Value;
-        ULONG ShareMode;
-        ULONG DesiredAccess;
-        FILETIME CreationFileTime = { 0 };
         SYSTEMTIME CreationSysTime = { 0 };
         const UNICODE_STRING Old = RTL_CONSTANT_STRING(L"old");
-        WCHAR Buffer[] = L"_YYYY-MM-DD_hhmmss.SSS";
+        WCHAR Buffer[] = L"_YYYY-MM-DD_hhmmss.SSS_0000000000";
         UNICODE_STRING Suffix;
+        UNICODE_STRING ArchiveBaseName;
         PUNICODE_STRING String = &Suffix;
         PUNICODE_STRING Dir;
         PPERFECT_HASH_PATH ExistingPath;
         PCUNICODE_STRING BaseNameSuffix;
 
-        DesiredAccess = GENERIC_READ | GENERIC_WRITE;
-        ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-
+#ifdef PH_WINDOWS
         Handle = CreateFileW(Directory->RenamePath->FullPath.Buffer,
-                             DesiredAccess,
-                             ShareMode,
+                             FILE_READ_ATTRIBUTES,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE |
+                                 FILE_SHARE_DELETE,
                              NULL,
                              OPEN_EXISTING,
-                             FILE_FLAG_BACKUP_SEMANTICS,
+                             FILE_FLAG_BACKUP_SEMANTICS |
+                                 FILE_FLAG_OPEN_REPARSE_POINT,
                              NULL);
 
         if (!IsValidHandle(Handle)) {
@@ -1303,13 +1555,10 @@ Return Value:
             goto Error;
         }
 
-        //
-        // Get the creation file time, then convert into a system time.
-        //
-
-        Success = GetFileTime(Handle, &CreationFileTime, NULL, NULL);
+        Success = GetFileInformationByHandle(Handle, &Information);
         if (!Success) {
-            SYS_ERROR(GetFileTime);
+            SYS_ERROR(GetFileInformationByHandle);
+            CloseHandle(Handle);
             Result = PH_E_SYSTEM_CALL_FAILED;
             goto Error;
         }
@@ -1320,14 +1569,29 @@ Return Value:
             goto Error;
         }
 
-        Handle = NULL;
+        if (!(Information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (Information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            SetLastError(ERROR_ACCESS_DENIED);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
 
-        Success = FileTimeToSystemTime(&CreationFileTime, &CreationSysTime);
+        Success = FileTimeToSystemTime(&Information.ftCreationTime,
+                                       &CreationSysTime);
         if (!Success) {
             SYS_ERROR(FileTimeToSystemTime);
             Result = PH_E_SYSTEM_CALL_FAILED;
             goto Error;
         }
+
+#else
+        //
+        // POSIX directories have no portable creation time. Archive them
+        // using the current UTC time.
+        //
+
+        GetSystemTime(&CreationSysTime);
+#endif
 
 #define APPEND_TIME_FIELD(Field, Digits, Trailer)                        \
     Value = CreationSysTime.Field;                                       \
@@ -1354,6 +1618,39 @@ Return Value:
         APPEND_TIME_FIELD(wMilliseconds,  3,    0);
 
         //
+        // Construct a new path name.
+        //
+
+        ExistingPath = Directory->RenamePath;
+        NewDirectory = &Directory->RenamePath->Directory;
+        BaseNameSuffix = (PCUNICODE_STRING)&Suffix;
+
+        //
+        // Leave space in a 255-character component for the timestamp
+        // and a possible underscore followed by ten decimal digits.
+        //
+
+        ArchiveBaseName = ExistingPath->BaseName;
+        Value = (255 - 11) * sizeof(WCHAR) - Suffix.Length;
+        if (ArchiveBaseName.Length > Value) {
+            ArchiveBaseName.Length = (USHORT)Value;
+        }
+
+#ifdef PH_WINDOWS
+        TimestampLength = String->Length;
+
+RetryArchiveName:
+        if (Collision) {
+            Buffer[TimestampLength / sizeof(WCHAR)] = L'_';
+            String->Length = TimestampLength + sizeof(WCHAR);
+            if (!AppendIntegerToUnicodeString(String, Collision, 10, 0)) {
+                Result = PH_E_STRING_BUFFER_OVERFLOW;
+                goto Error;
+            }
+        }
+#endif
+
+        //
         // Create a new path instance.
         //
 
@@ -1364,22 +1661,14 @@ Return Value:
 
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashPathCreateInstance, Result);
-            return Result;
+            goto Error;
         }
-
-        //
-        // Construct a new path name.
-        //
-
-        ExistingPath = Directory->RenamePath;
-        NewDirectory = &Directory->RenamePath->Directory;
-        BaseNameSuffix = (PCUNICODE_STRING)&Suffix;
 
         Result = Path->Vtbl->Create(Path,
                                     ExistingPath,
                                     NewDirectory,
                                     &Old,           // DirectorySuffix
-                                    NULL,           // NewBaseName
+                                    &ArchiveBaseName,
                                     BaseNameSuffix,
                                     NULL,           // NewExtension
                                     NULL,           // NewStreamName
@@ -1405,19 +1694,52 @@ Return Value:
 
         Success = CreateDirectoryW(Dir->Buffer, NULL);
 
+        if (!Success && GetLastError() != ERROR_ALREADY_EXISTS) {
+            RTL_LAST_CHAR(Dir) = PATHSEP;
+            SYS_ERROR(CreateDirectoryW);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            RELEASE(Path);
+            goto Error;
+        }
+
+#ifdef PH_WINDOWS
         //
-        // Restore the slash.
+        // Traverse access makes the handle participate in sharing checks
+        // without requiring enumeration rights. Permit child moves but
+        // deny delete sharing to keep the archive directory in place.
         //
 
+        Handle = CreateFileW(Dir->Buffer,
+                             FILE_READ_ATTRIBUTES | FILE_TRAVERSE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             NULL,
+                             OPEN_EXISTING,
+                             FILE_FLAG_BACKUP_SEMANTICS |
+                                 FILE_FLAG_OPEN_REPARSE_POINT,
+                             NULL);
         RTL_LAST_CHAR(Dir) = PATHSEP;
+        if (!IsValidHandle(Handle)) {
+            SYS_ERROR(CreateFileW);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            RELEASE(Path);
+            goto Error;
+        }
 
+        Success = GetFileInformationByHandle(Handle, &Information);
+        if (Success &&
+            (!(Information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+             (Information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))) {
+            SetLastError(ERROR_ACCESS_DENIED);
+            Success = FALSE;
+        }
         if (!Success) {
             LastError = GetLastError();
-            if (LastError != ERROR_ALREADY_EXISTS) {
-                SYS_ERROR(CreateDirectoryW);
-                RELEASE(Path);
-                goto Error;
-            }
+            SYS_ERROR(GetFileInformationByHandle);
+            CloseHandle(Handle);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            RELEASE(Path);
+            SetLastError(LastError);
+            goto Error;
         }
 
         //
@@ -1430,8 +1752,16 @@ Return Value:
                               MoveFileFlags);
 
         if (!Success) {
-            SYS_ERROR(MoveFileEx);
+            LastError = GetLastError();
+            CloseHandle(Handle);
             RELEASE(Path);
+            if ((LastError == ERROR_ALREADY_EXISTS ||
+                 LastError == ERROR_FILE_EXISTS) && ++Collision != 0) {
+                goto RetryArchiveName;
+            }
+            SetLastError(LastError);
+            SYS_ERROR(MoveFileEx);
+            Result = PH_E_SYSTEM_CALL_FAILED;
             goto Error;
         }
 
@@ -1444,10 +1774,37 @@ Return Value:
                               MoveFileFlags);
 
         if (!Success) {
+            LastError = GetLastError();
             SYS_ERROR(MoveFileEx);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+
+            //
+            // Attempt to restore the original directory without replacing
+            // an existing destination.
+            //
+
+            if (!MoveFileExW(Path->FullPath.Buffer,
+                             Directory->RenamePath->FullPath.Buffer,
+                             MoveFileFlags)) {
+                SYS_ERROR(MoveFileEx);
+            }
+            CloseHandle(Handle);
+            SetLastError(LastError);
             RELEASE(Path);
             goto Error;
         }
+
+        CloseHandle(Handle);
+#else
+        RTL_LAST_CHAR(Dir) = PATHSEP;
+        Success = ArchiveAndReplaceDirectory(Directory, Path);
+        if (!Success) {
+            SYS_ERROR(ArchiveAndReplaceDirectory);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            RELEASE(Path);
+            goto Error;
+        }
+#endif
 
         RELEASE(Path);
     }
@@ -1468,142 +1825,28 @@ Return Value:
 
     OldPath->Vtbl->Release(OldPath);
 
-    Rtl = Directory->Rtl;
-    List = Directory->FilesList;
-    NewDirectory = &Directory->Path->FullPath;
-
     ASSERT(Directory->ReferenceCount >= 1);
 
+    Index = 0;
     while (List->Vtbl->RemoveHeadEx(List, &Entry)) {
-
-        //
-        // One or more files are associated with this directory.  We need to
-        // update their File->Path instances to point to a new path instance
-        // that features our new directory name.
-        //
-
         File = CONTAINING_RECORD(Entry, PERFECT_HASH_FILE, ListEntry);
-
         AcquirePerfectHashFileLockExclusive(File);
-
-        //
-        // The file has been removed from our list; reinitialize the list
-        // entry so it reflects the detached state.
-        //
-
         InitializeListHead(&File->ListEntry);
 
-        //
-        // Invariant checks: file should not be readonly, should be closed,
-        // should not have any renames scheduled, and the file's directory
-        // path should not match ours.
-        //
-
-        if (IsFileReadOnly(File)) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashDirectoryDoRename_FileReadonly, Result);
-            goto InvariantFailed;
-        }
-
-        if (!IsFileClosed(File)) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashDirectoryDoRename_FileNotClosed, Result);
-            goto InvariantFailed;
-        }
-
-        if (IsFileRenameScheduled(File)) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashDirectoryDoRename_FileRenameScheduled, Result);
-            goto InvariantFailed;
-        }
-
-        Equal = Rtl->RtlEqualUnicodeString(&File->Path->Directory,
-                                           NewDirectory,
-                                           TRUE);
-
-        if (Equal) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashDirectoryDoRename_DirsEqual, Result);
-            goto InvariantFailed;
-        }
-
-        //
-        // Invariant checks complete, proceed with creating a new path with
-        // an updated directory.
-        //
-
-        Result = File->Vtbl->CreateInstance(File,
-                                            NULL,
-                                            &IID_PERFECT_HASH_PATH,
-                                            &Path);
-
-        if (FAILED(Result)) {
-
-            //
-            // If we can't create instances anymore, things are pretty dire.
-            // Log the error then break out of the loop.
-            //
-
-            PH_ERROR(PerfectHashPathCreateInstance, Result);
-            ReleasePerfectHashFileLockExclusive(File);
-            goto Error;
-        }
-
-
-        Result = Path->Vtbl->Create(Path,
-                                    File->Path,     // ExistingPath
-                                    NewDirectory,
-                                    NULL,           // DirectorySuffix
-                                    NULL,           // NewBaseName
-                                    NULL,           // BaseNameSuffix
-                                    NULL,           // NewExtension
-                                    NULL,           // NewStreamName
-                                    NULL,           // Parts
-                                    NULL);          // Reserved
-
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashPathCreate, Result);
-            goto FinishFile;
-        }
-
-        //
-        // Path creation was successful, swap the paths over and release the
-        // old path.
-        //
-
         OldPath = File->Path;
-        File->Path = Path;
+        File->Path = Paths[Index];
+        Paths[Index++] = NULL;
         OldPath->Vtbl->Release(OldPath);
 
-        goto FinishFile;
-
-InvariantFailed:
-
-        FileInvariantCheckFailed = TRUE;
-
         //
-        // Intentional follow-on to FinishFile.
-        //
-
-FinishFile:
-
-        //
-        // Release references.  Note that we need to effectively do two
-        // releases against the directory; one to account for the AddRef()
-        // performed against Dictionary in PerfectHashDictionaryAddFile(),
-        // and one performed against File->ParentDictionary after AddFile()
-        // is called in PerfectHashFileCreate().
+        // Drop the directory references from AddFile and File->Create,
+        // then release the file reference owned by the list.
         //
 
         Directory->Vtbl->Release(Directory);
         RELEASE(File->ParentDirectory);
-        File->Vtbl->Release(File);
-
         ReleasePerfectHashFileLockExclusive(File);
-    }
-
-    if (FileInvariantCheckFailed) {
-        Result = PH_E_INVARIANT_CHECK_FAILED;
+        File->Vtbl->Release(File);
     }
 
     //
@@ -1623,6 +1866,13 @@ Error:
     //
 
 End:
+
+    if (Paths) {
+        for (Index = 0; Index < Count; Index++) {
+            RELEASE(Paths[Index]);
+        }
+        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Paths);
+    }
 
     //
     // Invariant check: the directory's reference count should be 1 here
