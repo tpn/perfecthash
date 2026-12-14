@@ -407,10 +407,10 @@ Abstract:
 // 
 //     --NoFileIo
 // 
-//         Disables writing of all files when a perfect hash solution has been
-//         found.  The only time you would use this flag from the console
-//         application is to observe the performance of table creation without
-//         performing any file I/O operations.
+//         Skips table and source file generation. Leaves the keys file and
+//         its .TableSize cache unchanged. With --UsePreviousTableSize, reads
+//         the cache if present. To also suppress CSV output in the output
+//         directory, specify --DisableCsvOutputFile.
 // 
 //     --Paranoid
 // 

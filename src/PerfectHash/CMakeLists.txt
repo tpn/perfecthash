@@ -55,6 +55,7 @@ set(Private_Header_Files
     "GuardedList.h"
     "Math.h"
     "PerfectHashAllocator.h"
+    "PerfectHashCompatView.h"
     "PerfectHashConstants.h"
     "PerfectHashContext.h"
     "PerfectHashCu.h"

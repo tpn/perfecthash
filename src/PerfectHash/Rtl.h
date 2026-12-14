@@ -89,9 +89,9 @@ typedef const WCHAR *PCWCHAR;
 
 //
 // Calls to VirtualFree() need to have their size parameter wrapped by
-// VFS() to ensure it works on Windows and non-Windows platforms.  (Windows
-// enforces size == 0 when MEM_RELEASE, but we need the size on *nix when we
-// unmap the backing address.)
+// VFS().  Windows requires a zero size for MEM_RELEASE.  The POSIX shim
+// accepts the caller's size but releases the entire tracked mapping,
+// including any guard page or large-page padding.
 //
 
 #ifdef PH_WINDOWS
