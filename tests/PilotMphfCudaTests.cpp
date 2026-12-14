@@ -9,8 +9,9 @@ Module Name:
 
 Abstract:
 
-    Compare direct CUDA CompactPilot builds with the online table's packed
-    representation and CPU lookup on the same deterministic seed.
+    Compare direct CUDA builds with the opt-in CUDA path through the
+    online API. Check packed bytes and verify the inverse slot mapping
+    with the existing CPU lookup on that GPU-built table.
 
 --*/
 
@@ -235,6 +236,20 @@ CheckTable(
     REQUIRE(Host.Attempts > 0 && Host.PackedSize == Packed.size());
     REQUIRE(CheckDeviceBuild(Host, Stream));
 
+    if (Count == 33) {
+        std::vector<uint8_t> Bytes(Count * sizeof(Key) + 1);
+        std::memcpy(Bytes.data() + 1, Keys.data(), Count * sizeof(Key));
+        std::vector<uint8_t> Copy(Packed.size());
+        auto Unaligned = Host;
+        Unaligned.Keys = Bytes.data() + 1;
+        Unaligned.Packed = Copy.data();
+        Unaligned.SlotToInput = nullptr;
+        REQUIRE(PhCudaBuildPilotMphf(&Unaligned) == PhPilotCudaSuccess);
+        REQUIRE(Copy == Packed);
+        Unaligned.DevicePointers = 1;
+        REQUIRE(PhCudaBuildPilotMphf(&Unaligned) == PhPilotCudaInvalidArgument);
+    }
+
     PH_ONLINE_JIT_TABLE *Raw = nullptr;
     REQUIRE(CreateOnline(Context, Keys, &Raw) >= 0 && Raw);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
@@ -305,7 +320,7 @@ Run()
 } // namespace
 
 int
-main()
+main(int Argc, char **Argv)
 {
     int Count = 0;
     const auto Result = cudaGetDeviceCount(&Count);
@@ -318,6 +333,14 @@ main()
         std::fprintf(stderr, "cudaGetDeviceCount: %s\n",
                      cudaGetErrorString(Result));
         return 1;
+    }
+    if (Argc == 2 && std::strcmp(Argv[1], "--error-recovery") == 0) {
+        // Leave a recoverable CUDA error on this thread before building.
+        if (cudaSetDevice(-1) != cudaErrorInvalidDevice ||
+            cudaPeekAtLastError() != cudaErrorInvalidDevice) {
+            return 1;
+        }
+        return CheckRetry() ? 0 : 1;
     }
     return Run() ? 0 : 1;
 }

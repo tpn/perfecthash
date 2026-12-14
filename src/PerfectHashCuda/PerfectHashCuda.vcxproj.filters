@@ -5,10 +5,34 @@
     <Filter Include="Header Files" />
   </ItemGroup>
   <ItemGroup>
+    <CudaCompile Include="Graph.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
     <CudaCompile Include="PilotMphfCuda.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
+    <CudaCompile Include="GraphImpl.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
+    <ClCompile Include="Random.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClInclude Include="..\..\include\PerfectHash\no_sal2.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHash.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCuda.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="PilotMphfCuda.cuh">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Threshold2Bitset.cuh">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

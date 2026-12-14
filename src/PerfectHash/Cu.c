@@ -35,19 +35,23 @@ extern LOAD_SYMBOLS LoadSymbols;
 
 //
 // Resolve the optional constructor independently of the graph and cuRAND
-// entry points.  Both allocations stay in the caller's C runtime.
+// entry points. As in PerfectHashLLVMLoader, retain one module reference
+// for the lifetime of the dispatch pointer. Keep failures retryable.
 //
 
 _Use_decl_annotations_
 HRESULT
 CuCreatePilotMphf(
     LPCVOID Keys,
-    uint64_t NumberOfKeys,
-    uint32_t KeySizeInBytes,
-    uint64_t BaseSeed,
+    ULONGLONG NumberOfKeys,
+    ULONG KeySizeInBytes,
+    ULONGLONG BaseSeed,
     PPH_PILOT_MPHF_TABLE *TablePointer
     )
 {
+    static PVOID volatile CachedAddress;
+    PVOID Address;
+    PVOID Previous;
     HMODULE Module;
     PH_CUDA_BUILD_PILOT_MPHF *Build;
     PH_PILOT_CUDA_BUILD Request = { 0 };
@@ -59,17 +63,29 @@ CuCreatePilotMphf(
     uint64_t TotalSlots;
     int32_t Status;
 
-    Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
-    if (!IsValidHandle(Module)) {
-        return PH_E_PERFECT_HASH_CUDA_DLL_LOAD_LIBRARY_FAILED;
-    }
+    Address = InterlockedCompareExchangePointer(&CachedAddress, NULL, NULL);
+    if (!Address) {
+        Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
+        if (!IsValidHandle(Module)) {
+            return PH_E_PERFECT_HASH_CUDA_DLL_LOAD_LIBRARY_FAILED;
+        }
 
-    Build = (PH_CUDA_BUILD_PILOT_MPHF *)(ULONG_PTR)
-        GetProcAddress(Module, "PhCudaBuildPilotMphf");
-    if (!Build) {
-        FreeLibrary(Module);
-        return PH_E_PERFECT_HASH_CUDA_DLL_LOAD_SYMBOLS_FAILED;
+        Address = (PVOID)(ULONG_PTR)
+            GetProcAddress(Module, "PhCudaBuildPilotMphf");
+        if (!Address) {
+            FreeLibrary(Module);
+            return PH_E_PERFECT_HASH_CUDA_DLL_LOAD_SYMBOLS_FAILED;
+        }
+
+        Previous = InterlockedCompareExchangePointer(&CachedAddress,
+                                                     Address,
+                                                     NULL);
+        if (Previous) {
+            FreeLibrary(Module);
+            Address = Previous;
+        }
     }
+    Build = (PH_CUDA_BUILD_PILOT_MPHF *)(ULONG_PTR)Address;
 
     Request.Keys = Keys;
     Request.NumberOfKeys = NumberOfKeys;
@@ -80,13 +96,11 @@ CuCreatePilotMphf(
         Capacity = Request.PackedSize;
         Packed = (PBYTE)malloc(Capacity);
         if (!Packed) {
-            FreeLibrary(Module);
             return E_OUTOFMEMORY;
         }
         Request.Packed = Packed;
         Status = Build(&Request);
     }
-    FreeLibrary(Module);
 
     if (Status != PhPilotCudaSuccess) {
         free(Packed);

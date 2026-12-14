@@ -2351,9 +2351,9 @@ IsCudaPilotMphfEnabled(
 HRESULT
 CuCreatePilotMphf(
     _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) LPCVOID Keys,
-    _In_ uint64_t NumberOfKeys,
-    _In_ uint32_t KeySizeInBytes,
-    _In_ uint64_t BaseSeed,
+    _In_ ULONGLONG NumberOfKeys,
+    _In_ ULONG KeySizeInBytes,
+    _In_ ULONGLONG BaseSeed,
     _Outptr_ struct _PH_PILOT_MPHF_TABLE **TablePointer
     );
 #endif

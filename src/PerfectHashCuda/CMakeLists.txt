@@ -13,7 +13,6 @@ source_group("Header Files" FILES ${Header_Files})
 
 set(Source_Files
     "Graph.cu"
-    "PilotMphfCuda.cu"
     #"Graph3.cu"
     #"Graph4.cu"
     #"GraphThrust.cu"
@@ -38,7 +37,25 @@ if(WIN32)
     )
 endif()
 
-add_library(${target} SHARED ${ALL_FILES})
+# The graph kernels need relocatable device code for dynamic parallelism.
+# Keep the self-contained pilot kernels in their own device image so a
+# pilot-only build does not initialize the graph device runtime.
+add_library(PerfectHashCudaPilot OBJECT PilotMphfCuda.cu)
+perfecthash_apply_cuda_settings(PerfectHashCudaPilot)
+set_target_properties(PerfectHashCudaPilot PROPERTIES
+    CUDA_SEPARABLE_COMPILATION OFF
+    CUDA_STANDARD 17
+    CUDA_STANDARD_REQUIRED YES
+    POSITION_INDEPENDENT_CODE ON
+)
+if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+    target_compile_options(PerfectHashCudaPilot PRIVATE
+        $<$<CONFIG:Debug>:-G>
+        $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
+    )
+endif()
+
+add_library(${target} SHARED ${ALL_FILES} $<TARGET_OBJECTS:PerfectHashCudaPilot>)
 #set_property(TARGET ${PROJECT_NAME} PROPERTY CUDA_PTX_COMPILATION ON)
 
 set_target_properties(${target}

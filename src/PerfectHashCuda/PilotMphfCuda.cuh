@@ -9,6 +9,11 @@ Module Name:
 
 Abstract:
 
+    In a CUDA build, set PERFECT_HASH_PILOT_CUDA=1 to select this builder
+    for host CompactPilot creation. Any other value leaves the CPU builder
+    selected. A requested GPU build reports errors directly, including
+    a missing CUDA library, an unavailable device or exhausted retries.
+
     Internal synchronous CompactPilot construction ABI. The caller owns
     the descriptor and all input and output buffers. The descriptor always
     resides on the host. DevicePointers selects the address space for Keys,
@@ -16,12 +21,16 @@ Abstract:
     current device. Enqueue input writes on that stream before use.
     The caller must supply valid buffers on that device or on the host
     as indicated. Stream capture is unsupported. This call synchronizes
-    the stream and allocates temporary device storage.
+    the stream and allocates temporary device storage. Construction
+    clears the calling thread's prior CUDA error before issuing GPU
+    work. The size query does not call the CUDA runtime.
 
     Zero-initialize the descriptor. Set NumberOfKeys and KeySizeInBytes
     and call with Packed == NULL to query PackedSize and the dimensions.
-    Then supply non-overlapping, naturally aligned buffers and the capacity
-    in PackedSize. The packed result is uint32_t Remap[TotalSlots - N]
+    Then supply non-overlapping buffers and the capacity in PackedSize.
+    Align device keys to their width and both outputs to four bytes.
+    Host keys are copied as bytes and may be unaligned.
+    The packed result is uint32_t Remap[TotalSlots - N]
     followed immediately by uint8_t Pilots[TotalBuckets]. The optional
     uint32_t SlotToInput[N] maps an MPHF result to the input ordinal.
     Ignore all outputs on failure.

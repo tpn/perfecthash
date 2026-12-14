@@ -312,7 +312,10 @@ if(PERFECTHASH_HAS_CUDA)
         perfecthash_apply_common_definitions(perfecthash_cuda_pilot_tests)
         add_test(NAME perfecthash.cuda.pilot_mphf
                  COMMAND perfecthash_cuda_pilot_tests)
-        set_tests_properties(perfecthash.cuda.pilot_mphf PROPERTIES
+        add_test(NAME perfecthash.cuda.pilot_mphf_recovery
+                 COMMAND perfecthash_cuda_pilot_tests --error-recovery)
+        set_tests_properties(perfecthash.cuda.pilot_mphf
+                             perfecthash.cuda.pilot_mphf_recovery PROPERTIES
             LABELS "cuda"
             RESOURCE_LOCK "cuda_gpu"
             SKIP_RETURN_CODE 77

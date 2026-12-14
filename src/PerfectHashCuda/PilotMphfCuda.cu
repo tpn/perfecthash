@@ -299,7 +299,7 @@ MinimumCost(
 template <bool Evict, bool Block = false>
 __device__ __forceinline__
 uint32_t
-Search(
+SearchCore(
     _In_ const SOLVER &Solver,
     _In_ uint32_t Start,
     _In_ uint32_t Degree,
@@ -397,6 +397,32 @@ Search(
         __syncthreads();
     }
     return Best == Empty ? Empty : (Best + Bias) & 255;
+}
+
+//
+// Most late probes have only one or two keys. Expose these trip counts
+// to the compiler without duplicating the scoring or tie-breaking rules.
+//
+
+template <bool Evict, bool Block = false>
+__device__ __forceinline__
+uint32_t
+Search(
+    _In_ const SOLVER &Solver,
+    _In_ uint32_t Start,
+    _In_ uint32_t Degree,
+    _In_ size_t Base,
+    _In_ uint32_t Bias,
+    _In_ uint32_t Round
+    )
+{
+    if (Degree == 1) {
+        return SearchCore<Evict, Block>(Solver, Start, 1, Base, Bias, Round);
+    }
+    if (Degree == 2) {
+        return SearchCore<Evict, Block>(Solver, Start, 2, Base, Bias, Round);
+    }
+    return SearchCore<Evict, Block>(Solver, Start, Degree, Base, Bias, Round);
 }
 
 //
@@ -731,6 +757,7 @@ typedef struct _WORKSPACE {
     do {                                                      \
         cudaError_t Error = (Call);                           \
         if (Error != cudaSuccess) {                           \
+            (void)cudaGetLastError();                         \
             return Error == cudaErrorMemoryAllocation ?       \
                    PhPilotCudaOutOfMemory :                   \
                    PhPilotCudaRuntimeError;                   \
@@ -828,7 +855,7 @@ Construct(
     const uint32_t Batch = Count > (1u << 24) ? 6 : Build.NumParts;
     const size_t QueueSize = (size_t)Batch * Build.BucketsPerPart;
     KeyType *Input = nullptr;
-    const KeyType *Keys = static_cast<const KeyType *>(Build.Keys);
+    const KeyType *Keys;
     uint64_t *Unsorted = nullptr;
     uint64_t *Ranks = nullptr;
     uint32_t *Holes = nullptr;
@@ -887,8 +914,11 @@ Construct(
         }
     }
 
-    if (!Device) {
-        CHECK_CUDA(cudaMemcpyAsync(Input, Keys, Count * sizeof(KeyType),
+    if (Device) {
+        Keys = static_cast<const KeyType *>(Build.Keys);
+    } else {
+        // Stage host bytes into the aligned device workspace.
+        CHECK_CUDA(cudaMemcpyAsync(Input, Build.Keys, Count * sizeof(KeyType),
                                    cudaMemcpyHostToDevice, Stream));
         Keys = Input;
     }
@@ -1040,11 +1070,14 @@ PhCudaBuildPilotMphf(
     }
     if (!Build->Keys || Capacity < Build->PackedSize ||
         ((uintptr_t)Build->Packed & 3) ||
-        ((uintptr_t)Build->Keys & (Build->KeySizeInBytes - 1)) ||
+        (Build->DevicePointers &&
+         ((uintptr_t)Build->Keys & (Build->KeySizeInBytes - 1))) ||
         ((uintptr_t)Build->SlotToInput & 3)) {
         return PhPilotCudaInvalidArgument;
     }
 
+    // Do not attribute a stale thread-local launch error to this build.
+    (void)cudaGetLastError();
     if (Build->DevicePointers) {
         int Device;
         const void *Pointers[] = {
@@ -1062,6 +1095,7 @@ PhCudaBuildPilotMphf(
                 Attributes.devicePointer != Pointer ||
                 (Attributes.type == cudaMemoryTypeDevice &&
                  Attributes.device != Device)) {
+                (void)cudaGetLastError();
                 return PhPilotCudaInvalidArgument;
             }
         }
@@ -1073,9 +1107,18 @@ PhCudaBuildPilotMphf(
     } else {
         Status = Construct<uint64_t>(*Build, Workspace, Stream);
     }
-    if (Workspace.Base && cudaFree(Workspace.Base) != cudaSuccess &&
-        Status == PhPilotCudaSuccess) {
-        Status = PhPilotCudaRuntimeError;
+    if (Workspace.Base) {
+        if (Status != PhPilotCudaSuccess) {
+            // An API failure can leave outstanding work on this stream.
+            (void)cudaStreamSynchronize(Stream);
+        }
+        if (cudaFree(Workspace.Base) != cudaSuccess &&
+            Status == PhPilotCudaSuccess) {
+            Status = PhPilotCudaRuntimeError;
+        }
+        if (Status != PhPilotCudaSuccess) {
+            (void)cudaGetLastError();
+        }
     }
     return Status;
 }
