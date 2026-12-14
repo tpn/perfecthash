@@ -320,6 +320,17 @@ typedef struct _PH_CU_HOST_ARRAYS {
 } PH_CU_HOST_ARRAYS, *PPH_CU_HOST_ARRAYS;
 
 //
+// The coordinator and teardown are synchronous. Share one outstanding
+// frame across workers so a later graph or device cannot push above an
+// unconfirmed frame. A failed solve always retires its pool.
+//
+
+typedef struct _PH_CU_CALLER_FRAME {
+    struct _PH_CU_DEVICE_CONTEXT *Pending;
+    PCU_CONTEXT Previous;
+} PH_CU_CALLER_FRAME, *PPH_CU_CALLER_FRAME;
+
+//
 // Each unique device in the system that will be participating in graph solving
 // will have an instance of PH_CU_DEVICE_CONTEXT allocated.  This structure is
 // responsible for encapsulating a per-device CUDA context, plus references to
@@ -440,6 +451,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     BOOLEAN BuffersProcessed;
     USHORT Reserved;
     PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
+    PPH_CU_CALLER_FRAME Caller;
 
     //
     // Upload sources outlive a failed submission or wait. The keys
@@ -505,10 +517,24 @@ PushChm02Context(
     _Out_ PPCU_CONTEXT Previous
     );
 
+CU_RESULT
+PushChm02CallerContext(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
+
+HRESULT
+PopChm02CallerContext(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
+
+BOOLEAN
+RestoreChm02CallerContext(
+    _Inout_ PPH_CU_CALLER_FRAME Caller
+    );
+
 BOOLEAN
 PushChm02RundownContext(
     _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
-    _Out_ PPCU_CONTEXT Previous,
     _In_ ULONG Attempts
     );
 
@@ -597,6 +623,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     //
 
     PPH_CU_DEVICE_CONTEXTS CuDeviceContexts;
+    PH_CU_CALLER_FRAME Caller;
     PPH_CU_PRIMARY_RETAIN PrimaryRetain;
     PPH_CU_PRIMARY_RELEASE PrimaryRelease;
 

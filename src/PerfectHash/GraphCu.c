@@ -300,7 +300,6 @@ ReleaseChm02GraphDeviceArrays(
 {
     PCU Cu;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
     PPERFECT_HASH_CONTEXT Context;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
 
@@ -362,7 +361,7 @@ ReleaseChm02GraphDeviceArrays(
 
 #undef TAKE_DEVICE_ARRAY
 
-            if (PushChm02RundownContext(DeviceContext, &Previous, 2)) {
+            if (PushChm02RundownContext(DeviceContext, 2)) {
                 CuResult = DrainChm02RundownStream(DeviceContext, &Drained);
                 if (CU_FAILED(CuResult)) {
                     CU_ERROR(GraphCuRundown_StreamSynchronize, CuResult);
@@ -373,7 +372,7 @@ ReleaseChm02GraphDeviceArrays(
                                  ARRAYSIZE(Buffers),
                                  Buffers);
 
-                if (FAILED(PopChm02Context(DeviceContext, Previous))) {
+                if (FAILED(PopChm02CallerContext(DeviceContext))) {
                     DeviceContext->RundownFailed = TRUE;
                 }
             }
@@ -2781,7 +2780,6 @@ GraphCuVerify(
     LARGE_INTEGER End;
     PCU Cu;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
     HRESULT Result;
     HRESULT PopResult;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
@@ -2798,7 +2796,7 @@ GraphCuVerify(
     // The stream and graph allocations belong to the winning device context.
     DeviceContext = Graph->CuSolveContext->DeviceContext;
     Cu = DeviceContext->Cu;
-    CuResult = PushChm02Context(DeviceContext, &Previous);
+    CuResult = PushChm02CallerContext(DeviceContext);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(GraphCuVerify_CtxPushCurrent, CuResult);
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -2817,7 +2815,7 @@ GraphCuVerify(
                                  End,
                                  &Graph->CuVerifyElapsedMicroseconds);
 
-    PopResult = PopChm02Context(DeviceContext, Previous);
+    PopResult = PopChm02CallerContext(DeviceContext);
     if (SUCCEEDED(Result) && FAILED(PopResult)) {
         Result = PopResult;
     }

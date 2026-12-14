@@ -135,11 +135,10 @@ SynchronizeChm02Stream(
     )
 {
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
     HRESULT Result = S_OK;
     PCU Cu = DeviceContext->Cu;
 
-    CuResult = PushChm02Context(DeviceContext, &Previous);
+    CuResult = PushChm02CallerContext(DeviceContext);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(CtxPushCurrent, CuResult);
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -155,7 +154,7 @@ SynchronizeChm02Stream(
         Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
-    if (FAILED(PopChm02Context(DeviceContext, Previous))) {
+    if (FAILED(PopChm02CallerContext(DeviceContext))) {
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
@@ -173,7 +172,6 @@ WaitForChm02WinnerStream(
 {
     PCU Cu;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
     HRESULT Result = S_OK;
     HRESULT PopResult;
     PPH_CU_SOLVE_CONTEXT SolveContext;
@@ -183,7 +181,7 @@ WaitForChm02WinnerStream(
     SolveContext = Graph->CuSolveContext;
     DeviceContext = SolveContext->DeviceContext;
     Cu = DeviceContext->Cu;
-    CuResult = PushChm02Context(DeviceContext, &Previous);
+    CuResult = PushChm02CallerContext(DeviceContext);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(WaitForChm02WinnerStream_CtxPushCurrent, CuResult);
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -240,7 +238,7 @@ WaitForChm02WinnerStream(
         }
     }
 
-    PopResult = PopChm02Context(DeviceContext, Previous);
+    PopResult = PopChm02CallerContext(DeviceContext);
     if (SUCCEEDED(Result) && FAILED(PopResult)) {
         Result = PopResult;
     }
@@ -390,6 +388,16 @@ ReleaseChm02Pool(
 {
     HRESULT Result;
     PALLOCATOR Allocator = Context->Allocator;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+
+    //
+    // Resolve any outstanding caller frame before graph teardown can
+    // take a new snapshot. This path runs on the solve thread only.
+    //
+
+    if (Runtime) {
+        RestoreChm02CallerContext(&Runtime->Caller);
+    }
 
     ReleaseChm02Graphs(Context);
     Result = DestroyCuRuntimeContext(&Context->CuRuntimeContext);
@@ -437,7 +445,6 @@ Return Value:
     BOOLEAN Found;
     BOOLEAN DebugCuda = IsPerfectHashCudaDebugEnabled();
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous = NULL;
     PPH_CU_DEVICE_CONTEXT PushedDevice = NULL;
     ULONG NumberOfDevices;
     ULONG NumberOfContexts;
@@ -800,6 +807,7 @@ Return Value:
 
         DeviceContext->PointerGetAttributes =
             CuRuntimeContext->PointerGetAttributes;
+        DeviceContext->Caller = &CuRuntimeContext->Caller;
         DeviceContext->Handle = Device->Handle;
         DeviceContext->Cu = Cu;
 
@@ -814,7 +822,7 @@ Return Value:
         CU_CHECK(CuResult, PrimaryRetain);
         DeviceContext->Context = Primary;
 
-        CuResult = PushChm02Context(DeviceContext, &Previous);
+        CuResult = PushChm02CallerContext(DeviceContext);
         CU_CHECK(CuResult, CtxPushCurrent);
         PushedDevice = DeviceContext;
 
@@ -917,7 +925,7 @@ Return Value:
         //
 
         PushedDevice = NULL;
-        Result = PopChm02Context(DeviceContext, Previous);
+        Result = PopChm02CallerContext(DeviceContext);
         if (FAILED(Result)) {
             goto Error;
         }
@@ -1036,7 +1044,7 @@ Return Value:
         // Set the context, then allocate the array of graphs.
         //
 
-        CuResult = PushChm02Context(DeviceContext, &Previous);
+        CuResult = PushChm02CallerContext(DeviceContext);
         CU_CHECK(CuResult, CtxPushCurrent);
         PushedDevice = DeviceContext;
 
@@ -1095,7 +1103,7 @@ Return Value:
         //
 
         PushedDevice = NULL;
-        Result = PopChm02Context(DeviceContext, Previous);
+        Result = PopChm02CallerContext(DeviceContext);
         if (FAILED(Result)) {
             goto Error;
         }
@@ -1386,7 +1394,7 @@ Error:
         }
     }
     if (PushedDevice) {
-        PopChm02Context(PushedDevice, Previous);
+        PopChm02CallerContext(PushedDevice);
     }
     ReleaseChm02Pool(Context);
 
@@ -1592,7 +1600,6 @@ Return Value:
     ULONG Index;
     HRESULT Result;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
     PVOID KeysBaseAddress;
     SIZE_T KeysSizeInBytes;
     ULONG NumberOfDeviceContexts;
@@ -1620,7 +1627,7 @@ Return Value:
         // Activate the context.
         //
 
-        CuResult = PushChm02Context(DeviceContext, &Previous);
+        CuResult = PushChm02CallerContext(DeviceContext);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -1702,7 +1709,7 @@ Return Value:
         // Pop the context off this thread.
         //
 
-        Result = PopChm02Context(DeviceContext, Previous);
+        Result = PopChm02CallerContext(DeviceContext);
         if (FAILED(Result)) {
             return Result;
         }
@@ -1712,7 +1719,7 @@ Return Value:
 
 Error:
 
-    PopChm02Context(DeviceContext, Previous);
+    PopChm02CallerContext(DeviceContext);
     return Result;
 }
 
@@ -1743,7 +1750,6 @@ Return Value:
     ULONG Index;
     HRESULT Result;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
     ULONG NumberOfDeviceContexts;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
     PPH_CU_DEVICE_CONTEXTS DeviceContexts;
@@ -1777,7 +1783,7 @@ Return Value:
         // Activate the context.
         //
 
-        CuResult = PushChm02Context(DeviceContext, &Previous);
+        CuResult = PushChm02CallerContext(DeviceContext);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -1820,7 +1826,7 @@ Return Value:
         // Pop the context off this thread.
         //
 
-        Result = PopChm02Context(DeviceContext, Previous);
+        Result = PopChm02CallerContext(DeviceContext);
         if (FAILED(Result)) {
             return Result;
         }
@@ -1830,7 +1836,7 @@ Return Value:
 
 Error:
 
-    PopChm02Context(DeviceContext, Previous);
+    PopChm02CallerContext(DeviceContext);
     return Result;
 }
 

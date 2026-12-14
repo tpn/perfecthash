@@ -992,7 +992,13 @@ VerifyWithInvalidGrid(
         CU_FAILED(Cu->CtxGetCurrent(&Current)) || Current != Caller) {
         return E_UNEXPECTED;
     }
-    OperationError = (Probe.Injected ? Result : E_UNEXPECTED);
+    //
+    // The driver already popped the solver frame. A pending retry here
+    // could detach the primary just restored on the caller's behalf.
+    //
+
+    OperationError = (Probe.Injected && !Device->Caller->Pending ?
+                      Result : E_UNEXPECTED);
     return Result;
 }
 
@@ -2625,6 +2631,9 @@ ReturnWrongFrame(
     return Status;
 }
 
+static PCU_MEMCPY_HOST_TO_DEVICE_ASYNC OriginalKeyCopy;
+static BOOLEAN KeyCopySubmitted;
+
 static
 CU_RESULT
 FailKeyCopy(
@@ -2634,9 +2643,21 @@ FailKeyCopy(
     _In_opt_ CU_STREAM Stream
     )
 {
-    UNREFERENCED_PARAMETER(Destination);
-    UNREFERENCED_PARAMETER(Source);
-    UNREFERENCED_PARAMETER(ByteCount);
+    if (OriginalKeyCopy) {
+        KeyCopySubmitted = CU_SUCCEEDED(OriginalKeyCopy(Destination,
+                                                        Source,
+                                                        ByteCount,
+                                                        Stream));
+    }
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+CU_RESULT
+DenyUploadCompletion(
+    _In_ CU_STREAM Stream
+    )
+{
     UNREFERENCED_PARAMETER(Stream);
     return CUDA_ERROR_INVALID_VALUE;
 }
@@ -2660,7 +2681,11 @@ CheckFailedKeyCopy(
     PCU_CONTEXT Caller = NULL;
     PCU Cu = Context->Cu;
     PCU_MEMCPY_HOST_TO_DEVICE_ASYNC Copy = Cu->MemcpyHtoDAsync;
+    PCU_STREAM_SYNCHRONIZE Wait = Cu->StreamSynchronize;
+    PCU_STREAM_QUERY Query = Cu->StreamQuery;
+    LONG References = Keys->ReferenceCount;
     PPH_CU_SOLVE_CONTEXT Worker = Context->CuSolveContexts->SolveContexts;
+    PPH_CU_DEVICE_CONTEXT Device = Worker->DeviceContext;
 
     if (CU_FAILED(Cu->CtxGetCurrent(&Before))) {
         return E_UNEXPECTED;
@@ -2733,12 +2758,40 @@ CheckFailedKeyCopy(
         Before != After) {
         goto End;
     }
-    Cu->MemcpyHtoDAsync = FailKeyCopy;
-    Result = CopyKeysToDevices(Context, Keys);
-    Cu->MemcpyHtoDAsync = Copy;
-    if (Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
-        CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
-        goto End;
+
+    //
+    // Refuse the copy, then report an error after a real submission.
+    // Neither a failed wait nor a failed query permits dropping the
+    // key reference. Confirm completion on the uploading stream.
+    //
+
+    for (Index = 0; Index < 2; Index++) {
+        OriginalKeyCopy = Index ? Copy : NULL;
+        KeyCopySubmitted = FALSE;
+        Cu->MemcpyHtoDAsync = FailKeyCopy;
+        Result = CopyKeysToDevices(Context, Keys);
+        Cu->MemcpyHtoDAsync = Copy;
+        if (Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+            KeyCopySubmitted != (Index != 0) ||
+            Device->PendingKeys != Keys ||
+            Keys->ReferenceCount != References + 1 ||
+            CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
+            goto End;
+        }
+
+        Cu->StreamSynchronize = DenyUploadCompletion;
+        Cu->StreamQuery = DenyUploadCompletion;
+        Result = SynchronizeChm02Stream(Device, Device->Stream);
+        Cu->StreamSynchronize = Wait;
+        Cu->StreamQuery = Query;
+        if (Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+            Device->PendingKeys != Keys ||
+            Keys->ReferenceCount != References + 1 ||
+            SynchronizeChm02Stream(Device, Device->Stream) != S_OK ||
+            Device->PendingKeys || Keys->ReferenceCount != References ||
+            CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
+            goto End;
+        }
     }
 
     Status = S_OK;

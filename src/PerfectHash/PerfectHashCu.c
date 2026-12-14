@@ -681,37 +681,12 @@ QueryChm02ContextAfterError(
 // Each call keeps its own previous context, including nested batch work.
 //
 
-_Use_decl_annotations_
-CU_RESULT
-PushChm02Context(
-    PPH_CU_DEVICE_CONTEXT DeviceContext,
-    PPCU_CONTEXT Previous
-    )
-{
-    PCU Cu = DeviceContext->Cu;
-    CU_RESULT CuResult;
-    PCU_CONTEXT Current;
-
-    CuResult = Cu->CtxGetCurrent(Previous);
-    if (CU_FAILED(CuResult) || *Previous == DeviceContext->Context) {
-        return CuResult;
-    }
-
-    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
-    if (CU_FAILED(CuResult) &&
-        QueryChm02ContextAfterError(DeviceContext, &Current) &&
-        Current == DeviceContext->Context) {
-        PopChm02Context(DeviceContext, *Previous);
-    }
-
-    return CuResult;
-}
-
-_Use_decl_annotations_
+static
 HRESULT
-PopChm02Context(
-    PPH_CU_DEVICE_CONTEXT DeviceContext,
-    PCU_CONTEXT Previous
+PopChm02Frame(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_opt_ PCU_CONTEXT Previous,
+    _Inout_opt_ PPH_CU_CALLER_FRAME Caller
     )
 {
     PCU Cu = DeviceContext->Cu;
@@ -740,8 +715,13 @@ PopChm02Context(
         // distinct frame is demonstrably still on top of this thread.
         //
 
-        if (!QueryChm02ContextAfterError(DeviceContext, &Current) ||
-            Current != DeviceContext->Context) {
+        if (!QueryChm02ContextAfterError(DeviceContext, &Current)) {
+            if (Caller) {
+                Caller->Pending = DeviceContext;
+            }
+            return Result;
+        }
+        if (Current != DeviceContext->Context) {
             return Result;
         }
         if (Attempt == CHM02_CLEANUP_ATTEMPTS) {
@@ -755,6 +735,11 @@ PopChm02Context(
             CuResult = Cu->CtxSetCurrent(NULL);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(CtxSetCurrent, CuResult);
+                if (Caller &&
+                    (!QueryChm02ContextAfterError(DeviceContext, &Current) ||
+                     Current == DeviceContext->Context)) {
+                    Caller->Pending = DeviceContext;
+                }
             }
             return Result;
         }
@@ -774,6 +759,122 @@ PopChm02Context(
     return FAILED(Result) ? Result : PH_E_INVARIANT_CHECK_FAILED;
 }
 
+static
+CU_RESULT
+PushChm02Frame(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Out_ PPCU_CONTEXT Previous,
+    _Inout_opt_ PPH_CU_CALLER_FRAME Caller
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    CU_RESULT CuResult;
+    PCU_CONTEXT Current;
+
+    CuResult = Cu->CtxGetCurrent(Previous);
+    if (CU_FAILED(CuResult) || *Previous == DeviceContext->Context) {
+        return CuResult;
+    }
+
+    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+    if (CU_FAILED(CuResult)) {
+        if (QueryChm02ContextAfterError(DeviceContext, &Current)) {
+            if (Current == DeviceContext->Context) {
+                PopChm02Frame(DeviceContext, *Previous, Caller);
+            }
+        } else if (Caller) {
+            Caller->Pending = DeviceContext;
+        }
+    }
+
+    return CuResult;
+}
+
+_Use_decl_annotations_
+CU_RESULT
+PushChm02Context(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    PPCU_CONTEXT Previous
+    )
+{
+    return PushChm02Frame(DeviceContext, Previous, NULL);
+}
+
+_Use_decl_annotations_
+HRESULT
+PopChm02Context(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    PCU_CONTEXT Previous
+    )
+{
+    return PopChm02Frame(DeviceContext, Previous, NULL);
+}
+
+//
+// Coordinator calls are synchronous. A failed push or pop ends the
+// solve and releases its pool on this thread. Keep the original caller
+// through that boundary in case all immediate observations failed.
+// Workers and nested batch calls use only their local snapshots.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+PushChm02CallerContext(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PPH_CU_CALLER_FRAME Caller = DeviceContext->Caller;
+
+    if (!RestoreChm02CallerContext(Caller)) {
+        return CUDA_ERROR_INVALID_CONTEXT;
+    }
+    return PushChm02Frame(DeviceContext, &Caller->Previous, Caller);
+}
+
+_Use_decl_annotations_
+HRESULT
+PopChm02CallerContext(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PPH_CU_CALLER_FRAME Caller = DeviceContext->Caller;
+
+    return PopChm02Frame(DeviceContext, Caller->Previous, Caller);
+}
+
+//
+// No new activation is allowed until the original caller is accounted
+// for. Even a failed pop may have restored it. If identity is still
+// unavailable leave the snapshot for the next synchronous teardown
+// step, before any more pushes or primary releases.
+//
+
+_Use_decl_annotations_
+BOOLEAN
+RestoreChm02CallerContext(
+    PPH_CU_CALLER_FRAME Caller
+    )
+{
+    PCU_CONTEXT Current;
+    PPH_CU_DEVICE_CONTEXT Device = Caller->Pending;
+
+    if (!Device) {
+        return TRUE;
+    }
+    if (!QueryChm02ContextAfterError(Device, &Current)) {
+        return FALSE;
+    }
+    if (Current == Device->Context) {
+        Caller->Pending = NULL;
+        PopChm02Frame(Device, Caller->Previous, Caller);
+        return (Caller->Pending == NULL);
+    } else if (Current != Caller->Previous) {
+        return FALSE;
+    }
+    Caller->Pending = NULL;
+    return TRUE;
+}
+
 //
 // A caller may keep the primary alive after we release our reference.
 // Keep the same caller snapshot across all teardown attempts. Retrying
@@ -785,7 +886,6 @@ _Use_decl_annotations_
 BOOLEAN
 PushChm02RundownContext(
     PPH_CU_DEVICE_CONTEXT DeviceContext,
-    PPCU_CONTEXT Previous,
     ULONG Attempts
     )
 {
@@ -794,6 +894,13 @@ PushChm02RundownContext(
     CU_RESULT CuResult;
     PCU_CONTEXT Current;
     BOOLEAN Unresolved = FALSE;
+    PPH_CU_CALLER_FRAME Caller = DeviceContext->Caller;
+    PPCU_CONTEXT Previous = &Caller->Previous;
+
+    if (!RestoreChm02CallerContext(Caller)) {
+        DeviceContext->RundownFailed = TRUE;
+        return FALSE;
+    }
 
     for (Attempt = 1; ; Attempt++) {
         CuResult = Cu->CtxGetCurrent(Previous);
@@ -836,6 +943,9 @@ PushChm02RundownContext(
         if (Current != *Previous) {
             return FALSE;
         }
+    }
+    if (Unresolved) {
+        Caller->Pending = DeviceContext;
     }
     return FALSE;
 }
@@ -1277,6 +1387,12 @@ FreeCuDeviceContextBuffers(
                 FenceChm02PendingOutput(DeviceContext);
             }
         }
+        //
+        // A failed destroy can still retire the stream. Even querying
+        // the ID of an invalid handle has undefined behavior. Do not
+        // risk destroying a caller's stream that reused the handle.
+        //
+
         CuResult = Cu->StreamDestroy(DeviceContext->Stream);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(FreeCuDeviceContextBuffers_StreamDestroy, CuResult);
@@ -1304,7 +1420,6 @@ DestroyCuRuntimeContext(
     BOOLEAN KeepBatch = FALSE;
     LONG Index;
     LONG WorkerIndex;
-    PCU_CONTEXT Previous;
     CU_RESULT CuResult;
     PALLOCATOR Allocator;
     PPH_CU_DEVICE_CONTEXT Worker;
@@ -1341,7 +1456,6 @@ DestroyCuRuntimeContext(
             }
 
             if (!PushChm02RundownContext(DeviceContext,
-                                          &Previous,
                                           CHM02_CLEANUP_ATTEMPTS)) {
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
                 continue;
@@ -1369,9 +1483,13 @@ DestroyCuRuntimeContext(
                 }
             }
 
-            if (FAILED(PopChm02Context(DeviceContext, Previous))) {
+            if (FAILED(PopChm02CallerContext(DeviceContext))) {
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             }
+        }
+
+        if (!RestoreChm02CallerContext(&CuRuntimeContext->Caller)) {
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
         for (Index = 0;
