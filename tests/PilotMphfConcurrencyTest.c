@@ -14,18 +14,26 @@ Abstract:
     Set / process affinity policy preservation.
 
     Supports:
-      - `--quick`: Fast unit checks + lightweight 3-shard parallel smoke test
+      - `--quick`: Fast unit checks + parallel smoke test and forced retry
         for `fast`-labeled CTest presets.
-      - Default (no flags): Full fast checks + 16,800,000-key (65-shard)
+      - Default (no flags): Full fast checks + 16,800,000-key
         64-worker solve, actual multi-group worker placement verification, and
         Windows `SetProcessDefaultCpuSets` policy verification.
-      - `--bench-10m`: 10,000,000-key (39-shard) benchmark across `threads=0`,
+      - `--bench-10m`: 10,000,000-key benchmark across `threads=0`,
         `threads=32`, and `threads=64`, plus a disposable-thread secondary-group
         pinned-caller benchmark on multi-group Windows hosts.
 
 --*/
 
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include "PilotMphf.h"
+
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +42,64 @@ Abstract:
 #ifndef PH_WINDOWS
 #include <time.h>
 #include <unistd.h>
+#endif
+
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+#include <errno.h>
+#include <pthread.h>
+
+//
+// Simulate running out of threads at startup or after one start.  Only the
+// calling thread counts starts, including any unexpected starts on retry.
+//
+
+static _Thread_local uint32_t ThreadStarts;
+static _Thread_local uint32_t FailAtStart;
+
+extern __typeof__(pthread_create) PhPilotRealThreadCreate
+    __asm__("__real_pthread_create");
+extern __typeof__(pthread_create) PhPilotTestThreadCreate
+    __asm__("__wrap_pthread_create");
+
+int
+PhPilotTestThreadCreate(
+    _Out_ pthread_t *Thread,
+    _In_opt_ const pthread_attr_t *Attributes,
+    _In_ void *(*Start)(void *),
+    _In_opt_ void *Argument
+    )
+{
+    if (++ThreadStarts == FailAtStart) {
+        return EAGAIN;
+    }
+    return PhPilotRealThreadCreate(Thread, Attributes, Start, Argument);
+}
+
+//
+// The four-worker smoke test needs 1 KiB for histogram and cursor rows.
+// Fail only the much larger solve arenas.  The caller sets this flag
+// before starting the pool and clears it after joining the workers.
+//
+
+static BOOLEAN FailScratch;
+
+extern __typeof__(posix_memalign) PhPilotRealAllocate
+    __asm__("__real_posix_memalign");
+extern __typeof__(posix_memalign) PhPilotTestAllocate
+    __asm__("__wrap_posix_memalign");
+
+int
+PhPilotTestAllocate(
+    _Out_ PVOID *Buffer,
+    _In_ size_t Alignment,
+    _In_ size_t Bytes
+    )
+{
+    if (FailScratch && Bytes > 4096u) {
+        return ENOMEM;
+    }
+    return PhPilotRealAllocate(Buffer, Alignment, Bytes);
+}
 #endif
 
 #ifdef PH_WINDOWS
@@ -90,6 +156,25 @@ PhPilotTestPermute32(
 
 static
 int
+PhPilotTestVerifySpaceBudget(
+    _In_ const PH_PILOT_MPHF_TABLE *Table
+    )
+{
+    const double BitsPerKey = (8.0 * (double)Table->TotalBuckets +
+                               32.0 * (double)Table->RemapCount) /
+                              (double)Table->NumberOfKeys;
+    const int Is64 = Table->KeySizeInBytes == sizeof(uint64_t);
+
+    if (BitsPerKey < (Is64 ? 2.55 : 2.50) ||
+        BitsPerKey > (Is64 ? 2.68 : 2.70)) {
+        fprintf(stderr, "Unexpected pilot size: %.6f bits/key\n", BitsPerKey);
+        return 1;
+    }
+    return 0;
+}
+
+static
+int
 PhPilotTestVerifyBijection32(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_reads_(Count) const uint32_t *Keys,
@@ -100,6 +185,10 @@ PhPilotTestVerifyBijection32(
     uint8_t *Seen = NULL;
     size_t Index;
     int Failed = 0;
+
+    if (PhPilotTestVerifySpaceBudget(Table) != 0) {
+        return 1;
+    }
 
     Indexes = (uint32_t *)malloc(Count * sizeof(uint32_t));
     Seen = (uint8_t *)calloc(Count, sizeof(uint8_t));
@@ -381,6 +470,7 @@ typedef struct _PH_PILOT_CPU_SET_BUILD_CONTEXT {
     const uint32_t *Keys;
     uint64_t KeyCount;
     HRESULT Hr;
+    uint32_t Reserved;
     PPH_PILOT_MPHF_TABLE Table;
 } PH_PILOT_CPU_SET_BUILD_CONTEXT;
 
@@ -601,8 +691,8 @@ PhPilotTestWeightedGroupSelection(
     //
     // 1. 72-core Windows ARM64 `bolt` topology (Group 0 = 64, Group 1 = 8):
     //    Simulate caller scheduled in Group 1 (Task 0 inline) + 38 spawned
-    //    workers (39 total threads for 10M keys).  Expect 35 in Group 0 and
-    //    4 in Group 1 (1 inline + 3 spawned).
+    //    workers (39 total threads).  Expect 35 in Group 0 and 4 in Group 1
+    //    (1 inline + 3 spawned).
     //
 
     memset(Current2, 0, sizeof(Current2));
@@ -905,8 +995,238 @@ PhPilotTestQuickParallelSmoke(
     }
 
     PhPilotMphfDestroy(Table);
+
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+    FailScratch = TRUE;
+    Table = NULL;
+    Hr = PhPilotMphfCreate32(Keys, KeyCount, 4u, 1ULL, &Table);
+    FailScratch = FALSE;
+    if (Hr != E_OUTOFMEMORY || Table != NULL) {
+        fprintf(stderr, "Expected scratch OOM, got 0x%08x\n", (unsigned)Hr);
+        PhPilotMphfDestroy(Table);
+        free(Keys);
+        return 1;
+    }
+#endif
+
+    //
+    // Each key alone overflows a shard on every attempt.  Alternating
+    // them forces duplicate diagnosis without an adjacent matching pair.
+    // Inject the same failure again.  Histogram rejection must not need
+    // a solve arena, so duplicate detection must still succeed.
+    //
+
+    for (Index = 0u; Index < KeyCount; Index++) {
+        Keys[Index] = (uint32_t)(Index & 1u);
+    }
+    Table = NULL;
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+    FailScratch = TRUE;
+#endif
+    Hr = PhPilotMphfCreate32(Keys, KeyCount, 4u, 1ULL, &Table);
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+    FailScratch = FALSE;
+#endif
     free(Keys);
+    if (Hr != PH_E_DUPLICATE_KEYS_DETECTED || Table != NULL) {
+        fprintf(stderr, "Expected duplicate keys, got 0x%08x\n", (unsigned)Hr);
+        PhPilotMphfDestroy(Table);
+        return 1;
+    }
     return 0;
+}
+
+//
+// Undo the SplitMix64 finalizer using the multiplicative inverses modulo 2^64.
+//
+
+static
+uint64_t
+PhPilotTestUnmix64(
+    _In_ uint64_t Value
+    )
+{
+    Value ^= (Value >> 31) ^ (Value >> 62);
+    Value *= 0x319642B2D24D8EC3ULL;
+    Value ^= (Value >> 27) ^ (Value >> 54);
+    Value *= 0x96DE1B173F119089ULL;
+    Value ^= (Value >> 30) ^ (Value >> 60);
+    return Value;
+}
+
+static
+int
+PhPilotTestParallelRetry64(
+    _In_reads_(KeyCount) const uint64_t *Keys,
+    _In_ size_t KeyCount,
+    _In_ PPH_PILOT_MPHF_TABLE Fresh
+    )
+{
+    PPH_PILOT_MPHF_TABLE Table = NULL;
+    uint8_t *Seen;
+    size_t Index;
+    HRESULT Hr;
+    int Failed = 1;
+#ifdef __linux__
+    cpu_set_t Saved;
+    cpu_set_t Mask;
+    size_t Cpu;
+    BOOLEAN Restricted = FALSE;
+#endif
+
+    Seen = (uint8_t *)calloc(KeyCount, sizeof(*Seen));
+    if (!Seen) {
+        return 1;
+    }
+
+#ifdef __linux__
+    //
+    // New pthreads inherit the caller's affinity.  Oversubscribe one allowed
+    // CPU when supported, then restore the original mask before other tests.
+    //
+
+    if (sched_getaffinity(0, sizeof(Saved), &Saved) == 0) {
+        for (Cpu = 0u; Cpu < CPU_SETSIZE; Cpu++) {
+            if (CPU_ISSET(Cpu, &Saved)) {
+                CPU_ZERO(&Mask);
+                CPU_SET(Cpu, &Mask);
+                Restricted = (sched_setaffinity(0, sizeof(Mask), &Mask) == 0);
+                break;
+            }
+        }
+    }
+#endif
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+    ThreadStarts = 0u;
+#endif
+    Hr = PhPilotMphfCreate64(Keys, KeyCount, 4u, 1ULL, &Table);
+#ifdef __linux__
+    if (Restricted && sched_setaffinity(0, sizeof(Saved), &Saved) != 0) {
+        perror("Unable to restore pilot test affinity");
+        goto Cleanup;
+    }
+#endif
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+    if (ThreadStarts != (FailAtStart ? FailAtStart : 3u)) {
+        fprintf(stderr, "Unexpected pilot thread starts: %u\n", ThreadStarts);
+        goto Cleanup;
+    }
+    FailAtStart = 0u;
+#endif
+    if (Hr != S_OK || !Table || Table->Attempts != 2ULL ||
+        Table->NumParts < 2u) {
+        fprintf(stderr,
+                "Expected a parallel retry (hr=0x%08x, attempts=%llu)\n",
+                (unsigned)Hr,
+                (unsigned long long)(Table ? Table->Attempts : 0ULL));
+        goto Cleanup;
+    }
+
+    if (Table->GlobalSeed != Fresh->GlobalSeed ||
+        Table->TotalBuckets != Fresh->TotalBuckets ||
+        Table->RemapCount != Fresh->RemapCount ||
+        memcmp(Table->Pilots, Fresh->Pilots, (size_t)Table->TotalBuckets) ||
+        memcmp(Table->Remap, Fresh->Remap,
+               (size_t)Table->RemapCount * sizeof(*Table->Remap))) {
+        fprintf(stderr, "Pilot retry differed from a fresh serial solve\n");
+        goto Cleanup;
+    }
+
+    if (PhPilotTestVerifySpaceBudget(Table) != 0) {
+        goto Cleanup;
+    }
+    for (Index = 0u; Index < KeyCount; Index++) {
+        const uint32_t Slot = PhPilotMphfIndex64(Table, Keys[Index]);
+        if (Slot >= KeyCount || Seen[Slot]) {
+            fprintf(stderr, "Pilot retry failed bijection at %zu\n", Index);
+            goto Cleanup;
+        }
+        Seen[Slot] = 1u;
+    }
+
+    Failed = 0;
+
+Cleanup:
+    PhPilotMphfDestroy(Table);
+    free(Seen);
+    return Failed;
+}
+
+static
+int
+PhPilotTestForcedRetry64(
+    VOID
+    )
+{
+    const size_t KeyCount = 1u << 19;
+    const uint64_t SeedStep = 0x9E3779B97F4A7C15ULL;
+    const uint64_t FirstSeed = 0x910A2DEC89025CC1ULL;
+    uint64_t *Keys = NULL;
+    PPH_PILOT_MPHF_TABLE Table = NULL;
+    PPH_PILOT_MPHF_TABLE Fresh = NULL;
+    size_t Index;
+    HRESULT Hr;
+    int Failed = 1;
+
+    Keys = (uint64_t *)malloc(KeyCount * sizeof(*Keys));
+    if (!Keys) {
+        goto Cleanup;
+    }
+
+    //
+    // FirstSeed = Mix64(1 + SeedStep).  Space the first attempt's hashes
+    // evenly across all shards.  This passes the histogram check but leaves
+    // almost no singleton buckets to displace at high load, driving the
+    // eviction search to its bound.  Include both full-width endpoints.
+    //
+
+    for (Index = 0u; Index < KeyCount; Index++) {
+        Keys[Index] = PhPilotTestUnmix64((uint64_t)Index << 45) ^ FirstSeed;
+    }
+    Keys[0] = 0ULL;
+    Keys[1] = UINT64_MAX;
+
+    //
+    // Every retry must match a single serial build on the winning seed.
+    //
+
+    Hr = PhPilotMphfCreate64(Keys, KeyCount, 1u, 1ULL + SeedStep, &Fresh);
+    if (Hr != S_OK || !Fresh || Fresh->Attempts != 1ULL) {
+        fprintf(stderr, "Expected a first-attempt serial reference\n");
+        goto Cleanup;
+    }
+
+    if (PhPilotTestParallelRetry64(Keys, KeyCount, Fresh) != 0) {
+        goto Cleanup;
+    }
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+    FailAtStart = 1u;
+    if (PhPilotTestParallelRetry64(Keys, KeyCount, Fresh) != 0) {
+        goto Cleanup;
+    }
+    FailAtStart = 2u;
+    if (PhPilotTestParallelRetry64(Keys, KeyCount, Fresh) != 0) {
+        goto Cleanup;
+    }
+#endif
+
+    //
+    // A duplicate in one shard must take precedence over retryable failures.
+    //
+
+    Keys[KeyCount - 1u] = UINT64_MAX;
+    Hr = PhPilotMphfCreate64(Keys, KeyCount, 4u, 1ULL, &Table);
+    if (Hr != PH_E_DUPLICATE_KEYS_DETECTED || Table != NULL) {
+        fprintf(stderr, "Expected duplicate keys, got 0x%08x\n", (unsigned)Hr);
+        goto Cleanup;
+    }
+    Failed = 0;
+
+Cleanup:
+    PhPilotMphfDestroy(Fresh);
+    PhPilotMphfDestroy(Table);
+    free(Keys);
+    return Failed;
 }
 
 static
@@ -916,10 +1236,9 @@ PhPilotTestParallelSolve64Workers(
     )
 {
     //
-    // 16,800,000 keys -> ceil(16,800,000 / 262,144) = 65 shards (>= 64), so
+    // 16,800,000 keys supply enough shards to saturate the worker cap.
     // MaximumConcurrency = 64 exercises the full 64-worker path (63 spawned
-    // threads + 1 inline worker, testing Handles[63] / Tasks[64] and multi-
-    // group thread affinity distribution) during full CTest execution.
+    // threads + 1 inline worker) and multi-group affinity distribution.
     //
 
     const size_t KeyCount = 16800000u;
@@ -950,6 +1269,12 @@ PhPilotTestParallelSolve64Workers(
                     "PhPilotMphfCreate32 failed (threads=%u): 0x%08x\n",
                     ConcurrencyList[ModeIndex],
                     (unsigned)Hr);
+            free(Keys);
+            return 1;
+        }
+        if (Table->Attempts != 1ULL) {
+            fprintf(stderr, "Unexpected retry on the fixed 64-worker input\n");
+            PhPilotMphfDestroy(Table);
             free(Keys);
             return 1;
         }
@@ -1037,7 +1362,8 @@ PhPilotRunBenchmark10M(
         Keys[Index] = PhPilotTestPermute32((uint32_t)Index ^ 0x9E3779B9u);
     }
 
-    printf("PilotMphf 10M-key concurrency benchmark (39 shards, %zu iters)\n",
+    printf("PilotMphf 10M-key concurrency benchmark (%u shards, %zu iters)\n",
+           PhPilotComputeNumParts(KeyCount),
            Iterations);
 #ifdef PH_WINDOWS
     printf("  Windows active groups: %u, total active processors: %lu\n",
@@ -1175,6 +1501,10 @@ main(
     }
 
     if (PhPilotTestResolveConcurrencyRules() != 0) {
+        return 1;
+    }
+
+    if (PhPilotTestForcedRetry64() != 0) {
         return 1;
     }
 
