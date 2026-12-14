@@ -119,3 +119,4 @@
 - [x] Clarify how counting one attempt per GPU graph affects seed normalization for raw Chm02 callers.
 - [x] Confirm the optional CUDA pilot builder works with detached lookup and document the CPU benchmark setting.
 - [x] Use the selected CUDA toolkit for a fetched Chm02 build when AOT is off and nvcc is outside PATH.
+- [x] Preserve compiler discovery on PATH when the selected NVRTC toolkit cannot link a CUDA program.
