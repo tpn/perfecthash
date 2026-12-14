@@ -1610,7 +1610,7 @@ int main() {
 
   // 5. Full-width non-downsized 64-bit PilotMphf:
   //    - Single-part N=2048 (embedded & external)
-  //    - Multi-part N=262,144 (NumParts == 2, ~84 KB packed Remap+Pilots ->
+  //    - Multi-part N=262,144 (NumParts == 2, ~85 KiB packed Remap+Pilots ->
   //      exercises multi-part shard routing, overflow-hole remap loads, and
   //      opt-in dynamic CTA smem lookup across all 262,144 keys!).
   {
@@ -1680,7 +1680,7 @@ int main() {
                        "pilot64_2k_emb");
     }
 
-    // Multi-part N=262,144 (NumParts == 2, ~84 KB packed Remap+Pilots,
+    // Multi-part N=262,144 (NumParts == 2, ~85 KiB packed Remap+Pilots,
     // exercises all 262,144 keys including overflow remap slots in both global
     // and opt-in dynamic CTA smem!).
     {

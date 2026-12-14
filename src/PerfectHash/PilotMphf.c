@@ -11,7 +11,7 @@ Abstract:
     Implements a compact static Minimal Perfect Hash Function (MPHF) using
     PtrHash-inspired sharded skewed bucketing, 8-bit per-bucket pilots with
     bounded cuckoo displacement search, and a compact overflow-slot hole remap
-    table (~2.5-2.65 bits/key).
+    table (~2.55 bits/key for large single shards, 2.65-2.68 sharded).
 
     Also implements 2-stage software-prefetched ring-buffer streaming batch
     lookup for LLC/DRAM-resident tables.
@@ -24,7 +24,9 @@ Abstract:
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef PH_WINDOWS
+#ifdef PH_WINDOWS
+#include <malloc.h>
+#else
 #include <pthread.h>
 #include <unistd.h>
 #endif
@@ -55,6 +57,7 @@ Abstract:
 
 #define PH_PILOT_MAX_BUCKET_KEYS 64u
 #define PH_PILOT_MAX_GLOBAL_ATTEMPTS 64u
+#define PH_PILOT_MAX_CHAIN_EVICTIONS 2048u
 #define PH_PILOT_PREFETCH_DISTANCE 32u
 #define PH_PILOT_PREFETCH_MASK (PH_PILOT_PREFETCH_DISTANCE - 1u)
 
@@ -330,23 +333,20 @@ PhPilotComputeDimensions(
         }
     } else {
         //
-        // Multi-shard parallel construction (~256K keys/shard keeps each
-        // shard's 32 KB occupancy bitmap in L1d and 1 MB SlotOwner in L2 while
-        // keeping binomial sigma <= 0.20%):
-        //   lambda = 3.70 keys/bucket (2.162 bits/key pilots)
-        //   alpha  = 0.986 load factor (0.454 bits/key remap, >7 sigma headroom)
-        //   Total ~= 2.617 bits/key.
-        // Round SlotsPerPart to a multiple of 64 so each shard owns disjoint
-        // uint64_t words in the global occupancy bitmap with zero false sharing.
+        // Use slightly more buckets (3.64 keys/bucket) to reduce
+        // displacement in the busiest shards.  At 98.6% mean load the
+        // remap and pilots cost about 2.65 bits/key.  Rounding up to
+        // whole occupancy words adds < 0.021 bits/key at 96K keys/shard.
         //
         uint64_t DenomBuckets;
         uint64_t DenomSlots;
         uint64_t RawSlots;
 
         NumParts = PhPilotComputeNumParts(NumberOfKeys);
-        DenomBuckets = 37ULL * (uint64_t)NumParts;
+        DenomBuckets = 364ULL * (uint64_t)NumParts;
         BucketsPerPart =
-            (uint32_t)((NumberOfKeys * 10ULL + DenomBuckets - 1ULL) / DenomBuckets);
+            (uint32_t)((NumberOfKeys * 100ULL + DenomBuckets - 1ULL) /
+                       DenomBuckets);
         DenomSlots = 986ULL * (uint64_t)NumParts;
         RawSlots =
             (NumberOfKeys * 1000ULL + DenomSlots - 1ULL) / DenomSlots;
@@ -359,40 +359,231 @@ PhPilotComputeDimensions(
     *OutSlotsPerPart = SlotsPerPart;
 }
 
+typedef struct _PH_PILOT_THREAD_TASK {
+    struct _PH_PILOT_BUILD_SHARED *Shared;
+    uint64_t *SortedHx;
+    uint32_t *SlotOwner;
+    uint32_t *BucketOffsets;
+    uint32_t *BucketCursor;
+    uint32_t *SortedBuckets;
+    uint32_t *EvictQueue;
+    uint8_t *BucketPlaced;
+    uint32_t ThreadIndex;
+    uint32_t Reserved;
+    uint64_t KeyBegin;
+    uint64_t KeyEnd;
+#ifdef PH_WINDOWS
+    GROUP_AFFINITY Affinity;
+#endif
+} PH_PILOT_THREAD_TASK, *PPH_PILOT_THREAD_TASK;
+
+typedef
+VOID
+(*PPH_PILOT_PHASE)(
+    _Inout_ PPH_PILOT_THREAD_TASK Task
+    );
+
+typedef struct _PH_PILOT_BUILD_SHARED {
+    const void *Keys;
+    uint64_t NumberOfKeys;
+    uint32_t KeySizeInBytes;
+    uint32_t NumParts;
+    uint32_t BucketsPerPart;
+    uint32_t SlotsPerPart;
+    uint32_t ThreadCount;
+    uint32_t RowStride;
+    uint64_t GlobalSeed;
+    uint32_t *ThreadPartCounts;
+    uint32_t *ThreadPartOffsets;
+    uint32_t *PartOffsets;
+    uint64_t *AllPartHx;
+    uint8_t *Pilots;
+    uint64_t *GlobalOccupiedWords;
+    volatile LONG NextPart;
+    volatile LONG AbortFlag;
+    volatile LONG FirstError;
+    volatile LONG ObservedGroupMaskLo;
+    volatile LONG ObservedGroupMaskHi;
+    uint32_t Generation;
+    uint32_t Pending;
+    uint32_t Reserved;
+    PPH_PILOT_PHASE Phase;
+#ifdef PH_WINDOWS
+    SRWLOCK Lock;
+    CONDITION_VARIABLE Work;
+    CONDITION_VARIABLE Done;
+    HANDLE Threads[PH_PILOT_MAX_THREADS - 1u];
+#else
+    pthread_mutex_t Lock;
+    pthread_cond_t Work;
+    pthread_cond_t Done;
+    pthread_t Threads[PH_PILOT_MAX_THREADS - 1u];
+#endif
+} PH_PILOT_BUILD_SHARED, *PPH_PILOT_BUILD_SHARED;
+
+#define PH_PILOT_ALIGNMENT 128u
+#define PH_PILOT_ROW_ENTRIES (PH_PILOT_ALIGNMENT / sizeof(uint32_t))
+
+C_ASSERT(PH_PILOT_ROW_ENTRIES == 32u);
+C_ASSERT(PH_PILOT_MULTI_SHARD_MIN_KEYS >=
+         2ULL * PH_PILOT_TARGET_KEYS_PER_SHARD);
+
+static
+PVOID
+PhPilotAllocateAligned(
+    _In_ size_t Bytes
+    )
+{
+#ifdef PH_WINDOWS
+    return _aligned_malloc(Bytes, PH_PILOT_ALIGNMENT);
+#else
+    PVOID Buffer;
+
+    if (posix_memalign(&Buffer, PH_PILOT_ALIGNMENT, Bytes) != 0) {
+        return NULL;
+    }
+    return Buffer;
+#endif
+}
+
+static
+VOID
+PhPilotFreeAligned(
+    _Frees_ptr_opt_ PVOID Buffer
+    )
+{
+#ifdef PH_WINDOWS
+    _aligned_free(Buffer);
+#else
+    free(Buffer);
+#endif
+}
+
 //
-// Solve a single shard [0, BucketsPerPart) into PartPilots[0..BucketsPerPart-1]
-// and PartOccupiedWords[0..(SlotsPerPart+63)/64 - 1].
-// Returns:
-//   S_OK                          - Shard solved cleanly.
-//   PH_E_DUPLICATE_KEYS_DETECTED  - Exact duplicate input key detected.
-//   S_FALSE                       - Shard needs global re-seed (high variance or
-//                                   eviction budget exceeded).
-//   E_OUTOFMEMORY                 - Scratch allocation failed.
+// Each worker owns one allocation, with the widest slice first.  The
+// largest input to a single shard is below 256K keys.  SortedHx needs
+// room for the heaviest admissible shard, not just the average.
+//
+
+static
+HRESULT
+PhPilotInitializeScratch(
+    _Inout_ PPH_PILOT_THREAD_TASK Task
+    )
+{
+    const size_t Slots = Task->Shared->SlotsPerPart;
+    const size_t Buckets = Task->Shared->BucketsPerPart;
+    const size_t Bytes = Slots * sizeof(uint64_t) +
+                         (Slots + 4u * Buckets + 3u) * sizeof(uint32_t) +
+                         Buckets * sizeof(uint8_t);
+    size_t Offset;
+    uint8_t *Buffer;
+
+    Buffer = (uint8_t *)PhPilotAllocateAligned(Bytes);
+    if (!Buffer) {
+        return E_OUTOFMEMORY;
+    }
+
+    //
+    // Fault the arena locally, after processor group placement.  A 4K
+    // stride also covers hosts with 16K or 64K base pages.
+    //
+
+    for (Offset = 0; Offset < Bytes; Offset += 4096u) {
+        Buffer[Offset] = 0;
+    }
+    Buffer[Bytes - 1u] = 0;
+
+    Task->SortedHx = (uint64_t *)Buffer;
+    Task->SlotOwner = (uint32_t *)(Task->SortedHx + Slots);
+    Task->BucketOffsets = Task->SlotOwner + Slots;
+    Task->BucketCursor = Task->BucketOffsets + Buckets + 1u;
+    Task->SortedBuckets = Task->BucketCursor + Buckets + 1u;
+    Task->EvictQueue = Task->SortedBuckets + Buckets;
+    Task->BucketPlaced = (uint8_t *)(Task->EvictQueue + Buckets + 1u);
+    return S_OK;
+}
+
+FORCEINLINE
+BOOLEAN
+PhPilotAborted(
+    _Inout_ PPH_PILOT_BUILD_SHARED Shared
+    )
+{
+#if defined(_MSC_VER) && !defined(__clang__)
+    return (ReadAcquire(&Shared->AbortFlag) != 0) ? TRUE : FALSE;
+#else
+    return __atomic_load_n(&Shared->AbortFlag, __ATOMIC_ACQUIRE) != 0;
+#endif
+}
+
+static
+int
+__cdecl
+PhPilotCompareKeys(
+    _In_ const void *Left,
+    _In_ const void *Right
+    )
+{
+    const uint64_t A = *(const uint64_t *)Left;
+    const uint64_t B = *(const uint64_t *)Right;
+
+    return (A > B) - (A < B);
+}
+
+//
+// Only on rejected inputs.  Avoid a quadratic scan if a caller supplies
+// a large number of distinct keys hashing to the same bucket.
+//
+
+static
+BOOLEAN
+PhPilotHasDuplicates(
+    _Inout_updates_(Count) uint64_t *Values,
+    _In_ size_t Count
+    )
+{
+    size_t Index;
+
+    qsort(Values, Count, sizeof(*Values), PhPilotCompareKeys);
+    for (Index = 1u; Index < Count; Index++) {
+        if (Values[Index] == Values[Index - 1u]) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
+// Solve a single shard.  The histogram has already rejected overflowing
+// shards.  S_FALSE asks the caller to retry with a new global seed.
 //
 
 static
 HRESULT
 PhPilotSolvePart(
+    _Inout_ PPH_PILOT_THREAD_TASK Task,
     _In_ uint32_t PartIndex,
     _In_reads_(PartKeyCount) const uint64_t *PartHx,
     _In_ uint32_t PartKeyCount,
-    _In_ uint32_t NumParts,
-    _In_ uint32_t BucketsPerPart,
-    _In_ uint32_t SlotsPerPart,
-    _In_ uint64_t GlobalSeed,
-    _Out_writes_(BucketsPerPart) uint8_t *PartPilots,
-    _Out_writes_((SlotsPerPart + 63u) / 64u) uint64_t *PartOccupiedWords
+    _Out_writes_(Task->Shared->BucketsPerPart) uint8_t *PartPilots,
+    _Out_writes_((Task->Shared->SlotsPerPart + 63u) / 64u)
+        uint64_t *PartOccupiedWords
     )
 {
-    HRESULT Result = S_OK;
+    PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
+    const uint32_t NumParts = Shared->NumParts;
+    const uint32_t BucketsPerPart = Shared->BucketsPerPart;
+    const uint32_t SlotsPerPart = Shared->SlotsPerPart;
+    const uint64_t GlobalSeed = Shared->GlobalSeed;
     const size_t OccWordCount = (size_t)((SlotsPerPart + 63u) / 64u);
-    uint32_t *BucketOffsets = NULL;
-    uint32_t *BucketCursor = NULL;
-    uint64_t *SortedHx = NULL;
-    uint32_t *SortedBuckets = NULL;
-    uint32_t *SlotOwner = NULL;
-    uint8_t *BucketPlaced = NULL;
-    uint32_t *EvictQueue = NULL;
+    uint32_t *BucketOffsets = Task->BucketOffsets;
+    uint32_t *BucketCursor = Task->BucketCursor;
+    uint64_t *SortedHx = Task->SortedHx;
+    uint32_t *SortedBuckets = Task->SortedBuckets;
+    uint32_t *SlotOwner = Task->SlotOwner;
+    uint8_t *BucketPlaced = Task->BucketPlaced;
+    uint32_t *EvictQueue = Task->EvictQueue;
     uint32_t SizeHist[PH_PILOT_MAX_BUCKET_KEYS + 2];
     uint32_t SizeOffsets[PH_PILOT_MAX_BUCKET_KEYS + 2];
     uint32_t TabuRing[8] = {
@@ -408,11 +599,12 @@ PhPilotSolvePart(
     uint32_t NonEmptyBuckets;
     uint32_t Running;
     uint32_t QueueCap;
-    uint64_t MaxEvictions;
-    uint64_t Evictions;
+    uint32_t MaxEvictions;
+    uint32_t Evictions;
     uint64_t RngState;
     uint32_t TabuPos;
     uint32_t OrderIdx;
+    uint64_t Coeffs[256];
 
     memset(PartPilots, 0, BucketsPerPart * sizeof(uint8_t));
     memset(PartOccupiedWords, 0, OccWordCount * sizeof(uint64_t));
@@ -421,27 +613,8 @@ PhPilotSolvePart(
         return S_OK;
     }
 
-    if (PartKeyCount >= SlotsPerPart) {
-        return S_FALSE;
-    }
-    if (SlotsPerPart >= 1000u &&
-        ((uint64_t)PartKeyCount * 1000ULL > (uint64_t)SlotsPerPart * 996ULL)) {
-        return S_FALSE;
-    }
-
-    BucketOffsets = (uint32_t *)calloc((size_t)BucketsPerPart + 1u, sizeof(uint32_t));
-    BucketCursor = (uint32_t *)malloc(((size_t)BucketsPerPart + 1u) * sizeof(uint32_t));
-    SortedHx = (uint64_t *)malloc((size_t)PartKeyCount * sizeof(uint64_t));
-    SortedBuckets = (uint32_t *)malloc((size_t)BucketsPerPart * sizeof(uint32_t));
-    SlotOwner = (uint32_t *)malloc((size_t)SlotsPerPart * sizeof(uint32_t));
-    BucketPlaced = (uint8_t *)calloc((size_t)BucketsPerPart, sizeof(uint8_t));
-    EvictQueue = (uint32_t *)malloc(((size_t)BucketsPerPart + 1u) * sizeof(uint32_t));
-
-    if (!BucketOffsets || !BucketCursor || !SortedHx || !SortedBuckets ||
-        !SlotOwner || !BucketPlaced || !EvictQueue) {
-        Result = E_OUTOFMEMORY;
-        goto Cleanup;
-    }
+    memset(BucketOffsets, 0, (BucketsPerPart + 1u) * sizeof(uint32_t));
+    memset(BucketPlaced, 0, BucketsPerPart * sizeof(uint8_t));
 
     //
     // Pass 1: Histogram bucket sizes within this shard.
@@ -488,10 +661,8 @@ PhPilotSolvePart(
     }
 
     //
-    // Check intra-bucket exact Hx duplicates (since PhPilotMix64 is a bijection
-    // on uint64_t, Hx_a == Hx_b iff input Key_a == Key_b) BEFORE rejecting any
-    // oversized bucket so 65+ duplicate keys deterministically report
-    // PH_E_DUPLICATE_KEYS_DETECTED, then build descending bucket-size order.
+    // PhPilotMix64 is bijective.  Check for exact duplicates even when
+    // a bucket is too large to place, then order buckets by size.
     //
 
     memset(SizeHist, 0, sizeof(SizeHist));
@@ -503,18 +674,17 @@ PhPilotSolvePart(
         if (Sz == 0u) {
             continue;
         }
+        if (PH_PILOT_UNLIKELY(Sz > PH_PILOT_MAX_BUCKET_KEYS)) {
+            return PhPilotHasDuplicates(&SortedHx[Start], Sz) ?
+                   PH_E_DUPLICATE_KEYS_DETECTED : S_FALSE;
+        }
         for (Outer = Start; Outer < End; Outer++) {
             const uint64_t Ha = SortedHx[Outer];
             for (Inner = Outer + 1u; Inner < End; Inner++) {
                 if (PH_PILOT_UNLIKELY(Ha == SortedHx[Inner])) {
-                    Result = PH_E_DUPLICATE_KEYS_DETECTED;
-                    goto Cleanup;
+                    return PH_E_DUPLICATE_KEYS_DETECTED;
                 }
             }
-        }
-        if (Sz > PH_PILOT_MAX_BUCKET_KEYS) {
-            Result = S_FALSE;
-            goto Cleanup;
         }
         SizeHist[Sz]++;
         NonEmptyBuckets++;
@@ -535,23 +705,39 @@ PhPilotSolvePart(
     }
 
     //
-    // Initialize SlotOwner to empty (0xFFFFFFFFu) and search for 8-bit pilots
-    // in descending bucket-size order with bounded cuckoo displacement.
+    // All candidate pilots use the same 256 coefficients.  Cache them
+    // for the search instead of multiplying on every probe.
     //
 
-    memset(SlotOwner, 0xFF, (size_t)SlotsPerPart * sizeof(uint32_t));
+    for (Index = 0; Index < 256u; Index++) {
+        Coeffs[Index] = PhPilotCoeff64((uint8_t)Index);
+    }
 
+    memset(SlotOwner, 0xFF, (size_t)SlotsPerPart * sizeof(uint32_t));
     QueueCap = BucketsPerPart + 1u;
-    MaxEvictions = (uint64_t)SlotsPerPart * 8ULL + 4096ULL;
-    Evictions = 0ULL;
+
+    //
+    // Successful high-load shards can displace more than one bucket
+    // per 16 slots.  Allow one per eight plus slack for tiny tables.
+    // Also bound each displacement chain independently.  A cycle late
+    // in the search must not consume the whole remaining shard budget.
+    //
+
+    MaxEvictions = SlotsPerPart / 8u + PH_PILOT_MAX_CHAIN_EVICTIONS;
+    Evictions = 0u;
     RngState = PhPilotMix64(
         GlobalSeed ^ (((uint64_t)PartIndex + 1ULL) * 0x9E3779B97F4A7C15ULL)
     );
     TabuPos = 0u;
 
     for (OrderIdx = 0; OrderIdx < NonEmptyBuckets; OrderIdx++) {
+        const uint32_t StartEvictions = Evictions;
         uint32_t QHead = 0u;
         uint32_t QTail = 0u;
+
+        if ((OrderIdx & 255u) == 0u && PhPilotAborted(Shared)) {
+            return S_FALSE;
+        }
         EvictQueue[QTail++] = SortedBuckets[OrderIdx];
 
         while (QHead != QTail) {
@@ -594,7 +780,7 @@ PhPilotSolvePart(
                     const uint8_t Pilot = (uint8_t)(StartPilot + Step);
                     const uint32_t Slot = PhPilotHashSlotWithCoeff(
                         Hx0,
-                        PhPilotCoeff64(Pilot),
+                        Coeffs[Pilot],
                         SlotsPerPart
                     );
                     const uint64_t Mask = 1ULL << (Slot & 63u);
@@ -614,7 +800,7 @@ PhPilotSolvePart(
 
                 for (Step = 0; Step < 256u; Step++) {
                     const uint8_t Pilot = (uint8_t)(StartPilot + Step);
-                    const uint64_t Coeff = PhPilotCoeff64(Pilot);
+                    const uint64_t Coeff = Coeffs[Pilot];
                     BOOLEAN Ok = TRUE;
 
                     for (KeyOffset = 0; KeyOffset < Sz; KeyOffset++) {
@@ -665,9 +851,10 @@ PhPilotSolvePart(
             // PtrHash quadratic bucket-size weighting + 8-entry soft tabu.
             //
 
-            if (++Evictions > MaxEvictions) {
-                Result = S_FALSE;
-                goto Cleanup;
+            if (++Evictions > MaxEvictions ||
+                Evictions - StartEvictions > PH_PILOT_MAX_CHAIN_EVICTIONS ||
+                ((Evictions & 255u) == 0u && PhPilotAborted(Shared))) {
+                return S_FALSE;
             }
 
             BestCost = 0xFFFFFFFFu;
@@ -679,7 +866,7 @@ PhPilotSolvePart(
 
             for (Step = 0; Step < 256u; Step++) {
                 const uint8_t Pilot = (uint8_t)(EvictStartPilot + Step);
-                const uint64_t Coeff = PhPilotCoeff64(Pilot);
+                const uint64_t Coeff = Coeffs[Pilot];
                 uint32_t CandSlots[PH_PILOT_MAX_BUCKET_KEYS];
                 uint32_t SeenOwners[PH_PILOT_MAX_BUCKET_KEYS];
                 uint32_t SeenOwnerCount = 0u;
@@ -750,8 +937,7 @@ PhPilotSolvePart(
             }
 
             if (!FoundValidPilot) {
-                Result = S_FALSE;
-                goto Cleanup;
+                return S_FALSE;
             }
 
             //
@@ -769,7 +955,7 @@ PhPilotSolvePart(
                     continue;
                 }
 
-                VictimCoeff = PhPilotCoeff64(PartPilots[Victim]);
+                VictimCoeff = Coeffs[PartPilots[Victim]];
                 VStart = BucketOffsets[Victim];
                 VEnd = BucketOffsets[Victim + 1u];
                 for (VictimKeyIndex = VStart;
@@ -806,45 +992,13 @@ PhPilotSolvePart(
         }
     }
 
-Cleanup:
-    free(EvictQueue);
-    free(BucketPlaced);
-    free(SlotOwner);
-    free(SortedBuckets);
-    free(SortedHx);
-    free(BucketCursor);
-    free(BucketOffsets);
-    return Result;
+    return S_OK;
 }
-
-typedef struct _PH_PILOT_BUILD_SHARED {
-    const void *Keys;
-    uint64_t NumberOfKeys;
-    uint32_t KeySizeInBytes;
-    uint32_t NumParts;
-    uint32_t BucketsPerPart;
-    uint32_t SlotsPerPart;
-    uint32_t ThreadCount;
-    uint32_t Reserved0;
-    uint64_t GlobalSeed;
-    uint32_t *ThreadPartCounts;
-    uint32_t *ThreadPartOffsets;
-    uint32_t *PartOffsets;
-    uint64_t *AllPartHx;
-    uint8_t *Pilots;
-    uint64_t *GlobalOccupiedWords;
-    volatile LONG NextPart;
-    volatile LONG AbortFlag;
-    volatile LONG FirstError;
-    volatile LONG ObservedGroupMaskLo;
-    volatile LONG ObservedGroupMaskHi;
-    uint32_t Reserved1;
-} PH_PILOT_BUILD_SHARED;
 
 FORCEINLINE
 VOID
 PhPilotRecordWorkerProcessorGroup(
-    _Inout_ PH_PILOT_BUILD_SHARED *Shared
+    _Inout_ PPH_PILOT_BUILD_SHARED Shared
     )
 {
 #ifdef PH_WINDOWS
@@ -886,7 +1040,7 @@ PhPilotErrorPriority(
 FORCEINLINE
 VOID
 PhPilotRecordWorkerError(
-    _Inout_ PH_PILOT_BUILD_SHARED *Shared,
+    _Inout_ PPH_PILOT_BUILD_SHARED Shared,
     _In_ HRESULT Hr
     )
 {
@@ -920,26 +1074,18 @@ PhPilotRecordWorkerError(
 #endif
 }
 
-typedef struct _PH_PILOT_THREAD_TASK {
-    PH_PILOT_BUILD_SHARED *Shared;
-    uint32_t ThreadIndex;
-    uint32_t Reserved;
-    uint64_t KeyBegin;
-    uint64_t KeyEnd;
-} PH_PILOT_THREAD_TASK;
-
 static
 VOID
 PhPilotHistogramWorker(
-    _Inout_ PH_PILOT_THREAD_TASK *Task
+    _Inout_ PPH_PILOT_THREAD_TASK Task
     )
 {
-    PH_PILOT_BUILD_SHARED *Shared = Task->Shared;
+    PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
     const uint32_t NumParts = Shared->NumParts;
     const uint32_t BucketsPerPart = Shared->BucketsPerPart;
     const uint64_t GlobalSeed = Shared->GlobalSeed;
-    uint32_t *Counts =
-        &Shared->ThreadPartCounts[(size_t)Task->ThreadIndex * NumParts];
+    const size_t Row = (size_t)Task->ThreadIndex * Shared->RowStride;
+    uint32_t *Counts = &Shared->ThreadPartCounts[Row];
     uint64_t Index;
 
     memset(Counts, 0, (size_t)NumParts * sizeof(uint32_t));
@@ -977,15 +1123,15 @@ PhPilotHistogramWorker(
 static
 VOID
 PhPilotScatterWorker(
-    _Inout_ PH_PILOT_THREAD_TASK *Task
+    _Inout_ PPH_PILOT_THREAD_TASK Task
     )
 {
-    PH_PILOT_BUILD_SHARED *Shared = Task->Shared;
+    PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
     const uint32_t NumParts = Shared->NumParts;
     const uint32_t BucketsPerPart = Shared->BucketsPerPart;
     const uint64_t GlobalSeed = Shared->GlobalSeed;
-    uint32_t *Cursors =
-        &Shared->ThreadPartOffsets[(size_t)Task->ThreadIndex * NumParts];
+    const size_t Row = (size_t)Task->ThreadIndex * Shared->RowStride;
+    uint32_t *Cursors = &Shared->ThreadPartOffsets[Row];
     uint64_t *AllPartHx = Shared->AllPartHx;
     uint64_t Index;
 
@@ -1023,10 +1169,10 @@ PhPilotScatterWorker(
 static
 VOID
 PhPilotSolveShardsWorker(
-    _Inout_ PH_PILOT_THREAD_TASK *Task
+    _Inout_ PPH_PILOT_THREAD_TASK Task
     )
 {
-    PH_PILOT_BUILD_SHARED *Shared = Task->Shared;
+    PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
     const uint32_t NumParts = Shared->NumParts;
     const uint32_t BucketsPerPart = Shared->BucketsPerPart;
     const uint32_t SlotsPerPart = Shared->SlotsPerPart;
@@ -1041,15 +1187,12 @@ PhPilotSolveShardsWorker(
         uint32_t Count;
         HRESULT Hr;
 
-#ifdef PH_WINDOWS
-        if (InterlockedCompareExchange(&Shared->AbortFlag, 0, 0) != 0) {
+        if (PhPilotAborted(Shared)) {
             break;
         }
+#ifdef PH_WINDOWS
         Claimed = InterlockedIncrement(&Shared->NextPart) - 1;
 #else
-        if (__atomic_load_n(&Shared->AbortFlag, __ATOMIC_ACQUIRE) != 0) {
-            break;
-        }
         Claimed = __atomic_fetch_add(&Shared->NextPart, 1L, __ATOMIC_RELAXED);
 #endif
         if (Claimed < 0 || (uint32_t)Claimed >= NumParts) {
@@ -1060,14 +1203,22 @@ PhPilotSolveShardsWorker(
         Start = Shared->PartOffsets[Part];
         Count = Shared->PartOffsets[Part + 1u] - Start;
 
+        //
+        // First-touch scratch only when this worker has work.  A late
+        // worker can find every shard already claimed by its peers.
+        //
+
+        if (Count && !Task->SortedHx &&
+            FAILED(PhPilotInitializeScratch(Task))) {
+            PhPilotRecordWorkerError(Shared, E_OUTOFMEMORY);
+            break;
+        }
+
         Hr = PhPilotSolvePart(
+            Task,
             Part,
             &Shared->AllPartHx[Start],
             Count,
-            NumParts,
-            BucketsPerPart,
-            SlotsPerPart,
-            Shared->GlobalSeed,
             &Shared->Pilots[(size_t)Part * BucketsPerPart],
             &Shared->GlobalOccupiedWords[(size_t)Part * WordsPerPart]
         );
@@ -1079,70 +1230,107 @@ PhPilotSolveShardsWorker(
     }
 }
 
+//
+// Phase and Pending are published under Lock.  Generation lets late
+// arrivals observe a dispatch even if they missed the wakeup.  Use a
+// separate wait set for the caller so the last worker always wakes it.
+//
+
 #ifdef PH_WINDOWS
-static
-DWORD
-WINAPI
-PhPilotHistogramThreadProc(
-    _In_ LPVOID Param
-    )
-{
-    PhPilotHistogramWorker((PH_PILOT_THREAD_TASK *)Param);
-    return 0;
-}
-
-static
-DWORD
-WINAPI
-PhPilotScatterThreadProc(
-    _In_ LPVOID Param
-    )
-{
-    PhPilotScatterWorker((PH_PILOT_THREAD_TASK *)Param);
-    return 0;
-}
-
-static
-DWORD
-WINAPI
-PhPilotSolveThreadProc(
-    _In_ LPVOID Param
-    )
-{
-    PhPilotSolveShardsWorker((PH_PILOT_THREAD_TASK *)Param);
-    return 0;
-}
+#define PH_PILOT_LOCK(S) AcquireSRWLockExclusive(&(S)->Lock)
+#define PH_PILOT_UNLOCK(S) ReleaseSRWLockExclusive(&(S)->Lock)
+#define PH_PILOT_WAIT(S, Cv) \
+    SleepConditionVariableSRW(&(S)->Cv, &(S)->Lock, INFINITE, 0)
+#define PH_PILOT_WAKE_WORKERS(S) WakeAllConditionVariable(&(S)->Work)
+#define PH_PILOT_WAKE_CALLER(S) WakeConditionVariable(&(S)->Done)
 #else
-static
-PVOID
-PhPilotHistogramThreadProc(
-    _In_ PVOID Param
-    )
-{
-    PhPilotHistogramWorker((PH_PILOT_THREAD_TASK *)Param);
-    return NULL;
-}
-
-static
-PVOID
-PhPilotScatterThreadProc(
-    _In_ PVOID Param
-    )
-{
-    PhPilotScatterWorker((PH_PILOT_THREAD_TASK *)Param);
-    return NULL;
-}
-
-static
-PVOID
-PhPilotSolveThreadProc(
-    _In_ PVOID Param
-    )
-{
-    PhPilotSolveShardsWorker((PH_PILOT_THREAD_TASK *)Param);
-    return NULL;
-}
+#define PH_PILOT_LOCK(S) pthread_mutex_lock(&(S)->Lock)
+#define PH_PILOT_UNLOCK(S) pthread_mutex_unlock(&(S)->Lock)
+#define PH_PILOT_WAIT(S, Cv) pthread_cond_wait(&(S)->Cv, &(S)->Lock)
+#define PH_PILOT_WAKE_WORKERS(S) pthread_cond_broadcast(&(S)->Work)
+#define PH_PILOT_WAKE_CALLER(S) pthread_cond_signal(&(S)->Done)
 #endif
+
+static
+#ifdef PH_WINDOWS
+DWORD
+WINAPI
+#else
+PVOID
+#endif
+PhPilotThreadProc(
+    _In_ PVOID Param
+    )
+{
+    PPH_PILOT_THREAD_TASK Task = (PPH_PILOT_THREAD_TASK)Param;
+    PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
+    uint32_t Generation = 0u;
+    PPH_PILOT_PHASE Phase;
+
+#ifdef PH_WINDOWS
+    if (Task->Affinity.Mask != 0) {
+        (VOID)SetThreadGroupAffinity(GetCurrentThread(), &Task->Affinity, NULL);
+    }
+#endif
+
+    PH_PILOT_LOCK(Shared);
+    for (;;) {
+        while (Generation == Shared->Generation) {
+            PH_PILOT_WAIT(Shared, Work);
+        }
+        Generation = Shared->Generation;
+        Phase = Shared->Phase;
+        PH_PILOT_UNLOCK(Shared);
+
+        if (!Phase) {
+            break;
+        }
+        Phase(Task);
+
+        PH_PILOT_LOCK(Shared);
+        if (--Shared->Pending == 0u) {
+            PH_PILOT_WAKE_CALLER(Shared);
+        }
+    }
+
+    PhPilotFreeAligned(Task->SortedHx);
+    return 0;
+}
+
+static
+VOID
+PhPilotRunParallelPhase(
+    _Inout_ PPH_PILOT_THREAD_TASK Caller,
+    _In_opt_ PPH_PILOT_PHASE Phase
+    )
+{
+    PPH_PILOT_BUILD_SHARED Shared = Caller->Shared;
+
+    if (Shared->ThreadCount > 1u) {
+        PH_PILOT_LOCK(Shared);
+        Shared->Pending = Shared->ThreadCount - 1u;
+        Shared->Phase = Phase;
+        Shared->Generation++;
+        PH_PILOT_WAKE_WORKERS(Shared);
+        PH_PILOT_UNLOCK(Shared);
+    }
+
+    //
+    // A null phase shuts down the team.  The caller joins all workers.
+    //
+
+    if (!Phase) {
+        return;
+    }
+    Phase(Caller);
+    if (Shared->ThreadCount > 1u) {
+        PH_PILOT_LOCK(Shared);
+        while (Shared->Pending != 0u) {
+            PH_PILOT_WAIT(Shared, Done);
+        }
+        PH_PILOT_UNLOCK(Shared);
+    }
+}
 
 #ifdef PH_WINDOWS
 typedef
@@ -1348,20 +1536,16 @@ PhPilotQueryProcessorGroups(
 #endif
 
 static
-VOID
-PhPilotRunParallelPhase(
-    _Inout_ PH_PILOT_THREAD_TASK *Tasks,
-    _In_ uint32_t ThreadCount,
-#ifdef PH_WINDOWS
-    _In_ LPTHREAD_START_ROUTINE ThreadProc,
-#else
-    _In_ void *(*ThreadProc)(void *),
-#endif
-    _In_ VOID (*InlineWorker)(PH_PILOT_THREAD_TASK *)
+HRESULT
+PhPilotStartPool(
+    _Inout_ PPH_PILOT_BUILD_SHARED Shared,
+    _Out_writes_(ThreadCount) PPH_PILOT_THREAD_TASK Tasks,
+    _In_ uint32_t ThreadCount
     )
 {
+    uint32_t ThreadIndex;
+    uint64_t KeysPerThread;
 #ifdef PH_WINDOWS
-    HANDLE Handles[PH_PILOT_MAX_THREADS - 1u];
     uint32_t GroupWeights[PH_PILOT_MAX_PROCESSOR_GROUPS];
     KAFFINITY GroupMasks[PH_PILOT_MAX_PROCESSOR_GROUPS];
     int64_t CurrentWeights[PH_PILOT_MAX_PROCESSOR_GROUPS];
@@ -1369,18 +1553,21 @@ PhPilotRunParallelPhase(
     uint32_t GroupCount = 0u;
     uint32_t ActiveGroupCount = 0u;
     BOOLEAN UseMultiGroupAffinity = FALSE;
-    uint32_t Spawned = 0u;
-    uint32_t ThreadIndex;
-    uint32_t Index;
+#endif
 
-    if (ThreadCount > PH_PILOT_MAX_THREADS) {
-        ThreadCount = PH_PILOT_MAX_THREADS;
+    memset(Tasks, 0, ThreadCount * sizeof(*Tasks));
+    Tasks[0].Shared = Shared;
+
+    if (ThreadCount == 1u) {
+        Shared->ThreadCount = 1u;
+        Tasks[0].KeyEnd = Shared->NumberOfKeys;
+        return S_OK;
     }
 
-    if (ThreadCount <= 1u) {
-        InlineWorker(&Tasks[0]);
-        return;
-    }
+#ifdef PH_WINDOWS
+    InitializeSRWLock(&Shared->Lock);
+    InitializeConditionVariable(&Shared->Work);
+    InitializeConditionVariable(&Shared->Done);
 
     if (!PhPilotProcessHasCustomPlacementPolicy()) {
         GroupCount = PhPilotQueryProcessorGroups(GroupWeights,
@@ -1406,7 +1593,35 @@ PhPilotRunParallelPhase(
         UseMultiGroupAffinity = TRUE;
     }
 
+#else
+    if (pthread_mutex_init(&Shared->Lock, NULL) != 0) {
+        return E_OUTOFMEMORY;
+    }
+    if (pthread_cond_init(&Shared->Work, NULL) != 0) {
+        pthread_mutex_destroy(&Shared->Lock);
+        return E_OUTOFMEMORY;
+    }
+    if (pthread_cond_init(&Shared->Done, NULL) != 0) {
+        pthread_cond_destroy(&Shared->Work);
+        pthread_mutex_destroy(&Shared->Lock);
+        return E_OUTOFMEMORY;
+    }
+#endif
+
+    //
+    // If thread creation fails, divide the input among the workers that
+    // actually started.  No worker consumes its range until dispatch.
+    //
+
     for (ThreadIndex = 1u; ThreadIndex < ThreadCount; ThreadIndex++) {
+        PPH_PILOT_THREAD_TASK Task = &Tasks[ThreadIndex];
+#ifdef PH_WINDOWS
+        HANDLE Thread;
+#endif
+
+        Task->Shared = Shared;
+        Task->ThreadIndex = ThreadIndex;
+#ifdef PH_WINDOWS
         if (UseMultiGroupAffinity) {
             const uint32_t TargetGroup = PhPilotSelectProcessorGroupWeighted(
                 GroupWeights,
@@ -1414,80 +1629,71 @@ PhPilotRunParallelPhase(
                 CurrentWeights,
                 TotalWeight
             );
-            HANDLE ThreadHandle = CreateThread(NULL,
-                                               0,
-                                               ThreadProc,
-                                               &Tasks[ThreadIndex],
-                                               CREATE_SUSPENDED,
-                                               NULL);
-            if (ThreadHandle != NULL) {
-                if (TargetGroup < GroupCount && GroupMasks[TargetGroup] != 0) {
-                    GROUP_AFFINITY Affinity;
-                    memset(&Affinity, 0, sizeof(Affinity));
-                    Affinity.Mask = GroupMasks[TargetGroup];
-                    Affinity.Group = (WORD)TargetGroup;
-                    (VOID)SetThreadGroupAffinity(ThreadHandle, &Affinity, NULL);
-                }
-                if (ResumeThread(ThreadHandle) != (DWORD)-1) {
-                    Handles[Spawned] = ThreadHandle;
-                    Spawned++;
-                } else {
-                    (VOID)TerminateThread(ThreadHandle, 0u);
-                    CloseHandle(ThreadHandle);
-                    InlineWorker(&Tasks[ThreadIndex]);
-                }
-            } else {
-                InlineWorker(&Tasks[ThreadIndex]);
-            }
-        } else {
-            Handles[Spawned] =
-                CreateThread(NULL, 0, ThreadProc, &Tasks[ThreadIndex], 0, NULL);
-            if (Handles[Spawned] != NULL) {
-                Spawned++;
-            } else {
-                InlineWorker(&Tasks[ThreadIndex]);
-            }
+
+            Task->Affinity.Mask = GroupMasks[TargetGroup];
+            Task->Affinity.Group = (WORD)TargetGroup;
+        }
+        Thread = CreateThread(NULL, 0, PhPilotThreadProc, Task, 0, NULL);
+        if (!Thread) {
+            break;
+        }
+        Shared->Threads[ThreadIndex - 1u] = Thread;
+#else
+        if (pthread_create(&Shared->Threads[ThreadIndex - 1u],
+                           NULL,
+                           PhPilotThreadProc,
+                           Task) != 0) {
+            break;
+        }
+#endif
+    }
+
+    Shared->ThreadCount = ThreadIndex;
+    KeysPerThread = (Shared->NumberOfKeys + Shared->ThreadCount - 1u) /
+                    Shared->ThreadCount;
+    for (ThreadIndex = 0; ThreadIndex < Shared->ThreadCount; ThreadIndex++) {
+        PPH_PILOT_THREAD_TASK Task = &Tasks[ThreadIndex];
+
+        Task->KeyBegin = ThreadIndex * KeysPerThread;
+        Task->KeyEnd = Task->KeyBegin + KeysPerThread;
+        if (Task->KeyEnd > Shared->NumberOfKeys) {
+            Task->KeyEnd = Shared->NumberOfKeys;
         }
     }
-    InlineWorker(&Tasks[0]);
+    return S_OK;
+}
+
+static
+VOID
+PhPilotStopPool(
+    _Inout_ PPH_PILOT_THREAD_TASK Caller,
+    _In_ uint32_t RequestedThreads
+    )
+{
+    PPH_PILOT_BUILD_SHARED Shared = Caller->Shared;
+    const uint32_t Spawned = Shared->ThreadCount - 1u;
+    uint32_t Index;
+
+    PhPilotRunParallelPhase(Caller, NULL);
+#ifdef PH_WINDOWS
+    UNREFERENCED_PARAMETER(RequestedThreads);
     if (Spawned > 0u) {
-        WaitForMultipleObjects(Spawned, Handles, TRUE, INFINITE);
-        for (Index = 0; Index < Spawned; Index++) {
-            CloseHandle(Handles[Index]);
+        WaitForMultipleObjects(Spawned, Shared->Threads, TRUE, INFINITE);
+        for (Index = 0u; Index < Spawned; Index++) {
+            CloseHandle(Shared->Threads[Index]);
         }
     }
 #else
-    pthread_t Threads[PH_PILOT_MAX_THREADS];
-    uint8_t Created[PH_PILOT_MAX_THREADS];
-    uint32_t ThreadIndex;
-
-    if (ThreadCount > PH_PILOT_MAX_THREADS) {
-        ThreadCount = PH_PILOT_MAX_THREADS;
+    for (Index = 0u; Index < Spawned; Index++) {
+        pthread_join(Shared->Threads[Index], NULL);
     }
-
-    if (ThreadCount <= 1u) {
-        InlineWorker(&Tasks[0]);
-        return;
-    }
-
-    memset(Created, 0, sizeof(Created));
-    for (ThreadIndex = 1u; ThreadIndex < ThreadCount; ThreadIndex++) {
-        if (pthread_create(&Threads[ThreadIndex],
-                           NULL,
-                           ThreadProc,
-                           &Tasks[ThreadIndex]) == 0) {
-            Created[ThreadIndex] = 1u;
-        } else {
-            InlineWorker(&Tasks[ThreadIndex]);
-        }
-    }
-    InlineWorker(&Tasks[0]);
-    for (ThreadIndex = 1u; ThreadIndex < ThreadCount; ThreadIndex++) {
-        if (Created[ThreadIndex]) {
-            pthread_join(Threads[ThreadIndex], NULL);
-        }
+    if (RequestedThreads > 1u) {
+        pthread_cond_destroy(&Shared->Done);
+        pthread_cond_destroy(&Shared->Work);
+        pthread_mutex_destroy(&Shared->Lock);
     }
 #endif
+    PhPilotFreeAligned(Caller->SortedHx);
 }
 
 static
@@ -1591,6 +1797,72 @@ PhPilotBuildRemapFromBitmap(
     return S_OK;
 }
 
+//
+// Prefix the private histogram rows into disjoint scatter cursors.  Keep
+// the 99.6% ceiling high enough to tolerate variance in the smaller shards.
+//
+
+static
+BOOLEAN
+PhPilotPrepareScatter(
+    _Inout_ PPH_PILOT_BUILD_SHARED Shared
+    )
+{
+    uint32_t PartIndex;
+    uint32_t ThreadIndex;
+    uint32_t RunningTotal = 0u;
+
+    Shared->PartOffsets[0] = 0u;
+    for (PartIndex = 0; PartIndex < Shared->NumParts; PartIndex++) {
+        uint32_t PartCount = 0u;
+
+        for (ThreadIndex = 0;
+             ThreadIndex < Shared->ThreadCount;
+             ThreadIndex++) {
+            const size_t Offset =
+                (size_t)ThreadIndex * Shared->RowStride + PartIndex;
+
+            Shared->ThreadPartOffsets[Offset] = RunningTotal + PartCount;
+            PartCount += Shared->ThreadPartCounts[Offset];
+        }
+        if ((uint64_t)PartCount * 1000ULL >
+            (uint64_t)Shared->SlotsPerPart * 996ULL) {
+            return FALSE;
+        }
+        RunningTotal += PartCount;
+        Shared->PartOffsets[PartIndex + 1u] = RunningTotal;
+    }
+    return TRUE;
+}
+
+//
+// A shard full of duplicate keys can overflow on every attempt, before
+// the per-bucket duplicate check ever runs.  On exhaustion only, reuse
+// the scatter buffer to distinguish bad input from a failed search.
+//
+
+static
+HRESULT
+PhPilotDiagnoseFailure(
+    _Inout_ PPH_PILOT_BUILD_SHARED Shared
+    )
+{
+    uint64_t *Values = Shared->AllPartHx;
+    size_t Count = (size_t)Shared->NumberOfKeys;
+    size_t Index;
+
+    for (Index = 0; Index < Count; Index++) {
+        Values[Index] = (Shared->KeySizeInBytes == sizeof(uint32_t)) ?
+                        ((const uint32_t *)Shared->Keys)[Index] :
+                        ((const uint64_t *)Shared->Keys)[Index];
+        if (Index && Values[Index] == Values[Index - 1u]) {
+            return PH_E_DUPLICATE_KEYS_DETECTED;
+        }
+    }
+    return PhPilotHasDuplicates(Values, Count) ?
+           PH_E_DUPLICATE_KEYS_DETECTED : E_FAIL;
+}
+
 static
 HRESULT
 PhPilotMphfCreateInternal(
@@ -1608,8 +1880,10 @@ PhPilotMphfCreateInternal(
     uint32_t *Remap = NULL;
     uint64_t *AllPartHx = NULL;
     uint64_t *GlobalOccupiedWords = NULL;
-    uint32_t *ThreadPartCounts = NULL;
-    uint32_t *ThreadPartOffsets = NULL;
+    PH_PILOT_BUILD_SHARED Shared;
+    PH_PILOT_THREAD_TASK Tasks[PH_PILOT_MAX_THREADS];
+    uint32_t *Rows = NULL;
+    uint32_t RowStride;
     uint32_t *PartOffsets = NULL;
     uint32_t NumParts = 0u;
     uint32_t BucketsPerPart = 0u;
@@ -1654,9 +1928,11 @@ PhPilotMphfCreateInternal(
     }
     TotalOccupiedWords = (size_t)((TotalSlots + 63ULL) / 64ULL);
     ThreadCount = PhPilotResolveConcurrency(MaximumConcurrency, NumParts);
+    RowStride = (uint32_t)((NumParts + PH_PILOT_ROW_ENTRIES - 1u) &
+                           ~(PH_PILOT_ROW_ENTRIES - 1u));
     if (NumParts > 1u &&
-        ((uint64_t)ThreadCount * (uint64_t)NumParts >
-             (uint64_t)(SIZE_MAX / sizeof(uint32_t)) ||
+        ((uint64_t)ThreadCount * RowStride >
+             (uint64_t)(SIZE_MAX / (2u * sizeof(uint32_t))) ||
          ((uint64_t)NumParts + 1ULL) >
              (uint64_t)(SIZE_MAX / sizeof(uint32_t)))) {
         return E_OUTOFMEMORY;
@@ -1675,30 +1951,58 @@ PhPilotMphfCreateInternal(
         goto Error;
     }
 
+    memset(&Shared, 0, sizeof(Shared));
+    Shared.Keys = Keys;
+    Shared.NumberOfKeys = NumberOfKeys;
+    Shared.KeySizeInBytes = KeySizeInBytes;
+    Shared.NumParts = NumParts;
+    Shared.BucketsPerPart = BucketsPerPart;
+    Shared.SlotsPerPart = SlotsPerPart;
+    Shared.AllPartHx = AllPartHx;
+    Shared.Pilots = Pilots;
+    Shared.GlobalOccupiedWords = GlobalOccupiedWords;
+
     if (NumParts > 1u) {
-        ThreadPartCounts = (uint32_t *)malloc(
-            (size_t)ThreadCount * (size_t)NumParts * sizeof(uint32_t));
-        ThreadPartOffsets = (uint32_t *)malloc(
-            (size_t)ThreadCount * (size_t)NumParts * sizeof(uint32_t));
+        const size_t Entries = (size_t)ThreadCount * RowStride;
+
+        Rows = (uint32_t *)PhPilotAllocateAligned(2u * Entries * sizeof(*Rows));
         PartOffsets =
             (uint32_t *)malloc(((size_t)NumParts + 1u) * sizeof(uint32_t));
-        if (!ThreadPartCounts || !ThreadPartOffsets || !PartOffsets) {
+        if (!Rows || !PartOffsets) {
             Result = E_OUTOFMEMORY;
             goto Error;
         }
+        Shared.RowStride = RowStride;
+        Shared.ThreadPartCounts = Rows;
+        Shared.ThreadPartOffsets = Rows + Entries;
+        Shared.PartOffsets = PartOffsets;
+    }
+
+    Result = PhPilotStartPool(&Shared, Tasks, ThreadCount);
+    if (FAILED(Result)) {
+        goto Error;
     }
 
     SeedCursor = (BaseSeed != 0ULL) ? BaseSeed : 0x70494C4F544D5048ULL;
-    Result = E_FAIL;
-
+    Result = S_FALSE;
     for (Attempt = 1u; Attempt <= PH_PILOT_MAX_GLOBAL_ATTEMPTS; Attempt++) {
         const uint64_t GlobalSeed =
             PhPilotMix64(SeedCursor + (uint64_t)Attempt * 0x9E3779B97F4A7C15ULL);
 
+        Shared.GlobalSeed = GlobalSeed;
+        Shared.NextPart = 0;
+        Shared.AbortFlag = 0;
+        Shared.FirstError = S_OK;
+        Shared.ObservedGroupMaskLo = 0;
+        Shared.ObservedGroupMaskHi = 0;
+
         if (NumParts == 1u) {
-            HRESULT SolveHr;
             uint64_t Index;
 
+            if (!Tasks[0].SortedHx && FAILED(PhPilotInitializeScratch(Tasks))) {
+                Result = E_OUTOFMEMORY;
+                break;
+            }
             if (KeySizeInBytes == sizeof(uint32_t)) {
                 const uint32_t *Keys32 = (const uint32_t *)Keys;
                 for (Index = 0; Index < NumberOfKeys; Index++) {
@@ -1711,182 +2015,46 @@ PhPilotMphfCreateInternal(
                     AllPartHx[Index] = PhPilotMix64(Keys64[Index] ^ GlobalSeed);
                 }
             }
-
-            SolveHr = PhPilotSolvePart(
-                0u,
-                AllPartHx,
-                (uint32_t)NumberOfKeys,
-                1u,
-                BucketsPerPart,
-                SlotsPerPart,
-                GlobalSeed,
-                Pilots,
-                GlobalOccupiedWords
-            );
-
-            if (SolveHr == S_OK) {
-#ifdef PH_WINDOWS
-                PROCESSOR_NUMBER SingleProc;
-                memset(&SingleProc, 0, sizeof(SingleProc));
-                GetCurrentProcessorNumberEx(&SingleProc);
-                Table->ObservedGroupMask =
-                    ((uint32_t)SingleProc.Group < 64u)
-                        ? (1ULL << (uint32_t)SingleProc.Group)
-                        : 1ULL;
-#else
-                Table->ObservedGroupMask = 1ULL;
-#endif
-                Table->GlobalSeed = GlobalSeed;
-                Table->Attempts = Attempt;
-                Result = S_OK;
-                break;
-            }
-            if (SolveHr == PH_E_DUPLICATE_KEYS_DETECTED ||
-                SolveHr == E_OUTOFMEMORY) {
-                Result = SolveHr;
-                goto Error;
-            }
+            PhPilotRecordWorkerProcessorGroup(&Shared);
+            Result = PhPilotSolvePart(Tasks,
+                                      0u,
+                                      AllPartHx,
+                                      (uint32_t)NumberOfKeys,
+                                      Pilots,
+                                      GlobalOccupiedWords);
         } else {
-            PH_PILOT_BUILD_SHARED Shared;
-            PH_PILOT_THREAD_TASK Tasks[PH_PILOT_MAX_THREADS];
-            uint64_t KeysPerThread;
-            uint32_t ThreadIndex;
-            uint32_t PartIndex;
-            BOOLEAN PartOverflow;
-            uint32_t RunningTotal;
-            LONG FinalAbort;
-            HRESULT FinalErr;
-            uint32_t ObsLo;
-            uint32_t ObsHi;
-
-            memset(&Shared, 0, sizeof(Shared));
-            Shared.Keys = Keys;
-            Shared.NumberOfKeys = NumberOfKeys;
-            Shared.KeySizeInBytes = KeySizeInBytes;
-            Shared.NumParts = NumParts;
-            Shared.BucketsPerPart = BucketsPerPart;
-            Shared.SlotsPerPart = SlotsPerPart;
-            Shared.ThreadCount = ThreadCount;
-            Shared.GlobalSeed = GlobalSeed;
-            Shared.ThreadPartCounts = ThreadPartCounts;
-            Shared.ThreadPartOffsets = ThreadPartOffsets;
-            Shared.PartOffsets = PartOffsets;
-            Shared.AllPartHx = AllPartHx;
-            Shared.Pilots = Pilots;
-            Shared.GlobalOccupiedWords = GlobalOccupiedWords;
-            Shared.NextPart = 0;
-            Shared.AbortFlag = 0;
-            Shared.FirstError = S_OK;
-
-            KeysPerThread =
-                (NumberOfKeys + (uint64_t)ThreadCount - 1ULL) /
-                (uint64_t)ThreadCount;
-            for (ThreadIndex = 0; ThreadIndex < ThreadCount; ThreadIndex++) {
-                const uint64_t Begin = (uint64_t)ThreadIndex * KeysPerThread;
-                const uint64_t End = ((Begin + KeysPerThread) < NumberOfKeys)
-                                         ? (Begin + KeysPerThread)
-                                         : NumberOfKeys;
-                Tasks[ThreadIndex].Shared = &Shared;
-                Tasks[ThreadIndex].ThreadIndex = ThreadIndex;
-                Tasks[ThreadIndex].KeyBegin =
-                    (Begin < NumberOfKeys) ? Begin : NumberOfKeys;
-                Tasks[ThreadIndex].KeyEnd =
-                    (Begin < NumberOfKeys) ? End : NumberOfKeys;
-            }
-
             //
-            // Phase 1: Parallel per-thread shard histogram.
+            // The phase barrier publishes all worker writes before we
+            // inspect their results or reset state for the next attempt.
             //
 
-            PhPilotRunParallelPhase(Tasks,
-                                    ThreadCount,
-                                    PhPilotHistogramThreadProc,
-                                    PhPilotHistogramWorker);
-
-            PartOverflow = FALSE;
-            RunningTotal = 0u;
-            PartOffsets[0] = 0u;
-            for (PartIndex = 0; PartIndex < NumParts; PartIndex++) {
-                uint32_t PartCount = 0u;
-                for (ThreadIndex = 0; ThreadIndex < ThreadCount; ThreadIndex++) {
-                    ThreadPartOffsets[(size_t)ThreadIndex * NumParts + PartIndex] =
-                        RunningTotal + PartCount;
-                    PartCount +=
-                        ThreadPartCounts[(size_t)ThreadIndex * NumParts + PartIndex];
-                }
-                if (PartCount >= SlotsPerPart ||
-                    (SlotsPerPart >= 1000u &&
-                     ((uint64_t)PartCount * 1000ULL >
-                      (uint64_t)SlotsPerPart * 996ULL))) {
-                    PartOverflow = TRUE;
-                    break;
-                }
-                RunningTotal += PartCount;
-                PartOffsets[PartIndex + 1u] = RunningTotal;
-            }
-
-            if (PartOverflow) {
+            PhPilotRunParallelPhase(Tasks, PhPilotHistogramWorker);
+            if (!PhPilotPrepareScatter(&Shared)) {
                 continue;
             }
+            PhPilotRunParallelPhase(Tasks, PhPilotScatterWorker);
+            PhPilotRunParallelPhase(Tasks, PhPilotSolveShardsWorker);
+            Result = (HRESULT)Shared.FirstError;
+        }
 
-            //
-            // Phase 2: Lock-free parallel scatter into contiguous shard slices.
-            //
-
-            PhPilotRunParallelPhase(Tasks,
-                                    ThreadCount,
-                                    PhPilotScatterThreadProc,
-                                    PhPilotScatterWorker);
-
-            //
-            // Phase 3: Embarrassingly parallel shard pilot search.
-            //
-
-            PhPilotRunParallelPhase(Tasks,
-                                    ThreadCount,
-                                    PhPilotSolveThreadProc,
-                                    PhPilotSolveShardsWorker);
-
-#ifdef PH_WINDOWS
-            FinalAbort = InterlockedCompareExchange(&Shared.AbortFlag, 0, 0);
-            FinalErr =
-                (HRESULT)InterlockedCompareExchange(&Shared.FirstError, 0, 0);
-            ObsLo = (uint32_t)InterlockedCompareExchange(
-                &Shared.ObservedGroupMaskLo,
-                0,
-                0
-            );
-            ObsHi = (uint32_t)InterlockedCompareExchange(
-                &Shared.ObservedGroupMaskHi,
-                0,
-                0
-            );
-#else
-            FinalAbort = __atomic_load_n(&Shared.AbortFlag, __ATOMIC_ACQUIRE);
-            FinalErr =
-                (HRESULT)__atomic_load_n(&Shared.FirstError, __ATOMIC_ACQUIRE);
-            ObsLo = (uint32_t)__atomic_load_n(&Shared.ObservedGroupMaskLo,
-                                              __ATOMIC_RELAXED);
-            ObsHi = (uint32_t)__atomic_load_n(&Shared.ObservedGroupMaskHi,
-                                              __ATOMIC_RELAXED);
-#endif
-            if (FinalAbort == 0 && FinalErr == S_OK) {
-                Table->ObservedGroupMask =
-                    (uint64_t)ObsLo | ((uint64_t)ObsHi << 32);
-                Table->GlobalSeed = GlobalSeed;
-                Table->Attempts = Attempt;
-                Result = S_OK;
-                break;
-            }
-            if (FinalErr == PH_E_DUPLICATE_KEYS_DETECTED ||
-                FinalErr == E_OUTOFMEMORY) {
-                Result = FinalErr;
-                goto Error;
-            }
+        if (Result == S_OK) {
+            Table->ObservedGroupMask =
+                (uint64_t)(uint32_t)Shared.ObservedGroupMaskLo |
+                ((uint64_t)(uint32_t)Shared.ObservedGroupMaskHi << 32);
+            Table->GlobalSeed = GlobalSeed;
+            Table->Attempts = Attempt;
+            break;
+        }
+        if (Result != S_FALSE) {
+            break;
         }
     }
 
-    if (FAILED(Result)) {
+    PhPilotStopPool(Tasks, ThreadCount);
+    if (Result == S_FALSE) {
+        Result = PhPilotDiagnoseFailure(&Shared);
+    }
+    if (Result != S_OK) {
         goto Error;
     }
 
@@ -1911,8 +2079,7 @@ PhPilotMphfCreateInternal(
     Table->Remap = Remap;
 
     free(PartOffsets);
-    free(ThreadPartOffsets);
-    free(ThreadPartCounts);
+    PhPilotFreeAligned(Rows);
     free(GlobalOccupiedWords);
     free(AllPartHx);
 
@@ -1921,8 +2088,7 @@ PhPilotMphfCreateInternal(
 
 Error:
     free(PartOffsets);
-    free(ThreadPartOffsets);
-    free(ThreadPartCounts);
+    PhPilotFreeAligned(Rows);
     free(GlobalOccupiedWords);
     free(AllPartHx);
     free(Remap);
