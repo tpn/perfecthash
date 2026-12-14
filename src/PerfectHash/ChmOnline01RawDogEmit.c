@@ -79,8 +79,9 @@ RawDogEmitU32(
 
 static
 HRESULT
-RawDogFinalizeExecutableCode(
+RawDogFinalizeExecutableCodeEx(
     _In_ const RAWDOG_EMIT_BUFFER *Buf,
+    _In_ BOOLEAN ReportErrors,
     _Out_ PBYTE *CodeOut
     )
 {
@@ -112,7 +113,9 @@ RawDogFinalizeExecutableCode(
                                MEM_RESERVE | MEM_COMMIT,
                                PAGE_READWRITE);
     if (!Code) {
-        SYS_ERROR(VirtualAlloc);
+        if (ReportErrors) {
+            SYS_ERROR(VirtualAlloc);
+        }
         return E_OUTOFMEMORY;
     }
 
@@ -123,19 +126,43 @@ RawDogFinalizeExecutableCode(
                              PAGE_EXECUTE_READ,
                              &OldProtect);
     if (!Success) {
-        SYS_ERROR(VirtualProtect);
+        DWORD Error = GetLastError();
+
+        if (ReportErrors) {
+            SYS_ERROR(VirtualProtect);
+        }
         VirtualFree(Code, 0, MEM_RELEASE);
+        SetLastError(Error);
         return PH_E_SYSTEM_CALL_FAILED;
     }
 
 #ifdef PH_WINDOWS
-    FlushInstructionCache(GetCurrentProcess(), Code, Buf->Length);
+    if (!FlushInstructionCache(GetCurrentProcess(), Code, Buf->Length)) {
+        DWORD Error = GetLastError();
+
+        if (ReportErrors) {
+            SYS_ERROR(FlushInstructionCache);
+        }
+        VirtualFree(Code, 0, MEM_RELEASE);
+        SetLastError(Error);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
 #elif defined(__GNUC__) || defined(__clang__)
     __builtin___clear_cache((char *)Code, (char *)Code + Buf->Length);
 #endif
 
     *CodeOut = Code;
     return S_OK;
+}
+
+static
+HRESULT
+RawDogFinalizeExecutableCode(
+    _In_ const RAWDOG_EMIT_BUFFER *Buf,
+    _Out_ PBYTE *CodeOut
+    )
+{
+    return RawDogFinalizeExecutableCodeEx(Buf, TRUE, CodeOut);
 }
 
 _Use_decl_annotations_
@@ -267,7 +294,7 @@ RawDogFinalizePilotCode(
 #if defined(PH_WINDOWS)
     HRESULT Result;
 
-    Result = RawDogFinalizeExecutableCode(Buffer, &Out->Address);
+    Result = RawDogFinalizeExecutableCodeEx(Buffer, FALSE, &Out->Address);
     if (FAILED(Result)) {
         return Result;
     }

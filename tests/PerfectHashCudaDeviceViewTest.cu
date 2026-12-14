@@ -30,8 +30,22 @@ constexpr unsigned Threads = 64;
 constexpr size_t Count = 513;
 constexpr uint32_t Invalid = 0xBAD0BAD0u;
 
+// Trivially copyable, but its assignment template is host-only.
 template<class Key>
-using Split = Ph::static_perfect_map_ref<Key, Key>;
+struct Word {
+    Key Bits;
+    Word &operator=(const volatile Word &) = delete;
+
+    template<class T>
+    __host__ Word &operator=(const T &Other)
+    {
+        Bits = Other.Bits;
+        return *this;
+    }
+};
+
+template<class Key>
+using Split = Ph::static_perfect_map_ref<Key, Word<Key>>;
 
 struct Payload {
     uint32_t Bits;
@@ -69,7 +83,7 @@ ProbeView(
     Packed<Key> Pairs,
     Packed<Key, Key> Scalars,
     Packed<Key, Words> Arrays,
-    Ph::static_perfect_map_ref<Key, Words> Columns,
+    Ph::static_perfect_map_ref<Key, volatile Words> Columns,
     const Key *Probes,
     uint32_t *Output,
     size_t Capacity,
@@ -105,11 +119,11 @@ ProbeView(
         const uint32_t Slot = Map.View.find(Value);
         const bool Found = Slot != UINT32_MAX;
         const Key Expected = Found ? ~Key(Slot) : Key{42};
-        Key FromSplit = Key{42};
+        Word<Key> FromSplit{42};
         OutputPayload FromPair{{42, 3}, 91};
         Key FromScalar = Key{42};
         Words FromArray{42, 17};
-        Words FromColumn{42, 17};
+        volatile Words FromColumn{42, 17};
 
         if (Position < Count) {
             const bool Match =
@@ -121,7 +135,8 @@ ProbeView(
                 Scalars.try_get(Value, FromScalar) == Found &&
                 Arrays.try_get(Value, FromArray) == Found &&
                 Columns.try_get(Value, FromColumn) == Found &&
-                FromSplit == Expected && FromPair.Bits == uint32_t(Expected) &&
+                FromSplit.Bits == Expected &&
+                FromPair.Bits == uint32_t(Expected) &&
                 FromPair.Tag == (Found ? 7 : 3) && FromPair.Guard == 91 &&
                 FromScalar == Expected &&
                 FromColumn[0] == FromArray[0] &&
@@ -160,7 +175,8 @@ Verify(
     auto &D = Snapshot.Descriptor;
     constexpr auto Hash = PhOnlineJitHashMulshrolate4RX;
     constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-    std::vector<Key> Keys(Count), Ordered(Count), Values(Count);
+    std::vector<Key> Keys(Count), Ordered(Count);
+    std::vector<Word<Key>> Values(Count);
     std::vector<typename Packed<Key>::Entry> Entries(Count);
     std::vector<typename Packed<Key, Key>::Entry> ScalarEntries(Count);
     std::vector<typename Packed<Key, Words>::Entry> WordsBySlot(Count);
@@ -175,7 +191,7 @@ Verify(
     Packed<Key> Pairs;
     Packed<Key, Key> Scalars;
     Packed<Key, Words> Arrays;
-    Ph::static_perfect_map_ref<Key, Words> Columns;
+    Ph::static_perfect_map_ref<Key, volatile Words> Columns;
     Ph::PLAN Plan{};
     const dim3 Block(8, 4, 2);
     constexpr auto Grid = (Count + Items * Threads - 1) / (Items * Threads);
@@ -203,11 +219,11 @@ Verify(
 
     for (size_t Index = 0; Index < Count; ++Index) {
         const uint32_t Slot = Expected[Index];
-        REQUIRE(Slot < Count && !Values[Slot]);
+        REQUIRE(Slot < Count && !Values[Slot].Bits);
         Ordered[Slot] = Keys[Index];
-        Values[Slot] = ~Key(Slot);
-        Entries[Slot] = {Keys[Index], {uint32_t(Values[Slot]), 7}};
-        ScalarEntries[Slot] = {Keys[Index], Values[Slot]};
+        Values[Slot].Bits = ~Key(Slot);
+        Entries[Slot] = {Keys[Index], {uint32_t(Values[Slot].Bits), 7}};
+        ScalarEntries[Slot] = {Keys[Index], Values[Slot].Bits};
         WordsBySlot[Slot] = {Keys[Index], {Slot, ~Slot}};
         WordColumn[Slot][0] = Slot;
         WordColumn[Slot][1] = ~Slot;

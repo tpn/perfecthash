@@ -351,10 +351,11 @@ struct device_view {
 //
 // A split map borrows OrderedKeys and a separate payload array. A packed
 // map instead borrows an array of packed_entry objects containing both.
-// try_get() leaves the output untouched on misses. Assignable payloads
-// must support assignment in device code. For arrays or other payloads
-// without copy assignment, provide a complete, trivially copyable output
-// object with all sizeof(Payload) bytes writable (no shared tail padding).
+// try_get() leaves the output untouched on misses. Arrays copy element
+// by element. A nonvolatile, trivially copyable value without trivial copy
+// assignment is copied as bytes. Supply a complete output object with all
+// bytes writable in that case (no shared tail padding). Other values must
+// support assignment in device code.
 // The output must be separate from the immutable table and payloads.
 //
 
@@ -365,14 +366,19 @@ template<class Payload>
 PH_VIEW_DEVICE void
 copy_payload(Payload &Result, const Payload &Value) noexcept
 {
-    if constexpr (std::is_copy_assignable_v<Payload>) {
-        Result = Value;
-    } else {
-        static_assert(std::is_trivially_copyable_v<Payload>);
+    if constexpr (std::is_array_v<Payload>) {
+        for (size_t Index = 0; Index < std::extent_v<Payload>; ++Index) {
+            copy_payload(Result[Index], Value[Index]);
+        }
+    } else if constexpr (std::is_trivially_copyable_v<Payload> &&
+                         !std::is_trivially_copy_assignable_v<Payload> &&
+                         !std::is_volatile_v<Payload>) {
         // Take byte addresses to bypass any overloaded operator&.
         auto &Output = reinterpret_cast<unsigned char &>(Result);
         const auto &Input = reinterpret_cast<const unsigned char &>(Value);
         memcpy(&Output, &Input, sizeof(Result));
+    } else {
+        Result = Value;
     }
 }
 
@@ -381,7 +387,8 @@ copy_payload(Payload &Result, const Payload &Value) noexcept
 
 template<class Key, class Payload>
 struct alignas(sizeof(Key) + sizeof(Payload) <= 8 ? 8 : 16) packed_entry {
-    static_assert(std::is_trivially_copyable_v<Payload> && sizeof(Payload) <= 8);
+    static_assert(std::is_trivially_copyable_v<std::remove_cv_t<Payload>> &&
+                  sizeof(Payload) <= 8);
     Key First;
     Payload Second;
 };
@@ -453,9 +460,9 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
 
         //
         // An aligned pair can still compile into two dependent loads.
-        // Fetch equal-width scalars in one vector instruction. For class
-        // payloads preserve assignment semantics, including any padding
-        // shared with a derived object.
+        // Fetch equal-width scalars in one vector instruction. For a
+        // trivially assignable class, preserve padding shared with a
+        // derived object by using its assignment operator.
         //
 
         if constexpr (sizeof(Key) == sizeof(Payload) &&
