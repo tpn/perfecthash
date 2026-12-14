@@ -302,6 +302,7 @@ ReleaseChm02GraphDeviceArrays(
 {
     PCU Cu;
     CU_RESULT CuResult;
+    PCU_CONTEXT Previous;
     PPERFECT_HASH_CONTEXT Context;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
 
@@ -368,7 +369,7 @@ ReleaseChm02GraphDeviceArrays(
 
 #undef TAKE_DEVICE_ARRAY
 
-            if (PushChm02RundownContext(DeviceContext)) {
+            if (PushChm02RundownContext(DeviceContext, &Previous)) {
                 CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
                 if (CU_FAILED(CuResult)) {
                     CU_ERROR(GraphCuRundown_StreamSynchronize, CuResult);
@@ -379,7 +380,7 @@ ReleaseChm02GraphDeviceArrays(
                                  ARRAYSIZE(DeviceContext->GraphBuffers[Slot]),
                                  Buffers);
 
-                if (FAILED(PopChm02Context(DeviceContext))) {
+                if (FAILED(PopChm02Context(DeviceContext, Previous))) {
                     DeviceContext->RundownFailed = TRUE;
                 }
             }
@@ -535,7 +536,8 @@ ReleaseGraphCuDeviceArrays(
     )
 {
     CU_RESULT CuResult;
-    PCU Cu = Graph->CuSolveContext->DeviceContext->Cu;
+    PPH_CU_DEVICE_CONTEXT Device = Graph->CuSolveContext->DeviceContext;
+    PCU Cu = Device->Cu;
 
     if (Graph->CuDeviceOrder != NULL ||
         Graph->CuDeviceAssigned != NULL ||
@@ -554,7 +556,8 @@ ReleaseGraphCuDeviceArrays(
 
 #define FREE_EXISTING_CUDA_ARRAY(Field)                                     \
     if (Graph->Field != NULL) {                                             \
-        CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Field);            \
+        CuResult = FreeChm02Buffer(Device,                                  \
+                                    (CU_DEVICE_POINTER)Graph->Field);       \
         Graph->Field = NULL;                                                \
         if (CU_FAILED(CuResult)) {                                          \
             CU_ERROR(ReleaseGraphCuDeviceArrays_MemFree_##Field, CuResult); \
@@ -1381,8 +1384,9 @@ CollectChm02Candidates(
     HRESULT Result = S_OK;
     PCU Cu = Device->Cu;
     CU_RESULT CuResult;
+    PCU_CONTEXT Previous;
 
-    CuResult = Cu->CtxPushCurrent(Device->Context);
+    CuResult = PushChm02Context(Device, &Previous);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(CtxPushCurrent, CuResult);
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -1407,7 +1411,7 @@ CollectChm02Candidates(
         Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
-    if (FAILED(PopChm02Context(Device))) {
+    if (FAILED(PopChm02Context(Device, Previous))) {
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
     return Result;
@@ -1434,6 +1438,7 @@ PrepareChm02Candidates(
     PCU Cu = Context->Cu;
     PPH_CU_DEVICE_CONTEXT Device;
     CU_RESULT CuResult;
+    PCU_CONTEXT Previous;
     ULONG Index;
     ULONG Issued = 0;
     ULONG Launched = 0;
@@ -1512,7 +1517,7 @@ PrepareChm02Candidates(
                             (Batch.Attempt - 1) * Batch.Stride;
         Batch.Width = (Width - Issued + Remaining - 1) / Remaining;
 
-        CuResult = Cu->CtxPushCurrent(Device->Context);
+        CuResult = PushChm02Context(Device, &Previous);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -1520,7 +1525,7 @@ PrepareChm02Candidates(
         }
 
         Result = SubmitChm02Candidates(Device, Runtime, &Batch);
-        if (FAILED(PopChm02Context(Device)) && SUCCEEDED(Result)) {
+        if (FAILED(PopChm02Context(Device, Previous)) && SUCCEEDED(Result)) {
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
@@ -2760,6 +2765,7 @@ GraphCuVerify(
     LARGE_INTEGER End;
     PCU Cu;
     CU_RESULT CuResult;
+    PCU_CONTEXT Previous;
     HRESULT Result;
     HRESULT PopResult;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
@@ -2776,7 +2782,7 @@ GraphCuVerify(
     // The stream and graph allocations belong to the winning device context.
     DeviceContext = Graph->CuSolveContext->DeviceContext;
     Cu = DeviceContext->Cu;
-    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+    CuResult = PushChm02Context(DeviceContext, &Previous);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(GraphCuVerify_CtxPushCurrent, CuResult);
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -2795,7 +2801,7 @@ GraphCuVerify(
                                  End,
                                  &Graph->CuVerifyElapsedMicroseconds);
 
-    PopResult = PopChm02Context(DeviceContext);
+    PopResult = PopChm02Context(DeviceContext, Previous);
     if (SUCCEEDED(Result) && FAILED(PopResult)) {
         Result = PopResult;
     }

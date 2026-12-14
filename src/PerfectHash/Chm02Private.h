@@ -86,12 +86,7 @@ ReleaseChm02BatchScratch(
         return CUDA_SUCCESS;
     }
 
-    //
-    // Never submit a free twice. A caller sharing the primary context
-    // may have recycled the address even when the driver reports an error.
-    //
-
-    Result = Device->Cu->MemFree(Device->BatchScratch);
+    Result = FreeChm02Buffer(Device, Device->BatchScratch);
     Device->BatchScratch = 0;
     Device->BatchBytes = 0;
 

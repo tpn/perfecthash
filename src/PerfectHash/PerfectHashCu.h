@@ -273,6 +273,22 @@ HRESULT
 typedef PH_CU_LAUNCH_BATCH *PPH_CU_LAUNCH_BATCH;
 
 //
+// Optional driver query for allocation identity on a shared primary.
+//
+
+#define PH_CU_POINTER_ATTRIBUTE_BUFFER_ID 7
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_POINTER_GET_ATTRIBUTES)(
+    _In_ ULONG Count,
+    _In_reads_(Count) PULONG Attributes,
+    _In_reads_(Count) PVOID *Data,
+    _In_ CU_DEVICE_POINTER Address
+    );
+typedef PH_CU_POINTER_GET_ATTRIBUTES *PPH_CU_POINTER_GET_ATTRIBUTES;
+
+//
 // Each unique device in the system that will be participating in graph solving
 // will have an instance of PH_CU_DEVICE_CONTEXT allocated.  This structure is
 // responsible for encapsulating a per-device CUDA context, plus references to
@@ -397,6 +413,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     SIZE_T BatchBytes;
     ULONG BatchWidth;
     BOOL RundownFailed;
+    PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
 
     //
     // Each worker has one primary graph and at most one spare. Hold
@@ -410,6 +427,12 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
 
+CU_RESULT
+FreeChm02Buffer(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ CU_DEVICE_POINTER Address
+    );
+
 VOID
 FreeChm02Buffers(
     _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
@@ -417,14 +440,22 @@ FreeChm02Buffers(
     _Inout_updates_(Count) PCU_DEVICE_POINTER Buffers
     );
 
+CU_RESULT
+PushChm02Context(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Out_ PPCU_CONTEXT Previous
+    );
+
 BOOLEAN
 PushChm02RundownContext(
-    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Out_ PPCU_CONTEXT Previous
     );
 
 HRESULT
 PopChm02Context(
-    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_opt_ PCU_CONTEXT Previous
     );
 
 typedef struct _PH_CU_DEVICE_CONTEXTS {
@@ -511,6 +542,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
 
     PPH_CU_LAUNCH_BATCH LaunchBatch;
     PPH_CU_MEMORY_INFO MemoryInfo;
+    PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
 
     //
     // A single coordinator owns the prefix, including across spare swaps.

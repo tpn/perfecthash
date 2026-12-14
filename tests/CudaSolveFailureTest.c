@@ -475,6 +475,7 @@ typedef enum _BATCH_FAULT {
     FailGraphRundownPush,
     FailBothGraphPushes,
     FailPoolRundownPush,
+    FailBothPoolPushes,
     FailEagerSpareLoad,
     ExpireDuringSetup,
     ExpireDuringGraphLoad,
@@ -523,6 +524,7 @@ typedef struct _BATCH_PROBE {
     PCU WorkerCu;
     PCU_CTX_POP_CURRENT Pop;
     PCU_CTX_PUSH_CURRENT Push;
+    PCU_CONTEXT Caller;
 } BATCH_PROBE;
 
 static BATCH_PROBE Probe;
@@ -914,6 +916,24 @@ FailNextPop(
 }
 
 //
+// Detach the primary around caller-side driver faults. A matching
+// current context would skip the push and pop entirely.
+//
+
+static
+BOOLEAN
+RestoreCaller(
+    _In_ PCU Cu,
+    _In_ PCU_CONTEXT Caller
+    )
+{
+    PCU_CONTEXT Current;
+    BOOLEAN Empty = (CU_SUCCEEDED(Cu->CtxGetCurrent(&Current)) && !Current);
+
+    return (CU_SUCCEEDED(Cu->CtxPushCurrent(Caller)) && Empty);
+}
+
+//
 // Observe the original verification error before the coordinator maps it
 // to PH_E_TABLE_VERIFICATION_FAILED. The pop must still restore the frame.
 //
@@ -928,14 +948,19 @@ VerifyWithInvalidGrid(
     HRESULT Result;
     PCU Cu = Graph->CuSolveContext->DeviceContext->Cu;
     ULONG BlocksPerGrid = Graph->CuBlocksPerGrid;
+    PCU_CONTEXT Caller;
 
+    if (CU_FAILED(Cu->CtxPopCurrent(&Caller))) {
+        return E_UNEXPECTED;
+    }
     Probe.Injected = FALSE;
     FailNextPop(Cu);
     Graph->CuBlocksPerGrid = 0xffffffffu;
     Result = OriginalVerify(Graph);
     Graph->CuBlocksPerGrid = BlocksPerGrid;
     Cu->CtxPopCurrent = Probe.Pop;
-    OperationError = (Probe.Injected ? Result : E_UNEXPECTED);
+    OperationError = (RestoreCaller(Cu, Caller) && Probe.Injected ?
+                      Result : E_UNEXPECTED);
     return Result;
 }
 
@@ -950,10 +975,11 @@ FailFirstRundownPush(
     _In_ PCU_CONTEXT Context
     )
 {
-    if (Probe.Fault == FailPoolRundownPush && Probe.Retained->GpuGraphs) {
+    if (Probe.Retained && Probe.Retained->GpuGraphs) {
         return Probe.Push(Context);
     }
-    if (Probe.Fault == FailBothGraphPushes && !Probe.Injected) {
+    if ((Probe.Fault == FailBothGraphPushes ||
+         Probe.Fault == FailBothPoolPushes) && !Probe.Injected) {
         Probe.Injected = TRUE;
         return CUDA_ERROR_INVALID_VALUE;
     }
@@ -1210,15 +1236,21 @@ VerifyWithBatchFault(
         (Probe.Fault == FailOnlineRundown ||
          Probe.Fault == FailGraphRundownPush ||
          Probe.Fault == FailBothGraphPushes ||
-         Probe.Fault == FailPoolRundownPush)) {
+         Probe.Fault == FailPoolRundownPush ||
+         Probe.Fault == FailBothPoolPushes)) {
         if (Runtime->DiscardPool || Context->Attempts != 37) {
             return E_UNEXPECTED;
         }
-        if (Probe.Fault == FailPoolRundownPush) {
+        if (Probe.Fault == FailPoolRundownPush ||
+            Probe.Fault == FailBothPoolPushes) {
             Probe.Retained = Context;
             Context->Vtbl->AddRef(Context);
         }
         if (Probe.Fault != FailOnlineRundown) {
+            if (CU_FAILED(Context->Cu->CtxPopCurrent(&Probe.Caller))) {
+                return E_UNEXPECTED;
+            }
+            Context->Cu->Vtbl->AddRef(Context->Cu);
             Probe.Push = Context->Cu->CtxPushCurrent;
             Context->Cu->CtxPushCurrent = FailFirstRundownPush;
         }
@@ -1372,6 +1404,7 @@ CheckBatchFaults(
         { FailGraphRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailBothPoolPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
 #ifndef PH_WINDOWS
@@ -1393,6 +1426,7 @@ CheckBatchFaults(
         { FailGraphRundownPush, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothGraphPushes, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailBothPoolPushes, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, TRUE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { FailBothGraphLoads, TRUE,
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
@@ -1538,6 +1572,14 @@ CheckBatchFaults(
         GraphCuInterface.LoadInfo = OriginalLoadInfo;
         GraphCuInterface.SetInfo = OriginalSetInfo;
         GraphCuInterface.Verify = OriginalVerify;
+        if (Probe.Push) {
+            Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+            Probe.WorkerCu->MemFree = Probe.MemFree;
+            if (!RestoreCaller(Probe.WorkerCu, Probe.Caller)) {
+                Result = E_UNEXPECTED;
+            }
+            RELEASE(Probe.WorkerCu);
+        }
         if (Probe.RowLimit && (Probe.MemoryQueries != 1 ||
             Probe.Launches != (Probe.RowLimit == 1 ? 5 : 3))) {
             fprintf(stderr, "Row limit=%u memory queries=%u launches=%u\n",
@@ -2299,6 +2341,23 @@ LoadWithSpareFailure(
 }
 
 static PCU_CTX_POP_CURRENT OriginalPop;
+static ULONG PopCalls;
+static BOOLEAN PopBeforeError;
+
+static
+CU_RESULT
+FailFirstPop(
+    _Outptr_opt_result_maybenull_ PPCU_CONTEXT Context
+    )
+{
+    if (++PopCalls == 1) {
+        if (PopBeforeError) {
+            OriginalPop(Context);
+        }
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    return OriginalPop(Context);
+}
 
 static
 CU_RESULT
@@ -2343,8 +2402,11 @@ CheckFailedKeyCopy(
     )
 {
     HRESULT Result;
+    HRESULT Status = E_UNEXPECTED;
+    ULONG Index;
     PCU_CONTEXT Before;
     PCU_CONTEXT After;
+    PCU_CONTEXT Caller = NULL;
     PCU Cu = Context->Cu;
     PCU_MEMCPY_HOST_TO_DEVICE_ASYNC Copy = Cu->MemcpyHtoDAsync;
     PPH_CU_SOLVE_CONTEXT Worker = Context->CuSolveContexts->SolveContexts;
@@ -2359,10 +2421,45 @@ CheckFailedKeyCopy(
     //
 
     if (Before && Before != Worker->DeviceContext->Context) {
-        Result = PopChm02Context(Worker->DeviceContext);
+        Result = PopChm02Context(Worker->DeviceContext, NULL);
         if (Result != PH_E_INVARIANT_CHECK_FAILED ||
             CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
             return E_UNEXPECTED;
+        }
+    } else if (Before) {
+        if (CU_FAILED(Cu->CtxPopCurrent(&Caller))) {
+            return E_UNEXPECTED;
+        }
+        Before = NULL;
+    }
+
+    //
+    // A matching primary needs no push or pop. A distinct or empty
+    // caller needs a retry only if the first pop did nothing.
+    //
+
+    if (CU_FAILED(Cu->CtxPushCurrent(Worker->DeviceContext->Context))) {
+        goto End;
+    }
+    OriginalPop = Cu->CtxPopCurrent;
+    PopCalls = 0;
+    Cu->CtxPopCurrent = FailFirstPop;
+    Result = SynchronizeChm02Stream(Worker->DeviceContext, Worker->Stream);
+    Cu->CtxPopCurrent = OriginalPop;
+    if (CU_FAILED(OriginalPop(&After)) ||
+        After != Worker->DeviceContext->Context || Result != S_OK || PopCalls) {
+        goto End;
+    }
+    for (Index = 0; Index < 2; Index++) {
+        PopBeforeError = (Index != 0);
+        PopCalls = 0;
+        Cu->CtxPopCurrent = FailFirstPop;
+        Result = SynchronizeChm02Stream(Worker->DeviceContext, Worker->Stream);
+        Cu->CtxPopCurrent = OriginalPop;
+        if (Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+            PopCalls != (PopBeforeError ? 1u : 2u) ||
+            CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
+            goto End;
         }
     }
 
@@ -2371,23 +2468,28 @@ CheckFailedKeyCopy(
     // Detect the mismatch without retrying the pop on the caller's frame.
     //
 
-    OriginalPop = Cu->CtxPopCurrent;
     Cu->CtxPopCurrent = ReturnWrongFrame;
     Result = SynchronizeChm02Stream(Worker->DeviceContext, Worker->Stream);
     Cu->CtxPopCurrent = OriginalPop;
     if (SUCCEEDED(Result) || CU_FAILED(Cu->CtxGetCurrent(&After)) ||
         Before != After) {
-        return E_UNEXPECTED;
+        goto End;
     }
     Cu->MemcpyHtoDAsync = FailKeyCopy;
     Result = CopyKeysToDevices(Context, Keys);
     Cu->MemcpyHtoDAsync = Copy;
     if (Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
         CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
-        return E_UNEXPECTED;
+        goto End;
     }
 
-    return S_OK;
+    Status = S_OK;
+
+End:
+    if (Caller && !RestoreCaller(Cu, Caller)) {
+        return E_UNEXPECTED;
+    }
+    return Status;
 }
 
 //
