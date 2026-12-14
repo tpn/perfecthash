@@ -516,7 +516,10 @@ if(PERFECTHASH_HAS_CUDA)
             COMMAND perfecthash_cuda_solve_failure_test)
         add_test(NAME perfecthash.cuda.online_solve_budget
             COMMAND perfecthash_cuda_solve_failure_test --budget)
+        add_test(NAME perfecthash.cuda.online_solve_caller_error
+            COMMAND perfecthash_cuda_solve_failure_test --caller-error)
         set_tests_properties(perfecthash.cuda.online_solve_failure
+            perfecthash.cuda.online_solve_caller_error
             perfecthash.cuda.online_solve_budget PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
         set_tests_properties(perfecthash.cuda.online_solve_budget PROPERTIES

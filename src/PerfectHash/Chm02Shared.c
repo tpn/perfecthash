@@ -750,6 +750,8 @@ Return Value:
         //
         // Retain does not modify the caller's context stack or flags.
         // Each record owns one reference even for repeated ordinals.
+        // A fatal device error can invalidate other users of this
+        // primary context. Never reset it on the caller's behalf.
         //
 
         CuResult = CuRuntimeContext->PrimaryRetain(&Primary, Device->Handle);

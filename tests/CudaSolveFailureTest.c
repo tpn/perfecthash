@@ -76,7 +76,8 @@ FailGraphOperation(
 static
 int
 CheckAssignmentFailures(
-    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN PendingError
     )
 {
     const uint32_t Keys[] = {
@@ -125,6 +126,18 @@ CheckAssignmentFailures(
         }
     }
 
+    //
+    // Only the dedicated caller-error test makes an invalid API call.
+    // Keep default memcheck runs free of intentional runtime errors.
+    //
+
+    if (PendingError &&
+        (cudaSetDevice(-1) != cudaErrorInvalidDevice ||
+         cudaPeekAtLastError() != cudaErrorInvalidDevice)) {
+        fprintf(stderr, "Could not set the caller's CUDA error.\n");
+        goto End;
+    }
+
     Result = PhOnlineJitCreateTable32Ex(Online,
                                         PhOnlineJitHashMulshrolate4RX,
                                         Keys,
@@ -136,6 +149,10 @@ CheckAssignmentFailures(
         goto End;
     }
 
+    if (PendingError && cudaGetLastError() != cudaErrorInvalidDevice) {
+        fprintf(stderr, "CUDA retry changed the caller's pending error.\n");
+        goto End;
+    }
     if (Table->Table->Context != NULL) {
         fprintf(stderr, "The online table retained its solving context.\n");
         goto End;
@@ -416,6 +433,8 @@ typedef enum _BATCH_FAULT {
     PromoteCyclicGraph,
     FailFirstDrain,
     FailSecondLaunch,
+    FailLaunchAndDrain,
+    FailFallbackDrain,
     FailSecondCopy,
     FailSecondDrain,
     FallBackAfterWave,
@@ -543,6 +562,20 @@ LaunchBatchWithFault(
     }
     if (Result == S_OK) {
         Probe.LaunchMask |= Mask;
+
+        //
+        // Report the submission error after queueing real work. The
+        // coordinator must drain every stream, even without a copy.
+        //
+
+        if (Probe.ExpectedMask == 1 || Mask == 2) {
+            if (Probe.Fault == FailLaunchAndDrain) {
+                return PH_E_CUDA_ERROR;
+            }
+            if (Probe.Fault == FailFallbackDrain) {
+                return PH_E_NOT_IMPLEMENTED;
+            }
+        }
     }
     return Result;
 }
@@ -586,6 +619,12 @@ DrainBatchStream(
         return Status;
     }
     Probe.DrainMask |= Mask;
+    if (Mask == 1 && !Probe.CopyMask &&
+        (Probe.Fault == FailLaunchAndDrain ||
+         Probe.Fault == FailFallbackDrain)) {
+        Probe.Injected = TRUE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
     if (!(Probe.CopyMask & Mask)) {
         return Status;
     }
@@ -687,6 +726,10 @@ LoadWithAssignedFailure(
 {
     HRESULT Result;
     PCU Cu = Graph->Context->Cu;
+
+    if (Graph->Context->NumberOfTableResizeEvents) {
+        return OriginalLoadInfo(Graph);
+    }
 
     Probe.Target = (Probe.Fault == FailEagerSpareLoad ?
                     Graph->CuSolveContext->HostSpareGraph : Graph);
@@ -957,6 +1000,8 @@ CheckBatchFaults(
         { CorruptRejectedSeed, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { PromoteCyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { FailFirstDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailLaunchAndDrain, FALSE, PH_E_CUDA_ERROR },
+        { FailFallbackDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FallBackAfterWave, FALSE, S_OK },
         { FailEagerSpareLoad, FALSE, S_OK },
         { FailFirstGraphLoad, FALSE, S_OK },
@@ -969,6 +1014,8 @@ CheckBatchFaults(
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
         { RetryWithoutFault, FALSE, S_OK },
         { FailSecondLaunch, TRUE, PH_E_CUDA_ERROR },
+        { FailLaunchAndDrain, TRUE, PH_E_CUDA_ERROR },
+        { FailFallbackDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailSecondCopy, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailFirstDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailSecondDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
@@ -1405,6 +1452,7 @@ CreateCappedTable(
     )
 {
     ULONG Keys[] = { 0, 1 };
+    ULONG ResizeSeeds[] = { 0x08000001u, 0x08000003u, 0 };
     ULONG Workers = (RetainBest && !Mixed ? 1 : 2);
     ULONG Ordinal = Online->CuDeviceOrdinal;
     ULONG Index;
@@ -1422,6 +1470,11 @@ CreateCappedTable(
                            Params);
     Params[4].Id = LimitId;
     Params[4].AsULong = (Mixed ? 2 : 1);
+    if (LimitId == TableCreateParameterAttemptsBeforeTableResizeId) {
+        Flags.CompareGpuAndCpuGraphs = TRUE;
+        Params[2].AsValueArray.Values = ResizeSeeds;
+        Params[4].AsULong = 1;
+    }
 
     if (RetainBest) {
         Flags.FindBestGraph = TRUE;
@@ -1541,15 +1594,38 @@ CheckMixedCpuLoadFailure(
     return 0;
 }
 
+//
+// The CPU peer rejects the first graph. Leave the retry to the GPU, which
+// must recreate its comparison graph after the initial allocation failure.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+EnterCpuBeforeResize(
+    _In_ PGRAPH Graph
+    )
+{
+    if (Graph->Context->NumberOfTableResizeEvents) {
+        return PH_S_GRAPH_SOLVING_STOPPED;
+    }
+    return GraphEnterSolvingLoop(Graph);
+}
+
 static
 int
 CheckMixedGpuOutOfMemory(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
-    _In_ BOOLEAN EagerSpare
+    _In_ PERFECT_HASH_TABLE_CREATE_PARAMETER_ID LimitId
     )
 {
     HRESULT Result;
-    ULONG Expected = (EagerSpare ? 1 : 2);
+    PGRAPH_ENTER_SOLVING_LOOP Enter = GraphInterface.EnterSolvingLoop;
+    BOOLEAN EagerSpare =
+        (LimitId == TableCreateParameterBestCoverageAttemptsId);
+    BOOLEAN Resize =
+        (LimitId == TableCreateParameterAttemptsBeforeTableResizeId);
+    ULONG Expected = (EagerSpare || Resize ? 1 : 2);
     PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
 
     //
@@ -1562,17 +1638,19 @@ CheckMixedGpuOutOfMemory(
     Probe.Fault = (EagerSpare ? FailEagerSpareLoad : FailFirstGraphLoad);
     OriginalLoadInfo = GraphCuInterface.LoadInfo;
     GraphCuInterface.LoadInfo = LoadWithAssignedFailure;
-    Result = CreateCappedTable(Online,
-                               EagerSpare ?
-                                   TableCreateParameterBestCoverageAttemptsId :
-                                   TableCreateParameterMinAttemptsId,
-                               EagerSpare,
-                               TRUE,
-                               &Metrics);
+    if (Resize) {
+        GraphInterface.EnterSolvingLoop = EnterCpuBeforeResize;
+    }
+    Result = CreateCappedTable(Online, LimitId, EagerSpare, TRUE, &Metrics);
+    GraphInterface.EnterSolvingLoop = Enter;
     GraphCuInterface.LoadInfo = OriginalLoadInfo;
     if (Result != S_OK || !Probe.Injected || !ReleasedFailedPool() ||
         Metrics.NumberOfAttempts != Expected ||
-        Metrics.NumberOfSolutionsFound != Expected) {
+        Metrics.NumberOfSolutionsFound != Expected ||
+        (Resize && (Metrics.NumberOfTableResizeEvents != 1 ||
+                    Metrics.TotalNumberOfAttemptsWithSmallerTableSizes != 1 ||
+                    Probe.Retained->GpuAndCpuAddKeysSuccess != 1 ||
+                    Probe.Retained->GpuAndCpuIsAcyclicSuccess != 1))) {
         fprintf(stderr, "Mixed GPU OOM result=0x%08x injected=%u rollback=%u\n",
                 (unsigned)Result, (unsigned)Probe.Injected,
                 (unsigned)Probe.RolledBack);
@@ -2825,8 +2903,10 @@ main(
     HRESULT Result;
     PH_ONLINE_JIT_CONTEXT *Online = NULL;
     BOOLEAN Budget = (Argc == 2 && strcmp(Argv[1], "--budget") == 0);
+    BOOLEAN PendingError = (Argc == 2 &&
+                            strcmp(Argv[1], "--caller-error") == 0);
 
-    if (!Budget && Argc != 1) {
+    if (!Budget && !PendingError && Argc != 1) {
         return 1;
     }
     if (Budget && GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS) < 2) {
@@ -2854,6 +2934,12 @@ main(
         return 1;
     }
 
+    if (PendingError) {
+        ExitCode = CheckAssignmentFailures(Online, TRUE);
+        PhOnlineJitClose(Online);
+        return ExitCode;
+    }
+
     if (Budget) {
         ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, 0, TRUE);
         if (ExitCode == 0) {
@@ -2877,10 +2963,19 @@ main(
             ExitCode = CheckMixedCpuLoadFailure(Online);
         }
         if (ExitCode == 0) {
-            ExitCode = CheckMixedGpuOutOfMemory(Online, FALSE);
+            ExitCode = CheckMixedGpuOutOfMemory(
+                Online, TableCreateParameterMinAttemptsId
+            );
         }
         if (ExitCode == 0) {
-            ExitCode = CheckMixedGpuOutOfMemory(Online, TRUE);
+            ExitCode = CheckMixedGpuOutOfMemory(
+                Online, TableCreateParameterBestCoverageAttemptsId
+            );
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckMixedGpuOutOfMemory(
+                Online, TableCreateParameterAttemptsBeforeTableResizeId
+            );
         }
         if (ExitCode == 0) {
             ExitCode = CheckMixedMinimum(Online, FALSE, TRUE);
@@ -2895,7 +2990,7 @@ main(
             ExitCode = CheckSeedOrder(Online, TRUE);
         }
     } else {
-        ExitCode = CheckAssignmentFailures(Online);
+        ExitCode = CheckAssignmentFailures(Online, FALSE);
         if (ExitCode == 0) {
             ExitCode = CheckBatchHashes(Online);
         }

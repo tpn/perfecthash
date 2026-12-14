@@ -1459,7 +1459,7 @@ PrepareChm02Candidates(
 
         Launched++;
         Result = SubmitChm02Candidates(Device, Runtime, &Batch);
-        if (FAILED(PopChm02Context(Device))) {
+        if (FAILED(PopChm02Context(Device)) && SUCCEEDED(Result)) {
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
         if (Result != S_OK) {
@@ -1468,10 +1468,15 @@ PrepareChm02Candidates(
         Issued += Device->BatchWidth;
     }
 
+    //
+    // Drain even after a failed submission. Keep the first hard error.
+    // A requested scalar retry is safe only if all waits succeeded.
+    //
+
     for (Index = 0; Index < Launched; Index++) {
         Device = Runtime->BatchDevices[Index];
         WaitResult = CollectChm02Candidates(Device, Result == S_OK);
-        if (FAILED(WaitResult)) {
+        if (FAILED(WaitResult) && SUCCEEDED(Result)) {
             Result = WaitResult;
         }
     }

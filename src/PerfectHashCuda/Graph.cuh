@@ -152,14 +152,17 @@ typedef CU_KERNEL_CONTEXT *PCU_KERNEL_CONTEXT;
                             __LINE__, \
                             CuResult)
 
-#define CUDA_CALL(F)                                   \
-    if ((F) != cudaSuccess) {                          \
-        printf("Error %s at %s:%d\n",                  \
-               cudaGetErrorString(cudaGetLastError()), \
-               __FILE__,                               \
-               __LINE__-1);                            \
-        return PH_E_CUDA_ERROR;                        \
-    }
+#define CUDA_CALL(Call)                                \
+    do {                                               \
+        const cudaError_t Status = (Call);             \
+        if (Status != cudaSuccess) {                   \
+            printf("Error %s at %s:%d\n",              \
+                   cudaGetErrorString(Status),         \
+                   __FILE__,                           \
+                   __LINE__);                          \
+            return PH_E_CUDA_ERROR;                    \
+        }                                              \
+    } while (0)
 
 #define CUDA_CHECK()                                   \
     if ((cudaPeekAtLastError()) != cudaSuccess) {      \

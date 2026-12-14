@@ -2861,8 +2861,7 @@ GraphCuVerifyV2(
     _In_ ULONG SharedMemoryInBytes
     )
 {
-    HRESULT Result = S_OK;
-    CU_RESULT CuResult = cudaSuccess;
+    HRESULT Result;
     uint32_t Failures = 0;
     uint32_t *DeviceFailures = nullptr;
     PGRAPH DeviceGraph;
@@ -2884,21 +2883,16 @@ GraphCuVerifyV2(
                              ThreadsPerBlock,
                              SharedMemory);
     if (FAILED(Result)) {
-        goto End;
+        return Result;
     }
 
     DeviceFailures =
         &((uint32_t *)Graph->CuEdgeLocks)[PH_CU_COUNTER_VERIFY_FAILS];
 
-    CuResult = cudaMemsetAsync(DeviceFailures, 0, sizeof(*DeviceFailures), Stream);
-    if (CuResult != cudaSuccess) {
-        printf("Error %s at %s:%d\n",
-               cudaGetErrorString(cudaGetLastError()),
-               __FILE__,
-               __LINE__-1);
-        Result = PH_E_CUDA_ERROR;
-        goto End;
-    }
+    CUDA_CALL(cudaMemsetAsync(DeviceFailures,
+                              0,
+                              sizeof(*DeviceFailures),
+                              Stream));
 
     //
     // Verification runs on the caller's thread. Check this launch
@@ -2912,36 +2906,18 @@ GraphCuVerifyV2(
                                SharedMemory,
                                Stream));
 
-    CuResult = cudaMemcpyAsync(&Failures,
-                               DeviceFailures,
-                               sizeof(Failures),
-                               cudaMemcpyDeviceToHost,
-                               Stream);
-    if (CuResult != cudaSuccess) {
-        printf("Error %s at %s:%d\n",
-               cudaGetErrorString(cudaGetLastError()),
-               __FILE__,
-               __LINE__-1);
-        Result = PH_E_CUDA_ERROR;
-        goto End;
-    }
-
-    CuResult = cudaStreamSynchronize(Stream);
-    if (CuResult != cudaSuccess) {
-        printf("Error %s at %s:%d\n",
-               cudaGetErrorString(cudaGetLastError()),
-               __FILE__,
-               __LINE__-1);
-        Result = PH_E_CUDA_ERROR;
-        goto End;
-    }
+    CUDA_CALL(cudaMemcpyAsync(&Failures,
+                              DeviceFailures,
+                              sizeof(Failures),
+                              cudaMemcpyDeviceToHost,
+                              Stream));
+    CUDA_CALL(cudaStreamSynchronize(Stream));
 
     if (Failures > 0) {
-        Result = PH_E_TABLE_VERIFICATION_FAILED;
+        return PH_E_TABLE_VERIFICATION_FAILED;
     }
 
-End:
-    return Result;
+    return S_OK;
 }
 
 //
