@@ -1,0 +1,340 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    Coverage.cu
+
+Abstract:
+
+    CUDA graph coverage dispatch.  Each graph owns its scratch space and
+    retains its counts until the graph is reused or selected as the winner.
+
+--*/
+
+#include <cuda.h>
+#include <cuda_runtime.h>
+#include <curand_kernel.h>
+
+#define PH_CU
+
+#include <PerfectHash/PerfectHash.h>
+
+EXTERN_C_BEGIN
+#include "../PerfectHash/CuDeviceAttributes.h"
+#include "../PerfectHash/stdafx.h"
+EXTERN_C_END
+
+#include "Coverage.cuh"
+
+//
+// KeysSubset contains key values, whereas VertexPairs is indexed by edge.
+// Resolve the mapping once per graph load.  An exact match is mandatory.
+// An absent key or noncanonical input can still use the CPU subset routine,
+// which hashes values directly and does not require host Assigned data.
+//
+
+static
+HRESULT
+PrepareCoverageIndices(
+    _Inout_ PGRAPH Graph,
+    _Out_ uint32_t *Indices,
+    _In_ cudaStream_t Stream
+    )
+{
+    const KEYS_SUBSET *Subset = Graph->Context->KeysSubset;
+    const ULONG Count = Subset->NumberOfValues;
+    const ULONG NumberOfKeys = Graph->NumberOfKeys;
+    const ULONG *Keys = Graph->HostKeys;
+    const bool Dense = Count >= NumberOfKeys / 128;
+    ULONG *Host = Graph->Assigned;
+    ULONG Edge = 0;
+    ULONG Index;
+
+    if (!Count || Count > NumberOfKeys || IsUsingAssigned16(Graph)) {
+        return S_FALSE;
+    }
+
+    //
+    // Host Assigned is idle until the first winner or tracing read.  During
+    // LoadInfo it can stage one ULONG per subset key.  Merge dense sorted
+    // inputs and use binary search for sparse subsets.
+    //
+
+    for (Index = 0; Index < Count; Index++) {
+        const ULONG Key = Subset->Values[Index];
+
+        if (Dense) {
+            while (Edge < NumberOfKeys && Keys[Edge] < Key) {
+                Edge++;
+            }
+        } else {
+            ULONG Limit = NumberOfKeys;
+
+            Edge = 0;
+            while (Edge < Limit) {
+                const ULONG Middle = Edge + (Limit - Edge) / 2;
+
+                if (Keys[Middle] < Key) {
+                    Edge = Middle + 1;
+                } else {
+                    Limit = Middle;
+                }
+            }
+        }
+        if (Edge == NumberOfKeys || Keys[Edge] != Key) {
+            return S_FALSE;
+        }
+        Host[Index] = Edge;
+    }
+
+    if (cudaMemcpyAsync(Indices,
+                        Host,
+                        sizeof(ULONG) * Count,
+                        cudaMemcpyHostToDevice,
+                        Stream) != cudaSuccess ||
+        cudaStreamSynchronize(Stream) != cudaSuccess) {
+        return PH_E_CUDA_ERROR;
+    }
+    return S_OK;
+}
+
+template<typename CoverageType>
+static
+void
+StoreCoverage(
+    _In_ const COVERAGE_SUMMARY &Summary,
+    _Inout_ CoverageType *Coverage,
+    _In_ bool Subset
+    )
+{
+    ULONG Index;
+
+    memcpy(Coverage->NumberOfAssignedPerCacheLineCounts,
+           Summary.Lines,
+           sizeof(Coverage->NumberOfAssignedPerCacheLineCounts));
+    memcpy(Coverage->NumberOfAssignedPerGpuSectorCounts,
+           Summary.Sectors,
+           sizeof(Coverage->NumberOfAssignedPerGpuSectorCounts));
+
+    Coverage->NumberOfUsedPages = Summary.UsedPages;
+    Coverage->NumberOfUsedLargePages = Summary.UsedLargePages;
+    Coverage->NumberOfUsedGpuCacheLines = Summary.UsedGpuLines;
+    Coverage->MaxAssignedPerGpuCacheLineCount = Summary.MaxGpuLine;
+    if (Subset) {
+        Coverage->NumberOfUsedCacheLines = Summary.UsedLines;
+        Coverage->NumberOfUsedGpuSectors = Summary.UsedSectors;
+        Coverage->MaxAssignedPerCacheLineCount = Summary.MaxLine;
+        Coverage->MaxAssignedPerGpuSectorCount = Summary.MaxSector;
+        Coverage->NumberOfAssignedPerCacheLineCounts[0] =
+            Coverage->TotalNumberOfCacheLines - Summary.UsedLines;
+        Coverage->NumberOfAssignedPerGpuSectorCounts[0] =
+            Coverage->TotalNumberOfGpuSectors - Summary.UsedSectors;
+
+        Coverage->NumberOfKeysWithVerticesMappingToSamePage = Summary.SamePage;
+        Coverage->NumberOfKeysWithVerticesMappingToSameLargePage =
+            Summary.SameLargePage;
+        Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine =
+            Summary.SameLine;
+        Coverage->NumberOfKeysWithVerticesMappingToSameGpuCacheLine =
+            Summary.SameGpuLine;
+        Coverage->NumberOfKeysWithVerticesMappingToSameGpuSector =
+            Summary.SameSector;
+        return;
+    }
+
+    Coverage->FirstCacheLineUsed =
+        Summary.FirstInverted ? ~Summary.FirstInverted : 0;
+    Coverage->LastCacheLineUsed = Summary.Last;
+    Coverage->FirstPageUsed =
+        Coverage->FirstCacheLineUsed / (PAGE_SIZE / CACHE_LINE_SIZE);
+    Coverage->LastPageUsed = Summary.Last / (PAGE_SIZE / CACHE_LINE_SIZE);
+    Coverage->FirstLargePageUsed =
+        Coverage->FirstCacheLineUsed / (LARGE_PAGE_SIZE / CACHE_LINE_SIZE);
+    Coverage->LastLargePageUsed =
+        Summary.Last / (LARGE_PAGE_SIZE / CACHE_LINE_SIZE);
+    Coverage->NumberOfEmptyPages =
+        Coverage->TotalNumberOfPages - Summary.UsedPages;
+    Coverage->NumberOfEmptyLargePages =
+        Coverage->TotalNumberOfLargePages - Summary.UsedLargePages;
+    Coverage->NumberOfEmptyCacheLines = Summary.Lines[0];
+    Coverage->NumberOfUsedCacheLines =
+        Coverage->TotalNumberOfCacheLines - Summary.Lines[0];
+    Coverage->NumberOfEmptyGpuSectors = Summary.Sectors[0];
+    Coverage->NumberOfUsedGpuSectors =
+        Coverage->TotalNumberOfGpuSectors - Summary.Sectors[0];
+    Coverage->NumberOfEmptyGpuCacheLines =
+        Coverage->TotalNumberOfGpuCacheLines - Summary.UsedGpuLines;
+
+    for (Index = 1; Index < ARRAYSIZE(Summary.Lines); Index++) {
+        if (Summary.Lines[Index]) {
+            Coverage->TotalNumberOfAssigned += Index * Summary.Lines[Index];
+            Coverage->MaxAssignedPerCacheLineCount = Index;
+        }
+    }
+    for (Index = 1; Index < ARRAYSIZE(Summary.Sectors); Index++) {
+        if (Summary.Sectors[Index]) {
+            Coverage->MaxAssignedPerGpuSectorCount = Index;
+        }
+    }
+}
+
+//
+// The peeling frontiers are dead after assignment. Reuse the allocation
+// for counts until reset. A persistent edge map, if any, follows both
+// frontiers and is never part of the reduction scratch.
+//
+
+EXTERN_C
+HRESULT
+GraphCuCoverageV2(
+    _Inout_ PGRAPH Graph,
+    _In_ CU_COVERAGE_OPERATION Operation
+    )
+{
+    const GRAPH_INFO *Info = Graph->Info;
+    const bool Subset = WantsAssignedMemoryCoverageForKeysSubset(Graph);
+    const bool Narrow = IsUsingAssigned16(Graph);
+    const bool Mixed = !Narrow && Graph->Context->Table->State.UsingAssigned16;
+    const size_t Capacity = CU_COVERAGE_SCRATCH_BYTES(Info);
+    const size_t SectorBytes = (size_t)Info->SubsetHitsPerGpuSectorSizeInBytes;
+    const size_t LargeBytes =
+        (size_t)Info->NumberOfAssignedPerLargePageSizeInBytes;
+    const size_t PageBytes = (size_t)Info->NumberOfAssignedPerPageSizeInBytes;
+    const size_t LineBytes =
+        (size_t)Info->NumberOfAssignedPerCacheLineSizeInBytes;
+    const size_t Prefix = sizeof(COVERAGE_SUMMARY) + SectorBytes + LargeBytes;
+    const uint32_t NumberOfPages = Info->AssignedArrayNumberOfPages;
+    const uint32_t NumberOfLines = Info->AssignedArrayNumberOfCacheLines;
+    const uint32_t NumberOfSectors = Info->AssignedArrayNumberOfGpuSectors;
+    cudaStream_t Stream = (cudaStream_t)Graph->CuSolveContext->Stream;
+    uint8_t *Base = (uint8_t *)Graph->CuVertexLocks;
+    COVERAGE_SUMMARY *Device = (COVERAGE_SUMMARY *)Base;
+    COVERAGE_SUMMARY Summary;
+    uint32_t *Indices;
+    uint32_t *Sectors;
+    uint32_t *LargePages;
+    uint8_t *Pages;
+    uint8_t *Lines;
+
+    if (!Base || Prefix + PageBytes + LineBytes > Capacity) {
+        return E_UNEXPECTED;
+    }
+    Indices = (uint32_t *)(Base + Capacity);
+    if (Operation == CuCoveragePrepare) {
+        if (!Subset) {
+            return E_INVALIDARG;
+        }
+        return PrepareCoverageIndices(Graph, Indices, Stream);
+    }
+
+    Sectors = (uint32_t *)(Device + 1);
+    LargePages = (uint32_t *)(Base + sizeof(*Device) + SectorBytes);
+    Pages = Base + Prefix;
+    Lines = Pages + PageBytes;
+
+    if (Operation == CuCoverageCopy) {
+        //
+        // Graph.h asserts identical offsets for these four host pointers.
+        // Drain even a partially submitted copy sequence on failure.
+        //
+
+        const ASSIGNED_MEMORY_COVERAGE *Host = &Graph->AssignedMemoryCoverage;
+        const cudaMemcpyKind Kind = cudaMemcpyDeviceToHost;
+        bool Copied;
+
+        if (!Host->NumberOfAssignedPerPage ||
+            !Host->NumberOfAssignedPerLargePage ||
+            !Host->NumberOfAssignedPerCacheLine ||
+            (Subset && !Host->SubsetHitsPerGpuSector)) {
+            return E_UNEXPECTED;
+        }
+        Copied = (
+            cudaMemcpyAsync(Host->NumberOfAssignedPerPage,
+                            Pages, PageBytes, Kind, Stream) == cudaSuccess &&
+            cudaMemcpyAsync(Host->NumberOfAssignedPerLargePage,
+                            LargePages, LargeBytes, Kind, Stream) ==
+                            cudaSuccess &&
+            cudaMemcpyAsync(Host->NumberOfAssignedPerCacheLine,
+                            Lines, LineBytes, Kind, Stream) == cudaSuccess &&
+            (!Subset || cudaMemcpyAsync(Host->SubsetHitsPerGpuSector,
+                                        Sectors, SectorBytes, Kind, Stream) ==
+                                        cudaSuccess)
+        );
+
+        return cudaStreamSynchronize(Stream) == cudaSuccess && Copied ?
+               S_OK : PH_E_CUDA_ERROR;
+    }
+    if (Operation != CuCoverageCalculate) {
+        return E_INVALIDARG;
+    }
+
+    //
+    // Every atomic accumulator starts at zero, including the entire array
+    // of sector visits. A single warp overwrites each 4 KiB subset page.
+    //
+
+    if (cudaMemsetAsync(Base, 0,
+                        Prefix + ((Subset && PAGE_SHIFT > 12) ? PageBytes : 0),
+                        Stream) != cudaSuccess) {
+        return PH_E_CUDA_ERROR;
+    }
+
+    if (Subset) {
+        const uint32_t Count = Graph->Context->KeysSubset->NumberOfValues;
+        const uint32_t Blocks = (Count - 1) / 256 + 1;
+        const uint32_t FoldBlocks = (NumberOfLines - 1) / 512 + 1;
+
+        GraphCuCoveragePairsKernel<<<Blocks, 256, 0, Stream>>>(
+            (const uint2 *)Graph->CuDeviceVertexPairs, Indices, Count,
+            Sectors, Device
+        );
+        if (cudaGetLastError() != cudaSuccess) {
+            return PH_E_CUDA_ERROR;
+        }
+        GraphCuCoverageSubsetKernel<<<FoldBlocks, 256, 0, Stream>>>(
+            Sectors, NumberOfSectors, NumberOfLines, Device, LargePages,
+            (uint32_t *)Pages, (uint32_t *)Lines
+        );
+    } else if (Narrow) {
+        GraphCuCoverageKernel<uint16_t, false>
+            <<<NumberOfPages, 256, 0, Stream>>>(
+                (const uint16_t *)Graph->CuDeviceAssigned,
+                Graph->NumberOfVertices, Device, LargePages,
+                (uint16_t *)Pages, Lines
+            );
+    } else if (Mixed) {
+        GraphCuCoverageKernel<uint32_t, true>
+            <<<NumberOfPages, 256, 0, Stream>>>(
+                (const uint32_t *)Graph->CuDeviceAssigned,
+                Graph->NumberOfVertices, Device, LargePages,
+                (uint16_t *)Pages, Lines
+            );
+    } else {
+        GraphCuCoverageKernel<uint32_t, false>
+            <<<NumberOfPages, 256, 0, Stream>>>(
+                (const uint32_t *)Graph->CuDeviceAssigned,
+                Graph->NumberOfVertices, Device, LargePages,
+                (uint16_t *)Pages, Lines
+            );
+    }
+
+    if (cudaGetLastError() != cudaSuccess ||
+        cudaMemcpyAsync(&Summary,
+                        Device,
+                        sizeof(Summary),
+                        cudaMemcpyDeviceToHost,
+                        Stream) != cudaSuccess ||
+        cudaStreamSynchronize(Stream) != cudaSuccess) {
+        return PH_E_CUDA_ERROR;
+    }
+
+    if (Narrow) {
+        StoreCoverage(Summary, &Graph->Assigned16MemoryCoverage, false);
+    } else {
+        StoreCoverage(Summary, &Graph->AssignedMemoryCoverage, Subset);
+    }
+    return S_OK;
+}

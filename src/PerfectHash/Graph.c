@@ -2707,6 +2707,12 @@ Return Value:
         return;
     }
 
+#ifdef PH_USE_CUDA
+    if (IsCuGraph(Graph) && FAILED(GraphCuCopyAssigned(Graph))) {
+        return;
+    }
+#endif
+
     //
     // Initialize aliases.
     //
@@ -7119,6 +7125,12 @@ Return Value:
 
         return;
     }
+
+#ifdef PH_USE_CUDA
+    if (IsCuGraph(Graph) && FAILED(GraphCuCopyAssigned(Graph))) {
+        return;
+    }
+#endif
 
     //
     // Initialize aliases.

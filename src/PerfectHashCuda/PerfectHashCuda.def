@@ -4,3 +4,4 @@ EXPORTS
     GraphCuAddKeysV2
     GraphCuAssignV2
     GraphCuVerifyV2
+    GraphCuCoverageV2

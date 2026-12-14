@@ -2123,6 +2123,45 @@ HRESULT
     );
 typedef PERFECT_HASH_CUDA_ASSIGN *PPERFECT_HASH_CUDA_ASSIGN;
 
+typedef enum _CU_COVERAGE_OPERATION {
+    CuCoveragePrepare,
+    CuCoverageCalculate,
+    CuCoverageCopy
+} CU_COVERAGE_OPERATION;
+
+//
+// Allow for a fixed summary even on graphs with very small frontiers.
+// Persistent subset indices follow this region in the same allocation.
+//
+
+#define CU_COVERAGE_SCRATCH_BYTES(Info) \
+    ALIGN_UP_XMMWORD(max((Info)->CuVertexLocksSizeInBytes, (ULONGLONG)4096))
+
+#define USES_CU_COVERAGE(Graph)                                          \
+    (WantsAssignedMemoryCoverage(Graph) ||                               \
+     (WantsAssignedMemoryCoverageForKeysSubset(Graph) &&                 \
+      (Graph)->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset ==     \
+          GraphCuFinalizeCoverage))
+
+typedef
+HRESULT
+(PERFECT_HASH_CUDA_COVERAGE)(
+    _Inout_ struct _GRAPH *Graph,
+    _In_ CU_COVERAGE_OPERATION Operation
+    );
+typedef PERFECT_HASH_CUDA_COVERAGE *PPERFECT_HASH_CUDA_COVERAGE;
+
+VOID
+STDAPICALLTYPE
+GraphCuFinalizeCoverage(
+    _In_ struct _GRAPH *Graph
+    );
+
+HRESULT
+GraphCuCopyAssigned(
+    _In_ struct _GRAPH *Graph
+    );
+
 typedef
 HRESULT
 (PERFECT_HASH_CUDA_VERIFY)(
@@ -2165,6 +2204,7 @@ typedef PERFECT_HASH_CUDA_COUNT_NONEMPTY
     ENTRY(ASSIGN, Assign)                                                \
                                                                          \
     ENTRY(VERIFY, Verify)                                                \
+    ENTRY(COVERAGE, Coverage)                                            \
                                                                          \
     LAST_ENTRY(IS_GRAPH_ACYCLIC, IsAcyclic)
 

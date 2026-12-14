@@ -31,9 +31,11 @@ WaitForChm02WinnerStream(
         return S_OK;
     }
 
-    // The worker may have queued a reset or async device-to-host winner copy
-    // before it stopped. Synchronize the winning solve stream so host Assigned
-    // data is complete before verification and file save callbacks read it.
+    //
+    // Selection has finished.  Materialize only the retained graph before
+    // any file writer, verifier or in-memory table builder can read it.
+    //
+
     SolveContext = Graph->CuSolveContext;
     Cu = SolveContext->DeviceContext->Cu;
     CuResult = Cu->CtxPushCurrent(SolveContext->DeviceContext->Context);
@@ -42,10 +44,9 @@ WaitForChm02WinnerStream(
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
-    CuResult = Cu->StreamSynchronize(SolveContext->Stream);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(WaitForChm02WinnerStream_StreamSynchronize, CuResult);
-        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    Result = GraphCuCopyAssigned(Graph);
+    if (SUCCEEDED(Result) && USES_CU_COVERAGE(Graph)) {
+        Result = Cu->Coverage(Graph, CuCoverageCopy);
     }
 
     CuResult = Cu->CtxPopCurrent(NULL);
