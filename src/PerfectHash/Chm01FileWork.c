@@ -690,12 +690,14 @@ Return Value:
         }
 
         //
-        // As above (in the save logic), if *File is NULL, use E_UNEXPECTED
-        // as our Result.
+        // During rollback a failure may have prevented file preparation.
+        // An absent file needs no cleanup and must not mask that failure.
         //
 
         if (!*File) {
-            Result = E_UNEXPECTED;
+            if (!Item->EndOfFile || Item->EndOfFile->QuadPart != 0) {
+                Result = E_UNEXPECTED;
+            }
             goto End;
         }
 

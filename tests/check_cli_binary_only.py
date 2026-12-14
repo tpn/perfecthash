@@ -172,6 +172,13 @@ with tempfile.TemporaryDirectory() as tmp:
             if any(p.is_dir() for p in deep.iterdir()):
                 raise AssertionError("Published an inaccessible metadata path")
 
+            # At the exact limit both the live and archived pair must
+            # remain accessible by absolute path after a second create.
+            fits = deep.with_name(deep.name[:-1])
+            for _ in range(2):
+                run(create, long_keys, fits)
+            check_files(fits, 2)
+
     # Reusing a cached size starts in the previous destination. A failed
     # solve must leave the published pair byte-for-byte intact.
     cached = root / "cached"

@@ -1286,6 +1286,59 @@ End:
 
 #endif
 
+static
+HRESULT
+PrepareRenamedFilePath(
+    _In_ PPERFECT_HASH_FILE File,
+    _In_ PCUNICODE_STRING NewDirectory,
+    _Out_ PPERFECT_HASH_PATH *NewPath
+    )
+{
+    HRESULT Result;
+    PPERFECT_HASH_PATH Path;
+
+    AcquirePerfectHashFileLockShared(File);
+
+    if (IsFileReadOnly(File) ||
+        !IsFileClosed(File) ||
+        IsFileRenameScheduled(File) ||
+        File->Rtl->RtlEqualUnicodeString(&File->Path->Directory,
+                                         NewDirectory,
+                                         PH_PATH_CASE_INSENSITIVE)) {
+        Result = PH_E_INVARIANT_CHECK_FAILED;
+        goto End;
+    }
+
+    Result = File->Vtbl->CreateInstance(File,
+                                        NULL,
+                                        &IID_PERFECT_HASH_PATH,
+                                        &Path);
+    if (FAILED(Result)) {
+        goto End;
+    }
+
+    Result = Path->Vtbl->Create(Path,
+                                File->Path,
+                                NewDirectory,
+                                NULL,           // DirectorySuffix
+                                NULL,           // NewBaseName
+                                NULL,           // BaseNameSuffix
+                                NULL,           // NewExtension
+                                NULL,           // NewStreamName
+                                NULL,           // Parts
+                                NULL);          // Reserved
+    if (FAILED(Result)) {
+        RELEASE(Path);
+        goto End;
+    }
+
+    *NewPath = Path;
+
+End:
+    ReleasePerfectHashFileLockShared(File);
+    return Result;
+}
+
 PERFECT_HASH_DIRECTORY_DO_RENAME PerfectHashDirectoryDoRename;
 
 _Use_decl_annotations_
@@ -1320,9 +1373,10 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
     BOOL Success;
-    BOOLEAN Equal;
+    SIZE_T Count;
+    SIZE_T Index;
+    PALLOCATOR Allocator;
     ULONG LastError;
     ULONG MoveFileFlags;
     HRESULT Result = S_OK;
@@ -1332,7 +1386,10 @@ Return Value:
     PPERFECT_HASH_FILE File = NULL;
     PPERFECT_HASH_PATH Path;
     PCUNICODE_STRING NewDirectory;
-    BOOLEAN FileInvariantCheckFailed = FALSE;
+    PPERFECT_HASH_PATH *Paths = NULL;
+#if !defined(PH_WINDOWS) && defined(PATH_MAX)
+    SIZE_T LongestPath;
+#endif
 
     //
     // Validate arguments.
@@ -1363,6 +1420,57 @@ Return Value:
     }
 
     //
+    // Prepare all file paths before moving either directory. The exclusive
+    // directory lock keeps the list stable until the paths are installed.
+    // On failure the caller can still release the original files normally.
+    //
+
+    Allocator = Directory->Allocator;
+    List = Directory->FilesList;
+    Count = List->NumberOfEntries;
+    NewDirectory = &Directory->RenamePath->FullPath;
+    if (Count) {
+        Paths = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(*Paths));
+        if (!Paths) {
+            return E_OUTOFMEMORY;
+        }
+    }
+
+#if !defined(PH_WINDOWS) && defined(PATH_MAX)
+    LongestPath = NewDirectory->Length / sizeof(WCHAR);
+#endif
+
+    Entry = List->ListHead.Flink;
+    for (Index = 0; Index < Count; Index++) {
+        if (Entry == &List->ListHead) {
+            Result = PH_E_INVARIANT_CHECK_FAILED;
+            goto Error;
+        }
+
+        File = CONTAINING_RECORD(Entry, PERFECT_HASH_FILE, ListEntry);
+        Result = PrepareRenamedFilePath(File, NewDirectory, &Paths[Index]);
+        if (FAILED(Result)) {
+            PH_ERROR(PrepareRenamedFilePath, Result);
+            goto Error;
+        }
+
+#if !defined(PH_WINDOWS) && defined(PATH_MAX)
+        LongestPath = max(LongestPath,
+                          Paths[Index]->FullPath.Length / sizeof(WCHAR));
+        if (LongestPath >= PATH_MAX) {
+            Result = PH_E_STRING_BUFFER_OVERFLOW;
+            goto Error;
+        }
+#endif
+        Entry = Entry->Flink;
+    }
+
+    if (Entry != &List->ListHead) {
+        Result = PH_E_INVARIANT_CHECK_FAILED;
+        goto Error;
+    }
+
+    //
     // Argument validation complete.  Continue with rename.  Unlike files,
     // we can't just specify "replace existing" when moving directories.  As
     // it's highly likely there will already be a directory in place with our
@@ -1386,7 +1494,8 @@ Return Value:
     } else if (LastError != ERROR_ALREADY_EXISTS) {
 
         SYS_ERROR(MoveDirectoryEx);
-        return PH_E_SYSTEM_CALL_FAILED;
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        goto Error;
 
     } else {
 
@@ -1504,6 +1613,24 @@ Return Value:
         //
 
         ArchiveBaseName = ExistingPath->BaseName;
+#if !defined(PH_WINDOWS) && defined(PATH_MAX)
+        //
+        // Leave room for "old/", the timestamp, a collision suffix and
+        // the NUL even for a file at the path limit. Shorten only the
+        // directory name, preserving the file names inside the archive.
+        //
+
+        LongestPath += sizeof("old/") + Suffix.Length / sizeof(WCHAR) + 11;
+        if (LongestPath > PATH_MAX) {
+            SIZE_T Trim = (LongestPath - PATH_MAX) * sizeof(WCHAR);
+
+            if (Trim >= ArchiveBaseName.Length) {
+                Result = PH_E_STRING_BUFFER_OVERFLOW;
+                goto Error;
+            }
+            ArchiveBaseName.Length -= (USHORT)Trim;
+        }
+#endif
         Value = (255 - 11) * sizeof(WCHAR) - Suffix.Length;
         if (ArchiveBaseName.Length > Value) {
             ArchiveBaseName.Length = (USHORT)Value;
@@ -1534,7 +1661,7 @@ RetryArchiveName:
 
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashPathCreateInstance, Result);
-            return Result;
+            goto Error;
         }
 
         Result = Path->Vtbl->Create(Path,
@@ -1698,142 +1825,28 @@ RetryArchiveName:
 
     OldPath->Vtbl->Release(OldPath);
 
-    Rtl = Directory->Rtl;
-    List = Directory->FilesList;
-    NewDirectory = &Directory->Path->FullPath;
-
     ASSERT(Directory->ReferenceCount >= 1);
 
+    Index = 0;
     while (List->Vtbl->RemoveHeadEx(List, &Entry)) {
-
-        //
-        // One or more files are associated with this directory.  We need to
-        // update their File->Path instances to point to a new path instance
-        // that features our new directory name.
-        //
-
         File = CONTAINING_RECORD(Entry, PERFECT_HASH_FILE, ListEntry);
-
         AcquirePerfectHashFileLockExclusive(File);
-
-        //
-        // The file has been removed from our list; reinitialize the list
-        // entry so it reflects the detached state.
-        //
-
         InitializeListHead(&File->ListEntry);
 
-        //
-        // Invariant checks: file should not be readonly, should be closed,
-        // should not have any renames scheduled, and the file's directory
-        // path should not match ours.
-        //
-
-        if (IsFileReadOnly(File)) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashDirectoryDoRename_FileReadonly, Result);
-            goto InvariantFailed;
-        }
-
-        if (!IsFileClosed(File)) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashDirectoryDoRename_FileNotClosed, Result);
-            goto InvariantFailed;
-        }
-
-        if (IsFileRenameScheduled(File)) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashDirectoryDoRename_FileRenameScheduled, Result);
-            goto InvariantFailed;
-        }
-
-        Equal = Rtl->RtlEqualUnicodeString(&File->Path->Directory,
-                                           NewDirectory,
-                                           PH_PATH_CASE_INSENSITIVE);
-
-        if (Equal) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashDirectoryDoRename_DirsEqual, Result);
-            goto InvariantFailed;
-        }
-
-        //
-        // Invariant checks complete, proceed with creating a new path with
-        // an updated directory.
-        //
-
-        Result = File->Vtbl->CreateInstance(File,
-                                            NULL,
-                                            &IID_PERFECT_HASH_PATH,
-                                            &Path);
-
-        if (FAILED(Result)) {
-
-            //
-            // If we can't create instances anymore, things are pretty dire.
-            // Log the error then break out of the loop.
-            //
-
-            PH_ERROR(PerfectHashPathCreateInstance, Result);
-            ReleasePerfectHashFileLockExclusive(File);
-            goto Error;
-        }
-
-
-        Result = Path->Vtbl->Create(Path,
-                                    File->Path,     // ExistingPath
-                                    NewDirectory,
-                                    NULL,           // DirectorySuffix
-                                    NULL,           // NewBaseName
-                                    NULL,           // BaseNameSuffix
-                                    NULL,           // NewExtension
-                                    NULL,           // NewStreamName
-                                    NULL,           // Parts
-                                    NULL);          // Reserved
-
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashPathCreate, Result);
-            goto FinishFile;
-        }
-
-        //
-        // Path creation was successful, swap the paths over and release the
-        // old path.
-        //
-
         OldPath = File->Path;
-        File->Path = Path;
+        File->Path = Paths[Index];
+        Paths[Index++] = NULL;
         OldPath->Vtbl->Release(OldPath);
 
-        goto FinishFile;
-
-InvariantFailed:
-
-        FileInvariantCheckFailed = TRUE;
-
         //
-        // Intentional follow-on to FinishFile.
-        //
-
-FinishFile:
-
-        //
-        // Release references.  Note that we need to effectively do two
-        // releases against the directory; one to account for the AddRef()
-        // performed against Dictionary in PerfectHashDictionaryAddFile(),
-        // and one performed against File->ParentDictionary after AddFile()
-        // is called in PerfectHashFileCreate().
+        // Drop the directory references from AddFile and File->Create,
+        // then release the file reference owned by the list.
         //
 
         Directory->Vtbl->Release(Directory);
         RELEASE(File->ParentDirectory);
-        File->Vtbl->Release(File);
-
         ReleasePerfectHashFileLockExclusive(File);
-    }
-
-    if (FileInvariantCheckFailed) {
-        Result = PH_E_INVARIANT_CHECK_FAILED;
+        File->Vtbl->Release(File);
     }
 
     //
@@ -1853,6 +1866,13 @@ Error:
     //
 
 End:
+
+    if (Paths) {
+        for (Index = 0; Index < Count; Index++) {
+            RELEASE(Paths[Index]);
+        }
+        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Paths);
+    }
 
     //
     // Invariant check: the directory's reference count should be 1 here
