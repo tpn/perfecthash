@@ -122,6 +122,27 @@ with tempfile.TemporaryDirectory() as tmp:
         if any(outside.iterdir()) or not (linked / name / table.name).is_file():
             raise AssertionError("Archive followed a symbolic link")
 
+    # Reusing a cached size starts in the previous destination. A failed
+    # solve must leave the published pair byte-for-byte intact.
+    cached = root / "cached"
+    size_flags = ("--UsePreviousTableSize", "--IncludeNumberOfTableElementsInOutputPath",
+                  "--DoNotTryUseHash16Impl")
+    run(create, first, cached, *size_flags, "--Rng=Philox43210", "--RngSeed=0")
+    check_files(cached, 1)
+    published, = cached.rglob("*.pht1")
+    metadata = Path(f"{published}:Info")
+    previous = published.read_bytes(), metadata.read_bytes()
+    run(create, first, cached, *size_flags, "--FixedAttempts=1", "--Seeds=1,1,0x1010")
+    with next(cached.glob("*.csv")).open(newline="") as stream:
+        success, failure = csv.DictReader(stream)
+    if (success["NumberOfVertices"] != failure["NumberOfVertices"] or
+            failure["TableCreateResult"] != "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"):
+        raise AssertionError("Expected an unsuccessful solve at the cached size")
+    if (published.read_bytes(), metadata.read_bytes()) != previous:
+        raise AssertionError("Failed solve replaced cached output")
+    if list(cached.glob("PhStage_*")):
+        raise AssertionError("Failed solve left a staging directory")
+
     # Fixed colliding seeds exercise cleanup of prepared files on solve failure.
     run(create, first, root / "failed", "--FixedAttempts=1", "--DisableCsvOutputFile",
         "--DoNotTryUseHash16Impl", "--Seeds=1,1,0x1010")

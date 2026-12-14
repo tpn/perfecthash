@@ -1047,6 +1047,64 @@ End:
 }
 
 
+//
+// Prepare writes into a private sibling of the destination. In particular,
+// a cached table size can make the first attempt target the last good pair.
+// Never open those files for writing before a new solve has succeeded.
+//
+
+static
+HRESULT
+CreateBinaryStagingDirectory(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ PPERFECT_HASH_DIRECTORY Directory
+    )
+{
+    ULONG Index;
+    BYTE Random[16];
+    HRESULT Result;
+    WCHAR Buffer[] = L"PhStage_0000000000000000";
+    UNICODE_STRING Name = RTL_CONSTANT_STRING(Buffer);
+    PPERFECT_HASH_PATH Path = NULL;
+
+    Result = RtlGenerateRandomBytes(Table->Rtl, sizeof(Random), Random);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    for (Index = 0; Index < ARRAYSIZE(Random); Index++) {
+        Buffer[8 + Index] = (WCHAR)(L'A' + (Random[Index] & 15));
+    }
+
+    Result = Table->Vtbl->CreateInstance(Table,
+                                         NULL,
+                                         &IID_PERFECT_HASH_PATH,
+                                         (PVOID *)&Path);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    Result = Path->Vtbl->Create(Path,
+                                Table->OutputPath,
+                                NULL,
+                                NULL,
+                                &Name,
+                                NULL,
+                                NULL,
+                                NULL,
+                                NULL,
+                                NULL);
+    if (SUCCEEDED(Result)) {
+        Result = Directory->Vtbl->Create(Directory, Path, NULL);
+        if (SUCCEEDED(Result) && !DirectoryWasCreatedByUs(Directory)) {
+            Result = PH_E_SYSTEM_CALL_FAILED;
+        }
+    }
+
+    RELEASE(Path);
+    return Result;
+}
+
 PREPARE_TABLE_OUTPUT_DIRECTORY PrepareTableOutputDirectory;
 
 _Use_decl_annotations_
@@ -1159,12 +1217,17 @@ PrepareTableOutputDirectory(
             goto Error;
         }
 
-        Result = OutputDir->Vtbl->Create(OutputDir,
-                                         OutputPath,
-                                         &DirectoryCreateFlags);
+        if (Table->TableCreateFlags.BinaryOnly) {
+            Result = CreateBinaryStagingDirectory(Table, OutputDir);
+        } else {
+            Result = OutputDir->Vtbl->Create(OutputDir,
+                                             OutputPath,
+                                             &DirectoryCreateFlags);
+        }
 
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashDirectoryCreate, Result);
+            RELEASE(OutputDir);
             goto Error;
         }
 
@@ -1174,7 +1237,7 @@ PrepareTableOutputDirectory(
 
         Table->OutputDirectory = OutputDir;
 
-    } else {
+    } else if (!Table->TableCreateFlags.BinaryOnly) {
 
         //
         // Directory already exists; a resize event must have occurred.

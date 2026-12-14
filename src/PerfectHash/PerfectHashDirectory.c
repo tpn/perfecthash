@@ -14,6 +14,14 @@ Abstract:
 
 --*/
 
+//
+// Expose O_PATH for search-only access to POSIX resize archives.
+//
+
+#if defined(PH_LINUX) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include "stdafx.h"
 
 PERFECT_HASH_DIRECTORY_INITIALIZE PerfectHashDirectoryInitialize;
@@ -1173,6 +1181,7 @@ ArchiveAndReplaceDirectory(
     )
 {
     INT Old;
+    INT Flags = O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
     INT Length;
     ULONG Index;
     PSTR Name;
@@ -1205,7 +1214,14 @@ ArchiveAndReplaceDirectory(
         goto End;
     }
     *Suffix++ = '\0';
-    Old = open(ArchivePath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+#if defined(O_PATH)
+    Flags |= O_PATH;
+#elif defined(O_SEARCH)
+    Flags |= O_SEARCH;
+#else
+    Flags |= O_RDONLY;
+#endif
+    Old = open(ArchivePath, Flags);
     if (Old == -1) {
         SetLastError(errno);
         goto End;
@@ -1240,15 +1256,21 @@ ArchiveAndReplaceDirectory(
     Success = MoveFileExW(Directory->Path->FullPath.Buffer,
                           Directory->RenamePath->FullPath.Buffer,
                           0);
-    if (!Success) {
-        //
-        // Restore the prior output if possible. On failure it remains
-        // in the archive.
-        //
 
+    //
+    // Reserve the destination before restoring the prior output. If
+    // another directory already occupies the name, leave the prior
+    // table in the archive.
+    //
+
+    if (!Success && mkdir(Destination, 0755) == 0) {
         if (renameat(Old, Name, AT_FDCWD, Destination) != 0) {
+            ULONG Error = GetLastError();
+
             SetLastError(errno);
             SYS_ERROR(renameat);
+            rmdir(Destination);
+            SetLastError(Error);
         }
     }
 
@@ -1517,6 +1539,25 @@ Return Value:
 
         Success = CreateDirectoryW(Dir->Buffer, NULL);
 
+#ifdef PH_WINDOWS
+        //
+        // Do not archive through an existing junction or directory link.
+        //
+
+        if (!Success && GetLastError() == ERROR_ALREADY_EXISTS) {
+            DWORD Attributes = GetFileAttributesW(Dir->Buffer);
+
+            if (Attributes != INVALID_FILE_ATTRIBUTES) {
+                if ((Attributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+                    !(Attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                    SetLastError(ERROR_ACCESS_DENIED);
+                } else {
+                    SetLastError(ERROR_ALREADY_EXISTS);
+                }
+            }
+        }
+#endif
+
         //
         // Restore the slash.
         //
@@ -1559,8 +1600,21 @@ Return Value:
                               MoveFileFlags);
 
         if (!Success) {
+            LastError = GetLastError();
             SYS_ERROR(MoveFileEx);
             Result = PH_E_SYSTEM_CALL_FAILED;
+
+            //
+            // Attempt to restore the original directory without replacing
+            // an existing destination.
+            //
+
+            if (!MoveFileExW(Path->FullPath.Buffer,
+                             Directory->RenamePath->FullPath.Buffer,
+                             MoveFileFlags)) {
+                SYS_ERROR(MoveFileEx);
+            }
+            SetLastError(LastError);
             RELEASE(Path);
             goto Error;
         }

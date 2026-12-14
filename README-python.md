@@ -63,6 +63,8 @@ Useful control flags:
 - `--binary-only` saves the `.pht1` table and its `:Info` metadata without
   generating source or build files. Keep the two files together on systems
   that store the metadata separately. Omit `--compile` in this mode.
+  Use a fresh output directory. A successful rerun archives the entire
+  existing table directory under `old`, including any unrelated files.
 - `--skip-test-after-create` skips the separate post-create test. Graph
   verification still runs.
 

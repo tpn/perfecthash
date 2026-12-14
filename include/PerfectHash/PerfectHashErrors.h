@@ -411,9 +411,12 @@ Abstract:
 //         generating source or build files. Keep both files together on
 //         systems that store :Info as a separate file. CSV output, the
 //         table-size cache and the post-create test are unchanged.
-//         Resize-dependent names can still move entire directories,
-//         including existing files. Use a fresh output directory to avoid
-//         mixing results with earlier builds.
+//         The pair is written in a temporary directory. After a successful
+//         solve, any existing destination directory moves to old, including
+//         unrelated files. This applies even without a resize. Use a fresh
+//         output directory to avoid accumulating old results. Use one writer
+//         per destination. If publication fails, check old and PhStage_*
+//         for the previous and new output.
 //
 //         Incompatible with --NoFileIo and with --Compile without JIT.
 //
@@ -675,11 +678,9 @@ Abstract:
 // 
 //                 C:\Temp\output\old\KernelBase_1_16384_Chm01_MultiplyShiftR_And_2018-11-19-011023-512\...
 // 
-//              The timestamp appended to the directory name is derived from the
-//              existing directory's creation time, which should ensure uniqueness.
-//              (In the unlikely situation the target directory already exists in
-//              the old subdirectory, the whole operation is aborted and the table
-//              create routine returns a failure.)
+//              Windows appends the existing directory's creation time and
+//              fails if that archive name already exists. POSIX appends the
+//              current UTC time and tries a numeric suffix on collision.
 // 
 //              The point of mentioning all of this is the following: when one or
 //              both of these flags are routinely specified, the number of output

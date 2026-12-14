@@ -14,7 +14,8 @@
 ### Added
 - Added `--BinaryOnly` to create and bulk create. It saves the table and
   its `:Info` metadata without generating source files or build projects.
-  The Python CLI accepts `--binary-only`.
+  Successful binary-only reruns archive the previous table directory
+  under `old`. The Python CLI accepts `--binary-only`.
 - `PerfectHashOnlineJit` can build CHM tables on a GPU with
   `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`. The new CUDA C++17 runtime
   header supports precompiled lookup for Chm01, Chm02 and CompactPilot.

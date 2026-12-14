@@ -1374,16 +1374,13 @@ ReleaseGraphs:
     }
 
     //
-    // Release the table's output path if applicable, and ensure no stack
-    // pointers escape on failure.
+    // Ensure no stack pointers escape on failure.
     //
 
     Context->GraphInfoOnDisk = NULL;
     if (Table->TableInfoOnDisk == &GraphInfo.TableInfoOnDisk) {
         Table->TableInfoOnDisk = NULL;
     }
-
-    RELEASE(Table->OutputPath);
 
     //
     // Destroy the threadpools if applicable.

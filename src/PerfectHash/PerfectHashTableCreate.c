@@ -468,10 +468,16 @@ Return Value:
         PPERFECT_HASH_DIRECTORY Directory = Table->OutputDirectory;
 
         //
-        // Close can publish a pending resize even when a pre-existing
-        // directory contains unrelated files. Only publish a solved table.
+        // All file work has finished. Publish a binary pair only after
+        // success, using the final path even if several resizes occurred.
+        // A failed full build must also cancel any pending directory move.
         // Exhausting the resize budget is an informational result.
         //
+
+        if (Result == S_OK && TableCreateFlags.BinaryOnly) {
+            Result = Directory->Vtbl->ScheduleRename(Directory,
+                                                      Table->OutputPath);
+        }
 
         if (Result != S_OK) {
             AcquirePerfectHashDirectoryLockExclusive(Directory);
@@ -492,6 +498,8 @@ Return Value:
             Result = CloseResult;
         }
     }
+
+    RELEASE(Table->OutputPath);
 
     //
     // Use an empty (0) end of file if we're ignoring previous table size, or
