@@ -18,6 +18,7 @@ Abstract:
 #ifdef PH_LINUX
 #include <linux/magic.h>
 #include <sys/vfs.h>
+#include "PerfectHashCompatView.h"
 #endif
 
 #if (defined(PH_LINUX) || defined(PH_MAC)) && \
@@ -1374,32 +1375,9 @@ MapViewOfFileEx(
     } while (Result != 0 && errno == EINTR);
 
     if (Result != 0) {
-        SIZE_T BlockSize;
-        SIZE_T Minimum;
-
-        //
-        // FUSE can decline filesystem statistics and still support mmap.
-        // On hugetlbfs st_blksize is the huge page size.  The mapping
-        // offset must be aligned, but fallocate can leave a short file.
-        // Other filesystems can report the same preferred I/O size.
-        // Reject ambiguous lengths.  Rounding up an ordinary view for
-        // munmap could consume an adjacent mapping.
-        //
-
         Error = errno;
-        if (fstat(FileDescriptor, &Stat) != 0) {
-            SetLastError(Error);
-            return NULL;
-        }
-
-#ifdef __x86_64__
-        Minimum = GetLargePageMinimum();
-#else
-        Minimum = (SIZE_T)getpagesize() * 2;
-#endif
-        BlockSize = (SIZE_T)Stat.st_blksize;
-        if (BlockSize >= Minimum && (BlockSize & (BlockSize - 1)) == 0 &&
-            Offset % BlockSize == 0 && Size % BlockSize != 0) {
+        if (fstat(FileDescriptor, &Stat) != 0 ||
+            !PhCanUseViewLength(FileDescriptor, &Stat, Offset, Size)) {
             SetLastError(Error);
             return NULL;
         }

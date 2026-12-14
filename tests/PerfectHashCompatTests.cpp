@@ -16,6 +16,7 @@
 
 #ifdef PH_LINUX
 #include <sys/syscall.h>
+#include "../src/PerfectHash/PerfectHashCompatView.h"
 #if __has_include(<linux/memfd.h>)
 #include <linux/memfd.h>
 #endif
@@ -28,11 +29,14 @@ protected:
   void SetUp() override {
     std::unique_ptr<FILE, int (*)(FILE *)> file(tmpfile(), fclose);
     ASSERT_NE(file, nullptr);
-    const int fd = fileno(file.get());
     const char marker = 'x';
-    ASSERT_EQ(pwrite(fd, &marker, 1, page), 1);
+    ASSERT_EQ(pwrite(fileno(file.get()), &marker, 1, page), 1);
+    // tmpfile can occupy slot zero when the runner has no standard input.
+    const int fd = fcntl(fileno(file.get()), F_DUPFD, 3);
+    ASSERT_GE(fd, 3);
     mapping = CreateFileMappingW(reinterpret_cast<HANDLE>(intptr_t(fd)),
                                  nullptr, PAGE_READONLY, 0, 0, nullptr);
+    EXPECT_EQ(close(fd), 0);
     ASSERT_NE(mapping, nullptr);
   }
 
@@ -49,9 +53,10 @@ protected:
 TEST(PosixDescriptorTests, RawDescriptorIsNotAMappingPointer) {
   std::unique_ptr<FILE, int (*)(FILE *)> file(tmpfile(), fclose);
   ASSERT_NE(file, nullptr);
-  const int fd = fileno(file.get());
   const char marker = 'x';
-  ASSERT_EQ(pwrite(fd, &marker, 1, 0), 1);
+  ASSERT_EQ(pwrite(fileno(file.get()), &marker, 1, 0), 1);
+  const int fd = fcntl(fileno(file.get()), F_DUPFD, 3);
+  ASSERT_GE(fd, 3);
   const auto handle = reinterpret_cast<HANDLE>(intptr_t(fd));
   EXPECT_EQ(WaitForSingleObject(handle, 0), DWORD(WAIT_FAILED));
   EXPECT_EQ(GetLastError(), DWORD(EBADF));
@@ -59,6 +64,7 @@ TEST(PosixDescriptorTests, RawDescriptorIsNotAMappingPointer) {
   EXPECT_EQ(GetLastError(), DWORD(EBADF));
   auto view = static_cast<const char *>(MapViewOfFile(handle, FILE_MAP_READ,
                                                        0, 0, 0));
+  EXPECT_EQ(close(fd), 0);
   ASSERT_NE(view, nullptr);
   EXPECT_EQ(view[0], marker);
   EXPECT_TRUE(UnmapViewOfFile(view));
@@ -70,8 +76,9 @@ TEST(PosixDescriptorTests, ClosedDescriptorAboveReducedLimit) {
   ASSERT_EXIT(
       {
         struct rlimit limit;
-        const int fd = dup(STDOUT_FILENO);
-        if (fd < 0 || getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+        FILE *file = tmpfile();
+        const int fd = file ? fcntl(fileno(file), F_DUPFD, 3) : -1;
+        if (fd < 3 || getrlimit(RLIMIT_NOFILE, &limit) != 0) {
           _exit(1);
         }
         limit.rlim_cur = static_cast<rlim_t>(fd);
@@ -246,6 +253,33 @@ TEST_F(PosixMappingTests, ReleaseIncludesTrailingGuardPage) {
 }
 
 #ifdef PH_LINUX
+TEST(PosixDescriptorTests, ViewLengthWithoutFileSystemStatistics) {
+  std::unique_ptr<FILE, int (*)(FILE *)> file(tmpfile(), fclose);
+  ASSERT_NE(file, nullptr);
+  const int fd = fileno(file.get());
+  ASSERT_EQ(ftruncate(fd, 4096), 0);
+  struct stat info{};
+  ASSERT_EQ(fstat(fd, &info), 0);
+
+  // A preferred I/O size larger than the view need not mean hugetlbfs.
+  const auto huge = GetLargePageMinimum();
+  info.st_blksize = huge;
+  EXPECT_TRUE(PhCanUseViewLength(fd, &info, 0, 4096));
+  EXPECT_TRUE(PhCanUseViewLength(fd, &info, 0, huge));
+
+#if defined(SYS_memfd_create) && defined(MFD_HUGETLB) && defined(MFD_HUGE_2MB)
+  // No reserved pages are required. The unaligned offset fails before
+  // a huge page can be reserved. Model an unaligned EOF from fallocate.
+  const int backing = static_cast<int>(
+      syscall(SYS_memfd_create, "ph-length", MFD_HUGETLB | MFD_HUGE_2MB));
+  if (backing >= 0) {
+    EXPECT_FALSE(PhCanUseViewLength(backing, &info, 0, 4096));
+    EXPECT_TRUE(PhCanUseViewLength(backing, &info, 0, huge));
+    EXPECT_EQ(close(backing), 0);
+  }
+#endif
+}
+
 TEST_F(PosixMappingTests, ReleaseRoundsUpToHugePage) {
   // Probe availability independently so an allocator failure cannot skip
   // the assertion on a machine with a usable 2 MiB hugetlb pool.
