@@ -4662,12 +4662,12 @@ Return Value:
         if (Result != E_OUTOFMEMORY) {
 
             //
-            // GPU setup can fail at runtime. Preserve the underlying error
-            // for the Chm02 coordinator.
+            // The Chm02 coordinator drains both CPU and GPU workers
+            // before returning the original setup error.
             //
 
             PH_ERROR(GraphLoadInfo, Result);
-            if (IsCuGraph(Graph)) {
+            if (Graph->Context->AlgorithmId == PerfectHashChm02AlgorithmId) {
                 goto End;
             }
             PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);

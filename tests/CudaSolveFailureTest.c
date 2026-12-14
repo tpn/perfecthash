@@ -28,8 +28,8 @@ Abstract:
 extern GRAPH_VTBL GraphInterface;
 extern GRAPH_CU_VTBL GraphCuInterface;
 
-static HRESULT AssignmentError;
-static volatile LONG AssignmentCalls;
+static HRESULT OperationError;
+static volatile LONG OperationCalls;
 static PGRAPH_RESET OriginalReset;
 static PGRAPH_RESET OriginalCpuReset;
 static BOOLEAN GpuFirst;
@@ -51,8 +51,8 @@ FailGraphOperation(
     )
 {
     UNREFERENCED_PARAMETER(Graph);
-    InterlockedIncrement(&AssignmentCalls);
-    return AssignmentError;
+    InterlockedIncrement(&OperationCalls);
+    return OperationError;
 }
 
 static
@@ -88,10 +88,10 @@ CheckAssignmentFailures(
 
     Assign = GraphCuInterface.Assign;
     for (Index = 0; Index < ARRAYSIZE(Errors); Index++) {
-        AssignmentCalls = 0;
-        AssignmentError = Errors[Index];
-        Expected = (AssignmentError == E_OUTOFMEMORY ?
-                    PH_E_ONLINE_OUT_OF_MEMORY : AssignmentError);
+        OperationCalls = 0;
+        OperationError = Errors[Index];
+        Expected = (OperationError == E_OUTOFMEMORY ?
+                    PH_E_ONLINE_OUT_OF_MEMORY : OperationError);
         GraphCuInterface.Assign = FailGraphOperation;
         Result = PhOnlineJitCreateTable32Ex(Online,
                                             PhOnlineJitHashMulshrolate4RX,
@@ -101,11 +101,11 @@ CheckAssignmentFailures(
                                             &Table);
         GraphCuInterface.Assign = Assign;
 
-        if (AssignmentCalls != 1 || Result != Expected || Table != NULL) {
+        if (OperationCalls != 1 || Result != Expected || Table != NULL) {
             fprintf(stderr,
                     "Assignment failure: calls=%ld expected=0x%08x "
                     "result=0x%08x table=%p\n",
-                    (long)AssignmentCalls,
+                    (long)OperationCalls,
                     (unsigned)Expected,
                     (unsigned)Result,
                     (void *)Table);
@@ -277,9 +277,9 @@ CheckBudget(
     RetiredPass = 0;
     Assign = GraphCuInterface.Assign;
     if (InjectFailure) {
-        AssignmentCalls = 0;
+        OperationCalls = 0;
         CancelledPeers = 0;
-        AssignmentError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        OperationError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
         GraphCuInterface.Assign = FailGraphOperation;
     }
     OriginalReset = GraphCuInterface.Reset;
@@ -293,14 +293,14 @@ CheckBudget(
     GraphCuInterface.Reset = OriginalReset;
     GraphCuInterface.Assign = Assign;
     if (InjectFailure) {
-        if (Result == AssignmentError && !Table && AssignmentCalls == 1 &&
+        if (Result == OperationError && !Table && OperationCalls == 1 &&
             CancelledPeers == 1 && RetiredPass == 1) {
             return 0;
         }
         fprintf(stderr,
                 "Concurrent failure: result=0x%08x calls=%ld cancelled=%ld\n",
                 (unsigned)Result,
-                (long)AssignmentCalls,
+                (long)OperationCalls,
                 (long)CancelledPeers);
         if (Table) {
             PhOnlineJitReleaseTable(Table);
@@ -465,6 +465,50 @@ CheckAttemptCap(
                 (unsigned)Result,
                 (long)RetiredPass,
                 (unsigned long long)Metrics.NumberOfAttempts);
+        return 1;
+    }
+    return 0;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+EnterWithCpuLoadFailure(
+    _In_ PGRAPH Graph
+    )
+{
+    //
+    // Only an independent worker enters the loop. Leave the GPU worker's
+    // CPU verification graph intact.
+    //
+
+    Graph->Vtbl->LoadInfo = FailGraphOperation;
+    return GraphEnterSolvingLoop(Graph);
+}
+
+static
+int
+CheckMixedLoadFailure(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    )
+{
+    HRESULT Result;
+    PGRAPH_ENTER_SOLVING_LOOP Enter;
+    PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
+
+    OperationCalls = 0;
+    OperationError = PH_E_SYSTEM_CALL_FAILED;
+    Enter = GraphInterface.EnterSolvingLoop;
+    GraphInterface.EnterSolvingLoop = EnterWithCpuLoadFailure;
+    Result = CreateCappedTable(Online,
+                               TableCreateParameterMinAttemptsId,
+                               FALSE,
+                               TRUE,
+                               &Metrics);
+    GraphInterface.EnterSolvingLoop = Enter;
+    if (Result != PH_E_SYSTEM_CALL_FAILED || OperationCalls != 1) {
+        fprintf(stderr, "Mixed CPU LoadInfo failure: result=0x%08x calls=%ld\n",
+                (unsigned)Result, (long)OperationCalls);
         return 1;
     }
     return 0;
@@ -900,10 +944,10 @@ CheckSolverReuse(
         Assign = GraphCuInterface.Assign;
         Verify = GraphCuInterface.Verify;
         if (Action == FailWorker) {
-            AssignmentError = PH_E_CUDA_ERROR;
+            OperationError = PH_E_CUDA_ERROR;
             GraphCuInterface.Assign = FailGraphOperation;
         } else if (Action == FailVerify) {
-            AssignmentError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            OperationError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             GraphCuInterface.Verify = FailGraphOperation;
         }
         //
@@ -936,7 +980,7 @@ CheckSolverReuse(
         if (Action == FailWorker || Action == FailVerify) {
             HRESULT Failure = (Action == FailVerify ?
                                PH_E_TABLE_VERIFICATION_FAILED :
-                               AssignmentError);
+                               OperationError);
 
             if (Result != Failure || Context->Cu ||
                 Context->CuSolveContexts || Context->CuRuntimeContext) {
@@ -1094,6 +1138,9 @@ main(
         if (ExitCode == 0) {
             ExitCode = CheckAttemptCap(Online,
                                        TableCreateParameterMaxAttemptsId);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckMixedLoadFailure(Online);
         }
         if (ExitCode == 0) {
             ExitCode = CheckMixedMinimum(Online, FALSE, TRUE);

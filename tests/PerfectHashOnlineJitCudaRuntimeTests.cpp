@@ -1126,7 +1126,7 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
     CheckCu(cu, cu.cuMemFree(d_unaligned_raw), "cuMemFree(d_unaligned_raw)");
   }
 
-  if (omit_table_data && cu.has_aot_image) {
+  if (omit_table_data) {
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
     descriptor.SizeOfStruct = sizeof(descriptor);
     if (PhOnlineJitGetCudaTableDescriptor(table, &descriptor) < 0 ||
@@ -1136,6 +1136,9 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
       std::exit(1);
     }
     auto verify_aot = [&](CUdeviceptr ordered, const std::vector<uint32_t> &want) {
+      if (!cu.has_aot_image) {
+        return;
+      }
       VerifyAot(descriptor, reinterpret_cast<const void *>(d_table),
                 reinterpret_cast<const void *>(d_keys),
                 reinterpret_cast<const void *>(ordered),

@@ -244,13 +244,12 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 )
 
 //
-// Parameter validation sets the default before applying attempt limits.
-// A minimum attempt count already rules out first-solution termination.
+// Parameter validation sets this default before applying attempt limits.
 //
 
-#define SetFirstSolvedGraphWins(Context)                           \
-    (Context)->State.FirstSolvedGraphWins = ((Context)->MinAttempts == 0); \
-    (Context)->State.FindBestMemoryCoverage = FALSE
+#define SetFirstSolvedGraphWins(Context)          \
+    Context->State.FirstSolvedGraphWins = TRUE;   \
+    Context->State.FindBestMemoryCoverage = FALSE
 
 #define SetFindBestMemoryCoverage(Context)       \
     Context->State.FirstSolvedGraphWins = FALSE; \

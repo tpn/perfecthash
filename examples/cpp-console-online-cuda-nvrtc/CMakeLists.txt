@@ -287,12 +287,9 @@ endif()
 # The fetched solver may use CUDA even when AOT lookup is disabled.
 if(_ph_build_solver AND NOT CMAKE_CUDA_COMPILER_LOADED)
     ph_check_cuda_language()
-    if(NOT CMAKE_CUDA_COMPILER)
-        message(FATAL_ERROR
-            "The fetched Chm02 solver requires a CUDA compiler. "
-            "Set PERFECTHASH_USE_CUDA=OFF to build with CPU solving only.")
+    if(CMAKE_CUDA_COMPILER)
+        enable_language(CUDA)
     endif()
-    enable_language(CUDA)
 endif()
 # The selected toolset can differ from the NVRTC toolkit. CUDA 12
 # defaults to sm_52, below the solver's minimum.
@@ -362,6 +359,15 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
             "FetchContent build did not expose PerfectHash online targets. "
             "Verify PERFECTHASH_BUILD_PROFILE='${PERFECTHASH_BUILD_PROFILE}'."
         )
+    endif()
+
+    # A parent's FetchContent declaration can configure PerfectHash
+    # before this example probes the compiler. Check the actual target.
+    if(_ph_solver AND NOT TARGET PerfectHash::PerfectHashCuda)
+        message(FATAL_ERROR
+            "The fetched Chm02 solver requires a CUDA compiler and the "
+            "PerfectHashCuda target. Set PERFECTHASH_USE_CUDA=OFF to build "
+            "with CPU solving only.")
     endif()
 
     if(TARGET PerfectHash::PerfectHashLLVM)

@@ -324,6 +324,37 @@ endif()
                 check=True,
             )
 
+            # A parent can configure the fetched library first. With no
+            # compiler, the dependency still provides the CPU library.
+            (root / "CMakeLists.txt").write_text(
+                """
+cmake_minimum_required(VERSION 3.24)
+project(Parent LANGUAGES C CXX)
+include(FetchContent)
+set(CMAKE_CUDA_COMPILER NOTFOUND)
+FetchContent_Declare(PerfectHash SOURCE_DIR "${repo}")
+add_subdirectory("${repo}/examples/cpp-console-online-cuda-nvrtc" benchmark)
+""",
+                encoding="utf-8",
+            )
+            args[args.index("-S") + 1] = str(root)
+            res = subprocess.run(
+                [
+                    *args,
+                    "-B",
+                    str(root / "parent-build"),
+                    f"-Drepo={source_dir}",
+                    "-DPH_ONLINE_CUDA_ENABLE_AOT=OFF",
+                ],
+                env=clean_env,
+                timeout=180,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            if not res.returncode or "Chm02 solver requires" not in res.stdout:
+                raise AssertionError(f"Expected missing solver diagnostic\n{res.stdout}")
+
     return 0
 
 
