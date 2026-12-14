@@ -411,15 +411,19 @@ typedef enum _BATCH_FAULT {
     FailSecondDrain,
     FallBackAfterWave,
     FailFirstGraphLoad,
+    FailEagerSpareLoad,
     ExpireDuringGraphLoad,
+    ExpireDuringLastLoad,
     FailBothGraphLoads,
-    RetryWithoutFault
+    RetryWithoutFault,
+    SecondDeviceWinner
 } BATCH_FAULT;
 
 typedef struct _BATCH_PROBE {
     BATCH_FAULT Fault;
     volatile LONG Loads;
     PCU_MEM_ALLOC MemAlloc;
+    PGRAPH Target;
     BOOLEAN OrderAllocated;
     ULONG ExpectedMask;
     ULONG LaunchMask;
@@ -456,6 +460,27 @@ LaunchBatchWithFault(
     if (Probe.Fault == FailSecondLaunch && Mask == 2) {
         Probe.Injected = TRUE;
         return PH_E_CUDA_ERROR;
+    }
+    if (Probe.Fault == SecondDeviceWinner && Mask == 2 &&
+        (Batch->Attempt != 5 || Batch->Width != 4)) {
+        return E_UNEXPECTED;
+    }
+    if (Probe.Fault == RetryWithoutFault && !Probe.LaunchMask) {
+        PH_CU_BATCH Invalid = *Batch;
+
+        //
+        // Reject an unknown packet version before submitting any work.
+        //
+
+        Invalid.SizeOfStruct--;
+        if (Probe.Launch(&Invalid, Stream) != E_INVALIDARG) {
+            return E_UNEXPECTED;
+        }
+        Invalid = *Batch;
+        Invalid.Reserved = 1;
+        if (Probe.Launch(&Invalid, Stream) != E_INVALIDARG) {
+            return E_UNEXPECTED;
+        }
     }
     Result = Probe.Launch(Batch, Stream);
     if (Result == S_OK) {
@@ -531,28 +556,43 @@ DrainBatchStream(
 }
 
 //
-// Let the first worker allocate Order, then fail its Assigned allocation.
+// Fail Assigned after Order on the targeted primary or eager spare.
+// Match the output field so intervening allocations stay untouched.
 //
 
 static
 CU_RESULT
-FailSecondGraphAllocation(
+FailAssignedAllocation(
     _Out_ PCU_DEVICE_POINTER DevicePointer,
     _In_ SIZE_T SizeInBytes
     )
 {
-    CU_RESULT Status;
-
-    if (Probe.OrderAllocated) {
+    if (DevicePointer == (PCU_DEVICE_POINTER)&Probe.Target->CuDeviceAssigned) {
+        Probe.OrderAllocated = (Probe.Target->CuDeviceOrder != NULL);
         *DevicePointer = 0;
         Probe.Injected = TRUE;
         return CUDA_ERROR_OUT_OF_MEMORY;
     }
-    Status = Probe.MemAlloc(DevicePointer, SizeInBytes);
-    if (!CU_FAILED(Status) && *DevicePointer) {
-        Probe.OrderAllocated = TRUE;
-    }
-    return Status;
+    return Probe.MemAlloc(DevicePointer, SizeInBytes);
+}
+
+static
+BOOLEAN
+HasSolverArrays(
+    _In_ PGRAPH Graph
+    )
+{
+    PASSIGNED_MEMORY_COVERAGE Coverage = &Graph->AssignedMemoryCoverage;
+
+    return (Graph->Order || Graph->Assigned || Graph->CuDeviceGraphStaging ||
+            Coverage->NumberOfAssignedPerPage ||
+            Coverage->NumberOfAssignedPerCacheLine ||
+            Coverage->NumberOfAssignedPerLargePage ||
+            Coverage->SubsetHitsPerGpuSector ||
+            Graph->CuDeviceOrder || Graph->CuDeviceAssigned ||
+            Graph->CuDeviceVertices3 || Graph->CuDeviceVertexPairs ||
+            Graph->PeeledVertices || Graph->CuVertexLocks ||
+            Graph->CuEdgeLocks);
 }
 
 //
@@ -578,18 +618,29 @@ LoadWithCoordinatorFailure(
         Graph->CuSolveContext != &Workers->SolveContexts[Call - 1]) {
         return E_UNEXPECTED;
     }
-    if (Probe.Fault == ExpireDuringGraphLoad) {
-        Context->SolveDeadlineMilliseconds = 1;
+    if (Probe.Fault == ExpireDuringGraphLoad ||
+        Probe.Fault == ExpireDuringLastLoad ||
+        Probe.Fault == FailBothGraphLoads) {
+        if (Probe.Fault == ExpireDuringLastLoad &&
+            (Context->CuRuntimeContext->UseBatch ||
+             !Context->SolveDeadlineMilliseconds)) {
+            return E_UNEXPECTED;
+        }
+        if (Probe.Fault == ExpireDuringGraphLoad ||
+            (Probe.Fault == ExpireDuringLastLoad && Call == 2)) {
+            Context->SolveDeadlineMilliseconds = 1;
+        }
         Probe.Injected = TRUE;
         return E_OUTOFMEMORY;
     }
-    if (Probe.Fault == FailBothGraphLoads) {
-        Probe.Injected = TRUE;
-        return E_OUTOFMEMORY;
-    }
+    Spare = Workers->SolveContexts[0].HostSpareGraph;
     if (Call == 1) {
+        Probe.Target = (Probe.Fault == FailEagerSpareLoad ? Spare : Graph);
+        if (!Probe.Target) {
+            return E_UNEXPECTED;
+        }
         Probe.MemAlloc = Context->Cu->MemAlloc;
-        Context->Cu->MemAlloc = FailSecondGraphAllocation;
+        Context->Cu->MemAlloc = FailAssignedAllocation;
         Result = OriginalLoadInfo(Graph);
         Context->Cu->MemAlloc = Probe.MemAlloc;
         return Result;
@@ -599,13 +650,9 @@ LoadWithCoordinatorFailure(
     // Check before the second load. Graph rundown would hide a leak.
     //
 
-    Spare = Workers->SolveContexts[0].HostSpareGraph;
     if (!Probe.OrderAllocated || !Probe.Injected ||
-        Workers->SolveContexts[0].HostGraph->CuDeviceOrder ||
-        (Spare && (Spare->CuDeviceOrder || Spare->CuDeviceAssigned ||
-                   Spare->CuDeviceVertices3 || Spare->CuDeviceVertexPairs ||
-                   Spare->PeeledVertices || Spare->CuVertexLocks ||
-                   Spare->CuEdgeLocks))) {
+        HasSolverArrays(Workers->SolveContexts[0].HostGraph) ||
+        (Spare && HasSolverArrays(Spare))) {
         return E_UNEXPECTED;
     }
     return OriginalLoadInfo(Graph);
@@ -687,8 +734,10 @@ CheckBatchFaults(
         { PromoteCyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { FailFirstDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FallBackAfterWave, FALSE, S_OK },
+        { FailEagerSpareLoad, FALSE, S_OK },
         { FailFirstGraphLoad, FALSE, S_OK },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
+        { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { FailBothGraphLoads, FALSE,
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
         { RetryWithoutFault, FALSE, S_OK },
@@ -697,16 +746,20 @@ CheckBatchFaults(
         { FailFirstDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailSecondDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FallBackAfterWave, TRUE, S_OK },
+        { FailEagerSpareLoad, TRUE, S_OK },
         { FailFirstGraphLoad, TRUE, S_OK },
         { ExpireDuringGraphLoad, TRUE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { FailBothGraphLoads, TRUE,
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
-        { RetryWithoutFault, TRUE, S_OK }
+        { RetryWithoutFault, TRUE, S_OK },
+        { SecondDeviceWinner, TRUE, S_OK }
     };
     int Cooperative;
     int Other = -1;
     int Status;
     BOOLEAN LoadFault;
+    BOOLEAN SecondWinner;
+    ULONG ExpectedAttempts;
     ULONG Ordinals[] = { Online->CuDeviceOrdinal, 0 };
     ULONG Index;
     HRESULT Result;
@@ -751,13 +804,9 @@ CheckBatchFaults(
     //
 
     InitializeTableOptions(2, Ordinals, &Flags, &Create, Params);
-    Flags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
     Params[2].Id = TableCreateParameterRngSeedId;
     Params[2].AsULongLong = 14721;
     Params[3].AsValueArray.NumberOfValues = ARRAYSIZE(Ordinals);
-    Params[4].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-    Params[4].AsULong = 128;
-
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
         if (Cases[Index].Pair && Other < 0) {
             continue;
@@ -765,8 +814,31 @@ CheckBatchFaults(
         Ordinals[1] = (Cases[Index].Pair ? (ULONG)Other : Ordinals[0]);
         memset(&Probe, 0, sizeof(Probe));
         Probe.Fault = Cases[Index].Fault;
-        LoadFault = (Probe.Fault == FailFirstGraphLoad ||
+        Flags.FindBestGraph = (Probe.Fault == FailEagerSpareLoad);
+        Flags.SkipMemoryCoverageInFirstGraphWinsMode = !Flags.FindBestGraph;
+        Create.NumberOfElements = (Flags.FindBestGraph ? 7 : 5);
+        Params[4].Id = (Flags.FindBestGraph ?
+                        TableCreateParameterBestCoverageAttemptsId :
+                        TableCreateParameterAttemptsBeforeTableResizeId);
+        Params[4].AsULongLong = (Flags.FindBestGraph ? 1 : 128);
+        SecondWinner = (Probe.Fault == SecondDeviceWinner);
+        if (SecondWinner) {
+            Create.NumberOfElements = 6;
+            Params[5].Id = TableCreateParameterRngSubsequenceId;
+            Params[5].AsULongLong = 31;
+        } else if (Probe.Fault == ExpireDuringLastLoad) {
+            Create.NumberOfElements = 6;
+            Params[5].Id = TableCreateParameterMaxSolveTimeInSecondsId;
+            Params[5].AsULong = 60;
+        } else {
+            Params[5].Id =
+                TableCreateParameterMinNumberOfKeysForFindBestGraphId;
+            Params[5].AsULong = Count;
+        }
+        LoadFault = (Probe.Fault == FailEagerSpareLoad ||
+                     Probe.Fault == FailFirstGraphLoad ||
                      Probe.Fault == ExpireDuringGraphLoad ||
+                     Probe.Fault == ExpireDuringLastLoad ||
                      Probe.Fault == FailBothGraphLoads);
         Probe.ExpectedMask = LoadFault ? 0 : (Cases[Index].Pair ? 3 : 1);
         OriginalLoadInfo = GraphCuInterface.LoadInfo;
@@ -795,7 +867,8 @@ CheckBatchFaults(
             (LoadFault && Probe.Loads !=
              (Probe.Fault == ExpireDuringGraphLoad ? 1 : 2)) ||
             Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
-            Probe.Injected != (Probe.Fault != RetryWithoutFault) ||
+            Probe.Injected != (Probe.Fault != RetryWithoutFault &&
+                               !SecondWinner) ||
             Probe.LaunchMask != (Probe.Fault == FailSecondLaunch ?
                                  1 : Probe.ExpectedMask) ||
             (Probe.DrainMask & Probe.LaunchMask) != Probe.LaunchMask ||
@@ -820,6 +893,25 @@ CheckBatchFaults(
                     goto Error;
                 }
             }
+            if (SecondWinner) {
+                PPH_CU_CANDIDATE Winner;
+
+                //
+                // Subsequence 37 wins on attempt 6 from base 31. Check the
+                // actual second GPU result before dropping the pool.
+                //
+
+                Device = Runtime->BatchDevices[1];
+                Winner = &Device->BatchResults[1];
+                Info = Table->TableInfoOnDisk;
+                if (Device->Ordinal != Other || Probe.CopyMask != 3 ||
+                    Winner->Deleted != Count || !Info ||
+                    Winner->Seeds[0] != Info->Seed1 ||
+                    Winner->Seeds[1] != Info->Seed2 ||
+                    Winner->Seeds[2] != Info->Seed3) {
+                    goto Error;
+                }
+            }
         }
         RELEASE(Probe.Retained);
         if (!Table) {
@@ -827,19 +919,34 @@ CheckBatchFaults(
         }
 
         //
-        // The independent serial reference wins on attempt 37. The
-        // fallback case consumes a real wave before declining the next.
+        // The first winner is subsequence 37. Best coverage draws odd
+        // subsequences, reaching the same winner on attempt 19.
         //
 
         Info = Table->TableInfoOnDisk;
-        if (!Info || Info->NumberOfAttempts != 37 ||
-            Info->NumberOfFailedAttempts != 36 ||
+        ExpectedAttempts = (SecondWinner ? 6 :
+                            Probe.Fault == FailEagerSpareLoad ? 19 : 37);
+        if (!Info || Info->NumberOfAttempts != ExpectedAttempts ||
+            Info->NumberOfFailedAttempts != ExpectedAttempts - 1 ||
             Info->NumberOfSolutionsFound != 1 ||
             Info->NumberOfTableResizeEvents ||
             Info->TotalNumberOfAttemptsWithSmallerTableSizes ||
             Info->Seed1 != 2443198333u || Info->Seed2 != 1294488891u ||
             Info->Seed3 != 421337344u) {
             goto Error;
+        }
+        if (SecondWinner) {
+            ULONG Offset;
+            ULONG Actual;
+
+            for (Offset = 0; Offset < Count; Offset++) {
+                Result = Table->Vtbl->Index(Table, Keys[Offset], &Actual);
+                if (Result != S_OK || Actual != Offset) {
+                    goto Error;
+                }
+            }
+            fprintf(stderr, "Chm02 attempt 6 verified on CUDA ordinal %d.\n",
+                    Other);
         }
         RELEASE(Table);
     }
@@ -900,6 +1007,10 @@ LoadUnderPressure(
     }
     LimitedDevice = Graph->CuSolveContext->DeviceContext;
     SawBatchScratch = (LimitedDevice->BatchScratch != 0);
+    if (Graph->Context->CuRuntimeContext->Current && !SawBatchScratch) {
+        LimitedDevice = NULL;
+        return E_UNEXPECTED;
+    }
     OriginalAllocate = Cu->MemAlloc;
     Cu->MemAlloc = AllocateUnderPressure;
     Result = OriginalLoadInfo(Graph);
@@ -1637,6 +1748,34 @@ ReportFalseCycle(
     return PH_E_GRAPH_CYCLIC_FAILURE;
 }
 
+//
+// With the reuse seeds, keys 0..3 form a four-cycle. Only key 4 peels.
+// Report that the GPU stopped one edge early but still found the cycle.
+//
+
+static PPERFECT_HASH_CUDA_IS_GRAPH_ACYCLIC OriginalPeel;
+
+static
+HRESULT
+ReportShortPeel(
+    _Inout_ PGRAPH Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
+    )
+{
+    HRESULT Result;
+
+    Result = OriginalPeel(Graph, BlocksPerGrid, ThreadsPerBlock,
+                          SharedMemoryInBytes);
+    if (Result == PH_E_GRAPH_CYCLIC_FAILURE && Graph->DeletedEdgeCount == 1) {
+        Graph->DeletedEdgeCount--;
+        Graph->OrderIndex++;
+        InterlockedIncrement(&OperationCalls);
+    }
+    return Result;
+}
+
 typedef enum _SOLVER_REUSE_ACTION {
     SolveNormally,
     FailCreation,
@@ -1659,6 +1798,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     ParanoidCheck,
     CompareGraphs,
     RejectWinner,
+    ShortPeel,
     TwoGpuWorkers,
     OneGpuWorker
 } SOLVER_REUSE_ACTION;
@@ -1795,6 +1935,8 @@ CheckSolverReuse(
         { 1, 0, ParanoidCheck },
         { 1, 0, SolveNormally },
         { 1, 0, CompareGraphs },
+        { 1, 0, ShortPeel },
+        { 1, 0, CompareGraphs },
         { 1, 0, RejectWinner },
         { 1, 0, SolveNormally },
         { 1, 2, SolveNormally },
@@ -1813,11 +1955,13 @@ CheckSolverReuse(
         { 1, 0, SolveNormally },
     };
     ULONG Values[] = { 0, 1, 2 };
+    ULONG Cycle[] = { 0, 1, 2, 3, 4 };
     ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x00200200u };
     PGRAPH_ASSIGN Assign;
     PGRAPH_VERIFY Verify;
     PCU Cu = NULL;
-    PPERFECT_HASH_CUDA_IS_GRAPH_ACYCLIC Peel = NULL;
+    PULONG Input;
+    BOOLEAN InjectPeel;
     ULONG CollidingSeeds[] = { 1, 1, 0 };
     ULONG Ordinal = Online->CuDeviceOrdinal;
     ULONG GraphIndex;
@@ -1905,11 +2049,16 @@ CheckSolverReuse(
         Flags.Quiet = (Action != ToggleQuiet);
         Flags.SkipGraphVerification = (Action == SkipCheck);
         Flags.Paranoid = (Action == ParanoidCheck);
-        Flags.CompareGpuAndCpuGraphs = (Action == CompareGraphs ||
-                                       Action == RejectWinner);
+        InjectPeel = (Action == RejectWinner || Action == ShortPeel);
+        Flags.CompareGpuAndCpuGraphs = (Action == CompareGraphs || InjectPeel);
         Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
         Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
                                       ARRAYSIZE(Values));
+        Input = Values;
+        if (Action == ShortPeel) {
+            Input = Cycle;
+            Count = ARRAYSIZE(Cycle);
+        }
         Params[4].Id = (Flags.FindBestGraph ?
                         TableCreateParameterBestCoverageAttemptsId :
                         TableCreateParameterFixedAttemptsId);
@@ -1941,7 +2090,7 @@ CheckSolverReuse(
             goto End;
         }
         Result = PerfectHashKeysLoadFromArray(Keys, &Load, sizeof(ULONG),
-                                              Count, Values);
+                                              Count, Input);
         if (Result != S_OK) {
             goto End;
         }
@@ -1954,7 +2103,7 @@ CheckSolverReuse(
         }
         Assign = GraphCuInterface.Assign;
         Verify = GraphCuInterface.Verify;
-        if (Action == RejectWinner) {
+        if (InjectPeel) {
             if (!Context->Cu) {
                 Result = E_UNEXPECTED;
                 goto End;
@@ -1963,8 +2112,9 @@ CheckSolverReuse(
             OperationError = PH_E_INVARIANT_CHECK_FAILED;
             Cu = Context->Cu;
             Cu->Vtbl->AddRef(Cu);
-            Peel = Cu->IsAcyclic;
-            Cu->IsAcyclic = ReportFalseCycle;
+            OriginalPeel = Cu->IsAcyclic;
+            Cu->IsAcyclic = (Action == ShortPeel ? ReportShortPeel :
+                                                   ReportFalseCycle);
         } else if (Action == FailWorker) {
             OperationError = PH_E_CUDA_ERROR;
             GraphCuInterface.Assign = FailGraphOperation;
@@ -2016,8 +2166,8 @@ CheckSolverReuse(
         GraphCuInterface.Assign = Assign;
         GraphCuInterface.Verify = Verify;
         Context->Vtbl->CreateInstance = OriginalCreateInstance;
-        if (Action == RejectWinner) {
-            Cu->IsAcyclic = Peel;
+        if (InjectPeel) {
+            Cu->IsAcyclic = OriginalPeel;
             RELEASE(Cu);
         }
         if (Action == ToggleQuiet) {
@@ -2053,7 +2203,7 @@ CheckSolverReuse(
             }
         }
         for (KeyIndex = 0; Result == S_OK && KeyIndex < Count; KeyIndex++) {
-            Result = Table->Vtbl->Index(Table, Values[KeyIndex], &Actual);
+            Result = Table->Vtbl->Index(Table, Input[KeyIndex], &Actual);
             if (Result == S_OK && Actual != KeyIndex) {
                 Result = PH_E_TABLE_VERIFICATION_FAILED;
             }
@@ -2075,14 +2225,14 @@ CheckSolverReuse(
             Result = E_UNEXPECTED;
             goto End;
         }
-        if (Action == RejectWinner || Action == FailWorker ||
+        if (InjectPeel || Action == FailWorker ||
             Action == FailVerify || Action == FailSync ||
             Action == FailOutputCopy || Action == FailOutputSync) {
             HRESULT Failure = (Action == FailVerify ?
                                PH_E_TABLE_VERIFICATION_FAILED :
                                OperationError);
 
-            if ((Action == RejectWinner && OperationCalls != 1) ||
+            if ((InjectPeel && OperationCalls != 1) ||
                 Result != Failure || Context->Cu ||
                 Context->CuSolveContexts || Context->CuRuntimeContext) {
                 Result = E_UNEXPECTED;

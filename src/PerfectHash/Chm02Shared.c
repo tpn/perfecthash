@@ -1764,10 +1764,10 @@ SolveChm02Graph(
 
     for (Index = 1; ; Index++) {
         Result = EnterChm02SolvingLoop(Graph);
-        if (Result != E_OUTOFMEMORY || !Runtime->Ordered ||
-            IsGraphInfoLoaded(Graph) || Context->Attempts ||
-            Index >= Context->CuConcurrency ||
-            !GraphShouldWeContinueTryingToSolve(Graph)) {
+        if (Result != E_OUTOFMEMORY || IsGraphInfoLoaded(Graph) ||
+            !GraphShouldWeContinueTryingToSolve(Graph) ||
+            !Runtime->Ordered || Context->Attempts ||
+            Index >= Context->CuConcurrency) {
             break;
         }
 
@@ -1842,8 +1842,14 @@ ResetChm02Batch(
         Table->Keys->NumberOfKeys.QuadPart <= (1u << 20)
     );
 
+    //
+    // A deadline applies to acceptance of the promoted solution. Avoid
+    // waiting for later candidates before starting an earlier promotion.
+    //
+
     Runtime->UseBatch = FALSE;
-    if (!Runtime->Ordered || !Runtime->LaunchBatch || !Runtime->MemoryInfo) {
+    if (!Runtime->Ordered || Table->MaxSolveTimeInSeconds ||
+        !Runtime->LaunchBatch || !Runtime->MemoryInfo) {
         return;
     }
 

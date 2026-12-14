@@ -811,14 +811,14 @@ RetryWithLargerTableSize:
 
         } else if (FailedEventSet) {
 
-            if (Context->State.AllGraphsFailedMemoryAllocation == TRUE) {
-                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
-            } else if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
-                                           0) == WAIT_OBJECT_0 ||
-                       (Context->SolveDeadlineMilliseconds != 0 &&
-                        GetTickCount64() >=
-                            Context->SolveDeadlineMilliseconds)) {
+            if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
+                                    0) == WAIT_OBJECT_0 ||
+                (Context->SolveDeadlineMilliseconds != 0 &&
+                 GetTickCount64() >=
+                    Context->SolveDeadlineMilliseconds)) {
                 Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            } else if (Context->State.AllGraphsFailedMemoryAllocation) {
+                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }

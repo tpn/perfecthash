@@ -943,6 +943,8 @@ def main() -> int:
                     "--Rng=Philox43210",
                     "--RngSeed=2026",
                 ],
+                # Replay rejected candidates on the scalar GPU path too.
+                extra_env={"PH_VERIFY_CUDA_BATCH": "1"},
                 require_debug_tokens=False,
             )
             pht1_prod_best = list(out_prod_best.rglob("*.pht1"))

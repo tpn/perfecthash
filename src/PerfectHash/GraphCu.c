@@ -245,6 +245,56 @@ End:
 }
 
 
+static
+VOID
+ReleaseGraphCuHostArrays(
+    _Inout_ PGRAPH Graph
+    )
+{
+    PALLOCATOR Allocator;
+    PASSIGNED_MEMORY_COVERAGE Coverage;
+
+    //
+    // Free host buffers allocated from Graph->Allocator (which may reference
+    // the process-wide GlobalAllocatorComponent singleton).  Note that
+    // AssignedMemoryCoverage and Assigned16MemoryCoverage share identical
+    // pointer offsets within their enclosing union on GRAPH, while
+    // Graph->Vertices3 and Graph->VertexPairs are non-owning aliases of
+    // Graph->CpuGraph's host allocations.
+    //
+
+    Allocator = Graph->Allocator;
+    if (Allocator != NULL) {
+        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Order));
+        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Assigned));
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Graph->CuDeviceGraphStaging)
+        );
+
+        Coverage = &Graph->AssignedMemoryCoverage;
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Coverage->NumberOfAssignedPerPage)
+        );
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Coverage->NumberOfAssignedPerCacheLine)
+        );
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Coverage->NumberOfAssignedPerLargePage)
+        );
+        Allocator->Vtbl->AlignedFreePointer(
+            Allocator,
+            PPV(&Coverage->SubsetHitsPerGpuSector)
+        );
+    }
+
+    Graph->Vertices3 = NULL;
+    Graph->VertexPairs = NULL;
+}
+
 GRAPH_RUNDOWN GraphCuRundown;
 
 _Use_decl_annotations_
@@ -272,10 +322,8 @@ Return Value:
     PCU Cu;
     BOOLEAN PushedContext;
     CU_RESULT CuResult;
-    PALLOCATOR Allocator;
     PPERFECT_HASH_CONTEXT Context;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
-    PASSIGNED_MEMORY_COVERAGE Coverage;
 
     //
     // Sanity check structure size.
@@ -354,47 +402,7 @@ Return Value:
         }
     }
 
-    //
-    // Free host buffers allocated from Graph->Allocator (which may reference
-    // the process-wide GlobalAllocatorComponent singleton).  Note that
-    // AssignedMemoryCoverage and Assigned16MemoryCoverage share identical
-    // pointer offsets within their enclosing union on GRAPH, while
-    // Graph->Vertices3 and Graph->VertexPairs are non-owning aliases of
-    // Graph->CpuGraph's host allocations (reclaimed by RELEASE(Graph->CpuGraph)
-    // below).
-    //
-
-    Allocator = Graph->Allocator;
-    if (Allocator != NULL) {
-        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Order));
-        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Assigned));
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Graph->CuDeviceGraphStaging)
-        );
-
-        Coverage = &Graph->AssignedMemoryCoverage;
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Coverage->NumberOfAssignedPerPage)
-        );
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Coverage->NumberOfAssignedPerCacheLine)
-        );
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Coverage->NumberOfAssignedPerLargePage)
-        );
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Coverage->SubsetHitsPerGpuSector)
-        );
-
-    }
-
-    Graph->Vertices3 = NULL;
-    Graph->VertexPairs = NULL;
+    ReleaseGraphCuHostArrays(Graph);
 
     //
     // Release applicable COM references.
@@ -507,7 +515,7 @@ GraphCuSyncHostGraphToDevice(
 
 static
 HRESULT
-ReleaseGraphCuArrays(
+ReleaseGraphCuDeviceArrays(
     _Inout_ PGRAPH Graph
     )
 {
@@ -533,7 +541,7 @@ ReleaseGraphCuArrays(
     if (Graph->Field != NULL) {                                             \
         CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Field);            \
         if (CU_FAILED(CuResult)) {                                          \
-            CU_ERROR(ReleaseGraphCuArrays_MemFree_##Field, CuResult);       \
+            CU_ERROR(ReleaseGraphCuDeviceArrays_MemFree_##Field, CuResult); \
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;                        \
         }                                                                   \
         Graph->Field = NULL;                                                \
@@ -780,7 +788,7 @@ Return Value:
 
     ASSERT(DeviceGraph != NULL);
 
-    Result = ReleaseGraphCuArrays(Graph);
+    Result = ReleaseGraphCuDeviceArrays(Graph);
     if (FAILED(Result)) {
         goto Error;
     }
@@ -1084,16 +1092,20 @@ End:
     }
 
     //
-    // An ordered worker can move to another primary on an initial load
-    // failure. The pool may then survive a successful solve. Drop both
-    // allocations here, even if the recursive spare load failed midway.
+    // Another worker can still solve the table and keep the pool alive.
+    // Both graphs belong to this worker during its initial load, even
+    // if the recursive spare load failed midway. A lazy spare load after
+    // a win must leave the retained winner intact.
     //
 
-    if (Result == E_OUTOFMEMORY && Graph == SolveContext->HostGraph &&
-        Context->CuRuntimeContext->Ordered && !Context->Attempts) {
-        if (FAILED(ReleaseGraphCuArrays(Graph)) ||
-            (SpareGraph && FAILED(ReleaseGraphCuArrays(SpareGraph)))) {
+    if (Result == E_OUTOFMEMORY && Graph == SolveContext->HostGraph) {
+        if (FAILED(ReleaseGraphCuDeviceArrays(Graph)) ||
+            (SpareGraph && FAILED(ReleaseGraphCuDeviceArrays(SpareGraph)))) {
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+        ReleaseGraphCuHostArrays(Graph);
+        if (SpareGraph) {
+            ReleaseGraphCuHostArrays(SpareGraph);
         }
     }
 
@@ -2263,6 +2275,15 @@ GraphCuIsAcyclic(
 
     if (GpuCyclic) {
         Result = Graph->CpuGraph->Vtbl->IsAcyclic(Graph->CpuGraph);
+        if (Result == PH_E_GRAPH_CYCLIC_FAILURE &&
+            Graph->DeletedEdgeCount != Graph->CpuGraph->DeletedEdgeCount) {
+            fprintf(stderr,
+                    "[GraphCuIsAcyclic] Cyclic peel counts differ. "
+                    "GPU=%u CPU=%u\n",
+                    (unsigned)Graph->DeletedEdgeCount,
+                    (unsigned)Graph->CpuGraph->DeletedEdgeCount);
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
         if (SUCCEEDED(Result)) {
             fprintf(stderr,
                     "[GraphCuIsAcyclic] GPU rejected an acyclic graph.\n");
