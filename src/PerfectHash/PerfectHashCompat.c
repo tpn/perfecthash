@@ -15,6 +15,11 @@ Abstract:
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
 #include <sys/time.h>
+#ifdef PH_LINUX
+#include <linux/magic.h>
+#include <sys/vfs.h>
+#include "PerfectHashCompatView.h"
+#endif
 
 #if (defined(PH_LINUX) || defined(PH_MAC)) && \
     defined(PH_HAS_EMBEDDED_ERROR_STRINGS)
@@ -885,164 +890,325 @@ RemoveDirectoryW(
     return (Result == 0);
 }
 
-typedef struct _PH_FILE_MAPPING {
-    ULONG Signature;
-    int FileDescriptor;
-} PH_FILE_MAPPING, *PPH_FILE_MAPPING;
+//
+// Keep lengths out of band.  A mapping may be inaccessible, huge-page
+// aligned or backed directly by a file.  Both APIs use hints, never
+// MAP_FIXED, so mmap cannot replace any part of a live mapping.
+//
 
-#define PH_FILE_MAPPING_SIGNATURE 0x4D504846u // 'FHP M'
+#define PH_MAPPING_SHARDS 128
+#define PH_INLINE_MAPPING_SLOTS 32
 
-typedef struct _PH_MAPPED_VIEW {
-    void *Address;
-    size_t Size;
-    struct _PH_MAPPED_VIEW *Next;
-} PH_MAPPED_VIEW, *PPH_MAPPED_VIEW;
+typedef struct _PH_MAPPING {
+    PVOID Address;
+    SIZE_T Size;
+    BOOLEAN IsView;
+} PH_MAPPING, *PPH_MAPPING;
 
-static pthread_mutex_t PhMappedViewLock = PTHREAD_MUTEX_INITIALIZER;
-static PPH_MAPPED_VIEW PhMappedViewList;
+typedef struct DECLSPEC_ALIGN(128) _PH_MAPPING_SHARD {
+    pthread_mutex_t Lock;
+    SIZE_T Count;  // Includes reservations for outstanding unmaps.
+    SIZE_T Capacity;
+    PPH_MAPPING Slots;
+    PH_MAPPING InlineSlots[PH_INLINE_MAPPING_SLOTS];
+} PH_MAPPING_SHARD, *PPH_MAPPING_SHARD;
 
-typedef struct _PH_VIRTUAL_ALLOC {
-    void *Address;
-    size_t Size;
-    struct _PH_VIRTUAL_ALLOC *Next;
-} PH_VIRTUAL_ALLOC, *PPH_VIRTUAL_ALLOC;
+static PH_MAPPING_SHARD PhMappingShards[PH_MAPPING_SHARDS];
+static pthread_once_t PhMappingOnce = PTHREAD_ONCE_INIT;
+static INT PhMappingInitError;
 
-static pthread_mutex_t PhVirtualAllocLock = PTHREAD_MUTEX_INITIALIZER;
-static PPH_VIRTUAL_ALLOC PhVirtualAllocList;
-
-static VOID
-PhTrackMappedView(
-    _In_ void *Address,
-    _In_ size_t Size
+static
+VOID
+PhInitializeMappingShards(
+    VOID
     )
 {
-    PPH_MAPPED_VIEW View;
+    ULONG Index;
+    PPH_MAPPING_SHARD Shard;
 
-    View = (PPH_MAPPED_VIEW)calloc(1, sizeof(*View));
-    if (!View) {
-        return;
-    }
-
-    View->Address = Address;
-    View->Size = Size;
-
-    pthread_mutex_lock(&PhMappedViewLock);
-    View->Next = PhMappedViewList;
-    PhMappedViewList = View;
-    pthread_mutex_unlock(&PhMappedViewLock);
-}
-
-static BOOL
-PhUntrackMappedView(
-    _In_ void *Address,
-    _Out_ size_t *Size
-    )
-{
-    BOOL Found;
-    PPH_MAPPED_VIEW Prev;
-    PPH_MAPPED_VIEW View;
-
-    Found = FALSE;
-    Prev = NULL;
-
-    pthread_mutex_lock(&PhMappedViewLock);
-    View = PhMappedViewList;
-    while (View) {
-        if (View->Address == Address) {
-            if (Prev) {
-                Prev->Next = View->Next;
-            } else {
-                PhMappedViewList = View->Next;
+    for (Index = 0; Index < PH_MAPPING_SHARDS; Index++) {
+        Shard = &PhMappingShards[Index];
+        PhMappingInitError = pthread_mutex_init(&Shard->Lock, NULL);
+        if (PhMappingInitError != 0) {
+            while (Index > 0) {
+                pthread_mutex_destroy(&PhMappingShards[--Index].Lock);
             }
-            *Size = View->Size;
-            free(View);
-            Found = TRUE;
-            break;
+            return;
         }
-        Prev = View;
-        View = View->Next;
+        Shard->Slots = Shard->InlineSlots;
+        Shard->Capacity = PH_INLINE_MAPPING_SLOTS;
     }
-    pthread_mutex_unlock(&PhMappedViewLock);
-
-    return Found;
 }
 
-static VOID
-PhTrackVirtualAlloc(
-    _In_ void *Address,
-    _In_ size_t Size
+static
+ULONGLONG
+PhMappingHash(
+    _In_ PVOID Address
     )
 {
-    PPH_VIRTUAL_ALLOC Entry;
+    ULONGLONG Hash;
 
-    Entry = (PPH_VIRTUAL_ALLOC)calloc(1, sizeof(*Entry));
-    if (!Entry) {
-        return;
+    //
+    // Mix the page number with the SplitMix64 finalizer so larger page
+    // sizes and power-of-two strides also distribute across locks.
+    //
+
+    Hash = (uintptr_t)Address >> 12;
+    Hash = (Hash ^ (Hash >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    Hash = (Hash ^ (Hash >> 27)) * 0x94d049bb133111ebULL;
+    Hash ^= Hash >> 31;
+
+    return Hash;
+}
+
+//
+// Use independent hash bits for the lock and the initial probe.  Shards
+// are at most half full, so an unsuccessful probe always finds a vacancy.
+//
+
+static
+PPH_MAPPING
+PhFindMappingSlot(
+    _In_ PPH_MAPPING_SHARD Shard,
+    _In_ PVOID Address
+    )
+{
+    SIZE_T Index;
+    SIZE_T Mask = Shard->Capacity - 1;
+
+    Index = (PhMappingHash(Address) / PH_MAPPING_SHARDS) & Mask;
+    while (Shard->Slots[Index].Address &&
+           Shard->Slots[Index].Address != Address) {
+        Index = (Index + 1) & Mask;
+    }
+    return &Shard->Slots[Index];
+}
+
+static
+BOOL
+PhResizeMappingShard(
+    _Inout_ PPH_MAPPING_SHARD Shard,
+    _In_ SIZE_T NewCapacity
+    )
+{
+    SIZE_T Index;
+    PPH_MAPPING Slots;
+    PPH_MAPPING Entry;
+    PPH_MAPPING OldSlots = Shard->Slots;
+    SIZE_T Capacity = Shard->Capacity;
+
+    if (NewCapacity == PH_INLINE_MAPPING_SLOTS) {
+        Slots = Shard->InlineSlots;
+        ZeroMemory(Slots, sizeof(Shard->InlineSlots));
+    } else {
+        Slots = calloc(NewCapacity, sizeof(*Slots));
+        if (!Slots) {
+            return FALSE;
+        }
+    }
+
+    Shard->Slots = Slots;
+    Shard->Capacity = NewCapacity;
+    for (Index = 0; Index < Capacity; Index++) {
+        Entry = &OldSlots[Index];
+        if (Entry->Address) {
+            *PhFindMappingSlot(Shard, Entry->Address) = *Entry;
+        }
+    }
+    if (OldSlots != Shard->InlineSlots) {
+        free(OldSlots);
+    }
+    return TRUE;
+}
+
+static
+VOID
+PhRemoveMapping(
+    _Inout_ PPH_MAPPING_SHARD Shard,
+    _Inout_ PPH_MAPPING Entry
+    )
+{
+    SIZE_T Index;
+    SIZE_T Mask = Shard->Capacity - 1;
+    PH_MAPPING Next;
+
+    //
+    // Reinsert the rest of this probe cluster.  Leaving a hole could
+    // hide an entry from the next lookup.  No growth is needed here.
+    //
+
+    Entry->Address = NULL;
+    Index = ((SIZE_T)(Entry - Shard->Slots) + 1) & Mask;
+    while (Shard->Slots[Index].Address) {
+        Next = Shard->Slots[Index];
+        Shard->Slots[Index].Address = NULL;
+        *PhFindMappingSlot(Shard, Next.Address) = Next;
+        Index = (Index + 1) & Mask;
+    }
+}
+
+static
+PPH_MAPPING_SHARD
+PhGetMappingShard(
+    _In_ PVOID Address
+    )
+{
+    pthread_once(&PhMappingOnce, PhInitializeMappingShards);
+    if (PhMappingInitError != 0) {
+        return NULL;
+    }
+    return &PhMappingShards[PhMappingHash(Address) & (PH_MAPPING_SHARDS - 1)];
+}
+
+static
+PVOID
+PhTrackMapping(
+    _In_ PVOID Address,
+    _In_ SIZE_T Size,
+    _In_ BOOLEAN IsView
+    )
+{
+    PPH_MAPPING Entry;
+    PPH_MAPPING_SHARD Shard;
+
+    Shard = PhGetMappingShard(Address);
+    if (!Address || !Shard) {
+        goto Error;
+    }
+
+    //
+    // A reused base replaces its record in place, even at the growth
+    // threshold.  Publish only after all required storage is available.
+    //
+
+    pthread_mutex_lock(&Shard->Lock);
+    Entry = PhFindMappingSlot(Shard, Address);
+    if (!Entry->Address) {
+        if (Shard->Count == Shard->Capacity / 2) {
+            if (Shard->Capacity > SIZE_MAX / 2 / sizeof(*Entry) ||
+                !PhResizeMappingShard(Shard, Shard->Capacity * 2)) {
+                pthread_mutex_unlock(&Shard->Lock);
+                goto Error;
+            }
+            Entry = PhFindMappingSlot(Shard, Address);
+        }
+        Shard->Count++;
     }
 
     Entry->Address = Address;
     Entry->Size = Size;
+    Entry->IsView = IsView;
+    pthread_mutex_unlock(&Shard->Lock);
+    return Address;
 
-    pthread_mutex_lock(&PhVirtualAllocLock);
-    Entry->Next = PhVirtualAllocList;
-    PhVirtualAllocList = Entry;
-    pthread_mutex_unlock(&PhVirtualAllocLock);
+Error:
+
+    munmap(Address, Size);
+    SetLastError(PhMappingInitError ? PhMappingInitError : ENOMEM);
+    return NULL;
 }
 
-static BOOL
-PhUntrackVirtualAlloc(
-    _In_ void *Address,
-    _Out_ size_t *Size
+static
+BOOL
+PhReleaseMapping(
+    _In_ PVOID Address,
+    _In_ BOOLEAN IsView
     )
 {
-    BOOL Found;
-    PPH_VIRTUAL_ALLOC Prev;
-    PPH_VIRTUAL_ALLOC Entry;
+    INT Error;
+    SIZE_T Capacity;
+    PH_MAPPING Saved;
+    PPH_MAPPING Entry;
+    PPH_MAPPING_SHARD Shard;
 
-    Found = FALSE;
-    Prev = NULL;
-
-    pthread_mutex_lock(&PhVirtualAllocLock);
-    Entry = PhVirtualAllocList;
-    while (Entry) {
-        if (Entry->Address == Address) {
-            if (Prev) {
-                Prev->Next = Entry->Next;
-            } else {
-                PhVirtualAllocList = Entry->Next;
-            }
-            *Size = Entry->Size;
-            free(Entry);
-            Found = TRUE;
-            break;
-        }
-        Prev = Entry;
-        Entry = Entry->Next;
-    }
-    pthread_mutex_unlock(&PhVirtualAllocLock);
-
-    return Found;
-}
-
-static BOOL
-PhTryGetFileMappingFd(
-    _In_ HANDLE MappingHandle,
-    _Out_ int *FileDescriptor
-    )
-{
-    PPH_FILE_MAPPING Mapping;
-
-    Mapping = (PPH_FILE_MAPPING)MappingHandle;
-    if (!Mapping || Mapping == INVALID_HANDLE_VALUE) {
+    Shard = PhGetMappingShard(Address);
+    if (!Shard) {
+        SetLastError(PhMappingInitError);
         return FALSE;
     }
 
-    if (Mapping->Signature == PH_FILE_MAPPING_SIGNATURE) {
-        *FileDescriptor = Mapping->FileDescriptor;
-        return TRUE;
+    //
+    // Remove the record before munmap can make the address available
+    // again.  Count still includes the pending release, reserving space
+    // to restore the record without allocating if munmap fails.
+    //
+
+    pthread_mutex_lock(&Shard->Lock);
+    Entry = PhFindMappingSlot(Shard, Address);
+    if (!Entry->Address || Entry->IsView != IsView) {
+        pthread_mutex_unlock(&Shard->Lock);
+        SetLastError(EINVAL);
+        return FALSE;
+    }
+    Saved = *Entry;
+    PhRemoveMapping(Shard, Entry);
+    pthread_mutex_unlock(&Shard->Lock);
+
+    Error = (munmap(Address, Saved.Size) == 0 ? 0 : errno);
+
+    //
+    // On success a different mapping may already own this address.
+    // Retire only the reservation.  Shrink at one eighth full so
+    // normal churn near the growth threshold does not cause resizing.
+    //
+
+    pthread_mutex_lock(&Shard->Lock);
+    if (Error != 0) {
+        *PhFindMappingSlot(Shard, Address) = Saved;
+    } else {
+        Shard->Count--;
+        if (Shard->Slots != Shard->InlineSlots &&
+            Shard->Count <= Shard->Capacity / 8) {
+            Capacity = Shard->Capacity / 2;
+            if (Shard->Count <= PH_INLINE_MAPPING_SLOTS / 4) {
+                Capacity = PH_INLINE_MAPPING_SLOTS;
+            }
+            PhResizeMappingShard(Shard, Capacity);
+        }
+    }
+    pthread_mutex_unlock(&Shard->Lock);
+
+    if (Error != 0) {
+        SetLastError(Error);
+        return FALSE;
     }
 
-    return FALSE;
+    return TRUE;
+}
+
+//
+// Raw descriptors have a clear high bit.  Use the top two bits for
+// events (10) and mapping handles (11), even with 32-bit pointers.
+// Events are at least four-byte aligned, so shifting preserves every
+// address bit.  Mapping handles also have the sign bit of the low word
+// set, preventing a cast to int from exposing their backing descriptor.
+//
+
+#define PH_HANDLE_TAG_MASK (~(UINTPTR_MAX >> 2))
+#define PH_EVENT_HANDLE_TAG ((UINTPTR_MAX >> 1) + 1)
+#define PH_MAPPING_HANDLE_TAG (PH_HANDLE_TAG_MASK | ((uintptr_t)INT_MAX + 1))
+#define PH_MAPPING_FD_MASK ((uintptr_t)INT_MAX & ~PH_HANDLE_TAG_MASK)
+
+C_ASSERT(__alignof__(PH_EVENT) >= 4);
+
+static
+INT
+PhGetMappingDescriptor(
+    _In_ HANDLE Handle
+    )
+{
+    uintptr_t Value = (uintptr_t)Handle;
+
+    if (!Handle || Handle == INVALID_HANDLE_VALUE) {
+        return -1;
+    }
+    if (Value <= INT_MAX) {
+        return (INT)Value;
+    }
+    if ((Value & ~PH_MAPPING_FD_MASK) == PH_MAPPING_HANDLE_TAG) {
+        return (INT)(Value & PH_MAPPING_FD_MASK);
+    }
+    return -1;
 }
 
 WINBASEAPI
@@ -1050,64 +1216,19 @@ _Ret_maybenull_
 LPVOID
 WINAPI
 MapViewOfFile(
-    _In_ HANDLE hFileMappingObject,
-    _In_ DWORD dwDesiredAccess,
-    _In_ DWORD dwFileOffsetHigh,
-    _In_ DWORD dwFileOffsetLow,
-    _In_ SIZE_T dwNumberOfBytesToMap
+    _In_ HANDLE MappingHandle,
+    _In_ DWORD DesiredAccess,
+    _In_ DWORD FileOffsetHigh,
+    _In_ DWORD FileOffsetLow,
+    _In_ SIZE_T NumberOfBytesToMap
     )
 {
-    int fd;
-    int Prot;
-    int Flags;
-    off_t Offset;
-    size_t Size;
-    void *Address;
-    struct stat Stat;
-
-    if (!PhTryGetFileMappingFd(hFileMappingObject, &fd)) {
-        fd = (int)(intptr_t)hFileMappingObject;
-    }
-
-    Offset = ((off_t)dwFileOffsetHigh << 32) | dwFileOffsetLow;
-    Size = (size_t)dwNumberOfBytesToMap;
-
-    if (Size == 0) {
-        if (fstat(fd, &Stat) != 0) {
-            SetLastError(errno);
-            return NULL;
-        }
-        if ((off_t)Stat.st_size <= Offset) {
-            SetLastError(EINVAL);
-            return NULL;
-        }
-        Size = (size_t)(Stat.st_size - Offset);
-    }
-
-    Prot = 0;
-    if (dwDesiredAccess & FILE_MAP_READ) {
-        Prot |= PROT_READ;
-    }
-    if (dwDesiredAccess & FILE_MAP_WRITE) {
-        Prot |= PROT_WRITE;
-    }
-    if (dwDesiredAccess & FILE_MAP_EXECUTE) {
-        Prot |= PROT_EXEC;
-    }
-    if (Prot == 0) {
-        Prot = PROT_READ;
-    }
-
-    Flags = MAP_SHARED;
-
-    Address = mmap(NULL, Size, Prot, Flags, fd, Offset);
-    if (Address == MAP_FAILED) {
-        SetLastError(errno);
-        return NULL;
-    }
-
-    PhTrackMappedView(Address, Size);
-    return Address;
+    return MapViewOfFileEx(MappingHandle,
+                           DesiredAccess,
+                           FileOffsetHigh,
+                           FileOffsetLow,
+                           NumberOfBytesToMap,
+                           NULL);
 }
 
 WINBASEAPI
@@ -1124,8 +1245,7 @@ CreateFileMappingW(
     )
 {
     PH_HANDLE Fd = { 0 };
-    PPH_FILE_MAPPING Mapping;
-    int DupFd;
+    INT DupFd;
 
     ASSERT(FileMappingAttributes == NULL);
     ASSERT(Name == NULL);
@@ -1137,50 +1257,50 @@ CreateFileMappingW(
         return NULL;
     }
 
-    Fd.AsHandle = File;
+    if (File == (HANDLE)stdin) {
+        Fd.AsFileDescriptor = fileno(stdin);
+    } else if ((uintptr_t)File <= INT_MAX) {
+        Fd.AsHandle = File;
+    } else {
+        SetLastError(EBADF);
+        return NULL;
+    }
+
+    //
+    // Keep our own reference so the caller can close the file before
+    // mapping it.  Even descriptor zero is usable after tagging.
+    //
+
     DupFd = dup(Fd.AsFileDescriptor);
     if (DupFd == -1) {
         SetLastError(errno);
         return NULL;
     }
 
-    Mapping = (PPH_FILE_MAPPING)calloc(1, sizeof(*Mapping));
-    if (!Mapping) {
+    //
+    // Reserve the all-ones value for INVALID_HANDLE_VALUE.  A 32-bit
+    // mapping handle has 30 bits left for the duplicate.
+    //
+
+    if ((uintptr_t)DupFd >= PH_MAPPING_FD_MASK) {
         close(DupFd);
-        SetLastError(ENOMEM);
+        SetLastError(EMFILE);
         return NULL;
     }
 
-    Mapping->Signature = PH_FILE_MAPPING_SIGNATURE;
-    Mapping->FileDescriptor = DupFd;
-
     UNREFERENCED_PARAMETER(Protect);
 
-    return (HANDLE)Mapping;
+    return (HANDLE)(PH_MAPPING_HANDLE_TAG | (uintptr_t)DupFd);
 }
-
 
 WINBASEAPI
 BOOL
 WINAPI
 UnmapViewOfFile(
-    _In_ LPCVOID lpBaseAddress
+    _In_ LPCVOID BaseAddress
     )
 {
-    size_t Size;
-
-    if (!PhUntrackMappedView((void *)lpBaseAddress, &Size)) {
-        SetLastError(EINVAL);
-        return FALSE;
-    }
-
-    if (munmap((void *)lpBaseAddress, Size) != 0) {
-        SetLastError(errno);
-        SYS_ERROR(munmap);
-        return FALSE;
-    }
-
-    return TRUE;
+    return PhReleaseMapping((PVOID)BaseAddress, TRUE);
 }
 
 WINBASEAPI
@@ -1188,31 +1308,51 @@ _Ret_maybenull_
 LPVOID
 WINAPI
 MapViewOfFileEx(
-    _In_ HANDLE hFileMappingObject,
-    _In_ DWORD dwDesiredAccess,
-    _In_ DWORD dwFileOffsetHigh,
-    _In_ DWORD dwFileOffsetLow,
-    _In_ SIZE_T dwNumberOfBytesToMap,
-    _In_opt_ LPVOID lpBaseAddress
+    _In_ HANDLE MappingHandle,
+    _In_ DWORD DesiredAccess,
+    _In_ DWORD FileOffsetHigh,
+    _In_ DWORD FileOffsetLow,
+    _In_ SIZE_T NumberOfBytesToMap,
+    _In_opt_ LPVOID BaseAddress
     )
 {
-    int fd;
-    int Prot;
-    int Flags;
+    INT FileDescriptor;
+    INT Prot;
     off_t Offset;
-    size_t Size;
-    void *Address;
+    SIZE_T Size;
+    PVOID Address;
     struct stat Stat;
+#ifdef PH_LINUX
+    INT Result;
+    INT Error;
+    SIZE_T PageSize;
+    struct statfs FileSystem;
+#endif
 
-    if (!PhTryGetFileMappingFd(hFileMappingObject, &fd)) {
-        fd = (int)(intptr_t)hFileMappingObject;
+    //
+    // GetStdHandle(STD_INPUT_HANDLE) represents descriptor zero without
+    // aliasing NULL, the failure result from CreateFileMappingW.
+    //
+
+    if (MappingHandle == (HANDLE)stdin) {
+        FileDescriptor = fileno(stdin);
+    } else {
+        FileDescriptor = PhGetMappingDescriptor(MappingHandle);
+    }
+    if (FileDescriptor == -1) {
+        SetLastError(EBADF);
+        return NULL;
     }
 
-    Offset = ((off_t)dwFileOffsetHigh << 32) | dwFileOffsetLow;
-    Size = (size_t)dwNumberOfBytesToMap;
+    Offset = (off_t)(((ULONGLONG)FileOffsetHigh << 32) | FileOffsetLow);
+    if (Offset < 0) {
+        SetLastError(EINVAL);
+        return NULL;
+    }
+    Size = NumberOfBytesToMap;
 
     if (Size == 0) {
-        if (fstat(fd, &Stat) != 0) {
+        if (fstat(FileDescriptor, &Stat) != 0) {
             SetLastError(errno);
             return NULL;
         }
@@ -1223,30 +1363,55 @@ MapViewOfFileEx(
         Size = (size_t)(Stat.st_size - Offset);
     }
 
+#ifdef PH_LINUX
+    //
+    // A hugetlbfs file selects its own huge page size, including for
+    // memfd-backed views.  Linux rounds mmap up to this boundary and
+    // requires the same alignment for munmap, including rollback.
+    //
+
+    do {
+        Result = fstatfs(FileDescriptor, &FileSystem);
+    } while (Result != 0 && errno == EINTR);
+
+    if (Result != 0) {
+        Error = errno;
+        if (fstat(FileDescriptor, &Stat) != 0 ||
+            !PhCanUseViewLength(FileDescriptor, &Stat, Offset, Size)) {
+            SetLastError(Error);
+            return NULL;
+        }
+    } else if (FileSystem.f_type == HUGETLBFS_MAGIC) {
+        PageSize = (SIZE_T)FileSystem.f_bsize;
+        if (Size > SIZE_MAX - (PageSize - 1)) {
+            SetLastError(ENOMEM);
+            return NULL;
+        }
+        Size = ALIGN_UP(Size, PageSize);
+    }
+#endif
+
     Prot = 0;
-    if (dwDesiredAccess & FILE_MAP_READ) {
+    if (DesiredAccess & FILE_MAP_READ) {
         Prot |= PROT_READ;
     }
-    if (dwDesiredAccess & FILE_MAP_WRITE) {
+    if (DesiredAccess & FILE_MAP_WRITE) {
         Prot |= PROT_WRITE;
     }
-    if (dwDesiredAccess & FILE_MAP_EXECUTE) {
+    if (DesiredAccess & FILE_MAP_EXECUTE) {
         Prot |= PROT_EXEC;
     }
     if (Prot == 0) {
         Prot = PROT_READ;
     }
 
-    Flags = MAP_SHARED;
-
-    Address = mmap(lpBaseAddress, Size, Prot, Flags, fd, Offset);
+    Address = mmap(BaseAddress, Size, Prot, MAP_SHARED, FileDescriptor, Offset);
     if (Address == MAP_FAILED) {
         SetLastError(errno);
         return NULL;
     }
 
-    PhTrackMappedView(Address, Size);
-    return Address;
+    return PhTrackMapping(Address, Size, TRUE);
 }
 
 WINBASEAPI
@@ -1266,6 +1431,11 @@ SetFilePointerEx(
 
     ASSERT(NewFilePointer == NULL);
     ASSERT(MoveMethod == FILE_BEGIN);
+
+    if ((uintptr_t)File > INT_MAX) {
+        SetLastError(EBADF);
+        return FALSE;
+    }
 
     Fd.AsHandle = File;
 
@@ -1465,33 +1635,26 @@ WINBASEAPI
 BOOL
 WINAPI
 CloseHandle(
-    _In_ _Post_ptr_invalid_ HANDLE hObject
+    _In_ _Post_ptr_invalid_ HANDLE Object
     )
 {
-    int Result;
-    int FileDescriptor;
-    PPH_FILE_MAPPING Mapping;
+    INT Result;
+    INT FileDescriptor;
 
-    if (hObject == NULL || hObject == INVALID_HANDLE_VALUE) {
+    if (Object == NULL || Object == INVALID_HANDLE_VALUE) {
         SetLastError(EBADF);
         return FALSE;
     }
 
-    if (hObject == (HANDLE)stdin ||
-        hObject == (HANDLE)stdout ||
-        hObject == (HANDLE)stderr) {
+    if (Object == (HANDLE)stdin ||
+        Object == (HANDLE)stdout ||
+        Object == (HANDLE)stderr) {
         return TRUE;
     }
 
-    if (PhTryGetFileMappingFd(hObject, &FileDescriptor)) {
-        Mapping = (PPH_FILE_MAPPING)hObject;
+    FileDescriptor = PhGetMappingDescriptor(Object);
+    if (FileDescriptor != -1) {
         Result = close(FileDescriptor);
-        free(Mapping);
-        return (Result == 0);
-    }
-
-    if ((uintptr_t)hObject <= INT_MAX) {
-        Result = close((int)(intptr_t)hObject);
         if (Result != 0) {
             SetLastError(errno);
             return FALSE;
@@ -1499,52 +1662,48 @@ CloseHandle(
         return TRUE;
     }
 
-    if (((PPH_EVENT)hObject)->Signature == PH_EVENT_SIGNATURE) {
-        return CloseEvent(hObject);
-    }
-
-    Result = close((int)(intptr_t)hObject);
-    if (Result != 0) {
-        SetLastError(errno);
-        return FALSE;
-    }
-
-    return TRUE;
+    return CloseEvent(Object);
 }
 
 WINBASEAPI
 BOOL
 WINAPI
 WriteFile(
-    _In_ HANDLE hFile,
-    _In_reads_bytes_opt_(nNumberOfBytesToWrite) LPCVOID lpBuffer,
-    _In_ DWORD nNumberOfBytesToWrite,
-    _Out_opt_ LPDWORD lpNumberOfBytesWritten,
-    _Inout_opt_ LPOVERLAPPED lpOverlapped
+    _In_ HANDLE File,
+    _In_reads_bytes_opt_(NumberOfBytesToWrite) LPCVOID Buffer,
+    _In_ DWORD NumberOfBytesToWrite,
+    _Out_opt_ LPDWORD NumberOfBytesWritten,
+    _Inout_opt_ LPOVERLAPPED Overlapped
     )
 {
-    int fd;
+    INT FileDescriptor;
     ssize_t BytesWritten;
 
-    UNREFERENCED_PARAMETER(lpOverlapped);
+    UNREFERENCED_PARAMETER(Overlapped);
 
-    if (hFile == (HANDLE)stdout) {
-        fd = fileno(stdout);
-    } else if (hFile == (HANDLE)stderr) {
-        fd = fileno(stderr);
-    } else if (hFile == (HANDLE)stdin) {
-        fd = fileno(stdin);
+    if (File == (HANDLE)stdout) {
+        FileDescriptor = fileno(stdout);
+    } else if (File == (HANDLE)stderr) {
+        FileDescriptor = fileno(stderr);
+    } else if (File == (HANDLE)stdin) {
+        FileDescriptor = fileno(stdin);
+    } else if ((uintptr_t)File <= INT_MAX) {
+        FileDescriptor = (INT)(intptr_t)File;
     } else {
-        fd = (int)(intptr_t)hFile;
+        if (ARGUMENT_PRESENT(NumberOfBytesWritten)) {
+            *NumberOfBytesWritten = 0;
+        }
+        SetLastError(EBADF);
+        return FALSE;
     }
 
-    BytesWritten = write(fd, lpBuffer, nNumberOfBytesToWrite);
+    BytesWritten = write(FileDescriptor, Buffer, NumberOfBytesToWrite);
 
-    if (ARGUMENT_PRESENT(lpNumberOfBytesWritten)) {
+    if (ARGUMENT_PRESENT(NumberOfBytesWritten)) {
         if (BytesWritten < 0) {
-            *lpNumberOfBytesWritten = 0;
+            *NumberOfBytesWritten = 0;
         } else {
-            *lpNumberOfBytesWritten = (DWORD)BytesWritten;
+            *NumberOfBytesWritten = (DWORD)BytesWritten;
         }
     }
 
@@ -2056,6 +2215,27 @@ DeleteCriticalSection(
 // Events
 //
 
+static
+PPH_EVENT
+PhGetEvent(
+    _In_opt_ HANDLE Handle
+    )
+{
+    PPH_EVENT Event;
+    uintptr_t Value = (uintptr_t)Handle;
+
+    if ((Value & PH_HANDLE_TAG_MASK) != PH_EVENT_HANDLE_TAG) {
+        return NULL;
+    }
+
+    Event = (PPH_EVENT)(Value << 2);
+    if (!Event || Event->Signature != PH_EVENT_SIGNATURE) {
+        return NULL;
+    }
+
+    return Event;
+}
+
 WINBASEAPI
 _Ret_maybenull_
 HANDLE
@@ -2067,6 +2247,7 @@ CreateEventW(
     _In_opt_ LPCWSTR Name
     )
 {
+    HANDLE Handle;
     LONG Error;
     BOOL Success;
     PWSTR LocalName;
@@ -2080,14 +2261,18 @@ CreateEventW(
     Event = (PPH_EVENT)calloc(1, sizeof(*Event));
     if (Event == NULL) {
         SetLastError(ENOMEM);
-        return INVALID_HANDLE_VALUE;
+        return NULL;
     }
 
     Event->Signature = PH_EVENT_SIGNATURE;
 
     if (Name != NULL) {
         NameLengthInChars = wcslen(Name);
-        LocalName = Event->Name = (PSTR)calloc(1, NameLengthInChars+1);
+        LocalName = Event->Name = (PSTR)calloc(1, NameLengthInChars + 1);
+        if (!LocalName) {
+            SetLastError(ENOMEM);
+            goto End;
+        }
         AppendWStrToCharBufferFast(&LocalName, (PWSTR)Name);
         Event->State.NameAllocated = TRUE;
     }
@@ -2129,11 +2314,13 @@ CreateEventW(
 
 End:
 
+    Handle = (HANDLE)(PH_EVENT_HANDLE_TAG | ((uintptr_t)Event >> 2));
     if (!Success) {
-        CloseEvent(Event);
+        CloseEvent(Handle);
+        return NULL;
     }
 
-    return (HANDLE)Event;
+    return Handle;
 }
 
 BOOL
@@ -2146,14 +2333,9 @@ CloseEvent(
     PPH_EVENT Event;
 
     Success = FALSE;
-    Event = (PPH_EVENT)Object;
 
-    if (Event == NULL || Event == INVALID_HANDLE_VALUE) {
-        SetLastError(EBADF);
-        goto End;
-    }
-
-    if (Event->Signature != PH_EVENT_SIGNATURE) {
+    Event = PhGetEvent(Object);
+    if (!Event) {
         SetLastError(EBADF);
         goto End;
     }
@@ -2202,11 +2384,10 @@ SetEvent(
     BOOL Success;
     PPH_EVENT Event;
 
-    Event = (PPH_EVENT)Handle;
-
     Success = FALSE;
 
-    if (Event->Signature != PH_EVENT_SIGNATURE) {
+    Event = PhGetEvent(Handle);
+    if (!Event) {
         SetLastError(EBADF);
         goto End;
     }
@@ -2252,11 +2433,10 @@ ResetEvent(
     BOOL Success;
     PPH_EVENT Event;
 
-    Event = (PPH_EVENT)Handle;
-
     Success = FALSE;
 
-    if (Event->Signature != PH_EVENT_SIGNATURE) {
+    Event = PhGetEvent(Handle);
+    if (!Event) {
         SetLastError(EBADF);
         goto End;
     }
@@ -2288,21 +2468,21 @@ WINBASEAPI
 DWORD
 WINAPI
 WaitForSingleObject(
-    _In_ HANDLE hHandle,
-    _In_ DWORD dwMilliseconds
+    _In_ HANDLE Handle,
+    _In_ DWORD Milliseconds
     )
 {
     LONG Error;
     PPH_EVENT Event;
     DWORD WaitResult;
 
-    ASSERT((dwMilliseconds == INFINITE) ||
-           (dwMilliseconds == 0));
+    ASSERT((Milliseconds == INFINITE) ||
+           (Milliseconds == 0));
 
-    Event = (PPH_EVENT)hHandle;
     WaitResult = WAIT_FAILED;
 
-    if (Event->Signature != PH_EVENT_SIGNATURE) {
+    Event = PhGetEvent(Handle);
+    if (!Event) {
         SetLastError(EBADF);
         goto End;
     }
@@ -2314,7 +2494,7 @@ WaitForSingleObject(
         goto End;
     }
 
-    if (dwMilliseconds == 0) {
+    if (Milliseconds == 0) {
         if (Event->State.Signaled == FALSE) {
             WaitResult = WAIT_TIMEOUT;
         } else {
@@ -2676,10 +2856,10 @@ HeapFree(
     __drv_freesMem(Mem) _Frees_ptr_opt_ LPVOID Mem
     )
 {
-    UNREFERENCED_PARAMETER(Flags);
-
     PPH_HEAP PerfectHeap;
     PPH_HEAP_ALLOCATION Allocation;
+
+    (VOID)Flags;
 
     if (!Mem) {
         return TRUE;
@@ -2717,7 +2897,7 @@ HeapFree(
 
 WINBASEAPI
 _Ret_maybenull_
-_Post_writable_byte_size_(dwSize)
+_Post_writable_byte_size_(Size)
 LPVOID
 WINAPI
 VirtualAlloc(
@@ -2727,49 +2907,54 @@ VirtualAlloc(
     _In_ DWORD Protect
     )
 {
-    int prot;
-    int flags;
-    void *addr;
+    INT Prot;
+    INT Flags;
+    PVOID BaseAddress;
+    SIZE_T LargePageSize;
 
     ASSERT(BooleanFlagOn(AllocationType, MEM_COMMIT));
 
-    //
-    // Convert flags.
-    //
-
-    flags = MAP_ANONYMOUS | MAP_PRIVATE;
+    Flags = MAP_ANONYMOUS | MAP_PRIVATE;
     if (BooleanFlagOn(AllocationType, MEM_LARGE_PAGES)) {
-        flags |= (MAP_HUGETLB | MAP_HUGE_2MB);
+        Flags |= (MAP_HUGETLB | MAP_HUGE_2MB);
+
+        //
+        // Linux rounds up hugetlb mappings but requires the rounded
+        // length for munmap, including rollback on tracking failure.
+        //
+
+        if (MAP_HUGETLB != 0) {
+            LargePageSize = GetLargePageMinimum();
+            if (Size > SIZE_MAX - (LargePageSize - 1)) {
+                SetLastError(ENOMEM);
+                return NULL;
+            }
+            Size = ALIGN_UP(Size, LargePageSize);
+        }
     }
 
-    //
-    // Convert protection.
-    //
-
-    prot = 0;
+    Prot = PROT_NONE;
     if (BooleanFlagOn(Protect, PAGE_READWRITE)) {
-        prot = PROT_READ | PROT_WRITE;
+        Prot = PROT_READ | PROT_WRITE;
     } else if (BooleanFlagOn(Protect, PAGE_NOACCESS)) {
-        prot = PROT_NONE;
+        Prot = PROT_NONE;
     } else if (BooleanFlagOn(Protect, PAGE_READONLY)) {
-        prot = PROT_READ;
+        Prot = PROT_READ;
     }
 
-    addr = mmap(Address, Size, prot, flags, 0, 0);
-    if (addr == NULL || addr == (void *)-1) {
+    BaseAddress = mmap(Address, Size, Prot, Flags, -1, 0);
+    if (BaseAddress == MAP_FAILED) {
         SetLastError(errno);
         SYS_ERROR(mmap);
-        addr = NULL;
-    } else {
-        PhTrackVirtualAlloc(addr, Size);
+        return NULL;
     }
 
-    return addr;
+    return PhTrackMapping(BaseAddress, Size, FALSE);
 }
 
 WINBASEAPI
 _Ret_maybenull_
-_Post_writable_byte_size_(dwSize)
+_Post_writable_byte_size_(Size)
 LPVOID
 WINAPI
 VirtualAllocEx(
@@ -2874,35 +3059,16 @@ VirtualFree(
     _In_ DWORD FreeType
     )
 {
-    LONG Error;
-    size_t ActualSize;
-
     ASSERT(FreeType == MEM_RELEASE);
 
-    ActualSize = Size;
-    if (ActualSize == 0) {
-        if (!PhUntrackVirtualAlloc(Address, &ActualSize)) {
-            SetLastError(EINVAL);
-            return FALSE;
-        }
-    } else {
-        size_t TrackedSize;
-        PhUntrackVirtualAlloc(Address, &TrackedSize);
-    }
+    //
+    // MEM_RELEASE always releases the whole allocation.  The optional
+    // POSIX size may exclude a guard page or huge-page padding.  Only the
+    // tracked length can safely cover both without touching a neighbor.
+    //
 
-    if (ActualSize == 0) {
-        SetLastError(EINVAL);
-        return FALSE;
-    }
-
-    Error = munmap(Address, ActualSize);
-    if (Error != 0) {
-        SetLastError(errno);
-        SYS_ERROR(munmap);
-        return FALSE;
-    }
-
-    return TRUE;
+    (VOID)Size;
+    return PhReleaseMapping(Address, FALSE);
 }
 
 WINBASEAPI
@@ -3208,13 +3374,15 @@ _Must_inspect_result_
 PTP_POOL
 WINAPI
 CreateThreadpool(
-    _Reserved_ PVOID reserved
+    _Reserved_ PVOID Reserved
     )
 {
     BYTE Index;
     BYTE Count;
     PTP_POOL Pool;
     PTPP_QUEUE Queue;
+
+    (VOID)Reserved;
 
     Pool = (PTP_POOL)calloc(1, sizeof(*Pool));
     if (!Pool) {
@@ -3223,6 +3391,9 @@ CreateThreadpool(
     }
 
     Pool->WorkerWaitEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!Pool->WorkerWaitEvent) {
+        goto Error;
+    }
 
     Count = (BYTE)ARRAYSIZE(Pool->TaskQueue);
     for (Index = 0; Index < Count; Index++) {
@@ -3290,7 +3461,7 @@ ThreadpoolWorkerThreadEntry2 (
     Instance = &Worker->CallbackInstance;
 
     Pool = Instance->Pool;
-    Event = (HANDLE)Pool->WorkerWaitEvent;
+    Event = Pool->WorkerWaitEvent;
 
     InterlockedIncrement(&Pool->ActiveWorkerCount);
 

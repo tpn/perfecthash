@@ -2923,9 +2923,10 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG IncludeNumberOfTableElementsInOutputPath:1;
 
         //
-        // When set, disables all file work (I/O).  This will prevent generation
-        // of the .pht1 file that can later be Load()'d, as well as all the
-        // supporting source files for the compiled perfect hash table.
+        // When set, skip generation of the .pht1 and supporting source
+        // files.  Leave the keys file and its .TableSize cache untouched.
+        // UsePreviousTableSize can still read an existing cache.  CSV
+        // output is controlled separately by DisableCsvOutputFile.
         //
 
         ULONGLONG NoFileIo:1;

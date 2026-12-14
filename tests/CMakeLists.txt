@@ -66,6 +66,11 @@ target_link_libraries(perfecthash_unit_tests
         GTest::gtest_main
 )
 
+if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
+    target_sources(perfecthash_unit_tests PRIVATE PerfectHashCompatTests.cpp)
+    target_link_libraries(perfecthash_unit_tests PRIVATE Threads::Threads)
+endif()
+
 perfecthash_apply_common_definitions(perfecthash_unit_tests)
 target_compile_definitions(perfecthash_unit_tests
     PRIVATE PERFECTHASH_TEST_ROOT_DIR="${PERFECTHASH_ROOT_DIR}"
@@ -253,6 +258,19 @@ gtest_discover_tests(perfecthash_unit_tests
     TEST_PREFIX "perfecthash_unit_tests."
 )
 
+if(PERFECTHASH_IS_LINUX)
+    # Discovered tests are only available when CTest loads the test list.
+    set(compat_labels "${CMAKE_CURRENT_BINARY_DIR}/CompatLabels.cmake")
+    file(WRITE "${compat_labels}" [=[
+        set(huge_test perfecthash_unit_tests.PosixMappingTests.ReleaseRoundsUpToHugePage)
+        list(FIND perfecthash_unit_tests_TESTS "${huge_test}" found)
+        if(NOT found EQUAL -1)
+            set_tests_properties("${huge_test}" PROPERTIES LABELS fast)
+        endif()
+    ]=])
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${compat_labels}")
+endif()
+
 add_test(
     NAME perfecthash_unit_tests.PerfectHashOnlineJitInvalidEnvRejected
     COMMAND ${CMAKE_COMMAND} -E env
@@ -261,11 +279,13 @@ add_test(
         $<TARGET_FILE:perfecthash_online_jit_invalid_env>
 )
 
+# The huge page test runs separately. Avoid competing for the last
+# available page when CTest also runs the fast aggregate in parallel.
 add_test(
     NAME perfecthash.fast.unit
     COMMAND
         $<TARGET_FILE:perfecthash_unit_tests>
-        "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn"
+        "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn:PosixMappingTests.ReleaseRoundsUpToHugePage"
 )
 set_tests_properties(perfecthash.fast.unit PROPERTIES LABELS fast)
 
@@ -401,6 +421,12 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     add_test(
         NAME perfecthash.cli.exit_codes
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_exit_codes.py
+            $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+    )
+
+    add_test(
+        NAME perfecthash.cli.nofileio
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_nofileio.py
             $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
     )
 

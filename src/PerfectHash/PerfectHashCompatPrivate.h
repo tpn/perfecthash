@@ -329,7 +329,7 @@ typedef struct _TP_POOL {
     LIST_ENTRY PoolObjectList;
     LIST_ENTRY WorkerList;
     SRWLOCK ShutdownLock;
-    PPH_EVENT WorkerWaitEvent;
+    HANDLE WorkerWaitEvent;
     LIST_ENTRY PoolLinks;
 } TP_POOL, *PTP_POOL;
 
