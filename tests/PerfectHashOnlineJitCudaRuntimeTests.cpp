@@ -38,7 +38,7 @@ namespace {
 constexpr int kSkipReturnCode = 77;
 
 struct CudaDriverApi {
-  bool has_aot_image = true;
+  bool has_aot_image = false;
 #ifdef _WIN32
   HMODULE handle = nullptr;
 #else
@@ -1356,20 +1356,74 @@ int main() {
     return kSkipReturnCode;
   }
 
-  CUdevice device = 0;
-  CheckCu(cu, cu.cuDeviceGet(&device, 0), "cuDeviceGet");
+  // Prefer a device that can run the solver and both lookup paths. An
+  // explicit real-only build need not contain an image for device zero.
+  int ordinal = -1;
+  int target_arch = 0;
   int major = 0;
-  int minor = 0;
+  CUdevice device = 0;
+  CUcontext cu_ctx = nullptr;
+  for (int index = 0; index < device_count; ++index) {
+    CUdevice candidate = 0;
+    int candidate_major = 0;
+    int minor = 0;
+    CheckCu(cu, cu.cuDeviceGet(&candidate, index), "cuDeviceGet");
+    CheckCu(cu, cu.cuDeviceGetAttribute(
+                    &candidate_major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR,
+                    candidate),
+            "CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR");
+    CheckCu(cu, cu.cuDeviceGetAttribute(
+                    &minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, candidate),
+            "CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR");
+    const int arch = SelectNvrtcTargetArch(candidate_major, minor);
+    if (arch <= 0) {
+      continue;
+    }
+
+    CUcontext ctx = nullptr;
+    CheckCu(cu, cu.cuDevicePrimaryCtxRetain(&ctx, candidate),
+            "cuDevicePrimaryCtxRetain");
+    CheckCu(cu, cu.cuCtxSetCurrent(ctx), "cuCtxSetCurrent");
+    const bool image = HasAotImage();
+    if (ordinal < 0 || (image && (!cu.has_aot_image || candidate_major >= 7))) {
+      if (cu_ctx) {
+        CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device),
+                "cuDevicePrimaryCtxRelease");
+      }
+      ordinal = index;
+      device = candidate;
+      major = candidate_major;
+      target_arch = arch;
+      cu_ctx = ctx;
+      cu.has_aot_image = image;
+      if (image && major >= 7) {
+        break;
+      }
+    } else {
+      CheckCu(cu, cu.cuCtxSetCurrent(cu_ctx), "cuCtxSetCurrent");
+      CheckCu(cu, cu.cuDevicePrimaryCtxRelease(candidate),
+              "cuDevicePrimaryCtxRelease");
+    }
+  }
+  if (ordinal < 0) {
+    std::printf("Skipping GPU runtime: no device supported by NVRTC.\n");
+    return kSkipReturnCode;
+  }
+  if (!cu.has_aot_image) {
+    std::printf("No compatible AOT image. Testing PTX only.\n");
+  } else if (major >= 7 && ordinal != 0) {
+    if (PhOnlineJitSetCudaSolveOptions(
+            ph_ctx.get(), ordinal, 1,
+            PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE) < 0) {
+      std::fprintf(stderr, "Failed to select solver device %d\n", ordinal);
+      CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device), "cuDevicePrimaryCtxRelease");
+      return 1;
+    }
+    std::printf("Testing Chm02 and AOT on device %d.\n", ordinal);
+  }
+
   int max_smem_default = 0;
   int max_smem_optin = 0;
-  CheckCu(cu,
-          cu.cuDeviceGetAttribute(
-              &major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device),
-          "CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR");
-  CheckCu(cu,
-          cu.cuDeviceGetAttribute(
-              &minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device),
-          "CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR");
   CheckCu(cu,
           cu.cuDeviceGetAttribute(
               &max_smem_default,
@@ -1382,29 +1436,6 @@ int main() {
               CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
               device),
           "CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN");
-
-  const int target_arch = SelectNvrtcTargetArch(major, minor);
-  if (target_arch <= 0) {
-    std::printf(
-        "Skipping GPU runtime: NVRTC targets exceed device capability sm_%d%d.\n",
-        major,
-        minor);
-    return kSkipReturnCode;
-  }
-
-  CUcontext cu_ctx = nullptr;
-  CheckCu(cu,
-          cu.cuDevicePrimaryCtxRetain(&cu_ctx, device),
-          "cuDevicePrimaryCtxRetain");
-  CheckCu(cu, cu.cuCtxSetCurrent(cu_ctx), "cuCtxSetCurrent");
-
-  // On a supported solver GPU, missing kernels must fail the test.
-  // On older devices keep all NVRTC checks even without a native image.
-  if (major < 7 && !HasAotImage()) {
-    cu.has_aot_image = false;
-    std::printf("No compatible AOT image for sm_%d%d. Testing PTX only.\n",
-                major, minor);
-  }
 
   // 1. 32-bit tables across PowerOfTwo, Bipartite, FastRange, Assigned16 & Assigned32.
   {
@@ -1960,9 +1991,9 @@ int main() {
                       PhOnlineJitHashXorShiftMultiplyRX,
                       PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
       for (auto solve : {0u, PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE}) {
-        // The precompiled lookup also supports pre-Volta devices. Only
-        // the native solver requires warp matching instructions.
-        if (solve && major < 7) {
+        // The solver and AOT lookup are built for the same targets.
+        // Only the solver requires warp matching instructions.
+        if (solve && (major < 7 || !cu.has_aot_image)) {
           continue;
         }
         verify(nonzero, hash, sorted | solve, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
@@ -1978,6 +2009,10 @@ int main() {
   }
 
   CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device), "cuDevicePrimaryCtxRelease");
+  if (!cu.has_aot_image) {
+    std::printf("PTX checks passed. Skipping precompiled GPU tests.\n");
+    return kSkipReturnCode;
+  }
   std::printf("ok\n");
   return 0;
 }

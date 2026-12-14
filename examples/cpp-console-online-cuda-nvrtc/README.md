@@ -62,6 +62,9 @@ targets SM 7.0 with PTX for newer GPUs when building the solver with
 nvcc 12. Other compiler versions use the nvcc default. If a parent
 CMake project declares or configures PerfectHash first, set
 `CMAKE_CUDA_ARCHITECTURES` in that project before it configures the solver.
+A parent that sets `CMAKE_CUDA_ARCHITECTURES=OFF` takes responsibility
+for the compiler flags. With nvcc 12, pass a supported architecture
+such as `-arch=sm_80` for Chm02. The default SM 5.2 cannot build it.
 Use a fresh build directory when changing the GPUs visible to a
 native build. Disable detection with
 `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`

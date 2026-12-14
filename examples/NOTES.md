@@ -193,3 +193,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - The standalone example selects its fetched solver architecture. A parent that declares PerfectHash first can configure the dependency before the example checks nvcc, so it must set the architecture before that step.
 - When a parent declares PerfectHash through FetchContent, check for the solver target after configuration. The CPU library can be available even when CUDA was requested and no compiler was found.
 - A numeric solver architecture below SM 7.0 can come from a CUDA 12 parent that enabled CUDA before selecting an architecture. Diagnose it on the fetched target and leave the parent's architecture list intact.
+- With `CMAKE_CUDA_ARCHITECTURES=OFF` a parent can supply its own `-arch` or `-gencode` flags. Keep that path available to solver builds targeting SM 7.0 and newer.

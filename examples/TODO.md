@@ -114,3 +114,4 @@
 - [x] Check the fetched solver diagnostic without a CUDA compiler and document who selects the solver architecture.
 - [x] Verify the solver target when a parent declares or configures PerfectHash before the benchmark.
 - [x] Diagnose a CUDA 12 parent passing an unsupported solver architecture.
+- [x] Confirm CUDA 12 solver builds with architecture flags managed by the parent.
