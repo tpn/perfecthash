@@ -1396,30 +1396,28 @@ Return Value:
 
 #ifdef PH_WINDOWS
         HANDLE Handle;
-        ULONG ShareMode;
-        ULONG DesiredAccess;
-        FILETIME CreationFileTime = { 0 };
+        BY_HANDLE_FILE_INFORMATION Information;
 #endif
         ULONG Value;
         SYSTEMTIME CreationSysTime = { 0 };
         const UNICODE_STRING Old = RTL_CONSTANT_STRING(L"old");
         WCHAR Buffer[] = L"_YYYY-MM-DD_hhmmss.SSS";
         UNICODE_STRING Suffix;
+        UNICODE_STRING ArchiveBaseName;
         PUNICODE_STRING String = &Suffix;
         PUNICODE_STRING Dir;
         PPERFECT_HASH_PATH ExistingPath;
         PCUNICODE_STRING BaseNameSuffix;
 
 #ifdef PH_WINDOWS
-        DesiredAccess = GENERIC_READ | GENERIC_WRITE;
-        ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-
         Handle = CreateFileW(Directory->RenamePath->FullPath.Buffer,
-                             DesiredAccess,
-                             ShareMode,
+                             FILE_READ_ATTRIBUTES,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE |
+                                 FILE_SHARE_DELETE,
                              NULL,
                              OPEN_EXISTING,
-                             FILE_FLAG_BACKUP_SEMANTICS,
+                             FILE_FLAG_BACKUP_SEMANTICS |
+                                 FILE_FLAG_OPEN_REPARSE_POINT,
                              NULL);
 
         if (!IsValidHandle(Handle)) {
@@ -1428,13 +1426,10 @@ Return Value:
             goto Error;
         }
 
-        //
-        // Get the creation file time, then convert into a system time.
-        //
-
-        Success = GetFileTime(Handle, &CreationFileTime, NULL, NULL);
+        Success = GetFileInformationByHandle(Handle, &Information);
         if (!Success) {
-            SYS_ERROR(GetFileTime);
+            SYS_ERROR(GetFileInformationByHandle);
+            CloseHandle(Handle);
             Result = PH_E_SYSTEM_CALL_FAILED;
             goto Error;
         }
@@ -1445,9 +1440,15 @@ Return Value:
             goto Error;
         }
 
-        Handle = NULL;
+        if (!(Information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (Information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            SetLastError(ERROR_ACCESS_DENIED);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
 
-        Success = FileTimeToSystemTime(&CreationFileTime, &CreationSysTime);
+        Success = FileTimeToSystemTime(&Information.ftCreationTime,
+                                       &CreationSysTime);
         if (!Success) {
             SYS_ERROR(FileTimeToSystemTime);
             Result = PH_E_SYSTEM_CALL_FAILED;
@@ -1509,11 +1510,22 @@ Return Value:
         NewDirectory = &Directory->RenamePath->Directory;
         BaseNameSuffix = (PCUNICODE_STRING)&Suffix;
 
+        //
+        // Leave space in a 255-character component for the timestamp
+        // and a possible underscore followed by ten decimal digits.
+        //
+
+        ArchiveBaseName = ExistingPath->BaseName;
+        Value = (255 - 11) * sizeof(WCHAR) - Suffix.Length;
+        if (ArchiveBaseName.Length > Value) {
+            ArchiveBaseName.Length = (USHORT)Value;
+        }
+
         Result = Path->Vtbl->Create(Path,
                                     ExistingPath,
                                     NewDirectory,
                                     &Old,           // DirectorySuffix
-                                    NULL,           // NewBaseName
+                                    &ArchiveBaseName,
                                     BaseNameSuffix,
                                     NULL,           // NewExtension
                                     NULL,           // NewStreamName
@@ -1539,42 +1551,46 @@ Return Value:
 
         Success = CreateDirectoryW(Dir->Buffer, NULL);
 
+        if (!Success && GetLastError() != ERROR_ALREADY_EXISTS) {
+            RTL_LAST_CHAR(Dir) = PATHSEP;
+            SYS_ERROR(CreateDirectoryW);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            RELEASE(Path);
+            goto Error;
+        }
+
 #ifdef PH_WINDOWS
         //
-        // Do not archive through an existing junction or directory link.
+        // Request list access so the handle participates in sharing
+        // checks. Deny write and delete sharing during both moves.
+        // Open the directory itself so a junction is rejected.
         //
 
-        if (!Success && GetLastError() == ERROR_ALREADY_EXISTS) {
-            DWORD Attributes = GetFileAttributesW(Dir->Buffer);
-
-            if (Attributes != INVALID_FILE_ATTRIBUTES) {
-                if ((Attributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
-                    !(Attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                    SetLastError(ERROR_ACCESS_DENIED);
-                } else {
-                    SetLastError(ERROR_ALREADY_EXISTS);
-                }
-            }
-        }
-#endif
-
-        //
-        // Restore the slash.
-        //
-
+        Handle = CreateFileW(Dir->Buffer,
+                             FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY,
+                             FILE_SHARE_READ,
+                             NULL,
+                             OPEN_EXISTING,
+                             FILE_FLAG_BACKUP_SEMANTICS |
+                                 FILE_FLAG_OPEN_REPARSE_POINT,
+                             NULL);
         RTL_LAST_CHAR(Dir) = PATHSEP;
-
-        if (!Success) {
-            LastError = GetLastError();
-            if (LastError != ERROR_ALREADY_EXISTS) {
-                SYS_ERROR(CreateDirectoryW);
-                Result = PH_E_SYSTEM_CALL_FAILED;
-                RELEASE(Path);
-                goto Error;
-            }
+        if (!IsValidHandle(Handle)) {
+            SYS_ERROR(CreateFileW);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            RELEASE(Path);
+            goto Error;
         }
 
-#ifdef PH_WINDOWS
+        if (!GetFileInformationByHandle(Handle, &Information) ||
+            !(Information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (Information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            CloseHandle(Handle);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            RELEASE(Path);
+            goto Error;
+        }
+
         //
         // We can now try moving the path at our desired location to the new
         // location in the old subdirectory.
@@ -1587,6 +1603,7 @@ Return Value:
         if (!Success) {
             SYS_ERROR(MoveFileEx);
             Result = PH_E_SYSTEM_CALL_FAILED;
+            CloseHandle(Handle);
             RELEASE(Path);
             goto Error;
         }
@@ -1614,12 +1631,15 @@ Return Value:
                              MoveFileFlags)) {
                 SYS_ERROR(MoveFileEx);
             }
+            CloseHandle(Handle);
             SetLastError(LastError);
             RELEASE(Path);
             goto Error;
         }
 
+        CloseHandle(Handle);
 #else
+        RTL_LAST_CHAR(Dir) = PATHSEP;
         Success = ArchiveAndReplaceDirectory(Directory, Path);
         if (!Success) {
             SYS_ERROR(ArchiveAndReplaceDirectory);

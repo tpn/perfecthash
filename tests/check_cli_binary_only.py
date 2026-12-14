@@ -122,6 +122,26 @@ with tempfile.TemporaryDirectory() as tmp:
         if any(outside.iterdir()) or not (linked / name / table.name).is_file():
             raise AssertionError("Archive followed a symbolic link")
 
+        # A retry must not reuse the staged output of a failed publication.
+        staged, = linked.glob("PhStage_*")
+        pending = staged / table.name
+        pair = pending.read_bytes(), Path(f"{pending}:Info").read_bytes()
+        (linked / "old").unlink()
+        run(create, first, linked, *solve_flags)
+        if (pending.read_bytes(), Path(f"{pending}:Info").read_bytes()) != pair:
+            raise AssertionError("Retry modified a prior staging directory")
+        if list(linked.glob("PhStage_*")) != [staged]:
+            raise AssertionError("Successful retry left a new staging directory")
+
+        # The published file fits in one component but appending the
+        # archive timestamp to the entire directory name would not.
+        long_keys = root / ("X" * 212 + ".keys")
+        long_keys.write_bytes(first.read_bytes())
+        long_out = root / "long"
+        for _ in range(2):
+            run(create, long_keys, long_out)
+        check_files(long_out, 2)
+
     # Reusing a cached size starts in the previous destination. A failed
     # solve must leave the published pair byte-for-byte intact.
     cached = root / "cached"

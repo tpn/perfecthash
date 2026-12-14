@@ -1067,10 +1067,42 @@ CreateBinaryStagingDirectory(
     UNICODE_STRING Name = RTL_CONSTANT_STRING(Buffer);
     PPERFECT_HASH_PATH Path = NULL;
 
+    //
+    // Use OS randomness so a retry in a new process cannot replay the
+    // same staging name. Keep this independent of the solver's RNG.
+    //
+
+#ifdef PH_WINDOWS
     Result = RtlGenerateRandomBytes(Table->Rtl, sizeof(Random), Random);
     if (FAILED(Result)) {
         return Result;
     }
+#else
+    {
+        INT File;
+        ssize_t Count;
+        SIZE_T Offset = 0;
+
+        File = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+        if (File == -1) {
+            SetLastError(errno);
+            return PH_E_FAILED_TO_GENERATE_RANDOM_BYTES;
+        }
+        while (Offset < sizeof(Random)) {
+            Count = read(File, Random + Offset, sizeof(Random) - Offset);
+            if (Count == -1 && errno == EINTR) {
+                continue;
+            }
+            if (Count <= 0) {
+                SetLastError(Count == 0 ? EIO : errno);
+                close(File);
+                return PH_E_FAILED_TO_GENERATE_RANDOM_BYTES;
+            }
+            Offset += (SIZE_T)Count;
+        }
+        close(File);
+    }
+#endif
 
     for (Index = 0; Index < ARRAYSIZE(Random); Index++) {
         Buffer[8 + Index] = (WCHAR)(L'A' + (Random[Index] & 15));
@@ -1096,7 +1128,18 @@ CreateBinaryStagingDirectory(
                                 NULL);
     if (SUCCEEDED(Result)) {
         Result = Directory->Vtbl->Create(Directory, Path, NULL);
-        if (SUCCEEDED(Result) && !DirectoryWasCreatedByUs(Directory)) {
+        if (FAILED(Result)) {
+            if (DirectoryWasCreatedByUs(Directory)) {
+                ULONG Error = GetLastError();
+
+                RemoveDirectoryW(Path->FullPath.Buffer);
+                SetLastError(Error);
+            }
+        } else if (!DirectoryWasCreatedByUs(Directory)) {
+            //
+            // Never reuse a directory that predates this create.
+            //
+
             Result = PH_E_SYSTEM_CALL_FAILED;
         }
     }
