@@ -96,7 +96,20 @@ TEST(PosixDescriptorTests, MapsRedirectedStandardInput) {
         auto input = GetStdHandle(STD_INPUT_HANDLE);
         auto raw = static_cast<const char *>(
             MapViewOfFile(input, FILE_MAP_READ, 0, 0, 0));
-        _exit(raw && *raw == 'x' && UnmapViewOfFile(raw) ? 0 : 2);
+        if (!raw || *raw != 'x' || !UnmapViewOfFile(raw)) {
+          _exit(2);
+        }
+        auto mapping = CreateFileMappingW(input, nullptr, PAGE_READONLY,
+                                          0, 0, nullptr);
+        if (!mapping || close(STDIN_FILENO) != 0) {
+          _exit(3);
+        }
+        auto view = static_cast<const char *>(
+            MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0));
+        if (!view || *view != 'x' || !UnmapViewOfFile(view)) {
+          _exit(4);
+        }
+        _exit(CloseHandle(mapping) ? 0 : 5);
       },
       ::testing::ExitedWithCode(0), "");
 }
@@ -144,6 +157,8 @@ TEST(PosixDescriptorTests, EventRemainsDistinctFromDescriptors) {
   auto event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   ASSERT_NE(event, nullptr);
   ASSERT_NE(event, INVALID_HANDLE_VALUE);
+  EXPECT_FALSE(MapViewOfFile(INVALID_HANDLE_VALUE, FILE_MAP_READ, 0, 0, 0));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
   EXPECT_FALSE(MapViewOfFile(event, FILE_MAP_READ, 0, 0, 0));
   EXPECT_EQ(GetLastError(), DWORD(EBADF));
   EXPECT_TRUE(SetEvent(event));

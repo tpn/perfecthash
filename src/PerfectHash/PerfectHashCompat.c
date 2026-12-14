@@ -1176,23 +1176,38 @@ PhReleaseMapping(
 }
 
 //
-// Mapping handles own a duplicate descriptor, which can be zero.  Tag it
-// outside the raw descriptor range and the user address space so it can
-// never be confused with NULL or an event pointer.  Set the sign bit
-// of the low word as well.  A file-only API narrowing a mapping handle
-// to an int must get an invalid descriptor, never the backing file.
+// Raw descriptors have a clear high bit.  Use the top two bits for
+// events (10) and mapping handles (11), even with 32-bit pointers.
+// Events are at least four-byte aligned, so shifting preserves every
+// address bit.  Mapping handles also have the sign bit of the low word
+// set, preventing a cast to int from exposing their backing descriptor.
 //
 
-#define PH_MAPPING_HANDLE_TAG ((UINTPTR_MAX / 2 + 1) | ((uintptr_t)INT_MAX + 1))
+#define PH_HANDLE_TAG_MASK (~(UINTPTR_MAX >> 2))
+#define PH_EVENT_HANDLE_TAG ((UINTPTR_MAX >> 1) + 1)
+#define PH_MAPPING_HANDLE_TAG (PH_HANDLE_TAG_MASK | ((uintptr_t)INT_MAX + 1))
+#define PH_MAPPING_FD_MASK ((uintptr_t)INT_MAX & ~PH_HANDLE_TAG_MASK)
+
+C_ASSERT(__alignof__(PH_EVENT) >= 4);
 
 static
-BOOL
-PhIsMappingHandle(
+INT
+PhGetMappingDescriptor(
     _In_ HANDLE Handle
     )
 {
-    return (((uintptr_t)Handle & ~(uintptr_t)INT_MAX) ==
-            PH_MAPPING_HANDLE_TAG);
+    uintptr_t Value = (uintptr_t)Handle;
+
+    if (!Handle || Handle == INVALID_HANDLE_VALUE) {
+        return -1;
+    }
+    if (Value <= INT_MAX) {
+        return (INT)Value;
+    }
+    if ((Value & ~PH_MAPPING_FD_MASK) == PH_MAPPING_HANDLE_TAG) {
+        return (INT)(Value & PH_MAPPING_FD_MASK);
+    }
+    return -1;
 }
 
 WINBASEAPI
@@ -1261,6 +1276,17 @@ CreateFileMappingW(
         return NULL;
     }
 
+    //
+    // Reserve the all-ones value for INVALID_HANDLE_VALUE.  A 32-bit
+    // mapping handle has 30 bits left for the duplicate.
+    //
+
+    if ((uintptr_t)DupFd >= PH_MAPPING_FD_MASK) {
+        close(DupFd);
+        SetLastError(EMFILE);
+        return NULL;
+    }
+
     UNREFERENCED_PARAMETER(Protect);
 
     return (HANDLE)(PH_MAPPING_HANDLE_TAG | (uintptr_t)DupFd);
@@ -1309,10 +1335,10 @@ MapViewOfFileEx(
 
     if (MappingHandle == (HANDLE)stdin) {
         FileDescriptor = fileno(stdin);
-    } else if (MappingHandle && ((uintptr_t)MappingHandle <= INT_MAX ||
-                                 PhIsMappingHandle(MappingHandle))) {
-        FileDescriptor = (INT)((uintptr_t)MappingHandle & INT_MAX);
     } else {
+        FileDescriptor = PhGetMappingDescriptor(MappingHandle);
+    }
+    if (FileDescriptor == -1) {
         SetLastError(EBADF);
         return NULL;
     }
@@ -1348,16 +1374,32 @@ MapViewOfFileEx(
     } while (Result != 0 && errno == EINTR);
 
     if (Result != 0) {
+        SIZE_T BlockSize;
+        SIZE_T Minimum;
+
         //
-        // Filesystems such as FUSE can decline filesystem statistics
-        // while still supporting mmap.  Linux hugetlbfs reports its
-        // huge page size in st_blksize.  A normal block size therefore
-        // needs no special alignment.  Never guess a larger length.
+        // FUSE can decline filesystem statistics and still support mmap.
+        // st_blksize is a preferred I/O size, but on hugetlbfs it is the
+        // page size and divides both the file length and the offset.
+        // Reject ambiguous short views.  Guessing a larger munmap
+        // length could consume an adjacent mapping.
         //
 
         Error = errno;
-        if (fstat(FileDescriptor, &Stat) != 0 ||
-            Stat.st_blksize > getpagesize()) {
+        if (fstat(FileDescriptor, &Stat) != 0) {
+            SetLastError(Error);
+            return NULL;
+        }
+
+#ifdef __x86_64__
+        Minimum = GetLargePageMinimum();
+#else
+        Minimum = (SIZE_T)getpagesize() * 2;
+#endif
+        BlockSize = (SIZE_T)Stat.st_blksize;
+        if (BlockSize >= Minimum && (BlockSize & (BlockSize - 1)) == 0 &&
+            Stat.st_size % BlockSize == 0 && Offset % BlockSize == 0 &&
+            Size % BlockSize != 0) {
             SetLastError(Error);
             return NULL;
         }
@@ -1619,6 +1661,7 @@ CloseHandle(
     )
 {
     INT Result;
+    INT FileDescriptor;
 
     if (Object == NULL || Object == INVALID_HANDLE_VALUE) {
         SetLastError(EBADF);
@@ -1631,8 +1674,9 @@ CloseHandle(
         return TRUE;
     }
 
-    if ((uintptr_t)Object <= INT_MAX || PhIsMappingHandle(Object)) {
-        Result = close((INT)((uintptr_t)Object & INT_MAX));
+    FileDescriptor = PhGetMappingDescriptor(Object);
+    if (FileDescriptor != -1) {
+        Result = close(FileDescriptor);
         if (Result != 0) {
             SetLastError(errno);
             return FALSE;
@@ -2193,14 +2237,6 @@ DeleteCriticalSection(
 // Events
 //
 
-//
-// A non-PIE process can put an event on a low heap, within the range
-// of raw descriptors.  On native 64-bit platforms, mark only these
-// low pointers so even closed descriptors can be rejected safely.
-//
-
-#define PH_LOW_EVENT_TAG (UINTPTR_MAX / 4 + 1)
-
 static
 PPH_EVENT
 PhGetEvent(
@@ -2210,21 +2246,11 @@ PhGetEvent(
     PPH_EVENT Event;
     uintptr_t Value = (uintptr_t)Handle;
 
-    if (!Handle || Handle == INVALID_HANDLE_VALUE ||
-        PhIsMappingHandle(Handle)) {
+    if ((Value & PH_HANDLE_TAG_MASK) != PH_EVENT_HANDLE_TAG) {
         return NULL;
     }
 
-#if UINTPTR_MAX > UINT32_MAX
-    if (Value <= INT_MAX) {
-        return NULL;
-    }
-    if ((Value & ~(uintptr_t)INT_MAX) == PH_LOW_EVENT_TAG) {
-        Value &= INT_MAX;
-    }
-#endif
-
-    Event = (PPH_EVENT)Value;
+    Event = (PPH_EVENT)(Value << 2);
     if (!Event || Event->Signature != PH_EVENT_SIGNATURE) {
         return NULL;
     }
@@ -2310,13 +2336,7 @@ CreateEventW(
 
 End:
 
-    Handle = (HANDLE)Event;
-#if UINTPTR_MAX > UINT32_MAX
-    if ((uintptr_t)Event <= INT_MAX) {
-        Handle = (HANDLE)(PH_LOW_EVENT_TAG | (uintptr_t)Event);
-    }
-#endif
-
+    Handle = (HANDLE)(PH_EVENT_HANDLE_TAG | ((uintptr_t)Event >> 2));
     if (!Success) {
         CloseEvent(Handle);
         return NULL;
@@ -3463,7 +3483,7 @@ ThreadpoolWorkerThreadEntry2 (
     Instance = &Worker->CallbackInstance;
 
     Pool = Instance->Pool;
-    Event = (HANDLE)Pool->WorkerWaitEvent;
+    Event = Pool->WorkerWaitEvent;
 
     InterlockedIncrement(&Pool->ActiveWorkerCount);
 
