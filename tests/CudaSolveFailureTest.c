@@ -412,15 +412,19 @@ typedef enum _BATCH_FAULT {
     FallBackAfterWave,
     FailFirstGraphLoad,
     FailEagerSpareLoad,
+    ExpireDuringSetup,
     ExpireDuringGraphLoad,
     ExpireDuringLastLoad,
     FailBothGraphLoads,
     RetryWithoutFault,
-    SecondDeviceWinner
+    SecondDeviceWinner,
+    ObserveHash
 } BATCH_FAULT;
 
 typedef struct _BATCH_PROBE {
     BATCH_FAULT Fault;
+    PERFECT_HASH_HASH_FUNCTION_ID Hash;
+    uint32_t Mode;
     volatile LONG Loads;
     PCU_MEM_ALLOC MemAlloc;
     PGRAPH Target;
@@ -442,6 +446,29 @@ typedef struct _BATCH_PROBE {
 } BATCH_PROBE;
 
 static BATCH_PROBE Probe;
+static PGRAPH_SET_INFO OriginalSetInfo;
+
+//
+// Expire the compatibility coordinator's deadline after the uploads but
+// before worker submission. No worker should call LoadInfo on this pass.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+ExpireBeforeSubmission(
+    _In_ PGRAPH Graph,
+    _In_ PGRAPH_INFO Info
+    )
+{
+    HRESULT Result = OriginalSetInfo(Graph, Info);
+
+    if (Result == S_OK && Graph->Context->SolveDeadlineMilliseconds) {
+        Graph->Context->SolveDeadlineMilliseconds = 1;
+        Probe.Injected = TRUE;
+    }
+    return Result;
+}
 
 static
 HRESULT
@@ -451,7 +478,19 @@ LaunchBatchWithFault(
     )
 {
     HRESULT Result;
-    ULONG Mask = (Stream == Probe.Devices[1].Stream ? 2 : 1);
+    ULONG Mask = 1;
+
+    if (Probe.Fault == ObserveHash) {
+        BOOLEAN Fast = (Probe.Mode == PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
+
+        if (Batch->HashFunctionId != Probe.Hash || !Batch->Normalize ||
+            Batch->Bipartite != (Probe.Mode != 0) ||
+            Batch->FastRange != Fast) {
+            return E_UNEXPECTED;
+        }
+    } else if (Stream == Probe.Devices[1].Stream) {
+        Mask = 2;
+    }
 
     if (Probe.Fault == FallBackAfterWave && Probe.Retained &&
         (Probe.ExpectedMask == 1 || Mask == 2)) {
@@ -720,8 +759,21 @@ ResetWithBatchFault(
         return OriginalReset(Graph);
     }
 
-    if (!Runtime->Ordered || !Runtime->UseBatch || Probe.Injected ||
-        Runtime->CuDeviceContexts->NumberOfDeviceContexts != 2) {
+    if (!Runtime->Ordered || !Runtime->UseBatch || Probe.Injected) {
+        return OriginalReset(Graph);
+    }
+    if (Probe.Fault == ObserveHash) {
+        Probe.Launch = Runtime->LaunchBatch;
+        Runtime->LaunchBatch = LaunchBatchWithFault;
+        Result = OriginalReset(Graph);
+        Runtime->LaunchBatch = Probe.Launch;
+        if (SUCCEEDED(Result) && Runtime->Current &&
+            Runtime->Current->Deleted == Graph->NumberOfKeys) {
+            Probe.Published = TRUE;
+        }
+        return Result;
+    }
+    if (Runtime->CuDeviceContexts->NumberOfDeviceContexts != 2) {
         return OriginalReset(Graph);
     }
     Probe.Devices = Runtime->CuDeviceContexts->DeviceContexts;
@@ -756,6 +808,111 @@ ResetWithBatchFault(
 }
 
 static
+HRESULT
+BatchSupport(
+    _In_ ULONG Ordinal
+    )
+{
+    int Cooperative;
+    const char *Force = getenv("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK");
+
+    if (IsPerfectHashCudaDebugEnabled() || (Force && *Force && *Force != '0')) {
+        return S_FALSE;
+    }
+    if (cudaDeviceGetAttribute(&Cooperative, cudaDevAttrCooperativeLaunch,
+                               (int)Ordinal) != cudaSuccess) {
+        return E_FAIL;
+    }
+    return Cooperative ? S_OK : S_FALSE;
+}
+
+//
+// Check device seed normalization with a single worker. The solver replays
+// the host Philox draw for every committed candidate, including rejections.
+//
+
+static
+int
+CheckBatchHashes(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    )
+{
+#define HASH_PAIR(Name) \
+    { PhOnlineJitHash##Name, PerfectHashHash##Name##FunctionId },
+    const struct {
+        PH_ONLINE_JIT_HASH_FUNCTION Jit;
+        PERFECT_HASH_HASH_FUNCTION_ID Id;
+    } Hashes[] = {
+        PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(HASH_PAIR)
+    };
+#undef HASH_PAIR
+    const uint32_t Modes[] = {
+        0, PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
+    };
+    uint32_t Keys[128];
+    uint32_t Indexes[ARRAYSIZE(Keys)];
+    ULONG Index;
+    ULONG Mode;
+    ULONG Offset;
+    HRESULT Result;
+    HRESULT Support = BatchSupport(Online->CuDeviceOrdinal);
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+
+    if (FAILED(Support) ||
+        PhOnlineJitSetDeterministicRngSeed(Online, 70, 1) != S_OK) {
+        return 1;
+    }
+    for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
+        Keys[Offset] = (Offset + 1) * 2654435761u;
+    }
+    qsort(Keys, ARRAYSIZE(Keys), sizeof(Keys[0]), CompareTestKeys);
+
+    for (Index = 0; Index < ARRAYSIZE(Hashes); Index++) {
+        for (Mode = 0; Mode < ARRAYSIZE(Modes); Mode++) {
+            memset(&Probe, 0, sizeof(Probe));
+            Probe.Fault = ObserveHash;
+            Probe.Hash = Hashes[Index].Id;
+            Probe.Mode = Modes[Mode];
+            OriginalReset = GraphCuInterface.Reset;
+            GraphCuInterface.Reset = ResetWithBatchFault;
+            Result = PhOnlineJitCreateTable32Ex(
+                Online, Hashes[Index].Jit, Keys, ARRAYSIZE(Keys),
+                PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE | Probe.Mode, &Table
+            );
+            GraphCuInterface.Reset = OriginalReset;
+            if (Result != S_OK || !Table ||
+                (Support == S_OK && (!Probe.LaunchMask || !Probe.Published))) {
+                goto Error;
+            }
+            Result = PhOnlineJitIndex32Batch(Table, Keys, ARRAYSIZE(Keys),
+                                             Indexes);
+            if (Result != S_OK) {
+                goto Error;
+            }
+            for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
+                if (Indexes[Offset] != Offset) {
+                    goto Error;
+                }
+            }
+            PhOnlineJitReleaseTable(Table);
+            Table = NULL;
+        }
+    }
+    return PhOnlineJitSetDeterministicRngSeed(Online, 0, 0) != S_OK;
+
+Error:
+    fprintf(stderr, "CUDA hash %u mode %u launch=%u winner=%u: 0x%08x\n",
+            (unsigned)Probe.Hash, (unsigned)Probe.Mode,
+            (unsigned)Probe.LaunchMask, (unsigned)Probe.Published,
+            (unsigned)Result);
+    if (Table) {
+        PhOnlineJitReleaseTable(Table);
+    }
+    return 1;
+}
+
+static
 int
 CheckBatchFaults(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
@@ -776,6 +933,9 @@ CheckBatchFaults(
         { FailFirstGraphLoad, FALSE, S_OK },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
+#ifndef PH_WINDOWS
+        { ExpireDuringSetup, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
+#endif
         { FailBothGraphLoads, FALSE,
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
         { RetryWithoutFault, FALSE, S_OK },
@@ -809,17 +969,10 @@ CheckBatchFaults(
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
-    const char *Force = getenv("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK");
 
-    if (IsPerfectHashCudaDebugEnabled() || (Force && *Force && *Force != '0')) {
-        return 0;
-    }
-    if (cudaDeviceGetAttribute(&Cooperative, cudaDevAttrCooperativeLaunch,
-                               (int)Ordinals[0]) != cudaSuccess) {
-        return 1;
-    }
-    if (!Cooperative) {
-        return 0;
+    Result = BatchSupport(Ordinals[0]);
+    if (Result != S_OK) {
+        return FAILED(Result);
     }
     Status = SelectNextChm02TestDevice((int)Ordinals[0] + 1, 2, &Other);
     if ((Status && Status != 77) ||
@@ -864,7 +1017,8 @@ CheckBatchFaults(
             Create.NumberOfElements = 6;
             Params[5].Id = TableCreateParameterRngSubsequenceId;
             Params[5].AsULongLong = 31;
-        } else if (Probe.Fault == ExpireDuringLastLoad) {
+        } else if (Probe.Fault == ExpireDuringSetup ||
+                   Probe.Fault == ExpireDuringLastLoad) {
             Create.NumberOfElements = 6;
             Params[5].Id = TableCreateParameterMaxSolveTimeInSecondsId;
             Params[5].AsULong = 60;
@@ -875,11 +1029,16 @@ CheckBatchFaults(
         }
         LoadFault = (Probe.Fault == FailEagerSpareLoad ||
                      Probe.Fault == FailFirstGraphLoad ||
+                     Probe.Fault == ExpireDuringSetup ||
                      Probe.Fault == ExpireDuringGraphLoad ||
                      Probe.Fault == ExpireDuringLastLoad ||
                      Probe.Fault == FailBothGraphLoads);
         Probe.ExpectedMask = LoadFault ? 0 : (Cases[Index].Pair ? 3 : 1);
         OriginalLoadInfo = GraphCuInterface.LoadInfo;
+        OriginalSetInfo = GraphCuInterface.SetInfo;
+        if (Probe.Fault == ExpireDuringSetup) {
+            GraphCuInterface.SetInfo = ExpireBeforeSubmission;
+        }
         if (LoadFault) {
             GraphCuInterface.LoadInfo = LoadWithCoordinatorFailure;
         }
@@ -901,9 +1060,11 @@ CheckBatchFaults(
         );
         GraphCuInterface.Reset = OriginalReset;
         GraphCuInterface.LoadInfo = OriginalLoadInfo;
+        GraphCuInterface.SetInfo = OriginalSetInfo;
         if (Result != Cases[Index].Result || Probe.Published ||
             (LoadFault && Probe.Loads !=
-             (Probe.Fault == ExpireDuringGraphLoad ? 1 : 2)) ||
+             (Probe.Fault == ExpireDuringSetup ? 0 :
+              Probe.Fault == ExpireDuringGraphLoad ? 1 : 2)) ||
             Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
             Probe.Injected != (Probe.Fault != RetryWithoutFault &&
                                !SecondWinner) ||
@@ -1862,16 +2023,17 @@ ReportShortPeel(
 }
 
 //
-// Start with a real GPU success. Report a false collision through both
-// status channels, or corrupt just the graph's copy of a success.
+// First require the real GPU result. Then invert a collision or success
+// through both status channels, or corrupt just the graph's copy.
 //
 
 static PPERFECT_HASH_CUDA_ADD_KEYS OriginalAddKeys;
+static HRESULT ExpectedHashResult;
 static HRESULT HashResult;
 
 static
 HRESULT
-ReportFalseCollision(
+ReportWrongHashResult(
     _Inout_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -1882,9 +2044,9 @@ ReportFalseCollision(
 
     Result = OriginalAddKeys(Graph, BlocksPerGrid, ThreadsPerBlock,
                              SharedMemoryInBytes);
-    if (Result == S_OK) {
+    if (Result == ExpectedHashResult && Graph->CuHashKeysResult == Result) {
         InterlockedIncrement(&OperationCalls);
-        Graph->CuHashKeysResult = (HashResult == S_OK ?
+        Graph->CuHashKeysResult = (Result == S_OK && HashResult == S_OK ?
                                    PH_E_GRAPH_VERTEX_COLLISION_FAILURE :
                                    HashResult);
         return HashResult;
@@ -1917,6 +2079,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     RejectVertex,
     RejectWarp,
     WrongHashStatus,
+    AcceptWarp,
     CompareWarp,
     CompareSelfLoop,
     ShortPeel,
@@ -2060,6 +2223,7 @@ CheckSolverReuse(
         { 1, 0, CompareGraphs },
         { 1, 0, RejectWinner },
         { 1, 0, CompareWarp },
+        { 1, 0, AcceptWarp },
         { 1, 0, CompareSelfLoop },
         { 1, 0, CompareGraphs },
         { 1, 0, RejectVertex },
@@ -2171,7 +2335,8 @@ CheckSolverReuse(
         GpuWorkers = (Action == TwoGpuWorkers ? 2 : 1);
         Params[0].AsULong = GpuWorkers;
         Params[2].AsValueArray.Values =
-            (Action == WarpCollision || Action == CompareWarp ?
+            (Action == WarpCollision || Action == CompareWarp ||
+             Action == AcceptWarp ?
              CollidingSeeds : Seeds);
         FailSpareLoad = (Action == FailLoad);
         Hash = (Action == ChangeHash ?
@@ -2186,7 +2351,7 @@ CheckSolverReuse(
         Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
                                       ARRAYSIZE(Values));
         InjectHash = (Action == RejectVertex || Action == RejectWarp ||
-                      Action == WrongHashStatus);
+                      Action == WrongHashStatus || Action == AcceptWarp);
         Flags.UseFastRange = (Action != CompareSelfLoop);
         Flags.UseBipartiteGraph = Flags.UseFastRange;
         if (InjectHash || Action == CompareWarp || Action == CompareSelfLoop) {
@@ -2257,13 +2422,16 @@ CheckSolverReuse(
             Cu = Context->Cu;
             Cu->Vtbl->AddRef(Cu);
             if (InjectHash) {
+                ExpectedHashResult =
+                    (Action == AcceptWarp ?
+                     PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE : S_OK);
                 HashResult = (Action == RejectVertex ?
                               PH_E_GRAPH_VERTEX_COLLISION_FAILURE :
                               Action == RejectWarp ?
                               PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE :
                               S_OK);
                 OriginalAddKeys = Cu->AddKeys;
-                Cu->AddKeys = ReportFalseCollision;
+                Cu->AddKeys = ReportWrongHashResult;
             } else {
                 OriginalPeel = Cu->IsAcyclic;
                 Cu->IsAcyclic = (Action == ShortPeel ? ReportShortPeel :
@@ -2391,7 +2559,8 @@ CheckSolverReuse(
 
             if (((InjectHash || InjectPeel) && OperationCalls != 1) ||
                 (InjectHash && (Context->VertexCollisionFailures ||
-                                Context->WarpVertexCollisionFailures)) ||
+                                Context->WarpVertexCollisionFailures ||
+                                Context->CyclicGraphFailures)) ||
                 Result != Failure || Context->Cu ||
                 Context->CuSolveContexts || Context->CuRuntimeContext) {
                 Result = E_UNEXPECTED;
@@ -2568,6 +2737,9 @@ main(
         }
     } else {
         ExitCode = CheckAssignmentFailures(Online);
+        if (ExitCode == 0) {
+            ExitCode = CheckBatchHashes(Online);
+        }
         if (ExitCode == 0) {
             ExitCode = CheckSeedOrder(Online, FALSE);
         }

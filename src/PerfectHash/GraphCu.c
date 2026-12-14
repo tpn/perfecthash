@@ -2204,8 +2204,7 @@ GraphCuAddKeys(
          Result == PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE ||
          Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE)) {
         if (Graph->CuHashKeysResult != Result ||
-            (FAILED(Result) &&
-             GraphCuCpuHashResult(Graph, NumberOfKeys, Keys) != Result)) {
+            GraphCuCpuHashResult(Graph, NumberOfKeys, Keys) != Result) {
             return PH_E_INVARIANT_CHECK_FAILED;
         }
     }

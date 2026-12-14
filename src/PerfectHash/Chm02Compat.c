@@ -642,6 +642,17 @@ RetryWithLargerTableSize:
 
     }
 
+    //
+    // Output preparation and graph setup can consume the remaining time.
+    // Workers allocate their buffers before entering the attempt loop.
+    //
+
+    if (Context->SolveDeadlineMilliseconds &&
+        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+        Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+        goto Error;
+    }
+
     // Only the designated primary graphs enter the pool as workers.
     for (Index = 0; Index < Concurrency; Index++) {
         if (Index < NumberOfSolveContexts) {
