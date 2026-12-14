@@ -14,6 +14,11 @@ Abstract:
     selected. A requested GPU build reports errors directly, including
     a missing CUDA library, an unavailable device or exhausted retries.
 
+    On Windows, place PerfectHashCuda.dll beside the DLL or executable
+    containing the host builder. If the toolkit uses a separate CUDA
+    runtime DLL, deploy it beside the plugin or register its trusted
+    directory with AddDllDirectory. The loader does not search PATH.
+
     Internal synchronous CompactPilot construction ABI. The caller owns
     the descriptor and all input and output buffers. The descriptor always
     resides on the host. DevicePointers selects the address space for Keys,
@@ -27,6 +32,7 @@ Abstract:
 
     Zero-initialize the descriptor. Set NumberOfKeys and KeySizeInBytes
     and call with Packed == NULL to query PackedSize and the dimensions.
+    The limit is UINT32_MAX keys (INT32_MAX with CUB before 1.17).
     Then supply non-overlapping buffers and the capacity in PackedSize.
     Align device keys to their width and both outputs to four bytes.
     Host keys are copied as bytes and may be unaligned.

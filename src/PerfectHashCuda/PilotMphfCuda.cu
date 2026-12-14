@@ -20,6 +20,7 @@ Abstract:
 #include <cuda_runtime.h>
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_scan.cuh>
+#include <cub/version.cuh>
 #include "PilotMphfCuda.cuh"
 
 #ifdef _WIN32
@@ -1036,6 +1037,12 @@ PhCudaBuildPilotMphf(
         Build->DevicePointers > 1) {
         return PhPilotCudaInvalidArgument;
     }
+#if CUB_VERSION < 101700
+    // Older radix sorts take a signed int or overflow near UINT32_MAX.
+    if (Build->NumberOfKeys > INT32_MAX) {
+        return PhPilotCudaInvalidArgument;
+    }
+#endif
     Count = (size_t)Build->NumberOfKeys;
 
     //

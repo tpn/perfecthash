@@ -181,6 +181,16 @@ CheckDeviceBuild(const PH_PILOT_CUDA_BUILD &Host, cudaStream_t Stream)
         auto Unaligned = Device;
         Unaligned.Keys = static_cast<uint8_t *>(Raw) + 1;
         REQUIRE(PhCudaBuildPilotMphf(&Unaligned) == PhPilotCudaInvalidArgument);
+
+        // Pageable host memory can also be device accessible on some GPUs.
+        cudaPointerAttributes Attributes{};
+        REQUIRE(cudaPointerGetAttributes(&Attributes, Host.Keys) == cudaSuccess);
+        if (Attributes.devicePointer != Host.Keys) {
+            auto Inaccessible = Device;
+            Inaccessible.Keys = Host.Keys;
+            REQUIRE(PhCudaBuildPilotMphf(&Inaccessible) ==
+                    PhPilotCudaInvalidArgument);
+        }
     }
     REQUIRE(PhCudaBuildPilotMphf(&Device) == PhPilotCudaSuccess);
     REQUIRE(cudaStreamQuery(Stream) == cudaSuccess);

@@ -307,6 +307,20 @@ if(PERFECTHASH_HAS_CUDA)
         PROPERTIES ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0"
     )
     if(TARGET PerfectHashCuda AND TARGET CUDA::cudart)
+        # A static client exercises plugin discovery without preloading
+        # the plugin or the CUDA runtime.
+        add_executable(perfecthash_cuda_pilot_loader PilotMphfCudaLoader.cpp)
+        target_link_libraries(perfecthash_cuda_pilot_loader PRIVATE
+            PerfectHashOnlineCoreStatic)
+        target_compile_features(perfecthash_cuda_pilot_loader PRIVATE cxx_std_17)
+        perfecthash_apply_common_definitions(perfecthash_cuda_pilot_loader)
+        add_test(NAME perfecthash.cuda.pilot_loader
+                 COMMAND perfecthash_cuda_pilot_loader)
+        set_tests_properties(perfecthash.cuda.pilot_loader PROPERTIES
+            LABELS "cuda"
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1;CUDA_VISIBLE_DEVICES=-1"
+        )
+
         add_executable(perfecthash_cuda_pilot_tests PilotMphfCudaTests.cpp)
         target_compile_features(perfecthash_cuda_pilot_tests PRIVATE cxx_std_17)
         target_include_directories(perfecthash_cuda_pilot_tests PRIVATE

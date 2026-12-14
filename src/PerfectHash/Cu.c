@@ -36,6 +36,9 @@ extern LOAD_SYMBOLS LoadSymbols;
 //
 // Resolve the Windows plugin beside the image containing this code.
 // A host can load PerfectHash from outside its application directory.
+// For a shared CUDA runtime, install it beside the plugin or register
+// its trusted directory with AddDllDirectory. Leave the independent
+// graph loader's search policy unchanged.
 //
 
 static

@@ -64,6 +64,22 @@ foreach(consumer IN ITEMS PerfectHashOnline PerfectHashOnlineStatic
     add_dependencies(${consumer} ${target})
 endforeach()
 
+if(PERFECTHASH_IS_LINUX)
+    # CMake can drop the CUDA compiler's implicit link directories.
+    # Resolve the runtime even when the caller has no CUDA dependencies.
+    set_property(TARGET ${target} APPEND PROPERTY INSTALL_RPATH
+        "$<TARGET_FILE_DIR:CUDA::cudart>")
+    set_property(TARGET ${target} PROPERTY BUILD_WITH_INSTALL_RPATH TRUE)
+
+    # With a static archive, dlopen runs from the consuming binary. Only
+    # an imported plugin requires the package namespace.
+    foreach(archive IN ITEMS PerfectHashOnlineStatic PerfectHashOnlineCoreStatic)
+        target_link_options(${archive} INTERFACE
+            "$<BUILD_INTERFACE:LINKER:-rpath,$<TARGET_FILE_DIR:PerfectHashCuda>>"
+            "$<INSTALL_INTERFACE:LINKER:-rpath,$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>>")
+    endforeach()
+endif()
+
 set_target_properties(${target}
    PROPERTIES
        CUDA_SEPARABLE_COMPILATION ON
