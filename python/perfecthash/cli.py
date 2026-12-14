@@ -391,7 +391,7 @@ def build_online(
         typer.Option(
             "--algorithm",
             case_sensitive=False,
-            help="Online algorithm: chm01 or pilot_mphf (~2.55 bits/key compact MPHF).",
+            help="chm01 or pilot_mphf (~2.65-2.68 bits/key when sharded).",
         ),
     ] = None,
     hash_function: Annotated[

@@ -309,6 +309,13 @@ add_executable(perfecthash_pilot_concurrency_test PilotMphfConcurrencyTest.c)
 target_link_libraries(perfecthash_pilot_concurrency_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_pilot_concurrency_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
 target_include_directories(perfecthash_pilot_concurrency_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$")
+    target_link_options(perfecthash_pilot_concurrency_test PRIVATE
+        "LINKER:--wrap=pthread_create"
+        "LINKER:--wrap=posix_memalign"
+    )
+    target_compile_definitions(perfecthash_pilot_concurrency_test PRIVATE PH_PILOT_TEST_WRAP_POSIX)
+endif()
 add_test(
     NAME perfecthash_unit_tests.PilotMphfConcurrencyQuick
     COMMAND perfecthash_pilot_concurrency_test --quick

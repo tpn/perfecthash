@@ -526,10 +526,23 @@ SaveCudaSourceFileChm01(
             OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2) * seed4;\n");
             OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte3) * seed5;\n");
         }
+
+        //
+        // As in the online CUDA emitter, avoid a miscompiled high
+        // multiply when SM120 callers inline a shared-memory lookup.
+        //
+
+        OUTPUT_RAW("#if defined(__CUDA_ARCH__)\n");
+        OUTPUT_RAW("        const std::uint32_t v1 = "
+                   "__umulhi(u1, hash_mask);\n");
+        OUTPUT_RAW("        const std::uint32_t v2 = "
+                   "hash_mask + __umulhi(u2, hash_mask);\n");
+        OUTPUT_RAW("#else\n");
         OUTPUT_RAW("        const std::uint32_t v1 = static_cast<std::uint32_t>("
                    "(static_cast<std::uint64_t>(u1) * static_cast<std::uint64_t>(hash_mask)) >> 32u);\n");
         OUTPUT_RAW("        const std::uint32_t v2 = hash_mask + static_cast<std::uint32_t>("
                    "(static_cast<std::uint64_t>(u2) * static_cast<std::uint64_t>(hash_mask)) >> 32u);\n");
+        OUTPUT_RAW("#endif\n");
         OUTPUT_RAW("        return slot_pair_type{v1, v2};\n");
     } else if (Table->State.UsingBipartite != FALSE) {
         OUTPUT_RAW("        constexpr std::uint32_t half_elements = hash_mask + 1u;\n");
