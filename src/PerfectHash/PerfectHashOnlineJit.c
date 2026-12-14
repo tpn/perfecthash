@@ -1665,9 +1665,9 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE uint32_t fast_range32("
                "uint32_t value, uint32_t range) noexcept {\n");
     //
-    // Keep the high multiply explicit. With scattered 64-bit keys and
-    // MultiplyShiftRX, CUDA 13.5 can fold the widened product into a low
-    // multiply when computing shared-memory addresses on SM 120.
+    // Keep the high multiply explicit on device.  For a downsized
+    // XorShiftMultiplyRX key, ptxas can fold the widened product into
+    // a low multiply and index beyond the shared table on SM120.
     //
 
     OUTPUT_RAW("#if defined(__CUDA_ARCH__)\n");

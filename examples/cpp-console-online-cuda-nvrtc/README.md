@@ -152,7 +152,7 @@ An NVRTC example with custom tiling follows.
 - `--probe-keys-file <path>` / `--probe-count <N>`
 - `--max-keys <N>` / `--max-probe-keys <N>`
 - `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`, `xorshiftmultiplyrx`, `multiplyxorshiftmultiplyrx`)
-- `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, ~2.55–2.62 bits/key sharded 8-bit `PilotMphf` supporting full-width 64-bit keys)
+- `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, 8-bit `PilotMphf` supporting full-width 64-bit keys). Sharded tables use about 2.65–2.68 bits/key, including rounding each shard up to a whole number of 64-slot occupancy words.
 - `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and
   128 attempts before resize, incompatible with `--compact-pilot`). This budget
   lets the solver try raw seeds every fourth attempt after 64 attempts.

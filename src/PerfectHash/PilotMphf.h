@@ -11,7 +11,7 @@ Abstract:
     Compact static Minimal Perfect Hash Function (MPHF) using PtrHash-inspired
     sharded skewed bucketing, 8-bit per-bucket pilots with bounded cuckoo
     displacement search, and a compact overflow-slot hole remap table
-    (~2.5-2.65 bits/key).
+    (~2.55 bits/key for large single shards, 2.65-2.68 sharded).
 
     Supports both 32-bit and full-width (non-downsized) 64-bit keys, including
     literal key 0, with multi-threaded construction and 2-stage software-
@@ -41,7 +41,7 @@ extern "C" {
 #define PH_PILOT_MAX_THREADS 64u
 #define PH_PILOT_MAX_PROCESSOR_GROUPS 64u
 #define PH_PILOT_MULTI_SHARD_MIN_KEYS 262144ULL
-#define PH_PILOT_TARGET_KEYS_PER_SHARD 262144ULL
+#define PH_PILOT_TARGET_KEYS_PER_SHARD 98304ULL
 
 static inline
 uint32_t
@@ -55,12 +55,20 @@ PhPilotComputeNumParts(
         return 1u;
     }
 
-    NumParts = (uint32_t)(
-        (NumberOfKeys + PH_PILOT_TARGET_KEYS_PER_SHARD - 1ULL) /
-        PH_PILOT_TARGET_KEYS_PER_SHARD
-    );
-    if (NumParts < 2u) {
-        NumParts = 2u;
+    //
+    // Expose more parallelism up to the worker cap.  Beyond that, use
+    // whole waves of 64 shards, keeping the average shard between 96K
+    // and 192K keys to limit load variance.  Keep the dimensions
+    // independent of the host and requested concurrency.
+    //
+
+    NumParts = (uint32_t)(NumberOfKeys / PH_PILOT_TARGET_KEYS_PER_SHARD);
+    if (NumParts >= PH_PILOT_MAX_THREADS) {
+        const uint64_t WaveKeys =
+            2ULL * PH_PILOT_TARGET_KEYS_PER_SHARD * PH_PILOT_MAX_THREADS;
+
+        NumParts = (uint32_t)((NumberOfKeys + WaveKeys - 1ULL) / WaveKeys) *
+                   PH_PILOT_MAX_THREADS;
     }
     return NumParts;
 }

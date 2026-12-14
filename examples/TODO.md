@@ -78,6 +78,9 @@
 - [x] Align `cpp-console-online-jit`, `cpp-console-online-rawdog-jit`, `cpp-console-online-cuda-nvrtc`, and `sqlite-online-jit` CLI parsers, virtual-table hash mapping, matrix benchmarks, and READMEs with the symmetric 4-hash curated set (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`).
 - [x] Extend all four standalone examples and their READMEs to support the new symmetric `XorShiftMultiplyRX` (`xorshiftmultiplyrx`) and `MultiplyXorShiftMultiplyRX` (`multiplyxorshiftmultiplyrx`) hash functions.
 
+## Compact pilot sizing (2026-12-13)
+- [x] Update the CUDA NVRTC example README for the sharded pilot table dimensions.
+
 ## CUDA online solving and precompiled lookup (2026-12-12)
 - [x] Add independent `--cuda-solve` and `--compile-mode aot` controls to `cpp-console-online-cuda-nvrtc`.
 - [x] Compare all-hit and mixed external probes against `cpp-console-cuco-static-map-bench` on Linux x86-64 and ARM64 WSL.
@@ -110,3 +113,4 @@
 - [x] Keep the NVRTC-only driver usable with SDKs that lack the new hash IDs.
 - [x] Check the fetched solver diagnostic without a CUDA compiler and document who selects the solver architecture.
 - [x] Verify the solver target when a parent declares or configures PerfectHash before the benchmark.
+- [x] Diagnose a CUDA 12 parent passing an unsupported solver architecture.

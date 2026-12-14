@@ -140,6 +140,8 @@ function(ph_check_nvcc result)
 __global__ void Probe() {}
 int main() { return 0; }
 ]=])
+    # Match nvcc's default link for CMake compiler identification.
+    # It can require cudart_static even when the target uses Shared.
     file(REMOVE "${binary}")
     execute_process(
         COMMAND ${compiler} ${host} ${flags} -std=c++17 "${probe}.cu" -o "${binary}"
@@ -368,6 +370,20 @@ if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
             "The fetched Chm02 solver requires a CUDA compiler and the "
             "PerfectHashCuda target. Set PERFECTHASH_USE_CUDA=OFF to build "
             "with CPU solving only.")
+    endif()
+
+    if(_ph_solver)
+        # Check the target itself. A CUDA 12 parent can already have
+        # initialized the architecture to the compiler default (52).
+        get_target_property(_ph_archs PerfectHash::PerfectHashCuda CUDA_ARCHITECTURES)
+        foreach(_arch IN LISTS _ph_archs)
+            if(_arch MATCHES "^([0-9]+)(-real|-virtual)?$" AND CMAKE_MATCH_1 LESS 70)
+                message(FATAL_ERROR
+                    "The Chm02 solver requires SM 7.0 or later, got ${_arch}. "
+                    "Set CMAKE_CUDA_ARCHITECTURES in the parent before "
+                    "configuring PerfectHash or set PERFECTHASH_USE_CUDA=OFF.")
+            endif()
+        endforeach()
     endif()
 
     if(TARGET PerfectHash::PerfectHashLLVM)

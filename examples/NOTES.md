@@ -175,6 +175,9 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - `--l2-persist auto` enables `CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW` only on detached global tables when `table_data_bytes <= min(persist_max, window_max, 0.75 * l2_bytes)`, preventing cache thrashing on unified-L2 devices when tables exceed safe set-aside capacity; `--l2-persist on` fails explicitly if persistence cannot be activated or if `cudaDeviceGetLimit(cudaLimitPersistingL2CacheSize)` reports zero effective set-aside, and restores the prior `cudaLimitPersistingL2CacheSize` value on teardown or stream attribute failure.
 - Validation status: Verified end-to-end across Linux x86_64 (GeForce RTX 5080, SM 12.0), Windows 11 x64 (GeForce RTX 5090, SM 12.0, MSVC + CUDA), Linux ARM64 (GB10, SM 12.1), and WSL2 ARM64 (SM 12.0 and SM 10.3).
 
+## Compact pilot sizing (2026-12-13)
+- Sharded tables target 3.64 keys per pilot byte and 98.6% slot occupancy. The packed cost is `(8 * TotalBuckets + 32 * RemapCount) / NumberOfKeys` bits/key. Rounding each shard to 64 slots affects the remap length. The occupancy bitmap is temporary.
+
 ## Precompiled CUDA lookup in `cpp-console-online-cuda-nvrtc` (2026-12-12)
 
 - `--cuda-solve` selects Chm02 for table creation. `--compile-mode aot` selects the lookup implementation independently. CompactPilot retains its bucket and pilot solver.
@@ -189,3 +192,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - The SDK added XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX together without changing the hash ABI version. The benchmark checks the selected header before offering them.
 - The standalone example selects its fetched solver architecture. A parent that declares PerfectHash first can configure the dependency before the example checks nvcc, so it must set the architecture before that step.
 - When a parent declares PerfectHash through FetchContent, check for the solver target after configuration. The CPU library can be available even when CUDA was requested and no compiler was found.
+- A numeric solver architecture below SM 7.0 can come from a CUDA 12 parent that enabled CUDA before selecting an architecture. Diagnose it on the fetched target and leave the parent's architecture list intact.

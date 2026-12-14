@@ -1537,11 +1537,27 @@ int main() {
     keys64_runs.erase(std::unique(keys64_runs.begin(), keys64_runs.end()),
                       keys64_runs.end());
 
-    for (auto ds_hash : {PhOnlineJitHashMulshrolate4RX,
-                         PhOnlineJitHashXorShiftMultiplyRX}) {
+    // Keep the random cases and replay a specific SM120 FastRange failure.
+    // A shift of 23 is wider than the downsized key, so the first XOR
+    // disappears and ptxas can miscompile the following high multiply.
+    const uint32_t seeds[] = {0x7EFEA947u, 0xC649CF69u, 0x0C031700u};
+    const struct {
+      PH_ONLINE_JIT_HASH_FUNCTION hash;
+      bool replay;
+    } cases[] = {
+        {PhOnlineJitHashMulshrolate4RX, false},
+        {PhOnlineJitHashXorShiftMultiplyRX, false},
+        {PhOnlineJitHashXorShiftMultiplyRX, true},
+    };
+    for (const auto &cfg : cases) {
+      if (cfg.replay &&
+          PhOnlineJitSetCreateSeeds(ph_ctx.get(), 0u, seeds, 3u) < 0) {
+        std::fprintf(stderr, "Failed to set FastRange regression seeds\n");
+        return 1;
+      }
       PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
       if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
-                                     ds_hash,
+                                     cfg.hash,
                                      keys64_runs.data(),
                                      keys64_runs.size(),
                                      PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
@@ -1553,11 +1569,26 @@ int main() {
       std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
           tbl(raw_tbl, &PhOnlineJitReleaseTable);
 
+      if (cfg.replay &&
+          PhOnlineJitSetCreateSeeds(ph_ctx.get(), 0u, nullptr, 0u) < 0) {
+        std::fprintf(stderr, "Failed to clear FastRange regression seeds\n");
+        return 1;
+      }
+
       PH_ONLINE_JIT_TABLE_INFO info = {};
       if (PhOnlineJitGetTableInfo(tbl.get(), &info) < 0 ||
           info.DownsizeBitmap == 0ULL) {
         std::fprintf(stderr,
                      "Expected non-zero DownsizeBitmap for bit-runs case\n");
+        return 1;
+      }
+      // Only the middle bytes of Seed3 supply shifts to this hash.
+      constexpr uint32_t shift_mask = 0x00FFFF00u;
+      if (cfg.replay &&
+          (info.Seed1 != seeds[0] || info.Seed2 != seeds[1] ||
+           (info.Seed3 & shift_mask) != (seeds[2] & shift_mask) ||
+           info.HashMask != 288u)) {
+        std::fprintf(stderr, "Unexpected FastRange replay parameters\n");
         return 1;
       }
 
@@ -1581,7 +1612,7 @@ int main() {
                        max_smem_default,
                        max_smem_optin,
                        "uint64_t result =",
-                       "chm64_bitruns_ext");
+                       cfg.replay ? "chm64_replay_ext" : "chm64_bitruns_ext");
       VerifyTableOnGpu(cu,
                        tbl.get(),
                        probes,
@@ -1591,7 +1622,7 @@ int main() {
                        max_smem_default,
                        max_smem_optin,
                        "uint64_t result =",
-                       "chm64_bitruns_emb");
+                       cfg.replay ? "chm64_replay_emb" : "chm64_bitruns_emb");
     }
   }
 
@@ -1731,7 +1762,7 @@ int main() {
 
   // 5. Full-width non-downsized 64-bit PilotMphf:
   //    - Single-part N=2048 (embedded & external)
-  //    - Multi-part N=262,144 (NumParts == 2, ~84 KB packed Remap+Pilots ->
+  //    - Multi-part N=262,144 (NumParts == 2, ~85 KiB packed Remap+Pilots ->
   //      exercises multi-part shard routing, overflow-hole remap loads, and
   //      opt-in dynamic CTA smem lookup across all 262,144 keys!).
   {
@@ -1801,7 +1832,7 @@ int main() {
                        "pilot64_2k_emb");
     }
 
-    // Multi-part N=262,144 (NumParts == 2, ~84 KB packed Remap+Pilots,
+    // Multi-part N=262,144 (NumParts == 2, ~85 KiB packed Remap+Pilots,
     // exercises all 262,144 keys including overflow remap slots in both global
     // and opt-in dynamic CTA smem!).
     {
