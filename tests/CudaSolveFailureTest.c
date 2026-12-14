@@ -410,11 +410,14 @@ typedef enum _BATCH_FAULT {
     FailSecondCopy,
     FailSecondDrain,
     FallBackAfterWave,
+    FailFirstGraphLoad,
+    FailBothGraphLoads,
     RetryWithoutFault
 } BATCH_FAULT;
 
 typedef struct _BATCH_PROBE {
     BATCH_FAULT Fault;
+    volatile LONG Loads;
     ULONG ExpectedMask;
     ULONG LaunchMask;
     ULONG CopyMask;
@@ -524,6 +527,34 @@ DrainBatchStream(
     return Status;
 }
 
+//
+// Fail the first worker before it reserves an attempt. Identify workers
+// by their solve contexts so a single GPU can exercise both loads.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+LoadWithCoordinatorFailure(
+    _In_ PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPH_CU_SOLVE_CONTEXTS Workers = Context->CuSolveContexts;
+    LONG Call = InterlockedIncrement(&Probe.Loads);
+
+    if (!Context->CuRuntimeContext->Ordered || Context->Attempts ||
+        Workers->NumberOfSolveContexts != 2 || Call > 2 ||
+        Graph->CuSolveContext != &Workers->SolveContexts[Call - 1]) {
+        return E_UNEXPECTED;
+    }
+    if (Call == 1 || Probe.Fault == FailBothGraphLoads) {
+        Probe.Injected = TRUE;
+        return E_OUTOFMEMORY;
+    }
+    return OriginalLoadInfo(Graph);
+}
+
 static
 HRESULT
 STDAPICALLTYPE
@@ -534,6 +565,19 @@ ResetWithBatchFault(
     HRESULT Result;
     PCU Cu = Graph->Context->Cu;
     PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
+
+    //
+    // Only the second worker may continue after the allocation failure.
+    //
+
+    if (Probe.Loads) {
+        if (!Runtime->Ordered || Runtime->UseBatch ||
+            Graph->CuSolveContext !=
+                &Graph->Context->CuSolveContexts->SolveContexts[1]) {
+            return E_UNEXPECTED;
+        }
+        return OriginalReset(Graph);
+    }
 
     if (!Runtime->Ordered || !Runtime->UseBatch || Probe.Injected ||
         Runtime->CuDeviceContexts->NumberOfDeviceContexts != 2) {
@@ -581,17 +625,24 @@ CheckBatchFaults(
         { PromoteCyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { FailFirstDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FallBackAfterWave, FALSE, S_OK },
+        { FailFirstGraphLoad, FALSE, S_OK },
+        { FailBothGraphLoads, FALSE,
+          PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
         { RetryWithoutFault, FALSE, S_OK },
         { FailSecondLaunch, TRUE, PH_E_CUDA_ERROR },
         { FailSecondCopy, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailFirstDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailSecondDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FallBackAfterWave, TRUE, S_OK },
+        { FailFirstGraphLoad, TRUE, S_OK },
+        { FailBothGraphLoads, TRUE,
+          PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
         { RetryWithoutFault, TRUE, S_OK }
     };
     int Cooperative;
     int Other = -1;
     int Status;
+    BOOLEAN LoadFault;
     ULONG Ordinals[] = { Online->CuDeviceOrdinal, 0 };
     ULONG Index;
     HRESULT Result;
@@ -647,7 +698,13 @@ CheckBatchFaults(
         Ordinals[1] = (Cases[Index].Pair ? (ULONG)Other : Ordinals[0]);
         memset(&Probe, 0, sizeof(Probe));
         Probe.Fault = Cases[Index].Fault;
-        Probe.ExpectedMask = (Cases[Index].Pair ? 3 : 1);
+        LoadFault = (Probe.Fault == FailFirstGraphLoad ||
+                     Probe.Fault == FailBothGraphLoads);
+        Probe.ExpectedMask = LoadFault ? 0 : (Cases[Index].Pair ? 3 : 1);
+        OriginalLoadInfo = GraphCuInterface.LoadInfo;
+        if (LoadFault) {
+            GraphCuInterface.LoadInfo = LoadWithCoordinatorFailure;
+        }
         OriginalReset = GraphCuInterface.Reset;
         GraphCuInterface.Reset = ResetWithBatchFault;
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
@@ -665,7 +722,9 @@ CheckBatchFaults(
             &Table
         );
         GraphCuInterface.Reset = OriginalReset;
+        GraphCuInterface.LoadInfo = OriginalLoadInfo;
         if (Result != Cases[Index].Result || Probe.Published ||
+            (LoadFault && Probe.Loads != 2) ||
             Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
             Probe.Injected != (Probe.Fault != RetryWithoutFault) ||
             Probe.LaunchMask != (Probe.Fault == FailSecondLaunch ?
@@ -703,14 +762,57 @@ CheckBatchFaults(
     return 0;
 
 Error:
-    fprintf(stderr, "Batch fault %u injected=%u published=%u "
+    fprintf(stderr, "Batch fault %u loads=%ld injected=%u published=%u "
             "early=%u launch=%u copy=%u drain=%u result=0x%08x\n",
-            (unsigned)Index, (unsigned)Probe.Injected,
+            (unsigned)Index, (long)Probe.Loads, (unsigned)Probe.Injected,
             (unsigned)Probe.Published, (unsigned)Probe.EarlyCopy,
             (unsigned)Probe.LaunchMask, (unsigned)Probe.CopyMask,
             (unsigned)Probe.DrainMask, (unsigned)Result);
     RELEASE(Table);
     return 1;
+}
+
+//
+// Model a device with enough space for the spare only after the ordered
+// worker frees the completed wave. These cases have a single worker.
+//
+
+static PCU_MEM_ALLOC OriginalAllocate;
+static PPH_CU_DEVICE_CONTEXT LimitedDevice;
+
+static
+CU_RESULT
+AllocateUnderPressure(
+    _Out_ PCU_DEVICE_POINTER Pointer,
+    _In_ SIZE_T Bytes
+    )
+{
+    if (LimitedDevice->BatchScratch) {
+        return CUDA_ERROR_OUT_OF_MEMORY;
+    }
+    return OriginalAllocate(Pointer, Bytes);
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+LoadUnderPressure(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PCU Cu = Graph->Context->Cu;
+
+    if (Graph != Graph->CuSolveContext->HostSpareGraph) {
+        return OriginalLoadInfo(Graph);
+    }
+    LimitedDevice = Graph->CuSolveContext->DeviceContext;
+    OriginalAllocate = Cu->MemAlloc;
+    Cu->MemAlloc = AllocateUnderPressure;
+    Result = OriginalLoadInfo(Graph);
+    Cu->MemAlloc = OriginalAllocate;
+    LimitedDevice = NULL;
+    return Result;
 }
 
 //
@@ -781,6 +883,8 @@ CheckSeedOrder(
             Cases[Index].SkipCoverage;
         Params[6].Id = Cases[Index].Limit;
         Params[6].AsULong = Cases[Index].Attempts;
+        OriginalLoadInfo = GraphCuInterface.LoadInfo;
+        GraphCuInterface.LoadInfo = LoadUnderPressure;
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
             Online->Online,
             PerfectHashChm02AlgorithmId,
@@ -795,6 +899,7 @@ CheckSeedOrder(
             1,
             &Table
         );
+        GraphCuInterface.LoadInfo = OriginalLoadInfo;
         if (!Cases[Index].Solutions) {
             HRESULT Expected = (Cases[Index].SkipCoverage ?
                 PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED :

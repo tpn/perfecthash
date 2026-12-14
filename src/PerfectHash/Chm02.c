@@ -542,13 +542,11 @@ RetryWithLargerTableSize:
     Context->StartMilliseconds = GetTickCount64();
 
     //
-    // Initialize the graph memory failures counter.  If a graph encounters
-    // a memory failure, it performs an interlocked decrement on this counter.
-    // If the counter hits zero, FailedEvent is signaled and the context state
-    // flag AllGraphsFailedMemoryAllocation is set.
+    // The ordered worker can try every configured graph before the
+    // first attempt. Count eligible primaries separately from callbacks.
     //
 
-    Context->GraphMemoryFailures = Concurrency;
+    Context->GraphMemoryFailures = Context->MaximumConcurrency;
 
     //
     // Initialize the number of remaining solver loops and clear the active
@@ -1439,7 +1437,6 @@ Return Value:
 --*/
 {
     PGRAPH Graph;
-    HRESULT Result;
     PHANDLE Event;
 
     UNREFERENCED_PARAMETER(Instance);
@@ -1452,11 +1449,7 @@ Return Value:
 
     Graph = CONTAINING_RECORD(ListEntry, GRAPH, ListEntry);
 
-    Result = EnterChm02SolvingLoop(Graph);
-
-    if (FAILED(Result)) {
-        RecordChm02WorkerFailure(Graph, Result);
-    }
+    SolveChm02Graph(Graph);
 
     InterlockedDecrement(&Context->ActiveSolvingLoops);
 

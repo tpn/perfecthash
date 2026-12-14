@@ -22,14 +22,56 @@ Abstract:
 #endif
 
 //
+// The ordered worker collected every submitted stream, including on a
+// scalar fallback. Release scratch before reporting completion so an idle
+// pool retains no batch allocations. On failure, pool rundown drains and
+// frees any remaining buffers.
+//
+
+static
+HRESULT
+ReleaseChm02Batch(
+    _Inout_ PPH_CU_RUNTIME_CONTEXT Runtime
+    )
+{
+    ULONG Index;
+    PCU Cu = Runtime->Cu;
+    CU_RESULT CuResult;
+    PPH_CU_DEVICE_CONTEXT Device;
+
+    for (Index = 0; Index < Runtime->DeviceCount; Index++) {
+        Device = Runtime->BatchDevices[Index];
+        if (!Device->BatchScratch) {
+            continue;
+        }
+
+        CuResult = Cu->CtxPushCurrent(Device->Context);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPushCurrent, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+
+        CuResult = ReleaseChm02BatchScratch(Device);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(MemFree, CuResult);
+        }
+        if (FAILED(PopChm02Context(Device)) || CU_FAILED(CuResult)) {
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+
+    return S_OK;
+}
+
+//
 // Always restore the caller's CUDA context, including when synchronization
 // reports an earlier asynchronous failure.
 //
 
-_Use_decl_annotations_
+static
 HRESULT
 EnterChm02SolvingLoop(
-    PGRAPH Graph
+    _Inout_ PGRAPH Graph
     )
 {
     PCU Cu;
@@ -1387,6 +1429,16 @@ Return Value:
     ULONG NumberOfVertices;
 
     //
+    // Creation currently rejects Modulus during index implementation
+    // lookup. Neither CUDA hash path can reduce arbitrary moduli, even
+    // if an index implementation becomes available.
+    //
+
+    if (Table && IsModulusMasking(Table->MaskFunctionId)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    //
     // Call out to the Chm01 preparation version first.
     //
 
@@ -1693,12 +1745,41 @@ Error:
 
 _Use_decl_annotations_
 VOID
-RecordChm02WorkerFailure(
-    PGRAPH Graph,
-    HRESULT Result
+SolveChm02Graph(
+    PGRAPH Graph
     )
 {
-    PPERFECT_HASH_CONTEXT Context;
+    ULONG Index;
+    HRESULT Result;
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+
+    //
+    // The ordered worker can try each configured primary in turn, but
+    // only before reserving the first attempt. GraphEnterSolvingLoop
+    // counts each initial allocation failure and signals exhaustion.
+    // Under memory pressure keep the same Philox order on the next
+    // worker without asking the failed device for speculative storage.
+    //
+
+    for (Index = 1; ; Index++) {
+        Result = EnterChm02SolvingLoop(Graph);
+        if (Result != E_OUTOFMEMORY || !Runtime->Ordered ||
+            IsGraphInfoLoaded(Graph) || Context->Attempts ||
+            Index >= Context->CuConcurrency || StopSolving(Context)) {
+            break;
+        }
+
+        Runtime->UseBatch = FALSE;
+        Graph = Context->CuSolveContexts->SolveContexts[Index].HostGraph;
+    }
+
+    if (SUCCEEDED(Result) && Runtime->Ordered) {
+        Result = ReleaseChm02Batch(Runtime);
+    }
+    if (SUCCEEDED(Result)) {
+        return;
+    }
 
     //
     // The solving loop counts initial allocation failures. Other workers
@@ -1721,7 +1802,6 @@ RecordChm02WorkerFailure(
     // and let the last solver callback signal FailedEvent after they exit.
     //
 
-    Context = Graph->Context;
     InterlockedCompareExchange(&Context->Chm02WorkerError, Result, S_OK);
 }
 
@@ -1753,7 +1833,6 @@ ResetChm02Batch(
         !Context->RngFlags.UseRandomStartSeed && !Context->UserSeeds &&
         (!Table->TableCreateParameters ||
          !Table->TableCreateParameters->Flags.HasSeedMaskCounts) &&
-        !IsModulusMasking(Table->MaskFunctionId) &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
         !Runtime->LaunchOverrides &&
         !Runtime->CuPtxPath && !Runtime->CuCudaDevRuntimeLibPath &&

@@ -92,8 +92,8 @@ InitializeCudaAndGraphsChm02(
     _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters
     );
 
-HRESULT
-EnterChm02SolvingLoop(
+VOID
+SolveChm02Graph(
     _Inout_ PGRAPH Graph
     );
 
@@ -126,12 +126,6 @@ _Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 ReserveChm02Attempt(
     _Inout_ PGRAPH Graph
-    );
-
-VOID
-RecordChm02WorkerFailure(
-    _In_ PGRAPH Graph,
-    _In_ HRESULT Result
     );
 
 VOID

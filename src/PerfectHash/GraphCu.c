@@ -2269,7 +2269,7 @@ GraphCuIsAcyclic(
         }
 
         CpuAcyclicResult = Graph->CpuGraph->Vtbl->IsAcyclic(Graph->CpuGraph);
-        if (IsCudaDebugGraph(Graph)) {
+        if (IsCudaDebugGraph(Graph) || FAILED(GpuOrderValidationResult)) {
             if (SUCCEEDED(GpuOrderValidationResult)) {
                 fprintf(stderr,
                         "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x\n",
