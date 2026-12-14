@@ -287,9 +287,12 @@ endif()
 # The fetched solver may use CUDA even when AOT lookup is disabled.
 if(_ph_build_solver AND NOT CMAKE_CUDA_COMPILER_LOADED)
     ph_check_cuda_language()
-    if(CMAKE_CUDA_COMPILER)
-        enable_language(CUDA)
+    if(NOT CMAKE_CUDA_COMPILER)
+        message(FATAL_ERROR
+            "The fetched Chm02 solver requires a CUDA compiler. "
+            "Set PERFECTHASH_USE_CUDA=OFF to build with CPU solving only.")
     endif()
+    enable_language(CUDA)
 endif()
 # The selected toolset can differ from the NVRTC toolkit. CUDA 12
 # defaults to sm_52, below the solver's minimum.

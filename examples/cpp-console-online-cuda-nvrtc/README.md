@@ -57,9 +57,12 @@ native detection is enabled and no architectures were specified. Fetched
 solver builds also require SM 7.0 or later on all visible devices for native
 targeting.
 
-Without native detection or an explicit target, fetched solver builds with
-nvcc 12 target SM 7.0 with PTX for newer GPUs. Other builds use the nvcc
-default. Use a fresh build directory when changing the GPUs visible to a
+Without native detection or an explicit target, the standalone example
+targets SM 7.0 with PTX for newer GPUs when building the solver with
+nvcc 12. Other compiler versions use the nvcc default. If a parent
+CMake project declares or configures PerfectHash first, set
+`CMAKE_CUDA_ARCHITECTURES` in that project before it configures the solver.
+Use a fresh build directory when changing the GPUs visible to a
 native build. Disable detection with
 `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`
 or pass an explicit architecture such as `-DCMAKE_CUDA_ARCHITECTURES=120-real`.

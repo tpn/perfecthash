@@ -187,3 +187,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - The precompiled lookup uses the public hash ID from the same SDK as the library. Its value can differ from the internal raw table hash ID.
 - Chm02 resets its attempt counter on resize. The example uses the SDK default of 128 attempts per graph size to allow the periodic raw seed draws starting at attempt 68.
 - The SDK added XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX together without changing the hash ABI version. The benchmark checks the selected header before offering them.
+- The standalone example selects its fetched solver architecture. A parent that declares PerfectHash first can configure the dependency before the example checks nvcc, so it must set the architecture before that step.

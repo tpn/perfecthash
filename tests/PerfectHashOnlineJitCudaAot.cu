@@ -20,6 +20,31 @@ Abstract:
 #include <cstdlib>
 #include <vector>
 
+//
+// The solver build normally targets SM 7.0 or newer. An older device
+// may still run NVRTC code and separately targeted lookup kernels.
+//
+
+bool
+HasAotImage()
+{
+    cudaFuncAttributes Attributes{};
+    auto Kernel = perfecthash::cuda::detail::SelectIo<uint32_t>(false, false);
+    auto Result = cudaFuncGetAttributes(&Attributes, Kernel);
+
+    if (Result == cudaErrorNoKernelImageForDevice ||
+        Result == cudaErrorInvalidDeviceFunction) {
+        (void)cudaGetLastError();
+        return false;
+    }
+    if (Result != cudaSuccess) {
+        std::fprintf(stderr, "AOT image query failed: %s\n",
+                     cudaGetErrorString(Result));
+        std::exit(1);
+    }
+    return true;
+}
+
 void
 VerifyAot(
     const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &Descriptor,

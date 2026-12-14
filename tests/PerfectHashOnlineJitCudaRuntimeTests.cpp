@@ -27,6 +27,7 @@
 #include <type_traits>
 #include <vector>
 
+bool HasAotImage();
 void VerifyAot(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &Descriptor,
                const void *Table, const void *Keys, const void *OrderedKeys,
                uint32_t *Out, const std::vector<uint32_t> &Expected,
@@ -37,6 +38,7 @@ namespace {
 constexpr int kSkipReturnCode = 77;
 
 struct CudaDriverApi {
+  bool has_aot_image = true;
 #ifdef _WIN32
   HMODULE handle = nullptr;
 #else
@@ -1124,7 +1126,7 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
     CheckCu(cu, cu.cuMemFree(d_unaligned_raw), "cuMemFree(d_unaligned_raw)");
   }
 
-  if (omit_table_data) {
+  if (omit_table_data && cu.has_aot_image) {
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
     descriptor.SizeOfStruct = sizeof(descriptor);
     if (PhOnlineJitGetCudaTableDescriptor(table, &descriptor) < 0 ||
@@ -1392,6 +1394,14 @@ int main() {
           cu.cuDevicePrimaryCtxRetain(&cu_ctx, device),
           "cuDevicePrimaryCtxRetain");
   CheckCu(cu, cu.cuCtxSetCurrent(cu_ctx), "cuCtxSetCurrent");
+
+  // On a supported solver GPU, missing kernels must fail the test.
+  // On older devices keep all NVRTC checks even without a native image.
+  if (major < 7 && !HasAotImage()) {
+    cu.has_aot_image = false;
+    std::printf("No compatible AOT image for sm_%d%d. Testing PTX only.\n",
+                major, minor);
+  }
 
   // 1. 32-bit tables across PowerOfTwo, Bipartite, FastRange, Assigned16 & Assigned32.
   {

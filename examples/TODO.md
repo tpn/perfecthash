@@ -108,3 +108,4 @@
 - [x] Use the imported SDK target for both the header probe and the local link.
 - [x] Verify AOT dispatch and the CUDA benchmark for both new multiply hashes.
 - [x] Keep the NVRTC-only driver usable with SDKs that lack the new hash IDs.
+- [x] Check the fetched solver diagnostic without a CUDA compiler and document who selects the solver architecture.
