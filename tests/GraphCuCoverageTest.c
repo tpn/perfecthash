@@ -429,14 +429,15 @@ main(
     ULONG Index;
     INT Devices = 0;
     cudaStream_t Stream;
-    cudaError_t Error;
+    cudaError_t DeviceCountResult;
 
-    Error = cudaGetDeviceCount(&Devices);
-    if (Error == cudaErrorNoDevice || Error == cudaErrorInsufficientDriver ||
-        (Error == cudaSuccess && Devices == 0)) {
+    DeviceCountResult = cudaGetDeviceCount(&Devices);
+    if (DeviceCountResult == cudaErrorNoDevice ||
+        DeviceCountResult == cudaErrorInsufficientDriver ||
+        (DeviceCountResult == cudaSuccess && Devices == 0)) {
         return 77;
     }
-    CUDA_CHECK(Error);
+    CUDA_CHECK(DeviceCountResult);
     CUDA_CHECK(cudaStreamCreateWithFlags(&Stream, cudaStreamNonBlocking));
     for (Index = 0; Index < ARRAYSIZE(Sizes); Index++) {
         CHECK(!RunCase(Sizes[Index], FALSE, FALSE, 0, 0, Stream));
