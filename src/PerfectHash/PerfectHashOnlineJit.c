@@ -2609,6 +2609,39 @@ PhOnlineJitCreateTable64Ex(
                                   TablePointer);
 }
 
+//
+// The portable Pilot pipeline needs two full 32-entry rings before it
+// prefetches. Keep short batches on the installed probe. For larger
+// batches preserve automatic prefetch at the existing 256 KiB threshold.
+//
+
+#define PH_PILOT_MIN_PREFETCH_COUNT 64u
+
+static
+BOOLEAN
+PhPilotLargeFootprint(
+    _In_ const PH_PILOT_MPHF_TABLE *Pilot
+    )
+{
+    uint64_t Footprint;
+
+    Footprint = Pilot->TotalBuckets +
+                (uint64_t)Pilot->RemapCount * sizeof(uint32_t);
+    return Footprint >= 256ULL * 1024ULL;
+}
+
+static
+BOOLEAN
+PhUseNativePilotBatch(
+    _In_ const PH_ONLINE_JIT_TABLE *Table,
+    _In_ size_t Count,
+    _In_ BOOLEAN Prefetch
+    )
+{
+    return Table->PilotBatch && (!Prefetch || Table->PilotHasPrefetch ||
+                                 Count < PH_PILOT_MIN_PREFETCH_COUNT);
+}
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitCompileTable(
@@ -2709,28 +2742,44 @@ PhOnlineJitCompileTableEx(
             return PH_E_TABLE_LOCKED;
         }
         Width = VectorWidth ? VectorWidth : 16;
+        StrictVectorWidth =
+            (Flags & PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH) != 0;
         Prefetch = (Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0;
 #if defined(PH_HAS_RAWDOG_JIT)
         Isa = RawDogPilotIsa(Context->Online->Rtl,
-                              (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
-        Result = RawDogEmitPilotBatch(Table->PilotTable,
-                                      Width,
-                                      Isa,
-                                      Prefetch,
-                                      &Code);
-        if (FAILED(Result)) {
+                             (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
+        Result = RawDogEmitPilotBatch(
+            Table->PilotTable,
+            Width,
+            Isa,
+            Prefetch || PhPilotLargeFootprint(Table->PilotTable),
+            &Code
+        );
+        if (SUCCEEDED(Result)) {
+            if (Table->PilotBatch) {
+                RawDogFreePilotCode((PVOID)(ULONG_PTR)Table->PilotBatch,
+                                    Table->PilotCodeSize);
+            }
+            Table->PilotBatch =
+                (PH_PILOT_BATCH_FUNCTION)(ULONG_PTR)Code.Address;
+            Table->PilotCodeSize = Code.Size;
+            Table->PilotHasPrefetch = Code.HasPrefetch;
+            Backend = PhOnlineJitBackendRawDogJit;
+        } else if (Backend != PhOnlineJitBackendAuto ||
+                   Table->PilotBatch ||
+                   (Result != PH_E_SYSTEM_CALL_FAILED &&
+                    Result != E_OUTOFMEMORY)) {
             InterlockedCompareExchange(&Table->PilotCompileLock, 0, 1);
             return Result;
         }
-        if (Table->PilotBatch) {
-            RawDogFreePilotCode((PVOID)(ULONG_PTR)Table->PilotBatch,
-                                Table->PilotCodeSize);
-        }
-        Table->PilotBatch = (PH_PILOT_BATCH_FUNCTION)(ULONG_PTR)Code.Address;
-        Table->PilotCodeSize = Code.Size;
-        Table->PilotHasPrefetch = Code.HasPrefetch;
-        Backend = PhOnlineJitBackendRawDogJit;
 #endif
+        if (Backend == PhOnlineJitBackendAuto && VectorWidth > 1) {
+            if (StrictVectorWidth) {
+                InterlockedCompareExchange(&Table->PilotCompileLock, 0, 1);
+                return PH_E_NOT_IMPLEMENTED;
+            }
+            Width = 1;
+        }
         Table->UsePrefetchBatch = Prefetch;
         Table->CompiledVectorWidth = Width;
         if (EffectiveBackend) {
@@ -4317,7 +4366,7 @@ PhOnlineJitIndex32BatchPrefetch(
         if (NumberOfKeys == 0u) {
             return S_OK;
         }
-        if (Table->PilotBatch && Table->PilotHasPrefetch) {
+        if (PhUseNativePilotBatch(Table, NumberOfKeys, TRUE)) {
             PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
             return S_OK;
         }
@@ -4386,7 +4435,7 @@ PhOnlineJitIndex64BatchPrefetch(
         if (NumberOfKeys == 0u) {
             return S_OK;
         }
-        if (Table->PilotBatch && Table->PilotHasPrefetch) {
+        if (PhUseNativePilotBatch(Table, NumberOfKeys, TRUE)) {
             PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
             return S_OK;
         }
@@ -4468,7 +4517,7 @@ PhOnlineJitIndex32Batch(
 
     if (Table->PilotTable != NULL) {
         const PH_PILOT_MPHF_TABLE *Pilot = Table->PilotTable;
-        uint64_t Footprint;
+        BOOLEAN Prefetch;
 
         if (Pilot->KeySizeInBytes != sizeof(uint32_t)) {
             return PH_E_NOT_IMPLEMENTED;
@@ -4476,15 +4525,12 @@ PhOnlineJitIndex32Batch(
         if (NumberOfKeys == 0u) {
             return S_OK;
         }
-        if (Table->PilotBatch &&
-            (!Table->UsePrefetchBatch || Table->PilotHasPrefetch)) {
+        Prefetch = Table->UsePrefetchBatch || PhPilotLargeFootprint(Pilot);
+        if (PhUseNativePilotBatch(Table, NumberOfKeys, Prefetch)) {
             PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
             return S_OK;
         }
-        Footprint =
-            Pilot->TotalBuckets + (uint64_t)Pilot->RemapCount * sizeof(uint32_t);
-        if (Table->UsePrefetchBatch ||
-            (Footprint >= (256ULL * 1024ULL) && NumberOfKeys >= 64u)) {
+        if (Prefetch && NumberOfKeys >= PH_PILOT_MIN_PREFETCH_COUNT) {
             PhPilotMphfIndex32BatchPrefetch(Pilot, Keys, NumberOfKeys, Indexes);
         } else {
             PhPilotMphfIndex32BatchScalar(Pilot, Keys, NumberOfKeys, Indexes);
@@ -4543,7 +4589,7 @@ PhOnlineJitIndex64Batch(
 
     if (Table->PilotTable != NULL) {
         const PH_PILOT_MPHF_TABLE *Pilot = Table->PilotTable;
-        uint64_t Footprint;
+        BOOLEAN Prefetch;
 
         if (Pilot->KeySizeInBytes != sizeof(uint64_t)) {
             return PH_E_NOT_IMPLEMENTED;
@@ -4551,15 +4597,12 @@ PhOnlineJitIndex64Batch(
         if (NumberOfKeys == 0u) {
             return S_OK;
         }
-        if (Table->PilotBatch &&
-            (!Table->UsePrefetchBatch || Table->PilotHasPrefetch)) {
+        Prefetch = Table->UsePrefetchBatch || PhPilotLargeFootprint(Pilot);
+        if (PhUseNativePilotBatch(Table, NumberOfKeys, Prefetch)) {
             PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
             return S_OK;
         }
-        Footprint =
-            Pilot->TotalBuckets + (uint64_t)Pilot->RemapCount * sizeof(uint32_t);
-        if (Table->UsePrefetchBatch ||
-            (Footprint >= (256ULL * 1024ULL) && NumberOfKeys >= 64u)) {
+        if (Prefetch && NumberOfKeys >= PH_PILOT_MIN_PREFETCH_COUNT) {
             PhPilotMphfIndex64BatchPrefetch(Pilot, Keys, NumberOfKeys, Indexes);
         } else {
             PhPilotMphfIndex64BatchScalar(Pilot, Keys, NumberOfKeys, Indexes);

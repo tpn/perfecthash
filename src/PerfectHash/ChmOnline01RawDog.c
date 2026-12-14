@@ -28,6 +28,16 @@ Abstract:
 #elif defined(PH_RAWDOG_ARM64) && defined(PH_LINUX)
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
+#elif defined(PH_RAWDOG_ARM64) && defined(PH_WINDOWS)
+//
+// As in Downsize64.c, allow older SDKs to query a newer OS.
+//
+#ifndef PF_ARM_SVE_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE_INSTRUCTIONS_AVAILABLE 46
+#endif
+#ifndef PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE 47
+#endif
 #endif
 
 #if defined(PH_HAS_RAWDOG_JIT_BLOBS)
@@ -285,8 +295,9 @@ RawDogPilotIsa(
             (getauxval(AT_HWCAP2) & HWCAP2_SVE2)) {
             return PerfectHashJitMaxIsaSve2;
         }
-#elif defined(PH_WINDOWS) && defined(PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE)
-        if (IsProcessorFeaturePresent(PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE)) {
+#elif defined(PH_WINDOWS)
+        if (IsProcessorFeaturePresent(PF_ARM_SVE_INSTRUCTIONS_AVAILABLE) &&
+            IsProcessorFeaturePresent(PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE)) {
             return PerfectHashJitMaxIsaSve2;
         }
 #endif

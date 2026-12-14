@@ -232,17 +232,22 @@ PhOnlineJitCreateTable64Ex(
 //
 // CompactPilot lookup works without compilation. Auto and RawDogJit compile
 // a native probe for the original key width on supported x64 and ARM64
-// builds. Without RawDog, Auto configures portable batch lookup and reports
-// Auto as its effective backend. Explicit requests for unavailable backends
-// (including LLVM for CompactPilot) return PH_E_NOT_IMPLEMENTED.
-// VectorWidth specifies the logical batch size (1, 2, 4, 8 or 16, with
-// zero selecting 16). A batch can span multiple native instructions or
-// scalar probes. JitMaxIsa limits instruction selection. On ARM64, request
+// builds. If RawDog was omitted or executable memory is unavailable,
+// Auto can select portable lookup on a table with no installed code.
+// It reports Auto as the effective backend. An explicit request for an
+// unavailable backend (including LLVM) does not fall back.
+//
+// VectorWidth specifies a logical batch size (1, 2, 4, 8 or 16). Zero
+// keeps the default logical batch size of 16 on either path. For an
+// explicit width, portable lookup reports 1 and rejects strict requests
+// above 1. Native batches can span multiple instructions or scalar
+// probes. JitMaxIsa limits instruction selection. On ARM64, request
 // PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
 //
-// PREFETCH_BATCH requests software prefetch for batch calls. If the native
-// loop lacks prefetch (including narrow scalar loops), prefetch requests
-// and explicit BatchPrefetch calls use the portable prefetch implementation.
+// PREFETCH_BATCH requests software prefetch for batch calls. Large tables
+// also enable it automatically. If the native probe lacks prefetch, these
+// requests and explicit BatchPrefetch calls use the portable pipeline for
+// batches of at least 64 keys. Shorter batches can use the native probe.
 // Finish all lookups before recompiling the same table. During a successful
 // recompile the old entry point is freed. A failure leaves it installed.
 //

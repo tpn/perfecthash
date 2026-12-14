@@ -115,6 +115,7 @@ typedef struct _RAWDOG_PILOT_CODE {
     PBYTE Address;
     SIZE_T Size;
     BOOLEAN HasPrefetch;
+    BYTE Reserved[sizeof(SIZE_T) - sizeof(BOOLEAN)];
 } RAWDOG_PILOT_CODE, *PRAWDOG_PILOT_CODE;
 
 PERFECT_HASH_JIT_MAX_ISA_ID

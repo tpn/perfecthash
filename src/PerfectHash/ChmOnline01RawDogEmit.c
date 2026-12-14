@@ -21,6 +21,7 @@ Abstract:
 #include <stdint.h>
 #include <string.h>
 #if !defined(PH_WINDOWS)
+#include <errno.h>
 #include <sys/mman.h>
 #endif
 
@@ -286,6 +287,7 @@ RawDogFinalizePilotCode(
                        -1,
                        0);
     if (Code == MAP_FAILED) {
+        PH_ERROR(mmap, errno);
         return E_OUTOFMEMORY;
     }
     if (!Code) {
@@ -295,6 +297,7 @@ RawDogFinalizePilotCode(
 
     memcpy(Code, Buffer->Data, Size);
     if (mprotect(Code, Size, PROT_READ | PROT_EXEC) != 0) {
+        PH_ERROR(mprotect, errno);
         munmap(Code, Size);
         return PH_E_SYSTEM_CALL_FAILED;
     }
