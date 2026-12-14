@@ -4,6 +4,7 @@
 """Exercise file-backed creation without source or project files."""
 
 import csv
+import os
 import struct
 import subprocess
 import sys
@@ -11,10 +12,12 @@ import tempfile
 from pathlib import Path
 
 
-def run(exe, source, out, *flags, error=0):
+def run(exe, source, out, *flags, error=0, binary=True):
     out.mkdir(exist_ok=True)
-    args = [exe, source, out, "Chm01", "MultiplyShiftR", "And", "1",
-            "--Quiet", "--BinaryOnly", *flags]
+    args = [exe, source, out, "Chm01", "MultiplyShiftR", "And", "1", "--Quiet"]
+    if binary:
+        args.append("--BinaryOnly")
+    args.extend(flags)
     result = subprocess.run(args, timeout=30)
     expected = error if sys.platform == "win32" else error & 0xff
     if result.returncode != expected:
@@ -87,6 +90,15 @@ with tempfile.TemporaryDirectory() as tmp:
     if resizes < 1 or not (resized / name / f"{name}.pht1").is_file():
         raise AssertionError(f"Expected a resized table named {name}")
 
+    # Full output also uses the new directory name. Fixed-name project
+    # files must reference the resized artifacts after the move.
+    full = root / "full"
+    run(create, first, full, *solve_flags, binary=False)
+    project = full / name
+    for file in ("CMakeLists.txt", "main.mk", "Cargo.toml", f"test_{name}_python.py"):
+        if name.encode() not in (project / file).read_bytes():
+            raise AssertionError(f"{file} did not pick up the resized table name")
+
     # A second resize to the same destination archives the entire old pair.
     table = resized / name / f"{name}.pht1"
     prior = table.read_bytes(), Path(f"{table}:Info").read_bytes()
@@ -104,12 +116,15 @@ with tempfile.TemporaryDirectory() as tmp:
     marker = initial / "sentinel"
     marker.write_bytes(b"keep")
     current = table.read_bytes(), Path(f"{table}:Info").read_bytes()
-    run(create, first, resized, *resize_flags, "--Seeds=1,1,0x1010",
-        f"--MaxNumberOfTableResizes={resizes}", error=0x60040082)
-    if marker.read_bytes() != b"keep" or list((resized / "old").iterdir()) != [archive]:
-        raise AssertionError("Failed resize moved a pre-existing directory")
-    if (table.read_bytes(), Path(f"{table}:Info").read_bytes()) != current:
-        raise AssertionError("Failed resize changed the previous table")
+    # Full generation schedules the rename during resize. Binary-only
+    # generation delays it until the solve succeeds.
+    for binary in (True, False):
+        run(create, first, resized, *resize_flags, "--Seeds=1,1,0x1010",
+            f"--MaxNumberOfTableResizes={resizes}", error=0x60040082, binary=binary)
+        if marker.read_bytes() != b"keep" or list((resized / "old").iterdir()) != [archive]:
+            raise AssertionError("Failed resize moved a pre-existing directory")
+        if (table.read_bytes(), Path(f"{table}:Info").read_bytes()) != current:
+            raise AssertionError("Failed resize changed the previous table")
 
     if sys.platform != "win32":
         # A pre-existing link must not redirect the archive outside the output.
@@ -141,6 +156,21 @@ with tempfile.TemporaryDirectory() as tmp:
         for _ in range(2):
             run(create, long_keys, long_out)
         check_files(long_out, 2)
+
+        if sys.platform.startswith("linux"):
+            # The temporary and final directory names fit, but adding the
+            # metadata filename needs one byte too many for the final NUL.
+            live, = long_out.glob("*/*.pht1")
+            suffix = f"/{live.relative_to(long_out)}:Info"
+            length = os.pathconf(root, "PC_PATH_MAX") - len(os.fsencode(suffix))
+            parent = root
+            while length - len(os.fsencode(parent)) > 240:
+                parent /= "d" * 199
+            parent.mkdir(parents=True, exist_ok=True)
+            deep = parent / ("d" * (length - len(os.fsencode(parent)) - 1))
+            run(create, long_keys, deep, error=0xE0040258)
+            if any(p.is_dir() for p in deep.iterdir()):
+                raise AssertionError("Published an inaccessible metadata path")
 
     # Reusing a cached size starts in the previous destination. A failed
     # solve must leave the published pair byte-for-byte intact.

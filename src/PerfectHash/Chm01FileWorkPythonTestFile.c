@@ -35,7 +35,7 @@ SavePythonTestFileChm01(
 
     Table = Context->Table;
     File = *Item->FilePointer;
-    ModuleBaseName = &Table->OutputDirectory->Path->BaseNameA;
+    ModuleBaseName = &GetActiveDirPath(Table->OutputDirectory)->BaseNameA;
 
     Base = (PCHAR)File->BaseAddress;
     Output = Base;

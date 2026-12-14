@@ -967,10 +967,14 @@ Return Value:
         }
 
         //
-        // If the table indicates a table resize requires rename, schedule one.
+        // Fixed names such as CMakeLists.txt move with their directory.
+        // Re-run their prepare callbacks to pick up the new table name.
         //
 
-        if (TableResizeRequiresRename(Table)) {
+        if (TableResizeRequiresRename(Table) &&
+            !Table->Rtl->RtlEqualUnicodeString(&File->Path->FullPath,
+                                               &Path->FullPath,
+                                               PH_PATH_CASE_INSENSITIVE)) {
             Result = File->Vtbl->ScheduleRename(File, Path);
             if (FAILED(Result)) {
                 PH_ERROR(PerfectHashFileScheduleRename, Result);

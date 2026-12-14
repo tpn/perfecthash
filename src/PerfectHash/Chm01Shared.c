@@ -1235,6 +1235,24 @@ PrepareTableOutputDirectory(
 
     Table->OutputPath = OutputPath;
 
+#if !defined(PH_WINDOWS) && defined(PATH_MAX)
+    //
+    // A directory rename only checks the directory name. The staged pair
+    // can fit even when the published path to <name>.pht1:Info would
+    // exceed the limit. Include the slash, dot, colon and terminating NUL.
+    //
+
+    if (Table->TableCreateFlags.BinaryOnly) {
+        SIZE_T Length = (OutputPath->FullPath.Length +
+                         OutputPath->BaseName.Length) / sizeof(WCHAR);
+
+        if (Length + sizeof("/.pht1:Info") > PATH_MAX) {
+            Result = PH_E_STRING_BUFFER_OVERFLOW;
+            goto Error;
+        }
+    }
+#endif
+
     //
     // Either create a new directory instance if this is our first pass, or
     // schedule a rename if not.
