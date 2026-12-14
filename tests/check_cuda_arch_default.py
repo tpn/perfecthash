@@ -338,6 +338,11 @@ project(Parent LANGUAGES C CXX)
 include(FetchContent)
 set(CMAKE_CUDA_COMPILER NOTFOUND)
 FetchContent_Declare(PerfectHash SOURCE_DIR "${repo}")
+FetchContent_MakeAvailable(PerfectHash)
+get_target_property(defs PerfectHashOnlineCore COMPILE_DEFINITIONS)
+if("PH_USE_CUDA" IN_LIST defs)
+    message(FATAL_ERROR "CPU fallback requires CUDA solver symbols")
+endif()
 add_subdirectory("${repo}/examples/cpp-console-online-cuda-nvrtc" benchmark)
 """,
                 encoding="utf-8",

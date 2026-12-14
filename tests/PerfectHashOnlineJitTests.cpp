@@ -1028,11 +1028,11 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
 }
 
 #ifdef PH_TEST_CUDA_SOLVE
-extern "C" int SelectChm02TestDevice(int *Ordinal);
+extern "C" int SelectChm02TestDevice(int Workers, int *Ordinal);
 
 TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   int ordinal = 0;
-  const int status = SelectChm02TestDevice(&ordinal);
+  const int status = SelectChm02TestDevice(1, &ordinal);
   if (status == 77) {
     GTEST_SKIP() << "No compatible CUDA device for Chm02";
   }

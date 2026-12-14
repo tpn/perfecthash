@@ -27,6 +27,7 @@ Abstract:
 extern
 int
 SelectChm02TestDevice(
+    _In_ int Workers,
     _Out_ int *Ordinal
     );
 
@@ -1125,7 +1126,7 @@ main(
         return 77;
     }
 
-    ExitCode = SelectChm02TestDevice(&Ordinal);
+    ExitCode = SelectChm02TestDevice(Budget ? 2 : 1, &Ordinal);
     if (ExitCode != 0) {
         if (ExitCode == 77) {
             fprintf(stderr, "No compatible CUDA device for Chm02.\n");

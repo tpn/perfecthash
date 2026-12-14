@@ -57,14 +57,15 @@ ProbeAotImage(
 }
 
 //
-// The image probe holds a primary context alongside the solver's private
-// contexts. The budget test also runs two solver workers on the same GPU.
-// Only probe devices that allow multiple contexts.
+// The budget test runs two workers on one GPU. Each worker creates a
+// private context. Single-worker tests can also use an idle GPU in
+// exclusive-process mode once the image probe releases its context.
 //
 
 extern "C"
 int
 SelectChm02TestDevice(
+    int Workers,
     int *Ordinal
     )
 {
@@ -90,7 +91,9 @@ SelectChm02TestDevice(
             continue;
         }
         Result = cudaDeviceGetAttribute(&Mode, cudaDevAttrComputeMode, Index);
-        if (Result != cudaSuccess || Mode != cudaComputeModeDefault) {
+        if (Result != cudaSuccess ||
+            (Mode != cudaComputeModeDefault &&
+             !(Mode == cudaComputeModeExclusiveProcess && Workers == 1))) {
             continue;
         }
         Result = cudaSetDevice(Index);
@@ -109,6 +112,18 @@ SelectChm02TestDevice(
         }
         if (Status != 0) {
             return Status;
+        }
+        if (Mode == cudaComputeModeExclusiveProcess) {
+
+            //
+            // These test processes probe before opening any tables.
+            // Release the primary context even on an image mismatch.
+            //
+
+            Result = cudaDeviceReset();
+            if (Result != cudaSuccess) {
+                break;
+            }
         }
         if (Compatible) {
             *Ordinal = Index;

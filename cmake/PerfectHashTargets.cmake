@@ -266,7 +266,7 @@ function(perfecthash_apply_common_definitions target)
         "PH_COMPILER_$<UPPER_CASE:$<C_COMPILER_ID>>"
     )
 
-    if(PERFECTHASH_USE_CUDA)
+    if(PERFECTHASH_HAS_CUDA)
         target_compile_definitions(${target} PUBLIC PH_USE_CUDA)
     endif()
     if(PERFECTHASH_HAS_LLVM)
