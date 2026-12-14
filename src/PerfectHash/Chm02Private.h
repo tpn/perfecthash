@@ -30,10 +30,44 @@ PERFECT_HASH_MAIN_WORK_CALLBACK ProcessGraphCallbackChm02;
 // Internal methods shared by Chm02 and its graph workers.
 //
 
+//
+// File writers, diagnostic comparisons and subset preparation require a
+// host graph buffer.  RegisterSolved may emit per-page ETW events even if
+// tracing was disabled at graph creation.  A first-winner solve bypasses
+// RegisterSolved.  Keep a staging buffer for a 32-to-16-bit conversion.
+//
+
+FORCEINLINE
+BOOLEAN
+Chm02NeedsHostAssigned(
+    _In_ PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPERFECT_HASH_TABLE Table = Context->Table;
+
+#ifdef PH_WINDOWS
+    if (!FirstSolvedGraphWins(Context)) {
+        return TRUE;
+    }
+#endif
+
+    return (!NoFileIo(Table) ||
+            Graph->CpuGraph != NULL ||
+            BestMemoryCoverageForKeysSubset(Context) ||
+            (!IsTableCreateOnly(Table) &&
+             Table->State.UsingAssigned16 && !IsUsingAssigned16(Graph)));
+}
+
 HRESULT
 InitializeCudaAndGraphsChm02(
     _In_ PPERFECT_HASH_CONTEXT Context,
     _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters
+    );
+
+HRESULT
+EnterChm02SolvingLoop(
+    _Inout_ PGRAPH Graph
     );
 
 HRESULT
@@ -43,7 +77,7 @@ SynchronizeChm02Stream(
     );
 
 HRESULT
-WaitForChm02WinnerStream(
+MaterializeChm02Winner(
     _In_ PGRAPH Graph
     );
 

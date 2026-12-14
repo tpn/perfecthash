@@ -300,6 +300,7 @@ Return Value:
     PVOID Address = NULL;
     PSTRING Name;
     PCHAR Buffer;
+    LONG Attribute;
 
     //
     // Get the number of devices.
@@ -367,17 +368,24 @@ Return Value:
         Name->Buffer = Buffer;
 
         //
-        // Load device attributes.
+        // Only the legacy linker needs the full device attributes.
         //
 
-        CuResult = Cu->Vtbl->LoadCuDeviceAttributes(Cu,
-                                                    &Device->Attributes,
-                                                    Device->Handle);
-        if (CU_FAILED(CuResult)) {
-            CU_ERROR(CuDeviceGetAttribute, CuResult);
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-            goto Error;
-        }
+        CuResult = Cu->DeviceGetAttribute(
+            &Attribute,
+            CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT,
+            Device->Handle
+        );
+        CU_CHECK(CuResult, DeviceGetAttribute);
+        Device->Attributes.MultiprocessorCount = (ULONG)Attribute;
+
+        CuResult = Cu->DeviceGetAttribute(
+            &Attribute,
+            CU_DEVICE_ATTRIBUTE_COOPERATIVE_LAUNCH,
+            Device->Handle
+        );
+        CU_CHECK(CuResult, DeviceGetAttribute);
+        Device->Attributes.CooperativeLaunch = (ULONG)Attribute;
     }
 
     //
@@ -514,6 +522,34 @@ CreateCuRuntimeContext(
     Cu->Vtbl->AddRef(Cu);
 
     //
+    // Resolve the matching release before retaining any primary context.
+    //
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    CuRuntimeContext->LaunchBatch = (PPH_CU_LAUNCH_BATCH)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV1")
+    );
+    CuRuntimeContext->MemoryInfo = (PPH_CU_MEMORY_INFO)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemGetInfo_v2")
+    );
+    CuRuntimeContext->PrimaryRetain = (PPH_CU_PRIMARY_RETAIN)(
+        GetProcAddress(Cu->NvCudaModule, "cuDevicePrimaryCtxRetain")
+    );
+    CuRuntimeContext->PrimaryRelease = (PPH_CU_PRIMARY_RELEASE)(
+        GetProcAddress(Cu->NvCudaModule, "cuDevicePrimaryCtxRelease_v2")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if (!CuRuntimeContext->PrimaryRetain || !CuRuntimeContext->PrimaryRelease) {
+        DestroyCuRuntimeContext(&CuRuntimeContext);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    //
     // Create the array of PH_CU_DEVICE structs.
     //
 
@@ -531,8 +567,33 @@ CreateCuRuntimeContext(
     return S_OK;
 }
 
+//
+// Check the frame we own. Never clear or replace the caller's context,
+// even when a driver error was reported during the pop.
+//
+
+_Use_decl_annotations_
+HRESULT
+PopChm02Context(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    CU_RESULT CuResult;
+    PCU_CONTEXT Popped = NULL;
+
+    CuResult = Cu->CtxPopCurrent(&Popped);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPopCurrent, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    return Popped == DeviceContext->Context ? S_OK :
+                                             PH_E_INVARIANT_CHECK_FAILED;
+}
+
 static
-VOID
+HRESULT
 FreeCuDeviceContextBuffers(
     _In_ PCU Cu,
     _In_ PPH_CU_DEVICE_CONTEXT DeviceContext
@@ -540,15 +601,17 @@ FreeCuDeviceContextBuffers(
 {
     ULONG Index;
     CU_RESULT CuResult;
-    CU_DEVICE_POINTER Buffers[4];
+    HRESULT Result = S_OK;
+    CU_DEVICE_POINTER Buffers[5];
 
     Buffers[0] = DeviceContext->DeviceGraphInfoAddress;
     Buffers[1] = DeviceContext->KeysBaseAddress;
     Buffers[2] = DeviceContext->DeviceAttributes;
     Buffers[3] = (CU_DEVICE_POINTER)DeviceContext->DeviceGraphs;
+    Buffers[4] = DeviceContext->BatchScratch;
 
     //
-    // Each private context owns these four allocations. Solver graphs
+    // Each solver owns these allocations. Solver graphs
     // only borrow them. Drain any pending copies before freeing buffers,
     // including when setup stopped after only some allocations succeeded.
     //
@@ -556,12 +619,15 @@ FreeCuDeviceContextBuffers(
     CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(FreeCuDeviceContextBuffers_CtxPushCurrent, CuResult);
-        return;
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
-    CuResult = Cu->CtxSynchronize();
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(FreeCuDeviceContextBuffers_CtxSynchronize, CuResult);
+    if (DeviceContext->Stream) {
+        CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(FreeCuDeviceContextBuffers_StreamSynchronize, CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
     }
 
     for (Index = 0; Index < ARRAYSIZE(Buffers); Index++) {
@@ -569,22 +635,40 @@ FreeCuDeviceContextBuffers(
             CuResult = Cu->MemFree(Buffers[Index]);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             }
         }
     }
 
-    CuResult = Cu->CtxPopCurrent(NULL);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(FreeCuDeviceContextBuffers_CtxPopCurrent, CuResult);
+    if (DeviceContext->Module) {
+        CuResult = Cu->ModuleUnload(DeviceContext->Module);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(FreeCuDeviceContextBuffers_ModuleUnload, CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
     }
+
+    if (DeviceContext->Stream) {
+        CuResult = Cu->StreamDestroy(DeviceContext->Stream);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(FreeCuDeviceContextBuffers_StreamDestroy, CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+
+    if (FAILED(PopChm02Context(DeviceContext))) {
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+    return Result;
 }
 
-VOID
+HRESULT
 DestroyCuRuntimeContext(
     _Inout_ PPH_CU_RUNTIME_CONTEXT *CuRuntimeContextPointer
     )
 {
     PCU Cu;
+    HRESULT Result = S_OK;
     LONG Index;
     CU_RESULT CuResult;
     PALLOCATOR Allocator;
@@ -593,12 +677,12 @@ DestroyCuRuntimeContext(
     PPH_CU_RUNTIME_CONTEXT CuRuntimeContext;
 
     if (!ARGUMENT_PRESENT(CuRuntimeContextPointer)) {
-        return;
+        return S_OK;
     }
 
     CuRuntimeContext = *CuRuntimeContextPointer;
     if (CuRuntimeContext == NULL) {
-        return;
+        return S_OK;
     }
 
     Cu = CuRuntimeContext->Cu;
@@ -606,7 +690,7 @@ DestroyCuRuntimeContext(
 
     //
     // Graph rundown has finished. Free the device buffers first, then
-    // destroy each private context along with its streams and modules.
+    // release each primary reference after popping the context.
     // Initialization may have stopped after creating only some contexts.
     //
 
@@ -617,10 +701,15 @@ DestroyCuRuntimeContext(
              Index++) {
             DeviceContext = &DeviceContexts->DeviceContexts[Index];
             if (DeviceContext->Context) {
-                FreeCuDeviceContextBuffers(Cu, DeviceContext);
-                CuResult = Cu->CtxDestroy(DeviceContext->Context);
+                if (FAILED(FreeCuDeviceContextBuffers(Cu, DeviceContext))) {
+                    Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                }
+                CuResult = CuRuntimeContext->PrimaryRelease(
+                    DeviceContext->Handle
+                );
                 if (CU_FAILED(CuResult)) {
-                    CU_ERROR(DestroyCuRuntimeContext_CtxDestroy, CuResult);
+                    CU_ERROR(DestroyCuRuntimeContext_PrimaryRelease, CuResult);
+                    Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
                 }
             }
         }
@@ -649,6 +738,7 @@ DestroyCuRuntimeContext(
 
     Allocator->Vtbl->FreePointer(Allocator, (PVOID *)CuRuntimeContextPointer);
     RELEASE(Cu);
+    return Result;
 }
 
 static
@@ -703,6 +793,7 @@ CheckChm02WorkerLayout(
     if (Requested.NumberOfContexts != Workers->NumberOfSolveContexts ||
         Context->MaximumConcurrency - Requested.NumberOfContexts !=
             Context->NumberOfCpuThreads ||
+        Requested.LaunchOverrides != Active->LaunchOverrides ||
         Requested.CuRngId != Active->CuRngId ||
         Requested.CuRngSeed != Active->CuRngSeed ||
         Requested.CuRngSubsequence != Active->CuRngSubsequence ||
@@ -838,6 +929,15 @@ Return Value:
         PH_ERROR(CuRuntimeContextInitializeDeviceContexts, Result);
         goto Error;
     }
+
+    //
+    // These input arrays belong to the caller of this create, not the pool.
+    //
+
+    CuRuntimeContext->Ordinals = NULL;
+    CuRuntimeContext->BlocksPerGrid = NULL;
+    CuRuntimeContext->ThreadsPerBlock = NULL;
+    CuRuntimeContext->KernelRuntimeTarget = NULL;
 
     //
     // We're done, indicate success and finish up.
@@ -1180,6 +1280,10 @@ Return Value:
         }
         Cu = CuRuntimeContext->Cu;
         for (Index = 0; Index < Ordinals->NumberOfValues; Index++) {
+            if (Ordinals->Values[Index] >=
+                (ULONG)CuRuntimeContext->CuDevices.NumberOfDevices) {
+                return PH_E_INVALID_CU_DEVICES;
+            }
             CuResult = Cu->DeviceGet(&Device, (LONG)Ordinals->Values[Index]);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(CuDeviceGet, CuResult);
@@ -1188,7 +1292,11 @@ Return Value:
         }
     }
 
-    CuRuntimeContext->NumberOfDevices = CuRuntimeContext->CuDevices.NumberOfDevices;
+    CuRuntimeContext->LaunchOverrides = (BOOLEAN)(
+        BlocksPerGrid || ThreadsPerBlock || KernelRuntimeTarget
+    );
+    CuRuntimeContext->NumberOfDevices =
+        CuRuntimeContext->CuDevices.NumberOfDevices;
     return S_OK;
 }
 
@@ -1347,10 +1455,8 @@ CuDeviceContextInitializeKernels(
     CU_RESULT CuResult;
     PPH_CU_KERNEL Kernel;
     PCU_OCCUPANCY Occupancy;
-    CU_STREAM_FLAGS StreamFlags;
 
     Cu = DeviceContext->Cu;
-    StreamFlags = CU_STREAM_NON_BLOCKING;
 
 #ifdef PH_WINDOWS
     //
@@ -1398,17 +1504,9 @@ CuDeviceContextInitializeKernels(
     CU_CHECK(CuResult,                                                      \
              OccupancyMaxActiveBlocksPerMultiprocessorWithFlags_##Name_);   \
                                                                             \
-    CuResult = Cu->StreamCreate(&Kernel->Stream, StreamFlags);              \
-    CU_CHECK(CuResult, StreamCreate_##Name_);
+    Kernel->Stream = DeviceContext->Stream;
 
     PERFECT_HASH_CUDA_KERNELS_TABLE_ENTRY(EXPAND_AS_INIT_CUDA_KERNEL)
-
-    //
-    // Finally, create a stream for the device context.
-    //
-
-    CuResult = Cu->StreamCreate(&DeviceContext->Stream, StreamFlags);
-    CU_CHECK(CuResult, StreamCreate_DeviceContext);
 
     //
     // We're done, indicate success and finish up.

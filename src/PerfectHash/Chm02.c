@@ -245,7 +245,8 @@ Return Value:
     ) / sizeof(ULONG)) + 1;
 
     if (NumberOfSeedsAvailable < NumberOfSeedsRequired) {
-        return PH_E_INVALID_NUMBER_OF_SEEDS;
+        Result = PH_E_INVALID_NUMBER_OF_SEEDS;
+        goto Cleanup;
     }
 
     if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table)) {
@@ -278,7 +279,7 @@ Return Value:
 
                 if (Table->RequestedNumberOfTableElements.HighPart) {
                     Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-                    return Result;
+                    goto Cleanup;
                 }
             }
         } else {
@@ -294,7 +295,8 @@ Return Value:
             }
 
             if (NumberOfEdges.HighPart) {
-                return PH_E_TOO_MANY_EDGES;
+                Result = PH_E_TOO_MANY_EDGES;
+                goto Cleanup;
             }
 
             NumberOfVertices.QuadPart = (
@@ -313,7 +315,7 @@ Return Value:
 
                 if (Table->RequestedNumberOfTableElements.HighPart) {
                     Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-                    return Result;
+                    goto Cleanup;
                 }
             }
         }
@@ -328,7 +330,7 @@ Return Value:
     Result = PrepareGraphInfoChm02(Table, &Info, NULL);
     if (FAILED(Result)) {
         PH_ERROR(CreatePerfectHashTableImplChm02_PrepareFirstGraphInfo, Result);
-        return Result;
+        goto Cleanup;
     }
 
     //
@@ -339,7 +341,7 @@ Return Value:
                                           Table->TableCreateParameters);
     if (FAILED(Result)) {
         PH_ERROR(InitializeCudaAndGraphsChm02, Result);
-        return Result;
+        goto Cleanup;
     }
 
     ASSERT(Context->Cu != NULL);
@@ -402,11 +404,6 @@ Return Value:
 
 RetryWithLargerTableSize:
 
-    if (SolveDeadline != 0 && GetTickCount64() >= SolveDeadline) {
-        Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
-        goto Error;
-    }
-
     Event = (PHANDLE)&Context->FirstEvent;
     NumberOfEvents = GetNumberOfContextEvents(Context);
 
@@ -441,7 +438,34 @@ RetryWithLargerTableSize:
         }
     }
 
+    //
+    // Complete all uploads before a timeout can return the pool for reuse.
+    //
+
+    DeviceContexts = Context->CuRuntimeContext->CuDeviceContexts;
+    for (DeviceIndex = 0;
+         DeviceIndex < DeviceContexts->NumberOfDeviceContexts;
+         DeviceIndex++) {
+        DeviceContext = &DeviceContexts->DeviceContexts[DeviceIndex];
+        Result = SynchronizeChm02Stream(DeviceContext, DeviceContext->Stream);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
+
+    if (SolveDeadline != 0 && GetTickCount64() >= SolveDeadline) {
+        Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+        goto Error;
+    }
+
     ResetChm02GraphRolesAndSolveState(Context, (BOOLEAN)(Attempt > 1));
+
+    //
+    // One coordinator consumes ordered attempts across all CUDA devices.
+    //
+
+    Concurrency = (Context->CuRuntimeContext->Ordered ?
+                   1 : Context->MaximumConcurrency);
 
     //
     // Set the context's main work callback to our worker routine, and the algo
@@ -540,22 +564,6 @@ RetryWithLargerTableSize:
     //
 
     SubmitThreadpoolWork(Context->ConsoleWork);
-
-    //
-    // Synchronize on each GPU device's stream that was used for the async
-    // memcpy of the keys array before submitting any threadpool work.
-    //
-
-    DeviceContexts = Context->CuRuntimeContext->CuDeviceContexts;
-    for (DeviceIndex = 0;
-         DeviceIndex < DeviceContexts->NumberOfDeviceContexts;
-         DeviceIndex++) {
-        DeviceContext = &DeviceContexts->DeviceContexts[DeviceIndex];
-        Result = SynchronizeChm02Stream(DeviceContext, DeviceContext->Stream);
-        if (FAILED(Result)) {
-            goto Error;
-        }
-    }
 
     //
     // Set the graph info for every worker, spare and CPU oracle before any
@@ -964,7 +972,7 @@ FinishedSolution:
         }
     }
 
-    Result = WaitForChm02WinnerStream(Graph);
+    Result = MaterializeChm02Winner(Graph);
     if (FAILED(Result)) {
         goto Error;
     }
@@ -1143,99 +1151,6 @@ FinishedSolution:
         //
 
         Table->State.TableInfoOnDiskWasHeapAllocated = TRUE;
-
-        if (!IsTableCreateOnly(Table)) {
-
-            //
-            // Perform the same logic for the table data.  Note that this is
-            // a copy-and-paste directly from Chm01FileWorkTableFile.c; the
-            // common logic should be abstracted out somewhere.
-            //
-
-            PVOID BaseAddress;
-            LONGLONG SizeInBytes;
-            BOOLEAN LargePagesForTableData;
-            PRTL_TRY_LARGE_PAGE_VIRTUAL_ALLOC TryLargePageVirtualAlloc;
-
-            //
-            // Allocate and copy the table data to an in-memory copy so that the
-            // table can be used after Create() completes successfully.  See the
-            // comment in the SaveTableInfoStreamChm01() routine for more
-            // information about why this is necessary.
-            //
-
-            LargePagesForTableData = (
-                Table->TableCreateFlags.TryLargePagesForTableData == TRUE
-            );
-
-            SizeInBytes = (
-                TableInfoOnDisk->NumberOfTableElements.QuadPart *
-                TableInfoOnDisk->AssignedElementSizeInBytes
-            );
-
-            TryLargePageVirtualAlloc = Rtl->Vtbl->TryLargePageVirtualAlloc;
-            BaseAddress = TryLargePageVirtualAlloc(Rtl,
-                                                   NULL,
-                                                   SizeInBytes,
-                                                   MEM_RESERVE | MEM_COMMIT,
-                                                   PAGE_READWRITE,
-                                                   &LargePagesForTableData);
-
-            Table->TableDataBaseAddress = BaseAddress;
-            Table->TableDataSizeInBytes = SizeInBytes;
-
-            if (DebugCuda) {
-                fprintf(stderr,
-                        "[Chm02] Allocated table data SizeInBytes=%lld "
-                        "BaseAddress=%p\n",
-                        (long long)SizeInBytes,
-                        BaseAddress);
-            }
-
-            if (!BaseAddress) {
-                Result = E_OUTOFMEMORY;
-                goto Error;
-            }
-
-            //
-            // Update state indicating table data has been heap-allocated.
-            //
-
-            Table->State.TableDataWasHeapAllocated = TRUE;
-
-            //
-            // Update flags with large page result for values array.
-            //
-
-            Table->Flags.TableDataUsesLargePages = LargePagesForTableData;
-
-            //
-            // Copy the table data over to the newly allocated buffer.
-            //
-
-            if (Table->State.UsingAssigned16 != FALSE &&
-                !IsUsingAssigned16(Graph)) {
-                ULONGLONG ElementIndex;
-                const ULONGLONG ElementCount =
-                    TableInfoOnDisk->NumberOfTableElements.QuadPart;
-                PUSHORT Dest16 = (PUSHORT)Table->TableDataBaseAddress;
-                for (ElementIndex = 0;
-                     ElementIndex < ElementCount;
-                     ElementIndex++) {
-                    Dest16[ElementIndex] = (USHORT)Graph->Assigned[ElementIndex];
-                }
-            } else {
-                CopyMemory(Table->TableDataBaseAddress,
-                           Graph->Assigned,
-                           SizeInBytes);
-            }
-
-            if (DebugCuda) {
-                fprintf(stderr, "[Chm02] Copied table data from Graph->Assigned.\n");
-            }
-
-        }
-
     }
 
     //
@@ -1460,12 +1375,19 @@ ReleaseGraphs:
         }
     }
 
+Cleanup:
+
     //
-    // Release the table's output path if applicable, and ensure no stack
-    // pointers escape on failure.
+    // Early exits also borrow the on-disk metadata.  Preserve any
+    // heap-backed replacement published by a successful solve.
     //
 
-    Context->GraphInfoOnDisk = NULL;
+    if (Context->AlgorithmContext == &Info) {
+        Context->AlgorithmContext = NULL;
+    }
+    if (Context->GraphInfoOnDisk == &GraphInfo) {
+        Context->GraphInfoOnDisk = NULL;
+    }
     if (Table->TableInfoOnDisk == &GraphInfo.TableInfoOnDisk) {
         Table->TableInfoOnDisk = NULL;
     }
@@ -1530,7 +1452,7 @@ Return Value:
 
     Graph = CONTAINING_RECORD(ListEntry, GRAPH, ListEntry);
 
-    Result = Graph->Vtbl->EnterSolvingLoop(Graph);
+    Result = EnterChm02SolvingLoop(Graph);
 
     if (FAILED(Result)) {
         RecordChm02WorkerFailure(Graph, Result);

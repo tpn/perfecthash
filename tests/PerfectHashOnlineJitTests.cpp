@@ -1030,6 +1030,76 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
 #ifdef PH_TEST_CUDA_SOLVE
 extern "C" int SelectChm02TestDevice(int Workers, int *Ordinal);
 
+static void CheckChm02LowestAttemptAcrossWorkers(PH_ONLINE_JIT_CONTEXT *raw) {
+  // The debug oracle uses the independent worker path. The two-worker
+  // check also needs a device in default compute mode and two CPU slots.
+  const char *cap = std::getenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY");
+  if (std::getenv("PH_DEBUG_CUDA_CHM02") ||
+      std::thread::hardware_concurrency() < 2 ||
+      (cap && std::strtoul(cap, nullptr, 10) == 1)) {
+    return;
+  }
+  int ordinal = 0;
+  const int status = SelectChm02TestDevice(2, &ordinal);
+  if (status == 77) {
+    return;
+  }
+  ASSERT_EQ(status, 0);
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, nullptr, 0), S_OK);
+
+  // The low 18 bits of this full-period generator yield distinct keys.
+  // Serial peeling first succeeds at attempt 68. This is the first raw
+  // draw after attempt 64. Forcing odd multipliers would change Seed1.
+  constexpr uint32_t count = 4096;
+  constexpr uint32_t flags = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
+                             PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+  std::vector<uint32_t> keys(count);
+  std::vector<uint32_t> indexes(count);
+  uint32_t state = 42;
+  for (auto &key : keys) {
+    state = state * 1664525u + 1013904223u;
+    key = state & 0x3ffffu;
+  }
+  std::sort(keys.begin(), keys.end());
+  ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(raw, 70, 1), S_OK);
+  for (uint32_t workers : {1u, 2u}) {
+    SCOPED_TRACE(workers);
+    for (uint32_t budget : {68u, 67u, 128u}) {
+      SCOPED_TRACE(budget);
+      ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, ordinal, workers, budget),
+                S_OK);
+      PH_ONLINE_JIT_TABLE *created = nullptr;
+      ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMulshrolate2RX,
+                                           keys.data(), count, flags, &created),
+                S_OK);
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          table(created, &PhOnlineJitReleaseTable);
+      PH_ONLINE_JIT_TABLE_METRICS metrics{};
+      ASSERT_EQ(PhOnlineJitGetTableMetrics(created, &metrics), S_OK);
+      EXPECT_EQ(metrics.NumberOfSolutionsFound, 1u);
+      if (budget == 67) {
+        EXPECT_GT(metrics.NumberOfTableResizeEvents, 0u);
+        EXPECT_EQ(metrics.TotalNumberOfAttemptsWithSmallerTableSizes,
+                  budget * metrics.NumberOfTableResizeEvents);
+      } else {
+        PH_ONLINE_JIT_TABLE_INFO info{};
+        ASSERT_EQ(PhOnlineJitGetTableInfo(created, &info), S_OK);
+        EXPECT_EQ(metrics.NumberOfTableResizeEvents, 0u);
+        EXPECT_EQ(metrics.NumberOfAttempts, 68u);
+        EXPECT_EQ(metrics.NumberOfFailedAttempts, 67u);
+        EXPECT_EQ(info.Seed1, 0x72bb861au);
+        EXPECT_EQ(info.Seed2, 0xca539837u);
+        EXPECT_EQ(info.Seed3, 0x10160d00u);
+      }
+      ASSERT_EQ(PhOnlineJitIndex32Batch(created, keys.data(), count,
+                                        indexes.data()), S_OK);
+      for (uint32_t index = 0; index < count; ++index) {
+        ASSERT_EQ(indexes[index], index);
+      }
+    }
+  }
+}
+
 TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   int ordinal = 0;
   const int status = SelectChm02TestDevice(1, &ordinal);
@@ -1221,6 +1291,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   // A larger valid shift and the unused FastRange shift should survive.
   check_shift(0, 0x40000801u, 0x60001801u, 29, 29, 0);
   check_shift(fast, 0x40000801u, 0x48001801u, 1, 1, 0);
+  CheckChm02LowestAttemptAcrossWorkers(raw);
 }
 #endif
 

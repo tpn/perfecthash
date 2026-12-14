@@ -121,7 +121,6 @@ Return Value:
 
 --*/
 {
-    PGRAPH_VTBL Vtbl;
     HRESULT Result = S_OK;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_TLS_CONTEXT TlsContext;
@@ -183,19 +182,6 @@ Return Value:
     }
 
     //
-    // Create a standalone CPU graph that we will dispatch various routines
-    // to that don't currently have GPU equivalents.
-    //
-
-    Result = Graph->Vtbl->CreateInstance(Graph,
-                                         NULL,
-                                         &IID_PERFECT_HASH_GRAPH,
-                                         PPV(&Graph->CpuGraph));
-    if (FAILED(Result)) {
-        goto Error;
-    }
-
-    //
     // Load the items we need from the TLS context.
     //
 
@@ -212,13 +198,26 @@ Return Value:
     );
 
     //
-    // Mirror the CPU registration policy.  Coverage uses the CUDA summary.
+    // Keep a host oracle only for diagnostics or explicit validation
+    // fallbacks. CPU workers own separate graphs in mixed pools.
     //
 
-    Vtbl = Graph->CpuGraph->Vtbl;
+    if (IsCudaDebugGraph(Graph) ||
+        TableCreateFlags.CompareGpuAndCpuGraphs ||
+        TableCreateFlags.Paranoid ||
+        TableCreateFlags.SkipGraphVerification) {
+        Result = Graph->Vtbl->CreateInstance(Graph,
+                                             NULL,
+                                             &IID_PERFECT_HASH_GRAPH,
+                                             PPV(&Graph->CpuGraph));
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
 
-    Graph->Vtbl->RegisterSolved = Vtbl->RegisterSolved;
-
+    Graph->Vtbl->RegisterSolved = (IsUsingAssigned16(Graph) ?
+                                    GraphRegisterSolved16 :
+                                    GraphRegisterSolved);
     Graph->Vtbl->CalculateAssignedMemoryCoverage = GraphCuFinalizeCoverage;
     Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
         GraphCuFinalizeCoverage;
@@ -324,6 +323,11 @@ Return Value:
 
             if (PushedContext != FALSE) {
 
+                CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
+                if (CU_FAILED(CuResult)) {
+                    CU_ERROR(GraphCuRundown_StreamSynchronize, CuResult);
+                }
+
 #define FREE_DEVICE_ARRAY(Name)                                              \
                 if (Graph->Name != NULL) {                                   \
                     CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name);  \
@@ -345,10 +349,7 @@ Return Value:
 
 #undef FREE_DEVICE_ARRAY
 
-                CuResult = Cu->CtxPopCurrent(NULL);
-                if (CU_FAILED(CuResult)) {
-                    CU_ERROR(GraphCuRundown_CtxPopCurrent, CuResult);
-                }
+                PopChm02Context(DeviceContext);
             }
         }
     }
@@ -390,22 +391,6 @@ Return Value:
             PPV(&Coverage->SubsetHitsPerGpuSector)
         );
 
-        Allocator->Vtbl->FreePointer(
-            Allocator,
-            PPV(&Graph->DeletedEdgesBitmap.Buffer)
-        );
-        Allocator->Vtbl->FreePointer(
-            Allocator,
-            PPV(&Graph->VisitedVerticesBitmap.Buffer)
-        );
-        Allocator->Vtbl->FreePointer(
-            Allocator,
-            PPV(&Graph->AssignedBitmap.Buffer)
-        );
-        Allocator->Vtbl->FreePointer(
-            Allocator,
-            PPV(&Graph->IndexBitmap.Buffer)
-        );
     }
 
     Graph->Vertices3 = NULL;
@@ -554,6 +539,7 @@ Return Value:
     PCU Cu;
     PRTL Rtl;
     HRESULT Result;
+    PVOID Allocation;
     BOOLEAN WantAssigned16;
     CU_RESULT CuResult;
     PGRAPH SpareGraph = NULL;
@@ -646,6 +632,9 @@ Return Value:
         (Graph->NumberOfKeys <= 0x00007fff)
     );
     Graph->Flags.UsingAssigned16 = WantAssigned16;
+    Graph->Vtbl->RegisterSolved = (WantAssigned16 ?
+                                    GraphRegisterSolved16 :
+                                    GraphRegisterSolved);
 
     //
     // Wire up the keys pointer and file name buffer pointer.
@@ -687,12 +676,8 @@ Return Value:
     Graph->CuGraphInfo = (PGRAPH_INFO)DeviceContext->DeviceGraphInfoAddress;
 
     //
-    // Activate the owning CUDA context on the calling thread and log worker
-    // assignment on primary graphs when debug output is enabled.
+    // The worker holds this context for the entire solving loop.
     //
-
-    CuResult = Cu->CtxSetCurrent(DeviceContext->Context);
-    CU_CHECK(CuResult, CtxSetCurrent);
 
     if (Graph == SolveContext->HostGraph && IsCudaDebugGraph(Graph)) {
         CU_DEVICE ActiveDevice;
@@ -829,79 +814,42 @@ Return Value:
 #undef ALLOC_DEVICE_BYTES
 #undef ALLOC_PURE_DEVICE_ARRAY
 
-#define ALLOC_HOST_ALIGNED_ARRAY(Name, Type)        \
-    if (!Graph->Name) {                             \
-        Graph->Name = (Type)(                       \
-            Allocator->Vtbl->AlignedMalloc(         \
-                Allocator,                          \
-                (ULONG_PTR)Info->Name##SizeInBytes, \
-                YMMWORD_ALIGNMENT                   \
-            )                                       \
-        );                                          \
-    } else {                                        \
-        Graph->Name = (Type)(                       \
-            Allocator->Vtbl->AlignedReAlloc(        \
-                Allocator,                          \
-                Graph->Name,                        \
-                (ULONG_PTR)Info->Name##SizeInBytes, \
-                YMMWORD_ALIGNMENT                   \
-            )                                       \
-        );                                          \
-    }                                               \
-    if (!Graph->Name) {                             \
-        Result = E_OUTOFMEMORY;                     \
-        goto Error;                                 \
+//
+// Preserve the previous allocation on failure so rundown can release it.
+//
+
+#define RESIZE_HOST_ARRAY(Owner, Name, Type)          \
+    if (!(Owner)->Name) {                             \
+        Allocation = Allocator->Vtbl->AlignedMalloc(  \
+            Allocator,                                \
+            (SIZE_T)Info->Name##SizeInBytes,          \
+            YMMWORD_ALIGNMENT                         \
+        );                                            \
+    } else {                                          \
+        Allocation = Allocator->Vtbl->AlignedReAlloc( \
+            Allocator,                                \
+            (Owner)->Name,                            \
+            (SIZE_T)Info->Name##SizeInBytes,          \
+            YMMWORD_ALIGNMENT                         \
+        );                                            \
+    }                                                 \
+    if (!Allocation) {                                \
+        Result = E_OUTOFMEMORY;                       \
+        goto Error;                                   \
+    }                                                 \
+    (Owner)->Name = (Type)Allocation
+
+    if (IsCudaDebugGraph(Graph) || TableCreateFlags.CompareGpuAndCpuGraphs) {
+        RESIZE_HOST_ARRAY(Graph, Order, PLONG);
     }
-
-    ALLOC_HOST_ALIGNED_ARRAY(Order, PLONG);
-    ALLOC_HOST_ALIGNED_ARRAY(Assigned, PASSIGNED);
-    ZeroMemory(Graph->Assigned, (SIZE_T)Info->AssignedSizeInBytes);
-
-#undef ALLOC_HOST_ALIGNED_ARRAY
+    if (Chm02NeedsHostAssigned(Graph)) {
+        RESIZE_HOST_ARRAY(Graph, Assigned, PASSIGNED);
+    } else if (Graph->Assigned) {
+        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Assigned));
+    }
 
     Graph->Flags.Vertices3Dirty = TRUE;
     Graph->Flags.CoverageDirty = FALSE;
-
-    //
-    // Set the bitmap sizes and then allocate (or reallocate) the host bitmap
-    // buffers.
-    //
-
-    Graph->DeletedEdgesBitmap.SizeOfBitMap = Graph->TotalNumberOfEdges;
-    Graph->VisitedVerticesBitmap.SizeOfBitMap = Graph->NumberOfVertices;
-    Graph->AssignedBitmap.SizeOfBitMap = Graph->NumberOfVertices;
-    Graph->IndexBitmap.SizeOfBitMap = Graph->NumberOfVertices;
-
-#define ALLOC_HOST_BITMAP_BUFFER(Name)                       \
-    if (Info->Name##BufferSizeInBytes > 0) {                 \
-        if (!Graph->Name.Buffer) {                           \
-            Graph->Name.Buffer = (PULONG)(                   \
-                Allocator->Vtbl->Malloc(                     \
-                    Allocator,                               \
-                    (ULONG_PTR)Info->Name##BufferSizeInBytes \
-                )                                            \
-            );                                               \
-        } else {                                             \
-            Graph->Name.Buffer = (PULONG)(                   \
-                Allocator->Vtbl->ReAlloc(                    \
-                    Allocator,                               \
-                    Graph->Name.Buffer,                      \
-                    (ULONG_PTR)Info->Name##BufferSizeInBytes \
-                )                                            \
-            );                                               \
-        }                                                    \
-        if (!Graph->Name.Buffer) {                           \
-            Result = E_OUTOFMEMORY;                          \
-            goto Error;                                      \
-        }                                                    \
-    }
-
-    ALLOC_HOST_BITMAP_BUFFER(DeletedEdgesBitmap);
-    ALLOC_HOST_BITMAP_BUFFER(VisitedVerticesBitmap);
-    ALLOC_HOST_BITMAP_BUFFER(AssignedBitmap);
-    ALLOC_HOST_BITMAP_BUFFER(IndexBitmap);
-
-#undef ALLOC_HOST_BITMAP_BUFFER
 
     //
     // Check to see if we're in "first graph wins" mode, and have also been
@@ -920,30 +868,6 @@ Return Value:
     Graph->Flags.WantsAssignedMemoryCoverage =
         !BestMemoryCoverageForKeysSubset(Context);
 
-#define ALLOC_HOST_ASSIGNED_ARRAY(Coverage_, Name, Type) \
-    if (!(Coverage_)->Name) {                            \
-        (Coverage_)->Name = (PASSIGNED_##Type##_COUNT)(  \
-            Allocator->Vtbl->AlignedMalloc(              \
-                Allocator,                               \
-                (ULONG_PTR)Info->Name##SizeInBytes,      \
-                YMMWORD_ALIGNMENT                        \
-            )                                            \
-        );                                               \
-    } else {                                             \
-        (Coverage_)->Name = (PASSIGNED_##Type##_COUNT)(  \
-            Allocator->Vtbl->AlignedReAlloc(             \
-                Allocator,                               \
-                (Coverage_)->Name,                       \
-                (ULONG_PTR)Info->Name##SizeInBytes,      \
-                YMMWORD_ALIGNMENT                        \
-            )                                            \
-        );                                               \
-    }                                                    \
-    if (!(Coverage_)->Name) {                            \
-        Result = E_OUTOFMEMORY;                          \
-        goto Error;                                      \
-    }
-
     //
     // Fill out the assigned memory coverage structure and allocate host
     // coverage arrays.
@@ -953,44 +877,18 @@ Return Value:
 
         Coverage = &Graph->AssignedMemoryCoverage;
 
-        ALLOC_HOST_ASSIGNED_ARRAY(Coverage, NumberOfAssignedPerPage, PAGE);
-        ALLOC_HOST_ASSIGNED_ARRAY(Coverage,
-                                  NumberOfAssignedPerCacheLine,
-                                  CACHE_LINE);
-        ALLOC_HOST_ASSIGNED_ARRAY(Coverage,
-                                  NumberOfAssignedPerLargePage,
-                                  LARGE_PAGE);
+        RESIZE_HOST_ARRAY(Coverage,
+                          NumberOfAssignedPerPage,
+                          PASSIGNED_PAGE_COUNT);
+        RESIZE_HOST_ARRAY(Coverage,
+                          NumberOfAssignedPerCacheLine,
+                          PASSIGNED_CACHE_LINE_COUNT);
+        RESIZE_HOST_ARRAY(Coverage,
+                          NumberOfAssignedPerLargePage,
+                          PASSIGNED_LARGE_PAGE_COUNT);
 
         if (Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
-            if (!Coverage->SubsetHitsPerGpuSector) {
-                Coverage->SubsetHitsPerGpuSector = (PULONG)(
-                    Allocator->Vtbl->AlignedMalloc(
-                        Allocator,
-                        (ULONG_PTR)Info->SubsetHitsPerGpuSectorSizeInBytes,
-                        YMMWORD_ALIGNMENT
-                    )
-                );
-                if (!Coverage->SubsetHitsPerGpuSector) {
-                    Result = E_OUTOFMEMORY;
-                    goto Error;
-                }
-            } else {
-                PULONG NewSubsetHitsPerGpuSector;
-
-                NewSubsetHitsPerGpuSector = (PULONG)(
-                    Allocator->Vtbl->AlignedReAlloc(
-                        Allocator,
-                        Coverage->SubsetHitsPerGpuSector,
-                        (ULONG_PTR)Info->SubsetHitsPerGpuSectorSizeInBytes,
-                        YMMWORD_ALIGNMENT
-                    )
-                );
-                if (!NewSubsetHitsPerGpuSector) {
-                    Result = E_OUTOFMEMORY;
-                    goto Error;
-                }
-                Coverage->SubsetHitsPerGpuSector = NewSubsetHitsPerGpuSector;
-            }
+            RESIZE_HOST_ARRAY(Coverage, SubsetHitsPerGpuSector, PULONG);
         }
 
         NumberOfAssignedPerPage = Coverage->NumberOfAssignedPerPage;
@@ -1031,13 +929,15 @@ Return Value:
 
         Coverage16 = &Graph->Assigned16MemoryCoverage;
 
-        ALLOC_HOST_ASSIGNED_ARRAY(Coverage16, NumberOfAssignedPerPage, PAGE);
-        ALLOC_HOST_ASSIGNED_ARRAY(Coverage16,
-                                  NumberOfAssignedPerCacheLine,
-                                  CACHE_LINE);
-        ALLOC_HOST_ASSIGNED_ARRAY(Coverage16,
-                                  NumberOfAssignedPerLargePage,
-                                  LARGE_PAGE);
+        RESIZE_HOST_ARRAY(Coverage16,
+                          NumberOfAssignedPerPage,
+                          PASSIGNED_PAGE_COUNT);
+        RESIZE_HOST_ARRAY(Coverage16,
+                          NumberOfAssignedPerCacheLine,
+                          PASSIGNED_CACHE_LINE_COUNT);
+        RESIZE_HOST_ARRAY(Coverage16,
+                          NumberOfAssignedPerLargePage,
+                          PASSIGNED_LARGE_PAGE_COUNT);
 
         NumberOfAssignedPerPage = Coverage16->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage16->NumberOfAssignedPerLargePage;
@@ -1069,7 +969,7 @@ Return Value:
                    (SIZE_T)Info->NumberOfAssignedPerCacheLineSizeInBytes);
     }
 
-#undef ALLOC_HOST_ASSIGNED_ARRAY
+#undef RESIZE_HOST_ARRAY
 
     //
     // Intentional follow-on to Finalize.
@@ -1111,24 +1011,7 @@ Finalize:
         }
         Graph->Vertices3 = Graph->CpuGraph->Vertices3;
         Graph->VertexPairs = Graph->CpuGraph->VertexPairs;
-        Graph->Vtbl->RegisterSolved = Graph->CpuGraph->Vtbl->RegisterSolved;
     }
-
-    //
-    // Synchronize the prepared host Graph metadata (with device buffer pointers
-    // substituted into the device snapshot) onto DeviceGraph.
-    //
-
-    CuResult = GraphCuSyncHostGraphToDevice(Graph,
-                                            Cu,
-                                            DeviceGraph,
-                                            SolveContext->Stream);
-
-    CU_CHECK(CuResult, MemcpyHtoDAsync);
-
-    //
-    // We're done, finish up.
-    //
 
     goto End;
 
@@ -1242,6 +1125,266 @@ ReserveChm02Attempt(
     }
 }
 
+//
+// Each resident candidate needs one packed degree and neighbor sum per
+// vertex. Limit simultaneous rows to 32K vertices per SM and at most a
+// quarter of available memory. Reuse those rows across up to eight rounds
+// of the same grid. Reserve S_FALSE for a safe scalar retry.
+//
+
+static
+HRESULT
+SubmitChm02Candidates(
+    _Inout_ PPH_CU_DEVICE_CONTEXT Device,
+    _In_ PPH_CU_RUNTIME_CONTEXT Runtime,
+    _Inout_ PPH_CU_BATCH Batch
+    )
+{
+    PCU Cu = Device->Cu;
+    HRESULT Result;
+    CU_RESULT CuResult;
+    SIZE_T FreeBytes;
+    SIZE_T TotalBytes;
+    SIZE_T Size;
+    SIZE_T PerRow;
+    ULONG Rows;
+    ULONG Sms;
+    CU_DEVICE_POINTER Scratch;
+
+    Sms = Device->Device->Attributes.MultiprocessorCount;
+    PerRow = (SIZE_T)Batch->NumberOfVertices * sizeof(ULONGLONG);
+    Rows = Batch->Width;
+    while (Rows > 1 &&
+           (ULONGLONG)Batch->NumberOfVertices * Rows >
+               (ULONGLONG)Sms * 32768) {
+        Rows = (Rows + 1) >> 1;
+    }
+
+    if (Device->BatchBytes < PerRow * Rows + sizeof(Device->BatchResults)) {
+        if (Device->BatchScratch) {
+            CuResult = Cu->MemFree(Device->BatchScratch);
+            CU_CHECK(CuResult, MemFree);
+            Device->BatchScratch = 0;
+            Device->BatchBytes = 0;
+        }
+
+        CuResult = Runtime->MemoryInfo(&FreeBytes, &TotalBytes);
+        CU_CHECK(CuResult, MemGetInfo);
+
+        for (; Rows; Rows >>= 1) {
+            Size = PerRow * Rows + sizeof(Device->BatchResults);
+            if (Size > FreeBytes / 4) {
+                continue;
+            }
+            CuResult = Cu->MemAlloc(&Scratch, Size);
+            if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {
+                continue;
+            }
+            CU_CHECK(CuResult, MemAlloc);
+            Device->BatchScratch = Scratch;
+            Device->BatchBytes = Size;
+            break;
+        }
+        if (!Rows) {
+            return S_FALSE;
+        }
+    }
+
+    Batch->Rows = Rows;
+    Batch->Width = min(Batch->Width, Rows * 8);
+    Batch->Keys = (PULONG)Device->KeysBaseAddress;
+    Batch->Results = (PPH_CU_CANDIDATE)Device->BatchScratch;
+    Batch->Vertices = (PVOID)(Device->BatchScratch +
+                              sizeof(Device->BatchResults));
+
+    Device->BatchWidth = Batch->Width;
+    Result = Runtime->LaunchBatch(Batch, Device->Stream);
+    if (Result == PH_E_NOT_IMPLEMENTED) {
+        return S_FALSE;
+    }
+    if (Result != S_OK && SUCCEEDED(Result)) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+
+Error:
+    return Result;
+}
+
+//
+// A small pageable transfer can wait for its stream. Submit all kernels
+// before starting any copy. Drain every submitted stream on partial failure
+// and keep the result records private until the entire prefix is available.
+//
+
+static
+HRESULT
+CollectChm02Candidates(
+    _Inout_ PPH_CU_DEVICE_CONTEXT Device,
+    _In_ BOOLEAN Copy
+    )
+{
+    HRESULT Result = S_OK;
+    PCU Cu = Device->Cu;
+    CU_RESULT CuResult;
+
+    CuResult = Cu->CtxPushCurrent(Device->Context);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPushCurrent, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    if (Copy) {
+        CuResult = Cu->MemcpyDtoHAsync(
+            Device->BatchResults,
+            Device->BatchScratch,
+            Device->BatchWidth * sizeof(PH_CU_CANDIDATE),
+            Device->Stream
+        );
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(MemcpyDtoHAsync, CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+
+    CuResult = Cu->StreamSynchronize(Device->Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(StreamSynchronize, CuResult);
+        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    if (FAILED(PopChm02Context(Device))) {
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+    return Result;
+}
+
+//
+// The first attempt has already been reserved. Bound speculation by the
+// remaining global budget and by this size's resize point. Only subsequent
+// successful calls to ReserveChm02Attempt can consume the tail. Thus an
+// early winner, target, timeout or cancellation discards unused work.
+//
+
+static
+HRESULT
+PrepareChm02Candidates(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result = S_OK;
+    HRESULT WaitResult;
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPERFECT_HASH_TABLE Table = Context->Table;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+    PCU Cu = Context->Cu;
+    PPH_CU_DEVICE_CONTEXT Device;
+    CU_RESULT CuResult;
+    ULONG Index;
+    ULONG Issued = 0;
+    ULONG Launched = 0;
+    ULONG Width = PH_CU_MAX_CANDIDATES;
+    ULONG Count = Runtime->DeviceCount;
+    ULONGLONG First = Graph->Attempt;
+    ULONGLONG Total = Context->TotalNumberOfAttemptsWithSmallerTableSizes +
+                      First - 1;
+    PH_CU_BATCH Batch = { 0 };
+
+    Runtime->Available = 0;
+    Runtime->Cursor = 0;
+    if (Graph->NumberOfVertices > (1u << 22) ||
+        Graph->NumberOfSeeds > ARRAYSIZE(Batch.SeedMasks)) {
+        return S_FALSE;
+    }
+
+    if (FirstSolvedGraphWins(Context)) {
+        if (First <= 8) {
+            Width = 8;
+        } else if (First <= 24) {
+            Width = 16;
+        }
+    }
+    if (Context->FixedAttempts && Width > Context->FixedAttempts - Total) {
+        Width = (ULONG)(Context->FixedAttempts - Total);
+    }
+    if (Context->MaxAttempts && Width > Context->MaxAttempts - Total) {
+        Width = (ULONG)(Context->MaxAttempts - Total);
+    }
+    if (Context->ResizeTableThreshold &&
+        (FirstSolvedGraphWins(Context) || !Context->FinishedCount) &&
+        Width > Context->ResizeTableThreshold - First + 1) {
+        Width = (ULONG)(Context->ResizeTableThreshold - First + 1);
+    }
+    Count = min(Count, Width);
+    if (!Count) {
+        return S_FALSE;
+    }
+
+    Batch.SizeOfStruct = sizeof(Batch);
+    Batch.Seed = Context->RngFlags.UseDefaultStartSeed ?
+                 RNG_DEFAULT_SEED : Context->RngSeed;
+    Batch.Offset = Context->RngOffset;
+    Batch.Stride = FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ? 1 : 2;
+    Batch.HashFunctionId = Table->HashFunctionId;
+    Batch.HashShift = Table->HashShift;
+    Batch.NumberOfSeeds = Graph->NumberOfSeeds;
+    Batch.NumberOfKeys = Graph->NumberOfKeys;
+    Batch.NumberOfVertices = Graph->NumberOfVertices;
+    Batch.VertexModulus = Graph->VertexModulus;
+    Batch.VertexMask = Graph->VertexMask;
+    Batch.Normalize = !IsDisableOddSeeds(Table);
+    Batch.Bipartite = Table->State.UsingBipartite;
+    Batch.FastRange = Table->State.UsingFastRange;
+    if (Context->SeedMasks) {
+        CopyInline(Batch.SeedMasks, &Context->SeedMasks->Mask1,
+                   Batch.NumberOfSeeds * sizeof(ULONG));
+    }
+
+    for (Index = 0; Index < Count; Index++) {
+        Device = Runtime->BatchDevices[Index];
+        Batch.Attempt = First + Issued;
+        Batch.Subsequence = Context->RngSubsequence + 1 +
+                            (Batch.Attempt - 1) * Batch.Stride;
+        Batch.Width = (Width - Issued + Count - Index - 1) / (Count - Index);
+
+        CuResult = Cu->CtxPushCurrent(Device->Context);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPushCurrent, CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            break;
+        }
+
+        Launched++;
+        Result = SubmitChm02Candidates(Device, Runtime, &Batch);
+        if (FAILED(PopChm02Context(Device))) {
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+        if (Result != S_OK) {
+            break;
+        }
+        Issued += Device->BatchWidth;
+    }
+
+    for (Index = 0; Index < Launched; Index++) {
+        Device = Runtime->BatchDevices[Index];
+        WaitResult = CollectChm02Candidates(Device, Result == S_OK);
+        if (FAILED(WaitResult)) {
+            Result = WaitResult;
+        }
+    }
+    if (Result != S_OK) {
+        return Result;
+    }
+
+    for (Index = 0; Index < Count; Index++) {
+        Device = Runtime->BatchDevices[Index];
+        CopyInline(&Runtime->Batch[Runtime->Available],
+                   Device->BatchResults,
+                   Device->BatchWidth * sizeof(PH_CU_CANDIDATE));
+        Runtime->Available += Device->BatchWidth;
+    }
+    return S_OK;
+}
+
 GRAPH_RESET GraphCuReset;
 
 _Use_decl_annotations_
@@ -1282,9 +1425,9 @@ Return Value:
     PGRAPH_INFO Info;
     HRESULT Result;
     CU_RESULT CuResult;
-    PGRAPH DeviceGraph;
+    PPH_CU_RUNTIME_CONTEXT Runtime;
     BOOLEAN GpuOnly;
-    BOOLEAN UseCpuGraph;
+    BOOLEAN PairedSubsequences;
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
@@ -1307,6 +1450,7 @@ Return Value:
     Result = S_OK;
     Context = Graph->Context;
     Cu = Context->Cu;
+    Runtime = Context->CuRuntimeContext;
     Info = Graph->Info;
     Rtl = Context->Rtl;
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
@@ -1334,13 +1478,40 @@ Return Value:
     ++Graph->ThreadAttempt;
 
     //
+    // A large first-winner solve often succeeds immediately. Start that
+    // case on the scalar path. Subsequent attempts can amortize a batch.
+    //
+
+    if (Runtime->UseBatch &&
+        !(Graph->Attempt == 1 && Graph->NumberOfKeys > 65536 &&
+          FirstSolvedGraphWins(Context))) {
+        Runtime->Current = NULL;
+        if (Runtime->Cursor == Runtime->Available) {
+            Result = PrepareChm02Candidates(Graph);
+            if (FAILED(Result)) {
+                return Result;
+            }
+            if (Result == S_FALSE) {
+                Runtime->UseBatch = FALSE;
+                Result = S_OK;
+            }
+        }
+        if (Runtime->UseBatch) {
+            MAYBE_STOP_GRAPH_SOLVING(Graph);
+            Runtime->Current = &Runtime->Batch[Runtime->Cursor++];
+        }
+    }
+
+    //
     // Only clear device Vertices3 when a previous attempt actually populated
     // it (failed HashKeys collision checks exit before touching Vertices3).
     // Order, PeeledVertices, and VertexPairs are overwritten on use, and
     // Assigned is zeroed on device inside GraphCuAssign on the winning solve.
     //
 
-    if (Graph->Flags.Vertices3Dirty != FALSE) {
+    if (Graph->Flags.Vertices3Dirty &&
+        (!Runtime->Current || Runtime->ValidateBatch ||
+         Runtime->Current->Deleted == Graph->NumberOfKeys)) {
         if (Info->Vertices3SizeInBytes > 0) {
             ASSERT(0 == Info->Vertices3SizeInBytes -
                    ((Info->Vertices3SizeInBytes >> 3) << 3));
@@ -1391,27 +1562,13 @@ Return Value:
     RESET_GRAPH_COUNTERS();
 
     //
-    // A GPU-only pool pairs the odd Philox subsequences for the GPU
-    // with the even ones for its CPU oracle, relative to --RngSubsequence.
-    // This preserves the RNG draws for a single GPU worker. Both graphs
-    // share a logical attempt number, so GraphLoadNewSeeds now applies
-    // its even-attempt rules to the GPU as well. The final seeds can
-    // differ from earlier versions.
-    //
-    // Without an oracle or in a mixed pool, independent workers use the
-    // reserved attempt directly.
-    //
-    // (Remember that the PRNG we support, Philox4x3210, is primarily included
-    // in order to yield consistent benchmarking environments.  If actual graph
-    // solving is being done in order to generate perfect hash tables, then the
-    // --Rng=System should always be used, as this will yield much better random
-    // numbers (at the expense of varying runtimes, so, not useful if you're
-    // benchmarking).)
+    // GPU-only coverage solves historically drew the odd subsequences
+    // for GPU attempts. Preserve that schedule even without a CPU oracle.
     //
 
     GpuOnly = (Context->CuConcurrency == Context->MaximumConcurrency);
-    UseCpuGraph = (Graph->CpuGraph != NULL &&
-                   !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context));
+    PairedSubsequences = (GpuOnly &&
+                          !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context));
     Rng = Graph->Rng;
     Result = Rng->Vtbl->InitializePseudo(
         Rng,
@@ -1419,7 +1576,7 @@ Return Value:
         &Context->RngFlags,
         Context->RngSeed,
         Context->RngSubsequence + Graph->Attempt +
-            (GpuOnly && UseCpuGraph ? Graph->Attempt - 1 : 0),
+            (PairedSubsequences ? Graph->Attempt - 1 : 0),
         Context->RngOffset
     );
 
@@ -1435,7 +1592,7 @@ Return Value:
 
     if (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
         Graph->Flags.CoverageDirty == FALSE) {
-        goto CopyGraphToDevice;
+        goto ResetCpuGraph;
     }
 
     Graph->Flags.CoverageDirty = FALSE;
@@ -1531,22 +1688,9 @@ Return Value:
         Coverage16->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
     }
 
-CopyGraphToDevice:
+ResetCpuGraph:
 
-    //
-    // Synchronize the reset host-backed Graph metadata (with device buffer
-    // pointers substituted into the device snapshot) onto DeviceGraph.
-    //
-
-    DeviceGraph = Graph->CuDeviceGraph;
-    CuResult = GraphCuSyncHostGraphToDevice(Graph,
-                                            Cu,
-                                            DeviceGraph,
-                                            SolveContext->Stream);
-
-    CU_CHECK(CuResult, MemcpyHtoDAsync);
-
-    if (UseCpuGraph) {
+    if (Graph->CpuGraph) {
         Result = GraphResetForAttempt(Graph->CpuGraph, Graph->Attempt);
         if (FAILED(Result)) {
             PH_ERROR(GraphReset_CpuGraphReset, Result);
@@ -1596,7 +1740,8 @@ GraphCuLoadNewSeeds(
     PRTL Rtl;
     HRESULT Result;
     CU_RESULT CuResult;
-    PGRAPH DeviceGraph;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
+    PPH_CU_CANDIDATE Candidate = Runtime->Current;
 
     Result = GraphLoadNewSeeds(Graph);
     if (FAILED(Result)) {
@@ -1604,12 +1749,30 @@ GraphCuLoadNewSeeds(
         goto End;
     }
 
+    //
+    // Independently replay every committed draw, including rejections.
+    // Only a promoted candidate needs device graph metadata and seeds.
+    //
+
+    if (Candidate) {
+        if (Candidate->Deleted > Graph->NumberOfKeys ||
+            (Candidate->Deleted &&
+             (Candidate->WarpCollision || Candidate->VertexCollision)) ||
+            memcmp(Candidate->Seeds, Graph->Seeds,
+                   Graph->NumberOfSeeds * sizeof(ULONG)) != 0) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        if (!Runtime->ValidateBatch &&
+            Candidate->Deleted != Graph->NumberOfKeys) {
+            return S_OK;
+        }
+    }
+
     Cu = Graph->CuSolveContext->DeviceContext->Cu;
-    DeviceGraph = Graph->CuDeviceGraph;
-    CuResult = Cu->MemcpyHtoDAsync((CU_DEVICE_POINTER)&DeviceGraph->Seeds[0],
-                                   Graph->Seeds,
-                                   Graph->NumberOfSeeds * sizeof(ULONG),
-                                   Graph->CuSolveContext->Stream);
+    CuResult = GraphCuSyncHostGraphToDevice(Graph,
+                                            Cu,
+                                            Graph->CuDeviceGraph,
+                                            Graph->CuSolveContext->Stream);
 
     if (CU_FAILED(CuResult)) {
         CU_ERROR(GraphCuLoadNewSeeds_MemcpyHtoDAsync, CuResult);
@@ -1871,6 +2034,9 @@ GraphCuAddKeys(
     LARGE_INTEGER End;
     PCU Cu;
     HRESULT Result;
+    HRESULT Expected = S_OK;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
+    PPH_CU_CANDIDATE Candidate = Runtime->Current;
 
     //
     // Keys have already been prepared on the GPU, so we don't need to use
@@ -1882,6 +2048,21 @@ GraphCuAddKeys(
 
     Cu = Graph->CuSolveContext->DeviceContext->Cu;
 
+    if (Candidate) {
+        if (Candidate->WarpCollision) {
+            Expected = PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE;
+        } else if (Candidate->VertexCollision) {
+            Expected = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+        }
+        if (!Runtime->ValidateBatch &&
+            Candidate->Deleted != Graph->NumberOfKeys) {
+            Graph->CuHashKeysResult = Expected;
+            Graph->CuVertexCollisionFailures = Candidate->VertexCollision;
+            Graph->CuWarpVertexCollisionFailures = Candidate->WarpCollision;
+            return Expected;
+        }
+    }
+
     QueryPerformanceCounter(&Start);
 
     Result = Cu->AddKeys(Graph,
@@ -1889,6 +2070,12 @@ GraphCuAddKeys(
                          Graph->CuThreadsPerBlock,
                          Graph->CuSharedMemory);
 
+    if (Candidate && Result != Expected &&
+        (SUCCEEDED(Result) ||
+         Result == PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE ||
+         Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE)) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
     if (SUCCEEDED(Graph->CuHashKeysResult)) {
         Graph->Flags.Vertices3Dirty = TRUE;
     }
@@ -1923,17 +2110,13 @@ GraphCuIsAcyclic(
     PRTL Rtl;
     PKEY Keys;
     HRESULT Result;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
+    PPH_CU_CANDIDATE Candidate = Runtime->Current;
     PGRAPH_INFO Info;
     ULONG NumberOfKeys;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_CONTEXT Context;
 
-#if 0
-    PGRAPH DeviceGraph;
-    SIZE_T SizeInBytes;
-    CU_RESULT CuResult;
-    CU_DEVICE_POINTER DeviceVertexPairs;
-#endif
     PPH_CU_SOLVE_CONTEXT SolveContext;
 
     SolveContext = Graph->CuSolveContext;
@@ -1941,10 +2124,23 @@ GraphCuIsAcyclic(
 
     QueryPerformanceCounter(&Start);
 
-    Result = Cu->IsAcyclic(Graph,
-                           Graph->CuBlocksPerGrid,
-                           Graph->CuThreadsPerBlock,
-                           Graph->CuSharedMemory);
+    if (Candidate && !Runtime->ValidateBatch &&
+        Candidate->Deleted != Graph->NumberOfKeys) {
+        Graph->DeletedEdgeCount = Candidate->Deleted;
+        Graph->OrderIndex = (LONG)(Graph->NumberOfKeys - Candidate->Deleted);
+        Result = PH_E_GRAPH_CYCLIC_FAILURE;
+    } else {
+        Result = Cu->IsAcyclic(Graph,
+                               Graph->CuBlocksPerGrid,
+                               Graph->CuThreadsPerBlock,
+                               Graph->CuSharedMemory);
+        if (Candidate &&
+            (SUCCEEDED(Result) || Result == PH_E_GRAPH_CYCLIC_FAILURE) &&
+            (Candidate->Deleted != Graph->DeletedEdgeCount ||
+             (Candidate->Deleted == Graph->NumberOfKeys) != (Result == S_OK))) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+    }
 
     if (IsCudaDebugGraph(Graph)) {
         fprintf(stderr,
@@ -1980,49 +2176,6 @@ GraphCuIsAcyclic(
         return Result;
     }
 
-#if 0
-
-    //
-    // We successfully used the GPU to determine that the graph was acyclic.
-    // We now need to repeat the process on the CPU graph as a prerequisite to
-    // performing the solving step.
-    //
-    // First, copy the vertex pairs from the GPU to the CPU.  Then, dispatch
-    // a CPU graph call to IsAcyclic(), which will prime the Order[] array
-    // correctly.
-    //
-
-    DeviceGraph = Graph->CuDeviceGraph;
-    DeviceVertexPairs = (CU_DEVICE_POINTER)DeviceGraph->VertexPairs;
-    if (IsUsingAssigned16(Graph)) {
-        SizeInBytes = Graph->NumberOfVertices * sizeof(VERTEX16_PAIR);
-    } else {
-        SizeInBytes = Graph->NumberOfVertices * sizeof(VERTEX_PAIR);
-    }
-    CuResult = Cu->MemcpyDtoHAsync((PVOID)Graph->VertexPairs,
-                                  (CU_DEVICE_POINTER)DeviceVertexPairs,
-                                  SizeInBytes,
-                                  SolveContext->Stream);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(GraphCuIsAcyclic_MemcpyDtoHAsync_VertexPairs, CuResult);
-        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
-
-    //
-    // Synchronize the stream before calling IsAcyclic() on the CPU graph.
-    //
-
-    CuResult = Cu->StreamSynchronize(SolveContext->Stream);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(GraphCuIsAcyclic_StreamSynchronize, CuResult);
-        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
-
-    //
-    // Now, finally, repeat the IsAcyclic() call on the CPU graph.
-    //
-
-#endif
 
     //
     // Initialize aliases.
@@ -2035,8 +2188,10 @@ GraphCuIsAcyclic(
     NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
     Keys = (PKEY)Table->Keys->KeyArrayBaseAddress;
 
-    ASSERT(Graph->CpuGraph != NULL);
     ASSERT(Graph->Impl == 3);
+    if (!Graph->CpuGraph) {
+        goto Acyclic;
+    }
 
     if (Graph->CpuGraph->Flags.Vertices3Dirty != FALSE &&
         Info->Vertices3SizeInBytes > 0) {
@@ -2059,11 +2214,11 @@ GraphCuIsAcyclic(
     // GPU assignment (Cu->Assign) consumes DeviceGraph->Order (CuDeviceOrder)
     // directly in device VRAM, and no non-debug host path or file writer reads
     // Graph->Order or Graph->CpuGraph->Order.  Copy CuDeviceOrder back to host
-    // memory only when PH_DEBUG_CUDA_CHM02=1 (IsCudaDebugGraph) so the debug
-    // peel-order validator and CPU oracle comparison can inspect it.
+    // memory only for the debug oracle or an explicit CPU comparison.
     //
 
-    if (IsCudaDebugGraph(Graph)) {
+    if (IsCudaDebugGraph(Graph) ||
+        Table->TableCreateFlags.CompareGpuAndCpuGraphs) {
         CU_RESULT CuResult;
         HRESULT CpuAcyclicResult;
         HRESULT GpuOrderValidationResult;
@@ -2136,7 +2291,19 @@ GraphCuIsAcyclic(
                 "[GraphCuIsAcyclic] CpuAcyclicOracleResult=0x%08x\n",
                 (unsigned)CpuAcyclicResult);
 
-        if (SUCCEEDED(CpuAcyclicResult)) {
+        if (CpuAcyclicResult == PH_E_GRAPH_CYCLIC_FAILURE) {
+            InterlockedIncrement64(
+                &Context->GpuIsAcyclicButCpuIsCyclicFailures);
+        }
+        if (SUCCEEDED(GpuOrderValidationResult) && SUCCEEDED(CpuAcyclicResult)) {
+            InterlockedIncrement64(&Context->GpuAndCpuIsAcyclicSuccess);
+        } else if (Table->TableCreateFlags.CompareGpuAndCpuGraphs) {
+            Graph->Flags.IsAcyclic = FALSE;
+            Graph->CpuGraph->Flags.IsAcyclic = FALSE;
+            return (FAILED(GpuOrderValidationResult) ?
+                    GpuOrderValidationResult : CpuAcyclicResult);
+        }
+        if (IsCudaDebugGraph(Graph) && SUCCEEDED(CpuAcyclicResult)) {
             MismatchIndex = (ULONG)-1;
 
             if (IsUsingAssigned16(Graph)) {
@@ -2182,10 +2349,6 @@ GraphCuIsAcyclic(
                    (SIZE_T)Info->OrderSizeInBytes);
     }
 
-    Graph->Flags.IsAcyclic = TRUE;
-    Graph->DeletedEdgeCount = NumberOfKeys;
-    Graph->OrderIndex = 0;
-
     Graph->CpuGraph->Flags.IsAcyclic = TRUE;
     Graph->CpuGraph->DeletedEdgeCount = NumberOfKeys;
 
@@ -2195,7 +2358,11 @@ GraphCuIsAcyclic(
         Graph->CpuGraph->OrderIndex = 0;
     }
 
-    InterlockedIncrement64(&Context->GpuAndCpuIsAcyclicSuccess);
+Acyclic:
+
+    Graph->Flags.IsAcyclic = TRUE;
+    Graph->DeletedEdgeCount = NumberOfKeys;
+    Graph->OrderIndex = 0;
 
     QueryPerformanceCounter(&End);
     CaptureCuElapsedMicroseconds(Graph,
@@ -2313,12 +2480,8 @@ GraphCuVerify(
                                  End,
                                  &Graph->CuVerifyElapsedMicroseconds);
 
-    CuResult = Cu->CtxPopCurrent(NULL);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(GraphCuVerify_CtxPopCurrent, CuResult);
-        if (SUCCEEDED(Result)) {
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-        }
+    if (FAILED(PopChm02Context(DeviceContext))) {
+        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
     if (IsCudaDebugGraph(Graph)) {

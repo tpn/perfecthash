@@ -18,6 +18,7 @@ Abstract:
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PerfectHashOnlineJitPrivate.h"
 #include "Chm02Private.h"
+#include <cuda_runtime_api.h>
 #include <stdio.h>
 #include <string.h>
 #ifndef PH_WINDOWS
@@ -27,6 +28,14 @@ Abstract:
 extern
 int
 SelectChm02TestDevice(
+    _In_ int Workers,
+    _Out_ int *Ordinal
+    );
+
+extern
+int
+SelectNextChm02TestDevice(
+    _In_ int First,
     _In_ int Workers,
     _Out_ int *Ordinal
     );
@@ -375,6 +384,456 @@ InitializeTableOptions(
         BestCoverageTypeHighestNumberOfEmptyCacheLinesId;
 }
 
+static
+int
+CompareTestKeys(
+    _In_ const void *Left,
+    _In_ const void *Right
+    )
+{
+    const ULONG A = *(const ULONG *)Left;
+    const ULONG B = *(const ULONG *)Right;
+
+    return (A > B) - (A < B);
+}
+
+//
+// Scope driver hooks to the ordered coordinator's Reset. This prevents
+// graph rundown from hiding a missing wait on a partially submitted wave.
+//
+
+typedef enum _BATCH_FAULT {
+    CorruptRejectedSeed,
+    PromoteCyclicGraph,
+    FailFirstDrain,
+    FailSecondLaunch,
+    FailSecondCopy,
+    FailSecondDrain,
+    FallBackAfterWave,
+    RetryWithoutFault
+} BATCH_FAULT;
+
+typedef struct _BATCH_PROBE {
+    BATCH_FAULT Fault;
+    ULONG ExpectedMask;
+    ULONG LaunchMask;
+    ULONG CopyMask;
+    ULONG DrainMask;
+    BOOLEAN Injected;
+    BOOLEAN EarlyCopy;
+    BOOLEAN Published;
+    BOOLEAN Consumed;
+    BOOLEAN Fallback;
+    PPH_CU_DEVICE_CONTEXT Devices;
+    PPH_CU_LAUNCH_BATCH Launch;
+    PCU_MEMCPY_DEVICE_TO_HOST_ASYNC Copy;
+    PCU_STREAM_SYNCHRONIZE Wait;
+} BATCH_PROBE;
+
+static BATCH_PROBE Probe;
+
+static
+HRESULT
+LaunchBatchWithFault(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    )
+{
+    HRESULT Result;
+    ULONG Mask = (Stream == Probe.Devices[1].Stream ? 2 : 1);
+
+    if (Probe.Fault == FallBackAfterWave && Probe.Consumed &&
+        (Probe.ExpectedMask == 1 || Mask == 2)) {
+        Probe.Injected = TRUE;
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    if (Probe.Fault == FailSecondLaunch && Mask == 2) {
+        Probe.Injected = TRUE;
+        return PH_E_CUDA_ERROR;
+    }
+    Result = Probe.Launch(Batch, Stream);
+    if (Result == S_OK) {
+        Probe.LaunchMask |= Mask;
+    }
+    return Result;
+}
+
+static
+CU_RESULT
+CopyBatchResults(
+    _Out_writes_bytes_(Bytes) PVOID Target,
+    _In_ CU_DEVICE_POINTER Source,
+    _In_ SIZE_T Bytes,
+    _In_opt_ CU_STREAM Stream
+    )
+{
+    ULONG Index = (Stream == Probe.Devices[1].Stream ? 1 : 0);
+
+    if (Target == Probe.Devices[Index].BatchResults) {
+        Probe.CopyMask |= 1u << Index;
+        if (Probe.LaunchMask != Probe.ExpectedMask) {
+            Probe.EarlyCopy = TRUE;
+        }
+        if (Probe.Fault == FailSecondCopy && Index == 1) {
+            Probe.Injected = TRUE;
+            return CUDA_ERROR_INVALID_VALUE;
+        }
+    }
+    return Probe.Copy(Target, Source, Bytes, Stream);
+}
+
+static
+CU_RESULT
+DrainBatchStream(
+    _In_ CU_STREAM Stream
+    )
+{
+    CU_RESULT Status;
+    PPH_CU_CANDIDATE Lane;
+    ULONG Mask = (Stream == Probe.Devices[1].Stream ? 2 : 1);
+
+    Status = Probe.Wait(Stream);
+    if (CU_FAILED(Status)) {
+        return Status;
+    }
+    Probe.DrainMask |= Mask;
+    if (!(Probe.CopyMask & Mask)) {
+        return Status;
+    }
+    if ((Probe.Fault == FailFirstDrain && Mask == 1) ||
+        (Probe.Fault == FailSecondDrain && Mask == 2)) {
+        Probe.Injected = TRUE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+
+    //
+    // Serial peeling rejects the first candidate. Alter the completed
+    // result before the coordinator can copy it into the attempt queue.
+    //
+
+    Lane = Probe.Devices[0].BatchResults;
+    if (Mask == 1 && Lane->Deleted < 4096) {
+        if (Probe.Fault == CorruptRejectedSeed) {
+            Lane->Seeds[0] ^= 2;
+            Probe.Injected = TRUE;
+        } else if (Probe.Fault == PromoteCyclicGraph) {
+            Lane->Deleted = 4096;
+            Probe.Injected = TRUE;
+        }
+    }
+    return Status;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+ResetWithBatchFault(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PCU Cu = Graph->Context->Cu;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
+
+    if (!Runtime->Ordered || !Runtime->UseBatch || Probe.Injected ||
+        Runtime->CuDeviceContexts->NumberOfDeviceContexts != 2) {
+        return OriginalReset(Graph);
+    }
+    Probe.Devices = Runtime->CuDeviceContexts->DeviceContexts;
+    Probe.Launch = Runtime->LaunchBatch;
+    Probe.Copy = Cu->MemcpyDtoHAsync;
+    Probe.Wait = Cu->StreamSynchronize;
+    Runtime->LaunchBatch = LaunchBatchWithFault;
+    Cu->MemcpyDtoHAsync = CopyBatchResults;
+    Cu->StreamSynchronize = DrainBatchStream;
+    Result = OriginalReset(Graph);
+    Runtime->LaunchBatch = Probe.Launch;
+    Cu->MemcpyDtoHAsync = Probe.Copy;
+    Cu->StreamSynchronize = Probe.Wait;
+    Probe.Devices = NULL;
+    if (Runtime->Current) {
+        Probe.Consumed = TRUE;
+    }
+    if (Probe.Injected && Runtime->Ordered && !Runtime->UseBatch &&
+        !Runtime->Current) {
+        Probe.Fallback = TRUE;
+    }
+    if (FAILED(Result) && (Runtime->Available || Runtime->Current)) {
+        Probe.Published = TRUE;
+    }
+    return Result;
+}
+
+static
+int
+CheckBatchFaults(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_reads_(Count) PULONG Keys,
+    _In_ ULONG Count
+    )
+{
+    const struct {
+        BATCH_FAULT Fault;
+        BOOLEAN Pair;
+        HRESULT Result;
+    } Cases[] = {
+        { CorruptRejectedSeed, FALSE, PH_E_INVARIANT_CHECK_FAILED },
+        { PromoteCyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
+        { FailFirstDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FallBackAfterWave, FALSE, S_OK },
+        { RetryWithoutFault, FALSE, S_OK },
+        { FailSecondLaunch, TRUE, PH_E_CUDA_ERROR },
+        { FailSecondCopy, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailFirstDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailSecondDrain, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FallBackAfterWave, TRUE, S_OK },
+        { RetryWithoutFault, TRUE, S_OK }
+    };
+    int Cooperative;
+    int Other = -1;
+    int Status;
+    ULONG Ordinals[] = { Online->CuDeviceOrdinal, 0 };
+    ULONG Index;
+    HRESULT Result;
+    PTABLE_INFO_ON_DISK Info;
+    PPERFECT_HASH_TABLE Table = NULL;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+    const char *Force = getenv("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK");
+
+    if (IsPerfectHashCudaDebugEnabled() || (Force && *Force && *Force != '0')) {
+        return 0;
+    }
+    if (cudaDeviceGetAttribute(&Cooperative, cudaDevAttrCooperativeLaunch,
+                               (int)Ordinals[0]) != cudaSuccess) {
+        return 1;
+    }
+    if (!Cooperative) {
+        return 0;
+    }
+    Status = SelectNextChm02TestDevice((int)Ordinals[0] + 1, 2, &Other);
+    if ((Status && Status != 77) ||
+        cudaSetDevice((int)Ordinals[0]) != cudaSuccess) {
+        return 1;
+    }
+    if (Other >= 0) {
+        if (cudaDeviceGetAttribute(&Cooperative, cudaDevAttrCooperativeLaunch,
+                                   Other) != cudaSuccess) {
+            return 1;
+        }
+        if (!Cooperative) {
+            Other = -1;
+        }
+    }
+
+    //
+    // With two workers on one physical device only its first record
+    // should launch. Use two explicit ordinals for cross-device faults.
+    //
+
+    InitializeTableOptions(2, Ordinals, &Flags, &Create, Params);
+    Flags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
+    Params[2].Id = TableCreateParameterRngSeedId;
+    Params[2].AsULongLong = 14721;
+    Params[3].AsValueArray.NumberOfValues = ARRAYSIZE(Ordinals);
+    Params[4].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[4].AsULong = 128;
+
+    for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
+        if (Cases[Index].Pair && Other < 0) {
+            continue;
+        }
+        Ordinals[1] = (Cases[Index].Pair ? (ULONG)Other : Ordinals[0]);
+        memset(&Probe, 0, sizeof(Probe));
+        Probe.Fault = Cases[Index].Fault;
+        Probe.ExpectedMask = (Cases[Index].Pair ? 3 : 1);
+        OriginalReset = GraphCuInterface.Reset;
+        GraphCuInterface.Reset = ResetWithBatchFault;
+        Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+            Online->Online,
+            PerfectHashChm02AlgorithmId,
+            PerfectHashHashMulshrolate2RXFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            Count,
+            Keys,
+            NULL,
+            &Flags,
+            &Create,
+            2,
+            &Table
+        );
+        GraphCuInterface.Reset = OriginalReset;
+        if (Result != Cases[Index].Result || Probe.Published ||
+            Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
+            Probe.Injected != (Probe.Fault != RetryWithoutFault) ||
+            Probe.LaunchMask != (Probe.Fault == FailSecondLaunch ?
+                                 1 : Probe.ExpectedMask) ||
+            (Probe.DrainMask & Probe.LaunchMask) != Probe.LaunchMask ||
+            (Probe.Fault == FailSecondLaunch && Probe.CopyMask) ||
+            (Probe.Fault == FallBackAfterWave && !Probe.Fallback)) {
+            goto Error;
+        }
+        if (!Table) {
+            continue;
+        }
+
+        //
+        // The independent serial reference wins on attempt 37. The
+        // fallback case consumes a real wave before declining the next.
+        //
+
+        Info = Table->TableInfoOnDisk;
+        if (!Info || Info->NumberOfAttempts != 37 ||
+            Info->NumberOfFailedAttempts != 36 ||
+            Info->NumberOfSolutionsFound != 1 ||
+            Info->NumberOfTableResizeEvents ||
+            Info->TotalNumberOfAttemptsWithSmallerTableSizes ||
+            Info->Seed1 != 2443198333u || Info->Seed2 != 1294488891u ||
+            Info->Seed3 != 421337344u) {
+            goto Error;
+        }
+        RELEASE(Table);
+    }
+    if (Other >= 0) {
+        fprintf(stderr, "Chm02 batch faults passed on CUDA ordinals %u,%u.\n",
+                (unsigned)Ordinals[0], (unsigned)Ordinals[1]);
+    }
+    return 0;
+
+Error:
+    fprintf(stderr, "Batch fault %u injected=%u published=%u "
+            "early=%u launch=%u copy=%u drain=%u result=0x%08x\n",
+            (unsigned)Index, (unsigned)Probe.Injected,
+            (unsigned)Probe.Published, (unsigned)Probe.EarlyCopy,
+            (unsigned)Probe.LaunchMask, (unsigned)Probe.CopyMask,
+            (unsigned)Probe.DrainMask, (unsigned)Result);
+    RELEASE(Table);
+    return 1;
+}
+
+//
+// The first solvable Philox subsequence for this sorted permutation is 51.
+// With coverage enabled, attempts use 23,25,... and the first winner is
+// attempt 15. The next winners are 46,48,49. Without coverage the stream
+// is 23,24,... and the winner is attempt 29. These counts were established
+// by independent serial peeling. Exercise the boundary before success and
+// partial speculative batches on both sides of 32 candidates.
+//
+
+static
+int
+CheckSeedOrder(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN Budget
+    )
+{
+    const struct {
+        PERFECT_HASH_TABLE_CREATE_PARAMETER_ID Limit;
+        ULONG Attempts;
+        ULONG Solutions;
+        BOOLEAN SkipCoverage;
+    } Cases[] = {
+        { TableCreateParameterFixedAttemptsId, 14, 0, FALSE },
+        { TableCreateParameterMaxAttemptsId, 15, 1, FALSE },
+        { TableCreateParameterMinAttemptsId, 31, 1, FALSE },
+        { TableCreateParameterFixedAttemptsId, 33, 1, FALSE },
+        { TableCreateParameterFixedAttemptsId, 49, 4, FALSE },
+        { TableCreateParameterAttemptsBeforeTableResizeId, 28, 0, TRUE },
+        { TableCreateParameterAttemptsBeforeTableResizeId, 29, 1, TRUE }
+    };
+    ULONG Keys[4096];
+    ULONG Ordinal = Online->CuDeviceOrdinal;
+    ULONG Index;
+    ULONG Offset;
+    ULONG Value;
+    ULONG Actual;
+    HRESULT Result;
+    PTABLE_INFO_ON_DISK Info;
+    PPERFECT_HASH_TABLE Table = NULL;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+
+    for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
+        Value = (Offset + 2u) * 0x9e3779b9u;
+        Value = (Value ^ (Value >> 16)) * 0x85ebca6bu;
+        Value = (Value ^ (Value >> 13)) * 0xc2b2ae35u;
+        Keys[Offset] = Value ^ (Value >> 16);
+    }
+    qsort(Keys, ARRAYSIZE(Keys), sizeof(Keys[0]), CompareTestKeys);
+    if (Budget) {
+        return CheckBatchFaults(Online, Keys, ARRAYSIZE(Keys));
+    }
+
+    InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
+    Create.NumberOfElements = ARRAYSIZE(Params);
+    Params[2].Id = TableCreateParameterRngSeedId;
+    Params[2].AsULongLong = 12391;
+    Params[4].Id = TableCreateParameterRngSubsequenceId;
+    Params[4].AsULongLong = 22;
+    Params[5].Id = TableCreateParameterMaxNumberOfTableResizesId;
+    Params[5].AsULong = 0;
+
+    for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
+        Flags.SkipMemoryCoverageInFirstGraphWinsMode =
+            Cases[Index].SkipCoverage;
+        Params[6].Id = Cases[Index].Limit;
+        Params[6].AsULong = Cases[Index].Attempts;
+        Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+            Online->Online,
+            PerfectHashChm02AlgorithmId,
+            PerfectHashHashMulshrolate2RXFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            ARRAYSIZE(Keys),
+            Keys,
+            NULL,
+            &Flags,
+            &Create,
+            1,
+            &Table
+        );
+        if (!Cases[Index].Solutions) {
+            HRESULT Expected = (Cases[Index].SkipCoverage ?
+                PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED :
+                PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION);
+
+            if (Table || Result != Expected) {
+                goto Error;
+            }
+            continue;
+        }
+        if (Result != S_OK || !Table || !Table->TableInfoOnDisk) {
+            goto Error;
+        }
+        Info = Table->TableInfoOnDisk;
+        if (Info->Seed1 != 462591749 || Info->Seed2 != 59960107 ||
+            Info->Seed3 != 370279168 || Info->NumberOfTableResizeEvents ||
+            Info->NumberOfAttempts != Cases[Index].Attempts ||
+            Info->NumberOfSolutionsFound != Cases[Index].Solutions ||
+            Info->NumberOfFailedAttempts !=
+                Cases[Index].Attempts - Cases[Index].Solutions) {
+            goto Error;
+        }
+        for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
+            Result = Table->Vtbl->Index(Table, Keys[Offset], &Actual);
+            if (Result != S_OK || Actual != Offset) {
+                goto Error;
+            }
+        }
+        RELEASE(Table);
+    }
+    return 0;
+
+Error:
+    fprintf(stderr, "Philox order case %u failed: 0x%08x\n",
+            (unsigned)Index, (unsigned)Result);
+    RELEASE(Table);
+    return 1;
+}
+
 //
 // The simple online wrapper exposes the resize threshold. Use the underlying
 // online API to exercise solve-wide caps with CPU reference graphs enabled.
@@ -709,14 +1168,21 @@ LoadWithSpareFailure(
     return OriginalLoadInfo(Graph);
 }
 
+static PCU_CTX_POP_CURRENT OriginalPop;
+
 static
 CU_RESULT
-FailStreamSync(
-    _In_ CU_STREAM Stream
+ReturnWrongFrame(
+    _Outptr_opt_result_maybenull_ PPCU_CONTEXT Context
     )
 {
-    UNREFERENCED_PARAMETER(Stream);
-    return CUDA_ERROR_INVALID_VALUE;
+    PCU_CONTEXT Actual;
+    CU_RESULT Status = OriginalPop(&Actual);
+
+    if (Context) {
+        *Context = NULL;
+    }
+    return Status;
 }
 
 static
@@ -751,8 +1217,22 @@ CheckFailedKeyCopy(
     PCU_CONTEXT After;
     PCU Cu = Context->Cu;
     PCU_MEMCPY_HOST_TO_DEVICE_ASYNC Copy = Cu->MemcpyHtoDAsync;
+    PPH_CU_SOLVE_CONTEXT Worker = Context->CuSolveContexts->SolveContexts;
 
     if (CU_FAILED(Cu->CtxGetCurrent(&Before))) {
+        return E_UNEXPECTED;
+    }
+    //
+    // The driver really pops, but the returned identity is wrong.
+    // Detect the mismatch without retrying the pop on the caller's frame.
+    //
+
+    OriginalPop = Cu->CtxPopCurrent;
+    Cu->CtxPopCurrent = ReturnWrongFrame;
+    Result = SynchronizeChm02Stream(Worker->DeviceContext, Worker->Stream);
+    Cu->CtxPopCurrent = OriginalPop;
+    if (SUCCEEDED(Result) || CU_FAILED(Cu->CtxGetCurrent(&After)) ||
+        Before != After) {
         return E_UNEXPECTED;
     }
     Cu->MemcpyHtoDAsync = FailKeyCopy;
@@ -764,6 +1244,167 @@ CheckFailedKeyCopy(
     }
 
     return S_OK;
+}
+
+//
+// Keep a caller-owned primary and stream alive across raw pool rebuilds.
+// Stack a distinct context above the primary when compute mode permits it.
+// Popping that frame must reveal the original primary after each create.
+//
+
+typedef struct _CALLER_STACK {
+    PCU Cu;
+    PCU_CONTEXT Primary;
+    PCU_CONTEXT OtherPrimary;
+    PCU_CONTEXT Private;
+    cudaStream_t Stream;
+    unsigned int Flags;
+    LONG Ordinal;
+    int OtherDevice;
+} CALLER_STACK, *PCALLER_STACK;
+
+static
+HRESULT
+StartCallerStack(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _Inout_ PCALLER_STACK Caller,
+    _In_ LONG Ordinal
+    )
+{
+    int Mode;
+    int Status;
+    CU_DEVICE Device;
+    HRESULT Result;
+
+    Result = CreateCuInstance(Context, &Caller->Cu);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    Caller->Ordinal = Ordinal;
+    Status = SelectNextChm02TestDevice(Ordinal + 1, 1,
+                                       &Caller->OtherDevice);
+    if (Status == 77) {
+        Caller->OtherDevice = -1;
+    } else if (Status ||
+               CU_FAILED(Caller->Cu->CtxGetCurrent(&Caller->OtherPrimary)) ||
+               !Caller->OtherPrimary) {
+        return E_UNEXPECTED;
+    }
+
+    if (cudaDeviceGetAttribute(&Mode, cudaDevAttrComputeMode, Ordinal) !=
+            cudaSuccess ||
+        cudaSetDevice(Ordinal) != cudaSuccess ||
+        cudaStreamCreateWithFlags(&Caller->Stream, cudaStreamNonBlocking) !=
+            cudaSuccess ||
+        cudaGetDeviceFlags(&Caller->Flags) != cudaSuccess ||
+        CU_FAILED(Caller->Cu->CtxGetCurrent(&Caller->Primary)) ||
+        !Caller->Primary) {
+        return E_UNEXPECTED;
+    }
+
+    if (Mode == cudaComputeModeExclusiveProcess) {
+        return S_OK;
+    }
+    if (CU_FAILED(Caller->Cu->DeviceGet(&Device, Ordinal)) ||
+        CU_FAILED(Caller->Cu->CtxCreate(&Caller->Private,
+                                       CU_CTX_SCHED_YIELD, Device))) {
+        return E_UNEXPECTED;
+    }
+    return S_OK;
+}
+
+static
+HRESULT
+CheckCallerStack(
+    _In_ PCALLER_STACK Caller,
+    _In_opt_ PPERFECT_HASH_CONTEXT Context,
+    _In_ LONG Ordinal,
+    _In_ ULONG Workers
+    )
+{
+    PCU Cu = Caller->Cu;
+    PCU_CONTEXT Top;
+    PCU_CONTEXT Current;
+    unsigned int Flags;
+    ULONG Index;
+    HRESULT Result = E_UNEXPECTED;
+    PPH_CU_SOLVE_CONTEXT Worker;
+    PPH_CU_SOLVE_CONTEXTS Pool;
+
+    if (Caller->Private &&
+        (CU_FAILED(Cu->CtxPopCurrent(&Top)) || Top != Caller->Private)) {
+        return E_UNEXPECTED;
+    }
+
+    if (CU_FAILED(Cu->CtxGetCurrent(&Current)) ||
+        Current != Caller->Primary ||
+        cudaGetDeviceFlags(&Flags) != cudaSuccess ||
+        Flags != Caller->Flags ||
+        cudaStreamSynchronize(Caller->Stream) != cudaSuccess) {
+        goto End;
+    }
+
+    if (Context) {
+        Pool = Context->CuSolveContexts;
+        if (!Pool || Pool->NumberOfSolveContexts != Workers) {
+            goto End;
+        }
+        for (Index = 0; Index < Workers; Index++) {
+            Worker = &Pool->SolveContexts[Index];
+            if (!Worker->DeviceContext || !Worker->Stream ||
+                Worker->DeviceContext->Ordinal != Ordinal ||
+                (cudaStream_t)Worker->Stream == Caller->Stream ||
+                (Index && Worker->Stream == Pool->SolveContexts[0].Stream)) {
+                goto End;
+            }
+
+            if (Ordinal == Caller->Ordinal) {
+                if (Worker->DeviceContext->Context != Caller->Primary ||
+                    cudaStreamGetFlags((cudaStream_t)Worker->Stream,
+                                       &Flags) != cudaSuccess ||
+                    !(Flags & cudaStreamNonBlocking)) {
+                    goto End;
+                }
+            } else if (Worker->DeviceContext->Context != Caller->OtherPrimary) {
+                goto End;
+            }
+        }
+    }
+
+    Result = S_OK;
+
+End:
+    if (Caller->Private && CU_FAILED(Cu->CtxPushCurrent(Caller->Private))) {
+        Result = E_UNEXPECTED;
+    }
+    return Result;
+}
+
+static
+HRESULT
+StopCallerStack(
+    _Inout_ PCALLER_STACK Caller
+    )
+{
+    HRESULT Result = S_OK;
+
+    if (Caller->Private) {
+        if (CU_FAILED(Caller->Cu->CtxDestroy(Caller->Private))) {
+            Result = E_UNEXPECTED;
+        }
+        Caller->Private = NULL;
+    }
+    if (Caller->Stream) {
+        if (FAILED(CheckCallerStack(Caller, NULL, 0, 0))) {
+            Result = E_UNEXPECTED;
+        }
+        if (cudaStreamDestroy(Caller->Stream) != cudaSuccess) {
+            Result = E_UNEXPECTED;
+        }
+    }
+    RELEASE(Caller->Cu);
+    return Result;
 }
 
 typedef enum _SOLVER_REUSE_ACTION {
@@ -779,12 +1420,98 @@ typedef enum _SOLVER_REUSE_ACTION {
     FailWorker,
     FailVerify,
     FailSync,
+    FailOutputCopy,
+    FailOutputSync,
     SolutionTarget,
     InvalidDevice,
     InvalidLaunch,
+    OtherDevice,
+    ParanoidCheck,
+    CompareGraphs,
     TwoGpuWorkers,
     OneGpuWorker
 } SOLVER_REUSE_ACTION;
+
+//
+// These probes run on the caller during single-worker, first-winner
+// creates. Fail the key barrier once, so cleanup can still drain it.
+// For direct output, require an exact-width transfer to unpublished
+// storage and finish any real transfer before reporting a wait error.
+//
+
+typedef struct _TRANSFER_PROBE {
+    PPERFECT_HASH_TABLE Table;
+    PCU_MEMCPY_DEVICE_TO_HOST_ASYNC Copy;
+    PCU_STREAM_SYNCHRONIZE Wait;
+    CU_STREAM Stream;
+    SOLVER_REUSE_ACTION Action;
+    BOOLEAN Injected;
+    BOOLEAN Drained;
+} TRANSFER_PROBE;
+
+static TRANSFER_PROBE Transfer;
+
+static
+CU_RESULT
+FailStreamSync(
+    _In_ CU_STREAM Stream
+    )
+{
+    PPERFECT_HASH_TABLE Table = Transfer.Table;
+
+    if (!Transfer.Injected && Transfer.Action == FailSync) {
+        Transfer.Stream = Stream;
+        Transfer.Injected = TRUE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    Table->Context->Cu->StreamSynchronize = Transfer.Wait;
+    if (Transfer.Action == FailSync) {
+        CU_RESULT Status = Transfer.Wait(Stream);
+
+        Transfer.Drained = (CU_SUCCEEDED(Status) && Stream == Transfer.Stream);
+        return Status;
+    }
+    Transfer.Injected = (CU_SUCCEEDED(Transfer.Wait(Stream)) &&
+                         !Table->TableDataBaseAddress &&
+                         !WasTableDataHeapAllocated(Table));
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+CU_RESULT
+FailWinnerCopy(
+    _Out_writes_bytes_(Bytes) PVOID Destination,
+    _In_ CU_DEVICE_POINTER Source,
+    _In_ SIZE_T Bytes,
+    _In_opt_ CU_STREAM Stream
+    )
+{
+    CU_RESULT Status;
+    PPERFECT_HASH_TABLE Table = Transfer.Table;
+    PCU Cu = Table->Context->Cu;
+    PGRAPH Graph = Table->Context->GpuGraphs[0];
+    PTABLE_INFO_ON_DISK Info = Table->TableInfoOnDisk;
+
+    if (Source != (CU_DEVICE_POINTER)Graph->CuDeviceAssigned) {
+        return Transfer.Copy(Destination, Source, Bytes, Stream);
+    }
+    Cu->MemcpyDtoHAsync = Transfer.Copy;
+    if (!Destination || Graph->Assigned || Table->TableDataBaseAddress ||
+        WasTableDataHeapAllocated(Table) ||
+        Bytes != Info->NumberOfTableElements.QuadPart *
+                 Info->AssignedElementSizeInBytes) {
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    if (Transfer.Action == FailOutputCopy) {
+        Transfer.Injected = TRUE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    Status = Transfer.Copy(Destination, Source, Bytes, Stream);
+    if (CU_SUCCEEDED(Status)) {
+        Cu->StreamSynchronize = FailStreamSync;
+    }
+    return Status;
+}
 
 typedef struct _SOLVER_REUSE_CASE {
     ULONG Budget;
@@ -811,6 +1538,10 @@ CheckSolverReuse(
         { 2, 0, FailCreation },
         { 1, 0, FailWorker },
         { 1, 0, FailVerify },
+        { 0, 0, SolveNormally },
+        { 0, 0, FailOutputCopy },
+        { 0, 0, SolveNormally },
+        { 0, 0, FailOutputSync },
         { 1, 0, SolveNormally },
         { 2, 0, FailLoad },
         { 1, 0, SolveNormally },
@@ -827,6 +1558,13 @@ CheckSolverReuse(
         { 2, 0, SolutionTarget },
         { 1, 0, InvalidDevice },
         { 1, 0, InvalidLaunch },
+        { 1, 0, SolveNormally },
+        { 1, 0, OtherDevice },
+        { 1, 0, SolveNormally },
+        { 1, 0, ParanoidCheck },
+        { 1, 0, SolveNormally },
+        { 1, 0, CompareGraphs },
+        { 1, 0, SolveNormally },
         { 1, 2, SolveNormally },
         { 1, 3, SolveNormally },
         { 1, 3, SolveNormally },
@@ -848,6 +1586,11 @@ CheckSolverReuse(
     PGRAPH_VERIFY Verify;
     ULONG CollidingSeeds[] = { 1, 1, 0 };
     ULONG Ordinal = Online->CuDeviceOrdinal;
+    ULONG GraphIndex;
+    BOOLEAN Debug = IsPerfectHashCudaDebugEnabled();
+    BOOLEAN Oracle;
+    PGRAPH Graph;
+    CALLER_STACK Caller = { 0 };
     ULONG Threads[] = { 128, 256 };
     ULONG GpuWorkers;
     SOLVER_REUSE_ACTION Action;
@@ -894,11 +1637,21 @@ CheckSolverReuse(
     if (Result != S_OK) {
         goto End;
     }
+    Result = StartCallerStack(Context, &Caller, (LONG)Ordinal);
+    if (FAILED(Result)) {
+        goto End;
+    }
     OriginalCreateInstance = Context->Vtbl->CreateInstance;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
         Action = Cases[Index].Action;
         if ((Mixed && !Cases[Index].CoverageKeys) ||
             (!Mixed && (Action == TwoGpuWorkers || Action == OneGpuWorker))) {
+            continue;
+        }
+        if (Debug && (Action == FailOutputCopy || Action == FailOutputSync)) {
+            continue;
+        }
+        if (Action == OtherDevice && Caller.OtherDevice < 0) {
             continue;
         }
         if (Action == OneGpuWorker) {
@@ -917,6 +1670,8 @@ CheckSolverReuse(
                 PerfectHashHashMultiplyShiftRXFunctionId);
         Flags.Quiet = (Action != ToggleQuiet);
         Flags.SkipGraphVerification = (Action == SkipCheck);
+        Flags.Paranoid = (Action == ParanoidCheck);
+        Flags.CompareGpuAndCpuGraphs = (Action == CompareGraphs);
         Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
         Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
                                       ARRAYSIZE(Values));
@@ -932,6 +1687,7 @@ CheckSolverReuse(
             Params[4].Id = TableCreateParameterTargetNumberOfSolutionsId;
         }
         Ordinal = (Action == InvalidDevice ? 0x7fffffffu :
+                   Action == OtherDevice ? (ULONG)Caller.OtherDevice :
                    Online->CuDeviceOrdinal);
         Create.NumberOfElements = (Flags.FindBestGraph ? 7 :
                                    Cases[Index].Budget ? 5 : 4);
@@ -969,29 +1725,40 @@ CheckSolverReuse(
         } else if (Action == FailVerify) {
             OperationError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             GraphCuInterface.Verify = FailGraphOperation;
-        } else if (Action == FailSync) {
-
-            //
-            // Fail the key upload barrier on the previous table's pool.
-            // Without console input, shutdown must stop the console loop
-            // before it can drain. The failed pool must be discarded.
-            //
-
+        } else if (Action == FailSync || Action == FailOutputCopy ||
+                   Action == FailOutputSync) {
             if (!Context->Cu) {
                 Result = E_UNEXPECTED;
                 goto End;
             }
-#ifdef PH_WINDOWS
-            Context->InputHandle = NULL;
-#endif
             OperationError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-            Context->Cu->StreamSynchronize = FailStreamSync;
+            Transfer.Table = Table;
+            Transfer.Action = Action;
+            Transfer.Injected = FALSE;
+            Transfer.Drained = FALSE;
+            Transfer.Wait = Context->Cu->StreamSynchronize;
+            if (Action == FailSync) {
+#ifdef PH_WINDOWS
+                // Force shutdown to stop the console loop without input.
+                Context->InputHandle = NULL;
+#endif
+                Context->Cu->StreamSynchronize = FailStreamSync;
+            } else {
+                Transfer.Copy = Context->Cu->MemcpyDtoHAsync;
+                Context->Cu->MemcpyDtoHAsync = FailWinnerCopy;
+            }
         }
+
         //
         // Changing only the output policy must reuse the previous pair.
         // Fail a new spare allocation so any rebuild fails the test.
         //
 
+        if (Action == ToggleQuiet &&
+            CU_FAILED(Caller.Cu->CtxPushCurrent(Caller.Primary))) {
+            Result = E_UNEXPECTED;
+            goto End;
+        }
         if (Action == FailCreation || Action == ToggleQuiet) {
             Context->Vtbl->CreateInstance = FailSpareCreation;
         }
@@ -1003,6 +1770,38 @@ CheckSolverReuse(
         GraphCuInterface.Assign = Assign;
         GraphCuInterface.Verify = Verify;
         Context->Vtbl->CreateInstance = OriginalCreateInstance;
+        if (Action == ToggleQuiet) {
+            PCU_CONTEXT Top;
+
+            //
+            // The primary was already current on entry. The next stack
+            // check must still find the private frame directly below it.
+            //
+
+            if (CU_FAILED(Caller.Cu->CtxPopCurrent(&Top)) ||
+                Top != Caller.Primary) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+        }
+        if (Transfer.Table) {
+            if (Context->Cu) {
+                if (Context->Cu->StreamSynchronize == FailStreamSync) {
+                    Context->Cu->StreamSynchronize = Transfer.Wait;
+                }
+                if (Context->Cu->MemcpyDtoHAsync == FailWinnerCopy) {
+                    Context->Cu->MemcpyDtoHAsync = Transfer.Copy;
+                }
+            }
+            Transfer.Table = NULL;
+            if (!Transfer.Injected ||
+                (Action == FailSync && !Transfer.Drained) ||
+                Table->TableDataBaseAddress ||
+                WasTableDataHeapAllocated(Table)) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+        }
         for (KeyIndex = 0; Result == S_OK && KeyIndex < Count; KeyIndex++) {
             Result = Table->Vtbl->Index(Table, Values[KeyIndex], &Actual);
             if (Result == S_OK && Actual != KeyIndex) {
@@ -1014,12 +1813,21 @@ CheckSolverReuse(
         }
         RELEASE(Table);
         RELEASE(Keys);
+        if (Context->AlgorithmContext || Context->GraphInfoOnDisk ||
+            FAILED(CheckCallerStack(&Caller,
+                                    Result == S_OK ? Context : NULL,
+                                    (LONG)Ordinal,
+                                    GpuWorkers))) {
+            Result = E_UNEXPECTED;
+            goto End;
+        }
         if (Action == FailSync && !StopSolving(Context)) {
             Result = E_UNEXPECTED;
             goto End;
         }
         if (Action == FailWorker || Action == FailVerify ||
-            Action == FailSync) {
+            Action == FailSync || Action == FailOutputCopy ||
+            Action == FailOutputSync) {
             HRESULT Failure = (Action == FailVerify ?
                                PH_E_TABLE_VERIFICATION_FAILED :
                                OperationError);
@@ -1066,6 +1874,17 @@ CheckSolverReuse(
         if (Result != S_OK) {
             goto End;
         }
+        Oracle = (Debug || Action == SkipCheck ||
+                  Action == ParanoidCheck || Action == CompareGraphs);
+        for (GraphIndex = 0; GraphIndex < Context->NumberOfGpuGraphs;
+             GraphIndex++) {
+            Graph = Context->GpuGraphs[GraphIndex];
+            if (!Graph || IsCudaDebugGraph(Graph) != Debug ||
+                (Graph->CpuGraph != NULL) != Oracle) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+        }
         Coverage = (Cases[Index].CoverageKeys == ARRAYSIZE(Values));
         if (Mixed) {
             Expected = (Coverage ? 2 : 1);
@@ -1098,6 +1917,9 @@ End:
     RELEASE(Table);
     RELEASE(Keys);
     RELEASE(Context);
+    if (FAILED(StopCallerStack(&Caller))) {
+        Result = E_UNEXPECTED;
+    }
     if (Result != S_OK) {
         fprintf(stderr, "Solver reuse case %u failed: 0x%08x\n",
                 (unsigned)Index, (unsigned)Result);
@@ -1177,8 +1999,14 @@ main(
         if (ExitCode == 0) {
             ExitCode = CheckMixedMinimum(Online, TRUE, FALSE);
         }
+        if (ExitCode == 0) {
+            ExitCode = CheckSeedOrder(Online, TRUE);
+        }
     } else {
         ExitCode = CheckAssignmentFailures(Online);
+        if (ExitCode == 0) {
+            ExitCode = CheckSeedOrder(Online, FALSE);
+        }
         if (ExitCode == 0) {
             ExitCode = CheckRetainedWinner(Online, FALSE);
         }

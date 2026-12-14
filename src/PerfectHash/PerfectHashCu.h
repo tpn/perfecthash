@@ -222,6 +222,57 @@ typedef struct _PH_CU_KERNEL {
 } PH_CU_KERNEL, *PPH_CU_KERNEL;
 
 //
+// Private GraphCuBatchV1 packet. The required V2 entry points and graph
+// layout are unchanged. The result prefix is committed in attempt order.
+//
+
+#define PH_CU_MAX_CANDIDATES 32
+
+typedef struct _PH_CU_CANDIDATE {
+    ULONG Seeds[5];
+    ULONG Deleted;
+    ULONG VertexCollision;
+    ULONG WarpCollision;
+} PH_CU_CANDIDATE, *PPH_CU_CANDIDATE;
+
+typedef struct _PH_CU_BATCH {
+    ULONG SizeOfStruct;
+    ULONG Reserved;
+    ULONGLONG Seed;
+    ULONGLONG Subsequence;
+    ULONGLONG Offset;
+    ULONGLONG Attempt;
+    ULONG Stride;
+    ULONG NumberOfSeeds;
+    ULONG SeedMasks[5];
+    ULONG HashShift;
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
+    ULONG VertexMask;
+    ULONG VertexModulus;
+    ULONG NumberOfVertices;
+    ULONG NumberOfKeys;
+    ULONG Normalize;
+    ULONG Bipartite;
+    ULONG FastRange;
+    ULONG Width;
+    ULONG Rows;
+    PULONG Keys;
+    PVOID Vertices;
+    PPH_CU_CANDIDATE Results;
+} PH_CU_BATCH, *PPH_CU_BATCH;
+
+C_ASSERT(sizeof(PH_CU_CANDIDATE) == 32);
+C_ASSERT(sizeof(PH_CU_BATCH) == 136);
+
+typedef
+HRESULT
+(PH_CU_LAUNCH_BATCH)(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    );
+typedef PH_CU_LAUNCH_BATCH *PPH_CU_LAUNCH_BATCH;
+
+//
 // Each unique device in the system that will be participating in graph solving
 // will have an instance of PH_CU_DEVICE_CONTEXT allocated.  This structure is
 // responsible for encapsulating a per-device CUDA context, plus references to
@@ -288,8 +339,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     )
 
     //
-    // CUDA stream for per-device activities unrelated to specific kernels
-    // (e.g. copying keys, graph info, etc.).
+    // Owned nonblocking stream for uploads and the associated solver.
     //
 
     CU_STREAM Stream;
@@ -338,8 +388,24 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
 
     struct _GRAPH *DeviceGraphs;
 
+    //
+    // Scratch is owned by this record. Repeated ordinals use only their
+    // first record for cooperative launches.
+    //
+
+    CU_DEVICE_POINTER BatchScratch;
+    SIZE_T BatchBytes;
+    ULONG BatchWidth;
+    ULONG Reserved;
+    PH_CU_CANDIDATE BatchResults[PH_CU_MAX_CANDIDATES];
+
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
+
+HRESULT
+PopChm02Context(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
 
 typedef struct _PH_CU_DEVICE_CONTEXTS {
     LONG NumberOfDeviceContexts;
@@ -363,6 +429,29 @@ typedef union _PH_CU_RUNTIME_FLAGS {
     };
     ULONG AsULong;
 } PH_CU_RUNTIME_FLAGS, *PPH_CU_RUNTIME_FLAGS;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_PRIMARY_RETAIN)(
+    _Out_ PCU_CONTEXT *Context,
+    _In_ CU_DEVICE Device
+    );
+typedef PH_CU_PRIMARY_RETAIN *PPH_CU_PRIMARY_RETAIN;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_PRIMARY_RELEASE)(
+    _In_ CU_DEVICE Device
+    );
+typedef PH_CU_PRIMARY_RELEASE *PPH_CU_PRIMARY_RELEASE;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_MEMORY_INFO)(
+    _Out_ PSIZE_T FreeBytes,
+    _Out_ PSIZE_T TotalBytes
+    );
+typedef PH_CU_MEMORY_INFO *PPH_CU_MEMORY_INFO;
 
 typedef struct _PH_CU_RUNTIME_CONTEXT {
     PCU Cu;
@@ -397,6 +486,27 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     //
 
     PPH_CU_DEVICE_CONTEXTS CuDeviceContexts;
+    PPH_CU_PRIMARY_RETAIN PrimaryRetain;
+    PPH_CU_PRIMARY_RELEASE PrimaryRelease;
+
+    PPH_CU_LAUNCH_BATCH LaunchBatch;
+    PPH_CU_MEMORY_INFO MemoryInfo;
+
+    //
+    // A single coordinator owns the prefix, including across spare swaps.
+    // The scheduler can fall back to ordered scalar attempts at any time.
+    //
+
+    PPH_CU_DEVICE_CONTEXT BatchDevices[PH_CU_MAX_CANDIDATES];
+    PPH_CU_CANDIDATE Current;
+    PH_CU_CANDIDATE Batch[PH_CU_MAX_CANDIDATES];
+    ULONG DeviceCount;
+    ULONG Cursor;
+    ULONG Available;
+    BOOLEAN Ordered;
+    BOOLEAN UseBatch;
+    BOOLEAN LaunchOverrides;
+    BOOLEAN ValidateBatch;
 
 } PH_CU_RUNTIME_CONTEXT, *PPH_CU_RUNTIME_CONTEXT;
 
@@ -415,7 +525,7 @@ typedef struct _PH_CU_SOLVE_CONTEXT {
     PPH_CU_DEVICE_CONTEXT DeviceContext;
 
     //
-    // Streams for this solve context.
+    // Stream borrows the device-context stream. Keep the existing offsets.
     //
 
     union {
@@ -472,7 +582,7 @@ CreateCuRuntimeContext(
     _Out_ PPH_CU_RUNTIME_CONTEXT *CuRuntimeContextPointer
     );
 
-VOID
+HRESULT
 DestroyCuRuntimeContext(
     _Inout_ PPH_CU_RUNTIME_CONTEXT *CuRuntimeContextPointer
     );
