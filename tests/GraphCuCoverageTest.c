@@ -158,7 +158,7 @@ ResetCoverage(
     memset(Counts, Fill, sizeof(*Counts));
     if (IsUsingAssigned16(Graph)) {
         Coverage16 = &Graph->Assigned16MemoryCoverage;
-        ZeroStructPointer(Coverage16);
+        memset(Coverage16, 0, sizeof(*Coverage16));
         Coverage16->TotalNumberOfPages = Info.AssignedArrayNumberOfPages;
         Coverage16->TotalNumberOfLargePages =
             Info.AssignedArrayNumberOfLargePages;
@@ -175,7 +175,7 @@ ResetCoverage(
     }
 
     Coverage = &Graph->AssignedMemoryCoverage;
-    ZeroStructPointer(Coverage);
+    memset(Coverage, 0, sizeof(*Coverage));
     Coverage->TotalNumberOfPages = Info.AssignedArrayNumberOfPages;
     Coverage->TotalNumberOfLargePages = Info.AssignedArrayNumberOfLargePages;
     Coverage->TotalNumberOfCacheLines = Info.AssignedArrayNumberOfCacheLines;
