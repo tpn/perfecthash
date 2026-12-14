@@ -472,7 +472,7 @@ typedef enum _BATCH_FAULT {
     FailGraphRundown,
     FailPoolRundown,
     FailOnlineRundown,
-    DenyTwoOnlineFrees,
+    DenyFourOnlineFrees,
     FailGraphRundownPush,
     FailBothGraphPushes,
     FailPoolRundownPush,
@@ -1023,8 +1023,9 @@ FailFirstRundownPush(
 }
 
 //
-// Deny two frees or report an error after the driver frees the
-// buffer. Count every attempt, but never pass a duplicate to the driver.
+// Refuse all four inline frees so only the deferred drain can reclaim
+// the buffer, or report an error after it was freed. Count each attempt
+// without ever passing a duplicate to the driver.
 //
 
 static
@@ -1038,7 +1039,7 @@ FailRundownFree(
     if (Pointer != Probe.FailFree) {
         return Probe.MemFree(Pointer);
     }
-    if (++Probe.FreeCalls != (Probe.Fault == DenyTwoOnlineFrees ? 3u : 1u)) {
+    if (++Probe.FreeCalls != (Probe.Fault == DenyFourOnlineFrees ? 5u : 1u)) {
         return CUDA_ERROR_INVALID_VALUE;
     }
 
@@ -1049,7 +1050,7 @@ FailRundownFree(
     }
 
     Probe.Injected = CU_SUCCEEDED(Status);
-    return (Probe.Fault == DenyTwoOnlineFrees ?
+    return (Probe.Fault == DenyFourOnlineFrees ?
             Status : CUDA_ERROR_INVALID_VALUE);
 }
 
@@ -1275,7 +1276,7 @@ VerifyWithBatchFault(
     Probe.Verified = (Result == S_OK);
     if (Probe.Verified &&
         (Probe.Fault == FailOnlineRundown ||
-         Probe.Fault == DenyTwoOnlineFrees ||
+         Probe.Fault == DenyFourOnlineFrees ||
          Probe.Fault == FailInstalledPush ||
          Probe.Fault == FailGraphRundownPush ||
          Probe.Fault == FailBothGraphPushes ||
@@ -1291,7 +1292,7 @@ VerifyWithBatchFault(
             Context->Vtbl->AddRef(Context);
         }
         if (Probe.Fault != FailOnlineRundown &&
-            Probe.Fault != DenyTwoOnlineFrees) {
+            Probe.Fault != DenyFourOnlineFrees) {
             if (CU_FAILED(Context->Cu->CtxPopCurrent(&Probe.Caller))) {
                 return E_UNEXPECTED;
             }
@@ -1446,7 +1447,7 @@ CheckBatchFaults(
         { FailGraphRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailOnlineRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
-        { DenyTwoOnlineFrees, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { DenyFourOnlineFrees, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailGraphRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
@@ -1631,13 +1632,13 @@ CheckBatchFaults(
                 }
             }
             if (Probe.FreeCalls !=
-                (Probe.Fault == DenyTwoOnlineFrees ? 3u : 1u)) {
+                (Probe.Fault == DenyFourOnlineFrees ? 5u : 1u)) {
                 //
                 // If recovery stopped at a denial, the buffer is live.
                 // The caller still has the target primary current.
                 //
-                if (Probe.Fault == DenyTwoOnlineFrees &&
-                    Probe.FreeCalls > 0 && Probe.FreeCalls < 3 &&
+                if (Probe.Fault == DenyFourOnlineFrees &&
+                    Probe.FreeCalls > 0 && Probe.FreeCalls < 5 &&
                     CU_FAILED(Probe.MemFree(Probe.FailFree))) {
                     fprintf(stderr, "Failed to release withheld buffer.\n");
                 }

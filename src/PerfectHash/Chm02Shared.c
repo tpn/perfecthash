@@ -1826,6 +1826,43 @@ SolveChm02Graph(
 }
 
 //
+// Match the multi-launch override. An empty or zero-prefixed value
+// disables replay. On Windows consult the live process environment,
+// including changes made by SetEnvironmentVariable after CRT startup.
+//
+
+static
+BOOLEAN
+IsChm02BatchVerificationEnabled(
+    VOID
+    )
+{
+    const char *Name = "PH_VERIFY_CUDA_BATCH";
+#ifdef PH_WINDOWS
+    DWORD Length;
+    BOOLEAN Enabled;
+    DWORD Size = GetEnvironmentVariableA(Name, NULL, 0);
+    PCHAR Value;
+
+    if (Size < 2) {
+        return FALSE;
+    }
+    Value = (PCHAR)malloc(Size);
+    if (!Value) {
+        return FALSE;
+    }
+    Length = GetEnvironmentVariableA(Name, Value, Size);
+    Enabled = (Length && Length < Size && *Value != '0');
+    free(Value);
+    return Enabled;
+#else
+    const char *Value = getenv(Name);
+
+    return (Value && *Value && *Value != '0');
+#endif
+}
+
+//
 // A deterministic GPU-only solve has one owner of the reservation counter,
 // the promotion graph and its spare. Even when a deadline or unavailable
 // batch support forces scalar solving, keep that single owner. Multiple
@@ -1904,22 +1941,7 @@ ResetChm02Batch(
     // through the original scalar CUDA implementation as well.
     //
 
-    {
-#ifdef PH_WINDOWS
-        char *Verify = NULL;
-
-        if (_dupenv_s(&Verify, NULL, "PH_VERIFY_CUDA_BATCH") != 0) {
-            Verify = NULL;
-        }
-#else
-        const char *Verify = getenv("PH_VERIFY_CUDA_BATCH");
-#endif
-
-        Runtime->ValidateBatch = (BOOLEAN)(Verify && *Verify && *Verify != '0');
-#ifdef PH_WINDOWS
-        free(Verify);
-#endif
-    }
+    Runtime->ValidateBatch = IsChm02BatchVerificationEnabled();
     Runtime->UseBatch = (Runtime->DeviceCount != 0);
 }
 

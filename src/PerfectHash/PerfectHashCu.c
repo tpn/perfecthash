@@ -580,8 +580,11 @@ CreateCuRuntimeContext(
 #define CHM02_CLEANUP_ATTEMPTS 4
 
 //
-// A driver error can surface on the next query too. Only use a
-// successful query to determine the effect of a failed push or pop.
+// A driver error can surface on a later query. Keep the original
+// caller on this thread through recovery. Resolve the top frame
+// before another device can push above it. Graph destruction and
+// pool teardown may visit devices in the same order, so postponing
+// this check until teardown can unwind frames in the wrong order.
 //
 
 static
@@ -591,13 +594,14 @@ QueryChm02ContextAfterError(
     _Out_ PPCU_CONTEXT Current
     )
 {
-    CU_RESULT CuResult;
+    ULONG Attempt;
 
-    CuResult = Cu->CtxGetCurrent(Current);
-    if (CU_FAILED(CuResult)) {
-        CuResult = Cu->CtxGetCurrent(Current);
+    for (Attempt = 0; Attempt < CHM02_CLEANUP_ATTEMPTS; Attempt++) {
+        if (CU_SUCCEEDED(Cu->CtxGetCurrent(Current))) {
+            return TRUE;
+        }
     }
-    return CU_SUCCEEDED(CuResult);
+    return FALSE;
 }
 
 //
@@ -764,19 +768,43 @@ PushChm02RundownContext(
 //
 
 static
-ULONGLONG
-GetChm02BufferId(
+BOOLEAN
+QueryChm02BufferId(
     _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
-    _In_ CU_DEVICE_POINTER Address
+    _In_ CU_DEVICE_POINTER Address,
+    _Out_ PULONGLONG Id
     )
 {
-    ULONGLONG Id = 0;
-    PVOID Data = &Id;
+    ULONGLONG Value = 0;
+    PVOID Data = &Value;
     ULONG Attribute = PH_CU_POINTER_ATTRIBUTE_BUFFER_ID;
     PPH_CU_POINTER_GET_ATTRIBUTES Query = DeviceContext->PointerGetAttributes;
 
     if (!Query || CU_FAILED(Query(1, &Attribute, &Data, Address))) {
-        return 0;
+        *Id = 0;
+        return FALSE;
+    }
+    *Id = Value;
+    return TRUE;
+}
+
+//
+// Retry a transient query failure at the two ownership boundaries.
+// A successful query with no live allocation needs no second call.
+//
+
+static
+ULONGLONG
+ReadChm02BufferId(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ CU_DEVICE_POINTER Address
+    )
+{
+    ULONGLONG Id;
+
+    if (!QueryChm02BufferId(DeviceContext, Address, &Id) &&
+        DeviceContext->PointerGetAttributes) {
+        QueryChm02BufferId(DeviceContext, Address, &Id);
     }
     return Id;
 }
@@ -789,45 +817,57 @@ FreeChm02Buffer(
     )
 {
     PCU Cu = DeviceContext->Cu;
+    ULONG Index;
     ULONG Attempt;
-    ULONGLONG Id = GetChm02BufferId(DeviceContext, Address);
-    CU_RESULT CuResult = Cu->MemFree(Address);
+    ULONGLONG Id;
+    ULONGLONG Current;
+    CU_RESULT CuResult;
+
+    Id = ReadChm02BufferId(DeviceContext, Address);
+    CuResult = Cu->MemFree(Address);
+    if (CU_SUCCEEDED(CuResult) || !Id) {
+        return CuResult;
+    }
 
     //
     // A caller may have already reused the address. Only retry if
     // this exact allocation survived. Always return the first error.
     //
 
-    if (CU_FAILED(CuResult) && Id) {
-        for (Attempt = 1; Attempt < CHM02_CLEANUP_ATTEMPTS; Attempt++) {
-            CU_RESULT Retry;
+    for (Attempt = 1; ; Attempt++) {
+        CU_RESULT Retry;
 
-            if (GetChm02BufferId(DeviceContext, Address) != Id) {
-                break;
-            }
-            Retry = Cu->MemFree(Address);
-            if (CU_SUCCEEDED(Retry)) {
-                break;
-            }
-            CU_ERROR(FreeChm02Buffer_MemFree, Retry);
+        if (!QueryChm02BufferId(DeviceContext, Address, &Current)) {
+            break;
+        }
+        if (Current != Id) {
+            return CuResult;
+        }
+        if (Attempt == CHM02_CLEANUP_ATTEMPTS) {
+            break;
         }
 
-        //
-        // Reload drops its pointer even on failure. Transfer a confirmed
-        // live allocation to its worker before the graph can disappear.
-        //
-
-        if (Attempt == CHM02_CLEANUP_ATTEMPTS &&
-            GetChm02BufferId(DeviceContext, Address) == Id &&
-            DeviceContext->NumberOfDeferredFrees <
-                ARRAYSIZE(DeviceContext->DeferredFrees)) {
-            ULONG Index = DeviceContext->NumberOfDeferredFrees++;
-
-            DeviceContext->DeferredFrees[Index].Address = Address;
-            DeviceContext->DeferredFrees[Index].Id = Id;
-            DeviceContext->RundownFailed = TRUE;
+        Retry = Cu->MemFree(Address);
+        if (CU_SUCCEEDED(Retry)) {
+            return CuResult;
         }
+        CU_ERROR(FreeChm02Buffer_MemFree, Retry);
     }
+
+    //
+    // A failed query is inconclusive. Keep the original ID for the
+    // final drain, which must prove ownership again before freeing.
+    //
+
+    DeviceContext->RundownFailed = TRUE;
+    Index = DeviceContext->NumberOfDeferredFrees;
+    if (Index >= ARRAYSIZE(DeviceContext->DeferredFrees)) {
+        PH_ERROR(FreeChm02Buffer_Overflow, PH_E_INVARIANT_CHECK_FAILED);
+        return CuResult;
+    }
+    DeviceContext->DeferredFrees[Index].Address = Address;
+    DeviceContext->DeferredFrees[Index].Id = Id;
+    DeviceContext->NumberOfDeferredFrees++;
     return CuResult;
 }
 
@@ -915,7 +955,7 @@ FreeCuDeviceContextBuffers(
         Index = --DeviceContext->NumberOfDeferredFrees;
         Pending = &DeviceContext->DeferredFrees[Index];
 
-        if (GetChm02BufferId(DeviceContext, Pending->Address) == Pending->Id) {
+        if (ReadChm02BufferId(DeviceContext, Pending->Address) == Pending->Id) {
             CuResult = Cu->MemFree(Pending->Address);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
