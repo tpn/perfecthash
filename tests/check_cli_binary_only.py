@@ -158,26 +158,39 @@ with tempfile.TemporaryDirectory() as tmp:
         check_files(long_out, 2)
 
         if sys.platform.startswith("linux"):
-            # The temporary and final directory names fit, but adding the
-            # metadata filename needs one byte too many for the final NUL.
+            def at_limit(relative, extra=0):
+                limit = os.pathconf(root, "PC_PATH_MAX")
+                length = limit - 1 - len(os.fsencode(f"/{relative}")) + extra
+                parent = root
+                while length - len(os.fsencode(parent)) > 240:
+                    parent /= "d" * 199
+                parent.mkdir(parents=True, exist_ok=True)
+                return parent / ("d" * (length - len(os.fsencode(parent)) - 1))
+
+            # The staged paths fit, but the live metadata needs another byte.
             live, = long_out.glob("*/*.pht1")
-            suffix = f"/{live.relative_to(long_out)}:Info"
-            length = os.pathconf(root, "PC_PATH_MAX") - len(os.fsencode(suffix))
-            parent = root
-            while length - len(os.fsencode(parent)) > 240:
-                parent /= "d" * 199
-            parent.mkdir(parents=True, exist_ok=True)
-            deep = parent / ("d" * (length - len(os.fsencode(parent)) - 1))
+            deep = at_limit(f"{live.relative_to(long_out)}:Info", extra=1)
             run(create, long_keys, deep, error=0xE0040258)
             if any(p.is_dir() for p in deep.iterdir()):
                 raise AssertionError("Published an inaccessible metadata path")
 
-            # At the exact limit both the live and archived pair must
-            # remain accessible by absolute path after a second create.
-            fits = deep.with_name(deep.name[:-1])
+            # A short name leaves little room for an archive timestamp.
+            short = "First_Chm01_MultiplyShiftR_And"
+            fits = at_limit(f"{short}/{short}.pht1:Info")
             for _ in range(2):
-                run(create, long_keys, fits)
+                run(create, first, fits)
             check_files(fits, 2)
+
+            # The longest file in the prior directory can be a project
+            # that is absent from the incoming binary-only output.
+            filename = f"{short}_BenchmarkIndexExe.vcxproj"
+            mixed = at_limit(f"{short}/{filename}")
+            run(create, first, mixed, binary=False)
+            original = (mixed / short / filename).read_bytes()
+            run(create, first, mixed)
+            archived, = (mixed / "old").iterdir()
+            if (archived / filename).read_bytes() != original:
+                raise AssertionError("Lost the archived project")
 
     # Reusing a cached size starts in the previous destination. A failed
     # solve must leave the published pair byte-for-byte intact.

@@ -1189,6 +1189,7 @@ ArchiveAndReplaceDirectory(
     PSTR Destination;
     PSTR ArchivePath;
     CHAR UniqueName[NAME_MAX + 1];
+    SIZE_T NameLimit = NAME_MAX;
     BOOL Success = FALSE;
 
     Destination = CreateStringFromWide(Directory->RenamePath->FullPath.Buffer);
@@ -1214,6 +1215,32 @@ ArchiveAndReplaceDirectory(
         goto End;
     }
     *Suffix++ = '\0';
+
+#if defined(PATH_MAX)
+    //
+    // The old directory may contain longer names than the new one.
+    // If the archive and a child could reach PATH_MAX, keep the entire
+    // archive path no longer than the directory being replaced. Retain
+    // the end of the timestamp and leave room for collision suffixes.
+    //
+
+    if (strlen(ArchivePath) + 2 * (1 + NAME_MAX) >= PATH_MAX) {
+        SIZE_T Prefix = strlen(ArchivePath) + 1;
+        SIZE_T Available;
+
+        if (strlen(Destination) <= Prefix) {
+            SetLastError(ENAMETOOLONG);
+            goto End;
+        }
+
+        NameLimit = min(NameLimit, strlen(Destination) - Prefix);
+        Available = (NameLimit > 11 ? NameLimit - 11 : 1);
+        if (strlen(Suffix) > Available) {
+            Suffix += strlen(Suffix) - Available;
+        }
+    }
+#endif
+
 #if defined(O_PATH)
     Flags |= O_PATH;
 #elif defined(O_SEARCH)
@@ -1240,7 +1267,7 @@ ArchiveAndReplaceDirectory(
         }
         Length = snprintf(UniqueName, sizeof(UniqueName), "%s_%u",
                           Suffix, (unsigned)Index);
-        if (Length < 0 || (SIZE_T)Length >= sizeof(UniqueName)) {
+        if (Length < 0 || (SIZE_T)Length > NameLimit) {
             SetLastError(ENAMETOOLONG);
             goto Close;
         }
@@ -1387,9 +1414,6 @@ Return Value:
     PPERFECT_HASH_PATH Path;
     PCUNICODE_STRING NewDirectory;
     PPERFECT_HASH_PATH *Paths = NULL;
-#if !defined(PH_WINDOWS) && defined(PATH_MAX)
-    SIZE_T LongestPath;
-#endif
 
     //
     // Validate arguments.
@@ -1436,10 +1460,6 @@ Return Value:
         }
     }
 
-#if !defined(PH_WINDOWS) && defined(PATH_MAX)
-    LongestPath = NewDirectory->Length / sizeof(WCHAR);
-#endif
-
     Entry = List->ListHead.Flink;
     for (Index = 0; Index < Count; Index++) {
         if (Entry == &List->ListHead) {
@@ -1455,9 +1475,7 @@ Return Value:
         }
 
 #if !defined(PH_WINDOWS) && defined(PATH_MAX)
-        LongestPath = max(LongestPath,
-                          Paths[Index]->FullPath.Length / sizeof(WCHAR));
-        if (LongestPath >= PATH_MAX) {
+        if (Paths[Index]->FullPath.Length / sizeof(WCHAR) >= PATH_MAX) {
             Result = PH_E_STRING_BUFFER_OVERFLOW;
             goto Error;
         }
@@ -1613,24 +1631,6 @@ Return Value:
         //
 
         ArchiveBaseName = ExistingPath->BaseName;
-#if !defined(PH_WINDOWS) && defined(PATH_MAX)
-        //
-        // Leave room for "old/", the timestamp, a collision suffix and
-        // the NUL even for a file at the path limit. Shorten only the
-        // directory name, preserving the file names inside the archive.
-        //
-
-        LongestPath += sizeof("old/") + Suffix.Length / sizeof(WCHAR) + 11;
-        if (LongestPath > PATH_MAX) {
-            SIZE_T Trim = (LongestPath - PATH_MAX) * sizeof(WCHAR);
-
-            if (Trim >= ArchiveBaseName.Length) {
-                Result = PH_E_STRING_BUFFER_OVERFLOW;
-                goto Error;
-            }
-            ArchiveBaseName.Length -= (USHORT)Trim;
-        }
-#endif
         Value = (255 - 11) * sizeof(WCHAR) - Suffix.Length;
         if (ArchiveBaseName.Length > Value) {
             ArchiveBaseName.Length = (USHORT)Value;
