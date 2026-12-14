@@ -2401,6 +2401,39 @@ typedef CU *PCU;
 // Decls
 //
 
+#if defined(PH_USE_CUDA) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+struct _PH_PILOT_MPHF_TABLE;
+
+static inline
+BOOLEAN
+IsCudaPilotMphfEnabled(
+    VOID
+    )
+{
+#ifdef PH_WINDOWS
+    CHAR Value[2];
+
+    return (GetEnvironmentVariableA("PERFECT_HASH_PILOT_CUDA",
+                                    Value,
+                                    ARRAYSIZE(Value)) == 1 &&
+            Value[0] == '1');
+#else
+    const char *Value = getenv("PERFECT_HASH_PILOT_CUDA");
+
+    return (Value && Value[0] == '1' && Value[1] == '\0');
+#endif
+}
+
+HRESULT
+CuCreatePilotMphf(
+    _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) LPCVOID Keys,
+    _In_ ULONGLONG NumberOfKeys,
+    _In_ ULONG KeySizeInBytes,
+    _In_ ULONGLONG BaseSeed,
+    _Outptr_ struct _PH_PILOT_MPHF_TABLE **TablePointer
+    );
+#endif
+
 extern CU_INITIALIZE CuInitialize;
 extern CU_RUNDOWN CuRundown;
 extern LOAD_CU_DEVICE_ATTRIBUTES LoadCuDeviceAttributes;

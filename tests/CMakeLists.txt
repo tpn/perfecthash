@@ -327,6 +327,63 @@ add_test(
 )
 
 if(PERFECTHASH_HAS_CUDA)
+    # These two tests require CPU worker groups and CPU shard dimensions.
+    set_tests_properties(
+        perfecthash_unit_tests.PilotMphfConcurrencyQuick
+        perfecthash_unit_tests.PilotMphfConcurrency
+        PROPERTIES ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0"
+    )
+    if(TARGET PerfectHashCuda AND TARGET CUDA::cudart)
+        # A static client exercises plugin discovery without preloading
+        # the plugin or the CUDA runtime.
+        add_executable(perfecthash_cuda_pilot_loader PilotMphfCudaLoader.cpp)
+        target_link_libraries(perfecthash_cuda_pilot_loader PRIVATE
+            PerfectHashOnlineCoreStatic)
+        target_compile_features(perfecthash_cuda_pilot_loader PRIVATE cxx_std_17)
+        perfecthash_apply_common_definitions(perfecthash_cuda_pilot_loader)
+        add_test(NAME perfecthash.cuda.pilot_loader
+                 COMMAND perfecthash_cuda_pilot_loader)
+        set_tests_properties(perfecthash.cuda.pilot_loader PROPERTIES
+            LABELS "cuda"
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1;CUDA_VISIBLE_DEVICES=-1"
+        )
+
+        add_executable(perfecthash_cuda_pilot_tests PilotMphfCudaTests.cpp)
+        target_compile_features(perfecthash_cuda_pilot_tests PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(perfecthash_cuda_pilot_tests PRIVATE /Zc:preprocessor)
+        endif()
+        target_include_directories(perfecthash_cuda_pilot_tests PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHashCuda"
+        )
+        # Older FindCUDAToolkit modules omit CUDA 13's nested CCCL headers
+        # when compiling a C++ source with the host compiler.
+        foreach(cuda_include IN LISTS CUDAToolkit_INCLUDE_DIRS)
+            if(EXISTS "${cuda_include}/cccl/cub/version.cuh")
+                target_include_directories(perfecthash_cuda_pilot_tests SYSTEM PRIVATE
+                    "${cuda_include}/cccl"
+                )
+            endif()
+        endforeach()
+        target_link_libraries(perfecthash_cuda_pilot_tests PRIVATE
+            PerfectHash PerfectHashCuda CUDA::cudart
+        )
+        perfecthash_apply_common_definitions(perfecthash_cuda_pilot_tests)
+        add_test(NAME perfecthash.cuda.pilot_mphf
+                 COMMAND perfecthash_cuda_pilot_tests)
+        add_test(NAME perfecthash.cuda.pilot_mphf_recovery
+                 COMMAND perfecthash_cuda_pilot_tests --error-recovery)
+        add_test(NAME perfecthash.cuda.pilot_mphf_batch
+                 COMMAND perfecthash_cuda_pilot_tests --batch)
+        set_tests_properties(perfecthash.cuda.pilot_mphf
+                             perfecthash.cuda.pilot_mphf_batch
+                             perfecthash.cuda.pilot_mphf_recovery PROPERTIES
+            LABELS "cuda"
+            RESOURCE_LOCK "cuda_gpu"
+            SKIP_RETURN_CODE 77
+        )
+    endif()
+
     add_executable(perfecthash_cuda_best_graph_test GraphCuBestGraphTest.c)
     target_link_libraries(perfecthash_cuda_best_graph_test PRIVATE PerfectHashOnlineCoreStatic)
     target_compile_definitions(perfecthash_cuda_best_graph_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
