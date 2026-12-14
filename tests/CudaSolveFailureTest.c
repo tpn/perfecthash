@@ -459,6 +459,7 @@ CompareTestKeys(
 typedef enum _BATCH_FAULT {
     CorruptRejectedSeed,
     PromoteCyclicGraph,
+    RejectAcyclicGraph,
     FailFirstDrain,
     FailSecondLaunch,
     FailLaunchAndDrain,
@@ -473,6 +474,7 @@ typedef enum _BATCH_FAULT {
     FailPoolRundown,
     FailOnlineRundown,
     DenyFourOnlineFrees,
+    DenyIdentityQueries,
     FailGraphRundownPush,
     FailBothGraphPushes,
     FailPoolRundownPush,
@@ -502,6 +504,9 @@ typedef struct _BATCH_PROBE {
     PCU_MEM_FREE MemFree;
     CU_DEVICE_POINTER FailFree;
     ULONG FreeCalls;
+    PPH_CU_POINTER_GET_ATTRIBUTES Query;
+    ULONG IdentityQueries;
+    ULONG FailedObservations;
     PGRAPH Target;
     BOOLEAN OrderAllocated;
     BOOLEAN RolledBack;
@@ -784,7 +789,11 @@ DrainBatchStream(
     //
 
     Lane = Probe.Devices[0].BatchResults;
-    if (Mask == 1 && Lane->Deleted < 4096) {
+    if (Mask == 1 && Probe.Fault == RejectAcyclicGraph &&
+        Lane->Deleted == 4096) {
+        Lane->Deleted--;
+        Probe.Injected = TRUE;
+    } else if (Mask == 1 && Lane->Deleted < 4096) {
         if (Probe.Fault == CorruptRejectedSeed) {
             Lane->Seeds[0] ^= 2;
             Probe.Injected = TRUE;
@@ -975,7 +984,7 @@ VerifyWithInvalidGrid(
 }
 
 //
-// Fail the recovery query after a push that actually installed a frame.
+// Exhaust the ordinary recovery queries after an installed push.
 // Do not supply a context handle on failure.
 //
 
@@ -985,10 +994,22 @@ FailRecoveryQuery(
     _Out_ PPCU_CONTEXT Context
     )
 {
-    UNREFERENCED_PARAMETER(Context);
+    if (++Probe.FailedObservations <= 4) {
+        Probe.Injected = (Probe.FailedObservations == 4);
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+
+    //
+    // With context IDs available the installed frame should be identified
+    // before any further ordinary query. Still allow actual cleanup.
+    //
+
     Probe.WorkerCu->CtxGetCurrent = Probe.GetCurrent;
-    Probe.Injected = TRUE;
-    return CUDA_ERROR_INVALID_VALUE;
+    if (!Probe.RolledBack &&
+        GetProcAddress(Probe.WorkerCu->NvCudaModule, "cuCtxGetId")) {
+        Probe.Injected = FALSE;
+    }
+    return Probe.GetCurrent(Context);
 }
 
 //
@@ -1023,8 +1044,42 @@ FailFirstRundownPush(
 }
 
 //
-// Refuse all four inline frees so only the deferred drain can reclaim
-// the buffer, or report an error after it was freed. Count each attempt
+// Refuse every pre-free query, the query after a refused free and
+// both queries on the first drain. Only the ID saved at allocation
+// can establish ownership on the final pass.
+//
+
+static
+CU_RESULT
+STDAPICALLTYPE
+FailIdentityQueries(
+    _In_ ULONG Count,
+    _In_reads_(Count) PULONG Attributes,
+    _In_reads_(Count) PVOID *Data,
+    _In_ CU_DEVICE_POINTER Address
+    )
+{
+    if (Address == Probe.FailFree) {
+        if (!Probe.FreeCalls || ++Probe.IdentityQueries < 4) {
+            return CUDA_ERROR_INVALID_VALUE;
+        }
+    }
+    return Probe.Query(Count, Attributes, Data, Address);
+}
+
+static
+ULONG
+ExpectedFreeCalls(
+    VOID
+    )
+{
+    return (Probe.Fault == DenyFourOnlineFrees ? 5u :
+            Probe.Fault == DenyIdentityQueries ? 2u : 1u);
+}
+
+//
+// Refuse inline frees so only the deferred drain can reclaim the
+// buffer, or report an error after it was freed. Count each attempt
 // without ever passing a duplicate to the driver.
 //
 
@@ -1039,7 +1094,7 @@ FailRundownFree(
     if (Pointer != Probe.FailFree) {
         return Probe.MemFree(Pointer);
     }
-    if (++Probe.FreeCalls != (Probe.Fault == DenyFourOnlineFrees ? 5u : 1u)) {
+    if (++Probe.FreeCalls != ExpectedFreeCalls()) {
         return CUDA_ERROR_INVALID_VALUE;
     }
 
@@ -1050,8 +1105,7 @@ FailRundownFree(
     }
 
     Probe.Injected = CU_SUCCEEDED(Status);
-    return (Probe.Fault == DenyFourOnlineFrees ?
-            Status : CUDA_ERROR_INVALID_VALUE);
+    return (ExpectedFreeCalls() > 1 ? Status : CUDA_ERROR_INVALID_VALUE);
 }
 
 //
@@ -1277,6 +1331,7 @@ VerifyWithBatchFault(
     if (Probe.Verified &&
         (Probe.Fault == FailOnlineRundown ||
          Probe.Fault == DenyFourOnlineFrees ||
+         Probe.Fault == DenyIdentityQueries ||
          Probe.Fault == FailInstalledPush ||
          Probe.Fault == FailGraphRundownPush ||
          Probe.Fault == FailBothGraphPushes ||
@@ -1291,15 +1346,22 @@ VerifyWithBatchFault(
             Probe.Retained = Context;
             Context->Vtbl->AddRef(Context);
         }
-        if (Probe.Fault != FailOnlineRundown &&
-            Probe.Fault != DenyFourOnlineFrees) {
+        Device = &Runtime->CuDeviceContexts->DeviceContexts[0];
+        if (Probe.Fault == DenyIdentityQueries) {
+            Probe.Query = Device->PointerGetAttributes;
+            if (!Probe.Query ||
+                CU_FAILED(Context->Cu->CtxGetCurrent(&Probe.Caller))) {
+                return E_UNEXPECTED;
+            }
+            Device->PointerGetAttributes = FailIdentityQueries;
+        } else if (Probe.Fault != FailOnlineRundown &&
+                   Probe.Fault != DenyFourOnlineFrees) {
             if (CU_FAILED(Context->Cu->CtxPopCurrent(&Probe.Caller))) {
                 return E_UNEXPECTED;
             }
             Probe.Push = Context->Cu->CtxPushCurrent;
             Context->Cu->CtxPushCurrent = FailFirstRundownPush;
         }
-        Device = &Runtime->CuDeviceContexts->DeviceContexts[0];
         Probe.FailFree = (Probe.Fault == FailGraphRundownPush ||
                           Probe.Fault == FailBothGraphPushes ?
             (CU_DEVICE_POINTER)Graph->CuDeviceOrder : Device->KeysBaseAddress);
@@ -1436,6 +1498,9 @@ CheckBatchFaults(
         { LimitToThreeRows, FALSE, S_OK },
         { CorruptRejectedSeed, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { PromoteCyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
+#ifdef PH_WINDOWS
+        { RejectAcyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
+#endif
         { FailFirstDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailLaunchAndDrain, FALSE, PH_E_CUDA_ERROR },
         { FailLaunchAndPop, FALSE, PH_E_CUDA_ERROR },
@@ -1448,6 +1513,7 @@ CheckBatchFaults(
         { FailPoolRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailOnlineRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { DenyFourOnlineFrees, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { DenyIdentityQueries, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailGraphRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
@@ -1499,6 +1565,10 @@ CheckBatchFaults(
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+#ifdef PH_WINDOWS
+    const char *Verify = "PH_VERIFY_CUDA_BATCH";
+    const char *Saved = getenv(Verify);
+#endif
 
     Result = BatchSupport(Ordinals[0]);
     if (Result != S_OK) {
@@ -1562,6 +1632,21 @@ CheckBatchFaults(
             Create.NumberOfElements = 6;
             Params[5].Id = TableCreateParameterRngSubsequenceId;
             Params[5].AsULongLong = 31;
+#ifdef PH_WINDOWS
+        } else if (Probe.Fault == RejectAcyclicGraph) {
+            //
+            // Make attempt 37 the first row. Only scalar replay can
+            // detect a false rejection. Change the OS setting without
+            // updating the CRT's startup copy.
+            //
+
+            Create.NumberOfElements = 6;
+            Params[5].Id = TableCreateParameterRngSubsequenceId;
+            Params[5].AsULongLong = 36;
+            if (!SetEnvironmentVariableA(Verify, "1")) {
+                return 1;
+            }
+#endif
         } else if (Probe.Fault == ExpireDuringSetup ||
                    Probe.Fault == ExpireDuringLastLoad) {
             Create.NumberOfElements = 6;
@@ -1620,6 +1705,12 @@ CheckBatchFaults(
         GraphCuInterface.LoadInfo = OriginalLoadInfo;
         GraphCuInterface.SetInfo = OriginalSetInfo;
         GraphCuInterface.Verify = OriginalVerify;
+#ifdef PH_WINDOWS
+        if (Probe.Fault == RejectAcyclicGraph &&
+            !SetEnvironmentVariableA(Verify, Saved)) {
+            Result = E_UNEXPECTED;
+        }
+#endif
         if (Probe.MemFree) {
             Probe.WorkerCu->MemFree = Probe.MemFree;
             if (Probe.Push) {
@@ -1631,14 +1722,22 @@ CheckBatchFaults(
                     Result = E_UNEXPECTED;
                 }
             }
-            if (Probe.FreeCalls !=
-                (Probe.Fault == DenyFourOnlineFrees ? 5u : 1u)) {
+            if (Probe.Query) {
+                PCU_CONTEXT Current;
+
+                if (Probe.IdentityQueries != 4 ||
+                    CU_FAILED(Probe.WorkerCu->CtxGetCurrent(&Current)) ||
+                    Current != Probe.Caller) {
+                    Result = E_UNEXPECTED;
+                }
+            }
+            if (Probe.FreeCalls != ExpectedFreeCalls()) {
                 //
                 // If recovery stopped at a denial, the buffer is live.
                 // The caller still has the target primary current.
                 //
-                if (Probe.Fault == DenyFourOnlineFrees &&
-                    Probe.FreeCalls > 0 && Probe.FreeCalls < 5 &&
+                if (Probe.FreeCalls > 0 &&
+                    Probe.FreeCalls < ExpectedFreeCalls() &&
                     CU_FAILED(Probe.MemFree(Probe.FailFree))) {
                     fprintf(stderr, "Failed to release withheld buffer.\n");
                 }

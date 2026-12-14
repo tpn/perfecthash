@@ -288,10 +288,12 @@ CU_RESULT
     );
 typedef PH_CU_POINTER_GET_ATTRIBUTES *PPH_CU_POINTER_GET_ATTRIBUTES;
 
-typedef struct _PH_CU_DEFERRED_FREE {
+typedef struct _PH_CU_BUFFER {
     CU_DEVICE_POINTER Address;
     ULONGLONG Id;
-} PH_CU_DEFERRED_FREE, *PPH_CU_DEFERRED_FREE;
+    BOOL Deferred;
+    ULONG Padding;
+} PH_CU_BUFFER, *PPH_CU_BUFFER;
 
 //
 // Each unique device in the system that will be participating in graph solving
@@ -421,25 +423,24 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
 
     //
-    // Each worker has one primary graph and at most one spare. Hold
-    // their addresses until the driver can enter the context to free
-    // them, even if the graph objects have already been destroyed.
+    // One serialized worker per record. Track at most two graphs of
+    // seven arrays each plus the graph descriptors, device attributes,
+    // keys, graph info and batch scratch. The device record outlives
+    // its graphs, even if rundown cannot make their context current.
     //
 
-    CU_DEVICE_POINTER GraphBuffers[2][7];
+    PH_CU_BUFFER Buffers[2 * 7 + 5];
     PH_CU_CANDIDATE BatchResults[PH_CU_MAX_CANDIDATES];
-
-    //
-    // A failed free stops reload. At most two graphs of seven arrays
-    // each and the five device buffers can need a last teardown attempt.
-    //
-
-    ULONG NumberOfDeferredFrees;
-    ULONG Padding;
-    PH_CU_DEFERRED_FREE DeferredFrees[2 * 7 + 5];
 
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
+
+CU_RESULT
+AllocateChm02Buffer(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Out_ PCU_DEVICE_POINTER Address,
+    _In_ SIZE_T Bytes
+    );
 
 CU_RESULT
 FreeChm02Buffer(

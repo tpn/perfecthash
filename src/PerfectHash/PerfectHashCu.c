@@ -587,21 +587,62 @@ CreateCuRuntimeContext(
 // this check until teardown can unwind frames in the wrong order.
 //
 
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_CONTEXT_GET_ID)(
+    _In_opt_ PCU_CONTEXT Context,
+    _Out_ PULONGLONG Id
+    );
+
 static
 BOOLEAN
 QueryChm02ContextAfterError(
-    _In_ PCU Cu,
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
     _Out_ PPCU_CONTEXT Current
     )
 {
+    PCU Cu = DeviceContext->Cu;
     ULONG Attempt;
+    ULONGLONG TargetId;
+    ULONGLONG CurrentId;
+    PH_CU_CONTEXT_GET_ID *GetId;
 
     for (Attempt = 0; Attempt < CHM02_CLEANUP_ATTEMPTS; Attempt++) {
         if (CU_SUCCEEDED(Cu->CtxGetCurrent(Current))) {
             return TRUE;
         }
     }
-    return FALSE;
+
+    //
+    // A failed push may still have installed our frame. On newer
+    // drivers cuCtxGetId(NULL) names the current context independently
+    // of cuCtxGetCurrent. Never infer identity from a device ordinal.
+    //
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    GetId = (PH_CU_CONTEXT_GET_ID *)(
+        GetProcAddress(Cu->NvCudaModule, "cuCtxGetId")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if (GetId &&
+        CU_SUCCEEDED(GetId(DeviceContext->Context, &TargetId)) &&
+        CU_SUCCEEDED(GetId(NULL, &CurrentId)) &&
+        CurrentId == TargetId) {
+        *Current = DeviceContext->Context;
+        return TRUE;
+    }
+
+    //
+    // A different or empty stack needs the actual caller handle before
+    // another push is safe. Ignore all outputs from failed queries.
+    //
+
+    return CU_SUCCEEDED(Cu->CtxGetCurrent(Current));
 }
 
 //
@@ -628,7 +669,7 @@ PushChm02Context(
 
     CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
     if (CU_FAILED(CuResult) &&
-        QueryChm02ContextAfterError(Cu, &Current) &&
+        QueryChm02ContextAfterError(DeviceContext, &Current) &&
         Current == DeviceContext->Context) {
         PopChm02Context(DeviceContext, *Previous);
     }
@@ -669,7 +710,7 @@ PopChm02Context(
         // distinct frame is demonstrably still on top of this thread.
         //
 
-        if (!QueryChm02ContextAfterError(Cu, &Current) ||
+        if (!QueryChm02ContextAfterError(DeviceContext, &Current) ||
             Current != DeviceContext->Context) {
             return Result;
         }
@@ -748,7 +789,7 @@ PushChm02RundownContext(
         }
         CU_ERROR(PushChm02RundownContext, CuResult);
         DeviceContext->RundownFailed = TRUE;
-        if (!QueryChm02ContextAfterError(Cu, &Current)) {
+        if (!QueryChm02ContextAfterError(DeviceContext, &Current)) {
             return FALSE;
         }
         if (Current == DeviceContext->Context) {
@@ -794,38 +835,81 @@ QueryChm02BufferId(
 //
 
 static
-ULONGLONG
+BOOLEAN
 ReadChm02BufferId(
     _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
-    _In_ CU_DEVICE_POINTER Address
+    _In_ CU_DEVICE_POINTER Address,
+    _Out_ PULONGLONG Id
     )
 {
-    ULONGLONG Id;
-
-    if (!QueryChm02BufferId(DeviceContext, Address, &Id) &&
-        DeviceContext->PointerGetAttributes) {
-        QueryChm02BufferId(DeviceContext, Address, &Id);
-    }
-    return Id;
+    return (QueryChm02BufferId(DeviceContext, Address, Id) ||
+            (DeviceContext->PointerGetAttributes &&
+             QueryChm02BufferId(DeviceContext, Address, Id)));
 }
+
+//
+// Capture identity at allocation, before asynchronous work can cause
+// subsequent queries to fail. A live record owns its address until
+// release. An ambiguous free reserves that slot for ID checks only.
+//
 
 _Use_decl_annotations_
 CU_RESULT
-FreeChm02Buffer(
+AllocateChm02Buffer(
     PPH_CU_DEVICE_CONTEXT DeviceContext,
-    CU_DEVICE_POINTER Address
+    PCU_DEVICE_POINTER Address,
+    SIZE_T Bytes
+    )
+{
+    ULONG Index;
+    CU_RESULT CuResult;
+    PPH_CU_BUFFER Buffer;
+
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
+        Buffer = &DeviceContext->Buffers[Index];
+        if (Buffer->Address) {
+            continue;
+        }
+
+        CuResult = DeviceContext->Cu->MemAlloc(Address, Bytes);
+        if (CU_SUCCEEDED(CuResult)) {
+            Buffer->Address = *Address;
+            Buffer->Deferred = FALSE;
+            ReadChm02BufferId(DeviceContext, *Address, &Buffer->Id);
+        }
+        return CuResult;
+    }
+
+    PH_ERROR(AllocateChm02Buffer_Overflow, PH_E_INVARIANT_CHECK_FAILED);
+    DeviceContext->RundownFailed = TRUE;
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+CU_RESULT
+ReleaseChm02Buffer(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Inout_ PPH_CU_BUFFER Buffer
     )
 {
     PCU Cu = DeviceContext->Cu;
-    ULONG Index;
     ULONG Attempt;
-    ULONGLONG Id;
     ULONGLONG Current;
     CU_RESULT CuResult;
+    CU_DEVICE_POINTER Address = Buffer->Address;
 
-    Id = ReadChm02BufferId(DeviceContext, Address);
+    //
+    // Fill in a missing ID only before the first free. A later ID
+    // might belong to a replacement at the same address.
+    //
+
+    if (!Buffer->Id) {
+        ReadChm02BufferId(DeviceContext, Address, &Buffer->Id);
+    }
+
     CuResult = Cu->MemFree(Address);
-    if (CU_SUCCEEDED(CuResult) || !Id) {
+    if (CU_SUCCEEDED(CuResult) || !Buffer->Id) {
+        Buffer->Address = 0;
         return CuResult;
     }
 
@@ -840,7 +924,8 @@ FreeChm02Buffer(
         if (!QueryChm02BufferId(DeviceContext, Address, &Current)) {
             break;
         }
-        if (Current != Id) {
+        if (Current != Buffer->Id) {
+            Buffer->Address = 0;
             return CuResult;
         }
         if (Attempt == CHM02_CLEANUP_ATTEMPTS) {
@@ -849,6 +934,7 @@ FreeChm02Buffer(
 
         Retry = Cu->MemFree(Address);
         if (CU_SUCCEEDED(Retry)) {
+            Buffer->Address = 0;
             return CuResult;
         }
         CU_ERROR(FreeChm02Buffer_MemFree, Retry);
@@ -860,15 +946,30 @@ FreeChm02Buffer(
     //
 
     DeviceContext->RundownFailed = TRUE;
-    Index = DeviceContext->NumberOfDeferredFrees;
-    if (Index >= ARRAYSIZE(DeviceContext->DeferredFrees)) {
-        PH_ERROR(FreeChm02Buffer_Overflow, PH_E_INVARIANT_CHECK_FAILED);
-        return CuResult;
-    }
-    DeviceContext->DeferredFrees[Index].Address = Address;
-    DeviceContext->DeferredFrees[Index].Id = Id;
-    DeviceContext->NumberOfDeferredFrees++;
+    Buffer->Deferred = TRUE;
     return CuResult;
+}
+
+_Use_decl_annotations_
+CU_RESULT
+FreeChm02Buffer(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    CU_DEVICE_POINTER Address
+    )
+{
+    ULONG Index;
+    PPH_CU_BUFFER Buffer;
+
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
+        Buffer = &DeviceContext->Buffers[Index];
+        if (!Buffer->Deferred && Buffer->Address == Address && Address) {
+            return ReleaseChm02Buffer(DeviceContext, Buffer);
+        }
+    }
+
+    PH_ERROR(FreeChm02Buffer_NotOwned, PH_E_INVARIANT_CHECK_FAILED);
+    DeviceContext->RundownFailed = TRUE;
+    return CUDA_ERROR_INVALID_VALUE;
 }
 
 _Use_decl_annotations_
@@ -895,6 +996,40 @@ FreeChm02Buffers(
     }
 }
 
+//
+// Retain only entries whose identity is still unknown. A successful
+// query retires an entry even if it names a different allocation or
+// the final free reports an error. Never replay an unverified free.
+//
+
+static
+VOID
+DrainChm02DeferredFrees(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    ULONG Index;
+    ULONGLONG Id;
+    CU_RESULT CuResult;
+    PPH_CU_BUFFER Buffer;
+
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
+        Buffer = &DeviceContext->Buffers[Index];
+        if (!Buffer->Address || !Buffer->Deferred ||
+            !ReadChm02BufferId(DeviceContext, Buffer->Address, &Id)) {
+            continue;
+        }
+        if (Id == Buffer->Id) {
+            CuResult = Cu->MemFree(Buffer->Address);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(DrainChm02DeferredFrees_MemFree, CuResult);
+            }
+        }
+        Buffer->Address = 0;
+    }
+}
+
 static
 HRESULT
 FreeCuDeviceContextBuffers(
@@ -905,14 +1040,8 @@ FreeCuDeviceContextBuffers(
     ULONG Index;
     CU_RESULT CuResult;
     HRESULT Result = S_OK;
-    CU_DEVICE_POINTER Buffers[5];
     PCU_CONTEXT Previous;
-
-    Buffers[0] = DeviceContext->DeviceGraphInfoAddress;
-    Buffers[1] = DeviceContext->KeysBaseAddress;
-    Buffers[2] = DeviceContext->DeviceAttributes;
-    Buffers[3] = (CU_DEVICE_POINTER)DeviceContext->DeviceGraphs;
-    Buffers[4] = DeviceContext->BatchScratch;
+    PPH_CU_BUFFER Buffer;
 
     //
     // Each solver owns these allocations. Solver graphs
@@ -937,31 +1066,18 @@ FreeCuDeviceContextBuffers(
     // A failed graph push leaves all its addresses for this last drain.
     //
 
-    for (Index = 0; Index < ARRAYSIZE(DeviceContext->GraphBuffers); Index++) {
-        FreeChm02Buffers(DeviceContext,
-                         ARRAYSIZE(DeviceContext->GraphBuffers[Index]),
-                         DeviceContext->GraphBuffers[Index]);
-    }
-    FreeChm02Buffers(DeviceContext, ARRAYSIZE(Buffers), Buffers);
-
-    //
-    // One last attempt per surviving allocation. Never retry a reused
-    // address or enqueue a failed final free.
-    //
-
-    while (DeviceContext->NumberOfDeferredFrees) {
-        PPH_CU_DEFERRED_FREE Pending;
-
-        Index = --DeviceContext->NumberOfDeferredFrees;
-        Pending = &DeviceContext->DeferredFrees[Index];
-
-        if (ReadChm02BufferId(DeviceContext, Pending->Address) == Pending->Id) {
-            CuResult = Cu->MemFree(Pending->Address);
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
+        Buffer = &DeviceContext->Buffers[Index];
+        if (Buffer->Address && !Buffer->Deferred) {
+            CuResult = ReleaseChm02Buffer(DeviceContext, Buffer);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             }
         }
     }
+
+    DrainChm02DeferredFrees(DeviceContext);
 
     if (DeviceContext->Module) {
         CuResult = Cu->ModuleUnload(DeviceContext->Module);
@@ -979,6 +1095,12 @@ FreeCuDeviceContextBuffers(
         }
     }
 
+    //
+    // Recheck inconclusive IDs once after stream and module teardown,
+    // while the same primary context is still current.
+    //
+
+    DrainChm02DeferredFrees(DeviceContext);
     if (FAILED(PopChm02Context(DeviceContext, Previous))) {
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }

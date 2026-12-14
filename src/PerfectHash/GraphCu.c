@@ -342,18 +342,12 @@ ReleaseChm02GraphDeviceArrays(
              Graph->CuVertexLocks != NULL ||
              Graph->CuEdgeLocks != NULL)) {
 
-            ULONG Slot;
-            PCU_DEVICE_POINTER Buffers;
+            CU_DEVICE_POINTER Buffers[7];
 
             //
-            // Device indices are one-based and stay fixed across spare
-            // swaps. Transfer ownership before trying to push. If both
-            // pushes fail, pool teardown can still free these buffers.
+            // Clear graph aliases now. If we cannot enter the primary,
+            // the device record still owns every allocation.
             //
-
-            Slot = Graph->CuDeviceIndex - 1;
-            ASSERT(Slot < ARRAYSIZE(DeviceContext->GraphBuffers));
-            Buffers = DeviceContext->GraphBuffers[Slot];
 
 #define TAKE_DEVICE_ARRAY(Index, Name)                       \
             Buffers[Index] = (CU_DEVICE_POINTER)Graph->Name; \
@@ -377,7 +371,7 @@ ReleaseChm02GraphDeviceArrays(
                 }
 
                 FreeChm02Buffers(DeviceContext,
-                                 ARRAYSIZE(DeviceContext->GraphBuffers[Slot]),
+                                 ARRAYSIZE(Buffers),
                                  Buffers);
 
                 if (FAILED(PopChm02Context(DeviceContext, Previous))) {
@@ -895,7 +889,8 @@ Return Value:
 
 #define ALLOC_DEVICE_BYTES(Field, Bytes)                                  \
     ASSERT(Graph->Field == NULL);                                         \
-    CuResult = Cu->MemAlloc(                                              \
+    CuResult = AllocateChm02Buffer(                                       \
+        DeviceContext,                                                    \
         (PCU_DEVICE_POINTER)&Graph->Field,                                \
         (SIZE_T)(Bytes)                                                   \
     );                                                                    \
@@ -1334,7 +1329,7 @@ SubmitChm02Candidates(
 
         for (; Rows; Rows >>= 1) {
             Size = PerRow * Rows + sizeof(Device->BatchResults);
-            CuResult = Cu->MemAlloc(&Scratch, Size);
+            CuResult = AllocateChm02Buffer(Device, &Scratch, Size);
             if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {
                 continue;
             }

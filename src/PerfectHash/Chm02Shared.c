@@ -85,8 +85,8 @@ IsChm02WorkerError(
 }
 
 //
-// Always restore the caller's CUDA context, including when synchronization
-// reports an earlier asynchronous failure.
+// Keep the worker's primary current until its solving loop exits.
+// Preserve the solving error if the matching pop also fails.
 //
 
 static
@@ -121,6 +121,11 @@ EnterChm02SolvingLoop(
 
     return Result;
 }
+
+//
+// Always restore the caller's CUDA context, including when synchronization
+// reports an earlier asynchronous failure.
+//
 
 _Use_decl_annotations_
 HRESULT
@@ -1014,8 +1019,11 @@ Return Value:
 
         SolveContext = &SolveContexts->SolveContexts[Index];
         ASSERT(SolveContext->DeviceContext == DeviceContext);
-        CuResult = Cu->MemAlloc((PCU_DEVICE_POINTER)&DeviceGraphs,
-                                AllocSizeInBytes.LowPart);
+        CuResult = AllocateChm02Buffer(
+            DeviceContext,
+            (PCU_DEVICE_POINTER)&DeviceGraphs,
+            AllocSizeInBytes.LowPart
+        );
         CU_CHECK(CuResult, MemAlloc);
 
         DeviceContext->DeviceGraphs = DeviceGraphs;
@@ -1029,8 +1037,11 @@ Return Value:
             // Allocate device memory to hold the CU_DEVICE_ATTRIBUTES structure.
             //
 
-            CuResult = Cu->MemAlloc(&DeviceContext->DeviceAttributes,
-                                    sizeof(CU_DEVICE_ATTRIBUTES));
+            CuResult = AllocateChm02Buffer(
+                DeviceContext,
+                &DeviceContext->DeviceAttributes,
+                sizeof(CU_DEVICE_ATTRIBUTES)
+            );
             CU_CHECK(CuResult, MemAlloc);
 
             //
@@ -1594,8 +1605,11 @@ Return Value:
 
             ASSERT(DeviceContext->KeysSizeInBytes == 0);
 
-            CuResult = Cu->MemAlloc(&DeviceContext->KeysBaseAddress,
-                                    KeysSizeInBytes);
+            CuResult = AllocateChm02Buffer(
+                DeviceContext,
+                &DeviceContext->KeysBaseAddress,
+                KeysSizeInBytes
+            );
             CU_CHECK(CuResult, MemAlloc);
 
             DeviceContext->KeysSizeInBytes = KeysSizeInBytes;
@@ -1617,8 +1631,11 @@ Return Value:
                 DeviceContext->KeysSizeInBytes = 0;
                 CU_CHECK(CuResult, MemFree);
 
-                CuResult = Cu->MemAlloc(&DeviceContext->KeysBaseAddress,
-                                        KeysSizeInBytes);
+                CuResult = AllocateChm02Buffer(
+                    DeviceContext,
+                    &DeviceContext->KeysBaseAddress,
+                    KeysSizeInBytes
+                );
                 CU_CHECK(CuResult, MemAlloc);
 
                 DeviceContext->KeysSizeInBytes = KeysSizeInBytes;
@@ -1732,8 +1749,11 @@ Return Value:
             // Allocate memory for the graph info.
             //
 
-            CuResult = Cu->MemAlloc(&DeviceContext->DeviceGraphInfoAddress,
-                                    sizeof(*Info));
+            CuResult = AllocateChm02Buffer(
+                DeviceContext,
+                &DeviceContext->DeviceGraphInfoAddress,
+                sizeof(*Info)
+            );
             CU_CHECK(CuResult, MemAlloc);
         }
 
