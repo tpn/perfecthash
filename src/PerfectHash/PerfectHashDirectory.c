@@ -1099,7 +1099,7 @@ Return Value:
     Rtl = Directory->Rtl;
     Equal = Rtl->RtlEqualUnicodeString(&Directory->Path->FullPath,
                                        &NewPath->FullPath,
-                                       TRUE);
+                                       PH_PATH_CASE_INSENSITIVE);
 
     if (Equal) {
         Result = PH_E_RENAME_PATH_IS_SAME_AS_CURRENT_PATH;
@@ -1519,7 +1519,7 @@ Return Value:
 
         Equal = Rtl->RtlEqualUnicodeString(&File->Path->Directory,
                                            NewDirectory,
-                                           TRUE);
+                                           PH_PATH_CASE_INSENSITIVE);
 
         if (Equal) {
             Result = PH_E_INVARIANT_CHECK_FAILED;

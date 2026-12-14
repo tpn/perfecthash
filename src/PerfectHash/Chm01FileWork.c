@@ -183,6 +183,17 @@ Return Value:
     Item->FileId = FileId = FileWorkIdToFileId(FileWorkId);
 
     //
+    // Skip the same files during prepare, save and close. Complete the
+    // callback normally so waiters still receive each file event.
+    //
+
+    if (Table->TableCreateFlags.BinaryOnly &&
+        FileId != FileTableFileId &&
+        FileId != FileTableInfoStreamId) {
+        goto End;
+    }
+
+    //
     // Determine if this is a context file.  Context files get treated
     // differently to normal table output files in that they are only
     // prepared and saved once per context instance.
@@ -331,20 +342,21 @@ Return Value:
 
             if (IsValidUnicodeString(NewStreamName)) {
 
-                Item->Flags.PrepareOnce = TRUE;
+                //
+                // Windows renames a stream with its owning file. On POSIX,
+                // each stream is a separate file and must schedule its own
+                // rename when a resize changes the table name.
+                //
 
-                //
-                // Streams don't need more than one prepare call, as their path
-                // hangs off their owning file's path (and thus, will inherit
-                // its scheduled rename), and their size never changes.  If we
-                // dereference *File and it's non-NULL, it means the stream has
-                // already been prepared, in which case, we can jump straight to
-                // the end.
-                //
+#ifdef PH_WINDOWS
+                Item->Flags.PrepareOnce = TRUE;
+#else
+                Item->Flags.PrepareOnce = !TableResizeRequiresRename(Table);
+#endif
 
                 ASSERT(Eof->Type == EofInitTypeFixed);
 
-                if (*File) {
+                if (Item->Flags.PrepareOnce && *File) {
                     goto End;
                 }
 

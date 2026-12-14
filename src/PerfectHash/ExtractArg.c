@@ -253,6 +253,7 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(IncludeNumberOfTableResizeEventsInOutputPath);
     DECL_ARG(IncludeNumberOfTableElementsInOutputPath);
     DECL_ARG(NoFileIo);
+    DECL_ARG(BinaryOnly);
     DECL_ARG(Silent);
     DECL_ARG(Paranoid);
     DECL_ARG(SkipMemoryCoverageInFirstGraphWinsMode);
@@ -324,6 +325,7 @@ TryExtractArgTableCreateFlags(
     SET_FLAG_AND_RETURN_IF_EQUAL(IncludeNumberOfTableResizeEventsInOutputPath);
     SET_FLAG_AND_RETURN_IF_EQUAL(IncludeNumberOfTableElementsInOutputPath);
     SET_FLAG_AND_RETURN_IF_EQUAL(NoFileIo);
+    SET_FLAG_AND_RETURN_IF_EQUAL(BinaryOnly);
     SET_FLAG_AND_RETURN_IF_EQUAL(Silent);
     SET_FLAG_AND_RETURN_IF_EQUAL(Paranoid);
     SET_FLAG_AND_RETURN_IF_EQUAL(SkipMemoryCoverageInFirstGraphWinsMode);

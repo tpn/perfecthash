@@ -12,6 +12,9 @@
 ## Unreleased
 
 ### Added
+- Added `--BinaryOnly` to create and bulk create. It saves the table and
+  its `:Info` metadata without generating source files or build projects.
+  The Python CLI accepts `--binary-only`.
 - `PerfectHashOnlineJit` can build CHM tables on a GPU with
   `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`. The new CUDA C++17 runtime
   header supports precompiled lookup for Chm01, Chm02 and CompactPilot.
@@ -34,6 +37,15 @@
   shared `release.yml` workflow before any real PyPI publish.
 
 ### Changed
+- Create and bulk create reject `--CreateOnly` when a post-create test or
+  JIT compilation needs the in-memory table. JIT compilation now keeps
+  that table even with `--SkipTestAfterCreate`.
+- Accelerated key statistics for sorted 32-bit inputs. Verified 32-bit
+  FastRange CUDA solves can skip rebuilding the CPU graph in first-winner
+  mode when memory coverage is skipped. CPU comparison counters stay at
+  zero when no comparison runs. `--CompareGpuAndCpuGraphs` now checks the
+  GPU peel order and CPU acyclicity even when CUDA debug logging is off.
+  A disagreement stops creation instead of retrying with new seeds.
 - Chm02 now counts each GPU attempt and its CPU reference check once.
   Fixed and maximum attempt budgets can therefore allow more GPU work.
   Seed normalization follows the new attempt numbers, so raw Chm02 runs

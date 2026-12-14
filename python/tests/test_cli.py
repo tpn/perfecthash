@@ -76,6 +76,47 @@ def test_create_emit_c_argv_preserves_hash_function_name() -> None:
     )
 
 
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+def test_binary_only_emits_native_flag(command: str) -> None:
+    result = runner.invoke(
+        app,
+        [
+            command,
+            "keys",
+            "out",
+            "--hash-function",
+            "MultiplyShiftR",
+            "--binary-only",
+            "--skip-test-after-create",
+            "--emit-c-argv",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.split().count("--BinaryOnly") == 1
+    assert result.stdout.split().count("--SkipTestAfterCreate") == 1
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+def test_binary_only_rejects_source_compilation(command: str) -> None:
+    result = runner.invoke(
+        app,
+        [
+            command,
+            "keys",
+            "out",
+            "--hash-function",
+            "MultiplyShiftR",
+            "--binary-only",
+            "--compile",
+            "--emit-c-argv",
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "cannot be combined" in result.output
+
+
 def test_create_dry_run_renders_resolved_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

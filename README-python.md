@@ -60,6 +60,11 @@ Useful control flags:
 - `--emit-c-argv` prints the abstract translated C argv.
 - `--dry-run` prints the resolved executable command.
 - `--create-binary` points explicitly at the offline create binary.
+- `--binary-only` saves the `.pht1` table and its `:Info` metadata without
+  generating source or build files. Keep the two files together on systems
+  that store the metadata separately. Omit `--compile` in this mode.
+- `--skip-test-after-create` skips the separate post-create test. Graph
+  verification still runs.
 
 There is also an initial `ph bulk-create` command with the same execution
 model for the offline bulk-create workflow.

@@ -208,6 +208,9 @@ Return Value:
     VALIDATE_FLAGS(TableCreate, TABLE_CREATE, ULongLong);
 
 #ifdef PH_ONLINE_ONLY
+    if (TableCreateFlags.BinaryOnly) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
     TableCreateFlags.NoFileIo = TRUE;
 #endif
 

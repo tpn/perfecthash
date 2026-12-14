@@ -515,6 +515,33 @@ GraphCuSyncHostGraphToDevice(
                                Stream);
 }
 
+//
+// For a 32-bit FastRange winner the device verifier rehashes every key
+// and checks its assigned index. Keep the CPU graph for coverage,
+// diagnostics, explicit comparisons and solves that skip verification.
+//
+
+static
+BOOLEAN
+GraphCuCanSkipCpuReplay(
+    _In_ PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPERFECT_HASH_TABLE Table = Context->Table;
+
+    return (BOOLEAN)(
+        FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) &&
+        Table->State.UsingFastRange &&
+        !Table->State.UsingAssigned16 &&
+        !IsUsingAssigned16(Graph) &&
+        !IsCudaDebugGraph(Graph) &&
+        !IsGraphParanoid(Graph) &&
+        !SkipGraphVerification(Graph) &&
+        !Table->TableCreateFlags.CompareGpuAndCpuGraphs
+    );
+}
+
 GRAPH_LOAD_INFO GraphCuLoadInfo;
 
 _Use_decl_annotations_
@@ -855,7 +882,15 @@ Return Value:
 
     ALLOC_HOST_ALIGNED_ARRAY(Order, PLONG);
     ALLOC_HOST_ALIGNED_ARRAY(Assigned, PASSIGNED);
-    ZeroMemory(Graph->Assigned, (SIZE_T)Info->AssignedSizeInBytes);
+
+    //
+    // Device assignment initializes its own array. The winner copy
+    // overwrites the entire host buffer before any host reader uses it.
+    //
+
+    if (!GraphCuCanSkipCpuReplay(Graph)) {
+        ZeroMemory(Graph->Assigned, (SIZE_T)Info->AssignedSizeInBytes);
+    }
 
 #undef ALLOC_HOST_ALIGNED_ARRAY
 
@@ -1922,6 +1957,7 @@ GraphCuIsAcyclic(
     PCU Cu;
     PRTL Rtl;
     PKEY Keys;
+    BOOLEAN Compare;
     HRESULT Result;
     PGRAPH_INFO Info;
     ULONG NumberOfKeys;
@@ -2032,11 +2068,30 @@ GraphCuIsAcyclic(
     Context = Info->Context;
     Rtl = Context->Rtl;
     Table = Context->Table;
+    Compare = (Table->TableCreateFlags.CompareGpuAndCpuGraphs != FALSE);
     NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
     Keys = (PKEY)Table->Keys->KeyArrayBaseAddress;
 
     ASSERT(Graph->CpuGraph != NULL);
     ASSERT(Graph->Impl == 3);
+
+    //
+    // Only update CPU graph state and comparison counters on replay.
+    //
+
+    if (GraphCuCanSkipCpuReplay(Graph)) {
+        goto Acyclic;
+    }
+
+    //
+    // First-winner mode can skip the full CPU reset. A previous peel
+    // may have left state behind on a retry or a reused graph. Clear
+    // that state without consuming another solver attempt.
+    //
+
+    Graph->CpuGraph->Flags.Shrinking = FALSE;
+    Graph->CpuGraph->Flags.IsAcyclic = FALSE;
+    Graph->CpuGraph->DeletedEdgeCount = 0;
 
     if (Graph->CpuGraph->Flags.Vertices3Dirty != FALSE &&
         Info->Vertices3SizeInBytes > 0) {
@@ -2050,20 +2105,18 @@ GraphCuIsAcyclic(
     if (FAILED(Result)) {
         InterlockedIncrement64(
             &Context->GpuAddKeysSuccessButCpuAddKeysFailures);
-        return Result;
-    } else {
-        InterlockedIncrement64(&Context->GpuAndCpuAddKeysSuccess);
+        goto End;
     }
+    InterlockedIncrement64(&Context->GpuAndCpuAddKeysSuccess);
 
     //
-    // GPU assignment (Cu->Assign) consumes DeviceGraph->Order (CuDeviceOrder)
-    // directly in device VRAM, and no non-debug host path or file writer reads
-    // Graph->Order or Graph->CpuGraph->Order.  Copy CuDeviceOrder back to host
-    // memory only when PH_DEBUG_CUDA_CHM02=1 (IsCudaDebugGraph) so the debug
-    // peel-order validator and CPU oracle comparison can inspect it.
+    // GPU assignment reads the device order directly. Copy it back only
+    // for the debug oracle or an explicit CPU comparison.
     //
 
-    if (IsCudaDebugGraph(Graph)) {
+    if (IsCudaDebugGraph(Graph) || Compare) {
+
+        BOOLEAN Report;
         CU_RESULT CuResult;
         HRESULT CpuAcyclicResult;
         HRESULT GpuOrderValidationResult;
@@ -2114,29 +2167,57 @@ GraphCuIsAcyclic(
                                                           &Reason);
         }
 
-        if (SUCCEEDED(GpuOrderValidationResult)) {
-            fprintf(stderr,
-                    "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x\n",
-                    (unsigned)GpuOrderValidationResult);
-            fprintf(stderr, "PH_CHM02_CUDA_ORDER_OK\n");
-        } else {
-            fprintf(stderr,
-                    "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x "
-                    "reason=%s index=%u edge=%ld degree1=%u degree2=%u\n",
-                    (unsigned)GpuOrderValidationResult,
-                    Reason,
-                    (unsigned)MismatchIndex,
-                    (long)InvalidEdge,
-                    (unsigned)Degree1,
-                    (unsigned)Degree2);
-        }
+        Report = (IsCudaDebugGraph(Graph) ||
+                  (!Table->TableCreateFlags.Silent &&
+                   !Table->TableCreateFlags.Quiet));
 
         CpuAcyclicResult = Graph->CpuGraph->Vtbl->IsAcyclic(Graph->CpuGraph);
-        fprintf(stderr,
-                "[GraphCuIsAcyclic] CpuAcyclicOracleResult=0x%08x\n",
-                (unsigned)CpuAcyclicResult);
+        if (Report) {
+            if (FAILED(GpuOrderValidationResult)) {
+                fprintf(stderr,
+                        "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x "
+                        "reason=%s index=%u edge=%ld degree1=%u degree2=%u\n",
+                        (unsigned)GpuOrderValidationResult,
+                        Reason,
+                        (unsigned)MismatchIndex,
+                        (long)InvalidEdge,
+                        (unsigned)Degree1,
+                        (unsigned)Degree2);
+            } else {
+                fprintf(stderr,
+                        "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x\n",
+                        (unsigned)GpuOrderValidationResult);
+                fprintf(stderr, "PH_CHM02_CUDA_ORDER_OK\n");
+            }
+            fprintf(stderr,
+                    "[GraphCuIsAcyclic] CpuAcyclicOracleResult=0x%08x\n",
+                    (unsigned)CpuAcyclicResult);
+        }
 
-        if (SUCCEEDED(CpuAcyclicResult)) {
+        //
+        // A cycle can invalidate the GPU order as well. Account for the
+        // CPU result before rejecting either comparison.
+        //
+
+        if (CpuAcyclicResult == PH_E_GRAPH_CYCLIC_FAILURE) {
+            InterlockedIncrement64(
+                &Context->GpuIsAcyclicButCpuIsCyclicFailures);
+        }
+
+        if (SUCCEEDED(GpuOrderValidationResult) && SUCCEEDED(CpuAcyclicResult)) {
+            InterlockedIncrement64(&Context->GpuAndCpuIsAcyclicSuccess);
+        } else if (Compare) {
+            Result = (FAILED(GpuOrderValidationResult) ?
+                      GpuOrderValidationResult : CpuAcyclicResult);
+            goto End;
+        }
+
+        //
+        // Independent valid peel orders may differ. A direct order
+        // comparison is diagnostic only.
+        //
+
+        if (IsCudaDebugGraph(Graph) && SUCCEEDED(CpuAcyclicResult)) {
             MismatchIndex = (ULONG)-1;
 
             if (IsUsingAssigned16(Graph)) {
@@ -2182,10 +2263,6 @@ GraphCuIsAcyclic(
                    (SIZE_T)Info->OrderSizeInBytes);
     }
 
-    Graph->Flags.IsAcyclic = TRUE;
-    Graph->DeletedEdgeCount = NumberOfKeys;
-    Graph->OrderIndex = 0;
-
     Graph->CpuGraph->Flags.IsAcyclic = TRUE;
     Graph->CpuGraph->DeletedEdgeCount = NumberOfKeys;
 
@@ -2195,7 +2272,27 @@ GraphCuIsAcyclic(
         Graph->CpuGraph->OrderIndex = 0;
     }
 
-    InterlockedIncrement64(&Context->GpuAndCpuIsAcyclicSuccess);
+Acyclic:
+
+    Graph->Flags.IsAcyclic = TRUE;
+    Graph->DeletedEdgeCount = NumberOfKeys;
+    Graph->OrderIndex = 0;
+
+End:
+
+    //
+    // The GPU already accepted this graph. An explicit comparison must
+    // report a CPU-only collision or cycle instead of retrying new seeds.
+    //
+
+    if (FAILED(Result) && Compare) {
+        Graph->Flags.IsAcyclic = FALSE;
+        Graph->CpuGraph->Flags.IsAcyclic = FALSE;
+        if (Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE ||
+            Result == PH_E_GRAPH_CYCLIC_FAILURE) {
+            Result = PH_E_INVARIANT_CHECK_FAILED;
+        }
+    }
 
     QueryPerformanceCounter(&End);
     CaptureCuElapsedMicroseconds(Graph,

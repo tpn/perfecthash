@@ -172,9 +172,11 @@ FailCpuAddKeys(
     _In_reads_(NumberOfKeys) PKEY Keys
     )
 {
-    UNREFERENCED_PARAMETER(Graph);
     UNREFERENCED_PARAMETER(NumberOfKeys);
     UNREFERENCED_PARAMETER(Keys);
+    if (Graph->Context->Table->TableCreateFlags.CompareGpuAndCpuGraphs) {
+        return PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+    }
     InterlockedIncrement(&CpuAddFailures);
     return PH_E_SYSTEM_CALL_FAILED;
 }
@@ -706,7 +708,21 @@ LoadWithSpareFailure(
         }
         return E_OUTOFMEMORY;
     }
-    return OriginalLoadInfo(Graph);
+    Result = OriginalLoadInfo(Graph);
+    if (Result == S_OK &&
+        Graph->Context->Table->TableCreateFlags.CompareGpuAndCpuGraphs) {
+
+        //
+        // Simulate a disagreement after the GPU accepts the known seeds.
+        //
+
+        if (OperationError == PH_E_GRAPH_CYCLIC_FAILURE) {
+            Graph->CpuGraph->Vtbl->IsAcyclic = FailGraphOperation;
+        } else {
+            Graph->CpuGraph->Vtbl->AddKeys = FailCpuAddKeys;
+        }
+    }
+    return Result;
 }
 
 static
@@ -778,6 +794,8 @@ typedef enum _SOLVER_REUSE_ACTION {
     WarpCollision,
     FailWorker,
     FailVerify,
+    CpuCollision,
+    CpuCycle,
     FailSync,
     SolutionTarget,
     InvalidDevice,
@@ -811,6 +829,8 @@ CheckSolverReuse(
         { 2, 0, FailCreation },
         { 1, 0, FailWorker },
         { 1, 0, FailVerify },
+        { 2, 0, CpuCollision },
+        { 2, 0, CpuCycle },
         { 1, 0, SolveNormally },
         { 2, 0, FailLoad },
         { 1, 0, SolveNormally },
@@ -917,6 +937,13 @@ CheckSolverReuse(
                 PerfectHashHashMultiplyShiftRXFunctionId);
         Flags.Quiet = (Action != ToggleQuiet);
         Flags.SkipGraphVerification = (Action == SkipCheck);
+        Flags.CompareGpuAndCpuGraphs = (Action == CpuCollision ||
+                                        Action == CpuCycle);
+        if (Flags.CompareGpuAndCpuGraphs) {
+            OperationError = (Action == CpuCycle ?
+                              PH_E_GRAPH_CYCLIC_FAILURE :
+                              PH_E_GRAPH_VERTEX_COLLISION_FAILURE);
+        }
         Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
         Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
                                       ARRAYSIZE(Values));
@@ -1014,6 +1041,20 @@ CheckSolverReuse(
         }
         RELEASE(Table);
         RELEASE(Keys);
+        if (Flags.CompareGpuAndCpuGraphs) {
+            if (Result != PH_E_INVARIANT_CHECK_FAILED ||
+                Context->Attempts != 1 ||
+                Context->CyclicGraphFailures != 0 ||
+                Context->GpuAndCpuIsAcyclicSuccess != 0 ||
+                Context->GpuAddKeysSuccessButCpuAddKeysFailures !=
+                    (Action == CpuCollision) ||
+                Context->GpuIsAcyclicButCpuIsCyclicFailures !=
+                    (Action == CpuCycle)) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+            continue;
+        }
         if (Action == FailSync && !StopSolving(Context)) {
             Result = E_UNEXPECTED;
             goto End;

@@ -342,6 +342,18 @@ Table Create Flags:
 
         N.B. Incompatible with --Silent.
 
+    --BinaryOnly
+
+        Writes the .pht1 table and its :Info metadata stream without
+        generating source or build files. Keep both files together on
+        systems that store :Info as a separate file. CSV output, the
+        table-size cache and the post-create test are unchanged.
+        Resize-dependent names can still move entire directories,
+        including existing files. Use a fresh output directory to avoid
+        mixing results with earlier builds.
+
+        Incompatible with --NoFileIo and with --Compile without JIT.
+
     --NoFileIo
 
         Skips table and source file generation. Leaves the keys file and
