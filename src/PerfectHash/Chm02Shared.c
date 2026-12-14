@@ -46,7 +46,7 @@ WaitForChm02WinnerStream(
 
     Result = GraphCuCopyAssigned(Graph);
     if (SUCCEEDED(Result) && USES_CU_COVERAGE(Graph)) {
-        Result = Cu->Coverage(Graph, CuCoverageCopy);
+        Result = Cu->AssignedCoverage(Graph, CuCoverageCopy);
     }
 
     CuResult = Cu->CtxPopCurrent(NULL);

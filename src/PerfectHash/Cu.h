@@ -2240,7 +2240,7 @@ typedef PERFECT_HASH_CUDA_COUNT_NONEMPTY
     ENTRY(ASSIGN, Assign)                                                \
                                                                          \
     ENTRY(VERIFY, Verify)                                                \
-    ENTRY(COVERAGE, Coverage)                                            \
+    ENTRY(COVERAGE, AssignedCoverage)                                    \
                                                                          \
     LAST_ENTRY(IS_GRAPH_ACYCLIC, IsAcyclic)
 

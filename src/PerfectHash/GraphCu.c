@@ -1077,13 +1077,13 @@ Finalize:
     Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
         GraphCuFinalizeCoverage;
     if (!SpareGraph && WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
-        Result = Cu->Coverage(Graph, CuCoveragePrepare);
+        Result = Cu->AssignedCoverage(Graph, CuCoveragePrepare);
         if (Result == S_FALSE) {
             Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
                 GraphCalculateAssignedMemoryCoverageForKeysSubset;
             Result = S_OK;
         } else if (SUCCEEDED(Result)) {
-            Result = Cu->Coverage(Graph, CuCoverageUpload);
+            Result = Cu->AssignedCoverage(Graph, CuCoverageUpload);
         }
         if (FAILED(Result)) {
             goto Error;
@@ -2209,7 +2209,7 @@ GraphCuAssign(
                                  &Graph->CuAssignElapsedMicroseconds);
 
     if (USES_CU_COVERAGE(Graph)) {
-        Result = Cu->Coverage(Graph, CuCoverageCalculate);
+        Result = Cu->AssignedCoverage(Graph, CuCoverageCalculate);
         if (FAILED(Result)) {
             return Result;
         }
