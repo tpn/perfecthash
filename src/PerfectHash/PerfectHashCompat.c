@@ -1379,10 +1379,11 @@ MapViewOfFileEx(
 
         //
         // FUSE can decline filesystem statistics and still support mmap.
-        // st_blksize is a preferred I/O size, but on hugetlbfs it is the
-        // page size and divides both the file length and the offset.
-        // Reject ambiguous short views.  Guessing a larger munmap
-        // length could consume an adjacent mapping.
+        // On hugetlbfs st_blksize is the huge page size.  The mapping
+        // offset must be aligned, but fallocate can leave a short file.
+        // Other filesystems can report the same preferred I/O size.
+        // Reject ambiguous lengths.  Rounding up an ordinary view for
+        // munmap could consume an adjacent mapping.
         //
 
         Error = errno;
@@ -1398,8 +1399,7 @@ MapViewOfFileEx(
 #endif
         BlockSize = (SIZE_T)Stat.st_blksize;
         if (BlockSize >= Minimum && (BlockSize & (BlockSize - 1)) == 0 &&
-            Stat.st_size % BlockSize == 0 && Offset % BlockSize == 0 &&
-            Size % BlockSize != 0) {
+            Offset % BlockSize == 0 && Size % BlockSize != 0) {
             SetLastError(Error);
             return NULL;
         }
