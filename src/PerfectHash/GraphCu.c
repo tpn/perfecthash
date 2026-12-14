@@ -500,6 +500,58 @@ GraphCuSyncHostGraphToDevice(
                                Stream);
 }
 
+//
+// The worker has the graph's device current. Drain any outstanding
+// accesses before reloading a graph or abandoning a partial load.
+//
+
+static
+HRESULT
+ReleaseGraphCuArrays(
+    _Inout_ PGRAPH Graph
+    )
+{
+    CU_RESULT CuResult;
+    PCU Cu = Graph->CuSolveContext->DeviceContext->Cu;
+
+    if (Graph->CuDeviceOrder != NULL ||
+        Graph->CuDeviceAssigned != NULL ||
+        Graph->CuDeviceVertices3 != NULL ||
+        Graph->CuDeviceVertexPairs != NULL ||
+        Graph->PeeledVertices != NULL ||
+        Graph->CuVertexLocks != NULL ||
+        Graph->CuEdgeLocks != NULL) {
+
+        CuResult = Cu->StreamSynchronize(Graph->CuSolveContext->Stream);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(StreamSynchronize, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+
+#define FREE_EXISTING_CUDA_ARRAY(Field)                                     \
+    if (Graph->Field != NULL) {                                             \
+        CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Field);            \
+        if (CU_FAILED(CuResult)) {                                          \
+            CU_ERROR(ReleaseGraphCuArrays_MemFree_##Field, CuResult);       \
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;                        \
+        }                                                                   \
+        Graph->Field = NULL;                                                \
+    }
+
+    FREE_EXISTING_CUDA_ARRAY(CuDeviceOrder);
+    FREE_EXISTING_CUDA_ARRAY(CuDeviceAssigned);
+    FREE_EXISTING_CUDA_ARRAY(CuDeviceVertices3);
+    FREE_EXISTING_CUDA_ARRAY(CuDeviceVertexPairs);
+    FREE_EXISTING_CUDA_ARRAY(PeeledVertices);
+    FREE_EXISTING_CUDA_ARRAY(CuVertexLocks);
+    FREE_EXISTING_CUDA_ARRAY(CuEdgeLocks);
+
+#undef FREE_EXISTING_CUDA_ARRAY
+
+    return S_OK;
+}
+
 GRAPH_LOAD_INFO GraphCuLoadInfo;
 
 _Use_decl_annotations_
@@ -728,41 +780,13 @@ Return Value:
 
     ASSERT(DeviceGraph != NULL);
 
-    if (Graph->CuDeviceOrder != NULL ||
-        Graph->CuDeviceAssigned != NULL ||
-        Graph->CuDeviceVertices3 != NULL ||
-        Graph->CuDeviceVertexPairs != NULL ||
-        Graph->PeeledVertices != NULL ||
-        Graph->CuVertexLocks != NULL ||
-        Graph->CuEdgeLocks != NULL) {
-
-        CuResult = Cu->StreamSynchronize(SolveContext->Stream);
-        CU_CHECK(CuResult, StreamSynchronize);
+    Result = ReleaseGraphCuArrays(Graph);
+    if (FAILED(Result)) {
+        goto Error;
     }
 
     CuResult = ReleaseChm02BatchScratch(DeviceContext);
     CU_CHECK(CuResult, MemFree);
-
-#define FREE_EXISTING_CUDA_ARRAY(Field)                                     \
-    if (Graph->Field != NULL) {                                             \
-        CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Field);            \
-        if (CU_FAILED(CuResult)) {                                          \
-            CU_ERROR(GraphCuLoadInfo_MemFree_##Field##_Array, CuResult);    \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                      \
-            goto Error;                                                     \
-        }                                                                   \
-        Graph->Field = NULL;                                                \
-    }
-
-    FREE_EXISTING_CUDA_ARRAY(CuDeviceOrder);
-    FREE_EXISTING_CUDA_ARRAY(CuDeviceAssigned);
-    FREE_EXISTING_CUDA_ARRAY(CuDeviceVertices3);
-    FREE_EXISTING_CUDA_ARRAY(CuDeviceVertexPairs);
-    FREE_EXISTING_CUDA_ARRAY(PeeledVertices);
-    FREE_EXISTING_CUDA_ARRAY(CuVertexLocks);
-    FREE_EXISTING_CUDA_ARRAY(CuEdgeLocks);
-
-#undef FREE_EXISTING_CUDA_ARRAY
 
     if (!Graph->CuDeviceGraphStaging) {
         Graph->CuDeviceGraphStaging = (PGRAPH)(
@@ -785,6 +809,7 @@ Return Value:
         (SIZE_T)(Bytes)                                                   \
     );                                                                    \
     if (CU_FAILED(CuResult)) {                                            \
+        Graph->Field = NULL;                                              \
         CU_ERROR(GraphCuLoadInfo_MemAlloc_##Field##_Array, CuResult);     \
         if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {                       \
             Result = PH_E_CUDA_OUT_OF_MEMORY;                             \
@@ -1055,6 +1080,20 @@ End:
         if (SUCCEEDED(Result)) {
             Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
                 SpareGraph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset;
+        }
+    }
+
+    //
+    // An ordered worker can move to another primary on an initial load
+    // failure. The pool may then survive a successful solve. Drop both
+    // allocations here, even if the recursive spare load failed midway.
+    //
+
+    if (Result == E_OUTOFMEMORY && Graph == SolveContext->HostGraph &&
+        Context->CuRuntimeContext->Ordered && !Context->Attempts) {
+        if (FAILED(ReleaseGraphCuArrays(Graph)) ||
+            (SpareGraph && FAILED(ReleaseGraphCuArrays(SpareGraph)))) {
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
     }
 
@@ -2109,6 +2148,8 @@ GraphCuIsAcyclic(
     PRTL Rtl;
     PKEY Keys;
     HRESULT Result;
+    BOOLEAN GpuCyclic;
+    BOOLEAN Compare;
     PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
     PPH_CU_CANDIDATE Candidate = Runtime->Current;
     PGRAPH_INFO Info;
@@ -2152,10 +2193,15 @@ GraphCuIsAcyclic(
     }
 
     //
-    // If we weren't acyclic, return.
+    // Explicit comparison checks rejections as well as winners. A cyclic
+    // graph has no complete order to download or validate.
     //
 
-    if (Result == PH_E_GRAPH_CYCLIC_FAILURE) {
+    Compare = (BOOLEAN)(
+        Graph->Context->Table->TableCreateFlags.CompareGpuAndCpuGraphs != 0
+    );
+    GpuCyclic = (Result == PH_E_GRAPH_CYCLIC_FAILURE);
+    if (GpuCyclic) {
         ULONG Deleted = Graph->DeletedEdgeCount;
         ULONG Highest = Graph->Context->HighestDeletedEdgesCount;
 
@@ -2170,11 +2216,12 @@ GraphCuIsAcyclic(
             }
             Highest = Previous;
         }
-    }
-    if (FAILED(Result)) {
+        if (!Compare) {
+            return Result;
+        }
+    } else if (FAILED(Result)) {
         return Result;
     }
-
 
     //
     // Initialize aliases.
@@ -2189,6 +2236,9 @@ GraphCuIsAcyclic(
 
     ASSERT(Graph->Impl == 3);
     if (!Graph->CpuGraph) {
+        if (Compare) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
         goto Acyclic;
     }
 
@@ -2204,9 +2254,22 @@ GraphCuIsAcyclic(
     if (FAILED(Result)) {
         InterlockedIncrement64(
             &Context->GpuAddKeysSuccessButCpuAddKeysFailures);
+        if (Compare && Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
         return Result;
-    } else {
-        InterlockedIncrement64(&Context->GpuAndCpuAddKeysSuccess);
+    }
+    InterlockedIncrement64(&Context->GpuAndCpuAddKeysSuccess);
+
+    if (GpuCyclic) {
+        Result = Graph->CpuGraph->Vtbl->IsAcyclic(Graph->CpuGraph);
+        if (SUCCEEDED(Result)) {
+            fprintf(stderr,
+                    "[GraphCuIsAcyclic] GPU rejected an acyclic graph.\n");
+            Graph->CpuGraph->Flags.IsAcyclic = FALSE;
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        return Result;
     }
 
     //
@@ -2216,8 +2279,7 @@ GraphCuIsAcyclic(
     // memory only for the debug oracle or an explicit CPU comparison.
     //
 
-    if (IsCudaDebugGraph(Graph) ||
-        Table->TableCreateFlags.CompareGpuAndCpuGraphs) {
+    if (IsCudaDebugGraph(Graph) || Compare) {
         CU_RESULT CuResult;
         HRESULT CpuAcyclicResult;
         HRESULT GpuOrderValidationResult;
@@ -2295,11 +2357,20 @@ GraphCuIsAcyclic(
             InterlockedIncrement64(
                 &Context->GpuIsAcyclicButCpuIsCyclicFailures);
         }
+        //
+        // This counter records agreement between two successful peels.
+        // A GPU-only solve leaves both comparison counters at zero.
+        //
+
         if (SUCCEEDED(GpuOrderValidationResult) && SUCCEEDED(CpuAcyclicResult)) {
             InterlockedIncrement64(&Context->GpuAndCpuIsAcyclicSuccess);
-        } else if (Table->TableCreateFlags.CompareGpuAndCpuGraphs) {
+        } else if (Compare) {
             Graph->Flags.IsAcyclic = FALSE;
             Graph->CpuGraph->Flags.IsAcyclic = FALSE;
+            if (CpuAcyclicResult == PH_E_GRAPH_CYCLIC_FAILURE &&
+                SUCCEEDED(GpuOrderValidationResult)) {
+                return PH_E_INVARIANT_CHECK_FAILED;
+            }
             return (FAILED(GpuOrderValidationResult) ?
                     GpuOrderValidationResult : CpuAcyclicResult);
         }

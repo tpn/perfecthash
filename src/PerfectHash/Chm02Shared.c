@@ -1766,7 +1766,8 @@ SolveChm02Graph(
         Result = EnterChm02SolvingLoop(Graph);
         if (Result != E_OUTOFMEMORY || !Runtime->Ordered ||
             IsGraphInfoLoaded(Graph) || Context->Attempts ||
-            Index >= Context->CuConcurrency || StopSolving(Context)) {
+            Index >= Context->CuConcurrency ||
+            !GraphShouldWeContinueTryingToSolve(Graph)) {
             break;
         }
 
