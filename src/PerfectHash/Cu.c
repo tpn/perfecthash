@@ -37,6 +37,135 @@ CuLoadKernels(
     _In_ PCU Cu
     );
 
+#ifdef PH_USE_CUDA
+
+VOID
+VerifyMemoryCoverageInvariants(
+    _In_ PGRAPH Graph,
+    _In_ PASSIGNED_MEMORY_COVERAGE Coverage
+    );
+
+VOID
+VerifyMemoryCoverage16Invariants(
+    _In_ PGRAPH Graph,
+    _In_ PASSIGNED16_MEMORY_COVERAGE Coverage
+    );
+
+//
+// GraphSolve's coverage callbacks cannot report failure.  The CUDA work
+// runs in Assign, where failures can be returned.  Here the fixed-size
+// histograms are already resident on the host.  Use the same ordered
+// floating-point operations as the CPU paths, including slope tie breaks.
+//
+
+_Use_decl_annotations_
+VOID
+STDAPICALLTYPE
+GraphCuFinalizeCoverage(
+    PGRAPH Graph
+    )
+{
+    PASSIGNED_MEMORY_COVERAGE Coverage;
+    PASSIGNED16_MEMORY_COVERAGE Coverage16;
+
+    if (IsUsingAssigned16(Graph)) {
+        Coverage16 = &Graph->Assigned16MemoryCoverage;
+        Coverage16->Attempt = Graph->Attempt;
+        Coverage16->SolutionNumber = Graph->SolutionNumber;
+        LinearRegressionNumberOfAssigned16PerCacheLineCounts(
+            Coverage16->NumberOfAssignedPerCacheLineCounts,
+            &Coverage16->Slope,
+            &Coverage16->Intercept,
+            &Coverage16->CorrelationCoefficient,
+            &Coverage16->PredictedNumberOfFilledCacheLines
+        );
+        ScoreNumberOfAssigned16PerCacheLineCounts(
+            Coverage16->NumberOfAssignedPerCacheLineCounts,
+            Coverage16->TotalNumberOfAssigned,
+            &Coverage16->Score,
+            &Coverage16->Rank
+        );
+        ScoreNumberOfAssigned16PerGpuSectorCounts(
+            Coverage16->NumberOfAssignedPerGpuSectorCounts,
+            Coverage16->TotalNumberOfAssigned,
+            &Coverage16->GpuSectorScore,
+            &Coverage16->GpuSectorRank
+        );
+        VerifyMemoryCoverage16Invariants(Graph, Coverage16);
+        return;
+    }
+
+    Coverage = &Graph->AssignedMemoryCoverage;
+    Coverage->Attempt = Graph->Attempt;
+    if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
+        return;
+    }
+
+    Coverage->SolutionNumber = Graph->SolutionNumber;
+    LinearRegressionNumberOfAssignedPerCacheLineCounts(
+        Coverage->NumberOfAssignedPerCacheLineCounts,
+        &Coverage->Slope,
+        &Coverage->Intercept,
+        &Coverage->CorrelationCoefficient,
+        &Coverage->PredictedNumberOfFilledCacheLines
+    );
+    ScoreNumberOfAssignedPerCacheLineCounts(
+        Coverage->NumberOfAssignedPerCacheLineCounts,
+        Coverage->TotalNumberOfAssigned,
+        &Coverage->Score,
+        &Coverage->Rank
+    );
+    if (Graph->Context->Table->State.UsingAssigned16) {
+        ScoreNumberOfAssigned16PerGpuSectorCounts(
+            Coverage->NumberOfAssignedPerGpuSectorCounts,
+            Coverage->TotalNumberOfAssigned,
+            &Coverage->GpuSectorScore,
+            &Coverage->GpuSectorRank
+        );
+    } else {
+        ScoreNumberOfAssignedPerGpuSectorCounts(
+            Coverage->NumberOfAssignedPerGpuSectorCounts,
+            Coverage->TotalNumberOfAssigned,
+            &Coverage->GpuSectorScore,
+            &Coverage->GpuSectorRank
+        );
+    }
+    VerifyMemoryCoverageInvariants(Graph, Coverage);
+}
+
+//
+// The caller holds the owning device context, either on the worker
+// emitting an enabled ETW event or on the coordinator saving the winner.
+//
+
+_Use_decl_annotations_
+HRESULT
+GraphCuCopyAssigned(
+    PGRAPH Graph
+    )
+{
+    CU_RESULT CuResult;
+    PPH_CU_SOLVE_CONTEXT SolveContext = Graph->CuSolveContext;
+    PCU Cu = SolveContext->DeviceContext->Cu;
+
+    CuResult = Cu->MemcpyDtoHAsync(Graph->Assigned,
+                                   (CU_DEVICE_POINTER)Graph->CuDeviceAssigned,
+                                   (SIZE_T)Graph->Info->AssignedSizeInBytes,
+                                   SolveContext->Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(GraphCuCopyAssigned_MemcpyDtoHAsync, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+    CuResult = Cu->StreamSynchronize(SolveContext->Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(GraphCuCopyAssigned_StreamSynchronize, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+    return S_OK;
+}
+
+#endif // PH_USE_CUDA
+
 //
 // COM scaffolding routines for initialization and rundown.
 //

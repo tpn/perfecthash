@@ -334,6 +334,17 @@ if(PERFECTHASH_HAS_CUDA)
     add_test(NAME perfecthash.cuda.best-graph-ownership COMMAND perfecthash_cuda_best_graph_test)
     set_tests_properties(perfecthash.cuda.best-graph-ownership PROPERTIES LABELS "cuda")
 
+    if(TARGET CUDA::cudart)
+        add_executable(perfecthash_cuda_coverage_test GraphCuCoverageTest.c)
+        target_link_libraries(perfecthash_cuda_coverage_test PRIVATE
+            PerfectHashOnlineCoreStatic PerfectHashCuda CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_coverage_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_coverage_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        add_test(NAME perfecthash.cuda.coverage COMMAND perfecthash_cuda_coverage_test)
+        set_tests_properties(perfecthash.cuda.coverage PROPERTIES
+            LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
+    endif()
+
     add_executable(perfecthash_cuda_threshold2_bitset_tests
         PerfectHashCudaThreshold2BitsetTests.cu
     )
