@@ -72,6 +72,8 @@ typedef enum PH_ONLINE_JIT_HASH_FUNCTION {
     PhOnlineJitHashMultiplyShiftRX = 1,
     PhOnlineJitHashMulshrolate2RX = 2,
     PhOnlineJitHashMulshrolate4RX = 3,
+    PhOnlineJitHashXorShiftMultiplyRX = 4,
+    PhOnlineJitHashMultiplyXorShiftMultiplyRX = 5,
 } PH_ONLINE_JIT_HASH_FUNCTION;
 
 typedef enum PH_ONLINE_JIT_BACKEND {
@@ -100,8 +102,8 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS  (1u << 7)
 
 //
-// Solve on the GPU with Chm02. Supports MultiplyShiftR, MultiplyShiftRX,
-// Mulshrolate2RX and Mulshrolate4RX. For literal key zero, specify
+// Solve on the GPU with Chm02. Supports all hashes in
+// PH_ONLINE_JIT_HASH_FUNCTION. For literal key zero, specify
 // BIPARTITE or FASTRANGE. COMPACT_PILOT uses its own bucket/pilot solver
 // and cannot be combined with CUDA_SOLVE. Lookup is independent of solving.
 //

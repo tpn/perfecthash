@@ -371,6 +371,19 @@ add_executable(cpp-console-online-cuda-nvrtc
     src/main.cpp
 )
 
+# The two extra enum constants arrived together without a hash ABI bump.
+# Older NVRTC-only SDKs still support the original four symmetric hashes.
+if(EXISTS "${_ph_headers}/PerfectHashOnlineJit.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_ph_headers}/PerfectHashOnlineJit.h")
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_xor_hash
+        REGEX "PhOnlineJitHashMultiplyXorShiftMultiplyRX")
+    if(_ph_xor_hash)
+        target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
+            PH_ONLINE_CUDA_HAS_XOR_SHIFT_MULTIPLY)
+    endif()
+endif()
+
 if(_ph_aot)
     target_sources(cpp-console-online-cuda-nvrtc PRIVATE src/aot.cu)
     target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE PH_ONLINE_CUDA_ENABLE_AOT)

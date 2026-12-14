@@ -42,6 +42,8 @@ def test_create_help_includes_curated_hash_functions() -> None:
     assert "MultiplyShiftRX" in result.stdout
     assert "Mulshrolate2RX" in result.stdout
     assert "Mulshrolate4RX" in result.stdout
+    assert "XorShiftMultiplyRX" in result.stdout
+    assert "MultiplyXorShiftMultiplyRX" in result.stdout
     assert "Mulshrolate1RX" not in result.stdout
     assert "Mulshrolate3RX" not in result.stdout
 
@@ -263,7 +265,7 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
             "keys/example.keys",
             "out",
             "--hash-function",
-            "Mulshrolate2RX",
+            "XorShiftMultiplyRX",
             "--fast-range",
             "--disable-odd-seeds",
             "--emit-c-argv",
@@ -405,12 +407,19 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
             del keys
             return [0, 1, 2, 4]
 
+    captured_kwargs: dict[str, object] = {}
+
+    def _fake_build_table(*args: object, **kwargs: object) -> _FakeOutOfRangePilotTable:
+        del args
+        captured_kwargs.update(kwargs)
+        return _FakeOutOfRangePilotTable()
+
     oor_keys = tmp_path / "oor_pilot.keys"
     oor_keys.write_bytes(_arr("I", [10, 20, 30, 40]).tobytes())
     monkeypatch.setattr(
         cli_mod,
         "build_table",
-        lambda *args, **kwargs: _FakeOutOfRangePilotTable(),
+        _fake_build_table,
     )
     res_oor = runner.invoke(
         app,
@@ -418,3 +427,12 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
     )
     assert res_oor.exit_code == 1
     assert "out of [0, key_count) range" in res_oor.output
+    assert captured_kwargs["hash_function"] == cli_mod.GoodHashFunction.Mulshrolate2RX
+
+    captured_kwargs.clear()
+    runner.invoke(
+        app,
+        ["build-online", str(oor_keys), "--fast-range"],
+    )
+    assert captured_kwargs["algorithm"] == TableAlgorithm.Chm01
+    assert captured_kwargs["hash_function"] == cli_mod.GoodHashFunction.Mulshrolate2RX

@@ -845,6 +845,18 @@ RegisterRawDogBatchUnwind(
     return S_OK;
 }
 #endif
+
+FORCEINLINE
+BOOLEAN
+RawDogHashRequiresEmitter(
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
+    )
+{
+    return (
+        HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
+        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+    );
+}
 #endif // PH_HAS_RAWDOG_JIT_BLOBS
 
 static
@@ -898,7 +910,8 @@ CompileChm01IndexJitRawDog(
 
 #if defined(PH_HAS_RAWDOG_JIT_BLOBS)
     if (Table->State.UsingBipartite != FALSE ||
-        Table->State.UsingFastRange != FALSE)
+        Table->State.UsingFastRange != FALSE ||
+        RawDogHashRequiresEmitter(Table->HashFunctionId))
 #endif
     {
         RAWDOG_EMIT_SPEC Spec;
@@ -1280,7 +1293,8 @@ CompileChm01IndexVectorJitRawDog(
     }
 
     if (!IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
-        Table->MaskFunctionId != PerfectHashAndMaskFunctionId) {
+        Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+        RawDogHashRequiresEmitter(Table->HashFunctionId)) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -1880,7 +1894,8 @@ CompileChm01IndexVectorJitRawDog(
     }
 
     if (!IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
-        Table->MaskFunctionId != PerfectHashAndMaskFunctionId) {
+        Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+        RawDogHashRequiresEmitter(Table->HashFunctionId)) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -2289,7 +2304,8 @@ CompileChm01IndexVectorJitRawDog(
     }
 
     if (!IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
-        Table->MaskFunctionId != PerfectHashAndMaskFunctionId) {
+        Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+        RawDogHashRequiresEmitter(Table->HashFunctionId)) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -3134,7 +3150,8 @@ CompileChm01VectorFallbackEmitRawDog(
 
     // Preserve the explicit AVX1-only skip for Mulshrolate2RX x4 expected by
     // --compare-isa on legacy non-bipartite CHM tables, while enabling the
-    // full emitter matrix for Bipartite and FastRange tables.
+    // full emitter matrix for Bipartite, FastRange, and XorShiftMultiply*
+    // tables.
     if (Table->State.UsingBipartite == FALSE &&
         Table->State.UsingFastRange == FALSE &&
         MaxIsa == PerfectHashJitMaxIsaAvx &&
@@ -3164,7 +3181,8 @@ CompileChm01VectorFallbackEmitRawDog(
         } else if (
 #if defined(PH_HAS_RAWDOG_JIT_BLOBS)
                    (Table->State.UsingBipartite != FALSE ||
-                    Table->State.UsingFastRange != FALSE) &&
+                    Table->State.UsingFastRange != FALSE ||
+                    RawDogHashRequiresEmitter(Table->HashFunctionId)) &&
 #endif
                    (MaxIsa == PerfectHashJitMaxIsaAuto ||
                     MaxIsa == PerfectHashJitMaxIsaAvx2) &&
@@ -3633,7 +3651,8 @@ PerfectHashTableCompileJitRawDog(
                                                       &UsedIsa);
 #else
         if (Table->State.UsingBipartite != FALSE ||
-            Table->State.UsingFastRange != FALSE) {
+            Table->State.UsingFastRange != FALSE ||
+            RawDogHashRequiresEmitter(Table->HashFunctionId)) {
             Result = CompileChm01VectorFallbackEmitRawDog(Table,
                                                           Jit,
                                                           &CompileFlags,

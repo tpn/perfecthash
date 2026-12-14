@@ -10,6 +10,8 @@ def test_good_hash_functions_match_curated_set() -> None:
         "MultiplyShiftRX",
         "Mulshrolate2RX",
         "Mulshrolate4RX",
+        "XorShiftMultiplyRX",
+        "MultiplyXorShiftMultiplyRX",
     ]
 
 
@@ -19,4 +21,6 @@ def test_good_hash_function_names_match_curated_set() -> None:
         "MultiplyShiftRX",
         "Mulshrolate2RX",
         "Mulshrolate4RX",
+        "XorShiftMultiplyRX",
+        "MultiplyXorShiftMultiplyRX",
     )

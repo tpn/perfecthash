@@ -127,7 +127,9 @@ static void VerifyArm64BatchWidths(PH_ONLINE_JIT_BACKEND requested) {
       raw_context, &PhOnlineJitClose);
 
   for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
-                    PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX}) {
+                    PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX,
+                    PhOnlineJitHashXorShiftMultiplyRX,
+                    PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
     SCOPED_TRACE(hash);
     PH_ONLINE_JIT_TABLE *raw_table = nullptr;
     ASSERT_GE(PhOnlineJitCreateTable32(context.get(), hash, keys.data(),
@@ -302,42 +304,47 @@ TEST(PerfectHashOnlineJitTests, CreateTable64AndIndex64) {
   ASSERT_NE(raw_context, nullptr);
   context.reset(raw_context);
 
-  ASSERT_GE(PhOnlineJitCreateTable64(context.get(),
-                                     PhOnlineJitHashMulshrolate2RX,
-                                     keys.data(),
-                                     static_cast<uint64_t>(keys.size()),
-                                     &raw_table),
-            0);
-  ASSERT_NE(raw_table, nullptr);
-  table.reset(raw_table);
+  for (auto hash_fn :
+       {PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashXorShiftMultiplyRX}) {
+    PH_ONLINE_JIT_TABLE *cur_raw_table = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable64(context.get(),
+                                       hash_fn,
+                                       keys.data(),
+                                       static_cast<uint64_t>(keys.size()),
+                                       &cur_raw_table),
+              0);
+    ASSERT_NE(cur_raw_table, nullptr);
+    table.reset(cur_raw_table);
 
-  auto result = PhOnlineJitCompileTableEx(context.get(),
-                                          table.get(),
-                                          PhOnlineJitBackendRawDogJit,
-                                          1,
-                                          PhOnlineJitMaxIsaAuto,
-                                          0,
-                                          nullptr,
-                                          nullptr);
-  if (result < 0) {
-    result = PhOnlineJitCompileTableEx(context.get(),
-                                       table.get(),
-                                       PhOnlineJitBackendLlvmJit,
-                                       1,
-                                       PhOnlineJitMaxIsaAuto,
-                                       0,
-                                       nullptr,
-                                       nullptr);
+    auto result = PhOnlineJitCompileTableEx(context.get(),
+                                            table.get(),
+                                            PhOnlineJitBackendRawDogJit,
+                                            1,
+                                            PhOnlineJitMaxIsaAuto,
+                                            0,
+                                            nullptr,
+                                            nullptr);
+    if (result < 0) {
+      result = PhOnlineJitCompileTableEx(context.get(),
+                                         table.get(),
+                                         PhOnlineJitBackendLlvmJit,
+                                         1,
+                                         PhOnlineJitMaxIsaAuto,
+                                         0,
+                                         nullptr,
+                                         nullptr);
+    }
+
+    std::unordered_set<uint32_t> seen;
+    seen.reserve(keys.size());
+
+    for (auto key : keys) {
+      uint32_t index = 0;
+      ASSERT_GE(PhOnlineJitIndex64(table.get(), key, &index), 0);
+      ASSERT_TRUE(seen.insert(index).second);
+    }
   }
-
-  std::unordered_set<uint32_t> seen;
-  seen.reserve(keys.size());
-
-  for (auto key : keys) {
-    uint32_t index = 0;
-    ASSERT_GE(PhOnlineJitIndex64(table.get(), key, &index), 0);
-    ASSERT_TRUE(seen.insert(index).second);
-  }
+  (void)raw_table;
 }
 
 TEST(PerfectHashOnlineJitTests, CreateTable32AndIndex32) {
@@ -353,47 +360,52 @@ TEST(PerfectHashOnlineJitTests, CreateTable32AndIndex32) {
   ASSERT_NE(raw_context, nullptr);
   context.reset(raw_context);
 
-  ASSERT_GE(PhOnlineJitCreateTable32(context.get(),
-                                     PhOnlineJitHashMulshrolate2RX,
-                                     keys.data(),
-                                     static_cast<uint64_t>(keys.size()),
-                                     &raw_table),
-            0);
-  ASSERT_NE(raw_table, nullptr);
-  table.reset(raw_table);
+  for (auto hash_fn :
+       {PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashXorShiftMultiplyRX}) {
+    PH_ONLINE_JIT_TABLE *cur_raw_table = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable32(context.get(),
+                                       hash_fn,
+                                       keys.data(),
+                                       static_cast<uint64_t>(keys.size()),
+                                       &cur_raw_table),
+              0);
+    ASSERT_NE(cur_raw_table, nullptr);
+    table.reset(cur_raw_table);
 
-  auto result = PhOnlineJitCompileTableEx(context.get(),
-                                          table.get(),
-                                          PhOnlineJitBackendRawDogJit,
-                                          1,
-                                          PhOnlineJitMaxIsaAuto,
-                                          0,
-                                          nullptr,
-                                          nullptr);
-  if (result < 0) {
-    result = PhOnlineJitCompileTableEx(context.get(),
-                                       table.get(),
-                                       PhOnlineJitBackendLlvmJit,
-                                       1,
-                                       PhOnlineJitMaxIsaAuto,
-                                       0,
-                                       nullptr,
-                                       nullptr);
-  }
+    auto result = PhOnlineJitCompileTableEx(context.get(),
+                                            table.get(),
+                                            PhOnlineJitBackendRawDogJit,
+                                            1,
+                                            PhOnlineJitMaxIsaAuto,
+                                            0,
+                                            nullptr,
+                                            nullptr);
+    if (result < 0) {
+      result = PhOnlineJitCompileTableEx(context.get(),
+                                         table.get(),
+                                         PhOnlineJitBackendLlvmJit,
+                                         1,
+                                         PhOnlineJitMaxIsaAuto,
+                                         0,
+                                         nullptr,
+                                         nullptr);
+    }
 #if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
-  ASSERT_GE(result, 0);
+    ASSERT_GE(result, 0);
 #else
-  // With no JIT backend, retain coverage of the scalar index fallback.
-  ASSERT_TRUE(result >= 0 || result == PH_E_LLVM_BACKEND_NOT_FOUND ||
-              result == PH_E_NOT_IMPLEMENTED);
+    // With no JIT backend, retain coverage of the scalar index fallback.
+    ASSERT_TRUE(result >= 0 || result == PH_E_LLVM_BACKEND_NOT_FOUND ||
+                result == PH_E_NOT_IMPLEMENTED);
 #endif
 
-  std::unordered_set<uint32_t> seen;
-  for (auto key : keys) {
-    uint32_t index = 0;
-    ASSERT_GE(PhOnlineJitIndex32(table.get(), key, &index), 0);
-    ASSERT_TRUE(seen.insert(index).second);
+    std::unordered_set<uint32_t> seen;
+    for (auto key : keys) {
+      uint32_t index = 0;
+      ASSERT_GE(PhOnlineJitIndex32(table.get(), key, &index), 0);
+      ASSERT_TRUE(seen.insert(index).second);
+    }
   }
+  (void)raw_table;
 }
 
 TEST(PerfectHashOnlineJitTests, AutoBackendKeepsRawDogFailureLlvmCannotExplain) {
@@ -462,7 +474,7 @@ TEST(PerfectHashOnlineJitTests, Index64On32BitTableIsNotImplemented) {
   ASSERT_GE(PhOnlineJitOpen(&raw_context), 0);
   context.reset(raw_context);
   ASSERT_GE(PhOnlineJitCreateTable32(context.get(),
-                                     PhOnlineJitHashMulshrolate2RX,
+                                     PhOnlineJitHashXorShiftMultiplyRX,
                                      keys.data(),
                                      static_cast<uint64_t>(keys.size()),
                                      &raw_table),
@@ -483,7 +495,7 @@ TEST(PerfectHashOnlineJitTests, CreateTable64RejectsNonDownsizedKeys) {
   context.reset(raw_context);
 
   ASSERT_EQ(PhOnlineJitCreateTable64(context.get(),
-                                     PhOnlineJitHashMulshrolate2RX,
+                                     PhOnlineJitHashXorShiftMultiplyRX,
                                      keys.data(),
                                      static_cast<uint64_t>(keys.size()),
                                      &raw_table),
@@ -728,12 +740,16 @@ TEST(PerfectHashOnlineJitTests,
       PhOnlineJitHashMultiplyShiftRX,
       PhOnlineJitHashMulshrolate2RX,
       PhOnlineJitHashMulshrolate4RX,
+      PhOnlineJitHashXorShiftMultiplyRX,
+      PhOnlineJitHashMultiplyXorShiftMultiplyRX,
   };
   const PH_ONLINE_RAWDOG_HASH_FUNCTION kRawdogHashes[] = {
       PhOnlineRawdogHashMultiplyShiftR,
       PhOnlineRawdogHashMultiplyShiftRX,
       PhOnlineRawdogHashMulshrolate2RX,
       PhOnlineRawdogHashMulshrolate4RX,
+      PhOnlineRawdogHashXorShiftMultiplyRX,
+      PhOnlineRawdogHashMultiplyXorShiftMultiplyRX,
   };
 
   struct WidthIsaCase {
@@ -782,7 +798,7 @@ TEST(PerfectHashOnlineJitTests,
 #endif
   };
 
-  for (size_t h = 0; h < 4; ++h) {
+  for (size_t h = 0; h < 6; ++h) {
     for (bool no_assigned16 : {false, true}) {
       uint32_t create_flags = PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
                               (no_assigned16 ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
@@ -1079,7 +1095,9 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
 
   bool first = true;
   for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
-                    PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX}) {
+                    PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX,
+                    PhOnlineJitHashXorShiftMultiplyRX,
+                    PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
     SCOPED_TRACE(hash);
     for (uint32_t mode : {0u, bipartite | wide, fast, fast | wide}) {
       SCOPED_TRACE(mode);
@@ -1236,7 +1254,7 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeZeroKeyAllGoodHashes32And64
   // Non-bipartite mode must still reject literal key 0.
   PH_ONLINE_JIT_TABLE *rejected_table = nullptr;
   EXPECT_LT(PhOnlineJitCreateTable32Ex(context.get(),
-                                       PhOnlineJitHashMulshrolate2RX,
+                                       PhOnlineJitHashXorShiftMultiplyRX,
                                        keys32.data(),
                                        keys32.size(),
                                        0u,
@@ -1244,11 +1262,13 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeZeroKeyAllGoodHashes32And64
             0);
   EXPECT_EQ(rejected_table, nullptr);
 
-  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[4] = {
+  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[6] = {
       PhOnlineJitHashMultiplyShiftR,
       PhOnlineJitHashMultiplyShiftRX,
       PhOnlineJitHashMulshrolate2RX,
       PhOnlineJitHashMulshrolate4RX,
+      PhOnlineJitHashXorShiftMultiplyRX,
+      PhOnlineJitHashMultiplyXorShiftMultiplyRX,
   };
 
   for (auto hash_fn : kHashes) {
@@ -1381,88 +1401,97 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeBoundarySizesAndMemoryCliff
     }
   }
 
-  for (size_t n : kSizes) {
-    for (uint32_t mode_flag : {static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
-                               static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)}) {
-      for (bool preserve_order : {false, true}) {
-        uint32_t flags = mode_flag |
-                         (preserve_order ? PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER
-                                         : PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS);
-        PH_ONLINE_JIT_TABLE *raw_table = nullptr;
-        ASSERT_GE(PhOnlineJitCreateTable32Ex(context.get(),
-                                             PhOnlineJitHashMulshrolate4RX,
-                                             master_keys.data(),
-                                             n,
-                                             flags,
-                                             &raw_table),
-                  0)
-            << "n=" << n << " mode_flag=" << mode_flag
-            << " preserve_order=" << preserve_order;
-        auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
-            raw_table, &PhOnlineJitReleaseTable);
+  for (auto hash_fn :
+       {PhOnlineJitHashMulshrolate4RX, PhOnlineJitHashXorShiftMultiplyRX}) {
+    for (size_t n : kSizes) {
+      for (uint32_t mode_flag :
+           {static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
+            static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)}) {
+        for (bool preserve_order : {false, true}) {
+          uint32_t flags =
+              mode_flag |
+              (preserve_order ? PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER
+                              : PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS);
+          PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+          ASSERT_GE(PhOnlineJitCreateTable32Ex(context.get(),
+                                               hash_fn,
+                                               master_keys.data(),
+                                               n,
+                                               flags,
+                                               &raw_table),
+                    0)
+              << "hash=" << hash_fn << " n=" << n << " mode_flag=" << mode_flag
+              << " preserve_order=" << preserve_order;
+          auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                       decltype(&PhOnlineJitReleaseTable)>(
+              raw_table, &PhOnlineJitReleaseTable);
 
-        PH_ONLINE_JIT_TABLE_METRICS metrics = {};
-        metrics.SizeOfStruct = sizeof(metrics);
-        ASSERT_GE(PhOnlineJitGetTableMetrics(table.get(), &metrics), 0);
+          PH_ONLINE_JIT_TABLE_METRICS metrics = {};
+          metrics.SizeOfStruct = sizeof(metrics);
+          ASSERT_GE(PhOnlineJitGetTableMetrics(table.get(), &metrics), 0);
 
-        if ((mode_flag & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0) {
-          const double bits_per_key =
-              (static_cast<double>(metrics.TableDataSizeInBytes) * 8.0) /
-              static_cast<double>(n);
-          if (n <= 65536) {
-            EXPECT_EQ(metrics.AssignedElementSizeInBytes, 2u) << "n=" << n;
+          if ((mode_flag & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0) {
+            const double bits_per_key =
+                (static_cast<double>(metrics.TableDataSizeInBytes) * 8.0) /
+                static_cast<double>(n);
+            if (n <= 65536) {
+              EXPECT_EQ(metrics.AssignedElementSizeInBytes, 2u) << "n=" << n;
+            } else {
+              EXPECT_EQ(metrics.AssignedElementSizeInBytes, 4u) << "n=" << n;
+            }
+            if (n >= 32767 && n <= 65536) {
+              // Standard CHM jumps to 128.0 bits/key at n=32769; FastRange keeps ~33.6 bits/key!
+              EXPECT_LT(bits_per_key, 44.0) << "n=" << n;
+            } else if (n >= 65537) {
+              // Standard CHM jumps to 128.0 bits/key at n=65537; FastRange keeps ~67.2 bits/key!
+              EXPECT_LT(bits_per_key, 88.0) << "n=" << n;
+            }
+          }
+
+          ASSERT_GE(PhOnlineJitCompileTableEx(context.get(),
+                                              table.get(),
+                                              PhOnlineJitBackendRawDogJit,
+                                              16u,
+                                              PhOnlineJitMaxIsaAuto,
+                                              0u,
+                                              nullptr,
+                                              nullptr),
+                    0)
+              << "n=" << n << " mode_flag=" << mode_flag;
+
+          std::vector<uint32_t> batch_out(n, 0xFFFFFFFFu);
+          ASSERT_GE(PhOnlineJitIndex32Batch(table.get(),
+                                            master_keys.data(),
+                                            n,
+                                            batch_out.data()),
+                    0);
+
+          if (preserve_order) {
+            for (size_t i = 0; i < n; ++i) {
+              EXPECT_EQ(batch_out[i], static_cast<uint32_t>(i))
+                  << "n=" << n << " i=" << i;
+            }
+            // Spot-check scalar Index32 on boundary positions (including key 0 at index 0).
+            for (size_t idx : {size_t{0}, n / 2, n - 1}) {
+              uint32_t single = 0xFFFFFFFFu;
+              ASSERT_GE(PhOnlineJitIndex32(table.get(), master_keys[idx], &single),
+                        0);
+              EXPECT_EQ(single, static_cast<uint32_t>(idx));
+            }
+          } else if ((mode_flag & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0) {
+            std::vector<uint8_t> seen(n, 0);
+            for (size_t i = 0; i < n; ++i) {
+              ASSERT_LT(batch_out[i], static_cast<uint32_t>(n)) << "n=" << n;
+              EXPECT_EQ(seen[batch_out[i]], 0u) << "collision at n=" << n;
+              seen[batch_out[i]] = 1u;
+            }
           } else {
-            EXPECT_EQ(metrics.AssignedElementSizeInBytes, 4u) << "n=" << n;
-          }
-          if (n >= 32767 && n <= 65536) {
-            // Standard CHM jumps to 128.0 bits/key at n=32769; FastRange keeps ~33.6 bits/key!
-            EXPECT_LT(bits_per_key, 44.0) << "n=" << n;
-          } else if (n >= 65537) {
-            // Standard CHM jumps to 128.0 bits/key at n=65537; FastRange keeps ~67.2 bits/key!
-            EXPECT_LT(bits_per_key, 88.0) << "n=" << n;
-          }
-        }
-
-        ASSERT_GE(PhOnlineJitCompileTableEx(context.get(),
-                                            table.get(),
-                                            PhOnlineJitBackendRawDogJit,
-                                            16u,
-                                            PhOnlineJitMaxIsaAuto,
-                                            0u,
-                                            nullptr,
-                                            nullptr),
-                  0)
-            << "n=" << n << " mode_flag=" << mode_flag;
-
-        std::vector<uint32_t> batch_out(n, 0xFFFFFFFFu);
-        ASSERT_GE(PhOnlineJitIndex32Batch(table.get(),
-                                          master_keys.data(),
-                                          n,
-                                          batch_out.data()),
-                  0);
-
-        if (preserve_order) {
-          for (size_t i = 0; i < n; ++i) {
-            EXPECT_EQ(batch_out[i], static_cast<uint32_t>(i)) << "n=" << n << " i=" << i;
-          }
-          // Spot-check scalar Index32 on boundary positions (including key 0 at index 0).
-          for (size_t idx : {size_t{0}, n / 2, n - 1}) {
-            uint32_t single = 0xFFFFFFFFu;
-            ASSERT_GE(PhOnlineJitIndex32(table.get(), master_keys[idx], &single), 0);
-            EXPECT_EQ(single, static_cast<uint32_t>(idx));
-          }
-        } else if ((mode_flag & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0) {
-          std::vector<uint8_t> seen(n, 0);
-          for (size_t i = 0; i < n; ++i) {
-            ASSERT_LT(batch_out[i], static_cast<uint32_t>(n)) << "n=" << n;
-            EXPECT_EQ(seen[batch_out[i]], 0u) << "collision at n=" << n;
-            seen[batch_out[i]] = 1u;
-          }
-        } else {
-          std::unordered_set<uint32_t> seen;
-          seen.reserve(n);
-          for (size_t i = 0; i < n; ++i) {
-            EXPECT_TRUE(seen.insert(batch_out[i]).second) << "collision at n=" << n;
+            std::unordered_set<uint32_t> seen;
+            seen.reserve(n);
+            for (size_t i = 0; i < n; ++i) {
+              EXPECT_TRUE(seen.insert(batch_out[i]).second)
+                  << "collision at n=" << n;
+            }
           }
         }
       }
@@ -1495,17 +1524,21 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeRawDogAllWidthsAndIsasExact
     }
   }
 
-  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[4] = {
+  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[6] = {
       PhOnlineJitHashMultiplyShiftR,
       PhOnlineJitHashMultiplyShiftRX,
       PhOnlineJitHashMulshrolate2RX,
       PhOnlineJitHashMulshrolate4RX,
+      PhOnlineJitHashXorShiftMultiplyRX,
+      PhOnlineJitHashMultiplyXorShiftMultiplyRX,
   };
-  const PH_ONLINE_RAWDOG_HASH_FUNCTION kRawdogHashes[4] = {
+  const PH_ONLINE_RAWDOG_HASH_FUNCTION kRawdogHashes[6] = {
       PhOnlineRawdogHashMultiplyShiftR,
       PhOnlineRawdogHashMultiplyShiftRX,
       PhOnlineRawdogHashMulshrolate2RX,
       PhOnlineRawdogHashMulshrolate4RX,
+      PhOnlineRawdogHashXorShiftMultiplyRX,
+      PhOnlineRawdogHashMultiplyXorShiftMultiplyRX,
   };
 
   struct WidthIsaCase {
@@ -1554,7 +1587,7 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeRawDogAllWidthsAndIsasExact
 #endif
   };
 
-  for (size_t h = 0; h < 4; ++h) {
+  for (size_t h = 0; h < 6; ++h) {
     for (bool fast_range : {false, true}) {
       for (bool no_assigned16 : {false, true}) {
         uint32_t create_flags =
@@ -1702,7 +1735,7 @@ TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKey
     PH_ONLINE_JIT_TABLE *rejected = nullptr;
     EXPECT_EQ(PhOnlineJitCreateTable32Ex(
                   context.get(),
-                  PhOnlineJitHashMulshrolate2RX,
+                  PhOnlineJitHashXorShiftMultiplyRX,
                   small_keys.data(),
                   small_keys.size(),
                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
@@ -1714,7 +1747,7 @@ TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKey
     // Reject duplicate 32-bit keys.
     std::vector<uint32_t> dup32 = {0u, 42u, 99u, 42u, 123u};
     EXPECT_LT(PhOnlineJitCreateTable32Ex(context.get(),
-                                         PhOnlineJitHashMulshrolate2RX,
+                                         PhOnlineJitHashXorShiftMultiplyRX,
                                          dup32.data(),
                                          dup32.size(),
                                          PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
@@ -1726,7 +1759,7 @@ TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKey
     // PH_E_DUPLICATE_KEYS_DETECTED rather than generic E_FAIL.
     std::vector<uint32_t> dup70(70, 0x12345678u);
     EXPECT_EQ(PhOnlineJitCreateTable32Ex(context.get(),
-                                         PhOnlineJitHashMulshrolate2RX,
+                                         PhOnlineJitHashXorShiftMultiplyRX,
                                          dup70.data(),
                                          dup70.size(),
                                          PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
@@ -1737,7 +1770,7 @@ TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKey
     // Reject duplicate 64-bit keys.
     std::vector<uint64_t> dup64 = {0ULL, Mix64(1), Mix64(2), Mix64(1), 0xFFFFFFFFFFFFFFFFULL};
     EXPECT_LT(PhOnlineJitCreateTable64Ex(context.get(),
-                                         PhOnlineJitHashMulshrolate2RX,
+                                         PhOnlineJitHashXorShiftMultiplyRX,
                                          dup64.data(),
                                          dup64.size(),
                                          PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
@@ -1764,7 +1797,7 @@ TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKey
                    size_t{100000}, size_t{1000000}}) {
     PH_ONLINE_JIT_TABLE *raw_table = nullptr;
     ASSERT_GE(PhOnlineJitCreateTable32Ex(context.get(),
-                                         PhOnlineJitHashMulshrolate2RX,
+                                         PhOnlineJitHashXorShiftMultiplyRX,
                                          master32.data(),
                                          n,
                                          PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
@@ -1854,7 +1887,7 @@ TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKey
   for (size_t n : {size_t{1}, size_t{65}, size_t{4096}, size_t{300000}}) {
     PH_ONLINE_JIT_TABLE *raw_table = nullptr;
     ASSERT_GE(PhOnlineJitCreateTable64Ex(context.get(),
-                                         PhOnlineJitHashMulshrolate2RX,
+                                         PhOnlineJitHashXorShiftMultiplyRX,
                                          master64.data(),
                                          n,
                                          PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
@@ -1914,7 +1947,7 @@ TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKey
     dup_multi[299999] = dup_multi[12345];
     PH_ONLINE_JIT_TABLE *rejected_multi = nullptr;
     EXPECT_LT(PhOnlineJitCreateTable64Ex(context.get(),
-                                         PhOnlineJitHashMulshrolate2RX,
+                                         PhOnlineJitHashXorShiftMultiplyRX,
                                          dup_multi.data(),
                                          dup_multi.size(),
                                          PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
@@ -1942,11 +1975,13 @@ TEST(PerfectHashOnlineJitTests, PrefetchedStreamingBatchChm01ExactParityAllModes
     }
   }
 
-  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[4] = {
+  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[6] = {
       PhOnlineJitHashMultiplyShiftR,
       PhOnlineJitHashMultiplyShiftRX,
       PhOnlineJitHashMulshrolate2RX,
       PhOnlineJitHashMulshrolate4RX,
+      PhOnlineJitHashXorShiftMultiplyRX,
+      PhOnlineJitHashMultiplyXorShiftMultiplyRX,
   };
 
   for (auto hash_fn : kHashes) {
@@ -2039,7 +2074,7 @@ TEST(PerfectHashOnlineJitTests, PrefetchedStreamingBatchChm01ExactParityAllModes
     EXPECT_EQ(out64[i], static_cast<uint32_t>(i));
   }
 
-  // Verify 5-seed Mulshrolate4RX compiled with
+  // Verify 5-seed MultiplyXorShiftMultiplyRX compiled with
   // PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH on both 32-bit and downsized
   // 64-bit, and verify out-of-range hash function IDs return E_INVALIDARG.
   {
@@ -2054,78 +2089,83 @@ TEST(PerfectHashOnlineJitTests, PrefetchedStreamingBatchChm01ExactParityAllModes
               E_INVALIDARG);
     EXPECT_EQ(invalid_tbl, nullptr);
 
-    PH_ONLINE_JIT_TABLE *raw_ms4_32 = nullptr;
-    ASSERT_GE(PhOnlineJitCreateTable32Ex(
-                  context.get(),
-                  PhOnlineJitHashMulshrolate4RX,
-                  keys.data(),
-                  keys.size(),
-                  PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
-                  &raw_ms4_32),
-              0);
-    auto ms4_32 = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
-        raw_ms4_32, &PhOnlineJitReleaseTable);
-    int32_t compile32_hr = PhOnlineJitCompileTableEx(
-        context.get(),
-        ms4_32.get(),
-        PhOnlineJitBackendAuto,
-        4u,
-        PhOnlineJitMaxIsaAuto,
-        PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
-        nullptr,
-        nullptr);
-    EXPECT_TRUE(compile32_hr >= 0 ||
-                compile32_hr == PH_E_LLVM_BACKEND_NOT_FOUND ||
-                compile32_hr == PH_E_NOT_IMPLEMENTED);
+    for (auto five_seed_hash : {PhOnlineJitHashMulshrolate4RX,
+                                PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
+      PH_ONLINE_JIT_TABLE *raw_mxs32 = nullptr;
+      ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                    context.get(),
+                    five_seed_hash,
+                    keys.data(),
+                    keys.size(),
+                    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                    &raw_mxs32),
+                0);
+      auto mxs32 = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                   decltype(&PhOnlineJitReleaseTable)>(
+          raw_mxs32, &PhOnlineJitReleaseTable);
+      int32_t compile32_hr = PhOnlineJitCompileTableEx(
+          context.get(),
+          mxs32.get(),
+          PhOnlineJitBackendAuto,
+          4u,
+          PhOnlineJitMaxIsaAuto,
+          PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+          nullptr,
+          nullptr);
+      EXPECT_TRUE(compile32_hr >= 0 ||
+                  compile32_hr == PH_E_LLVM_BACKEND_NOT_FOUND ||
+                  compile32_hr == PH_E_NOT_IMPLEMENTED);
 
-    std::vector<uint32_t> ms4_32_batch(keys.size(), 0xFFFFFFFFu);
-    std::vector<uint32_t> ms4_32_pref(keys.size(), 0xFFFFFFFFu);
-    ASSERT_GE(PhOnlineJitIndex32Batch(
-                  ms4_32.get(), keys.data(), keys.size(), ms4_32_batch.data()),
-              0);
-    ASSERT_GE(PhOnlineJitIndex32BatchPrefetch(
-                  ms4_32.get(), keys.data(), keys.size(), ms4_32_pref.data()),
-              0);
-    for (size_t i = 0; i < keys.size(); ++i) {
-      EXPECT_EQ(ms4_32_batch[i], static_cast<uint32_t>(i));
-      EXPECT_EQ(ms4_32_pref[i], static_cast<uint32_t>(i));
-    }
+      std::vector<uint32_t> mxs32_batch(keys.size(), 0xFFFFFFFFu);
+      std::vector<uint32_t> mxs32_pref(keys.size(), 0xFFFFFFFFu);
+      ASSERT_GE(PhOnlineJitIndex32Batch(
+                    mxs32.get(), keys.data(), keys.size(), mxs32_batch.data()),
+                0);
+      ASSERT_GE(PhOnlineJitIndex32BatchPrefetch(
+                    mxs32.get(), keys.data(), keys.size(), mxs32_pref.data()),
+                0);
+      for (size_t i = 0; i < keys.size(); ++i) {
+        EXPECT_EQ(mxs32_batch[i], static_cast<uint32_t>(i));
+        EXPECT_EQ(mxs32_pref[i], static_cast<uint32_t>(i));
+      }
 
-    PH_ONLINE_JIT_TABLE *raw_ms4_64 = nullptr;
-    ASSERT_GE(PhOnlineJitCreateTable64Ex(
-                  context.get(),
-                  PhOnlineJitHashMulshrolate4RX,
-                  keys64.data(),
-                  keys64.size(),
-                  PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
-                  &raw_ms4_64),
-              0);
-    auto ms4_64 = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
-        raw_ms4_64, &PhOnlineJitReleaseTable);
-    int32_t compile64_hr = PhOnlineJitCompileTableEx(
-        context.get(),
-        ms4_64.get(),
-        PhOnlineJitBackendAuto,
-        4u,
-        PhOnlineJitMaxIsaAuto,
-        PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
-        nullptr,
-        nullptr);
-    EXPECT_TRUE(compile64_hr >= 0 ||
-                compile64_hr == PH_E_LLVM_BACKEND_NOT_FOUND ||
-                compile64_hr == PH_E_NOT_IMPLEMENTED);
+      PH_ONLINE_JIT_TABLE *raw_mxs64 = nullptr;
+      ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                    context.get(),
+                    five_seed_hash,
+                    keys64.data(),
+                    keys64.size(),
+                    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                    &raw_mxs64),
+                0);
+      auto mxs64 = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                   decltype(&PhOnlineJitReleaseTable)>(
+          raw_mxs64, &PhOnlineJitReleaseTable);
+      int32_t compile64_hr = PhOnlineJitCompileTableEx(
+          context.get(),
+          mxs64.get(),
+          PhOnlineJitBackendAuto,
+          4u,
+          PhOnlineJitMaxIsaAuto,
+          PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+          nullptr,
+          nullptr);
+      EXPECT_TRUE(compile64_hr >= 0 ||
+                  compile64_hr == PH_E_LLVM_BACKEND_NOT_FOUND ||
+                  compile64_hr == PH_E_NOT_IMPLEMENTED);
 
-    std::vector<uint32_t> ms4_batch(keys64.size(), 0xFFFFFFFFu);
-    std::vector<uint32_t> ms4_pref(keys64.size(), 0xFFFFFFFFu);
-    ASSERT_GE(PhOnlineJitIndex64Batch(
-                  ms4_64.get(), keys64.data(), keys64.size(), ms4_batch.data()),
-              0);
-    ASSERT_GE(PhOnlineJitIndex64BatchPrefetch(
-                  ms4_64.get(), keys64.data(), keys64.size(), ms4_pref.data()),
-              0);
-    for (size_t i = 0; i < keys64.size(); ++i) {
-      EXPECT_EQ(ms4_batch[i], static_cast<uint32_t>(i));
-      EXPECT_EQ(ms4_pref[i], static_cast<uint32_t>(i));
+      std::vector<uint32_t> mxs_batch(keys64.size(), 0xFFFFFFFFu);
+      std::vector<uint32_t> mxs_pref(keys64.size(), 0xFFFFFFFFu);
+      ASSERT_GE(PhOnlineJitIndex64Batch(
+                    mxs64.get(), keys64.data(), keys64.size(), mxs_batch.data()),
+                0);
+      ASSERT_GE(PhOnlineJitIndex64BatchPrefetch(
+                    mxs64.get(), keys64.data(), keys64.size(), mxs_pref.data()),
+                0);
+      for (size_t i = 0; i < keys64.size(); ++i) {
+        EXPECT_EQ(mxs_batch[i], static_cast<uint32_t>(i));
+        EXPECT_EQ(mxs_pref[i], static_cast<uint32_t>(i));
+      }
     }
   }
 }
@@ -2509,28 +2549,31 @@ TEST(PerfectHashOnlineJitTests,
       const uint64_t hi_byte = ((i * 17ULL) & 0xFFULL) << 40u;
       run2_keys.push_back((1ULL << 58u) | hi_byte | lo_nib);
     }
-    PH_ONLINE_JIT_TABLE *raw_run2 = nullptr;
-    ASSERT_GE(PhOnlineJitCreateTable64Ex(
-                  ctx.get(),
-                  PhOnlineJitHashMulshrolate2RX,
-                  run2_keys.data(),
-                  run2_keys.size(),
-                  PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
-                  &raw_run2),
-              0);
-    auto run2 =
-        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
-            raw_run2, &PhOnlineJitReleaseTable);
+    for (auto run2_hash :
+         {PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashXorShiftMultiplyRX}) {
+      PH_ONLINE_JIT_TABLE *raw_run2 = nullptr;
+      ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                    ctx.get(),
+                    run2_hash,
+                    run2_keys.data(),
+                    run2_keys.size(),
+                    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
+                    &raw_run2),
+                0);
+      auto run2 = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                  decltype(&PhOnlineJitReleaseTable)>(
+          raw_run2, &PhOnlineJitReleaseTable);
 
-    PH_ONLINE_JIT_TABLE_INFO info = {};
-    ASSERT_GE(PhOnlineJitGetTableInfo(run2.get(), &info), 0);
-    ASSERT_NE(info.DownsizeBitmap, 0ULL);
+      PH_ONLINE_JIT_TABLE_INFO info = {};
+      ASSERT_GE(PhOnlineJitGetTableInfo(run2.get(), &info), 0);
+      ASSERT_NE(info.DownsizeBitmap, 0ULL);
 
-    const std::string src = fetch_cuda_source(
-        run2.get(), PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA);
-    ASSERT_FALSE(src.empty());
-    EXPECT_NE(src.find("uint64_t result ="), std::string::npos);
-    EXPECT_EQ(src.find("while (bitmap)"), std::string::npos);
+      const std::string src = fetch_cuda_source(
+          run2.get(), PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA);
+      ASSERT_FALSE(src.empty());
+      EXPECT_NE(src.find("uint64_t result ="), std::string::npos);
+      EXPECT_EQ(src.find("while (bitmap)"), std::string::npos);
+    }
   }
 
   // 3. Downsized 64-bit table with > 8 non-adjacent 1-bit runs (12 alternating
@@ -2947,111 +2990,114 @@ TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
   keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
   ASSERT_EQ(keys.size(), 1029u);
 
-  PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
-  ASSERT_GE(PhOnlineJitCreateTable64Ex(
-                ctx.get(),
-                PhOnlineJitHashMulshrolate2RX,
-                keys.data(),
-                keys.size(),
-                PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
-                &raw_tbl),
-            0);
-  auto tbl =
-      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
-          raw_tbl, &PhOnlineJitReleaseTable);
-
-  PH_ONLINE_JIT_TABLE_INFO tinfo = {};
-  ASSERT_GE(PhOnlineJitGetTableInfo(tbl.get(), &tinfo), 0);
-  EXPECT_NE(tinfo.DownsizeBitmap, 0ULL);
-
-  std::vector<uint32_t> ref_indices(keys.size(), UINT32_MAX);
-  std::vector<uint8_t> seen(keys.size(), 0);
-  for (size_t i = 0; i < keys.size(); ++i) {
-    ASSERT_GE(PhOnlineJitIndex64(tbl.get(), keys[i], &ref_indices[i]), 0);
-    ASSERT_LT(ref_indices[i], keys.size());
-    EXPECT_EQ(seen[ref_indices[i]]++, 0u);
-  }
-
-  // Exercise uncompiled batch + prefetched batch across odd tail lengths.
-  const size_t batch_sizes[] = {0, 1, 2, 3, 5, 7, 8, 9, 15, 16, 17,
-                                63, 64, 65, 255, 256, 257, keys.size()};
-  for (size_t bs : batch_sizes) {
-    std::vector<uint32_t> out_batch(bs + 1, 0xDEADBEEFu);
-    std::vector<uint32_t> out_pref(bs + 1, 0xDEADBEEFu);
-    ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
-                                      bs ? out_batch.data() : nullptr),
+  for (auto ds_hash :
+       {PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashXorShiftMultiplyRX}) {
+    PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable64Ex(
+                  ctx.get(),
+                  ds_hash,
+                  keys.data(),
+                  keys.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+                  &raw_tbl),
               0);
-    ASSERT_GE(PhOnlineJitIndex64BatchPrefetch(tbl.get(), keys.data(), bs,
-                                              bs ? out_pref.data() : nullptr),
-              0);
-    for (size_t i = 0; i < bs; ++i) {
-      EXPECT_EQ(out_batch[i], ref_indices[i]);
-      EXPECT_EQ(out_pref[i], ref_indices[i]);
+    auto tbl = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                               decltype(&PhOnlineJitReleaseTable)>(
+        raw_tbl, &PhOnlineJitReleaseTable);
+
+    PH_ONLINE_JIT_TABLE_INFO tinfo = {};
+    ASSERT_GE(PhOnlineJitGetTableInfo(tbl.get(), &tinfo), 0);
+    EXPECT_NE(tinfo.DownsizeBitmap, 0ULL);
+
+    std::vector<uint32_t> ref_indices(keys.size(), UINT32_MAX);
+    std::vector<uint8_t> seen(keys.size(), 0);
+    for (size_t i = 0; i < keys.size(); ++i) {
+      ASSERT_GE(PhOnlineJitIndex64(tbl.get(), keys[i], &ref_indices[i]), 0);
+      ASSERT_LT(ref_indices[i], keys.size());
+      EXPECT_EQ(seen[ref_indices[i]]++, 0u);
     }
-    EXPECT_EQ(out_batch[bs], 0xDEADBEEFu);
-    EXPECT_EQ(out_pref[bs], 0xDEADBEEFu);
-  }
 
-#if defined(PH_HAS_RAWDOG_JIT)
-  {
-    PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
-    uint32_t eff_width = 0;
-    ASSERT_GE(PhOnlineJitCompileTableEx(ctx.get(),
-                                        tbl.get(),
-                                        PhOnlineJitBackendRawDogJit,
-                                        16,
-                                        PhOnlineJitMaxIsaAuto,
-                                        0,
-                                        &eff_backend,
-                                        &eff_width),
-              0);
+    // Exercise uncompiled batch + prefetched batch across odd tail lengths.
+    const size_t batch_sizes[] = {0, 1, 2, 3, 5, 7, 8, 9, 15, 16, 17,
+                                  63, 64, 65, 255, 256, 257, keys.size()};
     for (size_t bs : batch_sizes) {
-      std::vector<uint32_t> out_jit(bs + 1, 0xCAFEBABEu);
+      std::vector<uint32_t> out_batch(bs + 1, 0xDEADBEEFu);
+      std::vector<uint32_t> out_pref(bs + 1, 0xDEADBEEFu);
       ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
-                                        bs ? out_jit.data() : nullptr),
+                                        bs ? out_batch.data() : nullptr),
+                0);
+      ASSERT_GE(PhOnlineJitIndex64BatchPrefetch(tbl.get(), keys.data(), bs,
+                                                bs ? out_pref.data() : nullptr),
                 0);
       for (size_t i = 0; i < bs; ++i) {
-        EXPECT_EQ(out_jit[i], ref_indices[i]);
+        EXPECT_EQ(out_batch[i], ref_indices[i]);
+        EXPECT_EQ(out_pref[i], ref_indices[i]);
       }
-      EXPECT_EQ(out_jit[bs], 0xCAFEBABEu);
+      EXPECT_EQ(out_batch[bs], 0xDEADBEEFu);
+      EXPECT_EQ(out_pref[bs], 0xDEADBEEFu);
     }
-  }
-#endif
 
-  // Also exercise the fixed-width vector chunk + scalar tail loop in
-  // PhOnlineJitIndex64BatchChmNoPrefetch via the LLVM JIT backend (which
-  // compiles Index32x4/8/16 without setting Index32BatchCompiled).
-  {
-    PH_ONLINE_JIT_BACKEND llvm_backend = PhOnlineJitBackendAuto;
-    uint32_t llvm_width = 0;
-    const int32_t llvm_hr = PhOnlineJitCompileTableEx(
-        ctx.get(),
-        tbl.get(),
-        PhOnlineJitBackendLlvmJit,
-        8,
-        PhOnlineJitMaxIsaAuto,
-        0,
-        &llvm_backend,
-        &llvm_width);
-#if defined(PH_HAS_LLVM)
-    ASSERT_GE(llvm_hr, 0);
-#else
-    if (llvm_hr != PH_E_LLVM_BACKEND_NOT_FOUND) {
-      ASSERT_GE(llvm_hr, 0);
-    }
-#endif
-    if (llvm_hr >= 0) {
-      EXPECT_EQ(llvm_backend, PhOnlineJitBackendLlvmJit);
-      EXPECT_GT(llvm_width, 1u);
+#if defined(PH_HAS_RAWDOG_JIT)
+    {
+      PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
+      uint32_t eff_width = 0;
+      ASSERT_GE(PhOnlineJitCompileTableEx(ctx.get(),
+                                          tbl.get(),
+                                          PhOnlineJitBackendRawDogJit,
+                                          16,
+                                          PhOnlineJitMaxIsaAuto,
+                                          0,
+                                          &eff_backend,
+                                          &eff_width),
+                0);
       for (size_t bs : batch_sizes) {
-        std::vector<uint32_t> out_llvm(bs + 1, 0xFEEDFACEu);
+        std::vector<uint32_t> out_jit(bs + 1, 0xCAFEBABEu);
         ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
-                                          bs ? out_llvm.data() : nullptr),
+                                          bs ? out_jit.data() : nullptr),
                   0);
         for (size_t i = 0; i < bs; ++i) {
-          EXPECT_EQ(out_llvm[i], ref_indices[i]);
+          EXPECT_EQ(out_jit[i], ref_indices[i]);
         }
-        EXPECT_EQ(out_llvm[bs], 0xFEEDFACEu);
+        EXPECT_EQ(out_jit[bs], 0xCAFEBABEu);
+      }
+    }
+#endif
+
+    // Also exercise the fixed-width vector chunk + scalar tail loop in
+    // PhOnlineJitIndex64BatchChmNoPrefetch via the LLVM JIT backend (which
+    // compiles Index32x4/8/16 without setting Index32BatchCompiled).
+    {
+      PH_ONLINE_JIT_BACKEND llvm_backend = PhOnlineJitBackendAuto;
+      uint32_t llvm_width = 0;
+      const int32_t llvm_hr = PhOnlineJitCompileTableEx(
+          ctx.get(),
+          tbl.get(),
+          PhOnlineJitBackendLlvmJit,
+          8,
+          PhOnlineJitMaxIsaAuto,
+          0,
+          &llvm_backend,
+          &llvm_width);
+#if defined(PH_HAS_LLVM)
+      ASSERT_GE(llvm_hr, 0);
+#else
+      if (llvm_hr != PH_E_LLVM_BACKEND_NOT_FOUND) {
+        ASSERT_GE(llvm_hr, 0);
+      }
+#endif
+      if (llvm_hr >= 0) {
+        EXPECT_EQ(llvm_backend, PhOnlineJitBackendLlvmJit);
+        EXPECT_GT(llvm_width, 1u);
+        for (size_t bs : batch_sizes) {
+          std::vector<uint32_t> out_llvm(bs + 1, 0xFEEDFACEu);
+          ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
+                                            bs ? out_llvm.data() : nullptr),
+                    0);
+          for (size_t i = 0; i < bs; ++i) {
+            EXPECT_EQ(out_llvm[i], ref_indices[i]);
+          }
+          EXPECT_EQ(out_llvm[bs], 0xFEEDFACEu);
+        }
       }
     }
   }
@@ -3074,7 +3120,9 @@ TEST(PerfectHashOnlineJitTests, HashAbiVersionAndMetricsHashIdConsistency) {
   for (auto hash_fn : {PhOnlineJitHashMultiplyShiftR,
                        PhOnlineJitHashMultiplyShiftRX,
                        PhOnlineJitHashMulshrolate2RX,
-                       PhOnlineJitHashMulshrolate4RX}) {
+                       PhOnlineJitHashMulshrolate4RX,
+                       PhOnlineJitHashXorShiftMultiplyRX,
+                       PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
     for (uint32_t extra_flag : {0u, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT}) {
       PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
       ASSERT_GE(PhOnlineJitCreateTable32Ex(
@@ -3129,7 +3177,9 @@ TEST(PerfectHashOnlineJitTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       for (auto hash_fn : {PhOnlineJitHashMultiplyShiftR,
                            PhOnlineJitHashMultiplyShiftRX,
                            PhOnlineJitHashMulshrolate2RX,
-                           PhOnlineJitHashMulshrolate4RX}) {
+                           PhOnlineJitHashMulshrolate4RX,
+                           PhOnlineJitHashXorShiftMultiplyRX,
+                           PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
         ASSERT_GE(PhOnlineJitSetDeterministicRngSeed(ctx.get(), rng_seed, 1u),
                   0);
         PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
@@ -3187,9 +3237,38 @@ TEST(PerfectHashOnlineJitTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
         } else if (hash_fn != PhOnlineJitHashMultiplyShiftRX) {
           EXPECT_NE((info.Seed3 >> 8u) & 31u, 0u);
           EXPECT_NE((info.Seed3 >> 16u) & 31u, 0u);
-          if (hash_fn == PhOnlineJitHashMulshrolate4RX) {
+          if (hash_fn == PhOnlineJitHashMulshrolate4RX ||
+              hash_fn == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
             EXPECT_EQ(info.Seed4 & 1u, 1u);
             EXPECT_EQ(info.Seed5 & 1u, 1u);
+          }
+        }
+
+        // Verify CUDA source emitter emits exact masked xorshift-multiply legs
+        // across Classic, Bipartite, and FastRange modes.
+        if (hash_fn == PhOnlineJitHashXorShiftMultiplyRX ||
+            hash_fn == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
+          char *cuda_src = nullptr;
+          size_t cuda_len = 0;
+          ASSERT_GE(PhOnlineJitGetCudaSourceEx(
+                        tbl.get(),
+                        PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA,
+                        &cuda_src,
+                        &cuda_len),
+                    0);
+          ASSERT_NE(cuda_src, nullptr);
+          std::string src(cuda_src, cuda_len);
+          PhOnlineJitFreeCudaSource(cuda_src);
+          if (hash_fn == PhOnlineJitHashXorShiftMultiplyRX) {
+            EXPECT_NE(src.find(">> (seed3_byte2 & 31u))) * seed1"),
+                      std::string::npos);
+            EXPECT_NE(src.find(">> (seed3_byte3 & 31u))) * seed2"),
+                      std::string::npos);
+          } else {
+            EXPECT_NE(src.find(">> (seed3_byte2 & 31u))) * seed4"),
+                      std::string::npos);
+            EXPECT_NE(src.find(">> (seed3_byte3 & 31u))) * seed5"),
+                      std::string::npos);
           }
         }
       }
@@ -3447,28 +3526,31 @@ TEST(PerfectHashOnlineJitTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
   auto rd_ctx =
       std::unique_ptr<PH_ONLINE_RAWDOG_CONTEXT, decltype(&PhOnlineRawdogClose)>(
           raw_rd, &PhOnlineRawdogClose);
-  PH_ONLINE_RAWDOG_TABLE *raw_rd_tbl = nullptr;
-  ASSERT_GE(PhOnlineRawdogCreateTable32Ex(
-                rd_ctx.get(),
-                PhOnlineRawdogHashMulshrolate2RX,
-                keys.data(),
-                keys.size(),
-                PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |
-                    PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS,
-                &raw_rd_tbl),
-            0);
-  auto rd_tbl = std::unique_ptr<PH_ONLINE_RAWDOG_TABLE,
-                                decltype(&PhOnlineRawdogReleaseTable)>(
-      raw_rd_tbl, &PhOnlineRawdogReleaseTable);
+  for (auto rd_hash : {PhOnlineRawdogHashMulshrolate2RX,
+                       PhOnlineRawdogHashXorShiftMultiplyRX}) {
+    PH_ONLINE_RAWDOG_TABLE *raw_rd_tbl = nullptr;
+    ASSERT_GE(PhOnlineRawdogCreateTable32Ex(
+                  rd_ctx.get(),
+                  rd_hash,
+                  keys.data(),
+                  keys.size(),
+                  PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |
+                      PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS,
+                  &raw_rd_tbl),
+              0);
+    auto rd_tbl = std::unique_ptr<PH_ONLINE_RAWDOG_TABLE,
+                                  decltype(&PhOnlineRawdogReleaseTable)>(
+        raw_rd_tbl, &PhOnlineRawdogReleaseTable);
 #if defined(PH_HAS_RAWDOG_JIT)
-  ASSERT_GE(PhOnlineRawdogCompileTable(
-                rd_ctx.get(), rd_tbl.get(), 1u, PhOnlineRawdogJitMaxIsaAuto),
-            0);
+    ASSERT_GE(PhOnlineRawdogCompileTable(
+                  rd_ctx.get(), rd_tbl.get(), 1u, PhOnlineRawdogJitMaxIsaAuto),
+              0);
 #endif
-  std::vector<uint32_t> rd_out(keys.size(), UINT32_MAX);
-  ASSERT_GE(PhOnlineRawdogIndex32Batch(
-                rd_tbl.get(), keys.data(), keys.size(), rd_out.data()),
-            0);
-  EXPECT_EQ(std::unordered_set<uint32_t>(rd_out.begin(), rd_out.end()).size(),
-            keys.size());
+    std::vector<uint32_t> rd_out(keys.size(), UINT32_MAX);
+    ASSERT_GE(PhOnlineRawdogIndex32Batch(
+                  rd_tbl.get(), keys.data(), keys.size(), rd_out.data()),
+              0);
+    EXPECT_EQ(std::unordered_set<uint32_t>(rd_out.begin(), rd_out.end()).size(),
+              keys.size());
+  }
 }

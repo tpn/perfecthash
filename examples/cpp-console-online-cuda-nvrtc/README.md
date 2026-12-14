@@ -37,6 +37,8 @@ To restore automatic detection in a build directory with a cached `ON` or
 With an older SDK that provides the NVRTC APIs but lacks the AOT runtime,
 automatic selection builds the NVRTC driver. Explicitly enabling AOT then
 reports a configuration error. Use headers and libraries from the same SDK.
+The driver lists and accepts `xorshiftmultiplyrx` and
+`multiplyxorshiftmultiplyrx` only with SDKs that define their hash IDs.
 The benchmark checks the library's hash ABI when the SDK exposes it.
 The precompiled runtime also checks the descriptor's hash ABI before
 selecting a kernel.
@@ -134,7 +136,7 @@ An NVRTC example with custom tiling follows.
 ./build/examples/cpp-console-online-cuda-nvrtc/cpp-console-online-cuda-nvrtc \
   --synthetic-keys 14000 \
   --probe-count 16777216 \
-  --hash mulshrolate4rx \
+  --hash xorshiftmultiplyrx \
   --lookup-mode smem \
   --table-load-mode readonly \
   --items-per-thread 8 \
@@ -146,7 +148,7 @@ An NVRTC example with custom tiling follows.
 - `--keys-file <path>` / `--synthetic-keys <N>`
 - `--probe-keys-file <path>` / `--probe-count <N>`
 - `--max-keys <N>` / `--max-probe-keys <N>`
-- `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`)
+- `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`, `xorshiftmultiplyrx`, `multiplyxorshiftmultiplyrx`)
 - `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, ~2.55–2.62 bits/key sharded 8-bit `PilotMphf` supporting full-width 64-bit keys)
 - `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and
   128 attempts before resize, incompatible with `--compact-pilot`). This budget

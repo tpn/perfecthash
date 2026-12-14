@@ -17,11 +17,14 @@ endif()
 if(NOT DEFINED TEST_KEY_COUNT)
   set(TEST_KEY_COUNT 32769)
 endif()
+if(NOT DEFINED TEST_HASH)
+  set(TEST_HASH "Mulshrolate4RX")
+endif()
 
 file(REMOVE_RECURSE "${TEST_OUTPUT}")
 file(MAKE_DIRECTORY "${TEST_OUTPUT}")
 
-set(keys_file "${TEST_OUTPUT}/ZeroAndBoundary${TEST_KEY_COUNT}.keys")
+set(keys_file "${TEST_OUTPUT}/ZB${TEST_KEY_COUNT}.keys")
 set(gen_script "${TEST_OUTPUT}/generate_keys.py")
 
 file(WRITE "${gen_script}"
@@ -53,8 +56,8 @@ endif()
 set(codegen_args
   "-DTEST_EXE=${TEST_EXE}"
   "-DTEST_KEYS=${keys_file}"
-  "-DTEST_OUTPUT=${TEST_OUTPUT}/codegen"
-  "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|4"
+  "-DTEST_OUTPUT=${TEST_OUTPUT}/cg"
+  "-DTEST_ARGS=Chm01|${TEST_HASH}|And|4"
   "-DTEST_FLAGS=--Quiet|${TEST_MODE_FLAG}"
   "-DTEST_PYTHON=${TEST_PYTHON}"
   "-DTEST_CARGO=${TEST_CARGO}"

@@ -17,8 +17,8 @@
 - See `skills/add-new-file/SKILL.md` for the full step-by-step checklist.
 
 ## Main hash functions
-- Use `PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY` and `IsGoodPerfectHashHashFunctionId()` in `include/PerfectHash.h` to identify the curated hash set for downstream outputs.
-- Current good set: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX.
+- Use `PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY` and `IsGoodPerfectHashHashFunctionId()` in `include/PerfectHash/PerfectHash.h` to identify the curated hash set for downstream outputs.
+- Current good set: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, MultiplyXorShiftMultiplyRX.
 
 ## File enum capacity
 - File enums are tracked via a 64-bit bitmap. When we run out of bits, add a new enum group with a `_2`, `_3`, etc. suffix and keep the existing enum ordering rules intact.

@@ -310,6 +310,13 @@ PhMapOnlineJitHashFunction(
         case PhOnlineJitHashMulshrolate4RX:
             *HashFunctionId = PerfectHashHashMulshrolate4RXFunctionId;
             break;
+        case PhOnlineJitHashXorShiftMultiplyRX:
+            *HashFunctionId = PerfectHashHashXorShiftMultiplyRXFunctionId;
+            break;
+        case PhOnlineJitHashMultiplyXorShiftMultiplyRX:
+            *HashFunctionId =
+                PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
+            break;
         default:
             return E_INVALIDARG;
     }
@@ -336,6 +343,11 @@ PhMapPerfectHashHashFunctionToOnlineJit(
         *HashFunction = PhOnlineJitHashMulshrolate2RX;
     } else if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
         *HashFunction = PhOnlineJitHashMulshrolate4RX;
+    } else if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+        *HashFunction = PhOnlineJitHashXorShiftMultiplyRX;
+    } else if (HashFunctionId ==
+               PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+        *HashFunction = PhOnlineJitHashMultiplyXorShiftMultiplyRX;
     } else {
         return E_INVALIDARG;
     }
@@ -1683,6 +1695,15 @@ PhEmitOnlineCudaSource(
         } else if (Table->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
             OUTPUT_RAW("    const uint32_t u1 = rotr32(downsized32 * seed1, seed3_byte2) * seed4;\n");
             OUTPUT_RAW("    const uint32_t u2 = rotr32(downsized32 * seed2, seed3_byte3) * seed5;\n");
+        } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("    const uint32_t u1 = (downsized32 ^ (downsized32 >> (seed3_byte2 & 31u))) * seed1;\n");
+            OUTPUT_RAW("    const uint32_t u2 = (downsized32 ^ (downsized32 >> (seed3_byte3 & 31u))) * seed2;\n");
+        } else if (Table->HashFunctionId ==
+                   PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("    const uint32_t p1 = downsized32 * seed1;\n");
+            OUTPUT_RAW("    const uint32_t p2 = downsized32 * seed2;\n");
+            OUTPUT_RAW("    const uint32_t u1 = (p1 ^ (p1 >> (seed3_byte2 & 31u))) * seed4;\n");
+            OUTPUT_RAW("    const uint32_t u2 = (p2 ^ (p2 >> (seed3_byte3 & 31u))) * seed5;\n");
         } else {
             return PH_E_NOT_IMPLEMENTED;
         }
@@ -1706,6 +1727,19 @@ PhEmitOnlineCudaSource(
             OUTPUT_RAW("    const uint32_t d32 = static_cast<uint32_t>(downsized);\n");
             OUTPUT_RAW("    const uint32_t v1 = (rotr32(d32 * seed1, seed3_byte2) * seed4) >> seed3_byte1;\n");
             OUTPUT_RAW("    const uint32_t v2 = (rotr32(d32 * seed2, seed3_byte3) * seed5) >> seed3_byte1;\n");
+            OUTPUT_RAW("    return slot_pair_type{v1, half_elements + v2};\n");
+        } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("    const uint32_t d32 = static_cast<uint32_t>(downsized);\n");
+            OUTPUT_RAW("    const uint32_t v1 = ((d32 ^ (d32 >> (seed3_byte2 & 31u))) * seed1) >> seed3_byte1;\n");
+            OUTPUT_RAW("    const uint32_t v2 = ((d32 ^ (d32 >> (seed3_byte3 & 31u))) * seed2) >> seed3_byte1;\n");
+            OUTPUT_RAW("    return slot_pair_type{v1, half_elements + v2};\n");
+        } else if (Table->HashFunctionId ==
+                   PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("    const uint32_t d32 = static_cast<uint32_t>(downsized);\n");
+            OUTPUT_RAW("    const uint32_t p1 = d32 * seed1;\n");
+            OUTPUT_RAW("    const uint32_t p2 = d32 * seed2;\n");
+            OUTPUT_RAW("    const uint32_t v1 = ((p1 ^ (p1 >> (seed3_byte2 & 31u))) * seed4) >> seed3_byte1;\n");
+            OUTPUT_RAW("    const uint32_t v2 = ((p2 ^ (p2 >> (seed3_byte3 & 31u))) * seed5) >> seed3_byte1;\n");
             OUTPUT_RAW("    return slot_pair_type{v1, half_elements + v2};\n");
         } else {
             return PH_E_NOT_IMPLEMENTED;
@@ -1740,6 +1774,23 @@ PhEmitOnlineCudaSource(
         OUTPUT_RAW("    uint32_t vertex2 = downsized32 * seed2;\n");
         OUTPUT_RAW("    vertex2 = rotr32(vertex2, seed3_byte3);\n");
         OUTPUT_RAW("    vertex2 = vertex2 * seed5;\n");
+        OUTPUT_RAW("    vertex2 >>= seed3_byte1;\n");
+        OUTPUT_RAW("    return slot_pair_type{vertex1, vertex2};\n");
+    } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+        OUTPUT_RAW("    const uint32_t downsized32 = static_cast<uint32_t>(downsized);\n");
+        OUTPUT_RAW("    uint32_t vertex1 = (downsized32 ^ (downsized32 >> (seed3_byte2 & 31u))) * seed1;\n");
+        OUTPUT_RAW("    vertex1 >>= seed3_byte1;\n");
+        OUTPUT_RAW("    uint32_t vertex2 = (downsized32 ^ (downsized32 >> (seed3_byte3 & 31u))) * seed2;\n");
+        OUTPUT_RAW("    vertex2 >>= seed3_byte1;\n");
+        OUTPUT_RAW("    return slot_pair_type{vertex1, vertex2};\n");
+    } else if (Table->HashFunctionId ==
+               PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+        OUTPUT_RAW("    const uint32_t downsized32 = static_cast<uint32_t>(downsized);\n");
+        OUTPUT_RAW("    uint32_t vertex1 = downsized32 * seed1;\n");
+        OUTPUT_RAW("    vertex1 = (vertex1 ^ (vertex1 >> (seed3_byte2 & 31u))) * seed4;\n");
+        OUTPUT_RAW("    vertex1 >>= seed3_byte1;\n");
+        OUTPUT_RAW("    uint32_t vertex2 = downsized32 * seed2;\n");
+        OUTPUT_RAW("    vertex2 = (vertex2 ^ (vertex2 >> (seed3_byte3 & 31u))) * seed5;\n");
         OUTPUT_RAW("    vertex2 >>= seed3_byte1;\n");
         OUTPUT_RAW("    return slot_pair_type{vertex1, vertex2};\n");
     } else {
@@ -3677,6 +3728,16 @@ PhChm01ComputeVerticesFastInline(
                 U1 = RotateRight32(Key * Seed1, Seed3Byte2);
                 U2 = RotateRight32(Key * Seed2, Seed3Byte3);
                 break;
+            case PerfectHashHashXorShiftMultiplyRXFunctionId:
+                U1 = (Key ^ (Key >> Seed3Byte2)) * Seed1;
+                U2 = (Key ^ (Key >> Seed3Byte3)) * Seed2;
+                break;
+            case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+                U1 = Key * Seed1;
+                U1 = (U1 ^ (U1 >> Seed3Byte2)) * Seed4;
+                U2 = Key * Seed2;
+                U2 = (U2 ^ (U2 >> Seed3Byte3)) * Seed5;
+                break;
             case PerfectHashHashMulshrolate4RXFunctionId:
             default:
                 U1 = RotateRight32(Key * Seed1, Seed3Byte2) * Seed4;
@@ -3701,6 +3762,16 @@ PhChm01ComputeVerticesFastInline(
         case PerfectHashHashMulshrolate2RXFunctionId:
             U1 = RotateRight32(Key * Seed1, Seed3Byte2) >> Seed3Byte1;
             U2 = RotateRight32(Key * Seed2, Seed3Byte3) >> Seed3Byte1;
+            break;
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            U1 = ((Key ^ (Key >> Seed3Byte2)) * Seed1) >> Seed3Byte1;
+            U2 = ((Key ^ (Key >> Seed3Byte3)) * Seed2) >> Seed3Byte1;
+            break;
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            U1 = Key * Seed1;
+            U1 = ((U1 ^ (U1 >> Seed3Byte2)) * Seed4) >> Seed3Byte1;
+            U2 = Key * Seed2;
+            U2 = ((U2 ^ (U2 >> Seed3Byte3)) * Seed5) >> Seed3Byte1;
             break;
         case PerfectHashHashMulshrolate4RXFunctionId:
         default:

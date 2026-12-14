@@ -17,6 +17,7 @@ parser.add_argument("--mixed", action="store_true", help="run one CPU and one CU
 parser.add_argument("--subset", action="store_true", help="select width automatically for key-subset coverage")
 parser.add_argument("--small-fallback", action="store_true", help="fall back below the minimum for best-graph mode")
 parser.add_argument("--skip-verify", action="store_true", help="read the retained graph without a verification kernel")
+parser.add_argument("--hash", default="Mulshrolate2RX", help="hash function name")
 args = parser.parse_args()
 width_flags = ["--DoNotTryUseHash16Impl"] if args.width == 32 and not args.subset else []
 # The CPU can consume the short CUDA-only budget while the GPU initializes.
@@ -40,7 +41,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Philox selects new seeds each attempt. This prefix produces several
     # successive winners and the best graph predates the final attempt.
     result = subprocess.run(
-        [args.exe, keys, output, "Chm02", "Mulshrolate2RX", "And", workers,
+        [args.exe, keys, output, "Chm02", args.hash, "And", workers,
          "--CuConcurrency=1", "--FindBestGraph",
          *coverage_flags,
          f"--FixedAttempts={attempts}", *width_flags,

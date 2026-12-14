@@ -52,6 +52,8 @@ PH_DECLARE_AVX_HASH_KEYS(MultiplyShiftR)
 PH_DECLARE_AVX_HASH_KEYS(MultiplyShiftRX)
 PH_DECLARE_AVX_HASH_KEYS(Mulshrolate2RX)
 PH_DECLARE_AVX_HASH_KEYS(Mulshrolate4RX)
+PH_DECLARE_AVX_HASH_KEYS(XorShiftMultiplyRX)
+PH_DECLARE_AVX_HASH_KEYS(MultiplyXorShiftMultiplyRX)
 
 #undef PH_DECLARE_AVX_HASH_KEYS
 #endif
@@ -169,6 +171,8 @@ GraphSelectSimdHashKeysRoutine(
             PH_DISPATCH_X64_HASH_KEYS(MultiplyShiftRX)
             PH_DISPATCH_X64_HASH_KEYS(Mulshrolate2RX)
             PH_DISPATCH_X64_HASH_KEYS(Mulshrolate4RX)
+            PH_DISPATCH_X64_HASH_KEYS(XorShiftMultiplyRX)
+            PH_DISPATCH_X64_HASH_KEYS(MultiplyXorShiftMultiplyRX)
             default:
                 break;
         }
@@ -2730,6 +2734,12 @@ Return Value:
 
         return;
     }
+
+#ifdef PH_USE_CUDA
+    if (IsCuGraph(Graph) && FAILED(GraphCuCopyAssigned(Graph))) {
+        return;
+    }
+#endif
 
     //
     // Initialize aliases.
@@ -6013,10 +6023,12 @@ Return Value:
     //   2. Normalize shift/rotate seed bytes into valid ranges:
     //      - Non-FastRange MultiplyShiftR clamps Byte1 and Byte2 into
     //        [0, HashShift] to prevent over-shifting high bits to zero.
-    //      - FastRange MultiplyShiftR and all rotational hashes
-    //        (Mulshrolate2RX and Mulshrolate4RX) map zero 5-bit rotate draws
+    //      - FastRange MultiplyShiftR and all rotational / xorshift hashes
+    //        (Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, and
+    //        MultiplyXorShiftMultiplyRX) map zero 5-bit shift/rotate draws
     //        into [1, 31] using unused high/Byte4 RNG entropy so normalized
-    //        attempts do not degenerate into unrotated legs.
+    //        attempts do not degenerate into unrotated legs or constant-zero
+    //        x ^ (x >> 0) == 0 legs.
     //
     //   3. Bounded periodic raw fallback: after 64 attempts at the current
     //      table size, every 4th attempt (Attempt > 64 && (Attempt & 3) == 0)
@@ -7188,6 +7200,12 @@ Return Value:
 
         return;
     }
+
+#ifdef PH_USE_CUDA
+    if (IsCuGraph(Graph) && FAILED(GraphCuCopyAssigned(Graph))) {
+        return;
+    }
+#endif
 
     //
     // Initialize aliases.

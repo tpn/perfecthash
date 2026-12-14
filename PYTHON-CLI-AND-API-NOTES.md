@@ -84,6 +84,8 @@
   - `MultiplyShiftRX`
   - `Mulshrolate2RX`
   - `Mulshrolate4RX`
+  - `XorShiftMultiplyRX`
+  - `MultiplyXorShiftMultiplyRX`
 - Downstream generators already use this predicate to decide what is supported for emitted artifacts such as Python and Rust outputs.
 
 ## Current CLI Scaffold

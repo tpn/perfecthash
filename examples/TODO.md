@@ -76,6 +76,7 @@
 
 ## Curated Hash Roster Consolidation (`examples/*`, 2026-12-12)
 - [x] Align `cpp-console-online-jit`, `cpp-console-online-rawdog-jit`, `cpp-console-online-cuda-nvrtc`, and `sqlite-online-jit` CLI parsers, virtual-table hash mapping, matrix benchmarks, and READMEs with the symmetric 4-hash curated set (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`).
+- [x] Extend all four standalone examples and their READMEs to support the new symmetric `XorShiftMultiplyRX` (`xorshiftmultiplyrx`) and `MultiplyXorShiftMultiplyRX` (`multiplyxorshiftmultiplyrx`) hash functions.
 
 ## CUDA online solving and precompiled lookup (2026-12-12)
 - [x] Add independent `--cuda-solve` and `--compile-mode aot` controls to `cpp-console-online-cuda-nvrtc`.
@@ -105,3 +106,5 @@
 - [x] Use the same headers for AOT detection and compilation when a parent already supplies the SDK.
 - [x] Let online GPU solves reach the periodic raw seed fallback before resizing.
 - [x] Use the imported SDK target for both the header probe and the local link.
+- [x] Verify AOT dispatch and the CUDA benchmark for both new multiply hashes.
+- [x] Keep the NVRTC-only driver usable with SDKs that lack the new hash IDs.

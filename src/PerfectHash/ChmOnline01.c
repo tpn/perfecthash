@@ -231,6 +231,8 @@ IsSupportedJitHashFunctionId(
         case PerfectHashHashMultiplyShiftRXFunctionId:
         case PerfectHashHashMulshrolate2RXFunctionId:
         case PerfectHashHashMulshrolate4RXFunctionId:
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
             return TRUE;
         default:
             return FALSE;
@@ -440,6 +442,25 @@ BuildRotateRight32(
     Left = LLVMBuildShl(Builder, Value, ShiftInverseMasked, "rotr.left");
 
     return LLVMBuildOr(Builder, Right, Left, "rotr");
+}
+
+FORCEINLINE
+LLVMValueRef
+BuildXorShiftRight32(
+    _In_ LLVMBuilderRef Builder,
+    _In_ LLVMValueRef Value,
+    _In_ LLVMValueRef Shift
+    )
+{
+    LLVMValueRef Mask;
+    LLVMValueRef ShiftMasked;
+    LLVMValueRef Right;
+
+    Mask = BuildConstIntLike(Value, 31);
+    ShiftMasked = LLVMBuildAnd(Builder, Shift, Mask, "xorshift.mask");
+    Right = LLVMBuildLShr(Builder, Value, ShiftMasked, "xorshift.shr");
+
+    return LLVMBuildXor(Builder, Value, Right, "xorshift");
 }
 
 FORCEINLINE
@@ -1031,6 +1052,94 @@ BuildChm01IndexFunction(
                                                   Vertex2);
             break;
 
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            Vertex1 = BuildXorShiftRight32(Ctx->Builder,
+                                           Key32,
+                                           Ctx->Seed3Byte2Const);
+            Vertex1 = LLVMBuildMul(Ctx->Builder,
+                                   Vertex1,
+                                   Ctx->Seed1Const,
+                                   "v1.mul");
+            Vertex1 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex1,
+                                    Ctx->Seed3Byte1Const,
+                                    "v1.shr");
+
+            Vertex2 = BuildXorShiftRight32(Ctx->Builder,
+                                           Key32,
+                                           Ctx->Seed3Byte3Const);
+            Vertex2 = LLVMBuildMul(Ctx->Builder,
+                                   Vertex2,
+                                   Ctx->Seed2Const,
+                                   "v2.mul");
+            Vertex2 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex2,
+                                    Ctx->Seed3Byte1Const,
+                                    "v2.shr");
+
+            Vertex1 = BuildTableDataLoadAndExtend(Ctx->Builder,
+                                                  Ctx->TableElementType,
+                                                  Ctx->I64,
+                                                  Ctx->I32,
+                                                  Ctx->TableDataConst,
+                                                  Vertex1);
+
+            Vertex2 = BuildTableDataLoadAndExtend(Ctx->Builder,
+                                                  Ctx->TableElementType,
+                                                  Ctx->I64,
+                                                  Ctx->I32,
+                                                  Ctx->TableDataConst,
+                                                  Vertex2);
+            break;
+
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            Vertex1 = LLVMBuildMul(Ctx->Builder,
+                                   Key32,
+                                   Ctx->Seed1Const,
+                                   "v1.mul1");
+            Vertex1 = BuildXorShiftRight32(Ctx->Builder,
+                                           Vertex1,
+                                           Ctx->Seed3Byte2Const);
+            Vertex1 = LLVMBuildMul(Ctx->Builder,
+                                   Vertex1,
+                                   Ctx->Seed4Const,
+                                   "v1.mul2");
+            Vertex1 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex1,
+                                    Ctx->Seed3Byte1Const,
+                                    "v1.shr");
+
+            Vertex2 = LLVMBuildMul(Ctx->Builder,
+                                   Key32,
+                                   Ctx->Seed2Const,
+                                   "v2.mul1");
+            Vertex2 = BuildXorShiftRight32(Ctx->Builder,
+                                           Vertex2,
+                                           Ctx->Seed3Byte3Const);
+            Vertex2 = LLVMBuildMul(Ctx->Builder,
+                                   Vertex2,
+                                   Ctx->Seed5Const,
+                                   "v2.mul2");
+            Vertex2 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex2,
+                                    Ctx->Seed3Byte1Const,
+                                    "v2.shr");
+
+            Vertex1 = BuildTableDataLoadAndExtend(Ctx->Builder,
+                                                  Ctx->TableElementType,
+                                                  Ctx->I64,
+                                                  Ctx->I32,
+                                                  Ctx->TableDataConst,
+                                                  Vertex1);
+
+            Vertex2 = BuildTableDataLoadAndExtend(Ctx->Builder,
+                                                  Ctx->TableElementType,
+                                                  Ctx->I64,
+                                                  Ctx->I32,
+                                                  Ctx->TableDataConst,
+                                                  Vertex2);
+            break;
+
         default:
             return NULL;
     }
@@ -1134,6 +1243,7 @@ BuildChm01HashFunction(
     LLVMValueRef Vertex2Ext;
     LLVMValueRef Vertex2Shifted;
     LLVMValueRef Shift32;
+    LLVMValueRef ShiftMask;
     BOOLEAN UseHashMask;
 
     Params[0] = KeyType;
@@ -1182,6 +1292,19 @@ BuildChm01HashFunction(
                                 Ctx->I32,
                                 Ctx->Seed3Byte4Pointer,
                                 "seed3_b4");
+    ShiftMask = LLVMConstInt(Ctx->I32, 31, FALSE);
+    Seed3Byte1 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte1,
+                              ShiftMask,
+                              "seed3_b1.mask");
+    Seed3Byte2 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte2,
+                              ShiftMask,
+                              "seed3_b2.mask");
+    Seed3Byte3 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte3,
+                              ShiftMask,
+                              "seed3_b3.mask");
     Seed4 = LLVMBuildLoad2(Ctx->Builder,
                            Ctx->I32,
                            Ctx->Seed4Pointer,
@@ -1297,6 +1420,40 @@ BuildChm01HashFunction(
                                    Vertex2,
                                    Seed5,
                                    "v2.mul2");
+            Vertex2 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex2,
+                                    Seed3Byte1,
+                                    "v2.shr");
+            break;
+
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            Vertex1 = BuildXorShiftRight32(Ctx->Builder, Key32, Seed3Byte2);
+            Vertex1 = LLVMBuildMul(Ctx->Builder, Vertex1, Seed1, "v1.mul");
+            Vertex1 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex1,
+                                    Seed3Byte1,
+                                    "v1.shr");
+
+            Vertex2 = BuildXorShiftRight32(Ctx->Builder, Key32, Seed3Byte3);
+            Vertex2 = LLVMBuildMul(Ctx->Builder, Vertex2, Seed2, "v2.mul");
+            Vertex2 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex2,
+                                    Seed3Byte1,
+                                    "v2.shr");
+            break;
+
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            Vertex1 = LLVMBuildMul(Ctx->Builder, Key32, Seed1, "v1.mul1");
+            Vertex1 = BuildXorShiftRight32(Ctx->Builder, Vertex1, Seed3Byte2);
+            Vertex1 = LLVMBuildMul(Ctx->Builder, Vertex1, Seed4, "v1.mul2");
+            Vertex1 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex1,
+                                    Seed3Byte1,
+                                    "v1.shr");
+
+            Vertex2 = LLVMBuildMul(Ctx->Builder, Key32, Seed2, "v2.mul1");
+            Vertex2 = BuildXorShiftRight32(Ctx->Builder, Vertex2, Seed3Byte3);
+            Vertex2 = LLVMBuildMul(Ctx->Builder, Vertex2, Seed5, "v2.mul2");
             Vertex2 = LLVMBuildLShr(Ctx->Builder,
                                     Vertex2,
                                     Seed3Byte1,
@@ -1461,6 +1618,7 @@ BuildChm01HashVectorFunction(
     LLVMValueRef Vertex2Shifted;
     LLVMValueRef Pair;
     LLVMValueRef Shift32;
+    LLVMValueRef ShiftMask;
     LLVMValueRef PairPtr;
     LLVMValueRef LaneConst;
     BOOLEAN UseHashMask;
@@ -1535,6 +1693,19 @@ BuildChm01HashVectorFunction(
                                 Ctx->I32,
                                 Ctx->Seed3Byte4Pointer,
                                 "seed3_b4");
+    ShiftMask = LLVMConstInt(Ctx->I32, 31, FALSE);
+    Seed3Byte1 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte1,
+                              ShiftMask,
+                              "seed3_b1.mask");
+    Seed3Byte2 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte2,
+                              ShiftMask,
+                              "seed3_b2.mask");
+    Seed3Byte3 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte3,
+                              ShiftMask,
+                              "seed3_b3.mask");
     Seed4 = LLVMBuildLoad2(Ctx->Builder,
                            Ctx->I32,
                            Ctx->Seed4Pointer,
@@ -1666,6 +1837,66 @@ BuildChm01HashVectorFunction(
                                        "v2.shr");
             break;
 
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            Vertex1Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              KeyVec,
+                                              Seed3Byte2Vec);
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex1Vec,
+                                      Seed1Vec,
+                                      "v1.mul");
+            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex1Vec,
+                                       Seed3Byte1Vec,
+                                       "v1.shr");
+
+            Vertex2Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              KeyVec,
+                                              Seed3Byte3Vec);
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex2Vec,
+                                      Seed2Vec,
+                                      "v2.mul");
+            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex2Vec,
+                                       Seed3Byte1Vec,
+                                       "v2.shr");
+            break;
+
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      KeyVec,
+                                      Seed1Vec,
+                                      "v1.mul1");
+            Vertex1Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              Vertex1Vec,
+                                              Seed3Byte2Vec);
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex1Vec,
+                                      Seed4Vec,
+                                      "v1.mul2");
+            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex1Vec,
+                                       Seed3Byte1Vec,
+                                       "v1.shr");
+
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      KeyVec,
+                                      Seed2Vec,
+                                      "v2.mul1");
+            Vertex2Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              Vertex2Vec,
+                                              Seed3Byte3Vec);
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex2Vec,
+                                      Seed5Vec,
+                                      "v2.mul2");
+            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex2Vec,
+                                       Seed3Byte1Vec,
+                                       "v2.shr");
+            break;
+
         default:
             return NULL;
     }
@@ -1757,6 +1988,7 @@ BuildChm01Hash16Function(
     LLVMValueRef Vertex2Shifted;
     LLVMValueRef Pair;
     LLVMValueRef Shift16;
+    LLVMValueRef ShiftMask;
     BOOLEAN UseHashMask;
 
     Params[0] = KeyType;
@@ -1805,6 +2037,19 @@ BuildChm01Hash16Function(
                                 Ctx->I32,
                                 Ctx->Seed3Byte4Pointer,
                                 "seed3_b4");
+    ShiftMask = LLVMConstInt(Ctx->I32, 31, FALSE);
+    Seed3Byte1 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte1,
+                              ShiftMask,
+                              "seed3_b1.mask");
+    Seed3Byte2 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte2,
+                              ShiftMask,
+                              "seed3_b2.mask");
+    Seed3Byte3 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte3,
+                              ShiftMask,
+                              "seed3_b3.mask");
     Seed4 = LLVMBuildLoad2(Ctx->Builder,
                            Ctx->I32,
                            Ctx->Seed4Pointer,
@@ -1920,6 +2165,40 @@ BuildChm01Hash16Function(
                                    Vertex2,
                                    Seed5,
                                    "v2.mul2");
+            Vertex2 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex2,
+                                    Seed3Byte1,
+                                    "v2.shr");
+            break;
+
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            Vertex1 = BuildXorShiftRight32(Ctx->Builder, Key32, Seed3Byte2);
+            Vertex1 = LLVMBuildMul(Ctx->Builder, Vertex1, Seed1, "v1.mul");
+            Vertex1 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex1,
+                                    Seed3Byte1,
+                                    "v1.shr");
+
+            Vertex2 = BuildXorShiftRight32(Ctx->Builder, Key32, Seed3Byte3);
+            Vertex2 = LLVMBuildMul(Ctx->Builder, Vertex2, Seed2, "v2.mul");
+            Vertex2 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex2,
+                                    Seed3Byte1,
+                                    "v2.shr");
+            break;
+
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            Vertex1 = LLVMBuildMul(Ctx->Builder, Key32, Seed1, "v1.mul1");
+            Vertex1 = BuildXorShiftRight32(Ctx->Builder, Vertex1, Seed3Byte2);
+            Vertex1 = LLVMBuildMul(Ctx->Builder, Vertex1, Seed4, "v1.mul2");
+            Vertex1 = LLVMBuildLShr(Ctx->Builder,
+                                    Vertex1,
+                                    Seed3Byte1,
+                                    "v1.shr");
+
+            Vertex2 = LLVMBuildMul(Ctx->Builder, Key32, Seed2, "v2.mul1");
+            Vertex2 = BuildXorShiftRight32(Ctx->Builder, Vertex2, Seed3Byte3);
+            Vertex2 = LLVMBuildMul(Ctx->Builder, Vertex2, Seed5, "v2.mul2");
             Vertex2 = LLVMBuildLShr(Ctx->Builder,
                                     Vertex2,
                                     Seed3Byte1,
@@ -2097,6 +2376,7 @@ BuildChm01Hash16VectorFunction(
     LLVMValueRef Vertex2Shifted;
     LLVMValueRef Pair;
     LLVMValueRef Shift16;
+    LLVMValueRef ShiftMask;
     LLVMValueRef PairPtr;
     LLVMValueRef LaneConst;
     BOOLEAN UseHashMask;
@@ -2170,6 +2450,19 @@ BuildChm01Hash16VectorFunction(
                                 Ctx->I32,
                                 Ctx->Seed3Byte4Pointer,
                                 "seed3_b4");
+    ShiftMask = LLVMConstInt(Ctx->I32, 31, FALSE);
+    Seed3Byte1 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte1,
+                              ShiftMask,
+                              "seed3_b1.mask");
+    Seed3Byte2 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte2,
+                              ShiftMask,
+                              "seed3_b2.mask");
+    Seed3Byte3 = LLVMBuildAnd(Ctx->Builder,
+                              Seed3Byte3,
+                              ShiftMask,
+                              "seed3_b3.mask");
     Seed4 = LLVMBuildLoad2(Ctx->Builder,
                            Ctx->I32,
                            Ctx->Seed4Pointer,
@@ -2291,6 +2584,66 @@ BuildChm01Hash16VectorFunction(
             Vertex2Vec = BuildRotateRight32(Ctx->Builder,
                                             Vertex2Vec,
                                             Seed3Byte3Vec);
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex2Vec,
+                                      Seed5Vec,
+                                      "v2.mul2");
+            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex2Vec,
+                                       Seed3Byte1Vec,
+                                       "v2.shr");
+            break;
+
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            Vertex1Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              KeyVec,
+                                              Seed3Byte2Vec);
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex1Vec,
+                                      Seed1Vec,
+                                      "v1.mul");
+            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex1Vec,
+                                       Seed3Byte1Vec,
+                                       "v1.shr");
+
+            Vertex2Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              KeyVec,
+                                              Seed3Byte3Vec);
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex2Vec,
+                                      Seed2Vec,
+                                      "v2.mul");
+            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex2Vec,
+                                       Seed3Byte1Vec,
+                                       "v2.shr");
+            break;
+
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      KeyVec,
+                                      Seed1Vec,
+                                      "v1.mul1");
+            Vertex1Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              Vertex1Vec,
+                                              Seed3Byte2Vec);
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex1Vec,
+                                      Seed4Vec,
+                                      "v1.mul2");
+            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex1Vec,
+                                       Seed3Byte1Vec,
+                                       "v1.shr");
+
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      KeyVec,
+                                      Seed2Vec,
+                                      "v2.mul1");
+            Vertex2Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              Vertex2Vec,
+                                              Seed3Byte3Vec);
             Vertex2Vec = LLVMBuildMul(Ctx->Builder,
                                       Vertex2Vec,
                                       Seed5Vec,
@@ -2664,6 +3017,66 @@ BuildChm01IndexVectorFunction(
                                        "v2.shr");
             break;
 
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            Vertex1Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              KeyVec,
+                                              Seed3Byte2Vec);
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex1Vec,
+                                      Seed1Vec,
+                                      "v1.mul");
+            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex1Vec,
+                                       Seed3Byte1Vec,
+                                       "v1.shr");
+
+            Vertex2Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              KeyVec,
+                                              Seed3Byte3Vec);
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex2Vec,
+                                      Seed2Vec,
+                                      "v2.mul");
+            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex2Vec,
+                                       Seed3Byte1Vec,
+                                       "v2.shr");
+            break;
+
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      KeyVec,
+                                      Seed1Vec,
+                                      "v1.mul1");
+            Vertex1Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              Vertex1Vec,
+                                              Seed3Byte2Vec);
+            Vertex1Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex1Vec,
+                                      Seed4Vec,
+                                      "v1.mul2");
+            Vertex1Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex1Vec,
+                                       Seed3Byte1Vec,
+                                       "v1.shr");
+
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      KeyVec,
+                                      Seed2Vec,
+                                      "v2.mul1");
+            Vertex2Vec = BuildXorShiftRight32(Ctx->Builder,
+                                              Vertex2Vec,
+                                              Seed3Byte3Vec);
+            Vertex2Vec = LLVMBuildMul(Ctx->Builder,
+                                      Vertex2Vec,
+                                      Seed5Vec,
+                                      "v2.mul2");
+            Vertex2Vec = LLVMBuildLShr(Ctx->Builder,
+                                       Vertex2Vec,
+                                       Seed3Byte1Vec,
+                                       "v2.shr");
+            break;
+
         default:
             return NULL;
     }
@@ -2996,10 +3409,10 @@ CompileChm01IndexJit(
     HashMask = TableInfo->HashMask;
     IndexMask = TableInfo->IndexMask;
 
-    Seed3Byte1 = (Seed3 & 0xff);
-    Seed3Byte2 = ((Seed3 >> 8) & 0xff);
-    Seed3Byte3 = ((Seed3 >> 16) & 0xff);
-    Seed3Byte4 = ((Seed3 >> 24) & 0xff);
+    Seed3Byte1 = (Seed3 & 31u);
+    Seed3Byte2 = ((Seed3 >> 8) & 31u);
+    Seed3Byte3 = ((Seed3 >> 16) & 31u);
+    Seed3Byte4 = ((Seed3 >> 24) & 31u);
 
     CompileVectorIndex32x2 = (CompileFlags->JitVectorIndex32x2 != FALSE);
     CompileVectorIndex32x4 = (CompileFlags->JitVectorIndex32x4 != FALSE);

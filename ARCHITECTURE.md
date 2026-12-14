@@ -37,7 +37,8 @@ Responsibilities:
 - Provide the generated `Index()` routines and supporting code for compiled
   perfect hash tables.
 - Host multiple index/hash variants (e.g., `MultiplyShiftR`, `MultiplyShiftRX`,
-  `Mulshrolate2RX`, `Mulshrolate4RX`) used by the generator to emit final code.
+  `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`,
+  `MultiplyXorShiftMultiplyRX`) used by the generator to emit final code.
 
 ### CLI Tools
 Locations:

@@ -66,6 +66,11 @@ target_link_libraries(perfecthash_unit_tests
         GTest::gtest_main
 )
 
+if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
+    target_sources(perfecthash_unit_tests PRIVATE PerfectHashCompatTests.cpp)
+    target_link_libraries(perfecthash_unit_tests PRIVATE Threads::Threads)
+endif()
+
 perfecthash_apply_common_definitions(perfecthash_unit_tests)
 target_compile_definitions(perfecthash_unit_tests
     PRIVATE PERFECTHASH_TEST_ROOT_DIR="${PERFECTHASH_ROOT_DIR}"
@@ -266,6 +271,19 @@ if(PERFECTHASH_HAS_CUDA)
     set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${ph_cuda_solve_properties}")
 endif()
 
+if(PERFECTHASH_IS_LINUX)
+    # Discovered tests are only available when CTest loads the test list.
+    set(compat_labels "${CMAKE_CURRENT_BINARY_DIR}/CompatLabels.cmake")
+    file(WRITE "${compat_labels}" [=[
+        set(huge_test perfecthash_unit_tests.PosixMappingTests.ReleaseRoundsUpToHugePage)
+        list(FIND perfecthash_unit_tests_TESTS "${huge_test}" found)
+        if(NOT found EQUAL -1)
+            set_tests_properties("${huge_test}" PROPERTIES LABELS fast)
+        endif()
+    ]=])
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${compat_labels}")
+endif()
+
 add_test(
     NAME perfecthash_unit_tests.PerfectHashOnlineJitInvalidEnvRejected
     COMMAND ${CMAKE_COMMAND} -E env
@@ -274,11 +292,13 @@ add_test(
         $<TARGET_FILE:perfecthash_online_jit_invalid_env>
 )
 
+# The huge page test runs separately. Avoid competing for the last
+# available page when CTest also runs the fast aggregate in parallel.
 add_test(
     NAME perfecthash.fast.unit
     COMMAND
         $<TARGET_FILE:perfecthash_unit_tests>
-        "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn:${ph_cuda_solve_test}"
+        "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn:PosixMappingTests.ReleaseRoundsUpToHugePage:${ph_cuda_solve_test}"
 )
 set_tests_properties(perfecthash.fast.unit PROPERTIES LABELS fast)
 
@@ -342,6 +362,15 @@ if(PERFECTHASH_HAS_CUDA)
             LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
         set_tests_properties(perfecthash.cuda.online_solve_budget PROPERTIES
             ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=2")
+
+        add_executable(perfecthash_cuda_coverage_test GraphCuCoverageTest.c)
+        target_link_libraries(perfecthash_cuda_coverage_test PRIVATE
+            PerfectHashOnlineCoreStatic PerfectHashCuda CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_coverage_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_coverage_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        add_test(NAME perfecthash.cuda.coverage COMMAND perfecthash_cuda_coverage_test)
+        set_tests_properties(perfecthash.cuda.coverage PROPERTIES
+            LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
     endif()
 
     add_executable(perfecthash_cuda_threshold2_bitset_tests
@@ -440,6 +469,12 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     )
 
     add_test(
+        NAME perfecthash.cli.nofileio
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_nofileio.py
+            $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+    )
+
+    add_test(
         NAME perfecthash.cli.usage-in-sync
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_usage_in_sync.py
             $<TARGET_FILE:PerfectHashCreateExe> ${PERFECTHASH_ROOT_DIR}/USAGE.txt
@@ -452,8 +487,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_hash_jit.py
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
         )
-        # Ten solves in one test. A shorter ctest --timeout must not cut it off.
-        set_tests_properties(perfecthash.cli.hash_jit PROPERTIES TIMEOUT 600)
+        # Twenty-two solves in one test (5 parallel + 3 single-worker x 2 pairs across 2 widths).
+        set_tests_properties(perfecthash.cli.hash_jit PROPERTIES TIMEOUT 900)
     endif()
 
     add_test(
@@ -502,12 +537,40 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     )
 
     add_test(
+        NAME perfecthash.cli.codegen.xorshiftmultiplyrx
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_KEYS=${TEST_KEYS_FILE}
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-xsmrx
+            -DTEST_ARGS=Chm01|XorShiftMultiplyRX|And|1
+            -DTEST_FLAGS=--Quiet
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
+    )
+
+    add_test(
         NAME perfecthash.cli.codegen.mulshrolate2rx
         COMMAND ${CMAKE_COMMAND}
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
             -DTEST_KEYS=${TEST_KEYS_FILE}
             -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-mulshrolate2rx
             -DTEST_ARGS=Chm01|Mulshrolate2RX|And|1
+            -DTEST_FLAGS=--Quiet
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.multiplyxorshiftmultiplyrx
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_KEYS=${TEST_KEYS_FILE}
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-mxsmrx
+            -DTEST_ARGS=Chm01|MultiplyXorShiftMultiplyRX|And|1
             -DTEST_FLAGS=--Quiet
             -DTEST_PYTHON=${Python3_EXECUTABLE}
             -DTEST_CARGO=${CARGO_EXECUTABLE}
@@ -548,7 +611,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         NAME perfecthash.cli.codegen.bipartite
         COMMAND ${CMAKE_COMMAND}
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
-            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-bipartite-zero-32769
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-bp-32769
+            -DTEST_HASH=Mulshrolate4RX
             -DTEST_MODE_FLAG=--UseBipartiteGraph
             -DTEST_PYTHON=${Python3_EXECUTABLE}
             -DTEST_CARGO=${CARGO_EXECUTABLE}
@@ -560,8 +624,39 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         NAME perfecthash.cli.codegen.bipartite.assigned16
         COMMAND ${CMAKE_COMMAND}
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
-            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-bipartite-zero-16000-assigned16
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-bp-16k-ms4
             -DTEST_KEY_COUNT=16000
+            -DTEST_HASH=Mulshrolate4RX
+            -DTEST_EXPECT_ASSIGNED16=ON
+            -DTEST_MODE_FLAG=--UseBipartiteGraph
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.bipartite.xorshiftmultiplyrx
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-bp-16k-xsm
+            -DTEST_KEY_COUNT=16000
+            -DTEST_HASH=XorShiftMultiplyRX
+            -DTEST_EXPECT_ASSIGNED16=ON
+            -DTEST_MODE_FLAG=--UseBipartiteGraph
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.bipartite.multiplyxorshiftmultiplyrx
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-bp-16k-mxsm
+            -DTEST_KEY_COUNT=16000
+            -DTEST_HASH=MultiplyXorShiftMultiplyRX
             -DTEST_EXPECT_ASSIGNED16=ON
             -DTEST_MODE_FLAG=--UseBipartiteGraph
             -DTEST_PYTHON=${Python3_EXECUTABLE}
@@ -574,7 +669,36 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         NAME perfecthash.cli.codegen.fastrange
         COMMAND ${CMAKE_COMMAND}
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
-            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-fastrange-zero-32769
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-fr-32769
+            -DTEST_HASH=Mulshrolate4RX
+            -DTEST_EXPECT_ASSIGNED16_HYBRID=ON
+            -DTEST_MODE_FLAG=--UseFastRange
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.fastrange.xorshiftmultiplyrx
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-fr-32769-xsm
+            -DTEST_HASH=XorShiftMultiplyRX
+            -DTEST_EXPECT_ASSIGNED16_HYBRID=ON
+            -DTEST_MODE_FLAG=--UseFastRange
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.fastrange.multiplyxorshiftmultiplyrx
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-fr-32769-mxsm
+            -DTEST_HASH=MultiplyXorShiftMultiplyRX
             -DTEST_EXPECT_ASSIGNED16_HYBRID=ON
             -DTEST_MODE_FLAG=--UseFastRange
             -DTEST_PYTHON=${Python3_EXECUTABLE}
@@ -587,8 +711,24 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         NAME perfecthash.cli.codegen.fastrange.assigned16
         COMMAND ${CMAKE_COMMAND}
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
-            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-fastrange-zero-16000-assigned16
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-fr-16k-ms4
             -DTEST_KEY_COUNT=16000
+            -DTEST_HASH=Mulshrolate4RX
+            -DTEST_EXPECT_ASSIGNED16=ON
+            -DTEST_MODE_FLAG=--UseFastRange
+            -DTEST_PYTHON=${Python3_EXECUTABLE}
+            -DTEST_CARGO=${CARGO_EXECUTABLE}
+            -DTEST_BUILD_CONFIG=$<CONFIG>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.fastrange.assigned16.xorshiftmultiplyrx
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-fr-16k-xsm
+            -DTEST_KEY_COUNT=16000
+            -DTEST_HASH=XorShiftMultiplyRX
             -DTEST_EXPECT_ASSIGNED16=ON
             -DTEST_MODE_FLAG=--UseFastRange
             -DTEST_PYTHON=${Python3_EXECUTABLE}
@@ -700,40 +840,55 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     endforeach()
     unset(_ph_forward_defined_vars)
 
-    add_test(
-        NAME perfecthash.cli.codegen.downsized64
-        COMMAND ${CMAKE_COMMAND}
-            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
-            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-downsized64-1024-$<CONFIG>
-            -DTEST_PYTHON=${Python3_EXECUTABLE}
-            -DTEST_GENERATOR=${CMAKE_GENERATOR}
-            -DTEST_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}
-            -DTEST_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
-            -DTEST_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
-            -DTEST_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
-            -DTEST_TOOLCHAIN_VARS_FILE=${_ph_test_tc_vars_file}
-            -DTEST_C_COMPILER=${CMAKE_C_COMPILER}
-            -DTEST_CXX_COMPILER=${CMAKE_CXX_COMPILER}
-            -DTEST_CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}
-            -DTEST_C_COMPILER_TARGET=${CMAKE_C_COMPILER_TARGET}
-            -DTEST_CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}
-            -DTEST_SYSROOT=${CMAKE_SYSROOT}
-            -DTEST_SYSROOT_COMPILE=${CMAKE_SYSROOT_COMPILE}
-            -DTEST_SYSROOT_LINK=${CMAKE_SYSROOT_LINK}
-            -DTEST_OSX_ARCHITECTURES=${_ph_test_osx_arch}
-            -DTEST_TARGET_ARCH=${_ph_test_target_arch}
-            -DTEST_TARGET_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}
-            -DTEST_CROSSCOMPILING=${CMAKE_CROSSCOMPILING}
-            -DTEST_CROSSCOMPILING_EMULATOR=${_ph_test_emu}
-            -DTEST_BUILD_CONFIG=$<CONFIG>
-            -DTEST_REQUIRE_ACCEL_BUILD=$<BOOL:${PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD}>
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_downsized64_codegen_test.cmake
-    )
-    set_tests_properties(
-        perfecthash.cli.codegen.downsized64
-        PROPERTIES
-            SKIP_REGULAR_EXPRESSION "PH_CTEST_SKIPPED:"
-    )
+    foreach(_ph_ds64_entry
+            "perfecthash.cli.codegen.downsized64|Mulshrolate2RX|ms2rx"
+            "perfecthash.cli.codegen.downsized64.xorshiftmultiplyrx|XorShiftMultiplyRX|xsmrx"
+            "perfecthash.cli.codegen.downsized64.multiplyxorshiftmultiplyrx|MultiplyXorShiftMultiplyRX|mxsmrx")
+        string(REPLACE "|" ";" _ph_ds64_parts "${_ph_ds64_entry}")
+        list(GET _ph_ds64_parts 0 _ph_ds64_name)
+        list(GET _ph_ds64_parts 1 _ph_ds64_hash)
+        list(GET _ph_ds64_parts 2 _ph_ds64_tag)
+        add_test(
+            NAME ${_ph_ds64_name}
+            COMMAND ${CMAKE_COMMAND}
+                -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+                -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-ds64-${_ph_ds64_tag}-$<CONFIG>
+                -DTEST_HASH=${_ph_ds64_hash}
+                -DTEST_PYTHON=${Python3_EXECUTABLE}
+                -DTEST_GENERATOR=${CMAKE_GENERATOR}
+                -DTEST_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}
+                -DTEST_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
+                -DTEST_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+                -DTEST_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+                -DTEST_TOOLCHAIN_VARS_FILE=${_ph_test_tc_vars_file}
+                -DTEST_C_COMPILER=${CMAKE_C_COMPILER}
+                -DTEST_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+                -DTEST_CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}
+                -DTEST_C_COMPILER_TARGET=${CMAKE_C_COMPILER_TARGET}
+                -DTEST_CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}
+                -DTEST_SYSROOT=${CMAKE_SYSROOT}
+                -DTEST_SYSROOT_COMPILE=${CMAKE_SYSROOT_COMPILE}
+                -DTEST_SYSROOT_LINK=${CMAKE_SYSROOT_LINK}
+                -DTEST_OSX_ARCHITECTURES=${_ph_test_osx_arch}
+                -DTEST_TARGET_ARCH=${_ph_test_target_arch}
+                -DTEST_TARGET_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}
+                -DTEST_CROSSCOMPILING=${CMAKE_CROSSCOMPILING}
+                -DTEST_CROSSCOMPILING_EMULATOR=${_ph_test_emu}
+                -DTEST_BUILD_CONFIG=$<CONFIG>
+                -DTEST_REQUIRE_ACCEL_BUILD=$<BOOL:${PERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD}>
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_downsized64_codegen_test.cmake
+        )
+        set_tests_properties(
+            ${_ph_ds64_name}
+            PROPERTIES
+                SKIP_REGULAR_EXPRESSION "PH_CTEST_SKIPPED:"
+        )
+    endforeach()
+    unset(_ph_ds64_entry)
+    unset(_ph_ds64_parts)
+    unset(_ph_ds64_name)
+    unset(_ph_ds64_hash)
+    unset(_ph_ds64_tag)
     unset(_ph_test_tc_vars_file)
     unset(_ph_test_emu)
     unset(_ph_test_osx_arch)
@@ -873,6 +1028,11 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE} 16 --skip-verify
         )
         add_test(
+            NAME perfecthash.cuda.chm02.retained-graph.xorshiftmultiplyrx
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_retained_graph.py
+                $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE} 16 --hash XorShiftMultiplyRX
+        )
+        add_test(
             NAME perfecthash.cuda.chm02.retained-graph.key-subset
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_retained_graph.py
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE} 32 --subset
@@ -929,6 +1089,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             perfecthash.cuda.chm02.retained-graph.mixed.assigned32
             perfecthash.cuda.chm02.retained-graph.key-subset
             perfecthash.cuda.chm02.retained-graph.skip-verify
+            perfecthash.cuda.chm02.retained-graph.xorshiftmultiplyrx
             perfecthash.cuda.chm02.key-subset-fallback
             perfecthash.cuda.chm02.perf-surface
             PROPERTIES

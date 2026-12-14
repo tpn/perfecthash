@@ -260,6 +260,18 @@ PhChm01HashPair32(
                 U2 = RotateRight32(Key * Seed2, Seed3.Byte3 & 31u) * Seeds[4];
                 break;
 
+            case PerfectHashHashXorShiftMultiplyRXFunctionId:
+                U1 = (Key ^ (Key >> (Seed3.Byte2 & 31u))) * Seed1;
+                U2 = (Key ^ (Key >> (Seed3.Byte3 & 31u))) * Seed2;
+                break;
+
+            case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+                U1 = Key * Seed1;
+                U1 = (U1 ^ (U1 >> (Seed3.Byte2 & 31u))) * Seeds[3];
+                U2 = Key * Seed2;
+                U2 = (U2 ^ (U2 >> (Seed3.Byte3 & 31u))) * Seeds[4];
+                break;
+
             default:
                 ASSERT(FALSE);
                 Result.QuadPart = 0;

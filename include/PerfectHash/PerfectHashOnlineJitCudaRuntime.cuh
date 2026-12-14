@@ -119,8 +119,15 @@ Vertices(const DESCRIPTOR &D, uint32_t Key)
     const uint32_t B = (Info.Seed3 >> 8) & 31u;
     const uint32_t C = (Info.Seed3 >> 16) & 31u;
     const uint32_t Mask = Info.HashMask;
-    uint32_t X = Key * Info.Seed1;
-    uint32_t Y = Key * Info.Seed2;
+    uint32_t X = Key;
+    uint32_t Y = Key;
+
+    if constexpr (Hash == PhOnlineJitHashXorShiftMultiplyRX) {
+        X ^= X >> B;
+        Y ^= Y >> C;
+    }
+    X *= Info.Seed1;
+    Y *= Info.Seed2;
 
     if constexpr (Hash == PhOnlineJitHashMultiplyShiftR) {
         if constexpr (FastRange) {
@@ -136,7 +143,12 @@ Vertices(const DESCRIPTOR &D, uint32_t Key)
             X = __funnelshift_r(X, X, B);
             Y = __funnelshift_r(Y, Y, C);
         }
-        if constexpr (Hash == PhOnlineJitHashMulshrolate4RX) {
+        if constexpr (Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
+            X ^= X >> B;
+            Y ^= Y >> C;
+        }
+        if constexpr (Hash == PhOnlineJitHashMulshrolate4RX ||
+                      Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
             X *= Info.Seed4;
             Y *= Info.Seed5;
         }
@@ -356,6 +368,8 @@ SelectHash(uint32_t Hash, bool Smem, bool Streaming)
         PH_SELECT_HASH(MultiplyShiftRX);
         PH_SELECT_HASH(Mulshrolate2RX);
         PH_SELECT_HASH(Mulshrolate4RX);
+        PH_SELECT_HASH(XorShiftMultiplyRX);
+        PH_SELECT_HASH(MultiplyXorShiftMultiplyRX);
     }
     return nullptr;
 #undef PH_SELECT_HASH

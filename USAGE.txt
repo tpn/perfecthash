@@ -83,10 +83,10 @@ Table Create Flags:
 
     --NoFileIo
 
-        Disables writing of all files when a perfect hash solution has been
-        found.  The only time you would use this flag from the console
-        application is to observe the performance of table creation without
-        performing any file I/O operations.
+        Skips table and source file generation. Leaves the keys file and
+        its .TableSize cache unchanged. With --UsePreviousTableSize, reads
+        the cache if present. To also suppress CSV output in the output
+        directory, specify --DisableCsvOutputFile.
 
     --Paranoid
 
@@ -214,13 +214,13 @@ Table Create Flags:
         and equal-5-bit-count MultiplyShiftR/Mulshrolate2RX to avoid guaranteed
         odd-multiplier 0x80000000 fixed-point self-loops whenever its
         shifted/rotated bit remains nonzero) and shift/rotate seed bytes are
-        normalized into valid ranges (1..31 for rotational hashes and FastRange
-        MultiplyShiftR; 0..HashShift for power-of-two MultiplyShiftR), falling
-        back to raw RNG draws every 4th attempt after 64 attempts.  Explicit
-        --Seeds and --Seed3Byte*MaskCounts values take precedence after
-        normalization.  Specifying this flag reverts all attempts to raw RNG
-        seed draws for A/B comparison (non-FastRange RX Seed3.Byte1 remains
-        clamped to [HashShift, 31] for memory safety).
+        normalized into valid ranges (1..31 for rotational/xorshift hashes and
+        FastRange MultiplyShiftR; 0..HashShift for power-of-two
+        MultiplyShiftR), falling back to raw RNG draws every 4th attempt after
+        64 attempts.  Explicit --Seeds and --Seed3Byte*MaskCounts values take
+        precedence after normalization.  Specifying this flag reverts all
+        attempts to raw RNG seed draws for A/B comparison (non-FastRange RX
+        Seed3.Byte1 remains clamped to [HashShift, 31] for memory safety).
 
     --UseOriginalSeededHashRoutines
 
@@ -387,20 +387,21 @@ Table Create Flags:
         When set, tries to hash keys with routines compiled for the table by
         the LLVM JIT.  Applies to Chm01 with 32-bit keys, the And mask function,
         and all curated hash functions (MultiplyShiftR, MultiplyShiftRX,
-        Mulshrolate2RX, and Mulshrolate4RX).  When the JIT routines are
-        available, they take precedence over the AVX2, AVX512 and NEON
-        routines; when they are not (for example, if LLVM support is absent),
-        solving continues with those routines.  The UsedJitHashFunction column
-        of the .csv output file reports whether the JIT routines were used.
+        Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, and
+        MultiplyXorShiftMultiplyRX).  When the JIT routines are available,
+        they take precedence over the AVX2, AVX512 and NEON routines; when
+        they are not (for example, if LLVM support is absent), solving
+        continues with those routines.  The UsedJitHashFunction column of the
+        .csv output file reports whether the JIT routines were used.
 
         N.B. Only applies when HashAllKeysFirst is set.
 
     --DoNotTryUseNeonHashFunction
 
         Disables ARM64 NEON key hashing for MultiplyShiftR, MultiplyShiftRX,
-        Mulshrolate2RX, and Mulshrolate4RX when HashAllKeysFirst is set.  Both
-        16-bit and 32-bit vertices support NEON.  A selected hash JIT takes
-        precedence.
+        Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, and
+        MultiplyXorShiftMultiplyRX when HashAllKeysFirst is set.  Both 16-bit
+        and 32-bit vertices support NEON.  A selected hash JIT takes precedence.
 
     --DoNotTryUseAvx2MemoryCoverageFunction
 
@@ -910,6 +911,8 @@ All Hash Functions:
     2   MultiplyShiftRX (3)
     3   Mulshrolate2RX (3)
     4   Mulshrolate4RX (5)
+    5   XorShiftMultiplyRX (3)
+    6   MultiplyXorShiftMultiplyRX (5)
 
 Mask Functions:
 

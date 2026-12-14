@@ -94,6 +94,10 @@ const char *HashToString(PH_ONLINE_JIT_HASH_FUNCTION hash) {
       return "mulshrolate2rx";
     case PhOnlineJitHashMulshrolate4RX:
       return "mulshrolate4rx";
+    case PhOnlineJitHashXorShiftMultiplyRX:
+      return "xorshiftmultiplyrx";
+    case PhOnlineJitHashMultiplyXorShiftMultiplyRX:
+      return "multiplyxorshiftmultiplyrx";
     default:
       return "unknown";
   }
@@ -174,6 +178,14 @@ bool ParseHashFunction(const std::string &name,
   }
   if (name == "mulshrolate4rx") {
     *hash = PhOnlineJitHashMulshrolate4RX;
+    return true;
+  }
+  if (name == "xorshiftmultiplyrx") {
+    *hash = PhOnlineJitHashXorShiftMultiplyRX;
+    return true;
+  }
+  if (name == "multiplyxorshiftmultiplyrx") {
+    *hash = PhOnlineJitHashMultiplyXorShiftMultiplyRX;
     return true;
   }
 

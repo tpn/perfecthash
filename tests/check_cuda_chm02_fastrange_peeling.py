@@ -271,7 +271,7 @@ def fastrange32(word: int, span: int) -> int:
     return ((word & 0xFFFFFFFF) * (span & 0xFFFFFFFF)) >> 32
 
 
-def verify_fastrange_pht1_mulshrolate4rx(
+def verify_fastrange_pht1(
     pht1_path: Path,
     keys: list[int],
     row: dict[str, str],
@@ -289,38 +289,50 @@ def verify_fastrange_pht1_mulshrolate4rx(
     fmt = f"<{num_elements}{'H' if assigned16 else 'I'}"
     table = struct.unpack(fmt, raw)
     half = num_elements >> 1
+    hash_type = row["HashFunction"]
+    is_five_seed = hash_type in ("Mulshrolate4RX", "MultiplyXorShiftMultiplyRX")
     seed1 = int(row["Seed1"], 0)
     seed2 = int(row["Seed2"], 0)
     seed3 = int(row["Seed3"], 0)
-    seed4 = int(row["Seed4"], 0)
-    seed5 = int(row["Seed5"], 0)
+    seed4 = int(row["Seed4"], 0) if is_five_seed else 1
+    seed5 = int(row["Seed5"], 0) if is_five_seed else 1
     s3_b2 = (seed3 >> 8) & 0x1F
     s3_b3 = (seed3 >> 16) & 0x1F
     if expect_normalized_seeds and (
         (seed1 & 1) == 0
         or (seed2 & 1) == 0
-        or (seed4 & 1) == 0
-        or (seed5 & 1) == 0
+        or (is_five_seed and ((seed4 & 1) == 0 or (seed5 & 1) == 0))
         or s3_b2 == 0
         or s3_b3 == 0
     ):
         raise AssertionError(
-            f"Expected default odd/non-zero seeds in Chm02, got "
+            f"Expected default odd/non-zero seeds in Chm02 ({hash_type}), got "
             f"seed1=0x{seed1:08x} seed2=0x{seed2:08x} seed3=0x{seed3:08x} "
             f"seed4=0x{seed4:08x} seed5=0x{seed5:08x}"
         )
     index_mask = 0xFFFF if assigned16 else 0xFFFFFFFF
 
     for expected_idx, key in enumerate(keys):
-        u1 = (rotr32((key * seed1) & 0xFFFFFFFF, s3_b2) * seed4) & 0xFFFFFFFF
-        u2 = (rotr32((key * seed2) & 0xFFFFFFFF, s3_b3) * seed5) & 0xFFFFFFFF
+        if hash_type == "Mulshrolate4RX":
+            u1 = (rotr32((key * seed1) & 0xFFFFFFFF, s3_b2) * seed4) & 0xFFFFFFFF
+            u2 = (rotr32((key * seed2) & 0xFFFFFFFF, s3_b3) * seed5) & 0xFFFFFFFF
+        elif hash_type == "XorShiftMultiplyRX":
+            u1 = ((key ^ (key >> s3_b2)) * seed1) & 0xFFFFFFFF
+            u2 = ((key ^ (key >> s3_b3)) * seed2) & 0xFFFFFFFF
+        elif hash_type == "MultiplyXorShiftMultiplyRX":
+            p1 = (key * seed1) & 0xFFFFFFFF
+            p2 = (key * seed2) & 0xFFFFFFFF
+            u1 = ((p1 ^ (p1 >> s3_b2)) * seed4) & 0xFFFFFFFF
+            u2 = ((p2 ^ (p2 >> s3_b3)) * seed5) & 0xFFFFFFFF
+        else:
+            raise AssertionError(f"Unsupported hash_type in verifier: {hash_type}")
         v1 = fastrange32(u1, half)
         v2 = half + fastrange32(u2, half)
         got = (table[v1] + table[v2]) & index_mask
         if got != expected_idx:
             raise AssertionError(
-                f"FastRange .pht1 mismatch at key[{expected_idx}]=0x{key:08x}: "
-                f"got {got}, expected {expected_idx}"
+                f"FastRange .pht1 mismatch ({hash_type}) at "
+                f"key[{expected_idx}]=0x{key:08x}: got {got}, expected {expected_idx}"
             )
 
 
@@ -463,87 +475,97 @@ def main() -> int:
         keys_12k_z = make_sorted_keys(12000, include_zero=True)
         path_12k_z = root / "ZeroBipartite-12000.keys"
         write_keys(path_12k_z, keys_12k_z)
-        row_bip16, _ = run_chm02(
-            exe,
-            path_12k_z,
-            root / "out-bip16",
-            "Mulshrolate4RX",
-            ["--UseBipartiteGraph"],
-        )
-        if row_bip16["UsedAssigned16"] != "Y":
-            got_a16 = row_bip16["UsedAssigned16"]
-            raise AssertionError(
-                f"Expected UsedAssigned16=Y for 12k Bipartite, got {got_a16}"
+        for bip_hash in ("Mulshrolate4RX", "XorShiftMultiplyRX"):
+            out_dir = root / f"out-bip16-{bip_hash}"
+            row_bip16, _ = run_chm02(
+                exe,
+                path_12k_z,
+                out_dir,
+                bip_hash,
+                ["--UseBipartiteGraph"],
             )
-        pht1_bip16 = list((root / "out-bip16").rglob("*.pht1"))
-        if len(pht1_bip16) != 1:
-            raise AssertionError(
-                f"Expected 1 .pht1 for 12k Bipartite, found {pht1_bip16}"
-            )
-        verify_loaded_pht1_via_table_index(exe, pht1_bip16[0], keys_12k_z)
+            if row_bip16["UsedAssigned16"] != "Y":
+                got_a16 = row_bip16["UsedAssigned16"]
+                raise AssertionError(
+                    f"Expected UsedAssigned16=Y for 12k Bipartite, got {got_a16}"
+                )
+            pht1_bip16 = list(out_dir.rglob("*.pht1"))
+            if len(pht1_bip16) != 1:
+                raise AssertionError(
+                    f"Expected 1 .pht1 for 12k Bipartite, found {pht1_bip16}"
+                )
+            verify_loaded_pht1_via_table_index(exe, pht1_bip16[0], keys_12k_z)
 
         # 2. FastRange hybrid Assigned16 + key 0 at 33,000 keys (V > 65,536, u16 .pht1),
         #    plus Table->Load/Index round-trip AND --UsePreviousTableSize persistence!
         keys_33k_z = make_sorted_keys(33000, include_zero=True)
-        path_33k_z = root / "ZeroFastRangeHybrid-33000.keys"
-        write_keys(path_33k_z, keys_33k_z)
-        row_fr_hyb_mem, _ = run_chm02(
-            exe,
-            path_33k_z,
-            root / "out-fr33k-nofileio",
-            "Mulshrolate4RX",
-            ["--UseFastRange", "--NoFileIo"],
-        )
-        if row_fr_hyb_mem["UsedAssigned16"] != "Y":
-            got_a16 = row_fr_hyb_mem["UsedAssigned16"]
-            raise AssertionError(
-                f"Expected UsedAssigned16=Y for 33k FastRange, got {got_a16}"
+        for hyb_hash in ("Mulshrolate4RX", "XorShiftMultiplyRX"):
+            path_33k_z = root / f"ZeroFastRangeHybrid-{hyb_hash}-33000.keys"
+            write_keys(path_33k_z, keys_33k_z)
+            row_fr_hyb_mem, _ = run_chm02(
+                exe,
+                path_33k_z,
+                root / f"out-fr33k-nofileio-{hyb_hash}",
+                hyb_hash,
+                ["--UseFastRange", "--NoFileIo"],
             )
+            if row_fr_hyb_mem["UsedAssigned16"] != "Y":
+                got_a16 = row_fr_hyb_mem["UsedAssigned16"]
+                raise AssertionError(
+                    f"Expected UsedAssigned16=Y for 33k FastRange, got {got_a16}"
+                )
 
-        row_fr_hyb_disk, _ = run_chm02(
-            exe,
-            path_33k_z,
-            root / "out-fr33k-fileio",
-            "Mulshrolate4RX",
-            ["--UseFastRange", "--UsePreviousTableSize"],
-        )
-        pht1_files = list((root / "out-fr33k-fileio").rglob("*.pht1"))
-        if len(pht1_files) != 1:
-            raise AssertionError(f"Expected 1 .pht1 file, found {pht1_files}")
-        verify_fastrange_pht1_mulshrolate4rx(
-            pht1_files[0], keys_33k_z, row_fr_hyb_disk, assigned16=True
-        )
-        verify_loaded_pht1_via_table_index(exe, pht1_files[0], keys_33k_z)
-
-        # Second create on the SAME .keys file with cached non-power-of-two FastRange
-        # .TableSize must succeed both with --UseFastRange --UsePreviousTableSize and
-        # when switching back to standard power-of-two --UseBipartiteGraph!
-        row_fr_prev, _ = run_chm02(
-            exe,
-            path_33k_z,
-            root / "out-fr33k-prevsize",
-            "Mulshrolate4RX",
-            ["--UseFastRange", "--UsePreviousTableSize", "--NoFileIo"],
-        )
-        if row_fr_prev["NumberOfVertices"] != row_fr_hyb_disk["NumberOfVertices"]:
-            raise AssertionError(
-                "Expected --UsePreviousTableSize to reuse FastRange vertex count "
-                f"{row_fr_hyb_disk['NumberOfVertices']}, got "
-                f"{row_fr_prev['NumberOfVertices']}"
+            out_hyb_disk = root / f"out-fr33k-fileio-{hyb_hash}"
+            row_fr_hyb_disk, _ = run_chm02(
+                exe,
+                path_33k_z,
+                out_hyb_disk,
+                hyb_hash,
+                ["--UseFastRange", "--UsePreviousTableSize"],
             )
-        run_chm02(
-            exe,
-            path_33k_z,
-            root / "out-fr33k-switch-bipartite",
-            "Mulshrolate4RX",
-            ["--UseBipartiteGraph", "--UsePreviousTableSize", "--NoFileIo"],
-        )
+            pht1_files = list(out_hyb_disk.rglob("*.pht1"))
+            if len(pht1_files) != 1:
+                raise AssertionError(f"Expected 1 .pht1 file, found {pht1_files}")
+            verify_fastrange_pht1(
+                pht1_files[0], keys_33k_z, row_fr_hyb_disk, assigned16=True
+            )
+            verify_loaded_pht1_via_table_index(exe, pht1_files[0], keys_33k_z)
+
+            # Second create on the SAME .keys file with cached non-power-of-two
+            # FastRange .TableSize must succeed both with --UseFastRange
+            # --UsePreviousTableSize and when switching back to --UseBipartiteGraph!
+            row_fr_prev, _ = run_chm02(
+                exe,
+                path_33k_z,
+                root / f"out-fr33k-prevsize-{hyb_hash}",
+                hyb_hash,
+                ["--UseFastRange", "--UsePreviousTableSize", "--NoFileIo"],
+            )
+            if row_fr_prev["NumberOfVertices"] != row_fr_hyb_disk["NumberOfVertices"]:
+                raise AssertionError(
+                    "Expected --UsePreviousTableSize to reuse FastRange vertex count "
+                    f"{row_fr_hyb_disk['NumberOfVertices']}, got "
+                    f"{row_fr_prev['NumberOfVertices']}"
+                )
+            run_chm02(
+                exe,
+                path_33k_z,
+                root / f"out-fr33k-switch-bipartite-{hyb_hash}",
+                hyb_hash,
+                ["--UseBipartiteGraph", "--UsePreviousTableSize", "--NoFileIo"],
+            )
 
         # 3. FastRange Assigned32 + key 0 across curated hashes
         keys_70k_z = make_sorted_keys(70000, include_zero=True)
         path_70k_z = root / "ZeroFastRange32-70000.keys"
         write_keys(path_70k_z, keys_70k_z)
-        for hash_name in ("MultiplyShiftR", "MultiplyShiftRX", "Mulshrolate4RX"):
+        for hash_name in (
+            "MultiplyShiftR",
+            "MultiplyShiftRX",
+            "Mulshrolate4RX",
+            "XorShiftMultiplyRX",
+            "MultiplyXorShiftMultiplyRX",
+        ):
             row_fr32, _ = run_chm02(
                 exe,
                 path_70k_z,
@@ -556,6 +578,31 @@ def main() -> int:
                     f"Expected UsedAssigned16=N for 70k FastRange ({hash_name}), "
                     f"got {row_fr32['UsedAssigned16']}"
                 )
+
+        # Sparse FastRange builds only the edges left after round zero.
+        # Exercise a partial warp and the fallback that builds all edges.
+        sparse_args = [
+            "--UseFastRange",
+            "--InitialNumberOfTableResizes=16",
+            "--Rng=Philox43210",
+            "--RngSeed=2026",
+        ]
+        for fallback in ("0", "1"):
+            out_dir = root / f"out-sparse-{fallback}"
+            row, _ = run_chm02(
+                exe,
+                path_70k_z,
+                out_dir,
+                "Mulshrolate4RX",
+                sparse_args,
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
+            )
+            if int(row["NumberOfVertices"]) < max(1 << 22, 8 * len(keys_70k_z)):
+                raise AssertionError("Expected a sparse FastRange table")
+            (table,) = out_dir.rglob("*.pht1")
+            verify_fastrange_pht1(
+                table, keys_70k_z, row, assigned16=False
+            )
 
         # 4. Device-resident non-cooperative single-block peeling (V <= 262,144)
         hologram_copy = root / "HologramWorld-31016.keys"
@@ -654,30 +701,31 @@ def main() -> int:
         keys_140k_z = make_sorted_keys(140000, include_zero=True)
         path_140k_z = root / "ZeroFastRangeLarge-140000.keys"
         write_keys(path_140k_z, keys_140k_z)
-        row_tail32, _ = run_chm02(
-            exe,
-            path_140k_z,
-            root / "out-tail-launch-32",
-            "Mulshrolate4RX",
-            ["--UseFastRange", "--NoFileIo"],
-            extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
-        )
-        if int(row_tail32["NumberOfVertices"]) <= 262144:
-            raise AssertionError(
-                "Expected V > 262144 for natural multi-block tail-launch test, "
-                f"got {row_tail32['NumberOfVertices']}"
+        for tail_hash in ("Mulshrolate4RX", "XorShiftMultiplyRX"):
+            row_tail32, _ = run_chm02(
+                exe,
+                path_140k_z,
+                root / f"out-tail-launch-32-{tail_hash}",
+                tail_hash,
+                ["--UseFastRange", "--NoFileIo"],
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
             )
-        run_chm02(
-            exe,
-            path_140k_z,
-            root / "out-host-wave-32",
-            "Mulshrolate4RX",
-            ["--UseFastRange", "--NoFileIo"],
-            extra_env={
-                "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1",
-                "PH_FORCE_CUDA_HOST_WAVE_LOOP": "1",
-            },
-        )
+            if int(row_tail32["NumberOfVertices"]) <= 262144:
+                raise AssertionError(
+                    "Expected V > 262144 for natural multi-block tail-launch test, "
+                    f"got {row_tail32['NumberOfVertices']}"
+                )
+            run_chm02(
+                exe,
+                path_140k_z,
+                root / f"out-host-wave-32-{tail_hash}",
+                tail_hash,
+                ["--UseFastRange", "--NoFileIo"],
+                extra_env={
+                    "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1",
+                    "PH_FORCE_CUDA_HOST_WAVE_LOOP": "1",
+                },
+            )
 
         # 6. Chm02 automatic GPU table resize (16-bit GRAPH16 -> 32-bit GRAPH32
         #    promotion on both standard And and Bipartite modes), plus global
@@ -760,56 +808,58 @@ def main() -> int:
 
         # 7. Pure-device solver buffers + FindBestGraph spare-graph swaps +
         #    host coverage calculation AND KeysSubset coverage under FastRange + key 0!
-        row_best_fr, _ = run_chm02(
-            exe,
-            path_12k_z,
-            root / "out-bestgraph-fastrange",
-            "Mulshrolate4RX",
-            [
-                "--UseFastRange",
-                "--FindBestGraph",
-                "--BestCoverageType=HighestNumberOfEmptyCacheLines",
-                "--FixedAttempts=48",
-                "--Rng=Philox43210",
-                "--RngSeed=2026",
-            ],
-        )
-        if int(row_best_fr["NumberOfSolutionsFound"]) < 2:
-            raise AssertionError(
-                "Expected multiple FastRange solutions under FindBestGraph, "
-                f"got {row_best_fr['NumberOfSolutionsFound']}"
-            )
-        pht1_best = list((root / "out-bestgraph-fastrange").rglob("*.pht1"))
-        if len(pht1_best) != 1:
-            raise AssertionError(
-                f"Expected 1 .pht1 for FindBestGraph FastRange, found {pht1_best}"
-            )
-        verify_fastrange_pht1_mulshrolate4rx(
-            pht1_best[0], keys_12k_z, row_best_fr, assigned16=True
-        )
-
         subset_spec = ",".join(str(keys_12k_z[idx]) for idx in (0, 1, 7, 64, 512, 4096))
-        row_subset_fr, _ = run_chm02(
-            exe,
-            path_12k_z,
-            root / "out-keyssubset-fastrange",
-            "Mulshrolate4RX",
-            [
-                "--UseFastRange",
-                "--FindBestGraph",
-                "--BestCoverageType=LowestNumberOfCacheLinesUsedByKeysSubset",
-                f"--KeysSubset={subset_spec}",
-                "--FixedAttempts=32",
-                "--Rng=Philox43210",
-                "--RngSeed=2026",
-                "--NoFileIo",
-            ],
-        )
-        if row_subset_fr["FindBestMemoryCoverageForKeysSubset"] != "Y":
-            raise AssertionError(
-                "Expected FindBestMemoryCoverageForKeysSubset=Y, got "
-                f"{row_subset_fr['FindBestMemoryCoverageForKeysSubset']}"
+        for best_hash in ("Mulshrolate4RX", "XorShiftMultiplyRX"):
+            out_best = root / f"out-bestgraph-fastrange-{best_hash}"
+            row_best_fr, _ = run_chm02(
+                exe,
+                path_12k_z,
+                out_best,
+                best_hash,
+                [
+                    "--UseFastRange",
+                    "--FindBestGraph",
+                    "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+                    "--FixedAttempts=48",
+                    "--Rng=Philox43210",
+                    "--RngSeed=2026",
+                ],
             )
+            if int(row_best_fr["NumberOfSolutionsFound"]) < 2:
+                raise AssertionError(
+                    "Expected multiple FastRange solutions under FindBestGraph, "
+                    f"got {row_best_fr['NumberOfSolutionsFound']}"
+                )
+            pht1_best = list(out_best.rglob("*.pht1"))
+            if len(pht1_best) != 1:
+                raise AssertionError(
+                    f"Expected 1 .pht1 for FindBestGraph FastRange, found {pht1_best}"
+                )
+            verify_fastrange_pht1(
+                pht1_best[0], keys_12k_z, row_best_fr, assigned16=True
+            )
+
+            row_subset_fr, _ = run_chm02(
+                exe,
+                path_12k_z,
+                root / f"out-keyssubset-fastrange-{best_hash}",
+                best_hash,
+                [
+                    "--UseFastRange",
+                    "--FindBestGraph",
+                    "--BestCoverageType=LowestNumberOfCacheLinesUsedByKeysSubset",
+                    f"--KeysSubset={subset_spec}",
+                    "--FixedAttempts=32",
+                    "--Rng=Philox43210",
+                    "--RngSeed=2026",
+                    "--NoFileIo",
+                ],
+            )
+            if row_subset_fr["FindBestMemoryCoverageForKeysSubset"] != "Y":
+                raise AssertionError(
+                    "Expected FindBestMemoryCoverageForKeysSubset=Y, got "
+                    f"{row_subset_fr['FindBestMemoryCoverageForKeysSubset']}"
+                )
 
         # 8. Chm02 MaxSolveTimeInSeconds timeout -> PH_I_SOLVE_TIMEOUT_EXPIRED
         run_chm02(
@@ -829,29 +879,32 @@ def main() -> int:
 
         # 9. Production non-debug path (PH_DEBUG_CUDA_CHM02 unset) across FindBestGraph
         #    FastRange, V > 262,144 Assigned32 .pht1 + Table->Load/Index, and resize.
-        row_prod_best, _ = run_chm02(
-            exe,
-            path_12k_z,
-            root / "out-prod-bestgraph-fastrange",
-            "Mulshrolate4RX",
-            [
-                "--UseFastRange",
-                "--FindBestGraph",
-                "--BestCoverageType=HighestNumberOfEmptyCacheLines",
-                "--FixedAttempts=48",
-                "--Rng=Philox43210",
-                "--RngSeed=2026",
-            ],
-            require_debug_tokens=False,
-        )
-        pht1_prod_best = list((root / "out-prod-bestgraph-fastrange").rglob("*.pht1"))
-        if len(pht1_prod_best) != 1:
-            raise AssertionError(
-                f"Expected 1 .pht1 for non-debug FindBestGraph, found {pht1_prod_best}"
+        for prod_best_hash in ("Mulshrolate4RX", "XorShiftMultiplyRX"):
+            out_prod_best = root / f"out-prod-bestgraph-fastrange-{prod_best_hash}"
+            row_prod_best, _ = run_chm02(
+                exe,
+                path_12k_z,
+                out_prod_best,
+                prod_best_hash,
+                [
+                    "--UseFastRange",
+                    "--FindBestGraph",
+                    "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+                    "--FixedAttempts=48",
+                    "--Rng=Philox43210",
+                    "--RngSeed=2026",
+                ],
+                require_debug_tokens=False,
             )
-        verify_fastrange_pht1_mulshrolate4rx(
-            pht1_prod_best[0], keys_12k_z, row_prod_best, assigned16=True
-        )
+            pht1_prod_best = list(out_prod_best.rglob("*.pht1"))
+            if len(pht1_prod_best) != 1:
+                raise AssertionError(
+                    "Expected 1 .pht1 for non-debug FindBestGraph, "
+                    f"found {pht1_prod_best}"
+                )
+            verify_fastrange_pht1(
+                pht1_prod_best[0], keys_12k_z, row_prod_best, assigned16=True
+            )
 
         row_raw_fr, _ = run_chm02(
             exe,
@@ -871,7 +924,7 @@ def main() -> int:
             raise AssertionError(
                 f"Expected 1 .pht1 for --DisableOddSeeds FastRange, found {pht1_raw_fr}"
             )
-        verify_fastrange_pht1_mulshrolate4rx(
+        verify_fastrange_pht1(
             pht1_raw_fr[0],
             keys_12k_z,
             row_raw_fr,
@@ -879,8 +932,7 @@ def main() -> int:
             expect_normalized_seeds=False,
         )
         raw_mults = [
-            int(row_raw_fr[col], 0)
-            for col in ("Seed1", "Seed2", "Seed4", "Seed5")
+            int(row_raw_fr[col], 0) for col in ("Seed1", "Seed2", "Seed4", "Seed5")
         ]
         raw_s3 = int(row_raw_fr["Seed3"], 0)
         if (
@@ -893,24 +945,27 @@ def main() -> int:
                 f"one unnormalized seed, got row={row_raw_fr}"
             )
 
-        row_prod_tail32, _ = run_chm02(
-            exe,
-            path_140k_z,
-            root / "out-prod-tail-launch-32",
-            "Mulshrolate4RX",
-            ["--UseFastRange"],
-            extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
-            require_debug_tokens=False,
-        )
-        pht1_prod_tail = list((root / "out-prod-tail-launch-32").rglob("*.pht1"))
-        if len(pht1_prod_tail) != 1:
-            raise AssertionError(
-                f"Expected 1 .pht1 for non-debug tail-launch, found {pht1_prod_tail}"
+        for prod_tail_hash in ("Mulshrolate4RX", "MultiplyXorShiftMultiplyRX"):
+            out_prod_tail = root / f"out-prod-tail-launch-32-{prod_tail_hash}"
+            row_prod_tail32, _ = run_chm02(
+                exe,
+                path_140k_z,
+                out_prod_tail,
+                prod_tail_hash,
+                ["--UseFastRange"],
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
+                require_debug_tokens=False,
             )
-        verify_fastrange_pht1_mulshrolate4rx(
-            pht1_prod_tail[0], keys_140k_z, row_prod_tail32, assigned16=False
-        )
-        verify_loaded_pht1_via_table_index(exe, pht1_prod_tail[0], keys_140k_z)
+            pht1_prod_tail = list(out_prod_tail.rglob("*.pht1"))
+            if len(pht1_prod_tail) != 1:
+                raise AssertionError(
+                    "Expected 1 .pht1 for non-debug tail-launch, "
+                    f"found {pht1_prod_tail}"
+                )
+            verify_fastrange_pht1(
+                pht1_prod_tail[0], keys_140k_z, row_prod_tail32, assigned16=False
+            )
+            verify_loaded_pht1_via_table_index(exe, pht1_prod_tail[0], keys_140k_z)
 
         row_prod_resize, _ = run_chm02(
             exe,

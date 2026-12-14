@@ -3,7 +3,7 @@
 
 Orchestrates:
   1. Instrumented CMake configure + build (-DPERFECTHASH_ENABLE_PGO_GENERATE=ON)
-  2. Representative training sweep (~30-45s default) across all 4 curated hashes:
+  2. Representative training sweep (~30-45s default) across all 6 curated hashes:
      Chm01 (And), Bipartite, FastRange, PilotMphf, CRuntime scalar/batch/prefetch
      lookups, JIT compilation/dispatch, and PerfectHashCreate CLI (when built)
   3. Profile verification & merge (pgomgr on MSVC, llvm-profdata on Clang, .gcda on GCC)
@@ -36,6 +36,8 @@ CURATED_HASHES: tuple[tuple[str, int], ...] = (
     ("MultiplyShiftRX", 1),
     ("Mulshrolate2RX", 2),
     ("Mulshrolate4RX", 3),
+    ("XorShiftMultiplyRX", 4),
+    ("MultiplyXorShiftMultiplyRX", 5),
 )
 
 SHARED_ONLINE_TARGETS: tuple[str, ...] = (
@@ -640,7 +642,7 @@ def run_verify_smoke(lib_path: Path) -> None:
         keys = make_sorted_keys(1024, include_zero=True)
         c_keys = to_c_u32_array(keys)
         c_out = (ctypes.c_uint32 * len(keys))()
-        smoke_hash_id = dict(CURATED_HASHES)["Mulshrolate2RX"]
+        smoke_hash_id = dict(CURATED_HASHES)["XorShiftMultiplyRX"]
         for flags in (
             PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
             | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
@@ -757,7 +759,7 @@ def run_inproc_training_worker(
             lib.PhOnlineJitClose(ctx)
         return
 
-    # Standard representative ~30-45s sweep across all 4 curated hashes:
+    # Standard representative ~30-45s sweep across all 6 curated hashes:
     # Assigned16 & Assigned32 Chm01, Bipartite, FastRange, multi-shard PilotMphf,
     # CRuntime scalar/batch/prefetch lookups, and RawDog + LLVM JIT paths.
     lib = bind_online_jit_abi(lib_path)

@@ -59,7 +59,9 @@ WaitForChm02WinnerStream(
     PGRAPH Graph
     )
 {
-    HRESULT Result;
+    PCU Cu;
+    CU_RESULT CuResult;
+    HRESULT Result = S_OK;
     PPH_CU_SOLVE_CONTEXT SolveContext;
 
     if (!IsCuGraph(Graph)) {
@@ -67,12 +69,29 @@ WaitForChm02WinnerStream(
     }
 
     //
-    // Finish the asynchronous copy of Assigned before verification and save.
+    // Selection has finished.  Materialize only the retained graph before
+    // any file writer, verifier or in-memory table builder can read it.
     //
 
     SolveContext = Graph->CuSolveContext;
-    Result = SynchronizeChm02Stream(SolveContext->DeviceContext,
-                                    SolveContext->Stream);
+    Cu = SolveContext->DeviceContext->Cu;
+    CuResult = Cu->CtxPushCurrent(SolveContext->DeviceContext->Context);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(WaitForChm02WinnerStream_CtxPushCurrent, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    Result = GraphCuCopyAssigned(Graph);
+    if (SUCCEEDED(Result) && USES_CU_COVERAGE(Graph)) {
+        Result = Cu->AssignedCoverage(Graph, CuCoverageCopy);
+    }
+
+    CuResult = Cu->CtxPopCurrent(NULL);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(WaitForChm02WinnerStream_CtxPopCurrent, CuResult);
+        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
     if (SUCCEEDED(Result) && IsPerfectHashCudaDebugEnabled()) {
         fprintf(stderr, "[Chm02] Winning CUDA stream synchronized.\n");
     }
