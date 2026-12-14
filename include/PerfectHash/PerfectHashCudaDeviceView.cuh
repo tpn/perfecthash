@@ -275,14 +275,9 @@ struct static_mphf_ref {
 };
 
 //
-// Checked membership requires original-width build keys at every slot.
-// find() returns UINT32_MAX on misses. lookup() always computes a slot.
-//
-
-//
-// lookup and lookup_tile are unchecked. Use find for membership tests.
-// It returns the matching slot or UINT32_MAX on a miss. A checked view
-// requires the ordered keys column for the lifetime of the view.
+// lookup and lookup_tile are unchecked. For membership, find returns the
+// matching slot or UINT32_MAX on a miss. Keep the original-width build
+// keys in slot order for the lifetime of this view.
 //
 
 template<class Key, staging Mode = staging::none>

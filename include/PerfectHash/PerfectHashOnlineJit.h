@@ -232,16 +232,19 @@ PhOnlineJitCreateTable64Ex(
 //
 // CompactPilot lookup works without compilation. Auto and RawDogJit compile
 // a native probe for the original key width on supported x64 and ARM64
-// builds. LLVM and builds without RawDog return PH_E_NOT_IMPLEMENTED.
+// builds. Without RawDog, Auto configures portable batch lookup and reports
+// Auto as its effective backend. Explicit requests for unavailable backends
+// (including LLVM for CompactPilot) return PH_E_NOT_IMPLEMENTED.
 // VectorWidth specifies the logical batch size (1, 2, 4, 8 or 16, with
 // zero selecting 16). A batch can span multiple native instructions or
 // scalar probes. JitMaxIsa limits instruction selection. On ARM64, request
 // PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
 //
-// PREFETCH_BATCH enables software prefetch in the pipelined loop.
-// The explicit BatchPrefetch functions keep using the portable prefetch
-// implementation if the generated loop was compiled without this flag.
-// A failed recompile leaves the previous probe installed.
+// PREFETCH_BATCH requests software prefetch for batch calls. If the native
+// loop lacks prefetch (including narrow scalar loops), prefetch requests
+// and explicit BatchPrefetch calls use the portable prefetch implementation.
+// Finish all lookups before recompiling the same table. During a successful
+// recompile the old entry point is freed. A failure leaves it installed.
 //
 
 PH_ONLINE_JIT_API

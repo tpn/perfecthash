@@ -2678,6 +2678,13 @@ PhOnlineJitCompileTableEx(
     }
 
     if (Table->PilotTable != NULL) {
+        ULONG Width;
+        BOOLEAN Prefetch;
+#if defined(PH_HAS_RAWDOG_JIT)
+        RAWDOG_PILOT_CODE Code;
+        PERFECT_HASH_JIT_MAX_ISA_ID Isa;
+#endif
+
         switch (VectorWidth) {
             case 0:
             case 1:
@@ -2692,47 +2699,48 @@ PhOnlineJitCompileTableEx(
         if (Backend == PhOnlineJitBackendLlvmJit) {
             return PH_E_NOT_IMPLEMENTED;
         }
-#if defined(PH_HAS_RAWDOG_JIT)
-        {
-            PBYTE Code;
-            PH_PILOT_BATCH_FUNCTION Previous;
-            PERFECT_HASH_JIT_MAX_ISA_ID Isa;
-            ULONG Width;
-            BOOLEAN Prefetch;
+#if !defined(PH_HAS_RAWDOG_JIT)
+        if (Backend == PhOnlineJitBackendRawDogJit) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+#endif
 
-            if (InterlockedCompareExchange(&Table->PilotCompileLock, 1, 0)) {
-                return PH_E_TABLE_LOCKED;
-            }
-            Width = VectorWidth ? VectorWidth : 16;
-            Prefetch = (Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0;
-            Isa = RawDogPilotIsa(Context->Online->Rtl,
-                                  (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
-            Result = RawDogEmitPilotBatch(Table->PilotTable,
-                                          Width,
-                                          Isa,
-                                          Prefetch,
-                                          &Code);
-            if (SUCCEEDED(Result)) {
-                Previous = Table->PilotBatch;
-                Table->PilotBatch = (PH_PILOT_BATCH_FUNCTION)(ULONG_PTR)Code;
-                Table->UsePrefetchBatch = Prefetch;
-                Table->CompiledVectorWidth = Width;
-                if (Previous) {
-                    VirtualFree((PVOID)(ULONG_PTR)Previous, 0, MEM_RELEASE);
-                }
-                if (EffectiveBackend) {
-                    *EffectiveBackend = PhOnlineJitBackendRawDogJit;
-                }
-                if (EffectiveVectorWidth) {
-                    *EffectiveVectorWidth = Width;
-                }
-            }
+        if (InterlockedCompareExchange(&Table->PilotCompileLock, 1, 0)) {
+            return PH_E_TABLE_LOCKED;
+        }
+        Width = VectorWidth ? VectorWidth : 16;
+        Prefetch = (Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0;
+#if defined(PH_HAS_RAWDOG_JIT)
+        Isa = RawDogPilotIsa(Context->Online->Rtl,
+                              (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
+        Result = RawDogEmitPilotBatch(Table->PilotTable,
+                                      Width,
+                                      Isa,
+                                      Prefetch,
+                                      &Code);
+        if (FAILED(Result)) {
             InterlockedCompareExchange(&Table->PilotCompileLock, 0, 1);
             return Result;
         }
-#else
-        return PH_E_NOT_IMPLEMENTED;
+        if (Table->PilotBatch) {
+            RawDogFreePilotCode((PVOID)(ULONG_PTR)Table->PilotBatch,
+                                Table->PilotCodeSize);
+        }
+        Table->PilotBatch = (PH_PILOT_BATCH_FUNCTION)(ULONG_PTR)Code.Address;
+        Table->PilotCodeSize = Code.Size;
+        Table->PilotHasPrefetch = Code.HasPrefetch;
+        Backend = PhOnlineJitBackendRawDogJit;
 #endif
+        Table->UsePrefetchBatch = Prefetch;
+        Table->CompiledVectorWidth = Width;
+        if (EffectiveBackend) {
+            *EffectiveBackend = Backend;
+        }
+        if (EffectiveVectorWidth) {
+            *EffectiveVectorWidth = Width;
+        }
+        InterlockedCompareExchange(&Table->PilotCompileLock, 0, 1);
+        return S_OK;
     }
 
     StrictVectorWidth = ((Flags & PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH) != 0);
@@ -4309,7 +4317,7 @@ PhOnlineJitIndex32BatchPrefetch(
         if (NumberOfKeys == 0u) {
             return S_OK;
         }
-        if (Table->PilotBatch && Table->UsePrefetchBatch) {
+        if (Table->PilotBatch && Table->PilotHasPrefetch) {
             PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
             return S_OK;
         }
@@ -4378,7 +4386,7 @@ PhOnlineJitIndex64BatchPrefetch(
         if (NumberOfKeys == 0u) {
             return S_OK;
         }
-        if (Table->PilotBatch && Table->UsePrefetchBatch) {
+        if (Table->PilotBatch && Table->PilotHasPrefetch) {
             PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
             return S_OK;
         }
@@ -4468,7 +4476,8 @@ PhOnlineJitIndex32Batch(
         if (NumberOfKeys == 0u) {
             return S_OK;
         }
-        if (Table->PilotBatch) {
+        if (Table->PilotBatch &&
+            (!Table->UsePrefetchBatch || Table->PilotHasPrefetch)) {
             PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
             return S_OK;
         }
@@ -4542,7 +4551,8 @@ PhOnlineJitIndex64Batch(
         if (NumberOfKeys == 0u) {
             return S_OK;
         }
-        if (Table->PilotBatch) {
+        if (Table->PilotBatch &&
+            (!Table->UsePrefetchBatch || Table->PilotHasPrefetch)) {
             PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
             return S_OK;
         }
@@ -4593,9 +4603,12 @@ PhOnlineJitReleaseTable(
         return;
     }
 
+#if defined(PH_HAS_RAWDOG_JIT)
     if (Table->PilotBatch) {
-        VirtualFree((PVOID)(ULONG_PTR)Table->PilotBatch, 0, MEM_RELEASE);
+        RawDogFreePilotCode((PVOID)(ULONG_PTR)Table->PilotBatch,
+                            Table->PilotCodeSize);
     }
+#endif
 
     if (Table->PilotTable) {
         PhPilotMphfDestroy(Table->PilotTable);

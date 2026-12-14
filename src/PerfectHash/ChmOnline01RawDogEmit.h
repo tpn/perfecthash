@@ -111,6 +111,12 @@ RawDogEmitIndex32Batch(
 
 struct _PH_PILOT_MPHF_TABLE;
 
+typedef struct _RAWDOG_PILOT_CODE {
+    PBYTE Address;
+    SIZE_T Size;
+    BOOLEAN HasPrefetch;
+} RAWDOG_PILOT_CODE, *PRAWDOG_PILOT_CODE;
+
 PERFECT_HASH_JIT_MAX_ISA_ID
 RawDogPilotIsa(
     _In_ PRTL Rtl,
@@ -124,7 +130,13 @@ RawDogEmitPilotBatch(
     _In_ ULONG VectorWidth,
     _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
     _In_ BOOLEAN Prefetch,
-    _Out_ PBYTE *CodeOut
+    _Out_ PRAWDOG_PILOT_CODE Code
+    );
+
+VOID
+RawDogFreePilotCode(
+    _In_ PVOID Code,
+    _In_ SIZE_T Size
     );
 
 #endif // PH_HAS_RAWDOG_JIT

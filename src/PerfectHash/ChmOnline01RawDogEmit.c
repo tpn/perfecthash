@@ -20,6 +20,9 @@ Abstract:
 
 #include <stdint.h>
 #include <string.h>
+#if !defined(PH_WINDOWS)
+#include <sys/mman.h>
+#endif
 
 #include "ChmOnline01RawDogEmit.h"
 #include "PilotMphf.h"
@@ -242,6 +245,80 @@ RawDogBuildEmitSpecFromTable(
     }
 
     return S_OK;
+}
+
+//
+// Pilot owns the mapping length. On POSIX map the code directly so that a
+// first compile need not query CPU topology or initialize the compatibility
+// layer's process-wide address-to-length index. Both mmap and munmap round
+// the same byte count to the system page size. Publish only after the
+// writable mapping has become read-only and executable.
+//
+
+static
+HRESULT
+RawDogFinalizePilotCode(
+    _In_ const RAWDOG_EMIT_BUFFER *Buffer,
+    _In_ BOOLEAN HasPrefetch,
+    _Out_ PRAWDOG_PILOT_CODE Out
+    )
+{
+#if defined(PH_WINDOWS)
+    HRESULT Result;
+
+    Result = RawDogFinalizeExecutableCode(Buffer, &Out->Address);
+    if (FAILED(Result)) {
+        return Result;
+    }
+#else
+    PBYTE Code;
+    SIZE_T Size;
+
+    Size = Buffer->Length;
+    if (Buffer->Overflow || !Size) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+
+    Code = (PBYTE)mmap(NULL,
+                       Size,
+                       PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS,
+                       -1,
+                       0);
+    if (Code == MAP_FAILED) {
+        return E_OUTOFMEMORY;
+    }
+    if (!Code) {
+        munmap(Code, Size);
+        return E_OUTOFMEMORY;
+    }
+
+    memcpy(Code, Buffer->Data, Size);
+    if (mprotect(Code, Size, PROT_READ | PROT_EXEC) != 0) {
+        munmap(Code, Size);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+    __builtin___clear_cache((char *)Code, (char *)Code + Size);
+    Out->Address = Code;
+#endif
+    Out->Size = Buffer->Length;
+    Out->HasPrefetch = HasPrefetch;
+    return S_OK;
+}
+
+_Use_decl_annotations_
+VOID
+RawDogFreePilotCode(
+    PVOID Code,
+    SIZE_T Size
+    )
+{
+#if defined(PH_WINDOWS)
+    UNREFERENCED_PARAMETER(Size);
+    VirtualFree(Code, 0, MEM_RELEASE);
+#else
+    munmap(Code, Size);
+#endif
 }
 
 //
@@ -1955,7 +2032,7 @@ RawDogEmitPilotBatch(
     ULONG VectorWidth,
     PERFECT_HASH_JIT_MAX_ISA_ID Isa,
     BOOLEAN Prefetch,
-    PBYTE *CodeOut
+    PRAWDOG_PILOT_CODE Code
     )
 {
     BYTE Storage[8192];
@@ -1968,10 +2045,10 @@ RawDogEmitPilotBatch(
     SIZE_T Tail;
     SIZE_T End;
 
-    if (!ARGUMENT_PRESENT(Table) || !ARGUMENT_PRESENT(CodeOut)) {
+    if (!ARGUMENT_PRESENT(Table) || !ARGUMENT_PRESENT(Code)) {
         return E_POINTER;
     }
-    *CodeOut = NULL;
+    ZeroStructPointerInline(Code);
     if (VectorWidth == 0 || VectorWidth > 16 ||
         (VectorWidth & (VectorWidth - 1)) ||
         (Table->KeySizeInBytes != 4 && Table->KeySizeInBytes != 8) ||
@@ -2065,7 +2142,7 @@ RawDogEmitPilotBatch(
     X64PatchRel32(Buf, End, Buf->Length);
     X64_PILOT_BYTES(0xC3);                           // ret
 
-    return RawDogFinalizeExecutableCode(Buf, CodeOut);
+    return RawDogFinalizePilotCode(Buf, Prefetch && Lanes > 1, Code);
 }
 
 #undef X64_PILOT_PART_OFFSET
@@ -2977,7 +3054,7 @@ RawDogEmitPilotBatch(
     ULONG VectorWidth,
     PERFECT_HASH_JIT_MAX_ISA_ID Isa,
     BOOLEAN Prefetch,
-    PBYTE *CodeOut
+    PRAWDOG_PILOT_CODE Code
     )
 {
     RAWDOG_EMIT_BUFFER Buffer;
@@ -2985,10 +3062,10 @@ RawDogEmitPilotBatch(
     SIZE_T Position;
     BOOLEAN Wide;
 
-    if (!ARGUMENT_PRESENT(Table) || !ARGUMENT_PRESENT(CodeOut)) {
+    if (!ARGUMENT_PRESENT(Table) || !ARGUMENT_PRESENT(Code)) {
         return E_POINTER;
     }
-    *CodeOut = NULL;
+    ZeroStructPointerInline(Code);
     if (VectorWidth == 0 || VectorWidth > 16 ||
         (VectorWidth & (VectorWidth - 1)) ||
         (Table->KeySizeInBytes != 4 && Table->KeySizeInBytes != 8) ||
@@ -3030,7 +3107,11 @@ RawDogEmitPilotBatch(
         A64EmitPilotNeon(&Buffer, Wide, VectorWidth, Prefetch);
     }
     RawDogEmitU32(&Buffer, 0xD65F03C0u); // ret
-    return RawDogFinalizeExecutableCode(&Buffer, CodeOut);
+    return RawDogFinalizePilotCode(
+        &Buffer,
+        Prefetch && (VectorWidth > 1 || Isa == PerfectHashJitMaxIsaSve2),
+        Code
+    );
 }
 
 

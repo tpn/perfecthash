@@ -47,7 +47,9 @@ struct PH_ONLINE_JIT_TABLE {
     uint32_t CompiledVectorWidth;
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction;
     BOOLEAN UsePrefetchBatch;
-    BYTE Reserved[3];
+    BOOLEAN PilotHasPrefetch;
+    BYTE Reserved[2];
     volatile LONG PilotCompileLock;
     PH_PILOT_BATCH_FUNCTION PilotBatch;
+    SIZE_T PilotCodeSize;
 };
