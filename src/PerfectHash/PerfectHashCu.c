@@ -665,9 +665,22 @@ PopChm02Context(
         // distinct frame is demonstrably still on top of this thread.
         //
 
-        if (Attempt == CHM02_CLEANUP_ATTEMPTS ||
-            !QueryChm02ContextAfterError(Cu, &Current) ||
+        if (!QueryChm02ContextAfterError(Cu, &Current) ||
             Current != DeviceContext->Context) {
+            return Result;
+        }
+        if (Attempt == CHM02_CLEANUP_ATTEMPTS) {
+
+            //
+            // cuCtxSetCurrent(NULL) unbinds the top frame. Do this
+            // on the owning thread while we know it is ours. A pool
+            // destructor on a different thread cannot unwind it.
+            //
+
+            CuResult = Cu->CtxSetCurrent(NULL);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(CtxSetCurrent, CuResult);
+            }
             return Result;
         }
     }
@@ -798,6 +811,22 @@ FreeChm02Buffer(
             }
             CU_ERROR(FreeChm02Buffer_MemFree, Retry);
         }
+
+        //
+        // Reload drops its pointer even on failure. Transfer a confirmed
+        // live allocation to its worker before the graph can disappear.
+        //
+
+        if (Attempt == CHM02_CLEANUP_ATTEMPTS &&
+            GetChm02BufferId(DeviceContext, Address) == Id &&
+            DeviceContext->NumberOfDeferredFrees <
+                ARRAYSIZE(DeviceContext->DeferredFrees)) {
+            ULONG Index = DeviceContext->NumberOfDeferredFrees++;
+
+            DeviceContext->DeferredFrees[Index].Address = Address;
+            DeviceContext->DeferredFrees[Index].Id = Id;
+            DeviceContext->RundownFailed = TRUE;
+        }
     }
     return CuResult;
 }
@@ -830,7 +859,7 @@ static
 HRESULT
 FreeCuDeviceContextBuffers(
     _In_ PCU Cu,
-    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
     )
 {
     ULONG Index;
@@ -874,6 +903,25 @@ FreeCuDeviceContextBuffers(
                          DeviceContext->GraphBuffers[Index]);
     }
     FreeChm02Buffers(DeviceContext, ARRAYSIZE(Buffers), Buffers);
+
+    //
+    // One last attempt per surviving allocation. Never retry a reused
+    // address or enqueue a failed final free.
+    //
+
+    while (DeviceContext->NumberOfDeferredFrees) {
+        PPH_CU_DEFERRED_FREE Pending;
+
+        Index = --DeviceContext->NumberOfDeferredFrees;
+        Pending = &DeviceContext->DeferredFrees[Index];
+
+        if (GetChm02BufferId(DeviceContext, Pending->Address) == Pending->Id) {
+            CuResult = Cu->MemFree(Pending->Address);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
+            }
+        }
+    }
 
     if (DeviceContext->Module) {
         CuResult = Cu->ModuleUnload(DeviceContext->Module);

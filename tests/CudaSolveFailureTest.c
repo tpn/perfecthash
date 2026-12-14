@@ -477,6 +477,7 @@ typedef enum _BATCH_FAULT {
     FailBothGraphPushes,
     FailPoolRundownPush,
     FailBothPoolPushes,
+    FailInstalledPush,
     FailEagerSpareLoad,
     ExpireDuringSetup,
     ExpireDuringGraphLoad,
@@ -526,6 +527,7 @@ typedef struct _BATCH_PROBE {
     PCU WorkerCu;
     PCU_CTX_POP_CURRENT Pop;
     PCU_CTX_PUSH_CURRENT Push;
+    PCU_CTX_GET_CURRENT GetCurrent;
     PCU_CONTEXT Caller;
 } BATCH_PROBE;
 
@@ -973,7 +975,24 @@ VerifyWithInvalidGrid(
 }
 
 //
-// Skip a real push after verification. For pool teardown, pass through
+// Fail the recovery query after a push that actually installed a frame.
+// Do not supply a context handle on failure.
+//
+
+static
+CU_RESULT
+FailRecoveryQuery(
+    _Out_ PPCU_CONTEXT Context
+    )
+{
+    UNREFERENCED_PARAMETER(Context);
+    Probe.WorkerCu->CtxGetCurrent = Probe.GetCurrent;
+    Probe.Injected = TRUE;
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+//
+// Fail a push after verification. For pool teardown, pass through
 // graph cleanup until ReleaseChm02Graphs clears the graph array.
 //
 
@@ -992,6 +1011,13 @@ FailFirstRundownPush(
         return CUDA_ERROR_INVALID_VALUE;
     }
     Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+    if (Probe.Fault == FailInstalledPush) {
+        if (CU_SUCCEEDED(Probe.Push(Context))) {
+            Probe.GetCurrent = Probe.WorkerCu->CtxGetCurrent;
+            Probe.WorkerCu->CtxGetCurrent = FailRecoveryQuery;
+        }
+        return CUDA_ERROR_INVALID_VALUE;
+    }
     Probe.Injected = TRUE;
     return CUDA_ERROR_INVALID_VALUE;
 }
@@ -1250,6 +1276,7 @@ VerifyWithBatchFault(
     if (Probe.Verified &&
         (Probe.Fault == FailOnlineRundown ||
          Probe.Fault == DenyTwoOnlineFrees ||
+         Probe.Fault == FailInstalledPush ||
          Probe.Fault == FailGraphRundownPush ||
          Probe.Fault == FailBothGraphPushes ||
          Probe.Fault == FailPoolRundownPush ||
@@ -1257,7 +1284,8 @@ VerifyWithBatchFault(
         if (Runtime->DiscardPool || Context->Attempts != 37) {
             return E_UNEXPECTED;
         }
-        if (Probe.Fault == FailPoolRundownPush ||
+        if (Probe.Fault == FailInstalledPush ||
+            Probe.Fault == FailPoolRundownPush ||
             Probe.Fault == FailBothPoolPushes) {
             Probe.Retained = Context;
             Context->Vtbl->AddRef(Context);
@@ -1423,6 +1451,7 @@ CheckBatchFaults(
         { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothPoolPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailInstalledPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
 #ifndef PH_WINDOWS
@@ -1594,6 +1623,9 @@ CheckBatchFaults(
             Probe.WorkerCu->MemFree = Probe.MemFree;
             if (Probe.Push) {
                 Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+                if (Probe.GetCurrent) {
+                    Probe.WorkerCu->CtxGetCurrent = Probe.GetCurrent;
+                }
                 if (!RestoreCaller(Probe.WorkerCu, Probe.Caller)) {
                     Result = E_UNEXPECTED;
                 }
@@ -2485,14 +2517,20 @@ CheckFailedKeyCopy(
         After != Worker->DeviceContext->Context || Result != S_OK || PopCalls) {
         goto End;
     }
-    for (Index = 0; Index < 3; Index++) {
+
+    //
+    // Denying all four pops exercises the alternate unbind on this
+    // thread. It must leave the caller's own context intact.
+    //
+
+    for (Index = 0; Index <= 4; Index++) {
         DeniedPops = Index;
         PopCalls = 0;
         Cu->CtxPopCurrent = FailCallerPop;
         Result = SynchronizeChm02Stream(Worker->DeviceContext, Worker->Stream);
         Cu->CtxPopCurrent = OriginalPop;
         if (Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
-            PopCalls != DeniedPops + 1 ||
+            PopCalls != (DeniedPops < 4 ? DeniedPops + 1 : 4) ||
             CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
             goto End;
         }

@@ -1827,7 +1827,9 @@ SolveChm02Graph(
 
 //
 // A deterministic GPU-only solve has one owner of the reservation counter,
-// the promotion graph and its spare. A scalar fallback keeps that owner.
+// the promotion graph and its spare. Even when a deadline or unavailable
+// batch support forces scalar solving, keep that single owner. Multiple
+// independent workers would commit attempts in completion order.
 // Other modes continue to run their independent solver loops.
 //
 
@@ -1902,13 +1904,22 @@ ResetChm02Batch(
     // through the original scalar CUDA implementation as well.
     //
 
+    {
 #ifdef PH_WINDOWS
-    Runtime->ValidateBatch = (BOOLEAN)(
-        GetEnvironmentVariableA("PH_VERIFY_CUDA_BATCH", NULL, 0) > 0
-    );
+        char *Verify = NULL;
+
+        if (_dupenv_s(&Verify, NULL, "PH_VERIFY_CUDA_BATCH") != 0) {
+            Verify = NULL;
+        }
 #else
-    Runtime->ValidateBatch = (getenv("PH_VERIFY_CUDA_BATCH") != NULL);
+        const char *Verify = getenv("PH_VERIFY_CUDA_BATCH");
 #endif
+
+        Runtime->ValidateBatch = (BOOLEAN)(Verify && *Verify && *Verify != '0');
+#ifdef PH_WINDOWS
+        free(Verify);
+#endif
+    }
     Runtime->UseBatch = (Runtime->DeviceCount != 0);
 }
 

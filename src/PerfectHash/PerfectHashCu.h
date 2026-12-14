@@ -288,6 +288,11 @@ CU_RESULT
     );
 typedef PH_CU_POINTER_GET_ATTRIBUTES *PPH_CU_POINTER_GET_ATTRIBUTES;
 
+typedef struct _PH_CU_DEFERRED_FREE {
+    CU_DEVICE_POINTER Address;
+    ULONGLONG Id;
+} PH_CU_DEFERRED_FREE, *PPH_CU_DEFERRED_FREE;
+
 //
 // Each unique device in the system that will be participating in graph solving
 // will have an instance of PH_CU_DEVICE_CONTEXT allocated.  This structure is
@@ -424,12 +429,21 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     CU_DEVICE_POINTER GraphBuffers[2][7];
     PH_CU_CANDIDATE BatchResults[PH_CU_MAX_CANDIDATES];
 
+    //
+    // A failed free stops reload. At most two graphs of seven arrays
+    // each and the five device buffers can need a last teardown attempt.
+    //
+
+    ULONG NumberOfDeferredFrees;
+    ULONG Padding;
+    PH_CU_DEFERRED_FREE DeferredFrees[2 * 7 + 5];
+
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
 
 CU_RESULT
 FreeChm02Buffer(
-    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
     _In_ CU_DEVICE_POINTER Address
     );
 
