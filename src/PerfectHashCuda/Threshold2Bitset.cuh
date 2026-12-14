@@ -15,6 +15,7 @@ Abstract:
 #pragma once
 
 #include <cuda_runtime.h>
+#include <cuda/atomic>
 #include <stddef.h>
 #include <stdint.h>
 #include <type_traits>
@@ -162,21 +163,8 @@ Threshold2BitsetAtomicOr(
         "WordType must be a 32-bit or 64-bit unsigned integer type"
     );
 
-    if constexpr (sizeof(WordType) == sizeof(uint32_t)) {
-        return static_cast<WordType>(
-            atomicOr(
-                reinterpret_cast<unsigned int *>(Address),
-                static_cast<unsigned int>(Mask)
-            )
-        );
-    } else {
-        return static_cast<WordType>(
-            atomicOr(
-                reinterpret_cast<unsigned long long *>(Address),
-                static_cast<unsigned long long>(Mask)
-            )
-        );
-    }
+    cuda::atomic_ref<WordType, cuda::thread_scope_device> Word(*Address);
+    return Word.fetch_or(Mask, cuda::memory_order_relaxed);
 }
 
 template <typename WordType,
@@ -255,7 +243,14 @@ AtomicAggIncThreshold2Bitset(
     WordType *ManyAddress = Many + WordIndex;
 
     if constexpr (SkipIfAlreadyMany) {
-        if ((*ManyAddress & Mask) != 0) {
+        //
+        // Other warps can still set this bit or any other bit in the word.
+        // Only the word itself is published, so relaxed ordering suffices.
+        //
+
+        cuda::atomic_ref<WordType, cuda::thread_scope_device> Word(
+            *ManyAddress);
+        if ((Word.load(cuda::memory_order_relaxed) & Mask) != 0) {
             return Threshold2BitsetMany;
         }
     }

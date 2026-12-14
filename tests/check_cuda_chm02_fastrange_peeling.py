@@ -528,6 +528,31 @@ def main() -> int:
                     f"got {row_fr32['UsedAssigned16']}"
                 )
 
+        # Sparse FastRange builds only the edges left after round zero.
+        # Exercise a partial warp and the fallback that builds all edges.
+        sparse_args = [
+            "--UseFastRange",
+            "--InitialNumberOfTableResizes=16",
+            "--Rng=Philox43210",
+            "--RngSeed=2026",
+        ]
+        for fallback in ("0", "1"):
+            out_dir = root / f"out-sparse-{fallback}"
+            row, _ = run_chm02(
+                exe,
+                path_70k_z,
+                out_dir,
+                "Mulshrolate4RX",
+                sparse_args,
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
+            )
+            if int(row["NumberOfVertices"]) < max(1 << 22, 8 * len(keys_70k_z)):
+                raise AssertionError("Expected a sparse FastRange table")
+            (table,) = out_dir.rglob("*.pht1")
+            verify_fastrange_pht1(
+                table, keys_70k_z, row, assigned16=False
+            )
+
         # 4. Device-resident non-cooperative single-block peeling (V <= 262,144)
         hologram_copy = root / "HologramWorld-31016.keys"
         hologram_copy.write_bytes(hologram_keys.read_bytes())
