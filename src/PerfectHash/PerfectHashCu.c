@@ -571,6 +571,36 @@ CreateCuRuntimeContext(
 }
 
 //
+// Use the same limit as two teardown passes with two push attempts
+// each. Recover transient failures here while the owning thread and
+// allocation identity are known. A persistently failing driver can
+// prevent cleanup. Never spin indefinitely or reset a shared primary.
+//
+
+#define CHM02_CLEANUP_ATTEMPTS 4
+
+//
+// A driver error can surface on the next query too. Only use a
+// successful query to determine the effect of a failed push or pop.
+//
+
+static
+BOOLEAN
+QueryChm02ContextAfterError(
+    _In_ PCU Cu,
+    _Out_ PPCU_CONTEXT Current
+    )
+{
+    CU_RESULT CuResult;
+
+    CuResult = Cu->CtxGetCurrent(Current);
+    if (CU_FAILED(CuResult)) {
+        CuResult = Cu->CtxGetCurrent(Current);
+    }
+    return CU_SUCCEEDED(CuResult);
+}
+
+//
 // Never add a second frame for a context that is already current.
 // Otherwise a failed pop cannot distinguish our frame from the caller's.
 // Each call keeps its own previous context, including nested batch work.
@@ -594,7 +624,7 @@ PushChm02Context(
 
     CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
     if (CU_FAILED(CuResult) &&
-        CU_SUCCEEDED(Cu->CtxGetCurrent(&Current)) &&
+        QueryChm02ContextAfterError(Cu, &Current) &&
         Current == DeviceContext->Context) {
         PopChm02Context(DeviceContext, *Previous);
     }
@@ -610,17 +640,23 @@ PopChm02Context(
     )
 {
     PCU Cu = DeviceContext->Cu;
+    ULONG Attempt;
     CU_RESULT CuResult;
     PCU_CONTEXT Current;
-    PCU_CONTEXT Popped = NULL;
+    PCU_CONTEXT Popped;
     HRESULT Result = S_OK;
 
     if (Previous == DeviceContext->Context) {
         return S_OK;
     }
 
-    CuResult = Cu->CtxPopCurrent(&Popped);
-    if (CU_FAILED(CuResult)) {
+    for (Attempt = 1; ; Attempt++) {
+        Popped = NULL;
+        CuResult = Cu->CtxPopCurrent(&Popped);
+        if (CU_SUCCEEDED(CuResult)) {
+            break;
+        }
+
         CU_ERROR(CtxPopCurrent, CuResult);
         Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
 
@@ -629,14 +665,9 @@ PopChm02Context(
         // distinct frame is demonstrably still on top of this thread.
         //
 
-        if (CU_FAILED(Cu->CtxGetCurrent(&Current)) ||
+        if (Attempt == CHM02_CLEANUP_ATTEMPTS ||
+            !QueryChm02ContextAfterError(Cu, &Current) ||
             Current != DeviceContext->Context) {
-            return Result;
-        }
-        Popped = NULL;
-        CuResult = Cu->CtxPopCurrent(&Popped);
-        if (CU_FAILED(CuResult)) {
-            CU_ERROR(CtxPopCurrent, CuResult);
             return Result;
         }
     }
@@ -669,22 +700,48 @@ PushChm02RundownContext(
     )
 {
     PCU Cu = DeviceContext->Cu;
+    ULONG Attempt;
     CU_RESULT CuResult;
+    PCU_CONTEXT Current;
 
-    CuResult = PushChm02Context(DeviceContext, Previous);
-    if (CU_SUCCEEDED(CuResult)) {
+    CuResult = Cu->CtxGetCurrent(Previous);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxGetCurrent, CuResult);
+        DeviceContext->RundownFailed = TRUE;
+        CuResult = Cu->CtxGetCurrent(Previous);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxGetCurrent, CuResult);
+            return FALSE;
+        }
+    }
+    if (*Previous == DeviceContext->Context) {
         return TRUE;
     }
 
-    CU_ERROR(PushChm02RundownContext, CuResult);
-    DeviceContext->RundownFailed = TRUE;
-    CuResult = PushChm02Context(DeviceContext, Previous);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(PushChm02RundownContext, CuResult);
-        return FALSE;
-    }
+    //
+    // Preserve the original caller across both attempts. A push that
+    // installed our frame despite an error can be used for cleanup.
+    // Leave its matching pop to the caller, just like a normal push.
+    //
 
-    return TRUE;
+    for (Attempt = 0; Attempt < 2; Attempt++) {
+        CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+        if (CU_SUCCEEDED(CuResult)) {
+            return TRUE;
+        }
+        CU_ERROR(PushChm02RundownContext, CuResult);
+        DeviceContext->RundownFailed = TRUE;
+        if (!QueryChm02ContextAfterError(Cu, &Current)) {
+            return FALSE;
+        }
+        if (Current == DeviceContext->Context) {
+            return TRUE;
+        }
+        if (Current != *Previous) {
+            return FALSE;
+        }
+    }
+    return FALSE;
 }
 
 //
@@ -719,6 +776,7 @@ FreeChm02Buffer(
     )
 {
     PCU Cu = DeviceContext->Cu;
+    ULONG Attempt;
     ULONGLONG Id = GetChm02BufferId(DeviceContext, Address);
     CU_RESULT CuResult = Cu->MemFree(Address);
 
@@ -727,11 +785,17 @@ FreeChm02Buffer(
     // this exact allocation survived. Always return the first error.
     //
 
-    if (CU_FAILED(CuResult) && Id &&
-        GetChm02BufferId(DeviceContext, Address) == Id) {
-        CU_RESULT Retry = Cu->MemFree(Address);
+    if (CU_FAILED(CuResult) && Id) {
+        for (Attempt = 1; Attempt < CHM02_CLEANUP_ATTEMPTS; Attempt++) {
+            CU_RESULT Retry;
 
-        if (CU_FAILED(Retry)) {
+            if (GetChm02BufferId(DeviceContext, Address) != Id) {
+                break;
+            }
+            Retry = Cu->MemFree(Address);
+            if (CU_SUCCEEDED(Retry)) {
+                break;
+            }
             CU_ERROR(FreeChm02Buffer_MemFree, Retry);
         }
     }

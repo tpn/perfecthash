@@ -472,6 +472,7 @@ typedef enum _BATCH_FAULT {
     FailGraphRundown,
     FailPoolRundown,
     FailOnlineRundown,
+    DenyTwoOnlineFrees,
     FailGraphRundownPush,
     FailBothGraphPushes,
     FailPoolRundownPush,
@@ -499,6 +500,7 @@ typedef struct _BATCH_PROBE {
     PCU_MEM_ALLOC MemAlloc;
     PCU_MEM_FREE MemFree;
     CU_DEVICE_POINTER FailFree;
+    ULONG FreeCalls;
     PGRAPH Target;
     BOOLEAN OrderAllocated;
     BOOLEAN RolledBack;
@@ -946,11 +948,14 @@ VerifyWithInvalidGrid(
     )
 {
     HRESULT Result;
-    PCU Cu = Graph->CuSolveContext->DeviceContext->Cu;
+    PPH_CU_DEVICE_CONTEXT Device = Graph->CuSolveContext->DeviceContext;
+    PCU Cu = Device->Cu;
     ULONG BlocksPerGrid = Graph->CuBlocksPerGrid;
     PCU_CONTEXT Caller;
+    PCU_CONTEXT Current;
 
-    if (CU_FAILED(Cu->CtxPopCurrent(&Caller))) {
+    if (CU_FAILED(Cu->CtxGetCurrent(&Caller)) ||
+        (Caller == Device->Context && CU_FAILED(Cu->CtxPopCurrent(NULL)))) {
         return E_UNEXPECTED;
     }
     Probe.Injected = FALSE;
@@ -959,8 +964,11 @@ VerifyWithInvalidGrid(
     Result = OriginalVerify(Graph);
     Graph->CuBlocksPerGrid = BlocksPerGrid;
     Cu->CtxPopCurrent = Probe.Pop;
-    OperationError = (RestoreCaller(Cu, Caller) && Probe.Injected ?
-                      Result : E_UNEXPECTED);
+    if ((Caller == Device->Context && !RestoreCaller(Cu, Caller)) ||
+        CU_FAILED(Cu->CtxGetCurrent(&Current)) || Current != Caller) {
+        return E_UNEXPECTED;
+    }
+    OperationError = (Probe.Injected ? Result : E_UNEXPECTED);
     return Result;
 }
 
@@ -989,8 +997,8 @@ FailFirstRundownPush(
 }
 
 //
-// Fail the free of the winner's graph or device buffer during teardown.
-// Call the real driver first so the injected failure cannot leak VRAM.
+// Deny two frees or report an error after the driver frees the
+// buffer. Count every attempt, but never pass a duplicate to the driver.
 //
 
 static
@@ -999,18 +1007,24 @@ FailRundownFree(
     _In_ CU_DEVICE_POINTER Pointer
     )
 {
-    CU_RESULT Status = Probe.MemFree(Pointer);
+    CU_RESULT Status;
 
-    if (Pointer == Probe.FailFree) {
-        Probe.WorkerCu->MemFree = Probe.MemFree;
-        if (Probe.Push) {
-            Probe.RolledBack = Probe.Injected && CU_SUCCEEDED(Status);
-            return Status;
-        }
-        Probe.Injected = !CU_FAILED(Status);
+    if (Pointer != Probe.FailFree) {
+        return Probe.MemFree(Pointer);
+    }
+    if (++Probe.FreeCalls != (Probe.Fault == DenyTwoOnlineFrees ? 3u : 1u)) {
         return CUDA_ERROR_INVALID_VALUE;
     }
-    return Status;
+
+    Status = Probe.MemFree(Pointer);
+    if (Probe.Push) {
+        Probe.RolledBack = Probe.Injected && CU_SUCCEEDED(Status);
+        return Status;
+    }
+
+    Probe.Injected = CU_SUCCEEDED(Status);
+    return (Probe.Fault == DenyTwoOnlineFrees ?
+            Status : CUDA_ERROR_INVALID_VALUE);
 }
 
 //
@@ -1076,6 +1090,7 @@ LoadWithCoordinatorFailure(
             Probe.FailFree = (Probe.Fault == FailGraphRundown ?
                 (CU_DEVICE_POINTER)Graph->CuDeviceOrder :
                 Graph->CuSolveContext->DeviceContext->KeysBaseAddress);
+            Context->Cu->Vtbl->AddRef(Context->Cu);
             Probe.WorkerCu = Context->Cu;
             Probe.MemFree = Context->Cu->MemFree;
             Context->Cu->MemFree = FailRundownFree;
@@ -1234,6 +1249,7 @@ VerifyWithBatchFault(
     Probe.Verified = (Result == S_OK);
     if (Probe.Verified &&
         (Probe.Fault == FailOnlineRundown ||
+         Probe.Fault == DenyTwoOnlineFrees ||
          Probe.Fault == FailGraphRundownPush ||
          Probe.Fault == FailBothGraphPushes ||
          Probe.Fault == FailPoolRundownPush ||
@@ -1246,11 +1262,11 @@ VerifyWithBatchFault(
             Probe.Retained = Context;
             Context->Vtbl->AddRef(Context);
         }
-        if (Probe.Fault != FailOnlineRundown) {
+        if (Probe.Fault != FailOnlineRundown &&
+            Probe.Fault != DenyTwoOnlineFrees) {
             if (CU_FAILED(Context->Cu->CtxPopCurrent(&Probe.Caller))) {
                 return E_UNEXPECTED;
             }
-            Context->Cu->Vtbl->AddRef(Context->Cu);
             Probe.Push = Context->Cu->CtxPushCurrent;
             Context->Cu->CtxPushCurrent = FailFirstRundownPush;
         }
@@ -1258,6 +1274,7 @@ VerifyWithBatchFault(
         Probe.FailFree = (Probe.Fault == FailGraphRundownPush ||
                           Probe.Fault == FailBothGraphPushes ?
             (CU_DEVICE_POINTER)Graph->CuDeviceOrder : Device->KeysBaseAddress);
+        Context->Cu->Vtbl->AddRef(Context->Cu);
         Probe.WorkerCu = Context->Cu;
         Probe.MemFree = Context->Cu->MemFree;
         Context->Cu->MemFree = FailRundownFree;
@@ -1401,6 +1418,7 @@ CheckBatchFaults(
         { FailGraphRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailOnlineRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { DenyTwoOnlineFrees, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailGraphRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
@@ -1572,10 +1590,25 @@ CheckBatchFaults(
         GraphCuInterface.LoadInfo = OriginalLoadInfo;
         GraphCuInterface.SetInfo = OriginalSetInfo;
         GraphCuInterface.Verify = OriginalVerify;
-        if (Probe.Push) {
-            Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+        if (Probe.MemFree) {
             Probe.WorkerCu->MemFree = Probe.MemFree;
-            if (!RestoreCaller(Probe.WorkerCu, Probe.Caller)) {
+            if (Probe.Push) {
+                Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+                if (!RestoreCaller(Probe.WorkerCu, Probe.Caller)) {
+                    Result = E_UNEXPECTED;
+                }
+            }
+            if (Probe.FreeCalls !=
+                (Probe.Fault == DenyTwoOnlineFrees ? 3u : 1u)) {
+                //
+                // If recovery stopped at a denial, the buffer is live.
+                // The caller still has the target primary current.
+                //
+                if (Probe.Fault == DenyTwoOnlineFrees &&
+                    Probe.FreeCalls > 0 && Probe.FreeCalls < 3 &&
+                    CU_FAILED(Probe.MemFree(Probe.FailFree))) {
+                    fprintf(stderr, "Failed to release withheld buffer.\n");
+                }
                 Result = E_UNEXPECTED;
             }
             RELEASE(Probe.WorkerCu);
@@ -2342,18 +2375,19 @@ LoadWithSpareFailure(
 
 static PCU_CTX_POP_CURRENT OriginalPop;
 static ULONG PopCalls;
-static BOOLEAN PopBeforeError;
+static ULONG DeniedPops;
 
 static
 CU_RESULT
-FailFirstPop(
+FailCallerPop(
     _Outptr_opt_result_maybenull_ PPCU_CONTEXT Context
     )
 {
-    if (++PopCalls == 1) {
-        if (PopBeforeError) {
-            OriginalPop(Context);
-        }
+    if (++PopCalls <= DeniedPops) {
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    if (PopCalls == 1) {
+        OriginalPop(Context);
         return CUDA_ERROR_INVALID_VALUE;
     }
     return OriginalPop(Context);
@@ -2443,21 +2477,22 @@ CheckFailedKeyCopy(
     }
     OriginalPop = Cu->CtxPopCurrent;
     PopCalls = 0;
-    Cu->CtxPopCurrent = FailFirstPop;
+    DeniedPops = 0;
+    Cu->CtxPopCurrent = FailCallerPop;
     Result = SynchronizeChm02Stream(Worker->DeviceContext, Worker->Stream);
     Cu->CtxPopCurrent = OriginalPop;
     if (CU_FAILED(OriginalPop(&After)) ||
         After != Worker->DeviceContext->Context || Result != S_OK || PopCalls) {
         goto End;
     }
-    for (Index = 0; Index < 2; Index++) {
-        PopBeforeError = (Index != 0);
+    for (Index = 0; Index < 3; Index++) {
+        DeniedPops = Index;
         PopCalls = 0;
-        Cu->CtxPopCurrent = FailFirstPop;
+        Cu->CtxPopCurrent = FailCallerPop;
         Result = SynchronizeChm02Stream(Worker->DeviceContext, Worker->Stream);
         Cu->CtxPopCurrent = OriginalPop;
         if (Result != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
-            PopCalls != (PopBeforeError ? 1u : 2u) ||
+            PopCalls != DeniedPops + 1 ||
             CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
             goto End;
         }
