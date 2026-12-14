@@ -27,7 +27,7 @@
 #include <type_traits>
 #include <vector>
 
-bool HasAotImage();
+int ProbeAotImage(bool *Compatible);
 void VerifyAot(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &Descriptor,
                const void *Table, const void *Keys, const void *OrderedKeys,
                uint32_t *Out, const std::vector<uint32_t> &Expected,
@@ -1388,10 +1388,30 @@ int main() {
     }
 
     CUcontext ctx = nullptr;
-    CheckCu(cu, cu.cuDevicePrimaryCtxRetain(&ctx, candidate),
-            "cuDevicePrimaryCtxRetain");
+    // An exclusive GPU can run lookup alone if another process does
+    // not already own it. Keep looking for a device that can run both.
+    const auto retain = cu.cuDevicePrimaryCtxRetain(&ctx, candidate);
+    if (retain == CUDA_ERROR_DEVICE_UNAVAILABLE ||
+        retain == CUDA_ERROR_CONTEXT_ALREADY_IN_USE) {
+      continue;
+    }
+    CheckCu(cu, retain, "cuDevicePrimaryCtxRetain");
     CheckCu(cu, cu.cuCtxSetCurrent(ctx), "cuCtxSetCurrent");
-    const bool image = HasAotImage();
+    bool image = false;
+    const int status = ProbeAotImage(&image);
+    if (status != 0) {
+      CheckCu(cu, cu.cuCtxSetCurrent(cu_ctx), "cuCtxSetCurrent");
+      CheckCu(cu, cu.cuDevicePrimaryCtxRelease(candidate),
+              "cuDevicePrimaryCtxRelease");
+      if (status == kSkipReturnCode) {
+        continue;
+      }
+      if (cu_ctx) {
+        CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device),
+                "cuDevicePrimaryCtxRelease");
+      }
+      return status;
+    }
     // Parity holds the lookup primary context throughout the solve.
     const bool solver = image && candidate_major >= 7 &&
                         mode == CU_COMPUTEMODE_DEFAULT;

@@ -116,3 +116,4 @@
 - [x] Diagnose a CUDA 12 parent passing an unsupported solver architecture.
 - [x] Confirm CUDA 12 solver builds with architecture flags managed by the parent.
 - [x] Defer the lookup context until Chm02 releases the solver GPU and avoid retaining one for analysis only.
+- [x] Clarify how counting one attempt per GPU graph affects seed normalization for raw Chm02 callers.

@@ -16,7 +16,6 @@ Abstract:
 
 #include <cuda_runtime.h>
 #include <cstdio>
-#include <cstdlib>
 
 //
 // Check image compatibility independently of every kernel under test.
@@ -30,29 +29,37 @@ ImageProbe()
 {
 }
 
-bool
-HasAotImage()
+int
+ProbeAotImage(
+    bool *Compatible
+    )
 {
     cudaFuncAttributes Attributes{};
     auto Result = cudaFuncGetAttributes(&Attributes, ImageProbe);
 
+    *Compatible = (Result == cudaSuccess);
+    if (Result == cudaErrorDevicesUnavailable ||
+        Result == cudaErrorDeviceAlreadyInUse) {
+        (void)cudaGetLastError();
+        return 77;
+    }
     if (Result == cudaErrorNoKernelImageForDevice ||
         Result == cudaErrorInvalidDeviceFunction) {
         (void)cudaGetLastError();
-        return false;
+        return 0;
     }
     if (Result != cudaSuccess) {
         std::fprintf(stderr, "AOT image query failed: %s\n",
                      cudaGetErrorString(Result));
-        std::exit(1);
+        return 1;
     }
-    return true;
+    return 0;
 }
 
 //
-// Solver test processes check the installed image before opening any
-// tables. Unexpected driver errors and failures of the solver itself
-// must still fail the test.
+// The image probe holds a primary context alongside the solver's private
+// contexts. The budget test also runs two solver workers on the same GPU.
+// Only probe devices that allow multiple contexts.
 //
 
 extern "C"
@@ -74,6 +81,8 @@ SelectChm02TestDevice(
     for (int Index = 0; Result == cudaSuccess && Index < Count; ++Index) {
         int Major = 0;
         int Mode = 0;
+        int Status;
+        bool Compatible;
 
         Result = cudaDeviceGetAttribute(&Major, cudaDevAttrComputeCapabilityMajor,
                                         Index);
@@ -81,25 +90,25 @@ SelectChm02TestDevice(
             continue;
         }
         Result = cudaDeviceGetAttribute(&Mode, cudaDevAttrComputeMode, Index);
-        if (Result != cudaSuccess || Mode == cudaComputeModeProhibited) {
+        if (Result != cudaSuccess || Mode != cudaComputeModeDefault) {
             continue;
         }
         Result = cudaSetDevice(Index);
+        if (Result == cudaErrorDevicesUnavailable ||
+            Result == cudaErrorDeviceAlreadyInUse) {
+            (void)cudaGetLastError();
+            Result = cudaSuccess;
+            continue;
+        }
         if (Result != cudaSuccess) {
             break;
         }
-        const bool Compatible = HasAotImage();
-
-        //
-        // On an exclusive device our probe would otherwise keep the
-        // primary context alive and block the private solver context.
-        //
-
-        if (Mode == cudaComputeModeExclusiveProcess) {
-            Result = cudaDeviceReset();
-            if (Result != cudaSuccess) {
-                break;
-            }
+        Status = ProbeAotImage(&Compatible);
+        if (Status == 77) {
+            continue;
+        }
+        if (Status != 0) {
+            return Status;
         }
         if (Compatible) {
             *Ordinal = Index;

@@ -1334,6 +1334,12 @@ Error:
         Result = E_UNEXPECTED;
     }
 
+    //
+    // The console loop needs the stop flag when shutdown wakes it,
+    // even if the key upload failed before any solver worker started.
+    //
+
+    SetStopSolving(Context);
     SetEvent(Context->ShutdownEvent);
     WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
     WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);

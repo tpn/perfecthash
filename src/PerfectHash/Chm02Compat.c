@@ -1252,6 +1252,7 @@ Error:
         Result = E_UNEXPECTED;
     }
 
+    SetStopSolving(Context);
     SetEvent(Context->ShutdownEvent);
     if (GraphThreadpool != NULL) {
         ThreadpoolWait(GraphThreadpool);

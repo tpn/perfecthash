@@ -1391,13 +1391,15 @@ Return Value:
     RESET_GRAPH_COUNTERS();
 
     //
-    // Initialize the RNG.  The subsequence is derived from whatever the base
-    // RNG subsequence was (via --RngSubsequence=N, or 0 default), plus the
-    // current solving attempt (Graph->Attempt). Preserve the seeded GPU-only
-    // sequence when a CPU oracle shares the attempt. Historically the GPU
-    // and oracle each consumed a subsequence, so the GPU takes 1, 3, 5, ...
-    // and the oracle takes 2, 4, 6, ... relative to the base. In a mixed
-    // pool, all independent workers use the reserved attempt directly.
+    // A GPU-only pool pairs the odd Philox subsequences for the GPU
+    // with the even ones for its CPU oracle, relative to --RngSubsequence.
+    // This preserves the RNG draws for a single GPU worker. Both graphs
+    // share a logical attempt number, so GraphLoadNewSeeds now applies
+    // its even-attempt rules to the GPU as well. The final seeds can
+    // differ from earlier versions.
+    //
+    // Without an oracle or in a mixed pool, independent workers use the
+    // reserved attempt directly.
     //
     // (Remember that the PRNG we support, Philox4x3210, is primarily included
     // in order to yield consistent benchmarking environments.  If actual graph

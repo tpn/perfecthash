@@ -710,6 +710,16 @@ LoadWithSpareFailure(
 
 static
 CU_RESULT
+FailStreamSync(
+    _In_ CU_STREAM Stream
+    )
+{
+    UNREFERENCED_PARAMETER(Stream);
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+CU_RESULT
 FailKeyCopy(
     _In_ CU_DEVICE_POINTER Destination,
     _In_reads_bytes_(ByteCount) PVOID Source,
@@ -767,6 +777,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     WarpCollision,
     FailWorker,
     FailVerify,
+    FailSync,
     SolutionTarget,
     InvalidDevice,
     InvalidLaunch,
@@ -826,6 +837,9 @@ CheckSolverReuse(
         { 1, 0, SkipCheck },
         { 2, 0, SolveNormally },
         { 1, 0, ChangeHash },
+        { 1, 0, SolveNormally },
+        { 1, 0, FailSync },
+        { 1, 0, SolveNormally },
     };
     ULONG Values[] = { 0, 1, 2 };
     ULONG Seeds[] = { 0x80000001u, 0x08000001u, 0x00200200u };
@@ -954,6 +968,23 @@ CheckSolverReuse(
         } else if (Action == FailVerify) {
             OperationError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             GraphCuInterface.Verify = FailGraphOperation;
+        } else if (Action == FailSync) {
+
+            //
+            // Fail the key upload barrier on the previous table's pool.
+            // Without console input, shutdown must stop the console loop
+            // before it can drain. The failed pool must be discarded.
+            //
+
+            if (!Context->Cu) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+#ifdef PH_WINDOWS
+            Context->InputHandle = NULL;
+#endif
+            OperationError = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            Context->Cu->StreamSynchronize = FailStreamSync;
         }
         //
         // Changing only the output policy must reuse the previous pair.
@@ -982,7 +1013,12 @@ CheckSolverReuse(
         }
         RELEASE(Table);
         RELEASE(Keys);
-        if (Action == FailWorker || Action == FailVerify) {
+        if (Action == FailSync && !StopSolving(Context)) {
+            Result = E_UNEXPECTED;
+            goto End;
+        }
+        if (Action == FailWorker || Action == FailVerify ||
+            Action == FailSync) {
             HRESULT Failure = (Action == FailVerify ?
                                PH_E_TABLE_VERIFICATION_FAILED :
                                OperationError);
