@@ -159,6 +159,8 @@ StoreCoverage(
         Coverage->TotalNumberOfGpuCacheLines - Summary.UsedGpuLines;
 
     Coverage->TotalNumberOfAssigned = 0;
+    Coverage->MaxAssignedPerCacheLineCount = 0;
+    Coverage->MaxAssignedPerGpuSectorCount = 0;
     for (Index = 1; Index < ARRAYSIZE(Summary.Lines); Index++) {
         if (Summary.Lines[Index]) {
             Coverage->TotalNumberOfAssigned += Index * Summary.Lines[Index];

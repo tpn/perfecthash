@@ -385,14 +385,19 @@ RunCase(
     }
 
     //
-    // Reuse dirty device scratch, including a full-to-empty transition.
+    // Reuse dirty device scratch.  On the full-to-empty transition,
+    // also retain the host summary and poison only the detail arrays.
     //
 
     for (Trial = 0; Trial < (HotKeys ? 2u : 4u); Trial++) {
         Gpu.Attempt = Cpu.Attempt = (1ULL << 33) + Trial + 1;
         Gpu.SolutionNumber = Cpu.SolutionNumber = (1ULL << 32) + Trial;
         ResetCoverage(&Cpu, &Expected, 0);
-        ResetCoverage(&Gpu, &Actual, 0xcc);
+        if (HotKeys || Trial != 1) {
+            ResetCoverage(&Gpu, &Actual, 0xcc);
+        } else {
+            memset(&Actual, 0xcc, sizeof(Actual));
+        }
         memset(HostAssigned, 0xcc, Bytes);
         if (HotKeys) {
             GraphCalculateAssignedMemoryCoverageForKeysSubset(&Cpu);
