@@ -615,9 +615,9 @@ Table Create Flags:
 
                 C:\Temp\output\old\KernelBase_1_16384_Chm01_MultiplyShiftR_And_2018-11-19-011023-512\...
 
-             Windows appends the existing directory's creation time and
-             fails if that archive name already exists. POSIX appends the
-             current UTC time and tries a numeric suffix on collision.
+             Windows appends the existing directory's creation time.
+             POSIX appends the current UTC time. Both shorten long archive
+             names and try a numeric suffix if a name is already in use.
 
              The point of mentioning all of this is the following: when one or
              both of these flags are routinely specified, the number of output

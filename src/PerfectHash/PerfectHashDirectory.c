@@ -1397,11 +1397,13 @@ Return Value:
 #ifdef PH_WINDOWS
         HANDLE Handle;
         BY_HANDLE_FILE_INFORMATION Information;
+        ULONG Collision = 0;
+        USHORT TimestampLength;
 #endif
         ULONG Value;
         SYSTEMTIME CreationSysTime = { 0 };
         const UNICODE_STRING Old = RTL_CONSTANT_STRING(L"old");
-        WCHAR Buffer[] = L"_YYYY-MM-DD_hhmmss.SSS";
+        WCHAR Buffer[] = L"_YYYY-MM-DD_hhmmss.SSS_0000000000";
         UNICODE_STRING Suffix;
         UNICODE_STRING ArchiveBaseName;
         PUNICODE_STRING String = &Suffix;
@@ -1489,20 +1491,6 @@ Return Value:
         APPEND_TIME_FIELD(wMilliseconds,  3,    0);
 
         //
-        // Create a new path instance.
-        //
-
-        Result = Directory->Vtbl->CreateInstance(Directory,
-                                                 NULL,
-                                                 &IID_PERFECT_HASH_PATH,
-                                                 &Path);
-
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashPathCreateInstance, Result);
-            return Result;
-        }
-
-        //
         // Construct a new path name.
         //
 
@@ -1519,6 +1507,34 @@ Return Value:
         Value = (255 - 11) * sizeof(WCHAR) - Suffix.Length;
         if (ArchiveBaseName.Length > Value) {
             ArchiveBaseName.Length = (USHORT)Value;
+        }
+
+#ifdef PH_WINDOWS
+        TimestampLength = String->Length;
+
+RetryArchiveName:
+        if (Collision) {
+            Buffer[TimestampLength / sizeof(WCHAR)] = L'_';
+            String->Length = TimestampLength + sizeof(WCHAR);
+            if (!AppendIntegerToUnicodeString(String, Collision, 10, 0)) {
+                Result = PH_E_STRING_BUFFER_OVERFLOW;
+                goto Error;
+            }
+        }
+#endif
+
+        //
+        // Create a new path instance.
+        //
+
+        Result = Directory->Vtbl->CreateInstance(Directory,
+                                                 NULL,
+                                                 &IID_PERFECT_HASH_PATH,
+                                                 &Path);
+
+        if (FAILED(Result)) {
+            PH_ERROR(PerfectHashPathCreateInstance, Result);
+            return Result;
         }
 
         Result = Path->Vtbl->Create(Path,
@@ -1561,14 +1577,14 @@ Return Value:
 
 #ifdef PH_WINDOWS
         //
-        // Request list access so the handle participates in sharing
-        // checks. Deny write and delete sharing during both moves.
-        // Open the directory itself so a junction is rejected.
+        // Traverse access makes the handle participate in sharing checks
+        // without requiring enumeration rights. Permit child moves but
+        // deny delete sharing to keep the archive directory in place.
         //
 
         Handle = CreateFileW(Dir->Buffer,
-                             FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY,
-                             FILE_SHARE_READ,
+                             FILE_READ_ATTRIBUTES | FILE_TRAVERSE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE,
                              NULL,
                              OPEN_EXISTING,
                              FILE_FLAG_BACKUP_SEMANTICS |
@@ -1582,12 +1598,20 @@ Return Value:
             goto Error;
         }
 
-        if (!GetFileInformationByHandle(Handle, &Information) ||
-            !(Information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
-            (Information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        Success = GetFileInformationByHandle(Handle, &Information);
+        if (Success &&
+            (!(Information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+             (Information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))) {
+            SetLastError(ERROR_ACCESS_DENIED);
+            Success = FALSE;
+        }
+        if (!Success) {
+            LastError = GetLastError();
+            SYS_ERROR(GetFileInformationByHandle);
             CloseHandle(Handle);
             Result = PH_E_SYSTEM_CALL_FAILED;
             RELEASE(Path);
+            SetLastError(LastError);
             goto Error;
         }
 
@@ -1601,10 +1625,16 @@ Return Value:
                               MoveFileFlags);
 
         if (!Success) {
-            SYS_ERROR(MoveFileEx);
-            Result = PH_E_SYSTEM_CALL_FAILED;
+            LastError = GetLastError();
             CloseHandle(Handle);
             RELEASE(Path);
+            if ((LastError == ERROR_ALREADY_EXISTS ||
+                 LastError == ERROR_FILE_EXISTS) && ++Collision != 0) {
+                goto RetryArchiveName;
+            }
+            SetLastError(LastError);
+            SYS_ERROR(MoveFileEx);
+            Result = PH_E_SYSTEM_CALL_FAILED;
             goto Error;
         }
 
