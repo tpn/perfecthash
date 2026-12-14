@@ -1916,6 +1916,11 @@ int main() {
                       PhOnlineJitHashXorShiftMultiplyRX,
                       PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
       for (auto solve : {0u, PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE}) {
+        // The precompiled lookup also supports pre-Volta devices. Only
+        // the native solver requires warp matching instructions.
+        if (solve && major < 7) {
+          continue;
+        }
         verify(nonzero, hash, sorted | solve, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
         verify(runs, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
                PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS);

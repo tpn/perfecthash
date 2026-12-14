@@ -681,7 +681,13 @@ Return Value:
         }
 
         PH_ERROR(GraphSolve_AddKeys, Result);
-        if (!IsCuGraph(Graph)) {
+
+        //
+        // A Chm02 pool can include CPU workers. Its coordinator needs
+        // the original failure from either kind of worker.
+        //
+
+        if (Context->AlgorithmId != PerfectHashChm02AlgorithmId) {
             Result = PH_S_STOP_GRAPH_SOLVING;
         }
         goto End;

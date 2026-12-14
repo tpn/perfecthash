@@ -1029,7 +1029,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
 
 #ifdef PH_USE_CUDA
 TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
-  // Probe the driver independently. Once it reports a visible device,
+  // Probe the driver independently. Once it reports an SM 7.0+ device,
   // failing to load a solver component or complete a solve is a test failure.
 #ifdef PH_WINDOWS
   auto driver = LoadLibraryA("nvcuda.dll");
@@ -1041,13 +1041,32 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   }
   using CuInit = int (STDAPICALLTYPE *)(unsigned);
   using CuDeviceGetCount = int (STDAPICALLTYPE *)(int *);
+  using CuDeviceGet = int (STDAPICALLTYPE *)(int *, int);
+  using CuDeviceGetAttribute = int (STDAPICALLTYPE *)(int *, int, int);
   auto init = reinterpret_cast<CuInit>(GetProcAddress(driver, "cuInit"));
   auto get_count = reinterpret_cast<CuDeviceGetCount>(
       GetProcAddress(driver, "cuDeviceGetCount"));
+  auto get_device = reinterpret_cast<CuDeviceGet>(
+      GetProcAddress(driver, "cuDeviceGet"));
+  auto get_attribute = reinterpret_cast<CuDeviceGetAttribute>(
+      GetProcAddress(driver, "cuDeviceGetAttribute"));
   int devices = 0;
-  int status = init && get_count ? init(0) : -1;
+  int status = init && get_count && get_device && get_attribute ? init(0) : -1;
   if (status == 0) {
     status = get_count(&devices);
+  }
+  int ordinal = 0;
+  for (; status == 0 && ordinal < devices; ++ordinal) {
+    constexpr int compute_capability_major = 75;  // CUDA driver ABI
+    int device = 0;
+    int major = 0;
+    status = get_device(&device, ordinal);
+    if (status == 0) {
+      status = get_attribute(&major, compute_capability_major, device);
+    }
+    if (major >= 7) {
+      break;
+    }
   }
   FreeLibrary(driver);
   // CUDA_ERROR_STUB_LIBRARY, CUDA_ERROR_NO_DEVICE, or no visible devices.
@@ -1055,11 +1074,21 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
     GTEST_SKIP() << "No visible CUDA device";
   }
   ASSERT_EQ(status, 0);
+  if (ordinal == devices) {
+    GTEST_SKIP() << "Chm02 requires compute capability 7.0 or later";
+  }
 
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
   std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
       ctx(raw, &PhOnlineJitClose);
+
+  if (ordinal != 0) {
+    ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(
+                  raw, ordinal, 1,
+                  PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE),
+              S_OK);
+  }
 
   constexpr uint32_t count = 97;
   constexpr auto gpu = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
@@ -1136,7 +1165,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
         EXPECT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), count,
                                              flags, &invalid), E_INVALIDARG);
         EXPECT_EQ(invalid, nullptr);
-        ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, 0, 1, 32), S_OK);
+        ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, ordinal, 1, 32), S_OK);
       }
 
       PH_ONLINE_JIT_TABLE_METRICS metrics{};
@@ -1191,7 +1220,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
     }
   }
 
-  ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, 0, 1, 1), S_OK);
+  ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, ordinal, 1, 1), S_OK);
   auto check_shift = [&](uint32_t mode, uint32_t first, uint32_t second,
                          uint32_t shift, uint32_t expected, uint32_t resizes) {
     SCOPED_TRACE(mode);

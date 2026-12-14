@@ -33,6 +33,8 @@ static volatile LONG AssignmentCalls;
 static PGRAPH_RESET OriginalReset;
 static PGRAPH_RESET OriginalCpuReset;
 static BOOLEAN GpuFirst;
+static BOOLEAN FailCpuSpare;
+static volatile LONG CpuAddFailures;
 static volatile LONG RetiredPass;
 static volatile LONG CancelledPeers;
 static volatile LONG SpareResets;
@@ -164,6 +166,22 @@ WaitForPeer(
 static
 HRESULT
 STDAPICALLTYPE
+FailCpuAddKeys(
+    _In_ PGRAPH Graph,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) PKEY Keys
+    )
+{
+    UNREFERENCED_PARAMETER(Graph);
+    UNREFERENCED_PARAMETER(NumberOfKeys);
+    UNREFERENCED_PARAMETER(Keys);
+    InterlockedIncrement(&CpuAddFailures);
+    return PH_E_SYSTEM_CALL_FAILED;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
 ContendedReset(
     _In_ PGRAPH Graph
     )
@@ -202,6 +220,15 @@ ContendedReset(
         if (Mixed) {
             if (Graph->Attempt == 1) {
                 return Result;
+            }
+
+            //
+            // Fail the independent CPU worker after its first solution.
+            // The retained winner must not hide the second attempt's error.
+            //
+
+            if (FailCpuSpare && !IsCuGraph(Graph)) {
+                Graph->Vtbl->AddKeys = FailCpuAddKeys;
             }
             InterlockedIncrement(&SpareResets);
         }
@@ -447,7 +474,8 @@ static
 int
 CheckMixedMinimum(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
-    _In_ BOOLEAN GpuWins
+    _In_ BOOLEAN GpuWins,
+    _In_ BOOLEAN InjectFailure
     )
 {
     HRESULT Result;
@@ -456,6 +484,8 @@ CheckMixedMinimum(
     RetiredPass = 0;
     SpareResets = 0;
     GpuFirst = GpuWins;
+    FailCpuSpare = InjectFailure;
+    CpuAddFailures = 0;
     OriginalReset = GraphCuInterface.Reset;
     OriginalCpuReset = GraphInterface.Reset;
     GraphCuInterface.Reset = ContendedReset;
@@ -467,6 +497,15 @@ CheckMixedMinimum(
                                &Metrics);
     GraphInterface.Reset = OriginalCpuReset;
     GraphCuInterface.Reset = OriginalReset;
+    if (InjectFailure) {
+        if (Result == PH_E_SYSTEM_CALL_FAILED && CpuAddFailures == 1 &&
+            RetiredPass == 1 && SpareResets == 1) {
+            return 0;
+        }
+        fprintf(stderr, "Mixed CPU AddKeys failure: result=0x%08x calls=%ld\n",
+                (unsigned)Result, (long)CpuAddFailures);
+        return 1;
+    }
     if (Result != S_OK || RetiredPass != 1 || SpareResets != 1 ||
         Metrics.NumberOfAttempts != 2 || Metrics.NumberOfSolutionsFound != 2) {
         fprintf(stderr,
@@ -991,6 +1030,7 @@ main(
     )
 {
     int Devices = 0;
+    int Major = 0;
     int ExitCode;
     HRESULT Result;
     cudaError_t Status;
@@ -1011,9 +1051,23 @@ main(
         fprintf(stderr, "No CUDA device available.\n");
         return 77;
     }
+
+    //
+    // The raw pool tests exercise the default device (ordinal zero).
+    //
+
+    if (Status == cudaSuccess) {
+        Status = cudaDeviceGetAttribute(&Major,
+                                        cudaDevAttrComputeCapabilityMajor,
+                                        0);
+    }
     if (Status != cudaSuccess) {
         fprintf(stderr, "CUDA probe failed: %s\n", cudaGetErrorString(Status));
         return 1;
+    }
+    if (Major < 7) {
+        fprintf(stderr, "Chm02 requires SM 7.0 or later on device 0.\n");
+        return 77;
     }
 
     Result = PhOnlineJitOpen(&Online);
@@ -1042,10 +1096,13 @@ main(
                                        TableCreateParameterMaxAttemptsId);
         }
         if (ExitCode == 0) {
-            ExitCode = CheckMixedMinimum(Online, FALSE);
+            ExitCode = CheckMixedMinimum(Online, FALSE, TRUE);
         }
         if (ExitCode == 0) {
-            ExitCode = CheckMixedMinimum(Online, TRUE);
+            ExitCode = CheckMixedMinimum(Online, FALSE, FALSE);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckMixedMinimum(Online, TRUE, FALSE);
         }
     } else {
         ExitCode = CheckAssignmentFailures(Online);
