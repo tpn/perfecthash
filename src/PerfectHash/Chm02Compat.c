@@ -444,6 +444,15 @@ Return Value:
         goto Error;
     }
 
+    //
+    // Include the initial upload wait and all resizes in one deadline.
+    //
+
+    if (Table->MaxSolveTimeInSeconds > 0) {
+        Context->SolveDeadlineMilliseconds = GetTickCount64() +
+            (ULONGLONG)Table->MaxSolveTimeInSeconds * 1000;
+    }
+
 RetryWithLargerTableSize:
 
     Event = (PHANDLE)&Context->FirstEvent;
@@ -517,11 +526,6 @@ RetryWithLargerTableSize:
             PH_ERROR(PrepareTableOutputDirectory, Result);
             goto Error;
         }
-    }
-
-    if (Table->MaxSolveTimeInSeconds > 0 && Attempt == 1) {
-        Context->SolveDeadlineMilliseconds = GetTickCount64() +
-            (ULONGLONG)Table->MaxSolveTimeInSeconds * 1000;
     }
 
     //

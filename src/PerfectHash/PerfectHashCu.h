@@ -462,7 +462,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PERFECT_HASH_TABLE_CREATE_FLAGS GraphFlags;
     PCUNICODE_STRING CuRngName;
     PERFECT_HASH_CU_RNG_ID CuRngId;
-    ULONG Padding1;
+    volatile LONG DiscardPool;
     ULONGLONG CuRngSeed;
     ULONGLONG CuRngSubsequence;
     ULONGLONG CuRngOffset;

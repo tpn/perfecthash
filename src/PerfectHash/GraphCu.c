@@ -2073,6 +2073,67 @@ DEFINE_VALIDATE_GPU_ORDER(ValidateGpuOrder32,
                           Vertices3,
                           Edges3);
 
+//
+// Hash on the CPU without building or dirtying the comparison graph.
+// A duplicate unordered pair within a warp takes precedence over any
+// self-loop, even one seen earlier. Warps restart at each block.
+//
+
+static
+HRESULT
+GraphCuCpuHashResult(
+    _In_ PGRAPH Graph,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) PKEY Keys
+    )
+{
+    ULONG Edge;
+    ULONGLONG Pairs[32];
+    HRESULT Result = S_OK;
+    ULONG Threads = Graph->CuThreadsPerBlock;
+    PGRAPH Cpu = Graph->CpuGraph;
+    PPERFECT_HASH_TABLE Table = Graph->Context->Table;
+
+    if (!Cpu) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+
+    for (Edge = 0; Edge < NumberOfKeys; Edge++) {
+        ULONG Other;
+        ULONG Lane = (Threads ? Edge % Threads : Edge) % ARRAYSIZE(Pairs);
+        ULARGE_INTEGER Pair;
+
+        if (IsUsingAssigned16(Cpu)) {
+            ULONG_INTEGER Small;
+
+            Small.LongPart = PhChm01HashPair16(Table, Keys[Edge],
+                                               &Cpu->FirstSeed,
+                                               (USHORT)Table->HashMask);
+            Pair.LowPart = Small.LowPart;
+            Pair.HighPart = Small.HighPart;
+        } else {
+            Pair.QuadPart = PhChm01HashPair32(Table, Keys[Edge],
+                                             &Cpu->FirstSeed,
+                                             Table->HashMask);
+        }
+        if (Pair.LowPart == Pair.HighPart) {
+            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+        } else if (Pair.LowPart > Pair.HighPart) {
+            ULONG First = Pair.LowPart;
+
+            Pair.LowPart = Pair.HighPart;
+            Pair.HighPart = First;
+        }
+        for (Other = 0; Other < Lane; Other++) {
+            if (Pairs[Other] == Pair.QuadPart) {
+                return PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE;
+            }
+        }
+        Pairs[Lane] = Pair.QuadPart;
+    }
+    return Result;
+}
+
 HRESULT
 GraphCuAddKeys(
     _In_ PGRAPH Graph,
@@ -2087,14 +2148,6 @@ GraphCuAddKeys(
     HRESULT Expected = S_OK;
     PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
     PPH_CU_CANDIDATE Candidate = Runtime->Current;
-
-    //
-    // Keys have already been prepared on the GPU, so we don't need to use
-    // these parameters.
-    //
-
-    UNREFERENCED_PARAMETER(NumberOfKeys);
-    UNREFERENCED_PARAMETER(Keys);
 
     Cu = Graph->CuSolveContext->DeviceContext->Cu;
 
@@ -2144,6 +2197,17 @@ GraphCuAddKeys(
                 (unsigned)Graph->CuHashKeysResult,
                 (unsigned)Graph->CuVertexCollisionFailures,
                 (unsigned)Graph->CuWarpVertexCollisionFailures);
+    }
+
+    if (Graph->Context->Table->TableCreateFlags.CompareGpuAndCpuGraphs &&
+        (SUCCEEDED(Result) ||
+         Result == PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE ||
+         Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE)) {
+        if (Graph->CuHashKeysResult != Result ||
+            (FAILED(Result) &&
+             GraphCuCpuHashResult(Graph, NumberOfKeys, Keys) != Result)) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
     }
 
     return Result;

@@ -568,8 +568,8 @@ CreateCuRuntimeContext(
 }
 
 //
-// Check the frame we own. Never clear or replace the caller's context,
-// even when a driver error was reported during the pop.
+// Restore an unexpected caller frame only after a successful pop.
+// A failed pop does not provide a reliable context handle.
 //
 
 _Use_decl_annotations_
@@ -588,8 +588,18 @@ PopChm02Context(
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
-    return Popped == DeviceContext->Context ? S_OK :
-                                             PH_E_INVARIANT_CHECK_FAILED;
+    if (Popped == DeviceContext->Context) {
+        return S_OK;
+    }
+    if (Popped) {
+        CuResult = Cu->CtxPushCurrent(Popped);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPushCurrent, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+
+    return PH_E_INVARIANT_CHECK_FAILED;
 }
 
 static

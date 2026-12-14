@@ -1158,6 +1158,32 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
                     PhOnlineJitHashXorShiftMultiplyRX,
                     PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
     SCOPED_TRACE(hash);
+
+    // Exercise device seed normalization at the first batched size, in
+    // addition to the scalar and downsized-key cases below. The solver
+    // checks every committed seed against the host Philox sequence.
+    ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(raw, 70, 1), S_OK);
+    for (uint32_t mode : {0u, bipartite, fast}) {
+      SCOPED_TRACE(mode);
+      std::array<uint32_t, 128> keys{};
+      std::array<uint32_t, 128> indexes{};
+      for (uint32_t i = 0; i < keys.size(); ++i) {
+        keys[i] = (i + 1) * 2654435761u;
+      }
+      std::sort(keys.begin(), keys.end());
+      PH_ONLINE_JIT_TABLE *created = nullptr;
+      ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), keys.size(),
+                                           gpu | mode, &created), S_OK);
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          table(created, &PhOnlineJitReleaseTable);
+      ASSERT_EQ(PhOnlineJitIndex32Batch(created, keys.data(), keys.size(),
+                                        indexes.data()), S_OK);
+      for (uint32_t i = 0; i < keys.size(); ++i) {
+        ASSERT_EQ(indexes[i], i);
+      }
+    }
+    ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(raw, 0, 0), S_OK);
+
     for (uint32_t mode : {0u, bipartite | wide, fast, fast | wide}) {
       SCOPED_TRACE(mode);
       const bool downsize = (mode & fast) != 0;

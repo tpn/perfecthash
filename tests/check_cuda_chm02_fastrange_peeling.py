@@ -653,6 +653,48 @@ def main() -> int:
             verify_fastrange_pht1(table, keys_70k_z, row, assigned16=False)
             verify_loaded_pht1_via_table_index(exe, table, keys_70k_z)
 
+        # GRAPH32 bitmaps with a full reset, outside batching. Five resizes
+        # put V above 2^22 and V/8 < N <= V/2. Serial peeling leaves 29,740
+        # edges on subsequence 17. Subsequence 18 must solve on the retry.
+        bitmap_path = root / "Bitmap-700001.keys"
+        write_keys(bitmap_path, list(range(700001)))
+        expected_bitmap = {
+            "NumberOfVertices": 4486592,
+            "Attempts": 2,
+            "CyclicGraphFailures": 1,
+            "HighestDeletedEdgesCount": 670261,
+            "GpuAndCpuAddKeysSuccess": 0,
+            "RngWinningSubsequence": 18,
+            "Seed1": 324275595,
+            "Seed2": 1550892261,
+            "Seed3": 420873472,
+        }
+        for fallback in ("0", "1"):
+            row, _ = run_chm02(
+                exe,
+                bitmap_path,
+                root / f"out-bitmap-{fallback}",
+                "Mulshrolate2RX",
+                [
+                    "--UseFastRange", "--NoFileIo",
+                    "--InitialNumberOfTableResizes=5",
+                    "--MaxNumberOfTableResizes=5",
+                    "--AttemptsBeforeTableResize=2",
+                    "--SkipMemoryCoverageInFirstGraphWinsMode",
+                    "--Rng=Philox43210", "--RngSeed=2026", "--RngSubsequence=16",
+                ],
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
+                require_debug_tokens=False,
+            )
+            if row["UsedAssigned16"] != "N" or int(row["CuVerifyMicroseconds"]) <= 0:
+                raise AssertionError("Expected GPU verification of a GRAPH32 table")
+            for field, expected in expected_bitmap.items():
+                if int(row[field], 0) != expected:
+                    raise AssertionError(
+                        f"Bitmap (fallback={fallback}) expected "
+                        f"{field}={expected}, got {row[field]}"
+                    )
+
         # 4. Device-resident non-cooperative single-block peeling (V <= 262,144)
         hologram_copy = root / "HologramWorld-31016.keys"
         hologram_copy.write_bytes(hologram_keys.read_bytes())

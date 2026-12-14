@@ -1764,7 +1764,18 @@ SolveChm02Graph(
 
     for (Index = 1; ; Index++) {
         Result = EnterChm02SolvingLoop(Graph);
-        if (Result != E_OUTOFMEMORY || IsGraphInfoLoaded(Graph) ||
+        if (Result != E_OUTOFMEMORY) {
+            break;
+        }
+
+        //
+        // Keep this indication across resizes. GraphMemoryFailures is
+        // reset on each pass, and a timeout or a peer's win can mask
+        // an initial allocation failure in the final result.
+        //
+
+        InterlockedCompareExchange(&Runtime->DiscardPool, 1, 0);
+        if (IsGraphInfoLoaded(Graph) ||
             !GraphShouldWeContinueTryingToSolve(Graph) ||
             !Runtime->Ordered || Context->Attempts ||
             Index >= Context->CuConcurrency) {
@@ -2002,12 +2013,13 @@ Routine Description:
     //
     // A failed launch can invalidate a solver pool, even when the
     // caller sees a translated error such as PH_E_TABLE_VERIFICATION_FAILED.
-    // Allocation failures can leave buffers on an unused spare graph.
-    // Both coordinators report memory pressure with informational codes.
-    // The workers have drained, so release these pools before retrying.
+    // All workers and file callbacks have drained. Discard the pool
+    // after an allocation failure, including any remaining device keys
+    // and CPU oracle storage, even when another worker succeeded.
     //
 
     if (FAILED(Result) ||
+        (Context->CuRuntimeContext && Context->CuRuntimeContext->DiscardPool) ||
         Result == PH_I_OUT_OF_MEMORY ||
         Result == PH_I_CUDA_OUT_OF_MEMORY ||
         Result == PH_I_LOW_MEMORY ||

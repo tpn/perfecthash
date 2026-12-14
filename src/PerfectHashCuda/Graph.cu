@@ -2306,11 +2306,15 @@ GraphCuRunIsAcyclicMultiLaunch(
             //
             // This path scans vertices instead of edges. Build the complete
             // incidence table before either frontier overwrites the bitmaps.
-            // Clear even when the previous cooperative attempt suppressed
-            // the next full reset.
+            // GraphCuReset clears a newly loaded graph and never skips
+            // the clear after a peel with a CPU oracle. Only a sparse
+            // retry without the oracle can retain stale incidences. Check
+            // the global attempt as well in case ThreadAttempt wrapped.
             //
 
-            if (GraphCuUseSparseReset(HostGraph)) {
+            if (GraphCuUseSparseReset(HostGraph) && !HostGraph->CpuGraph &&
+                (HostGraph->ThreadAttempt != 1 ||
+                 HostGraph->Attempt > UINT32_MAX)) {
                 CUDA_CALL(cudaMemsetAsync(HostGraph->CuDeviceVertices3,
                                           0,
                                           sizeof(VERTEX3) * NumberOfVertices,
