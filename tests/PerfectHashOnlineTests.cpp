@@ -394,6 +394,20 @@ protected:
   HMODULE module_ = nullptr;
 };
 
+TEST_F(PerfectHashOnlineTests, RejectsBinaryOutputBeforeLoadingKeys) {
+  // Duplicate keys would fail validation if the loader ran first.
+  std::vector<ULONG> keys = {1, 1};
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.BinaryOnly = TRUE;
+  PPERFECT_HASH_TABLE table = nullptr;
+  HRESULT result = online_->Vtbl->CreateTableFromKeys(
+      online_, PerfectHashChm01AlgorithmId,
+      PerfectHashHashMultiplyShiftRFunctionId, PerfectHashAndMaskFunctionId,
+      sizeof(ULONG), keys.size(), keys.data(), nullptr, &flags, nullptr, &table);
+  EXPECT_EQ(result, PH_E_INVALID_TABLE_CREATE_FLAGS);
+  EXPECT_EQ(table, nullptr);
+}
+
 TEST_F(PerfectHashOnlineTests, UnsolvedTableDoesNotReturnAHandle) {
   // Identical fixed multipliers produce identical vertices for every key.
   std::vector<ULONG> keys = {1, 3, 5, 7};

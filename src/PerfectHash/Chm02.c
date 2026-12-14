@@ -1395,8 +1395,6 @@ Cleanup:
         Table->TableInfoOnDisk = NULL;
     }
 
-    RELEASE(Table->OutputPath);
-
     return Result;
 }
 

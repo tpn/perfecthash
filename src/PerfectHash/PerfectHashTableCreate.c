@@ -208,6 +208,9 @@ Return Value:
     VALIDATE_FLAGS(TableCreate, TABLE_CREATE, ULongLong);
 
 #ifdef PH_ONLINE_ONLY
+    if (TableCreateFlags.BinaryOnly) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
     TableCreateFlags.NoFileIo = TRUE;
 #endif
 
@@ -462,7 +465,27 @@ Return Value:
     Result = CreationRoutines[AlgorithmId](Table);
 
     if (Table->OutputDirectory) {
-        CloseResult = Table->OutputDirectory->Vtbl->Close(Table->OutputDirectory);
+        PPERFECT_HASH_DIRECTORY Directory = Table->OutputDirectory;
+
+        //
+        // All file work has finished. Publish a binary pair only after
+        // success, using the final path even if several resizes occurred.
+        // A failed full build must also cancel any pending directory move.
+        // Exhausting the resize budget is an informational result.
+        //
+
+        if (Result == S_OK && TableCreateFlags.BinaryOnly) {
+            Result = Directory->Vtbl->ScheduleRename(Directory,
+                                                      Table->OutputPath);
+        }
+
+        if (Result != S_OK) {
+            AcquirePerfectHashDirectoryLockExclusive(Directory);
+            RELEASE(Directory->RenamePath);
+            ReleasePerfectHashDirectoryLockExclusive(Directory);
+        }
+
+        CloseResult = Directory->Vtbl->Close(Directory);
         if (FAILED(CloseResult)) {
 
             //
@@ -475,6 +498,8 @@ Return Value:
             Result = CloseResult;
         }
     }
+
+    RELEASE(Table->OutputPath);
 
     //
     // Use an empty (0) end of file if we're ignoring previous table size, or

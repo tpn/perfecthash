@@ -22,6 +22,16 @@ Abstract:
 #include "stdafx.h"
 
 //
+// Compare rename paths using the native path case convention.
+//
+
+#ifdef PH_WINDOWS
+#define PH_PATH_CASE_INSENSITIVE TRUE
+#else
+#define PH_PATH_CASE_INSENSITIVE FALSE
+#endif
+
+//
 // Define private vtbl method(s).
 //
 

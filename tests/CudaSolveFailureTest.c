@@ -56,6 +56,9 @@ static volatile LONG SpareResets;
 static BOOLEAN ResizeAfterWinner;
 static PGRAPH_LOAD_INFO OriginalLoadInfo;
 static BOOLEAN FailSpareLoad;
+static BOOLEAN InjectComparison;
+static PGRAPH OrderGraph;
+static PCU_MEMCPY_DEVICE_TO_HOST_ASYNC OriginalOrderCopy;
 static PPERFECT_HASH_CONTEXT_CREATE_INSTANCE OriginalCreateInstance;
 
 static
@@ -181,9 +184,11 @@ FailCpuAddKeys(
     _In_reads_(NumberOfKeys) PKEY Keys
     )
 {
-    UNREFERENCED_PARAMETER(Graph);
     UNREFERENCED_PARAMETER(NumberOfKeys);
     UNREFERENCED_PARAMETER(Keys);
+    if (Graph->Context->Table->TableCreateFlags.CompareGpuAndCpuGraphs) {
+        return PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+    }
     InterlockedIncrement(&CpuAddFailures);
     return PH_E_SYSTEM_CALL_FAILED;
 }
@@ -527,6 +532,15 @@ LaunchBatchWithFault(
         }
     }
     Result = Probe.Launch(Batch, Stream);
+
+    //
+    // A cooperative device can run each of these small packets. Once
+    // scratch is available, no curated hash may decline the launch.
+    //
+
+    if (Probe.Fault == ObserveHash && Result == PH_E_NOT_IMPLEMENTED) {
+        return E_UNEXPECTED;
+    }
     if (Result == S_OK) {
         Probe.LaunchMask |= Mask;
     }
@@ -627,13 +641,14 @@ FailAssignedAllocation(
 
 static
 BOOLEAN
-HasSolverArrays(
+HasSolverState(
     _In_ PGRAPH Graph
     )
 {
     PASSIGNED_MEMORY_COVERAGE Coverage = &Graph->AssignedMemoryCoverage;
 
-    return (Graph->Order || Graph->Assigned || Graph->CuDeviceGraphStaging ||
+    return (IsGraphInfoLoaded(Graph) || Graph->LastLoadedNumberOfVertices ||
+            Graph->Order || Graph->Assigned || Graph->CuDeviceGraphStaging ||
             Coverage->NumberOfAssignedPerPage ||
             Coverage->NumberOfAssignedPerCacheLine ||
             Coverage->NumberOfAssignedPerLargePage ||
@@ -681,7 +696,7 @@ LoadWithAssignedFailure(
     Cu->MemAlloc = FailAssignedAllocation;
     Result = OriginalLoadInfo(Graph);
     Cu->MemAlloc = Probe.MemAlloc;
-    Probe.RolledBack = (Result == E_OUTOFMEMORY && !HasSolverArrays(Graph));
+    Probe.RolledBack = (Result == E_OUTOFMEMORY && !HasSolverState(Graph));
     return Result;
 }
 
@@ -732,8 +747,8 @@ LoadWithCoordinatorFailure(
 
     Spare = Workers->SolveContexts[0].HostSpareGraph;
     if (!Probe.OrderAllocated || !Probe.Injected || !Probe.RolledBack ||
-        HasSolverArrays(Workers->SolveContexts[0].HostGraph) ||
-        (Spare && HasSolverArrays(Spare))) {
+        HasSolverState(Workers->SolveContexts[0].HostGraph) ||
+        (Spare && HasSolverState(Spare))) {
         return E_UNEXPECTED;
     }
     return OriginalLoadInfo(Graph);
@@ -1704,6 +1719,54 @@ FailSpareCreation(
 }
 
 static
+CU_RESULT
+CopyInvalidOrder(
+    _Out_writes_bytes_(ByteCount) PVOID Destination,
+    _In_ CU_DEVICE_POINTER Source,
+    _In_ SIZE_T ByteCount,
+    _In_opt_ CU_STREAM Stream
+    )
+{
+    if (Destination != OrderGraph->Order ||
+        Source != (CU_DEVICE_POINTER)OrderGraph->CuDeviceOrder ||
+        ByteCount != OrderGraph->Info->OrderSizeInBytes) {
+        return OriginalOrderCopy(Destination, Source, ByteCount, Stream);
+    }
+
+    //
+    // An out-of-range edge in either width. Leave the device order intact.
+    //
+
+    memset(Destination, 0xff, ByteCount);
+    InterlockedIncrement(&OperationCalls);
+    return CUDA_SUCCESS;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+CheckInvalidOrder(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PCU Cu = Graph->CuSolveContext->DeviceContext->Cu;
+
+    //
+    // Only the single-worker case replaces the download during comparison.
+    //
+
+    Graph->Vtbl->IsAcyclic = GraphCuInterface.IsAcyclic;
+    OrderGraph = Graph;
+    OriginalOrderCopy = Cu->MemcpyDtoHAsync;
+    Cu->MemcpyDtoHAsync = CopyInvalidOrder;
+    Result = GraphCuInterface.IsAcyclic(Graph);
+    Cu->MemcpyDtoHAsync = OriginalOrderCopy;
+    OrderGraph = NULL;
+    return Result;
+}
+
+static
 HRESULT
 STDAPICALLTYPE
 LoadWithSpareFailure(
@@ -1726,7 +1789,22 @@ LoadWithSpareFailure(
         }
         return E_OUTOFMEMORY;
     }
-    return OriginalLoadInfo(Graph);
+    Result = OriginalLoadInfo(Graph);
+    if (Result == S_OK && InjectComparison) {
+
+        //
+        // Simulate a disagreement after the GPU accepts the known seeds.
+        //
+
+        if (OperationError == PH_E_INVARIANT_CHECK_FAILED) {
+            Graph->Vtbl->IsAcyclic = CheckInvalidOrder;
+        } else if (OperationError == PH_E_GRAPH_CYCLIC_FAILURE) {
+            Graph->CpuGraph->Vtbl->IsAcyclic = FailGraphOperation;
+        } else {
+            Graph->CpuGraph->Vtbl->AddKeys = FailCpuAddKeys;
+        }
+    }
+    return Result;
 }
 
 static PCU_CTX_POP_CURRENT OriginalPop;
@@ -2075,6 +2153,10 @@ typedef enum _SOLVER_REUSE_ACTION {
     WarpCollision,
     FailWorker,
     FailVerify,
+    CpuCollision,
+    CpuCycle,
+    ParanoidCycle,
+    InvalidGpuOrder,
     FailSync,
     FailOutputCopy,
     FailOutputSync,
@@ -2085,6 +2167,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     ParanoidCheck,
     CompareGraphs,
     RejectWinner,
+    ParanoidRejectWinner,
     RejectVertex,
     RejectWarp,
     WrongHashStatus,
@@ -2206,6 +2289,10 @@ CheckSolverReuse(
         { 0, 0, FailOutputCopy },
         { 0, 0, SolveNormally },
         { 0, 0, FailOutputSync },
+        { 2, 0, CpuCollision },
+        { 2, 0, CpuCycle },
+        { 2, 0, ParanoidCycle },
+        { 2, 0, InvalidGpuOrder },
         { 1, 0, SolveNormally },
         { 2, 0, FailLoad },
         { 1, 0, SolveNormally },
@@ -2226,6 +2313,7 @@ CheckSolverReuse(
         { 1, 0, OtherDevice },
         { 1, 0, SolveNormally },
         { 1, 0, ParanoidCheck },
+        { 1, 0, ParanoidRejectWinner },
         { 1, 0, SolveNormally },
         { 1, 0, CompareGraphs },
         { 1, 0, ShortPeel },
@@ -2269,6 +2357,7 @@ CheckSolverReuse(
     ULONG GraphIndex;
     BOOLEAN Debug = IsPerfectHashCudaDebugEnabled();
     BOOLEAN Oracle;
+    BOOLEAN InjectCycle;
     PGRAPH Graph;
     CALLER_STACK Caller = { 0 };
     ULONG Threads[] = { 128, 256 };
@@ -2353,9 +2442,25 @@ CheckSolverReuse(
                 PerfectHashHashMultiplyShiftRXFunctionId);
         Flags.Quiet = (Action != ToggleQuiet);
         Flags.SkipGraphVerification = (Action == SkipCheck);
-        Flags.Paranoid = (Action == ParanoidCheck);
-        InjectPeel = (Action == RejectWinner || Action == ShortPeel);
-        Flags.CompareGpuAndCpuGraphs = (Action == CompareGraphs || InjectPeel);
+        Flags.Paranoid = (Action == ParanoidCheck || Action == ParanoidCycle ||
+                          Action == ParanoidRejectWinner);
+        InjectPeel = (Action == RejectWinner || Action == ShortPeel ||
+                      Action == ParanoidRejectWinner);
+        InjectCycle = (Action == CpuCycle || Action == ParanoidCycle);
+        InjectComparison = (Action == CpuCollision || InjectCycle ||
+                            Action == InvalidGpuOrder);
+        Flags.CompareGpuAndCpuGraphs = (
+            Action == CompareGraphs ||
+            ((InjectComparison || InjectPeel) && !Flags.Paranoid)
+        );
+        if (Action == InvalidGpuOrder) {
+            OperationCalls = 0;
+            OperationError = PH_E_INVARIANT_CHECK_FAILED;
+        } else if (InjectComparison) {
+            OperationError = (InjectCycle ?
+                              PH_E_GRAPH_CYCLIC_FAILURE :
+                              PH_E_GRAPH_VERTEX_COLLISION_FAILURE);
+        }
         Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
         Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
                                       ARRAYSIZE(Values));
@@ -2554,6 +2659,22 @@ CheckSolverReuse(
                                     GpuWorkers))) {
             Result = E_UNEXPECTED;
             goto End;
+        }
+        if (InjectComparison) {
+            if (Result != PH_E_INVARIANT_CHECK_FAILED ||
+                Context->Attempts != 1 ||
+                Context->CyclicGraphFailures != 0 ||
+                Context->GpuAndCpuIsAcyclicSuccess != 0 ||
+                (Action == InvalidGpuOrder &&
+                 (OperationCalls != 1 ||
+                  Context->GpuAndCpuAddKeysSuccess != 1)) ||
+                Context->GpuAddKeysSuccessButCpuAddKeysFailures !=
+                    (Action == CpuCollision) ||
+                Context->GpuIsAcyclicButCpuIsCyclicFailures != InjectCycle) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+            continue;
         }
         if (Action == FailSync && !StopSolving(Context)) {
             Result = E_UNEXPECTED;

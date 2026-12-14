@@ -2047,7 +2047,7 @@ Return Value:
     Rtl = File->Rtl;
     Equal = Rtl->RtlEqualUnicodeString(&File->Path->FullPath,
                                        &NewPath->FullPath,
-                                       TRUE);
+                                       PH_PATH_CASE_INSENSITIVE);
 
     if (Equal) {
         Result = PH_E_RENAME_PATH_IS_SAME_AS_CURRENT_PATH;

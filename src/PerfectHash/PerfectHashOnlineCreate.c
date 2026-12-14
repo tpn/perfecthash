@@ -288,6 +288,9 @@ Return Value:
     // Online creation never writes output files.
     //
 
+    if (TableCreateFlags.BinaryOnly) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
     TableCreateFlags.NoFileIo = TRUE;
 
     if (!ARGUMENT_PRESENT(TableCreateParameters)) {

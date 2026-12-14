@@ -47,7 +47,7 @@ PrepareCMakeListsTextFileChm01(
     Keys = Table->Keys;
     File = *Item->FilePointer;
     ParentDirectory = File->ParentDirectory;
-    Path = ParentDirectory->Path;
+    Path = GetActiveDirPath(ParentDirectory);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
     TableInfoOnDisk = Table->TableInfoOnDisk;

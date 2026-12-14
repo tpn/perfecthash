@@ -1179,6 +1179,11 @@ Return Value:
     Context->State.MaxAttemptsReached = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;
 
+    Context->GpuAddKeysSuccessButCpuAddKeysFailures = 0;
+    Context->GpuIsAcyclicButCpuIsCyclicFailures = 0;
+    Context->GpuAndCpuAddKeysSuccess = 0;
+    Context->GpuAndCpuIsAcyclicSuccess = 0;
+
     Context->CyclicGraphFailures = 0;
     Context->VertexCollisionFailures = 0;
     Context->WarpVertexCollisionFailures = 0;

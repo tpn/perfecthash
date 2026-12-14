@@ -1334,8 +1334,6 @@ Cleanup:
         Table->TableInfoOnDisk = NULL;
     }
 
-    RELEASE(Table->OutputPath);
-
     //
     // Destroy the threadpools if applicable.
     //

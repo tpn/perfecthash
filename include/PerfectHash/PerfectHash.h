@@ -3209,9 +3209,9 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG UseGdbForHostDebugging:1;
 
         //
-        // When set, indicates that each step of a GPU solver graph should be
-        // validated against the corresponding CPU solver graph.  This is only
-        // applicable to the Chm02 algorithm.
+        // For Chm02, check CPU key insertion, validate the GPU peel order
+        // and run an independent CPU peel. Assignment and verification
+        // stay on the GPU.
         //
 
         ULONGLONG CompareGpuAndCpuGraphs:1;
@@ -3256,10 +3256,13 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG DisableOddSeeds:1;
 
         //
-        // Unused bits.
+        // Write the table and its :Info stream without generating source
+        // or build files. CSV output and verification are independent.
+        // Incompatible with NoFileIo.
         //
 
-        ULONGLONG Unused:18;
+        ULONGLONG BinaryOnly:1;
+        ULONGLONG Unused:17;
     };
 
     LONGLONG AsLongLong;
@@ -3297,6 +3300,10 @@ IsValidTableCreateFlags(
 {
 
     if (!ARGUMENT_PRESENT(TableCreateFlags)) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
+
+    if (TableCreateFlags->BinaryOnly && TableCreateFlags->NoFileIo) {
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 

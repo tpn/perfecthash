@@ -457,11 +457,56 @@ def check_warp_collisions(exe: str, root: Path) -> None:
                     )
 
 
+def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
+    # Reuse the worker with a different key set. The CPU peel state and
+    # comparison counters must both start fresh for the second table.
+    inputs = root / "bulk-keys"
+    output = root / "bulk-out"
+    inputs.mkdir()
+    output.mkdir()
+    names = {70000: "First", 78000: "Second"}
+    for count, name in names.items():
+        write_keys(inputs / f"{name}.keys", make_sorted_keys(count, include_zero=True))
+
+    env = dict(os.environ)
+    env.pop("PH_DEBUG_CUDA_CHM02", None)
+    subprocess.run(
+        [
+            bulk, str(inputs), str(output), "Chm02", "MultiplyXorShiftMultiplyRX",
+            "And", "1", "--CuConcurrency=1", "--UseFastRange", "--BinaryOnly",
+            "--CompareGpuAndCpuGraphs", "--SkipMemoryCoverageInFirstGraphWinsMode",
+            "--Rng=Philox43210", "--RngSeed=0", "--CuRngSeed=0",
+        ],
+        env=env,
+        timeout=180,
+        check=True,
+    )
+    (report,) = output.glob("*.csv")
+    with report.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    if sorted(int(row["NumberOfKeys"]) for row in rows) != sorted(names):
+        raise AssertionError("Expected one bulk result for each input")
+    for row in rows:
+        count = int(row["NumberOfKeys"])
+        if (
+            row["TableCreateResult"] != "S_OK"
+            or int(row["GpuAddKeysSuccessButCpuAddKeysFailures"]) != 0
+            or int(row["GpuAndCpuAddKeysSuccess"]) != 1
+            or int(row["GpuAndCpuIsAcyclicSuccess"]) != 1
+            or int(row["GpuIsAcyclicButCpuIsCyclicFailures"]) != 0
+        ):
+            raise AssertionError(f"Unexpected comparison for {count} keys: {row}")
+        (table,) = output.rglob(f"{names[count]}*.pht1")
+        keys = make_sorted_keys(count, include_zero=True)
+        verify_fastrange_pht1(table, keys, row, assigned16=False)
+        verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
 def main() -> int:
     if len(sys.argv) < 3:
         raise SystemExit(
             "Usage: check_cuda_chm02_fastrange_peeling.py "
-            "<PerfectHashCreate> <HologramKeys>"
+            "<PerfectHashCreate> <HologramKeys> [PerfectHashBulkCreate]"
         )
 
     exe = sys.argv[1]
@@ -470,6 +515,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
         check_warp_collisions(exe, root)
+        if len(sys.argv) > 3:
+            check_bulk_comparison(exe, sys.argv[3], root)
 
         # 1. Bipartite Assigned16 + literal key 0 (file-backed + Table->Load/Index)
         keys_12k_z = make_sorted_keys(12000, include_zero=True)
@@ -578,6 +625,44 @@ def main() -> int:
                     f"Expected UsedAssigned16=N for 70k FastRange ({hash_name}), "
                     f"got {row_fr32['UsedAssigned16']}"
                 )
+
+        # Only explicit diagnostics require CPU replay. Skipping the
+        # final verification is independent of checking the peel.
+        skip = "--SkipMemoryCoverageInFirstGraphWinsMode"
+        for mode, flags in (
+            ("device", [skip]),
+            ("coverage", []),
+            ("compare", [skip, "--CompareGpuAndCpuGraphs"]),
+            ("paranoid", [skip, "--Paranoid"]),
+            ("unverified", [skip, "--SkipGraphVerification"]),
+            ("check-only", [skip, "--CompareGpuAndCpuGraphs",
+                            "--SkipGraphVerification"]),
+        ):
+            out_dir = root / f"out-binary-{mode}"
+            row, stderr = run_chm02(
+                exe, path_70k_z, out_dir, "MultiplyXorShiftMultiplyRX",
+                ["--BinaryOnly", "--UseFastRange", "--Rng=Philox43210",
+                 "--RngSeed=0", *flags],
+                require_debug_tokens=False,
+            )
+            compare = mode in ("compare", "check-only")
+            oracle = compare or mode == "paranoid"
+            for token in ("PH_CHM02_CUDA_ORDER_OK", "CpuAcyclicOracleResult=0x00000000"):
+                if (token in stderr) != compare:
+                    raise AssertionError(f"{mode}: unexpected comparison log: {stderr}")
+            for counter, expected in (
+                ("GpuAndCpuAddKeysSuccess", oracle),
+                ("GpuAndCpuIsAcyclicSuccess", oracle),
+                ("GpuIsAcyclicButCpuIsCyclicFailures", False),
+            ):
+                if (int(row[counter]) > 0) != expected:
+                    raise AssertionError(f"{mode}: unexpected {counter}={row[counter]}")
+            verified = mode not in ("unverified", "check-only")
+            if (int(row["CuVerifyMicroseconds"]) > 0) != verified:
+                raise AssertionError(f"{mode}: unexpected CUDA verification")
+            (table,) = out_dir.rglob("*.pht1")
+            verify_fastrange_pht1(table, keys_70k_z, row, assigned16=False)
+            verify_loaded_pht1_via_table_index(exe, table, keys_70k_z)
 
         # Sparse FastRange builds only the edges left after round zero.
         # Exercise a partial warp and the fallback that builds all edges.

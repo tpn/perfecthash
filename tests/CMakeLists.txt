@@ -57,6 +57,7 @@ endif()
 add_executable(perfecthash_unit_tests
     PerfectHashArgvTests.cpp
     PerfectHashOnlineJitTests.cpp
+    PerfectHashCudaDeviceViewTests.cpp
     PerfectHashOnlineTests.cpp
 )
 
@@ -327,6 +328,13 @@ target_compile_definitions(perfecthash_subset_hits_test PRIVATE _PERFECT_HASH_IN
 target_include_directories(perfecthash_subset_hits_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
 add_test(NAME perfecthash_unit_tests.KeysSubsetCacheLineHits COMMAND perfecthash_subset_hits_test)
 
+add_executable(perfecthash_keys_stats_test KeysStatsTest.c)
+target_link_libraries(perfecthash_keys_stats_test PRIVATE PerfectHashOnlineCoreStatic)
+target_compile_definitions(perfecthash_keys_stats_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+target_include_directories(perfecthash_keys_stats_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+add_test(NAME perfecthash_unit_tests.KeysStats32 COMMAND perfecthash_keys_stats_test)
+set_tests_properties(perfecthash_unit_tests.KeysStats32 PROPERTIES LABELS fast)
+
 add_executable(perfecthash_downsize64_test Downsize64Test.c)
 target_link_libraries(perfecthash_downsize64_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_downsize64_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
@@ -336,6 +344,25 @@ endif()
 target_include_directories(perfecthash_downsize64_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
 add_test(NAME perfecthash_unit_tests.Downsize64BitPermParity COMMAND perfecthash_downsize64_test)
 set_tests_properties(perfecthash_unit_tests.Downsize64BitPermParity PROPERTIES LABELS fast)
+
+if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+   CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+    add_executable(perfecthash_pilot_protection_test PilotJitProtectionTest.cpp)
+    target_link_libraries(perfecthash_pilot_protection_test PRIVATE
+        PerfectHashOnlineCoreStatic GTest::gtest_main)
+    target_compile_features(perfecthash_pilot_protection_test PRIVATE cxx_std_17)
+    perfecthash_apply_common_definitions(perfecthash_pilot_protection_test)
+    target_link_options(perfecthash_pilot_protection_test PRIVATE
+        "LINKER:--wrap=mprotect")
+    if(PERFECTHASH_ARCH_ARM64)
+        target_link_options(perfecthash_pilot_protection_test PRIVATE
+            "LINKER:--wrap=GraphHasNeon")
+    endif()
+    add_test(NAME perfecthash_unit_tests.PilotExecuteDenied
+        COMMAND perfecthash_pilot_protection_test)
+    set_tests_properties(perfecthash_unit_tests.PilotExecuteDenied PROPERTIES
+        LABELS fast ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+endif()
 
 add_executable(perfecthash_pilot_concurrency_test PilotMphfConcurrencyTest.c)
 target_link_libraries(perfecthash_pilot_concurrency_test PRIVATE PerfectHashOnlineCoreStatic)
@@ -379,6 +406,36 @@ if(PERFECTHASH_HAS_CUDA)
             LABELS "cuda"
             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1;CUDA_VISIBLE_DEVICES=-1"
         )
+
+        if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.2")
+            add_executable(perfecthash_cuda_pilot_device
+                PilotDeviceBuildTests.cu)
+            perfecthash_apply_cuda_settings(perfecthash_cuda_pilot_device)
+            set_target_properties(perfecthash_cuda_pilot_device PROPERTIES
+                CUDA_RUNTIME_LIBRARY Shared
+                CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+            target_link_libraries(perfecthash_cuda_pilot_device PRIVATE
+                PerfectHashCuda CUDA::cudart)
+            add_test(NAME perfecthash.cuda.pilot_device
+                     COMMAND perfecthash_cuda_pilot_device)
+            set_tests_properties(perfecthash.cuda.pilot_device PROPERTIES
+                LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
+        endif()
+
+        add_executable(perfecthash_cuda_device_view_test
+            PerfectHashCudaDeviceViewTest.cu)
+        perfecthash_apply_cuda_settings(perfecthash_cuda_device_view_test)
+        target_link_libraries(perfecthash_cuda_device_view_test PRIVATE
+            PerfectHash CUDA::cudart)
+        set_target_properties(perfecthash_cuda_device_view_test PROPERTIES
+            CUDA_RUNTIME_LIBRARY Shared
+            CUDA_STANDARD 17
+            CUDA_STANDARD_REQUIRED YES)
+        add_test(NAME perfecthash.cuda.device_view
+                 COMMAND perfecthash_cuda_device_view_test)
+        set_tests_properties(perfecthash.cuda.device_view PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
 
         add_executable(perfecthash_cuda_pilot_tests PilotMphfCudaTests.cpp)
         target_compile_features(perfecthash_cuda_pilot_tests PRIVATE cxx_std_17)
@@ -575,6 +632,13 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         NAME perfecthash.cli.nofileio
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_nofileio.py
             $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+    )
+
+    add_test(
+        NAME perfecthash.cli.binary-only
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_binary_only.py
+            $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+            $<$<TARGET_EXISTS:PerfectHashLLVM>:--jit>
     )
 
     add_test(
@@ -1171,6 +1235,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             NAME perfecthash.cuda.chm02.bipartite-fastrange-resize
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_fastrange_peeling.py
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
+                $<TARGET_FILE:PerfectHashBulkCreateExe>
         )
 
         add_test(

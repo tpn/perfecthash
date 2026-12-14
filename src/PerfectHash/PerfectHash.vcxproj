@@ -70,6 +70,7 @@
     <ClInclude Include="..\..\include\PerfectHash\PerfectHash.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnline.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineJit.h" />
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaDeviceView.cuh" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineJitCudaRuntime.cuh" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineRawdog.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h" />

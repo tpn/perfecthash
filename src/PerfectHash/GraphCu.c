@@ -2339,8 +2339,13 @@ GraphCuIsAcyclic(
     if (FAILED(Result)) {
         InterlockedIncrement64(
             &Context->GpuAddKeysSuccessButCpuAddKeysFailures);
-        if (Compare && Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE) {
-            return PH_E_INVARIANT_CHECK_FAILED;
+        if (Compare) {
+            Graph->Flags.IsAcyclic = FALSE;
+            Graph->CpuGraph->Flags.IsAcyclic = FALSE;
+            if (Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE ||
+                Result == PH_E_GRAPH_CYCLIC_FAILURE) {
+                return PH_E_INVARIANT_CHECK_FAILED;
+            }
         }
         return Result;
     }
@@ -2423,7 +2428,11 @@ GraphCuIsAcyclic(
         }
 
         CpuAcyclicResult = Graph->CpuGraph->Vtbl->IsAcyclic(Graph->CpuGraph);
-        if (IsCudaDebugGraph(Graph) || FAILED(GpuOrderValidationResult)) {
+        if (IsCudaDebugGraph(Graph) || FAILED(GpuOrderValidationResult) ||
+            FAILED(CpuAcyclicResult) ||
+            (Table->TableCreateFlags.CompareGpuAndCpuGraphs &&
+             !Table->TableCreateFlags.Silent &&
+             !Table->TableCreateFlags.Quiet)) {
             if (SUCCEEDED(GpuOrderValidationResult)) {
                 fprintf(stderr,
                         "[GraphCuIsAcyclic] GpuOrderValidationResult=0x%08x\n",

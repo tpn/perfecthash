@@ -224,6 +224,16 @@ Return Value:
         TableCreateFlags.AsULongLong = 0;
     }
 
+    Result = PerfectHashContextPrepareTableCreateFlags(
+        &TableCreateFlags,
+        ContextBulkCreateFlags.SkipTestAfterCreate,
+        ContextBulkCreateFlags.Compile,
+        TableCompileFlags.Jit
+    );
+    if (FAILED(Result)) {
+        return Result;
+    }
+
     if (!ARGUMENT_PRESENT(KeysDirectory)) {
         return E_POINTER;
     } else if (!IsValidMinimumDirectoryUnicodeString(KeysDirectory)) {
@@ -584,16 +594,6 @@ Return Value:
     KeysBaseAddress = NULL;
     NumberOfKeys.QuadPart = 0;
     CpuArchId = PerfectHashGetCurrentCpuArch();
-
-    //
-    // If we've been asked to skip testing after creation, we can toggle the
-    // CreateOnly flag in order to avoid some additional memory allocation
-    // and copying overhead.
-    //
-
-    if (ContextBulkCreateFlags.SkipTestAfterCreate) {
-        TableCreateFlags.CreateOnly = TRUE;
-    }
 
     do {
 

@@ -1561,6 +1561,33 @@ extern PERFECT_HASH_CONTEXT_TRY_PREPARE_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryPrepareCallbackTableValuesFile;
 extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
+
+//
+// Both the post-create test and JIT compilation need an in-memory table.
+// Only skip allocating and copying it when neither operation needs it.
+//
+
+FORCEINLINE
+HRESULT
+PerfectHashContextPrepareTableCreateFlags(
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_FLAGS Flags,
+    _In_ ULONG SkipTest,
+    _In_ ULONG Compile,
+    _In_ ULONG Jit
+    )
+{
+    if (Flags->BinaryOnly && Compile && !Jit) {
+        return PH_E_INVALID_TABLE_COMPILE_FLAGS;
+    }
+
+    if (SkipTest && !(Compile && Jit)) {
+        Flags->CreateOnly = TRUE;
+    } else if (Flags->CreateOnly) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
+
+    return S_OK;
+}
 #endif
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :
