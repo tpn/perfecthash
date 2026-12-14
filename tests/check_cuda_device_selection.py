@@ -107,6 +107,13 @@ def main():
         run(exe, keys, blocked, "0", file_io=True, expected_status=0xe0040224)
         if (binary.read_bytes(), info.read_bytes()) != saved:
             raise AssertionError("Project error damaged the published table")
+        project.rmdir()
+        header = blocked / "CompiledPerfectHash.h"
+        header.unlink()
+        header.mkdir()
+        run(exe, keys, blocked, "0", file_io=True, expected_status=0xe0040224)
+        if (binary.read_bytes(), info.read_bytes()) != saved:
+            raise AssertionError("Header error damaged the published table")
         if len(devices) >= 2:
             run(exe, keys, root / "forward", "0,1", devices[:2])
             run(exe, keys, root / "reverse", "1,0", [devices[1], devices[0]], file_io=True)

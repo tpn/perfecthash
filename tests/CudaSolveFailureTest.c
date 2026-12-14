@@ -644,6 +644,10 @@ LaunchBatchWithFault(
     if (Probe.Fault == RetryWithoutFault && !Probe.LaunchMask) {
         PH_CU_BATCH Invalid = *Batch;
 
+        if (Batch->Offset != 3) {
+            return E_UNEXPECTED;
+        }
+
         //
         // Reject an unknown packet version before submitting any work.
         //
@@ -1351,6 +1355,7 @@ CheckBatchFaults(
     BOOLEAN LoadFault;
     BOOLEAN RundownFault;
     BOOLEAN SecondWinner;
+    BOOLEAN OffsetRetry;
     ULONG ExpectedAttempts;
     ULONG Ordinals[] = { Online->CuDeviceOrdinal, 0 };
     ULONG Index;
@@ -1409,7 +1414,17 @@ CheckBatchFaults(
                         TableCreateParameterAttemptsBeforeTableResizeId);
         Params[4].AsULongLong = (Flags.FindBestGraph ? 1 : 128);
         SecondWinner = (Probe.Fault == SecondDeviceWinner);
-        if (SecondWinner) {
+        OffsetRetry = (Probe.Fault == RetryWithoutFault);
+        if (OffsetRetry) {
+            //
+            // Start at the last word of a Philox block. These retries
+            // require actual launches on every selected device.
+            //
+
+            Create.NumberOfElements = 6;
+            Params[5].Id = TableCreateParameterRngOffsetId;
+            Params[5].AsULongLong = 3;
+        } else if (SecondWinner) {
             Create.NumberOfElements = 6;
             Params[5].Id = TableCreateParameterRngSubsequenceId;
             Params[5].AsULongLong = 31;
@@ -1486,7 +1501,7 @@ CheckBatchFaults(
               Probe.Fault == ExpireDuringGraphLoad ? 1 : 2)) ||
             Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
             Probe.Injected != (!Probe.RowLimit &&
-                               Probe.Fault != RetryWithoutFault &&
+                               !OffsetRetry &&
                                Probe.Fault != ScreenOnSecondWorker &&
                                !SecondWinner) ||
             Probe.LaunchMask != (Probe.Fault == FailSecondLaunch ?
@@ -1518,23 +1533,25 @@ CheckBatchFaults(
         }
 
         //
-        // The first winner is subsequence 37. Best coverage draws odd
-        // subsequences, reaching the same winner on attempt 19.
+        // At offset zero the first winner is subsequence 37. Best
+        // coverage draws odd subsequences and wins on attempt 19.
+        // At offset three the scalar reference wins on attempt 11.
         //
 
         Info = Table->TableInfoOnDisk;
-        ExpectedAttempts = (SecondWinner ? 6 :
+        ExpectedAttempts = (OffsetRetry ? 11 : SecondWinner ? 6 :
                             Probe.Fault == FailEagerSpareLoad ? 19 : 37);
         if (!Info || Info->NumberOfAttempts != ExpectedAttempts ||
             Info->NumberOfFailedAttempts != ExpectedAttempts - 1 ||
             Info->NumberOfSolutionsFound != 1 ||
             Info->NumberOfTableResizeEvents ||
             Info->TotalNumberOfAttemptsWithSmallerTableSizes ||
-            Info->Seed1 != 2443198333u || Info->Seed2 != 1294488891u ||
-            Info->Seed3 != 421337344u) {
+            Info->Seed1 != (OffsetRetry ? 2942792667u : 2443198333u) ||
+            Info->Seed2 != (OffsetRetry ? 2690639637u : 1294488891u) ||
+            Info->Seed3 != (OffsetRetry ? 521346048u : 421337344u)) {
             goto Error;
         }
-        if (SecondWinner) {
+        if (SecondWinner || OffsetRetry) {
             ULONG Offset;
             ULONG Actual;
 

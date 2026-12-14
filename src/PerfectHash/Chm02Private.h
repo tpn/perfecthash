@@ -27,20 +27,38 @@ PREPARE_GRAPH_INFO PrepareGraphInfoChm02;
 PERFECT_HASH_MAIN_WORK_CALLBACK ProcessGraphCallbackChm02;
 
 //
-// Prepare the project before opening the table, its metadata and the
-// shared headers. File creation can truncate existing contents even
-// when a later preparation failure causes Close to restore the length.
+// File creation truncates existing contents even if Close subsequently
+// restores the original size. Let the project files finish preparation
+// before the shared headers, and open the table and stream last.
 //
+
+typedef enum _CHM02_PREPARE_PASS {
+    Chm02PrepareProject,
+    Chm02PrepareHeaders,
+    Chm02PrepareTable,
+    Chm02PrepareComplete
+} CHM02_PREPARE_PASS;
+
+FORCEINLINE
+CHM02_PREPARE_PASS
+GetChm02PreparePass(
+    _In_ FILE_ID FileId
+    )
+{
+    if (FileId == FileTableFileId || FileId == FileTableInfoStreamId) {
+        return Chm02PrepareTable;
+    }
+
+    return (IsValidContextFileId((CONTEXT_FILE_ID)FileId) ?
+            Chm02PrepareHeaders : Chm02PrepareProject);
+}
 
 #define EXPAND_AS_SUBMIT_CHM02_PREPARE(                             \
     Verb, VUpper, Name, Upper,                                      \
     EofType, EofValue,                                              \
     Suffix, Extension, Stream, Base                                 \
 )                                                                   \
-    if ((PreparePass != 0) ==                                       \
-        (File##Name##Id == FileTableFileId ||                       \
-         File##Name##Id == FileTableInfoStreamId ||                 \
-         IsValidContextFileId((CONTEXT_FILE_ID)File##Name##Id))) {  \
+    if (GetChm02PreparePass(File##Name##Id) == PreparePass) {       \
         EXPAND_AS_SUBMIT_FILE_WORK(Verb, VUpper, Name, Upper,       \
                                    EofType, EofValue, Suffix,       \
                                    Extension, Stream, Base)         \
@@ -181,19 +199,22 @@ ReleaseChm02GraphDeviceArrays(
     _Inout_ PGRAPH Graph
     );
 
-_Must_inspect_result_
-HRESULT
-PrepareChm02OutputDirectory(
+typedef struct _CHM02_OUTPUT_SIZE {
+    ULONGLONG Elements;
+    ULONGLONG Resizes;
+} CHM02_OUTPUT_SIZE, *PCHM02_OUTPUT_SIZE;
+
+VOID
+SelectChm02InitialOutputSize(
     _Inout_ PPERFECT_HASH_TABLE Table,
     _In_ ULONG Attempt,
-    _Out_ PBOOLEAN RenameProject
+    _Out_ PCHM02_OUTPUT_SIZE FinalSize
     );
 
-_Must_inspect_result_
-HRESULT
-ScheduleChm02OutputRename(
+VOID
+RestoreChm02OutputSize(
     _Inout_ PPERFECT_HASH_TABLE Table,
-    _Inout_ PFILE_WORK_ITEM Item
+    _Inout_ PCHM02_OUTPUT_SIZE FinalSize
     );
 
 _Must_inspect_result_

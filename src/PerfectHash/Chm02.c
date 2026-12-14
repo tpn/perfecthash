@@ -113,8 +113,8 @@ Return Value:
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
     ULONG Attempt = 0;
-    ULONG PreparePass;
-    BOOLEAN RenameProject;
+    CHM02_PREPARE_PASS PreparePass;
+    CHM02_OUTPUT_SIZE FinalSize = { 0 };
     // Referenced implicitly by MAYBE_PLUS() macro on table resize.
     ULONG BytesWritten = 0;
     ULONG WaitResult;
@@ -1153,25 +1153,38 @@ FinishedSolution:
     }
 
     //
-    // Open files once at the verified size, after required CUDA cleanup.
+    // All solver workers have drained. Finish any directory and file
+    // renames with the verified size before starting the save callbacks.
     //
 
-    Result = PrepareChm02OutputDirectory(Table, Attempt, &RenameProject);
-    if (FAILED(Result)) {
-        PH_ERROR(PrepareChm02OutputDirectory, Result);
-        goto Error;
-    }
-
-    for (PreparePass = 0; PreparePass < 2; PreparePass++) {
-        SUBMIT_PREPARE_FILE_WORK();
-        WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
-        CHECK_ALL_PREPARE_ERRORS();
-    }
-
-    if (RenameProject) {
-        Result = ScheduleChm02OutputRename(Table, &PrepareCMakeListsTextFile);
+    SelectChm02InitialOutputSize(Table, Attempt, &FinalSize);
+    for (;;) {
+        Result = PrepareTableOutputDirectory(Table);
         if (FAILED(Result)) {
+            PH_ERROR(PrepareTableOutputDirectory, Result);
             goto Error;
+        }
+
+        for (PreparePass = Chm02PrepareProject;
+             PreparePass < Chm02PrepareComplete;
+             PreparePass++) {
+            SUBMIT_PREPARE_FILE_WORK();
+            WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+            CHECK_ALL_PREPARE_ERRORS();
+        }
+
+        if (!FinalSize.Elements) {
+            break;
+        }
+
+        RestoreChm02OutputSize(Table, &FinalSize);
+        Event = &Context->FirstPreparedEvent;
+        for (Index = 0; Index < NUMBER_OF_PREPARE_FILE_EVENTS; Index++) {
+            if (!ResetEvent(Event[Index])) {
+                SYS_ERROR(ResetEvent);
+                Result = PH_E_SYSTEM_CALL_FAILED;
+                goto Error;
+            }
         }
     }
 
@@ -1212,6 +1225,7 @@ FinishedSolution:
 
 Error:
 
+    RestoreChm02OutputSize(Table, &FinalSize);
     if (Result == S_OK) {
         Result = E_UNEXPECTED;
     }

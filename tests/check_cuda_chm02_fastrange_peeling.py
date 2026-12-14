@@ -529,6 +529,26 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
         if index == 0:
             previous = binary.read_bytes(), Path(f"{binary}:Info").read_bytes()
             next(named.glob("*.csv")).unlink()
+
+            # Publication must fail without consuming the destination or
+            # leaving another full project on disk with every retry.
+            blocker = named / "old"
+            blocker.write_bytes(b"blocked")
+            for _ in range(2):
+                failed = subprocess.run(
+                    [exe, path, named, "Chm02", "Mulshrolate2RX", "And", "1",
+                     "--CuConcurrency=1", "--DisableCsvOutputFile", *flags],
+                    capture_output=True, timeout=30,
+                )
+                status = 0xe0040224 if os.name == "nt" else 0x24
+                if (failed.returncode != status or
+                        blocker.read_bytes() != b"blocked"):
+                    raise AssertionError("Expected archive failure")
+                info = Path(f"{binary}:Info")
+                current = binary.read_bytes(), info.read_bytes()
+                if current != previous or len(list(named.glob("*/*.pht1"))) > 2:
+                    raise AssertionError("Archive lost or leaked tables")
+            blocker.unlink()
     prior, = (named / "old").glob("*/*.pht1")
     if (prior.read_bytes(), Path(f"{prior}:Info").read_bytes()) != previous:
         raise AssertionError("Rebuild changed the archived table")

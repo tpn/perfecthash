@@ -2011,62 +2011,47 @@ ShouldReleaseChm02Pool(
 }
 
 //
-// A name-changing resize used to move the first directory into place,
-// archiving any existing project at the final name. Use fresh staging
-// in that case only. Never open the existing target or its children.
-// Restore the flag before submitting any file work.
+// File preparation uses the element and resize counts for both file
+// and directory names. After verification, prepare the original names
+// first when a resize requires a rename. The normal second preparation
+// schedules the moves and grows mappings to their final sizes. This
+// preserves the same retry path on publication failure as Chm01.
 //
 
 _Use_decl_annotations_
-HRESULT
-PrepareChm02OutputDirectory(
+VOID
+SelectChm02InitialOutputSize(
     PPERFECT_HASH_TABLE Table,
     ULONG Attempt,
-    PBOOLEAN RenameProject
+    PCHM02_OUTPUT_SIZE FinalSize
     )
 {
-    HRESULT Result;
+    PPERFECT_HASH_CONTEXT Context = Table->Context;
+    PTABLE_INFO_ON_DISK Info = Table->TableInfoOnDisk;
 
-    *RenameProject = (Attempt > 1 && TableResizeRequiresRename(Table) &&
-                      !Table->TableCreateFlags.BinaryOnly);
-    if (!*RenameProject) {
-        return PrepareTableOutputDirectory(Table);
+    FinalSize->Elements = 0;
+    if (Attempt > 1 && TableResizeRequiresRename(Table) &&
+        !Table->TableCreateFlags.BinaryOnly) {
+        FinalSize->Elements = Info->NumberOfTableElements.QuadPart;
+        FinalSize->Resizes = Context->NumberOfTableResizeEvents;
+        Info->NumberOfTableElements.QuadPart = Context->InitialTableSize;
+        Context->NumberOfTableResizeEvents = Context->InitialResizes;
     }
-
-    Table->TableCreateFlags.BinaryOnly = TRUE;
-    Result = PrepareTableOutputDirectory(Table);
-    Table->TableCreateFlags.BinaryOnly = FALSE;
-    return Result;
 }
 
-//
-// All files must join the directory before scheduling a rename. CMake
-// alone embeds the directory name during preparation. Refresh it with
-// the final name before saving. Table creation cancels a failed move.
-//
-
 _Use_decl_annotations_
-HRESULT
-ScheduleChm02OutputRename(
+VOID
+RestoreChm02OutputSize(
     PPERFECT_HASH_TABLE Table,
-    PFILE_WORK_ITEM Item
+    PCHM02_OUTPUT_SIZE FinalSize
     )
 {
-#ifdef PH_ONLINE_ONLY
-    UNREFERENCED_PARAMETER(Table);
-    UNREFERENCED_PARAMETER(Item);
-    return E_UNEXPECTED;
-#else
-    HRESULT Result;
-    PPERFECT_HASH_DIRECTORY Directory = Table->OutputDirectory;
-
-    Result = Directory->Vtbl->ScheduleRename(Directory, Table->OutputPath);
-    if (FAILED(Result)) {
-        return Result;
+    if (FinalSize->Elements) {
+        Table->TableInfoOnDisk->NumberOfTableElements.QuadPart =
+            FinalSize->Elements;
+        Table->Context->NumberOfTableResizeEvents = FinalSize->Resizes;
+        FinalSize->Elements = 0;
     }
-
-    return PrepareCMakeListsTextFileChm01(Table->Context, Item);
-#endif
 }
 
 //
