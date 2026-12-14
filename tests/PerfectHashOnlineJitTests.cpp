@@ -2370,13 +2370,10 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
   ASSERT_TRUE(VirtualProtect(memory.get() + 3 * page, page, PAGE_NOACCESS,
                              &old));
 
-#if defined(_M_ARM64) || defined(__aarch64__)
-  const auto caps = {PhOnlineJitMaxIsaAuto, PhOnlineJitMaxIsaNeon,
-                     PhOnlineJitMaxIsaSve, PhOnlineJitMaxIsaSve2};
-#else
   const auto caps = {PhOnlineJitMaxIsaAuto, PhOnlineJitMaxIsaAvx,
-                     PhOnlineJitMaxIsaAvx2, PhOnlineJitMaxIsaAvx512};
-#endif
+                     PhOnlineJitMaxIsaAvx2, PhOnlineJitMaxIsaAvx512,
+                     PhOnlineJitMaxIsaNeon, PhOnlineJitMaxIsaSve,
+                     PhOnlineJitMaxIsaSve2};
   for (auto cap : caps) {
     SCOPED_TRACE(cap);
     for (uint32_t width : {1u, 2u, 4u, 8u, 16u}) {
@@ -2397,7 +2394,12 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
           EXPECT_FALSE(raw->PilotHasPrefetch);
         }
 #if defined(_M_X64) || defined(__x86_64__)
-        if (width < 4 || cap == PhOnlineJitMaxIsaAvx) {
+        if (width < 4 || cap == PhOnlineJitMaxIsaAvx ||
+            cap >= PhOnlineJitMaxIsaNeon) {
+          EXPECT_FALSE(raw->PilotHasPrefetch);
+        }
+#elif defined(_M_ARM64) || defined(__aarch64__)
+        if (cap >= PhOnlineJitMaxIsaAvx && cap <= PhOnlineJitMaxIsaAvx512) {
           EXPECT_FALSE(raw->PilotHasPrefetch);
         }
 #endif

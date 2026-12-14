@@ -241,7 +241,8 @@ PhOnlineJitCreateTable64Ex(
 // keeps the default logical batch size of 16 on either path. For an
 // explicit width, portable lookup reports 1 and rejects strict requests
 // above 1. Native batches can span multiple instructions or scalar
-// probes. JitMaxIsa limits instruction selection. On ARM64, request
+// probes. JitMaxIsa limits instruction selection. A cap for a different
+// architecture selects the integer probe. On ARM64, request
 // PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
 //
 // PREFETCH_BATCH requests software prefetch for batch calls. Large tables
@@ -438,7 +439,9 @@ PhOnlineJitGetCudaTableDescriptor(
 // exclusive mapped, pinned host uint32_t for the duration of creation.
 // NULL requests a temporary allocation. BaseSeed selects the solver seed.
 //
-// The default memory resource uses cudaMallocAsync and cudaFreeAsync.
+// The default resource uses cudaMallocAsync and cudaFreeAsync. Supply
+// a custom resource if PerfectHashCuda was built with CUDA before 11.2
+// or the device lacks memory-pool support (cudaDevAttrMemoryPoolsSupported).
 // A custom resource supplies both nonthrowing callbacks for scratch and
 // result buffers. AllocAsync returns a fresh aligned device region or NULL.
 // FreeAsync accepts the original address, size and alignment (256 bytes)

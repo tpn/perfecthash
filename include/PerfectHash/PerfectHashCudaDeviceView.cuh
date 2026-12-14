@@ -351,8 +351,33 @@ struct device_view {
 //
 // A split map borrows OrderedKeys and a separate payload array. A packed
 // map instead borrows an array of packed_entry objects containing both.
-// try_get() leaves the output untouched on misses.
+// try_get() leaves the output untouched on misses. Assignable payloads
+// must support assignment in device code. For arrays or other payloads
+// without copy assignment, provide a complete, trivially copyable output
+// object with all sizeof(Payload) bytes writable (no shared tail padding).
+// The output must be separate from the immutable table and payloads.
 //
+
+#ifdef PH_VIEW_DEVICE
+namespace detail {
+
+template<class Payload>
+PH_VIEW_DEVICE void
+copy_payload(Payload &Result, const Payload &Value) noexcept
+{
+    if constexpr (std::is_copy_assignable_v<Payload>) {
+        Result = Value;
+    } else {
+        static_assert(std::is_trivially_copyable_v<Payload>);
+        // Take byte addresses to bypass any overloaded operator&.
+        auto &Output = reinterpret_cast<unsigned char &>(Result);
+        const auto &Input = reinterpret_cast<const unsigned char &>(Value);
+        memcpy(&Output, &Input, sizeof(Result));
+    }
+}
+
+} // namespace detail
+#endif
 
 template<class Key, class Payload>
 struct alignas(sizeof(Key) + sizeof(Payload) <= 8 ? 8 : 16) packed_entry {
@@ -390,12 +415,7 @@ struct static_perfect_map_ref {
         if (Slot == UINT32_MAX) {
             return false;
         }
-        if constexpr (std::is_array_v<Payload>) {
-            static_assert(std::is_trivially_copyable_v<Payload>);
-            memcpy(Result, Payloads[Slot], sizeof(Result));
-        } else {
-            Result = Payloads[Slot];
-        }
+        detail::copy_payload(Result, Payloads[Slot]);
         return true;
     }
 #endif
@@ -433,13 +453,14 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
 
         //
         // An aligned pair can still compile into two dependent loads.
-        // Fetch equal-width pairs in one vector instruction. Copy bits
-        // into the payload only on a hit. Take the address through a
-        // byte reference to bypass any overloaded operator& on Payload.
+        // Fetch equal-width scalars in one vector instruction. For class
+        // payloads preserve assignment semantics, including any padding
+        // shared with a derived object.
         //
 
-        auto *Output = &reinterpret_cast<unsigned char &>(Result);
-        if constexpr (sizeof(Key) == sizeof(Payload)) {
+        if constexpr (sizeof(Key) == sizeof(Payload) &&
+                      std::is_scalar_v<Payload> &&
+                      !std::is_volatile_v<Payload>) {
             Key First;
             Key Bits;
             if constexpr (sizeof(Key) == 4) {
@@ -452,15 +473,14 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
             if (First != Value) {
                 return false;
             }
-            memcpy(Output, &Bits, sizeof(Result));
+            auto &Output = reinterpret_cast<unsigned char &>(Result);
+            memcpy(&Output, &Bits, sizeof(Result));
         } else {
             const Entry &Item = Entries[Slot];
             if (Item.First != Value) {
                 return false;
             }
-            const auto &Bytes =
-                reinterpret_cast<const unsigned char &>(Item.Second);
-            memcpy(Output, &Bytes, sizeof(Result));
+            detail::copy_payload(Result, Item.Second);
         }
         return true;
     }

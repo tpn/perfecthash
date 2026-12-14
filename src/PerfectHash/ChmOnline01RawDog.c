@@ -302,7 +302,13 @@ RawDogPilotIsa(
         }
 #endif
     }
-    return PerfectHashJitMaxIsaNeon;
+    if (MaxIsa == PerfectHashJitMaxIsaAuto ||
+        MaxIsa == PerfectHashJitMaxIsaNeon ||
+        MaxIsa == PerfectHashJitMaxIsaSve ||
+        MaxIsa == PerfectHashJitMaxIsaSve2) {
+        return PerfectHashJitMaxIsaNeon;
+    }
+    return PerfectHashJitMaxIsaAuto;
 #endif
 }
 

@@ -3116,7 +3116,8 @@ RawDogEmitPilotBatch(
         Prefetch = FALSE;
     } else {
 #if defined(PH_HAS_ARM64_NEON)
-        UseNeon = VectorWidth > 1 && GraphHasNeon();
+        UseNeon = (Isa == PerfectHashJitMaxIsaNeon &&
+                   VectorWidth > 1 && GraphHasNeon());
 #endif
         Prefetch = Prefetch && UseNeon;
         A64EmitPilotBatch(&Buffer, Wide, VectorWidth, UseNeon, Prefetch);

@@ -9,10 +9,10 @@ Module Name:
 
 Abstract:
 
-    CUDA C++17 lookup for detached online tables. Call Prepare in an nvcc
-    translation unit, then Launch from that unit or any host C++17 caller
-    linked to the same CUDA runtime. No source generation or driver module
-    management is required.
+    CUDA C++17 lookup for detached online tables. Call Prepare in a CUDA
+    translation unit built with nvcc or Clang CUDA. Call Launch from that
+    unit or any host C++17 caller linked to the same CUDA runtime. No
+    source generation or driver module management is required.
 
 --*/
 
