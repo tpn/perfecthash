@@ -405,10 +405,10 @@ Abstract:
 // 
 //     --NoFileIo
 // 
-//         Skips table and source file generation. Leaves the input directory
-//         unchanged. With --UsePreviousTableSize, reads an existing .TableSize
-//         cache without creating or updating it. To also suppress CSV output
-//         in the output directory, specify --DisableCsvOutputFile.
+//         Skips table and source file generation. Leaves the keys file and
+//         its .TableSize cache unchanged. With --UsePreviousTableSize, reads
+//         the cache if present. To also suppress CSV output in the output
+//         directory, specify --DisableCsvOutputFile.
 // 
 //     --Paranoid
 // 

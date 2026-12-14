@@ -885,13 +885,6 @@ RemoveDirectoryW(
     return (Result == 0);
 }
 
-typedef struct _PH_FILE_MAPPING {
-    ULONG Signature;
-    int FileDescriptor;
-} PH_FILE_MAPPING, *PPH_FILE_MAPPING;
-
-#define PH_FILE_MAPPING_SIGNATURE 0x4D504846u // 'FHP M'
-
 //
 // Keep lengths out of band.  A mapping may be inaccessible, huge-page
 // aligned or backed directly by a file.  Both APIs use hints, never
@@ -988,8 +981,9 @@ PhFindMappingSlot(
 
 static
 BOOL
-PhGrowMappingShard(
-    _Inout_ PPH_MAPPING_SHARD Shard
+PhResizeMappingShard(
+    _Inout_ PPH_MAPPING_SHARD Shard,
+    _In_ SIZE_T NewCapacity
     )
 {
     SIZE_T Index;
@@ -998,17 +992,18 @@ PhGrowMappingShard(
     PPH_MAPPING OldSlots = Shard->Slots;
     SIZE_T Capacity = Shard->Capacity;
 
-    if (Capacity > SIZE_MAX / 2 / sizeof(*Slots)) {
-        return FALSE;
-    }
-
-    Slots = calloc(Capacity * 2, sizeof(*Slots));
-    if (!Slots) {
-        return FALSE;
+    if (NewCapacity == PH_INLINE_MAPPING_SLOTS) {
+        Slots = Shard->InlineSlots;
+        ZeroMemory(Slots, sizeof(Shard->InlineSlots));
+    } else {
+        Slots = calloc(NewCapacity, sizeof(*Slots));
+        if (!Slots) {
+            return FALSE;
+        }
     }
 
     Shard->Slots = Slots;
-    Shard->Capacity = Capacity * 2;
+    Shard->Capacity = NewCapacity;
     for (Index = 0; Index < Capacity; Index++) {
         Entry = &OldSlots[Index];
         if (Entry->Address) {
@@ -1032,12 +1027,23 @@ PhRemoveMapping(
     SIZE_T Mask = Shard->Capacity - 1;
     PH_MAPPING Next;
 
-    if (--Shard->Count == 0 && Shard->Slots != Shard->InlineSlots) {
-        free(Shard->Slots);
-        Shard->Slots = Shard->InlineSlots;
-        Shard->Capacity = PH_INLINE_MAPPING_SLOTS;
-        ZeroMemory(Shard->InlineSlots, sizeof(Shard->InlineSlots));
-        return;
+    //
+    // Shrink at one eighth full to avoid repeated growth near the
+    // half-full limit.  If allocation fails, repair the old table.
+    // Returning to inline storage never requires an allocation.
+    //
+
+    Entry->Address = NULL;
+    Shard->Count--;
+    if (Shard->Slots != Shard->InlineSlots) {
+        if (Shard->Count <= PH_INLINE_MAPPING_SLOTS / 4) {
+            PhResizeMappingShard(Shard, PH_INLINE_MAPPING_SLOTS);
+            return;
+        }
+        if (Shard->Count == Shard->Capacity / 8 &&
+            PhResizeMappingShard(Shard, Shard->Capacity / 2)) {
+            return;
+        }
     }
 
     //
@@ -1045,7 +1051,6 @@ PhRemoveMapping(
     // hide an entry from the next lookup.  No growth is needed here.
     //
 
-    Entry->Address = NULL;
     Index = ((SIZE_T)(Entry - Shard->Slots) + 1) & Mask;
     while (Shard->Slots[Index].Address) {
         Next = Shard->Slots[Index];
@@ -1093,7 +1098,8 @@ PhTrackMapping(
     Entry = PhFindMappingSlot(Shard, Address);
     if (!Entry->Address) {
         if (Shard->Count == Shard->Capacity / 2) {
-            if (!PhGrowMappingShard(Shard)) {
+            if (Shard->Capacity > SIZE_MAX / 2 / sizeof(*Entry) ||
+                !PhResizeMappingShard(Shard, Shard->Capacity * 2)) {
                 pthread_mutex_unlock(&Shard->Lock);
                 goto Error;
             }
@@ -1157,37 +1163,6 @@ PhReleaseMapping(
     return TRUE;
 }
 
-static
-BOOL
-PhTryGetFileMappingFd(
-    _In_ HANDLE MappingHandle,
-    _Out_ INT *FileDescriptor
-    )
-{
-    PPH_FILE_MAPPING Mapping;
-    uintptr_t Value = (uintptr_t)MappingHandle;
-
-    //
-    // A file HANDLE can also be a descriptor encoded directly as an
-    // integer.  Do not dereference it to check the mapping signature.
-    // A descriptor can outlive a reduction in the open file limit.
-    //
-
-    if (MappingHandle == INVALID_HANDLE_VALUE ||
-        (Value <= INT_MAX && (Value < (uintptr_t)sysconf(_SC_OPEN_MAX) ||
-                              fcntl((INT)Value, F_GETFD) != -1))) {
-        return FALSE;
-    }
-
-    Mapping = (PPH_FILE_MAPPING)MappingHandle;
-    if (Mapping->Signature == PH_FILE_MAPPING_SIGNATURE) {
-        *FileDescriptor = Mapping->FileDescriptor;
-        return TRUE;
-    }
-
-    return FALSE;
-}
-
 WINBASEAPI
 _Ret_maybenull_
 LPVOID
@@ -1222,8 +1197,7 @@ CreateFileMappingW(
     )
 {
     PH_HANDLE Fd = { 0 };
-    PPH_FILE_MAPPING Mapping;
-    int DupFd;
+    INT DupFd;
 
     ASSERT(FileMappingAttributes == NULL);
     ASSERT(Name == NULL);
@@ -1236,27 +1210,23 @@ CreateFileMappingW(
     }
 
     Fd.AsHandle = File;
-    DupFd = dup(Fd.AsFileDescriptor);
+
+    //
+    // Both mapping and file handles are descriptors.  Keep our own
+    // reference so the caller can close the file before mapping it.
+    // Reserve zero for the NULL failure result.
+    //
+
+    DupFd = fcntl(Fd.AsFileDescriptor, F_DUPFD, 1);
     if (DupFd == -1) {
         SetLastError(errno);
         return NULL;
     }
 
-    Mapping = (PPH_FILE_MAPPING)calloc(1, sizeof(*Mapping));
-    if (!Mapping) {
-        close(DupFd);
-        SetLastError(ENOMEM);
-        return NULL;
-    }
-
-    Mapping->Signature = PH_FILE_MAPPING_SIGNATURE;
-    Mapping->FileDescriptor = DupFd;
-
     UNREFERENCED_PARAMETER(Protect);
 
-    return (HANDLE)Mapping;
+    return (HANDLE)(intptr_t)DupFd;
 }
-
 
 WINBASEAPI
 BOOL
@@ -1288,9 +1258,11 @@ MapViewOfFileEx(
     PVOID Address;
     struct stat Stat;
 
-    if (!PhTryGetFileMappingFd(MappingHandle, &FileDescriptor)) {
-        FileDescriptor = (int)(intptr_t)MappingHandle;
+    if ((uintptr_t)MappingHandle > INT_MAX) {
+        SetLastError(EBADF);
+        return NULL;
     }
+    FileDescriptor = (INT)(intptr_t)MappingHandle;
 
     Offset = (off_t)(((ULONGLONG)FileOffsetHigh << 32) | FileOffsetLow);
     if (Offset < 0) {
@@ -1550,33 +1522,24 @@ WINBASEAPI
 BOOL
 WINAPI
 CloseHandle(
-    _In_ _Post_ptr_invalid_ HANDLE hObject
+    _In_ _Post_ptr_invalid_ HANDLE Object
     )
 {
-    int Result;
-    int FileDescriptor;
-    PPH_FILE_MAPPING Mapping;
+    INT Result;
 
-    if (hObject == NULL || hObject == INVALID_HANDLE_VALUE) {
+    if (Object == NULL || Object == INVALID_HANDLE_VALUE) {
         SetLastError(EBADF);
         return FALSE;
     }
 
-    if (hObject == (HANDLE)stdin ||
-        hObject == (HANDLE)stdout ||
-        hObject == (HANDLE)stderr) {
+    if (Object == (HANDLE)stdin ||
+        Object == (HANDLE)stdout ||
+        Object == (HANDLE)stderr) {
         return TRUE;
     }
 
-    if (PhTryGetFileMappingFd(hObject, &FileDescriptor)) {
-        Mapping = (PPH_FILE_MAPPING)hObject;
-        Result = close(FileDescriptor);
-        free(Mapping);
-        return (Result == 0);
-    }
-
-    if ((uintptr_t)hObject <= INT_MAX) {
-        Result = close((int)(intptr_t)hObject);
+    if ((uintptr_t)Object <= INT_MAX) {
+        Result = close((int)(intptr_t)Object);
         if (Result != 0) {
             SetLastError(errno);
             return FALSE;
@@ -1584,11 +1547,11 @@ CloseHandle(
         return TRUE;
     }
 
-    if (((PPH_EVENT)hObject)->Signature == PH_EVENT_SIGNATURE) {
-        return CloseEvent(hObject);
+    if (((PPH_EVENT)Object)->Signature == PH_EVENT_SIGNATURE) {
+        return CloseEvent(Object);
     }
 
-    Result = close((int)(intptr_t)hObject);
+    Result = close((int)(intptr_t)Object);
     if (Result != 0) {
         SetLastError(errno);
         return FALSE;
@@ -2802,7 +2765,7 @@ HeapFree(
 
 WINBASEAPI
 _Ret_maybenull_
-_Post_writable_byte_size_(dwSize)
+_Post_writable_byte_size_(Size)
 LPVOID
 WINAPI
 VirtualAlloc(
@@ -2859,7 +2822,7 @@ VirtualAlloc(
 
 WINBASEAPI
 _Ret_maybenull_
-_Post_writable_byte_size_(dwSize)
+_Post_writable_byte_size_(Size)
 LPVOID
 WINAPI
 VirtualAllocEx(

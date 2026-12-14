@@ -252,7 +252,8 @@ Return Value:
 
     E_POINTER - Keys or RequestedNumberOfTableElements was NULL.
 
-    PH_E_INVALID_END_OF_FILE - The read-only cache was not one ULONGLONG.
+    PH_E_INVALID_END_OF_FILE - A nonempty read-only cache was not exactly
+        one ULONGLONG.  An empty cache supplies no saved size.
 
     PH_E_INVALID_ALGORITHM_ID - Invalid algorithm ID.
 

@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <PerfectHash/PerfectHash.h>
@@ -49,6 +50,27 @@ TEST(PosixDescriptorTests, RawDescriptorIsNotAMappingPointer) {
   ASSERT_NE(view, nullptr);
   EXPECT_EQ(view[0], marker);
   EXPECT_TRUE(UnmapViewOfFile(view));
+}
+
+TEST(PosixDescriptorTests, ClosedDescriptorAboveReducedLimit) {
+  // Change the descriptor limit in a child only. A closed descriptor can
+  // exceed the current limit and must still never be probed as a pointer.
+  ASSERT_EXIT(
+      {
+        struct rlimit limit;
+        const int fd = dup(STDOUT_FILENO);
+        if (fd < 0 || getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+          _exit(1);
+        }
+        limit.rlim_cur = static_cast<rlim_t>(fd);
+        if (setrlimit(RLIMIT_NOFILE, &limit) != 0 || close(fd) != 0) {
+          _exit(2);
+        }
+        const auto handle = reinterpret_cast<HANDLE>(intptr_t(fd));
+        const auto view = MapViewOfFile(handle, FILE_MAP_READ, 0, 0, 0);
+        _exit(view == nullptr && GetLastError() == EBADF ? 0 : 3);
+      },
+      ::testing::ExitedWithCode(0), "");
 }
 
 TEST_F(PosixMappingTests, ConcurrentAllocationsAndViews) {
@@ -100,6 +122,26 @@ TEST_F(PosixMappingTests, ReleaseIncludesTrailingGuardPage) {
   EXPECT_EQ(first, -1);
   EXPECT_EQ(second, -1);
 }
+
+#ifdef PH_LINUX
+TEST_F(PosixMappingTests, ReleaseRoundsUpToHugePage) {
+  // Probe availability independently so an allocator failure cannot skip
+  // the assertion on a machine with a usable 2 MiB hugetlb pool.
+  const auto size = GetLargePageMinimum();
+  const auto flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_HUGE_2MB;
+  auto probe = mmap(nullptr, size, PROT_READ | PROT_WRITE, flags, -1, 0);
+  if (probe == MAP_FAILED) {
+    GTEST_SKIP() << "No usable 2 MiB huge page (errno " << errno << ")";
+  }
+  ASSERT_EQ(munmap(probe, size), 0);
+
+  auto base = VirtualAlloc(nullptr, page, MEM_COMMIT | MEM_LARGE_PAGES,
+                           PAGE_READWRITE);
+  ASSERT_NE(base, nullptr);
+  EXPECT_EQ(reinterpret_cast<uintptr_t>(base) % size, 0u);
+  EXPECT_TRUE(VirtualFree(base, page, MEM_RELEASE));
+}
+#endif
 
 TEST_F(PosixMappingTests, OverflowAndReleaseByBase) {
   // Exceed the 16-entry inline load limit in at least one of 128 shards.
