@@ -163,7 +163,7 @@ CheckDeviceBuild(const PH_PILOT_CUDA_BUILD &Host, cudaStream_t Stream)
     const size_t KeyBytes = Host.NumberOfKeys * Host.KeySizeInBytes;
     const size_t MapBytes = Host.NumberOfKeys * sizeof(uint32_t);
     void *Raw = nullptr;
-    REQUIRE(cudaMalloc(&Raw, KeyBytes + MapBytes + Host.PackedSize)
+    REQUIRE(cudaMalloc(&Raw, KeyBytes + 4 + MapBytes + Host.PackedSize)
             == cudaSuccess);
     std::unique_ptr<void, decltype(&cudaFree)> Buffer(Raw, cudaFree);
     auto Device = Host;
@@ -171,11 +171,17 @@ CheckDeviceBuild(const PH_PILOT_CUDA_BUILD &Host, cudaStream_t Stream)
     Device.GlobalSeed = 0;
     Device.Attempts = 0;
     Device.Keys = Raw;
-    auto Map = static_cast<uint8_t *>(Raw) + KeyBytes;
+    auto Map = static_cast<uint8_t *>(Raw) + KeyBytes + 4;
     Device.SlotToInput = reinterpret_cast<uint32_t *>(Map);
     Device.Packed = Map + MapBytes;
     REQUIRE(cudaMemcpyAsync(Raw, Host.Keys, KeyBytes, cudaMemcpyHostToDevice,
                             Stream) == cudaSuccess);
+    if (Host.NumberOfKeys == 33) {
+        // Keep all buffers on the device and only misalign the keys.
+        auto Unaligned = Device;
+        Unaligned.Keys = static_cast<uint8_t *>(Raw) + 1;
+        REQUIRE(PhCudaBuildPilotMphf(&Unaligned) == PhPilotCudaInvalidArgument);
+    }
     REQUIRE(PhCudaBuildPilotMphf(&Device) == PhPilotCudaSuccess);
     REQUIRE(cudaStreamQuery(Stream) == cudaSuccess);
     REQUIRE(Device.GlobalSeed == Host.GlobalSeed);
@@ -246,8 +252,6 @@ CheckTable(
         Unaligned.SlotToInput = nullptr;
         REQUIRE(PhCudaBuildPilotMphf(&Unaligned) == PhPilotCudaSuccess);
         REQUIRE(Copy == Packed);
-        Unaligned.DevicePointers = 1;
-        REQUIRE(PhCudaBuildPilotMphf(&Unaligned) == PhPilotCudaInvalidArgument);
     }
 
     PH_ONLINE_JIT_TABLE *Raw = nullptr;
@@ -286,7 +290,7 @@ CheckTable(
 }
 
 bool
-Run()
+Run(bool Batch)
 {
 #ifdef _WIN32
     REQUIRE(_putenv_s("PERFECT_HASH_PILOT_CUDA", "1") == 0);
@@ -308,6 +312,10 @@ Run()
             == cudaSuccess);
     std::unique_ptr<CUstream_st, decltype(&cudaStreamDestroy)>
         Guard(Stream, cudaStreamDestroy);
+    if (Batch) {
+        // Cross the cohort boundary with a partial last batch of parts.
+        return CheckTable<uint32_t>(Raw, Stream, (1u << 24) + 17);
+    }
     for (size_t Count : {1u, 2u, 31u, 32u, 33u, 63u, 64u, 65u, 4096u,
                          31016u, 100000u, 262144u, 1000000u}) {
         std::printf("CompactPilot %zu keys\n", Count);
@@ -342,5 +350,17 @@ main(int Argc, char **Argv)
         }
         return CheckRetry() ? 0 : 1;
     }
-    return Run() ? 0 : 1;
+    bool Batch = Argc == 2 && std::strcmp(Argv[1], "--batch") == 0;
+    if (Batch) {
+        size_t Free = 0;
+        size_t Total = 0;
+        if (cudaMemGetInfo(&Free, &Total) != cudaSuccess) {
+            return 1;
+        }
+        if (Free < (size_t{2} << 30)) {
+            std::puts("Insufficient free memory for multi-batch test");
+            return 77;
+        }
+    }
+    return Run(Batch) ? 0 : 1;
 }

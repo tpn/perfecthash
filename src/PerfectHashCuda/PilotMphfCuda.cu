@@ -994,8 +994,6 @@ Construct(
             );
             CHECK_CUDA(cudaGetLastError());
         }
-        CHECK_CUDA(cudaMemcpyAsync(&Status, Solver.Status, sizeof(Status),
-                                   cudaMemcpyDeviceToHost, Stream));
         if (!Device) {
             CHECK_CUDA(cudaMemcpyAsync(Build.Packed, Packed, Build.PackedSize,
                                        cudaMemcpyDeviceToHost, Stream));
@@ -1005,6 +1003,9 @@ Construct(
                                            cudaMemcpyDeviceToHost, Stream));
             }
         }
+        // Keep the stack copy last so no failed enqueue can outlive Status.
+        CHECK_CUDA(cudaMemcpyAsync(&Status, Solver.Status, sizeof(Status),
+                                   cudaMemcpyDeviceToHost, Stream));
         CHECK_CUDA(cudaStreamSynchronize(Stream));
         if (!Status) {
             Build.GlobalSeed = Seed;

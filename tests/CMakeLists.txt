@@ -300,6 +300,12 @@ add_test(
 )
 
 if(PERFECTHASH_HAS_CUDA)
+    # These two tests require CPU worker groups and CPU shard dimensions.
+    set_tests_properties(
+        perfecthash_unit_tests.PilotMphfConcurrencyQuick
+        perfecthash_unit_tests.PilotMphfConcurrency
+        PROPERTIES ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0"
+    )
     if(TARGET PerfectHashCuda AND TARGET CUDA::cudart)
         add_executable(perfecthash_cuda_pilot_tests PilotMphfCudaTests.cpp)
         target_compile_features(perfecthash_cuda_pilot_tests PRIVATE cxx_std_17)
@@ -314,7 +320,10 @@ if(PERFECTHASH_HAS_CUDA)
                  COMMAND perfecthash_cuda_pilot_tests)
         add_test(NAME perfecthash.cuda.pilot_mphf_recovery
                  COMMAND perfecthash_cuda_pilot_tests --error-recovery)
+        add_test(NAME perfecthash.cuda.pilot_mphf_batch
+                 COMMAND perfecthash_cuda_pilot_tests --batch)
         set_tests_properties(perfecthash.cuda.pilot_mphf
+                             perfecthash.cuda.pilot_mphf_batch
                              perfecthash.cuda.pilot_mphf_recovery PROPERTIES
             LABELS "cuda"
             RESOURCE_LOCK "cuda_gpu"

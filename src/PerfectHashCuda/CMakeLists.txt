@@ -56,7 +56,13 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
 endif()
 
 add_library(${target} SHARED ${ALL_FILES} $<TARGET_OBJECTS:PerfectHashCudaPilot>)
-#set_property(TARGET ${PROJECT_NAME} PROPERTY CUDA_PTX_COMPILATION ON)
+
+# These libraries resolve the constructor dynamically. A targeted online
+# build must still produce its runtime plugin, without linking against it.
+foreach(consumer IN ITEMS PerfectHashOnline PerfectHashOnlineStatic
+                          PerfectHashOnlineCore PerfectHashOnlineCoreStatic)
+    add_dependencies(${consumer} ${target})
+endforeach()
 
 set_target_properties(${target}
    PROPERTIES

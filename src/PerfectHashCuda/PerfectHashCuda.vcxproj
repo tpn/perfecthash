@@ -51,15 +51,22 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <PerfectHashCudaDll Condition="'$(Platform)'=='x64' And ('$(Configuration)'=='Debug' Or '$(Configuration)'=='Release')">true</PerfectHashCudaDll>
+    <ConfigurationType Condition="'$(PerfectHashCudaDll)'!='true'">StaticLibrary</ConfigurationType>
   </PropertyGroup>
-  <Import Project="..\PerfectHashCuda.props" />
+  <PropertyGroup Label="Configuration" Condition="'$(PerfectHashCudaDll)'=='true'">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <PerfectHashCudaVersion Condition="'$(PerfectHashCudaVersion)'==''">$([System.Text.RegularExpressions.Regex]::Match('$(CUDA_PATH)', '[0-9]+\.[0-9]+(?=[\\/]*$)').Value)</PerfectHashCudaVersion>
+    <CudaRuntimeType>Shared</CudaRuntimeType>
+  </PropertyGroup>
+  <Import Project="..\PerfectHashCuda.props" Condition="'$(PerfectHashCudaDll)'!='true'" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <!--
-  <ImportGroup Label="ExtensionSettings">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\CUDA 10.2.props" />
+  <ImportGroup Label="ExtensionSettings" Condition="'$(PerfectHashCudaDll)'=='true'">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\CUDA $(PerfectHashCudaVersion).props" />
   </ImportGroup>
-  -->
   <ImportGroup Label="Shared">
   </ImportGroup>
   <ImportGroup Label="PropertySheets" Condition="'$(Platform)'=='Win32'">
@@ -77,11 +84,33 @@
       <PreserveSbr>false</PreserveSbr>
     </Bscmake>
     <Link>
-      <AdditionalDependencies>%(AdditionalCudaDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(PerfectHashCudaDll)'!='true'">%(AdditionalCudaDependencies);%(AdditionalDependencies)</AdditionalDependencies>
       <ModuleDefinitionFile>PerfectHashCuda.def</ModuleDefinitionFile>
     </Link>
   </ItemDefinitionGroup>
-  <ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(PerfectHashCudaDll)'=='true'">
+    <ClCompile>
+      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
+      <PreprocessorDefinitions Condition="'$(Configuration)'=='Debug'">_DEBUG;PERFECT_HASH_BUILD_CONFIG_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(Configuration)'=='Release'">NDEBUG;PERFECT_HASH_BUILD_CONFIG_RELEASE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <CudaCompile>
+      <NvccCompilation>compile</NvccCompilation>
+      <CudaRuntime>Shared</CudaRuntime>
+      <GenerateRelocatableDeviceCode>true</GenerateRelocatableDeviceCode>
+      <CodeGeneration Condition="'$(PerfectHashCudaArch)'!=''">compute_$(PerfectHashCudaArch),sm_$(PerfectHashCudaArch)</CodeGeneration>
+      <Include>..\..\include;..\..\include\PerfectHash;..;%(Include)</Include>
+      <Defines>PH_WINDOWS;PH_COMPILER_MSVC;PH_CUDA;PH_USE_CUDA;_PERFECT_HASH_INTERNAL_BUILD;%(Defines)</Defines>
+      <AdditionalCompilerOptions>/Zc:preprocessor %(AdditionalCompilerOptions)</AdditionalCompilerOptions>
+      <AdditionalOptions>--std=c++17 %(AdditionalOptions)</AdditionalOptions>
+      <GenerateLineInfo Condition="'$(Configuration)'=='Release'">true</GenerateLineInfo>
+    </CudaCompile>
+    <Link>
+      <!-- cudadevrt.lib requests LIBCMT, but the DLL objects use /MD or /MDd. -->
+      <IgnoreSpecificDefaultLibraries>LIBCMT;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(PerfectHashCudaDll)'!='true'">
     <CudaCompile>
       <GenerateRelocatableDeviceCode>true</GenerateRelocatableDeviceCode>
     </CudaCompile>
@@ -101,14 +130,19 @@
     </CudaCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <CudaCompile Include="Graph.cu" />
-    <CudaCompile Include="PilotMphfCuda.cu" />
-    <CudaCompile Include="GraphImpl.cu">
+    <CudaCompile Include="Graph.cu">
+      <AdditionalOptions Condition="'$(PerfectHashCudaDll)'=='true'">--extended-lambda --restrict %(AdditionalOptions)</AdditionalOptions>
+    </CudaCompile>
+    <CudaCompile Include="PilotMphfCuda.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
+      <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
+    </CudaCompile>
+    <ResourceCompile Include="PerfectHashCuda.rc" Condition="'$(PerfectHashCudaDll)'=='true'" />
+    <CudaCompile Include="GraphImpl.cu" Condition="'$(PerfectHashCudaDll)'!='true'">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
     </CudaCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Random.cpp" />
+    <ClCompile Include="Random.cpp" Condition="'$(PerfectHashCudaDll)'!='true'" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\include\PerfectHash\no_sal2.h" />
@@ -120,6 +154,7 @@
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\CUDA 10.2.targets" />
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\CUDA $(PerfectHashCudaVersion).targets" Condition="'$(PerfectHashCudaDll)'=='true'" />
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\CUDA 10.2.targets" Condition="'$(PerfectHashCudaDll)'!='true'" />
   </ImportGroup>
 </Project>

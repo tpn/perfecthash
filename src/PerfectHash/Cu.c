@@ -31,7 +31,56 @@ extern LOAD_SYMBOLS LoadSymbols;
 #ifdef PH_USE_CUDA
 
 #include "PilotMphf.h"
-#include "../PerfectHashCuda/PilotMphfCuda.cuh"
+#include "PerfectHashCuda/PilotMphfCuda.cuh"
+
+//
+// Resolve the Windows plugin beside the image containing this code.
+// A host can load PerfectHash from outside its application directory.
+//
+
+static
+HMODULE
+LoadPilotCudaModule(
+    VOID
+    )
+{
+#ifdef PH_WINDOWS
+    static const WCHAR Name[] = L"PerfectHashCuda.dll";
+    const DWORD Capacity = 32768;
+    HMODULE Host;
+    HMODULE Module = NULL;
+    PWSTR Path;
+    PWSTR File;
+    DWORD Length;
+
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            Name, &Host)) {
+        return NULL;
+    }
+    Path = (PWSTR)malloc(Capacity * sizeof(*Path));
+    if (!Path) {
+        return NULL;
+    }
+    Length = GetModuleFileNameW(Host, Path, Capacity);
+    if (Length && Length < Capacity) {
+        File = Path + Length;
+        while (File > Path && File[-1] != L'\\' && File[-1] != L'/') {
+            File--;
+        }
+        if (File != Path && (File - Path) + ARRAYSIZE(Name) <= Capacity) {
+            memcpy(File, Name, sizeof(Name));
+            Module = LoadLibraryExW(Path, NULL,
+                                    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
+                                    LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        }
+    }
+    free(Path);
+    return Module;
+#else
+    return LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
+#endif
+}
 
 //
 // Resolve the optional constructor independently of the graph and cuRAND
@@ -65,7 +114,7 @@ CuCreatePilotMphf(
 
     Address = InterlockedCompareExchangePointer(&CachedAddress, NULL, NULL);
     if (!Address) {
-        Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
+        Module = LoadPilotCudaModule();
         if (!IsValidHandle(Module)) {
             return PH_E_PERFECT_HASH_CUDA_DLL_LOAD_LIBRARY_FAILED;
         }
@@ -165,6 +214,7 @@ CuCreatePilotMphf(
     Table->TotalBuckets = TotalBuckets;
     Table->TotalSlots = TotalSlots;
     Table->RemapCount = (uint32_t)(TotalSlots - NumberOfKeys);
+    // The zero ObservedGroupMask reflects the absence of CPU workers.
     Table->Attempts = Request.Attempts;
     *TablePointer = Table;
     return S_OK;
