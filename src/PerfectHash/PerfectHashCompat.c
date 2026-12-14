@@ -1241,7 +1241,14 @@ CreateFileMappingW(
         return NULL;
     }
 
-    Fd.AsHandle = File;
+    if (File == (HANDLE)stdin) {
+        Fd.AsFileDescriptor = fileno(stdin);
+    } else if ((uintptr_t)File <= INT_MAX) {
+        Fd.AsHandle = File;
+    } else {
+        SetLastError(EBADF);
+        return NULL;
+    }
 
     //
     // Keep our own reference so the caller can close the file before
@@ -1290,17 +1297,25 @@ MapViewOfFileEx(
     struct stat Stat;
 #ifdef PH_LINUX
     INT Result;
+    INT Error;
     SIZE_T PageSize;
     struct statfs FileSystem;
 #endif
 
-    if (!MappingHandle ||
-        ((uintptr_t)MappingHandle > INT_MAX &&
-         !PhIsMappingHandle(MappingHandle))) {
+    //
+    // GetStdHandle(STD_INPUT_HANDLE) represents descriptor zero without
+    // aliasing NULL, the failure result from CreateFileMappingW.
+    //
+
+    if (MappingHandle == (HANDLE)stdin) {
+        FileDescriptor = fileno(stdin);
+    } else if (MappingHandle && ((uintptr_t)MappingHandle <= INT_MAX ||
+                                 PhIsMappingHandle(MappingHandle))) {
+        FileDescriptor = (INT)((uintptr_t)MappingHandle & INT_MAX);
+    } else {
         SetLastError(EBADF);
         return NULL;
     }
-    FileDescriptor = (INT)((uintptr_t)MappingHandle & INT_MAX);
 
     Offset = (off_t)(((ULONGLONG)FileOffsetHigh << 32) | FileOffsetLow);
     if (Offset < 0) {
@@ -1333,10 +1348,20 @@ MapViewOfFileEx(
     } while (Result != 0 && errno == EINTR);
 
     if (Result != 0) {
-        SetLastError(errno);
-        return NULL;
-    }
-    if (FileSystem.f_type == HUGETLBFS_MAGIC) {
+        //
+        // Filesystems such as FUSE can decline filesystem statistics
+        // while still supporting mmap.  Linux hugetlbfs reports its
+        // huge page size in st_blksize.  A normal block size therefore
+        // needs no special alignment.  Never guess a larger length.
+        //
+
+        Error = errno;
+        if (fstat(FileDescriptor, &Stat) != 0 ||
+            Stat.st_blksize > getpagesize()) {
+            SetLastError(Error);
+            return NULL;
+        }
+    } else if (FileSystem.f_type == HUGETLBFS_MAGIC) {
         PageSize = (SIZE_T)FileSystem.f_bsize;
         if (Size > SIZE_MAX - (PageSize - 1)) {
             SetLastError(ENOMEM);
@@ -2232,14 +2257,18 @@ CreateEventW(
     Event = (PPH_EVENT)calloc(1, sizeof(*Event));
     if (Event == NULL) {
         SetLastError(ENOMEM);
-        return INVALID_HANDLE_VALUE;
+        return NULL;
     }
 
     Event->Signature = PH_EVENT_SIGNATURE;
 
     if (Name != NULL) {
         NameLengthInChars = wcslen(Name);
-        LocalName = Event->Name = (PSTR)calloc(1, NameLengthInChars+1);
+        LocalName = Event->Name = (PSTR)calloc(1, NameLengthInChars + 1);
+        if (!LocalName) {
+            SetLastError(ENOMEM);
+            goto End;
+        }
         AppendWStrToCharBufferFast(&LocalName, (PWSTR)Name);
         Event->State.NameAllocated = TRUE;
     }
@@ -2290,7 +2319,7 @@ End:
 
     if (!Success) {
         CloseEvent(Handle);
-        return INVALID_HANDLE_VALUE;
+        return NULL;
     }
 
     return Handle;
@@ -3347,13 +3376,15 @@ _Must_inspect_result_
 PTP_POOL
 WINAPI
 CreateThreadpool(
-    _Reserved_ PVOID reserved
+    _Reserved_ PVOID Reserved
     )
 {
     BYTE Index;
     BYTE Count;
     PTP_POOL Pool;
     PTPP_QUEUE Queue;
+
+    (VOID)Reserved;
 
     Pool = (PTP_POOL)calloc(1, sizeof(*Pool));
     if (!Pool) {
@@ -3362,6 +3393,9 @@ CreateThreadpool(
     }
 
     Pool->WorkerWaitEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!Pool->WorkerWaitEvent) {
+        goto Error;
+    }
 
     Count = (BYTE)ARRAYSIZE(Pool->TaskQueue);
     for (Index = 0; Index < Count; Index++) {

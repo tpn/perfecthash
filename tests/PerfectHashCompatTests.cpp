@@ -14,6 +14,13 @@
 
 #include <PerfectHash/PerfectHash.h>
 
+#ifdef PH_LINUX
+#include <sys/syscall.h>
+#if __has_include(<linux/memfd.h>)
+#include <linux/memfd.h>
+#endif
+#endif
+
 namespace {
 
 class PosixMappingTests : public ::testing::Test {
@@ -74,6 +81,22 @@ TEST(PosixDescriptorTests, ClosedDescriptorAboveReducedLimit) {
         const auto handle = reinterpret_cast<HANDLE>(intptr_t(fd));
         const auto view = MapViewOfFile(handle, FILE_MAP_READ, 0, 0, 0);
         _exit(view == nullptr && GetLastError() == EBADF ? 0 : 3);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST(PosixDescriptorTests, MapsRedirectedStandardInput) {
+  ASSERT_EXIT(
+      {
+        FILE *file = tmpfile();
+        if (!file || pwrite(fileno(file), "x", 1, 0) != 1 ||
+            dup2(fileno(file), STDIN_FILENO) != STDIN_FILENO) {
+          _exit(1);
+        }
+        auto input = GetStdHandle(STD_INPUT_HANDLE);
+        auto raw = static_cast<const char *>(
+            MapViewOfFile(input, FILE_MAP_READ, 0, 0, 0));
+        _exit(raw && *raw == 'x' && UnmapViewOfFile(raw) ? 0 : 2);
       },
       ::testing::ExitedWithCode(0), "");
 }
@@ -223,7 +246,26 @@ TEST_F(PosixMappingTests, ReleaseRoundsUpToHugePage) {
                            PAGE_READWRITE);
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(reinterpret_cast<uintptr_t>(base) % size, 0u);
-  EXPECT_TRUE(VirtualFree(base, page, MEM_RELEASE));
+  ASSERT_TRUE(VirtualFree(base, page, MEM_RELEASE));
+
+#if defined(SYS_memfd_create) && defined(MFD_HUGETLB) && defined(MFD_HUGE_2MB)
+  // A short file view has the same release alignment requirement even
+  // though the caller never passed MEM_LARGE_PAGES.
+  const int fd = static_cast<int>(
+      syscall(SYS_memfd_create, "ph-huge", MFD_HUGETLB | MFD_HUGE_2MB));
+  if (fd < 0) {
+    GTEST_SKIP() << "hugetlb memfd unavailable (errno " << errno << ")";
+  }
+  const int result = ftruncate(fd, size);
+  const auto handle = fd == 0 ? GetStdHandle(STD_INPUT_HANDLE)
+                              : reinterpret_cast<HANDLE>(intptr_t(fd));
+  auto view = result == 0 ? MapViewOfFile(handle, FILE_MAP_READ, 0, 0, page)
+                          : nullptr;
+  EXPECT_EQ(close(fd), 0);
+  ASSERT_EQ(result, 0);
+  ASSERT_NE(view, nullptr);
+  EXPECT_TRUE(UnmapViewOfFile(view));
+#endif
 }
 #endif
 
