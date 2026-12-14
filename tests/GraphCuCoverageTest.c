@@ -253,6 +253,7 @@ RunCase(
     static PERFECT_HASH_TABLE Table;
     static PERFECT_HASH_CONTEXT Context;
     static PH_CU_SOLVE_CONTEXT SolveContext;
+    static GRAPH Spare;
     static KEYS_SUBSET Subset;
     static ULONG Keys[MAX_HOT_KEYS + 1];
     static ULONG Hot[MAX_HOT_KEYS];
@@ -382,6 +383,17 @@ RunCase(
 
     if (HotKeys) {
         CHECK(GraphCuCoverageV2(&Gpu, CuCoverageUpload) == S_OK);
+        if (HotKeys == 17) {
+            //
+            // Exercise the primary with only its own scratch.  All edge
+            // indices must come from the paired spare's allocation.
+            //
+
+            Spare.CuVertexLocks = Gpu.CuVertexLocks;
+            Gpu.CuHostSpareGraph = &Spare;
+            CUDA_CHECK(cudaMalloc((PVOID *)&Gpu.CuVertexLocks,
+                                  CU_COVERAGE_SCRATCH_BYTES(&Info)));
+        }
     }
 
     //
@@ -441,6 +453,9 @@ RunCase(
 
     CUDA_CHECK(cudaFree(Gpu.CuDeviceAssigned));
     CUDA_CHECK(cudaFree(Gpu.CuVertexLocks));
+    if (Gpu.CuHostSpareGraph) {
+        CUDA_CHECK(cudaFree(Spare.CuVertexLocks));
+    }
     if (HotKeys) {
         CUDA_CHECK(cudaFree(Gpu.CuDeviceVertexPairs));
     }

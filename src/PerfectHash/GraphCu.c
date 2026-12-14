@@ -1069,14 +1069,15 @@ Finalize:
     ASSERT(Result == S_OK);
 
     //
-    // Resolve the subset before reserving device space past the peeling
-    // frontiers.  A CPU fallback needs no persistent edge map.
+    // Both graphs use the same key indices.  Load the primary without
+    // a map, then put one read-only map after the spare's frontiers.
+    // This reserves all required buffers before the optional map.
     //
 
     ScratchBytes = CU_COVERAGE_SCRATCH_BYTES(Info);
     Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
         GraphCuFinalizeCoverage;
-    if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
+    if (!SpareGraph && WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
         Result = Cu->Coverage(Graph, CuCoveragePrepare);
         if (FAILED(Result)) {
             goto Error;
@@ -1087,7 +1088,7 @@ Finalize:
 
             //
             // The map is optional.  If it does not fit, retry with just
-            // the frontiers and use the host subset hash for this graph.
+            // the frontiers and use the host subset hash for this pair.
             //
 
             MapBytes = (SIZE_T)Context->KeysSubset->NumberOfValues *
@@ -1181,7 +1182,11 @@ End:
 
         ASSERT(SolveContext->HostSpareGraph != Graph);
         ASSERT(SolveContext->HostSpareGraph == Graph->CuHostSpareGraph);
-        Result = GraphCuLoadInfo(SolveContext->HostSpareGraph);
+        Result = GraphCuLoadInfo(SpareGraph);
+        if (SUCCEEDED(Result)) {
+            Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
+                SpareGraph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset;
+        }
     }
 
     return Result;

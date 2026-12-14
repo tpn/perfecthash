@@ -176,8 +176,8 @@ StoreCoverage(
 
 //
 // The peeling frontiers are dead after assignment. Reuse the allocation
-// for counts until reset. A persistent edge map, if any, follows both
-// frontiers and is never part of the reduction scratch.
+// for counts until reset. In FindBestGraph the spare owns the pair's
+// immutable edge map. Each graph still owns its own coverage results.
 //
 
 EXTERN_C
@@ -312,6 +312,13 @@ GraphCuCoverageV2(
         const uint32_t Count = Graph->Context->KeysSubset->NumberOfValues;
         const uint32_t Blocks = (Count - 1) / 256 + 1;
         const uint32_t FoldBlocks = (NumberOfLines - 1) / 512 + 1;
+        const GRAPH *Spare = Graph->CuHostSpareGraph;
+
+        if (Spare && Spare != Graph) {
+            uint8_t *Owner = (uint8_t *)Spare->CuVertexLocks;
+
+            Indices = (uint32_t *)(Owner + Capacity);
+        }
 
         GraphCuCoveragePairsKernel<<<Blocks, 256, 0, Stream>>>(
             (const uint2 *)Graph->CuDeviceVertexPairs, Indices, Count,
