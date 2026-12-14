@@ -2333,9 +2333,13 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
   }
   recording.UsePrefetchBatch = FALSE;
   recording.PilotHasPrefetch = FALSE;
-  recorded.fill(UINT32_MAX - 1);
-  ASSERT_GE(batch(&recording, probes.data(), 64, recorded.data()), 0);
-  EXPECT_EQ(recorded[0], UINT32_MAX);
+  // The million-key fixture crosses the 256 KiB automatic threshold.
+  for (size_t n : {63u, 64u}) {
+    recorded.fill(UINT32_MAX - 1);
+    ASSERT_GE(batch(&recording, probes.data(), n, recorded.data()), 0);
+    EXPECT_EQ(recorded[0], count == 1000000 && n >= 64 ? expected[0]
+                                                      : UINT32_MAX);
+  }
 
 #ifndef PH_HAS_RAWDOG_JIT
   EXPECT_EQ(PhOnlineJitCompileTable(context, raw, PhOnlineJitBackendRawDogJit,
@@ -2389,7 +2393,7 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
         ASSERT_EQ(actual, width);
         ASSERT_NE(raw->PilotBatch, nullptr);
         ASSERT_GT(raw->PilotCodeSize, 0u);
-        if (flag == 0) {
+        if (flag == 0 && count != 1000000) {
           EXPECT_FALSE(raw->PilotHasPrefetch);
         }
 #if defined(_M_X64) || defined(__x86_64__)
@@ -2463,7 +2467,7 @@ TEST(PerfectHashOnlineJitTests, PilotRawDogNativeBatchParity) {
       raw, &PhOnlineJitClose);
   ASSERT_GE(PhOnlineJitSetMaxConcurrency(raw, 4), 0);
   ASSERT_GE(PhOnlineJitSetDeterministicRngSeed(raw, 123456789, 1), 0);
-  for (size_t n : {7u, 262144u}) {
+  for (size_t n : {7u, 262144u, 1000000u}) {
     VerifyPilotRawDog<uint32_t>(raw, n, PhOnlineJitCreateTable32Ex,
                                  PhOnlineJitIndex32, PhOnlineJitIndex32Batch,
                                  PhOnlineJitIndex32BatchPrefetch);
@@ -2508,12 +2512,11 @@ TEST(PerfectHashOnlineJitTests,
                                       &eff_backend,
                                       &eff_width),
             0);
-#ifdef PH_HAS_RAWDOG_JIT
-  EXPECT_EQ(eff_backend, PhOnlineJitBackendRawDogJit);
-#else
-  EXPECT_EQ(eff_backend, PhOnlineJitBackendAuto);
-  EXPECT_FALSE(pilot->PilotHasPrefetch);
-#endif
+  EXPECT_EQ(eff_backend, pilot->PilotBatch ? PhOnlineJitBackendRawDogJit
+                                          : PhOnlineJitBackendAuto);
+  if (!pilot->PilotBatch) {
+    EXPECT_FALSE(pilot->PilotHasPrefetch);
+  }
   EXPECT_EQ(eff_width, 16u);
   EXPECT_TRUE(pilot->UsePrefetchBatch);
 #ifndef PH_HAS_RAWDOG_JIT

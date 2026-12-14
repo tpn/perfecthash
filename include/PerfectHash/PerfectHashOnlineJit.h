@@ -245,9 +245,10 @@ PhOnlineJitCreateTable64Ex(
 // PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
 //
 // PREFETCH_BATCH requests software prefetch for batch calls. Large tables
-// also enable it automatically. If the native probe lacks prefetch, these
-// requests and explicit BatchPrefetch calls use the portable pipeline for
-// batches of at least 64 keys. Shorter batches can use the native probe.
+// also enable it automatically. If the native probe lacks lookahead
+// prefetch (including scalar and SVE2 probes), these requests and explicit
+// BatchPrefetch calls use the portable pipeline for batches of at least
+// 64 keys. Shorter batches can use the native probe.
 // Finish all lookups before recompiling the same table. During a successful
 // recompile the old entry point is freed. A failure leaves it installed.
 //

@@ -23,6 +23,7 @@ Abstract:
 #include "PerfectHashOnlineJitPrivate.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -2769,6 +2770,19 @@ PhOnlineJitCompileTableEx(
                    Table->PilotBatch ||
                    (Result != PH_E_SYSTEM_CALL_FAILED &&
                     Result != E_OUTOFMEMORY)) {
+#ifndef PH_WINDOWS
+            //
+            // Only report mapping failures returned to the caller. Auto
+            // can fall back without printing a spurious error. The emitter
+            // preserves errno across cleanup.
+            //
+
+            if (Result == PH_E_SYSTEM_CALL_FAILED) {
+                perror("mprotect");
+            } else if (Result == E_OUTOFMEMORY) {
+                perror("mmap");
+            }
+#endif
             InterlockedCompareExchange(&Table->PilotCompileLock, 0, 1);
             return Result;
         }

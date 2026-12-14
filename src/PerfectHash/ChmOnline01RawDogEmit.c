@@ -287,18 +287,20 @@ RawDogFinalizePilotCode(
                        -1,
                        0);
     if (Code == MAP_FAILED) {
-        PH_ERROR(mmap, errno);
         return E_OUTOFMEMORY;
     }
     if (!Code) {
         munmap(Code, Size);
+        errno = ENOMEM;
         return E_OUTOFMEMORY;
     }
 
     memcpy(Code, Buffer->Data, Size);
     if (mprotect(Code, Size, PROT_READ | PROT_EXEC) != 0) {
-        PH_ERROR(mprotect, errno);
+        int Error = errno;
+
         munmap(Code, Size);
+        errno = Error;
         return PH_E_SYSTEM_CALL_FAILED;
     }
     __builtin___clear_cache((char *)Code, (char *)Code + Size);
@@ -2902,6 +2904,8 @@ A64EmitPilotSlot(
 // The SVE2 path uses a true vector high multiply and predicated byte
 // gathers. Bound each predicate by both the batch width and the remaining
 // count. CNTD checks the current thread's vector length on every call.
+// The gather consumes addresses immediately. Leave lookahead prefetch
+// to the portable pipeline for batches that request it.
 //
 
 static
@@ -2909,8 +2913,7 @@ VOID
 A64EmitPilotSve2(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ BOOLEAN Wide,
-    _In_ ULONG Width,
-    _In_ BOOLEAN Prefetch
+    _In_ ULONG Width
     )
 {
     SIZE_T Top;
@@ -2958,9 +2961,6 @@ A64EmitPilotSve2(
     RawDogEmitU32(Buf, 0x04D00283u);  // mul z3.d, p0/m, z3.d, z20.d
     RawDogEmitU32(Buf, 0x04E09463u);  // lsr z3.d, z3.d, #0x20
     RawDogEmitU32(Buf, 0x04D44043u);  // mla z3.d, p0/m, z2.d, z20.d
-    if (Prefetch) {
-        RawDogEmitU32(Buf, 0xC4638140u);  // prfb pldl1keep, p0, [x10, z3.d]
-    }
     RawDogEmitU32(Buf, 0xC443C143u);  // ld1b { z3.d }, p0/z, [x10, z3.d]
     RawDogEmitU32(Buf, 0xC5E3C183u);  // ld1d { z3.d }, p0/z, [x12, z3.d, lsl #3]
     RawDogEmitU32(Buf, 0x04A33000u);  // eor z0.d, z0.d, z3.d
@@ -3105,16 +3105,13 @@ RawDogEmitPilotBatch(
 
     Wide = (Table->KeySizeInBytes == sizeof(ULONGLONG));
     if (Isa == PerfectHashJitMaxIsaSve2) {
-        A64EmitPilotSve2(&Buffer, Wide, VectorWidth, Prefetch);
+        A64EmitPilotSve2(&Buffer, Wide, VectorWidth);
+        Prefetch = FALSE;
     } else {
         A64EmitPilotNeon(&Buffer, Wide, VectorWidth, Prefetch);
     }
     RawDogEmitU32(&Buffer, 0xD65F03C0u); // ret
-    return RawDogFinalizePilotCode(
-        &Buffer,
-        Prefetch && (VectorWidth > 1 || Isa == PerfectHashJitMaxIsaSve2),
-        Code
-    );
+    return RawDogFinalizePilotCode(&Buffer, Prefetch && VectorWidth > 1, Code);
 }
 
 

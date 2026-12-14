@@ -338,6 +338,21 @@ target_include_directories(perfecthash_downsize64_test PRIVATE "${PERFECTHASH_SR
 add_test(NAME perfecthash_unit_tests.Downsize64BitPermParity COMMAND perfecthash_downsize64_test)
 set_tests_properties(perfecthash_unit_tests.Downsize64BitPermParity PROPERTIES LABELS fast)
 
+if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+   CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+    add_executable(perfecthash_pilot_protection_test PilotJitProtectionTest.cpp)
+    target_link_libraries(perfecthash_pilot_protection_test PRIVATE
+        PerfectHashOnlineCoreStatic GTest::gtest_main)
+    target_compile_features(perfecthash_pilot_protection_test PRIVATE cxx_std_17)
+    perfecthash_apply_common_definitions(perfecthash_pilot_protection_test)
+    target_link_options(perfecthash_pilot_protection_test PRIVATE
+        "LINKER:--wrap=mprotect")
+    add_test(NAME perfecthash_unit_tests.PilotExecuteDenied
+        COMMAND perfecthash_pilot_protection_test)
+    set_tests_properties(perfecthash_unit_tests.PilotExecuteDenied PROPERTIES
+        LABELS fast ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+endif()
+
 add_executable(perfecthash_pilot_concurrency_test PilotMphfConcurrencyTest.c)
 target_link_libraries(perfecthash_pilot_concurrency_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_pilot_concurrency_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
