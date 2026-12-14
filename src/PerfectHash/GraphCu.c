@@ -368,9 +368,11 @@ ReleaseChm02GraphDeviceArrays(
                     DeviceContext->RundownFailed = TRUE;
                 }
 
-                FreeChm02Buffers(DeviceContext,
-                                 ARRAYSIZE(Buffers),
-                                 Buffers);
+                if (Drained || !DeviceContext->MemoryPool) {
+                    FreeChm02Buffers(DeviceContext,
+                                     ARRAYSIZE(Buffers),
+                                     Buffers);
+                }
 
                 if (FAILED(PopChm02CallerContext(DeviceContext))) {
                     DeviceContext->RundownFailed = TRUE;
@@ -923,7 +925,7 @@ Return Value:
     }
 
     //
-    // Allocate all GPU solver arrays in pure device VRAM (Cu->MemAlloc) so
+    // Allocate all GPU solver arrays in device memory so
     // coherent NVLink-C2C platforms (e.g. Grace-Blackwell GB300) place them in
     // HBM3e rather than pinning backing pages in host LPDDR5X via
     // CU_MEM_ATTACH_HOST.  Host-accessible Order and Assigned buffers live in

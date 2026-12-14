@@ -926,6 +926,94 @@ PushChm02RundownContext(
 }
 
 //
+// CUmemPoolProps_v1. The fields following win32SecurityAttributes
+// occupy 64 bytes across the supported driver versions. Leave them
+// zero for unrestricted size, ordinary use and no special capabilities.
+//
+
+typedef struct _PH_CU_POOL_PROPERTIES {
+    ULONG AllocationType;
+    ULONG HandleTypes;
+    ULONG LocationType;
+    LONG Ordinal;
+    PVOID SecurityAttributes;
+    BYTE Reserved[64];
+} PH_CU_POOL_PROPERTIES, *PPH_CU_POOL_PROPERTIES;
+C_ASSERT(sizeof(PVOID) != 8 || sizeof(PH_CU_POOL_PROPERTIES) == 88);
+
+#define PH_CU_MEMORY_POOLS_SUPPORTED ((CU_DEVICE_ATTRIBUTE)115)
+#define PH_CU_MEM_ALLOCATION_TYPE_PINNED 1
+#define PH_CU_MEM_LOCATION_TYPE_DEVICE 1
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_CREATE_POOL)(
+    _Out_ PVOID *Pool,
+    _In_ PPH_CU_POOL_PROPERTIES Properties
+    );
+
+//
+// Freeing a legacy allocation can block on unrelated streams in the
+// caller's primary. Use a pool private to the worker so reuse cannot
+// introduce dependencies on allocations from the application's pool.
+// Drivers or devices without stream-ordered allocation use MemAlloc.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+InitializeChm02MemoryPool(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    LONG Supported;
+    PVOID Pool;
+    CU_RESULT CuResult;
+    PCU Cu = DeviceContext->Cu;
+    PH_CU_CREATE_POOL *Create;
+    PH_CU_POOL_PROPERTIES Properties = { 0 };
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    Create = (PH_CU_CREATE_POOL *)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemPoolCreate")
+    );
+    DeviceContext->DestroyPool = (PPH_CU_DESTROY_POOL)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemPoolDestroy")
+    );
+    DeviceContext->AllocateAsync = (PPH_CU_ALLOCATE_ASYNC)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemAllocFromPoolAsync")
+    );
+    DeviceContext->FreeAsync = (PPH_CU_FREE_ASYNC)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemFreeAsync")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if (!Create || !DeviceContext->DestroyPool ||
+        !DeviceContext->AllocateAsync || !DeviceContext->FreeAsync) {
+        return CUDA_SUCCESS;
+    }
+
+    CuResult = Cu->DeviceGetAttribute(&Supported,
+                                      PH_CU_MEMORY_POOLS_SUPPORTED,
+                                      DeviceContext->Handle);
+    if (CU_FAILED(CuResult) || !Supported) {
+        return CuResult;
+    }
+
+    Properties.AllocationType = PH_CU_MEM_ALLOCATION_TYPE_PINNED;
+    Properties.LocationType = PH_CU_MEM_LOCATION_TYPE_DEVICE;
+    Properties.Ordinal = DeviceContext->Ordinal;
+    CuResult = Create(&Pool, &Properties);
+    if (CU_SUCCEEDED(CuResult)) {
+        DeviceContext->MemoryPool = Pool;
+    }
+    return CuResult;
+}
+
+//
 // The driver assigns a process-unique buffer ID to each allocation.
 // The plural attribute query gives a null value for a freed pointer.
 // Without an identity we cannot safely retry an ambiguous free.
@@ -994,7 +1082,14 @@ AllocateChm02Buffer(
             continue;
         }
 
-        CuResult = DeviceContext->Cu->MemAlloc(Address, Bytes);
+        if (DeviceContext->MemoryPool) {
+            CuResult = DeviceContext->AllocateAsync(Address,
+                                                     Bytes,
+                                                     DeviceContext->MemoryPool,
+                                                     DeviceContext->Stream);
+        } else {
+            CuResult = DeviceContext->Cu->MemAlloc(Address, Bytes);
+        }
         if (CU_SUCCEEDED(CuResult)) {
             Buffer->Address = *Address;
             Buffer->Deferred = FALSE;
@@ -1073,11 +1168,11 @@ ReleaseChm02Buffer(
     return CuResult;
 }
 
-_Use_decl_annotations_
+static
 CU_RESULT
-FreeChm02Buffer(
-    PPH_CU_DEVICE_CONTEXT DeviceContext,
-    CU_DEVICE_POINTER Address
+ReleaseChm02Address(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ CU_DEVICE_POINTER Address
     )
 {
     ULONG Index;
@@ -1095,6 +1190,40 @@ FreeChm02Buffer(
     return CUDA_ERROR_INVALID_VALUE;
 }
 
+//
+// cuMemFree does not synchronize a pool allocation. Verify completion
+// even after a partial load or declined launch. Keep ownership for pool
+// teardown on an inconclusive wait.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+FreeChm02Buffer(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    CU_DEVICE_POINTER Address
+    )
+{
+    CU_RESULT CuResult;
+    PCU Cu = DeviceContext->Cu;
+
+    if (DeviceContext->MemoryPool) {
+        CuResult = Cu->StreamQuery(DeviceContext->Stream);
+        if (CuResult == CUDA_ERROR_NOT_READY) {
+            CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
+        }
+        if (CU_FAILED(CuResult)) {
+            DeviceContext->RundownFailed = TRUE;
+            return CuResult;
+        }
+    }
+    return ReleaseChm02Address(DeviceContext, Address);
+}
+
+//
+// Graph rundown has already confirmed stream completion for pooled
+// allocations. Release the entire group without repeating the query.
+//
+
 _Use_decl_annotations_
 VOID
 FreeChm02Buffers(
@@ -1109,7 +1238,7 @@ FreeChm02Buffers(
 
     for (Index = 0; Index < Count; Index++) {
         if (Buffers[Index]) {
-            CuResult = FreeChm02Buffer(DeviceContext, Buffers[Index]);
+            CuResult = ReleaseChm02Address(DeviceContext, Buffers[Index]);
             Buffers[Index] = 0;
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeChm02Buffers_MemFree, CuResult);
@@ -1218,7 +1347,7 @@ ReleaseChm02PendingTransfers(
 //
 
 static
-VOID
+BOOLEAN
 FenceChm02PendingOutput(
     _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
     )
@@ -1226,12 +1355,13 @@ FenceChm02PendingOutput(
     PCU Cu = DeviceContext->Cu;
     PCU_EVENT Event = NULL;
     CU_RESULT CuResult;
+    BOOLEAN Complete = FALSE;
     PPH_CU_RECORD_EVENT Record;
 
     CuResult = Cu->EventCreate(&Event, CU_EVENT_DISABLE_TIMING);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(FenceChm02PendingOutput_EventCreate, CuResult);
-        return;
+        return FALSE;
     }
 
     //
@@ -1258,6 +1388,7 @@ FenceChm02PendingOutput(
         }
         if (CU_SUCCEEDED(CuResult)) {
             ReleaseChm02PendingTransfers(DeviceContext);
+            Complete = TRUE;
         }
     }
 
@@ -1265,6 +1396,7 @@ FenceChm02PendingOutput(
     if (CU_FAILED(CuResult)) {
         CU_ERROR(FenceChm02PendingOutput_EventDestroy, CuResult);
     }
+    return Complete;
 }
 
 //
@@ -1305,6 +1437,7 @@ FreeCuDeviceContextBuffers(
     ULONG Index;
     CU_RESULT CuResult;
     HRESULT Result = S_OK;
+    BOOLEAN Drained = FALSE;
     PPH_CU_BUFFER Buffer;
 
     //
@@ -1314,10 +1447,20 @@ FreeCuDeviceContextBuffers(
     //
 
     if (DeviceContext->Stream) {
-        CuResult = DrainChm02RundownStream(DeviceContext, NULL);
+        CuResult = DrainChm02RundownStream(DeviceContext, &Drained);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(FreeCuDeviceContextBuffers_StreamSynchronize, CuResult);
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+
+        if (DeviceContext->MemoryPool && !Drained) {
+            CuResult = DrainChm02RundownStream(DeviceContext, &Drained);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);
+            }
+            if (!Drained) {
+                Drained = FenceChm02PendingOutput(DeviceContext);
+            }
         }
     }
 
@@ -1328,7 +1471,20 @@ FreeCuDeviceContextBuffers(
     for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
         Buffer = &DeviceContext->Buffers[Index];
         if (Buffer->Address && !Buffer->Deferred) {
-            CuResult = ReleaseChm02Buffer(DeviceContext, Buffer);
+            if (!DeviceContext->MemoryPool || Drained) {
+                CuResult = ReleaseChm02Buffer(DeviceContext, Buffer);
+            } else {
+                //
+                // Without proof of completion only a free enqueued on
+                // the owning stream is safe. Even a reported failure
+                // could have queued it. Retire the entry immediately.
+                // CUDA forbids later attribute queries on the address.
+                //
+
+                CuResult = DeviceContext->FreeAsync(Buffer->Address,
+                                                     DeviceContext->Stream);
+                Buffer->Address = 0;
+            }
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -1353,7 +1509,8 @@ FreeCuDeviceContextBuffers(
         // host storage intact if CUDA cannot confirm completion at all.
         //
 
-        if (HasChm02PendingTransfers(DeviceContext)) {
+        if (!DeviceContext->MemoryPool &&
+            HasChm02PendingTransfers(DeviceContext)) {
             CuResult = DrainChm02RundownStream(DeviceContext, NULL);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);
@@ -1393,6 +1550,7 @@ DestroyCuRuntimeContext(
     HRESULT Result = S_OK;
     HRESULT Cleanup;
     BOOLEAN KeepBatch = FALSE;
+    BOOLEAN Progress;
     BOOLEAN Skipped;
     BOOLEAN Retried = FALSE;
     LONG Index;
@@ -1426,6 +1584,7 @@ DestroyCuRuntimeContext(
     if (DeviceContexts) {
 
 RetryWorkers:
+        Progress = FALSE;
         Skipped = FALSE;
         for (Index = 0;
              Index < DeviceContexts->NumberOfDeviceContexts;
@@ -1438,9 +1597,7 @@ RetryWorkers:
             if (!PushChm02RundownContext(DeviceContext,
                                           CHM02_CLEANUP_ATTEMPTS)) {
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-                if (CuRuntimeContext->Caller.Pending) {
-                    Skipped = TRUE;
-                }
+                Skipped = TRUE;
                 continue;
             }
 
@@ -1466,6 +1623,7 @@ RetryWorkers:
                 }
             }
 
+            Progress = TRUE;
             if (FAILED(PopChm02CallerContext(DeviceContext))) {
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             }
@@ -1480,14 +1638,15 @@ RetryWorkers:
 
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             PH_ERROR(DestroyCuRuntimeContext_UnresolvedCaller, Result);
-        } else if (Skipped && !Retried) {
+        } else if (Skipped && (Progress || !Retried)) {
             //
-            // A later worker or the last restore resolved the frame
-            // that prevented activation. Revisit skipped primaries
-            // once. BuffersProcessed excludes even partial drains.
+            // Retry every skipped activation, including pushes that
+            // failed before taking effect. Each successful activation
+            // permanently retires at least one worker, even on a
+            // partial drain. Allow only one retry without progress.
             //
 
-            Retried = TRUE;
+            Retried = !Progress;
             goto RetryWorkers;
         }
 
@@ -1500,6 +1659,15 @@ RetryWorkers:
             }
             if (DeviceContext->PendingBatch) {
                 KeepBatch = TRUE;
+            }
+            if (DeviceContext->MemoryPool) {
+                CuResult = DeviceContext->DestroyPool(
+                    DeviceContext->MemoryPool
+                );
+                if (CU_FAILED(CuResult)) {
+                    CU_ERROR(DestroyCuRuntimeContext_MemoryPool, CuResult);
+                    Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                }
             }
             CuResult = CuRuntimeContext->PrimaryRelease(DeviceContext->Handle);
             DeviceContext->Context = NULL;

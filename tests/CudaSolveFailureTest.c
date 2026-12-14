@@ -483,7 +483,7 @@ typedef enum _BATCH_FAULT {
     FailGraphRundownPush,
     FailBothGraphPushes,
     FailPoolRundownPush,
-    FailBothPoolPushes,
+    FailFirstPoolPass,
     FailInstalledPush,
     FailPendingPop,
     FailEagerSpareLoad,
@@ -508,6 +508,7 @@ typedef struct _BATCH_PROBE {
     uint32_t Mode;
     volatile LONG Loads;
     PCU_MEM_ALLOC MemAlloc;
+    PPH_CU_ALLOCATE_ASYNC AllocateAsync;
     PCU_MEM_FREE MemFree;
     CU_DEVICE_POINTER FailFree;
     ULONG FreeCalls;
@@ -828,10 +829,9 @@ DrainBatchStream(
 //
 
 static
-CU_RESULT
-FailAssignedAllocation(
-    _Out_ PCU_DEVICE_POINTER DevicePointer,
-    _In_ SIZE_T SizeInBytes
+BOOLEAN
+DenyAssignedAllocation(
+    _Out_ PCU_DEVICE_POINTER DevicePointer
     )
 {
     if (DevicePointer == (PCU_DEVICE_POINTER)&Probe.Target->CuDeviceAssigned) {
@@ -843,9 +843,34 @@ FailAssignedAllocation(
         Probe.OrderAllocated = (Probe.Target->CuDeviceOrder != NULL);
         *DevicePointer = 0;
         Probe.Injected = TRUE;
-        return CUDA_ERROR_OUT_OF_MEMORY;
+        return TRUE;
     }
-    return Probe.MemAlloc(DevicePointer, SizeInBytes);
+    return FALSE;
+}
+
+static
+CU_RESULT
+FailAssignedAllocation(
+    _Out_ PCU_DEVICE_POINTER Pointer,
+    _In_ SIZE_T Bytes
+    )
+{
+    return (DenyAssignedAllocation(Pointer) ? CUDA_ERROR_OUT_OF_MEMORY :
+            Probe.MemAlloc(Pointer, Bytes));
+}
+
+static
+CU_RESULT
+STDAPICALLTYPE
+FailAssignedAllocationAsync(
+    _Out_ PCU_DEVICE_POINTER Pointer,
+    _In_ SIZE_T Bytes,
+    _In_ PVOID Pool,
+    _In_ CU_STREAM Stream
+    )
+{
+    return (DenyAssignedAllocation(Pointer) ? CUDA_ERROR_OUT_OF_MEMORY :
+            Probe.AllocateAsync(Pointer, Bytes, Pool, Stream));
 }
 
 static
@@ -896,6 +921,7 @@ LoadWithAssignedFailure(
 {
     HRESULT Result;
     PCU Cu = Graph->Context->Cu;
+    PPH_CU_DEVICE_CONTEXT Device = Graph->CuSolveContext->DeviceContext;
 
     if (Graph->Context->NumberOfTableResizeEvents) {
         return OriginalLoadInfo(Graph);
@@ -907,8 +933,13 @@ LoadWithAssignedFailure(
         return E_UNEXPECTED;
     }
     Probe.MemAlloc = Cu->MemAlloc;
+    Probe.AllocateAsync = Device->AllocateAsync;
     Cu->MemAlloc = FailAssignedAllocation;
+    if (Probe.AllocateAsync) {
+        Device->AllocateAsync = FailAssignedAllocationAsync;
+    }
     Result = OriginalLoadInfo(Graph);
+    Device->AllocateAsync = Probe.AllocateAsync;
     Cu->MemAlloc = Probe.MemAlloc;
     Probe.RolledBack = (Result == E_OUTOFMEMORY &&
                         !HasSolverState(Graph) &&
@@ -1049,8 +1080,16 @@ FailFirstRundownPush(
     if (Probe.Retained && Probe.Retained->GpuGraphs) {
         return Probe.Push(Context);
     }
-    if ((Probe.Fault == FailBothGraphPushes ||
-         Probe.Fault == FailBothPoolPushes) && !Probe.Injected) {
+    //
+    // Refuse all four pushes for the first primary. When both workers
+    // use it, exhaust both activation windows before allowing a retry.
+    //
+
+    if (Probe.Fault == FailFirstPoolPass &&
+        ++Probe.PoolPushes < (Probe.ExpectedMask == 1 ? 8 : 4)) {
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    if (Probe.Fault == FailBothGraphPushes && !Probe.Injected) {
         Probe.Injected = TRUE;
         return CUDA_ERROR_INVALID_VALUE;
     }
@@ -1426,18 +1465,37 @@ VerifyWithBatchFault(
          Probe.Fault == FailGraphRundownPush ||
          Probe.Fault == FailBothGraphPushes ||
          Probe.Fault == FailPoolRundownPush ||
-         Probe.Fault == FailBothPoolPushes)) {
+         Probe.Fault == FailFirstPoolPass)) {
         if (Runtime->DiscardPool || Context->Attempts != 37) {
             return E_UNEXPECTED;
         }
         if (Probe.Fault == FailInstalledPush ||
             Probe.Fault == FailPendingPop ||
             Probe.Fault == FailPoolRundownPush ||
-            Probe.Fault == FailBothPoolPushes) {
+            Probe.Fault == FailFirstPoolPass) {
             Probe.Retained = Context;
             Context->Vtbl->AddRef(Context);
         }
         Device = &Runtime->CuDeviceContexts->DeviceContexts[0];
+
+        //
+        // Check the actual key allocation before injecting a failure.
+        // A legacy allocation here could make teardown wait on work
+        // in an unrelated application stream.
+        //
+
+        if (Probe.Fault == FailOnlineRundown && Device->MemoryPool &&
+            Device->PointerGetAttributes) {
+            PVOID Pool = NULL;
+            PVOID Data = &Pool;
+            ULONG Attribute = 17;  // CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE
+
+            if (CU_FAILED(Device->PointerGetAttributes(
+                    1, &Attribute, &Data, Device->KeysBaseAddress
+                )) || Pool != Device->MemoryPool) {
+                return E_UNEXPECTED;
+            }
+        }
 
         //
         // Both records share a primary. After one refused push, the
@@ -1632,7 +1690,7 @@ CheckBatchFaults(
         { FailGraphRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
-        { FailBothPoolPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailFirstPoolPass, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPendingPop, FALSE, PH_E_TABLE_VERIFICATION_FAILED },
         { FailInstalledPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { TimedWinner, FALSE, S_OK },
@@ -1657,7 +1715,7 @@ CheckBatchFaults(
         { FailGraphRundownPush, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothGraphPushes, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
-        { FailBothPoolPushes, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailFirstPoolPass, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, TRUE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { FailBothGraphLoads, TRUE,
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
@@ -2007,9 +2065,23 @@ Error:
 //
 
 static PCU_MEM_ALLOC OriginalAllocate;
+static PPH_CU_ALLOCATE_ASYNC OriginalAllocateAsync;
 static PPH_CU_DEVICE_CONTEXT LimitedDevice;
 static BOOLEAN SawBatchScratch;
 static BOOLEAN AllocatedSpare;
+
+static
+BOOLEAN
+CanAllocateSpare(
+    VOID
+    )
+{
+    if (LimitedDevice->BatchScratch) {
+        return FALSE;
+    }
+    AllocatedSpare = TRUE;
+    return TRUE;
+}
 
 static
 CU_RESULT
@@ -2018,11 +2090,24 @@ AllocateUnderPressure(
     _In_ SIZE_T Bytes
     )
 {
-    if (LimitedDevice->BatchScratch) {
+    return (CanAllocateSpare() ? OriginalAllocate(Pointer, Bytes) :
+            CUDA_ERROR_OUT_OF_MEMORY);
+}
+
+static
+CU_RESULT
+STDAPICALLTYPE
+AllocateAsyncUnderPressure(
+    _Out_ PCU_DEVICE_POINTER Pointer,
+    _In_ SIZE_T Bytes,
+    _In_ PVOID Pool,
+    _In_ CU_STREAM Stream
+    )
+{
+    if (!CanAllocateSpare()) {
         return CUDA_ERROR_OUT_OF_MEMORY;
     }
-    AllocatedSpare = TRUE;
-    return OriginalAllocate(Pointer, Bytes);
+    return OriginalAllocateAsync(Pointer, Bytes, Pool, Stream);
 }
 
 static
@@ -2045,8 +2130,13 @@ LoadUnderPressure(
         return E_UNEXPECTED;
     }
     OriginalAllocate = Cu->MemAlloc;
+    OriginalAllocateAsync = LimitedDevice->AllocateAsync;
     Cu->MemAlloc = AllocateUnderPressure;
+    if (OriginalAllocateAsync) {
+        LimitedDevice->AllocateAsync = AllocateAsyncUnderPressure;
+    }
     Result = OriginalLoadInfo(Graph);
+    LimitedDevice->AllocateAsync = OriginalAllocateAsync;
     Cu->MemAlloc = OriginalAllocate;
     LimitedDevice = NULL;
     return Result;
@@ -2697,6 +2787,99 @@ DenyBatchUnbind(
     return CUDA_ERROR_INVALID_VALUE;
 }
 
+//
+// Block both contexts, then block the second again after the first
+// drains. The final observation restores the caller on each pass.
+//
+
+static PPH_CU_DEVICE_CONTEXT ReplayDevices;
+static ULONG ReplayMask;
+
+static
+CU_RESULT
+STDAPICALLTYPE
+CheckReplayRelease(
+    _In_ CU_DEVICE Index
+    )
+{
+    if ((ULONG)Index < 2 && ReplayDevices[Index].BuffersProcessed) {
+        ReplayMask |= 1u << Index;
+    }
+    return CUDA_SUCCESS;
+}
+
+static
+CU_RESULT
+RefuseReplayPop(
+    _Outptr_opt_result_maybenull_ PPCU_CONTEXT Context
+    )
+{
+    //
+    // Each group of eight denials blocks two four-attempt recoveries.
+    // Let the final check on each pass observe a successful pop.
+    //
+
+    if (++PopCalls == 9 || PopCalls > 17) {
+        return OriginalPop(Context);
+    }
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+HRESULT
+CheckRepeatedRundown(
+    _In_ PPH_CU_DEVICE_CONTEXT Device,
+    _In_ PCU_CONTEXT Caller
+    )
+{
+    ULONG Index;
+    HRESULT Result;
+    PCU_CONTEXT Current;
+    PCU Cu = Device->Cu;
+    PALLOCATOR Allocator = Cu->Allocator;
+    PCU_CTX_SET_CURRENT Set = Cu->CtxSetCurrent;
+    PPH_CU_RUNTIME_CONTEXT Runtime;
+    PPH_CU_DEVICE_CONTEXTS Group;
+
+    Runtime = Allocator->Vtbl->Calloc(Allocator, 1, sizeof(*Runtime));
+    Group = Allocator->Vtbl->Calloc(Allocator, 1, sizeof(*Group) +
+                                    sizeof(*Device));
+    if (!Runtime || !Group ||
+        CU_FAILED(Cu->CtxPushCurrent(Device->Context))) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&Runtime));
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&Group));
+        return E_UNEXPECTED;
+    }
+
+    Runtime->Cu = Cu;
+    Cu->Vtbl->AddRef(Cu);
+    Runtime->CuDeviceContexts = Group;
+    Runtime->PrimaryRelease = CheckReplayRelease;
+    Group->NumberOfDeviceContexts = 2;
+    ReplayDevices = Group->DeviceContexts;
+    for (Index = 0; Index < 2; Index++) {
+        ReplayDevices[Index].Cu = Cu;
+        ReplayDevices[Index].Caller = &Runtime->Caller;
+        ReplayDevices[Index].Handle = Index;
+        ReplayDevices[Index].Context = Index ? Caller : Device->Context;
+    }
+    Runtime->Caller.Pending = ReplayDevices;
+    Runtime->Caller.Previous = Caller;
+    ReplayMask = 0;
+    PopCalls = 0;
+    OriginalPop = Cu->CtxPopCurrent;
+    Cu->CtxPopCurrent = RefuseReplayPop;
+    Cu->CtxSetCurrent = DenyBatchUnbind;
+    Result = DestroyCuRuntimeContext(&Runtime);
+    Cu->CtxPopCurrent = OriginalPop;
+    Cu->CtxSetCurrent = Set;
+    ReplayDevices = NULL;
+    return (Result == PH_E_CUDA_DRIVER_API_CALL_FAILED &&
+            ReplayMask == 3 && PopCalls == 18 &&
+            CU_SUCCEEDED(Cu->CtxGetCurrent(&Current)) &&
+            Current == Caller ? S_OK : E_UNEXPECTED);
+}
+
 static
 HRESULT
 STDAPICALLTYPE
@@ -2845,7 +3028,8 @@ CheckFailedKeyCopy(
     if (Before && Before != Worker->DeviceContext->Context) {
         PH_CU_CALLER_FRAME Frame = { 0 };
 
-        if (FAILED(CheckNestedBatchPop(Worker, Before))) {
+        if (FAILED(CheckNestedBatchPop(Worker, Before)) ||
+            FAILED(CheckRepeatedRundown(Worker->DeviceContext, Before))) {
             return E_UNEXPECTED;
         }
         Result = PopChm02Context(Device, &Frame);

@@ -139,21 +139,16 @@ EnterChm02SolvingLoop(
     }
 
     Result = Graph->Vtbl->EnterSolvingLoop(Graph);
-    if (Runtime->Ordered) {
-        //
-        // Only this worker issues batches. Finish nested activations
-        // here, including scratch release. An unresolved secondary
-        // frame must never be popped as the outer worker's frame or
-        // carried back to the coordinator on a different thread.
-        //
 
-        if (SUCCEEDED(Result)) {
-            Result = ReleaseChm02Batch(Runtime);
-        }
-        if (!RestoreChm02WorkerFrame(&Runtime->BatchCaller)) {
-            return (IsChm02WorkerError(Graph, Result) ?
-                    Result : PH_E_CUDA_DRIVER_API_CALL_FAILED);
-        }
+    //
+    // Only the ordered worker issues batches. Finish nested activations
+    // before popping its outer frame, including scratch release on a
+    // switch to scalar attempts. Never pop an unconfirmed frame.
+    //
+
+    if (Runtime->Ordered && !RestoreChm02WorkerFrame(&Runtime->BatchCaller)) {
+        return (IsChm02WorkerError(Graph, Result) ?
+                Result : PH_E_CUDA_DRIVER_API_CALL_FAILED);
     }
     if (FAILED(PopChm02Context(DeviceContext, &Worker))) {
         RestoreChm02WorkerFrame(&Worker);
@@ -872,6 +867,9 @@ Return Value:
         CuResult = Cu->StreamCreate(&DeviceContext->Stream,
                                     CU_STREAM_NON_BLOCKING);
         CU_CHECK(CuResult, StreamCreate);
+
+        CuResult = InitializeChm02MemoryPool(DeviceContext);
+        CU_CHECK(CuResult, InitializeChm02MemoryPool);
 
         if (CuCudaDevRuntimeLibPath != NULL) {
             CuResult = Cu->Vtbl->LoadCuDeviceAttributes(Cu,
@@ -1926,6 +1924,18 @@ SolveChm02Graph(
         Graph = Context->CuSolveContexts->SolveContexts[Index].HostGraph;
     }
 
+    //
+    // Release remaining scratch after leaving the outer context so a
+    // failed secondary activation cannot strand both frames. Recover
+    // on this same thread before returning it to the pool.
+    //
+
+    if (SUCCEEDED(Result) && Runtime->Ordered) {
+        Result = ReleaseChm02Batch(Runtime);
+        if (!RestoreChm02WorkerFrame(&Runtime->BatchCaller)) {
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
     if (!IsChm02WorkerError(Graph, Result)) {
         return;
     }

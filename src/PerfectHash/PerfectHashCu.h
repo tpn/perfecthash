@@ -302,6 +302,31 @@ CU_RESULT
     );
 typedef PH_CU_POINTER_GET_ATTRIBUTES *PPH_CU_POINTER_GET_ATTRIBUTES;
 
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_ALLOCATE_ASYNC)(
+    _Out_ PCU_DEVICE_POINTER Address,
+    _In_ SIZE_T Bytes,
+    _In_ PVOID Pool,
+    _In_ CU_STREAM Stream
+    );
+typedef PH_CU_ALLOCATE_ASYNC *PPH_CU_ALLOCATE_ASYNC;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_FREE_ASYNC)(
+    _In_ CU_DEVICE_POINTER Address,
+    _In_ CU_STREAM Stream
+    );
+typedef PH_CU_FREE_ASYNC *PPH_CU_FREE_ASYNC;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_DESTROY_POOL)(
+    _In_ PVOID Pool
+    );
+typedef PH_CU_DESTROY_POOL *PPH_CU_DESTROY_POOL;
+
 typedef struct _PH_CU_BUFFER {
     CU_DEVICE_POINTER Address;
     ULONGLONG Id;
@@ -454,6 +479,16 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     PPH_CU_CALLER_FRAME Caller;
 
     //
+    // Optional stream-ordered allocations from a worker-owned pool.
+    // The application can set a different current pool on this device.
+    //
+
+    PVOID MemoryPool;
+    PPH_CU_ALLOCATE_ASYNC AllocateAsync;
+    PPH_CU_FREE_ASYNC FreeAsync;
+    PPH_CU_DESTROY_POOL DestroyPool;
+
+    //
     // Upload sources outlive a failed submission or wait. The keys
     // object owns its array or file mapping. Linked PTX also requires
     // private copies of the device attributes and per-size graph info.
@@ -484,6 +519,11 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
 
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
+
+CU_RESULT
+InitializeChm02MemoryPool(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
 
 CU_RESULT
 DrainChm02RundownStream(

@@ -636,7 +636,7 @@ RetryWithLargerTableSize:
     }
 
     //
-    // Output preparation and graph setup can consume the remaining time.
+    // Graph setup can consume the remaining time.
     // Workers allocate their buffers before entering the attempt loop.
     //
 
