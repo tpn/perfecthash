@@ -5,6 +5,7 @@ set(target PerfectHashCuda)
 # Source groups
 ################################################################################
 set(Header_Files
+    "Coverage.cuh"
     "Graph.cuh"
     "PilotMphfCuda.cuh"
     "Threshold2Bitset.cuh"
@@ -12,6 +13,7 @@ set(Header_Files
 source_group("Header Files" FILES ${Header_Files})
 
 set(Source_Files
+    "Coverage.cu"
     "Graph.cu"
     #"Graph3.cu"
     #"Graph4.cu"

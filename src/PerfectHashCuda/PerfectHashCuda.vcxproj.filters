@@ -1,14 +1,28 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Filter Include="Source Files" />
-    <Filter Include="Header Files" />
-    <Filter Include="Resource Files" />
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{3DF4B7C1-8F63-4895-A013-7FC8E6C80271}</UniqueIdentifier>
+      <Extensions>cu;cpp;c</Extensions>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{66BEEF5A-80C9-4D21-BBED-96FC56537572}</UniqueIdentifier>
+      <Extensions>cuh;h;hpp</Extensions>
+    </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{3D30F9FB-B8AE-49FC-807F-F8CCA17C10FC}</UniqueIdentifier>
+      <Extensions>rc</Extensions>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="PerfectHashCuda.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <CudaCompile Include="Coverage.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
     <CudaCompile Include="Graph.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
@@ -18,9 +32,13 @@
     <CudaCompile Include="GraphImpl.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
+  </ItemGroup>
+  <ItemGroup>
     <ClCompile Include="Random.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
     <ClInclude Include="..\..\include\PerfectHash\no_sal2.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -31,6 +49,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Coverage.cuh">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PilotMphfCuda.cuh">

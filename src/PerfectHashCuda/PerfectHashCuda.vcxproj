@@ -130,6 +130,7 @@
     </CudaCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <CudaCompile Include="Coverage.cu" />
     <CudaCompile Include="Graph.cu">
       <AdditionalOptions Condition="'$(PerfectHashCudaDll)'=='true'">--extended-lambda --restrict %(AdditionalOptions)</AdditionalOptions>
     </CudaCompile>
@@ -149,6 +150,7 @@
     <ClInclude Include="..\..\include\PerfectHash\PerfectHash.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashCuda.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h" />
+    <ClInclude Include="Coverage.cuh" />
     <ClInclude Include="PilotMphfCuda.cuh" />
     <ClInclude Include="Threshold2Bitset.cuh" />
   </ItemGroup>

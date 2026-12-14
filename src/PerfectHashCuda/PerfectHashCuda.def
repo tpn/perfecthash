@@ -4,4 +4,5 @@ EXPORTS
     GraphCuAddKeysV2
     GraphCuAssignV2
     GraphCuVerifyV2
+    GraphCuAssignedCoverageV2
     PhCudaBuildPilotMphf
