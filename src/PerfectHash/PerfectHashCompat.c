@@ -1532,11 +1532,24 @@ MoveFileExW(
         return FALSE;
     }
 
-    if (!ReplaceExisting && stat(NewPath, &Stat) == 0) {
-        FREE_PTR(&ExistingPath);
-        FREE_PTR(&NewPath);
-        SetLastError(EEXIST);
-        return FALSE;
+    //
+    // Only real directories qualify for the directory archive path.
+    // A dangling link must also count as an existing destination.
+    //
+
+    if (!ReplaceExisting) {
+        Result = lstat(NewPath, &Stat);
+        if (Result == 0 || errno != ENOENT) {
+            if (Result == 0) {
+                SetLastError(S_ISDIR(Stat.st_mode) ? ERROR_ALREADY_EXISTS :
+                                                     EEXIST);
+            } else {
+                SetLastError(errno);
+            }
+            FREE_PTR(&ExistingPath);
+            FREE_PTR(&NewPath);
+            return FALSE;
+        }
     }
 
     Result = rename(ExistingPath, NewPath);

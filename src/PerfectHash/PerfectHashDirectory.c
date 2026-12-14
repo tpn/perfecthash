@@ -1245,8 +1245,7 @@ Return Value:
     // it's highly likely there will already be a directory in place with our
     // desired final name (i.e. the path currently captured in RenamePath), we
     // will move the existing one into an "old" subdirectory (that we may need
-    // to create first), appending the directory's creation time whilst we're
-    // at it.
+    // to create first), appending a timestamp to the archived name.
     //
 
     MoveFileFlags = 0;
@@ -1272,11 +1271,13 @@ Return Value:
         // N.B. This should probably be moved into its own subroutine.
         //
 
+#ifdef PH_WINDOWS
         HANDLE Handle;
-        ULONG Value;
         ULONG ShareMode;
         ULONG DesiredAccess;
         FILETIME CreationFileTime = { 0 };
+#endif
+        ULONG Value;
         SYSTEMTIME CreationSysTime = { 0 };
         const UNICODE_STRING Old = RTL_CONSTANT_STRING(L"old");
         WCHAR Buffer[] = L"_YYYY-MM-DD_hhmmss.SSS";
@@ -1286,6 +1287,7 @@ Return Value:
         PPERFECT_HASH_PATH ExistingPath;
         PCUNICODE_STRING BaseNameSuffix;
 
+#ifdef PH_WINDOWS
         DesiredAccess = GENERIC_READ | GENERIC_WRITE;
         ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
@@ -1328,6 +1330,15 @@ Return Value:
             Result = PH_E_SYSTEM_CALL_FAILED;
             goto Error;
         }
+
+#else
+        //
+        // POSIX directories have no portable creation time. Archive them
+        // using the current UTC time.
+        //
+
+        GetSystemTime(&CreationSysTime);
+#endif
 
 #define APPEND_TIME_FIELD(Field, Digits, Trailer)                        \
     Value = CreationSysTime.Field;                                       \
@@ -1405,6 +1416,27 @@ Return Value:
 
         Success = CreateDirectoryW(Dir->Buffer, NULL);
 
+#ifndef PH_WINDOWS
+        //
+        // Do not follow an existing "old" symlink outside the output tree.
+        //
+
+        if (!Success && GetLastError() == ERROR_ALREADY_EXISTS) {
+            PSTR AnsiPath;
+            struct stat Stat;
+
+            AnsiPath = CreateStringFromWide(Dir->Buffer);
+            if (AnsiPath) {
+                if (lstat(AnsiPath, &Stat) != 0) {
+                    SetLastError(errno);
+                } else if (!S_ISDIR(Stat.st_mode)) {
+                    SetLastError(ENOTDIR);
+                }
+                FREE_PTR(&AnsiPath);
+            }
+        }
+#endif
+
         //
         // Restore the slash.
         //
@@ -1415,6 +1447,7 @@ Return Value:
             LastError = GetLastError();
             if (LastError != ERROR_ALREADY_EXISTS) {
                 SYS_ERROR(CreateDirectoryW);
+                Result = PH_E_SYSTEM_CALL_FAILED;
                 RELEASE(Path);
                 goto Error;
             }
@@ -1431,6 +1464,7 @@ Return Value:
 
         if (!Success) {
             SYS_ERROR(MoveFileEx);
+            Result = PH_E_SYSTEM_CALL_FAILED;
             RELEASE(Path);
             goto Error;
         }
@@ -1445,6 +1479,18 @@ Return Value:
 
         if (!Success) {
             SYS_ERROR(MoveFileEx);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+
+            //
+            // Try to restore the prior output. If this fails, the prior
+            // table remains in the archive.
+            //
+
+            if (!MoveFileExW(Path->FullPath.Buffer,
+                             Directory->RenamePath->FullPath.Buffer,
+                             MoveFileFlags)) {
+                SYS_ERROR(MoveFileEx);
+            }
             RELEASE(Path);
             goto Error;
         }

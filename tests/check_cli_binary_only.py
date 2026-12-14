@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 def run(exe, source, out, *flags, error=0):
-    out.mkdir()
+    out.mkdir(exist_ok=True)
     args = [exe, source, out, "Chm01", "MultiplyShiftR", "And", "1",
             "--Quiet", "--BinaryOnly", *flags]
     result = subprocess.run(args, timeout=30)
@@ -71,10 +71,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Force a real resize. The table and its metadata must move together.
     resized = root / "resized"
-    run(create, first, resized, "--Rng=Philox43210", "--RngSeed=0",
-        "--AttemptsBeforeTableResize=1", "--MaxNumberOfTableResizes=6",
-        "--IncludeNumberOfTableResizeEventsInOutputPath",
-        "--IncludeNumberOfTableElementsInOutputPath")
+    resize_flags = (
+        "--Rng=Philox43210", "--RngSeed=0", "--AttemptsBeforeTableResize=1",
+        "--MaxNumberOfTableResizes=6", "--IncludeNumberOfTableResizeEventsInOutputPath",
+        "--IncludeNumberOfTableElementsInOutputPath",
+    )
+    run(create, first, resized, *resize_flags)
     check_files(resized, 1)
     with next(resized.glob("*.csv")).open(newline="") as stream:
         row = next(csv.DictReader(stream))
@@ -83,6 +85,27 @@ with tempfile.TemporaryDirectory() as tmp:
     name = f"First_{resizes}_{vertices}_Chm01_MultiplyShiftR_And"
     if resizes < 1 or not (resized / name / f"{name}.pht1").is_file():
         raise AssertionError(f"Expected a resized table named {name}")
+
+    # A second resize to the same destination archives the entire old pair.
+    table = resized / name / f"{name}.pht1"
+    prior = table.read_bytes(), Path(f"{table}:Info").read_bytes()
+    run(create, first, resized, *resize_flags)
+    check_files(resized, 2)
+    archive, = (resized / "old").glob(f"{name}_*")
+    saved = archive / table.name
+    if not table.is_file() or (saved.read_bytes(), Path(f"{saved}:Info").read_bytes()) != prior:
+        raise AssertionError("Expected the prior table and metadata in the archive")
+
+    if sys.platform != "win32":
+        # A pre-existing link must not redirect the archive outside the output.
+        outside = root / "outside"
+        outside.mkdir()
+        linked = root / "linked"
+        run(create, first, linked, *resize_flags)
+        (linked / "old").symlink_to(outside)
+        run(create, first, linked, *resize_flags, error=0xE0040224)
+        if any(outside.iterdir()) or not (linked / name / table.name).is_file():
+            raise AssertionError("Archive followed a symbolic link")
 
     # Fixed colliding seeds exercise cleanup of prepared files on solve failure.
     run(create, first, root / "failed", "--FixedAttempts=1", "--DisableCsvOutputFile",

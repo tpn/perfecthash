@@ -2257,10 +2257,6 @@ GraphCuIsAcyclic(
                         "[GraphCuIsAcyclic] Order arrays match CPU oracle.\n");
             }
         }
-
-        CopyMemory(Graph->CpuGraph->Order,
-                   Graph->Order,
-                   (SIZE_T)Info->OrderSizeInBytes);
     }
 
     Graph->CpuGraph->Flags.IsAcyclic = TRUE;
