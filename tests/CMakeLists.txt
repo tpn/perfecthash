@@ -349,6 +349,15 @@ if(PERFECTHASH_HAS_CUDA)
         target_include_directories(perfecthash_cuda_pilot_tests PRIVATE
             "${PERFECTHASH_SRC_DIR}/PerfectHashCuda"
         )
+        # Older FindCUDAToolkit modules omit CUDA 13's nested CCCL headers
+        # when compiling a C++ source with the host compiler.
+        foreach(cuda_include IN LISTS CUDAToolkit_INCLUDE_DIRS)
+            if(EXISTS "${cuda_include}/cccl/cub/version.cuh")
+                target_include_directories(perfecthash_cuda_pilot_tests SYSTEM PRIVATE
+                    "${cuda_include}/cccl"
+                )
+            endif()
+        endforeach()
         target_link_libraries(perfecthash_cuda_pilot_tests PRIVATE
             PerfectHash PerfectHashCuda CUDA::cudart
         )

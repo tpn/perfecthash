@@ -64,7 +64,7 @@ foreach(consumer IN ITEMS PerfectHashOnline PerfectHashOnlineStatic
     add_dependencies(${consumer} ${target})
 endforeach()
 
-if(WIN32 AND PERFECTHASH_ARCH_X86_64 AND CUDAToolkit_BIN_DIR)
+if(WIN32 AND CUDAToolkit_BIN_DIR AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     # The Windows plugin loader resolves dependencies beside the DLL.
     # Stage the matching shared runtime in the build tree for clients
     # that do not import CUDA. Installed clients supply their own runtime.
@@ -72,12 +72,29 @@ if(WIN32 AND PERFECTHASH_ARCH_X86_64 AND CUDAToolkit_BIN_DIR)
     if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
         set(runtime_name "cudart64_110.dll")
     endif()
-    foreach(directory IN ITEMS "${CUDAToolkit_BIN_DIR}/x64" "${CUDAToolkit_BIN_DIR}")
-        if(EXISTS "${directory}/${runtime_name}")
-            add_custom_command(TARGET ${target} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${directory}/${runtime_name}" "$<TARGET_FILE_DIR:${target}>"
+    if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
+       (NOT MSVC_CXX_ARCHITECTURE_ID AND PERFECTHASH_ARCH_ARM64))
+        set(runtime_arch arm64)
+    else()
+        set(runtime_arch x64)
+    endif()
+    set(runtime_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+    if(CMAKE_CONFIGURATION_TYPES)
+        string(APPEND runtime_dir "/$<CONFIG>")
+    endif()
+    set(runtime_output "${runtime_dir}/${runtime_name}")
+    foreach(directory IN ITEMS
+            "${CUDAToolkit_BIN_DIR}/${runtime_arch}" "${CUDAToolkit_BIN_DIR}")
+        set(runtime_source "${directory}/${runtime_name}")
+        if(EXISTS "${runtime_source}")
+            add_custom_command(OUTPUT "${runtime_output}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${runtime_dir}"
+                COMMAND ${CMAKE_COMMAND} -E copy
+                    "${runtime_source}" "${runtime_output}"
+                DEPENDS "${runtime_source}"
                 VERBATIM)
+            add_custom_target(PerfectHashCudaRuntime DEPENDS "${runtime_output}")
+            add_dependencies(${target} PerfectHashCudaRuntime)
             break()
         endif()
     endforeach()
