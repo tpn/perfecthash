@@ -1081,27 +1081,41 @@ Finalize:
         if (FAILED(Result)) {
             goto Error;
         }
-        if (Result == S_FALSE) {
+        if (Result == S_OK) {
+            SIZE_T MapBytes;
+            CU_DEVICE_POINTER Base;
+
+            //
+            // The map is optional.  If it does not fit, retry with just
+            // the frontiers and use the host subset hash for this graph.
+            //
+
+            MapBytes = (SIZE_T)Context->KeysSubset->NumberOfValues *
+                       sizeof(ULONG);
+            CuResult = Cu->MemAlloc(&Base, (SIZE_T)ScratchBytes + MapBytes);
+            if (CuResult != CUDA_ERROR_OUT_OF_MEMORY) {
+                CU_CHECK(CuResult, MemAlloc);
+                Graph->CuVertexLocks = (PLONG)Base;
+            }
+        }
+
+        if (Graph->CuVertexLocks) {
+            Result = Cu->Coverage(Graph, CuCoverageUpload);
+            if (FAILED(Result)) {
+                goto Error;
+            }
+        } else {
             Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
                 GraphCalculateAssignedMemoryCoverageForKeysSubset;
             Result = S_OK;
-        } else {
-            ScratchBytes += (ULONGLONG)Context->KeysSubset->NumberOfValues *
-                            sizeof(ULONG);
         }
     }
 
-    ALLOC_DEVICE_BYTES(CuVertexLocks, ScratchBytes);
+    if (!Graph->CuVertexLocks) {
+        ALLOC_DEVICE_BYTES(CuVertexLocks, ScratchBytes);
+    }
 
 #undef ALLOC_DEVICE_BYTES
-
-    if (WantsAssignedMemoryCoverageForKeysSubset(Graph) &&
-        USES_CU_COVERAGE(Graph)) {
-        Result = Cu->Coverage(Graph, CuCoverageUpload);
-        if (FAILED(Result)) {
-            goto Error;
-        }
-    }
 
     Graph->Flags.IsInfoLoaded = TRUE;
     Graph->LastLoadedNumberOfVertices = Graph->NumberOfVertices;
