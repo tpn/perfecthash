@@ -488,7 +488,9 @@ RetryWithLargerTableSize:
     Context->FileWorkCallback = FileWorkCallbackChm01;
 
     //
-    // Define the file work submission helpers.
+    // Stack items start zeroed. Repeated shared header preparation
+    // returns early, so retain the pointer recorded by the first
+    // callback for rollback if preparing the final size fails.
     //
 
 #define EXPAND_AS_SUBMIT_FILE_WORK(                     \
@@ -497,7 +499,9 @@ RetryWithLargerTableSize:
     Suffix, Extension, Stream, Base                     \
 )                                                       \
     ASSERT(!NoFileIo(Table));                           \
-    ZeroStructInline(Verb##Name);                       \
+    if (!IsContextFileWorkItem(&Verb##Name)) {          \
+        ZeroStructInline(Verb##Name);                   \
+    }                                                   \
     Verb##Name.FileWorkId = FileWork##Verb##Name##Id;   \
     InsertTailFileWork(Context, &Verb##Name.ListEntry); \
     SubmitThreadpoolWork(Context->FileWork);

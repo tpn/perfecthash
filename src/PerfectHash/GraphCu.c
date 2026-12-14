@@ -301,7 +301,6 @@ ReleaseChm02GraphDeviceArrays(
     )
 {
     PCU Cu;
-    BOOLEAN PushedContext;
     CU_RESULT CuResult;
     PPERFECT_HASH_CONTEXT Context;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
@@ -317,7 +316,6 @@ ReleaseChm02GraphDeviceArrays(
     // context.
     //
 
-    PushedContext = FALSE;
     DeviceContext = NULL;
     Context = Graph->Context;
     if (Context == NULL && Graph->Info != NULL) {
@@ -343,27 +341,19 @@ ReleaseChm02GraphDeviceArrays(
              Graph->CuVertexLocks != NULL ||
              Graph->CuEdgeLocks != NULL)) {
 
-            CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
-            if (CU_SUCCEEDED(CuResult)) {
-                PushedContext = TRUE;
-            } else {
-                CU_ERROR(GraphCuRundown_CtxPushCurrent, CuResult);
-                DeviceContext->GraphRundownFailed = TRUE;
-            }
-
-            if (PushedContext != FALSE) {
+            if (PushChm02RundownContext(DeviceContext)) {
 
                 CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
                 if (CU_FAILED(CuResult)) {
                     CU_ERROR(GraphCuRundown_StreamSynchronize, CuResult);
-                    DeviceContext->GraphRundownFailed = TRUE;
+                    DeviceContext->RundownFailed = TRUE;
                 }
 
 #define FREE_DEVICE_ARRAY(Name)                                              \
                 if (Graph->Name != NULL) {                                   \
                     CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name);  \
                     if (CU_FAILED(CuResult)) {                               \
-                        DeviceContext->GraphRundownFailed = TRUE;            \
+                        DeviceContext->RundownFailed = TRUE;                 \
                         CU_ERROR(GraphCuRundown_MemFree_##Name##_DeviceArray,\
                                  CuResult);                                  \
                     } else {                                                 \
@@ -382,7 +372,7 @@ ReleaseChm02GraphDeviceArrays(
 #undef FREE_DEVICE_ARRAY
 
                 if (FAILED(PopChm02Context(DeviceContext))) {
-                    DeviceContext->GraphRundownFailed = TRUE;
+                    DeviceContext->RundownFailed = TRUE;
                 }
             }
         }

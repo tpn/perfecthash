@@ -437,12 +437,6 @@ Return Value:
         }
     }
 
-    GraphThreadpool = ThreadpoolInit(Concurrency);
-    if (!GraphThreadpool) {
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
-
     //
     // Include the initial upload wait and all resizes in one deadline.
     //
@@ -517,11 +511,20 @@ RetryWithLargerTableSize:
 
     Concurrency = (Context->CuRuntimeContext->Ordered ?
                    1 : Context->MaximumConcurrency);
+    if (!GraphThreadpool) {
+        GraphThreadpool = ThreadpoolInit(Concurrency);
+        if (!GraphThreadpool) {
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+    }
 
     Context->AlgorithmContext = &Info;
 
     //
-    // Define the file work submission helpers.
+    // Stack items start zeroed. Repeated shared header preparation
+    // returns early, so retain the pointer recorded by the first
+    // callback for rollback if preparing the final size fails.
     //
 
 #define EXPAND_AS_SUBMIT_FILE_WORK(                   \
@@ -530,7 +533,9 @@ RetryWithLargerTableSize:
     Suffix, Extension, Stream, Base                   \
 )                                                     \
     ASSERT(!NoFileIo(Table));                         \
-    ZeroStructInline(Verb##Name);                     \
+    if (!IsContextFileWorkItem(&Verb##Name)) {        \
+        ZeroStructInline(Verb##Name);                 \
+    }                                                 \
     Verb##Name.FileWorkId = FileWork##Verb##Name##Id; \
     Verb##Name.Context = Context;                     \
     ThreadpoolAddWork(FileWorkThreadpool,             \

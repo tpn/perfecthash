@@ -472,6 +472,7 @@ typedef enum _BATCH_FAULT {
     FailGraphRundown,
     FailPoolRundown,
     FailOnlineRundown,
+    FailRundownPush,
     FailEagerSpareLoad,
     ExpireDuringSetup,
     ExpireDuringGraphLoad,
@@ -519,6 +520,7 @@ typedef struct _BATCH_PROBE {
     PCU_STREAM_SYNCHRONIZE Wait;
     PCU WorkerCu;
     PCU_CTX_POP_CURRENT Pop;
+    PCU_CTX_PUSH_CURRENT Push;
 } BATCH_PROBE;
 
 static BATCH_PROBE Probe;
@@ -936,6 +938,23 @@ VerifyWithInvalidGrid(
 }
 
 //
+// Skip the actual push after verification. The winner's device order
+// must still be freed even though the solve now returns a driver error.
+//
+
+static
+CU_RESULT
+FailFirstRundownPush(
+    _In_ PCU_CONTEXT Context
+    )
+{
+    UNREFERENCED_PARAMETER(Context);
+    Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+    Probe.Injected = TRUE;
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+//
 // Fail the free of the winner's graph or device buffer during teardown.
 // Call the real driver first so the injected failure cannot leak VRAM.
 //
@@ -950,6 +969,10 @@ FailRundownFree(
 
     if (Pointer == Probe.FailFree) {
         Probe.WorkerCu->MemFree = Probe.MemFree;
+        if (Probe.Fault == FailRundownPush) {
+            Probe.RolledBack = CU_SUCCEEDED(Status);
+            return Status;
+        }
         Probe.Injected = !CU_FAILED(Status);
         return CUDA_ERROR_INVALID_VALUE;
     }
@@ -1175,11 +1198,19 @@ VerifyWithBatchFault(
     }
     Result = OriginalVerify(Graph);
     Probe.Verified = (Result == S_OK);
-    if (Probe.Verified && Probe.Fault == FailOnlineRundown) {
+    if (Probe.Verified &&
+        (Probe.Fault == FailOnlineRundown || Probe.Fault == FailRundownPush)) {
         if (Runtime->DiscardPool || Context->Attempts != 37) {
             return E_UNEXPECTED;
         }
-        Probe.FailFree = Graph->CuSolveContext->DeviceContext->KeysBaseAddress;
+        if (Probe.Fault == FailRundownPush) {
+            Probe.FailFree = (CU_DEVICE_POINTER)Graph->CuDeviceOrder;
+            Probe.Push = Context->Cu->CtxPushCurrent;
+            Context->Cu->CtxPushCurrent = FailFirstRundownPush;
+        } else {
+            Device = Graph->CuSolveContext->DeviceContext;
+            Probe.FailFree = Device->KeysBaseAddress;
+        }
         Probe.WorkerCu = Context->Cu;
         Probe.MemFree = Context->Cu->MemFree;
         Context->Cu->MemFree = FailRundownFree;
@@ -1323,6 +1354,7 @@ CheckBatchFaults(
         { FailGraphRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailOnlineRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
 #ifndef PH_WINDOWS
@@ -1495,6 +1527,7 @@ CheckBatchFaults(
             goto Error;
         }
         if (Result != Cases[Index].Result || Probe.Published ||
+            (Probe.Fault == FailRundownPush && !Probe.RolledBack) ||
             (LoadFault && Probe.Loads !=
              (Probe.Fault == ExpireDuringSetup ? 0 :
               Probe.Fault == FailLoadAndPop ||
@@ -1561,6 +1594,8 @@ CheckBatchFaults(
                     goto Error;
                 }
             }
+        }
+        if (SecondWinner) {
             fprintf(stderr, "Chm02 attempt 6 verified on CUDA ordinal %d.\n",
                     Other);
         }

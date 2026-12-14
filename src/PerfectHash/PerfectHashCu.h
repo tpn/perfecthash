@@ -396,11 +396,16 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     CU_DEVICE_POINTER BatchScratch;
     SIZE_T BatchBytes;
     ULONG BatchWidth;
-    BOOL GraphRundownFailed;
+    BOOL RundownFailed;
     PH_CU_CANDIDATE BatchResults[PH_CU_MAX_CANDIDATES];
 
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
+
+BOOLEAN
+PushChm02RundownContext(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
 
 HRESULT
 PopChm02Context(

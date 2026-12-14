@@ -602,6 +602,38 @@ PopChm02Context(
     return PH_E_INVARIANT_CHECK_FAILED;
 }
 
+//
+// A caller may keep the primary alive after we release our reference.
+// Retry a failed push once while we still own the allocation addresses.
+// Keep the first failure visible even if cleanup succeeds. Never retry
+// a free or a pop, whose effects may already have occurred.
+//
+
+_Use_decl_annotations_
+BOOLEAN
+PushChm02RundownContext(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    CU_RESULT CuResult;
+
+    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+    if (CU_SUCCEEDED(CuResult)) {
+        return TRUE;
+    }
+
+    CU_ERROR(PushChm02RundownContext, CuResult);
+    DeviceContext->RundownFailed = TRUE;
+    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(PushChm02RundownContext, CuResult);
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
 static
 HRESULT
 FreeCuDeviceContextBuffers(
@@ -626,9 +658,7 @@ FreeCuDeviceContextBuffers(
     // including when setup stopped after only some allocations succeeded.
     //
 
-    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(FreeCuDeviceContextBuffers_CtxPushCurrent, CuResult);
+    if (!PushChm02RundownContext(DeviceContext)) {
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
@@ -717,7 +747,7 @@ DestroyCuRuntimeContext(
                 //
 
                 if (FAILED(FreeCuDeviceContextBuffers(Cu, DeviceContext)) ||
-                    DeviceContext->GraphRundownFailed) {
+                    DeviceContext->RundownFailed) {
                     Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
                 }
                 CuResult = CuRuntimeContext->PrimaryRelease(
