@@ -258,6 +258,19 @@ gtest_discover_tests(perfecthash_unit_tests
     TEST_PREFIX "perfecthash_unit_tests."
 )
 
+if(PERFECTHASH_IS_LINUX)
+    # Discovered tests are only available when CTest loads the test list.
+    set(compat_labels "${CMAKE_CURRENT_BINARY_DIR}/CompatLabels.cmake")
+    file(WRITE "${compat_labels}" [=[
+        set(huge_test perfecthash_unit_tests.PosixMappingTests.ReleaseRoundsUpToHugePage)
+        list(FIND perfecthash_unit_tests_TESTS "${huge_test}" found)
+        if(NOT found EQUAL -1)
+            set_tests_properties("${huge_test}" PROPERTIES LABELS fast)
+        endif()
+    ]=])
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${compat_labels}")
+endif()
+
 add_test(
     NAME perfecthash_unit_tests.PerfectHashOnlineJitInvalidEnvRejected
     COMMAND ${CMAKE_COMMAND} -E env

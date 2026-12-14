@@ -46,6 +46,10 @@ TEST(PosixDescriptorTests, RawDescriptorIsNotAMappingPointer) {
   const char marker = 'x';
   ASSERT_EQ(pwrite(fd, &marker, 1, 0), 1);
   const auto handle = reinterpret_cast<HANDLE>(intptr_t(fd));
+  EXPECT_EQ(WaitForSingleObject(handle, 0), DWORD(WAIT_FAILED));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
+  EXPECT_FALSE(SetEvent(handle));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
   auto view = static_cast<const char *>(MapViewOfFile(handle, FILE_MAP_READ,
                                                        0, 0, 0));
   ASSERT_NE(view, nullptr);
@@ -98,6 +102,10 @@ TEST(PosixDescriptorTests, MappingCanOwnDescriptorZero) {
         if (!mapping || close(fd) != 0) {
           _exit(4);
         }
+        if (MapViewOfFile(nullptr, FILE_MAP_READ, 0, 0, 0) ||
+            GetLastError() != EBADF) {
+          _exit(7);
+        }
         auto view = static_cast<const char *>(
             MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0));
         if (!view || *view != 'x' || !UnmapViewOfFile(view) ||
@@ -107,6 +115,35 @@ TEST(PosixDescriptorTests, MappingCanOwnDescriptorZero) {
         _exit(fcntl(STDIN_FILENO, F_GETFD) == -1 && errno == EBADF ? 0 : 6);
       },
       ::testing::ExitedWithCode(0), "");
+}
+
+TEST(PosixDescriptorTests, EventRemainsDistinctFromDescriptors) {
+  auto event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  ASSERT_NE(event, nullptr);
+  ASSERT_NE(event, INVALID_HANDLE_VALUE);
+  EXPECT_FALSE(MapViewOfFile(event, FILE_MAP_READ, 0, 0, 0));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
+  EXPECT_TRUE(SetEvent(event));
+  EXPECT_EQ(WaitForSingleObject(event, 0), DWORD(WAIT_OBJECT_0));
+  EXPECT_TRUE(ResetEvent(event));
+  EXPECT_EQ(WaitForSingleObject(event, 0), DWORD(WAIT_TIMEOUT));
+  EXPECT_TRUE(CloseHandle(event));
+}
+
+TEST_F(PosixMappingTests, MappingCannotTruncateOrWriteTheFile) {
+  LARGE_INTEGER zero{};
+  DWORD written = 1;
+  ASSERT_FALSE(SetFilePointerEx(mapping, zero, nullptr, FILE_BEGIN));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
+  EXPECT_FALSE(WriteFile(mapping, "y", 1, &written, nullptr));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
+  EXPECT_EQ(written, 0u);
+
+  auto view = static_cast<const char *>(
+      MapViewOfFile(mapping, FILE_MAP_READ, 0, page, 0));
+  ASSERT_NE(view, nullptr);
+  EXPECT_EQ(*view, 'x');
+  EXPECT_TRUE(UnmapViewOfFile(view));
 }
 
 TEST_F(PosixMappingTests, MappingIsNotAnEvent) {

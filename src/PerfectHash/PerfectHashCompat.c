@@ -15,6 +15,10 @@ Abstract:
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
 #include <sys/time.h>
+#ifdef PH_LINUX
+#include <linux/magic.h>
+#include <sys/vfs.h>
+#endif
 
 #if (defined(PH_LINUX) || defined(PH_MAC)) && \
     defined(PH_HAS_EMBEDDED_ERROR_STRINGS)
@@ -902,7 +906,7 @@ typedef struct _PH_MAPPING {
 
 typedef struct DECLSPEC_ALIGN(128) _PH_MAPPING_SHARD {
     pthread_mutex_t Lock;
-    SIZE_T Count;
+    SIZE_T Count;  // Includes reservations for outstanding unmaps.
     SIZE_T Capacity;
     PPH_MAPPING Slots;
     PH_MAPPING InlineSlots[PH_INLINE_MAPPING_SLOTS];
@@ -1028,29 +1032,11 @@ PhRemoveMapping(
     PH_MAPPING Next;
 
     //
-    // Shrink at one eighth full to avoid repeated growth near the
-    // half-full limit.  If allocation fails, repair the old table.
-    // Returning to inline storage never requires an allocation.
-    //
-
-    Entry->Address = NULL;
-    Shard->Count--;
-    if (Shard->Slots != Shard->InlineSlots) {
-        if (Shard->Count <= PH_INLINE_MAPPING_SLOTS / 4) {
-            PhResizeMappingShard(Shard, PH_INLINE_MAPPING_SLOTS);
-            return;
-        }
-        if (Shard->Count <= Shard->Capacity / 8 &&
-            PhResizeMappingShard(Shard, Shard->Capacity / 2)) {
-            return;
-        }
-    }
-
-    //
     // Reinsert the rest of this probe cluster.  Leaving a hole could
     // hide an entry from the next lookup.  No growth is needed here.
     //
 
+    Entry->Address = NULL;
     Index = ((SIZE_T)(Entry - Shard->Slots) + 1) & Mask;
     while (Shard->Slots[Index].Address) {
         Next = Shard->Slots[Index];
@@ -1129,6 +1115,8 @@ PhReleaseMapping(
     )
 {
     INT Error;
+    SIZE_T Capacity;
+    PH_MAPPING Saved;
     PPH_MAPPING Entry;
     PPH_MAPPING_SHARD Shard;
 
@@ -1139,19 +1127,43 @@ PhReleaseMapping(
     }
 
     //
-    // Keep the record on munmap failure.  A new mapping reusing this
-    // address cannot be registered until we finish removing the old one.
+    // Remove the record before munmap can make the address available
+    // again.  Count still includes the pending release, reserving space
+    // to restore the record without allocating if munmap fails.
     //
 
     pthread_mutex_lock(&Shard->Lock);
     Entry = PhFindMappingSlot(Shard, Address);
     if (!Entry->Address || Entry->IsView != IsView) {
-        Error = EINVAL;
-    } else if (munmap(Address, Entry->Size) != 0) {
-        Error = errno;
+        pthread_mutex_unlock(&Shard->Lock);
+        SetLastError(EINVAL);
+        return FALSE;
+    }
+    Saved = *Entry;
+    PhRemoveMapping(Shard, Entry);
+    pthread_mutex_unlock(&Shard->Lock);
+
+    Error = (munmap(Address, Saved.Size) == 0 ? 0 : errno);
+
+    //
+    // On success a different mapping may already own this address.
+    // Retire only the reservation.  Shrink at one eighth full so
+    // normal churn near the growth threshold does not cause resizing.
+    //
+
+    pthread_mutex_lock(&Shard->Lock);
+    if (Error != 0) {
+        *PhFindMappingSlot(Shard, Address) = Saved;
     } else {
-        PhRemoveMapping(Shard, Entry);
-        Error = 0;
+        Shard->Count--;
+        if (Shard->Slots != Shard->InlineSlots &&
+            Shard->Count <= Shard->Capacity / 8) {
+            Capacity = Shard->Capacity / 2;
+            if (Shard->Count <= PH_INLINE_MAPPING_SLOTS / 4) {
+                Capacity = PH_INLINE_MAPPING_SLOTS;
+            }
+            PhResizeMappingShard(Shard, Capacity);
+        }
     }
     pthread_mutex_unlock(&Shard->Lock);
 
@@ -1166,10 +1178,12 @@ PhReleaseMapping(
 //
 // Mapping handles own a duplicate descriptor, which can be zero.  Tag it
 // outside the raw descriptor range and the user address space so it can
-// never be confused with NULL or an event pointer.
+// never be confused with NULL or an event pointer.  Set the sign bit
+// of the low word as well.  A file-only API narrowing a mapping handle
+// to an int must get an invalid descriptor, never the backing file.
 //
 
-#define PH_MAPPING_HANDLE_TAG (UINTPTR_MAX / 2 + 1)
+#define PH_MAPPING_HANDLE_TAG ((UINTPTR_MAX / 2 + 1) | ((uintptr_t)INT_MAX + 1))
 
 static
 BOOL
@@ -1274,9 +1288,15 @@ MapViewOfFileEx(
     SIZE_T Size;
     PVOID Address;
     struct stat Stat;
+#ifdef PH_LINUX
+    INT Result;
+    SIZE_T PageSize;
+    struct statfs FileSystem;
+#endif
 
-    if ((uintptr_t)MappingHandle > INT_MAX &&
-        !PhIsMappingHandle(MappingHandle)) {
+    if (!MappingHandle ||
+        ((uintptr_t)MappingHandle > INT_MAX &&
+         !PhIsMappingHandle(MappingHandle))) {
         SetLastError(EBADF);
         return NULL;
     }
@@ -1300,6 +1320,31 @@ MapViewOfFileEx(
         }
         Size = (size_t)(Stat.st_size - Offset);
     }
+
+#ifdef PH_LINUX
+    //
+    // A hugetlbfs file selects its own huge page size, including for
+    // memfd-backed views.  Linux rounds mmap up to this boundary and
+    // requires the same alignment for munmap, including rollback.
+    //
+
+    do {
+        Result = fstatfs(FileDescriptor, &FileSystem);
+    } while (Result != 0 && errno == EINTR);
+
+    if (Result != 0) {
+        SetLastError(errno);
+        return NULL;
+    }
+    if (FileSystem.f_type == HUGETLBFS_MAGIC) {
+        PageSize = (SIZE_T)FileSystem.f_bsize;
+        if (Size > SIZE_MAX - (PageSize - 1)) {
+            SetLastError(ENOMEM);
+            return NULL;
+        }
+        Size = ALIGN_UP(Size, PageSize);
+    }
+#endif
 
     Prot = 0;
     if (DesiredAccess & FILE_MAP_READ) {
@@ -1341,6 +1386,11 @@ SetFilePointerEx(
 
     ASSERT(NewFilePointer == NULL);
     ASSERT(MoveMethod == FILE_BEGIN);
+
+    if ((uintptr_t)File > INT_MAX) {
+        SetLastError(EBADF);
+        return FALSE;
+    }
 
     Fd.AsHandle = File;
 
@@ -1565,52 +1615,48 @@ CloseHandle(
         return TRUE;
     }
 
-    if (((PPH_EVENT)Object)->Signature == PH_EVENT_SIGNATURE) {
-        return CloseEvent(Object);
-    }
-
-    Result = close((int)(intptr_t)Object);
-    if (Result != 0) {
-        SetLastError(errno);
-        return FALSE;
-    }
-
-    return TRUE;
+    return CloseEvent(Object);
 }
 
 WINBASEAPI
 BOOL
 WINAPI
 WriteFile(
-    _In_ HANDLE hFile,
-    _In_reads_bytes_opt_(nNumberOfBytesToWrite) LPCVOID lpBuffer,
-    _In_ DWORD nNumberOfBytesToWrite,
-    _Out_opt_ LPDWORD lpNumberOfBytesWritten,
-    _Inout_opt_ LPOVERLAPPED lpOverlapped
+    _In_ HANDLE File,
+    _In_reads_bytes_opt_(NumberOfBytesToWrite) LPCVOID Buffer,
+    _In_ DWORD NumberOfBytesToWrite,
+    _Out_opt_ LPDWORD NumberOfBytesWritten,
+    _Inout_opt_ LPOVERLAPPED Overlapped
     )
 {
-    int fd;
+    INT FileDescriptor;
     ssize_t BytesWritten;
 
-    UNREFERENCED_PARAMETER(lpOverlapped);
+    UNREFERENCED_PARAMETER(Overlapped);
 
-    if (hFile == (HANDLE)stdout) {
-        fd = fileno(stdout);
-    } else if (hFile == (HANDLE)stderr) {
-        fd = fileno(stderr);
-    } else if (hFile == (HANDLE)stdin) {
-        fd = fileno(stdin);
+    if (File == (HANDLE)stdout) {
+        FileDescriptor = fileno(stdout);
+    } else if (File == (HANDLE)stderr) {
+        FileDescriptor = fileno(stderr);
+    } else if (File == (HANDLE)stdin) {
+        FileDescriptor = fileno(stdin);
+    } else if ((uintptr_t)File <= INT_MAX) {
+        FileDescriptor = (INT)(intptr_t)File;
     } else {
-        fd = (int)(intptr_t)hFile;
+        if (ARGUMENT_PRESENT(NumberOfBytesWritten)) {
+            *NumberOfBytesWritten = 0;
+        }
+        SetLastError(EBADF);
+        return FALSE;
     }
 
-    BytesWritten = write(fd, lpBuffer, nNumberOfBytesToWrite);
+    BytesWritten = write(FileDescriptor, Buffer, NumberOfBytesToWrite);
 
-    if (ARGUMENT_PRESENT(lpNumberOfBytesWritten)) {
+    if (ARGUMENT_PRESENT(NumberOfBytesWritten)) {
         if (BytesWritten < 0) {
-            *lpNumberOfBytesWritten = 0;
+            *NumberOfBytesWritten = 0;
         } else {
-            *lpNumberOfBytesWritten = (DWORD)BytesWritten;
+            *NumberOfBytesWritten = (DWORD)BytesWritten;
         }
     }
 
@@ -2122,6 +2168,45 @@ DeleteCriticalSection(
 // Events
 //
 
+//
+// A non-PIE process can put an event on a low heap, within the range
+// of raw descriptors.  On native 64-bit platforms, mark only these
+// low pointers so even closed descriptors can be rejected safely.
+//
+
+#define PH_LOW_EVENT_TAG (UINTPTR_MAX / 4 + 1)
+
+static
+PPH_EVENT
+PhGetEvent(
+    _In_opt_ HANDLE Handle
+    )
+{
+    PPH_EVENT Event;
+    uintptr_t Value = (uintptr_t)Handle;
+
+    if (!Handle || Handle == INVALID_HANDLE_VALUE ||
+        PhIsMappingHandle(Handle)) {
+        return NULL;
+    }
+
+#if UINTPTR_MAX > UINT32_MAX
+    if (Value <= INT_MAX) {
+        return NULL;
+    }
+    if ((Value & ~(uintptr_t)INT_MAX) == PH_LOW_EVENT_TAG) {
+        Value &= INT_MAX;
+    }
+#endif
+
+    Event = (PPH_EVENT)Value;
+    if (!Event || Event->Signature != PH_EVENT_SIGNATURE) {
+        return NULL;
+    }
+
+    return Event;
+}
+
 WINBASEAPI
 _Ret_maybenull_
 HANDLE
@@ -2133,6 +2218,7 @@ CreateEventW(
     _In_opt_ LPCWSTR Name
     )
 {
+    HANDLE Handle;
     LONG Error;
     BOOL Success;
     PWSTR LocalName;
@@ -2195,22 +2281,19 @@ CreateEventW(
 
 End:
 
+    Handle = (HANDLE)Event;
+#if UINTPTR_MAX > UINT32_MAX
+    if ((uintptr_t)Event <= INT_MAX) {
+        Handle = (HANDLE)(PH_LOW_EVENT_TAG | (uintptr_t)Event);
+    }
+#endif
+
     if (!Success) {
-        CloseEvent(Event);
+        CloseEvent(Handle);
+        return INVALID_HANDLE_VALUE;
     }
 
-    return (HANDLE)Event;
-}
-
-static
-BOOL
-PhIsEvent(
-    _In_opt_ HANDLE Handle
-    )
-{
-    return (Handle && Handle != INVALID_HANDLE_VALUE &&
-            !PhIsMappingHandle(Handle) &&
-            ((PPH_EVENT)Handle)->Signature == PH_EVENT_SIGNATURE);
+    return Handle;
 }
 
 BOOL
@@ -2224,12 +2307,11 @@ CloseEvent(
 
     Success = FALSE;
 
-    if (!PhIsEvent(Object)) {
+    Event = PhGetEvent(Object);
+    if (!Event) {
         SetLastError(EBADF);
         goto End;
     }
-
-    Event = (PPH_EVENT)Object;
 
     if (Event->State.MutexInitialized) {
         Error = pthread_mutex_destroy(&Event->Mutex);
@@ -2277,12 +2359,11 @@ SetEvent(
 
     Success = FALSE;
 
-    if (!PhIsEvent(Handle)) {
+    Event = PhGetEvent(Handle);
+    if (!Event) {
         SetLastError(EBADF);
         goto End;
     }
-
-    Event = (PPH_EVENT)Handle;
 
     Error = pthread_mutex_lock(&Event->Mutex);
     if (Error != 0) {
@@ -2327,12 +2408,11 @@ ResetEvent(
 
     Success = FALSE;
 
-    if (!PhIsEvent(Handle)) {
+    Event = PhGetEvent(Handle);
+    if (!Event) {
         SetLastError(EBADF);
         goto End;
     }
-
-    Event = (PPH_EVENT)Handle;
 
     Error = pthread_mutex_lock(&Event->Mutex);
     if (Error != 0) {
@@ -2374,12 +2454,11 @@ WaitForSingleObject(
 
     WaitResult = WAIT_FAILED;
 
-    if (!PhIsEvent(Handle)) {
+    Event = PhGetEvent(Handle);
+    if (!Event) {
         SetLastError(EBADF);
         goto End;
     }
-
-    Event = (PPH_EVENT)Handle;
 
     Error = pthread_mutex_lock(&Event->Mutex);
     if (Error != 0) {
