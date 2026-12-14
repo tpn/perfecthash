@@ -202,9 +202,7 @@ Return Value:
     // fallbacks. CPU workers own separate graphs in mixed pools.
     //
 
-    if (IsCudaDebugGraph(Graph) ||
-        TableCreateFlags.CompareGpuAndCpuGraphs ||
-        TableCreateFlags.Paranoid) {
+    if (Chm02NeedsCpuGraph(Graph, TableCreateFlags)) {
         Result = Graph->Vtbl->CreateInstance(Graph,
                                              NULL,
                                              &IID_PERFECT_HASH_GRAPH,
@@ -561,6 +559,44 @@ ReleaseGraphCuDeviceArrays(
     return S_OK;
 }
 
+//
+// Recreate only on retry. Give the oracle its own heap as in pool
+// initialization. Workers must not replace the shared hash JIT.
+//
+
+static
+HRESULT
+RecreateGraphCuOracle(
+    _Inout_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PERFECT_HASH_TLS_CONTEXT Local;
+    PPERFECT_HASH_TLS_CONTEXT Tls = PerfectHashTlsGetOrSetContext(&Local);
+    PERFECT_HASH_TLS_CONTEXT Saved = *Tls;
+
+    TlsContextDisableGlobalAllocator(Tls);
+    Tls->Flags.CustomAllocatorDetailsPresent = TRUE;
+    Tls->HeapCreateFlags = HEAP_NO_SERIALIZE;
+    Tls->HeapMinimumSize = 0;
+    Tls->Table = Graph->Context->Table;
+    Tls->TableCreateFlags = Tls->Table->TableCreateFlags;
+    Tls->TableCreateFlags.TryUseJitHashFunction = FALSE;
+
+    Result = Graph->Vtbl->CreateInstance(Graph,
+                                         NULL,
+                                         &IID_PERFECT_HASH_GRAPH,
+                                         PPV(&Graph->CpuGraph));
+    *Tls = Saved;
+    PerfectHashTlsClearContextIfActive(&Local);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    Graph->CpuGraph->Context = Graph->Context;
+    return Graph->CpuGraph->Vtbl->SetInfo(Graph->CpuGraph, Graph->Info);
+}
+
 GRAPH_LOAD_INFO GraphCuLoadInfo;
 
 _Use_decl_annotations_
@@ -792,6 +828,13 @@ Return Value:
     Result = ReleaseGraphCuDeviceArrays(Graph);
     if (FAILED(Result)) {
         goto Error;
+    }
+
+    if (!Graph->CpuGraph && Chm02NeedsCpuGraph(Graph, TableCreateFlags)) {
+        Result = RecreateGraphCuOracle(Graph);
+        if (FAILED(Result)) {
+            goto Error;
+        }
     }
 
     CuResult = ReleaseChm02BatchScratch(DeviceContext);
@@ -1113,8 +1156,10 @@ End:
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
         ReleaseGraphCuHostArrays(Graph);
+        RELEASE(Graph->CpuGraph);
         if (SpareGraph) {
             ReleaseGraphCuHostArrays(SpareGraph);
+            RELEASE(SpareGraph->CpuGraph);
         }
     }
 

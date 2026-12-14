@@ -460,6 +460,7 @@ def check_warp_collisions(exe: str, root: Path) -> None:
 def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
     # Reuse the worker with a different key set. The CPU peel state and
     # comparison counters must both start fresh for the second table.
+    # Seed 4 exercises cyclic rejections before each winning peel.
     inputs = root / "bulk-keys"
     output = root / "bulk-out"
     inputs.mkdir()
@@ -475,7 +476,7 @@ def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
             bulk, str(inputs), str(output), "Chm02", "MultiplyXorShiftMultiplyRX",
             "And", "1", "--CuConcurrency=1", "--UseFastRange", "--BinaryOnly",
             "--CompareGpuAndCpuGraphs", "--SkipMemoryCoverageInFirstGraphWinsMode",
-            "--Rng=Philox43210", "--RngSeed=0", "--CuRngSeed=0",
+            "--Rng=Philox43210", "--RngSeed=4", "--CuRngSeed=4",
         ],
         env=env,
         timeout=180,
@@ -488,10 +489,12 @@ def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
         raise AssertionError("Expected one bulk result for each input")
     for row in rows:
         count = int(row["NumberOfKeys"])
+        cyclic = int(row["CyclicGraphFailures"])
         if (
             row["TableCreateResult"] != "S_OK"
             or int(row["GpuAddKeysSuccessButCpuAddKeysFailures"]) != 0
-            or int(row["GpuAndCpuAddKeysSuccess"]) != 1
+            or cyclic < 1
+            or int(row["GpuAndCpuAddKeysSuccess"]) != cyclic + 1
             or int(row["GpuAndCpuIsAcyclicSuccess"]) != 1
             or int(row["GpuIsAcyclicButCpuIsCyclicFailures"]) != 0
         ):

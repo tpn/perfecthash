@@ -58,6 +58,23 @@ ReleaseChm02BatchScratch(
 }
 
 //
+// A failed load can release an oracle before the next resize. Its
+// absence must not make a comparison eligible for batching.
+//
+
+FORCEINLINE
+BOOLEAN
+Chm02NeedsCpuGraph(
+    _In_ PGRAPH Graph,
+    _In_ PERFECT_HASH_TABLE_CREATE_FLAGS Flags
+    )
+{
+    return (IsCudaDebugGraph(Graph) ||
+            Flags.CompareGpuAndCpuGraphs ||
+            Flags.Paranoid);
+}
+
+//
 // File writers, diagnostic comparisons and subset preparation require a
 // host graph buffer.  RegisterSolved may emit per-page ETW events even if
 // tracing was disabled at graph creation.  A first-winner solve bypasses

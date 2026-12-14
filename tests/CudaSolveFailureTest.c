@@ -648,6 +648,7 @@ HasSolverState(
     PASSIGNED_MEMORY_COVERAGE Coverage = &Graph->AssignedMemoryCoverage;
 
     return (IsGraphInfoLoaded(Graph) || Graph->LastLoadedNumberOfVertices ||
+            Graph->CpuGraph || Graph->VertexPairs || Graph->Vertices3 ||
             Graph->Order || Graph->Assigned || Graph->CuDeviceGraphStaging ||
             Coverage->NumberOfAssignedPerPage ||
             Coverage->NumberOfAssignedPerCacheLine ||
@@ -696,7 +697,9 @@ LoadWithAssignedFailure(
     Cu->MemAlloc = FailAssignedAllocation;
     Result = OriginalLoadInfo(Graph);
     Cu->MemAlloc = Probe.MemAlloc;
-    Probe.RolledBack = (Result == E_OUTOFMEMORY && !HasSolverState(Graph));
+    Probe.RolledBack = (Result == E_OUTOFMEMORY &&
+                        !HasSolverState(Graph) &&
+                        !HasSolverState(Probe.Target));
     return Result;
 }
 
@@ -898,7 +901,9 @@ CheckBatchHashes(
             Probe.Hash = Hashes[Index].Id;
             Probe.Mode = Modes[Mode];
             OriginalReset = GraphCuInterface.Reset;
-            GraphCuInterface.Reset = ResetWithBatchFault;
+            if (Support == S_OK) {
+                GraphCuInterface.Reset = ResetWithBatchFault;
+            }
             Result = PhOnlineJitCreateTable32Ex(
                 Online, Hashes[Index].Jit, Keys, ARRAYSIZE(Keys),
                 PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE | Probe.Mode, &Table
@@ -1400,7 +1405,7 @@ CreateCappedTable(
     )
 {
     ULONG Keys[] = { 0, 1 };
-    ULONG Workers = (RetainBest ? 1 : 2);
+    ULONG Workers = (RetainBest && !Mixed ? 1 : 2);
     ULONG Ordinal = Online->CuDeviceOrdinal;
     ULONG Index;
     ULONG Actual;
@@ -1416,11 +1421,13 @@ CreateCappedTable(
                            &Create,
                            Params);
     Params[4].Id = LimitId;
-    Params[4].AsULong = (RetainBest || Mixed ? 2 : 1);
+    Params[4].AsULong = (Mixed ? 2 : 1);
 
     if (RetainBest) {
         Flags.FindBestGraph = TRUE;
-        Flags.SkipGraphVerification = TRUE;
+        Flags.CompareGpuAndCpuGraphs = Mixed;
+        Flags.SkipGraphVerification = !Mixed;
+        Params[4].AsULong = (Mixed ? 1 : 2);
         Params[5].AsULong = ARRAYSIZE(Keys);
         Create.NumberOfElements = 7;
         if (ResizeAfterWinner) {
@@ -1507,7 +1514,7 @@ EnterWithCpuLoadFailure(
 
 static
 int
-CheckMixedLoadFailure(
+CheckMixedCpuLoadFailure(
     _In_ PH_ONLINE_JIT_CONTEXT *Online
     )
 {
@@ -1531,24 +1538,41 @@ CheckMixedLoadFailure(
         return 1;
     }
 
+    return 0;
+}
+
+static
+int
+CheckMixedGpuOutOfMemory(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN EagerSpare
+    )
+{
+    HRESULT Result;
+    ULONG Expected = (EagerSpare ? 1 : 2);
+    PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
+
     //
     // The CPU can still win when GPU setup runs out of memory. Check
     // rollback on return from LoadInfo, before pool rundown can mask it.
+    // A failed eager spare must also release the primary's loaded oracle.
     //
 
     memset(&Probe, 0, sizeof(Probe));
-    Probe.Fault = FailFirstGraphLoad;
+    Probe.Fault = (EagerSpare ? FailEagerSpareLoad : FailFirstGraphLoad);
     OriginalLoadInfo = GraphCuInterface.LoadInfo;
     GraphCuInterface.LoadInfo = LoadWithAssignedFailure;
     Result = CreateCappedTable(Online,
-                               TableCreateParameterMinAttemptsId,
-                               FALSE,
+                               EagerSpare ?
+                                   TableCreateParameterBestCoverageAttemptsId :
+                                   TableCreateParameterMinAttemptsId,
+                               EagerSpare,
                                TRUE,
                                &Metrics);
     GraphCuInterface.LoadInfo = OriginalLoadInfo;
     if (Result != S_OK || !Probe.Injected || !ReleasedFailedPool() ||
-        Metrics.NumberOfAttempts != 2 ||
-        Metrics.NumberOfSolutionsFound != 2) {
+        Metrics.NumberOfAttempts != Expected ||
+        Metrics.NumberOfSolutionsFound != Expected) {
         fprintf(stderr, "Mixed GPU OOM result=0x%08x injected=%u rollback=%u\n",
                 (unsigned)Result, (unsigned)Probe.Injected,
                 (unsigned)Probe.RolledBack);
@@ -2850,7 +2874,13 @@ main(
                                        TableCreateParameterMaxAttemptsId);
         }
         if (ExitCode == 0) {
-            ExitCode = CheckMixedLoadFailure(Online);
+            ExitCode = CheckMixedCpuLoadFailure(Online);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckMixedGpuOutOfMemory(Online, FALSE);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckMixedGpuOutOfMemory(Online, TRUE);
         }
         if (ExitCode == 0) {
             ExitCode = CheckMixedMinimum(Online, FALSE, TRUE);

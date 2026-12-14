@@ -2866,6 +2866,8 @@ GraphCuVerifyV2(
     uint32_t Failures = 0;
     uint32_t *DeviceFailures = nullptr;
     PGRAPH DeviceGraph;
+    PVOID Kernel;
+    PVOID Args[] = { &DeviceGraph, &DeviceFailures, &Graph->GraphSeeds };
     CUstream_st *Stream;
     PPH_CU_SOLVE_CONTEXT SolveContext;
     ULONG SharedMemory = SharedMemoryInBytes;
@@ -2874,20 +2876,13 @@ GraphCuVerifyV2(
     DeviceGraph = Graph->CuDeviceGraph;
     Stream = (CUstream_st *)SolveContext->Stream;
 
-    if (IsUsingAssigned16(Graph)) {
-        Result = GetKernelConfig(Graph,
-                                 (PVOID)GraphCuVerifyKernel<GRAPH16>,
-                                 BlocksPerGrid,
-                                 ThreadsPerBlock,
-                                 SharedMemory);
-    } else {
-        Result = GetKernelConfig(Graph,
-                                 (PVOID)GraphCuVerifyKernel<GRAPH32>,
-                                 BlocksPerGrid,
-                                 ThreadsPerBlock,
-                                 SharedMemory);
-    }
-
+    Kernel = IsUsingAssigned16(Graph) ? (PVOID)GraphCuVerifyKernel<GRAPH16> :
+                                        (PVOID)GraphCuVerifyKernel<GRAPH32>;
+    Result = GetKernelConfig(Graph,
+                             Kernel,
+                             BlocksPerGrid,
+                             ThreadsPerBlock,
+                             SharedMemory);
     if (FAILED(Result)) {
         goto End;
     }
@@ -2905,24 +2900,17 @@ GraphCuVerifyV2(
         goto End;
     }
 
-    (void)cudaGetLastError();
-    if (IsUsingAssigned16(Graph)) {
-        GraphCuVerifyKernel<GRAPH16><<<BlocksPerGrid,
-                                       ThreadsPerBlock,
-                                       SharedMemory,
-                                       Stream>>>((PGRAPH16)DeviceGraph,
-                                                 DeviceFailures,
-                                                 Graph->GraphSeeds);
-    } else {
-        GraphCuVerifyKernel<GRAPH32><<<BlocksPerGrid,
-                                       ThreadsPerBlock,
-                                       SharedMemory,
-                                       Stream>>>((PGRAPH32)DeviceGraph,
-                                                 DeviceFailures,
-                                                 Graph->GraphSeeds);
-    }
+    //
+    // Verification runs on the caller's thread. Check this launch
+    // directly without consuming an earlier CUDA runtime error.
+    //
 
-    CUDA_CALL(cudaPeekAtLastError());
+    CUDA_CALL(cudaLaunchKernel(Kernel,
+                               dim3(BlocksPerGrid),
+                               dim3(ThreadsPerBlock),
+                               Args,
+                               SharedMemory,
+                               Stream));
 
     CuResult = cudaMemcpyAsync(&Failures,
                                DeviceFailures,

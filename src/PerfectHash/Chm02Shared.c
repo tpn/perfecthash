@@ -1848,7 +1848,7 @@ ResetChm02Batch(
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
         !Runtime->LaunchOverrides &&
         !Runtime->CuPtxPath && !Runtime->CuCudaDevRuntimeLibPath &&
-        !Context->GpuGraphs[0]->CpuGraph &&
+        !Chm02NeedsCpuGraph(Context->GpuGraphs[0], Runtime->GraphFlags) &&
         Table->Keys->NumberOfKeys.QuadPart >= 128 &&
         Table->Keys->NumberOfKeys.QuadPart <= (1u << 20)
     );
