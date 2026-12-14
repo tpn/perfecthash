@@ -237,29 +237,48 @@ GraphCuCoverageV2(
 
     if (Operation == CuCoverageCopy) {
         //
-        // Graph.h asserts identical offsets for these four host pointers.
+        // Read the union member initialized by GraphCuLoadInfo.  The
+        // pointer offsets match, but the two C++ layouts differ.
+        //
+
+        const cudaMemcpyKind Kind = cudaMemcpyDeviceToHost;
+        PVOID HostPages;
+        PVOID HostLargePages;
+        PVOID HostLines;
+        PULONG HostSectors = NULL;
+        bool Copied;
+
+        if (Narrow) {
+            const auto &Host = Graph->Assigned16MemoryCoverage;
+
+            HostPages = Host.NumberOfAssignedPerPage;
+            HostLargePages = Host.NumberOfAssignedPerLargePage;
+            HostLines = Host.NumberOfAssignedPerCacheLine;
+        } else {
+            const auto &Host = Graph->AssignedMemoryCoverage;
+
+            HostPages = Host.NumberOfAssignedPerPage;
+            HostLargePages = Host.NumberOfAssignedPerLargePage;
+            HostLines = Host.NumberOfAssignedPerCacheLine;
+            HostSectors = Host.SubsetHitsPerGpuSector;
+        }
+        if (!HostPages || !HostLargePages || !HostLines ||
+            (Subset && !HostSectors)) {
+            return E_UNEXPECTED;
+        }
+
+        //
         // Drain even a partially submitted copy sequence on failure.
         //
 
-        const ASSIGNED_MEMORY_COVERAGE *Host = &Graph->AssignedMemoryCoverage;
-        const cudaMemcpyKind Kind = cudaMemcpyDeviceToHost;
-        bool Copied;
-
-        if (!Host->NumberOfAssignedPerPage ||
-            !Host->NumberOfAssignedPerLargePage ||
-            !Host->NumberOfAssignedPerCacheLine ||
-            (Subset && !Host->SubsetHitsPerGpuSector)) {
-            return E_UNEXPECTED;
-        }
         Copied = (
-            cudaMemcpyAsync(Host->NumberOfAssignedPerPage,
-                            Pages, PageBytes, Kind, Stream) == cudaSuccess &&
-            cudaMemcpyAsync(Host->NumberOfAssignedPerLargePage,
-                            LargePages, LargeBytes, Kind, Stream) ==
-                            cudaSuccess &&
-            cudaMemcpyAsync(Host->NumberOfAssignedPerCacheLine,
-                            Lines, LineBytes, Kind, Stream) == cudaSuccess &&
-            (!Subset || cudaMemcpyAsync(Host->SubsetHitsPerGpuSector,
+            cudaMemcpyAsync(HostPages, Pages, PageBytes, Kind, Stream) ==
+                cudaSuccess &&
+            cudaMemcpyAsync(HostLargePages, LargePages, LargeBytes,
+                            Kind, Stream) == cudaSuccess &&
+            cudaMemcpyAsync(HostLines, Lines, LineBytes, Kind, Stream) ==
+                cudaSuccess &&
+            (!Subset || cudaMemcpyAsync(HostSectors,
                                         Sectors, SectorBytes, Kind, Stream) ==
                                         cudaSuccess)
         );

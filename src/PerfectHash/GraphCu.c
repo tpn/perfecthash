@@ -2199,6 +2199,11 @@ GraphCuAssign(
         return Result;
     }
 
+    //
+    // CuAssignMicroseconds ends at the synchronized return from Assign.
+    // The subsequent coverage pass contributes to total solve time.
+    //
+
     QueryPerformanceCounter(&End);
     CaptureCuElapsedMicroseconds(Graph,
                                  Start,

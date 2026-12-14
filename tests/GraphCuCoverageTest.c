@@ -148,15 +148,34 @@ ResetCoverage(
     _In_ BYTE Fill
     )
 {
-    PASSIGNED_MEMORY_COVERAGE Coverage = &Graph->AssignedMemoryCoverage;
+    PASSIGNED_MEMORY_COVERAGE Coverage;
+    PASSIGNED16_MEMORY_COVERAGE Coverage16;
 
     //
-    // The two coverage variants share all size and pointer offsets.
+    // Initialize the same coverage member and pointers as GraphCuLoadInfo.
     //
 
-    memset(&Graph->Assigned16MemoryCoverage, 0,
-           sizeof(Graph->Assigned16MemoryCoverage));
     memset(Counts, Fill, sizeof(*Counts));
+    if (IsUsingAssigned16(Graph)) {
+        Coverage16 = &Graph->Assigned16MemoryCoverage;
+        ZeroStructPointer(Coverage16);
+        Coverage16->TotalNumberOfPages = Info.AssignedArrayNumberOfPages;
+        Coverage16->TotalNumberOfLargePages =
+            Info.AssignedArrayNumberOfLargePages;
+        Coverage16->TotalNumberOfCacheLines =
+            Info.AssignedArrayNumberOfCacheLines;
+        Coverage16->TotalNumberOfGpuSectors =
+            Info.AssignedArrayNumberOfGpuSectors;
+        Coverage16->TotalNumberOfGpuCacheLines =
+            Info.AssignedArrayNumberOfGpuCacheLines;
+        Coverage16->NumberOfAssignedPerPage = Counts->Pages;
+        Coverage16->NumberOfAssignedPerLargePage = Counts->LargePages;
+        Coverage16->NumberOfAssignedPerCacheLine = Counts->Lines;
+        return;
+    }
+
+    Coverage = &Graph->AssignedMemoryCoverage;
+    ZeroStructPointer(Coverage);
     Coverage->TotalNumberOfPages = Info.AssignedArrayNumberOfPages;
     Coverage->TotalNumberOfLargePages = Info.AssignedArrayNumberOfLargePages;
     Coverage->TotalNumberOfCacheLines = Info.AssignedArrayNumberOfCacheLines;
@@ -165,8 +184,8 @@ ResetCoverage(
         Info.AssignedArrayNumberOfGpuCacheLines;
     Coverage->NumberOfAssignedPerLargePage = Counts->LargePages;
     if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
-        Coverage->SubsetHitsPerPage = Counts->SubsetPages;
-        Coverage->SubsetHitsPerCacheLine = Counts->SubsetLines;
+        Coverage->NumberOfAssignedPerPage = (PUSHORT)Counts->SubsetPages;
+        Coverage->NumberOfAssignedPerCacheLine = (PBYTE)Counts->SubsetLines;
         Coverage->SubsetHitsPerGpuSector = Counts->Sectors;
     } else {
         Coverage->NumberOfAssignedPerPage = Counts->Pages;
