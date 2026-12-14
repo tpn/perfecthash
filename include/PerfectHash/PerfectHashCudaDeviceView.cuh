@@ -23,8 +23,11 @@ Abstract:
 
 #if defined(__CUDACC__) || defined(__CUDA__)
 #include <cuda_runtime.h>
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800 && defined(__has_include)
+#if __has_include(<cuda_pipeline_primitives.h>)
 #include <cuda_pipeline_primitives.h>
+#define PH_VIEW_HAS_PIPELINE 1
+#endif
 #endif
 #define PH_VIEW_HD __host__ __device__
 #define PH_VIEW_DEVICE __device__ __forceinline__
@@ -134,11 +137,11 @@ struct static_mphf_ref {
 
 #ifdef PH_VIEW_DEVICE
     //
-    // Collective over the entire block. Supply the same 4-byte aligned
-    // shared buffer and its capacity in bytes from every thread. On success
-    // all threads may call make_smem_view with the same staging mode. Keys
-    // and payloads stay in global memory. This commits and waits for prior
-    // async copies on architectures supporting cp.async. Synchronize the
+    // Collective over the entire block. All threads must use the same
+    // source view, staging mode, 4-byte aligned shared buffer and capacity
+    // in bytes. On success call make_smem_view with that buffer and mode.
+    // Keys and payloads stay in global memory. This commits and waits for
+    // prior async copies on targets supporting cp.async. Synchronize the
     // block again after the last lookup before reusing this storage.
     //
 
@@ -160,19 +163,19 @@ struct static_mphf_ref {
         const size_t End = Bytes & ~size_t(3);
         for (size_t Index = size_t(Rank) * 4; Index < End;
              Index += size_t(Threads) * 4) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#ifdef PH_VIEW_HAS_PIPELINE
             __pipeline_memcpy_async(Output + Index, Input + Index, 4);
 #else
             memcpy(Output + Index, Input + Index, 4);
 #endif
         }
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#ifdef PH_VIEW_HAS_PIPELINE
         __pipeline_commit();
 #endif
         for (size_t Index = End + Rank; Index < Bytes; Index += Threads) {
             Output[Index] = Input[Index];
         }
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#ifdef PH_VIEW_HAS_PIPELINE
         __pipeline_wait_prior(0);
 #endif
         __syncthreads();
@@ -414,15 +417,19 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
     }
 
 #ifdef PH_VIEW_DEVICE
-private:
-    //
-    // An ordinary aligned pair can still compile into two dependent
-    // loads. Fetch equal-width pairs in one vector instruction without
-    // aliasing a packed_entry through another type.
-    //
-
-    PH_VIEW_DEVICE Entry read(uint32_t Slot) const noexcept
+    PH_VIEW_DEVICE bool try_get(Key Value, Payload &Result) const noexcept
     {
+        const uint32_t Slot = Index.lookup(Value);
+        if (Slot >= Index.Count) {
+            return false;
+        }
+
+        //
+        // An aligned pair can still compile into two dependent loads.
+        // Fetch equal-width pairs in one vector instruction. Copy bits
+        // into the payload only on a hit, without aliasing an entry.
+        //
+
         if constexpr (sizeof(Key) == sizeof(Payload)) {
             Key First;
             Key Bits;
@@ -433,29 +440,24 @@ private:
                 asm("ld.global.v2.u64 {%0, %1}, [%2];"
                     : "=l"(First), "=l"(Bits) : "l"(Entries + Slot) : "memory");
             }
-            return {First, __builtin_bit_cast(Payload, Bits)};
-        } else {
-            return Entries[Slot];
-        }
-    }
-
-public:
-    PH_VIEW_DEVICE bool try_get(Key Value, Payload &Result) const noexcept
-    {
-        const uint32_t Slot = Index.lookup(Value);
-        if (Slot < Index.Count) {
-            const Entry Item = read(Slot);
-            if (Item.First == Value) {
-                Result = Item.Second;
-                return true;
+            if (First != Value) {
+                return false;
             }
+            memcpy(&Result, &Bits, sizeof(Result));
+        } else {
+            const Entry &Item = Entries[Slot];
+            if (Item.First != Value) {
+                return false;
+            }
+            Result = Item.Second;
         }
-        return false;
+        return true;
     }
 #endif
 };
 
 } // namespace perfecthash::cuda
 
+#undef PH_VIEW_HAS_PIPELINE
 #undef PH_VIEW_HD
 #undef PH_VIEW_DEVICE

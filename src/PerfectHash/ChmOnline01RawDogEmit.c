@@ -3108,6 +3108,18 @@ RawDogEmitPilotBatch(
         A64EmitPilotSve2(&Buffer, Wide, VectorWidth);
         Prefetch = FALSE;
     } else {
+        //
+        // Width one emits only the general-purpose register loop. Avoid
+        // the NEON register pipeline if the OS does not expose ASIMD.
+        //
+
+#if defined(PH_HAS_ARM64_NEON)
+        if (VectorWidth > 1 && !GraphHasNeon()) {
+            VectorWidth = 1;
+        }
+#else
+        VectorWidth = 1;
+#endif
         A64EmitPilotNeon(&Buffer, Wide, VectorWidth, Prefetch);
     }
     RawDogEmitU32(&Buffer, 0xD65F03C0u); // ret
