@@ -181,10 +181,16 @@ typedef union _PERFECT_HASH_FILE_STATE {
         ULONG IsUnmapped:1;
 
         //
+        // Close() is unmapping a file it will delete.
+        //
+
+        ULONG IsBeingDeleted:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:26;
+        ULONG Unused:25;
     };
 
     LONG AsLong;

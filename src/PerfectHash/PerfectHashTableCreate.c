@@ -180,6 +180,8 @@ Return Value:
     LARGE_INTEGER EmptyEndOfFile = { 0 };
     PLARGE_INTEGER EndOfFile;
 
+    C_ASSERT(sizeof(*Table->Coverage16) > sizeof(*Table->Coverage));
+
     //
     // Validate arguments.
     //
@@ -264,8 +266,6 @@ Return Value:
     //
     // Allocate sufficient space for the assigned memory coverage structure.
     //
-
-    C_ASSERT(sizeof(*Table->Coverage16) > sizeof(*Table->Coverage));
 
     Table->Coverage16 = Allocator->Vtbl->Calloc(Allocator,
                                                 1,
@@ -409,17 +409,22 @@ Return Value:
     }
 
     //
-    // Attempt to load previous table size.
+    // NoFileIo only needs the sidecar if a previous size was requested.
+    // In that case, pass NULL for the writable file to keep it read-only.
     //
 
     RequestedNumberOfTableElements = &Table->RequestedNumberOfTableElements;
-    if (Keys->File && Keys->File->Path) {
-        Result = PerfectHashKeysLoadTableSize(Keys,
-                                              AlgorithmId,
-                                              HashFunctionId,
-                                              MaskFunctionId,
-                                              &TableSizeFile,
-                                              RequestedNumberOfTableElements);
+    if (Keys->File && Keys->File->Path &&
+        (!TableCreateFlags.NoFileIo || TableCreateFlags.UsePreviousTableSize)) {
+
+        Result = PerfectHashKeysLoadTableSize(
+            Keys,
+            AlgorithmId,
+            HashFunctionId,
+            MaskFunctionId,
+            TableCreateFlags.NoFileIo ? NULL : &TableSizeFile,
+            RequestedNumberOfTableElements
+        );
 
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashKeysLoadTableSize, Result);
