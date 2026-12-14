@@ -7,6 +7,7 @@
 #include <memory>
 #include <thread>
 #include <vector>
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -71,6 +72,52 @@ TEST(PosixDescriptorTests, ClosedDescriptorAboveReducedLimit) {
         _exit(view == nullptr && GetLastError() == EBADF ? 0 : 3);
       },
       ::testing::ExitedWithCode(0), "");
+}
+
+TEST(PosixDescriptorTests, MappingCanOwnDescriptorZero) {
+  ASSERT_EXIT(
+      {
+        struct rlimit limit;
+        FILE *file = tmpfile();
+        if (!file || getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+          _exit(1);
+        }
+        const int fd = fcntl(fileno(file), F_DUPFD, 3);
+        if (fd < 0 || pwrite(fd, "x", 1, 0) != 1) {
+          _exit(2);
+        }
+        // Leave only slot zero available for the mapping's duplicate.
+        close(STDIN_FILENO);
+        limit.rlim_cur = 1;
+        if (setrlimit(RLIMIT_NOFILE, &limit) != 0) {
+          _exit(3);
+        }
+        const auto handle = reinterpret_cast<HANDLE>(intptr_t(fd));
+        auto mapping = CreateFileMappingW(handle, nullptr, PAGE_READONLY,
+                                          0, 0, nullptr);
+        if (!mapping || close(fd) != 0) {
+          _exit(4);
+        }
+        auto view = static_cast<const char *>(
+            MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0));
+        if (!view || *view != 'x' || !UnmapViewOfFile(view) ||
+            !CloseHandle(mapping)) {
+          _exit(5);
+        }
+        _exit(fcntl(STDIN_FILENO, F_GETFD) == -1 && errno == EBADF ? 0 : 6);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(PosixMappingTests, MappingIsNotAnEvent) {
+  EXPECT_EQ(WaitForSingleObject(mapping, 0), DWORD(WAIT_FAILED));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
+  EXPECT_FALSE(SetEvent(mapping));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
+  EXPECT_FALSE(ResetEvent(mapping));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
+  EXPECT_FALSE(CloseEvent(mapping));
+  EXPECT_EQ(GetLastError(), DWORD(EBADF));
 }
 
 TEST_F(PosixMappingTests, ConcurrentAllocationsAndViews) {

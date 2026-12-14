@@ -266,11 +266,13 @@ add_test(
         $<TARGET_FILE:perfecthash_online_jit_invalid_env>
 )
 
+# The huge page test runs separately. Avoid competing for the last
+# available page when CTest also runs the fast aggregate in parallel.
 add_test(
     NAME perfecthash.fast.unit
     COMMAND
         $<TARGET_FILE:perfecthash_unit_tests>
-        "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn"
+        "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn:PosixMappingTests.ReleaseRoundsUpToHugePage"
 )
 set_tests_properties(perfecthash.fast.unit PROPERTIES LABELS fast)
 

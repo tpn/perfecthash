@@ -1040,7 +1040,7 @@ PhRemoveMapping(
             PhResizeMappingShard(Shard, PH_INLINE_MAPPING_SLOTS);
             return;
         }
-        if (Shard->Count == Shard->Capacity / 8 &&
+        if (Shard->Count <= Shard->Capacity / 8 &&
             PhResizeMappingShard(Shard, Shard->Capacity / 2)) {
             return;
         }
@@ -1163,6 +1163,24 @@ PhReleaseMapping(
     return TRUE;
 }
 
+//
+// Mapping handles own a duplicate descriptor, which can be zero.  Tag it
+// outside the raw descriptor range and the user address space so it can
+// never be confused with NULL or an event pointer.
+//
+
+#define PH_MAPPING_HANDLE_TAG (UINTPTR_MAX / 2 + 1)
+
+static
+BOOL
+PhIsMappingHandle(
+    _In_ HANDLE Handle
+    )
+{
+    return (((uintptr_t)Handle & ~(uintptr_t)INT_MAX) ==
+            PH_MAPPING_HANDLE_TAG);
+}
+
 WINBASEAPI
 _Ret_maybenull_
 LPVOID
@@ -1212,12 +1230,11 @@ CreateFileMappingW(
     Fd.AsHandle = File;
 
     //
-    // Both mapping and file handles are descriptors.  Keep our own
-    // reference so the caller can close the file before mapping it.
-    // Reserve zero for the NULL failure result.
+    // Keep our own reference so the caller can close the file before
+    // mapping it.  Even descriptor zero is usable after tagging.
     //
 
-    DupFd = fcntl(Fd.AsFileDescriptor, F_DUPFD, 1);
+    DupFd = dup(Fd.AsFileDescriptor);
     if (DupFd == -1) {
         SetLastError(errno);
         return NULL;
@@ -1225,7 +1242,7 @@ CreateFileMappingW(
 
     UNREFERENCED_PARAMETER(Protect);
 
-    return (HANDLE)(intptr_t)DupFd;
+    return (HANDLE)(PH_MAPPING_HANDLE_TAG | (uintptr_t)DupFd);
 }
 
 WINBASEAPI
@@ -1258,11 +1275,12 @@ MapViewOfFileEx(
     PVOID Address;
     struct stat Stat;
 
-    if ((uintptr_t)MappingHandle > INT_MAX) {
+    if ((uintptr_t)MappingHandle > INT_MAX &&
+        !PhIsMappingHandle(MappingHandle)) {
         SetLastError(EBADF);
         return NULL;
     }
-    FileDescriptor = (INT)(intptr_t)MappingHandle;
+    FileDescriptor = (INT)((uintptr_t)MappingHandle & INT_MAX);
 
     Offset = (off_t)(((ULONGLONG)FileOffsetHigh << 32) | FileOffsetLow);
     if (Offset < 0) {
@@ -1538,8 +1556,8 @@ CloseHandle(
         return TRUE;
     }
 
-    if ((uintptr_t)Object <= INT_MAX) {
-        Result = close((int)(intptr_t)Object);
+    if ((uintptr_t)Object <= INT_MAX || PhIsMappingHandle(Object)) {
+        Result = close((INT)((uintptr_t)Object & INT_MAX));
         if (Result != 0) {
             SetLastError(errno);
             return FALSE;
@@ -2184,6 +2202,17 @@ End:
     return (HANDLE)Event;
 }
 
+static
+BOOL
+PhIsEvent(
+    _In_opt_ HANDLE Handle
+    )
+{
+    return (Handle && Handle != INVALID_HANDLE_VALUE &&
+            !PhIsMappingHandle(Handle) &&
+            ((PPH_EVENT)Handle)->Signature == PH_EVENT_SIGNATURE);
+}
+
 BOOL
 CloseEvent(
     _In_ _Post_ptr_invalid_ HANDLE Object
@@ -2194,17 +2223,13 @@ CloseEvent(
     PPH_EVENT Event;
 
     Success = FALSE;
+
+    if (!PhIsEvent(Object)) {
+        SetLastError(EBADF);
+        goto End;
+    }
+
     Event = (PPH_EVENT)Object;
-
-    if (Event == NULL || Event == INVALID_HANDLE_VALUE) {
-        SetLastError(EBADF);
-        goto End;
-    }
-
-    if (Event->Signature != PH_EVENT_SIGNATURE) {
-        SetLastError(EBADF);
-        goto End;
-    }
 
     if (Event->State.MutexInitialized) {
         Error = pthread_mutex_destroy(&Event->Mutex);
@@ -2250,14 +2275,14 @@ SetEvent(
     BOOL Success;
     PPH_EVENT Event;
 
-    Event = (PPH_EVENT)Handle;
-
     Success = FALSE;
 
-    if (Event->Signature != PH_EVENT_SIGNATURE) {
+    if (!PhIsEvent(Handle)) {
         SetLastError(EBADF);
         goto End;
     }
+
+    Event = (PPH_EVENT)Handle;
 
     Error = pthread_mutex_lock(&Event->Mutex);
     if (Error != 0) {
@@ -2300,14 +2325,14 @@ ResetEvent(
     BOOL Success;
     PPH_EVENT Event;
 
-    Event = (PPH_EVENT)Handle;
-
     Success = FALSE;
 
-    if (Event->Signature != PH_EVENT_SIGNATURE) {
+    if (!PhIsEvent(Handle)) {
         SetLastError(EBADF);
         goto End;
     }
+
+    Event = (PPH_EVENT)Handle;
 
     Error = pthread_mutex_lock(&Event->Mutex);
     if (Error != 0) {
@@ -2336,24 +2361,25 @@ WINBASEAPI
 DWORD
 WINAPI
 WaitForSingleObject(
-    _In_ HANDLE hHandle,
-    _In_ DWORD dwMilliseconds
+    _In_ HANDLE Handle,
+    _In_ DWORD Milliseconds
     )
 {
     LONG Error;
     PPH_EVENT Event;
     DWORD WaitResult;
 
-    ASSERT((dwMilliseconds == INFINITE) ||
-           (dwMilliseconds == 0));
+    ASSERT((Milliseconds == INFINITE) ||
+           (Milliseconds == 0));
 
-    Event = (PPH_EVENT)hHandle;
     WaitResult = WAIT_FAILED;
 
-    if (Event->Signature != PH_EVENT_SIGNATURE) {
+    if (!PhIsEvent(Handle)) {
         SetLastError(EBADF);
         goto End;
     }
+
+    Event = (PPH_EVENT)Handle;
 
     Error = pthread_mutex_lock(&Event->Mutex);
     if (Error != 0) {
@@ -2362,7 +2388,7 @@ WaitForSingleObject(
         goto End;
     }
 
-    if (dwMilliseconds == 0) {
+    if (Milliseconds == 0) {
         if (Event->State.Signaled == FALSE) {
             WaitResult = WAIT_TIMEOUT;
         } else {
