@@ -1064,8 +1064,14 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
     if (status == 0) {
       status = get_attribute(&major, compute_capability_major, device);
     }
-    if (major >= 7) {
-      break;
+    if (status == 0 && major >= 7) {
+      constexpr int compute_mode = 20;  // CU_DEVICE_ATTRIBUTE_COMPUTE_MODE
+      constexpr int prohibited = 2;     // CU_COMPUTEMODE_PROHIBITED
+      int mode = 0;
+      status = get_attribute(&mode, compute_mode, device);
+      if (status == 0 && mode != prohibited) {
+        break;
+      }
     }
   }
   FreeLibrary(driver);
@@ -1075,7 +1081,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   }
   ASSERT_EQ(status, 0);
   if (ordinal == devices) {
-    GTEST_SKIP() << "Chm02 requires compute capability 7.0 or later";
+    GTEST_SKIP() << "Chm02 requires compute capability 7.0 or later and compute access";
   }
 
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;

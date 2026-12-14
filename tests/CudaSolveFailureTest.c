@@ -1075,6 +1075,7 @@ main(
 {
     int Devices = 0;
     int Major = 0;
+    int Mode = 0;
     int ExitCode;
     HRESULT Result;
     cudaError_t Status;
@@ -1105,12 +1106,16 @@ main(
                                         cudaDevAttrComputeCapabilityMajor,
                                         0);
     }
+    if (Status == cudaSuccess && Major >= 7) {
+        Status = cudaDeviceGetAttribute(&Mode, cudaDevAttrComputeMode, 0);
+    }
     if (Status != cudaSuccess) {
         fprintf(stderr, "CUDA probe failed: %s\n", cudaGetErrorString(Status));
         return 1;
     }
-    if (Major < 7) {
-        fprintf(stderr, "Chm02 requires SM 7.0 or later on device 0.\n");
+    if (Major < 7 || Mode == cudaComputeModeProhibited) {
+        fprintf(stderr,
+                "Chm02 requires SM 7.0 or later and compute access on device 0.\n");
         return 77;
     }
 

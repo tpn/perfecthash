@@ -1367,7 +1367,14 @@ int main() {
     CUdevice candidate = 0;
     int candidate_major = 0;
     int minor = 0;
+    int mode = 0;
     CheckCu(cu, cu.cuDeviceGet(&candidate, index), "cuDeviceGet");
+    CheckCu(cu, cu.cuDeviceGetAttribute(
+                    &mode, CU_DEVICE_ATTRIBUTE_COMPUTE_MODE, candidate),
+            "CU_DEVICE_ATTRIBUTE_COMPUTE_MODE");
+    if (mode == CU_COMPUTEMODE_PROHIBITED) {
+      continue;
+    }
     CheckCu(cu, cu.cuDeviceGetAttribute(
                     &candidate_major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR,
                     candidate),
@@ -1406,7 +1413,7 @@ int main() {
     }
   }
   if (ordinal < 0) {
-    std::printf("Skipping GPU runtime: no device supported by NVRTC.\n");
+    std::printf("Skipping GPU runtime: no usable device supported by NVRTC.\n");
     return kSkipReturnCode;
   }
   if (!cu.has_aot_image) {
