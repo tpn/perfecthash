@@ -20,37 +20,6 @@ Abstract:
 #include <cstdlib>
 #include <vector>
 
-//
-// Check image compatibility independently of every kernel under test.
-// If a lookup specialization is missing, VerifyAot must fail on launch.
-//
-
-static
-__global__
-void
-ImageProbe()
-{
-}
-
-bool
-HasAotImage()
-{
-    cudaFuncAttributes Attributes{};
-    auto Result = cudaFuncGetAttributes(&Attributes, ImageProbe);
-
-    if (Result == cudaErrorNoKernelImageForDevice ||
-        Result == cudaErrorInvalidDeviceFunction) {
-        (void)cudaGetLastError();
-        return false;
-    }
-    if (Result != cudaSuccess) {
-        std::fprintf(stderr, "AOT image query failed: %s\n",
-                     cudaGetErrorString(Result));
-        std::exit(1);
-    }
-    return true;
-}
-
 void
 VerifyAot(
     const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &Descriptor,

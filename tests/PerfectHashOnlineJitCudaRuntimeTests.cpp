@@ -1360,7 +1360,7 @@ int main() {
   // explicit real-only build need not contain an image for device zero.
   int ordinal = -1;
   int target_arch = 0;
-  int major = 0;
+  bool can_solve = false;
   CUdevice device = 0;
   CUcontext cu_ctx = nullptr;
   for (int index = 0; index < device_count; ++index) {
@@ -1392,18 +1392,21 @@ int main() {
             "cuDevicePrimaryCtxRetain");
     CheckCu(cu, cu.cuCtxSetCurrent(ctx), "cuCtxSetCurrent");
     const bool image = HasAotImage();
-    if (ordinal < 0 || (image && (!cu.has_aot_image || candidate_major >= 7))) {
+    // Parity holds the lookup primary context throughout the solve.
+    const bool solver = image && candidate_major >= 7 &&
+                        mode == CU_COMPUTEMODE_DEFAULT;
+    if (ordinal < 0 || (image && !cu.has_aot_image) || solver) {
       if (cu_ctx) {
         CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device),
                 "cuDevicePrimaryCtxRelease");
       }
       ordinal = index;
       device = candidate;
-      major = candidate_major;
+      can_solve = solver;
       target_arch = arch;
       cu_ctx = ctx;
       cu.has_aot_image = image;
-      if (image && major >= 7) {
+      if (can_solve) {
         break;
       }
     } else {
@@ -1418,7 +1421,7 @@ int main() {
   }
   if (!cu.has_aot_image) {
     std::printf("No compatible AOT image. Testing PTX only.\n");
-  } else if (major >= 7 && ordinal != 0) {
+  } else if (can_solve && ordinal != 0) {
     if (PhOnlineJitSetCudaSolveOptions(
             ph_ctx.get(), ordinal, 1,
             PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE) < 0) {
@@ -1998,9 +2001,7 @@ int main() {
                       PhOnlineJitHashXorShiftMultiplyRX,
                       PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
       for (auto solve : {0u, PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE}) {
-        // The solver and AOT lookup are built for the same targets.
-        // Only the solver requires warp matching instructions.
-        if (solve && (major < 7 || !cu.has_aot_image)) {
+        if (solve && !can_solve) {
           continue;
         }
         verify(nonzero, hash, sorted | solve, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);

@@ -3498,17 +3498,12 @@ benchmark_result run_benchmark(options const& opts)
 
   result.probe_key_count = probe_keys.size();
   result.probe_key_bytes = probe_keys.size() * sizeof(std::uint64_t);
-  // Initialize the driver and retain the primary context outside the build
-  // timer, as in the static_map benchmark. Chm02's own setup remains timed.
-  primary_context_handle primary_context;
+  // Keep driver initialization outside the build timer. Chm02's private
+  // solver context creation and destruction remain timed.
   CUdevice device{};
-  CUcontext cu_context{};
   if (!opts.analysis_only || opts.cuda_solve) {
     throw_if_bad(cuInit(0), "cuInit");
     throw_if_bad(cuDeviceGet(&device, opts.device_ordinal), "cuDeviceGet");
-    throw_if_bad(cuDevicePrimaryCtxRetain(&cu_context, device), "cuDevicePrimaryCtxRetain");
-    primary_context.device = device;
-    primary_context.retained = true;
   }
   result.host_rss_before_build_bytes = current_rss_bytes();
 
@@ -3808,6 +3803,13 @@ benchmark_result run_benchmark(options const& opts)
     result.twophase_partitions = tp_plan.num_parts;
   }
 
+  // In exclusive-process mode the solver and lookup contexts must not
+  // overlap. Analysis-only runs never need a lookup context.
+  primary_context_handle primary_context;
+  CUcontext cu_context{};
+  throw_if_bad(cuDevicePrimaryCtxRetain(&cu_context, device), "cuDevicePrimaryCtxRetain");
+  primary_context.device = device;
+  primary_context.retained = true;
   throw_if_bad(cuCtxSetCurrent(cu_context), "cuCtxSetCurrent");
 
   std::size_t free_before_gpu = 0;

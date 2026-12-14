@@ -348,7 +348,21 @@ if(PERFECTHASH_HAS_CUDA)
     set_tests_properties(perfecthash.cuda.best-graph-ownership PROPERTIES LABELS "cuda")
 
     if(TARGET CUDA::cudart)
-        add_executable(perfecthash_cuda_solve_failure_test CudaSolveFailureTest.c)
+        add_library(perfecthash_cuda_test_device OBJECT CudaTestDevice.cu)
+        perfecthash_apply_cuda_settings(perfecthash_cuda_test_device)
+        set_target_properties(perfecthash_cuda_test_device PROPERTIES
+            CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+        target_sources(perfecthash_unit_tests PRIVATE
+            $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
+        target_compile_definitions(perfecthash_unit_tests PRIVATE PH_TEST_CUDA_SOLVE)
+        if(TARGET CUDA::cudart_static)
+            target_link_libraries(perfecthash_unit_tests PRIVATE CUDA::cudart_static)
+        else()
+            target_link_libraries(perfecthash_unit_tests PRIVATE CUDA::cudart)
+        endif()
+
+        add_executable(perfecthash_cuda_solve_failure_test
+            CudaSolveFailureTest.c $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
         target_link_libraries(perfecthash_cuda_solve_failure_test PRIVATE
             PerfectHashOnlineCoreStatic CUDA::cudart)
         target_compile_definitions(perfecthash_cuda_solve_failure_test PRIVATE
@@ -415,6 +429,7 @@ if(PERFECTHASH_HAS_CUDA)
         add_executable(perfecthash_online_jit_cuda_runtime_tests
             PerfectHashOnlineJitCudaRuntimeTests.cpp
             PerfectHashOnlineJitCudaAot.cu
+            $<TARGET_OBJECTS:perfecthash_cuda_test_device>
         )
         target_include_directories(perfecthash_online_jit_cuda_runtime_tests
             PRIVATE
@@ -1069,6 +1084,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 "${CMAKE_CUDA_COMPILER}"
                 "${CMAKE_GENERATOR}"
                 "$<TARGET_EXISTS:CUDA::nvJitLink>"
+                "${CUDAToolkit_BIN_DIR}"
         )
         add_test(
             NAME perfecthash.cuda.chm02.bipartite-fastrange-resize

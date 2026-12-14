@@ -124,7 +124,8 @@ def main() -> int:
     if len(sys.argv) < 5:
         raise SystemExit(
             "Usage: check_cuda_arch_default.py <cmake> <source_dir> "
-            "<c_compiler> <cxx_compiler> [cuda_compiler] [generator] [has_nvjitlink]"
+            "<c_compiler> <cxx_compiler> [cuda_compiler] [generator] "
+            "[has_nvjitlink] [toolkit_bin]"
         )
 
     cmake_exe = sys.argv[1]
@@ -150,6 +151,10 @@ def main() -> int:
     ]
     if cuda_compiler:
         base_args.append(f"-DCMAKE_CUDA_COMPILER={cuda_compiler}")
+    # The no-compiler fixture cannot infer the toolkit from nvcc. Preserve
+    # the toolkit selected by the outer build even when it is off PATH.
+    if len(sys.argv) > 8 and sys.argv[8]:
+        base_args.append(f"-DCUDAToolkit_ROOT={Path(sys.argv[8]).parent}")
     if generator:
         base_args.extend(["-G", generator])
 

@@ -115,3 +115,4 @@
 - [x] Verify the solver target when a parent declares or configures PerfectHash before the benchmark.
 - [x] Diagnose a CUDA 12 parent passing an unsupported solver architecture.
 - [x] Confirm CUDA 12 solver builds with architecture flags managed by the parent.
+- [x] Defer the lookup context until Chm02 releases the solver GPU and avoid retaining one for analysis only.

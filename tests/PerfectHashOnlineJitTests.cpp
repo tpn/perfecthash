@@ -1027,62 +1027,16 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
   EXPECT_EQ(table, nullptr);
 }
 
-#ifdef PH_USE_CUDA
+#ifdef PH_TEST_CUDA_SOLVE
+extern "C" int SelectChm02TestDevice(int *Ordinal);
+
 TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
-  // Probe the driver independently. Once it reports an SM 7.0+ device,
-  // failing to load a solver component or complete a solve is a test failure.
-#ifdef PH_WINDOWS
-  auto driver = LoadLibraryA("nvcuda.dll");
-#else
-  auto driver = LoadLibraryA("libcuda.so.1");
-#endif
-  if (!driver) {
-    GTEST_SKIP() << "CUDA driver library unavailable";
-  }
-  using CuInit = int (STDAPICALLTYPE *)(unsigned);
-  using CuDeviceGetCount = int (STDAPICALLTYPE *)(int *);
-  using CuDeviceGet = int (STDAPICALLTYPE *)(int *, int);
-  using CuDeviceGetAttribute = int (STDAPICALLTYPE *)(int *, int, int);
-  auto init = reinterpret_cast<CuInit>(GetProcAddress(driver, "cuInit"));
-  auto get_count = reinterpret_cast<CuDeviceGetCount>(
-      GetProcAddress(driver, "cuDeviceGetCount"));
-  auto get_device = reinterpret_cast<CuDeviceGet>(
-      GetProcAddress(driver, "cuDeviceGet"));
-  auto get_attribute = reinterpret_cast<CuDeviceGetAttribute>(
-      GetProcAddress(driver, "cuDeviceGetAttribute"));
-  int devices = 0;
-  int status = init && get_count && get_device && get_attribute ? init(0) : -1;
-  if (status == 0) {
-    status = get_count(&devices);
-  }
   int ordinal = 0;
-  for (; status == 0 && ordinal < devices; ++ordinal) {
-    constexpr int compute_capability_major = 75;  // CUDA driver ABI
-    int device = 0;
-    int major = 0;
-    status = get_device(&device, ordinal);
-    if (status == 0) {
-      status = get_attribute(&major, compute_capability_major, device);
-    }
-    if (status == 0 && major >= 7) {
-      constexpr int compute_mode = 20;  // CU_DEVICE_ATTRIBUTE_COMPUTE_MODE
-      constexpr int prohibited = 2;     // CU_COMPUTEMODE_PROHIBITED
-      int mode = 0;
-      status = get_attribute(&mode, compute_mode, device);
-      if (status == 0 && mode != prohibited) {
-        break;
-      }
-    }
-  }
-  FreeLibrary(driver);
-  // CUDA_ERROR_STUB_LIBRARY, CUDA_ERROR_NO_DEVICE, or no visible devices.
-  if (status == 34 || status == 100 || (status == 0 && devices == 0)) {
-    GTEST_SKIP() << "No visible CUDA device";
+  const int status = SelectChm02TestDevice(&ordinal);
+  if (status == 77) {
+    GTEST_SKIP() << "No compatible CUDA device for Chm02";
   }
   ASSERT_EQ(status, 0);
-  if (ordinal == devices) {
-    GTEST_SKIP() << "Chm02 requires compute capability 7.0 or later and compute access";
-  }
 
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);

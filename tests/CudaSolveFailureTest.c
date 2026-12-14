@@ -18,12 +18,17 @@ Abstract:
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PerfectHashOnlineJitPrivate.h"
 #include "Chm02Private.h"
-#include <cuda_runtime_api.h>
 #include <stdio.h>
 #include <string.h>
 #ifndef PH_WINDOWS
 #include <unistd.h>
 #endif
+
+extern
+int
+SelectChm02TestDevice(
+    _Out_ int *Ordinal
+    );
 
 extern GRAPH_VTBL GraphInterface;
 extern GRAPH_CU_VTBL GraphCuInterface;
@@ -74,12 +79,6 @@ CheckAssignmentFailures(
     HRESULT Expected;
     PGRAPH_ASSIGN Assign;
     PH_ONLINE_JIT_TABLE *Table = NULL;
-
-    Result = PhOnlineJitSetCudaSolveOptions(Online, 0, 1, 32);
-    if (Result != S_OK) {
-        fprintf(stderr, "CUDA options failed: 0x%08x\n", (unsigned)Result);
-        goto End;
-    }
 
     //
     // Fail after the winner has incremented FinishedCount. The online
@@ -265,7 +264,7 @@ CheckBudget(
     PH_ONLINE_JIT_TABLE *Table = NULL;
     PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
 
-    Result = PhOnlineJitSetCudaSolveOptions(Online, 0, 2, 1);
+    Result = PhOnlineJitSetCudaSolveOptions(Online, Online->CuDeviceOrdinal, 2, 1);
     if (Result == S_OK) {
         Result = PhOnlineJitSetCreateSeeds(Online, 0, Seeds, ARRAYSIZE(Seeds));
     }
@@ -341,9 +340,10 @@ static
 VOID
 InitializeTableOptions(
     _In_ ULONG Workers,
+    _In_ PULONG Ordinal,
     _Inout_ PPERFECT_HASH_TABLE_CREATE_FLAGS Flags,
     _Inout_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Create,
-    _Inout_updates_(6) PPERFECT_HASH_TABLE_CREATE_PARAMETER Params
+    _Inout_updates_(7) PPERFECT_HASH_TABLE_CREATE_PARAMETER Params
     )
 {
     static ULONG Seeds[] = { 0x80000001u, 0xc0000001u, 0 };
@@ -355,7 +355,7 @@ InitializeTableOptions(
 
     Create->SizeOfStruct = sizeof(*Create);
     Create->Params = Params;
-    Create->NumberOfElements = 4;
+    Create->NumberOfElements = 5;
     Params[0].Id = TableCreateParameterCuConcurrencyId;
     Params[0].AsULong = Workers;
     Params[1].Id = TableCreateParameterRngId;
@@ -364,9 +364,13 @@ InitializeTableOptions(
     Params[2].AsValueArray.Values = Seeds;
     Params[2].AsValueArray.NumberOfValues = ARRAYSIZE(Seeds);
     Params[2].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
-    Params[4].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
-    Params[5].Id = TableCreateParameterBestCoverageTypeId;
-    Params[5].AsBestCoverageType =
+    Params[3].Id = TableCreateParameterCuDevicesId;
+    Params[3].AsValueArray.Values = Ordinal;
+    Params[3].AsValueArray.NumberOfValues = 1;
+    Params[3].AsValueArray.ValueSizeInBytes = sizeof(*Ordinal);
+    Params[5].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
+    Params[6].Id = TableCreateParameterBestCoverageTypeId;
+    Params[6].AsBestCoverageType =
         BestCoverageTypeHighestNumberOfEmptyCacheLinesId;
 }
 
@@ -387,27 +391,32 @@ CreateCappedTable(
 {
     ULONG Keys[] = { 0, 1 };
     ULONG Workers = (RetainBest ? 1 : 2);
+    ULONG Ordinal = Online->CuDeviceOrdinal;
     ULONG Index;
     ULONG Actual;
     HRESULT Result;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[8] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
-    InitializeTableOptions(Mixed ? 1 : Workers, &Flags, &Create, Params);
-    Params[3].Id = LimitId;
-    Params[3].AsULong = (RetainBest || Mixed ? 2 : 1);
+    InitializeTableOptions(Mixed ? 1 : Workers,
+                           &Ordinal,
+                           &Flags,
+                           &Create,
+                           Params);
+    Params[4].Id = LimitId;
+    Params[4].AsULong = (RetainBest || Mixed ? 2 : 1);
 
     if (RetainBest) {
         Flags.FindBestGraph = TRUE;
         Flags.SkipGraphVerification = TRUE;
-        Params[4].AsULong = ARRAYSIZE(Keys);
-        Create.NumberOfElements = 6;
+        Params[5].AsULong = ARRAYSIZE(Keys);
+        Create.NumberOfElements = 7;
         if (ResizeAfterWinner) {
-            Params[3].AsULong = 3;
-            Params[6].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-            Params[6].AsULong = 1;
+            Params[4].AsULong = 3;
+            Params[7].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+            Params[7].AsULong = 1;
             Create.NumberOfElements++;
         }
     }
@@ -823,7 +832,7 @@ CheckSolverReuse(
     PGRAPH_ASSIGN Assign;
     PGRAPH_VERIFY Verify;
     ULONG CollidingSeeds[] = { 1, 1, 0 };
-    ULONG Ordinal;
+    ULONG Ordinal = Online->CuDeviceOrdinal;
     ULONG Threads[] = { 128, 256 };
     ULONG GpuWorkers;
     SOLVER_REUSE_ACTION Action;
@@ -841,13 +850,13 @@ CheckSolverReuse(
     PPERFECT_HASH_CONTEXT Context = NULL;
     PERFECT_HASH_KEYS_LOAD_FLAGS Load = { 0 };
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
-    InitializeTableOptions(1, &Flags, &Create, Params);
+    InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
     Flags.NoFileIo = TRUE;
-    Params[4].AsULong = ARRAYSIZE(Values);
-    Create.NumberOfElements = 3;
+    Params[5].AsULong = ARRAYSIZE(Values);
+    Create.NumberOfElements = 4;
 
     OriginalLoadInfo = GraphCuInterface.LoadInfo;
     GraphCuInterface.LoadInfo = LoadWithSpareFailure;
@@ -896,25 +905,21 @@ CheckSolverReuse(
         Flags.FindBestGraph = (Cases[Index].CoverageKeys != 0);
         Count = (Flags.FindBestGraph ? Cases[Index].CoverageKeys :
                                       ARRAYSIZE(Values));
-        Params[3].Id = (Flags.FindBestGraph ?
+        Params[4].Id = (Flags.FindBestGraph ?
                         TableCreateParameterBestCoverageAttemptsId :
                         TableCreateParameterFixedAttemptsId);
-        Params[3].AsULongLong = Cases[Index].Budget;
+        Params[4].AsULongLong = Cases[Index].Budget;
         if (Action == MinimumAttempts) {
-            Params[3].Id = TableCreateParameterMinAttemptsId;
+            Params[4].Id = TableCreateParameterMinAttemptsId;
         } else if (Action == MaximumAttempts) {
-            Params[3].Id = TableCreateParameterMaxAttemptsId;
+            Params[4].Id = TableCreateParameterMaxAttemptsId;
         } else if (Action == SolutionTarget) {
-            Params[3].Id = TableCreateParameterTargetNumberOfSolutionsId;
-        } else if (Action == InvalidDevice || Action == InvalidLaunch) {
-            Ordinal = (Action == InvalidDevice ? 0x7fffffffu : 0);
-            Params[3].Id = TableCreateParameterCuDevicesId;
-            Params[3].AsValueArray.Values = &Ordinal;
-            Params[3].AsValueArray.NumberOfValues = 1;
-            Params[3].AsValueArray.ValueSizeInBytes = sizeof(Ordinal);
+            Params[4].Id = TableCreateParameterTargetNumberOfSolutionsId;
         }
-        Create.NumberOfElements = (Flags.FindBestGraph ? 6 :
-                                   Cases[Index].Budget ? 4 : 3);
+        Ordinal = (Action == InvalidDevice ? 0x7fffffffu :
+                   Online->CuDeviceOrdinal);
+        Create.NumberOfElements = (Flags.FindBestGraph ? 7 :
+                                   Cases[Index].Budget ? 5 : 4);
         if (Action == InvalidLaunch) {
             Create.NumberOfElements = 5;
             Params[4].Id = TableCreateParameterCuDevicesThreadsPerBlockId;
@@ -998,9 +1003,6 @@ CheckSolverReuse(
             continue;
         }
         if (Action == InvalidLaunch) {
-            Params[4].Id =
-                TableCreateParameterMinNumberOfKeysForFindBestGraphId;
-            Params[4].AsULong = ARRAYSIZE(Values);
             if (Result !=
                 PH_E_CU_THREADS_PER_BLOCK_COUNT_MUST_MATCH_CU_DEVICES_COUNT) {
                 Result = E_UNEXPECTED;
@@ -1073,12 +1075,9 @@ main(
     _In_reads_(Argc) char **Argv
     )
 {
-    int Devices = 0;
-    int Major = 0;
-    int Mode = 0;
+    int Ordinal = 0;
     int ExitCode;
     HRESULT Result;
-    cudaError_t Status;
     PH_ONLINE_JIT_CONTEXT *Online = NULL;
     BOOLEAN Budget = (Argc == 2 && strcmp(Argv[1], "--budget") == 0);
 
@@ -1090,38 +1089,23 @@ main(
         return 77;
     }
 
-    Status = cudaGetDeviceCount(&Devices);
-    if (Status == cudaErrorNoDevice || Status == cudaErrorInsufficientDriver ||
-        (Status == cudaSuccess && Devices == 0)) {
-        fprintf(stderr, "No CUDA device available.\n");
-        return 77;
-    }
-
-    //
-    // The raw pool tests exercise the default device (ordinal zero).
-    //
-
-    if (Status == cudaSuccess) {
-        Status = cudaDeviceGetAttribute(&Major,
-                                        cudaDevAttrComputeCapabilityMajor,
-                                        0);
-    }
-    if (Status == cudaSuccess && Major >= 7) {
-        Status = cudaDeviceGetAttribute(&Mode, cudaDevAttrComputeMode, 0);
-    }
-    if (Status != cudaSuccess) {
-        fprintf(stderr, "CUDA probe failed: %s\n", cudaGetErrorString(Status));
-        return 1;
-    }
-    if (Major < 7 || Mode == cudaComputeModeProhibited) {
-        fprintf(stderr,
-                "Chm02 requires SM 7.0 or later and compute access on device 0.\n");
-        return 77;
+    ExitCode = SelectChm02TestDevice(&Ordinal);
+    if (ExitCode != 0) {
+        if (ExitCode == 77) {
+            fprintf(stderr, "No compatible CUDA device for Chm02.\n");
+        }
+        return ExitCode;
     }
 
     Result = PhOnlineJitOpen(&Online);
     if (Result != S_OK) {
         fprintf(stderr, "Online open failed: 0x%08x\n", (unsigned)Result);
+        return 1;
+    }
+
+    Result = PhOnlineJitSetCudaSolveOptions(Online, Ordinal, 1, 32);
+    if (Result != S_OK) {
+        PhOnlineJitClose(Online);
         return 1;
     }
 
