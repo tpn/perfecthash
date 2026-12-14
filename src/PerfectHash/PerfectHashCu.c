@@ -1031,6 +1031,85 @@ DrainChm02DeferredFrees(
     }
 }
 
+static
+VOID
+FreeChm02PendingOutput(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    if (!VirtualFree(DeviceContext->PendingOutput,
+                     DeviceContext->PendingOutputSize,
+                     MEM_RELEASE)) {
+        SYS_ERROR(VirtualFree);
+        PH_RAISE(E_UNEXPECTED);
+    }
+    DeviceContext->PendingOutput = NULL;
+    DeviceContext->PendingOutputSize = 0;
+}
+
+//
+// If neither stream wait nor query works, fence just this stream
+// before destroying it. A fresh event can report completion even
+// when recording failed, so require an acknowledged record first.
+//
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_RECORD_EVENT)(
+    _In_ PCU_EVENT Event,
+    _In_ CU_STREAM Stream
+    );
+
+static
+VOID
+FenceChm02PendingOutput(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    PCU_EVENT Event = NULL;
+    CU_RESULT CuResult;
+    PH_CU_RECORD_EVENT *Record;
+
+    CuResult = Cu->EventCreate(&Event, CU_EVENT_DISABLE_TIMING);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FenceChm02PendingOutput_EventCreate, CuResult);
+        return;
+    }
+
+    //
+    // The legacy Cu.h declaration has one level of indirection too
+    // many for the stream. cuEventRecord takes the handle by value.
+    //
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    Record = (PH_CU_RECORD_EVENT *)Cu->EventRecord;
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    CuResult = Record(Event, DeviceContext->Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FenceChm02PendingOutput_EventRecord, CuResult);
+    } else {
+        CuResult = Cu->EventSynchronize(Event);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(FenceChm02PendingOutput_EventSynchronize, CuResult);
+            CuResult = Cu->EventQuery(Event);
+        }
+        if (CU_SUCCEEDED(CuResult)) {
+            FreeChm02PendingOutput(DeviceContext);
+        }
+    }
+
+    CuResult = Cu->EventDestroy(Event);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FenceChm02PendingOutput_EventDestroy, CuResult);
+    }
+}
+
 //
 // Both graph and final device rundown hold the owning context. A
 // failed synchronization alone is not proof that the DMA stopped.
@@ -1049,14 +1128,7 @@ DrainChm02RundownStream(
 
     if (DeviceContext->PendingOutput &&
         (CU_SUCCEEDED(Result) || CU_SUCCEEDED(Cu->StreamQuery(Stream)))) {
-        if (!VirtualFree(DeviceContext->PendingOutput,
-                         DeviceContext->PendingOutputSize,
-                         MEM_RELEASE)) {
-            SYS_ERROR(VirtualFree);
-            PH_RAISE(E_UNEXPECTED);
-        }
-        DeviceContext->PendingOutput = NULL;
-        DeviceContext->PendingOutputSize = 0;
+        FreeChm02PendingOutput(DeviceContext);
     }
     return Result;
 }
@@ -1121,14 +1193,17 @@ FreeCuDeviceContextBuffers(
     if (DeviceContext->Stream) {
         //
         // A preceding free may have drained the stream. If even the
-        // last wait and query fail, leave the mapping intact. Destroying
-        // a stream alone does not establish completion.
+        // last wait and query fail, use an independent event. Leave
+        // the mapping intact if CUDA cannot confirm completion at all.
         //
 
         if (DeviceContext->PendingOutput) {
             CuResult = DrainChm02RundownStream(DeviceContext);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);
+            }
+            if (DeviceContext->PendingOutput) {
+                FenceChm02PendingOutput(DeviceContext);
             }
         }
         CuResult = Cu->StreamDestroy(DeviceContext->Stream);
