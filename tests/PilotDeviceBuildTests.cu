@@ -1,0 +1,408 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    PilotDeviceBuildTests.cu
+
+Abstract:
+
+    Exercise the public CUDA builder with stream-ordered allocations.
+    Generate keys and verify all slots and exported columns on the GPU.
+
+--*/
+
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+#include <cuda_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+
+#define REQUIRE(Condition)                                                  \
+    do {                                                                    \
+        if (!(Condition)) {                                                 \
+            fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #Condition); \
+            exit(EXIT_FAILURE);                                             \
+        }                                                                   \
+    } while (0)
+
+#define CHECK_CUDA(Call) REQUIRE((Call) == cudaSuccess)
+
+constexpr uint32_t ExportKeys = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS;
+constexpr uint32_t ExportRows = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+constexpr uint32_t Both = ExportKeys | ExportRows;
+constexpr int32_t Invalid = PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+
+template<typename KeyType>
+__global__
+void
+Generate(
+    KeyType *Keys,
+    uint32_t Count,
+    bool Duplicate
+    )
+{
+    uint32_t Index = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (Index < Count) {
+        uint32_t Row = Duplicate && Index == Count - 1 ? 0 : Index;
+        uint32_t Value = Row * 0x9e3779b9u;
+
+        //
+        // Force repeated low words for full-width 64-bit keys.
+        //
+
+        if constexpr (sizeof(KeyType) == 4) {
+            Keys[Index] = Value;
+        } else {
+            Keys[Index] = (uint64_t(Value) << 32) | (Row & 31);
+        }
+    }
+}
+
+template<typename KeyType>
+__global__
+void
+Verify(
+    perfecthash::cuda::static_mphf_ref<KeyType> View,
+    perfecthash::cuda::static_perfect_map_ref<KeyType, uint32_t> Map,
+    const KeyType *Keys,
+    uint32_t Count,
+    const KeyType *Ordered,
+    const uint32_t *Rows,
+    uint32_t *Seen
+    )
+{
+    uint32_t Index = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (Index < Count) {
+        uint32_t Slot = View.lookup(Keys[Index]);
+        uint32_t Row = UINT32_MAX;
+
+        if (Slot >= Count || (Rows && Rows[Slot] != Index) ||
+            (Ordered && Ordered[Slot] != Keys[Index]) ||
+            atomicCAS(Seen + Slot, 0u, Index + 1) != 0u) {
+            __trap();
+        }
+        if (Ordered && Rows) {
+            if (!Map.try_get(Keys[Index], Row) || Row != Index) {
+                __trap();
+            }
+            if constexpr (sizeof(KeyType) == 8) {
+                //
+                // Generate() leaves bit five clear. A miss preserves Row.
+                //
+
+                if (Map.try_get(Keys[Index] ^ 32u, Row) || Row != Index) {
+                    __trap();
+                }
+            }
+        }
+    }
+}
+
+struct ALLOCATION {
+    void *Address;
+    size_t Bytes;
+};
+
+enum class FAILURE {
+    None,
+    Duplicate,
+    ResultAllocation,
+    WorkspaceAllocation,
+    WorkspaceFree,
+    ResultFree
+};
+
+struct POOL {
+    cudaStream_t Stream;
+    ALLOCATION Buffers[2];
+    unsigned Calls;
+    FAILURE Failure;
+};
+
+void *
+Allocate(
+    size_t Bytes,
+    size_t Alignment,
+    void *Stream,
+    void *Context
+    )
+{
+    auto &Pool = *static_cast<POOL *>(Context);
+    void *Memory = nullptr;
+
+    REQUIRE(Pool.Stream == Stream && Alignment == 256 && Bytes);
+    REQUIRE(Pool.Calls < 2);
+    ++Pool.Calls;
+    if ((Pool.Calls == 1 && Pool.Failure == FAILURE::ResultAllocation) ||
+        (Pool.Calls == 2 && Pool.Failure == FAILURE::WorkspaceAllocation)) {
+        return nullptr;
+    }
+    CHECK_CUDA(cudaMallocAsync(&Memory, Bytes, Pool.Stream));
+    Pool.Buffers[Pool.Calls - 1] = {Memory, Bytes};
+    return Memory;
+}
+
+int32_t
+Free(
+    void *Pointer,
+    size_t Bytes,
+    size_t Alignment,
+    void *Stream,
+    void *Context
+    )
+{
+    auto &Pool = *static_cast<POOL *>(Context);
+    const bool Result = Pool.Buffers[0].Address == Pointer;
+    auto &Buffer = Pool.Buffers[Result ? 0 : 1];
+    const auto Failure = Result ? FAILURE::ResultFree : FAILURE::WorkspaceFree;
+
+    REQUIRE(Pool.Stream == Stream && Alignment == 256);
+    REQUIRE(Buffer.Address == Pointer && Buffer.Bytes == Bytes);
+    CHECK_CUDA(cudaFreeAsync(Pointer, Pool.Stream));
+    Buffer = {};
+    return Pool.Failure == Failure ? -1 : 0;
+}
+
+template<typename KeyType>
+void
+CheckBuild(
+    cudaStream_t BuildStream,
+    cudaStream_t ProbeStream,
+    uint32_t *Control,
+    uint32_t Flags,
+    uint32_t CallerFlags,
+    FAILURE Failure = FAILURE::None
+    )
+{
+    constexpr uint32_t Count = 262147;
+    constexpr uint32_t Blocks = (Count + 255) / 256;
+    const bool Duplicate = Failure == FAILURE::Duplicate;
+    const bool FailRelease = Failure == FAILURE::ResultFree;
+    const unsigned Calls = Failure == FAILURE::ResultAllocation ? 1 : 2;
+    POOL Pool{};
+    PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE Resource{
+        sizeof(Resource), 0, &Pool, Allocate, Free
+    };
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options{};
+    PH_ONLINE_JIT_CUDA_TABLE *Owner = nullptr;
+    PH_ONLINE_JIT_CUDA_DEVICE_TABLE Table{};
+    KeyType *Keys;
+    uint32_t *Seen;
+    int32_t Status;
+
+    Pool.Stream = BuildStream;
+    Pool.Failure = Failure;
+    Options.SizeOfStruct = sizeof(Options);
+    Options.Stream = BuildStream;
+    Options.Flags = Flags;
+    Options.HostControl = Control;
+    Options.Resource = Control ? &Resource : nullptr;
+
+    CHECK_CUDA(cudaMallocAsync(&Keys, Count * sizeof(*Keys), BuildStream));
+    Generate<<<Blocks, 256, 0, BuildStream>>>(Keys, Count, Duplicate);
+    CHECK_CUDA(cudaGetLastError());
+    if (CallerFlags & ExportKeys) {
+        CHECK_CUDA(cudaMallocAsync(&Options.OrderedKeys,
+                                    Count * sizeof(*Keys), BuildStream));
+    }
+    if (CallerFlags & ExportRows) {
+        CHECK_CUDA(cudaMallocAsync(&Options.SlotToRowId,
+                                    Count * sizeof(uint32_t), BuildStream));
+    }
+    if constexpr (sizeof(KeyType) == 4) {
+        Status = PhOnlineJitCreateTableFromDeviceKeys32Ex(Keys, Count,
+                                                          &Options, &Owner);
+    } else {
+        Status = PhOnlineJitCreateTableFromDeviceKeys64Ex(Keys, Count,
+                                                          &Options, &Owner);
+    }
+    Resource = {};
+    if (Failure != FAILURE::None && !FailRelease) {
+        REQUIRE(!Owner);
+        if (Duplicate) {
+            REQUIRE(Status == PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS);
+        } else if (Failure == FAILURE::WorkspaceFree) {
+            REQUIRE(Status == PH_ONLINE_JIT_CUDA_E_RUNTIME);
+        } else {
+            REQUIRE(Status == PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY);
+        }
+        CHECK_CUDA(cudaFreeAsync(Keys, BuildStream));
+    } else {
+        perfecthash::cuda::static_mphf_ref<KeyType> View;
+        perfecthash::cuda::static_perfect_map_ref<KeyType, uint32_t> Map{};
+
+        REQUIRE(!Status && Owner);
+        REQUIRE(PhOnlineJitGetCudaDeviceTable(Owner, &Table) == Invalid);
+        Table.SizeOfStruct = sizeof(Table);
+        REQUIRE(!PhOnlineJitGetCudaDeviceTable(Owner, &Table));
+        REQUIRE(Table.Descriptor.Info.NumberOfKeys == Count);
+        REQUIRE(bool(Table.OrderedKeys) == bool(Flags & ExportKeys));
+        REQUIRE(bool(Table.SlotToRowId) == bool(Flags & ExportRows));
+        REQUIRE(!Options.OrderedKeys ||
+                Options.OrderedKeys == Table.OrderedKeys);
+        REQUIRE(!Options.SlotToRowId ||
+                Options.SlotToRowId == Table.SlotToRowId);
+        REQUIRE(View.make(View, Table));
+        REQUIRE(Map.make(Map, Table, Table.SlotToRowId) == (Flags == Both));
+
+        //
+        // Creation has finished reading the input and publishing all
+        // outputs. Release must use the stream of the final consumer.
+        //
+
+        CHECK_CUDA(cudaMallocAsync(&Seen, Count * sizeof(*Seen), ProbeStream));
+        CHECK_CUDA(cudaMemsetAsync(Seen, 0, Count * sizeof(*Seen),
+                                    ProbeStream));
+        Verify<<<Blocks, 256, 0, ProbeStream>>>(
+            View, Map, Keys, Count,
+            static_cast<const KeyType *>(Table.OrderedKeys),
+            Table.SlotToRowId, Seen
+        );
+        CHECK_CUDA(cudaGetLastError());
+        Pool.Stream = ProbeStream;
+        Status = PhOnlineJitReleaseCudaTable(Owner, ProbeStream);
+        REQUIRE(Status == (FailRelease ? PH_ONLINE_JIT_CUDA_E_RELEASE : 0));
+        CHECK_CUDA(cudaFreeAsync(Seen, ProbeStream));
+        CHECK_CUDA(cudaFreeAsync(Keys, ProbeStream));
+    }
+    REQUIRE(!Pool.Buffers[0].Address && !Pool.Buffers[1].Address);
+    REQUIRE(Pool.Calls == (Control ? Calls : 0));
+    if (Options.OrderedKeys) {
+        CHECK_CUDA(cudaFreeAsync(Options.OrderedKeys, ProbeStream));
+    }
+    if (Options.SlotToRowId) {
+        CHECK_CUDA(cudaFreeAsync(Options.SlotToRowId, ProbeStream));
+    }
+    CHECK_CUDA(cudaStreamSynchronize(ProbeStream));
+    CHECK_CUDA(cudaStreamSynchronize(BuildStream));
+}
+
+void
+CheckArguments(
+    cudaStream_t Stream
+    )
+{
+    uint32_t *Keys;
+    uint32_t Host = 0;
+    cudaGraph_t Graph;
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options{};
+    PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE Resource{};
+    PH_ONLINE_JIT_CUDA_TABLE *Owner = nullptr;
+    auto Reject = [&](const uint32_t *Input, uint64_t Count = 1) {
+        auto Status = PhOnlineJitCreateTableFromDeviceKeys32Ex(
+            Input, Count, &Options, &Owner
+        );
+        REQUIRE(Status == Invalid && !Owner);
+    };
+
+    CHECK_CUDA(cudaMallocAsync(&Keys, sizeof(*Keys), Stream));
+    CHECK_CUDA(cudaMemsetAsync(Keys, 0, sizeof(*Keys), Stream));
+    Reject(Keys);
+    Options.SizeOfStruct = sizeof(Options);
+    Options.Stream = Stream;
+    Reject(nullptr);
+    Reject(Keys, 0);
+    Reject(Keys, uint64_t(UINT32_MAX) + 1);
+    Reject(&Host);
+    Options.Flags = UINT32_MAX;
+    Reject(Keys);
+    Options.Flags = Both;
+    Options.Resource = &Resource;
+    Reject(Keys);
+    Resource.SizeOfStruct = sizeof(Resource);
+    Resource.AllocAsync = Allocate;
+    Reject(Keys);
+    Options.Resource = nullptr;
+    Options.HostControl = &Host;
+    Reject(Keys);
+    Options.HostControl = nullptr;
+    Options.OrderedKeys = Keys;
+    Reject(Keys);
+    Options.OrderedKeys = nullptr;
+    CHECK_CUDA(cudaStreamBeginCapture(Stream,
+                                       cudaStreamCaptureModeThreadLocal));
+    Reject(Keys);
+    CHECK_CUDA(cudaStreamEndCapture(Stream, &Graph));
+    CHECK_CUDA(cudaGraphDestroy(Graph));
+    REQUIRE(!PhOnlineJitCreateTableFromDeviceKeys32Ex(Keys, 1, &Options,
+                                                     &Owner));
+    CHECK_CUDA(cudaStreamBeginCapture(Stream,
+                                       cudaStreamCaptureModeThreadLocal));
+    REQUIRE(PhOnlineJitReleaseCudaTable(Owner, Stream) == Invalid);
+    CHECK_CUDA(cudaStreamEndCapture(Stream, &Graph));
+    CHECK_CUDA(cudaGraphDestroy(Graph));
+    REQUIRE(!PhOnlineJitReleaseCudaTable(Owner, Stream));
+
+    //
+    // Finish the writes on the nonblocking stream before switching to
+    // the default stream selected by NULL options.
+    //
+
+    CHECK_CUDA(cudaStreamSynchronize(Stream));
+    REQUIRE(!PhOnlineJitCreateTableFromDeviceKeys32Ex(Keys, 1, nullptr,
+                                                     &Owner));
+    REQUIRE(!PhOnlineJitReleaseCudaTable(Owner, nullptr));
+    CHECK_CUDA(cudaStreamSynchronize(nullptr));
+    CHECK_CUDA(cudaFreeAsync(Keys, Stream));
+}
+
+} // namespace
+
+int
+main()
+{
+    int Devices = 0;
+    int MemoryPools;
+    cudaStream_t Stream;
+    cudaStream_t Probe;
+    uint32_t *Control;
+    uint32_t Flags;
+    cudaError_t Result = cudaGetDeviceCount(&Devices);
+
+    if (Result == cudaErrorNoDevice || Result == cudaErrorInsufficientDriver ||
+        (Result == cudaSuccess && !Devices)) {
+        return 77;
+    }
+    CHECK_CUDA(Result);
+    CHECK_CUDA(cudaDeviceGetAttribute(&MemoryPools,
+                                      cudaDevAttrMemoryPoolsSupported, 0));
+    if (!MemoryPools) {
+        return 77;
+    }
+    CHECK_CUDA(cudaStreamCreateWithFlags(&Stream, cudaStreamNonBlocking));
+    CHECK_CUDA(cudaStreamCreateWithFlags(&Probe, cudaStreamNonBlocking));
+    CHECK_CUDA(cudaHostAlloc(&Control, sizeof(*Control), cudaHostAllocMapped));
+
+    CheckArguments(Stream);
+    for (Flags = 0; Flags <= Both; Flags++) {
+        CheckBuild<uint32_t>(Stream, Probe, Control, Flags, 0);
+        CheckBuild<uint64_t>(Stream, Probe, nullptr, Flags, 0);
+        CheckBuild<uint32_t>(Stream, Probe, nullptr, Both, Flags);
+        CheckBuild<uint64_t>(Stream, Probe, Control, Both, Flags);
+    }
+    CheckBuild<uint32_t>(Stream, Probe, Control, Both, 0, FAILURE::Duplicate);
+    CheckBuild<uint64_t>(Stream, Probe, Control, Both, 0, FAILURE::Duplicate);
+    CheckBuild<uint32_t>(Stream, Probe, Control, Both, 0,
+                         FAILURE::ResultAllocation);
+    CheckBuild<uint64_t>(Stream, Probe, Control, Both, 0,
+                         FAILURE::WorkspaceAllocation);
+    CheckBuild<uint32_t>(Stream, Probe, Control, Both, 0,
+                         FAILURE::WorkspaceFree);
+
+    //
+    // A failing free callback consumes the handle. Never retry release.
+    //
+
+    CheckBuild<uint64_t>(Stream, Probe, Control, Both, 0, FAILURE::ResultFree);
+
+    CHECK_CUDA(cudaFreeHost(Control));
+    CHECK_CUDA(cudaStreamDestroy(Probe));
+    CHECK_CUDA(cudaStreamDestroy(Stream));
+    return 0;
+}

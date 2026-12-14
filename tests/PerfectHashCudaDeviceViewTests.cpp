@@ -1,0 +1,94 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    PerfectHashCudaDeviceViewTests.cpp
+
+Abstract:
+
+    Exercise CUDA view construction in a plain C++17 translation unit.
+
+--*/
+
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+namespace Ph = perfecthash::cuda;
+
+using Key = uint64_t;
+using Ref = Ph::static_mphf_ref<Key>;
+using Checked = Ph::device_view<Key>;
+using Split = Ph::static_perfect_map_ref<Key, uint32_t>;
+using Packed = Ph::static_perfect_map_ref<Key, Key, Ph::staging::none, true>;
+
+static_assert(std::is_trivially_copyable_v<Ref>);
+static_assert(std::is_trivially_copyable_v<Checked>);
+static_assert(std::is_trivially_copyable_v<Split>);
+static_assert(std::is_trivially_copyable_v<Packed>);
+static_assert(sizeof(Packed::Entry) == 16 && alignof(Packed::Entry) == 16);
+
+TEST(CudaDeviceView, ValidateBorrowedBuffers)
+{
+    PH_ONLINE_JIT_CUDA_DEVICE_TABLE Table{};
+    auto &D = Table.Descriptor;
+    uint32_t Bytes[2]{};
+    Key Keys[1]{};
+    uint32_t Values[1]{};
+    Packed::Entry Entries[1]{};
+    Ref Index{};
+    Checked View{};
+    Split Map{};
+    Packed Pairs{};
+
+    Table.SizeOfStruct = sizeof(Table);
+    Table.TableData = Bytes;
+    D.SizeOfStruct = sizeof(D);
+    D.HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
+    D.Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    D.Info.KeySizeInBytes = D.Info.OriginalKeySizeInBytes = sizeof(Key);
+    D.Info.AssignedElementSizeInBytes = 1;
+    D.Info.NumberOfKeys = D.Info.HashMask = D.NumParts = 1;
+    D.SlotsPerPart = 2;
+    D.RemapCount = 1;
+    D.Info.NumberOfTableElements = D.TableDataSizeInBytes = 5;
+
+    ASSERT_TRUE(Ref::make(Index, Table));
+    EXPECT_EQ(Index.shared_bytes<Ph::staging::table>(), 5u);
+    EXPECT_EQ(Index.shared_bytes<Ph::staging::pilots>(), 1u);
+    EXPECT_FALSE(Checked::make(View, Table));
+    EXPECT_FALSE(Split::make(Map, Table, Values));
+    EXPECT_TRUE(Packed::make(Pairs, Table, Entries));
+    EXPECT_FALSE(Packed::make(Pairs, Table, nullptr));
+    Table.OrderedKeys = Keys;
+    EXPECT_TRUE(Checked::make(View, Table));
+    EXPECT_TRUE(Split::make(Map, Table, Values));
+    EXPECT_FALSE(Split::make(Map, Table, nullptr));
+    Table.OrderedKeys = reinterpret_cast<const uint8_t *>(Keys) + 1;
+    EXPECT_FALSE(Checked::make(View, Table));
+
+    auto Reject = [&](auto Change) {
+        auto Invalid = Table;
+        Change(Invalid);
+        EXPECT_FALSE(Ref::make(Index, Invalid));
+    };
+    Reject([](auto &T) { T.TableData = nullptr; });
+    Reject([](auto &T) { T.SizeOfStruct = 0; });
+    Reject([](auto &T) { T.Reserved = 1; });
+    Reject([](auto &T) { T.Descriptor.SizeOfStruct = 0; });
+    Reject([](auto &T) { T.Descriptor.HashAbiVersion = 0; });
+    Reject([](auto &T) { T.Descriptor.Flags = 0; });
+    Reject([](auto &T) { T.Descriptor.RemapCount = UINT32_MAX; });
+    Reject([](auto &T) { T.Descriptor.TableDataSizeInBytes++; });
+    Reject([](auto &T) { T.Descriptor.Info.KeySizeInBytes = 4; });
+    Reject([](auto &T) { T.Descriptor.Info.NumberOfKeys = 0; });
+    Table.TableData = reinterpret_cast<const uint8_t *>(Bytes) + 1;
+    EXPECT_FALSE(Ref::make(Index, Table));
+}
+
+} // namespace

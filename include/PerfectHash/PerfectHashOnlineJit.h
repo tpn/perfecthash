@@ -229,6 +229,31 @@ PhOnlineJitCreateTable64Ex(
     PH_ONLINE_JIT_TABLE **TablePointer
     );
 
+//
+// CompactPilot lookup works without compilation. Auto and RawDogJit compile
+// a native probe for the original key width on supported x64 and ARM64
+// builds. If RawDog was omitted or executable memory is unavailable,
+// Auto can select portable lookup on a table with no installed code.
+// It reports Auto as the effective backend. An explicit request for an
+// unavailable backend (including LLVM) does not fall back.
+//
+// VectorWidth specifies a logical batch size (1, 2, 4, 8 or 16). Zero
+// keeps the default logical batch size of 16 on either path. For an
+// explicit width, portable lookup reports 1 and rejects strict requests
+// above 1. Native batches can span multiple instructions or scalar
+// probes. JitMaxIsa limits instruction selection. A cap for a different
+// architecture selects the integer probe. On ARM64, request
+// PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
+//
+// PREFETCH_BATCH requests software prefetch for batch calls. Large tables
+// also enable it automatically. If the native probe lacks lookahead
+// prefetch (including scalar and SVE2 probes), these requests and explicit
+// BatchPrefetch calls use the portable pipeline for batches of at least
+// 64 keys. Shorter batches can use the native probe.
+// Finish all lookups before recompiling the same table. During a successful
+// recompile the old entry point is freed. A failure leaves it installed.
+//
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitCompileTable(
@@ -381,6 +406,140 @@ int32_t
 PhOnlineJitGetCudaTableDescriptor(
     PH_ONLINE_JIT_TABLE *Table,
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor
+    );
+
+#define PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT ((int32_t)0x80070057u)
+#define PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY ((int32_t)0x8007000Eu)
+#define PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS ((int32_t)0xE0040211u)
+#define PH_ONLINE_JIT_CUDA_E_NO_SOLUTION ((int32_t)0x80004005u)
+#define PH_ONLINE_JIT_CUDA_E_RUNTIME ((int32_t)0xE0040398u)
+#define PH_ONLINE_JIT_CUDA_E_INVARIANT ((int32_t)0xE0040236u)
+#define PH_ONLINE_JIT_CUDA_E_RELEASE ((int32_t)0x80004004u)
+
+//
+// Link the following CompactPilot entry points with PerfectHashCuda.
+// Return values are zero on success or a negative status above. Initialize
+// each options, resource or output structure to zero and set SizeOfStruct
+// to its size. NULL Options selects the defaults.
+//
+// Keys must name NumberOfKeys distinct uint32_t or uint64_t device elements
+// (1 through UINT32_MAX, subject to the installed CUB limit). Use naturally
+// aligned, non-overlapping allocations on the current device. Stream is a
+// cudaStream_t, with NULL selecting the default stream. Queue input writes
+// before creation on this stream. Construction synchronizes the stream for
+// solver decisions and completes all input reads before returning. It uses
+// one mapped host status word and copies no keys or tables across the bus.
+// Stream capture is unsupported.
+//
+// Each BUILD flag requests a dense column with NumberOfKeys elements.
+// Supply a device destination with the corresponding flag to retain
+// ownership, or leave it NULL for table-owned storage. OrderedKeys[Slot]
+// is the exact input key and SlotToRowId[Slot] is its zero-based input row.
+// Caller outputs are unspecified on failure. HostControl may point to an
+// exclusive mapped, pinned host uint32_t for the duration of creation.
+// NULL requests a temporary allocation. BaseSeed selects the solver seed.
+//
+// The default resource uses cudaMallocAsync and cudaFreeAsync. Supply
+// a custom resource if PerfectHashCuda was built with CUDA before 11.2
+// or the device lacks memory-pool support (cudaDevAttrMemoryPoolsSupported).
+// A custom resource supplies both nonthrowing callbacks for scratch and
+// result buffers. AllocAsync returns a fresh aligned device region or NULL.
+// FreeAsync accepts the original address, size and alignment (256 bytes)
+// on the supplied stream and returns zero on success. It assumes ownership
+// even on error. The library copies the callbacks. Keep Context alive
+// until release and through any asynchronous use by the resource.
+//
+// GetCudaDeviceTable returns a borrowed snapshot. The caller must order
+// release after all uses of table-owned memory, on the same device and
+// CUDA context. Its stream may differ from the build stream. Release
+// accepts NULL. A successful release or E_RELEASE consumes the handle,
+// including when a deallocation fails. Other errors allow a retry.
+//
+
+#if defined(_WIN32) && !defined(PH_COMPAT)
+#if defined(PERFECT_HASH_CUDA_PILOT_BUILD)
+#define PH_ONLINE_JIT_CUDA_API __declspec(dllexport)
+#else
+#define PH_ONLINE_JIT_CUDA_API __declspec(dllimport)
+#endif
+#else
+#define PH_ONLINE_JIT_CUDA_API PH_ONLINE_JIT_API
+#endif
+
+typedef struct _PH_ONLINE_JIT_CUDA_TABLE PH_ONLINE_JIT_CUDA_TABLE;
+
+typedef struct _PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE {
+    uint32_t SizeOfStruct;
+    uint32_t Reserved;
+    void *Context;
+    void *(*AllocAsync)(
+        size_t Bytes,
+        size_t Alignment,
+        void *Stream,
+        void *Context
+        );
+    int32_t (*FreeAsync)(
+        void *Pointer,
+        size_t Bytes,
+        size_t Alignment,
+        void *Stream,
+        void *Context
+        );
+} PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE;
+
+#define PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS   (1u << 0)
+#define PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID (1u << 1)
+
+typedef struct _PH_ONLINE_JIT_CUDA_BUILD_OPTIONS {
+    uint32_t SizeOfStruct;
+    uint32_t Flags;
+    uint64_t BaseSeed;
+    void *Stream;
+    const PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE *Resource;
+    uint32_t *HostControl;
+    void *OrderedKeys;
+    uint32_t *SlotToRowId;
+} PH_ONLINE_JIT_CUDA_BUILD_OPTIONS;
+
+typedef struct _PH_ONLINE_JIT_CUDA_DEVICE_TABLE {
+    uint32_t SizeOfStruct;
+    uint32_t Reserved;
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor;
+    const void *TableData;
+    const void *OrderedKeys;
+    const uint32_t *SlotToRowId;
+} PH_ONLINE_JIT_CUDA_DEVICE_TABLE;
+
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitCreateTableFromDeviceKeys32Ex(
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
+    PH_ONLINE_JIT_CUDA_TABLE **TablePointer
+    );
+
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitCreateTableFromDeviceKeys64Ex(
+    const uint64_t *Keys,
+    uint64_t NumberOfKeys,
+    const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
+    PH_ONLINE_JIT_CUDA_TABLE **TablePointer
+    );
+
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitGetCudaDeviceTable(
+    const PH_ONLINE_JIT_CUDA_TABLE *Table,
+    PH_ONLINE_JIT_CUDA_DEVICE_TABLE *DeviceTable
+    );
+
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitReleaseCudaTable(
+    PH_ONLINE_JIT_CUDA_TABLE *Table,
+    void *Stream
     );
 
 typedef struct PH_ONLINE_JIT_TABLE_METRICS {

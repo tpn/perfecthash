@@ -2280,6 +2280,206 @@ TEST(PerfectHashOnlineJitTests,
   }
 }
 
+template <typename Key, typename Create, typename Scalar, typename Batch>
+static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
+                              Create create, Scalar scalar, Batch batch,
+                              Batch prefetch) {
+  SCOPED_TRACE(sizeof(Key));
+  SCOPED_TRACE(count);
+  constexpr uint64_t multiplier = 0x9e3779b97f4a7c15ULL;
+  std::vector<Key> keys(count);
+  for (size_t i = 0; i < count; ++i) {
+    keys[i] = static_cast<Key>(i * multiplier);
+  }
+  if constexpr (sizeof(Key) == 8) {
+    keys[1] = uint64_t{1} << 32;  // Same low word as the zero key.
+  }
+
+  PH_ONLINE_JIT_TABLE *raw = nullptr;
+  ASSERT_GE(create(context, PhOnlineJitHashMultiplyShiftR, keys.data(), count,
+                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &raw), 0);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      table(raw, &PhOnlineJitReleaseTable);
+
+  // Record exact member and non-member slots before any compilation.
+  std::array<Key, 257> probes;
+  std::array<uint32_t, 257> expected;
+  for (size_t i = 0; i < probes.size(); ++i) {
+    probes[i] = i % 2 ? static_cast<Key>((count + i) * multiplier)
+                      : keys[(i / 2) % count];
+    ASSERT_GE(scalar(raw, probes[i], &expected[i]), 0);
+  }
+  ASSERT_EQ(raw->PilotBatch, nullptr);
+
+  // Probe dispatch directly. Native and portable lookups normally return
+  // identical slots. Override only a borrowed copy of the wrapper.
+  auto recording = *raw;
+  recording.PilotBatch = [](const void *, uint32_t *out, size_t, uint64_t *) {
+    out[0] = UINT32_MAX;
+  };
+  recording.UsePrefetchBatch = TRUE;
+  std::array<uint32_t, 64> recorded;
+  for (auto probe : {batch, prefetch}) {
+    for (size_t n : {63u, 64u}) {
+      recording.PilotHasPrefetch = FALSE;
+      recorded.fill(UINT32_MAX - 1);
+      ASSERT_GE(probe(&recording, probes.data(), n, recorded.data()), 0);
+      EXPECT_EQ(recorded[0], n < 64 ? UINT32_MAX : expected[0]);
+    }
+    recording.PilotHasPrefetch = TRUE;
+    recorded.fill(UINT32_MAX - 1);
+    ASSERT_GE(probe(&recording, probes.data(), 64, recorded.data()), 0);
+    EXPECT_EQ(recorded[0], UINT32_MAX);
+  }
+  recording.UsePrefetchBatch = FALSE;
+  recording.PilotHasPrefetch = FALSE;
+  // The million-key fixture crosses the 256 KiB automatic threshold.
+  for (size_t n : {63u, 64u}) {
+    recorded.fill(UINT32_MAX - 1);
+    ASSERT_GE(batch(&recording, probes.data(), n, recorded.data()), 0);
+    EXPECT_EQ(recorded[0], count == 1000000 && n >= 64 ? expected[0]
+                                                      : UINT32_MAX);
+  }
+
+#ifndef PH_HAS_RAWDOG_JIT
+  EXPECT_EQ(PhOnlineJitCompileTable(context, raw, PhOnlineJitBackendRawDogJit,
+                                    16, PhOnlineJitMaxIsaAuto),
+            PH_E_NOT_IMPLEMENTED);
+  EXPECT_EQ(raw->PilotBatch, nullptr);
+  std::array<uint32_t, 257> output;
+  for (auto probe : {batch, prefetch}) {
+    output.fill(UINT32_MAX);
+    ASSERT_GE(probe(raw, probes.data(), probes.size(), output.data()), 0);
+    EXPECT_EQ(output, expected);
+  }
+#else
+  // End both arrays immediately before inaccessible pages. Test every
+  // remainder modulo 16 at naturally aligned, often non-vector-aligned bases.
+  SYSTEM_INFO info = {};
+  GetSystemInfo(&info);
+  const size_t page = info.dwPageSize;
+  ASSERT_GE(page, sizeof(probes));
+  auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
+  std::unique_ptr<BYTE, decltype(release)> memory(
+      static_cast<BYTE *>(VirtualAlloc(
+          nullptr, 4 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
+      release);
+  ASSERT_NE(memory, nullptr);
+  DWORD old = 0;
+  ASSERT_TRUE(VirtualProtect(memory.get() + page, page, PAGE_NOACCESS, &old));
+  ASSERT_TRUE(VirtualProtect(memory.get() + 3 * page, page, PAGE_NOACCESS,
+                             &old));
+
+  const auto caps = {PhOnlineJitMaxIsaAuto, PhOnlineJitMaxIsaAvx,
+                     PhOnlineJitMaxIsaAvx2, PhOnlineJitMaxIsaAvx512,
+                     PhOnlineJitMaxIsaNeon, PhOnlineJitMaxIsaSve,
+                     PhOnlineJitMaxIsaSve2};
+  for (auto cap : caps) {
+    SCOPED_TRACE(cap);
+    for (uint32_t width : {1u, 2u, 4u, 8u, 16u}) {
+      SCOPED_TRACE(width);
+      for (uint32_t flag : {0u, PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH}) {
+        SCOPED_TRACE(flag);
+        PH_ONLINE_JIT_BACKEND backend = PhOnlineJitBackendAuto;
+        uint32_t actual = 0;
+        ASSERT_GE(PhOnlineJitCompileTableEx(
+                      context, raw, PhOnlineJitBackendRawDogJit, width, cap,
+                      flag | PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                      &backend, &actual), 0);
+        ASSERT_EQ(backend, PhOnlineJitBackendRawDogJit);
+        ASSERT_EQ(actual, width);
+        ASSERT_NE(raw->PilotBatch, nullptr);
+        ASSERT_GT(raw->PilotCodeSize, 0u);
+        if (flag == 0 && count != 1000000) {
+          EXPECT_FALSE(raw->PilotHasPrefetch);
+        }
+#if defined(_M_X64) || defined(__x86_64__)
+        if (width < 4 || cap == PhOnlineJitMaxIsaAvx ||
+            cap >= PhOnlineJitMaxIsaNeon) {
+          EXPECT_FALSE(raw->PilotHasPrefetch);
+        }
+#elif defined(_M_ARM64) || defined(__aarch64__)
+        if (cap >= PhOnlineJitMaxIsaAvx && cap <= PhOnlineJitMaxIsaAvx512) {
+          EXPECT_FALSE(raw->PilotHasPrefetch);
+        }
+#endif
+        EXPECT_EQ(raw->UsePrefetchBatch != FALSE, flag != 0);
+        uint64_t scratch[3 * 16];
+        raw->PilotBatch(nullptr, nullptr, 0, scratch);
+        for (size_t n = 1; n <= 33; ++n) {
+          auto *input = reinterpret_cast<Key *>(
+              memory.get() + page - n * sizeof(Key));
+          auto *out = reinterpret_cast<uint32_t *>(
+              memory.get() + 3 * page - n * sizeof(uint32_t));
+          std::copy_n(probes.data(), n, input);
+          std::fill_n(out, n, UINT32_MAX);
+          raw->PilotBatch(input, out, n, scratch);
+          ASSERT_TRUE(std::equal(out, out + n, expected.begin())) << n;
+        }
+
+        std::array<uint32_t, 257> output;
+        for (auto probe : {batch, prefetch}) {
+          output.fill(UINT32_MAX);
+          ASSERT_GE(probe(raw, probes.data(), probes.size(), output.data()), 0);
+          ASSERT_EQ(output, expected);
+        }
+        uint32_t slot = UINT32_MAX;
+        ASSERT_GE(scalar(raw, probes[2], &slot), 0);
+        EXPECT_EQ(slot, expected[2]);
+        if constexpr (sizeof(Key) == 4) {
+          size_t n = 2;
+          for (auto fixed : {PhOnlineJitIndex32x2, PhOnlineJitIndex32x4,
+                             PhOnlineJitIndex32x8, PhOnlineJitIndex32x16}) {
+            output.fill(UINT32_MAX);
+            ASSERT_GE(fixed(raw, probes.data(), output.data()), 0);
+            EXPECT_TRUE(std::equal(output.begin(), output.begin() + n,
+                                   expected.begin()));
+            EXPECT_EQ(output[n], UINT32_MAX);
+            n *= 2;
+          }
+        }
+      }
+    }
+  }
+
+  // A failed replacement must leave the previous code callable.
+  const auto previous = raw->PilotBatch;
+  const auto previous_size = raw->PilotCodeSize;
+  raw->PilotCompileLock = 1;
+  const auto locked = PhOnlineJitCompileTable(
+      context, raw, PhOnlineJitBackendAuto, 1, PhOnlineJitMaxIsaAuto);
+  raw->PilotCompileLock = 0;
+  EXPECT_EQ(locked, PH_E_TABLE_LOCKED);
+  EXPECT_EQ(PhOnlineJitCompileTable(context, raw, PhOnlineJitBackendLlvmJit,
+                                    16, PhOnlineJitMaxIsaAuto),
+            PH_E_NOT_IMPLEMENTED);
+  EXPECT_EQ(raw->PilotBatch, previous);
+  EXPECT_EQ(raw->PilotCodeSize, previous_size);
+  EXPECT_EQ(raw->CompiledVectorWidth, 16u);
+  std::array<uint32_t, 257> output;
+  ASSERT_GE(batch(raw, probes.data(), probes.size(), output.data()), 0);
+  EXPECT_EQ(output, expected);
+#endif
+}
+
+TEST(PerfectHashOnlineJitTests, PilotRawDogNativeBatchParity) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_GE(PhOnlineJitOpen(&raw), 0);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)> context(
+      raw, &PhOnlineJitClose);
+  ASSERT_GE(PhOnlineJitSetMaxConcurrency(raw, 4), 0);
+  ASSERT_GE(PhOnlineJitSetDeterministicRngSeed(raw, 123456789, 1), 0);
+  for (size_t n : {7u, 262144u, 1000000u}) {
+    VerifyPilotRawDog<uint32_t>(raw, n, PhOnlineJitCreateTable32Ex,
+                                 PhOnlineJitIndex32, PhOnlineJitIndex32Batch,
+                                 PhOnlineJitIndex32BatchPrefetch);
+    VerifyPilotRawDog<uint64_t>(raw, n, PhOnlineJitCreateTable64Ex,
+                                 PhOnlineJitIndex64, PhOnlineJitIndex64Batch,
+                                 PhOnlineJitIndex64BatchPrefetch);
+  }
+}
+
+
 TEST(PerfectHashOnlineJitTests,
      PilotEffectiveVectorWidthAndExplicitLlvmStrictWidth) {
   PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
@@ -2310,12 +2510,31 @@ TEST(PerfectHashOnlineJitTests,
                                       PhOnlineJitBackendAuto,
                                       0,
                                       PhOnlineJitMaxIsaAuto,
-                                      0,
+                                      PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
                                       &eff_backend,
                                       &eff_width),
             0);
-  EXPECT_EQ(eff_backend, PhOnlineJitBackendRawDogJit);
+  EXPECT_EQ(eff_backend, pilot->PilotBatch ? PhOnlineJitBackendRawDogJit
+                                          : PhOnlineJitBackendAuto);
+  if (!pilot->PilotBatch) {
+    EXPECT_FALSE(pilot->PilotHasPrefetch);
+  }
   EXPECT_EQ(eff_width, 16u);
+  EXPECT_TRUE(pilot->UsePrefetchBatch);
+#ifndef PH_HAS_RAWDOG_JIT
+  EXPECT_EQ(PhOnlineJitCompileTableEx(
+                ctx.get(), pilot.get(), PhOnlineJitBackendAuto, 16,
+                PhOnlineJitMaxIsaAuto,
+                PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                nullptr, nullptr), PH_E_NOT_IMPLEMENTED);
+  EXPECT_TRUE(pilot->UsePrefetchBatch);
+  EXPECT_EQ(pilot->CompiledVectorWidth, 16u);
+  ASSERT_GE(PhOnlineJitCompileTableEx(
+                ctx.get(), pilot.get(), PhOnlineJitBackendAuto, 16,
+                PhOnlineJitMaxIsaAuto, 0, &eff_backend, &eff_width), 0);
+  EXPECT_EQ(eff_backend, PhOnlineJitBackendAuto);
+  EXPECT_EQ(eff_width, 1u);
+#endif
 
   PH_ONLINE_JIT_TABLE *raw_chm = nullptr;
   ASSERT_GE(PhOnlineJitCreateTable32(ctx.get(),

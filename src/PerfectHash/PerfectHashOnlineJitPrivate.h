@@ -32,11 +32,24 @@ struct PH_ONLINE_JIT_CONTEXT {
 
 struct _PH_PILOT_MPHF_TABLE;
 
+typedef
+VOID
+(*PH_PILOT_BATCH_FUNCTION)(
+    _In_ const void *Keys,
+    _Out_writes_(Count) uint32_t *Indexes,
+    _In_ size_t Count,
+    _Out_opt_ uint64_t *Scratch
+    );
+
 struct PH_ONLINE_JIT_TABLE {
     PPERFECT_HASH_TABLE Table;
     struct _PH_PILOT_MPHF_TABLE *PilotTable;
     uint32_t CompiledVectorWidth;
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction;
     BOOLEAN UsePrefetchBatch;
-    BYTE Reserved[7];
+    BOOLEAN PilotHasPrefetch;
+    BYTE Reserved[2];
+    volatile LONG PilotCompileLock;
+    PH_PILOT_BATCH_FUNCTION PilotBatch;
+    SIZE_T PilotCodeSize;
 };
