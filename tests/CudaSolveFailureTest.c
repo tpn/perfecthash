@@ -45,6 +45,7 @@ extern GRAPH_CU_VTBL GraphCuInterface;
 
 static HRESULT OperationError;
 static volatile LONG OperationCalls;
+static PGRAPH_VERIFY OriginalVerify;
 static PGRAPH_RESET OriginalReset;
 static PGRAPH_RESET OriginalCpuReset;
 static BOOLEAN GpuFirst;
@@ -71,6 +72,23 @@ FailGraphOperation(
     UNREFERENCED_PARAMETER(Graph);
     InterlockedIncrement(&OperationCalls);
     return OperationError;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+VerifyWithInvalidGrid(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    ULONG BlocksPerGrid = Graph->CuBlocksPerGrid;
+
+    Graph->CuBlocksPerGrid = 0xffffffffu;
+    Result = OriginalVerify(Graph);
+    Graph->CuBlocksPerGrid = BlocksPerGrid;
+
+    return Result;
 }
 
 static
@@ -127,15 +145,37 @@ CheckAssignmentFailures(
     }
 
     //
-    // Only the dedicated caller-error test makes an invalid API call.
-    // Keep default memcheck runs free of intentional runtime errors.
+    // Keep intentional CUDA errors in the dedicated caller-error test.
+    // A rejected verification launch must leave its error for the caller.
     //
 
-    if (PendingError &&
-        (cudaSetDevice(-1) != cudaErrorInvalidDevice ||
-         cudaPeekAtLastError() != cudaErrorInvalidDevice)) {
-        fprintf(stderr, "Could not set the caller's CUDA error.\n");
-        goto End;
+    if (PendingError) {
+        cudaError_t Error;
+
+        OriginalVerify = GraphCuInterface.Verify;
+        GraphCuInterface.Verify = VerifyWithInvalidGrid;
+        Result = PhOnlineJitCreateTable32Ex(Online,
+                                            PhOnlineJitHashMulshrolate4RX,
+                                            Keys,
+                                            ARRAYSIZE(Keys),
+                                            Flags,
+                                            &Table);
+        GraphCuInterface.Verify = OriginalVerify;
+        Error = cudaGetLastError();
+        if (Result != PH_E_TABLE_VERIFICATION_FAILED || Table ||
+            (Error != cudaErrorInvalidConfiguration &&
+             Error != cudaErrorInvalidValue)) {
+            fprintf(stderr,
+                    "Invalid CUDA grid: result=0x%08x table=%p error=%d\n",
+                    (unsigned)Result, (void *)Table, (int)Error);
+            goto End;
+        }
+
+        if (cudaSetDevice(-1) != cudaErrorInvalidDevice ||
+            cudaPeekAtLastError() != cudaErrorInvalidDevice) {
+            fprintf(stderr, "Could not set the caller's CUDA error.\n");
+            goto End;
+        }
     }
 
     Result = PhOnlineJitCreateTable32Ex(Online,
@@ -434,6 +474,8 @@ typedef enum _BATCH_FAULT {
     FailFirstDrain,
     FailSecondLaunch,
     FailLaunchAndDrain,
+    FailLaunchAndPop,
+    FailLoadAndPop,
     FailFallbackDrain,
     FailSecondCopy,
     FailSecondDrain,
@@ -444,6 +486,7 @@ typedef enum _BATCH_FAULT {
     ExpireDuringGraphLoad,
     ExpireDuringLastLoad,
     FailBothGraphLoads,
+    LimitBatchRows,
     RetryWithoutFault,
     SecondDeviceWinner,
     ObserveHash
@@ -460,6 +503,8 @@ typedef struct _BATCH_PROBE {
     BOOLEAN RolledBack;
     ULONG ExpectedMask;
     ULONG LaunchMask;
+    ULONG MemoryQueries;
+    ULONG SingleRowLaunches;
     ULONG CopyMask;
     ULONG DrainMask;
     BOOLEAN Injected;
@@ -471,6 +516,8 @@ typedef struct _BATCH_PROBE {
     PPH_CU_LAUNCH_BATCH Launch;
     PCU_MEMCPY_DEVICE_TO_HOST_ASYNC Copy;
     PCU_STREAM_SYNCHRONIZE Wait;
+    PCU WorkerCu;
+    PCU_CTX_POP_CURRENT Pop;
 } BATCH_PROBE;
 
 static BATCH_PROBE Probe;
@@ -496,6 +543,26 @@ ExpireBeforeSubmission(
         Probe.Injected = TRUE;
     }
     return Result;
+}
+
+//
+// Limit the quarter-memory budget to the result records and one row.
+// The same allocation should serve every wave up to the first winner.
+//
+
+static
+CU_RESULT
+STDAPICALLTYPE
+OneRowMemoryInfo(
+    _Out_ PSIZE_T FreeBytes,
+    _Out_ PSIZE_T TotalBytes
+    )
+{
+    Probe.MemoryQueries++;
+    *FreeBytes = 4 * (sizeof(Probe.Devices->BatchResults) +
+                      Probe.Target->NumberOfVertices * sizeof(ULONGLONG));
+    *TotalBytes = *FreeBytes;
+    return CUDA_SUCCESS;
 }
 
 static
@@ -562,6 +629,9 @@ LaunchBatchWithFault(
     }
     if (Result == S_OK) {
         Probe.LaunchMask |= Mask;
+        if (Batch->Rows == 1) {
+            Probe.SingleRowLaunches++;
+        }
 
         //
         // Report the submission error after queueing real work. The
@@ -569,7 +639,8 @@ LaunchBatchWithFault(
         //
 
         if (Probe.ExpectedMask == 1 || Mask == 2) {
-            if (Probe.Fault == FailLaunchAndDrain) {
+            if (Probe.Fault == FailLaunchAndDrain ||
+                Probe.Fault == FailLaunchAndPop) {
                 return PH_E_CUDA_ERROR;
             }
             if (Probe.Fault == FailFallbackDrain) {
@@ -747,6 +818,35 @@ LoadWithAssignedFailure(
 }
 
 //
+// Fail the worker's outer pop after the real driver restored its frame.
+//
+
+static
+CU_RESULT
+FailWorkerPop(
+    _Outptr_opt_result_maybenull_ PPCU_CONTEXT Context
+    )
+{
+    CU_RESULT Status;
+
+    Probe.WorkerCu->CtxPopCurrent = Probe.Pop;
+    Status = Probe.Pop(Context);
+    Probe.Injected = !CU_FAILED(Status);
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+VOID
+FailNextPop(
+    _Inout_ PCU Cu
+    )
+{
+    Probe.WorkerCu = Cu;
+    Probe.Pop = Cu->CtxPopCurrent;
+    Cu->CtxPopCurrent = FailWorkerPop;
+}
+
+//
 // Fail the first worker before it reserves an attempt. Identify workers
 // by their solve contexts so a single GPU can exercise both loads.
 //
@@ -767,6 +867,10 @@ LoadWithCoordinatorFailure(
         Workers->NumberOfSolveContexts != 2 || Call > 2 ||
         Graph->CuSolveContext != &Workers->SolveContexts[Call - 1]) {
         return E_UNEXPECTED;
+    }
+    if (Probe.Fault == FailLoadAndPop) {
+        FailNextPop(Context->Cu);
+        return E_OUTOFMEMORY;
     }
     if (Probe.Fault == ExpireDuringLastLoad) {
         if (Context->CuRuntimeContext->UseBatch ||
@@ -808,6 +912,7 @@ ResetWithBatchFault(
     )
 {
     HRESULT Result;
+    PPH_CU_MEMORY_INFO MemoryInfo;
     PCU Cu = Graph->Context->Cu;
     PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
 
@@ -845,6 +950,11 @@ ResetWithBatchFault(
     if (Runtime->CuDeviceContexts->NumberOfDeviceContexts != 2) {
         return OriginalReset(Graph);
     }
+    MemoryInfo = Runtime->MemoryInfo;
+    if (Probe.Fault == LimitBatchRows) {
+        Probe.Target = Graph;
+        Runtime->MemoryInfo = OneRowMemoryInfo;
+    }
     Probe.Devices = Runtime->CuDeviceContexts->DeviceContexts;
     Probe.Launch = Runtime->LaunchBatch;
     Probe.Copy = Cu->MemcpyDtoHAsync;
@@ -854,9 +964,13 @@ ResetWithBatchFault(
     Cu->StreamSynchronize = DrainBatchStream;
     Result = OriginalReset(Graph);
     Runtime->LaunchBatch = Probe.Launch;
+    Runtime->MemoryInfo = MemoryInfo;
     Cu->MemcpyDtoHAsync = Probe.Copy;
     Cu->StreamSynchronize = Probe.Wait;
     Probe.Devices = NULL;
+    if (Probe.Fault == FailLaunchAndPop && Result == PH_E_CUDA_ERROR) {
+        FailNextPop(Cu);
+    }
     if (Runtime->Current && !Probe.Retained) {
         //
         // Keep the pool alive after the online helper releases its own
@@ -997,10 +1111,13 @@ CheckBatchFaults(
         BOOLEAN Pair;
         HRESULT Result;
     } Cases[] = {
+        { LimitBatchRows, FALSE, S_OK },
         { CorruptRejectedSeed, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { PromoteCyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { FailFirstDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailLaunchAndDrain, FALSE, PH_E_CUDA_ERROR },
+        { FailLaunchAndPop, FALSE, PH_E_CUDA_ERROR },
+        { FailLoadAndPop, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailFallbackDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FallBackAfterWave, FALSE, S_OK },
         { FailEagerSpareLoad, FALSE, S_OK },
@@ -1103,7 +1220,8 @@ CheckBatchFaults(
                 TableCreateParameterMinNumberOfKeysForFindBestGraphId;
             Params[5].AsULong = Count;
         }
-        LoadFault = (Probe.Fault == FailEagerSpareLoad ||
+        LoadFault = (Probe.Fault == FailLoadAndPop ||
+                     Probe.Fault == FailEagerSpareLoad ||
                      Probe.Fault == FailFirstGraphLoad ||
                      Probe.Fault == ExpireDuringSetup ||
                      Probe.Fault == ExpireDuringGraphLoad ||
@@ -1137,12 +1255,21 @@ CheckBatchFaults(
         GraphCuInterface.Reset = OriginalReset;
         GraphCuInterface.LoadInfo = OriginalLoadInfo;
         GraphCuInterface.SetInfo = OriginalSetInfo;
+        if (Probe.Fault == LimitBatchRows &&
+            (Probe.MemoryQueries != 1 || Probe.SingleRowLaunches < 2)) {
+            fprintf(stderr, "Memory queries=%u single-row launches=%u\n",
+                    (unsigned)Probe.MemoryQueries,
+                    (unsigned)Probe.SingleRowLaunches);
+            goto Error;
+        }
         if (Result != Cases[Index].Result || Probe.Published ||
             (LoadFault && Probe.Loads !=
              (Probe.Fault == ExpireDuringSetup ? 0 :
+              Probe.Fault == FailLoadAndPop ||
               Probe.Fault == ExpireDuringGraphLoad ? 1 : 2)) ||
             Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
-            Probe.Injected != (Probe.Fault != RetryWithoutFault &&
+            Probe.Injected != (Probe.Fault != LimitBatchRows &&
+                               Probe.Fault != RetryWithoutFault &&
                                !SecondWinner) ||
             Probe.LaunchMask != (Probe.Fault == FailSecondLaunch ?
                                  1 : Probe.ExpectedMask) ||

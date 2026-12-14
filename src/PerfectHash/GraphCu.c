@@ -1259,18 +1259,24 @@ SubmitChm02Candidates(
     ULONG Sms;
     CU_DEVICE_POINTER Scratch;
 
-    Sms = Device->Device->Attributes.MultiprocessorCount;
     PerRow = (SIZE_T)Batch->NumberOfVertices * sizeof(ULONGLONG);
-    Rows = Batch->Width;
-    while (Rows > 1 &&
-           (ULONGLONG)Batch->NumberOfVertices * Rows >
-               (ULONGLONG)Sms * 32768) {
-        Rows = (Rows + 1) >> 1;
-    }
+    if (Device->BatchScratch) {
 
-    if (Device->BatchBytes < PerRow * Rows + sizeof(Device->BatchResults)) {
-        CuResult = ReleaseChm02BatchScratch(Device);
-        CU_CHECK(CuResult, MemFree);
+        //
+        // Reuse even a reduced allocation. Subsequent waves can still
+        // grow by running more rounds over the same resident rows.
+        //
+
+        Size = Device->BatchBytes - sizeof(Device->BatchResults);
+        Rows = (ULONG)(Size / PerRow);
+    } else {
+        Sms = Device->Device->Attributes.MultiprocessorCount;
+        Rows = max(Batch->Width, Batch->Rows);
+        while (Rows > 1 &&
+               (ULONGLONG)Batch->NumberOfVertices * Rows >
+                   (ULONGLONG)Sms * 32768) {
+            Rows = (Rows + 1) >> 1;
+        }
 
         CuResult = Runtime->MemoryInfo(&FreeBytes, &TotalBytes);
         CU_CHECK(CuResult, MemGetInfo);
@@ -1289,12 +1295,12 @@ SubmitChm02Candidates(
             Device->BatchBytes = Size;
             break;
         }
-        if (!Rows) {
-            return S_FALSE;
-        }
+    }
+    if (!Rows) {
+        return S_FALSE;
     }
 
-    Batch->Rows = Rows;
+    Batch->Rows = min(Batch->Width, Rows);
     Batch->Width = min(Batch->Width, Rows * 8);
     Batch->Keys = (PULONG)Device->KeysBaseAddress;
     Batch->Results = (PPH_CU_CANDIDATE)Device->BatchScratch;
@@ -1386,6 +1392,7 @@ PrepareChm02Candidates(
     ULONG Index;
     ULONG Issued = 0;
     ULONG Launched = 0;
+    ULONG Capacity;
     ULONG Width = PH_CU_MAX_CANDIDATES;
     ULONG Count = Runtime->DeviceCount;
     ULONGLONG First = Graph->Attempt;
@@ -1395,18 +1402,11 @@ PrepareChm02Candidates(
 
     Runtime->Available = 0;
     Runtime->Cursor = 0;
-    if (Graph->NumberOfVertices > (1u << 22) ||
+    if (!Graph->NumberOfVertices || Graph->NumberOfVertices > (1u << 22) ||
         Graph->NumberOfSeeds > ARRAYSIZE(Batch.SeedMasks)) {
         return S_FALSE;
     }
 
-    if (FirstSolvedGraphWins(Context)) {
-        if (First <= 8) {
-            Width = 8;
-        } else if (First <= 24) {
-            Width = 16;
-        }
-    }
     if (Context->FixedAttempts && Width > Context->FixedAttempts - Total) {
         Width = (ULONG)(Context->FixedAttempts - Total);
     }
@@ -1417,6 +1417,20 @@ PrepareChm02Candidates(
         (FirstSolvedGraphWins(Context) || !Context->FinishedCount) &&
         Width > Context->ResizeTableThreshold - First + 1) {
         Width = (ULONG)(Context->ResizeTableThreshold - First + 1);
+    }
+
+    //
+    // Size the initial allocation for this pass's bounded wave, even
+    // when the first-winner policy starts by issuing fewer candidates.
+    //
+
+    Capacity = Width;
+    if (FirstSolvedGraphWins(Context)) {
+        if (First <= 8) {
+            Width = min(Width, 8u);
+        } else if (First <= 24) {
+            Width = min(Width, 16u);
+        }
     }
     Count = min(Count, Width);
     if (!Count) {
@@ -1445,6 +1459,7 @@ PrepareChm02Candidates(
 
     for (Index = 0; Index < Count; Index++) {
         Device = Runtime->BatchDevices[Index];
+        Batch.Rows = (Capacity + Count - 1) / Count;
         Batch.Attempt = First + Issued;
         Batch.Subsequence = Context->RngSubsequence + 1 +
                             (Batch.Attempt - 1) * Batch.Stride;

@@ -64,6 +64,26 @@ ReleaseChm02Batch(
 }
 
 //
+// An initial allocation failure can transfer work to another worker.
+// A later failure is fatal as assignment may have claimed the winner.
+// Cancellation and seed exhaustion have their own termination paths.
+// Do not let these nonfatal results hide a failed context pop.
+//
+
+static
+BOOLEAN
+IsChm02WorkerError(
+    _In_ PGRAPH Graph,
+    _In_ HRESULT Result
+    )
+{
+    return (BOOLEAN)(FAILED(Result) &&
+                     Result != PH_E_NO_MORE_SEEDS &&
+                     Result != PH_E_CTRL_C_PRESSED &&
+                     (Result != E_OUTOFMEMORY || IsGraphInfoLoaded(Graph)));
+}
+
+//
 // Always restore the caller's CUDA context, including when synchronization
 // reports an earlier asynchronous failure.
 //
@@ -92,7 +112,8 @@ EnterChm02SolvingLoop(
     }
 
     Result = Graph->Vtbl->EnterSolvingLoop(Graph);
-    if (FAILED(PopChm02Context(DeviceContext))) {
+    if (FAILED(PopChm02Context(DeviceContext)) &&
+        !IsChm02WorkerError(Graph, Result)) {
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
@@ -1791,22 +1812,7 @@ SolveChm02Graph(
     if (SUCCEEDED(Result) && Runtime->Ordered) {
         Result = ReleaseChm02Batch(Runtime);
     }
-    if (SUCCEEDED(Result)) {
-        return;
-    }
-
-    //
-    // The solving loop counts initial allocation failures. Other workers
-    // can still succeed. A post-load allocation failure is fatal because
-    // assignment may already have claimed the winning slot and incremented
-    // FinishedCount without producing a graph to publish.
-    //
-    // Cancellation and seed exhaustion have their own termination paths.
-    //
-
-    if ((Result == E_OUTOFMEMORY && !IsGraphInfoLoaded(Graph)) ||
-        Result == PH_E_NO_MORE_SEEDS ||
-        Result == PH_E_CTRL_C_PRESSED) {
+    if (!IsChm02WorkerError(Graph, Result)) {
         return;
     }
 
