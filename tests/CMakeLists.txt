@@ -300,6 +300,25 @@ add_test(
 )
 
 if(PERFECTHASH_HAS_CUDA)
+    if(TARGET PerfectHashCuda AND TARGET CUDA::cudart)
+        add_executable(perfecthash_cuda_pilot_tests PilotMphfCudaTests.cpp)
+        target_compile_features(perfecthash_cuda_pilot_tests PRIVATE cxx_std_17)
+        target_include_directories(perfecthash_cuda_pilot_tests PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHashCuda"
+        )
+        target_link_libraries(perfecthash_cuda_pilot_tests PRIVATE
+            PerfectHash PerfectHashCuda CUDA::cudart
+        )
+        perfecthash_apply_common_definitions(perfecthash_cuda_pilot_tests)
+        add_test(NAME perfecthash.cuda.pilot_mphf
+                 COMMAND perfecthash_cuda_pilot_tests)
+        set_tests_properties(perfecthash.cuda.pilot_mphf PROPERTIES
+            LABELS "cuda"
+            RESOURCE_LOCK "cuda_gpu"
+            SKIP_RETURN_CODE 77
+        )
+    endif()
+
     add_executable(perfecthash_cuda_best_graph_test GraphCuBestGraphTest.c)
     target_link_libraries(perfecthash_cuda_best_graph_test PRIVATE PerfectHashOnlineCoreStatic)
     target_compile_definitions(perfecthash_cuda_best_graph_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)

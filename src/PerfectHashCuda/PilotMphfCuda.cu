@@ -1,0 +1,1081 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    PilotMphfCuda.cu
+
+Abstract:
+
+    Construct CompactPilot tables from host or resident keys. Each round
+    proposes pilots against an immutable snapshot and resolves competing
+    proposals before placing any keys. Many blocks can work on the same
+    part without requiring a cooperative launch or cross-block spin waits.
+
+--*/
+
+#include <assert.h>
+#include <cuda_runtime.h>
+#include <cub/device/device_radix_sort.cuh>
+#include <cub/device/device_scan.cuh>
+#include "PilotMphfCuda.cuh"
+
+#ifdef _WIN32
+#include <sal.h>
+#else
+#include <PerfectHash/no_sal2.h>
+#endif
+
+namespace {
+
+static_assert(sizeof(size_t) >= 8, "CUDA workspace requires 64-bit offsets");
+
+constexpr uint32_t Empty = UINT32_MAX;
+constexpr uint32_t AllLanes = UINT32_MAX;
+constexpr uint32_t Threads = 256;
+constexpr uint32_t MaxDegree = 64;
+constexpr uint32_t Groups = 10;
+constexpr uint32_t RoundLimit = 192;
+constexpr uint32_t BucketMask = (1u << 18) - 1;
+constexpr uint64_t Golden = 0x9E3779B97F4A7C15ULL;
+
+static_assert(RoundLimit < 255, "Reserve the empty owner sentinel");
+
+typedef struct _PROPOSAL {
+    uint32_t Bucket;
+    uint32_t Pilot;
+    uint32_t Evict;
+} PROPOSAL;
+
+typedef struct _SOLVER {
+    uint32_t Count;
+    uint32_t Parts;
+    uint32_t Buckets;
+    uint32_t Slots;
+    uint32_t TotalBuckets;
+    uint32_t BeginBucket;
+    uint32_t EndBucket;
+    size_t TotalSlots;
+    uint64_t *Hashes;
+    uint32_t *Offsets;
+    uint32_t *Owners;
+    uint32_t *Occupied;
+    uint32_t *Claims;
+    uint32_t *Victims;
+    uint32_t *Work;
+    uint32_t *Next;
+    uint32_t *Pending;
+    uint32_t *Degrees;
+    uint32_t *Starts;
+    uint32_t *Ordered;
+    uint32_t *Status;
+    PROPOSAL *Proposals;
+    uint8_t *Pilots;
+} SOLVER;
+
+__host__ __device__ inline
+uint64_t
+Mix(
+    _In_ uint64_t Value
+    )
+{
+    Value = (Value ^ (Value >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    Value = (Value ^ (Value >> 27)) * 0x94D049BB133111EBULL;
+    return Value ^ (Value >> 31);
+}
+
+__device__ __forceinline__
+uint32_t
+BucketForHash(
+    _In_ const SOLVER &Solver,
+    _In_ uint64_t Hash
+    )
+{
+    uint64_t Product = (Hash >> 32) * Solver.Parts;
+    uint32_t Remainder = (uint32_t)Product;
+    uint32_t Square = __umulhi(Remainder, Remainder);
+    uint32_t Skew = Square - (Square >> 2) + (Remainder >> 2);
+
+    return (uint32_t)(Product >> 32) * Solver.Buckets +
+           __umulhi(Skew, Solver.Buckets);
+}
+
+__device__ __forceinline__
+uint32_t
+SlotForHash(
+    _In_ uint64_t Hash,
+    _In_ uint32_t Pilot,
+    _In_ uint32_t Slots
+    )
+{
+    uint64_t Coeff = (Pilot + 1ULL) * Golden;
+    uint64_t Fold;
+
+    Coeff = ((Coeff ^ (Coeff >> 30)) * 0xBF58476D1CE4E5B9ULL) | 1ULL;
+    Fold = ((Hash ^ Coeff) * Coeff) ^ __umul64hi(Hash ^ Coeff, Coeff);
+    return __umulhi((uint32_t)Fold ^ (uint32_t)(Fold >> 32), Slots);
+}
+
+__device__ __forceinline__
+size_t
+ThreadIndex()
+{
+    return (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+}
+
+template <typename KeyType>
+__global__
+void
+HashKeys(
+    _In_ const KeyType *Keys,
+    _In_ uint32_t Count,
+    _In_ uint64_t Seed,
+    _Out_ uint64_t *Hashes
+    )
+{
+    size_t Index = ThreadIndex();
+
+    if (Index < Count) {
+        Hashes[Index] = Mix((uint64_t)Keys[Index] ^ Seed);
+    }
+}
+
+//
+// Both part selection and the skew within a part are monotone in the
+// high hash word. Sorted hashes therefore give contiguous bucket ranges.
+// A transition also fills offsets for any intervening empty buckets.
+// SplitMix is bijective, so equal hashes prove duplicate keys.
+//
+
+__global__
+void
+FindRanges(
+    _In_ SOLVER Solver
+    )
+{
+    size_t Index = ThreadIndex();
+    uint32_t First;
+    uint32_t Last;
+    uint32_t Bucket;
+
+    if (Index > Solver.Count) {
+        return;
+    }
+    First = Index ? BucketForHash(Solver, Solver.Hashes[Index - 1]) + 1 : 0;
+    Last = Index == Solver.Count ? Solver.TotalBuckets :
+           BucketForHash(Solver, Solver.Hashes[Index]);
+
+    if (Index && Index < Solver.Count &&
+        Solver.Hashes[Index] == Solver.Hashes[Index - 1]) {
+        atomicMax(Solver.Status, (uint32_t)PhPilotCudaDuplicateKeys);
+    }
+    for (Bucket = First; Bucket <= Last; Bucket++) {
+        Solver.Offsets[Bucket] = (uint32_t)Index;
+    }
+}
+
+//
+// Reject an overloaded part before any part starts placing keys.
+// Preserve the duplicate error recorded by FindRanges on this stream.
+//
+
+__global__
+void
+CheckLoads(
+    _In_ SOLVER Solver
+    )
+{
+    uint32_t Bucket = (uint32_t)ThreadIndex();
+    uint32_t Degree;
+
+    if (Bucket >= Solver.TotalBuckets) {
+        return;
+    }
+    Degree = Solver.Offsets[Bucket + 1] - Solver.Offsets[Bucket];
+    if (!(Bucket % Solver.Buckets)) {
+        uint32_t Load = Solver.Offsets[Bucket + Solver.Buckets] -
+                        Solver.Offsets[Bucket];
+
+        if (Load >= Solver.Slots ||
+            (Solver.Parts > 1 && Load * 1000ULL > Solver.Slots * 996ULL)) {
+            atomicCAS(Solver.Status, 0u, (uint32_t)PhPilotCudaNoSolution);
+        }
+    }
+    if (Degree > MaxDegree) {
+        atomicCAS(Solver.Status, 0u, (uint32_t)PhPilotCudaNoSolution);
+    }
+}
+
+//
+// Counting sort into descending degree groups. The order inside a group
+// is immaterial. Bucket IDs, never queue positions, break claim ties.
+//
+
+template <bool Scatter>
+__global__
+void
+GroupBuckets(
+    _In_ SOLVER Solver
+    )
+{
+    uint32_t Bucket = Solver.BeginBucket + (uint32_t)ThreadIndex();
+    uint32_t Degree;
+    uint32_t Group;
+    uint32_t Rank;
+
+    if (Bucket >= Solver.EndBucket) {
+        return;
+    }
+    Degree = Solver.Offsets[Bucket + 1] - Solver.Offsets[Bucket];
+    if (!Degree) {
+        return;
+    }
+    Group = min(Degree, Groups);
+#if __CUDA_ARCH__ >= 700
+    {
+        uint32_t Mask = __match_any_sync(__activemask(), Group);
+        uint32_t First = __ffs(Mask) - 1;
+        uint32_t Lane = threadIdx.x & 31;
+
+        Rank = Lane == First ?
+               atomicAdd(Solver.Degrees + Group, __popc(Mask)) : 0;
+        Rank = __shfl_sync(Mask, Rank, First);
+        Rank += __popc(Mask & ((1u << Lane) - 1));
+    }
+#else
+    Rank = atomicAdd(Solver.Degrees + Group, 1u);
+#endif
+    if (Scatter) {
+        Solver.Ordered[Rank] = Bucket;
+    }
+}
+
+__global__
+void
+StartGroups(
+    _In_ SOLVER Solver
+    )
+{
+    uint32_t Total = 0;
+    uint32_t Group;
+
+    for (Group = 0; Group <= Groups; Group++) {
+        uint32_t Count = Solver.Degrees[Group];
+
+        Solver.Starts[Group] = Total;
+        Solver.Degrees[Group] = Total;
+        Total += Count;
+    }
+}
+
+__device__ __forceinline__
+uint32_t
+MinimumCost(
+    _In_ uint32_t Cost
+    )
+{
+#if __CUDA_ARCH__ >= 800
+    return __reduce_min_sync(AllLanes, Cost);
+#else
+    uint32_t Delta;
+
+    for (Delta = 16; Delta; Delta >>= 1) {
+        Cost = min(Cost, __shfl_xor_sync(AllLanes, Cost, Delta));
+    }
+    return Cost;
+#endif
+}
+
+//
+// Each lane tests one pilot. The warp path checks occupancy before
+// consulting owners. Charge per occupied slot, preferring small victims
+// and penalizing an immediate reversal of the preceding round.
+// The low eight cost bits break ties by probe order.
+// A repeated slot within the bucket is invalid even when it is unused.
+//
+
+template <bool Evict, bool Block = false>
+__device__ __forceinline__
+uint32_t
+Search(
+    _In_ const SOLVER &Solver,
+    _In_ uint32_t Start,
+    _In_ uint32_t Degree,
+    _In_ size_t Base,
+    _In_ uint32_t Bias,
+    _In_ uint32_t Round
+    )
+{
+    uint32_t Best = Empty;
+    uint32_t Probe;
+    uint32_t Lane = threadIdx.x & 31;
+
+    for (Probe = Block ? threadIdx.x : Lane;
+         Probe < 256;
+         Probe += Block ? Threads : 32) {
+        uint32_t Pilot = (Probe + Bias) & 255;
+        uint32_t Seen = 0;
+        uint32_t Cost = 0;
+        uint32_t Index;
+
+        for (Index = 0; Index < Degree; Index++) {
+            size_t Slot = Base + SlotForHash(Solver.Hashes[Start + Index],
+                                             Pilot,
+                                             Solver.Slots);
+            uint32_t Bit = 1u << (Slot & 31);
+
+            if (!Evict && (Solver.Occupied[Slot >> 5] & Bit)) {
+                Cost = Empty;
+                break;
+            }
+            if (Seen & Bit) {
+                uint32_t Previous;
+
+                for (Previous = 0; Previous < Index; Previous++) {
+                    if (SlotForHash(Solver.Hashes[Start + Previous],
+                                    Pilot,
+                                    Solver.Slots) == Slot - Base) {
+                        Cost = Empty;
+                        break;
+                    }
+                }
+                if (Cost == Empty) {
+                    break;
+                }
+            }
+            Seen |= Bit;
+            if (Evict) {
+                uint32_t Owner = Solver.Owners[Slot];
+
+                if (Owner != Empty) {
+                    uint32_t Size = (Owner >> 18) & 63;
+
+                    Cost += Size * Size;
+                    if ((Owner >> 24) + 1 == Round) {
+                        Cost += 128;
+                    }
+                    // Later batches cannot win ties with earlier probes.
+                    if (Cost >= (Best >> 8)) {
+                        Cost = Empty;
+                        break;
+                    }
+                }
+            }
+        }
+        if (Evict) {
+            if (Cost != Empty) {
+                Best = min(Best, (Cost << 8) | Probe);
+            }
+            Best = MinimumCost(Best);
+            if ((Best >> 8) <= 1) {
+                break;
+            }
+        } else {
+            uint32_t Votes = __ballot_sync(AllLanes, Cost == 0);
+
+            if (Votes) {
+                return __shfl_sync(AllLanes, Pilot, __ffs(Votes) - 1);
+            }
+        }
+    }
+    if (Block) {
+        //
+        // Once few buckets remain, let a whole block evaluate all 256
+        // pilots at once. Zero cost means free. Use the same total order
+        // as the warp path, including its cyclic tie breaker.
+        //
+
+        __shared__ uint32_t Winners[Threads / 32];
+
+        if (!Lane) {
+            Winners[threadIdx.x >> 5] = Best;
+        }
+        __syncthreads();
+        Best = MinimumCost(Lane < Threads / 32 ? Winners[Lane] : Empty);
+        __syncthreads();
+    }
+    return Best == Empty ? Empty : (Best + Bias) & 255;
+}
+
+//
+// One warp per bucket. All proposals observe the same occupancy and
+// owner snapshot. A smaller claim supersedes earlier rounds without a
+// device-wide clear. Conflicts can only occur within the same part.
+//
+
+template <bool Block>
+__global__
+void
+Propose(
+    _In_ SOLVER Solver,
+    _In_ uint32_t Round,
+    _In_ uint32_t Group
+    )
+{
+    uint32_t Lane = threadIdx.x & 31;
+    uint32_t Begin = Solver.Starts[Group];
+    uint32_t Count = Solver.Degrees[Group] - Begin;
+    uint32_t End = Count + Solver.Pending[Round];
+    uint32_t Index;
+
+    for (Index = Block ? blockIdx.x : (uint32_t)(ThreadIndex() >> 5);
+         Index < End;
+         Index += Block ? gridDim.x : gridDim.x * (blockDim.x >> 5)) {
+        uint32_t Bucket = Index < Count ? Solver.Ordered[Begin + Index] :
+                                          Solver.Work[Index - Count];
+        uint32_t Start = Solver.Offsets[Bucket];
+        uint32_t Degree = Solver.Offsets[Bucket + 1] - Start;
+        uint32_t Part = Bucket / Solver.Buckets;
+        uint32_t First = Part * Solver.Buckets;
+        size_t Base = (size_t)Part * Solver.Slots;
+        uint32_t Claim = ((RoundLimit - Round) << 18) | (Bucket - First);
+        uint32_t Bias = (uint32_t)Mix(Bucket + Golden * Round);
+        uint32_t Pilot;
+        uint32_t Evict;
+        uint32_t Offset;
+
+        if (Block) {
+            Pilot = Search<true, true>(Solver, Start, Degree, Base,
+                                       Bias, Round);
+            if (threadIdx.x >= 32) {
+                continue;
+            }
+            Evict = 1;
+        } else {
+            Pilot = Search<false>(Solver, Start, Degree, Base, Bias, Round);
+            Evict = Pilot == Empty;
+            if (Evict) {
+                Pilot = Search<true>(Solver, Start, Degree, Base, Bias, Round);
+            }
+        }
+        if (Pilot != Empty) {
+            for (Offset = Lane; Offset < Degree; Offset += 32) {
+                uint32_t Key = Start + Offset;
+                size_t Slot = Base + SlotForHash(Solver.Hashes[Key],
+                                                 Pilot,
+                                                 Solver.Slots);
+
+                atomicMin(Solver.Claims + Slot, Claim);
+                if (Evict) {
+                    uint32_t Owner = Solver.Owners[Slot];
+                    uint32_t Victim = Empty;
+
+                    if (Owner != Empty) {
+                        Victim = First + (Owner & BucketMask);
+                        atomicMin(Solver.Claims + Solver.TotalSlots + Victim,
+                                  Claim);
+                    }
+                    Solver.Victims[Key] = Victim;
+                }
+            }
+        }
+        if (!Lane) {
+            Solver.Proposals[Index] = { Bucket, Pilot, Evict };
+        }
+    }
+}
+
+__device__ __forceinline__
+void
+Enqueue(
+    _In_ const SOLVER &Solver,
+    _In_ uint32_t Round,
+    _In_ uint32_t Bucket
+    )
+{
+    uint32_t Index = atomicAdd(Solver.Pending + Round + 1, 1u);
+
+    assert(Index < Solver.EndBucket - Solver.BeginBucket);
+    Solver.Next[Index] = Bucket;
+}
+
+//
+// A victim can have multiple slots. Claiming its bucket as well as the
+// target slots makes complete victim sets disjoint across winners. No
+// other winner can target any slot freed here. Both losers and displaced
+// buckets are unique and disjoint, so the next queue holds at most B IDs.
+//
+
+__global__
+void
+Commit(
+    _In_ SOLVER Solver,
+    _In_ uint32_t Round,
+    _In_ uint32_t Group
+    )
+{
+    uint32_t Count = Solver.Degrees[Group] - Solver.Starts[Group];
+    uint32_t End = Count + Solver.Pending[Round];
+    uint32_t Index;
+
+    for (Index = (uint32_t)ThreadIndex();
+         Index < End;
+         Index += gridDim.x * blockDim.x) {
+        PROPOSAL Bid = Solver.Proposals[Index];
+        uint32_t Bucket = Bid.Bucket;
+        uint32_t Start = Solver.Offsets[Bucket];
+        uint32_t Limit = Solver.Offsets[Bucket + 1];
+        uint32_t Part = Bucket / Solver.Buckets;
+        uint32_t Relative = Bucket - Part * Solver.Buckets;
+        uint32_t Claim = ((RoundLimit - Round) << 18) | Relative;
+        size_t Base = (size_t)Part * Solver.Slots;
+        bool Won = Bid.Pilot != Empty;
+        uint32_t Key;
+
+        for (Key = Start; Won && Key < Limit; Key++) {
+            size_t Slot = Base + SlotForHash(Solver.Hashes[Key],
+                                             Bid.Pilot,
+                                             Solver.Slots);
+
+            Won = Solver.Claims[Slot] == Claim;
+            if (Bid.Evict && Solver.Victims[Key] != Empty) {
+                size_t Lock = Solver.TotalSlots + Solver.Victims[Key];
+
+                Won = Won && Solver.Claims[Lock] == Claim;
+            }
+        }
+        if (!Won) {
+            Enqueue(Solver, Round, Bucket);
+            continue;
+        }
+        if (Bid.Evict) {
+            for (Key = Start; Key < Limit; Key++) {
+                uint32_t Victim = Solver.Victims[Key];
+                uint32_t Previous;
+                uint32_t Item;
+
+                if (Victim == Empty) {
+                    continue;
+                }
+                for (Previous = Start; Previous < Key; Previous++) {
+                    if (Solver.Victims[Previous] == Victim) {
+                        break;
+                    }
+                }
+                if (Previous < Key) {
+                    continue;
+                }
+                for (Item = Solver.Offsets[Victim];
+                     Item < Solver.Offsets[Victim + 1];
+                     Item++) {
+                    size_t Slot = Base + SlotForHash(Solver.Hashes[Item],
+                                                     Solver.Pilots[Victim],
+                                                     Solver.Slots);
+
+                    Solver.Owners[Slot] = Empty;
+                    atomicAnd(Solver.Occupied + (Slot >> 5),
+                              ~(1u << (Slot & 31)));
+                }
+                Enqueue(Solver, Round, Victim);
+            }
+        }
+        for (Key = Start; Key < Limit; Key++) {
+            size_t Slot = Base + SlotForHash(Solver.Hashes[Key],
+                                             Bid.Pilot,
+                                             Solver.Slots);
+
+            Solver.Owners[Slot] = Relative |
+                                  (min(Limit - Start, 63u) << 18) |
+                                  (Round << 24);
+            atomicOr(Solver.Occupied + (Slot >> 5), 1u << (Slot & 31));
+        }
+        Solver.Pilots[Bucket] = (uint8_t)Bid.Pilot;
+    }
+}
+
+//
+// Scan both ranks in one pass. Low 32 bits count holes below Count.
+// High 32 bits count occupied slots at or above Count. Neither can
+// overflow its field. Unused high slots have zero occupancy.
+//
+
+__device__ __forceinline__
+uint32_t
+LowMask(
+    _In_ uint32_t Word,
+    _In_ uint32_t Count
+    )
+{
+    if (Word != (Count >> 5)) {
+        return Word < (Count >> 5) ? UINT32_MAX : 0;
+    }
+    return (1u << (Count & 31)) - 1;
+}
+
+__global__
+void
+CountSlots(
+    _In_ SOLVER Solver,
+    _Out_ uint64_t *Ranks
+    )
+{
+    uint32_t Word = (uint32_t)ThreadIndex();
+
+    if ((size_t)Word * 32 < Solver.TotalSlots) {
+        uint32_t Mask = LowMask(Word, Solver.Count);
+        uint32_t Used = Solver.Occupied[Word];
+
+        Ranks[Word] = ((uint64_t)__popc(Used & ~Mask) << 32) |
+                      __popc(~Used & Mask);
+    }
+}
+
+template <bool Overflow>
+__global__
+void
+CompactSlots(
+    _In_ SOLVER Solver,
+    _In_ const uint64_t *Ranks,
+    _Inout_ uint32_t *Holes,
+    _Out_ uint32_t *Remap
+    )
+{
+    uint32_t Word = (uint32_t)ThreadIndex();
+    uint32_t Mask;
+    uint32_t Bits;
+    uint32_t Rank;
+    uint64_t Previous;
+    uint64_t Total = Ranks[(Solver.TotalSlots - 1) >> 5];
+
+    if ((uint32_t)Total != (Total >> 32) ||
+        (uint32_t)Total > Solver.TotalSlots - Solver.Count) {
+        if (!Word) {
+            *Solver.Status = PhPilotCudaInvariantFailed;
+        }
+        return;
+    }
+    if (Overflow) {
+        Word += Solver.Count >> 5;
+    }
+    if ((size_t)Word * 32 >= Solver.TotalSlots) {
+        return;
+    }
+    Mask = LowMask(Word, Solver.Count);
+    Previous = Word ? Ranks[Word - 1] : 0;
+    Rank = Overflow ? (uint32_t)(Previous >> 32) : (uint32_t)Previous;
+    Bits = Overflow ? Solver.Occupied[Word] & ~Mask :
+                      ~Solver.Occupied[Word] & Mask;
+    while (Bits) {
+        size_t Slot = (size_t)Word * 32 + __ffs(Bits) - 1;
+
+        if (Overflow) {
+            Remap[Slot - Solver.Count] = Holes[Rank];
+        } else {
+            Holes[Rank] = (uint32_t)Slot;
+        }
+        Rank++;
+        Bits &= Bits - 1;
+    }
+}
+
+template <typename KeyType>
+__global__
+void
+MapOrdinals(
+    _In_ SOLVER Solver,
+    _In_ const KeyType *Keys,
+    _In_ uint64_t Seed,
+    _In_ const uint32_t *Remap,
+    _Out_ uint32_t *Order
+    )
+{
+    size_t Index = ThreadIndex();
+
+    if (Index < Solver.Count && !*Solver.Status) {
+        uint64_t Hash = Mix((uint64_t)Keys[Index] ^ Seed);
+        uint32_t Bucket = BucketForHash(Solver, Hash);
+        uint32_t Part = Bucket / Solver.Buckets;
+        size_t Slot = (size_t)Part * Solver.Slots +
+                      SlotForHash(Hash, Solver.Pilots[Bucket], Solver.Slots);
+        uint32_t Result = Slot < Solver.Count ?
+                          (uint32_t)Slot : Remap[Slot - Solver.Count];
+
+        Order[Result] = (uint32_t)Index;
+    }
+}
+
+inline
+uint32_t
+Blocks(
+    _In_ size_t Count
+    )
+{
+    return (uint32_t)((Count + Threads - 1) / Threads);
+}
+
+//
+// One contiguous allocation per build. The first pass computes its size.
+// The second assigns pointers, keeping CUB scratch suitably aligned.
+//
+
+typedef struct _WORKSPACE {
+    uint8_t *Base = nullptr;
+    size_t Bytes = 0;
+
+    template <typename Type>
+    Type *
+    Take(
+        _In_ size_t Count
+        )
+    {
+        size_t Start = Bytes;
+
+        Bytes += (sizeof(Type) * Count + 255) & ~(size_t)255;
+        return Base ? reinterpret_cast<Type *>(Base + Start) : nullptr;
+    }
+} WORKSPACE;
+
+#define CHECK_CUDA(Call)                                      \
+    do {                                                      \
+        cudaError_t Error = (Call);                           \
+        if (Error != cudaSuccess) {                           \
+            return Error == cudaErrorMemoryAllocation ?       \
+                   PhPilotCudaOutOfMemory :                   \
+                   PhPilotCudaRuntimeError;                   \
+        }                                                     \
+    } while (0)
+
+int32_t
+Solve(
+    _In_ SOLVER Solver,
+    _In_ cudaStream_t Stream
+    )
+{
+    uint32_t Pending = Solver.EndBucket - Solver.BeginBucket;
+    uint32_t Round;
+
+    CHECK_CUDA(cudaMemsetAsync(Solver.Degrees, 0,
+                               (Groups + 1) * sizeof(uint32_t), Stream));
+    GroupBuckets<false><<<Blocks(Pending), Threads, 0, Stream>>>(Solver);
+    CHECK_CUDA(cudaGetLastError());
+    StartGroups<<<1, 1, 0, Stream>>>(Solver);
+    CHECK_CUDA(cudaGetLastError());
+    GroupBuckets<true><<<Blocks(Pending), Threads, 0, Stream>>>(Solver);
+    CHECK_CUDA(cudaGetLastError());
+    CHECK_CUDA(cudaMemsetAsync(Solver.Pending, 0,
+                               (RoundLimit + 1) * sizeof(uint32_t),
+                               Stream));
+
+    //
+    // Introduce large buckets first. Leave extra rounds between the
+    // final groups so displaced buckets can settle before the next
+    // increase in occupancy. Check a bounded tail in batches.
+    //
+
+    for (Round = 0; Round < RoundLimit; Round++) {
+        uint32_t Group = 0;
+        uint32_t Grid = min(4096u, 1u + Pending / 4);
+        uint32_t *Swap;
+
+        if (Round < 14 && !(Round & 1)) {
+            Group = Groups - Round / 2;
+        } else if (Round == 14 || Round == 19 || Round == 24) {
+            Group = 3 - (Round - 14) / 5;
+        }
+        if (Round > 24 && Pending <= 4096) {
+            Propose<true><<<Pending, Threads, 0, Stream>>>(
+                Solver, Round, Group
+            );
+        } else {
+            Propose<false><<<Grid, 128, 0, Stream>>>(Solver, Round, Group);
+        }
+        CHECK_CUDA(cudaGetLastError());
+        Commit<<<(Grid + 15) / 16, 128, 0, Stream>>>(Solver, Round, Group);
+        CHECK_CUDA(cudaGetLastError());
+        Swap = Solver.Work;
+        Solver.Work = Solver.Next;
+        Solver.Next = Swap;
+
+        if ((Round >= 24 && !(Round & 7)) || Round + 1 == RoundLimit) {
+            CHECK_CUDA(cudaMemcpyAsync(&Pending, Solver.Pending + Round + 1,
+                                       sizeof(Pending),
+                                       cudaMemcpyDeviceToHost, Stream));
+            CHECK_CUDA(cudaStreamSynchronize(Stream));
+            if (!Pending) {
+                break;
+            }
+        }
+    }
+    return Pending ? PhPilotCudaNoSolution : PhPilotCudaSuccess;
+}
+
+template <typename KeyType>
+int32_t
+Construct(
+    _Inout_ PH_PILOT_CUDA_BUILD &Build,
+    _Inout_ WORKSPACE &Workspace,
+    _In_ cudaStream_t Stream
+    )
+{
+    SOLVER Solver = {};
+    const bool Device = Build.DevicePointers != 0;
+    const size_t Count = Build.NumberOfKeys;
+    const size_t Buckets = (size_t)Build.NumParts * Build.BucketsPerPart;
+    const size_t Slots = (size_t)Build.NumParts * Build.SlotsPerPart;
+    const size_t RemapCount = Slots - Count;
+    const size_t RemapBytes = RemapCount * sizeof(uint32_t);
+    const uint32_t Words = (uint32_t)((Slots + 31) / 32);
+    const uint32_t HighWords = Words - ((uint32_t)Count >> 5);
+    const uint64_t BaseSeed = Build.BaseSeed ?
+                              Build.BaseSeed : 0x70494C4F544D5048ULL;
+    //
+    // Parts share no claims. Keep a small batch of large-table working
+    // sets in cache. The grouping cannot change any part's solution.
+    //
+
+    const uint32_t Batch = Count > (1u << 24) ? 6 : Build.NumParts;
+    const size_t QueueSize = (size_t)Batch * Build.BucketsPerPart;
+    KeyType *Input = nullptr;
+    const KeyType *Keys = static_cast<const KeyType *>(Build.Keys);
+    uint64_t *Unsorted = nullptr;
+    uint64_t *Ranks = nullptr;
+    uint32_t *Holes = nullptr;
+    uint8_t *Packed = Build.Packed;
+    uint32_t *Order = Build.SlotToInput;
+    uint32_t *Remap;
+    uint32_t Pass;
+    uint32_t Attempt;
+    uint32_t Status = 0;
+    size_t SortBytes = 0;
+    size_t ScanBytes = 0;
+    void *Scratch = nullptr;
+
+    Solver.Count = (uint32_t)Count;
+    Solver.Parts = Build.NumParts;
+    Solver.Buckets = Build.BucketsPerPart;
+    Solver.Slots = Build.SlotsPerPart;
+    Solver.TotalBuckets = (uint32_t)Buckets;
+    Solver.TotalSlots = Slots;
+
+    CHECK_CUDA(cub::DeviceRadixSort::SortKeys(nullptr, SortBytes,
+                                               Unsorted, Solver.Hashes,
+                                               Solver.Count, 0, 64, Stream));
+    CHECK_CUDA(cub::DeviceScan::InclusiveSum(nullptr, ScanBytes, Ranks, Ranks,
+                                              Words, Stream));
+    for (Pass = 0; Pass < 2; Pass++) {
+        Workspace.Bytes = 0;
+        Scratch = Workspace.Take<uint8_t>(SortBytes > ScanBytes ?
+                                          SortBytes : ScanBytes);
+        Unsorted = Workspace.Take<uint64_t>(Count);
+        Solver.Hashes = Workspace.Take<uint64_t>(Count);
+        Solver.Offsets = Workspace.Take<uint32_t>(Buckets + 1);
+        Solver.Owners = Workspace.Take<uint32_t>(Slots);
+        Solver.Occupied = Workspace.Take<uint32_t>(Words);
+        Solver.Claims = Workspace.Take<uint32_t>(Slots + Buckets);
+        Solver.Victims = Workspace.Take<uint32_t>(Count);
+        Solver.Work = Workspace.Take<uint32_t>(QueueSize);
+        Solver.Next = Workspace.Take<uint32_t>(QueueSize);
+        Solver.Pending = Workspace.Take<uint32_t>(RoundLimit + 1);
+        Solver.Degrees = Workspace.Take<uint32_t>(Groups + 1);
+        Solver.Starts = Workspace.Take<uint32_t>(Groups + 1);
+        Solver.Ordered = Workspace.Take<uint32_t>(QueueSize);
+        Solver.Status = Workspace.Take<uint32_t>(1);
+        Solver.Proposals = Workspace.Take<PROPOSAL>(QueueSize);
+        Ranks = Workspace.Take<uint64_t>(Words);
+        Holes = Workspace.Take<uint32_t>(RemapCount);
+        if (!Device) {
+            Input = Workspace.Take<KeyType>(Count);
+            Packed = Workspace.Take<uint8_t>(Build.PackedSize);
+            if (Build.SlotToInput) {
+                Order = Workspace.Take<uint32_t>(Count);
+            }
+        }
+        if (!Pass) {
+            CHECK_CUDA(cudaMalloc(&Workspace.Base, Workspace.Bytes));
+        }
+    }
+
+    if (!Device) {
+        CHECK_CUDA(cudaMemcpyAsync(Input, Keys, Count * sizeof(KeyType),
+                                   cudaMemcpyHostToDevice, Stream));
+        Keys = Input;
+    }
+    Remap = reinterpret_cast<uint32_t *>(Packed);
+    Solver.Pilots = Packed + RemapBytes;
+
+    for (Attempt = 1; Attempt <= 16; Attempt++) {
+        uint64_t Seed = Mix(BaseSeed + Attempt * Golden);
+        uint32_t First;
+
+        CHECK_CUDA(cudaMemsetAsync(Solver.Status, 0, sizeof(uint32_t), Stream));
+        HashKeys<<<Blocks(Count), Threads, 0, Stream>>>(Keys, Solver.Count,
+                                                      Seed, Unsorted);
+        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(cub::DeviceRadixSort::SortKeys(
+            Scratch, SortBytes, Unsorted, Solver.Hashes,
+            Solver.Count, 0, 64, Stream
+        ));
+        FindRanges<<<Blocks(Count + 1), Threads, 0, Stream>>>(Solver);
+        CHECK_CUDA(cudaGetLastError());
+        CheckLoads<<<Blocks(Buckets), Threads, 0, Stream>>>(Solver);
+        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(cudaMemcpyAsync(&Status, Solver.Status, sizeof(Status),
+                                   cudaMemcpyDeviceToHost, Stream));
+        CHECK_CUDA(cudaStreamSynchronize(Stream));
+        if (Status == PhPilotCudaDuplicateKeys) {
+            return Status;
+        }
+        if (Status == PhPilotCudaNoSolution) {
+            continue;
+        }
+
+        CHECK_CUDA(cudaMemsetAsync(Solver.Pilots, 0, Buckets, Stream));
+        CHECK_CUDA(cudaMemsetAsync(Solver.Owners, 255,
+                                   Slots * sizeof(uint32_t), Stream));
+        CHECK_CUDA(cudaMemsetAsync(Solver.Occupied, 0,
+                                   Words * sizeof(uint32_t), Stream));
+        CHECK_CUDA(cudaMemsetAsync(Solver.Claims, 255,
+                                   (Slots + Buckets) * sizeof(uint32_t),
+                                   Stream));
+        for (First = 0; First < Solver.Parts; First += Batch) {
+            Solver.BeginBucket = First * Solver.Buckets;
+            Solver.EndBucket = min(First + Batch, Solver.Parts) *
+                               Solver.Buckets;
+            Status = Solve(Solver, Stream);
+            if (Status != PhPilotCudaSuccess) {
+                break;
+            }
+        }
+        if (Status == PhPilotCudaNoSolution) {
+            continue;
+        }
+        if (Status != PhPilotCudaSuccess) {
+            return Status;
+        }
+
+        CHECK_CUDA(cudaMemsetAsync(Remap, 0, RemapBytes, Stream));
+        CountSlots<<<Blocks(Words), Threads, 0, Stream>>>(Solver, Ranks);
+        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(cub::DeviceScan::InclusiveSum(Scratch, ScanBytes,
+                                                  Ranks, Ranks, Words, Stream));
+        CompactSlots<false><<<Blocks(Words), Threads, 0, Stream>>>(
+            Solver, Ranks, Holes, Remap
+        );
+        CHECK_CUDA(cudaGetLastError());
+        CompactSlots<true><<<Blocks(HighWords), Threads, 0, Stream>>>(
+            Solver, Ranks, Holes, Remap
+        );
+        CHECK_CUDA(cudaGetLastError());
+        if (Order) {
+            MapOrdinals<<<Blocks(Count), Threads, 0, Stream>>>(
+                Solver, Keys, Seed, Remap, Order
+            );
+            CHECK_CUDA(cudaGetLastError());
+        }
+        CHECK_CUDA(cudaMemcpyAsync(&Status, Solver.Status, sizeof(Status),
+                                   cudaMemcpyDeviceToHost, Stream));
+        if (!Device) {
+            CHECK_CUDA(cudaMemcpyAsync(Build.Packed, Packed, Build.PackedSize,
+                                       cudaMemcpyDeviceToHost, Stream));
+            if (Order) {
+                CHECK_CUDA(cudaMemcpyAsync(Build.SlotToInput, Order,
+                                           Count * sizeof(uint32_t),
+                                           cudaMemcpyDeviceToHost, Stream));
+            }
+        }
+        CHECK_CUDA(cudaStreamSynchronize(Stream));
+        if (!Status) {
+            Build.GlobalSeed = Seed;
+            Build.Attempts = Attempt;
+        }
+        return Status;
+    }
+    return PhPilotCudaNoSolution;
+}
+
+} // namespace
+
+extern "C"
+int32_t
+PhCudaBuildPilotMphf(
+    _Inout_ PPH_PILOT_CUDA_BUILD Build
+    )
+{
+    WORKSPACE Workspace;
+    cudaStream_t Stream;
+    size_t Count;
+    size_t Parts;
+    size_t Capacity;
+    int32_t Status;
+
+    if (!Build || !Build->NumberOfKeys || Build->NumberOfKeys > UINT32_MAX ||
+        (Build->KeySizeInBytes != 4 && Build->KeySizeInBytes != 8) ||
+        Build->DevicePointers > 1) {
+        return PhPilotCudaInvalidArgument;
+    }
+    Count = (size_t)Build->NumberOfKeys;
+
+    //
+    // Target 3.41 keys per pilot and 99% load (about 2.67 bits/key).
+    // The part size also bounds each relative bucket ID to 18 bits.
+    // Tiny tables need additional slack for distinct candidate slots.
+    //
+
+    Parts = (Count + 786431) / 786432;
+    // Retain the online builder's multi-part threshold.
+    if (Count >= 262144 && Parts < 2) {
+        Parts = 2;
+    }
+    Build->NumParts = (uint32_t)Parts;
+    Build->BucketsPerPart = (uint32_t)((Count * 100 + 341 * Parts - 1) /
+                                       (341 * Parts));
+    Build->SlotsPerPart = (uint32_t)((Count * 1000 + 990 * Parts - 1) /
+                                     (990 * Parts));
+    if (Count < 64) {
+        Build->BucketsPerPart = (uint32_t)Count;
+        Build->SlotsPerPart = (uint32_t)Count + 8;
+    }
+    if (Build->BucketsPerPart > BucketMask) {
+        return PhPilotCudaInvariantFailed;
+    }
+    Build->Attempts = 0;
+    Build->GlobalSeed = 0;
+    Capacity = Build->PackedSize;
+    Build->PackedSize = Parts * Build->BucketsPerPart +
+                        (Parts * Build->SlotsPerPart - Count) * 4;
+    if (!Build->Packed) {
+        return PhPilotCudaSuccess;
+    }
+    if (!Build->Keys || Capacity < Build->PackedSize ||
+        ((uintptr_t)Build->Packed & 3) ||
+        ((uintptr_t)Build->Keys & (Build->KeySizeInBytes - 1)) ||
+        ((uintptr_t)Build->SlotToInput & 3)) {
+        return PhPilotCudaInvalidArgument;
+    }
+
+    if (Build->DevicePointers) {
+        int Device;
+        const void *Pointers[] = {
+            Build->Keys, Build->Packed, Build->SlotToInput
+        };
+
+        CHECK_CUDA(cudaGetDevice(&Device));
+        for (const void *Pointer : Pointers) {
+            cudaPointerAttributes Attributes;
+
+            if (!Pointer) {
+                continue;
+            }
+            if (cudaPointerGetAttributes(&Attributes, Pointer) != cudaSuccess ||
+                Attributes.devicePointer != Pointer ||
+                (Attributes.type == cudaMemoryTypeDevice &&
+                 Attributes.device != Device)) {
+                return PhPilotCudaInvalidArgument;
+            }
+        }
+    }
+
+    Stream = static_cast<cudaStream_t>(Build->Stream);
+    if (Build->KeySizeInBytes == 4) {
+        Status = Construct<uint32_t>(*Build, Workspace, Stream);
+    } else {
+        Status = Construct<uint64_t>(*Build, Workspace, Stream);
+    }
+    if (Workspace.Base && cudaFree(Workspace.Base) != cudaSuccess &&
+        Status == PhPilotCudaSuccess) {
+        Status = PhPilotCudaRuntimeError;
+    }
+    return Status;
+}

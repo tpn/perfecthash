@@ -6,12 +6,14 @@ set(target PerfectHashCuda)
 ################################################################################
 set(Header_Files
     "Graph.cuh"
+    "PilotMphfCuda.cuh"
     "Threshold2Bitset.cuh"
 )
 source_group("Header Files" FILES ${Header_Files})
 
 set(Source_Files
     "Graph.cu"
+    "PilotMphfCuda.cu"
     #"Graph3.cu"
     #"Graph4.cu"
     #"GraphThrust.cu"

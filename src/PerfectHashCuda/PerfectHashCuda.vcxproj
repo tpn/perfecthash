@@ -102,6 +102,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <CudaCompile Include="Graph.cu" />
+    <CudaCompile Include="PilotMphfCuda.cu" />
     <CudaCompile Include="GraphImpl.cu">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
     </CudaCompile>
@@ -114,6 +115,7 @@
     <ClInclude Include="..\..\include\PerfectHash\PerfectHash.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashCuda.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h" />
+    <ClInclude Include="PilotMphfCuda.cuh" />
     <ClInclude Include="Threshold2Bitset.cuh" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

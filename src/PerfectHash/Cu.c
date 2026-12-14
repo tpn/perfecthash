@@ -28,6 +28,136 @@ extern LOAD_SYMBOLS LoadSymbols;
 #define PERFECT_HASH_CUDA_DLL_NAME "libPerfectHashCuda.so"
 #endif
 
+#ifdef PH_USE_CUDA
+
+#include "PilotMphf.h"
+#include "../PerfectHashCuda/PilotMphfCuda.cuh"
+
+//
+// Resolve the optional constructor independently of the graph and cuRAND
+// entry points.  Both allocations stay in the caller's C runtime.
+//
+
+_Use_decl_annotations_
+HRESULT
+CuCreatePilotMphf(
+    LPCVOID Keys,
+    uint64_t NumberOfKeys,
+    uint32_t KeySizeInBytes,
+    uint64_t BaseSeed,
+    PPH_PILOT_MPHF_TABLE *TablePointer
+    )
+{
+    HMODULE Module;
+    PH_CUDA_BUILD_PILOT_MPHF *Build;
+    PH_PILOT_CUDA_BUILD Request = { 0 };
+    PPH_PILOT_MPHF_TABLE Table;
+    PBYTE Packed = NULL;
+    SIZE_T Capacity = 0;
+    SIZE_T RemapSize;
+    uint64_t TotalBuckets;
+    uint64_t TotalSlots;
+    int32_t Status;
+
+    Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
+    if (!IsValidHandle(Module)) {
+        return PH_E_PERFECT_HASH_CUDA_DLL_LOAD_LIBRARY_FAILED;
+    }
+
+    Build = (PH_CUDA_BUILD_PILOT_MPHF *)(ULONG_PTR)
+        GetProcAddress(Module, "PhCudaBuildPilotMphf");
+    if (!Build) {
+        FreeLibrary(Module);
+        return PH_E_PERFECT_HASH_CUDA_DLL_LOAD_SYMBOLS_FAILED;
+    }
+
+    Request.Keys = Keys;
+    Request.NumberOfKeys = NumberOfKeys;
+    Request.KeySizeInBytes = KeySizeInBytes;
+    Request.BaseSeed = BaseSeed;
+    Status = Build(&Request);
+    if (Status == PhPilotCudaSuccess) {
+        Capacity = Request.PackedSize;
+        Packed = (PBYTE)malloc(Capacity);
+        if (!Packed) {
+            FreeLibrary(Module);
+            return E_OUTOFMEMORY;
+        }
+        Request.Packed = Packed;
+        Status = Build(&Request);
+    }
+    FreeLibrary(Module);
+
+    if (Status != PhPilotCudaSuccess) {
+        free(Packed);
+        switch (Status) {
+            case PhPilotCudaInvalidArgument:
+                return E_INVALIDARG;
+            case PhPilotCudaOutOfMemory:
+                return E_OUTOFMEMORY;
+            case PhPilotCudaDuplicateKeys:
+                return PH_E_DUPLICATE_KEYS_DETECTED;
+            case PhPilotCudaNoSolution:
+                return E_FAIL;
+            case PhPilotCudaRuntimeError:
+                return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            default:
+                return PH_E_INVARIANT_CHECK_FAILED;
+        }
+    }
+
+    TotalBuckets = (uint64_t)Request.NumParts * Request.BucketsPerPart;
+    TotalSlots = (uint64_t)Request.NumParts * Request.SlotsPerPart;
+    if (!TotalBuckets || Request.PackedSize != Capacity ||
+        TotalSlots < NumberOfKeys ||
+        TotalSlots - NumberOfKeys > UINT32_MAX ||
+        TotalBuckets > Capacity ||
+        (TotalSlots - NumberOfKeys) * sizeof(uint32_t) !=
+            Capacity - TotalBuckets) {
+        free(Packed);
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+
+    //
+    // Detach the pilot suffix, then retain only the remap prefix. This
+    // preserves PhPilotMphfDestroy's two independent allocations.
+    //
+
+    RemapSize = Capacity - (SIZE_T)TotalBuckets;
+    Table = (PPH_PILOT_MPHF_TABLE)calloc(1, sizeof(*Table));
+    if (!Table) {
+        free(Packed);
+        return E_OUTOFMEMORY;
+    }
+    Table->Pilots = (uint8_t *)malloc((SIZE_T)TotalBuckets);
+    if (Table->Pilots) {
+        memcpy(Table->Pilots, Packed + RemapSize, (SIZE_T)TotalBuckets);
+        Table->Remap = (uint32_t *)realloc(Packed,
+                                           RemapSize ? RemapSize :
+                                           sizeof(uint32_t));
+    }
+    if (!Table->Remap) {
+        free(Packed);
+        PhPilotMphfDestroy(Table);
+        return E_OUTOFMEMORY;
+    }
+
+    Table->NumberOfKeys = NumberOfKeys;
+    Table->KeySizeInBytes = KeySizeInBytes;
+    Table->GlobalSeed = Request.GlobalSeed;
+    Table->NumParts = Request.NumParts;
+    Table->BucketsPerPart = Request.BucketsPerPart;
+    Table->SlotsPerPart = Request.SlotsPerPart;
+    Table->TotalBuckets = TotalBuckets;
+    Table->TotalSlots = TotalSlots;
+    Table->RemapCount = (uint32_t)(TotalSlots - NumberOfKeys);
+    Table->Attempts = Request.Attempts;
+    *TablePointer = Table;
+    return S_OK;
+}
+
+#endif
+
 //
 // Forward decl.
 //

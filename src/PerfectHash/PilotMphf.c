@@ -1634,6 +1634,16 @@ PhPilotMphfCreateInternal(
         return E_INVALIDARG;
     }
 
+#if defined(PH_USE_CUDA) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+    if (IsCudaPilotMphfEnabled()) {
+        return CuCreatePilotMphf(Keys,
+                                 NumberOfKeys,
+                                 KeySizeInBytes,
+                                 BaseSeed,
+                                 TablePointer);
+    }
+#endif
+
     PhPilotComputeDimensions(NumberOfKeys,
                              &NumParts,
                              &BucketsPerPart,
