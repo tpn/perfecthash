@@ -769,6 +769,17 @@ DrainBatchStream(
     PPH_CU_CANDIDATE Lane;
     ULONG Mask = (Stream == Probe.Devices[1].Stream ? 2 : 1);
 
+    //
+    // Refuse the wait on a submitted copy. Only teardown can drain it.
+    //
+
+    if ((Probe.CopyMask & Mask) &&
+        ((Probe.Fault == FailFirstDrain && Mask == 1) ||
+         (Probe.Fault == FailSecondDrain && Mask == 2))) {
+        Probe.Injected = TRUE;
+        Probe.DrainMask |= Mask;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
     Status = Probe.Wait(Stream);
     if (CU_FAILED(Status)) {
         return Status;
@@ -782,11 +793,6 @@ DrainBatchStream(
     }
     if (!(Probe.CopyMask & Mask)) {
         return Status;
-    }
-    if ((Probe.Fault == FailFirstDrain && Mask == 1) ||
-        (Probe.Fault == FailSecondDrain && Mask == 2)) {
-        Probe.Injected = TRUE;
-        return CUDA_ERROR_INVALID_VALUE;
     }
 
     //
@@ -1267,6 +1273,13 @@ ResetWithBatchFault(
     Runtime->MemoryInfo = MemoryInfo;
     Cu->MemcpyDtoHAsync = Probe.Copy;
     Cu->StreamSynchronize = Probe.Wait;
+    if (Probe.Fault == FailFirstDrain || Probe.Fault == FailSecondDrain) {
+        Probe.Injected = (
+            Probe.Injected &&
+            Probe.Devices[0].PendingBatch == (Probe.Fault == FailFirstDrain) &&
+            Probe.Devices[1].PendingBatch == (Probe.Fault == FailSecondDrain)
+        );
+    }
     Probe.Devices = NULL;
     if (Probe.Fault == FailLaunchAndPop && Result == PH_E_CUDA_ERROR) {
         FailNextPop(Cu);
@@ -1522,9 +1535,7 @@ CheckBatchFaults(
         { LimitToThreeRows, FALSE, S_OK },
         { CorruptRejectedSeed, FALSE, PH_E_INVARIANT_CHECK_FAILED },
         { PromoteCyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
-#ifdef PH_WINDOWS
         { RejectAcyclicGraph, FALSE, PH_E_INVARIANT_CHECK_FAILED },
-#endif
         { FailFirstDrain, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailLaunchAndDrain, FALSE, PH_E_CUDA_ERROR },
         { FailLaunchAndPop, FALSE, PH_E_CUDA_ERROR },
@@ -1591,9 +1602,11 @@ CheckBatchFaults(
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
-#ifdef PH_WINDOWS
     const char *Verify = "PH_VERIFY_CUDA_BATCH";
+#ifdef PH_WINDOWS
     const char *Saved = getenv(Verify);
+#else
+    char *Saved = NULL;
 #endif
 
     Result = BatchSupport(Ordinals[0]);
@@ -1658,18 +1671,33 @@ CheckBatchFaults(
             Create.NumberOfElements = 6;
             Params[5].Id = TableCreateParameterRngSubsequenceId;
             Params[5].AsULongLong = 31;
-#ifdef PH_WINDOWS
         } else if (Probe.Fault == RejectAcyclicGraph) {
+#ifndef PH_WINDOWS
+            const char *Value = getenv(Verify);
+#endif
+
             //
             // Make attempt 37 the first row. Only scalar replay can
-            // detect a false rejection. Change the OS setting without
-            // updating the CRT's startup copy.
+            // detect a false rejection. On Windows change the OS
+            // setting without updating the CRT's startup copy.
             //
 
             Create.NumberOfElements = 6;
             Params[5].Id = TableCreateParameterRngSubsequenceId;
             Params[5].AsULongLong = 36;
+#ifdef PH_WINDOWS
             if (!SetEnvironmentVariableA(Verify, "1")) {
+                return 1;
+            }
+#else
+            if (Value) {
+                Saved = strdup(Value);
+                if (!Saved) {
+                    return 1;
+                }
+            }
+            if (setenv(Verify, "1", 1)) {
+                free(Saved);
                 return 1;
             }
 #endif
@@ -1735,12 +1763,18 @@ CheckBatchFaults(
         GraphCuInterface.LoadInfo = OriginalLoadInfo;
         GraphCuInterface.SetInfo = OriginalSetInfo;
         GraphCuInterface.Verify = OriginalVerify;
+        if (Probe.Fault == RejectAcyclicGraph) {
 #ifdef PH_WINDOWS
-        if (Probe.Fault == RejectAcyclicGraph &&
-            !SetEnvironmentVariableA(Verify, Saved)) {
-            Result = E_UNEXPECTED;
-        }
+            if (!SetEnvironmentVariableA(Verify, Saved)) {
+                Result = E_UNEXPECTED;
+            }
+#else
+            if (Saved ? setenv(Verify, Saved, 1) : unsetenv(Verify)) {
+                Result = E_UNEXPECTED;
+            }
+            free(Saved);
 #endif
+        }
         if (Probe.MemFree) {
             Probe.WorkerCu->MemFree = Probe.MemFree;
             if (Probe.Push) {
@@ -3098,12 +3132,7 @@ CheckOutputRelease(
 // before forwarding through the actual cuEventRecord signature.
 //
 
-typedef
-CU_RESULT
-(STDAPICALLTYPE OUTPUT_EVENT_RECORD)(
-    _In_ PCU_EVENT Event,
-    _In_ CU_STREAM Stream
-    );
+static PH_CU_RECORD_EVENT CheckOutputRecord;
 
 static
 CU_RESULT
@@ -3113,7 +3142,7 @@ CheckOutputRecord(
     _In_ CU_STREAM Stream
     )
 {
-    OUTPUT_EVENT_RECORD *Record;
+    PPH_CU_RECORD_EVENT Record;
     CU_RESULT Status;
 
     if (!Event || Transfer.Event || Transfer.Refused ||
@@ -3129,7 +3158,7 @@ CheckOutputRecord(
 #pragma warning(push)
 #pragma warning(disable: 4191)
 #endif
-    Record = (OUTPUT_EVENT_RECORD *)Transfer.Record;
+    Record = (PPH_CU_RECORD_EVENT)Transfer.Record;
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif

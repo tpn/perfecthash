@@ -18,7 +18,7 @@ Abstract:
 #include <mutex>
 #include <thread>
 #include <fstream>
-#include <vector>
+#include <cstring>
 
 #include <cub/block/block_reduce.cuh>
 #include <cub/block/block_scan.cuh>
@@ -767,7 +767,7 @@ GraphCuAddKeysV2(
     const bool FastRange = Graph->VertexMask == Graph->VertexModulus;
     const bool Small = IsUsingAssigned16(Graph);
     const bool Sparse = !Small && GraphCuUseBitmaps(Graph);
-    ULARGE_INTEGER Failures;
+    PGRAPH Staging = Graph->CuDeviceGraphStaging;
     HRESULT Result;
 
     if (!GraphIsHashFunctionSupported(Graph) ||
@@ -818,18 +818,25 @@ GraphCuAddKeysV2(
         return Result;
     }
 
+    //
+    // The upload and all readbacks use one stream. Reuse the host
+    // descriptor after the upload. Graph rundown keeps this storage
+    // alive even when an error leaves the copy in flight. Never target
+    // the caller's stack with an asynchronous transfer.
+    //
+
     CUDA_CALL(cudaMemcpyAsync(
-        &Failures.QuadPart,
+        &Staging->CuHashKeysCollisionFailures.QuadPart,
         &DeviceGraph->CuHashKeysCollisionFailures.QuadPart,
-        sizeof(Failures.QuadPart),
+        sizeof(Staging->CuHashKeysCollisionFailures.QuadPart),
         cudaMemcpyDeviceToHost,
         Stream));
 
     CUDA_CALL(cudaStreamSynchronize(Stream));
 
-    if (Failures.HighPart > 0) {
+    if (Staging->CuHashKeysCollisionFailures.HighPart > 0) {
         Result = PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE;
-    } else if (Failures.LowPart > 0) {
+    } else if (Staging->CuHashKeysCollisionFailures.LowPart > 0) {
         Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
     } else {
         Result = S_OK;
@@ -2243,30 +2250,6 @@ IsEnvFlagEnabled(
                : FALSE;
 }
 
-//
-// CUDA_CALL can return between consecutive copies. Declare this guard
-// after the stack buffers so a later submission or wait failure drains
-// their stream before the buffers leave scope. A successful final wait
-// disarms the guard. Preserve the original error if cleanup also fails.
-//
-
-typedef struct _GRAPH_CU_STACK_COPIES {
-    CUstream_st *Stream;
-
-    HOST
-    ~_GRAPH_CU_STACK_COPIES()
-    {
-        if (Stream) {
-            const cudaError_t Status = cudaStreamSynchronize(Stream);
-
-            if (Status != cudaSuccess) {
-                printf("Error draining CUDA stream: %s\n",
-                       cudaGetErrorString(Status));
-            }
-        }
-    }
-} GRAPH_CU_STACK_COPIES;
-
 template<typename GraphType>
 HOST
 static
@@ -2293,11 +2276,9 @@ GraphCuRunIsAcyclicMultiLaunch(
     ULONG Blocks;
     int32_t PrevOrder;
     int32_t NewOrder;
-    uint32_t ClampedOrder;
     uint32_t NextCount;
     uint32_t RoundCount;
-    uint32_t Deleted;
-    GRAPH_CU_STACK_COPIES Copies = {};
+    PGRAPH Staging = HostGraph->CuDeviceGraphStaging;
 
     (void)cudaGetLastError();
 
@@ -2380,7 +2361,6 @@ GraphCuRunIsAcyclicMultiLaunch(
     RoundCount = 0u;
     CurrFrontier = FrontierA;
     NextFrontier = FrontierB;
-    Copies.Stream = Stream;
 
     for (;;) {
         uint32_t PeeledThisRound;
@@ -2388,21 +2368,22 @@ GraphCuRunIsAcyclicMultiLaunch(
         ULONG ApplyBlocks;
         ULONG ScanBlocks;
 
-        CUDA_CALL(cudaMemcpyAsync(&NewOrder,
+        CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->OrderIndex,
                                   (const void *)&DeviceGraph->OrderIndex,
                                   sizeof(NewOrder),
                                   cudaMemcpyDeviceToHost,
                                   Stream));
         CUDA_CALL(cudaStreamSynchronize(Stream));
 
+        NewOrder = Staging->OrderIndex;
         if (NewOrder >= PrevOrder) {
             break;
         }
 
-        ClampedOrder = (uint32_t)(NewOrder > 0 ? NewOrder : 0);
+        Staging->OrderIndex = NewOrder > 0 ? NewOrder : 0;
         CUDA_CALL(cudaMemcpyAsync(&LevelStarts[RoundCount + 1u],
-                                  &ClampedOrder,
-                                  sizeof(ClampedOrder),
+                                  (const void *)&Staging->OrderIndex,
+                                  sizeof(Staging->OrderIndex),
                                   cudaMemcpyHostToDevice,
                                   Stream));
         RoundCount++;
@@ -2433,13 +2414,14 @@ GraphCuRunIsAcyclicMultiLaunch(
             NextFrontier);
         CUDA_CALL(cudaPeekAtLastError());
 
-        CUDA_CALL(cudaMemcpyAsync(&NextCount,
+        CUDA_CALL(cudaMemcpyAsync(&Staging->CuIsAcyclicPhase1Attempts,
                                   &Counters[PH_CU_COUNTER_NEXT_FRONTIER],
                                   sizeof(NextCount),
                                   cudaMemcpyDeviceToHost,
                                   Stream));
         CUDA_CALL(cudaStreamSynchronize(Stream));
 
+        NextCount = Staging->CuIsAcyclicPhase1Attempts;
         PrevOrder = NewOrder;
         if (NextCount == 0u) {
             break;
@@ -2464,24 +2446,25 @@ GraphCuRunIsAcyclicMultiLaunch(
         CUDA_CALL(cudaPeekAtLastError());
     }
 
-    Deleted = NumberOfKeys - (uint32_t)(PrevOrder > 0 ? PrevOrder : 0);
+    Staging->DeletedEdgeCount =
+        NumberOfKeys - (uint32_t)(PrevOrder > 0 ? PrevOrder : 0);
+    Staging->CuIsAcyclicPhase1Attempts = RoundCount;
     CUDA_CALL(cudaMemcpyAsync(&Counters[PH_CU_COUNTER_ROUND_COUNT],
-                              &RoundCount,
+                              &Staging->CuIsAcyclicPhase1Attempts,
                               sizeof(RoundCount),
                               cudaMemcpyHostToDevice,
                               Stream));
     CUDA_CALL(cudaMemcpyAsync((void *)&DeviceGraph->DeletedEdgeCount,
-                              &Deleted,
-                              sizeof(Deleted),
+                              (const void *)&Staging->DeletedEdgeCount,
+                              sizeof(Staging->DeletedEdgeCount),
                               cudaMemcpyHostToDevice,
                               Stream));
     CUDA_CALL(cudaMemcpyAsync((void *)&DeviceGraph->CuIsAcyclicPhase1Attempts,
-                              &RoundCount,
+                              &Staging->CuIsAcyclicPhase1Attempts,
                               sizeof(RoundCount),
                               cudaMemcpyHostToDevice,
                               Stream));
     CUDA_CALL(cudaStreamSynchronize(Stream));
-    Copies.Stream = nullptr;
     return S_OK;
 }
 
@@ -2503,8 +2486,8 @@ GraphCuRunAssignMultiLaunch(
     const ULONG Threads = 256u;
     const uint32_t *Counters;
     const uint32_t *DeviceLevelStarts;
-    uint32_t RoundCount = 0u;
-    int32_t Round;
+    PGRAPH Staging = HostGraph->CuDeviceGraphStaging;
+    uint32_t RoundCount;
 
     (void)cudaGetLastError();
 
@@ -2539,29 +2522,40 @@ GraphCuRunAssignMultiLaunch(
                               0,
                               (size_t)HostGraph->Info->AssignedSizeInBytes,
                               Stream));
-    CUDA_CALL(cudaMemcpyAsync(&RoundCount,
+    CUDA_CALL(cudaMemcpyAsync(&Staging->CuIsAcyclicPhase1Attempts,
                               &Counters[PH_CU_COUNTER_ROUND_COUNT],
                               sizeof(RoundCount),
                               cudaMemcpyDeviceToHost,
                               Stream));
     CUDA_CALL(cudaStreamSynchronize(Stream));
 
-    if (RoundCount == 0u) {
-        return S_OK;
-    }
+    //
+    // The forced host loop walks the levels backwards. Each chunk
+    // includes both boundaries of every round. The descriptor upload
+    // has completed and no later consumer needs its contents. Only
+    // read back the bytes on the CPU after a successful stream wait.
+    //
 
-    {
-        std::vector<uint32_t> HostLevels(RoundCount + 1u);
-        CUDA_CALL(cudaMemcpyAsync(HostLevels.data(),
-                                  DeviceLevelStarts,
-                                  HostLevels.size() * sizeof(uint32_t),
+    RoundCount = Staging->CuIsAcyclicPhase1Attempts;
+    while (RoundCount) {
+        uint32_t HostLevels[257];
+        const uint32_t Count = RoundCount > 256u ? 256u : RoundCount;
+        const size_t Bytes = (Count + 1u) * sizeof(uint32_t);
+        uint32_t Round;
+
+        static_assert(sizeof(HostLevels) <= sizeof(*Staging));
+        RoundCount -= Count;
+        CUDA_CALL(cudaMemcpyAsync(Staging,
+                                  DeviceLevelStarts + RoundCount,
+                                  Bytes,
                                   cudaMemcpyDeviceToHost,
                                   Stream));
         CUDA_CALL(cudaStreamSynchronize(Stream));
+        std::memcpy(HostLevels, Staging, Bytes);
 
-        for (Round = (int32_t)RoundCount - 1; Round >= 0; --Round) {
-            const uint32_t Start = HostLevels[(size_t)Round + 1u];
-            const uint32_t End = HostLevels[(size_t)Round];
+        for (Round = Count; Round > 0; Round--) {
+            const uint32_t Start = HostLevels[Round];
+            const uint32_t End = HostLevels[Round - 1u];
             ULONG Blocks;
             if (End <= Start) {
                 continue;
@@ -2690,16 +2684,13 @@ GraphCuIsAcyclicV2(
     )
 {
     BOOLEAN IsAcyclic = FALSE;
-    LONG DeviceOrderIndex = 0;
-    ULONG DeviceDeletedEdges = 0;
-    ULONG DeviceRoundCount = 0;
+    PGRAPH Staging = Graph->CuDeviceGraphStaging;
     HRESULT CoopResult;
     HRESULT FallbackHr;
 
     PGRAPH DeviceGraph;
     CUstream_st* Stream;
     PPH_CU_SOLVE_CONTEXT SolveContext;
-    GRAPH_CU_STACK_COPIES Copies = {};
 
     (void)BlocksPerGrid;
     (void)ThreadsPerBlock;
@@ -2745,31 +2736,30 @@ GraphCuIsAcyclicV2(
         }
     }
 
-    Copies.Stream = Stream;
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceOrderIndex,
+    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->OrderIndex,
                               (const void *)&DeviceGraph->OrderIndex,
-                              sizeof(DeviceOrderIndex),
+                              sizeof(Staging->OrderIndex),
                               cudaMemcpyDeviceToHost,
                               Stream));
 
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceDeletedEdges,
+    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->DeletedEdgeCount,
                               (const void *)&DeviceGraph->DeletedEdgeCount,
-                              sizeof(DeviceDeletedEdges),
+                              sizeof(Staging->DeletedEdgeCount),
                               cudaMemcpyDeviceToHost,
                               Stream));
 
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceRoundCount,
+    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->CuIsAcyclicPhase1Attempts,
                               (const void *)&DeviceGraph->CuIsAcyclicPhase1Attempts,
-                              sizeof(DeviceRoundCount),
+                              sizeof(Staging->CuIsAcyclicPhase1Attempts),
                               cudaMemcpyDeviceToHost,
                               Stream));
 
     CUDA_CALL(cudaStreamSynchronize(Stream));
-    Copies.Stream = nullptr;
 
-    Graph->CuIsAcyclicPhase1Attempts = (DeviceRoundCount > 0) ? DeviceRoundCount : 1u;
-    Graph->DeletedEdgeCount = DeviceDeletedEdges;
-    Graph->OrderIndex = DeviceOrderIndex;
+    Graph->CuIsAcyclicPhase1Attempts = Staging->CuIsAcyclicPhase1Attempts ?
+        Staging->CuIsAcyclicPhase1Attempts : 1u;
+    Graph->DeletedEdgeCount = Staging->DeletedEdgeCount;
+    Graph->OrderIndex = Staging->OrderIndex;
 
     //
     // After synchronization, GraphCuReset can skip its bulk clear on the
@@ -2783,7 +2773,7 @@ GraphCuIsAcyclicV2(
         Graph->Flags.Vertices3Dirty = FALSE;
     }
 
-    if (DeviceOrderIndex <= 0) {
+    if (Graph->OrderIndex <= 0) {
         IsAcyclic = TRUE;
     }
 
@@ -2862,7 +2852,7 @@ GraphCuVerifyV2(
     )
 {
     HRESULT Result;
-    uint32_t Failures = 0;
+    PGRAPH Staging = Graph->CuDeviceGraphStaging;
     uint32_t *DeviceFailures = nullptr;
     PGRAPH DeviceGraph;
     PVOID Kernel;
@@ -2906,14 +2896,14 @@ GraphCuVerifyV2(
                                SharedMemory,
                                Stream));
 
-    CUDA_CALL(cudaMemcpyAsync(&Failures,
+    CUDA_CALL(cudaMemcpyAsync(&Staging->CuCyclicGraphFailures,
                               DeviceFailures,
-                              sizeof(Failures),
+                              sizeof(Staging->CuCyclicGraphFailures),
                               cudaMemcpyDeviceToHost,
                               Stream));
     CUDA_CALL(cudaStreamSynchronize(Stream));
 
-    if (Failures > 0) {
+    if (Staging->CuCyclicGraphFailures > 0) {
         return PH_E_TABLE_VERIFICATION_FAILED;
     }
 

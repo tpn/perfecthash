@@ -273,6 +273,20 @@ HRESULT
 typedef PH_CU_LAUNCH_BATCH *PPH_CU_LAUNCH_BATCH;
 
 //
+// cuEventRecord takes its stream handle by value. The legacy driver
+// slot in Cu.h adds an extra indirection. Use the same native signature
+// for the solver and the recording probe.
+//
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_RECORD_EVENT)(
+    _In_ PCU_EVENT Event,
+    _In_ CU_STREAM Stream
+    );
+typedef PH_CU_RECORD_EVENT *PPH_CU_RECORD_EVENT;
+
+//
 // Optional driver query for allocation identity on a shared primary.
 //
 
@@ -422,7 +436,9 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     CU_DEVICE_POINTER BatchScratch;
     SIZE_T BatchBytes;
     ULONG BatchWidth;
-    BOOL RundownFailed;
+    BOOLEAN RundownFailed;
+    BOOLEAN PendingRundown;
+    USHORT Reserved;
     PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
 
     //

@@ -594,6 +594,13 @@ CU_RESULT
     _Out_ PULONGLONG Id
     );
 
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_STREAM_GET_CONTEXT)(
+    _In_opt_ CU_STREAM Stream,
+    _Out_ PPCU_CONTEXT Context
+    );
+
 static
 BOOLEAN
 QueryChm02ContextAfterError(
@@ -606,6 +613,7 @@ QueryChm02ContextAfterError(
     ULONGLONG TargetId;
     ULONGLONG CurrentId;
     PH_CU_CONTEXT_GET_ID *GetId;
+    PH_CU_STREAM_GET_CONTEXT *GetStreamContext;
 
     for (Attempt = 0; Attempt < CHM02_CLEANUP_ATTEMPTS; Attempt++) {
         if (CU_SUCCEEDED(Cu->CtxGetCurrent(Current))) {
@@ -642,7 +650,29 @@ QueryChm02ContextAfterError(
     // another push is safe. Ignore all outputs from failed queries.
     //
 
-    return CU_SUCCEEDED(Cu->CtxGetCurrent(Current));
+    if (CU_SUCCEEDED(Cu->CtxGetCurrent(Current))) {
+        return TRUE;
+    }
+
+    //
+    // Drivers predating context IDs can still identify the current
+    // frame via the null stream. The solver's explicit stream would
+    // identify its creator instead. An error cannot prove an empty
+    // stack. Use the original two-argument entry point here.
+    //
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    GetStreamContext = (PH_CU_STREAM_GET_CONTEXT *)(
+        GetProcAddress(Cu->NvCudaModule, "cuStreamGetCtx")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    return (GetStreamContext &&
+            CU_SUCCEEDED(GetStreamContext(NULL, Current)) && *Current);
 }
 
 //
@@ -1091,13 +1121,6 @@ ReleaseChm02PendingTransfers(
 // when recording failed, so require an acknowledged record first.
 //
 
-typedef
-CU_RESULT
-(STDAPICALLTYPE PH_CU_RECORD_EVENT)(
-    _In_ PCU_EVENT Event,
-    _In_ CU_STREAM Stream
-    );
-
 static
 VOID
 FenceChm02PendingOutput(
@@ -1107,7 +1130,7 @@ FenceChm02PendingOutput(
     PCU Cu = DeviceContext->Cu;
     PCU_EVENT Event = NULL;
     CU_RESULT CuResult;
-    PH_CU_RECORD_EVENT *Record;
+    PPH_CU_RECORD_EVENT Record;
 
     CuResult = Cu->EventCreate(&Event, CU_EVENT_DISABLE_TIMING);
     if (CU_FAILED(CuResult)) {
@@ -1124,7 +1147,7 @@ FenceChm02PendingOutput(
 #pragma warning(push)
 #pragma warning(disable: 4191)
 #endif
-    Record = (PH_CU_RECORD_EVENT *)Cu->EventRecord;
+    Record = (PPH_CU_RECORD_EVENT)Cu->EventRecord;
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
@@ -1186,20 +1209,13 @@ FreeCuDeviceContextBuffers(
     ULONG Index;
     CU_RESULT CuResult;
     HRESULT Result = S_OK;
-    PCU_CONTEXT Previous;
     PPH_CU_BUFFER Buffer;
 
     //
-    // Each solver owns these allocations. Solver graphs
-    // only borrow them. Drain any pending copies before freeing buffers,
-    // including when setup stopped after only some allocations succeeded.
+    // The caller has made this worker's primary current. Solver graphs
+    // only borrow these allocations. Drain pending copies before freeing
+    // buffers, including when setup only partially succeeded.
     //
-
-    if (!PushChm02RundownContext(DeviceContext,
-                                  &Previous,
-                                  CHM02_CLEANUP_ATTEMPTS)) {
-        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
 
     if (DeviceContext->Stream) {
         CuResult = DrainChm02RundownStream(DeviceContext, NULL);
@@ -1263,9 +1279,6 @@ FreeCuDeviceContextBuffers(
     //
 
     DrainChm02DeferredFrees(DeviceContext);
-    if (FAILED(PopChm02Context(DeviceContext, Previous))) {
-        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
-    }
     return Result;
 }
 
@@ -1279,8 +1292,12 @@ DestroyCuRuntimeContext(
     HRESULT Cleanup;
     BOOLEAN KeepBatch = FALSE;
     LONG Index;
+    LONG Earlier;
+    LONG Pending = 0;
+    PCU_CONTEXT Previous;
     CU_RESULT CuResult;
     PALLOCATOR Allocator;
+    PPH_CU_DEVICE_CONTEXT Worker;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
     PPH_CU_DEVICE_CONTEXTS DeviceContexts;
     PPH_CU_RUNTIME_CONTEXT CuRuntimeContext;
@@ -1313,9 +1330,45 @@ DestroyCuRuntimeContext(
                 continue;
             }
 
-            Cleanup = FreeCuDeviceContextBuffers(Cu, DeviceContext);
-            if (Cleanup != S_OK || DeviceContext->RundownFailed) {
+            if (!PushChm02RundownContext(DeviceContext,
+                                          &Previous,
+                                          CHM02_CLEANUP_ATTEMPTS)) {
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                DeviceContext->PendingRundown = TRUE;
+                Pending++;
+                continue;
+            }
+
+            //
+            // Repeated ordinals have separate streams and allocations
+            // but share a primary. If an earlier worker could not make
+            // this exact context current, drain it now. No new push or
+            // caller snapshot is needed. Keep the activation error.
+            //
+
+            for (Earlier = 0; Pending && Earlier < Index; Earlier++) {
+                Worker = &DeviceContexts->DeviceContexts[Earlier];
+                if (Worker->PendingRundown &&
+                    Worker->Context == DeviceContext->Context) {
+                    Worker->PendingRundown = FALSE;
+                    Pending--;
+                    FreeCuDeviceContextBuffers(Cu, Worker);
+                }
+            }
+
+            Cleanup = FreeCuDeviceContextBuffers(Cu, DeviceContext);
+            if (FAILED(PopChm02Context(DeviceContext, Previous)) ||
+                Cleanup != S_OK || DeviceContext->RundownFailed) {
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            }
+        }
+
+        for (Index = 0;
+             Index < DeviceContexts->NumberOfDeviceContexts;
+             Index++) {
+            DeviceContext = &DeviceContexts->DeviceContexts[Index];
+            if (!DeviceContext->Context) {
+                continue;
             }
             if (DeviceContext->PendingBatch) {
                 KeepBatch = TRUE;

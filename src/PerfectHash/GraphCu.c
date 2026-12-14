@@ -271,7 +271,7 @@ ReleaseGraphCuHostArrays(
     // Graph->CpuGraph's host allocations.
     //
 
-    if (Pending) {
+    if (Allocator && Pending) {
         C_ASSERT(ARRAYSIZE(Addresses) == ARRAYSIZE(Pending->Addresses));
         ASSERT(!Pending->Allocator);
         Allocator->Vtbl->AddRef(Allocator);
@@ -1420,7 +1420,9 @@ CollectChm02Candidates(
 
     CuResult = Cu->StreamSynchronize(Device->Stream);
     if (CU_FAILED(CuResult)) {
-        Device->PendingBatch = Copy;
+        if (Copy) {
+            Device->PendingBatch = TRUE;
+        }
         CU_ERROR(StreamSynchronize, CuResult);
         Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
