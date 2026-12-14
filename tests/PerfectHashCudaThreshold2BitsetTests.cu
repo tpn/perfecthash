@@ -220,6 +220,8 @@ RunCase(
 int
 main()
 {
+    std::vector<uint32_t> ContendedBins;
+    uint32_t Index;
     int DeviceCount = 0;
     cudaError_t Error = cudaGetDeviceCount(&DeviceCount);
 
@@ -240,7 +242,7 @@ main()
 
     std::vector<uint32_t> CrossWarpDuplicateBins;
     CrossWarpDuplicateBins.reserve(256);
-    for (uint32_t Index = 0; Index < 256u; Index++) {
+    for (Index = 0; Index < 256u; Index++) {
         CrossWarpDuplicateBins.push_back(Index % 4u == 0u ? 42u : Index);
     }
 
@@ -248,6 +250,25 @@ main()
         0u, 31u, 31u, 32u, 33u, 63u, 63u, 63u,
         64u, 65u, 95u, 96u, 96u, 127u, 128u, 191u, 191u
     };
+
+    //
+    // Keep all blocks updating the same words across grid-stride iterations.
+    // Leave a hole and a singleton beside the hot bits in each half word.
+    //
+
+    ContendedBins.reserve(65536);
+    for (Index = 0; Index < 65536u; Index++) {
+        ContendedBins.push_back((Index % 30u) + ((Index & 32u) ? 32u : 0u));
+    }
+    ContendedBins[0] = 31u;
+    ContendedBins[65535] = 63u;
+
+    if (RunCase<uint32_t>("uint32 contended skip", 64u, ContendedBins) ||
+        RunCase<uint32_t, true>("uint32 contended seen", 64u, ContendedBins) ||
+        RunCase<uint64_t>("uint64 contended skip", 64u, ContendedBins) ||
+        RunCase<uint64_t, true>("uint64 contended seen", 64u, ContendedBins)) {
+        return 1;
+    }
 
     if (RunCase<uint32_t>("uint32 unique-boundary",
                           192u,
