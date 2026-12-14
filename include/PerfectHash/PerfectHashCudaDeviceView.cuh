@@ -140,9 +140,11 @@ struct static_mphf_ref {
     // Collective over the entire block. All threads must use the same
     // source view, staging mode, 4-byte aligned shared buffer and capacity
     // in bytes. On success call make_smem_view with that buffer and mode.
-    // Keys and payloads stay in global memory. This commits and waits for
-    // prior async copies on targets supporting cp.async. Synchronize the
-    // block again after the last lookup before reusing this storage.
+    // Keys and payloads stay in global memory. Finish the caller's async
+    // copies first. With CUDA pipeline primitives on SM80+, this commits
+    // and waits on the issuing threads' copy groups. Otherwise it uses
+    // synchronous loads. Synchronize the block again after the last
+    // lookup before reusing this storage.
     //
 
     template<staging Mode = staging::table>
@@ -388,7 +390,12 @@ struct static_perfect_map_ref {
         if (Slot == UINT32_MAX) {
             return false;
         }
-        Result = Payloads[Slot];
+        if constexpr (std::is_array_v<Payload>) {
+            static_assert(std::is_trivially_copyable_v<Payload>);
+            memcpy(Result, Payloads[Slot], sizeof(Result));
+        } else {
+            Result = Payloads[Slot];
+        }
         return true;
     }
 #endif
@@ -427,9 +434,11 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
         //
         // An aligned pair can still compile into two dependent loads.
         // Fetch equal-width pairs in one vector instruction. Copy bits
-        // into the payload only on a hit, without aliasing an entry.
+        // into the payload only on a hit. Take the address through a
+        // byte reference to bypass any overloaded operator& on Payload.
         //
 
+        auto *Output = &reinterpret_cast<unsigned char &>(Result);
         if constexpr (sizeof(Key) == sizeof(Payload)) {
             Key First;
             Key Bits;
@@ -443,13 +452,15 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
             if (First != Value) {
                 return false;
             }
-            memcpy(&Result, &Bits, sizeof(Result));
+            memcpy(Output, &Bits, sizeof(Result));
         } else {
             const Entry &Item = Entries[Slot];
             if (Item.First != Value) {
                 return false;
             }
-            Result = Item.Second;
+            const auto &Bytes =
+                reinterpret_cast<const unsigned char &>(Item.Second);
+            memcpy(Output, &Bytes, sizeof(Result));
         }
         return true;
     }

@@ -2988,16 +2988,18 @@ A64EmitPilotSve2(
 
 //
 // Hold up to 16 outstanding (Hash, Bucket) pairs in volatile NEON
-// registers v0..v7 and v16..v23. Recompute Part from the saved hash.
-// A scalar tail handles short batches without a speculative load.
+// registers v0..v7 and v16..v23. Without ASIMD, finish each slot in
+// general-purpose registers before starting the next bucket, keeping
+// the same logical batch width. Both paths share the scalar tail.
 //
 
 static
 VOID
-A64EmitPilotNeon(
+A64EmitPilotBatch(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ BOOLEAN Wide,
     _In_ ULONG Width,
+    _In_ BOOLEAN UseNeon,
     _In_ BOOLEAN Prefetch
     )
 {
@@ -3013,15 +3015,19 @@ A64EmitPilotNeon(
         RawDogEmitU32(Buf, 0x54000003u); // b.lo Tail
         Top = Buf->Length;
         for (Index = 0; Index < Width; Index++) {
-            Reg = Index < 8 ? Index : Index + 8;
             A64EmitPilotBucket(Buf, Wide);
+            if (!UseNeon) {
+                A64EmitPilotSlot(Buf);
+                continue;
+            }
+            Reg = Index < 8 ? Index : Index + 8;
             if (Prefetch) {
                 RawDogEmitU32(Buf, 0xF8B06940u); // prfm pldl1keep, [x10,x16]
             }
             RawDogEmitU32(Buf, 0x9E6701A0u | Reg); // fmov dN, x13
             RawDogEmitU32(Buf, 0x4E181E00u | Reg); // mov vN.d[1], x16
         }
-        for (Index = 0; Index < Width; Index++) {
+        for (Index = 0; UseNeon && Index < Width; Index++) {
             Reg = (Index < 8 ? Index : Index + 8) << 5;
             RawDogEmitU32(Buf, 0x9E66000Du | Reg); // fmov x13, dN
             RawDogEmitU32(Buf, 0x4E183C10u | Reg); // mov x16, vN.d[1]
@@ -3064,6 +3070,7 @@ RawDogEmitPilotBatch(
     BYTE Storage[4096];
     SIZE_T Position;
     BOOLEAN Wide;
+    BOOLEAN UseNeon = FALSE;
 
     if (!ARGUMENT_PRESENT(Table) || !ARGUMENT_PRESENT(Code)) {
         return E_POINTER;
@@ -3108,22 +3115,14 @@ RawDogEmitPilotBatch(
         A64EmitPilotSve2(&Buffer, Wide, VectorWidth);
         Prefetch = FALSE;
     } else {
-        //
-        // Width one emits only the general-purpose register loop. Avoid
-        // the NEON register pipeline if the OS does not expose ASIMD.
-        //
-
 #if defined(PH_HAS_ARM64_NEON)
-        if (VectorWidth > 1 && !GraphHasNeon()) {
-            VectorWidth = 1;
-        }
-#else
-        VectorWidth = 1;
+        UseNeon = VectorWidth > 1 && GraphHasNeon();
 #endif
-        A64EmitPilotNeon(&Buffer, Wide, VectorWidth, Prefetch);
+        Prefetch = Prefetch && UseNeon;
+        A64EmitPilotBatch(&Buffer, Wide, VectorWidth, UseNeon, Prefetch);
     }
     RawDogEmitU32(&Buffer, 0xD65F03C0u); // ret
-    return RawDogFinalizePilotCode(&Buffer, Prefetch && VectorWidth > 1, Code);
+    return RawDogFinalizePilotCode(&Buffer, Prefetch, Code);
 }
 
 

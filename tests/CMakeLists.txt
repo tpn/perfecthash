@@ -347,6 +347,10 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
     perfecthash_apply_common_definitions(perfecthash_pilot_protection_test)
     target_link_options(perfecthash_pilot_protection_test PRIVATE
         "LINKER:--wrap=mprotect")
+    if(PERFECTHASH_ARCH_ARM64)
+        target_link_options(perfecthash_pilot_protection_test PRIVATE
+            "LINKER:--wrap=GraphHasNeon")
+    endif()
     add_test(NAME perfecthash_unit_tests.PilotExecuteDenied
         COMMAND perfecthash_pilot_protection_test)
     set_tests_properties(perfecthash_unit_tests.PilotExecuteDenied PROPERTIES

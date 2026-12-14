@@ -20,8 +20,9 @@ Abstract:
 
 #include "PerfectHashCudaDeviceView.cuh"
 
-#if defined(__CUDACC__) || __has_include(<cuda_runtime_api.h>)
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__CUDA__) || \
+    __has_include(<cuda_runtime_api.h>)
+#if defined(__CUDACC__) || defined(__CUDA__)
 #include <cuda_runtime.h>
 #include <type_traits>
 #else
@@ -73,7 +74,7 @@ Launch(
                             Arguments, Plan.SharedBytes, Stream);
 }
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__CUDA__)
 
 #if defined(__CUDACC_VER_MAJOR__) && \
     (__CUDACC_VER_MAJOR__ > 11 || \
@@ -496,7 +497,7 @@ Prepare(
     return cudaSuccess;
 }
 
-#endif // __CUDACC__
+#endif // __CUDACC__ || __CUDA__
 
 } // namespace perfecthash::cuda
 #endif // CUDA Toolkit

@@ -34,7 +34,15 @@ template<class Key>
 using Split = Ph::static_perfect_map_ref<Key, Key>;
 
 template<class Key>
-using Packed = Ph::static_perfect_map_ref<Key, Key, Ph::staging::none, true>;
+struct Payload {
+    Key Bits;
+    Payload *operator&() = delete;
+};
+
+template<class Key, class Value = Payload<Key>>
+using Packed = Ph::static_perfect_map_ref<Key, Value, Ph::staging::none, true>;
+
+using Words = uint32_t[2];
 
 #define REQUIRE(Condition)                                                  \
     do {                                                                    \
@@ -50,6 +58,7 @@ void
 ProbeView(
     Split<Key> Map,
     Packed<Key> Pairs,
+    Packed<Key, Words> Arrays,
     const Key *Probes,
     uint32_t *Output,
     size_t Capacity,
@@ -86,7 +95,8 @@ ProbeView(
         const bool Found = Slot != UINT32_MAX;
         const Key Expected = Found ? ~Key(Slot) : Key{42};
         Key FromSplit = Key{42};
-        Key FromPair = Key{42};
+        Payload<Key> FromPair{42};
+        Words FromArray{42, 17};
 
         if (Position < Count) {
             const bool Match =
@@ -95,7 +105,10 @@ ProbeView(
                 (!Found || Slots[Item] == Slot) &&
                 Map.try_get(Value, FromSplit) == Found &&
                 Pairs.try_get(Value, FromPair) == Found &&
-                FromSplit == Expected && FromPair == Expected;
+                Arrays.try_get(Value, FromArray) == Found &&
+                FromSplit == Expected && FromPair.Bits == Expected &&
+                FromArray[0] == (Found ? Slot : 42u) &&
+                FromArray[1] == (Found ? ~Slot : 17u);
             Output[Position] = Match ? Slot : Invalid;
         }
     }
@@ -130,6 +143,7 @@ Verify(
     constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
     std::vector<Key> Keys(Count), Ordered(Count), Values(Count);
     std::vector<typename Packed<Key>::Entry> Entries(Count);
+    std::vector<typename Packed<Key, Words>::Entry> WordsBySlot(Count);
     std::vector<uint32_t> Expected(Count), Actual(Count);
     size_t Bytes;
     size_t Elements;
@@ -138,6 +152,7 @@ Verify(
     uint32_t *Output;
     Split<Key> Map;
     Packed<Key> Pairs;
+    Packed<Key, Words> Arrays;
     Ph::PLAN Plan{};
     const dim3 Block(8, 4, 2);
     constexpr auto Grid = (Count + Items * Threads - 1) / (Items * Threads);
@@ -168,7 +183,8 @@ Verify(
         REQUIRE(Slot < Count && !Values[Slot]);
         Ordered[Slot] = Keys[Index];
         Values[Slot] = ~Key(Slot);
-        Entries[Slot] = {Keys[Index], Values[Slot]};
+        Entries[Slot] = {Keys[Index], {Values[Slot]}};
+        WordsBySlot[Slot] = {Keys[Index], {Slot, ~Slot}};
 
         if (Index & 1) {
             Keys[Index] |= Key{1} << (sizeof(Key) * 8 - 1);
@@ -182,6 +198,7 @@ Verify(
     auto *DeviceOrdered = Upload(Ordered.data(), Count);
     auto *DeviceValues = Upload(Values.data(), Count);
     auto *DeviceEntries = Upload(Entries.data(), Count);
+    auto *DeviceArrays = Upload(WordsBySlot.data(), Count);
     PhOnlineJitFreeCudaTableData(Data);
     REQUIRE(cudaMalloc(&Output, Count * sizeof(uint32_t)) == cudaSuccess);
     Snapshot.SizeOfStruct = sizeof(Snapshot);
@@ -190,6 +207,7 @@ Verify(
     REQUIRE(Split<Key>::make(Map, Snapshot, DeviceValues));
     Snapshot.OrderedKeys = nullptr;
     REQUIRE(Packed<Key>::make(Pairs, Snapshot, DeviceEntries));
+    REQUIRE((Packed<Key, Words>::make(Arrays, Snapshot, DeviceArrays)));
 
     auto Compare = [&] {
         REQUIRE(cudaGetLastError() == cudaSuccess);
@@ -211,19 +229,20 @@ Verify(
     REQUIRE(Map.View.shared_bytes() == Bytes);
     REQUIRE((Bytes & 3) && (PilotBytes & 3));
     ProbeView<Key, Full><<<Grid, Block, Bytes>>>(
-        Map, Pairs, DeviceKeys, Output, Bytes, true);
+        Map, Pairs, Arrays, DeviceKeys, Output, Bytes, true);
     Compare();
     ProbeView<Key, Pilots><<<Grid, Block, PilotBytes>>>(
-        Map, Pairs, DeviceKeys, Output, PilotBytes, true);
+        Map, Pairs, Arrays, DeviceKeys, Output, PilotBytes, true);
     Compare();
     ProbeView<Key, Full><<<Grid, Block, Bytes + 8>>>(
-        Map, Pairs, DeviceKeys, Output, Bytes + 8, true);
+        Map, Pairs, Arrays, DeviceKeys, Output, Bytes + 8, true);
     Compare();
     ProbeView<Key, Full><<<Grid, Block, Bytes - 1>>>(
-        Map, Pairs, DeviceKeys, Output, Bytes - 1, false);
+        Map, Pairs, Arrays, DeviceKeys, Output, Bytes - 1, false);
     Compare();
 
     REQUIRE(cudaFree(Output) == cudaSuccess);
+    REQUIRE(cudaFree(DeviceArrays) == cudaSuccess);
     REQUIRE(cudaFree(DeviceEntries) == cudaSuccess);
     REQUIRE(cudaFree(DeviceValues) == cudaSuccess);
     REQUIRE(cudaFree(DeviceOrdered) == cudaSuccess);

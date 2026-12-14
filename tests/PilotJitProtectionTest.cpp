@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Deny executable memory in a static RawDog client. Only this executable
-    wraps mprotect, and only the calling thread rejects JIT mappings.
+    Exercise denied executable memory and unavailable ARM64 NEON in
+    an isolated static RawDog client.
 
 --*/
 
@@ -57,6 +57,9 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
         const auto Status = PhOnlineJitCompileTableEx(
             Context, Table, Target, 16, PhOnlineJitMaxIsaAuto, Flags,
             &Backend, &Width);
+        if (Status == PH_E_SYSTEM_CALL_FAILED) {
+            EXPECT_EQ(errno, EACCES);
+        }
         EXPECT_FALSE(DenyExecute) << "Missing execute permission request";
         DenyExecute = false;
         return Status;
@@ -101,3 +104,59 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
     ASSERT_EQ(Probe(Actual), S_OK);
     EXPECT_EQ(Actual, Expected);
 }
+
+#if defined(__aarch64__)
+
+// Force the integer path in this test executable, even on a NEON host.
+extern BOOL NoNeon() __asm__("__wrap_GraphHasNeon");
+
+BOOL
+NoNeon()
+{
+    return FALSE;
+}
+
+TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
+{
+    PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+    PH_ONLINE_JIT_TABLE *Table = nullptr;
+    std::array<uint32_t, 33> Keys{}, Expected{}, Actual{};
+    PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
+    uint32_t Width = 0;
+    uint64_t Scratch[3 * 16];
+    constexpr auto Flags = PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH |
+                           PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH;
+    auto Compile = [&](uint32_t Requested) {
+        return PhOnlineJitCompileTableEx(
+            Context, Table, PhOnlineJitBackendRawDogJit, Requested,
+            PhOnlineJitMaxIsaNeon, Flags, &Backend, &Width);
+    };
+
+    for (size_t Index = 0; Index < Keys.size(); ++Index) {
+        Keys[Index] = uint32_t(Index) * 0x9E3779B9u;
+    }
+    ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+        Client(Context, PhOnlineJitClose);
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(
+        Context, PhOnlineJitHashMultiplyShiftR, Keys.data(), Keys.size(),
+        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        Owner(Table, PhOnlineJitReleaseTable);
+    ASSERT_EQ(PhOnlineJitIndex32Batch(Table, Keys.data(), Keys.size(),
+                                      Expected.data()), S_OK);
+
+    ASSERT_EQ(Compile(1), S_OK);
+    const auto SingleSize = Table->PilotCodeSize;
+    ASSERT_EQ(Compile(16), S_OK);
+    ASSERT_EQ(Backend, PhOnlineJitBackendRawDogJit);
+    EXPECT_EQ(Width, 16u);
+    EXPECT_EQ(Table->CompiledVectorWidth, Width);
+    EXPECT_GT(Table->PilotCodeSize, SingleSize);
+    EXPECT_FALSE(Table->PilotHasPrefetch);
+    ASSERT_NE(Table->PilotBatch, nullptr);
+    Table->PilotBatch(Keys.data(), Actual.data(), Keys.size(), Scratch);
+    EXPECT_EQ(Actual, Expected);
+}
+
+#endif

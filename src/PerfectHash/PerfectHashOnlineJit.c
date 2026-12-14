@@ -2770,19 +2770,11 @@ PhOnlineJitCompileTableEx(
                    Table->PilotBatch ||
                    (Result != PH_E_SYSTEM_CALL_FAILED &&
                     Result != E_OUTOFMEMORY)) {
-#ifndef PH_WINDOWS
             //
-            // Only report mapping failures returned to the caller. Auto
-            // can fall back without printing a spurious error. The emitter
-            // preserves errno across cleanup.
+            // Leave the mapping error in errno on POSIX. Embedding clients
+            // control their own diagnostics, including on recompilation.
             //
 
-            if (Result == PH_E_SYSTEM_CALL_FAILED) {
-                perror("mprotect");
-            } else if (Result == E_OUTOFMEMORY) {
-                perror("mmap");
-            }
-#endif
             InterlockedCompareExchange(&Table->PilotCompileLock, 0, 1);
             return Result;
         }
