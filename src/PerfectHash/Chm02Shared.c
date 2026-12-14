@@ -1991,63 +1991,62 @@ Routine Description:
 }
 
 //
-// Even preparation can truncate an existing table. Use the binary
-// staging directory for full builds too. Restore the flag before any
-// workers see the table. Resizes already schedule the appropriate move.
+// The online and single-table argv wrappers bind their context to
+// this thread. Finish teardown while errors can still prevent output.
+// Direct callers and bulk creation can reuse a healthy solver pool.
 //
 
-_Use_decl_annotations_
-HRESULT
-PrepareChm02OutputDirectory(
-    PPERFECT_HASH_TABLE Table
+static
+BOOLEAN
+ShouldReleaseChm02Pool(
+    _In_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    HRESULT Result;
+    PPERFECT_HASH_TLS_CONTEXT Tls = PerfectHashTlsGetContext();
 
-    if (Table->TableCreateFlags.BinaryOnly || Table->OutputDirectory) {
-        return PrepareTableOutputDirectory(Table);
-    }
-
-    Table->TableCreateFlags.BinaryOnly = TRUE;
-    Result = PrepareTableOutputDirectory(Table);
-    Table->TableCreateFlags.BinaryOnly = FALSE;
-    return Result;
+    return ((Tls && Tls->Context == Context &&
+             !IsContextBulkCreate(Context)) ||
+            (Context->CuRuntimeContext &&
+             Context->CuRuntimeContext->DiscardPool));
 }
 
 //
-// Wait until all files have joined the directory before scheduling its
-// move. Table creation cancels the move on any error, including teardown.
-// Only CMakeLists.txt embeds the directory name during preparation. Write
-// it again with the final name before the save callbacks start.
+// Even file preparation can truncate an existing table. After verification
+// transfer the winner out of a retiring pool. Save callbacks only need the
+// host graph, so free its device buffers while their context is still live.
 //
 
 _Use_decl_annotations_
 HRESULT
-ScheduleChm02OutputRename(
-    PPERFECT_HASH_TABLE Table,
-    PFILE_WORK_ITEM Item
+PrepareChm02WinnerForFiles(
+    PPERFECT_HASH_CONTEXT Context,
+    PGRAPH Graph,
+    PGRAPH *RetainedGraph
     )
 {
-#ifdef PH_ONLINE_ONLY
-    UNREFERENCED_PARAMETER(Table);
-    UNREFERENCED_PARAMETER(Item);
-    return E_UNEXPECTED;
-#else
     HRESULT Result;
-    PPERFECT_HASH_DIRECTORY Directory = Table->OutputDirectory;
 
-    if (Table->TableCreateFlags.BinaryOnly ||
-        IsDirectoryRenameScheduled(Directory)) {
+    *RetainedGraph = NULL;
+    if (!ShouldReleaseChm02Pool(Context)) {
         return S_OK;
     }
 
-    Result = Directory->Vtbl->ScheduleRename(Directory, Table->OutputPath);
-    if (FAILED(Result)) {
-        return Result;
+    if (Graph->Index >= Context->TotalNumberOfGraphs ||
+        Context->GpuGraphs[Graph->Index] != Graph) {
+        return PH_E_INVARIANT_CHECK_FAILED;
     }
 
-    return PrepareCMakeListsTextFileChm01(Table->Context, Item);
-#endif
+    Context->GpuGraphs[Graph->Index] = NULL;
+    *RetainedGraph = Graph;
+    if (IsCuGraph(Graph)) {
+        ReleaseChm02GraphDeviceArrays(Graph);
+    }
+
+    Result = FinishChm02Solve(Context, S_OK);
+    if (SUCCEEDED(Result)) {
+        Context->SolvedContext = Graph;
+    }
+    return Result;
 }
 
 _Use_decl_annotations_
@@ -2070,24 +2069,17 @@ Routine Description:
     ULONG Index;
     PGRAPH Graph;
     HRESULT ReleaseResult;
-    PPERFECT_HASH_TLS_CONTEXT Tls = PerfectHashTlsGetContext();
 
-    //
-    // The online wrapper binds a temporary context to this thread.
-    // Release its pool here so a teardown failure can prevent publication.
-    // The argv wrapper also binds a context, which it can reuse.
     //
     // A failed launch can invalidate a solver pool, even when the
     // caller sees a translated error such as PH_E_TABLE_VERIFICATION_FAILED.
-    // All workers and file callbacks have drained. Discard the pool
+    // All submitted work has drained. Discard the pool
     // after an allocation failure, including any remaining device keys
     // and CPU oracle storage, even when another worker succeeded.
     //
 
     if (FAILED(Result) ||
-        (Tls && Tls->Context == Context && NoFileIo(Context->Table) &&
-         !IsContextTableCreate(Context) && !IsContextBulkCreate(Context)) ||
-        (Context->CuRuntimeContext && Context->CuRuntimeContext->DiscardPool) ||
+        ShouldReleaseChm02Pool(Context) ||
         Result == PH_I_OUT_OF_MEMORY ||
         Result == PH_I_CUDA_OUT_OF_MEMORY ||
         Result == PH_I_LOW_MEMORY ||

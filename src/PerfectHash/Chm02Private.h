@@ -156,17 +156,17 @@ ResetChm02GraphRolesAndSolveState(
     _In_ BOOLEAN IsResize
     );
 
-_Must_inspect_result_
-HRESULT
-PrepareChm02OutputDirectory(
-    _Inout_ PPERFECT_HASH_TABLE Table
+VOID
+ReleaseChm02GraphDeviceArrays(
+    _Inout_ PGRAPH Graph
     );
 
 _Must_inspect_result_
 HRESULT
-ScheduleChm02OutputRename(
-    _Inout_ PPERFECT_HASH_TABLE Table,
-    _Inout_ PFILE_WORK_ITEM Item
+PrepareChm02WinnerForFiles(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _Inout_ PGRAPH Graph,
+    _Outptr_result_maybenull_ PGRAPH *RetainedGraph
     );
 
 _Must_inspect_result_

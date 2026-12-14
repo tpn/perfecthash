@@ -294,29 +294,11 @@ ReleaseGraphCuHostArrays(
     Graph->LastLoadedNumberOfVertices = 0;
 }
 
-GRAPH_RUNDOWN GraphCuRundown;
-
 _Use_decl_annotations_
 VOID
-GraphCuRundown(
+ReleaseChm02GraphDeviceArrays(
     PGRAPH Graph
     )
-/*++
-
-Routine Description:
-
-    Release all resources associated with a graph.
-
-Arguments:
-
-    Graph - Supplies a pointer to a GRAPH structure for which rundown is to
-        be performed.
-
-Return Value:
-
-    None.
-
---*/
 {
     PCU Cu;
     BOOLEAN PushedContext;
@@ -404,6 +386,37 @@ Return Value:
                 }
             }
         }
+    }
+
+    Graph->CuSolveContext = NULL;
+}
+
+GRAPH_RUNDOWN GraphCuRundown;
+
+_Use_decl_annotations_
+VOID
+GraphCuRundown(
+    PGRAPH Graph
+    )
+/*++
+
+Routine Description:
+
+    Release all resources associated with a graph.
+
+Arguments:
+
+    Graph - Supplies a pointer to a GRAPH structure for which rundown is to
+        be performed.
+
+Return Value:
+
+    None.
+
+--*/
+{
+    if (Graph->CuSolveContext) {
+        ReleaseChm02GraphDeviceArrays(Graph);
     }
 
     ReleaseGraphCuHostArrays(Graph);

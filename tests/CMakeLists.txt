@@ -1110,6 +1110,17 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
 
     if(PERFECTHASH_HAS_CUDA)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            # Export the test override for the shared library's verify callback.
+            add_executable(perfecthash_cuda_file_failure
+                CudaFileFailure.c
+                "${PERFECTHASH_SRC_DIR}/PerfectHashCreateExe/PerfectHashCreateExe.c")
+            perfecthash_apply_common_settings(perfecthash_cuda_file_failure)
+            set_target_properties(perfecthash_cuda_file_failure PROPERTIES
+                ENABLE_EXPORTS TRUE LINKER_LANGUAGE CXX)
+            target_link_libraries(perfecthash_cuda_file_failure PRIVATE
+                PerfectHash ${CMAKE_DL_LIBS})
+            set(chm02_file_fault $<TARGET_FILE:perfecthash_cuda_file_failure>)
+
             add_test(
                 NAME perfecthash.cuda.driver-library-names
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_driver_names.py
@@ -1238,7 +1249,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             NAME perfecthash.cuda.chm02.bipartite-fastrange-resize
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_fastrange_peeling.py
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
-                $<TARGET_FILE:PerfectHashBulkCreateExe>
+                $<TARGET_FILE:PerfectHashBulkCreateExe> ${chm02_file_fault}
         )
 
         add_test(

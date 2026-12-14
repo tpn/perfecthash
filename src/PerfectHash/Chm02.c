@@ -103,6 +103,7 @@ Return Value:
     PULONG Keys;
     PGRAPH *Graphs;
     PGRAPH Graph;
+    PGRAPH RetainedGraph = NULL;
     DOUBLE Limit;
     DOUBLE Current;
     BOOLEAN Silent;
@@ -145,9 +146,7 @@ Return Value:
     PLARGE_INTEGER EndOfFile;
 
     HANDLE SaveEvents[NUMBER_OF_SAVE_FILE_EVENTS];
-    HANDLE PrepareEvents[NUMBER_OF_PREPARE_FILE_EVENTS];
     PHANDLE SaveEvent = SaveEvents;
-    PHANDLE PrepareEvent = PrepareEvents;
 
 #define EXPAND_AS_STACK_VAR(        \
     Verb, VUpper, Name, Upper,      \
@@ -391,7 +390,6 @@ Return Value:
 )                                                   \
     *Verb##Event++ = Context->Verb##d##Name##Event;
 
-    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_ASSIGN_EVENT);
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_ASSIGN_EVENT);
 
     if (Table->MaxSolveTimeInSeconds > 0) {
@@ -488,20 +486,7 @@ RetryWithLargerTableSize:
     Context->FileWorkCallback = FileWorkCallbackChm01;
 
     //
-    // Prepare the table output directory if applicable.
-    //
-
-    if (!NoFileIo(Table) &&
-        (Attempt == 1 || TableResizeRequiresRename(Table))) {
-        Result = PrepareChm02OutputDirectory(Table);
-        if (FAILED(Result)) {
-            PH_ERROR(PrepareChm02OutputDirectory, Result);
-            goto Error;
-        }
-    }
-
-    //
-    // Submit all of the file preparation work items.
+    // Define the file work submission helpers.
     //
 
 #define EXPAND_AS_SUBMIT_FILE_WORK(                     \
@@ -522,10 +507,6 @@ RetryWithLargerTableSize:
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
 
     ASSERT(Context->FileWorkList->Vtbl->IsEmpty(Context->FileWorkList));
-
-    if (!NoFileIo(Table)) {
-        SUBMIT_PREPARE_FILE_WORK();
-    }
 
     //
     // Capture initial cycles as reported by __rdtsc() and the performance
@@ -677,10 +658,6 @@ RetryWithLargerTableSize:
     if (WaitResult == LOW_MEMORY_EVENT) {
         InterlockedIncrement(&Context->LowMemoryObserved);
         Result = PH_I_LOW_MEMORY;
-        if (!NoFileIo(Table)) {
-            WaitForThreadpoolWorkCallbacks(Context->FileWork, TRUE);
-            CHECK_ALL_PREPARE_ERRORS();
-        }
         goto Error;
     }
 
@@ -708,21 +685,6 @@ RetryWithLargerTableSize:
     }
 
     if (TryLargerTableSize) {
-
-        if (!NoFileIo(Table)) {
-            WaitResult = WaitForMultipleObjects(ARRAYSIZE(PrepareEvents),
-                                                PrepareEvents,
-                                                WaitForAllEvents,
-                                                INFINITE);
-
-            if (WaitResult != WAIT_OBJECT_0) {
-                SYS_ERROR(WaitForSingleObject);
-                Result = PH_E_SYSTEM_CALL_FAILED;
-                goto Error;
-            }
-
-            CHECK_ALL_PREPARE_ERRORS();
-        }
 
         if (Context->State.UserRequestedResize != FALSE) {
             Context->State.UserRequestedResize = FALSE;
@@ -794,9 +756,6 @@ RetryWithLargerTableSize:
 
         ResetMainWorkList(Context);
         ResetFinishedWorkList(Context);
-        if (!NoFileIo(Table)) {
-            ResetFileWorkList(Context);
-        }
 
         MAYBE_PLUS();
 
@@ -887,17 +846,6 @@ RetryWithLargerTableSize:
         WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
         WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
         ResetMainWorkList(Context);
-
-        //
-        // Perform the same operation for the file work threadpool.  Note that
-        // the only work item type we've dispatched to this pool at this point
-        // is file preparation work.
-        //
-
-        if (!NoFileIo(Table)) {
-            WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
-            CHECK_ALL_PREPARE_ERRORS();
-        }
 
         //
         // Sanity check we're not indicating successful table creation.
@@ -1043,26 +991,7 @@ FinishedSolution:
                 (unsigned)Graph->Collisions);
     }
 
-    //
-    // CPU winners can be saved while verification runs. For CUDA winners,
-    // defer save file work until after GPU verification completes and sets
-    // VerifiedTableEvent.
-    //
-
-    if (!NoFileIo(Table)) {
-        WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
-        CHECK_ALL_PREPARE_ERRORS();
-
-        Result = ScheduleChm02OutputRename(Table, &PrepareCMakeListsTextFile);
-        if (FAILED(Result)) {
-            goto Error;
-        }
-
-        if (!IsCuGraph(Graph)) {
-            SUBMIT_SAVE_FILE_WORK();
-        }
-
-    } else {
+    if (NoFileIo(Table)) {
 
         PGRAPH_INFO_ON_DISK NewGraphInfoOnDisk;
 
@@ -1216,9 +1145,26 @@ FinishedSolution:
         goto End;
     }
 
-    if (IsCuGraph(Graph)) {
-        SUBMIT_SAVE_FILE_WORK();
+    Result = PrepareChm02WinnerForFiles(Context, Graph, &RetainedGraph);
+    if (FAILED(Result)) {
+        goto Error;
     }
+
+    //
+    // Open files once at the verified size, after required CUDA cleanup.
+    //
+
+    Result = PrepareTableOutputDirectory(Table);
+    if (FAILED(Result)) {
+        PH_ERROR(PrepareTableOutputDirectory, Result);
+        goto Error;
+    }
+
+    SUBMIT_PREPARE_FILE_WORK();
+    WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+    CHECK_ALL_PREPARE_ERRORS();
+
+    SUBMIT_SAVE_FILE_WORK();
 
     //
     // Wait on the saved file events before returning.
@@ -1286,11 +1232,16 @@ Error:
 End:
 
     //
-    // Only close callbacks remain. Discard files on a pool release
-    // failure just as on a failed solve.
+    // Only close callbacks remain. A retained winner has already had
+    // its pool released and no longer needs its host arrays.
     //
 
-    Result = FinishChm02Solve(Context, Result);
+    if (RetainedGraph) {
+        Context->SolvedContext = NULL;
+        RELEASE(RetainedGraph);
+    } else {
+        Result = FinishChm02Solve(Context, Result);
+    }
 
     if (NoFileIo(Table)) {
         goto NormalizeResult;

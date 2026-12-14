@@ -407,7 +407,7 @@ def run_chm02(
     return row, res.stderr
 
 
-def check_failed_rebuild(exe: str, root: Path) -> None:
+def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> None:
     # Preparing the smaller replacement used to truncate a published table
     # before the solver knew whether it could commit the new files.
     keys = make_sorted_keys(4096, include_zero=False)
@@ -421,7 +421,15 @@ def check_failed_rebuild(exe: str, root: Path) -> None:
     )
     table, = out.glob("*/*.pht1")
     info = Path(f"{table}:Info")
-    original = table.read_bytes(), info.read_bytes()
+
+    def saved_files():
+        # Include the Windows metadata stream and shared project headers.
+        shared = ("CompiledPerfectHash.h", "CompiledPerfectHashMacroGlue.h",
+                  "CompiledPerfectHash.props", "no_sal2.h")
+        return (table.read_bytes(), info.read_bytes(),
+                *((out / name).read_bytes() for name in shared))
+
+    original = saved_files()
     for name in ("CMakeLists.txt", "Cargo.toml", f"test_{table.stem}_python.py"):
         if table.stem.encode() not in (table.parent / name).read_bytes():
             raise AssertionError(f"Missing published table name in {name}")
@@ -434,11 +442,42 @@ def check_failed_rebuild(exe: str, root: Path) -> None:
         require_debug_tokens=False,
         expected_result="PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION",
     )
-    if (table.read_bytes(), info.read_bytes()) != original:
-        raise AssertionError("Failed rebuild damaged the published table")
+    if saved_files() != original:
+        raise AssertionError("Failed rebuild damaged the previous project")
     if any(out.glob("PhStage_*")):
         raise AssertionError("Failed rebuild left staged files")
+
+    if fault_exe:
+        # A hard error exits before writing a CSV row. Check the CLI
+        # status and require injection between verification and file I/O.
+        result = subprocess.run(
+            [fault_exe, path, out, "Chm02", "MultiplyShiftR", "And", "1",
+             "--CuConcurrency=1", "--Rng=Philox43210", "--RngSeed=13",
+             "--DisableCsvOutputFile"],
+            capture_output=True, text=True, timeout=30,
+        )
+        if (result.returncode != (0xE0040398 & 0xFF)
+                or "0xe0040398" not in result.stderr.lower()
+                or "PH_TEST_RELEASE_AFTER_VERIFY" not in result.stderr):
+            raise AssertionError(f"Expected post-verify release failure: {result.stderr}")
+        if saved_files() != original or any(out.glob("PhStage_*")):
+            raise AssertionError("Failed teardown published or left staged files")
     verify_loaded_pht1_via_table_index(exe, table, keys)
+
+    if os.name == "posix":
+        # A successful full rebuild must retain the private directory.
+        table.parent.chmod(0o700)
+        previous = table.parent.stat()
+        report.unlink()
+        run_chm02(
+            exe, path, out, "MultiplyShiftR",
+            ["--Rng=Philox43210", "--RngSeed=13"],
+            require_debug_tokens=False,
+        )
+        current = table.parent.stat()
+        if not os.path.samestat(previous, current) or current.st_mode & 0o077:
+            raise AssertionError("Rebuild replaced or opened up a private project")
+        verify_loaded_pht1_via_table_index(exe, table, keys)
 
 
 def check_warp_collisions(exe: str, root: Path) -> None:
@@ -543,7 +582,7 @@ def main() -> int:
     if len(sys.argv) < 3:
         raise SystemExit(
             "Usage: check_cuda_chm02_fastrange_peeling.py "
-            "<PerfectHashCreate> <HologramKeys> [PerfectHashBulkCreate]"
+            "<PerfectHashCreate> <HologramKeys> [PerfectHashBulkCreate] [FileFault]"
         )
 
     exe = sys.argv[1]
@@ -551,7 +590,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
-        check_failed_rebuild(exe, root)
+        check_failed_rebuild(exe, root, sys.argv[4] if len(sys.argv) > 4 else None)
         check_warp_collisions(exe, root)
         if len(sys.argv) > 3:
             check_bulk_comparison(exe, sys.argv[3], root)

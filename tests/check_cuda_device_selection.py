@@ -43,13 +43,13 @@ def visible_devices():
 
 
 def run(exe, source, output, ordinals, expected_devices=(), file_io=False,
-        expected_status=0, seeds="0x36B166E3,0x059700B5,0x1C080110",
-        extra_args=()):
+        expected_status=0):
     output.mkdir(exist_ok=True)
     keys = output / "Test.keys"
     shutil.copyfile(source, keys)
     args = [exe, keys, output, "Chm02", "Mulshrolate2RX", "And", "2",
-            "--CuConcurrency=2", "--DisableCsvOutputFile", f"--Seeds={seeds}", *extra_args]
+            "--CuConcurrency=2", "--DisableCsvOutputFile",
+            "--Seeds=0x36B166E3,0x059700B5,0x1C080110"]
     if ordinals is not None:
         args.append(f"--CuDevices={ordinals}")
     if not file_io:
@@ -92,13 +92,13 @@ def main():
         run(exe, keys, root / "short", str(len(devices) - 1), [devices[-1]] * 2)
         # PH_E_INVALID_CU_DEVICES on an unavailable ordinal.
         run(exe, keys, root / "invalid", str(len(devices)), expected_status=0xe00403a4)
+        # Use the known winner so file preparation runs after verification.
         # A UUID-bearing project file cannot be created over a directory.
         # Preserve PH_E_SYSTEM_CALL_FAILED through prepare and rollback.
         blocked = root / "blocked"
         table = "Test_Chm02_Mulshrolate2RX_And"
         (blocked / table / f"{table}_Dll.vcxproj").mkdir(parents=True)
-        run(exe, keys, blocked, "0", file_io=True, expected_status=0xe0040224,
-            seeds="1,1,0x101010", extra_args=["--FixedAttempts=1"])
+        run(exe, keys, blocked, "0", file_io=True, expected_status=0xe0040224)
         if len(devices) >= 2:
             run(exe, keys, root / "forward", "0,1", devices[:2])
             run(exe, keys, root / "reverse", "1,0", [devices[1], devices[0]], file_io=True)

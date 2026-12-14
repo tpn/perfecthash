@@ -670,7 +670,12 @@ LaunchBatchWithFault(
     }
     if (Result == S_OK) {
         Probe.LaunchMask |= Mask;
-        if (Probe.RowLimit) {
+        if (Probe.DeniedQuery) {
+            if (Mask != Probe.ExpectedMask || Batch->Rows != 1) {
+                return E_UNEXPECTED;
+            }
+            Probe.Launches++;
+        } else if (Probe.RowLimit) {
             ULONG Width = 8;
 
             //
@@ -1044,7 +1049,8 @@ ResetWithBatchFault(
         return OriginalReset(Graph);
     }
 
-    if (!Runtime->Ordered || !Runtime->UseBatch || Probe.Injected) {
+    if (!Runtime->Ordered || !Runtime->UseBatch ||
+        (Probe.Injected && !Probe.DeniedQuery)) {
         return OriginalReset(Graph);
     }
     if (Probe.Fault == ObserveHash) {
@@ -1134,8 +1140,16 @@ VerifyWithBatchFault(
             return E_UNEXPECTED;
         }
     }
+    //
+    // One row screens eight candidates per wave. Denying the last
+    // device leaves only four issued in the first wave, so reaching
+    // attempt 37 takes six launches instead of five.
+    //
+
     if (Probe.DeniedQuery &&
-        (Probe.MemoryQueries != 2 || Probe.CopyMask != Probe.ExpectedMask ||
+        (Probe.MemoryQueries != 2 ||
+         Probe.Launches != (Probe.DeniedQuery == 1 ? 5u : 6u) ||
+         Probe.CopyMask != Probe.ExpectedMask ||
          Probe.DrainMask != Probe.ExpectedMask || !Runtime->Current ||
          Runtime->Current->Deleted != Graph->NumberOfKeys)) {
         return E_UNEXPECTED;
