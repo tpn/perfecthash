@@ -397,10 +397,25 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     SIZE_T BatchBytes;
     ULONG BatchWidth;
     BOOL RundownFailed;
+
+    //
+    // Each worker has one primary graph and at most one spare. Hold
+    // their addresses until the driver can enter the context to free
+    // them, even if the graph objects have already been destroyed.
+    //
+
+    CU_DEVICE_POINTER GraphBuffers[2][7];
     PH_CU_CANDIDATE BatchResults[PH_CU_MAX_CANDIDATES];
 
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
+
+VOID
+FreeChm02Buffers(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ ULONG Count,
+    _Inout_updates_(Count) PCU_DEVICE_POINTER Buffers
+    );
 
 BOOLEAN
 PushChm02RundownContext(

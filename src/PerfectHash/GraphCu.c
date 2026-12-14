@@ -341,35 +341,43 @@ ReleaseChm02GraphDeviceArrays(
              Graph->CuVertexLocks != NULL ||
              Graph->CuEdgeLocks != NULL)) {
 
-            if (PushChm02RundownContext(DeviceContext)) {
+            ULONG Slot;
+            PCU_DEVICE_POINTER Buffers;
 
+            //
+            // Device indices are one-based and stay fixed across spare
+            // swaps. Transfer ownership before trying to push. If both
+            // pushes fail, pool teardown can still free these buffers.
+            //
+
+            Slot = Graph->CuDeviceIndex - 1;
+            ASSERT(Slot < ARRAYSIZE(DeviceContext->GraphBuffers));
+            Buffers = DeviceContext->GraphBuffers[Slot];
+
+#define TAKE_DEVICE_ARRAY(Index, Name)                       \
+            Buffers[Index] = (CU_DEVICE_POINTER)Graph->Name; \
+            Graph->Name = NULL
+
+            TAKE_DEVICE_ARRAY(0, CuDeviceOrder);
+            TAKE_DEVICE_ARRAY(1, CuDeviceAssigned);
+            TAKE_DEVICE_ARRAY(2, CuDeviceVertices3);
+            TAKE_DEVICE_ARRAY(3, CuDeviceVertexPairs);
+            TAKE_DEVICE_ARRAY(4, PeeledVertices);
+            TAKE_DEVICE_ARRAY(5, CuVertexLocks);
+            TAKE_DEVICE_ARRAY(6, CuEdgeLocks);
+
+#undef TAKE_DEVICE_ARRAY
+
+            if (PushChm02RundownContext(DeviceContext)) {
                 CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
                 if (CU_FAILED(CuResult)) {
                     CU_ERROR(GraphCuRundown_StreamSynchronize, CuResult);
                     DeviceContext->RundownFailed = TRUE;
                 }
 
-#define FREE_DEVICE_ARRAY(Name)                                              \
-                if (Graph->Name != NULL) {                                   \
-                    CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name);  \
-                    if (CU_FAILED(CuResult)) {                               \
-                        DeviceContext->RundownFailed = TRUE;                 \
-                        CU_ERROR(GraphCuRundown_MemFree_##Name##_DeviceArray,\
-                                 CuResult);                                  \
-                    } else {                                                 \
-                        Graph->Name = NULL;                                  \
-                    }                                                        \
-                }
-
-                FREE_DEVICE_ARRAY(CuDeviceOrder);
-                FREE_DEVICE_ARRAY(CuDeviceAssigned);
-                FREE_DEVICE_ARRAY(CuDeviceVertices3);
-                FREE_DEVICE_ARRAY(CuDeviceVertexPairs);
-                FREE_DEVICE_ARRAY(PeeledVertices);
-                FREE_DEVICE_ARRAY(CuVertexLocks);
-                FREE_DEVICE_ARRAY(CuEdgeLocks);
-
-#undef FREE_DEVICE_ARRAY
+                FreeChm02Buffers(DeviceContext,
+                                 ARRAYSIZE(DeviceContext->GraphBuffers[Slot]),
+                                 Buffers);
 
                 if (FAILED(PopChm02Context(DeviceContext))) {
                     DeviceContext->RundownFailed = TRUE;
@@ -547,11 +555,11 @@ ReleaseGraphCuDeviceArrays(
 #define FREE_EXISTING_CUDA_ARRAY(Field)                                     \
     if (Graph->Field != NULL) {                                             \
         CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Field);            \
+        Graph->Field = NULL;                                                \
         if (CU_FAILED(CuResult)) {                                          \
             CU_ERROR(ReleaseGraphCuDeviceArrays_MemFree_##Field, CuResult); \
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;                        \
         }                                                                   \
-        Graph->Field = NULL;                                                \
     }
 
     FREE_EXISTING_CUDA_ARRAY(CuDeviceOrder);

@@ -634,6 +634,35 @@ PushChm02RundownContext(
     return TRUE;
 }
 
+//
+// Consume each address once. Even an error can be reported after a
+// successful free. A caller can already have reused the same address.
+//
+
+_Use_decl_annotations_
+VOID
+FreeChm02Buffers(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    ULONG Count,
+    PCU_DEVICE_POINTER Buffers
+    )
+{
+    ULONG Index;
+    CU_RESULT CuResult;
+    PCU Cu = DeviceContext->Cu;
+
+    for (Index = 0; Index < Count; Index++) {
+        if (Buffers[Index]) {
+            CuResult = Cu->MemFree(Buffers[Index]);
+            Buffers[Index] = 0;
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(FreeChm02Buffers_MemFree, CuResult);
+                DeviceContext->RundownFailed = TRUE;
+            }
+        }
+    }
+}
+
 static
 HRESULT
 FreeCuDeviceContextBuffers(
@@ -670,15 +699,16 @@ FreeCuDeviceContextBuffers(
         }
     }
 
-    for (Index = 0; Index < ARRAYSIZE(Buffers); Index++) {
-        if (Buffers[Index] != 0) {
-            CuResult = Cu->MemFree(Buffers[Index]);
-            if (CU_FAILED(CuResult)) {
-                CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
-                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-            }
-        }
+    //
+    // A failed graph push leaves all its addresses for this last drain.
+    //
+
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->GraphBuffers); Index++) {
+        FreeChm02Buffers(DeviceContext,
+                         ARRAYSIZE(DeviceContext->GraphBuffers[Index]),
+                         DeviceContext->GraphBuffers[Index]);
     }
+    FreeChm02Buffers(DeviceContext, ARRAYSIZE(Buffers), Buffers);
 
     if (DeviceContext->Module) {
         CuResult = Cu->ModuleUnload(DeviceContext->Module);

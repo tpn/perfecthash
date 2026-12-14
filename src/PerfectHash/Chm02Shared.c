@@ -1604,10 +1604,9 @@ Return Value:
             if (DeviceContext->KeysSizeInBytes < KeysSizeInBytes) {
 
                 CuResult = Cu->MemFree(DeviceContext->KeysBaseAddress);
-                CU_CHECK(CuResult, MemFree);
-
                 DeviceContext->KeysBaseAddress = 0;
                 DeviceContext->KeysSizeInBytes = 0;
+                CU_CHECK(CuResult, MemFree);
 
                 CuResult = Cu->MemAlloc(&DeviceContext->KeysBaseAddress,
                                         KeysSizeInBytes);

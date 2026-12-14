@@ -472,7 +472,9 @@ typedef enum _BATCH_FAULT {
     FailGraphRundown,
     FailPoolRundown,
     FailOnlineRundown,
-    FailRundownPush,
+    FailGraphRundownPush,
+    FailBothGraphPushes,
+    FailPoolRundownPush,
     FailEagerSpareLoad,
     ExpireDuringSetup,
     ExpireDuringGraphLoad,
@@ -938,8 +940,8 @@ VerifyWithInvalidGrid(
 }
 
 //
-// Skip the actual push after verification. The winner's device order
-// must still be freed even though the solve now returns a driver error.
+// Skip a real push after verification. For pool teardown, pass through
+// graph cleanup until ReleaseChm02Graphs clears the graph array.
 //
 
 static
@@ -948,7 +950,13 @@ FailFirstRundownPush(
     _In_ PCU_CONTEXT Context
     )
 {
-    UNREFERENCED_PARAMETER(Context);
+    if (Probe.Fault == FailPoolRundownPush && Probe.Retained->GpuGraphs) {
+        return Probe.Push(Context);
+    }
+    if (Probe.Fault == FailBothGraphPushes && !Probe.Injected) {
+        Probe.Injected = TRUE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
     Probe.WorkerCu->CtxPushCurrent = Probe.Push;
     Probe.Injected = TRUE;
     return CUDA_ERROR_INVALID_VALUE;
@@ -969,8 +977,8 @@ FailRundownFree(
 
     if (Pointer == Probe.FailFree) {
         Probe.WorkerCu->MemFree = Probe.MemFree;
-        if (Probe.Fault == FailRundownPush) {
-            Probe.RolledBack = CU_SUCCEEDED(Status);
+        if (Probe.Push) {
+            Probe.RolledBack = Probe.Injected && CU_SUCCEEDED(Status);
             return Status;
         }
         Probe.Injected = !CU_FAILED(Status);
@@ -1199,18 +1207,25 @@ VerifyWithBatchFault(
     Result = OriginalVerify(Graph);
     Probe.Verified = (Result == S_OK);
     if (Probe.Verified &&
-        (Probe.Fault == FailOnlineRundown || Probe.Fault == FailRundownPush)) {
+        (Probe.Fault == FailOnlineRundown ||
+         Probe.Fault == FailGraphRundownPush ||
+         Probe.Fault == FailBothGraphPushes ||
+         Probe.Fault == FailPoolRundownPush)) {
         if (Runtime->DiscardPool || Context->Attempts != 37) {
             return E_UNEXPECTED;
         }
-        if (Probe.Fault == FailRundownPush) {
-            Probe.FailFree = (CU_DEVICE_POINTER)Graph->CuDeviceOrder;
+        if (Probe.Fault == FailPoolRundownPush) {
+            Probe.Retained = Context;
+            Context->Vtbl->AddRef(Context);
+        }
+        if (Probe.Fault != FailOnlineRundown) {
             Probe.Push = Context->Cu->CtxPushCurrent;
             Context->Cu->CtxPushCurrent = FailFirstRundownPush;
-        } else {
-            Device = Graph->CuSolveContext->DeviceContext;
-            Probe.FailFree = Device->KeysBaseAddress;
         }
+        Device = &Runtime->CuDeviceContexts->DeviceContexts[0];
+        Probe.FailFree = (Probe.Fault == FailGraphRundownPush ||
+                          Probe.Fault == FailBothGraphPushes ?
+            (CU_DEVICE_POINTER)Graph->CuDeviceOrder : Device->KeysBaseAddress);
         Probe.WorkerCu = Context->Cu;
         Probe.MemFree = Context->Cu->MemFree;
         Context->Cu->MemFree = FailRundownFree;
@@ -1354,7 +1369,9 @@ CheckBatchFaults(
         { FailGraphRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailOnlineRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
-        { FailRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailGraphRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
 #ifndef PH_WINDOWS
@@ -1373,6 +1390,9 @@ CheckBatchFaults(
         { FallBackAfterWave, TRUE, S_OK },
         { FailEagerSpareLoad, TRUE, S_OK },
         { FailFirstGraphLoad, TRUE, S_OK },
+        { FailGraphRundownPush, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailBothGraphPushes, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailPoolRundownPush, TRUE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, TRUE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { FailBothGraphLoads, TRUE,
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
@@ -1527,7 +1547,7 @@ CheckBatchFaults(
             goto Error;
         }
         if (Result != Cases[Index].Result || Probe.Published ||
-            (Probe.Fault == FailRundownPush && !Probe.RolledBack) ||
+            (Probe.Push && !Probe.RolledBack) ||
             (LoadFault && Probe.Loads !=
              (Probe.Fault == ExpireDuringSetup ? 0 :
               Probe.Fault == FailLoadAndPop ||
