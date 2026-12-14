@@ -97,8 +97,16 @@ def main():
         # Preserve PH_E_SYSTEM_CALL_FAILED through prepare and rollback.
         blocked = root / "blocked"
         table = "Test_Chm02_Mulshrolate2RX_And"
-        (blocked / table / f"{table}_Dll.vcxproj").mkdir(parents=True)
+        run(exe, keys, blocked, "0", file_io=True)
+        binary = blocked / table / f"{table}.pht1"
+        info = Path(f"{binary}:Info")
+        saved = binary.read_bytes(), info.read_bytes()
+        project = blocked / table / f"{table}_Dll.vcxproj"
+        project.unlink()
+        project.mkdir()
         run(exe, keys, blocked, "0", file_io=True, expected_status=0xe0040224)
+        if (binary.read_bytes(), info.read_bytes()) != saved:
+            raise AssertionError("Project error damaged the published table")
         if len(devices) >= 2:
             run(exe, keys, root / "forward", "0,1", devices[:2])
             run(exe, keys, root / "reverse", "1,0", [devices[1], devices[0]], file_io=True)

@@ -407,6 +407,31 @@ def run_chm02(
     return row, res.stderr
 
 
+def check_philox_offset(exe: str, root: Path) -> None:
+    # Start on the last word of a Philox block. The next seeds span
+    # the boundary. Check both production screening and scalar replay.
+    keys = make_sorted_keys(4096, include_zero=False)
+    path = root / "Offset.keys"
+    write_keys(path, keys)
+    for debug in (False, True):
+        out = root / f"offset-{debug}"
+        row, _ = run_chm02(
+            exe, path, out, "Mulshrolate2RX",
+            ["--BinaryOnly", "--UseFastRange", "--Rng=Philox43210",
+             "--RngSeed=12391", "--RngSubsequence=10", "--RngOffset=3",
+             "--AttemptsBeforeTableResize=128",
+             "--SkipMemoryCoverageInFirstGraphWinsMode"],
+            require_debug_tokens=debug,
+            extra_env={"PH_VERIFY_CUDA_BATCH": "1"},
+        )
+        fields = ("Attempts", "Seed1", "Seed2", "Seed3")
+        winner = tuple(int(row[field]) for field in fields)
+        if winner != (11, 252922169, 1824124225, 136188928):
+            raise AssertionError(f"Unexpected Philox winner {debug=} {winner=}")
+        table, = out.glob("*/*.pht1")
+        verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
 def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> None:
     # Preparing the smaller replacement used to truncate a published table
     # before the solver knew whether it could commit the new files.
@@ -478,6 +503,36 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
         if not os.path.samestat(previous, current) or current.st_mode & 0o077:
             raise AssertionError("Rebuild replaced or opened up a private project")
         verify_loaded_pht1_via_table_index(exe, table, keys)
+
+    # A resize that changes the project name publishes by directory
+    # rename. Rebuilding must archive the previous project intact.
+    named = root / "named"
+    flags = [
+        "--UseFastRange", "--AttemptsBeforeTableResize=1",
+        "--MaxNumberOfTableResizes=9", "--Rng=Philox43210",
+        "--RngSeed=12391", "--RngSubsequence=22",
+        "--IncludeNumberOfTableResizeEventsInOutputPath",
+        "--IncludeNumberOfTableElementsInOutputPath",
+    ]
+    for index in range(2):
+        row, _ = run_chm02(
+            exe, path, named, "Mulshrolate2RX", flags,
+            require_debug_tokens=False,
+        )
+        if not int(row["NumberOfTableResizeEvents"]):
+            raise AssertionError("Expected a name-changing resize")
+        binary, = named.glob("*/*.pht1")
+        cmake = (binary.parent / "CMakeLists.txt").read_bytes()
+        if binary.stem.encode() not in cmake or b"PhStage_" in cmake:
+            raise AssertionError("Missing final project name")
+        verify_loaded_pht1_via_table_index(exe, binary, keys)
+        if index == 0:
+            previous = binary.read_bytes(), Path(f"{binary}:Info").read_bytes()
+            next(named.glob("*.csv")).unlink()
+    prior, = (named / "old").glob("*/*.pht1")
+    if (prior.read_bytes(), Path(f"{prior}:Info").read_bytes()) != previous:
+        raise AssertionError("Rebuild changed the archived table")
+    verify_loaded_pht1_via_table_index(exe, prior, keys)
 
 
 def check_warp_collisions(exe: str, root: Path) -> None:
@@ -590,6 +645,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
+        check_philox_offset(exe, root)
         check_failed_rebuild(exe, root, sys.argv[4] if len(sys.argv) > 4 else None)
         check_warp_collisions(exe, root)
         if len(sys.argv) > 3:

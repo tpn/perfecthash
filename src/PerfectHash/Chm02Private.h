@@ -27,6 +27,26 @@ PREPARE_GRAPH_INFO PrepareGraphInfoChm02;
 PERFECT_HASH_MAIN_WORK_CALLBACK ProcessGraphCallbackChm02;
 
 //
+// Prepare the project before opening the table, its metadata and the
+// shared headers. File creation can truncate existing contents even
+// when a later preparation failure causes Close to restore the length.
+//
+
+#define EXPAND_AS_SUBMIT_CHM02_PREPARE(                             \
+    Verb, VUpper, Name, Upper,                                      \
+    EofType, EofValue,                                              \
+    Suffix, Extension, Stream, Base                                 \
+)                                                                   \
+    if ((PreparePass != 0) ==                                       \
+        (File##Name##Id == FileTableFileId ||                       \
+         File##Name##Id == FileTableInfoStreamId ||                 \
+         IsValidContextFileId((CONTEXT_FILE_ID)File##Name##Id))) {  \
+        EXPAND_AS_SUBMIT_FILE_WORK(Verb, VUpper, Name, Upper,       \
+                                   EofType, EofValue, Suffix,       \
+                                   Extension, Stream, Base)         \
+    }
+
+//
 // Internal methods shared by Chm02 and its graph workers.
 //
 
@@ -159,6 +179,21 @@ ResetChm02GraphRolesAndSolveState(
 VOID
 ReleaseChm02GraphDeviceArrays(
     _Inout_ PGRAPH Graph
+    );
+
+_Must_inspect_result_
+HRESULT
+PrepareChm02OutputDirectory(
+    _Inout_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONG Attempt,
+    _Out_ PBOOLEAN RenameProject
+    );
+
+_Must_inspect_result_
+HRESULT
+ScheduleChm02OutputRename(
+    _Inout_ PPERFECT_HASH_TABLE Table,
+    _Inout_ PFILE_WORK_ITEM Item
     );
 
 _Must_inspect_result_

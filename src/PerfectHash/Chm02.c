@@ -113,6 +113,8 @@ Return Value:
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
     ULONG Attempt = 0;
+    ULONG PreparePass;
+    BOOLEAN RenameProject;
     // Referenced implicitly by MAYBE_PLUS() macro on table resize.
     ULONG BytesWritten = 0;
     ULONG WaitResult;
@@ -501,7 +503,7 @@ RetryWithLargerTableSize:
     SubmitThreadpoolWork(Context->FileWork);
 
 #define SUBMIT_PREPARE_FILE_WORK() \
-    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
+    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_CHM02_PREPARE)
 
 #define SUBMIT_SAVE_FILE_WORK() \
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
@@ -1154,15 +1156,24 @@ FinishedSolution:
     // Open files once at the verified size, after required CUDA cleanup.
     //
 
-    Result = PrepareTableOutputDirectory(Table);
+    Result = PrepareChm02OutputDirectory(Table, Attempt, &RenameProject);
     if (FAILED(Result)) {
-        PH_ERROR(PrepareTableOutputDirectory, Result);
+        PH_ERROR(PrepareChm02OutputDirectory, Result);
         goto Error;
     }
 
-    SUBMIT_PREPARE_FILE_WORK();
-    WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
-    CHECK_ALL_PREPARE_ERRORS();
+    for (PreparePass = 0; PreparePass < 2; PreparePass++) {
+        SUBMIT_PREPARE_FILE_WORK();
+        WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+        CHECK_ALL_PREPARE_ERRORS();
+    }
+
+    if (RenameProject) {
+        Result = ScheduleChm02OutputRename(Table, &PrepareCMakeListsTextFile);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
 
     SUBMIT_SAVE_FILE_WORK();
 
