@@ -48,20 +48,30 @@ with tempfile.TemporaryDirectory() as tmp:
     for width in WIDTHS:
         for hash_name, concurrency in (("MultiplyShiftR", 8),
                                        ("Mulshrolate2RX", 4),
-                                       ("Mulshrolate4RX", 4)):
+                                       ("Mulshrolate4RX", 4),
+                                       ("XorShiftMultiplyRX", 4),
+                                       ("MultiplyXorShiftMultiplyRX", 4)):
             solve_with_jit(create, keys, root / f"{hash_name}-{width}",
                            hash_name, concurrency, width)
 
         # One worker draws the same seeds either way, so equal attempt counts
         # show that the JIT hashed every attempt exactly as the scalar code did.
-        jit = solve_with_jit(create, keys, root / f"single-jit-{width}",
-                             "Mulshrolate2RX", 1, width)
-        scalar = solve(create, keys, root / f"single-scalar-{width}",
-                       "Mulshrolate2RX", 1, *WIDTHS[width])
-        if scalar["UsedJitHashFunction"] != "N":
-            raise AssertionError("The hash JIT was used without being requested")
-        if jit["Attempts"] != scalar["Attempts"]:
-            raise AssertionError(
-                f"{width}-bit vertices: the JIT solved after {jit['Attempts']} "
-                f"attempts, the scalar routine after {scalar['Attempts']}"
-            )
+        for single_hash in ("Mulshrolate2RX",
+                            "XorShiftMultiplyRX",
+                            "MultiplyXorShiftMultiplyRX"):
+            jit = solve_with_jit(create, keys,
+                                 root / f"single-jit-{single_hash}-{width}",
+                                 single_hash, 1, width)
+            scalar = solve(create, keys,
+                           root / f"single-scalar-{single_hash}-{width}",
+                           single_hash, 1, *WIDTHS[width])
+            if scalar["UsedJitHashFunction"] != "N":
+                raise AssertionError(
+                    "The hash JIT was used without being requested"
+                )
+            if jit["Attempts"] != scalar["Attempts"]:
+                raise AssertionError(
+                    f"{single_hash} {width}-bit vertices: the JIT solved after "
+                    f"{jit['Attempts']} attempts, the scalar routine after "
+                    f"{scalar['Attempts']}"
+                )

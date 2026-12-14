@@ -226,6 +226,16 @@ RawDogBuildEmitSpecFromTable(
             Spec->HasSeed5 = TRUE;
             break;
 
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            Spec->HasPreXorShift = TRUE;
+            break;
+
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            Spec->HasPostXorShift = TRUE;
+            Spec->HasSeed4 = TRUE;
+            Spec->HasSeed5 = TRUE;
+            break;
+
         default:
             return PH_E_NOT_IMPLEMENTED;
     }
@@ -284,6 +294,38 @@ X64EmitMovReg64(
     BYTE Rex = (BYTE)(0x48u | (((Src >> 3) & 1u) << 2) | ((Dst >> 3) & 1u));
     RawDogEmitU8(Buf, Rex);
     RawDogEmitU8(Buf, 0x89u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((Src & 7u) << 3) | (Dst & 7u)));
+}
+
+FORCEINLINE
+VOID
+X64EmitMovReg32(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Dst,
+    _In_ ULONG Src
+    )
+{
+    BYTE Rex = (BYTE)((((Src >> 3) & 1u) << 2) | ((Dst >> 3) & 1u));
+    if (Rex != 0) {
+        RawDogEmitU8(Buf, (BYTE)(0x40u | Rex));
+    }
+    RawDogEmitU8(Buf, 0x89u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((Src & 7u) << 3) | (Dst & 7u)));
+}
+
+FORCEINLINE
+VOID
+X64EmitXorReg32(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Dst,
+    _In_ ULONG Src
+    )
+{
+    BYTE Rex = (BYTE)((((Src >> 3) & 1u) << 2) | ((Dst >> 3) & 1u));
+    if (Rex != 0) {
+        RawDogEmitU8(Buf, (BYTE)(0x40u | Rex));
+    }
+    RawDogEmitU8(Buf, 0x31u);
     RawDogEmitU8(Buf, (BYTE)(0xC0u | ((Src & 7u) << 3) | (Dst & 7u)));
 }
 
@@ -545,13 +587,27 @@ X64EmitScalarVerticesFromKeyReg(
     _In_ ULONG KeyReg
     )
 {
+    const ULONG ScratchReg = (KeyReg == X64_RCX) ? X64_R8 : X64_RCX;
+
     // Vertex 2 -> EDX
-    X64EmitImulReg32Imm32(Buf, X64_RDX, KeyReg, Spec->Seed2);
-    if (Spec->HasRot2) {
-        X64EmitRorReg32Imm8(Buf, X64_RDX, Spec->Rot2);
-    }
-    if (Spec->HasSeed5) {
-        X64EmitImulReg32Imm32(Buf, X64_RDX, X64_RDX, Spec->Seed5);
+    if (Spec->HasPreXorShift) {
+        X64EmitMovReg32(Buf, X64_RDX, KeyReg);
+        X64EmitMovReg32(Buf, ScratchReg, X64_RDX);
+        X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot2);
+        X64EmitXorReg32(Buf, X64_RDX, ScratchReg);
+        X64EmitImulReg32Imm32(Buf, X64_RDX, X64_RDX, Spec->Seed2);
+    } else {
+        X64EmitImulReg32Imm32(Buf, X64_RDX, KeyReg, Spec->Seed2);
+        if (Spec->HasRot2) {
+            X64EmitRorReg32Imm8(Buf, X64_RDX, Spec->Rot2);
+        } else if (Spec->HasPostXorShift) {
+            X64EmitMovReg32(Buf, ScratchReg, X64_RDX);
+            X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot2);
+            X64EmitXorReg32(Buf, X64_RDX, ScratchReg);
+        }
+        if (Spec->HasSeed5) {
+            X64EmitImulReg32Imm32(Buf, X64_RDX, X64_RDX, Spec->Seed5);
+        }
     }
     X64EmitShrReg32Imm8(Buf, X64_RDX, Spec->Shift2);
     if (Spec->HasHashMask) {
@@ -559,12 +615,24 @@ X64EmitScalarVerticesFromKeyReg(
     }
 
     // Vertex 1 -> EAX
-    X64EmitImulReg32Imm32(Buf, X64_RAX, KeyReg, Spec->Seed1);
-    if (Spec->HasRot1) {
-        X64EmitRorReg32Imm8(Buf, X64_RAX, Spec->Rot1);
-    }
-    if (Spec->HasSeed4) {
-        X64EmitImulReg32Imm32(Buf, X64_RAX, X64_RAX, Spec->Seed4);
+    if (Spec->HasPreXorShift) {
+        X64EmitMovReg32(Buf, X64_RAX, KeyReg);
+        X64EmitMovReg32(Buf, ScratchReg, X64_RAX);
+        X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot1);
+        X64EmitXorReg32(Buf, X64_RAX, ScratchReg);
+        X64EmitImulReg32Imm32(Buf, X64_RAX, X64_RAX, Spec->Seed1);
+    } else {
+        X64EmitImulReg32Imm32(Buf, X64_RAX, KeyReg, Spec->Seed1);
+        if (Spec->HasRot1) {
+            X64EmitRorReg32Imm8(Buf, X64_RAX, Spec->Rot1);
+        } else if (Spec->HasPostXorShift) {
+            X64EmitMovReg32(Buf, ScratchReg, X64_RAX);
+            X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot1);
+            X64EmitXorReg32(Buf, X64_RAX, ScratchReg);
+        }
+        if (Spec->HasSeed4) {
+            X64EmitImulReg32Imm32(Buf, X64_RAX, X64_RAX, Spec->Seed4);
+        }
     }
     X64EmitShrReg32Imm8(Buf, X64_RAX, Spec->Shift1);
     if (Spec->HasHashMask) {
@@ -845,6 +913,45 @@ X64EmitVecOr(
 
 static
 VOID
+X64EmitVecXor(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstVec,
+    _In_ ULONG Src1Vec,
+    _In_ ULONG Src2Vec,
+    _In_ ULONG VectorWidth
+    )
+{
+    if (VectorWidth == 16) {
+        X64EmitEvex512(Buf, 1u, 0u, Src1Vec, 1u, DstVec, Src2Vec);
+    } else {
+        ULONG LBit = (VectorWidth == 8) ? 1u : 0u;
+        X64EmitVex3(Buf, 1u, 0u, Src1Vec, LBit, 1u, DstVec, Src2Vec);
+    }
+    RawDogEmitU8(Buf, 0xEFu);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstVec & 7u) << 3) | (Src2Vec & 7u)));
+}
+
+static
+VOID
+X64EmitVecXorShiftRight32Imm8(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG VecReg,
+    _In_ ULONG ScratchVec,
+    _In_ ULONG Shift,
+    _In_ ULONG VectorWidth
+    )
+{
+    Shift &= 31u;
+    if (Shift == 0) {
+        X64EmitVecXor(Buf, VecReg, VecReg, VecReg, VectorWidth);
+        return;
+    }
+    X64EmitVecSrli32(Buf, ScratchVec, VecReg, Shift, VectorWidth);
+    X64EmitVecXor(Buf, VecReg, VecReg, ScratchVec, VectorWidth);
+}
+
+static
+VOID
 X64EmitVecMulUdq(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ ULONG DstVec,
@@ -1045,24 +1152,49 @@ X64EmitVectorSubChunkBody(
     ULONG Lane;
 
     X64EmitVecLoadKeysFromR8(Buf, 0u, BaseDispBytes, SimdWidth);
-    X64EmitVecMul32(Buf, 1u, 0u, 3u, SimdWidth);
-    X64EmitVecMul32(Buf, 2u, 0u, 4u, SimdWidth);
 
-    if (Spec->HasRot1) {
-        X64EmitVecRor32Imm8(Buf, 1u, 0u, Spec->Rot1, SimdWidth);
-    }
-    if (Spec->HasSeed4) {
-        X64EmitVecMul32(Buf, 1u, 1u, 5u, SimdWidth);
-    }
-    X64EmitVecSrli32(Buf, 1u, 1u, Spec->Shift1, SimdWidth);
+    if (Spec->HasPreXorShift) {
+        if ((Spec->Rot1 & 31u) == 0u) {
+            X64EmitVecXor(Buf, 1u, 1u, 1u, SimdWidth);
+        } else {
+            X64EmitVecSrli32(Buf, 1u, 0u, Spec->Rot1, SimdWidth);
+            X64EmitVecXor(Buf, 1u, 0u, 1u, SimdWidth);
+        }
+        X64EmitVecMul32(Buf, 1u, 1u, 3u, SimdWidth);
+        X64EmitVecSrli32(Buf, 1u, 1u, Spec->Shift1, SimdWidth);
 
-    if (Spec->HasRot2) {
-        X64EmitVecRor32Imm8(Buf, 2u, 0u, Spec->Rot2, SimdWidth);
+        if ((Spec->Rot2 & 31u) == 0u) {
+            X64EmitVecXor(Buf, 2u, 2u, 2u, SimdWidth);
+        } else {
+            X64EmitVecSrli32(Buf, 2u, 0u, Spec->Rot2, SimdWidth);
+            X64EmitVecXor(Buf, 2u, 0u, 2u, SimdWidth);
+        }
+        X64EmitVecMul32(Buf, 2u, 2u, 4u, SimdWidth);
+        X64EmitVecSrli32(Buf, 2u, 2u, Spec->Shift2, SimdWidth);
+    } else {
+        X64EmitVecMul32(Buf, 1u, 0u, 3u, SimdWidth);
+        X64EmitVecMul32(Buf, 2u, 0u, 4u, SimdWidth);
+
+        if (Spec->HasRot1) {
+            X64EmitVecRor32Imm8(Buf, 1u, 0u, Spec->Rot1, SimdWidth);
+        } else if (Spec->HasPostXorShift) {
+            X64EmitVecXorShiftRight32Imm8(Buf, 1u, 0u, Spec->Rot1, SimdWidth);
+        }
+        if (Spec->HasSeed4) {
+            X64EmitVecMul32(Buf, 1u, 1u, 5u, SimdWidth);
+        }
+        X64EmitVecSrli32(Buf, 1u, 1u, Spec->Shift1, SimdWidth);
+
+        if (Spec->HasRot2) {
+            X64EmitVecRor32Imm8(Buf, 2u, 0u, Spec->Rot2, SimdWidth);
+        } else if (Spec->HasPostXorShift) {
+            X64EmitVecXorShiftRight32Imm8(Buf, 2u, 0u, Spec->Rot2, SimdWidth);
+        }
+        if (Spec->HasSeed5) {
+            X64EmitVecMul32(Buf, 2u, 2u, 6u, SimdWidth);
+        }
+        X64EmitVecSrli32(Buf, 2u, 2u, Spec->Shift2, SimdWidth);
     }
-    if (Spec->HasSeed5) {
-        X64EmitVecMul32(Buf, 2u, 2u, 6u, SimdWidth);
-    }
-    X64EmitVecSrli32(Buf, 2u, 2u, Spec->Shift2, SimdWidth);
 
     if (Spec->HasHashMask) {
         X64EmitVecAnd32(Buf, 1u, 1u, 5u, SimdWidth);
@@ -1539,6 +1671,24 @@ A64EmitLsrImm32(
 
 FORCEINLINE
 VOID
+A64EmitEorLsrImm32(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Rd,
+    _In_ ULONG Rn,
+    _In_ ULONG Shift
+    )
+{
+    Shift &= 31u;
+    RawDogEmitU32(Buf,
+                  0x4A400000u |
+                  ((Rn & 31u) << 16) |
+                  (Shift << 10) |
+                  ((Rn & 31u) << 5) |
+                  (Rd & 31u));
+}
+
+FORCEINLINE
+VOID
 A64EmitAnd32(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ ULONG Rd,
@@ -1643,24 +1793,38 @@ A64EmitScalarFromKeyRegToW3(
     _In_ ULONG KeyReg
     )
 {
-    A64EmitMul32(Buf, 4u, KeyReg, 12u);
-    if (Spec->HasRot2) {
-        A64EmitRorImm32(Buf, 4u, 4u, Spec->Rot2);
-    }
-    if (Spec->HasSeed5) {
-        A64EmitMul32(Buf, 4u, 4u, 14u);
+    if (Spec->HasPreXorShift) {
+        A64EmitEorLsrImm32(Buf, 4u, KeyReg, Spec->Rot2);
+        A64EmitMul32(Buf, 4u, 4u, 12u);
+    } else {
+        A64EmitMul32(Buf, 4u, KeyReg, 12u);
+        if (Spec->HasRot2) {
+            A64EmitRorImm32(Buf, 4u, 4u, Spec->Rot2);
+        } else if (Spec->HasPostXorShift) {
+            A64EmitEorLsrImm32(Buf, 4u, 4u, Spec->Rot2);
+        }
+        if (Spec->HasSeed5) {
+            A64EmitMul32(Buf, 4u, 4u, 14u);
+        }
     }
     A64EmitLsrImm32(Buf, 4u, 4u, Spec->Shift2);
     if (Spec->HasHashMask) {
         A64EmitAnd32(Buf, 4u, 4u, 15u);
     }
 
-    A64EmitMul32(Buf, 3u, KeyReg, 11u);
-    if (Spec->HasRot1) {
-        A64EmitRorImm32(Buf, 3u, 3u, Spec->Rot1);
-    }
-    if (Spec->HasSeed4) {
-        A64EmitMul32(Buf, 3u, 3u, 13u);
+    if (Spec->HasPreXorShift) {
+        A64EmitEorLsrImm32(Buf, 3u, KeyReg, Spec->Rot1);
+        A64EmitMul32(Buf, 3u, 3u, 11u);
+    } else {
+        A64EmitMul32(Buf, 3u, KeyReg, 11u);
+        if (Spec->HasRot1) {
+            A64EmitRorImm32(Buf, 3u, 3u, Spec->Rot1);
+        } else if (Spec->HasPostXorShift) {
+            A64EmitEorLsrImm32(Buf, 3u, 3u, Spec->Rot1);
+        }
+        if (Spec->HasSeed4) {
+            A64EmitMul32(Buf, 3u, 3u, 13u);
+        }
     }
     A64EmitLsrImm32(Buf, 3u, 3u, Spec->Shift1);
     if (Spec->HasHashMask) {
@@ -1763,6 +1927,18 @@ A64NeonAnd16B(
 
 FORCEINLINE
 VOID
+A64NeonEor16B(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Vd,
+    _In_ ULONG Vn,
+    _In_ ULONG Vm
+    )
+{
+    RawDogEmitU32(Buf, 0x6E201C00u | ((Vm & 31u) << 16) | ((Vn & 31u) << 5) | (Vd & 31u));
+}
+
+FORCEINLINE
+VOID
 A64NeonRor4S(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ ULONG VReg,
@@ -1832,24 +2008,59 @@ A64EmitNeonBlock4(
     ULONG Lane;
     // ldr q0, [x0, #(BlockIdx * 16)]
     RawDogEmitU32(Buf, 0x3DC00000u | ((BlockIdx & 0xFFFu) << 10) | (0u << 5) | 0u);
-    A64NeonMul4S(Buf, 1u, 0u, 3u);
-    A64NeonMul4S(Buf, 2u, 0u, 4u);
 
-    if (Spec->HasRot1) {
-        A64NeonRor4S(Buf, 1u, 0u, Spec->Rot1);
-    }
-    if (Spec->HasSeed4) {
-        A64NeonMul4S(Buf, 1u, 1u, 5u);
-    }
-    A64NeonUshr4S(Buf, 1u, 1u, Spec->Shift1);
+    if (Spec->HasPreXorShift) {
+        if ((Spec->Rot1 & 31u) == 0u) {
+            A64NeonEor16B(Buf, 1u, 1u, 1u);
+        } else {
+            A64NeonUshr4S(Buf, 1u, 0u, Spec->Rot1);
+            A64NeonEor16B(Buf, 1u, 0u, 1u);
+        }
+        A64NeonMul4S(Buf, 1u, 1u, 3u);
+        A64NeonUshr4S(Buf, 1u, 1u, Spec->Shift1);
 
-    if (Spec->HasRot2) {
-        A64NeonRor4S(Buf, 2u, 0u, Spec->Rot2);
+        if ((Spec->Rot2 & 31u) == 0u) {
+            A64NeonEor16B(Buf, 2u, 2u, 2u);
+        } else {
+            A64NeonUshr4S(Buf, 2u, 0u, Spec->Rot2);
+            A64NeonEor16B(Buf, 2u, 0u, 2u);
+        }
+        A64NeonMul4S(Buf, 2u, 2u, 4u);
+        A64NeonUshr4S(Buf, 2u, 2u, Spec->Shift2);
+    } else {
+        A64NeonMul4S(Buf, 1u, 0u, 3u);
+        A64NeonMul4S(Buf, 2u, 0u, 4u);
+
+        if (Spec->HasRot1) {
+            A64NeonRor4S(Buf, 1u, 0u, Spec->Rot1);
+        } else if (Spec->HasPostXorShift) {
+            if ((Spec->Rot1 & 31u) == 0u) {
+                A64NeonEor16B(Buf, 1u, 1u, 1u);
+            } else {
+                A64NeonUshr4S(Buf, 0u, 1u, Spec->Rot1);
+                A64NeonEor16B(Buf, 1u, 1u, 0u);
+            }
+        }
+        if (Spec->HasSeed4) {
+            A64NeonMul4S(Buf, 1u, 1u, 5u);
+        }
+        A64NeonUshr4S(Buf, 1u, 1u, Spec->Shift1);
+
+        if (Spec->HasRot2) {
+            A64NeonRor4S(Buf, 2u, 0u, Spec->Rot2);
+        } else if (Spec->HasPostXorShift) {
+            if ((Spec->Rot2 & 31u) == 0u) {
+                A64NeonEor16B(Buf, 2u, 2u, 2u);
+            } else {
+                A64NeonUshr4S(Buf, 0u, 2u, Spec->Rot2);
+                A64NeonEor16B(Buf, 2u, 2u, 0u);
+            }
+        }
+        if (Spec->HasSeed5) {
+            A64NeonMul4S(Buf, 2u, 2u, 6u);
+        }
+        A64NeonUshr4S(Buf, 2u, 2u, Spec->Shift2);
     }
-    if (Spec->HasSeed5) {
-        A64NeonMul4S(Buf, 2u, 2u, 6u);
-    }
-    A64NeonUshr4S(Buf, 2u, 2u, Spec->Shift2);
 
     if (Spec->HasHashMask) {
         A64NeonAnd16B(Buf, 1u, 1u, 5u);

@@ -111,7 +111,9 @@ bool IsSupportedHashName(const std::string &name) {
       name == "multiplyshiftr" ||
       name == "multiplyshiftrx" ||
       name == "mulshrolate2rx" ||
-      name == "mulshrolate4rx"
+      name == "mulshrolate4rx" ||
+      name == "xorshiftmultiplyrx" ||
+      name == "multiplyxorshiftmultiplyrx"
   );
 }
 
@@ -552,6 +554,8 @@ std::vector<BenchmarkCase> BuildMatrixCases() {
       "multiplyshiftrx",
       "mulshrolate2rx",
       "mulshrolate4rx",
+      "xorshiftmultiplyrx",
+      "multiplyxorshiftmultiplyrx",
   };
 
   static const uint32_t kVectorWidths[] = {

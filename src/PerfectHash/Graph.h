@@ -134,10 +134,11 @@ typedef union _VERTEX3 {
 // routines.)
 //
 // [*]: This was written well before we found a swath of much faster routines
-//      (i.e., MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX) that solve
-//      tightly packed tables with ultra-low lookup latency.  Table resizes
-//      remain a useful tool to immediately improve the solving rate for a
-//      given hash function by orders of magnitude when needed.
+//      (i.e., MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX,
+//      XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX) that solve tightly
+//      packed tables with ultra-low lookup latency.  Table resizes remain a
+//      useful tool to immediately improve the solving rate for a given hash
+//      function by orders of magnitude when needed.
 //
 // Typically, the more complex the hash function, the better it performs, and
 // vice versa.  Complexity in this case usually correlates directly to the

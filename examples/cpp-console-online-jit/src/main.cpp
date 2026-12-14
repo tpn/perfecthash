@@ -28,7 +28,9 @@ bool IsSupportedHashName(const std::string &name) {
       name == "multiplyshiftr" ||
       name == "multiplyshiftrx" ||
       name == "mulshrolate2rx" ||
-      name == "mulshrolate4rx"
+      name == "mulshrolate4rx" ||
+      name == "xorshiftmultiplyrx" ||
+      name == "multiplyxorshiftmultiplyrx"
   );
 }
 
@@ -41,6 +43,10 @@ PH_ONLINE_JIT_HASH_FUNCTION ParseHashFunction(const std::string &name) {
     return PhOnlineJitHashMulshrolate2RX;
   } else if (name == "mulshrolate4rx") {
     return PhOnlineJitHashMulshrolate4RX;
+  } else if (name == "xorshiftmultiplyrx") {
+    return PhOnlineJitHashXorShiftMultiplyRX;
+  } else if (name == "multiplyxorshiftmultiplyrx") {
+    return PhOnlineJitHashMultiplyXorShiftMultiplyRX;
   }
 
   return PhOnlineJitHashMulshrolate2RX;
@@ -94,8 +100,9 @@ void PrintUsage(const char *argv0) {
                " [--hash <name>] [--vector-width <0|1|2|4|8|16>]"
                " [--dump-cuda-source] [--omit-kernels]"
                " [--source-out <path>]\n";
-  std::cout << "Hash names: multiplyshiftr, multiplyshiftrx,\n";
-  std::cout << "            mulshrolate2rx, mulshrolate4rx\n";
+  std::cout << "Hash names: multiplyshiftr, multiplyshiftrx, mulshrolate2rx,\n";
+  std::cout << "            mulshrolate4rx, xorshiftmultiplyrx,\n";
+  std::cout << "            multiplyxorshiftmultiplyrx\n";
 }
 
 }  // namespace

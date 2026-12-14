@@ -196,6 +196,7 @@ CompletePerfectHashTableInitialization(
     Vtbl->SeededHash = SeededHashRoutines[HashFunctionId];
     Vtbl->HashEx = HashExRoutines[HashFunctionId];
     Vtbl->SeededHashEx = SeededHashExRoutines[HashFunctionId];
+    Vtbl->SeededHash16Ex = SeededHash16ExRoutines[HashFunctionId];
 
     //
     // Chm02 uses all of Chm01's runtime lookup and codegen resources, so

@@ -77,8 +77,8 @@
     - Windows run `22531249647`
     - macos run `22531249626`
 - [x] Restrict curated/supported online hash selection to supported modern set only.
-  - Completed: `PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY` now includes only the symmetric 4-hash set:
-    - `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`.
+  - Completed: `PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY` now includes only the symmetric 6-hash set:
+    - `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX`.
   - Completed: removed legacy hash choices from sqlite matrix generation and sample CLI parsers/help text.
   - Completed: sqlite virtual table argument parsing now rejects unsupported hash names instead of silently defaulting.
   - Completed: benchmark parser/help and LLVM JIT hash-iteration unit test now track the supported set.

@@ -306,6 +306,8 @@ Abstract:
 //     2   MultiplyShiftRX (3)
 //     3   Mulshrolate2RX (3)
 //     4   Mulshrolate4RX (5)
+//     5   XorShiftMultiplyRX (3)
+//     6   MultiplyXorShiftMultiplyRX (5)
 // 
 // Mask Functions:
 // 
@@ -536,13 +538,13 @@ Abstract:
 //         and equal-5-bit-count MultiplyShiftR/Mulshrolate2RX to avoid guaranteed
 //         odd-multiplier 0x80000000 fixed-point self-loops whenever its
 //         shifted/rotated bit remains nonzero) and shift/rotate seed bytes are
-//         normalized into valid ranges (1..31 for rotational hashes and FastRange
-//         MultiplyShiftR; 0..HashShift for power-of-two MultiplyShiftR), falling
-//         back to raw RNG draws every 4th attempt after 64 attempts.  Explicit
-//         --Seeds and --Seed3Byte*MaskCounts values take precedence after
-//         normalization.  Specifying this flag reverts all attempts to raw RNG
-//         seed draws for A/B comparison (non-FastRange RX Seed3.Byte1 remains
-//         clamped to [HashShift, 31] for memory safety).
+//         normalized into valid ranges (1..31 for rotational/xorshift hashes and
+//         FastRange MultiplyShiftR; 0..HashShift for power-of-two
+//         MultiplyShiftR), falling back to raw RNG draws every 4th attempt after
+//         64 attempts.  Explicit --Seeds and --Seed3Byte*MaskCounts values take
+//         precedence after normalization.  Specifying this flag reverts all
+//         attempts to raw RNG seed draws for A/B comparison (non-FastRange RX
+//         Seed3.Byte1 remains clamped to [HashShift, 31] for memory safety).
 // 
 //     --UseOriginalSeededHashRoutines
 // 
@@ -709,20 +711,21 @@ Abstract:
 //         When set, tries to hash keys with routines compiled for the table by
 //         the LLVM JIT.  Applies to Chm01 with 32-bit keys, the And mask function,
 //         and all curated hash functions (MultiplyShiftR, MultiplyShiftRX,
-//         Mulshrolate2RX, and Mulshrolate4RX).  When the JIT routines are
-//         available, they take precedence over the AVX2, AVX512 and NEON
-//         routines; when they are not (for example, if LLVM support is absent),
-//         solving continues with those routines.  The UsedJitHashFunction column
-//         of the .csv output file reports whether the JIT routines were used.
+//         Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, and
+//         MultiplyXorShiftMultiplyRX).  When the JIT routines are available,
+//         they take precedence over the AVX2, AVX512 and NEON routines; when
+//         they are not (for example, if LLVM support is absent), solving
+//         continues with those routines.  The UsedJitHashFunction column of the
+//         .csv output file reports whether the JIT routines were used.
 // 
 //         N.B. Only applies when HashAllKeysFirst is set.
 // 
 //     --DoNotTryUseNeonHashFunction
 // 
 //         Disables ARM64 NEON key hashing for MultiplyShiftR, MultiplyShiftRX,
-//         Mulshrolate2RX, and Mulshrolate4RX when HashAllKeysFirst is set.  Both
-//         16-bit and 32-bit vertices support NEON.  A selected hash JIT takes
-//         precedence.
+//         Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, and
+//         MultiplyXorShiftMultiplyRX when HashAllKeysFirst is set.  Both 16-bit
+//         and 32-bit vertices support NEON.  A selected hash JIT takes precedence.
 // 
 //     --DoNotTryUseAvx2MemoryCoverageFunction
 // 

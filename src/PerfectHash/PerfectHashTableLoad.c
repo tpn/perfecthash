@@ -387,7 +387,7 @@ Return Value:
 
     //
     // Validate the hash function ID and ensure the .pht1 header was written
-    // with the post-cull curated 4-hash enumeration (IDs 1..4) so legacy
+    // with the post-cull curated 6-hash enumeration (IDs 1..6) so legacy
     // pre-cull tables cannot silently alias onto a renumbered hash routine.
     //
 

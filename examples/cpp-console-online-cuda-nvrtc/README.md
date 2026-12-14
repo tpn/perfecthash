@@ -52,7 +52,7 @@ cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 ./build/examples/cpp-console-online-cuda-nvrtc/cpp-console-online-cuda-nvrtc \
   --synthetic-keys 14000 \
   --probe-count 16777216 \
-  --hash mulshrolate4rx \
+  --hash xorshiftmultiplyrx \
   --lookup-mode smem \
   --table-load-mode readonly \
   --items-per-thread 8 \
@@ -64,7 +64,7 @@ cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 - `--keys-file <path>` / `--synthetic-keys <N>`
 - `--probe-keys-file <path>` / `--probe-count <N>`
 - `--max-keys <N>` / `--max-probe-keys <N>`
-- `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`)
+- `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`, `xorshiftmultiplyrx`, `multiplyxorshiftmultiplyrx`)
 - `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, ~2.55–2.62 bits/key sharded 8-bit `PilotMphf` supporting full-width 64-bit keys)
 - `--fastrange` (`PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--bipartite` (`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)

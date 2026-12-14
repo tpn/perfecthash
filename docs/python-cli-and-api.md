@@ -134,6 +134,8 @@ The currently curated supported set is:
 - `MultiplyShiftRX`
 - `Mulshrolate2RX`
 - `Mulshrolate4RX`
+- `XorShiftMultiplyRX`
+- `MultiplyXorShiftMultiplyRX`
 
 These names are preserved exactly as they appear in the C codebase.
 

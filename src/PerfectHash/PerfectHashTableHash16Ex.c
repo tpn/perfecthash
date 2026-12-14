@@ -24,10 +24,10 @@ Abstract:
 #define SEED4 Seed4
 #define SEED5 Seed5
 
-#define SEED3_BYTE1 Seed3.Byte1
-#define SEED3_BYTE2 Seed3.Byte2
-#define SEED3_BYTE3 Seed3.Byte3
-#define SEED3_BYTE4 Seed3.Byte4
+#define SEED3_BYTE1 (Seed3.Byte1 & 31u)
+#define SEED3_BYTE2 (Seed3.Byte2 & 31u)
+#define SEED3_BYTE3 (Seed3.Byte3 & 31u)
+#define SEED3_BYTE4 (Seed3.Byte4 & 31u)
 
 NOINLINE
 ULONG
@@ -183,6 +183,82 @@ PerfectHashTableSeededHash16ExMulshrolate4RX(
     Vertex2 = DownsizedKey * SEED2;
     Vertex2 = RotateRight32(Vertex2, SEED3_BYTE3);
     Vertex2 = Vertex2 * SEED5;
+    Vertex2 = Vertex2 >> SEED3_BYTE1;
+
+    Result.LowPart = (USHORT)Vertex1;
+    Result.HighPart = (USHORT)Vertex2;
+
+    return Result.LongPart;
+}
+
+_Use_decl_annotations_
+ULONG
+PerfectHashTableSeededHash16ExXorShiftMultiplyRX(
+    ULONG Key,
+    PULONG Seeds,
+    USHORT Mask
+    )
+{
+    ULONG Seed1;
+    ULONG Seed2;
+    ULONG_BYTES Seed3;
+    ULONG Vertex1;
+    ULONG Vertex2;
+    ULONG DownsizedKey;
+    ULONG_INTEGER Result;
+
+    UNREFERENCED_PARAMETER(Mask);
+
+    Seed1 = Seeds[0];
+    Seed2 = Seeds[1];
+    Seed3.AsULong = Seeds[2];
+    DownsizedKey = Key;
+
+    Vertex1 = (DownsizedKey ^ (DownsizedKey >> SEED3_BYTE2)) * SEED1;
+    Vertex1 = Vertex1 >> SEED3_BYTE1;
+
+    Vertex2 = (DownsizedKey ^ (DownsizedKey >> SEED3_BYTE3)) * SEED2;
+    Vertex2 = Vertex2 >> SEED3_BYTE1;
+
+    Result.LowPart = (USHORT)Vertex1;
+    Result.HighPart = (USHORT)Vertex2;
+
+    return Result.LongPart;
+}
+
+_Use_decl_annotations_
+ULONG
+PerfectHashTableSeededHash16ExMultiplyXorShiftMultiplyRX(
+    ULONG Key,
+    PULONG Seeds,
+    USHORT Mask
+    )
+{
+    ULONG Seed1;
+    ULONG Seed2;
+    ULONG_BYTES Seed3;
+    ULONG Seed4;
+    ULONG Seed5;
+    ULONG Vertex1;
+    ULONG Vertex2;
+    ULONG DownsizedKey;
+    ULONG_INTEGER Result;
+
+    UNREFERENCED_PARAMETER(Mask);
+
+    Seed1 = Seeds[0];
+    Seed2 = Seeds[1];
+    Seed3.AsULong = Seeds[2];
+    Seed4 = Seeds[3];
+    Seed5 = Seeds[4];
+    DownsizedKey = Key;
+
+    Vertex1 = DownsizedKey * SEED1;
+    Vertex1 = (Vertex1 ^ (Vertex1 >> SEED3_BYTE2)) * SEED4;
+    Vertex1 = Vertex1 >> SEED3_BYTE1;
+
+    Vertex2 = DownsizedKey * SEED2;
+    Vertex2 = (Vertex2 ^ (Vertex2 >> SEED3_BYTE3)) * SEED5;
     Vertex2 = Vertex2 >> SEED3_BYTE1;
 
     Result.LowPart = (USHORT)Vertex1;

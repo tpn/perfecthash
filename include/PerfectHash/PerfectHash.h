@@ -2307,8 +2307,18 @@ IsValidSeedMasks(
         3,                                                               \
         DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
     )                                                                    \
-    LAST_ENTRY(                                                          \
+    ENTRY(                                                               \
         Mulshrolate4RX,                                                  \
+        5,                                                               \
+        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
+    )                                                                    \
+    ENTRY(                                                               \
+        XorShiftMultiplyRX,                                              \
+        3,                                                               \
+        DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
+    )                                                                    \
+    LAST_ENTRY(                                                          \
+        MultiplyXorShiftMultiplyRX,                                      \
         5,                                                               \
         DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
     )
@@ -2320,7 +2330,9 @@ IsValidSeedMasks(
     ENTRY(MultiplyShiftR)                                  \
     ENTRY(MultiplyShiftRX)                                 \
     ENTRY(Mulshrolate2RX)                                  \
-    ENTRY(Mulshrolate4RX)
+    ENTRY(Mulshrolate4RX)                                  \
+    ENTRY(XorShiftMultiplyRX)                              \
+    ENTRY(MultiplyXorShiftMultiplyRX)
 
 //
 // Architectural notes on the curated symmetric hash function set (and why
@@ -2356,24 +2368,39 @@ IsValidSeedMasks(
 //    input and forces the bottom k bits of the product to 0; if followed by
 //    rotr32(..., r) >> s (1 <= r <= 32 - s), those constant 0 bits rotate into
 //    surviving bit-planes of the vertex index, rendering half (or more) of the
-//    vertex array unreachable.  Similarly, a zero rotation count (r == 0)
-//    collapses (Key * S1) * S4 into Key * (S1 * S4 mod 2^32) by associativity.
-//    The solver therefore normalizes multiplicative seeds to odd values (with
-//    an even-attempt singly-even alternation on one unpinned multiplier in
-//    Classic non-bipartite mode on MultiplyShiftRX, or on MultiplyShiftR /
-//    Mulshrolate2RX when both legs share the same 5-bit shift/rotate count,
-//    avoiding guaranteed odd-multiplier 0x80000000 fixed-point self-loops
-//    whenever the shifted/rotated 0x80000000 bit remains nonzero) and
-//    normalizes shift/rotate bytes into [1, 31] for rotational hashes and
-//    FastRange MultiplyShiftR, or [0, HashShift] for power-of-two
-//    MultiplyShiftR.  After 64 attempts at a given table size, every 4th
-//    attempt falls back to raw unfiltered RNG seed draws so keysets requiring
-//    zero rotation or even multipliers remain solvable without resizing
-//    (unless --DisableOddSeeds / DisableOddSeeds is explicitly requested; the
-//    memory-safety Seed3.Byte1 >= HashShift clamp on
+//    vertex array unreachable.  Likewise, a zero rotation count (r == 0) leaves
+//    Key * S unrotated in 2RX and collapses (Key * S1) * S4 into
+//    Key * (S1 * S4 mod 2^32) in 4RX by associativity, while a zero xorshift
+//    count (r == 0) evaluates x ^ (x >> 0) == 0, collapsing the entire leg to
+//    constant 0.  The solver therefore normalizes multiplicative seeds to odd
+//    values (with an even-attempt singly-even alternation on one unpinned
+//    multiplier in Classic non-bipartite mode on MultiplyShiftRX, or on
+//    MultiplyShiftR / Mulshrolate2RX when both legs share the same 5-bit
+//    shift/rotate count, avoiding guaranteed odd-multiplier 0x80000000
+//    fixed-point self-loops whenever the shifted/rotated 0x80000000 bit
+//    remains nonzero) and normalizes shift/rotate bytes into [1, 31] for
+//    rotational/xorshift hashes and FastRange MultiplyShiftR, or
+//    [0, HashShift] for power-of-two MultiplyShiftR.  After 64 attempts at a
+//    given table size, every 4th attempt falls back to raw unfiltered RNG seed
+//    draws so keysets requiring zero rotation or even multipliers remain
+//    solvable without resizing (unless --DisableOddSeeds / DisableOddSeeds is
+//    explicitly requested; the memory-safety Seed3.Byte1 >= HashShift clamp on
 //    non-FastRange RX hashes always applies).
 //
-// 3. Legacy Crc32*, Jenkins*, Djb*, Fnv, and post-whitened Scratch (AESENC(Key,
+// 3. Why XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX complement
+//    Mulshrolate2RX and Mulshrolate4RX:
+//
+//    Pure rotate-multiply rotr32(Key * S1, r) * S4 cyclically permutes disjoint
+//    bitfields without XORing them, remaining piecewise affine inside each
+//    residue class Key === c (mod 2^r).  Alternating GF(2) bitwise XOR-shift
+//    x ^ (x >> r) with Z / 2^32 Z carry multiplication mixes high bits directly
+//    into low bit-planes before carry propagation, breaking linearity over both
+//    rings simultaneously in both 1-multiply (XorShiftMultiplyRX) and
+//    2-multiply (MultiplyXorShiftMultiplyRX) forms while vectorizing cleanly
+//    with native logical shifts and XORs (avoiding variable-rotate emulation on
+//    AVX2 and ARM64 NEON).
+//
+// 4. Legacy Crc32*, Jenkins*, Djb*, Fnv, and post-whitened Scratch (AESENC(Key,
 //    Seed), where AddRoundKey runs after SubBytes/MixColumns and thus produces
 //    isomorphic graphs across all seeds unless pre-whitened) were retired for
 //    poor cross-platform portability or poor graph-solving performance.
@@ -2453,7 +2480,9 @@ IsAndHashMaskRequired(
     return !(
         HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId ||
         HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId ||
-        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
+        HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
+        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
     );
 }
 
@@ -3216,8 +3245,8 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         // When set, disables the default normalization of random multiplicative
         // seeds to odd 32-bit integers (with Classic even-attempt singly-even
         // alternation on MultiplyShiftRX and equal-5-bit-count MultiplyShiftR /
-        // Mulshrolate2RX), shift/rotate bytes ([1, 31] for rotational hashes
-        // and FastRange MultiplyShiftR; [0, HashShift] for power-of-two
+        // Mulshrolate2RX), shift/rotate bytes ([1, 31] for rotational/xorshift
+        // hashes and FastRange MultiplyShiftR; [0, HashShift] for power-of-two
         // MultiplyShiftR), and the post-64-attempt 1-in-4 raw RNG fallback,
         // reverting all attempts to unfiltered RNG seed draws for A/B
         // benchmarking while retaining the non-FastRange RX

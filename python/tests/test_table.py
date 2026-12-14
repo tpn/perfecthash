@@ -49,8 +49,23 @@ def test_build_table_accepts_explicit_options_model() -> None:
 
 def test_build_table_preserve_order_runtime_option() -> None:
     keys = [
-        9001, 42, 777, 3, 65531, 19, 1025, 88, 513,
-        7, 12345, 29, 4099, 61, 17, 99, 5,
+        9001,
+        42,
+        777,
+        3,
+        65531,
+        19,
+        1025,
+        88,
+        513,
+        7,
+        12345,
+        29,
+        4099,
+        61,
+        17,
+        99,
+        5,
     ]
 
     with build_table(keys, preserve_order=True) as ordered_table:
@@ -145,36 +160,41 @@ def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
         "I",
         [0] + [((i * 2654435761) ^ 0x13579BDF) & 0xFFFFFFFF for i in range(1, 32769)],
     )
-    out32 = array("I", [0]) * len(keys32)
-    options = BuildTableOptions(
-        hash_function=GoodHashFunction.Mulshrolate4RX,
-        bipartite=True,
-        fast_range=True,
-    )
-    assert options.bipartite is True
-    assert options.fast_range is True
+    for hf in (GoodHashFunction.Mulshrolate4RX, GoodHashFunction.XorShiftMultiplyRX):
+        out32 = array("I", [0xFFFFFFFF]) * len(keys32)
+        options = BuildTableOptions(
+            hash_function=hf,
+            bipartite=True,
+            fast_range=True,
+        )
+        assert options.bipartite is True
+        assert options.fast_range is True
 
-    with build_table(
-        memoryview(keys32),
-        hash_function=options.hash_function,
-        preserve_order=True,
-        fast_range=True,
-    ) as table32:
-        assert table32.bipartite is True
-        assert table32.fast_range is True
-        assert table32.index_into(memoryview(keys32), out32) == 32769
-        assert out32[0] == 0
-        assert out32[32768] == 32768
-        assert out32.tolist() == list(range(32769))
+        with build_table(
+            memoryview(keys32),
+            hash_function=options.hash_function,
+            preserve_order=True,
+            fast_range=True,
+        ) as table32:
+            assert table32.bipartite is True
+            assert table32.fast_range is True
+            assert table32.index_into(memoryview(keys32), out32) == 32769
+            assert out32[0] == 0
+            assert out32[32768] == 32768
+            assert out32.tolist() == list(range(32769))
 
-    with build_table(
-        [1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37],
-        hash_function=GoodHashFunction.Mulshrolate2RX,
-        disable_odd_seeds=True,
-        preserve_order=True,
-    ) as raw_seeds_table:
-        assert raw_seeds_table.disable_odd_seeds is True
-        assert raw_seeds_table.index(1) == 0
+    for hf in (
+        GoodHashFunction.Mulshrolate2RX,
+        GoodHashFunction.MultiplyXorShiftMultiplyRX,
+    ):
+        with build_table(
+            [1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37],
+            hash_function=hf,
+            disable_odd_seeds=True,
+            preserve_order=True,
+        ) as raw_seeds_table:
+            assert raw_seeds_table.disable_odd_seeds is True
+            assert raw_seeds_table.index(1) == 0
 
     from perfecthash.online.rawdog_jit import build_rawdog_jit_table
 
@@ -254,8 +274,7 @@ def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
 
     # Full-width non-downsized 64-bit keys spanning all 64 bits + literal 0 + UINT64_MAX
     keys64 = [0, 0xFFFFFFFFFFFFFFFF] + [
-        ((i * 0x9E3779B97F4A7C15) ^ (i >> 17) ^ 0xBF58476D1CE4E5B9)
-        & 0xFFFFFFFFFFFFFFFF
+        ((i * 0x9E3779B97F4A7C15) ^ (i >> 17) ^ 0xBF58476D1CE4E5B9) & 0xFFFFFFFFFFFFFFFF
         for i in range(1, 2047)
     ]
     with build_table(

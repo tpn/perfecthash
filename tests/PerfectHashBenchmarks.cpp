@@ -243,6 +243,18 @@ bool ParseHashFunction(std::string_view value,
     return true;
   }
 
+  if (lowered == "xorshiftmultiplyrx" || lowered == "xsmrx") {
+    *id = PerfectHashHashXorShiftMultiplyRXFunctionId;
+    *name = "XorShiftMultiplyRX";
+    return true;
+  }
+
+  if (lowered == "multiplyxorshiftmultiplyrx" || lowered == "mxsmrx") {
+    *id = PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
+    *name = "MultiplyXorShiftMultiplyRX";
+    return true;
+  }
+
   return false;
 }
 
@@ -733,7 +745,8 @@ void PrintUsage(const char *exe) {
             << " [--seed1=VALUE] [--seed2=VALUE] [--seed3=VALUE]"
             << " [--seed3-byte1=VALUE] [--seed3-byte2=VALUE]"
             << " [--hash=MultiplyShiftR|MultiplyShiftRX"
-            << "|Mulshrolate2RX|Mulshrolate4RX]"
+            << "|Mulshrolate2RX|Mulshrolate4RX"
+            << "|XorShiftMultiplyRX|MultiplyXorShiftMultiplyRX]"
             << " [--preset=hologramworld-msr]"
             << " [--graph-impl=N]"
             << " [--fixed-attempts=N] [--max-solve-time=N]"
@@ -2904,7 +2917,8 @@ int RunBenchmark(const BenchmarkOptions &base,
     if (wants_vector &&
         !IsGoodPerfectHashHashFunctionId(options.hash_function_id)) {
       std::cerr << "RawDog vector JIT only supports MultiplyShiftR, "
-                   "MultiplyShiftRX, Mulshrolate2RX, and Mulshrolate4RX.\n";
+                   "MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX, "
+                   "XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX.\n";
       return 1;
     }
   }
