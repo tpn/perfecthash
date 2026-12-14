@@ -486,6 +486,7 @@ typedef enum _BATCH_FAULT {
     FailBothPoolPushes,
     FailInstalledPush,
     FailEagerSpareLoad,
+    TimedWinner,
     ExpireDuringSetup,
     ExpireDuringGraphLoad,
     ExpireDuringLastLoad,
@@ -1138,6 +1139,19 @@ LoadWithCoordinatorFailure(
         Graph->CuSolveContext != &Workers->SolveContexts[Call - 1]) {
         return E_UNEXPECTED;
     }
+    if (Probe.Fault == TimedWinner) {
+        //
+        // A deadline disables batching, but a single ordered worker
+        // still owns the Philox sequence for both configured workers.
+        //
+        if (!Context->Table->MaxSolveTimeInSeconds ||
+            Context->CuRuntimeContext->UseBatch ||
+            Context->ActiveSolvingLoops != 1 ||
+            Context->RemainingSolverLoops != 1) {
+            return E_UNEXPECTED;
+        }
+        return OriginalLoadInfo(Graph);
+    }
     if (Probe.Fault == FailLoadAndPop) {
         FailNextPop(Context->Cu);
         return E_OUTOFMEMORY;
@@ -1530,6 +1544,7 @@ CheckBatchFaults(
         { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothPoolPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailInstalledPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { TimedWinner, FALSE, S_OK },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
 #ifndef PH_WINDOWS
@@ -1658,7 +1673,8 @@ CheckBatchFaults(
                 return 1;
             }
 #endif
-        } else if (Probe.Fault == ExpireDuringSetup ||
+        } else if (Probe.Fault == TimedWinner ||
+                   Probe.Fault == ExpireDuringSetup ||
                    Probe.Fault == ExpireDuringLastLoad) {
             Create.NumberOfElements = 6;
             Params[5].Id = TableCreateParameterMaxSolveTimeInSecondsId;
@@ -1673,6 +1689,7 @@ CheckBatchFaults(
         LoadFault = (RundownFault || Probe.Fault == FailLoadAndPop ||
                      Probe.Fault == FailEagerSpareLoad ||
                      Probe.Fault == FailFirstGraphLoad ||
+                     Probe.Fault == TimedWinner ||
                      Probe.Fault == ExpireDuringSetup ||
                      Probe.Fault == ExpireDuringGraphLoad ||
                      Probe.Fault == ExpireDuringLastLoad ||
@@ -1697,7 +1714,9 @@ CheckBatchFaults(
             GraphCuInterface.Verify = VerifyWithBatchFault;
         }
         OriginalReset = GraphCuInterface.Reset;
-        GraphCuInterface.Reset = ResetWithBatchFault;
+        if (Probe.Fault != TimedWinner) {
+            GraphCuInterface.Reset = ResetWithBatchFault;
+        }
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
             Online->Online,
             PerfectHashChm02AlgorithmId,
@@ -1768,11 +1787,12 @@ CheckBatchFaults(
             (Probe.Push && !Probe.RolledBack) ||
             (LoadFault && Probe.Loads !=
              (Probe.Fault == ExpireDuringSetup ? 0 :
-              Probe.Fault == FailLoadAndPop ||
+              Probe.Fault == FailLoadAndPop || Probe.Fault == TimedWinner ||
               Probe.Fault == ExpireDuringGraphLoad ? 1 : 2)) ||
             Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
             Probe.Injected != (!Probe.RowLimit &&
                                !OffsetRetry &&
+                               Probe.Fault != TimedWinner &&
                                Probe.Fault != ScreenOnSecondWorker &&
                                !SecondWinner) ||
             Probe.LaunchMask != (Probe.Fault == FailSecondLaunch ?
@@ -1822,7 +1842,7 @@ CheckBatchFaults(
             Info->Seed3 != (OffsetRetry ? 521346048u : 421337344u)) {
             goto Error;
         }
-        if (SecondWinner || OffsetRetry) {
+        if (SecondWinner || OffsetRetry || Probe.Fault == TimedWinner) {
             ULONG Offset;
             ULONG Actual;
 
@@ -2939,6 +2959,9 @@ typedef enum _SOLVER_REUSE_ACTION {
     FailOutputSync,
     FailOutputQuery,
     FailOutputFence,
+    FailOutputRecord,
+    FailOutputEventSync,
+    FailStagedWait,
     SolutionTarget,
     InvalidDevice,
     InvalidLaunch,
@@ -2974,12 +2997,18 @@ typedef struct _TRANSFER_PROBE {
     PCU_STREAM_SYNCHRONIZE Wait;
     PCU_STREAM_QUERY Query;
     PCU_STREAM_DESTROY Destroy;
+    PCU_EVENT_RECORD Record;
     PCU_EVENT_SYNCHRONIZE Fence;
+    PCU_EVENT_QUERY Poll;
+    PCU_EVENT Event;
+    PALLOCATOR Owner;
     CU_STREAM Stream;
     SOLVER_REUSE_ACTION Action;
     BOOLEAN Injected;
     BOOLEAN Drained;
     BOOLEAN Released;
+    BOOLEAN UseEvent;
+    BOOLEAN Refused;
     ULONG Waits;
     PVOID Output;
     PPH_CU_DEVICE_CONTEXT Device;
@@ -3031,10 +3060,84 @@ CheckOutputRelease(
     _In_ CU_STREAM Stream
     )
 {
+    PPH_CU_DEVICE_CONTEXT Device = Transfer.Device;
+
+    if (Transfer.Action == FailStagedWait) {
+        Transfer.Released = (Transfer.Drained && Stream == Transfer.Stream &&
+                             !Device->PendingHost[0].Allocator);
+        return Transfer.Destroy(Stream);
+    }
+
+    //
+    // A refused record provides no completion evidence. Check that
+    // the solver kept the mapping, then use the real driver to drain
+    // the copy and reclaim the deliberately stranded test mapping.
+    //
+
+    if (Transfer.Action == FailOutputRecord) {
+        if (!Transfer.Refused || Stream != Transfer.Stream ||
+            Device->PendingOutput != Transfer.Output ||
+            !CheckOutputMapping(TRUE) || CU_FAILED(Transfer.Wait(Stream)) ||
+            !VirtualFree(Transfer.Output, Device->PendingOutputSize,
+                         MEM_RELEASE)) {
+            Transfer.Injected = FALSE;
+            return Transfer.Destroy(Stream);
+        }
+        Device->PendingOutput = NULL;
+        Device->PendingOutputSize = 0;
+        Transfer.Drained = TRUE;
+    }
     Transfer.Released = (Transfer.Drained && Stream == Transfer.Stream &&
-                         !Transfer.Device->PendingOutput &&
+                         !Device->PendingOutput &&
                          CheckOutputMapping(FALSE));
     return Transfer.Destroy(Stream);
+}
+
+//
+// The driver takes the stream handle by value. Check its identity
+// before forwarding through the actual cuEventRecord signature.
+//
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE OUTPUT_EVENT_RECORD)(
+    _In_ PCU_EVENT Event,
+    _In_ CU_STREAM Stream
+    );
+
+static
+CU_RESULT
+STDAPICALLTYPE
+CheckOutputRecord(
+    _In_ PCU_EVENT Event,
+    _In_ CU_STREAM Stream
+    )
+{
+    OUTPUT_EVENT_RECORD *Record;
+    CU_RESULT Status;
+
+    if (!Event || Transfer.Event || Transfer.Refused ||
+        Stream != Transfer.Stream || !CheckOutputMapping(TRUE)) {
+        Transfer.Injected = FALSE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    if (Transfer.Action == FailOutputRecord) {
+        Transfer.Refused = TRUE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    Record = (OUTPUT_EVENT_RECORD *)Transfer.Record;
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    Status = Record(Event, Stream);
+    if (CU_SUCCEEDED(Status)) {
+        Transfer.Event = Event;
+    }
+    return Status;
 }
 
 static
@@ -3043,10 +3146,33 @@ CheckOutputFence(
     _In_ PCU_EVENT Event
     )
 {
-    CU_RESULT Status = Transfer.Fence(Event);
+    if (!Event || Event != Transfer.Event || !CheckOutputMapping(TRUE) ||
+        CU_FAILED(Transfer.Fence(Event))) {
+        Transfer.Injected = FALSE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    if (Transfer.Action == FailOutputEventSync) {
+        Transfer.Refused = TRUE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    Transfer.Drained = TRUE;
+    return CUDA_SUCCESS;
+}
 
-    Transfer.Drained = (CU_SUCCEEDED(Status) && CheckOutputMapping(TRUE));
-    return Status;
+static
+CU_RESULT
+CheckOutputPoll(
+    _In_ PCU_EVENT Event
+    )
+{
+    if (!Event || Event != Transfer.Event || !Transfer.Refused ||
+        Transfer.Action != FailOutputEventSync || !CheckOutputMapping(TRUE) ||
+        CU_FAILED(Transfer.Poll(Event))) {
+        Transfer.Injected = FALSE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    Transfer.Drained = TRUE;
+    return CUDA_SUCCESS;
 }
 
 static
@@ -3057,7 +3183,7 @@ CheckOutputQuery(
 {
     CU_RESULT Status;
 
-    if (Transfer.Action == FailOutputFence) {
+    if (Transfer.UseEvent || Transfer.Action == FailStagedWait) {
         return CUDA_ERROR_NOT_READY;
     }
     Status = Transfer.Query(Stream);
@@ -3086,6 +3212,33 @@ FailStreamSync(
         Transfer.Drained = (CU_SUCCEEDED(Status) && Stream == Transfer.Stream);
         return Status;
     }
+    if (Transfer.Action == FailStagedWait) {
+        PPH_CU_HOST_ARRAYS Host = &Transfer.Device->PendingHost[0];
+        CU_RESULT Status;
+        ULONG Index;
+
+        //
+        // Refuse the copy wait, recovery and graph rundown. The next
+        // wait is in device rundown, after graph destruction.
+        //
+
+        if (Stream != Transfer.Stream) {
+            Transfer.Injected = FALSE;
+        }
+        if (++Transfer.Waits <= 3) {
+            return CUDA_ERROR_INVALID_VALUE;
+        }
+        for (Index = 0; Index < ARRAYSIZE(Host->Addresses); Index++) {
+            if (Host->Addresses[Index] == Transfer.Output) {
+                break;
+            }
+        }
+        Status = Transfer.Wait(Stream);
+        Transfer.Drained = (Host->Allocator == Transfer.Owner &&
+                            Index < ARRAYSIZE(Host->Addresses) &&
+                            CU_SUCCEEDED(Status));
+        return Status;
+    }
     if (++Transfer.Waits <= 2) {
         if (Stream != Transfer.Stream || Table->TableDataBaseAddress ||
             WasTableDataHeapAllocated(Table) || !CheckOutputMapping(TRUE)) {
@@ -3097,7 +3250,7 @@ FailStreamSync(
         Stream != Transfer.Stream || !CheckOutputMapping(TRUE)) {
         Transfer.Injected = FALSE;
     }
-    if (Transfer.Action == FailOutputFence) {
+    if (Transfer.UseEvent) {
         return CUDA_ERROR_INVALID_VALUE;
     }
     Table->Context->Cu->StreamSynchronize = Transfer.Wait;
@@ -3131,10 +3284,19 @@ FailWinnerCopy(
         return Transfer.Copy(Destination, Source, Bytes, Stream);
     }
     Cu->MemcpyDtoHAsync = Transfer.Copy;
-    if (!Destination || Graph->Assigned || Table->TableDataBaseAddress ||
-        WasTableDataHeapAllocated(Table) ||
-        Bytes != Info->NumberOfTableElements.QuadPart *
-                 Info->AssignedElementSizeInBytes) {
+    if (!Destination || Table->TableDataBaseAddress ||
+        WasTableDataHeapAllocated(Table)) {
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    if (Transfer.Action == FailStagedWait) {
+        if (Destination != Graph->Assigned ||
+            Bytes != Graph->Info->AssignedSizeInBytes) {
+            return CUDA_ERROR_INVALID_VALUE;
+        }
+        Transfer.Owner = Graph->Allocator;
+    } else if (Graph->Assigned ||
+               Bytes != Info->NumberOfTableElements.QuadPart *
+                        Info->AssignedElementSizeInBytes) {
         return CUDA_ERROR_INVALID_VALUE;
     }
     if (Transfer.Action == FailOutputCopy) {
@@ -3152,8 +3314,17 @@ FailWinnerCopy(
         if (Transfer.Action != FailOutputSync) {
             Cu->StreamQuery = CheckOutputQuery;
         }
-        if (Transfer.Action == FailOutputFence) {
+        if (Transfer.UseEvent) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+            Cu->EventRecord = (PCU_EVENT_RECORD)CheckOutputRecord;
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
             Cu->EventSynchronize = CheckOutputFence;
+            Cu->EventQuery = CheckOutputPoll;
         }
         Cu->StreamSynchronize = FailStreamSync;
     }
@@ -3193,6 +3364,12 @@ CheckSolverReuse(
         { 0, 0, FailOutputQuery },
         { 0, 0, SolveNormally },
         { 0, 0, FailOutputFence },
+        { 0, 0, SolveNormally },
+        { 0, 0, FailOutputRecord },
+        { 0, 0, SolveNormally },
+        { 0, 0, FailOutputEventSync },
+        { 0, 0, CompareGraphs },
+        { 0, 0, FailStagedWait },
         { 2, 0, CpuCollision },
         { 2, 0, CpuCycle },
         { 2, 0, ParanoidCycle },
@@ -3326,8 +3503,11 @@ CheckSolverReuse(
             (!Mixed && (Action == TwoGpuWorkers || Action == OneGpuWorker))) {
             continue;
         }
+        Transfer.UseEvent = (Action == FailOutputFence ||
+                             Action == FailOutputRecord ||
+                             Action == FailOutputEventSync);
         OutputWait = (Action == FailOutputSync || Action == FailOutputQuery ||
-                      Action == FailOutputFence);
+                      Action == FailStagedWait || Transfer.UseEvent);
         if (Debug && (Action == FailOutputCopy || OutputWait)) {
             continue;
         }
@@ -3365,6 +3545,7 @@ CheckSolverReuse(
                             Action == InvalidGpuOrder);
         Flags.CompareGpuAndCpuGraphs = (
             Action == CompareGraphs || Action == CompareImpl2 ||
+            Action == FailStagedWait ||
             ((InjectComparison || InjectPeel) && !Flags.Paranoid)
         );
         if (Action == InvalidGpuOrder) {
@@ -3493,7 +3674,11 @@ CheckSolverReuse(
             Transfer.Wait = Cu->StreamSynchronize;
             Transfer.Query = Cu->StreamQuery;
             Transfer.Destroy = Cu->StreamDestroy;
+            Transfer.Event = NULL;
+            Transfer.Refused = FALSE;
+            Transfer.Record = Cu->EventRecord;
             Transfer.Fence = Cu->EventSynchronize;
+            Transfer.Poll = Cu->EventQuery;
             Transfer.Copy = Cu->MemcpyDtoHAsync;
             if (Action == FailSync) {
 #ifdef PH_WINDOWS
@@ -3552,7 +3737,9 @@ CheckSolverReuse(
             Cu->StreamSynchronize = Transfer.Wait;
             Cu->StreamQuery = Transfer.Query;
             Cu->StreamDestroy = Transfer.Destroy;
+            Cu->EventRecord = Transfer.Record;
             Cu->EventSynchronize = Transfer.Fence;
+            Cu->EventQuery = Transfer.Poll;
             Cu->MemcpyDtoHAsync = Transfer.Copy;
             RELEASE(Cu);
             Transfer.Table = NULL;

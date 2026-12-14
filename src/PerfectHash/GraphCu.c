@@ -245,11 +245,22 @@ End:
 static
 VOID
 ReleaseGraphCuHostArrays(
-    _Inout_ PGRAPH Graph
+    _Inout_ PGRAPH Graph,
+    _Out_opt_ PPH_CU_HOST_ARRAYS Pending
     )
 {
-    PALLOCATOR Allocator;
-    PASSIGNED_MEMORY_COVERAGE Coverage;
+    ULONG Index;
+    PALLOCATOR Allocator = Graph->Allocator;
+    PASSIGNED_MEMORY_COVERAGE Coverage = &Graph->AssignedMemoryCoverage;
+    PVOID *Addresses[] = {
+        PPV(&Graph->Order),
+        PPV(&Graph->Assigned),
+        PPV(&Graph->CuDeviceGraphStaging),
+        PPV(&Coverage->NumberOfAssignedPerPage),
+        PPV(&Coverage->NumberOfAssignedPerCacheLine),
+        PPV(&Coverage->NumberOfAssignedPerLargePage),
+        PPV(&Coverage->SubsetHitsPerGpuSector)
+    };
 
     //
     // Free host buffers allocated from Graph->Allocator (which may reference
@@ -260,32 +271,19 @@ ReleaseGraphCuHostArrays(
     // Graph->CpuGraph's host allocations.
     //
 
-    Allocator = Graph->Allocator;
-    if (Allocator != NULL) {
-        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Order));
-        Allocator->Vtbl->AlignedFreePointer(Allocator, PPV(&Graph->Assigned));
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Graph->CuDeviceGraphStaging)
-        );
-
-        Coverage = &Graph->AssignedMemoryCoverage;
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Coverage->NumberOfAssignedPerPage)
-        );
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Coverage->NumberOfAssignedPerCacheLine)
-        );
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Coverage->NumberOfAssignedPerLargePage)
-        );
-        Allocator->Vtbl->AlignedFreePointer(
-            Allocator,
-            PPV(&Coverage->SubsetHitsPerGpuSector)
-        );
+    if (Pending) {
+        C_ASSERT(ARRAYSIZE(Addresses) == ARRAYSIZE(Pending->Addresses));
+        ASSERT(!Pending->Allocator);
+        Allocator->Vtbl->AddRef(Allocator);
+        Pending->Allocator = Allocator;
+        for (Index = 0; Index < ARRAYSIZE(Addresses); Index++) {
+            Pending->Addresses[Index] = *Addresses[Index];
+            *Addresses[Index] = NULL;
+        }
+    } else if (Allocator) {
+        for (Index = 0; Index < ARRAYSIZE(Addresses); Index++) {
+            Allocator->Vtbl->AlignedFreePointer(Allocator, Addresses[Index]);
+        }
     }
 
     Graph->Vertices3 = NULL;
@@ -343,6 +341,7 @@ ReleaseChm02GraphDeviceArrays(
              Graph->CuEdgeLocks != NULL)) {
 
             CU_DEVICE_POINTER Buffers[7];
+            BOOLEAN Drained = FALSE;
 
             //
             // Clear graph aliases now. If we cannot enter the primary,
@@ -363,8 +362,8 @@ ReleaseChm02GraphDeviceArrays(
 
 #undef TAKE_DEVICE_ARRAY
 
-            if (PushChm02RundownContext(DeviceContext, &Previous)) {
-                CuResult = DrainChm02RundownStream(DeviceContext);
+            if (PushChm02RundownContext(DeviceContext, &Previous, 2)) {
+                CuResult = DrainChm02RundownStream(DeviceContext, &Drained);
                 if (CU_FAILED(CuResult)) {
                     CU_ERROR(GraphCuRundown_StreamSynchronize, CuResult);
                     DeviceContext->RundownFailed = TRUE;
@@ -377,6 +376,22 @@ ReleaseChm02GraphDeviceArrays(
                 if (FAILED(PopChm02Context(DeviceContext, Previous))) {
                     DeviceContext->RundownFailed = TRUE;
                 }
+            }
+
+            //
+            // A failed push or wait can leave a transfer in flight.
+            // The graph may already be at refcount zero. Keep its
+            // arrays and allocator in the primary or spare slot until
+            // the device confirms completion. A failed detach also
+            // prevents publication of a retained file winner.
+            //
+
+            if (!Drained) {
+                ASSERT(Graph->CuDeviceIndex == 1 || Graph->CuDeviceIndex == 2);
+                ReleaseGraphCuHostArrays(
+                    Graph,
+                    &DeviceContext->PendingHost[Graph->CuDeviceIndex - 1]
+                );
             }
         }
     }
@@ -412,7 +427,7 @@ Return Value:
         ReleaseChm02GraphDeviceArrays(Graph);
     }
 
-    ReleaseGraphCuHostArrays(Graph);
+    ReleaseGraphCuHostArrays(Graph, NULL);
 
     //
     // Release applicable COM references.
@@ -1192,10 +1207,10 @@ End:
             (SpareGraph && FAILED(ReleaseGraphCuDeviceArrays(SpareGraph)))) {
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
-        ReleaseGraphCuHostArrays(Graph);
+        ReleaseGraphCuHostArrays(Graph, NULL);
         RELEASE(Graph->CpuGraph);
         if (SpareGraph) {
-            ReleaseGraphCuHostArrays(SpareGraph);
+            ReleaseGraphCuHostArrays(SpareGraph, NULL);
             RELEASE(SpareGraph->CpuGraph);
         }
     }
@@ -1405,6 +1420,7 @@ CollectChm02Candidates(
 
     CuResult = Cu->StreamSynchronize(Device->Stream);
     if (CU_FAILED(CuResult)) {
+        Device->PendingBatch = Copy;
         CU_ERROR(StreamSynchronize, CuResult);
         Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }

@@ -1938,8 +1938,10 @@ ResetChm02Batch(
     );
 
     //
-    // A deadline applies to acceptance of the promoted solution. Avoid
-    // waiting for later candidates before starting an earlier promotion.
+    // Ordered attempts have one owner even with CuConcurrency > 1.
+    // The other devices can screen candidates, but cannot race the
+    // owner on a scalar fallback. A deadline applies to acceptance of
+    // the promoted solution, so avoid waiting for later candidates.
     //
 
     Runtime->UseBatch = FALSE;

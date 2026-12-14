@@ -296,6 +296,16 @@ typedef struct _PH_CU_BUFFER {
 } PH_CU_BUFFER, *PPH_CU_BUFFER;
 
 //
+// Aligned graph allocations, held with their heap when teardown cannot
+// confirm completion of transfers on the owning stream.
+//
+
+typedef struct _PH_CU_HOST_ARRAYS {
+    PALLOCATOR Allocator;
+    PVOID Addresses[7];
+} PH_CU_HOST_ARRAYS, *PPH_CU_HOST_ARRAYS;
+
+//
 // Each unique device in the system that will be participating in graph solving
 // will have an instance of PH_CU_DEVICE_CONTEXT allocated.  This structure is
 // responsible for encapsulating a per-device CUDA context, plus references to
@@ -396,7 +406,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     //
 
     ULONG NumberOfSolveContexts;
-    ULONG Padding;
+    BOOL PendingBatch;
 
     //
     // Base address of array of device graphs (one per solve context).
@@ -422,6 +432,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
 
     PVOID PendingOutput;
     SIZE_T PendingOutputSize;
+    PH_CU_HOST_ARRAYS PendingHost[2];
 
     //
     // One serialized worker per record. Track at most two graphs of
@@ -438,7 +449,8 @@ typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
 
 CU_RESULT
 DrainChm02RundownStream(
-    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Out_opt_ PBOOLEAN Drained
     );
 
 CU_RESULT
@@ -470,7 +482,8 @@ PushChm02Context(
 BOOLEAN
 PushChm02RundownContext(
     _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
-    _Out_ PPCU_CONTEXT Previous
+    _Out_ PPCU_CONTEXT Previous,
+    _In_ ULONG Attempts
     );
 
 HRESULT
