@@ -73,10 +73,11 @@ with tempfile.TemporaryDirectory() as tmp:
     resized = root / "resized"
     resize_flags = (
         "--Rng=Philox43210", "--RngSeed=0", "--AttemptsBeforeTableResize=1",
-        "--MaxNumberOfTableResizes=6", "--IncludeNumberOfTableResizeEventsInOutputPath",
+        "--IncludeNumberOfTableResizeEventsInOutputPath",
         "--IncludeNumberOfTableElementsInOutputPath",
     )
-    run(create, first, resized, *resize_flags)
+    solve_flags = (*resize_flags, "--MaxNumberOfTableResizes=6")
+    run(create, first, resized, *solve_flags)
     check_files(resized, 1)
     with next(resized.glob("*.csv")).open(newline="") as stream:
         row = next(csv.DictReader(stream))
@@ -89,21 +90,35 @@ with tempfile.TemporaryDirectory() as tmp:
     # A second resize to the same destination archives the entire old pair.
     table = resized / name / f"{name}.pht1"
     prior = table.read_bytes(), Path(f"{table}:Info").read_bytes()
-    run(create, first, resized, *resize_flags)
+    run(create, first, resized, *solve_flags)
     check_files(resized, 2)
     archive, = (resized / "old").glob(f"{name}_*")
     saved = archive / table.name
     if not table.is_file() or (saved.read_bytes(), Path(f"{saved}:Info").read_bytes()) != prior:
         raise AssertionError("Expected the prior table and metadata in the archive")
 
+    # Exhaust the resize budget with an existing initial directory. Closing
+    # that directory must not publish it over the good table.
+    initial = resized / f"First_0_{vertices >> resizes}_Chm01_MultiplyShiftR_And"
+    initial.mkdir()
+    marker = initial / "sentinel"
+    marker.write_bytes(b"keep")
+    current = table.read_bytes(), Path(f"{table}:Info").read_bytes()
+    run(create, first, resized, *resize_flags, "--Seeds=1,1,0x1010",
+        f"--MaxNumberOfTableResizes={resizes}", error=0x60040082)
+    if marker.read_bytes() != b"keep" or list((resized / "old").iterdir()) != [archive]:
+        raise AssertionError("Failed resize moved a pre-existing directory")
+    if (table.read_bytes(), Path(f"{table}:Info").read_bytes()) != current:
+        raise AssertionError("Failed resize changed the previous table")
+
     if sys.platform != "win32":
         # A pre-existing link must not redirect the archive outside the output.
         outside = root / "outside"
         outside.mkdir()
         linked = root / "linked"
-        run(create, first, linked, *resize_flags)
+        run(create, first, linked, *solve_flags)
         (linked / "old").symlink_to(outside)
-        run(create, first, linked, *resize_flags, error=0xE0040224)
+        run(create, first, linked, *solve_flags, error=0xE0040224)
         if any(outside.iterdir()) or not (linked / name / table.name).is_file():
             raise AssertionError("Archive followed a symbolic link")
 

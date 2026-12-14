@@ -1163,6 +1163,107 @@ End:
     return Result;
 }
 
+#ifndef PH_WINDOWS
+
+static
+BOOL
+ArchiveAndReplaceDirectory(
+    _In_ PPERFECT_HASH_DIRECTORY Directory,
+    _In_ PPERFECT_HASH_PATH Archive
+    )
+{
+    INT Old;
+    INT Length;
+    ULONG Index;
+    PSTR Name;
+    PSTR Suffix;
+    PSTR Destination;
+    PSTR ArchivePath;
+    CHAR UniqueName[NAME_MAX + 1];
+    BOOL Success = FALSE;
+
+    Destination = CreateStringFromWide(Directory->RenamePath->FullPath.Buffer);
+    if (!Destination) {
+        return FALSE;
+    }
+
+    ArchivePath = CreateStringFromWide(Archive->FullPath.Buffer);
+    if (!ArchivePath) {
+        FREE_PTR(&Destination);
+        return FALSE;
+    }
+
+    //
+    // Pin the "old" directory for both the move and any rollback. Never
+    // follow a symlink at this component, even if it replaces a directory
+    // we just created.
+    //
+
+    Suffix = strrchr(ArchivePath, '/');
+    if (!Suffix || !Suffix[1]) {
+        SetLastError(EINVAL);
+        goto End;
+    }
+    *Suffix++ = '\0';
+    Old = open(ArchivePath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (Old == -1) {
+        SetLastError(errno);
+        goto End;
+    }
+
+    //
+    // Reserve an empty directory that renameat can replace. If the clock
+    // repeats a timestamp, keep the prior archive and try a new suffix.
+    //
+
+    Name = Suffix;
+    for (Index = 1; mkdirat(Old, Name, 0755) != 0; Index++) {
+        if (errno != EEXIST || Index == 0) {
+            SetLastError(errno);
+            goto Close;
+        }
+        Length = snprintf(UniqueName, sizeof(UniqueName), "%s_%u",
+                          Suffix, (unsigned)Index);
+        if (Length < 0 || (SIZE_T)Length >= sizeof(UniqueName)) {
+            SetLastError(ENAMETOOLONG);
+            goto Close;
+        }
+        Name = UniqueName;
+    }
+
+    if (renameat(AT_FDCWD, Destination, Old, Name) != 0) {
+        SetLastError(errno);
+        unlinkat(Old, Name, AT_REMOVEDIR);
+        goto Close;
+    }
+
+    Success = MoveFileExW(Directory->Path->FullPath.Buffer,
+                          Directory->RenamePath->FullPath.Buffer,
+                          0);
+    if (!Success) {
+        //
+        // Restore the prior output if possible. On failure it remains
+        // in the archive.
+        //
+
+        if (renameat(Old, Name, AT_FDCWD, Destination) != 0) {
+            SetLastError(errno);
+            SYS_ERROR(renameat);
+        }
+    }
+
+Close:
+    close(Old);
+
+End:
+    FREE_PTR(&ArchivePath);
+    FREE_PTR(&Destination);
+
+    return Success;
+}
+
+#endif
+
 PERFECT_HASH_DIRECTORY_DO_RENAME PerfectHashDirectoryDoRename;
 
 _Use_decl_annotations_
@@ -1416,27 +1517,6 @@ Return Value:
 
         Success = CreateDirectoryW(Dir->Buffer, NULL);
 
-#ifndef PH_WINDOWS
-        //
-        // Do not follow an existing "old" symlink outside the output tree.
-        //
-
-        if (!Success && GetLastError() == ERROR_ALREADY_EXISTS) {
-            PSTR AnsiPath;
-            struct stat Stat;
-
-            AnsiPath = CreateStringFromWide(Dir->Buffer);
-            if (AnsiPath) {
-                if (lstat(AnsiPath, &Stat) != 0) {
-                    SetLastError(errno);
-                } else if (!S_ISDIR(Stat.st_mode)) {
-                    SetLastError(ENOTDIR);
-                }
-                FREE_PTR(&AnsiPath);
-            }
-        }
-#endif
-
         //
         // Restore the slash.
         //
@@ -1453,6 +1533,7 @@ Return Value:
             }
         }
 
+#ifdef PH_WINDOWS
         //
         // We can now try moving the path at our desired location to the new
         // location in the old subdirectory.
@@ -1480,20 +1561,19 @@ Return Value:
         if (!Success) {
             SYS_ERROR(MoveFileEx);
             Result = PH_E_SYSTEM_CALL_FAILED;
-
-            //
-            // Try to restore the prior output. If this fails, the prior
-            // table remains in the archive.
-            //
-
-            if (!MoveFileExW(Path->FullPath.Buffer,
-                             Directory->RenamePath->FullPath.Buffer,
-                             MoveFileFlags)) {
-                SYS_ERROR(MoveFileEx);
-            }
             RELEASE(Path);
             goto Error;
         }
+
+#else
+        Success = ArchiveAndReplaceDirectory(Directory, Path);
+        if (!Success) {
+            SYS_ERROR(ArchiveAndReplaceDirectory);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            RELEASE(Path);
+            goto Error;
+        }
+#endif
 
         RELEASE(Path);
     }

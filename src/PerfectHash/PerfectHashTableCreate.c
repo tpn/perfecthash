@@ -465,7 +465,21 @@ Return Value:
     Result = CreationRoutines[AlgorithmId](Table);
 
     if (Table->OutputDirectory) {
-        CloseResult = Table->OutputDirectory->Vtbl->Close(Table->OutputDirectory);
+        PPERFECT_HASH_DIRECTORY Directory = Table->OutputDirectory;
+
+        //
+        // Close can publish a pending resize even when a pre-existing
+        // directory contains unrelated files. Only publish a solved table.
+        // Exhausting the resize budget is an informational result.
+        //
+
+        if (Result != S_OK) {
+            AcquirePerfectHashDirectoryLockExclusive(Directory);
+            RELEASE(Directory->RenamePath);
+            ReleasePerfectHashDirectoryLockExclusive(Directory);
+        }
+
+        CloseResult = Directory->Vtbl->Close(Directory);
         if (FAILED(CloseResult)) {
 
             //
