@@ -344,6 +344,24 @@ RunCase(
     Info.SubsetHitsPerGpuSectorSizeInBytes = HotKeys ?
         Info.AssignedArrayNumberOfGpuSectors * sizeof(ULONG) : 0;
     Info.CuVertexLocksSizeInBytes = (ULONGLONG)Vertices * 8;
+
+    if (HotKeys) {
+        //
+        // A value missing from the table must select the host hash path,
+        // never a neighboring edge.  Also reject an oversized map before
+        // accessing its values or writing beyond the reserved space.
+        //
+
+        ResetCoverage(&Gpu, &Actual, 0xcc);
+        Subset.NumberOfValues = KeyCount + 1;
+        CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
+        Subset.NumberOfValues = HotKeys;
+        Hot[0] = 1;
+        CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
+        Hot[0] = Keys[0];
+        CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_OK);
+    }
+
     LocksSize = CU_COVERAGE_SCRATCH_BYTES(&Info);
     LocksSize += HotKeys * sizeof(ULONG);
     CUDA_CHECK(cudaMalloc((PVOID *)&Gpu.CuVertexLocks, LocksSize));
@@ -363,20 +381,7 @@ RunCase(
     }
 
     if (HotKeys) {
-        //
-        // A value missing from the table must select the host hash path,
-        // never a neighboring edge.  Also reject an oversized map before
-        // accessing its values or writing beyond the reserved space.
-        //
-
-        ResetCoverage(&Gpu, &Actual, 0xcc);
-        Subset.NumberOfValues = KeyCount + 1;
-        CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
-        Subset.NumberOfValues = HotKeys;
-        Hot[0] = 1;
-        CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_FALSE);
-        Hot[0] = Keys[0];
-        CHECK(GraphCuCoverageV2(&Gpu, CuCoveragePrepare) == S_OK);
+        CHECK(GraphCuCoverageV2(&Gpu, CuCoverageUpload) == S_OK);
     }
 
     //
@@ -465,6 +470,12 @@ main(
     }
     CHECK(!RunCase(0, FALSE, FALSE, 5, 6, Stream));
     CHECK(!RunCase(0, FALSE, FALSE, 5, MAX_HOT_KEYS + 1, Stream));
+    //
+    // The first line gets 19 visits.  It affects maxima but falls
+    // beyond the last bin of the 32-bit CPU histogram.
+    //
+
+    CHECK(!RunCase(0, FALSE, FALSE, 17, 18, Stream));
     CHECK(!RunCase(0, FALSE, FALSE, MAX_HOT_KEYS, MAX_HOT_KEYS + 1, Stream));
     CUDA_CHECK(cudaStreamDestroy(Stream));
     CUDA_CHECK(cudaDeviceReset());

@@ -39,9 +39,7 @@ EXTERN_C_END
 static
 HRESULT
 PrepareCoverageIndices(
-    _Inout_ PGRAPH Graph,
-    _Out_ uint32_t *Indices,
-    _In_ cudaStream_t Stream
+    _Inout_ PGRAPH Graph
     )
 {
     const KEYS_SUBSET *Subset = Graph->Context->KeysSubset;
@@ -90,14 +88,6 @@ PrepareCoverageIndices(
         Host[Index] = Edge;
     }
 
-    if (cudaMemcpyAsync(Indices,
-                        Host,
-                        sizeof(ULONG) * Count,
-                        cudaMemcpyHostToDevice,
-                        Stream) != cudaSuccess ||
-        cudaStreamSynchronize(Stream) != cudaSuccess) {
-        return PH_E_CUDA_ERROR;
-    }
     return S_OK;
 }
 
@@ -168,6 +158,7 @@ StoreCoverage(
     Coverage->NumberOfEmptyGpuCacheLines =
         Coverage->TotalNumberOfGpuCacheLines - Summary.UsedGpuLines;
 
+    Coverage->TotalNumberOfAssigned = 0;
     for (Index = 1; Index < ARRAYSIZE(Summary.Lines); Index++) {
         if (Summary.Lines[Index]) {
             Coverage->TotalNumberOfAssigned += Index * Summary.Lines[Index];
@@ -219,15 +210,29 @@ GraphCuCoverageV2(
     uint8_t *Pages;
     uint8_t *Lines;
 
+    if (Operation == CuCoveragePrepare) {
+        return Subset ? PrepareCoverageIndices(Graph) : E_INVALIDARG;
+    }
     if (!Base || Prefix + PageBytes + LineBytes > Capacity) {
         return E_UNEXPECTED;
     }
     Indices = (uint32_t *)(Base + Capacity);
-    if (Operation == CuCoveragePrepare) {
-        if (!Subset) {
+    if (Operation == CuCoverageUpload) {
+        const KEYS_SUBSET *Keys = Graph->Context->KeysSubset;
+
+        if (!Subset || Narrow || !Keys || !Keys->NumberOfValues ||
+            Keys->NumberOfValues > Graph->NumberOfKeys) {
             return E_INVALIDARG;
         }
-        return PrepareCoverageIndices(Graph, Indices, Stream);
+        if (cudaMemcpyAsync(Indices,
+                            Graph->Assigned,
+                            sizeof(ULONG) * Keys->NumberOfValues,
+                            cudaMemcpyHostToDevice,
+                            Stream) != cudaSuccess ||
+            cudaStreamSynchronize(Stream) != cudaSuccess) {
+            return PH_E_CUDA_ERROR;
+        }
+        return S_OK;
     }
 
     Sectors = (uint32_t *)(Device + 1);

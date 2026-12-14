@@ -809,28 +809,14 @@ Return Value:
 #define ALLOC_PURE_DEVICE_ARRAY(Field, SizeName) \
     ALLOC_DEVICE_BYTES(Field, Info->SizeName##SizeInBytes)
 
-    //
-    // Preserve the edge map past both peeling frontiers.  The graph
-    // dimensions are ULONGs and CUDA requires a 64-bit address space.
-    //
-
-    ScratchBytes = CU_COVERAGE_SCRATCH_BYTES(Info);
-    if (BestMemoryCoverageForKeysSubset(Context) &&
-        Context->KeysSubset->NumberOfValues <= Graph->NumberOfKeys) {
-        ScratchBytes += (ULONGLONG)Context->KeysSubset->NumberOfValues *
-                        sizeof(ULONG);
-    }
-
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceOrder, Order);
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceAssigned, Assigned);
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertices3, Vertices3);
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertexPairs, VertexPairs);
     ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
-    ALLOC_DEVICE_BYTES(CuVertexLocks, ScratchBytes);
     ALLOC_PURE_DEVICE_ARRAY(CuEdgeLocks, CuEdgeLocks);
 
 #undef ALLOC_PURE_DEVICE_ARRAY
-#undef ALLOC_DEVICE_BYTES
 
 #define ALLOC_HOST_ALIGNED_ARRAY(Name, Type)        \
     if (!Graph->Name) {                             \
@@ -1082,6 +1068,41 @@ Finalize:
 
     ASSERT(Result == S_OK);
 
+    //
+    // Resolve the subset before reserving device space past the peeling
+    // frontiers.  A CPU fallback needs no persistent edge map.
+    //
+
+    ScratchBytes = CU_COVERAGE_SCRATCH_BYTES(Info);
+    Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
+        GraphCuFinalizeCoverage;
+    if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
+        Result = Cu->Coverage(Graph, CuCoveragePrepare);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+        if (Result == S_FALSE) {
+            Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
+                GraphCalculateAssignedMemoryCoverageForKeysSubset;
+            Result = S_OK;
+        } else {
+            ScratchBytes += (ULONGLONG)Context->KeysSubset->NumberOfValues *
+                            sizeof(ULONG);
+        }
+    }
+
+    ALLOC_DEVICE_BYTES(CuVertexLocks, ScratchBytes);
+
+#undef ALLOC_DEVICE_BYTES
+
+    if (WantsAssignedMemoryCoverageForKeysSubset(Graph) &&
+        USES_CU_COVERAGE(Graph)) {
+        Result = Cu->Coverage(Graph, CuCoverageUpload);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
+
     Graph->Flags.IsInfoLoaded = TRUE;
     Graph->LastLoadedNumberOfVertices = Graph->NumberOfVertices;
 
@@ -1094,20 +1115,6 @@ Finalize:
         Graph->Vertices3 = Graph->CpuGraph->Vertices3;
         Graph->VertexPairs = Graph->CpuGraph->VertexPairs;
         Graph->Vtbl->RegisterSolved = Graph->CpuGraph->Vtbl->RegisterSolved;
-    }
-
-    Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
-        GraphCuFinalizeCoverage;
-    if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
-        Result = Cu->Coverage(Graph, CuCoveragePrepare);
-        if (FAILED(Result)) {
-            goto Error;
-        }
-        if (Result == S_FALSE) {
-            Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
-                GraphCalculateAssignedMemoryCoverageForKeysSubset;
-            Result = S_OK;
-        }
     }
 
     //

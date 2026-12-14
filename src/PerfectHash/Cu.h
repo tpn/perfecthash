@@ -2125,6 +2125,7 @@ typedef PERFECT_HASH_CUDA_ASSIGN *PPERFECT_HASH_CUDA_ASSIGN;
 
 typedef enum _CU_COVERAGE_OPERATION {
     CuCoveragePrepare,
+    CuCoverageUpload,
     CuCoverageCalculate,
     CuCoverageCopy
 } CU_COVERAGE_OPERATION;
