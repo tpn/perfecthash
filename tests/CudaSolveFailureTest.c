@@ -391,8 +391,12 @@ CompareTestKeys(
     _In_ const void *Right
     )
 {
-    const ULONG A = *(const ULONG *)Left;
-    const ULONG B = *(const ULONG *)Right;
+    ULONG A;
+    ULONG B;
+
+    // The online and internal entry points take uint32_t and ULONG.
+    memcpy(&A, Left, sizeof(A));
+    memcpy(&B, Right, sizeof(B));
 
     return (A > B) - (A < B);
 }
@@ -767,6 +771,10 @@ ResetWithBatchFault(
         Runtime->LaunchBatch = LaunchBatchWithFault;
         Result = OriginalReset(Graph);
         Runtime->LaunchBatch = Probe.Launch;
+
+        // Entry required UseBatch. A failed scratch reservation can
+        // explicitly switch the coordinator to ordered scalar attempts.
+        Probe.Fallback = !Runtime->UseBatch;
         if (SUCCEEDED(Result) && Runtime->Current &&
             Runtime->Current->Deleted == Graph->NumberOfKeys) {
             Probe.Published = TRUE;
@@ -882,7 +890,8 @@ CheckBatchHashes(
             );
             GraphCuInterface.Reset = OriginalReset;
             if (Result != S_OK || !Table ||
-                (Support == S_OK && (!Probe.LaunchMask || !Probe.Published))) {
+                (Support == S_OK && !Probe.Fallback &&
+                 (!Probe.LaunchMask || !Probe.Published))) {
                 goto Error;
             }
             Result = PhOnlineJitIndex32Batch(Table, Keys, ARRAYSIZE(Keys),
@@ -2607,8 +2616,7 @@ CheckSolverReuse(
         if (Result != S_OK) {
             goto End;
         }
-        Oracle = (Debug || Action == SkipCheck ||
-                  Action == ParanoidCheck || Action == CompareGraphs);
+        Oracle = (Debug || Action == ParanoidCheck || Action == CompareGraphs);
         for (GraphIndex = 0; GraphIndex < Context->NumberOfGpuGraphs;
              GraphIndex++) {
             Graph = Context->GpuGraphs[GraphIndex];

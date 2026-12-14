@@ -204,8 +204,7 @@ Return Value:
 
     if (IsCudaDebugGraph(Graph) ||
         TableCreateFlags.CompareGpuAndCpuGraphs ||
-        TableCreateFlags.Paranoid ||
-        TableCreateFlags.SkipGraphVerification) {
+        TableCreateFlags.Paranoid) {
         Result = Graph->Vtbl->CreateInstance(Graph,
                                              NULL,
                                              &IID_PERFECT_HASH_GRAPH,
@@ -293,6 +292,8 @@ ReleaseGraphCuHostArrays(
 
     Graph->Vertices3 = NULL;
     Graph->VertexPairs = NULL;
+    Graph->Flags.IsInfoLoaded = FALSE;
+    Graph->LastLoadedNumberOfVertices = 0;
 }
 
 GRAPH_RUNDOWN GraphCuRundown;
@@ -875,7 +876,7 @@ Return Value:
     }                                                 \
     (Owner)->Name = (Type)Allocation
 
-    if (IsCudaDebugGraph(Graph) || TableCreateFlags.CompareGpuAndCpuGraphs) {
+    if (Graph->CpuGraph) {
         RESIZE_HOST_ARRAY(Graph, Order, PLONG);
     }
     if (Chm02NeedsHostAssigned(Graph)) {
@@ -1036,9 +1037,6 @@ Finalize:
         }
     }
 
-    Graph->Flags.IsInfoLoaded = TRUE;
-    Graph->LastLoadedNumberOfVertices = Graph->NumberOfVertices;
-
     if (Graph->CpuGraph) {
         Result = Graph->CpuGraph->Vtbl->LoadInfo(Graph->CpuGraph);
         if (FAILED(Result)) {
@@ -1092,7 +1090,18 @@ End:
     }
 
     //
-    // Another worker can still solve the table and keep the pool alive.
+    // Publish only after the oracle and any required spare have loaded.
+    //
+
+    if (SUCCEEDED(Result)) {
+        Graph->Flags.IsInfoLoaded = TRUE;
+        Graph->LastLoadedNumberOfVertices = Graph->NumberOfVertices;
+        return Result;
+    }
+
+    //
+    // Another worker can still solve the table. The pool is discarded
+    // after all workers and output callbacks finish.
     // Both graphs belong to this worker during its initial load, even
     // if the recursive spare load failed midway. A lazy spare load after
     // a win must leave the retained winner intact.
@@ -2268,11 +2277,12 @@ GraphCuIsAcyclic(
     }
 
     //
-    // Explicit comparison checks rejections as well as winners. A cyclic
-    // graph has no complete order to download or validate.
+    // Explicit comparison and paranoid mode check rejected peels as
+    // well as winners. A cyclic graph has no complete order to validate.
     //
 
     Compare = (BOOLEAN)(
+        IsGraphParanoid(Graph) ||
         Graph->Context->Table->TableCreateFlags.CompareGpuAndCpuGraphs != 0
     );
     GpuCyclic = (Result == PH_E_GRAPH_CYCLIC_FAILURE);
@@ -2357,13 +2367,11 @@ GraphCuIsAcyclic(
     }
 
     //
-    // GPU assignment (Cu->Assign) consumes DeviceGraph->Order (CuDeviceOrder)
-    // directly in device VRAM, and no non-debug host path or file writer reads
-    // Graph->Order or Graph->CpuGraph->Order.  Copy CuDeviceOrder back to host
-    // memory only for the debug oracle or an explicit CPU comparison.
+    // GPU assignment consumes CuDeviceOrder directly. Only the host
+    // oracle needs to read and validate the order.
     //
 
-    if (IsCudaDebugGraph(Graph) || Compare) {
+    {
         CU_RESULT CuResult;
         HRESULT CpuAcyclicResult;
         HRESULT GpuOrderValidationResult;
@@ -2498,19 +2506,6 @@ GraphCuIsAcyclic(
                         "[GraphCuIsAcyclic] Order arrays match CPU oracle.\n");
             }
         }
-
-        CopyMemory(Graph->CpuGraph->Order,
-                   Graph->Order,
-                   (SIZE_T)Info->OrderSizeInBytes);
-    }
-
-    Graph->CpuGraph->Flags.IsAcyclic = TRUE;
-    Graph->CpuGraph->DeletedEdgeCount = NumberOfKeys;
-
-    if (IsUsingAssigned16(Graph)) {
-        Graph->CpuGraph->Order16Index = 0;
-    } else {
-        Graph->CpuGraph->OrderIndex = 0;
     }
 
 Acyclic:

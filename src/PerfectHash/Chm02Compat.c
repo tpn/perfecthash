@@ -151,7 +151,6 @@ Return Value:
     ULONGLONG LastClosest;
     ULONGLONG NumberOfKeys;
     GRAPH_INFO Info;
-    GRAPH_INFO PrevInfo;
     PALLOCATOR Allocator;
     HANDLE OutputHandle = NULL;
     PHANDLE Event;
@@ -470,7 +469,13 @@ RetryWithLargerTableSize:
 
     if (++Attempt > 1) {
         ASSERT(Context->ResizeLimit > 0);
-        Result = PrepareGraphInfoChm02(Table, &Info, &PrevInfo);
+
+        //
+        // A worker that ran out of memory can miss a resize. The prior
+        // table size cannot establish its CPU coverage buffer capacity.
+        //
+
+        Result = PrepareGraphInfoChm02(Table, &Info, NULL);
         if (FAILED(Result)) {
             PH_ERROR(CreatePerfectHashTableImplChm02_PrepareGraphInfo, Result);
             goto Error;
