@@ -396,14 +396,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     //
 
     ULONG NumberOfSolveContexts;
-
-    //
-    // Each graph associated with this device gets an index assigned to its
-    // Graph->CuDeviceIndex field, which is obtained by InterlockIncrement()
-    // against the following counter.
-    //
-
-    volatile LONG NextDeviceIndex;
+    ULONG Padding;
 
     //
     // Base address of array of device graphs (one per solve context).
@@ -423,6 +416,14 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
 
     //
+    // An unpublished direct output must outlive any queued DMA even
+    // when both the winner wait and its recovery wait report errors.
+    //
+
+    PVOID PendingOutput;
+    SIZE_T PendingOutputSize;
+
+    //
     // One serialized worker per record. Track at most two graphs of
     // seven arrays each plus the graph descriptors, device attributes,
     // keys, graph info and batch scratch. The device record outlives
@@ -434,6 +435,11 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
 
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
+
+CU_RESULT
+DrainChm02RundownStream(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
 
 CU_RESULT
 AllocateChm02Buffer(

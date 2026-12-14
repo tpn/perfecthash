@@ -364,7 +364,7 @@ ReleaseChm02GraphDeviceArrays(
 #undef TAKE_DEVICE_ARRAY
 
             if (PushChm02RundownContext(DeviceContext, &Previous)) {
-                CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
+                CuResult = DrainChm02RundownStream(DeviceContext);
                 if (CU_FAILED(CuResult)) {
                     CU_ERROR(GraphCuRundown_StreamSynchronize, CuResult);
                     DeviceContext->RundownFailed = TRUE;
@@ -614,6 +614,9 @@ RecreateGraphCuOracle(
 // The device always uses implementation 3. Keep the shared size zero
 // for implementation 1 and 2 CPU workers, which allocate adjacency lists
 // instead of a Vertices3 array and use the sizes in GRAPH_INFO to reset.
+// PrepareGraphInfoChm01 enables 16-bit vertices only for implementation
+// 3. In that case Vertices3SizeInBytes already includes the narrow size.
+// The adjacency-list fallback below therefore always uses 32-bit IDs.
 //
 
 static

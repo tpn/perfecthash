@@ -163,7 +163,8 @@ HRESULT
 WaitForChm02WinnerStream(
     _In_ PGRAPH Graph,
     _Out_writes_bytes_opt_(SizeInBytes) PVOID Output,
-    _In_ SIZE_T SizeInBytes
+    _In_ SIZE_T SizeInBytes,
+    _Out_ PBOOLEAN CopyPending
     )
 {
     PCU Cu;
@@ -174,6 +175,7 @@ WaitForChm02WinnerStream(
     PPH_CU_SOLVE_CONTEXT SolveContext;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
 
+    *CopyPending = FALSE;
     SolveContext = Graph->CuSolveContext;
     DeviceContext = SolveContext->DeviceContext;
     Cu = DeviceContext->Cu;
@@ -191,6 +193,7 @@ WaitForChm02WinnerStream(
 
     if (!Graph->Assigned) {
         if (Output) {
+            *CopyPending = TRUE;
             CuResult = Cu->MemcpyDtoHAsync(
                 Output,
                 (CU_DEVICE_POINTER)Graph->CuDeviceAssigned,
@@ -207,6 +210,8 @@ WaitForChm02WinnerStream(
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(WaitForChm02WinnerStream_StreamSynchronize, CuResult);
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            } else {
+                *CopyPending = FALSE;
             }
         }
     } else {
@@ -218,14 +223,16 @@ WaitForChm02WinnerStream(
     }
 
     //
-    // A failed copy or wait can leave a transfer in flight.  Drain the
-    // owned stream before the caller releases the destination.
+    // Even a failed submit can leave a transfer in flight. If recovery
+    // fails too, keep the unpublished mapping through pool rundown.
     //
 
     if (FAILED(Result)) {
         CuResult = Cu->StreamSynchronize(SolveContext->Stream);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(WaitForChm02WinnerStream_Drain, CuResult);
+        } else {
+            *CopyPending = FALSE;
         }
     }
 
@@ -262,6 +269,7 @@ MaterializeChm02Winner(
     SIZE_T SizeInBytes = 0;
     BOOLEAN LargePages = FALSE;
     BOOLEAN Retain;
+    BOOLEAN CopyPending;
     PPERFECT_HASH_TABLE Table = Graph->Context->Table;
     PTABLE_INFO_ON_DISK Info = Table->TableInfoOnDisk;
 
@@ -320,14 +328,24 @@ MaterializeChm02Winner(
     }
 
     if (IsCuGraph(Graph)) {
-        Result = WaitForChm02WinnerStream(Graph, Output, SizeInBytes);
+        Result = WaitForChm02WinnerStream(Graph, Output, SizeInBytes,
+                                          &CopyPending);
         if (FAILED(Result)) {
-            if (Output &&
-                !VirtualFree(Output,
-                             VFS(LargePages ?
-                                 ALIGN_UP(SizeInBytes, GetLargePageMinimum()) :
-                                 SizeInBytes),
-                             MEM_RELEASE)) {
+            SIZE_T ReleaseSize = VFS(
+                LargePages ? ALIGN_UP(SizeInBytes, GetLargePageMinimum()) :
+                             SizeInBytes
+            );
+
+            if (CopyPending) {
+                PPH_CU_DEVICE_CONTEXT Device;
+
+                Device = Graph->CuSolveContext->DeviceContext;
+                ASSERT(!Device->PendingOutput);
+                Device->PendingOutput = Output;
+                Device->PendingOutputSize = ReleaseSize;
+            } else if (Output && !VirtualFree(Output,
+                                              ReleaseSize,
+                                              MEM_RELEASE)) {
                 SYS_ERROR(VirtualFree);
                 PH_RAISE(E_UNEXPECTED);
             }
@@ -1156,9 +1174,8 @@ Return Value:
         Graph->Flags.SkipVerification =
             (TableCreateFlags.SkipGraphVerification != FALSE);
 
-        Graph->CuDeviceIndex =
-            InterlockedIncrement(&SolveContext->DeviceContext->NextDeviceIndex);
-
+        // Preserve the one-based graph index for diagnostics.
+        Graph->CuDeviceIndex = (SolveContext->HostGraph ? 2 : 1);
         Graph->CuSolveContext = SolveContext;
 
         ASSERT(SolveContext->DeviceGraph != NULL);
@@ -2179,7 +2196,7 @@ Routine Description:
     //
     // A failed launch can invalidate a solver pool, even when the
     // caller sees a translated error such as PH_E_TABLE_VERIFICATION_FAILED.
-    // All submitted work has drained. Discard the pool
+    // Drain pending winner copies in rundown. Discard the pool
     // after an allocation failure, including any remaining device keys
     // and CPU oracle storage, even when another worker succeeded.
     //

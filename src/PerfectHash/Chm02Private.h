@@ -30,6 +30,10 @@ PERFECT_HASH_MAIN_WORK_CALLBACK ProcessGraphCallbackChm02;
 // File creation truncates existing contents even if Close subsequently
 // restores the original size. Let the project files finish preparation
 // before the shared headers, and open the table and stream last.
+// The shared Chm01 callbacks prepare ordinary rebuilds in place. The
+// stream depends on its open parent, so a metadata open failure can
+// still leave that parent truncated. These passes protect the binary
+// pair from earlier failures, including CUDA teardown errors.
 //
 
 typedef enum _CHM02_PREPARE_PASS {

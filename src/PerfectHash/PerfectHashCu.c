@@ -997,9 +997,9 @@ FreeChm02Buffers(
 }
 
 //
-// Retain only entries whose identity is still unknown. A successful
-// query retires an entry even if it names a different allocation or
-// the final free reports an error. Never replay an unverified free.
+// A free may take effect despite reporting an error. Leave ambiguous
+// entries for the next pass. Each pass must independently confirm the
+// original allocation before a retry. Retire missing or reused addresses.
 //
 
 static
@@ -1024,10 +1024,41 @@ DrainChm02DeferredFrees(
             CuResult = Cu->MemFree(Buffer->Address);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(DrainChm02DeferredFrees_MemFree, CuResult);
+                continue;
             }
         }
         Buffer->Address = 0;
     }
+}
+
+//
+// Both graph and final device rundown hold the owning context. A
+// failed synchronization alone is not proof that the DMA stopped.
+// Preserve the error even if a separate query confirms completion.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+DrainChm02RundownStream(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    CU_STREAM Stream = DeviceContext->Stream;
+    CU_RESULT Result = Cu->StreamSynchronize(Stream);
+
+    if (DeviceContext->PendingOutput &&
+        (CU_SUCCEEDED(Result) || CU_SUCCEEDED(Cu->StreamQuery(Stream)))) {
+        if (!VirtualFree(DeviceContext->PendingOutput,
+                         DeviceContext->PendingOutputSize,
+                         MEM_RELEASE)) {
+            SYS_ERROR(VirtualFree);
+            PH_RAISE(E_UNEXPECTED);
+        }
+        DeviceContext->PendingOutput = NULL;
+        DeviceContext->PendingOutputSize = 0;
+    }
+    return Result;
 }
 
 static
@@ -1055,7 +1086,7 @@ FreeCuDeviceContextBuffers(
     }
 
     if (DeviceContext->Stream) {
-        CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
+        CuResult = DrainChm02RundownStream(DeviceContext);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(FreeCuDeviceContextBuffers_StreamSynchronize, CuResult);
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -1088,6 +1119,18 @@ FreeCuDeviceContextBuffers(
     }
 
     if (DeviceContext->Stream) {
+        //
+        // A preceding free may have drained the stream. If even the
+        // last wait and query fail, leave the mapping intact. Destroying
+        // a stream alone does not establish completion.
+        //
+
+        if (DeviceContext->PendingOutput) {
+            CuResult = DrainChm02RundownStream(DeviceContext);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);
+            }
+        }
         CuResult = Cu->StreamDestroy(DeviceContext->Stream);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(FreeCuDeviceContextBuffers_StreamDestroy, CuResult);
@@ -1096,8 +1139,8 @@ FreeCuDeviceContextBuffers(
     }
 
     //
-    // Recheck inconclusive IDs once after stream and module teardown,
-    // while the same primary context is still current.
+    // Recheck inconclusive IDs and failed frees once after stream and
+    // module teardown, while the same primary context is still current.
     //
 
     DrainChm02DeferredFrees(DeviceContext);

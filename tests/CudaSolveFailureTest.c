@@ -473,7 +473,8 @@ typedef enum _BATCH_FAULT {
     FailGraphRundown,
     FailPoolRundown,
     FailOnlineRundown,
-    DenyFourOnlineFrees,
+    DenyFirstDeferredFree,
+    FailAfterDeferredFree,
     DenyIdentityQueries,
     FailGraphRundownPush,
     FailBothGraphPushes,
@@ -1073,14 +1074,15 @@ ExpectedFreeCalls(
     VOID
     )
 {
-    return (Probe.Fault == DenyFourOnlineFrees ? 5u :
+    return (Probe.Fault == DenyFirstDeferredFree ? 6u :
+            Probe.Fault == FailAfterDeferredFree ? 5u :
             Probe.Fault == DenyIdentityQueries ? 2u : 1u);
 }
 
 //
-// Refuse inline frees so only the deferred drain can reclaim the
-// buffer, or report an error after it was freed. Count each attempt
-// without ever passing a duplicate to the driver.
+// Refuse all four inline calls, then fail the first deferred free
+// either before or after CUDA releases the buffer. Only the first
+// case may reach a sixth call. Never forward a duplicate to CUDA.
 //
 
 static
@@ -1105,7 +1107,9 @@ FailRundownFree(
     }
 
     Probe.Injected = CU_SUCCEEDED(Status);
-    return (ExpectedFreeCalls() > 1 ? Status : CUDA_ERROR_INVALID_VALUE);
+    return (Probe.Fault == DenyFirstDeferredFree ||
+            Probe.Fault == DenyIdentityQueries ?
+            Status : CUDA_ERROR_INVALID_VALUE);
 }
 
 //
@@ -1330,7 +1334,8 @@ VerifyWithBatchFault(
     Probe.Verified = (Result == S_OK);
     if (Probe.Verified &&
         (Probe.Fault == FailOnlineRundown ||
-         Probe.Fault == DenyFourOnlineFrees ||
+         Probe.Fault == DenyFirstDeferredFree ||
+         Probe.Fault == FailAfterDeferredFree ||
          Probe.Fault == DenyIdentityQueries ||
          Probe.Fault == FailInstalledPush ||
          Probe.Fault == FailGraphRundownPush ||
@@ -1355,7 +1360,8 @@ VerifyWithBatchFault(
             }
             Device->PointerGetAttributes = FailIdentityQueries;
         } else if (Probe.Fault != FailOnlineRundown &&
-                   Probe.Fault != DenyFourOnlineFrees) {
+                   Probe.Fault != DenyFirstDeferredFree &&
+                   Probe.Fault != FailAfterDeferredFree) {
             if (CU_FAILED(Context->Cu->CtxPopCurrent(&Probe.Caller))) {
                 return E_UNEXPECTED;
             }
@@ -1512,7 +1518,8 @@ CheckBatchFaults(
         { FailGraphRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailOnlineRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
-        { DenyFourOnlineFrees, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { DenyFirstDeferredFree, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailAfterDeferredFree, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { DenyIdentityQueries, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailGraphRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
@@ -2951,7 +2958,8 @@ typedef enum _SOLVER_REUSE_ACTION {
 // These probes run on the caller during single-worker, first-winner
 // creates. Fail the key barrier once, so cleanup can still drain it.
 // For direct output, require an exact-width transfer to unpublished
-// storage and finish any real transfer before reporting a wait error.
+// storage. Refuse both waits without draining the real copy. Check
+// that rundown owns the same destination before allowing completion.
 //
 
 typedef struct _TRANSFER_PROBE {
@@ -2962,6 +2970,9 @@ typedef struct _TRANSFER_PROBE {
     SOLVER_REUSE_ACTION Action;
     BOOLEAN Injected;
     BOOLEAN Drained;
+    ULONG Waits;
+    PVOID Output;
+    PPH_CU_DEVICE_CONTEXT Device;
 } TRANSFER_PROBE;
 
 static TRANSFER_PROBE Transfer;
@@ -2979,6 +2990,12 @@ FailStreamSync(
         Transfer.Injected = TRUE;
         return CUDA_ERROR_INVALID_VALUE;
     }
+    if (Transfer.Action == FailOutputSync && ++Transfer.Waits <= 2) {
+        Transfer.Injected = (Stream == Transfer.Stream &&
+                             !Table->TableDataBaseAddress &&
+                             !WasTableDataHeapAllocated(Table));
+        return CUDA_ERROR_INVALID_VALUE;
+    }
     Table->Context->Cu->StreamSynchronize = Transfer.Wait;
     if (Transfer.Action == FailSync) {
         CU_RESULT Status = Transfer.Wait(Stream);
@@ -2986,10 +3003,9 @@ FailStreamSync(
         Transfer.Drained = (CU_SUCCEEDED(Status) && Stream == Transfer.Stream);
         return Status;
     }
-    Transfer.Injected = (CU_SUCCEEDED(Transfer.Wait(Stream)) &&
-                         !Table->TableDataBaseAddress &&
-                         !WasTableDataHeapAllocated(Table));
-    return CUDA_ERROR_INVALID_VALUE;
+    Transfer.Drained = (Transfer.Device->PendingOutput == Transfer.Output &&
+                        Stream == Transfer.Stream && Transfer.Waits == 3);
+    return Transfer.Wait(Stream);
 }
 
 static
@@ -3023,6 +3039,10 @@ FailWinnerCopy(
     }
     Status = Transfer.Copy(Destination, Source, Bytes, Stream);
     if (CU_SUCCEEDED(Status)) {
+        Transfer.Output = Destination;
+        Transfer.Device = Graph->CuSolveContext->DeviceContext;
+        Transfer.Stream = Stream;
+        Transfer.Waits = 0;
         Cu->StreamSynchronize = FailStreamSync;
     }
     return Status;
@@ -3414,7 +3434,8 @@ CheckSolverReuse(
             }
             Transfer.Table = NULL;
             if (!Transfer.Injected ||
-                (Action == FailSync && !Transfer.Drained) ||
+                ((Action == FailSync || Action == FailOutputSync) &&
+                 !Transfer.Drained) ||
                 Table->TableDataBaseAddress ||
                 WasTableDataHeapAllocated(Table)) {
                 Result = E_UNEXPECTED;
