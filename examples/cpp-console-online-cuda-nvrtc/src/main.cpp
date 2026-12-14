@@ -5,6 +5,14 @@
 #include <nvJitLink.h>
 #include <nvrtc.h>
 
+#ifdef PH_ONLINE_CUDA_ENABLE_AOT
+#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
+
+cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
+                       const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR&,
+                       size_t, bool, bool, int);
+#endif
+
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -49,9 +57,11 @@ bool is_supported_hash_name(std::string const& name)
   return (name == "multiplyshiftr" ||
           name == "multiplyshiftrx" ||
           name == "mulshrolate2rx" ||
-          name == "mulshrolate4rx" ||
+#ifdef PH_ONLINE_CUDA_HAS_XOR_SHIFT_MULTIPLY
           name == "xorshiftmultiplyrx" ||
-          name == "multiplyxorshiftmultiplyrx");
+          name == "multiplyxorshiftmultiplyrx" ||
+#endif
+          name == "mulshrolate4rx");
 }
 
 PH_ONLINE_JIT_HASH_FUNCTION parse_hash_function(std::string const& name)
@@ -60,12 +70,14 @@ PH_ONLINE_JIT_HASH_FUNCTION parse_hash_function(std::string const& name)
   if (name == "multiplyshiftrx") { return PhOnlineJitHashMultiplyShiftRX; }
   if (name == "mulshrolate2rx") { return PhOnlineJitHashMulshrolate2RX; }
   if (name == "mulshrolate4rx") { return PhOnlineJitHashMulshrolate4RX; }
+#ifdef PH_ONLINE_CUDA_HAS_XOR_SHIFT_MULTIPLY
   if (name == "xorshiftmultiplyrx") { return PhOnlineJitHashXorShiftMultiplyRX; }
   if (name == "multiplyxorshiftmultiplyrx") { return PhOnlineJitHashMultiplyXorShiftMultiplyRX; }
+#endif
   return PhOnlineJitHashMulshrolate4RX;
 }
 
-enum class compile_mode { ptx, lto };
+enum class compile_mode { ptx, lto, aot };
 enum class lookup_mode {
   direct,
   smem,
@@ -82,6 +94,7 @@ compile_mode parse_compile_mode(std::string const& name)
 {
   if (name == "ptx") { return compile_mode::ptx; }
   if (name == "lto") { return compile_mode::lto; }
+  if (name == "aot") { return compile_mode::aot; }
   return compile_mode::ptx;
 }
 
@@ -90,6 +103,7 @@ char const* compile_mode_to_string(compile_mode mode)
   switch (mode) {
     case compile_mode::ptx: return "ptx";
     case compile_mode::lto: return "lto";
+    case compile_mode::aot: return "aot";
   }
   return "unknown";
 }
@@ -208,7 +222,7 @@ struct options {
   std::string hash_name = "mulshrolate4rx";
   std::string compile_mode_name = "ptx";
   std::string lookup_mode_name = "direct";
-  std::string table_load_mode_name = "generic";
+  std::string table_load_mode_name;
   std::string l2_persist_name = "off";
   std::string cpu_backend_name = "none";
   std::string keys_file;
@@ -229,6 +243,7 @@ struct options {
   std::size_t l2_flush_mb = 0;
   bool has_synthetic_keys = false;
   bool has_probe_count = false;
+  bool cuda_solve = false;
   bool compact_pilot = false;
   bool fastrange = false;
   bool bipartite = false;
@@ -306,6 +321,9 @@ struct benchmark_result {
   double compile_ms = 0.0;
   double link_ms = 0.0;
   double module_load_ms = 0.0;
+  double kernel_setup_ms = 0.0;
+  double membership_setup_ms = 0.0;
+  double aot_cached_setup_ms = 0.0;
   double alloc_ms = 0.0;
   double h2d_ms = 0.0;
   double table_h2d_ms = 0.0;
@@ -340,9 +358,13 @@ void print_usage(char const* argv0)
     << "Usage: " << argv0
     << " [--keys-file <path>] [--synthetic-keys <N>] [--probe-keys-file <path>] [--probe-count <N>]\n"
        "       [--max-keys <N>] [--max-probe-keys <N>] [--hash <name>]\n"
-       "       [--compact-pilot] [--fastrange] [--bipartite] [--build-threads <N>] [--initial-resizes <N>]\n"
+       "       [--compact-pilot|--cuda-solve] [--fastrange] [--bipartite] [--build-threads <N>] [--initial-resizes <N>]\n"
        "       [--items-per-thread <N>] [--threads <N>] [--iterations <N>]\n"
+#ifdef PH_ONLINE_CUDA_ENABLE_AOT
+       "       [--warmup <N>] [--device <ordinal>] [--compile-mode <ptx|lto|aot>]\n"
+#else
        "       [--warmup <N>] [--device <ordinal>] [--compile-mode <ptx|lto>]\n"
+#endif
        "       [--lookup-mode <direct|smem|twophase-smem|twophase-smem-coalesced|split|warpcache|blocksort>]\n"
        "       [--table-load-mode <generic|readonly>] [--l2-persist <off|auto|on>] [--l2-flush-mb <N>] [--stream-io]\n"
        "       [--cpu-backend <none|rawdog-jit|llvm-jit|auto>]\n"
@@ -352,8 +374,11 @@ void print_usage(char const* argv0)
        "       [--csv] [--csv-header]\n"
        "       [--no-verify]\n";
   std::cout << "Hash names: multiplyshiftr, multiplyshiftrx, mulshrolate2rx,\n";
-  std::cout << "            mulshrolate4rx, xorshiftmultiplyrx,\n";
-  std::cout << "            multiplyxorshiftmultiplyrx\n";
+  std::cout << "            mulshrolate4rx"
+#ifdef PH_ONLINE_CUDA_HAS_XOR_SHIFT_MULTIPLY
+               ", xorshiftmultiplyrx,\n            multiplyxorshiftmultiplyrx"
+#endif
+               "\n";
 }
 
 double elapsed_ms(steady_clock::time_point start, steady_clock::time_point end)
@@ -734,6 +759,7 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
         u1 = rotr32_host(d32 * s1, seed3_byte2) * s4;
         u2 = rotr32_host(d32 * s2, seed3_byte3) * s5;
         break;
+#ifdef PH_ONLINE_CUDA_HAS_XOR_SHIFT_MULTIPLY
       case PhOnlineJitHashXorShiftMultiplyRX:
         u1 = (d32 ^ (d32 >> (seed3_byte2 & 31u))) * s1;
         u2 = (d32 ^ (d32 >> (seed3_byte3 & 31u))) * s2;
@@ -745,6 +771,7 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
         u2 = (t2 ^ (t2 >> (seed3_byte3 & 31u))) * s5;
         break;
       }
+#endif
       default:
         throw std::runtime_error("Unsupported FastRange hash function for host slot analysis");
     }
@@ -787,6 +814,7 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
       vertex2 >>= seed3_byte1;
       return {vertex1, second_offset + vertex2};
     }
+#ifdef PH_ONLINE_CUDA_HAS_XOR_SHIFT_MULTIPLY
     case PhOnlineJitHashXorShiftMultiplyRX: {
       auto const vertex1 =
           ((downsized32 ^ (downsized32 >> (seed3_byte2 & 31u))) * seed1_32) >>
@@ -805,6 +833,7 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
           ((t2 ^ (t2 >> (seed3_byte3 & 31u))) * seed5_32) >> seed3_byte1;
       return {vertex1, second_offset + vertex2};
     }
+#endif
   }
 
   throw std::runtime_error("Unsupported hash function for host slot analysis");
@@ -2243,6 +2272,43 @@ void maybe_flush_l2(CUstream stream,
   }
 }
 
+template <typename Launch>
+std::vector<double> time_probes(Launch launch,
+                                CUstream stream,
+                                int warmup,
+                                int iterations,
+                                CUdeviceptr flush_src,
+                                CUdeviceptr flush_dst,
+                                std::size_t flush_bytes)
+{
+  event_handle start_event;
+  event_handle stop_event;
+  throw_if_bad(cuEventCreate(&start_event.value, CU_EVENT_DEFAULT), "cuEventCreate(start)");
+  throw_if_bad(cuEventCreate(&stop_event.value, CU_EVENT_DEFAULT), "cuEventCreate(stop)");
+
+  for (int iteration = 0; iteration < warmup; ++iteration) {
+    launch();
+    throw_if_bad(cuStreamSynchronize(stream), "cuStreamSynchronize(warmup)");
+  }
+
+  std::vector<double> timings;
+  timings.reserve(static_cast<std::size_t>(iterations));
+  for (int iteration = 0; iteration < iterations; ++iteration) {
+    maybe_flush_l2(stream, flush_src, flush_dst, flush_bytes);
+    throw_if_bad(cuEventRecord(start_event.value, stream), "cuEventRecord(start)");
+    launch();
+    throw_if_bad(cuEventRecord(stop_event.value, stream), "cuEventRecord(stop)");
+    throw_if_bad(cuEventSynchronize(stop_event.value), "cuEventSynchronize(stop)");
+
+    float kernel_ms = 0.0f;
+    throw_if_bad(cuEventElapsedTime(&kernel_ms, start_event.value, stop_event.value),
+                 "cuEventElapsedTime");
+    timings.push_back(static_cast<double>(kernel_ms));
+  }
+
+  return timings;
+}
+
 std::vector<double> run_probe_iterations(CUfunction function,
                                          CUstream stream,
                                          void** params,
@@ -2255,54 +2321,12 @@ std::vector<double> run_probe_iterations(CUfunction function,
                                          CUdeviceptr flush_dst,
                                          std::size_t flush_bytes)
 {
-  event_handle start_event;
-  event_handle stop_event;
-  throw_if_bad(cuEventCreate(&start_event.value, CU_EVENT_DEFAULT), "cuEventCreate(start)");
-  throw_if_bad(cuEventCreate(&stop_event.value, CU_EVENT_DEFAULT), "cuEventCreate(stop)");
-
-  for (int iteration = 0; iteration < warmup; ++iteration) {
-    throw_if_bad(cuLaunchKernel(function,
-                                static_cast<unsigned>(blocks),
-                                1,
-                                1,
-                                static_cast<unsigned>(threads),
-                                1,
-                                1,
-                                dynamic_smem_bytes,
-                                stream,
-                                params,
-                                nullptr),
-                 "cuLaunchKernel(warmup)");
-    throw_if_bad(cuStreamSynchronize(stream), "cuStreamSynchronize(warmup)");
-  }
-
-  std::vector<double> timings;
-  timings.reserve(static_cast<std::size_t>(iterations));
-  for (int iteration = 0; iteration < iterations; ++iteration) {
-    maybe_flush_l2(stream, flush_src, flush_dst, flush_bytes);
-    throw_if_bad(cuEventRecord(start_event.value, stream), "cuEventRecord(start)");
-    throw_if_bad(cuLaunchKernel(function,
-                                static_cast<unsigned>(blocks),
-                                1,
-                                1,
-                                static_cast<unsigned>(threads),
-                                1,
-                                1,
-                                dynamic_smem_bytes,
-                                stream,
-                                params,
-                                nullptr),
+  auto launch = [&] {
+    throw_if_bad(cuLaunchKernel(function, blocks, 1, 1, threads, 1, 1,
+                                dynamic_smem_bytes, stream, params, nullptr),
                  "cuLaunchKernel");
-    throw_if_bad(cuEventRecord(stop_event.value, stream), "cuEventRecord(stop)");
-    throw_if_bad(cuEventSynchronize(stop_event.value), "cuEventSynchronize(stop)");
-
-    float kernel_ms = 0.0f;
-    throw_if_bad(cuEventElapsedTime(&kernel_ms, start_event.value, stop_event.value),
-                 "cuEventElapsedTime");
-    timings.push_back(static_cast<double>(kernel_ms));
-  }
-
-  return timings;
+  };
+  return time_probes(launch, stream, warmup, iterations, flush_src, flush_dst, flush_bytes);
 }
 
 struct split_timing_stats {
@@ -2716,7 +2740,8 @@ void print_csv_header()
        "vram_explicit_bytes,vram_total_bytes,build_ms,table_export_ms,emit_ms,compose_ms,compile_ms,link_ms,module_load_ms,alloc_ms,h2d_ms,table_h2d_ms,"
        "slot_compute_avg_ms,slot_gather_avg_ms,kernel_avg_ms,kernel_min_ms,kernel_max_ms,d2h_ms,verify_ms,index_min,"
        "index_max,index_span,slot_compute_ns_per_key,slot_gather_ns_per_key,gpu_lookup_ns_per_key,gpu_lookup_gkeys_per_sec,"
-       "warp_unique_requests_avg,warp_duplicate_ratio,block_unique_requests_avg,block_duplicate_ratio\n";
+       "warp_unique_requests_avg,warp_duplicate_ratio,block_unique_requests_avg,block_duplicate_ratio,"
+       "kernel_setup_ms,membership_setup_ms,aot_cached_setup_ms\n";
 }
 
 void print_csv_row(benchmark_result const& result)
@@ -2771,7 +2796,7 @@ void print_csv_row(benchmark_result const& result)
             << result.host_peak_rss_bytes << ','
             << result.vram_explicit_bytes << ','
             << result.vram_total_bytes << ','
-            << std::fixed << std::setprecision(3)
+            << std::fixed << std::setprecision(6)
             << result.build_ms << ','
             << result.table_export_ms << ','
             << result.emit_ms << ','
@@ -2799,7 +2824,10 @@ void print_csv_row(benchmark_result const& result)
             << result.warp_unique_requests_avg << ','
             << result.warp_duplicate_ratio << ','
             << result.block_unique_requests_avg << ','
-            << result.block_duplicate_ratio << '\n';
+            << result.block_duplicate_ratio << ','
+            << result.kernel_setup_ms << ','
+            << result.membership_setup_ms << ','
+            << result.aot_cached_setup_ms << '\n';
 }
 
 void print_human_summary(benchmark_result const& result)
@@ -2865,6 +2893,9 @@ void print_human_summary(benchmark_result const& result)
             << ", compile=" << result.compile_ms
             << ", link=" << result.link_ms
             << ", module_load=" << result.module_load_ms
+            << ", kernel_setup=" << result.kernel_setup_ms
+            << ", membership_setup=" << result.membership_setup_ms
+            << ", aot_cached_setup=" << result.aot_cached_setup_ms
             << ", alloc=" << result.alloc_ms
             << ", h2d=" << result.h2d_ms
             << ", table_h2d=" << result.table_h2d_ms
@@ -2965,6 +2996,10 @@ options parse_args(int argc, char** argv)
     }
     if (arg == "--compact-pilot") {
       opts.compact_pilot = true;
+      continue;
+    }
+    if (arg == "--cuda-solve") {
+      opts.cuda_solve = true;
       continue;
     }
     if (arg == "--fastrange") {
@@ -3132,7 +3167,27 @@ options parse_args(int argc, char** argv)
   if (!is_supported_hash_name(opts.hash_name)) {
     throw std::runtime_error("Unsupported hash: " + opts.hash_name);
   }
-  if (opts.compile_mode_name != "ptx" && opts.compile_mode_name != "lto") {
+  if (opts.cuda_solve && opts.compact_pilot) {
+    throw std::runtime_error("--cuda-solve cannot be combined with --compact-pilot");
+  }
+  if (opts.table_load_mode_name.empty()) {
+    opts.table_load_mode_name = opts.compile_mode_name == "aot" ? "readonly" : "generic";
+  }
+  if (opts.compile_mode_name == "aot") {
+#ifndef PH_ONLINE_CUDA_ENABLE_AOT
+    throw std::runtime_error("Rebuild with -DPH_ONLINE_CUDA_ENABLE_AOT=ON for --compile-mode aot");
+#else
+    if (opts.lookup_mode_name != "direct" && opts.lookup_mode_name != "smem") {
+      throw std::runtime_error("--compile-mode aot supports --lookup-mode direct or smem");
+    }
+    if (opts.embed_table_data || opts.dump_fragment || !opts.source_out_path.empty()) {
+      throw std::runtime_error("--compile-mode aot uses detached data and generates no CUDA source");
+    }
+    if (opts.items_per_thread != 4 || opts.table_load_mode_name != "readonly") {
+      throw std::runtime_error("--compile-mode aot requires --items-per-thread 4 and --table-load-mode readonly");
+    }
+#endif
+  } else if (opts.compile_mode_name != "ptx" && opts.compile_mode_name != "lto") {
     throw std::runtime_error("Unsupported compile mode: " + opts.compile_mode_name);
   }
   if (!is_supported_lookup_mode_name(opts.lookup_mode_name)) {
@@ -3222,9 +3277,93 @@ options parse_args(int argc, char** argv)
 std::string describe_table_variant(options const& opts)
 {
   if (opts.compact_pilot) { return "pilot-mphf"; }
-  if (opts.fastrange) { return "chm01-bipartite-fastrange"; }
-  if (opts.bipartite) { return "chm01-bipartite-and"; }
-  return "chm01-and";
+  std::string const algorithm = opts.cuda_solve ? "chm02" : "chm01";
+  if (opts.fastrange) { return algorithm + "-bipartite-fastrange"; }
+  if (opts.bipartite) { return algorithm + "-bipartite-and"; }
+  return algorithm + "-and";
+}
+
+void load_nvrtc_module(options const& opts,
+                       PH_ONLINE_JIT_TABLE* table,
+                       twophase_plan const& tp_plan,
+                       benchmark_result& result,
+                       module_handle& module)
+{
+  cuda_source_handle fragment;
+  auto emit_start = steady_clock::now();
+  auto source_flags = PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS;
+  if (!opts.embed_table_data) {
+    source_flags |= PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA;
+  }
+  throw_if_bad(PhOnlineJitGetCudaSourceEx(table,
+                                          source_flags,
+                                          &fragment.value,
+                                          &result.fragment_bytes),
+               "PhOnlineJitGetCudaSourceEx");
+  auto emit_stop = steady_clock::now();
+  result.emit_ms = elapsed_ms(emit_start, emit_stop);
+
+  std::string fragment_source(fragment.value, result.fragment_bytes);
+  if (opts.dump_fragment) { std::cout << fragment_source << "\n"; }
+
+  auto compose_start = steady_clock::now();
+  std::string combined_source =
+    compose_translation_unit(fragment_source,
+                             opts.items_per_thread,
+                             opts.threads,
+                             opts.embed_table_data,
+                             !opts.probe_keys_file.empty(),
+                             opts.compact_pilot,
+                             opts.stream_io,
+                             result.lookup,
+                             result.table_load,
+                             tp_plan);
+  auto compose_stop = steady_clock::now();
+  result.compose_ms = elapsed_ms(compose_start, compose_stop);
+  result.combined_bytes = combined_source.size();
+
+  if (!opts.source_out_path.empty()) {
+    std::ofstream out(opts.source_out_path, std::ios::binary);
+    if (!out) {
+      throw std::runtime_error("Failed to open --source-out file: " + opts.source_out_path);
+    }
+    out.write(combined_source.data(),
+              static_cast<std::streamsize>(combined_source.size()));
+    out.flush();
+    if (!out) {
+      throw std::runtime_error("Failed to write --source-out file: " + opts.source_out_path);
+    }
+  }
+
+  std::string ptx;
+  std::vector<char> cubin;
+  if (result.mode == compile_mode::ptx) {
+    auto compile_start = steady_clock::now();
+    ptx = compile_to_ptx(combined_source, result.major, result.minor);
+    auto compile_stop = steady_clock::now();
+    result.compile_ms = elapsed_ms(compile_start, compile_stop);
+    result.image_bytes = ptx.size();
+  } else {
+    auto compile_start = steady_clock::now();
+    auto ir = compile_to_ltoir(combined_source, result.major, result.minor);
+    auto compile_stop = steady_clock::now();
+    result.compile_ms = elapsed_ms(compile_start, compile_stop);
+
+    auto link_start = steady_clock::now();
+    cubin = link_ltoir_to_cubin(ir, result.major, result.minor);
+    auto link_stop = steady_clock::now();
+    result.link_ms = elapsed_ms(link_start, link_stop);
+    result.image_bytes = cubin.size();
+  }
+
+  void const* image = (result.mode == compile_mode::ptx)
+    ? static_cast<void const*>(ptx.data())
+    : static_cast<void const*>(cubin.data());
+  auto module_load_start = steady_clock::now();
+  throw_if_bad(cuModuleLoadDataEx(&module.value, image, 0, nullptr, nullptr),
+               "cuModuleLoadDataEx");
+  auto module_load_stop = steady_clock::now();
+  result.module_load_ms = elapsed_ms(module_load_start, module_load_stop);
 }
 
 benchmark_result run_benchmark(options const& opts)
@@ -3359,11 +3498,17 @@ benchmark_result run_benchmark(options const& opts)
 
   result.probe_key_count = probe_keys.size();
   result.probe_key_bytes = probe_keys.size() * sizeof(std::uint64_t);
+  // Keep driver initialization outside the build timer. Chm02's private
+  // solver context creation and destruction remain timed.
+  CUdevice device{};
+  if (!opts.analysis_only || opts.cuda_solve) {
+    throw_if_bad(cuInit(0), "cuInit");
+    throw_if_bad(cuDeviceGet(&device, opts.device_ordinal), "cuDeviceGet");
+  }
   result.host_rss_before_build_bytes = current_rss_bytes();
 
   ph_context_handle context;
   ph_table_handle table;
-  cuda_source_handle fragment;
   table_data_handle table_data;
   PH_ONLINE_JIT_TABLE_INFO cpu_table_info{};
 
@@ -3379,14 +3524,28 @@ benchmark_result run_benchmark(options const& opts)
 
   auto build_start = steady_clock::now();
   throw_if_bad(PhOnlineJitOpen(&context.value), "PhOnlineJitOpen");
-  std::uint32_t const effective_build_threads =
-    (opts.build_threads > 0)
-      ? static_cast<std::uint32_t>(opts.build_threads)
-      : std::min<std::uint32_t>(
-          16u,
-          std::max<std::uint32_t>(1u, std::thread::hardware_concurrency()));
-  throw_if_bad(PhOnlineJitSetMaxConcurrency(context.value, effective_build_threads),
-               "PhOnlineJitSetMaxConcurrency");
+  if (opts.cuda_solve) {
+#ifdef PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE
+    create_flags |= PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
+    auto const workers = static_cast<std::uint32_t>(std::max(1, opts.build_threads));
+    throw_if_bad(
+        PhOnlineJitSetCudaSolveOptions(
+            context.value, opts.device_ordinal, workers,
+            PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE),
+        "PhOnlineJitSetCudaSolveOptions");
+#else
+    throw std::runtime_error("This PerfectHash SDK does not support --cuda-solve");
+#endif
+  } else {
+    std::uint32_t const effective_build_threads =
+      (opts.build_threads > 0)
+        ? static_cast<std::uint32_t>(opts.build_threads)
+        : std::min<std::uint32_t>(
+            16u,
+            std::max<std::uint32_t>(1u, std::thread::hardware_concurrency()));
+    throw_if_bad(PhOnlineJitSetMaxConcurrency(context.value, effective_build_threads),
+                 "PhOnlineJitSetMaxConcurrency");
+  }
   if (opts.initial_resizes > 0) {
     throw_if_bad(PhOnlineJitSetCreateSeeds(
                    context.value,
@@ -3448,7 +3607,11 @@ benchmark_result run_benchmark(options const& opts)
 
   std::vector<std::uint64_t> ordered_build_keys;
   if (opts.verify || validate_membership) {
+    auto const start = steady_clock::now();
     ordered_build_keys = make_ordered_build_keys(table.value, build_keys);
+    if (validate_membership) {
+      result.membership_setup_ms = elapsed_ms(start, steady_clock::now());
+    }
   }
 
   std::vector<std::uint32_t> cached_cpu_indexes;
@@ -3524,8 +3687,18 @@ benchmark_result run_benchmark(options const& opts)
     }
   }
 
+#ifdef PH_ONLINE_CUDA_ENABLE_AOT
+  PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
+#endif
   if (!opts.embed_table_data) {
     auto table_export_start = steady_clock::now();
+#ifdef PH_ONLINE_CUDA_ENABLE_AOT
+    if (result.mode == compile_mode::aot) {
+      descriptor.SizeOfStruct = sizeof(descriptor);
+      throw_if_bad(PhOnlineJitGetCudaTableDescriptor(table.value, &descriptor),
+                   "PhOnlineJitGetCudaTableDescriptor");
+    }
+#endif
     throw_if_bad(PhOnlineJitGetCudaTableData(table.value,
                                              &table_data.value,
                                              &result.table_data_bytes,
@@ -3542,10 +3715,6 @@ benchmark_result run_benchmark(options const& opts)
     result.table_data_element_size = cpu_table_info.AssignedElementSizeInBytes;
   }
 
-  throw_if_bad(cuInit(0), "cuInit");
-
-  CUdevice device{};
-  throw_if_bad(cuDeviceGet(&device, opts.device_ordinal), "cuDeviceGet");
   char device_name[128] = {};
   throw_if_bad(cuDeviceGetName(device_name, static_cast<int>(sizeof(device_name)), device),
                "cuDeviceGetName");
@@ -3614,7 +3783,7 @@ benchmark_result run_benchmark(options const& opts)
       msg << "lookup-mode=smem requires " << format_bytes(required_smem)
           << " dynamic shared memory, exceeding device opt-in limit "
           << format_bytes(effective_max_smem)
-          << " (use --compact-pilot or --lookup-mode twophase-smem)";
+          << " (use --lookup-mode direct)";
       throw std::runtime_error(msg.str());
     }
     result.dynamic_smem_bytes = required_smem;
@@ -3634,55 +3803,12 @@ benchmark_result run_benchmark(options const& opts)
     result.twophase_partitions = tp_plan.num_parts;
   }
 
-  auto emit_start = steady_clock::now();
-  auto source_flags = PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS;
-  if (!opts.embed_table_data) {
-    source_flags |= PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA;
-  }
-  throw_if_bad(PhOnlineJitGetCudaSourceEx(table.value,
-                                          source_flags,
-                                          &fragment.value,
-                                          &result.fragment_bytes),
-               "PhOnlineJitGetCudaSourceEx");
-  auto emit_stop = steady_clock::now();
-  result.emit_ms = elapsed_ms(emit_start, emit_stop);
-
-  std::string fragment_source(fragment.value, result.fragment_bytes);
-  if (opts.dump_fragment) { std::cout << fragment_source << "\n"; }
-
-  auto compose_start = steady_clock::now();
-  std::string combined_source =
-    compose_translation_unit(fragment_source,
-                             opts.items_per_thread,
-                             opts.threads,
-                             opts.embed_table_data,
-                             validate_membership,
-                             opts.compact_pilot,
-                             opts.stream_io,
-                             result.lookup,
-                             result.table_load,
-                             tp_plan);
-  auto compose_stop = steady_clock::now();
-  result.compose_ms = elapsed_ms(compose_start, compose_stop);
-  result.combined_bytes = combined_source.size();
-
-  if (!opts.source_out_path.empty()) {
-    std::ofstream out(opts.source_out_path, std::ios::binary);
-    if (!out) {
-      throw std::runtime_error("Failed to open --source-out file: " + opts.source_out_path);
-    }
-    out.write(combined_source.data(),
-              static_cast<std::streamsize>(combined_source.size()));
-    out.flush();
-    if (!out) {
-      throw std::runtime_error("Failed to write --source-out file: " + opts.source_out_path);
-    }
-  }
-
+  // In exclusive-process mode the solver and lookup contexts must not
+  // overlap. Analysis-only runs never need a lookup context.
   primary_context_handle primary_context;
-  primary_context.device = device;
   CUcontext cu_context{};
   throw_if_bad(cuDevicePrimaryCtxRetain(&cu_context, device), "cuDevicePrimaryCtxRetain");
+  primary_context.device = device;
   primary_context.retained = true;
   throw_if_bad(cuCtxSetCurrent(cu_context), "cuCtxSetCurrent");
 
@@ -3691,36 +3817,10 @@ benchmark_result run_benchmark(options const& opts)
   throw_if_bad(cuCtxSynchronize(), "cuCtxSynchronize(before meminfo)");
   throw_if_bad(cudaMemGetInfo(&free_before_gpu, &total_gpu_mem), "cudaMemGetInfo(before)");
 
-  std::string ptx;
-  std::vector<char> cubin;
-  if (result.mode == compile_mode::ptx) {
-    auto compile_start = steady_clock::now();
-    ptx = compile_to_ptx(combined_source, result.major, result.minor);
-    auto compile_stop = steady_clock::now();
-    result.compile_ms = elapsed_ms(compile_start, compile_stop);
-    result.image_bytes = ptx.size();
-  } else {
-    auto compile_start = steady_clock::now();
-    auto ir = compile_to_ltoir(combined_source, result.major, result.minor);
-    auto compile_stop = steady_clock::now();
-    result.compile_ms = elapsed_ms(compile_start, compile_stop);
-
-    auto link_start = steady_clock::now();
-    cubin = link_ltoir_to_cubin(ir, result.major, result.minor);
-    auto link_stop = steady_clock::now();
-    result.link_ms = elapsed_ms(link_start, link_stop);
-    result.image_bytes = cubin.size();
-  }
-
   module_handle module;
-  void const* image = (result.mode == compile_mode::ptx)
-    ? static_cast<void const*>(ptx.data())
-    : static_cast<void const*>(cubin.data());
-  auto module_load_start = steady_clock::now();
-  throw_if_bad(cuModuleLoadDataEx(&module.value, image, 0, nullptr, nullptr),
-               "cuModuleLoadDataEx");
-  auto module_load_stop = steady_clock::now();
-  result.module_load_ms = elapsed_ms(module_load_start, module_load_stop);
+  if (result.mode != compile_mode::aot) {
+    load_nvrtc_module(opts, table.value, tp_plan, result, module);
+  }
 
   CUfunction direct_function{};
   CUfunction smem_function{};
@@ -3734,6 +3834,30 @@ benchmark_result run_benchmark(options const& opts)
   CUfunction tp_probe_smem_function{};
   CUfunction tp_finalize_function{};
 
+  auto const setup_start = steady_clock::now();
+  const std::size_t tile_items =
+    static_cast<std::size_t>(opts.threads) * static_cast<std::size_t>(opts.items_per_thread);
+  const std::size_t total_tiles = 1u + (probe_keys.size() - 1u) / tile_items;
+  result.blocks = static_cast<int>(
+    std::min<std::size_t>(total_tiles, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+
+#ifdef PH_ONLINE_CUDA_ENABLE_AOT
+  perfecthash::cuda::PLAN plan{};
+  auto const prepare_aot = [&]() {
+    throw_if_bad(PrepareAot(plan, descriptor, probe_keys.size(),
+                            result.lookup == lookup_mode::smem, opts.stream_io, opts.threads),
+                 "PrepareAot");
+    // Account for CUDA lazy loading before the first untimed warmup.
+    cudaFuncAttributes attributes{};
+    throw_if_bad(cudaFuncGetAttributes(&attributes, plan.Kernel),
+                 "cudaFuncGetAttributes(AOT)");
+    result.blocks = plan.Blocks;
+    result.dynamic_smem_bytes = plan.SharedBytes;
+  };
+  if (result.mode == compile_mode::aot) {
+    prepare_aot();
+  } else
+#endif
   if (result.lookup == lookup_mode::direct) {
     throw_if_bad(cuModuleGetFunction(&direct_function, module.value, "probe_kernel"),
                  "cuModuleGetFunction(probe_kernel)");
@@ -3745,6 +3869,17 @@ benchmark_result run_benchmark(options const& opts)
                                       CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
                                       static_cast<int>(result.dynamic_smem_bytes)),
                    "cuFuncSetAttribute(smem_probe_kernel)");
+    }
+    int max_blocks_per_sm = 1;
+    if (cuOccupancyMaxActiveBlocksPerMultiprocessor(&max_blocks_per_sm,
+                                                    smem_function,
+                                                    opts.threads,
+                                                    result.dynamic_smem_bytes) == CUDA_SUCCESS &&
+        max_blocks_per_sm > 0) {
+      const std::size_t persistent_wave =
+        static_cast<std::size_t>(num_sms) * static_cast<std::size_t>(max_blocks_per_sm);
+      result.blocks = static_cast<int>(std::max<std::size_t>(
+        1u, std::min<std::size_t>(total_tiles, persistent_wave)));
     }
   } else if (result.lookup == lookup_mode::twophase_smem ||
              result.lookup == lookup_mode::twophase_smem_coalesced) {
@@ -3776,6 +3911,16 @@ benchmark_result run_benchmark(options const& opts)
     throw_if_bad(cuModuleGetFunction(&blocksort_function, module.value, "blocksort_probe_kernel"),
                  "cuModuleGetFunction(blocksort_probe_kernel)");
   }
+
+  result.kernel_setup_ms = elapsed_ms(setup_start, steady_clock::now());
+#ifdef PH_ONLINE_CUDA_ENABLE_AOT
+  if (result.mode == compile_mode::aot) {
+    // Later tables can reuse the same kernel in this CUDA context.
+    auto const cached_start = steady_clock::now();
+    prepare_aot();
+    result.aot_cached_setup_ms = elapsed_ms(cached_start, steady_clock::now());
+  }
+#endif
 
   device_memory d_keys;
   device_memory d_ordered_build_keys;
@@ -3856,12 +4001,18 @@ benchmark_result run_benchmark(options const& opts)
                                (flush_bytes * 2u);
 
   auto h2d_start = steady_clock::now();
+  // Pageable copies may return after staging. Finish each transfer before
+  // charging the next one so probe upload doesn't inflate per-table setup.
   throw_if_bad(cuMemcpyHtoD(d_keys.value, probe_keys.data(), result.probe_key_bytes), "cuMemcpyHtoD");
+  throw_if_bad(cuStreamSynchronize(nullptr), "cuStreamSynchronize(keys)");
   if (validate_membership) {
+    auto const start = steady_clock::now();
     throw_if_bad(cuMemcpyHtoD(d_ordered_build_keys.value,
                               ordered_build_keys.data(),
                               result.key_bytes),
                  "cuMemcpyHtoD(ordered_build_keys)");
+    throw_if_bad(cuStreamSynchronize(nullptr), "cuStreamSynchronize(ordered_build_keys)");
+    result.membership_setup_ms += elapsed_ms(start, steady_clock::now());
   }
   if (!opts.embed_table_data) {
     auto table_h2d_start = steady_clock::now();
@@ -3869,6 +4020,7 @@ benchmark_result run_benchmark(options const& opts)
                               table_data.value,
                               result.table_data_bytes),
                  "cuMemcpyHtoD(table)");
+    throw_if_bad(cuStreamSynchronize(nullptr), "cuStreamSynchronize(table)");
     auto table_h2d_stop = steady_clock::now();
     result.table_h2d_ms = elapsed_ms(table_h2d_start, table_h2d_stop);
   }
@@ -3959,28 +4111,28 @@ benchmark_result run_benchmark(options const& opts)
     }
   }
 
-  const std::size_t tile_items =
-    static_cast<std::size_t>(opts.threads) * static_cast<std::size_t>(opts.items_per_thread);
-  const std::size_t total_tiles = (probe_keys.size() + tile_items - 1u) / tile_items;
-  result.blocks = static_cast<int>(
-    std::min<std::size_t>(total_tiles, static_cast<std::size_t>(std::numeric_limits<int>::max())));
-
-  if (result.lookup == lookup_mode::smem) {
-    int max_blocks_per_sm = 1;
-    if (cuOccupancyMaxActiveBlocksPerMultiprocessor(&max_blocks_per_sm,
-                                                    smem_function,
-                                                    opts.threads,
-                                                    result.dynamic_smem_bytes) == CUDA_SUCCESS &&
-        max_blocks_per_sm > 0) {
-      const std::size_t persistent_wave =
-        static_cast<std::size_t>(num_sms) * static_cast<std::size_t>(max_blocks_per_sm);
-      result.blocks = static_cast<int>(std::max<std::size_t>(
-        1u, std::min<std::size_t>(total_tiles, persistent_wave)));
-    }
-  }
-
   std::size_t count = probe_keys.size();
   std::size_t build_key_count = build_keys.size();
+#ifdef PH_ONLINE_CUDA_ENABLE_AOT
+  if (result.mode == compile_mode::aot) {
+    auto launch = [&] {
+      throw_if_bad(perfecthash::cuda::Launch(
+                     plan,
+                     reinterpret_cast<const void*>(d_table.value),
+                     reinterpret_cast<const void*>(d_keys.value),
+                     reinterpret_cast<std::uint32_t*>(d_indexes.value),
+                     reinterpret_cast<const void*>(d_ordered_build_keys.value),
+                     stream.value),
+                   "Launch(AOT)");
+    };
+    auto const stats = summarize_timings(time_probes(
+      launch, stream.value, opts.warmup, opts.iterations,
+      d_flush_src.value, d_flush_dst.value, flush_bytes));
+    result.kernel_avg_ms = stats.avg;
+    result.kernel_min_ms = stats.min;
+    result.kernel_max_ms = stats.max;
+  } else
+#endif
   if (result.lookup == lookup_mode::direct || result.lookup == lookup_mode::smem) {
     CUfunction fn = (result.lookup == lookup_mode::smem) ? smem_function : direct_function;
     unsigned int dyn_smem =
@@ -4219,6 +4371,11 @@ int main(int argc, char** argv)
 {
   try {
     auto const opts = parse_args(argc, argv);
+#ifdef PH_ONLINE_JIT_HASH_ABI_VERSION
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+      throw std::runtime_error("PerfectHash headers and library use different hash ABIs");
+    }
+#endif
     auto const result = run_benchmark(opts);
     if (opts.csv_header) { print_csv_header(); }
     if (opts.csv) { print_csv_row(result); }

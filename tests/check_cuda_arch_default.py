@@ -124,7 +124,8 @@ def main() -> int:
     if len(sys.argv) < 5:
         raise SystemExit(
             "Usage: check_cuda_arch_default.py <cmake> <source_dir> "
-            "<c_compiler> <cxx_compiler> [cuda_compiler] [generator]"
+            "<c_compiler> <cxx_compiler> [cuda_compiler] [generator] "
+            "[has_nvjitlink] [toolkit_bin]"
         )
 
     cmake_exe = sys.argv[1]
@@ -150,6 +151,10 @@ def main() -> int:
     ]
     if cuda_compiler:
         base_args.append(f"-DCMAKE_CUDA_COMPILER={cuda_compiler}")
+    # The no-compiler fixture cannot infer the toolkit from nvcc. Preserve
+    # the toolkit selected by the outer build even when it is off PATH.
+    if len(sys.argv) > 8 and sys.argv[8]:
+        base_args.append(f"-DCUDAToolkit_ROOT={Path(sys.argv[8]).parent}")
     if generator:
         base_args.extend(["-G", generator])
 
@@ -262,6 +267,120 @@ def main() -> int:
                 "Expected compiler default non-'native' CMAKE_CUDA_ARCHITECTURES "
                 f"when no GPU is visible, got '{arch_val}'"
             )
+
+    # The example also selects an architecture for its fetched solver when
+    # AOT lookup is off. Exercise that path without requiring two toolkits
+    # or a physical Pascal GPU. Check the actual target, not its cache.
+    if (
+        sys.platform == "linux"
+        and cmake_ver >= (3, 24)
+        and len(sys.argv) > 7
+        and sys.argv[7] == "1"
+    ):
+        with tempfile.TemporaryDirectory(prefix="ph-cuda-example-") as tmp:
+            root = Path(tmp)
+            query = root / "query"
+            query.write_text("#!/bin/sh\necho 80,61\n", encoding="utf-8")
+            query.chmod(0o700)
+            (root / "FindCUDAToolkit.cmake").write_text(
+                """
+include("${CMAKE_ROOT}/Modules/FindCUDAToolkit.cmake")
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    # Report the opposite toolkit generation for NVRTC discovery only.
+    if(CUDAToolkit_VERSION VERSION_LESS 13)
+        set(CUDAToolkit_VERSION 13.0)
+    else()
+        set(CUDAToolkit_VERSION 12.0)
+    endif()
+    function(check_solver_arch)
+        get_target_property(arch PerfectHashCuda CUDA_ARCHITECTURES)
+        get_target_property(src PerfectHashCuda SOURCE_DIR)
+        get_directory_property(version DIRECTORY "${src}" DEFINITION CMAKE_CUDA_COMPILER_VERSION)
+        if(version VERSION_LESS 13)
+            set(expected 70)
+        else()
+            set(expected OFF)
+        endif()
+        if(NOT arch STREQUAL expected)
+            message(FATAL_ERROR "Expected solver target ${expected}, got ${arch}")
+        endif()
+    endfunction()
+    cmake_language(DEFER CALL check_solver_arch)
+endif()
+""",
+                encoding="utf-8",
+            )
+            args = base_args.copy()
+            args[args.index("-S") + 1] = str(
+                source_dir / "examples" / "cpp-console-online-cuda-nvrtc"
+            )
+            # CheckLanguage runs in a separate project. Make nvcc unavailable
+            # through PATH and let the selected toolkit supply it instead.
+            solver_env = clean_env.copy()
+            solver_args = args.copy()
+            if (
+                len(sys.argv) > 8 and sys.argv[8] and cuda_compiler
+                and (Path(sys.argv[8]) / "nvcc").resolve() == Path(cuda_compiler).resolve()
+            ):
+                solver_args.remove(f"-DCMAKE_CUDA_COMPILER={cuda_compiler}")
+                solver_env.pop("CUDACXX", None)
+                solver_env.pop("CUDA_PATH", None)
+                stub = root / "nvcc"
+                stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+                stub.chmod(0o700)
+                solver_env["PATH"] = os.pathsep.join(
+                    (str(root), solver_env.get("PATH", os.defpath))
+                )
+            subprocess.run(
+                [
+                    *solver_args,
+                    "-B",
+                    str(root / "build"),
+                    f"-DCMAKE_MODULE_PATH={root}",
+                    f"-D_ph_query:FILEPATH={query}",
+                    f"-DFETCHCONTENT_SOURCE_DIR_PERFECTHASH={source_dir}",
+                    "-DPH_ONLINE_CUDA_ENABLE_AOT=OFF",
+                ],
+                env=solver_env,
+                timeout=180,
+                check=True,
+            )
+
+            # A parent can configure the fetched library first. With no
+            # compiler, the dependency still provides the CPU library.
+            (root / "CMakeLists.txt").write_text(
+                """
+cmake_minimum_required(VERSION 3.24)
+project(Parent LANGUAGES C CXX)
+include(FetchContent)
+set(CMAKE_CUDA_COMPILER NOTFOUND)
+FetchContent_Declare(PerfectHash SOURCE_DIR "${repo}")
+FetchContent_MakeAvailable(PerfectHash)
+get_target_property(defs PerfectHashOnlineCore COMPILE_DEFINITIONS)
+if("PH_USE_CUDA" IN_LIST defs)
+    message(FATAL_ERROR "CPU fallback requires CUDA solver symbols")
+endif()
+add_subdirectory("${repo}/examples/cpp-console-online-cuda-nvrtc" benchmark)
+""",
+                encoding="utf-8",
+            )
+            args[args.index("-S") + 1] = str(root)
+            res = subprocess.run(
+                [
+                    *args,
+                    "-B",
+                    str(root / "parent-build"),
+                    f"-Drepo={source_dir}",
+                    "-DPH_ONLINE_CUDA_ENABLE_AOT=OFF",
+                ],
+                env=clean_env,
+                timeout=180,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            if not res.returncode or "Chm02 solver requires" not in res.stdout:
+                raise AssertionError(f"Expected missing solver diagnostic\n{res.stdout}")
 
     return 0
 

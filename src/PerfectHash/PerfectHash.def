@@ -48,3 +48,5 @@ EXPORTS
     PhOnlineRawdogIndex32
     PhOnlineRawdogIndex32Batch
     PhOnlineRawdogReleaseTable
+    PhOnlineJitSetCudaSolveOptions
+    PhOnlineJitGetCudaTableDescriptor

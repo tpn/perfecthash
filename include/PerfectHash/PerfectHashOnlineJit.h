@@ -12,10 +12,9 @@ Abstract:
     32-bit and 64-bit perfect hash tables via online mode with RawDog JIT and
     LLVM JIT.
 
-    The 64-bit CHM01 wrapper path supports 64-bit inputs that downsize to a
-    32-bit runtime table representation; full-width (non-downsized) 64-bit keys
-    are supported via `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` across both CPU
-    batch lookup and CUDA / NVRTC source and table-data emission.
+    CHM01 and CHM02 support 64-bit inputs that downsize to 32 bits.
+    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT supports full-width 64-bit keys
+    for CPU batch lookup, CUDA lookup and NVRTC source emission.
 
     Lookups on a stable table may run concurrently. Finish all lookups
     before compiling or releasing that table, since recompilation can
@@ -103,6 +102,15 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS  (1u << 7)
 
 //
+// Solve on the GPU with Chm02. Supports all hashes in
+// PH_ONLINE_JIT_HASH_FUNCTION. For literal key zero, specify
+// BIPARTITE or FASTRANGE. COMPACT_PILOT uses its own bucket/pilot solver
+// and cannot be combined with CUDA_SOLVE. Lookup is independent of solving.
+//
+
+#define PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE         (1u << 8)
+
+//
 // Require the requested batch width. A failed compile keeps the table's
 // previous index implementation available to subsequent lookups.
 //
@@ -138,6 +146,28 @@ int32_t
 PhOnlineJitSetMaxConcurrency(
     PH_ONLINE_JIT_CONTEXT *Context,
     uint32_t MaxConcurrency
+    );
+
+//
+// Configure subsequent CUDA_SOLVE creations. Defaults are device 0, one
+// solver, Philox43210 and 128 attempts per graph size. The default allows
+// periodic raw seed draws after 64 attempts. A budget of at least 68
+// attempts is needed to reach the first such draw at a given graph size.
+// DeviceOrdinal must be nonnegative. Creation checks device visibility.
+// CuConcurrency (1..65535) must fit the host and online concurrency limits.
+// Each solver uses its own CUDA context on the selected device. No CPU
+// solvers participate. AttemptsBeforeTableResize must be positive.
+//
+
+#define PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE 128u
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetCudaSolveOptions(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    int32_t DeviceOrdinal,
+    uint32_t CuConcurrency,
+    uint32_t AttemptsBeforeTableResize
     );
 
 PH_ONLINE_JIT_API
@@ -224,7 +254,7 @@ PhOnlineJitCompileTableEx(
 
 //
 // Emits a standalone CUDA C++17 / NVRTC translation unit defining a generated
-// namespace (`perfecthash::generated::online_jit_table`) for both CHM01 tables
+// namespace (`perfecthash::generated::online_jit_table`) for CHM01/CHM02 tables
 // and compact `PilotMphf` tables (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`,
 // supporting 32-bit and full-width 64-bit keys), with:
 //   - Self-contained NVRTC integer/size type aliases under `__CUDACC_RTC__`
@@ -242,7 +272,7 @@ PhOnlineJitCompileTableEx(
 //   - Generic address-space `index_from_key(key, table)` (safe for host,
 //     global, shared, or constant pointers) and read-only global-memory
 //     `load_global_table_value` / `index_from_key_global` (`__ldg`).
-//     CHM01 fragments additionally expose `slot_pair_type`,
+//     CHM01/CHM02 fragments additionally expose `slot_pair_type`,
 //     `slot_pair_from_key`, `hash_mask`, `index_mask`, and `downsize_bitmap`;
 //     `PilotMphf` fragments omit those two-slot CHM01 symbols and instead
 //     expose `pilot_bucket_info_type`, `pilot_bucket_from_key`,
@@ -251,7 +281,7 @@ PhOnlineJitCompileTableEx(
 //     and `index_from_key_smem(key, smem)` (guarded under CUDA compilation).
 //   - Unless `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS` is set, two grid-
 //     stride kernels: `PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME` (defaults to
-//     `index_kernel`, hoisted MLP: 4 items/thread for CHM01, 8 items/thread for
+//     `index_kernel`, hoisted MLP: 4 items/thread for CHM, 8 items/thread for
 //     `PilotMphf`) and `PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME`
 //     (defaults to `index_smem_kernel`, 8 items/thread). Launching
 //     `index_smem_kernel` requires at least `required_smem_bytes` of dynamic
@@ -287,7 +317,7 @@ PhOnlineJitFreeCudaSource(
 
 //
 // Exports the runtime table payload expected by `PhOnlineJitGetCudaSourceEx`.
-// For CHM01 tables, returns the `uint16_t` or `uint32_t` Assigned array.
+// For CHM01/CHM02 tables, returns the `uint16_t` or `uint32_t` Assigned array.
 // For `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` tables, returns a packed byte
 // buffer (`TableDataElementSize = 1`) containing little-endian
 // `uint32_t Remap[RemapCount]` at byte offset 0 followed immediately by
@@ -309,6 +339,48 @@ PH_ONLINE_JIT_API
 void
 PhOnlineJitFreeCudaTableData(
     void *TableData
+    );
+
+//
+// Set SizeOfStruct to sizeof(PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR) before
+// calling. The result is a pointer-free snapshot for the precompiled kernels
+// in PerfectHashOnlineJitCudaRuntime.cuh. Pair it with the unchanged device
+// copy of PhOnlineJitGetCudaTableData from the same table. Both snapshots
+// are independent of the table lifetime.
+//
+// HashAbiVersion identifies the public hash IDs used in Info.HashFunctionId.
+// Flags contains only BIPARTITE, FASTRANGE and COMPACT_PILOT create flags.
+// For CHM, SecondOffset is zero or the second vertex partition's base.
+// For PilotMphf, Info.HashMask gives the number of buckets per part and
+// Info.Seed1, Info.Seed2 are the low and high words of the global seed.
+//
+
+#define PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE   0u
+#define PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS   1u
+#define PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX 2u
+
+typedef struct _PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
+    uint32_t SizeOfStruct;
+    uint32_t Flags;
+    PH_ONLINE_JIT_TABLE_INFO Info;
+    uint64_t TableDataSizeInBytes;
+    uint32_t SecondOffset;
+    uint32_t NumParts;
+    uint32_t SlotsPerPart;
+    uint32_t RemapCount;
+    uint16_t DownsizeMode;
+    uint16_t HashAbiVersion;
+    uint32_t RunCount;
+    uint32_t RunShift[4];
+    uint32_t RunMask[4];
+    uint64_t MoveMask[6];
+} PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR, *PPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR;
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetCudaTableDescriptor(
+    PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor
     );
 
 typedef struct PH_ONLINE_JIT_TABLE_METRICS {

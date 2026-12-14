@@ -80,3 +80,43 @@
 
 ## Compact pilot sizing (2026-12-13)
 - [x] Update the CUDA NVRTC example README for the sharded pilot table dimensions.
+
+## CUDA online solving and precompiled lookup (2026-12-12)
+- [x] Add independent `--cuda-solve` and `--compile-mode aot` controls to `cpp-console-online-cuda-nvrtc`.
+- [x] Compare all-hit and mixed external probes against `cpp-console-cuco-static-map-bench` on Linux x86-64 and ARM64 WSL.
+- [x] Verify the final SDK, compiler and architecture selection paths and retain the NVRTC-only build.
+- [x] Check automatic AOT detection with user-supplied CUDA flags and SDK overrides.
+- [x] Verify switching between a local SDK and fetched sources in the same build directory.
+- [x] Verify that enabling and disabling AOT keeps the fetched solver on its selected architecture.
+- [x] Reconfigure AOT across changes in GPU visibility without changing explicit compiler targets.
+- [x] Check automatic CUDA compiler detection with a Visual Studio generator and the legacy solver option.
+- [x] Check the configured CUDA flags when probing the Visual Studio toolset.
+- [x] Stage the Windows GPU solver beside the fetched benchmark executable.
+- [x] Test Windows staging across fetched and local SDK selections and a standalone fetched build.
+- [x] Document the CUDA module loading mode for setup measurements.
+- [x] Verify that a CUDA-enabled verification build retains priority over a CPU-only library with the same name.
+- [x] Exercise alternate SDK roots and keep the staging manifest usable after a standalone build switches to an installed package.
+- [x] Align precompiled CUDA lookup and the benchmark with hash ABI v2.
+- [x] Check the hash ABI before building and probing CUDA tables.
+- [x] Ignore stale native GPU detection when nvcc cannot query current devices.
+- [x] Build the fetched Chm02 solver when older nvcc defaults to a pre-Volta GPU.
+- [x] Select the fetched solver fallback from the compiler that builds it.
+- [x] Keep a compatible solver target when older GPUs share a build host.
+- [x] Locate native GPU detection through nvcc wrappers and test the fetched solver fallback.
+- [x] Skip native builds when nvcc does not support a visible GPU.
+- [x] Reuse parent PerfectHash targets and pass compiler options to the solver-only CUDA check.
+- [x] Detect missing nvcc link inputs before enabling automatic AOT.
+- [x] Use the same headers for AOT detection and compilation when a parent already supplies the SDK.
+- [x] Let online GPU solves reach the periodic raw seed fallback before resizing.
+- [x] Use the imported SDK target for both the header probe and the local link.
+- [x] Verify AOT dispatch and the CUDA benchmark for both new multiply hashes.
+- [x] Keep the NVRTC-only driver usable with SDKs that lack the new hash IDs.
+- [x] Check the fetched solver diagnostic without a CUDA compiler and document who selects the solver architecture.
+- [x] Verify the solver target when a parent declares or configures PerfectHash before the benchmark.
+- [x] Diagnose a CUDA 12 parent passing an unsupported solver architecture.
+- [x] Confirm CUDA 12 solver builds with architecture flags managed by the parent.
+- [x] Defer the lookup context until Chm02 releases the solver GPU and avoid retaining one for analysis only.
+- [x] Clarify how counting one attempt per GPU graph affects seed normalization for raw Chm02 callers.
+- [x] Confirm the optional CUDA pilot builder works with detached lookup and document the CPU benchmark setting.
+- [x] Use the selected CUDA toolkit for a fetched Chm02 build when AOT is off and nvcc is outside PATH.
+- [x] Preserve compiler discovery on PATH when the selected NVRTC toolkit cannot link a CUDA program.

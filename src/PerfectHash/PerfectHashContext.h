@@ -212,6 +212,22 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #define FindBestMemoryCoverage(Context) \
     (((Context)->State.FindBestMemoryCoverage) != FALSE)
 #define FindBestGraph(Context) (FindBestMemoryCoverage(Context))
+
+//
+// A mixed pool needs a shared CPU spare and private CUDA spares whenever
+// it retains a winner. GPU-only workers can stop without switching graphs
+// if the first solution already satisfies the requested budget.
+//
+
+#define CHM02_NEEDS_SPARE_GRAPHS(Context) (                                 \
+    FindBestGraph(Context) ||                                               \
+    (Context)->FixedAttempts > 1 ||                                         \
+    (Context)->MinAttempts > 1 ||                                           \
+    (Context)->MaxAttempts > 1 ||                                           \
+    (Context)->TargetNumberOfSolutions > 1 ||                               \
+    ((Context)->NumberOfCpuThreads != 0 && !FirstSolvedGraphWins(Context))  \
+)
+
 #define BestMemoryCoverageForKeysSubset(Context) \
     ((Context)->State.BestMemoryCoverageForKeysSubset == TRUE)
 
@@ -227,14 +243,25 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
         == TRUE                                                               \
 )
 
+//
+// Parameter validation sets this default before applying attempt limits.
+//
+
 #define SetFirstSolvedGraphWins(Context)          \
-    ASSERT(Context->MinAttempts == 0);            \
     Context->State.FirstSolvedGraphWins = TRUE;   \
     Context->State.FindBestMemoryCoverage = FALSE
 
 #define SetFindBestMemoryCoverage(Context)       \
     Context->State.FirstSolvedGraphWins = FALSE; \
     Context->State.FindBestMemoryCoverage = TRUE
+
+#ifdef PH_WINDOWS
+#define READ_CHM02_WORKER_ERROR(Context) \
+    ((HRESULT)InterlockedCompareExchange(&(Context)->Chm02WorkerError, 0, 0))
+#else
+#define READ_CHM02_WORKER_ERROR(Context) \
+    ((HRESULT)__atomic_load_n(&(Context)->Chm02WorkerError, __ATOMIC_ACQUIRE))
+#endif
 
 #define StopSolving(Context) (Context->State.StopSolving != FALSE)
 
@@ -1021,7 +1048,12 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     ULONG TotalNumberOfGraphs;
 
-    ULONG Padding8;
+    //
+    // First unrecoverable Chm02 worker error. Also serves as the atomic
+    // cancellation signal for the other workers in this solve pass.
+    //
+
+    volatile LONG Chm02WorkerError;
 
 #if 0
     //

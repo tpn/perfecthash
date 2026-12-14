@@ -12,6 +12,11 @@
 ## Unreleased
 
 ### Added
+- `PerfectHashOnlineJit` can build CHM tables on a GPU with
+  `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`. The new CUDA C++17 runtime
+  header supports precompiled lookup for Chm01, Chm02 and CompactPilot.
+  The CUDA benchmark accepts `--cuda-solve` and `--compile-mode aot`
+  independently.
 - Added symmetric `XorShiftMultiplyRX` (3 seeds, 1 multiply/leg) and
   `MultiplyXorShiftMultiplyRX` (5 seeds, 2 multiplies/leg) hash functions across
   scalar C, AVX2, AVX-512, ARM64 NEON, RawDog JIT (x64 & ARM64), LLVM JIT,
@@ -29,6 +34,10 @@
   shared `release.yml` workflow before any real PyPI publish.
 
 ### Changed
+- Chm02 now counts each GPU attempt and its CPU reference check once.
+  Fixed and maximum attempt budgets can therefore allow more GPU work.
+  Seed normalization follows the new attempt numbers, so raw Chm02 runs
+  with CPU checks can produce different tables for the same RNG seed.
 - Multiplicative 32-bit random seed draws now default to odd (`|= 1`, with
   Classic non-bipartite even-attempt singly-even alternation on
   `MultiplyShiftRX` and equal-5-bit-count `MultiplyShiftR`/`Mulshrolate2RX` so
@@ -62,6 +71,11 @@
   import package and CLI entry point remain `perfecthash` and `ph`.
 
 ### Fixed
+- When CMake warns that it disabled CUDA because it could not find a
+  compiler or toolkit, the CPU build no longer references GPU symbols.
+- Chm02 reports worker failures to the caller and discards failed GPU
+  contexts. A failed key upload no longer hangs the Windows solver when
+  standard input is redirected.
 - Tag-triggered conda publication now expands the built package artifact list before invoking the Anaconda CLI, avoiding literal `**` glob failures in GitHub Actions.
 - Standalone bundled Python wheels now report the installed package version
   correctly outside a git checkout by preferring wheel metadata at runtime.

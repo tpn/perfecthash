@@ -370,6 +370,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     ULONG NumberOfDevices;
     ULONG NumberOfContexts;
     ULONG NumberOfRandomHostSeeds;
+    PERFECT_HASH_TABLE_CREATE_FLAGS GraphFlags;
     PCUNICODE_STRING CuRngName;
     PERFECT_HASH_CU_RNG_ID CuRngId;
     ULONG Padding1;
@@ -382,6 +383,8 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PVALUE_ARRAY KernelRuntimeTarget;
     PUNICODE_STRING CuPtxPath;
     PUNICODE_STRING CuCudaDevRuntimeLibPath;
+    PPERFECT_HASH_PATH PtxPath;
+    PPERFECT_HASH_PATH RuntimeLibPath;
 
     //
     // CUDA devices.
@@ -472,6 +475,14 @@ CreateCuRuntimeContext(
 VOID
 DestroyCuRuntimeContext(
     _Inout_ PPH_CU_RUNTIME_CONTEXT *CuRuntimeContextPointer
+    );
+
+_Must_inspect_result_
+_Success_(return >= 0)
+HRESULT
+CheckChm02WorkerLayout(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
     );
 
 _Must_inspect_result_

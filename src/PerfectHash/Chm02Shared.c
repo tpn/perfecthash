@@ -16,6 +16,43 @@ Abstract:
 #include "Chm01.h"
 #include "Chm02Private.h"
 
+//
+// Always restore the caller's CUDA context, including when synchronization
+// reports an earlier asynchronous failure.
+//
+
+_Use_decl_annotations_
+HRESULT
+SynchronizeChm02Stream(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    CU_STREAM Stream
+    )
+{
+    CU_RESULT CuResult;
+    HRESULT Result = S_OK;
+    PCU Cu = DeviceContext->Cu;
+
+    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPushCurrent, CuResult);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    CuResult = Cu->StreamSynchronize(Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(StreamSynchronize, CuResult);
+        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    CuResult = Cu->CtxPopCurrent(NULL);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPopCurrent, CuResult);
+        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    return Result;
+}
+
 _Use_decl_annotations_
 HRESULT
 WaitForChm02WinnerStream(
@@ -62,6 +99,25 @@ WaitForChm02WinnerStream(
 }
 
 //
+// A failed rebuild must leave the context ready to initialize a new pool.
+// Release graphs while their private CUDA contexts are still valid.
+//
+
+static
+VOID
+ReleaseChm02Pool(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PALLOCATOR Allocator = Context->Allocator;
+
+    ReleaseChm02Graphs(Context);
+    DestroyCuRuntimeContext(&Context->CuRuntimeContext);
+    Allocator->Vtbl->FreePointer(Allocator, PPV(&Context->CuSolveContexts));
+    RELEASE(Context->Cu);
+}
+
+//
 // Main initialization routine.
 //
 
@@ -100,6 +156,7 @@ Return Value:
     BOOLEAN Found;
     BOOLEAN DebugCuda = IsPerfectHashCudaDebugEnabled();
     CU_RESULT CuResult;
+    BOOLEAN ContextPushed = FALSE;
     ULONG NumberOfDevices;
     ULONG NumberOfContexts;
     PULONG BitmapBuffer = NULL;
@@ -140,6 +197,7 @@ Return Value:
     PPERFECT_HASH_PATH RuntimeLibPath;
     PPERFECT_HASH_FILE RuntimeLibFile;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
+    PERFECT_HASH_TABLE_CREATE_FLAGS GraphFlags = { 0 };
     PERFECT_HASH_FILE_LOAD_FLAGS FileLoadFlags = { 0 };
     LARGE_INTEGER EndOfFile = { 0 };
 
@@ -173,12 +231,61 @@ Return Value:
         Context->Table->TableCreateFlags.AsULongLong;
 
     //
-    // Late driver setup failures release the runtime configuration. A context
-    // in that state has no solver arrays that can safely be reused.
+    // Only the routines and memory policies bound to a graph at creation
+    // affect reuse. Output and progress flags may vary across a bulk solve.
     //
 
+    GraphFlags.SkipGraphVerification = TRUE;
+    GraphFlags.HashAllKeysFirst = TRUE;
+    GraphFlags.UseOriginalSeededHashRoutines = TRUE;
+    GraphFlags.TryUseAvx2HashFunction = TRUE;
+    GraphFlags.TryUseAvx512HashFunction = TRUE;
+    GraphFlags.TryUseJitHashFunction = TRUE;
+    GraphFlags.DoNotTryUseNeonHashFunction = TRUE;
+    GraphFlags.DoNotTryUseAvx2MemoryCoverageFunction = TRUE;
+    GraphFlags.EnableWriteCombineForVertexPairs = TRUE;
+    GraphFlags.RemoveWriteCombineAfterSuccessfulHashKeys = TRUE;
+    GraphFlags.TryLargePagesForVertexPairs = TRUE;
+    GraphFlags.TryLargePagesForGraphEdgeAndVertexArrays = TRUE;
+    GraphFlags.TryLargePagesForGraphTableData = TRUE;
+    GraphFlags.AsULongLong &= TableCreateFlags.AsULongLong;
+
     if (Context->Cu != NULL) {
-        return Context->CuRuntimeContext ? S_FALSE : PH_E_INVARIANT_CHECK_FAILED;
+        if (!Context->CuRuntimeContext || !Context->CuSolveContexts ||
+            !Context->GpuGraphs) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+
+        //
+        // Graph construction binds the hash, routines and allocation flags.
+        // GPU pools can keep spares. Mixed pools also need the right number
+        // of CPU graphs, including one shared spare when retaining a winner.
+        //
+
+        Result = CheckChm02WorkerLayout(Context, TableCreateParameters);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        NumberOfGpuGraphs = Context->CuConcurrency;
+        NumberOfCpuGraphs = Context->NumberOfCpuThreads;
+        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
+            NumberOfGpuGraphs *= 2;
+            if (NumberOfCpuGraphs != 0) {
+                NumberOfCpuGraphs++;
+            }
+        }
+
+        Graph = Context->GpuGraphs[0];
+        if (Result == S_OK &&
+            Context->NumberOfGpuGraphs >= NumberOfGpuGraphs &&
+            Context->NumberOfCpuGraphs == NumberOfCpuGraphs &&
+            Graph->HashFunctionId == Context->Table->HashFunctionId &&
+            Context->CuRuntimeContext->GraphFlags.AsULongLong ==
+                GraphFlags.AsULongLong) {
+            return S_FALSE;
+        }
+
+        ReleaseChm02Pool(Context);
     }
 
     PtxPath = NULL;
@@ -189,7 +296,7 @@ Return Value:
     DeviceContexts = NULL;
     CuCudaDevRuntimeLibPath = NULL;
 
-    Result = CreateCuInstance(Context, &Cu);
+    Result = CreateCuInstance(Context, &Context->Cu);
     if (FAILED(Result)) {
         PH_ERROR(InitializeCudaAndGraphsChm02_CreateCuInstance, Result);
         goto Error;
@@ -199,12 +306,14 @@ Return Value:
     // Create and initialize the CU runtime context.
     //
 
+    Cu = Context->Cu;
     Result = CreateCuRuntimeContext(Cu, &Context->CuRuntimeContext);
     if (FAILED(Result)) {
         PH_ERROR(InitializeCudaAndGraphsChm02_CreateCuRuntimeContext, Result);
         goto Error;
     }
     CuRuntimeContext = Context->CuRuntimeContext;
+    CuRuntimeContext->GraphFlags = GraphFlags;
 
     Result = InitializeCuRuntimeContext(Context,
                                         TableCreateParameters,
@@ -282,8 +391,6 @@ Return Value:
 
         PtxString = (PCHAR)PtxFile->BaseAddress;
         PtxSizeInBytes = EndOfFile.QuadPart;
-
-        RELEASE(PtxPath);
     }
 
     CuCudaDevRuntimeLibPath = CuRuntimeContext->CuCudaDevRuntimeLibPath;
@@ -375,9 +482,6 @@ Return Value:
     NumberOfContexts = CuRuntimeContext->NumberOfContexts;
     DeviceContexts = CuRuntimeContext->CuDeviceContexts;
 
-    // Parameter and input file failures can be retried before the first driver
-    // context is created. From here, the parent owns the CUDA component.
-    Context->Cu = Cu;
     for (Index = 0; Index < NumberOfContexts; Index++) {
         DeviceContext = &DeviceContexts->DeviceContexts[Index];
 
@@ -417,6 +521,7 @@ Return Value:
                                  CU_CTX_SCHED_BLOCKING_SYNC,
                                  Device->Handle);
         CU_CHECK(CuResult, CtxCreate);
+        ContextPushed = TRUE;
 
 
         if (CuCudaDevRuntimeLibPath != NULL) {
@@ -510,6 +615,7 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
+        ContextPushed = FALSE;
         CU_CHECK(CuResult, CtxPopCurrent);
 
     }
@@ -594,6 +700,7 @@ Return Value:
 
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         CU_CHECK(CuResult, CtxPushCurrent);
+        ContextPushed = TRUE;
 
         if (DebugCuda) {
             fprintf(stderr, "[Chm02] Solver %u CUDA device %d\n",
@@ -625,14 +732,15 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
+        ContextPushed = FALSE;
         CU_CHECK(CuResult, CtxPopCurrent);
 
     }
 
     //
     // For each device context, allocate device memory to hold sufficient
-    // graphs.  If we're in "find best graph" mode, there are two graphs per
-    // solve context (to account for the spare graph); otherwise, there is one.
+    // graphs, including a spare per solve context when a worker may need
+    // to continue solving after retaining a winner.
     //
 
     for (Index = 0; Index < NumberOfContexts; Index++) {
@@ -643,7 +751,7 @@ Return Value:
 
         NumberOfGraphsForDevice = DeviceContext->NumberOfSolveContexts;
 
-        if (FindBestGraph(Context)) {
+        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
 
             //
             // Account for the spare graphs.
@@ -661,6 +769,7 @@ Return Value:
 
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         CU_CHECK(CuResult, CtxPushCurrent);
+        ContextPushed = TRUE;
 
         SolveContext = &SolveContexts->SolveContexts[Index];
         ASSERT(SolveContext->DeviceContext == DeviceContext);
@@ -670,7 +779,7 @@ Return Value:
 
         DeviceContext->DeviceGraphs = DeviceGraphs;
         SolveContext->DeviceGraph = DeviceGraphs;
-        if (FindBestGraph(Context)) {
+        if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
             SolveContext->DeviceSpareGraph = DeviceGraphs + 1;
         }
 
@@ -697,6 +806,7 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
+        ContextPushed = FALSE;
         CU_CHECK(CuResult, CtxPopCurrent);
 
     }
@@ -801,7 +911,7 @@ Return Value:
         Graph->CuRngSubsequence = CuRuntimeContext->CuRngSubsequence;
         Graph->CuRngOffset = CuRuntimeContext->CuRngOffset;
 
-        if (!FindBestGraph(Context)) {
+        if (!CHM02_NEEDS_SPARE_GRAPHS(Context)) {
             SolveContext->HostGraph = Graph;
             SolveContext++;
         } else {
@@ -904,7 +1014,7 @@ Return Value:
                 ASSERT(&Graphs[Index] == CpuGraphs);
             }
 
-            if (FindBestGraph(Context)) {
+            if (CHM02_NEEDS_SPARE_GRAPHS(Context)) {
 
                 if ((Index - NumberOfGpuGraphs) < Context->NumberOfCpuThreads) {
 
@@ -955,8 +1065,20 @@ Return Value:
     }
 
     //
-    // We're done, finish up.
+    // Retain the path objects, which own copies of the supplied strings.
+    // The parameter array can change or go away before the next table.
     //
+
+    if (PtxPath) {
+        CuRuntimeContext->PtxPath = PtxPath;
+        CuRuntimeContext->CuPtxPath = &PtxPath->FullPath;
+        PtxPath = NULL;
+    }
+    if (RuntimeLibPath) {
+        CuRuntimeContext->RuntimeLibPath = RuntimeLibPath;
+        CuRuntimeContext->CuCudaDevRuntimeLibPath = &RuntimeLibPath->FullPath;
+        RuntimeLibPath = NULL;
+    }
 
     Result = S_OK;
     goto End;
@@ -967,15 +1089,13 @@ Error:
         Result = E_UNEXPECTED;
     }
 
-    ReleaseChm02Graphs(Context);
-    DestroyCuRuntimeContext(&Context->CuRuntimeContext);
-    if (Context->Cu == NULL) {
-        RELEASE(Cu);
+    if (ContextPushed) {
+        CuResult = Cu->CtxPopCurrent(NULL);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPopCurrent, CuResult);
+        }
     }
-
-    //
-    // TODO: loop through any device contexts here and free?
-    //
+    ReleaseChm02Pool(Context);
 
     //
     // Intentional follow-on to End.
@@ -1175,7 +1295,7 @@ Return Value:
 --*/
 {
     PCU Cu;
-    USHORT Index;
+    ULONG Index;
     HRESULT Result;
     CU_RESULT CuResult;
     PVOID KeysBaseAddress;
@@ -1202,14 +1322,13 @@ Return Value:
         DeviceContext = &DeviceContexts->DeviceContexts[Index];
 
         //
-        // Active the context.
+        // Activate the context.
         //
 
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-            goto Error;
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
         if (DeviceContext->KeysBaseAddress == 0) {
@@ -1242,6 +1361,7 @@ Return Value:
                 CU_CHECK(CuResult, MemFree);
 
                 DeviceContext->KeysBaseAddress = 0;
+                DeviceContext->KeysSizeInBytes = 0;
 
                 CuResult = Cu->MemAlloc(&DeviceContext->KeysBaseAddress,
                                         KeysSizeInBytes);
@@ -1275,28 +1395,20 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
-        CU_CHECK(CuResult, CtxPopCurrent);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPopCurrent, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
     }
 
-    //
-    // If we get here, we're done.  Indicate success and finish up.
-    //
-
-    Result = S_OK;
-    goto End;
+    return S_OK;
 
 Error:
 
-    if (Result == S_OK) {
-        Result = E_UNEXPECTED;
+    CuResult = Cu->CtxPopCurrent(NULL);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPopCurrent, CuResult);
     }
-
-    //
-    // Intentional follow-on to End.
-    //
-
-End:
-
     return Result;
 }
 
@@ -1324,7 +1436,7 @@ Return Value:
 --*/
 {
     PCU Cu;
-    USHORT Index;
+    ULONG Index;
     HRESULT Result;
     CU_RESULT CuResult;
     ULONG NumberOfDeviceContexts;
@@ -1352,8 +1464,7 @@ Return Value:
         CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-            goto Error;
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
         if (DeviceContext->DeviceGraphInfoAddress == 0) {
@@ -1383,29 +1494,55 @@ Return Value:
         //
 
         CuResult = Cu->CtxPopCurrent(NULL);
-        CU_CHECK(CuResult, CtxPopCurrent);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPopCurrent, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
     }
 
-    //
-    // If we get here, we're done.  Indicate success and finish up.
-    //
-
-    Result = S_OK;
-    goto End;
+    return S_OK;
 
 Error:
 
-    if (Result == S_OK) {
-        Result = E_UNEXPECTED;
+    CuResult = Cu->CtxPopCurrent(NULL);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(CtxPopCurrent, CuResult);
+    }
+    return Result;
+}
+
+_Use_decl_annotations_
+VOID
+RecordChm02WorkerFailure(
+    PGRAPH Graph,
+    HRESULT Result
+    )
+{
+    PPERFECT_HASH_CONTEXT Context;
+
+    //
+    // The solving loop counts initial allocation failures. Other workers
+    // can still succeed. A post-load allocation failure is fatal because
+    // assignment may already have claimed the winning slot and incremented
+    // FinishedCount without producing a graph to publish.
+    //
+    // Cancellation and seed exhaustion have their own termination paths.
+    //
+
+    if ((Result == E_OUTOFMEMORY && !IsGraphInfoLoaded(Graph)) ||
+        Result == PH_E_NO_MORE_SEEDS ||
+        Result == PH_E_CTRL_C_PRESSED) {
+        return;
     }
 
     //
-    // Intentional follow-on to End.
+    // Publish cancellation through the error itself. Peers check it in
+    // GraphShouldWeContinueTryingToSolve(). Leave the packed state alone
+    // and let the last solver callback signal FailedEvent after they exit.
     //
 
-End:
-
-    return Result;
+    Context = Graph->Context;
+    InterlockedCompareExchange(&Context->Chm02WorkerError, Result, S_OK);
 }
 
 _Use_decl_annotations_
@@ -1436,6 +1573,7 @@ Routine Description:
     Rtl = Context->Rtl;
     UNREFERENCED_PARAMETER(Rtl);
 
+    Context->Chm02WorkerError = S_OK;
     if (IsResize != FALSE) {
         _Benign_race_begin_
         Context->BestGraph = NULL;
@@ -1458,8 +1596,7 @@ Routine Description:
         NumberOfSolveContexts = SolveContexts->NumberOfSolveContexts;
         for (Index = 0; Index < NumberOfSolveContexts; Index++) {
             SolveContext = &SolveContexts->SolveContexts[Index];
-            if (FindBestGraph(Context) &&
-                Context->NumberOfGpuGraphs == (NumberOfSolveContexts * 2)) {
+            if (Context->NumberOfGpuGraphs == (NumberOfSolveContexts * 2)) {
                 PrimaryGraph = Context->GpuGraphs[Index * 2];
                 SpareGraph = Context->GpuGraphs[(Index * 2) + 1];
                 PrimaryGraph->Flags.IsSpare = FALSE;
@@ -1483,7 +1620,7 @@ Routine Description:
             if (PrimaryGraph == NULL) {
                 continue;
             }
-            if (FindBestGraph(Context) && Index >= Context->NumberOfCpuThreads) {
+            if (Index >= Context->NumberOfCpuThreads) {
                 PrimaryGraph->Flags.IsSpare = TRUE;
                 Context->SpareGraph = PrimaryGraph;
             } else {
@@ -1496,22 +1633,44 @@ Routine Description:
 
 _Use_decl_annotations_
 VOID
-ClearChm02GraphStackInfoPointers(
-    PPERFECT_HASH_CONTEXT Context
+FinishChm02Solve(
+    PPERFECT_HASH_CONTEXT Context,
+    HRESULT Result
     )
 /*++
 
 Routine Description:
 
-    Clears stack-allocated GRAPH_INFO pointers from context-owned Chm02 graphs
-    before CreatePerfectHashTableImplChm02 returns.
+    Clears per-table pointers from context-owned Chm02 graphs before
+    CreatePerfectHashTableImplChm02 returns. The next table in a bulk
+    solve has its own keys object and filename.
 
 --*/
 {
     ULONG Index;
     PGRAPH Graph;
 
-    if (Context == NULL || Context->GpuGraphs == NULL) {
+    //
+    // A failed launch can invalidate a private context, even when the
+    // caller sees a translated error such as PH_E_TABLE_VERIFICATION_FAILED.
+    // Allocation failures can leave buffers on an unused spare graph.
+    // Both coordinators report memory pressure with informational codes.
+    // The workers have drained, so release these pools before retrying.
+    //
+
+    if (FAILED(Result) ||
+        Result == PH_I_OUT_OF_MEMORY ||
+        Result == PH_I_CUDA_OUT_OF_MEMORY ||
+        Result == PH_I_LOW_MEMORY ||
+        Result == PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS) {
+        Context->BestGraph = NULL;
+        Context->SpareGraph = NULL;
+        Context->SolvedContext = NULL;
+        ReleaseChm02Pool(Context);
+        return;
+    }
+
+    if (Context->GpuGraphs == NULL) {
         return;
     }
 
@@ -1519,8 +1678,13 @@ Routine Description:
         Graph = Context->GpuGraphs[Index];
         if (Graph != NULL) {
             Graph->Info = NULL;
+            Graph->HostKeys = NULL;
+            Graph->KeysFileName = NULL;
+            RELEASE(Graph->Keys);
             if (Graph->CpuGraph != NULL) {
                 Graph->CpuGraph->Info = NULL;
+                Graph->CpuGraph->KeysFileName = NULL;
+                RELEASE(Graph->CpuGraph->Keys);
             }
         }
     }

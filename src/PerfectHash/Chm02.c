@@ -97,9 +97,9 @@ Return Value:
 
 --*/
 {
-    PCU Cu;
     PRTL Rtl;
-    USHORT Index;
+    ULONG Index;
+    LONG DeviceIndex;
     PULONG Keys;
     PGRAPH *Graphs;
     PGRAPH Graph;
@@ -111,7 +111,6 @@ Return Value:
     BYTE NumberOfEvents;
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
-    CU_RESULT CuResult;
     ULONG Attempt = 0;
     // Referenced implicitly by MAYBE_PLUS() macro on table resize.
     ULONG BytesWritten = 0;
@@ -119,7 +118,6 @@ Return Value:
     ULONGLONG Closest;
     ULONGLONG LastClosest;
     ULONGLONG NumberOfKeys;
-    ULONGLONG ResizeAttempts;
     ULONGLONG SolveDeadline = 0;
     GRAPH_INFO Info;
     GRAPH_INFO PrevInfo;
@@ -173,6 +171,12 @@ Return Value:
 #define NUMBER_OF_EVENTS            LAST_EVENT + 1
 
     HANDLE Events[NUMBER_OF_EVENTS];
+
+    //
+    // A pool of 32,768 workers with spares already has 65,536 graphs.
+    //
+
+    C_ASSERT(sizeof(Index) >= sizeof(Context->TotalNumberOfGraphs));
 
 #define EXPAND_AS_ZERO_STACK_VAR(   \
     Verb, VUpper, Name, Upper,      \
@@ -338,8 +342,7 @@ Return Value:
         return Result;
     }
 
-    Cu = Context->Cu;
-    ASSERT(Cu != NULL);
+    ASSERT(Context->Cu != NULL);
 
     Concurrency = Context->MaximumConcurrency;
     CuConcurrency = Context->CuConcurrency;
@@ -544,14 +547,14 @@ RetryWithLargerTableSize:
     //
 
     DeviceContexts = Context->CuRuntimeContext->CuDeviceContexts;
-    for (Index = 0; Index < DeviceContexts->NumberOfDeviceContexts; Index++) {
-        DeviceContext = &DeviceContexts->DeviceContexts[Index];
-        CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
-        CU_CHECK(CuResult, Chm02_CtxPushCurrent);
-        CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
-        CU_CHECK(CuResult, StreamSynchronize);
-        CuResult = Cu->CtxPopCurrent(NULL);
-        CU_CHECK(CuResult, Chm02_CtxPopCurrent);
+    for (DeviceIndex = 0;
+         DeviceIndex < DeviceContexts->NumberOfDeviceContexts;
+         DeviceIndex++) {
+        DeviceContext = &DeviceContexts->DeviceContexts[DeviceIndex];
+        Result = SynchronizeChm02Stream(DeviceContext, DeviceContext->Stream);
+        if (FAILED(Result)) {
+            goto Error;
+        }
     }
 
     //
@@ -677,13 +680,23 @@ RetryWithLargerTableSize:
         )
     );
 
-    if (TryLargerTableSize) {
+    //
+    // Drain workers before considering a resize or publishing a winner.
+    // FinishedCount can be positive even if assignment failed.
+    //
 
-        WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-        SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-        WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+
+    Result = READ_CHM02_WORKER_ERROR(Context);
+    if (FAILED(Result)) {
+        goto Error;
+    }
+
+    if (TryLargerTableSize) {
 
         if (!NoFileIo(Table)) {
             WaitResult = WaitForMultipleObjects(ARRAYSIZE(PrepareEvents),
@@ -719,12 +732,14 @@ RetryWithLargerTableSize:
         }
 
         Context->NumberOfTableResizeEvents++;
-        ResizeAttempts = (ULONGLONG)Context->Attempts;
-        if (Context->ResizeTableThreshold > 0 &&
-            ResizeAttempts > Context->ResizeTableThreshold) {
-            ResizeAttempts = Context->ResizeTableThreshold;
-        }
-        Context->TotalNumberOfAttemptsWithSmallerTableSizes += ResizeAttempts;
+
+        //
+        // Reservations count only admitted attempts. A manual resize
+        // after a winner can exceed the automatic resize threshold.
+        //
+
+        Context->TotalNumberOfAttemptsWithSmallerTableSizes +=
+            (ULONGLONG)Context->Attempts;
 
         NumberOfKeys = Table->Keys->NumberOfKeys.QuadPart;
         Closest = (
@@ -782,12 +797,6 @@ RetryWithLargerTableSize:
     // successful by the finished count of the context.  We'll corroborate that
     // with whatever events have been signaled shortly.
     //
-
-    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
     if (DebugCuda) {
         fprintf(stderr,
@@ -1325,6 +1334,12 @@ Error:
         Result = E_UNEXPECTED;
     }
 
+    //
+    // The console loop needs the stop flag when shutdown wakes it,
+    // even if the key upload failed before any solver worker started.
+    //
+
+    SetStopSolving(Context);
     SetEvent(Context->ShutdownEvent);
     WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
     WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
@@ -1426,13 +1441,7 @@ ReleaseGraphs:
         Result = PH_I_CUDA_OUT_OF_MEMORY;
     }
 
-    //
-    // Clear stack-local GRAPH_INFO pointers on context-owned Chm02 graphs.
-    // The graph instances themselves are cached on Context for reuse and
-    // released during PerfectHashContextRundown while CUDA contexts remain live.
-    //
-
-    ClearChm02GraphStackInfoPointers(Context);
+    FinishChm02Solve(Context, Result);
 
     //
     // Explicitly reset all events before returning.
@@ -1524,57 +1533,17 @@ Return Value:
     Result = Graph->Vtbl->EnterSolvingLoop(Graph);
 
     if (FAILED(Result)) {
-
-        BOOLEAN PermissibleErrorCode;
-
-        //
-        // There are only a few permissible errors at this point.  If a
-        // different error is encountered, raise a runtime exception.
-        // (We can't return an error code as we're running in a threadpool
-        // callback with a void return signature.)
-        //
-
-        PermissibleErrorCode = (
-            Result == E_OUTOFMEMORY       ||
-            Result == PH_E_NO_MORE_SEEDS  ||
-            Result == PH_E_CTRL_C_PRESSED
-        );
-
-        if (!PermissibleErrorCode) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(ProcessGraphCallbackChm02_InvalidErrorCode, Result);
-            PH_RAISE(Result);
-        }
+        RecordChm02WorkerFailure(Graph, Result);
     }
 
     InterlockedDecrement(&Context->ActiveSolvingLoops);
 
     if (InterlockedDecrement(&Context->RemainingSolverLoops) == 0) {
-
-        //
-        // We're the last graph; if the finished count indicates no solutions
-        // were found, signal FailedEvent.  Otherwise, signal SucceededEvent.
-        // This ensures we always unwait our parent thread's solving loop.
-        //
-        // N.B. There are numerous scenarios where this is a superfluous call,
-        //      as a terminating event (i.e. shutdown, low-memory etc) may have
-        //      already been set.  The effort required to distinguish this
-        //      situation and avoid setting the event is not warranted
-        //      (especially considering setting the event superfluously is
-        //      harmless).
-        //
-
-        if (Context->FinishedCount == 0) {
-            Event = &Context->FailedEvent;
-        } else {
-            Event = &Context->SucceededEvent;
-        }
-
+        Event = GetChm02CompletionEvent(Context);
+        SetStopSolving(Context);
         if (!SetEvent(*Event)) {
             SYS_ERROR(SetEvent);
         }
-
-        SetStopSolving(Context);
     }
 }
 

@@ -177,3 +177,24 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 
 ## Compact pilot sizing (2026-12-13)
 - Sharded tables target 3.64 keys per pilot byte and 98.6% slot occupancy. The packed cost is `(8 * TotalBuckets + 32 * RemapCount) / NumberOfKeys` bits/key. Rounding each shard to 64 slots affects the remap length. The occupancy bitmap is temporary.
+
+## Precompiled CUDA lookup in `cpp-console-online-cuda-nvrtc` (2026-12-12)
+
+- `--cuda-solve` selects Chm02 for table creation. `--compile-mode aot` selects the lookup implementation independently. CompactPilot retains its bucket and pilot solver.
+- `src/aot.cu` instantiates `PerfectHashOnlineJitCudaRuntime.cuh` with four items per thread. Direct lookup uses read-only table loads. Shared lookup stages the table in each CTA and caps the grid at the SM count. Both check original-width keys for external probe streams.
+- AOT has no NVRTC or explicit module-load step. The driver charges lazy kernel loading to `kernel_setup_ms`. Use `aot_cached_setup_ms` only to estimate repeated preparation with the same kernel resident.
+- The [benchmark README](cpp-console-online-cuda-nvrtc/README.md) defines the setup and probe costs for comparisons with `cpp-console-cuco-static-map-bench`. Use identical external probe files and check the setup exclusions before interpreting a crossover.
+- The shared SDK finder keeps the full library as the first default on Unix. With CPU and CUDA builds in one SDK, use `PERFECTHASH_ONLINE_JIT_LIBRARY` to choose the CUDA library explicitly.
+- Automatic architecture selection applies to the solver and the AOT driver independently of which lookup implementation is enabled.
+- Visual Studio needs the CUDA build integration for its selected toolset. Its isolated CMake language check runs before enabling CUDA. Other generators probe nvcc with the selected host compiler and flags.
+- The precompiled lookup uses the public hash ID from the same SDK as the library. Its value can differ from the internal raw table hash ID.
+- Chm02 resets its attempt counter on resize. The example uses the SDK default of 128 attempts per graph size to allow the periodic raw seed draws starting at attempt 68.
+- The SDK added XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX together without changing the hash ABI version. The benchmark checks the selected header before offering them.
+- The standalone example selects its fetched solver architecture. A parent that declares PerfectHash first can configure the dependency before the example checks nvcc, so it must set the architecture before that step.
+- When a parent declares PerfectHash through FetchContent, check for the solver target after configuration. The CPU library can be available even when CUDA was requested and no compiler was found.
+- A numeric solver architecture below SM 7.0 can come from a CUDA 12 parent that enabled CUDA before selecting an architecture. Diagnose it on the fetched target and leave the parent's architecture list intact.
+- With `CMAKE_CUDA_ARCHITECTURES=OFF` a parent can supply its own `-arch` or `-gencode` flags. Keep that path available to solver builds targeting SM 7.0 and newer.
+- Chm02 creates a private context. Defer the lookup primary context until the solve has finished so that a single solver worker can run on an exclusive-process device.
+- Set `PERFECT_HASH_PILOT_CUDA=0` to reproduce CPU CompactPilot measurements. For the optional CUDA builder, expose a single GPU so that construction and lookup use the same device.
+- CMake checks CUDA in a separate project that does not inherit `CUDAToolkit_ROOT`. For solver-only builds, pass the toolkit compiler to this check when the caller and generator have left the compiler unspecified.
+- A usable NVRTC toolkit can lack the static runtime needed for nvcc compiler identification. Retry normal discovery only after an automatically selected compiler fails the check.

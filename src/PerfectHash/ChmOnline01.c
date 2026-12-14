@@ -4784,7 +4784,8 @@ PerfectHashTableCompileJit(
         return PH_E_INVARIANT_CHECK_FAILED;
     }
 
-    if (Table->AlgorithmId != PerfectHashChm01AlgorithmId) {
+    if (Table->AlgorithmId != PerfectHashChm01AlgorithmId &&
+        Table->AlgorithmId != PerfectHashChm02AlgorithmId) {
         return PH_E_NOT_IMPLEMENTED;
     }
 

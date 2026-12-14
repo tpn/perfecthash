@@ -14,6 +14,9 @@ Abstract:
 
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
+#ifdef PH_USE_CUDA
+#include "Chm02Private.h"
+#endif
 
 //
 // Forward decl.
@@ -556,6 +559,16 @@ Return Value:
 
     Context = Graph->Context;
 
+#ifdef PH_USE_CUDA
+    //
+    // A Chm02 pass may include both CPU and CUDA workers.
+    //
+
+    if (Context->CuConcurrency && FAILED(READ_CHM02_WORKER_ERROR(Context))) {
+        return FALSE;
+    }
+#endif
+
     if (Context->SolveDeadlineMilliseconds &&
         GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
         SetEvent(Context->SolveTimeoutExpiredEvent);
@@ -668,7 +681,15 @@ Return Value:
         }
 
         PH_ERROR(GraphSolve_AddKeys, Result);
-        Result = PH_S_STOP_GRAPH_SOLVING;
+
+        //
+        // A Chm02 pool can include CPU workers. Its coordinator needs
+        // the original failure from either kind of worker.
+        //
+
+        if (Context->AlgorithmId != PerfectHashChm02AlgorithmId) {
+            Result = PH_S_STOP_GRAPH_SOLVING;
+        }
         goto End;
     }
 
@@ -691,8 +712,15 @@ Return Value:
     if (FAILED(Result)) {
 
         //
-        // Failed to create an acyclic graph.
+        // The CUDA path can also fail to launch a kernel or copy its
+        // results. Only a cycle or a CPU oracle collision merits a retry.
         //
+
+        if (IsCuGraph(Graph) &&
+            Result != PH_E_GRAPH_CYCLIC_FAILURE &&
+            Result != PH_E_GRAPH_VERTEX_COLLISION_FAILURE) {
+            goto End;
+        }
 
         InterlockedIncrement64(&Context->CyclicGraphFailures);
         goto Failed;
@@ -754,10 +782,14 @@ Return Value:
     }
 
     //
-    // Assign() should always succeed.
+    // CPU assignment is infallible. GPU assignment can fail while running
+    // the kernel or copying the result back to the host.
     //
 
     if (FAILED(Result)) {
+        if (IsCuGraph(Graph)) {
+            goto End;
+        }
         PH_RAISE(Result);
     }
 
@@ -1124,6 +1156,8 @@ Return Value:
     PPERFECT_HASH_JIT_HASH_EX_BATCH HashEx32x8;
     PPERFECT_HASH_JIT_HASH_EX_BATCH HashEx32x16;
 
+    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
+
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     if (!ARGUMENT_PRESENT(Graph) ||
@@ -1172,7 +1206,6 @@ Return Value:
     InitializeHashJitSeeds(&JitSeeds, &Graph->FirstSeed, Table->HashMask);
     Graph->Flags.UsedJitHashFunction = TRUE;
 
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
     VertexPairs = (PULONGLONG)Graph->VertexPairs;
     KeyPtr = (PULONG)Keys;
     Remaining = NumberOfKeys;
@@ -1299,6 +1332,8 @@ Return Value:
     ULONG Pairs32[16];
     ULONGLONG Pairs64[16];
 
+    C_ASSERT(sizeof(*VertexPairs) == sizeof(*Graph->Vertex16Pairs));
+
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     if (!ARGUMENT_PRESENT(Graph) ||
@@ -1378,7 +1413,6 @@ Return Value:
     InitializeHashJitSeeds(&JitSeeds, &Graph->FirstSeed, Table->HashMask);
     Graph->Flags.UsedJitHashFunction = TRUE;
 
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(*Graph->Vertex16Pairs));
     VertexPairs = (PULONG)Graph->Vertex16Pairs;
     KeyPtr = (PULONG)Keys;
     Remaining = NumberOfKeys;
@@ -1571,6 +1605,13 @@ Return Value:
     PULONGLONG VertexPairs;
     PPERFECT_HASH_TABLE Table;
 
+    //
+    // Sanity check we can enumerate over the vertex pair elements via a
+    // ULONGLONG pointer.
+    //
+
+    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
+
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     ASSERT(!IsUsingAssigned16(Graph));
@@ -1583,13 +1624,6 @@ Return Value:
     Table = Graph->Context->Table;
     Mask = Table->HashMask;
     Edges = (PEDGE)Keys;
-
-    //
-    // Sanity check we can enumerate over the vertex pair elements via a
-    // ULONGLONG pointer.
-    //
-
-    C_ASSERT(sizeof(*VertexPairs) == sizeof(Graph->VertexPairs));
     VertexPairs = (PULONGLONG)Graph->VertexPairs;
 
     //
@@ -4435,7 +4469,10 @@ Return Value:
         Coverage->BestGraphNumber = ++Context->NewBestGraphCount;
         Context->FirstAttemptSolved = Graph->Attempt;
 
-        if (SpareGraph != NULL) {
+        if (IsCuGraph(Graph) && CHM02_NEEDS_SPARE_GRAPHS(Context)) {
+            SpareGraph = GraphGetReplacementForNewBest(Graph, NULL);
+            Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
+        } else if (SpareGraph != NULL) {
             ASSERT(IsSpareGraph(SpareGraph));
             SpareGraph->Flags.IsSpare = FALSE;
             Context->SpareGraph = NULL;
@@ -4625,11 +4662,14 @@ Return Value:
         if (Result != E_OUTOFMEMORY) {
 
             //
-            // Anything other than an out-of-memory indication from LoadInfo()
-            // indicates an internal error somewhere; log the error, then raise.
+            // The Chm02 coordinator drains both CPU and GPU workers
+            // before returning the original setup error.
             //
 
             PH_ERROR(GraphLoadInfo, Result);
+            if (Graph->Context->AlgorithmId == PerfectHashChm02AlgorithmId) {
+                goto End;
+            }
             PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
 
         }
@@ -4640,6 +4680,7 @@ Return Value:
         // context state flag and FailedEvent accordingly.
         //
 
+        Graph->Flags.IsInfoLoaded = FALSE;
         if (InterlockedDecrement(&Graph->Context->GraphMemoryFailures) == 0) {
             Graph->Context->State.AllGraphsFailedMemoryAllocation = TRUE;
             SetStopSolving(Graph->Context);
@@ -4728,6 +4769,15 @@ Return Value:
             AcquireGraphLockExclusive(NewGraph);
             ReleaseGraphLockExclusive(Graph);
             Graph = NewGraph;
+
+            //
+            // A CUDA worker retaining its first winner loads the spare only
+            // after Reset() has secured another attempt.
+            //
+
+            if (IsCuGraph(Graph) && !FindBestGraph(Graph->Context)) {
+                continue;
+            }
 
             if (!IsGraphInfoLoaded(Graph) ||
                 Graph->LastLoadedNumberOfVertices < PreviousNumberOfVertices) {
@@ -5412,12 +5462,16 @@ End:
 }
 
 
-GRAPH_RESET GraphReset;
-
-_Use_decl_annotations_
+#ifndef PH_USE_CUDA
+static
+#endif
+_Must_inspect_result_
+_Success_(return >= 0)
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
-GraphReset(
-    PGRAPH Graph
+GraphResetForAttempt(
+    _In_ PGRAPH Graph,
+    _In_ ULONGLONG ReservedAttempt
     )
 /*++
 
@@ -5429,6 +5483,9 @@ Routine Description:
 Arguments:
 
     Graph - Supplies a pointer to the graph instance to reset.
+
+    ReservedAttempt - Supplies the GPU attempt for a CPU oracle, or zero to
+        reserve a new solver attempt.
 
 Return Value:
 
@@ -5481,13 +5538,26 @@ Return Value:
     MAYBE_STOP_GRAPH_SOLVING(Graph);
 
     //
-    // Increment the thread attempt counter, and interlocked-increment the
-    // global context counter.  If the global attempt is equal to the resize
-    // table threshold, signal the event to try a larger table size and return
-    // with the error code indicating a table resize is imminent.
+    // A CPU oracle resets its buffers for the GPU's attempt.  Only an
+    // independent solver reserves an attempt or requests a resize.
     //
 
     ++Graph->ThreadAttempt;
+
+    if (ReservedAttempt != 0) {
+        Graph->Attempt = ReservedAttempt;
+        goto ResetBuffers;
+    }
+
+#ifdef PH_USE_CUDA
+    if (Context->AlgorithmId == PerfectHashChm02AlgorithmId) {
+        Result = ReserveChm02Attempt(Graph);
+        if (Result != S_OK) {
+            return Result;
+        }
+        goto ResetBuffers;
+    }
+#endif
 
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
 
@@ -5526,6 +5596,8 @@ Return Value:
         SubmitThreadpoolWork(Context->FinishedWork);
         return Result;
     }
+
+ResetBuffers:
 
     //
     // Clear the bitmap buffers.
@@ -5666,10 +5738,8 @@ Return Value:
     //
     // Initialize the RNG.  The subsequence is derived from whatever the base
     // RNG subsequence was (via --RngSubsequence=N, or 0 default), plus the
-    // current solving attempt (Graph->Attempt).  This guarantees that the
-    // subsequence is a) unique for a given run, and b) always monotonically
-    // increasing, which ensures we explore the same PRNG space regardless of
-    // concurrency level.
+    // current solving attempt (Graph->Attempt).  The Chm02 CPU oracle takes
+    // the second subsequence of the GPU/CPU pair for each reserved attempt.
     //
     // (Remember that the PRNG we support, Philox4x3210, is primarily included
     // in order to yield consistent benchmarking environments.  If actual graph
@@ -5685,7 +5755,7 @@ Return Value:
         Context->RngId,
         &Context->RngFlags,
         Context->RngSeed,
-        Context->RngSubsequence + Graph->Attempt,
+        Context->RngSubsequence + Graph->Attempt + ReservedAttempt,
         Context->RngOffset
     );
 
@@ -5833,6 +5903,17 @@ End:
     return Result;
 }
 
+
+GRAPH_RESET GraphReset;
+
+_Use_decl_annotations_
+HRESULT
+GraphReset(
+    PGRAPH Graph
+    )
+{
+    return GraphResetForAttempt(Graph, 0);
+}
 
 GRAPH_LOAD_NEW_SEEDS GraphLoadNewSeeds;
 
@@ -7996,7 +8077,10 @@ Return Value:
         FoundBestGraph = TRUE;
         Coverage->BestGraphNumber = ++Context->NewBestGraphCount;
         Context->FirstAttemptSolved = Graph->Attempt;
-        if (SpareGraph != NULL) {
+        if (IsCuGraph(Graph) && CHM02_NEEDS_SPARE_GRAPHS(Context)) {
+            SpareGraph = GraphGetReplacementForNewBest(Graph, NULL);
+            Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
+        } else if (SpareGraph != NULL) {
             ASSERT(IsSpareGraph(SpareGraph));
             SpareGraph->Flags.IsSpare = FALSE;
             Context->SpareGraph = NULL;

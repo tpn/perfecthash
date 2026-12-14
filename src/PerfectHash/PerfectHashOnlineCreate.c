@@ -431,6 +431,17 @@ Return Value:
     }
 
     //
+    // Chm02 kernels consume 32-bit keys. Reject a full-width 64-bit
+    // array before it can be interpreted as a sequence of 32-bit words.
+    //
+
+    if (AlgorithmId == PerfectHashChm02AlgorithmId &&
+        Keys->KeySizeInBytes != sizeof(ULONG)) {
+        Result = PH_E_NOT_IMPLEMENTED;
+        goto Error;
+    }
+
+    //
     // Create the table.
     //
 
@@ -475,7 +486,8 @@ Return Value:
     }
 
     //
-    // Release our references to Keys and Context; the Table retains them.
+    // Table creation has dropped its references to Keys and Context.
+    // Release ours here so Chm02 solver buffers are freed before lookup.
     //
 
     RELEASE(Keys);

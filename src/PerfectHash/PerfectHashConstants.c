@@ -1178,7 +1178,7 @@ const SHORT GlobalComponentsInterfaceOffsets[] = {
     -1, // GuardedList
     -1, // Graph
     -1, // GraphCu
-    (SHORT)FIELD_OFFSET(GLOBAL_COMPONENTS, Cu),
+    -1, // Cu
     -1, // Rng
     -1, // Online
 

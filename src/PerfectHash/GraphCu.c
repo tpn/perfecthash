@@ -13,10 +13,20 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include "Chm02Private.h"
 
 //
 // Forward decls.
 //
+
+_Must_inspect_result_
+_Success_(return >= 0)
+_Requires_exclusive_lock_held_(Graph->Lock)
+HRESULT
+GraphResetForAttempt(
+    _In_ PGRAPH Graph,
+    _In_ ULONGLONG ReservedAttempt
+    );
 
 _Must_inspect_result_
 _Success_(return >= 0)
@@ -684,7 +694,7 @@ Return Value:
     CuResult = Cu->CtxSetCurrent(DeviceContext->Context);
     CU_CHECK(CuResult, CtxSetCurrent);
 
-    if (!IsSpareGraph(Graph) && IsCudaDebugGraph(Graph)) {
+    if (Graph == SolveContext->HostGraph && IsCudaDebugGraph(Graph)) {
         CU_DEVICE ActiveDevice;
         ULONG Solver = (ULONG)(SolveContext -
                                 Context->CuSolveContexts->SolveContexts);
@@ -694,12 +704,12 @@ Return Value:
                 (unsigned)Solver, (int)ActiveDevice);
     }
 
-    if (!FindBestGraph(Context)) {
+    if (SolveContext->HostSpareGraph == NULL) {
         DeviceGraph = SolveContext->DeviceGraph;
         Graph->CuHostGraph = Graph;
         Graph->CuDeviceGraph = DeviceGraph;
     } else {
-        if (!IsSpareGraph(Graph)) {
+        if (Graph == SolveContext->HostGraph) {
             DeviceGraph = SolveContext->DeviceGraph;
             Graph->CuHostGraph = Graph;
             Graph->CuDeviceGraph = DeviceGraph;
@@ -1145,11 +1155,12 @@ End:
 
     if (SUCCEEDED(Result) &&
         FindBestGraph(Context) &&
-        !IsSpareGraph(Graph))
+        Graph == SolveContext->HostGraph)
     {
 
         //
-        // Call LoadInfo() against the spare graph, too.
+        // Best-coverage workers can switch graphs repeatedly. Other workers
+        // only need a spare after retaining their first winner.
         //
 
         ASSERT(SolveContext->HostSpareGraph != Graph);
@@ -1163,6 +1174,72 @@ End:
 
     return Result;
 
+}
+
+//
+// Reserve one attempt per independent Chm02 solver. An exhausted worker
+// retires without stopping its peers. The last worker checks whether the
+// pass reached a solve-wide cap or needs a resize.
+//
+
+_Use_decl_annotations_
+HRESULT
+ReserveChm02Attempt(
+    PGRAPH Graph
+    )
+{
+    LONGLONG Attempts;
+    LONGLONG Finished;
+    ULONGLONG Total;
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+
+    for (;;) {
+#ifdef PH_WINDOWS
+        Attempts = InterlockedCompareExchange64(&Context->Attempts, 0, 0);
+#else
+        Attempts = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
+#endif
+        Total = Context->TotalNumberOfAttemptsWithSmallerTableSizes +
+                (ULONGLONG)Attempts;
+
+        if (Context->FixedAttempts && Total >= Context->FixedAttempts) {
+            return PH_S_FIXED_ATTEMPTS_REACHED;
+        }
+        if (Context->MaxAttempts && Total >= Context->MaxAttempts) {
+            return PH_S_MAX_ATTEMPTS_REACHED;
+        }
+
+        if (Context->ResizeTableThreshold > 0 &&
+            Attempts >= Context->ResizeTableThreshold) {
+#ifdef PH_WINDOWS
+            Finished = InterlockedCompareExchange64(&Context->FinishedCount,
+                                                      0,
+                                                      0);
+#else
+            Finished = __atomic_load_n(&Context->FinishedCount,
+                                       __ATOMIC_RELAXED);
+#endif
+            if (FirstSolvedGraphWins(Context) || Finished == 0) {
+                return PH_S_TABLE_RESIZE_IMMINENT;
+            }
+        }
+
+#ifdef PH_WINDOWS
+        if (InterlockedCompareExchange64(&Context->Attempts,
+                                          Attempts + 1,
+                                          Attempts) == Attempts) {
+#else
+        if (__atomic_compare_exchange_n(&Context->Attempts,
+                                        &Attempts,
+                                        Attempts + 1,
+                                        FALSE,
+                                        __ATOMIC_RELAXED,
+                                        __ATOMIC_RELAXED)) {
+#endif
+            Graph->Attempt = (ULONGLONG)Attempts + 1;
+            return S_OK;
+        }
+    }
 }
 
 GRAPH_RESET GraphCuReset;
@@ -1206,9 +1283,8 @@ Return Value:
     HRESULT Result;
     CU_RESULT CuResult;
     PGRAPH DeviceGraph;
-    BOOLEAN SubmitFinished;
-    ULONGLONG AttemptIndex;
-    ULONGLONG GlobalAttempt;
+    BOOLEAN GpuOnly;
+    BOOLEAN UseCpuGraph;
     ULONG TotalNumberOfPages;
     ULONG TotalNumberOfLargePages;
     ULONG TotalNumberOfCacheLines;
@@ -1238,58 +1314,24 @@ Return Value:
 
     MAYBE_STOP_GRAPH_SOLVING(Graph);
 
-    ++Graph->ThreadAttempt;
-
-    Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
-    AttemptIndex = (ULONGLONG)(Graph->Attempt - 1);
-    GlobalAttempt = (
-        Context->TotalNumberOfAttemptsWithSmallerTableSizes + AttemptIndex
-    );
-
-    //
-    // Check solve-wide fixed or maximum attempt caps first so that equal or
-    // exhausted global attempt budgets stop cleanly instead of triggering an
-    // unbounded resize loop.
-    //
-
-    SubmitFinished = FALSE;
-    if (Context->FixedAttempts > 0) {
-        if (GlobalAttempt >= Context->FixedAttempts) {
-            Context->State.FixedAttemptsReached = TRUE;
-            Result = PH_S_FIXED_ATTEMPTS_REACHED;
-            SubmitFinished = (BOOLEAN)(GlobalAttempt == Context->FixedAttempts);
-        }
-    } else if (Context->MaxAttempts > 0) {
-        if (GlobalAttempt >= Context->MaxAttempts) {
-            Context->State.MaxAttemptsReached = TRUE;
-            Result = PH_S_MAX_ATTEMPTS_REACHED;
-            SubmitFinished = (BOOLEAN)(GlobalAttempt == Context->MaxAttempts);
-        }
-    }
-
+    Result = ReserveChm02Attempt(Graph);
     if (Result != S_OK) {
-        CONTEXT_END_TIMERS(Solve);
-        SetStopSolving(Context);
-        if (SubmitFinished != FALSE) {
-            SubmitThreadpoolWork(Context->FinishedWork);
-        }
         return Result;
     }
 
-    if ((Context->FinishedCount == 0) &&
-        (Context->ResizeTableThreshold > 0) &&
-        (AttemptIndex >= Context->ResizeTableThreshold)) {
+    //
+    // A retained winner's spare only needs buffers for an admitted attempt,
+    // whether the other workers are CPU or CUDA solvers.
+    //
 
-        if (AttemptIndex == Context->ResizeTableThreshold) {
-            if (!SetEvent(Context->TryLargerTableSizeEvent)) {
-                SYS_ERROR(SetEvent);
-                Result = PH_E_SYSTEM_CALL_FAILED;
-                goto Error;
-            }
+    if (!IsGraphInfoLoaded(Graph)) {
+        ASSERT(Graph == SolveContext->HostSpareGraph);
+        Result = Graph->Vtbl->LoadInfo(Graph);
+        if (FAILED(Result)) {
+            return Result;
         }
-        SetStopSolving(Context);
-        return PH_S_TABLE_RESIZE_IMMINENT;
     }
+    ++Graph->ThreadAttempt;
 
     //
     // Only clear device Vertices3 when a previous attempt actually populated
@@ -1349,12 +1391,15 @@ Return Value:
     RESET_GRAPH_COUNTERS();
 
     //
-    // Initialize the RNG.  The subsequence is derived from whatever the base
-    // RNG subsequence was (via --RngSubsequence=N, or 0 default), plus the
-    // current solving attempt (Graph->Attempt).  This guarantees that the
-    // subsequence is a) unique for a given run, and b) always monotonically
-    // increasing, which ensures we explore the same PRNG space regardless of
-    // concurrency level.
+    // A GPU-only pool pairs the odd Philox subsequences for the GPU
+    // with the even ones for its CPU oracle, relative to --RngSubsequence.
+    // This preserves the RNG draws for a single GPU worker. Both graphs
+    // share a logical attempt number, so GraphLoadNewSeeds now applies
+    // its even-attempt rules to the GPU as well. The final seeds can
+    // differ from earlier versions.
+    //
+    // Without an oracle or in a mixed pool, independent workers use the
+    // reserved attempt directly.
     //
     // (Remember that the PRNG we support, Philox4x3210, is primarily included
     // in order to yield consistent benchmarking environments.  If actual graph
@@ -1364,13 +1409,17 @@ Return Value:
     // benchmarking).)
     //
 
+    GpuOnly = (Context->CuConcurrency == Context->MaximumConcurrency);
+    UseCpuGraph = (Graph->CpuGraph != NULL &&
+                   !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context));
     Rng = Graph->Rng;
     Result = Rng->Vtbl->InitializePseudo(
         Rng,
         Context->RngId,
         &Context->RngFlags,
         Context->RngSeed,
-        Context->RngSubsequence + Graph->Attempt,
+        Context->RngSubsequence + Graph->Attempt +
+            (GpuOnly && UseCpuGraph ? Graph->Attempt - 1 : 0),
         Context->RngOffset
     );
 
@@ -1497,10 +1546,8 @@ CopyGraphToDevice:
 
     CU_CHECK(CuResult, MemcpyHtoDAsync);
 
-
-    if (Graph->CpuGraph &&
-        !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context)) {
-        Result = Graph->CpuGraph->Vtbl->Reset(Graph->CpuGraph);
+    if (UseCpuGraph) {
+        Result = GraphResetForAttempt(Graph->CpuGraph, Graph->Attempt);
         if (FAILED(Result)) {
             PH_ERROR(GraphReset_CpuGraphReset, Result);
             goto End;

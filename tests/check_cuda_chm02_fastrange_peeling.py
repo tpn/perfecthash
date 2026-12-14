@@ -407,6 +407,56 @@ def run_chm02(
     return row, res.stderr
 
 
+def check_warp_collisions(exe: str, root: Path) -> None:
+    # With both multipliers set to one, FastRange maps evenly spaced keys
+    # to disjoint edges. Move the last active key in the first warp next to
+    # its predecessor to duplicate just that edge while keeping keys unique.
+    for count in (31, 32, 33):
+        for collision in (False, True):
+            keys = [(i << 32) // count for i in range(count)]
+            if collision:
+                lane = min(count, 32) - 1
+                keys[lane] = keys[lane - 1] + 1
+            name = "WarpCollision" if collision else "WarpDistinct"
+            path = root / f"{name}-{count}.keys"
+            write_keys(path, keys)
+            expected = (
+                "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"
+                if collision
+                else "S_OK"
+            )
+            for width in (16, 32):
+                flags = [
+                    "--UseFastRange",
+                    "--Seeds=1,1,0",
+                    "--FixedAttempts=1",
+                    "--NoFileIo",
+                ]
+                if width == 32:
+                    flags.append("--DoNotTryUseHash16Impl")
+                row, _ = run_chm02(
+                    exe,
+                    path,
+                    root / f"{name}-{count}-{width}",
+                    "MultiplyShiftRX",
+                    flags,
+                    expected_result=expected,
+                )
+                if (
+                    row["UsedAssigned16"] != ("Y" if width == 16 else "N")
+                    or int(row["WarpVertexCollisionFailures"]) != int(collision)
+                    or int(row["VertexCollisionFailures"]) != 0
+                    or int(row["Attempts"]) != 1
+                ):
+                    raise AssertionError(
+                        f"{name} failed with {count} keys and Assigned{width}: "
+                        f"warp={row['WarpVertexCollisionFailures']}, "
+                        f"vertex={row['VertexCollisionFailures']}, "
+                        f"attempts={row['Attempts']}, "
+                        f"UsedAssigned16={row['UsedAssigned16']}"
+                    )
+
+
 def main() -> int:
     if len(sys.argv) < 3:
         raise SystemExit(
@@ -419,6 +469,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
+        check_warp_collisions(exe, root)
 
         # 1. Bipartite Assigned16 + literal key 0 (file-backed + Table->Load/Index)
         keys_12k_z = make_sorted_keys(12000, include_zero=True)
@@ -556,18 +607,71 @@ def main() -> int:
         # 4. Device-resident non-cooperative single-block peeling (V <= 262,144)
         hologram_copy = root / "HologramWorld-31016.keys"
         hologram_copy.write_bytes(hologram_keys.read_bytes())
-        run_chm02(
-            exe,
-            hologram_copy,
-            root / "out-single-block-fallback",
-            "Mulshrolate2RX",
-            [
+        # The known seeds solve on every attempt. Without FindBestGraph the
+        # first winner must survive a second complete solve on the spare.
+        for width in (16, 32):
+            flags = [
                 "--FixedAttempts=2",
                 "--Seeds=0x36B166E3,0x059700B5,0x1C080110",
                 "--NoFileIo",
+            ]
+            if width == 32:
+                flags.append("--DoNotTryUseHash16Impl")
+            row, trace = run_chm02(
+                exe,
+                hologram_copy,
+                root / f"out-single-block-fallback-{width}",
+                "Mulshrolate2RX",
+                flags,
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
+            )
+            if (
+                row["UsedAssigned16"] != ("Y" if width == 16 else "N")
+                or int(row["Attempts"]) != 2
+                or int(row["NumberOfSolutionsFound"]) != 2
+                or int(row["AttemptThatFoundBestGraph"]) != 1
+                or trace.count("PH_CHM02_CUDA_ASSIGN_OK") != 2
+            ):
+                raise AssertionError(
+                    f"Assigned{width} should retain the first of two solves: "
+                    f"attempts={row['Attempts']}, "
+                    f"solutions={row['NumberOfSolutionsFound']}, "
+                    f"winner={row['AttemptThatFoundBestGraph']}"
+                )
+
+        # With coverage enabled, resetting the CPU reference graph must
+        # not consume the only GPU attempt before the known seeds run.
+        row_budget, _ = run_chm02(
+            exe,
+            hologram_copy,
+            root / "out-coverage-budget",
+            "Mulshrolate2RX",
+            [
+                "--AttemptsBeforeTableResize=1",
+                "--MaxNumberOfTableResizes=1",
+                "--Seeds=0x36B166E3,0x059700B5,0x1C080110",
+                "--NoFileIo",
             ],
-            extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
         )
+        if (
+            int(row_budget["Attempts"]) != 1
+            or int(row_budget["NumberOfTableResizeEvents"]) != 0
+        ):
+            raise AssertionError("Known seeds should solve in one GPU attempt")
+        row_fixed, _ = run_chm02(
+            exe,
+            hologram_copy,
+            root / "out-coverage-fixed",
+            "Mulshrolate2RX",
+            [
+                "--FixedAttempts=1",
+                "--Seeds=0x36B166E3,0x059700B5,0x1C080110",
+                "--NoFileIo",
+            ],
+        )
+
+        if int(row_fixed["Attempts"]) != 1:
+            raise AssertionError("FixedAttempts=1 should record one GPU attempt")
 
         # 5. Non-cooperative multi-block tail-launch AND host-wave-loop fallbacks
         #    across both GRAPH16 and GRAPH32.

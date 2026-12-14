@@ -180,6 +180,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND TARGET PerfectHashLLVM)
 endif()
 
 include(GoogleTest)
+set(ph_cuda_solve_test PerfectHashOnlineJitTests.CudaSolveChm02AllGoodHashesAndCpuLookup)
 if(PERFECTHASH_ARCH_ARM64)
     add_executable(perfecthash_neon_collision_test GraphNeonCollisionTest.c)
     target_link_libraries(perfecthash_neon_collision_test PRIVATE PerfectHashOnlineCoreStatic)
@@ -200,7 +201,8 @@ if((WIN32 OR PERFECTHASH_IS_LINUX) AND PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HA
         target_compile_definitions(perfecthash_arm64_online_core_tests PRIVATE PH_HAS_RAWDOG_JIT_BLOBS)
     endif()
     add_dependencies(perfecthash_arm64_online_core_tests PerfectHashLLVM)
-    add_test(NAME perfecthash_unit_tests.Arm64OnlineCoreJit COMMAND perfecthash_arm64_online_core_tests)
+    add_test(NAME perfecthash_unit_tests.Arm64OnlineCoreJit
+        COMMAND perfecthash_arm64_online_core_tests "--gtest_filter=-${ph_cuda_solve_test}")
 endif()
 
 if(TARGET PerfectHashLLVM)
@@ -257,6 +259,31 @@ endif()
 gtest_discover_tests(perfecthash_unit_tests
     TEST_PREFIX "perfecthash_unit_tests."
 )
+if(PERFECTHASH_HAS_CUDA)
+    # Apply properties after GoogleTest discovery, including on CMake 3.20
+    # where gtest_discover_tests does not yet support TEST_FILTER.
+    set(ph_cuda_solve_properties "${CMAKE_CURRENT_BINARY_DIR}/cuda_solve_properties.cmake")
+    # Only the new test needs a label. The CLI suite already registers
+    # the save/load case under perfecthash.cuda.chm02.load-index-roundtrip.
+    file(WRITE "${ph_cuda_solve_properties}" "")
+    foreach(name IN ITEMS
+        ${ph_cuda_solve_test}
+        PerfectHashArgvTests.RejectedCudaOrdinalsCanBeCorrectedOnSameContext
+        PerfectHashOnlineTests.CudaChm02ParallelPeelingAndAssignBijection
+        PerfectHashOnlineTests.Chm02FileSaveLoadAndIndexAssigned16And32)
+        set(test_name "perfecthash_unit_tests.${name}")
+        set(label "")
+        if(name STREQUAL ph_cuda_solve_test)
+            set(label " LABELS cuda")
+        endif()
+        file(APPEND "${ph_cuda_solve_properties}"
+            "list(FIND perfecthash_unit_tests_TESTS ${test_name} index)\n"
+            "if(NOT index EQUAL -1)\n"
+            "    set_tests_properties(${test_name} PROPERTIES RESOURCE_LOCK cuda_gpu${label})\n"
+            "endif()\n")
+    endforeach()
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${ph_cuda_solve_properties}")
+endif()
 
 if(PERFECTHASH_IS_LINUX)
     # Discovered tests are only available when CTest loads the test list.
@@ -285,9 +312,14 @@ add_test(
     NAME perfecthash.fast.unit
     COMMAND
         $<TARGET_FILE:perfecthash_unit_tests>
-        "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn:PosixMappingTests.ReleaseRoundsUpToHugePage"
+        "--gtest_filter=-PerfectHashOnlineTests.Assigned16Boundary32767Vs32768Keys:PerfectHashOnlineTests.Assigned16RequiresGraphImpl3AndOptIn:PosixMappingTests.ReleaseRoundsUpToHugePage:${ph_cuda_solve_test}"
 )
 set_tests_properties(perfecthash.fast.unit PROPERTIES LABELS fast)
+if(PERFECTHASH_HAS_CUDA)
+    # The aggregate still runs the raw Chm02 tests. Keep the GPU free
+    # between image detection and private context creation in other tests.
+    set_tests_properties(perfecthash.fast.unit PROPERTIES RESOURCE_LOCK cuda_gpu)
+endif()
 
 add_executable(perfecthash_subset_hits_test GraphKeysSubsetTest.c)
 target_link_libraries(perfecthash_subset_hits_test PRIVATE PerfectHashOnlineCoreStatic)
@@ -392,6 +424,47 @@ if(PERFECTHASH_HAS_CUDA)
     set_tests_properties(perfecthash.cuda.best-graph-ownership PROPERTIES LABELS "cuda")
 
     if(TARGET CUDA::cudart)
+        add_library(perfecthash_cuda_test_device OBJECT CudaTestDevice.cu)
+        perfecthash_apply_cuda_settings(perfecthash_cuda_test_device)
+        set_target_properties(perfecthash_cuda_test_device PROPERTIES
+            CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+        target_sources(perfecthash_unit_tests PRIVATE
+            $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
+        target_compile_definitions(perfecthash_unit_tests PRIVATE PH_TEST_CUDA_SOLVE)
+        if(TARGET CUDA::cudart_static)
+            target_link_libraries(perfecthash_unit_tests PRIVATE CUDA::cudart_static)
+        else()
+            target_link_libraries(perfecthash_unit_tests PRIVATE CUDA::cudart)
+        endif()
+
+        add_executable(perfecthash_cuda_solve_failure_test
+            CudaSolveFailureTest.c $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
+        target_link_libraries(perfecthash_cuda_solve_failure_test PRIVATE
+            PerfectHashOnlineCoreStatic CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_solve_failure_test PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_solve_failure_test PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        add_dependencies(perfecthash_cuda_solve_failure_test PerfectHashCuda)
+        if(UNIX)
+            set_property(TARGET perfecthash_cuda_solve_failure_test APPEND
+                PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:PerfectHashCuda>")
+            # The static core loads cuRAND from the executable.
+            if(TARGET CUDA::curand)
+                set_property(TARGET perfecthash_cuda_solve_failure_test APPEND
+                    PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:CUDA::curand>")
+            endif()
+        endif()
+        add_test(NAME perfecthash.cuda.online_solve_failure
+            COMMAND perfecthash_cuda_solve_failure_test)
+        add_test(NAME perfecthash.cuda.online_solve_budget
+            COMMAND perfecthash_cuda_solve_failure_test --budget)
+        set_tests_properties(perfecthash.cuda.online_solve_failure
+            perfecthash.cuda.online_solve_budget PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
+        set_tests_properties(perfecthash.cuda.online_solve_budget PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=2")
+
         add_executable(perfecthash_cuda_coverage_test GraphCuCoverageTest.c)
         target_link_libraries(perfecthash_cuda_coverage_test PRIVATE
             PerfectHashOnlineCoreStatic PerfectHashCuda CUDA::cudart)
@@ -436,6 +509,8 @@ if(PERFECTHASH_HAS_CUDA)
     if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc)
         add_executable(perfecthash_online_jit_cuda_runtime_tests
             PerfectHashOnlineJitCudaRuntimeTests.cpp
+            PerfectHashOnlineJitCudaAot.cu
+            $<TARGET_OBJECTS:perfecthash_cuda_test_device>
         )
         target_include_directories(perfecthash_online_jit_cuda_runtime_tests
             PRIVATE
@@ -445,6 +520,7 @@ if(PERFECTHASH_HAS_CUDA)
             PRIVATE
                 PerfectHash
                 CUDA::nvrtc
+                CUDA::cudart
                 ${CMAKE_DL_LIBS}
         )
         if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.2")
@@ -462,8 +538,11 @@ if(PERFECTHASH_HAS_CUDA)
                 PRIVATE PH_TEST_NVCC_COMPILER="${CUDAToolkit_NVCC_EXECUTABLE}"
             )
         endif()
-        perfecthash_apply_common_definitions(perfecthash_online_jit_cuda_runtime_tests)
+        perfecthash_apply_cuda_settings(perfecthash_online_jit_cuda_runtime_tests)
         set_target_properties(perfecthash_online_jit_cuda_runtime_tests PROPERTIES
+            CUDA_RUNTIME_LIBRARY Shared
+            CUDA_STANDARD 17
+            CUDA_STANDARD_REQUIRED YES
             CXX_STANDARD 17
             CXX_STANDARD_REQUIRED YES
         )
@@ -1085,6 +1164,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 ${CMAKE_CXX_COMPILER}
                 "${CMAKE_CUDA_COMPILER}"
                 "${CMAKE_GENERATOR}"
+                "$<TARGET_EXISTS:CUDA::nvJitLink>"
+                "${CUDAToolkit_BIN_DIR}"
         )
         add_test(
             NAME perfecthash.cuda.chm02.bipartite-fastrange-resize
