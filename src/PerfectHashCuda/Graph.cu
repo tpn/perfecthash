@@ -129,6 +129,26 @@ GraphCuHashKey(
                     GraphSeeds.Seed5;
                 break;
 
+            case PerfectHashHashXorShiftMultiplyRXFunctionId:
+                U1 = (Key32 ^
+                      (Key32 >> (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u))) *
+                     GraphSeeds.Seed1;
+                U2 = (Key32 ^
+                      (Key32 >> (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u))) *
+                     GraphSeeds.Seed2;
+                break;
+
+            case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+                U1 = Key32 * GraphSeeds.Seed1;
+                U1 = (U1 ^
+                      (U1 >> (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u))) *
+                     GraphSeeds.Seed4;
+                U2 = Key32 * GraphSeeds.Seed2;
+                U2 = (U2 ^
+                      (U2 >> (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u))) *
+                     GraphSeeds.Seed5;
+                break;
+
             default:
                 Hash.Vertex1 = (VertexType)0;
                 Hash.Vertex2 = (VertexType)0;

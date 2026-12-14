@@ -23,7 +23,9 @@ bool IsSupportedHashName(const std::string &name) {
       name == "multiplyshiftr" ||
       name == "multiplyshiftrx" ||
       name == "mulshrolate2rx" ||
-      name == "mulshrolate4rx"
+      name == "mulshrolate4rx" ||
+      name == "xorshiftmultiplyrx" ||
+      name == "multiplyxorshiftmultiplyrx"
   );
 }
 
@@ -36,6 +38,10 @@ PH_ONLINE_RAWDOG_HASH_FUNCTION ParseHashFunction(const std::string &name) {
     return PhOnlineRawdogHashMulshrolate2RX;
   } else if (name == "mulshrolate4rx") {
     return PhOnlineRawdogHashMulshrolate4RX;
+  } else if (name == "xorshiftmultiplyrx") {
+    return PhOnlineRawdogHashXorShiftMultiplyRX;
+  } else if (name == "multiplyxorshiftmultiplyrx") {
+    return PhOnlineRawdogHashMultiplyXorShiftMultiplyRX;
   }
 
   return PhOnlineRawdogHashMulshrolate2RX;
@@ -44,8 +50,9 @@ PH_ONLINE_RAWDOG_HASH_FUNCTION ParseHashFunction(const std::string &name) {
 void PrintUsage(const char *argv0) {
   std::cout << "Usage: " << argv0
             << " [--hash <name>] [--vector-width <0|1|2|4|8|16>]\n";
-  std::cout << "Hash names: multiplyshiftr, multiplyshiftrx,\n";
-  std::cout << "            mulshrolate2rx, mulshrolate4rx\n";
+  std::cout << "Hash names: multiplyshiftr, multiplyshiftrx, mulshrolate2rx,\n";
+  std::cout << "            mulshrolate4rx, xorshiftmultiplyrx,\n";
+  std::cout << "            multiplyxorshiftmultiplyrx\n";
 }
 
 }  // namespace

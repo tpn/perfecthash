@@ -123,8 +123,8 @@ typedef union _TABLE_INFO_ON_DISK_FLAGS {
         ULONG UsingFastRange:1;
 
         //
-        // When set, indicates HashFunctionId uses the post-cull curated 4-hash
-        // enumeration (IDs 1..4).  Older .pht1 headers lacking this bit are
+        // When set, indicates HashFunctionId uses the post-cull curated 6-hash
+        // enumeration (IDs 1..6).  Older .pht1 headers lacking this bit are
         // rejected on load so legacy hash IDs cannot silently alias onto a
         // different hash routine.
         //

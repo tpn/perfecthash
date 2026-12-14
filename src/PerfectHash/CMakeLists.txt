@@ -107,6 +107,8 @@ set(Private_Header_Files_28Auto-Generated29
     "CompiledPerfectHashTableChm01IndexMultiplyShiftRXAnd_CSource_RawCString.h"
     "CompiledPerfectHashTableChm01IndexMulshrolate2RXAnd_CSource_RawCString.h"
     "CompiledPerfectHashTableChm01IndexMulshrolate4RXAnd_CSource_RawCString.h"
+    "CompiledPerfectHashTableChm01IndexXorShiftMultiplyRXAnd_CSource_RawCString.h"
+    "CompiledPerfectHashTableChm01IndexMultiplyXorShiftMultiplyRXAnd_CSource_RawCString.h"
     "CompiledPerfectHashTableIndexRoutines.h"
     "CompiledPerfectHashTableRoutines_CSource_RawCString.h"
     "CompiledPerfectHashTableRoutinesPost_CSource_RawCString.h"

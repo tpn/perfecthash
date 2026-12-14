@@ -12,8 +12,10 @@ int main(void)
     const PERFECT_HASH_HASH_FUNCTION_ID Hashes[] = {
         PerfectHashHashMulshrolate2RXFunctionId,
         PerfectHashHashMulshrolate4RXFunctionId,
+        PerfectHashHashXorShiftMultiplyRXFunctionId,
+        PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId,
     };
-    KEY Keys[] = {1, 3, 5, 7, 9, 11, 13, 15, 17};
+    KEY Keys[] = {1, 3, 5, 7, 0x80002003, 11, 13, 15, 0xF0014001};
     VERTEX_PAIR Scalar[ARRAYSIZE(Keys)], Output[ARRAYSIZE(Keys)];
     VERTEX_PAIR Expected[ARRAYSIZE(Keys)];
     ULONG Count = ARRAYSIZE(Keys);

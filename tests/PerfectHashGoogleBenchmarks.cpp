@@ -1042,7 +1042,7 @@ void RegisterAllPerfectHashBenchmarks() {
     }
   }
 
-  // All 4 curated good hashes on HologramWorld-31016 (ST deterministic)
+  // All 6 curated good hashes on HologramWorld-31016 (ST deterministic)
   struct HashEntry {
     const char *name;
     PH_ONLINE_JIT_HASH_FUNCTION fn;
@@ -1052,6 +1052,8 @@ void RegisterAllPerfectHashBenchmarks() {
       {"MultiplyShiftRX", PhOnlineJitHashMultiplyShiftRX},
       {"Mulshrolate2RX", PhOnlineJitHashMulshrolate2RX},
       {"Mulshrolate4RX", PhOnlineJitHashMulshrolate4RX},
+      {"XorShiftMultiplyRX", PhOnlineJitHashXorShiftMultiplyRX},
+      {"MultiplyXorShiftMultiplyRX", PhOnlineJitHashMultiplyXorShiftMultiplyRX},
   };
 
   for (const auto &h : good_hashes) {
@@ -1079,7 +1081,10 @@ void RegisterAllPerfectHashBenchmarks() {
   for (const auto &h :
        {HashEntry{"MultiplyShiftRX", PhOnlineJitHashMultiplyShiftRX},
         HashEntry{"Mulshrolate2RX", PhOnlineJitHashMulshrolate2RX},
-        HashEntry{"Mulshrolate4RX", PhOnlineJitHashMulshrolate4RX}}) {
+        HashEntry{"Mulshrolate4RX", PhOnlineJitHashMulshrolate4RX},
+        HashEntry{"XorShiftMultiplyRX", PhOnlineJitHashXorShiftMultiplyRX},
+        HashEntry{"MultiplyXorShiftMultiplyRX",
+                  PhOnlineJitHashMultiplyXorShiftMultiplyRX}}) {
     benchmark::RegisterBenchmark(
         (std::string("BM_Solve_ST/HologramWorld31016/") + h.name).c_str(),
         &BM_Solve32,
@@ -1129,6 +1134,31 @@ void RegisterAllPerfectHashBenchmarks() {
   benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/MS4RX/Uniform32/1000000",
                                &BM_SolveCudaChm02,
                                PerfectHashHashMulshrolate4RXFunctionId,
+                               KeyDistribution::Uniform32)
+      ->Arg(1000000)
+      ->Unit(benchmark::kMillisecond)
+      ->UseRealTime()
+      ->Iterations(1);
+
+  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/XSMRX/HologramWorld31016",
+                               &BM_SolveCudaChm02,
+                               PerfectHashHashXorShiftMultiplyRXFunctionId,
+                               KeyDistribution::HologramWorld)
+      ->Arg(31016)
+      ->Unit(benchmark::kMillisecond)
+      ->UseRealTime();
+
+  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/XSMRX/Uniform32/100000",
+                               &BM_SolveCudaChm02,
+                               PerfectHashHashXorShiftMultiplyRXFunctionId,
+                               KeyDistribution::Uniform32)
+      ->Arg(100000)
+      ->Unit(benchmark::kMillisecond)
+      ->UseRealTime();
+
+  benchmark::RegisterBenchmark("BM_Solve_CUDA_Chm02/XSMRX/Uniform32/1000000",
+                               &BM_SolveCudaChm02,
+                               PerfectHashHashXorShiftMultiplyRXFunctionId,
                                KeyDistribution::Uniform32)
       ->Arg(1000000)
       ->Unit(benchmark::kMillisecond)
@@ -1191,7 +1221,7 @@ void RegisterAllPerfectHashBenchmarks() {
         ->Unit(benchmark::kNanosecond);
   }
 
-  // All 4 curated hashes batch lookup comparison (31016 Assigned16 & 100K Assigned32)
+  // All 6 curated hashes batch lookup comparison (31016 Assigned16 & 100K Assigned32)
   for (const auto &h : good_hashes) {
     benchmark::RegisterBenchmark(
         (std::string("BM_Lookup_RawDog_Avx2_Batch/Hologram31016/") + h.name)
@@ -1285,7 +1315,7 @@ void RegisterAllPerfectHashBenchmarks() {
     benchmark::RegisterBenchmark(
         ("BM_Solve_PilotMphf_ST/Uniform32/" + std::to_string(n)).c_str(),
         &BM_Solve32_Mode,
-        PhOnlineJitHashMulshrolate2RX,
+        PhOnlineJitHashXorShiftMultiplyRX,
         KeyDistribution::Uniform32,
         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
         1u)
@@ -1298,7 +1328,7 @@ void RegisterAllPerfectHashBenchmarks() {
     auto *pilot_mt = benchmark::RegisterBenchmark(
         ("BM_Solve_PilotMphf_MT/Uniform32/" + std::to_string(n)).c_str(),
         &BM_Solve32_Mode,
-        PhOnlineJitHashMulshrolate2RX,
+        PhOnlineJitHashXorShiftMultiplyRX,
         KeyDistribution::Uniform32,
         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
         0u)
@@ -1340,10 +1370,25 @@ void RegisterAllPerfectHashBenchmarks() {
         ->Arg(n)
         ->Unit(benchmark::kNanosecond);
 
+    if (fr_hfn != PhOnlineJitHashMultiplyShiftR) {
+      benchmark::RegisterBenchmark(
+          ("BM_Lookup_FastRange_RawDog_Avx512_Batch/XSMRX/" + std::to_string(n))
+              .c_str(),
+          &BM_Lookup32_Mode_Batch,
+          PhOnlineJitHashXorShiftMultiplyRX,
+          dist,
+          static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
+          false,
+          16u,
+          PhOnlineJitMaxIsaAvx512)
+          ->Arg(n)
+          ->Unit(benchmark::kNanosecond);
+    }
+
     benchmark::RegisterBenchmark(
         ("BM_Lookup_PilotMphf_Scalar/" + std::to_string(n)).c_str(),
         &BM_Lookup32_Mode_Scalar,
-        PhOnlineJitHashMulshrolate2RX,
+        PhOnlineJitHashXorShiftMultiplyRX,
         dist,
         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT))
         ->Arg(n)
@@ -1352,7 +1397,7 @@ void RegisterAllPerfectHashBenchmarks() {
     benchmark::RegisterBenchmark(
         ("BM_Lookup_PilotMphf_Prefetch_Batch/" + std::to_string(n)).c_str(),
         &BM_Lookup32_Mode_Batch,
-        PhOnlineJitHashMulshrolate2RX,
+        PhOnlineJitHashXorShiftMultiplyRX,
         dist,
         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
         true,

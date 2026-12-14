@@ -229,6 +229,74 @@ PerfectHashTableSeededHashExCppMulshrolate4RX(
 }
 
 template<typename ResultType,
+         typename KeyType,
+         typename VertexType>
+FORCEINLINE
+DEVICE
+ResultType
+PerfectHashTableSeededHashExCppXorShiftMultiplyRX(
+    KeyType Key,
+    VertexType Mask,
+    const GRAPH_SEEDS &GraphSeeds
+    )
+{
+    VertexType Vertex1;
+    VertexType Vertex2;
+    KeyType DownsizedKey;
+    ResultType Result;
+
+    UNREFERENCED_PARAMETER(Mask);
+
+    DownsizedKey = DOWNSIZE_KEY(Key);
+
+    Vertex1 = (DownsizedKey ^ (DownsizedKey >> (SEED3_BYTE2 & 31u))) * SEED1;
+    Vertex1 = Vertex1 >> (SEED3_BYTE1 & 31u);
+
+    Vertex2 = (DownsizedKey ^ (DownsizedKey >> (SEED3_BYTE3 & 31u))) * SEED2;
+    Vertex2 = Vertex2 >> (SEED3_BYTE1 & 31u);
+
+    Result.LowPart = (decltype(Result.LowPart))Vertex1;
+    Result.HighPart = (decltype(Result.HighPart))Vertex2;
+
+    return Result;
+}
+
+template<typename ResultType,
+         typename KeyType,
+         typename VertexType>
+FORCEINLINE
+DEVICE
+ResultType
+PerfectHashTableSeededHashExCppMultiplyXorShiftMultiplyRX(
+    KeyType Key,
+    VertexType Mask,
+    const GRAPH_SEEDS &GraphSeeds
+    )
+{
+    VertexType Vertex1;
+    VertexType Vertex2;
+    KeyType DownsizedKey;
+    ResultType Result;
+
+    UNREFERENCED_PARAMETER(Mask);
+
+    DownsizedKey = DOWNSIZE_KEY(Key);
+
+    Vertex1 = DownsizedKey * SEED1;
+    Vertex1 = (Vertex1 ^ (Vertex1 >> (SEED3_BYTE2 & 31u))) * SEED4;
+    Vertex1 = Vertex1 >> (SEED3_BYTE1 & 31u);
+
+    Vertex2 = DownsizedKey * SEED2;
+    Vertex2 = (Vertex2 ^ (Vertex2 >> (SEED3_BYTE3 & 31u))) * SEED5;
+    Vertex2 = Vertex2 >> (SEED3_BYTE1 & 31u);
+
+    Result.LowPart = (decltype(Result.LowPart))Vertex1;
+    Result.HighPart = (decltype(Result.HighPart))Vertex2;
+
+    return Result;
+}
+
+template<typename ResultType,
          typename VertexType,
          typename KeyType>
 FORCEINLINE
@@ -259,6 +327,18 @@ GetHashFunctionForId(
 
         case PerfectHashHashMulshrolate4RXFunctionId:
             return PerfectHashTableSeededHashExCppMulshrolate4RX<
+                ResultType,
+                KeyType,
+                VertexType>;
+
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            return PerfectHashTableSeededHashExCppXorShiftMultiplyRX<
+                ResultType,
+                KeyType,
+                VertexType>;
+
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            return PerfectHashTableSeededHashExCppMultiplyXorShiftMultiplyRX<
                 ResultType,
                 KeyType,
                 VertexType>;
@@ -302,6 +382,8 @@ GraphIsHashFunctionSupported(
         case PerfectHashHashMultiplyShiftRXFunctionId:
         case PerfectHashHashMulshrolate2RXFunctionId:
         case PerfectHashHashMulshrolate4RXFunctionId:
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
             return true;
         default:
             return false;

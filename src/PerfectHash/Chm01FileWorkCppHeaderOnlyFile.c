@@ -448,6 +448,15 @@ SaveCppHeaderOnlyFileChm01(
         } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
             OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2);\n");
             OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte3);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t u1 = (d32 ^ (d32 >> (seed3_byte2 & 31u))) * seed1;\n");
+            OUTPUT_RAW("        const std::uint32_t u2 = (d32 ^ (d32 >> (seed3_byte3 & 31u))) * seed2;\n");
+        } else if (Table->HashFunctionId ==
+                   PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t p1 = d32 * seed1;\n");
+            OUTPUT_RAW("        const std::uint32_t p2 = d32 * seed2;\n");
+            OUTPUT_RAW("        const std::uint32_t u1 = (p1 ^ (p1 >> (seed3_byte2 & 31u))) * seed4;\n");
+            OUTPUT_RAW("        const std::uint32_t u2 = (p2 ^ (p2 >> (seed3_byte3 & 31u))) * seed5;\n");
         } else {
             OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2) * seed4;\n");
             OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte3) * seed5;\n");
@@ -475,6 +484,17 @@ SaveCppHeaderOnlyFileChm01(
             OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
             OUTPUT_RAW("        const std::uint32_t v1 = rotr32(d32 * seed1, seed3_byte2) >> seed3_byte1;\n");
             OUTPUT_RAW("        const std::uint32_t v2 = half_elements + (rotr32(d32 * seed2, seed3_byte3) >> seed3_byte1);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
+            OUTPUT_RAW("        const std::uint32_t v1 = ((d32 ^ (d32 >> (seed3_byte2 & 31u))) * seed1) >> seed3_byte1;\n");
+            OUTPUT_RAW("        const std::uint32_t v2 = half_elements + (((d32 ^ (d32 >> (seed3_byte3 & 31u))) * seed2) >> seed3_byte1);\n");
+        } else if (Table->HashFunctionId ==
+                   PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
+            OUTPUT_RAW("        const std::uint32_t p1 = d32 * seed1;\n");
+            OUTPUT_RAW("        const std::uint32_t p2 = d32 * seed2;\n");
+            OUTPUT_RAW("        const std::uint32_t v1 = ((p1 ^ (p1 >> (seed3_byte2 & 31u))) * seed4) >> seed3_byte1;\n");
+            OUTPUT_RAW("        const std::uint32_t v2 = half_elements + (((p2 ^ (p2 >> (seed3_byte3 & 31u))) * seed5) >> seed3_byte1);\n");
         } else {
             OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
             OUTPUT_RAW("        const std::uint32_t v1 = (rotr32(d32 * seed1, seed3_byte2) * seed4) >> seed3_byte1;\n");
@@ -545,6 +565,38 @@ SaveCppHeaderOnlyFileChm01(
         OUTPUT_RAW("        std::uint32_t vertex2 = downsized32 * seed2;\n");
         OUTPUT_RAW("        vertex2 = rotr32(vertex2, seed3_byte3);\n");
         OUTPUT_RAW("        vertex2 = vertex2 * seed5;\n");
+        OUTPUT_RAW("        vertex2 >>= seed3_byte1;\n");
+        OUTPUT_RAW("        const std::uint32_t value_high = "
+                   "static_cast<std::uint32_t>(table_data[vertex2]);\n");
+        OUTPUT_RAW("        return static_cast<std::uint32_t>("
+                   "(value_low + value_high) & index_mask);\n");
+    } else if (Table->HashFunctionId ==
+               PerfectHashHashXorShiftMultiplyRXFunctionId) {
+        OUTPUT_RAW("        const std::uint32_t downsized32 = "
+                   "static_cast<std::uint32_t>(downsized);\n");
+        OUTPUT_RAW("        std::uint32_t vertex1 = "
+                   "(downsized32 ^ (downsized32 >> (seed3_byte2 & 31u))) * seed1;\n");
+        OUTPUT_RAW("        vertex1 >>= seed3_byte1;\n");
+        OUTPUT_RAW("        const std::uint32_t value_low = "
+                   "static_cast<std::uint32_t>(table_data[vertex1]);\n");
+        OUTPUT_RAW("        std::uint32_t vertex2 = "
+                   "(downsized32 ^ (downsized32 >> (seed3_byte3 & 31u))) * seed2;\n");
+        OUTPUT_RAW("        vertex2 >>= seed3_byte1;\n");
+        OUTPUT_RAW("        const std::uint32_t value_high = "
+                   "static_cast<std::uint32_t>(table_data[vertex2]);\n");
+        OUTPUT_RAW("        return static_cast<std::uint32_t>("
+                   "(value_low + value_high) & index_mask);\n");
+    } else if (Table->HashFunctionId ==
+               PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+        OUTPUT_RAW("        const std::uint32_t downsized32 = "
+                   "static_cast<std::uint32_t>(downsized);\n");
+        OUTPUT_RAW("        std::uint32_t vertex1 = downsized32 * seed1;\n");
+        OUTPUT_RAW("        vertex1 = (vertex1 ^ (vertex1 >> (seed3_byte2 & 31u))) * seed4;\n");
+        OUTPUT_RAW("        vertex1 >>= seed3_byte1;\n");
+        OUTPUT_RAW("        const std::uint32_t value_low = "
+                   "static_cast<std::uint32_t>(table_data[vertex1]);\n");
+        OUTPUT_RAW("        std::uint32_t vertex2 = downsized32 * seed2;\n");
+        OUTPUT_RAW("        vertex2 = (vertex2 ^ (vertex2 >> (seed3_byte3 & 31u))) * seed5;\n");
         OUTPUT_RAW("        vertex2 >>= seed3_byte1;\n");
         OUTPUT_RAW("        const std::uint32_t value_high = "
                    "static_cast<std::uint32_t>(table_data[vertex2]);\n");

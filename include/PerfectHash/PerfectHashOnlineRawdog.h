@@ -48,6 +48,8 @@ typedef enum PH_ONLINE_RAWDOG_HASH_FUNCTION {
     PhOnlineRawdogHashMultiplyShiftRX = 1,
     PhOnlineRawdogHashMulshrolate2RX = 2,
     PhOnlineRawdogHashMulshrolate4RX = 3,
+    PhOnlineRawdogHashXorShiftMultiplyRX = 4,
+    PhOnlineRawdogHashMultiplyXorShiftMultiplyRX = 5,
 } PH_ONLINE_RAWDOG_HASH_FUNCTION;
 
 typedef enum PH_ONLINE_RAWDOG_JIT_MAX_ISA {

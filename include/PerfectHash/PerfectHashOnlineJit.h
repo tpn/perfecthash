@@ -73,6 +73,8 @@ typedef enum PH_ONLINE_JIT_HASH_FUNCTION {
     PhOnlineJitHashMultiplyShiftRX = 1,
     PhOnlineJitHashMulshrolate2RX = 2,
     PhOnlineJitHashMulshrolate4RX = 3,
+    PhOnlineJitHashXorShiftMultiplyRX = 4,
+    PhOnlineJitHashMultiplyXorShiftMultiplyRX = 5,
 } PH_ONLINE_JIT_HASH_FUNCTION;
 
 typedef enum PH_ONLINE_JIT_BACKEND {

@@ -2,3 +2,5 @@
 #include "CompiledPerfectHashTableChm01IndexMultiplyShiftRXAnd_CSource_RawCString.h"
 #include "CompiledPerfectHashTableChm01IndexMulshrolate2RXAnd_CSource_RawCString.h"
 #include "CompiledPerfectHashTableChm01IndexMulshrolate4RXAnd_CSource_RawCString.h"
+#include "CompiledPerfectHashTableChm01IndexXorShiftMultiplyRXAnd_CSource_RawCString.h"
+#include "CompiledPerfectHashTableChm01IndexMultiplyXorShiftMultiplyRXAnd_CSource_RawCString.h"

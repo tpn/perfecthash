@@ -437,6 +437,15 @@ SaveRustLibFileChm01(
         } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
             OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2);\n");
             OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("    let u1 = (d32 ^ (d32 >> (SEED3_BYTE2 & 31))).wrapping_mul(SEED1);\n");
+            OUTPUT_RAW("    let u2 = (d32 ^ (d32 >> (SEED3_BYTE3 & 31))).wrapping_mul(SEED2);\n");
+        } else if (Table->HashFunctionId ==
+                   PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("    let p1 = d32.wrapping_mul(SEED1);\n");
+            OUTPUT_RAW("    let p2 = d32.wrapping_mul(SEED2);\n");
+            OUTPUT_RAW("    let u1 = (p1 ^ (p1 >> (SEED3_BYTE2 & 31))).wrapping_mul(SEED4);\n");
+            OUTPUT_RAW("    let u2 = (p2 ^ (p2 >> (SEED3_BYTE3 & 31))).wrapping_mul(SEED5);\n");
         } else {
             OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4);\n");
             OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3).wrapping_mul(SEED5);\n");
@@ -458,6 +467,17 @@ SaveRustLibFileChm01(
             OUTPUT_RAW("    let d32 = downsized as u32;\n");
             OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2) >> SEED3_BYTE1) as usize;\n");
             OUTPUT_RAW("    let v2 = half + ((rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3) >> SEED3_BYTE1) as usize);\n");
+        } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("    let d32 = downsized as u32;\n");
+            OUTPUT_RAW("    let v1 = (((d32 ^ (d32 >> (SEED3_BYTE2 & 31))).wrapping_mul(SEED1)) >> SEED3_BYTE1) as usize;\n");
+            OUTPUT_RAW("    let v2 = half + ((((d32 ^ (d32 >> (SEED3_BYTE3 & 31))).wrapping_mul(SEED2)) >> SEED3_BYTE1) as usize);\n");
+        } else if (Table->HashFunctionId ==
+                   PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+            OUTPUT_RAW("    let d32 = downsized as u32;\n");
+            OUTPUT_RAW("    let p1 = d32.wrapping_mul(SEED1);\n");
+            OUTPUT_RAW("    let p2 = d32.wrapping_mul(SEED2);\n");
+            OUTPUT_RAW("    let v1 = (((p1 ^ (p1 >> (SEED3_BYTE2 & 31))).wrapping_mul(SEED4)) >> SEED3_BYTE1) as usize;\n");
+            OUTPUT_RAW("    let v2 = half + ((((p2 ^ (p2 >> (SEED3_BYTE3 & 31))).wrapping_mul(SEED5)) >> SEED3_BYTE1) as usize);\n");
         } else {
             OUTPUT_RAW("    let d32 = downsized as u32;\n");
             OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4) >> SEED3_BYTE1) as usize;\n");
@@ -516,6 +536,28 @@ SaveRustLibFileChm01(
         OUTPUT_RAW("    let mut vertex2 = downsized32.wrapping_mul(SEED2);\n");
         OUTPUT_RAW("    vertex2 = rotr32(vertex2, SEED3_BYTE3);\n");
         OUTPUT_RAW("    vertex2 = vertex2.wrapping_mul(SEED5);\n");
+        OUTPUT_RAW("    vertex2 >>= SEED3_BYTE1;\n");
+        OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[vertex2 as usize] as u32;\n");
+        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
+    } else if (Table->HashFunctionId ==
+               PerfectHashHashXorShiftMultiplyRXFunctionId) {
+        OUTPUT_RAW("    let downsized32 = downsized as u32;\n");
+        OUTPUT_RAW("    let mut vertex1 = (downsized32 ^ (downsized32 >> (SEED3_BYTE2 & 31))).wrapping_mul(SEED1);\n");
+        OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1;\n");
+        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[vertex1 as usize] as u32;\n");
+        OUTPUT_RAW("    let mut vertex2 = (downsized32 ^ (downsized32 >> (SEED3_BYTE3 & 31))).wrapping_mul(SEED2);\n");
+        OUTPUT_RAW("    vertex2 >>= SEED3_BYTE1;\n");
+        OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[vertex2 as usize] as u32;\n");
+        OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
+    } else if (Table->HashFunctionId ==
+               PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+        OUTPUT_RAW("    let downsized32 = downsized as u32;\n");
+        OUTPUT_RAW("    let mut vertex1 = downsized32.wrapping_mul(SEED1);\n");
+        OUTPUT_RAW("    vertex1 = (vertex1 ^ (vertex1 >> (SEED3_BYTE2 & 31))).wrapping_mul(SEED4);\n");
+        OUTPUT_RAW("    vertex1 >>= SEED3_BYTE1;\n");
+        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[vertex1 as usize] as u32;\n");
+        OUTPUT_RAW("    let mut vertex2 = downsized32.wrapping_mul(SEED2);\n");
+        OUTPUT_RAW("    vertex2 = (vertex2 ^ (vertex2 >> (SEED3_BYTE3 & 31))).wrapping_mul(SEED5);\n");
         OUTPUT_RAW("    vertex2 >>= SEED3_BYTE1;\n");
         OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[vertex2 as usize] as u32;\n");
         OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");

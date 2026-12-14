@@ -121,6 +121,8 @@ The currently supported curated set is:
 - `MultiplyShiftRX`
 - `Mulshrolate2RX`
 - `Mulshrolate4RX`
+- `XorShiftMultiplyRX`
+- `MultiplyXorShiftMultiplyRX`
 
 These names are preserved exactly as-is in the Python CLI and API.
 

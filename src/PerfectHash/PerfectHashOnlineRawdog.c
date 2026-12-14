@@ -109,6 +109,13 @@ PhMapRawdogHashFunction(
         case PhOnlineRawdogHashMulshrolate4RX:
             *HashFunctionId = PerfectHashHashMulshrolate4RXFunctionId;
             break;
+        case PhOnlineRawdogHashXorShiftMultiplyRX:
+            *HashFunctionId = PerfectHashHashXorShiftMultiplyRXFunctionId;
+            break;
+        case PhOnlineRawdogHashMultiplyXorShiftMultiplyRX:
+            *HashFunctionId =
+                PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
+            break;
         default:
             return E_INVALIDARG;
     }

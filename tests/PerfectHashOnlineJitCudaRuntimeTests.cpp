@@ -1350,6 +1350,57 @@ int main() {
                        "return static_cast<key_type>(key & key_mask);",
                        label_emb.c_str());
     }
+
+    // Verify XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX across Classic
+    // and FastRange modes on GPU NVRTC runtime.
+    const PH_ONLINE_JIT_HASH_FUNCTION kNewHashes[] = {
+        PhOnlineJitHashXorShiftMultiplyRX,
+        PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+    };
+    const uint32_t kNewHashModes[] = {
+        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS,
+        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+    };
+    for (size_t h = 0; h < 2; ++h) {
+      for (size_t m = 0; m < 2; ++m) {
+        PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+        if (PhOnlineJitCreateTable32Ex(ph_ctx.get(),
+                                       kNewHashes[h],
+                                       keys32.data(),
+                                       keys32.size(),
+                                       kNewHashModes[m],
+                                       &raw_tbl) < 0) {
+          std::fprintf(stderr,
+                       "PhOnlineJitCreateTable32Ex(new_hash=%zu,m=%zu) failed\n",
+                       h,
+                       m);
+          return 1;
+        }
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+            tbl(raw_tbl, &PhOnlineJitReleaseTable);
+
+        std::vector<uint32_t> expected(probes32.size(), 0xFFFFFFFFu);
+        if (PhOnlineJitIndex32Batch(
+                tbl.get(), probes32.data(), probes32.size(), expected.data()) <
+            0) {
+          std::fprintf(stderr, "PhOnlineJitIndex32Batch(new_hash) failed\n");
+          return 1;
+        }
+
+        const std::string label =
+            "chm32_xshash" + std::to_string(h) + "_m" + std::to_string(m);
+        VerifyTableOnGpu(cu,
+                         tbl.get(),
+                         probes32,
+                         expected,
+                         true,
+                         target_arch,
+                         max_smem_default,
+                         max_smem_optin,
+                         "return static_cast<key_type>(key & key_mask);",
+                         label.c_str());
+      }
+    }
   }
 
   // 2. Downsized 64-bit table with <= 8 contiguous runs (3 separate bit-runs).
@@ -1365,59 +1416,62 @@ int main() {
     keys64_runs.erase(std::unique(keys64_runs.begin(), keys64_runs.end()),
                       keys64_runs.end());
 
-    PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
-    if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
-                                   PhOnlineJitHashMulshrolate4RX,
-                                   keys64_runs.data(),
-                                   keys64_runs.size(),
-                                   PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                                       PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-                                   &raw_tbl) < 0) {
-      std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(runs) failed\n");
-      return 1;
-    }
-    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)> tbl(
-        raw_tbl, &PhOnlineJitReleaseTable);
+    for (auto ds_hash : {PhOnlineJitHashMulshrolate4RX,
+                         PhOnlineJitHashXorShiftMultiplyRX}) {
+      PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+      if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
+                                     ds_hash,
+                                     keys64_runs.data(),
+                                     keys64_runs.size(),
+                                     PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
+                                         PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                                     &raw_tbl) < 0) {
+        std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(runs) failed\n");
+        return 1;
+      }
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          tbl(raw_tbl, &PhOnlineJitReleaseTable);
 
-    PH_ONLINE_JIT_TABLE_INFO info = {};
-    if (PhOnlineJitGetTableInfo(tbl.get(), &info) < 0 ||
-        info.DownsizeBitmap == 0ULL) {
-      std::fprintf(stderr,
-                   "Expected non-zero DownsizeBitmap for bit-runs case\n");
-      return 1;
-    }
+      PH_ONLINE_JIT_TABLE_INFO info = {};
+      if (PhOnlineJitGetTableInfo(tbl.get(), &info) < 0 ||
+          info.DownsizeBitmap == 0ULL) {
+        std::fprintf(stderr,
+                     "Expected non-zero DownsizeBitmap for bit-runs case\n");
+        return 1;
+      }
 
-    std::vector<uint64_t> probes;
-    probes.reserve(2597);
-    for (size_t i = 0; i < 2597; ++i) {
-      probes.push_back(keys64_runs[(i * 29u) % keys64_runs.size()]);
+      std::vector<uint64_t> probes;
+      probes.reserve(2597);
+      for (size_t i = 0; i < 2597; ++i) {
+        probes.push_back(keys64_runs[(i * 29u) % keys64_runs.size()]);
+      }
+      std::vector<uint32_t> expected(probes.size(), 0xFFFFFFFFu);
+      if (PhOnlineJitIndex64Batch(
+              tbl.get(), probes.data(), probes.size(), expected.data()) < 0) {
+        std::fprintf(stderr, "PhOnlineJitIndex64Batch(runs) failed\n");
+        return 1;
+      }
+      VerifyTableOnGpu(cu,
+                       tbl.get(),
+                       probes,
+                       expected,
+                       true,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "uint64_t result =",
+                       "chm64_bitruns_ext");
+      VerifyTableOnGpu(cu,
+                       tbl.get(),
+                       probes,
+                       expected,
+                       false,
+                       target_arch,
+                       max_smem_default,
+                       max_smem_optin,
+                       "uint64_t result =",
+                       "chm64_bitruns_emb");
     }
-    std::vector<uint32_t> expected(probes.size(), 0xFFFFFFFFu);
-    if (PhOnlineJitIndex64Batch(
-            tbl.get(), probes.data(), probes.size(), expected.data()) < 0) {
-      std::fprintf(stderr, "PhOnlineJitIndex64Batch(runs) failed\n");
-      return 1;
-    }
-    VerifyTableOnGpu(cu,
-                     tbl.get(),
-                     probes,
-                     expected,
-                     true,
-                     target_arch,
-                     max_smem_default,
-                     max_smem_optin,
-                     "uint64_t result =",
-                     "chm64_bitruns_ext");
-    VerifyTableOnGpu(cu,
-                     tbl.get(),
-                     probes,
-                     expected,
-                     false,
-                     target_arch,
-                     max_smem_default,
-                     max_smem_optin,
-                     "uint64_t result =",
-                     "chm64_bitruns_emb");
   }
 
   // 3. Downsized 64-bit table with > 8 scattered runs (12 non-adjacent bits ->

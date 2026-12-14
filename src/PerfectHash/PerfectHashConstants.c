@@ -328,15 +328,19 @@ const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE IndexImplStringTuples[] = {
 
 const BYTE NumberOfIndexImplStrings = ARRAYSIZE(IndexImplStringTuples);
 
-#define DEFINE_PH_RAW_INDEX_CSTR(SymName, BodyLines)                           \
+#define DEFINE_PH_RAW_INDEX_CSTR(SymName, DeclLines, BodyLines)                \
 DECLSPEC_ALIGN(16)                                                             \
 static const CHAR SymName##CStr[] =                                            \
     "\nDECLARE_INDEX_ROUTINE()\n{\n"                                           \
     "    CPHINDEX Index;\n"                                                    \
+    DeclLines                                                                  \
+    "\n"                                                                       \
     BodyLines                                                                  \
     "    return Index;\n"                                                      \
     "}\n\n#ifndef CPH_INLINE_ROUTINES\n\nDECLARE_INDEX_IACA_ROUTINE()\n{\n"    \
     "    CPHINDEX Index;\n"                                                    \
+    DeclLines                                                                  \
+    "\n"                                                                       \
     "    IACA_VC_START();\n"                                                   \
     BodyLines                                                                  \
     "    IACA_VC_END();\n"                                                     \
@@ -355,69 +359,157 @@ static const STRING SymName##CString = {                                       \
 #define IF_WIN64_ELSE(Win64Expr, OtherExpr)
 #endif
 
-// Bipartite power-of-two And C codegen templates (4 curated good hashes).
+// Bipartite power-of-two And C codegen templates (6 curated good hashes).
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMultiplyShiftRAnd,
-    "    CPHDKEY DownsizedKey = DOWNSIZE_KEY(Key);\n"
-    "    CPHDKEY32 V1 = (CPHDKEY32)(((DownsizedKey * SEED1) >> SEED3_BYTE1) & HASH_MASK);\n"
-    "    CPHDKEY32 V2 = (CPHDKEY32)(((DownsizedKey * SEED2) >> SEED3_BYTE2) & HASH_MASK) + ((CPHDKEY32)HASH_MASK + 1u);\n"
+    "    CPHDKEY DownsizedKey;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DownsizedKey = DOWNSIZE_KEY(Key);\n"
+    "    V1 = (CPHDKEY32)(((DownsizedKey * SEED1) >> SEED3_BYTE1) & HASH_MASK);\n"
+    "    V2 = (CPHDKEY32)(((DownsizedKey * SEED2) >> SEED3_BYTE2) & HASH_MASK) + ((CPHDKEY32)HASH_MASK + 1u);\n"
     "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
 );
 
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMultiplyShiftRXAnd,
-    "    CPHDKEY DownsizedKey = DOWNSIZE_KEY(Key);\n"
-    "    CPHDKEY32 V1 = (CPHDKEY32)((DownsizedKey * SEED1) >> SEED3_BYTE1);\n"
-    "    CPHDKEY32 V2 = (CPHDKEY32)((DownsizedKey * SEED2) >> SEED3_BYTE1) + ((CPHDKEY32)HASH_MASK + 1u);\n"
+    "    CPHDKEY DownsizedKey;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DownsizedKey = DOWNSIZE_KEY(Key);\n"
+    "    V1 = (CPHDKEY32)((DownsizedKey * SEED1) >> SEED3_BYTE1);\n"
+    "    V2 = (CPHDKEY32)((DownsizedKey * SEED2) >> SEED3_BYTE1) + ((CPHDKEY32)HASH_MASK + 1u);\n"
     "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
 );
 
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMulshrolate2RXAnd,
-    "    CPHDKEY32 DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
-    "    CPHDKEY32 V1 = RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE2) >> SEED3_BYTE1;\n"
-    "    CPHDKEY32 V2 = (RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3) >> SEED3_BYTE1) + ((CPHDKEY32)HASH_MASK + 1u);\n"
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    V1 = RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE2) >> SEED3_BYTE1;\n"
+    "    V2 = (RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3) >> SEED3_BYTE1) + ((CPHDKEY32)HASH_MASK + 1u);\n"
     "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
 );
 
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMulshrolate4RXAnd,
-    "    CPHDKEY32 DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
-    "    CPHDKEY32 V1 = (RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE2) * (CPHDKEY32)SEED4) >> SEED3_BYTE1;\n"
-    "    CPHDKEY32 V2 = ((RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3) * (CPHDKEY32)SEED5) >> SEED3_BYTE1) + ((CPHDKEY32)HASH_MASK + 1u);\n"
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    V1 = (RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE2) * (CPHDKEY32)SEED4) >> SEED3_BYTE1;\n"
+    "    V2 = ((RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3) * (CPHDKEY32)SEED5) >> SEED3_BYTE1) + ((CPHDKEY32)HASH_MASK + 1u);\n"
     "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
 );
 
-// Lemire FastRange32 Bipartite C codegen templates (4 curated good hashes).
+DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteXorShiftMultiplyRXAnd,
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    V1 = ((DKey32 ^ (DKey32 >> (SEED3_BYTE2 & 31u))) * (CPHDKEY32)SEED1) >> SEED3_BYTE1;\n"
+    "    V2 = (((DKey32 ^ (DKey32 >> (SEED3_BYTE3 & 31u))) * (CPHDKEY32)SEED2) >> SEED3_BYTE1) + ((CPHDKEY32)HASH_MASK + 1u);\n"
+    "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
+);
+
+DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMultiplyXorShiftMultiplyRXAnd,
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 P1;\n"
+    "    CPHDKEY32 P2;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    P1 = DKey32 * (CPHDKEY32)SEED1;\n"
+    "    P2 = DKey32 * (CPHDKEY32)SEED2;\n"
+    "    V1 = ((P1 ^ (P1 >> (SEED3_BYTE2 & 31u))) * (CPHDKEY32)SEED4) >> SEED3_BYTE1;\n"
+    "    V2 = (((P2 ^ (P2 >> (SEED3_BYTE3 & 31u))) * (CPHDKEY32)SEED5) >> SEED3_BYTE1) + ((CPHDKEY32)HASH_MASK + 1u);\n"
+    "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
+);
+
+// Lemire FastRange32 Bipartite C codegen templates (6 curated good hashes).
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01FastRangeMultiplyShiftRAnd,
-    "    CPHDKEY32 DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
-    "    CPHDKEY32 U1 = RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE1);\n"
-    "    CPHDKEY32 U2 = RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE2);\n"
-    "    CPHDKEY32 V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
-    "    CPHDKEY32 V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 U1;\n"
+    "    CPHDKEY32 U2;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    U1 = RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE1);\n"
+    "    U2 = RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE2);\n"
+    "    V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
     "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
 );
 
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01FastRangeMultiplyShiftRXAnd,
-    "    CPHDKEY32 DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
-    "    CPHDKEY32 U1 = DKey32 * (CPHDKEY32)SEED1;\n"
-    "    CPHDKEY32 U2 = DKey32 * (CPHDKEY32)SEED2;\n"
-    "    CPHDKEY32 V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
-    "    CPHDKEY32 V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 U1;\n"
+    "    CPHDKEY32 U2;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    U1 = DKey32 * (CPHDKEY32)SEED1;\n"
+    "    U2 = DKey32 * (CPHDKEY32)SEED2;\n"
+    "    V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
     "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
 );
 
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01FastRangeMulshrolate2RXAnd,
-    "    CPHDKEY32 DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
-    "    CPHDKEY32 U1 = RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE2);\n"
-    "    CPHDKEY32 U2 = RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3);\n"
-    "    CPHDKEY32 V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
-    "    CPHDKEY32 V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 U1;\n"
+    "    CPHDKEY32 U2;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    U1 = RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE2);\n"
+    "    U2 = RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3);\n"
+    "    V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
     "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
 );
 
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01FastRangeMulshrolate4RXAnd,
-    "    CPHDKEY32 DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
-    "    CPHDKEY32 U1 = RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE2) * (CPHDKEY32)SEED4;\n"
-    "    CPHDKEY32 U2 = RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3) * (CPHDKEY32)SEED5;\n"
-    "    CPHDKEY32 V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
-    "    CPHDKEY32 V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 U1;\n"
+    "    CPHDKEY32 U2;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    U1 = RotateRight32(DKey32 * (CPHDKEY32)SEED1, SEED3_BYTE2) * (CPHDKEY32)SEED4;\n"
+    "    U2 = RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3) * (CPHDKEY32)SEED5;\n"
+    "    V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
+);
+
+DEFINE_PH_RAW_INDEX_CSTR(PhChm01FastRangeXorShiftMultiplyRXAnd,
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 U1;\n"
+    "    CPHDKEY32 U2;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    U1 = (DKey32 ^ (DKey32 >> (SEED3_BYTE2 & 31u))) * (CPHDKEY32)SEED1;\n"
+    "    U2 = (DKey32 ^ (DKey32 >> (SEED3_BYTE3 & 31u))) * (CPHDKEY32)SEED2;\n"
+    "    V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
+);
+
+DEFINE_PH_RAW_INDEX_CSTR(PhChm01FastRangeMultiplyXorShiftMultiplyRXAnd,
+    "    CPHDKEY32 DKey32;\n"
+    "    CPHDKEY32 P1;\n"
+    "    CPHDKEY32 P2;\n"
+    "    CPHDKEY32 U1;\n"
+    "    CPHDKEY32 U2;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n",
+    "    DKey32 = (CPHDKEY32)DOWNSIZE_KEY(Key);\n"
+    "    P1 = DKey32 * (CPHDKEY32)SEED1;\n"
+    "    P2 = DKey32 * (CPHDKEY32)SEED2;\n"
+    "    U1 = (P1 ^ (P1 >> (SEED3_BYTE2 & 31u))) * (CPHDKEY32)SEED4;\n"
+    "    U2 = (P2 ^ (P2 >> (SEED3_BYTE3 & 31u))) * (CPHDKEY32)SEED5;\n"
+    "    V1 = (CPHDKEY32)(((CPHDKEY64)U1 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
+    "    V2 = (CPHDKEY32)HASH_MASK + (CPHDKEY32)(((CPHDKEY64)U2 * (CPHDKEY64)(CPHDKEY32)HASH_MASK) >> 32);\n"
     "    Index = (CPHINDEX)(((CPHDKEY32)TABLE_DATA[V1] + (CPHDKEY32)TABLE_DATA[V2]) & (CPHDKEY32)INDEX_MASK);\n"
 );
 

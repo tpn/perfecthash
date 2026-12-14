@@ -66,10 +66,12 @@ typedef struct _RAWDOG_EMIT_SPEC {
     BOOLEAN OmitIndexMask;
     BOOLEAN HasRot1;
     BOOLEAN HasRot2;
+    BOOLEAN HasPreXorShift;
+    BOOLEAN HasPostXorShift;
     BOOLEAN HasSeed4;
     BOOLEAN HasSeed5;
     BOOLEAN HasHashMask;
-    BYTE Reserved[3];
+    BYTE Reserved[1];
 } RAWDOG_EMIT_SPEC;
 typedef RAWDOG_EMIT_SPEC *PRAWDOG_EMIT_SPEC;
 typedef const RAWDOG_EMIT_SPEC *PCRAWDOG_EMIT_SPEC;

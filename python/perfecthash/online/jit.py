@@ -45,6 +45,8 @@ _JIT_HASH_FUNCTIONS: dict[GoodHashFunction, int] = {
     GoodHashFunction.MultiplyShiftRX: 1,
     GoodHashFunction.Mulshrolate2RX: 2,
     GoodHashFunction.Mulshrolate4RX: 3,
+    GoodHashFunction.XorShiftMultiplyRX: 4,
+    GoodHashFunction.MultiplyXorShiftMultiplyRX: 5,
 }
 
 _WINDOWS_DLL_DIR_HANDLES: list[object] = []
