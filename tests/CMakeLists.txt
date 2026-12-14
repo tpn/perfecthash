@@ -343,6 +343,9 @@ if(PERFECTHASH_HAS_CUDA)
 
         add_executable(perfecthash_cuda_pilot_tests PilotMphfCudaTests.cpp)
         target_compile_features(perfecthash_cuda_pilot_tests PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(perfecthash_cuda_pilot_tests PRIVATE /Zc:preprocessor)
+        endif()
         target_include_directories(perfecthash_cuda_pilot_tests PRIVATE
             "${PERFECTHASH_SRC_DIR}/PerfectHashCuda"
         )

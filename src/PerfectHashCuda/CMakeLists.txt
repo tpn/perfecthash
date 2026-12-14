@@ -64,7 +64,24 @@ foreach(consumer IN ITEMS PerfectHashOnline PerfectHashOnlineStatic
     add_dependencies(${consumer} ${target})
 endforeach()
 
-if(PERFECTHASH_IS_LINUX)
+if(WIN32 AND PERFECTHASH_ARCH_X86_64 AND CUDAToolkit_BIN_DIR)
+    # The Windows plugin loader resolves dependencies beside the DLL.
+    # Stage the matching shared runtime in the build tree for clients
+    # that do not import CUDA. Installed clients supply their own runtime.
+    set(runtime_name "cudart64_${CUDAToolkit_VERSION_MAJOR}.dll")
+    if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
+        set(runtime_name "cudart64_110.dll")
+    endif()
+    foreach(directory IN ITEMS "${CUDAToolkit_BIN_DIR}/x64" "${CUDAToolkit_BIN_DIR}")
+        if(EXISTS "${directory}/${runtime_name}")
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${directory}/${runtime_name}" "$<TARGET_FILE_DIR:${target}>"
+                VERBATIM)
+            break()
+        endif()
+    endforeach()
+elseif(PERFECTHASH_IS_LINUX)
     # CMake can drop the CUDA compiler's implicit link directories.
     # Resolve the runtime even when the caller has no CUDA dependencies.
     set_property(TARGET ${target} APPEND PROPERTY INSTALL_RPATH

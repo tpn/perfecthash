@@ -25,6 +25,7 @@ Abstract:
 #include "PilotMphfCuda.cuh"
 
 #include <cuda_runtime_api.h>
+#include <cub/version.cuh>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,6 +56,14 @@ CheckInvalidArguments()
     Build.KeySizeInBytes = 2;
     REQUIRE(PhCudaBuildPilotMphf(&Build) == PhPilotCudaInvalidArgument);
     Build.KeySizeInBytes = 4;
+    Build.NumberOfKeys = INT32_MAX;
+    REQUIRE(PhCudaBuildPilotMphf(&Build) == PhPilotCudaSuccess);
+    ++Build.NumberOfKeys;
+#if CUB_VERSION < 101700
+    REQUIRE(PhCudaBuildPilotMphf(&Build) == PhPilotCudaInvalidArgument);
+#else
+    REQUIRE(PhCudaBuildPilotMphf(&Build) == PhPilotCudaSuccess);
+#endif
     Build.NumberOfKeys = uint64_t{UINT32_MAX} + 1;
     REQUIRE(PhCudaBuildPilotMphf(&Build) == PhPilotCudaInvalidArgument);
 
@@ -312,7 +321,6 @@ Run(bool Batch)
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Context(Raw, PhOnlineJitClose);
     REQUIRE(PhOnlineJitSetDeterministicRngSeed(Raw, Seed, 1) >= 0);
-    REQUIRE(CheckInvalidArguments());
     REQUIRE(CheckRetry());
     REQUIRE(CheckDuplicates<uint32_t>(Raw));
     REQUIRE(CheckDuplicates<uint64_t>(Raw));
@@ -341,6 +349,9 @@ int
 main(int Argc, char **Argv)
 {
     int Count = 0;
+    if (!CheckInvalidArguments()) {
+        return 1;
+    }
     const auto Result = cudaGetDeviceCount(&Count);
     if (Result == cudaErrorNoDevice || Result == cudaErrorInsufficientDriver ||
         (Result == cudaSuccess && Count == 0)) {
