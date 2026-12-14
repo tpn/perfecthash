@@ -750,7 +750,8 @@ MapOrdinals(
     size_t Index = ThreadIndex();
 
     if (Index < Solver.Count && !*Solver.Status) {
-        uint64_t Hash = Mix((uint64_t)Keys[Index] ^ Seed);
+        KeyType Key = Keys[Index];
+        uint64_t Hash = Mix((uint64_t)Key ^ Seed);
         uint32_t Bucket = BucketForHash(Solver, Hash);
         uint32_t Part = Bucket / Solver.Buckets;
         size_t Slot = (size_t)Part * Solver.Slots +
@@ -762,7 +763,7 @@ MapOrdinals(
             Order[Result] = (uint32_t)Index;
         }
         if (OrderedKeys) {
-            OrderedKeys[Result] = Keys[Index];
+            OrderedKeys[Result] = Key;
         }
     }
 }

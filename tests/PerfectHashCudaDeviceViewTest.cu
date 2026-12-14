@@ -55,6 +55,15 @@ struct Payload {
         : Bits(Value), Tag(Kind) {}
 
     Payload *operator&() = delete;
+    Payload &operator=(const volatile Payload &) = delete;
+
+    template<class T>
+    __host__ __device__ Payload &operator=(const T &Other)
+    {
+        Bits = Other.Bits;
+        Tag = uint8_t(Other.Tag + 1);
+        return *this;
+    }
 };
 
 // A derived member can occupy the base class's tail padding.
@@ -121,6 +130,7 @@ ProbeView(
         const Key Expected = Found ? ~Key(Slot) : Key{42};
         Word<Key> FromSplit{42};
         OutputPayload FromPair{{42, 3}, 91};
+        Payload FromBytes{42, 3};
         Key FromScalar = Key{42};
         Words FromArray{42, 17};
         volatile Words FromColumn{42, 17};
@@ -130,14 +140,19 @@ ProbeView(
                 Staged == ExpectStaged &&
                 Slots[Item] == Map.View.lookup(Value) &&
                 (!Found || Slots[Item] == Slot) &&
-                Map.try_get(Value, FromSplit) == Found &&
+                Map.template try_get<Ph::payload_copy::bytes>(
+                    Value, FromSplit) == Found &&
                 Pairs.try_get(Value, FromPair) == Found &&
+                Pairs.template try_get<Ph::payload_copy::bytes>(
+                    Value, FromBytes) == Found &&
                 Scalars.try_get(Value, FromScalar) == Found &&
                 Arrays.try_get(Value, FromArray) == Found &&
                 Columns.try_get(Value, FromColumn) == Found &&
                 FromSplit.Bits == Expected &&
                 FromPair.Bits == uint32_t(Expected) &&
-                FromPair.Tag == (Found ? 7 : 3) && FromPair.Guard == 91 &&
+                FromPair.Tag == (Found ? 8 : 3) && FromPair.Guard == 91 &&
+                FromBytes.Bits == uint32_t(Expected) &&
+                FromBytes.Tag == (Found ? 7 : 3) &&
                 FromScalar == Expected &&
                 FromColumn[0] == FromArray[0] &&
                 FromColumn[1] == FromArray[1] &&
@@ -222,7 +237,9 @@ Verify(
         REQUIRE(Slot < Count && !Values[Slot].Bits);
         Ordered[Slot] = Keys[Index];
         Values[Slot].Bits = ~Key(Slot);
-        Entries[Slot] = {Keys[Index], {uint32_t(Values[Slot].Bits), 7}};
+        Entries[Slot].First = Keys[Index];
+        Entries[Slot].Second.Bits = uint32_t(Values[Slot].Bits);
+        Entries[Slot].Second.Tag = 7;
         ScalarEntries[Slot] = {Keys[Index], Values[Slot].Bits};
         WordsBySlot[Slot] = {Keys[Index], {Slot, ~Slot}};
         WordColumn[Slot][0] = Slot;

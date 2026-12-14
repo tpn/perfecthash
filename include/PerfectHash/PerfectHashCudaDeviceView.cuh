@@ -351,32 +351,34 @@ struct device_view {
 //
 // A split map borrows OrderedKeys and a separate payload array. A packed
 // map instead borrows an array of packed_entry objects containing both.
-// try_get() leaves the output untouched on misses. Arrays copy element
-// by element. A nonvolatile, trivially copyable value without trivial copy
-// assignment is copied as bytes. Supply a complete output object with all
-// bytes writable in that case (no shared tail padding). Other values must
-// support assignment in device code.
+// try_get() leaves the output untouched on misses. By default it uses
+// device assignment, element by element for arrays. For trivially copyable
+// payloads with deleted or host-only assignment, try_get<payload_copy::bytes>
+// copies the representation instead. Supply a complete nonvolatile output
+// object with all bytes writable in that case (no shared tail padding).
 // The output must be separate from the immutable table and payloads.
 //
+
+enum class payload_copy { assign, bytes };
 
 #ifdef PH_VIEW_DEVICE
 namespace detail {
 
-template<class Payload>
+template<payload_copy Copy, class Payload>
 PH_VIEW_DEVICE void
 copy_payload(Payload &Result, const Payload &Value) noexcept
 {
-    if constexpr (std::is_array_v<Payload>) {
-        for (size_t Index = 0; Index < std::extent_v<Payload>; ++Index) {
-            copy_payload(Result[Index], Value[Index]);
-        }
-    } else if constexpr (std::is_trivially_copyable_v<Payload> &&
-                         !std::is_trivially_copy_assignable_v<Payload> &&
-                         !std::is_volatile_v<Payload>) {
+    if constexpr (Copy == payload_copy::bytes) {
+        static_assert(std::is_trivially_copyable_v<Payload> &&
+                      !std::is_volatile_v<Payload>);
         // Take byte addresses to bypass any overloaded operator&.
         auto &Output = reinterpret_cast<unsigned char &>(Result);
         const auto &Input = reinterpret_cast<const unsigned char &>(Value);
         memcpy(&Output, &Input, sizeof(Result));
+    } else if constexpr (std::is_array_v<Payload>) {
+        for (size_t Index = 0; Index < std::extent_v<Payload>; ++Index) {
+            detail::copy_payload<Copy>(Result[Index], Value[Index]);
+        }
     } else {
         Result = Value;
     }
@@ -416,13 +418,14 @@ struct static_perfect_map_ref {
     }
 
 #ifdef PH_VIEW_DEVICE
+    template<payload_copy Copy = payload_copy::assign>
     PH_VIEW_DEVICE bool try_get(Key Value, Payload &Result) const noexcept
     {
         const auto Slot = View.find(Value);
         if (Slot == UINT32_MAX) {
             return false;
         }
-        detail::copy_payload(Result, Payloads[Slot]);
+        detail::copy_payload<Copy>(Result, Payloads[Slot]);
         return true;
     }
 #endif
@@ -451,6 +454,7 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
     }
 
 #ifdef PH_VIEW_DEVICE
+    template<payload_copy Copy = payload_copy::assign>
     PH_VIEW_DEVICE bool try_get(Key Value, Payload &Result) const noexcept
     {
         const uint32_t Slot = Index.lookup(Value);
@@ -460,9 +464,8 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
 
         //
         // An aligned pair can still compile into two dependent loads.
-        // Fetch equal-width scalars in one vector instruction. For a
-        // trivially assignable class, preserve padding shared with a
-        // derived object by using its assignment operator.
+        // Fetch equal-width scalars in one vector instruction. For class
+        // payloads use the requested copy policy, even at equal widths.
         //
 
         if constexpr (sizeof(Key) == sizeof(Payload) &&
@@ -487,7 +490,7 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
             if (Item.First != Value) {
                 return false;
             }
-            detail::copy_payload(Result, Item.Second);
+            detail::copy_payload<Copy>(Result, Item.Second);
         }
         return true;
     }
