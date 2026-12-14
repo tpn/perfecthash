@@ -711,7 +711,13 @@ DestroyCuRuntimeContext(
              Index++) {
             DeviceContext = &DeviceContexts->DeviceContexts[Index];
             if (DeviceContext->Context) {
-                if (FAILED(FreeCuDeviceContextBuffers(Cu, DeviceContext))) {
+                //
+                // Graph destructors cannot return a status. Always finish
+                // device cleanup, even if a graph reported an earlier error.
+                //
+
+                if (FAILED(FreeCuDeviceContextBuffers(Cu, DeviceContext)) ||
+                    DeviceContext->GraphRundownFailed) {
                     Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
                 }
                 CuResult = CuRuntimeContext->PrimaryRelease(

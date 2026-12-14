@@ -396,7 +396,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     CU_DEVICE_POINTER BatchScratch;
     SIZE_T BatchBytes;
     ULONG BatchWidth;
-    ULONG Reserved;
+    BOOL GraphRundownFailed;
     PH_CU_CANDIDATE BatchResults[PH_CU_MAX_CANDIDATES];
 
 } PH_CU_DEVICE_CONTEXT;

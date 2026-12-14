@@ -1238,6 +1238,7 @@ FinishedSolution:
     // Check all of the save file work error indicators.
     //
 
+    WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
     CHECK_ALL_SAVE_ERRORS();
 
     //
@@ -1278,8 +1279,15 @@ Error:
 
 End:
 
+    //
+    // Only close callbacks remain. Discard files on a pool release
+    // failure just as on a failed solve.
+    //
+
+    Result = FinishChm02Solve(Context, Result);
+
     if (NoFileIo(Table)) {
-        goto ReleaseGraphs;
+        goto NormalizeResult;
     }
 
     //
@@ -1345,9 +1353,12 @@ End:
 
     if (CloseFileErrorCount > 0 && SUCCEEDED(Result)) {
         Result = CloseResult;
+        if (Context->CuRuntimeContext) {
+            Result = FinishChm02Solve(Context, Result);
+        }
     }
 
-ReleaseGraphs:
+NormalizeResult:
 
     //
     // Convert the out-of-memory error codes into our equivalent info codes.
@@ -1358,8 +1369,6 @@ ReleaseGraphs:
     } else if (Result == PH_E_CUDA_OUT_OF_MEMORY) {
         Result = PH_I_CUDA_OUT_OF_MEMORY;
     }
-
-    FinishChm02Solve(Context, Result);
 
     //
     // Explicitly reset all events before returning.

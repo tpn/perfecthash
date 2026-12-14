@@ -1864,15 +1864,15 @@ ResetChm02Batch(
     }
 
     //
-    // One cooperative grid per distinct ordinal, in caller order. Repeated
-    // ordinals retain their normal streams for solves outside this mode.
+    // Screen on each capable ordinal once, in caller order. The first
+    // worker still owns promotion even if another device screens its rows.
     //
 
     for (Index = 0; Index < Runtime->NumberOfContexts; Index++) {
         Device = &Runtime->CuDeviceContexts->DeviceContexts[Index];
         if (!Device->Device->Attributes.CooperativeLaunch ||
             !Device->Device->Attributes.MultiprocessorCount) {
-            return;
+            continue;
         }
 
         for (Other = 0; Other < Runtime->DeviceCount; Other++) {
@@ -1991,7 +1991,7 @@ Routine Description:
 }
 
 _Use_decl_annotations_
-VOID
+HRESULT
 FinishChm02Solve(
     PPERFECT_HASH_CONTEXT Context,
     HRESULT Result
@@ -2002,12 +2002,14 @@ Routine Description:
 
     Clears per-table pointers from context-owned Chm02 graphs before
     CreatePerfectHashTableImplChm02 returns. The next table in a bulk
-    solve has its own keys object and filename.
+    solve has its own keys object and filename. Preserve the first hard
+    failure and report pool teardown errors before committing output.
 
 --*/
 {
     ULONG Index;
     PGRAPH Graph;
+    HRESULT ReleaseResult;
 
     //
     // A failed launch can invalidate a solver pool, even when the
@@ -2026,12 +2028,13 @@ Routine Description:
         Context->BestGraph = NULL;
         Context->SpareGraph = NULL;
         Context->SolvedContext = NULL;
-        ReleaseChm02Pool(Context);
-        return;
+        ReleaseResult = ReleaseChm02Pool(Context);
+        return (FAILED(ReleaseResult) && SUCCEEDED(Result) ?
+                ReleaseResult : Result);
     }
 
     if (Context->GpuGraphs == NULL) {
-        return;
+        return Result;
     }
     Context->CuRuntimeContext->Current = NULL;
     Context->CuRuntimeContext->Available = 0;
@@ -2051,6 +2054,8 @@ Routine Description:
             }
         }
     }
+
+    return Result;
 }
 
 _Use_decl_annotations_

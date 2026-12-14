@@ -156,7 +156,8 @@ ResetChm02GraphRolesAndSolveState(
     _In_ BOOLEAN IsResize
     );
 
-VOID
+_Must_inspect_result_
+HRESULT
 FinishChm02Solve(
     _Inout_ PPERFECT_HASH_CONTEXT Context,
     _In_ HRESULT Result

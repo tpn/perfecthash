@@ -74,22 +74,7 @@ FailGraphOperation(
     return OperationError;
 }
 
-static
-HRESULT
-STDAPICALLTYPE
-VerifyWithInvalidGrid(
-    _In_ PGRAPH Graph
-    )
-{
-    HRESULT Result;
-    ULONG BlocksPerGrid = Graph->CuBlocksPerGrid;
-
-    Graph->CuBlocksPerGrid = 0xffffffffu;
-    Result = OriginalVerify(Graph);
-    Graph->CuBlocksPerGrid = BlocksPerGrid;
-
-    return Result;
-}
+static GRAPH_VERIFY VerifyWithInvalidGrid;
 
 static
 int
@@ -162,12 +147,15 @@ CheckAssignmentFailures(
                                             &Table);
         GraphCuInterface.Verify = OriginalVerify;
         Error = cudaGetLastError();
-        if (Result != PH_E_TABLE_VERIFICATION_FAILED || Table ||
+        if (OperationError != PH_E_CUDA_ERROR ||
+            Result != PH_E_TABLE_VERIFICATION_FAILED || Table ||
             (Error != cudaErrorInvalidConfiguration &&
              Error != cudaErrorInvalidValue)) {
             fprintf(stderr,
-                    "Invalid CUDA grid: result=0x%08x table=%p error=%d\n",
-                    (unsigned)Result, (void *)Table, (int)Error);
+                    "Invalid CUDA grid: verify=0x%08x result=0x%08x "
+                    "table=%p error=%d\n",
+                    (unsigned)OperationError, (unsigned)Result,
+                    (void *)Table, (int)Error);
             goto End;
         }
 
@@ -481,6 +469,8 @@ typedef enum _BATCH_FAULT {
     FailSecondDrain,
     FallBackAfterWave,
     FailFirstGraphLoad,
+    FailGraphRundown,
+    FailPoolRundown,
     FailEagerSpareLoad,
     ExpireDuringSetup,
     ExpireDuringGraphLoad,
@@ -489,6 +479,7 @@ typedef enum _BATCH_FAULT {
     LimitToOneRow,
     LimitToThreeRows,
     RetryWithoutFault,
+    ScreenOnSecondWorker,
     SecondDeviceWinner,
     ObserveHash
 } BATCH_FAULT;
@@ -499,6 +490,8 @@ typedef struct _BATCH_PROBE {
     uint32_t Mode;
     volatile LONG Loads;
     PCU_MEM_ALLOC MemAlloc;
+    PCU_MEM_FREE MemFree;
+    CU_DEVICE_POINTER FailFree;
     PGRAPH Target;
     BOOLEAN OrderAllocated;
     BOOLEAN RolledBack;
@@ -545,6 +538,41 @@ ExpireBeforeSubmission(
         Probe.Injected = TRUE;
     }
     return Result;
+}
+
+//
+// Repeat device selection before worker submission. Mask cooperative
+// support on the first record only, even when both share one ordinal.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+SelectSecondWorker(
+    _In_ PGRAPH Graph,
+    _In_ PGRAPH_INFO Info
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Info->Context;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+    PPH_CU_DEVICE_CONTEXT Devices;
+    PPH_CU_DEVICE Saved;
+    PH_CU_DEVICE First;
+
+    if (Graph == Context->GpuGraphs[0]) {
+        Devices = Runtime->CuDeviceContexts->DeviceContexts;
+        Saved = Devices[0].Device;
+        First = *Saved;
+        First.Attributes.CooperativeLaunch = FALSE;
+        Devices[0].Device = &First;
+        ResetChm02GraphRolesAndSolveState(Context, FALSE);
+        Devices[0].Device = Saved;
+        if (!Runtime->UseBatch || Runtime->DeviceCount != 1 ||
+            Runtime->BatchDevices[0] != &Devices[1]) {
+            return E_UNEXPECTED;
+        }
+    }
+    return OriginalSetInfo(Graph, Info);
 }
 
 //
@@ -835,7 +863,7 @@ LoadWithAssignedFailure(
 }
 
 //
-// Fail the worker's outer pop after the real driver restored its frame.
+// Report a pop failure after the real driver restores its frame.
 //
 
 static
@@ -861,6 +889,53 @@ FailNextPop(
     Probe.WorkerCu = Cu;
     Probe.Pop = Cu->CtxPopCurrent;
     Cu->CtxPopCurrent = FailWorkerPop;
+}
+
+//
+// Observe the original verification error before the coordinator maps it
+// to PH_E_TABLE_VERIFICATION_FAILED. The pop must still restore the frame.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+VerifyWithInvalidGrid(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PCU Cu = Graph->CuSolveContext->DeviceContext->Cu;
+    ULONG BlocksPerGrid = Graph->CuBlocksPerGrid;
+
+    Probe.Injected = FALSE;
+    FailNextPop(Cu);
+    Graph->CuBlocksPerGrid = 0xffffffffu;
+    Result = OriginalVerify(Graph);
+    Graph->CuBlocksPerGrid = BlocksPerGrid;
+    Cu->CtxPopCurrent = Probe.Pop;
+    OperationError = (Probe.Injected ? Result : E_UNEXPECTED);
+    return Result;
+}
+
+//
+// Fail the free of the winner's graph or device buffer during teardown.
+// Call the real driver first so the injected failure cannot leak VRAM.
+//
+
+static
+CU_RESULT
+FailRundownFree(
+    _In_ CU_DEVICE_POINTER Pointer
+    )
+{
+    CU_RESULT Status = Probe.MemFree(Pointer);
+
+    if (Pointer == Probe.FailFree) {
+        Probe.WorkerCu->MemFree = Probe.MemFree;
+        Probe.Injected = !CU_FAILED(Status);
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    return Status;
 }
 
 //
@@ -917,6 +992,20 @@ LoadWithCoordinatorFailure(
         HasSolverState(Workers->SolveContexts[0].HostGraph) ||
         (Spare && HasSolverState(Spare))) {
         return E_UNEXPECTED;
+    }
+    if (Probe.Fault == FailGraphRundown || Probe.Fault == FailPoolRundown) {
+        HRESULT Result = OriginalLoadInfo(Graph);
+
+        if (Result == S_OK) {
+            Probe.Injected = FALSE;
+            Probe.FailFree = (Probe.Fault == FailGraphRundown ?
+                (CU_DEVICE_POINTER)Graph->CuDeviceOrder :
+                Graph->CuSolveContext->DeviceContext->KeysBaseAddress);
+            Probe.WorkerCu = Context->Cu;
+            Probe.MemFree = Context->Cu->MemFree;
+            Context->Cu->MemFree = FailRundownFree;
+        }
+        return Result;
     }
     return OriginalLoadInfo(Graph);
 }
@@ -1149,6 +1238,8 @@ CheckBatchFaults(
         { FallBackAfterWave, FALSE, S_OK },
         { FailEagerSpareLoad, FALSE, S_OK },
         { FailFirstGraphLoad, FALSE, S_OK },
+        { FailGraphRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailPoolRundown, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
         { ExpireDuringLastLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
 #ifndef PH_WINDOWS
@@ -1156,6 +1247,7 @@ CheckBatchFaults(
 #endif
         { FailBothGraphLoads, FALSE,
           PH_E_ONLINE_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS },
+        { ScreenOnSecondWorker, FALSE, S_OK },
         { RetryWithoutFault, FALSE, S_OK },
         { FailSecondLaunch, TRUE, PH_E_CUDA_ERROR },
         { FailLaunchAndDrain, TRUE, PH_E_CUDA_ERROR },
@@ -1176,6 +1268,7 @@ CheckBatchFaults(
     int Other = -1;
     int Status;
     BOOLEAN LoadFault;
+    BOOLEAN RundownFault;
     BOOLEAN SecondWinner;
     ULONG ExpectedAttempts;
     ULONG Ordinals[] = { Online->CuDeviceOrdinal, 0 };
@@ -1252,7 +1345,9 @@ CheckBatchFaults(
                 TableCreateParameterMinNumberOfKeysForFindBestGraphId;
             Params[5].AsULong = Count;
         }
-        LoadFault = (Probe.Fault == FailLoadAndPop ||
+        RundownFault = (Probe.Fault == FailGraphRundown ||
+                        Probe.Fault == FailPoolRundown);
+        LoadFault = (RundownFault || Probe.Fault == FailLoadAndPop ||
                      Probe.Fault == FailEagerSpareLoad ||
                      Probe.Fault == FailFirstGraphLoad ||
                      Probe.Fault == ExpireDuringSetup ||
@@ -1264,6 +1359,9 @@ CheckBatchFaults(
         OriginalSetInfo = GraphCuInterface.SetInfo;
         if (Probe.Fault == ExpireDuringSetup) {
             GraphCuInterface.SetInfo = ExpireBeforeSubmission;
+        } else if (Probe.Fault == ScreenOnSecondWorker) {
+            GraphCuInterface.SetInfo = SelectSecondWorker;
+            Probe.ExpectedMask = 2;
         }
         if (LoadFault) {
             GraphCuInterface.LoadInfo = LoadWithCoordinatorFailure;
@@ -1303,15 +1401,22 @@ CheckBatchFaults(
             Probe.EarlyCopy || (Table != NULL) != (Result == S_OK) ||
             Probe.Injected != (!Probe.RowLimit &&
                                Probe.Fault != RetryWithoutFault &&
+                               Probe.Fault != ScreenOnSecondWorker &&
                                !SecondWinner) ||
             Probe.LaunchMask != (Probe.Fault == FailSecondLaunch ?
                                  1 : Probe.ExpectedMask) ||
             (Probe.DrainMask & Probe.LaunchMask) != Probe.LaunchMask ||
             (Probe.Fault == FailSecondLaunch && Probe.CopyMask) ||
+            (Probe.Fault == ScreenOnSecondWorker && Probe.CopyMask != 2) ||
             (Probe.Fault == FallBackAfterWave && !Probe.Fallback)) {
             goto Error;
         }
-        if ((Probe.Fault == FailEagerSpareLoad ||
+        if (RundownFault &&
+            (!Probe.Retained || Probe.Retained->Attempts != 37 ||
+             Probe.Retained->FinishedCount != 1)) {
+            goto Error;
+        }
+        if ((RundownFault || Probe.Fault == FailEagerSpareLoad ||
              Probe.Fault == FailFirstGraphLoad ||
              Probe.Fault == ExpireDuringLastLoad) &&
             !ReleasedFailedPool()) {
@@ -2711,6 +2816,7 @@ CheckSolverReuse(
         Flags.SkipGraphVerification = (Action == SkipCheck);
         LegacyImpl = (Action == ParanoidImpl1 || Action == CompareImpl2);
         Flags.SkipMemoryCoverageInFirstGraphWinsMode = LegacyImpl;
+        Flags.HashAllKeysFirst = (Action != CompareImpl2);
         Flags.Paranoid = (Action == ParanoidCheck || Action == ParanoidCycle ||
                           Action == ParanoidRejectWinner ||
                           Action == ParanoidImpl1);
@@ -3027,6 +3133,13 @@ CheckSolverReuse(
             Graph = Context->GpuGraphs[GraphIndex];
             if (!Graph || IsCudaDebugGraph(Graph) != Debug ||
                 (Graph->CpuGraph != NULL) != Oracle) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+            if (LegacyImpl &&
+                (Graph->CpuGraph->Impl != Params[4].AsULong ||
+                 (Graph->CpuGraph->VertexPairs != NULL) !=
+                     (Action == ParanoidImpl1))) {
                 Result = E_UNEXPECTED;
                 goto End;
             }

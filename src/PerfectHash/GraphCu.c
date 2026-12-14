@@ -366,6 +366,7 @@ Return Value:
                 PushedContext = TRUE;
             } else {
                 CU_ERROR(GraphCuRundown_CtxPushCurrent, CuResult);
+                DeviceContext->GraphRundownFailed = TRUE;
             }
 
             if (PushedContext != FALSE) {
@@ -373,12 +374,14 @@ Return Value:
                 CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
                 if (CU_FAILED(CuResult)) {
                     CU_ERROR(GraphCuRundown_StreamSynchronize, CuResult);
+                    DeviceContext->GraphRundownFailed = TRUE;
                 }
 
 #define FREE_DEVICE_ARRAY(Name)                                              \
                 if (Graph->Name != NULL) {                                   \
                     CuResult = Cu->MemFree((CU_DEVICE_POINTER)Graph->Name);  \
                     if (CU_FAILED(CuResult)) {                               \
+                        DeviceContext->GraphRundownFailed = TRUE;            \
                         CU_ERROR(GraphCuRundown_MemFree_##Name##_DeviceArray,\
                                  CuResult);                                  \
                     } else {                                                 \
@@ -396,7 +399,9 @@ Return Value:
 
 #undef FREE_DEVICE_ARRAY
 
-                PopChm02Context(DeviceContext);
+                if (FAILED(PopChm02Context(DeviceContext))) {
+                    DeviceContext->GraphRundownFailed = TRUE;
+                }
             }
         }
     }
@@ -2726,6 +2731,7 @@ GraphCuVerify(
     PCU Cu;
     CU_RESULT CuResult;
     HRESULT Result;
+    HRESULT PopResult;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
 
     if (IsCudaDebugGraph(Graph)) {
@@ -2759,8 +2765,9 @@ GraphCuVerify(
                                  End,
                                  &Graph->CuVerifyElapsedMicroseconds);
 
-    if (FAILED(PopChm02Context(DeviceContext))) {
-        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    PopResult = PopChm02Context(DeviceContext);
+    if (SUCCEEDED(Result) && FAILED(PopResult)) {
+        Result = PopResult;
     }
 
     if (IsCudaDebugGraph(Graph)) {
