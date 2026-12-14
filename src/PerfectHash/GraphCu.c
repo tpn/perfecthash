@@ -1390,15 +1390,15 @@ static
 HRESULT
 CollectChm02Candidates(
     _Inout_ PPH_CU_DEVICE_CONTEXT Device,
+    _Inout_ PPH_CU_CALLER_FRAME Caller,
     _In_ BOOLEAN Copy
     )
 {
     HRESULT Result = S_OK;
     PCU Cu = Device->Cu;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
 
-    CuResult = PushChm02Context(Device, &Previous);
+    CuResult = PushChm02Context(Device, Caller);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(CtxPushCurrent, CuResult);
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -1426,7 +1426,7 @@ CollectChm02Candidates(
         Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
-    if (FAILED(PopChm02Context(Device, Previous))) {
+    if (FAILED(PopChm02Context(Device, Caller))) {
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
     return Result;
@@ -1453,7 +1453,7 @@ PrepareChm02Candidates(
     PCU Cu = Context->Cu;
     PPH_CU_DEVICE_CONTEXT Device;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
+    PPH_CU_CALLER_FRAME Caller = &Runtime->BatchCaller;
     ULONG Index;
     ULONG Issued = 0;
     ULONG Launched = 0;
@@ -1532,7 +1532,7 @@ PrepareChm02Candidates(
                             (Batch.Attempt - 1) * Batch.Stride;
         Batch.Width = (Width - Issued + Remaining - 1) / Remaining;
 
-        CuResult = PushChm02Context(Device, &Previous);
+        CuResult = PushChm02Context(Device, Caller);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -1540,7 +1540,7 @@ PrepareChm02Candidates(
         }
 
         Result = SubmitChm02Candidates(Device, Runtime, &Batch);
-        if (FAILED(PopChm02Context(Device, Previous)) && SUCCEEDED(Result)) {
+        if (FAILED(PopChm02Context(Device, Caller)) && SUCCEEDED(Result)) {
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
@@ -1574,7 +1574,7 @@ PrepareChm02Candidates(
 
     for (Index = 0; Index < Launched; Index++) {
         Device = Runtime->BatchDevices[Index];
-        WaitResult = CollectChm02Candidates(Device, Result == S_OK);
+        WaitResult = CollectChm02Candidates(Device, Caller, Result == S_OK);
         if (FAILED(WaitResult) && SUCCEEDED(Result)) {
             Result = WaitResult;
         }

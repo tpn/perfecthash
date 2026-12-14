@@ -320,9 +320,9 @@ typedef struct _PH_CU_HOST_ARRAYS {
 } PH_CU_HOST_ARRAYS, *PPH_CU_HOST_ARRAYS;
 
 //
-// The coordinator and teardown are synchronous. Share one outstanding
-// frame across workers so a later graph or device cannot push above an
-// unconfirmed frame. A failed solve always retires its pool.
+// Only the thread that pushed a frame may recover it. The synchronous
+// coordinator shares one record across graph and device teardown. Each
+// worker has a local record, with a separate one for nested batch calls.
 //
 
 typedef struct _PH_CU_CALLER_FRAME {
@@ -514,7 +514,7 @@ FreeChm02Buffers(
 CU_RESULT
 PushChm02Context(
     _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
-    _Out_ PPCU_CONTEXT Previous
+    _Inout_ PPH_CU_CALLER_FRAME Caller
     );
 
 CU_RESULT
@@ -541,7 +541,7 @@ PushChm02RundownContext(
 HRESULT
 PopChm02Context(
     _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
-    _In_opt_ PCU_CONTEXT Previous
+    _Inout_ PPH_CU_CALLER_FRAME Caller
     );
 
 typedef struct _PH_CU_DEVICE_CONTEXTS {
@@ -636,6 +636,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     // The scheduler can fall back to ordered scalar attempts at any time.
     //
 
+    PH_CU_CALLER_FRAME BatchCaller;
     PPH_CU_DEVICE_CONTEXT BatchDevices[PH_CU_MAX_CANDIDATES];
     PPH_CU_CANDIDATE Current;
     PH_CU_CANDIDATE Batch[PH_CU_MAX_CANDIDATES];

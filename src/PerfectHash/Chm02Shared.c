@@ -37,7 +37,7 @@ ReleaseChm02Batch(
     ULONG Index;
     PCU Cu = Runtime->Cu;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
+    PPH_CU_CALLER_FRAME Caller = &Runtime->BatchCaller;
     PPH_CU_DEVICE_CONTEXT Device;
 
     for (Index = 0; Index < Runtime->DeviceCount; Index++) {
@@ -46,7 +46,7 @@ ReleaseChm02Batch(
             continue;
         }
 
-        CuResult = PushChm02Context(Device, &Previous);
+        CuResult = PushChm02Context(Device, Caller);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(CtxPushCurrent, CuResult);
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
@@ -56,7 +56,7 @@ ReleaseChm02Batch(
         if (CU_FAILED(CuResult)) {
             CU_ERROR(MemFree, CuResult);
         }
-        if (FAILED(PopChm02Context(Device, Previous)) || CU_FAILED(CuResult)) {
+        if (FAILED(PopChm02Context(Device, Caller)) || CU_FAILED(CuResult)) {
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
     }
@@ -85,6 +85,29 @@ IsChm02WorkerError(
 }
 
 //
+// The worker thread may be reused before pool teardown. Allow one
+// more observation if identity is unavailable at worker exit, while
+// we still own the stack. A failed pop may already have taken effect.
+//
+
+static
+BOOLEAN
+RestoreChm02WorkerFrame(
+    _Inout_ PPH_CU_CALLER_FRAME Caller
+    )
+{
+    ULONG Attempt;
+
+    for (Attempt = 0; Attempt < 2; Attempt++) {
+        if (RestoreChm02CallerContext(Caller)) {
+            return TRUE;
+        }
+    }
+    PH_ERROR(RestoreChm02WorkerFrame, PH_E_CUDA_DRIVER_API_CALL_FAILED);
+    return FALSE;
+}
+
+//
 // Keep the worker's primary current until its solving loop exits.
 // Preserve the solving error if the matching pop also fails.
 //
@@ -98,7 +121,8 @@ EnterChm02SolvingLoop(
     PCU Cu;
     HRESULT Result;
     CU_RESULT CuResult;
-    PCU_CONTEXT Previous;
+    PH_CU_CALLER_FRAME Worker = { 0 };
+    PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
 
     if (!IsCuGraph(Graph)) {
@@ -107,16 +131,35 @@ EnterChm02SolvingLoop(
 
     DeviceContext = Graph->CuSolveContext->DeviceContext;
     Cu = DeviceContext->Cu;
-    CuResult = PushChm02Context(DeviceContext, &Previous);
+    CuResult = PushChm02Context(DeviceContext, &Worker);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(EnterChm02SolvingLoop_CtxPushCurrent, CuResult);
+        RestoreChm02WorkerFrame(&Worker);
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
 
     Result = Graph->Vtbl->EnterSolvingLoop(Graph);
-    if (FAILED(PopChm02Context(DeviceContext, Previous)) &&
-        !IsChm02WorkerError(Graph, Result)) {
-        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    if (Runtime->Ordered) {
+        //
+        // Only this worker issues batches. Finish nested activations
+        // here, including scratch release. An unresolved secondary
+        // frame must never be popped as the outer worker's frame or
+        // carried back to the coordinator on a different thread.
+        //
+
+        if (SUCCEEDED(Result)) {
+            Result = ReleaseChm02Batch(Runtime);
+        }
+        if (!RestoreChm02WorkerFrame(&Runtime->BatchCaller)) {
+            return (IsChm02WorkerError(Graph, Result) ?
+                    Result : PH_E_CUDA_DRIVER_API_CALL_FAILED);
+        }
+    }
+    if (FAILED(PopChm02Context(DeviceContext, &Worker))) {
+        RestoreChm02WorkerFrame(&Worker);
+        if (!IsChm02WorkerError(Graph, Result)) {
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
     }
 
     return Result;
@@ -1883,9 +1926,6 @@ SolveChm02Graph(
         Graph = Context->CuSolveContexts->SolveContexts[Index].HostGraph;
     }
 
-    if (SUCCEEDED(Result) && Runtime->Ordered) {
-        Result = ReleaseChm02Batch(Runtime);
-    }
     if (!IsChm02WorkerError(Graph, Result)) {
         return;
     }

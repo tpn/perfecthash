@@ -485,6 +485,7 @@ typedef enum _BATCH_FAULT {
     FailPoolRundownPush,
     FailBothPoolPushes,
     FailInstalledPush,
+    FailPendingPop,
     FailEagerSpareLoad,
     TimedWinner,
     ExpireDuringSetup,
@@ -511,6 +512,8 @@ typedef struct _BATCH_PROBE {
     CU_DEVICE_POINTER FailFree;
     ULONG FreeCalls;
     ULONG PoolPushes;
+    ULONG DeniedPops;
+    ULONG PoolUnbinds;
     PPH_CU_POINTER_GET_ATTRIBUTES Query;
     ULONG IdentityQueries;
     ULONG FailedObservations;
@@ -538,6 +541,7 @@ typedef struct _BATCH_PROBE {
     PCU_STREAM_SYNCHRONIZE Wait;
     PCU WorkerCu;
     PCU_CTX_POP_CURRENT Pop;
+    PCU_CTX_SET_CURRENT SetCurrent;
     PCU_CTX_PUSH_CURRENT Push;
     PCU_CTX_GET_CURRENT GetCurrent;
     PCU_CONTEXT Caller;
@@ -1317,6 +1321,41 @@ ResetWithBatchFault(
     return Result;
 }
 
+static
+CU_RESULT
+DenyCoordinatorPop(
+    _Outptr_opt_result_maybenull_ PPCU_CONTEXT Context
+    )
+{
+    UNREFERENCED_PARAMETER(Context);
+    Probe.DeniedPops++;
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+CU_RESULT
+DenyCoordinatorUnbind(
+    _In_opt_ PCU_CONTEXT Context
+    )
+{
+    PCU Cu = Probe.Retained->Cu;
+
+    //
+    // Keep the frame through graph cleanup and the first visit to both
+    // workers. Only the final restore can unblock the skipped workers.
+    //
+
+    if (Context || Probe.DeniedPops != 4) {
+        Probe.Injected = FALSE;
+    }
+    Probe.DeniedPops = 0;
+    if (!Probe.Retained->GpuGraphs && ++Probe.PoolUnbinds == 2) {
+        Cu->CtxPopCurrent = Probe.Pop;
+        Cu->CtxSetCurrent = Probe.SetCurrent;
+    }
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
 //
 // Check scratch and the second device's actual winner while the online
 // context is still live. Its pool must be gone before the table returns.
@@ -1383,6 +1422,7 @@ VerifyWithBatchFault(
          Probe.Fault == FailAfterDeferredFree ||
          Probe.Fault == DenyIdentityQueries ||
          Probe.Fault == FailInstalledPush ||
+         Probe.Fault == FailPendingPop ||
          Probe.Fault == FailGraphRundownPush ||
          Probe.Fault == FailBothGraphPushes ||
          Probe.Fault == FailPoolRundownPush ||
@@ -1391,6 +1431,7 @@ VerifyWithBatchFault(
             return E_UNEXPECTED;
         }
         if (Probe.Fault == FailInstalledPush ||
+            Probe.Fault == FailPendingPop ||
             Probe.Fault == FailPoolRundownPush ||
             Probe.Fault == FailBothPoolPushes) {
             Probe.Retained = Context;
@@ -1420,7 +1461,22 @@ VerifyWithBatchFault(
                 return E_UNEXPECTED;
             }
             Probe.Push = Context->Cu->CtxPushCurrent;
-            Context->Cu->CtxPushCurrent = FailFirstRundownPush;
+            if (Probe.Fault == FailPendingPop) {
+                PCU Cu = Context->Cu;
+
+                Probe.Injected = TRUE;
+                Probe.Pop = Cu->CtxPopCurrent;
+                Probe.SetCurrent = Cu->CtxSetCurrent;
+                Cu->CtxPopCurrent = DenyCoordinatorPop;
+                Cu->CtxSetCurrent = DenyCoordinatorUnbind;
+                Result = SynchronizeChm02Stream(Device, Device->Stream);
+                Probe.Injected = (Probe.Injected &&
+                    Result == PH_E_CUDA_DRIVER_API_CALL_FAILED &&
+                    Runtime->Caller.Pending == Device &&
+                    !Runtime->Caller.Previous);
+            } else {
+                Context->Cu->CtxPushCurrent = FailFirstRundownPush;
+            }
         }
         Probe.FailFree = (Probe.Fault == FailGraphRundownPush ||
                           Probe.Fault == FailBothGraphPushes ?
@@ -1577,6 +1633,7 @@ CheckBatchFaults(
         { FailBothGraphPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailPoolRundownPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { FailBothPoolPushes, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
+        { FailPendingPop, FALSE, PH_E_TABLE_VERIFICATION_FAILED },
         { FailInstalledPush, FALSE, PH_E_CUDA_DRIVER_API_CALL_FAILED },
         { TimedWinner, FALSE, S_OK },
         { ExpireDuringGraphLoad, FALSE, PH_E_SOLVE_TIMEOUT_EXPIRED },
@@ -1803,6 +1860,13 @@ CheckBatchFaults(
             Probe.WorkerCu->MemFree = Probe.MemFree;
             if (Probe.Push) {
                 Probe.WorkerCu->CtxPushCurrent = Probe.Push;
+                if (Probe.SetCurrent) {
+                    Probe.WorkerCu->CtxPopCurrent = Probe.Pop;
+                    Probe.WorkerCu->CtxSetCurrent = Probe.SetCurrent;
+                    if (Probe.PoolUnbinds != 2) {
+                        Result = E_UNEXPECTED;
+                    }
+                }
                 if (Probe.GetCurrent) {
                     Probe.WorkerCu->CtxGetCurrent = Probe.GetCurrent;
                 }
@@ -2616,6 +2680,88 @@ FailCallerPop(
     return OriginalPop(Context);
 }
 
+//
+// Leave the secondary frame installed after four refused pops. The
+// worker must finish both pops before the thread returns to its pool.
+//
+
+static
+CU_RESULT
+DenyBatchUnbind(
+    _In_opt_ PCU_CONTEXT Context
+    )
+{
+    if (!Context && PopCalls == 4) {
+        DeniedPops = 0;
+    }
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+ReleaseNestedBatch(
+    _In_ PGRAPH Graph
+    )
+{
+    return ReleaseChm02Batch(Graph->Context->CuRuntimeContext);
+}
+
+//
+// Reuse the private caller context as a distinct batch context.
+// The stack must go from caller to worker to caller and back.
+//
+
+static
+HRESULT
+CheckNestedBatchPop(
+    _In_ PPH_CU_SOLVE_CONTEXT Worker,
+    _In_ PCU_CONTEXT Secondary
+    )
+{
+    PCU Cu = Worker->DeviceContext->Cu;
+    PCU_CTX_SET_CURRENT SetCurrent = Cu->CtxSetCurrent;
+    PH_CU_DEVICE_CONTEXT Peer = { 0 };
+    PH_CU_RUNTIME_CONTEXT Runtime = { 0 };
+    PERFECT_HASH_CONTEXT Context = { 0 };
+    GRAPH Graph = { 0 };
+    GRAPH_VTBL Vtbl = { 0 };
+    PCU_CONTEXT Current;
+
+    Peer.Cu = Cu;
+    Peer.Context = Secondary;
+    if (CU_FAILED(AllocateChm02Buffer(&Peer, &Peer.BatchScratch, 4))) {
+        return E_UNEXPECTED;
+    }
+    Runtime.Cu = Cu;
+    Runtime.Ordered = TRUE;
+    Runtime.DeviceCount = 1;
+    Runtime.BatchDevices[0] = &Peer;
+    Context.CuRuntimeContext = &Runtime;
+    Graph.Context = &Context;
+    Graph.Flags.IsCuGraph = TRUE;
+    Graph.CuSolveContext = Worker;
+    Graph.Vtbl = &Vtbl;
+    Vtbl.EnterSolvingLoop = ReleaseNestedBatch;
+    PopCalls = 0;
+    DeniedPops = 4;
+    OriginalPop = Cu->CtxPopCurrent;
+    Cu->CtxPopCurrent = FailCallerPop;
+    Cu->CtxSetCurrent = DenyBatchUnbind;
+    SolveChm02Graph(&Graph);
+    Cu->CtxSetCurrent = SetCurrent;
+    Cu->CtxPopCurrent = OriginalPop;
+    if (CU_FAILED(Cu->CtxGetCurrent(&Current)) || Current != Secondary) {
+        return E_UNEXPECTED;
+    }
+    if (Peer.BatchScratch) {
+        ReleaseChm02BatchScratch(&Peer);
+        return E_UNEXPECTED;
+    }
+    return (Context.Chm02WorkerError == PH_E_CUDA_DRIVER_API_CALL_FAILED &&
+            !DeniedPops && PopCalls == 6 ? S_OK : E_UNEXPECTED);
+}
+
 static
 CU_RESULT
 ReturnWrongFrame(
@@ -2697,7 +2843,12 @@ CheckFailedKeyCopy(
     //
 
     if (Before && Before != Worker->DeviceContext->Context) {
-        Result = PopChm02Context(Worker->DeviceContext, NULL);
+        PH_CU_CALLER_FRAME Frame = { 0 };
+
+        if (FAILED(CheckNestedBatchPop(Worker, Before))) {
+            return E_UNEXPECTED;
+        }
+        Result = PopChm02Context(Device, &Frame);
         if (Result != PH_E_INVARIANT_CHECK_FAILED ||
             CU_FAILED(Cu->CtxGetCurrent(&After)) || Before != After) {
             return E_UNEXPECTED;

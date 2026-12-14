@@ -571,8 +571,8 @@ CreateCuRuntimeContext(
 }
 
 //
-// Use four activation attempts for final teardown and two at graph
-// rundown. Recover transient failures while the owning thread and
+// Use four attempts per pool activation and two at graph rundown.
+// Recover transient failures while the owning thread and
 // allocation identity are known. A persistently failing driver can
 // prevent cleanup. Never spin indefinitely or reset a shared primary.
 //
@@ -681,15 +681,15 @@ QueryChm02ContextAfterError(
 // Each call keeps its own previous context, including nested batch work.
 //
 
-static
+_Use_decl_annotations_
 HRESULT
-PopChm02Frame(
-    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
-    _In_opt_ PCU_CONTEXT Previous,
-    _Inout_opt_ PPH_CU_CALLER_FRAME Caller
+PopChm02Context(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    PPH_CU_CALLER_FRAME Caller
     )
 {
     PCU Cu = DeviceContext->Cu;
+    PCU_CONTEXT Previous = Caller->Previous;
     ULONG Attempt;
     CU_RESULT CuResult;
     PCU_CONTEXT Current;
@@ -716,9 +716,7 @@ PopChm02Frame(
         //
 
         if (!QueryChm02ContextAfterError(DeviceContext, &Current)) {
-            if (Caller) {
-                Caller->Pending = DeviceContext;
-            }
+            Caller->Pending = DeviceContext;
             return Result;
         }
         if (Current != DeviceContext->Context) {
@@ -735,9 +733,8 @@ PopChm02Frame(
             CuResult = Cu->CtxSetCurrent(NULL);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(CtxSetCurrent, CuResult);
-                if (Caller &&
-                    (!QueryChm02ContextAfterError(DeviceContext, &Current) ||
-                     Current == DeviceContext->Context)) {
+                if (!QueryChm02ContextAfterError(DeviceContext, &Current) ||
+                    Current == DeviceContext->Context) {
                     Caller->Pending = DeviceContext;
                 }
             }
@@ -759,18 +756,21 @@ PopChm02Frame(
     return FAILED(Result) ? Result : PH_E_INVARIANT_CHECK_FAILED;
 }
 
-static
+_Use_decl_annotations_
 CU_RESULT
-PushChm02Frame(
-    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
-    _Out_ PPCU_CONTEXT Previous,
-    _Inout_opt_ PPH_CU_CALLER_FRAME Caller
+PushChm02Context(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    PPH_CU_CALLER_FRAME Caller
     )
 {
     PCU Cu = DeviceContext->Cu;
     CU_RESULT CuResult;
     PCU_CONTEXT Current;
+    PPCU_CONTEXT Previous = &Caller->Previous;
 
+    if (!RestoreChm02CallerContext(Caller)) {
+        return CUDA_ERROR_INVALID_CONTEXT;
+    }
     CuResult = Cu->CtxGetCurrent(Previous);
     if (CU_FAILED(CuResult) || *Previous == DeviceContext->Context) {
         return CuResult;
@@ -780,9 +780,9 @@ PushChm02Frame(
     if (CU_FAILED(CuResult)) {
         if (QueryChm02ContextAfterError(DeviceContext, &Current)) {
             if (Current == DeviceContext->Context) {
-                PopChm02Frame(DeviceContext, *Previous, Caller);
+                PopChm02Context(DeviceContext, Caller);
             }
-        } else if (Caller) {
+        } else {
             Caller->Pending = DeviceContext;
         }
     }
@@ -790,31 +790,11 @@ PushChm02Frame(
     return CuResult;
 }
 
-_Use_decl_annotations_
-CU_RESULT
-PushChm02Context(
-    PPH_CU_DEVICE_CONTEXT DeviceContext,
-    PPCU_CONTEXT Previous
-    )
-{
-    return PushChm02Frame(DeviceContext, Previous, NULL);
-}
-
-_Use_decl_annotations_
-HRESULT
-PopChm02Context(
-    PPH_CU_DEVICE_CONTEXT DeviceContext,
-    PCU_CONTEXT Previous
-    )
-{
-    return PopChm02Frame(DeviceContext, Previous, NULL);
-}
-
 //
 // Coordinator calls are synchronous. A failed push or pop ends the
 // solve and releases its pool on this thread. Keep the original caller
 // through that boundary in case all immediate observations failed.
-// Workers and nested batch calls use only their local snapshots.
+// Workers and nested batch calls use independent snapshots.
 //
 
 _Use_decl_annotations_
@@ -823,12 +803,7 @@ PushChm02CallerContext(
     PPH_CU_DEVICE_CONTEXT DeviceContext
     )
 {
-    PPH_CU_CALLER_FRAME Caller = DeviceContext->Caller;
-
-    if (!RestoreChm02CallerContext(Caller)) {
-        return CUDA_ERROR_INVALID_CONTEXT;
-    }
-    return PushChm02Frame(DeviceContext, &Caller->Previous, Caller);
+    return PushChm02Context(DeviceContext, DeviceContext->Caller);
 }
 
 _Use_decl_annotations_
@@ -837,16 +812,16 @@ PopChm02CallerContext(
     PPH_CU_DEVICE_CONTEXT DeviceContext
     )
 {
-    PPH_CU_CALLER_FRAME Caller = DeviceContext->Caller;
-
-    return PopChm02Frame(DeviceContext, Caller->Previous, Caller);
+    return PopChm02Context(DeviceContext, DeviceContext->Caller);
 }
 
 //
 // No new activation is allowed until the original caller is accounted
 // for. Even a failed pop may have restored it. If identity is still
 // unavailable leave the snapshot for the next synchronous teardown
-// step, before any more pushes or primary releases.
+// step. Pool destruction reports terminal failure before balancing
+// the primary retains. Reusing this record after returning to the
+// caller could detach a new frame for the same context.
 //
 
 _Use_decl_annotations_
@@ -866,7 +841,7 @@ RestoreChm02CallerContext(
     }
     if (Current == Device->Context) {
         Caller->Pending = NULL;
-        PopChm02Frame(Device, Caller->Previous, Caller);
+        PopChm02Context(Device, Caller);
         return (Caller->Pending == NULL);
     } else if (Current != Caller->Previous) {
         return FALSE;
@@ -1418,6 +1393,8 @@ DestroyCuRuntimeContext(
     HRESULT Result = S_OK;
     HRESULT Cleanup;
     BOOLEAN KeepBatch = FALSE;
+    BOOLEAN Skipped;
+    BOOLEAN Retried = FALSE;
     LONG Index;
     LONG WorkerIndex;
     CU_RESULT CuResult;
@@ -1441,12 +1418,15 @@ DestroyCuRuntimeContext(
 
     //
     // Graph rundown has finished. Free the device buffers first, then
-    // release each primary reference after popping the context.
+    // balance each primary retain even if a driver operation failed.
     // Initialization may have stopped after creating only some contexts.
     //
 
     DeviceContexts = CuRuntimeContext->CuDeviceContexts;
     if (DeviceContexts) {
+
+RetryWorkers:
+        Skipped = FALSE;
         for (Index = 0;
              Index < DeviceContexts->NumberOfDeviceContexts;
              Index++) {
@@ -1458,6 +1438,9 @@ DestroyCuRuntimeContext(
             if (!PushChm02RundownContext(DeviceContext,
                                           CHM02_CLEANUP_ATTEMPTS)) {
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                if (CuRuntimeContext->Caller.Pending) {
+                    Skipped = TRUE;
+                }
                 continue;
             }
 
@@ -1489,7 +1472,23 @@ DestroyCuRuntimeContext(
         }
 
         if (!RestoreChm02CallerContext(&CuRuntimeContext->Caller)) {
+            //
+            // A failed mutation may already have restored the caller.
+            // A leaked retain cannot repair the stack. Do not pop a
+            // frame without proof that it is ours.
+            //
+
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            PH_ERROR(DestroyCuRuntimeContext_UnresolvedCaller, Result);
+        } else if (Skipped && !Retried) {
+            //
+            // A later worker or the last restore resolved the frame
+            // that prevented activation. Revisit skipped primaries
+            // once. BuffersProcessed excludes even partial drains.
+            //
+
+            Retried = TRUE;
+            goto RetryWorkers;
         }
 
         for (Index = 0;
