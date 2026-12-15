@@ -118,3 +118,10 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 verified that the solver search rejects excluded SDK symlinks and skips stale runtime candidates. Restored the original boundary for host source emission timing.
 - 2026-12-15 checked Linux SDK overrides with an outer prefix listed first. A solver beside the selected online library stayed available and an alias into another SDK stayed disabled.
 - 2026-12-15 cross-built a parent project with a static Windows online target. Release staged the solver from the flat bin directory and Debug ignored it.
+
+- 2026-12-15 added `--no-table-resize` to the online CUDA console. Verified
+  AOT lookups with both CHM solvers using FastRange and power-of-two
+  bipartite graphs. Checked rejection with old headers, both Pilot modes
+  and nonzero initial resizes.
+- 2026-12-15 confirmed that the CUDA console returns the fixed-size limit
+  on a one-attempt search. Registered this check on SDKs with the flag.

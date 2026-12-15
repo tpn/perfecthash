@@ -251,6 +251,7 @@ struct options {
   bool has_synthetic_keys = false;
   bool has_probe_count = false;
   bool cuda_solve = false;
+  bool no_table_resize = false;
   bool cuda_pilot = false;
   int attempts_before_resize = 0;
   bool compact_pilot = false;
@@ -373,7 +374,8 @@ void print_usage(char const* argv0)
        "       [--cuda-pilot]\n"
 #endif
        "       [--compact-pilot|--cuda-solve] [--cuda-attempts-before-resize <N>]\n"
-       "       [--fastrange] [--bipartite] [--build-threads <N>] [--initial-resizes <N>]\n"
+       "       [--fastrange] [--bipartite] [--build-threads <N>]\n"
+       "       [--no-table-resize | --initial-resizes <N>]\n"
        "       [--items-per-thread <N>] [--threads <N>] [--iterations <N>]\n"
 #ifdef PH_ONLINE_CUDA_ENABLE_AOT
        "       [--warmup <N>] [--device <ordinal>] [--compile-mode <ptx|lto|aot>]\n"
@@ -3212,6 +3214,10 @@ options parse_args(int argc, char** argv)
         require_arg_value(argc, argv, &index, "--build-threads"), "--build-threads");
       continue;
     }
+    if (arg == "--no-table-resize") {
+      opts.no_table_resize = true;
+      continue;
+    }
     if (arg == "--initial-resizes") {
       chm_options_specified = true;
       opts.initial_resizes = parse_i32_arg(
@@ -3364,6 +3370,14 @@ options parse_args(int argc, char** argv)
 
   if (!is_supported_hash_name(opts.hash_name)) {
     throw std::runtime_error("Unsupported hash: " + opts.hash_name);
+  }
+  if (opts.no_table_resize) {
+    if (opts.compact_pilot || opts.initial_resizes != 0) {
+      throw std::runtime_error("--no-table-resize requires CHM and zero initial resizes");
+    }
+#ifndef PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE
+    throw std::runtime_error("This PerfectHash SDK does not support --no-table-resize");
+#endif
   }
   if (!opts.cuda_solve && opts.attempts_before_resize) {
     throw std::runtime_error("--cuda-attempts-before-resize requires --cuda-solve");
@@ -3863,6 +3877,11 @@ benchmark_result run_benchmark(options const& opts)
       throw_if_bad(PhOnlineJitSetMaxConcurrency(context.value, effective_build_threads),
                    "PhOnlineJitSetMaxConcurrency");
     }
+#ifdef PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE
+    if (opts.no_table_resize) {
+      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+    }
+#endif
     if (opts.initial_resizes > 0) {
       throw_if_bad(PhOnlineJitSetCreateSeeds(
                      context.value,

@@ -828,6 +828,20 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
     add_test(NAME perfecthash.cuda.chm02_solve
         COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --synthetic-keys 4096
             --cuda-attempts-before-resize 32 --iterations 1)
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_no_resize
+        REGEX "^#define PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE ")
+    if(_ph_no_resize)
+        # Attempt one fails. Ignoring the flag would allow a larger
+        # graph to succeed instead of reporting the fixed-size limit.
+        add_test(NAME perfecthash.cuda.chm02_fixed_limit
+            COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --fastrange
+                --no-table-resize --cuda-attempts-before-resize 1
+                --hash multiplyxorshiftmultiplyrx --synthetic-keys 4096
+                --build-threads 1 --iterations 1)
+        set_tests_properties(perfecthash.cuda.chm02_fixed_limit PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu
+            PASS_REGULAR_EXPRESSION "PhOnlineJitCreateTable64Ex failed: 0xE0040082")
+    endif()
     set_tests_properties(perfecthash.cuda.pilot_direct perfecthash.cuda.chm02_solve
         PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
 endif()
