@@ -38,6 +38,8 @@
   shared `release.yml` workflow before any real PyPI publish.
 
 ### Changed
+- CUDA `Chm02` can screen wider batches during long FastRange searches
+  on small graphs when the first solution wins and coverage is skipped.
 - CUDA `Chm02` no longer requires the host cuRAND library at runtime.
   Batched screening avoids retrying atomic updates when many leaves
   share a neighbor.

@@ -532,6 +532,9 @@ CreateCuRuntimeContext(
     CuRuntimeContext->LaunchBatch = (PPH_CU_LAUNCH_BATCH)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV1")
     );
+    CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
+    );
     CuRuntimeContext->MemoryInfo = (PPH_CU_MEMORY_INFO)(
         GetProcAddress(Cu->NvCudaModule, "cuMemGetInfo_v2")
     );
