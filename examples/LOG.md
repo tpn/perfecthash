@@ -111,3 +111,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-14 checked the DLL export test with a failed cached inspector. Overriding its path when rerunning CMake restored export detection.
 - 2026-12-14 repeated the configure-time DLL check without `dumpbin`. Pointing `CMAKE_OBJDUMP` to the MinGW inspector restored export detection.
 - 2026-12-14 simplified NVRTC staging recovery to use an explicit inspector path for both imported and locally built solver targets.
+- 2026-12-15 verified Linux Debug and Release startup and CPU CompactPilot with the optional solver removed, and restored device-key construction with the selected library.
+- 2026-12-15 checked Windows staging in a MinGW cross-build with a custom SDK runtime directory, including a same-name toolkit DLL that staging must preserve.

@@ -490,7 +490,14 @@ function(ph_device_pair config)
         if(COMMAND _ph_windows_layout AND COMMAND _ph_find_runtime)
             _ph_windows_layout("${directory}")
             set(library "${_ph_shared_dir}/PerfectHashCuda.lib")
-            _ph_find_runtime(dll "${library}" FALSE)
+            # The SDK finder uses UNKNOWN imported targets. Their locations
+            # name import libraries, so repeat its runtime lookup for this pair.
+            if(NOT runtime)
+                set(runtime "${PERFECTHASH_ONLINE_JIT_RUNTIME_DLL}")
+                _ph_find_runtime(runtime "${online}" FALSE)
+            endif()
+            get_filename_component(runtime_dir "${runtime}" DIRECTORY)
+            _ph_find_runtime(dll "${library}" FALSE "${runtime_dir}")
         else()
             # Parent-provided imported target, without our SDK finder.
             get_filename_component(runtime "${runtime}" DIRECTORY)
@@ -613,10 +620,17 @@ if(_ph_device_api)
     endif()
 endif()
 if(_ph_device_library)
-    # On Windows the optional solver DLL may need its own CUDA runtime.
-    # Resolve its functions when --cuda-pilot is selected.
+    # The optional solver may require another CUDA runtime. Resolve its
+    # functions only when --cuda-pilot is selected.
     if(NOT WIN32)
-        target_link_libraries(cpp-console-online-cuda-nvrtc PRIVATE ${_ph_device_library})
+        if(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+            set(_ph_solver_path "$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
+        else()
+            # Exactly one configuration contributes a path at build time.
+            string(JOIN "" _ph_solver_path ${_ph_device_library})
+        endif()
+        target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
+            PH_ONLINE_CUDA_SOLVER_PATH="${_ph_solver_path}")
     elseif(PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
         target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
             PH_ONLINE_CUDA_SOLVER_DLL=L"$<TARGET_FILE_NAME:PerfectHash::PerfectHashCuda>")

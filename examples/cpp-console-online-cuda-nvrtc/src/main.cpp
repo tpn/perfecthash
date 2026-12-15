@@ -40,11 +40,8 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 #include <thread>
 #include <vector>
 
-#if !defined(_WIN32) && defined(PH_ONLINE_JIT_LLVM_LIBRARY_PATH)
-#include <dlfcn.h>
-#endif
-
 #if !defined(_WIN32)
+#include <dlfcn.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
@@ -2336,15 +2333,17 @@ struct cuda_table_handle {
   CUstream stream{};
 
 #if defined(_WIN32)
-  // An installed solver can require a different cudart DLL. Load our
-  // staged copy only for device builds, before starting the timer.
   HMODULE module = nullptr;
+#else
+  void* module = nullptr;
+#endif
   decltype(&PhOnlineJitCreateTableFromDeviceKeys64Ex) create = nullptr;
   decltype(&PhOnlineJitGetCudaDeviceTable) query = nullptr;
   decltype(&PhOnlineJitReleaseCudaTable) destroy = nullptr;
 
   void load()
   {
+#if defined(_WIN32)
     std::wstring path(32768, L'\0');
     auto const size = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
     if (!size || size >= path.size()) {
@@ -2366,25 +2365,31 @@ struct cuda_table_handle {
                             LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!module) {
       auto const error = GetLastError();
+      if (error == ERROR_PROC_NOT_FOUND) {
+        throw std::runtime_error("Missing solver dependency entry point for --cuda-pilot. "
+                                 "Use a CUDA runtime DLL new enough for both the benchmark "
+                                 "and solver when they import the same DLL name.");
+      }
       throw std::runtime_error("Cannot load the CUDA solver DLL for --cuda-pilot (Win32 " +
                                std::to_string(error) + "). Check the staged DLL and place the "
                                "SDK's CUDA runtime DLL beside the executable.");
     }
-    create = reinterpret_cast<decltype(create)>(
-      GetProcAddress(module, "PhOnlineJitCreateTableFromDeviceKeys64Ex"));
-    query = reinterpret_cast<decltype(query)>(
-      GetProcAddress(module, "PhOnlineJitGetCudaDeviceTable"));
-    destroy = reinterpret_cast<decltype(destroy)>(
-      GetProcAddress(module, "PhOnlineJitReleaseCudaTable"));
+    auto symbol = [&](const char* name) { return GetProcAddress(module, name); };
+#else
+    module = dlopen(PH_ONLINE_CUDA_SOLVER_PATH, RTLD_NOW | RTLD_LOCAL);
+    if (!module) {
+      throw std::runtime_error(std::string("Cannot load the CUDA solver for --cuda-pilot: ") +
+                               dlerror());
+    }
+    auto symbol = [&](const char* name) { return dlsym(module, name); };
+#endif
+    create = reinterpret_cast<decltype(create)>(symbol("PhOnlineJitCreateTableFromDeviceKeys64Ex"));
+    query = reinterpret_cast<decltype(query)>(symbol("PhOnlineJitGetCudaDeviceTable"));
+    destroy = reinterpret_cast<decltype(destroy)>(symbol("PhOnlineJitReleaseCudaTable"));
     if (!create || !query || !destroy) {
-      throw std::runtime_error("The CUDA solver DLL lacks the device-key API for --cuda-pilot");
+      throw std::runtime_error("The CUDA solver lacks the device-key API for --cuda-pilot");
     }
   }
-#else
-  static constexpr auto create = &PhOnlineJitCreateTableFromDeviceKeys64Ex;
-  static constexpr auto query = &PhOnlineJitGetCudaDeviceTable;
-  static constexpr auto destroy = &PhOnlineJitReleaseCudaTable;
-#endif
 
   void release()
   {
@@ -2403,6 +2408,8 @@ struct cuda_table_handle {
     }
 #if defined(_WIN32)
     if (module) { FreeLibrary(module); }
+#else
+    if (module) { dlclose(module); }
 #endif
   }
 };
@@ -3771,9 +3778,7 @@ benchmark_result run_benchmark(options const& opts)
   result.host_rss_before_build_bytes = current_rss_bytes();
 #ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
   if (opts.cuda_pilot) {
-#if defined(_WIN32)
     device_table.load();
-#endif
     throw_if_bad(cuStreamCreate(&stream.value, CU_STREAM_NON_BLOCKING), "cuStreamCreate");
     device_table.stream = stream.value;
     // The example reads host files. Time this one-off staging separately

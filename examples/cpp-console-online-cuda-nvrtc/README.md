@@ -62,6 +62,11 @@ online library. This also works with a parent project's imported
 three device-key functions, the example builds without `--cuda-pilot`.
 Reconfigure after adding the CUDA library to an existing SDK.
 
+On Linux, `--cuda-pilot` loads the configured solver library before the
+build timer starts. Keep that library at its configured path and make
+its dependencies available to the dynamic loader. CPU solving remains
+available if the solver is missing.
+
 A Windows SDK needs the import library and DLL for each selected build
 configuration. For a local SDK, the [DLL checker](cmake/CheckDeviceDll.cmake)
 uses `dumpbin` or `objdump` to verify the exports at configure time.
@@ -76,7 +81,14 @@ The benchmark also checks the functions at run time. It loads the staged
 solver DLL only for `--cuda-pilot`. For example, a CUDA 12 solver still
 needs `cudart64_12.dll` with a CUDA 13 benchmark. When CMake can verify
 the solver's exports and read its imports at build time, it copies the
-extra runtime from beside the solver DLL if present.
+extra runtime from beside the solver DLL if present. For a local SDK
+with a custom runtime directory, set `PERFECTHASH_ONLINE_JIT_RUNTIME_DLL`
+to the online DLL. CMake also checks that directory for the solver.
+
+When the solver and the benchmark import the same CUDA runtime DLL name,
+supply a single version that provides the entry points both require.
+Staging preserves the benchmark's runtime DLL. If the solver requires a
+newer runtime, install a compatible version beside the executable.
 
 If staging cannot verify the solver DLL, check that it exports the
 device-key API. To replace a broken inspector, rerun CMake with the

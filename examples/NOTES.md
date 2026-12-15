@@ -207,3 +207,4 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - Recent Chm02 solvers share the primary CUDA context and can test a batch of seeds. In exclusive-process mode defer the benchmark's context retention until the solve finishes for compatibility with earlier solvers.
 - On Windows, load the staged CUDA solver DLL for device-key construction before starting the build timer. The driver and solver may depend on different CUDA runtime DLLs.
 - The CUDA join and NVRTC examples each ship `cmake/CheckDeviceDll.cmake` so a standalone copy checks its own SDK. Keep the two files identical.
+- On Linux, resolve the optional device-key API from the solver chosen at configure time. On Windows, retain the executable's CUDA runtime when both imports use the same DLL name.

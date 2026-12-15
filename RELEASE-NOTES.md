@@ -36,6 +36,9 @@
   Python package.
 - Release automation now publishes bundled Python wheels to TestPyPI from the
   shared `release.yml` workflow before any real PyPI publish.
+- The new CUDA join and remap example checks full keys and returns
+  original row IDs or payloads. The online CUDA benchmark accepts
+  `--cuda-pilot` to build a CompactPilot table from device keys.
 
 ### Changed
 - Create and bulk create reject `--CreateOnly` when a post-create test or
