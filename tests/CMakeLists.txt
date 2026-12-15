@@ -50,10 +50,12 @@ endif()
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
-add_test(
-    NAME perfecthash.benchmark.chm02.runner
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_chm02_benchmark.py
-)
+if(Python3_VERSION VERSION_GREATER_EQUAL "3.10")
+    add_test(
+        NAME perfecthash.benchmark.chm02.runner
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_chm02_benchmark.py
+    )
+endif()
 
 find_program(CARGO_EXECUTABLE cargo PATHS "$ENV{HOME}/.cargo/bin")
 if(NOT CARGO_EXECUTABLE)

@@ -3,12 +3,14 @@
 """Host-only checks for the fixed-size CUDA benchmark."""
 
 import argparse
+import csv
 import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -55,6 +57,8 @@ def result(case):
         "AttemptThatFoundBestGraph": "2409991" if winner else "0",
         "FailedAttempts": "2409990",
         "VertexCollisionFailures": "0",
+        "GpuAndCpuAddKeysSuccess": "0",
+        "GpuAndCpuIsAcyclicSuccess": "0",
         "GpuAddKeysSuccessButCpuAddKeysFailures": "0",
         "GpuIsAcyclicButCpuIsCyclicFailures": "0",
         "LowMemory": "N",
@@ -109,7 +113,15 @@ class RunnerTests(unittest.TestCase):
     def test_reject_false_winners(self):
         row = result(WINNER)
         self.assertTrue(bench.validate(row, WINNER, [0, 1], 0)["winner"])
+        with self.assertRaises(ValueError):
+            bench.validate(row, WINNER, [0, 1], 130)
         for key in (
+            "FirstGraphWins",
+            "RngWinningCurrentOffset",
+            "SolveMicroseconds",
+            "VerifyMicroseconds",
+            "GpuAndCpuAddKeysSuccess",
+            "GpuAndCpuIsAcyclicSuccess",
             "NumberOfTableResizeEvents",
             "InitialNumberOfTableResizes",
             "NumberOfVertices",
@@ -126,6 +138,57 @@ class RunnerTests(unittest.TestCase):
                 bench.validate(
                     {**row, key: "1" if row[key] == "0" else "0"}, WINNER, [0, 1], 0
                 )
+
+    def test_uniform_and_cyclic_rows(self):
+        uniform = bench.Case("uniform", 10000000, "fastrange", 0, 4096)
+        row = dict(
+            result(WINNER),
+            HashFunction="MultiplyXorShiftMultiplyRX",
+            MaximumConcurrency="1",
+            NumberOfKeys="10000000",
+            NumberOfEdges="10000000",
+            NumberOfVertices="21000032",
+            KeysBitmapFlagsHasZero="Y",
+            NumberOfSeeds="5",
+            RngStartSeed="0",
+            RngWinningSeed="0",
+            RngWinningSubsequence="5",
+            RngWinningCurrentOffset="5",
+            Attempts="5",
+            AttemptThatFoundBestGraph="5",
+            FailedAttempts="4",
+            CyclicGraphFailures="4",
+            HighestDeletedEdgesCount="9999998",
+            WarpVertexCollisionFailures="0",
+            Seed1="3421934605",
+            Seed2="2855075035",
+            Seed3="453184256",
+            Seed4="456478241",
+            Seed5="1624676071",
+        )
+        self.assertTrue(bench.validate(row, uniform, [0], 0)["winner"])
+        with self.assertRaises(ValueError):
+            bench.validate(dict(row, KeysBitmapFlagsHasZero="N"), uniform, [0], 0)
+
+        cyclic = bench.Case("cyclic", 1048576, "fastrange", 12345, 1024)
+        row = dict(
+            result(PREFIX),
+            TableCreateResult=bench.NO_SOLUTION,
+            NumberOfKeys="1048576",
+            NumberOfEdges="1048576",
+            NumberOfVertices="2202048",
+            FirstGraphWins="N",
+            FixedAttempts="1024",
+            Attempts="1024",
+            FailedAttempts="1024",
+            CyclicGraphFailures="1024",
+            WarpVertexCollisionFailures="0",
+            HighestDeletedEdgesCount="1040787",
+            SolveMicroseconds="50000",
+        )
+        self.assertFalse(bench.validate(row, cyclic, [0, 1], 0)["winner"])
+        with self.assertRaises(ValueError):
+            bench.validate(dict(row, FixedAttempts="0"), cyclic, [0, 1], 0)
 
     def test_negative_control_requires_exact_outcome(self):
         row = result(PREFIX)
@@ -154,18 +217,93 @@ class RunnerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bench.read_row(folder)
 
+    def test_preflight(self):
+        with patch.dict(os.environ, clear=True):
+            bench.check_environment(Path("keys"))
+            for value in ("", "0", "1"):
+                with (
+                    patch.dict(os.environ, PH_DEBUG_CUDA_CHM02=value),
+                    self.assertRaisesRegex(ValueError, "PH_DEBUG_CUDA_CHM02"),
+                ):
+                    bench.check_environment(Path("keys"))
+            for flag in (
+                "PH_VERIFY_CUDA_BATCH",
+                "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK",
+                "PH_FORCE_CUDA_HOST_WAVE_LOOP",
+                "PH_FORCE_CUDA_TAIL_LAUNCH_PEEL",
+                "CUDA_LAUNCH_BLOCKING",
+            ):
+                with (
+                    patch.dict(os.environ, {flag: "1"}),
+                    self.assertRaisesRegex(ValueError, flag),
+                ):
+                    bench.check_environment(Path("keys"))
+            with self.assertRaisesRegex(ValueError, "keys,other"):
+                bench.check_environment(Path("keys,other"))
+
+    def test_library_layouts(self):
+        for directory, config in (("lib", ""), ("lib64", ""), ("lib", "Release")):
+            with tempfile.TemporaryDirectory() as root:
+                exe = Path(root) / "bin" / config / "PerfectHashCreate"
+                lib = Path(root) / directory / config
+                lib.mkdir(parents=True)
+                paths = [lib / "libPerfectHash.so", lib / "libPerfectHashCuda.so"]
+                for path in paths:
+                    path.touch()
+                self.assertEqual(bench.libraries(exe), paths)
+
+    def test_paired_processes(self):
+        def simulate(args, *, cwd, env, **kwargs):
+            lib = Path(args[0]).parent.parent / "lib"
+            self.assertEqual(env["LD_LIBRARY_PATH"], str(lib))
+            winner = "--AttemptsBeforeTableResize=2409991" in args
+            row = result(WINNER if winner else PREFIX)
+            row.update(
+                MaximumConcurrency="1", KeysFullPath=args[1], CommandLineW="".join(args)
+            )
+            with (cwd / "PerfectHashTableCreate_test.csv").open(
+                "w", newline=""
+            ) as stream:
+                writer = csv.DictWriter(stream, fieldnames=row.keys())
+                writer.writeheader()
+                writer.writerow(row)
+            return CompletedProcess(args, 0 if winner else 130, b"", b"")
+
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root) / "paired"
+            argv = ["bench", "--long-solve", "--repeats", "2", "--output", str(out)]
+            for flag, name in [("--exe", "new"), ("--baseline-exe", "old")]:
+                sdk = Path(root) / name
+                (sdk / "lib").mkdir(parents=True)
+                (sdk / "bin").mkdir()
+                for lib in ("libPerfectHash.so", "libPerfectHashCuda.so"):
+                    (sdk / "lib" / lib).touch()
+                exe = sdk / "bin" / "PerfectHashCreate"
+                exe.touch(mode=0o700)
+                argv.extend([flag, str(exe)])
+            with (
+                patch.object(sys, "argv", argv),
+                patch.dict(os.environ, clear=True),
+                patch.object(bench.subprocess, "run", side_effect=simulate),
+            ):
+                bench.main()
+            rows = (out / "trials.jsonl").read_text().splitlines()
+            self.assertEqual(
+                [json.loads(line)["build"] for line in rows],
+                ["candidate", "baseline"] * 2 + ["baseline", "candidate"] * 2,
+            )
+            self.assertEqual(len(json.loads((out / "summary.json").read_text())), 4)
+
     def test_failed_cell_prevents_summary(self):
         with tempfile.TemporaryDirectory() as root:
             base = Path(root)
             out = base / "results"
             exe = base / "PerfectHashCreate"
-            exe.touch()
+            exe.touch(mode=0o700)
             argv = ["bench", "--exe", str(exe), "--long-solve", "--output", str(out)]
             with (
                 patch.object(sys, "argv", argv),
-                patch.dict(
-                    os.environ, PH_DEBUG_CUDA_CHM02="0", PH_VERIFY_CUDA_BATCH="0"
-                ),
+                patch.dict(os.environ, PH_VERIFY_CUDA_BATCH="0", clear=True),
                 patch.object(bench, "libraries", return_value=[]),
                 patch.object(bench, "run_trial", side_effect=RuntimeError("failed")),
                 self.assertRaisesRegex(RuntimeError, "failed"),

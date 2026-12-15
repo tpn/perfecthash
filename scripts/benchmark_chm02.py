@@ -289,6 +289,8 @@ def validate(row, case, devices, code):
         "AttemptThatFoundBestGraph": attempts if winner else 0,
         "FailedAttempts": attempts - int(winner),
         "VertexCollisionFailures": 0,
+        "GpuAndCpuAddKeysSuccess": 0,
+        "GpuAndCpuIsAcyclicSuccess": 0,
         "GpuAddKeysSuccessButCpuAddKeysFailures": 0,
         "GpuIsAcyclicButCpuIsCyclicFailures": 0,
         "LowMemory": "N",
@@ -336,8 +338,13 @@ def write(path, obj):
 
 
 def libraries(exe):
+    # Ninja Multi-Config puts the configuration under both bin/ and lib/.
+    root = exe.parent.parent
+    config = Path()
+    if root.name == "bin" and exe.parent.name != "bin":
+        root, config = root.parent, exe.parent.name
     for directory in ("lib", "lib64"):
-        lib = exe.parent.parent / directory
+        lib = root / directory / config
         paths = [lib / "libPerfectHash.so", lib / "libPerfectHashCuda.so"]
         if all(path.is_file() for path in paths):
             return paths
@@ -367,7 +374,11 @@ def run_trial(exe, case, devices, keys, directory, timeout):
     (directory / "stderr.log").write_bytes(proc.stderr)
     write(directory / "process.json", {"code": proc.returncode, "wall_us": wall})
     row = read_row(directory)
-    if row["KeysFullPath"] != args[1] or row["CommandLineW"] != "".join(args):
+    # The Linux compatibility layer currently concatenates argv without spaces.
+    if row["KeysFullPath"] != args[1] or row["CommandLineW"] not in (
+        "".join(args),
+        " ".join(args),
+    ):
         raise ValueError("unexpected input or command in result")
     return dict(wall_us=wall, **validate(row, case, devices, proc.returncode))
 
@@ -471,28 +482,47 @@ def plan(cases, devices):
     ]
 
 
+def check_environment(keys):
+    # The Linux debug switch tests presence, even with an empty value.
+    if "PH_DEBUG_CUDA_CHM02" in os.environ:
+        raise ValueError("unset PH_DEBUG_CUDA_CHM02 before timing")
+    for flag in (
+        "PH_VERIFY_CUDA_BATCH",
+        "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK",
+        "PH_FORCE_CUDA_HOST_WAVE_LOOP",
+        "PH_FORCE_CUDA_TAIL_LAUNCH_PEEL",
+        "CUDA_LAUNCH_BLOCKING",
+    ):
+        if os.environ.get(flag, "0") not in ("", "0"):
+            raise ValueError(f"disable {flag} before timing")
+    # PerfectHashCreate writes KeysFullPath as an unquoted field.
+    if any(c in str(keys) for c in ",\r\n"):
+        raise ValueError(f"unsupported CSV delimiter in keys path: {keys!s}")
+
+
 def main():
     args, cases = parse_args()
     output = args.output.resolve()
-    output.mkdir(parents=True)
     if args.prepare_only:
+        output.mkdir(parents=True)
         write(output / "inputs.json", check_inputs(cases, output, prepare=True))
         return
 
-    for flag in ("PH_VERIFY_CUDA_BATCH", "PH_DEBUG_CUDA_CHM02"):
-        if os.environ.get(flag, "0") not in ("", "0"):
-            raise ValueError(f"disable {flag} before timing")
     keys = args.keys_dir.resolve() if args.keys_dir else output / "keys"
-    if not args.keys_dir:
-        keys.mkdir()
-    inputs = check_inputs(cases, keys, prepare=not args.keys_dir)
+    check_environment(keys)
     builds = {"candidate": args.exe.resolve()}
     if args.baseline_exe:
         builds["baseline"] = args.baseline_exe.resolve()
     files = [Path(__file__).resolve()]
     for exe in builds.values():
+        if not exe.is_file() or not os.access(exe, os.X_OK):
+            raise ValueError(f"expected an executable: {exe}")
         files.extend([exe, *libraries(exe)])
     hashes = {str(path): sha256(path) for path in files}
+    output.mkdir(parents=True)
+    if not args.keys_dir:
+        keys.mkdir()
+    inputs = check_inputs(cases, keys, prepare=not args.keys_dir)
     matrix = plan(cases, args.devices)
     if len(args.devices) > 1 and any(c.size > MAX_ORDERED_KEYS for c in cases):
         print("Above 1,048,576 keys, only the first ordinal is used.", flush=True)

@@ -10,13 +10,18 @@ test.
 Use a CUDA build or installation with `bin/PerfectHashCreate`,
 `lib/libPerfectHash.so` and `lib/libPerfectHashCuda.so` (`lib64` also works).
 Use Python 3.10 or newer. Generating uniform inputs requires NumPy. Each
-output directory must be new.
+output directory must be new. The CLI writes the keys path to CSV without
+quoting it, so keep commas and line breaks out of that path. Unset
+`PH_DEBUG_CUDA_CHM02` and `PH_VERIFY_CUDA_BATCH` before timing. On Linux
+even `PH_DEBUG_CUDA_CHM02=0` enables debug logging. Also disable
+`CUDA_LAUNCH_BLOCKING` and the `PH_FORCE_CUDA_*` launch overrides.
 
 ```sh
 python3 scripts/benchmark_chm02.py --exe build/bin/PerfectHashCreate \
     --modes fastrange,bipartite --devices 0 --repeats 5 --output runs/sizes
 
-python3 scripts/benchmark_chm02.py --exe build/bin/PerfectHashCreate \
+# Release layout with the ninja-multi-cuda preset
+python3 scripts/benchmark_chm02.py --exe build-cuda/bin/Release/PerfectHashCreate \
     --long-solve --devices 0 --output runs/first-winner
 ```
 
@@ -30,6 +35,9 @@ python3 scripts/benchmark_chm02.py --exe build/bin/PerfectHashCreate \
   winner must occur within 4,096 attempts. Use `--sizes` to select other
   supported counts from `--help`. Use `--seeds` for a comma-separated list
   of decimal Philox seeds. The defaults are 0 and 2315137215790911525.
+  The latter is the decimal value of `0x2021050819811025`. An older command
+  passed that literal to the CLI's decimal parser and actually timed seed 0.
+  Running both preserves that control.
 * The separate rejection control repeats the 31,016 Hologram keys with
   offsets of 2^20 until there are 1,048,576 keys. With FastRange,
   `Mulshrolate2RX` and seed 12345 all 1,024 attempts must fail with cycles.
@@ -62,7 +70,8 @@ python3 benchmark_chm02.py --keys-dir inputs --devices 0,1,2,3 \
     --repeats 6 --output paired
 ```
 
-The runner alternates build order across repetitions. It tries prefixes of
+The runner starts with the candidate and alternates build order across
+repetitions. Use an even repeat count to balance the order. It tries prefixes of
 the visible ordinal list of length 1, 2, 4 and so on, plus the full list.
 The positional concurrency and `--CuConcurrency` equal the prefix length.
 Above 1,048,576 keys the solver cannot use ordered screening, so only the
