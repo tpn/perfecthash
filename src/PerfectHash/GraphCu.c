@@ -1335,10 +1335,15 @@ SubmitChm02Candidates(
         Sms = Device->Device->Attributes.MultiprocessorCount;
         Rows = min(max(Batch->Width, Batch->Rows),
                    Grow ? PH_CU_MAX_WIDE_ROWS : PH_CU_MAX_CANDIDATES);
-        while (Rows > 1 &&
-               (ULONGLONG)Batch->NumberOfVertices * Rows >
-                   (ULONGLONG)Sms * 32768) {
-            Rows = (Rows + 1) >> 1;
+        if (Grow) {
+            Rows = (ULONG)min(Rows, (ULONGLONG)Sms * 32768 /
+                                    Batch->NumberOfVertices);
+        } else {
+            while (Rows > 1 &&
+                   (ULONGLONG)Batch->NumberOfVertices * Rows >
+                       (ULONGLONG)Sms * 32768) {
+                Rows = (Rows + 1) >> 1;
+            }
         }
 
         CuResult = Runtime->MemoryInfo(&FreeBytes, &TotalBytes);
@@ -1353,10 +1358,14 @@ SubmitChm02Candidates(
         Rows = Size > ResultBytes ?
                (ULONG)min(Rows, (Size - ResultBytes) / PerRow) : 0;
 
-        for (; Rows >= MinimumRows; Rows >>= 1) {
+        while (Rows >= MinimumRows) {
             Size = PerRow * Rows + ResultBytes;
             CuResult = AllocateChm02Buffer(Device, &Scratch, Size);
             if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {
+                if (Rows == MinimumRows) {
+                    break;
+                }
+                Rows = max(MinimumRows, Rows >> 1);
                 continue;
             }
             CU_CHECK(CuResult, MemAlloc);

@@ -20,8 +20,9 @@ neighbor. This keeps concurrent removals at a high-degree vertex from
 retrying the same compare-and-swap loop.
 
 For FastRange first-winner solves that skip memory coverage, the solver
-can screen up to 128 candidates per batch after 1,024 failed attempts
-at the current size. This applies to graphs with at most 32,768 vertices.
+can screen up to 128 candidates per batch starting with the first batch
+after 1,024 failed attempts at the current size. This applies to graphs
+with at most 32,768 vertices.
 Each device can use up to 64 resident rows, or 16 MiB of vertex scratch.
 When growing scratch, the solver retains the original allocation (up to
 8 MiB of vertex scratch) until the new one succeeds. If memory is tight,
