@@ -2510,14 +2510,17 @@ ObserveWideAllocationAsync(
 
 static
 HRESULT
-ObserveNarrowPacket(
+ObserveBatchPacket(
     _In_ PPH_CU_BATCH Batch,
     _In_ CU_STREAM Stream
     )
 {
     HRESULT Result = Probe.Launch(Batch, Stream);
 
-    if (Batch->Attempt == 1) {
+    if (Batch->Reserved) {
+        Probe.Published = (Result == S_OK);
+        Probe.Declined = (Result == PH_E_NOT_IMPLEMENTED);
+    } else if (Batch->Attempt == 1) {
         Probe.Declined = (Result == PH_E_NOT_IMPLEMENTED);
         Probe.ReducedRamp = (Batch->Rows * 8 < PH_CU_MAX_CANDIDATES);
     } else if (Batch->Attempt == 1817 && Batch->Width == 32 &&
@@ -2536,7 +2539,7 @@ ObserveNarrowPacket(
 static
 HRESULT
 STDAPICALLTYPE
-ResetWithWideBatchCheck(
+ResetWithBatchCheck(
     _In_ PGRAPH Graph
     )
 {
@@ -2551,10 +2554,17 @@ ResetWithWideBatchCheck(
     CU_DEVICE_POINTER Original = Device->BatchScratch;
     BOOLEAN Observe = (!Original || (Probe.Fault == ObserveWideBatch &&
                                      !Device->TriedWideBatch));
+    BOOLEAN Sharded = (Graph->Context->Table->CuAttemptStride != 0);
+    PPH_CU_LAUNCH_BATCH *Launch = Sharded ? &Runtime->LaunchShardBatch :
+                                          &Runtime->LaunchBatch;
 
     Probe.Target = Graph;
-    Probe.Launch = Runtime->LaunchBatch;
-    Runtime->LaunchBatch = ObserveNarrowPacket;
+    Probe.Launch = *Launch;
+    if (Sharded && (!Probe.Launch || !Runtime->Ordered ||
+                    (!Graph->Context->Attempts && !Runtime->UseBatch))) {
+        return E_UNEXPECTED;
+    }
+    *Launch = (Probe.Fault == HideShardBatch ? NULL : ObserveBatchPacket);
     if (Probe.Fault == HideWideBatch) {
         Runtime->LaunchWideBatch = NULL;
     }
@@ -2579,7 +2589,7 @@ ResetWithWideBatchCheck(
     }
     Runtime->ValidateBatch = TRUE;
     Result = OriginalReset(Graph);
-    Runtime->LaunchBatch = Probe.Launch;
+    *Launch = Probe.Launch;
     Device->Device = Saved;
     if (Observe) {
         Cu->MemAlloc = Probe.MemAlloc;
@@ -2589,6 +2599,13 @@ ResetWithWideBatchCheck(
     Runtime->LaunchWideBatch = Wide;
 
     if (Result != PH_S_CONTINUE_GRAPH_SOLVING) {
+        return Result;
+    }
+    if (Sharded) {
+        if (Probe.Fault == HideShardBatch &&
+            (Runtime->UseBatch || Runtime->Current)) {
+            return E_UNEXPECTED;
+        }
         return Result;
     }
     if (!Runtime->Current) {
@@ -2630,51 +2647,6 @@ ResetWithWideBatchCheck(
         }
     } else if (Runtime->Available > PH_CU_MAX_CANDIDATES) {
         return E_UNEXPECTED;
-    }
-    return Result;
-}
-
-static
-HRESULT
-ObserveShardPacket(
-    _In_ PPH_CU_BATCH Batch,
-    _In_ CU_STREAM Stream
-    )
-{
-    HRESULT Result = Probe.Launch(Batch, Stream);
-
-    Probe.Published = (Result == S_OK);
-    Probe.Declined = (Result == PH_E_NOT_IMPLEMENTED);
-    return Result;
-}
-
-static
-HRESULT
-STDAPICALLTYPE
-ResetWithShardBatchCheck(
-    _In_ PGRAPH Graph
-    )
-{
-    HRESULT Result;
-    PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
-    BOOLEAN Hide = (Probe.Fault == HideShardBatch);
-
-    Probe.Launch = Runtime->LaunchShardBatch;
-    if (!Probe.Launch || !Runtime->Ordered ||
-        (!Graph->Context->Attempts && !Runtime->UseBatch)) {
-        return E_UNEXPECTED;
-    }
-    Runtime->LaunchShardBatch = Hide ? NULL : ObserveShardPacket;
-    Result = OriginalReset(Graph);
-    Runtime->LaunchShardBatch = Probe.Launch;
-    if (Result == PH_S_CONTINUE_GRAPH_SOLVING) {
-        if (Hide && (Runtime->UseBatch || Runtime->Current)) {
-            return E_UNEXPECTED;
-        }
-        if (!Hide && !Probe.Published && !Probe.Declined &&
-            !Graph->CuSolveContext->DeviceContext->BatchScratch) {
-            Probe.Fallback = TRUE;
-        }
     }
     return Result;
 }
@@ -2741,7 +2713,7 @@ CheckAttemptShard(
                 Probe.Fault = HideShardBatch;
             }
             OriginalReset = GraphCuInterface.Reset;
-            GraphCuInterface.Reset = ResetWithShardBatchCheck;
+            GraphCuInterface.Reset = ResetWithBatchCheck;
         }
         Params[5].AsULong = Cases[Index].Limit;
         Params[6].AsULongLong = Cases[Index].Base;
@@ -2860,7 +2832,7 @@ CheckWideBatch(
 
         Probe.ClampSms = (Cases[Index].Limit == 1899);
         OriginalReset = GraphCuInterface.Reset;
-        GraphCuInterface.Reset = ResetWithWideBatchCheck;
+        GraphCuInterface.Reset = ResetWithBatchCheck;
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
             Online->Online,
             PerfectHashChm02AlgorithmId,

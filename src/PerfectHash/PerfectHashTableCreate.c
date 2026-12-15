@@ -412,12 +412,14 @@ Return Value:
     }
 
     //
+    // Fixed-size shard workers may share a keys file. They never need
+    // to read or write its table size, even with file output enabled.
     // NoFileIo only needs the sidecar if a previous size was requested.
     // In that case, pass NULL for the writable file to keep it read-only.
     //
 
     RequestedNumberOfTableElements = &Table->RequestedNumberOfTableElements;
-    if (Keys->File && Keys->File->Path &&
+    if (!Table->CuAttemptStride && Keys->File && Keys->File->Path &&
         (!TableCreateFlags.NoFileIo || TableCreateFlags.UsePreviousTableSize)) {
 
         Result = PerfectHashKeysLoadTableSize(

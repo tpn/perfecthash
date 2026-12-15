@@ -57,6 +57,8 @@ among its eligible devices. For separate processes, use
 Choose a common shard count `W` and assign each process a distinct rank
 `R` from zero through `W - 1`. Use identical keys, graph settings, Philox
 seed and base subsequence. Give each process its own output directory.
+Workers can share the input keys file. Shards leave its `.TableSize`
+sidecar untouched even when saving tables.
 
 For example, rank 3 of 8 on GPU 3 can search its share of the first
 one million global attempts with this command.
@@ -75,6 +77,10 @@ uses the seed rules for global attempt 68. The CSV reports local
 `Attempts` and `AttemptThatFoundBestGraph`. On success,
 `RngWinningSubsequence` is the common `--RngSubsequence` (default zero)
 plus the global attempt. Distinct positions can produce equal seed values.
+
+Rank throughput may vary. With eight shards and default seed normalization,
+ranks 3 and 7 use only raw draws after global attempt 64 because they own
+every fourth position. This preserves the original single-process sequence.
 
 To cover a prefix of length `N`, give each rank `floor(N / W)` attempts
 and add one for ranks below `N % W`. Omit ranks with zero work. Each

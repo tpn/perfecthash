@@ -441,6 +441,33 @@ def check_philox_offset(exe: str, root: Path) -> None:
         verify_loaded_pht1_via_table_index(exe, table, keys)
 
 
+def check_shard_output(exe: str, root: Path) -> None:
+    # Use the raw winner from CheckAttemptShard. A concurrent creator may
+    # have opened the shared size file without extending it yet.
+    keys = [
+        1 + i * 4 + ((((i ^ (i >> 7)) * 0x9E3779B9) & 0xFFFFFFFF) >> 30)
+        for i in range(3008)
+    ]
+    path = root / "Shard.keys"
+    write_keys(path, keys)
+    sidecar = Path(f"{path}:Chm02_Mulshrolate2RX_And.TableSize")
+    sidecar.write_bytes(b"")
+    out = root / "shard"
+    row, _ = run_chm02(
+        exe, path, out, "Mulshrolate2RX",
+        ["--BinaryOnly", "--UseFastRange", "--Rng=Philox43210",
+         "--RngSeed=0x3039", "--RngSubsequence=0x728", "--CuAttemptShard=3,8",
+         "--AttemptsBeforeTableResize=9", "--MaxNumberOfTableResizes=0",
+         "--SkipMemoryCoverageInFirstGraphWinsMode"],
+        require_debug_tokens=False,
+    )
+    winner = int(row["RngWinningSubsequence"], 0)
+    if sidecar.read_bytes() or int(row["Attempts"]) != 9 or winner != 1900:
+        raise AssertionError("Shard changed the size file or the winning draw")
+    table, = out.glob("*/*.pht1")
+    verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
 def check_high_degree_scalar(exe: str, root: Path) -> None:
     # Check scalar failure accounting on the high-degree fixture replayed
     # with batch validation in CudaSolveFailureTest.c.
@@ -696,6 +723,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
         check_philox_offset(exe, root)
+        check_shard_output(exe, root)
         check_high_degree_scalar(exe, root)
         check_failed_rebuild(exe, root, sys.argv[4] if len(sys.argv) > 4 else None)
         check_warp_collisions(exe, root)

@@ -1364,7 +1364,14 @@ Return Value:
     );
     ValueString->MaximumLength = ValueString->Length + sizeof(WCHAR);
 
-    ASSERT(RTL_LAST_CHAR(ValueString) == L'\0');
+    //
+    // An oversized option can wrap the counted length and leave a
+    // valid-looking prefix. Reject it before interpreting the value.
+    //
+
+    if (RTL_LAST_CHAR(ValueString) != L'\0') {
+        return E_INVALIDARG;
+    }
 
     //
     // This pair has fixed length. Parse directly into the parameter

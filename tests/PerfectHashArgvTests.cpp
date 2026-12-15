@@ -528,6 +528,15 @@ TEST_F(PerfectHashArgvTests, InvalidRngParameters) {
   }
 }
 
+TEST_F(PerfectHashArgvTests, RejectsWrappedOptionLength) {
+  const std::string suffix(65536 / sizeof(WCHAR), '9');
+  for (const char *arg : {"--CuAttemptShard=0,8", "--RngSeed=1"}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
+        "1", arg + suffix})) << arg;
+  }
+}
+
 TEST_F(PerfectHashArgvTests, InvalidCuAttemptShard) {
   for (const char *value : {"", "1", ",8", "0,", "0,8,", "1,2,3", "0,0",
                             "8,8", "9,8", "-1,2", "+1,8", "0, 8", "0,8a",
