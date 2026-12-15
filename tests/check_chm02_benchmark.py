@@ -195,6 +195,8 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(bench.validate(row, PREFIX, [0, 1], 130)["winner"])
         with self.assertRaises(ValueError):
             bench.validate(row, PREFIX, [0, 1], 0)
+        with self.assertRaisesRegex(ValueError, "EMBEDDED_ERROR_STRINGS"):
+            bench.validate(dict(row, TableCreateResult="Unknown"), PREFIX, [0, 1], 130)
         for k, v in (
             ("TableCreateResult", bench.NO_SOLUTION),
             ("Seed1", "1"),
@@ -220,20 +222,21 @@ class RunnerTests(unittest.TestCase):
     def test_preflight(self):
         with patch.dict(os.environ, clear=True):
             bench.check_environment()
-            for value in ("", "0", "1"):
-                with (
-                    patch.dict(os.environ, PH_DEBUG_CUDA_CHM02=value),
-                    self.assertRaisesRegex(ValueError, "PH_DEBUG_CUDA_CHM02"),
-                ):
-                    bench.check_environment()
+            for flag in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH"):
+                for value in ("", "0", "00", "1"):
+                    with (
+                        patch.dict(os.environ, {flag: value}),
+                        self.assertRaisesRegex(ValueError, flag),
+                    ):
+                        bench.check_environment()
             for flag in (
-                "PH_VERIFY_CUDA_BATCH",
                 "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK",
                 "PH_FORCE_CUDA_HOST_WAVE_LOOP",
                 "PH_FORCE_CUDA_TAIL_LAUNCH_PEEL",
                 "CUDA_LAUNCH_BLOCKING",
                 "LD_PRELOAD",
                 "LD_AUDIT",
+                "LD_DEBUG",
             ):
                 with (
                     patch.dict(os.environ, {flag: "1"}),
@@ -260,6 +263,7 @@ class RunnerTests(unittest.TestCase):
             ("lib64", ""),
             ("lib", "Release"),
             ("lib", "bad;path"),
+            ("lib", "$ORIGIN"),
         ):
             with tempfile.TemporaryDirectory() as root:
                 exe = Path(root) / "bin" / config / "PerfectHashCreate"
@@ -268,7 +272,7 @@ class RunnerTests(unittest.TestCase):
                 paths = [lib / "libPerfectHash.so", lib / "libPerfectHashCuda.so"]
                 for path in paths:
                     path.touch()
-                if config == "bad;path":
+                if config in ("bad;path", "$ORIGIN"):
                     with self.assertRaisesRegex(ValueError, "LD_LIBRARY_PATH"):
                         bench.libraries(exe)
                 else:
@@ -326,8 +330,10 @@ class RunnerTests(unittest.TestCase):
                     bench, "generate", side_effect=AssertionError("staged input")
                 ),
                 patch.object(bench.subprocess, "run", side_effect=simulate),
+                patch.object(bench, "libraries", wraps=bench.libraries) as libs,
             ):
                 bench.main()
+            self.assertEqual(libs.call_count, 2)
             rows = (out / "trials.jsonl").read_text().splitlines()
             self.assertEqual(
                 [json.loads(line)["build"] for line in rows],
@@ -344,8 +350,8 @@ class RunnerTests(unittest.TestCase):
             argv = ["bench", "--exe", str(exe), "--long-solve", "--output", str(out)]
             with (
                 patch.object(sys, "argv", argv),
-                patch.dict(os.environ, PH_VERIFY_CUDA_BATCH="0", clear=True),
-                patch.object(bench, "libraries", return_value=[]),
+                patch.dict(os.environ, clear=True),
+                patch.object(bench, "libraries", return_value=[exe]),
                 patch.object(bench, "run_trial", side_effect=RuntimeError("failed")),
                 self.assertRaisesRegex(RuntimeError, "failed"),
             ):

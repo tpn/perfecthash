@@ -9,14 +9,17 @@ test.
 
 Use a CUDA build or installation with `bin/PerfectHashCreate`,
 `lib/libPerfectHash.so` and `lib/libPerfectHashCuda.so` (`lib64` also works).
+Use the default `PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON` for each
+build so the CSV names the negative control statuses. Keep both installations
+unchanged during the run and use the stock loader configuration.
 Use Python 3.10 or newer. Generating uniform inputs requires NumPy. Each
 output directory must be new. The CLI writes the keys path to CSV without
 quoting it, so keep commas and line breaks out of that path. Avoid double
 quotes in executable, keys and output paths because the CLI does not escape
-them in the command line column. Keep colons and semicolons out of library
-paths because the Linux loader treats them as separators.
+them in the command line column. Keep colons, semicolons and dollar signs out
+of library paths to avoid loader separators and token expansion.
 
-Unset `LD_PRELOAD`, `LD_AUDIT`, `PH_DEBUG_CUDA_CHM02` and
+Unset `LD_PRELOAD`, `LD_AUDIT`, `LD_DEBUG`, `PH_DEBUG_CUDA_CHM02` and
 `PH_VERIFY_CUDA_BATCH` before timing. On Linux, even
 `PH_DEBUG_CUDA_CHM02=0` enables debug logging. Also disable
 `CUDA_LAUNCH_BLOCKING` and the `PH_FORCE_CUDA_*` launch overrides.

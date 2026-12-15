@@ -255,6 +255,11 @@ def validate(row, case, devices, code):
     elif verify or number("VerifyMicroseconds") or any(seeds):
         raise ValueError("unexpected winner in negative control")
 
+    if not winner and row["TableCreateResult"] == "Unknown":
+        raise ValueError(
+            "unknown negative control status, build with "
+            "PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON"
+        )
     status = PREFIX_LIMIT if prefix else NO_SOLUTION
     expected = {
         "Algorithm": "Chm02",
@@ -347,18 +352,17 @@ def libraries(exe):
         lib = root / directory / config
         paths = [lib / "libPerfectHash.so", lib / "libPerfectHashCuda.so"]
         if all(path.is_file() for path in paths):
-            if os.pathsep in str(lib) or ";" in str(lib):
-                raise ValueError(f"unsupported LD_LIBRARY_PATH separator in {lib}")
+            if any(c in str(lib) for c in ":;$"):
+                raise ValueError(f"unsafe LD_LIBRARY_PATH component {lib}")
             return paths
     raise ValueError(f"missing PerfectHash libraries for {exe}")
 
 
-def run_trial(exe, case, devices, keys, directory, timeout):
+def run_trial(exe, lib, case, devices, keys, directory, timeout):
     directory.mkdir()
     args = command(exe, case, devices, keys, directory)
     write(directory / "argv.json", args)
     env = os.environ.copy()
-    lib = str(libraries(exe)[0].parent)
     env["LD_LIBRARY_PATH"] = os.pathsep.join(
         filter(None, [lib, env.get("LD_LIBRARY_PATH")])
     )
@@ -486,14 +490,14 @@ def plan(cases, devices):
 
 def check_environment():
     # Loader interposition can bind both builds to the same library.
-    for flag in ("LD_PRELOAD", "LD_AUDIT"):
+    for flag in ("LD_PRELOAD", "LD_AUDIT", "LD_DEBUG"):
         if os.environ.get(flag):
             raise ValueError(f"unset {flag} before timing")
-    # The Linux debug switch tests presence, even with an empty value.
-    if "PH_DEBUG_CUDA_CHM02" in os.environ:
-        raise ValueError("unset PH_DEBUG_CUDA_CHM02 before timing")
+    # Linux debug logging and older batch verifiers test presence alone.
+    for flag in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH"):
+        if flag in os.environ:
+            raise ValueError(f"unset {flag} before timing")
     for flag in (
-        "PH_VERIFY_CUDA_BATCH",
         "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK",
         "PH_FORCE_CUDA_HOST_WAVE_LOOP",
         "PH_FORCE_CUDA_TAIL_LAUNCH_PEEL",
@@ -530,10 +534,13 @@ def main():
         builds["baseline"] = args.baseline_exe.resolve()
     check_paths(keys, output, builds.values())
     files = [Path(__file__).resolve()]
-    for exe in builds.values():
+    lib_dirs = {}
+    for name, exe in builds.items():
         if not exe.is_file() or not os.access(exe, os.X_OK):
             raise ValueError(f"expected an executable: {exe}")
-        files.extend([exe, *libraries(exe)])
+        libs = libraries(exe)
+        lib_dirs[name] = str(libs[0].parent)
+        files.extend([exe, *libs])
     hashes = {str(path): sha256(path) for path in files}
     output.mkdir(parents=True)
     if not args.keys_dir:
@@ -579,7 +586,13 @@ def main():
                     print(f"[{count + 1}/{total}]", meta, flush=True)
                     try:
                         result = run_trial(
-                            builds[build], case, devices, keys, directory, args.timeout
+                            builds[build],
+                            lib_dirs[build],
+                            case,
+                            devices,
+                            keys,
+                            directory,
+                            args.timeout,
                         )
                         signature = {
                             k: v for k, v in result.items() if not k.endswith("_us")
