@@ -148,6 +148,8 @@
 - [x] Prefer the paired Windows solver DLL and check Linux solver startup dependencies.
 - [x] Match solver DLLs to selected core configurations, honor SDK exclusions and check fallback exports.
 - [x] Preserve host emit timing and probe eligible solver libraries across SDK layouts.
+- [x] Allow a matching Linux solver beside an explicitly selected online library in a nested SDK.
+- [x] Match the flat Release DLL fallback for parent Windows targets and clarify legacy CUDA context ownership.
 
 ## Fixed-size CHM benchmarks
 - [x] Support fixed-size creation for both CHM solvers in the CUDA console.
