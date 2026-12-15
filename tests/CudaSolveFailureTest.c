@@ -2929,6 +2929,25 @@ ReleaseNestedBatch(
     return ReleaseChm02Batch(Graph->Context->CuRuntimeContext);
 }
 
+#ifdef PH_WINDOWS
+static DWORD RecoveryThreadId;
+
+static
+HRESULT
+STDAPICALLTYPE
+CheckRecoveryThread(
+    _In_ PGRAPH Graph
+    )
+{
+    PCU_CONTEXT Current;
+    PPH_CU_DEVICE_CONTEXT Device = Graph->CuSolveContext->DeviceContext;
+
+    RecoveryThreadId = GetCurrentThreadId();
+    return (CU_SUCCEEDED(Device->Cu->CtxGetCurrent(&Current)) &&
+            Current == Device->Context ? S_OK : E_UNEXPECTED);
+}
+#endif
+
 //
 // Reuse the private caller context as a distinct batch context.
 // The stack must go from caller to worker to caller and back.
@@ -2980,8 +2999,33 @@ CheckNestedBatchPop(
         ReleaseChm02BatchScratch(&Peer);
         return E_UNEXPECTED;
     }
-    return (Context.Chm02WorkerError == PH_E_CUDA_DRIVER_API_CALL_FAILED &&
-            !DeniedPops && PopCalls == 6 ? S_OK : E_UNEXPECTED);
+    if (Context.Chm02WorkerError != PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+        DeniedPops || PopCalls != 6) {
+        return E_UNEXPECTED;
+    }
+
+#ifdef PH_WINDOWS
+    //
+    // Reuse the context with the driver's ordinary callbacks restored.
+    // The private frame stands in for a binding left on the pool thread.
+    // The next solve must make progress without touching that binding.
+    //
+
+    Context.Cu = Cu;
+    Context.Chm02WorkerError = S_OK;
+    Context.RemainingSolverLoops = 2;
+    Vtbl.EnterSolvingLoop = CheckRecoveryThread;
+    RecoveryThreadId = 0;
+    ProcessGraphCallbackChm02(NULL, &Context, &Graph.ListEntry);
+    if (Context.Chm02WorkerError != S_OK || Context.ActiveSolvingLoops ||
+        Context.RemainingSolverLoops != 1 || !RecoveryThreadId ||
+        RecoveryThreadId == GetCurrentThreadId() ||
+        CU_FAILED(Cu->CtxGetCurrent(&Current)) || Current != Secondary) {
+        return E_UNEXPECTED;
+    }
+#endif
+
+    return S_OK;
 }
 
 static
@@ -3442,6 +3486,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     FailOutputFence,
     FailOutputRecord,
     FailOutputFinalDrain,
+    FailOutputLateFence,
     FailOutputEventSync,
     FailStagedWait,
     SolutionTarget,
@@ -3492,6 +3537,9 @@ typedef struct _TRANSFER_PROBE {
     BOOLEAN UseEvent;
     ULONG Refused;
     ULONG Waits;
+    PCU_MEM_FREE Free;
+    ULONG ExpectedFrees;
+    ULONG CompletedFrees;
     PPH_CU_FREE_ASYNC FreeAsync;
     CU_DEVICE_POINTER Queued;
     PVOID Output;
@@ -3553,6 +3601,18 @@ CheckOutputRelease(
     }
 
     //
+    // A late event must retire the output before all remaining
+    // allocations are released synchronously.
+    //
+
+    if (Transfer.Action == FailOutputLateFence && Device->MemoryPool &&
+        (!Transfer.Queued || Transfer.Refused != 2 ||
+         !Transfer.CompletedFrees ||
+         Transfer.CompletedFrees != Transfer.ExpectedFrees)) {
+        Transfer.Injected = FALSE;
+    }
+
+    //
     // A refused record provides no completion evidence. Check that
     // the solver kept the mapping, then use the real driver to drain
     // the copy and reclaim the deliberately stranded test mapping.
@@ -3562,7 +3622,7 @@ CheckOutputRelease(
         (Transfer.Action == FailOutputFinalDrain && !Transfer.Drained)) {
         if (Device->MemoryPool &&
             (Transfer.Action == FailOutputFinalDrain ||
-             Transfer.Refused != 3 || !Transfer.Queued)) {
+             Transfer.Refused != 4 || !Transfer.Queued)) {
             Transfer.Injected = FALSE;
         }
         if (!Transfer.Refused || Stream != Transfer.Stream ||
@@ -3602,13 +3662,15 @@ CheckOutputRecord(
     CU_RESULT Status;
 
     if (!Event || Transfer.Event ||
-        Transfer.Refused >= (Transfer.Device->MemoryPool ? 3u : 1u) ||
+        Transfer.Refused >= (Transfer.Device->MemoryPool ? 4u : 1u) ||
         Stream != Transfer.Stream || !CheckOutputMapping(TRUE)) {
         Transfer.Injected = FALSE;
         return CUDA_ERROR_INVALID_VALUE;
     }
     if (Transfer.Action == FailOutputRecord ||
-        Transfer.Action == FailOutputFinalDrain) {
+        Transfer.Action == FailOutputFinalDrain ||
+        (Transfer.Action == FailOutputLateFence &&
+         Transfer.Device->MemoryPool && !Transfer.Queued)) {
         Transfer.Refused++;
         return CUDA_ERROR_INVALID_VALUE;
     }
@@ -3704,8 +3766,32 @@ RejectQueuedId(
 }
 
 //
-// Withhold completion until at least one free is queued on the
-// same stream. The subsequent wait must retire the host output.
+// Never pass the address of the already queued free to the driver.
+//
+
+static
+CU_RESULT
+CheckOutputSyncFree(
+    _In_ CU_DEVICE_POINTER Address
+    )
+{
+    CU_RESULT Status;
+
+    if (Address == Transfer.Queued) {
+        Transfer.Injected = FALSE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    Status = Transfer.Free(Address);
+    if (Transfer.Drained && !Transfer.Device->PendingOutput &&
+        CU_SUCCEEDED(Status)) {
+        Transfer.CompletedFrees++;
+    }
+    return Status;
+}
+
+//
+// Withhold completion until at least one free is queued. One case
+// recovers with a final wait, another requires a fresh event.
 //
 
 static
@@ -3727,6 +3813,21 @@ CheckOutputFree(
     Status = Transfer.FreeAsync(Address, Stream);
     if (CU_SUCCEEDED(Status) && !Transfer.Queued) {
         Transfer.Queued = Address;
+        if (Transfer.Action == FailOutputLateFence) {
+            ULONG Index;
+            PPH_CU_BUFFER Buffers = Transfer.Device->Buffers;
+
+            for (Index = 0; Index < ARRAYSIZE(Transfer.Device->Buffers);
+                 Index++) {
+                if (Buffers[Index].Address &&
+                    Buffers[Index].Address != Address &&
+                    !Buffers[Index].Deferred) {
+                    Transfer.ExpectedFrees++;
+                }
+            }
+            Transfer.Device->Cu->MemFree = CheckOutputSyncFree;
+            return CUDA_ERROR_INVALID_VALUE;
+        }
         if (Transfer.Action == FailOutputRecord) {
             Transfer.Device->PointerGetAttributes = RejectQueuedId;
             return CUDA_ERROR_INVALID_VALUE;
@@ -3854,7 +3955,8 @@ FailWinnerCopy(
         Transfer.Stream = Stream;
         Transfer.Waits = 0;
         Transfer.Queued = 0;
-        if ((Transfer.Action == FailOutputFinalDrain ||
+        if ((Transfer.Action == FailOutputLateFence ||
+             Transfer.Action == FailOutputFinalDrain ||
              Transfer.Action == FailOutputRecord) &&
             Transfer.Device->MemoryPool) {
             Transfer.FreeAsync = Transfer.Device->FreeAsync;
@@ -3915,6 +4017,8 @@ CheckSolverReuse(
         { 0, 0, FailOutputQuery },
         { 0, 0, SolveNormally },
         { 0, 0, FailOutputFence },
+        { 0, 0, SolveNormally },
+        { 0, 0, FailOutputLateFence },
         { 0, 0, SolveNormally },
         { 0, 0, FailOutputFinalDrain },
         { 0, 0, SolveNormally },
@@ -4059,6 +4163,7 @@ CheckSolverReuse(
         Transfer.UseEvent = (Action == FailOutputFence ||
                              Action == FailOutputRecord ||
                              Action == FailOutputFinalDrain ||
+                             Action == FailOutputLateFence ||
                              Action == FailOutputEventSync);
         OutputWait = (Action == FailOutputSync || Action == FailOutputQuery ||
                       Action == FailStagedWait || Transfer.UseEvent);
@@ -4234,6 +4339,9 @@ CheckSolverReuse(
             Transfer.Fence = Cu->EventSynchronize;
             Transfer.Poll = Cu->EventQuery;
             Transfer.Copy = Cu->MemcpyDtoHAsync;
+            Transfer.Free = Cu->MemFree;
+            Transfer.ExpectedFrees = 0;
+            Transfer.CompletedFrees = 0;
             if (Action == FailSync) {
 #ifdef PH_WINDOWS
                 // Force shutdown to stop the console loop without input.
@@ -4295,6 +4403,7 @@ CheckSolverReuse(
             Cu->EventSynchronize = Transfer.Fence;
             Cu->EventQuery = Transfer.Poll;
             Cu->MemcpyDtoHAsync = Transfer.Copy;
+            Cu->MemFree = Transfer.Free;
             RELEASE(Cu);
             Transfer.Table = NULL;
             if (!Transfer.Injected ||

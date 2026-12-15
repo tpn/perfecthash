@@ -1507,6 +1507,9 @@ FreeCuDeviceContextBuffers(
                     //
 
                     DrainChm02RundownStream(DeviceContext, &Drained);
+                    if (!Drained) {
+                        Drained = FenceChm02PendingOutput(DeviceContext);
+                    }
                 }
             }
             if (CU_FAILED(CuResult)) {

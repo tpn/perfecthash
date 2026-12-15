@@ -1395,6 +1395,23 @@ Cleanup:
 
 
 //
+// A worker whose CUDA stack could not be restored can be scheduled
+// again by the private Windows pool. Leave that stack untouched. Only
+// in this case use a fresh thread for the lifetime of this callback.
+//
+
+static
+DWORD
+WINAPI
+SolveChm02OnFreshThread(
+    _In_ PVOID Parameter
+    )
+{
+    SolveChm02Graph((PGRAPH)Parameter);
+    return 0;
+}
+
+//
 // The entry point into the actual per-thread solving attempts is the following
 // routine.
 //
@@ -1436,7 +1453,7 @@ Return Value:
 {
     PGRAPH Graph;
     PHANDLE Event;
-    PCU_CONTEXT Current;
+    PCU_CONTEXT Current = NULL;
 
     UNREFERENCED_PARAMETER(Instance);
 
@@ -1449,16 +1466,36 @@ Return Value:
     Graph = CONTAINING_RECORD(ListEntry, GRAPH, ListEntry);
 
     //
-    // This private pool runs no caller code. A reused worker may still
-    // have frames from an earlier solve that could not unwind them.
-    // Only enter CUDA with a confirmed empty stack.
+    // Keep the callback active until the graph is no longer in use,
+    // including when the coordinator is cancelling or resizing.
     //
 
     if (IsCuGraph(Graph) &&
-        (CU_FAILED(Context->Cu->CtxGetCurrent(&Current)) || Current)) {
+        CU_FAILED(Context->Cu->CtxGetCurrent(&Current))) {
         InterlockedCompareExchange(&Context->Chm02WorkerError,
                                    PH_E_CUDA_DRIVER_API_CALL_FAILED,
                                    S_OK);
+    } else if (Current) {
+        HANDLE Thread;
+
+        Thread = CreateThread(NULL, 0, SolveChm02OnFreshThread, Graph, 0, NULL);
+        if (!Thread) {
+            SYS_ERROR(CreateThread);
+            InterlockedCompareExchange(&Context->Chm02WorkerError,
+                                       PH_E_SYSTEM_CALL_FAILED,
+                                       S_OK);
+        } else {
+            if (WaitForSingleObject(Thread, INFINITE) != WAIT_OBJECT_0) {
+                SYS_ERROR(WaitForSingleObject);
+                PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+            }
+            if (!CloseHandle(Thread)) {
+                SYS_ERROR(CloseHandle);
+                InterlockedCompareExchange(&Context->Chm02WorkerError,
+                                           PH_E_SYSTEM_CALL_FAILED,
+                                           S_OK);
+            }
+        }
     } else {
         SolveChm02Graph(Graph);
     }
