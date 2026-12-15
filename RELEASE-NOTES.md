@@ -21,6 +21,10 @@
   header supports precompiled lookup for Chm01, Chm02 and CompactPilot.
   The CUDA benchmark accepts `--cuda-solve` and `--compile-mode aot`
   independently.
+- `PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE` keeps the original CHM
+  graph size. Search stops at the CPU threshold of 4096 attempts or
+  the configured CUDA budget. Exhaustion returns `0xE0040082` and no
+  table. CompactPilot and nonzero initial resizes are incompatible.
 - Added symmetric `XorShiftMultiplyRX` (3 seeds, 1 multiply/leg) and
   `MultiplyXorShiftMultiplyRX` (5 seeds, 2 multiplies/leg) hash functions across
   scalar C, AVX2, AVX-512, ARM64 NEON, RawDog JIT (x64 & ARM64), LLVM JIT,
