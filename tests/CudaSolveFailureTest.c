@@ -499,7 +499,8 @@ typedef enum _BATCH_FAULT {
     DenyFirstScratch,
     DenyLastScratch,
     SecondDeviceWinner,
-    ObserveHash
+    ObserveHash,
+    ObserveHighDegree
 } BATCH_FAULT;
 
 typedef struct _BATCH_PROBE {
@@ -1294,6 +1295,25 @@ ResetWithBatchFault(
     if (!Runtime->Ordered || !Runtime->UseBatch ||
         (Probe.Injected && !Probe.DeniedQuery)) {
         return OriginalReset(Graph);
+    }
+    if (Probe.Fault == ObserveHighDegree) {
+        Runtime->ValidateBatch = TRUE;
+        Result = OriginalReset(Graph);
+        if (SUCCEEDED(Result) && Graph->Attempt == 68 && Runtime->Current) {
+            PPH_CU_CANDIDATE Candidate = Runtime->Current;
+
+            //
+            // A zero shift maps every right endpoint to one vertex.
+            // Exactly 2,058 left endpoints occur once. All other
+            // edges are parallel pairs or larger parallel groups.
+            //
+
+            Probe.Published = (Candidate->Seeds[2] == 7936 &&
+                               !Candidate->VertexCollision &&
+                               !Candidate->WarpCollision &&
+                               Candidate->Deleted == 2058);
+        }
+        return Result;
     }
     if (Probe.Fault == ObserveHash) {
         Probe.Launch = Runtime->LaunchBatch;
@@ -2307,6 +2327,54 @@ CheckSeedOrder(
         }
         RELEASE(Table);
     }
+
+    //
+    // Require the first raw Philox draw at attempt 68 to pass through
+    // the batch peeler, then replay it with the scalar solver.
+    //
+
+    Result = BatchSupport(Ordinal);
+    if (Result == S_FALSE) {
+        return 0;
+    }
+    if (FAILED(Result)) {
+        goto Error;
+    }
+    for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
+        Keys[Offset] = Offset;
+    }
+    Flags.SkipMemoryCoverageInFirstGraphWinsMode = FALSE;
+    Params[2].AsULongLong = 2315137215790911525ULL;
+    Params[4].AsULongLong = 2552;
+    Params[6].Id = TableCreateParameterFixedAttemptsId;
+    Params[6].AsULong = 68;
+    memset(&Probe, 0, sizeof(Probe));
+    Probe.Fault = ObserveHighDegree;
+    OriginalReset = GraphCuInterface.Reset;
+    GraphCuInterface.Reset = ResetWithBatchFault;
+    Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+        Online->Online,
+        PerfectHashChm02AlgorithmId,
+        PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId,
+        PerfectHashAndMaskFunctionId,
+        sizeof(ULONG),
+        ARRAYSIZE(Keys),
+        Keys,
+        NULL,
+        &Flags,
+        &Create,
+        1,
+        &Table
+    );
+    GraphCuInterface.Reset = OriginalReset;
+    if (Result != S_OK || !Table || !Probe.Published ||
+        !Table->TableInfoOnDisk ||
+        Table->TableInfoOnDisk->NumberOfAttempts != 68 ||
+        Table->TableInfoOnDisk->NumberOfSolutionsFound != 27 ||
+        Table->TableInfoOnDisk->NumberOfTableResizeEvents) {
+        goto Error;
+    }
+    RELEASE(Table);
     return 0;
 
 Error:

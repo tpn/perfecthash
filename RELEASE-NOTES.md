@@ -38,6 +38,9 @@
   shared `release.yml` workflow before any real PyPI publish.
 
 ### Changed
+- CUDA `Chm02` no longer requires the host cuRAND library at runtime.
+  Batched screening avoids retrying atomic updates when many leaves
+  share a neighbor.
 - Create and bulk create reject `--CreateOnly` when a post-create test or
   JIT compilation needs the in-memory table. JIT compilation now keeps
   that table even with `--SkipTestAfterCreate`.

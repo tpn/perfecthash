@@ -238,10 +238,10 @@ GraphCuMarkEndpoint(
 
 //
 // The device graph uses a modular sum in the high half instead of XOR.
-// A degree-one vertex still contains its sole edge ID. Degree fits in
-// the low half, and only incident edges are removed, so neither carry
-// nor borrow can cross the field boundary. This lets a single atomic add
-// update both fields, even for the 16-bit graph.
+// A degree-one vertex still contains its sole edge ID. While a vertex
+// is live, its degree fits in the low half and only incident edges are
+// removed. A single atomic add can update both fields without a carry
+// or borrow across their boundary, even for the 16-bit graph.
 //
 
 template<typename GraphType>
@@ -3039,6 +3039,8 @@ GraphCuGenerateCandidate(
 // the neighbor. If both endpoints claim each other, each subtraction
 // observes zero and only the lower ID counts the edge. Follow new leaves
 // immediately in case the original scan has already passed them.
+// Mutual claims leave wrapped words, so this scratch cannot be read
+// as a residual graph. The next round clears it before reuse.
 //
 
 DEVICE
