@@ -2037,12 +2037,10 @@ ResetChm02Batch(
 
     //
     // A shard must commit attempts in order even when only scalar
-    // solving is available. Older batch entry points assume that
-    // logical attempts always advance by one.
+    // solving is available.
     //
 
-    if (Table->CuAttemptStride &&
-        (!Runtime->Ordered || !Runtime->LaunchShardBatch)) {
+    if (Table->CuAttemptStride && !Runtime->Ordered) {
         Runtime->Ordered = TRUE;
         return;
     }

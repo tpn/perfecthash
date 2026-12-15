@@ -2272,6 +2272,12 @@ Return Value:
     BOOLEAN UseRandomStartSeed;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
 
+    //
+    // An omitted position starts at zero even on a reused context.
+    //
+
+    Context->RngSubsequence = 0;
+    Context->RngOffset = 0;
     SawRngSeed = FALSE;
     Flags.AsULong = 0;
 

@@ -1514,6 +1514,15 @@ PrepareChm02Candidates(
 
     Runtime->Available = 0;
     Runtime->Cursor = 0;
+
+    //
+    // V1 and V2 advance logical attempts by one. Fall back to ordered
+    // scalar draws before allocating any scratch in an older library.
+    //
+
+    if (Table->CuAttemptStride && !Runtime->LaunchShardBatch) {
+        return S_FALSE;
+    }
     if (!Graph->NumberOfVertices || Graph->NumberOfVertices > (1u << 22) ||
         Graph->NumberOfSeeds > ARRAYSIZE(Batch.SeedMasks)) {
         return S_FALSE;

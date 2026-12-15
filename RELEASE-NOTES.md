@@ -91,6 +91,11 @@
   import package and CLI entry point remain `perfecthash` and `ph`.
 
 ### Fixed
+- RNG and CUDA RNG seeds, subsequences and offsets now preserve hexadecimal
+  values on platforms where a second decimal conversion read them as zero.
+  Previously recorded runs using those arguments may change. Malformed or
+  overflowing unsigned 64-bit values are rejected. Omitted subsequences
+  and offsets now default to zero when reusing a context.
 - When CMake warns that it disabled CUDA because it could not find a
   compiler or toolkit, the CPU build no longer references GPU symbols.
 - Chm02 reports worker failures to the caller and discards failed GPU

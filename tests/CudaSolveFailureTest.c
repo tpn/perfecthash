@@ -502,6 +502,7 @@ typedef enum _BATCH_FAULT {
     ObserveHash,
     ObserveWideBatch,
     HideWideBatch,
+    HideShardBatch,
     DenyWideScratch
 } BATCH_FAULT;
 
@@ -2633,6 +2634,51 @@ ResetWithWideBatchCheck(
     return Result;
 }
 
+static
+HRESULT
+ObserveShardPacket(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    )
+{
+    HRESULT Result = Probe.Launch(Batch, Stream);
+
+    Probe.Published = (Result == S_OK);
+    Probe.Declined = (Result == PH_E_NOT_IMPLEMENTED);
+    return Result;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+ResetWithShardBatchCheck(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
+    BOOLEAN Hide = (Probe.Fault == HideShardBatch);
+
+    Probe.Launch = Runtime->LaunchShardBatch;
+    if (!Probe.Launch || !Runtime->Ordered ||
+        (!Graph->Context->Attempts && !Runtime->UseBatch)) {
+        return E_UNEXPECTED;
+    }
+    Runtime->LaunchShardBatch = Hide ? NULL : ObserveShardPacket;
+    Result = OriginalReset(Graph);
+    Runtime->LaunchShardBatch = Probe.Launch;
+    if (Result == PH_S_CONTINUE_GRAPH_SOLVING) {
+        if (Hide && (Runtime->UseBatch || Runtime->Current)) {
+            return E_UNEXPECTED;
+        }
+        if (!Hide && !Probe.Published && !Probe.Declined &&
+            !Graph->CuSolveContext->DeviceContext->BatchScratch) {
+            Probe.Fallback = TRUE;
+        }
+    }
+    return Result;
+}
+
 //
 // The known winner at subsequence 1,900 needs a raw multiplier. With a
 // base of 1,832, rank 3 of 8 must switch to raw draws at global attempt
@@ -2643,6 +2689,7 @@ static
 int
 CheckAttemptShard(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN CanBatch,
     _In_ ULONG NumberOfKeys,
     _In_reads_(NumberOfKeys) PULONG Keys
     )
@@ -2653,16 +2700,18 @@ CheckAttemptShard(
         ULONG Limit;
         ULONGLONG Base;
         HRESULT Expected;
+        BOOLEAN Hide;
     } Cases[] = {
         { 3, 8, 8, 1832,
-          PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED },
-        { 3, 8, 9, 1832, S_OK },
-        { 3, 8, 238, 0, S_OK },
-        { 1, 2, 950, 0, S_OK },
-        { 0, 1, 1900, 0, S_OK },
-        { 3, 8, 9, ~0ULL - 67, PH_E_INVALID_TABLE_CREATE_PARAMETERS },
-        { 3, 8, 0, 0, PH_E_INVALID_TABLE_CREATE_PARAMETERS },
-        { 8, 8, 1, 0, E_INVALIDARG }
+          PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED, FALSE },
+        { 3, 8, 9, 1832, S_OK, FALSE },
+        { 3, 8, 9, 1832, S_OK, TRUE },
+        { 3, 8, 238, 0, S_OK, FALSE },
+        { 1, 2, 950, 0, S_OK, FALSE },
+        { 0, 1, 1900, 0, S_OK, FALSE },
+        { 3, 8, 9, ~0ULL - 67, PH_E_INVALID_TABLE_CREATE_PARAMETERS, FALSE },
+        { 3, 8, 0, 0, PH_E_INVALID_TABLE_CREATE_PARAMETERS, FALSE },
+        { 8, 8, 1, 0, E_INVALIDARG, FALSE }
     };
     ULONG Index;
     ULONG Ordinal = Online->CuDeviceOrdinal;
@@ -2684,6 +2733,16 @@ CheckAttemptShard(
     Params[6].Id = TableCreateParameterRngSubsequenceId;
     Params[7].Id = TableCreateParameterCuAttemptShardId;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
+        BOOLEAN Observe = (CanBatch && Cases[Index].Expected == S_OK);
+
+        if (Observe) {
+            memset(&Probe, 0, sizeof(Probe));
+            if (Cases[Index].Hide) {
+                Probe.Fault = HideShardBatch;
+            }
+            OriginalReset = GraphCuInterface.Reset;
+            GraphCuInterface.Reset = ResetWithShardBatchCheck;
+        }
         Params[5].AsULong = Cases[Index].Limit;
         Params[6].AsULongLong = Cases[Index].Base;
         Params[7].AsCuAttemptShard[0] = Cases[Index].Rank;
@@ -2702,6 +2761,13 @@ CheckAttemptShard(
             1,
             &Table
         );
+        if (Observe) {
+            GraphCuInterface.Reset = OriginalReset;
+            if (!Cases[Index].Hide && !Probe.Published &&
+                !Probe.Declined && !Probe.Fallback) {
+                goto Error;
+            }
+        }
         if (Result != Cases[Index].Expected) {
             goto Error;
         }
@@ -2767,7 +2833,7 @@ CheckWideBatch(
         ULONG Mix = (Offset ^ (Offset >> 7)) * 0x9e3779b9u;
         Keys[Offset] = 1 + Offset * 4 + (Mix >> 30);
     }
-    if (CheckAttemptShard(Online, ARRAYSIZE(Keys), Keys)) {
+    if (CheckAttemptShard(Online, Result == S_OK, ARRAYSIZE(Keys), Keys)) {
         return 1;
     }
     if (Result != S_OK) {
@@ -4686,8 +4752,19 @@ CheckSolverReuse(
     if (Result != S_OK) {
         goto End;
     }
+
+    //
+    // Simulate a previous invocation with an explicit RNG position.
+    //
+
+    Context->RngSubsequence = 1;
+    Context->RngOffset = 4;
     Result = PerfectHashContextInitializeRng(Context, &Flags, &Create);
     if (Result != S_OK) {
+        goto End;
+    }
+    if (Context->RngSubsequence || Context->RngOffset) {
+        Result = E_UNEXPECTED;
         goto End;
     }
     Result = PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE);

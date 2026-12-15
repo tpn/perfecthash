@@ -1190,7 +1190,6 @@ Return Value:
     USHORT Count;
     USHORT Index;
     ULONG Value = 0;
-    LONG64 Value64 = 0;
     ULONGLONG TargetULongLong = 0;
     PWSTR Source;
     DOUBLE Double;
@@ -1198,7 +1197,6 @@ Return Value:
     PWSTR End;
     PWSTR Expected;
     PALLOCATOR Allocator;
-    BOOLEAN ValueIsInt64 = FALSE;
     BOOLEAN ValueIsInteger = FALSE;
     BOOLEAN EqualSignFound = FALSE;
     BOOLEAN TableParamFound = FALSE;
@@ -1409,16 +1407,6 @@ Return Value:
         ValueIsInteger = TRUE;
     }
 
-    Result = Rtl->RtlUnicodeStringToInt64(ValueString, 0, &Value64, NULL);
-    if (SUCCEEDED(Result)) {
-        ValueIsInt64 = TRUE;
-    }
-
-    Result = Rtl->RtlUnicodeStringToInt64(ValueString, 10, &Value64, NULL);
-    if (SUCCEEDED(Result)) {
-        ValueIsInt64 = TRUE;
-    }
-
 #define SET_PARAM_ID(Name)                         \
     LocalParam.Id = TableCreateParameter##Name##Id
 
@@ -1429,11 +1417,19 @@ Return Value:
         goto AddParam;                                \
     }
 
-#define ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(Name) \
-    if (IS_EQUAL(Name) && ValueIsInt64) {           \
-        SET_PARAM_ID(Name);                         \
-        LocalParam.AsLongLong = Value64;            \
-        goto AddParam;                              \
+//
+// A second decimal conversion can silently replace a hexadecimal seed or
+// subsequence with zero. Parse the entire RNG value once, checking overflow.
+//
+
+#define ADD_RNG_PARAMETER(Name)                                              \
+    if (IS_EQUAL(Name)) {                                                    \
+        if (!TryParseULongLongFromUnicodeString(ValueString,                 \
+                                                &LocalParam.AsULongLong)) {  \
+            return E_INVALIDARG;                                             \
+        }                                                                    \
+        SET_PARAM_ID(Name);                                                  \
+        goto AddParam;                                                       \
     }
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(AttemptsBeforeTableResize);
@@ -1588,11 +1584,11 @@ Return Value:
         }
     }
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(RngSeed);
+    ADD_RNG_PARAMETER(RngSeed);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(RngSubsequence);
+    ADD_RNG_PARAMETER(RngSubsequence);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(RngOffset);
+    ADD_RNG_PARAMETER(RngOffset);
 
     //
     // CUDA-related arguments.
@@ -1612,11 +1608,11 @@ Return Value:
         }
     }
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(CuRngSeed);
+    ADD_RNG_PARAMETER(CuRngSeed);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(CuRngSubsequence);
+    ADD_RNG_PARAMETER(CuRngSubsequence);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(CuRngOffset);
+    ADD_RNG_PARAMETER(CuRngOffset);
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(CuConcurrency);
 
