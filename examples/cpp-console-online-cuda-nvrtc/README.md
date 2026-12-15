@@ -8,9 +8,15 @@ lookups independently. Choose the solver and lookup implementation separately.
   `--bipartite` and `--fastrange`. Use one of these modes for literal key zero.
   `--compact-pilot` selects the separate `PilotMphf` bucket and pilot solver,
   which runs on the CPU by default.
+- `--cuda-pilot` builds a CompactPilot table directly from a device column.
+  It borrows the solver's packed table for GPU lookup and never builds a host
+  table. An unsupported device or a failed CUDA solve is an error.
 - The default `--compile-mode ptx` generates and compiles table-specific
   lookup code with NVRTC. `lto` adds a link step via nvJitLink. Both upload
-  detached table data unless `--embed-table-data` is specified.
+  detached table data unless `--embed-table-data` is specified. With
+  `--cuda-pilot`, they compile a kernel using
+  [PerfectHashCudaDeviceView.cuh](../../include/PerfectHash/PerfectHashCudaDeviceView.cuh)
+  and pass the device reference by value.
 - `--compile-mode aot` selects an nvcc-compiled kernel from
   [PerfectHashOnlineJitCudaRuntime.cuh](../../include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh).
   The kernel takes a descriptor by value and reads a detached table.
@@ -45,11 +51,48 @@ The precompiled runtime also checks the descriptor's hash ABI before
 selecting a kernel.
 Set `-DPH_ONLINE_CUDA_ENABLE_AOT=OFF` to build the NVRTC-only host driver.
 
-The Chm02 solver is a separate opt-in. For a fetched build, add
+GPU construction is a separate opt-in. For a fetched build, add
 `-DPERFECTHASH_USE_CUDA=ON` to the configure command below to use
-`--cuda-solve`. Its CUDA kernels require compute capability 7.0 or later.
-Leave it off for CPU solving with AOT or NVRTC lookup. With both options
-off, the entire example builds without a CUDA compiler.
+`--cuda-solve` or `--cuda-pilot`. The CUDA solver requires compute capability
+7.0 or later. Device-key construction also requires CUDA memory pool support.
+For a local SDK, CMake checks for the device-view header and links a
+small program against the `PerfectHashCuda` library beside the selected
+online library. This also works with a parent project's imported
+`PerfectHash::OnlineJit` target. If any selected configuration lacks the
+three device-key functions, the example builds without `--cuda-pilot`.
+Reconfigure after adding the CUDA library to an existing SDK.
+
+A Windows SDK needs the import library and DLL for each selected build
+configuration. For a local SDK, the [DLL checker](cmake/CheckDeviceDll.cmake)
+uses `dumpbin` or `objdump` to verify the exports at configure time.
+If a broken inspector disabled `--cuda-pilot`, rerun CMake with the
+appropriate cache override and the actual path to a working tool.
+
+- For MSVC use `"-D_ph_dumpbin:FILEPATH=C:/path/to/dumpbin.exe"`.
+- For a MinGW cross-build without `dumpbin` use
+  `-DCMAKE_OBJDUMP:FILEPATH=/usr/bin/x86_64-w64-mingw32-objdump`.
+
+The benchmark also checks the functions at run time. It loads the staged
+solver DLL only for `--cuda-pilot`. For example, a CUDA 12 solver still
+needs `cudart64_12.dll` with a CUDA 13 benchmark. When CMake can verify
+the solver's exports and read its imports at build time, it copies the
+extra runtime from beside the solver DLL if present.
+
+If staging cannot verify the solver DLL, check that it exports the
+device-key API. To replace a broken inspector, rerun CMake with the
+explicit tool path above and rebuild. This also applies when the solver
+is a target in the same build. If an extra runtime is missing, place
+the matching DLL beside the executable yourself.
+The optional solver load excludes the working directory and `PATH` from
+its dependency search. A missing solver dependency leaves CPU solving
+available.
+Keep the `cmake` directory when copying this example. Without the runtime
+staging helper, copy both the solver DLL and any extra runtime yourself.
+For NVRTC device-key lookup,
+keep the configured SDK, CUDA and libcudacxx include directories
+available at run time.
+Leave GPU construction off for CPU solving with AOT or NVRTC lookup.
+With both options off, the entire example builds without a CUDA compiler.
 
 Use native GPU code for the device under test to avoid the driver's PTX
 fallback. With CMake 3.24+ the example selects `native` when nvcc's
@@ -86,8 +129,9 @@ cmake --build build/examples/cpp-console-online-cuda-nvrtc -j
 
 With Visual Studio, add `--config Release` to the build command. The fetched
 build stages its PerfectHash DLLs beside the executable, including
-`PerfectHashCuda.dll` when enabled. Keep the CUDA Toolkit runtime DLLs on
-`PATH`. With a local SDK, also add the SDK's runtime directory to `PATH`.
+`PerfectHashCuda.dll` when enabled. Keep the benchmark's startup CUDA
+runtime DLLs on `PATH`. With a local SDK, also add its runtime directory
+to `PATH`.
 Use separate output directories for fetched and local builds. A DLL left
 beside the executable can take precedence over the SDK on `PATH`. For the
 optional CUDA pilot builder, put the matching `PerfectHashCuda.dll` beside
@@ -137,10 +181,27 @@ built with AOT enabled. The first also requires a CUDA-enabled PerfectHash
 library and a loadable `PerfectHashCuda` solver.
 
 ```bash
-"$bench" --cuda-solve --compile-mode aot --synthetic-keys 4096 --csv-header
+"$bench" --cuda-solve --cuda-attempts-before-resize 128 --compile-mode aot \
+         --synthetic-keys 4096 --csv-header
 "$bench" --compact-pilot --compile-mode aot --keys-file build.keys \
          --probe-keys-file mixed.keys --lookup-mode smem --csv-header
 ```
+
+Run both lookup paths on a CUDA-built CompactPilot table with the device-key
+API. The second command checks exact membership on external probes.
+
+```bash
+"$bench" --cuda-pilot --compile-mode ptx --synthetic-keys 4097 \
+         --probe-count 8193 --csv-header
+"$bench" --cuda-pilot --compile-mode aot --keys-file build.keys \
+         --probe-keys-file mixed.keys --lookup-mode smem --csv-header
+```
+
+To run the GPU smoke tests, configure with
+`-DPH_ONLINE_CUDA_NVRTC_TESTS=ON` and a CUDA-enabled SDK, build, then run
+`ctest --test-dir build/examples/cpp-console-online-cuda-nvrtc -C Release --output-on-failure`.
+The tests check full-width hits, misses, repeated probes, partial tiles and
+a Chm02 solve. They require a visible GPU.
 
 An NVRTC example with custom tiling follows.
 
@@ -165,15 +226,28 @@ An NVRTC example with custom tiling follows.
 - `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and
   128 attempts before resize, incompatible with `--compact-pilot`). This budget
   lets the solver try raw seeds every fourth attempt after 64 attempts.
-  Use `PhOnlineJitSetCudaSolveOptions` to select a different budget in an
-  application. A 32-attempt budget resizes before the first raw draw.
+  `--cuda-attempts-before-resize <N>` sets a positive per-size budget via
+  `PhOnlineJitSetCudaSolveOptions`. A 32-attempt budget resizes before the
+  first raw draw. The budget is independent of the number of GPU workers.
+  The driver retains the selected primary context before solving and uses
+  it for lookup. In exclusive-process mode it defers its own retention
+  until lookup so older solvers can use their private context. Recent
+  Chm02 builds automatically screen batches of Philox
+  seeds on eligible problems (128 through 1,048,576 keys). Hardware,
+  memory availability and solver options can select scalar GPU attempts.
+  A successful solve alone does not establish that batching ran.
+- `--cuda-pilot` implies `--compact-pilot`, accepts `direct` or `smem` with
+  `readonly` loads, and requires `--cpu-backend none`. Omit `--cuda-solve`,
+  `--hash`, `--build-threads`, `--initial-resizes` and `--embed-table-data`.
+  GPU construction and lookup use the same nonblocking stream on the
+  requested device. Creation synchronizes for solver decisions.
 - `--fastrange` (`PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--bipartite` (`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--build-threads <N>` (solver concurrency, defaults to one GPU solver with `--cuda-solve` or `min(16, hardware_concurrency)` on CPU)
 - `--initial-resizes <N>` (pre-scale initial CHM vertex capacity via `PhOnlineJitSetCreateSeeds`)
 - `--items-per-thread <N>` / `--threads <N>`
 - `--iterations <N>` / `--warmup <N>`
-- `--device <ordinal>` (default 0, used for Chm02 solving and GPU probing)
+- `--device <ordinal>` (default 0, used by both explicit GPU solvers and GPU probing)
 - `--compile-mode <ptx|lto|aot>`
 - `--lookup-mode <direct|smem|twophase-smem|twophase-smem-coalesced|split|warpcache|blocksort>`
 - `--table-load-mode <generic|readonly>`
@@ -195,8 +269,15 @@ An NVRTC example with custom tiling follows.
   `Chm01` and `Chm02`, pilot buckets and remapped slots for `PilotMphf`).
 - `smem` stages the table in each persistent CTA's dynamic shared memory up to the
   device opt-in shared-memory limit (`CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`).
-  With `--table-load-mode readonly`, it uses `__ldg`. NVRTC also
-  supports `generic` global pointer loads.
+  For host-built tables, `--table-load-mode readonly` uses `__ldg` to read
+  global memory. NVRTC also supports `generic` global pointer loads for
+  these tables.
+
+With `--cuda-pilot`, only `readonly` is supported. The direct device view
+reads the index with `__ldg`. In shared-memory mode the block calls
+`load_to_smem`, which uses asynchronous pipeline copies where available
+and falls back to `memcpy`. The staged view reads the index from shared
+memory.
 
 Both CHM solvers support additional NVRTC modes.
 
@@ -242,32 +323,44 @@ Both CHM solvers support additional NVRTC modes.
 ### CSV timings and reuse
 
 `--csv-header` prints a header and one result row. `--csv` prints just the row.
-Existing columns retain their order. The last three columns are new.
-`table_variant` identifies the solver (`chm01-*`, `chm02-*`, or `pilot-mphf`).
+Existing columns retain their order. Two new fields appear at the end.
+`table_variant` identifies the solver (`chm01-*`, `chm02-*`, `pilot-mphf`, or `pilot-mphf-cuda`).
 `mode` identifies the lookup implementation (`ptx`, `lto`, or `aot`).
 
 | Field | Measurement |
 | --- | --- |
-| `build_ms` | Open the online context, configure the solver, create the table and read its metadata. Includes Chm02 solver context creation. Excludes driver initialization and lookup context retention performed by the benchmark. |
-| `table_export_ms` | Copy the detached payload and, for AOT, export its descriptor. |
+| `build_input_ms` | With `--cuda-pilot`, allocate and upload the example's host build keys, then synchronize. An application with resident keys skips this step. |
+| `cuda_attempts_before_resize` | Configured Chm02 budget. Zero for other solvers. |
+| `build_ms` | Open the online context, configure the solver, create the table and read its metadata. For `--cuda-pilot`, time `PhOnlineJitCreateTableFromDeviceKeys64Ex` through stream synchronization, including optional output columns. Excludes driver initialization and the caller's primary context retention. |
+| `table_export_ms` | Copy the detached payload and, for AOT, export its descriptor. With `--cuda-pilot`, borrow and validate the device snapshot without copying the payload. |
 | `emit_ms`, `compose_ms` | Generate the CUDA fragment and compose the benchmark translation unit. |
 | `compile_ms`, `link_ms`, `module_load_ms` | NVRTC compilation, optional nvJitLink and explicit `cuModuleLoadDataEx`. These and both source-generation times are zero for AOT. Its `fragment_bytes`, `combined_bytes` and `image_bytes` are also zero. |
-| `alloc_ms` | Device allocations for probes, outputs, the detached table, ordered membership keys and any mode-specific buffers. The estimate below excludes this combined timing. |
+| `alloc_ms` | Device allocations for probes, outputs, mode-specific buffers and detached host-table uploads. With `--cuda-pilot` the solver allocates its table and optional columns in `build_ms`. The estimate below excludes `alloc_ms`. |
 | `table_h2d_ms` | Upload the detached payload. Already included in `h2d_ms`, which also includes probe and membership keys. |
 | `kernel_avg_ms` | Mean CUDA event time for one pass over all probes, excluding warmups. |
 | `kernel_setup_ms` | Prepare the AOT launch plan and call `cudaFuncGetAttributes` to include [lazy kernel loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html) before warmup. For NVRTC, resolve module functions and configure launch geometry and shared memory. Excludes two-phase partition planning and phase-specific block counts. |
-| `membership_setup_ms` | For `--probe-keys-file`, build the slot-ordered key array on CPU and upload it. Only the upload overlaps `h2d_ms`. Zero for guaranteed-member streams. |
+| `membership_setup_ms` | For external probes on a host table, build the slot-ordered key array on CPU and upload it. Only the upload overlaps `h2d_ms`. With `--cuda-pilot`, the solver produces those keys in `build_ms`. |
 | `aot_cached_setup_ms` | Repeat AOT plan preparation and the attribute query in the same context with the kernel resident. Zero in NVRTC modes. |
 
 Set `CUDA_MODULE_LOADING=LAZY` to measure first-use kernel loading in
 `kernel_setup_ms`. With eager loading, CUDA can load the kernel during
 context initialization before that timer starts.
 
+For `--cuda-pilot`, both `table_h2d_ms` and `membership_setup_ms` are zero.
+By default the build also emits a 32-bit slot-to-row permutation for
+verification. This adds four bytes per build key to the reported logical
+device footprint. During `verify_ms` the driver downloads only that
+permutation, checks it is bijective, and reconstructs the expected keys
+from the original host input. No table or ordered keys are downloaded.
+`--no-verify` omits this column and check. To include input staging in
+a host-origin setup estimate, add `build_input_ms` once.
+
 Use `PERFECT_HASH_PILOT_CUDA=0` for the CPU CompactPilot baseline.
 In a CUDA-enabled SDK with the optional GPU pilot builder, setting it to
-`1` selects that builder independently of `--cuda-solve`. The builder uses
-the current CUDA runtime device before the benchmark selects its lookup
-context. Set `CUDA_VISIBLE_DEVICES` to a single GPU and use device 0 for
+`1` requests that builder for the host-table `--compact-pilot` route.
+The explicit `--cuda-pilot` route is independent of this setting.
+The host-table builder uses the current CUDA runtime device before the
+benchmark selects its lookup context. Set `CUDA_VISIBLE_DEVICES` to a single GPU and use device 0 for
 both phases. Any CUDA initialization performed by the pilot builder
 counts toward `build_ms`.
 
