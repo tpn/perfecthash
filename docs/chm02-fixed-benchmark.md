@@ -1,0 +1,118 @@
+# Fixed-size CUDA Chm02 benchmarks
+
+[The runner](../scripts/benchmark_chm02.py) times a fresh Linux
+`PerfectHashCreate` process per trial. It checks both the graph size and the
+result of every process. Initial and maximum table resizes are zero. GPU
+verification runs for every winning graph. The runner uses `--NoFileIo` and
+`--SkipTestAfterCreate` to exclude project generation and the CPU post-create
+test.
+
+Use a fresh directory for each CUDA build or installation. Each prefix
+must contain `bin/PerfectHashCreate` and a single matching pair of
+`libPerfectHash.so` and `libPerfectHashCuda.so`. The runner checks `lib`
+before `lib64`. Stale libraries left under `lib` can override a newer
+`lib64` installation. Check the paths and hashes in `plan.json`.
+
+Use the default `PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON` for each
+build so the CSV names the negative control statuses. Keep both installations
+unchanged during the run and use the stock loader configuration.
+Use Python 3.10 or newer. Generating uniform inputs requires NumPy. Each
+output directory must be new. The CLI writes the keys path to CSV without
+quoting it, so keep commas and line breaks out of that path. Avoid double
+quotes in executable, keys and output paths because the CLI does not escape
+them in the command line column. Keep colons, semicolons and dollar signs out
+of library paths to avoid loader separators and token expansion.
+
+Unset `LD_PRELOAD`, `LD_AUDIT`, `LD_DEBUG`, `PH_DEBUG_CUDA_CHM02` and
+`PH_VERIFY_CUDA_BATCH` before timing. On Linux, even
+`PH_DEBUG_CUDA_CHM02=0` enables debug logging. Also disable
+`CUDA_LAUNCH_BLOCKING` and the `PH_FORCE_CUDA_*` launch overrides.
+
+```sh
+python3 scripts/benchmark_chm02.py --exe build/bin/PerfectHashCreate \
+    --modes fastrange,bipartite --devices 0 --repeats 5 --output runs/sizes
+
+# Release layout with the ninja-multi-cuda preset
+python3 scripts/benchmark_chm02.py --exe build-cuda/bin/Release/PerfectHashCreate \
+    --long-solve --devices 0 --output runs/first-winner
+```
+
+## Workloads
+
+* The default uniform workloads use 1,000,000 and 10,000,000 sorted 32-bit
+  keys including zero, `MultiplyXorShiftMultiplyRX` and FastRange. FastRange
+  always splits the vertices into two disjoint halves. The optional
+  `bipartite` control uses power-of-two sizing. At 10M the initial sizes
+  are 21,000,032 and 33,554,432 vertices, respectively. The first eligible
+  winner must occur within 4,096 attempts. Use `--sizes` to select other
+  supported counts from `--help`. Use `--seeds` for a comma-separated list
+  of decimal Philox seeds. The defaults are 0 and 2315137215790911525.
+  The latter is the decimal value of `0x2021050819811025`. An older command
+  passed that literal to the CLI's decimal parser and actually timed seed 0.
+  Running both preserves that control.
+* The separate rejection control repeats the 31,016 Hologram keys with
+  offsets of 2^20 until there are 1,048,576 keys. With FastRange,
+  `Mulshrolate2RX` and seed 12345 all 1,024 attempts must fail with cycles.
+  Use `--hard-attempts 256` or `4096` to change the budget and `0` to
+  disable this control. Measure attempted graphs per second here.
+* `--long-solve` runs only a pair of first-winner tests on the first 12,288
+  [Hologram keys](../keys/HologramWorld-31016.keys), with 25,824 vertices,
+  FastRange, `Mulshrolate2RX` and seed 12345. A serial graph peel established
+  that the first solution is attempt **2,409,991**. With a limit one lower,
+  the CLI must report `PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED`
+  (Linux exit 130) with zero resize events, 1,863 warp collisions and
+  2,408,127 cycles. With the limit at the winning attempt, the same failures
+  precede one verified solution with seeds 1826357255, 1890374585 and 286396928.
+  The pair checks the first-winner boundary without supplying the winning
+  seeds to the hash or setting a fixed attempt count.
+
+## Staging and comparisons
+
+Prepare fixtures on the source host. Copy the runner and the prepared
+directory to the test host alongside two separate installations. The staged
+run uses only the Python standard library. Prepare the long-solve inputs
+separately with `--prepare-only --long-solve`.
+
+```sh
+python3 scripts/benchmark_chm02.py --prepare-only --output inputs
+
+python3 benchmark_chm02.py --keys-dir inputs --devices 0,1,2,3 \
+    --exe candidate/bin/PerfectHashCreate \
+    --baseline-exe baseline/bin/PerfectHashCreate \
+    --repeats 6 --output paired
+```
+
+The runner starts with the candidate and alternates build order across
+repetitions. Use an even repeat count to balance the order. It tries prefixes of
+the visible ordinal list of length 1, 2, 4 and so on, plus the full list.
+The positional concurrency and `--CuConcurrency` equal the prefix length.
+Above 1,048,576 keys the solver cannot use ordered screening, so only the
+first ordinal is requested. A successful command confirms requested
+concurrency. Use separate device traces to check actual participation and
+overlap. Easy cases can finish on one device before batched screening starts.
+
+## Reading results
+
+`plan.json` records the matrix, hashes and build paths. Each trial directory
+contains its argv, logs, exit code, process timing and solver CSV. A timeout
+retains argv and any captured output. The first failed check stops the run.
+A successful run requires exit code zero and `summary.json`. The runner
+writes this file with medians only after every planned cell and the final
+artifact checks pass. Even a complete-looking `trials.jsonl` can belong to
+a failed run. Use it to inspect individual checked results.
+
+Keep machine identity, driver versions, clocks and source revisions with
+the results. Run on idle devices and repeat any trials affected by another
+workload.
+
+* `wall_us` covers the full process including startup and teardown.
+* `solve_us` is the CLI solve timer. For a winner it ends after assignment,
+  before verification. The exhausted long-solve prefix has no solve timer
+  and reports zero. Compare wall time for that control.
+* `verify_us` is the GPU verification timer. Rejections have no assignment
+  to verify.
+
+For first-winner runs, attempts count the committed prefix. Screening can
+perform extra speculative work. Report verified tables per second separately
+from failed attempts per second. Compare algorithms at the same mode, size,
+seed, and device count.
