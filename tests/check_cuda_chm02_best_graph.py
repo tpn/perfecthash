@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+"""Reproduce a Chm02 cache placement win with fixed FastRange dimensions."""
+
+import argparse
+import csv
+import os
+import struct
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+# Each row is a new record on the same search stream under both objectives.
+# Attempt, line score, sector score, used lines, Seed1, Seed2, Seed3.
+RECORDS = [
+    (1, 247061, 131759, 4072, 3301947689, 3348912149, 281),
+    (2, 324488, 166716, 4061, 2407625857, 44179191, 535),
+    (3, 404303, 203619, 3555, 3850445723, 1454553123, 2568),
+    (10, 409785, 207599, 3568, 2839221777, 1802899275, 4617),
+    (12, 461728, 232004, 2343, 37031609, 1296881941, 1310),
+]
+
+
+def check(row, objective, attempts, solutions):
+    records = [r for r in RECORDS if r[0] <= attempts]
+    index = 1 if objective == "HighestScore" else 2
+    winner, score, _, used, *seeds = records[-1]
+    expected = {
+        "TableCreateResult": "S_OK",
+        "Algorithm": "Chm02",
+        "HashFunction": "MultiplyShiftR",
+        "FindBestMemoryCoverage": "Y",
+        "BestCoverageType": objective,
+        "RngName": "Philox43210",
+        "RngStartSeed": 11,
+        "RngStartSubsequence": 0,
+        "RngStartOffset": 0,
+        "NumberOfVertices": 65152,
+        "NumberOfKeys": 31016,
+        "UsedAssigned16": "N",
+        "InitialNumberOfTableResizes": 0,
+        "NumberOfTableResizeEvents": 0,
+        "FixedAttempts": attempts,
+        "Attempts": attempts,
+        "NumberOfSolutionsFound": solutions,
+        "NewBestGraphCount": len(records),
+        "AttemptThatFoundBestGraph": winner,
+        "NumberOfUsedCacheLines": used,
+        "Score": score,
+    }
+    for i, seed in enumerate(seeds, 1):
+        expected[f"Seed{i}"] = seed
+    for i, record in enumerate(records, 1):
+        prefix = f"BestGraph{i}_"
+        expected[prefix + "Attempt"] = record[0]
+        expected[prefix + "Value"] = record[index]
+        expected[prefix + "NumberOfUsedCacheLines"] = record[3]
+        for j, seed in enumerate(record[4:], 1):
+            expected[prefix + f"Seed{j}"] = seed
+        # Reconstruct the line score from the occupancy histogram even
+        # when selection used sectors. Each 64-byte line holds 16 words.
+        bins = [
+            int(row[prefix + f"CountOfCacheLinesWithNumberOfAssigned_{k}"])
+            for k in range(17)
+        ]
+        if (
+            sum(bins) != 4072
+            or sum(bins[1:]) != record[3]
+            or sum(k * k * count for k, count in enumerate(bins)) != record[1]
+        ):
+            raise ValueError(f"Invalid histogram for record {i}: {bins}")
+    for field, value in expected.items():
+        actual = row[field].strip()
+        if (int(actual, 0) if isinstance(value, int) else actual) != value:
+            raise ValueError(f"{field}: expected {value}, got {actual}")
+
+
+def run(exe, root, device):
+    keys = root / "Sequential31016.keys"
+    keys.write_bytes(struct.pack("<31016I", *range(1, 31017)))
+    env = os.environ.copy()
+    lib = exe.parent.parent / "lib"
+    if lib.is_dir():
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(
+            filter(None, [str(lib), env.get("LD_LIBRARY_PATH")])
+        )
+    for objective in ("HighestScore", "HighestGpuSectorScore"):
+        for attempts, solutions in ((11, 7), (12, 8), (256, 122)):
+            out = root / f"{objective}-{attempts}"
+            out.mkdir()
+            command = [
+                str(exe),
+                str(keys),
+                str(out),
+                "Chm02",
+                "MultiplyShiftR",
+                "And",
+                "1",
+                "--CuConcurrency=1",
+                f"--CuDevices={device}",
+                "--NoFileIo",
+                "--UseFastRange",
+                "--DoNotTryUseHash16Impl",
+                "--FindBestGraph",
+                "--InitialNumberOfTableResizes=0",
+                "--MaxNumberOfTableResizes=0",
+                "--Rng=Philox43210",
+                "--RngSeed=11",
+                "--CuRngSeed=11",
+                f"--BestCoverageType={objective}",
+                f"--FixedAttempts={attempts}",
+            ]
+            start = time.perf_counter()
+            subprocess.run(command, check=True, cwd=out, env=env, timeout=120)
+            elapsed = time.perf_counter() - start
+            (report,) = out.glob("PerfectHash*.csv")
+            with report.open(newline="") as stream:
+                (row,) = csv.DictReader(stream)
+            check(row, objective, attempts, solutions)
+            print(
+                f"{objective} {attempts} attempts, {solutions} solutions, "
+                f"best #{row['AttemptThatFoundBestGraph']}, "
+                f"line score {row['Score']}, {row['NumberOfUsedCacheLines']} "
+                f"used lines, process {elapsed:.3f} s",
+                flush=True,
+            )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exe", required=True, type=Path)
+    parser.add_argument("--output", type=Path, help="Fresh directory for the raw CSVs")
+    parser.add_argument("--device", type=int, default=0)
+    args = parser.parse_args()
+    if args.device < 0:
+        parser.error("Expected a nonnegative device ordinal")
+    exe = args.exe.resolve(strict=True)
+    if args.output is not None:
+        args.output.mkdir(parents=True)
+        run(exe, args.output.resolve(), args.device)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            run(exe, Path(tmp).resolve(), args.device)
+
+
+if __name__ == "__main__":
+    main()
