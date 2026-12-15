@@ -578,7 +578,7 @@ def parse_args():
         "--devices", type=decimals, default=[0], help="visible CUDA ordinals"
     )
     p.add_argument("--repeats", type=int, default=1)
-    p.add_argument("--timeout", type=int, default=300, help="seconds per process")
+    p.add_argument("--timeout", type=int, default=300, help="seconds per trial")
     p.add_argument(
         "--long-solve", action="store_true", help="only the first-winner boundary"
     )

@@ -96,7 +96,9 @@ overlap. Easy cases can finish on one device before batched screening starts.
 By default one process divides each batch into disjoint ranges on the
 selected GPUs. For the long solve, `--shard` instead launches one process
 per GPU. Both modes cover the same attempts. Use a build supporting
-`--CuAttemptShard` for every executable in a sharded run.
+`--CuAttemptShard` for every executable in a sharded run. If the first
+trial exits with code 94 (`PH_E_INVALID_COMMANDLINE_ARG`), check that
+the build recognizes this option.
 
 ```sh
 python3 scripts/benchmark_chm02.py --exe build/bin/PerfectHashCreate \
@@ -126,16 +128,22 @@ with the requested UUID and PID. Check actual overlap with a trace.
 
 For a sharded trial, `wall_us` runs from the start of the first launch
 through the last child exit, including CLI verification and teardown.
-The timeout applies to the whole group. Compare one search at a time,
-even when the winning rank finishes early. The summary reports only wall
-time because the individual solver timers measure different intervals.
-The sharded and default runs can also differ in device discovery costs.
+The `--timeout` limit applies to the whole group. At the first poll on
+or after the deadline the runner stops any remaining workers. A completed
+group counts even if the runner checks it late, so the measured wall time
+can exceed the timeout. Compare one search at a time, even when the
+winning rank finishes early. The summary reports only wall time because
+the individual solver timers measure different intervals. UUID lookup
+initializes the CUDA driver before timing and may reduce device startup
+costs compared with the default run.
 
 ## Reading results
 
 `plan.json` records the matrix, hashes and build paths. Each trial directory
-contains its argv, logs, exit code, process timing and solver CSV. A timeout
-retains argv and any captured output. The first failed check stops the run.
+contains commands, logs, exit codes and solver CSVs. In the default mode
+it also contains process timing. For sharded runs, read the group's wall
+time from `trials.jsonl` after validation. A timeout retains commands and
+any captured output. The first failed check stops the run.
 A successful run requires exit code zero and `summary.json`. The runner
 writes this file with medians only after every planned cell and the final
 artifact checks pass. Even a complete-looking `trials.jsonl` can belong to
