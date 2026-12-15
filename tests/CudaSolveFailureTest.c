@@ -530,6 +530,11 @@ typedef struct _BATCH_PROBE {
     ULONG LaunchMask;
     PPH_CU_MEMORY_INFO MemoryInfo;
     SIZE_T AllocationLimit;
+    SIZE_T ExpectedBytes;
+    BOOLEAN ClampSms;
+    BOOLEAN Declined;
+    BOOLEAN ReducedRamp;
+    BOOLEAN NarrowTail;
     ULONG MemoryQueries;
     ULONG DeniedQuery;
     ULONG RowLimit;
@@ -2418,6 +2423,8 @@ ObserveWideMemory(
     SIZE_T Vertices = Probe.Target->NumberOfVertices;
     SIZE_T PerRow = Vertices * sizeof(ULONGLONG);
     SIZE_T Bytes;
+    SIZE_T Rows;
+    SIZE_T Sms;
     CU_RESULT Result = Probe.MemoryInfo(FreeBytes, TotalBytes);
 
     if (CU_FAILED(Result)) {
@@ -2430,17 +2437,37 @@ ObserveWideMemory(
     }
     Probe.MemoryQueries++;
     Bytes = sizeof(Device->BatchResults) + PH_CU_MAX_CANDIDATES * PerRow;
+    Sms = Device->Device->Attributes.MultiprocessorCount;
     Probe.Fallback = (*FreeBytes / 4 < Bytes ||
-        Vertices * PH_CU_MAX_CANDIDATES >
-        (SIZE_T)Device->Device->Attributes.MultiprocessorCount * 32768);
-    if (Probe.RowLimit) {
-        SIZE_T Limit = sizeof(Device->BatchResults) +
-                       Probe.RowLimit * PerRow;
-
-        Probe.AllocationLimit = Bytes;
-        *FreeBytes = min(*FreeBytes, 4 * Limit);
+                      Vertices * PH_CU_MAX_CANDIDATES > Sms * 32768);
+    if (Probe.ClampSms && !Probe.Fallback) {
+        Rows = (*FreeBytes / 4 - sizeof(Device->BatchResults)) / PerRow;
+        Rows = min(Rows, Sms * 32768 / Vertices);
+        if (Rows > PH_CU_MAX_CANDIDATES) {
+            Probe.AllocationLimit = Bytes;
+            Probe.ExpectedBytes = sizeof(Device->BatchResults) + Rows * PerRow;
+        }
     }
     return Result;
+}
+
+static
+CU_RESULT
+CheckWideRequest(
+    _In_ SIZE_T Bytes
+    )
+{
+    if (Probe.ExpectedBytes) {
+        if (Bytes != Probe.ExpectedBytes) {
+            return CUDA_ERROR_INVALID_VALUE;
+        }
+        if (!Probe.Injected) {
+            Probe.Injected = TRUE;
+            Probe.ExpectedBytes = Probe.AllocationLimit;
+            return CUDA_ERROR_OUT_OF_MEMORY;
+        }
+    }
+    return CUDA_SUCCESS;
 }
 
 static
@@ -2450,10 +2477,10 @@ ObserveWideAllocation(
     _In_ SIZE_T Bytes
     )
 {
-    CU_RESULT Result;
+    CU_RESULT Result = CheckWideRequest(Bytes);
 
-    if (Probe.AllocationLimit && Bytes > Probe.AllocationLimit) {
-        return CUDA_ERROR_OUT_OF_MEMORY;
+    if (CU_FAILED(Result)) {
+        return Result;
     }
     Result = Probe.MemAlloc(Pointer, Bytes);
     Probe.Fallback = (Result == CUDA_ERROR_OUT_OF_MEMORY);
@@ -2470,13 +2497,33 @@ ObserveWideAllocationAsync(
     _In_ CU_STREAM Stream
     )
 {
-    CU_RESULT Result;
+    CU_RESULT Result = CheckWideRequest(Bytes);
 
-    if (Probe.AllocationLimit && Bytes > Probe.AllocationLimit) {
-        return CUDA_ERROR_OUT_OF_MEMORY;
+    if (CU_FAILED(Result)) {
+        return Result;
     }
     Result = Probe.AllocateAsync(Pointer, Bytes, Pool, Stream);
     Probe.Fallback = (Result == CUDA_ERROR_OUT_OF_MEMORY);
+    return Result;
+}
+
+static
+HRESULT
+ObserveNarrowPacket(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    )
+{
+    HRESULT Result = Probe.Launch(Batch, Stream);
+
+    if (Batch->Attempt == 1) {
+        Probe.Declined = (Result == PH_E_NOT_IMPLEMENTED);
+        Probe.ReducedRamp = (Batch->Rows * 8 < PH_CU_MAX_CANDIDATES);
+    } else if (Batch->Attempt == 1817 && Batch->Width == 32 &&
+               Probe.Target->CuSolveContext->DeviceContext->WideBatch &&
+               Result == S_OK) {
+        Probe.NarrowTail = TRUE;
+    }
     return Result;
 }
 
@@ -2498,19 +2545,28 @@ ResetWithWideBatchCheck(
     PPH_CU_MEMORY_INFO Memory = Runtime->MemoryInfo;
     PPH_CU_DEVICE_CONTEXT Device = Graph->CuSolveContext->DeviceContext;
     PCU Cu = Device->Cu;
+    PH_CU_DEVICE Bounded;
+    PPH_CU_DEVICE Saved = Device->Device;
     CU_DEVICE_POINTER Original = Device->BatchScratch;
     BOOLEAN Observe = (!Original || (Probe.Fault == ObserveWideBatch &&
                                      !Device->TriedWideBatch));
 
+    Probe.Target = Graph;
+    Probe.Launch = Runtime->LaunchBatch;
+    Runtime->LaunchBatch = ObserveNarrowPacket;
     if (Probe.Fault == HideWideBatch) {
         Runtime->LaunchWideBatch = NULL;
     }
     if (Probe.Fault == DenyWideScratch && Original) {
-        Probe.Target = Graph;
         Probe.DeniedQuery = 1;
         Runtime->MemoryInfo = LimitedMemoryInfo;
     } else if (Observe) {
-        Probe.Target = Graph;
+        if (Original && Probe.ClampSms &&
+            Saved->Attributes.MultiprocessorCount > 8) {
+            Bounded = *Saved;
+            Bounded.Attributes.MultiprocessorCount = 8;
+            Device->Device = &Bounded;
+        }
         Probe.MemoryInfo = Memory;
         Probe.MemAlloc = Cu->MemAlloc;
         Probe.AllocateAsync = Device->AllocateAsync;
@@ -2522,6 +2578,8 @@ ResetWithWideBatchCheck(
     }
     Runtime->ValidateBatch = TRUE;
     Result = OriginalReset(Graph);
+    Runtime->LaunchBatch = Probe.Launch;
+    Device->Device = Saved;
     if (Observe) {
         Cu->MemAlloc = Probe.MemAlloc;
         Device->AllocateAsync = Probe.AllocateAsync;
@@ -2533,7 +2591,10 @@ ResetWithWideBatchCheck(
         return Result;
     }
     if (!Runtime->Current) {
-        return (!Probe.LaunchMask && Probe.Fallback) ? Result : E_UNEXPECTED;
+        if (Probe.LaunchMask || (!Probe.Fallback && !Probe.Declined)) {
+            return E_UNEXPECTED;
+        }
+        return Result;
     }
     if (!Probe.LaunchMask) {
         Probe.Fallback = FALSE;
@@ -2543,10 +2604,16 @@ ResetWithWideBatchCheck(
         Device->BatchScratch != Original) {
         return E_UNEXPECTED;
     }
-    if (Device->TriedWideBatch &&
-        (Graph->Attempt <= PH_CU_WIDEN_AFTER_ATTEMPTS ||
-         Probe.Fault == HideWideBatch)) {
-        return E_UNEXPECTED;
+    if (Runtime->Cursor == 1) {
+        BOOLEAN Eligible = (Graph->Attempt > PH_CU_WIDEN_AFTER_ATTEMPTS &&
+                            Probe.Fault != HideWideBatch);
+
+        if (Device->TriedWideBatch != Eligible ||
+            Probe.MemoryQueries != (ULONG)Eligible ||
+            (Eligible && Probe.Fault == ObserveWideBatch &&
+             !Probe.Fallback && !Device->WideBatch)) {
+            return E_UNEXPECTED;
+        }
     }
     if (Device->WideBatch) {
         ULONG Remaining = Graph->Context->ResizeTableThreshold -
@@ -2621,11 +2688,11 @@ CheckWideBatch(
         Probe.Fault = Cases[Index].Fault;
 
         //
-        // In the first case, report room for at most 56 rows and deny
-        // allocations over 32. Simply halving 56 would skip a viable retry.
+        // Eight SMs allow 41 rows. Require a request for all 41, deny
+        // it, then require a retry at 32. Respect tighter device limits.
         //
 
-        Probe.RowLimit = (Cases[Index].Limit == 1899 ? 56 : 0);
+        Probe.ClampSms = (Cases[Index].Limit == 1899);
         OriginalReset = GraphCuInterface.Reset;
         GraphCuInterface.Reset = ResetWithWideBatchCheck;
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
@@ -2644,13 +2711,18 @@ CheckWideBatch(
         );
         GraphCuInterface.Reset = OriginalReset;
         if (!Probe.LaunchMask) {
-            if (!Probe.Fallback) {
+            if (Probe.Declined) {
+                fprintf(stderr, "Skipping batch check: V1 declined.\n");
+            } else if (Probe.Fallback) {
+                fprintf(stderr, "Skipping batch check: no initial scratch.\n");
+            } else {
                 goto Error;
             }
-            fprintf(stderr, "Skipping batch check: no initial scratch.\n");
         } else if (Probe.Fault == ObserveWideBatch) {
-            if (Probe.MemoryQueries != 1 ||
-                (!Probe.Published && !Probe.Fallback)) {
+            if ((Probe.ExpectedBytes && !Probe.Injected) ||
+                (!Probe.Published && !Probe.Fallback) ||
+                (Cases[Index].Limit == 1848 && Probe.Published &&
+                 !Probe.ReducedRamp && !Probe.NarrowTail)) {
                 goto Error;
             }
             if (!Probe.Published) {
