@@ -113,3 +113,4 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-14 simplified NVRTC staging recovery to use an explicit inspector path for both imported and locally built solver targets.
 - 2026-12-15 verified Linux Debug and Release startup and CPU CompactPilot with the optional solver removed, and restored device-key construction with the selected library.
 - 2026-12-15 checked Windows staging in a MinGW cross-build with a custom SDK runtime directory, including a same-name toolkit DLL that staging must preserve.
+- 2026-12-15 checked Windows solver discovery with a stale DLL in the import library directory. Added a Linux startup dependency check that rejects a directly linked solver.

@@ -145,3 +145,4 @@
 - [x] Cover cross-toolchain export checks and staging of source-built solvers in the Windows instructions.
 - [x] Give a single staging recovery path that also works when CMake has no cached inspector.
 - [x] Keep the online benchmark usable without the optional solver at startup and honor a custom Windows SDK runtime directory.
+- [x] Prefer the paired Windows solver DLL and check Linux solver startup dependencies.

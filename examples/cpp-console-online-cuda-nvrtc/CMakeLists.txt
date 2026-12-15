@@ -497,7 +497,11 @@ function(ph_device_pair config)
                 _ph_find_runtime(runtime "${online}" FALSE)
             endif()
             get_filename_component(runtime_dir "${runtime}" DIRECTORY)
-            _ph_find_runtime(dll "${library}" FALSE "${runtime_dir}")
+            if(runtime_dir)
+                # Pin the sibling before considering other SDK layouts.
+                set(dll "${runtime_dir}/PerfectHashCuda.dll")
+            endif()
+            _ph_find_runtime(dll "${library}" FALSE)
         else()
             # Parent-provided imported target, without our SDK finder.
             get_filename_component(runtime "${runtime}" DIRECTORY)
@@ -734,6 +738,14 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         message(FATAL_ERROR "Solver smoke tests require an SDK with the CUDA device-key API.")
     endif()
     enable_testing()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_READELF)
+        # CPU solving must still start when the optional solver is absent.
+        add_test(NAME perfecthash.cuda.optional_solver
+            COMMAND "${CMAKE_READELF}" -d $<TARGET_FILE:cpp-console-online-cuda-nvrtc>)
+        set_tests_properties(perfecthash.cuda.optional_solver PROPERTIES
+            PASS_REGULAR_EXPRESSION "NEEDED"
+            FAIL_REGULAR_EXPRESSION "NEEDED[^\n]*libPerfectHashCuda")
+    endif()
     # Eight bytes per key. Equal low words, repeats and absent keys check
     # full-width membership and a tail shorter than a warp.
     set(_ph_keys "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/pilot-keys.bin")
