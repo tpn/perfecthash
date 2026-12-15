@@ -36,6 +36,8 @@
   Python package.
 - Release automation now publishes bundled Python wheels to TestPyPI from the
   shared `release.yml` workflow before any real PyPI publish.
+- The online CUDA console accepts `--no-table-resize` for fixed-size
+  CPU and GPU CHM builds.
 - The new CUDA join and remap example checks full keys and returns
   original row IDs or payloads. The online CUDA benchmark accepts
   `--cuda-pilot` to build a CompactPilot table from device keys.

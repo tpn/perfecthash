@@ -147,3 +147,6 @@
 - [x] Keep the online benchmark usable without the optional solver at startup and honor a custom Windows SDK runtime directory.
 - [x] Prefer the paired Windows solver DLL and check Linux solver startup dependencies.
 - [x] Match solver DLLs to selected core configurations, honor SDK exclusions and check fallback exports.
+
+## Fixed-size CHM benchmarks
+- [x] Support fixed-size creation for both CHM solvers in the CUDA console.

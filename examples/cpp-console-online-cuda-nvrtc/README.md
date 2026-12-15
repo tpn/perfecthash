@@ -155,9 +155,9 @@ If the optional LLVM plugin uses shared LLVM, put the directory containing
 ### Local Tree Fallback
 
 Use matching headers and libraries from the same checkout. GPU solving
-requires a library built with `-DPERFECTHASH_USE_CUDA=ON` and loadable
-`PerfectHashCuda` and cuRAND libraries. On Linux add their directories
-to `LD_LIBRARY_PATH` if the runtime loader cannot find them.
+requires a library built with `-DPERFECTHASH_USE_CUDA=ON` and a loadable
+`PerfectHashCuda` library. On Linux add its directory to `LD_LIBRARY_PATH`
+if the runtime loader cannot find it.
 
 On Unix the shared build prefers `PerfectHash`, then `PerfectHashOnlineCore`
 and `PerfectHashOnline`. The finder searches by library name within an SDK.
@@ -186,6 +186,14 @@ This NVRTC command works with both the fallback and AOT-enabled builds.
 ```bash
 bench=./build/examples/cpp-console-online-cuda-nvrtc/cpp-console-online-cuda-nvrtc
 "$bench" --compile-mode ptx --synthetic-keys 4096 --csv-header
+```
+
+For a fixed-size Chm02 search, use a CUDA SDK with the online
+no-resize flag and an AOT-enabled driver. For example, run
+
+```bash
+"$bench" --cuda-solve --fastrange --no-table-resize --cuda-attempts-before-resize 4096 \
+         --hash multiplyxorshiftmultiplyrx --synthetic-keys 4096 --compile-mode aot --csv-header
 ```
 
 The next commands require an SDK with the descriptor API and a driver
@@ -239,8 +247,8 @@ An NVRTC example with custom tiling follows.
   128 attempts before resize, incompatible with `--compact-pilot`). This budget
   lets the solver try raw seeds every fourth attempt after 64 attempts.
   `--cuda-attempts-before-resize <N>` sets a positive per-size budget via
-  `PhOnlineJitSetCudaSolveOptions`. A 32-attempt budget resizes before the
-  first raw draw. The budget is independent of the number of GPU workers.
+  `PhOnlineJitSetCudaSolveOptions`. With automatic growth, a 32-attempt
+  budget resizes before the first raw draw. The budget is independent of the number of GPU workers.
   The driver retains the selected primary context before solving and uses
   it for lookup. In exclusive-process mode it defers its own retention
   until lookup so older solvers can use their private context. Recent
@@ -257,6 +265,12 @@ An NVRTC example with custom tiling follows.
 - `--bipartite` (`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--build-threads <N>` (solver concurrency, defaults to one GPU solver with `--cuda-solve` or `min(16, hardware_concurrency)` on CPU)
 - `--initial-resizes <N>` (pre-scale initial CHM vertex capacity via `PhOnlineJitSetCreateSeeds`)
+- `--no-table-resize` keeps Chm01 or Chm02 at its original graph size.
+  It requires an SDK with `PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE`.
+  Omit initial resizes and Pilot options. Exhaustion returns an error.
+  Use `--cuda-attempts-before-resize` to set the GPU attempt budget.
+  CPU workers start shutting down at 4,096 attempts. Use one worker
+  for a reproducible CPU threshold.
 - `--items-per-thread <N>` / `--threads <N>`
 - `--iterations <N>` / `--warmup <N>`
 - `--device <ordinal>` (default 0, used by both explicit GPU solvers and GPU probing)
