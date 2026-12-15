@@ -407,6 +407,12 @@ if(PERFECTHASH_HAS_CUDA)
             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1;CUDA_VISIBLE_DEVICES=-1"
         )
 
+        if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.3")
+            add_subdirectory(
+                "${PERFECTHASH_ROOT_DIR}/examples/cpp-cuda-device-view-join-remap"
+                cuda-join-remap)
+        endif()
+
         if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.2")
             add_executable(perfecthash_cuda_pilot_device
                 PilotDeviceBuildTests.cu)

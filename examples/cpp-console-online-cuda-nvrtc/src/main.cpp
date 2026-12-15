@@ -5,6 +5,16 @@
 #include <nvJitLink.h>
 #include <nvrtc.h>
 
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+#endif
+
 #ifdef PH_ONLINE_CUDA_ENABLE_AOT
 #include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
 
@@ -30,11 +40,8 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 #include <thread>
 #include <vector>
 
-#if !defined(_WIN32) && defined(PH_ONLINE_JIT_LLVM_LIBRARY_PATH)
-#include <dlfcn.h>
-#endif
-
 #if !defined(_WIN32)
+#include <dlfcn.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
@@ -244,6 +251,8 @@ struct options {
   bool has_synthetic_keys = false;
   bool has_probe_count = false;
   bool cuda_solve = false;
+  bool cuda_pilot = false;
+  int attempts_before_resize = 0;
   bool compact_pilot = false;
   bool fastrange = false;
   bool bipartite = false;
@@ -315,6 +324,8 @@ struct benchmark_result {
   std::size_t vram_explicit_bytes = 0;
   std::size_t vram_total_bytes = 0;
   double build_ms = 0.0;
+  double build_input_ms = 0.0;
+  std::uint32_t attempts_before_resize = 0;
   double table_export_ms = 0.0;
   double emit_ms = 0.0;
   double compose_ms = 0.0;
@@ -358,7 +369,11 @@ void print_usage(char const* argv0)
     << "Usage: " << argv0
     << " [--keys-file <path>] [--synthetic-keys <N>] [--probe-keys-file <path>] [--probe-count <N>]\n"
        "       [--max-keys <N>] [--max-probe-keys <N>] [--hash <name>]\n"
-       "       [--compact-pilot|--cuda-solve] [--fastrange] [--bipartite] [--build-threads <N>] [--initial-resizes <N>]\n"
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+       "       [--cuda-pilot]\n"
+#endif
+       "       [--compact-pilot|--cuda-solve] [--cuda-attempts-before-resize <N>]\n"
+       "       [--fastrange] [--bipartite] [--build-threads <N>] [--initial-resizes <N>]\n"
        "       [--items-per-thread <N>] [--threads <N>] [--iterations <N>]\n"
 #ifdef PH_ONLINE_CUDA_ENABLE_AOT
        "       [--warmup <N>] [--device <ordinal>] [--compile-mode <ptx|lto|aot>]\n"
@@ -965,6 +980,7 @@ std::string compose_translation_unit(std::string const& fragment,
                                      bool embed_table_data,
                                      bool validate_membership,
                                      bool compact_pilot,
+                                     bool cuda_pilot,
                                      bool stream_io,
                                      lookup_mode mode,
                                      table_load_mode table_load,
@@ -1082,6 +1098,58 @@ __device__ __forceinline__ uint32_t finalize_member_index(
 )";
   }
   source << "}\n";
+
+  if (cuda_pilot) {
+    // The device-key API returns a borrowed view, without a host table
+    // for PhOnlineJitGetCudaSourceEx. Compile the SDK's lookup directly.
+    source << R"(
+} // namespace perfecthash::consumer
+
+extern "C" __global__ void )"
+           << (mode == lookup_mode::smem ? "smem_probe_kernel" : "probe_kernel")
+           << R"((const uint64_t* keys,
+  perfecthash::cuda::static_mphf_ref<uint64_t> index,
+  const uint64_t* ordered_keys, uint32_t* out, size_t count)
+{
+  using namespace perfecthash::consumer;
+  constexpr unsigned Items = )" << items_per_thread << R"(;
+)";
+    if (mode == lookup_mode::smem) {
+      source << R"(
+  extern __shared__ uint32_t storage[];
+  uint32_t bytes;
+  asm("mov.u32 %0, %%dynamic_smem_size;" : "=r"(bytes));
+  if (!index.load_to_smem(storage, bytes)) { return; }
+  auto const view = index.make_smem_view(storage);
+)";
+    } else {
+      source << "  auto const& view = index;\n";
+    }
+    source << R"(
+  size_t const tile = size_t(blockDim.x) * Items;
+  for (size_t base = blockIdx.x * tile + threadIdx.x; base < count;
+       base += gridDim.x * tile) {
+    uint64_t input[Items]{};
+    uint32_t slots[Items];
+#pragma unroll
+    for (unsigned item = 0; item < Items; ++item) {
+      size_t const offset = base + item * size_t(blockDim.x);
+      if (offset < count) { input[item] = load_probe_key(keys + offset); }
+    }
+    view.lookup_tile(input, slots);
+#pragma unroll
+    for (unsigned item = 0; item < Items; ++item) {
+      size_t const offset = base + item * size_t(blockDim.x);
+      if (offset < count) {
+        store_probe_index(out + offset, finalize_member_index(
+          slots[item], input[item], ordered_keys, index.Count));
+      }
+    }
+  }
+}
+)";
+    return source.str();
+  }
 
   if (compact_pilot) {
     source << R"(
@@ -1984,22 +2052,35 @@ extern "C" __global__ void blocksort_probe_kernel(
   return source.str();
 }
 
-nvrtcProgram create_nvrtc_program(std::string const& source, char const* name)
+nvrtcProgram create_nvrtc_program(std::string const& source, char const* name, bool device_view)
 {
   nvrtcProgram program{};
-#ifdef PH_NVRTC_CCCL_INCLUDE_DIR
-  char const* names[] = {"stddef.h", "stdint.h"};
-  char const* headers[] = {
-    "#include <cuda/std/cstddef>\nusing cuda::std::size_t;\n",
-    "#include <cuda/std/cstdint>\nusing cuda::std::uint8_t;\nusing cuda::std::uint16_t;\n"
-    "using cuda::std::uint32_t;\nusing cuda::std::uint64_t;\n",
+  // Preserve toolkit headers. Supply only missing C headers and the
+  // type traits used by the device-view fragment.
+  char const* names[3];
+  char const* headers[3];
+  int count = 0;
+  auto add = [&](char const* path, char const* text) {
+    names[count] = path;
+    headers[count++] = text;
   };
-  auto create_result =
-    nvrtcCreateProgram(&program, source.c_str(), name, 2, headers, names);
-#else
-  auto create_result =
-    nvrtcCreateProgram(&program, source.c_str(), name, 0, nullptr, nullptr);
+#ifdef PH_NVRTC_NEEDS_STDDEF
+  add("stddef.h", "#include <cuda/std/cstddef>\nusing cuda::std::size_t;\n");
 #endif
+#ifdef PH_NVRTC_NEEDS_STDINT
+  add("stdint.h",
+      "#include <cuda/std/cstdint>\nusing cuda::std::uint8_t;\nusing cuda::std::uint16_t;\n"
+      "using cuda::std::uint32_t;\nusing cuda::std::uint64_t;\n"
+      "using cuda::std::int32_t;\nusing cuda::std::uintptr_t;\n");
+#endif
+  if (device_view) {
+    add("type_traits",
+        "#include <cuda/std/type_traits>\n"
+        "namespace perfecthash::cuda { namespace std = ::cuda::std; }\n");
+  }
+  auto create_result =
+    nvrtcCreateProgram(&program, source.c_str(), name, count,
+                       count ? headers : nullptr, count ? names : nullptr);
   if (create_result != NVRTC_SUCCESS) {
     throw std::runtime_error("nvrtcCreateProgram failed: " +
                              nvrtc_result_to_string(create_result));
@@ -2009,9 +2090,9 @@ nvrtcProgram create_nvrtc_program(std::string const& source, char const* name)
 
 constexpr char toolkit_include[] = "--include-path=" PH_CUDA_INCLUDE_DIR;
 
-std::string compile_to_ptx(std::string const& source, int major, int minor)
+std::string compile_to_ptx(std::string const& source, int major, int minor, bool device_view)
 {
-  auto program = create_nvrtc_program(source, "perfecthash_online_nvrtc.cu");
+  auto program = create_nvrtc_program(source, "perfecthash_online_nvrtc.cu", device_view);
   std::string arch = "--gpu-architecture=compute_" + std::to_string(major) + std::to_string(minor);
 
   std::vector<char const*> options{
@@ -2019,6 +2100,9 @@ std::string compile_to_ptx(std::string const& source, int major, int minor)
     "--device-as-default-execution-space",
     arch.c_str(),
     toolkit_include,
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+    "--include-path=" PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR,
+#endif
 #ifdef PH_NVRTC_CCCL_INCLUDE_DIR
     "--include-path=" PH_NVRTC_CCCL_INCLUDE_DIR,
 #endif
@@ -2050,9 +2134,9 @@ std::string compile_to_ptx(std::string const& source, int major, int minor)
   return ptx;
 }
 
-std::vector<char> compile_to_ltoir(std::string const& source, int major, int minor)
+std::vector<char> compile_to_ltoir(std::string const& source, int major, int minor, bool device_view)
 {
-  auto program = create_nvrtc_program(source, "perfecthash_online_nvrtc_lto.cu");
+  auto program = create_nvrtc_program(source, "perfecthash_online_nvrtc_lto.cu", device_view);
   std::string arch = "--gpu-architecture=compute_" + std::to_string(major) + std::to_string(minor);
 
   std::vector<char const*> options{
@@ -2062,6 +2146,9 @@ std::vector<char> compile_to_ltoir(std::string const& source, int major, int min
     "--gen-opt-lto",
     arch.c_str(),
     toolkit_include,
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+    "--include-path=" PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR,
+#endif
 #ifdef PH_NVRTC_CCCL_INCLUDE_DIR
     "--include-path=" PH_NVRTC_CCCL_INCLUDE_DIR,
 #endif
@@ -2239,6 +2326,94 @@ struct stream_handle {
     }
   }
 };
+
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+struct cuda_table_handle {
+  PH_ONLINE_JIT_CUDA_TABLE* value = nullptr;
+  CUstream stream{};
+
+#if defined(_WIN32)
+  HMODULE module = nullptr;
+#else
+  void* module = nullptr;
+#endif
+  decltype(&PhOnlineJitCreateTableFromDeviceKeys64Ex) create = nullptr;
+  decltype(&PhOnlineJitGetCudaDeviceTable) query = nullptr;
+  decltype(&PhOnlineJitReleaseCudaTable) destroy = nullptr;
+
+  void load()
+  {
+#if defined(_WIN32)
+    std::wstring path(32768, L'\0');
+    auto const size = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!size || size >= path.size()) {
+      throw std::runtime_error("Cannot locate the executable for --cuda-pilot");
+    }
+    path.resize(size);
+    auto const slash = path.find_last_of(L"/\\");
+    if (slash == std::wstring::npos) {
+      throw std::runtime_error("Cannot locate the directory for the CUDA solver DLL");
+    }
+    path.resize(slash + 1);
+#ifdef PH_ONLINE_CUDA_SOLVER_DLL
+    path += PH_ONLINE_CUDA_SOLVER_DLL;
+#else
+    path += L"PerfectHashCuda.dll";
+#endif
+    // Use the same dependency search as LoadPilotCudaModule in the SDK.
+    module = LoadLibraryExW(path.c_str(), nullptr,
+                            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if (!module) {
+      auto const error = GetLastError();
+      if (error == ERROR_PROC_NOT_FOUND) {
+        throw std::runtime_error("Missing solver dependency entry point for --cuda-pilot. "
+                                 "Use a CUDA runtime DLL new enough for both the benchmark "
+                                 "and solver when they import the same DLL name.");
+      }
+      throw std::runtime_error("Cannot load the CUDA solver DLL for --cuda-pilot (Win32 " +
+                               std::to_string(error) + "). Check the staged DLL and place the "
+                               "SDK's CUDA runtime DLL beside the executable.");
+    }
+    auto symbol = [&](const char* name) { return GetProcAddress(module, name); };
+#else
+    module = dlopen(PH_ONLINE_CUDA_SOLVER_PATH, RTLD_NOW | RTLD_LOCAL);
+    if (!module) {
+      throw std::runtime_error(std::string("Cannot load the CUDA solver for --cuda-pilot: ") +
+                               dlerror());
+    }
+    auto symbol = [&](const char* name) { return dlsym(module, name); };
+#endif
+    create = reinterpret_cast<decltype(create)>(symbol("PhOnlineJitCreateTableFromDeviceKeys64Ex"));
+    query = reinterpret_cast<decltype(query)>(symbol("PhOnlineJitGetCudaDeviceTable"));
+    destroy = reinterpret_cast<decltype(destroy)>(symbol("PhOnlineJitReleaseCudaTable"));
+    if (!create || !query || !destroy) {
+      throw std::runtime_error("The CUDA solver lacks the device-key API for --cuda-pilot");
+    }
+  }
+
+  void release()
+  {
+    auto const status = destroy(value, stream);
+    // E_RELEASE consumes the handle. Other failures allow a retry.
+    if (status == 0 || status == PH_ONLINE_JIT_CUDA_E_RELEASE) { value = nullptr; }
+    throw_if_bad(status, "PhOnlineJitReleaseCudaTable");
+    throw_if_bad(cuStreamSynchronize(stream), "cuStreamSynchronize(release)");
+  }
+
+  ~cuda_table_handle()
+  {
+    if (value) {
+      destroy(value, stream);
+      cuStreamSynchronize(stream);
+    }
+#if defined(_WIN32)
+    if (module) { FreeLibrary(module); }
+#else
+    if (module) { dlclose(module); }
+#endif
+  }
+};
+#endif
 
 struct timing_stats {
   double avg = 0.0;
@@ -2741,7 +2916,7 @@ void print_csv_header()
        "slot_compute_avg_ms,slot_gather_avg_ms,kernel_avg_ms,kernel_min_ms,kernel_max_ms,d2h_ms,verify_ms,index_min,"
        "index_max,index_span,slot_compute_ns_per_key,slot_gather_ns_per_key,gpu_lookup_ns_per_key,gpu_lookup_gkeys_per_sec,"
        "warp_unique_requests_avg,warp_duplicate_ratio,block_unique_requests_avg,block_duplicate_ratio,"
-       "kernel_setup_ms,membership_setup_ms,aot_cached_setup_ms\n";
+       "kernel_setup_ms,membership_setup_ms,aot_cached_setup_ms,build_input_ms,cuda_attempts_before_resize\n";
 }
 
 void print_csv_row(benchmark_result const& result)
@@ -2827,7 +3002,9 @@ void print_csv_row(benchmark_result const& result)
             << result.block_duplicate_ratio << ','
             << result.kernel_setup_ms << ','
             << result.membership_setup_ms << ','
-            << result.aot_cached_setup_ms << '\n';
+            << result.aot_cached_setup_ms << ','
+            << result.build_input_ms << ','
+            << result.attempts_before_resize << '\n';
 }
 
 void print_human_summary(benchmark_result const& result)
@@ -2874,6 +3051,9 @@ void print_human_summary(benchmark_result const& result)
               << ", strict=" << (result.cpu_strict_vector_width ? 1 : 0)
               << ", key-mode=" << result.cpu_key_mode << "\n";
   }
+  if (result.attempts_before_resize) {
+    std::cout << "Chm02 attempts before resize: " << result.attempts_before_resize << "\n";
+  }
   std::cout << "Sizes: fragment=" << result.fragment_bytes
             << " bytes, combined=" << result.combined_bytes
             << " bytes, image=" << result.image_bytes << " bytes\n";
@@ -2885,6 +3065,7 @@ void print_human_summary(benchmark_result const& result)
             << " bytes, vram_total=" << result.vram_total_bytes << " bytes\n";
   std::cout << std::fixed << std::setprecision(3)
             << "Timings (ms): build=" << result.build_ms
+            << ", build_input=" << result.build_input_ms
             << ", table_export=" << result.table_export_ms
             << ", emit=" << result.emit_ms
             << ", compose=" << result.compose_ms
@@ -2983,6 +3164,7 @@ std::uint64_t parse_u64_arg(std::string const& text, char const* flag)
 options parse_args(int argc, char** argv)
 {
   options opts;
+  bool chm_options_specified = false;
 
   for (int index = 1; index < argc; ++index) {
     std::string arg = argv[index];
@@ -2991,11 +3173,25 @@ options parse_args(int argc, char** argv)
       std::exit(0);
     }
     if (arg == "--hash") {
+      chm_options_specified = true;
       opts.hash_name = require_arg_value(argc, argv, &index, "--hash");
       continue;
     }
     if (arg == "--compact-pilot") {
       opts.compact_pilot = true;
+      continue;
+    }
+    if (arg == "--cuda-pilot") {
+      opts.cuda_pilot = true;
+      opts.compact_pilot = true;
+      continue;
+    }
+    if (arg == "--cuda-attempts-before-resize") {
+      opts.attempts_before_resize = parse_i32_arg(
+        require_arg_value(argc, argv, &index, arg.c_str()), arg.c_str());
+      if (opts.attempts_before_resize <= 0) {
+        throw std::runtime_error("--cuda-attempts-before-resize must be > 0");
+      }
       continue;
     }
     if (arg == "--cuda-solve") {
@@ -3011,11 +3207,13 @@ options parse_args(int argc, char** argv)
       continue;
     }
     if (arg == "--build-threads") {
+      chm_options_specified = true;
       opts.build_threads = parse_i32_arg(
         require_arg_value(argc, argv, &index, "--build-threads"), "--build-threads");
       continue;
     }
     if (arg == "--initial-resizes") {
+      chm_options_specified = true;
       opts.initial_resizes = parse_i32_arg(
         require_arg_value(argc, argv, &index, "--initial-resizes"), "--initial-resizes");
       continue;
@@ -3167,6 +3365,26 @@ options parse_args(int argc, char** argv)
   if (!is_supported_hash_name(opts.hash_name)) {
     throw std::runtime_error("Unsupported hash: " + opts.hash_name);
   }
+  if (!opts.cuda_solve && opts.attempts_before_resize) {
+    throw std::runtime_error("--cuda-attempts-before-resize requires --cuda-solve");
+  }
+  if (opts.cuda_pilot) {
+#ifndef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+    throw std::runtime_error("--cuda-pilot requires an SDK with the PerfectHashCuda device-key API");
+#endif
+    if (opts.cuda_solve || chm_options_specified) {
+      throw std::runtime_error("--cuda-pilot has its own solver and does not accept "
+                               "--cuda-solve, --hash, --build-threads or --initial-resizes");
+    }
+    if (opts.embed_table_data || opts.cpu_backend_name != "none") {
+      throw std::runtime_error("--cuda-pilot keeps the table on device and requires detached "
+                               "data and --cpu-backend none");
+    }
+    if (!opts.table_load_mode_name.empty() && opts.table_load_mode_name != "readonly") {
+      throw std::runtime_error("--cuda-pilot requires --table-load-mode readonly");
+    }
+    opts.table_load_mode_name = "readonly";
+  }
   if (opts.cuda_solve && opts.compact_pilot) {
     throw std::runtime_error("--cuda-solve cannot be combined with --compact-pilot");
   }
@@ -3276,6 +3494,7 @@ options parse_args(int argc, char** argv)
 
 std::string describe_table_variant(options const& opts)
 {
+  if (opts.cuda_pilot) { return "pilot-mphf-cuda"; }
   if (opts.compact_pilot) { return "pilot-mphf"; }
   std::string const algorithm = opts.cuda_solve ? "chm02" : "chm01";
   if (opts.fastrange) { return algorithm + "-bipartite-fastrange"; }
@@ -3291,19 +3510,31 @@ void load_nvrtc_module(options const& opts,
 {
   cuda_source_handle fragment;
   auto emit_start = steady_clock::now();
-  auto source_flags = PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS;
-  if (!opts.embed_table_data) {
-    source_flags |= PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA;
+  std::string fragment_source;
+  if (opts.cuda_pilot) {
+    fragment_source = R"(
+#include <PerfectHashCudaDeviceView.cuh>
+namespace perfecthash::generated::online_jit_table {
+using original_key_type = uint64_t;
+using table_data_type = uint8_t;
+}
+)";
+    result.fragment_bytes = fragment_source.size();
+  } else {
+    auto source_flags = PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS;
+    if (!opts.embed_table_data) {
+      source_flags |= PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA;
+    }
+    throw_if_bad(PhOnlineJitGetCudaSourceEx(table,
+                                            source_flags,
+                                            &fragment.value,
+                                            &result.fragment_bytes),
+                 "PhOnlineJitGetCudaSourceEx");
   }
-  throw_if_bad(PhOnlineJitGetCudaSourceEx(table,
-                                          source_flags,
-                                          &fragment.value,
-                                          &result.fragment_bytes),
-               "PhOnlineJitGetCudaSourceEx");
   auto emit_stop = steady_clock::now();
   result.emit_ms = elapsed_ms(emit_start, emit_stop);
 
-  std::string fragment_source(fragment.value, result.fragment_bytes);
+  if (!opts.cuda_pilot) { fragment_source.assign(fragment.value, result.fragment_bytes); }
   if (opts.dump_fragment) { std::cout << fragment_source << "\n"; }
 
   auto compose_start = steady_clock::now();
@@ -3314,6 +3545,7 @@ void load_nvrtc_module(options const& opts,
                              opts.embed_table_data,
                              !opts.probe_keys_file.empty(),
                              opts.compact_pilot,
+                             opts.cuda_pilot,
                              opts.stream_io,
                              result.lookup,
                              result.table_load,
@@ -3339,13 +3571,13 @@ void load_nvrtc_module(options const& opts,
   std::vector<char> cubin;
   if (result.mode == compile_mode::ptx) {
     auto compile_start = steady_clock::now();
-    ptx = compile_to_ptx(combined_source, result.major, result.minor);
+    ptx = compile_to_ptx(combined_source, result.major, result.minor, opts.cuda_pilot);
     auto compile_stop = steady_clock::now();
     result.compile_ms = elapsed_ms(compile_start, compile_stop);
     result.image_bytes = ptx.size();
   } else {
     auto compile_start = steady_clock::now();
-    auto ir = compile_to_ltoir(combined_source, result.major, result.minor);
+    auto ir = compile_to_ltoir(combined_source, result.major, result.minor, opts.cuda_pilot);
     auto compile_stop = steady_clock::now();
     result.compile_ms = elapsed_ms(compile_start, compile_stop);
 
@@ -3370,7 +3602,7 @@ benchmark_result run_benchmark(options const& opts)
 {
   benchmark_result result;
   auto const selected_hash = parse_hash_function(opts.hash_name);
-  result.hash_name = opts.hash_name;
+  result.hash_name = opts.cuda_pilot ? "pilot-mphf" : opts.hash_name;
   result.table_variant = describe_table_variant(opts);
   result.mode = parse_compile_mode(opts.compile_mode_name);
   result.lookup = parse_lookup_mode(opts.lookup_mode_name);
@@ -3498,75 +3730,159 @@ benchmark_result run_benchmark(options const& opts)
 
   result.probe_key_count = probe_keys.size();
   result.probe_key_bytes = probe_keys.size() * sizeof(std::uint64_t);
-  // Keep driver initialization outside the build timer. Chm02's private
-  // solver context creation and destruction remain timed.
+  // GPU solvers and lookup share the caller's primary context. Keep
+  // driver and caller context initialization outside the build timer.
   CUdevice device{};
   if (!opts.analysis_only || opts.cuda_solve) {
     throw_if_bad(cuInit(0), "cuInit");
     throw_if_bad(cuDeviceGet(&device, opts.device_ordinal), "cuDeviceGet");
   }
-  result.host_rss_before_build_bytes = current_rss_bytes();
+  primary_context_handle primary_context;
+  CUcontext cu_context{};
+  std::size_t free_before_gpu = 0;
+  std::size_t total_gpu_mem = 0;
+  auto const activate = [&] {
+    throw_if_bad(cuDevicePrimaryCtxRetain(&cu_context, device), "cuDevicePrimaryCtxRetain");
+    primary_context.device = device;
+    primary_context.retained = true;
+    throw_if_bad(cuCtxSetCurrent(cu_context), "cuCtxSetCurrent");
+    throw_if_bad(cuCtxSynchronize(), "cuCtxSynchronize(before meminfo)");
+    throw_if_bad(cudaMemGetInfo(&free_before_gpu, &total_gpu_mem), "cudaMemGetInfo(before)");
+  };
+  if (opts.cuda_pilot) {
+    activate();
+  } else if (opts.cuda_solve) {
+    // A legacy Chm02 SDK creates a private context, which cannot coexist
+    // with a retained primary context in exclusive-process mode. Let the
+    // solver own the first context in that mode, even with a newer SDK.
+    int mode{};
+    throw_if_bad(cuDeviceGetAttribute(&mode, CU_DEVICE_ATTRIBUTE_COMPUTE_MODE, device),
+                 "cuDeviceGetAttribute(COMPUTE_MODE)");
+    if (mode != CU_COMPUTEMODE_EXCLUSIVE_PROCESS) { activate(); }
+  }
 
+  stream_handle stream;
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+  cuda_table_handle device_table;
+  PH_ONLINE_JIT_CUDA_DEVICE_TABLE snapshot{};
+  perfecthash::cuda::static_mphf_ref<std::uint64_t> device_index{};
+#endif
+#if defined(PH_ONLINE_CUDA_ENABLE_AOT) || defined(PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR)
+  PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
+#endif
   ph_context_handle context;
   ph_table_handle table;
   table_data_handle table_data;
   PH_ONLINE_JIT_TABLE_INFO cpu_table_info{};
 
-  std::uint32_t create_flags = 0u;
-  if (opts.compact_pilot) {
-    create_flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-  }
-  if (opts.fastrange) {
-    create_flags |= PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
-  } else if (opts.bipartite) {
-    create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
-  }
+  result.host_rss_before_build_bytes = current_rss_bytes();
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+  if (opts.cuda_pilot) {
+    device_table.load();
+    throw_if_bad(cuStreamCreate(&stream.value, CU_STREAM_NON_BLOCKING), "cuStreamCreate");
+    device_table.stream = stream.value;
+    // The example reads host files. Time this one-off staging separately
+    // so a caller with an existing device column can omit it.
+    device_memory input;
+    auto const input_start = steady_clock::now();
+    throw_if_bad(cuMemAlloc(&input.value, result.key_bytes), "cuMemAlloc(build_keys)");
+    throw_if_bad(cudaMemcpyAsync(reinterpret_cast<void*>(input.value), build_keys.data(),
+                                 result.key_bytes, cudaMemcpyHostToDevice, stream.value),
+                 "cudaMemcpyAsync(build_keys)");
+    throw_if_bad(cuStreamSynchronize(stream.value), "cuStreamSynchronize(build_keys)");
+    result.build_input_ms = elapsed_ms(input_start, steady_clock::now());
 
-  auto build_start = steady_clock::now();
-  throw_if_bad(PhOnlineJitOpen(&context.value), "PhOnlineJitOpen");
-  if (opts.cuda_solve) {
-#ifdef PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE
-    create_flags |= PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
-    auto const workers = static_cast<std::uint32_t>(std::max(1, opts.build_threads));
-    throw_if_bad(
-        PhOnlineJitSetCudaSolveOptions(
-            context.value, opts.device_ordinal, workers,
-            PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE),
-        "PhOnlineJitSetCudaSolveOptions");
-#else
-    throw std::runtime_error("This PerfectHash SDK does not support --cuda-solve");
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS build{};
+    build.SizeOfStruct = sizeof(build);
+    build.Stream = stream.value;
+    if (validate_membership) { build.Flags |= PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS; }
+    if (opts.verify) { build.Flags |= PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID; }
+    auto const start = steady_clock::now();
+    throw_if_bad(device_table.create(
+                   reinterpret_cast<const std::uint64_t*>(input.value), result.key_count,
+                   &build, &device_table.value),
+                 "PhOnlineJitCreateTableFromDeviceKeys64Ex");
+    throw_if_bad(cuStreamSynchronize(stream.value), "cuStreamSynchronize(build)");
+    result.build_ms = elapsed_ms(start, steady_clock::now());
+
+    auto const export_start = steady_clock::now();
+    snapshot.SizeOfStruct = sizeof(snapshot);
+    throw_if_bad(device_table.query(device_table.value, &snapshot),
+                 "PhOnlineJitGetCudaDeviceTable");
+    descriptor = snapshot.Descriptor;
+    if (!decltype(device_index)::make(device_index, snapshot) ||
+        device_index.Count != result.key_count ||
+        (validate_membership && !snapshot.OrderedKeys) || (opts.verify && !snapshot.SlotToRowId)) {
+      throw std::runtime_error("Invalid CUDA pilot table");
+    }
+    result.table_data_bytes = descriptor.TableDataSizeInBytes;
+    result.table_data_elements = descriptor.Info.NumberOfTableElements;
+    result.table_data_element_size = descriptor.Info.AssignedElementSizeInBytes;
+    result.table_export_ms = elapsed_ms(export_start, steady_clock::now());
+  } else
 #endif
-  } else {
-    std::uint32_t const effective_build_threads =
-      (opts.build_threads > 0)
-        ? static_cast<std::uint32_t>(opts.build_threads)
-        : std::min<std::uint32_t>(
-            16u,
-            std::max<std::uint32_t>(1u, std::thread::hardware_concurrency()));
-    throw_if_bad(PhOnlineJitSetMaxConcurrency(context.value, effective_build_threads),
-                 "PhOnlineJitSetMaxConcurrency");
+  {
+    std::uint32_t create_flags = 0u;
+    if (opts.compact_pilot) {
+      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    }
+    if (opts.fastrange) {
+      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+    } else if (opts.bipartite) {
+      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+    }
+
+    auto build_start = steady_clock::now();
+    throw_if_bad(PhOnlineJitOpen(&context.value), "PhOnlineJitOpen");
+    if (opts.cuda_solve) {
+#ifdef PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE
+      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
+      auto const workers = static_cast<std::uint32_t>(std::max(1, opts.build_threads));
+#ifdef PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE
+      constexpr auto default_attempts = PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE;
+#else
+      constexpr auto default_attempts = 128u; // Early Chm02 SDKs lack the public constant.
+#endif
+      result.attempts_before_resize = opts.attempts_before_resize
+        ? static_cast<std::uint32_t>(opts.attempts_before_resize)
+        : default_attempts;
+      throw_if_bad(
+          PhOnlineJitSetCudaSolveOptions(
+              context.value, opts.device_ordinal, workers, result.attempts_before_resize),
+          "PhOnlineJitSetCudaSolveOptions");
+#else
+      throw std::runtime_error("This PerfectHash SDK does not support --cuda-solve");
+#endif
+    } else {
+      std::uint32_t const effective_build_threads =
+        (opts.build_threads > 0)
+          ? static_cast<std::uint32_t>(opts.build_threads)
+          : std::min<std::uint32_t>(
+              16u,
+              std::max<std::uint32_t>(1u, std::thread::hardware_concurrency()));
+      throw_if_bad(PhOnlineJitSetMaxConcurrency(context.value, effective_build_threads),
+                   "PhOnlineJitSetMaxConcurrency");
+    }
+    if (opts.initial_resizes > 0) {
+      throw_if_bad(PhOnlineJitSetCreateSeeds(
+                     context.value,
+                     static_cast<std::uint32_t>(opts.initial_resizes),
+                     nullptr,
+                     0u),
+                   "PhOnlineJitSetCreateSeeds");
+    }
+    throw_if_bad(PhOnlineJitCreateTable64Ex(context.value,
+                                            selected_hash,
+                                            build_keys.data(),
+                                            static_cast<std::uint64_t>(build_keys.size()),
+                                            create_flags,
+                                            &table.value),
+                 "PhOnlineJitCreateTable64Ex");
+    throw_if_bad(PhOnlineJitGetTableInfo(table.value, &cpu_table_info),
+                 "PhOnlineJitGetTableInfo");
+    auto build_stop = steady_clock::now();
+    result.build_ms = elapsed_ms(build_start, build_stop);
   }
-  if (opts.initial_resizes > 0) {
-    throw_if_bad(PhOnlineJitSetCreateSeeds(
-                   context.value,
-                   static_cast<std::uint32_t>(opts.initial_resizes),
-                   nullptr,
-                   0u),
-                 "PhOnlineJitSetCreateSeeds");
-  }
-  throw_if_bad(PhOnlineJitCreateTable64Ex(context.value,
-                                          selected_hash,
-                                          build_keys.data(),
-                                          static_cast<std::uint64_t>(build_keys.size()),
-                                          create_flags,
-                                          &table.value),
-               "PhOnlineJitCreateTable64Ex");
-  throw_if_bad(PhOnlineJitGetTableInfo(table.value, &cpu_table_info),
-               "PhOnlineJitGetTableInfo");
-  auto const table_hash =
-    static_cast<PH_ONLINE_JIT_HASH_FUNCTION>(cpu_table_info.HashFunctionId);
-  auto build_stop = steady_clock::now();
-  result.build_ms = elapsed_ms(build_start, build_stop);
   result.host_rss_after_build_bytes = current_rss_bytes();
   result.host_rss_delta_bytes =
     (result.host_rss_after_build_bytes >= result.host_rss_before_build_bytes)
@@ -3575,6 +3891,7 @@ benchmark_result run_benchmark(options const& opts)
   result.host_peak_rss_bytes = peak_rss_bytes();
 
   if (opts.analyze_slot_reuse) {
+    auto const table_hash = static_cast<PH_ONLINE_JIT_HASH_FUNCTION>(cpu_table_info.HashFunctionId);
     auto const warp_stats =
       analyze_slot_reuse_for_tile(probe_keys,
                                   table_hash,
@@ -3606,7 +3923,7 @@ benchmark_result run_benchmark(options const& opts)
   }
 
   std::vector<std::uint64_t> ordered_build_keys;
-  if (opts.verify || validate_membership) {
+  if (!opts.cuda_pilot && (opts.verify || validate_membership)) {
     auto const start = steady_clock::now();
     ordered_build_keys = make_ordered_build_keys(table.value, build_keys);
     if (validate_membership) {
@@ -3687,10 +4004,7 @@ benchmark_result run_benchmark(options const& opts)
     }
   }
 
-#ifdef PH_ONLINE_CUDA_ENABLE_AOT
-  PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
-#endif
-  if (!opts.embed_table_data) {
+  if (!opts.cuda_pilot && !opts.embed_table_data) {
     auto table_export_start = steady_clock::now();
 #ifdef PH_ONLINE_CUDA_ENABLE_AOT
     if (result.mode == compile_mode::aot) {
@@ -3707,7 +4021,7 @@ benchmark_result run_benchmark(options const& opts)
                  "PhOnlineJitGetCudaTableData");
     auto table_export_stop = steady_clock::now();
     result.table_export_ms = elapsed_ms(table_export_start, table_export_stop);
-  } else {
+  } else if (opts.embed_table_data) {
     result.table_data_bytes =
       static_cast<std::size_t>(cpu_table_info.NumberOfTableElements) *
       static_cast<std::size_t>(cpu_table_info.AssignedElementSizeInBytes);
@@ -3803,19 +4117,8 @@ benchmark_result run_benchmark(options const& opts)
     result.twophase_partitions = tp_plan.num_parts;
   }
 
-  // In exclusive-process mode the solver and lookup contexts must not
-  // overlap. Analysis-only runs never need a lookup context.
-  primary_context_handle primary_context;
-  CUcontext cu_context{};
-  throw_if_bad(cuDevicePrimaryCtxRetain(&cu_context, device), "cuDevicePrimaryCtxRetain");
-  primary_context.device = device;
-  primary_context.retained = true;
-  throw_if_bad(cuCtxSetCurrent(cu_context), "cuCtxSetCurrent");
-
-  std::size_t free_before_gpu = 0;
-  std::size_t total_gpu_mem = 0;
-  throw_if_bad(cuCtxSynchronize(), "cuCtxSynchronize(before meminfo)");
-  throw_if_bad(cudaMemGetInfo(&free_before_gpu, &total_gpu_mem), "cudaMemGetInfo(before)");
+  if (!primary_context.retained) { activate(); }
+  else { throw_if_bad(cuCtxSetCurrent(cu_context), "cuCtxSetCurrent(lookup)"); }
 
   module_handle module;
   if (result.mode != compile_mode::aot) {
@@ -3923,8 +4226,10 @@ benchmark_result run_benchmark(options const& opts)
 #endif
 
   device_memory d_keys;
-  device_memory d_ordered_build_keys;
-  device_memory d_table;
+  device_memory ordered_storage;
+  device_memory table_storage;
+  CUdeviceptr d_ordered_build_keys = 0;
+  CUdeviceptr d_table = 0;
   device_memory d_slot1;
   device_memory d_slot2;
   device_memory d_indexes;
@@ -3941,13 +4246,23 @@ benchmark_result run_benchmark(options const& opts)
   const std::size_t flush_bytes = opts.l2_flush_mb * 1024ull * 1024ull;
   auto alloc_start = steady_clock::now();
   throw_if_bad(cuMemAlloc(&d_keys.value, result.probe_key_bytes), "cuMemAlloc(keys)");
-  if (validate_membership) {
-    throw_if_bad(cuMemAlloc(&d_ordered_build_keys.value, result.key_bytes),
-                 "cuMemAlloc(ordered_build_keys)");
-  }
-  if (!opts.embed_table_data) {
-    throw_if_bad(cuMemAlloc(&d_table.value, std::max<std::size_t>(result.table_data_bytes, 16u)),
-                 "cuMemAlloc(table)");
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+  if (opts.cuda_pilot) {
+    d_table = reinterpret_cast<CUdeviceptr>(snapshot.TableData);
+    d_ordered_build_keys = reinterpret_cast<CUdeviceptr>(snapshot.OrderedKeys);
+  } else
+#endif
+  {
+    if (validate_membership) {
+      throw_if_bad(cuMemAlloc(&ordered_storage.value, result.key_bytes),
+                   "cuMemAlloc(ordered_build_keys)");
+      d_ordered_build_keys = ordered_storage.value;
+    }
+    if (!opts.embed_table_data) {
+      throw_if_bad(cuMemAlloc(&table_storage.value, std::max<std::size_t>(result.table_data_bytes, 16u)),
+                   "cuMemAlloc(table)");
+      d_table = table_storage.value;
+    }
   }
   if (result.lookup == lookup_mode::split) {
     throw_if_bad(cuMemAlloc(&d_slot1.value, probe_keys.size() * sizeof(std::uint32_t)),
@@ -3992,6 +4307,7 @@ benchmark_result run_benchmark(options const& opts)
   result.alloc_ms = elapsed_ms(alloc_start, alloc_stop);
   result.vram_explicit_bytes = result.probe_key_bytes +
                                (validate_membership ? result.key_bytes : 0) +
+                               (opts.cuda_pilot && opts.verify ? result.key_count * sizeof(std::uint32_t) : 0) +
                                (!opts.embed_table_data ? result.table_data_bytes : 0) +
                                (probe_keys.size() * sizeof(std::uint32_t)) +
                                ((result.lookup == lookup_mode::split)
@@ -4005,18 +4321,18 @@ benchmark_result run_benchmark(options const& opts)
   // charging the next one so probe upload doesn't inflate per-table setup.
   throw_if_bad(cuMemcpyHtoD(d_keys.value, probe_keys.data(), result.probe_key_bytes), "cuMemcpyHtoD");
   throw_if_bad(cuStreamSynchronize(nullptr), "cuStreamSynchronize(keys)");
-  if (validate_membership) {
+  if (ordered_storage.value) {
     auto const start = steady_clock::now();
-    throw_if_bad(cuMemcpyHtoD(d_ordered_build_keys.value,
+    throw_if_bad(cuMemcpyHtoD(d_ordered_build_keys,
                               ordered_build_keys.data(),
                               result.key_bytes),
                  "cuMemcpyHtoD(ordered_build_keys)");
     throw_if_bad(cuStreamSynchronize(nullptr), "cuStreamSynchronize(ordered_build_keys)");
     result.membership_setup_ms += elapsed_ms(start, steady_clock::now());
   }
-  if (!opts.embed_table_data) {
+  if (table_storage.value) {
     auto table_h2d_start = steady_clock::now();
-    throw_if_bad(cuMemcpyHtoD(d_table.value,
+    throw_if_bad(cuMemcpyHtoD(d_table,
                               table_data.value,
                               result.table_data_bytes),
                  "cuMemcpyHtoD(table)");
@@ -4027,8 +4343,9 @@ benchmark_result run_benchmark(options const& opts)
   auto h2d_stop = steady_clock::now();
   result.h2d_ms = elapsed_ms(h2d_start, h2d_stop);
 
-  stream_handle stream;
-  throw_if_bad(cuStreamCreate(&stream.value, CU_STREAM_DEFAULT), "cuStreamCreate");
+  if (!stream.value) {
+    throw_if_bad(cuStreamCreate(&stream.value, CU_STREAM_DEFAULT), "cuStreamCreate");
+  }
 
   if (result.l2_persist_requested != l2_persist_mode::off) {
     if (result.l2_persist_requested == l2_persist_mode::on &&
@@ -4083,7 +4400,7 @@ benchmark_result run_benchmark(options const& opts)
               const std::size_t effective_window_bytes =
                 std::min(window_bytes, effective_persist_limit);
               CUstreamAttrValue attr{};
-              attr.accessPolicyWindow.base_ptr = reinterpret_cast<void*>(d_table.value);
+              attr.accessPolicyWindow.base_ptr = reinterpret_cast<void*>(d_table);
               attr.accessPolicyWindow.num_bytes = effective_window_bytes;
               attr.accessPolicyWindow.hitRatio = 1.0f;
               attr.accessPolicyWindow.hitProp = CU_ACCESS_PROPERTY_PERSISTING;
@@ -4118,10 +4435,10 @@ benchmark_result run_benchmark(options const& opts)
     auto launch = [&] {
       throw_if_bad(perfecthash::cuda::Launch(
                      plan,
-                     reinterpret_cast<const void*>(d_table.value),
+                     reinterpret_cast<const void*>(d_table),
                      reinterpret_cast<const void*>(d_keys.value),
                      reinterpret_cast<std::uint32_t*>(d_indexes.value),
-                     reinterpret_cast<const void*>(d_ordered_build_keys.value),
+                     reinterpret_cast<const void*>(d_ordered_build_keys),
                      stream.value),
                    "Launch(AOT)");
     };
@@ -4141,16 +4458,22 @@ benchmark_result run_benchmark(options const& opts)
         : 0u;
     void* embedded_params_no_check[] = {&d_keys.value, &d_indexes.value, &count};
     void* embedded_params_check[] = {
-      &d_keys.value, &d_ordered_build_keys.value, &build_key_count, &d_indexes.value, &count};
-    void* detached_params_no_check[] = {&d_keys.value, &d_table.value, &d_indexes.value, &count};
+      &d_keys.value, &d_ordered_build_keys, &build_key_count, &d_indexes.value, &count};
+    void* detached_params_no_check[] = {&d_keys.value, &d_table, &d_indexes.value, &count};
     void* detached_params_check[] = {
-      &d_keys.value, &d_ordered_build_keys.value, &build_key_count, &d_table.value, &d_indexes.value, &count};
+      &d_keys.value, &d_ordered_build_keys, &build_key_count, &d_table, &d_indexes.value, &count};
+    auto params = opts.embed_table_data
+      ? (validate_membership ? embedded_params_check : embedded_params_no_check)
+      : (validate_membership ? detached_params_check : detached_params_no_check);
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+    void* device_params[] = {
+      &d_keys.value, &device_index, &d_ordered_build_keys, &d_indexes.value, &count};
+    if (opts.cuda_pilot) { params = device_params; }
+#endif
     auto kernel_timings = run_probe_iterations(
       fn,
       stream.value,
-      opts.embed_table_data
-        ? (validate_membership ? embedded_params_check : embedded_params_no_check)
-        : (validate_membership ? detached_params_check : detached_params_no_check),
+      params,
       result.blocks,
       opts.threads,
       dyn_smem,
@@ -4187,11 +4510,11 @@ benchmark_result run_benchmark(options const& opts)
     void* probe_embedded_params[] = {
       &d_tp_part_offsets.value, &d_tp_binned_local_slot.value, &d_tp_binned_orig_idx.value, &phase2_out_ptr};
     void* probe_detached_params[] = {
-      &d_table.value, &d_tp_part_offsets.value, &d_tp_binned_local_slot.value,
+      &d_table, &d_tp_part_offsets.value, &d_tp_binned_local_slot.value,
       &d_tp_binned_orig_idx.value, &phase2_out_ptr};
     void* finalize_no_check_params[] = {&d_keys.value, &invalid_ptr, &d_indexes.value, &count};
     void* finalize_check_params[] = {
-      &d_keys.value, &invalid_ptr, &d_ordered_build_keys.value, &build_key_count, &d_indexes.value, &count};
+      &d_keys.value, &invalid_ptr, &d_ordered_build_keys, &build_key_count, &d_indexes.value, &count};
 
     const bool need_finalize =
       !coalesced_out && (validate_membership || cpu_table_info.IndexMask != 0xFFFFFFFFu);
@@ -4233,7 +4556,7 @@ benchmark_result run_benchmark(options const& opts)
     void* compute_params[] = {&d_keys.value, &d_slot1.value, &d_slot2.value, &count};
     void* gather_embedded_params[] = {&d_slot1.value, &d_slot2.value, &d_indexes.value, &count};
     void* gather_detached_params[] = {
-      &d_slot1.value, &d_slot2.value, &d_table.value, &d_indexes.value, &count};
+      &d_slot1.value, &d_slot2.value, &d_table, &d_indexes.value, &count};
     auto const split_stats = run_split_probe_iterations(
       compute_slots_function,
       compute_params,
@@ -4254,7 +4577,7 @@ benchmark_result run_benchmark(options const& opts)
     result.kernel_max_ms = split_stats.total.max;
   } else if (result.lookup == lookup_mode::warpcache) {
     void* embedded_params[] = {&d_keys.value, &d_indexes.value, &count};
-    void* detached_params[] = {&d_keys.value, &d_table.value, &d_indexes.value, &count};
+    void* detached_params[] = {&d_keys.value, &d_table, &d_indexes.value, &count};
     auto kernel_timings = run_probe_iterations(
       warpcache_function,
       stream.value,
@@ -4273,7 +4596,7 @@ benchmark_result run_benchmark(options const& opts)
     result.kernel_max_ms = stats.max;
   } else {
     void* embedded_params[] = {&d_keys.value, &d_indexes.value, &count};
-    void* detached_params[] = {&d_keys.value, &d_table.value, &d_indexes.value, &count};
+    void* detached_params[] = {&d_keys.value, &d_table, &d_indexes.value, &count};
     auto kernel_timings = run_probe_iterations(
       blocksort_function,
       stream.value,
@@ -4339,6 +4662,26 @@ benchmark_result run_benchmark(options const& opts)
 
   if (opts.verify) {
     auto verify_start = steady_clock::now();
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+    if (opts.cuda_pilot) {
+      // Independently reconstruct the membership oracle from the original
+      // keys and row permutation. Never download the table or ordered keys.
+      std::vector<std::uint32_t> rows(result.key_count);
+      throw_if_bad(cudaMemcpyAsync(rows.data(), snapshot.SlotToRowId,
+                                   rows.size() * sizeof(rows[0]), cudaMemcpyDeviceToHost,
+                                   stream.value), "cudaMemcpyAsync(slot_to_row)");
+      throw_if_bad(cuStreamSynchronize(stream.value), "cuStreamSynchronize(slot_to_row)");
+      ordered_build_keys.reserve(rows.size());
+      std::vector<bool> seen(rows.size());
+      for (auto row : rows) {
+        if (row >= rows.size() || seen[row]) {
+          throw std::runtime_error("Invalid CUDA pilot slot-to-row permutation");
+        }
+        seen[row] = true;
+        ordered_build_keys.push_back(build_keys[row]);
+      }
+    }
+#endif
     verify_indexes(indexes,
                    ordered_build_keys,
                    probe_keys,
@@ -4362,6 +4705,9 @@ benchmark_result run_benchmark(options const& opts)
     }
   }
 
+#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+  if (opts.cuda_pilot) { device_table.release(); }
+#endif
   return result;
 }
 

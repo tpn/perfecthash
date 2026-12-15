@@ -120,3 +120,33 @@
 - [x] Confirm the optional CUDA pilot builder works with detached lookup and document the CPU benchmark setting.
 - [x] Use the selected CUDA toolkit for a fetched Chm02 build when AOT is off and nvcc is outside PATH.
 - [x] Preserve compiler discovery on PATH when the selected NVRTC toolkit cannot link a CUDA program.
+
+## CUDA join and key remapping
+
+- [x] Build and verify a device-resident exact join and dictionary remap with CompactPilot, direct addressing and optional cuCollections.
+- [x] Exercise device input and Chm02 solving in the online CUDA benchmark.
+- [x] Verify both examples against the source tree and a separate SDK.
+- [x] Check the installed device-key API and omit unused remap payloads.
+- [x] Keep Windows CPU solving independent of the CUDA solver DLL at startup.
+- [x] Verify Windows solver exports for the standalone join example.
+- [x] Restrict the NVRTC solver dependency search to the SDK loader's directories.
+- [x] Keep the Windows join SDK check in standalone copies and stage the solver's companion CUDA runtime when needed.
+- [x] Check the Windows SDK in an isolated NVRTC copy and refresh optional runtime staging on incremental builds.
+- [x] Keep SDK directory names literal when tracking the optional runtime.
+- [x] Check imported join SDKs in parent builds and stage the runtime used by source-built solvers.
+- [x] Skip shared-kernel setup when a short probe batch cannot use automatic staging.
+- [x] Preserve the Windows DLL inspection tool across configuration and staging.
+- [x] Check the staging tool fallback after changing build environments.
+- [x] Keep the original linker directory separate from the build shell's inspector search.
+- [x] Retain the standard CMake program search when staging the Windows solver.
+- [x] Preserve the shell fallback when the CMake environment still names the previous tool.
+- [x] Explain how to restore optional solver staging when DLL inspection fails.
+- [x] Distinguish configure-time SDK detection from build-time runtime staging in the NVRTC instructions.
+- [x] Cover cross-toolchain export checks and staging of source-built solvers in the Windows instructions.
+- [x] Give a single staging recovery path that also works when CMake has no cached inspector.
+- [x] Keep the online benchmark usable without the optional solver at startup and honor a custom Windows SDK runtime directory.
+- [x] Prefer the paired Windows solver DLL and check Linux solver startup dependencies.
+- [x] Match solver DLLs to selected core configurations, honor SDK exclusions and check fallback exports.
+- [x] Preserve host emit timing and probe eligible solver libraries across SDK layouts.
+- [x] Allow a matching Linux solver beside an explicitly selected online library in a nested SDK.
+- [x] Match the flat Release DLL fallback for parent Windows targets and clarify legacy CUDA context ownership.

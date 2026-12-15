@@ -87,3 +87,34 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-13 verified the CUDA pilot builder with 4,096 and 1,048,576 build keys, detached PTX and AOT lookup, and 1,048,576 mixed probes. Direct lookup passed at both sizes and shared memory passed at 4,096 keys.
 - 2026-12-13 verified a fetched Chm02 build with AOT off and nvcc outside PATH. CUDA 12.8 and 13.5 configured with the toolkit compiler. The CUDA 13.5 build verified 1,048,576 mixed probes with PTX lookup.
 - 2026-12-13 selected an NVRTC toolkit without the static CUDA runtime. Both AUTO and OFF built the Chm02 solver with nvcc on PATH and verified 1,048,576 mixed probes. Explicit compiler settings still took precedence.
+- 2026-12-14 added `cpp-cuda-device-view-join-remap` and exercised generated and file-backed inputs with CUDA 12.8 and 13.5. The SDK build also passed with optional cuCollections controls. A negative test that skipped full-key equality accepted a miss sharing the member's slot and fingerprint.
+- 2026-12-14 verified online `--cuda-pilot` lookup with PTX, LTO and AOT using a CUDA SDK. Checked that a fetched CPU-only build ignores a separate local CUDA library. Traced a batched Chm02 solve with Nsight Systems.
+- 2026-12-14 checked the join example in-tree and against an installed SDK with and without cuCollections. The file test caught reversed row and payload fields and an incorrect value in a direct-address hole. Checked DLL selection with simulated Windows toolkit layouts.
+- 2026-12-14 tested NVRTC configuration with older CUDA libraries and parent-supplied SDK targets. A missing device-key function disabled the optional pilot mode while CPU solving still worked. Rebuilt the join example with missing and replaced runtime files in simulated Windows layouts.
+- 2026-12-14 checked detection of Windows device-key exports with cross-compiled DLLs. A stale runtime with the missing function present only as an import left the optional solver disabled. Compiled PTX and LTO with CUDA 12.8, CUDA 13.5 and a mixed C header and libcudacxx layout.
+- 2026-12-14 tested an installed SDK imported by a parent CMake project. All four CUDA smoke tests passed. Checked Windows imports with current and older libraries and verified the inspection fallback when the first tool was unavailable.
+- 2026-12-14 checked the NVRTC device-key probe with a relocated CUDA runtime and with imports mapped from an empty build type. The probe agreed with the selected SDK configuration.
+- 2026-12-14 verified standalone join configuration with current and older SDK components. A remap-only run succeeded with the payload allocation blocked. Rechecked all join tests in-tree and with both standalone builds.
+- 2026-12-14 inspected Windows cross-builds with different CUDA runtime versions for the online example and its optional solver. The driver no longer imports the solver at startup. Checked error handling and release order with a simulated loader.
+- 2026-12-14 checked Windows DLL exports for multiple SDK configurations with cross-compiled fixtures. Both examples rejected a stale runtime with a current import library. Verified the NVRTC solver's dependency search flags with a simulated loader.
+- 2026-12-14 tested the join example in an isolated directory with its own DLL checker. Cross-built the NVRTC driver against SDKs using older CUDA runtime DLLs and checked the staged files after changes to each SDK.
+- 2026-12-14 tested an isolated NVRTC directory with Ninja. Removing, replacing and restoring the solver's companion runtime refreshed the staged set. Replacing the solver DLL updated pilot availability without manual reconfiguration.
+- 2026-12-14 checked an SDK directory containing brackets with a competing DLL in a nearby directory. Incremental builds used only the runtime beside the selected solver.
+- 2026-12-14 checked automatic staging with short and long probe columns and with explicit storage choices. The eligibility checks now precede shared-kernel setup. The device instructions were unchanged.
+- 2026-12-14 tested the join example as a subdirectory of C and CUDA projects with imported SDKs. Checked Windows runtime staging after linking both source-built and imported solver DLLs in cross-builds.
+- 2026-12-14 verified that incremental builds used the DLL inspector selected at configure time. Tested with a simulated inspector outside the build environment's search path and with an invalid companion location.
+- 2026-12-14 verified fallback to a working build-time inspector when the original tool was still present but failed. A working configured inspector retained priority.
+- 2026-12-14 tested independent inspector paths with a failed tool beside the original linker and with a bracket in the tool directory. The build used the working inspector and staged the expected DLL.
+- 2026-12-14 checked the staging fallback with the replacement inspector available only through `CMAKE_PROGRAM_PATH` or only through `PATH`.
+- 2026-12-14 set the build shell's `CMAKE_PROGRAM_PATH` environment variable to the original tool directory. A failed configured inspector still allowed the working tool on `PATH` to stage the companion DLL.
+- 2026-12-14 reproduced the staging diagnostic with a broken first `dumpbin` on `PATH`. Putting the working tool first restored the extra CUDA runtime in the staging test.
+- 2026-12-14 checked the DLL export test with a failed cached inspector. Overriding its path when rerunning CMake restored export detection.
+- 2026-12-14 repeated the configure-time DLL check without `dumpbin`. Pointing `CMAKE_OBJDUMP` to the MinGW inspector restored export detection.
+- 2026-12-14 simplified NVRTC staging recovery to use an explicit inspector path for both imported and locally built solver targets.
+- 2026-12-15 verified Linux Debug and Release startup and CPU CompactPilot with the optional solver removed, and restored device-key construction with the selected library.
+- 2026-12-15 checked Windows staging in a MinGW cross-build with a custom SDK runtime directory, including a same-name toolkit DLL that staging must preserve.
+- 2026-12-15 checked Windows solver discovery with a stale DLL in the import library directory. Added a Linux startup dependency check that rejects a directly linked solver.
+- 2026-12-15 checked Debug and Release solver staging with a flat Release runtime, an older preferred DLL and an alias into an excluded SDK.
+- 2026-12-15 verified that the solver search rejects excluded SDK symlinks and skips stale runtime candidates. Restored the original boundary for host source emission timing.
+- 2026-12-15 checked Linux SDK overrides with an outer prefix listed first. A solver beside the selected online library stayed available and an alias into another SDK stayed disabled.
+- 2026-12-15 cross-built a parent project with a static Windows online target. Release staged the solver from the flat bin directory and Debug ignored it.
