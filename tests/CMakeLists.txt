@@ -1254,6 +1254,13 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         )
 
         add_test(
+            NAME perfecthash.cuda.chm02.best-graph
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_best_graph.py
+                --exe $<TARGET_FILE:PerfectHashCreateExe>
+                --library-dir $<TARGET_FILE_DIR:PerfectHash>
+        )
+
+        add_test(
             NAME perfecthash.cuda.chm02.load-index-roundtrip
             COMMAND perfecthash_unit_tests
                 --gtest_filter=PerfectHashOnlineTests.Chm02FileSaveLoadAndIndexAssigned16And32
@@ -1262,6 +1269,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         set_tests_properties(
             perfecthash.cuda.cmake.arch-default
             perfecthash.cuda.chm02.bipartite-fastrange-resize
+            perfecthash.cuda.chm02.best-graph
             perfecthash.cuda.chm02.load-index-roundtrip
             perfecthash.cuda.chm02.hologram.nofileio
             perfecthash.cuda.chm02.hologram.fileio
