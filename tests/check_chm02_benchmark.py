@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import benchmark_chm02 as bench
@@ -190,7 +190,7 @@ class RunnerTests(unittest.TestCase):
                 patch.dict(os.environ, clear=True),
                 patch.object(os, "access", return_value=True),
                 patch.object(bench, "libraries", return_value=[exe]),
-                patch.object(bench.ctypes, "CDLL", return_value=driver),
+                patch.object(bench.ctypes, "CDLL", return_value=driver) as load,
                 patch.object(bench.subprocess, "Popen", side_effect=simulate),
                 # All three widths and both limits finish before a late poll.
                 patch.object(
@@ -200,6 +200,17 @@ class RunnerTests(unittest.TestCase):
                 ),
             ):
                 bench.main()
+                load.assert_called_once_with("libcuda.so.1")
+                load.reset_mock()
+                load.side_effect = [OSError(), driver]
+                self.assertEqual(bench.visible_uuids(devices), uuids)
+                self.assertEqual(
+                    load.call_args_list, [call("libcuda.so.1"), call("libcuda.so")]
+                )
+                load.side_effect = OSError()
+                with self.assertRaises(OSError):
+                    bench.visible_uuids(devices)
+                load.side_effect = None
                 driver.cuDeviceGet.side_effect = lambda ptr, _: get_device(ptr, 0)
                 with self.assertRaisesRegex(ValueError, "distinct"):
                     bench.visible_uuids(devices)

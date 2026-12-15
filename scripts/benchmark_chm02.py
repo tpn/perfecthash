@@ -424,7 +424,10 @@ def visible_uuids(devices):
     """Resolve CUDA ordinals after any inherited visibility mask or reordering."""
     if "MIG-" in os.getenv("CUDA_VISIBLE_DEVICES", ""):
         raise ValueError("--shard requires whole GPUs")
-    driver = ctypes.CDLL("libcuda.so.1")
+    try:
+        driver = ctypes.CDLL("libcuda.so.1")
+    except OSError:
+        driver = ctypes.CDLL("libcuda.so")
 
     def check(status):
         if status:

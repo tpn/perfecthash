@@ -121,8 +121,9 @@ of edges deleted on failed attempts. At widths 1, 2, 4 and 8 it also checks
 each rank's rejection counts and deletion maximum against the serial peel.
 
 Use whole GPUs. Before timing, the runner resolves the requested CUDA
-ordinals to device UUIDs through `libcuda.so.1`, honoring the inherited
-`CUDA_VISIBLE_DEVICES`. Each child sees just its UUID as device 0.
+ordinals to device UUIDs, honoring the inherited `CUDA_VISIBLE_DEVICES`.
+Like the CLI, the runner loads `libcuda.so.1` first and falls back to
+`libcuda.so` if necessary. Each child sees just its UUID as device 0.
 The `rank-*` directories retain commands, logs, CSVs and process records
 with the requested UUID and PID. Check actual overlap with a trace.
 
