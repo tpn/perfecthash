@@ -985,9 +985,6 @@ TEST(PerfectHashOnlineJitTests, Downsized64Bmi2BatchChunkBoundariesParity) {
 }
 #endif // defined(PH_HAS_RAWDOG_JIT)
 
-constexpr auto kResizeLimit = static_cast<int32_t>(
-    PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED | 0x80000000u);
-
 TEST(PerfectHashOnlineJitTests, NoTableResizeIsPerCreation) {
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
@@ -1103,19 +1100,28 @@ static void CheckChm02LowestAttemptAcrossWorkers(PH_ONLINE_JIT_CONTEXT *raw) {
     PH_ONLINE_JIT_TABLE *missing = nullptr;
     EXPECT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMulshrolate2RX,
                                          keys.data(), count, flags | fixed,
-                                         &missing), kResizeLimit);
+                                         &missing),
+              PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED);
     EXPECT_EQ(missing, nullptr);
 
     // The next attempt wins at the original size. Omitting the flag on a
     // subsequent call must restore the usual resize behavior.
-    for (uint32_t budget : {68u, 67u, 128u}) {
+    struct Case {
+      uint32_t budget;
+      uint32_t create_flags;
+    };
+    const Case cases[] = {{68, flags | fixed}, {68, flags},
+                          {67, flags}, {128, flags}};
+    for (const auto &item : cases) {
+      const auto budget = item.budget;
       SCOPED_TRACE(budget);
+      SCOPED_TRACE(item.create_flags);
       ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, ordinal, workers, budget),
                 S_OK);
       PH_ONLINE_JIT_TABLE *created = nullptr;
       ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMulshrolate2RX,
                                            keys.data(), count,
-                                           budget == 68 ? flags | fixed : flags,
+                                           item.create_flags,
                                            &created), S_OK);
       std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
           table(created, &PhOnlineJitReleaseTable);
@@ -2318,7 +2324,7 @@ TEST(PerfectHashOnlineJitTests,
                       PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
                       PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE,
                   &raw_holo),
-              kResizeLimit);
+              PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED);
     EXPECT_EQ(raw_holo, nullptr);
     ASSERT_GE(PhOnlineJitCreateTable32Ex(
                   ctx.get(),

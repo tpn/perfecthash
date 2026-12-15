@@ -112,9 +112,11 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 
 //
 // Keep the original graph size for this creation. InitialResizes must
-// be zero. Use the CUDA attempt budget below or 4096 attempts on the
-// CPU. Exhaustion returns a negative status and a null table. This flag
-// applies to Chm01 and Chm02 only and is incompatible with COMPACT_PILOT.
+// be zero. CPU searches stop at a threshold of 4096 attempts (concurrent
+// workers may finish additional attempts). For equal attempt budgets, use
+// one CPU worker and set the CUDA budget below to 4096. Exhaustion returns
+// PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED (0xE0040082)
+// and a null table. This flag is incompatible with COMPACT_PILOT.
 //
 
 #define PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE    (1u << 9)
