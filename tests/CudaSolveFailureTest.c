@@ -2634,6 +2634,103 @@ ResetWithWideBatchCheck(
 }
 
 //
+// The known winner at subsequence 1,900 needs a raw multiplier. With a
+// base of 1,832, rank 3 of 8 must switch to raw draws at global attempt
+// 68 (local attempt 9). Advancing just the RNG would normalize that draw.
+//
+
+static
+int
+CheckAttemptShard(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) PULONG Keys
+    )
+{
+    const struct {
+        ULONG Rank;
+        ULONG Count;
+        ULONG Limit;
+        ULONGLONG Base;
+        HRESULT Expected;
+    } Cases[] = {
+        { 3, 8, 8, 1832,
+          PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED },
+        { 3, 8, 9, 1832, S_OK },
+        { 3, 8, 238, 0, S_OK },
+        { 1, 2, 950, 0, S_OK },
+        { 0, 1, 1900, 0, S_OK },
+        { 3, 8, 9, ~0ULL - 67, PH_E_INVALID_TABLE_CREATE_PARAMETERS },
+        { 3, 8, 0, 0, PH_E_INVALID_TABLE_CREATE_PARAMETERS },
+        { 8, 8, 1, 0, E_INVALIDARG }
+    };
+    ULONG Index;
+    ULONG Ordinal = Online->CuDeviceOrdinal;
+    HRESULT Result;
+    PTABLE_INFO_ON_DISK Info;
+    PPERFECT_HASH_TABLE Table = NULL;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[8] = { 0 };
+
+    InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
+    Flags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
+    Create.NumberOfElements = ARRAYSIZE(Params);
+    Params[2].Id = TableCreateParameterRngSeedId;
+    Params[2].AsULongLong = 12345;
+    Params[4].Id = TableCreateParameterMaxNumberOfTableResizesId;
+    Params[4].AsULong = 0;
+    Params[5].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[6].Id = TableCreateParameterRngSubsequenceId;
+    Params[7].Id = TableCreateParameterCuAttemptShardId;
+    for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
+        Params[5].AsULong = Cases[Index].Limit;
+        Params[6].AsULongLong = Cases[Index].Base;
+        Params[7].AsCuAttemptShard[0] = Cases[Index].Rank;
+        Params[7].AsCuAttemptShard[1] = Cases[Index].Count;
+        Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+            Online->Online,
+            PerfectHashChm02AlgorithmId,
+            PerfectHashHashMulshrolate2RXFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            NumberOfKeys,
+            Keys,
+            NULL,
+            &Flags,
+            &Create,
+            1,
+            &Table
+        );
+        if (Result != Cases[Index].Expected) {
+            goto Error;
+        }
+        if (Result != S_OK && !Table) {
+            continue;
+        }
+        if (Result != S_OK || !Table || !Table->TableInfoOnDisk) {
+            goto Error;
+        }
+        Info = Table->TableInfoOnDisk;
+        if (Table->RngSubsequence != 1900 ||
+            Info->NumberOfAttempts != Cases[Index].Limit ||
+            Info->NumberOfTableResizeEvents ||
+            Info->Seed1 != 1828714831u || Info->Seed2 != 3552235572u ||
+            Info->Seed3 != 153033472u) {
+            goto Error;
+        }
+        RELEASE(Table);
+    }
+    return 0;
+
+Error:
+    fprintf(stderr, "Shard case %u: 0x%08x\n",
+            (unsigned)Index, (unsigned)Result);
+    RELEASE(Table);
+    return 1;
+}
+
+//
 // The first acyclic graph for these sorted keys is attempt 1,900, inside
 // a partial final wave. Stopping at 1,848 leaves a final 32-candidate V1
 // packet on wide scratch. Replay each committed candidate with scalar CUDA.
@@ -2666,12 +2763,15 @@ CheckWideBatch(
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
 
-    if (Result != S_OK) {
-        return FAILED(Result) ? 1 : 0;
-    }
     for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
         ULONG Mix = (Offset ^ (Offset >> 7)) * 0x9e3779b9u;
         Keys[Offset] = 1 + Offset * 4 + (Mix >> 30);
+    }
+    if (CheckAttemptShard(Online, ARRAYSIZE(Keys), Keys)) {
+        return 1;
+    }
+    if (Result != S_OK) {
+        return FAILED(Result) ? 1 : 0;
     }
 
     InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);

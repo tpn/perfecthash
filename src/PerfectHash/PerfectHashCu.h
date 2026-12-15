@@ -222,10 +222,12 @@ typedef struct _PH_CU_KERNEL {
 } PH_CU_KERNEL, *PPH_CU_KERNEL;
 
 //
-// Both optional screening entry points accept the same private packet.
+// The optional screening entry points accept the same private packet.
 // V1 accepts up to 32 candidates. V2 also accepts 33 to 128 candidates
 // with at most 64 rows and 32,768 vertices. These limits are part of the
-// V2 contract. Neither version changes the graph layout or commit order.
+// V2 contract. V3 uses the V2 limits and requires Reserved to contain
+// the same nonzero stride as Stride for logical attempts. V1 and V2
+// require Reserved == 0 and use Stride only for RNG subsequences.
 //
 
 #define PH_CU_MAX_CANDIDATES 32u
@@ -700,6 +702,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     BOOLEAN UseBatch;
     BOOLEAN LaunchOverrides;
     BOOLEAN ValidateBatch;
+    PPH_CU_LAUNCH_BATCH LaunchShardBatch;
 
 } PH_CU_RUNTIME_CONTEXT, *PPH_CU_RUNTIME_CONTEXT;
 

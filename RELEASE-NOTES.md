@@ -12,6 +12,8 @@
 ## Unreleased
 
 ### Added
+- Added `--CuAttemptShard=R,W` to split a fixed-size Chm02 Philox search
+  across independent GPU processes. [Each rank searches every Wth attempt](docs/chm02-cuda-mainline.md#splitting-a-search-across-independent-processes).
 - Added `--BinaryOnly` to create and bulk create. It saves the table and
   its `:Info` metadata without generating source files or build projects.
   Successful binary-only reruns archive the previous table directory

@@ -4029,7 +4029,8 @@ IsValidPerfectHashCuRngId(
     ENTRY(CuDevicesKernelRuntimeTargetInMilliseconds)                \
     ENTRY(CuCudaDevRuntimeLibPath)                                   \
     ENTRY(CuNumberOfRandomHostSeeds)                                 \
-    LAST_ENTRY(Remark)
+    ENTRY(Remark)                                                    \
+    LAST_ENTRY(CuAttemptShard)
 
 #define TABLE_CREATE_PARAMETER_TABLE_ENTRY(ENTRY) \
     TABLE_CREATE_PARAMETER_TABLE(ENTRY, ENTRY, ENTRY)
@@ -4310,6 +4311,7 @@ typedef struct _PERFECT_HASH_TABLE_CREATE_PARAMETER {
         PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID AsBestCoverageType;
         VALUE_ARRAY AsValueArray;
         KEYS_SUBSET AsKeysSubset;
+        ULONG AsCuAttemptShard[2];  // Zero-based rank and shard count.
         SEED_MASK_COUNTS AsSeedMaskCounts;
     };
 } PERFECT_HASH_TABLE_CREATE_PARAMETER;

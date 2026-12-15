@@ -1369,6 +1369,36 @@ Return Value:
     ASSERT(RTL_LAST_CHAR(ValueString) == L'\0');
 
     //
+    // This pair has fixed length. Parse directly into the parameter
+    // instead of allocating an array. A partial parse or wrap could
+    // silently assign two workers the same shard.
+    //
+
+    if (IS_EQUAL(CuAttemptShard)) {
+        ULONG Part = 0;
+        ULONG Digit;
+        PULONG Pair = LocalParam.AsCuAttemptShard;
+
+        Count = ValueString->Length / sizeof(WCHAR);
+        for (Index = 0; Index < Count; Index++) {
+            if (Source[Index] == L',' && Index != 0 && Part == 0) {
+                Part++;
+                continue;
+            }
+            Digit = (ULONG)(Source[Index] - L'0');
+            if (Digit > 9 || Pair[Part] > (UINT32_MAX - Digit) / 10) {
+                return E_INVALIDARG;
+            }
+            Pair[Part] = Pair[Part] * 10 + Digit;
+        }
+        if (Pair[0] >= Pair[1]) {
+            return E_INVALIDARG;
+        }
+        LocalParam.Id = TableCreateParameterCuAttemptShardId;
+        goto AddParam;
+    }
+
+    //
     // Attempt to convert the value string into an integer representation.  We
     // use 0 as the base in order to leverage the automatic hex/octal/decimal
     // parsing logic.

@@ -674,6 +674,8 @@ Return Value:
     BOOLEAN SawResizeLimit = FALSE;
     BOOLEAN SawInitialResizes = FALSE;
     BOOLEAN SawResizeThreshold = FALSE;
+    ULONG CuConcurrency = 0;
+    BOOLEAN IncompatibleCuRng = FALSE;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
     PPERFECT_HASH_CONTEXT Context;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
@@ -696,6 +698,8 @@ Return Value:
 
     GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
     FixedAttempts = 0;
+    Table->CuAttemptRank = 0;
+    Table->CuAttemptStride = 0;
     Context->FixedAttempts = 0;
     Context->SolveDeadlineMilliseconds = 0;
     Table->MaxSolveTimeInSeconds = 0;
@@ -836,17 +840,39 @@ Return Value:
 
                 break;
 
-            case TableCreateParameterCuRngId:
-            case TableCreateParameterCuRngSeedId:
+            case TableCreateParameterCuAttemptShardId:
+                if (Table->CuAttemptStride ||
+                    Table->TableCreateFlags.FindBestGraph ||
+                    Param->AsCuAttemptShard[0] >= Param->AsCuAttemptShard[1]) {
+                    return E_INVALIDARG;
+                }
+                Table->CuAttemptRank = Param->AsCuAttemptShard[0];
+                Table->CuAttemptStride = Param->AsCuAttemptShard[1];
+                break;
+
+            case TableCreateParameterCuConcurrencyId:
+                CuConcurrency = Param->AsULong;
+                break;
+
             case TableCreateParameterCuRngSubsequenceId:
             case TableCreateParameterCuRngOffsetId:
+                IncompatibleCuRng |= (Param->AsULongLong != 0);
+                break;
+
+            case TableCreateParameterCuRngSeedId:
+                IncompatibleCuRng |= (Param->AsULongLong != Context->RngSeed);
+                break;
+
+            case TableCreateParameterCuNumberOfRandomHostSeedsId:
+                IncompatibleCuRng = TRUE;
+                break;
+
+            case TableCreateParameterCuRngId:
             case TableCreateParameterCuDevicesId:
             case TableCreateParameterCuPtxPathId:
-            case TableCreateParameterCuConcurrencyId:
             case TableCreateParameterCuDevicesBlocksPerGridId:
             case TableCreateParameterCuCudaDevRuntimeLibPathId:
             case TableCreateParameterCuDevicesThreadsPerBlockId:
-            case TableCreateParameterCuNumberOfRandomHostSeedsId:
             case TableCreateParameterCuDevicesKernelRuntimeTargetInMillisecondsId:
 
                 //
@@ -1147,6 +1173,32 @@ Return Value:
         //
 
         Context->State.FirstSolvedGraphWins = FALSE;
+    }
+
+    //
+    // Only shard a fixed-size first-winner Philox search. The local
+    // threshold and stride are both ULONG. Computing the last global
+    // attempt is safe even for UINT32_MAX shards, but adding a base
+    // to the Philox subsequence could wrap into a different shard.
+    //
+
+    if (Table->CuAttemptStride) {
+        if (Table->AlgorithmId != PerfectHashChm02AlgorithmId ||
+            CuConcurrency != Context->MaximumConcurrency ||
+            !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
+            Table->MaxSolveTimeInSeconds ||
+            Context->RngId != PerfectHashRngPhilox43210Id ||
+            Context->RngFlags.UseRandomStartSeed ||
+            Context->RngOffset || IncompatibleCuRng || Context->UserSeeds ||
+            TableCreateParams->Flags.HasSeedMaskCounts ||
+            Table->TableCreateFlags.UsePreviousTableSize ||
+            SawAutoResize || Context->InitialResizes ||
+            !SawResizeLimit || Context->ResizeLimit ||
+            !SawResizeThreshold || !Context->ResizeTableThreshold ||
+            Context->RngSubsequence >
+                ~0ULL - GetSeedAttempt(Table, Context->ResizeTableThreshold)) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        }
     }
 
     //

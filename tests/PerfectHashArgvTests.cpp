@@ -469,6 +469,16 @@ TEST_F(PerfectHashArgvTests, MissingTableCreateParamValue) {
   EXPECT_EQ(PH_E_COMMANDLINE_ARG_MISSING_VALUE, RunTableCreate(args));
 }
 
+TEST_F(PerfectHashArgvTests, InvalidCuAttemptShard) {
+  for (const char *value : {"", "1", ",8", "0,", "0,8,", "1,2,3", "0,0",
+                            "8,8", "9,8", "-1,2", "+1,8", "0, 8", "0,8a",
+                            "0,0x8", "4294967296,8", "0,4294967297"}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+        "1", std::string("--CuAttemptShard=") + value})) << value;
+  }
+}
+
 TEST_F(PerfectHashArgvTests, InvalidCommandLineArg) {
   const std::vector<std::string> args = {
       "PerfectHashCreate",

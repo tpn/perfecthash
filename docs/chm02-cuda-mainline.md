@@ -49,6 +49,46 @@ replays. `GpuAndCpuIsAcyclicSuccess` counts successful comparisons.
 GPU peel, even when the GPU order is also invalid. The last two counters
 stay zero unless the CPU acyclicity check runs.
 
+## Splitting a search across independent processes
+
+A single deterministic, GPU-only Chm02 solve already divides each batch
+among its eligible devices. For separate processes, use
+`--CuAttemptShard=R,W`. Both values are unsigned decimal 32-bit integers.
+Choose a common shard count `W` and assign each process a distinct rank
+`R` from zero through `W - 1`. Use identical keys, graph settings, Philox
+seed and base subsequence. Give each process its own output directory.
+
+For example, rank 3 of 8 on GPU 3 can search its share of the first
+one million global attempts with this command.
+
+```sh
+CUDA_VISIBLE_DEVICES=3 PerfectHashCreate keys.keys out3 Chm02 Mulshrolate2RX And 1 \
+    --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
+    --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=3,8 \
+    --SkipMemoryCoverageInFirstGraphWinsMode --AttemptsBeforeTableResize=125000 \
+    --InitialNumberOfTableResizes=0 --MaxNumberOfTableResizes=0
+```
+
+Local attempt `L` starts at 1. Its global attempt is
+`1 + R + (L - 1) * W`. Rank 3 visits 4, 12, 20 and so on. Its ninth draw
+uses the seed rules for global attempt 68. The CSV reports local
+`Attempts` and `AttemptThatFoundBestGraph`. On success,
+`RngWinningSubsequence` is the common `--RngSubsequence` (default zero)
+plus the global attempt. Distinct positions can produce equal seed values.
+
+To cover a prefix of length `N`, give each rank `floor(N / W)` attempts
+and add one for ranks below `N % W`. Omit ranks with zero work. Each
+process stops at its own first winner or limit. A winner is the earliest
+in the global sequence only once every earlier position has been checked.
+
+Sharding requires a deterministic GPU-only Chm02 search, first winner
+with memory coverage skipped, a positive local resize threshold and an
+explicit zero resize limit. Use zero initial resizes and zero RNG offsets.
+Avoid previous table sizes, random or pinned seeds, deadlines and alternate
+stopping rules. If specifying `--CuRngSeed`, match `--RngSeed`. A range
+that would wrap the 64-bit subsequence is rejected. With older CUDA
+libraries the solver checks the same positions in order using scalar CUDA.
+
 ## Original branch goals
 
 - Fix correctness blockers in the existing `Chm02` CUDA path.
