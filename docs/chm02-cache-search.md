@@ -47,8 +47,9 @@ throughput separately on the intended workload.
 
 Read `BestGraph5_ElapsedMilliseconds` for the time to the winning record
 in the 12- and 256-attempt runs. Compare with `BestGraph1_ElapsedMilliseconds`
-for the first solution. Millisecond resolution can give both records the
-same timestamp. `SolveMicroseconds` covers the entire search budget, including
+for the first solution. These record times mark host registration, which
+can include screening other candidates. Multiple records can share a
+timestamp. `SolveMicroseconds` covers the entire search budget, including
 attempts after the winner. Process time also includes verification, CLI
 overhead and CUDA startup, which can dominate this small example. Use this
 fixture to compare placement and search order. A longer search is better

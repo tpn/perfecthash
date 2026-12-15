@@ -85,16 +85,8 @@ def run(exe, root, device):
         if name in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH") or name.startswith(
             "PH_FORCE_CUDA_"
         ):
+            print(f"Ignoring {name} for the standard Chm02 path", flush=True)
             del env[name]
-    # A multi-config build puts the selected configuration under bin and lib.
-    if exe.parent.parent.name == "bin":
-        lib = exe.parents[2] / "lib" / exe.parent.name
-    else:
-        lib = exe.parent.parent / "lib"
-    if lib.is_dir():
-        env["LD_LIBRARY_PATH"] = os.pathsep.join(
-            filter(None, [str(lib), env.get("LD_LIBRARY_PATH")])
-        )
     for objective in ("HighestScore", "HighestGpuSectorScore"):
         for attempts, solutions in ((11, 7), (12, 8), (256, 122)):
             out = root / f"{objective}-{attempts}"
