@@ -347,6 +347,8 @@ def libraries(exe):
         lib = root / directory / config
         paths = [lib / "libPerfectHash.so", lib / "libPerfectHashCuda.so"]
         if all(path.is_file() for path in paths):
+            if os.pathsep in str(lib) or ";" in str(lib):
+                raise ValueError(f"unsupported LD_LIBRARY_PATH separator in {lib}")
             return paths
     raise ValueError(f"missing PerfectHash libraries for {exe}")
 
@@ -482,7 +484,11 @@ def plan(cases, devices):
     ]
 
 
-def check_environment(keys):
+def check_environment():
+    # Loader interposition can bind both builds to the same library.
+    for flag in ("LD_PRELOAD", "LD_AUDIT"):
+        if os.environ.get(flag):
+            raise ValueError(f"unset {flag} before timing")
     # The Linux debug switch tests presence, even with an empty value.
     if "PH_DEBUG_CUDA_CHM02" in os.environ:
         raise ValueError("unset PH_DEBUG_CUDA_CHM02 before timing")
@@ -491,10 +497,19 @@ def check_environment(keys):
         "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK",
         "PH_FORCE_CUDA_HOST_WAVE_LOOP",
         "PH_FORCE_CUDA_TAIL_LAUNCH_PEEL",
-        "CUDA_LAUNCH_BLOCKING",
     ):
-        if os.environ.get(flag, "0") not in ("", "0"):
+        # PerfectHash checks just the first character of these switches.
+        if os.environ.get(flag, "")[:1] not in ("", "0"):
             raise ValueError(f"disable {flag} before timing")
+    if os.environ.get("CUDA_LAUNCH_BLOCKING", "") not in ("", "0"):
+        raise ValueError("disable CUDA_LAUNCH_BLOCKING before timing")
+
+
+def check_paths(keys, output, executables):
+    # PerfectHashCreate quotes CommandLineW without escaping internal quotes.
+    for path in (keys, output, *executables):
+        if '"' in str(path):
+            raise ValueError(f"unsupported double quote in command path: {path}")
     # PerfectHashCreate writes KeysFullPath as an unquoted field.
     if any(c in str(keys) for c in ",\r\n"):
         raise ValueError(f"unsupported CSV delimiter in keys path: {keys!s}")
@@ -509,10 +524,11 @@ def main():
         return
 
     keys = args.keys_dir.resolve() if args.keys_dir else output / "keys"
-    check_environment(keys)
+    check_environment()
     builds = {"candidate": args.exe.resolve()}
     if args.baseline_exe:
         builds["baseline"] = args.baseline_exe.resolve()
+    check_paths(keys, output, builds.values())
     files = [Path(__file__).resolve()]
     for exe in builds.values():
         if not exe.is_file() or not os.access(exe, os.X_OK):

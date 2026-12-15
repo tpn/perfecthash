@@ -11,9 +11,14 @@ Use a CUDA build or installation with `bin/PerfectHashCreate`,
 `lib/libPerfectHash.so` and `lib/libPerfectHashCuda.so` (`lib64` also works).
 Use Python 3.10 or newer. Generating uniform inputs requires NumPy. Each
 output directory must be new. The CLI writes the keys path to CSV without
-quoting it, so keep commas and line breaks out of that path. Unset
-`PH_DEBUG_CUDA_CHM02` and `PH_VERIFY_CUDA_BATCH` before timing. On Linux
-even `PH_DEBUG_CUDA_CHM02=0` enables debug logging. Also disable
+quoting it, so keep commas and line breaks out of that path. Avoid double
+quotes in executable, keys and output paths because the CLI does not escape
+them in the command line column. Keep colons and semicolons out of library
+paths because the Linux loader treats them as separators.
+
+Unset `LD_PRELOAD`, `LD_AUDIT`, `PH_DEBUG_CUDA_CHM02` and
+`PH_VERIFY_CUDA_BATCH` before timing. On Linux, even
+`PH_DEBUG_CUDA_CHM02=0` enables debug logging. Also disable
 `CUDA_LAUNCH_BLOCKING` and the `PH_FORCE_CUDA_*` launch overrides.
 
 ```sh
@@ -51,8 +56,8 @@ python3 scripts/benchmark_chm02.py --exe build-cuda/bin/Release/PerfectHashCreat
   (Linux exit 130) with zero resize events, 1,863 warp collisions and
   2,408,127 cycles. With the limit at the winning attempt, the same failures
   precede one verified solution with seeds 1826357255, 1890374585 and 286396928.
-  This exercises early termination without supplying a known seed to the hash
-  or setting a fixed attempt count.
+  The pair checks the first-winner boundary without supplying the winning
+  seeds to the hash or setting a fixed attempt count.
 
 ## Staging and comparisons
 

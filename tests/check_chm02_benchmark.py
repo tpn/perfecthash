@@ -219,30 +219,48 @@ class RunnerTests(unittest.TestCase):
 
     def test_preflight(self):
         with patch.dict(os.environ, clear=True):
-            bench.check_environment(Path("keys"))
+            bench.check_environment()
             for value in ("", "0", "1"):
                 with (
                     patch.dict(os.environ, PH_DEBUG_CUDA_CHM02=value),
                     self.assertRaisesRegex(ValueError, "PH_DEBUG_CUDA_CHM02"),
                 ):
-                    bench.check_environment(Path("keys"))
+                    bench.check_environment()
             for flag in (
                 "PH_VERIFY_CUDA_BATCH",
                 "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK",
                 "PH_FORCE_CUDA_HOST_WAVE_LOOP",
                 "PH_FORCE_CUDA_TAIL_LAUNCH_PEEL",
                 "CUDA_LAUNCH_BLOCKING",
+                "LD_PRELOAD",
+                "LD_AUDIT",
             ):
                 with (
                     patch.dict(os.environ, {flag: "1"}),
                     self.assertRaisesRegex(ValueError, flag),
                 ):
-                    bench.check_environment(Path("keys"))
-            with self.assertRaisesRegex(ValueError, "keys,other"):
-                bench.check_environment(Path("keys,other"))
+                    bench.check_environment()
+                if flag.startswith("PH_"):
+                    with patch.dict(os.environ, {flag: "00"}):
+                        bench.check_environment()
+
+    def test_csv_paths(self):
+        paths = [Path(name) for name in ("keys", "output", "candidate", "baseline")]
+        with self.assertRaisesRegex(ValueError, "keys,other"):
+            bench.check_paths(Path("keys,other"), paths[1], paths[2:])
+        for i in range(len(paths)):
+            bad = paths.copy()
+            bad[i] = Path('bad"path')
+            with self.assertRaisesRegex(ValueError, "double quote"):
+                bench.check_paths(bad[0], bad[1], bad[2:])
 
     def test_library_layouts(self):
-        for directory, config in (("lib", ""), ("lib64", ""), ("lib", "Release")):
+        for directory, config in (
+            ("lib", ""),
+            ("lib64", ""),
+            ("lib", "Release"),
+            ("lib", "bad;path"),
+        ):
             with tempfile.TemporaryDirectory() as root:
                 exe = Path(root) / "bin" / config / "PerfectHashCreate"
                 lib = Path(root) / directory / config
@@ -250,7 +268,11 @@ class RunnerTests(unittest.TestCase):
                 paths = [lib / "libPerfectHash.so", lib / "libPerfectHashCuda.so"]
                 for path in paths:
                     path.touch()
-                self.assertEqual(bench.libraries(exe), paths)
+                if config == "bad;path":
+                    with self.assertRaisesRegex(ValueError, "LD_LIBRARY_PATH"):
+                        bench.libraries(exe)
+                else:
+                    self.assertEqual(bench.libraries(exe), paths)
 
     def test_paired_processes(self):
         def simulate(args, *, cwd, env, **kwargs):
@@ -258,8 +280,11 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(env["LD_LIBRARY_PATH"], str(lib))
             winner = "--AttemptsBeforeTableResize=2409991" in args
             row = result(WINNER if winner else PREFIX)
+            separator = " " if lib.parent.name == "new" else ""
             row.update(
-                MaximumConcurrency="1", KeysFullPath=args[1], CommandLineW="".join(args)
+                MaximumConcurrency="1",
+                KeysFullPath=args[1],
+                CommandLineW=separator.join(args),
             )
             with (cwd / "PerfectHashTableCreate_test.csv").open(
                 "w", newline=""
@@ -271,7 +296,20 @@ class RunnerTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as root:
             out = Path(root) / "paired"
-            argv = ["bench", "--long-solve", "--repeats", "2", "--output", str(out)]
+            keys = Path(root) / "keys"
+            prepare = ["bench", "--long-solve", "--prepare-only", "--output", str(keys)]
+            with patch.object(sys, "argv", prepare):
+                bench.main()
+            argv = [
+                "bench",
+                "--long-solve",
+                "--repeats",
+                "2",
+                "--output",
+                str(out),
+                "--keys-dir",
+                str(keys),
+            ]
             for flag, name in [("--exe", "new"), ("--baseline-exe", "old")]:
                 sdk = Path(root) / name
                 (sdk / "lib").mkdir(parents=True)
@@ -284,6 +322,9 @@ class RunnerTests(unittest.TestCase):
             with (
                 patch.object(sys, "argv", argv),
                 patch.dict(os.environ, clear=True),
+                patch.object(
+                    bench, "generate", side_effect=AssertionError("staged input")
+                ),
                 patch.object(bench.subprocess, "run", side_effect=simulate),
             ):
                 bench.main()
