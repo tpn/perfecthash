@@ -6152,7 +6152,6 @@ TEST_F(PerfectHashOnlineTests, CudaChm02ParallelPeelingAndAssignBijection) {
               1,
               reinterpret_cast<void **>(&table));
           if (hr == PH_E_NVCUDA_DLL_LOAD_LIBRARY_FAILED ||
-              hr == PH_E_CURAND_DLL_LOAD_LIBRARY_FAILED ||
               hr == PH_E_PERFECT_HASH_CUDA_DLL_LOAD_LIBRARY_FAILED ||
               hr == PH_E_CUDA_DRIVER_API_CALL_FAILED) {
             GTEST_SKIP() << "CUDA runtime/device unavailable on host (hr=0x"

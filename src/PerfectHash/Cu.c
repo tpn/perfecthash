@@ -86,7 +86,7 @@ LoadPilotCudaModule(
 }
 
 //
-// Resolve the optional constructor independently of the graph and cuRAND
+// Resolve the optional constructor independently of the graph
 // entry points. As in PerfectHashLLVMLoader, retain one module reference
 // for the lifetime of the dispatch pointer. Keep failures retryable.
 //
@@ -401,17 +401,8 @@ Return Value:
     CU_RESULT CuResult;
     ULONG NumberOfCuNames;
     ULONG NumberOfCuResolvedSymbols;
-    ULONG NumberOfCuRandNames;
-    ULONG NumberOfCuRandResolvedSymbols;
     ULONG NumberOfPerfectHashCudaNames;
     ULONG NumberOfPerfectHashCudaResolvedSymbols;
-#ifdef PH_WINDOWS
-    CHAR CuRandDll[] = "curand64_NM.dll";
-    const BYTE CuRandDllVersionOffset = 9;
-#else
-    CHAR CuRandDll[] = "libcurand.so.10";
-    const BYTE CuRandDllVersionOffset = 13;
-#endif
 
 #define EXPAND_AS_CU_NAME(Upper, Name) "cu" # Name,
 #define EXPAND_AS_CU_V2_NAME(Upper, Name) "cu" # Name "_v2",
@@ -419,11 +410,6 @@ Return Value:
     CONST PCSZ CuNames[] = {
         CU_FUNCTION_TABLE_ENTRY(EXPAND_AS_CU_NAME)
         CU_FUNCTION_V2_TABLE_ENTRY(EXPAND_AS_CU_V2_NAME)
-    };
-
-#define EXPAND_AS_CURAND_NAME(Upper, Name) "curand"#Name,
-    CONST PCSZ CuRandNames[] = {
-        CURAND_FUNCTION_TABLE_ENTRY(EXPAND_AS_CURAND_NAME)
     };
 
 #define EXPAND_AS_PERFECT_HASH_CUDA_NAME(Upper, Name) "GraphCu"#Name"V2",
@@ -439,10 +425,6 @@ Return Value:
     ULONG CuBitmapBuffer[(ALIGN_UP(ARRAYSIZE(CuNames),
                          sizeof(ULONG) << 3) >> 5)+1] = { 0 };
     RTL_BITMAP CuFailedBitmap;
-
-    ULONG CuRandBitmapBuffer[(ALIGN_UP(ARRAYSIZE(CuRandNames),
-                             sizeof(ULONG) << 3) >> 5)+1] = { 0 };
-    RTL_BITMAP CuRandFailedBitmap;
 
     ULONG PerfectHashCudaBitmapBuffer[(ALIGN_UP(ARRAYSIZE(PerfectHashCudaNames),
                                       sizeof(ULONG) << 3) >> 5)+1] = { 0 };
@@ -551,91 +533,9 @@ Return Value:
         (LONG)10
     );
 
-    if (Cu->DriverMajor < 10) {
-        Cu->DriverSuffix[0] = '0' + (CHAR)Cu->DriverMajor;
-        Cu->DriverSuffix[1] = '0';
-    } else {
-        Cu->DriverSuffix[0] = '0' + (CHAR)(Cu->DriverMajor / (USHORT)10);
-        Cu->DriverSuffix[1] = '0' + (CHAR)(Cu->DriverMajor % (USHORT)10);
-    }
-
     //
-    // Sanity check we've parsed the version properly.
-    //
-
-    ASSERT(
-        (Cu->DriverSuffix[0] == '8' && Cu->DriverSuffix[1] == '0') ||
-        (Cu->DriverSuffix[0] == '9' && Cu->DriverSuffix[1] == '0') ||
-        (Cu->DriverSuffix[0] == '1' && Cu->DriverSuffix[1] == '0') ||
-        (Cu->DriverSuffix[0] == '1' && Cu->DriverSuffix[1] == '1') ||
-        (Cu->DriverSuffix[0] == '1' && Cu->DriverSuffix[1] == '2') ||
-        (Cu->DriverSuffix[0] == '1' && Cu->DriverSuffix[1] == '3')
-    );
-
-#ifdef PH_WINDOWS
-    //
-    // Overlay the version into the curand dll name.
-    //
-
-    ASSERT(CuRandDll[CuRandDllVersionOffset] == 'N');
-    ASSERT(CuRandDll[CuRandDllVersionOffset+1] == 'M');
-#endif
-
-    //
-    // Temp hack: we only support curand64_10.dll for now.
-    //
-
-#if 0
-    CuRandDll[CuRandDllVersionOffset]   = Cu->DriverSuffix[0];
-    CuRandDll[CuRandDllVersionOffset+1] = Cu->DriverSuffix[1];
-#else
-    CuRandDll[CuRandDllVersionOffset]   = '1';
-    CuRandDll[CuRandDllVersionOffset+1] = '0';
-#endif
-
-    Module = LoadLibraryA((PCSZ)CuRandDll);
-    if (!IsValidHandle(Module)) {
-        Result = PH_E_CURAND_DLL_LOAD_LIBRARY_FAILED;
-        goto Error;
-    }
-    Cu->CuRandModule = Module;
-
-    //
-    // Wire up the CuRandFailedBitmap.
-    //
-
-    CuRandFailedBitmap.SizeOfBitMap = ARRAYSIZE(CuRandNames) + 1;
-    CuRandFailedBitmap.Buffer = (PULONG)&CuRandBitmapBuffer;
-
-    NumberOfCuRandNames = ARRAYSIZE(CuRandNames);
-
-    Cu->NumberOfCuRandFunctions = (
-        sizeof(Cu->CuRandFunctions) /
-        sizeof(ULONG_PTR)
-    );
-
-    ASSERT(Cu->NumberOfCuRandFunctions == NumberOfCuRandNames);
-
-    Success = LoadSymbols(CuRandNames,
-                          NumberOfCuRandNames,
-                          (PULONG_PTR)&Cu->CuRandFunctions,
-                          Cu->NumberOfCuRandFunctions,
-                          Module,
-                          &CuRandFailedBitmap,
-                          &NumberOfCuRandResolvedSymbols);
-
-    if (!Success) {
-        Result = PH_E_CURAND_DLL_LOAD_SYMBOLS_FAILED;
-        goto Error;
-    }
-
-    if (Cu->NumberOfCuRandFunctions != NumberOfCuRandResolvedSymbols) {
-        Result = PH_E_CURAND_DLL_LOAD_SYMBOLS_FAILED_TO_LOAD_ALL_SYMBOLS;
-        goto Error;
-    }
-
-    //
-    // Load PerfectHashCuda.dll's symbols.
+    // The solver uses the cuRAND device header for Philox. Load the
+    // solver module without initializing a separate host RNG library.
     //
 
     PerfectHashCudaFailedBitmap.SizeOfBitMap = ARRAYSIZE(PerfectHashCudaNames) + 1;
@@ -735,15 +635,6 @@ Return Value:
     if (Cu->PerfectHashCudaModule != NULL) {
         FreeLibrary(Cu->PerfectHashCudaModule);
         Cu->PerfectHashCudaModule = NULL;
-    }
-
-    //
-    // Release the curand module if applicable.
-    //
-
-    if (Cu->CuRandModule != NULL) {
-        FreeLibrary(Cu->CuRandModule);
-        Cu->CuRandModule = NULL;
     }
 
     //

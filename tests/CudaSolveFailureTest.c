@@ -534,6 +534,7 @@ typedef struct _BATCH_PROBE {
     BOOLEAN Injected;
     BOOLEAN EarlyCopy;
     BOOLEAN Published;
+    BOOLEAN HighDegree;
     BOOLEAN Fallback;
     PPERFECT_HASH_CONTEXT Retained;
     PPH_CU_DEVICE_CONTEXT Devices;
@@ -1296,16 +1297,40 @@ ResetWithBatchFault(
         return OriginalReset(Graph);
     }
     if (Probe.Fault == ObserveHash) {
+        PPH_CU_CANDIDATE Candidate;
+
+        if (Probe.HighDegree) {
+            Runtime->ValidateBatch = TRUE;
+        }
         Probe.Launch = Runtime->LaunchBatch;
         Runtime->LaunchBatch = LaunchBatchWithFault;
         Result = OriginalReset(Graph);
         Runtime->LaunchBatch = Probe.Launch;
 
+        //
         // Entry required UseBatch. A failed scratch reservation can
         // explicitly switch the coordinator to ordered scalar attempts.
+        //
+
         Probe.Fallback = !Runtime->UseBatch;
-        if (SUCCEEDED(Result) && Runtime->Current &&
-            Runtime->Current->Deleted == Graph->NumberOfKeys) {
+        Candidate = Runtime->Current;
+        if (FAILED(Result) || !Candidate) {
+            return Result;
+        }
+        if (Probe.HighDegree) {
+            //
+            // A zero shift maps every right endpoint to one vertex.
+            // Exactly 2,058 left endpoints occur once. All other
+            // edges are parallel pairs or larger parallel groups.
+            //
+
+            if (Graph->Attempt == 68) {
+                Probe.Published = (Candidate->Seeds[2] == 7936 &&
+                                   !Candidate->VertexCollision &&
+                                   !Candidate->WarpCollision &&
+                                   Candidate->Deleted == 2058);
+            }
+        } else if (Candidate->Deleted == Graph->NumberOfKeys) {
             Probe.Published = TRUE;
         }
         return Result;
@@ -2307,6 +2332,60 @@ CheckSeedOrder(
         }
         RELEASE(Table);
     }
+
+    //
+    // Require the first raw Philox draw at attempt 68 to pass through
+    // the batch peeler, then replay it with the scalar solver.
+    //
+
+    Result = BatchSupport(Ordinal);
+    if (Result == S_FALSE) {
+        return 0;
+    }
+    if (FAILED(Result)) {
+        goto Error;
+    }
+    for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
+        Keys[Offset] = Offset;
+    }
+    Flags.SkipMemoryCoverageInFirstGraphWinsMode = FALSE;
+    Params[2].AsULongLong = 2315137215790911525ULL;
+    Params[4].AsULongLong = 2552;
+    Params[6].Id = TableCreateParameterFixedAttemptsId;
+    Params[6].AsULong = 68;
+    memset(&Probe, 0, sizeof(Probe));
+    Probe.Fault = ObserveHash;
+    Probe.Hash = PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
+    Probe.Mode = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    Probe.HighDegree = TRUE;
+    OriginalReset = GraphCuInterface.Reset;
+    GraphCuInterface.Reset = ResetWithBatchFault;
+    Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+        Online->Online,
+        PerfectHashChm02AlgorithmId,
+        PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId,
+        PerfectHashAndMaskFunctionId,
+        sizeof(ULONG),
+        ARRAYSIZE(Keys),
+        Keys,
+        NULL,
+        &Flags,
+        &Create,
+        1,
+        &Table
+    );
+    GraphCuInterface.Reset = OriginalReset;
+    if (Probe.Fallback) {
+        fprintf(stderr, "Skipping high-degree batch check: no scratch.\n");
+    }
+    if (Result != S_OK || !Table || !Table->TableInfoOnDisk ||
+        (!Probe.Fallback && (!Probe.LaunchMask || !Probe.Published)) ||
+        Table->TableInfoOnDisk->NumberOfAttempts != 68 ||
+        Table->TableInfoOnDisk->NumberOfSolutionsFound != 27 ||
+        Table->TableInfoOnDisk->NumberOfTableResizeEvents) {
+        goto Error;
+    }
+    RELEASE(Table);
     return 0;
 
 Error:

@@ -238,10 +238,10 @@ GraphCuMarkEndpoint(
 
 //
 // The device graph uses a modular sum in the high half instead of XOR.
-// A degree-one vertex still contains its sole edge ID. Degree fits in
-// the low half, and only incident edges are removed, so neither carry
-// nor borrow can cross the field boundary. This lets a single atomic add
-// update both fields, even for the 16-bit graph.
+// A degree-one vertex still contains its sole edge ID. While a vertex
+// is live, its degree fits in the low half and only incident edges are
+// removed. A single atomic add can update both fields without a carry
+// or borrow across their boundary, even for the 16-bit graph.
 //
 
 template<typename GraphType>
@@ -3036,9 +3036,11 @@ GraphCuGenerateCandidate(
 // and the modular sum of neighbor IDs in one 64-bit word per vertex.
 // A degree-one vertex therefore identifies its only neighbor directly.
 // A successful claim consumes the leaf, then removes its incidence at
-// the neighbor. If both endpoints claim each other, both see zero and
-// only the lower ID counts the edge. Whoever produces a new leaf keeps
-// walking, even if the original scan has already passed that vertex.
+// the neighbor. If both endpoints claim each other, each subtraction
+// observes zero and only the lower ID counts the edge. Follow new leaves
+// immediately in case the original scan has already passed them.
+// Mutual claims leave wrapped words, so this scratch cannot be read
+// as a residual graph. The next round clears it before reuse.
 //
 
 DEVICE
@@ -3057,20 +3059,26 @@ GraphCuWalkLeaves(
 
     while ((ULONG)State == 1u) {
         const ULONG Neighbor = (ULONG)(State >> 32u);
+        const Word Incidence = GraphCuIncidence<GRAPH32>(Vertex);
         Ref Other(Vertices[Neighbor]);
         Word Old;
 
         if (!Ref(Vertices[Vertex]).compare_exchange_strong(State, 0, Relaxed)) {
             break;
         }
-        Old = Other.load(Relaxed);
-        do {
-            if (!Old) {
-                return Count + (Vertex < Neighbor);
-            }
-            State = Old - GraphCuIncidence<GRAPH32>(Vertex);
-        } while (!Other.compare_exchange_weak(Old, State, Relaxed));
 
+        //
+        // Only the neighbor's own claim can already have removed this
+        // edge. In that case both endpoints were leaves. Their zero
+        // words wrap to degree UINT32_MAX, which cannot be claimed as
+        // a leaf. No other incident edge remains. Count the pair once.
+        //
+
+        Old = Other.fetch_sub(Incidence, Relaxed);
+        if (!Old) {
+            return Count + (Vertex < Neighbor);
+        }
+        State = Old - Incidence;
         Count++;
         Vertex = Neighbor;
     }
