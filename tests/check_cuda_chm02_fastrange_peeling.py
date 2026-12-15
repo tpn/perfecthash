@@ -441,6 +441,27 @@ def check_philox_offset(exe: str, root: Path) -> None:
         verify_loaded_pht1_via_table_index(exe, table, keys)
 
 
+def check_high_degree_scalar(exe: str, root: Path) -> None:
+    # Check scalar failure accounting on the high-degree fixture replayed
+    # with batch validation in CudaSolveFailureTest.c.
+    path = root / "HighDegree.keys"
+    write_keys(path, list(range(4096)))
+    row, _ = run_chm02(
+        exe, path, root / "high-degree", "MultiplyXorShiftMultiplyRX",
+        ["--UseFastRange", "--NoFileIo", "--FixedAttempts=68",
+         "--AttemptsBeforeTableResize=68", "--MaxNumberOfTableResizes=0",
+         "--Rng=Philox43210", "--RngSeed=2315137215790911525",
+         "--RngSubsequence=2552"],
+        require_debug_tokens=False,
+        extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
+    )
+    fields = ("Attempts", "NumberOfSolutionsFound", "CyclicGraphFailures",
+              "WarpVertexCollisionFailures", "NumberOfTableResizeEvents")
+    counts = tuple(int(row[field]) for field in fields)
+    if counts != (68, 27, 40, 1, 0):
+        raise AssertionError(f"Unexpected high-degree results {counts=}")
+
+
 def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> None:
     # Preparing the smaller replacement used to truncate a published table
     # before the solver knew whether it could commit the new files.
@@ -675,6 +696,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
         check_philox_offset(exe, root)
+        check_high_degree_scalar(exe, root)
         check_failed_rebuild(exe, root, sys.argv[4] if len(sys.argv) > 4 else None)
         check_warp_collisions(exe, root)
         if len(sys.argv) > 3:

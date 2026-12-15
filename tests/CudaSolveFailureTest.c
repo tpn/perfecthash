@@ -499,8 +499,7 @@ typedef enum _BATCH_FAULT {
     DenyFirstScratch,
     DenyLastScratch,
     SecondDeviceWinner,
-    ObserveHash,
-    ObserveHighDegree
+    ObserveHash
 } BATCH_FAULT;
 
 typedef struct _BATCH_PROBE {
@@ -535,6 +534,7 @@ typedef struct _BATCH_PROBE {
     BOOLEAN Injected;
     BOOLEAN EarlyCopy;
     BOOLEAN Published;
+    BOOLEAN HighDegree;
     BOOLEAN Fallback;
     PPERFECT_HASH_CONTEXT Retained;
     PPH_CU_DEVICE_CONTEXT Devices;
@@ -1296,36 +1296,41 @@ ResetWithBatchFault(
         (Probe.Injected && !Probe.DeniedQuery)) {
         return OriginalReset(Graph);
     }
-    if (Probe.Fault == ObserveHighDegree) {
-        Runtime->ValidateBatch = TRUE;
-        Result = OriginalReset(Graph);
-        if (SUCCEEDED(Result) && Graph->Attempt == 68 && Runtime->Current) {
-            PPH_CU_CANDIDATE Candidate = Runtime->Current;
+    if (Probe.Fault == ObserveHash) {
+        PPH_CU_CANDIDATE Candidate;
 
+        if (Probe.HighDegree) {
+            Runtime->ValidateBatch = TRUE;
+        }
+        Probe.Launch = Runtime->LaunchBatch;
+        Runtime->LaunchBatch = LaunchBatchWithFault;
+        Result = OriginalReset(Graph);
+        Runtime->LaunchBatch = Probe.Launch;
+
+        //
+        // Entry required UseBatch. A failed scratch reservation can
+        // explicitly switch the coordinator to ordered scalar attempts.
+        //
+
+        Probe.Fallback = !Runtime->UseBatch;
+        Candidate = Runtime->Current;
+        if (FAILED(Result) || !Candidate) {
+            return Result;
+        }
+        if (Probe.HighDegree) {
             //
             // A zero shift maps every right endpoint to one vertex.
             // Exactly 2,058 left endpoints occur once. All other
             // edges are parallel pairs or larger parallel groups.
             //
 
-            Probe.Published = (Candidate->Seeds[2] == 7936 &&
-                               !Candidate->VertexCollision &&
-                               !Candidate->WarpCollision &&
-                               Candidate->Deleted == 2058);
-        }
-        return Result;
-    }
-    if (Probe.Fault == ObserveHash) {
-        Probe.Launch = Runtime->LaunchBatch;
-        Runtime->LaunchBatch = LaunchBatchWithFault;
-        Result = OriginalReset(Graph);
-        Runtime->LaunchBatch = Probe.Launch;
-
-        // Entry required UseBatch. A failed scratch reservation can
-        // explicitly switch the coordinator to ordered scalar attempts.
-        Probe.Fallback = !Runtime->UseBatch;
-        if (SUCCEEDED(Result) && Runtime->Current &&
-            Runtime->Current->Deleted == Graph->NumberOfKeys) {
+            if (Graph->Attempt == 68) {
+                Probe.Published = (Candidate->Seeds[2] == 7936 &&
+                                   !Candidate->VertexCollision &&
+                                   !Candidate->WarpCollision &&
+                                   Candidate->Deleted == 2058);
+            }
+        } else if (Candidate->Deleted == Graph->NumberOfKeys) {
             Probe.Published = TRUE;
         }
         return Result;
@@ -2349,7 +2354,10 @@ CheckSeedOrder(
     Params[6].Id = TableCreateParameterFixedAttemptsId;
     Params[6].AsULong = 68;
     memset(&Probe, 0, sizeof(Probe));
-    Probe.Fault = ObserveHighDegree;
+    Probe.Fault = ObserveHash;
+    Probe.Hash = PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
+    Probe.Mode = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    Probe.HighDegree = TRUE;
     OriginalReset = GraphCuInterface.Reset;
     GraphCuInterface.Reset = ResetWithBatchFault;
     Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
@@ -2367,8 +2375,11 @@ CheckSeedOrder(
         &Table
     );
     GraphCuInterface.Reset = OriginalReset;
-    if (Result != S_OK || !Table || !Probe.Published ||
-        !Table->TableInfoOnDisk ||
+    if (Probe.Fallback) {
+        fprintf(stderr, "Skipping high-degree batch check: no scratch.\n");
+    }
+    if (Result != S_OK || !Table || !Table->TableInfoOnDisk ||
+        (!Probe.Fallback && (!Probe.LaunchMask || !Probe.Published)) ||
         Table->TableInfoOnDisk->NumberOfAttempts != 68 ||
         Table->TableInfoOnDisk->NumberOfSolutionsFound != 27 ||
         Table->TableInfoOnDisk->NumberOfTableResizeEvents) {
