@@ -1256,6 +1256,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             NAME perfecthash.cuda.chm02.best-graph
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_best_graph.py
                 --exe $<TARGET_FILE:PerfectHashCreateExe>
+                --library-dir $<TARGET_FILE_DIR:PerfectHash>
         )
 
         add_test(

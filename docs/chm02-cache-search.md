@@ -13,7 +13,11 @@ python3 tests/check_cuda_chm02_best_graph.py \
 ```
 
 Adjust the executable path for other builds and use a fresh output
-directory. The script generates keys 1 through 31,016
+directory. On Linux, if another build is on `LD_LIBRARY_PATH`, add
+`--library-dir build-cuda/lib/Release` to put the matching library first.
+CTest passes the configured library directory automatically.
+
+The script generates keys 1 through 31,016
 as little-endian 32-bit integers. It runs Chm02 with one GPU worker,
 MultiplyShiftR, Philox43210 seed **11**, FastRange (bipartite), 65,152
 vertices and 32-bit assignments. Both the initial and maximum resize counts

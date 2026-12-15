@@ -77,10 +77,14 @@ def check(row, objective, attempts, solutions):
             raise ValueError(f"{field}: expected {value}, got {actual}")
 
 
-def run(exe, root, device):
+def run(exe, root, device, library_dir):
     keys = root / "Sequential31016.keys"
     keys.write_bytes(struct.pack("<31016I", *range(1, 31017)))
     env = os.environ.copy()
+    if library_dir is not None and os.name == "posix":
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(
+            filter(None, [str(library_dir), env.get("LD_LIBRARY_PATH")])
+        )
     for name in list(env):
         if name in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH") or name.startswith(
             "PH_FORCE_CUDA_"
@@ -114,10 +118,12 @@ def run(exe, root, device):
                 f"--FixedAttempts={attempts}",
             ]
             start = time.perf_counter()
-            subprocess.run(command, check=True, cwd=out, env=env, timeout=120)
+            subprocess.run(command, check=True, env=env, timeout=120)
             elapsed = time.perf_counter() - start
             (report,) = out.glob("PerfectHash*.csv")
-            with report.open(newline="") as stream:
+            with report.open(
+                encoding="utf-8", errors="surrogateescape", newline=""
+            ) as stream:
                 (row,) = csv.DictReader(stream)
             check(row, objective, attempts, solutions)
             best = f"BestGraph{int(row['NewBestGraphCount'])}_"
@@ -135,18 +141,27 @@ def run(exe, root, device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
+    parser.add_argument(
+        "--library-dir",
+        type=Path,
+        help="Prepend this build directory to LD_LIBRARY_PATH",
+    )
     parser.add_argument("--output", type=Path, help="Fresh directory for the raw CSVs")
     parser.add_argument("--device", type=int, default=0)
     args = parser.parse_args()
     if args.device < 0:
         parser.error("Expected a nonnegative device ordinal")
     exe = args.exe.resolve(strict=True)
+    if args.library_dir is not None:
+        args.library_dir = args.library_dir.resolve(strict=True)
+        if not args.library_dir.is_dir():
+            parser.error("--library-dir must be a directory")
     if args.output is not None:
         args.output.mkdir(parents=True)
-        run(exe, args.output.resolve(), args.device)
+        run(exe, args.output.resolve(), args.device, args.library_dir)
     else:
         with tempfile.TemporaryDirectory() as tmp:
-            run(exe, Path(tmp).resolve(), args.device)
+            run(exe, Path(tmp).resolve(), args.device, args.library_dir)
 
 
 if __name__ == "__main__":
