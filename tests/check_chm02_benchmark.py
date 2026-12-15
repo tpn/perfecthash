@@ -326,6 +326,7 @@ class RunnerTests(unittest.TestCase):
             with (
                 patch.object(sys, "argv", argv),
                 patch.dict(os.environ, clear=True),
+                patch.object(os, "access", return_value=True),
                 patch.object(
                     bench, "generate", side_effect=AssertionError("staged input")
                 ),
@@ -351,6 +352,7 @@ class RunnerTests(unittest.TestCase):
             with (
                 patch.object(sys, "argv", argv),
                 patch.dict(os.environ, clear=True),
+                patch.object(os, "access", return_value=True),
                 patch.object(bench, "libraries", return_value=[exe]),
                 patch.object(bench, "run_trial", side_effect=RuntimeError("failed")),
                 self.assertRaisesRegex(RuntimeError, "failed"),

@@ -7,8 +7,12 @@ verification runs for every winning graph. The runner uses `--NoFileIo` and
 `--SkipTestAfterCreate` to exclude project generation and the CPU post-create
 test.
 
-Use a CUDA build or installation with `bin/PerfectHashCreate`,
-`lib/libPerfectHash.so` and `lib/libPerfectHashCuda.so` (`lib64` also works).
+Use a fresh directory for each CUDA build or installation. Each prefix
+must contain `bin/PerfectHashCreate` and a single matching pair of
+`libPerfectHash.so` and `libPerfectHashCuda.so`. The runner checks `lib`
+before `lib64`. Stale libraries left under `lib` can override a newer
+`lib64` installation. Check the paths and hashes in `plan.json`.
+
 Use the default `PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON` for each
 build so the CSV names the negative control statuses. Keep both installations
 unchanged during the run and use the stock loader configuration.
@@ -92,10 +96,14 @@ overlap. Easy cases can finish on one device before batched screening starts.
 `plan.json` records the matrix, hashes and build paths. Each trial directory
 contains its argv, logs, exit code, process timing and solver CSV. A timeout
 retains argv and any captured output. The first failed check stops the run.
-Use `trials.jsonl` for individual checked results and `summary.json` for
-medians after all planned cells pass. Keep machine identity, driver versions,
-clocks and source revisions with the results. Run on idle devices and repeat
-any trials affected by another workload.
+A successful run requires exit code zero and `summary.json`. The runner
+writes this file with medians only after every planned cell and the final
+artifact checks pass. Even a complete-looking `trials.jsonl` can belong to
+a failed run. Use it to inspect individual checked results.
+
+Keep machine identity, driver versions, clocks and source revisions with
+the results. Run on idle devices and repeat any trials affected by another
+workload.
 
 * `wall_us` covers the full process including startup and teardown.
 * `solve_us` is the CLI solve timer. For a winner it ends after assignment,
