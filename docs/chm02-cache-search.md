@@ -1,18 +1,19 @@
 # Reproduce a cache placement win on attempt 12
 
-This example measures how long a CUDA search takes to reach a known level
-of assignment clustering. A first-solution benchmark would stop on attempt
-1. Here the eighth solution, on attempt 12, has the best score through
-attempt 256 under two different objectives.
+This example reproduces a CUDA search for clustered assignments.
+A first-solution search would stop on attempt 1. The eighth solution,
+found on attempt 12, has the best score through attempt 256 under two
+different objectives.
 
-From the repository root with a CUDA Release build, run
+From the repository root with the README's Ninja Multi-Config CUDA build, run
 
 ```sh
 python3 tests/check_cuda_chm02_best_graph.py \
-    --exe build/bin/PerfectHashCreate --output /tmp/ph-coverage
+    --exe build-cuda/bin/Release/PerfectHashCreate --output /tmp/ph-coverage
 ```
 
-Use a fresh output directory. The script generates keys 1 through 31,016
+Adjust the executable path for other builds and use a fresh output
+directory. The script generates keys 1 through 31,016
 as little-endian 32-bit integers. It runs Chm02 with one GPU worker,
 MultiplyShiftR, Philox43210 seed **11**, FastRange (bipartite), 65,152
 vertices and 32-bit assignments. Both the initial and maximum resize counts
@@ -44,10 +45,14 @@ winning seeds here. The layout leaves 1,729 of 4,072 lines empty, but
 lookups can still read zero entries. Measure cache misses and query
 throughput separately on the intended workload.
 
-Use the process time of the 12-attempt run for end-to-end latency at the
-known budget. It includes CUDA startup, verification and CLI overhead. The
-256-attempt run continues after the winner. Its full runtime cannot measure
-time to attempt 12.
+Read `BestGraph5_ElapsedMilliseconds` for the time to the winning record
+in the 12- and 256-attempt runs. Compare with `BestGraph1_ElapsedMilliseconds`
+for the first solution. Millisecond resolution can give both records the
+same timestamp. `SolveMicroseconds` covers the entire search budget, including
+attempts after the winner. Process time also includes verification, CLI
+overhead and CUDA startup, which can dominate this small example. Use this
+fixture to compare placement and search order. A longer search is better
+suited to comparing throughput.
 
 The [original cache occupancy experiment](https://github.com/tpn/perfecthash-notebooks/tree/261b832eebf2d0028f52c0db1bac3391242c09d0/Experiment%204%20-%20Cache%20Occupancy%20-%20Ridgelines%20and%20Heatmaps)
 used HologramWorld and a larger Chm01 graph. Record index 12 in that

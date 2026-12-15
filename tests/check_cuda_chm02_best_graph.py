@@ -81,7 +81,16 @@ def run(exe, root, device):
     keys = root / "Sequential31016.keys"
     keys.write_bytes(struct.pack("<31016I", *range(1, 31017)))
     env = os.environ.copy()
-    lib = exe.parent.parent / "lib"
+    for name in list(env):
+        if name in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH") or name.startswith(
+            "PH_FORCE_CUDA_"
+        ):
+            del env[name]
+    # A multi-config build puts the selected configuration under bin and lib.
+    if exe.parent.parent.name == "bin":
+        lib = exe.parents[2] / "lib" / exe.parent.name
+    else:
+        lib = exe.parent.parent / "lib"
     if lib.is_dir():
         env["LD_LIBRARY_PATH"] = os.pathsep.join(
             filter(None, [str(lib), env.get("LD_LIBRARY_PATH")])
@@ -119,11 +128,14 @@ def run(exe, root, device):
             with report.open(newline="") as stream:
                 (row,) = csv.DictReader(stream)
             check(row, objective, attempts, solutions)
+            best = f"BestGraph{int(row['NewBestGraphCount'])}_"
             print(
                 f"{objective} {attempts} attempts, {solutions} solutions, "
                 f"best #{row['AttemptThatFoundBestGraph']}, "
                 f"line score {row['Score']}, {row['NumberOfUsedCacheLines']} "
-                f"used lines, process {elapsed:.3f} s",
+                f"used lines, objective {row[best + 'Value']}, "
+                f"record at {row[best + 'ElapsedMilliseconds']} ms, "
+                f"solve {row['SolveMicroseconds']} us, process {elapsed:.3f} s",
                 flush=True,
             )
 
