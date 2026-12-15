@@ -116,7 +116,21 @@ class RunnerTests(unittest.TestCase):
 
     def test_shard_launch(self):
         devices = [2, 0, 1]
-        uuids = {i: f"GPU-{10 + i}" for i in devices}
+        uuids = {i: f"GPU-00000000-0000-0000-0000-{i + 10:012x}" for i in devices}
+        driver = Mock()
+        driver.cuInit.return_value = 0
+
+        def get_device(pointer, ordinal):
+            pointer._obj.value = ordinal + 10
+            return 0
+
+        def get_uuid(buffer, device):
+            buffer.raw = device.value.to_bytes(16, "big")
+            return 0
+
+        driver.cuDeviceGet.side_effect = get_device
+        driver.cuDeviceGetUuid.side_effect = get_uuid
+        driver.cuDeviceGetUuid_v2.side_effect = get_uuid
         launches = []
 
         def simulate(args, *, cwd, env, **kwargs):
@@ -176,10 +190,19 @@ class RunnerTests(unittest.TestCase):
                 patch.dict(os.environ, clear=True),
                 patch.object(os, "access", return_value=True),
                 patch.object(bench, "libraries", return_value=[exe]),
-                patch.object(bench, "visible_uuids", return_value=uuids),
+                patch.object(bench.ctypes, "CDLL", return_value=driver),
                 patch.object(bench.subprocess, "Popen", side_effect=simulate),
+                # All three widths and both limits finish before a late poll.
+                patch.object(
+                    bench.time,
+                    "perf_counter_ns",
+                    side_effect=[0, 300_000_000_001, 300_000_000_002] * 6,
+                ),
             ):
                 bench.main()
+                driver.cuDeviceGet.side_effect = lambda ptr, _: get_device(ptr, 0)
+                with self.assertRaisesRegex(ValueError, "distinct"):
+                    bench.visible_uuids(devices)
             self.assertEqual(launches, [0, 0, 1, 0, 1, 2] * 2)
             summary = json.loads((out / "summary.json").read_text())
             self.assertEqual(len(summary), 6)
@@ -189,6 +212,32 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(list(cell["medians"]), ["wall_us"])
             receipt = out / "trial-00005/rank-01/process.json"
             self.assertEqual(json.loads(receipt.read_text())["uuid"], uuids[0])
+
+    def test_shard_failure_stops_other_workers(self):
+        failed = Mock(pid=11, returncode=94)
+        failed.poll.return_value = 94
+        busy = Mock(pid=12, returncode=-9)
+        busy.poll.return_value = None
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(bench.subprocess, "Popen", side_effect=[busy, failed]),
+            patch.object(bench.time, "perf_counter_ns", side_effect=[0, 2_000_000_000]),
+            self.assertRaisesRegex(ValueError, "rank 1 exited 94"),
+        ):
+            bench.run_shards(
+                "exe",
+                "lib",
+                WINNER,
+                [0, 1],
+                Path(root),
+                Path(root) / "trial",
+                1,
+                {0: "GPU-a", 1: "GPU-b"},
+            )
+        failed.kill.assert_not_called()
+        busy.kill.assert_called_once()
+        for proc in [failed, busy]:
+            proc.wait.assert_called_once()
 
     def test_shard_timeout_reaps_every_worker(self):
         procs = [Mock(pid=i, returncode=-9) for i in (11, 12)]

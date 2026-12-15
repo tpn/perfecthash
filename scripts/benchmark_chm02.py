@@ -488,14 +488,25 @@ def run_shards(exe, lib, case, devices, keys, directory, timeout, identities):
                         stderr=stderr,
                     )
                 )
+        deadline = start + timeout * 1_000_000_000
         while True:
-            running = [p for p in workers if p.poll() is None]
-            wall = (time.perf_counter_ns() - start) / 1000
-            if wall > timeout * 1_000_000:
-                raise TimeoutError("sharded search timed out")
-            if not running:
+            expired = time.perf_counter_ns() >= deadline
+            pending = False
+            for rank, proc in enumerate(workers):
+                local, folder, _, _ = jobs[rank]
+                code = proc.poll()
+                if code is None:
+                    pending = True
+                elif code != (130 if local.kind == "prefix" else 0):
+                    raise ValueError(
+                        f"rank {rank} exited {code}, see {folder}/stderr.log"
+                    )
+            if not pending:
                 break
+            if expired:
+                raise TimeoutError("sharded search timed out")
             time.sleep(0.001)
+        wall = (time.perf_counter_ns() - start) / 1000
     finally:
         for proc in workers:
             if proc.poll() is None:
@@ -521,8 +532,6 @@ def run_shards(exe, lib, case, devices, keys, directory, timeout, identities):
     rows = []
     for rank, (local, folder, args, _) in enumerate(jobs):
         code = workers[rank].returncode
-        if code not in (0, 130):
-            raise ValueError(f"rank {rank} exited {code}, see {folder}/stderr.log")
         row = checked_row(folder, args)
         rows.append(validate(row, local, [0], code, (rank, width)))
 
