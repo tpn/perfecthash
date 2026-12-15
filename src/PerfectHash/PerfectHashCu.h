@@ -222,6 +222,140 @@ typedef struct _PH_CU_KERNEL {
 } PH_CU_KERNEL, *PPH_CU_KERNEL;
 
 //
+// Private GraphCuBatchV1 packet. The required V2 entry points and graph
+// layout are unchanged. The result prefix is committed in attempt order.
+//
+
+#define PH_CU_MAX_CANDIDATES 32
+
+typedef struct _PH_CU_CANDIDATE {
+    ULONG Seeds[5];
+    ULONG Deleted;
+    ULONG VertexCollision;
+    ULONG WarpCollision;
+} PH_CU_CANDIDATE, *PPH_CU_CANDIDATE;
+
+typedef struct _PH_CU_BATCH {
+    ULONG SizeOfStruct;
+    ULONG Reserved;
+    ULONGLONG Seed;
+    ULONGLONG Subsequence;
+    ULONGLONG Offset;
+    ULONGLONG Attempt;
+    ULONG Stride;
+    ULONG NumberOfSeeds;
+    ULONG SeedMasks[5];
+    ULONG HashShift;
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
+    ULONG VertexMask;
+    ULONG VertexModulus;
+    ULONG NumberOfVertices;
+    ULONG NumberOfKeys;
+    ULONG Normalize;
+    ULONG Bipartite;
+    ULONG FastRange;
+    ULONG Width;
+    ULONG Rows;
+    PULONG Keys;
+    PVOID Vertices;
+    PPH_CU_CANDIDATE Results;
+} PH_CU_BATCH, *PPH_CU_BATCH;
+
+C_ASSERT(sizeof(PH_CU_CANDIDATE) == 32);
+C_ASSERT(sizeof(PVOID) != 8 || sizeof(PH_CU_BATCH) == 136);
+
+typedef
+HRESULT
+(PH_CU_LAUNCH_BATCH)(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    );
+typedef PH_CU_LAUNCH_BATCH *PPH_CU_LAUNCH_BATCH;
+
+//
+// cuEventRecord takes its stream handle by value. The legacy driver
+// slot in Cu.h adds an extra indirection. Use the same native signature
+// for the solver and the recording probe.
+//
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_RECORD_EVENT)(
+    _In_ PCU_EVENT Event,
+    _In_ CU_STREAM Stream
+    );
+typedef PH_CU_RECORD_EVENT *PPH_CU_RECORD_EVENT;
+
+//
+// Optional driver query for allocation identity on a shared primary.
+//
+
+#define PH_CU_POINTER_ATTRIBUTE_BUFFER_ID 7
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_POINTER_GET_ATTRIBUTES)(
+    _In_ ULONG Count,
+    _In_reads_(Count) PULONG Attributes,
+    _In_reads_(Count) PVOID *Data,
+    _In_ CU_DEVICE_POINTER Address
+    );
+typedef PH_CU_POINTER_GET_ATTRIBUTES *PPH_CU_POINTER_GET_ATTRIBUTES;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_ALLOCATE_ASYNC)(
+    _Out_ PCU_DEVICE_POINTER Address,
+    _In_ SIZE_T Bytes,
+    _In_ PVOID Pool,
+    _In_ CU_STREAM Stream
+    );
+typedef PH_CU_ALLOCATE_ASYNC *PPH_CU_ALLOCATE_ASYNC;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_FREE_ASYNC)(
+    _In_ CU_DEVICE_POINTER Address,
+    _In_ CU_STREAM Stream
+    );
+typedef PH_CU_FREE_ASYNC *PPH_CU_FREE_ASYNC;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_DESTROY_POOL)(
+    _In_ PVOID Pool
+    );
+typedef PH_CU_DESTROY_POOL *PPH_CU_DESTROY_POOL;
+
+typedef struct _PH_CU_BUFFER {
+    CU_DEVICE_POINTER Address;
+    ULONGLONG Id;
+    BOOL Deferred;
+    ULONG Padding;
+} PH_CU_BUFFER, *PPH_CU_BUFFER;
+
+//
+// Aligned graph allocations, held with their heap when teardown cannot
+// confirm completion of transfers on the owning stream.
+//
+
+typedef struct _PH_CU_HOST_ARRAYS {
+    PALLOCATOR Allocator;
+    PVOID Addresses[7];
+} PH_CU_HOST_ARRAYS, *PPH_CU_HOST_ARRAYS;
+
+//
+// Only the thread that pushed a frame may recover it. The synchronous
+// coordinator shares one record across graph and device teardown. Each
+// worker has a local record, with a separate one for nested batch calls.
+//
+
+typedef struct _PH_CU_CALLER_FRAME {
+    struct _PH_CU_DEVICE_CONTEXT *Pending;
+    PCU_CONTEXT Previous;
+} PH_CU_CALLER_FRAME, *PPH_CU_CALLER_FRAME;
+
+//
 // Each unique device in the system that will be participating in graph solving
 // will have an instance of PH_CU_DEVICE_CONTEXT allocated.  This structure is
 // responsible for encapsulating a per-device CUDA context, plus references to
@@ -288,8 +422,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     )
 
     //
-    // CUDA stream for per-device activities unrelated to specific kernels
-    // (e.g. copying keys, graph info, etc.).
+    // Owned nonblocking stream for uploads and the associated solver.
     //
 
     CU_STREAM Stream;
@@ -323,14 +456,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     //
 
     ULONG NumberOfSolveContexts;
-
-    //
-    // Each graph associated with this device gets an index assigned to its
-    // Graph->CuDeviceIndex field, which is obtained by InterlockIncrement()
-    // against the following counter.
-    //
-
-    volatile LONG NextDeviceIndex;
+    BOOL PendingBatch;
 
     //
     // Base address of array of device graphs (one per solve context).
@@ -338,8 +464,125 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
 
     struct _GRAPH *DeviceGraphs;
 
+    //
+    // Scratch is owned by this record. Repeated ordinals use only their
+    // first record for cooperative launches.
+    //
+
+    CU_DEVICE_POINTER BatchScratch;
+    SIZE_T BatchBytes;
+    ULONG BatchWidth;
+    BOOLEAN RundownFailed;
+    BOOLEAN BuffersProcessed;
+    USHORT Reserved;
+    PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
+    PPH_CU_CALLER_FRAME Caller;
+
+    //
+    // Optional stream-ordered allocations from a worker-owned pool.
+    // The application can set a different current pool on this device.
+    //
+
+    PVOID MemoryPool;
+    PPH_CU_ALLOCATE_ASYNC AllocateAsync;
+    PPH_CU_FREE_ASYNC FreeAsync;
+    PPH_CU_DESTROY_POOL DestroyPool;
+
+    //
+    // Upload sources outlive a failed submission or wait. The keys
+    // object owns its array or file mapping. Linked PTX also requires
+    // private copies of the device attributes and per-size graph info.
+    //
+
+    PPERFECT_HASH_KEYS PendingKeys;
+    PVOID PendingAttributes;
+    PVOID PendingGraphInfo;
+
+    //
+    // An unpublished direct output must outlive any queued DMA even
+    // when both the winner wait and its recovery wait report errors.
+    //
+
+    PVOID PendingOutput;
+    SIZE_T PendingOutputSize;
+    PH_CU_HOST_ARRAYS PendingHost[2];
+
+    //
+    // One serialized worker per record. Track at most two graphs of
+    // seven arrays each plus the graph descriptors, device attributes,
+    // keys, graph info and batch scratch. The device record outlives
+    // its graphs, even if rundown cannot make their context current.
+    //
+
+    PH_CU_BUFFER Buffers[2 * 7 + 5];
+    PH_CU_CANDIDATE BatchResults[PH_CU_MAX_CANDIDATES];
+
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
+
+CU_RESULT
+InitializeChm02MemoryPool(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
+
+CU_RESULT
+DrainChm02RundownStream(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Out_opt_ PBOOLEAN Drained
+    );
+
+CU_RESULT
+AllocateChm02Buffer(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Out_ PCU_DEVICE_POINTER Address,
+    _In_ SIZE_T Bytes
+    );
+
+CU_RESULT
+FreeChm02Buffer(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ CU_DEVICE_POINTER Address
+    );
+
+VOID
+FreeChm02Buffers(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ ULONG Count,
+    _Inout_updates_(Count) PCU_DEVICE_POINTER Buffers
+    );
+
+CU_RESULT
+PushChm02Context(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Inout_ PPH_CU_CALLER_FRAME Caller
+    );
+
+CU_RESULT
+PushChm02CallerContext(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
+
+HRESULT
+PopChm02CallerContext(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    );
+
+BOOLEAN
+RestoreChm02CallerContext(
+    _Inout_ PPH_CU_CALLER_FRAME Caller
+    );
+
+BOOLEAN
+PushChm02RundownContext(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ ULONG Attempts
+    );
+
+HRESULT
+PopChm02Context(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Inout_ PPH_CU_CALLER_FRAME Caller
+    );
 
 typedef struct _PH_CU_DEVICE_CONTEXTS {
     LONG NumberOfDeviceContexts;
@@ -364,6 +607,29 @@ typedef union _PH_CU_RUNTIME_FLAGS {
     ULONG AsULong;
 } PH_CU_RUNTIME_FLAGS, *PPH_CU_RUNTIME_FLAGS;
 
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_PRIMARY_RETAIN)(
+    _Out_ PCU_CONTEXT *Context,
+    _In_ CU_DEVICE Device
+    );
+typedef PH_CU_PRIMARY_RETAIN *PPH_CU_PRIMARY_RETAIN;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_PRIMARY_RELEASE)(
+    _In_ CU_DEVICE Device
+    );
+typedef PH_CU_PRIMARY_RELEASE *PPH_CU_PRIMARY_RELEASE;
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_MEMORY_INFO)(
+    _Out_ PSIZE_T FreeBytes,
+    _Out_ PSIZE_T TotalBytes
+    );
+typedef PH_CU_MEMORY_INFO *PPH_CU_MEMORY_INFO;
+
 typedef struct _PH_CU_RUNTIME_CONTEXT {
     PCU Cu;
     PH_CU_RUNTIME_FLAGS Flags;
@@ -373,7 +639,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PERFECT_HASH_TABLE_CREATE_FLAGS GraphFlags;
     PCUNICODE_STRING CuRngName;
     PERFECT_HASH_CU_RNG_ID CuRngId;
-    ULONG Padding1;
+    volatile LONG DiscardPool;
     ULONGLONG CuRngSeed;
     ULONGLONG CuRngSubsequence;
     ULONGLONG CuRngOffset;
@@ -397,6 +663,30 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     //
 
     PPH_CU_DEVICE_CONTEXTS CuDeviceContexts;
+    PH_CU_CALLER_FRAME Caller;
+    PPH_CU_PRIMARY_RETAIN PrimaryRetain;
+    PPH_CU_PRIMARY_RELEASE PrimaryRelease;
+
+    PPH_CU_LAUNCH_BATCH LaunchBatch;
+    PPH_CU_MEMORY_INFO MemoryInfo;
+    PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
+
+    //
+    // A single coordinator owns the prefix, including across spare swaps.
+    // The scheduler can fall back to ordered scalar attempts at any time.
+    //
+
+    PH_CU_CALLER_FRAME BatchCaller;
+    PPH_CU_DEVICE_CONTEXT BatchDevices[PH_CU_MAX_CANDIDATES];
+    PPH_CU_CANDIDATE Current;
+    PH_CU_CANDIDATE Batch[PH_CU_MAX_CANDIDATES];
+    ULONG DeviceCount;
+    ULONG Cursor;
+    ULONG Available;
+    BOOLEAN Ordered;
+    BOOLEAN UseBatch;
+    BOOLEAN LaunchOverrides;
+    BOOLEAN ValidateBatch;
 
 } PH_CU_RUNTIME_CONTEXT, *PPH_CU_RUNTIME_CONTEXT;
 
@@ -415,7 +705,7 @@ typedef struct _PH_CU_SOLVE_CONTEXT {
     PPH_CU_DEVICE_CONTEXT DeviceContext;
 
     //
-    // Streams for this solve context.
+    // Stream borrows the device-context stream. Keep the existing offsets.
     //
 
     union {
@@ -472,7 +762,7 @@ CreateCuRuntimeContext(
     _Out_ PPH_CU_RUNTIME_CONTEXT *CuRuntimeContextPointer
     );
 
-VOID
+HRESULT
 DestroyCuRuntimeContext(
     _Inout_ PPH_CU_RUNTIME_CONTEXT *CuRuntimeContextPointer
     );

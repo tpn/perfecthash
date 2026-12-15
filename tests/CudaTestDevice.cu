@@ -57,14 +57,15 @@ ProbeAotImage(
 }
 
 //
-// The budget test runs two workers on one GPU. Each worker creates a
-// private context. Single-worker tests can also use an idle GPU in
-// exclusive-process mode once the image probe releases its context.
+// Only the initial single-worker probe can release an exclusive-mode
+// primary. The caller-stack test probes secondary devices later, leaving
+// all existing contexts intact and requiring default compute mode.
 //
 
 extern "C"
 int
-SelectChm02TestDevice(
+SelectNextChm02TestDevice(
+    int First,
     int Workers,
     int *Ordinal
     )
@@ -79,7 +80,7 @@ SelectChm02TestDevice(
         Result == cudaErrorNoDevice) {
         return 77;
     }
-    for (int Index = 0; Result == cudaSuccess && Index < Count; ++Index) {
+    for (int Index = First; Result == cudaSuccess && Index < Count; ++Index) {
         int Major = 0;
         int Mode = 0;
         int Status;
@@ -93,7 +94,8 @@ SelectChm02TestDevice(
         Result = cudaDeviceGetAttribute(&Mode, cudaDevAttrComputeMode, Index);
         if (Result != cudaSuccess ||
             (Mode != cudaComputeModeDefault &&
-             !(Mode == cudaComputeModeExclusiveProcess && Workers == 1))) {
+             !(Mode == cudaComputeModeExclusiveProcess &&
+               Workers == 1 && First == 0))) {
             continue;
         }
         Result = cudaSetDevice(Index);
@@ -136,4 +138,14 @@ SelectChm02TestDevice(
         return 1;
     }
     return 77;
+}
+
+extern "C"
+int
+SelectChm02TestDevice(
+    int Workers,
+    int *Ordinal
+    )
+{
+    return SelectNextChm02TestDevice(0, Workers, Ordinal);
 }

@@ -134,6 +134,7 @@ Return Value:
     PULONG Keys;
     PGRAPH *Graphs;
     PGRAPH Graph;
+    PGRAPH RetainedGraph = NULL;
     DOUBLE Limit;
     DOUBLE Current;
     BOOLEAN Silent;
@@ -144,6 +145,8 @@ Return Value:
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
     ULONG Attempt = 0;
+    CHM02_PREPARE_PASS PreparePass;
+    CHM02_OUTPUT_SIZE FinalSize = { 0 };
     // Referenced implicitly by MAYBE_PLUS() macro on table resize.
     ULONG BytesWritten = 0;
     ULONG WaitResult;
@@ -151,7 +154,6 @@ Return Value:
     ULONGLONG LastClosest;
     ULONGLONG NumberOfKeys;
     GRAPH_INFO Info;
-    GRAPH_INFO PrevInfo;
     PALLOCATOR Allocator;
     HANDLE OutputHandle = NULL;
     PHANDLE Event;
@@ -165,7 +167,6 @@ Return Value:
     ULONG NumberOfSeedsAvailable;
     GRAPH_INFO_ON_DISK GraphInfo;
     PGRAPH_INFO_ON_DISK GraphInfoOnDisk;
-    PTABLE_INFO_ON_DISK TableInfoOnDisk;
     PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
     PPERFECT_HASH_CONTEXT Context;
     BOOL WaitForAllEvents = TRUE;
@@ -181,9 +182,7 @@ Return Value:
     PTHREADPOOL GraphThreadpool = NULL;
 
     HANDLE SaveEvents[NUMBER_OF_SAVE_FILE_EVENTS];
-    HANDLE PrepareEvents[NUMBER_OF_PREPARE_FILE_EVENTS];
     PHANDLE SaveEvent = SaveEvents;
-    PHANDLE PrepareEvent = PrepareEvents;
 
 #define EXPAND_AS_STACK_VAR(        \
     Verb, VUpper, Name, Upper,      \
@@ -250,7 +249,7 @@ Return Value:
     Keys = (PULONG)Table->Keys->KeyArrayBaseAddress;
     MaskFunctionId = Table->MaskFunctionId;
     GraphInfoOnDisk = Context->GraphInfoOnDisk = &GraphInfo;
-    TableInfoOnDisk = Table->TableInfoOnDisk = &GraphInfo.TableInfoOnDisk;
+    Table->TableInfoOnDisk = &GraphInfo.TableInfoOnDisk;
     NumberOfFileWorkThreads = GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS);
 
     ASSERT(
@@ -280,7 +279,8 @@ Return Value:
     ) / sizeof(ULONG)) + 1;
 
     if (NumberOfSeedsAvailable < NumberOfSeedsRequired) {
-        return PH_E_INVALID_NUMBER_OF_SEEDS;
+        Result = PH_E_INVALID_NUMBER_OF_SEEDS;
+        goto Cleanup;
     }
 
     if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table)) {
@@ -313,7 +313,7 @@ Return Value:
 
                 if (Table->RequestedNumberOfTableElements.HighPart) {
                     Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-                    return Result;
+                    goto Cleanup;
                 }
             }
         } else {
@@ -329,7 +329,8 @@ Return Value:
             }
 
             if (NumberOfEdges.HighPart) {
-                return PH_E_TOO_MANY_EDGES;
+                Result = PH_E_TOO_MANY_EDGES;
+                goto Cleanup;
             }
 
             NumberOfVertices.QuadPart = (
@@ -348,7 +349,7 @@ Return Value:
 
                 if (Table->RequestedNumberOfTableElements.HighPart) {
                     Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-                    return Result;
+                    goto Cleanup;
                 }
             }
         }
@@ -363,7 +364,7 @@ Return Value:
     Result = PrepareGraphInfoChm02(Table, &Info, NULL);
     if (FAILED(Result)) {
         PH_ERROR(CreatePerfectHashTableImplChm02_PrepareFirstGraphInfo, Result);
-        return Result;
+        goto Cleanup;
     }
 
     //
@@ -374,7 +375,7 @@ Return Value:
                                           Table->TableCreateParameters);
     if (FAILED(Result)) {
         PH_ERROR(InitializeCudaAndGraphsChm02, Result);
-        return Result;
+        goto Cleanup;
     }
 
     ASSERT(Context->Cu != NULL);
@@ -425,7 +426,6 @@ Return Value:
 )                                                   \
     *Verb##Event++ = Context->Verb##d##Name##Event;
 
-    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_ASSIGN_EVENT);
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_ASSIGN_EVENT);
 
     if (!NoFileIo(Table)) {
@@ -437,19 +437,16 @@ Return Value:
         }
     }
 
-    GraphThreadpool = ThreadpoolInit(Concurrency);
-    if (!GraphThreadpool) {
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
+    //
+    // Include the initial upload wait and all resizes in one deadline.
+    //
+
+    if (Table->MaxSolveTimeInSeconds > 0) {
+        Context->SolveDeadlineMilliseconds = GetTickCount64() +
+            (ULONGLONG)Table->MaxSolveTimeInSeconds * 1000;
     }
 
 RetryWithLargerTableSize:
-
-    if (Context->SolveDeadlineMilliseconds &&
-        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-        Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
-        goto Error;
-    }
 
     Event = (PHANDLE)&Context->FirstEvent;
     NumberOfEvents = GetNumberOfContextEvents(Context);
@@ -466,7 +463,13 @@ RetryWithLargerTableSize:
 
     if (++Attempt > 1) {
         ASSERT(Context->ResizeLimit > 0);
-        Result = PrepareGraphInfoChm02(Table, &Info, &PrevInfo);
+
+        //
+        // A worker that ran out of memory can miss a resize. The prior
+        // table size cannot establish its CPU coverage buffer capacity.
+        //
+
+        Result = PrepareGraphInfoChm02(Table, &Info, NULL);
         if (FAILED(Result)) {
             PH_ERROR(CreatePerfectHashTableImplChm02_PrepareGraphInfo, Result);
             goto Error;
@@ -479,30 +482,49 @@ RetryWithLargerTableSize:
         }
     }
 
-    ResetChm02GraphRolesAndSolveState(Context, (BOOLEAN)(Attempt > 1));
-
-    Context->AlgorithmContext = &Info;
-
     //
-    // Prepare the table output directory if applicable.
+    // Complete all uploads before a timeout can return the pool for reuse.
     //
 
-    if (!NoFileIo(Table) &&
-        (Attempt == 1 || TableResizeRequiresRename(Table))) {
-        Result = PrepareTableOutputDirectory(Table);
+    DeviceContexts = Context->CuRuntimeContext->CuDeviceContexts;
+    for (DeviceIndex = 0;
+         DeviceIndex < DeviceContexts->NumberOfDeviceContexts;
+         DeviceIndex++) {
+        DeviceContext = &DeviceContexts->DeviceContexts[DeviceIndex];
+        Result = SynchronizeChm02Stream(DeviceContext, DeviceContext->Stream);
         if (FAILED(Result)) {
-            PH_ERROR(PrepareTableOutputDirectory, Result);
             goto Error;
         }
     }
 
-    if (Table->MaxSolveTimeInSeconds > 0 && Attempt == 1) {
-        Context->SolveDeadlineMilliseconds = GetTickCount64() +
-            (ULONGLONG)Table->MaxSolveTimeInSeconds * 1000;
+    if (Context->SolveDeadlineMilliseconds &&
+        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+        Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+        goto Error;
     }
 
+    ResetChm02GraphRolesAndSolveState(Context, (BOOLEAN)(Attempt > 1));
+
     //
-    // Submit all of the file preparation work items.
+    // One coordinator consumes ordered attempts across all CUDA devices.
+    //
+
+    Concurrency = (Context->CuRuntimeContext->Ordered ?
+                   1 : Context->MaximumConcurrency);
+    if (!GraphThreadpool) {
+        GraphThreadpool = ThreadpoolInit(Concurrency);
+        if (!GraphThreadpool) {
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+    }
+
+    Context->AlgorithmContext = &Info;
+
+    //
+    // Stack items start zeroed. Repeated shared header preparation
+    // returns early, so retain the pointer recorded by the first
+    // callback for rollback if preparing the final size fails.
     //
 
 #define EXPAND_AS_SUBMIT_FILE_WORK(                   \
@@ -511,7 +533,9 @@ RetryWithLargerTableSize:
     Suffix, Extension, Stream, Base                   \
 )                                                     \
     ASSERT(!NoFileIo(Table));                         \
-    ZeroStructInline(Verb##Name);                     \
+    if (!IsContextFileWorkItem(&Verb##Name)) {        \
+        ZeroStructInline(Verb##Name);                 \
+    }                                                 \
     Verb##Name.FileWorkId = FileWork##Verb##Name##Id; \
     Verb##Name.Context = Context;                     \
     ThreadpoolAddWork(FileWorkThreadpool,             \
@@ -519,16 +543,12 @@ RetryWithLargerTableSize:
                       &Verb##Name);
 
 #define SUBMIT_PREPARE_FILE_WORK() \
-    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
+    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_CHM02_PREPARE)
 
 #define SUBMIT_SAVE_FILE_WORK() \
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
 
     ASSERT(Context->FileWorkList->Vtbl->IsEmpty(Context->FileWorkList));
-
-    if (!NoFileIo(Table)) {
-        SUBMIT_PREPARE_FILE_WORK();
-    }
 
     //
     // Capture initial cycles as reported by __rdtsc() and the performance
@@ -550,13 +570,11 @@ RetryWithLargerTableSize:
     Context->StartMilliseconds = GetTickCount64();
 
     //
-    // Initialize the graph memory failures counter.  If a graph encounters
-    // a memory failure, it performs an interlocked decrement on this counter.
-    // If the counter hits zero, FailedEvent is signaled and the context state
-    // flag AllGraphsFailedMemoryAllocation is set.
+    // The ordered worker can try every configured graph before the
+    // first attempt. Count eligible primaries separately from callbacks.
     //
 
-    Context->GraphMemoryFailures = Concurrency;
+    Context->GraphMemoryFailures = Context->MaximumConcurrency;
 
     //
     // Initialize the number of remaining solver loops and clear the active
@@ -566,22 +584,6 @@ RetryWithLargerTableSize:
     Context->RemainingSolverLoops = Concurrency;
     Context->ActiveSolvingLoops = 0;
     ClearStopSolving(Context);
-
-    //
-    // Synchronize on each GPU device's stream that was used for the async
-    // memcpy of the keys/info before submitting any threadpool work.
-    //
-
-    DeviceContexts = Context->CuRuntimeContext->CuDeviceContexts;
-    for (DeviceIndex = 0;
-         DeviceIndex < DeviceContexts->NumberOfDeviceContexts;
-         DeviceIndex++) {
-        DeviceContext = &DeviceContexts->DeviceContexts[DeviceIndex];
-        Result = SynchronizeChm02Stream(DeviceContext, DeviceContext->Stream);
-        if (FAILED(Result)) {
-            goto Error;
-        }
-    }
 
     //
     // Set the graph info for every worker, spare and CPU oracle before any
@@ -633,6 +635,17 @@ RetryWithLargerTableSize:
 
     }
 
+    //
+    // Graph setup can consume the remaining time.
+    // Workers allocate their buffers before entering the attempt loop.
+    //
+
+    if (Context->SolveDeadlineMilliseconds &&
+        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+        Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+        goto Error;
+    }
+
     // Only the designated primary graphs enter the pool as workers.
     for (Index = 0; Index < Concurrency; Index++) {
         if (Index < NumberOfSolveContexts) {
@@ -679,11 +692,6 @@ RetryWithLargerTableSize:
     );
 
     if (TryLargerTableSize) {
-
-        if (!NoFileIo(Table)) {
-            ThreadpoolWait(FileWorkThreadpool);
-            CHECK_ALL_PREPARE_ERRORS();
-        }
 
         if (Context->State.UserRequestedResize != FALSE) {
             Context->State.UserRequestedResize = FALSE;
@@ -806,14 +814,14 @@ RetryWithLargerTableSize:
 
         } else if (FailedEventSet) {
 
-            if (Context->State.AllGraphsFailedMemoryAllocation == TRUE) {
-                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
-            } else if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
-                                           0) == WAIT_OBJECT_0 ||
-                       (Context->SolveDeadlineMilliseconds != 0 &&
-                        GetTickCount64() >=
-                            Context->SolveDeadlineMilliseconds)) {
+            if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
+                                    0) == WAIT_OBJECT_0 ||
+                (Context->SolveDeadlineMilliseconds != 0 &&
+                 GetTickCount64() >=
+                    Context->SolveDeadlineMilliseconds)) {
                 Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            } else if (Context->State.AllGraphsFailedMemoryAllocation) {
+                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }
@@ -824,11 +832,6 @@ RetryWithLargerTableSize:
         }
 
         ASSERT(StopSolving(Context));
-
-        if (!NoFileIo(Table)) {
-            ThreadpoolWait(FileWorkThreadpool);
-            CHECK_ALL_PREPARE_ERRORS();
-        }
 
         //
         // Sanity check we're not indicating successful table creation.
@@ -896,7 +899,7 @@ FinishedSolution:
         ASSERT(Graph != NULL);
     }
 
-    Result = WaitForChm02WinnerStream(Graph);
+    Result = MaterializeChm02Winner(Graph);
     if (FAILED(Result)) {
         goto Error;
     }
@@ -1006,20 +1009,7 @@ FinishedSolution:
 
     Context->SolvedContext = Graph;
 
-    //
-    // CPU winners can be saved while verification runs. For CUDA winners,
-    // defer save file work until after GPU verification completes and sets
-    // VerifiedTableEvent.
-    //
-
-    if (!NoFileIo(Table)) {
-        ThreadpoolWait(FileWorkThreadpool);
-        CHECK_ALL_PREPARE_ERRORS();
-        if (!IsCuGraph(Graph)) {
-            SUBMIT_SAVE_FILE_WORK();
-        }
-
-    } else {
+    if (NoFileIo(Table)) {
 
         PGRAPH_INFO_ON_DISK NewGraphInfoOnDisk;
 
@@ -1097,87 +1087,6 @@ FinishedSolution:
         //
 
         Table->State.TableInfoOnDiskWasHeapAllocated = TRUE;
-
-        if (!IsTableCreateOnly(Table)) {
-
-            //
-            // Perform the same logic for the table data.  Note that this is
-            // a copy-and-paste directly from Chm01FileWorkTableFile.c; the
-            // common logic should be abstracted out somewhere.
-            //
-
-            PVOID BaseAddress;
-            LONGLONG SizeInBytes;
-            BOOLEAN LargePagesForTableData;
-            PRTL_TRY_LARGE_PAGE_VIRTUAL_ALLOC TryLargePageVirtualAlloc;
-
-            //
-            // Allocate and copy the table data to an in-memory copy so that the
-            // table can be used after Create() completes successfully.  See the
-            // comment in the SaveTableInfoStreamChm01() routine for more
-            // information about why this is necessary.
-            //
-
-            LargePagesForTableData = (
-                Table->TableCreateFlags.TryLargePagesForTableData == TRUE
-            );
-
-            SizeInBytes = (
-                TableInfoOnDisk->NumberOfTableElements.QuadPart *
-                TableInfoOnDisk->AssignedElementSizeInBytes
-            );
-
-            TryLargePageVirtualAlloc = Rtl->Vtbl->TryLargePageVirtualAlloc;
-            BaseAddress = TryLargePageVirtualAlloc(Rtl,
-                                                   NULL,
-                                                   SizeInBytes,
-                                                   MEM_RESERVE | MEM_COMMIT,
-                                                   PAGE_READWRITE,
-                                                   &LargePagesForTableData);
-
-            Table->TableDataBaseAddress = BaseAddress;
-            Table->TableDataSizeInBytes = SizeInBytes;
-
-            if (!BaseAddress) {
-                Result = E_OUTOFMEMORY;
-                goto Error;
-            }
-
-            //
-            // Update state indicating table data has been heap-allocated.
-            //
-
-            Table->State.TableDataWasHeapAllocated = TRUE;
-
-            //
-            // Update flags with large page result for values array.
-            //
-
-            Table->Flags.TableDataUsesLargePages = LargePagesForTableData;
-
-            //
-            // Copy the table data over to the newly allocated buffer.
-            //
-
-            if (Table->State.UsingAssigned16 != FALSE &&
-                !IsUsingAssigned16(Graph)) {
-                ULONGLONG ElementIndex;
-                const ULONGLONG ElementCount =
-                    TableInfoOnDisk->NumberOfTableElements.QuadPart;
-                PUSHORT Dest16 = (PUSHORT)Table->TableDataBaseAddress;
-                for (ElementIndex = 0;
-                     ElementIndex < ElementCount;
-                     ElementIndex++) {
-                    Dest16[ElementIndex] = (USHORT)Graph->Assigned[ElementIndex];
-                }
-            } else {
-                CopyMemory(Table->TableDataBaseAddress,
-                           Graph->Assigned,
-                           SizeInBytes);
-            }
-
-        }
-
     }
 
     //
@@ -1219,9 +1128,48 @@ FinishedSolution:
         goto End;
     }
 
-    if (IsCuGraph(Graph)) {
-        SUBMIT_SAVE_FILE_WORK();
+    Result = PrepareChm02WinnerForFiles(Context, Graph, &RetainedGraph);
+    if (FAILED(Result)) {
+        goto Error;
     }
+
+    //
+    // All solver workers have drained. Finish any directory and file
+    // renames with the verified size before starting the save callbacks.
+    //
+
+    SelectChm02InitialOutputSize(Table, Attempt, &FinalSize);
+    for (;;) {
+        Result = PrepareTableOutputDirectory(Table);
+        if (FAILED(Result)) {
+            PH_ERROR(PrepareTableOutputDirectory, Result);
+            goto Error;
+        }
+
+        for (PreparePass = Chm02PrepareProject;
+             PreparePass < Chm02PrepareComplete;
+             PreparePass++) {
+            SUBMIT_PREPARE_FILE_WORK();
+            ThreadpoolWait(FileWorkThreadpool);
+            CHECK_ALL_PREPARE_ERRORS();
+        }
+
+        if (!FinalSize.Elements) {
+            break;
+        }
+
+        RestoreChm02OutputSize(Table, &FinalSize);
+        Event = &Context->FirstPreparedEvent;
+        for (Index = 0; Index < NUMBER_OF_PREPARE_FILE_EVENTS; Index++) {
+            if (!ResetEvent(Event[Index])) {
+                SYS_ERROR(ResetEvent);
+                Result = PH_E_SYSTEM_CALL_FAILED;
+                goto Error;
+            }
+        }
+    }
+
+    SUBMIT_SAVE_FILE_WORK();
 
     //
     // Wait on the saved file events before returning.
@@ -1248,6 +1196,7 @@ FinishedSolution:
 
 Error:
 
+    RestoreChm02OutputSize(Table, &FinalSize);
     if (Result == S_OK) {
         Result = E_UNEXPECTED;
     }
@@ -1268,11 +1217,23 @@ Error:
 End:
 
     //
+    // Only close callbacks remain. A retained winner has already had
+    // its pool released and no longer needs its host arrays.
+    //
+
+    if (RetainedGraph) {
+        Context->SolvedContext = NULL;
+        RELEASE(RetainedGraph);
+    } else {
+        Result = FinishChm02Solve(Context, Result);
+    }
+
+    //
     // Close every file prepared by the file workers, including on error.
     //
 
     if (FileWorkThreadpool == NULL) {
-        goto ReleaseGraphs;
+        goto NormalizeResult;
     }
 
     //
@@ -1340,9 +1301,12 @@ End:
 
     if (CloseFileErrorCount > 0 && SUCCEEDED(Result)) {
         Result = CloseResult;
+        if (Context->CuRuntimeContext) {
+            Result = FinishChm02Solve(Context, Result);
+        }
     }
 
-ReleaseGraphs:
+NormalizeResult:
 
     //
     // Convert the out-of-memory error codes into our equivalent info codes.
@@ -1353,8 +1317,6 @@ ReleaseGraphs:
     } else if (Result == PH_E_CUDA_OUT_OF_MEMORY) {
         Result = PH_I_CUDA_OUT_OF_MEMORY;
     }
-
-    FinishChm02Solve(Context, Result);
 
     //
     // Explicitly reset all events before returning.
@@ -1373,11 +1335,19 @@ ReleaseGraphs:
         }
     }
 
+Cleanup:
+
     //
-    // Ensure no stack pointers escape on failure.
+    // Early exits also borrow the on-disk metadata.  Preserve any
+    // heap-backed replacement published by a successful solve.
     //
 
-    Context->GraphInfoOnDisk = NULL;
+    if (Context->AlgorithmContext == &Info) {
+        Context->AlgorithmContext = NULL;
+    }
+    if (Context->GraphInfoOnDisk == &GraphInfo) {
+        Context->GraphInfoOnDisk = NULL;
+    }
     if (Table->TableInfoOnDisk == &GraphInfo.TableInfoOnDisk) {
         Table->TableInfoOnDisk = NULL;
     }
@@ -1438,7 +1408,6 @@ Return Value:
 
 --*/
 {
-    HRESULT Result;
     PHANDLE Event;
     ULONG WaitResult;
     PPERFECT_HASH_CONTEXT Context;
@@ -1449,11 +1418,7 @@ Return Value:
 
     GraphSetThreadName(Graph);
 
-    Result = Graph->Vtbl->EnterSolvingLoop(Graph);
-
-    if (FAILED(Result)) {
-        RecordChm02WorkerFailure(Graph, Result);
-    }
+    SolveChm02Graph(Graph);
 
     InterlockedDecrement(&Context->ActiveSolvingLoops);
 

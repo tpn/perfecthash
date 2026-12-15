@@ -407,6 +407,154 @@ def run_chm02(
     return row, res.stderr
 
 
+def check_philox_offset(exe: str, root: Path) -> None:
+    # Start on the last word of a Philox block. The next seeds span
+    # the boundary. Check both production screening and scalar replay.
+    keys = make_sorted_keys(4096, include_zero=False)
+    path = root / "Offset.keys"
+    write_keys(path, keys)
+    for debug in (False, True):
+        out = root / f"offset-{debug}"
+        row, _ = run_chm02(
+            exe, path, out, "Mulshrolate2RX",
+            ["--BinaryOnly", "--UseFastRange", "--Rng=Philox43210",
+             "--RngSeed=12391", "--RngSubsequence=10", "--RngOffset=3",
+             "--AttemptsBeforeTableResize=128",
+             "--SkipMemoryCoverageInFirstGraphWinsMode"],
+            require_debug_tokens=debug,
+            extra_env={"PH_VERIFY_CUDA_BATCH": "1"},
+        )
+        fields = ("Attempts", "Seed1", "Seed2", "Seed3")
+        winner = tuple(int(row[field]) for field in fields)
+        if winner != (11, 252922169, 1824124225, 136188928):
+            raise AssertionError(f"Unexpected Philox winner {debug=} {winner=}")
+        table, = out.glob("*/*.pht1")
+        verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
+def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> None:
+    # Preparing the smaller replacement used to truncate a published table
+    # before the solver knew whether it could commit the new files.
+    keys = make_sorted_keys(4096, include_zero=False)
+    path = root / "Rebuild.keys"
+    write_keys(path, keys)
+    out = root / "rebuild"
+    run_chm02(
+        exe, path, out, "MultiplyShiftR",
+        ["--DoNotTryUseHash16Impl", "--Rng=Philox43210", "--RngSeed=13"],
+        require_debug_tokens=False,
+    )
+    table, = out.glob("*/*.pht1")
+    info = Path(f"{table}:Info")
+
+    def saved_files():
+        # Include the Windows metadata stream and shared project headers.
+        shared = ("CompiledPerfectHash.h", "CompiledPerfectHashMacroGlue.h",
+                  "CompiledPerfectHash.props", "no_sal2.h")
+        return (table.read_bytes(), info.read_bytes(),
+                *((out / name).read_bytes() for name in shared))
+
+    original = saved_files()
+    for name in ("CMakeLists.txt", "Cargo.toml", f"test_{table.stem}_python.py"):
+        if table.stem.encode() not in (table.parent / name).read_bytes():
+            raise AssertionError(f"Missing published table name in {name}")
+
+    report, = out.glob("*.csv")
+    report.unlink()
+    run_chm02(
+        exe, path, out, "MultiplyShiftR",
+        ["--Seeds=1,1,0x1010", "--FixedAttempts=1"],
+        require_debug_tokens=False,
+        expected_result="PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION",
+    )
+    if saved_files() != original:
+        raise AssertionError("Failed rebuild damaged the previous project")
+    if any(out.glob("PhStage_*")):
+        raise AssertionError("Failed rebuild left staged files")
+
+    if fault_exe:
+        # A hard error exits before writing a CSV row. Check the CLI
+        # status and require injection between verification and file I/O.
+        result = subprocess.run(
+            [fault_exe, path, out, "Chm02", "MultiplyShiftR", "And", "1",
+             "--CuConcurrency=1", "--Rng=Philox43210", "--RngSeed=13",
+             "--DisableCsvOutputFile"],
+            capture_output=True, text=True, timeout=30,
+        )
+        if (result.returncode != (0xE0040398 & 0xFF)
+                or "0xe0040398" not in result.stderr.lower()
+                or "PH_TEST_RELEASE_AFTER_VERIFY" not in result.stderr):
+            raise AssertionError(f"Expected post-verify release failure: {result.stderr}")
+        if saved_files() != original or any(out.glob("PhStage_*")):
+            raise AssertionError("Failed teardown published or left staged files")
+    verify_loaded_pht1_via_table_index(exe, table, keys)
+
+    if os.name == "posix":
+        # A successful full rebuild must retain the private directory.
+        table.parent.chmod(0o700)
+        previous = table.parent.stat()
+        report.unlink()
+        run_chm02(
+            exe, path, out, "MultiplyShiftR",
+            ["--Rng=Philox43210", "--RngSeed=13"],
+            require_debug_tokens=False,
+        )
+        current = table.parent.stat()
+        if not os.path.samestat(previous, current) or current.st_mode & 0o077:
+            raise AssertionError("Rebuild replaced or opened up a private project")
+        verify_loaded_pht1_via_table_index(exe, table, keys)
+
+    # A resize that changes the project name publishes by directory
+    # rename. Rebuilding must archive the previous project intact.
+    named = root / "named"
+    flags = [
+        "--UseFastRange", "--AttemptsBeforeTableResize=1",
+        "--MaxNumberOfTableResizes=9", "--Rng=Philox43210",
+        "--RngSeed=12391", "--RngSubsequence=22",
+        "--IncludeNumberOfTableResizeEventsInOutputPath",
+        "--IncludeNumberOfTableElementsInOutputPath",
+    ]
+    for index in range(2):
+        row, _ = run_chm02(
+            exe, path, named, "Mulshrolate2RX", flags,
+            require_debug_tokens=False,
+        )
+        if not int(row["NumberOfTableResizeEvents"]):
+            raise AssertionError("Expected a name-changing resize")
+        binary, = named.glob("*/*.pht1")
+        cmake = (binary.parent / "CMakeLists.txt").read_bytes()
+        if binary.stem.encode() not in cmake or b"PhStage_" in cmake:
+            raise AssertionError("Missing final project name")
+        verify_loaded_pht1_via_table_index(exe, binary, keys)
+        if index == 0:
+            previous = binary.read_bytes(), Path(f"{binary}:Info").read_bytes()
+            next(named.glob("*.csv")).unlink()
+
+            # Publication must fail without consuming the destination or
+            # leaving another full project on disk with every retry.
+            blocker = named / "old"
+            blocker.write_bytes(b"blocked")
+            for _ in range(2):
+                failed = subprocess.run(
+                    [exe, path, named, "Chm02", "Mulshrolate2RX", "And", "1",
+                     "--CuConcurrency=1", "--DisableCsvOutputFile", *flags],
+                    capture_output=True, timeout=30,
+                )
+                status = 0xe0040224 if os.name == "nt" else 0x24
+                if (failed.returncode != status or
+                        blocker.read_bytes() != b"blocked"):
+                    raise AssertionError("Expected archive failure")
+                info = Path(f"{binary}:Info")
+                current = binary.read_bytes(), info.read_bytes()
+                if current != previous or len(list(named.glob("*/*.pht1"))) > 2:
+                    raise AssertionError("Archive lost or leaked tables")
+            blocker.unlink()
+    prior, = (named / "old").glob("*/*.pht1")
+    if (prior.read_bytes(), Path(f"{prior}:Info").read_bytes()) != previous:
+        raise AssertionError("Rebuild changed the archived table")
+    verify_loaded_pht1_via_table_index(exe, prior, keys)
+
+
 def check_warp_collisions(exe: str, root: Path) -> None:
     # With both multipliers set to one, FastRange maps evenly spaced keys
     # to disjoint edges. Move the last active key in the first warp next to
@@ -460,6 +608,7 @@ def check_warp_collisions(exe: str, root: Path) -> None:
 def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
     # Reuse the worker with a different key set. The CPU peel state and
     # comparison counters must both start fresh for the second table.
+    # Seed 4 exercises cyclic rejections before each winning peel.
     inputs = root / "bulk-keys"
     output = root / "bulk-out"
     inputs.mkdir()
@@ -475,7 +624,7 @@ def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
             bulk, str(inputs), str(output), "Chm02", "MultiplyXorShiftMultiplyRX",
             "And", "1", "--CuConcurrency=1", "--UseFastRange", "--BinaryOnly",
             "--CompareGpuAndCpuGraphs", "--SkipMemoryCoverageInFirstGraphWinsMode",
-            "--Rng=Philox43210", "--RngSeed=0", "--CuRngSeed=0",
+            "--Rng=Philox43210", "--RngSeed=4", "--CuRngSeed=4",
         ],
         env=env,
         timeout=180,
@@ -488,10 +637,12 @@ def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
         raise AssertionError("Expected one bulk result for each input")
     for row in rows:
         count = int(row["NumberOfKeys"])
+        cyclic = int(row["CyclicGraphFailures"])
         if (
             row["TableCreateResult"] != "S_OK"
             or int(row["GpuAddKeysSuccessButCpuAddKeysFailures"]) != 0
-            or int(row["GpuAndCpuAddKeysSuccess"]) != 1
+            or cyclic < 1
+            or int(row["GpuAndCpuAddKeysSuccess"]) != cyclic + 1
             or int(row["GpuAndCpuIsAcyclicSuccess"]) != 1
             or int(row["GpuIsAcyclicButCpuIsCyclicFailures"]) != 0
         ):
@@ -506,7 +657,7 @@ def main() -> int:
     if len(sys.argv) < 3:
         raise SystemExit(
             "Usage: check_cuda_chm02_fastrange_peeling.py "
-            "<PerfectHashCreate> <HologramKeys> [PerfectHashBulkCreate]"
+            "<PerfectHashCreate> <HologramKeys> [PerfectHashBulkCreate] [FileFault]"
         )
 
     exe = sys.argv[1]
@@ -514,6 +665,8 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
+        check_philox_offset(exe, root)
+        check_failed_rebuild(exe, root, sys.argv[4] if len(sys.argv) > 4 else None)
         check_warp_collisions(exe, root)
         if len(sys.argv) > 3:
             check_bulk_comparison(exe, sys.argv[3], root)
@@ -626,8 +779,8 @@ def main() -> int:
                     f"got {row_fr32['UsedAssigned16']}"
                 )
 
-        # A verified first winner can skip CPU replay. Exercise the saved
-        # table and the fallback paths that still require a CPU graph.
+        # Only explicit diagnostics require CPU replay. Skipping the
+        # final verification is independent of checking the peel.
         skip = "--SkipMemoryCoverageInFirstGraphWinsMode"
         for mode, flags in (
             ("device", [skip]),
@@ -635,6 +788,8 @@ def main() -> int:
             ("compare", [skip, "--CompareGpuAndCpuGraphs"]),
             ("paranoid", [skip, "--Paranoid"]),
             ("unverified", [skip, "--SkipGraphVerification"]),
+            ("check-only", [skip, "--CompareGpuAndCpuGraphs",
+                            "--SkipGraphVerification"]),
         ):
             out_dir = root / f"out-binary-{mode}"
             row, stderr = run_chm02(
@@ -643,17 +798,20 @@ def main() -> int:
                  "--RngSeed=0", *flags],
                 require_debug_tokens=False,
             )
+            compare = mode in ("compare", "check-only")
+            oracle = compare or mode == "paranoid"
             for token in ("PH_CHM02_CUDA_ORDER_OK", "CpuAcyclicOracleResult=0x00000000"):
-                if (token in stderr) != (mode == "compare"):
+                if (token in stderr) != compare:
                     raise AssertionError(f"{mode}: unexpected comparison log: {stderr}")
             for counter, expected in (
-                ("GpuAndCpuAddKeysSuccess", mode != "device"),
-                ("GpuAndCpuIsAcyclicSuccess", mode == "compare"),
+                ("GpuAndCpuAddKeysSuccess", oracle),
+                ("GpuAndCpuIsAcyclicSuccess", oracle),
                 ("GpuIsAcyclicButCpuIsCyclicFailures", False),
             ):
                 if (int(row[counter]) > 0) != expected:
                     raise AssertionError(f"{mode}: unexpected {counter}={row[counter]}")
-            if (int(row["CuVerifyMicroseconds"]) > 0) != (mode != "unverified"):
+            verified = mode not in ("unverified", "check-only")
+            if (int(row["CuVerifyMicroseconds"]) > 0) != verified:
                 raise AssertionError(f"{mode}: unexpected CUDA verification")
             (table,) = out_dir.rglob("*.pht1")
             verify_fastrange_pht1(table, keys_70k_z, row, assigned16=False)
@@ -665,7 +823,6 @@ def main() -> int:
             "--UseFastRange",
             "--InitialNumberOfTableResizes=16",
             "--Rng=Philox43210",
-            "--RngSeed=2026",
         ]
         for fallback in ("0", "1"):
             out_dir = root / f"out-sparse-{fallback}"
@@ -674,7 +831,7 @@ def main() -> int:
                 path_70k_z,
                 out_dir,
                 "Mulshrolate4RX",
-                sparse_args,
+                sparse_args + ["--RngSeed=2026"],
                 extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
             )
             if int(row["NumberOfVertices"]) < max(1 << 22, 8 * len(keys_70k_z)):
@@ -683,6 +840,98 @@ def main() -> int:
             verify_fastrange_pht1(
                 table, keys_70k_z, row, assigned16=False
             )
+
+        # Without the debug CPU graph, the cooperative path can skip the
+        # bulk vertex clear. Philox subsequence 1 leaves two parallel edges
+        # (key indices 25231 and 31851). Subsequence 3 must solve on that
+        # same graph and stay the winner while the spare solves twice more.
+        expected_sparse = {
+            "NumberOfTableResizeEvents": 16,
+            "Attempts": 4,
+            "GpuAndCpuAddKeysSuccess": 0,
+            "CyclicGraphFailures": 1,
+            "HighestDeletedEdgesCount": len(keys_70k_z) - 2,
+            "FailedAttempts": 1,
+            "SuccessfulAttempts": 3,
+            "NumberOfSolutionsFound": 3,
+            "FirstAttemptSolved": 2,
+            "AttemptThatFoundBestGraph": 2,
+            "RngWinningSubsequence": 3,
+            "Seed1": 1908011297,
+            "Seed2": 3881241967,
+            "Seed3": 50530304,
+            "Seed4": 282133785,
+            "Seed5": 3212395879,
+        }
+        for fallback in ("0", "1"):
+            out_dir = root / f"out-sparse-reuse-{fallback}"
+            row, _ = run_chm02(
+                exe,
+                path_70k_z,
+                out_dir,
+                "Mulshrolate4RX",
+                sparse_args + ["--RngSeed=3059", "--FixedAttempts=4"],
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
+                require_debug_tokens=False,
+            )
+            vertices = int(row["NumberOfVertices"])
+            if (
+                row["UsedAssigned16"] != "N"
+                or vertices <= (1 << 22)
+                or vertices < 8 * len(keys_70k_z)
+            ):
+                raise AssertionError("Expected sparse GRAPH32 outside the batch path")
+            for field, expected in expected_sparse.items():
+                if int(row[field], 0) != expected:
+                    raise AssertionError(
+                        f"Sparse reuse (fallback={fallback}) expected "
+                        f"{field}={expected}, got {row[field]}"
+                    )
+            (table,) = out_dir.rglob("*.pht1")
+            verify_fastrange_pht1(table, keys_70k_z, row, assigned16=False)
+            verify_loaded_pht1_via_table_index(exe, table, keys_70k_z)
+
+        # GRAPH32 bitmaps with a full reset, outside batching. Five resizes
+        # put V above 2^22 and V/8 < N <= V/2. Serial peeling leaves 29,740
+        # edges on subsequence 17. Subsequence 18 must solve on the retry.
+        bitmap_path = root / "Bitmap-700001.keys"
+        write_keys(bitmap_path, list(range(700001)))
+        expected_bitmap = {
+            "NumberOfVertices": 4486592,
+            "Attempts": 2,
+            "CyclicGraphFailures": 1,
+            "HighestDeletedEdgesCount": 670261,
+            "GpuAndCpuAddKeysSuccess": 0,
+            "RngWinningSubsequence": 18,
+            "Seed1": 324275595,
+            "Seed2": 1550892261,
+            "Seed3": 420873472,
+        }
+        for fallback in ("0", "1"):
+            row, _ = run_chm02(
+                exe,
+                bitmap_path,
+                root / f"out-bitmap-{fallback}",
+                "Mulshrolate2RX",
+                [
+                    "--UseFastRange", "--NoFileIo",
+                    "--InitialNumberOfTableResizes=5",
+                    "--MaxNumberOfTableResizes=5",
+                    "--AttemptsBeforeTableResize=2",
+                    "--SkipMemoryCoverageInFirstGraphWinsMode",
+                    "--Rng=Philox43210", "--RngSeed=2026", "--RngSubsequence=16",
+                ],
+                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
+                require_debug_tokens=False,
+            )
+            if row["UsedAssigned16"] != "N" or int(row["CuVerifyMicroseconds"]) <= 0:
+                raise AssertionError("Expected GPU verification of a GRAPH32 table")
+            for field, expected in expected_bitmap.items():
+                if int(row[field], 0) != expected:
+                    raise AssertionError(
+                        f"Bitmap (fallback={fallback}) expected "
+                        f"{field}={expected}, got {row[field]}"
+                    )
 
         # 4. Device-resident non-cooperative single-block peeling (V <= 262,144)
         hologram_copy = root / "HologramWorld-31016.keys"
@@ -974,6 +1223,8 @@ def main() -> int:
                     "--Rng=Philox43210",
                     "--RngSeed=2026",
                 ],
+                # Replay rejected candidates on the scalar GPU path too.
+                extra_env={"PH_VERIFY_CUDA_BATCH": "1"},
                 require_debug_tokens=False,
             )
             pht1_prod_best = list(out_prod_best.rglob("*.pht1"))

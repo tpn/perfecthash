@@ -18,8 +18,9 @@ Abstract:
 #include <mutex>
 #include <thread>
 #include <fstream>
-#include <vector>
+#include <cstring>
 
+#include <cub/block/block_reduce.cuh>
 #include <cub/block/block_scan.cuh>
 #include <cuda.h>
 #include <cuda_device_runtime_api.h>
@@ -73,12 +74,12 @@ namespace cg = cooperative_groups;
 #define EMPTY (-1)
 #define IsEmpty(Value) (Value == ((decltype(Value))EMPTY))
 
-template<typename GraphType, typename HashFnType>
+template<typename GraphType, typename HashFnType, typename Shape>
 FORCEINLINE
 DEVICE
 typename GraphType::VertexPairType
 GraphCuHashKey(
-    _In_ const GraphType *Graph,
+    _In_ const Shape *Graph,
     _In_ HashFnType HashFunction,
     _In_ typename GraphType::KeyType Key,
     _In_ const GRAPH_SEEDS &GraphSeeds
@@ -188,6 +189,24 @@ GraphCuUseBitmaps(
 {
     return Graph->VertexMask == Graph->VertexModulus &&
            Graph->NumberOfVertices >= (1u << 22) &&
+           Graph->NumberOfKeys <= Graph->NumberOfVertices / 2u;
+}
+
+//
+// Once the residual graph is typically small, clearing its endpoints
+// and revisiting those edges costs less than clearing all vertices.
+// Every residual count up to the full key count still fits the list.
+//
+
+HOST
+DEVICE
+FORCEINLINE
+bool
+GraphCuUseSparseReset(
+    _In_ const GRAPH *Graph
+    )
+{
+    return GraphCuUseBitmaps(Graph) &&
            Graph->NumberOfKeys <= Graph->NumberOfVertices / 8u;
 }
 
@@ -265,16 +284,26 @@ GraphCuAddEdge(
 DEVICE
 FORCEINLINE
 void
-GraphCuCountDuplicatePairs(
-    _Inout_ volatile ULONG *Counter,
-    _In_ uint32_t Peers
+GraphCuCountCollisions(
+    _Inout_ volatile ULONG *VertexCollisions,
+    _Inout_ volatile ULONG *WarpCollisions,
+    _In_ uint32_t A,
+    _In_ uint32_t B,
+    _In_ uint32_t Live
     )
 {
+    const unsigned long long Signature =
+        ((unsigned long long)min(A, B) << 32) | max(A, B);
+    const uint32_t Peers = __match_any_sync(Live, Signature);
     const uint32_t Count = __popc(Peers);
     const uint32_t Increment = Count * (Count - 1u);
-    auto *Address = (uint32_t *)Counter;
+    auto *Address = (uint32_t *)WarpCollisions;
     uint32_t Previous = 0;
     uint32_t Expected;
+
+    if (A == B) {
+        AtomicAggIncCGV(VertexCollisions);
+    }
 
     if (Count == 1u || (threadIdx.x & 31u) != (uint32_t)(__ffs(Peers) - 1)) {
         return;
@@ -323,15 +352,12 @@ GraphCuHashKeysKernel(
                 Graph, HashFunction, Keys[Index], GraphSeeds);
             const uint32_t A = Pair.Vertex1;
             const uint32_t B = Pair.Vertex2;
-            const unsigned long long Signature =
-                ((unsigned long long)min(A, B) << 32) | max(A, B);
-            const uint32_t Peers = __match_any_sync(Live, Signature);
 
-            GraphCuCountDuplicatePairs(&Graph->CuWarpVertexCollisionFailures,
-                                       Peers);
-            if (A == B) {
-                AtomicAggIncCGV(&Graph->CuVertexCollisionFailures);
-            }
+            GraphCuCountCollisions(&Graph->CuVertexCollisionFailures,
+                                    &Graph->CuWarpVertexCollisionFailures,
+                                    A,
+                                    B,
+                                    Live);
             Pairs[Index] = Pair;
 
             if constexpr (Fuse) {
@@ -526,8 +552,12 @@ GetCachedCuDeviceAttrs(
 {
     int Device = 0;
     CUDA_CALL(cudaGetDevice(&Device));
-    if (Device < 0 || Device >= 32) {
-        Device = 0;
+    if ((ULONG)Device >= ARRAYSIZE(CuCachedDeviceAttrs)) {
+        CUDA_CALL(cudaDeviceGetAttribute(
+            &MultiProcessorCount, cudaDevAttrMultiProcessorCount, Device));
+        CUDA_CALL(cudaDeviceGetAttribute(
+            &SupportsCooperativeLaunch, cudaDevAttrCooperativeLaunch, Device));
+        return S_OK;
     }
 
     if (CuCachedDeviceAttrs[Device].Initialized.load(std::memory_order_acquire)) {
@@ -704,6 +734,12 @@ GraphCuLaunchAddKeys(
                                   Stream));
     }
 
+    //
+    // cudaPeekAtLastError() also sees failures from the calling thread.
+    // Start each sequence of checked launches with a clean error slot.
+    //
+
+    (void)cudaGetLastError();
     GraphCuHashKeysKernel<GraphType, Fuse, Sparse>
         <<<Blocks, Threads, Shared, Stream>>>(DeviceGraph, Graph->GraphSeeds);
     CUDA_CALL(cudaPeekAtLastError());
@@ -731,7 +767,7 @@ GraphCuAddKeysV2(
     const bool FastRange = Graph->VertexMask == Graph->VertexModulus;
     const bool Small = IsUsingAssigned16(Graph);
     const bool Sparse = !Small && GraphCuUseBitmaps(Graph);
-    ULARGE_INTEGER Failures;
+    PGRAPH Staging = Graph->CuDeviceGraphStaging;
     HRESULT Result;
 
     if (!GraphIsHashFunctionSupported(Graph) ||
@@ -782,18 +818,25 @@ GraphCuAddKeysV2(
         return Result;
     }
 
+    //
+    // The upload and all readbacks use one stream. Reuse the host
+    // descriptor after the upload. Graph rundown keeps this storage
+    // alive even when an error leaves the copy in flight. Never target
+    // the caller's stack with an asynchronous transfer.
+    //
+
     CUDA_CALL(cudaMemcpyAsync(
-        &Failures.QuadPart,
+        &Staging->CuHashKeysCollisionFailures.QuadPart,
         &DeviceGraph->CuHashKeysCollisionFailures.QuadPart,
-        sizeof(Failures.QuadPart),
+        sizeof(Staging->CuHashKeysCollisionFailures.QuadPart),
         cudaMemcpyDeviceToHost,
         Stream));
 
     CUDA_CALL(cudaStreamSynchronize(Stream));
 
-    if (Failures.HighPart > 0) {
+    if (Staging->CuHashKeysCollisionFailures.HighPart > 0) {
         Result = PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE;
-    } else if (Failures.LowPart > 0) {
+    } else if (Staging->CuHashKeysCollisionFailures.LowPart > 0) {
         Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
     } else {
         Result = S_OK;
@@ -1236,6 +1279,7 @@ GraphCuIsAcyclicCoopKernel(
     const uint32_t NumberOfKeys = Graph->NumberOfKeys;
     const bool Sparse = std::is_same_v<GraphType, GRAPH32> &&
                         GraphCuUseBitmaps(Graph);
+    const bool SparseReset = Sparse && GraphCuUseSparseReset(Graph);
     auto *Vertices3 = (Vertex3Type *)Graph->Vertices3;
     const auto *Edges3 = (const Edge3Type *)Graph->Edges3;
     auto *Order = (OrderType *)Graph->Order;
@@ -1309,8 +1353,27 @@ GraphCuIsAcyclicCoopKernel(
                     First = (Many[A >> 5] & (1u << (A & 31u))) == 0;
                     Second = (Many[B >> 5] & (1u << (B & 31u))) == 0;
                     if (!First && !Second) {
-                        GraphCuAddEdge(Graph, Id, A);
-                        GraphCuAddEdge(Graph, Id, B);
+                        if (SparseReset) {
+                            //
+                            // Several edges may store zero to one endpoint.
+                            // Only residual endpoints are read in later
+                            // rounds. The grid barrier precedes all adds.
+                            //
+
+                            using Word =
+                                typename GraphType::AtomicVertex3CASType;
+                            using Ref = cuda::atomic_ref<
+                                Word, cuda::thread_scope_device>;
+                            auto *Vertices = (Word *)Vertices3;
+                            constexpr auto Relaxed =
+                                cuda::memory_order_relaxed;
+
+                            Ref(Vertices[A]).store(0, Relaxed);
+                            Ref(Vertices[B]).store(0, Relaxed);
+                        } else {
+                            GraphCuAddEdge(Graph, Id, A);
+                            GraphCuAddEdge(Graph, Id, B);
+                        }
                     }
                 } else {
                     First = Vertices3[A].Degree == 1;
@@ -1356,8 +1419,8 @@ GraphCuIsAcyclicCoopKernel(
 
             //
             // Only edges with two repeated endpoints survive round zero.
-            // Build their incidence table and work list together. Seen,
-            // Many and the list fit in V words (N <= V/8).
+            // Record their edge IDs. Seen, Many and the residual list
+            // fit in V words (N <= V/2).
             //
 
             if (Classify) {
@@ -1396,9 +1459,25 @@ GraphCuIsAcyclicCoopKernel(
         if (Classify) {
             //
             // Round one scans the remaining edges before switching to
-            // vertices. Their incidence table already excludes peeled edges.
+            // vertices. Only these edges enter the incidence table.
             //
 
+            if (SparseReset) {
+                //
+                // The preceding grid barrier publishes all zero stores,
+                // including repeated endpoints. Finish incidence updates
+                // before scanning the residual in the next round.
+                //
+
+                for (Base = (size_t)Tid; Base < Current; Base += Stride) {
+                    const EdgeType Id = (EdgeType)Residual[Base];
+                    const Edge3Type Pair = Edges3[Id];
+
+                    GraphCuAddEdge(Graph, Id, Pair.Vertex1);
+                    GraphCuAddEdge(Graph, Id, Pair.Vertex2);
+                }
+                Grid.sync();
+            }
             Count = Current;
             Previous = Current;
             continue;
@@ -2196,16 +2275,32 @@ GraphCuRunIsAcyclicMultiLaunch(
     uint32_t *NextFrontier;
     ULONG Blocks;
     int32_t PrevOrder;
+    int32_t NewOrder;
+    uint32_t NextCount;
     uint32_t RoundCount;
-    uint32_t Deleted;
+    PGRAPH Staging = HostGraph->CuDeviceGraphStaging;
+
+    (void)cudaGetLastError();
 
     if constexpr (std::is_same_v<GraphType, GRAPH32>) {
         if (GraphCuUseBitmaps(HostGraph)) {
             //
             // This path scans vertices instead of edges. Build the complete
             // incidence table before either frontier overwrites the bitmaps.
+            // GraphCuReset clears a newly loaded graph and never skips
+            // the clear after a peel with a CPU oracle. Only a sparse
+            // retry without the oracle can retain stale incidences. Check
+            // the global attempt as well in case ThreadAttempt wrapped.
             //
 
+            if (GraphCuUseSparseReset(HostGraph) && !HostGraph->CpuGraph &&
+                (HostGraph->ThreadAttempt != 1 ||
+                 HostGraph->Attempt > UINT32_MAX)) {
+                CUDA_CALL(cudaMemsetAsync(HostGraph->CuDeviceVertices3,
+                                          0,
+                                          sizeof(VERTEX3) * NumberOfVertices,
+                                          Stream));
+            }
             Blocks = (NumberOfKeys + Threads - 1u) / Threads;
             GraphCuAddHashedKeysKernel<GRAPH32>
                 <<<Blocks, Threads, 0, Stream>>>(DeviceGraph);
@@ -2218,7 +2313,7 @@ GraphCuRunIsAcyclicMultiLaunch(
         NumberOfVertices <= PH_CU_SINGLE_BLOCK_MAX_VERTICES) {
         GraphCuIsAcyclicSingleBlockKernel<GraphType>
             <<<1u, PH_CU_SINGLE_BLOCK_THREADS, 0, Stream>>>(DeviceGraph);
-        CUDA_CALL(cudaGetLastError());
+        CUDA_CALL(cudaPeekAtLastError());
         return S_OK;
     }
 
@@ -2232,11 +2327,13 @@ GraphCuRunIsAcyclicMultiLaunch(
             Blocks = 4096u;
         }
         GraphCuPeelInitKernel<GraphType><<<1u, 1u, 0, Stream>>>(DeviceGraph);
+        CUDA_CALL(cudaPeekAtLastError());
         GraphCuPeelScanAllKernel<GraphType>
             <<<Blocks, Threads, 0, Stream>>>(DeviceGraph);
+        CUDA_CALL(cudaPeekAtLastError());
         GraphCuPeelAfterScanDeviceKernel<GraphType>
             <<<1u, 1u, 0, Stream>>>(DeviceGraph, 0u);
-        CUDA_CALL(cudaGetLastError());
+        CUDA_CALL(cudaPeekAtLastError());
         return S_OK;
     }
 #endif
@@ -2255,8 +2352,10 @@ GraphCuRunIsAcyclicMultiLaunch(
     }
 
     GraphCuPeelInitKernel<GraphType><<<1u, 1u, 0, Stream>>>(DeviceGraph);
+    CUDA_CALL(cudaPeekAtLastError());
     GraphCuPeelScanAllKernel<GraphType><<<Blocks, Threads, 0, Stream>>>(
         DeviceGraph);
+    CUDA_CALL(cudaPeekAtLastError());
 
     PrevOrder = (int32_t)NumberOfKeys;
     RoundCount = 0u;
@@ -2264,29 +2363,27 @@ GraphCuRunIsAcyclicMultiLaunch(
     NextFrontier = FrontierB;
 
     for (;;) {
-        int32_t NewOrder = 0;
-        uint32_t ClampedOrder;
         uint32_t PeeledThisRound;
-        uint32_t NextCount = 0u;
         uint32_t *SwapFrontier;
         ULONG ApplyBlocks;
         ULONG ScanBlocks;
 
-        CUDA_CALL(cudaMemcpyAsync(&NewOrder,
+        CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->OrderIndex,
                                   (const void *)&DeviceGraph->OrderIndex,
                                   sizeof(NewOrder),
                                   cudaMemcpyDeviceToHost,
                                   Stream));
         CUDA_CALL(cudaStreamSynchronize(Stream));
 
+        NewOrder = Staging->OrderIndex;
         if (NewOrder >= PrevOrder) {
             break;
         }
 
-        ClampedOrder = (uint32_t)(NewOrder > 0 ? NewOrder : 0);
+        Staging->OrderIndex = NewOrder > 0 ? NewOrder : 0;
         CUDA_CALL(cudaMemcpyAsync(&LevelStarts[RoundCount + 1u],
-                                  &ClampedOrder,
-                                  sizeof(ClampedOrder),
+                                  (const void *)&Staging->OrderIndex,
+                                  sizeof(Staging->OrderIndex),
                                   cudaMemcpyHostToDevice,
                                   Stream));
         RoundCount++;
@@ -2315,14 +2412,16 @@ GraphCuRunIsAcyclicMultiLaunch(
             NewOrder,
             PrevOrder,
             NextFrontier);
+        CUDA_CALL(cudaPeekAtLastError());
 
-        CUDA_CALL(cudaMemcpyAsync(&NextCount,
+        CUDA_CALL(cudaMemcpyAsync(&Staging->CuIsAcyclicPhase1Attempts,
                                   &Counters[PH_CU_COUNTER_NEXT_FRONTIER],
                                   sizeof(NextCount),
                                   cudaMemcpyDeviceToHost,
                                   Stream));
         CUDA_CALL(cudaStreamSynchronize(Stream));
 
+        NextCount = Staging->CuIsAcyclicPhase1Attempts;
         PrevOrder = NewOrder;
         if (NextCount == 0u) {
             break;
@@ -2344,21 +2443,24 @@ GraphCuRunIsAcyclicMultiLaunch(
                 DeviceGraph,
                 CurrFrontier,
                 NextCount);
+        CUDA_CALL(cudaPeekAtLastError());
     }
 
-    Deleted = NumberOfKeys - (uint32_t)(PrevOrder > 0 ? PrevOrder : 0);
+    Staging->DeletedEdgeCount =
+        NumberOfKeys - (uint32_t)(PrevOrder > 0 ? PrevOrder : 0);
+    Staging->CuIsAcyclicPhase1Attempts = RoundCount;
     CUDA_CALL(cudaMemcpyAsync(&Counters[PH_CU_COUNTER_ROUND_COUNT],
-                              &RoundCount,
+                              &Staging->CuIsAcyclicPhase1Attempts,
                               sizeof(RoundCount),
                               cudaMemcpyHostToDevice,
                               Stream));
     CUDA_CALL(cudaMemcpyAsync((void *)&DeviceGraph->DeletedEdgeCount,
-                              &Deleted,
-                              sizeof(Deleted),
+                              (const void *)&Staging->DeletedEdgeCount,
+                              sizeof(Staging->DeletedEdgeCount),
                               cudaMemcpyHostToDevice,
                               Stream));
     CUDA_CALL(cudaMemcpyAsync((void *)&DeviceGraph->CuIsAcyclicPhase1Attempts,
-                              &RoundCount,
+                              &Staging->CuIsAcyclicPhase1Attempts,
                               sizeof(RoundCount),
                               cudaMemcpyHostToDevice,
                               Stream));
@@ -2384,15 +2486,17 @@ GraphCuRunAssignMultiLaunch(
     const ULONG Threads = 256u;
     const uint32_t *Counters;
     const uint32_t *DeviceLevelStarts;
-    uint32_t RoundCount = 0u;
-    int32_t Round;
+    PGRAPH Staging = HostGraph->CuDeviceGraphStaging;
+    uint32_t RoundCount;
+
+    (void)cudaGetLastError();
 
     if (!ForceHostWaveLoop &&
         !ForceTailLaunch &&
         NumberOfVertices <= PH_CU_SINGLE_BLOCK_MAX_VERTICES) {
         GraphCuAssignSingleBlockKernel<GraphType>
             <<<1u, PH_CU_SINGLE_BLOCK_THREADS, 0, Stream>>>(DeviceGraph);
-        CUDA_CALL(cudaGetLastError());
+        CUDA_CALL(cudaPeekAtLastError());
         CUDA_CALL(cudaStreamSynchronize(Stream));
         return S_OK;
     }
@@ -2405,7 +2509,7 @@ GraphCuRunAssignMultiLaunch(
                                   Stream));
         GraphCuAssignWaveDeviceKernel<GraphType>
             <<<1u, 1u, 0, Stream>>>(DeviceGraph, -1);
-        CUDA_CALL(cudaGetLastError());
+        CUDA_CALL(cudaPeekAtLastError());
         CUDA_CALL(cudaStreamSynchronize(Stream));
         return S_OK;
     }
@@ -2418,29 +2522,40 @@ GraphCuRunAssignMultiLaunch(
                               0,
                               (size_t)HostGraph->Info->AssignedSizeInBytes,
                               Stream));
-    CUDA_CALL(cudaMemcpyAsync(&RoundCount,
+    CUDA_CALL(cudaMemcpyAsync(&Staging->CuIsAcyclicPhase1Attempts,
                               &Counters[PH_CU_COUNTER_ROUND_COUNT],
                               sizeof(RoundCount),
                               cudaMemcpyDeviceToHost,
                               Stream));
     CUDA_CALL(cudaStreamSynchronize(Stream));
 
-    if (RoundCount == 0u) {
-        return S_OK;
-    }
+    //
+    // The forced host loop walks the levels backwards. Each chunk
+    // includes both boundaries of every round. The descriptor upload
+    // has completed and no later consumer needs its contents. Only
+    // read back the bytes on the CPU after a successful stream wait.
+    //
 
-    {
-        std::vector<uint32_t> HostLevels(RoundCount + 1u);
-        CUDA_CALL(cudaMemcpyAsync(HostLevels.data(),
-                                  DeviceLevelStarts,
-                                  HostLevels.size() * sizeof(uint32_t),
+    RoundCount = Staging->CuIsAcyclicPhase1Attempts;
+    while (RoundCount) {
+        uint32_t HostLevels[257];
+        const uint32_t Count = RoundCount > 256u ? 256u : RoundCount;
+        const size_t Bytes = (Count + 1u) * sizeof(uint32_t);
+        uint32_t Round;
+
+        static_assert(sizeof(HostLevels) <= sizeof(*Staging));
+        RoundCount -= Count;
+        CUDA_CALL(cudaMemcpyAsync(Staging,
+                                  DeviceLevelStarts + RoundCount,
+                                  Bytes,
                                   cudaMemcpyDeviceToHost,
                                   Stream));
         CUDA_CALL(cudaStreamSynchronize(Stream));
+        std::memcpy(HostLevels, Staging, Bytes);
 
-        for (Round = (int32_t)RoundCount - 1; Round >= 0; --Round) {
-            const uint32_t Start = HostLevels[(size_t)Round + 1u];
-            const uint32_t End = HostLevels[(size_t)Round];
+        for (Round = Count; Round > 0; Round--) {
+            const uint32_t Start = HostLevels[Round];
+            const uint32_t End = HostLevels[Round - 1u];
             ULONG Blocks;
             if (End <= Start) {
                 continue;
@@ -2453,6 +2568,7 @@ GraphCuRunAssignMultiLaunch(
                 DeviceGraph,
                 Start,
                 End);
+            CUDA_CALL(cudaPeekAtLastError());
         }
     }
 
@@ -2496,6 +2612,27 @@ GraphCuVerifyKernel(
     }
 }
 
+//
+// Only these synchronous rejections allow a retry on the fallback path.
+// Clear the rejected launch before the caller submits more work.
+//
+
+HOST
+static
+HRESULT
+GraphCuCheckCooperativeLaunch(
+    _In_ cudaError_t LaunchErr
+    )
+{
+    if (LaunchErr == cudaErrorCooperativeLaunchTooLarge ||
+        LaunchErr == cudaErrorNotSupported) {
+        (void)cudaGetLastError();
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    CUDA_CALL(LaunchErr);
+    return S_OK;
+}
+
 template<typename GraphType>
 static
 HRESULT
@@ -2526,12 +2663,10 @@ GraphCuTryLaunchCoopGraphKernel(
                                             CoopArgs,
                                             0,
                                             Stream);
-    if (LaunchErr == cudaErrorCooperativeLaunchTooLarge ||
-        LaunchErr == cudaErrorNotSupported) {
-        (void)cudaGetLastError();
-        return PH_E_NOT_IMPLEMENTED;
+    CoopResult = GraphCuCheckCooperativeLaunch(LaunchErr);
+    if (FAILED(CoopResult)) {
+        return CoopResult;
     }
-    CUDA_CALL(LaunchErr);
     if (SyncStream) {
         CUDA_CALL(cudaStreamSynchronize(Stream));
     }
@@ -2549,9 +2684,7 @@ GraphCuIsAcyclicV2(
     )
 {
     BOOLEAN IsAcyclic = FALSE;
-    LONG DeviceOrderIndex = 0;
-    ULONG DeviceDeletedEdges = 0;
-    ULONG DeviceRoundCount = 0;
+    PGRAPH Staging = Graph->CuDeviceGraphStaging;
     HRESULT CoopResult;
     HRESULT FallbackHr;
 
@@ -2603,31 +2736,44 @@ GraphCuIsAcyclicV2(
         }
     }
 
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceOrderIndex,
+    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->OrderIndex,
                               (const void *)&DeviceGraph->OrderIndex,
-                              sizeof(DeviceOrderIndex),
+                              sizeof(Staging->OrderIndex),
                               cudaMemcpyDeviceToHost,
                               Stream));
 
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceDeletedEdges,
+    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->DeletedEdgeCount,
                               (const void *)&DeviceGraph->DeletedEdgeCount,
-                              sizeof(DeviceDeletedEdges),
+                              sizeof(Staging->DeletedEdgeCount),
                               cudaMemcpyDeviceToHost,
                               Stream));
 
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&DeviceRoundCount,
+    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->CuIsAcyclicPhase1Attempts,
                               (const void *)&DeviceGraph->CuIsAcyclicPhase1Attempts,
-                              sizeof(DeviceRoundCount),
+                              sizeof(Staging->CuIsAcyclicPhase1Attempts),
                               cudaMemcpyDeviceToHost,
                               Stream));
 
     CUDA_CALL(cudaStreamSynchronize(Stream));
 
-    Graph->CuIsAcyclicPhase1Attempts = (DeviceRoundCount > 0) ? DeviceRoundCount : 1u;
-    Graph->DeletedEdgeCount = DeviceDeletedEdges;
-    Graph->OrderIndex = DeviceOrderIndex;
+    Graph->CuIsAcyclicPhase1Attempts = Staging->CuIsAcyclicPhase1Attempts ?
+        Staging->CuIsAcyclicPhase1Attempts : 1u;
+    Graph->DeletedEdgeCount = Staging->DeletedEdgeCount;
+    Graph->OrderIndex = Staging->OrderIndex;
 
-    if (DeviceOrderIndex <= 0) {
+    //
+    // After synchronization, GraphCuReset can skip its bulk clear on the
+    // next attempt at this size. Unused entries may still contain stale
+    // values. LoadInfo restores the bulk clear on resize and fallback
+    // clears the entire array before rebuilding all incidences.
+    //
+
+    if (!IsUsingAssigned16(Graph) && !Graph->CpuGraph &&
+        GraphCuUseSparseReset(Graph)) {
+        Graph->Flags.Vertices3Dirty = FALSE;
+    }
+
+    if (Graph->OrderIndex <= 0) {
         IsAcyclic = TRUE;
     }
 
@@ -2705,11 +2851,12 @@ GraphCuVerifyV2(
     _In_ ULONG SharedMemoryInBytes
     )
 {
-    HRESULT Result = S_OK;
-    CU_RESULT CuResult = cudaSuccess;
-    uint32_t Failures = 0;
+    HRESULT Result;
+    PGRAPH Staging = Graph->CuDeviceGraphStaging;
     uint32_t *DeviceFailures = nullptr;
     PGRAPH DeviceGraph;
+    PVOID Kernel;
+    PVOID Args[] = { &DeviceGraph, &DeviceFailures, &Graph->GraphSeeds };
     CUstream_st *Stream;
     PPH_CU_SOLVE_CONTEXT SolveContext;
     ULONG SharedMemory = SharedMemoryInBytes;
@@ -2718,83 +2865,404 @@ GraphCuVerifyV2(
     DeviceGraph = Graph->CuDeviceGraph;
     Stream = (CUstream_st *)SolveContext->Stream;
 
-    if (IsUsingAssigned16(Graph)) {
-        Result = GetKernelConfig(Graph,
-                                 (PVOID)GraphCuVerifyKernel<GRAPH16>,
-                                 BlocksPerGrid,
-                                 ThreadsPerBlock,
-                                 SharedMemory);
-    } else {
-        Result = GetKernelConfig(Graph,
-                                 (PVOID)GraphCuVerifyKernel<GRAPH32>,
-                                 BlocksPerGrid,
-                                 ThreadsPerBlock,
-                                 SharedMemory);
-    }
-
+    Kernel = IsUsingAssigned16(Graph) ? (PVOID)GraphCuVerifyKernel<GRAPH16> :
+                                        (PVOID)GraphCuVerifyKernel<GRAPH32>;
+    Result = GetKernelConfig(Graph,
+                             Kernel,
+                             BlocksPerGrid,
+                             ThreadsPerBlock,
+                             SharedMemory);
     if (FAILED(Result)) {
-        goto End;
+        return Result;
     }
 
     DeviceFailures =
         &((uint32_t *)Graph->CuEdgeLocks)[PH_CU_COUNTER_VERIFY_FAILS];
 
-    CuResult = cudaMemsetAsync(DeviceFailures, 0, sizeof(*DeviceFailures), Stream);
-    if (CuResult != cudaSuccess) {
-        printf("Error %s at %s:%d\n",
-               cudaGetErrorString(cudaGetLastError()),
-               __FILE__,
-               __LINE__-1);
-        Result = PH_E_CUDA_ERROR;
-        goto End;
+    CUDA_CALL(cudaMemsetAsync(DeviceFailures,
+                              0,
+                              sizeof(*DeviceFailures),
+                              Stream));
+
+    //
+    // Verification runs on the caller's thread. Check this launch
+    // directly without consuming an earlier CUDA runtime error.
+    //
+
+    CUDA_CALL(cudaLaunchKernel(Kernel,
+                               dim3(BlocksPerGrid),
+                               dim3(ThreadsPerBlock),
+                               Args,
+                               SharedMemory,
+                               Stream));
+
+    CUDA_CALL(cudaMemcpyAsync(&Staging->CuCyclicGraphFailures,
+                              DeviceFailures,
+                              sizeof(Staging->CuCyclicGraphFailures),
+                              cudaMemcpyDeviceToHost,
+                              Stream));
+    CUDA_CALL(cudaStreamSynchronize(Stream));
+
+    if (Staging->CuCyclicGraphFailures > 0) {
+        return PH_E_TABLE_VERIFICATION_FAILED;
     }
 
-    if (IsUsingAssigned16(Graph)) {
-        GraphCuVerifyKernel<GRAPH16><<<BlocksPerGrid,
-                                       ThreadsPerBlock,
-                                       SharedMemory,
-                                       Stream>>>((PGRAPH16)DeviceGraph,
-                                                 DeviceFailures,
-                                                 Graph->GraphSeeds);
-    } else {
-        GraphCuVerifyKernel<GRAPH32><<<BlocksPerGrid,
-                                       ThreadsPerBlock,
-                                       SharedMemory,
-                                       Stream>>>((PGRAPH32)DeviceGraph,
-                                                 DeviceFailures,
-                                                 Graph->GraphSeeds);
+    return S_OK;
+}
+
+//
+// Generate the same seed words as GraphLoadNewSeeds for a Philox attempt.
+// The host excludes user seeds and weighted masks from this path. The
+// normalization schedule starts over at each new table size.
+//
+
+DEVICE
+FORCEINLINE
+BYTE
+GraphCuNormalizeRotation(
+    _In_ BYTE Value,
+    _In_ ULONG Entropy
+    )
+{
+    if (Value & 31u) {
+        return Value;
+    }
+    return (BYTE)(1u + (((Value >> 5u) + Entropy) % 31u));
+}
+
+DEVICE
+FORCEINLINE
+VOID
+GraphCuGenerateCandidate(
+    _In_ const PH_CU_BATCH &Batch,
+    _In_ ULONG Lane,
+    _Out_ PPH_CU_CANDIDATE Candidate
+    )
+{
+    const auto Id = Batch.HashFunctionId;
+    const ULONGLONG Attempt = Batch.Attempt + Lane;
+    const ULONGLONG Subsequence = Batch.Subsequence +
+                                  (ULONGLONG)Lane * Batch.Stride;
+    const bool ShiftR = Id == PerfectHashHashMultiplyShiftRFunctionId;
+    const bool ShiftRX = Id == PerfectHashHashMultiplyShiftRXFunctionId;
+    const bool Normalize = Batch.Normalize &&
+                           !(Attempt > 64 && (Attempt & 3u) == 0);
+    curandStatePhilox4_32_10_t State;
+    GRAPH_SEEDS Seeds = {};
+    auto &Bytes = Seeds.Seed3Bytes;
+    ULONG ZeroCount = 0;
+    ULONG Index;
+
+    *Candidate = {};
+    curand_init(Batch.Seed, Subsequence, Batch.Offset, &State);
+    for (Index = 0; Index < Batch.NumberOfSeeds; Index++) {
+        //
+        // RngPhilox43210GenerateRandomBytes counts zero draws across
+        // all words in this subsequence. Its assertion requires fewer
+        // than ten. Report failure instead of hanging or accepting zero.
+        //
+
+        for (;;) {
+            Seeds.Seeds[Index] = curand(&State);
+            if (Seeds.Seeds[Index]) {
+                break;
+            }
+            if (++ZeroCount == 10) {
+                Candidate->Deleted = UINT32_MAX;
+                return;
+            }
+        }
     }
 
-    CuResult = cudaMemcpyAsync(&Failures,
-                               DeviceFailures,
-                               sizeof(Failures),
-                               cudaMemcpyDeviceToHost,
-                               Stream);
-    if (CuResult != cudaSuccess) {
-        printf("Error %s at %s:%d\n",
-               cudaGetErrorString(cudaGetLastError()),
-               __FILE__,
-               __LINE__-1);
-        Result = PH_E_CUDA_ERROR;
-        goto End;
+    if (!ShiftR) {
+        Bytes.Byte1 = (BYTE)Batch.HashShift;
+    }
+    if (Normalize) {
+        const ULONG Entropy = Bytes.Byte4;
+
+        Seeds.Seed1 |= 1u;
+        Seeds.Seed2 |= 1u;
+        if (Batch.NumberOfSeeds == 5) {
+            Seeds.Seed4 |= 1u;
+            Seeds.Seed5 |= 1u;
+        }
+        if (ShiftR && !Batch.FastRange) {
+            if (Batch.HashShift > 0 && Batch.HashShift < 32) {
+                Bytes.Byte1 = (BYTE)(Bytes.Byte1 % (Batch.HashShift + 1u));
+                Bytes.Byte2 = (BYTE)(Bytes.Byte2 % (Batch.HashShift + 1u));
+            }
+        } else if (ShiftR) {
+            Bytes.Byte1 = GraphCuNormalizeRotation(Bytes.Byte1, Entropy);
+            Bytes.Byte2 = GraphCuNormalizeRotation(Bytes.Byte2, Entropy * 7u);
+        } else if (!ShiftRX) {
+            Bytes.Byte2 = GraphCuNormalizeRotation(Bytes.Byte2, Entropy);
+            Bytes.Byte3 = GraphCuNormalizeRotation(Bytes.Byte3, Entropy * 7u);
+        }
     }
 
-    CuResult = cudaStreamSynchronize(Stream);
-    if (CuResult != cudaSuccess) {
-        printf("Error %s at %s:%d\n",
-               cudaGetErrorString(cudaGetLastError()),
-               __FILE__,
-               __LINE__-1);
-        Result = PH_E_CUDA_ERROR;
-        goto End;
+    for (Index = 0; Index < Batch.NumberOfSeeds; Index++) {
+        const ULONG Mask = Batch.SeedMasks[Index];
+
+        if (Mask) {
+            Seeds.Seeds[Index] &= Mask;
+        }
+    }
+    if (!ShiftR && !Batch.FastRange &&
+        (Bytes.Byte1 < Batch.HashShift || Bytes.Byte1 >= 32)) {
+        Bytes.Byte1 = (BYTE)Batch.HashShift;
     }
 
-    if (Failures > 0) {
-        Result = PH_E_TABLE_VERIFICATION_FAILED;
+    //
+    // In Classic mode, break the odd-multiplier fixed point on even
+    // attempts when the two single-multiply legs use the same shift.
+    //
+
+    if (Normalize && !Batch.Bipartite && !Batch.FastRange &&
+        !(Attempt & 1u) && (Seeds.Seed1 & Seeds.Seed2 & 1u) &&
+        (ShiftRX ||
+         (ShiftR && (Bytes.Byte1 & 31u) == (Bytes.Byte2 & 31u)) ||
+         (Id == PerfectHashHashMulshrolate2RXFunctionId &&
+          (Bytes.Byte2 & 31u) == (Bytes.Byte3 & 31u)))) {
+        Seeds.Seed2 = (Seeds.Seed2 | 2u) & ~1u;
     }
 
-End:
-    return Result;
+    for (Index = 0; Index < Batch.NumberOfSeeds; Index++) {
+        Candidate->Seeds[Index] = Seeds.Seeds[Index];
+    }
+}
+
+//
+// For screening we only need the number of deleted edges. Pack degree
+// and the modular sum of neighbor IDs in one 64-bit word per vertex.
+// A degree-one vertex therefore identifies its only neighbor directly.
+// A successful claim consumes the leaf, then removes its incidence at
+// the neighbor. If both endpoints claim each other, both see zero and
+// only the lower ID counts the edge. Whoever produces a new leaf keeps
+// walking, even if the original scan has already passed that vertex.
+//
+
+DEVICE
+FORCEINLINE
+ULONG
+GraphCuWalkLeaves(
+    _Inout_ GRAPH32::AtomicVertex3CASType *Vertices,
+    _In_ ULONG Vertex
+    )
+{
+    using Word = GRAPH32::AtomicVertex3CASType;
+    using Ref = cuda::atomic_ref<Word, cuda::thread_scope_device>;
+    constexpr auto Relaxed = cuda::memory_order_relaxed;
+    ULONG Count = 0;
+    Word State = Ref(Vertices[Vertex]).load(Relaxed);
+
+    while ((ULONG)State == 1u) {
+        const ULONG Neighbor = (ULONG)(State >> 32u);
+        Ref Other(Vertices[Neighbor]);
+        Word Old;
+
+        if (!Ref(Vertices[Vertex]).compare_exchange_strong(State, 0, Relaxed)) {
+            break;
+        }
+        Old = Other.load(Relaxed);
+        do {
+            if (!Old) {
+                return Count + (Vertex < Neighbor);
+            }
+            State = Old - GraphCuIncidence<GRAPH32>(Vertex);
+        } while (!Other.compare_exchange_weak(Old, State, Relaxed));
+
+        Count++;
+        Vertex = Neighbor;
+    }
+    return Count;
+}
+
+//
+// gridDim.y rows own independent scratch. Each row screens one candidate
+// per round with gridDim.x blocks. Every block participates in each grid
+// barrier, including rows with failed seeds, collisions or no final work.
+//
+
+GLOBAL
+VOID
+GraphCuBatchKernel(
+    _In_ const __grid_constant__ PH_CU_BATCH Batch
+    )
+{
+    using Word = GRAPH32::AtomicVertex3CASType;
+    using Reduce = cub::BlockReduce<ULONG, PH_CU_COOP_THREADS>;
+    __shared__ typename Reduce::TempStorage Temp;
+    cg::grid_group Grid = cg::this_grid();
+    const ULONG Start = blockIdx.x * blockDim.x + threadIdx.x;
+    const ULONG Stride = gridDim.x * blockDim.x;
+    auto *Vertices = (Word *)Batch.Vertices +
+                     (SIZE_T)blockIdx.y * Batch.NumberOfVertices;
+    auto Hash = GetHashFunctionForId<GRAPH32::VertexPairType,
+                                     GRAPH32::HashVertexType,
+                                     GRAPH32::KeyType>(Batch.HashFunctionId);
+    ULONG Base;
+
+    static_assert(PH_CU_MAX_CANDIDATES <= PH_CU_COOP_THREADS);
+    if (!blockIdx.x && !blockIdx.y && threadIdx.x < Batch.Width) {
+        GraphCuGenerateCandidate(Batch,
+                                 threadIdx.x,
+                                 &Batch.Results[threadIdx.x]);
+    }
+
+    for (Base = 0; Base < Batch.Width; Base += gridDim.y) {
+        const ULONG Lane = Base + blockIdx.y;
+        auto *Candidate = Lane < Batch.Width ? &Batch.Results[Lane] : nullptr;
+        ULONG Index;
+        bool Ready;
+
+        for (Index = Start; Index < Batch.NumberOfVertices; Index += Stride) {
+            Vertices[Index] = 0;
+        }
+        Grid.sync();
+
+        Ready = Candidate && Candidate->Deleted != UINT32_MAX;
+        if (Ready) {
+            GRAPH_SEEDS Seeds = {};
+
+            Seeds.NumberOfSeeds = Batch.NumberOfSeeds;
+            for (Index = 0; Index < Batch.NumberOfSeeds; Index++) {
+                Seeds.Seeds[Index] = Candidate->Seeds[Index];
+            }
+
+            for (Index = Start; ; Index += Stride) {
+                const bool Valid = Index < Batch.NumberOfKeys;
+                const uint32_t Live = __ballot_sync(UINT32_MAX, Valid);
+
+                if (!Live) {
+                    break;
+                }
+                if (Valid) {
+                    const auto Pair = GraphCuHashKey<GRAPH32>(
+                        &Batch, Hash, Batch.Keys[Index], Seeds);
+                    const uint32_t A = Pair.Vertex1;
+                    const uint32_t B = Pair.Vertex2;
+
+                    GraphCuCountCollisions(&Candidate->VertexCollision,
+                                            &Candidate->WarpCollision,
+                                            A,
+                                            B,
+                                            Live);
+                    atomicAdd(&Vertices[A], GraphCuIncidence<GRAPH32>(B));
+                    atomicAdd(&Vertices[B], GraphCuIncidence<GRAPH32>(A));
+                }
+            }
+        }
+        Grid.sync();
+
+        if (Ready && !Candidate->VertexCollision && !Candidate->WarpCollision) {
+            ULONG Count = 0;
+            ULONG Total;
+
+            for (Index = Start; Index < Batch.NumberOfVertices;
+                 Index += Stride) {
+                Count += GraphCuWalkLeaves(Vertices, Index);
+            }
+            Total = Reduce(Temp).Sum(Count);
+            if (!threadIdx.x) {
+                atomicAdd((uint32_t *)&Candidate->Deleted, (uint32_t)Total);
+            }
+        }
+
+        if (Base + gridDim.y < Batch.Width) {
+            Grid.sync();
+        }
+    }
+}
+
+//
+// Optional private entry point. Decline unsupported configurations only
+// before submission, including synchronous rejections. Once submitted,
+// the caller must collect this stream and treat any failure as fatal.
+//
+
+EXTERN_C
+#ifdef PH_WINDOWS
+__declspec(dllexport)
+#endif
+HOST
+HRESULT
+GraphCuBatchV1(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    )
+{
+    PVOID Args[] = { Batch };
+    PVOID Kernel = (PVOID)GraphCuBatchKernel;
+    ULONG Blocks;
+    ULONG Threads;
+    ULONG Rows;
+    ULONG Columns;
+    ULONG Modulus;
+    ULONG NumberOfSeeds;
+    cudaError_t LaunchErr;
+    HRESULT Result;
+
+    if (!Batch || Batch->SizeOfStruct != sizeof(*Batch) || Batch->Reserved ||
+        !Stream || !Batch->Keys || !Batch->Vertices || !Batch->Results ||
+        !Batch->Width || Batch->Width > PH_CU_MAX_CANDIDATES ||
+        !Batch->Rows || Batch->Rows > Batch->Width ||
+        !Batch->NumberOfVertices || !Batch->NumberOfKeys ||
+        Batch->NumberOfKeys > INT32_MAX || !Batch->Stride ||
+        !GraphIsHashFunctionSupported(Batch)) {
+        return E_INVALIDARG;
+    }
+
+    //
+    // The maskless hashes index scratch directly with the shifted product.
+    // Check the range and seed count before consuming this private packet.
+    //
+
+    Modulus = Batch->VertexModulus;
+    NumberOfSeeds = (
+        Batch->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
+        Batch->HashFunctionId ==
+            PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+    ) ? 5u : 3u;
+    if (!Modulus || Batch->NumberOfSeeds != NumberOfSeeds) {
+        return E_INVALIDARG;
+    }
+    if (Batch->FastRange) {
+        if (Modulus != (Batch->NumberOfVertices >> 1u) ||
+            Batch->VertexMask != Modulus) {
+            return E_INVALIDARG;
+        }
+    } else if (Batch->HashShift == 0 || Batch->HashShift >= 32 ||
+               Modulus != (1u << (32u - Batch->HashShift)) ||
+               Modulus != (Batch->NumberOfVertices >>
+                           (Batch->Bipartite ? 1u : 0u)) ||
+               Batch->VertexMask != Modulus - 1u) {
+        return E_INVALIDARG;
+    }
+
+    //
+    // Match the host screening limit. This also bounds the row stride
+    // to 2^22 threads. Even the last partial warp, starting below the
+    // INT32_MAX key limit, can advance once more without ULONG overflow.
+    //
+
+    if (Batch->NumberOfVertices > (1u << 22)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    Result = GetCoopKernelConfig(Kernel, UINT32_MAX, Blocks, Threads);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    Rows = min(Blocks, Batch->Rows);
+    Columns = min(Blocks / Rows, 1u + (Batch->NumberOfVertices - 1u) / Threads);
+    LaunchErr = cudaLaunchCooperativeKernel(Kernel,
+                                            dim3(Columns, Rows),
+                                            dim3(Threads),
+                                            Args,
+                                            0,
+                                            Stream);
+    return GraphCuCheckCooperativeLaunch(LaunchErr);
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab filetype=cuda formatoptions=croql   :

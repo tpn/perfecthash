@@ -300,6 +300,7 @@ Return Value:
     PVOID Address = NULL;
     PSTRING Name;
     PCHAR Buffer;
+    LONG Attribute;
 
     //
     // Get the number of devices.
@@ -367,17 +368,24 @@ Return Value:
         Name->Buffer = Buffer;
 
         //
-        // Load device attributes.
+        // Only the legacy linker needs the full device attributes.
         //
 
-        CuResult = Cu->Vtbl->LoadCuDeviceAttributes(Cu,
-                                                    &Device->Attributes,
-                                                    Device->Handle);
-        if (CU_FAILED(CuResult)) {
-            CU_ERROR(CuDeviceGetAttribute, CuResult);
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
-            goto Error;
-        }
+        CuResult = Cu->DeviceGetAttribute(
+            &Attribute,
+            CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT,
+            Device->Handle
+        );
+        CU_CHECK(CuResult, DeviceGetAttribute);
+        Device->Attributes.MultiprocessorCount = (ULONG)Attribute;
+
+        CuResult = Cu->DeviceGetAttribute(
+            &Attribute,
+            CU_DEVICE_ATTRIBUTE_COOPERATIVE_LAUNCH,
+            Device->Handle
+        );
+        CU_CHECK(CuResult, DeviceGetAttribute);
+        Device->Attributes.CooperativeLaunch = (ULONG)Attribute;
     }
 
     //
@@ -514,6 +522,37 @@ CreateCuRuntimeContext(
     Cu->Vtbl->AddRef(Cu);
 
     //
+    // Resolve the matching release before retaining any primary context.
+    //
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    CuRuntimeContext->LaunchBatch = (PPH_CU_LAUNCH_BATCH)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV1")
+    );
+    CuRuntimeContext->MemoryInfo = (PPH_CU_MEMORY_INFO)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemGetInfo_v2")
+    );
+    CuRuntimeContext->PointerGetAttributes = (PPH_CU_POINTER_GET_ATTRIBUTES)(
+        GetProcAddress(Cu->NvCudaModule, "cuPointerGetAttributes")
+    );
+    CuRuntimeContext->PrimaryRetain = (PPH_CU_PRIMARY_RETAIN)(
+        GetProcAddress(Cu->NvCudaModule, "cuDevicePrimaryCtxRetain")
+    );
+    CuRuntimeContext->PrimaryRelease = (PPH_CU_PRIMARY_RELEASE)(
+        GetProcAddress(Cu->NvCudaModule, "cuDevicePrimaryCtxRelease_v2")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if (!CuRuntimeContext->PrimaryRetain || !CuRuntimeContext->PrimaryRelease) {
+        DestroyCuRuntimeContext(&CuRuntimeContext);
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+
+    //
     // Create the array of PH_CU_DEVICE structs.
     //
 
@@ -531,74 +570,1031 @@ CreateCuRuntimeContext(
     return S_OK;
 }
 
+//
+// Use four attempts per pool activation and two at graph rundown.
+// Recover transient failures while the owning thread and
+// allocation identity are known. A persistently failing driver can
+// prevent cleanup. Never spin indefinitely or reset a shared primary.
+//
+
+#define CHM02_CLEANUP_ATTEMPTS 4
+
+//
+// A driver error can surface on a later query. Keep the original
+// caller on this thread through recovery. Resolve the top frame
+// before another device can push above it. Graph destruction and
+// pool teardown may visit devices in the same order, so postponing
+// this check until teardown can unwind frames in the wrong order.
+//
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_CONTEXT_GET_ID)(
+    _In_opt_ PCU_CONTEXT Context,
+    _Out_ PULONGLONG Id
+    );
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_STREAM_GET_CONTEXT)(
+    _In_opt_ CU_STREAM Stream,
+    _Out_ PPCU_CONTEXT Context
+    );
+
 static
-VOID
-FreeCuDeviceContextBuffers(
-    _In_ PCU Cu,
-    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext
+BOOLEAN
+QueryChm02ContextAfterError(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Out_ PPCU_CONTEXT Current
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    ULONG Attempt;
+    ULONGLONG TargetId;
+    ULONGLONG CurrentId;
+    PH_CU_CONTEXT_GET_ID *GetId;
+    PH_CU_STREAM_GET_CONTEXT *GetStreamContext;
+
+    for (Attempt = 0; Attempt < CHM02_CLEANUP_ATTEMPTS; Attempt++) {
+        if (CU_SUCCEEDED(Cu->CtxGetCurrent(Current))) {
+            return TRUE;
+        }
+    }
+
+    //
+    // A failed push may still have installed our frame. On newer
+    // drivers cuCtxGetId(NULL) names the current context independently
+    // of cuCtxGetCurrent. Never infer identity from a device ordinal.
+    //
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    GetId = (PH_CU_CONTEXT_GET_ID *)(
+        GetProcAddress(Cu->NvCudaModule, "cuCtxGetId")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if (GetId &&
+        CU_SUCCEEDED(GetId(DeviceContext->Context, &TargetId)) &&
+        CU_SUCCEEDED(GetId(NULL, &CurrentId)) &&
+        CurrentId == TargetId) {
+        *Current = DeviceContext->Context;
+        return TRUE;
+    }
+
+    //
+    // A different or empty stack needs the actual caller handle before
+    // another push is safe. Ignore all outputs from failed queries.
+    //
+
+    if (CU_SUCCEEDED(Cu->CtxGetCurrent(Current))) {
+        return TRUE;
+    }
+
+    //
+    // Drivers predating context IDs can still identify the current
+    // frame via the null stream. The solver's explicit stream would
+    // identify its creator instead. An error cannot prove an empty
+    // stack. Use the original two-argument entry point here.
+    //
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    GetStreamContext = (PH_CU_STREAM_GET_CONTEXT *)(
+        GetProcAddress(Cu->NvCudaModule, "cuStreamGetCtx")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    return (GetStreamContext &&
+            CU_SUCCEEDED(GetStreamContext(NULL, Current)) && *Current);
+}
+
+//
+// Never add a second frame for a context that is already current.
+// Otherwise a failed pop cannot distinguish our frame from the caller's.
+// Each call keeps its own previous context, including nested batch work.
+//
+
+_Use_decl_annotations_
+HRESULT
+PopChm02Context(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    PPH_CU_CALLER_FRAME Caller
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    PCU_CONTEXT Previous = Caller->Previous;
+    ULONG Attempt;
+    CU_RESULT CuResult;
+    PCU_CONTEXT Current;
+    PCU_CONTEXT Popped;
+    HRESULT Result = S_OK;
+
+    if (Previous == DeviceContext->Context) {
+        return S_OK;
+    }
+
+    for (Attempt = 1; ; Attempt++) {
+        Popped = NULL;
+        CuResult = Cu->CtxPopCurrent(&Popped);
+        if (CU_SUCCEEDED(CuResult)) {
+            break;
+        }
+
+        CU_ERROR(CtxPopCurrent, CuResult);
+        Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+
+        //
+        // A failed call provides no reliable output. Only retry if our
+        // distinct frame is demonstrably still on top of this thread.
+        //
+
+        if (!QueryChm02ContextAfterError(DeviceContext, &Current)) {
+            Caller->Pending = DeviceContext;
+            return Result;
+        }
+        if (Current != DeviceContext->Context) {
+            return Result;
+        }
+        if (Attempt == CHM02_CLEANUP_ATTEMPTS) {
+
+            //
+            // cuCtxSetCurrent(NULL) unbinds the top frame. Do this
+            // on the owning thread while we know it is ours. A pool
+            // destructor on a different thread cannot unwind it.
+            //
+
+            CuResult = Cu->CtxSetCurrent(NULL);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(CtxSetCurrent, CuResult);
+                if (!QueryChm02ContextAfterError(DeviceContext, &Current) ||
+                    Current == DeviceContext->Context) {
+                    Caller->Pending = DeviceContext;
+                }
+            }
+            return Result;
+        }
+    }
+
+    if (Popped == DeviceContext->Context) {
+        return Result;
+    }
+    if (Popped) {
+        CuResult = Cu->CtxPushCurrent(Popped);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(CtxPushCurrent, CuResult);
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+
+    return FAILED(Result) ? Result : PH_E_INVARIANT_CHECK_FAILED;
+}
+
+_Use_decl_annotations_
+CU_RESULT
+PushChm02Context(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    PPH_CU_CALLER_FRAME Caller
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    CU_RESULT CuResult;
+    PCU_CONTEXT Current;
+    PPCU_CONTEXT Previous = &Caller->Previous;
+
+    if (!RestoreChm02CallerContext(Caller)) {
+        return CUDA_ERROR_INVALID_CONTEXT;
+    }
+    CuResult = Cu->CtxGetCurrent(Previous);
+    if (CU_FAILED(CuResult) || *Previous == DeviceContext->Context) {
+        return CuResult;
+    }
+
+    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+    if (CU_FAILED(CuResult)) {
+        if (QueryChm02ContextAfterError(DeviceContext, &Current)) {
+            if (Current == DeviceContext->Context) {
+                PopChm02Context(DeviceContext, Caller);
+            }
+        } else {
+            Caller->Pending = DeviceContext;
+        }
+    }
+
+    return CuResult;
+}
+
+//
+// Coordinator calls are synchronous. A failed push or pop ends the
+// solve and releases its pool on this thread. Keep the original caller
+// through that boundary in case all immediate observations failed.
+// Workers and nested batch calls use independent snapshots.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+PushChm02CallerContext(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    return PushChm02Context(DeviceContext, DeviceContext->Caller);
+}
+
+_Use_decl_annotations_
+HRESULT
+PopChm02CallerContext(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    return PopChm02Context(DeviceContext, DeviceContext->Caller);
+}
+
+//
+// No new activation is allowed until the original caller is accounted
+// for. Even a failed pop may have restored it. If identity is still
+// unavailable leave the snapshot for the next synchronous teardown
+// step. Pool destruction reports terminal failure before balancing
+// the primary retains. Reusing this record after returning to the
+// caller could detach a new frame for the same context.
+//
+
+_Use_decl_annotations_
+BOOLEAN
+RestoreChm02CallerContext(
+    PPH_CU_CALLER_FRAME Caller
+    )
+{
+    PCU_CONTEXT Current;
+    PPH_CU_DEVICE_CONTEXT Device = Caller->Pending;
+
+    if (!Device) {
+        return TRUE;
+    }
+    if (!QueryChm02ContextAfterError(Device, &Current)) {
+        return FALSE;
+    }
+    if (Current == Device->Context) {
+        Caller->Pending = NULL;
+        PopChm02Context(Device, Caller);
+        return (Caller->Pending == NULL);
+    } else if (Current != Caller->Previous) {
+        return FALSE;
+    }
+    Caller->Pending = NULL;
+    return TRUE;
+}
+
+//
+// A caller may keep the primary alive after we release our reference.
+// Keep the same caller snapshot across all teardown attempts. Retrying
+// on another pass after visiting a different device could mistake a
+// solver frame for the caller's. Keep the first failure visible.
+//
+
+_Use_decl_annotations_
+BOOLEAN
+PushChm02RundownContext(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    ULONG Attempts
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    ULONG Attempt;
+    CU_RESULT CuResult;
+    PCU_CONTEXT Current;
+    BOOLEAN Unresolved = FALSE;
+    PPH_CU_CALLER_FRAME Caller = DeviceContext->Caller;
+    PPCU_CONTEXT Previous = &Caller->Previous;
+
+    if (!RestoreChm02CallerContext(Caller)) {
+        DeviceContext->RundownFailed = TRUE;
+        return FALSE;
+    }
+
+    for (Attempt = 1; ; Attempt++) {
+        CuResult = Cu->CtxGetCurrent(Previous);
+        if (CU_SUCCEEDED(CuResult)) {
+            break;
+        }
+        CU_ERROR(CtxGetCurrent, CuResult);
+        DeviceContext->RundownFailed = TRUE;
+        if (Attempt >= Attempts) {
+            return FALSE;
+        }
+    }
+    if (*Previous == DeviceContext->Context) {
+        return TRUE;
+    }
+
+    //
+    // A push that installed our frame despite an error can be used for
+    // cleanup. If the observation also failed, spend the next attempt
+    // establishing identity before issuing another push. Never borrow
+    // the newly installed frame without its matching pop.
+    //
+
+    for (Attempt = 0; Attempt < Attempts; Attempt++) {
+        if (!Unresolved) {
+            CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
+            if (CU_SUCCEEDED(CuResult)) {
+                return TRUE;
+            }
+            CU_ERROR(PushChm02RundownContext, CuResult);
+            DeviceContext->RundownFailed = TRUE;
+        }
+        Unresolved = !QueryChm02ContextAfterError(DeviceContext, &Current);
+        if (Unresolved) {
+            continue;
+        }
+        if (Current == DeviceContext->Context) {
+            return TRUE;
+        }
+        if (Current != *Previous) {
+            return FALSE;
+        }
+    }
+    if (Unresolved) {
+        Caller->Pending = DeviceContext;
+    }
+    return FALSE;
+}
+
+//
+// CUmemPoolProps_v1. The fields following win32SecurityAttributes
+// occupy 64 bytes across the supported driver versions. Leave them
+// zero for unrestricted size, ordinary use and no special capabilities.
+//
+
+typedef struct _PH_CU_POOL_PROPERTIES {
+    ULONG AllocationType;
+    ULONG HandleTypes;
+    ULONG LocationType;
+    LONG Ordinal;
+    PVOID SecurityAttributes;
+    BYTE Reserved[64];
+} PH_CU_POOL_PROPERTIES, *PPH_CU_POOL_PROPERTIES;
+C_ASSERT(sizeof(PVOID) != 8 || sizeof(PH_CU_POOL_PROPERTIES) == 88);
+
+#define PH_CU_MEMORY_POOLS_SUPPORTED ((CU_DEVICE_ATTRIBUTE)115)
+#define PH_CU_MEM_ALLOCATION_TYPE_PINNED 1
+#define PH_CU_MEM_LOCATION_TYPE_DEVICE 1
+
+typedef
+CU_RESULT
+(STDAPICALLTYPE PH_CU_CREATE_POOL)(
+    _Out_ PVOID *Pool,
+    _In_ PPH_CU_POOL_PROPERTIES Properties
+    );
+
+//
+// Freeing a legacy allocation can block on unrelated streams in the
+// caller's primary. Use a pool private to the worker so reuse cannot
+// introduce dependencies on allocations from the application's pool.
+// Use MemAlloc only if an entry point or device capability is
+// absent. Propagate setup errors on supported systems. As with
+// module loading, work on other streams must be able to complete
+// without waiting for this synchronous solve to return.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+InitializeChm02MemoryPool(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    LONG Supported;
+    PVOID Pool;
+    CU_RESULT CuResult;
+    PCU Cu = DeviceContext->Cu;
+    PH_CU_CREATE_POOL *Create;
+    PH_CU_POOL_PROPERTIES Properties = { 0 };
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    Create = (PH_CU_CREATE_POOL *)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemPoolCreate")
+    );
+    DeviceContext->DestroyPool = (PPH_CU_DESTROY_POOL)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemPoolDestroy")
+    );
+    DeviceContext->AllocateAsync = (PPH_CU_ALLOCATE_ASYNC)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemAllocFromPoolAsync")
+    );
+    DeviceContext->FreeAsync = (PPH_CU_FREE_ASYNC)(
+        GetProcAddress(Cu->NvCudaModule, "cuMemFreeAsync")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if (!Create || !DeviceContext->DestroyPool ||
+        !DeviceContext->AllocateAsync || !DeviceContext->FreeAsync) {
+        return CUDA_SUCCESS;
+    }
+
+    CuResult = Cu->DeviceGetAttribute(&Supported,
+                                      PH_CU_MEMORY_POOLS_SUPPORTED,
+                                      DeviceContext->Handle);
+    if (CU_FAILED(CuResult) || !Supported) {
+        return CuResult;
+    }
+
+    Properties.AllocationType = PH_CU_MEM_ALLOCATION_TYPE_PINNED;
+    Properties.LocationType = PH_CU_MEM_LOCATION_TYPE_DEVICE;
+    Properties.Ordinal = DeviceContext->Ordinal;
+    CuResult = Create(&Pool, &Properties);
+    if (CU_SUCCEEDED(CuResult)) {
+        DeviceContext->MemoryPool = Pool;
+    }
+    return CuResult;
+}
+
+//
+// The driver assigns a process-unique buffer ID to each allocation.
+// The plural attribute query gives a null value for a freed pointer.
+// Without an identity we cannot safely retry an ambiguous free.
+//
+
+static
+BOOLEAN
+QueryChm02BufferId(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ CU_DEVICE_POINTER Address,
+    _Out_ PULONGLONG Id
+    )
+{
+    ULONGLONG Value = 0;
+    PVOID Data = &Value;
+    ULONG Attribute = PH_CU_POINTER_ATTRIBUTE_BUFFER_ID;
+    PPH_CU_POINTER_GET_ATTRIBUTES Query = DeviceContext->PointerGetAttributes;
+
+    if (!Query || CU_FAILED(Query(1, &Attribute, &Data, Address))) {
+        *Id = 0;
+        return FALSE;
+    }
+    *Id = Value;
+    return TRUE;
+}
+
+//
+// Retry a transient query failure at the two ownership boundaries.
+// A successful query with no live allocation needs no second call.
+//
+
+static
+BOOLEAN
+ReadChm02BufferId(
+    _In_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ CU_DEVICE_POINTER Address,
+    _Out_ PULONGLONG Id
+    )
+{
+    return (QueryChm02BufferId(DeviceContext, Address, Id) ||
+            (DeviceContext->PointerGetAttributes &&
+             QueryChm02BufferId(DeviceContext, Address, Id)));
+}
+
+//
+// Capture identity at allocation, before asynchronous work can cause
+// subsequent queries to fail. A live record owns its address until
+// release. An ambiguous free reserves that slot for ID checks only.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+AllocateChm02Buffer(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    PCU_DEVICE_POINTER Address,
+    SIZE_T Bytes
     )
 {
     ULONG Index;
     CU_RESULT CuResult;
-    CU_DEVICE_POINTER Buffers[4];
+    PPH_CU_BUFFER Buffer;
 
-    Buffers[0] = DeviceContext->DeviceGraphInfoAddress;
-    Buffers[1] = DeviceContext->KeysBaseAddress;
-    Buffers[2] = DeviceContext->DeviceAttributes;
-    Buffers[3] = (CU_DEVICE_POINTER)DeviceContext->DeviceGraphs;
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
+        Buffer = &DeviceContext->Buffers[Index];
+        if (Buffer->Address) {
+            continue;
+        }
 
-    //
-    // Each private context owns these four allocations. Solver graphs
-    // only borrow them. Drain any pending copies before freeing buffers,
-    // including when setup stopped after only some allocations succeeded.
-    //
-
-    CuResult = Cu->CtxPushCurrent(DeviceContext->Context);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(FreeCuDeviceContextBuffers_CtxPushCurrent, CuResult);
-        return;
+        if (DeviceContext->MemoryPool) {
+            CuResult = DeviceContext->AllocateAsync(Address,
+                                                     Bytes,
+                                                     DeviceContext->MemoryPool,
+                                                     DeviceContext->Stream);
+        } else {
+            CuResult = DeviceContext->Cu->MemAlloc(Address, Bytes);
+        }
+        if (CU_SUCCEEDED(CuResult)) {
+            Buffer->Address = *Address;
+            Buffer->Deferred = FALSE;
+            ReadChm02BufferId(DeviceContext, *Address, &Buffer->Id);
+        }
+        return CuResult;
     }
 
-    CuResult = Cu->CtxSynchronize();
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(FreeCuDeviceContextBuffers_CtxSynchronize, CuResult);
+    PH_ERROR(AllocateChm02Buffer_Overflow, PH_E_INVARIANT_CHECK_FAILED);
+    DeviceContext->RundownFailed = TRUE;
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+static
+CU_RESULT
+ReleaseChm02Buffer(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _Inout_ PPH_CU_BUFFER Buffer
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    ULONG Attempt;
+    ULONGLONG Current;
+    CU_RESULT CuResult;
+    CU_DEVICE_POINTER Address = Buffer->Address;
+
+    //
+    // Fill in a missing ID only before the first free. A later ID
+    // might belong to a replacement at the same address.
+    //
+
+    if (!Buffer->Id) {
+        ReadChm02BufferId(DeviceContext, Address, &Buffer->Id);
     }
 
-    for (Index = 0; Index < ARRAYSIZE(Buffers); Index++) {
-        if (Buffers[Index] != 0) {
-            CuResult = Cu->MemFree(Buffers[Index]);
+    CuResult = Cu->MemFree(Address);
+    if (CU_SUCCEEDED(CuResult) || !Buffer->Id) {
+        Buffer->Address = 0;
+        return CuResult;
+    }
+
+    //
+    // A caller may have already reused the address. Only retry if
+    // this exact allocation survived. Always return the first error.
+    //
+
+    for (Attempt = 1; ; Attempt++) {
+        CU_RESULT Retry;
+
+        if (!QueryChm02BufferId(DeviceContext, Address, &Current)) {
+            break;
+        }
+        if (Current != Buffer->Id) {
+            Buffer->Address = 0;
+            return CuResult;
+        }
+        if (Attempt == CHM02_CLEANUP_ATTEMPTS) {
+            break;
+        }
+
+        Retry = Cu->MemFree(Address);
+        if (CU_SUCCEEDED(Retry)) {
+            Buffer->Address = 0;
+            return CuResult;
+        }
+        CU_ERROR(FreeChm02Buffer_MemFree, Retry);
+    }
+
+    //
+    // A failed query is inconclusive. Keep the original ID for the
+    // final drain, which must prove ownership again before freeing.
+    //
+
+    DeviceContext->RundownFailed = TRUE;
+    Buffer->Deferred = TRUE;
+    return CuResult;
+}
+
+static
+CU_RESULT
+ReleaseChm02Address(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
+    _In_ CU_DEVICE_POINTER Address
+    )
+{
+    ULONG Index;
+    PPH_CU_BUFFER Buffer;
+
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
+        Buffer = &DeviceContext->Buffers[Index];
+        if (!Buffer->Deferred && Buffer->Address == Address && Address) {
+            return ReleaseChm02Buffer(DeviceContext, Buffer);
+        }
+    }
+
+    PH_ERROR(FreeChm02Buffer_NotOwned, PH_E_INVARIANT_CHECK_FAILED);
+    DeviceContext->RundownFailed = TRUE;
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+//
+// cuMemFree does not synchronize a pool allocation. Verify completion
+// even after a partial load or declined launch. Keep ownership for pool
+// teardown on an inconclusive wait.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+FreeChm02Buffer(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    CU_DEVICE_POINTER Address
+    )
+{
+    CU_RESULT CuResult;
+    PCU Cu = DeviceContext->Cu;
+
+    if (DeviceContext->MemoryPool) {
+        CuResult = Cu->StreamQuery(DeviceContext->Stream);
+        if (CuResult == CUDA_ERROR_NOT_READY) {
+            CuResult = Cu->StreamSynchronize(DeviceContext->Stream);
+        }
+        if (CU_FAILED(CuResult)) {
+            DeviceContext->RundownFailed = TRUE;
+            return CuResult;
+        }
+    }
+    return ReleaseChm02Address(DeviceContext, Address);
+}
+
+//
+// Graph rundown has already confirmed stream completion for pooled
+// allocations. Release the entire group without repeating the query.
+//
+
+_Use_decl_annotations_
+VOID
+FreeChm02Buffers(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    ULONG Count,
+    PCU_DEVICE_POINTER Buffers
+    )
+{
+    ULONG Index;
+    CU_RESULT CuResult;
+    PCU Cu = DeviceContext->Cu;
+
+    for (Index = 0; Index < Count; Index++) {
+        if (Buffers[Index]) {
+            CuResult = ReleaseChm02Address(DeviceContext, Buffers[Index]);
+            Buffers[Index] = 0;
             if (CU_FAILED(CuResult)) {
-                CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
+                CU_ERROR(FreeChm02Buffers_MemFree, CuResult);
+                DeviceContext->RundownFailed = TRUE;
+            }
+        }
+    }
+}
+
+//
+// A free may take effect despite reporting an error. Leave ambiguous
+// entries for the next pass. Each pass must independently confirm the
+// original allocation before a retry. Retire missing or reused addresses.
+//
+
+static
+VOID
+DrainChm02DeferredFrees(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    ULONG Index;
+    ULONGLONG Id;
+    CU_RESULT CuResult;
+    PPH_CU_BUFFER Buffer;
+
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
+        Buffer = &DeviceContext->Buffers[Index];
+        if (!Buffer->Address || !Buffer->Deferred ||
+            !ReadChm02BufferId(DeviceContext, Buffer->Address, &Id)) {
+            continue;
+        }
+        if (Id == Buffer->Id) {
+            CuResult = Cu->MemFree(Buffer->Address);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(DrainChm02DeferredFrees_MemFree, CuResult);
+                continue;
+            }
+        }
+        Buffer->Address = 0;
+    }
+}
+
+static
+BOOLEAN
+HasChm02PendingTransfers(
+    _In_ PPH_CU_DEVICE_CONTEXT Device
+    )
+{
+    return (Device->PendingKeys || Device->PendingAttributes ||
+            Device->PendingGraphInfo || Device->PendingOutput ||
+            Device->PendingBatch ||
+            Device->PendingHost[0].Allocator ||
+            Device->PendingHost[1].Allocator);
+}
+
+static
+VOID
+ReleaseChm02PendingTransfers(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    ULONG Index;
+    ULONG Array;
+    PALLOCATOR Allocator;
+    PPH_CU_HOST_ARRAYS Host;
+
+    RELEASE(DeviceContext->PendingKeys);
+    if (DeviceContext->PendingAttributes) {
+        free(DeviceContext->PendingAttributes);
+        DeviceContext->PendingAttributes = NULL;
+    }
+    if (DeviceContext->PendingGraphInfo) {
+        free(DeviceContext->PendingGraphInfo);
+        DeviceContext->PendingGraphInfo = NULL;
+    }
+    DeviceContext->PendingBatch = FALSE;
+    if (DeviceContext->PendingOutput) {
+        if (!VirtualFree(DeviceContext->PendingOutput,
+                         DeviceContext->PendingOutputSize,
+                         MEM_RELEASE)) {
+            SYS_ERROR(VirtualFree);
+            PH_RAISE(E_UNEXPECTED);
+        }
+        DeviceContext->PendingOutput = NULL;
+        DeviceContext->PendingOutputSize = 0;
+    }
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->PendingHost); Index++) {
+        Host = &DeviceContext->PendingHost[Index];
+        Allocator = Host->Allocator;
+        if (Allocator) {
+            for (Array = 0; Array < ARRAYSIZE(Host->Addresses); Array++) {
+                Allocator->Vtbl->AlignedFreePointer(Allocator,
+                                                     &Host->Addresses[Array]);
+            }
+            RELEASE(Host->Allocator);
+        }
+    }
+}
+
+//
+// If neither stream wait nor query works, fence just this stream
+// before destroying it. A fresh event can report completion even
+// when recording failed, so require an acknowledged record first.
+//
+
+static
+BOOLEAN
+FenceChm02PendingOutput(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    PCU_EVENT Event = NULL;
+    CU_RESULT CuResult;
+    BOOLEAN Complete = FALSE;
+    PPH_CU_RECORD_EVENT Record;
+
+    CuResult = Cu->EventCreate(&Event, CU_EVENT_DISABLE_TIMING);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FenceChm02PendingOutput_EventCreate, CuResult);
+        return FALSE;
+    }
+
+    //
+    // The legacy Cu.h declaration has one level of indirection too
+    // many for the stream. cuEventRecord takes the handle by value.
+    //
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    Record = (PPH_CU_RECORD_EVENT)Cu->EventRecord;
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    CuResult = Record(Event, DeviceContext->Stream);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FenceChm02PendingOutput_EventRecord, CuResult);
+    } else {
+        CuResult = Cu->EventSynchronize(Event);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(FenceChm02PendingOutput_EventSynchronize, CuResult);
+            CuResult = Cu->EventQuery(Event);
+        }
+        if (CU_SUCCEEDED(CuResult)) {
+            ReleaseChm02PendingTransfers(DeviceContext);
+            Complete = TRUE;
+        }
+    }
+
+    CuResult = Cu->EventDestroy(Event);
+    if (CU_FAILED(CuResult)) {
+        CU_ERROR(FenceChm02PendingOutput_EventDestroy, CuResult);
+    }
+    return Complete;
+}
+
+//
+// Upload completion and both rundown paths hold the owning context. A
+// failed synchronization alone is not proof that the DMA stopped.
+// Preserve the error even if a separate query confirms completion.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+DrainChm02RundownStream(
+    PPH_CU_DEVICE_CONTEXT DeviceContext,
+    PBOOLEAN Drained
+    )
+{
+    PCU Cu = DeviceContext->Cu;
+    CU_STREAM Stream = DeviceContext->Stream;
+    CU_RESULT Result = Cu->StreamSynchronize(Stream);
+    BOOLEAN Complete = (CU_SUCCEEDED(Result) ||
+                        CU_SUCCEEDED(Cu->StreamQuery(Stream)));
+
+    if (Drained) {
+        *Drained = Complete;
+    }
+    if (Complete && HasChm02PendingTransfers(DeviceContext)) {
+        ReleaseChm02PendingTransfers(DeviceContext);
+    }
+    return Result;
+}
+
+static
+HRESULT
+FreeCuDeviceContextBuffers(
+    _In_ PCU Cu,
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    ULONG Index;
+    CU_RESULT CuResult;
+    HRESULT Result = S_OK;
+    BOOLEAN Drained = FALSE;
+    PPH_CU_BUFFER Buffer;
+
+    //
+    // The caller has made this worker's primary current. Solver graphs
+    // only borrow these allocations. Drain pending copies before freeing
+    // buffers, including when setup only partially succeeded.
+    //
+
+    if (DeviceContext->Stream) {
+        CuResult = DrainChm02RundownStream(DeviceContext, &Drained);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(FreeCuDeviceContextBuffers_StreamSynchronize, CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+
+        if (DeviceContext->MemoryPool && !Drained) {
+            ULONG Attempt;
+
+            //
+            // An event can fail before or after draining the stream.
+            // Retain every address for two independent wait and fence
+            // attempts. Once drained we can use synchronous frees
+            // with identity-checked recovery.
+            //
+
+            for (Attempt = 0; Attempt < 2 && !Drained; Attempt++) {
+                CuResult = DrainChm02RundownStream(DeviceContext, &Drained);
+                if (CU_FAILED(CuResult)) {
+                    CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);
+                }
+                if (!Drained) {
+                    Drained = FenceChm02PendingOutput(DeviceContext);
+                }
             }
         }
     }
 
-    CuResult = Cu->CtxPopCurrent(NULL);
-    if (CU_FAILED(CuResult)) {
-        CU_ERROR(FreeCuDeviceContextBuffers_CtxPopCurrent, CuResult);
+    //
+    // A failed graph push leaves all its addresses for this last drain.
+    //
+
+    for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
+        Buffer = &DeviceContext->Buffers[Index];
+        if (Buffer->Address && !Buffer->Deferred) {
+            if (!DeviceContext->MemoryPool || Drained) {
+                CuResult = ReleaseChm02Buffer(DeviceContext, Buffer);
+            } else {
+                //
+                // Without proof of completion only a free enqueued on
+                // the owning stream is safe. Even a reported failure
+                // could have queued it. CUDA forbids later attribute
+                // queries on this address, even after another wait.
+                // A refusal before dispatch can strand this buffer.
+                //
+
+                CuResult = DeviceContext->FreeAsync(Buffer->Address,
+                                                     DeviceContext->Stream);
+                Buffer->Address = 0;
+                if (CU_FAILED(CuResult)) {
+                    //
+                    // The failed submission may be the last error
+                    // on this stream. Try to recover the remaining
+                    // allocations without risking a second enqueue.
+                    //
+
+                    DrainChm02RundownStream(DeviceContext, &Drained);
+                    if (!Drained) {
+                        Drained = FenceChm02PendingOutput(DeviceContext);
+                    }
+                }
+            }
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            }
+        }
     }
+
+    DrainChm02DeferredFrees(DeviceContext);
+
+    if (DeviceContext->Module) {
+        CuResult = Cu->ModuleUnload(DeviceContext->Module);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(FreeCuDeviceContextBuffers_ModuleUnload, CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+
+    if (DeviceContext->Stream) {
+        //
+        // A preceding free may have drained the stream. If even the
+        // last wait and query fail, use an independent event. Leave
+        // host storage intact if CUDA cannot confirm completion at all.
+        //
+
+        if (HasChm02PendingTransfers(DeviceContext)) {
+            CuResult = DrainChm02RundownStream(DeviceContext, NULL);
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);
+            }
+            if (HasChm02PendingTransfers(DeviceContext)) {
+                FenceChm02PendingOutput(DeviceContext);
+            }
+        }
+        //
+        // A failed destroy can still retire the stream. Even querying
+        // the ID of an invalid handle has undefined behavior. Do not
+        // risk destroying a caller's stream that reused the handle.
+        //
+
+        CuResult = Cu->StreamDestroy(DeviceContext->Stream);
+        if (CU_FAILED(CuResult)) {
+            CU_ERROR(FreeCuDeviceContextBuffers_StreamDestroy, CuResult);
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+
+    //
+    // Recheck inconclusive IDs and failed frees once after stream and
+    // module teardown, while the same primary context is still current.
+    //
+
+    DrainChm02DeferredFrees(DeviceContext);
+    return Result;
 }
 
-VOID
+HRESULT
 DestroyCuRuntimeContext(
     _Inout_ PPH_CU_RUNTIME_CONTEXT *CuRuntimeContextPointer
     )
 {
     PCU Cu;
+    HRESULT Result = S_OK;
+    HRESULT Cleanup;
+    BOOLEAN KeepBatch = FALSE;
+    BOOLEAN Progress;
+    BOOLEAN Skipped;
+    BOOLEAN Retried = FALSE;
     LONG Index;
+    LONG WorkerIndex;
     CU_RESULT CuResult;
     PALLOCATOR Allocator;
+    PPH_CU_DEVICE_CONTEXT Worker;
     PPH_CU_DEVICE_CONTEXT DeviceContext;
     PPH_CU_DEVICE_CONTEXTS DeviceContexts;
     PPH_CU_RUNTIME_CONTEXT CuRuntimeContext;
 
     if (!ARGUMENT_PRESENT(CuRuntimeContextPointer)) {
-        return;
+        return S_OK;
     }
 
     CuRuntimeContext = *CuRuntimeContextPointer;
     if (CuRuntimeContext == NULL) {
-        return;
+        return S_OK;
     }
 
     Cu = CuRuntimeContext->Cu;
@@ -606,22 +1602,104 @@ DestroyCuRuntimeContext(
 
     //
     // Graph rundown has finished. Free the device buffers first, then
-    // destroy each private context along with its streams and modules.
+    // balance each primary retain even if a driver operation failed.
     // Initialization may have stopped after creating only some contexts.
     //
 
     DeviceContexts = CuRuntimeContext->CuDeviceContexts;
     if (DeviceContexts) {
+
+RetryWorkers:
+        Progress = FALSE;
+        Skipped = FALSE;
         for (Index = 0;
              Index < DeviceContexts->NumberOfDeviceContexts;
              Index++) {
             DeviceContext = &DeviceContexts->DeviceContexts[Index];
-            if (DeviceContext->Context) {
-                FreeCuDeviceContextBuffers(Cu, DeviceContext);
-                CuResult = Cu->CtxDestroy(DeviceContext->Context);
-                if (CU_FAILED(CuResult)) {
-                    CU_ERROR(DestroyCuRuntimeContext_CtxDestroy, CuResult);
+            if (!DeviceContext->Context || DeviceContext->BuffersProcessed) {
+                continue;
+            }
+
+            if (!PushChm02RundownContext(DeviceContext,
+                                          CHM02_CLEANUP_ATTEMPTS)) {
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                Skipped = TRUE;
+                continue;
+            }
+
+            //
+            // Repeated ordinals have separate streams and allocations
+            // but share a primary. Drain every matching worker while
+            // its context is current, including earlier workers whose
+            // activation failed. Never repeat a partial teardown.
+            //
+
+            for (WorkerIndex = 0;
+                 WorkerIndex < DeviceContexts->NumberOfDeviceContexts;
+                 WorkerIndex++) {
+                Worker = &DeviceContexts->DeviceContexts[WorkerIndex];
+                if (Worker->Context != DeviceContext->Context) {
+                    continue;
                 }
+
+                Worker->BuffersProcessed = TRUE;
+                Cleanup = FreeCuDeviceContextBuffers(Cu, Worker);
+                if (Cleanup != S_OK || Worker->RundownFailed) {
+                    Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                }
+            }
+
+            Progress = TRUE;
+            if (FAILED(PopChm02CallerContext(DeviceContext))) {
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            }
+        }
+
+        if (!RestoreChm02CallerContext(&CuRuntimeContext->Caller)) {
+            //
+            // A failed mutation may already have restored the caller.
+            // A leaked retain cannot repair the stack. Do not pop a
+            // frame without proof that it is ours.
+            //
+
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+            PH_ERROR(DestroyCuRuntimeContext_UnresolvedCaller, Result);
+        } else if (Skipped && (Progress || !Retried)) {
+            //
+            // Retry every skipped activation, including pushes that
+            // failed before taking effect. Each successful activation
+            // permanently retires at least one worker, even on a
+            // partial drain. Allow only one retry without progress.
+            //
+
+            Retried = !Progress;
+            goto RetryWorkers;
+        }
+
+        for (Index = 0;
+             Index < DeviceContexts->NumberOfDeviceContexts;
+             Index++) {
+            DeviceContext = &DeviceContexts->DeviceContexts[Index];
+            if (!DeviceContext->Context) {
+                continue;
+            }
+            if (DeviceContext->PendingBatch) {
+                KeepBatch = TRUE;
+            }
+            if (DeviceContext->MemoryPool) {
+                CuResult = DeviceContext->DestroyPool(
+                    DeviceContext->MemoryPool
+                );
+                if (CU_FAILED(CuResult)) {
+                    CU_ERROR(DestroyCuRuntimeContext_MemoryPool, CuResult);
+                    Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                }
+            }
+            CuResult = CuRuntimeContext->PrimaryRelease(DeviceContext->Handle);
+            DeviceContext->Context = NULL;
+            if (CU_FAILED(CuResult)) {
+                CU_ERROR(DestroyCuRuntimeContext_PrimaryRelease, CuResult);
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
             }
         }
     }
@@ -631,14 +1709,19 @@ DestroyCuRuntimeContext(
     //
 
     Allocator->Vtbl->FreePointer(Allocator,
-                                 &CuRuntimeContext->CuDevices.Devices);
+                                 PPV(&CuRuntimeContext->CuDevices.Devices));
 
     //
-    // Free the device contexts.
+    // The candidate result arrays are embedded in the device records.
+    // If even the final fence failed, keep their backing heap alive.
     //
 
-    Allocator->Vtbl->FreePointer(Allocator,
-                                 &CuRuntimeContext->CuDeviceContexts);
+    if (KeepBatch) {
+        Allocator->Vtbl->AddRef(Allocator);
+    } else {
+        Allocator->Vtbl->FreePointer(Allocator,
+                                     PPV(&CuRuntimeContext->CuDeviceContexts));
+    }
 
     RELEASE(CuRuntimeContext->PtxPath);
     RELEASE(CuRuntimeContext->RuntimeLibPath);
@@ -649,6 +1732,7 @@ DestroyCuRuntimeContext(
 
     Allocator->Vtbl->FreePointer(Allocator, (PVOID *)CuRuntimeContextPointer);
     RELEASE(Cu);
+    return Result;
 }
 
 static
@@ -703,6 +1787,7 @@ CheckChm02WorkerLayout(
     if (Requested.NumberOfContexts != Workers->NumberOfSolveContexts ||
         Context->MaximumConcurrency - Requested.NumberOfContexts !=
             Context->NumberOfCpuThreads ||
+        Requested.LaunchOverrides != Active->LaunchOverrides ||
         Requested.CuRngId != Active->CuRngId ||
         Requested.CuRngSeed != Active->CuRngSeed ||
         Requested.CuRngSubsequence != Active->CuRngSubsequence ||
@@ -838,6 +1923,15 @@ Return Value:
         PH_ERROR(CuRuntimeContextInitializeDeviceContexts, Result);
         goto Error;
     }
+
+    //
+    // These input arrays belong to the caller of this create, not the pool.
+    //
+
+    CuRuntimeContext->Ordinals = NULL;
+    CuRuntimeContext->BlocksPerGrid = NULL;
+    CuRuntimeContext->ThreadsPerBlock = NULL;
+    CuRuntimeContext->KernelRuntimeTarget = NULL;
 
     //
     // We're done, indicate success and finish up.
@@ -1180,6 +2274,10 @@ Return Value:
         }
         Cu = CuRuntimeContext->Cu;
         for (Index = 0; Index < Ordinals->NumberOfValues; Index++) {
+            if (Ordinals->Values[Index] >=
+                (ULONG)CuRuntimeContext->CuDevices.NumberOfDevices) {
+                return PH_E_INVALID_CU_DEVICES;
+            }
             CuResult = Cu->DeviceGet(&Device, (LONG)Ordinals->Values[Index]);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(CuDeviceGet, CuResult);
@@ -1188,7 +2286,11 @@ Return Value:
         }
     }
 
-    CuRuntimeContext->NumberOfDevices = CuRuntimeContext->CuDevices.NumberOfDevices;
+    CuRuntimeContext->LaunchOverrides = (BOOLEAN)(
+        BlocksPerGrid || ThreadsPerBlock || KernelRuntimeTarget
+    );
+    CuRuntimeContext->NumberOfDevices =
+        CuRuntimeContext->CuDevices.NumberOfDevices;
     return S_OK;
 }
 
@@ -1232,7 +2334,7 @@ Return Value:
     //
 
     Rtl = Context->Rtl;
-    Allocator = Context->Allocator;
+    Allocator = CuRuntimeContext->Cu->Allocator;
     NumberOfContexts = CuRuntimeContext->NumberOfContexts;
 
     //
@@ -1347,10 +2449,8 @@ CuDeviceContextInitializeKernels(
     CU_RESULT CuResult;
     PPH_CU_KERNEL Kernel;
     PCU_OCCUPANCY Occupancy;
-    CU_STREAM_FLAGS StreamFlags;
 
     Cu = DeviceContext->Cu;
-    StreamFlags = CU_STREAM_NON_BLOCKING;
 
 #ifdef PH_WINDOWS
     //
@@ -1398,17 +2498,9 @@ CuDeviceContextInitializeKernels(
     CU_CHECK(CuResult,                                                      \
              OccupancyMaxActiveBlocksPerMultiprocessorWithFlags_##Name_);   \
                                                                             \
-    CuResult = Cu->StreamCreate(&Kernel->Stream, StreamFlags);              \
-    CU_CHECK(CuResult, StreamCreate_##Name_);
+    Kernel->Stream = DeviceContext->Stream;
 
     PERFECT_HASH_CUDA_KERNELS_TABLE_ENTRY(EXPAND_AS_INIT_CUDA_KERNEL)
-
-    //
-    // Finally, create a stream for the device context.
-    //
-
-    CuResult = Cu->StreamCreate(&DeviceContext->Stream, StreamFlags);
-    CU_CHECK(CuResult, StreamCreate_DeviceContext);
 
     //
     // We're done, indicate success and finish up.
