@@ -265,7 +265,8 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
       L"--RngSubsequence=0xfffffffffffffffc",
       L"--CuRngSubsequence=18446744073709551612",
       L"--RngOffset=0xFFFFFFFFFFFFFFFF",
-      L"--CuRngOffset=18446744073709551615", L"--CuAttemptShard=3,8"};
+      L"--CuRngOffset=18446744073709551615", L"--CuAttemptShard=3,8",
+      L"--AttemptsBeforeTableResize=4294967295"};
   std::vector<PWSTR> argv;
   for (auto &arg : args) {
     argv.push_back(arg.data());
@@ -290,8 +291,8 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
       &keysFlags, &createFlags, &compileFlags, &params);
   EXPECT_TRUE(SUCCEEDED(result));
   if (SUCCEEDED(result)) {
-    EXPECT_EQ(7u, params.NumberOfElements);
-    if (params.NumberOfElements == 7) {
+    EXPECT_EQ(8u, params.NumberOfElements);
+    if (params.NumberOfElements == 8) {
       EXPECT_EQ(12345u, params.Params[0].AsULongLong);
       EXPECT_EQ(12345u, params.Params[1].AsULongLong);
       EXPECT_EQ(~0ULL - 3, params.Params[2].AsULongLong);
@@ -301,6 +302,9 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
       EXPECT_EQ(TableCreateParameterCuAttemptShardId, params.Params[6].Id);
       EXPECT_EQ(3u, params.Params[6].AsCuAttemptShard[0]);
       EXPECT_EQ(8u, params.Params[6].AsCuAttemptShard[1]);
+      EXPECT_EQ(TableCreateParameterAttemptsBeforeTableResizeId,
+                params.Params[7].Id);
+      EXPECT_EQ(UINT32_MAX, params.Params[7].AsULong);
     }
     params.Allocator->Vtbl->Free(params.Allocator, params.Params);
   }
@@ -525,6 +529,16 @@ TEST_F(PerfectHashArgvTests, InvalidRngParameters) {
     EXPECT_EQ(E_INVALIDARG, RunTableCreate({
         "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
         "1", "--CuAttemptShard=3,8", arg})) << arg;
+  }
+}
+
+TEST_F(PerfectHashArgvTests, RejectsInvalidShardBudgets) {
+  for (const char *value : {"-1", "9x", "4294967296", "4294967297",
+                            "0x100000001", "18446744073709551617"}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
+        "1", "--CuAttemptShard=0,8",
+        std::string("--AttemptsBeforeTableResize=") + value})) << value;
   }
 }
 

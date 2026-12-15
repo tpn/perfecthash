@@ -91,6 +91,8 @@
   import package and CLI entry point remain `perfecthash` and `ph`.
 
 ### Fixed
+- `--AttemptsBeforeTableResize` rejects invalid or overflowing unsigned
+  32-bit values so the requested search budget cannot silently wrap.
 - RNG and CUDA RNG seeds, subsequences and offsets now preserve hexadecimal
   values on platforms where a second decimal conversion read them as zero.
   Replaying a command with hexadecimal inputs can therefore change the

@@ -88,12 +88,15 @@ process stops at its own first winner or limit. A winner is the earliest
 in the global sequence only once every earlier position has been checked.
 
 Sharding requires a deterministic GPU-only Chm02 search, first winner
-with memory coverage skipped, a positive local resize threshold and an
-explicit zero resize limit. Use zero initial resizes and zero RNG offsets.
-Avoid previous table sizes, random or pinned seeds, deadlines and alternate
-stopping rules. If specifying `--CuRngSeed`, match `--RngSeed`. A range
-that would wrap the 64-bit subsequence is rejected. With older CUDA
-libraries the solver checks the same positions in order using scalar CUDA.
+with memory coverage skipped. Set `--CuConcurrency` explicitly to the
+positional maximum concurrency. Give each active rank a local
+`--AttemptsBeforeTableResize` from 1 through 4,294,967,295 and set
+`--MaxNumberOfTableResizes=0`. Use zero initial resizes, zero RNG offsets
+and zero `--CuRngSubsequence`. Avoid previous table sizes, random or
+pinned seeds, deadlines and alternate stopping rules. If specifying
+`--CuRngSeed`, match `--RngSeed`. A range that would wrap the 64-bit
+subsequence is rejected. With older CUDA libraries the solver checks
+the same positions in order using scalar CUDA.
 
 ## Original branch goals
 

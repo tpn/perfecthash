@@ -1589,7 +1589,7 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     static PERFECT_HASH_TABLE ValTable;
     static PERFECT_HASH_CONTEXT ValContext;
     static PERFECT_HASH_KEYS ValKeys;
-    static PERFECT_HASH_TABLE_CREATE_PARAMETER Params[2];
+    static PERFECT_HASH_TABLE_CREATE_PARAMETER Params[5];
     static PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
 #ifdef PH_WINDOWS
     static ALLOCATOR_VTBL DtoaVtbl;
@@ -1698,6 +1698,50 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
         ValContext.BestCoverageTargetValue.AsULongLong !=
             0x0000000100000008ULL) {
         return 64;
+    }
+
+    //
+    // A shard on this same context must ignore a prior coverage target
+    // and initial resize, but still reject an explicit initial resize.
+    //
+
+    ValKeys.NumberOfKeys.QuadPart = 1024;
+    Params[2].Id = TableCreateParameterInitialNumberOfTableResizesId;
+    Params[2].AsULong = 1;
+    CreateParams.NumberOfElements = 3;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (FAILED(Result) || !ValContext.State.HasBestCoverageTargetValue ||
+        !ValContext.InitialResizes) {
+        return 66;
+    }
+
+    ValContext.Table = &ValTable;
+    ValContext.RngId = PerfectHashRngPhilox43210Id;
+    ValContext.MaximumConcurrency = 1;
+    ValTable.AlgorithmId = PerfectHashChm02AlgorithmId;
+    ValTable.TableCreateFlags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
+    CreateParams.Flags.AsULong = 0;
+    CreateParams.NumberOfElements = 4;
+    memset(Params, 0, sizeof(Params));
+    Params[0].Id = TableCreateParameterCuAttemptShardId;
+    Params[0].AsCuAttemptShard[1] = 8;
+    Params[1].Id = TableCreateParameterCuConcurrencyId;
+    Params[1].AsULong = 1;
+    Params[2].Id = TableCreateParameterMaxNumberOfTableResizesId;
+    Params[3].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[3].AsULong = 9;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (FAILED(Result) || ValContext.State.HasBestCoverageTargetValue ||
+        ValContext.InitialResizes) {
+        return 67;
+    }
+
+    CreateParams.NumberOfElements = ARRAYSIZE(Params);
+    Params[4].Id = TableCreateParameterInitialNumberOfTableResizesId;
+    Params[4].AsULong = 1;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (Result != PH_E_INITIAL_RESIZES_EXCEEDS_MAX_RESIZES) {
+        return 68;
     }
 
     return 0;

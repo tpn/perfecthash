@@ -676,6 +676,7 @@ Return Value:
     BOOLEAN SawResizeLimit = FALSE;
     BOOLEAN SawInitialResizes = FALSE;
     BOOLEAN SawResizeThreshold = FALSE;
+    BOOLEAN SawCoverageTarget = FALSE;
     ULONG CuConcurrency = 0;
     BOOLEAN IncompatibleCuRng = FALSE;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
@@ -940,6 +941,7 @@ Return Value:
                     PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
                 }
 
+                SawCoverageTarget = TRUE;
                 Context->State.HasBestCoverageTargetValue = TRUE;
 
                 if (DoesBestCoverageTypeUseDouble(CoverageType)) {
@@ -968,6 +970,21 @@ Return Value:
                 Result = PH_E_INVALID_TABLE_CREATE_PARAMETER_ID;
                 goto Error;
 
+        }
+    }
+
+    //
+    // An earlier solve on this context may have requested an initial
+    // resize or a coverage target. Neither carries over to a shard.
+    //
+
+    if (Table->CuAttemptStride) {
+        if (SawCoverageTarget) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        }
+        Context->State.HasBestCoverageTargetValue = FALSE;
+        if (!SawInitialResizes) {
+            Context->InitialResizes = 0;
         }
     }
 

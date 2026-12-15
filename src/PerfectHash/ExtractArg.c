@@ -1439,7 +1439,21 @@ Return Value:
         goto AddParam;                                                       \
     }
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(AttemptsBeforeTableResize);
+    //
+    // A wrapped local budget would leave gaps in a sharded prefix.
+    //
+
+    if (IS_EQUAL(AttemptsBeforeTableResize)) {
+        ULONGLONG Limit;
+
+        if (!TryParseULongLongFromUnicodeString(ValueString, &Limit) ||
+            Limit > UINT32_MAX) {
+            return E_INVALIDARG;
+        }
+        SET_PARAM_ID(AttemptsBeforeTableResize);
+        LocalParam.AsULong = (ULONG)Limit;
+        goto AddParam;
+    }
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(MaxNumberOfTableResizes);
 
