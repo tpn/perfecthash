@@ -116,3 +116,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 checked Windows solver discovery with a stale DLL in the import library directory. Added a Linux startup dependency check that rejects a directly linked solver.
 - 2026-12-15 checked Debug and Release solver staging with a flat Release runtime, an older preferred DLL and an alias into an excluded SDK.
 - 2026-12-15 verified that the solver search rejects excluded SDK symlinks and skips stale runtime candidates. Restored the original boundary for host source emission timing.
+- 2026-12-15 checked Linux SDK overrides with an outer prefix listed first. A solver beside the selected online library stayed available and an alias into another SDK stayed disabled.
+- 2026-12-15 cross-built a parent project with a static Windows online target. Release staged the solver from the flat bin directory and Debug ignored it.

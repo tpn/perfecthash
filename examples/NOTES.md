@@ -194,7 +194,7 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - When a parent declares PerfectHash through FetchContent, check for the solver target after configuration. The CPU library can be available even when CUDA was requested and no compiler was found.
 - A numeric solver architecture below SM 7.0 can come from a CUDA 12 parent that enabled CUDA before selecting an architecture. Diagnose it on the fetched target and leave the parent's architecture list intact.
 - With `CMAKE_CUDA_ARCHITECTURES=OFF` a parent can supply its own `-arch` or `-gencode` flags. Keep that path available to solver builds targeting SM 7.0 and newer.
-- Chm02 creates a private context. Defer the lookup primary context until the solve has finished so that a single solver worker can run on an exclusive-process device.
+- Older Chm02 solvers create a private CUDA context. In exclusive-process mode the benchmark defers retaining the primary context until the solve finishes. Recent solvers share the primary context and can test a batch of seeds.
 - Set `PERFECT_HASH_PILOT_CUDA=0` to reproduce CPU CompactPilot measurements. For the optional CUDA builder, expose a single GPU so that construction and lookup use the same device.
 - CMake checks CUDA in a separate project that does not inherit `CUDAToolkit_ROOT`. For solver-only builds, pass the toolkit compiler to this check when the caller and generator have left the compiler unspecified.
 - A usable NVRTC toolkit can lack the static runtime needed for nvcc compiler identification. Retry normal discovery only after an automatically selected compiler fails the check.
@@ -204,7 +204,6 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 - The join example defines a hit by equality of the original 64-bit key. `static_mphf_ref::lookup_tile` supplies packed slot candidates. `device_view::find` checks the separate ordered-key column in the split layout. Return original build ordinals in either layout.
 - Stage the index once per resident block when its actual size and the probe count justify it. Keep packed entries in global memory. Compare automatic and forced global loads on the same inputs. Neither a stream policy nor a pressure sweep guarantees a particular cache state.
 - In the online benchmark, `--cuda-pilot` starts from device keys and borrows the device table through its last use. The host-table `--compact-pilot` path retains its export and CPU comparison options.
-- Recent Chm02 solvers share the primary CUDA context and can test a batch of seeds. In exclusive-process mode defer the benchmark's context retention until the solve finishes for compatibility with earlier solvers.
 - On Windows, load the staged CUDA solver DLL for device-key construction before starting the build timer. The driver and solver may depend on different CUDA runtime DLLs.
 - The CUDA join and NVRTC examples each ship `cmake/CheckDeviceDll.cmake` so a standalone copy checks its own SDK. Keep the two files identical.
 - On Linux, resolve the optional device-key API from the solver chosen at configure time. On Windows, retain the executable's CUDA runtime when both imports use the same DLL name.
