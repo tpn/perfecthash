@@ -1436,6 +1436,7 @@ Return Value:
 {
     PGRAPH Graph;
     PHANDLE Event;
+    PCU_CONTEXT Current;
 
     UNREFERENCED_PARAMETER(Instance);
 
@@ -1447,7 +1448,20 @@ Return Value:
 
     Graph = CONTAINING_RECORD(ListEntry, GRAPH, ListEntry);
 
-    SolveChm02Graph(Graph);
+    //
+    // This private pool runs no caller code. A reused worker may still
+    // have frames from an earlier solve that could not unwind them.
+    // Only enter CUDA with a confirmed empty stack.
+    //
+
+    if (IsCuGraph(Graph) &&
+        (CU_FAILED(Context->Cu->CtxGetCurrent(&Current)) || Current)) {
+        InterlockedCompareExchange(&Context->Chm02WorkerError,
+                                   PH_E_CUDA_DRIVER_API_CALL_FAILED,
+                                   S_OK);
+    } else {
+        SolveChm02Graph(Graph);
+    }
 
     InterlockedDecrement(&Context->ActiveSolvingLoops);
 

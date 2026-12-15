@@ -956,7 +956,10 @@ CU_RESULT
 // Freeing a legacy allocation can block on unrelated streams in the
 // caller's primary. Use a pool private to the worker so reuse cannot
 // introduce dependencies on allocations from the application's pool.
-// Drivers or devices without stream-ordered allocation use MemAlloc.
+// Use MemAlloc only if an entry point or device capability is
+// absent. Propagate setup errors on supported systems. As with
+// module loading, work on other streams must be able to complete
+// without waiting for this synchronous solve to return.
 //
 
 _Use_decl_annotations_
@@ -1454,12 +1457,23 @@ FreeCuDeviceContextBuffers(
         }
 
         if (DeviceContext->MemoryPool && !Drained) {
-            CuResult = DrainChm02RundownStream(DeviceContext, &Drained);
-            if (CU_FAILED(CuResult)) {
-                CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);
-            }
-            if (!Drained) {
-                Drained = FenceChm02PendingOutput(DeviceContext);
+            ULONG Attempt;
+
+            //
+            // An event can fail before or after draining the stream.
+            // Retain every address for two independent wait and fence
+            // attempts. Once drained we can use synchronous frees
+            // with identity-checked recovery.
+            //
+
+            for (Attempt = 0; Attempt < 2 && !Drained; Attempt++) {
+                CuResult = DrainChm02RundownStream(DeviceContext, &Drained);
+                if (CU_FAILED(CuResult)) {
+                    CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);
+                }
+                if (!Drained) {
+                    Drained = FenceChm02PendingOutput(DeviceContext);
+                }
             }
         }
     }
@@ -1477,13 +1491,23 @@ FreeCuDeviceContextBuffers(
                 //
                 // Without proof of completion only a free enqueued on
                 // the owning stream is safe. Even a reported failure
-                // could have queued it. Retire the entry immediately.
-                // CUDA forbids later attribute queries on the address.
+                // could have queued it. CUDA forbids later attribute
+                // queries on this address, even after another wait.
+                // A refusal before dispatch can strand this buffer.
                 //
 
                 CuResult = DeviceContext->FreeAsync(Buffer->Address,
                                                      DeviceContext->Stream);
                 Buffer->Address = 0;
+                if (CU_FAILED(CuResult)) {
+                    //
+                    // The failed submission may be the last error
+                    // on this stream. Try to recover the remaining
+                    // allocations without risking a second enqueue.
+                    //
+
+                    DrainChm02RundownStream(DeviceContext, &Drained);
+                }
             }
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
@@ -1509,8 +1533,7 @@ FreeCuDeviceContextBuffers(
         // host storage intact if CUDA cannot confirm completion at all.
         //
 
-        if (!DeviceContext->MemoryPool &&
-            HasChm02PendingTransfers(DeviceContext)) {
+        if (HasChm02PendingTransfers(DeviceContext)) {
             CuResult = DrainChm02RundownStream(DeviceContext, NULL);
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_Drain, CuResult);

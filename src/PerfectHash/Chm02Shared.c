@@ -141,9 +141,9 @@ EnterChm02SolvingLoop(
     Result = Graph->Vtbl->EnterSolvingLoop(Graph);
 
     //
-    // Only the ordered worker issues batches. Finish nested activations
-    // before popping its outer frame, including scratch release on a
-    // switch to scalar attempts. Never pop an unconfirmed frame.
+    // Restore any frame left by a batch operation inside the loop
+    // before popping the worker's own context. SolveChm02Graph
+    // releases any remaining scratch after this pop.
     //
 
     if (Runtime->Ordered && !RestoreChm02WorkerFrame(&Runtime->BatchCaller)) {
@@ -1927,7 +1927,9 @@ SolveChm02Graph(
     //
     // Release remaining scratch after leaving the outer context so a
     // failed secondary activation cannot strand both frames. Recover
-    // on this same thread before returning it to the pool.
+    // on this same thread before returning it to the pool. Attempt
+    // exhaustion and a stop request end the loop successfully. The
+    // coordinator reports cancellation and tears down failed solves.
     //
 
     if (SUCCEEDED(Result) && Runtime->Ordered) {

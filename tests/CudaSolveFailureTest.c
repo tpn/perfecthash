@@ -1396,6 +1396,60 @@ DenyCoordinatorUnbind(
 }
 
 //
+// Determine pool support independently of the solver. A legacy key
+// allocation on a capable device could block teardown on caller work.
+//
+
+static
+BOOLEAN
+CheckKeyPool(
+    _In_ PPH_CU_DEVICE_CONTEXT Device
+    )
+{
+    LONG Supported;
+    PCU Cu = Device->Cu;
+    HMODULE Module = Cu->NvCudaModule;
+#if CUDART_VERSION >= 11020
+    cudaMemPool_t DefaultPool;
+#endif
+    PVOID Pool = NULL;
+    PVOID Data = &Pool;
+    ULONG Attribute = 17;  // CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE
+
+    if (!GetProcAddress(Module, "cuMemPoolCreate") ||
+        !GetProcAddress(Module, "cuMemPoolDestroy") ||
+        !GetProcAddress(Module, "cuMemAllocFromPoolAsync") ||
+        !GetProcAddress(Module, "cuMemFreeAsync")) {
+        return Device->MemoryPool == NULL;
+    }
+
+    //
+    // CU_DEVICE_ATTRIBUTE_MEMORY_POOLS_SUPPORTED
+    //
+
+    if (CU_FAILED(Cu->DeviceGetAttribute(&Supported,
+                                         (CU_DEVICE_ATTRIBUTE)115,
+                                         Device->Handle))) {
+        return FALSE;
+    }
+    if (!Supported) {
+        return Device->MemoryPool == NULL;
+    }
+
+#if CUDART_VERSION >= 11020
+    if (cudaDeviceGetDefaultMemPool(&DefaultPool, (int)Device->Ordinal) !=
+            cudaSuccess || Device->MemoryPool == DefaultPool) {
+        return FALSE;
+    }
+#endif
+
+    return Device->MemoryPool && Device->PointerGetAttributes &&
+           CU_SUCCEEDED(Device->PointerGetAttributes(
+               1, &Attribute, &Data, Device->KeysBaseAddress
+           )) && Pool == Device->MemoryPool;
+}
+
+//
 // Check scratch and the second device's actual winner while the online
 // context is still live. Its pool must be gone before the table returns.
 //
@@ -1478,23 +1532,8 @@ VerifyWithBatchFault(
         }
         Device = &Runtime->CuDeviceContexts->DeviceContexts[0];
 
-        //
-        // Check the actual key allocation before injecting a failure.
-        // A legacy allocation here could make teardown wait on work
-        // in an unrelated application stream.
-        //
-
-        if (Probe.Fault == FailOnlineRundown && Device->MemoryPool &&
-            Device->PointerGetAttributes) {
-            PVOID Pool = NULL;
-            PVOID Data = &Pool;
-            ULONG Attribute = 17;  // CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE
-
-            if (CU_FAILED(Device->PointerGetAttributes(
-                    1, &Attribute, &Data, Device->KeysBaseAddress
-                )) || Pool != Device->MemoryPool) {
-                return E_UNEXPECTED;
-            }
+        if (Probe.Fault == FailOnlineRundown && !CheckKeyPool(Device)) {
+            return E_UNEXPECTED;
         }
 
         //
@@ -3402,6 +3441,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     FailOutputQuery,
     FailOutputFence,
     FailOutputRecord,
+    FailOutputFinalDrain,
     FailOutputEventSync,
     FailStagedWait,
     SolutionTarget,
@@ -3450,8 +3490,10 @@ typedef struct _TRANSFER_PROBE {
     BOOLEAN Drained;
     BOOLEAN Released;
     BOOLEAN UseEvent;
-    BOOLEAN Refused;
+    ULONG Refused;
     ULONG Waits;
+    PPH_CU_FREE_ASYNC FreeAsync;
+    CU_DEVICE_POINTER Queued;
     PVOID Output;
     PPH_CU_DEVICE_CONTEXT Device;
 } TRANSFER_PROBE;
@@ -3516,7 +3558,13 @@ CheckOutputRelease(
     // the copy and reclaim the deliberately stranded test mapping.
     //
 
-    if (Transfer.Action == FailOutputRecord) {
+    if (Transfer.Action == FailOutputRecord ||
+        (Transfer.Action == FailOutputFinalDrain && !Transfer.Drained)) {
+        if (Device->MemoryPool &&
+            (Transfer.Action == FailOutputFinalDrain ||
+             Transfer.Refused != 3 || !Transfer.Queued)) {
+            Transfer.Injected = FALSE;
+        }
         if (!Transfer.Refused || Stream != Transfer.Stream ||
             Device->PendingOutput != Transfer.Output ||
             !CheckOutputMapping(TRUE) || CU_FAILED(Transfer.Wait(Stream)) ||
@@ -3553,13 +3601,15 @@ CheckOutputRecord(
     PPH_CU_RECORD_EVENT Record;
     CU_RESULT Status;
 
-    if (!Event || Transfer.Event || Transfer.Refused ||
+    if (!Event || Transfer.Event ||
+        Transfer.Refused >= (Transfer.Device->MemoryPool ? 3u : 1u) ||
         Stream != Transfer.Stream || !CheckOutputMapping(TRUE)) {
         Transfer.Injected = FALSE;
         return CUDA_ERROR_INVALID_VALUE;
     }
-    if (Transfer.Action == FailOutputRecord) {
-        Transfer.Refused = TRUE;
+    if (Transfer.Action == FailOutputRecord ||
+        Transfer.Action == FailOutputFinalDrain) {
+        Transfer.Refused++;
         return CUDA_ERROR_INVALID_VALUE;
     }
 #ifdef _MSC_VER
@@ -3629,6 +3679,62 @@ CheckOutputQuery(
     return Status;
 }
 
+//
+// In the terminal case no queued pointer may be queried, even after
+// an error reported by the driver following a successful enqueue.
+//
+
+static
+CU_RESULT
+STDAPICALLTYPE
+RejectQueuedId(
+    _In_ ULONG Count,
+    _In_reads_(Count) PULONG Attributes,
+    _In_reads_(Count) PVOID *Data,
+    _In_ CU_DEVICE_POINTER Address
+    )
+{
+    UNREFERENCED_PARAMETER(Count);
+    UNREFERENCED_PARAMETER(Attributes);
+    UNREFERENCED_PARAMETER(Data);
+    UNREFERENCED_PARAMETER(Address);
+
+    Transfer.Injected = FALSE;
+    return CUDA_ERROR_INVALID_VALUE;
+}
+
+//
+// Withhold completion until at least one free is queued on the
+// same stream. The subsequent wait must retire the host output.
+//
+
+static
+CU_RESULT
+STDAPICALLTYPE
+CheckOutputFree(
+    _In_ CU_DEVICE_POINTER Address,
+    _In_ CU_STREAM Stream
+    )
+{
+    CU_RESULT Status;
+
+    if (Stream != Transfer.Stream || !Transfer.Refused ||
+        Transfer.Device->PendingOutput != Transfer.Output ||
+        !CheckOutputMapping(TRUE) || Address == Transfer.Queued) {
+        Transfer.Injected = FALSE;
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+    Status = Transfer.FreeAsync(Address, Stream);
+    if (CU_SUCCEEDED(Status) && !Transfer.Queued) {
+        Transfer.Queued = Address;
+        if (Transfer.Action == FailOutputRecord) {
+            Transfer.Device->PointerGetAttributes = RejectQueuedId;
+            return CUDA_ERROR_INVALID_VALUE;
+        }
+    }
+    return Status;
+}
+
 static
 CU_RESULT
 FailStreamSync(
@@ -3687,7 +3793,8 @@ FailStreamSync(
         Stream != Transfer.Stream || !CheckOutputMapping(TRUE)) {
         Transfer.Injected = FALSE;
     }
-    if (Transfer.UseEvent) {
+    if (Transfer.UseEvent && (Transfer.Action != FailOutputFinalDrain ||
+                              !Transfer.Queued)) {
         return CUDA_ERROR_INVALID_VALUE;
     }
     Table->Context->Cu->StreamSynchronize = Transfer.Wait;
@@ -3746,6 +3853,13 @@ FailWinnerCopy(
         Transfer.Device = Graph->CuSolveContext->DeviceContext;
         Transfer.Stream = Stream;
         Transfer.Waits = 0;
+        Transfer.Queued = 0;
+        if ((Transfer.Action == FailOutputFinalDrain ||
+             Transfer.Action == FailOutputRecord) &&
+            Transfer.Device->MemoryPool) {
+            Transfer.FreeAsync = Transfer.Device->FreeAsync;
+            Transfer.Device->FreeAsync = CheckOutputFree;
+        }
         Transfer.Injected = TRUE;
         Cu->StreamDestroy = CheckOutputRelease;
         if (Transfer.Action != FailOutputSync) {
@@ -3801,6 +3915,8 @@ CheckSolverReuse(
         { 0, 0, FailOutputQuery },
         { 0, 0, SolveNormally },
         { 0, 0, FailOutputFence },
+        { 0, 0, SolveNormally },
+        { 0, 0, FailOutputFinalDrain },
         { 0, 0, SolveNormally },
         { 0, 0, FailOutputRecord },
         { 0, 0, SolveNormally },
@@ -3942,6 +4058,7 @@ CheckSolverReuse(
         }
         Transfer.UseEvent = (Action == FailOutputFence ||
                              Action == FailOutputRecord ||
+                             Action == FailOutputFinalDrain ||
                              Action == FailOutputEventSync);
         OutputWait = (Action == FailOutputSync || Action == FailOutputQuery ||
                       Action == FailStagedWait || Transfer.UseEvent);
@@ -4112,7 +4229,7 @@ CheckSolverReuse(
             Transfer.Query = Cu->StreamQuery;
             Transfer.Destroy = Cu->StreamDestroy;
             Transfer.Event = NULL;
-            Transfer.Refused = FALSE;
+            Transfer.Refused = 0;
             Transfer.Record = Cu->EventRecord;
             Transfer.Fence = Cu->EventSynchronize;
             Transfer.Poll = Cu->EventQuery;
