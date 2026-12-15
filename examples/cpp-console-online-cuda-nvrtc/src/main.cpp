@@ -3544,11 +3544,11 @@ using table_data_type = uint8_t;
                                             &fragment.value,
                                             &result.fragment_bytes),
                  "PhOnlineJitGetCudaSourceEx");
-    fragment_source.assign(fragment.value, result.fragment_bytes);
   }
   auto emit_stop = steady_clock::now();
   result.emit_ms = elapsed_ms(emit_start, emit_stop);
 
+  if (!opts.cuda_pilot) { fragment_source.assign(fragment.value, result.fragment_bytes); }
   if (opts.dump_fragment) { std::cout << fragment_source << "\n"; }
 
   auto compose_start = steady_clock::now();
