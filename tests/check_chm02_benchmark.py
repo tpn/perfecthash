@@ -250,6 +250,37 @@ class RunnerTests(unittest.TestCase):
         for proc in [failed, busy]:
             proc.wait.assert_called_once()
 
+    def test_shard_sigterm_during_launch(self):
+        worker = Mock(pid=11, returncode=-9)
+        worker.poll.return_value = None
+        previous = bench.signal.getsignal(bench.signal.SIGTERM)
+
+        def interrupt(*args, **kwargs):
+            handler = bench.signal.getsignal(bench.signal.SIGTERM)
+            self.assertIsNot(handler, previous)
+            handler(bench.signal.SIGTERM, None)
+            return worker
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(bench.subprocess, "Popen", side_effect=interrupt) as launch,
+            self.assertRaisesRegex(InterruptedError, "SIGTERM"),
+        ):
+            bench.run_shards(
+                "exe",
+                "lib",
+                WINNER,
+                [0, 1],
+                Path(root),
+                Path(root) / "trial",
+                1,
+                {0: "GPU-a", 1: "GPU-b"},
+            )
+        launch.assert_called_once()
+        worker.kill.assert_called_once()
+        worker.wait.assert_called_once()
+        self.assertIs(bench.signal.getsignal(bench.signal.SIGTERM), previous)
+
     def test_shard_timeout_reaps_every_worker(self):
         procs = [Mock(pid=i, returncode=-9) for i in (11, 12)]
         for proc in procs:

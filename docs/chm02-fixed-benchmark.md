@@ -122,8 +122,10 @@ each rank's rejection counts and deletion maximum against the serial peel.
 
 Use whole GPUs. Before timing, the runner resolves the requested CUDA
 ordinals to device UUIDs, honoring the inherited `CUDA_VISIBLE_DEVICES`.
-Like the CLI, the runner loads `libcuda.so.1` first and falls back to
-`libcuda.so` if necessary. Each child sees just its UUID as device 0.
+Make the host driver available on the library search path of both Python
+and the CLI. Both try `libcuda.so.1` first and then `libcuda.so` if needed.
+Each child sees just its UUID as device 0. Sending `SIGTERM` to the
+runner during a sharded trial stops the remaining workers.
 The `rank-*` directories retain commands, logs, CSVs and process records
 with the requested UUID and PID. Check actual overlap with a trace.
 

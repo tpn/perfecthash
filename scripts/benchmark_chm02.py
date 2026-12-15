@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import platform
+import signal
 import statistics
 import subprocess
 import sys
@@ -471,13 +472,26 @@ def run_shards(exe, lib, case, devices, keys, directory, timeout, identities):
         write(folder / "argv.json", args)
         jobs.append((local, folder, args, identities[ordinal]))
 
+    # A signal during Popen must let us record the child before cleanup.
+    cancelled = False
+
+    def request_stop(signum, frame):
+        nonlocal cancelled
+        cancelled = True
+
+    def check_stop():
+        if cancelled:
+            raise InterruptedError("sharded search interrupted by SIGTERM")
+
     # Launch every rank before waiting. Measure one cold search through the
     # last process exit, even when the owner of the winner finishes first.
     workers = []
     env = environment(lib)
-    start = time.perf_counter_ns()
+    previous = signal.signal(signal.SIGTERM, request_stop)
     try:
+        start = time.perf_counter_ns()
         for _, folder, args, gpu in jobs:
+            check_stop()
             with (
                 (folder / "stdout.log").open("wb") as stdout,
                 (folder / "stderr.log").open("wb") as stderr,
@@ -493,6 +507,7 @@ def run_shards(exe, lib, case, devices, keys, directory, timeout, identities):
                 )
         deadline = start + timeout * 1_000_000_000
         while True:
+            check_stop()
             expired = time.perf_counter_ns() >= deadline
             pending = False
             for rank, proc in enumerate(workers):
@@ -511,11 +526,14 @@ def run_shards(exe, lib, case, devices, keys, directory, timeout, identities):
             time.sleep(0.001)
         wall = (time.perf_counter_ns() - start) / 1000
     finally:
-        for proc in workers:
-            if proc.poll() is None:
-                proc.kill()
-        for proc in workers:
-            proc.wait()
+        try:
+            for proc in workers:
+                if proc.poll() is None:
+                    proc.kill()
+            for proc in workers:
+                proc.wait()
+        finally:
+            signal.signal(signal.SIGTERM, previous)
 
         for rank, proc in enumerate(workers):
             local, folder, _, gpu = jobs[rank]
@@ -532,6 +550,7 @@ def run_shards(exe, lib, case, devices, keys, directory, timeout, identities):
                 },
             )
 
+    check_stop()
     rows = []
     for rank, (local, folder, args, _) in enumerate(jobs):
         code = workers[rank].returncode
