@@ -11,11 +11,18 @@ The branch promotes the legacy `Chm02` CUDA path from a CPU-assisted bring-up
 
 ## Current FastRange behavior
 
-A verified 32-bit FastRange first winner can skip CPU replay when
-`--SkipMemoryCoverageInFirstGraphWinsMode` is set. The GPU still verifies
-each key and the winning assignment is copied to the host. Coverage,
-narrow tables, paranoid mode, skipped verification and comparison or debug
-requests retain CPU replay.
+The CUDA solver uses the device Philox implementation from
+`curand_kernel.h`. Chm02 no longer loads the host cuRAND library.
+For deterministic GPU-only solves, eligible batches screen candidates
+before the solver assigns and verifies the winner. The screen counts
+removed edges by atomically subtracting each claimed leaf from its
+neighbor. This keeps concurrent removals at a high-degree vertex from
+retrying the same compare-and-swap loop.
+
+Only debug, paranoid and explicit comparison modes require CPU replay.
+The solver still verifies winning graphs on the GPU unless the caller
+disables verification. Set `PH_VERIFY_CUDA_BATCH=1` to replay committed
+screening decisions with the scalar CUDA solver.
 
 `--CompareGpuAndCpuGraphs` validates the GPU peel order and runs the CPU
 acyclicity check independently of debug logging. Different valid orders

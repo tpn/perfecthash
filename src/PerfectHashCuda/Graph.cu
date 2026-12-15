@@ -3036,9 +3036,9 @@ GraphCuGenerateCandidate(
 // and the modular sum of neighbor IDs in one 64-bit word per vertex.
 // A degree-one vertex therefore identifies its only neighbor directly.
 // A successful claim consumes the leaf, then removes its incidence at
-// the neighbor. If both endpoints claim each other, both see zero and
-// only the lower ID counts the edge. Whoever produces a new leaf keeps
-// walking, even if the original scan has already passed that vertex.
+// the neighbor. If both endpoints claim each other, each subtraction
+// observes zero and only the lower ID counts the edge. Follow new leaves
+// immediately in case the original scan has already passed them.
 //
 
 DEVICE
@@ -3057,20 +3057,26 @@ GraphCuWalkLeaves(
 
     while ((ULONG)State == 1u) {
         const ULONG Neighbor = (ULONG)(State >> 32u);
+        const Word Incidence = GraphCuIncidence<GRAPH32>(Vertex);
         Ref Other(Vertices[Neighbor]);
         Word Old;
 
         if (!Ref(Vertices[Vertex]).compare_exchange_strong(State, 0, Relaxed)) {
             break;
         }
-        Old = Other.load(Relaxed);
-        do {
-            if (!Old) {
-                return Count + (Vertex < Neighbor);
-            }
-            State = Old - GraphCuIncidence<GRAPH32>(Vertex);
-        } while (!Other.compare_exchange_weak(Old, State, Relaxed));
 
+        //
+        // Only the neighbor's own claim can already have removed this
+        // edge. In that case both endpoints were leaves. Their zero
+        // words wrap to degree UINT32_MAX, which cannot be claimed as
+        // a leaf. No other incident edge remains. Count the pair once.
+        //
+
+        Old = Other.fetch_sub(Incidence, Relaxed);
+        if (!Old) {
+            return Count + (Vertex < Neighbor);
+        }
+        State = Old - Incidence;
         Count++;
         Vertex = Neighbor;
     }

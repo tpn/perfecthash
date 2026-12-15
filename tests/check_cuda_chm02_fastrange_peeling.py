@@ -413,6 +413,15 @@ def check_philox_offset(exe: str, root: Path) -> None:
     keys = make_sorted_keys(4096, include_zero=False)
     path = root / "Offset.keys"
     write_keys(path, keys)
+    env = {"PH_VERIFY_CUDA_BATCH": "1"}
+    if sys.platform.startswith("linux"):
+        # Device Philox must work without the host cuRAND shared library.
+        # An invalid ELF header stops the loader finding a system copy.
+        (root / "libcurand.so.10").write_bytes(b"invalid")
+        search = [str(root)]
+        if os.environ.get("LD_LIBRARY_PATH"):
+            search.append(os.environ["LD_LIBRARY_PATH"])
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(search)
     for debug in (False, True):
         out = root / f"offset-{debug}"
         row, _ = run_chm02(
@@ -422,7 +431,7 @@ def check_philox_offset(exe: str, root: Path) -> None:
              "--AttemptsBeforeTableResize=128",
              "--SkipMemoryCoverageInFirstGraphWinsMode"],
             require_debug_tokens=debug,
-            extra_env={"PH_VERIFY_CUDA_BATCH": "1"},
+            extra_env=env,
         )
         fields = ("Attempts", "Seed1", "Seed2", "Seed3")
         winner = tuple(int(row[field]) for field in fields)
@@ -430,6 +439,28 @@ def check_philox_offset(exe: str, root: Path) -> None:
             raise AssertionError(f"Unexpected Philox winner {debug=} {winner=}")
         table, = out.glob("*/*.pht1")
         verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
+def check_high_degree_batch(exe: str, root: Path) -> None:
+    # The first raw draw at attempt 68 gives the second leg a zero
+    # shift. All 4,096 keys then share one endpoint. Replay the batch
+    # against the scalar solver to check the exact number of removals.
+    path = root / "HighDegree.keys"
+    write_keys(path, list(range(4096)))
+    row, _ = run_chm02(
+        exe, path, root / "high-degree", "MultiplyXorShiftMultiplyRX",
+        ["--UseFastRange", "--NoFileIo", "--FixedAttempts=68",
+         "--AttemptsBeforeTableResize=68", "--MaxNumberOfTableResizes=0",
+         "--Rng=Philox43210", "--RngSeed=2315137215790911525",
+         "--RngSubsequence=2552"],
+        require_debug_tokens=False,
+        extra_env={"PH_VERIFY_CUDA_BATCH": "1"},
+    )
+    fields = ("Attempts", "NumberOfSolutionsFound", "CyclicGraphFailures",
+              "WarpVertexCollisionFailures", "NumberOfTableResizeEvents")
+    counts = tuple(int(row[field]) for field in fields)
+    if counts != (68, 27, 40, 1, 0):
+        raise AssertionError(f"Unexpected high-degree results {counts=}")
 
 
 def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> None:
@@ -666,6 +697,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
         check_philox_offset(exe, root)
+        check_high_degree_batch(exe, root)
         check_failed_rebuild(exe, root, sys.argv[4] if len(sys.argv) > 4 else None)
         check_warp_collisions(exe, root)
         if len(sys.argv) > 3:

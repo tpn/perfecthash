@@ -506,11 +506,6 @@ if(PERFECTHASH_HAS_CUDA)
         if(UNIX)
             set_property(TARGET perfecthash_cuda_solve_failure_test APPEND
                 PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:PerfectHashCuda>")
-            # The static core loads cuRAND from the executable.
-            if(TARGET CUDA::curand)
-                set_property(TARGET perfecthash_cuda_solve_failure_test APPEND
-                    PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:CUDA::curand>")
-            endif()
         endif()
         add_test(NAME perfecthash.cuda.online_solve_failure
             COMMAND perfecthash_cuda_solve_failure_test)
