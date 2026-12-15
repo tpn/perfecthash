@@ -111,6 +111,15 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE         (1u << 8)
 
 //
+// Keep the original graph size for this creation. InitialResizes must
+// be zero. Use the CUDA attempt budget below or 4096 attempts on the
+// CPU. Exhaustion returns a negative status and a null table. This flag
+// applies to Chm01 and Chm02 only and is incompatible with COMPACT_PILOT.
+//
+
+#define PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE    (1u << 9)
+
+//
 // Require the requested batch width. A failed compile keeps the table's
 // previous index implementation available to subsequent lookups.
 //
@@ -155,8 +164,9 @@ PhOnlineJitSetMaxConcurrency(
 // attempts is needed to reach the first such draw at a given graph size.
 // DeviceOrdinal must be nonnegative. Creation checks device visibility.
 // CuConcurrency (1..65535) must fit the host and online concurrency limits.
-// Each solver uses its own CUDA context on the selected device. No CPU
-// solvers participate. AttemptsBeforeTableResize must be positive.
+// Solvers retain the selected device's primary context. No CPU solvers
+// participate. AttemptsBeforeTableResize must be positive. With
+// NO_TABLE_RESIZE it limits the search at the original graph size.
 //
 
 #define PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE 128u

@@ -985,6 +985,40 @@ TEST(PerfectHashOnlineJitTests, Downsized64Bmi2BatchChunkBoundariesParity) {
 }
 #endif // defined(PH_HAS_RAWDOG_JIT)
 
+constexpr auto kResizeLimit = static_cast<int32_t>(
+    PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED | 0x80000000u);
+
+TEST(PerfectHashOnlineJitTests, NoTableResizeIsPerCreation) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      ctx(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(raw, 12345, 1), S_OK);
+  constexpr auto hash = PhOnlineJitHashXorShiftMultiplyRX;
+  constexpr auto fixed = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+  const auto keys = MakeDownsized64Keys(256);
+  PH_ONLINE_JIT_TABLE *created = nullptr;
+  auto create = [&](uint32_t flags) {
+    return PhOnlineJitCreateTable64Ex(raw, hash, keys.data(), keys.size(),
+                                       flags, &created);
+  };
+  EXPECT_EQ(create(fixed | PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
+            E_INVALIDARG);
+  EXPECT_EQ(created, nullptr);
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 1, nullptr, 0), S_OK);
+  EXPECT_EQ(create(fixed), E_INVALIDARG);
+  EXPECT_EQ(created, nullptr);
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, nullptr, 0), S_OK);
+  ASSERT_EQ(create(fixed | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      table(created, &PhOnlineJitReleaseTable);
+  PH_ONLINE_JIT_TABLE_METRICS metrics{};
+  ASSERT_EQ(PhOnlineJitGetTableMetrics(created, &metrics), S_OK);
+  EXPECT_EQ(metrics.NumberOfTableResizeEvents, 0u);
+  EXPECT_EQ(metrics.TotalNumberOfAttemptsWithSmallerTableSizes, 0u);
+}
+
 TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
@@ -1064,14 +1098,25 @@ static void CheckChm02LowestAttemptAcrossWorkers(PH_ONLINE_JIT_CONTEXT *raw) {
   ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(raw, 70, 1), S_OK);
   for (uint32_t workers : {1u, 2u}) {
     SCOPED_TRACE(workers);
+    constexpr auto fixed = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+    ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, ordinal, workers, 67), S_OK);
+    PH_ONLINE_JIT_TABLE *missing = nullptr;
+    EXPECT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMulshrolate2RX,
+                                         keys.data(), count, flags | fixed,
+                                         &missing), kResizeLimit);
+    EXPECT_EQ(missing, nullptr);
+
+    // The next attempt wins at the original size. Omitting the flag on a
+    // subsequent call must restore the usual resize behavior.
     for (uint32_t budget : {68u, 67u, 128u}) {
       SCOPED_TRACE(budget);
       ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, ordinal, workers, budget),
                 S_OK);
       PH_ONLINE_JIT_TABLE *created = nullptr;
       ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMulshrolate2RX,
-                                           keys.data(), count, flags, &created),
-                S_OK);
+                                           keys.data(), count,
+                                           budget == 68 ? flags | fixed : flags,
+                                           &created), S_OK);
       std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
           table(created, &PhOnlineJitReleaseTable);
       PH_ONLINE_JIT_TABLE_METRICS metrics{};
@@ -2264,6 +2309,17 @@ TEST(PerfectHashOnlineJitTests,
     std::sort(holo_keys.begin(), holo_keys.end());
 
     PH_ONLINE_JIT_TABLE *raw_holo = nullptr;
+    EXPECT_EQ(PhOnlineJitCreateTable32Ex(
+                  ctx.get(),
+                  PhOnlineJitHashMulshrolate4RX,
+                  holo_keys.data(),
+                  holo_keys.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
+                      PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
+                      PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE,
+                  &raw_holo),
+              kResizeLimit);
+    EXPECT_EQ(raw_holo, nullptr);
     ASSERT_GE(PhOnlineJitCreateTable32Ex(
                   ctx.get(),
                   PhOnlineJitHashMulshrolate4RX,
