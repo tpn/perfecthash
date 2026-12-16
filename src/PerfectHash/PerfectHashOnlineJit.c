@@ -3698,7 +3698,7 @@ PhOnlineJitFind64(
     uint32_t Slot;
     PH_ONLINE_JIT_TABLE_INFO Info;
 
-    if (!Table || !OrderedKeys || !Index) {
+    if (!Table || Table->Ordered128 || !OrderedKeys || !Index) {
         return E_INVALIDARG;
     }
     Result = PhOnlineJitGetTableInfo(Table, &Info);
@@ -4724,5 +4724,9 @@ PhOnlineJitReleaseTable(
         Table->Table = NULL;
     }
 
+    if (Table->ProjectionRtl) {
+        Table->ProjectionRtl->Vtbl->Release(Table->ProjectionRtl);
+    }
+    free(Table->Ordered128);
     free(Table);
 }

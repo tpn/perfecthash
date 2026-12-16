@@ -114,3 +114,11 @@ with tempfile.TemporaryDirectory() as tmp:
                   expected_error=error)
             if cache_bytes(sidecar) != data:
                 raise AssertionError(f"The {label} cache was modified")
+
+    # A nonzero original minimum can become zero only after projection.
+    # Exercise the shared solver selection through the file-backed CLI.
+    wide = root / "Projected.8.keys"
+    wide.write_bytes(struct.pack("<256Q", *(0xffffffffffffff00 | i
+                                            for i in range(256))))
+    solve(create, wide, root / "projected-zero", "--NoFileIo",
+          "--KeySizeInBytes=8")

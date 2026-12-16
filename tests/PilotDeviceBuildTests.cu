@@ -283,6 +283,94 @@ CheckBuild(
     CHECK_CUDA(cudaStreamSynchronize(BuildStream));
 }
 
+__global__
+void
+VerifyWide(
+    perfecthash::cuda::device_view128 View,
+    const PH_KEY128 *Keys,
+    const uint32_t *Rows,
+    uint32_t Count
+    )
+{
+    uint32_t Row = blockIdx.x * blockDim.x + threadIdx.x;
+    PH_KEY128 Key;
+    uint32_t Slot;
+
+    if (Row >= Count) {
+        return;
+    }
+    Key = Keys[Row];
+    Slot = View.find128(Key);
+    if (Slot >= Count || Rows[Slot] != Row) {
+        __trap();
+    }
+    Key.High ^= 1ULL << 63;
+    if (View.find128(Key) != UINT32_MAX) {
+        __trap();
+    }
+    Key = Keys[Row];
+    Key.Low ^= 1ULL << 63;
+    if (View.find128(Key) != UINT32_MAX) {
+        __trap();
+    }
+}
+
+void
+CheckWide(
+    cudaStream_t Stream
+    )
+{
+    constexpr uint32_t Count = 259;
+    PH_KEY128 Host[Count];
+    PH_KEY128 *Keys;
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options = {};
+    PH_ONLINE_JIT_CUDA_TABLE *Owner = nullptr;
+    PH_ONLINE_JIT_CUDA_DEVICE_TABLE Table = {};
+    perfecthash::cuda::device_view128 View = {};
+    perfecthash::cuda::device_view<uint64_t> Legacy = {};
+    PH_DOWNSIZE_PLAN128 Plans[] = {
+        {{0xff, 1}, 0, 8, 32},
+        {{0xffff, 0x5555555555555555ULL}, 0, 16, 64},
+        {{UINT64_MAX, 0}, 0, 64, 64},
+        {{0, 0}, 42, 0, 64}
+    };
+    PH_DOWNSIZE_PLAN128 Collision = {{0xff, 0}, 0, 8, 32};
+
+    for (uint32_t Row = 0; Row < Count; ++Row) {
+        Host[Row] = {Row, 0x20010db800000000ULL | (Row >> 8)};
+    }
+    Options.SizeOfStruct = sizeof(Options);
+    Options.Stream = Stream;
+    Options.Flags = ExportRows;
+    Table.SizeOfStruct = sizeof(Table);
+    CHECK_CUDA(cudaMallocAsync(&Keys, sizeof(Host), Stream));
+    CHECK_CUDA(cudaMemcpyAsync(Keys, Host, sizeof(Host),
+                               cudaMemcpyHostToDevice, Stream));
+    for (const auto &Plan : Plans) {
+        REQUIRE(!PhOnlineJitCreateTableFromDeviceKeys128Ex(
+            Keys, Count, &Plan, &Options, &Owner));
+        REQUIRE(!PhOnlineJitGetCudaDeviceTable(Owner, &Table));
+        REQUIRE(!decltype(Legacy)::make(Legacy, Table));
+        REQUIRE(decltype(View)::make(View, Table));
+        VerifyWide<<<3, 128, 0, Stream>>>(View, Keys, Table.SlotToRowId, Count);
+        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(cudaStreamSynchronize(Stream));
+        Table.Descriptor.MoveMask[3]++;
+        REQUIRE(!decltype(View)::make(View, Table));
+        REQUIRE(View.Projection.Plan.LowBits == Plan.LowBits);
+        REQUIRE(!PhOnlineJitReleaseCudaTable(Owner, Stream));
+    }
+    REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, Count, &Collision, &Options, &Owner) ==
+        PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS);
+    REQUIRE(!Owner);
+    Collision.LowBits++;
+    REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, Count, &Collision, &Options, &Owner) == Invalid);
+    REQUIRE(!Owner);
+    CHECK_CUDA(cudaFreeAsync(Keys, Stream));
+}
+
 void
 CheckArguments(
     cudaStream_t Stream
@@ -380,6 +468,7 @@ main()
     CHECK_CUDA(cudaHostAlloc(&Control, sizeof(*Control), cudaHostAllocMapped));
 
     CheckArguments(Stream);
+    CheckWide(Stream);
     for (Flags = 0; Flags <= Both; Flags++) {
         CheckBuild<uint32_t>(Stream, Probe, Control, Flags, 0);
         CheckBuild<uint64_t>(Stream, Probe, nullptr, Flags, 0);

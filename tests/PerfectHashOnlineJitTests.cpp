@@ -524,6 +524,165 @@ TEST(PerfectHashOnlineJitTests, ConstantOnesAndCriticalPositions64) {
   }
 }
 
+TEST(PerfectHashOnlineJitTests, CriticalRunJoiningAndTickerKeys) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  for (bool ticker : {false, true}) {
+    std::vector<uint64_t> keys;
+    for (uint64_t i = 0; i != 256; ++i) {
+      // Two critical nibbles with an eight-bit gap and a noisy suffix.
+      uint64_t key = ((i >> 4) << 60) | ((i & 15) << 48) | (Mix64(i) >> 16);
+      if (ticker) {
+        key = 0;
+        for (unsigned j = 0; j < 8; ++j) {
+          key = (key << 8) | ('A' + ((i * (2 * j + 1) + i / 26 + j) % 26));
+        }
+      }
+      keys.push_back(key);
+    }
+    std::sort(keys.begin(), keys.end());
+    ASSERT_EQ(std::adjacent_find(keys.begin(), keys.end()), keys.end());
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable64Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+        keys.data(), keys.size(), PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+        &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_TABLE_INFO info{};
+    ASSERT_EQ(PhOnlineJitGetTableInfo(created, &info), S_OK);
+    if (!ticker) {
+      EXPECT_EQ(info.DownsizeBitmap, 0xffffULL << 48);
+    }
+    for (uint32_t i = 0; i < keys.size(); ++i) {
+      uint32_t slot;
+      ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
+      ASSERT_EQ(slot, i);
+    }
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, WideKeyMembership) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+
+  std::vector<PH_KEY128> ipv6, random, uuid4, uuid7, one_hot{{0, 0}};
+  for (uint64_t i = 0; i != 259; ++i) {
+    const uint64_t lo = Mix64(i);
+    const uint64_t hi = Mix64(i + 300);
+    ipv6.push_back({0xffffffff00000000ULL | i, 0x20010db800000000ULL});
+    random.push_back({lo, hi});
+    uuid4.push_back({(lo >> 2) | (2ULL << 62),
+                     (hi & ~0xf000ULL) | 0x4000ULL});
+    uuid7.push_back({(lo >> 2) | (2ULL << 62),
+                     (i << 16) | 0x7000ULL | (hi & 0xfffULL)});
+  }
+  for (unsigned bit = 0; bit < 64; ++bit) {
+    one_hot.push_back({1ULL << bit, 0});
+    one_hot.push_back({0, 1ULL << bit});
+  }
+  for (auto *family : {&ipv6, &random, &uuid4, &uuid7, &one_hot}) {
+    auto keys = *family;
+    std::reverse(keys.begin(), keys.end());
+    for (bool pilot : {false, true}) {
+      PH_ONLINE_JIT_TABLE *created = nullptr;
+      auto flags = pilot ? PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
+                         : PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER;
+      ASSERT_EQ(PhOnlineJitCreateTable128Ex(
+          raw, PhOnlineJitHashMultiplyShiftRX, keys.data(), keys.size(),
+          flags, &created), S_OK);
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          table(created, &PhOnlineJitReleaseTable);
+      PH_DOWNSIZE_PLAN128 plan{};
+      ASSERT_EQ(PhOnlineJitGetDownsizePlan128(created, &plan), S_OK);
+      ASSERT_EQ(plan.OutputBits, pilot ? 64u : 32u);
+      if (family == &one_hot) {
+        EXPECT_NE(plan.Seed, 0u);
+      } else if (family == &ipv6) {
+        EXPECT_EQ(plan.Mask.Low, 511u);
+        EXPECT_EQ(plan.Mask.High, 0u);
+      }
+      std::vector<PH_KEY128> probes = keys;
+      // Each mutation targets a discarded position in one limb.
+      if (!plan.Seed) {
+        for (auto key : keys) {
+          if (~plan.Mask.Low) {
+            probes.push_back({key.Low ^ (~plan.Mask.Low & (plan.Mask.Low + 1)),
+                              key.High});
+          }
+          if (~plan.Mask.High) {
+            probes.push_back({key.Low, key.High ^
+                              (~plan.Mask.High & (plan.Mask.High + 1))});
+          }
+        }
+      }
+      probes.push_back({UINT64_MAX, UINT64_MAX});
+      for (int pass = 0; pass != 2; ++pass) {
+#ifdef PH_HAS_RAWDOG_JIT
+        if (pass) {
+          ASSERT_EQ(PhOnlineJitCompileTable(raw, created,
+              PhOnlineJitBackendRawDogJit, 1, PhOnlineJitMaxIsaAuto), S_OK);
+        }
+#endif
+        std::vector<uint32_t> slots(probes.size() + 1, 0xcafeu);
+        ASSERT_EQ(PhOnlineJitFind128Batch(created, probes.data(), probes.size(),
+                                          slots.data()), S_OK);
+        EXPECT_EQ(slots.back(), 0xcafeu);
+        std::unordered_set<uint32_t> seen;
+        for (size_t i = 0; i != probes.size(); ++i) {
+          uint32_t slot;
+          ASSERT_EQ(PhOnlineJitFind128(created, probes[i], &slot), S_OK);
+          ASSERT_EQ(slot, slots[i]);
+          if (i >= keys.size()) {
+            ASSERT_EQ(slot, UINT32_MAX);
+          } else {
+            EXPECT_LT(slot, keys.size());
+            EXPECT_TRUE(seen.insert(slot).second);
+            if (!pilot) {
+              EXPECT_EQ(slot, i);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, WideProjectionBoundaries) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  PH_DOWNSIZE_PLAN128 plan{};
+  const PH_KEY128 keys[] = {{UINT64_MAX, 42}, {0, 42}, {UINT64_MAX, 42}};
+  uint64_t values[2]{};
+  ASSERT_EQ(PhDownsizeKeys128(raw, keys, 2, 64, &plan, values), S_OK);
+  EXPECT_EQ(plan.LowBits, 64u);
+  EXPECT_EQ(values[0], UINT64_MAX);
+  EXPECT_EQ(values[1], 0u);
+  EXPECT_EQ(PhDownsizeKeys128(raw, keys, 1, 32, &plan, nullptr), S_OK);
+  EXPECT_EQ(plan.LowBits, 0u);
+  EXPECT_EQ(PhDownsizeKeys128(raw, keys, 3, 32, &plan, nullptr),
+            PH_E_DUPLICATE_KEYS_DETECTED);
+  EXPECT_EQ(PhDownsizeKeys128(raw, keys, 2, 48, &plan, nullptr), E_INVALIDARG);
+  EXPECT_EQ(PhDownsizeKeys128(raw, keys, UINT64_MAX, 32, &plan, nullptr),
+            E_INVALIDARG);
+  PH_ONLINE_JIT_TABLE *out = nullptr;
+  EXPECT_EQ(PhOnlineJitCreateTable128(raw, PhOnlineJitHashMultiplyShiftRX,
+                                      keys, 3, &out),
+            PH_E_DUPLICATE_KEYS_DETECTED);
+  EXPECT_EQ(out, nullptr);
+  EXPECT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+      keys, 2, PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED, &out),
+      PH_E_KEYS_NOT_SORTED);
+  EXPECT_EQ(out, nullptr);
+}
+
 TEST(PerfectHashOnlineJitTests, CreateTable64RejectsNonDownsizedKeys) {
   auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
       nullptr, &PhOnlineJitClose);
@@ -1216,6 +1375,27 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   constexpr auto bipartite = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
   constexpr auto fast = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
   constexpr auto wide = PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
+
+  {
+    std::vector<PH_KEY128> keys;
+    for (uint32_t i = 0; i < count; ++i) {
+      keys.push_back({i, UINT64_MAX});
+    }
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable128Ex(
+        raw, PhOnlineJitHashMultiplyShiftRX, keys.data(), count, gpu,
+        &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    for (uint32_t i = 0; i < count; ++i) {
+      uint32_t slot;
+      ASSERT_EQ(PhOnlineJitFind128(created, keys[i], &slot), S_OK);
+      EXPECT_EQ(slot, i);
+      keys[i].High ^= 1;
+      ASSERT_EQ(PhOnlineJitFind128(created, keys[i], &slot), S_OK);
+      EXPECT_EQ(slot, UINT32_MAX);
+    }
+  }
 
   // With both rotations pinned to zero, odd multipliers make the high bit
   // hash to the same vertex on both legs. The default resize budget must

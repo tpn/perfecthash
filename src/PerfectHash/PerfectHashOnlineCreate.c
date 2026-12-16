@@ -446,17 +446,6 @@ Return Value:
     }
 
     //
-    // Avoid an unsolvable multiplicative self-loop when discarding
-    // constant or redundant bits first introduces a zero key.
-    //
-
-    if (Keys->State.ProjectionIntroducedZero &&
-        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
-        MaskFunctionId == PerfectHashAndMaskFunctionId) {
-        TableCreateFlags.UseBipartiteGraph = TRUE;
-    }
-
-    //
     // Create the table.
     //
 

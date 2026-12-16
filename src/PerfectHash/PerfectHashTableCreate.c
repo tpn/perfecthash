@@ -312,6 +312,19 @@ Return Value:
     }
 
     //
+    // Avoid an unsolvable multiplicative self-loop when discarding
+    // constant or redundant bits first introduces a zero key.
+    //
+
+    if (Keys->State.ProjectionIntroducedZero &&
+        (AlgorithmId == PerfectHashChm01AlgorithmId ||
+         AlgorithmId == PerfectHashChm02AlgorithmId) &&
+        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
+        MaskFunctionId == PerfectHashAndMaskFunctionId) {
+        TableCreateFlags.UseBipartiteGraph = TRUE;
+    }
+
+    //
     // Copy create flags.
     //
 

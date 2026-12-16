@@ -52,4 +52,8 @@ struct PH_ONLINE_JIT_TABLE {
     volatile LONG PilotCompileLock;
     PH_PILOT_BATCH_FUNCTION PilotBatch;
     SIZE_T PilotCodeSize;
+    PH_DOWNSIZE_PLAN128 Plan128;
+    PH_KEY128 *Ordered128;
+    struct _RTL *ProjectionRtl;
+    uint64_t Count128;
 };

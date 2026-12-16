@@ -84,6 +84,7 @@ typedef struct _PERFECT_HASH_KEYS_STATS {
 
     ULONG BitCount[64];
     ULONG PopCount[65];
+    ULONG Padding;
 
 } PERFECT_HASH_KEYS_STATS;
 typedef PERFECT_HASH_KEYS_STATS *PPERFECT_HASH_KEYS_STATS;
