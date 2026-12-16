@@ -45,16 +45,6 @@ target_compile_features(sparse-bench PRIVATE cxx_std_17)
 target_link_libraries(sparse-bench PRIVATE ${online} OpenMP::OpenMP_CXX)
 stage_runtime(sparse-online-runtime sparse-bench ${online})
 
-if(BUILD_TESTING)
-    add_test(NAME sparse.hex COMMAND sparse-bench hex 5)
-    add_test(NAME sparse.tet COMMAND sparse-bench tet 6)
-    add_test(NAME sparse.keys COMMAND sparse-bench keys 65536 8193 0)
-    add_test(NAME sparse.mixed COMMAND sparse-bench keys 65536 8193 45)
-    add_test(NAME sparse.miss COMMAND sparse-bench keys 65536 8193 100)
-    set_tests_properties(sparse.hex sparse.tet sparse.keys sparse.mixed sparse.miss
-        PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0" TIMEOUT 60)
-endif()
-
 option(SPARSE_CUDA "Build GPU benchmarks" OFF)
 if(SPARSE_CUDA)
     enable_language(CUDA)
@@ -109,12 +99,13 @@ if(PTHASH_ROOT)
 endif()
 
 if(BUILD_TESTING)
-    # Keep conditional argument lists intact until generation. JOIN drops
-    # the empty prefix in native builds before COMMAND_EXPAND_LISTS runs.
+    # Evaluate conditional arguments before splitting the launcher list.
+    # Only COMMAND_EXPAND_LISTS may consume escaped semicolons.
     function(wrapped_target exe output)
         set(property "$<TARGET_PROPERTY:${exe},CROSSCOMPILING_EMULATOR>")
         set(prefix "$<TARGET_GENEX_EVAL:${exe},${property}>")
-        set(${output} "$<JOIN:${prefix};$<TARGET_FILE:${exe}>,$<SEMICOLON>>" PARENT_SCOPE)
+        set(separator "$<$<NOT:$<STREQUAL:${prefix},>>:$<SEMICOLON>>")
+        set(${output} "${prefix}${separator}$<TARGET_FILE:${exe}>" PARENT_SCOPE)
     endfunction()
     wrapped_target(sparse-bench bench_command)
     function(check_command name exe mode arg code expect)
@@ -130,6 +121,13 @@ if(BUILD_TESTING)
         set_tests_properties(${name} PROPERTIES TIMEOUT 120
             ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
     endfunction()
+    # Use the same launcher path for all tests, including on CMake
+    # versions that cannot evaluate emulator expressions in add_test.
+    check_command(sparse.hex sparse-bench hex 5 0 ",assembly,")
+    check_command(sparse.tet sparse-bench tet 6 0 ",assembly,")
+    check_command(sparse.keys sparse-bench keys 65536 0 ",checked," 8193 0)
+    check_command(sparse.mixed sparse-bench keys 65536 0 ",checked," 8193 45)
+    check_command(sparse.miss sparse-bench keys 65536 0 ",checked," 8193 100)
     function(test_workloads exe kind)
         # Require the partial-warp result when every image supports match.
         set(prefix "")
@@ -154,10 +152,8 @@ if(BUILD_TESTING)
         check_command(${kind}.blank ${exe} matrix blank 0
             "ell(-gpu)?,assembly,4,5,0,[0-9,]+,1404666441495382389[^0-9]")
         check_command(${kind}.symmetric ${exe} matrix symmetric 0 ",assembly,5,5,0,")
-        add_test(NAME ${kind}.graph COMMAND ${exe} graph 65536 4113 50)
-        add_test(NAME ${kind}.tensor COMMAND ${exe} tensor 64 65537 90)
-        set_tests_properties(${kind}.general ${kind}.symmetric ${kind}.graph ${kind}.tensor
-            PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0" TIMEOUT 120)
+        check_command(${kind}.graph ${exe} graph 65536 0 ",checked," 4113 50)
+        check_command(${kind}.tensor ${exe} tensor 64 0 ",checked," 65537 90)
     endfunction()
     test_workloads(sparse-bench cpu)
     check_command(sparse.trailing sparse-bench matrix trailing 0
@@ -186,20 +182,18 @@ if(BUILD_TESTING)
             set_tests_properties(gpu.cuco PROPERTIES RESOURCE_LOCK cuda_gpu)
         endif()
         check_command(gpu.hex sparse-gpu hex 5 0 "chm02,assembly,4096,8000,0,0,")
-        add_test(NAME gpu.tet COMMAND sparse-gpu tet 6)
+        check_command(gpu.tet sparse-gpu tet 6 0 ",assembly,")
         check_command(gpu.hits sparse-gpu keys 65536 0
             "pilot-packed,checked,65536,8193,0,0," 8193 0)
-        add_test(NAME gpu.miss COMMAND sparse-gpu keys 65536 8193 100)
+        check_command(gpu.miss sparse-gpu keys 65536 0 ",checked," 8193 100)
         set_tests_properties(gpu.general gpu.blank gpu.symmetric gpu.graph gpu.tensor gpu.hex gpu.tet gpu.hits gpu.miss
-            PROPERTIES RESOURCE_LOCK cuda_gpu TIMEOUT 120
-            ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
+            PROPERTIES RESOURCE_LOCK cuda_gpu)
     endif()
     if(PTHASH_ROOT)
         check_command(pt.reject sparse-pthash matrix invalid 1 "usage: sparse-pthash")
         check_command(pt.minimum sparse-pthash keys 65535 1 "at least 65536 keys" 1 0)
-        add_test(NAME pt.hits COMMAND sparse-pthash keys 65536 8193 0)
-        add_test(NAME pt.mixed COMMAND sparse-pthash keys 65536 8193 50)
-        set_tests_properties(pt.hits pt.mixed PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0" TIMEOUT 120)
+        check_command(pt.hits sparse-pthash keys 65536 0 ",checked," 8193 0)
+        check_command(pt.mixed sparse-pthash keys 65536 0 ",checked," 8193 50)
     endif()
 endif()
 

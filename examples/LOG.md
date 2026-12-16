@@ -164,3 +164,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 kept conditional multi-argument launchers intact until
   CTest generation for the environment and Python wrappers. Matched
   the SDK's exact GPU opt-in and covered an empty setting on CPU.
+- 2026-12-15 preserved escaped separators in CTest launcher arguments
+  and routed direct invocations through the same CSV checks on older
+  CMake versions.
