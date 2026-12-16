@@ -61,14 +61,21 @@ def check(arch, target, foreign):
             inspector = root / folder / "objdump"
             inspector.write_text("#!/bin/sh\n" + command + "\n")
             inspector.chmod(0o700)
-        subprocess.run(
-            [sys.argv[1], f"-Dsolver={solver}", f"-Dout={root / 'out'}",
-             "-Dtoolkit=dir[", f"-Darch={arch}", "-Dstartup=cudart64_13.dll", "-P", str(stage)],
-            cwd=root, env=dict(os.environ, PATH="stale:odd[:valid tools:odd]:bin"),
-            check=True,
-        )
-        if (root / "out" / name).read_bytes() != fixture(target):
-            raise RuntimeError("Selected a runtime for the wrong machine")
+        for tools, runtime in [("valid tools", "bin"), ("tools[", "bin]")]:
+            if tools != "valid tools":
+                (root / "valid tools").rename(root / tools)
+                (root / "bin").rename(root / runtime)
+            search = f"stale:odd[:{tools}:odd]:{runtime}"
+            subprocess.run(
+                [sys.argv[1], f"-Dsolver={solver}", f"-Dout={root / 'out'}",
+                 "-Dtoolkit=dir[", f"-Darch={arch}", "-Dstartup=cudart64_13.dll",
+                 "-P", str(stage)], cwd=root, env=dict(os.environ, PATH=search),
+                check=True,
+            )
+            staged = root / "out" / name
+            if staged.read_bytes() != fixture(target):
+                raise RuntimeError("Selected a runtime for the wrong machine")
+            staged.unlink()
 
 
 if __name__ == "__main__":

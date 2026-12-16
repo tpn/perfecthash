@@ -198,3 +198,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   lookup formula before upload and exercise 64-byte hits and 513-byte
   misses offline. Preserve PYTHONPATH on CMake 3.22+ and test that an
   unmatched bracket in a stale PATH entry cannot hide a usable runtime.
+- Keep PATH values outside CMake lists when staging the optional solver.
+  Checked usable inspector and CUDA runtime directories with unmatched
+  brackets, alongside stale and foreign entries, for both target machines.

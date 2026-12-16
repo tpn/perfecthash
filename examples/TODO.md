@@ -161,3 +161,4 @@
   streams with both tiktoken vocabularies on CPU and CUDA.
 - [x] Check optional solver runtime staging and preserve training newlines.
 - [x] Warm the regex split and check long GPU pieces and ordered slots.
+- [x] Keep usable bracketed tool and runtime directories in PATH.

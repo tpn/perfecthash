@@ -62,7 +62,6 @@ execution is unverified. Build with dumpbin or objdump available. For mixed CUDA
 majors make the solver runtime available beside the solver DLL or in
 the build environment's PATH. The build stages it beside the extension.
 Use CMake list-compatible paths for the SDK, toolkit and build tools.
-PATH entries with unbalanced square brackets are skipped during staging.
 For a common CUDA major use a toolkit at least as recent as the SDK's
 or set `-DBPE_CUDART_DLL=C:/path/to/cudart64_12.dll` (adjust the major).
 For a cross-build with conflicting runtimes at the same relative path
