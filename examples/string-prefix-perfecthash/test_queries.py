@@ -95,7 +95,8 @@ class QueryTest(unittest.TestCase):
             queries = Path(root) / "queries"
             keys.write_text("".join(f"{key}\n" for key, _ in entries), "ascii")
             hits = "".join(f"{idx}\t{key}\n" for key, idx in entries)
-            queries.write_text(hits + "4294967295\t$Mfx\n", "ascii")
+            misses = "4294967295\t$Mfx\n4294967295\t$MftX\n"
+            queries.write_text(hits + misses, "ascii")
             result = subprocess.run(
                 [self.benchmark, str(keys), str(queries), "exact"],
                 check=True,
@@ -146,9 +147,18 @@ class QueryTest(unittest.TestCase):
         keys = [" " * i + chr(c) for i in range(300) for c in range(33, 127)]
         terminals = module["shortest_prefixes"](keys)
         self.assertEqual(
-            module["prefix_miss"](terminals, keys, "/payload"),
+            module["prefix_miss"](terminals, set(keys), "/payload"),
             " " * 300 + "/payload",
         )
+
+    def test_finite_neighbors(self):
+        neighbor = runpy.run_path(str(Path(__file__).with_name("queries.py")))[
+            "has_neighbor"
+        ]
+        for alphabet in ("bc", "bcdefghijklmnopqrstuvwxyz"):
+            group = {a + b for a in alphabet for b in alphabet}
+            self.assertFalse(neighbor("aa", group, group))
+            self.assertTrue(neighbor("ab", group, group))
 
     def test_exact_gap(self):
         miss = runpy.run_path(str(Path(__file__).with_name("queries.py")))["exact_miss"]
@@ -196,7 +206,11 @@ class QueryTest(unittest.TestCase):
             alphabet = [bytes([code]) for code in range(32, 127)]
             extra = [b"X" * (1 << 20)] if suffix else []
             keys.write_bytes(b"\n".join(alphabet + extra))
-            result = subprocess.run(command, capture_output=True, timeout=30)
+            invalid_out = command.copy()
+            parent = Path(root) / "should-not-exist"
+            invalid_out[4] = str(parent / "stream")
+            result = subprocess.run(invalid_out, capture_output=True, timeout=30)
+            self.assertFalse(parent.exists())
             self.assertIn(b"no single-byte mutation", result.stderr)
             self.assertEqual(result.returncode, 2)
             self.assertFalse(target.exists())

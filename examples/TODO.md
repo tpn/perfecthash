@@ -168,3 +168,4 @@
 - [x] Distinguish unsupported renames from incorrect flags in tests.
 - [x] Check uniform prefix gaps, repeated suffixes and NTFS controls.
 - [x] Bound mixed prefix gap search and exercise optional exact controls.
+- [x] Check prefix miss feasibility before staging files.

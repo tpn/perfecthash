@@ -69,11 +69,11 @@ byte. Exact queries use dictionary membership. Prefix queries append
 A separate scan of eligible lengths determines the longest match on
 hits and checks the first random miss and any fallback. After 1,000
 failed random non-space mutations, the generator includes space. It
-searches for a lexical gap for exact keys. For prefix keys it walks
-ranges of sorted terminals to find a missing edge. If every branch
-matches, it checks whether a mutated query can end inside a terminal.
-It reuses the first valid fallback or fails without publishing a partial
-stream.
+searches for a lexical gap for exact keys. For prefix keys it uses a
+fallback prepared before staging any files. The generator walks ranges
+of sorted terminals to find a missing edge. If every branch matches,
+it checks whether a mutated query can end inside a terminal. Impossible
+miss streams fail before the output directory is created.
 
 ```sh
 printf '%s\n' /v1 /v1/items /v2/items > routes.txt

@@ -155,3 +155,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 searched mixed prefix widths by traversing ranges of
   sorted terminals. Checked a 300-level path and added exact driver
   coverage for Abseil with or without fixed NTFS controls.
+- 2026-12-15 rejected impossible prefix streams before staging and
+  probed one-byte substitutions for dense finite candidates. Checked
+  475 heads and 500,000 unrelated keys, plus both exact miss shapes.

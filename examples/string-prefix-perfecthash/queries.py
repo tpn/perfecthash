@@ -55,7 +55,24 @@ def shortest_prefixes(keys):
     return terminals
 
 
-def prefix_miss(terminals, keys, suffix):
+def has_neighbor(head, group, ids):
+    # Scan small groups. For larger groups there are only 94 other
+    # printable bytes per position to look up in the original dictionary.
+    if len(group) <= 94 * len(head):
+        for key in group:
+            diff = (a != b for a, b in zip(key, head))
+            if any(diff) and not any(diff):
+                return True
+    else:
+        for i, original in enumerate(head):
+            before, after = head[:i], head[i + 1 :]
+            for code in range(32, 127):
+                if chr(code) != original and before + chr(code) + after in ids:
+                    return True
+    return False
+
+
+def prefix_miss(terminals, ids, suffix):
     # Traverse the trie one level at a time. A node is a contiguous
     # interval of terminals sharing the same first depth bytes. A missing
     # edge lets us mutate one child to a miss, whatever follows it.
@@ -85,7 +102,7 @@ def prefix_miss(terminals, keys, suffix):
     # inside a terminal. Check only those ends with the required suffix,
     # and only against original keys of the right length.
     by_length = defaultdict(list)
-    for key in keys:
+    for key in ids:
         by_length[len(key)].append(key)
     seen = set()
     for terminal in terminals:
@@ -95,11 +112,8 @@ def prefix_miss(terminals, keys, suffix):
                 head = terminal[:start]
                 if head not in seen:
                     seen.add(head)
-                    for key in by_length[start]:
-                        # Consume one difference, then require no more.
-                        diff = (a != b for a, b in zip(key, head))
-                        if any(diff) and not any(diff):
-                            return head + suffix
+                    if has_neighbor(head, by_length[start], ids):
+                        return head + suffix
             start = terminal.find(suffix, start + 1, len(terminal) - 1)
     return None
 
@@ -203,6 +217,9 @@ def main():
             parser.error("no single-byte mutation gives a miss")
     if args.miss and suffix:
         terminals = shortest_prefixes(keys)
+        prefix_fallback = prefix_miss(terminals, ids, suffix)
+        if prefix_fallback is None:
+            parser.error("no single-byte mutation gives a miss")
 
     def oracle(q):
         if not suffix:
@@ -240,9 +257,7 @@ def main():
                     sampled = True
                 return missing, q
         if suffix:
-            fallback = prefix_miss(terminals, keys, suffix)
-            if fallback is None:
-                parser.error("no single-byte mutation gives a miss")
+            fallback = prefix_fallback
         else:
             fallback = exact_miss(ids, min(set(lengths) - full))
         if oracle(fallback) != missing:
