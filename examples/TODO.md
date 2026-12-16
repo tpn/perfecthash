@@ -161,3 +161,4 @@
 - [x] Compare checked lookups and construction against string indexes.
 - [x] Bound dense prefix miss search and reserve the output directory.
 - [x] Publish the whole stream exclusively and separate native driver tests.
+- [x] Verify finite prefix queries and preserve private stream permissions.

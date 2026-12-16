@@ -137,3 +137,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   Checked nested radix matches and rejection of incorrect benchmark IDs.
 - 2026-12-15 added exclusive directory publication, covered deeper
   printable prefix sets and separated native driver tests from generation.
+- 2026-12-15 bounded the prefix coverage test by the shortest generated
+  query and verified owner-only access to published POSIX directories.

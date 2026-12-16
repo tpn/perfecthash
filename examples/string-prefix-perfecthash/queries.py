@@ -41,13 +41,14 @@ def publish(stage, output):
         raise OSError(error, os.strerror(error), str(output))
 
 
-def covers_printable(keys):
+def covers_printable(keys, shortest):
     # Expand only trie nodes with a chance to cover all 95 next bytes.
     # A terminal edge covers its entire subtree, including longer keys.
     pending = [(keys, 0)]
     while pending:
         group, depth = pending.pop()
-        if len(group) < 95:
+        # A finite query can end at a nonterminal before a deeper match.
+        if depth >= shortest or len(group) < 95:
             return False
         children = {}
         for key in group:
@@ -100,7 +101,12 @@ def main():
     ids = {k: i for i, k in enumerate(keys)}
     if len(ids) != len(keys):
         parser.error("duplicate keys")
-    if args.miss and args.mode == "longest" and covers_printable(keys):
+    suffix = "" if args.mode == "exact" else "/payload"
+    if (
+        args.miss
+        and suffix
+        and covers_printable(keys, min(map(len, keys)) + len(suffix))
+    ):
         parser.error("no single-byte mutation gives a miss")
     lengths = sorted({len(k) for k in keys}, reverse=True)
     missing = 2**32 - 1
@@ -112,8 +118,6 @@ def main():
             if length <= len(q) and q[:length] in ids:
                 return ids[q[:length]]
         return missing
-
-    suffix = "" if args.mode == "exact" else "/payload"
 
     def find_miss():
         # Check the full printable alphabet, including space, if the
@@ -157,7 +161,7 @@ def main():
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.out.parent) as temp:
         stage = Path(temp) / "stream"
-        stage.mkdir()
+        stage.mkdir(mode=0o700)
         (stage / "keys.txt").write_text("\n".join(keys) + "\n", "ascii")
         with (stage / "queries.tsv").open("w", encoding="ascii") as out:
             for miss in negative:

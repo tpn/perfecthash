@@ -59,7 +59,8 @@ exist. It stages both files in a temporary sibling directory, then
 publishes the whole directory with an exclusive rename. Use Windows,
 Linux with `renameat2`, or macOS with `renamex_np` and a filesystem
 supporting the operation. The generator fails if it cannot publish
-without replacing an existing destination.
+without replacing an existing destination. POSIX output directories
+use owner-only permissions because the files contain the original keys.
 
 The default stream contains 40,000 queries with exactly 95% misses.
 Use `--miss 0` for hits. Each negative mutates the first, last or a random

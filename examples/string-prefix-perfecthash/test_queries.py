@@ -3,6 +3,7 @@
 
 """Exercise query generation and the optional benchmark executable."""
 
+import os
 import runpy
 import subprocess
 import sys
@@ -49,6 +50,37 @@ class QueryTest(unittest.TestCase):
             bad = subprocess.run(args, capture_output=True)
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn(b"result mismatch", bad.stderr)
+
+    def test_query_ends_before_terminal(self):
+        # Every printable branch terminates except the path through
+        # a/payload, which needs one more byte to match a key.
+        with tempfile.TemporaryDirectory() as root:
+            keys = Path(root) / "keys"
+            target = Path(root) / "out"
+            path = "a/payload"
+            branches = [
+                path[:i] + chr(c)
+                for i in range(len(path) + 1)
+                for c in range(32, 127)
+                if i == len(path) or chr(c) != path[i]
+            ]
+            keys.write_text("\n".join(branches), "ascii")
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(Path(__file__).with_name("queries.py")),
+                    str(keys),
+                    str(target),
+                    "longest",
+                    "--count",
+                    "20",
+                ],
+                check=True,
+            )
+            rows = (target / "queries.tsv").read_bytes().splitlines()
+            self.assertEqual(len(rows), 20)
+            self.assertEqual(rows.count(b"4294967295\ta/payload"), 19)
 
     def test_dense_exact(self):
         self.check_dense("exact", b"")
@@ -106,6 +138,8 @@ class QueryTest(unittest.TestCase):
             keys.write_bytes(b"\r\n".join(alphabet[1:]) + b"\r\n")
             subprocess.run(command, check=True)
             stream = target / "queries.tsv"
+            if os.name == "posix":
+                self.assertEqual(target.stat().st_mode & 0o077, 0)
             rows = stream.read_bytes().splitlines()
             self.assertEqual(len(rows), 20)
             self.assertEqual(rows.count(b"4294967295\t " + suffix), 19)
