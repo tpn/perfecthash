@@ -406,6 +406,24 @@ class QueryTest(unittest.TestCase):
                     self.assertFalse(target.exists())
 
             self.require_publish(root)
+            # The only short miss is space. Short and long keys should
+            # both contribute, even if only the long ones are sparse.
+            for n in (8, 512):
+                mixed = alphabet[1:] + [
+                    b" " + str(i).zfill(4095).encode() for i in range(n)
+                ]
+                keys.write_bytes(b"\n".join(mixed))
+                probe = command.copy()
+                probe[4] = str(Path(root) / f"mixed{n}")
+                probe[-1] = "200"
+                result = subprocess.run(probe, check=True, capture_output=True)
+                self.assertNotIn(b"fallback", result.stderr)
+                rows = (Path(probe[4]) / "queries.tsv").read_bytes().splitlines()
+                short = rows.count(b"4294967295\t " + suffix)
+                if n == 8:
+                    self.assertTrue(140 < short < 190, short)
+                else:
+                    self.assertTrue(0 < short < 80, short)
             if suffix:
                 # A space is never selected randomly. Put neighbors last.
                 gap = b"  "
@@ -432,15 +450,6 @@ class QueryTest(unittest.TestCase):
                 ]
                 self.assertEqual(len(misses), 19)
                 self.assertTrue(all(len(q) == 2 for q in misses))
-                # The only short miss is space. Redrawing a fresh width
-                # after every rejection used to produce only long misses.
-                mixed = alphabet[1:] + [c * 4096 for c in alphabet[1:5]]
-                keys.write_bytes(b"\n".join(mixed))
-                probe[4] = str(Path(root) / "mixed")
-                result = subprocess.run(probe, check=True, capture_output=True)
-                self.assertIn(b"fallback", result.stderr)
-                rows = (Path(probe[4]) / "queries.tsv").read_bytes().splitlines()
-                self.assertEqual(rows.count(b"4294967295\t "), 19)
                 dense = alphabet[1:] + [
                     a + b for a in alphabet for b in alphabet if a + b != b"  "
                 ]

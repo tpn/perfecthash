@@ -82,11 +82,13 @@ reports the pool size and draws subsequent misses from it. A small
 pool can skew timings. Exact keys contribute lexical gaps from up to
 eight unsaturated lengths. The pool excludes queries longer than
 twice the shortest pooled miss. Exact miss sampling skips lengths
-with no possible miss. If any other width L has at least 94^L keys,
-it could cover every string of non-space characters. Exact sampling
-then starts with the fallback pool so that retrying a short mutation
-cannot force every miss onto a much longer key. This favors short
-misses in dense dictionaries. The prefix generator samples up to 32 endpoint
+with no possible miss. A width L with at least 94^L keys could cover
+every non-space string of that length. If keys longer than 2L are
+present, both modes retry a rejected mutation at that width up to 32
+times with spaces allowed. Then exact tries a lexical gap at that width
+and prefix tries the two endpoints of the chosen key. This avoids
+drawing only long misses when a short miss requires a space.
+The prefix generator samples up to 32 endpoint
 mutations of the shortest prefixes to establish feasibility. If that
 fails or it needs a reusable miss, it tries up to 32 more mutations
 among the shortest keys. It can then search ranges of sorted terminals

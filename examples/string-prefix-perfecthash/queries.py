@@ -340,17 +340,17 @@ def main():
     terminals = []
     verified = None
     full = set()
-    dense = False
-    if args.miss and not suffix:
+    dense = set()
+    if args.miss:
         counts = Counter(map(len, keys))
         # A width can cover every non-space string yet admit space
         # mutations. Retrying across widths then overweights long keys.
         length, nonspace, capacity = 1, 94, 95
         while nonspace <= len(keys):
-            if counts[length] == capacity:
+            if not suffix and counts[length] == capacity:
                 full.add(length)
-            elif counts[length] >= nonspace:
-                dense = True
+            elif counts[length] >= nonspace and lengths[-1] > 2 * length:
+                dense.add(length)
             nonspace *= 94
             capacity *= 95
             length += 1
@@ -386,6 +386,22 @@ def main():
     rng = random.Random(1701)
     fallback = []
     sampled = False
+    gaps = {}
+
+    def short_miss(key):
+        # Retry this key with space before redrawing a much longer key.
+        # Ordinary draws still reach all lengths in the dictionary.
+        for _ in range(32):
+            q = mutate(rng, key, suffix, 32, None, guard, singles)
+            if q is not None and is_miss(q):
+                return q
+        if suffix:
+            edit = prefix_probe([key], suffix, terminals)
+            return apply_edit(edit, suffix) if edit else None
+        width = len(key)
+        if width not in gaps:
+            gaps[width] = exact_miss(ids, width)
+        return gaps[width]
 
     def query(miss):
         nonlocal sampled, verified
@@ -394,14 +410,20 @@ def main():
             return oracle(q), q
         if fallback:
             return missing, rng.choice(fallback)
-        for _ in range(0 if dense else 1000):
-            q = mutate(rng, rng.choice(candidates), suffix, 33, None, guard, singles)
-            if q is not None and is_miss(q):
-                if not sampled:
-                    if oracle(q) != missing:
-                        raise RuntimeError("mutation oracle mismatch")
-                    sampled = True
-                return missing, q
+        for _ in range(1000):
+            key = rng.choice(candidates)
+            q = mutate(rng, key, suffix, 33, None, guard, singles)
+            if q is None or not is_miss(q):
+                if len(key) not in dense:
+                    continue
+                q = short_miss(key)
+                if q is None:
+                    continue
+            if not sampled:
+                if oracle(q) != missing:
+                    raise RuntimeError("mutation oracle mismatch")
+                sampled = True
+            return missing, q
 
         # Extremely dense inputs may have very few valid negatives.
         # Seed the pool with guaranteed misses, then sample with space.
