@@ -160,3 +160,9 @@ This file is append-only. Add new entries at the end with an explicit date.
   primary and caller-created contexts.
 - Exercised repeated-text token count adjustment, relative inspector paths
   and PE architecture checks for the Windows runtime override.
+- Skip wrong-machine runtime candidates during toolkit discovery. Added
+  a CTest with relative inspector paths and mixed x64 and ARM64 fixtures.
+- Report CUDA context restoration failures and retry only after observing
+  the borrowed frame. Simulated a stuck frame and a foreign frame.
+- Documented the ordered projection search bound and separated the shared
+  timer from the BPE dependencies of the WordPiece runner.

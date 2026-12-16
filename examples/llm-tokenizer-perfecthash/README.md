@@ -102,7 +102,8 @@ a half-full linear-probing cuco map and ordered Chm02 use the same warp
 algorithm and one block per SM. Shared mode stages pilots per block and
 leaves the remap global. Ordered mode verifies an injective projection
 for the build keys and checks all 36 bits on probes. Dense ranks start at
-256. The cuco path is a matched lookup control inspired by
+256. Ordered mode targets the two named vocabularies. Its bounded search
+tries 2,048 seeds and rejects a dictionary if no projection works. The cuco path is a matched lookup control inspired by
 [LLBPE](https://arxiv.org/abs/2610.04951) and
 [GPUTOK](https://arxiv.org/abs/2603.02597). It does not reproduce either
 paper's full system. The host resolves longer misses and packs the output

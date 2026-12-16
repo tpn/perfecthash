@@ -1,0 +1,48 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+
+"""Exercise Windows runtime selection without executing any target binaries."""
+
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+def fixture(machine):
+    return b"MZ" + bytes(58) + struct.pack("<I4sH", 64, b"PE\0\0", machine)
+
+
+def check(arch, target, foreign):
+    stage = Path(__file__).resolve().with_name("StageSolverRuntime.cmake")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        name = "cudart64_12.dll"
+        for directory in ("out", "stale", "valid tools", "bin"):
+            (root / directory).mkdir()
+        solver = root / "solver.dll"
+        solver.touch()
+        (root / name).write_bytes(fixture(foreign))
+        (root / "bin" / name).write_bytes(fixture(target))
+        for folder, command in [
+            ("stale", "exit 1"),
+            ("valid tools", f"printf 'Imports\\n  DLL Name: {name}\\n'"),
+        ]:
+            inspector = root / folder / "objdump"
+            inspector.write_text("#!/bin/sh\n" + command + "\n")
+            inspector.chmod(0o700)
+        subprocess.run(
+            [sys.argv[1], f"-Dsolver={solver}", f"-Dout={root / 'out'}",
+             f"-Darch={arch}", "-Dstartup=cudart64_13.dll", "-P", str(stage)],
+            cwd=root, env=dict(os.environ, PATH="stale:valid tools:bin"),
+            check=True,
+        )
+        if (root / "out" / name).read_bytes() != fixture(target):
+            raise RuntimeError("Selected a runtime for the wrong machine")
+
+
+if __name__ == "__main__":
+    check("x64", 0x8664, 0xAA64)
+    check("arm64", 0xAA64, 0x8664)

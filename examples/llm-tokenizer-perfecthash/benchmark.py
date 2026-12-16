@@ -7,7 +7,6 @@ from decimal import Decimal
 from pathlib import Path
 from statistics import median
 import sys
-from time import perf_counter_ns
 
 import numpy as np
 import regex
@@ -15,12 +14,7 @@ import tiktoken
 
 from ph_bpe import Model
 from plan import merges, read_utf8, split, train
-
-
-def timed(fn):
-    start = perf_counter_ns()
-    result = fn()
-    return (perf_counter_ns() - start) / 1e6, result
+from timing import timed
 
 
 def hf_model(enc, rules):

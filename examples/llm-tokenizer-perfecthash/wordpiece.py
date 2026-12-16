@@ -8,7 +8,7 @@ from statistics import median
 import regex
 from tokenizers import Tokenizer, models
 
-from benchmark import timed
+from timing import timed
 from ph_bpe import WordPiece
 
 

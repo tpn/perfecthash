@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 #include "gpu.hpp"
+#include "restore.hpp"
 #include "wordpiece.hpp"
 #ifdef BPE_CHM
 #include "ordered.cuh"
@@ -43,7 +44,7 @@ struct UploadContext {
 // including a caller-created context or a nondefault GPU. Never replace
 // a different current context. Pop only after all batch buffers are freed.
 class ScopedContext {
-    bool pushed = false;
+    CUcontext borrowed = nullptr;
 
 public:
     explicit ScopedContext(const UploadContext &upload)
@@ -56,7 +57,7 @@ public:
             if (cuCtxPushCurrent(upload.owner) != CUDA_SUCCESS) {
                 throw std::runtime_error("cannot bind upload context");
             }
-            pushed = true;
+            borrowed = upload.owner;
         } else if (current != upload.owner) {
             throw std::runtime_error("CUDA context changed after model upload");
         }
@@ -64,13 +65,23 @@ public:
 
     ScopedContext(const ScopedContext &) = delete;
     ScopedContext &operator=(const ScopedContext &) = delete;
-    ~ScopedContext()
+    bool release() noexcept
     {
-        if (pushed) {
-            CUcontext previous = nullptr;
-            cuCtxPopCurrent(&previous);
+        CUcontext owner = borrowed;
+        borrowed = nullptr;
+        return !owner || restore(owner, cuCtxPopCurrent, cuCtxGetCurrent,
+                                 cuCtxSetCurrent);
+    }
+
+    void close()
+    {
+        if (!release()) {
+            throw std::runtime_error("failed to pop borrowed CUDA context");
         }
     }
+
+    // During exception unwinding keep the original error.
+    ~ScopedContext() { release(); }
 };
 
 template<class T>
@@ -199,7 +210,15 @@ struct PrefixGpu final : PrefixDevice {
     std::vector<Id> encode(const std::string &text,
                            const std::vector<Id> &ends) override
     {
-        const ScopedContext scope(context);
+        ScopedContext scope(context);
+        auto result = encode_bound(text, ends);
+        scope.close();
+        return result;
+    }
+
+    std::vector<Id> encode_bound(const std::string &text,
+                                 const std::vector<Id> &ends)
+    {
         const Id count = Id(ends.size() - 1);
         Buffer<char> data(text.size(), text.data());
         Buffer<Id> offsets(ends.size(), ends.data()), out(text.size()), counts(count);
@@ -463,7 +482,15 @@ public:
 
     GpuResult run(const char *text, const Id *offsets, Id count, Id repeats) override
     {
-        const ScopedContext scope(context);
+        ScopedContext scope(context);
+        auto result = run_bound(text, offsets, count, repeats);
+        scope.close();
+        return result;
+    }
+
+    GpuResult run_bound(const char *text, const Id *offsets,
+                        Id count, Id repeats)
+    {
         const Id size = offsets[count];
         Buffer<char> data(size);
         Buffer<Id> ends(count + 1), out(size), lengths(count), queue(count), total(1);

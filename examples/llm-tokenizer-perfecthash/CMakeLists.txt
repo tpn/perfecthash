@@ -10,6 +10,13 @@ pybind11_add_module(ph_bpe NO_EXTRAS model.cpp)
 target_link_libraries(ph_bpe PRIVATE PerfectHash::PerfectHashOnlineCore)
 target_compile_features(ph_bpe PRIVATE cxx_std_17)
 if(BUILD_TESTING)
+    add_executable(bpe-restore-test restore_test.cpp)
+    target_compile_features(bpe-restore-test PRIVATE cxx_std_17)
+    add_test(NAME bpe.restore COMMAND bpe-restore-test)
+    if(UNIX AND NOT CMAKE_CROSSCOMPILING)
+        add_test(NAME bpe.runtime COMMAND Python::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime_test.py" "${CMAKE_COMMAND}")
+    endif()
     add_test(NAME bpe.offline COMMAND Python::Interpreter
              "${CMAKE_CURRENT_SOURCE_DIR}/offline.py")
     set_tests_properties(bpe.offline PROPERTIES
@@ -80,24 +87,22 @@ if(WIN32)
         endif()
         set(BPE_CUDART_DLL "" CACHE FILEPATH
             "Compatible CUDA runtime for both the tokenizer and SDK solver")
+        include("${CMAKE_CURRENT_SOURCE_DIR}/RuntimeMachine.cmake")
         if(BPE_CUDART_DLL)
             get_filename_component(name "${BPE_CUDART_DLL}" NAME)
             string(TOLOWER "${name}" name)
-            if(NOT name STREQUAL runtime_name OR
-               NOT EXISTS "${BPE_CUDART_DLL}" OR IS_DIRECTORY "${BPE_CUDART_DLL}")
-                message(FATAL_ERROR "BPE_CUDART_DLL must name ${runtime_name}")
+            runtime_matches("${BPE_CUDART_DLL}" "${arch}" compatible)
+            if(NOT name STREQUAL runtime_name OR NOT compatible)
+                message(FATAL_ERROR "BPE_CUDART_DLL must name a ${arch} ${runtime_name}")
             endif()
             set(cudart_dll "${BPE_CUDART_DLL}")
         else()
-            unset(cudart_dll CACHE)
-            find_file(cudart_dll "${runtime_name}" PATHS
-                "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}"
-                NO_DEFAULT_PATH REQUIRED)
-        endif()
-        include("${CMAKE_CURRENT_SOURCE_DIR}/RuntimeMachine.cmake")
-        runtime_matches("${cudart_dll}" "${arch}" compatible)
-        if(NOT compatible)
-            message(FATAL_ERROR "Expected a ${arch} runtime at ${cudart_dll}")
+            find_runtime("${runtime_name}" "${arch}" cudart_dll
+                "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}")
+            if(NOT cudart_dll)
+                message(FATAL_ERROR
+                    "Set BPE_CUDART_DLL to a compatible ${arch} ${runtime_name}")
+            endif()
         endif()
         list(APPEND runtime_files "${cudart_dll}")
         if(TARGET PerfectHash::PerfectHashCuda)
