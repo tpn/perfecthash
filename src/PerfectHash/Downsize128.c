@@ -150,7 +150,6 @@ PhPlanKeys128(
     _In_ uint64_t NumberOfKeys,
     _In_ uint32_t OutputBits,
     _Out_ PH_DOWNSIZE_PLAN128 *Plan,
-    _Out_opt_ void *Projected,
     _In_ BOOLEAN CheckSorted,
     _Out_opt_ PH_KEY128 **SortedCopy
     )
@@ -160,7 +159,6 @@ PhPlanKeys128(
     SIZE_T Index;
     HRESULT Result;
     uint64_t Difference;
-    uint64_t Value;
     const PH_KEY128 *Sorted = Keys;
     PH_KEY128 *Copy = NULL;
     PH_KEY128 Common = { UINT64_MAX, UINT64_MAX };
@@ -251,18 +249,31 @@ PhPlanKeys128(
         }
     }
 
-    if (Projected) {
-        for (Index = 0; Index < Count; Index++) {
-            Value = PhProject128(Rtl, &Candidate, Keys[Index]);
-            if (OutputBits == 32) {
-                ((uint32_t *)Projected)[Index] = (uint32_t)Value;
-            } else {
-                ((uint64_t *)Projected)[Index] = Value;
-            }
-        }
-    }
     *Plan = Candidate;
     return S_OK;
+}
+
+static
+VOID
+PhProjectKeys128(
+    _In_ PRTL Rtl,
+    _In_reads_(Count) const PH_KEY128 *Keys,
+    _In_ SIZE_T Count,
+    _In_ const PH_DOWNSIZE_PLAN128 *Plan,
+    _Out_ PVOID Projected
+    )
+{
+    SIZE_T Index;
+    uint64_t Value;
+
+    for (Index = 0; Index < Count; Index++) {
+        Value = PhProject128(Rtl, Plan, Keys[Index]);
+        if (Plan->OutputBits == 32) {
+            ((uint32_t *)Projected)[Index] = (uint32_t)Value;
+        } else {
+            ((uint64_t *)Projected)[Index] = Value;
+        }
+    }
 }
 
 PH_ONLINE_JIT_API
@@ -276,14 +287,23 @@ PhDownsizeKeys128(
     _Out_opt_ void *Projected
     )
 {
-    return PhPlanKeys128(Context,
+    HRESULT Result;
+
+    Result = PhPlanKeys128(Context,
+                           Keys,
+                           NumberOfKeys,
+                           OutputBits,
+                           Plan,
+                           FALSE,
+                           NULL);
+    if (SUCCEEDED(Result) && Projected) {
+        PhProjectKeys128(Context->Online->Rtl,
                          Keys,
-                         NumberOfKeys,
-                         OutputBits,
+                         (SIZE_T)NumberOfKeys,
                          Plan,
-                         Projected,
-                         FALSE,
-                         NULL);
+                         Projected);
+    }
+    return Result;
 }
 
 PH_ONLINE_JIT_API
@@ -322,7 +342,7 @@ PhOnlineJitCreateTable128Ex(
     SIZE_T Index;
     uint32_t Slot;
     HRESULT Result;
-    PVOID Projected;
+    PVOID Projected = NULL;
     BOOLEAN CheckSorted;
     BOOLEAN SortPairs;
     PH_KEY128 *SortedCopy = NULL;
@@ -345,16 +365,11 @@ PhOnlineJitCreateTable128Ex(
     CheckSorted = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0);
     SortPairs = (!Pilot &&
                  !(Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER));
-    Projected = malloc((SIZE_T)NumberOfKeys * (Bits / 8));
-    if (!Projected) {
-        return E_OUTOFMEMORY;
-    }
     Result = PhPlanKeys128(Context,
                            Keys,
                            NumberOfKeys,
                            Bits,
                            &Plan,
-                           Projected,
                            CheckSorted,
                            SortPairs ? &SortedCopy : NULL);
     if (FAILED(Result)) {
@@ -363,6 +378,17 @@ PhOnlineJitCreateTable128Ex(
     if (SortedCopy) {
         Keys = SortedCopy;
     }
+
+    Projected = malloc((SIZE_T)NumberOfKeys * (Bits / 8));
+    if (!Projected) {
+        Result = E_OUTOFMEMORY;
+        goto End;
+    }
+    PhProjectKeys128(Context->Online->Rtl,
+                     Keys,
+                     (SIZE_T)NumberOfKeys,
+                     &Plan,
+                     Projected);
 
     if (SortPairs) {
         Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS;
@@ -396,11 +422,19 @@ PhOnlineJitCreateTable128Ex(
         goto End;
     }
 
-    Table->Ordered128 = (PH_KEY128 *)malloc((SIZE_T)NumberOfKeys *
-                                           sizeof(*Keys));
-    if (!Table->Ordered128) {
-        Result = E_OUTOFMEMORY;
-        goto End;
+    //
+    // CHM assigns ordinals in the order fed to the solver. Reuse the
+    // sorted key copy for verification after checking those ordinals.
+    // Pilot assigns its own slots and always needs a scatter.
+    //
+
+    if (!SortedCopy) {
+        Table->Ordered128 = (PH_KEY128 *)malloc((SIZE_T)NumberOfKeys *
+                                                sizeof(*Keys));
+        if (!Table->Ordered128) {
+            Result = E_OUTOFMEMORY;
+            goto End;
+        }
     }
     Table->Count128 = NumberOfKeys;
     Table->Plan128 = Plan;
@@ -419,7 +453,18 @@ PhOnlineJitCreateTable128Ex(
             Result = E_UNEXPECTED;
             goto End;
         }
-        Table->Ordered128[Slot] = Keys[Index];
+        if (SortedCopy) {
+            if (Slot != Index) {
+                Result = E_UNEXPECTED;
+                goto End;
+            }
+        } else {
+            Table->Ordered128[Slot] = Keys[Index];
+        }
+    }
+    if (SortedCopy) {
+        Table->Ordered128 = SortedCopy;
+        SortedCopy = NULL;
     }
     *TablePointer = Table;
     Table = NULL;

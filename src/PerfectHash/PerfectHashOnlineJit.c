@@ -371,6 +371,12 @@ PhValidateOnlineJitCreate(
         return E_INVALIDARG;
     }
 
+#ifndef PH_USE_CUDA
+    if (Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+#endif
+
     return S_OK;
 }
 
@@ -2506,10 +2512,8 @@ PhCreateOnlineJitTable(
     MaximumConcurrency = Context->MaxConcurrency;
     AlgorithmId = PerfectHashChm01AlgorithmId;
     CudaSolve = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) != 0);
+#ifdef PH_USE_CUDA
     if (CudaSolve) {
-#ifndef PH_USE_CUDA
-        return PH_E_NOT_IMPLEMENTED;
-#else
 
         //
         // Chm02 starts CPU solvers for any spare concurrency. Limit the
@@ -2519,8 +2523,8 @@ PhCreateOnlineJitTable(
         MaximumConcurrency = Context->CuConcurrency;
         AlgorithmId = PerfectHashChm02AlgorithmId;
         TableCreateFlags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
-#endif
     }
+#endif
 
     PhPopulateOnlineJitCreateParameters(Context,
                                         CudaSolve,

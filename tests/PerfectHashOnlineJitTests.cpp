@@ -1424,6 +1424,21 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
   EXPECT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys, 4, gpu, &table),
             PH_E_NOT_IMPLEMENTED);
   EXPECT_EQ(table, nullptr);
+
+  // A CPU-only build rejects the solver before an impossible projection
+  // can mask the missing backend. These distinct keys require 34 branching
+  // positions, share a low word and exceed the fold search limit.
+  std::vector<PH_KEY128> wide;
+  wide.reserve(262144);
+  for (uint64_t i = 0; i < 262128; ++i) {
+    wide.push_back({0, i});
+  }
+  for (unsigned bit = 18; bit < 34; ++bit) {
+    wide.push_back({0, uint64_t{1} << bit});
+  }
+  EXPECT_EQ(PhOnlineJitCreateTable128Ex(raw, hash, wide.data(), wide.size(),
+                                        gpu, &table), PH_E_NOT_IMPLEMENTED);
+  EXPECT_EQ(table, nullptr);
 #endif
   ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
   ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(raw, 0, 2, 32), S_OK);
