@@ -279,14 +279,19 @@ Row Parse(const std::string &Arg, Row Max)
 
 } // namespace game
 
+#ifdef _WIN32
+int wmain(int Argc, wchar_t **Argv)
+#else
 int main(int Argc, char **Argv)
+#endif
 try {
     using namespace game;
     if (Argc != 4) {
         throw std::invalid_argument("game-spatial scene-directory rays repeats");
     }
     const Scene S(Argv[1]);
-    Benchmark B(S, Parse(Argv[2], 262144), Parse(Argv[3], 101));
+    Benchmark B(S, Parse(Path(Argv[2]).string(), 262144),
+                Parse(Path(Argv[3]).string(), 101));
     std::cout << "workload,keys,queries,misses,method,exact,setup_ns,pass_ns,"
                  "bytes,rays,errors,false_hits\n";
     RunGraph(B, false);

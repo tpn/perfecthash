@@ -34,7 +34,10 @@ with native RawDog code generation and append `--rawdog-jit` to the
 command to measure its scalar probe. An unavailable explicit backend
 fails the run. On Unix the native run checks that the loaded compile
 function belongs to the same library file selected at configure time.
-Keep that SDK in place and remove conflicting loader overrides.
+Keep that SDK in place and remove conflicting loader overrides. Use a
+fresh install prefix. The hash ABI version and backend result cannot
+identify an old CPU library installed under new headers at that path.
+Such a mix can mislabel portable probes as native.
 
 ## CPU workloads
 

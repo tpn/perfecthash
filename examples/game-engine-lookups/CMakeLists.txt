@@ -121,6 +121,17 @@ if(BUILD_TESTING)
     endfunction()
     check_rejection(cuda_env 10000 1 "unset PERFECT_HASH_PILOT_CUDA")
     check_rejection(invalid 0 0 "out of range: 0")
+    if(GAME_TEST_RAWDOG AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+       AND NOT CMAKE_CROSSCOMPILING)
+        add_test(NAME game.cpu.override COMMAND "${CMAKE_COMMAND}"
+            "-DBENCH=$<TARGET_FILE:game-cpu>"
+            "-DCORE=$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
+            "-DSONAME=$<TARGET_SONAME_FILE_NAME:PerfectHash::PerfectHashOnlineCore>"
+            "-DCOUNT=10000" "-DDIAGNOSTIC=requires the configured SDK runtime"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
+        set_tests_properties(game.cpu.override PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+    endif()
 endif()
 
 option(GAME_CUDA "Build the CUDA spatial benchmark" OFF)
@@ -148,6 +159,9 @@ if(GAME_CUDA)
     set_target_properties(game-spatial PROPERTIES CUDA_STANDARD 17
         CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
     if(WIN32)
+        if(MINGW)
+            target_link_options(game-spatial PRIVATE -municode)
+        endif()
         if(MSVC AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
             target_compile_options(game-spatial PRIVATE -Xcompiler=/Zc:preprocessor)
         endif()
