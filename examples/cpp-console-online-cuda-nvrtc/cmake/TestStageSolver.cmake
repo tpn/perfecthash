@@ -43,6 +43,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" "-Dfiles=${other}"
     "-Dstage=${root}/record.cmake" -P "${script}"
     RESULT_VARIABLE status ERROR_VARIABLE errors)
 if(status STREQUAL "0" OR NOT errors MATCHES "Cannot verify the required PTX exports" OR
+   NOT errors MATCHES "CORE[.]DLL" OR
    EXISTS "${root}/result")
     message(FATAL_ERROR "Expected rejection of the invalid PTX runtime. ${errors}")
 endif()

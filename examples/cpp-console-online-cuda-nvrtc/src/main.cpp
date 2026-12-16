@@ -9,12 +9,13 @@
 
 #ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
 #include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+#endif
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
-#endif
+#include <io.h>
 #endif
 
 #ifdef PH_ONLINE_CUDA_ENABLE_AOT
@@ -29,6 +30,7 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -52,6 +54,7 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 #if !defined(_WIN32)
 #include <dlfcn.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -3651,11 +3654,77 @@ std::filesystem::path source_path(std::filesystem::path path)
   return error ? path.lexically_normal() : resolved;
 }
 
+// Capture the identity of a disk file without following its name again.
+// Pipes and devices such as /dev/stdout need no truncation.
+struct file_identity {
+  std::uint64_t volume;
+  std::uint64_t index;
+};
+
+#if defined(_WIN32)
+file_identity disk_identity(HANDLE handle)
+{
+  BY_HANDLE_FILE_INFORMATION info{};
+  if (!GetFileInformationByHandle(handle, &info)) {
+    throw std::runtime_error("Cannot identify --source-out or input file");
+  }
+  return {info.dwVolumeSerialNumber,
+          (std::uint64_t{info.nFileIndexHigh} << 32) | info.nFileIndexLow};
+}
+#endif
+
+void prepare_source_file(std::FILE* file, options const& opts)
+{
+#if defined(_WIN32)
+  auto const fd = _fileno(file);
+  auto const handle = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+  if (GetFileType(handle) != FILE_TYPE_DISK) { return; }
+  auto const output = disk_identity(handle);
+#else
+  auto const fd = fileno(file);
+  struct stat status{};
+  if (fstat(fd, &status)) { throw std::runtime_error("Cannot inspect --source-out"); }
+  if (!S_ISREG(status.st_mode)) { return; }
+  file_identity const output{static_cast<std::uint64_t>(status.st_dev),
+                             static_cast<std::uint64_t>(status.st_ino)};
+#endif
+  for (auto const* input : {&opts.keys_file, &opts.probe_keys_file}) {
+    if (input->empty()) { continue; }
+    bool const optional = opts.emit_only_sm && input == &opts.probe_keys_file;
+#if defined(_WIN32)
+    auto const raw = CreateFileW(std::filesystem::path(*input).c_str(), 0,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (raw == INVALID_HANDLE_VALUE) {
+      if (optional) { continue; }
+      throw std::runtime_error("Cannot inspect input for --source-out");
+    }
+    std::unique_ptr<void, decltype(&CloseHandle)> owner(raw, CloseHandle);
+    auto const key = disk_identity(raw);
+#else
+    if (stat(input->c_str(), &status)) {
+      if (optional) { continue; }
+      throw std::runtime_error("Cannot inspect input for --source-out");
+    }
+    file_identity const key{static_cast<std::uint64_t>(status.st_dev),
+                            static_cast<std::uint64_t>(status.st_ino)};
+#endif
+    if (output.volume == key.volume && output.index == key.index) {
+      throw std::runtime_error("--source-out must be separate from the key and probe files");
+    }
+  }
+#if defined(_WIN32)
+  auto const error = _chsize_s(fd, 0);
+#else
+  auto const error = ftruncate(fd, 0);
+#endif
+  if (error) { throw std::runtime_error("Cannot truncate --source-out file"); }
+}
+
 void write_source(options const& opts, std::string_view source)
 {
   if (opts.source_out_path.empty()) { return; }
-  // Keep the identity check adjacent to the truncating open. An offline
-  // probe path can refer to a file that only exists on the target host.
+  // Reserve names even for a probe file available only on the target.
   namespace fs = std::filesystem;
   fs::path const output(opts.source_out_path);
   auto const destination = source_path(output);
@@ -3663,22 +3732,32 @@ void write_source(options const& opts, std::string_view source)
     if (input->empty()) { continue; }
     std::error_code error;
     auto const path = source_path(*input);
+    bool same = path == destination;
 #if defined(_WIN32)
-    bool const same = _wcsicmp(path.c_str(), destination.c_str()) == 0;
-#else
-    bool const same = path == destination;
+    if (!fs::exists(path, error) && !fs::exists(destination, error)) {
+      same = _wcsicmp(path.c_str(), destination.c_str()) == 0;
+    }
 #endif
     if (same || fs::equivalent(output, *input, error)) {
       throw std::runtime_error("--source-out must be separate from the key and probe files");
     }
   }
-  std::ofstream out(output, std::ios::binary);
-  if (!out) {
+
+  // Append mode creates a missing file and preserves the contents of an
+  // existing one until we have checked the actual open handle.
+#if defined(_WIN32)
+  auto const raw = _wfopen(output.c_str(), L"ab");
+#else
+  auto const raw = std::fopen(output.c_str(), "ab");
+#endif
+  if (!raw) {
     throw std::runtime_error("Failed to open --source-out file: " + opts.source_out_path);
   }
-  out.write(source.data(), static_cast<std::streamsize>(source.size()));
-  out.flush();
-  if (!out) {
+  auto close = [](std::FILE* file) { std::fclose(file); };
+  std::unique_ptr<std::FILE, decltype(close)> out(raw, close);
+  prepare_source_file(out.get(), opts);
+  auto const written = std::fwrite(source.data(), 1, source.size(), out.get());
+  if (std::fclose(out.release()) || written != source.size()) {
     throw std::runtime_error("Failed to write --source-out file: " + opts.source_out_path);
   }
 }
