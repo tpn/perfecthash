@@ -12,12 +12,201 @@ Abstract:
 
 --*/
 
+#if defined(PH_LINUX) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include "stdafx.h"
 
 #ifndef PH_ONLINE_ONLY
 
 #include "BulkCreateCsv.h"
 #include "BulkCreateBestCsv.h"
+
+#ifdef PH_LINUX
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+
+//
+// Private BulkCreate launcher protocol. The launcher owns the inherited
+// memfd and immutable directory. A cache line per input holds the only
+// mutable value, its one-based global winner (zero until first success).
+//
+
+#define PH_BULK_NAME_SIZE 256
+typedef struct _PH_BULK_RECORD {
+    CHAR Name[PH_BULK_NAME_SIZE];
+    ULONGLONG Winner;
+    BYTE Reserved[56];
+} PH_BULK_RECORD, *PPH_BULK_RECORD;
+
+typedef struct _PH_BULK_BOUNDS {
+    CHAR Magic[8];
+    ULONG Width;
+    ULONG Count;
+    BYTE Reserved[48];
+    PH_BULK_RECORD Records[];
+} PH_BULK_BOUNDS, *PPH_BULK_BOUNDS;
+
+C_ASSERT(sizeof(PH_BULK_BOUNDS) == 64);
+C_ASSERT(sizeof(PH_BULK_RECORD) == 320);
+C_ASSERT(FIELD_OFFSET(PH_BULK_RECORD, Winner) == 256);
+
+static
+PPH_BULK_BOUNDS
+MapBulkBounds(
+    _In_ PCSTR Descriptor,
+    _In_ SIZE_T Count,
+    _Out_ PSIZE_T Size
+    )
+{
+    INT File = 0;
+    INT Seals;
+    INT Required = F_SEAL_SHRINK | F_SEAL_GROW;
+    struct stat Status;
+    SIZE_T Index;
+    SIZE_T Length;
+    BYTE Zero[PH_BULK_NAME_SIZE] = { 0 };
+    PPH_BULK_RECORD Record;
+    PPH_BULK_BOUNDS Bounds;
+
+    while (*Descriptor) {
+        INT Digit = *Descriptor++ - '0';
+
+        if (Digit < 0 || Digit > 9 || File > (INT_MAX - Digit) / 10) {
+            return NULL;
+        }
+        File = File * 10 + Digit;
+    }
+    if (File < 3 || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__ ||
+        !__atomic_always_lock_free(sizeof(ULONGLONG), 0) ||
+        Count > (SIZE_MAX - sizeof(*Bounds)) / sizeof(*Record)) {
+        return NULL;
+    }
+
+    //
+    // Check seals before size so the mapping cannot be truncated under us.
+    //
+
+    Seals = fcntl(File, F_GET_SEALS);
+    *Size = sizeof(*Bounds) + Count * sizeof(*Record);
+    if (Seals < 0 || (Seals & Required) != Required ||
+        fstat(File, &Status) || !S_ISREG(Status.st_mode) ||
+        (ULONGLONG)Status.st_size != *Size) {
+        return NULL;
+    }
+    Bounds = mmap(NULL, *Size, PROT_READ | PROT_WRITE, MAP_SHARED, File, 0);
+    if (Bounds == MAP_FAILED) {
+        return NULL;
+    }
+    if (memcmp(Bounds->Magic, "PHBOUND1", sizeof(Bounds->Magic)) ||
+        !Bounds->Width || Bounds->Count != Count ||
+        memcmp(Bounds->Reserved, Zero, sizeof(Bounds->Reserved))) {
+        goto Invalid;
+    }
+    for (Index = 0; Index < Count; Index++) {
+        Record = &Bounds->Records[Index];
+        Length = strnlen(Record->Name, sizeof(Record->Name));
+        if (Length <= 5 || Length == sizeof(Record->Name) ||
+            memcmp(Record->Name + Length - 5, ".keys", 5) ||
+            memcmp(Record->Name + Length, Zero, sizeof(Zero) - Length) ||
+            memcmp(Record->Reserved, Zero, sizeof(Record->Reserved)) ||
+            (Index && memcmp(Record[-1].Name, Record->Name,
+                             sizeof(Record->Name)) >= 0)) {
+            goto Invalid;
+        }
+    }
+    return Bounds;
+
+Invalid:
+    munmap(Bounds, *Size);
+    return NULL;
+}
+
+static
+PULONGLONG
+FindBulkWinner(
+    _In_ PPH_BULK_BOUNDS Bounds,
+    _In_ ULONG Count,
+    _In_ PCWSTR FileName,
+    _Out_writes_(PH_BULK_NAME_SIZE) PCHAR Name
+    )
+{
+    ULONG Index;
+    ULONG Low = 0;
+    INT Order;
+
+    //
+    // Directory enumeration order can differ across ranks. Match the
+    // entire padded basename byte-for-byte, including the extension.
+    //
+
+    memset(Name, 0, PH_BULK_NAME_SIZE);
+    for (Index = 0; FileName[Index]; Index++) {
+        WCHAR Character = FileName[Index];
+
+        if (Index >= PH_BULK_NAME_SIZE - 1 ||
+            Character < L'!' || Character > L'~' ||
+            Character == L'/' || Character == L'\\') {
+            return NULL;
+        }
+        Name[Index] = (CHAR)Character;
+    }
+    while (Low < Count) {
+        Index = Low + (Count - Low) / 2;
+        Order = memcmp(Name, Bounds->Records[Index].Name, PH_BULK_NAME_SIZE);
+        if (!Order) {
+            return &Bounds->Records[Index].Winner;
+        } else if (Order < 0) {
+            Count = Index;
+        } else {
+            Low = Index + 1;
+        }
+    }
+    return NULL;
+}
+
+static
+HRESULT
+FinishBulkBound(
+    _In_ PCSTR Name,
+    _In_ PPH_BULK_BOUND Bound,
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ LONGLONG Attempts,
+    _In_ HRESULT Result
+    )
+{
+    ULONGLONG Previous;
+    ULONGLONG Winner;
+
+    //
+    // Only Create returning S_OK after verification can lower the bound.
+    // A peer may already have found an earlier winner while we verified.
+    //
+
+    if (Result == S_OK) {
+        Winner = Table->RngSubsequence;
+        if (Attempts <= 0 || Winner != GetSeedAttempt(Table, Attempts)) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        Previous = __atomic_load_n(Bound->Winner, __ATOMIC_ACQUIRE);
+        while (!Previous || Winner < Previous) {
+            if (__atomic_compare_exchange_n(Bound->Winner, &Previous, Winner,
+                                            FALSE, __ATOMIC_ACQ_REL,
+                                            __ATOMIC_ACQUIRE)) {
+                break;
+            }
+        }
+    }
+    if (fprintf(stderr, "PHBOUND1 %s %llu\n", Name,
+                (unsigned long long)Bound->Stop) < 0) {
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+    return Result;
+}
+#endif
 
 #define PH_ERROR_EX(Name, Result, ...) \
     PH_ERROR(Name, Result)
@@ -191,6 +380,13 @@ Return Value:
     ASSIGNED_MEMORY_COVERAGE EmptyCoverage;
     PASSIGNED_MEMORY_COVERAGE Coverage;
     BOOLEAN UnknownTableCreateResult = FALSE;
+#ifdef PH_LINUX
+    PCSTR Descriptor;
+    CHAR BoundName[PH_BULK_NAME_SIZE];
+    PH_BULK_BOUND Bound;
+    PPH_BULK_BOUNDS Bounds = NULL;
+    SIZE_T BoundsSize = 0;
+#endif
 
     //
     // Validate arguments.
@@ -502,6 +698,28 @@ Return Value:
     }
     FindHandle = NULL;
 
+#ifdef PH_LINUX
+    Descriptor = getenv("PH_BULK_BOUND_FD");
+    if (Descriptor) {
+        if (AlgorithmId != PerfectHashChm02AlgorithmId ||
+            !TableCreateParameters || !TableCreateFlags.NoFileIo ||
+            TableCreateFlags.SkipGraphVerification ||
+            TableCreateFlags.DisableCsvOutputFile ||
+            TableCreateFlags.OmitCsvRowIfTableCreateFailed ||
+            TableCreateFlags.OmitCsvRowIfTableCreateSucceeded ||
+            !ContextBulkCreateFlags.SkipTestAfterCreate ||
+            ContextBulkCreateFlags.Compile) {
+            Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+            goto Error;
+        }
+        Bounds = MapBulkBounds(Descriptor, NumberOfKeysFiles, &BoundsSize);
+        if (!Bounds) {
+            Result = E_INVALIDARG;
+            goto Error;
+        }
+    }
+#endif
+
     //
     // Now that we know how many *.keys files to expect in the target directory,
     // ignoring the unlikely case where keys are being added/deleted from the
@@ -686,6 +904,23 @@ Return Value:
             goto ReleaseKeys;
         }
 
+#ifdef PH_LINUX
+        if (Bounds) {
+            ZeroStruct(Bound);
+            Bound.Width = Bounds->Width;
+            Bound.Winner = FindBulkWinner(Bounds,
+                                          NumberOfKeysFiles,
+                                          FindData.cFileName,
+                                          BoundName);
+            if (!Bound.Winner) {
+                Result = E_INVALIDARG;
+                Terminate = TRUE;
+                goto ReleaseTable;
+            }
+            Table->BulkBound = &Bound;
+        }
+#endif
+
         Result = Table->Vtbl->Create(Table,
                                      Context,
                                      AlgorithmId,
@@ -694,6 +929,17 @@ Return Value:
                                      Keys,
                                      &TableCreateFlags,
                                      TableCreateParameters);
+
+#ifdef PH_LINUX
+        if (Bounds) {
+            Table->BulkBound = NULL;
+            Result = FinishBulkBound(BoundName,
+                                     &Bound,
+                                     Table,
+                                     Context->Attempts,
+                                     Result);
+        }
+#endif
 
         TableCreateResult = Result;
 
@@ -868,6 +1114,11 @@ End:
     RELEASE(TablePath);
     RELEASE(TableFile);
 
+#ifdef PH_LINUX
+    if (Bounds && munmap(Bounds, BoundsSize) && SUCCEEDED(Result)) {
+        Result = PH_E_SYSTEM_CALL_FAILED;
+    }
+#endif
 
     if (RowBuffer) {
         ASSERT(Context->RowBuffer);

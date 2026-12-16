@@ -107,6 +107,53 @@ CUDA libraries and runs with `--CompareGpuAndCpuGraphs`. If the local
 budget runs out without a winner, the CSV reports
 `PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED`.
 
+### Searching a directory with shared winning attempts
+
+On Linux, [bulk_create_sharded.py](../scripts/bulk_create_sharded.py) starts one
+`PerfectHashBulkCreate` process per GPU. Each process handles every input so
+CUDA setup is shared across files. Ranks use the disjoint attempt sequences
+above. Each file has its own winning bound. When a rank verifies a solution,
+it lowers that bound. Peers finish work already in flight and stop once their
+next position cannot beat the bound. A later report can still improve the
+winner. Use `--no-cancel` to run each rank to its own first hit or limit.
+
+Use Python 3.10 or newer with [benchmark_chm02.py](../scripts/benchmark_chm02.py)
+beside the launcher and a [matching CUDA build](chm02-fixed-benchmark.md)
+with embedded error strings. The example creates two sorted 32-bit inputs
+from the repository fixture and compares both modes.
+
+```sh
+mkdir sample-keys
+head -c 49152 keys/HologramWorld-31016.keys > sample-keys/Long.keys
+head -c 4096 keys/HologramWorld-31016.keys > sample-keys/Short.keys
+python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
+    --gpus 0,1 --seed 12345 --attempts 2409991 sample-keys results/shared
+python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
+    --gpus 0,1 --seed 12345 --attempts 2409991 --no-cancel sample-keys results/independent
+```
+
+* Use one to eight whole GPUs. Ordinals index the inherited
+  `CUDA_VISIBLE_DEVICES` list when set. Full `GPU-` UUIDs are accepted
+  directly when unmasked or explicitly listed there. Repeating a device
+  runs multiple ranks on it and prints a warning.
+* Supply a fresh output directory. Use simple ASCII filenames ending in
+  `.keys` with an initial letter or underscore. Subsequent characters may
+  include digits, dots, hyphens and underscores. Keep the inputs unchanged.
+* The decimal Philox seed defaults to 12345. The global cap per file defaults
+  to 1,000,000 and ranges from the rank count through 4,294,967,295. The
+  search uses `Chm02 Mulshrolate2RX And`, FastRange and zero resizes.
+  `--NoFileIo` disables table and project generation. GPU verification
+  stays enabled. Optional `--timeout` limits the worker group in seconds.
+
+For `Long.keys`, both commands should report winner 2,409,991 on rank 0.
+The launcher checks the command, geometry, rejection counts, verified seed
+words and earlier coverage for each input. Read the tabular output or
+`summary.json` after a successful exit. `winner` is the earliest global
+position and `attempts` sums committed work across ranks, including any
+later positions. A fully exhausted file has a null winner. Each numbered
+directory retains that rank's command, stdout, stderr and native CSV.
+Missing records, unverified cancellations or failed processes fail the run.
+
 ## Original branch goals
 
 - Fix correctness blockers in the existing `Chm02` CUDA path.

@@ -57,6 +57,10 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND
         NAME perfecthash.benchmark.chm02.runner
         COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/check_chm02_benchmark.py
     )
+    add_test(
+        NAME perfecthash.bulk.create.sharded
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/check_bulk_create_sharded.py
+    )
 endif()
 
 find_program(CARGO_EXECUTABLE cargo PATHS "$ENV{HOME}/.cargo/bin")
@@ -1121,6 +1125,18 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
 
     if(PERFECTHASH_HAS_CUDA)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
+               Python3_VERSION VERSION_GREATER_EQUAL "3.10" AND
+               PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS)
+                add_test(
+                    NAME perfecthash.cuda.chm02.bulk-sharded
+                    COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_bulk_create_sharded.py
+                        $<TARGET_FILE:PerfectHashBulkCreateExe> ${TEST_KEYS_FILE}
+                )
+                set_tests_properties(perfecthash.cuda.chm02.bulk-sharded PROPERTIES
+                    LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
+            endif()
+
             # Export the test override for the shared library's verify callback.
             add_executable(perfecthash_cuda_file_failure
                 CudaFileFailure.c

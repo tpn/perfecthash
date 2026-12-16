@@ -1253,6 +1253,28 @@ ReserveChm02Attempt(
             return PH_S_MAX_ATTEMPTS_REACHED;
         }
 
+#ifdef PH_LINUX
+        //
+        // One ordered worker admits each wave. Finish already queued work
+        // and let actual exhaustion take precedence over a concurrent win.
+        // Scalar fallback admits a single attempt on every iteration.
+        //
+
+        if (Context->Table->BulkBound &&
+            Attempts < Context->ResizeTableThreshold &&
+            Context->CuRuntimeContext->Cursor ==
+                Context->CuRuntimeContext->Available) {
+            PPH_BULK_BOUND Bound = Context->Table->BulkBound;
+
+            Bound->Wave = __atomic_load_n(Bound->Winner, __ATOMIC_ACQUIRE);
+            if (Bound->Wave &&
+                GetSeedAttempt(Context->Table, Attempts + 1) >= Bound->Wave) {
+                Bound->Stop = Bound->Wave;
+                return PH_S_STOP_GRAPH_SOLVING;
+            }
+        }
+#endif
+
         if (Context->ResizeTableThreshold > 0 &&
             Attempts >= Context->ResizeTableThreshold) {
 #ifdef PH_WINDOWS
@@ -1566,6 +1588,23 @@ PrepareChm02Candidates(
         Width > Context->ResizeTableThreshold - First + 1) {
         Width = (ULONG)(Context->ResizeTableThreshold - First + 1);
     }
+
+#ifdef PH_LINUX
+    //
+    // Use the same snapshot that admitted First. Every candidate must
+    // precede the observed winner in the original one-based sequence.
+    //
+
+    if (Table->BulkBound && Table->BulkBound->Wave) {
+        ULONGLONG Start = GetSeedAttempt(Table, First);
+        ULONGLONG Remaining = Table->BulkBound->Wave - 1 - Start;
+        ULONGLONG Allowed = 1 + Remaining / Table->CuAttemptStride;
+
+        if (Width > Allowed) {
+            Width = (ULONG)Allowed;
+        }
+    }
+#endif
 
     //
     // Size the initial allocation for this pass's bounded wave, even
