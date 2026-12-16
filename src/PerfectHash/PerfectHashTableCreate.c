@@ -63,10 +63,10 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 //
 
 //
-// A complete class of projected words forces a cycle only if the two
-// multipliers are pinned odd and both products use the same transform.
-// Leave the ordinary graph available when seed search can break the
-// cycle. Callers can always request a bipartite graph explicitly.
+// A complete trailing-zero class forces a cycle when both products
+// cover the same set and the remaining transforms are identical.
+// Leave the ordinary graph available when the seed search can break
+// the cycle. Callers can also request a bipartite graph explicitly.
 //
 
 static
@@ -76,51 +76,90 @@ PhProjectionForcesCycle(
     _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
     )
 {
-    HRESULT Result;
-    PVALUE_ARRAY Seeds;
-    ULONG Counts;
-    ULONG First;
-    ULONG Second;
-    PPERFECT_HASH_TABLE_CREATE_PARAMETER Param = NULL;
+    ULONG Index;
+    ULONG_BYTES Counts;
+    BYTE First;
+    BYTE Second;
+    PVALUE_ARRAY Seeds = NULL;
+    PULONG Values;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
 
-    if (!Parameters) {
+    if (!Parameters || !Parameters->Params) {
         return FALSE;
     }
 
-    Result = GetTableCreateParameterForId(Parameters,
-                                          TableCreateParameterSeedsId,
-                                          &Param);
-    if (Result != S_OK) {
+    //
+    // PerfectHashTableValidateCreateParameters uses the final Seeds
+    // entry if the caller supplies more than one.
+    //
+
+    for (Index = Parameters->NumberOfElements; Index; Index--) {
+        Param = &Parameters->Params[Index - 1];
+        if (Param->Id == TableCreateParameterSeedsId) {
+            Seeds = &Param->AsValueArray;
+            break;
+        }
+    }
+    if (!Seeds || Seeds->ValueSizeInBytes != sizeof(ULONG) ||
+        Seeds->NumberOfValues < 2 || !Seeds->Values) {
+        return FALSE;
+    }
+    Values = Seeds->Values;
+    if (!Values[0] || !Values[1]) {
         return FALSE;
     }
 
-    Seeds = &Param->AsValueArray;
-    if (Seeds->ValueSizeInBytes != sizeof(ULONG) ||
-        Seeds->NumberOfValues < 2 || !Seeds->Values ||
-        !(Seeds->Values[0] & Seeds->Values[1] & 1u)) {
+    //
+    // Odd multipliers permute the class. Two even multipliers collapse
+    // pairs differing in the high bit, or map the singleton to zero.
+    //
+
+    if ((Values[0] ^ Values[1]) & 1u) {
         return FALSE;
     }
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
         return TRUE;
     }
-
-    //
-    // MultiplyShiftR and Mulshrolate2RX can shift or rotate each leg
-    // independently. A zero seed byte leaves that choice to the solver.
-    //
-
     if (Seeds->NumberOfValues < 3) {
         return FALSE;
     }
-    Counts = Seeds->Values[2];
-    if (HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
-        Counts >>= 8;
-    } else if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId) {
+
+    //
+    // GraphApplyUserSeeds checks a byte before GraphApplySeedMasks
+    // reduces it to five bits. A nonzero byte can pin a zero count.
+    //
+
+    Counts.AsULong = Values[2];
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        First = Counts.Byte1;
+        Second = Counts.Byte2;
+    } else {
+        First = Counts.Byte2;
+        Second = Counts.Byte3;
+    }
+    if (!First || !Second || ((First ^ Second) & 31u)) {
         return FALSE;
     }
-    First = Counts & 31u;
-    Second = (Counts >> 8) & 31u;
-    return (First != 0 && First == Second);
+
+    switch (HashFunctionId) {
+        case PerfectHashHashMultiplyShiftRFunctionId:
+        case PerfectHashHashMulshrolate2RXFunctionId:
+            return TRUE;
+
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            //
+            // The XOR shift precedes multiplication in this family.
+            //
+            return (Values[0] == Values[1]);
+
+        case PerfectHashHashMulshrolate4RXFunctionId:
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            return (Seeds->NumberOfValues >= 5 && Values[3] &&
+                    Values[3] == Values[4]);
+
+        default:
+            return FALSE;
+    }
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
@@ -378,7 +417,7 @@ Return Value:
     }
 
     //
-    // A new projection may introduce zero or a cycle forced by odd
+    // A new projection may introduce zero or a cycle forced by pinned
     // multipliers. The standard bipartite checks below reject incompatible
     // flags and modulus masking before invoking the solver.
     //

@@ -111,7 +111,7 @@ void compare(PH_ONLINE_JIT_CONTEXT *context, const Input &input) {
         gpu(cudaMemcpy(actual.data(), output.ptr, n * sizeof(uint32_t),
                        cudaMemcpyDeviceToHost));
     };
-    {
+    auto pilot = [&] {
         PH_DOWNSIZE_PLAN128 plan{};
         PH_ONLINE_JIT_CUDA_TABLE *owner = nullptr;
         PH_ONLINE_JIT_CUDA_BUILD_OPTIONS options{};
@@ -121,8 +121,14 @@ void compare(PH_ONLINE_JIT_CONTEXT *context, const Input &input) {
         snapshot.SizeOfStruct = sizeof(snapshot);
         View view{};
         const auto start = Clock::now();
-        check(PhDownsizeKeys128(context, input.keys.data(), count, 64,
-                                &plan, nullptr));
+        const auto status = PhDownsizeKeys128(context, input.keys.data(),
+                                              count, 64, &plan, nullptr);
+        if (uint32_t(status) == 0xE0040081u) {
+            std::cerr << input.family << ": CudaPilot128 projection exhausted,"
+                      << " skipping this index\n";
+            return;
+        }
+        check(status);
         const auto plan_ns = elapsed(start);
         check(PhOnlineJitCreateTableFromDeviceKeys128Ex(
             keys.ptr, count, &plan, &options, &owner));
@@ -145,7 +151,8 @@ void compare(PH_ONLINE_JIT_CONTEXT *context, const Input &input) {
                snapshot.Descriptor.TableDataSizeInBytes + 20 * count, actual);
         check(PhOnlineJitReleaseCudaTable(table.release(), nullptr));
         gpu(cudaDeviceSynchronize());
-    }
+    };
+    pilot();
     {
         // A distinct-key set stores a fingerprint and row ordinal.
         // Full keys remain resident for exact equality on probes.

@@ -53,10 +53,10 @@ trailing zeros. For example, multiplying `0x40000000` and `0xc0000000`
 by an odd value can only preserve or exchange the pair. With identical
 shifts the two edges always loop or coincide on an ordinary graph.
 When a new projection contains a complete such class, CHM uses separate
-vertex ranges if the caller pins both multipliers odd in MultiplyShiftRX,
-or additionally pins equal nonzero shifts in MultiplyShiftR or equal
-nonzero rotations in Mulshrolate2RX. Otherwise the ordinary solver can
-try other seeds or transforms. With fixed seeds and no resizes, one
+vertex ranges for pinned cycles, including odd multipliers with equal
+shifts in MultiplyShiftR. A nonzero seed byte pins the corresponding
+five-bit count, so even `0x20` pins a shift of zero. When the two legs
+can differ, the ordinary solver can try other seeds or transforms. With fixed seeds and no resizes, one
 graph may solve where another exhausts its search. Use
 `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` to select split ranges explicitly.
 
@@ -89,7 +89,9 @@ containing `cub`, `thrust` and `libcudacxx`.
 
 With a multi-configuration generator such as Visual Studio, omit
 `-DCMAKE_BUILD_TYPE=Release` and select the configuration at build and
-test time. For example, in a Windows developer command prompt run
+test time. For shared Abseil builds on Windows, add the directory with
+the Abseil DLLs to `PATH` before running CTest or either executable.
+For example, in a Windows developer command prompt run
 
 ```bat
 cmake --build build/wide --config Release
@@ -100,7 +102,7 @@ build\wide\Release\wide-gpu.exe > gpu.csv
 
 The optional first argument is a binary file of distinct native
 `PH_KEY128` records with bit 127 clear, for example zero-padded ASCII symbols
-of at most 16 bytes on a little-endian host. If a CPU projection exhausts
+of at most 16 bytes on a little-endian host. If a CPU or GPU projection exhausts
 its search, the driver reports the skipped index on standard error and
 continues with the remaining methods. The driver generates 32,768
 keys for each synthetic case, including IPv6 host identifiers, UUID-shaped

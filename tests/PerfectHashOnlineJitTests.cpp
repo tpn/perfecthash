@@ -683,6 +683,34 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   solve(keys, PhOnlineJitHashMultiplyShiftRX, {0xb8672f8d, 0xeebc148c},
         PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE);
 
+  constexpr auto split = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+  solve(keys, PhOnlineJitHashMultiplyShiftR,
+        {0xb8672f8d, 0xeebc1449, 0x1a1a}, split);
+  solve(keys, PhOnlineJitHashMultiplyShiftR,
+        {0xb8672f8d, 0xeebc1449, 0x191a}, 0);
+  solve(keys, PhOnlineJitHashMulshrolate2RX,
+        {0xb8672f8d, 0xeebc1449, 0x010100}, split);
+  solve(keys, PhOnlineJitHashMulshrolate2RX,
+        {0xb8672f8f, 0xeebc1453, 0x040100}, 0);
+
+  // All 32 positions are critical and all low six-bit residues are
+  // distinct. Each of these split graphs uses the residues as vertices.
+  keys.clear();
+  for (unsigned word : {1u, 2u, 3u, 4u, 8u, 16u, 32u}) {
+    keys.push_back(prefix | word);
+  }
+  unsigned residue = 5;
+  for (unsigned bit = 6; bit <= 30; ++bit) {
+    if (residue == 8 || residue == 16 || residue == 32) {
+      ++residue;
+    }
+    keys.push_back(prefix | (1ULL << bit) | residue++);
+  }
+  keys.push_back(prefix | 0x80000000u);
+  solve(keys, PhOnlineJitHashMultiplyShiftR, {1, 1, 0x2020}, split);
+  solve(keys, PhOnlineJitHashMultiplyShiftR, {2, 2, 0x0101}, split);
+  solve(keys, PhOnlineJitHashMulshrolate4RX, {1, 1, 0x060600, 1, 1}, split);
+
   // MultiplyShiftR can break the cycle with different shift counts.
   keys.clear();
   for (unsigned bit = 1; bit <= 6; ++bit) {

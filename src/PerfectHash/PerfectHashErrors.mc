@@ -307,16 +307,14 @@ Keys Load Flags:
 
     --DisableImplicitKeyDownsizing
 
-        When loading keys that are 64-bit (8 bytes), a bitmap is kept that
-        tracks whether or not a given bit was seen across the entire key set.
-        After enumerating the set, the number of zeros in the bitmap are
-        counted; if this number is less than or equal to 32, it means that the
-        entire key set can be compressed into 32-bit values with some parallel
-        bit extraction logic (i.e. _pext_u64()).  As this has beneficial size
-        and performance implications, when detected, the key load operation will
-        implicitly heap-allocate another array and convert all the 64-bit keys
-        into their unique 32-bit equivalent.  Specifying this flag will disable
-        this behavior.
+        By default, the loader compresses 64-bit keys when it can select
+        at most 32 bits that distinguish every key. It keeps an existing
+        OR mask that fits. Otherwise it drops constant bits and can keep
+        the highest differing bits of sorted neighbors. Extra bits may
+        join adjacent runs or keep a nonzero key from becoming zero.
+        The loader allocates a new array for the extracted 32-bit keys.
+        A newly introduced zero can require a bipartite CHM graph.
+        Specify this flag to keep the original 64-bit keys.
 
     --TryInferKeySizeFromKeysFilename
 
