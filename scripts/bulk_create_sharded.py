@@ -304,7 +304,12 @@ def run_workers(args, files, env, fd):
     if fd is not None:
         env[BOUND_FD] = str(fd)
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
-    handlers = {s: signal.signal(s, stop) for s in signals}
+    # Preserve ignored signals inherited from nohup and background shells.
+    handlers = {
+        s: signal.signal(s, stop)
+        for s in signals
+        if signal.getsignal(s) != signal.SIG_IGN
+    }
     try:
         deadline = time.monotonic() + args.timeout
         for folder, gpu, _, argv in jobs:

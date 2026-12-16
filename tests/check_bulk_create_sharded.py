@@ -55,6 +55,8 @@ def fake_worker():
         if rank == 0:
             sys.exit(0)
         time.sleep(10)
+    if mode == "nohup" and rank == 1:
+        os.kill(os.getppid(), signal.SIGHUP)
     if mode in ("failure", "interrupt", "hangup", "quit"):
         if rank == 1:
             if mode == "failure":
@@ -187,7 +189,20 @@ class BulkTests(unittest.TestCase):
             CUDA_VISIBLE_DEVICES=f"7,{UUID}",
             PH_BULK_BOUND_FD="999",
         )
-        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=15)
+        # Keep the test independent of a background shell's signal dispositions.
+        dispositions = {
+            signal.SIGHUP: signal.SIG_IGN if mode == "nohup" else signal.SIG_DFL,
+            signal.SIGQUIT: signal.SIG_DFL,
+            signal.SIGTERM: signal.SIG_DFL,
+        }
+        saved = {s: signal.signal(s, action) for s, action in dispositions.items()}
+        try:
+            proc = subprocess.run(
+                cmd, env=env, capture_output=True, text=True, timeout=15
+            )
+        finally:
+            for s, action in saved.items():
+                signal.signal(s, action)
         if failure:
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn(failure, proc.stderr)
@@ -240,6 +255,9 @@ class BulkTests(unittest.TestCase):
         ):
             with self.subTest(mode=mode):
                 self.launch(mode, expected)
+
+    def test_inherited_hangup_ignore(self):
+        self.launch("nohup")
 
     def test_failure_reaps_workers(self):
         for mode, expected in (
