@@ -60,6 +60,9 @@ struct Workload {
         };
         Mix(Keys.size());
         Mix(Probes.size());
+        if (!Starts.empty()) {
+            Mix(Starts.size()-1);  // Include trailing empty rows.
+        }
         for (Key K : Keys) {
             Mix(K);
         }
@@ -116,15 +119,8 @@ struct Workload {
                 (Field == "pattern" || Field == "real" || Field == "integer"),
                 "unsupported Matrix Market type");
         while (std::getline(In, Line) && !Line.empty() && Line[0] == '%') {}
-        size_t Rows, Cols, Count;
-        std::istringstream Size(Line);
-        Require((Size >> Rows >> Cols >> Count) && Rows && Rows == Cols &&
-                Rows <= 50000000 && Count && Count <= 50000000,
-                "invalid matrix dimensions");
-        Size >> std::ws;
-        Require(Size.eof(), "invalid matrix dimensions");
-        MatrixRows = Rows;
-        const auto Coordinate = [](std::istringstream &Entry, Row Limit) {
+        const auto Number = [](std::istringstream &Entry, Row Limit,
+                               const char *Error) {
             std::string Text;
             Entry >> Text;
             Row Value = 0;
@@ -132,14 +128,22 @@ struct Workload {
             const auto Begin = Text.data() + (Text.rfind('+', 0) == 0);
             const auto Parsed = std::from_chars(Begin, End, Value);
             Require(Parsed.ec == std::errc{} && Parsed.ptr == End &&
-                    Value > 0 && Value <= Limit, "invalid matrix coordinate");
+                    Value > 0 && Value <= Limit, Error);
             return Value;
         };
+        std::istringstream Size(Line);
+        constexpr auto Dimensions = "invalid matrix dimensions";
+        const Row Rows = Number(Size, 50000000, Dimensions);
+        const Row Cols = Number(Size, 50000000, Dimensions);
+        const Row Count = Number(Size, 50000000, Dimensions);
+        Size >> std::ws;
+        Require(Size.eof() && Rows == Cols, Dimensions);
+        MatrixRows = Rows;
         for (size_t I = 0; I < Count; ++I) {
             Require(bool(std::getline(In, Line)), "truncated matrix");
             std::istringstream Entry(Line);
-            const Row R = Coordinate(Entry, Row(Rows));
-            const Row C = Coordinate(Entry, Row(Cols));
+            const Row R = Number(Entry, Rows, "invalid matrix coordinate");
+            const Row C = Number(Entry, Cols, "invalid matrix coordinate");
             if (Field == "real") {
                 double Value;
                 Require(bool(Entry >> Value), "invalid matrix value");

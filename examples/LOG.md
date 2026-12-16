@@ -134,3 +134,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   CSR entry. Check fixture exit codes and optional Rust interoperability.
 - 2026-12-15 added a common input fingerprint to sparse benchmark CSVs,
   validated numeric Matrix Market records and tightened GPU tail tests.
+- 2026-12-15 preserved sparse row counts in workload comparisons, checked
+  dimension separators and made Windows runtime staging independent of relinking.

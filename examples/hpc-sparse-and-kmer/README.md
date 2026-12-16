@@ -28,7 +28,8 @@ mixer are disjoint. Checked lookups compare full keys and return the sorted
 input position or UINT32_MAX. Set the last argument to zero for an additional
 known-member test that returns a bare slot and verifies the permutation.
 
-The last CSV field is a 64-bit fingerprint of both ordered input streams.
+The final CSV field fingerprints both ordered input streams and, for CSR
+workloads, the row count including trailing empty rows.
 CSV times are wall-clock nanoseconds. Setup starts with resident input keys
 and existing CSR for assembly. It includes index construction, compilation
 and any slot layout. The build column isolates construction. Pass time is
