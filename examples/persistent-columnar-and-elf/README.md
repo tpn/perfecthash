@@ -42,11 +42,13 @@ python3 -c 'import struct; print(struct.unpack("<3I", open("rows", "rb").read())
 ```
 
 Use `dim.arrow` and a fresh output path for Arrow IPC. Input arrays are
-nonempty, headerless little-endian uint64. Build keys must be unique.
+nonempty, headerless little-endian uint64. Build keys must be unique. The native builder
+accepts at most 4,294,967,295 keys.
 The CLI copies the raw input in bounded chunks and hashes it as it goes.
 The helper uses the staged builder input when writing the dimension to
-keep both outputs consistent. On Windows it reads the staged keys into an
-8 × N byte buffer after the builder exits. Other hosts map the staged file.
+keep both outputs consistent. It reads the staged keys into an 8 × N byte
+buffer after the builder exits. A writer error can retain the table in
+memory through its traceback. Release errors promptly in batch jobs.
 The helper stages both files in the destination directory and uses hard
 links to publish the dictionary last. Use one publisher per path.
 The companion path is the dictionary path plus `.ph`. If a publisher dies

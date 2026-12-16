@@ -11,7 +11,7 @@ using namespace persistent;
 int main(int Argc, char **Argv)
 try {
     if (Argc == 4 && std::string_view(Argv[1]) == "build") {
-        const auto Keys = Load<Key>(Argv[2]);
+        const auto Keys = Load<Key>(Argv[2], UINT32_MAX);
         Save(Argv[3], Build(Keys));
     } else if (Argc == 5 && std::string_view(Argv[1]) == "probe") {
         const Mapping File(Argv[2]);

@@ -78,12 +78,14 @@ struct Mapping {
 };
 
 template<class T>
-std::vector<T> Load(const char *Name)
+std::vector<T> Load(const char *Name, size_t Limit = SIZE_MAX)
 {
     CheckHost();
     Mapping File(Name);
     Require(File.Size % sizeof(T) == 0, "Partial array element");
-    std::vector<T> Values(File.Size / sizeof(T));
+    const size_t Count = File.Size / sizeof(T);
+    Require(Count <= Limit, "Too many array elements");
+    std::vector<T> Values(Count);
     std::memcpy(Values.data(), File.Data, File.Size);
     return Values;
 }

@@ -17,6 +17,12 @@ from columnar import ipc, pa, pq, probe, publish, resolve, sidecar, stage_file
 
 
 class RoundTrip(unittest.TestCase):
+    def check_unmapped(self, path):
+        maps = Path("/proc/self/maps")
+        if sys.platform == "linux" and maps.is_file():
+            name = os.fsencode(path.resolve())
+            self.assertFalse(name in maps.read_bytes())
+
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -63,12 +69,19 @@ class RoundTrip(unittest.TestCase):
             for suffix, target in ((".parquet", "columnar.pq.write_table"),
                                    (".arrow", "columnar.ipc.new_file")):
                 with patch(target, side_effect=OSError("write failed")):
-                    with self.assertRaisesRegex(OSError, "write failed"):
+                    try:
                         publish(tool, keys, path.with_suffix(suffix))
+                    except OSError as error:
+                        self.assertIn("write failed", str(error))
+                        self.check_unmapped(Path(temp))
+                    else:
+                        self.fail("Writer failure was ignored")
                 self.assertEqual(list(Path(temp).iterdir()), [])
             sidecar(path).write_bytes(b"existing")
-            with self.assertRaises(FileExistsError):
-                publish(tool, keys, path)
+            with patch("columnar.stage_keys") as stage:
+                with self.assertRaises(FileExistsError):
+                    publish(tool, keys, path)
+                stage.assert_not_called()
             self.assertEqual(sidecar(path).read_bytes(), b"existing")
 
     def test_second_link_failure(self):
@@ -150,6 +163,22 @@ class RoundTrip(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "sidecar digest"):
                     resolve(path)
 
+    def test_invalid_ipc_batch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "invalid.arrow"
+            table = pa.table({"key": pa.array([1, None], pa.uint64())})
+            with path.open("wb") as stream:
+                with ipc.new_file(stream, table.schema) as writer:
+                    writer.write_table(table)
+            try:
+                resolve(path)
+            except ValueError as error:
+                self.assertIn("without nulls", str(error))
+                path.unlink()
+                self.check_unmapped(path)
+            else:
+                self.fail("Null key was accepted")
+
     def test_preserved_metadata_after_sort(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -189,10 +218,7 @@ class RoundTrip(unittest.TestCase):
                 except ValueError as error:
                     self.assertIn("ordered key", str(error))
                     path.unlink()
-                    maps = Path("/proc/self/maps")
-                    if sys.platform == "linux" and maps.is_file():
-                        name = os.fsencode(path.resolve())
-                        self.assertFalse(name in maps.read_bytes())
+                    self.check_unmapped(path)
                 else:
                     self.fail("Reordered input was accepted")
 

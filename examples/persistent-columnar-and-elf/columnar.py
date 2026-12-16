@@ -101,9 +101,10 @@ def publish(tool, keys, path):
     if path.suffix not in (".parquet", ".arrow"):
         raise ValueError("Use .parquet or .arrow")
     limit = 2**31 - 1 if path.suffix == ".arrow" else 2**32 - 1
-    if path.exists():
-        raise FileExistsError(path)
     index = sidecar(path)
+    for destination in (path, index):
+        if os.path.lexists(destination):
+            raise FileExistsError(destination)
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         raw = Path(temp) / "keys"
         ordered = stage_keys(keys, raw, limit)
@@ -112,10 +113,9 @@ def publish(tool, keys, path):
         subprocess.run([tool, "build", raw, companion], check=True)
         metadata = {DIGEST: digest(companion), ORDER: ordered}
         # Reuse the builder's input. The caller's mapping may have changed.
-        # On Windows a writer traceback can keep the Arrow table alive.
-        # Read after the builder exits so cleanup never unlinks a live map.
-        open_input = pa.OSFile if os.name == "nt" else pa.memory_map
-        with open_input(str(raw), "r") as source:
+        # Read after the builder exits. A failed writer can retain the
+        # table through its traceback, so keep the staged file unmapped.
+        with pa.OSFile(str(raw), "r") as source:
             snapshot = pa.Array.from_buffers(pa.uint64(), source.size() // 8,
                                              [None, source.read_buffer()])
             if path.suffix == ".arrow":
@@ -149,7 +149,9 @@ def read_dimension(path):
             with ipc.open_file(stream) as reader:
                 metadata = reader.schema.metadata
                 batches = reader.num_record_batches
-                ordered = ordered_digest(reader.get_batch(i) for i in range(batches))
+                ordered = ordered_digest(
+                    reader.get_batch(i) for i in range(batches)
+                )
         elif path.suffix == ".parquet":
             with pq.ParquetFile(stream) as reader:
                 metadata = reader.metadata.metadata
