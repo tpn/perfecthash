@@ -107,6 +107,8 @@ the solver's exports and read its imports at build time, it copies the
 extra runtime from beside the solver DLL if present. For a local SDK
 with a custom runtime directory, set `PERFECTHASH_ONLINE_JIT_RUNTIME_DLL`
 to the online DLL. CMake also checks that directory for the solver.
+When the Windows staging helper is available, the example copies the
+verified PTX runtime DLL beside the executable for each configuration.
 
 When the solver and the benchmark import the same CUDA runtime DLL name,
 supply a single version that provides the entry points both require.
@@ -253,8 +255,8 @@ To run the GPU smoke tests, configure with
 `-DPH_ONLINE_CUDA_NVRTC_TESTS=ON`, build, then run
 `ctest --test-dir build/examples/cpp-console-online-cuda-nvrtc -C Release --output-on-failure`.
 The RawDog PTX tests use a host solver and check full-width hits, misses,
-repeated probes and partial tiles. With Python 3.8+, a compatible
-`ptxas` and a reusable PTX SDK, the tests also check offline assembly,
+repeated probes and partial tiles. Native builds with Python 3.8+, a
+compatible `ptxas` and a reusable PTX SDK also check offline assembly,
 cross-table reuse and package rejection. CMake checks the selected
 toolkit for `ptxas` first and then searches `PATH`. An SDK with the CUDA
 device-key API also enables GPU solver tests. All lookup tests require
