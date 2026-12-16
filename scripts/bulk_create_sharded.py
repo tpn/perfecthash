@@ -13,6 +13,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -30,13 +31,17 @@ GPU = re.compile(
 
 def devices(value):
     """Interpret ordinals relative to any mask inherited from the scheduler."""
-    requested = value.split(",")
+
+    def canonical(token):
+        return "GPU-" + token[4:].lower() if token[:4].upper() == "GPU-" else token
+
+    requested = [canonical(item) for item in value.split(",")]
     if not 1 <= len(requested) <= 8 or not all(map(GPU.fullmatch, requested)):
         raise ValueError("expected 1 to 8 comma-separated CUDA ordinals or GPU UUIDs")
     mask = os.environ.get("CUDA_VISIBLE_DEVICES")
     if mask is None:
         return requested
-    visible = mask.split(",")
+    visible = [canonical(item) for item in mask.split(",")]
     if not all(map(GPU.fullmatch, visible)):
         raise ValueError("expected whole GPUs in CUDA_VISIBLE_DEVICES")
     result = []
@@ -282,7 +287,6 @@ def run_workers(args, files, env, fd):
         chm02.write(folder / "argv.json", argv)
 
     workers = []
-    results = [None] * width
     interrupted = False
 
     def stop(signum, frame):
@@ -290,15 +294,21 @@ def run_workers(args, files, env, fd):
         nonlocal interrupted
         interrupted = True
 
+    def check_stop():
+        if interrupted:
+            raise InterruptedError("search interrupted")
+        if args.timeout and time.monotonic() >= deadline:
+            raise TimeoutError(f"workers exceeded {args.timeout} seconds")
+
     env.pop(BOUND_FD, None)
     if fd is not None:
         env[BOUND_FD] = str(fd)
-    handlers = {s: signal.signal(s, stop) for s in (signal.SIGINT, signal.SIGTERM)}
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+    handlers = {s: signal.signal(s, stop) for s in signals}
     try:
-        start = time.monotonic()
+        deadline = time.monotonic() + args.timeout
         for folder, gpu, _, argv in jobs:
-            if interrupted:
-                raise InterruptedError("launch interrupted")
+            check_stop()
             with (
                 (folder / "stdout.log").open("wb") as stdout,
                 (folder / "stderr.log").open("wb") as stderr,
@@ -313,27 +323,23 @@ def run_workers(args, files, env, fd):
                         stderr=stderr,
                     )
                 )
-        while None in results:
-            if interrupted:
-                raise InterruptedError("search interrupted")
+        # Keep CSV and log I/O out of the worker deadline. A large result
+        # file must never delay noticing a stalled or failed peer.
+        while True:
+            pending = False
             for rank, proc in enumerate(workers):
-                if results[rank] is not None or proc.poll() is None:
-                    continue
-                folder, gpu, limit, argv = jobs[rank]
-                if proc.returncode not in (0, 129, 130):
+                code = proc.poll()
+                if code is None:
+                    pending = True
+                elif code not in (0, 129, 130):
+                    folder = jobs[rank][0]
                     raise ValueError(
-                        f"rank {rank} exited {proc.returncode}, see {folder}/stderr.log"
+                        f"rank {rank} exited {code}, see {folder}/stderr.log"
                     )
-                try:
-                    results[rank] = check_rank(
-                        args, files, rank, limit, argv, proc.returncode
-                    )
-                except (ValueError, KeyError, csv.Error) as error:
-                    raise ValueError(f"rank {rank}: {error}") from error
-            if None in results:
-                if args.timeout and time.monotonic() - start >= args.timeout:
-                    raise TimeoutError(f"workers exceeded {args.timeout} seconds")
-                time.sleep(0.005)
+            check_stop()
+            if not pending:
+                break
+            time.sleep(0.005)
     finally:
         try:
             for proc in workers:
@@ -346,6 +352,13 @@ def run_workers(args, files, env, fd):
                 signal.signal(sig, handler)
     if interrupted:
         raise InterruptedError("search interrupted")
+    results = []
+    for rank, proc in enumerate(workers):
+        _, _, limit, argv = jobs[rank]
+        try:
+            results.append(check_rank(args, files, rank, limit, argv, proc.returncode))
+        except (ValueError, KeyError, csv.Error) as error:
+            raise ValueError(f"rank {rank}: {error}") from error
     return results
 
 
@@ -376,10 +389,43 @@ def combine(files, ranks, fd):
     return tables
 
 
+@contextmanager
+def group_inputs(directories, output):
+    """Keep one worker per GPU across all directories in this invocation."""
+    snapshots = [inputs(directory) for directory in directories]
+    if len(directories) == 1:
+        yield directories[0], snapshots[0], {}
+    else:
+        # A native BulkCreate consumes one directory. Short, unique aliases
+        # prevent same-basename inputs from sharing a cancellation bound.
+        with tempfile.TemporaryDirectory(prefix="Bulk", dir=output) as tmp:
+            keys = Path(tmp)
+            sources = {}
+            for group, (directory, files) in enumerate(
+                zip(directories, snapshots, strict=True)
+            ):
+                for index, name in enumerate(files):
+                    alias = f"Group{group}File{index}.keys"
+                    (keys / alias).symlink_to(directory / name)
+                    sources[alias] = f"{group}/{name}"
+            chm02.write(output / "inputs.json", sources)
+            files = inputs(keys)
+            if files.keys() != sources.keys():
+                raise ValueError("incomplete input directory")
+            yield keys, files, sources
+            if files != inputs(keys):
+                raise ValueError("input links changed during the search")
+    if snapshots != [inputs(directory) for directory in directories]:
+        raise ValueError("input files changed during the search")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--exe", type=Path, required=True, help="path to PerfectHashBulkCreate"
+    )
+    parser.add_argument(
+        "--lib-dir", type=Path, help="directory containing both PerfectHash libraries"
     )
     parser.add_argument(
         "--gpus", required=True, help="comma-separated CUDA ordinals or GPU UUIDs"
@@ -397,7 +443,9 @@ def main():
     parser.add_argument(
         "--timeout", type=int, default=0, help="group timeout in seconds (0 disables)"
     )
-    parser.add_argument("keys", type=Path, help="directory of sorted .keys files")
+    parser.add_argument(
+        "directories", type=Path, nargs="+", help="directories of sorted .keys files"
+    )
     parser.add_argument("output", type=Path, help="new output directory")
     args = parser.parse_args()
     if sys.platform != "linux":
@@ -405,26 +453,36 @@ def main():
     args.gpus = devices(args.gpus)
     if len(set(args.gpus)) < len(args.gpus):
         print("warning: multiple ranks share one GPU", file=sys.stderr)
+    elif len({gpu.isdecimal() for gpu in args.gpus}) > 1:
+        print("warning: ordinals and UUIDs can name the same GPU", file=sys.stderr)
     if not len(args.gpus) <= args.attempts < 1 << 32:
         parser.error("--attempts must be at least the GPU count and at most 4294967295")
     if not 0 <= args.seed < 1 << 64 or args.timeout < 0:
         parser.error("expected an unsigned 64-bit seed and a nonnegative timeout")
-    args.exe, args.keys, args.output = (
-        args.exe.resolve(),
-        args.keys.resolve(),
-        args.output.resolve(),
-    )
-    chm02.check_paths(args.keys, args.output, [args.exe])
+    args.exe = args.exe.resolve()
+    args.output = args.output.resolve()
+    directories = [p.resolve() for p in args.directories]
     if not args.exe.is_file() or not os.access(args.exe, os.X_OK):
         raise ValueError(f"expected an executable: {args.exe}")
-    env = chm02.environment(str(chm02.libraries(args.exe)[0].parent))
-    files = inputs(args.keys)
+    if args.lib_dir is None:
+        lib = chm02.libraries(args.exe)[0].parent
+    else:
+        lib = args.lib_dir.resolve()
+        if any(c in str(lib) for c in ":;$"):
+            parser.error(f"unsafe LD_LIBRARY_PATH component {lib}")
+        for name in ("libPerfectHash.so", "libPerfectHashCuda.so"):
+            if not (lib / name).is_file():
+                parser.error(f"missing library: {lib / name}")
+    env = chm02.environment(str(lib))
     args.output.mkdir(parents=True)
-    with shared_bounds(files, len(args.gpus), args.cancel) as fd:
-        ranks = run_workers(args, files, env, fd)
-        if files != inputs(args.keys):
-            raise ValueError("input files changed during the search")
-        tables = combine(files, ranks, fd)
+    with group_inputs(directories, args.output) as (keys, files, sources):
+        args.keys = keys
+        chm02.check_paths(args.keys, args.output, [args.exe])
+        with shared_bounds(files, len(args.gpus), args.cancel) as fd:
+            ranks = run_workers(args, files, env, fd)
+            tables = combine(files, ranks, fd)
+    if sources:
+        tables = {sources[k]: row for k, row in tables.items()}
     chm02.write(
         args.output / "summary.json",
         {
@@ -432,6 +490,7 @@ def main():
             "seed": args.seed,
             "limit": args.attempts,
             "cancel": args.cancel,
+            "directories": [str(p) for p in directories],
             "tables": tables,
         },
     )

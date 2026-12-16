@@ -1132,6 +1132,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                     NAME perfecthash.cuda.chm02.bulk-sharded
                     COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_bulk_create_sharded.py
                         $<TARGET_FILE:PerfectHashBulkCreateExe> ${TEST_KEYS_FILE}
+                        $<TARGET_FILE_DIR:PerfectHash>
                 )
                 set_tests_properties(perfecthash.cuda.chm02.bulk-sharded PROPERTIES
                     LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)

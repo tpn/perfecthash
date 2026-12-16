@@ -709,11 +709,15 @@ Return Value:
             TableCreateFlags.OmitCsvRowIfTableCreateSucceeded ||
             !ContextBulkCreateFlags.SkipTestAfterCreate ||
             ContextBulkCreateFlags.Compile) {
+            fprintf(stderr, "PH_BULK_BOUND_FD: incompatible BulkCreate flags "
+                            "or algorithm.\n");
             Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
             goto Error;
         }
         Bounds = MapBulkBounds(Descriptor, NumberOfKeysFiles, &BoundsSize);
         if (!Bounds) {
+            fprintf(stderr, "PH_BULK_BOUND_FD: invalid descriptor, seals, "
+                            "or input records.\n");
             Result = E_INVALIDARG;
             goto Error;
         }
@@ -913,6 +917,8 @@ Return Value:
                                           FindData.cFileName,
                                           BoundName);
             if (!Bound.Winner) {
+                fprintf(stderr, "PH_BULK_BOUND_FD: keys filename missing "
+                                "from shared bounds.\n");
                 Result = E_INVALIDARG;
                 Terminate = TRUE;
                 goto ReleaseTable;

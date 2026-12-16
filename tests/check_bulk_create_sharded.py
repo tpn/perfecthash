@@ -49,11 +49,18 @@ def fake_worker():
         time.sleep(0.005)
     if not peer.exists():
         sys.exit(32)
-    if mode in ("failure", "interrupt"):
+    if mode == "timeout":
+        # The first rank exits without a CSV. Check the worker deadline
+        # before parsing its output or waiting for the stalled rank.
+        if rank == 0:
+            sys.exit(0)
+        time.sleep(10)
+    if mode in ("failure", "interrupt", "hangup", "quit"):
         if rank == 1:
             if mode == "failure":
                 sys.exit(17)
-            os.kill(os.getppid(), signal.SIGTERM)
+            signals = {"hangup": signal.SIGHUP, "quit": signal.SIGQUIT}
+            os.kill(os.getppid(), signals.get(mode, signal.SIGTERM))
         time.sleep(10)
     cancel = mode != "uncancelled"
     if cancel:
@@ -68,6 +75,10 @@ def fake_worker():
             sys.exit(33)
     elif "PH_BULK_BOUND_FD" in os.environ:
         sys.exit(34)
+    if mode == "multiarch":
+        first = os.environ["LD_LIBRARY_PATH"].split(os.pathsep)[0]
+        if Path(first) != Path(sys.argv[0]).parents[1] / "lib/x86_64-linux-gnu":
+            sys.exit(36)
 
     rows = []
     code = 0
@@ -158,12 +169,18 @@ class BulkTests(unittest.TestCase):
             "--attempts",
             "11",
             "--timeout",
-            "8",
+            "2" if mode == "timeout" else "8",
             str(self.keys),
             str(out),
         ]
         if mode == "uncancelled":
             cmd.append("--no-cancel")
+        if mode == "multiarch":
+            lib = self.root / "lib/x86_64-linux-gnu"
+            lib.mkdir()
+            for path in lib.parent.glob("*.so"):
+                path.rename(lib / path.name)
+            cmd.extend(["--lib-dir", str(lib)])
         env = dict(
             os.environ,
             FAKE_MODE=mode,
@@ -177,6 +194,7 @@ class BulkTests(unittest.TestCase):
             self.assertFalse((out / "summary.json").exists())
             return None
         self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("ordinals and UUIDs", proc.stderr)
         self.assertIn("Race-A.keys\t3\t0", proc.stdout)
         return json.loads((out / "summary.json").read_text())["tables"]
 
@@ -193,6 +211,26 @@ class BulkTests(unittest.TestCase):
                     tables["First.keys"]["attempts"], 1 if mode == "cancel" else 6
                 )
 
+    def test_directory_aliases(self):
+        other = self.root / "other"
+        other.mkdir()
+        name = NAMES[0]
+        (other / name).write_bytes(b"data")
+        with bulk.group_inputs([self.keys, other], self.root) as (stage, files, names):
+            self.assertEqual(len(files), len(NAMES) + 1)
+            paths = {source: stage / alias for alias, source in names.items()}
+            self.assertEqual(paths[f"1/{name}"].read_bytes(), b"data")
+            self.assertTrue(paths[f"0/{name}"].samefile(self.keys / name))
+        self.assertFalse(stage.exists())
+        with (
+            self.assertRaisesRegex(ValueError, "input files changed"),
+            bulk.group_inputs([self.keys], self.root),
+        ):
+            (self.keys / name).unlink()
+
+    def test_multiarch_library_layout(self):
+        self.launch("multiarch")
+
     def test_bad_evidence(self):
         for mode, expected in (
             ("legacy", "PHBOUND1"),
@@ -206,7 +244,10 @@ class BulkTests(unittest.TestCase):
     def test_failure_reaps_workers(self):
         for mode, expected in (
             ("failure", "rank 1 exited 17"),
+            ("timeout", "workers exceeded"),
             ("interrupt", "interrupted"),
+            ("hangup", "interrupted"),
+            ("quit", "interrupted"),
         ):
             with self.subTest(mode=mode):
                 self.launch(mode, expected)
@@ -237,6 +278,9 @@ class BulkTests(unittest.TestCase):
             bulk.check_row(result(PREFIX), WINNER, 0, 1, WINNER.limit)
 
     def test_device_mask(self):
+        uuid = UUID.replace("1234", "aBcD")
+        with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=uuid):
+            self.assertEqual(bulk.devices(uuid.upper()), bulk.devices("0"))
         with patch.dict(os.environ, CUDA_VISIBLE_DEVICES="5,4"):
             self.assertEqual(bulk.devices("1,0"), ["4", "5"])
             for value in ("2", "-1", UUID, "0,", "0.1"):

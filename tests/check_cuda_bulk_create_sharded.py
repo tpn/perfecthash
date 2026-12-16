@@ -3,22 +3,74 @@
 """Exercise two real BulkCreate ranks on a single CUDA device."""
 
 import json
+import os
 import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import bulk_create_sharded as bulk
 from check_cuda_device_selection import visible_devices
 
 
+def check_cancellation(exe, lib, early):
+    # Let rank 0 publish attempt 3 before rank 1 starts. Rank 1 must still
+    # check position 2, then stop before position 4 even on a fast device.
+    keys = early.parent.parent / "ordered"
+    keys.mkdir()
+    (keys / early.name).write_bytes(early.read_bytes())
+    # A winner at position 1 must allow a peer to stop with zero attempts.
+    (keys / "First.keys").write_bytes(early.read_bytes()[: 1040 * 4])
+    args = SimpleNamespace(
+        exe=exe, keys=keys, gpus=bulk.devices("0,0"), seed=12345, cancel=True
+    )
+    files = bulk.inputs(keys)
+    env = bulk.chm02.environment(str(lib))
+    env["CUDA_VISIBLE_DEVICES"] = args.gpus[0]
+    results = []
+    with bulk.shared_bounds(files, 2, True) as fd:
+        env[bulk.BOUND_FD] = str(fd)
+        for rank in range(2):
+            folder = keys.parent / str(rank)
+            folder.mkdir()
+            cmd = bulk.command(args, rank, folder, 2)
+            with (folder / "stderr.log").open("wb") as stderr:
+                proc = subprocess.run(
+                    cmd, cwd=folder, env=env, pass_fds=(fd,), stderr=stderr, timeout=60
+                )
+            results.append(bulk.check_rank(args, files, rank, 2, cmd, proc.returncode))
+        tables = bulk.combine(files, results, fd)
+    # Direct BulkCreate must reject a descriptor without shrink/grow seals.
+    invalid = keys.parent / "invalid"
+    invalid.mkdir()
+    with tempfile.TemporaryFile() as unsealed:
+        fd = unsealed.fileno()
+        env[bulk.BOUND_FD] = str(fd)
+        proc = subprocess.run(
+            bulk.command(args, 0, invalid, 2),
+            cwd=invalid,
+            env=env,
+            pass_fds=(fd,),
+            capture_output=True,
+            timeout=60,
+        )
+        if not proc.returncode or b"PH_BULK_BOUND_FD: invalid" not in proc.stderr:
+            raise AssertionError(f"Accepted an invalid descriptor: {proc}")
+    for name, attempts, stop in (("First.keys", 0, 1), (early.name, 1, 3)):
+        peer = tables[name]["shards"][1]
+        if peer["attempts"] != attempts or peer["stop_bound"] != stop:
+            raise AssertionError(f"Missing native cancellation: {tables[name]}")
+
+
 def main():
-    if not visible_devices():
-        print("No visible CUDA devices")
+    if "MIG-" in os.getenv("CUDA_VISIBLE_DEVICES", "").upper() or not visible_devices():
+        print("No supported whole GPU visible")
         return 77
 
-    exe, source = map(Path, sys.argv[1:])
-    launcher = Path(__file__).resolve().parents[1] / "scripts/bulk_create_sharded.py"
+    exe, source, lib = (Path(p).resolve() for p in sys.argv[1:])
     with tempfile.TemporaryDirectory() as tmp:
         keys = Path(tmp) / "keys"
         output = Path(tmp) / "output"
@@ -39,9 +91,11 @@ def main():
         cmd = [
             sys.executable,
             "-B",
-            launcher,
+            bulk.__file__,
             "--exe",
             exe,
+            "--lib-dir",
+            lib,
             "--gpus",
             "0,0",
             "--seed",
@@ -69,6 +123,22 @@ def main():
                 raise AssertionError(f"Unexpected result for {name}: {row}")
         if [s["attempts"] for s in tables["Long.keys"]["shards"]] != [951, 950]:
             raise AssertionError("Both shards must exhaust their share of 1,901 draws")
+        check_cancellation(exe, lib, keys / "Early.keys")
+
+        # Group two directories and verify independent bounds for the same
+        # basename, even if one input exhausts its entire prefix.
+        other = keys.parent / "other"
+        other.mkdir()
+        (other / "Early.keys").write_bytes((keys / "Long.keys").read_bytes())
+        grouped = keys.parent / "grouped"
+        subprocess.run([*cmd[:-1], other, grouped], check=True)
+        matched = json.loads((grouped / "summary.json").read_text())["tables"]
+        if (
+            matched["0/Early.keys"]["winner"] != 3
+            or matched["1/Early.keys"]["winner"] is not None
+            or len(matched) != 4
+        ):
+            raise AssertionError(f"Input directories shared a bound: {matched}")
     return 0
 
 
