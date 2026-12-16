@@ -73,6 +73,9 @@ if(PH_WITH_CUDA)
         stage_sdk(${name})
         set_target_properties(${name} PROPERTIES CUDA_STANDARD 17
             CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
+        if(MSVC AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+            target_compile_options(${name} PRIVATE -Xcompiler=/Zc:preprocessor)
+        endif()
         target_link_libraries(${name} PRIVATE PerfectHash::PerfectHashOnlineCore
             CUDA::cudart)
         set_property(TARGET ${name} APPEND PROPERTY BUILD_RPATH

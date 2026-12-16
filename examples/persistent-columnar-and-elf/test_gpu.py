@@ -25,6 +25,22 @@ def test(cpu, gpu, method, scratch=None):
             if out.read_bytes() != struct.pack(f"<{len(probes)}I", *expected):
                 raise RuntimeError(f"{mode} returned incorrect row IDs")
 
+        # Probe every ordinal of a dictionary that spans multiple parts.
+        count = 300276
+        large = root / "multi.ph"
+        source = root / "multi-keys"
+        source.write_bytes(b"".join(struct.pack("<Q", i << 32)
+                                    for i in range(count)))
+        subprocess.run([cpu, "build", source, large], check=True)
+        with large.open("rb") as stream:
+            parts, = struct.unpack_from("<I", stream.read(64), 24)
+        if parts < 2:
+            raise RuntimeError("Expected a multi-partition fixture")
+        result = root / "multi-rows"
+        subprocess.run([gpu, method, large, source, result], check=True)
+        if result.read_bytes() != struct.pack(f"<{count}I", *range(count)):
+            raise RuntimeError(f"{method} lost multi-partition row IDs")
+
         # Damage only one row. A device lookup must reject count as an ID.
         data = bytearray(index.read_bytes())
         n, parts, buckets, _, remaps = struct.unpack_from("<5I", data, 20)

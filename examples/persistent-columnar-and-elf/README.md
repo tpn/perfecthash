@@ -112,7 +112,8 @@ device and Python 3.8+. Add `-DPH_WITH_CUFILE=ON` with CUDA 12.2 or
 newer, Linux cuFile (GDS 1.7 or newer) and a compatible filesystem.
 By default CMake searches the selected toolkit for cuFile. If overriding
 `CUFILE_LIBRARY`, supply a matching version. Use a fresh build directory
-when switching toolkits or clear the cached path with `-UCUFILE_LIBRARY`.
+when switching toolkits. For a stale cuFile path within the same toolkit,
+clear just that cached path with `-UCUFILE_LIBRARY`.
 The reader opens files without `O_DIRECT`. The cuFile test creates its
 fixture in the build directory by default. To change this, set
 `-DPH_CUFILE_TEST_DIR=/path/to/scratch` to an existing directory on a
@@ -135,7 +136,11 @@ storage path because the driver can select compatibility mode.
 To compare with runtime-built maps, add `-DPH_WITH_ABSL=ON` with an
 installed Abseil CMake package or set `-DCUCO_ROOT=/path/to/cuCollections`
 with CUDA enabled. Set `CCCL_ROOT` if cuCollections needs a separate CCCL
-checkout. Benchmark tests require Python 3.8+, including the CPU-only
+checkout. The cuco comparator was tested on Linux. With MSVC 19.44 and
+nvcc 13.5, the tested cuCollections headers failed to compile. Leave
+`CUCO_ROOT` unset to build the Windows CUDA reader independently.
+
+Benchmark tests require Python 3.8+, including the CPU-only
 Abseil test. Set `-DBUILD_TESTING=OFF` to omit tests and their dependencies.
 Build all selected targets. Use the same distinct build column,
 probe column and independent expected row file for every comparison.
