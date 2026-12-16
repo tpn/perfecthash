@@ -474,13 +474,8 @@ function(ph_imported_pair target config output runtime)
                     # The finder already resolved every file in this bundle.
                     set(bundle "${_ph_bundle_${config}}")
                     set(location "${${bundle}_core}")
-                elseif(target STREQUAL PH_ONLINE_CUDA_NVRTC_TARGET)
-                    if(NOT location)
-                        set(location "${PERFECTHASH_ONLINE_JIT_RUNTIME_DLL}")
-                    endif()
-                    if(NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
-                        ph_staged_core("${config}" "${path}" "${location}" location)
-                    endif()
+                elseif(target STREQUAL PH_ONLINE_CUDA_NVRTC_TARGET AND NOT location)
+                    set(location "${PERFECTHASH_ONLINE_JIT_RUNTIME_DLL}")
                 endif()
                 set(${runtime} "${location}" PARENT_SCOPE)
             endif()
@@ -640,6 +635,11 @@ function(ph_check_imported_ptx config)
             set(_ph_static_online FALSE)
         endif()
         if(NOT _ph_static_online)
+            # A parent may append DLLs after the finder selects a bundle.
+            # Keep the configured directory available to solver discovery.
+            if(NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+                ph_staged_core("${config}" "${library}" "${runtime}" runtime)
+            endif()
             if(runtime)
                 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${runtime}")
                 ph_check_ptx_dll("${runtime}" _ph_links_runtime _ph_runtime_reusable)
@@ -706,6 +706,9 @@ function(ph_device_pair config)
         ph_imported_pair(PerfectHash::OnlineJit "${config}" online runtime)
         if(NOT online)
             return()
+        endif()
+        if(WIN32 AND NOT runtime)
+            ph_staged_core("${config}" "${online}" "" runtime)
         endif()
         get_filename_component(directory "${online}" DIRECTORY)
     endif()
@@ -1016,6 +1019,10 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         set_tests_properties(perfecthash.cuda.optional_solver PROPERTIES
             PASS_REGULAR_EXPRESSION "NEEDED"
             FAIL_REGULAR_EXPRESSION "NEEDED[^\n]*libPerfectHashCuda")
+        if(NOT PH_ONLINE_CUDA_ENABLE_NVRTC)
+            set_property(TEST perfecthash.cuda.optional_solver APPEND PROPERTY
+                FAIL_REGULAR_EXPRESSION "NEEDED[^\n]*lib(nvrtc|nvJitLink)")
+        endif()
     endif()
     file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_wide
         REGEX "^#define PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE ")
@@ -1061,7 +1068,9 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         unset(_ph_ptxas CACHE)
         find_program(_ph_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}"
             PATHS ENV PATH NO_DEFAULT_PATH)
-        if(Python3_Interpreter_FOUND AND _ph_ptxas)
+        if(CMAKE_CROSSCOMPILING)
+            message(STATUS "Skipping rawdog_cubin test (requires native execution)")
+        elseif(Python3_Interpreter_FOUND AND _ph_ptxas)
             add_test(NAME perfecthash.cuda.rawdog_cubin
                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_precompile.py"
                     $<TARGET_FILE:cpp-console-online-cuda-nvrtc> "${_ph_ptxas}")
@@ -1096,6 +1105,13 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS AND _ph_device_library)
                 --synthetic-keys 4097 --probe-count 8193 --iterations 1)
         set_tests_properties(perfecthash.cuda.pilot_direct
             PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
+        # Only the first supported mode is the default. Reject the other
+        # modes without masking a failing exit code with a pass regex.
+        list(POP_FRONT _ph_modes _ph_default_mode)
+        foreach(_mode IN LISTS _ph_modes)
+            set_property(TEST perfecthash.cuda.pilot_direct APPEND PROPERTY
+                FAIL_REGULAR_EXPRESSION ", mode=${_mode},")
+        endforeach()
     endif()
     add_test(NAME perfecthash.cuda.chm02_solve
         COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --synthetic-keys 4096

@@ -714,6 +714,9 @@ main(int Argc, char **Argv)
             return Result;
         }
         REQUIRE(cudaSetDevice(Ordinal) == cudaSuccess);
+        // Older runtimes can defer context creation until the first
+        // allocation. The reuse tests load driver modules before then.
+        REQUIRE(cudaFree(nullptr) == cudaSuccess);
         REQUIRE(cudaDeviceGetAttribute(&Major, cudaDevAttrComputeCapabilityMajor,
                                        Ordinal) == cudaSuccess);
         if (Mode == "--gpu-arch") {
