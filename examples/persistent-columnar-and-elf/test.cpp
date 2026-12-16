@@ -1,0 +1,75 @@
+// Copyright (c) 2026 Trent Nelson
+// SPDX-License-Identifier: Apache-2.0
+#include "build.hpp"
+#include <algorithm>
+#include <random>
+#include <unordered_map>
+
+using namespace persistent;
+
+template<class F>
+static void Reject(F Attempt)
+{
+    try {
+        Attempt();
+    } catch (const std::runtime_error &) {
+        return;
+    }
+    throw std::logic_error("Invalid input accepted");
+}
+
+int main()
+{
+    Reject([] { Build({}); });
+    Reject([] { Build({1, 2, 1}); });
+
+    std::mt19937_64 Random(172);
+    for (size_t N : {1, 2, 17, 63, 64, 65, 4010, 300276}) {
+        std::vector<Key> Keys(N);
+        for (size_t I = 0; I < N; ++I) {
+            Keys[I] = Key(I) << 32;
+        }
+        if (N > 1) {
+            Keys.back() = UINT64_MAX;
+        }
+        std::shuffle(Keys.begin(), Keys.end(), Random);
+        std::unordered_map<Key, Row> Oracle;
+        for (size_t I = 0; I < N; ++I) {
+            Oracle.emplace(Keys[I], Row(I));
+        }
+        auto Bytes = Build(Keys);
+        auto Copy = Bytes;
+        const View Index(Copy.data(), Copy.size());
+        for (const auto &Pair : Oracle) {
+            Require(Index.Find(Pair.first) == Pair.second, "Wrong ordinal");
+        }
+        for (size_t I = 0; I < 10000; ++I) {
+            const auto Probe = Random();
+            const auto It = Oracle.find(Probe);
+            Require(Index.Find(Probe) == (It == Oracle.end() ? Miss : It->second),
+                    "False match");
+        }
+        for (const auto Size : {size_t(0), sizeof(Header) - 1,
+                                Bytes.size() - 1}) {
+            Reject([&] { View(Bytes.data(), Size); });
+        }
+        Bytes.push_back(0);
+        Reject([&] { View(Bytes.data(), Bytes.size()); });
+        Bytes.pop_back();
+        for (size_t I = 0; I < sizeof(Header); ++I) {
+            Bytes[I] ^= 1;
+            Reject([&] { View(Bytes.data(), Bytes.size()); });
+            Bytes[I] ^= 1;
+        }
+        auto Corrupt = Bytes;
+        std::fill(Corrupt.begin() + sizeof(Header),
+                  Corrupt.begin() + Index.L.Keys, 0xff);
+        const View Broken(Corrupt.data(), Corrupt.size());
+        for (auto K : Keys) {
+            const Row Result = Broken.Find(K);
+            Require(Result == Miss || Keys.at(Result) == K, "Bad remap");
+        }
+        std::fill(Corrupt.begin() + Index.L.Rows, Corrupt.end(), 0xff);
+        Require(Broken.Find(Keys.front()) == Miss, "Invalid row id");
+    }
+}
