@@ -19,7 +19,7 @@ values.extend([4785, 14917, 1014, 66595, 48428, 72654, 44764, 82673])
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "keys.bin"
     path.write_bytes(b"".join(struct.pack("=QQ", key, 0) for key in values))
-    result = subprocess.run([sys.argv[1], path], check=True,
+    result = subprocess.run([sys.argv[1], str(path)], check=True,
                             capture_output=True, text=True)
 
 if "symbols: CHM128 projection exhausted" not in result.stderr:

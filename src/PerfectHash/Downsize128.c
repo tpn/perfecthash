@@ -19,6 +19,7 @@ Abstract:
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PerfectHashOnlineJitPrivate.h"
 #include <stdlib.h>
+#include <string.h>
 
 static
 int
@@ -178,7 +179,7 @@ PhDownsizeKeys128(
             if (!Copy) {
                 return E_OUTOFMEMORY;
             }
-            CopyMemory(Copy, Keys, Count * sizeof(*Keys));
+            memcpy(Copy, Keys, Count * sizeof(*Keys));
             qsort(Copy, Count, sizeof(*Copy), PhCompareKey128);
             Sorted = Copy;
             break;

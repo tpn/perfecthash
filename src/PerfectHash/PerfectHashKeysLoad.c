@@ -1161,12 +1161,14 @@ Return Value:
     Projection = Bitmap;
     if (PopCount > 32 && !DisableImplicitKeyDownsizing(Keys)) {
         ULONG Width;
+        ULONG Limit = 32;
+        ULONGLONG Guard;
         BOOLEAN JoinRuns;
 
         Projection ^= Common;
         Width = (ULONG)Rtl->PopulationCount64(Projection);
         JoinRuns = (Width > 32 ||
-                    (Width == 32 && Stats.MinValue &&
+                    (Width >= 31 && Stats.MinValue &&
                      !(Stats.MinValue & Projection)));
         if (JoinRuns) {
             Projection = Critical;
@@ -1179,13 +1181,25 @@ Return Value:
         // LLVM available, and gives wide singletons a nonzero mask.
         //
 
-        if (Stats.MinValue && !(Stats.MinValue & Projection) &&
-            Rtl->PopulationCount64(Projection) < 32) {
-            Projection |= Stats.MinValue & (0ULL - Stats.MinValue);
+        if (Stats.MinValue && !(Stats.MinValue & Projection)) {
+            Guard = Stats.MinValue & (0ULL - Stats.MinValue);
+
+            //
+            // An isolated top bit hashes to the same vertex on both
+            // legs with odd multipliers. Do not put a new guard into
+            // bit 31. Leave zero for the bipartite solver if needed.
+            //
+
+            if (Guard > Projection) {
+                Limit = 31;
+            }
+            if (Rtl->PopulationCount64(Projection) < Limit) {
+                Projection |= Guard;
+            }
         }
 
         if (JoinRuns) {
-            Projection = PhJoinDownsizeRuns(Rtl, Projection, 32);
+            Projection = PhJoinDownsizeRuns(Rtl, Projection, Limit);
         }
     }
 

@@ -537,6 +537,8 @@ TEST(PerfectHashOnlineJitTests, WideGuardBeforeGapFilling) {
   std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
       context(raw, &PhOnlineJitClose);
   ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  const uint32_t seeds[] = {0x55555555u, 0x33333333u};
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds, 2), S_OK);
   for (unsigned width : {32u, 33u}) {
     const uint64_t prefix = 1ULL << width;
     const uint64_t keys[] = {prefix, prefix | 3, prefix | (prefix - 1)};

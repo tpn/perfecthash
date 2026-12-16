@@ -26,6 +26,7 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}"
                          "${CMAKE_CURRENT_SOURCE_DIR}/check_exhaustion.py"
                          "$<TARGET_FILE:wide-cpu>")
+        set_tests_properties(wide.exhaustion PROPERTIES TIMEOUT 120)
     endif()
 endif()
 
@@ -67,12 +68,16 @@ if(WIN32)
         if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
             set(runtime_name "cudart64_110.dll")
         endif()
-        get_target_property(solver_runtime PerfectHash::PerfectHashCuda
-                            PERFECTHASH_CUDART_DLL)
-        if(solver_runtime AND NOT solver_runtime STREQUAL runtime_name)
-            message(FATAL_ERROR
-                "PerfectHashCuda imports ${solver_runtime}. Select the "
-                "matching CUDA major version to stage a shared runtime.")
+        get_target_property(solver_version PerfectHash::PerfectHashCuda
+                            PERFECTHASH_CUDA_VERSION)
+        if(solver_version)
+            string(REGEX MATCH "^[0-9]+" solver_major "${solver_version}")
+            if(NOT CUDAToolkit_VERSION_MAJOR EQUAL solver_major OR
+               CUDAToolkit_VERSION VERSION_LESS solver_version)
+                message(FATAL_ERROR
+                    "PerfectHashCuda requires CUDA ${solver_version} or a "
+                    "newer minor version of the same CUDA major.")
+            endif()
         endif()
         set(runtime_arch x64)
         if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
