@@ -26,11 +26,14 @@ Abstract:
 
 #if defined(__AVX2__) || defined(__AVX512F__)
 #include <immintrin.h>
-#elif defined(__ARM_FEATURE_SVE2)
+#elif (defined(_MSC_VER) && defined(_M_ARM64)) || \
+      (defined(__aarch64__) && defined(__ARM_NEON))
+#define PH_STRING_NEON 1
+#include <arm_neon.h>
+#endif
+
+#if defined(__ARM_FEATURE_SVE2)
 #include <arm_sve.h>
-#include <arm_neon.h>
-#elif defined(__aarch64__) && defined(__ARM_NEON)
-#include <arm_neon.h>
 #endif
 
 namespace {
@@ -165,7 +168,7 @@ Id Project(const Selection &S, View Query)
         _mm_storel_epi64(reinterpret_cast<__m128i *>(&Tag),
                          _mm_shuffle_epi8(Data, Pack));
     } else
-#elif defined(__aarch64__) && defined(__ARM_NEON) && defined(__AARCH64EL__)
+#elif defined(PH_STRING_NEON) && (defined(__AARCH64EL__) || defined(_M_ARM64))
     if (S.Base != Miss) {
         const auto Data = vld1q_u8(Bytes + S.Base);
         const auto Pack = vld1_u8(S.Shuffle.data());
@@ -391,7 +394,7 @@ namespace {
 #if defined(__AVX512F__)
 constexpr size_t Lanes = 16;
 #elif defined(__AVX2__) || defined(__ARM_FEATURE_SVE2) || \
-      (defined(__aarch64__) && defined(__ARM_NEON))
+      defined(PH_STRING_NEON)
 constexpr size_t Lanes = 8;
 #else
 constexpr size_t Lanes = 1;
@@ -453,7 +456,7 @@ unsigned CandidateMask(const Graph &G, const Id *TableCodes,
         svst1_u32(P, Slots + I,
                   svand_n_u32_x(P, svadd_u32_x(P, A, B), G.IndexMask));
     }
-#elif defined(__aarch64__) && defined(__ARM_NEON)
+#elif defined(PH_STRING_NEON)
     // AdvSIMD has no gather. Compute two groups of four vertex pairs.
     const auto Shift = vdupq_n_s32(-int(G.Shift));
     Id X[Lanes], Y[Lanes];

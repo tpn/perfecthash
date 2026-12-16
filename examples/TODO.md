@@ -189,3 +189,4 @@
 - [x] Check covered prefix edits and trim ineligible fallback lengths.
 - [x] Bound scratch space while testing edits against prefix terminals.
 - [x] Improve radix setup, mismatch diagnostics and edit coverage.
+- [x] Detect MSVC ARM64 NEON and skip singleton child searches.

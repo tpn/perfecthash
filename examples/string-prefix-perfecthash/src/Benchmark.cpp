@@ -222,14 +222,17 @@ class Radix {
         // Push right to left so sibling IDs are appended in lexical
         // order without recursing down long chains of nested prefixes.
         while (Begin != End) {
-            const char Byte = (End - 1)->first[Shared];
-            // Equal endpoints imply one child, even on a deep chain.
-            const auto Start = Begin->first[Shared] == Byte ? Begin :
-                std::lower_bound(Begin, End - 1, Byte,
-                    [Shared](const Entry &Item, char Target) {
-                        return std::char_traits<char>::lt(Item.first[Shared],
-                                                          Target);
-                    });
+            auto Start = End - 1;
+            const char Byte = Start->first[Shared];
+            // Skip singleton children and single-child chains.
+            if (Start != Begin && (Start - 1)->first[Shared] == Byte) {
+                Start = Begin->first[Shared] == Byte ? Begin :
+                    std::lower_bound(Begin, Start - 1, Byte,
+                        [Shared](const Entry &Item, char Target) {
+                            return std::char_traits<char>::lt(
+                                Item.first[Shared], Target);
+                        });
+            }
             Pending.push_back({Start, End, Shared, Root});
             End = Start;
         }

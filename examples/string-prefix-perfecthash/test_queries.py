@@ -82,6 +82,12 @@ class QueryTest(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn(b"result mismatch at query 0, expected 1, got 0", bad.stderr)
 
+            # A rightmost group after a singleton must remain intact.
+            keys.write_bytes(b"a\ny\nz1\nz2\nz3\n")
+            queries.write_bytes(b"0\ta\n1\tyy\n2\tz1!\n3\tz2!\n4\tz3!\n")
+            result = subprocess.run(args, check=True, capture_output=True)
+            self.assertEqual(result.stdout.count(b"radix,"), 7)
+
             keys.write_bytes(b"".join(b"x" * i + b"\n" for i in range(1, 601)))
             queries.write_bytes(b"599\t" + b"x" * 601 + b"\n")
             result = subprocess.run(args, check=True, capture_output=True)

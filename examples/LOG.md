@@ -220,3 +220,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 used sorted child boundaries to avoid rescanning a
   nested radix chain. Added row and ID diagnostics, nullable result
   annotations and tests for suffix ordering and bounded slices.
+- 2026-12-16 selected NEON with the native MSVC ARM64 architecture
+  macro. Skipped radix boundary searches for singleton children and
+  tested a multi-entry rightmost branch next to a singleton.
