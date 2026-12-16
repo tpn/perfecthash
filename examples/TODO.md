@@ -159,3 +159,4 @@
 
 - [x] Build and test checked 64-bit equity and option routing.
 - [x] Compare latency distributions and emit a verified bipartite RTL snapshot.
+- [x] Audit retained array costs and add regression tests for padding and reuse.

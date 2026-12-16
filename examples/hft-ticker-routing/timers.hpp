@@ -86,11 +86,8 @@ public:
     Counter(const Counter&) = delete;
     ~Counter() { if (fd >= 0) close(fd); }
 
-    void start() {
-        if (fd >= 0 && ioctl(fd, PERF_EVENT_IOC_ENABLE, 0)) {
-            close(fd);
-            fd = -1;
-        }
+    bool start() {
+        return fd >= 0 && ioctl(fd, PERF_EVENT_IOC_ENABLE, 0) == 0;
     }
 
     std::string stop() {

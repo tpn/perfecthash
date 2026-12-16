@@ -47,8 +47,11 @@ directory when invoking the emitter manually. For a synthesis estimate
 from the repository root with Yosys and ABC installed, run
 
 ```sh
-rtl="$PWD/examples/hft-ticker-routing/router.sv"
-(cd build/hft/snapshot && yosys -p "read_verilog -sv $rtl; synth_xilinx -family xc7 -top router; stat")
+(cd build/hft/snapshot && yosys -p '
+    read_verilog -sv ../../../examples/hft-ticker-routing/router.sv
+    synth_xilinx -family xc7 -top router
+    stat
+')
 ```
 
 `router.sv` includes the generated tap wiring, masks and seeds. The emitter
@@ -73,7 +76,8 @@ qualifies a result and `hit` qualifies a member. `index_out` is the raw
 C index, including on valid misses. Use it only on a hit and arrange
 downstream books in slot order. The scoreboard compares against the
 uncompiled C API on every member and three negative probes per member,
-then injects bubbles. This is a fixed ROM image. Changing the directory
+then injects bubbles. A separate sparse ROM fixture routes zero to a
+padded zero tag to test the bound check. This is a fixed ROM image. Changing the directory
 requires regenerating the snapshot and resynthesizing. Resource estimates
 depend on the ROM contents and toolchain. No frequency guarantee follows.
 
@@ -81,7 +85,8 @@ depend on the ROM contents and toolchain. No frequency guarantee follows.
 
 On Linux x86-64 or ARM64, install Abseil with CMake config files, the
 ankerl unordered_dense v4.5.0 and tsl robin-map v1.2.1 headers, and
-HdrHistogram_c 0.11.8 with its static library. Configure with
+HdrHistogram_c 0.11.8 with its static library. Benchmark tests also use
+Python 3. Configure with
 `-DHFT_BENCH=ON`. Add dependency prefixes to `CMAKE_PREFIX_PATH` alongside
 the SDK. With CPU 4 available, a sample run is
 
@@ -118,12 +123,17 @@ time. Unsupported, unrequested or unscheduled counters read `NA`.
   p99.9999. Treat extreme percentiles as diagnostics, especially on
   shared machines. No CPU jitter bound is implied.
 * `index_bytes` isolates the exported PerfectHash data. `total_bytes`
-  counts the retained routing arrays, including tags, book IDs and
-  the extra padded RawDog copy for 16-bit assignments. Maps use a
+  counts requested array bytes retained by each router. It includes tags,
+  book IDs, the padded RawDog copy for 16-bit assignments and the unused
+  SDK values array (four bytes per Chm01 table element). Untouched pages
+  may have no physical backing. This metric differs from RSS. Maps use a
   counting allocator including unused capacity. Binary search uses
   sorted key/ID pairs. The x86 BMI2 direct LUT uses the low five bits
   of each of the first three letters (15 bits) or the option mask
-  (23 bits). Construction checks each projected slot. Excludes code,
+  (23 bits). Construction checks each projected slot.
+  For runtime feature detection the LUT uses a BMI2-targeted function.
+  On generic x86 builds this can include a call per probe, whereas the
+  compiler can inline the other baselines. Excludes code,
   object headers, allocator metadata, scratch, trace and pressure buffers.
 * `reuse.py` consumes one run. It compares setup plus K times pass time,
   using exact integer ceiling division for each pair. Query counts use

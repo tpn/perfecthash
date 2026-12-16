@@ -17,14 +17,8 @@ struct Vector {
     bool hit;
 };
 
-int main() try {
+int main(int argc, char** argv) try {
     Vrouter dut;
-    std::ifstream input("vectors.txt");
-    std::vector<Vector> vectors;
-    Vector v{};
-    while (input >> std::hex >> v.key >> v.index >> v.hit) vectors.push_back(v);
-    if (vectors.size() != 40000) throw std::runtime_error("bad vectors");
-
     unsigned cycle = 0, checked = 0, hits = 0, run = 0, longest = 0;
     struct Expected { unsigned due; Vector value; };
     std::deque<Expected> pending;
@@ -57,6 +51,20 @@ int main() try {
         ++cycle;
     };
     tick(true, nullptr);
+    if (argc == 2 && std::string(argv[1]) == "--padding") {
+        const Vector padding{0, 10000, false};
+        tick(false, &padding);
+        for (unsigned i = 0; i < 5; ++i) tick(false, nullptr);
+        if (checked != 1 || hits) throw std::runtime_error("padding mismatch");
+        dut.final();
+        return 0;
+    }
+    std::ifstream input("vectors.txt");
+    std::vector<Vector> vectors;
+    Vector v{};
+    while (input >> std::hex >> v.key >> v.index >> v.hit) vectors.push_back(v);
+    if (vectors.size() != 40000) throw std::runtime_error("bad vectors");
+
     for (unsigned i = 0; i < 5; ++i) tick(false, &vectors[i]);
     tick(true, &vectors[5]);
     for (const auto& x : vectors) tick(false, &x);

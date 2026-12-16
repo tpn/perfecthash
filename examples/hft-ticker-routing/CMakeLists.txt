@@ -41,6 +41,17 @@ if(BUILD_TESTING AND HFT_RTL)
     add_test(NAME hft-sim COMMAND "${snapshot}/obj_dir/Vrouter")
     set_tests_properties(hft-sim PROPERTIES WORKING_DIRECTORY "${snapshot}"
         FIXTURES_REQUIRED simulated)
+
+    # Force the all-zero key to select the first padded tag (slot 10000).
+    # A tag-only comparison would incorrectly report a hit here.
+    set(padding "${CMAKE_CURRENT_BINARY_DIR}/padding")
+    file(MAKE_DIRECTORY "${padding}")
+    file(WRITE "${padding}/left.hex" "2710\n")
+    file(WRITE "${padding}/right.hex" "0\n")
+    file(WRITE "${padding}/tags.hex" "@2710 0\n")
+    add_test(NAME hft-padding COMMAND "${snapshot}/obj_dir/Vrouter" --padding)
+    set_tests_properties(hft-padding PROPERTIES WORKING_DIRECTORY "${padding}"
+        FIXTURES_REQUIRED simulated)
 endif()
 
 option(HFT_BENCH "Build the Linux latency benchmark" OFF)
@@ -58,6 +69,9 @@ if(HFT_BENCH)
     target_link_libraries(hft-bench PRIVATE absl::flat_hash_map
         hdr_histogram::hdr_histogram_static)
     if(BUILD_TESTING)
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        add_test(NAME hft-reuse COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_reuse.py")
         add_test(NAME hft-bench-check COMMAND hft-bench auto 1000 7 10)
         set_tests_properties(hft-bench-check PROPERTIES TIMEOUT 180)
     endif()

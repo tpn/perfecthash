@@ -138,7 +138,7 @@ struct Run {
             // counters in another replay to avoid perturbing the latency run.
             auto count = [&](unsigned type, unsigned config) {
                 Counter event(type, config);
-                event.start();
+                if (!event.start()) return std::string("NA");
                 const auto value = pass();
                 const auto result = event.stop();
                 if (value != trace.sum) throw std::runtime_error("counter pass mismatch");
@@ -181,7 +181,12 @@ struct Run {
         const auto index = d.TableDataSizeInBytes;
         // RawDog retains an extra padded copy for 16-bit assignments.
         const auto padding = d.Info.AssignedElementSizeInBytes == 2 ? index + 4 : 0;
-        const auto total = index + padding + keys.size() * (sizeof(Key) + sizeof(Book));
+        // Chm01 reserves a values array even though we use our own books.
+        // The pilot solver reserves at least one remap element.
+        const auto extra = pilot ? (d.RemapCount == 0 ? 1ULL : 0ULL) :
+                                   d.Info.NumberOfTableElements;
+        const auto total = index + padding + extra * sizeof(std::uint32_t) +
+                           keys.size() * (sizeof(Key) + sizeof(Book));
         measure(pilot ? "CompactPilot" : "Chm01", route, end - begin,
                 total, index, end - compiled);
     }

@@ -132,3 +132,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 exercised unrelated nonmembers and out-of-range slots,
   benchmarked packed-key lookups and checked the split-bank equity
   pipeline against C in Verilator. Added optional CTest fixtures.
+- 2026-12-15 counted the SDK values allocation in the HFT footprint,
+  skipped replays for unavailable events and added tests for padded
+  zero tags and break-even arithmetic.
