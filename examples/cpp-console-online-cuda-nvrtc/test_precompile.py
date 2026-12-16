@@ -65,6 +65,21 @@ def check(bench, assembler, folder):
         offline=True, error="--source-out must")
     if pending.exists():
         raise RuntimeError("Offline emission created the reserved probe file")
+    dangling = folder / "pending-link"
+    try:
+        dangling.symlink_to(pending.name)
+    except OSError as error:
+        print(f"Dangling symlink check unavailable ({error})")
+    else:
+        for probe, output in ((pending, dangling), (dangling, pending)):
+            run(*offline_args[:-1], probe, "--source-out", output, offline=True,
+                error="--source-out must")
+            if pending.exists():
+                raise RuntimeError("Offline emission followed an alias to the probe file")
+    if sys.platform.startswith("linux") and Path("/dev/stdout").is_symlink():
+        text = run(*offline_args, "--source-out", "/dev/stdout", offline=True)
+        if ".target sm_80" not in text:
+            raise RuntimeError("Expected PTX on the output pipe")
     for pilot in (False, True):
         if pilot:
             common = ["--compact-pilot", "--lookup-mode", "smem", "--keys-file", hits,

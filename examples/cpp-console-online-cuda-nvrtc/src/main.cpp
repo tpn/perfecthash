@@ -32,6 +32,7 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -3635,6 +3636,21 @@ std::string describe_table_variant(options const& opts, benchmark_result const& 
   return algorithm + "-and";
 }
 
+// Resolve the leaf separately when a symlink points at a missing file.
+// A pipe or a runtime-only path may have no canonical name on this host.
+std::filesystem::path source_path(std::filesystem::path path)
+{
+  namespace fs = std::filesystem;
+  std::error_code error;
+  path = fs::absolute(path);
+  for (int depth = 0; !fs::exists(path, error) && fs::is_symlink(path, error); ++depth) {
+    if (depth == 40) { throw std::runtime_error("Too many symlinks in source paths"); }
+    path = path.parent_path() / fs::read_symlink(path);
+  }
+  auto const resolved = fs::weakly_canonical(path, error);
+  return error ? path.lexically_normal() : resolved;
+}
+
 void write_source(options const& opts, std::string_view source)
 {
   if (opts.source_out_path.empty()) { return; }
@@ -3642,14 +3658,17 @@ void write_source(options const& opts, std::string_view source)
   // probe path can refer to a file that only exists on the target host.
   namespace fs = std::filesystem;
   fs::path const output(opts.source_out_path);
-  auto const destination = fs::weakly_canonical(fs::absolute(output));
+  auto const destination = source_path(output);
   for (auto const* input : {&opts.keys_file, &opts.probe_keys_file}) {
     if (input->empty()) { continue; }
     std::error_code error;
-    auto const path = fs::absolute(*input);
-    auto const resolved = fs::weakly_canonical(path, error);
-    if ((error ? path.lexically_normal() : resolved) == destination ||
-        fs::equivalent(output, path, error)) {
+    auto const path = source_path(*input);
+#if defined(_WIN32)
+    bool const same = _wcsicmp(path.c_str(), destination.c_str()) == 0;
+#else
+    bool const same = path == destination;
+#endif
+    if (same || fs::equivalent(output, *input, error)) {
       throw std::runtime_error("--source-out must be separate from the key and probe files");
     }
   }

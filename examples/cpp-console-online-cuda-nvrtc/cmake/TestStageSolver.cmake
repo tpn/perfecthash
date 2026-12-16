@@ -38,4 +38,12 @@ if(status STREQUAL "0" OR NOT errors MATCHES "Conflicting runtime sources" OR
    EXISTS "${root}/result" OR NOT original STREQUAL "verified" OR NOT alternate STREQUAL "old")
     message(FATAL_ERROR "Expected rejection before staging. ${errors}")
 endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" "-Dfiles=${other}"
+    "-Dsolver=" "-Dptx_runtime=;${other};" "-Drequire_reusable=ON"
+    "-Dstage=${root}/record.cmake" -P "${script}"
+    RESULT_VARIABLE status ERROR_VARIABLE errors)
+if(status STREQUAL "0" OR NOT errors MATCHES "Cannot verify the required PTX exports" OR
+   EXISTS "${root}/result")
+    message(FATAL_ERROR "Expected rejection of the invalid PTX runtime. ${errors}")
+endif()
 file(REMOVE_RECURSE "${root}")
