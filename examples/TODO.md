@@ -172,3 +172,4 @@
 - [x] Document constant offsets and align status and null contracts.
 - [x] Bound generator scheduling and inspect large key files before loading.
 - [x] Limit source reads to contributing keys and trim long pooled misses.
+- [x] Validate synthetic placeholders without retaining their bytes.

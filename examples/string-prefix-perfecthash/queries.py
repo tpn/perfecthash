@@ -203,9 +203,12 @@ def read_keys(source, count, budget, collect=True):
         if end:
             block = block[:-2] if block.endswith(b"\r\n") else block[:-1]
         width += len(block)
-        budget -= len(block)
-        if budget < 0:
-            raise ValueError("key bytes exceed the 32-bit arena")
+        if budget is not None:
+            budget -= len(block)
+            if budget < 0:
+                raise ValueError("key bytes exceed the 32-bit arena")
+        if not block.isascii():
+            raise ValueError("expected printable ASCII keys")
         key = block.decode("ascii")
         if not key.isprintable() or (end and not width):
             raise ValueError("expected nonempty printable keys")
@@ -257,16 +260,17 @@ def main():
             parser.error("--length must be at least 6")
         check_size(args.expand * args.length)
 
-    count = 1 if args.length is not None else args.expand
-    budget = 2**32 - 1
-    if args.expand and args.length is None:
-        budget -= 7 * args.expand
     try:
         with args.keys.open("rb") as raw:
-            if os.fstat(raw.fileno()).st_size > budget:
-                read_keys(raw, count, budget, collect=False)
-                raw.seek(0)
-            keys = read_keys(raw, count, budget)
+            if args.length is not None:
+                # Only validate the placeholder. No input bytes are stored.
+                read_keys(raw, 1, None, collect=False)
+            else:
+                budget = 2**32 - 1 - 7 * (args.expand or 0)
+                if os.fstat(raw.fileno()).st_size > budget:
+                    read_keys(raw, args.expand, budget, collect=False)
+                    raw.seek(0)
+                keys = read_keys(raw, args.expand, budget)
     except ValueError as error:
         parser.error(str(error))
 
@@ -359,9 +363,10 @@ def main():
             q = mutate(32)
             if len(q) <= limit and is_miss(q) and q not in fallback:
                 fallback.append(q)
+                limit = min(limit, 2 * len(q))
+                fallback[:] = trim_pool(fallback)
                 if len(fallback) == 32:
                     break
-        fallback[:] = trim_pool(fallback)
         if any(oracle(q) != missing for q in fallback):
             raise RuntimeError("mutation oracle mismatch")
         print(f"Reusing {len(fallback)} fallback negatives", file=sys.stderr)

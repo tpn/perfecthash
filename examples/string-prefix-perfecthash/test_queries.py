@@ -169,6 +169,10 @@ class QueryTest(unittest.TestCase):
         self.assertEqual(read(io.BytesIO(payload), None, 2**20 + 1), [
             "x" * (2**20 - 1), "y", "z"
         ])
+        for ending in (b"\n", b"\r\n"):
+            record = "x" * (2**20)
+            source = io.BytesIO(record.encode("ascii") + ending)
+            self.assertEqual(read(source, None, len(record)), [record])
         source = io.BytesIO(b"x" * (2**21))
         with self.assertRaisesRegex(ValueError, "arena"):
             read(source, 1, 1000, collect=False)
@@ -183,6 +187,24 @@ class QueryTest(unittest.TestCase):
         self.assertEqual(len(rows), 40020)
         self.assertEqual(sum(rows[:40000]), 38000)
         self.assertEqual(sum(rows[40000:]), 19)
+
+    def test_contributing_keys(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.require_publish(root)
+            keys = Path(root) / "keys"
+            command = [
+                sys.executable, "-I", str(Path(__file__).with_name("queries.py")),
+                str(keys),
+            ]
+            options = ["exact", "--expand", "2", "--count", "20"]
+            for mode, data, flags, expected in (
+                ("names", b"a\nb\n", [], [b"a/000000", b"b/000001"]),
+                ("fixed", b"a\n", ["--length", "6"], [b"000000", b"000001"]),
+            ):
+                keys.write_bytes(data + b"\xff")
+                out = Path(root) / mode
+                subprocess.run(command + [str(out)] + options + flags, check=True)
+                self.assertEqual((out / "keys.txt").read_bytes().splitlines(), expected)
 
     def test_expansion_limit(self):
         with tempfile.TemporaryDirectory() as root:

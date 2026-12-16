@@ -168,3 +168,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 validated contributing keys incrementally, rejected
   over-budget records mid-read and handled CRLF across buffer edges.
   Trimmed pooled queries relative to the shortest verified miss.
+- 2026-12-15 discarded fixed-length placeholders while validating,
+  checked exact block boundaries with LF and CRLF, tested the CLI
+  input limits and pruned the miss pool as shorter entries arrived.
