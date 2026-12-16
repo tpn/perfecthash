@@ -264,11 +264,14 @@ fn main() {
     }
     let keys: Vec<_> = key_data[..key_len].lines().map(str::as_bytes).collect();
     assert!(!keys.is_empty() && keys.len() <= MISS as usize);
-    assert!(keys.iter().all(|k| k.is_ascii() && !k.is_empty()));
+    assert!(keys
+        .iter()
+        .all(|k| !k.is_empty() && k.iter().all(|b| (32..=126).contains(b))));
     let (queries, expected) = query_data[..query_len]
         .lines()
         .map(|line| {
             let (id, query) = line.split_once('\t').expect("expected ID, tab and query");
+            assert!(id.bytes().all(|b| b.is_ascii_digit()));
             let id: u32 = id.parse().expect("unsigned expected ID");
             assert!(id == MISS || (id as usize) < keys.len());
             assert!(query.bytes().all(|b| (32..=126).contains(&b)));

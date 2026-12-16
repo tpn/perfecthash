@@ -51,6 +51,21 @@ fn checked_streams() {
     .unwrap();
     check("longest", &["aho_corasick", "zerotrie_ascii"]);
 
+    for ending in ["", "\n", "\r\n"] {
+        fs::write(&queries, format!("1\ta{ending}")).unwrap();
+        check("longest", &["aho_corasick", "zerotrie_ascii"]);
+    }
+    for invalid in ["1\ta\r", "+1\ta\n"] {
+        fs::write(&queries, invalid).unwrap();
+        let output = run("longest");
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+    }
+    fs::write(&keys, b"a\r").unwrap();
+    fs::write(&queries, b"0\ta\n").unwrap();
+    assert!(!run("longest").status.success());
+    fs::write(&keys, b"abcd\na\nabc\nb\n").unwrap();
+
     // Deliberately supply the ID of "a" instead of "abcd".
     fs::write(&queries, b"1\tabcde\n").unwrap();
     let output = run("longest");

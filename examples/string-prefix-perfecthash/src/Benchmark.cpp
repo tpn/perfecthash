@@ -164,7 +164,7 @@ struct Input {
             const auto Newline = Text.find('\n');
             auto Line = Text.substr(0, Newline);
             Text.remove_prefix(Newline == View::npos ? Text.size() : Newline + 1);
-            if (!Line.empty() && Line.back() == '\r') {
+            if (Newline != View::npos && !Line.empty() && Line.back() == '\r') {
                 Line.remove_suffix(1);
             }
             if (Queries) {
@@ -180,6 +180,12 @@ struct Input {
                 }
                 Expected.push_back(Value);
                 Line.remove_prefix(Tab + 1);
+            }
+            if ((!Queries && Line.empty()) ||
+                !std::all_of(Line.begin(), Line.end(), [](unsigned char C) {
+                    return C >= 32 && C <= 126;
+                })) {
+                throw std::runtime_error("Expected printable ASCII input");
             }
             Lines.push_back(Line);
         }

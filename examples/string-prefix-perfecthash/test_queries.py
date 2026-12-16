@@ -54,6 +54,33 @@ class QueryTest(unittest.TestCase):
             self.assertEqual(list(target.iterdir()), [])
             self.assertTrue((stage / "keys.txt").is_file())
 
+    @unittest.skipUnless(os.name == "posix", "POSIX directory permissions")
+    def test_shared_parent(self):
+        with tempfile.TemporaryDirectory() as root:
+            keys = Path(root) / "keys"
+            keys.write_bytes(b"key\n")
+            shared = Path(root) / "shared"
+            shared.mkdir()
+            shared.chmod(0o770)
+            target = shared / "out"
+            script = Path(__file__).with_name("queries.py")
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(script),
+                    str(keys),
+                    str(target),
+                    "exact",
+                    "--count",
+                    "20",
+                ],
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"private output parent", result.stderr)
+            self.assertEqual(list(shared.iterdir()), [])
+
     def test_nested(self):
         if self.benchmark is None:
             self.skipTest("pass the string-bench executable to test the driver")
@@ -98,6 +125,14 @@ class QueryTest(unittest.TestCase):
                     full = subprocess.run(args, stdout=sink, stderr=subprocess.PIPE)
                 self.assertNotEqual(full.returncode, 0)
                 self.assertIn(b"Cannot write benchmark output", full.stderr)
+            for ending in [b"", b"\n", b"\r\n"]:
+                queries.write_bytes(b"0\ta" + ending)
+                subprocess.run(args, check=True, capture_output=True)
+            queries.write_bytes(b"0\ta\r")
+            invalid = subprocess.run(args, capture_output=True)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertEqual(invalid.stdout, b"")
+            self.assertIn(b"printable ASCII", invalid.stderr)
             queries.write_bytes(b"1\tabcdeX\n")
             bad = subprocess.run(args, capture_output=True)
             self.assertNotEqual(bad.returncode, 0)
@@ -601,6 +636,8 @@ class QueryTest(unittest.TestCase):
             stream = target / "queries.tsv"
             if os.name == "posix":
                 self.assertEqual(target.stat().st_mode & 0o077, 0)
+                for path in target.iterdir():
+                    self.assertEqual(path.stat().st_mode & 0o077, 0)
             rows = stream.read_bytes().splitlines()
             self.assertEqual(len(rows), 20)
             self.assertEqual(rows.count(b"4294967295\t " + suffix), 19)

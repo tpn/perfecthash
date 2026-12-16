@@ -60,7 +60,13 @@ single-window shuffle on long hits.
 
 From this example directory, supply unique printable ASCII keys, one per
 line. The query generator accepts an output directory that does not yet
-exist. It stages both files in a temporary sibling directory, then
+exist. Use a trusted path whose ancestors other users cannot replace.
+On POSIX, the immediate parent must belong to you or root. If it is
+group or world writable it must have the sticky bit set. Use a private
+directory when sharing a workspace. The mode check cannot detect every
+access policy or guarantee a stable path.
+
+The generator stages both files in a temporary sibling directory, then
 publishes the whole directory with an exclusive rename. Use Windows,
 Linux with `renameat2`, or macOS with `renamex_np` and a filesystem
 supporting the operation. The generator fails if it cannot publish
@@ -120,7 +126,8 @@ python3 queries.py routes.txt stream longest --expand 4096
 ### Verify the workload
 
 The drivers accept a complete final row with or without a trailing
-newline. They check the expected IDs in the rows supplied. An earlier
+newline. Use LF or CRLF and printable ASCII. A bare carriage return is
+invalid. Both drivers check the expected IDs in the rows supplied. An earlier
 truncation at a row boundary or a shorter query with the same expected ID
 can pass that check. The CSV checksum sums IDs and cannot identify the
 input bytes.

@@ -8,11 +8,16 @@ import ctypes
 import errno
 import os
 import random
+import stat
 import sys
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+
+def private_file(path, flags):
+    return os.open(path, flags, 0o600)
 
 
 def publish(stage, output):
@@ -348,7 +353,7 @@ def trim_pool(pool):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("keys", type=Path, help="printable ASCII, one key per line")
-    parser.add_argument("out", type=Path)
+    parser.add_argument("out", type=Path, help="new directory under a trusted path")
     parser.add_argument("mode", choices=["exact", "longest"])
     parser.add_argument("--expand", type=int, help="numbered replicas of the keys")
     parser.add_argument(
@@ -548,14 +553,26 @@ def main():
         print(f"Reusing {len(fallback)} fallback negatives", file=sys.stderr)
         return missing, rng.choice(fallback)
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
+    # The caller must control the entire output path. Reject shared
+    # parents where a different user can replace our staging directory.
+    args.out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == "posix":
+        info = args.out.parent.stat()
+        shared = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        sticky = info.st_mode & stat.S_ISVTX
+        if info.st_uid not in (0, os.geteuid()) or (shared and not sticky):
+            parser.error("use a trusted, private output parent")
     with TemporaryDirectory(dir=args.out.parent) as temp:
         stage = Path(temp) / "stream"
         stage.mkdir(mode=0o700)
-        with (stage / "keys.txt").open("w", encoding="ascii") as out:
+        with open(
+            stage / "keys.txt", "x", encoding="ascii", opener=private_file
+        ) as out:
             for key in keys:
                 print(key, file=out)
-        with (stage / "queries.tsv").open("w", encoding="ascii") as out:
+        with open(
+            stage / "queries.tsv", "x", encoding="ascii", opener=private_file
+        ) as out:
             for miss in schedule(args.count, args.miss, rng):
                 print(*query(miss), sep="\t", file=out)
         try:
