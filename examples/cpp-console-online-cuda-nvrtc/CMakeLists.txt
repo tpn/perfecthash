@@ -489,6 +489,7 @@ endfunction()
 
 if(WIN32)
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/CheckDeviceDll.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/cmake/PtxRuntime.cmake")
 endif()
 
 # Parents may provide an import library and the SDK's list of staged
@@ -533,43 +534,6 @@ function(ph_staged_runtime config library location result)
         endif()
     endforeach()
     set(${result} "${location}" PARENT_SCOPE)
-endfunction()
-
-# Use the solver checker's configured tools for the online library too.
-# Only exports count. The objdump report can also contain imported names.
-function(ph_check_ptx_dll dll result reusable)
-    set(${result} FALSE PARENT_SCOPE)
-    set(${reusable} FALSE PARENT_SCOPE)
-    set(status 1)
-    if(_ph_dumpbin)
-        execute_process(COMMAND "${_ph_dumpbin}" /nologo /exports "${dll}"
-            OUTPUT_VARIABLE exports RESULT_VARIABLE status ERROR_QUIET)
-    endif()
-    if(NOT status STREQUAL "0" AND CMAKE_OBJDUMP)
-        execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C
-            "${CMAKE_OBJDUMP}" -p "${dll}"
-            OUTPUT_VARIABLE exports RESULT_VARIABLE status ERROR_QUIET)
-        string(FIND "${exports}" "[Ordinal/Name Pointer] Table" start)
-        if(start EQUAL -1)
-            string(FIND "${exports}" "Export Table:" start)
-        endif()
-        if(start EQUAL -1)
-            set(status 1)
-        else()
-            string(SUBSTRING "${exports}" ${start} -1 exports)
-        endif()
-    endif()
-    if(NOT status STREQUAL "0")
-        message(STATUS "Cannot inspect ${dll} using dumpbin or objdump.")
-        return()
-    endif()
-    if(exports MATCHES "[ \t]PhOnlineJitGetCudaPtxEx([ \t\r\n]|$)" AND
-       exports MATCHES "[ \t]PhOnlineJitFreeCudaPtx([ \t\r\n]|$)")
-        set(${result} TRUE PARENT_SCOPE)
-        if(exports MATCHES "[ \t]PhOnlineJitGetCudaPtxSupportedFlags([ \t\r\n]|$)")
-            set(${reusable} TRUE PARENT_SCOPE)
-        endif()
-    endif()
 endfunction()
 
 # A local SDK can have current headers and an older binary. Try the
@@ -733,8 +697,12 @@ function(ph_device_pair config)
                 if(NOT excluded)
                     # Honor a parent's explicit solver among the eligible
                     # siblings. Otherwise prefer the configured SDK.
-                    if(staged_solver STREQUAL sibling)
-                        list(PREPEND candidates "${sibling}")
+                    set(preferred FALSE)
+                    if(staged_solver AND EXISTS "${sibling}")
+                        ph_same_runtime("${staged_solver}" "${sibling}" preferred)
+                    endif()
+                    if(preferred)
+                        list(PREPEND candidates "${staged_solver}")
                     else()
                         list(APPEND candidates "${sibling}")
                     endif()
@@ -1196,6 +1164,12 @@ if(WIN32)
     endif()
     if(_ph_rawdog_ptx)
         list(APPEND _ph_runtime_files ${_ph_ptx_runtime})
+    else()
+        set(_ph_ptx_runtime "")
+    endif()
+    set(_ph_require_reusable OFF)
+    if(_ph_reusable_ptx)
+        set(_ph_require_reusable ON)
     endif()
     list(APPEND _ph_runtime_files ${_ph_device_runtime})
     add_custom_target(cpp-console-online-cuda-nvrtc-runtime
@@ -1204,6 +1178,8 @@ if(WIN32)
                 "-Dstate_dir=${_ph_state}"
                 "-Dstage=${_ph_stage}"
                 "-Dsolver=${_ph_solver_dll}"
+                "-Dptx_runtime=${_ph_ptx_runtime}"
+                "-Drequire_reusable=${_ph_require_reusable}"
                 "-Dmajor=${CUDAToolkit_VERSION_MAJOR}"
                 "-Dconfigured_dumpbin:FILEPATH=${_ph_dumpbin}"
                 "-DCMAKE_LINKER=${CMAKE_LINKER}"

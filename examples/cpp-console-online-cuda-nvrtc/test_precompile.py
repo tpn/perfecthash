@@ -60,6 +60,11 @@ def check(bench, assembler, folder):
                 raise RuntimeError(f"Offline emission changed {keys} through {kind}")
             if output != keys:
                 output.unlink()
+    pending = folder / "pending.bin"
+    run(*offline_args[:-1], str(folder) + "/./pending.bin", "--source-out", pending,
+        offline=True, error="--source-out must")
+    if pending.exists():
+        raise RuntimeError("Offline emission created the reserved probe file")
     for pilot in (False, True):
         if pilot:
             common = ["--compact-pilot", "--lookup-mode", "smem", "--keys-file", hits,

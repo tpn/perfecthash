@@ -18,28 +18,6 @@ else()
     find_program(_ph_dumpbin NAMES dumpbin HINTS "${linker_dir}")
 endif()
 
-# Resolve aliases consistently at configure time and after generator
-# expressions expand. Windows can enable case sensitivity per directory.
-function(ph_same_runtime left right result)
-    file(REAL_PATH "${left}" first)
-    file(REAL_PATH "${right}" second)
-    set(same FALSE)
-    if(first STREQUAL second)
-        set(same TRUE)
-    elseif(CMAKE_HOST_WIN32)
-        string(TOLOWER "${first}" lower_first)
-        string(TOLOWER "${second}" lower_second)
-        if(lower_first STREQUAL lower_second)
-            execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${first}" "${second}"
-                RESULT_VARIABLE status)
-            if(status STREQUAL "0")
-                set(same TRUE)
-            endif()
-        endif()
-    endif()
-    set(${result} "${same}" PARENT_SCOPE)
-endfunction()
-
 # Linking against a current import library cannot detect a stale DLL.
 # Inspect the export table without loading the DLL on the build host.
 function(ph_check_device_dll dll result)

@@ -44,6 +44,7 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -3637,14 +3638,18 @@ std::string describe_table_variant(options const& opts, benchmark_result const& 
 void write_source(options const& opts, std::string_view source)
 {
   if (opts.source_out_path.empty()) { return; }
-  // Offline emission can use a probe path without reading its contents.
-  // Check both inputs before opening the output with truncation.
+  // Keep the identity check adjacent to the truncating open. An offline
+  // probe path can refer to a file that only exists on the target host.
   namespace fs = std::filesystem;
   fs::path const output(opts.source_out_path);
+  auto const destination = fs::weakly_canonical(fs::absolute(output));
   for (auto const* input : {&opts.keys_file, &opts.probe_keys_file}) {
     if (input->empty()) { continue; }
-    if (output == *input ||
-        (fs::exists(output) && fs::exists(*input) && fs::equivalent(output, *input))) {
+    std::error_code error;
+    auto const path = fs::absolute(*input);
+    auto const resolved = fs::weakly_canonical(path, error);
+    if ((error ? path.lexically_normal() : resolved) == destination ||
+        fs::equivalent(output, path, error)) {
       throw std::runtime_error("--source-out must be separate from the key and probe files");
     }
   }

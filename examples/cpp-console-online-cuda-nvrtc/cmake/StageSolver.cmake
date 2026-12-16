@@ -6,7 +6,20 @@ cmake_minimum_required(VERSION 3.20)
 # Recheck the directory each build. The companion may appear, disappear
 # or be replaced without any change to the solver or its import library.
 list(FILTER solver EXCLUDE REGEX "^$")
-include("${CMAKE_CURRENT_LIST_DIR}/CheckDeviceDll.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/PtxRuntime.cmake")
+list(FILTER ptx_runtime EXCLUDE REGEX "^$")
+if(solver OR ptx_runtime)
+    include("${CMAKE_CURRENT_LIST_DIR}/CheckDeviceDll.cmake")
+endif()
+# A replaced SDK can retain the old timestamp. Verify the selected DLL
+# before changing the destination, even if CMake did not reconfigure.
+foreach(core IN LISTS ptx_runtime)
+    ph_check_ptx_dll("${core}" valid reusable)
+    if(NOT valid OR (require_reusable AND NOT reusable))
+        message(FATAL_ERROR "Cannot verify the required PTX exports in ${core}. "
+            "Check the SDK and DLL inspector, then reconfigure.")
+    endif()
+endforeach()
 if(solver)
     ph_check_device_dll("${solver}" valid cudart)
     set(startup "cudart64_${major}.dll")

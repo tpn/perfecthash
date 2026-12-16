@@ -254,6 +254,8 @@ API. The second command checks exact membership on external probes.
 To run the GPU smoke tests, configure with
 `-DPH_ONLINE_CUDA_NVRTC_TESTS=ON`, build, then run
 `ctest --test-dir build/examples/cpp-console-online-cuda-nvrtc -C Release --output-on-failure`.
+The same option registers the GPU-free runtime staging check. To run
+it alone, use `ctest -R perfecthash.cuda.runtime_staging` in that build.
 The RawDog PTX tests use a host solver and check full-width hits, misses,
 repeated probes and partial tiles. Native builds with Python 3.8+, a
 compatible `ptxas` and a reusable PTX SDK also check offline assembly,
