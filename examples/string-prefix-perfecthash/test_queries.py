@@ -127,13 +127,21 @@ class QueryTest(unittest.TestCase):
                 self.assertIn(b"no single-byte mutation", result.stderr)
                 self.assertFalse(target.exists())
 
+                path = b"aaaaaaaaa"
+                unreachable = [
+                    path[:i] + c
+                    for i in range(len(path) + 1)
+                    for c in alphabet
+                    if i == len(path) or c != path[i : i + 1]
+                ]
                 pairs = [a + b for a in alphabet for b in alphabet]
                 nested = [b"X" * n for n in range(1024, 2048)]
-                keys.write_bytes(b"\n".join(pairs + nested))
-                result = subprocess.run(command, capture_output=True, timeout=30)
-                self.assertEqual(result.returncode, 2)
-                self.assertIn(b"no single-byte mutation", result.stderr)
-                self.assertFalse(target.exists())
+                for branches in (pairs, unreachable):
+                    keys.write_bytes(b"\n".join(branches + nested))
+                    result = subprocess.run(command, capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(b"no single-byte mutation", result.stderr)
+                    self.assertFalse(target.exists())
 
             keys.write_bytes(b"\r\n".join(alphabet[1:]) + b"\r\n")
             subprocess.run(command, check=True)

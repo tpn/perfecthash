@@ -139,3 +139,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   printable prefix sets and separated native driver tests from generation.
 - 2026-12-15 bounded the prefix coverage test by the shortest generated
   query and verified owner-only access to published POSIX directories.
+- 2026-12-15 checked a trie-based mutation search for dense prefix sets
+  and added Rust integration fixtures for exact and anchored controls.

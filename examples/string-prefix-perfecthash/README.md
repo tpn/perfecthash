@@ -101,6 +101,8 @@ generator supports up to one million keys in either synthetic series.
   and an ASCII ZeroTrie cursor. Build on a host with AES support.
 
 ```sh
+RUSTFLAGS="-C target-cpu=native" cargo test --locked --release \
+    --manifest-path controls/Cargo.toml
 RUSTFLAGS="-C target-cpu=native" cargo build --locked --release \
     --manifest-path controls/Cargo.toml
 RAYON_NUM_THREADS=1 controls/target/release/ph-string-controls \

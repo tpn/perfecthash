@@ -41,28 +41,40 @@ def publish(stage, output):
         raise OSError(error, os.strerror(error), str(output))
 
 
-def covers_printable(keys, shortest):
-    # Expand only trie nodes with a chance to cover all 95 next bytes.
-    # A terminal edge covers its entire subtree, including longer keys.
-    pending = [(keys, 0)]
-    while pending:
-        group, depth = pending.pop()
-        # A finite query can end at a nonterminal before a deeper match.
-        if depth >= shortest or len(group) < 95:
-            return False
-        children = {}
-        for key in group:
-            c = key[depth]
-            if len(key) == depth + 1:
-                children[c] = None
-            elif children.setdefault(c, []) is not None:
-                children[c].append(key)
-        if len(children) != 95:
-            return False
-        pending.extend(
-            (edges, depth + 1) for edges in children.values() if edges is not None
-        )
-    return True
+def prefix_miss(keys, suffix):
+    # Only needed when random sampling fails. Store the shortest terminals
+    # (None). A longer key below a terminal cannot affect membership.
+    root = {}
+    for key in sorted(keys, key=len):
+        node = root
+        for c in key[:-1]:
+            node = node.setdefault(c, {})
+            if node is None:
+                break
+        if node is not None:
+            node[key[-1]] = None
+
+    for key in keys:
+        query = key + suffix
+        node = root
+        for pos in range(len(key)):
+            # Follow each alternative until the first missing edge or
+            # terminal. Materialize a new string only for a verified miss.
+            for code in range(32, 127):
+                c = chr(code)
+                if c == key[pos]:
+                    continue
+                branch = node.get(c, {})
+                i = pos + 1
+                while branch and i < len(query):
+                    branch = branch.get(query[i], {})
+                    i += 1
+                if branch is not None:
+                    return key[:pos] + c + query[pos + 1 :]
+            node = node[key[pos]]
+            if node is None:
+                break
+    return None
 
 
 def main():
@@ -102,19 +114,14 @@ def main():
     if len(ids) != len(keys):
         parser.error("duplicate keys")
     suffix = "" if args.mode == "exact" else "/payload"
-    if (
-        args.miss
-        and suffix
-        and covers_printable(keys, min(map(len, keys)) + len(suffix))
-    ):
-        parser.error("no single-byte mutation gives a miss")
     lengths = sorted({len(k) for k in keys}, reverse=True)
     missing = 2**32 - 1
 
-    def oracle(q):
+    def oracle(q, reject=False):
         if args.mode == "exact":
             return ids.get(q, missing)
-        for length in lengths:
+        # A rejected mutation needs only one hit, in any order.
+        for length in reversed(lengths) if reject else lengths:
             if length <= len(q) and q[:length] in ids:
                 return ids[q[:length]]
         return missing
@@ -122,19 +129,17 @@ def main():
     def find_miss():
         # Check the full printable alphabet, including space, if the
         # seeded non-space mutations fail on a densely populated set.
-        for key in sorted(keys, key=len):
-            # Mutating after an already matching prefix cannot make a miss.
-            limit = len(key)
-            if args.mode == "longest":
-                for length in reversed(lengths):
-                    if key[:length] in ids:
-                        limit = length
-                        break
-            for pos in range(limit):
-                for code in range(32, 127):
-                    q = key[:pos] + chr(code) + key[pos + 1 :] + suffix
-                    if oracle(q) == missing:
-                        return q
+        if suffix:
+            mutation = prefix_miss(keys, suffix)
+            if mutation is not None and oracle(mutation) == missing:
+                return mutation
+        else:
+            for key in keys:
+                for pos in range(len(key)):
+                    for code in range(32, 127):
+                        q = key[:pos] + chr(code) + key[pos + 1 :]
+                        if oracle(q) == missing:
+                            return q
         parser.error("no single-byte mutation gives a miss")
 
     rng = random.Random(1701)
@@ -152,7 +157,7 @@ def main():
                 pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
                 key = key[:pos] + chr(rng.randrange(33, 127)) + key[pos + 1 :]
             q = key + suffix
-            expected = oracle(q)
+            expected = oracle(q, reject=miss)
             if (expected == missing) == miss:
                 return expected, q
         fallback = find_miss()
