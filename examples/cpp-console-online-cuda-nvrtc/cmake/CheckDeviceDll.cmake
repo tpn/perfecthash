@@ -20,7 +20,7 @@ endif()
 
 # Linking against a current import library cannot detect a stale DLL.
 # Inspect the export table without loading the DLL on the build host.
-function(ph_check_dll_exports dll result runtime)
+function(ph_check_device_dll dll result)
     set(${result} FALSE PARENT_SCOPE)
     set(status 1)
     # At build time try the configured tool first. A different developer
@@ -58,24 +58,18 @@ function(ph_check_dll_exports dll result runtime)
         message(STATUS "Cannot inspect ${dll} using dumpbin or objdump.")
         return()
     endif()
-    foreach(symbol IN LISTS ARGN)
+    foreach(symbol IN ITEMS PhOnlineJitCreateTableFromDeviceKeys64Ex
+                            PhOnlineJitGetCudaDeviceTable PhOnlineJitReleaseCudaTable)
         if(NOT exports MATCHES "[ \t]${symbol}([ \t\r\n]|$)")
             return()
         endif()
     endforeach()
-    if(runtime)
+    if(ARGC GREATER 2)
         # dumpbin lists plain names. Both objdump variants prefix DLL Name.
         string(TOLOWER "${report}" report)
         string(REGEX MATCH "[\r\n][ \t]*(dll name:[ \t]*)?(cudart64_[0-9]+[.]dll)[ \t]*[\r\n]"
             matched "${report}")
-        set(${runtime} "${CMAKE_MATCH_2}" PARENT_SCOPE)
+        set(${ARGV2} "${CMAKE_MATCH_2}" PARENT_SCOPE)
     endif()
     set(${result} TRUE PARENT_SCOPE)
 endfunction()
-
-# The optional third argument receives the solver's CUDA runtime DLL name.
-macro(ph_check_device_dll dll result)
-    ph_check_dll_exports("${dll}" "${result}" "${ARGN}"
-        PhOnlineJitCreateTableFromDeviceKeys64Ex
-        PhOnlineJitGetCudaDeviceTable PhOnlineJitReleaseCudaTable)
-endmacro()

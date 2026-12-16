@@ -3608,8 +3608,14 @@ void load_rawdog_module(options const& opts,
 
   char* text = nullptr;
   auto const start = steady_clock::now();
-  throw_if_bad(PhOnlineJitGetCudaPtxEx(table, &ptx, &text, &result.fragment_bytes),
-               "PhOnlineJitGetCudaPtxEx");
+  auto status = PhOnlineJitGetCudaPtxEx(table, &ptx, &text, &result.fragment_bytes);
+  if (status == PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT && result.major >= 8) {
+    // A newer device can support PTX even if this SDK predates its SM name.
+    ptx.TargetSmMajor = 8;
+    ptx.TargetSmMinor = 0;
+    status = PhOnlineJitGetCudaPtxEx(table, &ptx, &text, &result.fragment_bytes);
+  }
+  throw_if_bad(status, "PhOnlineJitGetCudaPtxEx");
   result.emit_ms = elapsed_ms(start, steady_clock::now());
   std::unique_ptr<char, decltype(&PhOnlineJitFreeCudaPtx)> image(text, PhOnlineJitFreeCudaPtx);
   result.combined_bytes = result.fragment_bytes;

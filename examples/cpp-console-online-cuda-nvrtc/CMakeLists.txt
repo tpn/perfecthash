@@ -487,6 +487,35 @@ if(WIN32)
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/CheckDeviceDll.cmake")
 endif()
 
+# Use the solver checker's configured tools for the online library too.
+# Only exports count. The objdump report can also contain imported names.
+function(ph_check_ptx_dll dll result)
+    set(${result} FALSE PARENT_SCOPE)
+    set(status 1)
+    if(_ph_dumpbin)
+        execute_process(COMMAND "${_ph_dumpbin}" /nologo /exports "${dll}"
+            OUTPUT_VARIABLE exports RESULT_VARIABLE status ERROR_QUIET)
+    endif()
+    if(NOT status STREQUAL "0" AND CMAKE_OBJDUMP)
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C
+            "${CMAKE_OBJDUMP}" -p "${dll}"
+            OUTPUT_VARIABLE exports RESULT_VARIABLE status ERROR_QUIET)
+        string(FIND "${exports}" "[Ordinal/Name Pointer] Table" start)
+        if(start EQUAL -1)
+            string(FIND "${exports}" "Export Table:" start)
+        endif()
+        if(start EQUAL -1)
+            return()
+        endif()
+        string(SUBSTRING "${exports}" ${start} -1 exports)
+    endif()
+    if(status STREQUAL "0" AND
+       exports MATCHES "[ \t]PhOnlineJitGetCudaPtxEx([ \t\r\n]|$)" AND
+       exports MATCHES "[ \t]PhOnlineJitFreeCudaPtx([ \t\r\n]|$)")
+        set(${result} TRUE PARENT_SCOPE)
+    endif()
+endfunction()
+
 # A local SDK can have current headers and an older binary. Try the
 # actual imported target so static dependencies and configuration
 # mappings match the executable. In-tree targets build with their headers.
@@ -513,15 +542,16 @@ function(ph_check_imported_ptx config)
     ]=] _ph_links_ptx)
     cmake_pop_check_state()
     set(runtime "")
-    ph_imported_pair(${online} "${config}" library runtime)
+    # The SDK finder associates its runtime bundle with the public target,
+    # even when that name is an alias for the library used by try_compile.
+    ph_imported_pair(${PH_ONLINE_CUDA_NVRTC_TARGET} "${config}" library runtime)
     if(library)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${library}")
     endif()
     if(WIN32 AND runtime)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${runtime}")
-        ph_check_dll_exports("${runtime}" valid ""
-            PhOnlineJitGetCudaPtxEx PhOnlineJitFreeCudaPtx)
-        if(NOT valid)
+        ph_check_ptx_dll("${runtime}" _ph_links_runtime)
+        if(NOT _ph_links_runtime)
             set(_ph_links_ptx FALSE)
         endif()
     endif()

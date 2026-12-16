@@ -19,8 +19,11 @@ lookups independently. Choose the solver and lookup implementation separately.
   and pass the device reference by value.
 - `--compile-mode rawdog-ptx` uses
   [PhOnlineJitGetCudaPtxEx](../../include/PerfectHash/PerfectHashOnlineJit.h)
-  to emit PTX for the selected GPU. The CUDA driver compiles and loads
-  that PTX via `cuModuleLoadDataEx`. This path skips NVRTC and nvJitLink.
+  to emit PTX for the selected GPU. If the SDK does not recognize a newer
+  GPU target, the example retries with the `sm_80` baseline on SM 8.0 or
+  later. The CSV `arch` field identifies the device. Use `--source-out` to
+  see the PTX target. The CUDA driver compiles and loads the PTX via
+  `cuModuleLoadDataEx`. This path skips NVRTC and nvJitLink.
 - `--compile-mode aot` selects an nvcc-compiled kernel from
   [PerfectHashOnlineJitCudaRuntime.cuh](../../include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh).
   The kernel takes a descriptor by value and reads a detached table.
