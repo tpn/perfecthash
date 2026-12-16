@@ -256,6 +256,12 @@ Return Value:
     Allocator = Context->Allocator;
 
     //
+    // Direct callers have no command line for CSV and generated output.
+    //
+
+    Context->CommandLineW = L"";
+
+    //
     // Initialize system allocation granularity.
     //
 

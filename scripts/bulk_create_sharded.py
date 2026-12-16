@@ -18,6 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
 
 import benchmark_chm02 as chm02
 
@@ -109,10 +110,12 @@ def shared_bounds(names, width, cancel):
         yield fd
 
 
-def stop_bounds(folder, files, cancel):
+def stop_bounds(folder, files, cancel, check=None):
     bounds = {}
     with (folder / "stderr.log").open("rb") as log:
         for line in log:
+            if check is not None:
+                check()
             if not line.startswith(b"PHBOUND1"):
                 continue
             match = re.fullmatch(rb"PHBOUND1 (\S+) ([0-9]+)\n", line)
@@ -245,9 +248,9 @@ def check_row(row, case, rank, width, stop):
     }
 
 
-def check_rank(args, files, rank, limit, argv, code):
+def check_rank(args, files, rank, limit, argv, code, check=None):
     folder = Path(argv[2])
-    bounds = stop_bounds(folder, files, args.cancel)
+    bounds = stop_bounds(folder, files, args.cancel, check)
     paths = list(folder.glob("PerfectHashBulkCreate*.csv"))
     if len(paths) != 1:
         raise ValueError(f"expected one BulkCreate CSV in {folder}")
@@ -258,6 +261,8 @@ def check_rank(args, files, rank, limit, argv, code):
         if not rows.fieldnames or len(rows.fieldnames) != len(set(rows.fieldnames)):
             raise ValueError("empty or duplicate CSV header")
         for row in rows:
+            if check is not None:
+                check()
             if None in row or None in row.values():
                 raise ValueError("malformed CSV row")
             path = Path(row["KeysFullPath"])
@@ -323,12 +328,26 @@ def run_workers(args, files, env, fd, check_interrupted):
         chm02.write(folder / "argv.json", argv)
 
     workers = []
+    stopping = Event()
+
+    def check_validation():
+        check_interrupted()
+        if stopping.is_set():
+            raise InterruptedError("worker group stopped")
 
     def validate(rank):
-        check_interrupted()
+        check_validation()
         _, _, limit, argv = jobs[rank]
         try:
-            return check_rank(args, files, rank, limit, argv, workers[rank].returncode)
+            return check_rank(
+                args,
+                files,
+                rank,
+                limit,
+                argv,
+                workers[rank].returncode,
+                check_validation,
+            )
         except (ValueError, KeyError, csv.Error) as error:
             raise ValueError(f"rank {rank}: {error}") from error
 
@@ -390,7 +409,8 @@ def run_workers(args, files, env, fd, check_interrupted):
             checks[r].result() if r in checks else validate(r) for r in range(width)
         ]
     finally:
-        # Reap the workers before waiting for any in-progress file reads.
+        # Stop parsing between records, then reap workers before joining.
+        stopping.set()
         for proc in workers:
             if proc.poll() is None:
                 proc.kill()

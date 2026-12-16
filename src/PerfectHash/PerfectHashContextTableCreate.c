@@ -1160,8 +1160,6 @@ Return Value:
     Rtl = Context->Rtl;
     Allocator = Context->Allocator;
 
-    Context->CommandLineW = CommandLineW;
-
     //
     // Extract keys path.
     //
@@ -1513,6 +1511,12 @@ Return Value:
     TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
     TlsContext->Context = Context;
 
+    //
+    // The command line is borrowed only for the synchronous create.
+    // ArgvA frees its converted buffer as soon as ArgvW returns.
+    //
+
+    Context->CommandLineW = CommandLineW;
     Result = Context->Vtbl->TableCreate(Context,
                                         &KeysPath,
                                         &BaseOutputDirectory,
@@ -1524,6 +1528,7 @@ Return Value:
                                         &TableCreateFlags,
                                         &TableCompileFlags,
                                         &TableCreateParameters);
+    Context->CommandLineW = L"";
 
     if (FAILED(Result)) {
 
