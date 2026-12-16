@@ -1160,12 +1160,16 @@ Return Value:
 
     Projection = Bitmap;
     if (PopCount > 32 && !DisableImplicitKeyDownsizing(Keys)) {
+        ULONG Width;
+        BOOLEAN JoinRuns;
+
         Projection ^= Common;
-        if (Rtl->PopulationCount64(Projection) > 32) {
+        Width = (ULONG)Rtl->PopulationCount64(Projection);
+        JoinRuns = (Width > 32 ||
+                    (Width == 32 && Stats.MinValue &&
+                     !(Stats.MinValue & Projection)));
+        if (JoinRuns) {
             Projection = Critical;
-            if (Rtl->PopulationCount64(Projection) <= 32) {
-                Projection = PhJoinDownsizeRuns(Rtl, Projection, 32);
-            }
         }
 
         //
@@ -1178,6 +1182,10 @@ Return Value:
         if (Stats.MinValue && !(Stats.MinValue & Projection) &&
             Rtl->PopulationCount64(Projection) < 32) {
             Projection |= Stats.MinValue & (0ULL - Stats.MinValue);
+        }
+
+        if (JoinRuns) {
+            Projection = PhJoinDownsizeRuns(Rtl, Projection, 32);
         }
     }
 

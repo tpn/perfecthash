@@ -74,6 +74,8 @@ if(WIN32 AND CUDAToolkit_BIN_DIR AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
         set(runtime_name "cudart64_110.dll")
     endif()
+    set_property(TARGET ${target} PROPERTY PERFECTHASH_CUDART_DLL "${runtime_name}")
+    set_property(TARGET ${target} APPEND PROPERTY EXPORT_PROPERTIES PERFECTHASH_CUDART_DLL)
     if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
        (NOT MSVC_CXX_ARCHITECTURE_ID AND PERFECTHASH_ARCH_ARM64))
         set(runtime_arch arm64)

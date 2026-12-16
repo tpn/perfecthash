@@ -314,8 +314,9 @@ PhFoldKey128(
 // Only CHM accepts PRESERVE_KEY_ORDER to request input ordinals.
 // CompactPilot assigns its own slots. Both support uncompiled lookup
 // or RawDog JIT. Explicit LLVM JIT is unsupported for 128-bit tables.
-// KEYS_ARE_SORTED checks the original (High, Low) pairs. The table owns
-// the original keys in slot order. CompileTable, GetTableInfo and CUDA
+// KEYS_ARE_SORTED validates (High, Low) order and preserves the original
+// ordinals for CHM even when a projection reorders the keys. The table
+// owns the keys in slot order. CompileTable, GetTableInfo and CUDA
 // source export apply to the inner projected table. Use Find128 for
 // checked probes. Misses return success with index UINT32_MAX.
 //

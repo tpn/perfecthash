@@ -118,9 +118,11 @@ with tempfile.TemporaryDirectory() as tmp:
     # A nonzero original minimum can become zero only after projection.
     # Exercise the shared solver selection through the file-backed CLI.
     wide = root / "Projected.8.keys"
-    # All 32 low bits vary, so there is no room for a nonzero guard bit.
-    wide.write_bytes(struct.pack("<256Q", *(0xffffffff00000000 | (i * 0x01010101)
-                                            for i in range(256))))
+    # Each one-hot value needs its own bit to distinguish it from the
+    # prefix. Even a critical mask leaves no room for a nonzero guard.
+    prefix = 0xffffffff00000000
+    wide.write_bytes(struct.pack("<33Q", prefix,
+                                 *(prefix | (1 << i) for i in range(32))))
     solve(create, wide, root / "projected-zero", "--NoFileIo",
           "--KeySizeInBytes=8")
     solve(create, wide, root / "projected-modulus", "--NoFileIo",

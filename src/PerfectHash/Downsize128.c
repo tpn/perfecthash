@@ -312,6 +312,9 @@ PhOnlineJitCreateTable128Ex(
             }
         }
         Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+        if (!Pilot) {
+            Flags |= PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER;
+        }
     }
     Projected = malloc((SIZE_T)NumberOfKeys * (Bits / 8));
     if (!Projected) {

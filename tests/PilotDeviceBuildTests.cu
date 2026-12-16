@@ -353,6 +353,8 @@ CheckWide(
         {{0, 0}, 42, 0, 64}
     };
     PH_DOWNSIZE_PLAN128 Collision = {{0xff, 0}, 0, 8, 32};
+    PH_DOWNSIZE_PLAN128 Fold = {{0, 0}, 42, 0, 32};
+    PH_KEY128 Pair[] = {{6742, 0}, {41951, 0}};
 
     for (uint32_t Row = 0; Row < Count; ++Row) {
         // Rows 0 and 256 have the same selected low bits. The sparse
@@ -383,6 +385,15 @@ CheckWide(
     }
     REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
         Keys, Count, &Collision, &Options, &Owner) ==
+        PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS);
+    REQUIRE(!Owner);
+    // The folds differ above bit 31 but both end in 0x9e9d221e.
+    REQUIRE(PhFoldKey128(Pair[0], Fold.Seed) == 0x6f2088bb9e9d221eULL);
+    REQUIRE(PhFoldKey128(Pair[1], Fold.Seed) == 0xe87b89ad9e9d221eULL);
+    CHECK_CUDA(cudaMemcpyAsync(Keys, Pair, sizeof(Pair),
+                               cudaMemcpyHostToDevice, Stream));
+    REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, 2, &Fold, &Options, &Owner) ==
         PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS);
     REQUIRE(!Owner);
     Collision.LowBits++;

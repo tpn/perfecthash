@@ -20,11 +20,26 @@ if(WIDE_KEYS_ABSL)
 endif()
 if(BUILD_TESTING)
     add_test(NAME wide.cpu COMMAND wide-cpu)
+    find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME wide.exhaustion
+                 COMMAND "${Python3_EXECUTABLE}"
+                         "${CMAKE_CURRENT_SOURCE_DIR}/check_exhaustion.py"
+                         "$<TARGET_FILE:wide-cpu>")
+    endif()
 endif()
 
 if(WIDE_KEYS_CUDA)
     enable_language(CUDA)
-    find_path(CUCO_PATH cuco/static_set.cuh HINTS "${CUCO_ROOT}/include" REQUIRED)
+    find_package(CUDAToolkit REQUIRED)
+    if(CUCO_ROOT)
+        set(CUCO_PATH "${CUCO_ROOT}/include")
+        if(NOT EXISTS "${CUCO_PATH}/cuco/static_set.cuh")
+            message(FATAL_ERROR "Missing ${CUCO_PATH}/cuco/static_set.cuh")
+        endif()
+    else()
+        find_path(CUCO_PATH cuco/static_set.cuh REQUIRED)
+    endif()
     add_executable(wide-gpu gpu.cu)
     set_target_properties(wide-gpu PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
     target_compile_features(wide-gpu PRIVATE cuda_std_17)
@@ -33,6 +48,10 @@ if(WIDE_KEYS_CUDA)
     target_include_directories(wide-gpu PRIVATE "${CUCO_PATH}")
     target_link_libraries(wide-gpu PRIVATE PerfectHash::PerfectHashOnlineCore
                                            PerfectHash::PerfectHashCuda)
+    if(UNIX)
+        set_property(TARGET wide-gpu APPEND PROPERTY BUILD_RPATH
+                     "$<TARGET_FILE_DIR:CUDA::cudart>")
+    endif()
     if(BUILD_TESTING)
         add_test(NAME wide.gpu COMMAND wide-gpu)
     endif()
@@ -41,7 +60,6 @@ endif()
 if(WIN32)
     set(runtime_files "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
     if(WIDE_KEYS_CUDA)
-        find_package(CUDAToolkit REQUIRED)
         if(MSVC AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
             target_compile_options(wide-gpu PRIVATE -Xcompiler=/Zc:preprocessor)
         endif()
@@ -49,12 +67,20 @@ if(WIN32)
         if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
             set(runtime_name "cudart64_110.dll")
         endif()
+        get_target_property(solver_runtime PerfectHash::PerfectHashCuda
+                            PERFECTHASH_CUDART_DLL)
+        if(solver_runtime AND NOT solver_runtime STREQUAL runtime_name)
+            message(FATAL_ERROR
+                "PerfectHashCuda imports ${solver_runtime}. Select the "
+                "matching CUDA major version to stage a shared runtime.")
+        endif()
         set(runtime_arch x64)
         if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
            (NOT MSVC_CXX_ARCHITECTURE_ID AND
             CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
             set(runtime_arch arm64)
         endif()
+        unset(WIDE_CUDART_DLL CACHE)
         find_file(WIDE_CUDART_DLL "${runtime_name}" REQUIRED NO_DEFAULT_PATH
             PATHS "${CUDAToolkit_BIN_DIR}/${runtime_arch}" "${CUDAToolkit_BIN_DIR}")
         list(APPEND runtime_files "$<TARGET_FILE:PerfectHash::PerfectHashCuda>"

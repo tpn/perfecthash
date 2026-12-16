@@ -53,7 +53,8 @@ a CUDA-enabled SDK, Abseil and xxHash development headers and supply a
 cuCollections checkout. The `native` architecture selector needs CMake
 3.24 or newer. On CMake 3.20–3.23 use an explicit architecture such as
 `-DCMAKE_CUDA_ARCHITECTURES=90` for Hopper. On Windows use a matching
-SDK and toolkit architecture.
+SDK and toolkit architecture and CUDA major version. With Python 3.7 or
+newer, CTest also exercises the projection exhaustion path.
 
 ```sh
 cmake -S examples/downsize-64-128 -B build/wide -DCMAKE_BUILD_TYPE=Release \

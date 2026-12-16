@@ -531,6 +531,36 @@ TEST(PerfectHashOnlineJitTests, ConstantOnesAndCriticalPositions64) {
   }
 }
 
+TEST(PerfectHashOnlineJitTests, WideGuardBeforeGapFilling) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  for (unsigned width : {32u, 33u}) {
+    const uint64_t prefix = 1ULL << width;
+    const uint64_t keys[] = {prefix, prefix | 3, prefix | (prefix - 1)};
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable64(raw, PhOnlineJitHashMultiplyShiftRX,
+                                       keys, 3, &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_TABLE_INFO info{};
+    ASSERT_EQ(PhOnlineJitGetTableInfo(created, &info), S_OK);
+    EXPECT_NE(info.DownsizeBitmap & prefix, 0u);
+    auto result = PhOnlineJitCompileTable(raw, created,
+        PhOnlineJitBackendLlvmJit, 1, PhOnlineJitMaxIsaAuto);
+    if (result != PH_E_LLVM_BACKEND_NOT_FOUND) {
+      ASSERT_GE(result, 0);
+    }
+    for (uint32_t i = 0; i < 3; ++i) {
+      uint32_t slot;
+      ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys, &slot), S_OK);
+      EXPECT_EQ(slot, i);
+    }
+  }
+}
+
 TEST(PerfectHashOnlineJitTests, WideSingletonKeepsOneBit) {
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
@@ -679,6 +709,31 @@ TEST(PerfectHashOnlineJitTests, WideKeyMembership) {
         }
       }
     }
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, WideSortedReversedWindow) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  // The 33 critical positions exceed 32 bits. The unique low words
+  // give a valid projection whose order is the reverse of the input.
+  std::vector<PH_KEY128> keys;
+  for (unsigned i = 0; i < 34; ++i) {
+    keys.push_back({33u - i, 1ULL << i});
+  }
+  PH_ONLINE_JIT_TABLE *created = nullptr;
+  ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+      keys.data(), keys.size(), PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+      &created), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      table(created, &PhOnlineJitReleaseTable);
+  for (uint32_t i = 0; i < keys.size(); ++i) {
+    uint32_t slot;
+    ASSERT_EQ(PhOnlineJitFind128(created, keys[i], &slot), S_OK);
+    EXPECT_EQ(slot, i);
   }
 }
 
