@@ -43,6 +43,11 @@ set(
 )
 
 find_package(CUDAToolkit REQUIRED)
+set(_ph_nvrtc_default OFF)
+if(TARGET CUDA::nvrtc AND TARGET CUDA::nvJitLink)
+    set(_ph_nvrtc_default ON)
+endif()
+option(PH_ONLINE_CUDA_ENABLE_NVRTC "Build NVRTC PTX and LTO lookup modes." ${_ph_nvrtc_default})
 list(GET CUDAToolkit_INCLUDE_DIRS 0 PH_ONLINE_CUDA_NVRTC_CUDA_INCLUDE_DIR)
 
 # Reuse the same SDK for the header probe and the final link, including
@@ -148,7 +153,7 @@ int main() { return 0; }
         RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET
     )
     if(NOT status EQUAL 0 OR NOT EXISTS "${binary}")
-        message(STATUS "nvcc probe failed. Building NVRTC only.")
+        message(STATUS "nvcc probe failed. Disabling AOT lookup.")
         set(${result} OFF PARENT_SCOPE)
     endif()
 endfunction()
@@ -282,7 +287,7 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
         message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT=ON requires a PerfectHash SDK with "
             "PerfectHashOnlineJitCudaRuntime.cuh and PhOnlineJitGetCudaTableDescriptor.")
     else()
-        message(STATUS "Selected PerfectHash SDK lacks AOT support. Building NVRTC only.")
+        message(STATUS "Selected PerfectHash SDK lacks AOT support. Disabling AOT lookup.")
     endif()
 endif()
 
@@ -422,6 +427,15 @@ if(EXISTS "${_ph_headers}/PerfectHashOnlineJit.h")
         target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
             PH_ONLINE_CUDA_HAS_XOR_SHIFT_MULTIPLY)
     endif()
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_rawdog_ptx
+        REGEX "PhOnlineJitGetCudaPtxEx")
+    if(_ph_rawdog_ptx)
+        target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
+            PH_ONLINE_CUDA_HAS_RAWDOG_PTX)
+    endif()
+endif()
+if(NOT PH_ONLINE_CUDA_ENABLE_NVRTC AND NOT _ph_rawdog_ptx)
+    message(FATAL_ERROR "To build without NVRTC, select a PerfectHash SDK with PhOnlineJitGetCudaPtxEx.")
 endif()
 
 # The device-key entry points live in PerfectHashCuda. For an imported
@@ -721,10 +735,12 @@ target_link_libraries(cpp-console-online-cuda-nvrtc
         ${PH_ONLINE_CUDA_NVRTC_TARGET}
         ${CMAKE_DL_LIBS}
         CUDA::cudart
-        CUDA::nvrtc
-        CUDA::nvJitLink
         CUDA::cuda_driver
 )
+if(PH_ONLINE_CUDA_ENABLE_NVRTC)
+    target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE PH_ONLINE_CUDA_ENABLE_NVRTC)
+    target_link_libraries(cpp-console-online-cuda-nvrtc PRIVATE CUDA::nvrtc CUDA::nvJitLink)
+endif()
 
 if(_ph_include_parent)
     target_include_directories(cpp-console-online-cuda-nvrtc PRIVATE "${_ph_include_parent}")
@@ -775,11 +791,10 @@ endif()
 if(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET)
     list(APPEND _ph_runtime_dirs "$<TARGET_FILE_DIR:${PH_ONLINE_CUDA_NVRTC_LLVM_TARGET}>")
 endif()
-list(APPEND _ph_runtime_dirs
-    "$<TARGET_FILE_DIR:CUDA::cudart>"
-    "$<TARGET_FILE_DIR:CUDA::nvrtc>"
-    "$<TARGET_FILE_DIR:CUDA::nvJitLink>"
-)
+list(APPEND _ph_runtime_dirs "$<TARGET_FILE_DIR:CUDA::cudart>")
+if(PH_ONLINE_CUDA_ENABLE_NVRTC)
+    list(APPEND _ph_runtime_dirs "$<TARGET_FILE_DIR:CUDA::nvrtc>" "$<TARGET_FILE_DIR:CUDA::nvJitLink>")
+endif()
 list(REMOVE_DUPLICATES _ph_runtime_dirs)
 
 if(_ph_runtime_dirs AND (APPLE OR UNIX))
@@ -822,7 +837,22 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
     set(_ph_probes "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/pilot-probes.bin")
     file(WRITE "${_ph_keys}" "0000aaaa0000bbbb0000cccc")
     file(WRITE "${_ph_probes}" "0000bbbb0000dddd0000aaaa0000bbbb")
-    set(_ph_modes ptx lto)
+    if(_ph_rawdog_ptx)
+        add_test(NAME perfecthash.cuda.rawdog_ptx_direct
+            COMMAND cpp-console-online-cuda-nvrtc --compile-mode rawdog-ptx
+                --build-threads 1 --rng-seed 12345 --synthetic-keys 4096
+                --probe-count 8193 --stream-io --iterations 1)
+        add_test(NAME perfecthash.cuda.rawdog_ptx_smem
+            COMMAND cpp-console-online-cuda-nvrtc --compile-mode rawdog-ptx
+                --compact-pilot --lookup-mode smem --iterations 1
+                --keys-file "${_ph_keys}" --probe-keys-file "${_ph_probes}")
+        set_tests_properties(perfecthash.cuda.rawdog_ptx_direct perfecthash.cuda.rawdog_ptx_smem
+            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
+    endif()
+    set(_ph_modes "")
+    if(PH_ONLINE_CUDA_ENABLE_NVRTC)
+        list(APPEND _ph_modes ptx lto)
+    endif()
     if(_ph_aot)
         list(APPEND _ph_modes aot)
     endif()
@@ -834,9 +864,14 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         set_tests_properties(perfecthash.cuda.pilot_${_mode}
             PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
     endforeach()
-    add_test(NAME perfecthash.cuda.pilot_direct
-        COMMAND cpp-console-online-cuda-nvrtc --cuda-pilot --synthetic-keys 4097
-            --probe-count 8193 --iterations 1)
+    if(_ph_modes)
+        list(GET _ph_modes 0 _ph_pilot_mode)
+        add_test(NAME perfecthash.cuda.pilot_direct
+            COMMAND cpp-console-online-cuda-nvrtc --cuda-pilot --compile-mode ${_ph_pilot_mode}
+                --synthetic-keys 4097 --probe-count 8193 --iterations 1)
+        set_tests_properties(perfecthash.cuda.pilot_direct
+            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
+    endif()
     add_test(NAME perfecthash.cuda.chm02_solve
         COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --synthetic-keys 4096
             --cuda-attempts-before-resize 32 --iterations 1)
@@ -854,7 +889,7 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
             LABELS cuda RESOURCE_LOCK cuda_gpu
             PASS_REGULAR_EXPRESSION "PhOnlineJitCreateTable64Ex failed: 0xE0040082")
     endif()
-    set_tests_properties(perfecthash.cuda.pilot_direct perfecthash.cuda.chm02_solve
+    set_tests_properties(perfecthash.cuda.chm02_solve
         PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
 endif()
 

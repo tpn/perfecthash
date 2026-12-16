@@ -16,7 +16,7 @@ Abstract:
 
     CHM01 and CHM02 support 64-bit inputs that downsize to 32 bits.
     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT supports full-width 64-bit keys
-    for CPU batch lookup, CUDA lookup and NVRTC source emission.
+    for CPU batch lookup, CUDA lookup, NVRTC source and direct PTX emission.
 
     Lookups on a stable table may run concurrently. Finish all lookups
     before compiling or releasing that table, since recompilation can
@@ -502,7 +502,71 @@ PhOnlineJitFreeCudaSource(
     );
 
 //
-// Exports the runtime table payload expected by `PhOnlineJitGetCudaSourceEx`.
+// Emit PTX without a CUDA toolkit or driver. Pass NULL Options for defaults,
+// or zero-initialize and set SizeOfStruct to sizeof(*Options). A zero target
+// selects sm_80. Use a documented baseline SM target supported by the driver.
+// ItemsPerThread accepts 1 (default), 2, 4 or 8. SymbolPrefix defaults to "ph"
+// and must be an ASCII C identifier of at most 128 characters.
+//
+// The NUL-terminated module defines <prefix>_index_kernel and
+// <prefix>_index_smem_kernel. Launch a 1D grid of 1D blocks with arguments
+// (Keys, Indices, uint64_t Count, TableData [, OrderedKeys]). Use 64-bit
+// device pointers to non-overlapping arrays of original-width keys, uint32_t
+// outputs and the 4-byte aligned payload from PhOnlineJitGetCudaTableData.
+// Allocate at least TableDataSizeInBytes of dynamic shared memory for the
+// smem kernel. An undersized launch writes UINT32_MAX for each query.
+//
+// CHECK_MEMBERSHIP requires OrderedKeys[slot] in original key width and
+// returns UINT32_MAX for misses. Otherwise only build keys have defined
+// results. BAKE_DEVICE_POINTERS embeds TableDataDeviceVa and (when checking
+// membership) OrderedKeysDeviceVa and removes both pointer arguments. Keep
+// those allocations valid in the launching context. STREAM_IO requests
+// streaming loads and stores for the query and result arrays.
+//
+// OMIT_KERNELS emits only a device function fragment, without a module
+// header. Append one or more uniquely prefixed fragments after the caller's
+// .version, .target and .address_size 64 directives. The .func ABI is
+// (.param .b32 Result) <prefix>_lookup(.param .b32 or .b64 Key,
+// .param .b64 TableData [, .param .b64 OrderedKeys]), with the same pointer
+// omissions for baked addresses. Key has the original key width.
+//
+// On success release *PtxText with PhOnlineJitFreeCudaPtx. The optional
+// PtxSize excludes the terminating NUL.
+//
+
+#define PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS         (1u << 0)
+#define PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS (1u << 1)
+#define PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO            (1u << 2)
+#define PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP     (1u << 3)
+
+typedef struct _PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
+    uint32_t SizeOfStruct;
+    uint32_t Flags;
+    uint32_t TargetSmMajor;
+    uint32_t TargetSmMinor;
+    uint32_t ItemsPerThread;
+    const char *SymbolPrefix;
+    uint64_t TableDataDeviceVa;
+    uint64_t OrderedKeysDeviceVa;
+} PH_ONLINE_JIT_CUDA_PTX_OPTIONS, *PPH_ONLINE_JIT_CUDA_PTX_OPTIONS;
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetCudaPtxEx(
+    PH_ONLINE_JIT_TABLE *Table,
+    const PH_ONLINE_JIT_CUDA_PTX_OPTIONS *Options,
+    char **PtxText,
+    size_t *PtxSize
+    );
+
+PH_ONLINE_JIT_API
+void
+PhOnlineJitFreeCudaPtx(
+    char *PtxText
+    );
+
+//
+// Exports the runtime table payload used by both CUDA emitters.
 // For CHM01/CHM02 tables, returns the `uint16_t` or `uint32_t` Assigned array.
 // For `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` tables, returns a packed byte
 // buffer (`TableDataElementSize = 1`) containing little-endian

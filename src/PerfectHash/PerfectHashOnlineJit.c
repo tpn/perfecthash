@@ -20,6 +20,7 @@ Abstract:
 #include "ChmOnline01RawDogEmit.h"
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PerfectHashCudaSourceEmit.h"
+#include "PerfectHashCudaPtxEmit.h"
 #include "PerfectHashOnlineJitPrivate.h"
 
 #include <stdint.h>
@@ -3072,6 +3073,44 @@ PhOnlineJitFreeCudaSource(
     )
 {
     free(SourceText);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetCudaPtxEx(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_opt_ const PH_ONLINE_JIT_CUDA_PTX_OPTIONS *Options,
+    _Out_ char **PtxText,
+    _Out_opt_ size_t *PtxSize
+    )
+{
+    HRESULT Result;
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor;
+
+    if (PtxSize) {
+        *PtxSize = 0;
+    }
+    if (!PtxText) {
+        return E_INVALIDARG;
+    }
+    *PtxText = NULL;
+
+    Descriptor.SizeOfStruct = sizeof(Descriptor);
+    Result = PhOnlineJitGetCudaTableDescriptor(Table, &Descriptor);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    return PhEmitCudaPtx(&Descriptor, Options, PtxText, PtxSize);
+}
+
+PH_ONLINE_JIT_API
+void
+PhOnlineJitFreeCudaPtx(
+    _In_opt_ char *PtxText
+    )
+{
+    free(PtxText);
 }
 
 PH_ONLINE_JIT_API

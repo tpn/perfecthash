@@ -142,6 +142,13 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     )
 endif()
 
+add_executable(perfecthash_cuda_ptx_emit_tests PerfectHashCudaPtxEmitTests.cpp)
+target_compile_features(perfecthash_cuda_ptx_emit_tests PRIVATE cxx_std_17)
+target_link_libraries(perfecthash_cuda_ptx_emit_tests PRIVATE PerfectHash)
+add_test(NAME perfecthash.ptx.emit COMMAND perfecthash_cuda_ptx_emit_tests)
+set_tests_properties(perfecthash.ptx.emit PROPERTIES
+    LABELS fast ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+
 add_executable(perfecthash_online_jit_invalid_env
     PerfectHashOnlineJitInvalidEnv.cpp
 )
@@ -752,10 +759,32 @@ if(PERFECTHASH_HAS_CUDA)
             RESOURCE_LOCK "cuda_gpu"
     )
 
+    # Share the precompiled oracle without making the PTX test depend on NVRTC.
+    if(TARGET CUDA::cudart AND
+       (TARGET CUDA::nvrtc OR CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.3"))
+        add_library(perfecthash_test_aot OBJECT PerfectHashOnlineJitCudaAot.cu)
+        perfecthash_apply_cuda_settings(perfecthash_test_aot)
+        target_link_libraries(perfecthash_test_aot PRIVATE PerfectHash CUDA::cudart)
+        set_target_properties(perfecthash_test_aot PROPERTIES
+            CUDA_RUNTIME_LIBRARY Shared CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+    endif()
+
+    if(TARGET CUDA::cudart AND CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.3")
+        target_sources(perfecthash_cuda_ptx_emit_tests PRIVATE
+            $<TARGET_OBJECTS:perfecthash_test_aot>
+            $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
+        target_compile_definitions(perfecthash_cuda_ptx_emit_tests PRIVATE PH_TEST_CUDA_PTX)
+        target_link_libraries(perfecthash_cuda_ptx_emit_tests PRIVATE CUDA::cudart)
+        add_test(NAME perfecthash.cuda.ptx COMMAND perfecthash_cuda_ptx_emit_tests --gpu)
+        set_tests_properties(perfecthash.cuda.ptx PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+    endif()
+
     if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc)
         add_executable(perfecthash_online_jit_cuda_runtime_tests
             PerfectHashOnlineJitCudaRuntimeTests.cpp
-            PerfectHashOnlineJitCudaAot.cu
+            $<TARGET_OBJECTS:perfecthash_test_aot>
             $<TARGET_OBJECTS:perfecthash_cuda_test_device>
         )
         target_include_directories(perfecthash_online_jit_cuda_runtime_tests
