@@ -14,7 +14,7 @@ import zlib
 
 
 def precompile(source, output, ptxas):
-    if source.resolve() == output.resolve():
+    if output.exists() and source.samefile(output):
         raise ValueError("Choose different paths for source and output")
     ptx = source.read_bytes()
     target = re.search(rb"^\.target (sm_[0-9]+)$", ptx, re.MULTILINE)
@@ -33,7 +33,11 @@ def precompile(source, output, ptxas):
         raise ValueError("Invalid ptxas output")
     payload = ptx + cubin
     header = struct.pack("<8sIII", b"PHCUBIN1", len(ptx), len(cubin), zlib.crc32(payload))
-    output.write_bytes(header + payload)
+    # Replace the output only once the complete package is on disk.
+    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / "lookup.phcubin"
+        staged.write_bytes(header + payload)
+        staged.replace(output)
 
 
 def main():

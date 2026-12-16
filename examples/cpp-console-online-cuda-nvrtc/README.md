@@ -249,8 +249,10 @@ To run the GPU smoke tests, configure with
 The RawDog PTX tests use a host solver and check full-width hits, misses,
 repeated probes and partial tiles. With Python 3.8+, a compatible
 `ptxas` and a reusable PTX SDK, the tests also check offline assembly,
-cross-table reuse and package rejection. An SDK with the CUDA device-key
-API also enables GPU solver tests. All lookup tests require a visible GPU.
+cross-table reuse and package rejection. CMake checks the selected
+toolkit for `ptxas` first and then searches `PATH`. An SDK with the CUDA
+device-key API also enables GPU solver tests. All lookup tests require
+a visible GPU.
 
 This custom tiling example requires an NVRTC-enabled build.
 
@@ -268,8 +270,10 @@ This custom tiling example requires an NVRTC-enabled build.
 
 ### Offline compilation
 
-Use an SDK with `PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED`. The first
-command builds a table on the CPU and emits PTX for SM 12.0. Replace
+Use an SDK that exports `PhOnlineJitGetCudaPtxSupportedFlags` and supports
+`PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED`. CMake checks imported libraries
+before enabling the two reusable modes. The first command builds a table
+on the CPU and emits PTX for SM 12.0. Replace
 `120` with the target GPU's compute capability. The second command uses
 Python 3.8+ and the CUDA Toolkit's `ptxas` on the build machine. The last
 command loads the package on the target GPU with a different solver seed.
@@ -283,8 +287,13 @@ python3 examples/cpp-console-online-cuda-nvrtc/precompile.py lookup.ptx -o looku
   --cubin lookup.phcubin --probe-count 1048579 --csv-header
 ```
 
-`--emit-only-sm` skips GPU initialization, launching and timing. The
-executable still needs its linked libraries. Leave GPU solving off, set
+`--emit-only-sm` skips GPU initialization, probe generation, launching
+and timing. Specify `--probe-keys-file` to emit membership checks even
+when the probe file is only available at runtime. Offline emission never
+opens it. Use a separate output file for the package, including when
+working with hard links.
+
+The executable still needs its linked libraries. Leave GPU solving off, set
 `PERFECT_HASH_PILOT_CUDA=0` for CompactPilot and omit CSV and analysis
 options. Alternatively, run `rawdog-ptx-reusable` with `--source-out` on
 the target GPU. Pass `--ptxas /path/to/ptxas` to the Python helper if the

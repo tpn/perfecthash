@@ -892,12 +892,7 @@ PhEmitCudaPtx(
     }
 
     Flags = Options->Flags;
-    if (Flags & ~(PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS |
-                  PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS |
-                  PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO |
-                  PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP |
-                  PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED |
-                  PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY)) {
+    if (Flags & ~PH_CUDA_PTX_SUPPORTED_FLAGS) {
         return E_INVALIDARG;
     }
 

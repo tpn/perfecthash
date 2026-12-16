@@ -566,6 +566,18 @@ typedef struct _PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
     uint64_t OrderedKeysDeviceVa;
 } PH_ONLINE_JIT_CUDA_PTX_OPTIONS, *PPH_ONLINE_JIT_CUDA_PTX_OPTIONS;
 
+//
+// Returns the individual PTX flags recognized by this library. The option
+// combination rules above still apply. Available since PARAMETERIZED and
+// DIRECT_ONLY were introduced. Does not require CUDA initialization.
+//
+
+PH_ONLINE_JIT_API
+uint32_t
+PhOnlineJitGetCudaPtxSupportedFlags(
+    void
+    );
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetCudaPtxEx(

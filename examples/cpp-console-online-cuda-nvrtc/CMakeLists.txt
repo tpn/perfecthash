@@ -429,6 +429,8 @@ if(EXISTS "${_ph_headers}/PerfectHashOnlineJit.h")
     endif()
     file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_rawdog_ptx
         REGEX "PhOnlineJitGetCudaPtxEx")
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_reusable_ptx
+        REGEX "PhOnlineJitGetCudaPtxSupportedFlags")
 endif()
 
 # The device-key entry points live in PerfectHashCuda. For an imported
@@ -489,8 +491,9 @@ endif()
 
 # Use the solver checker's configured tools for the online library too.
 # Only exports count. The objdump report can also contain imported names.
-function(ph_check_ptx_dll dll result)
+function(ph_check_ptx_dll dll result reusable)
     set(${result} FALSE PARENT_SCOPE)
+    set(${reusable} FALSE PARENT_SCOPE)
     set(status 1)
     if(_ph_dumpbin)
         execute_process(COMMAND "${_ph_dumpbin}" /nologo /exports "${dll}"
@@ -517,6 +520,9 @@ function(ph_check_ptx_dll dll result)
     if(exports MATCHES "[ \t]PhOnlineJitGetCudaPtxEx([ \t\r\n]|$)" AND
        exports MATCHES "[ \t]PhOnlineJitFreeCudaPtx([ \t\r\n]|$)")
         set(${result} TRUE PARENT_SCOPE)
+        if(exports MATCHES "[ \t]PhOnlineJitGetCudaPtxSupportedFlags([ \t\r\n]|$)")
+            set(${reusable} TRUE PARENT_SCOPE)
+        endif()
     endif()
 endfunction()
 
@@ -544,6 +550,18 @@ function(ph_check_imported_ptx config)
             return !(emit && release);
         }
     ]=] _ph_links_ptx)
+    if(_ph_links_ptx AND _ph_reusable_ptx)
+        # The flags query was introduced with parameterized kernels.
+        # Check the import without executing target code on the host.
+        unset(_ph_links_reusable CACHE)
+        check_cxx_source_compiles([=[
+            #include <PerfectHashOnlineJit.h>
+            int main() {
+                return !(PhOnlineJitGetCudaPtxSupportedFlags() &
+                         PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED);
+            }
+        ]=] _ph_links_reusable)
+    endif()
     cmake_pop_check_state()
     set(runtime "")
     # The SDK finder associates its runtime bundle with the public target,
@@ -554,14 +572,20 @@ function(ph_check_imported_ptx config)
     endif()
     if(WIN32 AND runtime)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${runtime}")
-        ph_check_ptx_dll("${runtime}" _ph_links_runtime)
+        ph_check_ptx_dll("${runtime}" _ph_links_runtime _ph_runtime_reusable)
         if(NOT _ph_links_runtime)
             set(_ph_links_ptx FALSE)
+        endif()
+        if(NOT _ph_runtime_reusable)
+            set(_ph_links_reusable FALSE)
         endif()
     endif()
     if(NOT _ph_links_ptx)
         message(STATUS "Could not verify both PTX entry points. Disabling rawdog-ptx.")
         set(_ph_rawdog_ptx FALSE PARENT_SCOPE)
+    elseif(_ph_reusable_ptx AND NOT _ph_links_reusable)
+        message(STATUS "Could not verify reusable PTX support. Disabling reusable PTX and cubins.")
+        set(_ph_reusable_ptx FALSE PARENT_SCOPE)
     endif()
 endfunction()
 
@@ -581,15 +605,16 @@ endif()
 if(_ph_rawdog_ptx)
     target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
         PH_ONLINE_CUDA_HAS_RAWDOG_PTX)
-    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_reusable_ptx
-        REGEX "^#define PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED ")
     if(_ph_reusable_ptx)
         target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
             PH_ONLINE_CUDA_HAS_REUSABLE_PTX)
     endif()
-elseif(NOT PH_ONLINE_CUDA_ENABLE_NVRTC)
-    message(FATAL_ERROR "To build without NVRTC, select an SDK that provides "
-        "PhOnlineJitGetCudaPtxEx and PhOnlineJitFreeCudaPtx.")
+else()
+    set(_ph_reusable_ptx FALSE)
+    if(NOT PH_ONLINE_CUDA_ENABLE_NVRTC)
+        message(FATAL_ERROR "To build without NVRTC, select an SDK that provides "
+            "PhOnlineJitGetCudaPtxEx and PhOnlineJitFreeCudaPtx.")
+    endif()
 endif()
 
 function(ph_device_pair config)
@@ -955,7 +980,11 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         set_tests_properties(perfecthash.cuda.rawdog_reusable PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
         find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
-        find_program(_ph_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}" NO_DEFAULT_PATH)
+        # Recheck the selected toolkit on every configure. A previous
+        # configuration may have used an older assembler from PATH.
+        unset(_ph_ptxas CACHE)
+        find_program(_ph_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}"
+            PATHS ENV PATH NO_DEFAULT_PATH)
         if(Python3_Interpreter_FOUND AND _ph_ptxas)
             add_test(NAME perfecthash.cuda.rawdog_cubin
                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_precompile.py"
@@ -963,6 +992,8 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
             set_tests_properties(perfecthash.cuda.rawdog_cubin PROPERTIES
                 LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
                 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        else()
+            message(STATUS "Skipping rawdog_cubin test (requires Python 3.8+ and ptxas)")
         endif()
     endif()
 endif()

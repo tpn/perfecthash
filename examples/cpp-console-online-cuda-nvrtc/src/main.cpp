@@ -3925,7 +3925,12 @@ benchmark_result run_benchmark(options const& opts)
   result.key_bytes = build_keys.size() * sizeof(std::uint64_t);
 
   std::vector<std::uint64_t> probe_keys;
-  if (!opts.probe_keys_file.empty()) {
+  if (opts.emit_only_sm) {
+    // Offline emission needs the target and membership flag only. The
+    // probe stream may exist exclusively on the machine running lookup.
+    result.major = opts.emit_only_sm / 10;
+    result.minor = opts.emit_only_sm % 10;
+  } else if (!opts.probe_keys_file.empty()) {
     probe_keys = load_keys_file(opts.probe_keys_file,
                                 opts.max_probe_keys,
                                 max_probe_keys_limit,
@@ -3950,7 +3955,7 @@ benchmark_result run_benchmark(options const& opts)
     result.probe_source = result.key_source;
   }
 
-  if (probe_keys.empty()) {
+  if (!opts.emit_only_sm && probe_keys.empty()) {
     throw std::runtime_error("No probe keys available to benchmark");
   }
   if (is_twophase_lookup && probe_keys.size() > static_cast<std::size_t>(kMaxTwophaseProbeKeys)) {
@@ -4124,8 +4129,6 @@ benchmark_result run_benchmark(options const& opts)
   }
 #ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
   if (opts.emit_only_sm) {
-    result.major = opts.emit_only_sm / 10;
-    result.minor = opts.emit_only_sm % 10;
     emit_rawdog_ptx(opts, table.value, result);
     return result;
   }

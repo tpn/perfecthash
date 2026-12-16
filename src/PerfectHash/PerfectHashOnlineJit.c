@@ -3076,6 +3076,15 @@ PhOnlineJitFreeCudaSource(
 }
 
 PH_ONLINE_JIT_API
+uint32_t
+PhOnlineJitGetCudaPtxSupportedFlags(
+    void
+    )
+{
+    return PH_CUDA_PTX_SUPPORTED_FLAGS;
+}
+
+PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetCudaPtxEx(
     _In_ PH_ONLINE_JIT_TABLE *Table,

@@ -83,6 +83,8 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     REQUIRE(PhOnlineJitCreateTable32Ex(Context, PhOnlineJitHashMultiplyShiftRX,
                                       Keys, 5, Pilot, &Table) == 0);
     char *Text = nullptr;
+    REQUIRE(PhOnlineJitGetCudaPtxSupportedFlags() ==
+            (Bake | Check | Stream | Omit | Parameterized | Direct));
     REQUIRE(PhOnlineJitGetCudaPtxEx(nullptr, nullptr, &Text, nullptr) < 0);
     REQUIRE(PhOnlineJitGetCudaPtxEx(Table, nullptr, nullptr, nullptr) < 0);
     REQUIRE(PhOnlineJitGetCudaPtxEx(Table, nullptr, &Text, nullptr) == 0);

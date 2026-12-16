@@ -775,6 +775,10 @@ if(PERFECTHASH_HAS_CUDA)
             $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
         target_compile_definitions(perfecthash_cuda_ptx_emit_tests PRIVATE PH_TEST_CUDA_PTX)
         target_link_libraries(perfecthash_cuda_ptx_emit_tests PRIVATE CUDA::cudart)
+        # CHM02 loads the solver plugin dynamically at table creation.
+        if(TARGET PerfectHashCuda)
+            add_dependencies(perfecthash_cuda_ptx_emit_tests PerfectHashCuda)
+        endif()
         add_test(NAME perfecthash.cuda.ptx COMMAND perfecthash_cuda_ptx_emit_tests --gpu)
         add_test(NAME perfecthash.cuda.ptx_reuse
             COMMAND perfecthash_cuda_ptx_emit_tests --gpu-reuse)

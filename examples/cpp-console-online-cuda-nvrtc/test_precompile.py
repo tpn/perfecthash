@@ -55,15 +55,29 @@ def check(bench, assembler, folder):
         if f".target sm_{sm}\n".encode() not in original:
             print("SDK lacks a native target for the visible GPU")
             return 77
-        run(*emit, *second, "--emit-only-sm", sm, offline=True)
+        # Offline emission must preserve membership without opening a probe
+        # file or materializing a synthetic probe stream.
+        offline = second.copy()
+        if pilot:
+            offline[offline.index("--probe-keys-file") + 1] = folder / "absent.bin"
+        else:
+            offline[offline.index("--probe-count") + 1] = str((2 * sys.maxsize + 1) // 8)
+        run(*emit, *offline, "--emit-only-sm", sm, offline=True)
         if original != source.read_bytes():
             raise RuntimeError("Compatible tables produced different PTX")
 
         command = [sys.executable, Path(__file__).with_name("precompile.py"), source,
                    "-o", package, "--ptxas", assembler]
+        if not pilot:
+            os.link(source, package)
+            run(*command, error="Choose different paths for source and output")
+            if source.read_bytes() != original:
+                raise RuntimeError("Precompilation overwrote its source through a hard link")
+            package.unlink()
         assembled = subprocess.run(command, text=True, capture_output=True)
         if assembled.returncode:
-            if f"Value 'sm_{sm}' is not defined" in assembled.stderr:
+            if (f"Value 'sm_{sm}' is not defined" in assembled.stderr or
+                    "Unsupported .version" in assembled.stderr):
                 print(assembled.stderr)
                 return 77
             raise RuntimeError(assembled.stderr)
