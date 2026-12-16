@@ -22,6 +22,7 @@ uint64_t index_bytes(PH_ONLINE_JIT_TABLE *table) {
 }
 
 constexpr uint32_t exhausted = 0xE0040081u;
+constexpr uint32_t too_many_elements = 0xE0040083u;
 constexpr uint32_t too_many_keys = 0xE0040202u;
 constexpr uint32_t too_many_edges = 0xE0040314u;
 constexpr uint32_t too_many_vertices = 0xE0040315u;
@@ -44,7 +45,8 @@ Trial wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
     const auto status = PhOnlineJitCreateTable128Ex(
         context, hash, keys.data(), keys.size(), pilot ? compact : 0, &table);
     Owner owner(table, PhOnlineJitReleaseTable);
-    if (uint32_t(status) == too_many_keys ||
+    if (uint32_t(status) == too_many_elements ||
+        uint32_t(status) == too_many_keys ||
         uint32_t(status) == too_many_edges ||
         uint32_t(status) == too_many_vertices) {
         std::cerr << input.family << ": " << method

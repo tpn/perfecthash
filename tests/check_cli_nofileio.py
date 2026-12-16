@@ -138,14 +138,45 @@ with tempfile.TemporaryDirectory() as tmp:
     if count != 64:
         raise AssertionError(count)
 
-    # With no cache, two initial resizes reach the same ordinary graph.
-    count = solve(create, pair, root / "initial-pair", "--NoFileIo",
+    # Both explicit and automatic initial growth override a stale cache.
+    cached_pair.write_bytes(struct.pack("<Q", 16))
+    count = solve(create, pair, root / "initial-pair", "--NoFileIo", previous,
                   "--KeySizeInBytes=8", "--GraphImpl=1", pinned[-1],
                   "--InitialNumberOfTableResizes=2",
                   "--MaxNumberOfTableResizes=2",
                   "--AttemptsBeforeTableResize=16", hash_name="MultiplyShiftRX")
     if count != 64:
         raise AssertionError(count)
+
+    count = solve(create, pair, root / "automatic-pair", "--NoFileIo",
+                  previous, "--KeySizeInBytes=8", "--GraphImpl=1",
+                  "--Seeds=1073741826,1207959559",
+                  "--AutoResizeWhenKeysToEdgesRatioExceeds=0.1",
+                  "--MaxNumberOfTableResizes=1",
+                  "--AttemptsBeforeTableResize=16", hash_name="MultiplyShiftRX")
+    if count != 32 or cache_bytes(cached_pair) != struct.pack("<Q", 16):
+        raise AssertionError(count)
+
+    # No grow attempt can run before this solve budget expires.
+    count = solve(create, pair, root / "limited-pair", "--NoFileIo",
+                  "--KeySizeInBytes=8", pinned[-1], "--FixedAttempts=16",
+                  "--AttemptsBeforeTableResize=32", hash_name="MultiplyShiftRX")
+    if count != 16:
+        raise AssertionError(count)
+
+    # A rejected split must also close the writable size stream on failure.
+    rejected = root / "Rejected.8.keys"
+    rejected.write_bytes(pair.read_bytes())
+    solve(create, rejected, root / "rejected-pair", "--GraphImpl=1",
+          "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=0",
+          "--AttemptsBeforeTableResize=16", "--Seeds=1073741826,1073741831",
+          hash_name="MultiplyShiftRX", expected_error=0xE0040230)
+    if cache_bytes(Path(f"{rejected}:Chm01_MultiplyShiftRX_And.TableSize")):
+        raise AssertionError("The rejected projection left a stale size")
+
+    solve(create, pair, root / "pinned-modulus", "--NoFileIo",
+          "--KeySizeInBytes=8", "--Seeds=1,1", mask="Modulus",
+          hash_name="MultiplyShiftRX", expected_error=0xE0040230)
 
     # A nonzero original minimum can become zero only after projection.
     # Exercise the shared solver selection through the file-backed CLI.

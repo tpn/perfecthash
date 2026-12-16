@@ -715,6 +715,7 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   keys.push_back(prefix | 0x80000000u);
   solve(keys, PhOnlineJitHashMultiplyShiftR, {1, 1, 0x2020}, split);
   solve(keys, PhOnlineJitHashMultiplyShiftR, {2, 2, 0x0101}, split);
+  solve(keys, PhOnlineJitHashMultiplyShiftR, {2, 2, 1}, split);
   solve(keys, PhOnlineJitHashMulshrolate4RX, {1, 1, 0x060600, 1, 1}, split);
 
   solve(keys, PhOnlineJitHashMulshrolate4RX,

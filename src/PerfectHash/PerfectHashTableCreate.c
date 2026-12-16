@@ -50,8 +50,7 @@ _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
 (STDAPICALLTYPE PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS)(
-    _In_ PPERFECT_HASH_TABLE Table,
-    _Out_ PBOOLEAN DefaultThreshold
+    _In_ PPERFECT_HASH_TABLE Table
     );
 typedef PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
       *PPERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS;
@@ -109,6 +108,23 @@ PhProjectionForcesCycle(
     }
 
     //
+    // A zero product stays zero through all later transformations,
+    // including an unpinned shift or rotation. XorShiftMultiplyRX
+    // transforms its input before multiplying, so it is different.
+    //
+
+    Words = (PULONG)Keys->KeyArrayBaseAddress;
+    if (HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
+        !((Values[0] | Values[1]) & 1u)) {
+        for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
+            if (!(Words[Index] * Values[0]) &&
+                !(Words[Index] * Values[1])) {
+                return TRUE;
+            }
+        }
+    }
+
+    //
     // Odd multipliers permute the class. Two even multipliers collapse
     // pairs differing in the high bit, or map the singleton to zero.
     //
@@ -162,6 +178,8 @@ PhProjectionForcesCycle(
     if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
         ULONG Bits = 4;
         ULONG Shift;
+        ULONG Cap = Context->FixedAttempts ?
+                    Context->FixedAttempts : Context->MaxAttempts;
         ULONG Initial = Context->InitialResizes;
         ULONG Limit = Context->ResizeLimit;
         ULONGLONG Size = Table->RequestedNumberOfTableElements.QuadPart;
@@ -170,6 +188,15 @@ PhProjectionForcesCycle(
             Keys->KeysToEdgesRatio >
                 Table->AutoResizeWhenKeysToEdgesRatioExceeds) {
             Initial = 1;
+        }
+
+        //
+        // GraphReset checks resize before stopping at the attempt
+        // limit. A smaller cap prevents the first resize entirely.
+        //
+
+        if (Cap && Cap < Context->ResizeTableThreshold) {
+            Limit = Initial;
         }
         if (Size && !Initial) {
             Bits = 1;
@@ -199,7 +226,6 @@ PhProjectionForcesCycle(
     }
 
     Hash = SeededHashExRoutines[HashFunctionId];
-    Words = (PULONG)Keys->KeyArrayBaseAddress;
     for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
         Pair.QuadPart = Hash(Words[Index], Values, Mask);
         if (Pair.LowPart == Pair.HighPart) {
@@ -314,7 +340,6 @@ Return Value:
     HRESULT CreateValuesResult;
     ULONG NumberOfSeeds;
     ULONG NumberOfMasks;
-    BOOLEAN DefaultThreshold;
     PCSEED_MASKS SeedMasks;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     PPERFECT_HASH_FILE TableSizeFile = NULL;
@@ -561,7 +586,11 @@ Return Value:
     CompletePerfectHashTableInitialization(Table);
 
     if (!Table->IndexImplString) {
-        Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
+        if (Keys->State.HasNewProjection && IsModulusMasking(MaskFunctionId)) {
+            Result = PH_E_NOT_IMPLEMENTED;
+        } else {
+            Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
+        }
         goto Error;
     }
 
@@ -571,8 +600,7 @@ Return Value:
 
     Table->TableCreateParameters = TableCreateParameters;
 
-    Result = PerfectHashTableValidateCreateParameters(Table,
-                                                       &DefaultThreshold);
+    Result = PerfectHashTableValidateCreateParameters(Table);
     if (FAILED(Result)) {
         PH_ERROR(ValidateTableCreateParameters, Result);
         goto Error;
@@ -641,11 +669,11 @@ Return Value:
         if (Table->GraphImpl != 3 || IsModulusMasking(MaskFunctionId) ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
-            goto Error;
+            goto CloseTableSizeFile;
         }
         Table->TableCreateFlags.UseBipartiteGraph = TRUE;
         Table->State.UsingBipartite = TRUE;
-        if (DefaultThreshold) {
+        if (Table->State.UseDefaultResizeThreshold) {
             Context->ResizeTableThreshold =
                 BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD;
         }
@@ -653,7 +681,7 @@ Return Value:
         CompletePerfectHashTableInitialization(Table);
         if (!Table->IndexImplString) {
             Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
-            goto Error;
+            goto CloseTableSizeFile;
         }
     }
 
@@ -699,6 +727,8 @@ Return Value:
     }
 
     RELEASE(Table->OutputPath);
+
+CloseTableSizeFile:
 
     //
     // Use an empty (0) end of file if we're ignoring previous table size, or
@@ -838,8 +868,7 @@ End:
 _Use_decl_annotations_
 HRESULT
 PerfectHashTableValidateCreateParameters(
-    PPERFECT_HASH_TABLE Table,
-    PBOOLEAN DefaultThreshold
+    PPERFECT_HASH_TABLE Table
     )
 /*++
 
@@ -850,9 +879,6 @@ Routine Description:
 Arguments:
 
     Table - Supplies a pointer to the table.
-
-    DefaultThreshold - Receives whether a split graph should use its
-        default attempt threshold.
 
 Return Value:
 
@@ -1294,13 +1320,14 @@ Return Value:
     // If no resize threshold or resize limit has been set, use the defaults.
     //
 
-    *DefaultThreshold = (!SawResizeThreshold &&
-                         !SawFixedAttempts &&
-                         !SawMinAttempts &&
-                         !SawMaxAttempts &&
-                         !Table->TableCreateFlags.FindBestGraph);
+    Table->State.UseDefaultResizeThreshold = (
+        !SawResizeThreshold && !SawFixedAttempts && !SawMinAttempts &&
+        !SawMaxAttempts && !Table->TableCreateFlags.FindBestGraph
+    );
     if (!SawResizeThreshold) {
-        if (*DefaultThreshold && Table->State.UsingBipartite) {
+        if (Table->State.UseDefaultResizeThreshold &&
+            (Table->TableCreateFlags.UseBipartiteGraph ||
+             Table->TableCreateFlags.UseFastRange)) {
             Context->ResizeTableThreshold =
                 BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD;
         } else {

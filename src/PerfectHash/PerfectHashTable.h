@@ -94,10 +94,17 @@ typedef union _PERFECT_HASH_TABLE_STATE {
         ULONG CoverageUsesAssigned16:1;
 
         //
+        // The caller left the attempt threshold and solve limits at
+        // their defaults. Select the threshold for the final graph.
+        //
+
+        ULONG UseDefaultResizeThreshold:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:23;
+        ULONG Unused:22;
     };
     LONG AsLong;
     ULONG AsULong;
