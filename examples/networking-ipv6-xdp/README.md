@@ -99,11 +99,11 @@ git -C build/ubpf switch --detach 59f74ef200ccb346a9d6e0b67bfc361f8afea12e
 cmake -S build/ubpf -B build/vm -DCMAKE_BUILD_TYPE=Release \
   -DUBPF_ENABLE_INSTALL=ON -DUBPF_SKIP_EXTERNAL=ON \
   -DUBPF_INSTALL_GIT_HOOKS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/build/sdk"
-cmake --build build/vm --target install
+cmake --build build/vm --config Release --target install
 cmake -S . -B build/xdp -DNETWORKING_TEST_XDP=ON \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${PH_SDK:?};$PWD/build/sdk"
-cmake --build build/xdp
-ctest --test-dir build/xdp --output-on-failure -V
+cmake --build build/xdp --config Release
+ctest --test-dir build/xdp -C Release --output-on-failure -V
 )
 ```
 
@@ -136,6 +136,12 @@ a complete and a truncated payload, the Don't Fragment flag, fragment
 offsets, unsupported headers, a missing map value and an uninitialized
 value. Only use this harness on trusted, locally generated objects.
 
+The `multipart-xdp` test checks that 262,144 generated keys produce
+multiple CompactPilot parts and replays members and misses. The
+`relative-xdp` test reads `test-ipv4.keys` as four consecutive network-order
+addresses in 16 bytes. Its working directory has
+an invalid file of the same name to catch path resolution errors.
+
 The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
 files above for the five-million-rule case and reconfigure the same build.
 Relative values of `NETWORKING_IPV4_KEYS` start in this example's source
@@ -144,8 +150,8 @@ and image sizes printed exclude builder scratch and kernel overhead.
 
 ```sh
 cmake -S . -B build/xdp -DNETWORKING_IPV4_KEYS="$PWD/build/rules/ipv4.bin" &&
-  cmake --build build/xdp &&
-  ctest --test-dir build/xdp --no-tests=error -R '^extra-xdp$' -V
+  cmake --build build/xdp --config Release &&
+  ctest --test-dir build/xdp -C Release --no-tests=error -R '^extra-xdp$' -V
 ```
 
 The classifier drops matching source addresses in untagged, unfragmented

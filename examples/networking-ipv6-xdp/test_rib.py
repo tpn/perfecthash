@@ -97,6 +97,17 @@ class RibTest(unittest.TestCase):
                 self.assertEqual(failure.returncode, 1)
                 self.assertIn("invalid network record", failure.stderr)
 
+    def test_truncated_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rib, output = Path(tmp) / "rib.bz2", Path(tmp) / "fixture"
+            rib.write_bytes(bz2.compress(record(2, 0, b""))[:-1])
+            result = subprocess.run(
+                [sys.executable, "-B", Path(__file__).with_name("extract_rib.py"),
+                 "4", rib, output], capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(output.exists())
+
     def test_output_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             first, second = Path(tmp) / "first", Path(tmp) / "second"

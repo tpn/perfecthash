@@ -3,11 +3,13 @@
 """Compile one static rule set and check the XDP section before offline replay."""
 
 import argparse
+import re
 import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
+from make_flows import permute
 from test_commands import commands
 from test_rules import synthetic_rules
 
@@ -82,6 +84,7 @@ def main():
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--keys", type=Path)
     inputs.add_argument("--synthetic", action="store_true")
+    inputs.add_argument("--multipart", action="store_true")
     parser.add_argument("--commands", nargs=argparse.REMAINDER, required=True)
     args = parser.parse_args()
     args.emit, args.replay = commands(args.commands)
@@ -91,6 +94,11 @@ def main():
             args.keys = out / "rules.bin"
             args.keys.write_bytes(synthetic_rules())
             check_collision(args, out)
+        elif args.multipart:
+            args.keys = out / "multipart.bin"
+            with args.keys.open("xb") as stream:
+                for index in range(262144):
+                    stream.write(permute(index).to_bytes(4, "big"))
         exercise(args, out)
 
 
@@ -108,7 +116,8 @@ def check_collision(args, out):
 
 def exercise(args, out):
     source = Path(__file__).with_name("classifier.bpf.c")
-    for mode in ("chm", "pilot"):
+    modes = ("pilot",) if args.multipart else ("chm", "pilot")
+    for mode in modes:
         prefix = out / mode
         header = prefix.with_suffix(".h")
         image = prefix.with_suffix(".bin")
@@ -116,6 +125,11 @@ def exercise(args, out):
         raw = prefix.with_suffix(".insns")
         print(mode, flush=True)
         run(*args.emit, mode, args.keys, header, image)
+        if args.multipart:
+            match = re.search(r"^#define PARTS (\d+)U$", header.read_text(), re.MULTILINE)
+            if not match or int(match.group(1)) < 2:
+                raise ValueError("expected a multipart CompactPilot table")
+            print(f"parts={match.group(1)}", flush=True)
         run(args.clang, "-target", "bpf", "-O2", "-g", "-Wall", "-Werror",
             "-Werror=declaration-after-statement", "-I", args.arch_include,
             "-I", args.bpf_include, "-include", header, "-c", source, "-o", elf)

@@ -128,18 +128,30 @@ if(NETWORKING_TEST_XDP)
                      "${emit_launcher}" "${emit_emulator}" "$<TARGET_FILE:emit-ipv4>"
                      "${replay_launcher}" "${replay_emulator}" "$<TARGET_FILE:replay-ipv4>")
         endfunction()
+        function(add_fixture_replay name fixture)
+            if(NOT fixture MATCHES "^/")
+                set(fixture "${CMAKE_CURRENT_SOURCE_DIR}/${fixture}")
+            endif()
+            add_xdp_replay(${name} "--keys=${fixture}")
+        endfunction()
+
         add_xdp_replay(offline-xdp --synthetic)
-        set_tests_properties(offline-xdp PROPERTIES TIMEOUT 300)
+        add_xdp_replay(multipart-xdp --multipart)
+        set_tests_properties(offline-xdp multipart-xdp PROPERTIES TIMEOUT 300)
+
+        # An invalid namesake in the test working directory must never
+        # shadow a source-relative fixture.
+        set(shadow "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/networking-relative")
+        file(MAKE_DIRECTORY "${shadow}")
+        file(WRITE "${shadow}/test-ipv4.keys" "bad")
+        add_fixture_replay(relative-xdp test-ipv4.keys)
+        set_tests_properties(relative-xdp PROPERTIES WORKING_DIRECTORY "${shadow}")
 
         # FILEPATH cache initialization would anchor an untyped value at
         # the configure process's working directory.
         set(NETWORKING_IPV4_KEYS "" CACHE STRING "Optional additional IPv4 fixture")
         if(NOT NETWORKING_IPV4_KEYS STREQUAL "")
-            set(fixture "${NETWORKING_IPV4_KEYS}")
-            if(NOT fixture MATCHES "^/")
-                set(fixture "${CMAKE_CURRENT_SOURCE_DIR}/${fixture}")
-            endif()
-            add_xdp_replay(extra-xdp "--keys=${fixture}")
+            add_fixture_replay(extra-xdp "${NETWORKING_IPV4_KEYS}")
             set_tests_properties(extra-xdp PROPERTIES TIMEOUT 600)
         endif()
     endif()
