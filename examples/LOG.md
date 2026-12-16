@@ -183,3 +183,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 checked short endpoint probes independently of lexical
   order, pruned exhausted gap ranges and used native wide arguments
   in the Windows benchmark. Added a Unicode input-directory test.
+- 2026-12-15 required the SDK probe to link despite compile-only
+  toolchain defaults. Tested a missing export library, a shorter finite
+  miss after a gap and generated hit IDs with nested payloads.

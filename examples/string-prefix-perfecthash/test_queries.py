@@ -198,6 +198,33 @@ class QueryTest(unittest.TestCase):
         self.assertEqual(len(miss), 10)
         self.assertFalse(any(miss.startswith(k) for k in keys))
 
+    def test_gap_before_shorter_match(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        keys = [chr(c) for c in range(32, 127) if chr(c) not in ("a", "b")]
+        keys.extend(["a!x", "a/p"])
+        keys.extend("b" + chr(c) for c in range(32, 127))
+        terminals = module["shortest_prefixes"](keys)
+        self.assertEqual(
+            module["prefix_miss"](terminals, set(keys), "/payload"), "a!/payload"
+        )
+
+    def test_longer_generated_hit(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.require_publish(root)
+            keys = Path(root) / "keys"
+            keys.write_bytes(b"/v1\n/v1/payload\n")
+            out = Path(root) / "data"
+            subprocess.run(
+                [
+                    sys.executable, "-I", str(Path(__file__).with_name("queries.py")),
+                    str(keys), str(out), "longest", "--count", "20", "--miss", "0",
+                ],
+                check=True,
+            )
+            rows = (out / "queries.tsv").read_bytes().splitlines()
+            self.assertEqual(len(rows), 20)
+            self.assertEqual(set(rows), {b"1\t/v1/payload", b"1\t/v1/payload/payload"})
+
     def test_finite_neighbors(self):
         neighbor = runpy.run_path(str(Path(__file__).with_name("queries.py")))[
             "has_neighbor"

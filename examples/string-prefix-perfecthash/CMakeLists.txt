@@ -10,25 +10,32 @@ find_package(PerfectHash CONFIG REQUIRED)
 
 include(CMakePushCheckState)
 include(CheckCXXSourceCompiles)
-cmake_push_check_state(RESET)
-set(CMAKE_REQUIRED_LIBRARIES PerfectHash::PerfectHashOnlineCore)
-unset(PH_STRING_SDK CACHE)
-check_cxx_source_compiles([=[
-    #include <PerfectHash/PerfectHashOnlineJit.h>
-    int main() {
-        PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
-        auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
-        auto volatile Data = &PhOnlineJitGetCudaTableData;
-        auto volatile Free = &PhOnlineJitFreeCudaTableData;
-        D.Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
-        return !(Get && Data && Free && D.Flags);
-    }
-]=] PH_STRING_SDK)
-cmake_pop_check_state()
-if(NOT PH_STRING_SDK)
-    message(FATAL_ERROR "PhString needs fixed-size creation and CHM export. "
-        "Install the online-rawdog-jit SDK from this revision (see README.md).")
-endif()
+function(check_string_sdk)
+    # Require a successful link even if the toolchain normally probes
+    # compilation only. Leave the caller's try-compile mode unchanged.
+    cmake_push_check_state(RESET)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    set(CMAKE_REQUIRED_LIBRARIES PerfectHash::PerfectHashOnlineCore)
+    unset(PH_STRING_SDK CACHE)
+    check_cxx_source_compiles([=[
+        #include <PerfectHash/PerfectHashOnlineJit.h>
+        int main() {
+            PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+            auto volatile Create = &PhOnlineJitCreateTable32Ex;
+            auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
+            auto volatile Data = &PhOnlineJitGetCudaTableData;
+            auto volatile Free = &PhOnlineJitFreeCudaTableData;
+            D.Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+            return !(Create && Get && Data && Free && D.Flags);
+        }
+    ]=] PH_STRING_SDK)
+    cmake_pop_check_state()
+    if(NOT PH_STRING_SDK)
+        message(FATAL_ERROR "PhString needs fixed-size creation and CHM export. "
+            "Install the online-rawdog-jit SDK from this revision (see README.md).")
+    endif()
+endfunction()
+check_string_sdk()
 
 add_library(PhString STATIC src/PhString.cpp)
 target_compile_features(PhString PUBLIC cxx_std_17)
@@ -78,6 +85,7 @@ if(BUILD_TESTING)
         include(CheckCXXSourceRuns)
         function(test_isa name flag width)
             cmake_push_check_state(RESET)
+            set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
             set(CMAKE_REQUIRED_FLAGS "${flag}")
             unset(PH_RUNS_${name} CACHE)
             check_cxx_source_runs("
