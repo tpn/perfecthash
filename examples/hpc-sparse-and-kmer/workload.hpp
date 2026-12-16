@@ -109,10 +109,11 @@ struct Workload {
         Require(In.is_open(), "cannot open matrix file");
         std::string Line, Field, Shape;
         std::getline(In, Line);
-        constexpr auto Header = "%%MatrixMarket matrix coordinate ";
-        Require(Line.rfind(Header, 0) == 0, "expected coordinate Matrix Market");
-        std::istringstream Meta(Line.substr(std::string(Header).size()));
-        Meta >> Field >> Shape;
+        std::istringstream Meta(Line);
+        std::string Banner, Object, Format;
+        Require(bool(Meta >> Banner >> Object >> Format >> Field >> Shape) &&
+                Banner == "%%MatrixMarket" && Object == "matrix" &&
+                Format == "coordinate", "expected coordinate Matrix Market");
         Meta >> std::ws;
         Require(Meta.eof(), "invalid matrix header");
         Require((Shape == "general" || Shape == "symmetric") &&
@@ -180,9 +181,17 @@ struct Workload {
     void Assemble()
     {
         Assembly = true;
-        Keys = Probes;
-        std::sort(Keys.begin(), Keys.end());
-        Keys.erase(std::unique(Keys.begin(), Keys.end()), Keys.end());
+        // Release duplicate coordinates before allocating CSR and indexes.
+        {
+            auto Sorted = Probes;
+            std::sort(Sorted.begin(), Sorted.end());
+            const auto End = std::unique(Sorted.begin(), Sorted.end());
+            if (End == Sorted.end()) {
+                Keys.swap(Sorted);
+            } else {
+                Keys.assign(Sorted.begin(), End);
+            }
+        }
         Expected.resize(Keys.size());
         for (Key K : Probes) {
             ++Expected[std::lower_bound(Keys.begin(), Keys.end(), K) - Keys.begin()];

@@ -355,7 +355,8 @@ struct Device {
         Table.SizeOfStruct = sizeof(Table);
         Check(PhOnlineJitGetCudaDeviceTable(Raw,&Table));
         Index Slots;
-        Require(Index::make(Slots, Table), "invalid Pilot descriptor");
+        Require(Index::make(Slots, Table) && Slots.Count == N,
+                "invalid Pilot descriptor");
         Sync();
         const auto Build = Start.Ns();
         const size_t Bytes = Table.Descriptor.TableDataSizeInBytes;

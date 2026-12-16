@@ -144,3 +144,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 rejected unsupported PTHash inputs before allocation, declared
   the Rust toolchain requirement and charged cuco assembly routing to
   index storage.
+- 2026-12-15 preserved PTHash export while checking its benchmark bounds,
+  covered unset CPU selection and slot accounting, accepted whitespace
+  between matrix header fields and released duplicate mesh storage.

@@ -203,16 +203,18 @@ int main(int argc, char **argv) try
 {
     using namespace hpc;
     Workload W;
+    const std::string Kind = argc > 1 ? argv[1] : "";
+    const bool Export = Kind == "export" && argc == 6;
 #ifdef WITH_PTHASH
-    Require(argc == 5 && std::string(argv[1]) == "keys",
-            "usage: sparse-pthash keys N Q MISS_PERCENT");
-    W.Dictionary(Parse(argv[2], 65536, 600000000),
-                 Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
+    Require(Export || (Kind == "keys" && argc == 5),
+            "usage: sparse-pthash keys N Q MISS_PERCENT (N >= 65536) "
+            "or export N Q MISS_PERCENT PREFIX");
 #else
-    Require(argc == 3 || argc == 5 || argc == 6,
-            "usage: sparse-bench hex|tet SIDE, matrix FILE, or keys|tensor|graph N Q MISS_PERCENT");
-    const std::string Kind = argv[1];
-    if (Kind == "export" && argc == 6) {
+    Require(Export || argc == 3 || argc == 5,
+            "usage: hex|tet SIDE, matrix FILE, keys|tensor|graph N Q MISS_PERCENT "
+            "or export N Q MISS_PERCENT PREFIX");
+#endif
+    if (Export) {
         W.Dictionary(Parse(argv[2], 1024, 600000000),
                      Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
         const std::string Prefix = argv[5];
@@ -227,8 +229,13 @@ int main(int argc, char **argv) try
         W.Sparse(Kind == "graph", Parse(argv[2], 64, 262144),
                  Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
     } else if (Kind == "keys" && argc == 5) {
-        W.Dictionary(Parse(argv[2], 1024, 600000000),
-                     Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
+        const Row N = Parse(argv[2], 1, 600000000);
+#ifdef WITH_PTHASH
+        Require(N >= 65536, "dense PTHash baseline needs at least 65536 keys");
+#else
+        Require(N >= 1024, "number out of range");
+#endif
+        W.Dictionary(N, Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
     } else {
         Require(argc == 3, "unexpected arguments");
         if (Kind == "matrix") {
@@ -239,7 +246,6 @@ int main(int argc, char **argv) try
         }
         W.Assemble();
     }
-#endif
     omp_set_dynamic(0);
     Row Threads = 0;
 #ifndef WITH_CUDA

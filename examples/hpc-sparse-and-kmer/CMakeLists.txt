@@ -115,7 +115,7 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME ${name} COMMAND ${CMAKE_COMMAND}
             "-DEXE=$<TARGET_FILE:${exe}>" "-DMODE=${mode}" "-DARG=${arg}"
-            "-DCODE=${code}" "-DEXPECT=${expect}"
+            "-DCODE=${code}" "-DEXPECT=${expect}" "-DEXTRA=${ARGN}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-command.cmake")
         set_tests_properties(${name} PROPERTIES TIMEOUT 120
             ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
@@ -147,6 +147,10 @@ if(BUILD_TESTING)
     check_command(sparse.trailing sparse-bench matrix trailing 0
         "csr,assembly,3,3,0,[0-9]+,36,")
     check_command(sparse.reject sparse-bench hex 0 1 "number out of range")
+    add_test(NAME sparse.default_cpu COMMAND "${CMAKE_COMMAND}" -E env
+        --unset=PERFECT_HASH_PILOT_CUDA OMP_NUM_THREADS=2
+        "$<TARGET_FILE:sparse-bench>" keys 65536 8193 50)
+    set_tests_properties(sparse.default_cpu PROPERTIES TIMEOUT 120)
     check_command(sparse.reject_cuda sparse-bench hex 3 1 "set PERFECT_HASH_PILOT_CUDA=0")
     set_tests_properties(sparse.reject_cuda PROPERTIES
         ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=1")
@@ -166,10 +170,12 @@ if(BUILD_TESTING)
         add_test(NAME gpu.hits COMMAND sparse-gpu keys 65536 8193 0)
         add_test(NAME gpu.miss COMMAND sparse-gpu keys 65536 8193 100)
         set_tests_properties(gpu.general gpu.symmetric gpu.graph gpu.tensor gpu.hex gpu.tet gpu.hits gpu.miss
-            PROPERTIES RESOURCE_LOCK cuda_gpu TIMEOUT 120)
+            PROPERTIES RESOURCE_LOCK cuda_gpu TIMEOUT 120
+            ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
     endif()
     if(PTHASH_ROOT)
         check_command(pt.reject sparse-pthash matrix invalid 1 "usage: sparse-pthash")
+        check_command(pt.minimum sparse-pthash keys 65535 1 "at least 65536 keys" 1 0)
         add_test(NAME pt.hits COMMAND sparse-pthash keys 65536 8193 0)
         add_test(NAME pt.mixed COMMAND sparse-pthash keys 65536 8193 50)
         set_tests_properties(pt.hits pt.mixed PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0" TIMEOUT 120)
@@ -180,11 +186,17 @@ if(BUILD_TESTING)
     find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         if(PTRHASH_BINARY)
-            add_test(NAME sparse.ptrhash COMMAND "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptrhash.py"
-                "$<TARGET_FILE:sparse-bench>" "${PTRHASH_BINARY}")
-            set_tests_properties(sparse.ptrhash PROPERTIES TIMEOUT 120
-                ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
+            function(test_export name exe)
+                add_test(NAME ${name} COMMAND "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptrhash.py"
+                    "$<TARGET_FILE:${exe}>" "${PTRHASH_BINARY}")
+                set_tests_properties(${name} PROPERTIES TIMEOUT 120
+                    ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
+            endfunction()
+            test_export(sparse.ptrhash sparse-bench)
+            if(PTHASH_ROOT)
+                test_export(pt.export sparse-pthash)
+            endif()
         endif()
         add_test(NAME sparse.dimensions COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/dimensions.py" "$<TARGET_FILE:sparse-bench>")

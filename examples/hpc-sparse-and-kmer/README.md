@@ -11,7 +11,7 @@ ctest --test-dir build/sparse --output-on-failure
 export OMP_NUM_THREADS=8 OMP_PROC_BIND=false PERFECT_HASH_PILOT_CUDA=0
 build/sparse/sparse-bench hex 34
 build/sparse/sparse-bench tet 42
-build/sparse/sparse-bench matrix sme3Dc.mtx
+build/sparse/sparse-bench matrix examples/hpc-sparse-and-kmer/tests/general.mtx
 build/sparse/sparse-bench keys 10000000 10000000 50
 ```
 
@@ -85,8 +85,10 @@ on the host that will run them.
   number of unique entries. The cached scatter method pays for a binary search per
   contribution at setup. The assembly payload is the dense 32-bit count
   array. CompactPilot needs a 32-bit slot-to-row permutation per key.
-  The warp variant combines equal destinations among participating lanes
-  on capable GPUs. Unit weights make the integer check order independent.
+  Compare plain Pilot to the other methods for one atomic per update.
+  The additional Pilot warp variant combines equal destinations among
+  participating lanes on capable GPUs. Only Pilot has this variant here.
+  Unit weights make the integer check order independent.
 - Chm02 solves on the GPU for square patterns with at most 65,536 nodes
   and at least 1,024 entries. Sorted packed coordinates can be losslessly
   downsized to 32 bits in this range. Setup includes the host API solve,
@@ -103,10 +105,12 @@ on the host that will run them.
   of an even suffix, keeping the row present.
 - Checked Pilot uses split 8-byte keys and 4-byte row IDs or packed
   16-byte entries. The packed variant charges padding to index bytes.
-  cuco::static_map uses one lane per query and target load 0.75. Its
-  verification and payload counts include empty slots. GPU thread count
-  zero denotes a CUDA run. GPU timing includes launch and completion,
-  with input uploads and output validation outside the interval.
+  cuco::static_map uses one lane per query and target load 0.75. Storage
+  includes empty slots. Each slot holds a verification key and a row ID.
+  Checked lookup returns that ID as payload. In assembly the ID is part
+  of the index and only the CSR counters count as payload.
+- Thread count zero denotes a CUDA run. GPU timing includes launch and
+  completion, with input uploads and output validation outside the interval.
 
 The reported array sizes describe the representation required for a pass.
 They exclude retained reference arrays. Peak construction memory can be
@@ -121,7 +125,8 @@ with a fixed seed in one standard library build. Use the exporter for
 byte-identical input to upstream PtrHash with Rust 1.88 or newer.
 Keep compiler and standard library versions fixed when repeating a
 comparison. Pass a fresh prefix to the exporter because it replaces all
-three files.
+three files. The PTHash executable also supports this export command.
+Its dense benchmark requires at least 65,536 keys.
 
 ```sh
 set -e
