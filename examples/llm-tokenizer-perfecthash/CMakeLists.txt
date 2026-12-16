@@ -82,19 +82,13 @@ if(WIN32)
         if(TARGET PerfectHash::PerfectHashCuda)
             get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
             find_program(dumpbin NAMES dumpbin HINTS "${linker_dir}")
-            if(dumpbin)
-                set(tool dumpbin)
-                set(inspector "${dumpbin}")
-            else()
-                set(tool objdump)
-                set(inspector "${CMAKE_OBJDUMP}")
-            endif()
             get_filename_component(toolkit "${cudart_dll}" DIRECTORY)
             set(stage_solver COMMAND "${CMAKE_COMMAND}"
                 "-Dsolver=$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
                 "-Dout=$<TARGET_FILE_DIR:ph_bpe>"
                 "-Dstartup=${runtime_name}" "-Dtoolkit=${toolkit}"
-                "-Dtool=${tool}" "-Dinspector=${inspector}"
+                "-Dconfigured_dumpbin=${dumpbin}" "-Dlinker_dir=${linker_dir}"
+                "-Dobjdump=${CMAKE_OBJDUMP}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/StageSolverRuntime.cmake")
         endif()
     endif()

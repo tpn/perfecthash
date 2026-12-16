@@ -140,3 +140,9 @@ This file is append-only. Add new entries at the end with an explicit date.
   memcheck reported zero errors and zero leaked bytes.
 - Handled CPU byte-only vocabularies, limited corpus verification to one
   file at a time and staged DLLs for the Windows Python consumer.
+- Split trie and CUDA prefix model setup and accounted for GPU setup
+  separately in the tokenizer examples. Added a larger-pilot regression,
+  an upload-device guard and a test for ambiguous BPE rule recovery.
+- Preserved CRLF in training inputs. Exercised Windows solver runtime
+  staging with cross-compiled PE fixtures, including a failing inspector,
+  a missing runtime and different CUDA majors.

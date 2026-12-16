@@ -34,7 +34,7 @@ def main():
         pattern = regex.compile(enc._pat_str)
         vocab = enc._mergeable_ranks
         rules = merges(vocab)
-        cache = train(enc, args.train.read_text("utf-8"), 250000) if args.train else {}
+        cache = train(enc, args.train.read_bytes().decode("utf-8"), 250000) if args.train else {}
         model = Model(vocab, rules, cache, True)
         for mode in ["cpu", *args.gpu]:
             if mode != "cpu":

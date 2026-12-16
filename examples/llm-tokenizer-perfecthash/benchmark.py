@@ -95,7 +95,7 @@ def main():
         parser.error("positive trials and training data for nonzero capacities required")
     source = args.input.read_bytes()
     source.decode()
-    training = args.train.read_text("utf-8") if args.train else ""
+    training = args.train.read_bytes().decode("utf-8") if args.train else ""
     enc = tiktoken.get_encoding(args.encoding)
     rule_ms, rules = timed(lambda: merges(enc._mergeable_ranks))
     pattern = regex.compile(enc._pat_str)
