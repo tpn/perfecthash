@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise two real BulkCreate ranks on a single CUDA device."""
 
+import csv
 import json
 import os
 import struct
@@ -43,6 +44,24 @@ def check_cancellation(exe, lib, early):
                 )
             results.append(bulk.check_rank(args, files, rank, 2, cmd, proc.returncode))
         tables = bulk.combine(files, results, fd)
+    # A long remark appears in its own column and in the command.
+    wide = keys.parent / "wide"
+    wide.mkdir()
+    remark = "x" * 16000
+    env.pop(bulk.BOUND_FD)
+    subprocess.run(
+        [*bulk.command(args, 0, wide, 2), f"--Remark={remark}"],
+        cwd=wide,
+        env=env,
+        timeout=60,
+        check=True,
+    )
+    (report,) = wide.glob("PerfectHashBulkCreate*.csv")
+    with report.open(newline="") as stream:
+        rows = list(csv.DictReader(stream, strict=True))
+    if len(rows) != 2 or any(row["Remark"] != remark for row in rows):
+        raise AssertionError("Missing or truncated BulkCreate remarks")
+
     # Direct BulkCreate must reject a descriptor without shrink/grow seals.
     invalid = keys.parent / "invalid"
     invalid.mkdir()

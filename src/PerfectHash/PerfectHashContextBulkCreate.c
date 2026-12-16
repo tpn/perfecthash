@@ -30,6 +30,20 @@ Abstract:
 #include <sys/stat.h>
 
 //
+// Linux UAPI values for libc headers that predate memfd seals.
+//
+
+#ifndef F_GET_SEALS
+#define F_GET_SEALS 1034
+#endif
+#ifndef F_SEAL_SHRINK
+#define F_SEAL_SHRINK 0x0002
+#endif
+#ifndef F_SEAL_GROW
+#define F_SEAL_GROW 0x0004
+#endif
+
+//
 // Private BulkCreate launcher protocol. The launcher owns the inherited
 // memfd and immutable directory. A cache line per input holds the only
 // mutable value, its one-based global winner (zero until first success).
@@ -735,17 +749,45 @@ Return Value:
 
     if (TableCreateFlags.DisableCsvOutputFile == FALSE) {
 
+        ULONG ParamIndex;
+        PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
+
         //
-        // Reserve space for the fixed columns plus the variable strings.
-        // A common path prefix can occur twice in CommandLineW and
-        // again in KeysFullPath. The writers emit one byte per WCHAR.
+        // Budget the fixed columns in bytes, independent of host page
+        // size. Allow 20 per integer and 350 per fixed-point double.
+        // The standard row has at most 129 integers and 10 doubles.
+        // The best row has 1,539 integers plus up to 42 doubles. Leave
+        // room for separators, hex, bitmaps, names and timestamps.
         //
 
-        CsvRowSize = (LONGLONG)RowBufferSize + 2 * MAX_PATH + 1;
+        CsvRowSize = FindBestGraph ? 52 * 1024 : 8 * 1024;
+
+        //
+        // Count variable strings separately even when they also appear
+        // in CommandLineW. The writers emit one byte per WCHAR. Allow
+        // for the keys filename in both the basename and full path.
+        //
+
+        CsvRowSize += 2 * MAX_PATH + 1;
         CsvRowSize += KeysDirectory->Length / sizeof(WCHAR);
         if (Context->CommandLineW) {
             CsvRowSize += (LONGLONG)wcslen(Context->CommandLineW);
         }
+        if (TableCreateParameters && TableCreateParameters->Params) {
+            Param = TableCreateParameters->Params;
+            for (ParamIndex = 0;
+                 ParamIndex < TableCreateParameters->NumberOfElements;
+                 ParamIndex++, Param++) {
+                if (Param->Id == TableCreateParameterRemarkId) {
+                    CsvRowSize += Param->AsUnicodeString.Length / sizeof(WCHAR);
+                } else if (Param->Id == TableCreateParameterSeed3Byte1MaskCountsId ||
+                           Param->Id == TableCreateParameterSeed3Byte2MaskCountsId) {
+                    CsvRowSize += Param->AsSeedMaskCounts.CountsString.Length /
+                                  sizeof(WCHAR);
+                }
+            }
+        }
+
         Result = PrepareBulkCreateCsvFile(Context,
                                           NumberOfKeysFiles,
                                           CsvRowSize,

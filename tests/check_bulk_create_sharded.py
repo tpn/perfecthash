@@ -320,6 +320,11 @@ class BulkTests(unittest.TestCase):
                 exe=self.exe, keys=self.keys, seed=12345, gpus=bulk.devices("2")
             )
             self.assertIn("--CuDevices=2", bulk.command(args, 0, self.root, 8))
+        with (
+            patch.dict(os.environ, CUDA_VISIBLE_DEVICES="0,999,0"),
+            self.assertRaisesRegex(ValueError, "duplicate"),
+        ):
+            bulk.devices("2")
         uuid = UUID.replace("1234", "aBcD")
         with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=uuid):
             self.assertEqual(bulk.devices(uuid.upper()), bulk.devices("0"))

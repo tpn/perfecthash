@@ -43,6 +43,8 @@ def devices(value):
     if mask is None:
         return requested
     visible = [canonical(item) for item in mask.split(",")]
+    if len(set(visible)) != len(visible):
+        raise ValueError("duplicate entries in CUDA_VISIBLE_DEVICES")
     if not all(map(GPU.fullmatch, visible)):
         raise ValueError("expected whole GPUs in CUDA_VISIBLE_DEVICES")
     result = []
@@ -333,6 +335,7 @@ def run_workers(args, files, env, fd, check_interrupted):
     def check_stop():
         check_interrupted()
         if args.timeout and time.monotonic() >= deadline:
+            print("worker timeout, stopping remaining ranks", file=sys.stderr)
             raise TimeoutError(f"workers exceeded {args.timeout} seconds")
 
     env.pop(BOUND_FD, None)
