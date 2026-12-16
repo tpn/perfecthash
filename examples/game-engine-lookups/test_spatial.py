@@ -147,7 +147,6 @@ if __name__ == "__main__":
     parser.add_argument("bench", type=Path)
     parser.add_argument("--cuco", action="store_true")
     parser.add_argument("--library-dir", type=Path)
-    parser.add_argument("--scratch", type=Path)
     parser.add_argument("--mismatch", type=Path, required=sys.platform == "linux")
     parser.add_argument("--alternate", type=Path, required=sys.platform == "linux")
     args = parser.parse_args()
@@ -156,7 +155,10 @@ if __name__ == "__main__":
         args.mismatch = args.mismatch.resolve(strict=True)
     if args.library_dir is not None:
         args.library_dir = args.library_dir.resolve(strict=True)
-    with tempfile.TemporaryDirectory(dir=args.scratch) as tmp:
+    # CTest runs in the build directory. The system temporary directory
+    # may be on a Windows volume that does not support named streams.
+    scratch = Path.cwd() if sys.platform == "win32" else None
+    with tempfile.TemporaryDirectory(dir=scratch) as tmp:
         directory = Path(tmp)
         exe = args.exe.resolve(strict=True)
         report = directory / "path.csv"

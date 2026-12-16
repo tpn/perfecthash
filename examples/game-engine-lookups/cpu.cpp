@@ -267,6 +267,9 @@ try {
         Compare({Name, Data, Repeats}, Raw,
                 Kind == Domain::Edge || Kind == Domain::Updated, Argc == 6);
     }
+    if (!std::cout.flush()) {
+        throw std::runtime_error("failed to write CSV output");
+    }
     return 0;
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';

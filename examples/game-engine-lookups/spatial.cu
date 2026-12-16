@@ -320,6 +320,9 @@ try {
     RunCuco(B, 5);
     RunCuco(B, 8);
 #endif
+    if (!std::cout.flush()) {
+        throw std::runtime_error("failed to write CSV output");
+    }
     return 0;
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';

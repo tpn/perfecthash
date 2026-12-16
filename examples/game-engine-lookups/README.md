@@ -134,10 +134,9 @@ command. CTest supplies the SDK's configured directory automatically.
 Before creating the scene the cooker checks that a separate untimed
 Chm02 solve on temporary keys can write a `--BinaryOnly` table. On
 Windows it uses the scene volume for this check because table metadata
-uses a named stream. Windows tests create scenes under the build
-directory by default. Set `-DGAME_TEST_SCRATCH=D:/temp` to select
-another writable directory on a volume that supports named streams.
-On Linux it checks the files glibc initialized
+uses a named stream. On Windows run CTest in a writable build
+directory on a volume that supports named streams. On Linux the
+cooker checks the files glibc initialized
 during this probe. This covers both the host library
 and the CUDA module loaded later with `dlopen`. An embedded RPATH may
 override the chosen directory. A mismatch or missing trace stops the

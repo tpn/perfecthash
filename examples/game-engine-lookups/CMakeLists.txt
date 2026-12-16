@@ -94,6 +94,14 @@ if(BUILD_TESTING)
     if(Python3_Interpreter_FOUND)
         add_test(NAME game.crossover COMMAND "${Python3_EXECUTABLE}" -B
                  "${CMAKE_CURRENT_SOURCE_DIR}/test_crossover.py")
+        if(NOT CMAKE_CROSSCOMPILING)
+            add_test(NAME game.cpu.csv COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/test_cpu.py"
+                "$<TARGET_FILE:game-cpu>" "$<BOOL:${GAME_ABSL}>"
+                "$<BOOL:${GAME_TEST_RAWDOG}>")
+            set_tests_properties(game.cpu.csv PROPERTIES
+                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        endif()
     endif()
     foreach(rate IN ITEMS 0 50 100)
         add_test(NAME game.cpu.miss${rate}
@@ -261,13 +269,6 @@ if(GAME_CUDA)
                 "--library-dir=$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>"
                 "--mismatch=$<TARGET_FILE:game-spatial-mismatch>"
                 "--alternate=${alternate}")
-        elseif(WIN32)
-            # Keep test scenes on the build volume for named streams.
-            # PATH treats a semicolon in a directory name as a path list.
-            set(GAME_TEST_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}" CACHE STRING
-                "Writable Windows directory supporting named streams")
-            string(REPLACE ";" "\;" scratch "${GAME_TEST_SCRATCH}")
-            list(APPEND test_args "--scratch=${scratch}")
         endif()
         if(CUCO_ROOT)
             list(APPEND test_args --cuco)
