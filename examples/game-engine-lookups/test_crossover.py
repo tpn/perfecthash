@@ -1,7 +1,12 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 
+import csv
+import io
 import itertools
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 from crossover import comparisons, crossover
@@ -13,6 +18,16 @@ class CrossoverTests(unittest.TestCase):
             expected = next((k for k in range(1, 8)
                              if p <= q and a + k * p < b + k * q), "never")
             self.assertEqual(crossover(a, p, b, q), expected)
+
+    def test_csv_round_trip(self):
+        data = (b'workload,keys,queries,misses,method,exact,setup_ns,pass_ns\r\n'
+                b'ecs,4,8,0,"two\rwords",1,2,3\r\necs,4,8,0,map,1,1,4\r\n')
+        script = Path(__file__).with_name("crossover.py")
+        result = subprocess.check_output([sys.executable, script], input=data)
+        rows = list(csv.DictReader(io.StringIO(result.decode(), newline="")))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["candidate"], "two\rwords")
+        self.assertEqual(rows[1]["baseline"], "two\rwords")
 
     def test_exclude_approximate_and_other_inputs(self):
         row = dict(workload="ecs", keys="20000", queries="50000", misses="2",

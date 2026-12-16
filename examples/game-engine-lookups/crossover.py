@@ -36,7 +36,9 @@ def comparisons(rows):
 
 
 if __name__ == "__main__":
-    writer = csv.writer(sys.stdout, lineterminator="\n")
+    sys.stdin.reconfigure(newline="")
+    sys.stdout.reconfigure(newline="")
+    writer = csv.writer(sys.stdout)
     writer.writerow(("workload", "keys", "queries", "misses", "candidate",
                      "baseline", "first_strict_win"))
     writer.writerows(comparisons(csv.DictReader(sys.stdin)))

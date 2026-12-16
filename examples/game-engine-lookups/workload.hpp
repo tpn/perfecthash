@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <cstddef>
 #include <random>
-#include <stdexcept>
 #include <vector>
 
 namespace game {
@@ -88,9 +87,6 @@ struct Workload {
                 if (Kind == Domain::Edge || Kind == Domain::Updated) {
                     const auto Component = ComponentId(17u + Random() % 64u);
                     Item.Input = (Item.Input & 0xffffffff00000000ULL) | Component;
-                    if ((Item.Input >> 32) != (Keys[Row] >> 32)) {
-                        throw std::logic_error("miss changed source archetype");
-                    }
                 } else {
                     Item.Input = MakeEntry(Kind, Row + Count).Input;
                 }

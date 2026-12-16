@@ -1,10 +1,16 @@
 # Game engine cook-time lookups
 
 Build a table offline and pay for exact membership checks at runtime.
-This standalone C++17 example uses an installed PerfectHash SDK. From
-the repository root, with a release build of that SDK in `install`, run
+Use a current C++17 SDK with 64-bit CompactPilot support. To install
+it and build the standalone CPU example, run these commands from the
+repository root. For spatial lookups also pass
+`-DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native` to the
+SDK configuration command (CMake 3.24+).
 
 ```sh
+cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release \
+    -DPERFECTHASH_ENABLE_INSTALL=ON -DCMAKE_INSTALL_PREFIX="$PWD/install"
+cmake --build build/sdk --target install --config Release
 cmake -S examples/game-engine-lookups -B build/game \
     -DCMAKE_PREFIX_PATH="$PWD/install" -DCMAKE_BUILD_TYPE=Release
 cmake --build build/game --config Release
@@ -61,3 +67,94 @@ It reports the first positive integer K at which the candidate's
 `setup_ns + K * pass_ns` is strictly smaller and stays smaller, or
 `never`. This estimate uses the recorded samples. Repeat fresh builds
 to study noise before interpreting a small difference.
+
+## CUDA spatial lookup
+
+This path requires a CUDA-enabled SDK including PerfectHashCreate,
+the device-key API, a GPU with stream-ordered allocation, and Python 3.8+
+with NumPy. These commands assume a little-endian system and CMake 3.24+.
+With an older CMake, specify your CUDA architecture number.
+
+```sh
+src=examples/game-engine-lookups
+cmake -S "$src" -B build/rays -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH="$PWD/install" -DGAME_CUDA=ON \
+    -DCMAKE_CUDA_ARCHITECTURES=native
+cmake --build build/rays --config Release
+ctest --test-dir build/rays -C Release --output-on-failure
+python3 "$src/cook.py" install/bin/PerfectHashCreate build/scene 1024
+build/rays/game-spatial build/scene 65536 7 > rays.csv &&
+python3 "$src/crossover.py" < rays.csv
+```
+
+For cuco add `-DCUCO_ROOT=/path/to/cucollections`. The example uses
+the toolkit's CCCL. The CUDA build was tested with Toolkit 13.5 and
+cuCollections `e7283ed941badd33cbffcf820bcc47a65545f07d`.
+Use the same CUDA device for cooking and lookup. Keep the raw solver CSV
+files local. They include machine information.
+
+### Cook
+
+Choose a new output directory. The grid dimensions 256, 1024 and 4096
+produce 100,352, 1,002,528 and 9,999,392 bricks respectively. The fixture
+samples two curved surfaces of a thin shell. Their Morton codes occupy
+24 to 36 bits in a 64-bit word. Each high four-bit prefix selects a
+shard for Chm02. Within that shard all 32 low bits participate in the
+FastRange hash. The sorted keys make the recovered ordinal a Morton rank.
+
+The first solution and the 32-attempt `HighestGpuSectorScore` search
+use identical dimensions and Philox seed 11. The cooker verifies that
+the first successful seeds match. It reconstructs the winning score as
+the sum of squared nonzero assignment counts per 32-byte sector. A
+higher score can leave empty sectors that rays still read. The
+`.occupancy` files contain one byte per sector, each from 0 to 8.
+
+### March
+
+Specify 1 to 262,144 rays and 1 to 101 measured passes. Each thread
+samples 64 positions, including repeats. Orthographic rays advance
+along z in raster order and wrap around the sampled window. Secondary
+rays start on the front surface and sample isotropic directions with
+fixed-point increments. Every method writes one 32-bit result per
+step. Each exact method checks all build keys and compares the last
+pass with host binary search. The payload is a 28-bit attribute
+derived from the brick's rank.
+
+| Name | Resident data |
+|---|---|
+| chm-first, chm-sector | Shard directory, assignments, full keys and payloads |
+| packed, tagged | CompactPilot plus 36-bit key and 28-bit payload in one word, optionally a 16-bit rejection tag |
+| split | CompactPilot device_view with ordered full keys, row permutation and Morton-order payloads |
+| tree | Sparse 3-level Morton tree with four octree levels per radix step and mask plus rank in the leaves |
+| cuco5, cuco8 | cuco::static_map with scalar linear probing at requested loads of 0.5 and 0.8 |
+| xor-grid | Single-resolution Instant-NGP-style prime-XOR grid with last writer winning collisions |
+
+The grid illustrates aliasing and omits interpolation and training.
+`errors` counts all mismatches and `false_hits` counts the subset on
+empty samples. The grid is excluded from break-even estimates.
+Each method also runs with a shared design for rejecting empty 8³
+cells (`-mask`). This avoids lookups while keeping the step count fixed.
+
+The setup clock starts with sorted keys available on both host and
+device. It covers building and uploading method-specific data, plus
+the occupancy mask when used. Chm02 also charges for per-shard key
+files and solver processes, including startup, search, output and
+reading the generated tables. The intermediate benchmark image,
+score audit and scene generation are excluded. Compare setup as
+end-to-end costs of these integration paths. Device events measure
+only the resident kernel. The pass time in ms is `pass_ns / 1e6`.
+Throughput in billions of 64-step rays/s is `rays / pass_ns`.
+
+Profile separately. For example, with one repeat the trace contains a
+warm-up and a measured kernel for each output row in CSV order.
+Use a normal run for timing and a separate run for counters.
+
+```sh
+ncu --kernel-name-base function -k March --page raw --csv \
+    --metrics l1tex__t_requests_pipe_lsu_mem_global_op_ld.sum,l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum,lts__t_sectors_srcunit_tex_op_read.sum \
+    --log-file counters.csv build/rays/game-spatial build/scene 16384 1
+```
+
+These are whole-kernel counters. Divide L1 global load sectors by
+requests for sectors per request. Divide by queries for sectors per
+sample. Gather timing and profiling use different cache conditions.

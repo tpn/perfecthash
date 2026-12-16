@@ -5,6 +5,31 @@ cmake_minimum_required(VERSION 3.20)
 project(game-engine-lookups LANGUAGES CXX)
 include(CTest)
 find_package(PerfectHash CONFIG REQUIRED)
+include(CheckCXXSourceCompiles)
+function(require_game_api target source)
+    if(NOT TARGET PerfectHash::${target})
+        message(FATAL_ERROR "Build the SDK with ${target} enabled")
+    endif()
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_REQUIRED_LIBRARIES PerfectHash::${target} ${ARGN})
+    unset(GAME_API_LINKS CACHE)
+    check_cxx_source_compiles("${source}" GAME_API_LINKS)
+    if(NOT GAME_API_LINKS)
+        message(FATAL_ERROR "Reinstall ${target} with the 64-bit CompactPilot API")
+    endif()
+endfunction()
+require_game_api(PerfectHashOnlineCore [=[
+    #include <PerfectHash/PerfectHashOnlineJit.h>
+    int main() {
+        auto volatile create = &PhOnlineJitCreateTable64Ex;
+        auto volatile index64 = &PhOnlineJitIndex64;
+        auto volatile metrics = &PhOnlineJitGetTableMetrics;
+        auto volatile compile = &PhOnlineJitCompileTable;
+        static_assert(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT != 0);
+        return !(create && index64 && metrics && compile);
+    }
+]=])
 
 option(GAME_ABSL "Add the absl::flat_hash_map baseline" OFF)
 option(GAME_TEST_RAWDOG "Exercise native scalar compilation in CTest" OFF)
@@ -18,6 +43,9 @@ if(GAME_ABSL)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(game-workload-test test_workload.cpp)
+    target_compile_features(game-workload-test PRIVATE cxx_std_17)
+    add_test(NAME game.workload COMMAND game-workload-test)
     find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME game.crossover COMMAND "${Python3_EXECUTABLE}" -B
@@ -36,13 +64,65 @@ if(BUILD_TESTING)
             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
     endif()
     function(check_rejection name count cuda diagnostic)
+        set(emulator "")
+        if(CMAKE_CROSSCOMPILING)
+            get_property(emulator TARGET game-cpu PROPERTY CROSSCOMPILING_EMULATOR)
+        endif()
         add_test(NAME game.cpu.${name} COMMAND "${CMAKE_COMMAND}"
             "-DBENCH=$<TARGET_FILE:game-cpu>" "-DCOUNT=${count}"
-            "-DDIAGNOSTIC=${diagnostic}"
+            "-DDIAGNOSTIC=${diagnostic}" "-DEMULATOR=${emulator}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
         set_tests_properties(game.cpu.${name} PROPERTIES
             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=${cuda}")
     endfunction()
     check_rejection(cuda_env 10000 1 "unset PERFECT_HASH_PILOT_CUDA")
     check_rejection(invalid 0 0 "out of range: 0")
+endif()
+
+option(GAME_CUDA "Build the CUDA spatial benchmark" OFF)
+if(GAME_CUDA)
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+    require_game_api(PerfectHashCuda [=[
+        #include <PerfectHash/PerfectHashOnlineJit.h>
+        #if !__has_include(<PerfectHash/PerfectHashCudaDeviceView.cuh>)
+        #error Missing device view
+        #endif
+        int main() {
+            auto volatile create = &PhOnlineJitCreateTableFromDeviceKeys64Ex;
+            auto volatile view = &PhOnlineJitGetCudaDeviceTable;
+            auto volatile release = &PhOnlineJitReleaseCudaTable;
+            return !(create && view && release);
+        }
+    ]=] CUDA::cudart)
+    add_executable(game-spatial spatial.cu)
+    target_link_libraries(game-spatial PRIVATE
+        PerfectHash::PerfectHashCuda CUDA::cudart)
+    set_target_properties(game-spatial PROPERTIES CUDA_STANDARD 17
+        CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
+    if(UNIX)
+        set_property(TARGET game-spatial APPEND PROPERTY BUILD_RPATH
+            "$<TARGET_FILE_DIR:CUDA::cudart>")
+    endif()
+    if(CUCO_ROOT)
+        if(NOT EXISTS "${CUCO_ROOT}/include/cuco/static_map.cuh")
+            message(FATAL_ERROR "CUCO_ROOT must point to cuCollections sources")
+        endif()
+        target_include_directories(game-spatial PRIVATE "${CUCO_ROOT}/include")
+        target_compile_definitions(game-spatial PRIVATE GAME_CUCO)
+        target_compile_options(game-spatial PRIVATE
+            $<$<CUDA_COMPILER_ID:NVIDIA>:--extended-lambda>)
+    endif()
+    if(BUILD_TESTING)
+        find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+        if(NOT TARGET PerfectHash::PerfectHashCreateExe)
+            message(FATAL_ERROR "CUDA tests require the PerfectHashCreate executable")
+        endif()
+        add_test(NAME game.spatial COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_spatial.py"
+            "$<TARGET_FILE:PerfectHash::PerfectHashCreateExe>"
+            "$<TARGET_FILE:game-spatial>" $<$<BOOL:${CUCO_ROOT}>:--cuco>)
+        set_tests_properties(game.spatial PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
+    endif()
 endif()
