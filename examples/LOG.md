@@ -130,3 +130,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 added checked exact and longest-prefix streams, optional
   C++ and Rust controls, forced solver exhaustion and native ISA tests.
   Validated x86-64 scalar, AVX2 and AVX-512F plus AArch64 NEON and SVE2.
+- 2026-12-15 checked the SDK consumer with MSVC, staged complete query
+  streams before publication and added dense-alphabet regression tests.

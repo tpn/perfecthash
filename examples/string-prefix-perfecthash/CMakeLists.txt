@@ -3,6 +3,8 @@
 
 cmake_minimum_required(VERSION 3.20)
 project(string-prefix-perfecthash LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
 find_package(PerfectHash CONFIG REQUIRED)
 
@@ -34,6 +36,11 @@ target_include_directories(PhString PUBLIC include)
 target_link_libraries(PhString PUBLIC PerfectHash::PerfectHashOnlineCore)
 
 if(BUILD_TESTING)
+    find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME string-queries COMMAND "${Python3_EXECUTABLE}" -I
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_queries.py")
+    endif()
     add_executable(string-tests src/Test.cpp src/TestC.c)
     target_link_libraries(string-tests PRIVATE PhString)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)

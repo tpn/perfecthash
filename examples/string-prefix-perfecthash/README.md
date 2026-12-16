@@ -57,7 +57,10 @@ From this example directory, supply unique printable ASCII keys, one per
 line. The query generator accepts an output directory that does not yet
 exist. The default stream contains 40,000 queries with exactly 95% misses.
 Use `--miss 0` for hits. Each negative mutates the first, last or a random
-byte and retries until an independent oracle confirms the miss. Longest
+byte and retries until an independent oracle confirms the miss. If 1,000
+random non-space mutations fail, the generator searches the full printable
+ASCII alphabet, including space. It reuses the first valid mutation or
+fails without publishing a partial stream. Longest-prefix
 queries append a suffix. The oracle checks all eligible lengths.
 
 ```sh
@@ -67,7 +70,9 @@ python3 queries.py routes.txt stream longest --expand 4096
     > timings.csv 2> offsets.csv
 ```
 
-Use the same mode in both commands. `--expand N` appends numbered
+With a multi-config generator use `../../build-strings/Release/string-bench`
+(`string-bench.exe` on Windows). Use the same mode in both commands.
+`--expand N` appends numbered
 suffixes to repeated input keys. With `--length L` it instead constructs
 N shared-head strings of L bytes ending in six decimal digits. The
 generator supports up to one million keys in either synthetic series.

@@ -6,6 +6,7 @@
 import argparse
 import random
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 def main():
@@ -14,13 +15,20 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("mode", choices=["exact", "longest"])
     parser.add_argument("--expand", type=int, help="numbered replicas of the keys")
-    parser.add_argument("--length", type=int, help="generate shared-head keys of this length")
+    parser.add_argument(
+        "--length", type=int, help="generate shared-head keys of this length"
+    )
     parser.add_argument("--count", type=int, default=40000)
     parser.add_argument("--miss", type=int, choices=[0, 95], default=95)
     args = parser.parse_args()
     if args.count <= 0 or args.count % 20:
         parser.error("--count must be a positive multiple of 20")
-    keys = args.keys.read_text("ascii").splitlines()
+    if args.out.exists() or args.out.is_symlink():
+        parser.error("output directory must not exist")
+    text = args.keys.read_bytes().decode("ascii").replace("\r\n", "\n")
+    keys = text.split("\n")
+    if keys[-1] == "":
+        keys.pop()
     if not keys or any(not k or not k.isprintable() for k in keys):
         parser.error("expected nonempty printable keys")
     if args.expand is not None:
@@ -48,25 +56,51 @@ def main():
                 return ids[q[:length]]
         return missing
 
+    suffix = "" if args.mode == "exact" else "/payload"
+
+    def find_miss():
+        # Check the full printable alphabet, including space, if the
+        # seeded non-space mutations fail on a densely populated set.
+        for key in keys:
+            for pos in range(len(key)):
+                for code in range(32, 127):
+                    q = key[:pos] + chr(code) + key[pos + 1 :] + suffix
+                    if oracle(q) == missing:
+                        return q
+        parser.error("no single-byte mutation gives a miss")
+
     rng = random.Random(1701)
     negative = [i < args.count * args.miss // 100 for i in range(args.count)]
     rng.shuffle(negative)
-    args.out.mkdir(parents=True, exist_ok=False)
-    (args.out / "keys.txt").write_text("\n".join(keys) + "\n", "ascii")
-    with (args.out / "queries.tsv").open("w", encoding="ascii") as out:
-        for miss in negative:
-            for _ in range(1000):
-                key = rng.choice(keys)
-                if miss:
-                    pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
-                    key = key[:pos] + chr(rng.randrange(33, 127)) + key[pos + 1 :]
-                q = key if args.mode == "exact" else key + "/payload"
-                expected = oracle(q)
-                if (expected == missing) == miss:
-                    break
-            else:
-                raise ValueError("cannot generate requested miss mix")
-            print(expected, q, sep="\t", file=out)
+    fallback = None
+
+    def query(miss):
+        nonlocal fallback
+        if miss and fallback is not None:
+            return missing, fallback
+        for _ in range(1000):
+            key = rng.choice(keys)
+            if miss:
+                pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
+                key = key[:pos] + chr(rng.randrange(33, 127)) + key[pos + 1 :]
+            q = key + suffix
+            expected = oracle(q)
+            if (expected == missing) == miss:
+                return expected, q
+        fallback = find_miss()
+        return missing, fallback
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=args.out.parent) as temp:
+        stage = Path(temp) / "stream"
+        stage.mkdir()
+        (stage / "keys.txt").write_text("\n".join(keys) + "\n", "ascii")
+        with (stage / "queries.tsv").open("w", encoding="ascii") as out:
+            for miss in negative:
+                print(*query(miss), sep="\t", file=out)
+        if args.out.exists() or args.out.is_symlink():
+            parser.error("output directory already exists")
+        stage.rename(args.out)
 
 
 if __name__ == "__main__":

@@ -156,5 +156,6 @@
 - [x] Check CLI exhaustion with the fixed-size SDK.
 
 ## Static string keys
+- [x] Check dense inputs and keep incomplete query streams out of timings.
 - [x] Build and validate PhString and PhPrefix with bounded reads.
 - [x] Compare checked lookups and construction against string indexes.
