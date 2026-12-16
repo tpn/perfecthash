@@ -2969,8 +2969,14 @@ GraphCuNormalizeRotation(
     return (BYTE)(1u + (((Value >> 5u) + Entropy) % 31u));
 }
 
+//
+// Only the first block generates candidates. Share the Philox code across
+// hash specializations instead of inlining it into every batch kernel.
+//
+
+static
 DEVICE
-FORCEINLINE
+__noinline__
 VOID
 GraphCuGenerateCandidate(
     _In_ const PH_CU_BATCH &Batch,
@@ -3126,6 +3132,18 @@ GraphCuWalkLeaves(
 }
 
 //
+// Bound register usage in the shared generator so its short prologue does
+// not limit occupancy for the entire screening loop. Older targets can
+// have a limit of 1024 resident threads per SM.
+//
+
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#define PH_CU_BATCH_MIN_BLOCKS 6
+#else
+#define PH_CU_BATCH_MIN_BLOCKS 4
+#endif
+
+//
 // gridDim.y rows own independent scratch. Each row screens one candidate
 // per round with gridDim.x blocks. Every block participates in each grid
 // barrier, including rows with failed seeds, collisions or no final work.
@@ -3133,6 +3151,7 @@ GraphCuWalkLeaves(
 
 template<PERFECT_HASH_HASH_FUNCTION_ID HashId>
 GLOBAL
+__launch_bounds__(PH_CU_COOP_THREADS, PH_CU_BATCH_MIN_BLOCKS)
 VOID
 GraphCuBatchKernel(
     _In_ const __grid_constant__ PH_CU_BATCH Batch
@@ -3171,8 +3190,13 @@ GraphCuBatchKernel(
         if (Ready) {
             GRAPH_SEEDS Seeds = {};
 
+            //
+            // Generation zeroes unused words. Copy the fixed-size array
+            // so the compiler can keep each hash's live words in registers.
+            //
+
             Seeds.NumberOfSeeds = Batch.NumberOfSeeds;
-            for (Index = 0; Index < Batch.NumberOfSeeds; Index++) {
+            for (Index = 0; Index < ARRAYSIZE(Candidate->Seeds); Index++) {
                 Seeds.Seeds[Index] = Candidate->Seeds[Index];
             }
 
@@ -3220,6 +3244,8 @@ GraphCuBatchKernel(
         }
     }
 }
+
+#undef PH_CU_BATCH_MIN_BLOCKS
 
 //
 // Optional private entry points. Decline unsupported configurations only
