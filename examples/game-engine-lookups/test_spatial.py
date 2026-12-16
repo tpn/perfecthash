@@ -100,8 +100,23 @@ if __name__ == "__main__":
                     raise ValueError(f"accepted {flag}")
         scene = directory / ("café-不" if sys.platform == "win32" else "a,b")
         scene.mkdir()
-        with patch.dict(os.environ, {"PH_VERIFY_CUDA_BATCH": "0"}):
-            cook(scene, exe, 256)
+        settings = {"PH_VERIFY_CUDA_BATCH": "0"}
+        if sys.platform == "linux":
+            # Invalid libraries at the front of the inherited search path
+            # would fail the cook if they displaced the selected SDK.
+            other = directory / "competing"
+            other.mkdir()
+            for lib in ("libPerfectHash.so", "libPerfectHashCuda.so"):
+                (other / lib).touch()
+            settings["LD_LIBRARY_PATH"] = os.pathsep.join(filter(
+                None, (str(other), os.environ.get("LD_LIBRARY_PATH"))))
+        with patch.dict(os.environ, settings):
+            previous = Path.cwd()
+            try:
+                os.chdir(scene)
+                cook(Path("."), exe, 256)
+            finally:
+                os.chdir(previous)
         if not (scene / "Shell0.keys").is_file() or not any(
                 (scene / "sector0").glob("PerfectHash*.csv")):
             raise ValueError("solver diagnostics missing from scene")

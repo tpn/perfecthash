@@ -113,12 +113,20 @@ files local. They include machine information.
 ### Cook
 
 Unset `PH_DEBUG_CUDA_CHM02` and `PH_VERIFY_CUDA_BATCH` before cooking.
-Logging and replaying candidates distort setup times. A zero-prefixed
-batch verification setting also disables replay. The cooker also
+Logging and replaying candidates distort setup times. In the current
+SDK a zero-prefixed verification setting also disables replay. Older
+verifiers could enable replay on the variable's presence alone. The cooker also
 checks for forced CUDA launch modes, blocking launches and loader
-interposition as in `scripts/benchmark_chm02.py`. Choose a new output
-directory. The solver writes its artifacts there, and the cooker
-reads metrics up to the unquoted path field in each report.
+interposition as in `scripts/benchmark_chm02.py`.
+
+Use a fresh, short local scene directory with room for the solver's
+generated subdirectories. Native solver path limits apply. The cooker
+keeps tables and diagnostics in place and reads metrics up to the
+unquoted path field. On Linux it prepends the selected SDK library
+directory to the solver's search path. Install one matching pair of
+`libPerfectHash.so` and `libPerfectHashCuda.so` in `lib` or `lib64`
+beside `bin`. Multi-config build trees use the same configuration
+name below both directories.
 
 The grid dimensions 256, 1024 and 4096
 produce 100,352, 1,002,528 and 9,999,392 bricks respectively. The fixture

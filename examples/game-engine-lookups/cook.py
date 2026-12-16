@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import time
 
 import numpy as np
@@ -53,7 +54,31 @@ def read_metrics(report):
         return dict(zip(fields[:stop], values[:stop]))
 
 
-def solve(exe, path, out, best):
+def solver_environment(exe):
+    # Follow the installed and multi-config layouts in benchmark_chm02.py.
+    if sys.platform != "linux":
+        return None
+    root = exe.parent.parent
+    config = Path()
+    if root.name == "bin" and exe.parent.name != "bin":
+        root, config = root.parent, exe.parent.name
+    names = ("libPerfectHash.so", "libPerfectHashCuda.so")
+    candidates = {(root / directory / config).resolve()
+                  for directory in ("lib", "lib64")}
+    pairs = [lib for lib in candidates if all((lib / name).is_file()
+                                             for name in names)]
+    if len(pairs) != 1:
+        raise ValueError(f"expected one matching SDK library pair for {exe}")
+    lib = str(pairs[0])
+    if any(char in lib for char in ":;$"):
+        raise ValueError(f"unsafe LD_LIBRARY_PATH component {lib}")
+    env = os.environ.copy()
+    inherited = env.get("LD_LIBRARY_PATH")
+    env["LD_LIBRARY_PATH"] = lib + (os.pathsep + inherited if inherited else "")
+    return env
+
+
+def solve(exe, path, out, best, env):
     out.mkdir()
     args = [
         str(exe), str(path), str(out), "Chm02", "MultiplyXorShiftMultiplyRX",
@@ -68,7 +93,7 @@ def solve(exe, path, out, best):
                      "--FixedAttempts=32"])
     else:
         args.append("--FirstGraphWins")
-    subprocess.run(args, check=True, timeout=180)
+    subprocess.run(args, check=True, timeout=180, env=env)
     report, = out.glob("PerfectHash*.csv")
     row = read_metrics(report)
     expected = dict(TableCreateResult="S_OK", UsedAssigned16="N",
@@ -91,8 +116,8 @@ def cook(root, exe, dim):
     cook_keys(root, exe, dim, shell(dim))
 
 
-# Match the launch controls in scripts/benchmark_chm02.py. The solver
-# checks only the first character for replay and forced launch modes.
+# The current solver checks the first character for replay and forced
+# launch modes. Older batch verifiers checked variable presence alone.
 FORCED = ("PH_VERIFY_CUDA_BATCH", "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK",
           "PH_FORCE_CUDA_HOST_WAVE_LOOP", "PH_FORCE_CUDA_TAIL_LAUNCH_PEEL")
 LOADER = ("LD_PRELOAD", "LD_AUDIT", "LD_DEBUG")
@@ -113,6 +138,9 @@ def check_environment():
 
 def cook_keys(root, exe, dim, keys):
     check_environment()
+    root = root.resolve(strict=True)
+    exe = exe.resolve(strict=True)
+    env = solver_environment(exe)
     keys.tofile(root / "morton.bin")
     bounds = np.searchsorted(keys, np.arange(17, dtype=np.uint64) << 32)
     first = {}
@@ -128,7 +156,8 @@ def cook_keys(root, exe, dim, keys):
                 begin = time.perf_counter_ns()
                 path = root / f"Shell{shard}.keys"
                 keys[lo:hi].astype("<u4").tofile(path)
-                row, table = solve(exe, path, root / f"{mode}{shard}", best)
+                out = root / f"{mode}{shard}"
+                row, table = solve(exe, path, out, best, env)
                 elapsed += time.perf_counter_ns() - begin
                 if len(table) != int(row["NumberOfVertices"]) or (
                         int(row["NumberOfKeys"]) != hi - lo):
@@ -158,4 +187,4 @@ if __name__ == "__main__":
     parser.add_argument("dimension", type=int, choices=WIDTHS)
     args = parser.parse_args()
     args.output.mkdir(parents=True)
-    cook(args.output.resolve(), args.exe.resolve(strict=True), args.dimension)
+    cook(args.output, args.exe, args.dimension)
