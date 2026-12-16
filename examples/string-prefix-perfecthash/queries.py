@@ -99,18 +99,52 @@ def apply_edit(edit, suffix):
     return key[:pos] + replacement + key[pos + 1 :] + suffix
 
 
-def guarded_edit(edit, suffix, terminals):
-    # Check a shorter terminal before copying a potentially long tail.
+EDIT_CHUNK = 4096
+
+
+def edit_hits(edit, suffix, terminals):
+    # Terminals have disjoint lexical ranges. Compare the proposed
+    # query directly, so no rejected edit needs a copy of a long key.
     key, pos, other = edit
-    if terminals:
-        width = prefix_length(terminals, key)
-        if width and pos >= width:
-            return None
-        if width and width < len(key):
-            head = key[:pos] + other + key[pos + 1 : width]
-            if prefix_length(terminals, head):
-                return None
-    return apply_edit(edit, suffix)
+    width = len(key)
+    if width < EDIT_CHUNK:
+        return bool(prefix_length(terminals, apply_edit(edit, suffix)))
+    lo, hi = 0, len(terminals)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        terminal = terminals[mid]
+        common = min(len(terminal), width)
+        for start in range(0, common, EDIT_CHUNK):
+            stop = min(start + EDIT_CHUNK, common)
+            if start <= pos < stop:
+                left = key[start:pos] + other + key[pos + 1 : stop]
+            else:
+                left = key[start:stop]
+            right = terminal[start:stop]
+            if left != right:
+                break
+        else:
+            if len(terminal) <= width:
+                return True
+            # The whole edited key matches. Only the suffix can remain.
+            left = suffix
+            right = terminal[width : width + len(suffix) + 1]
+            if left.startswith(right):
+                return True
+        if left < right:
+            hi = mid
+        else:
+            lo = mid + 1
+    return False
+
+
+def guarded_edit(edit, suffix, terminals):
+    if not terminals:
+        return apply_edit(edit, suffix)
+    if len(edit[0]) < EDIT_CHUNK:
+        q = apply_edit(edit, suffix)
+        return None if prefix_length(terminals, q) else q
+    return None if edit_hits(edit, suffix, terminals) else apply_edit(edit, suffix)
 
 
 def prefix_probe(keys, suffix, terminals):
@@ -122,8 +156,7 @@ def prefix_probe(keys, suffix, terminals):
             other = " " if key[pos] != " " else "~"
             # Retain only a reference to the original key and the edit.
             edit = (key, pos, other)
-            q = guarded_edit(edit, suffix, terminals)
-            if q is not None and not prefix_length(terminals, q):
+            if not edit_hits(edit, suffix, terminals):
                 return edit
     return None
 
@@ -406,9 +439,6 @@ def main():
             parser.error("no single-byte mutation gives a miss")
     candidates = [k for k in keys if len(k) not in full] if full else keys
 
-    # Without nested keys a nonzero edit cannot preserve a shorter
-    # terminal. is_miss still checks the edited query in every case.
-    guard = terminals if len(terminals) < len(keys) else None
     # A one-character replacement can be checked directly against ids.
     singles = ids if suffix and 1 in lengths else ()
 
@@ -421,9 +451,6 @@ def main():
                 return ids[prefix]
         return missing
 
-    def is_miss(q):
-        return not prefix_length(terminals, q) if suffix else q not in ids
-
     rng = random.Random(1701)
     fallback = []
     sampled = False
@@ -435,15 +462,14 @@ def main():
         width = len(key)
         if width in short:
             return rng.choice(short[width])
-        if guard and key[0] in singles:
+        if terminals and key[0] in singles:
             if " " in singles or key[0] == " ":
                 return None
-            q = apply_edit((key, 0, " "), suffix)
-            return q if is_miss(q) else None
+            return guarded_edit((key, 0, " "), suffix, terminals)
         pos = rng.randrange(width)
         if key[pos] != " ":
-            q = guarded_edit((key, pos, " "), suffix, guard)
-            if q is not None and is_miss(q):
+            q = guarded_edit((key, pos, " "), suffix, terminals)
+            if q is not None and (suffix or q not in ids):
                 return q
         if suffix:
             edit = prefix_probe([key], suffix, terminals)
@@ -462,8 +488,8 @@ def main():
         for _ in range(1000):
             key = rng.choice(candidates)
             width = len(key)
-            q = mutate(rng, key, suffix, 33, None, guard, singles)
-            if q is None or not is_miss(q):
+            q = mutate(rng, key, suffix, 33, None, terminals, singles)
+            if q is None or (not suffix and q in ids):
                 blocked[width] += 1
                 if blocked[width] < 32:
                     continue
@@ -509,8 +535,8 @@ def main():
                 q = rng.choice(short[width])
             else:
                 key = rng.choice(groups[width])
-                q = mutate(rng, key, suffix, 32, limit, guard, singles)
-            if q is not None and is_miss(q) and q not in fallback:
+                q = mutate(rng, key, suffix, 32, limit, terminals, singles)
+            if q is not None and (suffix or q not in ids) and q not in fallback:
                 fallback.append(q)
                 limit = min(limit, 2 * len(q))
                 fallback[:] = trim_pool(fallback)

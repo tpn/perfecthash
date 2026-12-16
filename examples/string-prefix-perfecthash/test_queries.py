@@ -333,6 +333,22 @@ class QueryTest(unittest.TestCase):
         for gap in ("  ", " A", "A ", "~~"):
             self.assertEqual(miss(pairs - {gap}, 2), gap)
 
+    def test_edit_chunks(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        for width in (4095, 4096, 4097, 8200):
+            key = "a" * width
+            for pos in (0, 4095, 4096, 8191, 8192, width - 1):
+                if pos >= width:
+                    continue
+                edit = (key, pos, "b")
+                q = module["apply_edit"](edit, "/payload")
+                for other in (q[:pos + 1], q, q[:-2], q + "x", q[:-1] + "a"):
+                    terms = sorted(["!", "~", key, other])
+                    self.assertEqual(
+                        module["edit_hits"](edit, "/payload", terms),
+                        any(q.startswith(k) for k in terms),
+                    )
+
     def test_short_misses(self):
         module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
         alphabet = [chr(c) for c in range(32, 127)]

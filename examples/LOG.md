@@ -214,3 +214,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 checked terminal coverage before copying the tail of
   an edited key. Tested sparse two-byte neighborhoods and removed
   lengths that exceed the current fallback bound.
+- 2026-12-16 compared proposed prefix mutations in bounded chunks
+  before copying a long query, including the appended payload.
+  Checked terminal ordering across chunk and suffix boundaries.
