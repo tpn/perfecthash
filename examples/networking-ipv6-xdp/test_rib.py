@@ -19,8 +19,13 @@ def record(subtype, length, prefix, count=1):
     return HEADER.pack(1, 13, subtype, len(data)) + data
 
 
-if __name__ == "__main__" and len(sys.argv) == 2:
-    CHECKER = sys.argv.pop()
+CHECKER = []
+if __name__ == "__main__" and "--checker" in sys.argv:
+    start = sys.argv.index("--checker")
+    CHECKER = sys.argv[start + 1:]
+    if not CHECKER:
+        raise SystemExit("--checker requires a command")
+    del sys.argv[start:]
 
 
 class RibTest(unittest.TestCase):
@@ -33,26 +38,44 @@ class RibTest(unittest.TestCase):
         self.assertEqual(networks(io.BytesIO(raw), 6),
                          {bytes(17), b"\x41\x20\x01" + bytes(6) + b"\x80" + bytes(7)})
 
-    @unittest.skipUnless("CHECKER" in globals(), "provide route-check path")
+    @unittest.skipUnless(CHECKER, "provide route-check path")
     def test_replay(self):
         extractor = Path(__file__).with_name("extract_rib.py")
-        with tempfile.TemporaryDirectory() as tmp:
-            rib = Path(tmp) / "rib.bz2"
-            output = Path(tmp) / "networks.bin"
-            prefix = b"\x20\x01\x0d\xb8"
-            raw = record(4, 32, prefix) + record(4, 0, b"")
-            rib.write_bytes(bz2.compress(raw))
-            result = subprocess.run(
-                [sys.executable, "-B", extractor, "6", rib, output],
-                check=True, capture_output=True, text=True,
-            )
-            self.assertEqual(result.stdout.splitlines()[1:], ["6,0,1,0", "6,32,1,1"])
-            self.assertEqual(output.read_bytes(),
-                             bytes(17) + b"\x20" + prefix + bytes(12))
-            command = [CHECKER, "6", output]
-            subprocess.run(command, check=True)
-            output.write_bytes(output.read_bytes()[:-1])
-            self.assertNotEqual(subprocess.run(command).returncode, 0)
+        for family, subtype, width in (("4", 2, 4), ("6", 4, 16)):
+            with self.subTest(family=family), tempfile.TemporaryDirectory() as tmp:
+                rib = Path(tmp) / "rib.bz2"
+                output = Path(tmp) / "networks.bin"
+                # /32 ranks first by frequency, /0..14 fill the remaining
+                # lanes in order. /15 and /65 must not receive a lane.
+                lengths = list(range(16)) + [32]
+                if family == "6":
+                    lengths.append(65)
+                raw = record(subtype, 32, b"\x20\x01\x0d\xb8")
+                for n in reversed(lengths):
+                    raw += record(subtype, n, bytes((n + 7) // 8))
+                rib.write_bytes(bz2.compress(raw))
+                result = subprocess.run(
+                    [sys.executable, "-B", extractor, family, rib, output],
+                    check=True, capture_output=True, text=True,
+                )
+                expected = bytearray()
+                rows = ["family,length,networks,lane"]
+                for n in lengths:
+                    expected += bytes([n]) + bytes(width)
+                    if n == 32:
+                        expected += b"\x20\x20\x01\x0d\xb8" + bytes(width - 4)
+                        rows.append(f"{family},32,2,0")
+                    else:
+                        lane = n + 1 if n < 15 else ""
+                        rows.append(f"{family},{n},1,{lane}")
+                self.assertEqual(result.stdout.splitlines(), rows)
+                self.assertEqual(output.read_bytes(), expected)
+                command = [*CHECKER, family, output]
+                subprocess.run(command, check=True)
+                output.write_bytes(expected[:-1])
+                failure = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(failure.returncode, 1)
+                self.assertIn("invalid network record", failure.stderr)
 
     def test_reject(self):
         valid = record(2, 0, b"")

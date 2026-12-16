@@ -13,5 +13,6 @@ if(BUILD_TESTING)
     add_test(NAME route-boundaries COMMAND route-check)
     add_test(NAME route-extraction
              COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_rib.py"
+                     --checker ${CMAKE_CROSSCOMPILING_EMULATOR}
                      "$<TARGET_FILE:route-check>")
 endif()
