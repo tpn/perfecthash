@@ -152,6 +152,8 @@ if __name__ == "__main__":
     parser.add_argument("--alternate", type=Path, required=sys.platform == "linux")
     args = parser.parse_args()
     args.bench = args.bench.resolve(strict=True)
+    if args.mismatch is not None:
+        args.mismatch = args.mismatch.resolve(strict=True)
     if args.library_dir is not None:
         args.library_dir = args.library_dir.resolve(strict=True)
     with tempfile.TemporaryDirectory(dir=args.scratch) as tmp:

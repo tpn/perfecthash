@@ -126,6 +126,7 @@ if(BUILD_TESTING)
         # Expect a separate copy of the same runtime. This exercises the
         # mismatch guard without changing loader or sanitizer precedence.
         add_executable(game-cpu-mismatch cpu.cpp)
+        add_dependencies(game-cpu game-cpu-mismatch)
         target_compile_features(game-cpu-mismatch PRIVATE cxx_std_17)
         target_link_libraries(game-cpu-mismatch PRIVATE
             PerfectHash::PerfectHashOnlineCore ${CMAKE_DL_LIBS})
@@ -255,15 +256,18 @@ if(GAME_CUDA)
                     "$<TARGET_FILE:PerfectHash::PerfectHashCuda>" "${alternate_dir}"
                 DEPENDS "$<TARGET_FILE:PerfectHash::PerfectHashCuda>" VERBATIM)
             add_dependencies(game-spatial-mismatch game-spatial-copy)
+            add_dependencies(game-spatial game-spatial-mismatch)
             list(APPEND test_args
                 "--library-dir=$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>"
                 "--mismatch=$<TARGET_FILE:game-spatial-mismatch>"
                 "--alternate=${alternate}")
         elseif(WIN32)
             # Keep test scenes on the build volume for named streams.
-            set(GAME_TEST_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}" CACHE PATH
+            # PATH treats a semicolon in a directory name as a path list.
+            set(GAME_TEST_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}" CACHE STRING
                 "Writable Windows directory supporting named streams")
-            list(APPEND test_args "--scratch=${GAME_TEST_SCRATCH}")
+            string(REPLACE ";" "\;" scratch "${GAME_TEST_SCRATCH}")
+            list(APPEND test_args "--scratch=${scratch}")
         endif()
         if(CUCO_ROOT)
             list(APPEND test_args --cuco)
