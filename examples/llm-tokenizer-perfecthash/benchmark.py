@@ -98,7 +98,7 @@ def main():
     training = read_utf8(args.train) if args.train else ""
     enc = tiktoken.get_encoding(args.encoding)
     rule_ms, rules = timed(lambda: merges(enc._mergeable_ranks))
-    pattern = regex.compile(enc._pat_str)
+    regex_ms, pattern = timed(lambda: regex.compile(enc._pat_str))
     if args.hf:
         hf_ms, hf = timed(lambda: hf_model(enc, rules))
     caches = [(capacity, *timed(lambda: train(enc, training, capacity)))
@@ -156,7 +156,7 @@ def main():
                 build_ms, model = timed(lambda: Model(
                     enc._mergeable_ranks, rules, cache, mode != "scalar"))
                 extra = timed(lambda: model.prepare(mode))[0] if gpu else 0
-                setup = rule_ms + cache_ms + build_ms + extra
+                setup = rule_ms + regex_ms + cache_ms + build_ms + extra
                 def run():
                     return model.encode(data, ends, int(gpu))
 

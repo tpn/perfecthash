@@ -57,6 +57,12 @@ to enable ordered Chm02. Omit unavailable modes from these commands.
 On Windows build with dumpbin or objdump available. For mixed CUDA
 majors make the solver runtime available beside the solver DLL or in
 the build environment's PATH. The build stages it beside the extension.
+For a common CUDA major use a toolkit at least as recent as the SDK's
+or set `-DBPE_CUDART_DLL=C:/path/to/cudart64_12.dll` (adjust the major).
+The filename alone cannot establish ABI compatibility. Windows validates
+the extension imports at import time and the solver imports on ordered
+preparation. Run the CUDA tests in a fresh Python process with the staged
+runtime.
 A CUDA build links the CUDA driver and requires it at import time.
 Keep the original CUDA context alive and current through model use,
 replacement and destruction. Encoding rejects a different context even
@@ -109,7 +115,7 @@ the input and pads split UTF-8 code points with spaces. Every engine sees
 the same records. Million-token single prompts are separate oracle cases.
 The multi-thread baseline requests eight threads even for a single record.
 
-- Setup starts with an already loaded encoding and includes rule recovery,
+- Setup starts with an already loaded encoding and includes regex compilation, rule recovery,
   cache training, index construction, JIT and device setup as applicable.
   Each GPU mode builds its own RawDog host model to exclude teardown of
   the previous GPU table. CUDA initialization can accrue to the first device mode. The vocabulary

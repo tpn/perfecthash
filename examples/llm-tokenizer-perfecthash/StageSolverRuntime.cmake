@@ -5,10 +5,28 @@ cmake_minimum_required(VERSION 3.20)
 # The optional solver may use a different CUDA major from the consumer.
 # Follow the CUDA console's fallback order. A configured tool can disappear
 # or fail when the developer changes shells between configure and build.
-find_program(linker_dumpbin NAMES dumpbin PATHS "${linker_dir}" NO_DEFAULT_PATH)
-find_program(shell_dumpbin NAMES dumpbin PATHS ENV PATH NO_DEFAULT_PATH)
-set(tools "${configured_dumpbin}" "${linker_dumpbin}" "${shell_dumpbin}")
-list(REMOVE_DUPLICATES tools)
+# Try each distinct path. A stale copy can shadow a usable inspector
+# further down PATH, even after configure-time discovery succeeds.
+file(TO_CMAKE_PATH "$ENV{PATH}" search_path)
+function(inspectors result configured)
+    set(paths "${configured}")
+    foreach(directory IN ITEMS "${linker_dir}" ${search_path})
+        if(IS_ABSOLUTE "${directory}")
+            foreach(name IN LISTS ARGN)
+                unset(program CACHE)
+                find_program(program NAMES "${name}" PATHS "${directory}"
+                    NO_DEFAULT_PATH)
+                if(program)
+                    list(APPEND paths "${program}")
+                endif()
+            endforeach()
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES paths)
+    set(${result} "${paths}" PARENT_SCOPE)
+endfunction()
+
+inspectors(tools "${configured_dumpbin}" dumpbin)
 set(status 1)
 foreach(tool IN LISTS tools)
     if(EXISTS "${tool}")
@@ -20,9 +38,8 @@ foreach(tool IN LISTS tools)
     endif()
 endforeach()
 if(NOT status STREQUAL "0")
-    find_program(shell_objdump NAMES objdump PATHS ENV PATH NO_DEFAULT_PATH)
-    find_program(llvm_objdump NAMES llvm-objdump PATHS ENV PATH NO_DEFAULT_PATH)
-    foreach(tool IN ITEMS "${objdump}" "${shell_objdump}" "${llvm_objdump}")
+    inspectors(tools "${objdump}" objdump llvm-objdump)
+    foreach(tool IN LISTS tools)
         if(EXISTS "${tool}")
             execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C
                 "${tool}" -p "${solver}"

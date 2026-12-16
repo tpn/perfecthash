@@ -150,3 +150,8 @@ This file is append-only. Add new entries at the end with an explicit date.
   ordinal cannot distinguish separate contexts on the same GPU.
 - Added a CRLF training fixture. Covered a failed configured objdump
   by locating the inspector in the build shell.
+- Checked fresh Python worker threads and a foreign context on the same
+  GPU. Preserved the caller's context. All three CTests passed.
+- Generated million-token prompts from a reduced WikiText-2 split and
+  included regex compilation in setup timing. Added a same-major Windows
+  runtime override and tested shadowed inspector fallback.

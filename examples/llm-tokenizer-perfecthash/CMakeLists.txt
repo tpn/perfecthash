@@ -78,10 +78,22 @@ if(WIN32)
             CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
             set(arch arm64)
         endif()
-        unset(cudart_dll CACHE)
-        find_file(cudart_dll "${runtime_name}" PATHS
-            "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}"
-            NO_DEFAULT_PATH REQUIRED)
+        set(BPE_CUDART_DLL "" CACHE FILEPATH
+            "Compatible CUDA runtime for both the tokenizer and SDK solver")
+        if(BPE_CUDART_DLL)
+            get_filename_component(name "${BPE_CUDART_DLL}" NAME)
+            string(TOLOWER "${name}" name)
+            if(NOT name STREQUAL runtime_name OR
+               NOT EXISTS "${BPE_CUDART_DLL}" OR IS_DIRECTORY "${BPE_CUDART_DLL}")
+                message(FATAL_ERROR "BPE_CUDART_DLL must name ${runtime_name}")
+            endif()
+            set(cudart_dll "${BPE_CUDART_DLL}")
+        else()
+            unset(cudart_dll CACHE)
+            find_file(cudart_dll "${runtime_name}" PATHS
+                "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}"
+                NO_DEFAULT_PATH REQUIRED)
+        endif()
         list(APPEND runtime_files "${cudart_dll}")
         if(TARGET PerfectHash::PerfectHashCuda)
             get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)

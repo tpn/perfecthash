@@ -41,6 +41,11 @@ struct UploadContext {
     void check_current() const
     {
         CUcontext current = nullptr;
+        if (cuCtxGetCurrent(&current) == CUDA_SUCCESS && !current) {
+            // Let the runtime initialize a fresh worker thread. Never
+            // replace a foreign context that the caller already selected.
+            cuda_check(cudaFree(nullptr));
+        }
         if (cuCtxGetCurrent(&current) != CUDA_SUCCESS || current != owner) {
             throw std::runtime_error("CUDA context changed after model upload");
         }
