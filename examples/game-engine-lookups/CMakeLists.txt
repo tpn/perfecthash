@@ -129,11 +129,13 @@ if(BUILD_TESTING)
         target_compile_features(game-cpu-mismatch PRIVATE cxx_std_17)
         target_link_libraries(game-cpu-mismatch PRIVATE
             PerfectHash::PerfectHashOnlineCore ${CMAKE_DL_LIBS})
-        set(other "${CMAKE_CURRENT_BINARY_DIR}/other-core-$<CONFIG>.so")
+        set(soname "$<TARGET_SONAME_FILE_NAME:PerfectHash::PerfectHashOnlineCore>")
+        set(other "${CMAKE_CURRENT_BINARY_DIR}/alternate-$<CONFIG>/${soname}")
         target_compile_definitions(game-cpu-mismatch PRIVATE
             GAME_CORE_PATH="${other}")
         add_test(NAME game.cpu.mismatch COMMAND "${CMAKE_COMMAND}"
             "-DBENCH=$<TARGET_FILE:game-cpu-mismatch>"
+            "-DCLIENT=$<TARGET_FILE:game-cpu>" "-DREADELF=${CMAKE_READELF}"
             "-DCORE=$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
             "-DOTHER=${other}" "-DCOUNT=10000"
             "-DDIAGNOSTIC=requires the configured SDK runtime"

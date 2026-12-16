@@ -26,6 +26,7 @@ def check(bench, root, cuco):
                 for name in ("camera-256", "diffuse-256")
                 for method in methods for suffix in ("", "-mask")}
     misses = {}
+    false_hits = {}
     for row in rows:
         name = row["workload"]
         method = row["method"]
@@ -36,12 +37,17 @@ def check(bench, root, cuco):
                 or int(row["bytes"]) <= 0 or int(row["setup_ns"]) <= 0):
             raise ValueError(row)
         if method.startswith("xor-grid"):
+            false_hits[name, method] = int(row["false_hits"])
             if row["exact"] != "0" or int(row["errors"]) <= 0:
                 raise ValueError(row)
         elif row["exact"] != "1" or int(row["errors"]) != 0:
             raise ValueError(row)
     if expected:
         raise ValueError(expected)
+    # A false hit on an empty cell disappears when the mask is active.
+    for name in misses:
+        if not 0 <= false_hits[name, "xor-grid-mask"] < false_hits[name, "xor-grid"]:
+            raise ValueError(f"mask failed to reject empty samples in {name}")
     path = root / "sector.bin"
     path.write_bytes(path.read_bytes()[:-1])
     result = subprocess.run([bench, root, "1", "1"], capture_output=True, text=True)

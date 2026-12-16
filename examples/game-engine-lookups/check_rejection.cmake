@@ -1,13 +1,31 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 
-if(DEFINED CORE)
-    configure_file("${CORE}" "${OTHER}" COPYONLY)
-    set(native --rawdog-jit)
+function(expect_rejection program)
+    execute_process(COMMAND ${EMULATOR} "${program}" "${COUNT}" 5 0 1 ${ARGN}
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT "${result}" STREQUAL "1" OR NOT "${output}" STREQUAL ""
+       OR NOT error MATCHES "${DIAGNOSTIC}")
+        message(FATAL_ERROR
+            "Expected '${DIAGNOSTIC}' from ${program}, got ${result} ${output} ${error}")
+    endif()
+endfunction()
+
+if(NOT DEFINED CORE)
+    expect_rejection("${BENCH}")
+    return()
 endif()
-execute_process(COMMAND ${EMULATOR} "${BENCH}" "${COUNT}" 5 0 1 ${native}
-    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
-if(NOT "${result}" STREQUAL "1" OR NOT "${output}" STREQUAL ""
-   OR NOT error MATCHES "${DIAGNOSTIC}")
-    message(FATAL_ERROR "Expected rejection '${DIAGNOSTIC}', got ${result} ${output} ${error}")
+
+configure_file("${CORE}" "${OTHER}" COPYONLY)
+expect_rejection("${BENCH}" --rawdog-jit)
+# Exercise the actual client when its RUNPATH allows loader overrides.
+if(READELF)
+    execute_process(COMMAND "${READELF}" -d "${CLIENT}"
+        OUTPUT_VARIABLE dynamic COMMAND_ERROR_IS_FATAL ANY)
+    if(dynamic MATCHES "[(]RUNPATH[)]")
+        get_filename_component(directory "${OTHER}" DIRECTORY)
+        set(ENV{LD_LIBRARY_PATH} "${directory}:$ENV{LD_LIBRARY_PATH}")
+        message(STATUS "Testing the game-cpu RUNPATH override")
+        expect_rejection("${CLIENT}" --rawdog-jit)
+    endif()
 endif()
