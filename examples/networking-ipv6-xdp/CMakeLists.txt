@@ -17,7 +17,14 @@ if(BUILD_TESTING)
     # Mirror CTest's executable prefix for subprocesses started by Python.
     function(test_prefix target result)
         set(prefix "")
-        foreach(property IN ITEMS TEST_LAUNCHER CROSSCOMPILING_EMULATOR)
+        set(properties TEST_LAUNCHER)
+        if(POLICY CMP0158)
+            cmake_policy(GET CMP0158 emulator_policy)
+        endif()
+        if(CMAKE_CROSSCOMPILING OR NOT emulator_policy STREQUAL "NEW")
+            list(APPEND properties CROSSCOMPILING_EMULATOR)
+        endif()
+        foreach(property IN LISTS properties)
             set(value "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},${property}>>")
             string(APPEND prefix "$<$<NOT:$<STREQUAL:${value},>>:${value};>")
         endforeach()
@@ -48,21 +55,44 @@ if(NETWORKING_TEST_XDP)
     target_link_libraries(replay-ipv4 PRIVATE ubpf::ubpf)
 
     if(BUILD_TESTING)
-        find_program(BPF_CLANG NAMES clang clang-18 REQUIRED)
+        # Distribution and local Clang builds can have different backends.
+        if(DEFINED BPF_CLANG)
+            set(candidates "${BPF_CLANG}")
+        else()
+            find_program(default_clang NAMES clang)
+            find_program(versioned_clang NAMES clang-18)
+            set(candidates "${default_clang}" "${versioned_clang}")
+        endif()
+        set(bpf_status "missing")
+        foreach(compiler IN LISTS candidates)
+            execute_process(COMMAND "${compiler}" -target bpf -O2 -x c -c
+                                    /dev/null -o /dev/null
+                            RESULT_VARIABLE bpf_status ERROR_QUIET)
+            if(bpf_status STREQUAL "0")
+                set(BPF_CLANG "${compiler}")
+                break()
+            endif()
+        endforeach()
+        if(NOT bpf_status STREQUAL "0")
+            message(FATAL_ERROR "Set BPF_CLANG to Clang with the BPF target")
+        endif()
         find_program(BPF_OBJDUMP NAMES llvm-objdump llvm-objdump-18 REQUIRED)
         find_program(BPF_OBJCOPY NAMES llvm-objcopy llvm-objcopy-18 REQUIRED)
         find_path(BPF_INCLUDE bpf/bpf_helpers.h REQUIRED)
         find_path(ARCH_INCLUDE asm/types.h REQUIRED)
         add_test(NAME synthetic-rules COMMAND "${Python3_EXECUTABLE}" -B
                  "${CMAKE_CURRENT_SOURCE_DIR}/test_rules.py")
-        test_prefix(emit-ipv4 xdp_launcher)
+        test_prefix(emit-ipv4 emitter)
+        test_prefix(replay-ipv4 interpreter)
+        set(emit "${emitter}$<TARGET_FILE:emit-ipv4>")
+        set(replay "${interpreter}$<TARGET_FILE:replay-ipv4>")
         function(add_xdp_replay name input)
             add_test(NAME ${name} COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/check_bpf.py"
                      "${BPF_CLANG}" "${BPF_OBJDUMP}" "${BPF_OBJCOPY}"
                      "${BPF_INCLUDE}" "${ARCH_INCLUDE}" "${input}"
-                     "$<TARGET_FILE:replay-ipv4>"
-                     --emit "${xdp_launcher}$<TARGET_FILE:emit-ipv4>"
+                     "--emit=$<JOIN:${emit},;--emit=>"
+                     "--replay=$<JOIN:${replay},;--replay=>"
                      COMMAND_EXPAND_LISTS)
         endfunction()
         add_xdp_replay(offline-xdp synthetic)

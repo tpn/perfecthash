@@ -48,6 +48,7 @@ Bytes Read(const char *Path)
 }
 
 constexpr size_t FrameSize = 34;
+constexpr size_t WithPayload = FrameSize + 8;
 constexpr uint64_t Handle = 1;
 Bytes Image;
 uint8_t *Frame;
@@ -126,9 +127,19 @@ void Replay(ubpf_vm *Vm, const Bytes &Input)
         Run(Key, FrameSize, Hit ? XDP_DROP : XDP_PASS);
         Misses += !Hit;
     }
-    if (!Misses) {
-        throw std::logic_error("missing negative controls");
+    // All sampled addresses might be present. The input byte limit
+    // guarantees a gap before UINT32_MAX even in a consecutive fixture.
+    uint32_t Absent = 0;
+    for (auto Key : Keys) {
+        if (Key > Absent) {
+            break;
+        }
+        if (Key == Absent) {
+            ++Absent;
+        }
     }
+    Run(Absent, FrameSize, XDP_PASS);
+    ++Misses;
     const auto Hit = Keys.front();
     for (size_t Size = 0; Size < FrameSize; ++Size) {
         Run(Hit, Size, XDP_PASS);
@@ -147,6 +158,10 @@ void Replay(ubpf_vm *Vm, const Bytes &Input)
     Change(17, 21);
     Change(20, 0x20);
     Change(21, 1);
+    Frame[17] = 28;
+    Run(Hit, WithPayload, XDP_DROP);
+    Run(Hit, WithPayload - 1, XDP_PASS);
+    Frame[17] = 20;
     Missing = true;
     Run(Hit, FrameSize, XDP_PASS);
     Missing = false;
@@ -181,15 +196,15 @@ try {
 
     // The XDP context has 32-bit data pointers. Ask for a low address
     // without replacing an existing mapping, then check what we got.
-    auto Unmap = [](uint8_t *Ptr) { munmap(Ptr, FrameSize); };
-    auto Base = mmap(reinterpret_cast<void *>(0x40000000), FrameSize,
+    auto Unmap = [](uint8_t *Ptr) { munmap(Ptr, WithPayload); };
+    auto Base = mmap(reinterpret_cast<void *>(0x40000000), WithPayload,
                      PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (Base == MAP_FAILED) {
         throw std::runtime_error("frame allocation failed");
     }
     std::unique_ptr<uint8_t, decltype(Unmap)>
         Mapping(static_cast<uint8_t *>(Base), Unmap);
-    if (!Mapping || uintptr_t(Base) > UINT32_MAX - FrameSize) {
+    if (!Mapping || uintptr_t(Base) > UINT32_MAX - WithPayload) {
         throw std::runtime_error("need a low address for the XDP fixture");
     }
     Frame = Mapping.get();

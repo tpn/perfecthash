@@ -77,9 +77,10 @@ def run(*args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("clang", "objdump", "objcopy",
-                 "bpf_include", "arch_include", "keys", "replay"):
+                 "bpf_include", "arch_include", "keys"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--emit", nargs=argparse.REMAINDER, required=True)
+    parser.add_argument("--emit", action="append", required=True)
+    parser.add_argument("--replay", action="append", required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=".") as directory:
         out = Path(directory).resolve()
@@ -105,7 +106,7 @@ def exercise(args, out):
         run(args.objdump, "-dr", elf)
         run(args.objcopy, "--dump-section", f"xdp={raw}", elf)
         check_graph(raw.read_bytes())
-        run(*args.emit[:-1], args.replay, elf, image, args.keys)
+        run(*args.replay, elf, image, args.keys)
 
 
 if __name__ == "__main__":

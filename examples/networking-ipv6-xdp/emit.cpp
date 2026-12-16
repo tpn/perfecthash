@@ -68,6 +68,7 @@ void WriteNew(const char *Path, const void *Data, size_t Bytes)
     }
     auto Written = std::fwrite(Data, 1, Bytes, File);
     if (std::fclose(File) || Written != Bytes) {
+        std::remove(Path);
         throw std::runtime_error("failed to write output");
     }
 }
@@ -164,7 +165,12 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
     }
     const auto Text = Constants.str();
     WriteNew(Header, Text.data(), Text.size());
-    WriteNew(Output, Image.data(), Image.size() * 4);
+    try {
+        WriteNew(Output, Image.data(), Image.size() * 4);
+    } catch (...) {
+        std::remove(Header);
+        throw;
+    }
     std::cout << "rules=" << Keys.size() << " index_bytes=" << Bytes
               << " map_value_bytes=" << Image.size() * 4 << '\n';
 }

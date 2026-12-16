@@ -103,8 +103,9 @@ configure time for nonstandard installations. The VM needs an available
 address below 4 GiB to represent the XDP context's data pointers.
 
 For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
-and writes a header and a matching map image to new files. It builds bipartite Chm01
-with 32-bit assignments and XorShiftMultiplyRX, or CompactPilot with a
+and writes a header and a matching map image to new files.
+It builds bipartite Chm01 with 32-bit assignments and XorShiftMultiplyRX,
+or CompactPilot with a
 little-endian remap followed by packed pilot bytes. The latter uses four
 32-bit partial products for the high half of a 64-bit multiplication.
 The one-element array's value has a ready word, word-aligned index and
@@ -115,8 +116,9 @@ The constants and image must come from the same invocation.
 the object, checks the instruction graph, then runs the same ELF entry
 point in the uBPF interpreter with a simulated array lookup. Use verbose
 CTest output to inspect the disassembly. The test checks all 1,001
-members, mixed probes, every header truncation, unsupported headers,
-a missing map value and an uninitialized value. Only use this harness on
+members, mixed probes, a guaranteed miss, every header truncation,
+a complete and a truncated payload, unsupported headers, a missing map
+value and an uninitialized value. Only use this harness on
 trusted, locally generated objects.
 
 For the five-million-rule case, generate the files above, then reconfigure
