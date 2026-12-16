@@ -5,7 +5,6 @@
 
 import argparse
 import csv
-import errno
 import os
 from pathlib import Path
 import shutil
@@ -17,14 +16,14 @@ from unittest.mock import patch
 import numpy as np
 
 from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys,
-                  initialized_library, initialized_paths, read_metrics,
-                  solver_environment, spread)
+                  read_metrics, solver_environment, spread)
 
 
-def check_linux_runtimes(bench, root, exe, library_dir):
+def check_linux_runtimes(client, alternate, root, exe, library_dir):
     # Keep the real solver environment and vary the expected file. This
     # exercises each mismatch even when the solver has a fixed RPATH.
     env, library = solver_environment(exe, library_dir)
+    root.mkdir()
     unused = root / "unused"
     for mismatch in SDK_LIBRARIES:
         other = root / mismatch
@@ -44,30 +43,12 @@ def check_linux_runtimes(bench, root, exe, library_dir):
             else:
                 raise ValueError(f"accepted the wrong {mismatch}")
 
-    # A legacy DT_RPATH may keep the correct library in place. Use the
-    # loader trace to check which runtime the actual client received.
-    cuda = "libPerfectHashCuda.so"
-    alternate = root / cuda
-    probe = dict(env, LD_DEBUG="libs")
-    probe.pop("LD_DEBUG_OUTPUT", None)
-    probe["LD_LIBRARY_PATH"] = str(alternate) + ":" + env["LD_LIBRARY_PATH"]
-    result = subprocess.run([bench, unused, "1", "1"], env=probe,
+    # The negative client expects a separate copy of the same library.
+    # Use the normal loader paths even with a fixed RPATH or sanitizers.
+    if alternate.samefile(library / "libPerfectHashCuda.so"):
+        raise ValueError("expected a separate CUDA library")
+    result = subprocess.run([client, unused, "1", "1"], env=env,
                             capture_output=True, timeout=30)
-    actual = initialized_library(result.stderr, cuda)
-    if actual.samefile(library / cuda):
-        # Ask the same glibc loader to ignore RPATH in this child.
-        # Preloading a substitute would displace the sanitizer runtime.
-        paths = initialized_paths(result.stderr)
-        loader, = [p for p in paths if p.name.startswith("ld-linux")]
-        dirs = dict.fromkeys(str(p.parent) for p in paths)
-        probe["LD_LIBRARY_PATH"] = os.pathsep.join(
-            [str(alternate), *dirs, env["LD_LIBRARY_PATH"]])
-        result = subprocess.run([loader, "--inhibit-rpath", "", bench,
-                                 unused, "1", "1"], env=probe,
-                                capture_output=True, timeout=30)
-        actual = initialized_library(result.stderr, cuda)
-    if not actual.samefile(alternate / cuda):
-        raise ValueError(f"could not exercise CUDA override, got {actual}")
     error = b"CompactPilot requires the configured SDK runtime"
     if result.returncode != 1 or result.stdout or error not in result.stderr:
         raise ValueError("spatial client accepted the wrong CUDA library")
@@ -166,11 +147,14 @@ if __name__ == "__main__":
     parser.add_argument("bench", type=Path)
     parser.add_argument("--cuco", action="store_true")
     parser.add_argument("--library-dir", type=Path)
+    parser.add_argument("--scratch", type=Path)
+    parser.add_argument("--mismatch", type=Path, required=sys.platform == "linux")
+    parser.add_argument("--alternate", type=Path, required=sys.platform == "linux")
     args = parser.parse_args()
     args.bench = args.bench.resolve(strict=True)
     if args.library_dir is not None:
         args.library_dir = args.library_dir.resolve(strict=True)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=args.scratch) as tmp:
         directory = Path(tmp)
         exe = args.exe.resolve(strict=True)
         report = directory / "path.csv"
@@ -180,6 +164,14 @@ if __name__ == "__main__":
         report.write_bytes(b'Seed1,KeysFullPath,CommandLineW\n7,path,""a \rb""\n')
         if read_metrics(report) != {"Seed1": "7"}:
             raise ValueError("command line corrupted solver metrics")
+        if sys.platform == "linux":
+            report.write_bytes(b"Hash,ComputerName,Seed1,KeysFullPath\n"
+                               b"abc,build,box,7,a,b\n")
+            with patch("cook.os.uname") as uname:
+                uname.return_value.nodename = "build,box"
+                row = read_metrics(report)
+                if row["Seed1"] != "7" or row["ComputerName"] != "build,box":
+                    raise ValueError("machine name corrupted solver metrics")
         flags = FORCED + LOADER + ("PH_DEBUG_CUDA_CHM02", "CUDA_LAUNCH_BLOCKING")
         for flag in flags:
             os.environ.pop(flag, None)
@@ -206,16 +198,8 @@ if __name__ == "__main__":
         scene.mkdir()
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
         if sys.platform == "linux":
-            # The system temporary directory may be mounted noexec.
-            try:
-                scratch = tempfile.TemporaryDirectory(dir=args.bench.parent)
-            except OSError as error:
-                if error.errno not in (errno.EROFS, errno.EACCES):
-                    raise
-                scratch = tempfile.TemporaryDirectory()
-            with scratch as tmp_bin:
-                check_linux_runtimes(args.bench, Path(tmp_bin), exe,
-                                     args.library_dir)
+            check_linux_runtimes(args.mismatch, args.alternate,
+                                 directory / "solver", exe, args.library_dir)
             # Invalid libraries at the front of the inherited search path
             # would fail the cook if they displaced the selected SDK.
             other = directory / "competing"

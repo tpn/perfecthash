@@ -5,6 +5,7 @@
 
 import argparse
 import csv
+import io
 import os
 from pathlib import Path
 import re
@@ -46,14 +47,23 @@ def read_metrics(report):
     # Each new output directory has one solve. All metrics we use precede
     # KeysFullPath. That unquoted field and the following command line
     # can contain commas or even record separators after UTF-16 narrowing.
-    with report.open(encoding="latin-1", newline="") as source:
-        reader = csv.reader(line.replace("\0", "?") for line in source)
-        fields = next(reader)
-        stop = fields.index("KeysFullPath")
-        values = next(reader)
-        if len(values) < stop:
-            raise ValueError(f"truncated solver metrics in {report}")
-        return dict(zip(fields[:stop], values[:stop]))
+    header, _, row = report.read_bytes().partition(b"\n")
+    fields = header.decode("ascii").rstrip("\r").split(",")
+    stop = fields.index("KeysFullPath")
+    if sys.platform == "linux" and "ComputerName" in fields:
+        # GetComputerNameA copies up to 63 bytes from gethostname().
+        # The CSV writer leaves this field unquoted, even with commas.
+        host = os.fsencode(os.uname().nodename)[:63]
+        parts = row.split(b",", fields.index("ComputerName"))
+        if parts[-1].startswith(host + b","):
+            quoted = b'"' + host.replace(b'"', b'""') + b'"'
+            parts[-1] = quoted + parts[-1][len(host):]
+            row = b",".join(parts)
+    text = row.decode("latin-1").replace("\0", "?")
+    values = next(csv.reader(io.StringIO(text, newline="")), [])
+    if len(values) < stop:
+        raise ValueError(f"truncated solver metrics in {report}")
+    return dict(zip(fields[:stop], values[:stop]))
 
 
 SDK_LIBRARIES = ("libPerfectHash.so", "libPerfectHashCuda.so")

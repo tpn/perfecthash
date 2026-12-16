@@ -164,11 +164,23 @@ if(GAME_CUDA)
             return !(create && view && release);
         }
     ]=] CUDA::cudart)
-    add_executable(game-spatial spatial.cu)
-    target_link_libraries(game-spatial PRIVATE
-        PerfectHash::PerfectHashCuda CUDA::cudart)
-    set_target_properties(game-spatial PROPERTIES CUDA_STANDARD 17
-        CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
+    function(add_spatial_client target expected_runtime)
+        add_executable(${target} spatial.cu)
+        target_link_libraries(${target} PRIVATE
+            PerfectHash::PerfectHashCuda CUDA::cudart)
+        set_target_properties(${target} PROPERTIES CUDA_STANDARD 17
+            CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
+        if(UNIX)
+            set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH
+                "$<TARGET_FILE_DIR:CUDA::cudart>")
+        endif()
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            target_compile_definitions(${target} PRIVATE
+                GAME_CUDA_PATH="${expected_runtime}")
+            target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
+        endif()
+    endfunction()
+    add_spatial_client(game-spatial "$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
     if(WIN32)
         if(MINGW)
             target_link_options(game-spatial PRIVATE -municode)
@@ -193,15 +205,6 @@ if(GAME_CUDA)
                 PASS_REGULAR_EXPRESSION "Cannot verify device-key exports"
                 FAIL_REGULAR_EXPRESSION "Cannot inspect")
         endif()
-    endif()
-    if(UNIX)
-        set_property(TARGET game-spatial APPEND PROPERTY BUILD_RPATH
-            "$<TARGET_FILE_DIR:CUDA::cudart>")
-    endif()
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_compile_definitions(game-spatial PRIVATE
-            GAME_CUDA_PATH="$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
-        target_link_libraries(game-spatial PRIVATE ${CMAKE_DL_LIBS})
     endif()
     if(CUCO_ROOT)
         if(NOT EXISTS "${CUCO_ROOT}/include/cuco/static_map.cuh")
@@ -241,8 +244,26 @@ if(GAME_CUDA)
         endif()
         set(test_args "")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            set(test_args
-                "--library-dir=$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>")
+            # Change only the expected file. Loading another copy can
+            # disturb the compiler runtime or sanitizer library order.
+            set(alternate_dir "${CMAKE_CURRENT_BINARY_DIR}/cuda-copy-$<CONFIG>")
+            set(alternate "${alternate_dir}/$<TARGET_FILE_NAME:PerfectHash::PerfectHashCuda>")
+            add_spatial_client(game-spatial-mismatch "${alternate}")
+            add_custom_target(game-spatial-copy
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${alternate_dir}"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "$<TARGET_FILE:PerfectHash::PerfectHashCuda>" "${alternate_dir}"
+                DEPENDS "$<TARGET_FILE:PerfectHash::PerfectHashCuda>" VERBATIM)
+            add_dependencies(game-spatial-mismatch game-spatial-copy)
+            list(APPEND test_args
+                "--library-dir=$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>"
+                "--mismatch=$<TARGET_FILE:game-spatial-mismatch>"
+                "--alternate=${alternate}")
+        elseif(WIN32)
+            # Keep test scenes on the build volume for named streams.
+            set(GAME_TEST_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}" CACHE PATH
+                "Writable Windows directory supporting named streams")
+            list(APPEND test_args "--scratch=${GAME_TEST_SCRATCH}")
         endif()
         if(CUCO_ROOT)
             list(APPEND test_args --cuco)
