@@ -93,7 +93,13 @@ if(name AND NOT name STREQUAL startup)
     foreach(folder IN ITEMS directory toolkit ${search_path})
         set(dir "${${folder}}")
         if(dir STREQUAL "")
-            continue()
+            # Empty POSIX PATH entries can supply a DLL. Inspector tools
+            # still require an explicit directory.
+            if(CMAKE_HOST_WIN32 OR NOT DEFINED ENV{PATH} OR
+               NOT folder MATCHES "^folder_")
+                continue()
+            endif()
+            set(dir ".")
         endif()
         get_filename_component(runtime "${dir}/${name}" ABSOLUTE)
         runtime_matches("${runtime}" "${arch}" compatible)

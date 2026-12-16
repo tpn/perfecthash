@@ -19,6 +19,9 @@ def check(arch, target, foreign):
     stage = Path(__file__).resolve().with_name("StageSolverRuntime.cmake")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        # The temporary project has no compiler. In particular an exported
+        # relative CMAKE_TOOLCHAIN_FILE belongs to the parent source tree.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CMAKE_")}
         name = "cudart64_12.dll"
         for directory in ("out", "stale", "valid tools", "bin"):
             (root / directory).mkdir()
@@ -52,7 +55,7 @@ def check(arch, target, foreign):
         )
         subprocess.run(
             [sys.argv[1], f"-Dsource={stage.parent}", f"-Darch={arch}",
-             f"-Dname={name}", "-P", str(discover)], cwd=root, check=True,
+             f"-Dname={name}", "-P", str(discover)], cwd=root, env=env, check=True,
         )
         # Generate and run the actual custom command. The inspector is
         # present on PATH only at configure time.
@@ -73,10 +76,11 @@ def check(arch, target, foreign):
             [*sys.argv[1:], "-S", ".", "-B", "build", f"-Dsource={stage.parent}",
              f"-Dsolver={solver}", f"-Dout={root / 'out'}", f"-Darch={arch}",
              f"-Dtoolkit={root / 'bin'}"], cwd=root,
-            env=dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}"),
+            env=dict(env, PATH=f"{tools}:{env.get('PATH', os.defpath)}"),
             check=True,
         )
-        subprocess.run([sys.argv[1], "--build", "build"], cwd=root, check=True)
+        subprocess.run([sys.argv[1], "--build", "build"], cwd=root,
+                       env=env, check=True)
         staged = root / "out" / name
         if staged.read_bytes() != fixture(target):
             raise RuntimeError("Generated build failed to stage the solver runtime")
@@ -103,13 +107,26 @@ def check(arch, target, foreign):
             subprocess.run(
                 [sys.argv[1], f"-Dsolver={solver}", f"-Dout={root / 'out'}",
                  "-Dtoolkit=dir[", f"-Darch={arch}", "-Dstartup=cudart64_13.dll",
-                 "-P", str(stage)], cwd=root, env=dict(os.environ, PATH=search),
+                 "-P", str(stage)], cwd=root, env=dict(env, PATH=search),
                 check=True,
             )
             staged = root / "out" / name
             if staged.read_bytes() != fixture(target):
                 raise RuntimeError("Selected a runtime for the wrong machine")
             staged.unlink()
+
+        # A leading POSIX separator names the working directory. Only
+        # that directory contains a compatible DLL on this search path.
+        cwd = root / "work"
+        cwd.mkdir()
+        (cwd / name).write_bytes(fixture(target))
+        subprocess.run(
+            [sys.argv[1], f"-Dsolver={solver}", f"-Dout={root / 'out'}",
+             f"-Darch={arch}", "-Dstartup=cudart64_13.dll", "-P", str(stage)],
+            cwd=cwd, env=dict(env, PATH=f":{root / tools}"), check=True,
+        )
+        if staged.read_bytes() != fixture(target):
+            raise RuntimeError("Missing working-directory runtime")
 
 
 if __name__ == "__main__":

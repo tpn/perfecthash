@@ -205,3 +205,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   argument directly to CMake. Reproduced a shadowing runtime on POSIX
   and tested a configure-only inspector path with generated build rules
   under both Ninja and Unix Makefiles.
+- Keep parent CMake settings outside the staging fixture. Tested a
+  relative toolchain, a shadowing program path and a working-directory
+  runtime selected through an empty POSIX PATH component.
