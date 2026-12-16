@@ -5,6 +5,7 @@
 
 import argparse
 import csv
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -16,7 +17,8 @@ from unittest.mock import patch
 import numpy as np
 
 from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys,
-                  initialized_library, read_metrics, solver_environment, spread)
+                  initialized_library, initialized_paths, read_metrics,
+                  solver_environment, spread)
 
 
 def check_linux_runtimes(bench, root, exe, library_dir):
@@ -53,14 +55,17 @@ def check_linux_runtimes(bench, root, exe, library_dir):
                             capture_output=True, timeout=30)
     actual = initialized_library(result.stderr, cuda)
     if actual.samefile(library / cuda):
-        # Force the alternate SONAME for this rejection test only. A
-        # relative path avoids splitting temporary paths containing spaces.
-        probe["LD_PRELOAD"] = "./" + cuda
-        result = subprocess.run([bench, unused, "1", "1"], env=probe,
-                                cwd=alternate, capture_output=True, timeout=30)
+        # Ask the same glibc loader to ignore RPATH in this child.
+        # Preloading a substitute would displace the sanitizer runtime.
+        paths = initialized_paths(result.stderr)
+        loader, = [p for p in paths if p.name.startswith("ld-linux")]
+        dirs = dict.fromkeys(str(p.parent) for p in paths)
+        probe["LD_LIBRARY_PATH"] = os.pathsep.join(
+            [str(alternate), *dirs, env["LD_LIBRARY_PATH"]])
+        result = subprocess.run([loader, "--inhibit-rpath", "", bench,
+                                 unused, "1", "1"], env=probe,
+                                capture_output=True, timeout=30)
         actual = initialized_library(result.stderr, cuda)
-        if not actual.is_absolute():
-            actual = alternate / actual
     if not actual.samefile(alternate / cuda):
         raise ValueError(f"could not exercise CUDA override, got {actual}")
     error = b"CompactPilot requires the configured SDK runtime"
@@ -202,7 +207,13 @@ if __name__ == "__main__":
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
         if sys.platform == "linux":
             # The system temporary directory may be mounted noexec.
-            with tempfile.TemporaryDirectory(dir=args.bench.parent) as tmp_bin:
+            try:
+                scratch = tempfile.TemporaryDirectory(dir=args.bench.parent)
+            except OSError as error:
+                if error.errno not in (errno.EROFS, errno.EACCES):
+                    raise
+                scratch = tempfile.TemporaryDirectory()
+            with scratch as tmp_bin:
                 check_linux_runtimes(args.bench, Path(tmp_bin), exe,
                                      args.library_dir)
             # Invalid libraries at the front of the inherited search path

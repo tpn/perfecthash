@@ -192,7 +192,10 @@ The setup clock starts with sorted keys available on both host and
 device. It covers building and uploading method-specific data, plus
 the occupancy mask when used. Chm02 also charges for per-shard key
 files and solver processes, including startup, search, output and
-reading the generated tables. Reading and writing the intermediate
+reading the generated tables. The solver runs with `--SkipTestAfterCreate`
+to exclude its separate CPU tests and microbenchmarks. The GPU client
+checks every build key outside the setup timer for each exact method.
+Reading and writing the intermediate
 benchmark image, auditing scores, checking the SDK installation and
 generating the scene are excluded.
 Compare setup as

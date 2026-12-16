@@ -93,18 +93,21 @@ def solver_command(exe, path, out):
     return [
         str(exe), str(path), str(out), "Chm02", "MultiplyXorShiftMultiplyRX",
         "And", "1", "--CuConcurrency=1", "--CuDevices=0", "--BinaryOnly",
-        "--UseFastRange", "--DoNotTryUseHash16Impl",
+        "--SkipTestAfterCreate", "--UseFastRange", "--DoNotTryUseHash16Impl",
         "--MinNumberOfKeysForFindBestGraph=1", "--InitialNumberOfTableResizes=0",
         "--MaxNumberOfTableResizes=0", "--Rng=Philox43210", "--RngSeed=11",
         "--CuRngSeed=11",
     ]
 
 
-def initialized_library(trace, name):
+def initialized_paths(trace):
     # glibc reports attempted paths too. Only accept an actual initializer.
-    paths = [Path(os.fsdecode(path)) for path in
-             re.findall(rb"^[ \t]*[0-9]+:[ \t]+calling init: (.+)$", trace, re.M)]
-    matches = [path for path in paths if path.name == name]
+    lines = re.findall(rb"^[ \t]*[0-9]+:[ \t]+calling init: (.+)$", trace, re.M)
+    return [Path(os.fsdecode(path)) for path in lines]
+
+
+def initialized_library(trace, name):
+    matches = [path for path in initialized_paths(trace) if path.name == name]
     if len(matches) != 1:
         raise ValueError(f"cannot verify {name} in the glibc loader trace")
     return matches[0]
@@ -139,13 +142,17 @@ def verify_solver(exe, env, library, root):
         for name in SDK_LIBRARIES:
             try:
                 actual = initialized_library(result.stderr, name)
+                matches = actual.samefile(library / name)
+            except OSError as error:
+                issues.append(f"cannot compare {name}: {error}")
             except ValueError as error:
                 # A failed solver may exit before loading the CUDA plugin.
                 if not failed:
                     issues.append(str(error))
             else:
-                if not actual.samefile(library / name):
-                    issues.append(f"solver loaded {actual}, expected {library / name}")
+                if not matches:
+                    issues.append(f"solver loaded {actual}, "
+                                  f"expected {library / name}")
     if failed:
         if not written:
             issues.append("missing .pht1 table")
@@ -173,7 +180,8 @@ def solve(exe, path, out, best, env):
     row = read_metrics(report)
     expected = dict(TableCreateResult="S_OK", UsedAssigned16="N",
                     Algorithm="Chm02", HashFunction="MultiplyXorShiftMultiplyRX",
-                    NumberOfTableResizeEvents="0")
+                    NumberOfTableResizeEvents="0", BenchmarkAttempts="0",
+                    BenchmarkWarmups="0")
     if best:
         expected.update(BestCoverageType="HighestGpuSectorScore",
                         FindBestMemoryCoverage="Y", Attempts="32")
