@@ -86,6 +86,14 @@ VerifyAot(
             }
         }
         Corrupt = Descriptor;
+        // Reject both a missing active mask and a stray trailing mask.
+        const unsigned Run = Descriptor.RunCount < 4 ? Descriptor.RunCount : 3;
+        Corrupt.RunMask[Run] = Descriptor.RunCount < 4 ? 1u : 0u;
+        if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue) {
+            std::fprintf(stderr, "[%s] accepted inconsistent run mask\n", Label);
+            std::exit(1);
+        }
+        Corrupt = Descriptor;
     }
     Corrupt.HashAbiVersion = 0;
     if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue) {

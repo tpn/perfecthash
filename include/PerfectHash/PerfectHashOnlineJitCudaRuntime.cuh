@@ -554,8 +554,8 @@ Select(const DESCRIPTOR &D, bool Smem)
         if (Runs != D.RunCount || (!Runs && Info.NumberOfKeys != 1)) {
             return {};
         }
-        for (auto Shift : D.RunShift) {
-            if (Shift >= 64) {
+        for (unsigned I = 0; I < 4; ++I) {
+            if (D.RunShift[I] >= 64 || (D.RunMask[I] != 0) != (I < Runs)) {
                 return {};
             }
         }
@@ -572,7 +572,7 @@ Select(const DESCRIPTOR &D, bool Smem)
 } // namespace detail
 
 //
-// Select the precompiled specialization once, before timing repeated
+// Resolve both precompiled kernels in the current context before timing
 // launches. Smem caps the persistent grid at the SM count. Request the
 // device maximum opt-in size so concurrent prepares never lower it.
 // Descriptor may be Plan.Descriptor. Replace Plan only on success.
@@ -599,6 +599,7 @@ Prepare(
     const size_t Tiles = 1 + (Count - 1) / Tile;
     int Blocks = Tiles > INT_MAX ? INT_MAX : int(Tiles);
     size_t SharedBytes = 0;
+    int OptIn = 0;
     if (Smem) {
         int Device, Limit, Sms;
         cudaError_t Error = cudaGetDevice(&Device);
@@ -632,14 +633,22 @@ Prepare(
             if (SharedBytes > size_t(Limit)) {
                 return cudaErrorInvalidConfiguration;
             }
-            const void *Functions[] = {Kernels.Index, Kernels.Membership};
-            for (const void *Kernel : Functions) {
-                Error = cudaFuncSetAttribute(
-                    Kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, Limit);
-                if (Error != cudaSuccess) {
-                    return Error;
-                }
-            }
+            OptIn = Limit;
+        }
+    }
+
+    // Either kernel can be the first launch. Resolve both even with CUDA
+    // lazy loading so setup never spills into a first membership lookup.
+    const void *Functions[] = {Kernels.Index, Kernels.Membership};
+    for (const void *Kernel : Functions) {
+        cudaFuncAttributes Attributes;
+        const auto Error = OptIn ?
+            cudaFuncSetAttribute(Kernel,
+                                 cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                 OptIn) :
+            cudaFuncGetAttributes(&Attributes, Kernel);
+        if (Error != cudaSuccess) {
+            return Error;
         }
     }
     const uint32_t Seed = Descriptor.Info.Seed3;
