@@ -150,11 +150,12 @@ if(BUILD_TESTING)
     check_command(sparse.trailing sparse-bench matrix trailing 0
         "csr,assembly,3,3,0,[0-9]+,36,")
     check_command(sparse.reject sparse-bench hex 0 1 "number out of range")
+    # CMake 3.20 supports env --unset. Leave the SDK builder at its default.
     add_test(NAME sparse.default_cpu COMMAND "${CMAKE_COMMAND}" -E env
         --unset=PERFECT_HASH_PILOT_CUDA OMP_NUM_THREADS=2
         "$<TARGET_FILE:sparse-bench>" keys 65536 8193 50)
     set_tests_properties(sparse.default_cpu PROPERTIES TIMEOUT 120)
-    check_command(sparse.reject_cuda sparse-bench hex 3 1 "set PERFECT_HASH_PILOT_CUDA=0")
+    check_command(sparse.reject_cuda sparse-bench matrix invalid 1 "set PERFECT_HASH_PILOT_CUDA=0")
     set_tests_properties(sparse.reject_cuda PROPERTIES
         ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=1")
     check_command(sparse.invalid sparse-bench matrix invalid 1 "invalid matrix coordinate")
@@ -168,7 +169,7 @@ if(BUILD_TESTING)
                 "cuco,assembly,4,5,0,0,[0-9]+,[0-9]+,16,")
             set_tests_properties(gpu.cuco PROPERTIES RESOURCE_LOCK cuda_gpu)
         endif()
-        add_test(NAME gpu.hex COMMAND sparse-gpu hex 5)
+        check_command(gpu.hex sparse-gpu hex 5 0 "chm02,assembly,4096,8000,0,0,")
         add_test(NAME gpu.tet COMMAND sparse-gpu tet 6)
         add_test(NAME gpu.hits COMMAND sparse-gpu keys 65536 8193 0)
         add_test(NAME gpu.miss COMMAND sparse-gpu keys 65536 8193 100)

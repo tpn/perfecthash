@@ -42,9 +42,6 @@ void Gpu(const Run &B);
 
 void Cpu(const Run &B)
 {
-    const auto *Cuda = std::getenv("PERFECT_HASH_PILOT_CUDA");
-    Require(!Cuda || std::string(Cuda) == "0",
-            "set PERFECT_HASH_PILOT_CUDA=0 for CPU measurements");
     const auto &W = B.W;
     const auto N = W.Keys.size();
     const auto Q = W.Probes.size();
@@ -202,7 +199,6 @@ void Cpu(const Run &B)
 int main(int argc, char **argv) try
 {
     using namespace hpc;
-    Workload W;
     const std::string Kind = argc > 1 ? argv[1] : "";
     const bool Export = Kind == "export" && argc == 6;
 #ifdef WITH_PTHASH
@@ -214,6 +210,14 @@ int main(int argc, char **argv) try
             "usage: hex|tet SIDE, matrix FILE, keys|tensor|graph N Q MISS_PERCENT "
             "or export N Q MISS_PERCENT PREFIX");
 #endif
+#if !defined(WITH_CUDA) && !defined(WITH_PTHASH)
+    if (!Export) {
+        const auto *Cuda = std::getenv("PERFECT_HASH_PILOT_CUDA");
+        Require(!Cuda || std::string(Cuda) == "0",
+                "set PERFECT_HASH_PILOT_CUDA=0 for CPU measurements");
+    }
+#endif
+    Workload W;
     if (Export) {
         W.Dictionary(Parse(argv[2], 1024, 600000000),
                      Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));

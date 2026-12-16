@@ -99,11 +99,12 @@ on the host that will run them.
 - Graph and tensor runs materialize matching row IDs. Both keep 2²² entries
   and 65,536 nonempty rows. Parameter H (64 through 262,144) adds
   floor(H / rank) entries to a uniform background adjusted to keep the
-  total constant. Graph pairs are canonical undirected edges. This times
-  the edge-existence step of triangle closure, excluding wedge generation
-  and reduction. Tensors pack four 16-bit coordinates. CSR indexes the
-  upper pair and searches the lower pair. Absent probes flip the low bit
-  of an even suffix, keeping the row present.
+  total constant. Graph pairs are canonical undirected edges. This synthetic
+  membership test samples stored edges with replacement. It does not use a
+  wedge-derived probe distribution or count triangles. Tensors pack four
+  16-bit coordinates. CSR indexes the upper pair and searches the lower
+  pair. For both workloads a miss flips the low bit of a sampled even
+  suffix, keeping the row present.
 - Checked Pilot uses split 8-byte keys and 4-byte row IDs or packed
   16-byte entries. The packed variant charges padding to index bytes.
   cuco::static_map uses one lane per query and target load 0.75. Storage

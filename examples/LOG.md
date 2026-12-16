@@ -150,3 +150,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 counted reference contributions in sorted order to avoid a
   search per update. Pinned the asymmetric fixture to its coordinate
   fingerprint and documented the ELL setup and kernel loading costs.
+- 2026-12-15 moved CPU builder validation ahead of input preparation,
+  required a direct Chm02 result in the CUDA hex test and described
+  the sampling distribution for synthetic edge membership.
