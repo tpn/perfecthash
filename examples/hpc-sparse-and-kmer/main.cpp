@@ -75,8 +75,7 @@ void Cpu(const Run &B)
         Assembly({"csr", "assembly", 4*(W.Starts.size()+N), 0, 4*N},
                  [&](size_t I) { return Search(W, W.Probes[I]); });
         Timer Pad;
-        const Padding Ell(W);
-        if (!Ell.Padded.empty()) {
+        if (const Padding Ell(W); !Ell.Padded.empty()) {
             const auto Cost = Pad.Ns();
             Assembly({"ell", "assembly", 4*(W.Starts.size()+Ell.Padded.size()),
                       0, 4*N, Cost, Cost}, [&](size_t I) {

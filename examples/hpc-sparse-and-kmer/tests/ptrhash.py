@@ -9,7 +9,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-exporter, consumer = (str(Path(arg).resolve()) for arg in sys.argv[1:])
+exporter = [*sys.argv[1:-2], str(Path(sys.argv[-2]).resolve())]
+consumer = str(Path(sys.argv[-1]).resolve())
 keys = 65536
 with tempfile.TemporaryDirectory() as directory:
     prefix = Path(directory) / "input"
@@ -17,9 +18,9 @@ with tempfile.TemporaryDirectory() as directory:
     # One probe for two workers, then a short tail with and without misses.
     for probes, percent in ((1, 0), (8193, 0), (8193, 50)):
         args = [str(keys), str(probes), str(percent)]
-        subprocess.run([exporter, "export", *args, prefix.name],
+        subprocess.run([*exporter, "export", *args, prefix.name],
                        cwd=directory, check=True)
-        reference = subprocess.check_output([exporter, "keys", *args], text=True)
+        reference = subprocess.check_output([*exporter, "keys", *args], text=True)
         header, *samples = [line.split(",") for line in reference.splitlines()]
         if (len(header) != 13 or header[-1] != "fingerprint" or not samples
                 or any(len(row) != 13 or not row[-1].isdecimal() for row in samples)):

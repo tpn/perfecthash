@@ -152,6 +152,8 @@ build/sparse/sparse-gpu keys 10000000 10000000 0
 
 To add the cross-language CTest, reconfigure with
 `-DPTRHASH_BINARY=/absolute/path/to/ptr-baseline` and Python 3.7 or newer installed.
+The Rust consumer must run on the test host. When cross-compiling,
+CMake passes its configured emulator to the C++ exporter.
 
 Keep OpenMP binding disabled during construction. Binding the initial
 thread to one CPU can also restrict the C++ workers launched by a builder.
@@ -160,7 +162,9 @@ Check the process CPU set as well as the requested thread count.
 The exported little-endian arrays are 64-bit keys, 64-bit probes and
 32-bit expected rows. PTHash uses its dense partitioned example with
 XXHash128 and the R_int encoder. PtrHash 1.1.0 streams with lookahead 32.
-Its minimal remapping is used only for known members. The checked build
+The measured 10M, 100M and 500M cases use its default preset. Inputs below
+one million keys use default_fast(), including the small CTest fixtures.
+Minimal remapping is used only for known members. The checked build
 turns off remapping and stores full keys and rows across the entire slot
 range. Index bytes come from the SDK metrics, PTHash num_bits rounded up
 to bytes or PtrHash pilot and remap sizes. These are logical structure

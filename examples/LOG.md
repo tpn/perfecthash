@@ -153,3 +153,8 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 moved CPU builder validation ahead of input preparation,
   required a direct Chm02 result in the CUDA hex test and described
   the sampling distribution for synthetic edge membership.
+- 2026-12-15 handled blank lines and mixed case in Matrix Market input.
+  Required ELL and packed lookup rows in CTest, preserved emulator
+  arguments and documented the PtrHash preset for small fixtures.
+  Scoped CPU ELL padding to its own measurement so scatter can reuse
+  that memory on large meshes.

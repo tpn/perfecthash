@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cstdint>
 #include <fstream>
@@ -109,17 +110,23 @@ struct Workload {
         Require(In.is_open(), "cannot open matrix file");
         std::string Line, Field, Shape;
         std::getline(In, Line);
+        for (char &Ch : Line) {
+            Ch = static_cast<char>(std::tolower(static_cast<unsigned char>(Ch)));
+        }
         std::istringstream Meta(Line);
         std::string Banner, Object, Format;
         Require(bool(Meta >> Banner >> Object >> Format >> Field >> Shape) &&
-                Banner == "%%MatrixMarket" && Object == "matrix" &&
+                Banner == "%%matrixmarket" && Object == "matrix" &&
                 Format == "coordinate", "expected coordinate Matrix Market");
         Meta >> std::ws;
         Require(Meta.eof(), "invalid matrix header");
         Require((Shape == "general" || Shape == "symmetric") &&
                 (Field == "pattern" || Field == "real" || Field == "integer"),
                 "unsupported Matrix Market type");
-        while (std::getline(In, Line) && !Line.empty() && Line[0] == '%') {}
+        // Consume blank lines and indentation without joining records.
+        const auto Next = [&]() {
+            return bool(std::getline(In >> std::ws, Line));
+        };
         const auto Number = [](std::istringstream &Entry, Row Limit,
                                const char *Error) {
             std::string Text;
@@ -132,8 +139,11 @@ struct Workload {
                     Value > 0 && Value <= Limit, Error);
             return Value;
         };
-        std::istringstream Size(Line);
         constexpr auto Dimensions = "invalid matrix dimensions";
+        do {
+            Require(Next(), Dimensions);
+        } while (Line.front() == '%');
+        std::istringstream Size(Line);
         const Row Rows = Number(Size, 50000000, Dimensions);
         const Row Cols = Number(Size, 50000000, Dimensions);
         const Row Count = Number(Size, 50000000, Dimensions);
@@ -141,7 +151,7 @@ struct Workload {
         Require(Size.eof() && Rows == Cols, Dimensions);
         MatrixRows = Rows;
         for (size_t I = 0; I < Count; ++I) {
-            Require(bool(std::getline(In, Line)), "truncated matrix");
+            Require(Next(), "truncated matrix");
             std::istringstream Entry(Line);
             const Row R = Number(Entry, Rows, "invalid matrix coordinate");
             const Row C = Number(Entry, Cols, "invalid matrix coordinate");
@@ -159,10 +169,8 @@ struct Workload {
                 Probes.push_back(Pair(C-1, R-1));
             }
         }
-        while (std::getline(In, Line)) {
-            const auto Start = Line.find_first_not_of(" \t\r");
-            Require(Start == std::string::npos || Line[Start] == '%',
-                    "extra matrix entry");
+        while (Next()) {
+            Require(Line.front() == '%', "extra matrix entry");
         }
         Require(In.eof() && !In.bad(), "matrix read failed");
     }
