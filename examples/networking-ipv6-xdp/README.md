@@ -76,14 +76,24 @@ from it. These files are offline lookup keys only.
 
 ## Optional XDP bytecode test
 
-On little-endian 64-bit Linux, install the PerfectHash online SDK, Linux
-UAPI and libbpf headers, Clang with BPF support and LLVM object tools.
-Use a uBPF build with ELF support. The following commands use a standalone
-PerfectHash SDK under `$PH_SDK` and a separate local uBPF installation.
+On little-endian 64-bit Linux, install Linux UAPI and libbpf headers,
+Clang with BPF support and LLVM object tools. Use a uBPF build with ELF
+support. The emitter needs the online SDK's deterministic seed and CUDA
+table export APIs. Earlier SDKs such as v0.74.0 lack them. CMake
+checks that the selected SDK can compile and link the emitter.
+
+Build the SDK from this checkout with a C and C++ toolchain, Ninja and
+NASM on x86-64. Run from this example directory.
 
 ```sh
 (
 set -e
+PH_SDK="$PWD/build/ph-sdk"
+cmake -S ../.. -B build/ph -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DPERFECTHASH_ENABLE_INSTALL=ON -DPERFECTHASH_ENABLE_TESTS=OFF \
+  -DPERFECTHASH_BUILD_EXES=OFF -DCMAKE_INSTALL_PREFIX="$PH_SDK"
+cmake --build build/ph --target install
 git clone https://github.com/iovisor/ubpf.git build/ubpf
 git -C build/ubpf switch --detach 59f74ef200ccb346a9d6e0b67bfc361f8afea12e
 cmake -S build/ubpf -B build/vm -DCMAKE_BUILD_TYPE=Release \
@@ -101,9 +111,9 @@ Override `BPF_CLANG`, `BPF_OBJDUMP`, `BPF_OBJCOPY`, `BPF_INCLUDE` (parent
 of `bpf/bpf_helpers.h`) or `ARCH_INCLUDE` (parent of `asm/types.h`) at
 configure time for nonstandard installations. Use absolute paths for
 overrides. The build checks the unversioned Clang first and then versioned
-names from 23 through 14. Set the LLVM tool paths explicitly when mixing
-installations. The VM needs an available address below 4 GiB to represent
-the XDP context's data pointers.
+names from 23 through 14. It probes object tools beside Clang first,
+then searches for other copies if the probe fails. The VM needs an
+available address below 4 GiB to represent the XDP context's data pointers.
 
 For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
 and writes a header and a matching map image to new files.

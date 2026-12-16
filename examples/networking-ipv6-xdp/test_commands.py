@@ -1,35 +1,48 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""Unpack the launcher, emulator and executable for each CTest target."""
+"""Build Python subprocess commands from unexpanded CTest properties."""
 
 import sys
 
 
+def arguments(value, preserve_empty):
+    # CMake list separators are unescaped semicolons outside balanced
+    # square brackets. Only the backslash immediately before a semicolon
+    # is removed. An absent property is the empty list under both policies.
+    if not value:
+        return
+    depth = start = 0
+    for index, char in enumerate(value):
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+        elif char == ";" and depth == 0 and (not index or value[index - 1] != "\\"):
+            if preserve_empty or index != start:
+                yield value[start:index].replace("\\;", ";")
+            start = index + 1
+    if preserve_empty or start < len(value):
+        yield value[start:].replace("\\;", ";")
+
+
 def commands(args):
-    while args:
-        sizes = [int(value) for value in args[:2]]
-        if len(sizes) != 2 or min(sizes) < 0:
-            raise ValueError("invalid command sizes")
-        args = args[2:]
-        command = []
-        for size in sizes:
-            # Older COMMAND_EXPAND_LISTS drops an empty list. Newer
-            # versions pass one empty argument for it.
-            if not size and args[:1] == [""]:
-                args = args[1:]
-            command.extend(args[:size])
-            args = args[size:]
-        if not args or not args[0]:
+    if not args or args[0] not in ("0", "1") or (len(args) - 1) % 3:
+        raise ValueError("expected an empty-argument policy and command triples")
+    keep = args[0] == "1"
+    for offset in range(1, len(args), 3):
+        launcher, emulator, executable = args[offset:offset + 3]
+        if not executable:
             raise ValueError("missing test executable")
-        yield [*command, args[0]]
-        args = args[1:]
+        yield [*arguments(launcher, keep), *arguments(emulator, keep), executable]
 
 
 if __name__ == "__main__":
-    expected = [
-        ["wrapper", "--begin-replay-ipv4", "path with spaces\\", "emit"],
-        ["vm", "--tag=a;b", "replay"],
-    ]
-    actual = list(commands(sys.argv[1:]))
-    if actual != expected:
-        raise ValueError(f"unexpected CTest arguments {actual!r}")
+    for policy in ("0", "1"):
+        extra = [""] if policy == "1" else []
+        expected = [
+            ["wrapper", "--begin-replay-ipv4", "path with spaces\\", "emit"],
+            ["env", *extra, "PH_TEST=1", "--tag=a;b", "[x;y]", "replay"],
+        ]
+        actual = list(commands([policy, *sys.argv[1:]]))
+        if actual != expected:
+            raise ValueError(f"unexpected CTest arguments {actual!r}")
