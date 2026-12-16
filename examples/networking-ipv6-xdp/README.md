@@ -113,7 +113,8 @@ of `bpf/bpf_helpers.h`) or `ARCH_INCLUDE` (parent of `asm/types.h`) at
 configure time for nonstandard installations. Use absolute paths for
 overrides. The build checks the unversioned Clang first and then versioned
 names from 23 through 14. It probes object tools beside Clang first,
-then searches for other copies if the probe fails. For each location
+then beside its resolved path, then in the normal search directories.
+For each location,
 the matching major version and unversioned names take precedence over
 other suffixes from 23 through 14. The VM needs an available address
 below 4 GiB to represent the XDP context's data pointers. If the initial
@@ -125,7 +126,8 @@ BPF Clang uses `BPF_INCLUDE` only for quoted helper headers. To select
 a Linux UAPI tree explicitly, set `BPF_UAPI_INCLUDE` to the parent of
 `linux/bpf.h`. For a combined SDK, set both variables to its include
 directory. For angle-bracket includes BPF Clang searches that UAPI root
-when specified, then `ARCH_INCLUDE`, then its default paths. Native replay
+when specified, then `ARCH_INCLUDE` if available, then its default paths.
+A complete UAPI tree can supply `asm/types.h` itself. Native replay
 uses the uBPF SDK and compiler headers, adding `ARCH_INCLUDE` if explicitly
 set or if the initial native build probe fails.
 

@@ -150,6 +150,7 @@ def check_rejections(args, out):
 def exercise(args, out):
     source = Path(__file__).with_name("classifier.bpf.c")
     uapi = ["-I", args.uapi] if args.uapi else []
+    arch = ["-I", args.arch_include] if args.arch_include else []
     modes = ("pilot",) if args.multipart else ("chm", "pilot")
     for mode in modes:
         prefix = out / mode
@@ -166,7 +167,7 @@ def exercise(args, out):
             print(f"parts={match.group(1)}", flush=True)
         run(args.clang, "-target", "bpf", "-O2", "-g", "-Wall", "-Werror",
             "-Werror=declaration-after-statement", "-iquote", args.bpf_include,
-            *uapi, "-I", args.arch_include, "-include", header, "-c", source, "-o", elf)
+            *uapi, *arch, "-include", header, "-c", source, "-o", elf)
         run(args.objdump, "-dr", elf)
         run(args.objcopy, "--dump-section", f"xdp={raw}", elf)
         check_graph(raw.read_bytes())

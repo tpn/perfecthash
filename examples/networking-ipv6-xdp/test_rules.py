@@ -50,6 +50,14 @@ def test_files():
         output = Path(directory) / "rules"
         subprocess.run([sys.executable, "-B", Path(__file__).with_name("make_flows.py"),
                         output, "--count", str(count)], check=True)
+        # Fixed wire values catch source/destination swaps even if the
+        # generator and keys() change together.
+        records = (output / "flows.bin").read_bytes()
+        for index, src, dst in ((0, 0x0A000000, 0xC0000201),
+                                (1, 0x0A8990C0, 0xC0000202),
+                                (16, 0x0ABD4A6F, 0xC0000211)):
+            if struct.unpack_from(">II", records, 13 * index) != (src, dst):
+                raise ValueError(f"incorrect addresses in record {index}")
         for column, name in enumerate(("ipv4.bin", "flows.bin")):
             expected = b"".join(keys(i)[column] for i in range(count))
             if (output / name).read_bytes() != expected:

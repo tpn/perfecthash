@@ -107,6 +107,13 @@ if(NETWORKING_TEST_XDP)
             else()
                 set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
             endif()
+            # Some CMake versions forward the compiler flags for this
+            # configuration without its matching executable linker flags.
+            string(TOUPPER "${CMAKE_TRY_COMPILE_CONFIGURATION}" suffix)
+            if(NOT suffix STREQUAL "")
+                list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
+                     "CMAKE_EXE_LINKER_FLAGS_${suffix}")
+            endif()
             try_compile(compatible "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${source}-check"
                         "${CMAKE_CURRENT_SOURCE_DIR}/${source}.cpp" CXX_STANDARD 17
                         LINK_LIBRARIES ${ARGN} OUTPUT_VARIABLE output)
