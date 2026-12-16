@@ -336,6 +336,16 @@ class QueryTest(unittest.TestCase):
     def test_short_misses(self):
         module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
         alphabet = [chr(c) for c in range(32, 127)]
+        neighbors = {"a" + c for c in alphabet} | {c + "a" for c in alphabet}
+        self.assertEqual(
+            set(module["short_misses"](2, {"aa"}, "", [])), neighbors - {"aa"}
+        )
+        terminals = sorted(neighbors)
+        long_key = "a" * 4096
+        for pos in (0, 1, 2, len(long_key) - 1):
+            self.assertIsNone(
+                module["guarded_edit"]((long_key, pos, " "), "/payload", terminals)
+            )
         gaps = {"~a", "!b"}
         pairs = {a + b for a in alphabet for b in alphabet} - gaps
         for suffix, terminals in [("", []), ("/payload", sorted(pairs))]:

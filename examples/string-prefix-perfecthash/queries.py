@@ -99,6 +99,20 @@ def apply_edit(edit, suffix):
     return key[:pos] + replacement + key[pos + 1 :] + suffix
 
 
+def guarded_edit(edit, suffix, terminals):
+    # Check a shorter terminal before copying a potentially long tail.
+    key, pos, other = edit
+    if terminals:
+        width = prefix_length(terminals, key)
+        if width and pos >= width:
+            return None
+        if width and width < len(key):
+            head = key[:pos] + other + key[pos + 1 : width]
+            if prefix_length(terminals, head):
+                return None
+    return apply_edit(edit, suffix)
+
+
 def prefix_probe(keys, suffix, terminals):
     # A known miss proves feasibility without walking a long shared
     # prefix. Sample at most 16 terminals without advancing the stream RNG.
@@ -108,7 +122,8 @@ def prefix_probe(keys, suffix, terminals):
             other = " " if key[pos] != " " else "~"
             # Retain only a reference to the original key and the edit.
             edit = (key, pos, other)
-            if not prefix_length(terminals, apply_edit(edit, suffix)):
+            q = guarded_edit(edit, suffix, terminals)
+            if q is not None and not prefix_length(terminals, q):
                 return edit
     return None
 
@@ -289,9 +304,7 @@ def mutate(rng, key, suffix, low, limit=None, terminals=None, singles=()):
     # Reject guaranteed hits before copying the query.
     if not pos and replacement in singles:
         return None
-    if pos and terminals and prefix_length(terminals, key) <= pos:
-        return None
-    return apply_edit((key, pos, replacement), suffix)
+    return guarded_edit((key, pos, replacement), suffix, terminals)
 
 
 def trim_pool(pool):
@@ -429,8 +442,8 @@ def main():
             return q if is_miss(q) else None
         pos = rng.randrange(width)
         if key[pos] != " ":
-            q = apply_edit((key, pos, " "), suffix)
-            if is_miss(q):
+            q = guarded_edit((key, pos, " "), suffix, guard)
+            if q is not None and is_miss(q):
                 return q
         if suffix:
             edit = prefix_probe([key], suffix, terminals)
@@ -492,8 +505,6 @@ def main():
         widths = sorted(groups)
         for attempt in range(1000):
             width = widths[attempt % len(widths)]
-            if width + len(suffix) > limit:
-                continue
             if width in short:
                 q = rng.choice(short[width])
             else:
@@ -503,6 +514,7 @@ def main():
                 fallback.append(q)
                 limit = min(limit, 2 * len(q))
                 fallback[:] = trim_pool(fallback)
+                del widths[bisect_right(widths, limit - len(suffix)) :]
                 if len(fallback) == 32:
                     break
         if any(oracle(q) != missing for q in fallback):

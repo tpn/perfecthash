@@ -186,3 +186,4 @@
 - [x] Sample admissible dense misses directly and skip covered lengths.
 - [x] Recover blocked mutations by length without enumerating large alphabets.
 - [x] Check Windows ISA prerequisites and diversify short misses.
+- [x] Check covered prefix edits and trim ineligible fallback lengths.

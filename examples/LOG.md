@@ -211,3 +211,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 checked processor bits and enabled register state in
   MSVC configure probes. Bounded direct miss discovery to two bytes
   and spread fallback draws across eligible lengths.
+- 2026-12-16 checked terminal coverage before copying the tail of
+  an edited key. Tested sparse two-byte neighborhoods and removed
+  lengths that exceed the current fallback bound.
