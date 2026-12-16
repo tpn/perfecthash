@@ -37,3 +37,109 @@ assembly. They exclude input streams, query output, code, allocator overhead,
 validation and temporary build storage. Cached scatter requires a fixed
 contribution order. RawDog requests an AVX-512 or SVE2 cap. The SDK chooses
 the actual instruction path, which can include portable batch prefetch.
+
+## GPU and external controls
+
+Use a matching CUDA SDK and toolkit on a GPU with stream-ordered memory
+pools. cuCollections and PTHash are optional and use existing source trees.
+These commands show the Linux builds from the root of this repository.
+
+```sh
+git clone https://github.com/NVIDIA/cuCollections.git build/cuco
+git -C build/cuco switch --detach e7283ed941badd33cbffcf820bcc47a65545f07d
+git clone https://github.com/jermp/pthash.git build/pt
+git -C build/pt switch --detach aea56137938e03b0b35ebd046f917b0d73169ce1
+git -C build/pt submodule update --init --recursive
+cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$PWD/install" -DPERFECTHASH_ENABLE_INSTALL=ON \
+    -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native
+cmake --build build/sdk --target install --parallel 4
+cmake -S examples/hpc-sparse-and-kmer -B build/sparse \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install" \
+    -DSPARSE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native \
+    -DCUCO_ROOT="$PWD/build/cuco" -DPTHASH_ROOT="$PWD/build/pt"
+cmake --build build/sparse --parallel 4
+ctest --test-dir build/sparse --output-on-failure
+build/sparse/sparse-gpu hex 34 > hex.csv
+python3 examples/hpc-sparse-and-kmer/compare.py csr-gpu assembly < hex.csv
+build/sparse/sparse-gpu graph 131072 10000000 50
+build/sparse/sparse-gpu tensor 262144 10000000 50
+compute-sanitizer --tool memcheck --leak-check full build/sparse/sparse-gpu tet 6
+```
+
+Use CMake 3.24 or later for `native` or set the GPU architecture explicitly.
+When moving binaries between CPUs, build the SDK with
+`-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`. Build upstream PTHash and PtrHash
+on the host that will run them.
+
+### What each pass measures
+
+- CSR and ELL search sorted row columns. ELL includes the row starts and
+  pads to the maximum width, skipping layouts above eight times the
+  column count. The cached scatter method pays for a binary search per
+  contribution at setup. The assembly payload is the dense 32-bit count
+  array. CompactPilot needs a 32-bit slot-to-row permutation per key.
+  The warp variant combines equal destinations among participating lanes
+  on capable GPUs. Unit weights make the integer check order independent.
+- Chm02 solves on the GPU for square patterns with at most 65,536 nodes
+  and at least 1,024 entries. Sorted packed coordinates can be losslessly
+  downsized to 32 bits in this range. Setup includes the host API solve,
+  table export and upload. The kernel uses the SDK descriptor and the
+  matching precompiled runtime helpers. Every build key must return its
+  exact CSR offset without a permutation.
+- Graph and tensor runs materialize matching row IDs. Both keep 2²² entries
+  and 65,536 nonempty rows. Parameter H (64 through 262,144) adds
+  floor(H / rank) entries to a uniform background adjusted to keep the
+  total constant. Graph pairs are canonical undirected edges. This times
+  the edge-existence step of triangle closure, excluding wedge generation
+  and reduction. Tensors pack four 16-bit coordinates. CSR indexes the
+  upper pair and searches the lower pair. Absent probes flip the low bit
+  of an even suffix, keeping the row present.
+- Checked Pilot uses split 8-byte keys and 4-byte row IDs or packed
+  16-byte entries. The packed variant charges padding to index bytes.
+  cuco::static_map uses one lane per query and target load 0.75. Its
+  verification and payload counts include empty slots. GPU thread count
+  zero denotes a CUDA run. GPU timing includes launch and completion,
+  with input uploads and output validation outside the interval.
+
+The reported array sizes describe the representation required for a pass.
+They exclude retained reference arrays. Peak construction memory can be
+much larger. At 500 million keys the split dictionary alone needs 6 GB
+before the index, and the solver also allocates multiple full-size arrays.
+Size scratch, inputs and validation buffers before choosing the device.
+
+### Fixed 62-bit key comparison
+
+Each C++ binary generates the same sorted keys and random probe stream
+with a fixed seed in one standard library build. Use the exporter for
+byte-identical input to upstream Rust PtrHash. Keep compiler and standard
+library versions fixed when repeating a comparison. Pass a fresh prefix
+to the exporter because it replaces all three files.
+
+```sh
+export OMP_NUM_THREADS=32 PERFECT_HASH_PILOT_CUDA=0
+manifest=examples/hpc-sparse-and-kmer/ptrhash/Cargo.toml
+RUSTFLAGS="-C target-cpu=native" cargo build --release --locked --manifest-path "$manifest"
+prefix=$(mktemp -d)/input
+build/sparse/sparse-bench export 10000000 10000000 0 "$prefix"
+build/sparse/sparse-bench keys 10000000 10000000 0 > cpu.csv
+build/sparse/sparse-pthash keys 10000000 10000000 0 | tail -n +2 >> cpu.csv
+examples/hpc-sparse-and-kmer/ptrhash/target/release/ptr-baseline "$prefix" 32 7 >> cpu.csv
+python3 examples/hpc-sparse-and-kmer/compare.py ptrhash checked < cpu.csv
+build/sparse/sparse-gpu keys 10000000 10000000 0
+```
+
+The exported little-endian arrays are 64-bit keys, 64-bit probes and
+32-bit expected rows. PTHash uses its dense partitioned example with
+XXHash128 and the R_int encoder. PtrHash 1.1.0 streams with lookahead 32.
+Its minimal remapping is used only for known members. The checked build
+turns off remapping and stores full keys and rows across the entire slot
+range. Index bytes come from the SDK metrics, PTHash num_bits rounded up
+to bytes or PtrHash pilot and remap sizes. These are logical structure
+sizes, excluding process RSS and container headers.
+
+Compare one workload, device, mode and concurrency at a time. The script
+reports the positive integer interval satisfying
+`A + K*p < A_base + K*p_base`. Ties are excluded. A lower setup cost and
+slower pass can win for a finite prefix only. The build rate for scatter,
+ELL and cuco represents complete setup normalized by the unique key count.

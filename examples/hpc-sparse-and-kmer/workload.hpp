@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
+#include <charconv>
 #include <cstdint>
 #include <fstream>
 #include <initializer_list>
@@ -49,6 +49,7 @@ struct Workload {
     std::vector<Row> Expected, Starts, Columns;
     bool Assembly = false;
     Row Misses = 0;
+    size_t MatrixRows = 0;
 
     void Mesh(Row N, bool Tet)
     {
@@ -99,12 +100,22 @@ struct Workload {
         Require((Size >> Rows >> Cols >> Count) && Rows && Rows == Cols &&
                 Rows <= 50000000 && Count && Count <= 50000000,
                 "invalid matrix dimensions");
+        MatrixRows = Rows;
+        const auto Coordinate = [](std::istringstream &Entry, Row Limit) {
+            std::string Text;
+            Entry >> Text;
+            Row Value = 0;
+            const auto End = Text.data()+Text.size();
+            const auto Parsed = std::from_chars(Text.data(), End, Value);
+            Require(Parsed.ec == std::errc{} && Parsed.ptr == End &&
+                    Value > 0 && Value <= Limit, "invalid matrix coordinate");
+            return Value;
+        };
         for (size_t I = 0; I < Count; ++I) {
-            size_t R, C;
             Require(bool(std::getline(In, Line)), "truncated matrix");
             std::istringstream Entry(Line);
-            Require((Entry >> R >> C) && R && C && R <= Rows && C <= Cols,
-                    "invalid matrix coordinate");
+            const Row R = Coordinate(Entry, Row(Rows));
+            const Row C = Coordinate(Entry, Row(Cols));
             Probes.push_back(Pair(R-1, C-1));
             if (Shape == "symmetric" && R != C) {
                 Probes.push_back(Pair(C-1, R-1));
@@ -114,7 +125,7 @@ struct Workload {
 
     void Csr()
     {
-        Starts.resize((Keys.back() >> 32) + 2);
+        Starts.resize(MatrixRows ? MatrixRows+1 : (Keys.back() >> 32)+2);
         Columns.reserve(Keys.size());
         for (Key K : Keys) {
             ++Starts[(K >> 32) + 1];
@@ -134,6 +145,32 @@ struct Workload {
             ++Expected[std::lower_bound(Keys.begin(), Keys.end(), K) - Keys.begin()];
         }
         Csr();
+    }
+
+    // Row degrees follow a truncated power law. Graph columns are
+    // larger than the canonical source, even after a low-bit flip.
+    // A tensor row packs two 16-bit coordinates, as does its suffix.
+    void Sparse(bool Graph, Row Hub, Row Q, Row Percent)
+    {
+        constexpr Row Rows = 65536;
+        constexpr Row Total = 1u << 22;
+        Row Extra = Total;
+        for (Row R = 0; R < Rows; ++R) {
+            Extra -= Hub / (R+1);
+        }
+        Keys.reserve(Total);
+        for (Row R = 0; R < Rows; ++R) {
+            const Row Prefix = Graph ? R : ((R >> 12) << 16) | (R & 4095);
+            const Row Degree = Extra / Rows + (R < Extra % Rows) + Hub / (R+1);
+            for (Row J = 0; J < Degree; ++J) {
+                const Row P = J*2654435761u + R*2246822519u;
+                const Row C = Graph ? (R+1)*2 + 2*(P & 0xfffffu) : P*2;
+                Keys.push_back(Pair(Prefix,C));
+            }
+        }
+        std::sort(Keys.begin(), Keys.end());
+        Csr();
+        Queries(Q, Percent, false);
     }
 
     void Dictionary(Row N, Row Q, Row MissPercent)
@@ -166,6 +203,27 @@ struct Workload {
             } else {
                 Probes[I] = Keys[Rng() % Keys.size()] ^ 1;
             }
+        }
+    }
+};
+
+struct Padding {
+    Row Width = 0;
+    std::vector<Row> Padded;
+
+    explicit Padding(const Workload &W)
+    {
+        for (size_t I = 1; I < W.Starts.size(); ++I) {
+            Width = std::max(Width, W.Starts[I]-W.Starts[I-1]);
+        }
+        const size_t Size = size_t(Width)*(W.Starts.size()-1);
+        if (Size > 8*W.Keys.size()) {
+            return;
+        }
+        Padded.resize(Size, Miss);
+        for (size_t R = 0; R+1 < W.Starts.size(); ++R) {
+            std::copy_n(W.Columns.data()+W.Starts[R],
+                        W.Starts[R+1]-W.Starts[R], Padded.data()+R*Width);
         }
     }
 };

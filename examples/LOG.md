@@ -127,3 +127,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   on a one-attempt search. Registered this check on SDKs with the flag.
 - 2026-12-15 added the standalone sparse CPU harness. Six CTests passed
   for mesh assembly, known hits, mixed probes, misses and invalid input.
+- 2026-12-15 added device assembly, graph and tensor probes, and independent
+  PTHash and PtrHash controls. Added Matrix Market fixtures and exact
+  integer crossover checks. Partition CPU batches across the OpenMP team.

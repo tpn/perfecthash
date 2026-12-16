@@ -157,4 +157,4 @@
 
 ## Sparse assembly and fixed-width indexing
 - [x] Validate the standalone CPU assembly and checked lookup harness.
-- [ ] Compare CUDA and upstream baselines on identical streams.
+- [x] Compare CUDA and upstream baselines on identical streams.

@@ -3,7 +3,7 @@
 
 #include "bench.hpp"
 #include <atomic>
-#include <charconv>
+#include <cstdlib>
 #include <omp.h>
 
 namespace hpc {
@@ -27,8 +27,24 @@ Row Search(const Workload &W, Key K)
     return It != End && *It == Row(K) ? Row(It - Begin) : Miss;
 }
 
+template<class T>
+void Save(const std::string &Path, const std::vector<T> &Values)
+{
+    std::ofstream File;
+    File.exceptions(std::ios::failbit | std::ios::badbit);
+    File.open(Path, std::ios::binary);
+    File.write(reinterpret_cast<const char *>(Values.data()), Values.size()*sizeof(T));
+    File.close();
+}
+
+void Pt(const Run &B);
+void Gpu(const Run &B);
+
 void Cpu(const Run &B)
 {
+    const auto *Cuda = std::getenv("PERFECT_HASH_PILOT_CUDA");
+    Require(!Cuda || std::string(Cuda) == "0",
+            "set PERFECT_HASH_PILOT_CUDA=0 for CPU measurements");
     const auto &W = B.W;
     const auto N = W.Keys.size();
     const auto Q = W.Probes.size();
@@ -44,15 +60,36 @@ void Cpu(const Run &B)
             for (int64_t I = 0; I < int64_t(Q); ++I) {
                 const Row Id = Resolve(I);
                 if (Id < N) {
-#pragma omp atomic update
+#pragma omp atomic
                     ++Out[Id];
                 }
             }
         }, Validate);
     };
+    if (!W.Starts.empty() && !W.Assembly) {
+        B.Measure({"csr", "checked", 4*(W.Starts.size()+N)}, [&] {
+#pragma omp parallel for schedule(static)
+            for (int64_t I = 0; I < int64_t(Q); ++I) {
+                Out[I] = Search(W, W.Probes[I]);
+            }
+        }, Validate);
+    }
     if (W.Assembly) {
         Assembly({"csr", "assembly", 4*(W.Starts.size()+N), 0, 4*N},
                  [&](size_t I) { return Search(W, W.Probes[I]); });
+        Timer Pad;
+        const Padding Ell(W);
+        if (!Ell.Padded.empty()) {
+            const auto Cost = Pad.Ns();
+            Assembly({"ell", "assembly", 4*(W.Starts.size()+Ell.Padded.size()),
+                      0, 4*N, Cost, Cost}, [&](size_t I) {
+                const Row R = W.Probes[I] >> 32;
+                const auto Begin = Ell.Padded.data() + size_t(R)*Ell.Width;
+                const auto End = Begin + Ell.Width;
+                const auto It = std::find(Begin, End, Row(W.Probes[I]));
+                return It == End ? Miss : W.Starts[R] + Row(It-Begin);
+            });
+        }
         Timer T;
         std::vector<Row> Scatter(Q);
 #pragma omp parallel for schedule(static)
@@ -83,16 +120,23 @@ void Cpu(const Run &B)
     constexpr size_t Chunk = 4096;
     const auto Batch = [&](const std::vector<Key> &In, auto Consume) {
         std::atomic<bool> Failed{false};
-#pragma omp parallel for schedule(static)
-        for (int64_t Begin = 0; Begin < int64_t(In.size()); Begin += Chunk) {
+#pragma omp parallel
+        {
             Row Ids[Chunk];
-            const auto Count = std::min(Chunk, In.size() - Begin);
-            if (PhOnlineJitIndex64Batch(T.Handle, In.data()+Begin, Count, Ids)) {
-                Failed.store(true);
-                continue;
-            }
-            for (size_t J = 0; J < Count; ++J) {
-                Consume(Begin+J, Ids[J]);
+            const size_t Worker = omp_get_thread_num();
+            const size_t Workers = omp_get_num_threads();
+            const size_t Start = In.size()*Worker / Workers;
+            const size_t End = In.size()*(Worker+1) / Workers;
+            for (size_t Begin = Start; Begin < End; Begin += Chunk) {
+                const auto Count = std::min(Chunk, End-Begin);
+                if (PhOnlineJitIndex64Batch(T.Handle, In.data()+Begin,
+                                            Count, Ids)) {
+                    Failed.store(true);
+                    break;
+                }
+                for (size_t J = 0; J < Count; ++J) {
+                    Consume(Begin+J, Ids[J]);
+                }
             }
         }
         Require(!Failed.load(), "batch lookup failed");
@@ -100,8 +144,10 @@ void Cpu(const Run &B)
 
     // Capture a permutation oracle outside timed queries. A repeated
     // destination would otherwise make parallel dictionary writes unsafe.
+    Timer Mapping;
     std::vector<Row> Slots(N);
     Batch(W.Keys, [&](size_t I, Row Slot) { Slots[I] = Slot; });
+    const auto MappingCost = Mapping.Ns();
     std::vector<bool> Seen(N);
     for (Row Slot : Slots) {
         Require(Slot < N && !Seen[Slot], "invalid permutation");
@@ -120,13 +166,14 @@ void Cpu(const Run &B)
     Timer Layout;
     std::vector<Key> Ordered(W.Assembly ? 0 : N);
     std::vector<Row> Rows(N);
-    Batch(W.Keys, [&](size_t I, Row Slot) {
-        Rows[Slot] = Row(I);
+#pragma omp parallel for schedule(static)
+    for (int64_t I = 0; I < int64_t(N); ++I) {
+        Rows[Slots[I]] = Row(I);
         if (!W.Assembly) {
-            Ordered[Slot] = W.Keys[I];
+            Ordered[Slots[I]] = W.Keys[I];
         }
-    });
-    S.Setup += Layout.Ns();
+    }
+    S.Setup += MappingCost + Layout.Ns();
     S.Mode = W.Assembly ? "assembly" : "checked";
     S.Payload = 4*N;
     S.Verification = 8*Ordered.size();
@@ -140,7 +187,7 @@ void Cpu(const Run &B)
         Batch(W.Probes, [&](size_t I, Row Slot) {
             if (W.Assembly) {
                 if (Slot < N) {
-#pragma omp atomic update
+#pragma omp atomic
                     ++Out[Rows[Slot]];
                 }
             } else {
@@ -155,11 +202,25 @@ void Cpu(const Run &B)
 int main(int argc, char **argv) try
 {
     using namespace hpc;
-    Require(argc == 3 || argc == 5,
-            "usage: sparse-bench hex|tet SIDE, matrix FILE, or keys N Q MISS_PERCENT");
+    Require(argc == 3 || argc == 5 || argc == 6,
+            "usage: sparse-bench hex|tet SIDE, matrix FILE, or keys|tensor|graph N Q MISS_PERCENT");
     const std::string Kind = argv[1];
     Workload W;
-    if (Kind == "keys" && argc == 5) {
+    if (Kind == "export" && argc == 6) {
+        W.Dictionary(Parse(argv[2], 1024, 600000000),
+                     Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
+        const std::string Prefix = argv[5];
+        const Row One = 1;
+        Require(*reinterpret_cast<const unsigned char *>(&One) == 1,
+                "export requires little endian");
+        Save(Prefix+".keys", W.Keys);
+        Save(Prefix+".probes", W.Probes);
+        Save(Prefix+".expected", W.Expected);
+        return 0;
+    } else if ((Kind == "graph" || Kind == "tensor") && argc == 5) {
+        W.Sparse(Kind == "graph", Parse(argv[2], 64, 262144),
+                 Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
+    } else if (Kind == "keys" && argc == 5) {
         W.Dictionary(Parse(argv[2], 1024, 600000000),
                      Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
     } else {
@@ -173,9 +234,24 @@ int main(int argc, char **argv) try
         W.Assemble();
     }
     omp_set_dynamic(0);
+    Row Threads = 0;
+#ifndef WITH_CUDA
+#pragma omp parallel
+    {
+#pragma omp single
+        Threads = Row(omp_get_num_threads());
+    }
+#endif
     std::cout << "method,mode,keys,probes,misses,threads,index_bytes,"
                  "verification_bytes,payload_bytes,setup_ns,pass_ns,build_ns\n";
-    Cpu({W, Row(omp_get_max_threads()), 7});
+#ifdef WITH_CUDA
+    Gpu({W, Threads, 7});
+#elif defined(WITH_PTHASH)
+    Require(Kind == "keys", "PTHash supports only keys");
+    Pt({W, Threads, 7});
+#else
+    Cpu({W, Threads, 7});
+#endif
     return 0;
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';

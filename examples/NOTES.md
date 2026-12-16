@@ -218,3 +218,6 @@ headers so benchmarks cannot silently use automatic growth.
 - Use a separate CMake consumer to keep the main build unchanged.
 - Compare full assembly passes against CSR search and cached scatter.
   Known-member slots and verified dictionary answers are distinct outputs.
+- Replay Matrix Market entries as unit contributions, retaining empty rows.
+  Use the sorted CSR order directly only on losslessly downsizable inputs.
+  Keep exact presence checks separate from known-member indexing.
