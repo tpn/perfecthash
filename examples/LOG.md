@@ -144,3 +144,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 removed the radix depth limit, checked output failures,
   and replaced the fallback's per-byte nodes with sorted, disjoint
   prefix ranges. Verified 600 nested keys and saturated exact inputs.
+- 2026-12-15 streamed key output, used a lexical gap to find rare
+  exact misses and limited prefix mutations to relevant bytes. Checked
+  both query modes with one missing three-byte printable key.

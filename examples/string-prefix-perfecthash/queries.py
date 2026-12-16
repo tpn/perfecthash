@@ -74,6 +74,36 @@ def prefix_length(terminals, text):
     return 0
 
 
+def exact_miss(ids, width):
+    # Binary search the sorted keys for the first missing base-95 rank.
+    # After that gap, every key's rank exceeds its dense array index.
+    group = sorted(k for k in ids if len(k) == width)
+
+    def digits(rank):
+        result = bytearray(b" " * width)
+        pos = width
+        while rank:
+            pos -= 1
+            rank, digit = divmod(rank, 95)
+            result[pos] += digit
+        return result.decode("ascii")
+
+    lo, hi = 0, len(group)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if group[mid] == digits(mid):
+            lo = mid + 1
+        else:
+            hi = mid
+    key = group[0]
+    for pos, c in enumerate(digits(lo)):
+        if key[pos] != c:
+            key = key[:pos] + c + key[pos + 1 :]
+            if key not in ids:
+                return key
+    raise RuntimeError("expected an unsaturated key length")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("keys", type=Path, help="printable ASCII, one key per line")
@@ -90,10 +120,14 @@ def main():
         parser.error("--count must be a positive multiple of 20")
     if args.out.exists() or args.out.is_symlink():
         parser.error("output directory must not exist")
-    text = args.keys.read_bytes().decode("ascii").replace("\r\n", "\n")
-    keys = text.split("\n")
-    if keys[-1] == "":
-        keys.pop()
+    try:
+        with args.keys.open(encoding="ascii", newline="\n") as source:
+            keys = [
+                line[:-2] if line.endswith("\r\n") else line.rstrip("\n")
+                for line in source
+            ]
+    except UnicodeDecodeError:
+        parser.error("expected printable ASCII keys")
     if not keys or any(not k or not k.isprintable() for k in keys):
         parser.error("expected nonempty printable keys")
     if args.expand is not None:
@@ -143,17 +177,24 @@ def main():
         return not prefix_length(terminals, q) if suffix else q not in ids
 
     def find_miss():
-        # Include space in the exhaustive search. Changing a byte after
-        # a matching prefix cannot yield a miss.
+        if not suffix:
+            return exact_miss(ids, min(set(lengths) - full))
+
+        # Only bytes up through the longest terminal matter. Keys sharing
+        # that prefix have the same possible mutations before their match.
+        width = max(map(len, terminals))
+        seen = set()
         for key in sorted(keys, key=len):
-            if len(key) in full:
+            head = key[:width]
+            if head in seen:
                 continue
-            limit = prefix_length(terminals, key) if suffix else len(key)
+            seen.add(head)
+            limit = prefix_length(terminals, head)
             for pos in range(limit):
                 for code in range(32, 127):
-                    q = key[:pos] + chr(code) + key[pos + 1 :] + suffix
-                    if is_miss(q) and oracle(q) == missing:
-                        return q
+                    q = head[:pos] + chr(code) + head[pos + 1 :] + suffix
+                    if is_miss(q):
+                        return key[:pos] + chr(code) + key[pos + 1 :] + suffix
         parser.error("no single-byte mutation gives a miss")
 
     rng = random.Random(1701)
@@ -174,13 +215,17 @@ def main():
             if not miss or is_miss(q):
                 return oracle(q), q
         fallback = find_miss()
+        if oracle(fallback) != missing:
+            raise RuntimeError("mutation oracle mismatch")
         return missing, fallback
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.out.parent) as temp:
         stage = Path(temp) / "stream"
         stage.mkdir(mode=0o700)
-        (stage / "keys.txt").write_text("\n".join(keys) + "\n", "ascii")
+        with (stage / "keys.txt").open("w", encoding="ascii") as out:
+            for key in keys:
+                print(key, file=out)
         with (stage / "queries.tsv").open("w", encoding="ascii") as out:
             for miss in negative:
                 print(*query(miss), sep="\t", file=out)

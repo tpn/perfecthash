@@ -24,18 +24,19 @@ class QueryTest(unittest.TestCase):
         try:
             publish(stage, Path(root) / "published")
         except OSError as error:
-            if error.errno in (errno.ENOSYS, errno.ENOTSUP, errno.EINVAL):
+            if error.errno in (errno.ENOSYS, errno.ENOTSUP):
                 self.skipTest("filesystem lacks exclusive rename")
             raise
 
     def test_exclusive_publish(self):
         publish = runpy.run_path(str(Path(__file__).with_name("queries.py")))["publish"]
         with tempfile.TemporaryDirectory() as root:
+            self.require_publish(root)
             stage, target = Path(root) / "stage", Path(root) / "target"
             stage.mkdir()
             (stage / "keys.txt").write_bytes(b"abc")
             target.mkdir()
-            with self.assertRaises(OSError):
+            with self.assertRaises(FileExistsError):
                 publish(stage, target)
             self.assertEqual(list(target.iterdir()), [])
             self.assertTrue((stage / "keys.txt").is_file())
@@ -105,6 +106,12 @@ class QueryTest(unittest.TestCase):
             self.assertEqual(len(rows), 20)
             self.assertEqual(rows.count(b"4294967295\ta/payload"), 19)
 
+    def test_exact_gap(self):
+        miss = runpy.run_path(str(Path(__file__).with_name("queries.py")))["exact_miss"]
+        pairs = {chr(a) + chr(b) for a in range(32, 127) for b in range(32, 127)}
+        for gap in ("  ", " A", "A ", "~~"):
+            self.assertEqual(miss(pairs - {gap}, 2), gap)
+
     def test_dense_exact(self):
         self.check_dense("exact", b"")
 
@@ -125,7 +132,14 @@ class QueryTest(unittest.TestCase):
                 "--count",
                 "20",
             ]
-            for invalid in (b"foo\vbar", b"foo\fbar", b"foo\rbar", b"\n", b"a\na"):
+            for invalid in (
+                b"\xff",
+                b"foo\vbar",
+                b"foo\fbar",
+                b"foo\rbar",
+                b"\n",
+                b"a\na",
+            ):
                 keys.write_bytes(invalid)
                 self.assertEqual(
                     subprocess.run(command, capture_output=True).returncode, 2
