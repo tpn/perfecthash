@@ -71,6 +71,20 @@ class QueryTest(unittest.TestCase):
             self.assertNotEqual(unreadable.returncode, 0)
             self.assertEqual(unreadable.stdout, b"")
             self.assertIn(b"input", unreadable.stderr)
+            # Linux procfs supplies a complete line but reports zero bytes.
+            comm = Path("/proc/self/comm")
+            if (
+                sys.platform.startswith("linux")
+                and comm.is_file()
+                and comm.stat().st_size == 0
+            ):
+                mismatch = subprocess.run(
+                    [self.benchmark, str(keys), str(comm), "longest"],
+                    capture_output=True,
+                )
+                self.assertNotEqual(mismatch.returncode, 0)
+                self.assertEqual(mismatch.stdout, b"")
+                self.assertIn(b"Input size changed during read", mismatch.stderr)
             rows = [line.split(b",") for line in result.stdout.splitlines()]
             self.assertEqual(
                 Counter(row[0] for row in rows),

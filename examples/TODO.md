@@ -193,3 +193,4 @@
 - [x] Detect input errors before measurement and avoid unused padding.
 - [x] Explain file assumptions and how to verify benchmark inputs.
 - [x] Apply regular-file read checks to Rust and clarify retry counts.
+- [x] Isolate AVX2 tests and exercise the C++ input size mismatch.

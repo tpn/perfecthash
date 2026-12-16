@@ -232,3 +232,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 applied the regular-file byte count check to the Rust
   controls and clarified how the generator counts retry attempts.
   Tested both shorter and longer reads on x86-64 and ARM64.
+- 2026-12-16 disabled inherited AVX-512F on the GCC and Clang AVX2
+  test target and probe. Confirmed 256-bit gathers with native flags.
+  Added a Linux driver check for a regular file reporting the wrong size.
