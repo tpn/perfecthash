@@ -56,15 +56,26 @@ if(BUILD_TESTING)
     else()
         set(expected discard)
     endif()
+    # Literal paths can contain text such as $<CONFIG>. Escape the
+    # opening dollar at generation time without evaluating the path.
+    function(literal_paths)
+        foreach(var IN LISTS ARGN)
+            string(REPLACE "$<" "$<1:$><" path "${${var}}")
+            set(${var} "${path}" PARENT_SCOPE)
+        endforeach()
+    endfunction()
+    set(python "${Python3_EXECUTABLE}")
+    set(scripts "${CMAKE_CURRENT_SOURCE_DIR}")
+    literal_paths(python scripts)
     add_test(NAME launcher-arguments
-             COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_commands.py"
+             COMMAND "${python}" -B "${scripts}/test_commands.py"
                      "${expected}" "${keep_empty}" "${probe_launcher}" "${probe_emulator}"
                      "$<TARGET_FILE:launcher-probe>"
                      [=[wrapper;--begin-replay-ipv4;path with spaces\]=] "" emit
                      "" [=[env;;PH_TEST=1;--tag=a\;b;[x;y]]=] replay)
     test_command(route-check route)
     add_test(NAME route-extraction
-             COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_rib.py"
+             COMMAND "${python}" -B "${scripts}/test_rib.py"
                      --commands "${keep_empty}" "${route_launcher}" "${route_emulator}"
                      "$<TARGET_FILE:route-check>")
 endif()
@@ -102,13 +113,14 @@ if(NETWORKING_TEST_XDP)
 
     if(BUILD_TESTING)
         include(XdpTools.cmake)
-        add_test(NAME synthetic-rules COMMAND "${Python3_EXECUTABLE}" -B
-                 "${CMAKE_CURRENT_SOURCE_DIR}/test_rules.py")
+        add_test(NAME synthetic-rules COMMAND "${python}" -B
+                 "${scripts}/test_rules.py")
         test_command(emit-ipv4 emit)
         test_command(replay-ipv4 replay)
         function(add_xdp_replay name input)
-            add_test(NAME ${name} COMMAND "${Python3_EXECUTABLE}" -B
-                     "${CMAKE_CURRENT_SOURCE_DIR}/check_bpf.py"
+            literal_paths(compiler dump copy BPF_INCLUDE ARCH_INCLUDE input)
+            add_test(NAME ${name} COMMAND "${python}" -B
+                     "${scripts}/check_bpf.py"
                      "${compiler}" "${dump}" "${copy}"
                      "${BPF_INCLUDE}" "${ARCH_INCLUDE}" "${input}"
                      --commands "${keep_empty}"

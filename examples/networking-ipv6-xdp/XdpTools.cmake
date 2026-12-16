@@ -23,8 +23,10 @@ function(xdp_probe tool path)
     set(valid FALSE PARENT_SCOPE)
     if(tool STREQUAL "clang")
         file(REMOVE "${probe}.o")
-        execute_process(COMMAND "${path}" -target bpf -O2 -x c -c
-                                "${probe}.c" -o "${probe}.o"
+        execute_process(COMMAND "${path}" -target bpf -O2 -g -Wall -Werror
+                                -Werror=declaration-after-statement
+                                -I "${ARCH_INCLUDE}" -I "${BPF_INCLUDE}"
+                                -include "${probe}.h" -c "${classifier}" -o "${probe}.o"
                         RESULT_VARIABLE status ERROR_QUIET)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.o")
             return()
@@ -52,7 +54,7 @@ function(xdp_probe tool path)
         endif()
     else()
         file(REMOVE "${probe}.bin")
-        execute_process(COMMAND "${path}" --dump-section ".text=${probe}.bin" "${probe}.o"
+        execute_process(COMMAND "${path}" --dump-section "xdp=${probe}.bin" "${probe}.o"
                         RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.bin")
             return()
@@ -81,7 +83,7 @@ function(xdp_search result tool name hint)
         if(NOT path)
             return()
         endif()
-        string(SHA256 id "${path}")
+        string(SHA256 id "${tool}:${path}")
         if(seen_${id})
             return()
         endif()
@@ -123,7 +125,7 @@ function(xdp_find result tool override hint)
         if(major AND NOT tool STREQUAL "clang")
             list(PREPEND names "${tool}-${major}")
         endif()
-        foreach(number RANGE 23 14 -1)
+        foreach(number IN ITEMS 23 22 21 20 19 18 17 16 15 14)
             if(NOT "${tool}-${number}" IN_LIST names)
                 list(APPEND names "${tool}-${number}")
             endif()
@@ -155,18 +157,23 @@ endfunction()
 xdp_header(BPF_INCLUDE bpf/bpf_helpers.h)
 xdp_header(ARCH_INCLUDE asm/types.h)
 set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/networking-bpf")
-file(WRITE "${probe}.c" [=[/*++
+# Exercise the same headers, map declaration and XDP section as replay.
+# These constants describe a small CompactPilot layout for compilation only.
+set(classifier "${CMAKE_CURRENT_LIST_DIR}/classifier.bpf.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${classifier}")
+file(WRITE "${probe}.h" [=[/*++
 Copyright (c) 2026 Trent Nelson
 SPDX-License-Identifier: Apache-2.0
 --*/
-
-int
-Probe(
-    void
-    )
-{
-    return 0;
-}
+#define USE_PILOT 1U
+#define RULE_COUNT 1001U
+#define INDEX_WORDS 81U
+#define SEED_ONE 3947884424U
+#define SEED_TWO 3127504016U
+#define PARTS 1U
+#define BUCKETS 279U
+#define SLOTS 1012U
+#define REMAPS 11U
 ]=])
 xdp_find(compiler clang "${BPF_CLANG}" "")
 if(NOT compiler)

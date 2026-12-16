@@ -8,7 +8,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 from extract_rib import HEADER, networks
 from fixture_files import new_files
@@ -111,6 +113,26 @@ class RibTest(unittest.TestCase):
                     self.fail("opened existing file")
             self.assertFalse(first.exists())
             self.assertEqual(second.read_bytes(), b"original")
+
+    def test_close_failure(self):
+        original = Path.open
+
+        @contextmanager
+        def failing_close(path, mode):
+            with original(path, mode) as stream:
+                yield stream
+            if path == second:
+                raise OSError("simulated close failure")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "first", Path(tmp) / "second"
+            with patch.object(Path, "open", failing_close):
+                with self.assertRaisesRegex(OSError, "close failure"):
+                    with new_files(first, second) as files:
+                        for stream in files:
+                            stream.write(bytes(4))
+            self.assertFalse(first.exists())
+            self.assertFalse(second.exists())
 
     def test_reject(self):
         valid = record(2, 0, b"")
