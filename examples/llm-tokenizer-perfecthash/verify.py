@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compare complete output streams with the Rust tiktoken implementation."""
 import argparse
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,7 @@ import regex
 import tiktoken
 
 from ph_bpe import Model
-from plan import merges, split, train
+from plan import encode_allowed, merges, split, train
 
 
 def samples():
@@ -25,6 +26,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", type=Path, nargs="*")
     parser.add_argument("--train", type=Path)
+    parser.add_argument("--gpu", action="append", default=[])
     args = parser.parse_args()
     for name in ["cl100k_base", "o200k_base"]:
         enc = tiktoken.get_encoding(name)
@@ -33,13 +35,24 @@ def main():
         rules = merges(vocab)
         cache = train(enc, args.train.read_text("utf-8"), 250000) if args.train else {}
         model = Model(vocab, rules, cache, True)
-        for text in [*samples(), *(p.read_bytes().decode() for p in args.files)]:
-            data, ends = split(pattern, text)
-            actual, stats = model.encode(data, ends)
-            np.testing.assert_array_equal(actual, enc.encode_ordinary(text))
-            if sum(stats.values()) != len(ends) - 1:
-                raise AssertionError("piece accounting")
-            print(name, len(data), len(actual), stats)
+        for mode in ["cpu", *args.gpu]:
+            if mode != "cpu":
+                model.prepare(mode)
+            verify(enc, pattern, model, mode, args.files)
+            special = "a  <|" + "".join(enc._special_tokens) + " 中"
+            np.testing.assert_array_equal(
+                encode_allowed(model, enc, special, mode != "cpu"),
+                enc.encode(special, allowed_special="all"))
+
+
+def verify(enc, pattern, model, mode, files):
+    for text in chain(samples(), (p.read_bytes().decode() for p in files)):
+        data, ends = split(pattern, text)
+        actual, stats = model.encode(data, ends, int(mode != "cpu"))
+        np.testing.assert_array_equal(actual, enc.encode_ordinary(text))
+        if mode == "cpu" and sum(stats.values()) != len(ends) - 1:
+            raise AssertionError("piece accounting")
+        print(enc.name, mode, len(data), len(actual), stats)
 
 
 if __name__ == "__main__":

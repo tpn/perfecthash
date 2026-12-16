@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
-#include "piece.hpp"
+#include "gpu.hpp"
+#include "wordpiece.hpp"
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -25,6 +26,10 @@ class Model {
     std::vector<Piece> pieces;
     std::vector<char> pool;
     std::vector<Key> rules;
+
+#ifdef BPE_CUDA
+    std::unique_ptr<Device> device;
+#endif
 
     Id rank(Id a, Id b) const
     {
@@ -163,7 +168,17 @@ public:
                rules.size() * sizeof(Key);
     }
 
-    py::tuple encode(py::bytes input, const Offsets &ends) const
+#ifdef BPE_CUDA
+    void prepare(const std::string &mode)
+    {
+        if (rules.empty() || pieces.empty()) {
+            throw std::invalid_argument("CUDA requires a vocabulary with merges");
+        }
+        device = upload(mode, words, pairs, pieces, pool, bytes, rules);
+    }
+#endif
+
+    py::tuple encode(py::bytes input, const Offsets &ends, Id repeats) const
     {
         using namespace pybind11::literals;
         const std::string_view text = input;
@@ -175,39 +190,79 @@ public:
             offsets(ends.size() - 1) != text.size()) {
             throw std::invalid_argument("offsets must cover the entire input");
         }
-        Output out;
-        out.reserve(ends.size());
-        Id singles = 0, small = 0, medium = 0, large = 0, cache = 0, tail = 0;
         for (py::ssize_t i = 1; i < ends.size(); ++i) {
-            const Id start = offsets(i - 1), end = offsets(i);
-            if (start >= end || end > text.size()) {
+            if (offsets(i - 1) >= offsets(i) || offsets(i) > text.size()) {
                 throw std::invalid_argument("invalid piece boundary");
             }
-            const char *p = text.data() + start;
-            const Id n = end - start;
-            if (n == 1) {
-                out.push_back(bytes[static_cast<unsigned char>(*p)]);
-                ++singles;
-                continue;
+        }
+        Output out;
+        out.reserve(ends.size());
+        py::dict stats;
+#ifdef BPE_CUDA
+        if (repeats) {
+            if (!device) {
+                throw std::invalid_argument("prepare a GPU model first");
             }
-            const Id slot = words(digest(p, n));
-            Id ids[3];
-            const Id count = slot < pieces.size() ?
-                pieces[slot].unpack(pool.data(), p, n, ids) : 0;
-            if (!count) {
-                merge(p, n, out);
-                ++tail;
-            } else {
-                out.insert(out.end(), ids, ids + count);
-                ++(count > 1 ? cache : n <= 8 ? small : n <= 16 ? medium : large);
+            if (!text.empty()) {
+                auto result = device->run(text.data(), ends.data(),
+                                          Id(ends.size() - 1), repeats);
+                size_t fallback = 0;
+                for (size_t i = 0; i < result.counts.size(); ++i) {
+                    const Id start = offsets(i), n = offsets(i + 1) - start;
+                    const Id count = result.counts[i];
+                    if (count > n || (!count && n <= 32)) {
+                        throw std::runtime_error("invalid GPU result length");
+                    }
+                    if (!count) {
+                        merge(text.data() + start, n, out);
+                        fallback += n;
+                    } else {
+                        const auto *begin = result.output.data() + start;
+                        out.insert(out.end(), begin, begin + count);
+                    }
+                }
+                stats = py::dict("resident_ms"_a=result.resident_ms,
+                    "upload_ms"_a=result.upload_ms, "download_ms"_a=result.download_ms,
+                    "fallback_bytes"_a=fallback, "storage"_a=device->storage,
+                    "shared"_a=device->shared, "scratch"_a=result.scratch);
             }
+        }
+#else
+        if (repeats) {
+            throw std::invalid_argument("built without CUDA");
+        }
+#endif
+        if (!repeats) {
+            Id singles = 0, small = 0, medium = 0, large = 0, cache = 0, tail = 0;
+            for (py::ssize_t i = 1; i < ends.size(); ++i) {
+                const Id start = offsets(i - 1), end = offsets(i);
+                const char *p = text.data() + start;
+                const Id n = end - start;
+                if (n == 1) {
+                    out.push_back(bytes[static_cast<unsigned char>(*p)]);
+                    ++singles;
+                    continue;
+                }
+                const Id slot = words(digest(p, n));
+                Id ids[3];
+                const Id count = slot < pieces.size() ?
+                    pieces[slot].unpack(pool.data(), p, n, ids) : 0;
+                if (!count) {
+                    merge(p, n, out);
+                    ++tail;
+                } else {
+                    out.insert(out.end(), ids, ids + count);
+                    ++(count > 1 ? cache : n <= 8 ? small : n <= 16 ? medium : large);
+                }
+            }
+            stats = py::dict("byte"_a=singles, "small"_a=small, "medium"_a=medium,
+                             "large"_a=large, "cache"_a=cache, "tail"_a=tail);
         }
         py::array_t<Id> ids(out.size());
         if (!out.empty()) {
             std::memcpy(ids.mutable_data(), out.data(), out.size() * sizeof(Id));
         }
-        return py::make_tuple(ids, py::dict("byte"_a=singles, "small"_a=small,
-            "medium"_a=medium, "large"_a=large, "cache"_a=cache, "tail"_a=tail));
+        return py::make_tuple(ids, stats);
     }
 };
 
@@ -216,8 +271,18 @@ public:
 PYBIND11_MODULE(ph_bpe, module)
 {
     using namespace bpe;
+    py::class_<WordPiece>(module, "WordPiece")
+        .def(py::init<const std::vector<std::string> &>())
+#ifdef BPE_CUDA
+        .def("prepare", &WordPiece::prepare)
+#endif
+        .def("encode", &WordPiece::encode);
     py::class_<Model>(module, "Model")
         .def(py::init<py::dict, const std::vector<Rule> &, py::dict, bool>())
-        .def("encode", &Model::encode, py::arg("data"), py::arg("offsets").noconvert())
+#ifdef BPE_CUDA
+        .def("prepare", &Model::prepare)
+#endif
+        .def("encode", &Model::encode, py::arg("data"),
+             py::arg("offsets").noconvert(), py::arg("gpu_repeats") = 0)
         .def_property_readonly("storage", &Model::storage);
 }

@@ -45,3 +45,79 @@ arbitrary substring or cross a piece boundary. Single bytes use their actual
 ranks. The heap orders merges by rank then byte offset, including long runs.
 `Model.storage` counts the logical lookup data including payloads, byte
 verification pool and remaps. It excludes code, object and allocator overhead.
+
+## CUDA and baselines
+
+Configure the consumer with `-DBPE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=120`
+for an RTX 5080. Choose your architecture explicitly. Add
+`-DCUCO_ROOT=/path/to/cuCollections` for the optional map comparison
+(tested with e7283ed941badd33cbffcf820bcc47a65545f07d and CUDA 13.5).
+Build the SDK with `-DPERFECTHASH_USE_CUDA=ON` and the matching architecture
+to enable ordered Chm02. Omit unavailable modes from these commands.
+CUDA needs a vocabulary with merges. CPU also accepts byte-only models.
+
+```sh
+export PYTHONPATH=build/bpe
+BPE_TEST_MODES="global shared cuco" compute-sanitizer --tool memcheck \
+  --leak-check full --error-exitcode 86 python "$example/offline.py"
+python "$example/corpora.py" train.parquet test.parquet /tmp/bpe-text
+python "$example/verify.py" --train /tmp/bpe-text/train.txt \
+  --gpu global --gpu shared --gpu cuco --gpu ordered \
+  /tmp/bpe-text/{test.txt,code.txt,min.json,cl100k_base.txt,o200k_base.txt}
+python "$example/benchmark.py" /tmp/bpe-text/test.txt --hf \
+  --gpu global shared cuco ordered --encoding o200k_base > sizes.csv
+python "$example/benchmark.py" /tmp/bpe-text/test.txt --sizes 1048576 \
+  --train /tmp/bpe-text/train.txt --capacity 0 1000 10000 250000 \
+  --gpu global shared cuco > cache.csv
+python "$example/wordpiece.py" vocab.txt /tmp/bpe-text/test.txt
+```
+
+Use pyarrow with the [WikiText-2 raw train and test splits](https://huggingface.co/datasets/Salesforce/wikitext/tree/main/wikitext-2-raw-v1).
+The output directory must be new. Hugging Face checks use tokenizers 0.22.2.
+The separate WordPiece benchmark takes the [BERT uncased vocabulary](https://huggingface.co/google-bert/bert-base-uncased/blob/main/vocab.txt)
+and checks normalized whitespace-delimited words against the library's
+WordPiece model. It compares a C++ trie with parallel prefix lengths on
+CUDA. Both use greedy continuation markers, a 100-code-point limit and
+whole-word unknown rollback. This isolates segmentation from normalization.
+
+On CUDA a piece kernel queues misses of at most 32 bytes. A warp uses its
+live mask as a linked list and performs one leftmost minimum-rank merge per
+round. All lanes participate in collectives. Global and shared CompactPilot,
+a half-full linear-probing cuco map and ordered Chm02 use the same warp
+algorithm and one block per SM. Shared mode stages pilots per block and
+leaves the remap global. Ordered mode verifies an injective projection
+for the build keys and checks all 36 bits on probes. Dense ranks start at
+256. The cuco path is a matched lookup control inspired by
+[LLBPE](https://arxiv.org/abs/2610.04951) and
+[GPUTOK](https://arxiv.org/abs/2603.02597). It does not reproduce either
+paper's full system. The host resolves longer misses and packs the output
+in piece order. The allowed-special helper in `plan.py` searches for the
+opening sentinel and verifies complete literals before ordinary splitting.
+
+## Reading the CSV
+
+Each batch uses independent records of up to 64 KiB. The generator repeats
+the input and pads split UTF-8 code points with spaces. Every engine sees
+the same records. Million-token single prompts are separate oracle cases.
+The multi-thread baseline requests eight threads even for a single record.
+
+- Setup starts with an already loaded encoding and includes rule recovery,
+  cache training, index construction, JIT and device setup as applicable.
+  CUDA initialization can accrue to the first device mode. The vocabulary
+  and input file loads are common exclusions.
+- The reference time is the median wall time to return Python ID lists.
+  The example's pass estimate adds one measured regex split to the median
+  wall time for offsets to a NumPy ID array. GPU wall time includes allocation,
+  transfers, CPU fallback and packing. MB/s and Mtokens/s use decimal units.
+- GPU resident time covers the synchronized resolver and merge kernels plus
+  queue reset. Its output is sparse and may require CPU fallback. Upload
+  includes output initialization. CPU resident time includes output packing.
+  Compare GPU resident times only with each other.
+- Table bytes include verification and payloads on the selected processor.
+  The hybrid path also retains its CPU model. Scratch counts explicit device
+  batch buffers. External baseline storage is unreported.
+- K is the first positive reuse count recovering setup against one-thread
+  tiktoken at the measured per-pass difference. A blank means no sustained
+  crossover. The six piece counts come from the CPU path, with whole hits
+  grouped by 1, 2–8, 9–16 and longer byte lengths, followed by cache and
+  tail. Entries reports actual cache size, capped by available training data.

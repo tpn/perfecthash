@@ -63,3 +63,27 @@ def train(enc, text, capacity):
             if len(cache) == capacity:
                 break
     return cache
+
+
+def encode_allowed(model, enc, text, gpu=False):
+    """Allow all built-in specials. Split ordinary spans around exact literals."""
+    pattern = regex.compile(enc._pat_str)
+    ids = []
+
+    def ordinary(span):
+        if span:
+            data, ends = split(pattern, span)
+            ids.extend(model.encode(data, ends, int(gpu))[0].tolist())
+
+    start = 0
+    pos = text.find("<")
+    while pos >= 0:
+        for marker, rank in enc._special_tokens.items():
+            if text.startswith(marker, pos):
+                ordinary(text[start:pos])
+                ids.append(rank)
+                start = pos + len(marker)
+                break
+        pos = text.find("<", max(start, pos + 1))
+    ordinary(text[start:])
+    return ids

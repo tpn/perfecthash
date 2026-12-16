@@ -134,3 +134,9 @@ This file is append-only. Add new entries at the end with an explicit date.
 - Added the standalone CPU model and offline test. Both encodings matched
   tiktoken on WikiText-2 raw test, source files and edge cases with cache
   entries selected from the training split.
+- Added an opt-in CUDA warp merge path, ordered Chm02 and cuco controls,
+  WordPiece prefix probes and a corpus harness. Both vocabularies matched
+  the oracle on prose, code, JSON and million-token prompts. Offline CUDA
+  memcheck reported zero errors and zero leaked bytes.
+- Handled CPU byte-only vocabularies, limited corpus verification to one
+  file at a time and staged DLLs for the Windows Python consumer.

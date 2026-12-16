@@ -1,11 +1,14 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 """Exercise rank order, byte permutation, verified misses and cache entries."""
+import os
 import unittest
 
 import numpy as np
 
-from ph_bpe import Model
+from ph_bpe import Model, WordPiece
+
+MODES = os.environ.get('BPE_TEST_MODES', '').split()
 
 
 class TestModel(unittest.TestCase):
@@ -25,6 +28,38 @@ class TestModel(unittest.TestCase):
                 self.assertEqual(ids.tolist(), [256, 257, 156, 257, 158,
                                                 257, 158, 222, 255, 0])
                 self.assertEqual(stats['cache'], len(cache))
+
+    def test_wordpiece(self):
+        model = WordPiece(["[UNK]", "ab", "a", "##b", "##c", "é", "##é"])
+        words = ["abc", "abc!", "abb", "é" * 100, "é" * 101]
+        expected = [1, 4, 0, 1, 3, 5] + [6] * 99 + [0]
+        self.assertEqual(model.encode(words, False), expected)
+        if MODES:
+            model.prepare()
+            self.assertEqual(model.encode(words, True), expected)
+
+    @unittest.skipUnless(MODES, "CUDA not requested")
+    def test_warp(self):
+        model = Model(self.vocab, self.rules, {b'aba': [257, 158]}, True)
+        pieces = [b'aaabc', b'aba', b'!', b'aab', b'abab', b'aaab'] * 37
+        pieces += [b'a' * i for i in range(1, 67)]
+        data = b''.join(pieces)
+        ends = np.cumsum([0] + list(map(len, pieces)), dtype=np.uint32)
+        expected, _ = model.encode(data, ends)
+        for mode in MODES:
+            model.prepare(mode)
+            actual, stats = model.encode(data, ends, 3)
+            self.assertEqual(stats["fallback_bytes"], sum(range(33, 67)))
+            np.testing.assert_array_equal(actual, expected)
+
+    def test_byte_only(self):
+        vocab = {bytes([x]): 255 - x for x in range(256)}
+        for cache in [{}, {b'ab': [158, 157]}]:
+            model = Model(vocab, [], cache, False)
+            ends = np.array([0, 2, 5], dtype=np.uint32)
+            ids, stats = model.encode(b'ababc', ends)
+            self.assertEqual(ids.tolist(), [158, 157, 158, 157, 156])
+            self.assertEqual(stats['cache'], len(cache))
 
     def test_edges(self):
         model = Model(self.vocab, self.rules, {}, False)

@@ -15,3 +15,68 @@ if(BUILD_TESTING)
     set_tests_properties(bpe.offline PROPERTIES
         ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>")
 endif()
+
+option(BPE_CUDA "Build CUDA piece and pair lookup" OFF)
+if(BPE_CUDA)
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+    target_sources(ph_bpe PRIVATE gpu.cu)
+    set_target_properties(ph_bpe PROPERTIES CUDA_STANDARD 17
+        CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
+    target_link_libraries(ph_bpe PRIVATE CUDA::cudart)
+    target_compile_definitions(ph_bpe PRIVATE BPE_CUDA)
+    if(CUCO_ROOT)
+        target_include_directories(ph_bpe PRIVATE "${CUCO_ROOT}/include")
+        target_compile_definitions(ph_bpe PRIVATE BPE_CUCO)
+        target_compile_options(ph_bpe PRIVATE
+            $<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:--extended-lambda>)
+    endif()
+endif()
+if(BPE_CUDA AND TARGET PerfectHash::PerfectHashCuda)
+    target_compile_definitions(ph_bpe PRIVATE BPE_CHM)
+endif()
+if(BUILD_TESTING AND BPE_CUDA)
+    set(modes "global shared")
+    if(CUCO_ROOT)
+        string(APPEND modes " cuco")
+    endif()
+    add_test(NAME bpe.cuda COMMAND Python::Interpreter
+             "${CMAKE_CURRENT_SOURCE_DIR}/offline.py")
+    set_tests_properties(bpe.cuda PROPERTIES RESOURCE_LOCK cuda_gpu
+        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>;BPE_TEST_MODES=${modes}")
+endif()
+
+if(WIN32)
+    set(runtime_files "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+    if(BPE_CUDA)
+        if(TARGET PerfectHash::PerfectHashCuda)
+            list(APPEND runtime_files "$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
+        endif()
+        if(MSVC AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+            target_compile_options(ph_bpe PRIVATE
+                $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/Zc:preprocessor>)
+        endif()
+        set(runtime_name "cudart64_${CUDAToolkit_VERSION_MAJOR}.dll")
+        if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
+            set(runtime_name "cudart64_110.dll")
+        endif()
+        set(arch x64)
+        if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
+           (NOT MSVC_CXX_ARCHITECTURE_ID AND
+            CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
+            set(arch arm64)
+        endif()
+        unset(cudart_dll CACHE)
+        find_file(cudart_dll "${runtime_name}" PATHS
+            "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}"
+            NO_DEFAULT_PATH REQUIRED)
+        list(APPEND runtime_files "${cudart_dll}")
+    endif()
+    add_custom_target(bpe-runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ph_bpe>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${runtime_files} "$<TARGET_FILE_DIR:ph_bpe>"
+        DEPENDS ${runtime_files}
+        VERBATIM)
+    add_dependencies(ph_bpe bpe-runtime)
+endif()

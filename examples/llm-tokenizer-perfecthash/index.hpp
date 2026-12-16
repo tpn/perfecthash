@@ -37,6 +37,9 @@ struct Index {
 
     void build(Context &ctx, const std::vector<Key> &keys, bool jit)
     {
+        if (keys.empty()) {
+            return;
+        }
         PH_ONLINE_JIT_TABLE *raw = nullptr;
         check(PhOnlineJitCreateTable64Ex(
             ctx.value, PhOnlineJitHashMultiplyShiftR, keys.data(), keys.size(),
@@ -55,6 +58,9 @@ struct Index {
 
     Id operator()(Key key) const
     {
+        if (!table) {
+            return UINT32_MAX;
+        }
         Id slot;
         check(PhOnlineJitIndex64(table.get(), key, &slot));
         return slot;

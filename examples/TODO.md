@@ -157,5 +157,5 @@
 
 ## LLM tokenizer example
 
-- [ ] Build verified CompactPilot piece and merge indexes and compare token
+- [x] Build verified CompactPilot piece and merge indexes and compare token
   streams with both tiktoken vocabularies on CPU and CUDA.

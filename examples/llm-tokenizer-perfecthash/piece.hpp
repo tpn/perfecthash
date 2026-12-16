@@ -49,7 +49,7 @@ struct Piece {
                 return 0;
             }
         }
-        const Id count = Id(ids >> 60);
+        const Id count = Id(ids >> 60) & 3u;
         for (Id i = 0; i < count; ++i) {
             out[i] = (ids >> (20 * i)) & 0xfffff;
         }
