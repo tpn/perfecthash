@@ -133,7 +133,8 @@ command. CTest supplies the SDK's configured directory automatically.
 
 Before creating the scene the cooker checks that a separate untimed
 Chm02 solve on temporary keys can write a `--BinaryOnly` table. On
-Linux it uses glibc loader diagnostics to check the files initialized
+Windows it uses the scene volume for this check because table metadata
+uses a named stream. On Linux it checks the files glibc initialized
 during this probe. This covers both the host library
 and the CUDA module loaded later with `dlopen`. An embedded RPATH may
 override the chosen directory. A mismatch or missing trace stops the

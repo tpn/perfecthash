@@ -70,17 +70,24 @@ def check_linux_runtimes(bench, root, exe, library_dir):
 
 def check_diagnostics(bench, root, exe, library_dir):
     unused = root / "unused"
-    failure = subprocess.CompletedProcess(
-        [], 23, b"", b"CUDA initialization failed\n  123:\tcalling fini: probe\n")
-    with patch("cook.subprocess.run", return_value=failure):
-        try:
-            cook(unused, exe, 256, library_dir, create=True)
-        except RuntimeError as error:
-            if (unused.exists() or "exit 23" not in str(error)
-                    or "CUDA initialization failed" not in str(error)):
-                raise
-        else:
-            raise ValueError("accepted failed solver probe")
+    diagnostic = b"CUDA initialization failed\n  123:\tcalling fini: probe\n"
+    expected = ["exit 23", "CUDA initialization failed"]
+    if sys.platform == "linux":
+        other = root / "libPerfectHash.so"
+        other.touch()
+        diagnostic += b"  123:\tcalling init: " + os.fsencode(other) + b"\n"
+        expected.append(f"solver loaded {other}, expected")
+    for code, output, messages in [(23, diagnostic, expected),
+                                   (0, b"", ["exit 0", "missing .pht1"])]:
+        failure = subprocess.CompletedProcess([], code, b"", output)
+        with patch("cook.subprocess.run", return_value=failure):
+            try:
+                cook(unused, exe, 256, library_dir, create=True)
+            except RuntimeError as error:
+                if unused.exists() or any(m not in str(error) for m in messages):
+                    raise
+            else:
+                raise ValueError("accepted failed solver probe")
     env = dict(os.environ, CUDA_LAUNCH_BLOCKING="1")
     result = subprocess.run([bench, unused, "1", "1"], env=env,
                             capture_output=True, timeout=30)
@@ -194,7 +201,10 @@ if __name__ == "__main__":
         scene.mkdir()
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
         if sys.platform == "linux":
-            check_linux_runtimes(args.bench, directory, exe, args.library_dir)
+            # The system temporary directory may be mounted noexec.
+            with tempfile.TemporaryDirectory(dir=args.bench.parent) as tmp_bin:
+                check_linux_runtimes(args.bench, Path(tmp_bin), exe,
+                                     args.library_dir)
             # Invalid libraries at the front of the inherited search path
             # would fail the cook if they displaced the selected SDK.
             other = directory / "competing"

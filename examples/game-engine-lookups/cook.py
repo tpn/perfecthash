@@ -110,33 +110,54 @@ def initialized_library(trace, name):
     return matches[0]
 
 
-def verify_solver(exe, env, library):
+def verify_solver(exe, env, library, root):
     # Chm02 opens the CUDA module with dlopen after startup. Trace one
     # untimed solve to include that module and any inherited DT_RPATH.
     probe = env.copy()
     if library is not None:
         probe["LD_DEBUG"] = "libs"
         probe.pop("LD_DEBUG_OUTPUT", None)
-    with tempfile.TemporaryDirectory() as tmp:
+    # Windows stores table metadata in a named stream. Use the scene
+    # volume even if the system temporary directory lacks stream support.
+    parent = None
+    if sys.platform == "win32":
+        parent = root.resolve()
+        while not parent.exists() and parent != parent.parent:
+            parent = parent.parent
+    with tempfile.TemporaryDirectory(dir=parent) as tmp:
         path = Path(tmp) / "Probe.keys"
         np.arange(1, 31017, dtype="<u4").tofile(path)
         out = Path(tmp) / "result"
         out.mkdir()
         args = solver_command(exe, path, out) + ["--FirstGraphWins"]
         result = subprocess.run(args, env=probe, capture_output=True, timeout=180)
-        if result.returncode or not any(out.rglob("*.pht1")):
-            # Keep the solver's diagnostics, excluding glibc's verbose trace.
-            lines = (result.stdout + b"\n" + result.stderr).splitlines()
-            details = b"\n".join(line for line in lines
-                                 if not re.match(rb"^\s*\d+:\t", line))
-            raise RuntimeError(
-                f"--BinaryOnly probe failed (exit {result.returncode}): "
-                f"{os.fsdecode(details[-2048:])}")
+        written = any(out.rglob("*.pht1"))
+
+    failed = result.returncode != 0 or not written
+    issues = []
     if library is not None:
         for name in SDK_LIBRARIES:
-            actual = initialized_library(result.stderr, name)
-            if not actual.samefile(library / name):
-                raise ValueError(f"solver loaded {actual}, expected {library / name}")
+            try:
+                actual = initialized_library(result.stderr, name)
+            except ValueError as error:
+                # A failed solver may exit before loading the CUDA plugin.
+                if not failed:
+                    issues.append(str(error))
+            else:
+                if not actual.samefile(library / name):
+                    issues.append(f"solver loaded {actual}, expected {library / name}")
+    if failed:
+        if not written:
+            issues.append("missing .pht1 table")
+        # Keep the solver's diagnostics, excluding glibc's verbose trace.
+        lines = (result.stdout + b"\n" + result.stderr).splitlines()
+        details = b"\n".join(line for line in lines
+                             if not re.match(rb"^\s*\d+:\t", line))
+        issues.append(os.fsdecode(details[-2048:]))
+        raise RuntimeError(f"--BinaryOnly probe failed (exit {result.returncode})\n"
+                           + "\n".join(issues))
+    if issues:
+        raise ValueError("\n".join(issues))
 
 
 def solve(exe, path, out, best, env):
@@ -196,7 +217,7 @@ def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False):
     if not exe.is_file() or not os.access(exe, os.X_OK):
         raise ValueError(f"expected executable solver at {exe}")
     env, library = solver_environment(exe, library_dir)
-    verify_solver(exe, env, library)
+    verify_solver(exe, env, library, root)
     if create:
         root.mkdir(parents=True)
     root = root.resolve(strict=True)
