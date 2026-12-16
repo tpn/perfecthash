@@ -311,6 +311,7 @@ PhFoldKey128(
 //
 // Use CHM on 32-bit projections (bipartite to handle zero), or specify
 // COMPACT_PILOT for a 64-bit projection. CHM also accepts CUDA_SOLVE.
+// CHM assigns ascending (High, Low) ordinals by default and with SORT_KEYS.
 // Only CHM accepts PRESERVE_KEY_ORDER to request input ordinals.
 // CompactPilot assigns its own slots. Both support uncompiled lookup
 // or RawDog JIT. Explicit LLVM JIT is unsupported for 128-bit tables.

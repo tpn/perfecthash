@@ -434,18 +434,6 @@ Return Value:
     }
 
     //
-    // Both CHM solvers consume 32-bit keys. Reject a full-width 64-bit
-    // array before it can be interpreted as a sequence of 32-bit words.
-    //
-
-    if ((AlgorithmId == PerfectHashChm01AlgorithmId ||
-         AlgorithmId == PerfectHashChm02AlgorithmId) &&
-        Keys->KeySizeInBytes != sizeof(ULONG)) {
-        Result = PH_E_NOT_IMPLEMENTED;
-        goto Error;
-    }
-
-    //
     // Create the table.
     //
 

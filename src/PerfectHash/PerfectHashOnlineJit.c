@@ -95,25 +95,9 @@ PhResolveOnlineJitCreateFlags(
     _Out_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags
     )
 {
-    uint32_t OrderFlags;
-
     if (!ARGUMENT_PRESENT(KeysLoadFlags) ||
         !ARGUMENT_PRESENT(TableCreateFlags)) {
         return E_POINTER;
-    }
-
-    if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0) {
-        return E_INVALIDARG;
-    }
-
-    OrderFlags = Flags & (
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-        PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
-        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-    );
-
-    if ((OrderFlags & (OrderFlags - 1u)) != 0) {
-        return E_INVALIDARG;
     }
 
     KeysLoadFlags->AsULong = 0;
@@ -333,6 +317,58 @@ PhMapOnlineJitHashFunction(
             break;
         default:
             return E_INVALIDARG;
+    }
+
+    return S_OK;
+}
+
+HRESULT
+PhValidateOnlineJitCreate(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_ uint32_t Flags,
+    _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
+    )
+{
+    HRESULT Result;
+    uint32_t OrderFlags;
+
+    Result = PhMapOnlineJitHashFunction(HashFunction, HashFunctionId);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0) {
+        return E_INVALIDARG;
+    }
+
+    OrderFlags = Flags & (
+        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+        PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
+        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
+    );
+
+    if ((OrderFlags & (OrderFlags - 1u)) != 0) {
+        return E_INVALIDARG;
+    }
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
+        (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                   PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                   PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED))) {
+        return E_INVALIDARG;
+    }
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE) &&
+        Context->InitialResizes) {
+        return E_INVALIDARG;
+    }
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) &&
+        (!IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
+         (Context->MaxConcurrency &&
+          Context->CuConcurrency > Context->MaxConcurrency))) {
+        return E_INVALIDARG;
     }
 
     return S_OK;
@@ -2417,7 +2453,10 @@ PhCreateOnlineJitTable(
         return E_INVALIDARG;
     }
 
-    Result = PhMapOnlineJitHashFunction(HashFunction, &HashFunctionId);
+    Result = PhValidateOnlineJitCreate(Context,
+                                       HashFunction,
+                                       Flags,
+                                       &HashFunctionId);
     if (FAILED(Result)) {
         return Result;
     }
@@ -2425,14 +2464,6 @@ PhCreateOnlineJitTable(
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0) {
         PPH_PILOT_MPHF_TABLE PilotTable = NULL;
         ULONGLONG Seed;
-
-        if ((Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
-                       PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-                       PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)) != 0 ||
-            ((Flags & PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS) != 0 &&
-             (Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0)) {
-            return E_INVALIDARG;
-        }
 
         Seed = Context->HasDeterministicRngSeed ?
                Context->DeterministicRngSeed : 0;
@@ -2472,19 +2503,10 @@ PhCreateOnlineJitTable(
     }
 
     NoTableResize = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE) != 0);
-    if (NoTableResize && Context->InitialResizes != 0) {
-        return E_INVALIDARG;
-    }
-
     MaximumConcurrency = Context->MaxConcurrency;
     AlgorithmId = PerfectHashChm01AlgorithmId;
     CudaSolve = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) != 0);
     if (CudaSolve) {
-        if (!IsGoodPerfectHashHashFunctionId(HashFunctionId) ||
-            (MaximumConcurrency != 0 &&
-             Context->CuConcurrency > MaximumConcurrency)) {
-            return E_INVALIDARG;
-        }
 #ifndef PH_USE_CUDA
         return PH_E_NOT_IMPLEMENTED;
 #else

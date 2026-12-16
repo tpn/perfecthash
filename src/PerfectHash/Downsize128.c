@@ -142,15 +142,17 @@ PhTryProjection128(
     return Result;
 }
 
-PH_ONLINE_JIT_API
-int32_t
-PhDownsizeKeys128(
+static
+HRESULT
+PhPlanKeys128(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
     _In_ uint64_t NumberOfKeys,
     _In_ uint32_t OutputBits,
     _Out_ PH_DOWNSIZE_PLAN128 *Plan,
-    _Out_opt_ void *Projected
+    _Out_opt_ void *Projected,
+    _In_ BOOLEAN CheckSorted,
+    _Out_opt_ PH_KEY128 **SortedCopy
     )
 {
     PRTL Rtl;
@@ -175,6 +177,9 @@ PhDownsizeKeys128(
     Candidate.OutputBits = OutputBits;
     for (Index = 1; Index < Count; Index++) {
         if (PhCompareKey128(&Keys[Index - 1], &Keys[Index]) > 0) {
+            if (CheckSorted) {
+                return PH_E_KEYS_NOT_SORTED;
+            }
             Copy = (PH_KEY128 *)malloc(Count * sizeof(*Keys));
             if (!Copy) {
                 return E_OUTOFMEMORY;
@@ -211,7 +216,17 @@ PhDownsizeKeys128(
             Critical.Low |= 1ULL << (63 - Rtl->LeadingZeros64(Difference));
         }
     }
-    free(Copy);
+    //
+    // Sort CHM ordinals by the original pair, even if a verified
+    // window or fold subsequently permutes the projected words.
+    //
+
+    if (SortedCopy) {
+        *SortedCopy = Copy;
+        Keys = Sorted;
+    } else {
+        free(Copy);
+    }
 
     Candidate.Mask.Low ^= Common.Low;
     Candidate.Mask.High ^= Common.High;
@@ -252,6 +267,27 @@ PhDownsizeKeys128(
 
 PH_ONLINE_JIT_API
 int32_t
+PhDownsizeKeys128(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
+    _In_ uint64_t NumberOfKeys,
+    _In_ uint32_t OutputBits,
+    _Out_ PH_DOWNSIZE_PLAN128 *Plan,
+    _Out_opt_ void *Projected
+    )
+{
+    return PhPlanKeys128(Context,
+                         Keys,
+                         NumberOfKeys,
+                         OutputBits,
+                         Plan,
+                         Projected,
+                         FALSE,
+                         NULL);
+}
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitCreateTable128(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
@@ -287,52 +323,56 @@ PhOnlineJitCreateTable128Ex(
     uint32_t Slot;
     HRESULT Result;
     PVOID Projected;
+    BOOLEAN CheckSorted;
+    BOOLEAN SortPairs;
+    PH_KEY128 *SortedCopy = NULL;
+    PERFECT_HASH_HASH_FUNCTION_ID HashId;
 
     if (!TablePointer) {
         return E_INVALIDARG;
     }
     *TablePointer = NULL;
-    if (!Context || !Keys || !NumberOfKeys || NumberOfKeys > UINT32_MAX ||
-        NumberOfKeys > SIZE_MAX / sizeof(*Keys)) {
+    if (!Context || !Context->Online || !Keys || !NumberOfKeys ||
+        NumberOfKeys > UINT32_MAX || NumberOfKeys > SIZE_MAX / sizeof(*Keys)) {
         return E_INVALIDARG;
     }
 
-    //
-    // A verified window or fold can permute the projected input even
-    // when the original pair sequence is sorted.
-    //
-
-    if (Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) {
-        if (Flags & (PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-                     PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER)) {
-            return E_INVALIDARG;
-        }
-        for (Index = 1; Index < NumberOfKeys; Index++) {
-            if (PhCompareKey128(&Keys[Index - 1], &Keys[Index]) > 0) {
-                return PH_E_KEYS_NOT_SORTED;
-            }
-        }
+    Result = PhValidateOnlineJitCreate(Context, HashFunction, Flags, &HashId);
+    if (FAILED(Result)) {
+        return Result;
     }
+
+    CheckSorted = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0);
+    SortPairs = (!Pilot &&
+                 !(Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER));
     Projected = malloc((SIZE_T)NumberOfKeys * (Bits / 8));
     if (!Projected) {
         return E_OUTOFMEMORY;
     }
-    Result = PhDownsizeKeys128(Context, Keys, NumberOfKeys, Bits,
-                               &Plan, Projected);
+    Result = PhPlanKeys128(Context,
+                           Keys,
+                           NumberOfKeys,
+                           Bits,
+                           &Plan,
+                           Projected,
+                           CheckSorted,
+                           SortPairs ? &SortedCopy : NULL);
     if (FAILED(Result)) {
         goto End;
     }
+    if (SortedCopy) {
+        Keys = SortedCopy;
+    }
 
-    if (Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) {
-        if (Pilot) {
-            Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
-        } else if (Plan.Seed || Plan.LowBits == 32) {
+    if (SortPairs) {
+        Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS;
+        Flags |= PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+        if (Plan.Seed || Plan.LowBits == 32) {
             const uint32_t *Values = (const uint32_t *)Projected;
 
             //
             // Only a fold or the low-word window can break the
-            // ordering proved by critical positions. Preserve ordinals
-            // without a second sort on the common monotone path.
+            // ordering proved by critical positions.
             //
 
             for (Index = 1; Index < NumberOfKeys; Index++) {
@@ -385,6 +425,7 @@ PhOnlineJitCreateTable128Ex(
     Table = NULL;
 
 End:
+    free(SortedCopy);
     free(Projected);
     PhOnlineJitReleaseTable(Table);
     return Result;

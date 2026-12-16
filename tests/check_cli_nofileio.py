@@ -128,3 +128,11 @@ with tempfile.TemporaryDirectory() as tmp:
     solve(create, wide, root / "projected-modulus", "--NoFileIo",
           "--KeySizeInBytes=8", mask="Modulus",
           expected_error=0xE0040230)  # PH_E_NOT_IMPLEMENTED
+
+    # A 33rd mandatory position leaves a full-width key buffer.
+    # Never feed halves of those records to a 32-bit CHM solver.
+    prefix = 0xfffffffe00000000
+    wide.write_bytes(struct.pack("<34Q", prefix,
+                                 *(prefix | (1 << i) for i in range(33))))
+    solve(create, wide, root / "too-wide", "--NoFileIo",
+          "--KeySizeInBytes=8", expected_error=0xE0040230)

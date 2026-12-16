@@ -57,3 +57,11 @@ struct PH_ONLINE_JIT_TABLE {
     struct _RTL *ProjectionRtl;
     uint64_t Count128;
 };
+
+HRESULT
+PhValidateOnlineJitCreate(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_ uint32_t Flags,
+    _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
+    );

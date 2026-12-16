@@ -653,6 +653,8 @@ TEST(PerfectHashOnlineJitTests, WideSingletonKeepsOneBit) {
   uint32_t slot;
   ASSERT_EQ(PhOnlineJitFind64(created, key, &key, &slot), S_OK);
   EXPECT_EQ(slot, 0u);
+  ASSERT_EQ(PhOnlineJitFind64(created, 0, &key, &slot), S_OK);
+  EXPECT_EQ(slot, UINT32_MAX);
   ASSERT_EQ(PhOnlineJitFind64(created, key ^ 2, &key, &slot), S_OK);
   EXPECT_EQ(slot, UINT32_MAX);
 }
@@ -798,16 +800,22 @@ TEST(PerfectHashOnlineJitTests, WideSortedReversedWindow) {
   for (unsigned i = 0; i < 34; ++i) {
     keys.push_back({33u - i, 1ULL << i});
   }
-  PH_ONLINE_JIT_TABLE *created = nullptr;
-  ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
-      keys.data(), keys.size(), PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
-      &created), S_OK);
-  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
-      table(created, &PhOnlineJitReleaseTable);
-  for (uint32_t i = 0; i < keys.size(); ++i) {
-    uint32_t slot;
-    ASSERT_EQ(PhOnlineJitFind128(created, keys[i], &slot), S_OK);
-    EXPECT_EQ(slot, i);
+  for (auto flags : {PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+                     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS, 0u}) {
+    auto input = keys;
+    if (!(flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)) {
+      std::rotate(input.begin(), input.begin() + 9, input.end());
+    }
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+        input.data(), input.size(), flags, &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    for (uint32_t i = 0; i < keys.size(); ++i) {
+      uint32_t slot;
+      ASSERT_EQ(PhOnlineJitFind128(created, keys[i], &slot), S_OK);
+      EXPECT_EQ(slot, i);
+    }
   }
 }
 
@@ -831,6 +839,15 @@ TEST(PerfectHashOnlineJitTests, WideProjectionBoundaries) {
   EXPECT_EQ(PhDownsizeKeys128(raw, keys, UINT64_MAX, 32, &plan, nullptr),
             E_INVALIDARG);
   PH_ONLINE_JIT_TABLE *out = nullptr;
+  for (auto flags : {1u << 31,
+                     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                         PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                     PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
+                         PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS}) {
+    EXPECT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+        keys, 3, flags, &out), E_INVALIDARG);
+    EXPECT_EQ(out, nullptr);
+  }
   EXPECT_EQ(PhOnlineJitCreateTable128(raw, PhOnlineJitHashMultiplyShiftRX,
                                       keys, 3, &out),
             PH_E_DUPLICATE_KEYS_DETECTED);
