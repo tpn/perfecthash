@@ -1,0 +1,246 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    route_check.cpp
+
+Abstract:
+
+    Compare two scalar longest-prefix oracles on offline routing fixtures.
+
+--*/
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace routing {
+
+using Address = std::array<uint8_t, 16>;
+using Id = uint32_t; // One-based input ordinal, zero for a miss.
+
+struct Route {
+    Address Network;
+    unsigned Length;
+};
+
+Address Mask(Address Key, unsigned Length)
+{
+    auto Start = Key.begin() + Length / 8;
+    if (Length % 8) {
+        *Start++ &= static_cast<uint8_t>(0xffu << (8 - Length % 8));
+    }
+    std::fill(Start, Key.end(), 0);
+    return Key;
+}
+
+unsigned Bit(const Address &Key, unsigned Position)
+{
+    return (Key[Position / 8] >> (7 - Position % 8)) & 1;
+}
+
+class Radix {
+    struct Node {
+        Id Child[2]{};
+        Id Value{};
+    };
+    std::vector<Node> Nodes{Node{}};
+
+public:
+    void Insert(const Route &Entry, Id Value)
+    {
+        Id Current = 0;
+        for (unsigned I = 0; I < Entry.Length; ++I) {
+            const unsigned Side = Bit(Entry.Network, I);
+            if (!Nodes[Current].Child[Side]) {
+                if (Nodes.size() >= UINT32_MAX) {
+                    throw std::length_error("radix too large");
+                }
+                Nodes[Current].Child[Side] = static_cast<Id>(Nodes.size());
+                Nodes.emplace_back();
+            }
+            Current = Nodes[Current].Child[Side];
+        }
+        if (Nodes[Current].Value) {
+            throw std::invalid_argument("duplicate route");
+        }
+        Nodes[Current].Value = Value;
+    }
+
+    Id Find(const Address &Key) const
+    {
+        Id Current = 0;
+        Id Best = Nodes.front().Value;
+        for (unsigned I = 0; I < 128; ++I) {
+            Current = Nodes[Current].Child[Bit(Key, I)];
+            if (!Current) {
+                break;
+            }
+            if (Nodes[Current].Value) {
+                Best = Nodes[Current].Value;
+            }
+        }
+        return Best;
+    }
+};
+
+// Model the length split without assuming any SIMD layout or hash function.
+// Each set of lengths has an independent, exact lookup.
+class Tiers {
+    using Group = std::map<Address, Id>;
+    using Tier = std::map<unsigned, Group, std::greater<unsigned>>;
+    Tier Common, Other;
+
+public:
+    explicit Tiers(const std::vector<Route> &Routes)
+    {
+        std::array<size_t, 129> Counts{};
+        for (const auto &Entry : Routes) {
+            ++Counts.at(Entry.Length);
+        }
+        std::vector<unsigned> Ranked;
+        for (unsigned I = 0; I <= 64; ++I) {
+            if (Counts[I]) {
+                Ranked.push_back(I);
+            }
+        }
+        std::stable_sort(Ranked.begin(), Ranked.end(), [&](auto A, auto B) {
+            return Counts[A] > Counts[B];
+        });
+        Ranked.resize(std::min<size_t>(16, Ranked.size()));
+        for (auto Length : Ranked) {
+            Common.try_emplace(Length);
+        }
+        Id Value = 0;
+        for (const auto &Entry : Routes) {
+            auto &Target = Common.count(Entry.Length) ? Common : Other;
+            Target[Entry.Length].emplace(Entry.Network, ++Value);
+        }
+    }
+
+    Id Find(const Address &Key) const
+    {
+        Id Best = 0;
+        unsigned Length = 0;
+        for (const auto *Tier : {&Common, &Other}) {
+            for (const auto &[Bits, Group] : *Tier) {
+                if (Best && Bits <= Length) {
+                    break;
+                }
+                auto It = Group.find(Mask(Key, Bits));
+                if (It != Group.end()) {
+                    Best = It->second;
+                    Length = Bits;
+                    break;
+                }
+            }
+        }
+        return Best;
+    }
+};
+
+std::vector<Route> Read(const char *Path, unsigned Width)
+{
+    std::ifstream Input(Path, std::ios::binary);
+    std::vector<Route> Routes;
+    for (int Length; (Length = Input.get()) != EOF;) {
+        Route Entry{{}, static_cast<unsigned>(Length)};
+        if (Entry.Length > Width * 8 ||
+            !Input.read(reinterpret_cast<char *>(Entry.Network.data()), Width) ||
+            Mask(Entry.Network, Entry.Length) != Entry.Network) {
+            throw std::invalid_argument("invalid network record");
+        }
+        Routes.push_back(Entry);
+    }
+    if (Input.bad() || !Input.eof() || Routes.empty() ||
+        Routes.size() > UINT32_MAX) {
+        throw std::runtime_error("invalid or unreadable routing fixture");
+    }
+    return Routes;
+}
+
+void Check(const std::vector<Route> &Routes, unsigned Width)
+{
+    Radix Oracle;
+    Id Value = 0;
+    for (const auto &Entry : Routes) {
+        Oracle.Insert(Entry, ++Value);
+    }
+    Tiers Split(Routes);
+    auto Compare = [&](const Address &Key) {
+        if (Split.Find(Key) != Oracle.Find(Key)) {
+            throw std::logic_error("longest match differs");
+        }
+    };
+    for (const auto &Entry : Routes) {
+        Compare(Entry.Network);
+        Address Last = Entry.Network;
+        for (unsigned I = Entry.Length; I < Width * 8; ++I) {
+            Last[I / 8] |= 0x80u >> (I % 8);
+        }
+        Compare(Last);
+    }
+    std::mt19937 Random(12345);
+    for (unsigned I = 0; I < 4096; ++I) {
+        Address Key{};
+        for (unsigned J = 0; J < Width; ++J) {
+            Key[J] = static_cast<uint8_t>(Random());
+        }
+        Compare(Key);
+    }
+    std::cout << "checked " << Routes.size() << " networks and "
+              << 2 * Routes.size() + 4096 << " addresses\n";
+}
+
+void Test()
+{
+    // One of each length puts /16 through /64 in the second tier as well.
+    std::vector<Route> Routes;
+    for (unsigned Length = 0; Length <= 128; ++Length) {
+        Routes.push_back({{}, Length});
+    }
+    Check(Routes, 16);
+    Tiers Split(Routes);
+    for (unsigned Length = 0; Length < 128; ++Length) {
+        Address Query{};
+        Query[Length / 8] = 0x80u >> (Length % 8);
+        if (Split.Find(Query) != Length + 1) {
+            throw std::logic_error("prefix boundary");
+        }
+    }
+    Routes.erase(Routes.begin());
+    if (Tiers(Routes).Find(Address{0x80}) || Split.Find({}) != 129) {
+        throw std::logic_error("miss or host route");
+    }
+    Check({{{}, 0}, {{192, 0, 2}, 24}, {{192, 0, 2, 128}, 25},
+           {{192, 0, 2, 255}, 32}}, 4);
+}
+
+} // namespace routing
+
+int main(int argc, char **argv)
+try {
+    if (argc == 1) {
+        routing::Test();
+    } else if (argc == 3 && (std::string(argv[1]) == "4" ||
+                            std::string(argv[1]) == "6")) {
+        const unsigned Width = argv[1][0] == '4' ? 4 : 16;
+        routing::Check(routing::Read(argv[2], Width), Width);
+    } else {
+        throw std::invalid_argument("usage: route-check [4|6 networks.bin]");
+    }
+    return 0;
+} catch (const std::exception &Error) {
+    std::cerr << Error.what() << '\n';
+    return 1;
+}
