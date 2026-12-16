@@ -174,3 +174,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 rejected overlong candidates before constructing a
   mutation, verified invalid placeholders and documented the endpoint
   bias of the query distribution and the tested gperf version.
+- 2026-12-15 separated the prefix feasibility probe from reusable
+  miss selection. Checked a missing interior byte, long outliers and
+  a complete exact length with another length available for misses.

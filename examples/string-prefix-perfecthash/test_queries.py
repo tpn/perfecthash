@@ -153,6 +153,23 @@ class QueryTest(unittest.TestCase):
             " " * 300 + "/payload",
         )
 
+    def test_short_prefix_seed(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        chars = [chr(c) for c in range(32, 127)]
+        keys = [c for c in chars if c != "a"] + ["a" + c for c in chars if c != "!"]
+        terminals = module["shortest_prefixes"](keys)
+        self.assertIsNone(module["prefix_probe"](terminals, "/payload"))
+        self.assertEqual(
+            module["prefix_miss"](terminals, set(keys), "/payload"), "a!/payload"
+        )
+        # A long first terminal proves feasibility, but there is a
+        # short miss among one-byte mutations of a two-byte key.
+        keys = chars[1:] + [" " + c for c in chars[1:]] + ["  " + "x" * 4096]
+        terminals = module["shortest_prefixes"](keys)
+        self.assertEqual(
+            module["prefix_miss"](terminals, set(keys), "/payload"), "  /payload"
+        )
+
     def test_finite_neighbors(self):
         neighbor = runpy.run_path(str(Path(__file__).with_name("queries.py")))[
             "has_neighbor"
@@ -327,6 +344,21 @@ class QueryTest(unittest.TestCase):
                 rows = (Path(root) / "gap" / "queries.tsv").read_bytes().splitlines()
                 self.assertEqual(rows.count(b"4294967295\t" + gap + suffix), 19)
             else:
+                # All one-byte strings match. Sample only two-byte keys
+                # for negatives, without changing the hit population.
+                keys.write_bytes(b"\n".join(alphabet + [b"xx"]))
+                probe = command.copy()
+                probe[4] = str(Path(root) / "width")
+                result = subprocess.run(probe, check=True, capture_output=True)
+                self.assertNotIn(b"fallback", result.stderr)
+                stream = Path(probe[4]) / "queries.tsv"
+                misses = [
+                    row.split(b"\t")[1]
+                    for row in stream.read_bytes().splitlines()
+                    if row.startswith(b"4294967295\t")
+                ]
+                self.assertEqual(len(misses), 19)
+                self.assertTrue(all(len(q) == 2 for q in misses))
                 dense = alphabet[1:] + [
                     a + b for a in alphabet for b in alphabet if a + b != b"  "
                 ]

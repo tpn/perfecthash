@@ -72,7 +72,7 @@ def has_neighbor(head, group, ids):
     return False
 
 
-def prefix_miss(terminals, ids, suffix):
+def prefix_probe(terminals, suffix):
     # A known miss proves feasibility without walking a long shared
     # prefix. Sample at most 16 terminals without advancing the stream RNG.
     stride = (len(terminals) + 15) // 16
@@ -82,15 +82,32 @@ def prefix_miss(terminals, ids, suffix):
             probe = key[:pos] + other + key[pos + 1 :] + suffix
             if not prefix_length(terminals, probe):
                 return probe
+    return None
 
+
+def prefix_miss(terminals, ids, suffix):
     # Traverse the trie one level at a time. A node is a contiguous
     # interval of terminals sharing the same first depth bytes. A missing
     # edge lets us mutate one child to a miss, whatever follows it.
+    by_length = defaultdict(list)
+    for key in ids:
+        by_length[len(key)].append(key)
+    shortest = min(by_length)
     level = [(0, len(terminals))]
     depth = 0
-    while level:
+    best = None
+    while level and (best is None or depth + len(suffix) < len(best)):
         children = []
         for start, stop in level:
+            # A finite miss may stop inside a terminal or leave the
+            # trie during the suffix. Check each internal head once.
+            if depth in by_length:
+                head = terminals[start][:depth]
+                if not prefix_length(terminals, head + suffix) and has_neighbor(
+                    head, by_length[depth], ids
+                ):
+                    return head + suffix
+            first = start
             code = 32
             while start < stop:
                 key = terminals[start]
@@ -104,28 +121,17 @@ def prefix_miss(terminals, ids, suffix):
                 start = end
                 code += 1
             if code < 127:
-                return key[:depth] + chr(code) + key[depth + 1 :] + suffix
+                # Any descendant can take this edge. Prefer a short
+                # representative before reusing it across a stream.
+                key = min(terminals[first:stop], key=len)
+                if best is None or len(key) + len(suffix) < len(best):
+                    best = key[:depth] + chr(code) + key[depth + 1 :] + suffix
+                    if len(key) == shortest:
+                        return best
         level = children
         depth += 1
 
-    # Every infinite path matches. A finite miss can still end strictly
-    # inside a terminal. Check only those ends with the required suffix,
-    # and only against original keys of the right length.
-    by_length = defaultdict(list)
-    for key in ids:
-        by_length[len(key)].append(key)
-    seen = set()
-    for terminal in terminals:
-        start = terminal.find(suffix, 0, len(terminal) - 1)
-        while start != -1:
-            if start in by_length:
-                head = terminal[:start]
-                if head not in seen:
-                    seen.add(head)
-                    if has_neighbor(head, by_length[start], ids):
-                        return head + suffix
-            start = terminal.find(suffix, start + 1, len(terminal) - 1)
-    return None
+    return best
 
 
 def prefix_length(terminals, text):
@@ -310,11 +316,14 @@ def main():
             length += 1
         if len(full) == len(lengths):
             parser.error("no single-byte mutation gives a miss")
+    candidates = [k for k in keys if len(k) not in full] if full else keys
+    prefix_fallback = None
     if args.miss and suffix:
         terminals = shortest_prefixes(keys)
-        prefix_fallback = prefix_miss(terminals, ids, suffix)
-        if prefix_fallback is None:
-            parser.error("no single-byte mutation gives a miss")
+        if prefix_probe(terminals, suffix) is None:
+            prefix_fallback = prefix_miss(terminals, ids, suffix)
+            if prefix_fallback is None:
+                parser.error("no single-byte mutation gives a miss")
 
     def oracle(q):
         if not suffix:
@@ -340,7 +349,7 @@ def main():
         if fallback:
             return missing, rng.choice(fallback)
         for _ in range(1000):
-            q = mutate(rng, rng.choice(keys), suffix, 33)
+            q = mutate(rng, rng.choice(candidates), suffix, 33)
             if is_miss(q):
                 if not sampled:
                     if oracle(q) != missing:
@@ -351,7 +360,9 @@ def main():
         # Extremely dense inputs may have very few valid negatives.
         # Seed the pool with guaranteed misses, then sample with space.
         if suffix:
-            fallback.append(prefix_fallback)
+            # A probe proves feasibility. It can be an outlier, so do
+            # the full search before allowing repeated draws.
+            fallback.append(prefix_fallback or prefix_miss(terminals, ids, suffix))
         else:
             for width in sorted(set(lengths) - full)[:8]:
                 if fallback and width > 2 * len(fallback[0]):
@@ -362,7 +373,7 @@ def main():
         # a factor of two of the shortest member, including sampled ones.
         limit = 2 * len(fallback[0])
         for _ in range(1000):
-            q = mutate(rng, rng.choice(keys), suffix, 32, limit)
+            q = mutate(rng, rng.choice(candidates), suffix, 32, limit)
             if q is not None and is_miss(q) and q not in fallback:
                 fallback.append(q)
                 limit = min(limit, 2 * len(q))

@@ -79,11 +79,12 @@ more mutations including space. It pools up to 32 verified misses,
 reports the pool size and draws subsequent misses from it. A small
 pool can skew timings. Exact keys contribute lexical gaps from up to
 eight unsaturated lengths. The pool excludes queries longer than
-twice the shortest pooled miss. For prefix keys the generator uses a
-fallback prepared before staging any files. The generator tries up to
-32 endpoint mutations, then walks ranges of sorted terminals to find a
-missing edge. If every branch matches, it checks whether a mutated
-query can end inside a terminal. Impossible miss streams fail before
+twice the shortest pooled miss. Exact miss sampling skips lengths
+with no possible miss. The prefix generator tries up to 32 endpoint
+mutations to establish feasibility before staging files. For a reusable
+miss, it searches ranges of sorted terminals for a missing edge or a
+query ending inside a terminal. It favors short queries to avoid
+amplifying long outliers. Impossible miss streams fail before
 the output directory is created. The benchmark reads all keys, queries
 and outputs into memory. Size the stream for available memory before
 using large counts or long keys.
