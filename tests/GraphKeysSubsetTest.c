@@ -1753,6 +1753,21 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
         return 69;
     }
 
+    //
+    // A native caller may omit the required type. Reject the shard
+    // before interpreting its unsupported target.
+    //
+
+    ValContext.BestCoverageType = BestCoverageTypeNullId;
+    ValTable.TableCreateFlags.FindBestGraph = TRUE;
+    Params[4] = Params[5];
+    CreateParams.NumberOfElements = 5;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS) {
+        return 73;
+    }
+
+    ValTable.TableCreateFlags.FindBestGraph = FALSE;
     ValKeys.NumberOfKeys.QuadPart = 1024;
     CreateParams.Flags.AsULong = 0;
     CreateParams.Params = &Params[1];
@@ -1783,8 +1798,28 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     Params[4].Id = TableCreateParameterInitialNumberOfTableResizesId;
     Params[4].AsULong = 1;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
-    if (Result != PH_E_INITIAL_RESIZES_EXCEEDS_MAX_RESIZES) {
+    if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS) {
         return 68;
+    }
+
+    //
+    // Put the shard last and allow one resize. The rejected request
+    // must not resize an ordinary retry that omits the initial resize.
+    //
+
+    Params[5] = Params[0];
+    Params[2].AsULong = 1;
+    CreateParams.Params = &Params[1];
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS) {
+        return 74;
+    }
+
+    Params[2].AsULong = 0;
+    CreateParams.NumberOfElements = 3;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (FAILED(Result) || ValContext.InitialResizes) {
+        return 75;
     }
 
     return 0;

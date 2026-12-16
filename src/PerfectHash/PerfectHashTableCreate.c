@@ -676,12 +676,13 @@ Return Value:
     BOOLEAN SawResizeLimit = FALSE;
     BOOLEAN SawInitialResizes = FALSE;
     BOOLEAN SawResizeThreshold = FALSE;
-    BOOLEAN SawCoverageTarget = FALSE;
+    BOOLEAN IncompatibleShard = FALSE;
     ULONG CuConcurrency = 0;
     BOOLEAN IncompatibleCuRng = FALSE;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
     PPERFECT_HASH_CONTEXT Context;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Shard = NULL;
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParams;
 
     //
@@ -716,6 +717,43 @@ Return Value:
         if (Param == NULL) {
             return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
         }
+    }
+
+    //
+    // Reject incompatible coverage and resize settings before writing
+    // them to the context, even if the shard is last in the array.
+    // An ordinary retry on this context must not inherit them.
+    //
+
+    for (Index = 0; Index < Count; Index++) {
+        PPERFECT_HASH_TABLE_CREATE_PARAMETER Item = &Param[Index];
+        PERFECT_HASH_TABLE_CREATE_PARAMETER_ID Id = Item->Id;
+
+        if (Id == TableCreateParameterCuAttemptShardId) {
+            if (Shard ||
+                Item->AsCuAttemptShard[0] >= Item->AsCuAttemptShard[1]) {
+                return E_INVALIDARG;
+            }
+            Shard = Item;
+            continue;
+        }
+        if (Id == TableCreateParameterBestCoverageTargetValueId ||
+            Id == TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId ||
+            ((Id == TableCreateParameterInitialNumberOfTableResizesId ||
+              Id == TableCreateParameterMaxNumberOfTableResizesId) &&
+             Item->AsULong)) {
+            IncompatibleShard = TRUE;
+        }
+    }
+
+    if (Shard) {
+        if (IncompatibleShard || Table->TableCreateFlags.FindBestGraph) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        }
+        Table->CuAttemptRank = Shard->AsCuAttemptShard[0];
+        Table->CuAttemptStride = Shard->AsCuAttemptShard[1];
+        Context->State.HasBestCoverageTargetValue = FALSE;
+        Context->InitialResizes = 0;
     }
 
     for (Index = 0; Index < Count; Index++, Param++) {
@@ -844,12 +882,7 @@ Return Value:
                 break;
 
             case TableCreateParameterCuAttemptShardId:
-                if (Table->CuAttemptStride ||
-                    Param->AsCuAttemptShard[0] >= Param->AsCuAttemptShard[1]) {
-                    return E_INVALIDARG;
-                }
-                Table->CuAttemptRank = Param->AsCuAttemptShard[0];
-                Table->CuAttemptStride = Param->AsCuAttemptShard[1];
+                // Handled before applying the parameters.
                 break;
 
             case TableCreateParameterCuConcurrencyId:
@@ -939,7 +972,6 @@ Return Value:
                     PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
                 }
 
-                SawCoverageTarget = TRUE;
                 Context->State.HasBestCoverageTargetValue = TRUE;
 
                 if (DoesBestCoverageTypeUseDouble(CoverageType)) {
@@ -968,23 +1000,6 @@ Return Value:
                 Result = PH_E_INVALID_TABLE_CREATE_PARAMETER_ID;
                 goto Error;
 
-        }
-    }
-
-    //
-    // An earlier solve on this context may have requested an initial
-    // resize or a coverage target. Neither carries over to a shard.
-    // Clear the target before rejecting an explicit request so a retry
-    // cannot inherit it, even when the retry is unsharded.
-    //
-
-    if (Table->CuAttemptStride) {
-        Context->State.HasBestCoverageTargetValue = FALSE;
-        if (SawCoverageTarget || Table->TableCreateFlags.FindBestGraph) {
-            return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
-        }
-        if (!SawInitialResizes) {
-            Context->InitialResizes = 0;
         }
     }
 
