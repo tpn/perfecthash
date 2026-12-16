@@ -27,20 +27,23 @@ void wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
     std::vector<uint32_t> result(queries.size());
     PH_DOWNSIZE_PLAN128 plan{};
     PH_ONLINE_JIT_TABLE *table = nullptr;
+    auto project = [&] {
+        return PhDownsizeKeys128(context, keys.data(), keys.size(),
+                                  pilot ? 64 : 32, &plan, nullptr);
+    };
     auto start = Clock::now();
-    const auto status = PhDownsizeKeys128(context, keys.data(), keys.size(),
-                                          pilot ? 64 : 32, &plan, nullptr);
-    if (uint32_t(status) == 0xE0040081u) {
+    const auto status = PhOnlineJitCreateTable128Ex(
+        context, hash, keys.data(), keys.size(), pilot ? compact : 0, &table);
+    Owner owner(table, PhOnlineJitReleaseTable);
+    // Projection and solver exhaustion share a status. Only skip the
+    // former, and never prime the input before timing construction.
+    constexpr uint32_t exhausted = 0xE0040081u;
+    if (uint32_t(status) == exhausted && uint32_t(project()) == exhausted) {
         std::cerr << input.family << ": " << (pilot ? "Pilot128" : "CHM128")
                   << " projection exhausted, skipping this index\n";
         return;
     }
     check(status);
-    const auto plan_ns = elapsed(start);
-    start = Clock::now();
-    check(PhOnlineJitCreateTable128Ex(context, hash, keys.data(), keys.size(),
-                                       pilot ? compact : 0, &table));
-    Owner owner(table, PhOnlineJitReleaseTable);
     check(PhOnlineJitCompileTable(context, table, PhOnlineJitBackendRawDogJit,
                                   1, PhOnlineJitMaxIsaAuto));
     std::vector<uint32_t> rows(keys.size());
@@ -59,6 +62,9 @@ void wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
             }
         }
     });
+    start = Clock::now();
+    check(project());
+    const auto plan_ns = elapsed(start);
     report(input, pilot ? "Pilot128" : "CHM128", plan, plan_ns, build_ns,
            pass_ns, index_bytes(table) + 20 * keys.size(), result);
 }

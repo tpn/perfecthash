@@ -40,12 +40,22 @@ if(WIDE_KEYS_CUDA)
     get_target_property(solver_version PerfectHash::PerfectHashCuda
                         PERFECTHASH_CUDA_VERSION)
     if(solver_version)
-        string(REGEX MATCH "^[0-9]+" solver_major "${solver_version}")
-        if(NOT CUDAToolkit_VERSION_MAJOR EQUAL solver_major OR
-           CUDAToolkit_VERSION VERSION_LESS solver_version)
-            message(FATAL_ERROR
-                "PerfectHashCuda requires CUDA ${solver_version} or a "
-                "newer minor version of the same CUDA major.")
+        include(CheckCudaVersion.cmake)
+        if(BUILD_TESTING)
+            # Exercise the actual SDK version, and a solver requiring
+            # the next minor version of the selected toolkit.
+            math(EXPR next_minor "${CUDAToolkit_VERSION_MINOR} + 1")
+            set(newer "${CUDAToolkit_VERSION_MAJOR}.${next_minor}")
+            foreach(version IN ITEMS "${solver_version}" "${newer}")
+                add_test(NAME wide.cuda-version.${version}
+                    COMMAND "${CMAKE_COMMAND}"
+                        "-Dsolver_version=${version}"
+                        "-DCUDAToolkit_VERSION=${CUDAToolkit_VERSION}"
+                        "-DCUDAToolkit_VERSION_MAJOR=${CUDAToolkit_VERSION_MAJOR}"
+                        -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckCudaVersion.cmake")
+            endforeach()
+            set_tests_properties(wide.cuda-version.${newer} PROPERTIES
+                PASS_REGULAR_EXPRESSION "PerfectHashCuda requires CUDA")
         endif()
     endif()
     if(CUCO_ROOT)

@@ -74,12 +74,14 @@ BOOLEAN
 PhProjectionForcesCycle(
     _In_ PPERFECT_HASH_KEYS Keys,
     _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
+    _In_ PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId,
     _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
     )
 {
     ULONG Index;
     ULONG Count;
     ULONG Values[5] = { 0 };
+    ULONG Mask = ~0u;
     ULONG_BYTES Counts;
     BYTE First;
     BYTE Second;
@@ -129,16 +131,8 @@ PhProjectionForcesCycle(
 
     SameParity = (((Values[0] ^ Values[1]) & 1u) == 0);
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        //
-        // Opposite parity cannot give equal products on a nonzero
-        // word, but a pinned right shift may discard the difference.
-        //
-
         if (SameParity && Keys->State.ProjectionHasCompleteOrbit) {
             return TRUE;
-        }
-        if (!SameParity && !(Values[2] & 31u)) {
-            return FALSE;
         }
     } else {
         //
@@ -174,16 +168,25 @@ PhProjectionForcesCycle(
     }
 
     //
-    // Apply each pinned shift, including the common RX shift. The
-    // graph can only increase the latter. With an unpinned common
-    // shift, compare the full words. Equality before masking forces
-    // a self-loop at every size.
+    // The largest power of two that fits in HashSize is 2^31.
+    // For And masking this bounds the explicit mask for MultiplyShiftR
+    // and forces at least one bit of right shift for every RX hash.
+    // Respect any larger pinned shift. Equal vertices at this limit
+    // coincide at every smaller power of two as well.
     //
+
+    if (MaskFunctionId == PerfectHashAndMaskFunctionId) {
+        if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            Mask = 0x7fffffffu;
+        } else if (!(Values[2] & 31u)) {
+            Values[2] |= 1u;
+        }
+    }
 
     Hash = SeededHashExRoutines[HashFunctionId];
     Words = (PULONG)Keys->KeyArrayBaseAddress;
     for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
-        Pair.QuadPart = Hash(Words[Index], Values, ~0u);
+        Pair.QuadPart = Hash(Words[Index], Values, Mask);
         if (Pair.LowPart == Pair.HighPart) {
             return TRUE;
         }
@@ -460,6 +463,7 @@ Return Value:
         (Keys->Stats.KeysBitmap.Flags.HasZero ||
          PhProjectionForcesCycle(Keys,
                                  HashFunctionId,
+                                 MaskFunctionId,
                                  TableCreateParameters))) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }

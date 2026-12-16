@@ -114,8 +114,8 @@ returned row against an independently constructed oracle.
 `build_ns` includes the projection, solve, JIT compilation where applicable
 and payload setup. Inputs are resident, with a host copy for projection
 planning. Context creation and input transfers are excluded. `plan_ns` is
-the projection component, measured separately for CPU. Do not add it to
-build time. A zero denotes no separate measurement. `pass_ns` is the median
+the projection component, timed separately after the CPU lookup passes.
+Do not add it to build time. A zero denotes no separate measurement. `pass_ns` is the median
 of 11 warm passes on CPU or 11 groups of 100 CUDA passes timed with events
 and normalized per pass. Divide probe count by pass time in ns to get
 Gkeys/s. `bytes` reports logical storage for the table, exact verification
