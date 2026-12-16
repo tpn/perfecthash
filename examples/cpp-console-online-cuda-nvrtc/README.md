@@ -302,7 +302,10 @@ working with hard links.
 The executable still needs its linked libraries. Leave GPU solving off, set
 `PERFECT_HASH_PILOT_CUDA=0` for CompactPilot and omit CSV and analysis
 options. Alternatively, run `rawdog-ptx-reusable` with `--source-out` on
-the target GPU. Pass `--ptxas /path/to/ptxas` to the Python helper if the
+the target GPU. Check that the PTX `.target` matches the exact device SM.
+Reusable PTX can fall back to `sm_80` for newer devices. Native packages
+require an SDK and assembler that support the exact target.
+Pass `--ptxas /path/to/ptxas` to the Python helper if the
 assembler is outside `PATH`. Only the resulting package is needed for
 `rawdog-cubin` at runtime. Configure `-DPH_ONLINE_CUDA_ENABLE_NVRTC=OFF`
 to remove the benchmark's NVRTC and nvJitLink dependencies.

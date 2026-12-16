@@ -19,7 +19,8 @@ def precompile(source, output, ptxas):
         raise ValueError("Expected a regular file for the package")
     if output.exists() and source.samefile(output):
         raise ValueError("Choose different paths for source and output")
-    ptx = source.read_bytes()
+    with source.open("rb") as stream:
+        ptx = stream.read(1024 * 1024 + 1)
     target = re.search(rb"^\.target (sm_[0-9]+)$", ptx, re.MULTILINE)
     if not target or len(ptx) > 1024 * 1024:
         raise ValueError("Expected benchmark PTX with a numeric SM target")
@@ -31,7 +32,8 @@ def precompile(source, output, ptxas):
         native = path.with_suffix(".cubin")
         subprocess.run([ptxas, "-arch=" + target[1].decode("ascii"), path, "-o", native],
                        check=True)
-        cubin = native.read_bytes()
+        with native.open("rb") as stream:
+            cubin = stream.read(16 * 1024 * 1024 + 1)
     if not cubin.startswith(b"\x7fELF") or not 64 <= len(cubin) <= 16 * 1024 * 1024:
         raise ValueError("Invalid ptxas output")
     payload = ptx + cubin
@@ -53,7 +55,7 @@ def main():
     args = parser.parse_args()
     try:
         precompile(args.source, args.output, args.ptxas)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 
 

@@ -469,32 +469,12 @@ function(ph_imported_pair target config output runtime)
                 get_target_property(location ${target} "IMPORTED_LOCATION${suffix}")
                 if(location MATCHES "\\.[Dd][Ll][Ll]$")
                     set(${runtime} "${location}" PARENT_SCOPE)
-                elseif(target STREQUAL "PerfectHash::OnlineJit")
-                    # The SDK finder uses the import library as the location.
-                    # Resolve the same core DLL that it selected for staging.
+                elseif(target STREQUAL "PerfectHash::OnlineJit" AND _ph_bundle_${config})
+                    # Use the exact configuration chosen by the SDK finder.
                     set(bundle "${_ph_bundle_${config}}")
-                    if(bundle)
-                        set(${runtime} "${${bundle}_core}" PARENT_SCOPE)
-                    elseif(PERFECTHASH_ONLINE_JIT_RUNTIME_DLL)
-                        set(${runtime} "${PERFECTHASH_ONLINE_JIT_RUNTIME_DLL}" PARENT_SCOPE)
-                    else()
-                        # A parent project can supply just the list of
-                        # staged files. Only accept an unambiguous core DLL.
-                        get_filename_component(stem "${path}" NAME_WE)
-                        string(TOLOWER "${stem}.dll" expected)
-                        set(core "")
-                        foreach(file IN LISTS PERFECTHASH_ONLINE_JIT_RUNTIME_FILES)
-                            get_filename_component(filename "${file}" NAME)
-                            string(TOLOWER "${filename}" filename)
-                            if(filename STREQUAL expected)
-                                if(core AND NOT core STREQUAL file)
-                                    return()
-                                endif()
-                                set(core "${file}")
-                            endif()
-                        endforeach()
-                        set(${runtime} "${core}" PARENT_SCOPE)
-                    endif()
+                    set(${runtime} "${${bundle}_core}" PARENT_SCOPE)
+                elseif(PERFECTHASH_ONLINE_JIT_RUNTIME_DLL)
+                    set(${runtime} "${PERFECTHASH_ONLINE_JIT_RUNTIME_DLL}" PARENT_SCOPE)
                 endif()
             endif()
             return()
@@ -505,6 +485,43 @@ endfunction()
 if(WIN32)
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/CheckDeviceDll.cmake")
 endif()
+
+# Parents may provide an import library and the SDK's list of staged
+# runtime files instead of an imported DLL location. Accept literal paths
+# and the same configuration guards as the SDK finder. Do not validate
+# one copy of a DLL and then stage another copy with the same name.
+function(ph_staged_core config library location result)
+    set(${result} "" PARENT_SCOPE)
+    if(location)
+        get_filename_component(name "${location}" NAME)
+    else()
+        get_filename_component(stem "${library}" NAME_WE)
+        set(name "${stem}.dll")
+    endif()
+    string(TOLOWER "${name}" expected)
+    string(TOUPPER "${config}" active)
+    foreach(file IN LISTS PERFECTHASH_ONLINE_JIT_RUNTIME_FILES)
+        if(file MATCHES "^[$]<[$]<CONFIG:([^>]+)>:(.*)>$")
+            string(TOUPPER "${CMAKE_MATCH_1}" guard)
+            set(file "${CMAKE_MATCH_2}")
+            string(REPLACE "," ";" guard "${guard}")
+            if(NOT active IN_LIST guard)
+                continue()
+            endif()
+        endif()
+        string(REPLACE "$<CONFIG>" "${config}" file "${file}")
+        get_filename_component(filename "${file}" NAME)
+        string(TOLOWER "${filename}" filename)
+        if(filename STREQUAL expected)
+            if(location AND NOT location STREQUAL file)
+                message(STATUS "Conflicting runtime paths for ${name} in ${config}")
+                return()
+            endif()
+            set(location "${file}")
+        endif()
+    endforeach()
+    set(${result} "${location}" PARENT_SCOPE)
+endfunction()
 
 # Use the solver checker's configured tools for the online library too.
 # Only exports count. The objdump report can also contain imported names.
@@ -579,7 +596,6 @@ function(ph_check_imported_ptx config)
             }
         ]=] _ph_links_reusable)
     endif()
-    cmake_pop_check_state()
     set(runtime "")
     # The SDK finder associates its runtime bundle with the public target,
     # even when that name is an alias for the library used by try_compile.
@@ -587,13 +603,25 @@ function(ph_check_imported_ptx config)
     if(library)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${library}")
     endif()
+    if(WIN32 AND NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+        ph_staged_core("${config}" "${library}" "${runtime}" runtime)
+    endif()
     if(WIN32 AND NOT runtime)
         get_target_property(type ${online} TYPE)
-        get_target_property(defines ${online} INTERFACE_COMPILE_DEFINITIONS)
-        if(NOT type STREQUAL "STATIC_LIBRARY" AND
-           NOT "PERFECT_HASH_ONLINE_JIT_STATIC" IN_LIST defines)
-            message(STATUS "Cannot identify the online DLL. Set PERFECTHASH_ONLINE_JIT_RUNTIME_DLL.")
-            set(_ph_links_ptx FALSE)
+        if(NOT type STREQUAL "STATIC_LIBRARY")
+            # Use the effective definitions for this configuration, including
+            # value-bearing definitions on UNKNOWN imported archives.
+            unset(_ph_static_online CACHE)
+            check_cxx_source_compiles([=[
+                #ifndef PERFECT_HASH_ONLINE_JIT_STATIC
+                #error Expected a static online library
+                #endif
+                int main() { return 0; }
+            ]=] _ph_static_online)
+            if(NOT _ph_static_online)
+                message(STATUS "Cannot identify the online DLL. Set PERFECTHASH_ONLINE_JIT_RUNTIME_DLL.")
+                set(_ph_links_ptx FALSE)
+            endif()
         endif()
     elseif(WIN32)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${runtime}")
@@ -605,6 +633,7 @@ function(ph_check_imported_ptx config)
             set(_ph_links_reusable FALSE)
         endif()
     endif()
+    cmake_pop_check_state()
     if(NOT _ph_links_ptx)
         message(STATUS "Could not verify both PTX entry points. Disabling rawdog-ptx.")
         set(_ph_rawdog_ptx FALSE PARENT_SCOPE)
@@ -1042,10 +1071,11 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS AND _ph_device_library)
     if(_ph_modes)
         list(GET _ph_modes 0 _ph_pilot_mode)
         add_test(NAME perfecthash.cuda.pilot_direct
-            COMMAND cpp-console-online-cuda-nvrtc --cuda-pilot --compile-mode ${_ph_pilot_mode}
+            COMMAND cpp-console-online-cuda-nvrtc --cuda-pilot
                 --synthetic-keys 4097 --probe-count 8193 --iterations 1)
         set_tests_properties(perfecthash.cuda.pilot_direct
-            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
+            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu
+                PASS_REGULAR_EXPRESSION ", mode=${_ph_pilot_mode},")
     endif()
     add_test(NAME perfecthash.cuda.chm02_solve
         COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --synthetic-keys 4096

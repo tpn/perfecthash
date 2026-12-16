@@ -789,8 +789,11 @@ if(PERFECTHASH_HAS_CUDA)
         # Compile each distinct image once with the selected toolkit. Pass
         # paths as argument vectors and keep the corpus private to this run.
         # Recheck the chosen toolkit after a build directory is reused.
-        unset(PH_TEST_PTXAS CACHE)
-        find_program(PH_TEST_PTXAS ptxas HINTS "${CUDAToolkit_BIN_DIR}" NO_DEFAULT_PATH)
+        if(NOT DEFINED PH_TEST_PTXAS)
+            unset(_ph_test_ptxas CACHE)
+            find_program(_ph_test_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}" NO_DEFAULT_PATH)
+            set(PH_TEST_PTXAS "${_ph_test_ptxas}")
+        endif()
         if(PH_TEST_PTXAS AND NOT CMAKE_CROSSCOMPILING)
             set(ph_cubin_test "${CMAKE_CURRENT_BINARY_DIR}/test_ptx_cubins.py")
             file(WRITE "${ph_cubin_test}" [=[
