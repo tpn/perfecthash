@@ -141,3 +141,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 forwarded the CMake emulator to the HFT benchmark test,
   checked a raw counter code above 32 bits and documented the affinity
   mask and disabled-counter sentinel.
+- 2026-12-15 reproduced two CMake emulator-policy edge cases and let
+  CTest launch the benchmark target directly in those builds. Clarified
+  the projection-specific miss distributions in the HFT README.

@@ -163,3 +163,4 @@
 - [x] Keep the tests usable without Python and verify the Chm01 CSV footprint.
 - [x] Fence key use inside sampled lookups and accept full-width perf configs.
 - [x] Forward the configured benchmark emulator and test the wide event field.
+- [x] Delegate emulator selection to CTest for configured emulator builds.

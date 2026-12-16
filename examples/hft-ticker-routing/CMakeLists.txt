@@ -74,12 +74,13 @@ if(HFT_BENCH)
     target_link_libraries(hft-bench PRIVATE absl::flat_hash_map
         hdr_histogram::hdr_histogram_static)
     if(BUILD_TESTING)
-        if(Python3_Interpreter_FOUND)
+        # CTest owns the target launch when an emulator is configured.
+        # This preserves generator expressions and the active CMP0158 policy.
+        if(Python3_Interpreter_FOUND AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
             add_test(NAME hft-bench-check COMMAND "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py"
-                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:hft-bench>")
+                "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" "$<TARGET_FILE:hft-bench>")
         else()
-            add_test(NAME hft-bench-check COMMAND hft-bench auto 1000 7 10)
+            add_test(NAME hft-bench-check COMMAND hft-bench auto 1000 7 10 4294967296)
         endif()
         set_tests_properties(hft-bench-check PROPERTIES TIMEOUT 180)
     endif()

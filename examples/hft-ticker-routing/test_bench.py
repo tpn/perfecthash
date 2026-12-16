@@ -9,11 +9,11 @@ import subprocess
 import sys
 
 
-def main(command):
+def main(binary):
     # Only test configuration round-trip. This event need not exist on the host.
     config = 1 << 32
     output = subprocess.check_output(
-        [*command, "auto", "1000", "7", "10", str(config)], text=True
+        [binary, "auto", "1000", "7", "10", str(config)], text=True
     )
     # The fixed, no-resize bipartite fixtures use two equally sized banks.
     expected = {}
@@ -40,4 +40,4 @@ def main(command):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    main(sys.argv[1])

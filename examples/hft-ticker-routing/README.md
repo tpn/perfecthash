@@ -86,8 +86,11 @@ depend on the ROM contents and toolchain. No frequency guarantee follows.
 On Linux x86-64 or ARM64, install Abseil with CMake config files, the
 ankerl unordered_dense v4.5.0 and tsl robin-map v1.2.1 headers, and
 HdrHistogram_c 0.11.8 with its static library. When Python 3.7+ is available,
-CTest also checks the crossover calculator and benchmark array sizes. Configure
-with `-DHFT_BENCH=ON`. Add dependency prefixes to `CMAKE_PREFIX_PATH` alongside
+CTest also checks the crossover calculator. Without a configured emulator,
+the Python wrapper also verifies the benchmark's CSV array sizes. With an
+emulator configured, CTest launches the benchmark target directly so it
+can apply the selected emulator policy. Configure with `-DHFT_BENCH=ON`.
+Add dependency prefixes to `CMAKE_PREFIX_PATH` alongside
 the SDK. With CPU 4 available, a sample run is
 
 ```sh
@@ -108,8 +111,15 @@ time. Unsupported, unrequested or unscheduled counters read `NA`.
 
 * Each router sees the same prepacked trace. Ranks are shuffled, sampled
   with weights 1/rank and repeated in bursts of one to four. Misses mix
-  projection aliases with other absent fields. Change the seed to rotate
-  router order and the popularity map. Each case gets a warm pass.
+  valid absent fields. Half the option miss draws add one strike tick,
+  preserving the projection. The other draws add 500 ticks, which match
+  another live projection for 36 of 50 fixture strikes. Equity misses
+  extend the symbol with a fifth letter and sometimes set the first
+  letter to Z. Extension alone preserves the direct PEXT projection,
+  whereas Chm01 retains a space bit in that byte. These are shared inputs,
+  with different alias rates per method. The separate C and RTL tests
+  also flip bit 63 to force a Chm01 equity alias outside the ASCII subset.
+  Change the seed to rotate router order and the popularity map. Each case gets a warm pass.
 * `directory_ns` covers shared fixture generation including parsing.
   `setup_ns` starts with packed keys and includes allocations, solve,
   verification array construction and `jit_ns` where applicable.
