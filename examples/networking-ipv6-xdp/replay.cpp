@@ -157,8 +157,13 @@ void Replay(ubpf_vm *Vm, const Bytes &Input)
     Change(14, 0x46);
     Change(17, 19);
     Change(17, 21);
-    Change(20, 0x20);
+    Change(20, 0x80);  // Reserved flag.
+    Change(20, 0x20);  // More fragments.
+    Change(20, 0x01);  // Nonzero high fragment offset.
     Change(21, 1);
+    Frame[20] = 0x40;  // Don't Fragment alone still allows classification.
+    Run(Hit, FrameSize, XDP_DROP);
+    Frame[20] = 0;
     Frame[17] = 28;
     Run(Hit, WithPayload, XDP_DROP);
     Run(Hit, WithPayload - 1, XDP_PASS);

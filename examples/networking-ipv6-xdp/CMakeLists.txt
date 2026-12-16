@@ -66,10 +66,11 @@ if(BUILD_TESTING)
     endfunction()
     set(python "${Python3_EXECUTABLE}")
     set(scripts "${CMAKE_CURRENT_SOURCE_DIR}")
-    literal_paths(python scripts)
+    set(literal "rules$<CONFIG>;input.bin")
+    literal_paths(python scripts literal)
     add_test(NAME launcher-arguments
              COMMAND "${python}" -B "${scripts}/test_commands.py"
-                     "${expected}" "${keep_empty}" "${probe_launcher}" "${probe_emulator}"
+                     "${literal}" "${expected}" "${keep_empty}" "${probe_launcher}" "${probe_emulator}"
                      "$<TARGET_FILE:launcher-probe>"
                      [=[wrapper;--begin-replay-ipv4;path with spaces\]=] "" emit
                      "" [=[env;;PH_TEST=1;--tag=a\;b;[x;y]]=] replay)
@@ -111,8 +112,8 @@ if(NETWORKING_TEST_XDP)
     target_compile_features(replay-ipv4 PRIVATE cxx_std_17)
     target_link_libraries(replay-ipv4 PRIVATE ubpf::ubpf)
 
+    include(XdpTools.cmake)
     if(BUILD_TESTING)
-        include(XdpTools.cmake)
         add_test(NAME synthetic-rules COMMAND "${python}" -B
                  "${scripts}/test_rules.py")
         test_command(emit-ipv4 emit)

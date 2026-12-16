@@ -38,6 +38,8 @@ def commands(args):
 
 
 if __name__ == "__main__":
+    if sys.argv.pop(1) != "rules$<CONFIG>;input.bin":
+        raise ValueError("CTest evaluated or split a literal path")
     probe, = commands(sys.argv[2:6])
     child = subprocess.run([sys.executable, *probe], check=True, capture_output=True, text=True)
     wanted = ["", "last"] if sys.argv[1] == "preserve" else ["last"]

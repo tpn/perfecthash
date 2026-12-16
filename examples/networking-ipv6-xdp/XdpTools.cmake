@@ -18,6 +18,12 @@ function(xdp_header result header)
     set(${result} "${root}" PARENT_SCOPE)
 endfunction()
 
+# Report failed candidates only if discovery exhausts all options.
+function(xdp_failure path reason detail)
+    set_property(DIRECTORY APPEND_STRING PROPERTY NETWORKING_XDP_ERRORS
+                 "\n${path}: ${reason}\n${detail}")
+endfunction()
+
 # A successful compiler probe also supplies the two compatible object tools.
 function(xdp_probe tool path)
     set(valid FALSE PARENT_SCOPE)
@@ -27,12 +33,13 @@ function(xdp_probe tool path)
                                 -Werror=declaration-after-statement
                                 -I "${ARCH_INCLUDE}" -I "${BPF_INCLUDE}"
                                 -include "${probe}.h" -c "${classifier}" -o "${probe}.o"
-                        RESULT_VARIABLE status ERROR_QUIET)
+                        RESULT_VARIABLE status ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.o")
+            xdp_failure("${path}" "classifier compilation failed (${status})" "${detail}")
             return()
         endif()
         get_filename_component(dir "${path}" DIRECTORY)
-        execute_process(COMMAND "${path}" --version OUTPUT_VARIABLE version)
+        execute_process(COMMAND "${path}" --version OUTPUT_VARIABLE version ERROR_QUIET)
         string(REGEX MATCH "clang version ([0-9]+)" matched "${version}")
         set(major "${CMAKE_MATCH_1}")
         xdp_find(dump llvm-objdump "${BPF_OBJDUMP}" "${dir}")
@@ -47,20 +54,23 @@ function(xdp_probe tool path)
         set(copy "${copy}" PARENT_SCOPE)
     elseif(tool STREQUAL "llvm-objdump")
         execute_process(COMMAND "${path}" -dr "${probe}.o"
-                        RESULT_VARIABLE status OUTPUT_VARIABLE listing ERROR_QUIET)
+                        RESULT_VARIABLE status OUTPUT_VARIABLE listing ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT
            listing MATCHES "[\r\n][ \t]*[0-9a-fA-F]+:[^\r\n]*[ \t]exit[ \t]*[\r\n]")
+            xdp_failure("${path}" "missing XDP disassembly (${status})" "${detail}")
             return()
         endif()
     else()
         file(REMOVE "${probe}.bin")
         execute_process(COMMAND "${path}" --dump-section "xdp=${probe}.bin" "${probe}.o"
-                        RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET)
+                        RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.bin")
+            xdp_failure("${path}" "XDP extraction failed (${status})" "${detail}")
             return()
         endif()
         file(SIZE "${probe}.bin" bytes)
         if(NOT bytes)
+            xdp_failure("${path}" "empty XDP section" "${detail}")
             return()
         endif()
     endif()
@@ -154,8 +164,17 @@ function(xdp_find result tool override hint)
     endif()
 endfunction()
 
+if(BUILD_TESTING OR DEFINED ARCH_INCLUDE)
+    xdp_header(ARCH_INCLUDE asm/types.h)
+    string(REPLACE ";" "\;" arch_path "${ARCH_INCLUDE}")
+    string(REPLACE "$<" "$<1:$><" arch_path "${arch_path}")
+    target_include_directories(replay-ipv4 SYSTEM PRIVATE "${arch_path}")
+endif()
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
 xdp_header(BPF_INCLUDE bpf/bpf_helpers.h)
-xdp_header(ARCH_INCLUDE asm/types.h)
 set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/networking-bpf")
 # Exercise the same headers, map declaration and XDP section as replay.
 # These constants describe a small CompactPilot layout for compilation only.
@@ -177,5 +196,7 @@ SPDX-License-Identifier: Apache-2.0
 ]=])
 xdp_find(compiler clang "${BPF_CLANG}" "")
 if(NOT compiler)
-    message(FATAL_ERROR "Need BPF_CLANG with the BPF target, BPF_OBJDUMP and BPF_OBJCOPY")
+    get_property(errors DIRECTORY PROPERTY NETWORKING_XDP_ERRORS)
+    message(FATAL_ERROR "Need BPF_CLANG with the BPF target, BPF_OBJDUMP and BPF_OBJCOPY"
+            "${errors}")
 endif()

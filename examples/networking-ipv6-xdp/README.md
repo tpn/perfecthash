@@ -132,9 +132,9 @@ the object, checks the instruction graph, then runs the same ELF entry
 point in the uBPF interpreter with a simulated array lookup. Use verbose
 CTest output to inspect the disassembly. The test checks all 1,001
 members, mixed probes, a guaranteed miss, every header truncation,
-a complete and a truncated payload, unsupported headers, a missing map
-value and an uninitialized value. Only use this harness on
-trusted, locally generated objects.
+a complete and a truncated payload, the Don't Fragment flag, fragment
+offsets, unsupported headers, a missing map value and an uninitialized
+value. Only use this harness on trusted, locally generated objects.
 
 The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
 files above for the five-million-rule case and reconfigure the same build.
