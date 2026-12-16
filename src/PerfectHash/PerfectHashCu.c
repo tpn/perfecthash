@@ -14,6 +14,10 @@ Abstract:
 
 #include "stdafx.h"
 
+#ifndef PH_WINDOWS
+#include <dlfcn.h>
+#endif
+
 CHAR JitInfoLogBuffer[PERFECT_HASH_CU_JIT_LOG_BUFFER_SIZE_IN_BYTES];
 CHAR JitErrorLogBuffer[PERFECT_HASH_CU_JIT_LOG_BUFFER_SIZE_IN_BYTES];
 
@@ -532,6 +536,25 @@ CreateCuRuntimeContext(
     CuRuntimeContext->LaunchBatch = (PPH_CU_LAUNCH_BATCH)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV1")
     );
+
+    //
+    // A V1-only library is supported. The POSIX GetProcAddress wrapper
+    // reports missing symbols as system errors, so probe V2 directly.
+    //
+
+#ifdef PH_WINDOWS
+    CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
+    );
+#else
+    CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
+        dlsym(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
+    );
+    if (!CuRuntimeContext->LaunchWideBatch) {
+        (VOID)dlerror();
+    }
+#endif
+
     CuRuntimeContext->MemoryInfo = (PPH_CU_MEMORY_INFO)(
         GetProcAddress(Cu->NvCudaModule, "cuMemGetInfo_v2")
     );

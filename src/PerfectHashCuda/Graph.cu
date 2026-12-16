@@ -3110,7 +3110,7 @@ GraphCuBatchKernel(
                                      GRAPH32::KeyType>(Batch.HashFunctionId);
     ULONG Base;
 
-    static_assert(PH_CU_MAX_CANDIDATES <= PH_CU_COOP_THREADS);
+    static_assert(PH_CU_MAX_WIDE_CANDIDATES <= PH_CU_COOP_THREADS);
     if (!blockIdx.x && !blockIdx.y && threadIdx.x < Batch.Width) {
         GraphCuGenerateCandidate(Batch,
                                  threadIdx.x,
@@ -3183,20 +3183,18 @@ GraphCuBatchKernel(
 }
 
 //
-// Optional private entry point. Decline unsupported configurations only
+// Optional private entry points. Decline unsupported configurations only
 // before submission, including synchronous rejections. Once submitted,
 // the caller must collect this stream and treat any failure as fatal.
 //
 
-EXTERN_C
-#ifdef PH_WINDOWS
-__declspec(dllexport)
-#endif
 HOST
+static
 HRESULT
-GraphCuBatchV1(
+GraphCuLaunchBatch(
     _In_ PPH_CU_BATCH Batch,
-    _In_ CU_STREAM Stream
+    _In_ CU_STREAM Stream,
+    _In_ ULONG Limit
     )
 {
     PVOID Args[] = { Batch };
@@ -3212,7 +3210,7 @@ GraphCuBatchV1(
 
     if (!Batch || Batch->SizeOfStruct != sizeof(*Batch) || Batch->Reserved ||
         !Stream || !Batch->Keys || !Batch->Vertices || !Batch->Results ||
-        !Batch->Width || Batch->Width > PH_CU_MAX_CANDIDATES ||
+        !Batch->Width || Batch->Width > Limit ||
         !Batch->Rows || Batch->Rows > Batch->Width ||
         !Batch->NumberOfVertices || !Batch->NumberOfKeys ||
         Batch->NumberOfKeys > INT32_MAX || !Batch->Stride ||
@@ -3253,7 +3251,10 @@ GraphCuBatchV1(
     // INT32_MAX key limit, can advance once more without ULONG overflow.
     //
 
-    if (Batch->NumberOfVertices > (1u << 22)) {
+    if (Batch->NumberOfVertices > (1u << 22) ||
+        (Batch->Width > PH_CU_MAX_CANDIDATES &&
+         (Batch->Rows > PH_CU_MAX_WIDE_ROWS ||
+          Batch->NumberOfVertices > PH_CU_MAX_WIDE_VERTICES))) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -3271,6 +3272,34 @@ GraphCuBatchV1(
                                             0,
                                             Stream);
     return GraphCuCheckCooperativeLaunch(LaunchErr);
+}
+
+EXTERN_C
+#ifdef PH_WINDOWS
+__declspec(dllexport)
+#endif
+HOST
+HRESULT
+GraphCuBatchV1(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    )
+{
+    return GraphCuLaunchBatch(Batch, Stream, PH_CU_MAX_CANDIDATES);
+}
+
+EXTERN_C
+#ifdef PH_WINDOWS
+__declspec(dllexport)
+#endif
+HOST
+HRESULT
+GraphCuBatchV2(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    )
+{
+    return GraphCuLaunchBatch(Batch, Stream, PH_CU_MAX_WIDE_CANDIDATES);
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab filetype=cuda formatoptions=croql   :

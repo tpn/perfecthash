@@ -1308,69 +1308,110 @@ SubmitChm02Candidates(
     SIZE_T TotalBytes;
     SIZE_T Size;
     SIZE_T PerRow;
+    SIZE_T ResultBytes;
     ULONG Rows;
+    ULONG MinimumRows;
     ULONG Sms;
+    BOOLEAN Grow;
     CU_DEVICE_POINTER Scratch;
+    CU_DEVICE_POINTER Previous;
+    PPH_CU_LAUNCH_BATCH Launch;
+
+    //
+    // A long search can amortize a larger allocation. The previous wave
+    // has drained and its prefix is on the host. Keep the original scratch
+    // until its replacement is tracked. Under pressure, continue with
+    // the original capacity without retrying on every wave.
+    //
 
     PerRow = (SIZE_T)Batch->NumberOfVertices * sizeof(ULONGLONG);
-    if (Device->BatchScratch) {
-
-        //
-        // Reuse even a reduced allocation. Subsequent waves can still
-        // grow by running more rounds over the same resident rows.
-        //
-
-        Size = Device->BatchBytes - sizeof(Device->BatchResults);
-        Rows = (ULONG)(Size / PerRow);
-    } else {
+    Grow = (Device->BatchScratch && !Device->TriedWideBatch &&
+            Batch->Width > PH_CU_MAX_CANDIDATES);
+    if (!Device->BatchScratch || Grow) {
+        Device->TriedWideBatch = Grow;
+        ResultBytes = Grow ? sizeof(Device->BatchResults) :
+                             PH_CU_BATCH_RESULT_BYTES;
+        MinimumRows = Grow ? PH_CU_MAX_CANDIDATES : 1u;
         Sms = Device->Device->Attributes.MultiprocessorCount;
-        Rows = max(Batch->Width, Batch->Rows);
-        while (Rows > 1 &&
-               (ULONGLONG)Batch->NumberOfVertices * Rows >
-                   (ULONGLONG)Sms * 32768) {
-            Rows = (Rows + 1) >> 1;
+        Rows = min(max(Batch->Width, Batch->Rows),
+                   Grow ? PH_CU_MAX_WIDE_ROWS : PH_CU_MAX_CANDIDATES);
+        if (Grow) {
+            Rows = (ULONG)min(Rows, (ULONGLONG)Sms * 32768 /
+                                    Batch->NumberOfVertices);
+        } else {
+            while (Rows > 1 &&
+                   (ULONGLONG)Batch->NumberOfVertices * Rows >
+                       (ULONGLONG)Sms * 32768) {
+                Rows = (Rows + 1) >> 1;
+            }
         }
 
         CuResult = Runtime->MemoryInfo(&FreeBytes, &TotalBytes);
         CU_CHECK(CuResult, MemGetInfo);
 
         //
-        // Reserve the result records first, then fit whole rows.
-        // Halve the request only if the allocation itself fails.
+        // Reserve result records first, then fit whole rows. Keep the
+        // original allocation if the replacement cannot hold 32 rows.
         //
 
         Size = FreeBytes / 4;
-        if (Size <= sizeof(Device->BatchResults)) {
-            return S_FALSE;
-        }
-        Size -= sizeof(Device->BatchResults);
-        Rows = (ULONG)min(Rows, Size / PerRow);
+        Rows = Size > ResultBytes ?
+               (ULONG)min(Rows, (Size - ResultBytes) / PerRow) : 0;
 
-        for (; Rows; Rows >>= 1) {
-            Size = PerRow * Rows + sizeof(Device->BatchResults);
+        while (Rows >= MinimumRows) {
+            Size = PerRow * Rows + ResultBytes;
             CuResult = AllocateChm02Buffer(Device, &Scratch, Size);
             if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {
+                if (Rows == MinimumRows) {
+                    break;
+                }
+                Rows = max(MinimumRows, Rows >> 1);
                 continue;
             }
             CU_CHECK(CuResult, MemAlloc);
+            Previous = Device->BatchScratch;
             Device->BatchScratch = Scratch;
             Device->BatchBytes = Size;
+            Device->WideBatch = Grow;
+            if (Previous) {
+                CuResult = FreeChm02Buffer(Device, Previous);
+                CU_CHECK(CuResult, MemFree);
+            }
             break;
         }
     }
-    if (!Rows) {
+    if (!Device->BatchScratch) {
         return S_FALSE;
     }
 
+    //
+    // A device may accept fewer than its share, including after another
+    // device dropped out. Advance the ordered prefix by actual work only.
+    //
+
+    ResultBytes = Device->WideBatch ? sizeof(Device->BatchResults) :
+                                      PH_CU_BATCH_RESULT_BYTES;
+    Rows = (ULONG)((Device->BatchBytes - ResultBytes) / PerRow);
+    if (!Rows) {
+        return S_FALSE;
+    }
+    if (!Device->WideBatch) {
+        Batch->Width = min(Batch->Width, PH_CU_MAX_CANDIDATES);
+    }
     Batch->Rows = min(Batch->Width, Rows);
     Batch->Width = min(Batch->Width, Rows * 8);
+    if (Batch->Width * sizeof(PH_CU_CANDIDATE) > ResultBytes ||
+        ResultBytes + Batch->Rows * PerRow > Device->BatchBytes) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
     Batch->Keys = (PULONG)Device->KeysBaseAddress;
     Batch->Results = (PPH_CU_CANDIDATE)Device->BatchScratch;
-    Batch->Vertices = (PVOID)(Device->BatchScratch +
-                              sizeof(Device->BatchResults));
+    Batch->Vertices = (PVOID)(Device->BatchScratch + ResultBytes);
 
     Device->BatchWidth = Batch->Width;
-    Result = Runtime->LaunchBatch(Batch, Device->Stream);
+    Launch = Batch->Width > PH_CU_MAX_CANDIDATES ?
+             Runtime->LaunchWideBatch : Runtime->LaunchBatch;
+    Result = Launch(Batch, Device->Stream);
     if (Result == PH_E_NOT_IMPLEMENTED) {
         return S_FALSE;
     }
@@ -1472,6 +1513,20 @@ PrepareChm02Candidates(
     if (!Graph->NumberOfVertices || Graph->NumberOfVertices > (1u << 22) ||
         Graph->NumberOfSeeds > ARRAYSIZE(Batch.SeedMasks)) {
         return S_FALSE;
+    }
+
+    //
+    // Widen only after sustained failures at this size. A full 64-row
+    // replacement uses at most 16 MiB of vertex scratch per device.
+    // Keep the original ramp, budgets and device order. Older CUDA
+    // libraries continue to receive only V1 packets.
+    //
+
+    if (First > PH_CU_WIDEN_AFTER_ATTEMPTS && Runtime->LaunchWideBatch &&
+        FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) &&
+        Table->State.UsingFastRange &&
+        Graph->NumberOfVertices <= PH_CU_MAX_WIDE_VERTICES) {
+        Width = PH_CU_MAX_WIDE_CANDIDATES;
     }
 
     if (Context->FixedAttempts && Width > Context->FixedAttempts - Total) {

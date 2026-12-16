@@ -222,11 +222,18 @@ typedef struct _PH_CU_KERNEL {
 } PH_CU_KERNEL, *PPH_CU_KERNEL;
 
 //
-// Private GraphCuBatchV1 packet. The required V2 entry points and graph
-// layout are unchanged. The result prefix is committed in attempt order.
+// Both optional screening entry points accept the same private packet.
+// V1 accepts up to 32 candidates. V2 also accepts 33 to 128 candidates
+// with at most 64 rows and 32,768 vertices. These limits are part of the
+// V2 contract. Neither version changes the graph layout or commit order.
 //
 
-#define PH_CU_MAX_CANDIDATES 32
+#define PH_CU_MAX_CANDIDATES 32u
+#define PH_CU_MAX_WIDE_CANDIDATES 128u
+#define PH_CU_MAX_WIDE_ROWS 64u
+#define PH_CU_MAX_WIDE_VERTICES \
+    ((16u << 20) / (PH_CU_MAX_WIDE_ROWS * sizeof(ULONGLONG)))
+#define PH_CU_WIDEN_AFTER_ATTEMPTS 1024u
 
 typedef struct _PH_CU_CANDIDATE {
     ULONG Seeds[5];
@@ -260,6 +267,9 @@ typedef struct _PH_CU_BATCH {
     PVOID Vertices;
     PPH_CU_CANDIDATE Results;
 } PH_CU_BATCH, *PPH_CU_BATCH;
+
+#define PH_CU_BATCH_RESULT_BYTES \
+    (sizeof(PH_CU_CANDIDATE) * PH_CU_MAX_CANDIDATES)
 
 C_ASSERT(sizeof(PH_CU_CANDIDATE) == 32);
 C_ASSERT(sizeof(PVOID) != 8 || sizeof(PH_CU_BATCH) == 136);
@@ -474,7 +484,8 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     ULONG BatchWidth;
     BOOLEAN RundownFailed;
     BOOLEAN BuffersProcessed;
-    USHORT Reserved;
+    BOOLEAN TriedWideBatch;
+    BOOLEAN WideBatch;
     PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
     PPH_CU_CALLER_FRAME Caller;
 
@@ -510,12 +521,13 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     //
     // One serialized worker per record. Track at most two graphs of
     // seven arrays each plus the graph descriptors, device attributes,
-    // keys, graph info and batch scratch. The device record outlives
-    // its graphs, even if rundown cannot make their context current.
+    // keys, graph info and both scratch allocations during a batch
+    // upgrade. The device record outlives its graphs, even if rundown
+    // cannot make their context current.
     //
 
-    PH_CU_BUFFER Buffers[2 * 7 + 5];
-    PH_CU_CANDIDATE BatchResults[PH_CU_MAX_CANDIDATES];
+    PH_CU_BUFFER Buffers[2 * 7 + 6];
+    PH_CU_CANDIDATE BatchResults[PH_CU_MAX_WIDE_CANDIDATES];
 
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
@@ -668,6 +680,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PPH_CU_PRIMARY_RELEASE PrimaryRelease;
 
     PPH_CU_LAUNCH_BATCH LaunchBatch;
+    PPH_CU_LAUNCH_BATCH LaunchWideBatch;
     PPH_CU_MEMORY_INFO MemoryInfo;
     PPH_CU_POINTER_GET_ATTRIBUTES PointerGetAttributes;
 
@@ -679,7 +692,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PH_CU_CALLER_FRAME BatchCaller;
     PPH_CU_DEVICE_CONTEXT BatchDevices[PH_CU_MAX_CANDIDATES];
     PPH_CU_CANDIDATE Current;
-    PH_CU_CANDIDATE Batch[PH_CU_MAX_CANDIDATES];
+    PH_CU_CANDIDATE Batch[PH_CU_MAX_WIDE_CANDIDATES];
     ULONG DeviceCount;
     ULONG Cursor;
     ULONG Available;

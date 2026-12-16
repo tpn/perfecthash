@@ -93,6 +93,8 @@ ReleaseChm02BatchScratch(
     Result = FreeChm02Buffer(Device, Device->BatchScratch);
     Device->BatchScratch = 0;
     Device->BatchBytes = 0;
+    Device->TriedWideBatch = FALSE;
+    Device->WideBatch = FALSE;
 
     return Result;
 }
