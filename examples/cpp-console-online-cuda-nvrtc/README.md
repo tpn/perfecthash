@@ -79,8 +79,8 @@ available if the solver is missing.
 A Windows SDK needs the import library and DLL for each selected build
 configuration. For a local SDK, the [DLL checker](cmake/CheckDeviceDll.cmake)
 uses `dumpbin` or `objdump` to verify the exports at configure time.
-If a broken inspector disabled `--cuda-pilot`, rerun CMake with the
-appropriate cache override and the actual path to a working tool.
+If a broken inspector disabled `rawdog-ptx` or `--cuda-pilot`, rerun CMake
+with the appropriate cache override and the actual path to a working tool.
 
 - For MSVC use `"-D_ph_dumpbin:FILEPATH=C:/path/to/dumpbin.exe"`.
 - For a MinGW cross-build without `dumpbin` use
@@ -284,7 +284,8 @@ This custom tiling example requires an NVRTC-enabled build.
 - `--fastrange` (`PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--bipartite` (`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
 - `--build-threads <N>` (solver concurrency, defaults to one GPU solver with `--cuda-solve` or `min(16, hardware_concurrency)` on CPU)
-- `--rng-seed <N>` sets the online solver seed to an unsigned decimal 64-bit value.
+- `--rng-seed <N>` accepts an unsigned decimal 64-bit value. With
+  `--compact-pilot`, zero selects the default base seed.
 - `--initial-resizes <N>` (pre-scale initial CHM vertex capacity via `PhOnlineJitSetCreateSeeds`)
 - `--no-table-resize` keeps Chm01 or Chm02 at its original graph size.
   It requires an SDK with `PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE`.
