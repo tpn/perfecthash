@@ -17,6 +17,7 @@ from pathlib import Path
 
 class QueryTest(unittest.TestCase):
     benchmark = None
+    controls = []
 
     def require_publish(self, root):
         publish = runpy.run_path(str(Path(__file__).with_name("queries.py")))["publish"]
@@ -83,9 +84,9 @@ class QueryTest(unittest.TestCase):
             result = subprocess.run(args, check=True, capture_output=True)
             self.assertEqual(result.stdout.count(b"radix,"), 7)
 
-    def test_ntfs(self):
+    def test_exact(self):
         if self.benchmark is None:
-            self.skipTest("requires the NTFS controls")
+            self.skipTest("pass the string-bench executable to test the driver")
         table = Path(__file__).with_name("controls") / "ntfs.gperf"
         records = table.read_text("ascii").split("%%")[1].strip().splitlines()
         entries = [row.split(", ") for row in records]
@@ -94,15 +95,15 @@ class QueryTest(unittest.TestCase):
             queries = Path(root) / "queries"
             keys.write_text("".join(f"{key}\n" for key, _ in entries), "ascii")
             hits = "".join(f"{idx}\t{key}\n" for key, idx in entries)
-            queries.write_text(hits + "4294967295\t$MftX\n", "ascii")
+            queries.write_text(hits + "4294967295\t$Mfx\n", "ascii")
             result = subprocess.run(
                 [self.benchmark, str(keys), str(queries), "exact"],
                 check=True,
                 capture_output=True,
             )
             methods = Counter(row.split(b",")[0] for row in result.stdout.splitlines())
-            self.assertEqual(methods[b"gperf"], 7)
-            self.assertEqual(methods[b"frozen"], 7)
+            for name in [b"PhString", *self.controls]:
+                self.assertEqual(methods[name], 7, name)
 
     def test_query_ends_before_terminal(self):
         for path in ("a/payload", "/payload/payload"):
@@ -138,6 +139,16 @@ class QueryTest(unittest.TestCase):
             rows = (target / "queries.tsv").read_bytes().splitlines()
             self.assertEqual(len(rows), 20)
             self.assertEqual(rows.count(b"4294967295\t" + path.encode("ascii")), 19)
+
+    def test_mixed_prefix_gap(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        # A single open path, with all non-space mutations covered.
+        keys = [" " * i + chr(c) for i in range(300) for c in range(33, 127)]
+        terminals = module["shortest_prefixes"](keys)
+        self.assertEqual(
+            module["prefix_miss"](terminals, keys, "/payload"),
+            " " * 300 + "/payload",
+        )
 
     def test_exact_gap(self):
         miss = runpy.run_path(str(Path(__file__).with_name("queries.py")))["exact_miss"]
@@ -243,4 +254,10 @@ if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "--benchmark":
         QueryTest.benchmark = sys.argv[2]
         del sys.argv[1:3]
+    if "--absl" in sys.argv:
+        sys.argv.remove("--absl")
+        QueryTest.controls.append(b"absl")
+    if "--ntfs" in sys.argv:
+        sys.argv.remove("--ntfs")
+        QueryTest.controls.extend([b"gperf", b"frozen"])
     unittest.main()

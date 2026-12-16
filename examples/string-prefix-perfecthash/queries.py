@@ -10,7 +10,7 @@ import os
 import random
 import sys
 from bisect import bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -44,7 +44,7 @@ def publish(stage, output):
         raise OSError(error, os.strerror(error), str(output))
 
 
-def shortest_prefixes(keys, lengths, suffix):
+def shortest_prefixes(keys):
     # Each terminal covers a disjoint lexical interval. In sorted order,
     # only the last retained terminal could cover the next key.
     terminals = []
@@ -52,25 +52,56 @@ def shortest_prefixes(keys, lengths, suffix):
         if not terminals or not key.startswith(terminals[-1]):
             terminals.append(key)
 
-    # Every open path needs at least one terminal below it to be covered.
-    # If all paths close, a finite miss must end strictly inside a terminal
-    # and have the generated suffix immediately after a populated length.
-    counts = Counter(map(len, terminals))
-    paths = 1
-    for depth in range(1, max(counts) + 1):
-        paths = paths * 95 - counts[depth]
-        if not paths:
-            sizes = set(lengths)
-            for key in terminals:
-                start = key.find(suffix, 0, len(key) - 1)
-                while start != -1:
-                    if start in sizes:
-                        return terminals
-                    start = key.find(suffix, start + 1, len(key) - 1)
-            return []
-        if paths > len(terminals):
-            break
     return terminals
+
+
+def prefix_miss(terminals, keys, suffix):
+    # Traverse the trie one level at a time. A node is a contiguous
+    # interval of terminals sharing the same first depth bytes. A missing
+    # edge lets us mutate one child to a miss, whatever follows it.
+    level = [(0, len(terminals))]
+    depth = 0
+    while level:
+        children = []
+        for start, stop in level:
+            code = 32
+            while start < stop:
+                key = terminals[start]
+                if ord(key[depth]) != code:
+                    break
+                end = start + 1
+                while end < stop and terminals[end][depth] == key[depth]:
+                    end += 1
+                if len(key) > depth + 1:
+                    children.append((start, end))
+                start = end
+                code += 1
+            if code < 127:
+                return key[:depth] + chr(code) + key[depth + 1 :] + suffix
+        level = children
+        depth += 1
+
+    # Every infinite path matches. A finite miss can still end strictly
+    # inside a terminal. Check only those ends with the required suffix,
+    # and only against original keys of the right length.
+    by_length = defaultdict(list)
+    for key in keys:
+        by_length[len(key)].append(key)
+    seen = set()
+    for terminal in terminals:
+        start = terminal.find(suffix, 0, len(terminal) - 1)
+        while start != -1:
+            if start in by_length:
+                head = terminal[:start]
+                if head not in seen:
+                    seen.add(head)
+                    for key in by_length[start]:
+                        # Consume one difference, then require no more.
+                        diff = (a != b for a, b in zip(key, head))
+                        if any(diff) and not any(diff):
+                            return head + suffix
+            start = terminal.find(suffix, start + 1, len(terminal) - 1)
+    return None
 
 
 def prefix_length(terminals, text):
@@ -171,9 +202,7 @@ def main():
         if len(full) == len(lengths):
             parser.error("no single-byte mutation gives a miss")
     if args.miss and suffix:
-        terminals = shortest_prefixes(keys, lengths, suffix)
-        if not terminals:
-            parser.error("no single-byte mutation gives a miss")
+        terminals = shortest_prefixes(keys)
 
     def oracle(q):
         if not suffix:
@@ -185,31 +214,6 @@ def main():
 
     def is_miss(q):
         return not prefix_length(terminals, q) if suffix else q not in ids
-
-    def find_miss():
-        if not suffix:
-            return exact_miss(ids, min(set(lengths) - full))
-
-        # Only bytes up through the longest terminal matter. Keys sharing
-        # that prefix have the same possible mutations before their match.
-        width = max(map(len, terminals))
-        if all(len(t) == width for t in terminals):
-            # Every stored key starts with a terminal of this width. A
-            # gap here also excludes longer keys, independent of suffix.
-            return exact_miss(ids, width) + suffix
-        seen = set()
-        for key in sorted(keys, key=len):
-            head = key[:width]
-            if head in seen:
-                continue
-            seen.add(head)
-            limit = prefix_length(terminals, head)
-            for pos in range(limit):
-                for code in range(32, 127):
-                    q = head[:pos] + chr(code) + head[pos + 1 :] + suffix
-                    if is_miss(q):
-                        return key[:pos] + chr(code) + key[pos + 1 :] + suffix
-        parser.error("no single-byte mutation gives a miss")
 
     rng = random.Random(1701)
     negative = [i < args.count * args.miss // 100 for i in range(args.count)]
@@ -235,7 +239,12 @@ def main():
                         raise RuntimeError("mutation oracle mismatch")
                     sampled = True
                 return missing, q
-        fallback = find_miss()
+        if suffix:
+            fallback = prefix_miss(terminals, keys, suffix)
+            if fallback is None:
+                parser.error("no single-byte mutation gives a miss")
+        else:
+            fallback = exact_miss(ids, min(set(lengths) - full))
         if oracle(fallback) != missing:
             raise RuntimeError("mutation oracle mismatch")
         return missing, fallback

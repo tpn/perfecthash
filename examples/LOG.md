@@ -152,3 +152,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 used a lexical gap for equal-width prefix terminals and
   cross-checked random misses. Covered repeated suffixes, rare gaps
   and the complete NTFS control dictionary in the driver tests.
+- 2026-12-15 searched mixed prefix widths by traversing ranges of
+  sorted terminals. Checked a 300-level path and added exact driver
+  coverage for Abseil with or without fixed NTFS controls.
