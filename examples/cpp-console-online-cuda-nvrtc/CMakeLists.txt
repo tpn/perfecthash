@@ -429,13 +429,6 @@ if(EXISTS "${_ph_headers}/PerfectHashOnlineJit.h")
     endif()
     file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_rawdog_ptx
         REGEX "PhOnlineJitGetCudaPtxEx")
-    if(_ph_rawdog_ptx)
-        target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
-            PH_ONLINE_CUDA_HAS_RAWDOG_PTX)
-    endif()
-endif()
-if(NOT PH_ONLINE_CUDA_ENABLE_NVRTC AND NOT _ph_rawdog_ptx)
-    message(FATAL_ERROR "To build without NVRTC, select a PerfectHash SDK with PhOnlineJitGetCudaPtxEx.")
 endif()
 
 # The device-key entry points live in PerfectHashCuda. For an imported
@@ -480,6 +473,62 @@ function(ph_imported_pair target config output runtime)
         endif()
     endforeach()
 endfunction()
+
+# A local SDK can have current headers and an older binary. Try the
+# actual imported target so static dependencies and configuration
+# mappings match the executable. In-tree targets build with their headers.
+function(ph_check_imported_ptx config)
+    include(CheckCXXSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
+    set(CMAKE_REQUIRED_INCLUDES "${_ph_headers}")
+    get_target_property(online ${PH_ONLINE_CUDA_NVRTC_TARGET} ALIASED_TARGET)
+    if(NOT online)
+        set(online ${PH_ONLINE_CUDA_NVRTC_TARGET})
+    endif()
+    set(CMAKE_REQUIRED_LIBRARIES ${online} ${CMAKE_DL_LIBS})
+    unset(_ph_links_ptx CACHE)
+    check_cxx_source_compiles([=[
+        #include <PerfectHashOnlineJit.h>
+        int main() {
+            auto volatile emit = &PhOnlineJitGetCudaPtxEx;
+            auto volatile release = &PhOnlineJitFreeCudaPtx;
+            return !(emit && release);
+        }
+    ]=] _ph_links_ptx)
+    cmake_pop_check_state()
+    ph_imported_pair(${online} "${config}" library runtime)
+    if(library)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${library}")
+    endif()
+    if(NOT _ph_links_ptx)
+        message(STATUS "Selected library lacks the PTX API. Disabling rawdog-ptx.")
+        set(_ph_rawdog_ptx FALSE PARENT_SCOPE)
+    endif()
+endfunction()
+
+get_target_property(_ph_online_imported ${PH_ONLINE_CUDA_NVRTC_TARGET} IMPORTED)
+if(_ph_rawdog_ptx AND _ph_online_imported)
+    if(CMAKE_CONFIGURATION_TYPES)
+        foreach(_config IN LISTS CMAKE_CONFIGURATION_TYPES)
+            ph_check_imported_ptx("${_config}")
+            if(NOT _ph_rawdog_ptx)
+                break()
+            endif()
+        endforeach()
+    else()
+        ph_check_imported_ptx("${CMAKE_BUILD_TYPE}")
+    endif()
+endif()
+if(_ph_rawdog_ptx)
+    target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
+        PH_ONLINE_CUDA_HAS_RAWDOG_PTX)
+elseif(NOT PH_ONLINE_CUDA_ENABLE_NVRTC)
+    message(FATAL_ERROR "To build without NVRTC, select an SDK that provides "
+        "PhOnlineJitGetCudaPtxEx and PhOnlineJitFreeCudaPtx.")
+endif()
 
 if(WIN32)
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/CheckDeviceDll.cmake")
@@ -805,10 +854,10 @@ if(_ph_runtime_dirs AND (APPLE OR UNIX))
     )
 endif()
 
-option(PH_ONLINE_CUDA_NVRTC_TESTS "Run solver smoke tests on a visible CUDA GPU." OFF)
+option(PH_ONLINE_CUDA_NVRTC_TESTS "Run lookup and solver tests on a visible CUDA GPU." OFF)
 if(PH_ONLINE_CUDA_NVRTC_TESTS)
-    if(NOT _ph_device_library)
-        message(FATAL_ERROR "Solver smoke tests require an SDK with the CUDA device-key API.")
+    if(NOT _ph_device_library AND NOT _ph_rawdog_ptx)
+        message(FATAL_ERROR "Smoke tests require the PTX or CUDA device-key API.")
     endif()
     enable_testing()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_READELF)
@@ -849,6 +898,9 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         set_tests_properties(perfecthash.cuda.rawdog_ptx_direct perfecthash.cuda.rawdog_ptx_smem
             PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
     endif()
+endif()
+
+if(PH_ONLINE_CUDA_NVRTC_TESTS AND _ph_device_library)
     set(_ph_modes "")
     if(PH_ONLINE_CUDA_ENABLE_NVRTC)
         list(APPEND _ph_modes ptx lto)

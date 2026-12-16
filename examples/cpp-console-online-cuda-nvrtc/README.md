@@ -236,15 +236,17 @@ API. The second command checks exact membership on external probes.
 ```
 
 To run the GPU smoke tests, configure with
-`-DPH_ONLINE_CUDA_NVRTC_TESTS=ON` and a CUDA-enabled SDK, build, then run
+`-DPH_ONLINE_CUDA_NVRTC_TESTS=ON`, build, then run
 `ctest --test-dir build/examples/cpp-console-online-cuda-nvrtc -C Release --output-on-failure`.
-The tests check full-width hits, misses, repeated probes, partial tiles and
-a Chm02 solve. They require a visible GPU.
+The RawDog PTX tests use a host solver and check full-width hits, misses,
+repeated probes and partial tiles. An SDK with the CUDA device-key API
+also enables GPU solver tests. All lookup tests require a visible GPU.
 
-An NVRTC example with custom tiling follows.
+This custom tiling example requires an NVRTC-enabled build.
 
 ```bash
 ./build/examples/cpp-console-online-cuda-nvrtc/cpp-console-online-cuda-nvrtc \
+  --compile-mode ptx \
   --synthetic-keys 14000 \
   --probe-count 16777216 \
   --hash xorshiftmultiplyrx \
