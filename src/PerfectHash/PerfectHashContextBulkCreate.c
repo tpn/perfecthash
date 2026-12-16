@@ -1949,6 +1949,14 @@ InvalidArg:
         break;
     }
 
+    if (SUCCEEDED(Result)) {
+        CleanupResult = PerfectHashContextSaveCommandLine(Context,
+                                                          CommandLineW);
+        if (FAILED(CleanupResult)) {
+            Result = CleanupResult;
+        }
+    }
+
     //
     // If we failed, clean up the table create parameters.  If that fails,
     // report the error, then replace our return value error code with that
@@ -2065,6 +2073,7 @@ Return Value:
                                    &TableCreateParameters);
 
     if (FAILED(Result)) {
+        PerfectHashContextClearCommandLine(Context);
         return Result;
     }
 
@@ -2080,7 +2089,7 @@ Return Value:
             PerfectHashContextTableCreateArgvW_InitFunctionHookCallbackDll,
             Result
         );
-        return Result;
+        goto Cleanup;
     }
 #endif
 
@@ -2091,7 +2100,7 @@ Return Value:
         if (FAILED(Result)) {
             Result = PH_E_SET_MAXIMUM_CONCURRENCY_FAILED;
             PH_ERROR(PerfectHashContextBulkCreateArgvW, Result);
-            return Result;
+            goto Cleanup;
         }
     }
 
@@ -2103,15 +2112,9 @@ Return Value:
                                              &TableCreateParameters);
     if (FAILED(Result)) {
         PH_ERROR(PerfectHashContextBulkCreateArgvW_InitRng, Result);
-        return Result;
+        goto Cleanup;
     }
 
-    //
-    // The command line is borrowed only for the synchronous create.
-    // ArgvA frees its converted buffer as soon as ArgvW returns.
-    //
-
-    Context->CommandLineW = CommandLineW;
     Result = Context->Vtbl->BulkCreate(Context,
                                        &KeysDirectory,
                                        &BaseOutputDirectory,
@@ -2123,7 +2126,6 @@ Return Value:
                                        &TableCreateFlags,
                                        &TableCompileFlags,
                                        &TableCreateParameters);
-    Context->CommandLineW = L"";
 
     if (FAILED(Result)) {
 
@@ -2136,6 +2138,8 @@ Return Value:
         NOTHING;
     }
 
+Cleanup:
+    PerfectHashContextClearCommandLine(Context);
     CleanupResult = CleanupTableCreateParameters(&TableCreateParameters);
     if (FAILED(CleanupResult)) {
         PH_ERROR(BulkCreateArgvW_CleanupTableCreateParams, CleanupResult);

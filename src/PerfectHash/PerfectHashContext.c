@@ -126,6 +126,49 @@ Return Value:
 
 
 //
+// Extractors may be used separately from creation. Keep an owned copy
+// for subsequent CSV and generated output, including after ArgvA frees
+// its temporary wide buffer. Direct callers start with an empty string.
+//
+
+static WCHAR EmptyCommandLine[] = L"";
+
+VOID
+PerfectHashContextClearCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PALLOCATOR Allocator = Context->Allocator;
+
+    if (Context->CommandLineW && Context->CommandLineW != EmptyCommandLine) {
+        Allocator->Vtbl->FreePointer(Allocator,
+                                     (PVOID *)&Context->CommandLineW);
+    }
+    Context->CommandLineW = EmptyCommandLine;
+}
+
+HRESULT
+PerfectHashContextSaveCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PCWSTR CommandLine
+    )
+{
+    PWSTR Copy;
+    SIZE_T Count;
+    PALLOCATOR Allocator = Context->Allocator;
+
+    Count = wcslen(CommandLine) + 1;
+    Copy = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(WCHAR));
+    if (!Copy) {
+        return E_OUTOFMEMORY;
+    }
+    CopyMemory(Copy, CommandLine, Count * sizeof(WCHAR));
+    PerfectHashContextClearCommandLine(Context);
+    Context->CommandLineW = Copy;
+    return S_OK;
+}
+
+//
 // Main context creation routine.
 //
 
@@ -259,7 +302,7 @@ Return Value:
     // Direct callers have no command line for CSV and generated output.
     //
 
-    Context->CommandLineW = L"";
+    Context->CommandLineW = EmptyCommandLine;
 
     //
     // Initialize system allocation granularity.
@@ -1086,6 +1129,7 @@ Return Value:
     RELEASE(Context->BulkCreateCsvFile);
     RELEASE(Context->BaseOutputDirectory);
     RELEASE(Context->Cu);
+    PerfectHashContextClearCommandLine(Context);
     RELEASE(Context->Allocator);
     RELEASE(Context->Rtl);
 }

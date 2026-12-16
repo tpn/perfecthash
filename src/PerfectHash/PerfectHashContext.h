@@ -1549,6 +1549,18 @@ extern PERFECT_HASH_CONTEXT_BULK_CREATE_ARGVA
 #endif
 extern PERFECT_HASH_CONTEXT_EXTRACT_TABLE_CREATE_ARGS_FROM_ARGVW
     PerfectHashContextExtractTableCreateArgsFromArgvW;
+
+VOID
+PerfectHashContextClearCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+HRESULT
+PerfectHashContextSaveCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PCWSTR CommandLine
+    );
+
 extern PERFECT_HASH_CONTEXT_APPLY_THREADPOOL_PRIORITIES
     PerfectHashContextApplyThreadpoolPriorities;
 extern PERFECT_HASH_CONTEXT_INITIALIZE_RNG

@@ -44,7 +44,8 @@ def fake_worker():
         or "--MaxNumberOfTableResizes=0" not in sys.argv
     ):
         sys.exit(31)
-    Path("pid").write_text(str(os.getpid()))
+    Path("pid.tmp").write_text(str(os.getpid()))
+    Path("pid.tmp").rename("pid")
     peer = Path.cwd().parent / str(1 - rank) / "pid"
     deadline = time.monotonic() + 5
     while not peer.exists() and time.monotonic() < deadline:
