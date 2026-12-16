@@ -13,6 +13,10 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#ifdef GAME_CORE_PATH
+#include <dlfcn.h>
+#include <filesystem>
+#endif
 
 namespace game {
 
@@ -242,6 +246,18 @@ try {
     const auto Queries = Number(Argv[2], 1, 10000000);
     const auto Rate = Number(Argv[3], 0, 100);
     const auto Repeats = Number(Argv[4], 1, 101);
+#ifdef GAME_CORE_PATH
+    // A loader override can choose an earlier runtime whose Pilot compile
+    // call succeeds without installing native code.
+    if (Argc == 6) {
+        Dl_info Info{};
+        const auto Compile = dlsym(RTLD_DEFAULT, "PhOnlineJitCompileTable");
+        if (!Compile || !dladdr(Compile, &Info) || !Info.dli_fname ||
+            !std::filesystem::equivalent(Info.dli_fname, GAME_CORE_PATH)) {
+            throw std::runtime_error("RawDog requires the configured SDK runtime");
+        }
+    }
+#endif
     PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
     Check(PhOnlineJitOpen(&Raw));
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>

@@ -22,16 +22,19 @@ python3 examples/game-engine-lookups/crossover.py < cpu.csv
 ```
 
 Use the Release subdirectory with multi-configuration generators.
-On Windows game-cpu links the SDK's PerfectHashOnlineCoreStatic library
-to avoid loading an older JIT DLL from PATH. For spatial tests put the
-matching SDK and CUDA DLL directories on PATH.
+Windows builds copy the matching PerfectHashOnlineCore DLL beside
+game-cpu so an older copy on PATH cannot take precedence. This also
+supports the shared-only online-rawdog-jit SDK profile. For spatial
+tests put the matching SDK and CUDA DLL directories on PATH.
 The CUDA build checks the selected PerfectHashCuda DLL exports with
 dumpbin or objdump and copies that DLL beside the executable. Add
 `-DGAME_ABSL=ON` with an installed Abseil package for
 `absl::flat_hash_map`. Add `-DGAME_TEST_RAWDOG=ON` to test an SDK
 with native RawDog code generation and append `--rawdog-jit` to the
 command to measure its scalar probe. An unavailable explicit backend
-fails the run.
+fails the run. On Unix the native run checks that the loaded compile
+function belongs to the same library file selected at configure time.
+Keep that SDK in place and remove conflicting loader overrides.
 
 ## CPU workloads
 
@@ -80,18 +83,22 @@ This path requires a CUDA-enabled SDK including PerfectHashCreate,
 the device-key API, a GPU with stream-ordered allocation, and Python 3.8+
 with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
-With an older CMake, specify your CUDA architecture number.
+With an older CMake, specify your CUDA architecture number. The shell
+commands below assume a single-configuration Unix build. On Windows
+pass `install/bin/PerfectHashCreate.exe` to the cooker and use
+`build/rays/Release/game-spatial.exe` with a Release Visual Studio build.
 
 ```sh
 src=examples/game-engine-lookups
-cmake -S "$src" -B build/rays -DCMAKE_BUILD_TYPE=Release \
+python_bin="$(command -v python3)"
+cmake -S "$src" -DPython3_EXECUTABLE="$python_bin" -B build/rays -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$PWD/install" -DGAME_CUDA=ON \
     -DCMAKE_CUDA_ARCHITECTURES=native
 cmake --build build/rays --config Release
 ctest --test-dir build/rays -C Release --output-on-failure
-python3 "$src/cook.py" install/bin/PerfectHashCreate build/scene 1024
+"$python_bin" "$src/cook.py" install/bin/PerfectHashCreate build/scene 1024
 build/rays/game-spatial build/scene 65536 7 > rays.csv &&
-python3 "$src/crossover.py" < rays.csv
+"$python_bin" "$src/crossover.py" < rays.csv
 ```
 
 For cuco add `-DCUCO_ROOT=/path/to/cucollections`. The example uses

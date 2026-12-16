@@ -35,13 +35,19 @@ function(require_game_api target source)
         endif()
     endforeach()
 endfunction()
-# A stale Windows DLL on PATH could silently report a portable probe as
-# native. Bind the SDK implementation checked below into the executable.
-set(game_core PerfectHashOnlineCore)
-if(WIN32)
-    set(game_core PerfectHashOnlineCoreStatic)
-endif()
-require_game_api(${game_core} [=[
+# Online-only SDK profiles export the shared CPU runtime. Keep that
+# specific DLL next to its consumer even when no relink is needed.
+function(stage_game_runtime consumer runtime)
+    add_custom_target(${consumer}-runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${consumer}>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:PerfectHash::${runtime}>"
+            "$<TARGET_FILE_DIR:${consumer}>"
+        DEPENDS "$<TARGET_FILE:PerfectHash::${runtime}>" VERBATIM)
+    add_dependencies(${consumer} ${consumer}-runtime)
+endfunction()
+
+require_game_api(PerfectHashOnlineCore [=[
     #include <PerfectHash/PerfectHashOnlineJit.h>
     int main() {
         auto volatile create = &PhOnlineJitCreateTable64Ex;
@@ -66,7 +72,14 @@ option(GAME_ABSL "Add the absl::flat_hash_map baseline" OFF)
 option(GAME_TEST_RAWDOG "Exercise native scalar compilation in CTest" OFF)
 add_executable(game-cpu cpu.cpp)
 target_compile_features(game-cpu PRIVATE cxx_std_17)
-target_link_libraries(game-cpu PRIVATE PerfectHash::${game_core})
+target_link_libraries(game-cpu PRIVATE PerfectHash::PerfectHashOnlineCore)
+if(WIN32)
+    stage_game_runtime(game-cpu PerfectHashOnlineCore)
+elseif(UNIX)
+    target_compile_definitions(game-cpu PRIVATE
+        GAME_CORE_PATH="$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+    target_link_libraries(game-cpu PRIVATE ${CMAKE_DL_LIBS})
+endif()
 if(GAME_ABSL)
     find_package(absl CONFIG REQUIRED)
     target_compile_definitions(game-cpu PRIVATE GAME_ABSL)
@@ -138,14 +151,8 @@ if(GAME_CUDA)
         if(MSVC AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
             target_compile_options(game-spatial PRIVATE -Xcompiler=/Zc:preprocessor)
         endif()
-        add_custom_target(game-cuda-runtime
-            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:game-spatial>"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
-                "$<TARGET_FILE_DIR:game-spatial>"
-            DEPENDS "$<TARGET_FILE:PerfectHash::PerfectHashCuda>" VERBATIM)
-        add_dependencies(game-spatial game-cuda-runtime)
-        if(BUILD_TESTING AND TARGET PerfectHash::PerfectHashOnlineCore)
+        stage_game_runtime(game-spatial PerfectHashCuda)
+        if(BUILD_TESTING)
             # Keep the import library unchanged and substitute another SDK
             # DLL lacking the device-key exports for the rejection case.
             function(test_device_exports name target)
@@ -158,7 +165,8 @@ if(GAME_CUDA)
             test_device_exports(matching PerfectHashCuda)
             test_device_exports(stale PerfectHashOnlineCore)
             set_tests_properties(game.dll.stale PROPERTIES
-                PASS_REGULAR_EXPRESSION "Cannot verify device-key exports")
+                PASS_REGULAR_EXPRESSION "Cannot verify device-key exports"
+                FAIL_REGULAR_EXPRESSION "Cannot inspect")
         endif()
     endif()
     if(UNIX)
