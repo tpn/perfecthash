@@ -1501,6 +1501,7 @@ PrepareChm02Candidates(
     PPH_CU_DEVICE_CONTEXT Device;
     CU_RESULT CuResult;
     PPH_CU_CALLER_FRAME Caller = &Runtime->BatchCaller;
+    PPH_CU_DEVICE_CONTEXTS Group = Runtime->CuDeviceContexts;
     ULONG Index;
     ULONG Issued = 0;
     ULONG Launched = 0;
@@ -1679,12 +1680,12 @@ PrepareChm02Candidates(
         return Result;
     }
 
-    if (Issued > ARRAYSIZE(Runtime->Batch)) {
+    if (Issued > ARRAYSIZE(Group->Batch)) {
         return PH_E_INVARIANT_CHECK_FAILED;
     }
     for (Index = 0; Index < Count; Index++) {
         Device = Runtime->BatchDevices[Index];
-        CopyInline(&Runtime->Batch[Runtime->Available],
+        CopyInline(&Group->Batch[Runtime->Available],
                    Device->BatchResults,
                    Device->BatchWidth * sizeof(PH_CU_CANDIDATE));
         Runtime->Available += Device->BatchWidth;
@@ -1807,8 +1808,10 @@ Return Value:
             }
         }
         if (Runtime->UseBatch) {
+            PPH_CU_DEVICE_CONTEXTS Group = Runtime->CuDeviceContexts;
+
             MAYBE_STOP_GRAPH_SOLVING(Graph);
-            Runtime->Current = &Runtime->Batch[Runtime->Cursor++];
+            Runtime->Current = &Group->Batch[Runtime->Cursor++];
         }
     }
 
