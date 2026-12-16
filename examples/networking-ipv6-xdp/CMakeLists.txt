@@ -77,18 +77,33 @@ if(NETWORKING_TEST_XDP)
                   clang-18 clang-17 clang-16 clang-15 clang-14)
         if(DEFINED BPF_CLANG AND NOT BPF_CLANG STREQUAL "" AND
            NOT BPF_CLANG MATCHES "(^|-)NOTFOUND$")
-            set(names "${BPF_CLANG}")
+            string(REPLACE ";" "\;" names "${BPF_CLANG}")
         endif()
+        set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/networking-bpf")
+        file(WRITE "${probe}.c" [=[/*++
+Copyright (c) 2026 Trent Nelson
+SPDX-License-Identifier: Apache-2.0
+--*/
+
+int
+Probe(
+    void
+    )
+{
+    return 0;
+}
+]=])
         set(found_tools FALSE)
         foreach(name IN LISTS names)
             resolve_tool(compiler "${name}" "")
             if(NOT compiler)
                 continue()
             endif()
+            file(REMOVE "${probe}.o" "${probe}.bin")
             execute_process(COMMAND "${compiler}" -target bpf -O2 -x c -c
-                                    /dev/null -o /dev/null
+                                    "${probe}.c" -o "${probe}.o"
                             RESULT_VARIABLE status ERROR_QUIET)
-            if(NOT status STREQUAL "0")
+            if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.o")
                 continue()
             endif()
             get_filename_component(dir "${compiler}" DIRECTORY)
@@ -102,11 +117,14 @@ if(NETWORKING_TEST_XDP)
             if(NOT dump OR NOT copy)
                 continue()
             endif()
-            execute_process(COMMAND "${dump}" --version RESULT_VARIABLE dump_status
-                            OUTPUT_QUIET ERROR_QUIET)
-            execute_process(COMMAND "${copy}" --version RESULT_VARIABLE copy_status
-                            OUTPUT_QUIET ERROR_QUIET)
-            if(dump_status STREQUAL "0" AND copy_status STREQUAL "0")
+            execute_process(COMMAND "${dump}" -dr "${probe}.o"
+                            RESULT_VARIABLE dump_status OUTPUT_VARIABLE listing
+                            ERROR_QUIET)
+            execute_process(COMMAND "${copy}" --dump-section ".text=${probe}.bin"
+                                    "${probe}.o"
+                            RESULT_VARIABLE copy_status OUTPUT_QUIET ERROR_QUIET)
+            if(dump_status STREQUAL "0" AND listing MATCHES "exit" AND
+               copy_status STREQUAL "0" AND EXISTS "${probe}.bin")
                 set(found_tools TRUE)
                 break()
             endif()
@@ -123,7 +141,10 @@ if(NETWORKING_TEST_XDP)
         set(emit "${emitter}$<TARGET_FILE:emit-ipv4>")
         set(replay "${interpreter}$<TARGET_FILE:replay-ipv4>")
         function(add_xdp_replay name input)
-            string(REPLACE ";" "\;" input "${input}")
+            # Expand only the launcher lists, never a literal path separator.
+            foreach(arg IN ITEMS compiler dump copy BPF_INCLUDE ARCH_INCLUDE input)
+                string(REPLACE ";" "\;" ${arg} "${${arg}}")
+            endforeach()
             add_test(NAME ${name} COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/check_bpf.py"
                      "${compiler}" "${dump}" "${copy}"
