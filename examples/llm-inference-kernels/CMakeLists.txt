@@ -36,8 +36,15 @@ endif()
 if(BUILD_TESTING)
     add_test(NAME llm_smoke COMMAND ${example} smoke)
     set_tests_properties(llm_smoke PROPERTIES SKIP_RETURN_CODE 77)
-    add_test(NAME llm_budget COMMAND ${example} embedding 65536 512 fp8 mapped 1)
-    add_test(NAME llm_width COMMAND ${example} embedding 65536 513 bf16 device 1)
-    add_test(NAME llm_overflow COMMAND ${example} draft 4294967297)
-    set_tests_properties(llm_budget llm_width llm_overflow PROPERTIES WILL_FAIL TRUE)
+    function(check_rejection name error)
+        add_test(NAME llm_${name} COMMAND ${CMAKE_COMMAND}
+            "-DPROGRAM=$<TARGET_FILE:${example}>"
+            "-DARGS=${ARGN}" "-DEXPECTED=${error}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/reject.cmake")
+    endfunction()
+    check_rejection(budget "row storage exceeds specified byte budget"
+                    embedding 65536 512 fp8 mapped 1)
+    check_rejection(width "dimension must be 512, 1024 or 2048"
+                    embedding 65536 513 bf16 device 134217728)
+    check_rejection(overflow "number out of range" draft 4294967298)
 endif()

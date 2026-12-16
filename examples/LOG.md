@@ -128,3 +128,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 
 - 2026-12-15 added the standalone llm-inference-kernels CUDA consumer
   with deterministic embedding, draft and DFA checks and optional cuco.
+- 2026-12-15 tightened the inference CLI rejection checks, invalidated
+  outputs between methods and warmed the reference constructors.

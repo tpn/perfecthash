@@ -18,6 +18,7 @@ cmake -S examples/llm-inference-kernels -B build/llm \
 cmake --build build/llm --config Release
 ctest --test-dir build/llm -C Release --output-on-failure
 bench=build/llm/llm-inference-kernels
+export CUDA_MODULE_LOADING=EAGER
 "$bench" smoke
 "$bench" draft 65536
 "$bench" dfa
@@ -25,7 +26,8 @@ bench=build/llm/llm-inference-kernels
 "$bench" embedding 65536 512 fp8 device 33554432
 ```
 
-For multi-configuration generators use the executable under `Release/`.
+With CMake 3.20–3.23 use a numeric CUDA architecture instead of
+`native`. For multi-configuration generators use the executable under `Release/`.
 Put the CUDA runtime on PATH on Windows. CTest skips the GPU smoke test
 on exit 77 when the driver, device or memory pools are unavailable.
 Add `-DCUCO_ROOT=/path/to/cuCollections` at configure time for an exact
@@ -85,8 +87,10 @@ column is the degree, and hit percentage is rounded from observed hits.
 
 - `build_ns` is synchronized wall time from resident keys and payload to
   a usable lookup structure. It includes index allocation and construction.
-  Data generation, first-use warmup, uploads, validation and release are
-  outside the interval. Modular heads have no index to build.
+  Startup exercises each selected constructor on a small sample before
+  measurement. Eager module loading further reduces first-use effects.
+  Data generation, uploads, validation and release are outside the interval.
+  Modular heads have no index to build.
 - `probe_ns` is the mean CUDA event interval per launch over the same
   resident batch after one warmup. Embeddings use 10 launches, drafts 100
   and transitions 30. Small batches can be launch limited. Smoke uses

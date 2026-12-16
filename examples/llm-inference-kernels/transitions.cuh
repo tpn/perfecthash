@@ -40,7 +40,8 @@ struct Popcount {
     __device__ Row operator()(Row X) const { return __popc(X); }
 };
 
-inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates, bool Smoke)
+inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates,
+                bool Smoke, bool Warmup = false)
 {
     const Row N = States * Degree;
     const Row Q = States * Candidates;
@@ -74,6 +75,11 @@ inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates, bool Smoke)
     const Buffer<float> Inputs(Logits);
     Buffer<Transition> Output(Q);
     auto Run = [&](auto Find, const Method &M) {
+        if (Warmup) {
+            return;
+        }
+        // Poison every logit with NaN, including rejected candidates.
+        Check(cudaMemset(Output.Data, 0xff, Q * sizeof(Transition)));
         const auto Pass = Time([&] {
             dfa_transition_mask<<<Blocks(Q), Threads>>>(
                 Find, Probes.Data, Q, Inputs.Data, Values.Data, Output.Data);

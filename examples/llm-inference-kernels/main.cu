@@ -34,6 +34,7 @@ void Drafts(Row N, bool Smoke)
                 const Batch B(N, Q, Pct);
                 const Buffer<Key> Queries(B.Keys);
                 Buffer<Draft> Out(Q);
+                Check(cudaMemset(Out.Data, 0xff, Q * sizeof(Draft)));
                 const auto Pass = Time([&] {
                     speculative_ngram_draft<<<Blocks(Q), Threads>>>(
                         Find, Queries.Data, Q, Values.Data, Out.Data);
@@ -107,7 +108,19 @@ int Run(int Argc, char **Argv)
                  "build_ns,probe_ns,index_bytes,payload_bytes,total_bytes,"
                  "misses,false_accepts,read_bytes\n";
     // Pay first-use CUDA module costs before collecting setup times.
-    ExactMethods(Buffer<Key>(Contexts(4096)), [](auto, const Method &) {});
+    if (Op == "dfa" || Op == "smoke") {
+        Dfa(257, 9, 11, 257, true, true);
+    }
+    if (Op != "dfa") {
+        const Buffer<Key> Sample(Contexts(4096));
+        const auto Ignore = [](auto, const Method &) {};
+        ExactMethods(Sample, Ignore);
+        if (Op != "draft") {
+            Tags<uint8_t>(Sample, Ignore);
+            Tags<uint16_t>(Sample, Ignore);
+            Tags<uint32_t>(Sample, Ignore);
+        }
+    }
     Check(cudaDeviceSynchronize());
     if (Rows) {
         Embedding(N, Dim, Bf16, Mapped, Budget, false);
