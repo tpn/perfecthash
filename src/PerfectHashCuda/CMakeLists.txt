@@ -155,11 +155,22 @@ target_compile_definitions(
 # Compile and link options
 ################################################################################
 if(CMAKE_CUDA_COMPILER_ID MATCHES NVIDIA)
+    option(PERFECTHASH_CUDA_SOLVER_LINEINFO
+        "Include profiling line information and PTX source in Release CUDA graph kernels"
+        OFF)
+
+    # Keep the solver image small on first use. Select by configuration
+    # so multi-config generators can still profile RelWithDebInfo builds.
+    if(PERFECTHASH_CUDA_SOLVER_LINEINFO)
+        set(lineinfo_configs "$<NOT:$<CONFIG:Debug>>")
+    else()
+        set(lineinfo_configs "$<NOT:$<CONFIG:Debug,Release>>")
+    endif()
+
     target_compile_options(
         ${target}
         PRIVATE
         --extended-lambda
-        --source-in-ptx
         -Wno-deprecated-gpu-targets
         -v
         -rdc=true
@@ -173,8 +184,8 @@ if(CMAKE_CUDA_COMPILER_ID MATCHES NVIDIA)
     target_compile_options(
         ${target}
         PRIVATE
-        $<$<CONFIG:Debug>:-g;-G>
-        $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
+        "$<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Debug>>:-g;-G;--source-in-ptx>"
+        "$<$<AND:$<COMPILE_LANGUAGE:CUDA>,${lineinfo_configs}>:--source-in-ptx;-lineinfo>"
     )
 
     target_compile_definitions(
