@@ -4,10 +4,12 @@
 """Validate every CUDA row and reject mismatched graph images."""
 
 import csv
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 import numpy as np
 
@@ -77,14 +79,21 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         exe = Path(sys.argv[1]).resolve(strict=True)
-        cook(directory, exe, 256)
-        scene = directory
-        if sys.platform == "win32":
-            # Exercise native scene paths independently of the cooker CLI.
-            scene = directory / "café-星"
-            scene.mkdir()
-            for name in ("morton.bin", "first.bin", "sector.bin"):
-                (directory / name).rename(scene / name)
+        for flag in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH"):
+            with patch.dict(os.environ, {flag: "1"}):
+                try:
+                    cook_keys(directory, exe, 256, np.array([], dtype="<u8"))
+                except ValueError as error:
+                    if flag not in str(error):
+                        raise
+                else:
+                    raise ValueError(f"accepted {flag}")
+        scene = directory / ("café-不" if sys.platform == "win32" else "a,b")
+        scene.mkdir()
+        cook(scene, exe, 256)
+        if not (scene / "Shell0.keys").is_file() or not any(
+                (scene / "sector0").glob("PerfectHash*.csv")):
+            raise ValueError("solver diagnostics missing from scene")
         check(sys.argv[2], scene, "--cuco" in sys.argv)
         shards = directory / "shards"
         shards.mkdir()

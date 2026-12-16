@@ -112,7 +112,14 @@ files local. They include machine information.
 
 ### Cook
 
-Choose a new output directory. The grid dimensions 256, 1024 and 4096
+Unset `PH_DEBUG_CUDA_CHM02` and `PH_VERIFY_CUDA_BATCH` before cooking.
+Logging and replaying candidates distort setup times. Choose a new
+output directory. For non-ASCII scene paths and CSV delimiters, the
+cooker stages solver files in the system temporary directory. Choose
+an ASCII temporary path without commas on the same storage. Moving
+the diagnostics to the output directory is outside the timer.
+
+The grid dimensions 256, 1024 and 4096
 produce 100,352, 1,002,528 and 9,999,392 bricks respectively. The fixture
 samples two curved surfaces of a thin shell. Their Morton codes occupy
 24 to 36 bits in a 64-bit word. Each high four-bit prefix selects a
