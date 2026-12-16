@@ -16,6 +16,37 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+def prepare_parent(output):
+    """Start at a trusted existing parent and create private subdirectories."""
+    if os.name != "posix":
+        output.parent.mkdir(parents=True, exist_ok=True)
+        return
+
+    # The caller controls the path to the nearest existing directory.
+    # Reject shared parents where another user can replace our entries.
+    missing = []
+    for parent in output.parents:
+        try:
+            info = parent.stat()
+        except FileNotFoundError:
+            missing.append(parent)
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            raise NotADirectoryError(str(parent))
+        shared = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        sticky = info.st_mode & stat.S_ISVTX
+        if info.st_uid not in (0, os.geteuid()) or (shared and not sticky):
+            raise PermissionError("use a trusted, private output parent")
+        break
+    else:
+        raise FileNotFoundError("no existing parent for output")
+
+    # Recursive mkdir only applies its mode to the last directory.
+    # Fail if someone else created a missing component in the meantime.
+    for parent in reversed(missing):
+        parent.mkdir(mode=0o700)
+
+
 def private_file(path, flags):
     return os.open(path, flags, 0o600)
 
@@ -553,15 +584,10 @@ def main():
         print(f"Reusing {len(fallback)} fallback negatives", file=sys.stderr)
         return missing, rng.choice(fallback)
 
-    # The caller must control the entire output path. Reject shared
-    # parents where a different user can replace our staging directory.
-    args.out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.name == "posix":
-        info = args.out.parent.stat()
-        shared = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-        sticky = info.st_mode & stat.S_ISVTX
-        if info.st_uid not in (0, os.geteuid()) or (shared and not sticky):
-            parser.error("use a trusted, private output parent")
+    try:
+        prepare_parent(args.out)
+    except OSError as error:
+        parser.error(f"cannot prepare output directory: {error}")
     with TemporaryDirectory(dir=args.out.parent) as temp:
         stage = Path(temp) / "stream"
         stage.mkdir(mode=0o700)

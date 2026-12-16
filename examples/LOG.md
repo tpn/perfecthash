@@ -239,3 +239,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   owner-only POSIX files. Tested refusal of an unsafe shared parent.
   Checked both text drivers with LF, CRLF, no final newline and a
   bare CR. All 136 regenerated benchmark input files match.
+- 2026-12-16 made every new POSIX output parent private. Checked
+  nested paths and the README commands with umask 000. Verified that
+  both readers reject a bad key even when all queries are valid.

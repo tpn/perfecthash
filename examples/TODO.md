@@ -195,3 +195,4 @@
 - [x] Apply regular-file read checks to Rust and clarify retry counts.
 - [x] Isolate AVX2 tests and exercise the C++ input size mismatch.
 - [x] Protect staged input files and align the text benchmark readers.
+- [x] Keep new output ancestors private and isolate malformed key tests.

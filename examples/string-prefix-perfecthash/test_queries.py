@@ -81,6 +81,30 @@ class QueryTest(unittest.TestCase):
             self.assertIn(b"private output parent", result.stderr)
             self.assertEqual(list(shared.iterdir()), [])
 
+    @unittest.skipUnless(os.name == "posix", "POSIX directory permissions")
+    def test_private_ancestors(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.require_publish(root)
+            keys = Path(root) / "keys"
+            keys.write_bytes(b"key\n")
+            first = Path(root) / "new"
+            second = first / "inner"
+            target = second / "out"
+            script = Path(__file__).with_name("queries.py")
+            command = [
+                sys.executable, "-I", str(script), str(keys), str(target),
+                "exact", "--count", "20",
+            ]
+            previous = os.umask(0)
+            try:
+                subprocess.run(command, check=True)
+            finally:
+                os.umask(previous)
+            for folder in (first, second, target):
+                self.assertEqual(folder.stat().st_mode & 0o077, 0)
+            for path in (target / "keys.txt", target / "queries.tsv"):
+                self.assertEqual(path.stat().st_mode & 0o077, 0)
+
     def test_nested(self):
         if self.benchmark is None:
             self.skipTest("pass the string-bench executable to test the driver")
@@ -137,6 +161,14 @@ class QueryTest(unittest.TestCase):
             bad = subprocess.run(args, capture_output=True)
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn(b"result mismatch at query 0, expected 1, got 0", bad.stderr)
+
+            # The queried key is valid even if the reader ignores the bad key.
+            keys.write_bytes(b"a\nb\r")
+            queries.write_bytes(b"0\ta\n")
+            invalid = subprocess.run(args, capture_output=True)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertEqual(invalid.stdout, b"")
+            self.assertIn(b"printable ASCII", invalid.stderr)
 
             # A rightmost group after a singleton must remain intact.
             keys.write_bytes(b"a\ny\nz1\nz2\nz3\n")

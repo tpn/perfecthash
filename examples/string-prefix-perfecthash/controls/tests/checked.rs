@@ -61,9 +61,11 @@ fn checked_streams() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
     }
-    fs::write(&keys, b"a\r").unwrap();
+    fs::write(&keys, b"a\nb\r").unwrap();
     fs::write(&queries, b"0\ta\n").unwrap();
-    assert!(!run("longest").status.success());
+    let output = run("longest");
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
     fs::write(&keys, b"abcd\na\nabc\nb\n").unwrap();
 
     // Deliberately supply the ID of "a" instead of "abcd".

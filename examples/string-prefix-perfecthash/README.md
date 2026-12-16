@@ -61,10 +61,11 @@ single-window shuffle on long hits.
 From this example directory, supply unique printable ASCII keys, one per
 line. The query generator accepts an output directory that does not yet
 exist. Use a trusted path whose ancestors other users cannot replace.
-On POSIX, the immediate parent must belong to you or root. If it is
+On POSIX, the nearest existing parent must belong to you or root. If it is
 group or world writable it must have the sticky bit set. Use a private
 directory when sharing a workspace. The mode check cannot detect every
-access policy or guarantee a stable path.
+access policy or guarantee a stable path. New POSIX directories are
+private, including intermediate directories.
 
 The generator stages both files in a temporary sibling directory, then
 publishes the whole directory with an exclusive rename. Use Windows,
@@ -119,8 +120,9 @@ and outputs into memory. Size the stream for available memory before
 using large counts or long keys.
 
 ```sh
-printf '%s\n' /v1 /v1/items /v2/items > routes.txt
-python3 queries.py routes.txt stream longest --expand 4096
+work=$(mktemp -d ./ph-inputs.XXXXXXXX) || exit 1
+printf '%s\n' /v1 /v1/items /v2/items > "$work/routes.txt"
+python3 queries.py "$work/routes.txt" "$work/stream" longest --expand 4096
 ```
 
 ### Verify the workload
@@ -139,8 +141,8 @@ file with the original results and transfer it alongside the inputs.
 Discard a run if verification fails.
 
 ```sh
-sha256sum stream/keys.txt stream/queries.tsv > workload.sha256
-sha256sum --check workload.sha256
+sha256sum "$work/stream/keys.txt" "$work/stream/queries.tsv" > "$work/workload.sha256"
+sha256sum --check "$work/workload.sha256"
 ```
 
 On macOS use `shasum -a 256` and `shasum -a 256 -c` respectively.
@@ -150,8 +152,9 @@ with the saved values.
 ### Run the comparison
 
 ```sh
-../../build-strings/string-bench stream/keys.txt stream/queries.tsv longest \
-    > timings.csv 2> offsets.csv
+../../build-strings/string-bench \
+    "$work/stream/keys.txt" "$work/stream/queries.tsv" longest \
+    > "$work/timings.csv" 2> "$work/offsets.csv"
 ```
 
 With a multi-config generator use `../../build-strings/Release/string-bench`
@@ -185,7 +188,7 @@ RUSTFLAGS="-C target-cpu=native" cargo test --locked --release \
 RUSTFLAGS="-C target-cpu=native" cargo build --locked --release \
     --manifest-path controls/Cargo.toml
 RAYON_NUM_THREADS=1 controls/target/release/ph-string-controls \
-    stream/keys.txt stream/queries.tsv longest > controls.csv
+    "$work/stream/keys.txt" "$work/stream/queries.tsv" longest > "$work/controls.csv"
 ```
 
 The TSV has an unsigned expected ID, a tab and the query. Both drivers
