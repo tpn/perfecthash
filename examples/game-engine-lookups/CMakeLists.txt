@@ -35,9 +35,14 @@ if(BUILD_TESTING)
         set_tests_properties(game.cpu.rawdog PROPERTIES
             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
     endif()
-    add_test(NAME game.cpu.cuda_env COMMAND game-cpu 10000 5 0 1)
-    set_tests_properties(game.cpu.cuda_env PROPERTIES
-        ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1" WILL_FAIL TRUE)
-    add_test(NAME game.cpu.invalid COMMAND game-cpu 0 20003 0 1)
-    set_tests_properties(game.cpu.invalid PROPERTIES WILL_FAIL TRUE)
+    function(check_rejection name count cuda diagnostic)
+        add_test(NAME game.cpu.${name} COMMAND "${CMAKE_COMMAND}"
+            "-DBENCH=$<TARGET_FILE:game-cpu>" "-DCOUNT=${count}"
+            "-DDIAGNOSTIC=${diagnostic}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
+        set_tests_properties(game.cpu.${name} PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=${cuda}")
+    endfunction()
+    check_rejection(cuda_env 10000 1 "unset PERFECT_HASH_PILOT_CUDA")
+    check_rejection(invalid 0 0 "out of range: 0")
 endif()

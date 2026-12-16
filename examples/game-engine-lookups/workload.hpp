@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 namespace game {
@@ -33,6 +34,13 @@ inline Key ShaderMask(uint32_t Row)
     return Mask;
 }
 
+// Multiplication by an odd constant permutes the low word. Keep the
+// multiplication 32-bit even when mt19937::result_type is wider.
+inline uint32_t ComponentId(uint32_t Bit)
+{
+    return Bit * 0xb5297a4du;
+}
+
 inline Entry MakeEntry(Domain Kind, uint32_t Row)
 {
     if (Kind == Domain::Shader) {
@@ -44,7 +52,7 @@ inline Entry MakeEntry(Domain Kind, uint32_t Row)
     }
     const uint32_t Source = Row / 16;
     const uint32_t Bit = Row % 16;
-    const uint32_t Component = Bit * 0xb5297a4du;
+    const uint32_t Component = ComponentId(Bit);
     // The source bit determines whether the transition adds or removes.
     return {(Key(Source) << 32) | Component, Source ^ (1u << Bit)};
 }
@@ -66,7 +74,7 @@ struct Workload {
         if (Kind == Domain::Updated) {
             // Register component 16 for every sampled source.
             for (uint32_t Id = 0; Id < Sources; ++Id) {
-                Keys.push_back((Key(Id) << 32) | (16 * 0xb5297a4du));
+                Keys.push_back((Key(Id) << 32) | ComponentId(16));
                 Payloads.push_back(Id | (1u << 16));
             }
         }
@@ -77,10 +85,15 @@ struct Workload {
             Entry Item{Keys[Row], Payloads[Row]};
             if (Absent) {
                 ++Misses;
-                Item.Input = (Kind == Domain::Edge || Kind == Domain::Updated)
-                    ? (Item.Input & 0xffffffff00000000ULL) |
-                      ((17u + Random() % 64u) * 0xb5297a4du)
-                    : MakeEntry(Kind, Row + Count).Input;
+                if (Kind == Domain::Edge || Kind == Domain::Updated) {
+                    const auto Component = ComponentId(17u + Random() % 64u);
+                    Item.Input = (Item.Input & 0xffffffff00000000ULL) | Component;
+                    if ((Item.Input >> 32) != (Keys[Row] >> 32)) {
+                        throw std::logic_error("miss changed source archetype");
+                    }
+                } else {
+                    Item.Input = MakeEntry(Kind, Row + Count).Input;
+                }
             }
             Probes.push_back(Item.Input);
             Expected.push_back(Absent ? Miss : Item.Output);

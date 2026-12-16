@@ -33,10 +33,10 @@ miss probability in percent (0–100) and measured passes (1–101).
   the corresponding bit adds or removes that component. Each source has
   up to 16 outgoing edges. The destination ID can name an archetype
   outside the sampled sources. The per-archetype baseline uses 32
-  linearly probed slots per source. The ecs-rebuild case registers one
-  more component for every sampled source and times a full replacement
-  build. The old table is discarded before this separate measurement.
-  This models rebuild cost without measuring an incremental insertion.
+  linearly probed slots per source. The ecs-rebuild case times one
+  fresh build of the post-registration key set with one extra component
+  per sampled source. It excludes insertion, teardown and handoff costs.
+  Missing components always query the original sampled source.
 
 All methods consume the same deterministic probe stream. CompactPilot
 scatters full keys and payloads into candidate order and compares the
