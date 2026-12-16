@@ -131,14 +131,17 @@ name below both directories. For a custom install path, append
 `--library-dir /path/to/sdk/lib/x86_64-linux-gnu` to the Linux cooker
 command. CTest supplies the SDK's configured directory automatically.
 
-On Linux the cooker requires glibc loader diagnostics. Before creating
-the scene it runs one untimed Chm02 solve on temporary keys and checks
-the files glibc actually initialized. This covers both the host library
+Before creating the scene the cooker checks that a separate untimed
+Chm02 solve on temporary keys can write a `--BinaryOnly` table. On
+Linux it uses glibc loader diagnostics to check the files initialized
+during this probe. This covers both the host library
 and the CUDA module loaded later with `dlopen`. An embedded RPATH may
 override the chosen directory. A mismatch or missing trace stops the
 cook. Only this probe enables `LD_DEBUG=libs`. The measured solves run
 with tracing off. The probe can warm the driver and filesystem caches.
 
+Unset `CUDA_LAUNCH_BLOCKING` when measuring an existing scene too.
+Blocking the host between event submissions can inflate pass times.
 At startup on Linux, `game-spatial` checks the loaded device-key entry
 points against the CUDA library selected by CMake. A conflicting
 `LD_LIBRARY_PATH` can override RUNPATH. Remove the conflicting path or

@@ -6,6 +6,7 @@
 #include "runtime.hpp"
 #endif
 #include <charconv>
+#include <cstdlib>
 #include <memory>
 #include <system_error>
 #ifdef GAME_CUCO
@@ -291,6 +292,10 @@ try {
     using namespace game;
     if (Argc != 4) {
         throw std::invalid_argument("game-spatial scene-directory rays repeats");
+    }
+    const char *Blocking = std::getenv("CUDA_LAUNCH_BLOCKING");
+    if (Blocking && *Blocking && std::string(Blocking) != "0") {
+        throw std::invalid_argument("unset CUDA_LAUNCH_BLOCKING before timing");
     }
 #ifdef GAME_CUDA_PATH
     for (const auto Name : {"PhOnlineJitCreateTableFromDeviceKeys64Ex",

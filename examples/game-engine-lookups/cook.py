@@ -92,7 +92,7 @@ def solver_environment(exe, library_dir=None):
 def solver_command(exe, path, out):
     return [
         str(exe), str(path), str(out), "Chm02", "MultiplyXorShiftMultiplyRX",
-        "And", "1", "--CuConcurrency=1", "--CuDevices=0",
+        "And", "1", "--CuConcurrency=1", "--CuDevices=0", "--BinaryOnly",
         "--UseFastRange", "--DoNotTryUseHash16Impl",
         "--MinNumberOfKeysForFindBestGraph=1", "--InitialNumberOfTableResizes=0",
         "--MaxNumberOfTableResizes=0", "--Rng=Philox43210", "--RngSeed=11",
@@ -113,26 +113,35 @@ def initialized_library(trace, name):
 def verify_solver(exe, env, library):
     # Chm02 opens the CUDA module with dlopen after startup. Trace one
     # untimed solve to include that module and any inherited DT_RPATH.
-    probe = dict(env, LD_DEBUG="libs")
-    probe.pop("LD_DEBUG_OUTPUT", None)
+    probe = env.copy()
+    if library is not None:
+        probe["LD_DEBUG"] = "libs"
+        probe.pop("LD_DEBUG_OUTPUT", None)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "Probe.keys"
         np.arange(1, 31017, dtype="<u4").tofile(path)
-        args = solver_command(exe, path, tmp)
-        args.extend(["--FirstGraphWins", "--NoFileIo",
-                     "--DisableCsvOutputFile", "--Quiet"])
+        out = Path(tmp) / "result"
+        out.mkdir()
+        args = solver_command(exe, path, out) + ["--FirstGraphWins"]
         result = subprocess.run(args, env=probe, capture_output=True, timeout=180)
-    for name in SDK_LIBRARIES:
-        actual = initialized_library(result.stderr, name)
-        if not actual.samefile(library / name):
-            raise ValueError(f"solver loaded {actual}, expected {library / name}")
-    result.check_returncode()
+        if result.returncode or not any(out.rglob("*.pht1")):
+            # Keep the solver's diagnostics, excluding glibc's verbose trace.
+            lines = (result.stdout + b"\n" + result.stderr).splitlines()
+            details = b"\n".join(line for line in lines
+                                 if not re.match(rb"^\s*\d+:\t", line))
+            raise RuntimeError(
+                f"--BinaryOnly probe failed (exit {result.returncode}): "
+                f"{os.fsdecode(details[-2048:])}")
+    if library is not None:
+        for name in SDK_LIBRARIES:
+            actual = initialized_library(result.stderr, name)
+            if not actual.samefile(library / name):
+                raise ValueError(f"solver loaded {actual}, expected {library / name}")
 
 
 def solve(exe, path, out, best, env):
     out.mkdir()
     args = solver_command(exe, path, out)
-    args.append("--BinaryOnly")
     if best:
         args.extend(["--FindBestGraph", "--BestCoverageType=HighestGpuSectorScore",
                      "--FixedAttempts=32"])
@@ -187,8 +196,7 @@ def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False):
     if not exe.is_file() or not os.access(exe, os.X_OK):
         raise ValueError(f"expected executable solver at {exe}")
     env, library = solver_environment(exe, library_dir)
-    if library is not None:
-        verify_solver(exe, env, library)
+    verify_solver(exe, env, library)
     if create:
         root.mkdir(parents=True)
     root = root.resolve(strict=True)

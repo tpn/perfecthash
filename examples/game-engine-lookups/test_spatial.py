@@ -52,12 +52,41 @@ def check_linux_runtimes(bench, root, exe, library_dir):
     result = subprocess.run([bench, unused, "1", "1"], env=probe,
                             capture_output=True, timeout=30)
     actual = initialized_library(result.stderr, cuda)
-    if actual.samefile(alternate / cuda):
-        error = b"CompactPilot requires the configured SDK runtime"
-        if result.returncode != 1 or result.stdout or error not in result.stderr:
-            raise ValueError("spatial client accepted the wrong CUDA library")
-    elif not actual.samefile(library / cuda):
-        raise ValueError(f"unexpected CUDA library {actual}")
+    if actual.samefile(library / cuda):
+        # Force the alternate SONAME for this rejection test only. A
+        # relative path avoids splitting temporary paths containing spaces.
+        probe["LD_PRELOAD"] = "./" + cuda
+        result = subprocess.run([bench, unused, "1", "1"], env=probe,
+                                cwd=alternate, capture_output=True, timeout=30)
+        actual = initialized_library(result.stderr, cuda)
+        if not actual.is_absolute():
+            actual = alternate / actual
+    if not actual.samefile(alternate / cuda):
+        raise ValueError(f"could not exercise CUDA override, got {actual}")
+    error = b"CompactPilot requires the configured SDK runtime"
+    if result.returncode != 1 or result.stdout or error not in result.stderr:
+        raise ValueError("spatial client accepted the wrong CUDA library")
+
+
+def check_diagnostics(bench, root, exe, library_dir):
+    unused = root / "unused"
+    failure = subprocess.CompletedProcess(
+        [], 23, b"", b"CUDA initialization failed\n  123:\tcalling fini: probe\n")
+    with patch("cook.subprocess.run", return_value=failure):
+        try:
+            cook(unused, exe, 256, library_dir, create=True)
+        except RuntimeError as error:
+            if (unused.exists() or "exit 23" not in str(error)
+                    or "CUDA initialization failed" not in str(error)):
+                raise
+        else:
+            raise ValueError("accepted failed solver probe")
+    env = dict(os.environ, CUDA_LAUNCH_BLOCKING="1")
+    result = subprocess.run([bench, unused, "1", "1"], env=env,
+                            capture_output=True, timeout=30)
+    if (result.returncode != 1 or result.stdout or
+            b"unset CUDA_LAUNCH_BLOCKING" not in result.stderr):
+        raise ValueError("accepted blocking CUDA launches")
 
 
 def check(bench, root, cuco):
@@ -160,6 +189,7 @@ if __name__ == "__main__":
                 raise
         else:
             raise ValueError("accepted invalid library directory")
+        check_diagnostics(args.bench, directory, exe, args.library_dir)
         scene = directory / ("café-不" if sys.platform == "win32" else "a,b")
         scene.mkdir()
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
