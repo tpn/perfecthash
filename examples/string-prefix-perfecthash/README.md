@@ -67,7 +67,7 @@ supporting the operation. The generator fails if it cannot publish
 without replacing an existing destination. POSIX output directories
 use owner-only permissions because the files contain the original keys.
 
-Use stable, ordinary files for both drivers. The C++ reader checks for
+Use stable, ordinary files for both drivers. Each reader checks for
 I/O errors and compares the bytes read with the size reported by the
 opened regular file. Virtual files such as procfs entries can report
 a different size. Copy their contents to ordinary files first.
@@ -80,9 +80,10 @@ membership. Prefix queries append `/payload` and check misses against
 sorted, disjoint shortest prefixes. Endpoint mutations can favor
 selections biased toward the ends. The mix is not uniform over offsets.
 A separate scan of eligible lengths determines the longest match on
-hits and checks the first random miss and any fallback. After 1,000
-failed attempts, including any retries described below, the generator
-samples up to 1,000 more mutations including space. It pools up to 32 verified misses,
+hits and checks the first random miss and any fallback. If 1,000 key draws
+fail to produce a miss, the generator samples up to 1,000 more
+mutations including space. Retries on the same key count as part of
+that draw. It pools up to 32 verified misses,
 reports the pool size and draws subsequent misses from it. A small
 pool can skew timings. Exact keys contribute lexical gaps from up to
 eight unsaturated lengths. The pool excludes queries longer than

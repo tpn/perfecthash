@@ -229,3 +229,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 documented reliable regular-file sizes, accepted final
   rows and how to compare SHA-256 digests before and after each run.
   Confirmed that dropping a complete row fails the digest check.
+- 2026-12-16 applied the regular-file byte count check to the Rust
+  controls and clarified how the generator counts retry attempts.
+  Tested both shorter and longer reads on x86-64 and ARM64.

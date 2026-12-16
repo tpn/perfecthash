@@ -8,7 +8,7 @@ use std::hint::black_box;
 use std::io::Read;
 use std::mem::{size_of, size_of_val};
 use std::time::Instant;
-use std::{env, fs};
+use std::{env, io};
 use zerotrie::ZeroTrieSimpleAscii;
 
 const MISS: u32 = u32::MAX;
@@ -214,6 +214,37 @@ fn trie(keys: &[&[u8]], batch: &Batch<'_>) {
     });
 }
 
+fn checked_text(mut input: impl Read, size: Option<u64>) -> io::Result<String> {
+    let mut text = String::new();
+    input.read_to_string(&mut text)?;
+    if let Some(expected) = size {
+        if text.len() as u64 != expected {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "input size changed during read",
+            ));
+        }
+    }
+    Ok(text)
+}
+
+fn read_input(path: &std::ffi::OsStr) -> io::Result<String> {
+    let file = File::open(path)?;
+    let metadata = file.metadata()?;
+    checked_text(file, metadata.is_file().then_some(metadata.len()))
+}
+
+#[test]
+fn reject_partial_stream() {
+    let row = &b"0\tkey\n"[..];
+    let size = row.len() as u64;
+    assert_eq!(checked_text(row, Some(size)).unwrap(), "0\tkey\n");
+    for wrong in [size - 1, size + 1] {
+        let error = checked_text(row, Some(wrong)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+}
+
 fn main() {
     let args: Vec<_> = env::args_os().collect();
     assert_eq!(
@@ -221,8 +252,8 @@ fn main() {
         4,
         "usage: ph-string-controls KEYS.txt QUERY.tsv exact|longest"
     );
-    let mut key_data = fs::read_to_string(&args[1]).expect("read keys");
-    let mut query_data = fs::read_to_string(&args[2]).expect("read query TSV");
+    let mut key_data = read_input(&args[1]).expect("read keys");
+    let mut query_data = read_input(&args[2]).expect("read query TSV");
     // GxHash's same-page fast path can load a complete vector even
     // from the last short line. Keep the extra bytes in the allocation.
     let key_len = key_data.len();
