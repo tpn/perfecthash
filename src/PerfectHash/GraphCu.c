@@ -1409,8 +1409,12 @@ SubmitChm02Candidates(
     Batch->Vertices = (PVOID)(Device->BatchScratch + ResultBytes);
 
     Device->BatchWidth = Batch->Width;
-    Launch = Batch->Width > PH_CU_MAX_CANDIDATES ?
-             Runtime->LaunchWideBatch : Runtime->LaunchBatch;
+    if (Batch->Reserved) {
+        Launch = Runtime->LaunchShardBatch;
+    } else {
+        Launch = Batch->Width > PH_CU_MAX_CANDIDATES ?
+                 Runtime->LaunchWideBatch : Runtime->LaunchBatch;
+    }
     Result = Launch(Batch, Device->Stream);
     if (Result == PH_E_NOT_IMPLEMENTED) {
         return S_FALSE;
@@ -1510,6 +1514,15 @@ PrepareChm02Candidates(
 
     Runtime->Available = 0;
     Runtime->Cursor = 0;
+
+    //
+    // V1 and V2 advance logical attempts by one. Fall back to ordered
+    // scalar draws before allocating any scratch in an older library.
+    //
+
+    if (Table->CuAttemptStride && !Runtime->LaunchShardBatch) {
+        return S_FALSE;
+    }
     if (!Graph->NumberOfVertices || Graph->NumberOfVertices > (1u << 22) ||
         Graph->NumberOfSeeds > ARRAYSIZE(Batch.SeedMasks)) {
         return S_FALSE;
@@ -1563,7 +1576,12 @@ PrepareChm02Candidates(
     Batch.Seed = Context->RngFlags.UseDefaultStartSeed ?
                  RNG_DEFAULT_SEED : Context->RngSeed;
     Batch.Offset = Context->RngOffset;
-    Batch.Stride = FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ? 1 : 2;
+    Batch.Reserved = Table->CuAttemptStride;
+    Batch.Stride = Table->CuAttemptStride;
+    if (!Batch.Stride) {
+        Batch.Stride = FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ?
+                       1 : 2;
+    }
     Batch.HashFunctionId = Table->HashFunctionId;
     Batch.HashShift = Table->HashShift;
     Batch.NumberOfSeeds = Graph->NumberOfSeeds;
@@ -1584,9 +1602,11 @@ PrepareChm02Candidates(
 
         Device = Runtime->BatchDevices[Launched];
         Batch.Rows = (Capacity + Count - 1) / Count;
-        Batch.Attempt = First + Issued;
-        Batch.Subsequence = Context->RngSubsequence + 1 +
-                            (Batch.Attempt - 1) * Batch.Stride;
+        Batch.Attempt = GetSeedAttempt(Table, First + Issued);
+        Batch.Subsequence = Context->RngSubsequence + Batch.Attempt;
+        if (!Table->CuAttemptStride && Batch.Stride == 2) {
+            Batch.Subsequence += Batch.Attempt - 1;
+        }
         Batch.Width = (Width - Issued + Remaining - 1) / Remaining;
 
         CuResult = PushChm02Context(Device, Caller);
@@ -1839,7 +1859,8 @@ Return Value:
         Context->RngId,
         &Context->RngFlags,
         Context->RngSeed,
-        Context->RngSubsequence + Graph->Attempt +
+        Context->RngSubsequence +
+            GetSeedAttempt(Context->Table, Graph->Attempt) +
             (PairedSubsequences ? Graph->Attempt - 1 : 0),
         Context->RngOffset
     );

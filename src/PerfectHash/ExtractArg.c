@@ -1190,7 +1190,6 @@ Return Value:
     USHORT Count;
     USHORT Index;
     ULONG Value = 0;
-    LONG64 Value64 = 0;
     ULONGLONG TargetULongLong = 0;
     PWSTR Source;
     DOUBLE Double;
@@ -1198,7 +1197,6 @@ Return Value:
     PWSTR End;
     PWSTR Expected;
     PALLOCATOR Allocator;
-    BOOLEAN ValueIsInt64 = FALSE;
     BOOLEAN ValueIsInteger = FALSE;
     BOOLEAN EqualSignFound = FALSE;
     BOOLEAN TableParamFound = FALSE;
@@ -1366,7 +1364,44 @@ Return Value:
     );
     ValueString->MaximumLength = ValueString->Length + sizeof(WCHAR);
 
-    ASSERT(RTL_LAST_CHAR(ValueString) == L'\0');
+    //
+    // An oversized option can wrap the counted length and leave a
+    // valid-looking prefix. Reject it before interpreting the value.
+    //
+
+    if (RTL_LAST_CHAR(ValueString) != L'\0') {
+        return E_INVALIDARG;
+    }
+
+    //
+    // This pair has fixed length. Parse directly into the parameter
+    // instead of allocating an array. A partial parse or wrap could
+    // silently assign two workers the same shard.
+    //
+
+    if (IS_EQUAL(CuAttemptShard)) {
+        ULONG Part = 0;
+        ULONG Digit;
+        PULONG Pair = LocalParam.AsCuAttemptShard;
+
+        Count = ValueString->Length / sizeof(WCHAR);
+        for (Index = 0; Index < Count; Index++) {
+            if (Source[Index] == L',' && Index != 0 && Part == 0) {
+                Part++;
+                continue;
+            }
+            Digit = (ULONG)(Source[Index] - L'0');
+            if (Digit > 9 || Pair[Part] > (0xFFFFFFFFu - Digit) / 10) {
+                return E_INVALIDARG;
+            }
+            Pair[Part] = Pair[Part] * 10 + Digit;
+        }
+        if (Pair[0] >= Pair[1]) {
+            return E_INVALIDARG;
+        }
+        LocalParam.Id = TableCreateParameterCuAttemptShardId;
+        goto AddParam;
+    }
 
     //
     // Attempt to convert the value string into an integer representation.  We
@@ -1379,16 +1414,6 @@ Return Value:
         ValueIsInteger = TRUE;
     }
 
-    Result = Rtl->RtlUnicodeStringToInt64(ValueString, 0, &Value64, NULL);
-    if (SUCCEEDED(Result)) {
-        ValueIsInt64 = TRUE;
-    }
-
-    Result = Rtl->RtlUnicodeStringToInt64(ValueString, 10, &Value64, NULL);
-    if (SUCCEEDED(Result)) {
-        ValueIsInt64 = TRUE;
-    }
-
 #define SET_PARAM_ID(Name)                         \
     LocalParam.Id = TableCreateParameter##Name##Id
 
@@ -1399,14 +1424,36 @@ Return Value:
         goto AddParam;                                \
     }
 
-#define ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(Name) \
-    if (IS_EQUAL(Name) && ValueIsInt64) {           \
-        SET_PARAM_ID(Name);                         \
-        LocalParam.AsLongLong = Value64;            \
-        goto AddParam;                              \
+//
+// A second decimal conversion can silently replace a hexadecimal seed or
+// subsequence with zero. Parse the entire RNG value once, checking overflow.
+//
+
+#define ADD_RNG_PARAMETER(Name)                                              \
+    if (IS_EQUAL(Name)) {                                                    \
+        if (!TryParseULongLongFromUnicodeString(ValueString,                 \
+                                                &LocalParam.AsULongLong)) {  \
+            return E_INVALIDARG;                                             \
+        }                                                                    \
+        SET_PARAM_ID(Name);                                                  \
+        goto AddParam;                                                       \
     }
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(AttemptsBeforeTableResize);
+    //
+    // A wrapped local budget would leave gaps in a sharded prefix.
+    //
+
+    if (IS_EQUAL(AttemptsBeforeTableResize)) {
+        ULONGLONG Limit;
+
+        if (!TryParseULongLongFromUnicodeString(ValueString, &Limit) ||
+            Limit > 0xFFFFFFFFu) {
+            return E_INVALIDARG;
+        }
+        SET_PARAM_ID(AttemptsBeforeTableResize);
+        LocalParam.AsULong = (ULONG)Limit;
+        goto AddParam;
+    }
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(MaxNumberOfTableResizes);
 
@@ -1558,11 +1605,11 @@ Return Value:
         }
     }
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(RngSeed);
+    ADD_RNG_PARAMETER(RngSeed);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(RngSubsequence);
+    ADD_RNG_PARAMETER(RngSubsequence);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(RngOffset);
+    ADD_RNG_PARAMETER(RngOffset);
 
     //
     // CUDA-related arguments.
@@ -1582,11 +1629,11 @@ Return Value:
         }
     }
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(CuRngSeed);
+    ADD_RNG_PARAMETER(CuRngSeed);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(CuRngSubsequence);
+    ADD_RNG_PARAMETER(CuRngSubsequence);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INT64(CuRngOffset);
+    ADD_RNG_PARAMETER(CuRngOffset);
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(CuConcurrency);
 

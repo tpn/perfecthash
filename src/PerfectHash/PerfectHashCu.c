@@ -538,19 +538,26 @@ CreateCuRuntimeContext(
     );
 
     //
-    // A V1-only library is supported. The POSIX GetProcAddress wrapper
-    // reports missing symbols as system errors, so probe V2 directly.
+    // Older libraries are supported. The POSIX GetProcAddress wrapper
+    // reports missing symbols as system errors, so probe V2/V3 directly.
     //
 
 #ifdef PH_WINDOWS
     CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
     );
+    CuRuntimeContext->LaunchShardBatch = (PPH_CU_LAUNCH_BATCH)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV3")
+    );
 #else
     CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
     );
-    if (!CuRuntimeContext->LaunchWideBatch) {
+    CuRuntimeContext->LaunchShardBatch = (PPH_CU_LAUNCH_BATCH)(
+        dlsym(Cu->PerfectHashCudaModule, "GraphCuBatchV3")
+    );
+    if (!CuRuntimeContext->LaunchWideBatch ||
+        !CuRuntimeContext->LaunchShardBatch) {
         (VOID)dlerror();
     }
 #endif

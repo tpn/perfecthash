@@ -256,8 +256,61 @@ TEST_F(PerfectHashArgvTests, FailedFileCreateRegeneratesSharedFiles) {
   EXPECT_EQ(PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION, create());
   EXPECT_GT(std::filesystem::file_size(outputPath / "CompiledPerfectHash.props"), 0u);
   EXPECT_GT(std::filesystem::file_size(outputPath / "CompiledPerfectHash.h"), 0u);
-#undef PH_TEST_IID
 }
+
+TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
+  std::vector<std::wstring> args = {
+      L"PerfectHashCreate", L"keys", L"out", L"Chm02", L"MultiplyShiftR",
+      L"And", L"1", L"--RngSeed=12345", L"--CuRngSeed=0x3039",
+      L"--RngSubsequence=0xfffffffffffffffc",
+      L"--CuRngSubsequence=18446744073709551612",
+      L"--RngOffset=0xFFFFFFFFFFFFFFFF",
+      L"--CuRngOffset=18446744073709551615", L"--CuAttemptShard=3,8",
+      L"--AttemptsBeforeTableResize=4294967295"};
+  std::vector<PWSTR> argv;
+  for (auto &arg : args) {
+    argv.push_back(arg.data());
+  }
+  UNICODE_STRING keys = {}, out = {};
+  PERFECT_HASH_ALGORITHM_ID algorithm = {};
+  PERFECT_HASH_HASH_FUNCTION_ID hash = {};
+  PERFECT_HASH_MASK_FUNCTION_ID mask = {};
+  ULONG concurrency = 0;
+  PERFECT_HASH_CONTEXT_TABLE_CREATE_FLAGS contextFlags = {};
+  PERFECT_HASH_KEYS_LOAD_FLAGS keysFlags = {};
+  PERFECT_HASH_TABLE_CREATE_FLAGS createFlags = {};
+  PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {};
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS params = {};
+  params.SizeOfStruct = sizeof(params);
+  ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+      classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_ALLOCATOR),
+      reinterpret_cast<void **>(&params.Allocator)));
+  auto result = context_->Vtbl->ExtractTableCreateArgsFromArgvW(
+      context_, static_cast<ULONG>(argv.size()), argv.data(), argv[0],
+      &keys, &out, &algorithm, &hash, &mask, &concurrency, &contextFlags,
+      &keysFlags, &createFlags, &compileFlags, &params);
+  EXPECT_TRUE(SUCCEEDED(result));
+  if (SUCCEEDED(result)) {
+    EXPECT_EQ(8u, params.NumberOfElements);
+    if (params.NumberOfElements == 8) {
+      EXPECT_EQ(12345u, params.Params[0].AsULongLong);
+      EXPECT_EQ(12345u, params.Params[1].AsULongLong);
+      EXPECT_EQ(~0ULL - 3, params.Params[2].AsULongLong);
+      EXPECT_EQ(~0ULL - 3, params.Params[3].AsULongLong);
+      EXPECT_EQ(~0ULL, params.Params[4].AsULongLong);
+      EXPECT_EQ(~0ULL, params.Params[5].AsULongLong);
+      EXPECT_EQ(TableCreateParameterCuAttemptShardId, params.Params[6].Id);
+      EXPECT_EQ(3u, params.Params[6].AsCuAttemptShard[0]);
+      EXPECT_EQ(8u, params.Params[6].AsCuAttemptShard[1]);
+      EXPECT_EQ(TableCreateParameterAttemptsBeforeTableResizeId,
+                params.Params[7].Id);
+      EXPECT_EQ(0xFFFFFFFFu, params.Params[7].AsULong);
+    }
+    params.Allocator->Vtbl->Free(params.Allocator, params.Params);
+  }
+  params.Allocator->Vtbl->Release(params.Allocator);
+}
+#undef PH_TEST_IID
 
 #ifdef PH_USE_CUDA
 TEST_F(PerfectHashArgvTests, RejectedCudaOrdinalsCanBeCorrectedOnSameContext) {
@@ -467,6 +520,45 @@ TEST_F(PerfectHashArgvTests, MissingTableCreateParamValue) {
   };
 
   EXPECT_EQ(PH_E_COMMANDLINE_ARG_MISSING_VALUE, RunTableCreate(args));
+}
+
+TEST_F(PerfectHashArgvTests, InvalidRngParameters) {
+  for (const char *arg : {"--RngSeed=-1", "--RngSubsequence=18446744073709551616",
+                          "--RngOffset=0x10000000000000000", "--CuRngSeed=1x",
+                          "--CuRngSubsequence=0x", "--CuRngOffset="}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
+        "1", "--CuAttemptShard=3,8", arg})) << arg;
+  }
+}
+
+TEST_F(PerfectHashArgvTests, RejectsInvalidShardBudgets) {
+  for (const char *value : {"-1", "9x", "4294967296", "4294967297",
+                            "0x100000001", "18446744073709551617"}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
+        "1", "--CuAttemptShard=0,8",
+        std::string("--AttemptsBeforeTableResize=") + value})) << value;
+  }
+}
+
+TEST_F(PerfectHashArgvTests, RejectsWrappedOptionLength) {
+  const std::string suffix(65536 / sizeof(WCHAR), '9');
+  for (const char *arg : {"--CuAttemptShard=0,8", "--RngSeed=1"}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
+        "1", arg + suffix})) << arg;
+  }
+}
+
+TEST_F(PerfectHashArgvTests, InvalidCuAttemptShard) {
+  for (const char *value : {"", "1", ",8", "0,", "0,8,", "1,2,3", "0,0",
+                            "8,8", "9,8", "-1,2", "+1,8", "0, 8", "0,8a",
+                            "0,0x8", "4294967296,8", "0,4294967297"}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+        "1", std::string("--CuAttemptShard=") + value})) << value;
+  }
 }
 
 TEST_F(PerfectHashArgvTests, InvalidCommandLineArg) {

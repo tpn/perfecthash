@@ -502,6 +502,7 @@ typedef enum _BATCH_FAULT {
     ObserveHash,
     ObserveWideBatch,
     HideWideBatch,
+    HideShardBatch,
     DenyWideScratch
 } BATCH_FAULT;
 
@@ -2509,14 +2510,17 @@ ObserveWideAllocationAsync(
 
 static
 HRESULT
-ObserveNarrowPacket(
+ObserveBatchPacket(
     _In_ PPH_CU_BATCH Batch,
     _In_ CU_STREAM Stream
     )
 {
     HRESULT Result = Probe.Launch(Batch, Stream);
 
-    if (Batch->Attempt == 1) {
+    if (Batch->Reserved) {
+        Probe.Published = (Result == S_OK);
+        Probe.Declined = (Result == PH_E_NOT_IMPLEMENTED);
+    } else if (Batch->Attempt == 1) {
         Probe.Declined = (Result == PH_E_NOT_IMPLEMENTED);
         Probe.ReducedRamp = (Batch->Rows * 8 < PH_CU_MAX_CANDIDATES);
     } else if (Batch->Attempt == 1817 && Batch->Width == 32 &&
@@ -2535,7 +2539,7 @@ ObserveNarrowPacket(
 static
 HRESULT
 STDAPICALLTYPE
-ResetWithWideBatchCheck(
+ResetWithBatchCheck(
     _In_ PGRAPH Graph
     )
 {
@@ -2550,10 +2554,17 @@ ResetWithWideBatchCheck(
     CU_DEVICE_POINTER Original = Device->BatchScratch;
     BOOLEAN Observe = (!Original || (Probe.Fault == ObserveWideBatch &&
                                      !Device->TriedWideBatch));
+    BOOLEAN Sharded = (Graph->Context->Table->CuAttemptStride != 0);
+    PPH_CU_LAUNCH_BATCH *Launch = Sharded ? &Runtime->LaunchShardBatch :
+                                          &Runtime->LaunchBatch;
 
     Probe.Target = Graph;
-    Probe.Launch = Runtime->LaunchBatch;
-    Runtime->LaunchBatch = ObserveNarrowPacket;
+    Probe.Launch = *Launch;
+    if (Sharded && (!Probe.Launch || !Runtime->Ordered ||
+                    (!Graph->Context->Attempts && !Runtime->UseBatch))) {
+        return E_UNEXPECTED;
+    }
+    *Launch = (Probe.Fault == HideShardBatch ? NULL : ObserveBatchPacket);
     if (Probe.Fault == HideWideBatch) {
         Runtime->LaunchWideBatch = NULL;
     }
@@ -2578,7 +2589,7 @@ ResetWithWideBatchCheck(
     }
     Runtime->ValidateBatch = TRUE;
     Result = OriginalReset(Graph);
-    Runtime->LaunchBatch = Probe.Launch;
+    *Launch = Probe.Launch;
     Device->Device = Saved;
     if (Observe) {
         Cu->MemAlloc = Probe.MemAlloc;
@@ -2588,6 +2599,13 @@ ResetWithWideBatchCheck(
     Runtime->LaunchWideBatch = Wide;
 
     if (Result != PH_S_CONTINUE_GRAPH_SOLVING) {
+        return Result;
+    }
+    if (Sharded) {
+        if (Probe.Fault == HideShardBatch &&
+            (Runtime->UseBatch || Runtime->Current)) {
+            return E_UNEXPECTED;
+        }
         return Result;
     }
     if (!Runtime->Current) {
@@ -2634,6 +2652,123 @@ ResetWithWideBatchCheck(
 }
 
 //
+// The known winner at subsequence 1,900 needs a raw multiplier. With a
+// base of 1,832, rank 3 of 8 must switch to raw draws at global attempt
+// 68 (local attempt 9). Advancing just the RNG would normalize that draw.
+//
+
+static
+int
+CheckAttemptShard(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN CanBatch,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) PULONG Keys
+    )
+{
+    const struct {
+        ULONG Rank;
+        ULONG Count;
+        ULONG Limit;
+        ULONGLONG Base;
+        HRESULT Expected;
+        BOOLEAN Hide;
+    } Cases[] = {
+        { 3, 8, 8, 1832,
+          PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED, FALSE },
+        { 3, 8, 9, 1832, S_OK, FALSE },
+        { 3, 8, 9, 1832, S_OK, TRUE },
+        { 3, 8, 238, 0, S_OK, FALSE },
+        { 1, 2, 950, 0, S_OK, FALSE },
+        { 0, 1, 1900, 0, S_OK, FALSE },
+        { 3, 8, 9, ~0ULL - 67, PH_E_INVALID_TABLE_CREATE_PARAMETERS, FALSE },
+        { 3, 8, 0, 0, PH_E_INVALID_TABLE_CREATE_PARAMETERS, FALSE },
+        { 8, 8, 1, 0, E_INVALIDARG, FALSE }
+    };
+    ULONG Index;
+    ULONG Ordinal = Online->CuDeviceOrdinal;
+    HRESULT Result;
+    PTABLE_INFO_ON_DISK Info;
+    PPERFECT_HASH_TABLE Table = NULL;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[8] = { 0 };
+
+    InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
+    Flags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
+    Create.NumberOfElements = ARRAYSIZE(Params);
+    Params[2].Id = TableCreateParameterRngSeedId;
+    Params[2].AsULongLong = 12345;
+    Params[4].Id = TableCreateParameterMaxNumberOfTableResizesId;
+    Params[4].AsULong = 0;
+    Params[5].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[6].Id = TableCreateParameterRngSubsequenceId;
+    Params[7].Id = TableCreateParameterCuAttemptShardId;
+    for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
+        BOOLEAN Observe = (CanBatch && Cases[Index].Expected == S_OK);
+
+        if (Observe) {
+            memset(&Probe, 0, sizeof(Probe));
+            if (Cases[Index].Hide) {
+                Probe.Fault = HideShardBatch;
+            }
+            OriginalReset = GraphCuInterface.Reset;
+            GraphCuInterface.Reset = ResetWithBatchCheck;
+        }
+        Params[5].AsULong = Cases[Index].Limit;
+        Params[6].AsULongLong = Cases[Index].Base;
+        Params[7].AsCuAttemptShard[0] = Cases[Index].Rank;
+        Params[7].AsCuAttemptShard[1] = Cases[Index].Count;
+        Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+            Online->Online,
+            PerfectHashChm02AlgorithmId,
+            PerfectHashHashMulshrolate2RXFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            NumberOfKeys,
+            Keys,
+            NULL,
+            &Flags,
+            &Create,
+            1,
+            &Table
+        );
+        if (Observe) {
+            GraphCuInterface.Reset = OriginalReset;
+            if (!Cases[Index].Hide && !Probe.Published &&
+                !Probe.Declined && !Probe.Fallback) {
+                goto Error;
+            }
+        }
+        if (Result != Cases[Index].Expected) {
+            goto Error;
+        }
+        if (Result != S_OK && !Table) {
+            continue;
+        }
+        if (Result != S_OK || !Table || !Table->TableInfoOnDisk) {
+            goto Error;
+        }
+        Info = Table->TableInfoOnDisk;
+        if (Table->RngSubsequence != 1900 ||
+            Info->NumberOfAttempts != Cases[Index].Limit ||
+            Info->NumberOfTableResizeEvents ||
+            Info->Seed1 != 1828714831u || Info->Seed2 != 3552235572u ||
+            Info->Seed3 != 153033472u) {
+            goto Error;
+        }
+        RELEASE(Table);
+    }
+    return 0;
+
+Error:
+    fprintf(stderr, "Shard case %u: 0x%08x\n",
+            (unsigned)Index, (unsigned)Result);
+    RELEASE(Table);
+    return 1;
+}
+
+//
 // The first acyclic graph for these sorted keys is attempt 1,900, inside
 // a partial final wave. Stopping at 1,848 leaves a final 32-candidate V1
 // packet on wide scratch. Replay each committed candidate with scalar CUDA.
@@ -2666,12 +2801,15 @@ CheckWideBatch(
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
 
-    if (Result != S_OK) {
-        return FAILED(Result) ? 1 : 0;
-    }
     for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
         ULONG Mix = (Offset ^ (Offset >> 7)) * 0x9e3779b9u;
         Keys[Offset] = 1 + Offset * 4 + (Mix >> 30);
+    }
+    if (CheckAttemptShard(Online, Result == S_OK, ARRAYSIZE(Keys), Keys)) {
+        return 1;
+    }
+    if (Result != S_OK) {
+        return FAILED(Result) ? 1 : 0;
     }
 
     InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
@@ -2694,7 +2832,7 @@ CheckWideBatch(
 
         Probe.ClampSms = (Cases[Index].Limit == 1899);
         OriginalReset = GraphCuInterface.Reset;
-        GraphCuInterface.Reset = ResetWithWideBatchCheck;
+        GraphCuInterface.Reset = ResetWithBatchCheck;
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
             Online->Online,
             PerfectHashChm02AlgorithmId,
@@ -4586,8 +4724,24 @@ CheckSolverReuse(
     if (Result != S_OK) {
         goto End;
     }
+
+    //
+    // Omit the RNG parameters after an earlier caller chose System and
+    // set a position. The next solve should start at the default stream.
+    //
+
+    Context->RngId = PerfectHashRngSystemId;
+    Context->RngSubsequence = 1;
+    Context->RngOffset = 4;
+    Create.NumberOfElements = 1;
     Result = PerfectHashContextInitializeRng(Context, &Flags, &Create);
+    Create.NumberOfElements = 4;
     if (Result != S_OK) {
+        goto End;
+    }
+    if (Context->RngId != RNG_DEFAULT_ID ||
+        Context->RngSubsequence || Context->RngOffset) {
+        Result = E_UNEXPECTED;
         goto End;
     }
     Result = PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE);

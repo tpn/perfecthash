@@ -1050,8 +1050,30 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
     // Append reporting fields here to preserve existing JIT field offsets.
     LONGLONG WinningGraphAttempt;
 
+    ULONG CuAttemptRank;
+    ULONG CuAttemptStride;
+
 } PERFECT_HASH_TABLE;
 typedef PERFECT_HASH_TABLE *PPERFECT_HASH_TABLE;
+
+//
+// Reservation, budget and reporting counters stay local. Only seed
+// selection and normalization use the original one-based attempt.
+//
+
+FORCEINLINE
+ULONGLONG
+GetSeedAttempt(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONGLONG Attempt
+    )
+{
+    if (!Table->CuAttemptStride) {
+        return Attempt;
+    }
+    return 1ULL + Table->CuAttemptRank +
+           (Attempt - 1) * Table->CuAttemptStride;
+}
 
 #define TryAcquirePerfectHashTableLockExclusive(Table) \
     TryAcquireSRWLockExclusive(&Table->Lock)

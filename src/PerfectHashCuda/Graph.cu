@@ -2940,7 +2940,8 @@ GraphCuGenerateCandidate(
     )
 {
     const auto Id = Batch.HashFunctionId;
-    const ULONGLONG Attempt = Batch.Attempt + Lane;
+    const ULONG Step = Batch.Reserved ? Batch.Reserved : 1u;
+    const ULONGLONG Attempt = Batch.Attempt + (ULONGLONG)Lane * Step;
     const ULONGLONG Subsequence = Batch.Subsequence +
                                   (ULONGLONG)Lane * Batch.Stride;
     const bool ShiftR = Id == PerfectHashHashMultiplyShiftRFunctionId;
@@ -3194,7 +3195,8 @@ HRESULT
 GraphCuLaunchBatch(
     _In_ PPH_CU_BATCH Batch,
     _In_ CU_STREAM Stream,
-    _In_ ULONG Limit
+    _In_ ULONG Limit,
+    _In_ BOOLEAN Sharded
     )
 {
     PVOID Args[] = { Batch };
@@ -3208,7 +3210,8 @@ GraphCuLaunchBatch(
     cudaError_t LaunchErr;
     HRESULT Result;
 
-    if (!Batch || Batch->SizeOfStruct != sizeof(*Batch) || Batch->Reserved ||
+    if (!Batch || Batch->SizeOfStruct != sizeof(*Batch) ||
+        Batch->Reserved != (Sharded ? Batch->Stride : 0u) ||
         !Stream || !Batch->Keys || !Batch->Vertices || !Batch->Results ||
         !Batch->Width || Batch->Width > Limit ||
         !Batch->Rows || Batch->Rows > Batch->Width ||
@@ -3216,6 +3219,15 @@ GraphCuLaunchBatch(
         Batch->NumberOfKeys > INT32_MAX || !Batch->Stride ||
         !GraphIsHashFunctionSupported(Batch)) {
         return E_INVALIDARG;
+    }
+
+    if (Sharded) {
+        ULONGLONG Span = (ULONGLONG)(Batch->Width - 1) * Batch->Stride;
+
+        if (!Batch->Attempt || Batch->Attempt > Batch->Subsequence ||
+            Batch->Subsequence > ~0ULL - Span) {
+            return E_INVALIDARG;
+        }
     }
 
     //
@@ -3285,7 +3297,7 @@ GraphCuBatchV1(
     _In_ CU_STREAM Stream
     )
 {
-    return GraphCuLaunchBatch(Batch, Stream, PH_CU_MAX_CANDIDATES);
+    return GraphCuLaunchBatch(Batch, Stream, PH_CU_MAX_CANDIDATES, FALSE);
 }
 
 EXTERN_C
@@ -3299,7 +3311,21 @@ GraphCuBatchV2(
     _In_ CU_STREAM Stream
     )
 {
-    return GraphCuLaunchBatch(Batch, Stream, PH_CU_MAX_WIDE_CANDIDATES);
+    return GraphCuLaunchBatch(Batch, Stream, PH_CU_MAX_WIDE_CANDIDATES, FALSE);
+}
+
+EXTERN_C
+#ifdef PH_WINDOWS
+__declspec(dllexport)
+#endif
+HOST
+HRESULT
+GraphCuBatchV3(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream
+    )
+{
+    return GraphCuLaunchBatch(Batch, Stream, PH_CU_MAX_WIDE_CANDIDATES, TRUE);
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab filetype=cuda formatoptions=croql   :

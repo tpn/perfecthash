@@ -49,6 +49,60 @@ replays. `GpuAndCpuIsAcyclicSuccess` counts successful comparisons.
 GPU peel, even when the GPU order is also invalid. The last two counters
 stay zero unless the CPU acyclicity check runs.
 
+## Splitting a search across independent processes
+
+A single deterministic, GPU-only Chm02 solve already divides each batch
+among its eligible devices. For separate processes, use
+`--CuAttemptShard=R,W`. Both values are unsigned decimal 32-bit integers.
+Choose a common shard count `W` and assign each process a distinct rank
+`R` from zero through `W - 1`. Use identical keys, graph settings, Philox
+seed and base subsequence. Give each process its own output directory.
+Workers can share the input keys file. Shards leave its `.TableSize`
+sidecar untouched even when saving tables.
+
+For example, rank 3 of 8 on GPU 3 can search its share of the first
+one million global attempts with this command.
+
+```sh
+CUDA_VISIBLE_DEVICES=3 PerfectHashCreate keys.keys out3 Chm02 Mulshrolate2RX And 1 \
+    --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
+    --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=3,8 \
+    --SkipMemoryCoverageInFirstGraphWinsMode --AttemptsBeforeTableResize=125000 \
+    --InitialNumberOfTableResizes=0 --MaxNumberOfTableResizes=0
+```
+
+Local attempt `L` starts at 1. Its global attempt is
+`1 + R + (L - 1) * W`. Rank 3 visits 4, 12, 20 and so on. Its ninth draw
+uses the seed rules for global attempt 68. The CSV reports local
+`Attempts` and `AttemptThatFoundBestGraph`. On success,
+`RngWinningSubsequence` is the common `--RngSubsequence` (default zero)
+plus the global attempt. Distinct positions can produce equal seed values.
+
+Rank throughput may vary. With eight shards and default seed normalization,
+ranks 3 and 7 use only raw draws after global attempt 64 because they own
+every fourth position. This preserves the original single-process sequence.
+
+To cover a prefix of length `N`, give each rank `floor(N / W)` attempts
+and add one for ranks below `N % W`. Omit ranks with zero work. Each
+process stops at its own first winner or limit. A winner is the earliest
+in the global sequence only once every earlier position has been checked.
+
+Sharding requires a deterministic GPU-only Chm02 search, first winner
+with memory coverage skipped. Use the same positive value for the
+positional maximum concurrency and `--CuConcurrency`. Give each rank a local
+`--AttemptsBeforeTableResize` from 1 through 4,294,967,295 and set
+`--MaxNumberOfTableResizes=0`. Use zero initial resizes, zero RNG offsets
+and zero `--CuRngSubsequence`. Avoid previous table sizes, random or
+pinned seeds, deadlines and alternate stopping rules. If specifying
+`--CuRngSeed`, match `--RngSeed`. A range that would wrap the 64-bit
+subsequence is rejected.
+
+When a shard cannot batch, one solver checks the same positions in order
+using scalar CUDA regardless of `--CuConcurrency`. This includes older
+CUDA libraries and runs with `--CompareGpuAndCpuGraphs`. If the local
+budget runs out without a winner, the CSV reports
+`PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED`.
+
 ## Original branch goals
 
 - Fix correctness blockers in the existing `Chm02` CUDA path.

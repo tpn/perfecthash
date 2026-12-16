@@ -1196,6 +1196,8 @@ Return Value:
     Context->State.BestMemoryCoverageForKeysSubset = FALSE;
     Context->UserSeeds = NULL;
     Context->SeedMasks = NULL;
+    Context->Seed3Byte1MaskCounts = NULL;
+    Context->Seed3Byte2MaskCounts = NULL;
 
     //
     // Suppress concurrency warnings.
@@ -2272,6 +2274,14 @@ Return Value:
     BOOLEAN UseRandomStartSeed;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
 
+    //
+    // An omitted generator or position uses the same defaults on a
+    // reused context as on a fresh one.
+    //
+
+    Context->RngId = RNG_DEFAULT_ID;
+    Context->RngSubsequence = 0;
+    Context->RngOffset = 0;
     SawRngSeed = FALSE;
     Flags.AsULong = 0;
 

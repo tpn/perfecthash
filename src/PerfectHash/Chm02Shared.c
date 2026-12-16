@@ -2034,6 +2034,16 @@ ResetChm02Batch(
     //
 
     Runtime->UseBatch = FALSE;
+
+    //
+    // A shard must commit attempts in order even when only scalar
+    // solving is available.
+    //
+
+    if (Table->CuAttemptStride && !Runtime->Ordered) {
+        Runtime->Ordered = TRUE;
+        return;
+    }
     if (!Runtime->Ordered || Table->MaxSolveTimeInSeconds ||
         !Runtime->LaunchBatch || !Runtime->MemoryInfo) {
         return;

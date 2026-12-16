@@ -934,6 +934,23 @@ FinishedSolution:
         goto Error;
     }
 
+    //
+    // The local attempt counter alone cannot identify a shard winner.
+    // Record the global Philox subsequence as in the POSIX path.
+    //
+
+    if (Table->CuAttemptStride) {
+        PRNG Rng = Graph->Rng;
+
+        Table->RngSeed = Rng->Seed;
+        Table->RngSubsequence = Rng->Subsequence;
+        Table->RngOffset = Rng->Offset;
+        Result = Rng->Vtbl->GetCurrentOffset(Rng, &Table->RngCurrentOffset);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
+
     if (!FirstSolvedGraphWins(Context)) {
         if (IsUsingAssigned16(Graph)) {
             Table->State.CoverageUsesAssigned16 = TRUE;

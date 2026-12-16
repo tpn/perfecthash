@@ -12,6 +12,8 @@
 ## Unreleased
 
 ### Added
+- Added `--CuAttemptShard=R,W` to split a fixed-size Chm02 Philox search
+  across independent GPU processes. [Each rank searches every Wth attempt](docs/chm02-cuda-mainline.md#splitting-a-search-across-independent-processes).
 - Added `--BinaryOnly` to create and bulk create. It saves the table and
   its `:Info` metadata without generating source files or build projects.
   Successful binary-only reruns archive the previous table directory
@@ -98,6 +100,14 @@
   import package and CLI entry point remain `perfecthash` and `ph`.
 
 ### Fixed
+- `--AttemptsBeforeTableResize` rejects invalid or overflowing unsigned
+  32-bit values so the requested search budget cannot silently wrap.
+- RNG and CUDA RNG seeds, subsequences and offsets now preserve hexadecimal
+  values on platforms where a second decimal conversion read them as zero.
+  Replaying a command with hexadecimal inputs can therefore change the
+  result. Negative, malformed or overflowing values are rejected. A leading
+  `+` is still accepted. Reusing a context now restores the default
+  Philox generator, zero subsequence and zero offset for omitted options.
 - When CMake warns that it disabled CUDA because it could not find a
   compiler or toolkit, the CPU build no longer references GPU symbols.
 - Chm02 reports worker failures to the caller and discards failed GPU

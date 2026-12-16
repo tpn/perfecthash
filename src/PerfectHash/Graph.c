@@ -5740,6 +5740,7 @@ ResetBuffers:
     // RNG subsequence was (via --RngSubsequence=N, or 0 default), plus the
     // current solving attempt (Graph->Attempt).  The Chm02 CPU oracle takes
     // the second subsequence of the GPU/CPU pair for each reserved attempt.
+    // A shard uses the same global attempt for the GPU and its oracle.
     //
     // (Remember that the PRNG we support, Philox4x3210, is primarily included
     // in order to yield consistent benchmarking environments.  If actual graph
@@ -5755,7 +5756,10 @@ ResetBuffers:
         Context->RngId,
         &Context->RngFlags,
         Context->RngSeed,
-        Context->RngSubsequence + Graph->Attempt + ReservedAttempt,
+        Context->RngSubsequence +
+            (Context->Table->CuAttemptStride ?
+             GetSeedAttempt(Context->Table, Graph->Attempt) :
+             Graph->Attempt + ReservedAttempt),
         Context->RngOffset
     );
 
@@ -5952,6 +5956,7 @@ Return Value:
     ULONG SizeInBytes;
     ULONG NumberOfSeeds;
     BOOLEAN UseNormalizedSeeds;
+    ULONGLONG SeedAttempt;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_CONTEXT Context;
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS Params;
@@ -6053,10 +6058,11 @@ Return Value:
     // (< HashShift).
     //
 
+    SeedAttempt = GetSeedAttempt(Table, Graph->Attempt);
     UseNormalizedSeeds = (
         !IsDisableOddSeeds(Table) &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
-        !(Graph->Attempt > 64ULL && (Graph->Attempt & 3ULL) == 0ULL)
+        !(SeedAttempt > 64ULL && (SeedAttempt & 3ULL) == 0ULL)
     );
 
     if (UseNormalizedSeeds != FALSE) {
@@ -6162,7 +6168,7 @@ Return Value:
     if (UseNormalizedSeeds != FALSE &&
         Table->State.UsingBipartite == FALSE &&
         Table->State.UsingFastRange == FALSE &&
-        (Graph->Attempt & 1ULL) == 0ULL &&
+        (SeedAttempt & 1ULL) == 0ULL &&
         (Graph->Seeds[0] & 1u) != 0u &&
         (Graph->Seeds[1] & 1u) != 0u) {
 

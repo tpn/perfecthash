@@ -346,6 +346,7 @@ def run_chm02(
     extra_env: dict[str, str] | None = None,
     require_debug_tokens: bool = True,
     expected_result: str = "S_OK",
+    workers: int = 1,
 ) -> tuple[dict[str, str], str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
@@ -363,8 +364,8 @@ def run_chm02(
         "Chm02",
         hash_name,
         "And",
-        "1",
-        "--CuConcurrency=1",
+        str(workers),
+        f"--CuConcurrency={workers}",
         *extra_args,
     ]
     res = subprocess.run(
@@ -439,6 +440,39 @@ def check_philox_offset(exe: str, root: Path) -> None:
             raise AssertionError(f"Unexpected Philox winner {debug=} {winner=}")
         table, = out.glob("*/*.pht1")
         verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
+def check_shard_output(exe: str, root: Path) -> None:
+    # Use the raw winner from CheckAttemptShard. A concurrent creator may
+    # have opened the shared size file without extending it yet.
+    keys = [
+        1 + i * 4 + ((((i ^ (i >> 7)) * 0x9E3779B9) & 0xFFFFFFFF) >> 30)
+        for i in range(3008)
+    ]
+    path = root / "Shard.keys"
+    write_keys(path, keys)
+    sidecar = Path(f"{path}:Chm02_Mulshrolate2RX_And.TableSize")
+    sidecar.write_bytes(b"")
+    # Force scalar comparisons with two configured GPU solvers. Only
+    # one may reserve attempts, including the winning ninth draw.
+    out = root / "shard"
+    row, _ = run_chm02(
+        exe, path, out, "Mulshrolate2RX",
+        ["--BinaryOnly", "--UseFastRange", "--Rng=Philox43210",
+         "--RngSeed=0x3039", "--RngSubsequence=0x728", "--CuAttemptShard=3,8",
+         "--AttemptsBeforeTableResize=9", "--MaxNumberOfTableResizes=0",
+         "--SkipMemoryCoverageInFirstGraphWinsMode", "--CuDevices=0,0",
+         "--CompareGpuAndCpuGraphs"],
+        require_debug_tokens=False,
+        workers=2,
+    )
+    if int(row["GpuAndCpuAddKeysSuccess"]) != 9:
+        raise AssertionError("Expected nine scalar shard comparisons")
+    winner = int(row["RngWinningSubsequence"], 0)
+    if sidecar.read_bytes() or int(row["Attempts"]) != 9 or winner != 1900:
+        raise AssertionError("Shard changed the size file or the winning draw")
+    table, = out.glob("*/*.pht1")
+    verify_loaded_pht1_via_table_index(exe, table, keys)
 
 
 def check_high_degree_scalar(exe: str, root: Path) -> None:
@@ -696,6 +730,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
         check_philox_offset(exe, root)
+        check_shard_output(exe, root)
         check_high_degree_scalar(exe, root)
         check_failed_rebuild(exe, root, sys.argv[4] if len(sys.argv) > 4 else None)
         check_warp_collisions(exe, root)

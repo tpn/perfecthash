@@ -412,12 +412,14 @@ Return Value:
     }
 
     //
+    // Fixed-size shard workers may share a keys file. They never need
+    // to read or write its table size, even with file output enabled.
     // NoFileIo only needs the sidecar if a previous size was requested.
     // In that case, pass NULL for the writable file to keep it read-only.
     //
 
     RequestedNumberOfTableElements = &Table->RequestedNumberOfTableElements;
-    if (Keys->File && Keys->File->Path &&
+    if (!Table->CuAttemptStride && Keys->File && Keys->File->Path &&
         (!TableCreateFlags.NoFileIo || TableCreateFlags.UsePreviousTableSize)) {
 
         Result = PerfectHashKeysLoadTableSize(
@@ -674,9 +676,13 @@ Return Value:
     BOOLEAN SawResizeLimit = FALSE;
     BOOLEAN SawInitialResizes = FALSE;
     BOOLEAN SawResizeThreshold = FALSE;
+    BOOLEAN IncompatibleShard = FALSE;
+    ULONG CuConcurrency = 0;
+    BOOLEAN IncompatibleCuRng = FALSE;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
     PPERFECT_HASH_CONTEXT Context;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Shard = NULL;
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParams;
 
     //
@@ -696,6 +702,8 @@ Return Value:
 
     GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
     FixedAttempts = 0;
+    Table->CuAttemptRank = 0;
+    Table->CuAttemptStride = 0;
     Context->FixedAttempts = 0;
     Context->SolveDeadlineMilliseconds = 0;
     Table->MaxSolveTimeInSeconds = 0;
@@ -709,6 +717,45 @@ Return Value:
         if (Param == NULL) {
             return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
         }
+    }
+
+    //
+    // Reject incompatible coverage, resize and weighted seed options
+    // before updating the context, even when the shard is last.
+    // An ordinary retry on this context must not inherit them.
+    //
+
+    for (Index = 0; Index < Count; Index++) {
+        PPERFECT_HASH_TABLE_CREATE_PARAMETER Item = &Param[Index];
+        PERFECT_HASH_TABLE_CREATE_PARAMETER_ID Id = Item->Id;
+
+        if (Id == TableCreateParameterCuAttemptShardId) {
+            if (Shard ||
+                Item->AsCuAttemptShard[0] >= Item->AsCuAttemptShard[1]) {
+                return E_INVALIDARG;
+            }
+            Shard = Item;
+            continue;
+        }
+        if (IsSeedMaskCountParameter(Id) ||
+            Id == TableCreateParameterBestCoverageTargetValueId ||
+            Id == TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId ||
+            ((Id == TableCreateParameterInitialNumberOfTableResizesId ||
+              Id == TableCreateParameterMaxNumberOfTableResizesId) &&
+             Item->AsULong)) {
+            IncompatibleShard = TRUE;
+        }
+    }
+
+    if (Shard) {
+        if (IncompatibleShard || Table->TableCreateFlags.FindBestGraph ||
+            TableCreateParams->Flags.HasSeedMaskCounts) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        }
+        Table->CuAttemptRank = Shard->AsCuAttemptShard[0];
+        Table->CuAttemptStride = Shard->AsCuAttemptShard[1];
+        Context->State.HasBestCoverageTargetValue = FALSE;
+        Context->InitialResizes = 0;
     }
 
     for (Index = 0; Index < Count; Index++, Param++) {
@@ -836,17 +883,33 @@ Return Value:
 
                 break;
 
-            case TableCreateParameterCuRngId:
-            case TableCreateParameterCuRngSeedId:
+            case TableCreateParameterCuAttemptShardId:
+                // Handled before applying the parameters.
+                break;
+
+            case TableCreateParameterCuConcurrencyId:
+                CuConcurrency = Param->AsULong;
+                break;
+
             case TableCreateParameterCuRngSubsequenceId:
             case TableCreateParameterCuRngOffsetId:
+                IncompatibleCuRng |= (Param->AsULongLong != 0);
+                break;
+
+            case TableCreateParameterCuRngSeedId:
+                IncompatibleCuRng |= (Param->AsULongLong != Context->RngSeed);
+                break;
+
+            case TableCreateParameterCuNumberOfRandomHostSeedsId:
+                IncompatibleCuRng = TRUE;
+                break;
+
+            case TableCreateParameterCuRngId:
             case TableCreateParameterCuDevicesId:
             case TableCreateParameterCuPtxPathId:
-            case TableCreateParameterCuConcurrencyId:
             case TableCreateParameterCuDevicesBlocksPerGridId:
             case TableCreateParameterCuCudaDevRuntimeLibPathId:
             case TableCreateParameterCuDevicesThreadsPerBlockId:
-            case TableCreateParameterCuNumberOfRandomHostSeedsId:
             case TableCreateParameterCuDevicesKernelRuntimeTargetInMillisecondsId:
 
                 //
@@ -884,7 +947,6 @@ Return Value:
                 }
                 SawAutoResize = TRUE;
                 Table->AutoResizeWhenKeysToEdgesRatioExceeds = Param->AsDouble;
-                Table->State.AutoResize = TRUE;
                 break;
 
             case TableCreateParameterRemarkId:
@@ -1150,6 +1212,31 @@ Return Value:
     }
 
     //
+    // Only shard a fixed-size first-winner Philox search. The local
+    // threshold and stride are both ULONG. Computing the last global
+    // attempt is safe even for UINT32_MAX shards, but adding a base
+    // to the Philox subsequence could wrap into a different shard.
+    //
+
+    if (Table->CuAttemptStride) {
+        if (Table->AlgorithmId != PerfectHashChm02AlgorithmId ||
+            CuConcurrency != Context->MaximumConcurrency ||
+            !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
+            Table->MaxSolveTimeInSeconds ||
+            Context->RngId != PerfectHashRngPhilox43210Id ||
+            Context->RngFlags.UseRandomStartSeed ||
+            Context->RngOffset || IncompatibleCuRng || Context->UserSeeds ||
+            Table->TableCreateFlags.UsePreviousTableSize ||
+            SawAutoResize || Context->InitialResizes ||
+            !SawResizeLimit || Context->ResizeLimit ||
+            !SawResizeThreshold || !Context->ResizeTableThreshold ||
+            Context->RngSubsequence >
+                ~0ULL - GetSeedAttempt(Table, Context->ResizeTableThreshold)) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        }
+    }
+
+    //
     // Validate GraphImpl.
     //
 
@@ -1171,6 +1258,12 @@ Return Value:
 
     Table->CTypeNames = (PCSTRING)&NtTypeNames;
 
+    //
+    // Publish only the current request's resize policy. A failed create
+    // can be retried on the same table.
+    //
+
+    Table->State.AutoResize = SawAutoResize;
     if (!SawAutoResize) {
         Table->AutoResizeWhenKeysToEdgesRatioExceeds = 0.0;
     }
