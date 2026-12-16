@@ -13,11 +13,31 @@ function(require_game_api target source)
     set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_REQUIRED_LIBRARIES PerfectHash::${target} ${ARGN})
-    unset(GAME_API_LINKS CACHE)
-    check_cxx_source_compiles("${source}" GAME_API_LINKS)
-    if(NOT GAME_API_LINKS)
-        message(FATAL_ERROR "Reinstall ${target} with the 64-bit CompactPilot API")
+    set(configs "${CMAKE_CONFIGURATION_TYPES}")
+    if(NOT configs)
+        set(configs "${CMAKE_BUILD_TYPE}")
     endif()
+    if(NOT configs)
+        set(configs NOCONFIG)
+    endif()
+    foreach(config IN LISTS configs)
+        set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
+        unset(GAME_API_LINKS CACHE)
+        check_cxx_source_compiles("${source}" GAME_API_LINKS)
+        if(NOT GAME_API_LINKS)
+            message(FATAL_ERROR "Reinstall ${target} with the 64-bit CompactPilot API and native probe support")
+        endif()
+        if(WIN32 AND target STREQUAL "PerfectHashCuda")
+            string(TOUPPER "LOCATION_${config}" location)
+            get_target_property(dll PerfectHash::PerfectHashCuda "${location}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${dll}")
+            ph_check_device_dll("${dll}" valid)
+            if(NOT valid)
+                message(FATAL_ERROR "Cannot verify device-key exports in ${dll}. "
+                    "Use a matching CUDA SDK and dumpbin or objdump.")
+            endif()
+        endif()
+    endforeach()
 endfunction()
 require_game_api(PerfectHashOnlineCore [=[
     #include <PerfectHash/PerfectHashOnlineJit.h>
@@ -27,6 +47,15 @@ require_game_api(PerfectHashOnlineCore [=[
         auto volatile metrics = &PhOnlineJitGetTableMetrics;
         auto volatile compile = &PhOnlineJitCompileTable;
         static_assert(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT != 0);
+        // This header marker shipped with native Pilot probes in 2b17e1cd.
+        // It is present in CPU-only SDKs too. Older compile calls silently
+        // returned success without installing native code.
+        #ifndef PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS
+        #error SDK predates native CompactPilot compilation
+        #endif
+        (void)PhOnlineJitHashXorShiftMultiplyRX;
+        (void)PhOnlineJitBackendRawDogJit;
+        (void)PhOnlineJitMaxIsaAuto;
         return !(create && index64 && metrics && compile);
     }
 ]=])
@@ -83,6 +112,9 @@ option(GAME_CUDA "Build the CUDA spatial benchmark" OFF)
 if(GAME_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
+    if(WIN32)
+        include(cmake/CheckDeviceDll.cmake)
+    endif()
     require_game_api(PerfectHashCuda [=[
         #include <PerfectHash/PerfectHashOnlineJit.h>
         #if !__has_include(<PerfectHash/PerfectHashCudaDeviceView.cuh>)
@@ -100,6 +132,18 @@ if(GAME_CUDA)
         PerfectHash::PerfectHashCuda CUDA::cudart)
     set_target_properties(game-spatial PROPERTIES CUDA_STANDARD 17
         CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
+    if(WIN32)
+        if(MSVC AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+            target_compile_options(game-spatial PRIVATE -Xcompiler=/Zc:preprocessor)
+        endif()
+        add_custom_target(game-cuda-runtime
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:game-spatial>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
+                "$<TARGET_FILE_DIR:game-spatial>"
+            DEPENDS "$<TARGET_FILE:PerfectHash::PerfectHashCuda>" VERBATIM)
+        add_dependencies(game-spatial game-cuda-runtime)
+    endif()
     if(UNIX)
         set_property(TARGET game-spatial APPEND PROPERTY BUILD_RPATH
             "$<TARGET_FILE_DIR:CUDA::cudart>")

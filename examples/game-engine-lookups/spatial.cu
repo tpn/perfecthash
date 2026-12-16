@@ -155,8 +155,8 @@ std::vector<Row> Values(Row Count)
 
 void RunGraph(Benchmark &B, bool Best)
 {
-    const auto Start = Clock::now();
     Graph G(B.S, Best ? "sector.bin" : "first.bin");
+    const auto Start = Clock::now();
     Buffer<Shard> Directory(G.Shards);
     Buffer<Row> Assigned(G.Assigned), Data(Values(B.Count));
     Chm Map{Directory.Data, Assigned.Data, B.Keys.Data, Data.Data};

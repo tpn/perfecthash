@@ -9,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 
-from cook import cook
+import numpy as np
+
+from cook import cook, cook_keys, spread
 
 
 def check(bench, root, cuco):
@@ -47,8 +49,30 @@ def check(bench, root, cuco):
         raise RuntimeError("truncated graph accepted or wrong error")
 
 
+def check_shards(bench, root, exe):
+    # Two planes differing only in z bit 10 (Morton bit 32).
+    # The first camera ray crosses the second plane at (1619,1619,1366).
+    axis = spread(np.arange(1619, 1843, dtype=np.int64))
+    plane = (axis[:, None] | (axis << 1) | (spread(342) << 2)).ravel()
+    plane.sort()
+    keys = np.concatenate([plane, plane | (1 << 32)]).astype("<u8")
+    cook_keys(root, exe, 4096, keys)
+    result = subprocess.run([bench, root, "1", "1"], check=True,
+                            stdout=subprocess.PIPE, text=True)
+    rows = list(csv.DictReader(result.stdout.splitlines()))
+    cameras = [r for r in rows if r["workload"] == "camera-4096" and
+               r["method"] in ("chm-first", "chm-sector")]
+    if len(cameras) != 2 or any(r["misses"] != "63" or r["errors"] != "0"
+                               for r in cameras):
+        raise ValueError(cameras)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        cook(directory, Path(sys.argv[1]).resolve(strict=True), 256)
+        exe = Path(sys.argv[1]).resolve(strict=True)
+        cook(directory, exe, 256)
         check(sys.argv[2], directory, "--cuco" in sys.argv)
+        shards = directory / "shards"
+        shards.mkdir()
+        check_shards(sys.argv[2], shards, exe)

@@ -74,7 +74,10 @@ def seeds(row, prefix=""):
 
 
 def cook(root, exe, dim):
-    keys = shell(dim)
+    cook_keys(root, exe, dim, shell(dim))
+
+
+def cook_keys(root, exe, dim, keys):
     keys.tofile(root / "morton.bin")
     bounds = np.searchsorted(keys, np.arange(17, dtype=np.uint64) << 32)
     first = {}

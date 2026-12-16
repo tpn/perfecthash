@@ -1,7 +1,9 @@
 # Game engine cook-time lookups
 
 Build a table offline and pay for exact membership checks at runtime.
-Use a current C++17 SDK with 64-bit CompactPilot support. To install
+Use matching headers and libraries from this checkout, including the
+64-bit CompactPilot native probe API introduced in `2b17e1cd`. Older
+SDKs could report success without installing a native probe. To install
 it and build the standalone CPU example, run these commands from the
 repository root. For spatial lookups also pass
 `-DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native` to the
@@ -20,7 +22,9 @@ python3 examples/game-engine-lookups/crossover.py < cpu.csv
 ```
 
 Use the Release subdirectory with multi-configuration generators.
-On Windows put the matching SDK DLL directory on PATH. Add
+On Windows put the matching SDK and CUDA DLL directories on PATH.
+The CUDA build checks the selected PerfectHashCuda DLL exports with
+dumpbin or objdump and copies that DLL beside the executable. Add
 `-DGAME_ABSL=ON` with an installed Abseil package for
 `absl::flat_hash_map`. Add `-DGAME_TEST_RAWDOG=ON` to test an SDK
 with native RawDog code generation and append `--rawdog-jit` to the
@@ -139,8 +143,9 @@ The setup clock starts with sorted keys available on both host and
 device. It covers building and uploading method-specific data, plus
 the occupancy mask when used. Chm02 also charges for per-shard key
 files and solver processes, including startup, search, output and
-reading the generated tables. The intermediate benchmark image,
-score audit and scene generation are excluded. Compare setup as
+reading the generated tables. Reading and writing the intermediate
+benchmark image, auditing scores and generating the scene are excluded.
+Compare setup as
 end-to-end costs of these integration paths. Device events measure
 only the resident kernel. The pass time in ms is `pass_ns / 1e6`.
 Throughput in billions of 64-step rays/s is `rays / pass_ns`.
