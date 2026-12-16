@@ -41,6 +41,25 @@ def check(bench, assembler, folder):
     mixed = folder / "mixed.bin"
     hits.write_bytes(b"0000aaaa0000bbbb0000cccc")
     mixed.write_bytes(b"0000bbbb0000dddd0000aaaa0000bbbb")
+    offline_args = [*executable, "--compile-mode", "rawdog-ptx-reusable", "--emit-only-sm",
+                    "80", "--compact-pilot", "--keys-file", hits, "--probe-keys-file", mixed]
+    for keys in (hits, mixed):
+        before = keys.read_bytes()
+        for kind in ("direct", "symlink", "hardlink"):
+            output = keys if kind == "direct" else folder / kind
+            try:
+                if kind == "symlink":
+                    output.symlink_to(keys.name)
+                elif kind == "hardlink":
+                    os.link(keys, output)
+            except OSError as error:
+                print(f"{kind} check unavailable ({error})")
+                continue
+            run(*offline_args, "--source-out", output, offline=True, error="--source-out must")
+            if keys.read_bytes() != before:
+                raise RuntimeError(f"Offline emission changed {keys} through {kind}")
+            if output != keys:
+                output.unlink()
     for pilot in (False, True):
         if pilot:
             common = ["--compact-pilot", "--lookup-mode", "smem", "--keys-file", hits,

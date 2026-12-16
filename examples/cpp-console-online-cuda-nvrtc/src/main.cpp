@@ -32,6 +32,7 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -3636,7 +3637,18 @@ std::string describe_table_variant(options const& opts, benchmark_result const& 
 void write_source(options const& opts, std::string_view source)
 {
   if (opts.source_out_path.empty()) { return; }
-  std::ofstream out(opts.source_out_path, std::ios::binary);
+  // Offline emission can use a probe path without reading its contents.
+  // Check both inputs before opening the output with truncation.
+  namespace fs = std::filesystem;
+  fs::path const output(opts.source_out_path);
+  for (auto const* input : {&opts.keys_file, &opts.probe_keys_file}) {
+    if (input->empty()) { continue; }
+    if (output == *input ||
+        (fs::exists(output) && fs::exists(*input) && fs::equivalent(output, *input))) {
+      throw std::runtime_error("--source-out must be separate from the key and probe files");
+    }
+  }
+  std::ofstream out(output, std::ios::binary);
   if (!out) {
     throw std::runtime_error("Failed to open --source-out file: " + opts.source_out_path);
   }
