@@ -1246,7 +1246,7 @@ Return Value:
         //
         // Odd multipliers permute all words with the same number of
         // trailing zeros. If every word of one such class is present,
-        // both hash legs visit the same set of vertices. There are at
+        // a common shift gives both legs the same vertices. There are at
         // most as many vertices as edges, so an ordinary graph cannot
         // peel. The smallest classes are {0x80000000} and the pair
         // {0x40000000, 0xc0000000}. Preserve legacy graph choices.
@@ -1320,9 +1320,11 @@ Return Value:
         // Literal zero retains the existing graph selection contract.
         //
 
-        Keys->State.ProjectionNeedsBipartite = (
-            !KeysBitmap->Flags.HasZero &&
-            (Keys->Stats.KeysBitmap.Flags.HasZero || HasCompleteOrbit)
+        Keys->State.ProjectionIntroducedZero = (
+            !KeysBitmap->Flags.HasZero && Keys->Stats.KeysBitmap.Flags.HasZero
+        );
+        Keys->State.ProjectionHasCompleteOrbit = (
+            !KeysBitmap->Flags.HasZero && HasCompleteOrbit
         );
 
         //

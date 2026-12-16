@@ -593,8 +593,9 @@ TEST(PerfectHashOnlineJitTests, WideNonMinimumHighBit) {
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR graph{};
     graph.SizeOfStruct = sizeof(graph);
     ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(created, &graph), S_OK);
-    EXPECT_EQ((graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0,
-              required);
+    // No pinned pair remains on the full-width case. The solver can
+    // draw an even multiplier to avoid the high-bit self-loop.
+    EXPECT_EQ(graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, 0u);
     for (uint32_t i = 0; i < keys.size(); ++i) {
       uint32_t slot;
       ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
@@ -640,6 +641,59 @@ TEST(PerfectHashOnlineJitTests, WideOddMultiplierCycles) {
       EXPECT_EQ(slot, i);
     }
   }
+}
+
+TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  constexpr uint64_t prefix = 1ULL << 32;
+  auto solve = [&](const std::vector<uint64_t>& keys,
+                   PH_ONLINE_JIT_HASH_FUNCTION hash,
+                   const std::vector<uint32_t>& seeds, uint32_t graph_flags) {
+    ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds.data(),
+                                        static_cast<uint32_t>(seeds.size())),
+              S_OK);
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable64Ex(raw, hash, keys.data(), keys.size(),
+        PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE | graph_flags, &created),
+        S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR graph{};
+    graph.SizeOfStruct = sizeof(graph);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(created, &graph), S_OK);
+    EXPECT_EQ(graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, graph_flags);
+    for (uint32_t i = 0; i < keys.size(); ++i) {
+      uint32_t slot;
+      ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
+      EXPECT_EQ(slot, i);
+    }
+  };
+
+  // Changing one pinned even multiplier can change which graph peels.
+  std::vector<uint64_t> keys{prefix | 1, prefix | 2, prefix | 3};
+  for (unsigned bit = 2; bit <= 30; ++bit) {
+    keys.push_back(prefix | (1ULL << bit));
+  }
+  keys.push_back(prefix | 0xc0000000u);
+  solve(keys, PhOnlineJitHashMultiplyShiftRX, {0xb8672f8d, 0xeebc1456}, 0);
+  solve(keys, PhOnlineJitHashMultiplyShiftRX, {0xb8672f8d, 0xeebc148c},
+        PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE);
+
+  // MultiplyShiftR can break the cycle with different shift counts.
+  keys.clear();
+  for (unsigned bit = 1; bit <= 6; ++bit) {
+    keys.push_back(prefix | (1ULL << bit));
+    keys.push_back(prefix | (3ULL << (bit - 1)));
+  }
+  for (unsigned bit = 7; bit <= 30; ++bit) {
+    keys.push_back(prefix | (1ULL << bit) | (bit + 93));
+  }
+  keys.push_back(prefix | 0x80000000u);
+  solve(keys, PhOnlineJitHashMultiplyShiftR, {1, 1, 31u << 8}, 0);
 }
 
 TEST(PerfectHashOnlineJitTests, WideGuardWith31CriticalBits) {
@@ -878,6 +932,12 @@ TEST(PerfectHashOnlineJitTests, WideProjectionBoundaries) {
   EXPECT_EQ(PhDownsizeKeys128(raw, keys, UINT64_MAX, 32, &plan, nullptr),
             E_INVALIDARG);
   PH_ONLINE_JIT_TABLE *out = nullptr;
+  if (SIZE_MAX / sizeof(PH_KEY128) > 2000000000u) {
+    EXPECT_EQ(PhOnlineJitCreateTable128(raw, PhOnlineJitHashMultiplyShiftRX,
+                                         keys, 2000000001u, &out),
+              PH_E_TOO_MANY_KEYS);
+    EXPECT_EQ(out, nullptr);
+  }
   for (auto flags : {1u << 31,
                      PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
                          PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,

@@ -22,7 +22,8 @@ independent sort and collision check. The 32-bit fold search stops at
 `PhOnlineJitCreateTable128` uses a 32-bit projection with a bipartite CHM
 graph so a projected zero is legal. On projection exhaustion, try
 `PhOnlineJitCreateTable128Ex` with `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`
-for 64 bits. Duplicate inputs are errors. Compile the resulting table
+for 64 bits. CHM accepts at most 2,000,000,000 keys. Duplicate inputs
+are errors. Compile the resulting table
 normally. RawDog runs on the projected word. The wrapper owns both original
 words per slot and checks them in `PhOnlineJitFind128` and
 `PhOnlineJitFind128Batch`. Check the return status before using the output.
@@ -41,14 +42,23 @@ tries dropping constant ones and then selecting critical positions only if
 the old mask exceeds 32 bits. A spare bit can keep a nonzero minimum
 from becoming zero. The loader skips that guard if it would produce
 `0x80000000`, which maps to the same vertex on both legs with odd
-multipliers. Odd multipliers also permute the pair `0x40000000` and
-`0xc0000000`, so the two edges always loop or coincide on an ordinary
-graph. More generally, odd multiplication permutes all 32-bit words with
-a given number of trailing zeros. If a new projection of nonzero keys
-includes a complete such class or zero, the loader selects a bipartite
-graph for multiplicative CHM with And masking. Modulus masking cannot use it
-and returns `PH_E_NOT_IMPLEMENTED`. Literal zero retains the existing
-requirement to request a bipartite graph or FastRange.
+multipliers and equal shifts. A new projection of nonzero keys that
+includes zero selects a bipartite graph for multiplicative CHM with And
+masking. Modulus masking cannot use that graph and returns
+`PH_E_NOT_IMPLEMENTED`. Literal zero retains the existing requirement
+to request a bipartite graph or FastRange.
+
+An odd multiplier permutes all 32-bit words with a given number of
+trailing zeros. For example, multiplying `0x40000000` and `0xc0000000`
+by an odd value can only preserve or exchange the pair. With identical
+shifts the two edges always loop or coincide on an ordinary graph.
+When a new projection contains a complete such class, CHM uses separate
+vertex ranges if the caller pins both multipliers odd in MultiplyShiftRX,
+or additionally pins equal nonzero shifts in MultiplyShiftR or equal
+nonzero rotations in Mulshrolate2RX. Otherwise the ordinary solver can
+try other seeds or transforms. With fixed seeds and no resizes, one
+graph may solve where another exhausts its search. Use
+`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` to select split ranges explicitly.
 
 ## Reproduce
 

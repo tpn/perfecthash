@@ -1467,7 +1467,8 @@ BuildFromDevice(
     if (!IsDeviceBuffer(Keys, alignof(KeyType), Owner.Device) ||
         (Options.OrderedKeys &&
          (!ExportKeys ||
-          !IsDeviceBuffer(Options.OrderedKeys, alignof(KeyType), Owner.Device) ||
+          !IsDeviceBuffer(Options.OrderedKeys, alignof(KeyType),
+                          Owner.Device) ||
           Overlap(Keys, KeyBytes, Options.OrderedKeys, KeyBytes))) ||
         (Options.SlotToRowId &&
          (!ExportRows ||

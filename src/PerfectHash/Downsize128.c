@@ -362,6 +362,10 @@ PhOnlineJitCreateTable128Ex(
         return Result;
     }
 
+    if (!Pilot && NumberOfKeys > PH_MAXIMUM_CHM_KEYS) {
+        return PH_E_TOO_MANY_KEYS;
+    }
+
     CheckSorted = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0);
     SortPairs = (!Pilot &&
                  !(Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER));

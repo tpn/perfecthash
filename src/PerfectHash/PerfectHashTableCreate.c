@@ -18,12 +18,6 @@ Abstract:
 #include "stdafx.h"
 
 //
-// Cap the maximum key set size we're willing to process to 2 billion.
-//
-
-#define MAXIMUM_NUMBER_OF_KEYS 2000000000
-
-//
 // Define the threshold for how many attempts need to be made at finding a
 // perfect hash solution before we double our number of vertices and try again.
 //
@@ -67,6 +61,67 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 //
 // Begin method implementations.
 //
+
+//
+// A complete class of projected words forces a cycle only if the two
+// multipliers are pinned odd and both products use the same transform.
+// Leave the ordinary graph available when seed search can break the
+// cycle. Callers can always request a bipartite graph explicitly.
+//
+
+static
+BOOLEAN
+PhProjectionForcesCycle(
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
+    )
+{
+    HRESULT Result;
+    PVALUE_ARRAY Seeds;
+    ULONG Counts;
+    ULONG First;
+    ULONG Second;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Param = NULL;
+
+    if (!Parameters) {
+        return FALSE;
+    }
+
+    Result = GetTableCreateParameterForId(Parameters,
+                                          TableCreateParameterSeedsId,
+                                          &Param);
+    if (Result != S_OK) {
+        return FALSE;
+    }
+
+    Seeds = &Param->AsValueArray;
+    if (Seeds->ValueSizeInBytes != sizeof(ULONG) ||
+        Seeds->NumberOfValues < 2 || !Seeds->Values ||
+        !(Seeds->Values[0] & Seeds->Values[1] & 1u)) {
+        return FALSE;
+    }
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+        return TRUE;
+    }
+
+    //
+    // MultiplyShiftR and Mulshrolate2RX can shift or rotate each leg
+    // independently. A zero seed byte leaves that choice to the solver.
+    //
+
+    if (Seeds->NumberOfValues < 3) {
+        return FALSE;
+    }
+    Counts = Seeds->Values[2];
+    if (HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
+        Counts >>= 8;
+    } else if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId) {
+        return FALSE;
+    }
+    First = Counts & 31u;
+    Second = (Counts >> 8) & 31u;
+    return (First != 0 && First == Second);
+}
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
 
@@ -201,7 +256,7 @@ Return Value:
         return E_POINTER;
     }
 
-    if (Keys->NumberOfKeys.QuadPart > MAXIMUM_NUMBER_OF_KEYS) {
+    if (Keys->NumberOfKeys.QuadPart > PH_MAXIMUM_CHM_KEYS) {
         return PH_E_TOO_MANY_KEYS;
     }
 
@@ -328,10 +383,12 @@ Return Value:
     // flags and modulus masking before invoking the solver.
     //
 
-    if (Keys->State.ProjectionNeedsBipartite &&
-        (AlgorithmId == PerfectHashChm01AlgorithmId ||
+    if ((AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
-        IsGoodPerfectHashHashFunctionId(HashFunctionId)) {
+        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
+        (Keys->State.ProjectionIntroducedZero ||
+         (Keys->State.ProjectionHasCompleteOrbit &&
+          PhProjectionForcesCycle(HashFunctionId, TableCreateParameters)))) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 

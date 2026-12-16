@@ -25,6 +25,7 @@ Abstract:
 
 #define DEFAULT_KEY_SIZE_IN_BYTES sizeof(ULONG)
 #define DEFAULT_KEY_TYPE LongType
+#define PH_MAXIMUM_CHM_KEYS 2000000000u
 
 //
 // Define the PERFECT_HASH_KEYS_FLAGS structure.
@@ -40,11 +41,12 @@ typedef union _PERFECT_HASH_KEYS_STATE {
         ULONG Loaded:1;
 
         //
-        // A new projection produced zero or the isolated high bit.
+        // Hazards of a new projection. Preserve legacy graph choices.
         //
 
-        ULONG ProjectionNeedsBipartite:1;
-        ULONG Unused:30;
+        ULONG ProjectionIntroducedZero:1;
+        ULONG ProjectionHasCompleteOrbit:1;
+        ULONG Unused:29;
     };
 
     LONG AsLong;
