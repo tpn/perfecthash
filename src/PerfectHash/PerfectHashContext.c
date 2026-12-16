@@ -161,8 +161,16 @@ PerfectHashContextClearCommandLine(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
+    //
+    // Context methods hold CommandLineLock across CSV output. A caller
+    // using Table->Create directly holds only the context lock while the
+    // file workers copy the command. Take the locks in creation order.
+    //
+
     AcquireSRWLockExclusive(&Context->CommandLineLock);
+    AcquireSRWLockExclusive(&Context->Lock);
     PerfectHashContextReplaceCommandLine(Context, EmptyCommandLine);
+    ReleaseSRWLockExclusive(&Context->Lock);
     ReleaseSRWLockExclusive(&Context->CommandLineLock);
 }
 
@@ -183,13 +191,18 @@ PerfectHashContextSaveCommandLine(
     }
     CopyMemory(Copy, CommandLine, Count * sizeof(WCHAR));
 
-    if (!TryAcquireSRWLockExclusive(&Context->CommandLineLock)) {
-        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Copy);
-        return PH_E_CONTEXT_LOCKED;
+    if (TryAcquireSRWLockExclusive(&Context->CommandLineLock)) {
+        if (TryAcquirePerfectHashContextLockExclusive(Context)) {
+            PerfectHashContextReplaceCommandLine(Context, Copy);
+            ReleasePerfectHashContextLockExclusive(Context);
+            ReleaseSRWLockExclusive(&Context->CommandLineLock);
+            return S_OK;
+        }
+        ReleaseSRWLockExclusive(&Context->CommandLineLock);
     }
-    PerfectHashContextReplaceCommandLine(Context, Copy);
-    ReleaseSRWLockExclusive(&Context->CommandLineLock);
-    return S_OK;
+
+    Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Copy);
+    return PH_E_CONTEXT_LOCKED;
 }
 
 //
@@ -1155,7 +1168,7 @@ Return Value:
     RELEASE(Context->BulkCreateCsvFile);
     RELEASE(Context->BaseOutputDirectory);
     RELEASE(Context->Cu);
-    PerfectHashContextClearCommandLine(Context);
+    PerfectHashContextReplaceCommandLine(Context, EmptyCommandLine);
     RELEASE(Context->Allocator);
     RELEASE(Context->Rtl);
 }
