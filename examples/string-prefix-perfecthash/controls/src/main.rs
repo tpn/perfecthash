@@ -227,8 +227,10 @@ fn main() {
     // from the last short line. Keep the extra bytes in the allocation.
     let key_len = key_data.len();
     let query_len = query_data.len();
-    key_data.push_str(&" ".repeat(16));
-    query_data.push_str(&" ".repeat(16));
+    if args[3] == "exact" {
+        key_data.push_str(&" ".repeat(16));
+        query_data.push_str(&" ".repeat(16));
+    }
     let keys: Vec<_> = key_data[..key_len].lines().map(str::as_bytes).collect();
     assert!(!keys.is_empty() && keys.len() <= MISS as usize);
     assert!(keys.iter().all(|k| k.is_ascii() && !k.is_empty()));

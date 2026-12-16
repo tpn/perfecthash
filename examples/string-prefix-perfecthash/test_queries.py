@@ -64,6 +64,13 @@ class QueryTest(unittest.TestCase):
             queries.write_bytes(b"0\tabcdeX\n1\tabcdefg\n4294967295\tc\n")
             args = [self.benchmark, str(keys), str(queries), "longest"]
             result = subprocess.run(args, check=True, capture_output=True)
+            # Reading a directory either fails to open or fails at read.
+            unreadable = subprocess.run(
+                [self.benchmark, str(keys), root, "longest"], capture_output=True
+            )
+            self.assertNotEqual(unreadable.returncode, 0)
+            self.assertEqual(unreadable.stdout, b"")
+            self.assertIn(b"input", unreadable.stderr)
             rows = [line.split(b",") for line in result.stdout.splitlines()]
             self.assertEqual(
                 Counter(row[0] for row in rows),

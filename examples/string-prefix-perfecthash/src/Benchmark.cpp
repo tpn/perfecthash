@@ -17,13 +17,15 @@ Abstract:
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
+#include <sys/stat.h>
 #ifdef _WIN32
 #include <filesystem>
+#include <io.h>
 #endif
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -106,11 +108,57 @@ struct Input {
     Input(const char *Path, bool Queries)
 #endif
     {
-        std::ifstream Stream(Path, std::ios::binary);
+        // Use the same handle for size and data. In particular, do not
+        // treat an I/O failure just after a full TSV row as a clean EOF.
+        const auto Close = [](std::FILE *Handle) { std::fclose(Handle); };
+#if defined(_MSC_VER)
+        std::FILE *Raw = nullptr;
+        _wfopen_s(&Raw, Path.c_str(), L"rb");
+#elif defined(_WIN32)
+        auto *Raw = _wfopen(Path.c_str(), L"rb");
+#else
+        auto *Raw = std::fopen(Path, "rb");
+#endif
+        std::unique_ptr<std::FILE, decltype(Close)> Stream(Raw, Close);
         if (!Stream) {
             throw std::runtime_error("Cannot open input");
         }
-        Storage.assign(std::istreambuf_iterator<char>(Stream), {});
+#ifdef _WIN32
+        struct _stat64 Info{};
+        if (_fstat64(_fileno(Raw), &Info) != 0) {
+            throw std::runtime_error("Cannot stat input");
+        }
+        const bool Regular = (Info.st_mode & _S_IFMT) == _S_IFREG;
+#else
+        struct stat Info{};
+        if (fstat(fileno(Raw), &Info) != 0) {
+            throw std::runtime_error("Cannot stat input");
+        }
+        const bool Regular = S_ISREG(Info.st_mode);
+#endif
+        if (Regular) {
+            if (Info.st_size < 0 || uint64_t(Info.st_size) > Storage.max_size()) {
+                throw std::length_error("Input too large");
+            }
+            Storage.reserve(size_t(Info.st_size));
+        }
+        char Buffer[65536];
+        for (;;) {
+            const auto Read = std::fread(Buffer, 1, sizeof(Buffer), Raw);
+            if (std::ferror(Raw)) {
+                throw std::runtime_error("Cannot read input");
+            }
+            Storage.append(Buffer, Read);
+            if (Read != sizeof(Buffer)) {
+                if (!std::feof(Raw)) {
+                    throw std::runtime_error("Short input read");
+                }
+                break;
+            }
+        }
+        if (Regular && uint64_t(Info.st_size) != Storage.size()) {
+            throw std::runtime_error("Input size changed during read");
+        }
         View Text(Storage);
         while (!Text.empty()) {
             const auto Newline = Text.find('\n');

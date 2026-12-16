@@ -190,3 +190,4 @@
 - [x] Bound scratch space while testing edits against prefix terminals.
 - [x] Improve radix setup, mismatch diagnostics and edit coverage.
 - [x] Detect MSVC ARM64 NEON and skip singleton child searches.
+- [x] Detect input errors before measurement and avoid unused padding.

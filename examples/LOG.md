@@ -223,3 +223,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 selected NEON with the native MSVC ARM64 architecture
   macro. Skipped radix boundary searches for singleton children and
   tested a multi-entry rightmost branch next to a singleton.
+- 2026-12-16 checked read errors and regular-file byte counts before
+  benchmarking. Added a failing input fixture and restricted GxHash
+  padding to the Rust exact lookup path.
