@@ -170,3 +170,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 forwarded the CMake test launcher before the emulator
   in the CSV, environment and Python wrappers.
   Covered empty arguments and literal semicolons with a CTest probe.
+- 2026-12-15 passed test commands directly to an optional Python
+  output checker to preserve arguments that double as CMake keywords.
+  Kept native smoke tests available without Python.

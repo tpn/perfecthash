@@ -99,6 +99,14 @@ if(PTHASH_ROOT)
 endif()
 
 if(BUILD_TESTING)
+    find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        set(checker "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_command.py")
+    else()
+        message(STATUS "Python 3.7+ unavailable. Running smoke tests only.")
+    endif()
+
     # Match add_test's launcher order in the CSV and Python wrappers.
     # Evaluate generator expressions before splitting the argument list
     # exactly once, so escaped semicolons survive in search paths.
@@ -126,18 +134,31 @@ if(BUILD_TESTING)
             set(arg "${CMAKE_CURRENT_SOURCE_DIR}/tests/${arg}.mtx")
         endif()
         wrapped_target(${exe} invocation)
-        add_test(NAME ${name} COMMAND ${CMAKE_COMMAND}
-            "-DBENCH=${invocation}" "-DMODE=${mode}" "-DARG=${arg}"
-            "-DCODE=${code}" "-DEXPECT=${expect}" "-DEXTRA=${ARGN}"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-command.cmake")
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME ${name} COMMAND ${checker} "${code}" "${expect}"
+                "${invocation}" "${mode}" "${arg}" ${ARGN} COMMAND_EXPAND_LISTS)
+        elseif(code EQUAL 0)
+            # The benchmark itself verifies each result against a reference.
+            add_test(NAME ${name} COMMAND "${invocation}" "${mode}" "${arg}"
+                ${ARGN} COMMAND_EXPAND_LISTS)
+        else()
+            return()
+        endif()
         set_tests_properties(${name} PROPERTIES TIMEOUT 120
             ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
     endfunction()
-    # The two spaces below require an empty argument before the path.
-    add_test(NAME sparse.launcher COMMAND ${CMAKE_COMMAND}
-        "-DBENCH=${CMAKE_COMMAND};-E;echo;run;;a\\;b"
-        "-DMODE=keys" "-DARG=1" "-DCODE=0" "-DEXPECT=run  a;b keys 1"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-command.cmake")
+    if(Python3_Interpreter_FOUND)
+        # Test a literal semicolon and words reserved by execute_process.
+        set(probe "${CMAKE_COMMAND};-E;echo;COMMAND;PARENT_SCOPE;a\\;b")
+        set(expected "COMMAND PARENT_SCOPE a\\x3bb")
+        if(POLICY CMP0178)
+            # CMake 3.31 and newer can preserve empty launcher arguments.
+            string(APPEND probe ";;end")
+            string(APPEND expected "  end")
+        endif()
+        add_test(NAME sparse.launcher COMMAND ${checker} 0
+            "^${expected}$" "${probe}" COMMAND_EXPAND_LISTS)
+    endif()
     # Use the same launcher path for all tests, including on CMake
     # versions that cannot evaluate emulator expressions in add_test.
     check_command(sparse.hex sparse-bench hex 5 0 ",assembly,")
@@ -185,8 +206,10 @@ if(BUILD_TESTING)
         keys 65536 8193 50 COMMAND_EXPAND_LISTS)
     set_tests_properties(sparse.default_cpu PROPERTIES TIMEOUT 120)
     check_command(sparse.reject_cuda sparse-bench matrix invalid 1 "set PERFECT_HASH_PILOT_CUDA=0")
-    set_tests_properties(sparse.reject_cuda PROPERTIES
-        ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=1")
+    if(TEST sparse.reject_cuda)
+        set_tests_properties(sparse.reject_cuda PROPERTIES
+            ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=1")
+    endif()
     check_command(sparse.invalid sparse-bench matrix invalid 1 "invalid matrix coordinate")
     check_command(sparse.size sparse-bench matrix size 1 "invalid matrix dimensions")
     check_command(sparse.truncated sparse-bench matrix truncated 1 "invalid matrix value")
@@ -212,10 +235,6 @@ if(BUILD_TESTING)
         check_command(pt.hits sparse-pthash keys 65536 0 ",checked," 8193 0)
         check_command(pt.mixed sparse-pthash keys 65536 0 ",checked," 8193 50)
     endif()
-endif()
-
-if(BUILD_TESTING)
-    find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         if(PTRHASH_BINARY)
             function(test_export name exe)

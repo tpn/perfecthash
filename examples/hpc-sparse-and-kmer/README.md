@@ -15,6 +15,11 @@ build/sparse/sparse-bench matrix examples/hpc-sparse-and-kmer/tests/general.mtx
 build/sparse/sparse-bench keys 10000000 10000000 50
 ```
 
+When CTest finds Python 3.7 or newer, it checks the CSV output, exit codes
+and error messages. Otherwise it runs smoke tests that rely on the
+benchmarks' own result checks. Use CMake 3.31 or newer for test launchers
+that require empty arguments.
+
 The mesh side is in cells. Each hex or tet emits all ordered node pairs.
 Each pass zeros the CSR values and atomically adds one per pair. The
 Matrix Market reader uses one-based square coordinate patterns, expands
