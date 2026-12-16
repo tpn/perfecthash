@@ -213,3 +213,8 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 The optional `--no-table-resize` argument requires CHM. The SDK must
 expose its fixed-size creation flag. Reject the request with older
 headers so benchmarks cannot silently use automatic growth.
+
+## Sparse assembly and fixed-width indexing
+- Use a separate CMake consumer to keep the main build unchanged.
+- Compare full assembly passes against CSR search and cached scatter.
+  Known-member slots and verified dictionary answers are distinct outputs.

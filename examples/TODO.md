@@ -154,3 +154,7 @@
 ## Fixed-size CHM benchmarks
 - [x] Support fixed-size creation for both CHM solvers in the CUDA console.
 - [x] Check CLI exhaustion with the fixed-size SDK.
+
+## Sparse assembly and fixed-width indexing
+- [x] Validate the standalone CPU assembly and checked lookup harness.
+- [ ] Compare CUDA and upstream baselines on identical streams.
