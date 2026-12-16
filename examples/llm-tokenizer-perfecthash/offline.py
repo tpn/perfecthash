@@ -3,12 +3,15 @@
 """Exercise rank order, byte permutation, verified misses and cache entries."""
 import os
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import numpy as np
 
+from benchmark import parse_args
 from corpora import million_prompt
 from ph_bpe import Model, WordPiece
 from plan import merges, read_utf8, train
@@ -21,6 +24,14 @@ class TestModel(unittest.TestCase):
         self.vocab = {bytes([x]): 255 - x for x in range(256)}
         self.vocab.update({b'aa': 256, b'ab': 257, b'bc': 258, b'aab': 259})
         self.rules = merges(self.vocab)
+
+    def test_gpu_options(self):
+        flags = ["text", "--gpu", "global", "--gpu", "shared", "cuco"]
+        self.assertEqual(parse_args(flags).gpu, ["global", "shared", "cuco"])
+        for mode in ("global", "shared", "cuco", "rawdog"):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as ex:
+                parse_args(flags + ["--gpu", mode])
+            self.assertEqual(ex.exception.code, 2)
 
     def test_repetition(self):
         # A merge across each boundary halves the initial estimate.

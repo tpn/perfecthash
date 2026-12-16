@@ -10,7 +10,6 @@ import sys
 
 import numpy as np
 import regex
-import tiktoken
 
 from ph_bpe import Model
 from plan import merges, read_utf8, split, train
@@ -72,7 +71,7 @@ def break_even(setup, latency, reference):
         rounding="ROUND_CEILING")))
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("--train", type=Path)
@@ -82,14 +81,21 @@ def main():
                         default=[1024, 16384, 262144, 1048576, 4194304, 67108864])
     parser.add_argument("--capacity", type=int, nargs="+", default=[0])
     parser.add_argument("--gpu", choices=("global", "shared", "cuco", "ordered"),
-                        nargs="+", default=[])
+                        nargs="+", action="extend", default=[])
     parser.add_argument("--hf", action="store_true")
     parser.add_argument("--trials", type=int, default=3)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if len(args.gpu) != len(set(args.gpu)):
         parser.error("each GPU mode can be requested only once")
     if args.trials < 1 or (any(args.capacity) and not args.train):
         parser.error("positive trials and training data for nonzero capacities required")
+    return args
+
+
+def main():
+    args = parse_args()
+    import tiktoken
+
     source = args.input.read_bytes()
     source.decode()
     training = read_utf8(args.train) if args.train else ""

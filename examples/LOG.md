@@ -175,3 +175,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   with an incompatible runtime shadowing a compatible second search root.
 - Exercised a shared-memory producer alternating two legal boundaries.
   All 20,000 results matched one complete layout or the other.
+- Accumulate repeated GPU options in the benchmark. The offline test
+  checks combined modes and duplicate rejection across flags.
