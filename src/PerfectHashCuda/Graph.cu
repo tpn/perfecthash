@@ -3134,10 +3134,13 @@ GraphCuWalkLeaves(
 //
 // Bound register usage in the shared generator so its short prologue does
 // not limit occupancy for the entire screening loop. Older targets can
-// have a limit of 1024 resident threads per SM.
+// have a limit of 1024 resident threads per SM. With device debugging,
+// out-of-line callees can exceed the optimized kernel's register limit.
 //
 
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#if defined(__CUDACC_DEBUG__)
+#define PH_CU_BATCH_MIN_BLOCKS 1
+#elif defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 #define PH_CU_BATCH_MIN_BLOCKS 6
 #else
 #define PH_CU_BATCH_MIN_BLOCKS 4
