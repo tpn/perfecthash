@@ -138,9 +138,11 @@ python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
   `CUDA_VISIBLE_DEVICES` list when set. Full `GPU-` UUIDs are accepted
   directly when unmasked or explicitly listed there. Workers keep an inherited
   mask intact and select one visible ordinal with `--CuDevices`. Without a
-  mask each worker sees only its requested GPU. Use one naming scheme
-  for all devices. The launcher warns on repeated identifiers and mixed
-  ordinals and UUIDs. It does not resolve aliases to physical GPUs.
+  mask each worker sees only its requested GPU. Inherited masks must have
+  unique entries. Repeating a device in `--gpus` runs several ranks on it
+  and prints a warning. Use one naming scheme for all devices. Mixing
+  ordinals and UUIDs can name the same GPU twice. The launcher warns about
+  mixed identifiers without resolving aliases to physical GPUs.
 * Supply a fresh output directory. The launcher checks inputs and command
   paths before creating it. Use simple ASCII filenames ending in
   `.keys` with an initial letter or underscore. Subsequent characters may

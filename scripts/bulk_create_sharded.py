@@ -335,7 +335,6 @@ def run_workers(args, files, env, fd, check_interrupted):
     def check_stop():
         check_interrupted()
         if args.timeout and time.monotonic() >= deadline:
-            print("worker timeout, stopping remaining ranks", file=sys.stderr)
             raise TimeoutError(f"workers exceeded {args.timeout} seconds")
 
     env.pop(BOUND_FD, None)
@@ -430,6 +429,11 @@ def combine(files, ranks, fd):
 @contextmanager
 def group_inputs(directories, output):
     """Keep one worker per GPU across all directories in this invocation."""
+    for directory in directories:
+        if directory in output.parents:
+            child = output.relative_to(directory).parts[0]
+            if child.endswith(".keys"):
+                raise ValueError("output would add a .keys entry to an input directory")
     snapshots = [inputs(directory) for directory in directories]
     output.mkdir(parents=True)
     if len(directories) == 1:
@@ -525,7 +529,7 @@ def main():
         ranks = run_workers(args, files, env, fd, check_interrupted)
         tables = combine(files, ranks, fd)
     if sources:
-        tables = {sources[k]: row for k, row in tables.items()}
+        tables = {label: tables[alias] for alias, label in sources.items()}
     chm02.write(
         args.output / "summary.json",
         {

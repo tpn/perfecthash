@@ -31,19 +31,36 @@ def check_cancellation(exe, lib, early):
     files = bulk.inputs(keys)
     env = bulk.chm02.environment(str(lib))
     env["CUDA_VISIBLE_DEVICES"] = args.gpus[0]
-    results = []
-    with bulk.shared_bounds(files, 2, True) as fd:
-        env[bulk.BOUND_FD] = str(fd)
-        for rank in range(2):
-            folder = keys.parent / str(rank)
-            folder.mkdir()
-            cmd = bulk.command(args, rank, folder, 2)
-            with (folder / "stderr.log").open("wb") as stderr:
-                proc = subprocess.run(
-                    cmd, cwd=folder, env=env, pass_fds=(fd,), stderr=stderr, timeout=60
+
+    def ordered(order):
+        results = [None, None]
+        with bulk.shared_bounds(files, 2, True) as fd:
+            env[bulk.BOUND_FD] = str(fd)
+            for rank in order:
+                folder = keys.parent / f"start{order[0]}-rank{rank}"
+                folder.mkdir()
+                cmd = bulk.command(args, rank, folder, 2)
+                with (folder / "stderr.log").open("wb") as stderr:
+                    proc = subprocess.run(
+                        cmd,
+                        cwd=folder,
+                        env=env,
+                        pass_fds=(fd,),
+                        stderr=stderr,
+                        timeout=60,
+                    )
+                results[rank] = bulk.check_rank(
+                    args, files, rank, 2, cmd, proc.returncode
                 )
-            results.append(bulk.check_rank(args, files, rank, 2, cmd, proc.returncode))
-        tables = bulk.combine(files, results, fd)
+            return bulk.combine(files, results, fd)
+
+    # Rank 1 finds position 4. Rank 0 must subsequently lower the shared
+    # minimum to 1, even though rank 1 has already finished the input.
+    race = ordered([1, 0])["First.keys"]
+    if race["shards"][1]["winner"] != 4 or race["winner"] != 1:
+        raise AssertionError(f"Missing improvement of the bound: {race}")
+
+    tables = ordered([0, 1])
     # A long remark appears in its own column and in the command.
     wide = keys.parent / "wide"
     wide.mkdir()
@@ -172,8 +189,9 @@ def main():
         out = deep / "results"
         subprocess.run([*cmd[:-2], many, other, out], check=True)
         summary = json.loads((out / "summary.json").read_text())
-        if len(summary["tables"]) != 81:
-            raise AssertionError("Missing rows in grouped search with long paths")
+        expected = [f"0/{name}" for name in bulk.inputs(many)] + ["1/Early.keys"]
+        if list(summary["tables"]) != expected:
+            raise AssertionError("Missing or unordered rows with long paths")
     return 0
 
 

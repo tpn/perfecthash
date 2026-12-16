@@ -780,8 +780,7 @@ Return Value:
                  ParamIndex++, Param++) {
                 if (Param->Id == TableCreateParameterRemarkId) {
                     CsvRowSize += Param->AsUnicodeString.Length / sizeof(WCHAR);
-                } else if (Param->Id == TableCreateParameterSeed3Byte1MaskCountsId ||
-                           Param->Id == TableCreateParameterSeed3Byte2MaskCountsId) {
+                } else if (IsSeedMaskCountParameter(Param->Id)) {
                     CsvRowSize += Param->AsSeedMaskCounts.CountsString.Length /
                                   sizeof(WCHAR);
                 }
@@ -1252,7 +1251,7 @@ End:
         CleanupResult = CsvFile->Vtbl->Close(CsvFile, EndOfFile);
         if (FAILED(CleanupResult)) {
             PH_ERROR(PerfectHashBulkCreate_CloseCsvFile, CleanupResult);
-            if (Result == S_OK) {
+            if (SUCCEEDED(Result)) {
                 Result = CleanupResult;
             }
         }

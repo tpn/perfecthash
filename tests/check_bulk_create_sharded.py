@@ -259,6 +259,15 @@ class BulkTests(unittest.TestCase):
         saved.rename(self.keys)
         self.launch("retry")
 
+    def test_output_cannot_add_an_input(self):
+        for output in (self.keys / "New.keys", self.keys / "New.keys" / "results"):
+            with (
+                self.assertRaisesRegex(ValueError, "output would add"),
+                bulk.group_inputs([self.keys], output),
+            ):
+                self.fail("accepted a conflicting output directory")
+            self.assertFalse((self.keys / "New.keys").exists())
+
     def test_multiarch_library_layout(self):
         self.launch("multiarch")
 
