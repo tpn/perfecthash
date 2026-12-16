@@ -9,8 +9,12 @@ import subprocess
 import sys
 
 
-def main(binary):
-    output = subprocess.check_output([binary, "auto", "1000", "7", "10"], text=True)
+def main(command):
+    # Only test configuration round-trip. This event need not exist on the host.
+    config = 1 << 32
+    output = subprocess.check_output(
+        [*command, "auto", "1000", "7", "10", str(config)], text=True
+    )
     # The fixed, no-resize bipartite fixtures use two equally sized banks.
     expected = {}
     for name, keys, bank, width in (
@@ -24,6 +28,8 @@ def main(binary):
             expected[name, pressure] = (index, total)
 
     for row in csv.DictReader(io.StringIO(output)):
+        if int(row["l2_config"]) != config:
+            raise ValueError("truncated perf configuration")
         if row["router"] == "Chm01":
             case = (row["directory"], int(row["pressure_bytes"]))
             sizes = (int(row["index_bytes"]), int(row["total_bytes"]))
@@ -34,4 +40,4 @@ def main(binary):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1:])

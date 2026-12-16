@@ -76,7 +76,8 @@ if(HFT_BENCH)
     if(BUILD_TESTING)
         if(Python3_Interpreter_FOUND)
             add_test(NAME hft-bench-check COMMAND "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" "$<TARGET_FILE:hft-bench>")
+                "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py"
+                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:hft-bench>")
         else()
             add_test(NAME hft-bench-check COMMAND hft-bench auto 1000 7 10)
         endif()

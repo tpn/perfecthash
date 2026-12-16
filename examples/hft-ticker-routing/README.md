@@ -97,9 +97,12 @@ python3 examples/hft-ticker-routing/reuse.py < run.csv > reuse.csv
 
 Arguments are CPU number (or `auto` to pin the current CPU), query count
 per case (1 to 100 million), seed and target percentage of misses (0–100).
-An optional fifth 64-bit unsigned decimal specifies a **host-specific** raw L2
-miss event. Select it only after checking `perf list --details` on the
-target. Generic L1D and LLC read misses and optional L2 misses cover a
+This example uses a fixed Linux affinity mask. Choose an available CPU
+with ID below `CPU_SETSIZE`, including when using `auto`. Larger CPU IDs
+are rejected before timing. An optional fifth 64-bit unsigned decimal
+specifies a **host-specific** raw L2 miss event. Zero or omission disables
+it. Select it only after checking `perf list --details` on the target.
+Generic L1D and LLC read misses and optional L2 misses cover a
 separate replay of the entire independent pass, one pinned event at a
 time. Unsupported, unrequested or unscheduled counters read `NA`.
 

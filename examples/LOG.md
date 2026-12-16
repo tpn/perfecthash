@@ -138,3 +138,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 tightened the timing boundary around inlined routes and
   widened raw perf configuration parsing. Made the Python checks
   optional and added an independent Chm01 allocation check.
+- 2026-12-15 forwarded the CMake emulator to the HFT benchmark test,
+  checked a raw counter code above 32 bits and documented the affinity
+  mask and disabled-counter sentinel.
