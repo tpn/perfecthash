@@ -88,15 +88,20 @@ process stops at its own first winner or limit. A winner is the earliest
 in the global sequence only once every earlier position has been checked.
 
 Sharding requires a deterministic GPU-only Chm02 search, first winner
-with memory coverage skipped. Set `--CuConcurrency` explicitly to the
-positional maximum concurrency. Give each active rank a local
+with memory coverage skipped. Use the same positive value for the
+positional maximum concurrency and `--CuConcurrency`. Give each rank a local
 `--AttemptsBeforeTableResize` from 1 through 4,294,967,295 and set
 `--MaxNumberOfTableResizes=0`. Use zero initial resizes, zero RNG offsets
 and zero `--CuRngSubsequence`. Avoid previous table sizes, random or
 pinned seeds, deadlines and alternate stopping rules. If specifying
 `--CuRngSeed`, match `--RngSeed`. A range that would wrap the 64-bit
-subsequence is rejected. With older CUDA libraries the solver checks
-the same positions in order using scalar CUDA.
+subsequence is rejected.
+
+When a shard cannot batch, one solver checks the same positions in order
+using scalar CUDA regardless of `--CuConcurrency`. This includes older
+CUDA libraries and runs with `--CompareGpuAndCpuGraphs`. If the local
+budget runs out without a winner, the CSV reports
+`PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED`.
 
 ## Original branch goals
 

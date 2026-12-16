@@ -346,6 +346,7 @@ def run_chm02(
     extra_env: dict[str, str] | None = None,
     require_debug_tokens: bool = True,
     expected_result: str = "S_OK",
+    workers: int = 1,
 ) -> tuple[dict[str, str], str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
@@ -363,8 +364,8 @@ def run_chm02(
         "Chm02",
         hash_name,
         "And",
-        "1",
-        "--CuConcurrency=1",
+        str(workers),
+        f"--CuConcurrency={workers}",
         *extra_args,
     ]
     res = subprocess.run(
@@ -452,15 +453,21 @@ def check_shard_output(exe: str, root: Path) -> None:
     write_keys(path, keys)
     sidecar = Path(f"{path}:Chm02_Mulshrolate2RX_And.TableSize")
     sidecar.write_bytes(b"")
+    # Force scalar comparisons with two configured GPU solvers. Only
+    # one may reserve attempts, including the winning ninth draw.
     out = root / "shard"
     row, _ = run_chm02(
         exe, path, out, "Mulshrolate2RX",
         ["--BinaryOnly", "--UseFastRange", "--Rng=Philox43210",
          "--RngSeed=0x3039", "--RngSubsequence=0x728", "--CuAttemptShard=3,8",
          "--AttemptsBeforeTableResize=9", "--MaxNumberOfTableResizes=0",
-         "--SkipMemoryCoverageInFirstGraphWinsMode"],
+         "--SkipMemoryCoverageInFirstGraphWinsMode", "--CuDevices=0,0",
+         "--CompareGpuAndCpuGraphs"],
         require_debug_tokens=False,
+        workers=2,
     )
+    if int(row["GpuAndCpuAddKeysSuccess"]) != 9:
+        raise AssertionError("Expected nine scalar shard comparisons")
     winner = int(row["RngWinningSubsequence"], 0)
     if sidecar.read_bytes() or int(row["Attempts"]) != 9 or winner != 1900:
         raise AssertionError("Shard changed the size file or the winning draw")

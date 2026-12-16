@@ -845,7 +845,6 @@ Return Value:
 
             case TableCreateParameterCuAttemptShardId:
                 if (Table->CuAttemptStride ||
-                    Table->TableCreateFlags.FindBestGraph ||
                     Param->AsCuAttemptShard[0] >= Param->AsCuAttemptShard[1]) {
                     return E_INVALIDARG;
                 }
@@ -913,7 +912,6 @@ Return Value:
                 }
                 SawAutoResize = TRUE;
                 Table->AutoResizeWhenKeysToEdgesRatioExceeds = Param->AsDouble;
-                Table->State.AutoResize = TRUE;
                 break;
 
             case TableCreateParameterRemarkId:
@@ -976,13 +974,15 @@ Return Value:
     //
     // An earlier solve on this context may have requested an initial
     // resize or a coverage target. Neither carries over to a shard.
+    // Clear the target before rejecting an explicit request so a retry
+    // cannot inherit it, even when the retry is unsharded.
     //
 
     if (Table->CuAttemptStride) {
-        if (SawCoverageTarget) {
+        Context->State.HasBestCoverageTargetValue = FALSE;
+        if (SawCoverageTarget || Table->TableCreateFlags.FindBestGraph) {
             return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
         }
-        Context->State.HasBestCoverageTargetValue = FALSE;
         if (!SawInitialResizes) {
             Context->InitialResizes = 0;
         }
@@ -1242,6 +1242,12 @@ Return Value:
 
     Table->CTypeNames = (PCSTRING)&NtTypeNames;
 
+    //
+    // Publish only the current request's resize policy. A failed create
+    // can be retried on the same table.
+    //
+
+    Table->State.AutoResize = SawAutoResize;
     if (!SawAutoResize) {
         Table->AutoResizeWhenKeysToEdgesRatioExceeds = 0.0;
     }

@@ -1589,7 +1589,7 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     static PERFECT_HASH_TABLE ValTable;
     static PERFECT_HASH_CONTEXT ValContext;
     static PERFECT_HASH_KEYS ValKeys;
-    static PERFECT_HASH_TABLE_CREATE_PARAMETER Params[5];
+    static PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6];
     static PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
 #ifdef PH_WINDOWS
     static ALLOCATOR_VTBL DtoaVtbl;
@@ -1736,7 +1736,50 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
         return 67;
     }
 
+    //
+    // Reject explicit coverage even below the minimum key count. A larger
+    // unsharded retry must still stop at its first solution.
+    //
+
+    ValKeys.NumberOfKeys.QuadPart = 128;
+    Params[4].Id = TableCreateParameterBestCoverageTypeId;
+    Params[4].AsBestCoverageType = BestCoverageTypeHighestScoreId;
+    Params[5].Id = TableCreateParameterBestCoverageTargetValueId;
+    Params[5].AsULong = 1;
     CreateParams.NumberOfElements = ARRAYSIZE(Params);
+    CreateParams.Flags.HasBestCoverageTargetValue = TRUE;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS) {
+        return 69;
+    }
+
+    ValKeys.NumberOfKeys.QuadPart = 1024;
+    CreateParams.Flags.AsULong = 0;
+    CreateParams.Params = &Params[1];
+    CreateParams.NumberOfElements = 3;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (FAILED(Result) || ValContext.State.HasBestCoverageTargetValue ||
+        !ValContext.State.FirstSolvedGraphWins) {
+        return 70;
+    }
+
+    CreateParams.Params = Params;
+    CreateParams.NumberOfElements = 5;
+    Params[4].Id = TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId;
+    Params[4].AsDouble = 0.5;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS) {
+        return 71;
+    }
+
+    CreateParams.NumberOfElements = 4;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (FAILED(Result) || ValTable.State.AutoResize ||
+        ValTable.AutoResizeWhenKeysToEdgesRatioExceeds != 0.0) {
+        return 72;
+    }
+
+    CreateParams.NumberOfElements = 5;
     Params[4].Id = TableCreateParameterInitialNumberOfTableResizesId;
     Params[4].AsULong = 1;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);

@@ -97,8 +97,8 @@
   values on platforms where a second decimal conversion read them as zero.
   Replaying a command with hexadecimal inputs can therefore change the
   result. Negative, malformed or overflowing values are rejected. A leading
-  `+` is still accepted. Omitted subsequences and offsets now default to
-  zero when reusing a context.
+  `+` is still accepted. Reusing a context now restores the default
+  Philox generator, zero subsequence and zero offset for omitted options.
 - When CMake warns that it disabled CUDA because it could not find a
   compiler or toolkit, the CPU build no longer references GPU symbols.
 - Chm02 reports worker failures to the caller and discards failed GPU

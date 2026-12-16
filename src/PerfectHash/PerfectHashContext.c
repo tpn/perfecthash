@@ -2273,9 +2273,11 @@ Return Value:
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
 
     //
-    // An omitted position starts at zero even on a reused context.
+    // An omitted generator or position uses the same defaults on a
+    // reused context as on a fresh one.
     //
 
+    Context->RngId = RNG_DEFAULT_ID;
     Context->RngSubsequence = 0;
     Context->RngOffset = 0;
     SawRngSeed = FALSE;

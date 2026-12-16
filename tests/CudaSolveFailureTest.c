@@ -4726,16 +4726,21 @@ CheckSolverReuse(
     }
 
     //
-    // Simulate a previous invocation with an explicit RNG position.
+    // Omit the RNG parameters after an earlier caller chose System and
+    // set a position. The next solve should start at the default stream.
     //
 
+    Context->RngId = PerfectHashRngSystemId;
     Context->RngSubsequence = 1;
     Context->RngOffset = 4;
+    Create.NumberOfElements = 1;
     Result = PerfectHashContextInitializeRng(Context, &Flags, &Create);
+    Create.NumberOfElements = 4;
     if (Result != S_OK) {
         goto End;
     }
-    if (Context->RngSubsequence || Context->RngOffset) {
+    if (Context->RngId != RNG_DEFAULT_ID ||
+        Context->RngSubsequence || Context->RngOffset) {
         Result = E_UNEXPECTED;
         goto End;
     }
