@@ -155,17 +155,28 @@ class RoundTrip(unittest.TestCase):
             root = Path(temp)
             for suffix in (".parquet", ".arrow"):
                 path = root / ("sorted" + suffix)
-                keys = pa.array([4, 7, 1], pa.uint64())
+                # Cross the default ParquetFile.iter_batches() batch size.
+                split = 65536
+                keys = pa.array(range(split + 2), pa.uint64())
                 publish(tool, keys, path)
                 if suffix == ".parquet":
-                    table = pq.read_table(path)
-                    pq.write_table(table.take([2, 0, 1]), path)
+                    original = pq.read_table(path)
                 else:
                     with path.open("rb") as stream, ipc.open_file(stream) as reader:
-                        table = reader.read_all().take([2, 0, 1])
-                    with path.open("wb") as stream:
-                        with ipc.new_file(stream, table.schema) as writer:
-                            writer.write_table(table)
+                        original = reader.read_all()
+
+                def write_split(table):
+                    with path.open("wb") as output:
+                        if suffix == ".parquet":
+                            pq.write_table(table, output, row_group_size=split)
+                        else:
+                            with ipc.new_file(output, table.schema) as writer:
+                                writer.write_table(table, max_chunksize=split)
+
+                write_split(original)
+                self.assertEqual(resolve(path), sidecar(path))
+                # Only the last two rows change. Keep both original digests.
+                write_split(original.take([*range(split), split + 1, split]))
                 with self.assertRaisesRegex(ValueError, "ordered key"):
                     resolve(path)
                 with patch("columnar.stage_file") as copy:
@@ -178,6 +189,10 @@ class RoundTrip(unittest.TestCase):
                 except ValueError as error:
                     self.assertIn("ordered key", str(error))
                     path.unlink()
+                    maps = Path("/proc/self/maps")
+                    if sys.platform == "linux" and maps.is_file():
+                        name = os.fsencode(path.resolve())
+                        self.assertFalse(name in maps.read_bytes())
                 else:
                     self.fail("Reordered input was accepted")
 

@@ -59,8 +59,9 @@ standard Parquet key-value metadata or Arrow schema metadata, also present
 in the IPC footer.
 
 The helper scans both inputs before probing. Decoding the key column
-catches rewrites that retain old metadata. On Windows the IPC reader
-allocates buffers so a validation exception cannot keep a file mapped.
+catches rewrites that retain old metadata. The IPC verifier reads batches
+from the checked stream. Budget memory for the dictionary and decoded
+batch. Retaining a validation error will not pin a mapping of the input.
 Charge this linear validation cost separately.
 
 The Python probe command copies the sidecar to private temporary storage
@@ -97,7 +98,7 @@ bounds the returned ordinal.
 
 For previously verified, immutable inputs the native commands are
 `build/dictionary build keys dim.ph` and
-`build/dictionary probe dim.ph queries rows`. The native reader checks
+`build/dictionary probe dim.ph queries native-rows`. The native reader checks
 structure and header damage only. Body corruption may change answers.
 Use trusted file pairs, protect them from replacement and truncation
 through the last probe, and regenerate both files after rewriting a

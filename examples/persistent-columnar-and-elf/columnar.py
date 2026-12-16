@@ -5,7 +5,6 @@
 import argparse
 from contextlib import contextmanager
 import hashlib
-import mmap
 import os
 from pathlib import Path
 import stat
@@ -28,7 +27,7 @@ def key_bytes(keys):
     return keys.buffers()[1].slice(keys.offset * 8, len(keys) * 8)
 
 
-def verify_keys(metadata, batches):
+def ordered_digest(batches):
     checksum = hashlib.sha256()
     for batch in batches:
         if batch.schema.names != ["key"]:
@@ -37,8 +36,7 @@ def verify_keys(metadata, batches):
         if pa.types.is_dictionary(keys.type):
             keys = keys.dictionary_decode()
         checksum.update(key_bytes(keys))
-    if not metadata or metadata.get(ORDER) != checksum.hexdigest().encode("ascii"):
-        raise ValueError("Missing or mismatched ordered key digest")
+    return checksum.hexdigest().encode("ascii")
 
 
 @contextmanager
@@ -144,26 +142,29 @@ def publish(tool, keys, path):
             raise
 
 
-def expected_digest(path):
+def read_dimension(path):
     with regular(path) as stream:
         if path.suffix == ".arrow":
-            # A traceback can keep the Arrow buffers alive. On Windows a
-            # retained mapping would prevent removal of a rejected file.
-            source = stream
-            if os.name != "nt":
-                image = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
-                source = pa.BufferReader(pa.py_buffer(image))
-            with ipc.open_file(source) as reader:
+            # A retained traceback must not pin a rejected file's mapping.
+            with ipc.open_file(stream) as reader:
                 metadata = reader.schema.metadata
-                verify_keys(metadata, (reader.get_batch(i)
-                                       for i in range(reader.num_record_batches)))
+                batches = reader.num_record_batches
+                ordered = ordered_digest(reader.get_batch(i) for i in range(batches))
         elif path.suffix == ".parquet":
             with pq.ParquetFile(stream) as reader:
                 metadata = reader.metadata.metadata
-                verify_keys(metadata, reader.iter_batches())
+                ordered = ordered_digest(reader.iter_batches())
         else:
             raise ValueError("Use .parquet or .arrow")
-    if not metadata or DIGEST not in metadata:
+    return metadata, ordered
+
+
+def expected_digest(path):
+    # Drop readers and decoded arrays before reporting a digest mismatch.
+    metadata, ordered = read_dimension(path)
+    if not metadata or metadata.get(ORDER) != ordered:
+        raise ValueError("Missing or mismatched ordered key digest")
+    if DIGEST not in metadata:
         raise ValueError("Missing sidecar digest")
     return metadata[DIGEST]
 
