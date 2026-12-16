@@ -141,9 +141,12 @@ file with the original results and transfer it alongside the inputs.
 Discard a run if verification fails.
 
 ```sh
-sha256sum "$work/stream/keys.txt" "$work/stream/queries.tsv" > "$work/workload.sha256"
-sha256sum --check "$work/workload.sha256"
+(cd "$work" && sha256sum stream/keys.txt stream/queries.tsv > workload.sha256)
+(cd "$work" && sha256sum --check workload.sha256)
 ```
+
+Set `work` to the copy you want to check. The recorded names are relative
+to that directory. Repeat the check after timing.
 
 On macOS use `shasum -a 256` and `shasum -a 256 -c` respectively.
 On Windows compare both `Get-FileHash -Algorithm SHA256` results

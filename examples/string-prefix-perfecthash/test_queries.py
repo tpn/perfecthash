@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 
 class QueryTest(unittest.TestCase):
@@ -105,6 +105,37 @@ class QueryTest(unittest.TestCase):
             for path in (target / "keys.txt", target / "queries.tsv"):
                 self.assertEqual(path.stat().st_mode & 0o077, 0)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX directory permissions")
+    def test_parent_resolution(self):
+        prepare = runpy.run_path(str(Path(__file__).with_name("queries.py")))[
+            "prepare_parent"
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            child = Path(root) / "new"
+            prepare(child / ".." / "out")
+            self.assertTrue(child.is_dir())
+            self.assertFalse((Path(root) / "out").exists())
+
+            # Deterministically insert the other creator after stat.
+            mkdir = os.mkdir
+            common = Path(root) / "common"
+
+            def compete(path, mode):
+                mkdir(path, mode)
+                mkdir(path, mode)
+
+            with patch.object(Path, "mkdir", compete):
+                prepare(common / "out")
+            self.assertTrue(common.is_dir())
+
+            def redirect(path, mode):
+                Path(path).symlink_to(common, target_is_directory=True)
+                mkdir(path, mode)
+
+            with patch.object(Path, "mkdir", redirect):
+                with self.assertRaises(FileExistsError):
+                    prepare(Path(root) / "link" / "out")
+
     def test_nested(self):
         if self.benchmark is None:
             self.skipTest("pass the string-bench executable to test the driver")
@@ -157,6 +188,11 @@ class QueryTest(unittest.TestCase):
             self.assertNotEqual(invalid.returncode, 0)
             self.assertEqual(invalid.stdout, b"")
             self.assertIn(b"printable ASCII", invalid.stderr)
+            queries.write_bytes(b"0\ta\n4\tb\n")
+            invalid = subprocess.run(args, capture_output=True)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertEqual(invalid.stdout, b"")
+            self.assertEqual(invalid.stderr.strip(), b"Invalid ID at query 1")
             queries.write_bytes(b"1\tabcdeX\n")
             bad = subprocess.run(args, capture_output=True)
             self.assertNotEqual(bad.returncode, 0)

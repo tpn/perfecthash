@@ -16,10 +16,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+def check_parent(info):
+    shared = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    sticky = info.st_mode & stat.S_ISVTX
+    if info.st_uid not in (0, os.geteuid()) or (shared and not sticky):
+        raise PermissionError("use a trusted, private output parent")
+
+
 def prepare_parent(output):
     """Start at a trusted existing parent and create private subdirectories."""
     if os.name != "posix":
-        output.parent.mkdir(parents=True, exist_ok=True)
+        output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         return
 
     # The caller controls the path to the nearest existing directory.
@@ -33,18 +40,28 @@ def prepare_parent(output):
             continue
         if not stat.S_ISDIR(info.st_mode):
             raise NotADirectoryError(str(parent))
-        shared = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-        sticky = info.st_mode & stat.S_ISVTX
-        if info.st_uid not in (0, os.geteuid()) or (shared and not sticky):
-            raise PermissionError("use a trusted, private output parent")
+        check_parent(info)
         break
     else:
         raise FileNotFoundError("no existing parent for output")
 
     # Recursive mkdir only applies its mode to the last directory.
-    # Fail if someone else created a missing component in the meantime.
     for parent in reversed(missing):
-        parent.mkdir(mode=0o700)
+        if parent.name == "..":
+            # Resolve through the filesystem after creating its child.
+            check_parent(parent.stat())
+            continue
+        try:
+            parent.mkdir(mode=0o700)
+        except FileExistsError:
+            # A concurrent run can create a common private directory.
+            info = parent.lstat()
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077
+            ):
+                raise
 
 
 def private_file(path, flags):

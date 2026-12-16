@@ -196,3 +196,4 @@
 - [x] Isolate AVX2 tests and exercise the C++ input size mismatch.
 - [x] Protect staged input files and align the text benchmark readers.
 - [x] Keep new output ancestors private and isolate malformed key tests.
+- [x] Keep workload checks portable and reject impossible IDs before setup.

@@ -242,3 +242,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 made every new POSIX output parent private. Checked
   nested paths and the README commands with umask 000. Verified that
   both readers reject a bad key even when all queries are valid.
+- 2026-12-16 checked copied workloads with relative hashes and rejected
+  out-of-range query IDs before graph setup. Tested traversal and
+  concurrent output generation under private common directories.

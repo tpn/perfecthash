@@ -436,6 +436,12 @@ try {
 #else
     const bool Longest = View(Argv[3]) == "longest";
 #endif
+    for (size_t I = 0; I < Q.Expected.size(); ++I) {
+        const auto Expected = Q.Expected[I];
+        if (Expected != Miss && Expected >= Keys.Lines.size()) {
+            throw std::runtime_error("Invalid ID at query " + std::to_string(I));
+        }
+    }
     MeasureIndex(Keys, Q, Longest);
     if (Longest) {
         const auto Start = Clock::now();
