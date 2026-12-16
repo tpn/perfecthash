@@ -1391,7 +1391,7 @@ Return Value:
                 continue;
             }
             Digit = (ULONG)(Source[Index] - L'0');
-            if (Digit > 9 || Pair[Part] > (UINT32_MAX - Digit) / 10) {
+            if (Digit > 9 || Pair[Part] > (0xFFFFFFFFu - Digit) / 10) {
                 return E_INVALIDARG;
             }
             Pair[Part] = Pair[Part] * 10 + Digit;
@@ -1447,7 +1447,7 @@ Return Value:
         ULONGLONG Limit;
 
         if (!TryParseULongLongFromUnicodeString(ValueString, &Limit) ||
-            Limit > UINT32_MAX) {
+            Limit > 0xFFFFFFFFu) {
             return E_INVALIDARG;
         }
         SET_PARAM_ID(AttemptsBeforeTableResize);

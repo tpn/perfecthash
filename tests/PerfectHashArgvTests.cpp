@@ -304,7 +304,7 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
       EXPECT_EQ(8u, params.Params[6].AsCuAttemptShard[1]);
       EXPECT_EQ(TableCreateParameterAttemptsBeforeTableResizeId,
                 params.Params[7].Id);
-      EXPECT_EQ(UINT32_MAX, params.Params[7].AsULong);
+      EXPECT_EQ(0xFFFFFFFFu, params.Params[7].AsULong);
     }
     params.Allocator->Vtbl->Free(params.Allocator, params.Params);
   }
