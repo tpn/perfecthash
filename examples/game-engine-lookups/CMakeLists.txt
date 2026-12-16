@@ -234,16 +234,18 @@ if(GAME_CUDA)
         if(NOT binary_only)
             message(FATAL_ERROR "CUDA tests require an SDK with --BinaryOnly")
         endif()
-        set(library_args "")
+        set(test_args "")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            set(library_args
+            set(test_args
                 "--library-dir=$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>")
+        endif()
+        if(CUCO_ROOT)
+            list(APPEND test_args --cuco)
         endif()
         add_test(NAME game.spatial COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_spatial.py"
             "$<TARGET_FILE:PerfectHash::PerfectHashCreateExe>"
-            "$<TARGET_FILE:game-spatial>" ${library_args}
-            $<$<BOOL:${CUCO_ROOT}>:--cuco>)
+            "$<TARGET_FILE:game-spatial>" ${test_args})
         set_tests_properties(game.spatial PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
     endif()

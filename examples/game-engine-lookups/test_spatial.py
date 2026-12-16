@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from cook import FORCED, LOADER, cook, cook_keys, read_metrics, spread
+from cook import (FORCED, LOADER, cook, cook_keys, read_metrics,
+                  solver_environment, spread)
 
 
 def check(bench, root, cuco):
@@ -83,6 +84,9 @@ if __name__ == "__main__":
     parser.add_argument("--cuco", action="store_true")
     parser.add_argument("--library-dir", type=Path)
     args = parser.parse_args()
+    args.bench = args.bench.resolve(strict=True)
+    if args.library_dir is not None:
+        args.library_dir = args.library_dir.resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         exe = args.exe.resolve(strict=True)
@@ -106,6 +110,14 @@ if __name__ == "__main__":
                         raise
                 else:
                     raise ValueError(f"accepted {flag}")
+        try:
+            cook(directory / "unused", exe, 256, directory, create=True)
+        except ValueError as error:
+            if (directory / "unused").exists() or not any(
+                    text in str(error) for text in ("library pair", "--library-dir")):
+                raise
+        else:
+            raise ValueError("accepted invalid library directory")
         scene = directory / ("café-不" if sys.platform == "win32" else "a,b")
         scene.mkdir()
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
@@ -119,6 +131,8 @@ if __name__ == "__main__":
             settings["LD_LIBRARY_PATH"] = os.pathsep.join(filter(
                 None, (str(other), os.environ.get("LD_LIBRARY_PATH"))))
         with patch.dict(os.environ, settings):
+            if "PH_VERIFY_CUDA_BATCH" in solver_environment(exe, args.library_dir):
+                raise ValueError("forwarded disabled verification switch")
             previous = Path.cwd()
             try:
                 os.chdir(scene)
