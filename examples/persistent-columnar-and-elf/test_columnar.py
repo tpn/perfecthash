@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from columnar import ipc, pa, pq, publish, resolve, sidecar
+from columnar import ipc, pa, pq, probe, publish, resolve, sidecar
 
 
 class RoundTrip(unittest.TestCase):
@@ -84,7 +84,29 @@ class RoundTrip(unittest.TestCase):
                 with patch("columnar.subprocess.run", side_effect=change_input):
                     publish(tool, keys, path)
                 self.assertEqual(keys[0].as_py(), 9)
+                if suffix == ".arrow":
+                    with ipc.open_file(path) as reader:
+                        column = reader.read_all().column(0).to_pylist()
+                else:
+                    column = pq.read_table(path).column(0).to_pylist()
+                self.assertEqual(column, [4, 7, 1])
                 self.assertEqual(resolve(path), sidecar(path))
+                probes = path.with_name("queries")
+                probes.write_bytes(struct.pack("<2Q", 4, 9))
+                rows = Path(str(path) + ".rows")
+                other = path.with_name("other" + suffix)
+                publish(tool, keys, other)
+
+                def replace_index(*args, **kwargs):
+                    sidecar(other).replace(sidecar(path))
+                    return run(*args, **kwargs)
+
+                with patch("columnar.subprocess.run", side_effect=replace_index):
+                    probe(tool, path, probes, rows)
+                self.assertEqual(struct.unpack("<2I", rows.read_bytes()),
+                                 (0, 0xffffffff))
+                with self.assertRaisesRegex(ValueError, "sidecar digest"):
+                    resolve(path)
 
     def test_preserved_metadata_after_sort(self):
         with tempfile.TemporaryDirectory() as temp:

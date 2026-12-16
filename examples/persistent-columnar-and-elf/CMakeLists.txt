@@ -95,13 +95,14 @@ if(PH_WITH_CUDA)
     endif()
     if(BUILD_TESTING)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
-        function(gpu_test method)
+        add_dependencies(dictionary-gpu dictionary)
+        function(gpu_test method scratch)
             add_test(NAME dictionary.${method} COMMAND "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/test_gpu.py"
                 $<TARGET_FILE:dictionary> $<TARGET_FILE:dictionary-gpu>
-                ${method} ${ARGN})
+                ${method} "${scratch}")
         endfunction()
-        gpu_test(probe)
+        gpu_test(probe "${CMAKE_CURRENT_BINARY_DIR}")
         if(PH_WITH_CUFILE)
             set(PH_CUFILE_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}" CACHE PATH
                 "Directory on a cuFile-compatible filesystem for fixtures")
@@ -115,6 +116,7 @@ endif()
 if(BUILD_TESTING AND (TARGET bench OR TARGET bench-gpu))
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     function(test_comparison target stored runtime)
+        add_dependencies(${target} dictionary)
         add_test(NAME dictionary.${target} COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" $<TARGET_FILE:dictionary>
             $<TARGET_FILE:${target}> ${stored} ${runtime})

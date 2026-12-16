@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -66,25 +67,27 @@ def publish(tool, keys, path):
     index = sidecar(path)
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         raw = Path(temp) / "keys"
-        # A memory-mapped input may change while the native builder runs.
-        snapshot = key_bytes(keys).to_pybytes()
-        raw.write_bytes(snapshot)
-        keys = pa.Array.from_buffers(pa.uint64(), len(keys),
-                                     [None, pa.py_buffer(snapshot)])
+        raw.write_bytes(key_bytes(keys))
         staged = Path(temp) / "dictionary"
         companion = Path(temp) / "index"
         subprocess.run([tool, "build", raw, companion], check=True)
-        metadata = {DIGEST: digest(companion),
-                    ORDER: hashlib.sha256(snapshot).hexdigest().encode("ascii")}
-        if path.suffix == ".arrow":
-            codes = pa.array(range(len(keys)), type=pa.int32())
-            column = pa.DictionaryArray.from_arrays(codes, keys)
-            table = pa.table({"key": column}, metadata=metadata)
-            with ipc.new_file(staged, table.schema) as f:
-                f.write_table(table)
-        else:
-            table = pa.table({"key": keys}, metadata=metadata)
-            pq.write_table(table, staged, use_dictionary=["key"])
+        metadata = {DIGEST: digest(companion), ORDER: digest(raw)}
+        # Reuse the builder's input. The caller's mapping may have changed.
+        with pa.memory_map(str(raw), "r") as source:
+            snapshot = pa.Array.from_buffers(pa.uint64(), source.size() // 8,
+                                             [None, source.read_buffer()])
+            if path.suffix == ".arrow":
+                codes = pa.array(range(len(snapshot)), type=pa.int32())
+                column = pa.DictionaryArray.from_arrays(codes, snapshot)
+                table = pa.table({"key": column}, metadata=metadata)
+                with ipc.new_file(staged, table.schema) as f:
+                    f.write_table(table)
+                del column
+            else:
+                table = pa.table({"key": snapshot}, metadata=metadata)
+                pq.write_table(table, staged, use_dictionary=["key"])
+            # Release Arrow buffer owners before removing the file on Windows.
+            del table, snapshot
 
         # Stage both on the destination filesystem. Make the dictionary
         # visible last and never replace an existing output.
@@ -98,7 +101,7 @@ def publish(tool, keys, path):
             raise
 
 
-def resolve(path):
+def verify(path, index):
     if path.suffix == ".arrow":
         with pa.memory_map(str(path), "r") as source:
             reader = ipc.open_file(source)
@@ -111,10 +114,24 @@ def resolve(path):
             verify_keys(metadata, reader.iter_batches())
     else:
         raise ValueError("Use .parquet or .arrow")
-    index = sidecar(path)
     if not metadata or metadata.get(DIGEST) != digest(index):
         raise ValueError("Missing or mismatched sidecar digest")
+
+
+def resolve(path):
+    """Check an immutable pair that the caller keeps stable through use."""
+    index = sidecar(path)
+    verify(path, index)
     return index
+
+
+def probe(tool, path, probes, rows):
+    # The subprocess opens a path. Pin the verified bytes across that open.
+    with tempfile.TemporaryDirectory() as temp:
+        index = Path(temp) / "index"
+        shutil.copyfile(sidecar(path), index)
+        verify(path, index)
+        subprocess.run([tool, "probe", index, probes, rows], check=True)
 
 
 def main():
@@ -124,10 +141,10 @@ def main():
     build = sub.add_parser("build")
     build.add_argument("keys", type=Path)
     build.add_argument("dictionary", type=Path)
-    probe = sub.add_parser("probe")
-    probe.add_argument("dictionary", type=Path)
-    probe.add_argument("probes", type=Path)
-    probe.add_argument("rows", type=Path)
+    reader = sub.add_parser("probe")
+    reader.add_argument("dictionary", type=Path)
+    reader.add_argument("probes", type=Path)
+    reader.add_argument("rows", type=Path)
     args = parser.parse_args()
     tool = args.tool.resolve()
     if args.command == "build":
@@ -138,8 +155,7 @@ def main():
                                          [None, source.read_buffer()])
             publish(tool, keys, args.dictionary)
     else:
-        subprocess.run([tool, "probe", resolve(args.dictionary), args.probes,
-                        args.rows], check=True)
+        probe(tool, args.dictionary, args.probes, args.rows)
 
 
 if __name__ == "__main__":

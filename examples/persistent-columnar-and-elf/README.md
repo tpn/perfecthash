@@ -41,18 +41,26 @@ python3 -c 'import struct; print(struct.unpack("<3I", open("rows", "rb").read())
 
 Use `dim.arrow` and a fresh output path for Arrow IPC. Input arrays are
 nonempty, headerless little-endian uint64. Build keys must be unique.
-The helper takes an 8 × N byte snapshot of the input keys to keep the
-column and index consistent during construction. It stages both files in the destination directory and uses
-hard links to publish the dictionary last. It requires a filesystem with
-hard links and one publisher per path. The companion path is the dictionary
-path plus `.ph`. The writer records
-SHA-256 digests of the sidecar and ordered keys in the standard Parquet
-key-value metadata or Arrow schema metadata, also present in the IPC footer.
+The helper maps the staged builder input when writing the dimension to
+keep both outputs consistent. It stages both files in the destination
+directory and uses hard links to publish the dictionary last. It requires
+one publisher per path. The companion path is the dictionary path plus
+`.ph`. If a publisher dies between links, first confirm that it
+has stopped, the dictionary is absent and the companion belongs to that
+failed attempt. Move the orphan aside before retrying, or use a new name.
+
+The writer records SHA-256 digests of the sidecar and ordered keys in
+standard Parquet key-value metadata or Arrow schema metadata, also present
+in the IPC footer.
 The helper scans both inputs before probing, including decoding the key
 column. This catches rewrites that retain old metadata. Charge this linear
-validation cost separately. The native fast path assumes the pair was
-already verified and stays immutable. The Arrow file uses one dictionary
-with at most 2,147,483,647 rows for int32 indices. For Parquet, row IDs are
+validation cost separately. The Python probe command also copies the
+sidecar to private temporary storage so the subprocess opens the exact
+bytes checked. Budget one extra sidecar of scratch space. To avoid copying,
+use the native fast path on a previously verified pair that stays immutable.
+
+The Arrow file uses one dictionary with at most 2,147,483,647 rows for
+int32 indices. For Parquet, row IDs are
 logical dimension ordinals across the file, independent of row groups or
 a writer falling back to plain encoding. A lookup does not locate individual
 compressed pages or enumerate repeated fact rows.
