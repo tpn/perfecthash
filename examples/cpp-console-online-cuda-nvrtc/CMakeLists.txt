@@ -955,7 +955,7 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         set_tests_properties(perfecthash.cuda.rawdog_reusable PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
         find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
-        find_program(_ph_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}")
+        find_program(_ph_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}" NO_DEFAULT_PATH)
         if(Python3_Interpreter_FOUND AND _ph_ptxas)
             add_test(NAME perfecthash.cuda.rawdog_cubin
                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_precompile.py"

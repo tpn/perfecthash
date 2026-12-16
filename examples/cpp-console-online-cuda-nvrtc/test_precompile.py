@@ -20,7 +20,8 @@ def run(*args, error=None, offline=False):
         env["CUDA_VISIBLE_DEVICES"] = ""
     result = subprocess.run(args, text=True, capture_output=True, env=env)
     if error is not None:
-        if result.returncode == 0 or error not in result.stderr:
+        messages = (error,) if isinstance(error, str) else error
+        if result.returncode == 0 or not any(text in result.stderr for text in messages):
             raise RuntimeError(f"Expected {error!r} for {args}, got {result}")
     elif result.returncode:
         raise RuntimeError(f"{args} failed: {result.stderr}")
@@ -78,7 +79,19 @@ def check(bench, assembler, folder):
         payload = ptx + image
         return struct.pack("<8sIII", b"PHCUBIN1", len(ptx), len(image), zlib.crc32(payload)) + payload
 
-    # Recompute checksums to ensure the loader also checks the target and binary format.
+    # Preserve the exact PTX and a valid checksum but substitute a real
+    # cubin for another SM. A compatible binary can load, in which case
+    # the benchmark must reject its binary version before launch.
+    if int(sm) > 80:
+        alternate = sm[:-1] + "0" if sm[-1] != "0" else "80"
+        run(*emit, *second, "--emit-only-sm", alternate, offline=True)
+        run(*command)
+        native = package.read_bytes()[20 + source.stat().st_size:]
+        package.write_bytes(repack(original, native))
+        run(*load, *second, error=("Precompiled kernel SM does not match the device",
+                                   "CUDA_ERROR_NO_BINARY_FOR_GPU"))
+
+    # Exercise the PTX equality and ELF magic checks independently of CRC.
     other = "80" if sm != "80" else "86"
     wrong_sm = original.replace(f".target sm_{sm}".encode(), f".target sm_{other}".encode())
     for data, message in [
