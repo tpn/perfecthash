@@ -243,7 +243,7 @@ int main(int argc, char **argv) try
     }
 #endif
     std::cout << "method,mode,keys,probes,misses,threads,index_bytes,"
-                 "verification_bytes,payload_bytes,setup_ns,pass_ns,build_ns\n";
+                 "verification_bytes,payload_bytes,setup_ns,pass_ns,build_ns,fingerprint\n";
 #ifdef WITH_CUDA
     Gpu({W, Threads, 7});
 #elif defined(WITH_PTHASH)

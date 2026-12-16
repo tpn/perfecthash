@@ -51,6 +51,24 @@ struct Workload {
     Row Misses = 0;
     size_t MatrixRows = 0;
 
+    // Match ordered streams across C++ and Rust outside the timed region.
+    uint64_t Fingerprint() const
+    {
+        uint64_t Hash = 14695981039346656037ull;
+        const auto Mix = [&](Key Word) {
+            Hash = (Hash ^ Word) * 1099511628211ull;
+        };
+        Mix(Keys.size());
+        Mix(Probes.size());
+        for (Key K : Keys) {
+            Mix(K);
+        }
+        for (Key K : Probes) {
+            Mix(K);
+        }
+        return Hash;
+    }
+
     void Mesh(Row N, bool Tet)
     {
         Require(N <= 160, "mesh side exceeds limit");
@@ -85,12 +103,15 @@ struct Workload {
     void Matrix(const std::string &Path)
     {
         std::ifstream In(Path);
+        Require(In.is_open(), "cannot open matrix file");
         std::string Line, Field, Shape;
         std::getline(In, Line);
         constexpr auto Header = "%%MatrixMarket matrix coordinate ";
         Require(Line.rfind(Header, 0) == 0, "expected coordinate Matrix Market");
         std::istringstream Meta(Line.substr(std::string(Header).size()));
         Meta >> Field >> Shape;
+        Meta >> std::ws;
+        Require(Meta.eof(), "invalid matrix header");
         Require((Shape == "general" || Shape == "symmetric") &&
                 (Field == "pattern" || Field == "real" || Field == "integer"),
                 "unsupported Matrix Market type");
@@ -100,6 +121,8 @@ struct Workload {
         Require((Size >> Rows >> Cols >> Count) && Rows && Rows == Cols &&
                 Rows <= 50000000 && Count && Count <= 50000000,
                 "invalid matrix dimensions");
+        Size >> std::ws;
+        Require(Size.eof(), "invalid matrix dimensions");
         MatrixRows = Rows;
         const auto Coordinate = [](std::istringstream &Entry, Row Limit) {
             std::string Text;
@@ -117,6 +140,15 @@ struct Workload {
             std::istringstream Entry(Line);
             const Row R = Coordinate(Entry, Row(Rows));
             const Row C = Coordinate(Entry, Row(Cols));
+            if (Field == "real") {
+                double Value;
+                Require(bool(Entry >> Value), "invalid matrix value");
+            } else if (Field == "integer") {
+                int64_t Value;
+                Require(bool(Entry >> Value), "invalid matrix value");
+            }
+            Entry >> std::ws;
+            Require(Entry.eof(), "extra matrix field");
             Probes.push_back(Pair(R-1, C-1));
             if (Shape == "symmetric" && R != C) {
                 Probes.push_back(Pair(C-1, R-1));
@@ -127,6 +159,7 @@ struct Workload {
             Require(Start == std::string::npos || Line[Start] == '%',
                     "extra matrix entry");
         }
+        Require(In.eof() && !In.bad(), "matrix read failed");
     }
 
     void Csr()

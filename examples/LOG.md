@@ -132,3 +132,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   integer crossover checks. Partition CPU batches across the OpenMP team.
 - 2026-12-15 made CUDA assembly use whole-warp votes and one output per
   CSR entry. Check fixture exit codes and optional Rust interoperability.
+- 2026-12-15 added a common input fingerprint to sparse benchmark CSVs,
+  validated numeric Matrix Market records and tightened GPU tail tests.

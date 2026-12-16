@@ -37,6 +37,7 @@ struct Workload {
     expected: Vec<u32>,
     misses: usize,
     repeats: usize,
+    fingerprint: u64,
 }
 
 fn benchmark<const INDEX: bool, B: BucketFn>(
@@ -133,11 +134,12 @@ fn benchmark<const INDEX: bool, B: BucketFn>(
     let mode = if INDEX { "index" } else { "checked" };
     let threads = rayon::current_num_threads();
     let misses = data.misses;
+    let fingerprint = data.fingerprint;
     let verification = std::mem::size_of_val(&keys[..]);
     let payload = std::mem::size_of_val(&rows[..]);
     println!(
         "ptrhash,{mode},{n},{q},{misses},{threads},{index_bytes},\
-         {verification},{payload},{setup_ns},{pass_ns},{build_ns}"
+         {verification},{payload},{setup_ns},{pass_ns},{build_ns},{fingerprint}"
     );
     Ok(())
 }
@@ -177,12 +179,21 @@ fn main() -> Result<()> {
         return Err("invalid probe or reference row".into());
     }
     let misses = expected.par_iter().filter(|&&row| row == MISS).count();
+    // Match the C++ workload fingerprint, mixing one whole word at a time.
+    let fingerprint = [keys.len() as u64, probes.len() as u64]
+        .into_iter()
+        .chain(keys.iter().copied())
+        .chain(probes.iter().copied())
+        .fold(14695981039346656037_u64, |hash, word| {
+            (hash ^ word).wrapping_mul(1099511628211)
+        });
     let data = Workload {
         keys,
         probes,
         expected,
         misses,
         repeats,
+        fingerprint,
     };
     if data.keys.len() < 1_000_000 {
         run(&data, PtrHashParams::default_fast())

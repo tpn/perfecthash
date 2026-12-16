@@ -240,9 +240,11 @@ struct Device {
     {
         Probe<false,false><<<Blocks(N),Block>>>(Lookup, Keys.Data, N, Out.Data, N);
         Sync();
-        const auto Values = Out.Read(N);
-        for (Row I = 0; I < N; ++I) {
-            Require(Values[I] == I, "incorrect device build row");
+        {
+            const auto Values = Out.Read(N);
+            for (Row I = 0; I < N; ++I) {
+                Require(Values[I] == I, "incorrect device build row");
+            }
         }
         const auto Pass = [&](bool Group) {
             if (W.Assembly) {

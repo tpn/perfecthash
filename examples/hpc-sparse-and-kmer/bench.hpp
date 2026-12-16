@@ -74,6 +74,7 @@ struct Sample {
 struct Run {
     const Workload &W;
     Row Threads, Repeats;
+    uint64_t Fingerprint = W.Fingerprint();
 
     template<class Pass, class Verify>
     void Measure(Sample S, Pass Execute, Verify Validate) const
@@ -93,7 +94,7 @@ struct Run {
                   << W.Probes.size() << ',' << W.Misses << ',' << Threads
                   << ',' << S.IndexBytes << ',' << S.Verification << ','
                   << S.Payload << ',' << S.Setup << ',' << Median << ','
-                  << S.Build << std::endl;
+                  << S.Build << ',' << Fingerprint << std::endl;
     }
 };
 

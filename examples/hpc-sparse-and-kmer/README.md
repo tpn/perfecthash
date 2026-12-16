@@ -28,6 +28,7 @@ mixer are disjoint. Checked lookups compare full keys and return the sorted
 input position or UINT32_MAX. Set the last argument to zero for an additional
 known-member test that returns a bare slot and verifies the permutation.
 
+The last CSV field is a 64-bit fingerprint of both ordered input streams.
 CSV times are wall-clock nanoseconds. Setup starts with resident input keys
 and existing CSR for assembly. It includes index construction, compilation
 and any slot layout. The build column isolates construction. Pass time is
@@ -76,7 +77,7 @@ on the host that will run them.
 
 - CSR and ELL search sorted row columns. ELL includes the row starts and
   pads to the maximum width, skipping layouts above eight times the
-  column count. The cached scatter method pays for a binary search per
+  number of unique entries. The cached scatter method pays for a binary search per
   contribution at setup. The assembly payload is the dense 32-bit count
   array. CompactPilot needs a 32-bit slot-to-row permutation per key.
   The warp variant combines equal destinations among participating lanes
@@ -132,7 +133,7 @@ build/sparse/sparse-gpu keys 10000000 10000000 0
 ```
 
 To add the cross-language CTest, reconfigure with
-`-DPTRHASH_BINARY=/absolute/path/to/ptr-baseline` and Python 3 installed.
+`-DPTRHASH_BINARY=/absolute/path/to/ptr-baseline` and Python 3.7 or newer installed.
 
 The exported little-endian arrays are 64-bit keys, 64-bit probes and
 32-bit expected rows. PTHash uses its dense partitioned example with

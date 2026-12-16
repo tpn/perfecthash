@@ -16,16 +16,26 @@ with tempfile.TemporaryDirectory() as directory:
     prefix = Path(directory) / "input"
     command = [consumer, str(prefix), "2", "1"]
     for percent in (0, 50):
-        subprocess.run([exporter, "export", str(keys), str(probes),
-                        str(percent), str(prefix)], check=True)
+        args = [str(keys), str(probes), str(percent)]
+        subprocess.run([exporter, "export", *args, str(prefix)], check=True)
+        reference = subprocess.check_output([exporter, "keys", *args], text=True)
+        header, *samples = [line.split(",") for line in reference.splitlines()]
+        if (len(header) != 13 or header[-1] != "fingerprint" or not samples
+                or any(len(row) != 13 or not row[-1].isdecimal() for row in samples)):
+            raise RuntimeError(f"invalid C++ fingerprint results: {reference}")
+        fingerprint = samples[0][-1]
+        if any(row[-1] != fingerprint for row in samples):
+            raise RuntimeError(f"inconsistent C++ fingerprints: {reference}")
+
         output = subprocess.check_output(command, text=True)
         modes = ["checked"] if percent else ["index", "checked"]
         misses = probes * percent // 100
         rows = [line.split(",") for line in output.splitlines()]
         expected = [["ptrhash", mode, str(keys), str(probes), str(misses), "2"]
                     for mode in modes]
-        if [row[:6] for row in rows] != expected or any(len(row) != 12 for row in rows):
-            raise RuntimeError(f"unexpected PtrHash results: {output}")
+        if ([row[:6] for row in rows] != expected
+                or any(len(row) != 13 or row[-1] != fingerprint for row in rows)):
+            raise RuntimeError(f"expected fingerprint {fingerprint}, got {output}")
 
     # An out-of-range row fails input validation. Relabeling a real hit
     # as a miss must survive parsing and fail the checked lookup instead.
