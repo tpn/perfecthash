@@ -104,6 +104,8 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     Settings.SizeOfStruct = sizeof(Settings);
     Settings.ItemsPerThread = 3;
     Reject();
+    Settings.ItemsPerThread = 0x10001u;
+    Reject();
     Settings.ItemsPerThread = 8;
     Settings.Flags = 0x80000000u;
     Reject();

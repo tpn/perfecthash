@@ -938,7 +938,8 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
                 --compact-pilot --lookup-mode smem --iterations 1
                 --keys-file "${_ph_keys}" --probe-keys-file "${_ph_probes}")
         set_tests_properties(perfecthash.cuda.rawdog_ptx_direct perfecthash.cuda.rawdog_ptx_smem
-            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
+            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu
+                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
     endif()
 endif()
 

@@ -31,7 +31,7 @@ typedef struct _PTX_EMITTER {
     BOOLEAN Check;
     BOOLEAN Streaming;
     BOOLEAN Async;
-    ULONG Items;
+    USHORT Items;
     const CHAR *Prefix;
     const PH_ONLINE_JIT_CUDA_PTX_OPTIONS *Options;
     const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Table;
@@ -696,6 +696,7 @@ PhEmitCudaPtx(
     const CHAR *Target;
     PTX_EMITTER Emit = {0};
     ULONG Flags;
+    ULONG Items;
 
     if (!Options) {
         Options = &Defaults;
@@ -715,7 +716,7 @@ PhEmitCudaPtx(
     Emit.Options = Options;
     Emit.Table = Descriptor;
     Emit.Prefix = Options->SymbolPrefix ? Options->SymbolPrefix : "ph";
-    Emit.Items = Options->ItemsPerThread ? Options->ItemsPerThread : 1;
+    Items = Options->ItemsPerThread ? Options->ItemsPerThread : 1;
     Emit.Wide = (Descriptor->Info.OriginalKeySizeInBytes == sizeof(ULONGLONG));
     Emit.Async = (!Options->TargetSmMajor || Options->TargetSmMajor >= 8);
     Emit.Baked = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS);
@@ -723,9 +724,10 @@ PhEmitCudaPtx(
     Emit.Streaming = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO);
 
     if (!Target || !PtxValidPrefix(Emit.Prefix) ||
-        Emit.Items > 8 || (Emit.Items & (Emit.Items - 1))) {
+        Items > 8 || (Items & (Items - 1))) {
         return E_INVALIDARG;
     }
+    Emit.Items = (USHORT)Items;
     if (Emit.Baked) {
         if (!Options->TableDataDeviceVa || (Options->TableDataDeviceVa & 3)) {
             return E_INVALIDARG;
@@ -743,7 +745,7 @@ PhEmitCudaPtx(
     //
 
     Emit.Capacity = (Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS) ?
-                    4096 : 8192 + 2 * Emit.Items * 4096;
+                    4096 : 8192 + 2 * Items * 4096;
     Emit.Text = (PCHAR)malloc(Emit.Capacity + 1);
     if (!Emit.Text) {
         return E_OUTOFMEMORY;

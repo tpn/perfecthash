@@ -545,6 +545,7 @@ typedef struct _PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
     uint32_t TargetSmMajor;
     uint32_t TargetSmMinor;
     uint32_t ItemsPerThread;
+    uint32_t Reserved;
     const char *SymbolPrefix;
     uint64_t TableDataDeviceVa;
     uint64_t OrderedKeysDeviceVa;
