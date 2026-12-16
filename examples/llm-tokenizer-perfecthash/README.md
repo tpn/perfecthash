@@ -118,7 +118,9 @@ opening sentinel and verifies complete literals before ordinary splitting.
 
 ## Reading the CSV
 
-Each batch uses independent records of up to 64 KiB. The generator repeats
+The three command-line runners pin the CompactPilot builder to the CPU
+even when the parent shell sets `PERFECT_HASH_PILOT_CUDA=1`. The GPU
+mode selects the lookup path. Each batch uses independent records of up to 64 KiB. The generator repeats
 the input and pads split UTF-8 code points with spaces. Every engine sees
 the same records. Million-token single prompts are separate oracle cases.
 The multi-thread baseline requests eight threads even for a single record.
@@ -130,6 +132,7 @@ The multi-thread baseline requests eight threads even for a single record.
   and input file loads are common exclusions. Setup resolves the kernels
   used by each mode, including first-use loading with lazy modules. The
   resolver is shared and its first load can accrue to the first GPU mode.
+  Later rows in the same context reuse previously loaded kernels.
   An untimed correctness call warms the data path before each measurement.
 - The reference time is the median wall time to return Python ID lists.
   The example's pass estimate adds the median regex split to the median

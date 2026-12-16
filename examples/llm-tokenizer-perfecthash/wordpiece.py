@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compare a Warp prefix search and a byte trie on already normalized words."""
 import argparse
+import os
 from pathlib import Path
 from statistics import median
 
 import regex
 
 from timing import timed
-from ph_bpe import WordPiece
 
 
 def load_vocab(path):
@@ -17,8 +17,11 @@ def load_vocab(path):
 
 
 def main():
-    from tokenizers import Tokenizer, models
+    # All lookup comparisons use the same host pilot builder.
+    os.environ["PERFECT_HASH_PILOT_CUDA"] = "0"
+    from ph_bpe import WordPiece
 
+    from tokenizers import Tokenizer, models
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("vocab", type=Path)

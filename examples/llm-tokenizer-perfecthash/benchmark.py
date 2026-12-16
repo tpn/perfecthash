@@ -4,6 +4,7 @@
 import argparse
 import csv
 from decimal import Decimal
+import os
 from pathlib import Path
 from statistics import median
 import sys
@@ -11,7 +12,6 @@ import sys
 import numpy as np
 import regex
 
-from ph_bpe import Model
 from plan import merges, read_utf8, split, train
 from timing import timed
 
@@ -93,6 +93,10 @@ def parse_args(argv=None):
 
 
 def main():
+    # All lookup comparisons use the same host pilot builder.
+    os.environ["PERFECT_HASH_PILOT_CUDA"] = "0"
+    from ph_bpe import Model
+
     args = parse_args()
     import tiktoken
 
@@ -170,12 +174,14 @@ def main():
 
                 actual, info = run()
                 np.testing.assert_array_equal(actual, expected)
+                del actual
                 if not gpu:
                     stats = info
                 times, measurements = [], []
                 for _ in range(args.trials):
                     duration, (output, sample) = timed(run)
                     np.testing.assert_array_equal(output, expected)
+                    del output
                     times.append(duration)
                     measurements.append(sample)
                 wall = median(times)
@@ -185,7 +191,8 @@ def main():
                     resident = info["resident_ms"]
                 emit(mode, setup, split_ms + wall, resident, info, stats,
                      capacity, len(cache), model.storage)
-        del data, ends
+                del model
+        del data, ends, records, expected
 
 
 if __name__ == "__main__":

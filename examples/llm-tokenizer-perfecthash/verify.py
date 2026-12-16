@@ -3,13 +3,13 @@
 """Compare complete output streams with the Rust tiktoken implementation."""
 import argparse
 from itertools import chain
+import os
 from pathlib import Path
 
 import numpy as np
 import regex
 import tiktoken
 
-from ph_bpe import Model
 from plan import encode_allowed, merges, read_utf8, split, train
 
 
@@ -23,6 +23,10 @@ def samples():
 
 
 def main():
+    # All lookup comparisons use the same host pilot builder.
+    os.environ["PERFECT_HASH_PILOT_CUDA"] = "0"
+    from ph_bpe import Model
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", type=Path, nargs="*")
     parser.add_argument("--train", type=Path)
