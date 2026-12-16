@@ -158,3 +158,7 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 rejected impossible prefix streams before staging and
   probed one-byte substitutions for dense finite candidates. Checked
   475 heads and 500,000 unrelated keys, plus both exact miss shapes.
+- 2026-12-15 documented why endpoint bytes can reject shared-prefix
+  mutations, named the fixed-size status and tested null tables. Added
+  a bounded feasibility probe, checked the projected key arena before
+  expansion and tested dense fallback misses at two lengths.

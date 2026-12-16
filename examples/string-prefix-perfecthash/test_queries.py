@@ -160,6 +160,21 @@ class QueryTest(unittest.TestCase):
             self.assertFalse(neighbor("aa", group, group))
             self.assertTrue(neighbor("ab", group, group))
 
+    def test_expansion_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            keys = Path(root) / "keys"
+            keys.write_bytes(b"x" * 4290)
+            output = Path(root) / "out"
+            command = [
+                sys.executable, "-I", str(Path(__file__).with_name("queries.py")),
+                str(keys), str(output), "exact", "--expand", "1000000",
+            ]
+            for flags in ([], ["--length", "4295"]):
+                result = subprocess.run(command + flags, capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"32-bit arena", result.stderr)
+                self.assertFalse(output.exists())
+
     def test_exact_gap(self):
         miss = runpy.run_path(str(Path(__file__).with_name("queries.py")))["exact_miss"]
         pairs = {chr(a) + chr(b) for a in range(32, 127) for b in range(32, 127)}
@@ -252,6 +267,21 @@ class QueryTest(unittest.TestCase):
                 subprocess.run(probe, check=True)
                 rows = (Path(root) / "gap" / "queries.tsv").read_bytes().splitlines()
                 self.assertEqual(rows.count(b"4294967295\t" + gap + suffix), 19)
+            else:
+                dense = alphabet[1:] + [
+                    a + b for a in alphabet for b in alphabet if a + b != b"  "
+                ]
+                keys.write_bytes(b"\n".join(dense))
+                probe = command.copy()
+                probe[4] = str(Path(root) / "several")
+                subprocess.run(probe, check=True)
+                stream = Path(probe[4]) / "queries.tsv"
+                misses = {
+                    row.split(b"\t")[1]
+                    for row in stream.read_bytes().splitlines()
+                    if row.startswith(b"4294967295\t")
+                }
+                self.assertEqual(misses, {b" ", b"  "})
             keys.write_bytes(b"\r\n".join(alphabet[1:]) + b"\r\n")
             subprocess.run(command, check=True)
             stream = target / "queries.tsv"

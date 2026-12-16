@@ -104,7 +104,9 @@ Selection Select(Id Length, const std::vector<Id> &Ids,
                 break;
             }
             // A separated sample can still alias outside the sample.
-            // Spend remaining bytes on other high-diversity columns.
+            // Prefer diverse columns. Keep end-biased ties, even if
+            // constant here. These can reject mutations of a shared
+            // prefix at the cost of a wider extraction window.
             Ends.assign(1, N);
             continue;
         }
@@ -205,15 +207,17 @@ struct Graph {
                                PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
                                PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
                                PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+        // PerfectHashOnlineJit.h documents the fixed-size failure code.
+        constexpr uint32_t ResizeLimitReached = 0xe0040082u;
 #ifdef PH_STRING_TEST_EXHAUSTION
-        const auto Result = int32_t(0xe0040082u);
+        const auto Result = int32_t(ResizeLimitReached);
         (void)Flags;
 #else
         const auto Result = PhOnlineJitCreateTable32Ex(
             Raw, PhOnlineJitHashXorShiftMultiplyRX, Codes.data(), Codes.size(),
             Flags, &Table);
 #endif
-        if (uint32_t(Result) == 0xe0040082u) {
+        if (uint32_t(Result) == ResizeLimitReached) {
             // Fixed-size search exhausted. Retain sorted code lookup.
             return;
         }
@@ -619,7 +623,7 @@ PhStringDestroy(
 
 uint32_t
 PhStringFind(
-    _In_ PCPH_STRING_TABLE Table,
+    _In_opt_ PCPH_STRING_TABLE Table,
     _In_ PH_STRING_VIEW Query
     )
 {
@@ -629,7 +633,7 @@ PhStringFind(
 
 uint32_t
 PhPrefixLongest(
-    _In_ PCPH_STRING_TABLE Table,
+    _In_opt_ PCPH_STRING_TABLE Table,
     _In_ PH_STRING_VIEW Query
     )
 {
@@ -639,7 +643,7 @@ PhPrefixLongest(
 
 uint32_t
 PhPrefixShortest(
-    _In_ PCPH_STRING_TABLE Table,
+    _In_opt_ PCPH_STRING_TABLE Table,
     _In_ PH_STRING_VIEW Query
     )
 {

@@ -28,6 +28,11 @@ TestC(
     PPH_STRING_TABLE Table;
     int Result;
 
+    if (PhStringFind(NULL, Original) != PH_STRING_MISS ||
+        PhPrefixLongest(NULL, Query) != PH_STRING_MISS ||
+        PhPrefixShortest(NULL, Query) != PH_STRING_MISS) {
+        return 1;
+    }
     Table = PhStringCreate(Keys, 3);
     if (!Table) {
         return 1;

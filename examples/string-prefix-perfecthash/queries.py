@@ -73,6 +73,16 @@ def has_neighbor(head, group, ids):
 
 
 def prefix_miss(terminals, ids, suffix):
+    # A known miss proves feasibility without walking a long shared
+    # prefix. Sample at most 16 terminals without advancing the stream RNG.
+    stride = (len(terminals) + 15) // 16
+    for key in terminals[::stride]:
+        for pos in (0, len(key) - 1):
+            other = " " if key[pos] != " " else "~"
+            probe = key[:pos] + other + key[pos + 1 :] + suffix
+            if not prefix_length(terminals, probe):
+                return probe
+
     # Traverse the trie one level at a time. A node is a contiguous
     # interval of terminals sharing the same first depth bytes. A missing
     # edge lets us mutate one child to a miss, whatever follows it.
@@ -185,17 +195,31 @@ def main():
         parser.error("expected printable ASCII keys")
     if not keys or any(not k or not k.isprintable() for k in keys):
         parser.error("expected nonempty printable keys")
+
+    def check_size(size):
+        if size > 2**32 - 1:
+            parser.error("key bytes exceed the 32-bit arena")
+
     if args.expand is not None:
         if not 1 <= args.expand <= 1000000:
             parser.error("--expand must be in [1, 1000000]")
         if args.length is None:
+            rounds, tail = divmod(args.expand, len(keys))
+            check_size(
+                7 * args.expand
+                + rounds * sum(map(len, keys))
+                + sum(map(len, keys[:tail]))
+            )
             keys = [f"{keys[i % len(keys)]}/{i:06d}" for i in range(args.expand)]
         else:
             if args.length < 6:
                 parser.error("--length must be at least 6")
+            check_size(args.expand * args.length)
             keys = ["x" * (args.length - 6) + f"{i:06d}" for i in range(args.expand)]
     elif args.length is not None:
         parser.error("--length requires --expand")
+    else:
+        check_size(sum(map(len, keys)))
     ids = {k: i for i, k in enumerate(keys)}
     if len(ids) != len(keys):
         parser.error("duplicate keys")
@@ -235,34 +259,47 @@ def main():
     rng = random.Random(1701)
     negative = [i < args.count * args.miss // 100 for i in range(args.count)]
     rng.shuffle(negative)
-    fallback = None
+    fallback = []
     sampled = False
 
+    def mutate(low):
+        key = rng.choice(keys)
+        pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
+        return key[:pos] + chr(rng.randrange(low, 127)) + key[pos + 1 :] + suffix
+
     def query(miss):
-        nonlocal fallback, sampled
-        if miss and fallback is not None:
-            return missing, fallback
+        nonlocal sampled
+        if not miss:
+            q = rng.choice(keys) + suffix
+            return oracle(q), q
+        if fallback:
+            return missing, rng.choice(fallback)
         for _ in range(1000):
-            key = rng.choice(keys)
-            if miss:
-                pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
-                key = key[:pos] + chr(rng.randrange(33, 127)) + key[pos + 1 :]
-            q = key + suffix
-            if not miss:
-                return oracle(q), q
+            q = mutate(33)
             if is_miss(q):
                 if not sampled:
                     if oracle(q) != missing:
                         raise RuntimeError("mutation oracle mismatch")
                     sampled = True
                 return missing, q
+
+        # Extremely dense inputs may have very few valid negatives.
+        # Seed the pool with guaranteed misses, then sample with space.
         if suffix:
-            fallback = prefix_fallback
+            fallback.append(prefix_fallback)
         else:
-            fallback = exact_miss(ids, min(set(lengths) - full))
-        if oracle(fallback) != missing:
+            for width in sorted(set(lengths) - full)[:8]:
+                fallback.append(exact_miss(ids, width))
+        for _ in range(1000):
+            q = mutate(32)
+            if is_miss(q) and q not in fallback:
+                fallback.append(q)
+                if len(fallback) == 32:
+                    break
+        if any(oracle(q) != missing for q in fallback):
             raise RuntimeError("mutation oracle mismatch")
-        return missing, fallback
+        print(f"Reusing {len(fallback)} fallback negatives", file=sys.stderr)
+        return missing, rng.choice(fallback)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.out.parent) as temp:

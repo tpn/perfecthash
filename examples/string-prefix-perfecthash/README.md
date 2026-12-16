@@ -49,7 +49,10 @@ x86-64 builds also test AVX2 and AVX-512F when configure-time probes
 succeed. To enable AVX2 for the benchmark with GCC or Clang add
 `-DCMAKE_CXX_FLAGS=-mavx2` when configuring a separate build. A selection
 that fits entirely in one valid 16-byte window can use a byte shuffle.
-All other selections read individual bytes.
+All other selections read individual bytes. For groups larger than the
+sample, tied columns favor the ends. Even a constant byte there can
+reject a miss that mutates a shared prefix. This can also prevent a
+single-window shuffle on long hits.
 
 ## Reproduce a comparison
 
@@ -68,12 +71,16 @@ byte. Exact queries use dictionary membership. Prefix queries append
 `/payload` and check misses against sorted, disjoint shortest prefixes.
 A separate scan of eligible lengths determines the longest match on
 hits and checks the first random miss and any fallback. After 1,000
-failed random non-space mutations, the generator includes space. It
-searches for a lexical gap for exact keys. For prefix keys it uses a
-fallback prepared before staging any files. The generator walks ranges
-of sorted terminals to find a missing edge. If every branch matches,
-it checks whether a mutated query can end inside a terminal. Impossible
-miss streams fail before the output directory is created.
+failed random non-space mutations, the generator samples up to 1,000
+more mutations including space. It pools up to 32 verified misses,
+reports the pool size and draws subsequent misses from it. A small
+pool can skew timings. Exact keys contribute lexical gaps from up to
+eight unsaturated lengths. For prefix keys the generator uses a
+fallback prepared before staging any files. The generator tries up to
+32 endpoint mutations, then walks ranges of sorted terminals to find a
+missing edge. If every branch matches, it checks whether a mutated
+query can end inside a terminal. Impossible miss streams fail before
+the output directory is created.
 
 ```sh
 printf '%s\n' /v1 /v1/items /v2/items > routes.txt

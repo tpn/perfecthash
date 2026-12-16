@@ -57,24 +57,24 @@ PhStringDestroy(
 
 //
 // Concurrent queries return the zero-based input ID or PH_STRING_MISS.
-// Finish all queries before destroying the table.
+// A null table returns a miss. Finish queries before destruction.
 //
 
 uint32_t
 PhStringFind(
-    _In_ PCPH_STRING_TABLE Table,
+    _In_opt_ PCPH_STRING_TABLE Table,
     _In_ PH_STRING_VIEW Query
     );
 
 uint32_t
 PhPrefixLongest(
-    _In_ PCPH_STRING_TABLE Table,
+    _In_opt_ PCPH_STRING_TABLE Table,
     _In_ PH_STRING_VIEW Query
     );
 
 uint32_t
 PhPrefixShortest(
-    _In_ PCPH_STRING_TABLE Table,
+    _In_opt_ PCPH_STRING_TABLE Table,
     _In_ PH_STRING_VIEW Query
     );
 
