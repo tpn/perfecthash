@@ -77,7 +77,9 @@ Launch(
     )
 {
     const void *Kernel = OrderedBuildKeys ? Plan.MembershipKernel : Plan.Kernel;
-    if (!Kernel || !TableData || !Keys || !Indexes) {
+    if (!Kernel || !TableData || !Keys || !Indexes ||
+        (Plan.Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+         uintptr_t(TableData) % alignof(uint32_t))) {
         return cudaErrorInvalidValue;
     }
 

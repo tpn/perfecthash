@@ -165,6 +165,13 @@ VerifyAot(
                 std::fprintf(stderr, "[%s] accepted corrupt replacement\n", Label);
                 std::exit(1);
             }
+            if (Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+                Ph::Launch(Plan, static_cast<const uint8_t *>(Table) + 1,
+                           Keys, Out, OrderedKeys) != cudaErrorInvalidValue) {
+                std::fprintf(stderr, "[%s] accepted misaligned pilot image\n",
+                             Label);
+                std::exit(1);
+            }
             // A failed replacement must leave the original plan usable.
             auto Run = [&](const void *Ordered, bool UnderAllocated) {
                 Check(cudaMemset(Out, 0xA5, Bytes), "memset");
