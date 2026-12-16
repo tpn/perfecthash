@@ -66,8 +66,8 @@ cmake -S examples/hpc-sparse-and-kmer -B build/sparse \
     -DCUCO_ROOT="$PWD/build/cuco" -DPTHASH_ROOT="$PWD/build/pt"
 cmake --build build/sparse --parallel 4
 ctest --test-dir build/sparse --output-on-failure
-build/sparse/sparse-gpu hex 34 > hex.csv
-python3 examples/hpc-sparse-and-kmer/compare.py csr-gpu assembly < hex.csv
+build/sparse/sparse-gpu hex 34 > hex.csv &&
+    python3 examples/hpc-sparse-and-kmer/compare.py csr-gpu assembly < hex.csv
 build/sparse/sparse-gpu graph 131072 10000000 50
 build/sparse/sparse-gpu tensor 262144 10000000 50
 compute-sanitizer --tool memcheck --leak-check full build/sparse/sparse-gpu tet 6

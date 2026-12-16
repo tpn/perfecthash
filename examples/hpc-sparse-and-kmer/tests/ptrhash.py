@@ -12,14 +12,15 @@ from pathlib import Path
 exporter = [*sys.argv[1:-2], str(Path(sys.argv[-2]).resolve())]
 consumer = str(Path(sys.argv[-1]).resolve())
 keys = 65536
-with tempfile.TemporaryDirectory() as directory:
-    prefix = Path(directory) / "input"
-    command = [consumer, prefix.name, "2", "1"]
+# Keep the runner's working directory and pass a relative ASCII file name.
+with tempfile.TemporaryDirectory(dir=".") as directory:
+    prefix = Path(Path(directory).name) / "input"
+    command = [consumer, str(prefix), "2", "1"]
     # One probe for two workers, then a short tail with and without misses.
     for probes, percent in ((1, 0), (8193, 0), (8193, 50)):
         args = [str(keys), str(probes), str(percent)]
-        subprocess.run([*exporter, "export", *args, prefix.name],
-                       cwd=directory, check=True)
+        subprocess.run([*exporter, "export", *args, str(prefix)],
+                       check=True)
         reference = subprocess.check_output([*exporter, "keys", *args], text=True)
         header, *samples = [line.split(",") for line in reference.splitlines()]
         if (len(header) != 13 or header[-1] != "fingerprint" or not samples
@@ -29,7 +30,7 @@ with tempfile.TemporaryDirectory() as directory:
         if any(row[-1] != fingerprint for row in samples):
             raise RuntimeError(f"inconsistent C++ fingerprints: {reference}")
 
-        output = subprocess.check_output(command, cwd=directory, text=True)
+        output = subprocess.check_output(command, text=True)
         modes = ["checked"] if percent else ["index", "checked"]
         misses = probes * percent // 100
         rows = [line.split(",") for line in output.splitlines()]
@@ -49,6 +50,6 @@ with tempfile.TemporaryDirectory() as directory:
                            (0xffffffff, "probe result mismatch")):
         struct.pack_into("<I", data, 4 * hit, value)
         truth.write_bytes(data)
-        result = subprocess.run(command, cwd=directory, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode == 0 or message not in result.stderr or result.stdout:
             raise RuntimeError(f"expected {message!r}, got {result}")

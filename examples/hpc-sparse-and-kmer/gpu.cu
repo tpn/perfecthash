@@ -228,7 +228,11 @@ struct Device {
 
     explicit Device(const Run &Test)
         : B(Test), W(B.W), N(W.Keys.size()), Q(W.Probes.size()),
-          Keys(W.Keys), Probes(W.Probes), Out(W.Assembly ? N : std::max(N,Q)) {}
+          Keys(W.Keys), Probes(W.Probes), Out(W.Assembly ? N : std::max(N,Q))
+    {
+        // Exclude completion of pageable uploads from the first build timer.
+        Sync();
+    }
 
     void Validate() const
     {

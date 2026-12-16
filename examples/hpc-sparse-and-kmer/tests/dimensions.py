@@ -7,15 +7,16 @@ import subprocess
 import sys
 import tempfile
 
-with tempfile.TemporaryDirectory() as directory:
-    path = Path(directory) / "matrix.mtx"
+# Keep the runner's working directory and pass a relative ASCII file name.
+with tempfile.TemporaryDirectory(dir=".") as directory:
+    path = Path(Path(directory).name) / "matrix.mtx"
     fingerprints = set()
     for size in (2, 5):
         path.write_text("%%MatrixMarket matrix coordinate pattern symmetric\n"
                         f"{size} {size} 2\n1 1\n2 1\n")
         output = subprocess.check_output(
-            [*sys.argv[1:-1], str(Path(sys.argv[-1]).resolve()), "matrix", path.name],
-            cwd=directory, text=True)
+            [*sys.argv[1:-1], str(Path(sys.argv[-1]).resolve()), "matrix", str(path)],
+            text=True)
         rows = list(csv.DictReader(output.splitlines()))
         sample = {int(row["fingerprint"]) for row in rows}
         if len(sample) != 1 or sample & fingerprints:

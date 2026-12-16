@@ -158,3 +158,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   arguments and documented the PtrHash preset for small fixtures.
   Scoped CPU ELL padding to its own measurement so scatter can reuse
   that memory on large meshes.
+- 2026-12-15 drained input copies before timing GPU construction.
+  Kept CTest launchers relative to the build directory, evaluated
+  the configured target emulator and guarded the CSV comparison.

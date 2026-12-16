@@ -113,8 +113,9 @@ if(BUILD_TESTING)
         if(mode STREQUAL "matrix")
             set(arg "${CMAKE_CURRENT_SOURCE_DIR}/tests/${arg}.mtx")
         endif()
+        set(launcher "$<TARGET_PROPERTY:${exe},CROSSCOMPILING_EMULATOR>")
         add_test(NAME ${name} COMMAND ${CMAKE_COMMAND}
-            "-DEMULATOR=$<TARGET_PROPERTY:${exe},CROSSCOMPILING_EMULATOR>"
+            "-DEMULATOR=$<TARGET_GENEX_EVAL:${exe},${launcher}>"
             "-DEXE=$<TARGET_FILE:${exe}>" "-DMODE=${mode}" "-DARG=${arg}"
             "-DCODE=${code}" "-DEXPECT=${expect}" "-DEXTRA=${ARGN}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-command.cmake")
@@ -157,7 +158,8 @@ if(BUILD_TESTING)
     # CMake 3.20 supports env --unset. Leave the SDK builder at its default.
     add_test(NAME sparse.default_cpu COMMAND "${CMAKE_COMMAND}" -E env
         --unset=PERFECT_HASH_PILOT_CUDA OMP_NUM_THREADS=2
-        ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:sparse-bench>" keys 65536 8193 50)
+        ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:sparse-bench>"
+        keys 65536 8193 50 COMMAND_EXPAND_LISTS)
     set_tests_properties(sparse.default_cpu PROPERTIES TIMEOUT 120)
     check_command(sparse.reject_cuda sparse-bench matrix invalid 1 "set PERFECT_HASH_PILOT_CUDA=0")
     set_tests_properties(sparse.reject_cuda PROPERTIES
@@ -199,7 +201,7 @@ if(BUILD_TESTING)
                 add_test(NAME ${name} COMMAND "${Python3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptrhash.py"
                     ${CMAKE_CROSSCOMPILING_EMULATOR}
-                    "$<TARGET_FILE:${exe}>" "${PTRHASH_BINARY}")
+                    "$<TARGET_FILE:${exe}>" "${PTRHASH_BINARY}" COMMAND_EXPAND_LISTS)
                 set_tests_properties(${name} PROPERTIES TIMEOUT 120
                     ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
             endfunction()
@@ -210,7 +212,8 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME sparse.dimensions COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/dimensions.py"
-            ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:sparse-bench>")
+            ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:sparse-bench>"
+            COMMAND_EXPAND_LISTS)
         set_tests_properties(sparse.dimensions PROPERTIES TIMEOUT 120
             ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
         add_test(NAME sparse.crossover COMMAND "${Python3_EXECUTABLE}" -B
