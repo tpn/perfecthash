@@ -213,3 +213,9 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 The optional `--no-table-resize` argument requires CHM. The SDK must
 expose its fixed-size creation flag. Reject the request with older
 headers so benchmarks cannot silently use automatic growth.
+
+## HFT ticker routing
+
+Use separate symbol namespaces and validate membership against the original
+64-bit keys. The Chm01 option mask is specific to the synthetic strike grid.
+CompactPilot uses every bit. Test both paths before and after compilation.
