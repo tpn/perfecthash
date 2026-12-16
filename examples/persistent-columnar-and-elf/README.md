@@ -41,7 +41,8 @@ python3 -c 'import struct; print(struct.unpack("<3I", open("rows", "rb").read())
 
 Use `dim.arrow` and a fresh output path for Arrow IPC. Input arrays are
 nonempty, headerless little-endian uint64. Build keys must be unique.
-The helper stages both files in the destination directory and uses
+The helper takes an 8 × N byte snapshot of the input keys to keep the
+column and index consistent during construction. It stages both files in the destination directory and uses
 hard links to publish the dictionary last. It requires a filesystem with
 hard links and one publisher per path. The companion path is the dictionary
 path plus `.ph`. The writer records
@@ -87,7 +88,10 @@ and publish completed files together. Discard partial output on failure.
 Configure the standalone project with `-DPH_WITH_CUDA=ON` and your
 `CMAKE_CUDA_ARCHITECTURES`. With tests enabled, the CUDA tests require a
 device and Python 3.8+. Add `-DPH_WITH_CUFILE=ON` for the Linux cuFile
-library and a compatible filesystem. The reader borrows pointers derived
+library and a compatible filesystem. The cuFile test creates its fixture in
+the build directory. Use `-DPH_CUFILE_TEST_DIR=/path/to/scratch` to select
+an existing directory on a compatible filesystem.
+The reader borrows pointers derived
 from one device allocation. No pointers are stored or patched in the file.
 
 ```sh
@@ -106,7 +110,9 @@ storage path because the driver can select compatibility mode.
 To compare with runtime-built maps, add `-DPH_WITH_ABSL=ON` with an
 installed Abseil CMake package or set `-DCUCO_ROOT=/path/to/cuCollections`
 with CUDA enabled. Set `CCCL_ROOT` if cuCollections needs a separate CCCL
-checkout. Build all selected targets. Use the same distinct build column,
+checkout. Benchmark tests require Python 3.8+, including the CPU-only
+Abseil test. Set `-DBUILD_TESTING=OFF` to omit tests and their dependencies.
+Build all selected targets. Use the same distinct build column,
 probe column and independent expected row file for every comparison.
 
 ```sh

@@ -11,17 +11,22 @@ endif()
 
 option(PH_TEST_COLUMNAR "Exercise Parquet and Arrow IPC with PyArrow" OFF)
 
+get_target_property(sdk_type PerfectHash::PerfectHashOnlineCore TYPE)
+if(WIN32 AND sdk_type STREQUAL "SHARED_LIBRARY")
+    # Every executable uses the same runtime directory. Stage once on each
+    # build, including incremental builds that do not relink any targets.
+    set(sdk_dll "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+    set(runtime_dir "$<TARGET_FILE_DIR:dictionary>")
+    add_custom_target(dictionary-runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${runtime_dir}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${sdk_dll}" "${runtime_dir}"
+        DEPENDS "${sdk_dll}"
+        VERBATIM)
+endif()
+
 function(stage_sdk name)
-    get_target_property(kind PerfectHash::PerfectHashOnlineCore TYPE)
-    if(WIN32 AND kind STREQUAL "SHARED_LIBRARY")
-        if(NOT name STREQUAL "dictionary")
-            add_dependencies(${name} dictionary)
-            return()
-        endif()
-        add_custom_command(TARGET ${name} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
-                "$<TARGET_FILE_DIR:${name}>" VERBATIM)
+    if(TARGET dictionary-runtime)
+        add_dependencies(${name} dictionary-runtime)
     endif()
 endfunction()
 
@@ -93,11 +98,14 @@ if(PH_WITH_CUDA)
         function(gpu_test method)
             add_test(NAME dictionary.${method} COMMAND "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/test_gpu.py"
-                $<TARGET_FILE:dictionary> $<TARGET_FILE:dictionary-gpu> ${method})
+                $<TARGET_FILE:dictionary> $<TARGET_FILE:dictionary-gpu>
+                ${method} ${ARGN})
         endfunction()
         gpu_test(probe)
         if(PH_WITH_CUFILE)
-            gpu_test(cufile)
+            set(PH_CUFILE_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}" CACHE PATH
+                "Directory on a cuFile-compatible filesystem for fixtures")
+            gpu_test(cufile "${PH_CUFILE_TEST_DIR}")
         endif()
     endif()
 elseif(PH_WITH_CUFILE OR CUCO_ROOT)

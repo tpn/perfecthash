@@ -66,12 +66,16 @@ def publish(tool, keys, path):
     index = sidecar(path)
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         raw = Path(temp) / "keys"
-        with raw.open("wb") as stream:
-            stream.write(key_bytes(keys))
+        # A memory-mapped input may change while the native builder runs.
+        snapshot = key_bytes(keys).to_pybytes()
+        raw.write_bytes(snapshot)
+        keys = pa.Array.from_buffers(pa.uint64(), len(keys),
+                                     [None, pa.py_buffer(snapshot)])
         staged = Path(temp) / "dictionary"
         companion = Path(temp) / "index"
         subprocess.run([tool, "build", raw, companion], check=True)
-        metadata = {DIGEST: digest(companion), ORDER: digest(raw)}
+        metadata = {DIGEST: digest(companion),
+                    ORDER: hashlib.sha256(snapshot).hexdigest().encode("ascii")}
         if path.suffix == ".arrow":
             codes = pa.array(range(len(keys)), type=pa.int32())
             column = pa.DictionaryArray.from_arrays(codes, keys)

@@ -68,6 +68,24 @@ class RoundTrip(unittest.TestCase):
                     self.assertFalse(path.exists())
                     self.assertFalse(sidecar(path).exists())
 
+    def test_input_changed_after_staging(self):
+        run = subprocess.run
+        with tempfile.TemporaryDirectory() as temp:
+            for suffix in (".parquet", ".arrow"):
+                path = Path(temp) / ("snapshot" + suffix)
+                data = bytearray(struct.pack("<3Q", 4, 7, 1))
+                keys = pa.Array.from_buffers(pa.uint64(), 3,
+                                             [None, pa.py_buffer(data)])
+
+                def change_input(*args, **kwargs):
+                    struct.pack_into("<Q", data, 0, 9)
+                    return run(*args, **kwargs)
+
+                with patch("columnar.subprocess.run", side_effect=change_input):
+                    publish(tool, keys, path)
+                self.assertEqual(keys[0].as_py(), 9)
+                self.assertEqual(resolve(path), sidecar(path))
+
     def test_preserved_metadata_after_sort(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
