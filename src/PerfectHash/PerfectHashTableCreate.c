@@ -720,8 +720,8 @@ Return Value:
     }
 
     //
-    // Reject incompatible coverage and resize settings before writing
-    // them to the context, even if the shard is last in the array.
+    // Reject incompatible coverage, resize and weighted seed options
+    // before updating the context, even when the shard is last.
     // An ordinary retry on this context must not inherit them.
     //
 
@@ -737,7 +737,8 @@ Return Value:
             Shard = Item;
             continue;
         }
-        if (Id == TableCreateParameterBestCoverageTargetValueId ||
+        if (IsSeedMaskCountParameter(Id) ||
+            Id == TableCreateParameterBestCoverageTargetValueId ||
             Id == TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId ||
             ((Id == TableCreateParameterInitialNumberOfTableResizesId ||
               Id == TableCreateParameterMaxNumberOfTableResizesId) &&
@@ -747,7 +748,8 @@ Return Value:
     }
 
     if (Shard) {
-        if (IncompatibleShard || Table->TableCreateFlags.FindBestGraph) {
+        if (IncompatibleShard || Table->TableCreateFlags.FindBestGraph ||
+            TableCreateParams->Flags.HasSeedMaskCounts) {
             return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
         }
         Table->CuAttemptRank = Shard->AsCuAttemptShard[0];
@@ -1224,7 +1226,6 @@ Return Value:
             Context->RngId != PerfectHashRngPhilox43210Id ||
             Context->RngFlags.UseRandomStartSeed ||
             Context->RngOffset || IncompatibleCuRng || Context->UserSeeds ||
-            TableCreateParams->Flags.HasSeedMaskCounts ||
             Table->TableCreateFlags.UsePreviousTableSize ||
             SawAutoResize || Context->InitialResizes ||
             !SawResizeLimit || Context->ResizeLimit ||

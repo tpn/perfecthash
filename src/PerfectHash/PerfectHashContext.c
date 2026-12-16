@@ -1196,6 +1196,8 @@ Return Value:
     Context->State.BestMemoryCoverageForKeysSubset = FALSE;
     Context->UserSeeds = NULL;
     Context->SeedMasks = NULL;
+    Context->Seed3Byte1MaskCounts = NULL;
+    Context->Seed3Byte2MaskCounts = NULL;
 
     //
     // Suppress concurrency warnings.

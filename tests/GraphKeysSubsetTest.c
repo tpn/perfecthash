@@ -30,6 +30,7 @@ HRESULT
     );
 PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
     PerfectHashTableValidateCreateParameters;
+extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 
 #if defined(__x86_64__) || defined(_M_AMD64) || defined(_M_X64)
 #if defined(_MSC_VER)
@@ -1825,6 +1826,98 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     return 0;
 }
 
+//
+// A rejected shard must not borrow either weighted mask. An ordinary
+// create can supply just one byte, so the next create must not see a
+// pointer into a previous caller's parameter array.
+//
+
+static
+INT
+TestSeedMaskContextReuse(
+    VOID
+    )
+{
+    static PERFECT_HASH_TABLE Table;
+    static PERFECT_HASH_KEYS Keys;
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[5] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+    PPERFECT_HASH_CONTEXT Context;
+    PICLASSFACTORY Factory;
+    ULONG Index;
+    HRESULT Result;
+    INT Status = 76;
+
+    Result = PerfectHashDllGetClassObject(&CLSID_PERFECT_HASH,
+                                          &IID_PERFECT_HASH_ICLASSFACTORY,
+                                          PPV(&Factory));
+    if (FAILED(Result)) {
+        return Status;
+    }
+    Result = Factory->Vtbl->CreateInstance(Factory, NULL,
+                                          &IID_PERFECT_HASH_CONTEXT,
+                                          PPV(&Context));
+    Factory->Vtbl->Release(Factory);
+    if (FAILED(Result)) {
+        return Status;
+    }
+
+    Context->Table = &Table;
+    Context->RngId = PerfectHashRngPhilox43210Id;
+    Table.Context = Context;
+    Table.Rtl = Context->Rtl;
+    Table.TableCreateFlags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
+    Table.Keys = &Keys;
+    Table.MaskFunctionId = PerfectHashAndMaskFunctionId;
+    Table.AlgorithmId = PerfectHashChm02AlgorithmId;
+    Table.TableCreateParameters = &Create;
+    Keys.NumberOfKeys.QuadPart = 1024;
+    Create.SizeOfStruct = sizeof(Create);
+    Create.Params = Params;
+    Create.Flags.HasSeedMaskCounts = TRUE;
+    Params[1].Id = TableCreateParameterCuConcurrencyId;
+    Params[1].AsULong = Context->MaximumConcurrency;
+    Params[2].Id = TableCreateParameterMaxNumberOfTableResizesId;
+    Params[3].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[3].AsULong = 9;
+    Params[4].Id = TableCreateParameterCuAttemptShardId;
+    Params[4].AsCuAttemptShard[1] = 8;
+
+    for (Index = 0; Index < 2; Index++) {
+        Params[0].Id = (Index == 0 ?
+                        TableCreateParameterSeed3Byte1MaskCountsId :
+                        TableCreateParameterSeed3Byte2MaskCountsId);
+        Create.NumberOfElements = ARRAYSIZE(Params);
+        Result = PerfectHashTableValidateCreateParameters(&Table);
+        if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS ||
+            Context->Seed3Byte1MaskCounts || Context->Seed3Byte2MaskCounts) {
+            goto End;
+        }
+
+        Create.NumberOfElements--;
+        Result = PerfectHashTableValidateCreateParameters(&Table);
+        if (FAILED(Result) ||
+            (Index == 0 ? Context->Seed3Byte1MaskCounts :
+                          Context->Seed3Byte2MaskCounts) !=
+                &Params[0].AsSeedMaskCounts) {
+            goto End;
+        }
+
+        Result = PerfectHashContextReset(Context);
+        if (FAILED(Result) ||
+            Context->Seed3Byte1MaskCounts || Context->Seed3Byte2MaskCounts) {
+            goto End;
+        }
+    }
+
+    Status = 0;
+
+End:
+    Context->Table = NULL;
+    Context->Vtbl->Release(Context);
+    return Status;
+}
+
 INT
 main(
     VOID
@@ -1862,5 +1955,5 @@ main(
         return Status;
     }
 
-    return 0;
+    return TestSeedMaskContextReuse();
 }
