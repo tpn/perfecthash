@@ -139,13 +139,14 @@ if(NETWORKING_TEST_XDP)
         add_xdp_replay(multipart-xdp --multipart)
         set_tests_properties(offline-xdp multipart-xdp PROPERTIES TIMEOUT 300)
 
-        # An invalid namesake in the test working directory must never
-        # shadow a source-relative fixture.
-        set(shadow "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/networking-relative")
-        file(MAKE_DIRECTORY "${shadow}")
-        file(WRITE "${shadow}/test-ipv4.keys" "bad")
+        # Keep launchers in the normal test directory. An invalid
+        # namesake there must not shadow the source-relative fixture.
+        set(decoy "${CMAKE_CURRENT_BINARY_DIR}/test-ipv4.keys")
+        if(NOT CMAKE_CURRENT_BINARY_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND
+           NOT EXISTS "${decoy}" AND NOT IS_SYMLINK "${decoy}")
+            file(WRITE "${decoy}" "bad")
+        endif()
         add_fixture_replay(relative-xdp test-ipv4.keys)
-        set_tests_properties(relative-xdp PROPERTIES WORKING_DIRECTORY "${shadow}")
 
         # FILEPATH cache initialization would anchor an untyped value at
         # the configure process's working directory.

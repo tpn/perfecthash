@@ -17,6 +17,7 @@ Abstract:
 #include <PerfectHash/PerfectHashOnlineJit.h>
 
 #include <algorithm>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -182,6 +183,10 @@ try {
     if (argc != 5 || (std::string(argv[1]) != "pilot" &&
                       std::string(argv[1]) != "chm")) {
         throw std::invalid_argument("usage: emit-ipv4 chm|pilot keys header map");
+    }
+    // Let stdio report EFBIG so WriteNew can remove partial outputs.
+    if (std::signal(SIGXFSZ, SIG_IGN) == SIG_ERR) {
+        throw std::runtime_error("cannot handle file size limits");
     }
     Emit(std::string(argv[1]) == "pilot", ReadKeys(argv[2]), argv[3], argv[4]);
     return 0;

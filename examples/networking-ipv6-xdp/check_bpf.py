@@ -113,6 +113,25 @@ def check_collision(args, out):
         raise ValueError("failed to preserve existing outputs")
     image.unlink()
 
+    # A pre-exec limit would constrain the launcher and its own log
+    # writes. Exercise this failure only on direct emitter invocations.
+    if len(args.emit) != 1:
+        print("Skipping file size limit for a wrapped emitter", flush=True)
+        return
+
+    # Permit the header but fail partway through the map. The next
+    # exercise() call retries at the same two paths without a limit.
+    import resource
+
+    def limit_file_size():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
+
+    result = subprocess.run([*args.emit, "chm", args.keys, header, image],
+                            capture_output=True, preexec_fn=limit_file_size)
+    if (result.returncode != 1 or b"failed to write output" not in result.stderr
+            or header.exists() or image.exists()):
+        raise ValueError("failed to clean up size-limited outputs")
+
 
 def exercise(args, out):
     source = Path(__file__).with_name("classifier.bpf.c")

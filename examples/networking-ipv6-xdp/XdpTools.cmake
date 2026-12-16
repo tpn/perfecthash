@@ -177,32 +177,53 @@ function(xdp_find result tool override hint)
     endif()
 endfunction()
 
-# Only supplement the native compiler's own UAPI headers when necessary.
-# An explicit override applies to both the host and BPF compilers.
-function(xdp_native_headers)
-    if(NOT "${ARCH_INCLUDE}" STREQUAL "" AND NOT "${ARCH_INCLUDE}" MATCHES "(^|-)NOTFOUND$")
-        set(needs_arch TRUE PARENT_SCOPE)
-        return()
-    endif()
-    include(CheckIncludeFileCXX)
+# Older UAPI headers can compile without declaring the XDP ABI.
+function(xdp_native_check result root)
+    include(CheckCXXSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-    unset(NETWORKING_HAS_LINUX_BPF CACHE)
-    check_include_file_cxx(linux/bpf.h NETWORKING_HAS_LINUX_BPF)
-    if(NETWORKING_HAS_LINUX_BPF)
-        set(needs_arch FALSE PARENT_SCOPE)
-    else()
-        set(needs_arch TRUE PARENT_SCOPE)
+    set(CMAKE_CXX_STANDARD 17)
+    if(root)
+        # Pass the include as a target property. A plain try_compile
+        # include list splits paths containing literal semicolons.
+        add_library(networking-arch-headers INTERFACE IMPORTED)
+        string(REPLACE ";" "\;" path "${root}")
+        string(REPLACE "$<" "$<1:$><" path "${path}")
+        set_property(TARGET networking-arch-headers PROPERTY
+                     INTERFACE_INCLUDE_DIRECTORIES "${path}")
+        set(CMAKE_REQUIRED_LIBRARIES networking-arch-headers)
     endif()
+    unset(NETWORKING_HAS_XDP_ABI CACHE)
+    check_cxx_source_compiles([=[
+        #include <linux/bpf.h>
+        int main() {
+            xdp_md Context{};
+            return Context.data == Context.data_end ? XDP_PASS : XDP_DROP;
+        }
+    ]=] NETWORKING_HAS_XDP_ABI)
+    cmake_pop_check_state()
+    set(${result} "${NETWORKING_HAS_XDP_ABI}" PARENT_SCOPE)
 endfunction()
 
-xdp_native_headers()
-if(BUILD_TESTING OR needs_arch)
+# An explicit root applies to both compilers. Otherwise prefer the
+# native compiler's own headers when they provide the required ABI.
+set(native_ready FALSE)
+if("${ARCH_INCLUDE}" STREQUAL "" OR "${ARCH_INCLUDE}" MATCHES "(^|-)NOTFOUND$")
+    xdp_native_check(native_ready "")
+endif()
+if(BUILD_TESTING OR NOT native_ready)
     xdp_header(ARCH_INCLUDE asm/types.h)
 endif()
-if(needs_arch AND ARCH_INCLUDE)
-    string(REPLACE ";" "\;" arch_path "${ARCH_INCLUDE}")
-    string(REPLACE "$<" "$<1:$><" arch_path "${arch_path}")
-    target_include_directories(replay-ipv4 SYSTEM PRIVATE "${arch_path}")
+if(NOT native_ready)
+    if(ARCH_INCLUDE)
+        xdp_native_check(native_ready "${ARCH_INCLUDE}")
+    endif()
+    if(NOT native_ready)
+        message(FATAL_ERROR "replay-ipv4 needs Linux UAPI headers with xdp_md, "
+                "XDP_PASS and XDP_DROP. Check ARCH_INCLUDE.")
+    endif()
+    target_link_libraries(replay-ipv4 PRIVATE networking-arch-headers)
 endif()
 if(NOT BUILD_TESTING)
     return()

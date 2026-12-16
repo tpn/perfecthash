@@ -134,13 +134,16 @@ CTest output to inspect the disassembly. The test checks all 1,001
 members, mixed probes, a guaranteed miss, every header truncation,
 a complete and a truncated payload, the Don't Fragment flag, fragment
 offsets, unsupported headers, a missing map value and an uninitialized
-value. Only use this harness on trusted, locally generated objects.
+value. A direct emitter run also checks cleanup after a file size limit
+interrupts a map write. This check is skipped for wrapped commands so
+the limit cannot affect a launcher's own output. Only use this harness
+on trusted, locally generated objects.
 
 The `multipart-xdp` test checks that 262,144 generated keys produce
 multiple CompactPilot parts and replays members and misses. The
 `relative-xdp` test reads `test-ipv4.keys` as four consecutive network-order
-addresses in 16 bytes. Its working directory has
-an invalid file of the same name to catch path resolution errors.
+addresses in 16 bytes. A fresh out-of-source build puts an invalid file
+of the same name in the working directory to catch path resolution errors.
 
 The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
 files above for the five-million-rule case and reconfigure the same build.
