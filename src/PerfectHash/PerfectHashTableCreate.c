@@ -180,6 +180,7 @@ PhProjectionForcesCycle(
         ULONG Shift;
         ULONG Cap = Context->FixedAttempts ?
                     Context->FixedAttempts : Context->MaxAttempts;
+        ULONG Threshold = Context->ResizeTableThreshold;
         ULONG Initial = Context->InitialResizes;
         ULONG Limit = Context->ResizeLimit;
         ULONGLONG Size = Table->RequestedNumberOfTableElements.QuadPart;
@@ -191,12 +192,34 @@ PhProjectionForcesCycle(
         }
 
         //
-        // GraphReset checks resize before stopping at the attempt
-        // limit. A smaller cap prevents the first resize entirely.
+        // Chm02 reserves from a solve-wide budget before checking
+        // for growth. Each resize must leave at least one attempt.
+        // Zero disables the Chm02 resize threshold.
         //
 
-        if (Cap && Cap < Context->ResizeTableThreshold) {
-            Limit = Initial;
+        if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
+            if (!Threshold) {
+                Limit = Initial;
+            } else if (Cap && Limit > Initial) {
+                ULONG Available = (Cap - 1) / Threshold;
+
+                if (Available < Limit - Initial) {
+                    Limit = Initial + Available;
+                }
+            }
+        } else if (Cap && Cap < Threshold) {
+            //
+            // Chm01 checks growth first and resets the attempt count
+            // after a resize. Concurrent workers can overshoot the
+            // cap. Never reject an explicit ordinary-only graph on
+            // that soft limit alone.
+            //
+
+            if (Context->MaximumConcurrency == 1 ||
+                (Table->GraphImpl == 3 &&
+                 !Table->TableCreateFlags.UseOriginalSeededHashRoutines)) {
+                Limit = Initial;
+            }
         }
         if (Size && !Initial) {
             Bits = 1;
@@ -341,6 +364,7 @@ Return Value:
     ULONG NumberOfSeeds;
     ULONG NumberOfMasks;
     PCSEED_MASKS SeedMasks;
+    BOOLEAN CheckProjection;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     PPERFECT_HASH_FILE TableSizeFile = NULL;
     PULARGE_INTEGER RequestedNumberOfTableElements;
@@ -494,11 +518,13 @@ Return Value:
     // the historical contract for literal zero and legacy masks.
     //
 
-    if (Keys->State.HasNewProjection &&
-        Keys->Stats.KeysBitmap.Flags.HasZero &&
+    CheckProjection = (
+        Keys->State.HasNewProjection &&
         (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
-        IsGoodPerfectHashHashFunctionId(HashFunctionId)) {
+        IsGoodPerfectHashHashFunctionId(HashFunctionId)
+    );
+    if (CheckProjection && Keys->Stats.KeysBitmap.Flags.HasZero) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 
@@ -585,12 +611,9 @@ Return Value:
 
     CompletePerfectHashTableInitialization(Table);
 
-    if (!Table->IndexImplString) {
-        if (Keys->State.HasNewProjection && IsModulusMasking(MaskFunctionId)) {
-            Result = PH_E_NOT_IMPLEMENTED;
-        } else {
-            Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
-        }
+    if (!Table->IndexImplString &&
+        !(CheckProjection && IsModulusMasking(MaskFunctionId))) {
+        Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
         goto Error;
     }
 
@@ -603,6 +626,17 @@ Return Value:
     Result = PerfectHashTableValidateCreateParameters(Table);
     if (FAILED(Result)) {
         PH_ERROR(ValidateTableCreateParameters, Result);
+        goto Error;
+    }
+
+    //
+    // Only a projected Modulus request can still lack an index.
+    // Its forced split check needs the validated seeds, not a size.
+    //
+
+    if (!Table->IndexImplString) {
+        Result = (PhProjectionForcesCycle(Table) ?
+                  PH_E_NOT_IMPLEMENTED : PH_E_NO_INDEX_IMPL_C_STRING_FOUND);
         goto Error;
     }
 
@@ -660,11 +694,7 @@ Return Value:
     // Rebind index routines if the pinned legs require disjoint ranges.
     //
 
-    if (Keys->State.HasNewProjection &&
-        !Table->State.UsingBipartite &&
-        (AlgorithmId == PerfectHashChm01AlgorithmId ||
-         AlgorithmId == PerfectHashChm02AlgorithmId) &&
-        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
+    if (CheckProjection && !Table->State.UsingBipartite &&
         PhProjectionForcesCycle(Table)) {
         if (Table->GraphImpl != 3 || IsModulusMasking(MaskFunctionId) ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {

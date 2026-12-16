@@ -174,6 +174,9 @@ with tempfile.TemporaryDirectory() as tmp:
     if cache_bytes(Path(f"{rejected}:Chm01_MultiplyShiftRX_And.TableSize")):
         raise AssertionError("The rejected projection left a stale size")
 
+    solve(create, pair, root / "ordinary-modulus", "--NoFileIo",
+          "--KeySizeInBytes=8", mask="Modulus", hash_name="MultiplyShiftRX",
+          expected_error=0xE004030D)  # PH_E_NO_INDEX_IMPL_C_STRING_FOUND
     solve(create, pair, root / "pinned-modulus", "--NoFileIo",
           "--KeySizeInBytes=8", "--Seeds=1,1", mask="Modulus",
           hash_name="MultiplyShiftRX", expected_error=0xE0040230)

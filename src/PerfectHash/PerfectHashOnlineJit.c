@@ -3722,14 +3722,10 @@ PhOnlineJitFind64(
 {
     HRESULT Result;
     uint32_t Slot;
-    PH_ONLINE_JIT_TABLE_INFO Info;
+    ULONGLONG Count;
 
     if (!Table || Table->Ordered128 || !OrderedKeys || !Index) {
         return E_INVALIDARG;
-    }
-    Result = PhOnlineJitGetTableInfo(Table, &Info);
-    if (FAILED(Result)) {
-        return Result;
     }
     Result = PhOnlineJitIndex64(Table, Key, &Slot);
     if (Result == E_FAIL) {
@@ -3742,7 +3738,10 @@ PhOnlineJitFind64(
     if (FAILED(Result)) {
         return Result;
     }
-    *Index = (Slot < Info.NumberOfKeys && OrderedKeys[Slot] == Key) ?
+    Count = (Table->PilotTable ?
+             Table->PilotTable->NumberOfKeys :
+             Table->Table->TableInfoOnDisk->NumberOfKeys.QuadPart);
+    *Index = (Slot < Count && OrderedKeys[Slot] == Key) ?
              Slot : UINT32_MAX;
     return S_OK;
 }
