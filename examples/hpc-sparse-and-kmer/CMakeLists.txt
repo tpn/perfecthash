@@ -66,6 +66,11 @@ if(SPARSE_CUDA)
     target_compile_definitions(sparse-gpu PRIVATE WITH_CUDA)
     target_link_libraries(sparse-gpu PRIVATE ${online}
         PerfectHash::PerfectHashCuda CUDA::cudart OpenMP::OpenMP_CXX)
+    if(UNIX)
+        # nvcc can omit a non-system toolkit's implicit library directory.
+        set_property(TARGET sparse-gpu APPEND PROPERTY BUILD_RPATH
+            "$<TARGET_FILE_DIR:CUDA::cudart>")
+    endif()
     if(WIN32)
         add_dependencies(sparse-gpu sparse-online-runtime)
         set(cuda_runtime PerfectHash::PerfectHashCuda)

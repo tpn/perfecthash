@@ -9,15 +9,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-exporter, consumer = sys.argv[1:]
+exporter, consumer = (str(Path(arg).resolve()) for arg in sys.argv[1:])
 keys = 65536
-probes = 16384 + 7  # A full Rayon chunk followed by a short prefetch tail.
+probes = 8193  # Force small worker partitions and a short prefetch tail.
 with tempfile.TemporaryDirectory() as directory:
     prefix = Path(directory) / "input"
-    command = [consumer, str(prefix), "2", "1"]
+    command = [consumer, prefix.name, "2", "1"]
     for percent in (0, 50):
         args = [str(keys), str(probes), str(percent)]
-        subprocess.run([exporter, "export", *args, str(prefix)], check=True)
+        subprocess.run([exporter, "export", *args, prefix.name],
+                       cwd=directory, check=True)
         reference = subprocess.check_output([exporter, "keys", *args], text=True)
         header, *samples = [line.split(",") for line in reference.splitlines()]
         if (len(header) != 13 or header[-1] != "fingerprint" or not samples
@@ -27,7 +28,7 @@ with tempfile.TemporaryDirectory() as directory:
         if any(row[-1] != fingerprint for row in samples):
             raise RuntimeError(f"inconsistent C++ fingerprints: {reference}")
 
-        output = subprocess.check_output(command, text=True)
+        output = subprocess.check_output(command, cwd=directory, text=True)
         modes = ["checked"] if percent else ["index", "checked"]
         misses = probes * percent // 100
         rows = [line.split(",") for line in output.splitlines()]
@@ -47,6 +48,6 @@ with tempfile.TemporaryDirectory() as directory:
                            (0xffffffff, "probe result mismatch")):
         struct.pack_into("<I", data, 4 * hit, value)
         truth.write_bytes(data)
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, cwd=directory, capture_output=True, text=True)
         if result.returncode == 0 or message not in result.stderr or result.stdout:
             raise RuntimeError(f"expected {message!r}, got {result}")

@@ -13,7 +13,9 @@ with tempfile.TemporaryDirectory() as directory:
     for size in (2, 5):
         path.write_text("%%MatrixMarket matrix coordinate pattern symmetric\n"
                         f"{size} {size} 2\n1 1\n2 1\n")
-        output = subprocess.check_output([sys.argv[1], "matrix", str(path)], text=True)
+        output = subprocess.check_output(
+            [str(Path(sys.argv[1]).resolve()), "matrix", path.name],
+            cwd=directory, text=True)
         rows = list(csv.DictReader(output.splitlines()))
         sample = {int(row["fingerprint"]) for row in rows}
         if len(sample) != 1 or sample & fingerprints:

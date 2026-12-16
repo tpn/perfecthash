@@ -8,7 +8,7 @@ cmake -S examples/hpc-sparse-and-kmer -B build/sparse \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install"
 cmake --build build/sparse
 ctest --test-dir build/sparse --output-on-failure
-export OMP_NUM_THREADS=8 PERFECT_HASH_PILOT_CUDA=0
+export OMP_NUM_THREADS=8 OMP_PROC_BIND=false PERFECT_HASH_PILOT_CUDA=0
 build/sparse/sparse-bench hex 34
 build/sparse/sparse-bench tet 42
 build/sparse/sparse-bench matrix sme3Dc.mtx
@@ -120,7 +120,7 @@ to the exporter because it replaces all three files.
 
 ```sh
 set -e
-export OMP_NUM_THREADS=32 PERFECT_HASH_PILOT_CUDA=0
+export OMP_NUM_THREADS=32 OMP_PROC_BIND=false PERFECT_HASH_PILOT_CUDA=0
 manifest=examples/hpc-sparse-and-kmer/ptrhash/Cargo.toml
 RUSTFLAGS="-C target-cpu=native" cargo build --release --locked --manifest-path "$manifest"
 prefix=$(mktemp -d)/input
@@ -135,6 +135,10 @@ build/sparse/sparse-gpu keys 10000000 10000000 0
 
 To add the cross-language CTest, reconfigure with
 `-DPTRHASH_BINARY=/absolute/path/to/ptr-baseline` and Python 3.7 or newer installed.
+
+Keep OpenMP binding disabled during construction. Binding the initial
+thread to one CPU can also restrict the C++ workers launched by a builder.
+Check the process CPU set as well as the requested thread count.
 
 The exported little-endian arrays are 64-bit keys, 64-bit probes and
 32-bit expected rows. PTHash uses its dense partitioned example with

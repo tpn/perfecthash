@@ -136,3 +136,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   validated numeric Matrix Market records and tightened GPU tail tests.
 - 2026-12-15 preserved sparse row counts in workload comparisons, checked
   dimension separators and made Windows runtime staging independent of relinking.
+- 2026-12-15 kept sparse example workers off a shared CPU affinity mask,
+  split short PtrHash streams and used relative paths for temporary data.

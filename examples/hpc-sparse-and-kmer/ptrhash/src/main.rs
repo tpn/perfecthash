@@ -89,12 +89,15 @@ fn benchmark<const INDEX: bool, B: BucketFn>(
         return Err("checked build did not preserve input rows".into());
     }
 
+    // Keep small probe sets from collapsing into one large Rayon task.
+    let threads = rayon::current_num_threads();
+    let chunk = CHUNK.min((q / threads).max(1));
     let mut samples = Vec::with_capacity(data.repeats);
     for trial in 0..=data.repeats {
         let begin = Instant::now();
         output
-            .par_chunks_mut(CHUNK)
-            .zip(data.probes.par_chunks(CHUNK))
+            .par_chunks_mut(chunk)
+            .zip(data.probes.par_chunks(chunk))
             .for_each(|(out, probes)| {
                 // Upstream implements fold directly for the prefetch pipeline.
                 ph.index_stream::<32, INDEX, _>(probes).fold(0, |i, slot| {
@@ -132,7 +135,6 @@ fn benchmark<const INDEX: bool, B: BucketFn>(
     let mid = samples.len() / 2;
     let pass_ns = (samples[mid] + samples[(samples.len() - 1) / 2]) / 2;
     let mode = if INDEX { "index" } else { "checked" };
-    let threads = rayon::current_num_threads();
     let misses = data.misses;
     let fingerprint = data.fingerprint;
     let verification = std::mem::size_of_val(&keys[..]);
