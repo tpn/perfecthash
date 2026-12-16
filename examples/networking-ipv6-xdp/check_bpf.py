@@ -76,18 +76,33 @@ def run(*args, **kwargs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("clang", "objdump", "objcopy",
-                 "bpf_include", "arch_include", "keys"):
-        parser.add_argument(name, type=Path)
+    for name in ("clang", "objdump", "objcopy", "bpf_include", "arch_include"):
+        parser.add_argument(name)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--keys", type=Path)
+    inputs.add_argument("--synthetic", action="store_true")
     parser.add_argument("--emit", action="append", required=True)
     parser.add_argument("--replay", action="append", required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=".") as directory:
         out = Path(directory).resolve()
-        if args.keys == Path("synthetic"):
+        if args.synthetic:
             args.keys = out / "rules.bin"
             args.keys.write_bytes(synthetic_rules())
+            check_collision(args, out)
         exercise(args, out)
+
+
+def check_collision(args, out):
+    # A rejected image name must leave the existing file and allow retry.
+    header = out / "chm.h"
+    image = out / "chm.bin"
+    image.write_bytes(b"original")
+    result = subprocess.run([*args.emit, "chm", args.keys, header, image],
+                            capture_output=True)
+    if result.returncode != 1 or header.exists() or image.read_bytes() != b"original":
+        raise ValueError("failed to preserve existing outputs")
+    image.unlink()
 
 
 def exercise(args, out):

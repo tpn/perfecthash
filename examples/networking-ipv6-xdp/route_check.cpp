@@ -349,6 +349,12 @@ void Test()
     Check({{{}, 0}, {{192, 0}, 13}, {{192, 0, 2}, 24},
            {{192, 0, 2, 128}, 25}, {{192, 0, 2, 240}, 28},
            {{192, 0, 2, 255}, 32}}, 4);
+    const std::vector<Route> Half = {{{192, 0, 2, 128}, 25}};
+    Dir248 Direct(Half);
+    if (Direct.Find({192, 0, 3}) || Direct.Find({192, 0, 2, 127}) ||
+        Direct.Find({192, 0, 2, 128}) != 1) {
+        throw std::logic_error("DIR-24-8 without a default route");
+    }
 }
 
 } // namespace routing

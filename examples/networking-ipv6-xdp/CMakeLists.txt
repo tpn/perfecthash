@@ -56,15 +56,29 @@ if(NETWORKING_TEST_XDP)
 
     if(BUILD_TESTING)
         # Distribution and local Clang builds can have different backends.
-        if(DEFINED BPF_CLANG)
+        if(DEFINED BPF_CLANG AND NOT BPF_CLANG STREQUAL "" AND
+           NOT BPF_CLANG MATCHES "(^|-)NOTFOUND$")
             set(candidates "${BPF_CLANG}")
         else()
-            find_program(default_clang NAMES clang)
-            find_program(versioned_clang NAMES clang-18)
-            set(candidates "${default_clang}" "${versioned_clang}")
+            set(names clang)
+            foreach(major RANGE 23 14 -1)
+                list(APPEND names "clang-${major}")
+            endforeach()
+            set(candidates "")
+            foreach(name IN LISTS names)
+                find_program(tool_${name} NAMES "${name}")
+                if(tool_${name})
+                    list(APPEND candidates "${tool_${name}}")
+                endif()
+            endforeach()
         endif()
         set(bpf_status "missing")
         foreach(compiler IN LISTS candidates)
+            # Resolve relative tool paths from CTest's working directory.
+            if(compiler MATCHES "/" AND NOT IS_ABSOLUTE "${compiler}")
+                get_filename_component(compiler "${compiler}" ABSOLUTE
+                                       BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+            endif()
             execute_process(COMMAND "${compiler}" -target bpf -O2 -x c -c
                                     /dev/null -o /dev/null
                             RESULT_VARIABLE bpf_status ERROR_QUIET)
@@ -76,8 +90,14 @@ if(NETWORKING_TEST_XDP)
         if(NOT bpf_status STREQUAL "0")
             message(FATAL_ERROR "Set BPF_CLANG to Clang with the BPF target")
         endif()
-        find_program(BPF_OBJDUMP NAMES llvm-objdump llvm-objdump-18 REQUIRED)
-        find_program(BPF_OBJCOPY NAMES llvm-objcopy llvm-objcopy-18 REQUIRED)
+        get_filename_component(tool_dir "${BPF_CLANG}" DIRECTORY)
+        execute_process(COMMAND "${BPF_CLANG}" -dumpversion
+                        OUTPUT_VARIABLE version OUTPUT_STRIP_TRAILING_WHITESPACE)
+        string(REGEX MATCH "^[0-9]+" major "${version}")
+        find_program(BPF_OBJDUMP NAMES llvm-objdump-${major} llvm-objdump
+                     HINTS "${tool_dir}" REQUIRED)
+        find_program(BPF_OBJCOPY NAMES llvm-objcopy-${major} llvm-objcopy
+                     HINTS "${tool_dir}" REQUIRED)
         find_path(BPF_INCLUDE bpf/bpf_helpers.h REQUIRED)
         find_path(ARCH_INCLUDE asm/types.h REQUIRED)
         add_test(NAME synthetic-rules COMMAND "${Python3_EXECUTABLE}" -B
@@ -95,12 +115,12 @@ if(NETWORKING_TEST_XDP)
                      "--replay=$<JOIN:${replay},;--replay=>"
                      COMMAND_EXPAND_LISTS)
         endfunction()
-        add_xdp_replay(offline-xdp synthetic)
+        add_xdp_replay(offline-xdp --synthetic)
         set_tests_properties(offline-xdp PROPERTIES TIMEOUT 300)
 
         set(NETWORKING_IPV4_KEYS "" CACHE FILEPATH "Optional additional IPv4 fixture")
-        if(NETWORKING_IPV4_KEYS)
-            add_xdp_replay(extra-xdp "${NETWORKING_IPV4_KEYS}")
+        if(NOT NETWORKING_IPV4_KEYS STREQUAL "")
+            add_xdp_replay(extra-xdp "--keys=${NETWORKING_IPV4_KEYS}")
             set_tests_properties(extra-xdp PROPERTIES TIMEOUT 600)
         endif()
     endif()

@@ -99,15 +99,18 @@ ctest --test-dir build/xdp --output-on-failure -V
 
 Override `BPF_CLANG`, `BPF_OBJDUMP`, `BPF_OBJCOPY`, `BPF_INCLUDE` (parent
 of `bpf/bpf_helpers.h`) or `ARCH_INCLUDE` (parent of `asm/types.h`) at
-configure time for nonstandard installations. The VM needs an available
-address below 4 GiB to represent the XDP context's data pointers.
+configure time for nonstandard installations. Use absolute paths for
+overrides. The build checks the unversioned Clang first and then versioned
+names from 23 through 14. Set the LLVM tool paths explicitly when mixing
+installations. The VM needs an available address below 4 GiB to represent
+the XDP context's data pointers.
 
 For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
 and writes a header and a matching map image to new files.
 It builds bipartite Chm01 with 32-bit assignments and XorShiftMultiplyRX,
-or CompactPilot with a
-little-endian remap followed by packed pilot bytes. The latter uses four
-32-bit partial products for the high half of a 64-bit multiplication.
+or CompactPilot with a little-endian remap followed by packed pilot bytes.
+The latter uses four 32-bit partial products for the high half of a
+64-bit multiplication.
 The one-element array's value has a ready word, word-aligned index and
 one full 32-bit key per occupied slot. The payload is implicit in membership.
 The constants and image must come from the same invocation.
@@ -121,9 +124,10 @@ a complete and a truncated payload, unsupported headers, a missing map
 value and an uninitialized value. Only use this harness on
 trusted, locally generated objects.
 
-For the five-million-rule case, generate the files above, then reconfigure
-the same build. The index and image sizes printed exclude builder scratch
-and kernel overhead. Use freshly generated keys and a separate build tree.
+The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
+files above for the five-million-rule case and reconfigure the same build.
+The index and image sizes printed exclude builder scratch and kernel
+overhead.
 
 ```sh
 cmake -S . -B build/xdp -DNETWORKING_IPV4_KEYS="$PWD/build/rules/ipv4.bin"
