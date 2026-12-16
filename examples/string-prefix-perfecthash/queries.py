@@ -340,13 +340,18 @@ def main():
     terminals = []
     verified = None
     full = set()
+    dense = False
     if args.miss and not suffix:
         counts = Counter(map(len, keys))
-        capacity = 95
-        length = 1
-        while capacity <= len(keys):
+        # A width can cover every non-space string yet admit space
+        # mutations. Retrying across widths then overweights long keys.
+        length, nonspace, capacity = 1, 94, 95
+        while nonspace <= len(keys):
             if counts[length] == capacity:
                 full.add(length)
+            elif counts[length] >= nonspace:
+                dense = True
+            nonspace *= 94
             capacity *= 95
             length += 1
         if len(full) == len(lengths):
@@ -389,7 +394,7 @@ def main():
             return oracle(q), q
         if fallback:
             return missing, rng.choice(fallback)
-        for _ in range(1000):
+        for _ in range(0 if dense else 1000):
             q = mutate(rng, rng.choice(candidates), suffix, 33, None, guard, singles)
             if q is not None and is_miss(q):
                 if not sampled:

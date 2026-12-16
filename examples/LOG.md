@@ -196,3 +196,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   feasibility check. Restored early rejection of one-byte terminals
   without a per-query binary search. Clarified the benchmark graph
   requirement and made C++ test failures print the reported error.
+- 2026-12-15 used the verified fallback pool when an eligible exact
+  length can cover every non-space string. Added mixed-width negative
+  coverage and fixed the replacement position in the prefix guard test.

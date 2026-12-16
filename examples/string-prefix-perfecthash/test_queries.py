@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest.mock import Mock
 
 
 class QueryTest(unittest.TestCase):
@@ -270,10 +271,12 @@ class QueryTest(unittest.TestCase):
         # A leading edit can hit a one-byte terminal even when the
         # original key has no shorter match.
         key = " " + "x" * 4096
-        for _ in range(100):
-            q = module["mutate"](rng, key, "/payload", 33, None, None, covered)
-            if q is not None:
-                self.assertTrue(q.startswith(" "))
+        draw = Mock()
+        draw.randrange.side_effect = [1, 33, 1, 33]
+        draw.choice.side_effect = [0, 1]
+        args = (draw, key, "/payload", 33, None, None, covered)
+        self.assertIsNone(module["mutate"](*args))
+        self.assertEqual(module["mutate"](*args), " !" + key[2:] + "/payload")
         rows = list(module["schedule"](40020, 95, rng))
         self.assertEqual(len(rows), 40020)
         self.assertEqual(sum(rows[:40000]), 38000)
@@ -429,6 +432,15 @@ class QueryTest(unittest.TestCase):
                 ]
                 self.assertEqual(len(misses), 19)
                 self.assertTrue(all(len(q) == 2 for q in misses))
+                # The only short miss is space. Redrawing a fresh width
+                # after every rejection used to produce only long misses.
+                mixed = alphabet[1:] + [c * 4096 for c in alphabet[1:5]]
+                keys.write_bytes(b"\n".join(mixed))
+                probe[4] = str(Path(root) / "mixed")
+                result = subprocess.run(probe, check=True, capture_output=True)
+                self.assertIn(b"fallback", result.stderr)
+                rows = (Path(probe[4]) / "queries.tsv").read_bytes().splitlines()
+                self.assertEqual(rows.count(b"4294967295\t "), 19)
                 dense = alphabet[1:] + [
                     a + b for a in alphabet for b in alphabet if a + b != b"  "
                 ]
