@@ -1,0 +1,37 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+"""Each comparator must emit correct results and reject an incorrect oracle."""
+
+import csv
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+def test(writer, bench, stored, runtime):
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        keys = root / "keys"
+        index = root / "index"
+        probes = root / "probes"
+        oracle = root / "oracle"
+        keys.write_bytes(struct.pack("<3Q", 2**63, 0, 9))
+        probes.write_bytes(struct.pack("<4Q", 9, 0, 5, 2**63))
+        subprocess.run([writer, "build", keys, index], check=True)
+        for method, path in [(stored, index), (runtime, keys)]:
+            args = [bench, method, path, probes, oracle]
+            oracle.write_bytes(struct.pack("<4I", 2, 1, 0xffffffff, 0))
+            out = subprocess.check_output(args, text=True)
+            row, = csv.DictReader(out.splitlines())
+            if row["method"] != method or int(row["misses"]) != 1:
+                raise RuntimeError("Unexpected benchmark output")
+            oracle.write_bytes(bytes(16))
+            result = subprocess.run(args, capture_output=True)
+            if result.returncode != 1 or b"differs from oracle" not in result.stderr:
+                raise RuntimeError("Expected oracle mismatch")
+
+
+if __name__ == "__main__":
+    test(*sys.argv[1:])

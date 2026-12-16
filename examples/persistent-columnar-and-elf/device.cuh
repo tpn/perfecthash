@@ -91,6 +91,11 @@ void Launch(Map Index, const Key *Probes, Row *Output, size_t Count,
 // may select compatibility mode depending on the device and filesystem.
 inline void ReadFile(int Fd, uint8_t *Dest, size_t Size)
 {
+    // The nonblocking open lets Mapping reject FIFOs. cuFile requires
+    // blocking mode on this private descriptor for a regular file.
+    const int Flags = fcntl(Fd, F_GETFL);
+    Require(Flags >= 0 && fcntl(Fd, F_SETFL, Flags & ~O_NONBLOCK) == 0,
+            "Cannot set blocking mode for cuFile");
     CUfileDescr_t Info{};
     Info.handle.fd = Fd;
     Info.type = CU_FILE_HANDLE_TYPE_OPAQUE_FD;

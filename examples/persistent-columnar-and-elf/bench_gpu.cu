@@ -28,18 +28,28 @@ struct CucoIndex {
     }
 };
 
+static size_t BuildCount(const Mapping &File)
+{
+    const size_t Count = File.Size / sizeof(Key);
+    Require(Count && Count <= UINT32_MAX && File.Size % sizeof(Key) == 0,
+            "Invalid build size");
+    return Count;
+}
+
 int main(int Argc, char **Argv)
 try {
     Require(Argc == 5, "bench-gpu dma|cuco5 index.ph|keys.u64 probes.u64 oracle.u32");
     Trial T(Argv);
     // cuco reserves the maximum key. Exclude input checks from timing.
     if (T.Method != "dma") {
-        auto CheckKeys = [](const std::vector<Key> &Values) {
-            Require(std::find(Values.begin(), Values.end(), UINT64_MAX) ==
-                    Values.end(), "Reserved key");
-        };
-        CheckKeys(Load<Key>(Argv[2]));
-        CheckKeys(T.Probes);
+        const Mapping File(Argv[2]);
+        const size_t Count = BuildCount(File);
+        for (size_t I = 0; I < Count; ++I) {
+            Require(Read<Key>(File.Data + I * sizeof(Key)) != UINT64_MAX,
+                    "Reserved key");
+        }
+        Require(std::find(T.Probes.begin(), T.Probes.end(), UINT64_MAX) ==
+                T.Probes.end(), "Reserved key");
     }
     Stream Queue;
     const auto S = Queue.Handle;
@@ -77,9 +87,7 @@ try {
             using Hash = cuco::default_hash_function<Key>;
             const auto Start = Clock::now();
             const Mapping File(Argv[2]);
-            const size_t Count = File.Size / sizeof(Key);
-            Require(Count && Count <= UINT32_MAX && File.Size % sizeof(Key) == 0,
-                    "Invalid build size");
+            const size_t Count = BuildCount(File);
             Buffer<Key> Keys(Count);
             Check(cudaMemcpyAsync(Keys.Data, File.Data, File.Size,
                                   cudaMemcpyHostToDevice, S));

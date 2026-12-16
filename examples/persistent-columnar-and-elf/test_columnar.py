@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reader compatibility, sidecar binding, and independent process checks."""
 
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -27,6 +28,73 @@ class RoundTrip(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 publish(tool, keys, path)
             self.assertEqual(sidecar(path).read_bytes(), b"existing")
+
+    def test_second_link_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "dim.arrow"
+            keys = pa.array([4, 7, 1], pa.uint64())
+            link = os.link
+
+            def fail_last(source, dest):
+                if dest == path:
+                    raise OSError("second link failed")
+                link(source, dest)
+
+            with patch("columnar.os.link", side_effect=fail_last):
+                with self.assertRaisesRegex(OSError, "second link failed"):
+                    publish(tool, keys, path)
+            self.assertFalse(path.exists())
+            self.assertFalse(sidecar(path).exists())
+            publish(tool, keys, path)
+            self.assertEqual(resolve(path), sidecar(path))
+
+    def test_interrupted_link(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "dim.parquet"
+            keys = pa.array([4, 7, 1], pa.uint64())
+            link = os.link
+            for target in (sidecar(path), path):
+                def interrupt_after(source, dest):
+                    link(source, dest)
+                    if dest == target:
+                        raise KeyboardInterrupt
+
+                with patch("columnar.os.link", side_effect=interrupt_after):
+                    with self.assertRaises(KeyboardInterrupt):
+                        publish(tool, keys, path)
+                if target == path:
+                    self.assertEqual(resolve(path), sidecar(path))
+                else:
+                    self.assertFalse(path.exists())
+                    self.assertFalse(sidecar(path).exists())
+
+    def test_preserved_metadata_after_sort(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for suffix in (".parquet", ".arrow"):
+                path = root / ("sorted" + suffix)
+                keys = pa.array([4, 7, 1], pa.uint64())
+                publish(tool, keys, path)
+                if suffix == ".parquet":
+                    table = pq.read_table(path)
+                    pq.write_table(table.take([2, 0, 1]), path)
+                else:
+                    with ipc.open_file(path) as reader:
+                        table = reader.read_all().take([2, 0, 1])
+                    with ipc.new_file(path, table.schema) as writer:
+                        writer.write_table(table)
+                with self.assertRaisesRegex(ValueError, "ordered key"):
+                    resolve(path)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX FIFOs")
+    def test_fifo(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "fifo"
+            os.mkfifo(path)
+            result = subprocess.run([tool, "build", path, path.with_suffix(".ph")],
+                                    capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"nonempty file", result.stderr)
 
     def test_index(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -7,8 +7,10 @@ The reader never constructs a hash table or generates machine code.
 
 ## Standalone build
 
-Use a little-endian 64-bit POSIX system with GCC or Clang, C++17 and an
-installed PerfectHash online SDK (hash ABI 2). From the repository root:
+Use a little-endian 64-bit system with C++17 and an installed PerfectHash
+online SDK (hash ABI 2). The Linux commands below start at the repository
+root. On Windows use x64 or ARM64, paths representable in the system code
+page and a matching SDK. Put any optional CUDA runtime DLLs on PATH.
 
 ```sh
 cmake -S . -B build-sdk -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
@@ -39,14 +41,17 @@ python3 -c 'import struct; print(struct.unpack("<3I", open("rows", "rb").read())
 
 Use `dim.arrow` and a fresh output path for Arrow IPC. Input arrays are
 nonempty, headerless little-endian uint64. Build keys must be unique.
-The helper stages both files in the destination directory and uses POSIX
+The helper stages both files in the destination directory and uses
 hard links to publish the dictionary last. It requires a filesystem with
 hard links and one publisher per path. The companion path is the dictionary
 path plus `.ph`. The writer records
-its SHA-256 in the standard Parquet key-value metadata or Arrow schema
-metadata, which also appears in the IPC footer. The helper checks the digest
-before probing. This scan costs O(file size) and must be charged separately.
-The Arrow file uses a single immutable dictionary. For Parquet, row IDs are
+SHA-256 digests of the sidecar and ordered keys in the standard Parquet
+key-value metadata or Arrow schema metadata, also present in the IPC footer.
+The helper scans both inputs before probing, including decoding the key
+column. This catches rewrites that retain old metadata. Charge this linear
+validation cost separately. The native fast path assumes the pair was
+already verified and stays immutable. The Arrow file uses one dictionary
+with at most 2,147,483,647 rows for int32 indices. For Parquet, row IDs are
 logical dimension ordinals across the file, independent of row groups or
 a writer falling back to plain encoding. A lookup does not locate individual
 compressed pages or enumerate repeated fact rows.

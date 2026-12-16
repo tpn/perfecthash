@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 
 namespace persistent {
 
@@ -122,8 +125,16 @@ struct View {
         const auto Pilot = Table[4ull * H.Remaps + Bucket];
         uint64_t C = (uint64_t(Pilot) + 1) * 0x9e3779b97f4a7c15ULL;
         C = ((C ^ (C >> 30)) * 0xbf58476d1ce4e5b9ULL) | 1;
+#if defined(_MSC_VER) && defined(_M_X64)
+        uint64_t High;
+        const auto Low = _umul128(X ^ C, C, &High);
+        const uint64_t Fold = Low ^ High;
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+        const uint64_t Fold = ((X ^ C) * C) ^ __umulh(X ^ C, C);
+#else
         const auto Wide = __uint128_t(X ^ C) * C;
         const uint64_t Fold = uint64_t(Wide) ^ uint64_t(Wide >> 64);
+#endif
         const uint32_t Mix = uint32_t(Fold) ^ uint32_t(Fold >> 32);
         const uint64_t Slot = uint64_t(Part) * H.Slots +
                               ((uint64_t(Mix) * H.Slots) >> 32);

@@ -14,6 +14,28 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 DIGEST = b"perfecthash.key.u64.v1.sha256"
+ORDER = b"perfecthash.key.u64.v1.ordered_keys_sha256"
+
+
+def key_bytes(keys):
+    if keys.type != pa.uint64() or keys.null_count:
+        raise ValueError("Expected uint64 values without nulls")
+    if not len(keys):
+        return b""
+    return keys.buffers()[1].slice(keys.offset * 8, len(keys) * 8)
+
+
+def verify_keys(metadata, batches):
+    checksum = hashlib.sha256()
+    for batch in batches:
+        if batch.schema.names != ["key"]:
+            raise ValueError("Expected one dimension column")
+        keys = batch.column(0)
+        if pa.types.is_dictionary(keys.type):
+            keys = keys.dictionary_decode()
+        checksum.update(key_bytes(keys))
+    if not metadata or metadata.get(ORDER) != checksum.hexdigest().encode("ascii"):
+        raise ValueError("Missing or mismatched ordered key digest")
 
 
 def digest(path):
@@ -25,22 +47,31 @@ def sidecar(path):
     return path.with_name(path.name + ".ph")
 
 
+def linked(source, destination):
+    try:
+        return os.path.samestat(source.stat(), destination.lstat())
+    except FileNotFoundError:
+        return False
+
+
 def publish(tool, keys, path):
     if path.suffix not in (".parquet", ".arrow"):
         raise ValueError("Use .parquet or .arrow")
     if keys.type != pa.uint64() or keys.null_count or not len(keys):
         raise ValueError("Expected a nonempty uint64 array without nulls")
+    if path.suffix == ".arrow" and len(keys) > 2**31 - 1:
+        raise ValueError("Too many rows for the Arrow int32 dictionary")
     if path.exists():
         raise FileExistsError(path)
     index = sidecar(path)
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         raw = Path(temp) / "keys"
         with raw.open("wb") as stream:
-            stream.write(keys.buffers()[1].slice(keys.offset * 8, len(keys) * 8))
+            stream.write(key_bytes(keys))
         staged = Path(temp) / "dictionary"
         companion = Path(temp) / "index"
         subprocess.run([tool, "build", raw, companion], check=True)
-        metadata = {DIGEST: digest(companion)}
+        metadata = {DIGEST: digest(companion), ORDER: digest(raw)}
         if path.suffix == ".arrow":
             codes = pa.array(range(len(keys)), type=pa.int32())
             column = pa.DictionaryArray.from_arrays(codes, keys)
@@ -53,20 +84,27 @@ def publish(tool, keys, path):
 
         # Stage both on the destination filesystem. Make the dictionary
         # visible last and never replace an existing output.
-        os.link(companion, index)
         try:
+            os.link(companion, index)
             os.link(staged, path)
-        except OSError:
-            index.unlink()
+        except BaseException:
+            # An interrupt may arrive just after either link succeeds.
+            if linked(companion, index) and not linked(staged, path):
+                index.unlink()
             raise
 
 
 def resolve(path):
     if path.suffix == ".arrow":
         with pa.memory_map(str(path), "r") as source:
-            metadata = ipc.open_file(source).schema.metadata
+            reader = ipc.open_file(source)
+            metadata = reader.schema.metadata
+            verify_keys(metadata, (reader.get_batch(i)
+                                   for i in range(reader.num_record_batches)))
     elif path.suffix == ".parquet":
-        metadata = pq.read_metadata(path).metadata
+        with pq.ParquetFile(path) as reader:
+            metadata = reader.metadata.metadata
+            verify_keys(metadata, reader.iter_batches())
     else:
         raise ValueError("Use .parquet or .arrow")
     index = sidecar(path)

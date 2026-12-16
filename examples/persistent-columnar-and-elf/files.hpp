@@ -3,22 +3,51 @@
 #pragma once
 
 #include "index.hpp"
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 #include <vector>
 
 namespace persistent {
 
 struct Mapping {
     const uint8_t *Data;
+#ifndef _WIN32
     int Fd;
+#endif
     size_t Size;
 
     explicit Mapping(const char *Name)
     {
-        Fd = open(Name, O_RDONLY | O_CLOEXEC);
+#ifdef _WIN32
+        const auto File = CreateFileA(Name, GENERIC_READ, FILE_SHARE_READ,
+                                      nullptr, OPEN_EXISTING, 0, nullptr);
+        Require(File != INVALID_HANDLE_VALUE, "Cannot open input");
+        LARGE_INTEGER Length{};
+        if (GetFileType(File) != FILE_TYPE_DISK ||
+            !GetFileSizeEx(File, &Length) || Length.QuadPart <= 0) {
+            CloseHandle(File);
+            throw std::runtime_error("Expected a nonempty file");
+        }
+        Size = size_t(Length.QuadPart);
+        const auto Section = CreateFileMappingA(File, nullptr, PAGE_READONLY,
+                                                0, 0, nullptr);
+        CloseHandle(File);
+        Require(Section != nullptr, "Cannot create file mapping");
+        Data = static_cast<const uint8_t *>(
+            MapViewOfFile(Section, FILE_MAP_READ, 0, 0, 0));
+        CloseHandle(Section);
+        Require(Data != nullptr, "Cannot map file");
+#else
+        Fd = open(Name, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
         Require(Fd >= 0, "Cannot open input");
         struct stat Info{};
         if (fstat(Fd, &Info) || !S_ISREG(Info.st_mode) || Info.st_size <= 0) {
@@ -32,14 +61,19 @@ struct Mapping {
             throw std::runtime_error("Cannot map file");
         }
         Data = static_cast<const uint8_t *>(Address);
+#endif
     }
 
     Mapping(const Mapping &) = delete;
     Mapping &operator=(const Mapping &) = delete;
     ~Mapping()
     {
+#ifdef _WIN32
+        UnmapViewOfFile(Data);
+#else
         munmap(const_cast<uint8_t *>(Data), Size);
         close(Fd);
+#endif
     }
 };
 
@@ -58,19 +92,38 @@ template<class T>
 void Save(const char *Name, const std::vector<T> &Values)
 {
     // Never truncate a file that might already be mapped.
+#ifdef _WIN32
+    const auto File = CreateFileA(Name, GENERIC_WRITE, 0, nullptr,
+                                  CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    Require(File != INVALID_HANDLE_VALUE, "Expected an unused output path");
+#else
     const int Fd = open(Name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
     Require(Fd >= 0, "Expected an unused output path");
+#endif
     auto *Data = reinterpret_cast<const uint8_t *>(Values.data());
     size_t Remaining = sizeof(T) * Values.size();
     while (Remaining) {
+#ifdef _WIN32
+        DWORD Written = 0;
+        const DWORD Chunk = DWORD(Remaining > 0x40000000 ?
+                                  0x40000000 : Remaining);
+        if (!WriteFile(File, Data, Chunk, &Written, nullptr)) {
+            break;
+        }
+#else
         const auto Written = write(Fd, Data, Remaining);
+#endif
         if (Written <= 0) {
             break;
         }
         Data += Written;
         Remaining -= Written;
     }
+#ifdef _WIN32
+    const int Status = !CloseHandle(File);
+#else
     const int Status = close(Fd);
+#endif
     Require(!Status && !Remaining, "Incomplete output. Discard the file.");
 }
 
