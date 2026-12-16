@@ -217,10 +217,33 @@ if(GAME_CUDA)
         if(NOT TARGET PerfectHash::PerfectHashCreateExe)
             message(FATAL_ERROR "CUDA tests require the PerfectHashCreate executable")
         endif()
+        # Binary-only output arrived after the device-key API. Inspect
+        # the installed SDK header without importing the core C types.
+        get_target_property(includes PerfectHash::PerfectHashCuda
+            INTERFACE_INCLUDE_DIRECTORIES)
+        set(binary_only "")
+        foreach(dir IN LISTS includes)
+            set(header "${dir}/PerfectHash/PerfectHash.h")
+            if(EXISTS "${header}")
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                    "${header}")
+                file(STRINGS "${header}" binary_only REGEX "BinaryOnly *: *1")
+                break()
+            endif()
+        endforeach()
+        if(NOT binary_only)
+            message(FATAL_ERROR "CUDA tests require an SDK with --BinaryOnly")
+        endif()
+        set(library_args "")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set(library_args
+                "--library-dir=$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>")
+        endif()
         add_test(NAME game.spatial COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_spatial.py"
             "$<TARGET_FILE:PerfectHash::PerfectHashCreateExe>"
-            "$<TARGET_FILE:game-spatial>" $<$<BOOL:${CUCO_ROOT}>:--cuco>)
+            "$<TARGET_FILE:game-spatial>" ${library_args}
+            $<$<BOOL:${CUCO_ROOT}>:--cuco>)
         set_tests_properties(game.spatial PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
     endif()

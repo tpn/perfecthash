@@ -54,17 +54,25 @@ def read_metrics(report):
         return dict(zip(fields[:stop], values[:stop]))
 
 
-def solver_environment(exe):
+def solver_environment(exe, library_dir=None):
     # Follow the installed and multi-config layouts in benchmark_chm02.py.
+    env = os.environ.copy()
+    # Older verifiers checked presence, including when set to zero.
+    env.pop("PH_VERIFY_CUDA_BATCH", None)
     if sys.platform != "linux":
-        return None
+        if library_dir is not None:
+            raise ValueError("--library-dir is Linux only")
+        return env
     root = exe.parent.parent
     config = Path()
     if root.name == "bin" and exe.parent.name != "bin":
         root, config = root.parent, exe.parent.name
     names = ("libPerfectHash.so", "libPerfectHashCuda.so")
-    candidates = {(root / directory / config).resolve()
-                  for directory in ("lib", "lib64")}
+    if library_dir is not None:
+        candidates = {library_dir.resolve(strict=True)}
+    else:
+        candidates = {(root / directory / config).resolve()
+                      for directory in ("lib", "lib64")}
     pairs = [lib for lib in candidates if all((lib / name).is_file()
                                              for name in names)]
     if len(pairs) != 1:
@@ -72,7 +80,6 @@ def solver_environment(exe):
     lib = str(pairs[0])
     if any(char in lib for char in ":;$"):
         raise ValueError(f"unsafe LD_LIBRARY_PATH component {lib}")
-    env = os.environ.copy()
     inherited = env.get("LD_LIBRARY_PATH")
     env["LD_LIBRARY_PATH"] = lib + (os.pathsep + inherited if inherited else "")
     return env
@@ -112,8 +119,8 @@ def seeds(row, prefix=""):
     return tuple(int(row[f"{prefix}Seed{i}"], 0) for i in range(1, 6))
 
 
-def cook(root, exe, dim):
-    cook_keys(root, exe, dim, shell(dim))
+def cook(root, exe, dim, library_dir=None, *, create=False):
+    cook_keys(root, exe, dim, None, library_dir, create=create)
 
 
 # The current solver checks the first character for replay and forced
@@ -136,11 +143,17 @@ def check_environment():
         raise ValueError("unset CUDA_LAUNCH_BLOCKING before timing")
 
 
-def cook_keys(root, exe, dim, keys):
+def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False):
     check_environment()
-    root = root.resolve(strict=True)
     exe = exe.resolve(strict=True)
-    env = solver_environment(exe)
+    if not exe.is_file() or not os.access(exe, os.X_OK):
+        raise ValueError(f"expected executable solver at {exe}")
+    env = solver_environment(exe, library_dir)
+    if create:
+        root.mkdir(parents=True)
+    root = root.resolve(strict=True)
+    if keys is None:
+        keys = shell(dim)
     keys.tofile(root / "morton.bin")
     bounds = np.searchsorted(keys, np.arange(17, dtype=np.uint64) << 32)
     first = {}
@@ -185,6 +198,6 @@ if __name__ == "__main__":
     parser.add_argument("exe", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("dimension", type=int, choices=WIDTHS)
+    parser.add_argument("--library-dir", type=Path, help="Linux SDK libraries")
     args = parser.parse_args()
-    args.output.mkdir(parents=True)
-    cook(args.output, args.exe, args.dimension)
+    cook(args.output, args.exe, args.dimension, args.library_dir, create=True)

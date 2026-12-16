@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Validate every CUDA row and reject mismatched graph images."""
 
+import argparse
 import csv
 import os
 from pathlib import Path
@@ -57,14 +58,14 @@ def check(bench, root, cuco):
         raise RuntimeError("truncated graph accepted or wrong error")
 
 
-def check_shards(bench, root, exe):
+def check_shards(bench, root, exe, library_dir):
     # Two planes differing only in z bit 10 (Morton bit 32).
     # The first camera ray crosses the second plane at (1619,1619,1366).
     axis = spread(np.arange(1619, 1843, dtype=np.int64))
     plane = (axis[:, None] | (axis << 1) | (spread(342) << 2)).ravel()
     plane.sort()
     keys = np.concatenate([plane, plane | (1 << 32)]).astype("<u8")
-    cook_keys(root, exe, 4096, keys)
+    cook_keys(root, exe, 4096, keys, library_dir)
     result = subprocess.run([bench, root, "1", "1"], check=True,
                             stdout=subprocess.PIPE, text=True)
     rows = list(csv.DictReader(result.stdout.splitlines()))
@@ -76,9 +77,15 @@ def check_shards(bench, root, exe):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("bench", type=Path)
+    parser.add_argument("--cuco", action="store_true")
+    parser.add_argument("--library-dir", type=Path)
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        exe = Path(sys.argv[1]).resolve(strict=True)
+        exe = args.exe.resolve(strict=True)
         report = directory / "path.csv"
         report.write_bytes(b'Seed1,KeysFullPath,CommandLineW\n7,a,b\r\0,"x"\n')
         if read_metrics(report) != {"Seed1": "7"}:
@@ -92,9 +99,10 @@ if __name__ == "__main__":
         for flag in flags:
             with patch.dict(os.environ, {flag: "1"}):
                 try:
-                    cook_keys(directory, exe, 256, np.array([], dtype="<u8"))
+                    cook(directory / "unused", exe, 256, args.library_dir,
+                         create=True)
                 except ValueError as error:
-                    if flag not in str(error):
+                    if (directory / "unused").exists() or flag not in str(error):
                         raise
                 else:
                     raise ValueError(f"accepted {flag}")
@@ -114,13 +122,13 @@ if __name__ == "__main__":
             previous = Path.cwd()
             try:
                 os.chdir(scene)
-                cook(Path("."), exe, 256)
+                cook(Path("."), exe, 256, args.library_dir)
             finally:
                 os.chdir(previous)
         if not (scene / "Shell0.keys").is_file() or not any(
                 (scene / "sector0").glob("PerfectHash*.csv")):
             raise ValueError("solver diagnostics missing from scene")
-        check(sys.argv[2], scene, "--cuco" in sys.argv)
+        check(args.bench, scene, args.cuco)
         shards = directory / "shards"
         shards.mkdir()
-        check_shards(sys.argv[2], shards, exe)
+        check_shards(args.bench, shards, exe, args.library_dir)

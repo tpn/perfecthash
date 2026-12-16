@@ -83,7 +83,8 @@ to study noise before interpreting a small difference.
 ## CUDA spatial lookup
 
 This path requires a CUDA-enabled SDK including PerfectHashCreate,
-the device-key API, a GPU with stream-ordered allocation, and Python 3.8+
+the device-key API, `--BinaryOnly` (added in `76d0340f`), a GPU with
+stream-ordered allocation, and Python 3.8+
 with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
 With an older CMake, specify your CUDA architecture number. The shell
@@ -126,7 +127,9 @@ unquoted path field. On Linux it prepends the selected SDK library
 directory to the solver's search path. Install one matching pair of
 `libPerfectHash.so` and `libPerfectHashCuda.so` in `lib` or `lib64`
 beside `bin`. Multi-config build trees use the same configuration
-name below both directories.
+name below both directories. For a custom install path, append
+`--library-dir /path/to/sdk/lib/x86_64-linux-gnu` to the Linux cooker
+command. CTest supplies the SDK's configured directory automatically.
 
 The grid dimensions 256, 1024 and 4096
 produce 100,352, 1,002,528 and 9,999,392 bricks respectively. The fixture
