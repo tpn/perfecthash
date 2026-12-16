@@ -1,6 +1,6 @@
 # Fixed-size CUDA Chm02 benchmarks
 
-[The runner](../scripts/benchmark_chm02.py) times a fresh Linux
+[The runner](../scripts/benchmark_chm02.py) normally times a fresh Linux
 `PerfectHashCreate` process per trial. It checks both the graph size and the
 result of every process. Initial and maximum table resizes are zero. GPU
 verification runs for every winning graph. The runner uses `--NoFileIo` and
@@ -91,11 +91,62 @@ first ordinal is requested. A successful command confirms requested
 concurrency. Use separate device traces to check actual participation and
 overlap. Easy cases can finish on one device before batched screening starts.
 
+## Divide one search among independent processes
+
+By default one process divides each batch into disjoint ranges on the
+selected GPUs. For the long solve, `--shard` instead launches one process
+per GPU. Both modes cover the same attempts. Use a build supporting
+`--CuAttemptShard` for every executable in a sharded run. If the first
+trial exits with code 94 (`PH_E_INVALID_COMMANDLINE_ARG`), check that
+the build recognizes this option.
+
+```sh
+python3 scripts/benchmark_chm02.py --exe build/bin/PerfectHashCreate \
+    --long-solve --shard --devices 0,1,2,3 --output sharded
+```
+
+This runs the two boundaries at widths 1, 2 and 4. For width `W`, rank
+`R` starts at global attempt `1 + R` and advances by `W` each time. For
+example, at width 8 the first GPU takes attempts 1, 9, 17 and so on,
+skipping seven between draws. The CLI uses the global position for both
+Philox and seed normalization. Changing only the starting subsequence would
+restart the normalization schedule on each worker.
+
+The runner caps each rank at the number of its attempts in the requested
+prefix. At width 8, rank 6 finds attempt 2,409,991 at local attempt 301,249.
+Rank 7 stops at 301,248. All other ranks must exhaust their budgets, as
+must every rank in the shorter search. The runner checks each CSV, the
+global winning subsequence, the total rejections and the maximum number
+of edges deleted on failed attempts. At widths 1, 2, 4 and 8 it also checks
+each rank's rejection counts and deletion maximum against the serial peel.
+
+Use whole GPUs. Before timing, the runner resolves the requested CUDA
+ordinals to device UUIDs, honoring the inherited `CUDA_VISIBLE_DEVICES`.
+Make the host driver available on the library search path of both Python
+and the CLI. Both try `libcuda.so.1` first and then `libcuda.so` if needed.
+Each child sees just its UUID as device 0. Sending `SIGTERM` to the
+runner during a sharded trial stops the remaining workers.
+The `rank-*` directories retain commands, logs, CSVs and process records
+with the requested UUID and PID. Check actual overlap with a trace.
+
+For a sharded trial, `wall_us` runs from the start of the first launch
+through the last child exit, including CLI verification and teardown.
+The `--timeout` limit applies to the whole group. At the first poll on
+or after the deadline the runner stops any remaining workers. A completed
+group counts even if the runner checks it late, so the measured wall time
+can exceed the timeout. Compare one search at a time, even when the
+winning rank finishes early. The summary reports only wall time because
+the individual solver timers measure different intervals. UUID lookup
+initializes the CUDA driver before timing and may reduce device startup
+costs compared with the default run.
+
 ## Reading results
 
 `plan.json` records the matrix, hashes and build paths. Each trial directory
-contains its argv, logs, exit code, process timing and solver CSV. A timeout
-retains argv and any captured output. The first failed check stops the run.
+contains commands, logs, exit codes and solver CSVs. In the default mode
+it also contains process timing. For sharded runs, read the group's wall
+time from `trials.jsonl` after validation. A timeout retains commands and
+any captured output. The first failed check stops the run.
 A successful run requires exit code zero and `summary.json`. The runner
 writes this file with medians only after every planned cell and the final
 artifact checks pass. Even a complete-looking `trials.jsonl` can belong to

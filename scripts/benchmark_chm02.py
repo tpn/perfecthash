@@ -6,18 +6,26 @@
 import argparse
 import array
 import csv
+import ctypes
 import hashlib
 import json
 import os
 import platform
+import signal
 import statistics
 import subprocess
 import sys
 import time
-from dataclasses import asdict, dataclass
+import uuid
+from dataclasses import asdict, dataclass, replace
+from functools import partial
 from pathlib import Path
 
 FIRST_WIN = 2_409_991
+# Serial peel of the rejected prefix, grouped by (attempt - 1) % 8.
+# Merging residues gives independent checks for widths 1, 2 and 4 too.
+WARP_FAILURES = (85, 94, 109, 654, 88, 107, 123, 603)
+MOST_DELETED = (12284, 12276, 12280, 12276, 12278, 12276, 12280, 12278)
 INTENDED_SEED = 2315137215790911525
 MAX_ORDERED_KEYS = 1 << 20
 MODES = {"fastrange": "--UseFastRange", "bipartite": "--UseBipartiteGraph"}
@@ -161,9 +169,11 @@ def command(exe, case, devices, keys, output):
         "--Rng=Philox43210",
         f"--RngSeed={case.seed}",
         f"--CuRngSeed={case.seed}",
-        f"--FixedAttempts={case.limit}"
-        if case.kind == "cyclic"
-        else "--SkipMemoryCoverageInFirstGraphWinsMode",
+        (
+            f"--FixedAttempts={case.limit}"
+            if case.kind == "cyclic"
+            else "--SkipMemoryCoverageInFirstGraphWinsMode"
+        ),
     ]
 
 
@@ -217,7 +227,7 @@ def winning_seeds(case, attempt):
     return words, draws
 
 
-def validate(row, case, devices, code):
+def validate(row, case, devices, code, shard=None):
     """Accept negative controls only with their exact status and complete work."""
 
     def number(key):
@@ -228,6 +238,12 @@ def validate(row, case, devices, code):
     fixed = case.kind == "cyclic"
     edges, vertices = case.dimensions
     attempts = number("Attempts")
+    position = attempts
+    if shard is not None:
+        rank, width = shard
+        position = 1 + rank + (attempts - 1) * width
+        if winner and position != FIRST_WIN:
+            raise ValueError("wrong global winning position")
     warp = number("WarpVertexCollisionFailures")
     cyclic = number("CyclicGraphFailures")
     highest = number("HighestDeletedEdgesCount")
@@ -249,7 +265,7 @@ def validate(row, case, devices, code):
     if winner:
         if verify <= 0 or number("VerifyMicroseconds") <= 0:
             raise ValueError("missing GPU verification")
-        predicted, offset = winning_seeds(case, attempts)
+        predicted, offset = winning_seeds(case, position)
         if seeds != predicted:
             raise ValueError("invalid winning seeds")
     elif verify or number("VerifyMicroseconds") or any(seeds):
@@ -271,7 +287,7 @@ def validate(row, case, devices, code):
         "RngStartSubsequence": 0,
         "RngStartOffset": 0,
         "RngWinningSeed": case.seed if winner else 0,
-        "RngWinningSubsequence": attempts if winner else 0,
+        "RngWinningSubsequence": position if winner else 0,
         "RngWinningOffset": 0,
         "RngWinningCurrentOffset": offset,
         "NumberOfKeys": case.size,
@@ -311,12 +327,18 @@ def validate(row, case, devices, code):
             ],
         )
     elif case.kind != "uniform":
-        expected.update(
-            Attempts=case.limit,
-            WarpVertexCollisionFailures=1863,
-            CyclicGraphFailures=2408127,
-            HighestDeletedEdgesCount=12284,
-        )
+        expected["Attempts"] = case.limit
+        if shard is None:
+            expected.update(
+                WarpVertexCollisionFailures=1863,
+                CyclicGraphFailures=2408127,
+                HighestDeletedEdgesCount=12284,
+            )
+        elif len(WARP_FAILURES) % width == 0:
+            expected.update(
+                WarpVertexCollisionFailures=sum(WARP_FAILURES[rank::width]),
+                HighestDeletedEdgesCount=max(MOST_DELETED[rank::width]),
+            )
         if winner:
             expected.update(Seed1=1826357255, Seed2=1890374585, Seed3=286396928)
     else:
@@ -358,14 +380,30 @@ def libraries(exe):
     raise ValueError(f"missing PerfectHash libraries for {exe}")
 
 
-def run_trial(exe, lib, case, devices, keys, directory, timeout):
-    directory.mkdir()
-    args = command(exe, case, devices, keys, directory)
-    write(directory / "argv.json", args)
+def environment(lib):
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = os.pathsep.join(
         filter(None, [lib, env.get("LD_LIBRARY_PATH")])
     )
+    return env
+
+
+def checked_row(directory, args):
+    row = read_row(directory)
+    # The Linux compatibility layer currently concatenates argv without spaces.
+    if row["KeysFullPath"] != args[1] or row["CommandLineW"] not in (
+        "".join(args),
+        " ".join(args),
+    ):
+        raise ValueError("unexpected input or command in result")
+    return row
+
+
+def run_trial(exe, lib, case, devices, keys, directory, timeout):
+    directory.mkdir()
+    args = command(exe, case, devices, keys, directory)
+    write(directory / "argv.json", args)
+    env = environment(lib)
     start = time.perf_counter_ns()
     try:
         proc = subprocess.run(
@@ -379,14 +417,164 @@ def run_trial(exe, lib, case, devices, keys, directory, timeout):
     (directory / "stdout.log").write_bytes(proc.stdout)
     (directory / "stderr.log").write_bytes(proc.stderr)
     write(directory / "process.json", {"code": proc.returncode, "wall_us": wall})
-    row = read_row(directory)
-    # The Linux compatibility layer currently concatenates argv without spaces.
-    if row["KeysFullPath"] != args[1] or row["CommandLineW"] not in (
-        "".join(args),
-        " ".join(args),
-    ):
-        raise ValueError("unexpected input or command in result")
+    row = checked_row(directory, args)
     return dict(wall_us=wall, **validate(row, case, devices, proc.returncode))
+
+
+def visible_uuids(devices):
+    """Resolve CUDA ordinals after any inherited visibility mask or reordering."""
+    if "MIG-" in os.getenv("CUDA_VISIBLE_DEVICES", ""):
+        raise ValueError("--shard requires whole GPUs")
+    try:
+        driver = ctypes.CDLL("libcuda.so.1")
+    except OSError:
+        driver = ctypes.CDLL("libcuda.so")
+
+    def check(status):
+        if status:
+            raise RuntimeError(f"CUDA device discovery failed with status {status}")
+
+    check(driver.cuInit(0))
+    identities = {}
+    for ordinal in devices:
+        device = ctypes.c_int()
+        data = ctypes.create_string_buffer(16)
+        check(driver.cuDeviceGet(ctypes.byref(device), ordinal))
+        check(driver.cuDeviceGetUuid(data, device))
+        physical = data.raw
+        if hasattr(driver, "cuDeviceGetUuid_v2"):
+            check(driver.cuDeviceGetUuid_v2(data, device))
+            if data.raw != physical:
+                raise ValueError("--shard requires whole GPUs")
+        identities[ordinal] = f"GPU-{uuid.UUID(bytes=physical)}"
+    if len(set(identities.values())) != len(devices):
+        raise ValueError("--shard requires distinct GPUs")
+    return identities
+
+
+def local_case(case, rank, width):
+    # Rank r owns zero-based positions r, r + width, ... below the global cap.
+    limit = (case.limit + width - 1 - rank) // width
+    winner = case.kind == "winner" and rank == (FIRST_WIN - 1) % width
+    return replace(case, kind="winner" if winner else "prefix", limit=limit)
+
+
+def run_shards(exe, lib, case, devices, keys, directory, timeout, identities):
+    directory.mkdir()
+    width = len(devices)
+    jobs = []
+    for rank, ordinal in enumerate(devices):
+        local = local_case(case, rank, width)
+        folder = directory / f"rank-{rank:02}"
+        folder.mkdir()
+        args = command(exe, local, [0], keys, folder)
+        args.append(f"--CuAttemptShard={rank},{width}")
+        write(folder / "argv.json", args)
+        jobs.append((local, folder, args, identities[ordinal]))
+
+    # A signal during Popen must let us record the child before cleanup.
+    cancelled = False
+
+    def request_stop(signum, frame):
+        nonlocal cancelled
+        cancelled = True
+
+    def check_stop():
+        if cancelled:
+            raise InterruptedError("sharded search interrupted by SIGTERM")
+
+    # Launch every rank before waiting. Measure one cold search through the
+    # last process exit, even when the owner of the winner finishes first.
+    workers = []
+    env = environment(lib)
+    previous = signal.signal(signal.SIGTERM, request_stop)
+    try:
+        start = time.perf_counter_ns()
+        for _, folder, args, gpu in jobs:
+            check_stop()
+            with (
+                (folder / "stdout.log").open("wb") as stdout,
+                (folder / "stderr.log").open("wb") as stderr,
+            ):
+                workers.append(
+                    subprocess.Popen(
+                        args,
+                        cwd=folder,
+                        env=dict(env, CUDA_VISIBLE_DEVICES=gpu),
+                        stdout=stdout,
+                        stderr=stderr,
+                    )
+                )
+        deadline = start + timeout * 1_000_000_000
+        while True:
+            check_stop()
+            expired = time.perf_counter_ns() >= deadline
+            pending = False
+            for rank, proc in enumerate(workers):
+                local, folder, _, _ = jobs[rank]
+                code = proc.poll()
+                if code is None:
+                    pending = True
+                elif code != (130 if local.kind == "prefix" else 0):
+                    raise ValueError(
+                        f"rank {rank} exited {code}, see {folder}/stderr.log"
+                    )
+            if not pending:
+                break
+            if expired:
+                raise TimeoutError("sharded search timed out")
+            time.sleep(0.001)
+        wall = (time.perf_counter_ns() - start) / 1000
+    finally:
+        try:
+            for proc in workers:
+                if proc.poll() is None:
+                    proc.kill()
+            for proc in workers:
+                proc.wait()
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+        for rank, proc in enumerate(workers):
+            local, folder, _, gpu = jobs[rank]
+            write(
+                folder / "process.json",
+                {
+                    "rank": rank,
+                    "width": width,
+                    "ordinal": devices[rank],
+                    "uuid": gpu,
+                    "pid": proc.pid,
+                    "code": proc.returncode,
+                    "limit": local.limit,
+                },
+            )
+
+    check_stop()
+    rows = []
+    for rank, (local, folder, args, _) in enumerate(jobs):
+        code = workers[rank].returncode
+        row = checked_row(folder, args)
+        rows.append(validate(row, local, [0], code, (rank, width)))
+
+    attempts = sum(r["attempts"] for r in rows)
+    warp = sum(r["warp"] for r in rows)
+    cyclic = sum(r["cyclic"] for r in rows)
+    highest = max(r["highest"] for r in rows)
+    if (attempts, warp, cyclic, highest) != (case.limit, 1863, 2408127, 12284):
+        raise ValueError("shards disagree with the reference search")
+    winner = case.kind == "winner"
+    owner = (FIRST_WIN - 1) % width
+    return {
+        "wall_us": wall,
+        "attempts": attempts,
+        "vertices": case.dimensions[1],
+        "winner": winner,
+        "seeds": rows[owner]["seeds"],
+        "warp": warp,
+        "cyclic": cyclic,
+        "highest": highest,
+    }
 
 
 def decimals(value):
@@ -412,9 +600,14 @@ def parse_args():
         "--devices", type=decimals, default=[0], help="visible CUDA ordinals"
     )
     p.add_argument("--repeats", type=int, default=1)
-    p.add_argument("--timeout", type=int, default=300, help="seconds per process")
+    p.add_argument("--timeout", type=int, default=300, help="seconds per trial")
     p.add_argument(
         "--long-solve", action="store_true", help="only the first-winner boundary"
+    )
+    p.add_argument(
+        "--shard",
+        action="store_true",
+        help="split --long-solve across GPUs with one process per device",
     )
     p.add_argument(
         "--sizes", type=decimals, help=f"uniform key counts: {list(UNIFORM)}"
@@ -428,6 +621,8 @@ def parse_args():
         help="FastRange rejection control (default 1024, 0 disables)",
     )
     args = p.parse_args()
+    if args.shard and (not args.long_solve or args.prepare_only):
+        p.error("use --shard with --long-solve and an executable")
     if args.prepare_only:
         if args.keys_dir or args.exe or args.baseline_exe:
             p.error("use --prepare-only without executables or --keys-dir")
@@ -547,6 +742,14 @@ def main():
         keys.mkdir()
     inputs = check_inputs(cases, keys, prepare=not args.keys_dir)
     matrix = plan(cases, args.devices)
+    launch = run_trial
+    labels = {}
+    timers = ("wall_us", "solve_us", "verify_us")
+    if args.shard:
+        identities = visible_uuids(args.devices)
+        launch = partial(run_shards, identities=identities)
+        labels["sharded"] = True
+        timers = ("wall_us",)
     if len(args.devices) > 1 and any(c.size > MAX_ORDERED_KEYS for c in cases):
         print("Above 1,048,576 keys, only the first ordinal is used.", flush=True)
     total = len(matrix) * len(builds) * args.repeats
@@ -561,6 +764,7 @@ def main():
             "files": hashes,
             "builds": {k: str(v) for k, v in builds.items()},
             "planned": total,
+            **({"shard_uuids": identities} if args.shard else {}),
             "repeats": args.repeats,
             "cases": [dict(**asdict(c), devices=d) for c, d in matrix],
         },
@@ -582,10 +786,11 @@ def main():
                         devices=devices,
                         repeat=repeat,
                         directory=directory.name,
+                        **labels,
                     )
                     print(f"[{count + 1}/{total}]", meta, flush=True)
                     try:
-                        result = run_trial(
+                        result = launch(
                             builds[build],
                             lib_dirs[build],
                             case,
@@ -613,10 +818,7 @@ def main():
         raise RuntimeError("incomplete matrix or changed benchmark artifacts")
     summary = []
     for (case, build, devices), rows in groups.items():
-        medians = {
-            k: statistics.median(r[k] for r in rows)
-            for k in ("wall_us", "solve_us", "verify_us")
-        }
+        medians = {k: statistics.median(r[k] for r in rows) for k in timers}
         summary.append(
             dict(
                 **asdict(case),
@@ -626,6 +828,7 @@ def main():
                 attempts=rows[0]["attempts"],
                 vertices=rows[0]["vertices"],
                 medians=medians,
+                **labels,
             )
         )
     write(output / "summary.json", summary)

@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import benchmark_chm02 as bench
@@ -77,6 +77,234 @@ def result(case):
 
 
 class RunnerTests(unittest.TestCase):
+    def test_shard_positions(self):
+        for case in (PREFIX, WINNER):
+            for width in range(1, 33):
+                shards = [bench.local_case(case, r, width) for r in range(width)]
+                self.assertEqual(sum(s.limit for s in shards), case.limit)
+                for rank, s in enumerate(shards):
+                    last = 1 + rank + (s.limit - 1) * width
+                    self.assertLessEqual(last, case.limit)
+                    self.assertGreater(last + width, case.limit)
+                    self.assertEqual(s.kind == "winner", last == bench.FIRST_WIN)
+        self.assertEqual(bench.local_case(WINNER, 6, 8).limit, 301249)
+        self.assertEqual(bench.local_case(WINNER, 7, 8).limit, 301248)
+
+    def test_shard_local_counter_and_global_subsequence(self):
+        case = bench.local_case(WINNER, 6, 8)
+        row = dict(
+            result(WINNER),
+            MaximumConcurrency="1",
+            Attempts="301249",
+            AttemptThatFoundBestGraph="301249",
+            FailedAttempts="301248",
+            WarpVertexCollisionFailures="123",
+            CyclicGraphFailures="301125",
+            HighestDeletedEdgesCount="12280",
+        )
+        self.assertTrue(bench.validate(row, case, [0], 0, (6, 8))["winner"])
+        for field, value in [
+            ("RngWinningSubsequence", "301249"),
+            ("AttemptThatFoundBestGraph", "2409991"),
+            ("WarpVertexCollisionFailures", "122"),
+            ("NumberOfTableResizeEvents", "1"),
+        ]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                bench.validate({**row, field: value}, case, [0], 0, (6, 8))
+        with self.assertRaisesRegex(ValueError, "wrong global"):
+            bench.validate(row, case, [0], 0, (5, 8))
+
+    def test_shard_launch(self):
+        devices = [2, 0, 1]
+        uuids = {i: f"GPU-00000000-0000-0000-0000-{i + 10:012x}" for i in devices}
+        driver = Mock()
+        driver.cuInit.return_value = 0
+
+        def get_device(pointer, ordinal):
+            pointer._obj.value = ordinal + 10
+            return 0
+
+        def get_uuid(buffer, device):
+            buffer.raw = device.value.to_bytes(16, "big")
+            return 0
+
+        driver.cuDeviceGet.side_effect = get_device
+        driver.cuDeviceGetUuid.side_effect = get_uuid
+        driver.cuDeviceGetUuid_v2.side_effect = get_uuid
+        launches = []
+
+        def simulate(args, *, cwd, env, **kwargs):
+            rank, width = map(int, args[-1].split("=")[1].split(","))
+            self.assertEqual(args[-1], f"--CuAttemptShard={rank},{width}")
+            self.assertEqual(args[6:9], ["1", "--CuConcurrency=1", "--CuDevices=0"])
+            self.assertEqual(env["CUDA_VISIBLE_DEVICES"], uuids[devices[rank]])
+            self.assertIn("--MaxNumberOfTableResizes=0", args)
+            limit = int(
+                next(
+                    a.split("=")[1]
+                    for a in args
+                    if a.startswith("--AttemptsBeforeTableResize=")
+                )
+            )
+            winner = 1 + rank + (limit - 1) * width == bench.FIRST_WIN
+            warp = {1: [1863], 2: [405, 1458], 3: [620, 653, 590]}[width][rank]
+            highest = {1: [12284], 2: [12284, 12278], 3: [12284, 12280, 12280]}
+            row = dict(
+                result(WINNER if winner else PREFIX),
+                KeysFullPath=args[1],
+                CommandLineW="".join(args),
+                MaximumConcurrency="1",
+                Attempts=str(limit),
+                FailedAttempts=str(limit - winner),
+                WarpVertexCollisionFailures=str(warp),
+                CyclicGraphFailures=str(limit - winner - warp),
+                HighestDeletedEdgesCount=str(highest[width][rank]),
+                AttemptThatFoundBestGraph=str(limit if winner else 0),
+            )
+            with (cwd / "PerfectHashTableCreate_test.csv").open("w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=row)
+                writer.writeheader()
+                writer.writerow(row)
+            launches.append(rank)
+            proc = Mock(pid=10 + rank, returncode=0 if winner else 130)
+            proc.poll.return_value = proc.returncode
+            return proc
+
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root) / "sharded"
+            exe = Path(root) / "PerfectHashCreate"
+            exe.touch(mode=0o700)
+            argv = [
+                "bench",
+                "--exe",
+                str(exe),
+                "--long-solve",
+                "--shard",
+                "--devices",
+                "2,0,1",
+                "--output",
+                str(out),
+            ]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.dict(os.environ, clear=True),
+                patch.object(os, "access", return_value=True),
+                patch.object(bench, "libraries", return_value=[exe]),
+                patch.object(bench.ctypes, "CDLL", return_value=driver) as load,
+                patch.object(bench.subprocess, "Popen", side_effect=simulate),
+                # All three widths and both limits finish before a late poll.
+                patch.object(
+                    bench.time,
+                    "perf_counter_ns",
+                    side_effect=[0, 300_000_000_001, 300_000_000_002] * 6,
+                ),
+            ):
+                bench.main()
+                load.assert_called_once_with("libcuda.so.1")
+                load.reset_mock()
+                load.side_effect = [OSError(), driver]
+                self.assertEqual(bench.visible_uuids(devices), uuids)
+                self.assertEqual(
+                    load.call_args_list, [call("libcuda.so.1"), call("libcuda.so")]
+                )
+                load.side_effect = OSError()
+                with self.assertRaises(OSError):
+                    bench.visible_uuids(devices)
+                load.side_effect = None
+                driver.cuDeviceGet.side_effect = lambda ptr, _: get_device(ptr, 0)
+                with self.assertRaisesRegex(ValueError, "distinct"):
+                    bench.visible_uuids(devices)
+            self.assertEqual(launches, [0, 0, 1, 0, 1, 2] * 2)
+            summary = json.loads((out / "summary.json").read_text())
+            self.assertEqual(len(summary), 6)
+            for cell in summary:
+                self.assertTrue(cell["sharded"])
+                self.assertEqual(cell["attempts"], cell["limit"])
+                self.assertEqual(list(cell["medians"]), ["wall_us"])
+            receipt = out / "trial-00005/rank-01/process.json"
+            self.assertEqual(json.loads(receipt.read_text())["uuid"], uuids[0])
+
+    def test_shard_failure_stops_other_workers(self):
+        failed = Mock(pid=11, returncode=94)
+        failed.poll.return_value = 94
+        busy = Mock(pid=12, returncode=-9)
+        busy.poll.return_value = None
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(bench.subprocess, "Popen", side_effect=[busy, failed]),
+            patch.object(bench.time, "perf_counter_ns", side_effect=[0, 2_000_000_000]),
+            self.assertRaisesRegex(ValueError, "rank 1 exited 94"),
+        ):
+            bench.run_shards(
+                "exe",
+                "lib",
+                WINNER,
+                [0, 1],
+                Path(root),
+                Path(root) / "trial",
+                1,
+                {0: "GPU-a", 1: "GPU-b"},
+            )
+        failed.kill.assert_not_called()
+        busy.kill.assert_called_once()
+        for proc in [failed, busy]:
+            proc.wait.assert_called_once()
+
+    def test_shard_sigterm_during_launch(self):
+        worker = Mock(pid=11, returncode=-9)
+        worker.poll.return_value = None
+        previous = bench.signal.getsignal(bench.signal.SIGTERM)
+
+        def interrupt(*args, **kwargs):
+            handler = bench.signal.getsignal(bench.signal.SIGTERM)
+            self.assertIsNot(handler, previous)
+            handler(bench.signal.SIGTERM, None)
+            return worker
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(bench.subprocess, "Popen", side_effect=interrupt) as launch,
+            self.assertRaisesRegex(InterruptedError, "SIGTERM"),
+        ):
+            bench.run_shards(
+                "exe",
+                "lib",
+                WINNER,
+                [0, 1],
+                Path(root),
+                Path(root) / "trial",
+                1,
+                {0: "GPU-a", 1: "GPU-b"},
+            )
+        launch.assert_called_once()
+        worker.kill.assert_called_once()
+        worker.wait.assert_called_once()
+        self.assertIs(bench.signal.getsignal(bench.signal.SIGTERM), previous)
+
+    def test_shard_timeout_reaps_every_worker(self):
+        procs = [Mock(pid=i, returncode=-9) for i in (11, 12)]
+        for proc in procs:
+            proc.poll.return_value = None
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(bench.subprocess, "Popen", side_effect=procs),
+            patch.object(bench.time, "perf_counter_ns", side_effect=[0, 2_000_000_000]),
+            self.assertRaises(TimeoutError),
+        ):
+            bench.run_shards(
+                "exe",
+                "lib",
+                WINNER,
+                [0, 1],
+                Path(root),
+                Path(root) / "trial",
+                1,
+                {0: "GPU-a", 1: "GPU-b"},
+            )
+        for proc in procs:
+            proc.kill.assert_called_once()
+            proc.wait.assert_called_once()
+
     def test_widths_and_limits(self):
         large = bench.Case("uniform", 10000000, "bipartite", bench.INTENDED_SEED, 4096)
         devices = [2, 0, 3, 1]
