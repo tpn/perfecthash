@@ -94,6 +94,11 @@ if(WIN32)
                 "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}"
                 NO_DEFAULT_PATH REQUIRED)
         endif()
+        include("${CMAKE_CURRENT_SOURCE_DIR}/RuntimeMachine.cmake")
+        runtime_matches("${cudart_dll}" "${arch}" compatible)
+        if(NOT compatible)
+            message(FATAL_ERROR "Expected a ${arch} runtime at ${cudart_dll}")
+        endif()
         list(APPEND runtime_files "${cudart_dll}")
         if(TARGET PerfectHash::PerfectHashCuda)
             get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
@@ -102,7 +107,7 @@ if(WIN32)
             set(stage_solver COMMAND "${CMAKE_COMMAND}"
                 "-Dsolver=$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
                 "-Dout=$<TARGET_FILE_DIR:ph_bpe>"
-                "-Dstartup=${runtime_name}" "-Dtoolkit=${toolkit}"
+                "-Darch=${arch}" "-Dstartup=${runtime_name}" "-Dtoolkit=${toolkit}"
                 "-Dconfigured_dumpbin=${dumpbin}" "-Dlinker_dir=${linker_dir}"
                 "-Dobjdump=${CMAKE_OBJDUMP}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/StageSolverRuntime.cmake")

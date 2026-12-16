@@ -12,7 +12,8 @@ from ph_bpe import Model, WordPiece
 
 
 class TestContext(unittest.TestCase):
-    def setUp(self):
+    @staticmethod
+    def models():
         vocab = {bytes([b]): b for b in range(256)}
         vocab.update({b"aa": 256, b"ab": 257, b"ba": 258, b"bb": 259})
         model = Model(vocab, [(97, 97, 256), (97, 98, 257),
@@ -20,19 +21,32 @@ class TestContext(unittest.TestCase):
         model.prepare("global")
         prefix = WordPiece(["[UNK]", "a", "##b", "ab"], True)
         ends = np.array([0, 3], dtype=np.uint32)
-        self.model, self.prefix, self.ends = model, prefix, ends
+        return model, prefix, ends
+
+    def setUp(self):
+        self.driver = (ct.WinDLL("nvcuda.dll") if sys.platform == "win32"
+                       else ct.CDLL("libcuda.so.1"))
+
+    def check_worker(self, model, prefix, ends):
+        def check_unbound():
+            current = ct.c_void_p()
+            self.assertEqual(self.driver.cuCtxGetCurrent(ct.byref(current)), 0)
+            self.assertIsNone(current.value)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(check_unbound).result()
+            ids, _ = pool.submit(model.encode, b"aaa", ends, 1).result()
+            self.assertEqual(ids.tolist(), [256, 97])
+            pool.submit(check_unbound).result()
+            self.assertEqual(pool.submit(prefix.encode, ["ab"]).result(), [3])
+            pool.submit(check_unbound).result()
 
     def test_new_thread(self):
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            ids, _ = pool.submit(self.model.encode, b"aaa", self.ends, 1).result()
-            self.assertEqual(ids.tolist(), [256, 97])
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            self.assertEqual(pool.submit(self.prefix.encode, ["ab"]).result(), [3])
+        self.check_worker(*self.models())
 
     def test_foreign_context(self):
-        model, prefix, ends = self.model, self.prefix, self.ends
-        driver = (ct.WinDLL("nvcuda.dll") if sys.platform == "win32"
-                  else ct.CDLL("libcuda.so.1"))
+        model, prefix, ends = self.models()
+        driver = self.driver
         ordinal = ct.c_int()
         other = ct.c_void_p()
         self.assertEqual(driver.cuCtxGetDevice(ct.byref(ordinal)), 0)
@@ -43,6 +57,7 @@ class TestContext(unittest.TestCase):
             self.skipTest("exclusive-process GPU permits only one context")
         self.assertEqual(driver.cuCtxCreate_v2(ct.byref(other), 0, ordinal), 0)
         try:
+            self.check_worker(*self.models())
             with self.assertRaisesRegex(RuntimeError, "context changed"):
                 model.encode(b"aaa", ends, 1)
             with self.assertRaisesRegex(RuntimeError, "context changed"):

@@ -37,17 +37,38 @@ struct UploadContext {
             throw std::runtime_error("no CUDA context after upload");
         }
     }
+};
 
-    void check_current() const
+// An unbound worker can borrow the upload context for a single call,
+// including a caller-created context or a nondefault GPU. Never replace
+// a different current context. Pop only after all batch buffers are freed.
+class ScopedContext {
+    bool pushed = false;
+
+public:
+    explicit ScopedContext(const UploadContext &upload)
     {
         CUcontext current = nullptr;
-        if (cuCtxGetCurrent(&current) == CUDA_SUCCESS && !current) {
-            // Let the runtime initialize a fresh worker thread. Never
-            // replace a foreign context that the caller already selected.
-            cuda_check(cudaFree(nullptr));
+        if (cuCtxGetCurrent(&current) != CUDA_SUCCESS) {
+            throw std::runtime_error("cannot query CUDA context");
         }
-        if (cuCtxGetCurrent(&current) != CUDA_SUCCESS || current != owner) {
+        if (!current) {
+            if (cuCtxPushCurrent(upload.owner) != CUDA_SUCCESS) {
+                throw std::runtime_error("cannot bind upload context");
+            }
+            pushed = true;
+        } else if (current != upload.owner) {
             throw std::runtime_error("CUDA context changed after model upload");
+        }
+    }
+
+    ScopedContext(const ScopedContext &) = delete;
+    ScopedContext &operator=(const ScopedContext &) = delete;
+    ~ScopedContext()
+    {
+        if (pushed) {
+            CUcontext previous = nullptr;
+            cuCtxPopCurrent(&previous);
         }
     }
 };
@@ -178,7 +199,7 @@ struct PrefixGpu final : PrefixDevice {
     std::vector<Id> encode(const std::string &text,
                            const std::vector<Id> &ends) override
     {
-        context.check_current();
+        const ScopedContext scope(context);
         const Id count = Id(ends.size() - 1);
         Buffer<char> data(text.size(), text.data());
         Buffer<Id> offsets(ends.size(), ends.data()), out(text.size()), counts(count);
@@ -442,7 +463,7 @@ public:
 
     GpuResult run(const char *text, const Id *offsets, Id count, Id repeats) override
     {
-        context.check_current();
+        const ScopedContext scope(context);
         const Id size = offsets[count];
         Buffer<char> data(size);
         Buffer<Id> ends(count + 1), out(size), lengths(count), queue(count), total(1);

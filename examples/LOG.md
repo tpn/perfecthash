@@ -155,3 +155,8 @@ This file is append-only. Add new entries at the end with an explicit date.
 - Generated million-token prompts from a reduced WikiText-2 split and
   included regex compilation in setup timing. Added a same-major Windows
   runtime override and tested shadowed inspector fallback.
+- Borrow the upload context only for the duration of an unbound worker
+  call. Checked that the worker regains its original state for both
+  primary and caller-created contexts.
+- Exercised repeated-text token count adjustment, relative inspector paths
+  and PE architecture checks for the Windows runtime override.

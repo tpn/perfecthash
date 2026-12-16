@@ -5,11 +5,28 @@ import argparse
 import json
 from pathlib import Path
 
-import pyarrow.parquet as pq
-import tiktoken
+
+def million_prompt(enc, text):
+    ids = enc.encode_ordinary(text)
+    if not ids:
+        raise ValueError("no test tokens")
+    copies = 1
+    while len(ids) < 1_000_000:
+        # Merges can cross a repetition boundary. Measure the actual
+        # token count and adjust again if the estimate undershoots.
+        copies = (copies * 1_000_000 + len(ids) - 1) // len(ids)
+        ids = enc.encode_ordinary(text * copies)
+    for k in range(20):
+        prompt = enc.decode(ids[:1_000_000 - k]) + " !" * k
+        if len(enc.encode_ordinary(prompt)) == 1_000_000:
+            return prompt
+    raise RuntimeError("could not construct a million-token prompt")
 
 
 def main():
+    import pyarrow.parquet as pq
+    import tiktoken
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("train", type=Path)
     parser.add_argument("test", type=Path)
@@ -34,22 +51,7 @@ def main():
     files["code.txt"] = b"\n".join((root / p).read_bytes() for p in paths)
     for name in ["cl100k_base", "o200k_base"]:
         enc = tiktoken.get_encoding(name)
-        ids = enc.encode_ordinary(text)
-        if not ids:
-            raise ValueError("no test tokens")
-        copies = 1
-        while len(ids) < 1_000_000:
-            # Merges can cross a repetition boundary. Measure the actual
-            # token count and adjust again if the estimate undershoots.
-            copies = (copies * 1_000_000 + len(ids) - 1) // len(ids)
-            ids = enc.encode_ordinary(text * copies)
-        for k in range(20):
-            prompt = enc.decode(ids[:1_000_000 - k]) + " !" * k
-            if len(enc.encode_ordinary(prompt)) == 1_000_000:
-                files[name + ".txt"] = prompt.encode()
-                break
-        else:
-            raise RuntimeError("could not construct a million-token prompt")
+        files[name + ".txt"] = million_prompt(enc, text).encode()
 
     output.mkdir(parents=True)
     for filename, data in files.items():

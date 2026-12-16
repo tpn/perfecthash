@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from corpora import million_prompt
 from ph_bpe import Model, WordPiece
 from plan import merges, read_utf8, train
 
@@ -20,6 +21,17 @@ class TestModel(unittest.TestCase):
         self.vocab = {bytes([x]): 255 - x for x in range(256)}
         self.vocab.update({b'aa': 256, b'ab': 257, b'bc': 258, b'aab': 259})
         self.rules = merges(self.vocab)
+
+    def test_repetition(self):
+        # A merge across each boundary halves the initial estimate.
+        for boundary in ("ba", "dc"):
+            enc = SimpleNamespace(
+                encode_ordinary=lambda s: s.replace(boundary, "!").encode(),
+                decode=lambda ids: ids.decode().replace("!", boundary))
+            text = boundary[::-1]
+            prompt = million_prompt(enc, text)
+            self.assertGreater(len(prompt), 1_000_000)
+            self.assertEqual(len(enc.encode_ordinary(prompt)), 1_000_000)
 
     def test_recovery(self):
         # Both a + ab and aa + b are vocabulary splits. The earlier

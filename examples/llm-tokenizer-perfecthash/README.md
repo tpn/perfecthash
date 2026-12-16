@@ -64,9 +64,10 @@ the extension imports at import time and the solver imports on ordered
 preparation. Run the CUDA tests in a fresh Python process with the staged
 runtime.
 A CUDA build links the CUDA driver and requires it at import time.
-Keep the original CUDA context alive and current through model use,
-replacement and destruction. Encoding rejects a different context even
-if it belongs to the same GPU. Do not reset the device during use.
+Keep the upload context alive and current during model replacement and
+destruction. A fresh worker borrows that context only while encoding.
+Encoding rejects a different current context even on the same GPU.
+Do not reset the device during use.
 
 CUDA needs a vocabulary with merges. CPU also accepts byte-only models.
 
