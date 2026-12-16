@@ -47,6 +47,11 @@ def split(pattern, text):
     return data, np.fromiter(accumulate(lengths, initial=0), dtype=np.uint32)
 
 
+def read_utf8(path):
+    """Preserve the original CR and LF bytes in training and test inputs."""
+    return path.read_bytes().decode("utf-8")
+
+
 def train(enc, text, capacity):
     if capacity < 0:
         raise ValueError("negative cache capacity")

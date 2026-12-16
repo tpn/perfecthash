@@ -57,6 +57,11 @@ to enable ordered Chm02. Omit unavailable modes from these commands.
 On Windows build with dumpbin or objdump available. For mixed CUDA
 majors make the solver runtime available beside the solver DLL or in
 the build environment's PATH. The build stages it beside the extension.
+A CUDA build links the CUDA driver and requires it at import time.
+Keep the original CUDA context alive and current through model use,
+replacement and destruction. Encoding rejects a different context even
+if it belongs to the same GPU. Do not reset the device during use.
+
 CUDA needs a vocabulary with merges. CPU also accepts byte-only models.
 
 ```sh

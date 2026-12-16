@@ -146,3 +146,7 @@ This file is append-only. Add new entries at the end with an explicit date.
 - Preserved CRLF in training inputs. Exercised Windows solver runtime
   staging with cross-compiled PE fixtures, including a failing inspector,
   a missing runtime and different CUDA majors.
+- Check the CUDA context before BPE and WordPiece launches. A device
+  ordinal cannot distinguish separate contexts on the same GPU.
+- Added a CRLF training fixture. Covered a failed configured objdump
+  by locating the inspector in the build shell.

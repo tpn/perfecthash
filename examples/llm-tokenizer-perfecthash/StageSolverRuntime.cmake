@@ -19,10 +19,19 @@ foreach(tool IN LISTS tools)
         endif()
     endif()
 endforeach()
-if(NOT status STREQUAL "0" AND EXISTS "${objdump}")
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C
-        "${objdump}" -p "${solver}"
-        OUTPUT_VARIABLE report RESULT_VARIABLE status ERROR_QUIET)
+if(NOT status STREQUAL "0")
+    find_program(shell_objdump NAMES objdump PATHS ENV PATH NO_DEFAULT_PATH)
+    find_program(llvm_objdump NAMES llvm-objdump PATHS ENV PATH NO_DEFAULT_PATH)
+    foreach(tool IN ITEMS "${objdump}" "${shell_objdump}" "${llvm_objdump}")
+        if(EXISTS "${tool}")
+            execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C
+                "${tool}" -p "${solver}"
+                OUTPUT_VARIABLE report RESULT_VARIABLE status ERROR_QUIET)
+            if(status STREQUAL "0")
+                break()
+            endif()
+        endif()
+    endforeach()
 endif()
 if(NOT status STREQUAL "0")
     message(STATUS "Cannot inspect ${solver}. For ordered mode, provide "

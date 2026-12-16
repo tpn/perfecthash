@@ -10,7 +10,7 @@ import regex
 import tiktoken
 
 from ph_bpe import Model
-from plan import encode_allowed, merges, split, train
+from plan import encode_allowed, merges, read_utf8, split, train
 
 
 def samples():
@@ -34,7 +34,7 @@ def main():
         pattern = regex.compile(enc._pat_str)
         vocab = enc._mergeable_ranks
         rules = merges(vocab)
-        cache = train(enc, args.train.read_bytes().decode("utf-8"), 250000) if args.train else {}
+        cache = train(enc, read_utf8(args.train), 250000) if args.train else {}
         model = Model(vocab, rules, cache, True)
         for mode in ["cpu", *args.gpu]:
             if mode != "cpu":
@@ -54,7 +54,7 @@ def main():
 
 
 def verify(enc, pattern, model, mode, files):
-    for text in chain(samples(), (p.read_bytes().decode() for p in files)):
+    for text in chain(samples(), (read_utf8(p) for p in files)):
         data, ends = split(pattern, text)
         actual, stats = model.encode(data, ends, int(mode != "cpu"))
         np.testing.assert_array_equal(actual, enc.encode_ordinary(text))

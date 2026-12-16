@@ -7,6 +7,7 @@
 #endif
 #include <PerfectHash/PerfectHashCudaDeviceView.cuh>
 #include <chrono>
+#include <cuda.h>
 #ifdef BPE_CUCO
 #include <cuco/static_map.cuh>
 #endif
@@ -24,6 +25,27 @@ void cuda_check(cudaError_t result)
         throw std::runtime_error(cudaGetErrorString(result));
     }
 }
+
+// Capture after the first allocation initializes the CUDA runtime.
+// A device ordinal alone does not distinguish two contexts on one GPU.
+struct UploadContext {
+    CUcontext owner = nullptr;
+
+    UploadContext()
+    {
+        if (cuCtxGetCurrent(&owner) != CUDA_SUCCESS || !owner) {
+            throw std::runtime_error("no CUDA context after upload");
+        }
+    }
+
+    void check_current() const
+    {
+        CUcontext current = nullptr;
+        if (cuCtxGetCurrent(&current) != CUDA_SUCCESS || current != owner) {
+            throw std::runtime_error("CUDA context changed after model upload");
+        }
+    }
+};
 
 template<class T>
 struct Buffer {
@@ -142,22 +164,16 @@ struct PrefixGpu final : PrefixDevice {
     Buffer<Piece> pieces;
     Buffer<char> pool;
     Id longest, unknown;
-    int ordinal;
+    UploadContext context;
     explicit PrefixGpu(const Dictionary &d)
         : index(d.index), pieces(d.pieces.size(), d.pieces.data()),
           pool(d.pool.size(), d.pool.data()), longest(d.longest), unknown(d.unknown)
-    {
-        cuda_check(cudaGetDevice(&ordinal));
-    }
+    {}
 
     std::vector<Id> encode(const std::string &text,
                            const std::vector<Id> &ends) override
     {
-        int current;
-        cuda_check(cudaGetDevice(&current));
-        if (current != ordinal) {
-            throw std::runtime_error("device changed after model upload");
-        }
+        context.check_current();
         const Id count = Id(ends.size() - 1);
         Buffer<char> data(text.size(), text.data());
         Buffer<Id> offsets(ends.size(), ends.data()), out(text.size()), counts(count);
@@ -327,7 +343,7 @@ class Gpu final : public Device {
     std::unique_ptr<Buffer<Id>> vertices;
 #endif
     int blocks;
-    int ordinal;
+    UploadContext context;
 
     void launch(Batch b)
     {
@@ -362,6 +378,7 @@ public:
         : words(w), pieces(entries.size(), entries.data()),
           pool(strings.size(), strings.data()), bytes(256, alphabet.data())
     {
+        int ordinal;
         cuda_check(cudaGetDevice(&ordinal));
         cuda_check(cudaDeviceGetAttribute(&blocks, cudaDevAttrMultiProcessorCount,
                                           ordinal));
@@ -420,11 +437,7 @@ public:
 
     GpuResult run(const char *text, const Id *offsets, Id count, Id repeats) override
     {
-        int current;
-        cuda_check(cudaGetDevice(&current));
-        if (current != ordinal) {
-            throw std::runtime_error("device changed after model upload");
-        }
+        context.check_current();
         const Id size = offsets[count];
         Buffer<char> data(size);
         Buffer<Id> ends(count + 1), out(size), lengths(count), queue(count), total(1);

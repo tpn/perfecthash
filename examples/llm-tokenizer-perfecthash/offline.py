@@ -3,11 +3,14 @@
 """Exercise rank order, byte permutation, verified misses and cache entries."""
 import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 import numpy as np
 
 from ph_bpe import Model, WordPiece
-from plan import merges
+from plan import merges, read_utf8, train
 
 MODES = os.environ.get('BPE_TEST_MODES', '').split()
 
@@ -26,6 +29,19 @@ class TestModel(unittest.TestCase):
         model = Model(self.vocab, self.rules, {}, False)
         ids, _ = model.encode(b'aaba', np.array([0, 4], dtype=np.uint32))
         self.assertEqual(ids.tolist(), [259, 158])
+
+    def test_training_newlines(self):
+        enc = SimpleNamespace(
+            _pat_str=r"\r\n|\n", _mergeable_ranks=self.vocab,
+            _encode_single_piece=lambda piece: [self.vocab[bytes([b])] for b in piece])
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "train.txt"
+            path.write_bytes(b"\r\n\r\n")
+            cache = train(enc, read_utf8(path), 1)
+        model = Model(self.vocab, self.rules, cache, False)
+        ids, stats = model.encode(b"\r\n", np.array([0, 2], dtype=np.uint32))
+        self.assertEqual(ids.tolist(), [242, 245])
+        self.assertEqual(stats["cache"], 1)
 
     def test_encode(self):
         data = b'aaabc' + b'aba' + b'aba!' + bytes([0, 255])

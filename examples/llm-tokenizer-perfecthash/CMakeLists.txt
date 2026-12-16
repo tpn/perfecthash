@@ -23,7 +23,7 @@ if(BPE_CUDA)
     target_sources(ph_bpe PRIVATE gpu.cu)
     set_target_properties(ph_bpe PROPERTIES CUDA_STANDARD 17
         CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
-    target_link_libraries(ph_bpe PRIVATE CUDA::cudart)
+    target_link_libraries(ph_bpe PRIVATE CUDA::cudart CUDA::cuda_driver)
     target_compile_definitions(ph_bpe PRIVATE BPE_CUDA)
     if(UNIX)
         set_property(TARGET ph_bpe APPEND PROPERTY BUILD_RPATH
@@ -49,6 +49,10 @@ if(BUILD_TESTING AND BPE_CUDA)
     endif()
     add_test(NAME bpe.cuda COMMAND Python::Interpreter
              "${CMAKE_CURRENT_SOURCE_DIR}/offline.py")
+    add_test(NAME bpe.context COMMAND Python::Interpreter
+             "${CMAKE_CURRENT_SOURCE_DIR}/context_test.py")
+    set_tests_properties(bpe.context PROPERTIES RESOURCE_LOCK cuda_gpu
+        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>")
     set_tests_properties(bpe.cuda PROPERTIES RESOURCE_LOCK cuda_gpu
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>;BPE_TEST_MODES=${modes}")
