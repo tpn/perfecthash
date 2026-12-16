@@ -182,7 +182,8 @@ function(xdp_native_check result root)
     include(CheckCXXSourceCompiles)
     include(CMakePushCheckState)
     cmake_push_check_state(RESET)
-    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    set(CMAKE_REQUIRED_LIBRARIES ubpf::ubpf)
     set(CMAKE_CXX_STANDARD 17)
     if(root)
         # Pass the include as a target property. A plain try_compile
@@ -192,10 +193,11 @@ function(xdp_native_check result root)
         string(REPLACE "$<" "$<1:$><" path "${path}")
         set_property(TARGET networking-arch-headers PROPERTY
                      INTERFACE_INCLUDE_DIRECTORIES "${path}")
-        set(CMAKE_REQUIRED_LIBRARIES networking-arch-headers)
+        list(APPEND CMAKE_REQUIRED_LIBRARIES networking-arch-headers)
     endif()
     unset(NETWORKING_HAS_XDP_ABI CACHE)
     check_cxx_source_compiles([=[
+        #include <ubpf.h>
         #include <linux/bpf.h>
         int main() {
             xdp_md Context{};

@@ -1,7 +1,8 @@
 # Offline IPv6 longest-prefix match and XDP experiments
 
 Build the standalone scalar reference with CMake 3.20+, C++17 and Python
-3.8+ for the extraction tests. CTest uses synthetic data only.
+3.8+ for the extraction and rule generator tests. CTest uses synthetic
+data only by default.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

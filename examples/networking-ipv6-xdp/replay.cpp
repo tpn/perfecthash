@@ -17,6 +17,7 @@ Abstract:
 #include <ubpf.h>
 #include <linux/bpf.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -204,11 +205,18 @@ try {
         throw std::runtime_error(Message);
     }
 
-    // The XDP context has 32-bit data pointers. Try low hints without
-    // replacing an existing mapping and release unsuitable placements.
+    // The XDP context has 32-bit data pointers. Use ordinary mmap hints
+    // so an existing mapping is never replaced. If the preferred page
+    // is taken and Linux returns a high address, try other low pages.
     auto Unmap = [](uint8_t *Ptr) { munmap(Ptr, FullFrame); };
     std::unique_ptr<uint8_t, decltype(Unmap)> Mapping(nullptr, Unmap);
-    for (uintptr_t Hint = 0x10000000; Hint < UINT32_MAX; Hint += 0x10000000) {
+    const auto Page = sysconf(_SC_PAGESIZE);
+    if (Page <= 0) {
+        throw std::runtime_error("cannot determine the page size");
+    }
+    const auto Step = static_cast<uintptr_t>(Page);
+    for (uintptr_t Offset = 0; Offset <= UINT32_MAX - FullFrame; Offset += Step) {
+        const auto Hint = Offset == 0 ? uintptr_t{0x10000000} : Offset;
         auto Base = mmap(reinterpret_cast<void *>(Hint), FullFrame,
                          PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
                          -1, 0);

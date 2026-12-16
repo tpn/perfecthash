@@ -74,6 +74,8 @@ if(BUILD_TESTING)
                      "$<TARGET_FILE:launcher-probe>"
                      [=[wrapper;--begin-replay-ipv4;path with spaces\]=] "" emit
                      "" [=[env;;PH_TEST=1;--tag=a\;b;[x;y]]=] replay)
+    add_test(NAME synthetic-rules COMMAND "${python}" -B
+             "${scripts}/test_rules.py")
     test_command(route-check route)
     add_test(NAME route-extraction
              COMMAND "${python}" -B "${scripts}/test_rib.py"
@@ -114,8 +116,6 @@ if(NETWORKING_TEST_XDP)
 
     include(XdpTools.cmake)
     if(BUILD_TESTING)
-        add_test(NAME synthetic-rules COMMAND "${python}" -B
-                 "${scripts}/test_rules.py")
         test_command(emit-ipv4 emit)
         test_command(replay-ipv4 replay)
         function(add_xdp_replay name input)

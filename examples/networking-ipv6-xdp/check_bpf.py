@@ -93,7 +93,7 @@ def main():
         if args.synthetic:
             args.keys = out / "rules.bin"
             args.keys.write_bytes(synthetic_rules())
-            check_collision(args, out)
+            check_rejections(args, out)
         elif args.multipart:
             args.keys = out / "multipart.bin"
             with args.keys.open("xb") as stream:
@@ -102,10 +102,21 @@ def main():
         exercise(args, out)
 
 
-def check_collision(args, out):
+def check_rejections(args, out):
     # A rejected image name must leave the existing file and allow retry.
     header = out / "chm.h"
     image = out / "chm.bin"
+    malformed = out / "malformed.bin"
+    keys = args.keys.read_bytes()
+    for suffix, message in ((b"x", b"invalid IPv4 fixture"),
+                            (keys[:4], b"duplicate address")):
+        malformed.write_bytes(keys + suffix)
+        result = subprocess.run([*args.emit, "chm", malformed, header, image],
+                                capture_output=True)
+        if (result.returncode != 1 or message not in result.stderr
+                or header.exists() or image.exists()):
+            raise ValueError("failed to reject malformed keys before writing")
+
     image.write_bytes(b"original")
     result = subprocess.run([*args.emit, "chm", args.keys, header, image],
                             capture_output=True)
