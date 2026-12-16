@@ -7,10 +7,12 @@ The reader never constructs a hash table or generates machine code.
 
 ## Standalone build
 
-Use a little-endian 64-bit system with C++17 and an installed PerfectHash
-online SDK (hash ABI 2). The Linux commands below start at the repository
-root. On Windows use x64 or ARM64, paths representable in the system code
-page and a matching SDK. Put any optional CUDA runtime DLLs on PATH.
+Use a little-endian 64-bit system with C++17. Install the PerfectHash
+online SDK from this checkout. It must provide hash ABI 2, CompactPilot
+descriptor export and `PerfectHashCudaDeviceView.cuh`. The Linux commands
+below start at the repository root. On Windows use x64 or ARM64, paths
+representable in the system code page and a matching SDK. Put any optional
+CUDA runtime DLLs on PATH.
 
 ```sh
 cmake -S . -B build-sdk -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
@@ -45,9 +47,9 @@ The helper uses the staged builder input when writing the dimension to
 keep both outputs consistent. On Windows it reads the staged keys into an
 8 × N byte buffer after the builder exits. Other hosts map the staged file.
 The helper stages both files in the destination directory and uses hard
-links to publish the dictionary last. It requires
-one publisher per path. The companion path is the dictionary path plus
-`.ph`. If a publisher dies between links, first confirm that it
+links to publish the dictionary last. Use one publisher per path.
+The companion path is the dictionary path plus `.ph`. If a publisher dies
+between links, first confirm that it
 has stopped, the dictionary is absent and the companion belongs to that
 failed attempt. Move the orphan aside before retrying, or use a new name.
 
@@ -57,9 +59,11 @@ in the IPC footer.
 The helper scans both inputs before probing, including decoding the key
 column. This catches rewrites that retain old metadata. Charge this linear
 validation cost separately. The Python probe command also copies the
-sidecar to private temporary storage beside the requested output so the
-subprocess opens the exact bytes checked. Budget one extra sidecar of
-scratch space on the output filesystem. To avoid copying,
+sidecar to private temporary storage so the subprocess opens the bytes
+checked. Budget one extra sidecar in the system temporary directory on
+POSIX or beside the output on Windows. Use trusted directories for all
+files, including temporary files. Prevent replacement of directories and
+files until the commands finish. To avoid copying,
 use the native fast path on a previously verified pair that stays immutable.
 
 The Arrow file uses one dictionary with at most 2,147,483,647 rows for
@@ -99,12 +103,13 @@ and publish completed files together. Discard partial output on failure.
 
 Configure the standalone project with `-DPH_WITH_CUDA=ON` and your
 `CMAKE_CUDA_ARCHITECTURES`. With tests enabled, the CUDA tests require a
-device and Python 3.8+. Add `-DPH_WITH_CUFILE=ON` for the Linux cuFile
-library and a compatible filesystem. The cuFile test creates its fixture in
-the build directory. Use `-DPH_CUFILE_TEST_DIR=/path/to/scratch` to select
-an existing directory on a compatible filesystem.
-The reader borrows pointers derived
-from one device allocation. No pointers are stored or patched in the file.
+device and Python 3.8+. Add `-DPH_WITH_CUFILE=ON` with CUDA 12.2 or
+newer, Linux cuFile (GDS 1.7 or newer) and a compatible filesystem.
+The reader registers a file opened without `O_DIRECT`. The cuFile test
+creates its fixture in the build directory. To change this use
+`-DPH_CUFILE_TEST_DIR=/path/to/scratch` with an existing directory on a
+compatible filesystem. The reader borrows pointers derived from one device
+allocation. No pointers are stored or patched in the file.
 
 ```sh
 build/dictionary-gpu probe dim.parquet.ph queries gpu-rows
@@ -126,6 +131,7 @@ checkout. Benchmark tests require Python 3.8+, including the CPU-only
 Abseil test. Set `-DBUILD_TESTING=OFF` to omit tests and their dependencies.
 Build all selected targets. Use the same distinct build column,
 probe column and independent expected row file for every comparison.
+Keep these files immutable across input checks, warmup and measurement.
 
 ```sh
 python3 -c 'import struct; open("oracle", "xb").write(struct.pack("<3I", 1, 2**32-1, 0))'

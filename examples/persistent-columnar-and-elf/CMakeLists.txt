@@ -62,7 +62,12 @@ endif()
 
 if(PH_WITH_CUDA)
     enable_language(CUDA)
-    find_package(CUDAToolkit REQUIRED)
+    if(PH_WITH_CUFILE)
+        # This reader registers a descriptor opened without O_DIRECT.
+        find_package(CUDAToolkit 12.2 REQUIRED)
+    else()
+        find_package(CUDAToolkit REQUIRED)
+    endif()
     function(cuda_reader name source)
         add_executable(${name} ${source})
         stage_sdk(${name})

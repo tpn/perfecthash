@@ -141,13 +141,25 @@ class RoundTrip(unittest.TestCase):
                                     capture_output=True, timeout=5)
             self.assertEqual(result.returncode, 1)
             self.assertIn(b"nonempty file", result.stderr)
+            cli = Path(__file__).with_name("columnar.py")
             dim = path.with_suffix(".arrow")
+            rows = path.with_suffix(".rows")
+
+            def reject(*args):
+                result = subprocess.run([sys.executable, "-B", cli, tool, *args],
+                                        capture_output=True, timeout=15)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"regular file", result.stderr)
+
+            reject("build", path, dim)
+            for suffix in (".arrow", ".parquet"):
+                fifo = path.with_suffix(suffix)
+                os.mkfifo(fifo)
+                reject("probe", fifo, path, rows)
+                fifo.unlink()
             publish(tool, pa.array([1, 2, 3], pa.uint64()), dim)
             path.replace(sidecar(dim))
-            with self.assertRaisesRegex(ValueError, "regular file"):
-                probe(tool, dim, path, path.with_suffix(".rows"))
-            with self.assertRaisesRegex(ValueError, "regular file"):
-                resolve(dim)
+            reject("probe", dim, path, rows)
 
     def test_index(self):
         with tempfile.TemporaryDirectory() as temp:

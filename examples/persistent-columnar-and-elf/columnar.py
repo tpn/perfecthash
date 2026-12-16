@@ -5,6 +5,7 @@
 import argparse
 from contextlib import contextmanager
 import hashlib
+import mmap
 import os
 from pathlib import Path
 import shutil
@@ -118,18 +119,18 @@ def publish(tool, keys, path):
 
 
 def expected_digest(path):
-    if path.suffix == ".arrow":
-        with pa.memory_map(str(path), "r") as source:
-            reader = ipc.open_file(source)
-            metadata = reader.schema.metadata
-            verify_keys(metadata, (reader.get_batch(i)
-                                   for i in range(reader.num_record_batches)))
-    elif path.suffix == ".parquet":
-        with pq.ParquetFile(path) as reader:
-            metadata = reader.metadata.metadata
-            verify_keys(metadata, reader.iter_batches())
-    else:
-        raise ValueError("Use .parquet or .arrow")
+    with regular(path) as stream:
+        if path.suffix == ".arrow":
+            with ipc.open_file(stream) as reader:
+                metadata = reader.schema.metadata
+                verify_keys(metadata, (reader.get_batch(i)
+                                       for i in range(reader.num_record_batches)))
+        elif path.suffix == ".parquet":
+            with pq.ParquetFile(stream) as reader:
+                metadata = reader.metadata.metadata
+                verify_keys(metadata, reader.iter_batches())
+        else:
+            raise ValueError("Use .parquet or .arrow")
     if not metadata or DIGEST not in metadata:
         raise ValueError("Missing sidecar digest")
     return metadata[DIGEST]
@@ -150,7 +151,10 @@ def resolve(path):
 def probe(tool, path, probes, rows):
     # The subprocess opens a path. Pin the verified bytes across that open.
     expected = expected_digest(path)
-    with tempfile.TemporaryDirectory(dir=rows.parent) as temp:
+    # Prefer the system temporary root on POSIX. On Windows use the same
+    # code-page-compatible directory as the native output.
+    scratch = rows.parent if os.name == "nt" else None
+    with tempfile.TemporaryDirectory(dir=scratch) as temp:
         index = Path(temp) / "index"
         with regular(sidecar(path)) as source, index.open("xb") as output:
             shutil.copyfileobj(source, output)
@@ -172,11 +176,12 @@ def main():
     args = parser.parse_args()
     tool = args.tool.resolve()
     if args.command == "build":
-        with pa.memory_map(str(args.keys), "r") as source:
-            if source.size() % 8:
+        with regular(args.keys) as stream:
+            # The Arrow buffer owns the mapping through the last array use.
+            raw = pa.py_buffer(mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ))
+            if len(raw) % 8:
                 parser.error("Partial uint64 key")
-            keys = pa.Array.from_buffers(pa.uint64(), source.size() // 8,
-                                         [None, source.read_buffer()])
+            keys = pa.Array.from_buffers(pa.uint64(), len(raw) // 8, [None, raw])
             publish(tool, keys, args.dictionary)
     else:
         probe(tool, args.dictionary, args.probes, args.rows)
