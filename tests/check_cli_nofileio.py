@@ -12,9 +12,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
-def solve(exe, source, output, *flags, expected_error=0):
+def solve(exe, source, output, *flags, expected_error=0, mask="And"):
     output.mkdir()
-    args = [exe, source, output, "Chm01", "MultiplyShiftR", "And", "1",
+    args = [exe, source, output, "Chm01", "MultiplyShiftR", mask, "1",
             "--Quiet", *flags]
     result = subprocess.run(args, timeout=30)
     expected = expected_error if sys.platform == "win32" else expected_error & 0xff
@@ -122,3 +122,6 @@ with tempfile.TemporaryDirectory() as tmp:
                                             for i in range(256))))
     solve(create, wide, root / "projected-zero", "--NoFileIo",
           "--KeySizeInBytes=8")
+    solve(create, wide, root / "projected-modulus", "--NoFileIo",
+          "--KeySizeInBytes=8", mask="Modulus",
+          expected_error=0xE0040230)  # PH_E_NOT_IMPLEMENTED

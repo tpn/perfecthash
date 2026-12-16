@@ -313,14 +313,15 @@ Return Value:
 
     //
     // Avoid an unsolvable multiplicative self-loop when discarding
-    // constant or redundant bits first introduces a zero key.
+    // constant or redundant bits first introduces a zero key. Let
+    // the standard bipartite checks below reject incompatible flags
+    // and modulus masking before invoking the solver.
     //
 
     if (Keys->State.ProjectionIntroducedZero &&
         (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
-        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
-        MaskFunctionId == PerfectHashAndMaskFunctionId) {
+        IsGoodPerfectHashHashFunctionId(HashFunctionId)) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 

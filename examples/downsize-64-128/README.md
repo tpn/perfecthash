@@ -39,7 +39,8 @@ For an existing 64-bit table, supply a slot-ordered array of the original
 keys to `PhOnlineJitFind64`. Legacy fitting masks are unchanged. The loader
 tries dropping constant ones and then selecting critical positions only if
 the old mask exceeds 32 bits. Multiplicative CHM with And masking selects a
-bipartite graph when this introduces zero. Literal zero retains the existing
+bipartite graph when this introduces zero. Modulus masking cannot use that
+graph and returns `PH_E_NOT_IMPLEMENTED`. Literal zero retains the existing
 requirement to request a bipartite graph or FastRange.
 
 ## Reproduce
@@ -65,8 +66,8 @@ The optional first argument is a binary file of distinct native
 of at most 16 bytes on a little-endian host. The driver generates 32,768
 keys for each synthetic case, including IPv6 host identifiers, UUID-shaped
 inputs, and the same 15 counter bits spread over different numbers of runs.
-Each pass uses at least 65,536 queries with one in four missing. Each constructor first runs on 4,096 keys to warm up. The driver
-checks every returned row against an independently constructed oracle.
+Each pass uses at least 65,536 queries with one in four missing. Each
+constructor first runs on 4,096 keys to warm up. The driver checks every returned row against an independently constructed oracle.
 
 `build_ns` includes the projection, solve, JIT compilation where applicable
 and payload setup. Inputs are resident, with a host copy for projection
