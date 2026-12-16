@@ -213,3 +213,9 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 The optional `--no-table-resize` argument requires CHM. The SDK must
 expose its fixed-size creation flag. Reject the request with older
 headers so benchmarks cannot silently use automatic growth.
+
+## CUDA inference lookups
+
+Use exact 64-bit keys for suffix and DFA probes. Benchmark probabilistic
+verification only for embedding rows, with an explicit false-accept count.
+Keep payloads in original order and charge the slot-to-row index.

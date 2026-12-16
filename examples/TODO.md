@@ -154,3 +154,7 @@
 ## Fixed-size CHM benchmarks
 - [x] Support fixed-size creation for both CHM solvers in the CUDA console.
 - [x] Check CLI exhaustion with the fixed-size SDK.
+
+## LLM inference kernels
+
+- [x] Exercise embedding, suffix and DFA lookups with a CUDA SDK.
