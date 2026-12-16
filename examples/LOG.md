@@ -141,3 +141,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 documented the resident CSR baseline for sparse joins, included
   device copy completion in ELL setup and added single-probe coverage for
   two PtrHash workers.
+- 2026-12-15 rejected unsupported PTHash inputs before allocation, declared
+  the Rust toolchain requirement and charged cuco assembly routing to
+  index storage.

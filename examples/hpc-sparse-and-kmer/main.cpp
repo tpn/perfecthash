@@ -202,10 +202,16 @@ void Cpu(const Run &B)
 int main(int argc, char **argv) try
 {
     using namespace hpc;
+    Workload W;
+#ifdef WITH_PTHASH
+    Require(argc == 5 && std::string(argv[1]) == "keys",
+            "usage: sparse-pthash keys N Q MISS_PERCENT");
+    W.Dictionary(Parse(argv[2], 65536, 600000000),
+                 Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
+#else
     Require(argc == 3 || argc == 5 || argc == 6,
             "usage: sparse-bench hex|tet SIDE, matrix FILE, or keys|tensor|graph N Q MISS_PERCENT");
     const std::string Kind = argv[1];
-    Workload W;
     if (Kind == "export" && argc == 6) {
         W.Dictionary(Parse(argv[2], 1024, 600000000),
                      Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
@@ -233,6 +239,7 @@ int main(int argc, char **argv) try
         }
         W.Assemble();
     }
+#endif
     omp_set_dynamic(0);
     Row Threads = 0;
 #ifndef WITH_CUDA
@@ -247,7 +254,6 @@ int main(int argc, char **argv) try
 #ifdef WITH_CUDA
     Gpu({W, Threads, 7});
 #elif defined(WITH_PTHASH)
-    Require(Kind == "keys", "PTHash supports only keys");
     Pt({W, Threads, 7});
 #else
     Cpu({W, Threads, 7});

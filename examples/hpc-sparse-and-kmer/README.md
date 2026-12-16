@@ -33,8 +33,8 @@ workloads, the row count including trailing empty rows.
 CSV times are wall-clock nanoseconds. All workloads start with resident
 input keys. For assembly, graph and tensor runs, the corresponding CSR
 row offsets and columns are also resident. CSR search therefore has zero
-setup. Its crossovers are conservative if the application would first
-need to build or transfer CSR. Setup charges each additional index for
+setup. Building or uploading CSR first would favor methods that avoid
+this cost. Costs shared by two methods cancel. Setup charges each index for
 construction, compilation and slot layout. The build column isolates
 construction. Pass time is the median of seven runs after one warmup.
 Index, verification and payload columns count logical bytes used by the
@@ -118,9 +118,10 @@ Size scratch, inputs and validation buffers before choosing the device.
 
 Each C++ binary generates the same sorted keys and random probe stream
 with a fixed seed in one standard library build. Use the exporter for
-byte-identical input to upstream Rust PtrHash. Keep compiler and standard
-library versions fixed when repeating a comparison. Pass a fresh prefix
-to the exporter because it replaces all three files.
+byte-identical input to upstream PtrHash with Rust 1.88 or newer.
+Keep compiler and standard library versions fixed when repeating a
+comparison. Pass a fresh prefix to the exporter because it replaces all
+three files.
 
 ```sh
 set -e

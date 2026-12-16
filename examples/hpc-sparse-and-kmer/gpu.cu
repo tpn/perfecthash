@@ -419,9 +419,13 @@ struct Device {
         const auto Setup = Start.Ns();
         const auto Ref = Map.ref(cuco::find);
         const size_t Capacity = Map.capacity();
+        // Assembly needs the stored row to route each contribution.
+        // Only the CSR counters are application payload in that mode.
+        const size_t Padding = Capacity * (sizeof(PairType) - 12);
+        const size_t Routing = W.Assembly ? Capacity * 4 : 0;
         Compare({"cuco", W.Assembly ? "assembly" : "checked",
-                 Capacity*(sizeof(PairType)-12), Capacity*8,
-                 Capacity*4 + (W.Assembly ? 4ull*N : 0), Setup,Setup},
+                 Padding + Routing, Capacity * 8,
+                 (W.Assembly ? size_t(N) : Capacity) * 4, Setup, Setup},
                 Cuco<decltype(Ref)>{Ref});
     }
 #endif
