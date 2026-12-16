@@ -17,6 +17,20 @@ static_assert(sizeof(size_t) >= 8);
 static_assert(Triple(0x1fffff, 0x1fffff, 0x1fffff) == (UINT64_MAX >> 1));
 static_assert(Continuation(1, 2, 3, 4) == 0x0001000200030004ULL);
 
+// Check the fields where an all-ones sentinel would hide a missing store.
+void CheckPoison()
+{
+    Buffer<Transition> Rejected(1);
+    Buffer<Draft> Last(1);
+    Buffer<uint4> First(1);
+    Rejected.Poison();
+    Last.Poison();
+    First.Poison();
+    Require(Rejected.Read()[0].Next != Miss &&
+            Last.Read()[0].Tokens != UINT64_MAX &&
+            First.Read()[0].z != Pattern(0, 0).z, "ambiguous output poison");
+}
+
 void Drafts(Row N, bool Smoke)
 {
     Buffer<Key> Keys(Contexts(N));
@@ -34,7 +48,7 @@ void Drafts(Row N, bool Smoke)
                 const Batch B(N, Q, Pct);
                 const Buffer<Key> Queries(B.Keys);
                 Buffer<Draft> Out(Q);
-                Check(cudaMemset(Out.Data, 0xff, Q * sizeof(Draft)));
+                Out.Poison();
                 const auto Pass = Time([&] {
                     speculative_ngram_draft<<<Blocks(Q), Threads>>>(
                         Find, Queries.Data, Q, Values.Data, Out.Data);
@@ -133,6 +147,7 @@ int Run(int Argc, char **Argv)
             }
         }
     } else {
+        CheckPoison();
         Embedding(N, 512, false, false, Budget, true);
         Embedding(N, 2048, true, true, Budget, true);
         Drafts(N, true);

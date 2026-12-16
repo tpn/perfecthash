@@ -61,6 +61,15 @@ struct Buffer {
     Buffer &operator=(const Buffer &) = delete;
     ~Buffer() { cudaFree(Data); }
 
+    // 0x7f7f7f7f is outside both the row range and its complement.
+    // As a float it exceeds every generated logit. Repeating 0x7f
+    // cannot form a draft since tokens 0 and 2 differ, except at
+    // the two endpoints where we deliberately store zero and all ones.
+    void Poison()
+    {
+        Check(cudaMemset(Data, 0x7f, Size * sizeof(T)));
+    }
+
     std::vector<T> Read() const
     {
         std::vector<T> Output(Size);
@@ -99,6 +108,13 @@ int64_t Time(Launch Run, int Repeats)
 }
 
 using Clock = std::chrono::steady_clock;
+
+inline Clock::time_point BeginBuild()
+{
+    // Drain asynchronous cleanup from the previous method.
+    Check(cudaDeviceSynchronize());
+    return Clock::now();
+}
 
 struct Method {
     std::string Name;
@@ -202,7 +218,7 @@ template<class Test>
 void ExactMethods(const Buffer<Key> &Keys, Test Run)
 {
     {
-        const auto Start = Clock::now();
+        const auto Start = BeginBuild();
         Pilot P;
         P.Build(Keys, true);
         View V{};
@@ -213,7 +229,7 @@ void ExactMethods(const Buffer<Key> &Keys, Test Run)
 #ifdef LLM_WITH_CUCO
     using Pair = cuco::pair<Key, Row>;
     using Hash = cuco::default_hash_function<Key>;
-    const auto Start = Clock::now();
+    const auto Start = BeginBuild();
     auto Map = cuco::static_map{
         Keys.Size, 0.5, cuco::empty_key{UINT64_MAX}, cuco::empty_value{Miss},
         cuda::std::equal_to<Key>{}, cuco::linear_probing<1, Hash>{Hash{0}},
@@ -231,7 +247,7 @@ void ExactMethods(const Buffer<Key> &Keys, Test Run)
 template<class Tag, class Test>
 void Tags(const Buffer<Key> &Keys, Test Run)
 {
-    const auto Start = Clock::now();
+    const auto Start = BeginBuild();
     Pilot P;
     P.Build(Keys, false);
     Buffer<Tag> Codes(Keys.Size);

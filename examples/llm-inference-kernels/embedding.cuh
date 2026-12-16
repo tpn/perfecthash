@@ -151,7 +151,7 @@ inline void Embedding(Row N, Row Dim, bool Bf16, bool Mapped,
         for (Row Pct : {0, 5, 20, 50, 100}) {
             const Batch B(N, Q, Pct);
             const Buffer<Key> Probes(B.Keys);
-            Check(cudaMemset(Output.Data, 0xff, Output.Size * sizeof(uint4)));
+            Output.Poison();
             const auto Pass = Time([&] {
                 engram_lookup<Heads><<<Blocks(Q * 32), Threads>>>(
                     Find, Probes.Data, Q, Rows.Data, Width, Output.Data);

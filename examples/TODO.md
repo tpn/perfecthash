@@ -158,3 +158,4 @@
 ## LLM inference kernels
 
 - [x] Exercise embedding, suffix and DFA lookups with a CUDA SDK.
+- [x] Isolate inference setup timers and test incomplete output writes.

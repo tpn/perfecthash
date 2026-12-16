@@ -48,7 +48,7 @@ inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates,
     std::vector<Key> Edges(N), Queries(Q);
     std::vector<Row> Next(N), Expected(Q), Tokens(Vocab);
     std::vector<float> Logits(Q);
-    std::mt19937 Random(731);
+    std::mt19937 Random(731), Sample(617);
     std::iota(Tokens.begin(), Tokens.end(), Row(0));
     Row Misses = 0;
     for (Row S = 0; S < States; ++S) {
@@ -63,7 +63,7 @@ inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates,
         }
         for (Row J = 0; J < Candidates; ++J) {
             const Row I = S * Candidates + J;
-            const Row Token = Candidates == Vocab ? J : Random() % Vocab;
+            const Row Token = Candidates == Vocab ? J : Sample() % Vocab;
             Queries[I] = Edge(S, Token);
             Expected[I] = Oracle[Token];
             Misses += Expected[I] == Miss;
@@ -78,8 +78,7 @@ inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates,
         if (Warmup) {
             return;
         }
-        // Poison every logit with NaN, including rejected candidates.
-        Check(cudaMemset(Output.Data, 0xff, Q * sizeof(Transition)));
+        Output.Poison();
         const auto Pass = Time([&] {
             dfa_transition_mask<<<Blocks(Q), Threads>>>(
                 Find, Probes.Data, Q, Inputs.Data, Values.Data, Output.Data);
@@ -97,13 +96,13 @@ inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates,
     };
     ExactMethods(Keys, Run);
     {
-        const auto Start = Clock::now();
+        const auto Start = BeginBuild();
         Buffer<Row> Compact(N);
         Extract<<<Blocks(N), Threads>>>(Keys.Data, N, Compact.Data);
         Run(Sorted{Compact.Data, Degree}, Ready("csr", Start, N * sizeof(Row)));
     }
     {
-        const auto Start = Clock::now();
+        const auto Start = BeginBuild();
         const Row Words = (Vocab + 31) / 32;
         const Row Count = States * Words;
         Buffer<Row> Bits(Count), Ranks(Count);

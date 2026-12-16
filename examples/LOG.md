@@ -130,3 +130,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   with deterministic embedding, draft and DFA checks and optional cuco.
 - 2026-12-15 tightened the inference CLI rejection checks, invalidated
   outputs between methods and warmed the reference constructors.
+- 2026-12-15 separated inference setup timers from previous cleanup,
+  fixed the DFA across batch sizes and checked partially written outputs.
