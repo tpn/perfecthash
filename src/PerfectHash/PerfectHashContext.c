@@ -177,7 +177,7 @@ PerfectHashContextClearCommandLine(
 HRESULT
 PerfectHashContextSaveCommandLine(
     _Inout_ PPERFECT_HASH_CONTEXT Context,
-    _In_ PCWSTR CommandLine
+    _In_ PWSTR CommandLine
     )
 {
     PWSTR Copy;
