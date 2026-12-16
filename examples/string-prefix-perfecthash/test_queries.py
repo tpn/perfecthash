@@ -80,7 +80,7 @@ class QueryTest(unittest.TestCase):
             queries.write_bytes(b"1\tabcdeX\n")
             bad = subprocess.run(args, capture_output=True)
             self.assertNotEqual(bad.returncode, 0)
-            self.assertIn(b"result mismatch", bad.stderr)
+            self.assertIn(b"result mismatch at query 0, expected 1, got 0", bad.stderr)
 
             keys.write_bytes(b"".join(b"x" * i + b"\n" for i in range(1, 601)))
             queries.write_bytes(b"599\t" + b"x" * 601 + b"\n")
@@ -348,6 +348,31 @@ class QueryTest(unittest.TestCase):
                         module["edit_hits"](edit, "/payload", terms),
                         any(q.startswith(k) for k in terms),
                     )
+
+    def test_suffix_order_and_scratch(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        edit = ("a" * 8193, 4096, "b")
+        head = module["apply_edit"](edit, "")
+        terms = [head + c for c in "bdf"]
+        for c in "abcdefg":
+            self.assertEqual(
+                module["edit_hits"](edit, c, terms), c in "bdf"
+            )
+
+        # Disallow slices larger than one comparison chunk, including
+        # on a rejected edit where only the appended payload matches.
+        class Bounded(str):
+            def __getitem__(self, key):
+                if isinstance(key, slice):
+                    if len(range(*key.indices(len(self)))) > module["EDIT_CHUNK"]:
+                        raise AssertionError("unbounded query slice")
+                return super().__getitem__(key)
+
+        long_key = Bounded("a" * (1 << 20))
+        terminal = "b" + "a" * (len(long_key) - 1) + "/pay"
+        self.assertIsNone(
+            module["guarded_edit"]((long_key, 0, "b"), "/payload", [terminal])
+        )
 
     def test_short_misses(self):
         module = runpy.run_path(str(Path(__file__).with_name("queries.py")))

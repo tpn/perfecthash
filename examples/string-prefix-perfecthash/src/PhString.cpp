@@ -589,6 +589,8 @@ static View Bytes(PH_STRING_VIEW Span)
     return Span.Length ? View(Span.Data, Span.Length) : View{};
 }
 
+_Must_inspect_result_
+_Ret_maybenull_
 PPH_STRING_TABLE
 PhStringCreate(
     _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,

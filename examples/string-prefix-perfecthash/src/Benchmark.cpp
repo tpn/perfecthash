@@ -153,8 +153,14 @@ struct Input {
             }
             const auto Time = Elapsed(Start);
             const auto After = Count.Read();
-            if (Out != Expected) {
-                throw std::runtime_error(std::string(Name) + " result mismatch");
+            const auto Diff = std::mismatch(Out.begin(), Out.end(),
+                                            Expected.begin());
+            if (Diff.first != Out.end()) {
+                throw std::runtime_error(
+                    std::string(Name) + " result mismatch at query " +
+                    std::to_string(Diff.first - Out.begin()) + ", expected " +
+                    std::to_string(*Diff.second) + ", got " +
+                    std::to_string(*Diff.first));
             }
             if (Pass >= 0) {
                 std::cout << Name << ',' << Setup << ',' << Bytes << ','
@@ -216,11 +222,14 @@ class Radix {
         // Push right to left so sibling IDs are appended in lexical
         // order without recursing down long chains of nested prefixes.
         while (Begin != End) {
-            auto Start = End - 1;
-            const char Byte = Start->first[Shared];
-            while (Start != Begin && (Start - 1)->first[Shared] == Byte) {
-                --Start;
-            }
+            const char Byte = (End - 1)->first[Shared];
+            // Equal endpoints imply one child, even on a deep chain.
+            const auto Start = Begin->first[Shared] == Byte ? Begin :
+                std::lower_bound(Begin, End - 1, Byte,
+                    [Shared](const Entry &Item, char Target) {
+                        return std::char_traits<char>::lt(Item.first[Shared],
+                                                          Target);
+                    });
             Pending.push_back({Start, End, Shared, Root});
             End = Start;
         }

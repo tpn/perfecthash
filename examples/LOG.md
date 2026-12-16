@@ -217,3 +217,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 compared proposed prefix mutations in bounded chunks
   before copying a long query, including the appended payload.
   Checked terminal ordering across chunk and suffix boundaries.
+- 2026-12-16 used sorted child boundaries to avoid rescanning a
+  nested radix chain. Added row and ID diagnostics, nullable result
+  annotations and tests for suffix ordering and bounded slices.

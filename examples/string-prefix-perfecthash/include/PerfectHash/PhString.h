@@ -44,6 +44,8 @@ typedef const PH_STRING_VIEW *PCPH_STRING_VIEW;
 // unsupported sizes, allocation failure or a solver error.
 //
 
+_Must_inspect_result_
+_Ret_maybenull_
 PPH_STRING_TABLE
 PhStringCreate(
     _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
