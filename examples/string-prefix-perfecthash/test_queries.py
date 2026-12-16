@@ -3,6 +3,7 @@
 
 """Exercise query generation and the optional benchmark executable."""
 
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,18 @@ from pathlib import Path
 
 class QueryTest(unittest.TestCase):
     benchmark = None
+
+    def test_exclusive_publish(self):
+        publish = runpy.run_path(str(Path(__file__).with_name("queries.py")))["publish"]
+        with tempfile.TemporaryDirectory() as root:
+            stage, target = Path(root) / "stage", Path(root) / "target"
+            stage.mkdir()
+            (stage / "keys.txt").write_bytes(b"abc")
+            target.mkdir()
+            with self.assertRaises(OSError):
+                publish(stage, target)
+            self.assertEqual(list(target.iterdir()), [])
+            self.assertTrue((stage / "keys.txt").is_file())
 
     def test_nested(self):
         if self.benchmark is None:
@@ -72,6 +85,24 @@ class QueryTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertFalse(target.exists())
 
+            if suffix:
+                # Every non-space initial and every space + byte match.
+                # Later positions of the long key cannot make a miss.
+                dense = alphabet[1:] + [b" " + c for c in alphabet] + extra
+                keys.write_bytes(b"\n".join(dense))
+                result = subprocess.run(command, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"no single-byte mutation", result.stderr)
+                self.assertFalse(target.exists())
+
+                pairs = [a + b for a in alphabet for b in alphabet]
+                nested = [b"X" * n for n in range(1024, 2048)]
+                keys.write_bytes(b"\n".join(pairs + nested))
+                result = subprocess.run(command, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"no single-byte mutation", result.stderr)
+                self.assertFalse(target.exists())
+
             keys.write_bytes(b"\r\n".join(alphabet[1:]) + b"\r\n")
             subprocess.run(command, check=True)
             stream = target / "queries.tsv"
@@ -83,6 +114,7 @@ class QueryTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2:
-        QueryTest.benchmark = sys.argv.pop()
+    if len(sys.argv) >= 3 and sys.argv[1] == "--benchmark":
+        QueryTest.benchmark = sys.argv[2]
+        del sys.argv[1:3]
     unittest.main()

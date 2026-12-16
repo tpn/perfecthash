@@ -4,9 +4,64 @@
 """Write repeatable, checked hit and miss streams to a fresh directory."""
 
 import argparse
+import ctypes
+import os
 import random
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+
+def publish(stage, output):
+    """Move a closed stream into place without replacing any existing entry."""
+    if os.name == "nt":
+        # Windows rename already refuses an existing destination.
+        stage.rename(output)
+        return
+
+    # Standard POSIX rename can replace an existing empty directory. Require
+    # a filesystem and C library supporting atomic exclusive directory rename.
+    libc = ctypes.CDLL(None, use_errno=True)
+    source, target = os.fsencode(stage), os.fsencode(output)
+    path = ctypes.c_char_p
+    if sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        current, no_replace = -100, 1  # AT_FDCWD, RENAME_NOREPLACE
+        rename = libc.renameat2
+        rename.argtypes = [ctypes.c_int, path, ctypes.c_int, path, ctypes.c_uint]
+        result = rename(current, source, current, target, no_replace)
+    elif sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        exclusive = 4  # RENAME_EXCL
+        rename = libc.renamex_np
+        rename.argtypes = [path, path, ctypes.c_uint]
+        result = rename(source, target, exclusive)
+    else:
+        raise OSError("atomic exclusive rename unavailable")
+    if result:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(output))
+
+
+def covers_printable(keys):
+    # Expand only trie nodes with a chance to cover all 95 next bytes.
+    # A terminal edge covers its entire subtree, including longer keys.
+    pending = [(keys, 0)]
+    while pending:
+        group, depth = pending.pop()
+        if len(group) < 95:
+            return False
+        children = {}
+        for key in group:
+            c = key[depth]
+            if len(key) == depth + 1:
+                children[c] = None
+            elif children.setdefault(c, []) is not None:
+                children[c].append(key)
+        if len(children) != 95:
+            return False
+        pending.extend(
+            (edges, depth + 1) for edges in children.values() if edges is not None
+        )
+    return True
 
 
 def main():
@@ -45,11 +100,7 @@ def main():
     ids = {k: i for i, k in enumerate(keys)}
     if len(ids) != len(keys):
         parser.error("duplicate keys")
-    if (
-        args.miss
-        and args.mode == "longest"
-        and all(chr(code) in ids for code in range(32, 127))
-    ):
+    if args.miss and args.mode == "longest" and covers_printable(keys):
         parser.error("no single-byte mutation gives a miss")
     lengths = sorted({len(k) for k in keys}, reverse=True)
     missing = 2**32 - 1
@@ -111,16 +162,12 @@ def main():
         with (stage / "queries.tsv").open("w", encoding="ascii") as out:
             for miss in negative:
                 print(*query(miss), sep="\t", file=out)
-        # An ordinary POSIX directory rename could replace an empty
-        # directory created during generation. Reserve the name with an
-        # exclusive mkdir. Move the complete TSV last so a driver can never
-        # observe a truncated stream.
         try:
-            args.out.mkdir(mode=0o700)
+            publish(stage, args.out)
         except FileExistsError:
             parser.error("output directory already exists")
-        (stage / "keys.txt").rename(args.out / "keys.txt")
-        (stage / "queries.tsv").rename(args.out / "queries.tsv")
+        except OSError as error:
+            parser.error(f"cannot publish query stream: {error}")
 
 
 if __name__ == "__main__":

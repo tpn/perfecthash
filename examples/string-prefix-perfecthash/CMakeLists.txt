@@ -38,9 +38,14 @@ target_link_libraries(PhString PUBLIC PerfectHash::PerfectHashOnlineCore)
 if(BUILD_TESTING)
     find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        set(query_tests "${CMAKE_CURRENT_SOURCE_DIR}/test_queries.py")
         add_test(NAME string-queries COMMAND "${Python3_EXECUTABLE}" -I
-            "${CMAKE_CURRENT_SOURCE_DIR}/test_queries.py"
-            "$<TARGET_FILE:string-bench>")
+            "${query_tests}")
+        if(NOT CMAKE_CROSSCOMPILING)
+            add_test(NAME string-driver COMMAND "${Python3_EXECUTABLE}" -I
+                "${query_tests}" --benchmark "$<TARGET_FILE:string-bench>"
+                QueryTest.test_nested)
+        endif()
     endif()
     add_executable(string-tests src/Test.cpp src/TestC.c)
     target_link_libraries(string-tests PRIVATE PhString)
