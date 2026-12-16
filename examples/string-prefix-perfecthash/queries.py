@@ -72,11 +72,11 @@ def has_neighbor(head, group, ids):
     return False
 
 
-def prefix_probe(terminals, suffix):
+def prefix_probe(keys, suffix, terminals):
     # A known miss proves feasibility without walking a long shared
     # prefix. Sample at most 16 terminals without advancing the stream RNG.
-    stride = (len(terminals) + 15) // 16
-    for key in terminals[::stride]:
+    stride = (len(keys) + 15) // 16
+    for key in keys[::stride]:
         for pos in (0, len(key) - 1):
             other = " " if key[pos] != " " else "~"
             probe = key[:pos] + other + key[pos + 1 :] + suffix
@@ -92,7 +92,13 @@ def prefix_miss(terminals, ids, suffix, best=None):
     by_length = defaultdict(list)
     for key in ids:
         by_length[len(key)].append(key)
-    shortest = min(by_length)
+    widths = sorted(by_length)
+    shortest = widths[0]
+    # A mutation can take an occupied edge and diverge much later.
+    # Try the shortest keys independently of their lexical position.
+    short = prefix_probe(by_length[shortest], suffix, terminals)
+    if short is not None:
+        return short
     level = [(0, len(terminals))]
     depth = 0
     if best and len(best) == shortest + len(suffix):
@@ -109,6 +115,7 @@ def prefix_miss(terminals, ids, suffix, best=None):
                 ):
                     return head + suffix
             first = start
+            child_base = len(children)
             gap = None
             expected = 32
             while start < stop:
@@ -135,6 +142,12 @@ def prefix_miss(terminals, ids, suffix, best=None):
                     best = key[:depth] + chr(gap) + key[depth + 1 :] + suffix
                     if len(key) == shortest:
                         return best
+                # No deeper open edge in this range can improve on the
+                # shortest representative. Retain children only if a
+                # shorter finite query can end in this subtree.
+                i = bisect_right(widths, depth)
+                if i == len(widths) or widths[i] + len(suffix) >= len(best):
+                    del children[child_base:]
         level = children
         depth += 1
 
@@ -326,7 +339,7 @@ def main():
     candidates = [k for k in keys if len(k) not in full] if full else keys
     if args.miss and suffix:
         terminals = shortest_prefixes(keys)
-        probe = prefix_probe(terminals, suffix)
+        probe = prefix_probe(terminals, suffix, terminals)
         if probe is None:
             verified = prefix_miss(terminals, ids, suffix)
             if verified is None:

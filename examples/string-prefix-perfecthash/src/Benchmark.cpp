@@ -17,6 +17,9 @@ Abstract:
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#ifdef _WIN32
+#include <filesystem>
+#endif
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -97,7 +100,11 @@ struct Input {
     std::vector<View> Lines;
     std::vector<Id> Expected;
 
+#ifdef _WIN32
+    Input(const std::filesystem::path &Path, bool Queries)
+#else
     Input(const char *Path, bool Queries)
+#endif
     {
         std::ifstream Stream(Path, std::ios::binary);
         if (!Stream) {
@@ -312,9 +319,19 @@ void StaticControls(const Input &Keys, const Input &Q)
 
 } // namespace
 
+#ifdef _WIN32
+int wmain(int Argc, wchar_t **Argv)
+#else
 int main(int Argc, char **Argv)
+#endif
 try {
+#ifdef _WIN32
+    using Mode = std::wstring_view;
+    if (Argc != 4 ||
+        (Mode(Argv[3]) != L"exact" && Mode(Argv[3]) != L"longest")) {
+#else
     if (Argc != 4 || (View(Argv[3]) != "exact" && View(Argv[3]) != "longest")) {
+#endif
         throw std::invalid_argument("Usage: string-bench KEYS QUERY exact|longest");
     }
     const Input Keys(Argv[1], false), Q(Argv[2], true);
@@ -333,7 +350,11 @@ try {
             std::cerr << Length << ',' << Count << ',' << Offset << '\n';
         }
     }
+#ifdef _WIN32
+    if (Mode(Argv[3]) == L"longest") {
+#else
     if (View(Argv[3]) == "longest") {
+#endif
         Q.Measure("PhPrefix", Setup, Index.ResidentBytes(),
                   [&](View V) { return Index.Longest(V); });
         Q.Measure("scalar", Setup, Index.ResidentBytes(),

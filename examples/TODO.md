@@ -176,3 +176,4 @@
 - [x] Skip long outliers before mutation and test invalid placeholders.
 - [x] Favor short reusable misses and skip complete exact lengths.
 - [x] Retain later sibling ranges after an open byte.
+- [x] Prefer short endpoint probes, prune gap scans and test Windows Unicode paths.

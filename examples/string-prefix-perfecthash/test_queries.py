@@ -93,8 +93,10 @@ class QueryTest(unittest.TestCase):
         records = table.read_text("ascii").split("%%")[1].strip().splitlines()
         entries = [row.split(", ") for row in records]
         with tempfile.TemporaryDirectory() as root:
-            keys = Path(root) / "keys"
-            queries = Path(root) / "queries"
+            folder = Path(root) / ("索引-Δ" if os.name == "nt" else "input")
+            folder.mkdir()
+            keys = folder / "keys"
+            queries = folder / "queries"
             keys.write_text("".join(f"{key}\n" for key, _ in entries), "ascii")
             hits = "".join(f"{idx}\t{key}\n" for key, idx in entries)
             misses = "4294967295\t$Mfx\n4294967295\t$MftX\n"
@@ -158,7 +160,7 @@ class QueryTest(unittest.TestCase):
         chars = [chr(c) for c in range(32, 127)]
         keys = [c for c in chars if c != "a"] + ["a" + c for c in chars if c != "!"]
         terminals = module["shortest_prefixes"](keys)
-        self.assertIsNone(module["prefix_probe"](terminals, "/payload"))
+        self.assertIsNone(module["prefix_probe"](terminals, "/payload", terminals))
         self.assertEqual(
             module["prefix_miss"](terminals, set(keys), "/payload"), "a!/payload"
         )
@@ -177,11 +179,24 @@ class QueryTest(unittest.TestCase):
         for tail in ("!", "~"):
             keys = pairs + [" " + tail + "x" * 4096]
             terminals = module["shortest_prefixes"](keys)
-            seed = module["prefix_probe"](terminals, "/payload")
+            seed = module["prefix_probe"](terminals, "/payload", terminals)
             for initial in (seed, None):
                 result = module["prefix_miss"](terminals, set(keys), "/payload", initial)
                 self.assertEqual(len(result), 10)
                 self.assertFalse(any(result.startswith(k) for k in keys))
+
+    def test_short_mutation_diverges_later(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        alphabet = [chr(c) for c in range(32, 127)]
+        keys = [" " + "z" * 4096]
+        for first in alphabet[1:]:
+            for size in range(4):
+                keys.extend(first + "z" * size + c for c in alphabet if c != "z")
+            keys.append(first + "z" * 4)
+        terminals = module["shortest_prefixes"](keys)
+        miss = module["prefix_miss"](terminals, set(keys), "/payload")
+        self.assertEqual(len(miss), 10)
+        self.assertFalse(any(miss.startswith(k) for k in keys))
 
     def test_finite_neighbors(self):
         neighbor = runpy.run_path(str(Path(__file__).with_name("queries.py")))[
