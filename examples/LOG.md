@@ -136,3 +136,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   generated transition tables across exhaustive and sampled queries.
 - 2026-12-15 made the inference example refresh its Windows DLL during
   incremental builds and fail on a rejected CSV header or row.
+- 2026-12-15 selected the conforming MSVC preprocessor for CUDA inference
+  examples and added an optional smoke CSV check for coverage and bytes.

@@ -161,3 +161,4 @@
 - [x] Isolate inference setup timers and test incomplete output writes.
 - [x] Test a forced fingerprint collision and stable DFA generation.
 - [x] Refresh the Windows SDK DLL and surface inference CSV errors.
+- [x] Check the inference CSV and select the conforming MSVC preprocessor.

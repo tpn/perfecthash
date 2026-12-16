@@ -30,6 +30,8 @@ With CMake 3.20–3.23 use a numeric CUDA architecture instead of
 `native`. For multi-configuration generators use the executable under `Release/`.
 Put the CUDA runtime on PATH on Windows. CTest skips the GPU smoke test
 on exit 77 when the driver, device or memory pools are unavailable.
+If Python 3.7 or newer is available, CTest also checks the smoke CSV
+for missing methods, incorrect hit counts and inconsistent byte totals.
 Add `-DCUCO_ROOT=/path/to/cuCollections` at configure time for an exact
 `cuco::static_map` control at requested load 0.5. This option uses local
 headers only. Tested with CUDA 13.5 and cuCollections
