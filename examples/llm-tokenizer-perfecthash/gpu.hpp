@@ -7,6 +7,8 @@
 
 namespace bpe {
 
+bool cuda_available();
+
 struct Batch {
     const char *text;
     const Id *offsets;

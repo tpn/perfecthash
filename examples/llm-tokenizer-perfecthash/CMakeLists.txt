@@ -55,9 +55,12 @@ if(BUILD_TESTING AND BPE_CUDA)
         string(APPEND modes " ordered")
     endif()
     add_test(NAME bpe.cuda COMMAND Python::Interpreter
+             "${CMAKE_CURRENT_SOURCE_DIR}/cuda_test.py"
              "${CMAKE_CURRENT_SOURCE_DIR}/offline.py")
     add_test(NAME bpe.context COMMAND Python::Interpreter
+             "${CMAKE_CURRENT_SOURCE_DIR}/cuda_test.py"
              "${CMAKE_CURRENT_SOURCE_DIR}/context_test.py")
+    set_tests_properties(bpe.context bpe.cuda PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(bpe.context PROPERTIES RESOURCE_LOCK cuda_gpu
         ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>")
     set_tests_properties(bpe.cuda PROPERTIES RESOURCE_LOCK cuda_gpu
@@ -97,8 +100,7 @@ if(WIN32)
             endif()
             set(cudart_dll "${BPE_CUDART_DLL}")
         else()
-            find_runtime("${runtime_name}" "${arch}" cudart_dll
-                "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}")
+            find_toolkit_runtime("${runtime_name}" "${arch}" cudart_dll)
             if(NOT cudart_dll)
                 message(FATAL_ERROR
                     "Set BPE_CUDART_DLL to a compatible ${arch} ${runtime_name}")

@@ -101,7 +101,7 @@ class TestModel(unittest.TestCase):
         model = Model(self.vocab, self.rules, {}, False)
         ids, _ = model.encode(b'', np.array([0], dtype=np.uint32))
         self.assertEqual(len(ids), 0)
-        for ends in [[], [1, 2], [0, 0, 2], [0, 3, 2], [0, 1]]:
+        for ends in [[], [1, 2], [0, 0, 2], [0, 3, 2], [0, 1], [[0, 2]]]:
             with self.assertRaises(ValueError):
                 model.encode(b'ab', np.array(ends, dtype=np.uint32))
 

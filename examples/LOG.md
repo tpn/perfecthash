@@ -166,3 +166,7 @@ This file is append-only. Add new entries at the end with an explicit date.
   the borrowed frame. Simulated a stuck frame and a foreign frame.
 - Documented the ordered projection search bound and separated the shared
   timer from the BPE dependencies of the WordPiece runner.
+- Validate one private offset snapshot before reading piece boundaries.
+  Hardware CTests skip when the CUDA runtime reports no device.
+- Simulated a push that fails after installing a frame and a transient
+  error querying it. Exercised toolkit discovery with a target sysroot.

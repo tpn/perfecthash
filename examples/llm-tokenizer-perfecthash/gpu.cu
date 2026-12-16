@@ -54,7 +54,8 @@ public:
             throw std::runtime_error("cannot query CUDA context");
         }
         if (!current) {
-            if (cuCtxPushCurrent(upload.owner) != CUDA_SUCCESS) {
+            if (!borrow(upload.owner, cuCtxPushCurrent, cuCtxPopCurrent,
+                        cuCtxGetCurrent, cuCtxSetCurrent)) {
                 throw std::runtime_error("cannot bind upload context");
             }
             borrowed = upload.owner;
@@ -524,6 +525,17 @@ public:
 };
 
 } // namespace
+
+bool cuda_available()
+{
+    int count = 0;
+    const auto status = cudaGetDeviceCount(&count);
+    if (status == cudaErrorNoDevice || status == cudaErrorInsufficientDriver) {
+        return false;
+    }
+    cuda_check(status);
+    return count > 0;
+}
 
 std::unique_ptr<PrefixDevice> upload_prefix(const Dictionary &dict)
 {

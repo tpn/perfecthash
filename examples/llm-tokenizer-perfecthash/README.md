@@ -67,7 +67,8 @@ A CUDA build links the CUDA driver and requires it at import time.
 Keep the upload context alive and current during model replacement and
 destruction. A fresh worker borrows that context only while encoding.
 Encoding rejects a different current context even on the same GPU.
-Do not reset the device during use.
+Do not reset the device during use. After a CUDA error retire the worker.
+Cleanup is best effort when the driver stops reporting its current frame.
 
 CUDA needs a vocabulary with merges. CPU also accepts byte-only models.
 

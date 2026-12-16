@@ -204,18 +204,24 @@ public:
         if (reinterpret_cast<uintptr_t>(ends.data()) % alignof(Id)) {
             throw std::invalid_argument("unaligned offsets");
         }
-        const auto offsets = ends.unchecked<1>();
-        if (text.size() > INT32_MAX || ends.size() == 0 || offsets(0) != 0 ||
-            offsets(ends.size() - 1) != text.size()) {
+        if (text.size() > INT32_MAX || ends.ndim() != 1 || !ends.size() ||
+            size_t(ends.size()) > text.size() + 1) {
+            throw std::invalid_argument("invalid batch dimensions");
+        }
+        // Shared NumPy storage may change after validation. Validate and
+        // consume one private snapshot, including the GPU upload length.
+        std::vector<Id> offsets(ends.size());
+        std::memcpy(offsets.data(), ends.data(), offsets.size() * sizeof(Id));
+        if (offsets.front() != 0 || offsets.back() != text.size()) {
             throw std::invalid_argument("offsets must cover the entire input");
         }
-        for (py::ssize_t i = 1; i < ends.size(); ++i) {
-            if (offsets(i - 1) >= offsets(i) || offsets(i) > text.size()) {
+        for (size_t i = 1; i < offsets.size(); ++i) {
+            if (offsets[i - 1] >= offsets[i] || offsets[i] > text.size()) {
                 throw std::invalid_argument("invalid piece boundary");
             }
         }
         Output out;
-        out.reserve(ends.size());
+        out.reserve(offsets.size());
         py::dict stats;
 #ifdef BPE_CUDA
         if (repeats) {
@@ -223,11 +229,11 @@ public:
                 throw std::invalid_argument("prepare a GPU model first");
             }
             if (!text.empty()) {
-                auto result = device->run(text.data(), ends.data(),
-                                          Id(ends.size() - 1), repeats);
+                auto result = device->run(text.data(), offsets.data(),
+                                          Id(offsets.size() - 1), repeats);
                 size_t fallback = 0;
                 for (size_t i = 0; i < result.counts.size(); ++i) {
-                    const Id start = offsets(i), n = offsets(i + 1) - start;
+                    const Id start = offsets[i], n = offsets[i + 1] - start;
                     const Id count = result.counts[i];
                     if (count > n || (!count && n <= 32)) {
                         throw std::runtime_error("invalid GPU result length");
@@ -253,8 +259,8 @@ public:
 #endif
         if (!repeats) {
             Id singles = 0, small = 0, medium = 0, large = 0, cache = 0, tail = 0;
-            for (py::ssize_t i = 1; i < ends.size(); ++i) {
-                const Id start = offsets(i - 1), end = offsets(i);
+            for (size_t i = 1; i < offsets.size(); ++i) {
+                const Id start = offsets[i - 1], end = offsets[i];
                 const char *p = text.data() + start;
                 const Id n = end - start;
                 if (n == 1) {
@@ -290,6 +296,9 @@ public:
 PYBIND11_MODULE(ph_bpe, module)
 {
     using namespace bpe;
+#ifdef BPE_CUDA
+    module.def("cuda_available", &cuda_available);
+#endif
     py::class_<WordPiece>(module, "WordPiece")
         .def(py::init<const std::vector<std::string> &, bool>(),
              py::arg("vocab"), py::arg("gpu") = false)

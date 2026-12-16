@@ -26,6 +26,24 @@ def check(arch, target, foreign):
         solver.touch()
         (root / name).write_bytes(fixture(foreign))
         (root / "bin" / name).write_bytes(fixture(target))
+        (root / "bin" / arch).mkdir()
+        (root / "bin" / arch / name).write_bytes(fixture(foreign))
+        discover = root / "discover.cmake"
+        discover.write_text(
+            'cmake_minimum_required(VERSION 3.20)\n'
+            'include("${source}/RuntimeMachine.cmake")\n'
+            'set(CMAKE_FIND_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}")\n'
+            'set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)\n'
+            'set(CUDAToolkit_BIN_DIR /bin)\n'
+            'find_toolkit_runtime("${name}" "${arch}" selected)\n'
+            'if(NOT selected STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/bin/${name}")\n'
+            '    message(FATAL_ERROR "Wrong toolkit runtime: ${selected}")\n'
+            'endif()\n'
+        )
+        subprocess.run(
+            [sys.argv[1], f"-Dsource={stage.parent}", f"-Darch={arch}",
+             f"-Dname={name}", "-P", str(discover)], cwd=root, check=True,
+        )
         for folder, command in [
             ("stale", "exit 1"),
             ("valid tools", f"printf 'Imports\\n  DLL Name: {name}\\n'"),
@@ -35,7 +53,7 @@ def check(arch, target, foreign):
             inspector.chmod(0o700)
         subprocess.run(
             [sys.argv[1], f"-Dsolver={solver}", f"-Dout={root / 'out'}",
-             f"-Darch={arch}", "-Dstartup=cudart64_13.dll", "-P", str(stage)],
+             "-Dtoolkit=dir[", f"-Darch={arch}", "-Dstartup=cudart64_13.dll", "-P", str(stage)],
             cwd=root, env=dict(os.environ, PATH="stale:valid tools:bin"),
             check=True,
         )

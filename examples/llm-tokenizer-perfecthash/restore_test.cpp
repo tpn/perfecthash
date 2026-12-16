@@ -17,12 +17,27 @@ int main()
             current = nullptr;
             return 0;
         };
-        auto get = [&](int **out) { *out = current; return 0; };
+        int queries = 0;
+        auto get = [&](int **out) {
+            if (++queries == 1) {
+                return 1;
+            }
+            *out = current;
+            return 0;
+        };
         auto clear = [&](int *value) { current = value; };
         const bool ok = bpe::restore(&context, pop, get, clear);
         if (ok != (failures == 0) || current || calls != (failures ? 2 : 1)) {
             return 1;
         }
+    }
+
+    int *current = nullptr;
+    auto push = [&](int *value) { current = value; return 1; };
+    auto undo = [&](int **out) { *out = current; current = nullptr; return 0; };
+    auto query = [&](int **out) { *out = current; return 0; };
+    if (bpe::borrow(&context, push, undo, query, [](int *) {}) || current) {
+        return 1;
     }
 
     int calls = 0;
