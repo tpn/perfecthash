@@ -19,9 +19,15 @@ if(UNIX)
     set_property(TARGET ${example} APPEND PROPERTY BUILD_RPATH
         "$<TARGET_FILE_DIR:CUDA::cudart>")
 elseif(WIN32)
-    add_custom_command(TARGET ${example} POST_BUILD COMMAND ${CMAKE_COMMAND}
-        -E copy_if_different "$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
-        "$<TARGET_FILE_DIR:${example}>")
+    # Keep the runtime current even when the executable does not relink.
+    set(runtime "$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
+    add_custom_target(${example}-runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${example}>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${runtime}" "$<TARGET_FILE_DIR:${example}>"
+        DEPENDS "${runtime}"
+        VERBATIM)
+    add_dependencies(${example} ${example}-runtime)
 endif()
 if(CUCO_ROOT)
     if(NOT EXISTS "${CUCO_ROOT}/include/cuco/static_map.cuh")

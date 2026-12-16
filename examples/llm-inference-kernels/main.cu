@@ -146,7 +146,8 @@ int Run(int Argc, char **Argv)
 
     std::cout << "op,keys,queries,hit_pct,placement,format,dimension,method,"
                  "build_ns,probe_ns,index_bytes,payload_bytes,total_bytes,"
-                 "misses,false_accepts,read_bytes\n";
+                 "misses,false_accepts,read_bytes" << std::endl;
+    Require(bool(std::cout), "CSV header write failed");
     // Pay first-use CUDA module costs before collecting setup times.
     if (Op == "dfa" || Op == "smoke") {
         Dfa(257, 9, 11, 257, true, true);

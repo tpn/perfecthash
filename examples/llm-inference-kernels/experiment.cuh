@@ -140,6 +140,7 @@ inline void Report(const char *Op, Row N, Row Q, Row HitPct, const char *Place,
               << ',' << M.Build << ',' << Pass << ',' << M.Bytes << ','
               << Payload << ',' << M.Bytes + Payload << ',' << Misses << ','
               << False << ',' << Reads << std::endl;
+    Require(bool(std::cout), "CSV row write failed");
 }
 
 struct Pilot {

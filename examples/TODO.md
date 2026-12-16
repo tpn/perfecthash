@@ -160,3 +160,4 @@
 - [x] Exercise embedding, suffix and DFA lookups with a CUDA SDK.
 - [x] Isolate inference setup timers and test incomplete output writes.
 - [x] Test a forced fingerprint collision and stable DFA generation.
+- [x] Refresh the Windows SDK DLL and surface inference CSV errors.
