@@ -15,7 +15,7 @@ Abstract:
 --*/
 
 #include <linux/bpf.h>
-#include <bpf/bpf_helpers.h>
+#include "bpf/bpf_helpers.h"
 
 #define _In_
 #define _In_reads_(Count)

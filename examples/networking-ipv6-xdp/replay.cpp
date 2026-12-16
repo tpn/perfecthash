@@ -88,7 +88,7 @@ uint64_t Lookup(uint64_t Map, uint64_t Key, uint64_t, uint64_t, uint64_t)
     return Index == 0 ? uintptr_t(Image.data()) : 0;
 }
 
-void Replay(ubpf_vm *Vm, const Bytes &Input)
+void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
 {
     if (Image.size() < 4 || Input.size() % 4 || Input.size() < 8) {
         throw std::runtime_error("invalid input");
@@ -126,7 +126,8 @@ void Replay(ubpf_vm *Vm, const Bytes &Input)
     }
     std::mt19937 Random(42);
     for (unsigned I = 0; I < 10000; ++I) {
-        const uint32_t Key = I == 0 ? 0 : I == 1 ? UINT32_MAX : Random();
+        const uint32_t Key = AllHits ? Keys[I % Keys.size()]
+                                     : I == 0 ? 0 : I == 1 ? UINT32_MAX : Random();
         const bool Hit = std::binary_search(Keys.begin(), Keys.end(), Key);
         Run(Key, FrameSize, Hit ? XDP_DROP : XDP_PASS);
         Misses += !Hit;
@@ -144,6 +145,9 @@ void Replay(ubpf_vm *Vm, const Bytes &Input)
     }
     Run(Absent, FrameSize, XDP_PASS);
     ++Misses;
+    if (AllHits && (Misses != 1 || Checks != Keys.size() + 10001)) {
+        throw std::runtime_error("expected one verified miss after all-hit sampling");
+    }
     const auto Hit = Keys.front();
     for (size_t Size = 0; Size < FrameSize; ++Size) {
         Run(Hit, Size, XDP_PASS);
@@ -239,7 +243,17 @@ Region MapFrame()
         }
         Next = std::max(Next, End);
     }
-    return Next <= Last ? TryPage(Next) : Region{};
+    // Without a complete map (for example in a chroot without procfs)
+    // check individual pages after the ranges already visited.
+    if (Maps.eof() && !Maps.bad() && Next > static_cast<uintptr_t>(Size)) {
+        return Next <= Last ? TryPage(Next) : Region{};
+    }
+    for (; Next <= Last; Next += static_cast<uintptr_t>(Size)) {
+        if (auto Page = TryPage(Next)) {
+            return Page;
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -247,8 +261,10 @@ Region MapFrame()
 int main(int argc, char **argv)
 try {
     const bool Reserve = argc == 5 && !std::strcmp(argv[4], "--reserve-hints");
-    if (argc != 4 && !Reserve) {
-        throw std::invalid_argument("usage: replay-ipv4 elf map keys [--reserve-hints]");
+    const bool AllHits = argc == 5 && !std::strcmp(argv[4], "--all-hits");
+    if (argc != 4 && !Reserve && !AllHits) {
+        throw std::invalid_argument(
+            "usage: replay-ipv4 elf map keys [--reserve-hints|--all-hits]");
     }
     std::unique_ptr<ubpf_vm, decltype(&ubpf_destroy)>
         Vm(ubpf_create(), ubpf_destroy);
@@ -276,6 +292,12 @@ try {
                 Reservations.push_back(std::move(Page));
             }
         }
+        if (Reservations.size() != Last / Stride) {
+            std::cout << "Skipping occupied replay. Reserved "
+                      << Reservations.size() << " of " << Last / Stride
+                      << " preferred addresses.\n";
+            return 77;
+        }
     }
     auto Mapping = MapFrame();
     if (!Mapping) {
@@ -283,7 +305,7 @@ try {
     }
     Frame = Mapping.get();
     Image = Read(argv[2]);
-    Replay(Vm.get(), Read(argv[3]));
+    Replay(Vm.get(), Read(argv[3]), AllHits);
     for (const auto &Page : Reservations) {
         if (!std::all_of(Page.get(), Page.get() + FullFrame,
                          [](uint8_t Byte) { return Byte == 0xA5; })) {

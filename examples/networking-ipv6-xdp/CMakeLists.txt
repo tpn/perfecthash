@@ -136,6 +136,8 @@ if(NETWORKING_TEST_XDP)
         endfunction()
 
         add_xdp_replay(offline-xdp --synthetic)
+        add_xdp_replay(occupied-xdp --occupied)
+        set_tests_properties(occupied-xdp PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
         add_xdp_replay(multipart-xdp --multipart)
         set_tests_properties(offline-xdp multipart-xdp PROPERTIES TIMEOUT 300)
 

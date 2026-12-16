@@ -41,7 +41,7 @@ function(xdp_probe tool path)
         file(REMOVE "${probe}.o")
         execute_process(COMMAND "${path}" -target bpf -O2 -g -Wall -Werror
                                 -Werror=declaration-after-statement
-                                -I "${BPF_INCLUDE}" -I "${ARCH_INCLUDE}"
+                                -iquote "${BPF_INCLUDE}" -I "${ARCH_INCLUDE}"
                                 -include "${probe}.h" -c "${classifier}" -o "${probe}.o"
                         RESULT_VARIABLE status ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.o")

@@ -85,15 +85,17 @@ def main():
     inputs.add_argument("--keys", type=Path)
     inputs.add_argument("--synthetic", action="store_true")
     inputs.add_argument("--multipart", action="store_true")
+    inputs.add_argument("--occupied", action="store_true")
     parser.add_argument("--commands", nargs=argparse.REMAINDER, required=True)
     args = parser.parse_args()
     args.emit, args.replay = commands(args.commands)
     with tempfile.TemporaryDirectory(dir=".") as directory:
         out = Path(directory).resolve()
-        if args.synthetic:
+        if args.synthetic or args.occupied:
             args.keys = out / "rules.bin"
             args.keys.write_bytes(synthetic_rules())
-            check_rejections(args, out)
+            if args.synthetic:
+                check_rejections(args, out)
         elif args.multipart:
             args.keys = out / "multipart.bin"
             with args.keys.open("xb") as stream:
@@ -161,14 +163,21 @@ def exercise(args, out):
                 raise ValueError("expected a multipart CompactPilot table")
             print(f"parts={match.group(1)}", flush=True)
         run(args.clang, "-target", "bpf", "-O2", "-g", "-Wall", "-Werror",
-            "-Werror=declaration-after-statement", "-I", args.bpf_include,
+            "-Werror=declaration-after-statement", "-iquote", args.bpf_include,
             "-I", args.arch_include, "-include", header, "-c", source, "-o", elf)
         run(args.objdump, "-dr", elf)
         run(args.objcopy, "--dump-section", f"xdp={raw}", elf)
         check_graph(raw.read_bytes())
-        run(*args.replay, elf, image, args.keys)
-        if args.synthetic:
-            run(*args.replay, elf, image, args.keys, "--reserve-hints")
+        replay = [*args.replay, elf, image, args.keys]
+        if args.occupied:
+            result = subprocess.run([*replay, "--reserve-hints"])
+            if result.returncode == 77:
+                raise SystemExit(77)
+            result.check_returncode()
+        else:
+            run(*replay)
+            if args.synthetic:
+                run(*replay, "--all-hits")
 
 
 if __name__ == "__main__":

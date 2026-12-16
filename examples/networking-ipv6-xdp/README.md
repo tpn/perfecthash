@@ -118,8 +118,9 @@ the matching major version and unversioned names take precedence over
 other suffixes from 23 through 14. The VM needs an available address
 below 4 GiB to represent the XDP context's data pointers. If the initial
 hints are busy, the harness checks gaps in `/proc/self/maps` with
-non-replacing hints. Both compiler invocations search `BPF_INCLUDE`
-before `ARCH_INCLUDE` for BPF headers.
+non-replacing hints. If procfs is unavailable it tries individual
+pages. Both compilers use `BPF_INCLUDE` for the quoted helper header
+and `ARCH_INCLUDE` for the Linux UAPI headers.
 
 For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
 and writes a header and a matching map image to new files.
@@ -138,8 +139,14 @@ CTest output to inspect the disassembly. The test checks all 1,001
 members, mixed probes, a guaranteed miss, every header truncation,
 a complete and a truncated payload, the Don't Fragment flag, fragment
 offsets, unsupported headers, a missing map value and an uninitialized
-value. The synthetic test repeats the replay with the preferred mapping
-addresses reserved, then checks that the reservations are intact.
+value. An additional pass samples only members and checks that the
+explicit nonmember accounts for exactly one verified miss.
+
+The `occupied-xdp` test replays both classifiers with all 15 preferred
+addresses reserved and checks that their contents are intact. CTest
+reports a skip if another mapping, such as sanitizer shadow memory,
+prevents the harness from reserving all 15 addresses.
+
 A direct emitter run also checks cleanup after a file size limit
 interrupts a map write. This check is skipped for wrapped commands so
 the limit cannot affect a launcher's own output. Only use this harness
