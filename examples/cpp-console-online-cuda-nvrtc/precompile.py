@@ -14,6 +14,9 @@ import zlib
 
 
 def precompile(source, output, ptxas):
+    output = output.resolve()
+    if output.exists() and not output.is_file():
+        raise ValueError("Expected a regular file for the package")
     if output.exists() and source.samefile(output):
         raise ValueError("Choose different paths for source and output")
     ptx = source.read_bytes()
@@ -37,6 +40,8 @@ def precompile(source, output, ptxas):
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:
         staged = Path(directory) / "lookup.phcubin"
         staged.write_bytes(header + payload)
+        if output.exists():
+            staged.chmod(output.stat().st_mode & 0o777)
         staged.replace(output)
 
 

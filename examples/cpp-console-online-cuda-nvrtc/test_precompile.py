@@ -17,7 +17,7 @@ import zlib
 def run(*args, error=None, offline=False):
     env = dict(os.environ)
     if offline:
-        env["CUDA_VISIBLE_DEVICES"] = ""
+        env["CUDA_VISIBLE_DEVICES"] = "-1"
     result = subprocess.run(args, text=True, capture_output=True, env=env)
     if error is not None:
         messages = (error,) if isinstance(error, str) else error
@@ -69,11 +69,15 @@ def check(bench, assembler, folder):
         command = [sys.executable, Path(__file__).with_name("precompile.py"), source,
                    "-o", package, "--ptxas", assembler]
         if not pilot:
-            os.link(source, package)
-            run(*command, error="Choose different paths for source and output")
-            if source.read_bytes() != original:
-                raise RuntimeError("Precompilation overwrote its source through a hard link")
-            package.unlink()
+            try:
+                os.link(source, package)
+            except OSError as error:
+                print(f"Hard-link check unavailable ({error})")
+            else:
+                run(*command, error="Choose different paths for source and output")
+                if source.read_bytes() != original:
+                    raise RuntimeError("Precompilation overwrote its source through a hard link")
+                package.unlink()
         assembled = subprocess.run(command, text=True, capture_output=True)
         if assembled.returncode:
             if (f"Value 'sm_{sm}' is not defined" in assembled.stderr or
@@ -81,6 +85,26 @@ def check(bench, assembler, folder):
                 print(assembled.stderr)
                 return 77
             raise RuntimeError(assembled.stderr)
+        if not pilot and os.name == "posix":
+            # Rebuild through a relative symlink where supported. A more
+            # permissive umask must not widen an existing package's mode.
+            alias = folder / "alias"
+            try:
+                alias.symlink_to(package.name)
+            except OSError as error:
+                print(f"Symlink check unavailable ({error})")
+                alias = package
+            package.write_bytes(b"old")
+            package.chmod(0o600)
+            previous = os.umask(0o022)
+            try:
+                run(*command[:3], "-o", alias, "--ptxas", assembler)
+            finally:
+                os.umask(previous)
+            if alias != package and not alias.is_symlink():
+                raise RuntimeError("Precompilation removed the output symlink")
+            if package.stat().st_mode & 0o777 != 0o600:
+                raise RuntimeError("Precompilation changed the package permissions")
         for flags in (first, second):
             row, = csv.DictReader(run(*load, *flags, "--threads", "64", "--csv-header").splitlines())
             if (row["mode"] != "rawdog-cubin" or float(row["compile_ms"]) or

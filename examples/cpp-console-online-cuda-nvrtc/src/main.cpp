@@ -245,11 +245,7 @@ char const* l2_persist_mode_to_string(l2_persist_mode mode)
 
 struct options {
   std::string hash_name = "mulshrolate4rx";
-#ifdef PH_ONLINE_CUDA_ENABLE_NVRTC
-  std::string compile_mode_name = "ptx";
-#else
-  std::string compile_mode_name = "rawdog-ptx";
-#endif
+  std::string compile_mode_name;
   std::string lookup_mode_name = "direct";
   std::string table_load_mode_name;
   std::string l2_persist_name = "off";
@@ -395,7 +391,8 @@ void print_usage(char const* argv0)
     << "Usage: " << argv0
     << " [--keys-file <path>] [--synthetic-keys <N>] [--probe-keys-file <path>] [--probe-count <N>]\n"
        "       [--max-keys <N>] [--max-probe-keys <N>] [--hash <name>]\n"
-#ifdef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+#if defined(PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR) && \
+    (defined(PH_ONLINE_CUDA_ENABLE_NVRTC) || defined(PH_ONLINE_CUDA_ENABLE_AOT))
        "       [--cuda-pilot]\n"
 #endif
        "       [--compact-pilot|--cuda-solve] [--cuda-attempts-before-resize <N>]\n"
@@ -3212,6 +3209,7 @@ options parse_args(int argc, char** argv)
 {
   options opts;
   bool chm_options_specified = false;
+  bool compile_mode_specified = false;
 
   for (int index = 1; index < argc; ++index) {
     std::string arg = argv[index];
@@ -3308,6 +3306,7 @@ options parse_args(int argc, char** argv)
       continue;
     }
     if (arg == "--compile-mode") {
+      compile_mode_specified = true;
       opts.compile_mode_name = require_arg_value(argc, argv, &index, "--compile-mode");
       continue;
     }
@@ -3443,8 +3442,17 @@ options parse_args(int argc, char** argv)
   if (!opts.cuda_solve && opts.attempts_before_resize) {
     throw std::runtime_error("--cuda-attempts-before-resize requires --cuda-solve");
   }
+  if (!compile_mode_specified) {
+#ifdef PH_ONLINE_CUDA_ENABLE_NVRTC
+    opts.compile_mode_name = "ptx";
+#else
+    opts.compile_mode_name = opts.cuda_pilot ? "aot" : "rawdog-ptx";
+#endif
+  }
   if (opts.cuda_pilot) {
-#ifndef PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR
+#if !defined(PH_ONLINE_CUDA_ENABLE_NVRTC) && !defined(PH_ONLINE_CUDA_ENABLE_AOT)
+    throw std::runtime_error("--cuda-pilot requires a build with NVRTC or AOT lookup");
+#elif !defined(PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR)
     throw std::runtime_error("--cuda-pilot requires an SDK with the PerfectHashCuda device-key API");
 #endif
     if (opts.cuda_solve || chm_options_specified) {

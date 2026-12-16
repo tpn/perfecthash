@@ -52,7 +52,13 @@ by default when the `CUDA::nvrtc` and `CUDA::nvJitLink` targets are
 available. This build links both libraries even when running another mode.
 To build an executable without those dependencies, configure with
 `-DPH_ONLINE_CUDA_ENABLE_NVRTC=OFF`. This requires a PerfectHash SDK
-with `PhOnlineJitGetCudaPtxEx` and defaults to `rawdog-ptx`.
+with `PhOnlineJitGetCudaPtxEx` and defaults to `rawdog-ptx` for host tables.
+Without NVRTC, `--cuda-pilot` requires AOT and defaults to `aot`.
+
+For an imported Windows SDK, provide the matching runtime DLL with the
+import library. If a parent project stages a DLL with a different base
+name, set `PERFECTHASH_ONLINE_JIT_RUNTIME_DLL` to that file so CMake can
+verify the PTX exports.
 
 The default `-DPH_ONLINE_CUDA_ENABLE_AOT=AUTO` checks for a working nvcc and a
 PerfectHash SDK with the lookup header and descriptor API on each configure.
