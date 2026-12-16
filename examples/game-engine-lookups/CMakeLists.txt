@@ -198,6 +198,11 @@ if(GAME_CUDA)
         set_property(TARGET game-spatial APPEND PROPERTY BUILD_RPATH
             "$<TARGET_FILE_DIR:CUDA::cudart>")
     endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(game-spatial PRIVATE
+            GAME_CUDA_PATH="$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
+        target_link_libraries(game-spatial PRIVATE ${CMAKE_DL_LIBS})
+    endif()
     if(CUCO_ROOT)
         if(NOT EXISTS "${CUCO_ROOT}/include/cuco/static_map.cuh")
             message(FATAL_ERROR "CUCO_ROOT must point to cuCollections sources")

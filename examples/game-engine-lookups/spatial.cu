@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "spatial.cuh"
+#ifdef GAME_CUDA_PATH
+#include "runtime.hpp"
+#endif
 #include <charconv>
 #include <memory>
 #include <system_error>
@@ -289,6 +292,13 @@ try {
     if (Argc != 4) {
         throw std::invalid_argument("game-spatial scene-directory rays repeats");
     }
+#ifdef GAME_CUDA_PATH
+    for (const auto Name : {"PhOnlineJitCreateTableFromDeviceKeys64Ex",
+                            "PhOnlineJitGetCudaDeviceTable",
+                            "PhOnlineJitReleaseCudaTable"}) {
+        RequireRuntime(Name, GAME_CUDA_PATH, "CompactPilot");
+    }
+#endif
     const Scene S(Argv[1]);
     Benchmark B(S, Parse(Path(Argv[2]).string(), 262144),
                 Parse(Path(Argv[3]).string(), 101));

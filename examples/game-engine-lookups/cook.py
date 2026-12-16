@@ -7,9 +7,11 @@ import argparse
 import csv
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 import numpy as np
@@ -54,6 +56,9 @@ def read_metrics(report):
         return dict(zip(fields[:stop], values[:stop]))
 
 
+SDK_LIBRARIES = ("libPerfectHash.so", "libPerfectHashCuda.so")
+
+
 def solver_environment(exe, library_dir=None):
     # Follow the installed and multi-config layouts in benchmark_chm02.py.
     env = os.environ.copy()
@@ -62,19 +67,18 @@ def solver_environment(exe, library_dir=None):
     if sys.platform != "linux":
         if library_dir is not None:
             raise ValueError("--library-dir is Linux only")
-        return env
+        return env, None
     root = exe.parent.parent
     config = Path()
     if root.name == "bin" and exe.parent.name != "bin":
         root, config = root.parent, exe.parent.name
-    names = ("libPerfectHash.so", "libPerfectHashCuda.so")
     if library_dir is not None:
         candidates = {library_dir.resolve(strict=True)}
     else:
         candidates = {(root / directory / config).resolve()
                       for directory in ("lib", "lib64")}
     pairs = [lib for lib in candidates if all((lib / name).is_file()
-                                             for name in names)]
+                                             for name in SDK_LIBRARIES)]
     if len(pairs) != 1:
         raise ValueError(f"expected one matching SDK library pair for {exe}")
     lib = str(pairs[0])
@@ -82,19 +86,53 @@ def solver_environment(exe, library_dir=None):
         raise ValueError(f"unsafe LD_LIBRARY_PATH component {lib}")
     inherited = env.get("LD_LIBRARY_PATH")
     env["LD_LIBRARY_PATH"] = lib + (os.pathsep + inherited if inherited else "")
-    return env
+    return env, pairs[0]
 
 
-def solve(exe, path, out, best, env):
-    out.mkdir()
-    args = [
+def solver_command(exe, path, out):
+    return [
         str(exe), str(path), str(out), "Chm02", "MultiplyXorShiftMultiplyRX",
-        "And", "1", "--CuConcurrency=1", "--CuDevices=0", "--BinaryOnly",
+        "And", "1", "--CuConcurrency=1", "--CuDevices=0",
         "--UseFastRange", "--DoNotTryUseHash16Impl",
         "--MinNumberOfKeysForFindBestGraph=1", "--InitialNumberOfTableResizes=0",
         "--MaxNumberOfTableResizes=0", "--Rng=Philox43210", "--RngSeed=11",
         "--CuRngSeed=11",
     ]
+
+
+def initialized_library(trace, name):
+    # glibc reports attempted paths too. Only accept an actual initializer.
+    paths = [Path(os.fsdecode(path)) for path in
+             re.findall(rb"^[ \t]*[0-9]+:[ \t]+calling init: (.+)$", trace, re.M)]
+    matches = [path for path in paths if path.name == name]
+    if len(matches) != 1:
+        raise ValueError(f"cannot verify {name} in the glibc loader trace")
+    return matches[0]
+
+
+def verify_solver(exe, env, library):
+    # Chm02 opens the CUDA module with dlopen after startup. Trace one
+    # untimed solve to include that module and any inherited DT_RPATH.
+    probe = dict(env, LD_DEBUG="libs")
+    probe.pop("LD_DEBUG_OUTPUT", None)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "Probe.keys"
+        np.arange(1, 31017, dtype="<u4").tofile(path)
+        args = solver_command(exe, path, tmp)
+        args.extend(["--FirstGraphWins", "--NoFileIo",
+                     "--DisableCsvOutputFile", "--Quiet"])
+        result = subprocess.run(args, env=probe, capture_output=True, timeout=180)
+    for name in SDK_LIBRARIES:
+        actual = initialized_library(result.stderr, name)
+        if not actual.samefile(library / name):
+            raise ValueError(f"solver loaded {actual}, expected {library / name}")
+    result.check_returncode()
+
+
+def solve(exe, path, out, best, env):
+    out.mkdir()
+    args = solver_command(exe, path, out)
+    args.append("--BinaryOnly")
     if best:
         args.extend(["--FindBestGraph", "--BestCoverageType=HighestGpuSectorScore",
                      "--FixedAttempts=32"])
@@ -148,7 +186,9 @@ def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False):
     exe = exe.resolve(strict=True)
     if not exe.is_file() or not os.access(exe, os.X_OK):
         raise ValueError(f"expected executable solver at {exe}")
-    env = solver_environment(exe, library_dir)
+    env, library = solver_environment(exe, library_dir)
+    if library is not None:
+        verify_solver(exe, env, library)
     if create:
         root.mkdir(parents=True)
     root = root.resolve(strict=True)

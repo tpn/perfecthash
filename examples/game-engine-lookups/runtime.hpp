@@ -1,0 +1,29 @@
+// Copyright (c) 2026 Trent Nelson
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
+#include <dlfcn.h>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+
+namespace game {
+
+// Look up the loaded definition. Taking a function address in the
+// executable can identify a local PLT entry instead of the shared object.
+inline void RequireRuntime(const char *Symbol, const char *Expected,
+                           const char *Backend)
+{
+    Dl_info Info{};
+    std::error_code Error;
+    const auto Address = dlsym(RTLD_DEFAULT, Symbol);
+    if (!Address || !dladdr(Address, &Info) || !Info.dli_fname ||
+        !std::filesystem::equivalent(Info.dli_fname, Expected, Error)) {
+        throw std::runtime_error(std::string(Backend) +
+                                 " requires the configured SDK runtime");
+    }
+}
+
+} // namespace game

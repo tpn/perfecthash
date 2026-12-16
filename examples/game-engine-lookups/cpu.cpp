@@ -14,8 +14,7 @@
 #include <stdexcept>
 #include <string>
 #ifdef GAME_CORE_PATH
-#include <dlfcn.h>
-#include <filesystem>
+#include "runtime.hpp"
 #endif
 
 namespace game {
@@ -250,12 +249,7 @@ try {
     // A loader override can choose an earlier runtime whose Pilot compile
     // call succeeds without installing native code.
     if (Argc == 6) {
-        Dl_info Info{};
-        const auto Compile = dlsym(RTLD_DEFAULT, "PhOnlineJitCompileTable");
-        if (!Compile || !dladdr(Compile, &Info) || !Info.dli_fname ||
-            !std::filesystem::equivalent(Info.dli_fname, GAME_CORE_PATH)) {
-            throw std::runtime_error("RawDog requires the configured SDK runtime");
-        }
+        RequireRuntime("PhOnlineJitCompileTable", GAME_CORE_PATH, "RawDog");
     }
 #endif
     PH_ONLINE_JIT_CONTEXT *Raw = nullptr;

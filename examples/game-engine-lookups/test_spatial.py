@@ -7,6 +7,7 @@ import argparse
 import csv
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,8 +15,49 @@ from unittest.mock import patch
 
 import numpy as np
 
-from cook import (FORCED, LOADER, cook, cook_keys, read_metrics,
-                  solver_environment, spread)
+from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys,
+                  initialized_library, read_metrics, solver_environment, spread)
+
+
+def check_linux_runtimes(bench, root, exe, library_dir):
+    # Keep the real solver environment and vary the expected file. This
+    # exercises each mismatch even when the solver has a fixed RPATH.
+    env, library = solver_environment(exe, library_dir)
+    unused = root / "unused"
+    for mismatch in SDK_LIBRARIES:
+        other = root / mismatch
+        other.mkdir()
+        for name in SDK_LIBRARIES:
+            if name == mismatch:
+                shutil.copyfile(library / name, other / name)
+            else:
+                (other / name).symlink_to(library / name)
+        with patch("cook.solver_environment", return_value=(env, other)):
+            try:
+                cook(unused, exe, 256, other, create=True)
+            except ValueError as error:
+                expected = f"expected {other / mismatch}"
+                if unused.exists() or expected not in str(error):
+                    raise
+            else:
+                raise ValueError(f"accepted the wrong {mismatch}")
+
+    # A legacy DT_RPATH may keep the correct library in place. Use the
+    # loader trace to check which runtime the actual client received.
+    cuda = "libPerfectHashCuda.so"
+    alternate = root / cuda
+    probe = dict(env, LD_DEBUG="libs")
+    probe.pop("LD_DEBUG_OUTPUT", None)
+    probe["LD_LIBRARY_PATH"] = str(alternate) + ":" + env["LD_LIBRARY_PATH"]
+    result = subprocess.run([bench, unused, "1", "1"], env=probe,
+                            capture_output=True, timeout=30)
+    actual = initialized_library(result.stderr, cuda)
+    if actual.samefile(alternate / cuda):
+        error = b"CompactPilot requires the configured SDK runtime"
+        if result.returncode != 1 or result.stdout or error not in result.stderr:
+            raise ValueError("spatial client accepted the wrong CUDA library")
+    elif not actual.samefile(library / cuda):
+        raise ValueError(f"unexpected CUDA library {actual}")
 
 
 def check(bench, root, cuco):
@@ -122,6 +164,7 @@ if __name__ == "__main__":
         scene.mkdir()
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
         if sys.platform == "linux":
+            check_linux_runtimes(args.bench, directory, exe, args.library_dir)
             # Invalid libraries at the front of the inherited search path
             # would fail the cook if they displaced the selected SDK.
             other = directory / "competing"
@@ -131,7 +174,8 @@ if __name__ == "__main__":
             settings["LD_LIBRARY_PATH"] = os.pathsep.join(filter(
                 None, (str(other), os.environ.get("LD_LIBRARY_PATH"))))
         with patch.dict(os.environ, settings):
-            if "PH_VERIFY_CUDA_BATCH" in solver_environment(exe, args.library_dir):
+            child, _ = solver_environment(exe, args.library_dir)
+            if "PH_VERIFY_CUDA_BATCH" in child:
                 raise ValueError("forwarded disabled verification switch")
             previous = Path.cwd()
             try:

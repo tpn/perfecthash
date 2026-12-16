@@ -131,6 +131,19 @@ name below both directories. For a custom install path, append
 `--library-dir /path/to/sdk/lib/x86_64-linux-gnu` to the Linux cooker
 command. CTest supplies the SDK's configured directory automatically.
 
+On Linux the cooker requires glibc loader diagnostics. Before creating
+the scene it runs one untimed Chm02 solve on temporary keys and checks
+the files glibc actually initialized. This covers both the host library
+and the CUDA module loaded later with `dlopen`. An embedded RPATH may
+override the chosen directory. A mismatch or missing trace stops the
+cook. Only this probe enables `LD_DEBUG=libs`. The measured solves run
+with tracing off. The probe can warm the driver and filesystem caches.
+
+At startup on Linux, `game-spatial` checks the loaded device-key entry
+points against the CUDA library selected by CMake. A conflicting
+`LD_LIBRARY_PATH` can override RUNPATH. Remove the conflicting path or
+reconfigure against the intended SDK if the client rejects it.
+
 The grid dimensions 256, 1024 and 4096
 produce 100,352, 1,002,528 and 9,999,392 bricks respectively. The fixture
 samples two curved surfaces of a thin shell. Their Morton codes occupy
@@ -176,7 +189,8 @@ device. It covers building and uploading method-specific data, plus
 the occupancy mask when used. Chm02 also charges for per-shard key
 files and solver processes, including startup, search, output and
 reading the generated tables. Reading and writing the intermediate
-benchmark image, auditing scores and generating the scene are excluded.
+benchmark image, auditing scores, checking the SDK installation and
+generating the scene are excluded.
 Compare setup as
 end-to-end costs of these integration paths. Device events measure
 only the resident kernel. The pass time in ms is `pass_ns / 1e6`.
