@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
 from make_flows import keys
 
@@ -40,6 +44,19 @@ def synthetic_rules():
     return b"".join(addresses)
 
 
+def test_files():
+    count = 17
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory) / "rules"
+        subprocess.run([sys.executable, "-B", Path(__file__).with_name("make_flows.py"),
+                        output, "--count", str(count)], check=True)
+        for column, name in enumerate(("ipv4.bin", "flows.bin")):
+            expected = b"".join(keys(i)[column] for i in range(count))
+            if (output / name).read_bytes() != expected:
+                raise ValueError(f"unexpected records in {name}")
+
+
 if __name__ == "__main__":
     test_graph()
     synthetic_rules()
+    test_files()

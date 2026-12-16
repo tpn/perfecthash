@@ -14,27 +14,43 @@ endif()
 if(BUILD_TESTING)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     add_test(NAME route-boundaries COMMAND route-check)
-    # Mirror CTest's executable prefix for subprocesses started by Python.
-    function(test_prefix target result)
-        set(prefix "")
-        set(properties TEST_LAUNCHER)
+    # Expand each CTest property independently. Appending a delimiter to a
+    # launcher can change its final argument (e.g. a trailing backslash).
+    function(test_command target prefix)
         if(POLICY CMP0158)
             cmake_policy(GET CMP0158 emulator_policy)
         endif()
-        if(CMAKE_CROSSCOMPILING OR NOT emulator_policy STREQUAL "NEW")
-            list(APPEND properties CROSSCOMPILING_EMULATOR)
-        endif()
-        foreach(property IN LISTS properties)
-            set(value "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},${property}>>")
-            string(APPEND prefix "$<$<NOT:$<STREQUAL:${value},>>:${value};>")
+        foreach(property IN ITEMS TEST_LAUNCHER CROSSCOMPILING_EMULATOR)
+            if((property STREQUAL "TEST_LAUNCHER" AND CMAKE_VERSION VERSION_LESS 3.29)
+               OR (property STREQUAL "CROSSCOMPILING_EMULATOR" AND
+                   emulator_policy STREQUAL "NEW" AND NOT CMAKE_CROSSCOMPILING))
+                set(value "")
+                set(count 0)
+            elseif(CMAKE_VERSION VERSION_LESS 3.27)
+                # Before 3.29 the emulator is a literal list.
+                get_property(value TARGET ${target} PROPERTY ${property})
+                list(LENGTH value count)
+            else()
+                set(value "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},${property}>>")
+                set(count "$<LIST:LENGTH,${value}>")
+            endif()
+            set(${prefix}_${property} "${value}" PARENT_SCOPE)
+            set(${prefix}_${property}_size "${count}" PARENT_SCOPE)
         endforeach()
-        set(${result} "${prefix}" PARENT_SCOPE)
     endfunction()
-    test_prefix(route-check launcher)
+    # Exercise two distinct command vectors through CTest list expansion.
+    add_test(NAME launcher-arguments
+             COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_commands.py"
+                     3 0 [=[wrapper;--begin-replay-ipv4;path with spaces\]=] "" emit
+                     0 2 "" [=[vm;--tag=a\;b]=] replay
+             COMMAND_EXPAND_LISTS)
+    test_command(route-check route)
     add_test(NAME route-extraction
              COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_rib.py"
-                     --checker
-                     "${launcher}$<TARGET_FILE:route-check>"
+                     --commands
+                     "${route_TEST_LAUNCHER_size}" "${route_CROSSCOMPILING_EMULATOR_size}"
+                     "${route_TEST_LAUNCHER}" "${route_CROSSCOMPILING_EMULATOR}"
+                     "$<TARGET_FILE:route-check>"
              COMMAND_EXPAND_LISTS)
 endif()
 
@@ -153,10 +169,8 @@ Probe(
         find_path(ARCH_INCLUDE asm/types.h REQUIRED)
         add_test(NAME synthetic-rules COMMAND "${Python3_EXECUTABLE}" -B
                  "${CMAKE_CURRENT_SOURCE_DIR}/test_rules.py")
-        test_prefix(emit-ipv4 emitter)
-        test_prefix(replay-ipv4 interpreter)
-        set(emit "${emitter}$<TARGET_FILE:emit-ipv4>")
-        set(replay "${interpreter}$<TARGET_FILE:replay-ipv4>")
+        test_command(emit-ipv4 emit)
+        test_command(replay-ipv4 replay)
         function(add_xdp_replay name input)
             # Expand only the launcher lists, never a literal path separator.
             foreach(arg IN ITEMS compiler dump copy BPF_INCLUDE ARCH_INCLUDE input)
@@ -166,7 +180,13 @@ Probe(
                      "${CMAKE_CURRENT_SOURCE_DIR}/check_bpf.py"
                      "${compiler}" "${dump}" "${copy}"
                      "${BPF_INCLUDE}" "${ARCH_INCLUDE}" "${input}"
-                     --commands "${emit}" --begin-replay-ipv4 "${replay}"
+                     --commands
+                     "${emit_TEST_LAUNCHER_size}" "${emit_CROSSCOMPILING_EMULATOR_size}"
+                     "${emit_TEST_LAUNCHER}" "${emit_CROSSCOMPILING_EMULATOR}"
+                     "$<TARGET_FILE:emit-ipv4>"
+                     "${replay_TEST_LAUNCHER_size}" "${replay_CROSSCOMPILING_EMULATOR_size}"
+                     "${replay_TEST_LAUNCHER}" "${replay_CROSSCOMPILING_EMULATOR}"
+                     "$<TARGET_FILE:replay-ipv4>"
                      COMMAND_EXPAND_LISTS)
         endfunction()
         add_xdp_replay(offline-xdp --synthetic)

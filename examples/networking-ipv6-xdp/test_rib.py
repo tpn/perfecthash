@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from extract_rib import HEADER, networks
+from test_commands import commands
 
 
 def record(subtype, length, prefix, count=1):
@@ -20,7 +21,10 @@ def record(subtype, length, prefix, count=1):
 
 
 CHECKER = []
-if __name__ == "__main__" and "--checker" in sys.argv:
+if __name__ == "__main__" and sys.argv[1:2] == ["--commands"]:
+    CHECKER, = commands(sys.argv[2:])
+    del sys.argv[1:]
+elif __name__ == "__main__" and "--checker" in sys.argv:
     start = sys.argv.index("--checker")
     CHECKER = sys.argv[start + 1:]
     if not CHECKER:
