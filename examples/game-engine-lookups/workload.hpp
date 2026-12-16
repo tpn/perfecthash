@@ -13,7 +13,7 @@ namespace game {
 using Key = uint64_t;
 using Value = uint64_t;
 constexpr Value Miss = UINT64_MAX;
-enum class Domain { Shader, Asset, Edge };
+enum class Domain { Shader, Asset, Edge, Updated };
 
 struct Entry {
     Key Input;
@@ -44,7 +44,7 @@ inline Entry MakeEntry(Domain Kind, uint32_t Row)
     }
     const uint32_t Source = Row / 16;
     const uint32_t Bit = Row % 16;
-    const uint32_t Component = Bit * 0x9e3779b9u;
+    const uint32_t Component = Bit * 0xb5297a4du;
     // The source bit determines whether the transition adds or removes.
     return {(Key(Source) << 32) | Component, Source ^ (1u << Bit)};
 }
@@ -53,6 +53,7 @@ struct Workload {
     std::vector<Key> Keys, Probes;
     std::vector<Value> Payloads, Expected;
     uint32_t Misses = 0;
+    uint32_t Sources = 0;
 
     Workload(Domain Kind, uint32_t Count, uint32_t Queries, uint32_t MissPercent)
     {
@@ -61,15 +62,24 @@ struct Workload {
             Keys.push_back(Item.Input);
             Payloads.push_back(Item.Output);
         }
+        Sources = (Count + 15) / 16;
+        if (Kind == Domain::Updated) {
+            // Register component 16 for every sampled source.
+            for (uint32_t Id = 0; Id < Sources; ++Id) {
+                Keys.push_back((Key(Id) << 32) | (16 * 0xb5297a4du));
+                Payloads.push_back(Id | (1u << 16));
+            }
+        }
         std::mt19937 Random(42);
         for (uint32_t I = 0; I < Queries; ++I) {
-            const uint32_t Row = Random() % Count;
+            const auto Row = uint32_t(Random() % Keys.size());
             const bool Absent = Random() % 100 < MissPercent;
-            auto Item = MakeEntry(Kind, Row);
+            Entry Item{Keys[Row], Payloads[Row]};
             if (Absent) {
                 ++Misses;
-                Item.Input = Kind == Domain::Edge
-                    ? (Item.Input & 0xffffffff00000000ULL) | 0xffffffffu
+                Item.Input = (Kind == Domain::Edge || Kind == Domain::Updated)
+                    ? (Item.Input & 0xffffffff00000000ULL) |
+                      ((17u + Random() % 64u) * 0xb5297a4du)
                     : MakeEntry(Kind, Row + Count).Input;
             }
             Probes.push_back(Item.Input);

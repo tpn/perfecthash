@@ -8,6 +8,7 @@
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include <charconv>
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -79,7 +80,7 @@ struct Pilot {
     }
 };
 
-// Each archetype has at most 16 outgoing edges. Empty entries terminate
+// Each archetype has at most 17 outgoing edges. Empty entries terminate
 // unsuccessful probes, including when the requested component is UINT32_MAX.
 struct EdgeMap {
     struct Edge {
@@ -97,7 +98,7 @@ struct EdgeMap {
 
     explicit EdgeMap(const Workload &Data)
     {
-        Edges.resize(((Data.Keys.size() + 15) / 16) * Width);
+        Edges.resize(Data.Sources * Width);
         for (size_t I = 0; I < Data.Keys.size(); ++I) {
             const auto Input = Data.Keys[I];
             const auto Component = uint32_t(Input);
@@ -150,7 +151,18 @@ struct Trial {
                 throw std::runtime_error("wrong build result");
             }
         }
-        std::vector<int64_t> Samples;
+        if constexpr (std::is_same_v<decltype(Index), const EdgeMap>) {
+            if (Index.Find(Key(Data.Sources) << 32) != Miss) {
+                throw std::runtime_error("unexpected edge for unknown archetype");
+            }
+        }
+        // Encode each query using the preceding correct result. Every
+        // implementation must follow the same chain, including on misses.
+        std::vector<Key> Encoded = Data.Probes;
+        for (size_t I = 1; I < Encoded.size(); ++I) {
+            Encoded[I] ^= Data.Expected[I - 1];
+        }
+        std::vector<int64_t> Samples, Chains;
         for (unsigned Pass = 0; Pass <= Repeats; ++Pass) {
             const auto Begin = Clock::now();
             for (size_t I = 0; I < Data.Probes.size(); ++I) {
@@ -160,15 +172,27 @@ struct Trial {
             if (Result != Data.Expected) {
                 throw std::runtime_error(std::string("wrong result in ") + Method);
             }
+            Value Last = 0;
+            const auto ChainStart = Clock::now();
+            for (size_t I = 0; I < Encoded.size(); ++I) {
+                Last = Index.Find(Encoded[I] ^ Last);
+                Result[I] = Last;
+            }
+            const auto Chain = Elapsed(ChainStart);
+            if (Result != Data.Expected) {
+                throw std::runtime_error("dependent lookup failed");
+            }
             if (Pass) {
                 Samples.push_back(Time);
+                Chains.push_back(Chain);
             }
         }
         std::sort(Samples.begin(), Samples.end());
+        std::sort(Chains.begin(), Chains.end());
         std::cout << Name << ',' << Data.Keys.size() << ',' << Result.size()
                   << ',' << Data.Misses << ',' << Method << ",1," << Setup
                   << ',' << Samples[Samples.size() / 2] << ',' << Index.Bytes
-                  << ',' << Compile << '\n';
+                  << ',' << Compile << ',' << Chains[Chains.size() / 2] << '\n';
     }
 };
 
@@ -210,6 +234,10 @@ try {
         throw std::invalid_argument(
             "game-cpu keys queries miss-percent repeats [--rawdog-jit]");
     }
+    const char *Cuda = std::getenv("PERFECT_HASH_PILOT_CUDA");
+    if (Cuda && std::string(Cuda) == "1") {
+        throw std::invalid_argument("unset PERFECT_HASH_PILOT_CUDA for CPU builds");
+    }
     const auto Count = Number(Argv[1], 10000, 250000);
     const auto Queries = Number(Argv[2], 1, 10000000);
     const auto Rate = Number(Argv[3], 0, 100);
@@ -219,12 +247,15 @@ try {
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Context(Raw, PhOnlineJitClose);
     std::cout << "workload,keys,queries,misses,method,exact,setup_ns,pass_ns,"
-                 "bytes,compile_ns\n";
-    for (auto Kind : {Domain::Shader, Domain::Asset, Domain::Edge}) {
+                 "bytes,compile_ns,chain_ns\n";
+    for (auto Kind : {Domain::Shader, Domain::Asset, Domain::Edge,
+                      Domain::Updated}) {
         const char *Name = Kind == Domain::Shader ? "shader64" :
-                           Kind == Domain::Asset ? "asset64" : "ecs";
+                           Kind == Domain::Asset ? "asset64" :
+                           Kind == Domain::Edge ? "ecs" : "ecs-rebuild";
         const Workload Data(Kind, Count, Queries, Rate);
-        Compare({Name, Data, Repeats}, Raw, Kind == Domain::Edge, Argc == 6);
+        Compare({Name, Data, Repeats}, Raw,
+                Kind == Domain::Edge || Kind == Domain::Updated, Argc == 6);
     }
     return 0;
 } catch (const std::exception &Error) {
