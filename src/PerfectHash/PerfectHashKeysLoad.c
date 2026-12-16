@@ -932,6 +932,7 @@ Return Value:
     BOOLEAN HasCompleteOrbit = FALSE;
     ULONG Longest;
     ULONG Start;
+    PULONGLONG SortedCopy = NULL;
     PULONGLONG Values;
     PULONGLONG KeyArray;
     PCHAR String;
@@ -985,101 +986,53 @@ Return Value:
         return PH_E_NUM_KEYS_IS_ZERO;
     }
 
-    Stats.MinValue = (ULONGLONG)-1;
-    Stats.MaxValue = 0;
-
     Values = KeyArray;
-
     if (Keys->LoadFlags.PreserveKeyOrder) {
-        PULONGLONG SortedCopy = (PULONGLONG)Allocator->Vtbl->Malloc(
-            Allocator,
-            (SIZE_T)NumberOfKeys * sizeof(ULONGLONG)
-        );
+        SIZE_T Size;
+
+        if (NumberOfKeys > ((SIZE_T)-1) / sizeof(*Values)) {
+            return PH_E_TOO_MANY_KEYS;
+        }
+        Size = (SIZE_T)NumberOfKeys * sizeof(*Values);
+        SortedCopy = (PULONGLONG)Allocator->Vtbl->Malloc(Allocator, Size);
         if (!SortedCopy) {
             return E_OUTOFMEMORY;
         }
 
-        CopyMemory(SortedCopy,
-                   KeyArray,
-                   (SIZE_T)NumberOfKeys * sizeof(ULONGLONG));
+        CopyMemory(SortedCopy, KeyArray, Size);
         qsort(SortedCopy,
               (size_t)NumberOfKeys,
-              sizeof(ULONGLONG),
+              sizeof(*Values),
               CompareUlongLongKeys);
-
-        for (Index = 1; Index < NumberOfKeys; Index++) {
-            Difference = SortedCopy[Index - 1] ^ SortedCopy[Index];
-            if (!Difference) {
-                Allocator->Vtbl->FreePointer(Allocator, PPV(&SortedCopy));
-                return PH_E_DUPLICATE_KEYS_DETECTED;
-            }
-            Critical |= 1ULL << (63 - Rtl->LeadingZeros64(Difference));
-        }
-
-        Stats.MinValue = SortedCopy[0];
-        Stats.MaxValue = SortedCopy[NumberOfKeys - 1];
-        if (SortedCopy[0] == 0) {
-            KeysBitmap->Flags.HasZero = TRUE;
-        }
-        Allocator->Vtbl->FreePointer(Allocator, PPV(&SortedCopy));
-
-        for (Index = 0; Index < NumberOfKeys; Index++) {
-            Key = *Values++;
-            Common &= Key;
-            PopCount = (BYTE)Rtl->PopulationCount64(Key);
-            Stats.PopCount[PopCount] += 1;
-
-            while (Key) {
-                Bit = Rtl->TrailingZeros64(Key);
-                Key &= Key - 1ULL;
-                Bitmap |= (1ULL << Bit);
-                Stats.BitCount[Bit] += 1;
-            }
-        }
-    } else {
-
-        //
-        // If the first value is zero, toggle the relevant bitmap flag.
-        //
-
-        if (*Values == 0) {
-            KeysBitmap->Flags.HasZero = TRUE;
-        }
-
-        for (Index = 0; Index < NumberOfKeys; Index++) {
-            Key = *Values++;
-
-            if (Index > 0) {
-                if (Prev > Key) {
-                    return PH_E_KEYS_NOT_SORTED;
-                } else if (Prev == Key) {
-                    return PH_E_DUPLICATE_KEYS_DETECTED;
-                }
-                Difference = Prev ^ Key;
-                Critical |= 1ULL << (63 - Rtl->LeadingZeros64(Difference));
-            }
-
-            Prev = Key;
-            Common &= Key;
-            PopCount = (BYTE)Rtl->PopulationCount64(Key);
-            Stats.PopCount[PopCount] += 1;
-
-            while (Key) {
-                Bit = Rtl->TrailingZeros64(Key);
-                Key &= Key - 1ULL;
-                Bitmap |= (1ULL << Bit);
-                Stats.BitCount[Bit] += 1;
-            }
-        }
-
-        //
-        // We've verified the keys are sorted and unique, so we can obtain the
-        // min/max values from the start and end of the array.
-        //
-
-        Stats.MinValue = KeyArray[0];
-        Stats.MaxValue = KeyArray[NumberOfKeys - 1];
+        Values = SortedCopy;
     }
+
+    for (Index = 0; Index < NumberOfKeys; Index++) {
+        Key = Values[Index];
+        if (Index && Prev >= Key) {
+            if (SortedCopy) {
+                Allocator->Vtbl->FreePointer(Allocator, PPV(&SortedCopy));
+            }
+            return Prev == Key ? PH_E_DUPLICATE_KEYS_DETECTED :
+                                 PH_E_KEYS_NOT_SORTED;
+        }
+
+        Prev = Key;
+        Common &= Key;
+        PopCount = (BYTE)Rtl->PopulationCount64(Key);
+        Stats.PopCount[PopCount] += 1;
+
+        while (Key) {
+            Bit = Rtl->TrailingZeros64(Key);
+            Key &= Key - 1ULL;
+            Bitmap |= (1ULL << Bit);
+            Stats.BitCount[Bit] += 1;
+        }
+    }
+
+    Stats.MinValue = Values[0];
+    Stats.MaxValue = Values[NumberOfKeys - 1];
+    KeysBitmap->Flags.HasZero = (Stats.MinValue == 0);
 
     //
     // Set the linear flag if the array of keys represents a linear sequence of
@@ -1172,6 +1125,10 @@ Return Value:
                     (Width == 31 && Stats.MinValue &&
                      !(Stats.MinValue & Projection)));
         if (JoinRuns) {
+            for (Index = 1; Index < NumberOfKeys; Index++) {
+                Difference = Values[Index - 1] ^ Values[Index];
+                Critical |= 1ULL << (63 - Rtl->LeadingZeros64(Difference));
+            }
             Projection = Critical;
         }
 
@@ -1207,6 +1164,10 @@ Return Value:
         if (JoinRuns) {
             Projection = PhJoinDownsizeRuns(Rtl, Projection, 31);
         }
+    }
+
+    if (SortedCopy) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&SortedCopy));
     }
 
     if (!DisableImplicitKeyDownsizing(Keys) &&

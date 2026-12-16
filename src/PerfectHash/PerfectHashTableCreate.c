@@ -72,17 +72,24 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 static
 BOOLEAN
 PhProjectionForcesCycle(
+    _In_ PPERFECT_HASH_KEYS Keys,
     _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
     _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
     )
 {
     ULONG Index;
+    ULONG Count;
+    ULONG Values[5] = { 0 };
     ULONG_BYTES Counts;
     BYTE First;
     BYTE Second;
+    PULONG Words;
+    ULARGE_INTEGER Pair;
+    BOOLEAN SameParity;
+    BOOLEAN TwoMultiplies;
     PVALUE_ARRAY Seeds = NULL;
-    PULONG Values;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
+    PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
 
     if (!Parameters || !Parameters->Params) {
         return FALSE;
@@ -104,7 +111,13 @@ PhProjectionForcesCycle(
         Seeds->NumberOfValues < 2 || !Seeds->Values) {
         return FALSE;
     }
-    Values = Seeds->Values;
+    Count = Seeds->NumberOfValues;
+    if (Count > ARRAYSIZE(Values)) {
+        Count = ARRAYSIZE(Values);
+    }
+    for (Index = 0; Index < Count; Index++) {
+        Values[Index] = Seeds->Values[Index];
+    }
     if (!Values[0] || !Values[1]) {
         return FALSE;
     }
@@ -114,14 +127,9 @@ PhProjectionForcesCycle(
     // pairs differing in the high bit, or map the singleton to zero.
     //
 
-    if ((Values[0] ^ Values[1]) & 1u) {
-        return FALSE;
-    }
+    SameParity = (((Values[0] ^ Values[1]) & 1u) == 0);
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        return TRUE;
-    }
-    if (Seeds->NumberOfValues < 3) {
-        return FALSE;
+        return SameParity;
     }
 
     //
@@ -136,30 +144,42 @@ PhProjectionForcesCycle(
     } else {
         First = Counts.Byte2;
         Second = Counts.Byte3;
+        Counts.Byte1 = 0;
     }
-    if (!First || !Second || ((First ^ Second) & 31u)) {
+    if (!First || !Second) {
         return FALSE;
     }
 
-    switch (HashFunctionId) {
-        case PerfectHashHashMultiplyShiftRFunctionId:
-        case PerfectHashHashMulshrolate2RXFunctionId:
-            return TRUE;
-
-        case PerfectHashHashXorShiftMultiplyRXFunctionId:
-            //
-            // The XOR shift precedes multiplication in this family.
-            //
-            return (Values[0] == Values[1]);
-
-        case PerfectHashHashMulshrolate4RXFunctionId:
-        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
-            return (Seeds->NumberOfValues >= 5 && Values[3] &&
-                    Values[3] == Values[4]);
-
-        default:
-            return FALSE;
+    TwoMultiplies = (
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
+        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+    );
+    if (TwoMultiplies && (!Values[3] || !Values[4])) {
+        return FALSE;
     }
+    if (SameParity && ((First ^ Second) & 31u) == 0 &&
+        HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
+        (!TwoMultiplies || Values[3] == Values[4])) {
+        return TRUE;
+    }
+
+    //
+    // Different constants can still give an identical product on a
+    // projected key. Check the actual hash legs before any common RX
+    // shift or vertex mask. Equal words force a self-loop at every size.
+    // Only newly projected complete classes with pinned legs reach here.
+    //
+
+    Values[2] = Counts.AsULong;
+    Hash = SeededHashExRoutines[HashFunctionId];
+    Words = (PULONG)Keys->KeyArrayBaseAddress;
+    for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
+        Pair.QuadPart = Hash(Words[Index], Values, ~0u);
+        if (Pair.LowPart == Pair.HighPart) {
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
@@ -427,7 +447,8 @@ Return Value:
         IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
         (Keys->State.ProjectionIntroducedZero ||
          (Keys->State.ProjectionHasCompleteOrbit &&
-          PhProjectionForcesCycle(HashFunctionId, TableCreateParameters)))) {
+          PhProjectionForcesCycle(Keys, HashFunctionId,
+                                  TableCreateParameters)))) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 

@@ -652,20 +652,23 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   constexpr uint64_t prefix = 1ULL << 32;
   auto solve = [&](const std::vector<uint64_t>& keys,
                    PH_ONLINE_JIT_HASH_FUNCTION hash,
-                   const std::vector<uint32_t>& seeds, uint32_t graph_flags) {
+                   const std::vector<uint32_t>& seeds, uint32_t expected,
+                   uint32_t requested = 0) {
+    SCOPED_TRACE(::testing::Message() << "hash " << int(hash)
+                 << ", seeds " << ::testing::PrintToString(seeds));
     ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds.data(),
                                         static_cast<uint32_t>(seeds.size())),
               S_OK);
     PH_ONLINE_JIT_TABLE *created = nullptr;
     ASSERT_EQ(PhOnlineJitCreateTable64Ex(raw, hash, keys.data(), keys.size(),
-        PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE | graph_flags, &created),
+        PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE | requested, &created),
         S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         table(created, &PhOnlineJitReleaseTable);
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR graph{};
     graph.SizeOfStruct = sizeof(graph);
     ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(created, &graph), S_OK);
-    EXPECT_EQ(graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, graph_flags);
+    EXPECT_EQ(graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, expected);
     for (uint32_t i = 0; i < keys.size(); ++i) {
       uint32_t slot;
       ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
@@ -680,10 +683,9 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   }
   keys.push_back(prefix | 0xc0000000u);
   solve(keys, PhOnlineJitHashMultiplyShiftRX, {0xb8672f8d, 0xeebc1456}, 0);
-  solve(keys, PhOnlineJitHashMultiplyShiftRX, {0xb8672f8d, 0xeebc148c},
-        PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE);
-
   constexpr auto split = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+  solve(keys, PhOnlineJitHashMultiplyShiftRX,
+        {0xb8672f8d, 0xeebc148c}, split, split);
   solve(keys, PhOnlineJitHashMultiplyShiftR,
         {0xb8672f8d, 0xeebc1449, 0x1a1a}, split);
   solve(keys, PhOnlineJitHashMultiplyShiftR,
@@ -710,6 +712,19 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   solve(keys, PhOnlineJitHashMultiplyShiftR, {1, 1, 0x2020}, split);
   solve(keys, PhOnlineJitHashMultiplyShiftR, {2, 2, 0x0101}, split);
   solve(keys, PhOnlineJitHashMulshrolate4RX, {1, 1, 0x060600, 1, 1}, split);
+
+  solve(keys, PhOnlineJitHashMulshrolate4RX,
+        {1, 1, 0x060600, 1, 0x80000001}, split);
+  solve(keys, PhOnlineJitHashMulshrolate4RX, {1, 1, 0x06061a, 1, 129}, split);
+
+  // The transformed words occupy different slots under this multiplier.
+  constexpr uint32_t m = 0xe68be81du;
+  solve(keys, PhOnlineJitHashXorShiftMultiplyRX, {m, m, 0x080800}, split);
+  solve(keys, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+        {1, 1, 0x080800, m, m}, split);
+  solve(keys, PhOnlineJitHashXorShiftMultiplyRX, {m, 0x33333335, 0x070800}, 0);
+  solve(keys, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+        {1, 1, 0x070800, m, 0x33333335}, 0);
 
   // MultiplyShiftR can break the cycle with different shift counts.
   keys.clear();
