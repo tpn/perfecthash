@@ -125,6 +125,10 @@ def fake_worker():
             Seed2=SEEDS[hit][1],
             Seed3=SEEDS[hit][2],
         )
+        if mode == "double-slash":
+            row["KeysFullPath"] = "/" + row["KeysFullPath"]
+        if mode == "wrong-directory":
+            row["KeysFullPath"] = "//other/" + name
         if bound:
             row["TableCreateResult"] = bulk.chm02.NO_SOLUTION
         if not hit:
@@ -229,6 +233,10 @@ class BulkTests(unittest.TestCase):
                 self.assertEqual(
                     tables["First.keys"]["attempts"], 1 if mode == "cancel" else 6
                 )
+
+    def test_linux_leading_separators(self):
+        self.launch("double-slash")
+        self.launch("wrong-directory", "unexpected or duplicate input")
 
     def test_directory_aliases(self):
         other = self.root / "other"

@@ -266,6 +266,10 @@ def check_rank(args, files, rank, limit, argv, code, check=None):
             if None in row or None in row.values():
                 raise ValueError("malformed CSV row")
             path = Path(row["KeysFullPath"])
+            # BulkCreate appends a separator even to the root directory.
+            # Linux treats // as /, but pathlib keeps that second slash.
+            if path.root == "//":
+                path = Path("/", *path.parts[1:])
             name = path.name
             if name not in files or path != args.keys / name or name in results:
                 raise ValueError(f"unexpected or duplicate input {path}")
@@ -395,6 +399,8 @@ def run_workers(args, files, env, fd, check_interrupted):
                 elif code in (0, 129, 130):
                     finished.append(rank)
                 else:
+                    # A terminal signal can reach the workers and parent together.
+                    check_interrupted()
                     folder = jobs[rank][0]
                     raise ValueError(
                         f"rank {rank} exited {code}, see {folder}/stderr.log"

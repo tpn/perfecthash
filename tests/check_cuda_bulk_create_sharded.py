@@ -61,13 +61,21 @@ def check_cancellation(exe, lib, early):
         raise AssertionError(f"Missing improvement of the bound: {race}")
 
     tables = ordered([0, 1])
-    # A long remark appears in its own column and in the command.
+    # Each remark appears in its own column and in the command. Five
+    # rows exceed the old 128 KiB mapping even with 64 KiB alignment.
+    repeated = keys.parent / "repeated"
+    repeated.mkdir()
+    for index in range(5):
+        (repeated / f"Win{index}.keys").write_bytes((keys / "First.keys").read_bytes())
     wide = keys.parent / "wide"
     wide.mkdir()
     remark = "x" * 16000
     env.pop(bulk.BOUND_FD)
+    cmd = bulk.command(args, 0, wide, 2)
+    cmd[1] = str(repeated)
+    cmd.append(f"--Remark={remark}")
     subprocess.run(
-        [*bulk.command(args, 0, wide, 2), f"--Remark={remark}"],
+        cmd,
         cwd=wide,
         env=env,
         timeout=60,
@@ -76,7 +84,11 @@ def check_cancellation(exe, lib, early):
     (report,) = wide.glob("PerfectHashBulkCreate*.csv")
     with report.open(newline="") as stream:
         rows = list(csv.DictReader(stream, strict=True))
-    if len(rows) != 2 or any(row["Remark"] != remark for row in rows):
+    if len(rows) != 5 or any(
+        row["Remark"] != remark
+        or row["CommandLineW"] not in ("".join(cmd), " ".join(cmd))
+        for row in rows
+    ):
         raise AssertionError("Missing or truncated BulkCreate remarks")
 
     # Direct BulkCreate must reject a descriptor without shrink/grow seals.
