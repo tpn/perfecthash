@@ -162,3 +162,4 @@
 - [x] Test a forced fingerprint collision and stable DFA generation.
 - [x] Refresh the Windows SDK DLL and surface inference CSV errors.
 - [x] Check the inference CSV and select the conforming MSVC preprocessor.
+- [x] Serialize GPU tests and cross-check reported inference index sizes.

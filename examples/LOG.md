@@ -138,3 +138,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   incremental builds and fail on a rejected CSV header or row.
 - 2026-12-15 selected the conforming MSVC preprocessor for CUDA inference
   examples and added an optional smoke CSV check for coverage and bytes.
+- 2026-12-15 serialized the inference GPU tests under parallel CTest
+  and checked the reported verification widths and DFA hit counts.

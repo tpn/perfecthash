@@ -44,14 +44,16 @@ endif()
 
 if(BUILD_TESTING)
     add_test(NAME llm_smoke COMMAND ${example} smoke)
-    set_tests_properties(llm_smoke PROPERTIES SKIP_RETURN_CODE 77)
+    set(gpu_tests llm_smoke)
     find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME llm_csv COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/test_csv.py"
             "$<TARGET_FILE:${example}>" $<$<BOOL:${CUCO_ROOT}>:--cuco>)
-        set_tests_properties(llm_csv PROPERTIES SKIP_RETURN_CODE 77)
+        list(APPEND gpu_tests llm_csv)
     endif()
+    set_tests_properties(${gpu_tests} PROPERTIES
+        LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
     function(check_rejection name error)
         add_test(NAME llm_${name} COMMAND ${CMAKE_COMMAND}
             "-DPROGRAM=$<TARGET_FILE:${example}>"

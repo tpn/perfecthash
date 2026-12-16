@@ -26,6 +26,9 @@ def check_rows(text, cuco):
         for method in common | {"csr", "dense"}:
             expected.add(("dfa", "device", count, None, method))
 
+    dfa_hits = {}
+    pilot_bytes = {}
+    verification = {"exact": 8, "tag8": 1, "tag16": 2, "tag32": 4}
     for row in csv.DictReader(io.StringIO(text)):
         op, place, method = row["op"], row["placement"], row["method"]
         count, rate = int(row["queries"]), int(row["hit_pct"])
@@ -37,8 +40,11 @@ def check_rows(text, cuco):
         check.assertTrue(0 <= wrong <= missed <= count, row)
         if op != "dfa":
             check.assertEqual(hits, (count * rate + 50) // 100, row)
-        elif count == 9 * 257:
-            check.assertEqual(hits, 9 * 11, row)
+        else:
+            check.assertEqual(rate, (200 * hits + count) // (2 * count), row)
+            check.assertEqual(hits, dfa_hits.setdefault(count, hits), row)
+            if count == 9 * 257:
+                check.assertEqual(hits, 9 * 11, row)
         if not method.startswith("tag"):
             check.assertEqual(wrong, 0, row)
         width = {"draft": 8, "dfa": 4, "embedding": 512}[op]
@@ -46,11 +52,22 @@ def check_rows(text, cuco):
             width = 2048 * 2
         reads = count if method == "modular4" else hits + wrong
         check.assertEqual(int(row["read_bytes"]), width * reads, row)
-        payload = width * (99 if op == "dfa" else 4096)
+        keys = 99 if op == "dfa" else 4096
+        check.assertEqual(int(row["keys"]), keys, row)
+        index = int(row["index_bytes"])
+        if method in verification:
+            # All Pilot builds for a given input share the same table size.
+            table = index - keys * (4 + verification[method])
+            check.assertGreater(table, 0, row)
+            check.assertEqual(table, pilot_bytes.setdefault(keys, table), row)
+        elif method == "map":
+            check.assertGreaterEqual(index, keys * 12, row)
+        else:
+            sizes = {"modular4": 0, "csr": keys * 4, "dense": 9 * 9 * 8}
+            check.assertEqual(index, sizes[method], row)
+        payload = width * keys
         check.assertEqual(int(row["payload_bytes"]), payload, row)
-        check.assertEqual(
-            int(row["total_bytes"]), int(row["index_bytes"]) + payload, row
-        )
+        check.assertEqual(int(row["total_bytes"]), index + payload, row)
     check.assertFalse(expected, expected)
 
 
