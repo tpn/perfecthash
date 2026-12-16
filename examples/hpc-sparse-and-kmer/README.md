@@ -1,7 +1,7 @@
 # Sparse assembly and fixed-width indexing
 
 Standalone C++17 consumer of the installed PerfectHash online SDK. Use a
-64-bit build with OpenMP and RawDog enabled. From the repository root:
+64-bit build with OpenMP and RawDog enabled. Run these commands from the repository root.
 
 ```sh
 cmake -S examples/hpc-sparse-and-kmer -B build/sparse \
@@ -22,8 +22,8 @@ symmetric off-diagonals, ignores numerical values and includes explicit
 zeros. This is a replay of stored coordinates, without element connectivity.
 The independent reference sorts and deduplicates pairs and counts updates.
 
-The last command generates distinct 62-bit integers, probes randomly with
-replacement and requests 50% misses. The two input ranges of a bijective
+The last command generates distinct 62-bit integers, samples hits with
+replacement and requests 50% distinct misses. The two input ranges of a bijective
 mixer are disjoint. Checked lookups compare full keys and return the sorted
 input position or UINT32_MAX. Set the last argument to zero for an additional
 known-member test that returns a bare slot and verifies the permutation.
@@ -117,17 +117,22 @@ library versions fixed when repeating a comparison. Pass a fresh prefix
 to the exporter because it replaces all three files.
 
 ```sh
+set -e
 export OMP_NUM_THREADS=32 PERFECT_HASH_PILOT_CUDA=0
 manifest=examples/hpc-sparse-and-kmer/ptrhash/Cargo.toml
 RUSTFLAGS="-C target-cpu=native" cargo build --release --locked --manifest-path "$manifest"
 prefix=$(mktemp -d)/input
 build/sparse/sparse-bench export 10000000 10000000 0 "$prefix"
 build/sparse/sparse-bench keys 10000000 10000000 0 > cpu.csv
-build/sparse/sparse-pthash keys 10000000 10000000 0 | tail -n +2 >> cpu.csv
+build/sparse/sparse-pthash keys 10000000 10000000 0 > pt.csv
+tail -n +2 pt.csv >> cpu.csv
 examples/hpc-sparse-and-kmer/ptrhash/target/release/ptr-baseline "$prefix" 32 7 >> cpu.csv
 python3 examples/hpc-sparse-and-kmer/compare.py ptrhash checked < cpu.csv
 build/sparse/sparse-gpu keys 10000000 10000000 0
 ```
+
+To add the cross-language CTest, reconfigure with
+`-DPTRHASH_BINARY=/absolute/path/to/ptr-baseline` and Python 3 installed.
 
 The exported little-endian arrays are 64-bit keys, 64-bit probes and
 32-bit expected rows. PTHash uses its dense partitioned example with

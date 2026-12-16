@@ -130,3 +130,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 added device assembly, graph and tensor probes, and independent
   PTHash and PtrHash controls. Added Matrix Market fixtures and exact
   integer crossover checks. Partition CPU batches across the OpenMP team.
+- 2026-12-15 made CUDA assembly use whole-warp votes and one output per
+  CSR entry. Check fixture exit codes and optional Rust interoperability.

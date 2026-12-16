@@ -36,8 +36,6 @@ if(BUILD_TESTING)
     add_test(NAME sparse.keys COMMAND sparse-bench keys 65536 8193 0)
     add_test(NAME sparse.mixed COMMAND sparse-bench keys 65536 8193 45)
     add_test(NAME sparse.miss COMMAND sparse-bench keys 65536 8193 100)
-    add_test(NAME sparse.reject COMMAND sparse-bench hex 0)
-    set_tests_properties(sparse.reject PROPERTIES PASS_REGULAR_EXPRESSION "number out of range")
     set_tests_properties(sparse.hex sparse.tet sparse.keys sparse.mixed sparse.miss
         PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0" TIMEOUT 60)
 endif()
@@ -51,9 +49,29 @@ if(SPARSE_CUDA)
         CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
     target_compile_features(sparse-gpu PRIVATE cxx_std_17)
     target_compile_definitions(sparse-gpu PRIVATE WITH_CUDA)
-    target_link_libraries(sparse-gpu PRIVATE PerfectHash::PerfectHashOnline
+    target_link_libraries(sparse-gpu PRIVATE ${online}
         PerfectHash::PerfectHashCuda CUDA::cudart OpenMP::OpenMP_CXX)
-    stage_runtime(sparse-gpu PerfectHash::PerfectHashOnline PerfectHash::PerfectHashCuda)
+    stage_runtime(sparse-gpu ${online} PerfectHash::PerfectHashCuda)
+    if(WIN32)
+        set(runtime_name "cudart64_${CUDAToolkit_VERSION_MAJOR}.dll")
+        if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
+            set(runtime_name "cudart64_110.dll")
+        endif()
+        set(runtime_arch x64)
+        if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
+           (NOT MSVC_CXX_ARCHITECTURE_ID AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
+            set(runtime_arch arm64)
+        endif()
+        foreach(dir IN ITEMS "${CUDAToolkit_BIN_DIR}/${runtime_arch}" "${CUDAToolkit_BIN_DIR}")
+            if(EXISTS "${dir}/${runtime_name}")
+                add_custom_command(TARGET sparse-gpu POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${dir}/${runtime_name}" "$<TARGET_FILE_DIR:sparse-gpu>"
+                    VERBATIM)
+                break()
+            endif()
+        endforeach()
+    endif()
     if(CUCO_ROOT)
         target_include_directories(sparse-gpu PRIVATE "${CUCO_ROOT}/include")
         target_compile_definitions(sparse-gpu PRIVATE WITH_CUCO)
@@ -70,27 +88,34 @@ if(PTHASH_ROOT)
 endif()
 
 if(BUILD_TESTING)
+    function(check_command name exe mode arg code expect)
+        if(mode STREQUAL "matrix")
+            set(arg "${CMAKE_CURRENT_SOURCE_DIR}/tests/${arg}.mtx")
+        endif()
+        add_test(NAME ${name} COMMAND ${CMAKE_COMMAND}
+            "-DEXE=$<TARGET_FILE:${exe}>" "-DMODE=${mode}" "-DARG=${arg}"
+            "-DCODE=${code}" "-DEXPECT=${expect}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-command.cmake")
+        set_tests_properties(${name} PROPERTIES TIMEOUT 120
+            ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
+    endfunction()
     function(test_workloads exe kind)
-        add_test(NAME ${kind}.general COMMAND ${exe} matrix "${CMAKE_CURRENT_SOURCE_DIR}/tests/general.mtx")
-        add_test(NAME ${kind}.symmetric COMMAND ${exe} matrix "${CMAKE_CURRENT_SOURCE_DIR}/tests/symmetric.mtx")
-        set_tests_properties(${kind}.general PROPERTIES PASS_REGULAR_EXPRESSION ",assembly,4,5,0,")
-        set_tests_properties(${kind}.symmetric PROPERTIES PASS_REGULAR_EXPRESSION ",assembly,5,5,0,")
+        check_command(${kind}.general ${exe} matrix general 0 ",assembly,4,5,0,")
+        check_command(${kind}.symmetric ${exe} matrix symmetric 0 ",assembly,5,5,0,")
         add_test(NAME ${kind}.graph COMMAND ${exe} graph 65536 4113 50)
         add_test(NAME ${kind}.tensor COMMAND ${exe} tensor 64 65537 90)
         set_tests_properties(${kind}.general ${kind}.symmetric ${kind}.graph ${kind}.tensor
             PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0" TIMEOUT 120)
     endfunction()
     test_workloads(sparse-bench cpu)
-    add_test(NAME sparse.trailing COMMAND sparse-bench matrix
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/trailing.mtx")
-    set_tests_properties(sparse.trailing PROPERTIES
-        ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0"
-        PASS_REGULAR_EXPRESSION "csr,assembly,3,3,0,[0-9]+,36,")
-    add_test(NAME sparse.reject_cuda COMMAND sparse-bench hex 3)
-    set_tests_properties(sparse.reject_cuda PROPERTIES ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1"
-        PASS_REGULAR_EXPRESSION "set PERFECT_HASH_PILOT_CUDA=0")
-    add_test(NAME sparse.invalid COMMAND sparse-bench matrix "${CMAKE_CURRENT_SOURCE_DIR}/tests/invalid.mtx")
-    set_tests_properties(sparse.invalid PROPERTIES PASS_REGULAR_EXPRESSION "invalid matrix coordinate")
+    check_command(sparse.trailing sparse-bench matrix trailing 0
+        "csr,assembly,3,3,0,[0-9]+,36,")
+    check_command(sparse.reject sparse-bench hex 0 1 "number out of range")
+    check_command(sparse.reject_cuda sparse-bench hex 3 1 "set PERFECT_HASH_PILOT_CUDA=0")
+    set_tests_properties(sparse.reject_cuda PROPERTIES
+        ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=1")
+    check_command(sparse.invalid sparse-bench matrix invalid 1 "invalid matrix coordinate")
+    check_command(sparse.extra sparse-bench matrix extra 1 "extra matrix entry")
     if(SPARSE_CUDA)
         test_workloads(sparse-gpu gpu)
         add_test(NAME gpu.hex COMMAND sparse-gpu hex 5)
@@ -110,6 +135,12 @@ endif()
 if(BUILD_TESTING)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        if(PTRHASH_BINARY)
+            add_test(NAME sparse.ptrhash COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptrhash.py"
+                "$<TARGET_FILE:sparse-bench>" "${PTRHASH_BINARY}")
+            set_tests_properties(sparse.ptrhash PROPERTIES TIMEOUT 120)
+        endif()
         add_test(NAME sparse.crossover COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/check.py")
     endif()

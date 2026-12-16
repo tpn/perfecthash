@@ -106,7 +106,8 @@ struct Workload {
             Entry >> Text;
             Row Value = 0;
             const auto End = Text.data()+Text.size();
-            const auto Parsed = std::from_chars(Text.data(), End, Value);
+            const auto Begin = Text.data() + (Text.rfind('+', 0) == 0);
+            const auto Parsed = std::from_chars(Begin, End, Value);
             Require(Parsed.ec == std::errc{} && Parsed.ptr == End &&
                     Value > 0 && Value <= Limit, "invalid matrix coordinate");
             return Value;
@@ -120,6 +121,11 @@ struct Workload {
             if (Shape == "symmetric" && R != C) {
                 Probes.push_back(Pair(C-1, R-1));
             }
+        }
+        while (std::getline(In, Line)) {
+            const auto Start = Line.find_first_not_of(" \t\r");
+            Require(Start == std::string::npos || Line[Start] == '%',
+                    "extra matrix entry");
         }
     }
 

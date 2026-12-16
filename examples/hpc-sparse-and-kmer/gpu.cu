@@ -177,29 +177,35 @@ struct Cuco {
 };
 #endif
 
+// Report the capability of the selected image, including PTX fallback.
+__device__ __constant__ int HasMatch =
+#if __CUDA_ARCH__ >= 700
+    1;
+#else
+    0;
+#endif
+
 template<bool Assembly, bool Group, class Resolve>
 __global__ void Probe(Resolve Lookup, const Key *Probes, Row Q, Row *Out, Row N)
 {
     const Row I = blockIdx.x * blockDim.x + threadIdx.x;
-    if (I < Q) {
-        const Row Id = Lookup(Probes[I]);
-        if constexpr (!Assembly) {
+    const Row Id = I < Q ? Lookup(Probes[I]) : Miss;
+    if constexpr (!Assembly) {
+        if (I < Q) {
             Out[I] = Id;
-        } else if (Id < N) {
-#if __CUDA_ARCH__ >= 700
-            if constexpr (Group) {
-                // A subset of the warp may already have exited. Each
-                // participating group still contributes exactly its size.
-                const unsigned Peers = __match_any_sync(__activemask(), Id);
-                if (int(threadIdx.x % 32) == __ffs(Peers)-1) {
-                    atomicAdd(Out+Id, __popc(Peers));
-                }
-            } else
-#endif
-            {
-                atomicAdd(Out+Id, 1u);
-            }
         }
+    } else if constexpr (Group) {
+#if __CUDA_ARCH__ >= 700
+        // Blocks contain whole warps. Tail lanes match the sentinel
+        // and participate in the vote without contributing an update.
+        static_assert(Block % 32 == 0);
+        const unsigned Peers = __match_any_sync(0xffffffffu, Id);
+        if (Id < N && int(threadIdx.x % 32) == __ffs(Peers)-1) {
+            atomicAdd(Out+Id, __popc(Peers));
+        }
+#endif
+    } else if (Id < N) {
+        atomicAdd(Out+Id, 1u);
     }
 }
 
@@ -222,7 +228,7 @@ struct Device {
 
     explicit Device(const Run &Test)
         : B(Test), W(B.W), N(W.Keys.size()), Q(W.Probes.size()),
-          Keys(W.Keys), Probes(W.Probes), Out(std::max(N,Q)) {}
+          Keys(W.Keys), Probes(W.Probes), Out(W.Assembly ? N : std::max(N,Q)) {}
 
     void Validate() const
     {
@@ -253,11 +259,9 @@ struct Device {
         };
         B.Measure(S, [&] { Pass(false); }, [&] { Validate(); });
         if (Aggregate) {
-            int DeviceId;
-            cudaDeviceProp Props{};
-            Cuda(cudaGetDevice(&DeviceId));
-            Cuda(cudaGetDeviceProperties(&Props, DeviceId));
-            if (Props.major >= 7) {
+            int Supported = 0;
+            Cuda(cudaMemcpyFromSymbol(&Supported, HasMatch, sizeof(Supported)));
+            if (Supported) {
                 S.Method += "-warp";
                 B.Measure(S, [&] { Pass(true); }, [&] { Validate(); });
             }
