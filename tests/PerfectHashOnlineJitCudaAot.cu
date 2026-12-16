@@ -74,7 +74,7 @@ VerifyAot(
     Ph::PLAN Invalid{};
     auto Corrupt = Descriptor;
     if (Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
-        for (unsigned Runs : {0u, 5u}) {
+        for (unsigned Runs = 0; Runs <= 5; ++Runs) {
             if (Runs == Descriptor.RunCount) {
                 continue;
             }

@@ -480,10 +480,6 @@ SelectChm(const DESCRIPTOR &D, bool Smem)
             return SelectHash<Element, FastRange, Bipartite, Native>(
                 D.Info.HashFunctionId, Smem);
         case PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS:
-            if (D.RunCount == 0 &&
-                (D.Info.NumberOfKeys != 1 || D.Info.DownsizeBitmap)) {
-                return {};
-            }
             switch (D.RunCount) {
                 PH_SELECT_RUNS(0);
                 PH_SELECT_RUNS(1);
@@ -547,6 +543,17 @@ Select(const DESCRIPTOR &D, bool Smem)
         return {};
     }
     if (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
+        // Each run starts at a set bit whose lower neighbor is clear.
+        // A truncated count would silently omit bits from every lookup.
+        const uint64_t Bitmap = Info.DownsizeBitmap;
+        unsigned Runs = 0;
+        for (uint64_t Starts = Bitmap & ~(Bitmap << 1); Starts;
+             Starts &= Starts - 1) {
+            ++Runs;
+        }
+        if (Runs != D.RunCount || (!Runs && Info.NumberOfKeys != 1)) {
+            return {};
+        }
         for (auto Shift : D.RunShift) {
             if (Shift >= 64) {
                 return {};
