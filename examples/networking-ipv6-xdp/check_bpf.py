@@ -81,6 +81,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("clang", "objdump", "objcopy", "bpf_include", "arch_include"):
         parser.add_argument(name)
+    parser.add_argument("--uapi")
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--keys", type=Path)
     inputs.add_argument("--synthetic", action="store_true")
@@ -148,6 +149,7 @@ def check_rejections(args, out):
 
 def exercise(args, out):
     source = Path(__file__).with_name("classifier.bpf.c")
+    uapi = ["-I", args.uapi] if args.uapi else []
     modes = ("pilot",) if args.multipart else ("chm", "pilot")
     for mode in modes:
         prefix = out / mode
@@ -164,7 +166,7 @@ def exercise(args, out):
             print(f"parts={match.group(1)}", flush=True)
         run(args.clang, "-target", "bpf", "-O2", "-g", "-Wall", "-Werror",
             "-Werror=declaration-after-statement", "-iquote", args.bpf_include,
-            "-I", args.arch_include, "-include", header, "-c", source, "-o", elf)
+            *uapi, "-I", args.arch_include, "-include", header, "-c", source, "-o", elf)
         run(args.objdump, "-dr", elf)
         run(args.objcopy, "--dump-section", f"xdp={raw}", elf)
         check_graph(raw.read_bytes())

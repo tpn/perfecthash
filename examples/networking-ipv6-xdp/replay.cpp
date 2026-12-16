@@ -212,14 +212,8 @@ Region TryPage(uintptr_t Hint)
     return Region(static_cast<uint8_t *>(Base));
 }
 
-Region MapFrame()
+Region FindGap(std::istream &Maps)
 {
-    for (uintptr_t Hint = Stride; Hint <= Last; Hint += Stride) {
-        if (auto Page = TryPage(Hint)) {
-            return Page;
-        }
-    }
-
     // Try the first page in each gap, skipping entire occupied ranges.
     // The map is a snapshot. Always check the actual returned address.
     const auto Size = sysconf(_SC_PAGESIZE);
@@ -227,7 +221,6 @@ Region MapFrame()
         return {};
     }
     uintptr_t Next = static_cast<uintptr_t>(Size);
-    std::ifstream Maps("/proc/self/maps");
     std::string Line;
     while (Next <= Last && std::getline(Maps, Line)) {
         std::istringstream Range(Line);
@@ -254,6 +247,17 @@ Region MapFrame()
         }
     }
     return {};
+}
+
+Region MapFrame()
+{
+    for (uintptr_t Hint = Stride; Hint <= Last; Hint += Stride) {
+        if (auto Page = TryPage(Hint)) {
+            return Page;
+        }
+    }
+    std::ifstream Maps("/proc/self/maps");
+    return FindGap(Maps);
 }
 
 } // namespace
@@ -299,13 +303,21 @@ try {
             return 77;
         }
     }
-    auto Mapping = MapFrame();
-    if (!Mapping) {
-        throw std::runtime_error("need a low address for the XDP fixture");
+    auto Exercise = [&](Region Mapping) {
+        if (!Mapping) {
+            throw std::runtime_error("need a low address for the XDP fixture");
+        }
+        Frame = Mapping.get();
+        Image = Read(argv[2]);
+        Replay(Vm.get(), Read(argv[3]), AllHits);
+        Frame = nullptr;
+    };
+    Exercise(MapFrame());
+    if (Reserve) {
+        // An unopened stream exercises the fallback without procfs.
+        std::ifstream Unavailable;
+        Exercise(FindGap(Unavailable));
     }
-    Frame = Mapping.get();
-    Image = Read(argv[2]);
-    Replay(Vm.get(), Read(argv[3]), AllHits);
     for (const auto &Page : Reservations) {
         if (!std::all_of(Page.get(), Page.get() + FullFrame,
                          [](uint8_t Byte) { return Byte == 0xA5; })) {

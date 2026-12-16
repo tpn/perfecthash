@@ -119,8 +119,15 @@ other suffixes from 23 through 14. The VM needs an available address
 below 4 GiB to represent the XDP context's data pointers. If the initial
 hints are busy, the harness checks gaps in `/proc/self/maps` with
 non-replacing hints. If procfs is unavailable it tries individual
-pages. Both compilers use `BPF_INCLUDE` for the quoted helper header
-and `ARCH_INCLUDE` for the Linux UAPI headers.
+pages.
+
+BPF Clang uses `BPF_INCLUDE` only for quoted helper headers. To select
+a Linux UAPI tree explicitly, set `BPF_UAPI_INCLUDE` to the parent of
+`linux/bpf.h`. For a combined SDK, set both variables to its include
+directory. For angle-bracket includes BPF Clang searches that UAPI root
+when specified, then `ARCH_INCLUDE`, then its default paths. Native replay
+uses the uBPF SDK and compiler headers, adding `ARCH_INCLUDE` if explicitly
+set or if the initial native build probe fails.
 
 For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
 and writes a header and a matching map image to new files.
@@ -143,7 +150,8 @@ value. An additional pass samples only members and checks that the
 explicit nonmember accounts for exactly one verified miss.
 
 The `occupied-xdp` test replays both classifiers with all 15 preferred
-addresses reserved and checks that their contents are intact. CTest
+addresses reserved. It exercises lookup with and without access to
+the mapping list and checks that the reservations are intact. CTest
 reports a skip if another mapping, such as sanitizer shadow memory,
 prevents the harness from reserving all 15 addresses.
 

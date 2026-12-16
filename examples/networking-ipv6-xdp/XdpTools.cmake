@@ -41,7 +41,7 @@ function(xdp_probe tool path)
         file(REMOVE "${probe}.o")
         execute_process(COMMAND "${path}" -target bpf -O2 -g -Wall -Werror
                                 -Werror=declaration-after-statement
-                                -iquote "${BPF_INCLUDE}" -I "${ARCH_INCLUDE}"
+                                -iquote "${BPF_INCLUDE}" ${uapi_flags} -I "${ARCH_INCLUDE}"
                                 -include "${probe}.h" -c "${classifier}" -o "${probe}.o"
                         RESULT_VARIABLE status ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.o")
@@ -179,7 +179,6 @@ endfunction()
 
 # Check the actual replay source with the same SDK and include order.
 function(xdp_native_check result root)
-    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
     set(libraries ubpf::ubpf)
     if(root)
         # Pass the include as a target property. A plain try_compile
@@ -191,9 +190,7 @@ function(xdp_native_check result root)
                      INTERFACE_INCLUDE_DIRECTORIES "${path}")
         list(APPEND libraries networking-arch-headers)
     endif()
-    try_compile(can_replay "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/replay-check"
-                "${CMAKE_CURRENT_SOURCE_DIR}/replay.cpp" CXX_STANDARD 17
-                LINK_LIBRARIES ${libraries} OUTPUT_VARIABLE log)
+    xdp_check_build(can_replay log replay ${libraries})
     set(${result} "${can_replay}" PARENT_SCOPE)
     set(replay_log "${log}" PARENT_SCOPE)
 endfunction()
@@ -223,6 +220,15 @@ if(NOT BUILD_TESTING)
 endif()
 
 xdp_header(BPF_INCLUDE bpf/bpf_helpers.h)
+set(uapi_flags "")
+if(NOT "${BPF_UAPI_INCLUDE}" STREQUAL "" AND
+   NOT "${BPF_UAPI_INCLUDE}" MATCHES "(^|-)NOTFOUND$")
+    xdp_header(BPF_UAPI_INCLUDE linux/bpf.h)
+    string(REPLACE ";" "\;" uapi "${BPF_UAPI_INCLUDE}")
+    set(uapi_flags "-I;${uapi}")
+else()
+    set(BPF_UAPI_INCLUDE "")
+endif()
 set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/networking-bpf")
 # Exercise the same headers, map declaration and XDP section as replay.
 # These constants describe a small CompactPilot layout for compilation only.

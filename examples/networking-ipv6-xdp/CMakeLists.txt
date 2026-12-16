@@ -94,18 +94,36 @@ if(NETWORKING_TEST_XDP)
     if(NOT TARGET PerfectHash::PerfectHashOnlineCore)
         message(FATAL_ERROR "Install the online SDK from this checkout (see README.md)")
     endif()
-    function(check_xdp_sdk)
+    function(xdp_check_build result log source)
         set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
-        try_compile(sdk_compatible "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/sdk-check"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/emit.cpp" CXX_STANDARD 17
-                    LINK_LIBRARIES PerfectHash::PerfectHashOnlineCore
-                    OUTPUT_VARIABLE sdk_log)
-        if(NOT sdk_compatible)
-            message(FATAL_ERROR "Cannot build emit-ipv4 with the selected PerfectHash SDK. "
-                    "Install the SDK from this checkout (see README.md).\n${sdk_log}")
+        set(configs "${CMAKE_CONFIGURATION_TYPES}")
+        if(NOT configs)
+            # Iterate once even for an empty single-config build type.
+            set(configs single)
         endif()
+        foreach(config IN LISTS configs)
+            if(CMAKE_CONFIGURATION_TYPES)
+                set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
+            else()
+                set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
+            endif()
+            try_compile(compatible "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${source}-check"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/${source}.cpp" CXX_STANDARD 17
+                        LINK_LIBRARIES ${ARGN} OUTPUT_VARIABLE output)
+            if(NOT compatible)
+                set(${result} FALSE PARENT_SCOPE)
+                set(${log} "Configuration '${CMAKE_TRY_COMPILE_CONFIGURATION}'\n${output}"
+                    PARENT_SCOPE)
+                return()
+            endif()
+        endforeach()
+        set(${result} TRUE PARENT_SCOPE)
     endfunction()
-    check_xdp_sdk()
+    xdp_check_build(sdk_compatible sdk_log emit PerfectHash::PerfectHashOnlineCore)
+    if(NOT sdk_compatible)
+        message(FATAL_ERROR "Cannot build emit-ipv4 with the selected PerfectHash SDK. "
+                "Install the SDK from this checkout (see README.md).\n${sdk_log}")
+    endif()
     find_package(ubpf CONFIG REQUIRED)
     add_executable(emit-ipv4 emit.cpp)
     target_compile_features(emit-ipv4 PRIVATE cxx_std_17)
@@ -119,11 +137,11 @@ if(NETWORKING_TEST_XDP)
         test_command(emit-ipv4 emit)
         test_command(replay-ipv4 replay)
         function(add_xdp_replay name input)
-            literal_paths(compiler dump copy BPF_INCLUDE ARCH_INCLUDE input)
+            literal_paths(compiler dump copy BPF_INCLUDE ARCH_INCLUDE BPF_UAPI_INCLUDE input)
             add_test(NAME ${name} COMMAND "${python}" -B
                      "${scripts}/check_bpf.py"
                      "${compiler}" "${dump}" "${copy}"
-                     "${BPF_INCLUDE}" "${ARCH_INCLUDE}" "${input}"
+                     "${BPF_INCLUDE}" "${ARCH_INCLUDE}" "--uapi=${BPF_UAPI_INCLUDE}" "${input}"
                      --commands "${keep_empty}"
                      "${emit_launcher}" "${emit_emulator}" "$<TARGET_FILE:emit-ipv4>"
                      "${replay_launcher}" "${replay_emulator}" "$<TARGET_FILE:replay-ipv4>")
