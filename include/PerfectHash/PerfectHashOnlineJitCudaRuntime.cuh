@@ -509,6 +509,46 @@ SelectGraph(const DESCRIPTOR &D, bool Smem)
     return SelectChm<Element, false, false>(D, Smem);
 }
 
+// Verify the exact extraction schedule before specializing on RunCount.
+// Each skipped zero increases the right shift for all subsequent runs.
+// Set bits fill consecutive positions in the 32-bit output.
+inline bool
+ValidRuns(const DESCRIPTOR &D)
+{
+    uint64_t Bits = D.Info.DownsizeBitmap;
+    unsigned Shift = 0;
+    unsigned Output = 0;
+    if (D.RunCount > 4 || (!D.RunCount && D.Info.NumberOfKeys != 1)) {
+        return false;
+    }
+    for (unsigned I = 0; I < 4; ++I) {
+        uint32_t Mask = 0;
+        if (I < D.RunCount) {
+            if (!Bits) {
+                return false;
+            }
+            while (!(Bits & 1)) {
+                Bits >>= 1;
+                ++Shift;
+            }
+            if (D.RunShift[I] != Shift) {
+                return false;
+            }
+            do {
+                if (Output == 32) {
+                    return false;
+                }
+                Mask |= 1u << Output++;
+                Bits >>= 1;
+            } while (Bits & 1);
+        }
+        if (D.RunShift[I] >= 64 || D.RunMask[I] != Mask) {
+            return false;
+        }
+    }
+    return !Bits;
+}
+
 inline KERNELS
 Select(const DESCRIPTOR &D, bool Smem)
 {
@@ -542,23 +582,8 @@ Select(const DESCRIPTOR &D, bool Smem)
         D.SecondOffset != (Bipartite ? Range : 0)) {
         return {};
     }
-    if (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
-        // Each run starts at a set bit whose lower neighbor is clear.
-        // A truncated count would silently omit bits from every lookup.
-        const uint64_t Bitmap = Info.DownsizeBitmap;
-        unsigned Runs = 0;
-        for (uint64_t Starts = Bitmap & ~(Bitmap << 1); Starts;
-             Starts &= Starts - 1) {
-            ++Runs;
-        }
-        if (Runs != D.RunCount || (!Runs && Info.NumberOfKeys != 1)) {
-            return {};
-        }
-        for (unsigned I = 0; I < 4; ++I) {
-            if (D.RunShift[I] >= 64 || (D.RunMask[I] != 0) != (I < Runs)) {
-                return {};
-            }
-        }
+    if (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS && !ValidRuns(D)) {
+        return {};
     }
     if (Bytes == 2) {
         return SelectGraph<uint16_t>(D, Smem);

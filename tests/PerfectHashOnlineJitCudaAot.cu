@@ -74,26 +74,37 @@ VerifyAot(
     Ph::PLAN Invalid{};
     auto Corrupt = Descriptor;
     if (Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
-        for (unsigned Runs = 0; Runs <= 5; ++Runs) {
-            if (Runs == Descriptor.RunCount) {
-                continue;
-            }
-            Corrupt.RunCount = Runs;
+        auto Reject = [&](const char *Reason) {
             if (Ph::Prepare(Invalid, Corrupt, Count, false) !=
                 cudaErrorInvalidValue) {
-                std::fprintf(stderr, "[%s] accepted %u runs\n", Label, Runs);
+                std::fprintf(stderr, "[%s] accepted %s\n", Label, Reason);
                 std::exit(1);
             }
+            Corrupt = Descriptor;
+        };
+        for (unsigned Runs = 0; Runs <= 5; ++Runs) {
+            if (Runs != Descriptor.RunCount) {
+                Corrupt.RunCount = Runs;
+                Reject("wrong run count");
+            }
         }
-        Corrupt = Descriptor;
-        // Reject both a missing active mask and a stray trailing mask.
-        const unsigned Run = Descriptor.RunCount < 4 ? Descriptor.RunCount : 3;
-        Corrupt.RunMask[Run] = Descriptor.RunCount < 4 ? 1u : 0u;
-        if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue) {
-            std::fprintf(stderr, "[%s] accepted inconsistent run mask\n", Label);
-            std::exit(1);
+        if (Descriptor.RunCount == 2) {
+            Corrupt.RunCount = 1;
+            Corrupt.RunMask[1] = 0;
+            Corrupt.RunShift[1] = 0;
+            Reject("run missing from the bitmap extraction schedule");
         }
-        Corrupt = Descriptor;
+        for (unsigned I = 0; I < 4; ++I) {
+            if (I < Descriptor.RunCount) {
+                Corrupt.RunMask[I] &= Corrupt.RunMask[I] - 1;
+                Reject("truncated run mask");
+                Corrupt.RunShift[I] ^= 1u;
+                Reject("wrong run shift");
+            } else {
+                Corrupt.RunMask[I] = 1u;
+                Reject("trailing run mask");
+            }
+        }
     }
     Corrupt.HashAbiVersion = 0;
     if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue) {
