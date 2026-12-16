@@ -23,3 +23,42 @@ if(BUILD_TESTING)
     add_test(NAME hft-check COMMAND hft-check)
     set_tests_properties(hft-check PROPERTIES TIMEOUT 120)
 endif()
+
+router_target(hft-emit emit.cpp)
+option(HFT_RTL "Run a Verilator scoreboard in CTest" OFF)
+if(BUILD_TESTING AND HFT_RTL)
+    find_program(VERILATOR verilator REQUIRED)
+    set(snapshot "${CMAKE_CURRENT_BINARY_DIR}/snapshot")
+    file(MAKE_DIRECTORY "${snapshot}")
+    add_test(NAME hft-emit COMMAND hft-emit)
+    set_tests_properties(hft-emit PROPERTIES WORKING_DIRECTORY "${snapshot}"
+        FIXTURES_SETUP emitted)
+    add_test(NAME hft-compile COMMAND "${VERILATOR}" --cc --exe --build
+        --top-module router "${CMAKE_CURRENT_SOURCE_DIR}/router.sv"
+        "${CMAKE_CURRENT_SOURCE_DIR}/testbench.cpp")
+    set_tests_properties(hft-compile PROPERTIES WORKING_DIRECTORY "${snapshot}"
+        FIXTURES_REQUIRED emitted FIXTURES_SETUP simulated)
+    add_test(NAME hft-sim COMMAND "${snapshot}/obj_dir/Vrouter")
+    set_tests_properties(hft-sim PROPERTIES WORKING_DIRECTORY "${snapshot}"
+        FIXTURES_REQUIRED simulated)
+endif()
+
+option(HFT_BENCH "Build the Linux latency benchmark" OFF)
+if(HFT_BENCH)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "hft-bench requires Linux affinity and perf events")
+    endif()
+    find_package(Threads REQUIRED)
+    find_package(absl CONFIG REQUIRED)
+    find_package(hdr_histogram CONFIG REQUIRED)
+    find_path(DENSE_INCLUDE ankerl/unordered_dense.h REQUIRED)
+    find_path(ROBIN_INCLUDE tsl/robin_map.h REQUIRED)
+    router_target(hft-bench bench.cpp)
+    target_include_directories(hft-bench SYSTEM PRIVATE ${DENSE_INCLUDE} ${ROBIN_INCLUDE})
+    target_link_libraries(hft-bench PRIVATE absl::flat_hash_map
+        hdr_histogram::hdr_histogram_static)
+    if(BUILD_TESTING)
+        add_test(NAME hft-bench-check COMMAND hft-bench auto 1000 7 10)
+        set_tests_properties(hft-bench-check PROPERTIES TIMEOUT 180)
+    endif()
+endif()

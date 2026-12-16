@@ -43,10 +43,16 @@ int main() try {
             Router route(keys, options, pilot);
             for (bool compiled : {false, true}) {
                 if (compiled) route.compile();
+                bool outside = false;
                 for (std::size_t i = 0; i < keys.size(); ++i) {
                     require(route(keys[i]) == i);
                     require(route(keys[i] ^ (options ? 1 : Key{1} << 63)) == miss);
+                    const auto other = options ? keys[i] + 500 :
+                        ((keys[i] ^ (Key{'A' ^ ' '} << 32)) & ~Key{255}) | 'Z';
+                    require(route(other) == miss);
+                    outside |= route.index(other) >= keys.size();
                 }
+                if (!pilot) require(outside);
             }
         }
     }

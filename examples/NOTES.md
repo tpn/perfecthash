@@ -219,3 +219,8 @@ headers so benchmarks cannot silently use automatic growth.
 Use separate symbol namespaces and validate membership against the original
 64-bit keys. The Chm01 option mask is specific to the synthetic strike grid.
 CompactPilot uses every bit. Test both paths before and after compilation.
+
+The direct equity LUT projects three letters. Its 15-bit projection is
+injective on this particular sequence because 7919 is coprime to 26^3
+and the fixture is shorter than 26^3. Keep the collision check. Report
+the fixed snapshot's initiation interval separately from pipeline latency.

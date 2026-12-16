@@ -158,4 +158,4 @@
 ## HFT ticker routing
 
 - [x] Build and test checked 64-bit equity and option routing.
-- [ ] Compare latency distributions and emit a verified bipartite RTL snapshot.
+- [x] Compare latency distributions and emit a verified bipartite RTL snapshot.
