@@ -112,7 +112,11 @@ if(WIN32)
         list(APPEND runtime_files "${cudart_dll}")
         if(TARGET PerfectHash::PerfectHashCuda)
             get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
-            find_program(dumpbin NAMES dumpbin HINTS "${linker_dir}")
+            function(find_optional_dumpbin)
+                set(CMAKE_FIND_REQUIRED FALSE)
+                find_program(dumpbin NAMES dumpbin HINTS "${linker_dir}")
+            endfunction()
+            find_optional_dumpbin()
             get_filename_component(toolkit "${cudart_dll}" DIRECTORY)
             set(stage_solver COMMAND "${CMAKE_COMMAND}"
                 "-Dsolver=$<TARGET_FILE:PerfectHash::PerfectHashCuda>"

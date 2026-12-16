@@ -148,9 +148,13 @@ class TestModel(unittest.TestCase):
         vocab.extend(["z" * 70, "##x"])
         words.extend(["a" + "x" * 65, "z" * 70, "z" * 71])
         expected.extend([2] + [8] * 65 + [7, 0])
-        self.assertEqual(WordPiece(vocab).encode(words), expected)
-        if MODES:
-            self.assertEqual(WordPiece(vocab, True).encode(words), expected)
+        long_word = "a" * (1 << 20)
+        for gpu in ([False, True] if MODES else [False]):
+            tokenizer = WordPiece(vocab, gpu)
+            self.assertEqual(tokenizer.encode(words), expected)
+            self.assertEqual(tokenizer.encode([long_word, "é" * 101]), [0, 0])
+            self.assertEqual(tokenizer.encode([long_word, "ab", long_word]),
+                             [0, 1, 0])
 
     @unittest.skipUnless(MODES, "CUDA not requested")
     def test_warp(self):

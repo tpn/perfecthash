@@ -137,14 +137,10 @@ __global__ void prefix(Batch b, Ref index, const Piece *pieces, const char *pool
     const Id lane = threadIdx.x % 32;
     const Id start = b.offsets[i], size = b.offsets[i + 1] - start;
     const char *text = b.text + start;
-    Id count = 0, characters = 0;
-    for (Id base = 0; base < size && characters <= 100; base += 32) {
-        const Id j = base + lane;
-        characters += __popc(__ballot_sync(0xffffffffu,
-            j < size && (text[j] & 0xc0) != 0x80));
-    }
-    Id pos = 0;
-    while (pos < size && characters <= 100) {
+    // The host already applied the code-point cutoff. A zero span
+    // has no backing output space and is expanded to [UNK] on the host.
+    Id count = 0, pos = 0;
+    while (pos < size) {
         const Id marker = pos ? 2 : 0;
         Id best = 0;
         for (Id bound = min(longest, size - pos); bound; bound -= min(32u, bound)) {
@@ -224,6 +220,9 @@ struct PrefixGpu final : PrefixDevice {
                                  const std::vector<Id> &ends)
     {
         const Id count = Id(ends.size() - 1);
+        if (text.empty()) {
+            return std::vector<Id>(count, unknown);
+        }
         Buffer<char> data(text.size(), text.data());
         Buffer<Id> offsets(ends.size(), ends.data()), out(text.size()), counts(count);
         const Batch batch{data.data, offsets.data, count, out.data, counts.data};
@@ -236,6 +235,10 @@ struct PrefixGpu final : PrefixDevice {
         cuda_check(cudaMemcpy(lengths.data(), counts.data, counts.size,
                               cudaMemcpyDeviceToHost));
         for (Id i = 0; i < count; ++i) {
+            if (ends[i] == ends[i + 1]) {
+                flat.push_back(unknown);
+                continue;
+            }
             if (lengths[i] == 0 || lengths[i] > ends[i + 1] - ends[i]) {
                 throw std::runtime_error("invalid WordPiece output length");
             }

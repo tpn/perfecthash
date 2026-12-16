@@ -189,3 +189,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   Tested an embedded Unicode line separator in a WordPiece vocabulary.
 - Keep the pilot builder on the host in each command-line runner and
   release verification outputs before starting the next timed trial.
+- Apply the WordPiece code-point limit before upload. A zero-length span
+  retains the position of an over-limit word. Tested all-unknown and mixed
+  batches with a megabyte word. Kept dumpbin optional in strict toolchains.

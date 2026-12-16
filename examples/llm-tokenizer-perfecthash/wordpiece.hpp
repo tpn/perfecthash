@@ -146,16 +146,30 @@ public:
         std::vector<Id> output;
         std::vector<Id> ends{0};
         std::string text;
+        if (words.size() > INT32_MAX) {
+            throw std::invalid_argument("too many WordPiece inputs");
+        }
         for (const auto &word : words) {
-            if (word.empty() || word.size() > INT32_MAX - text.size()) {
-                throw std::invalid_argument("invalid WordPiece input length");
+            if (word.empty()) {
+                throw std::invalid_argument("empty WordPiece input");
             }
+            // At most 400 UTF-8 bytes can fit in 100 code points.
+            const bool reject = word.size() > 400 ||
+                (word.size() > 100 && std::count_if(
+                    word.begin(), word.end(), [](unsigned char c) {
+                        return (c & 0xc0) != 0x80;
+                    }) > 100);
             if (gpu) {
-                text += word;
+                // An empty span preserves the position of an unknown
+                // word without uploading its bytes or reserving output.
+                if (!reject) {
+                    if (word.size() > INT32_MAX - text.size()) {
+                        throw std::invalid_argument("WordPiece batch too large");
+                    }
+                    text += word;
+                }
                 ends.push_back(Id(text.size()));
-            } else if (std::count_if(word.begin(), word.end(), [](unsigned char c) {
-                           return (c & 0xc0) != 0x80;
-                       }) > 100) {
+            } else if (reject) {
                 output.push_back(unknown);
             } else {
                 greedy(word, output);
