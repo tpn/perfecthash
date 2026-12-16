@@ -147,3 +147,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 streamed key output, used a lexical gap to find rare
   exact misses and limited prefix mutations to relevant bytes. Checked
   both query modes with one missing three-byte printable key.
+- 2026-12-15 checked finite query suffixes in fully covered prefix sets,
+  verified sparse exact neighbors and tested Linux rename support separately.

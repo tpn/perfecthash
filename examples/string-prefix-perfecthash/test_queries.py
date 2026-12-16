@@ -3,6 +3,7 @@
 
 """Exercise query generation and the optional benchmark executable."""
 
+import ctypes
 import errno
 import os
 import runpy
@@ -26,6 +27,14 @@ class QueryTest(unittest.TestCase):
         except OSError as error:
             if error.errno in (errno.ENOSYS, errno.ENOTSUP):
                 self.skipTest("filesystem lacks exclusive rename")
+            if sys.platform.startswith("linux") and error.errno == errno.EINVAL:
+                # Linux also returns EINVAL for unknown flags. Independently
+                # probe the kernel's RENAME_NOREPLACE value before skipping.
+                rename = ctypes.CDLL(None, use_errno=True).renameat2
+                other = os.fsencode(Path(root) / "other")
+                result = rename(-100, os.fsencode(stage), -100, other, 1)
+                if result != 0 and ctypes.get_errno() == errno.EINVAL:
+                    self.skipTest("filesystem rejects RENAME_NOREPLACE")
             raise
 
     def test_exclusive_publish(self):
@@ -109,6 +118,9 @@ class QueryTest(unittest.TestCase):
     def test_exact_gap(self):
         miss = runpy.run_path(str(Path(__file__).with_name("queries.py")))["exact_miss"]
         pairs = {chr(a) + chr(b) for a in range(32, 127) for b in range(32, 127)}
+        sparse = miss({"zz"}, 2)
+        self.assertEqual(len(sparse), 2)
+        self.assertEqual(sum(c != "z" for c in sparse), 1)
         for gap in ("  ", " A", "A ", "~~"):
             self.assertEqual(miss(pairs - {gap}, 2), gap)
 
@@ -164,7 +176,7 @@ class QueryTest(unittest.TestCase):
                 self.assertIn(b"no single-byte mutation", result.stderr)
                 self.assertFalse(target.exists())
 
-                path = b"aaaaaaaaa"
+                path = b"a" * 300
                 unreachable = [
                     path[:i] + c
                     for i in range(len(path) + 1)

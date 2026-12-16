@@ -44,7 +44,7 @@ def publish(stage, output):
         raise OSError(error, os.strerror(error), str(output))
 
 
-def shortest_prefixes(keys, shortest):
+def shortest_prefixes(keys, lengths, suffix):
     # Each terminal covers a disjoint lexical interval. In sorted order,
     # only the last retained terminal could cover the next key.
     terminals = []
@@ -52,13 +52,21 @@ def shortest_prefixes(keys, shortest):
         if not terminals or not key.startswith(terminals[-1]):
             terminals.append(key)
 
-    # Count uncovered paths in the implicit trie, stopping at the shortest
-    # possible query. Every uncovered path would need at least one more key.
+    # Every open path needs at least one terminal below it to be covered.
+    # If all paths close, a finite miss must end strictly inside a terminal
+    # and have the generated suffix immediately after a populated length.
     counts = Counter(map(len, terminals))
     paths = 1
-    for depth in range(1, shortest + 1):
+    for depth in range(1, max(counts) + 1):
         paths = paths * 95 - counts[depth]
         if not paths:
+            sizes = set(lengths)
+            for key in terminals:
+                start = key.find(suffix, 0, len(key) - 1)
+                while start != -1:
+                    if start in sizes:
+                        return terminals
+                    start = key.find(suffix, start + 1, len(key) - 1)
             return []
         if paths > len(terminals):
             break
@@ -95,6 +103,8 @@ def exact_miss(ids, width):
             lo = mid + 1
         else:
             hi = mid
+    # Each intermediate string before the first miss is itself a member.
+    # Thus the last step changes exactly one byte of a stored key.
     key = group[0]
     for pos, c in enumerate(digits(lo)):
         if key[pos] != c:
@@ -161,7 +171,7 @@ def main():
         if len(full) == len(lengths):
             parser.error("no single-byte mutation gives a miss")
     if args.miss and suffix:
-        terminals = shortest_prefixes(keys, lengths[-1] + len(suffix))
+        terminals = shortest_prefixes(keys, lengths, suffix)
         if not terminals:
             parser.error("no single-byte mutation gives a miss")
 
@@ -212,8 +222,10 @@ def main():
                 pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
                 key = key[:pos] + chr(rng.randrange(33, 127)) + key[pos + 1 :]
             q = key + suffix
-            if not miss or is_miss(q):
+            if not miss:
                 return oracle(q), q
+            if is_miss(q):
+                return missing, q
         fallback = find_miss()
         if oracle(fallback) != missing:
             raise RuntimeError("mutation oracle mismatch")
