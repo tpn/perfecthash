@@ -228,6 +228,7 @@ HRESULT
 (STDAPICALLTYPE PREPARE_BULK_CREATE_CSV_FILE)(
     _In_ PPERFECT_HASH_CONTEXT Context,
     _In_ ULONG NumberOfKeysFiles,
+    _In_ LONGLONG RowSize,
     _In_ BOOLEAN FindBestGraph
     );
 typedef PREPARE_BULK_CREATE_CSV_FILE *PPREPARE_BULK_CREATE_CSV_FILE;
@@ -356,6 +357,7 @@ Return Value:
     ULONG KeySizeInBytes;
     ULONGLONG BufferSize = 0;
     ULONGLONG RowBufferSize = 0;
+    LONGLONG CsvRowSize = 0;
     LONG_INTEGER AllocSize;
     ULONG BytesWritten = 0;
     WIN32_FIND_DATAW FindData;
@@ -732,8 +734,21 @@ Return Value:
     //
 
     if (TableCreateFlags.DisableCsvOutputFile == FALSE) {
+
+        //
+        // Reserve space for the fixed columns plus the variable strings.
+        // A common path prefix can occur twice in CommandLineW and
+        // again in KeysFullPath. The writers emit one byte per WCHAR.
+        //
+
+        CsvRowSize = (LONGLONG)RowBufferSize + 2 * MAX_PATH + 1;
+        CsvRowSize += KeysDirectory->Length / sizeof(WCHAR);
+        if (Context->CommandLineW) {
+            CsvRowSize += (LONGLONG)wcslen(Context->CommandLineW);
+        }
         Result = PrepareBulkCreateCsvFile(Context,
                                           NumberOfKeysFiles,
+                                          CsvRowSize,
                                           FindBestGraph);
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashContextBulkCreate_PrepareCsvFile, Result);
@@ -1020,6 +1035,18 @@ Return Value:
         _Analysis_assume_(CsvFile != NULL);
 
         //
+        // Leave completed rows intact if the directory grew between
+        // the initial count and enumeration.
+        //
+
+        if (CsvFile->FileInfo.EndOfFile.QuadPart -
+            CsvFile->NumberOfBytesWritten.QuadPart < CsvRowSize) {
+            Result = PH_E_STRING_BUFFER_OVERFLOW;
+            Terminate = TRUE;
+            goto ReleaseTable;
+        }
+
+        //
         // N.B. The SAL annotations are required to suppress the concurrency
         //      warnings for accessing various best graph members outside of
         //      the critical section (e.g. Context->NewBestGraphCount,
@@ -1202,6 +1229,7 @@ HRESULT
 PrepareBulkCreateCsvFile(
     PPERFECT_HASH_CONTEXT Context,
     ULONG NumberOfKeysFiles,
+    LONGLONG RowSize,
     BOOLEAN FindBestGraph
     )
 /*++
@@ -1219,6 +1247,8 @@ Arguments:
     NumberOfKeysFiles - Supplies the number of keys files anticipated to be
         processed during the bulk create operation.  This is used to derive
         an appropriate file size to use for the .csv file.
+
+    RowSize - Supplies the reserved bytes per row including paths.
 
     FindBestGraph - Supplies a boolean indicating whether or not the "find
         best graph" solving mode is active.  This is used to select the base
@@ -1384,25 +1414,18 @@ Return Value:
     }
 
     //
-    // Heuristically derive an appropriate file size (EndOfFile) to use based
-    // on the length of the header, plus 32 bytes, aligned up to a 32-byte
-    // boundary, then multiplied by the number of keys files.  We then add the
-    // system allocation size, then align the final amount up to this boundary.
-    //
-    // N.B. The resulting file size is very generous; we shouldn't ever come
-    //      close to hitting it in normal operating conditions.  If a large
-    //      number of keys were added to the directory after we did our initial
-    //      count, worst case scenario is that we'll eventually trap when
-    //      writing rows to the .csv file.  The solution to this is: don't
-    //      add large numbers of keys files to the directory when running a
-    //      bulk create operation.
+    // Include the header separately. Keep the aligned mapping within
+    // both pointer range and the signed file size limit.
     //
 
-    EndOfFile.QuadPart = (
-        ALIGN_UP((ULONG_PTR)Header.Length + 32, 32) *
-        (ULONG_PTR)NumberOfKeysFiles
-    );
-    EndOfFile.QuadPart += Context->SystemAllocationGranularity;
+    if (RowSize <= 0 || !NumberOfKeysFiles ||
+        RowSize > ((LONGLONG)(((ULONG_PTR)-1) >> 1) -
+                   Context->SystemAllocationGranularity -
+                   Header.Length) / NumberOfKeysFiles) {
+        Result = PH_E_STRING_BUFFER_OVERFLOW;
+        goto Error;
+    }
+    EndOfFile.QuadPart = RowSize * NumberOfKeysFiles + Header.Length;
     EndOfFile.QuadPart = ALIGN_UP(EndOfFile.QuadPart,
                                   Context->SystemAllocationGranularity);
 

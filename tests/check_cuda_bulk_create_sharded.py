@@ -46,7 +46,11 @@ def check_cancellation(exe, lib, early):
     # Direct BulkCreate must reject a descriptor without shrink/grow seals.
     invalid = keys.parent / "invalid"
     invalid.mkdir()
-    with tempfile.TemporaryFile() as unsealed:
+    with os.fdopen(bulk.create_memfd(), "w+b") as unsealed:
+        unsealed.write(bulk.HEADER.pack(b"PHBOUND1", 2, len(files)))
+        for name in files:
+            unsealed.write(bulk.RECORD.pack(name.encode("ascii"), 0))
+        unsealed.flush()
         fd = unsealed.fileno()
         env[bulk.BOUND_FD] = str(fd)
         proc = subprocess.run(
@@ -139,6 +143,18 @@ def main():
             or len(matched) != 4
         ):
             raise AssertionError(f"Input directories shared a bound: {matched}")
+        # The grouped directory occurs in KeysFullPath and the command.
+        # Together these rows exceed the former header-based mapping.
+        many = keys.parent / "many"
+        many.mkdir()
+        for index in range(80):
+            (many / f"Key{index}.keys").write_bytes(data[: 1040 * 4])
+        deep = keys.parent.joinpath(*["x" * 190] * 10)
+        out = deep / "results"
+        subprocess.run([*cmd[:-2], many, other, out], check=True)
+        summary = json.loads((out / "summary.json").read_text())
+        if len(summary["tables"]) != 81:
+            raise AssertionError("Missing rows in grouped search with long paths")
     return 0
 
 

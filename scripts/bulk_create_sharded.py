@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -125,6 +126,10 @@ def stop_bounds(folder, files, cancel):
 
 
 def command(args, rank, folder, limit):
+    # Preserve scheduler masks verbatim. CUDA can stop enumerating at an
+    # invalid token, so extracting one later token could widen visibility.
+    mask = os.environ.get("CUDA_VISIBLE_DEVICES")
+    ordinal = mask.lower().split(",").index(args.gpus[rank].lower()) if mask else 0
     return [
         str(args.exe),
         str(args.keys),
@@ -134,7 +139,7 @@ def command(args, rank, folder, limit):
         "And",
         "1",
         "--CuConcurrency=1",
-        "--CuDevices=0",
+        f"--CuDevices={ordinal}",
         "--NoFileIo",
         "--SkipTestAfterCreate",
         "--UseFastRange",
@@ -275,7 +280,36 @@ def check_rank(args, files, rank, limit, argv, code):
     return results
 
 
-def run_workers(args, files, env, fd):
+@contextmanager
+def defer_interrupts():
+    """Keep cleanup active from the first temporary link to the last check."""
+    interrupted = False
+
+    def stop(signum, frame):
+        # Defer interruption across Popen until the child is tracked.
+        nonlocal interrupted
+        interrupted = True
+
+    def check_interrupted():
+        if interrupted:
+            raise InterruptedError("search interrupted")
+
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+    # Preserve ignored signals inherited from nohup and background shells.
+    handlers = {
+        s: signal.signal(s, stop)
+        for s in signals
+        if signal.getsignal(s) != signal.SIG_IGN
+    }
+    try:
+        yield check_interrupted
+    finally:
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+    check_interrupted()
+
+
+def run_workers(args, files, env, fd, check_interrupted):
     width = len(args.gpus)
     jobs = []
     for rank, gpu in enumerate(args.gpus):
@@ -287,29 +321,25 @@ def run_workers(args, files, env, fd):
         chm02.write(folder / "argv.json", argv)
 
     workers = []
-    interrupted = False
 
-    def stop(signum, frame):
-        # Defer interruption across Popen until the child is tracked.
-        nonlocal interrupted
-        interrupted = True
+    def validate(rank):
+        check_interrupted()
+        _, _, limit, argv = jobs[rank]
+        try:
+            return check_rank(args, files, rank, limit, argv, workers[rank].returncode)
+        except (ValueError, KeyError, csv.Error) as error:
+            raise ValueError(f"rank {rank}: {error}") from error
 
     def check_stop():
-        if interrupted:
-            raise InterruptedError("search interrupted")
+        check_interrupted()
         if args.timeout and time.monotonic() >= deadline:
             raise TimeoutError(f"workers exceeded {args.timeout} seconds")
 
     env.pop(BOUND_FD, None)
     if fd is not None:
         env[BOUND_FD] = str(fd)
-    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
-    # Preserve ignored signals inherited from nohup and background shells.
-    handlers = {
-        s: signal.signal(s, stop)
-        for s in signals
-        if signal.getsignal(s) != signal.SIG_IGN
-    }
+    checks = {}
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
         deadline = time.monotonic() + args.timeout
         for folder, gpu, _, argv in jobs:
@@ -322,21 +352,28 @@ def run_workers(args, files, env, fd):
                     subprocess.Popen(
                         argv,
                         cwd=folder,
-                        env=dict(env, CUDA_VISIBLE_DEVICES=gpu),
+                        env={"CUDA_VISIBLE_DEVICES": gpu, **env},
                         pass_fds=() if fd is None else (fd,),
                         stdout=stdout,
                         stderr=stderr,
                     )
                 )
-        # Keep CSV and log I/O out of the worker deadline. A large result
-        # file must never delay noticing a stalled or failed peer.
+        # Validate early exits while the main thread watches the remaining
+        # workers. No parser thread starts if everyone finishes together.
         while True:
             pending = False
+            finished = []
             for rank, proc in enumerate(workers):
+                if rank in checks:
+                    if checks[rank].done():
+                        checks[rank].result()  # Raise a validation failure promptly.
+                    continue
                 code = proc.poll()
                 if code is None:
                     pending = True
-                elif code not in (0, 129, 130):
+                elif code in (0, 129, 130):
+                    finished.append(rank)
+                else:
                     folder = jobs[rank][0]
                     raise ValueError(
                         f"rank {rank} exited {code}, see {folder}/stderr.log"
@@ -344,27 +381,20 @@ def run_workers(args, files, env, fd):
             check_stop()
             if not pending:
                 break
+            for rank in finished:
+                checks[rank] = pool.submit(validate, rank)
             time.sleep(0.005)
+        return [
+            checks[r].result() if r in checks else validate(r) for r in range(width)
+        ]
     finally:
-        try:
-            for proc in workers:
-                if proc.poll() is None:
-                    proc.kill()
-            for proc in workers:
-                proc.wait()
-        finally:
-            for sig, handler in handlers.items():
-                signal.signal(sig, handler)
-    if interrupted:
-        raise InterruptedError("search interrupted")
-    results = []
-    for rank, proc in enumerate(workers):
-        _, _, limit, argv = jobs[rank]
-        try:
-            results.append(check_rank(args, files, rank, limit, argv, proc.returncode))
-        except (ValueError, KeyError, csv.Error) as error:
-            raise ValueError(f"rank {rank}: {error}") from error
-    return results
+        # Reap the workers before waiting for any in-progress file reads.
+        for proc in workers:
+            if proc.poll() is None:
+                proc.kill()
+        for proc in workers:
+            proc.wait()
+        pool.shutdown(cancel_futures=True)
 
 
 def combine(files, ranks, fd):
@@ -398,6 +428,7 @@ def combine(files, ranks, fd):
 def group_inputs(directories, output):
     """Keep one worker per GPU across all directories in this invocation."""
     snapshots = [inputs(directory) for directory in directories]
+    output.mkdir(parents=True)
     if len(directories) == 1:
         yield directories[0], snapshots[0], {}
     else:
@@ -479,13 +510,17 @@ def main():
             if not (lib / name).is_file():
                 parser.error(f"missing library: {lib / name}")
     env = chm02.environment(str(lib))
-    args.output.mkdir(parents=True)
-    with group_inputs(directories, args.output) as (keys, files, sources):
+    # Multiple inputs are staged under output with CSV-safe alias names.
+    native_base = directories[0] if len(directories) == 1 else args.output
+    chm02.check_paths(native_base, args.output, [args.exe])
+    with (
+        defer_interrupts() as check_interrupted,
+        group_inputs(directories, args.output) as (keys, files, sources),
+        shared_bounds(files, len(args.gpus), args.cancel) as fd,
+    ):
         args.keys = keys
-        chm02.check_paths(args.keys, args.output, [args.exe])
-        with shared_bounds(files, len(args.gpus), args.cancel) as fd:
-            ranks = run_workers(args, files, env, fd)
-            tables = combine(files, ranks, fd)
+        ranks = run_workers(args, files, env, fd, check_interrupted)
+        tables = combine(files, ranks, fd)
     if sources:
         tables = {sources[k]: row for k, row in tables.items()}
     chm02.write(

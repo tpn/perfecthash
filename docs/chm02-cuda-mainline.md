@@ -136,10 +136,13 @@ python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
 
 * Use one to eight whole GPUs. Ordinals index the inherited
   `CUDA_VISIBLE_DEVICES` list when set. Full `GPU-` UUIDs are accepted
-  directly when unmasked or explicitly listed there. Use one naming scheme
+  directly when unmasked or explicitly listed there. Workers keep an inherited
+  mask intact and select one visible ordinal with `--CuDevices`. Without a
+  mask each worker sees only its requested GPU. Use one naming scheme
   for all devices. The launcher warns on repeated identifiers and mixed
   ordinals and UUIDs. It does not resolve aliases to physical GPUs.
-* Supply a fresh output directory. Use simple ASCII filenames ending in
+* Supply a fresh output directory. The launcher checks inputs and command
+  paths before creating it. Use simple ASCII filenames ending in
   `.keys` with an initial letter or underscore. Subsequent characters may
   include digits, dots, hyphens and underscores. Keep the inputs unchanged.
 * The decimal Philox seed defaults to 12345. The global cap per file defaults
@@ -147,8 +150,10 @@ python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
   search uses `Chm02 Mulshrolate2RX And`, FastRange and zero resizes.
   `--NoFileIo` disables table and project generation. GPU verification
   stays enabled. With `--timeout N`, the launcher must observe all workers
-  exit within N seconds of starting the group. CSV validation follows
-  outside that deadline. The default of zero disables the timeout.
+  exit within N seconds of starting the group. It checks completed ranks
+  while peers are running. A failed check stops the remaining workers even
+  with the default timeout of zero. Validation may finish after the deadline
+  if all workers have exited.
 
 For `Long.keys`, both commands should report winner 2,409,991 on rank 0.
 The launcher checks the command, geometry, rejection counts, verified seed
@@ -173,7 +178,8 @@ python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
 ```
 
 For multiple directories the launcher makes temporary symbolic links under
-the output directory. `inputs.json` maps the short names in the native CSVs
+the output directory and removes them on completion or handled interruption.
+`inputs.json` maps the short names in the native CSVs
 to the zero-based directory index and filename. The printed results and
 `summary.json` distinguish `0/Example.keys` from `1/Example.keys`. Each
 input has its own attempt budget and winning bound. The workers exit after

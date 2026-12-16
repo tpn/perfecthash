@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise BulkCreate sharding with real processes and simulated solver CSVs."""
 
+import argparse
 import csv
 import fcntl
 import json
@@ -36,7 +37,8 @@ def fake_worker():
     rank = int(Path.cwd().name)
     limit = 6 - rank
     if (
-        os.environ["CUDA_VISIBLE_DEVICES"] != (UUID, "7")[rank]
+        os.environ["CUDA_VISIBLE_DEVICES"] != f"7,{UUID}"
+        or f"--CuDevices={1 - rank}" not in sys.argv
         or f"--CuAttemptShard={rank},2" not in sys.argv
         or f"--AttemptsBeforeTableResize={limit}" not in sys.argv
         or "--MaxNumberOfTableResizes=0" not in sys.argv
@@ -49,12 +51,11 @@ def fake_worker():
         time.sleep(0.005)
     if not peer.exists():
         sys.exit(32)
-    if mode == "timeout":
-        # The first rank exits without a CSV. Check the worker deadline
-        # before parsing its output or waiting for the stalled rank.
-        if rank == 0:
-            sys.exit(0)
+    if rank == 1 and mode in ("timeout", "bad-peer"):
+        # Rank 0 exits with a valid CSV or a missing row. The latter must
+        # stop this worker even when there is no deadline.
         time.sleep(10)
+        sys.exit(32)
     if mode == "nohup" and rank == 1:
         os.kill(os.getppid(), signal.SIGHUP)
     if mode in ("failure", "interrupt", "hangup", "quit"):
@@ -131,7 +132,7 @@ def fake_worker():
     with Path("PerfectHashBulkCreate_1.csv").open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
-        writer.writerows(rows[:-1] if mode == "missing-row" else rows)
+        writer.writerows(rows[:-1] if mode in ("missing-row", "bad-peer") else rows)
     sys.exit(code)
 
 
@@ -171,7 +172,7 @@ class BulkTests(unittest.TestCase):
             "--attempts",
             "11",
             "--timeout",
-            "2" if mode == "timeout" else "8",
+            {"timeout": "2", "bad-peer": "0"}.get(mode, "8"),
             str(self.keys),
             str(out),
         ]
@@ -189,20 +190,22 @@ class BulkTests(unittest.TestCase):
             CUDA_VISIBLE_DEVICES=f"7,{UUID}",
             PH_BULK_BOUND_FD="999",
         )
-        # Keep the test independent of a background shell's signal dispositions.
-        dispositions = {
-            signal.SIGHUP: signal.SIG_IGN if mode == "nohup" else signal.SIG_DFL,
-            signal.SIGQUIT: signal.SIG_DFL,
-            signal.SIGTERM: signal.SIG_DFL,
-        }
-        saved = {s: signal.signal(s, action) for s, action in dispositions.items()}
-        try:
-            proc = subprocess.run(
-                cmd, env=env, capture_output=True, text=True, timeout=15
-            )
-        finally:
-            for s, action in saved.items():
-                signal.signal(s, action)
+
+        # Set dispositions only in this single-threaded test's child.
+        def set_signals():
+            hup = signal.SIG_IGN if mode == "nohup" else signal.SIG_DFL
+            signal.signal(signal.SIGHUP, hup)
+            signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+        proc = subprocess.run(
+            cmd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            preexec_fn=set_signals,
+        )
         if failure:
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn(failure, proc.stderr)
@@ -231,7 +234,11 @@ class BulkTests(unittest.TestCase):
         other.mkdir()
         name = NAMES[0]
         (other / name).write_bytes(b"data")
-        with bulk.group_inputs([self.keys, other], self.root) as (stage, files, names):
+        with bulk.group_inputs([self.keys, other], self.root / "out") as (
+            stage,
+            files,
+            names,
+        ):
             self.assertEqual(len(files), len(NAMES) + 1)
             paths = {source: stage / alias for alias, source in names.items()}
             self.assertEqual(paths[f"1/{name}"].read_bytes(), b"data")
@@ -239,9 +246,18 @@ class BulkTests(unittest.TestCase):
         self.assertFalse(stage.exists())
         with (
             self.assertRaisesRegex(ValueError, "input files changed"),
-            bulk.group_inputs([self.keys], self.root),
+            bulk.group_inputs([self.keys], self.root / "single"),
         ):
             (self.keys / name).unlink()
+
+    def test_invalid_inputs_leave_destination_available(self):
+        self.launch('bad"output', "unsupported double quote")
+        self.assertFalse((self.root / 'bad"output').exists())
+        saved = self.keys.rename(self.root / "saved")
+        self.launch("retry", "no .keys files")
+        self.assertFalse((self.root / "retry").exists())
+        saved.rename(self.keys)
+        self.launch("retry")
 
     def test_multiarch_library_layout(self):
         self.launch("multiarch")
@@ -263,6 +279,7 @@ class BulkTests(unittest.TestCase):
         for mode, expected in (
             ("failure", "rank 1 exited 17"),
             ("timeout", "workers exceeded"),
+            ("bad-peer", "missing CSV inputs"),
             ("interrupt", "interrupted"),
             ("hangup", "interrupted"),
             ("quit", "interrupted"),
@@ -296,6 +313,13 @@ class BulkTests(unittest.TestCase):
             bulk.check_row(result(PREFIX), WINNER, 0, 1, WINNER.limit)
 
     def test_device_mask(self):
+        # Even if CUDA stops before the final entry, the worker sees
+        # the original mask and must request ordinal 2 within that mask.
+        with patch.dict(os.environ, CUDA_VISIBLE_DEVICES="0,999,1"):
+            args = argparse.Namespace(
+                exe=self.exe, keys=self.keys, seed=12345, gpus=bulk.devices("2")
+            )
+            self.assertIn("--CuDevices=2", bulk.command(args, 0, self.root, 8))
         uuid = UUID.replace("1234", "aBcD")
         with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=uuid):
             self.assertEqual(bulk.devices(uuid.upper()), bulk.devices("0"))
