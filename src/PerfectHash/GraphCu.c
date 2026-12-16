@@ -1501,6 +1501,7 @@ PrepareChm02Candidates(
     PPH_CU_DEVICE_CONTEXT Device;
     CU_RESULT CuResult;
     PPH_CU_CALLER_FRAME Caller = &Runtime->BatchCaller;
+    PPH_CU_DEVICE_CONTEXTS Group = Runtime->CuDeviceContexts;
     ULONG Index;
     ULONG Issued = 0;
     ULONG Launched = 0;
@@ -1540,6 +1541,18 @@ PrepareChm02Candidates(
         Table->State.UsingFastRange &&
         Graph->NumberOfVertices <= PH_CU_MAX_WIDE_VERTICES) {
         Width = PH_CU_MAX_WIDE_CANDIDATES;
+
+        //
+        // Splitting one packet across many devices can leave each
+        // below the scratch upgrade threshold. Give each a full
+        // packet, then cap the entire wave by the remaining budget.
+        // Preserve the existing schedule for shards and larger pools.
+        //
+
+        if (!Table->CuAttemptStride &&
+            Count > 1 && Count <= PH_CU_MAX_WIDE_DEVICES) {
+            Width *= Count;
+        }
     }
 
     if (Context->FixedAttempts && Width > Context->FixedAttempts - Total) {
@@ -1607,7 +1620,14 @@ PrepareChm02Candidates(
         if (!Table->CuAttemptStride && Batch.Stride == 2) {
             Batch.Subsequence += Batch.Attempt - 1;
         }
-        Batch.Width = (Width - Issued + Remaining - 1) / Remaining;
+
+        //
+        // A previous worker may accept less or drop out. Never send a
+        // larger packet to another worker. Defer the unissued suffix.
+        //
+
+        Batch.Width = min(PH_CU_MAX_WIDE_CANDIDATES,
+                          (Width - Issued + Remaining - 1) / Remaining);
 
         CuResult = PushChm02Context(Device, Caller);
         if (CU_FAILED(CuResult)) {
@@ -1660,9 +1680,12 @@ PrepareChm02Candidates(
         return Result;
     }
 
+    if (Issued > ARRAYSIZE(Group->Batch)) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
     for (Index = 0; Index < Count; Index++) {
         Device = Runtime->BatchDevices[Index];
-        CopyInline(&Runtime->Batch[Runtime->Available],
+        CopyInline(&Group->Batch[Runtime->Available],
                    Device->BatchResults,
                    Device->BatchWidth * sizeof(PH_CU_CANDIDATE));
         Runtime->Available += Device->BatchWidth;
@@ -1785,8 +1808,10 @@ Return Value:
             }
         }
         if (Runtime->UseBatch) {
+            PPH_CU_DEVICE_CONTEXTS Group = Runtime->CuDeviceContexts;
+
             MAYBE_STOP_GRAPH_SOLVING(Graph);
-            Runtime->Current = &Runtime->Batch[Runtime->Cursor++];
+            Runtime->Current = &Group->Batch[Runtime->Cursor++];
         }
     }
 

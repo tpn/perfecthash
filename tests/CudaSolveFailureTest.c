@@ -536,6 +536,7 @@ typedef struct _BATCH_PROBE {
     BOOLEAN Declined;
     BOOLEAN ReducedRamp;
     BOOLEAN NarrowTail;
+    ULONG Workers;
     ULONG MemoryQueries;
     ULONG DeniedQuery;
     ULONG RowLimit;
@@ -2769,9 +2770,137 @@ Error:
 }
 
 //
+// Observe each initial allocation and upgrade. Fail one of them on
+// request, leaving the other workers' scratch limits unchanged.
+//
+
+static
+CU_RESULT
+STDAPICALLTYPE
+ObserveWorkerMemory(
+    _Out_ PSIZE_T FreeBytes,
+    _Out_ PSIZE_T TotalBytes
+    )
+{
+    if (++Probe.MemoryQueries == Probe.DeniedQuery) {
+        Probe.Injected = TRUE;
+        *FreeBytes = 0;
+        *TotalBytes = 0;
+        return CUDA_SUCCESS;
+    }
+    return Probe.MemoryInfo(FreeBytes, TotalBytes);
+}
+
+//
+// Use real streams and scratch allocations on one ordinal. Reinsert the
+// extra workers just for this test after normal device deduplication.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+ResetWithWideWorkers(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+    PPH_CU_DEVICE_CONTEXT Devices = Runtime->CuDeviceContexts->DeviceContexts;
+    PPH_CU_LAUNCH_BATCH Wide = Runtime->LaunchWideBatch;
+    BOOLEAN Hide = (Probe.Fault == HideWideBatch);
+    BOOLEAN Deny = (Probe.Fault == DenyWideScratch);
+    BOOLEAN Widen = (!Hide && Probe.Workers <= 8);
+    ULONG Index;
+    ULONG Count = 0;
+    ULONG Remaining;
+    ULONG Issued = 0;
+
+    if (!Context->Attempts) {
+        if (Runtime->NumberOfContexts != Probe.Workers ||
+            Runtime->DeviceCount != 1 || Runtime->BatchDevices[0] != Devices) {
+            return E_UNEXPECTED;
+        }
+        for (Index = 1; Index < Probe.Workers; Index++) {
+            Runtime->BatchDevices[Index] = &Devices[Index];
+        }
+        Runtime->DeviceCount = Probe.Workers;
+        if (Deny) {
+            Probe.DeniedQuery = Probe.Workers + 1;
+        } else if (Probe.Fault == DenyLastScratch) {
+            Probe.DeniedQuery = Probe.Workers;
+        }
+    }
+
+    Probe.MemoryInfo = Runtime->MemoryInfo;
+    Runtime->MemoryInfo = ObserveWorkerMemory;
+    if (Hide) {
+        Runtime->LaunchWideBatch = NULL;
+    }
+    Runtime->ValidateBatch = TRUE;
+    Result = OriginalReset(Graph);
+    Runtime->MemoryInfo = Probe.MemoryInfo;
+    Runtime->LaunchWideBatch = Wide;
+    if (Result != PH_S_CONTINUE_GRAPH_SOLVING) {
+        return Result;
+    }
+
+    //
+    // A worker may drop out after trying and failing to reserve even
+    // one row. Still check the attempt budget and the exact winner.
+    //
+
+    if (Runtime->DeviceCount < Probe.Workers && !Probe.Fallback) {
+        for (Index = 0; Index < Probe.Workers; Index++) {
+            if (Devices[Index].BatchScratch) {
+                Count++;
+            }
+        }
+        if (Probe.MemoryQueries != Probe.Workers ||
+            Count != Runtime->DeviceCount) {
+            return E_UNEXPECTED;
+        }
+        Probe.Fallback = TRUE;
+    }
+    if (Runtime->Cursor != 1) {
+        return Result;
+    }
+    Remaining = Context->ResizeTableThreshold - (ULONG)Graph->Attempt + 1;
+    if (Runtime->Available > Remaining) {
+        return E_UNEXPECTED;
+    }
+    if (Graph->Attempt <= PH_CU_WIDEN_AFTER_ATTEMPTS ||
+        Probe.Published || Probe.Fallback) {
+        return Result;
+    }
+    for (Index = 0; Index < Probe.Workers; Index++) {
+        PPH_CU_DEVICE_CONTEXT Device = &Devices[Index];
+        ULONG Width = Device->BatchWidth;
+
+        if ((Widen && !Device->TriedWideBatch) ||
+            (Deny && !Index && (!Probe.Injected || Device->WideBatch)) ||
+            (Widen && Device->WideBatch &&
+             Width != PH_CU_MAX_WIDE_CANDIDATES) ||
+            (!Device->WideBatch && Width > PH_CU_MAX_CANDIDATES)) {
+            return E_UNEXPECTED;
+        }
+        Issued += Width;
+    }
+    if (Runtime->Available != Issued ||
+        (Widen && Probe.MemoryQueries != Probe.Workers * 2) ||
+        (Hide && Issued > PH_CU_MAX_CANDIDATES) ||
+        (!Widen && Issued > PH_CU_MAX_WIDE_CANDIDATES)) {
+        return E_UNEXPECTED;
+    }
+    Probe.Published = TRUE;
+    return Result;
+}
+
+//
 // The first acyclic graph for these sorted keys is attempt 1,900, inside
 // a partial final wave. Stopping at 1,848 leaves a final 32-candidate V1
-// packet on wide scratch. Replay each committed candidate with scalar CUDA.
+// packet on wide scratch. A limit of 2,072 allows a full 1,024-candidate
+// wave at eight workers. Replay each committed candidate with scalar CUDA.
 //
 
 static
@@ -2783,18 +2912,29 @@ CheckWideBatch(
     const struct {
         BATCH_FAULT Fault;
         ULONG Limit;
+        ULONG Workers;
     } Cases[] = {
-        { ObserveWideBatch, 1899 },
-        { ObserveWideBatch, 1848 },
-        { ObserveWideBatch, 1900 },
-        { HideWideBatch, 1900 },
-        { DenyWideScratch, 1900 }
+        { ObserveWideBatch, 1899, 1 },
+        { ObserveWideBatch, 1848, 1 },
+        { ObserveWideBatch, 1900, 1 },
+        { HideWideBatch, 1900, 1 },
+        { DenyWideScratch, 1900, 1 },
+        { ObserveWideBatch, 1899, 2 },
+        { ObserveWideBatch, 1900, 2 },
+        { HideWideBatch, 1900, 2 },
+        { DenyWideScratch, 1900, 2 },
+        { DenyLastScratch, 1900, 2 },
+        { ObserveWideBatch, 2072, 8 },
+        { ObserveWideBatch, 2072, 9 }
     };
     ULONG Keys[3008];
     ULONG Index;
     ULONG Offset;
-    ULONG Ordinal = Online->CuDeviceOrdinal;
-    HRESULT Result = BatchSupport(Ordinal);
+    ULONG Ordinals[9];
+    ULONG Processors = GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS);
+    const char *Limit = getenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY");
+    ULONGLONG Cap = (Limit ? strtoull(Limit, NULL, 10) : 0);
+    HRESULT Result = BatchSupport(Online->CuDeviceOrdinal);
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
@@ -2812,7 +2952,10 @@ CheckWideBatch(
         return FAILED(Result) ? 1 : 0;
     }
 
-    InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
+    for (Index = 0; Index < ARRAYSIZE(Ordinals); Index++) {
+        Ordinals[Index] = Online->CuDeviceOrdinal;
+    }
+    InitializeTableOptions(1, Ordinals, &Flags, &Create, Params);
     Flags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
     Create.NumberOfElements = 6;
     Params[2].Id = TableCreateParameterRngSeedId;
@@ -2821,8 +2964,16 @@ CheckWideBatch(
     Params[4].AsULong = 0;
     Params[5].Id = TableCreateParameterAttemptsBeforeTableResizeId;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
+        ULONG Workers = Cases[Index].Workers;
+
+        if (Workers > 1 && (Workers > Processors || (Cap && Workers > Cap))) {
+            continue;
+        }
+        Params[0].AsULong = Workers;
+        Params[3].AsValueArray.NumberOfValues = Workers;
         Params[5].AsULong = Cases[Index].Limit;
         memset(&Probe, 0, sizeof(Probe));
+        Probe.Workers = Workers;
         Probe.Fault = Cases[Index].Fault;
 
         //
@@ -2832,7 +2983,8 @@ CheckWideBatch(
 
         Probe.ClampSms = (Cases[Index].Limit == 1899);
         OriginalReset = GraphCuInterface.Reset;
-        GraphCuInterface.Reset = ResetWithBatchCheck;
+        GraphCuInterface.Reset = (Workers > 1 ? ResetWithWideWorkers :
+                                                ResetWithBatchCheck);
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
             Online->Online,
             PerfectHashChm02AlgorithmId,
@@ -2844,11 +2996,17 @@ CheckWideBatch(
             NULL,
             &Flags,
             &Create,
-            1,
+            Workers,
             &Table
         );
         GraphCuInterface.Reset = OriginalReset;
-        if (!Probe.LaunchMask) {
+        if (Workers > 1) {
+            if ((!Probe.Published && !Probe.Fallback) ||
+                (Probe.Fault == DenyLastScratch &&
+                 (!Probe.Fallback || !Probe.Injected))) {
+                goto Error;
+            }
+        } else if (!Probe.LaunchMask) {
             if (Probe.Declined) {
                 fprintf(stderr, "Skipping batch check: V1 declined.\n");
             } else if (Probe.Fallback) {

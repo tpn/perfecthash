@@ -20,9 +20,13 @@ neighbor. This keeps concurrent removals at a high-degree vertex from
 retrying the same compare-and-swap loop.
 
 For FastRange first-winner solves that skip memory coverage, the solver
-can screen up to 128 candidates per batch starting with the first batch
-after 1,024 failed attempts at the current size. This applies to graphs
-with at most 32,768 vertices.
+widens batches after 1,024 failed attempts at the current size on graphs
+with at most 32,768 vertices. A single process with up to eight eligible
+devices can screen up to 128 candidates per device in one wave. Larger
+device pools and searches using `--CuAttemptShard` keep the limit of 128
+per wave. The solver caps the whole wave at the remaining attempt budget
+and consumes results in order, even when one device accepts less work.
+
 Each device can use up to 64 resident rows, or 16 MiB of vertex scratch.
 When growing scratch, the solver retains the original allocation (up to
 8 MiB of vertex scratch) until the new one succeeds. If memory is tight,

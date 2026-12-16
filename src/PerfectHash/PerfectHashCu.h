@@ -236,6 +236,7 @@ typedef struct _PH_CU_KERNEL {
 #define PH_CU_MAX_WIDE_VERTICES \
     ((16u << 20) / (PH_CU_MAX_WIDE_ROWS * sizeof(ULONGLONG)))
 #define PH_CU_WIDEN_AFTER_ATTEMPTS 1024u
+#define PH_CU_MAX_WIDE_DEVICES 8u
 
 typedef struct _PH_CU_CANDIDATE {
     ULONG Seeds[5];
@@ -602,6 +603,12 @@ typedef struct _PH_CU_DEVICE_CONTEXTS {
     LONG NumberOfDeviceContexts;
     LONG Padding;
 
+    //
+    // Keep the ordered prefix in this heap allocation. Worker layout
+    // checks construct a temporary runtime context on the caller's stack.
+    //
+
+    PH_CU_CANDIDATE Batch[PH_CU_MAX_WIDE_CANDIDATES * PH_CU_MAX_WIDE_DEVICES];
     PH_CU_DEVICE_CONTEXT DeviceContexts[ANYSIZE_ARRAY];
 } PH_CU_DEVICE_CONTEXTS;
 typedef PH_CU_DEVICE_CONTEXTS *PPH_CU_DEVICE_CONTEXTS;
@@ -694,7 +701,6 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PH_CU_CALLER_FRAME BatchCaller;
     PPH_CU_DEVICE_CONTEXT BatchDevices[PH_CU_MAX_CANDIDATES];
     PPH_CU_CANDIDATE Current;
-    PH_CU_CANDIDATE Batch[PH_CU_MAX_WIDE_CANDIDATES];
     ULONG DeviceCount;
     ULONG Cursor;
     ULONG Available;
