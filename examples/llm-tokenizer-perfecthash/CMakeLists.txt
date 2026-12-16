@@ -15,7 +15,8 @@ if(BUILD_TESTING)
     add_test(NAME bpe.restore COMMAND bpe-restore-test)
     if(UNIX AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME bpe.runtime COMMAND Python::Interpreter
-            "${CMAKE_CURRENT_SOURCE_DIR}/runtime_test.py" "${CMAKE_COMMAND}")
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime_test.py" "${CMAKE_COMMAND}"
+            -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}")
     endif()
     add_test(NAME bpe.offline COMMAND Python::Interpreter
              "${CMAKE_CURRENT_SOURCE_DIR}/offline.py")
@@ -122,29 +123,16 @@ if(WIN32)
             endif()
         endif()
         list(APPEND runtime_files "${cudart_dll}")
-        if(TARGET PerfectHash::PerfectHashCuda)
-            get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
-            function(find_optional_dumpbin)
-                set(CMAKE_FIND_REQUIRED FALSE)
-                find_program(dumpbin NAMES dumpbin HINTS "${linker_dir}")
-            endfunction()
-            find_optional_dumpbin()
-            get_filename_component(toolkit "${cudart_dll}" DIRECTORY)
-            set(stage_solver COMMAND "${CMAKE_COMMAND}"
-                "-Dsolver=$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
-                "-Dout=$<TARGET_FILE_DIR:ph_bpe>"
-                "-Darch=${arch}" "-Dstartup=${runtime_name}" "-Dtoolkit=${toolkit}"
-                "-Dconfigured_dumpbin=${dumpbin}" "-Dlinker_dir=${linker_dir}"
-                "-Dobjdump=${CMAKE_OBJDUMP}"
-                -P "${CMAKE_CURRENT_SOURCE_DIR}/StageSolverRuntime.cmake")
-        endif()
     endif()
     add_custom_target(bpe-runtime
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ph_bpe>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${runtime_files} "$<TARGET_FILE_DIR:ph_bpe>"
-        ${stage_solver}
         DEPENDS ${runtime_files}
         VERBATIM)
+    if(BPE_CUDA AND TARGET PerfectHash::PerfectHashCuda)
+        stage_solver_runtime(bpe-runtime "$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
+            "$<TARGET_FILE_DIR:ph_bpe>" "${arch}" "${runtime_name}" "${cudart_dll}")
+    endif()
     add_dependencies(ph_bpe bpe-runtime)
 endif()

@@ -54,6 +54,34 @@ def check(arch, target, foreign):
             [sys.argv[1], f"-Dsource={stage.parent}", f"-Darch={arch}",
              f"-Dname={name}", "-P", str(discover)], cwd=root, check=True,
         )
+        # Generate and run the actual custom command. The inspector is
+        # present on PATH only at configure time.
+        tools = root / "configured["
+        tools.mkdir()
+        dumpbin = tools / "dumpbin"
+        dumpbin.write_text(f"#!/bin/sh\nprintf 'Imports\\n  {name}\\n'\n")
+        dumpbin.chmod(0o700)
+        (root / "CMakeLists.txt").write_text(
+            'cmake_minimum_required(VERSION 3.20)\n'
+            'project(staging NONE)\n'
+            'include("${source}/RuntimeMachine.cmake")\n'
+            'add_custom_target(stage ALL)\n'
+            'stage_solver_runtime(stage "${solver}" "${out}" "${arch}"\n'
+            '    cudart64_13.dll "${toolkit}/cudart64_13.dll")\n'
+        )
+        subprocess.run(
+            [*sys.argv[1:], "-S", ".", "-B", "build", f"-Dsource={stage.parent}",
+             f"-Dsolver={solver}", f"-Dout={root / 'out'}", f"-Darch={arch}",
+             f"-Dtoolkit={root / 'bin'}"], cwd=root,
+            env=dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}"),
+            check=True,
+        )
+        subprocess.run([sys.argv[1], "--build", "build"], cwd=root, check=True)
+        staged = root / "out" / name
+        if staged.read_bytes() != fixture(target):
+            raise RuntimeError("Generated build failed to stage the solver runtime")
+        staged.unlink()
+
         for folder, command in [
             ("stale", "exit 1"),
             ("valid tools", f"printf 'Imports\\n  DLL Name: {name}\\n'"),
@@ -61,11 +89,17 @@ def check(arch, target, foreign):
             inspector = root / folder / "objdump"
             inspector.write_text("#!/bin/sh\n" + command + "\n")
             inspector.chmod(0o700)
-        for tools, runtime in [("valid tools", "bin"), ("tools[", "bin]")]:
+        # Splitting the POSIX path at a semicolon would let this directory
+        # shadow the real DLL, even though it is absent from PATH.
+        shadow = root / "shadow["
+        shadow.mkdir()
+        (shadow / name).write_bytes(fixture(target) + b"wrong directory")
+        for tools, runtime in [("valid tools", "bin"),
+                               ("tools;inspect[", "bin;runtime]")]:
             if tools != "valid tools":
                 (root / "valid tools").rename(root / tools)
                 (root / "bin").rename(root / runtime)
-            search = f"stale:odd[:{tools}:odd]:{runtime}"
+            search = f"stale:odd[:{tools}:odd]:vendor;shadow[:{runtime}"
             subprocess.run(
                 [sys.argv[1], f"-Dsolver={solver}", f"-Dout={root / 'out'}",
                  "-Dtoolkit=dir[", f"-Darch={arch}", "-Dstartup=cudart64_13.dll",

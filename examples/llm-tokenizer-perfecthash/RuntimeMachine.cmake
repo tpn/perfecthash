@@ -56,3 +56,20 @@ function(find_toolkit_runtime name arch result)
         endif()
     endforeach()
 endfunction()
+
+# Keep each argument quoted through command generation. Storing a complete
+# command in a CMake list can join arguments after a bracketed tool path.
+function(stage_solver_runtime target solver out arch startup dll)
+    get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
+    get_filename_component(toolkit "${dll}" DIRECTORY)
+    set(CMAKE_FIND_REQUIRED FALSE)
+    find_program(dumpbin NAMES dumpbin HINTS "${linker_dir}")
+    add_custom_command(TARGET "${target}" POST_BUILD
+        COMMAND "${CMAKE_COMMAND}"
+            "-Dsolver=${solver}" "-Dout=${out}" "-Darch=${arch}"
+            "-Dstartup=${startup}" "-Dtoolkit=${toolkit}"
+            "-Dconfigured_dumpbin=${dumpbin}" "-Dlinker_dir=${linker_dir}"
+            "-Dobjdump=${CMAKE_OBJDUMP}"
+            -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/StageSolverRuntime.cmake"
+        VERBATIM)
+endfunction()

@@ -162,3 +162,4 @@
 - [x] Check optional solver runtime staging and preserve training newlines.
 - [x] Warm the regex split and check long GPU pieces and ordered slots.
 - [x] Keep usable bracketed tool and runtime directories in PATH.
+- [x] Keep POSIX search entries intact for Windows cross-builds.
