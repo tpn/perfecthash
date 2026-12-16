@@ -113,11 +113,12 @@ files local. They include machine information.
 ### Cook
 
 Unset `PH_DEBUG_CUDA_CHM02` and `PH_VERIFY_CUDA_BATCH` before cooking.
-Logging and replaying candidates distort setup times. Choose a new
-output directory. For non-ASCII scene paths and CSV delimiters, the
-cooker stages solver files in the system temporary directory. Choose
-an ASCII temporary path without commas on the same storage. Moving
-the diagnostics to the output directory is outside the timer.
+Logging and replaying candidates distort setup times. A zero-prefixed
+batch verification setting also disables replay. The cooker also
+checks for forced CUDA launch modes, blocking launches and loader
+interposition as in `scripts/benchmark_chm02.py`. Choose a new output
+directory. The solver writes its artifacts there, and the cooker
+reads metrics up to the unquoted path field in each report.
 
 The grid dimensions 256, 1024 and 4096
 produce 100,352, 1,002,528 and 9,999,392 bricks respectively. The fixture

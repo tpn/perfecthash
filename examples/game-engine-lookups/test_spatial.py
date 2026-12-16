@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from cook import cook, cook_keys, spread
+from cook import FORCED, LOADER, cook, cook_keys, read_metrics, spread
 
 
 def check(bench, root, cuco):
@@ -79,7 +79,17 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         exe = Path(sys.argv[1]).resolve(strict=True)
-        for flag in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH"):
+        report = directory / "path.csv"
+        report.write_bytes(b'Seed1,KeysFullPath,CommandLineW\n7,a,b\r\0,"x"\n')
+        if read_metrics(report) != {"Seed1": "7"}:
+            raise ValueError("path corrupted solver metrics")
+        report.write_bytes(b'Seed1,KeysFullPath,CommandLineW\n7,path,""a \rb""\n')
+        if read_metrics(report) != {"Seed1": "7"}:
+            raise ValueError("command line corrupted solver metrics")
+        flags = FORCED + LOADER + ("PH_DEBUG_CUDA_CHM02", "CUDA_LAUNCH_BLOCKING")
+        for flag in flags:
+            os.environ.pop(flag, None)
+        for flag in flags:
             with patch.dict(os.environ, {flag: "1"}):
                 try:
                     cook_keys(directory, exe, 256, np.array([], dtype="<u8"))
@@ -90,7 +100,8 @@ if __name__ == "__main__":
                     raise ValueError(f"accepted {flag}")
         scene = directory / ("café-不" if sys.platform == "win32" else "a,b")
         scene.mkdir()
-        cook(scene, exe, 256)
+        with patch.dict(os.environ, {"PH_VERIFY_CUDA_BATCH": "0"}):
+            cook(scene, exe, 256)
         if not (scene / "Shell0.keys").is_file() or not any(
                 (scene / "sector0").glob("PerfectHash*.csv")):
             raise ValueError("solver diagnostics missing from scene")
