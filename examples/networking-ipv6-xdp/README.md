@@ -15,6 +15,8 @@ Run from this directory on a Unix-like host with a single-config build.
 Use fresh output paths. The two collectors below are separate views.
 
 ```sh
+(
+set -e
 archive=https://archive.routeviews.org
 rib=bgpdata/2025.12/RIBS/rib.20251201.0000.bz2
 curl -fSL "$archive/route-views6/$rib" -o build/v6.bz2
@@ -24,6 +26,7 @@ python3 extract_rib.py 6 build/v6.bz2 build/v6.bin >build/v6.csv
 python3 extract_rib.py 4 build/v4.bz2 build/v4.bin >build/v4.csv
 build/route-check 6 build/v6.bin
 build/route-check 4 build/v4.bin
+)
 ```
 
 The extractor reads [TABLE_DUMP_V2](https://www.rfc-editor.org/rfc/rfc6396#section-4.3)
