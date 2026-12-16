@@ -147,3 +147,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 preserved PTHash export while checking its benchmark bounds,
   covered unset CPU selection and slot accounting, accepted whitespace
   between matrix header fields and released duplicate mesh storage.
+- 2026-12-15 counted reference contributions in sorted order to avoid a
+  search per update. Pinned the asymmetric fixture to its coordinate
+  fingerprint and documented the ELL setup and kernel loading costs.

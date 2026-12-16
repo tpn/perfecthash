@@ -82,7 +82,8 @@ on the host that will run them.
 
 - CSR and ELL search sorted row columns. ELL includes the row starts and
   pads to the maximum width, skipping layouts above eight times the
-  number of unique entries. The cached scatter method pays for a binary search per
+  number of unique entries. GPU ELL setup includes host padding and
+  uploading the padded columns. Cached scatter pays for a binary search per
   contribution at setup. The assembly payload is the dense 32-bit count
   array. CompactPilot needs a 32-bit slot-to-row permutation per key.
   Compare plain Pilot to the other methods for one atomic per update.
@@ -111,6 +112,11 @@ on the host that will run them.
   of the index and only the CSR counters count as payload.
 - Thread count zero denotes a CUDA run. GPU timing includes launch and
   completion, with input uploads and output validation outside the interval.
+
+Each setup is one observation in a fixed order. With lazy CUDA module
+loading, the first layout that launches a shared kernel may also pay its
+loading cost. Split Pilot runs before packed Pilot. To isolate this effect,
+repeat the whole command with `CUDA_MODULE_LOADING=EAGER`.
 
 The reported array sizes describe the representation required for a pass.
 They exclude retained reference arrays. Peak construction memory can be

@@ -180,21 +180,30 @@ struct Workload {
 
     void Assemble()
     {
+        Require(!Probes.empty(), "empty assembly workload");
         Assembly = true;
         // Release duplicate coordinates before allocating CSR and indexes.
         {
             auto Sorted = Probes;
             std::sort(Sorted.begin(), Sorted.end());
-            const auto End = std::unique(Sorted.begin(), Sorted.end());
-            if (End == Sorted.end()) {
-                Keys.swap(Sorted);
-            } else {
-                Keys.assign(Sorted.begin(), End);
+            size_t Unique = 1;
+            for (size_t I = 1; I < Sorted.size(); ++I) {
+                Unique += Sorted[I] != Sorted[I-1];
             }
-        }
-        Expected.resize(Keys.size());
-        for (Key K : Probes) {
-            ++Expected[std::lower_bound(Keys.begin(), Keys.end(), K) - Keys.begin()];
+            if (Unique == Sorted.size()) {
+                Keys.swap(Sorted);
+                Expected.assign(Unique, 1);
+            } else {
+                Keys.reserve(Unique);
+                Expected.reserve(Unique);
+                for (Key K : Sorted) {
+                    if (Keys.empty() || Keys.back() != K) {
+                        Keys.push_back(K);
+                        Expected.push_back(0);
+                    }
+                    ++Expected.back();
+                }
+            }
         }
         Csr();
     }

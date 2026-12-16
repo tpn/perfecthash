@@ -136,7 +136,10 @@ if(BUILD_TESTING)
                 endif()
             endforeach()
         endif()
-        check_command(${kind}.general ${exe} matrix general 0 "${prefix},assembly,4,5,0,")
+        # Pin the general fixture to the zero-based pairs (0,3), (2,1),
+        # (2,1), (3,3), (0,0). Transposing rows and columns changes this hash.
+        check_command(${kind}.general ${exe} matrix general 0
+            "${prefix},assembly,4,5,0,[0-9,]+,1404666441495382389[^0-9]")
         check_command(${kind}.symmetric ${exe} matrix symmetric 0 ",assembly,5,5,0,")
         add_test(NAME ${kind}.graph COMMAND ${exe} graph 65536 4113 50)
         add_test(NAME ${kind}.tensor COMMAND ${exe} tensor 64 65537 90)
