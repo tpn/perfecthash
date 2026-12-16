@@ -80,6 +80,26 @@ def check(bench, assembler, folder):
         text = run(*offline_args, "--source-out", "/dev/stdout", offline=True)
         if ".target sm_80" not in text:
             raise RuntimeError("Expected PTX on the output pipe")
+    if os.name == "posix" and os.geteuid() != 0:
+        private = folder / "private"
+        private.mkdir()
+        probe = private / "probe.bin"
+        probe.write_bytes(mixed.read_bytes())
+        link = folder / "probe-link"
+        try:
+            os.link(probe, link)
+        except OSError as error:
+            print(f"Private probe link check unavailable ({error})")
+        else:
+            private.chmod(0)
+            try:
+                if not os.access(private, os.X_OK):
+                    run(*offline_args[:-1], probe, "--source-out", link, offline=True,
+                        error="Cannot inspect input for --source-out")
+                    if link.read_bytes() != mixed.read_bytes():
+                        raise RuntimeError("Offline emission changed a protected probe")
+            finally:
+                private.chmod(0o700)
     for pilot in (False, True):
         if pilot:
             common = ["--compact-pilot", "--lookup-mode", "smem", "--keys-file", hits,

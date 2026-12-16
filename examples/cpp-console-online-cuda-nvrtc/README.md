@@ -299,8 +299,11 @@ python3 examples/cpp-console-online-cuda-nvrtc/precompile.py lookup.ptx -o looku
 
 `--emit-only-sm` skips GPU initialization, probe generation, launching
 and timing. Specify `--probe-keys-file` to emit membership checks even
-when the probe file is only available at runtime. Offline emission never
-opens it. Use a separate output file for the package, including when
+when the probe file is only available at runtime. Offline emission does
+not read probe keys. It may open an existing file to check its identity.
+An absent probe file is allowed. If permissions prevent the identity
+check, choose an accessible path or the name of a missing probe file.
+Use a separate output file for the package, including when
 working with hard links.
 
 The executable still needs its linked libraries. Leave GPU solving off, set

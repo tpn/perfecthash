@@ -28,6 +28,7 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cstdio>
@@ -295,7 +296,35 @@ struct options {
   bool verify = true;
 };
 
+// Capture the identity of a disk file without following its name again.
+// Pipes and devices such as /dev/stdout need no truncation.
+struct file_identity {
+  std::uint64_t volume;
+  std::uint64_t index;
+
+  void reject_alias(file_identity const& input) const
+  {
+    if (volume == input.volume && index == input.index) {
+      throw std::runtime_error("--source-out must be separate from the key and probe files");
+    }
+  }
+};
+
+#if defined(_WIN32)
+file_identity disk_identity(HANDLE handle)
+{
+  BY_HANDLE_FILE_INFORMATION info{};
+  if (!GetFileInformationByHandle(handle, &info)) {
+    throw std::runtime_error("Cannot identify --source-out or input file");
+  }
+  return {info.dwVolumeSerialNumber,
+          (std::uint64_t{info.nFileIndexHigh} << 32) | info.nFileIndexLow};
+}
+#endif
+
 struct benchmark_result {
+  std::optional<file_identity> build_file;
+  std::optional<file_identity> probe_file;
   std::string key_source;
   std::string probe_source;
   std::string hash_name;
@@ -657,23 +686,39 @@ std::vector<std::uint64_t> make_random_member_probes(std::vector<std::uint64_t> 
 std::vector<std::uint64_t> load_keys_file(std::string const& path,
                                           std::uint64_t max_keys,
                                           std::uint64_t hard_limit_keys,
-                                          char const* hard_limit_error)
+                                          char const* hard_limit_error,
+                                          std::optional<file_identity>& identity)
 {
-  std::ifstream input(path, std::ios::binary | std::ios::ate);
+  // Record the identity of the file we actually read. A symlink can point
+  // at a different snapshot by the time the solver returns.
+  auto close = [](std::FILE* file) { std::fclose(file); };
+  std::unique_ptr<std::FILE, decltype(close)> input(std::fopen(path.c_str(), "rb"), close);
   if (!input) {
     throw std::runtime_error("Unable to open keys file: " + path);
   }
 
-  auto const size = input.tellg();
-  if (size < 0) {
+#if defined(_WIN32)
+  auto const handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(input.get())));
+  LARGE_INTEGER length{};
+  if (!GetFileSizeEx(handle, &length) || length.QuadPart < 0) {
     throw std::runtime_error("Unable to determine keys file size: " + path);
   }
-  if ((static_cast<std::uint64_t>(size) % sizeof(std::uint64_t)) != 0) {
+  auto const size = static_cast<std::uint64_t>(length.QuadPart);
+  identity = disk_identity(handle);
+#else
+  struct stat info{};
+  if (fstat(fileno(input.get()), &info) || !S_ISREG(info.st_mode) || info.st_size < 0) {
+    throw std::runtime_error("Unable to determine keys file size: " + path);
+  }
+  auto const size = static_cast<std::uint64_t>(info.st_size);
+  identity = file_identity{static_cast<std::uint64_t>(info.st_dev),
+                           static_cast<std::uint64_t>(info.st_ino)};
+#endif
+  if ((size % sizeof(std::uint64_t)) != 0) {
     throw std::runtime_error("Keys file size is not a multiple of 8 bytes: " + path);
   }
 
-  auto const available_keys =
-    static_cast<std::uint64_t>(size) / static_cast<std::uint64_t>(sizeof(std::uint64_t));
+  auto const available_keys = size / sizeof(std::uint64_t);
   auto const keys_to_read =
     (max_keys != 0 && max_keys < available_keys) ? max_keys : available_keys;
   if (keys_to_read > hard_limit_keys || keys_to_read > kMaxAddressableKeys) {
@@ -681,10 +726,8 @@ std::vector<std::uint64_t> load_keys_file(std::string const& path,
   }
 
   std::vector<std::uint64_t> keys(static_cast<std::size_t>(keys_to_read));
-  input.seekg(0, std::ios::beg);
-  input.read(reinterpret_cast<char*>(keys.data()),
-             static_cast<std::streamsize>(keys.size() * sizeof(std::uint64_t)));
-  if (!input) {
+  if (!keys.empty() &&
+      std::fread(keys.data(), sizeof(std::uint64_t), keys.size(), input.get()) != keys.size()) {
     throw std::runtime_error("Unable to read keys file contents: " + path);
   }
 
@@ -3654,26 +3697,7 @@ std::filesystem::path source_path(std::filesystem::path path)
   return error ? path.lexically_normal() : resolved;
 }
 
-// Capture the identity of a disk file without following its name again.
-// Pipes and devices such as /dev/stdout need no truncation.
-struct file_identity {
-  std::uint64_t volume;
-  std::uint64_t index;
-};
-
-#if defined(_WIN32)
-file_identity disk_identity(HANDLE handle)
-{
-  BY_HANDLE_FILE_INFORMATION info{};
-  if (!GetFileInformationByHandle(handle, &info)) {
-    throw std::runtime_error("Cannot identify --source-out or input file");
-  }
-  return {info.dwVolumeSerialNumber,
-          (std::uint64_t{info.nFileIndexHigh} << 32) | info.nFileIndexLow};
-}
-#endif
-
-void prepare_source_file(std::FILE* file, options const& opts)
+void prepare_source_file(std::FILE* file, options const& opts, benchmark_result const& result)
 {
 #if defined(_WIN32)
   auto const fd = _fileno(file);
@@ -3688,6 +3712,10 @@ void prepare_source_file(std::FILE* file, options const& opts)
   file_identity const output{static_cast<std::uint64_t>(status.st_dev),
                              static_cast<std::uint64_t>(status.st_ino)};
 #endif
+  if (result.build_file) { output.reject_alias(*result.build_file); }
+  if (result.probe_file) { output.reject_alias(*result.probe_file); }
+  // Also protect the files currently named by the command line. Only
+  // offline membership allows a missing probe, never an inspection error.
   for (auto const* input : {&opts.keys_file, &opts.probe_keys_file}) {
     if (input->empty()) { continue; }
     bool const optional = opts.emit_only_sm && input == &opts.probe_keys_file;
@@ -3696,22 +3724,23 @@ void prepare_source_file(std::FILE* file, options const& opts)
                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (raw == INVALID_HANDLE_VALUE) {
-      if (optional) { continue; }
+      auto const code = GetLastError();
+      if (optional && (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND)) {
+        continue;
+      }
       throw std::runtime_error("Cannot inspect input for --source-out");
     }
     std::unique_ptr<void, decltype(&CloseHandle)> owner(raw, CloseHandle);
     auto const key = disk_identity(raw);
 #else
     if (stat(input->c_str(), &status)) {
-      if (optional) { continue; }
+      if (optional && (errno == ENOENT || errno == ENOTDIR)) { continue; }
       throw std::runtime_error("Cannot inspect input for --source-out");
     }
     file_identity const key{static_cast<std::uint64_t>(status.st_dev),
                             static_cast<std::uint64_t>(status.st_ino)};
 #endif
-    if (output.volume == key.volume && output.index == key.index) {
-      throw std::runtime_error("--source-out must be separate from the key and probe files");
-    }
+    output.reject_alias(key);
   }
 #if defined(_WIN32)
   auto const error = _chsize_s(fd, 0);
@@ -3721,7 +3750,7 @@ void prepare_source_file(std::FILE* file, options const& opts)
   if (error) { throw std::runtime_error("Cannot truncate --source-out file"); }
 }
 
-void write_source(options const& opts, std::string_view source)
+void write_source(options const& opts, benchmark_result const& result, std::string_view source)
 {
   if (opts.source_out_path.empty()) { return; }
   // Reserve names even for a probe file available only on the target.
@@ -3755,7 +3784,7 @@ void write_source(options const& opts, std::string_view source)
   }
   auto close = [](std::FILE* file) { std::fclose(file); };
   std::unique_ptr<std::FILE, decltype(close)> out(raw, close);
-  prepare_source_file(out.get(), opts);
+  prepare_source_file(out.get(), opts, result);
   auto const written = std::fwrite(source.data(), 1, source.size(), out.get());
   if (std::fclose(out.release()) || written != source.size()) {
     throw std::runtime_error("Failed to write --source-out file: " + opts.source_out_path);
@@ -3863,7 +3892,7 @@ ptx_image emit_rawdog_ptx(options const& opts, PH_ONLINE_JIT_TABLE* table, bench
   result.combined_bytes = result.fragment_bytes;
   result.image_bytes = result.fragment_bytes + 1; // PTX images include the terminating NUL.
   if (opts.dump_fragment) { std::cout << image.get() << "\n"; }
-  write_source(opts, {image.get(), result.fragment_bytes});
+  write_source(opts, result, {image.get(), result.fragment_bytes});
   return image;
 }
 #endif
@@ -3921,7 +3950,7 @@ using table_data_type = uint8_t;
   result.compose_ms = elapsed_ms(compose_start, compose_stop);
   result.combined_bytes = combined_source.size();
 
-  write_source(opts, combined_source);
+  write_source(opts, result, combined_source);
 
   std::string ptx;
   std::vector<char> cubin;
@@ -4026,7 +4055,7 @@ benchmark_result run_benchmark(options const& opts)
       std::to_string(opts.synthetic_keys);
   } else if (!opts.keys_file.empty()) {
     build_keys = load_keys_file(
-      opts.keys_file, opts.max_keys, max_build_keys, max_build_keys_error);
+      opts.keys_file, opts.max_keys, max_build_keys, max_build_keys_error, result.build_file);
     result.key_source = opts.keys_file;
   } else {
     build_keys = make_sample_keys();
@@ -4057,7 +4086,8 @@ benchmark_result run_benchmark(options const& opts)
     probe_keys = load_keys_file(opts.probe_keys_file,
                                 opts.max_probe_keys,
                                 max_probe_keys_limit,
-                                max_probe_keys_error);
+                                max_probe_keys_error,
+                                result.probe_file);
     result.probe_source = opts.probe_keys_file;
   } else if (opts.probe_count != 0) {
     if (opts.probe_count > max_probe_keys_limit) {
