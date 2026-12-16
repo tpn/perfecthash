@@ -31,15 +31,17 @@ function(require_game_api target source)
             string(TOUPPER "LOCATION_${config}" location)
             get_target_property(dll PerfectHash::PerfectHashCuda "${location}")
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${dll}")
-            ph_check_device_dll("${dll}" valid)
-            if(NOT valid)
-                message(FATAL_ERROR "Cannot verify device-key exports in ${dll}. "
-                    "Use a matching CUDA SDK and dumpbin or objdump.")
-            endif()
+            require_device_exports("${dll}")
         endif()
     endforeach()
 endfunction()
-require_game_api(PerfectHashOnlineCore [=[
+# A stale Windows DLL on PATH could silently report a portable probe as
+# native. Bind the SDK implementation checked below into the executable.
+set(game_core PerfectHashOnlineCore)
+if(WIN32)
+    set(game_core PerfectHashOnlineCoreStatic)
+endif()
+require_game_api(${game_core} [=[
     #include <PerfectHash/PerfectHashOnlineJit.h>
     int main() {
         auto volatile create = &PhOnlineJitCreateTable64Ex;
@@ -64,7 +66,7 @@ option(GAME_ABSL "Add the absl::flat_hash_map baseline" OFF)
 option(GAME_TEST_RAWDOG "Exercise native scalar compilation in CTest" OFF)
 add_executable(game-cpu cpu.cpp)
 target_compile_features(game-cpu PRIVATE cxx_std_17)
-target_link_libraries(game-cpu PRIVATE PerfectHash::PerfectHashOnlineCore)
+target_link_libraries(game-cpu PRIVATE PerfectHash::${game_core})
 if(GAME_ABSL)
     find_package(absl CONFIG REQUIRED)
     target_compile_definitions(game-cpu PRIVATE GAME_ABSL)
@@ -113,7 +115,7 @@ if(GAME_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
     if(WIN32)
-        include(cmake/CheckDeviceDll.cmake)
+        include(cmake/RequireDeviceDll.cmake)
     endif()
     require_game_api(PerfectHashCuda [=[
         #include <PerfectHash/PerfectHashOnlineJit.h>
@@ -143,6 +145,21 @@ if(GAME_CUDA)
                 "$<TARGET_FILE_DIR:game-spatial>"
             DEPENDS "$<TARGET_FILE:PerfectHash::PerfectHashCuda>" VERBATIM)
         add_dependencies(game-spatial game-cuda-runtime)
+        if(BUILD_TESTING AND TARGET PerfectHash::PerfectHashOnlineCore)
+            # Keep the import library unchanged and substitute another SDK
+            # DLL lacking the device-key exports for the rejection case.
+            function(test_device_exports name target)
+                add_test(NAME game.dll.${name} COMMAND "${CMAKE_COMMAND}"
+                    "-Dconfigured_dumpbin=${_ph_dumpbin}"
+                    "-DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}"
+                    "-DDLL=$<TARGET_FILE:PerfectHash::${target}>"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/RequireDeviceDll.cmake")
+            endfunction()
+            test_device_exports(matching PerfectHashCuda)
+            test_device_exports(stale PerfectHashOnlineCore)
+            set_tests_properties(game.dll.stale PROPERTIES
+                PASS_REGULAR_EXPRESSION "Cannot verify device-key exports")
+        endif()
     endif()
     if(UNIX)
         set_property(TARGET game-spatial APPEND PROPERTY BUILD_RPATH
@@ -159,6 +176,11 @@ if(GAME_CUDA)
     endif()
     if(BUILD_TESTING)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -B -c "import numpy"
+            RESULT_VARIABLE numpy_status ERROR_QUIET)
+        if(NOT numpy_status STREQUAL "0")
+            message(FATAL_ERROR "CUDA tests require NumPy in ${Python3_EXECUTABLE}")
+        endif()
         if(NOT TARGET PerfectHash::PerfectHashCreateExe)
             message(FATAL_ERROR "CUDA tests require the PerfectHashCreate executable")
         endif()

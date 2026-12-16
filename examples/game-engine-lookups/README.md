@@ -22,7 +22,9 @@ python3 examples/game-engine-lookups/crossover.py < cpu.csv
 ```
 
 Use the Release subdirectory with multi-configuration generators.
-On Windows put the matching SDK and CUDA DLL directories on PATH.
+On Windows game-cpu links the SDK's PerfectHashOnlineCoreStatic library
+to avoid loading an older JIT DLL from PATH. For spatial tests put the
+matching SDK and CUDA DLL directories on PATH.
 The CUDA build checks the selected PerfectHashCuda DLL exports with
 dumpbin or objdump and copies that DLL beside the executable. Add
 `-DGAME_ABSL=ON` with an installed Abseil package for
@@ -76,7 +78,8 @@ to study noise before interpreting a small difference.
 
 This path requires a CUDA-enabled SDK including PerfectHashCreate,
 the device-key API, a GPU with stream-ordered allocation, and Python 3.8+
-with NumPy. These commands assume a little-endian system and CMake 3.24+.
+with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
+These commands assume a little-endian system and CMake 3.24+.
 With an older CMake, specify your CUDA architecture number.
 
 ```sh
