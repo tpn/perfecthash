@@ -34,6 +34,18 @@ namespace perfecthash::cuda {
 
 using DESCRIPTOR = PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR;
 
+namespace detail {
+
+struct SCHEDULE {
+    uint32_t ShiftA;
+    uint32_t ShiftB;
+    uint32_t ShiftC;
+    bool Streaming;
+    size_t FullCount;
+};
+
+} // namespace detail
+
 struct PLAN {
     const void *Kernel;
     int Blocks;
@@ -41,6 +53,8 @@ struct PLAN {
     size_t SharedBytes;
     size_t Count;
     DESCRIPTOR Descriptor;
+    const void *MembershipKernel;
+    detail::SCHEDULE Schedule;
 };
 
 //
@@ -62,15 +76,17 @@ Launch(
     cudaStream_t Stream = nullptr
     )
 {
-    if (!Plan.Kernel || !TableData || !Keys || !Indexes) {
+    const void *Kernel = OrderedBuildKeys ? Plan.MembershipKernel : Plan.Kernel;
+    if (!Kernel || !TableData || !Keys || !Indexes) {
         return cudaErrorInvalidValue;
     }
 
     void *Arguments[] = {
-        const_cast<DESCRIPTOR *>(&Plan.Descriptor), &TableData, &Keys,
+        const_cast<DESCRIPTOR *>(&Plan.Descriptor),
+        const_cast<detail::SCHEDULE *>(&Plan.Schedule), &TableData, &Keys,
         &Indexes, &OrderedBuildKeys, const_cast<size_t *>(&Plan.Count)
     };
-    return cudaLaunchKernel(Plan.Kernel, dim3(Plan.Blocks), dim3(Plan.Threads),
+    return cudaLaunchKernel(Kernel, dim3(Plan.Blocks), dim3(Plan.Threads),
                             Arguments, Plan.SharedBytes, Stream);
 }
 
@@ -89,18 +105,24 @@ namespace detail {
 
 inline constexpr unsigned Items = 4;
 
-template<unsigned Mode>
+// Keep native 32-bit input distinct from an empty 64-bit bitmap.
+inline constexpr unsigned Native = UINT_MAX;
+inline constexpr unsigned Prefix = 5;
+
+template<unsigned Runs>
 __device__ __forceinline__ uint32_t
 Downsize(const DESCRIPTOR &D, uint64_t Key)
 {
-    if constexpr (Mode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
+    if constexpr (Runs == 0) {
+        return 0;
+    } else if constexpr (Runs < Prefix) {
         uint32_t Result = 0;
 #pragma unroll
-        for (unsigned Run = 0; Run < 4; ++Run) {
+        for (unsigned Run = 0; Run < Runs; ++Run) {
             Result |= uint32_t(Key >> D.RunShift[Run]) & D.RunMask[Run];
         }
         return Result;
-    } else if constexpr (Mode == PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX) {
+    } else if constexpr (Runs == Prefix) {
         Key &= D.Info.DownsizeBitmap;
 #pragma unroll
         for (unsigned Stage = 0; Stage < 6; ++Stage) {
@@ -111,42 +133,39 @@ Downsize(const DESCRIPTOR &D, uint64_t Key)
     return uint32_t(Key);
 }
 
-template<unsigned Hash, bool FastRange>
+template<unsigned Hash, bool FastRange, bool Bipartite>
 __device__ __forceinline__ uint2
-Vertices(const DESCRIPTOR &D, uint32_t Key)
+Vertices(const DESCRIPTOR &D, const SCHEDULE &Schedule, uint32_t Key)
 {
     const auto &Info = D.Info;
-    const uint32_t A = Info.Seed3 & 31u;
-    const uint32_t B = (Info.Seed3 >> 8) & 31u;
-    const uint32_t C = (Info.Seed3 >> 16) & 31u;
     const uint32_t Mask = Info.HashMask;
     uint32_t X = Key;
     uint32_t Y = Key;
 
     if constexpr (Hash == PhOnlineJitHashXorShiftMultiplyRX) {
-        X ^= X >> B;
-        Y ^= Y >> C;
+        X ^= X >> Schedule.ShiftB;
+        Y ^= Y >> Schedule.ShiftC;
     }
     X *= Info.Seed1;
     Y *= Info.Seed2;
 
     if constexpr (Hash == PhOnlineJitHashMultiplyShiftR) {
         if constexpr (FastRange) {
-            X = __funnelshift_r(X, X, A);
-            Y = __funnelshift_r(Y, Y, B);
+            X = __funnelshift_r(X, X, Schedule.ShiftA);
+            Y = __funnelshift_r(Y, Y, Schedule.ShiftB);
         } else {
-            X >>= A;
-            Y >>= B;
+            X >>= Schedule.ShiftA;
+            Y >>= Schedule.ShiftB;
         }
     } else {
         if constexpr (Hash == PhOnlineJitHashMulshrolate2RX ||
                       Hash == PhOnlineJitHashMulshrolate4RX) {
-            X = __funnelshift_r(X, X, B);
-            Y = __funnelshift_r(Y, Y, C);
+            X = __funnelshift_r(X, X, Schedule.ShiftB);
+            Y = __funnelshift_r(Y, Y, Schedule.ShiftC);
         }
         if constexpr (Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
-            X ^= X >> B;
-            Y ^= Y >> C;
+            X ^= X >> Schedule.ShiftB;
+            Y ^= Y >> Schedule.ShiftC;
         }
         if constexpr (Hash == PhOnlineJitHashMulshrolate4RX ||
                       Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
@@ -154,15 +173,16 @@ Vertices(const DESCRIPTOR &D, uint32_t Key)
             Y *= Info.Seed5;
         }
         if constexpr (!FastRange) {
-            X >>= A;
-            Y >>= A;
+            X >>= Schedule.ShiftA;
+            Y >>= Schedule.ShiftA;
         }
     }
 
     if constexpr (FastRange) {
         return make_uint2(__umulhi(X, Mask), Mask + __umulhi(Y, Mask));
     }
-    return make_uint2(X & Mask, D.SecondOffset + (Y & Mask));
+    const uint32_t Offset = Bipartite ? D.SecondOffset : 0;
+    return make_uint2(X & Mask, Offset + (Y & Mask));
 }
 
 template<bool Smem, class T>
@@ -207,26 +227,138 @@ StoreStreaming(uint32_t *Address, uint32_t Value)
 
 template<class T>
 __device__ __forceinline__ void
-LoadTableToSmem(T *Dest, const T *Source, size_t Elements)
+LoadTableToSmem(T *Dest, const T *Source, unsigned Elements)
 {
-    for (size_t Index = threadIdx.x; Index < Elements; Index += blockDim.x) {
+    // Issue independent reads in groups. The shared-memory capacity
+    // check bounds Elements well below the 32-bit index limit.
+    constexpr unsigned Group = 8;
+    unsigned Index = threadIdx.x;
+    for (; Index + (Group - 1) * blockDim.x < Elements;
+         Index += Group * blockDim.x) {
+#pragma unroll
+        for (unsigned I = 0; I < Group; ++I) {
+            const unsigned Offset = Index + I * blockDim.x;
+            Dest[Offset] = __ldg(Source + Offset);
+        }
+    }
+    for (; Index < Elements; Index += blockDim.x) {
         Dest[Index] = __ldg(Source + Index);
     }
     __syncthreads();
 }
 
-template<class Key, class Element, unsigned Mode, unsigned Hash,
-         bool FastRange, bool Smem, bool Streaming>
+template<class K, bool SinglePart>
+struct Pilot {
+    using Key = K;
+    using Element = uint8_t;
+
+    template<bool Smem, unsigned Items>
+    __device__ __forceinline__ static void
+    Lookup(const DESCRIPTOR &D, const SCHEDULE &, const Element *Data,
+           const Key (&Input)[Items], uint32_t (&Slots)[Items])
+    {
+        using Ref = static_mphf_ref<Key, Smem ? staging::table : staging::none,
+                                    SinglePart>;
+        Ref::decode(D, Data).lookup_tile(Input, Slots);
+    }
+};
+
+template<class T, unsigned Runs, unsigned Hash, bool FastRange, bool Bipartite>
+struct Chm {
+    using Key = std::conditional_t<Runs == Native, uint32_t, uint64_t>;
+    using Element = T;
+
+    template<bool Smem, unsigned Items>
+    __device__ __forceinline__ static void
+    Lookup(const DESCRIPTOR &D, const SCHEDULE &Schedule, const Element *Data,
+           const Key (&Input)[Items], uint32_t (&Slots)[Items])
+    {
+        uint2 Pair[Items];
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            const uint32_t Value = Downsize<Runs>(D, Input[I]);
+            Pair[I] = Vertices<Hash, FastRange, Bipartite>(D, Schedule, Value);
+        }
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            const uint32_t X = Load<Smem>(Data + Pair[I].x);
+            const uint32_t Y = Load<Smem>(Data + Pair[I].y);
+            Slots[I] = (X + Y) & D.Info.IndexMask;
+        }
+    }
+};
+
+template<class Shape, bool Smem, bool CheckMembership, unsigned Items>
+__device__ __forceinline__ void
+ProbeTile(
+    const DESCRIPTOR &D,
+    const SCHEDULE &Schedule,
+    const typename Shape::Element *Data,
+    const typename Shape::Key *Keys,
+    uint32_t *Indexes,
+    const typename Shape::Key *OrderedBuildKeys
+    )
+{
+    using Key = typename Shape::Key;
+    Key Input[Items];
+    uint32_t Slots[Items];
+
+    // Branch once per tile for each I/O direction. This keeps the
+    // streaming policy out of the Cartesian product of kernel shapes.
+    if (Schedule.Streaming) {
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            Input[I] = LoadStreaming(Keys + I * blockDim.x);
+        }
+    } else {
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            Input[I] = __ldg(Keys + I * blockDim.x);
+        }
+    }
+
+    Shape::template Lookup<Smem>(D, Schedule, Data, Input, Slots);
+
+    if constexpr (CheckMembership) {
+        // Clamp the read so all lanes can issue it together. Out-of-range
+        // candidates are misses even if the last key compares equal.
+        const uint32_t Last = uint32_t(D.Info.NumberOfKeys) - 1;
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            const uint32_t Slot = Slots[I];
+            const uint32_t Safe = Slot < Last ? Slot : Last;
+            const Key Member = __ldg(OrderedBuildKeys + Safe);
+            Slots[I] = Slot <= Last && Member == Input[I] ? Slot : UINT32_MAX;
+        }
+    }
+
+    if (Schedule.Streaming) {
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            StoreStreaming(Indexes + I * blockDim.x, Slots[I]);
+        }
+    } else {
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            Indexes[I * blockDim.x] = Slots[I];
+        }
+    }
+}
+
+template<class Shape, bool Smem, bool CheckMembership>
 __global__ void
 Probe(
     const PH_ONLINE_GRID_CONSTANT DESCRIPTOR D,
-    const Element *Data,
-    const Key *Keys,
+    const PH_ONLINE_GRID_CONSTANT SCHEDULE Schedule,
+    const typename Shape::Element *Data,
+    const typename Shape::Key *Keys,
     uint32_t *Indexes,
-    const Key *OrderedBuildKeys,
+    const typename Shape::Key *OrderedBuildKeys,
     size_t Count
     )
 {
+    using Key = typename Shape::Key;
+    using Element = typename Shape::Element;
     const size_t Tile = size_t(blockDim.x) * Items;
     const size_t Stride = Tile * gridDim.x;
     const size_t Start = blockIdx.x * Tile + threadIdx.x;
@@ -235,7 +367,20 @@ Probe(
         extern __shared__ uint64_t Shared[];
         unsigned Bytes;
         asm("mov.u32 %0, %%dynamic_smem_size;" : "=r"(Bytes));
-        if (Bytes < D.TableDataSizeInBytes) {
+        auto *Local = reinterpret_cast<Element *>(Shared);
+        bool Fits;
+        if constexpr (sizeof(Element) == 1) {
+            // The packed pilot image supports word copies and a byte tail.
+            Fits = static_mphf_ref<Key>::decode(D, Data).load_to_smem(
+                Local, Bytes);
+        } else {
+            Fits = Bytes >= D.TableDataSizeInBytes;
+            if (Fits) {
+                LoadTableToSmem(Local, Data,
+                                unsigned(D.Info.NumberOfTableElements));
+            }
+        }
+        if (!Fits) {
             const size_t First = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
             for (size_t Index = First; Index < Count;
                  Index += size_t(gridDim.x) * blockDim.x) {
@@ -243,96 +388,69 @@ Probe(
             }
             return;
         }
-        auto *Local = reinterpret_cast<Element *>(Shared);
-        LoadTableToSmem(Local, Data, D.Info.NumberOfTableElements);
         Data = Local;
     }
 
-    for (size_t Base = Start; Base < Count; Base += Stride) {
-        Key Input[Items] = {};
-        uint32_t Slots[Items];
-
-        // Hoist all independent loads. Padding the last tile with key 0
-        // keeps every table address valid, even for a partial warp.
-#pragma unroll
-        for (unsigned I = 0; I < Items; ++I) {
-            const size_t Index = Base + I * blockDim.x;
-            if (Index < Count) {
-                Input[I] = Streaming ? LoadStreaming(Keys + Index)
-                                     : __ldg(Keys + Index);
-            }
-        }
-
-        if constexpr (sizeof(Element) == 1) {
-            using Ref = static_mphf_ref<Key, Smem ? staging::table
-                                                 : staging::none>;
-            Ref::decode(D, Data).lookup_tile(Input, Slots);
-        } else {
-            uint2 Pair[Items];
-#pragma unroll
-            for (unsigned I = 0; I < Items; ++I) {
-                const uint32_t Value = Downsize<Mode>(D, Input[I]);
-                Pair[I] = Vertices<Hash, FastRange>(D, Value);
-            }
-#pragma unroll
-            for (unsigned I = 0; I < Items; ++I) {
-                const uint32_t X = Load<Smem>(Data + Pair[I].x);
-                const uint32_t Y = Load<Smem>(Data + Pair[I].y);
-                Slots[I] = (X + Y) & D.Info.IndexMask;
-            }
-        }
-
-        if (OrderedBuildKeys) {
-#pragma unroll
-            for (unsigned I = 0; I < Items; ++I) {
-                const uint32_t Slot = Slots[I];
-                if (Slot >= D.Info.NumberOfKeys ||
-                    __ldg(OrderedBuildKeys + Slot) != Input[I]) {
-                    Slots[I] = UINT32_MAX;
-                }
-            }
-        }
-#pragma unroll
-        for (unsigned I = 0; I < Items; ++I) {
-            const size_t Index = Base + I * blockDim.x;
-            if (Index < Count) {
-                if constexpr (Streaming) {
-                    StoreStreaming(Indexes + Index, Slots[I]);
-                } else {
-                    Indexes[Index] = Slots[I];
-                }
-            }
-        }
+    // Only one block can reach the final partial tile. Process its keys
+    // one row at a time to keep bounds checks out of the full tiles.
+    size_t Base = Start;
+    for (; Base < Schedule.FullCount; Base += Stride) {
+        ProbeTile<Shape, Smem, CheckMembership, Items>(
+            D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys);
+    }
+    for (; Base < Count; Base += blockDim.x) {
+        ProbeTile<Shape, Smem, CheckMembership, 1>(
+            D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys);
     }
 }
 
 #undef PH_ONLINE_GRID_CONSTANT
 
-template<class Key, class Element = uint8_t, unsigned Mode = 0,
-         unsigned Hash = 0, bool FastRange = false>
-inline const void *
-SelectIo(bool Smem, bool Streaming)
+// OrderedBuildKeys is a launch argument. Keep both functions in the plan
+// so a single prepared table can serve checked and unchecked requests.
+struct KERNELS {
+    const void *Index;
+    const void *Membership;
+};
+
+template<class Shape, bool Smem>
+inline KERNELS
+SelectKernels()
 {
-    if (Smem) {
-        return reinterpret_cast<const void *>(Streaming
-            ? Probe<Key, Element, Mode, Hash, FastRange, true, true>
-            : Probe<Key, Element, Mode, Hash, FastRange, true, false>);
-    }
-    return reinterpret_cast<const void *>(Streaming
-        ? Probe<Key, Element, Mode, Hash, FastRange, false, true>
-        : Probe<Key, Element, Mode, Hash, FastRange, false, false>);
+    return {
+        reinterpret_cast<const void *>(Probe<Shape, Smem, false>),
+        reinterpret_cast<const void *>(Probe<Shape, Smem, true>)
+    };
 }
 
-template<class Element, bool FastRange, unsigned Mode>
-inline const void *
-SelectHash(uint32_t Hash, bool Smem, bool Streaming)
+template<class Shape>
+inline KERNELS
+SelectStaging(bool Smem)
 {
-    using Key = std::conditional_t<Mode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE,
-                                   uint32_t, uint64_t>;
-#define PH_SELECT_HASH(Name) \
-    case PhOnlineJitHash##Name: \
-        return SelectIo<Key, Element, Mode, PhOnlineJitHash##Name, FastRange>( \
-            Smem, Streaming)
+    return Smem ? SelectKernels<Shape, true>() : SelectKernels<Shape, false>();
+}
+
+template<class Key>
+inline KERNELS
+SelectPilot(const DESCRIPTOR &D, bool Smem)
+{
+    if (!static_mphf_ref<Key>::valid(D)) {
+        return {};
+    }
+    return D.NumParts == 1 ? SelectStaging<Pilot<Key, true>>(Smem)
+                           : SelectStaging<Pilot<Key, false>>(Smem);
+}
+
+template<class Element, bool FastRange, bool Bipartite, unsigned Runs>
+inline KERNELS
+SelectHash(uint32_t Hash, bool Smem)
+{
+    // All six hashes map an empty bitmap to the same vertex pair.
+#define PH_SELECT_HASH(Name)                                                \
+    case PhOnlineJitHash##Name:                                             \
+        return SelectStaging<Chm<Element, Runs,                             \
+                                 Runs ? PhOnlineJitHash##Name : 0,          \
+                                 FastRange, Bipartite>>(Smem)
 
     switch (Hash) {
         PH_SELECT_HASH(MultiplyShiftR);
@@ -342,34 +460,59 @@ SelectHash(uint32_t Hash, bool Smem, bool Streaming)
         PH_SELECT_HASH(XorShiftMultiplyRX);
         PH_SELECT_HASH(MultiplyXorShiftMultiplyRX);
     }
-    return nullptr;
+    return {};
 #undef PH_SELECT_HASH
 }
 
-template<class Element, bool FastRange>
-inline const void *
-SelectChm(const DESCRIPTOR &D, bool Smem, bool Streaming)
+template<class Element, bool FastRange, bool Bipartite>
+inline KERNELS
+SelectChm(const DESCRIPTOR &D, bool Smem)
 {
-    const uint32_t Hash = D.Info.HashFunctionId;
+#define PH_SELECT_RUNS(Count)                                                \
+    case Count:                                                              \
+        return SelectHash<Element, FastRange, Bipartite, Count>(              \
+            D.Info.HashFunctionId, Smem)
+
     switch (D.DownsizeMode) {
         case PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE:
-            return SelectHash<Element, FastRange,
-                              PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE>(
-                Hash, Smem, Streaming);
+            return SelectHash<Element, FastRange, Bipartite, Native>(
+                D.Info.HashFunctionId, Smem);
         case PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS:
-            return SelectHash<Element, FastRange,
-                              PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS>(
-                Hash, Smem, Streaming);
+            if (D.RunCount == 0 &&
+                (D.Info.NumberOfKeys != 1 || D.Info.DownsizeBitmap)) {
+                return {};
+            }
+            switch (D.RunCount) {
+                PH_SELECT_RUNS(0);
+                PH_SELECT_RUNS(1);
+                PH_SELECT_RUNS(2);
+                PH_SELECT_RUNS(3);
+                PH_SELECT_RUNS(4);
+            }
+            return {};
         case PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX:
-            return SelectHash<Element, FastRange,
-                              PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX>(
-                Hash, Smem, Streaming);
+            return SelectHash<Element, FastRange, Bipartite, Prefix>(
+                D.Info.HashFunctionId, Smem);
     }
-    return nullptr;
+    return {};
+#undef PH_SELECT_RUNS
 }
 
-inline const void *
-Select(const DESCRIPTOR &D, bool Smem, bool Streaming)
+template<class Element>
+inline KERNELS
+SelectGraph(const DESCRIPTOR &D, bool Smem)
+{
+    if (D.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) {
+        return SelectChm<Element, true, true>(D, Smem);
+    }
+    if (D.SecondOffset) {
+        return SelectChm<Element, false, true>(D, Smem);
+    }
+    return SelectChm<Element, false, false>(D, Smem);
+}
+
+inline KERNELS
+Select(const DESCRIPTOR &D, bool Smem)
 {
     const auto &Info = D.Info;
     const auto Width = Info.OriginalKeySizeInBytes;
@@ -380,16 +523,12 @@ Select(const DESCRIPTOR &D, bool Smem, bool Streaming)
         Info.NumberOfKeys > UINT32_MAX || (Width != 4 && Width != 8) ||
         !Bytes || Info.NumberOfTableElements > SIZE_MAX / Bytes ||
         D.TableDataSizeInBytes != Info.NumberOfTableElements * Bytes) {
-        return nullptr;
+        return {};
     }
 
     if (D.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
-        if (Width == 4) {
-            return static_mphf_ref<uint32_t>::valid(D) ?
-                   SelectIo<uint32_t>(Smem, Streaming) : nullptr;
-        }
-        return static_mphf_ref<uint64_t>::valid(D) ?
-               SelectIo<uint64_t>(Smem, Streaming) : nullptr;
+        return Width == 4 ? SelectPilot<uint32_t>(D, Smem)
+                          : SelectPilot<uint64_t>(D, Smem);
     }
 
     constexpr auto Partition = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
@@ -403,24 +542,22 @@ Select(const DESCRIPTOR &D, bool Smem, bool Streaming)
         (Width == 4) != (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE) ||
         Range + D.SecondOffset != Info.NumberOfTableElements ||
         D.SecondOffset != (Bipartite ? Range : 0)) {
-        return nullptr;
+        return {};
     }
     if (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
         for (auto Shift : D.RunShift) {
             if (Shift >= 64) {
-                return nullptr;
+                return {};
             }
         }
     }
     if (Bytes == 2) {
-        return FastRange ? SelectChm<uint16_t, true>(D, Smem, Streaming)
-                         : SelectChm<uint16_t, false>(D, Smem, Streaming);
+        return SelectGraph<uint16_t>(D, Smem);
     }
     if (Bytes == 4) {
-        return FastRange ? SelectChm<uint32_t, true>(D, Smem, Streaming)
-                         : SelectChm<uint32_t, false>(D, Smem, Streaming);
+        return SelectGraph<uint32_t>(D, Smem);
     }
-    return nullptr;
+    return {};
 }
 
 } // namespace detail
@@ -442,8 +579,8 @@ Prepare(
     int Threads = 256
     )
 {
-    const void *Kernel = detail::Select(Descriptor, Smem, Streaming);
-    if (!Kernel || !Count ||
+    const auto Kernels = detail::Select(Descriptor, Smem);
+    if (!Kernels.Index || !Count ||
         Count > SIZE_MAX / Descriptor.Info.OriginalKeySizeInBytes ||
         Threads <= 0 || Threads > 1024) {
         return cudaErrorInvalidValue;
@@ -486,14 +623,23 @@ Prepare(
             if (SharedBytes > size_t(Limit)) {
                 return cudaErrorInvalidConfiguration;
             }
-            Error = cudaFuncSetAttribute(
-                Kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, Limit);
-            if (Error != cudaSuccess) {
-                return Error;
+            const void *Functions[] = {Kernels.Index, Kernels.Membership};
+            for (const void *Kernel : Functions) {
+                Error = cudaFuncSetAttribute(
+                    Kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, Limit);
+                if (Error != cudaSuccess) {
+                    return Error;
+                }
             }
         }
     }
-    Plan = {Kernel, Blocks, Threads, SharedBytes, Count, Descriptor};
+    const uint32_t Seed = Descriptor.Info.Seed3;
+    const detail::SCHEDULE Schedule = {
+        Seed & 31u, (Seed >> 8) & 31u, (Seed >> 16) & 31u,
+        Streaming, Count - Count % Tile
+    };
+    Plan = {Kernels.Index, Blocks, Threads, SharedBytes, Count, Descriptor,
+            Kernels.Membership, Schedule};
     return cudaSuccess;
 }
 
