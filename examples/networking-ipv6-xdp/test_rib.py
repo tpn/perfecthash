@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from extract_rib import HEADER, networks
+from fixture_files import new_files
 from test_commands import commands
 
 
@@ -93,6 +94,23 @@ class RibTest(unittest.TestCase):
                 failure = subprocess.run(command, capture_output=True, text=True)
                 self.assertEqual(failure.returncode, 1)
                 self.assertIn("invalid network record", failure.stderr)
+
+    def test_output_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "first", Path(tmp) / "second"
+            for paths in ((first,), (first, second)):
+                with self.assertRaises(OSError):
+                    with new_files(*paths) as files:
+                        files[0].write(bytes(4))
+                        raise OSError("simulated short fixture")
+                self.assertFalse(first.exists())
+                self.assertFalse(second.exists())
+            second.write_bytes(b"original")
+            with self.assertRaises(FileExistsError):
+                with new_files(first, second):
+                    self.fail("opened existing file")
+            self.assertFalse(first.exists())
+            self.assertEqual(second.read_bytes(), b"original")
 
     def test_reject(self):
         valid = record(2, 0, b"")

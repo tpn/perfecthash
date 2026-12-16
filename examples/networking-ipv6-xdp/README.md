@@ -112,8 +112,10 @@ of `bpf/bpf_helpers.h`) or `ARCH_INCLUDE` (parent of `asm/types.h`) at
 configure time for nonstandard installations. Use absolute paths for
 overrides. The build checks the unversioned Clang first and then versioned
 names from 23 through 14. It probes object tools beside Clang first,
-then searches for other copies if the probe fails. The VM needs an
-available address below 4 GiB to represent the XDP context's data pointers.
+then searches for other copies if the probe fails. For each location
+the matching major version and unversioned names take precedence over
+other suffixes from 23 through 14. The VM needs an available address
+below 4 GiB to represent the XDP context's data pointers.
 
 For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
 and writes a header and a matching map image to new files.

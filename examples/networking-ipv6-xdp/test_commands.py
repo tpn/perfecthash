@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Build Python subprocess commands from unexpanded CTest properties."""
 
+import subprocess
 import sys
 
 
@@ -37,12 +38,18 @@ def commands(args):
 
 
 if __name__ == "__main__":
+    probe, = commands(sys.argv[2:6])
+    child = subprocess.run([sys.executable, *probe], check=True, capture_output=True, text=True)
+    wanted = ["", "last"] if sys.argv[1] == "preserve" else ["last"]
+    if child.stdout.strip() != repr(wanted):
+        raise ValueError(f"unexpected child arguments {child.stdout!r}")
+
     for policy in ("0", "1"):
         extra = [""] if policy == "1" else []
         expected = [
             ["wrapper", "--begin-replay-ipv4", "path with spaces\\", "emit"],
             ["env", *extra, "PH_TEST=1", "--tag=a;b", "[x;y]", "replay"],
         ]
-        actual = list(commands([policy, *sys.argv[1:]]))
+        actual = list(commands([policy, *sys.argv[6:]]))
         if actual != expected:
             raise ValueError(f"unexpected CTest arguments {actual!r}")

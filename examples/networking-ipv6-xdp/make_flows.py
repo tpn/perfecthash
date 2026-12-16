@@ -6,6 +6,8 @@ import argparse
 import struct
 from pathlib import Path
 
+from fixture_files import new_files
+
 MASK = (1 << 32) - 1
 FLOW = struct.Struct(">IIHHB")
 
@@ -35,12 +37,19 @@ def main():
     if not 1 <= args.count <= 1 << 32:
         parser.error("count must be in [1, 2**32]")
     args.output.mkdir()
-    with (args.output / "ipv4.bin").open("xb") as ips, \
-            (args.output / "flows.bin").open("xb") as flows:
-        for index in range(args.count):
-            ip, flow = keys(index)
-            ips.write(ip)
-            flows.write(flow)
+    try:
+        with new_files(args.output / "ipv4.bin", args.output / "flows.bin") as (ips, flows):
+            for index in range(args.count):
+                ip, flow = keys(index)
+                ips.write(ip)
+                flows.write(flow)
+    except BaseException:
+        # Never remove files belonging to another writer.
+        try:
+            args.output.rmdir()
+        except OSError:
+            pass
+        raise
 
 
 if __name__ == "__main__":

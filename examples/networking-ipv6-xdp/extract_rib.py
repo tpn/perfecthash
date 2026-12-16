@@ -10,6 +10,8 @@ import struct
 import sys
 from pathlib import Path
 
+from fixture_files import new_files
+
 HEADER = struct.Struct(">IHHI")
 
 
@@ -65,7 +67,7 @@ def main():
     args = parser.parse_args()
     with bz2.open(args.rib) as stream:
         records = networks(stream, args.version)
-    with args.output.open("xb") as output:
+    with new_files(args.output) as (output,):
         output.writelines(sorted(records))
     counts = collections.Counter(record[0] for record in records)
     ranked = sorted((n for n in counts if n <= 64), key=lambda n: (-counts[n], n))
