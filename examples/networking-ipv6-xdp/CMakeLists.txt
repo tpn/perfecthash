@@ -131,9 +131,15 @@ if(NETWORKING_TEST_XDP)
         add_xdp_replay(offline-xdp --synthetic)
         set_tests_properties(offline-xdp PROPERTIES TIMEOUT 300)
 
-        set(NETWORKING_IPV4_KEYS "" CACHE FILEPATH "Optional additional IPv4 fixture")
+        # FILEPATH cache initialization would anchor an untyped value at
+        # the configure process's working directory.
+        set(NETWORKING_IPV4_KEYS "" CACHE STRING "Optional additional IPv4 fixture")
         if(NOT NETWORKING_IPV4_KEYS STREQUAL "")
-            add_xdp_replay(extra-xdp "--keys=${NETWORKING_IPV4_KEYS}")
+            set(fixture "${NETWORKING_IPV4_KEYS}")
+            if(NOT fixture MATCHES "^/")
+                set(fixture "${CMAKE_CURRENT_SOURCE_DIR}/${fixture}")
+            endif()
+            add_xdp_replay(extra-xdp "--keys=${fixture}")
             set_tests_properties(extra-xdp PROPERTIES TIMEOUT 600)
         endif()
     endif()

@@ -138,12 +138,14 @@ value. Only use this harness on trusted, locally generated objects.
 
 The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
 files above for the five-million-rule case and reconfigure the same build.
-The index and image sizes printed exclude builder scratch and kernel
-overhead.
+Relative values of `NETWORKING_IPV4_KEYS` start in this example's source
+directory. Use an absolute path for fixtures stored elsewhere. The index
+and image sizes printed exclude builder scratch and kernel overhead.
 
 ```sh
-cmake -S . -B build/xdp -DNETWORKING_IPV4_KEYS="$PWD/build/rules/ipv4.bin"
-ctest --test-dir build/xdp -R '^extra-xdp$' -V
+cmake -S . -B build/xdp -DNETWORKING_IPV4_KEYS="$PWD/build/rules/ipv4.bin" &&
+  cmake --build build/xdp &&
+  ctest --test-dir build/xdp --no-tests=error -R '^extra-xdp$' -V
 ```
 
 The classifier drops matching source addresses in untagged, unfragmented
