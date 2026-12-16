@@ -149,3 +149,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   both query modes with one missing three-byte printable key.
 - 2026-12-15 checked finite query suffixes in fully covered prefix sets,
   verified sparse exact neighbors and tested Linux rename support separately.
+- 2026-12-15 used a lexical gap for equal-width prefix terminals and
+  cross-checked random misses. Covered repeated suffixes, rare gaps
+  and the complete NTFS control dictionary in the driver tests.

@@ -64,11 +64,14 @@ use owner-only permissions because the files contain the original keys.
 
 The default stream contains 40,000 queries with exactly 95% misses.
 Use `--miss 0` for hits. Each negative mutates the first, last or a random
-byte and retries until an independent oracle confirms the miss. If 1,000
-random non-space mutations fail, the generator searches the full printable
-ASCII alphabet, including space. It reuses the first valid mutation or
-fails without publishing a partial stream. Longest-prefix
-queries append a suffix. The oracle checks all eligible lengths.
+byte. Exact queries use dictionary membership. Prefix queries append
+`/payload` and check misses against sorted, disjoint shortest prefixes.
+A separate scan of eligible lengths determines the longest match on
+hits and checks the first random miss and any fallback. After 1,000
+failed random non-space mutations, the generator includes space. It
+searches for a lexical gap for exact keys and uniform prefix widths,
+or tests mutations of distinct heads for mixed prefix widths. It reuses
+the first valid fallback or fails without publishing a partial stream.
 
 ```sh
 printf '%s\n' /v1 /v1/items /v2/items > routes.txt

@@ -193,6 +193,10 @@ def main():
         # Only bytes up through the longest terminal matter. Keys sharing
         # that prefix have the same possible mutations before their match.
         width = max(map(len, terminals))
+        if all(len(t) == width for t in terminals):
+            # Every stored key starts with a terminal of this width. A
+            # gap here also excludes longer keys, independent of suffix.
+            return exact_miss(ids, width) + suffix
         seen = set()
         for key in sorted(keys, key=len):
             head = key[:width]
@@ -211,9 +215,10 @@ def main():
     negative = [i < args.count * args.miss // 100 for i in range(args.count)]
     rng.shuffle(negative)
     fallback = None
+    sampled = False
 
     def query(miss):
-        nonlocal fallback
+        nonlocal fallback, sampled
         if miss and fallback is not None:
             return missing, fallback
         for _ in range(1000):
@@ -225,6 +230,10 @@ def main():
             if not miss:
                 return oracle(q), q
             if is_miss(q):
+                if not sampled:
+                    if oracle(q) != missing:
+                        raise RuntimeError("mutation oracle mismatch")
+                    sampled = True
                 return missing, q
         fallback = find_miss()
         if oracle(fallback) != missing:

@@ -166,3 +166,4 @@
 - [x] Check benchmark output, long prefix chains and saturated input sets.
 - [x] Check rare exact misses and avoid repeating long prefix mutations.
 - [x] Distinguish unsupported renames from incorrect flags in tests.
+- [x] Check uniform prefix gaps, repeated suffixes and NTFS controls.

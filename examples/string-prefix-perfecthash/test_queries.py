@@ -83,14 +83,38 @@ class QueryTest(unittest.TestCase):
             result = subprocess.run(args, check=True, capture_output=True)
             self.assertEqual(result.stdout.count(b"radix,"), 7)
 
+    def test_ntfs(self):
+        if self.benchmark is None:
+            self.skipTest("requires the NTFS controls")
+        table = Path(__file__).with_name("controls") / "ntfs.gperf"
+        records = table.read_text("ascii").split("%%")[1].strip().splitlines()
+        entries = [row.split(", ") for row in records]
+        with tempfile.TemporaryDirectory() as root:
+            keys = Path(root) / "keys"
+            queries = Path(root) / "queries"
+            keys.write_text("".join(f"{key}\n" for key, _ in entries), "ascii")
+            hits = "".join(f"{idx}\t{key}\n" for key, idx in entries)
+            queries.write_text(hits + "4294967295\t$MftX\n", "ascii")
+            result = subprocess.run(
+                [self.benchmark, str(keys), str(queries), "exact"],
+                check=True,
+                capture_output=True,
+            )
+            methods = Counter(row.split(b",")[0] for row in result.stdout.splitlines())
+            self.assertEqual(methods[b"gperf"], 7)
+            self.assertEqual(methods[b"frozen"], 7)
+
     def test_query_ends_before_terminal(self):
-        # Every printable branch terminates except the path through
-        # a/payload, which needs one more byte to match a key.
+        for path in ("a/payload", "/payload/payload"):
+            with self.subTest(path=path):
+                self.check_path(path)
+
+    def check_path(self, path):
+        # The only open path needs one more byte to match a key.
         with tempfile.TemporaryDirectory() as root:
             keys = Path(root) / "keys"
             target = Path(root) / "out"
             self.require_publish(root)
-            path = "a/payload"
             branches = [
                 path[:i] + chr(c)
                 for i in range(len(path) + 1)
@@ -113,7 +137,7 @@ class QueryTest(unittest.TestCase):
             )
             rows = (target / "queries.tsv").read_bytes().splitlines()
             self.assertEqual(len(rows), 20)
-            self.assertEqual(rows.count(b"4294967295\ta/payload"), 19)
+            self.assertEqual(rows.count(b"4294967295\t" + path.encode("ascii")), 19)
 
     def test_exact_gap(self):
         miss = runpy.run_path(str(Path(__file__).with_name("queries.py")))["exact_miss"]
@@ -193,6 +217,16 @@ class QueryTest(unittest.TestCase):
                     self.assertFalse(target.exists())
 
             self.require_publish(root)
+            if suffix:
+                # A space is never selected randomly. Put neighbors last.
+                gap = b"  "
+                almost = sorted((k for k in pairs if k != gap), key=lambda k: b" " in k)
+                keys.write_bytes(b"\n".join(almost))
+                probe = command.copy()
+                probe[4] = str(Path(root) / "gap")
+                subprocess.run(probe, check=True)
+                rows = (Path(root) / "gap" / "queries.tsv").read_bytes().splitlines()
+                self.assertEqual(rows.count(b"4294967295\t" + gap + suffix), 19)
             keys.write_bytes(b"\r\n".join(alphabet[1:]) + b"\r\n")
             subprocess.run(command, check=True)
             stream = target / "queries.tsv"
