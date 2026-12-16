@@ -55,49 +55,65 @@ if(NETWORKING_TEST_XDP)
     target_link_libraries(replay-ipv4 PRIVATE ubpf::ubpf)
 
     if(BUILD_TESTING)
-        # Distribution and local Clang builds can have different backends.
+        # Keep user overrides distinct from discovery. A build tree can
+        # outlive a system LLVM installation or switch compilers.
+        function(resolve_tool result override hint)
+            if(NOT "${override}" STREQUAL "" AND
+               NOT "${override}" MATCHES "(^|-)NOTFOUND$")
+                if(override MATCHES "/")
+                    get_filename_component(path "${override}" ABSOLUTE
+                                           BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+                    set(${result} "${path}" PARENT_SCOPE)
+                    return()
+                endif()
+                set(ARGN "${override}")
+            endif()
+            find_program(networking_tool NAMES ${ARGN} HINTS "${hint}")
+            set(${result} "${networking_tool}" PARENT_SCOPE)
+            unset(networking_tool CACHE)
+        endfunction()
+
+        set(names clang clang-23 clang-22 clang-21 clang-20 clang-19
+                  clang-18 clang-17 clang-16 clang-15 clang-14)
         if(DEFINED BPF_CLANG AND NOT BPF_CLANG STREQUAL "" AND
            NOT BPF_CLANG MATCHES "(^|-)NOTFOUND$")
-            set(candidates "${BPF_CLANG}")
-        else()
-            set(names clang)
-            foreach(major RANGE 23 14 -1)
-                list(APPEND names "clang-${major}")
-            endforeach()
-            set(candidates "")
-            foreach(name IN LISTS names)
-                find_program(tool_${name} NAMES "${name}")
-                if(tool_${name})
-                    list(APPEND candidates "${tool_${name}}")
-                endif()
-            endforeach()
+            set(names "${BPF_CLANG}")
         endif()
-        set(bpf_status "missing")
-        foreach(compiler IN LISTS candidates)
-            # Resolve relative tool paths from CTest's working directory.
-            if(compiler MATCHES "/" AND NOT IS_ABSOLUTE "${compiler}")
-                get_filename_component(compiler "${compiler}" ABSOLUTE
-                                       BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+        set(found_tools FALSE)
+        foreach(name IN LISTS names)
+            resolve_tool(compiler "${name}" "")
+            if(NOT compiler)
+                continue()
             endif()
             execute_process(COMMAND "${compiler}" -target bpf -O2 -x c -c
                                     /dev/null -o /dev/null
-                            RESULT_VARIABLE bpf_status ERROR_QUIET)
-            if(bpf_status STREQUAL "0")
-                set(BPF_CLANG "${compiler}")
+                            RESULT_VARIABLE status ERROR_QUIET)
+            if(NOT status STREQUAL "0")
+                continue()
+            endif()
+            get_filename_component(dir "${compiler}" DIRECTORY)
+            execute_process(COMMAND "${compiler}" --version OUTPUT_VARIABLE version)
+            string(REGEX MATCH "clang version ([0-9]+)" matched "${version}")
+            set(major "${CMAKE_MATCH_1}")
+            resolve_tool(dump "${BPF_OBJDUMP}" "${dir}"
+                         llvm-objdump-${major} llvm-objdump)
+            resolve_tool(copy "${BPF_OBJCOPY}" "${dir}"
+                         llvm-objcopy-${major} llvm-objcopy)
+            if(NOT dump OR NOT copy)
+                continue()
+            endif()
+            execute_process(COMMAND "${dump}" --version RESULT_VARIABLE dump_status
+                            OUTPUT_QUIET ERROR_QUIET)
+            execute_process(COMMAND "${copy}" --version RESULT_VARIABLE copy_status
+                            OUTPUT_QUIET ERROR_QUIET)
+            if(dump_status STREQUAL "0" AND copy_status STREQUAL "0")
+                set(found_tools TRUE)
                 break()
             endif()
         endforeach()
-        if(NOT bpf_status STREQUAL "0")
-            message(FATAL_ERROR "Set BPF_CLANG to Clang with the BPF target")
+        if(NOT found_tools)
+            message(FATAL_ERROR "Need BPF_CLANG with the BPF target, BPF_OBJDUMP and BPF_OBJCOPY")
         endif()
-        get_filename_component(tool_dir "${BPF_CLANG}" DIRECTORY)
-        execute_process(COMMAND "${BPF_CLANG}" -dumpversion
-                        OUTPUT_VARIABLE version OUTPUT_STRIP_TRAILING_WHITESPACE)
-        string(REGEX MATCH "^[0-9]+" major "${version}")
-        find_program(BPF_OBJDUMP NAMES llvm-objdump-${major} llvm-objdump
-                     HINTS "${tool_dir}" REQUIRED)
-        find_program(BPF_OBJCOPY NAMES llvm-objcopy-${major} llvm-objcopy
-                     HINTS "${tool_dir}" REQUIRED)
         find_path(BPF_INCLUDE bpf/bpf_helpers.h REQUIRED)
         find_path(ARCH_INCLUDE asm/types.h REQUIRED)
         add_test(NAME synthetic-rules COMMAND "${Python3_EXECUTABLE}" -B
@@ -107,9 +123,10 @@ if(NETWORKING_TEST_XDP)
         set(emit "${emitter}$<TARGET_FILE:emit-ipv4>")
         set(replay "${interpreter}$<TARGET_FILE:replay-ipv4>")
         function(add_xdp_replay name input)
+            string(REPLACE ";" "\;" input "${input}")
             add_test(NAME ${name} COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/check_bpf.py"
-                     "${BPF_CLANG}" "${BPF_OBJDUMP}" "${BPF_OBJCOPY}"
+                     "${compiler}" "${dump}" "${copy}"
                      "${BPF_INCLUDE}" "${ARCH_INCLUDE}" "${input}"
                      "--emit=$<JOIN:${emit},;--emit=>"
                      "--replay=$<JOIN:${replay},;--replay=>"
