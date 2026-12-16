@@ -738,11 +738,14 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
 
   // And graphs always drop at least one bit, even if the effective
   // user shift is zero. Each split graph has two distinct edges.
-  const std::vector<uint64_t> pair{0xffffffff00000001ULL, 0xffffffff00000002ULL};
+  const std::vector<uint64_t> pair{
+      0xffffffff00000001ULL, 0xffffffff00000002ULL};
   solve(pair, PhOnlineJitHashMultiplyShiftRX,
         {0x20000001, 0x20000000, 0x20}, split);
   solve(pair, PhOnlineJitHashMultiplyShiftRX, {0x40000002, 0x40000003}, split);
   solve(pair, PhOnlineJitHashMultiplyShiftR, {1, 0x80000001, 0x2020}, split);
+  // The low bits differentiate these products only on larger graphs.
+  solve(pair, PhOnlineJitHashMultiplyShiftRX, {0x40000002, 0x40000007}, split);
 
   // MultiplyShiftR can break the cycle with different shift counts.
   keys.clear();

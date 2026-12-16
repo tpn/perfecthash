@@ -22,14 +22,10 @@ if(BUILD_TESTING)
     add_test(NAME wide.cpu COMMAND wide-cpu)
     find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
-        set(exhaustion_drivers "$<TARGET_FILE:wide-cpu>")
-        if(WIDE_KEYS_CUDA)
-            list(APPEND exhaustion_drivers "$<TARGET_FILE:wide-gpu>")
-        endif()
         add_test(NAME wide.exhaustion
                  COMMAND "${Python3_EXECUTABLE}"
                          "${CMAKE_CURRENT_SOURCE_DIR}/check_exhaustion.py"
-                         ${exhaustion_drivers})
+                         "$<TARGET_FILE:wide-cpu>")
         set_tests_properties(wide.exhaustion PROPERTIES TIMEOUT 120)
     endif()
 endif()
@@ -91,6 +87,15 @@ if(WIDE_KEYS_CUDA)
     endif()
     if(BUILD_TESTING)
         add_test(NAME wide.gpu COMMAND wide-gpu)
+        set_tests_properties(wide.gpu PROPERTIES RESOURCE_LOCK wide_gpu)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME wide.gpu.exhaustion
+                     COMMAND "${Python3_EXECUTABLE}"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/check_exhaustion.py"
+                             --gpu "$<TARGET_FILE:wide-gpu>")
+            set_tests_properties(wide.gpu.exhaustion PROPERTIES
+                RESOURCE_LOCK wide_gpu TIMEOUT 120)
+        endif()
     endif()
 endif()
 

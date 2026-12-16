@@ -11,25 +11,26 @@ import tempfile
 from pathlib import Path
 
 
-# Zero plus the 33 single-bit values require 33 critical positions and
-# collide in the low 32 bits. Each extra pair collides in the low 32 bits
-# of one of the four seeded folds. All keys fit in the 64-bit projection.
-values = [0] + [1 << bit for bit in range(33)]
-values.extend([4785, 14917, 1014, 66595, 48428, 72654, 44764, 82673])
-with tempfile.TemporaryDirectory() as directory:
-    path = Path(directory) / "keys.bin"
-    path.write_bytes(b"".join(struct.pack("=QQ", key, 0) for key in values))
-    result = subprocess.run([sys.argv[1], str(path)], check=True,
-                            capture_output=True, text=True)
+if len(sys.argv) == 2:
+    # Zero plus the 33 single-bit values require 33 critical positions and
+    # collide in the low 32 bits. Each extra pair collides in the low 32 bits
+    # of one of the four seeded folds. All keys fit in the 64-bit projection.
+    values = [0] + [1 << bit for bit in range(33)]
+    values.extend([4785, 14917, 1014, 66595, 48428, 72654, 44764, 82673])
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "keys.bin"
+        path.write_bytes(b"".join(struct.pack("=QQ", key, 0) for key in values))
+        result = subprocess.run([sys.argv[1], str(path)], check=True,
+                                capture_output=True, text=True)
 
-if "symbols: CHM128 projection exhausted" not in result.stderr:
-    raise AssertionError(result.stderr)
-methods = [row["method"] for row in csv.DictReader(io.StringIO(result.stdout))
-           if row["family"] == "symbols"]
-if "Pilot128" not in methods or "CHM128" in methods:
-    raise AssertionError(methods)
+    if "symbols: CHM128 projection exhausted" not in result.stderr:
+        raise AssertionError(result.stderr)
+    methods = [row["method"] for row in csv.DictReader(io.StringIO(result.stdout))
+               if row["family"] == "symbols"]
+    if "Pilot128" not in methods or "CHM128" in methods:
+        raise AssertionError(methods)
 
-if len(sys.argv) == 3:
+elif len(sys.argv) == 3 and sys.argv[1] == "--gpu":
     # Force 65 branching bits and a duplicate low word. For each seed
     # cancel the mixed high limb with the low limb so the resulting
     # fold collides with the all-zero key.
@@ -56,3 +57,5 @@ if len(sys.argv) == 3:
                if row["family"] == "symbols"]
     if methods != ["cuco"]:
         raise AssertionError(methods)
+else:
+    raise SystemExit("usage: check_exhaustion.py [--gpu] executable")

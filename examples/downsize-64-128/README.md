@@ -55,9 +55,10 @@ shifts the two edges always loop or coincide on an ordinary graph.
 When a new projection contains a complete such class, CHM uses separate
 vertex ranges for pinned cycles, including odd multipliers with equal
 shifts in MultiplyShiftR. A nonzero seed byte pins the corresponding
-five-bit count, so even `0x20` pins a shift of zero. When the two legs
-can differ, the ordinary solver can try other seeds or transforms. With fixed seeds and no resizes, one
-graph may solve where another exhausts its search. Use
+five-bit count, so even `0x20` pins a shift of zero before RX clamping. Fully
+pinned legs are also checked for individual self-loops at the largest
+reachable And graph. With a cached graph size the check uses the largest
+representable graph. Other cycles can still exhaust a constrained search. Use
 `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` to select split ranges explicitly.
 
 ## Reproduce
@@ -102,9 +103,10 @@ build\wide\Release\wide-gpu.exe > gpu.csv
 
 The optional first argument is a binary file of distinct native
 `PH_KEY128` records with bit 127 clear, for example zero-padded ASCII symbols
-of at most 16 bytes on a little-endian host. If a CPU or GPU projection exhausts
-its search, the driver reports the skipped index on standard error and
-continues with the remaining methods. The driver generates 32,768
+of at most 16 bytes on a little-endian host. If a CPU index exceeds its
+key limit or a CPU or GPU projection exhausts its search, the driver reports
+the skipped index on standard error and continues with the remaining
+methods. The driver generates 32,768
 keys for each synthetic case, including IPv6 host identifiers, UUID-shaped
 inputs, and the same 15 counter bits spread over different numbers of runs.
 Each pass uses at least 65,536 queries with one in four missing. Each
@@ -114,9 +116,10 @@ returned row against an independently constructed oracle.
 `build_ns` includes the projection, solve, JIT compilation where applicable
 and payload setup. Inputs are resident, with a host copy for projection
 planning. Context creation and input transfers are excluded. `plan_ns` is
-the projection component, timed separately after the CPU lookup passes.
-Do not add it to build time. A zero denotes no separate measurement. `pass_ns` is the median
-of 11 warm passes on CPU or 11 groups of 100 CUDA passes timed with events
+the projection component, timed separately after all CPU methods for an
+input have released their tables. Do not add it to build time. A zero
+denotes no separate measurement. `pass_ns` is the median of 11 warm
+passes on CPU or 11 groups of 100 CUDA passes timed with events
 and normalized per pass. Divide probe count by pass time in ns to get
 Gkeys/s. `bytes` reports logical storage for the table, exact verification
 and row mapping, including unused capacity for the controls. It excludes

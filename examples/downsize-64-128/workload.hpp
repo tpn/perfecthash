@@ -109,21 +109,34 @@ inline void header() {
                  "plan_ns,build_ns,pass_ns,bytes\n";
 }
 
-inline void report(const Input &input, const char *method,
-                   PH_DOWNSIZE_PLAN128 plan, uint64_t plan_ns,
-                   uint64_t build_ns, uint64_t pass_ns, uint64_t bytes,
+inline void verify(const Input &input, const char *method,
                    const std::vector<uint32_t> &actual) {
     if (input.expected != actual) {
         throw std::runtime_error(std::string(method) + " failed verification");
     }
+}
+
+inline void write_row(const Input &input, const char *method,
+                      PH_DOWNSIZE_PLAN128 plan, uint64_t plan_ns,
+                      uint64_t build_ns, uint64_t pass_ns, uint64_t bytes) {
     if (input.family == "warmup") {
         return;
     }
-    auto misses = std::count(actual.begin(), actual.end(), UINT32_MAX);
+    auto misses = std::count(input.expected.begin(), input.expected.end(),
+                             UINT32_MAX);
     std::cout << input.family << ',' << method << ',' << input.keys.size()
-              << ',' << actual.size() << ',' << misses << ',' << plan.Mask.Low
-              << ',' << plan.Mask.High << ',' << plan.Seed << ',' << plan_ns
+              << ',' << input.expected.size() << ',' << misses
+              << ',' << plan.Mask.Low << ',' << plan.Mask.High
+              << ',' << plan.Seed << ',' << plan_ns
               << ',' << build_ns << ',' << pass_ns << ',' << bytes << std::endl;
+}
+
+inline void report(const Input &input, const char *method,
+                   PH_DOWNSIZE_PLAN128 plan, uint64_t plan_ns,
+                   uint64_t build_ns, uint64_t pass_ns, uint64_t bytes,
+                   const std::vector<uint32_t> &actual) {
+    verify(input, method, actual);
+    write_row(input, method, plan, plan_ns, build_ns, pass_ns, bytes);
 }
 
 template<typename Run>

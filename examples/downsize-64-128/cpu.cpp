@@ -21,16 +21,19 @@ uint64_t index_bytes(PH_ONLINE_JIT_TABLE *table) {
     return metrics.TableDataSizeInBytes;
 }
 
-void wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
+struct Trial {
+    const char *method;
+    PH_DOWNSIZE_PLAN128 plan;
+    uint64_t build_ns, pass_ns, bytes;
+};
+
+Trial wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
     const auto &keys = input.keys;
     const auto &queries = input.queries;
     std::vector<uint32_t> result(queries.size());
     PH_DOWNSIZE_PLAN128 plan{};
     PH_ONLINE_JIT_TABLE *table = nullptr;
-    auto project = [&] {
-        return PhDownsizeKeys128(context, keys.data(), keys.size(),
-                                  pilot ? 64 : 32, &plan, nullptr);
-    };
+    const auto method = pilot ? "Pilot128" : "CHM128";
     auto start = Clock::now();
     const auto status = PhOnlineJitCreateTable128Ex(
         context, hash, keys.data(), keys.size(), pilot ? compact : 0, &table);
@@ -38,10 +41,21 @@ void wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
     // Projection and solver exhaustion share a status. Only skip the
     // former, and never prime the input before timing construction.
     constexpr uint32_t exhausted = 0xE0040081u;
-    if (uint32_t(status) == exhausted && uint32_t(project()) == exhausted) {
-        std::cerr << input.family << ": " << (pilot ? "Pilot128" : "CHM128")
-                  << " projection exhausted, skipping this index\n";
-        return;
+    constexpr uint32_t too_many_keys = 0xE0040202u;
+    if (uint32_t(status) == too_many_keys) {
+        std::cerr << input.family << ": " << method
+                  << " key limit exceeded, skipping this index\n";
+        return {};
+    }
+    if (uint32_t(status) == exhausted) {
+        const auto probe = PhDownsizeKeys128(context, keys.data(), keys.size(),
+                                             pilot ? 64 : 32, &plan, nullptr);
+        if (uint32_t(probe) == exhausted) {
+            std::cerr << input.family << ": " << method
+                      << " projection exhausted, skipping this index\n";
+            return {};
+        }
+        check(probe);
     }
     check(status);
     check(PhOnlineJitCompileTable(context, table, PhOnlineJitBackendRawDogJit,
@@ -62,11 +76,31 @@ void wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
             }
         }
     });
-    start = Clock::now();
-    check(project());
+    verify(input, method, result);
+    check(PhOnlineJitGetDownsizePlan128(table, &plan));
+    return {method, plan, build_ns, pass_ns,
+            index_bytes(table) + 20 * keys.size()};
+}
+
+// Tables and payloads have been released. The optional standalone sample
+// cannot warm the input for another method or change the measured plan.
+void report_wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input,
+                 const Trial &trial) {
+    if (!trial.method) {
+        return;
+    }
+    PH_DOWNSIZE_PLAN128 plan{};
+    const auto start = Clock::now();
+    const auto status = PhDownsizeKeys128(context, input.keys.data(),
+                                          input.keys.size(),
+                                          trial.plan.OutputBits, &plan, nullptr);
     const auto plan_ns = elapsed(start);
-    report(input, pilot ? "Pilot128" : "CHM128", plan, plan_ns, build_ns,
-           pass_ns, index_bytes(table) + 20 * keys.size(), result);
+    if (status != 0) {
+        std::cerr << input.family << ": " << trial.method
+                  << " standalone planning unavailable (" << status << ")\n";
+    }
+    write_row(input, trial.method, trial.plan, status == 0 ? plan_ns : 0,
+              trial.build_ns, trial.pass_ns, trial.bytes);
 }
 
 void narrow(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
@@ -173,11 +207,13 @@ int main(int argc, char **argv) try {
             narrow(context, input, true);
             narrow(context, input, false);
         }
-        wide(context, input, false);
-        wide(context, input, true);
+        const auto chm = wide(context, input, false);
+        const auto pilot = wide(context, input, true);
 #ifdef PH_BENCH_ABSL
         abseil(input);
 #endif
+        report_wide(context, input, chm);
+        report_wide(context, input, pilot);
     }
     return 0;
 } catch (const std::exception &error) {

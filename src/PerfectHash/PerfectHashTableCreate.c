@@ -75,6 +75,7 @@ PhProjectionForcesCycle(
     _In_ PPERFECT_HASH_KEYS Keys,
     _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
     _In_ PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId,
+    _In_ BOOLEAN UsePreviousTableSize,
     _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
     )
 {
@@ -82,6 +83,9 @@ PhProjectionForcesCycle(
     ULONG Count;
     ULONG Values[5] = { 0 };
     ULONG Mask = ~0u;
+    ULONG Initial = 0;
+    ULONG Limit = GRAPH_SOLVING_RESIZE_TABLE_LIMIT;
+    BOOLEAN AutoResize = FALSE;
     ULONG_BYTES Counts;
     BYTE First;
     BYTE Second;
@@ -98,15 +102,22 @@ PhProjectionForcesCycle(
     }
 
     //
-    // PerfectHashTableValidateCreateParameters uses the final Seeds
-    // entry if the caller supplies more than one.
+    // Match the final occurrence of each option, as in
+    // PerfectHashTableValidateCreateParameters().
     //
 
-    for (Index = Parameters->NumberOfElements; Index; Index--) {
-        Param = &Parameters->Params[Index - 1];
+    for (Index = 0; Index < Parameters->NumberOfElements; Index++) {
+        Param = &Parameters->Params[Index];
         if (Param->Id == TableCreateParameterSeedsId) {
             Seeds = &Param->AsValueArray;
-            break;
+        } else if (Param->Id == TableCreateParameterMaxNumberOfTableResizesId) {
+            Limit = Param->AsULong;
+        } else if (Param->Id ==
+                   TableCreateParameterInitialNumberOfTableResizesId) {
+            Initial = Param->AsULong;
+        } else if (Param->Id ==
+                   TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId) {
+            AutoResize = (Keys->KeysToEdgesRatio > Param->AsDouble);
         }
     }
     if (!Seeds || Seeds->ValueSizeInBytes != sizeof(ULONG) ||
@@ -168,18 +179,41 @@ PhProjectionForcesCycle(
     }
 
     //
-    // The largest power of two that fits in HashSize is 2^31.
-    // For And masking this bounds the explicit mask for MultiplyShiftR
-    // and forces at least one bit of right shift for every RX hash.
-    // Respect any larger pinned shift. Equal vertices at this limit
-    // coincide at every smaller power of two as well.
+    // Test at the largest reachable And graph. Equal vertices there
+    // coincide at every smaller power of two as well. Both CHM solvers
+    // start with at least eight edges and twice as many vertices.
+    // Initial resizes count towards the resize limit. A cached graph
+    // size is unknown here, so use the largest representable power.
     //
 
     if (MaskFunctionId == PerfectHashAndMaskFunctionId) {
+        ULONG Bits = 31;
+        ULONG Shift;
+
+        if (!UsePreviousTableSize) {
+            Bits = 4;
+            while ((1u << (Bits - 1)) < Keys->NumberOfKeys.LowPart &&
+                   Bits < 31) {
+                Bits++;
+            }
+            if (AutoResize) {
+                Initial = 1;
+            }
+            if (Initial > Limit) {
+                Limit = Initial;
+            }
+            Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
+        }
+
+        Shift = 32 - Bits;
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-            Mask = 0x7fffffffu;
-        } else if (!(Values[2] & 31u)) {
-            Values[2] |= 1u;
+            Mask = (1u << Bits) - 1u;
+        } else {
+            Counts.AsULong = Values[2];
+            if ((Counts.Byte1 & 31u) < Shift) {
+                Counts.Byte1 = (BYTE)Shift;
+                Values[2] = Counts.AsULong;
+            }
         }
     }
 
@@ -464,6 +498,7 @@ Return Value:
          PhProjectionForcesCycle(Keys,
                                  HashFunctionId,
                                  MaskFunctionId,
+                                 TableCreateFlags.UsePreviousTableSize,
                                  TableCreateParameters))) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
