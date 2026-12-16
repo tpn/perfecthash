@@ -31,6 +31,16 @@ fn checked_streams() {
         }
     };
 
+    // The unqueried duplicate must fail before either control emits a row.
+    fs::write(&keys, b"a\nb\nb\n").unwrap();
+    fs::write(&queries, b"0\ta\n").unwrap();
+    for mode in ["exact", "longest"] {
+        let output = run(mode);
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("duplicate key"));
+    }
+
     // Equal-length nonmembers must fail even when their slots are occupied.
     let members: String = (0..16).map(|i| format!("key-{i:04}\n")).collect();
     fs::write(&keys, members).unwrap();

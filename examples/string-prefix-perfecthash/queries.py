@@ -16,7 +16,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def check_parent(info):
+def check_parent(parent, info):
+    if not stat.S_ISDIR(info.st_mode):
+        raise NotADirectoryError(str(parent))
     shared = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
     sticky = info.st_mode & stat.S_ISVTX
     if info.st_uid not in (0, os.geteuid()) or (shared and not sticky):
@@ -38,19 +40,25 @@ def prepare_parent(output):
         except FileNotFoundError:
             missing.append(parent)
             continue
-        if not stat.S_ISDIR(info.st_mode):
-            raise NotADirectoryError(str(parent))
-        check_parent(info)
+        check_parent(parent, info)
         break
     else:
         raise FileNotFoundError("no existing parent for output")
 
     # Recursive mkdir only applies its mode to the last directory.
+    probe = False
     for parent in reversed(missing):
-        if parent.name == "..":
-            # Resolve through the filesystem after creating its child.
-            check_parent(parent.stat())
-            continue
+        # After a newly created component, ".." can reveal an existing
+        # subtree. Check it as such until the first missing directory.
+        if parent.name == ".." or probe:
+            try:
+                info = parent.stat()
+            except FileNotFoundError:
+                probe = False
+            else:
+                check_parent(parent, info)
+                probe = True
+                continue
         try:
             parent.mkdir(mode=0o700)
         except FileExistsError:

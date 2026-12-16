@@ -116,6 +116,15 @@ class QueryTest(unittest.TestCase):
             self.assertTrue(child.is_dir())
             self.assertFalse((Path(root) / "out").exists())
 
+            visible = Path(root) / "results"
+            visible.mkdir()
+            visible.chmod(0o755)
+            nested = Path(root) / "missing" / ".." / "results" / "inner"
+            prepare(nested / "out")
+            self.assertTrue((visible / "inner").is_dir())
+            self.assertEqual(visible.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(nested.stat().st_mode & 0o077, 0)
+
             # Deterministically insert the other creator after stat.
             mkdir = os.mkdir
             common = Path(root) / "common"

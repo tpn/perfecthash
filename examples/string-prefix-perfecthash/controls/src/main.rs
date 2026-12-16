@@ -123,17 +123,12 @@ struct Slot {
     id: u32,
 }
 
-fn exact(keys: &[&[u8]], batch: &Batch<'_>) {
+fn exact(keys: &[&[u8]], bytes: usize, batch: &Batch<'_>) {
     let start = Instant::now();
     let mut params = PtrHashParams::default_fast();
     params.remap = false;
     let mph = DefaultPtrHash::<Gx, &[u8], Linear>::try_new(keys, params)
         .expect("PtrHash construction failed");
-    let bytes: usize = keys.iter().map(|s| s.len()).sum();
-    assert!(
-        bytes <= u32::MAX as usize,
-        "verification arena exceeds 4 GiB"
-    );
     let mut arena = Vec::with_capacity(bytes);
     let vacant = Slot {
         offset: 0,
@@ -263,10 +258,26 @@ fn main() {
         query_data.push_str(&" ".repeat(16));
     }
     let keys: Vec<_> = key_data[..key_len].lines().map(str::as_bytes).collect();
-    assert!(!keys.is_empty() && keys.len() <= MISS as usize);
+    assert!(!keys.is_empty() && keys.len() <= i32::MAX as usize);
+    // Disjoint lines from one String cannot overflow usize in total.
+    let bytes: usize = keys.iter().map(|key| key.len()).sum();
+    assert!(
+        bytes <= u32::MAX as usize,
+        "key bytes exceed 32-bit offsets"
+    );
     assert!(keys
         .iter()
         .all(|k| !k.is_empty() && k.iter().all(|b| (32..=126).contains(b))));
+    {
+        // The controls assume uniqueness. Drop temporary validation storage
+        // before constructing either index and retain the original ID order.
+        let mut sorted = keys.clone();
+        sorted.sort_unstable();
+        assert!(
+            sorted.windows(2).all(|pair| pair[0] != pair[1]),
+            "duplicate key"
+        );
+    }
     let (queries, expected) = query_data[..query_len]
         .lines()
         .map(|line| {
@@ -281,7 +292,7 @@ fn main() {
     let batch = Batch { queries, expected };
     assert!(!batch.queries.is_empty());
     match args[3].to_str() {
-        Some("exact") => exact(&keys, &batch),
+        Some("exact") => exact(&keys, bytes, &batch),
         Some("longest") => {
             aho(&keys, &batch);
             trie(&keys, &batch);

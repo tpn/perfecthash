@@ -203,6 +203,10 @@ Resident bytes estimate the index, verification storage and ID payload.
 They exclude allocator overhead, code, input parsing, query and result
 buffers. The C++ driver releases the graph and its arena before building
 a control. The Rust driver likewise measures one index at a time.
+Rust validates input sizes and uniqueness before setup and drops the
+temporary sorted views. Each control still builds its own index and
+verification data in the timed setup. The PhString constructor also
+checks for duplicates as part of building its sorted candidate ranges.
 Setup may use temporary graph and export buffers that are not resident
 after construction. Aho-Corasick uses its library estimate. The C++ driver writes
 key length, population and selected offset to standard error on success.

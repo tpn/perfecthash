@@ -245,3 +245,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 checked copied workloads with relative hashes and rejected
   out-of-range query IDs before graph setup. Tested traversal and
   concurrent output generation under private common directories.
+- 2026-12-16 verified input sizes and uniqueness before timing Rust
+  controls. Covered an unused duplicate and traversal through a new
+  directory to a pre-existing output subtree.

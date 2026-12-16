@@ -197,3 +197,4 @@
 - [x] Protect staged input files and align the text benchmark readers.
 - [x] Keep new output ancestors private and isolate malformed key tests.
 - [x] Keep workload checks portable and reject impossible IDs before setup.
+- [x] Check existing output subtrees and validate Rust input dictionaries.
