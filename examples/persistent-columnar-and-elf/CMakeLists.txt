@@ -83,7 +83,9 @@ if(PH_WITH_CUDA)
         if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
             message(FATAL_ERROR "cuFile requires Linux")
         endif()
-        find_library(CUFILE_LIBRARY cufile HINTS "${CUDAToolkit_LIBRARY_DIR}" REQUIRED)
+        # Prefer the selected toolkit over unrelated installations on PATH.
+        find_library(CUFILE_LIBRARY cufile PATHS "${CUDAToolkit_LIBRARY_DIR}"
+            NO_DEFAULT_PATH REQUIRED)
         target_compile_definitions(dictionary-gpu PRIVATE PH_WITH_CUFILE)
         target_link_libraries(dictionary-gpu PRIVATE "${CUFILE_LIBRARY}")
     endif()

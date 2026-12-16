@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reader compatibility, sidecar binding, and independent process checks."""
 
+from io import BytesIO
 import os
 from pathlib import Path
 import struct
@@ -11,10 +12,35 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from columnar import ipc, pa, pq, probe, publish, resolve, sidecar
+from columnar import ipc, pa, pq, probe, publish, resolve, sidecar, stage_file
 
 
 class RoundTrip(unittest.TestCase):
+    def test_cli(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            keys, probes = root / "keys", root / "queries"
+            keys.write_bytes(struct.pack("<3Q", 7, 2**63, 0))
+            probes.write_bytes(struct.pack("<3Q", 0, 8, 2**63))
+            cli = [sys.executable, "-B", Path(__file__).with_name("columnar.py"),
+                   tool]
+            for suffix in (".arrow", ".parquet"):
+                dim = root / ("dim" + suffix)
+                out = root / ("out" + suffix)
+                subprocess.run([*cli, "build", keys, dim], check=True, timeout=30)
+                subprocess.run([*cli, "probe", dim, probes, out],
+                               check=True, timeout=30)
+                self.assertEqual(struct.unpack("<3I", out.read_bytes()),
+                                 (2, 0xffffffff, 1))
+
+    def test_staging_length(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with self.assertRaisesRegex(ValueError, "Short read"):
+                stage_file(BytesIO(b"abc"), 4, root / "short")
+            with self.assertRaisesRegex(ValueError, "grew"):
+                stage_file(BytesIO(b"abc"), 2, root / "long")
+
     def test_failed_publication(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "dim.parquet"
@@ -127,7 +153,7 @@ class RoundTrip(unittest.TestCase):
                             writer.write_table(table)
                 with self.assertRaisesRegex(ValueError, "ordered key"):
                     resolve(path)
-                with patch("columnar.shutil.copyfileobj") as copy:
+                with patch("columnar.stage_file") as copy:
                     with self.assertRaisesRegex(ValueError, "ordered key"):
                         probe(tool, path, root / "queries", root / "rows")
                     copy.assert_not_called()

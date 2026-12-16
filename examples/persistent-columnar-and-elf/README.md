@@ -43,6 +43,7 @@ python3 -c 'import struct; print(struct.unpack("<3I", open("rows", "rb").read())
 
 Use `dim.arrow` and a fresh output path for Arrow IPC. Input arrays are
 nonempty, headerless little-endian uint64. Build keys must be unique.
+The CLI copies the raw input in bounded chunks and hashes it as it goes.
 The helper uses the staged builder input when writing the dimension to
 keep both outputs consistent. On Windows it reads the staged keys into an
 8 × N byte buffer after the builder exits. Other hosts map the staged file.
@@ -59,9 +60,9 @@ in the IPC footer.
 The helper scans both inputs before probing, including decoding the key
 column. This catches rewrites that retain old metadata. Charge this linear
 validation cost separately. The Python probe command also copies the
-sidecar to private temporary storage so the subprocess opens the bytes
-checked. Budget one extra sidecar in the system temporary directory on
-POSIX or beside the output on Windows. Use trusted directories for all
+sidecar to private temporary storage while hashing it. The subprocess
+opens that verified copy. Budget one extra sidecar in the system temporary
+directory on POSIX or beside the output on Windows. Use trusted directories for all
 files, including temporary files. Prevent replacement of directories and
 files until the commands finish. To avoid copying,
 use the native fast path on a previously verified pair that stays immutable.
@@ -105,8 +106,11 @@ Configure the standalone project with `-DPH_WITH_CUDA=ON` and your
 `CMAKE_CUDA_ARCHITECTURES`. With tests enabled, the CUDA tests require a
 device and Python 3.8+. Add `-DPH_WITH_CUFILE=ON` with CUDA 12.2 or
 newer, Linux cuFile (GDS 1.7 or newer) and a compatible filesystem.
-The reader registers a file opened without `O_DIRECT`. The cuFile test
-creates its fixture in the build directory. To change this use
+By default CMake searches the selected toolkit for cuFile. If overriding
+`CUFILE_LIBRARY`, supply a matching version. Use a fresh build directory
+when switching toolkits. The reader opens files without `O_DIRECT`.
+The cuFile test creates its fixture in the build directory. To change
+this use
 `-DPH_CUFILE_TEST_DIR=/path/to/scratch` with an existing directory on a
 compatible filesystem. The reader borrows pointers derived from one device
 allocation. No pointers are stored or patched in the file.

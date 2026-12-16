@@ -8,7 +8,6 @@ import hashlib
 import mmap
 import os
 from pathlib import Path
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -70,23 +69,50 @@ def linked(source, destination):
         return False
 
 
+def stage_file(stream, size, target):
+    """Snapshot the checked file once, detecting short reads before use."""
+    checksum = hashlib.sha256()
+    with target.open("xb") as output:
+        while size:
+            data = stream.read(min(size, 1024 * 1024))
+            if not data:
+                raise ValueError("Short read while staging input")
+            output.write(data)
+            checksum.update(data)
+            size -= len(data)
+        if stream.read(1):
+            raise ValueError("Input grew during staging")
+    return checksum.hexdigest().encode("ascii")
+
+
+def stage_keys(keys, raw, limit):
+    if isinstance(keys, Path):
+        with regular(keys) as stream:
+            size = os.fstat(stream.fileno()).st_size
+            if not size or size % 8 or size // 8 > limit:
+                raise ValueError("Invalid uint64 key file size")
+            return stage_file(stream, size, raw)
+    if keys.type != pa.uint64() or keys.null_count or not 0 < len(keys) <= limit:
+        raise ValueError("Expected a nonempty uint64 array within the row limit")
+    raw.write_bytes(key_bytes(keys))
+    return digest(raw)
+
+
 def publish(tool, keys, path):
+    """Build from a path to raw uint64 keys or an in-memory Arrow array."""
     if path.suffix not in (".parquet", ".arrow"):
         raise ValueError("Use .parquet or .arrow")
-    if keys.type != pa.uint64() or keys.null_count or not len(keys):
-        raise ValueError("Expected a nonempty uint64 array without nulls")
-    if path.suffix == ".arrow" and len(keys) > 2**31 - 1:
-        raise ValueError("Too many rows for the Arrow int32 dictionary")
+    limit = 2**31 - 1 if path.suffix == ".arrow" else 2**32 - 1
     if path.exists():
         raise FileExistsError(path)
     index = sidecar(path)
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         raw = Path(temp) / "keys"
-        raw.write_bytes(key_bytes(keys))
+        ordered = stage_keys(keys, raw, limit)
         staged = Path(temp) / "dictionary"
         companion = Path(temp) / "index"
         subprocess.run([tool, "build", raw, companion], check=True)
-        metadata = {DIGEST: digest(companion), ORDER: digest(raw)}
+        metadata = {DIGEST: digest(companion), ORDER: ordered}
         # Reuse the builder's input. The caller's mapping may have changed.
         # On Windows a writer traceback can keep the Arrow table alive.
         # Read after the builder exits so cleanup never unlinks a live map.
@@ -121,7 +147,8 @@ def publish(tool, keys, path):
 def expected_digest(path):
     with regular(path) as stream:
         if path.suffix == ".arrow":
-            with ipc.open_file(stream) as reader:
+            image = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+            with ipc.open_file(pa.BufferReader(pa.py_buffer(image))) as reader:
                 metadata = reader.schema.metadata
                 verify_keys(metadata, (reader.get_batch(i)
                                        for i in range(reader.num_record_batches)))
@@ -136,15 +163,16 @@ def expected_digest(path):
     return metadata[DIGEST]
 
 
-def verify(index, expected):
-    if digest(index) != expected:
+def verify(actual, expected):
+    if actual != expected:
         raise ValueError("Missing or mismatched sidecar digest")
 
 
 def resolve(path):
     """Check an immutable pair that the caller keeps stable through use."""
     index = sidecar(path)
-    verify(index, expected_digest(path))
+    expected = expected_digest(path)
+    verify(digest(index), expected)
     return index
 
 
@@ -156,9 +184,9 @@ def probe(tool, path, probes, rows):
     scratch = rows.parent if os.name == "nt" else None
     with tempfile.TemporaryDirectory(dir=scratch) as temp:
         index = Path(temp) / "index"
-        with regular(sidecar(path)) as source, index.open("xb") as output:
-            shutil.copyfileobj(source, output)
-        verify(index, expected)
+        with regular(sidecar(path)) as source:
+            actual = stage_file(source, os.fstat(source.fileno()).st_size, index)
+        verify(actual, expected)
         subprocess.run([tool, "probe", index, probes, rows], check=True)
 
 
@@ -176,13 +204,7 @@ def main():
     args = parser.parse_args()
     tool = args.tool.resolve()
     if args.command == "build":
-        with regular(args.keys) as stream:
-            # The Arrow buffer owns the mapping through the last array use.
-            raw = pa.py_buffer(mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ))
-            if len(raw) % 8:
-                parser.error("Partial uint64 key")
-            keys = pa.Array.from_buffers(pa.uint64(), len(raw) // 8, [None, raw])
-            publish(tool, keys, args.dictionary)
+        publish(tool, args.keys, args.dictionary)
     else:
         probe(tool, args.dictionary, args.probes, args.rows)
 
