@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson <trent@trent.me>
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{env, fs, process};
+use std::{fs, process};
 
 #[test]
 fn checked_streams() {
-    let directory = env::temp_dir().join(format!("ph-string-test-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
-    let keys = directory.join("keys.txt");
-    let queries = directory.join("queries.tsv");
+    let directory = tempfile::tempdir().unwrap();
+    let keys = directory.path().join("keys.txt");
+    let queries = directory.path().join("queries.tsv");
     let check = |mode: &str, expected: &[&str]| {
         let output = process::Command::new(env!("CARGO_BIN_EXE_ph-string-controls"))
             .arg(&keys)
@@ -48,7 +47,4 @@ fn checked_streams() {
     )
     .unwrap();
     check("longest", &["aho_corasick", "zerotrie_ascii"]);
-    fs::remove_file(&keys).unwrap();
-    fs::remove_file(&queries).unwrap();
-    fs::remove_dir(&directory).unwrap();
 }

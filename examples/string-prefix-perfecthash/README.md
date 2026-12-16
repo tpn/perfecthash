@@ -94,7 +94,7 @@ generator supports up to one million keys in either synthetic series.
   Generated tables have zero runtime setup. This excludes generation
   and compilation. Static data sizes estimate the gperf 3.1 arrays and
   Frozen object plus string literals.
-- Longest prefix includes a compressed radix control (up to 512 levels)
+- Longest prefix includes an iterative compressed radix control
   and a scalar scan of lengths using the same byte extraction as PhPrefix.
 - Optional Rust controls use PtrHash with GxHash, unremapped slots and
   original byte verification, anchored leftmost-longest Aho-Corasick

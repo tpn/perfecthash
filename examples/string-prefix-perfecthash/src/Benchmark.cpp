@@ -178,11 +178,15 @@ class Radix {
     using Entry = std::pair<View, Id>;
     using Iter = std::vector<Entry>::const_iterator;
 
-    Id Build(Iter Begin, Iter End, size_t Depth, unsigned Level = 0)
+    struct Range {
+        Iter Begin, End;
+        size_t Depth;
+        Id Parent;
+    };
+
+    void Expand(Range Work, std::vector<Range> &Pending)
     {
-        if (Level >= 512) {
-            throw std::length_error("Radix control exceeds nesting limit");
-        }
+        auto [Begin, End, Depth, Parent] = Work;
         const auto First = Begin->first, Last = (End - 1)->first;
         size_t Shared = Depth;
         while (Shared < std::min(First.size(), Last.size()) &&
@@ -193,22 +197,26 @@ class Radix {
             throw std::length_error("Too many nodes");
         }
         const auto Root = Id(Nodes.size());
+        if (Parent != Miss) {
+            Nodes[Parent].Children.push_back(Root);
+        }
         Nodes.push_back({Arena.size(), Shared - Depth, Miss, {}});
         Arena.insert(Arena.end(), First.begin() + Depth, First.begin() + Shared);
         if (Shared == First.size()) {
             Nodes[Root].Value = Begin->second;
             ++Begin;
         }
+        // Push right to left so sibling IDs are appended in lexical
+        // order without recursing down long chains of nested prefixes.
         while (Begin != End) {
-            auto Next = Begin + 1;
-            while (Next != End && Next->first[Shared] == Begin->first[Shared]) {
-                ++Next;
+            auto Start = End - 1;
+            const char Byte = Start->first[Shared];
+            while (Start != Begin && (Start - 1)->first[Shared] == Byte) {
+                --Start;
             }
-            const Id Child = Build(Begin, Next, Shared, Level + 1);
-            Nodes[Root].Children.push_back(Child);
-            Begin = Next;
+            Pending.push_back({Start, End, Shared, Root});
+            End = Start;
         }
-        return Root;
     }
 
 public:
@@ -219,7 +227,12 @@ public:
             Sorted.emplace_back(Keys[I], I);
         }
         std::sort(Sorted.begin(), Sorted.end());
-        Build(Sorted.begin(), Sorted.end(), 0);
+        std::vector<Range> Pending{{Sorted.begin(), Sorted.end(), 0, Miss}};
+        while (!Pending.empty()) {
+            const auto Work = Pending.back();
+            Pending.pop_back();
+            Expand(Work, Pending);
+        }
     }
 
     Id Longest(View Q) const
@@ -351,6 +364,9 @@ try {
             return It == Map.end() ? Miss : It->second;
         });
 #endif
+    }
+    if (!std::cout.flush() || !std::cerr.flush()) {
+        throw std::runtime_error("Cannot write benchmark output");
     }
     return 0;
 } catch (const std::exception &Error) {

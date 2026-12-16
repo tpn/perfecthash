@@ -141,3 +141,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   query and verified owner-only access to published POSIX directories.
 - 2026-12-15 checked a trie-based mutation search for dense prefix sets
   and added Rust integration fixtures for exact and anchored controls.
+- 2026-12-15 removed the radix depth limit, checked output failures,
+  and replaced the fallback's per-byte nodes with sorted, disjoint
+  prefix ranges. Verified 600 nested keys and saturated exact inputs.

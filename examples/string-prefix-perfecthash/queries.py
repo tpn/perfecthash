@@ -5,9 +5,12 @@
 
 import argparse
 import ctypes
+import errno
 import os
 import random
 import sys
+from bisect import bisect_right
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -35,46 +38,40 @@ def publish(stage, output):
         rename.argtypes = [path, path, ctypes.c_uint]
         result = rename(source, target, exclusive)
     else:
-        raise OSError("atomic exclusive rename unavailable")
+        raise OSError(errno.ENOSYS, "atomic exclusive rename unavailable")
     if result:
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error), str(output))
 
 
-def prefix_miss(keys, suffix):
-    # Only needed when random sampling fails. Store the shortest terminals
-    # (None). A longer key below a terminal cannot affect membership.
-    root = {}
-    for key in sorted(keys, key=len):
-        node = root
-        for c in key[:-1]:
-            node = node.setdefault(c, {})
-            if node is None:
-                break
-        if node is not None:
-            node[key[-1]] = None
+def shortest_prefixes(keys, shortest):
+    # Each terminal covers a disjoint lexical interval. In sorted order,
+    # only the last retained terminal could cover the next key.
+    terminals = []
+    for key in sorted(keys):
+        if not terminals or not key.startswith(terminals[-1]):
+            terminals.append(key)
 
-    for key in keys:
-        query = key + suffix
-        node = root
-        for pos in range(len(key)):
-            # Follow each alternative until the first missing edge or
-            # terminal. Materialize a new string only for a verified miss.
-            for code in range(32, 127):
-                c = chr(code)
-                if c == key[pos]:
-                    continue
-                branch = node.get(c, {})
-                i = pos + 1
-                while branch and i < len(query):
-                    branch = branch.get(query[i], {})
-                    i += 1
-                if branch is not None:
-                    return key[:pos] + c + query[pos + 1 :]
-            node = node[key[pos]]
-            if node is None:
-                break
-    return None
+    # Count uncovered paths in the implicit trie, stopping at the shortest
+    # possible query. Every uncovered path would need at least one more key.
+    counts = Counter(map(len, terminals))
+    paths = 1
+    for depth in range(1, shortest + 1):
+        paths = paths * 95 - counts[depth]
+        if not paths:
+            return []
+        if paths > len(terminals):
+            break
+    return terminals
+
+
+def prefix_length(terminals, text):
+    # The predecessor is the only possible matching terminal. This avoids
+    # slicing a long query for every populated prefix length.
+    i = bisect_right(terminals, text)
+    if i and text.startswith(terminals[i - 1]):
+        return len(terminals[i - 1])
+    return 0
 
 
 def main():
@@ -116,30 +113,47 @@ def main():
     suffix = "" if args.mode == "exact" else "/payload"
     lengths = sorted({len(k) for k in keys}, reverse=True)
     missing = 2**32 - 1
+    terminals = []
+    full = set()
+    if args.miss and not suffix:
+        counts = Counter(map(len, keys))
+        capacity = 95
+        length = 1
+        while capacity <= len(keys):
+            if counts[length] == capacity:
+                full.add(length)
+            capacity *= 95
+            length += 1
+        if len(full) == len(lengths):
+            parser.error("no single-byte mutation gives a miss")
+    if args.miss and suffix:
+        terminals = shortest_prefixes(keys, lengths[-1] + len(suffix))
+        if not terminals:
+            parser.error("no single-byte mutation gives a miss")
 
-    def oracle(q, reject=False):
-        if args.mode == "exact":
+    def oracle(q):
+        if not suffix:
             return ids.get(q, missing)
-        # A rejected mutation needs only one hit, in any order.
-        for length in reversed(lengths) if reject else lengths:
+        for length in lengths:
             if length <= len(q) and q[:length] in ids:
                 return ids[q[:length]]
         return missing
 
+    def is_miss(q):
+        return not prefix_length(terminals, q) if suffix else q not in ids
+
     def find_miss():
-        # Check the full printable alphabet, including space, if the
-        # seeded non-space mutations fail on a densely populated set.
-        if suffix:
-            mutation = prefix_miss(keys, suffix)
-            if mutation is not None and oracle(mutation) == missing:
-                return mutation
-        else:
-            for key in keys:
-                for pos in range(len(key)):
-                    for code in range(32, 127):
-                        q = key[:pos] + chr(code) + key[pos + 1 :]
-                        if oracle(q) == missing:
-                            return q
+        # Include space in the exhaustive search. Changing a byte after
+        # a matching prefix cannot yield a miss.
+        for key in sorted(keys, key=len):
+            if len(key) in full:
+                continue
+            limit = prefix_length(terminals, key) if suffix else len(key)
+            for pos in range(limit):
+                for code in range(32, 127):
+                    q = key[:pos] + chr(code) + key[pos + 1 :] + suffix
+                    if is_miss(q) and oracle(q) == missing:
+                        return q
         parser.error("no single-byte mutation gives a miss")
 
     rng = random.Random(1701)
@@ -157,9 +171,8 @@ def main():
                 pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
                 key = key[:pos] + chr(rng.randrange(33, 127)) + key[pos + 1 :]
             q = key + suffix
-            expected = oracle(q, reject=miss)
-            if (expected == missing) == miss:
-                return expected, q
+            if not miss or is_miss(q):
+                return oracle(q), q
         fallback = find_miss()
         return missing, fallback
 

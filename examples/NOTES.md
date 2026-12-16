@@ -224,3 +224,7 @@ matching tag requires a byte comparison. Prefix lanes use stored lengths.
 XorShiftMultiplyRX kept fixed-size construction practical on the large
 numbered prefix set. The benchmark records setup separately and compares
 all query outputs to the independent oracle outside the timed region.
+
+The generator can test prefix membership by a predecessor search on
+lexically sorted shortest prefixes. These strings cover disjoint intervals.
+The original full dictionary resolves the longest match for output IDs.

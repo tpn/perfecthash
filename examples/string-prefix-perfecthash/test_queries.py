@@ -3,6 +3,7 @@
 
 """Exercise query generation and the optional benchmark executable."""
 
+import errno
 import os
 import runpy
 import subprocess
@@ -15,6 +16,17 @@ from pathlib import Path
 
 class QueryTest(unittest.TestCase):
     benchmark = None
+
+    def require_publish(self, root):
+        publish = runpy.run_path(str(Path(__file__).with_name("queries.py")))["publish"]
+        stage = Path(root) / "probe"
+        stage.mkdir()
+        try:
+            publish(stage, Path(root) / "published")
+        except OSError as error:
+            if error.errno in (errno.ENOSYS, errno.ENOTSUP, errno.EINVAL):
+                self.skipTest("filesystem lacks exclusive rename")
+            raise
 
     def test_exclusive_publish(self):
         publish = runpy.run_path(str(Path(__file__).with_name("queries.py")))["publish"]
@@ -46,10 +58,20 @@ class QueryTest(unittest.TestCase):
             for row in rows:
                 self.assertEqual(len(row), 7)
                 self.assertEqual(int(row[-1]), 2**32)
+            if sys.platform.startswith("linux") and Path("/dev/full").exists():
+                with open("/dev/full", "wb") as sink:
+                    full = subprocess.run(args, stdout=sink, stderr=subprocess.PIPE)
+                self.assertNotEqual(full.returncode, 0)
+                self.assertIn(b"Cannot write benchmark output", full.stderr)
             queries.write_bytes(b"1\tabcdeX\n")
             bad = subprocess.run(args, capture_output=True)
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn(b"result mismatch", bad.stderr)
+
+            keys.write_bytes(b"".join(b"x" * i + b"\n" for i in range(1, 601)))
+            queries.write_bytes(b"599\t" + b"x" * 601 + b"\n")
+            result = subprocess.run(args, check=True, capture_output=True)
+            self.assertEqual(result.stdout.count(b"radix,"), 7)
 
     def test_query_ends_before_terminal(self):
         # Every printable branch terminates except the path through
@@ -57,6 +79,7 @@ class QueryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             keys = Path(root) / "keys"
             target = Path(root) / "out"
+            self.require_publish(root)
             path = "a/payload"
             branches = [
                 path[:i] + chr(c)
@@ -143,6 +166,7 @@ class QueryTest(unittest.TestCase):
                     self.assertIn(b"no single-byte mutation", result.stderr)
                     self.assertFalse(target.exists())
 
+            self.require_publish(root)
             keys.write_bytes(b"\r\n".join(alphabet[1:]) + b"\r\n")
             subprocess.run(command, check=True)
             stream = target / "queries.tsv"

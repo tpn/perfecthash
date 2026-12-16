@@ -11,3 +11,6 @@ ptr_hash = "=1.1.0"
 gxhash = "=3.5.0"
 aho-corasick = "=1.1.5"
 zerotrie = {version = "=0.2.4", features = ["alloc"]}
+
+[dev-dependencies]
+tempfile = "=3.27.0"

@@ -163,3 +163,4 @@
 - [x] Publish the whole stream exclusively and separate native driver tests.
 - [x] Verify finite prefix queries and preserve private stream permissions.
 - [x] Bound fallback work on dense keys and test checked Rust controls.
+- [x] Check benchmark output, long prefix chains and saturated input sets.
