@@ -329,6 +329,11 @@ template<bool Shared>
 __global__ void merge_pilot(Batch b, const Id *bytes, Ref ref, const Key *rules)
 {
     if constexpr (Shared) {
+        // The preceding resolver kernel finalized the queue. The entire
+        // block can skip staging before the first shared-memory barrier.
+        if (blockIdx.x * (threads / 32) >= *b.queued) {
+            return;
+        }
         extern __shared__ uint32_t buffer[];
         if (ref.load_to_smem<staging::pilots>(
                 buffer, ref.shared_bytes<staging::pilots>())) {

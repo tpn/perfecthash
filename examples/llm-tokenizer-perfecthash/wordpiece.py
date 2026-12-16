@@ -17,7 +17,8 @@ def main():
     parser.add_argument("vocab", type=Path)
     parser.add_argument("input", type=Path)
     args = parser.parse_args()
-    vocab = args.vocab.read_text("utf-8").splitlines()
+    with args.vocab.open(encoding="utf-8") as stream:
+        vocab = [line.rstrip("\n") for line in stream]
     text = args.input.read_bytes().decode().lower()
     words = regex.findall(r"\S+", text)
     words.extend(["a" * 100, "a" * 101, "ab🫠", "αα", "é" * 100, "##s", "中"])

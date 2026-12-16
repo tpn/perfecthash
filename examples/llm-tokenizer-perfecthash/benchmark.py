@@ -115,7 +115,11 @@ def main():
 
         expected = np.concatenate([np.asarray(x, dtype=np.uint32) for x in one()])
         reference = median(timed(one)[0] for _ in range(args.trials))
-        split_ms, (data, ends) = timed(lambda: prepare(pattern, records))
+        splits = []
+        for _ in range(args.trials):
+            duration, (data, ends) = timed(lambda: prepare(pattern, records))
+            splits.append(duration)
+        split_ms = median(splits)
 
         def emit(mode, setup, wall, resident="", info=None, stats=None, capacity=0,
                  entries=0, storage=""):

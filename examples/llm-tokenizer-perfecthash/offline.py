@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 """Exercise rank order, byte permutation, verified misses and cache entries."""
+import multiprocessing as mp
 import os
 import unittest
 from contextlib import redirect_stderr
@@ -11,12 +12,21 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from benchmark import parse_args
+from benchmark import batch, break_even, parse_args
 from corpora import million_prompt
 from ph_bpe import Model, WordPiece
-from plan import merges, read_utf8, train
+from plan import encode_allowed, merges, read_utf8, train
 
 MODES = os.environ.get('BPE_TEST_MODES', '').split()
+
+
+def alternate(ends, ready, stop):
+    # Both positions differ only in one byte.
+    ends[1] = 513
+    ready.set()
+    while not stop.is_set():
+        ends[1] = 512
+        ends[1] = 513
 
 
 class TestModel(unittest.TestCase):
@@ -32,6 +42,50 @@ class TestModel(unittest.TestCase):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as ex:
                 parse_args(flags + ["--gpu", mode])
             self.assertEqual(ex.exception.code, 2)
+
+    @unittest.skipIf(MODES, "offset stress uses a CPU model")
+    def test_shared_offsets(self):
+        model = Model(self.vocab, self.rules, {}, False)
+        data = b'a' * 1024
+
+        def encode(offsets):
+            return model.encode(data, offsets)[0].tobytes()
+
+        valid = {encode(np.array([0, n, 1024], dtype=np.uint32))
+                 for n in (512, 513)}
+        self.assertEqual(len(valid), 2)
+        ctx = mp.get_context("spawn")
+        shared = ctx.RawArray('I', [0, 512, 1024])
+        offsets = np.frombuffer(shared, dtype=np.uint32)
+        ready, stop = ctx.Event(), ctx.Event()
+        writer = ctx.Process(target=alternate, args=(shared, ready, stop))
+        writer.start()
+        try:
+            self.assertTrue(ready.wait(30))
+            for _ in range(2048):
+                self.assertIn(encode(offsets), valid)
+        finally:
+            stop.set()
+            writer.join(10)
+            if writer.is_alive():
+                writer.terminate()
+                writer.join()
+        self.assertEqual(writer.exitcode, 0)
+
+    def test_batch_and_reuse(self):
+        for n in (1, 4, 65535, 65536, 65537):
+            records = batch("𝔸אa".encode(), n)
+            self.assertEqual(sum(len(x.encode()) for x in records), n)
+        self.assertEqual(break_even(1.0, 1, 1.1), 10)
+        self.assertEqual(break_even(1.01, 1, 1.1), 11)
+        self.assertEqual(break_even(1, 1, 1), "")
+
+    def test_special(self):
+        model = Model(self.vocab, self.rules, {}, False)
+        enc = SimpleNamespace(_special_tokens={"<|a|>": 301, "<|b|>": 302},
+                              _pat_str="(?s).+")
+        self.assertEqual(encode_allowed(model, enc, "a<<|a|><|b|>b"),
+                         [158, 195, 301, 302, 157])
 
     def test_repetition(self):
         # A merge across each boundary halves the initial estimate.
@@ -81,6 +135,10 @@ class TestModel(unittest.TestCase):
         vocab = ["[UNK]", "ab", "a", "##b", "##c", "é", "##é"]
         words = ["abc", "abc!", "abb", "é" * 100, "é" * 101]
         expected = [1, 4, 0, 1, 3, 5] + [6] * 99 + [0]
+        # Search more than one warp of prefix lengths before a hit.
+        vocab.extend(["z" * 70, "##x"])
+        words.extend(["a" + "x" * 65, "z" * 70, "z" * 71])
+        expected.extend([2] + [8] * 65 + [7, 0])
         self.assertEqual(WordPiece(vocab).encode(words), expected)
         if MODES:
             self.assertEqual(WordPiece(vocab, True).encode(words), expected)
@@ -95,6 +153,9 @@ class TestModel(unittest.TestCase):
         expected, _ = model.encode(data, ends)
         for mode in MODES:
             model.prepare(mode)
+            # No block has any work in the merge kernel.
+            hits, _ = model.encode(b"aba!aa", np.array([0, 3, 4, 6], np.uint32), 1)
+            self.assertEqual(hits.tolist(), [257, 158, 222, 256])
             actual, stats = model.encode(data, ends, 3)
             self.assertEqual(stats["fallback_bytes"], sum(range(33, 67)))
             np.testing.assert_array_equal(actual, expected)

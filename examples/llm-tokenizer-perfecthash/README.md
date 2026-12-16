@@ -54,7 +54,8 @@ for an RTX 5080. Choose your architecture explicitly. Add
 (tested with e7283ed941badd33cbffcf820bcc47a65545f07d and CUDA 13.5).
 Build the SDK with `-DPERFECTHASH_USE_CUDA=ON` and the matching architecture
 to enable ordered Chm02. Omit unavailable modes from these commands.
-On Windows build with dumpbin or objdump available. For mixed CUDA
+Windows staging has been checked with PE fixtures only. Native Windows
+execution is unverified. Build with dumpbin or objdump available. For mixed CUDA
 majors make the solver runtime available beside the solver DLL or in
 the build environment's PATH. The build stages it beside the extension.
 For a common CUDA major use a toolkit at least as recent as the SDK's
@@ -69,6 +70,7 @@ A CUDA build links the CUDA driver and requires it at import time.
 Keep the upload context alive and current during model replacement and
 destruction. A fresh worker borrows that context only while encoding.
 Encoding rejects a different current context even on the same GPU.
+Retain a reference on the owning thread until all workers have joined.
 Do not reset the device during use. After a CUDA error retire the worker.
 Cleanup is best effort when the driver stops reporting its current frame.
 
@@ -96,14 +98,15 @@ The separate WordPiece benchmark takes the [BERT uncased vocabulary](https://hug
 and checks normalized whitespace-delimited words against the library's
 WordPiece model. It compares a C++ trie with parallel prefix lengths on
 CUDA. Both use greedy continuation markers, a 100-code-point limit and
-whole-word unknown rollback. This isolates segmentation from normalization.
+whole-word unknown rollback. The elapsed time includes Python input
+and output conversions. This isolates segmentation from normalization.
 
 On CUDA a piece kernel queues misses of at most 32 bytes. A warp uses its
 live mask as a linked list and performs one leftmost minimum-rank merge per
 round. All lanes participate in collectives. Global and shared CompactPilot,
 a half-full linear-probing cuco map and ordered Chm02 use the same warp
 algorithm and one block per SM. Shared mode stages pilots per block and
-leaves the remap global. Ordered mode verifies an injective projection
+leaves the remap global. Blocks with no queued work skip staging. Ordered mode verifies an injective projection
 for the build keys and checks all 36 bits on probes. Dense ranks start at
 256. Ordered mode targets the two named vocabularies. Its bounded search
 tries 2,048 seeds and rejects a dictionary if no projection works. The cuco path is a matched lookup control inspired by
@@ -124,9 +127,11 @@ The multi-thread baseline requests eight threads even for a single record.
   cache training, index construction, JIT and device setup as applicable.
   Each GPU mode builds its own RawDog host model to exclude teardown of
   the previous GPU table. CUDA initialization can accrue to the first device mode. The vocabulary
-  and input file loads are common exclusions.
+  and input file loads are common exclusions. The first correctness
+  call warms the kernels. Lazy module loading during that call is excluded
+  from both setup and pass time, so K describes warmed use.
 - The reference time is the median wall time to return Python ID lists.
-  The example's pass estimate adds one measured regex split to the median
+  The example's pass estimate adds the median regex split to the median
   wall time for offsets to a NumPy ID array. GPU wall time includes allocation,
   transfers, CPU fallback and packing. MB/s and Mtokens/s use decimal units.
 - GPU resident time covers the synchronized resolver and merge kernels plus

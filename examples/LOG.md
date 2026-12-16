@@ -179,3 +179,8 @@ This file is append-only. Add new entries at the end with an explicit date.
   checks combined modes and duplicate rejection across flags.
 - Isolate the host pilot builder in CTest. Reproduced and fixed offline
   failures with a forced CUDA builder and no visible GPU.
+- Skip pilot staging for an idle block before the shared-memory barrier.
+  Added an all-hit queue case and a shared-offset writer regression.
+- Exercise multiple WordPiece windows, specials, record sizes and reuse
+  rounding. Report medians for the split and the model calls and explain
+  the exclusion of lazy module loading from the warmed comparison.

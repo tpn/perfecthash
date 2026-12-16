@@ -42,7 +42,8 @@ def main():
         if not text:
             raise ValueError(f"empty {name} split")
         files[name + ".txt"] = text.encode()
-    rows = [dict(i=i, raw=line) for i, line in enumerate(text.splitlines())]
+    test = files["test.txt"].decode()
+    rows = [dict(i=i, raw=line) for i, line in enumerate(test.splitlines())]
     files["min.json"] = json.dumps(
         rows, ensure_ascii=False, separators=(",", ":")).encode()
     paths = ["src/PerfectHash/PilotMphf.c", "src/PerfectHashCuda/PilotMphfCuda.cu",
@@ -51,7 +52,7 @@ def main():
     files["code.txt"] = b"\n".join((root / p).read_bytes() for p in paths)
     for name in ["cl100k_base", "o200k_base"]:
         enc = tiktoken.get_encoding(name)
-        files[name + ".txt"] = million_prompt(enc, text).encode()
+        files[name + ".txt"] = million_prompt(enc, test).encode()
 
     output.mkdir(parents=True)
     for filename, data in files.items():
