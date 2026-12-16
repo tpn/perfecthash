@@ -333,19 +333,6 @@ class QueryTest(unittest.TestCase):
         for gap in ("  ", " A", "A ", "~~"):
             self.assertEqual(miss(pairs - {gap}, 2), gap)
 
-    def test_dense_edits(self):
-        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
-        alphabet = [chr(c) for c in range(33, 127)]
-        pairs = {a + b for a in alphabet for b in alphabet}
-        # Two spaces would need two edits. Every single space is reachable.
-        misses = module["dense_misses"](2, pairs, "", [])
-        self.assertEqual(
-            set(misses), {c + " " for c in alphabet} | {" " + c for c in alphabet}
-        )
-        keys = set(alphabet) | {" /", " a" + "x" * 4096}
-        terminals = module["shortest_prefixes"](keys)
-        self.assertEqual(module["dense_misses"](1, keys, "/payload", terminals), [])
-
     def test_dense_exact(self):
         self.check_dense("exact", b"")
 
@@ -437,6 +424,27 @@ class QueryTest(unittest.TestCase):
                     self.assertTrue(140 < short < 190, short)
                 else:
                     self.assertTrue(0 < short < 80, short)
+            # All ordinary replacements hit. The rare long key must
+            # still contribute a miss through a leading space edit.
+            if suffix:
+                blocked = alphabet[1:-1] + [b"~" + c for c in alphabet[1:]]
+                keys.write_bytes(b"\n".join(blocked + [b"x" * 4096]))
+                probe = command.copy()
+                probe[4] = str(Path(root) / "blocked")
+                probe[-1] = "2000"
+                subprocess.run(probe, check=True)
+                rows = (Path(probe[4]) / "queries.tsv").read_bytes().splitlines()
+                self.assertTrue(b"4294967295\t " + b"x" * 4095 + suffix in rows)
+            else:
+                pairs = [a + b for a in alphabet[1:] for b in alphabet[1:]]
+                keys.write_bytes(b"\n".join(pairs + [b"x" * 4096]))
+                probe = command.copy()
+                probe[4] = str(Path(root) / "blocked")
+                probe[-1] = "2000"
+                subprocess.run(probe, check=True)
+                rows = (Path(probe[4]) / "queries.tsv").read_bytes().splitlines()
+                short = {row for row in rows if row.startswith(b"4294967295\t")}
+                self.assertGreater(len(short), 160)
             # Comparable widths also need access to space mutations.
             keys.write_bytes(b"\n".join(alphabet[1:] + [b" " + c for c in alphabet[1:]]))
             probe = command.copy()

@@ -184,3 +184,4 @@
 - [x] Avoid amplifying long keys when short exact misses require spaces.
 - [x] Preserve long-key traffic while recovering dense short misses.
 - [x] Sample admissible dense misses directly and skip covered lengths.
+- [x] Recover blocked mutations by length without enumerating large alphabets.

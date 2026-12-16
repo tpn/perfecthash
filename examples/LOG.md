@@ -205,3 +205,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 replaced short-length retries with direct sampling from
   reachable misses for densely populated lengths. Tested adjacent
   lengths, all non-space pairs and prefix coverage by the suffix.
+- 2026-12-15 limited exhaustive checks to the single-byte alphabet.
+  Retried congested lengths with a space and tested mixed-width
+  prefix misses and diversity across reachable pairs.

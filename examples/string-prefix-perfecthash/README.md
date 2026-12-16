@@ -83,13 +83,16 @@ pool can skew timings. Exact keys contribute lexical gaps from up to
 eight unsaturated lengths. The pool excludes queries longer than
 twice the shortest pooled miss.
 
-A length L with at least `94^L` keys could cover every non-space
-string of that length. For these dense lengths the generator lists
-all reachable one-byte misses, including space edits, and samples
-them uniformly when that length is drawn. Both modes exclude dense
-lengths with no legal miss. The arena bounds L to four in this case.
-This keeps longer lengths eligible without forcing all misses onto
-them when only a space edit can produce a short miss.
+The generator checks all 95 possible one-byte queries, including
+the prefix suffix when applicable. It excludes lengths with a full
+alphabet or no usable one-byte mutation. If a length covers at least
+half its alphabet or rejects 32 consecutive mutations, it switches on
+additional retries at that length. One-byte prefixes covering half
+the alphabet trigger retries at all lengths. A rejected mutation tries a
+space at a random position before redrawing. Exact lookup can reuse a
+lexical gap and prefix lookup can try both endpoints. These streams
+preserve the requested miss ratio but do not guarantee a distribution
+over lengths or a minimum number of distinct negative queries.
 
 The prefix generator samples up to 32 endpoint
 mutations of the shortest prefixes to establish feasibility. If that
