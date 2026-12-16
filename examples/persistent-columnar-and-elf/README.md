@@ -57,15 +57,19 @@ failed attempt. Move the orphan aside before retrying, or use a new name.
 The writer records SHA-256 digests of the sidecar and ordered keys in
 standard Parquet key-value metadata or Arrow schema metadata, also present
 in the IPC footer.
-The helper scans both inputs before probing, including decoding the key
-column. This catches rewrites that retain old metadata. Charge this linear
-validation cost separately. The Python probe command also copies the
-sidecar to private temporary storage while hashing it. The subprocess
-opens that verified copy. Budget one extra sidecar in the system temporary
-directory on POSIX or beside the output on Windows. Use trusted directories for all
-files, including temporary files. Prevent replacement of directories and
-files until the commands finish. To avoid copying,
-use the native fast path on a previously verified pair that stays immutable.
+
+The helper scans both inputs before probing. Decoding the key column
+catches rewrites that retain old metadata. On Windows the IPC reader
+allocates buffers so a validation exception cannot keep a file mapped.
+Charge this linear validation cost separately.
+
+The Python probe command copies the sidecar to private temporary storage
+while hashing it. The subprocess opens that verified copy. Budget one
+extra sidecar in the system temporary directory on POSIX or beside the
+output on Windows. Use trusted directories for all files, including
+temporary files. Prevent replacement of directories and files until the
+commands finish. To avoid copying, use the native fast path on a previously
+verified pair that stays immutable.
 
 The Arrow file uses one dictionary with at most 2,147,483,647 rows for
 int32 indices. The example builds those codes from a Python range.
@@ -108,10 +112,10 @@ device and Python 3.8+. Add `-DPH_WITH_CUFILE=ON` with CUDA 12.2 or
 newer, Linux cuFile (GDS 1.7 or newer) and a compatible filesystem.
 By default CMake searches the selected toolkit for cuFile. If overriding
 `CUFILE_LIBRARY`, supply a matching version. Use a fresh build directory
-when switching toolkits. The reader opens files without `O_DIRECT`.
-The cuFile test creates its fixture in the build directory. To change
-this use
-`-DPH_CUFILE_TEST_DIR=/path/to/scratch` with an existing directory on a
+when switching toolkits or clear the cached path with `-UCUFILE_LIBRARY`.
+The reader opens files without `O_DIRECT`. The cuFile test creates its
+fixture in the build directory by default. To change this, set
+`-DPH_CUFILE_TEST_DIR=/path/to/scratch` to an existing directory on a
 compatible filesystem. The reader borrows pointers derived from one device
 allocation. No pointers are stored or patched in the file.
 

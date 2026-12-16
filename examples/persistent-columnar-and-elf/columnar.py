@@ -147,8 +147,13 @@ def publish(tool, keys, path):
 def expected_digest(path):
     with regular(path) as stream:
         if path.suffix == ".arrow":
-            image = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
-            with ipc.open_file(pa.BufferReader(pa.py_buffer(image))) as reader:
+            # A traceback can keep the Arrow buffers alive. On Windows a
+            # retained mapping would prevent removal of a rejected file.
+            source = stream
+            if os.name != "nt":
+                image = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+                source = pa.BufferReader(pa.py_buffer(image))
+            with ipc.open_file(source) as reader:
                 metadata = reader.schema.metadata
                 verify_keys(metadata, (reader.get_batch(i)
                                        for i in range(reader.num_record_batches)))

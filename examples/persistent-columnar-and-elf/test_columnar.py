@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reader compatibility, sidecar binding, and independent process checks."""
 
+import hashlib
 from io import BytesIO
 import os
 from pathlib import Path
@@ -32,6 +33,20 @@ class RoundTrip(unittest.TestCase):
                                check=True, timeout=30)
                 self.assertEqual(struct.unpack("<3I", out.read_bytes()),
                                  (2, 0xffffffff, 1))
+
+    def test_bounded_copy(self):
+        class Partial(BytesIO):
+            def read(self, size):
+                if not 0 < size <= 1024 * 1024:
+                    raise AssertionError("Unbounded read")
+                return super().read(min(size, 8191))
+
+        data = bytes(range(251)) * 5000
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "copy"
+            result = stage_file(Partial(data), len(data), path)
+            self.assertEqual(path.read_bytes(), data)
+            self.assertEqual(result, hashlib.sha256(data).hexdigest().encode())
 
     def test_staging_length(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -157,6 +172,14 @@ class RoundTrip(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "ordered key"):
                         probe(tool, path, root / "queries", root / "rows")
                     copy.assert_not_called()
+                # Keep the traceback live while deleting the rejected file.
+                try:
+                    resolve(path)
+                except ValueError as error:
+                    self.assertIn("ordered key", str(error))
+                    path.unlink()
+                else:
+                    self.fail("Reordered input was accepted")
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX FIFOs")
     def test_fifo(self):
