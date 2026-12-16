@@ -185,7 +185,15 @@ public:
             solver = py::module_::import("ctypes").attr("WinDLL")(py::str(dll));
         }
 #endif
-        device = upload(mode, words, pairs, pieces, pool, bytes, rules);
+        // A CUDA diagnostic callback on a solver thread can need the
+        // GIL. The upload reads immutable host data. Publish the new
+        // device only after reacquiring the GIL.
+        std::unique_ptr<Device> next;
+        {
+            py::gil_scoped_release release;
+            next = upload(mode, words, pairs, pieces, pool, bytes, rules);
+        }
+        device = std::move(next);
     }
 #endif
 

@@ -25,6 +25,10 @@ if(BPE_CUDA)
         CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
     target_link_libraries(ph_bpe PRIVATE CUDA::cudart)
     target_compile_definitions(ph_bpe PRIVATE BPE_CUDA)
+    if(UNIX)
+        set_property(TARGET ph_bpe APPEND PROPERTY BUILD_RPATH
+            "$<TARGET_FILE_DIR:CUDA::cudart>")
+    endif()
     if(CUCO_ROOT)
         target_include_directories(ph_bpe PRIVATE "${CUCO_ROOT}/include")
         target_compile_definitions(ph_bpe PRIVATE BPE_CUCO)
@@ -75,11 +79,30 @@ if(WIN32)
             "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}"
             NO_DEFAULT_PATH REQUIRED)
         list(APPEND runtime_files "${cudart_dll}")
+        if(TARGET PerfectHash::PerfectHashCuda)
+            get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
+            find_program(dumpbin NAMES dumpbin HINTS "${linker_dir}")
+            if(dumpbin)
+                set(tool dumpbin)
+                set(inspector "${dumpbin}")
+            else()
+                set(tool objdump)
+                set(inspector "${CMAKE_OBJDUMP}")
+            endif()
+            get_filename_component(toolkit "${cudart_dll}" DIRECTORY)
+            set(stage_solver COMMAND "${CMAKE_COMMAND}"
+                "-Dsolver=$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
+                "-Dout=$<TARGET_FILE_DIR:ph_bpe>"
+                "-Dstartup=${runtime_name}" "-Dtoolkit=${toolkit}"
+                "-Dtool=${tool}" "-Dinspector=${inspector}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/StageSolverRuntime.cmake")
+        endif()
     endif()
     add_custom_target(bpe-runtime
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ph_bpe>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${runtime_files} "$<TARGET_FILE_DIR:ph_bpe>"
+        ${stage_solver}
         DEPENDS ${runtime_files}
         VERBATIM)
     add_dependencies(ph_bpe bpe-runtime)

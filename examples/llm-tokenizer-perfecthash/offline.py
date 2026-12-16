@@ -7,6 +7,7 @@ import unittest
 import numpy as np
 
 from ph_bpe import Model, WordPiece
+from plan import merges
 
 MODES = os.environ.get('BPE_TEST_MODES', '').split()
 
@@ -15,8 +16,16 @@ class TestModel(unittest.TestCase):
     def setUp(self):
         self.vocab = {bytes([x]): 255 - x for x in range(256)}
         self.vocab.update({b'aa': 256, b'ab': 257, b'bc': 258, b'aab': 259})
-        self.rules = [(158, 158, 256), (158, 157, 257),
-                      (157, 156, 258), (256, 157, 259)]
+        self.rules = merges(self.vocab)
+
+    def test_recovery(self):
+        # Both a + ab and aa + b are vocabulary splits. The earlier
+        # rank of aa determines the final merge in this ambiguous case.
+        self.assertEqual(self.rules, [(158, 158, 256), (158, 157, 257),
+                                      (157, 156, 258), (256, 157, 259)])
+        model = Model(self.vocab, self.rules, {}, False)
+        ids, _ = model.encode(b'aaba', np.array([0, 4], dtype=np.uint32))
+        self.assertEqual(ids.tolist(), [259, 158])
 
     def test_encode(self):
         data = b'aaabc' + b'aba' + b'aba!' + bytes([0, 255])
@@ -40,7 +49,7 @@ class TestModel(unittest.TestCase):
     @unittest.skipUnless(MODES, "CUDA not requested")
     def test_warp(self):
         model = Model(self.vocab, self.rules, {b'aba': [257, 158]}, True)
-        pieces = [b'aaabc', b'aba', b'!', b'aab', b'abab', b'aaab'] * 37
+        pieces = [b'aaabc', b'aba', b'!', b'aab', b'aaba', b'abab', b'aaab'] * 37
         pieces += [b'a' * i for i in range(1, 67)]
         data = b''.join(pieces)
         ends = np.cumsum([0] + list(map(len, pieces)), dtype=np.uint32)

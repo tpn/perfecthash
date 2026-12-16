@@ -54,11 +54,14 @@ for an RTX 5080. Choose your architecture explicitly. Add
 (tested with e7283ed941badd33cbffcf820bcc47a65545f07d and CUDA 13.5).
 Build the SDK with `-DPERFECTHASH_USE_CUDA=ON` and the matching architecture
 to enable ordered Chm02. Omit unavailable modes from these commands.
+On Windows build with dumpbin or objdump available. For mixed CUDA
+majors make the solver runtime available beside the solver DLL or in
+the build environment's PATH. The build stages it beside the extension.
 CUDA needs a vocabulary with merges. CPU also accepts byte-only models.
 
 ```sh
 export PYTHONPATH=build/bpe
-BPE_TEST_MODES="global shared cuco" compute-sanitizer --tool memcheck \
+BPE_TEST_MODES="global shared cuco ordered" compute-sanitizer --tool memcheck \
   --leak-check full --error-exitcode 86 python "$example/offline.py"
 python "$example/corpora.py" train.parquet test.parquet /tmp/bpe-text
 python "$example/verify.py" --train /tmp/bpe-text/train.txt \

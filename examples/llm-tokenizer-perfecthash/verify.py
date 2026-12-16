@@ -39,16 +39,17 @@ def main():
         for mode in ["cpu", *args.gpu]:
             if mode != "cpu":
                 model.prepare(mode)
-            # A kernel attribute is shared across models. Re-prepare
-            # the small model before launching with the larger pilot.
             if mode == "shared" and smaller is not None:
+                # Regression test for accidentally lowering the per-kernel
+                # limit after preparing a large model. Test in this order.
                 smaller.prepare(mode)
+                smaller = None
             verify(enc, pattern, model, mode, args.files)
             special = "a  <|" + "".join(enc._special_tokens) + " 中"
             np.testing.assert_array_equal(
                 encode_allowed(model, enc, special, mode != "cpu"),
                 enc.encode(special, allowed_special="all"))
-        if "shared" in args.gpu:
+        if name == "cl100k_base" and "shared" in args.gpu:
             smaller = model
 
 
