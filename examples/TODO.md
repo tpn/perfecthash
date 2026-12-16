@@ -185,3 +185,4 @@
 - [x] Preserve long-key traffic while recovering dense short misses.
 - [x] Sample admissible dense misses directly and skip covered lengths.
 - [x] Recover blocked mutations by length without enumerating large alphabets.
+- [x] Check Windows ISA prerequisites and diversify short misses.

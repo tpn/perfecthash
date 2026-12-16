@@ -25,6 +25,10 @@ Routine Description:
 
     Check ownership and byte counts through the standalone C API.
 
+Arguments:
+
+    None.
+
 Return Value:
 
     Zero on success, nonzero on failure.

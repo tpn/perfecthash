@@ -91,6 +91,7 @@ if(BUILD_TESTING)
             check_cxx_source_runs("
                 #include <immintrin.h>
                 #ifdef _MSC_VER
+                #include <intrin.h>
                 __declspec(noinline)
                 #else
                 __attribute__((noinline))
@@ -99,6 +100,25 @@ if(BUILD_TESTING)
                     return _mm${width}_mullo_epi32(v, v);
                 }
                 int main(int n, char **) {
+                    #ifdef _MSC_VER
+                    // /arch enables more than the one instruction below.
+                    int cpu[4];
+                    __cpuid(cpu, 0);
+                    if (cpu[0] < 7) return 1;
+                    __cpuid(cpu, 1);
+                    // OSXSAVE, AVX and FMA.
+                    constexpr unsigned Avx = (1u<<27)|(1u<<28)|(1u<<12);
+                    if ((cpu[2] & Avx) != Avx) return 1;
+                    constexpr unsigned State = ${width} == 512 ? 0xe6 : 6;
+                    if ((_xgetbv(0) & State) != State) return 1;
+                    __cpuidex(cpu, 7, 0);
+                    // BMI1, AVX2, BMI2, plus AVX-512 F, DQ, CD, BW and VL.
+                    constexpr unsigned Base = (1u<<3)|(1u<<5)|(1u<<8);
+                    constexpr unsigned Extra = (1u<<16)|(1u<<17)|(1u<<28)|
+                                               (1u<<30)|(1u<<31);
+                    constexpr unsigned Need = Base | (${width} == 512 ? Extra : 0);
+                    if ((cpu[1] & Need) != Need) return 1;
+                    #endif
                     auto v = _mm${width}_set1_epi32(n);
                     alignas(64) int lanes[${width}/32];
                     _mm${width}_store_si${width}((__m${width}i *)lanes,

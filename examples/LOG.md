@@ -208,3 +208,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 limited exhaustive checks to the single-byte alphabet.
   Retried congested lengths with a space and tested mixed-width
   prefix misses and diversity across reachable pairs.
+- 2026-12-15 checked processor bits and enabled register state in
+  MSVC configure probes. Bounded direct miss discovery to two bytes
+  and spread fallback draws across eligible lengths.

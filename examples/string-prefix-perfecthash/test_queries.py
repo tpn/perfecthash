@@ -333,6 +333,15 @@ class QueryTest(unittest.TestCase):
         for gap in ("  ", " A", "A ", "~~"):
             self.assertEqual(miss(pairs - {gap}, 2), gap)
 
+    def test_short_misses(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        alphabet = [chr(c) for c in range(32, 127)]
+        gaps = {"~a", "!b"}
+        pairs = {a + b for a in alphabet for b in alphabet} - gaps
+        for suffix, terminals in [("", []), ("/payload", sorted(pairs))]:
+            queries = module["short_misses"](2, pairs, suffix, terminals)
+            self.assertEqual(set(queries), {gap + suffix for gap in gaps})
+
     def test_dense_exact(self):
         self.check_dense("exact", b"")
 
@@ -445,6 +454,16 @@ class QueryTest(unittest.TestCase):
                 rows = (Path(probe[4]) / "queries.tsv").read_bytes().splitlines()
                 short = {row for row in rows if row.startswith(b"4294967295\t")}
                 self.assertGreater(len(short), 160)
+            if suffix:
+                # Every edit of a long key still has a stored prefix.
+                mixed = alphabet[1:] + [b" /", b" x"]
+                mixed += [f"xx{i:06}".encode() for i in range(50000)]
+                keys.write_bytes(b"\n".join(mixed))
+                probe[4] = str(Path(root) / "crowded")
+                subprocess.run(probe, check=True)
+                rows = (Path(probe[4]) / "queries.tsv").read_bytes().splitlines()
+                negatives = {row for row in rows if row.startswith(b"4294967295\t")}
+                self.assertGreater(len(negatives), 1)
             # Comparable widths also need access to space mutations.
             keys.write_bytes(b"\n".join(alphabet[1:] + [b" " + c for c in alphabet[1:]]))
             probe = command.copy()

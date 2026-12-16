@@ -72,6 +72,28 @@ def has_neighbor(head, group, ids):
     return False
 
 
+def short_misses(width, ids, suffix, terminals):
+    # One and two bytes only. A missing pair is a one-edit neighbor
+    # exactly when either its first or its last byte occurs in place.
+    alphabet = "".join(map(chr, range(32, 127)))
+    if width == 1:
+        heads = alphabet
+    else:
+        first = set()
+        last = set()
+        for key in ids:
+            if len(key) == 2:
+                first.add(key[0])
+                last.add(key[1])
+        heads = (
+            a + b for a in alphabet for b in alphabet if a in first or b in last
+        )
+    return [
+        head + suffix for head in heads
+        if head not in ids and not prefix_length(terminals, head + suffix)
+    ]
+
+
 def apply_edit(edit, suffix):
     key, pos, replacement = edit
     return key[:pos] + replacement + key[pos + 1 :] + suffix
@@ -340,7 +362,7 @@ def main():
     terminals = []
     verified = None
     full = set()
-    singles_pool = []
+    short = {}
     blocked = Counter()
     if args.miss and suffix:
         terminals = shortest_prefixes(keys)
@@ -351,14 +373,11 @@ def main():
                 parser.error("no single-byte mutation gives a miss")
     if args.miss:
         counts = Counter(map(len, keys))
-        if 1 in counts:
-            # A longer prefix may cover a single byte plus the suffix.
-            for code in range(32, 127):
-                q = chr(code) + suffix
-                if q not in ids and not prefix_length(terminals, q):
-                    singles_pool.append(q)
-            if not singles_pool:
-                full.add(1)
+        for width in (1, 2):
+            if width in counts:
+                short[width] = short_misses(width, ids, suffix, terminals)
+                if not short[width]:
+                    full.add(width)
         # Single-byte prefixes block replacements across all lengths.
         if suffix and counts[1] * 2 >= 95:
             blocked.update(dict.fromkeys(lengths, 32))
@@ -401,8 +420,8 @@ def main():
     def retry(key):
         # Try a space at this length before drawing another key.
         width = len(key)
-        if width == 1:
-            return rng.choice(singles_pool)
+        if width in short:
+            return rng.choice(short[width])
         if guard and key[0] in singles:
             if " " in singles or key[0] == " ":
                 return None
@@ -464,8 +483,22 @@ def main():
         # the same probability as a short miss. Keep pool widths within
         # a factor of two of the shortest member, including sampled ones.
         limit = 2 * len(fallback[0])
-        for _ in range(1000):
-            q = mutate(rng, rng.choice(candidates), suffix, 32, limit, guard, singles)
+        # Sample by length here. A large population whose every edit
+        # is covered should not crowd out a small set of viable keys.
+        groups = defaultdict(list)
+        for key in candidates:
+            if len(key) + len(suffix) <= limit:
+                groups[len(key)].append(key)
+        widths = sorted(groups)
+        for attempt in range(1000):
+            width = widths[attempt % len(widths)]
+            if width + len(suffix) > limit:
+                continue
+            if width in short:
+                q = rng.choice(short[width])
+            else:
+                key = rng.choice(groups[width])
+                q = mutate(rng, key, suffix, 32, limit, guard, singles)
             if q is not None and is_miss(q) and q not in fallback:
                 fallback.append(q)
                 limit = min(limit, 2 * len(q))

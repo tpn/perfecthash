@@ -83,13 +83,15 @@ pool can skew timings. Exact keys contribute lexical gaps from up to
 eight unsaturated lengths. The pool excludes queries longer than
 twice the shortest pooled miss.
 
-The generator checks all 95 possible one-byte queries, including
-the prefix suffix when applicable. It excludes lengths with a full
-alphabet or no usable one-byte mutation. If a length covers at least
+The generator checks reachable one- and two-byte edits, including
+the prefix suffix when applicable. It excludes those lengths if no
+edit can miss. For longer keys only a fully populated length is
+excluded up front. The fallback sampler cycles through lengths under
+its size limit. If a length covers at least
 half its alphabet or rejects 32 consecutive mutations, it switches on
 additional retries at that length. One-byte prefixes covering half
-the alphabet trigger retries at all lengths. A rejected mutation tries a
-space at a random position before redrawing. Exact lookup can reuse a
+the alphabet trigger retries at all lengths. The retry samples verified
+short misses directly. For longer keys it tries a space before redrawing. Exact lookup can reuse a
 lexical gap and prefix lookup can try both endpoints. These streams
 preserve the requested miss ratio but do not guarantee a distribution
 over lengths or a minimum number of distinct negative queries.
