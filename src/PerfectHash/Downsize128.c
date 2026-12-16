@@ -312,10 +312,6 @@ PhOnlineJitCreateTable128Ex(
                 return PH_E_KEYS_NOT_SORTED;
             }
         }
-        Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
-        if (!Pilot) {
-            Flags |= PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER;
-        }
     }
     Projected = malloc((SIZE_T)NumberOfKeys * (Bits / 8));
     if (!Projected) {
@@ -327,6 +323,27 @@ PhOnlineJitCreateTable128Ex(
         goto End;
     }
 
+    if (Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) {
+        if (Pilot) {
+            Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+        } else if (Plan.Seed || Plan.LowBits == 32) {
+            const uint32_t *Values = (const uint32_t *)Projected;
+
+            //
+            // Only a fold or the low-word window can break the
+            // ordering proved by critical positions. Preserve ordinals
+            // without a second sort on the common monotone path.
+            //
+
+            for (Index = 1; Index < NumberOfKeys; Index++) {
+                if (Values[Index - 1] > Values[Index]) {
+                    Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+                    Flags |= PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER;
+                    break;
+                }
+            }
+        }
+    }
     if (Pilot) {
         Result = PhOnlineJitCreateTable64Ex(Context, HashFunction, Projected,
                                             NumberOfKeys, Flags, &Table);

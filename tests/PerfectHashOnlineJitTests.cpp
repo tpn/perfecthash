@@ -563,6 +563,78 @@ TEST(PerfectHashOnlineJitTests, WideGuardBeforeGapFilling) {
   }
 }
 
+TEST(PerfectHashOnlineJitTests, WideNonMinimumHighBit) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  const uint32_t seeds[] = {0x55555555u, 0x33333333u};
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds, 2), S_OK);
+  const uint64_t prefix = 1ULL << 32;
+  for (bool required : {false, true}) {
+    std::vector<uint64_t> keys{prefix | 1};
+    if (required) {
+      ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, nullptr, 0), S_OK);
+      keys.push_back(prefix | 2);
+      keys.push_back(prefix | 3);
+      for (unsigned bit = 2; bit < 32; ++bit) {
+        keys.push_back(prefix | (1ULL << bit));
+      }
+    } else {
+      keys.push_back(prefix | 0x7ffffffe);
+      keys.push_back(prefix | 0x80000000);
+    }
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable64(raw, PhOnlineJitHashMultiplyShiftRX,
+        keys.data(), keys.size(), &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR graph{};
+    graph.SizeOfStruct = sizeof(graph);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(created, &graph), S_OK);
+    EXPECT_EQ((graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0,
+              required);
+    for (uint32_t i = 0; i < keys.size(); ++i) {
+      uint32_t slot;
+      ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
+      EXPECT_EQ(slot, i);
+    }
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, WideGuardWith31CriticalBits) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  for (bool high : {false, true}) {
+    // An additional constant bit can safely occupy projected bit zero.
+    // A guard above all 31 critical bits would instead yield 0x80000000.
+    const uint64_t prefix = 0xffffffff00000000ULL | (high ? 0u : 1u);
+    std::vector<uint64_t> keys{prefix};
+    for (unsigned i = 0; i < 31; ++i) {
+      keys.push_back(prefix | (1ULL << (i + (high ? 0 : 1))));
+    }
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable64(raw, PhOnlineJitHashMultiplyShiftRX,
+        keys.data(), keys.size(), &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR graph{};
+    graph.SizeOfStruct = sizeof(graph);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(created, &graph), S_OK);
+    EXPECT_EQ(graph.Info.DownsizeBitmap, high ? 0x7fffffffu : UINT32_MAX);
+    EXPECT_EQ((graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0, high);
+    for (uint32_t i = 0; i < keys.size(); ++i) {
+      uint32_t slot;
+      ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
+      EXPECT_EQ(slot, i);
+    }
+  }
+}
+
 TEST(PerfectHashOnlineJitTests, WideSingletonKeepsOneBit) {
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);

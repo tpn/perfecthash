@@ -929,6 +929,7 @@ Return Value:
     ULONGLONG Critical = 0;
     ULONGLONG Difference;
     ULONGLONG Projection;
+    BOOLEAN HasHighBitKey = FALSE;
     ULONG Longest;
     ULONG Start;
     PULONGLONG Values;
@@ -1167,8 +1168,8 @@ Return Value:
 
         Projection ^= Common;
         Width = (ULONG)Rtl->PopulationCount64(Projection);
-        JoinRuns = (Width > 32 ||
-                    (Width >= 31 && Stats.MinValue &&
+        JoinRuns = (Width >= 32 ||
+                    (Width == 31 && Stats.MinValue &&
                      !(Stats.MinValue & Projection)));
         if (JoinRuns) {
             Projection = Critical;
@@ -1198,8 +1199,13 @@ Return Value:
             }
         }
 
+        //
+        // Never spend the final bit on an optional gap. This avoids
+        // introducing a high-bit fixed point just to join two runs.
+        //
+
         if (JoinRuns) {
-            Projection = PhJoinDownsizeRuns(Rtl, Projection, Limit);
+            Projection = PhJoinDownsizeRuns(Rtl, Projection, 31);
         }
     }
 
@@ -1236,6 +1242,20 @@ Return Value:
                              (size_t)NumberOfKeys,
                              (uint64_t)Projection,
                              DownsizedKeyArray);
+
+        //
+        // A mandatory full-width mask can still produce the fixed
+        // point of odd multipliers. Preserve all legacy graph choices.
+        //
+
+        if (PopCount > 32 && Rtl->PopulationCount64(Projection) == 32) {
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                if (DownsizedKeyArray[Index] == 0x80000000UL) {
+                    HasHighBitKey = TRUE;
+                    break;
+                }
+            }
+        }
 
         //
         // Keys have been downsized successfully.  Update the key size, capture
@@ -1284,12 +1304,12 @@ Return Value:
         }
 
         //
-        // Preserve the distinction between input zero and a new alias
-        // of zero when choosing an online graph.
+        // Literal zero retains the existing graph selection contract.
         //
 
-        Keys->State.ProjectionIntroducedZero = (
-            !KeysBitmap->Flags.HasZero && Keys->Stats.KeysBitmap.Flags.HasZero
+        Keys->State.ProjectionNeedsBipartite = (
+            !KeysBitmap->Flags.HasZero &&
+            (Keys->Stats.KeysBitmap.Flags.HasZero || HasHighBitKey)
         );
 
         //

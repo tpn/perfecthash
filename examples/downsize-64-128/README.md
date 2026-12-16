@@ -38,11 +38,13 @@ the device. Order the final release after all uses. See [gpu.cu](gpu.cu).
 For an existing 64-bit table, supply a slot-ordered array of the original
 keys to `PhOnlineJitFind64`. Legacy fitting masks are unchanged. The loader
 tries dropping constant ones and then selecting critical positions only if
-the old mask exceeds 32 bits. When there is room, it keeps one extra bit
-to prevent a nonzero minimum from becoming zero. If the mask is full and
-a projected zero is unavoidable, multiplicative CHM with And masking
-selects a bipartite graph. Modulus masking cannot use that
-graph and returns `PH_E_NOT_IMPLEMENTED`. Literal zero retains the existing
+the old mask exceeds 32 bits. A spare bit can keep a nonzero minimum
+from becoming zero. The loader skips that guard if it would produce
+`0x80000000`, which maps to the same vertex on both legs with odd
+multipliers. For a nonzero input set, a new projection that still
+produces zero or the isolated high bit selects a bipartite graph for
+multiplicative CHM with And masking. Modulus masking cannot use that graph
+and returns `PH_E_NOT_IMPLEMENTED`. Literal zero retains the existing
 requirement to request a bipartite graph or FastRange.
 
 ## Reproduce

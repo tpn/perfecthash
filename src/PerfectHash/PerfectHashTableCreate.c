@@ -312,13 +312,12 @@ Return Value:
     }
 
     //
-    // Avoid an unsolvable multiplicative self-loop when discarding
-    // constant or redundant bits first introduces a zero key. Let
-    // the standard bipartite checks below reject incompatible flags
-    // and modulus masking before invoking the solver.
+    // A new projection may introduce zero or the fixed point of odd
+    // multipliers. The standard bipartite checks below reject incompatible
+    // flags and modulus masking before invoking the solver.
     //
 
-    if (Keys->State.ProjectionIntroducedZero &&
+    if (Keys->State.ProjectionNeedsBipartite &&
         (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
         IsGoodPerfectHashHashFunctionId(HashFunctionId)) {

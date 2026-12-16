@@ -40,10 +40,10 @@ typedef union _PERFECT_HASH_KEYS_STATE {
         ULONG Loaded:1;
 
         //
-        // A nonzero minimum became zero after projection.
+        // A new projection produced zero or the isolated high bit.
         //
 
-        ULONG ProjectionIntroducedZero:1;
+        ULONG ProjectionNeedsBipartite:1;
         ULONG Unused:30;
     };
 
