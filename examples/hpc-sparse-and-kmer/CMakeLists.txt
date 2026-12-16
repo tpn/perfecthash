@@ -99,28 +99,45 @@ if(PTHASH_ROOT)
 endif()
 
 if(BUILD_TESTING)
-    # Evaluate conditional arguments before splitting the launcher list.
-    # Only COMMAND_EXPAND_LISTS may consume escaped semicolons.
+    # Match add_test's launcher order in the CSV and Python wrappers.
+    # Evaluate generator expressions before splitting the argument list
+    # exactly once, so escaped semicolons survive in search paths.
     function(wrapped_target exe output)
-        set(property "$<TARGET_PROPERTY:${exe},CROSSCOMPILING_EMULATOR>")
-        set(prefix "$<TARGET_GENEX_EVAL:${exe},${property}>")
-        set(separator "$<$<NOT:$<STREQUAL:${prefix},>>:$<SEMICOLON>>")
-        set(${output} "${prefix}${separator}$<TARGET_FILE:${exe}>" PARENT_SCOPE)
+        set(wrappers "")
+        set(emulator_policy OLD)
+        if(POLICY CMP0158)
+            cmake_policy(GET CMP0158 emulator_policy)
+            list(APPEND wrappers TEST_LAUNCHER)
+        endif()
+        if(CMAKE_CROSSCOMPILING OR NOT emulator_policy STREQUAL "NEW")
+            list(APPEND wrappers CROSSCOMPILING_EMULATOR)
+        endif()
+        set(command "")
+        foreach(wrapper IN LISTS wrappers)
+            set(property "$<TARGET_PROPERTY:${exe},${wrapper}>")
+            set(prefix "$<TARGET_GENEX_EVAL:${exe},${property}>")
+            string(APPEND command "${prefix}$<$<NOT:$<STREQUAL:${prefix},>>:$<SEMICOLON>>")
+        endforeach()
+        set(${output} "${command}$<TARGET_FILE:${exe}>" PARENT_SCOPE)
     endfunction()
     wrapped_target(sparse-bench bench_command)
     function(check_command name exe mode arg code expect)
         if(mode STREQUAL "matrix")
             set(arg "${CMAKE_CURRENT_SOURCE_DIR}/tests/${arg}.mtx")
         endif()
-        set(launcher "$<TARGET_PROPERTY:${exe},CROSSCOMPILING_EMULATOR>")
+        wrapped_target(${exe} invocation)
         add_test(NAME ${name} COMMAND ${CMAKE_COMMAND}
-            "-DEMULATOR=$<TARGET_GENEX_EVAL:${exe},${launcher}>"
-            "-DEXE=$<TARGET_FILE:${exe}>" "-DMODE=${mode}" "-DARG=${arg}"
+            "-DBENCH=${invocation}" "-DMODE=${mode}" "-DARG=${arg}"
             "-DCODE=${code}" "-DEXPECT=${expect}" "-DEXTRA=${ARGN}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-command.cmake")
         set_tests_properties(${name} PROPERTIES TIMEOUT 120
             ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
     endfunction()
+    # The two spaces below require an empty argument before the path.
+    add_test(NAME sparse.launcher COMMAND ${CMAKE_COMMAND}
+        "-DBENCH=${CMAKE_COMMAND};-E;echo;run;;a\\;b"
+        "-DMODE=keys" "-DARG=1" "-DCODE=0" "-DEXPECT=run  a;b keys 1"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-command.cmake")
     # Use the same launcher path for all tests, including on CMake
     # versions that cannot evaluate emulator expressions in add_test.
     check_command(sparse.hex sparse-bench hex 5 0 ",assembly,")

@@ -167,3 +167,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 preserved escaped separators in CTest launcher arguments
   and routed direct invocations through the same CSV checks on older
   CMake versions.
+- 2026-12-15 forwarded the CMake test launcher before the emulator
+  in the CSV, environment and Python wrappers.
+  Covered empty arguments and literal semicolons with a CTest probe.
