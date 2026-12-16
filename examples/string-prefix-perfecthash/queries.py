@@ -6,6 +6,7 @@
 import argparse
 import ctypes
 import errno
+import io
 import os
 import random
 import sys
@@ -169,6 +170,27 @@ def exact_miss(ids, width):
     raise RuntimeError("expected an unsaturated key length")
 
 
+def schedule(count, miss, rng):
+    # Shuffle one benchmark-sized block at a time. Every block length
+    # is a multiple of 20, including the last one.
+    while count:
+        size = min(40000, count)
+        n = size * miss // 100
+        flags = [True] * n + [False] * (size - n)
+        rng.shuffle(flags)
+        yield from flags
+        count -= size
+
+
+def key_bytes(source):
+    # Count a lower bound without decoding or materializing huge lines.
+    # The normal parser rejects carriage returns outside CRLF delimiters.
+    used = 0
+    for block in iter(lambda: source.read(1024 * 1024), b""):
+        used += len(block) - block.count(b"\n") - block.count(b"\r")
+    return used
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("keys", type=Path, help="printable ASCII, one key per line")
@@ -185,20 +207,25 @@ def main():
         parser.error("--count must be a positive multiple of 20")
     if args.out.exists() or args.out.is_symlink():
         parser.error("output directory must not exist")
-    try:
-        with args.keys.open(encoding="ascii", newline="\n") as source:
-            keys = [
-                line[:-2] if line.endswith("\r\n") else line.rstrip("\n")
-                for line in source
-            ]
-    except UnicodeDecodeError:
-        parser.error("expected printable ASCII keys")
-    if not keys or any(not k or not k.isprintable() for k in keys):
-        parser.error("expected nonempty printable keys")
 
     def check_size(size):
         if size > 2**32 - 1:
             parser.error("key bytes exceed the 32-bit arena")
+
+    try:
+        with args.keys.open("rb") as raw:
+            if args.expand is None and os.fstat(raw.fileno()).st_size >= 2**32:
+                check_size(key_bytes(raw))
+                raw.seek(0)
+            with io.TextIOWrapper(raw, encoding="ascii", newline="\n") as source:
+                keys = [
+                    line[:-2] if line.endswith("\r\n") else line.rstrip("\n")
+                    for line in source
+                ]
+    except UnicodeDecodeError:
+        parser.error("expected printable ASCII keys")
+    if not keys or any(not k or not k.isprintable() for k in keys):
+        parser.error("expected nonempty printable keys")
 
     if args.expand is not None:
         if not 1 <= args.expand <= 1000000:
@@ -224,7 +251,7 @@ def main():
     if len(ids) != len(keys):
         parser.error("duplicate keys")
     suffix = "" if args.mode == "exact" else "/payload"
-    lengths = sorted({len(k) for k in keys}, reverse=True)
+    lengths = sorted({len(k) for k in keys})
     missing = 2**32 - 1
     terminals = []
     full = set()
@@ -248,17 +275,16 @@ def main():
     def oracle(q):
         if not suffix:
             return ids.get(q, missing)
-        for length in lengths:
-            if length <= len(q) and q[:length] in ids:
-                return ids[q[:length]]
+        for i in range(bisect_right(lengths, len(q)) - 1, -1, -1):
+            prefix = q[:lengths[i]]
+            if prefix in ids:
+                return ids[prefix]
         return missing
 
     def is_miss(q):
         return not prefix_length(terminals, q) if suffix else q not in ids
 
     rng = random.Random(1701)
-    negative = [i < args.count * args.miss // 100 for i in range(args.count)]
-    rng.shuffle(negative)
     fallback = []
     sampled = False
 
@@ -289,10 +315,16 @@ def main():
             fallback.append(prefix_fallback)
         else:
             for width in sorted(set(lengths) - full)[:8]:
+                if fallback and width > 2 * len(fallback[0]):
+                    break
                 fallback.append(exact_miss(ids, width))
+        # Do not amplify long outliers by repeatedly drawing them with
+        # the same probability as a short miss. Keep pool widths within
+        # a factor of two of the shortest guaranteed member.
+        limit = 2 * len(fallback[0])
         for _ in range(1000):
             q = mutate(32)
-            if is_miss(q) and q not in fallback:
+            if len(q) <= limit and is_miss(q) and q not in fallback:
                 fallback.append(q)
                 if len(fallback) == 32:
                     break
@@ -309,7 +341,7 @@ def main():
             for key in keys:
                 print(key, file=out)
         with (stage / "queries.tsv").open("w", encoding="ascii") as out:
-            for miss in negative:
+            for miss in schedule(args.count, args.miss, rng):
                 print(*query(miss), sep="\t", file=out)
         try:
             publish(stage, args.out)

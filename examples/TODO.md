@@ -170,3 +170,4 @@
 - [x] Bound mixed prefix gap search and exercise optional exact controls.
 - [x] Check prefix miss feasibility before staging files.
 - [x] Document constant offsets and align status and null contracts.
+- [x] Bound generator scheduling and inspect large key files before loading.

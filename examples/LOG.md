@@ -162,3 +162,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   mutations, named the fixed-size status and tested null tables. Added
   a bounded feasibility probe, checked the projected key arena before
   expansion and tested dense fallback misses at two lengths.
+- 2026-12-15 bounded schedule shuffles to 40,000 rows, skipped
+  ineligible lengths and checked large files before retaining keys.
+  Tested a second partial block and limited long fallback outliers.

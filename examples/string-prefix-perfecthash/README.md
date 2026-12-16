@@ -66,8 +66,10 @@ without replacing an existing destination. POSIX output directories
 use owner-only permissions because the files contain the original keys.
 
 The default stream contains 40,000 queries with exactly 95% misses.
-Use `--miss 0` for hits. Each negative mutates the first, last or a random
-byte. Exact queries use dictionary membership. Prefix queries append
+Larger streams use shuffled blocks of up to 40,000 queries with the
+same requested ratio per block. Use `--miss 0` for hits. Each negative
+mutates the first, last or a random byte. Exact queries use dictionary
+membership. Prefix queries append
 `/payload` and check misses against sorted, disjoint shortest prefixes.
 A separate scan of eligible lengths determines the longest match on
 hits and checks the first random miss and any fallback. After 1,000
@@ -75,12 +77,15 @@ failed random non-space mutations, the generator samples up to 1,000
 more mutations including space. It pools up to 32 verified misses,
 reports the pool size and draws subsequent misses from it. A small
 pool can skew timings. Exact keys contribute lexical gaps from up to
-eight unsaturated lengths. For prefix keys the generator uses a
+eight unsaturated lengths. The pool excludes queries longer than
+twice the first guaranteed miss. For prefix keys the generator uses a
 fallback prepared before staging any files. The generator tries up to
 32 endpoint mutations, then walks ranges of sorted terminals to find a
 missing edge. If every branch matches, it checks whether a mutated
 query can end inside a terminal. Impossible miss streams fail before
-the output directory is created.
+the output directory is created. The benchmark reads all keys, queries
+and outputs into memory. Size the stream for available memory before
+using large counts or long keys.
 
 ```sh
 printf '%s\n' /v1 /v1/items /v2/items > routes.txt

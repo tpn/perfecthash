@@ -5,7 +5,9 @@
 
 import ctypes
 import errno
+import io
 import os
+import random
 import runpy
 import subprocess
 import sys
@@ -159,6 +161,15 @@ class QueryTest(unittest.TestCase):
             group = {a + b for a in alphabet for b in alphabet}
             self.assertFalse(neighbor("aa", group, group))
             self.assertTrue(neighbor("ab", group, group))
+
+    def test_stream_bounds(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        payload = b"x" * (2**20 - 1) + b"\r\ny\nz"
+        self.assertEqual(module["key_bytes"](io.BytesIO(payload)), 2**20 + 1)
+        rows = list(module["schedule"](40020, 95, random.Random(1701)))
+        self.assertEqual(len(rows), 40020)
+        self.assertEqual(sum(rows[:40000]), 38000)
+        self.assertEqual(sum(rows[40000:]), 19)
 
     def test_expansion_limit(self):
         with tempfile.TemporaryDirectory() as root:
