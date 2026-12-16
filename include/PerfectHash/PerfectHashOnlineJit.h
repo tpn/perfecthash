@@ -530,6 +530,19 @@ PhOnlineJitFreeCudaSource(
 // .param .b64 TableData [, .param .b64 OrderedKeys]), with the same pointer
 // omissions for baked addresses. Key has the original key width.
 //
+// DIRECT_ONLY omits the shared-memory kernel. PARAMETERIZED adds a final
+// by-value PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR argument to each kernel.
+// Pass the address of the host snapshot from PhOnlineJitGetCudaTableDescriptor
+// as that entry in the driver's kernelParams array. Use the payload, ordered
+// keys and shared-memory size for that same table on every launch.
+//
+// Reuse a module or an offline cubin assembled from it only for byte-identical
+// PTX and a compatible target. Code still specializes the hash and range
+// operations, widths, extraction plan, single vs. multiple pilot parts and
+// launch options. Seeds, masks, sizes and offsets are read from the snapshot.
+// PARAMETERIZED cannot be combined with BAKE_DEVICE_POINTERS. Neither
+// PARAMETERIZED nor DIRECT_ONLY can be combined with OMIT_KERNELS.
+//
 // On success release *PtxText with PhOnlineJitFreeCudaPtx. The optional
 // PtxSize excludes the terminating NUL.
 //
@@ -538,6 +551,8 @@ PhOnlineJitFreeCudaSource(
 #define PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS (1u << 1)
 #define PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO            (1u << 2)
 #define PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP     (1u << 3)
+#define PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED        (1u << 4)
+#define PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY          (1u << 5)
 
 typedef struct _PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
     uint32_t SizeOfStruct;

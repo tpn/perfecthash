@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+
+"""Assemble reusable benchmark PTX and package the source with its native cubin."""
+
+import argparse
+from pathlib import Path
+import re
+import struct
+import subprocess
+import tempfile
+import zlib
+
+
+def precompile(source, output, ptxas):
+    if source.resolve() == output.resolve():
+        raise ValueError("Choose different paths for source and output")
+    ptx = source.read_bytes()
+    target = re.search(rb"^\.target (sm_[0-9]+)$", ptx, re.MULTILINE)
+    if not target or len(ptx) > 1024 * 1024:
+        raise ValueError("Expected benchmark PTX with a numeric SM target")
+    # Assemble exactly the bytes recorded in this package, even if the
+    # benchmark replaces its --source-out file during compilation.
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "lookup.ptx"
+        path.write_bytes(ptx)
+        native = path.with_suffix(".cubin")
+        subprocess.run([ptxas, "-arch=" + target[1].decode("ascii"), path, "-o", native],
+                       check=True)
+        cubin = native.read_bytes()
+    if not cubin.startswith(b"\x7fELF") or not 64 <= len(cubin) <= 16 * 1024 * 1024:
+        raise ValueError("Invalid ptxas output")
+    payload = ptx + cubin
+    header = struct.pack("<8sIII", b"PHCUBIN1", len(ptx), len(cubin), zlib.crc32(payload))
+    output.write_bytes(header + payload)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("-o", "--output", type=Path, required=True)
+    parser.add_argument("--ptxas", default="ptxas")
+    args = parser.parse_args()
+    try:
+        precompile(args.source, args.output, args.ptxas)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

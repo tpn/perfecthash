@@ -24,6 +24,11 @@ lookups independently. Choose the solver and lookup implementation separately.
   later. The CSV `arch` field identifies the device. Use `--source-out` to
   see the PTX target. The CUDA driver compiles and loads the PTX via
   `cuModuleLoadDataEx`. This path skips NVRTC and nvJitLink.
+- `--compile-mode rawdog-ptx-reusable` emits PTX that reads seeds, masks,
+  offsets and sizes from the current table descriptor, passed by value.
+  Tables that emit identical PTX can share the same compiled kernel.
+- `--compile-mode rawdog-cubin` loads a [precompiled package](#offline-compilation)
+  for the same descriptor-based kernel. It requires no runtime compiler.
 - `--compile-mode aot` selects an nvcc-compiled kernel from
   [PerfectHashOnlineJitCudaRuntime.cuh](../../include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh).
   The kernel takes a descriptor by value and reads a detached table.
@@ -242,8 +247,10 @@ To run the GPU smoke tests, configure with
 `-DPH_ONLINE_CUDA_NVRTC_TESTS=ON`, build, then run
 `ctest --test-dir build/examples/cpp-console-online-cuda-nvrtc -C Release --output-on-failure`.
 The RawDog PTX tests use a host solver and check full-width hits, misses,
-repeated probes and partial tiles. An SDK with the CUDA device-key API
-also enables GPU solver tests. All lookup tests require a visible GPU.
+repeated probes and partial tiles. With Python 3.8+, a compatible
+`ptxas` and a reusable PTX SDK, the tests also check offline assembly,
+cross-table reuse and package rejection. An SDK with the CUDA device-key
+API also enables GPU solver tests. All lookup tests require a visible GPU.
 
 This custom tiling example requires an NVRTC-enabled build.
 
@@ -258,6 +265,46 @@ This custom tiling example requires an NVRTC-enabled build.
   --items-per-thread 8 \
   --threads 256
 ```
+
+### Offline compilation
+
+Use an SDK with `PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED`. The first
+command builds a table on the CPU and emits PTX for SM 12.0. Replace
+`120` with the target GPU's compute capability. The second command uses
+Python 3.8+ and the CUDA Toolkit's `ptxas` on the build machine. The last
+command loads the package on the target GPU with a different solver seed.
+
+```bash
+shape=(--synthetic-keys 4096 --build-threads 1 --lookup-mode direct)
+"$bench" "${shape[@]}" --rng-seed 42 --compile-mode rawdog-ptx-reusable \
+  --emit-only-sm 120 --source-out lookup.ptx
+python3 examples/cpp-console-online-cuda-nvrtc/precompile.py lookup.ptx -o lookup.phcubin
+"$bench" "${shape[@]}" --rng-seed 215 --compile-mode rawdog-cubin \
+  --cubin lookup.phcubin --probe-count 1048579 --csv-header
+```
+
+`--emit-only-sm` skips GPU initialization, launching and timing. The
+executable still needs its linked libraries. Leave GPU solving off, set
+`PERFECT_HASH_PILOT_CUDA=0` for CompactPilot and omit CSV and analysis
+options. Alternatively, run `rawdog-ptx-reusable` with `--source-out` on
+the target GPU. Pass `--ptxas /path/to/ptxas` to the Python helper if the
+assembler is outside `PATH`. Only the resulting package is needed for
+`rawdog-cubin` at runtime. Configure `-DPH_ONLINE_CUDA_ENABLE_NVRTC=OFF`
+to remove the benchmark's NVRTC and nvJitLink dependencies.
+
+The package contains the emitted PTX and a native cubin. Before loading
+the binary the benchmark checks lengths, CRC-32 and an exact match with
+the PTX it emits for the current table and device. It checks the kernel's
+SM before launching. Use only packages from a trusted build. The checksum
+detects accidental corruption and provides no authentication. A missing,
+damaged or incompatible package fails without a PTX compilation fallback.
+
+Keep the same lookup mode, items per thread, streaming and membership
+settings. Direct lookup emits just the global-memory kernel. Shared-memory
+lookup includes both kernels. The kernel still specializes the hash,
+range operation, key and slot widths, extraction plan and pilot partition
+strategy. Regenerate the package whenever the emitted PTX changes. The
+number of threads per block can vary at launch.
 
 ### Optional Arguments
 
@@ -299,7 +346,9 @@ This custom tiling example requires an NVRTC-enabled build.
 - `--items-per-thread <N>` / `--threads <N>`
 - `--iterations <N>` / `--warmup <N>`
 - `--device <ordinal>` (default 0, used by both explicit GPU solvers and GPU probing)
-- `--compile-mode <ptx|lto|rawdog-ptx|aot>`
+- `--compile-mode <ptx|lto|rawdog-ptx|rawdog-ptx-reusable|rawdog-cubin|aot>`
+- `--emit-only-sm <N>` with `rawdog-ptx-reusable` and `--source-out`
+- `--cubin <path>` with `rawdog-cubin`
 - `--lookup-mode <direct|smem|twophase-smem|twophase-smem-coalesced|split|warpcache|blocksort>`
 - `--table-load-mode <generic|readonly>`
 - `--l2-persist <off|auto|on>` / `--l2-flush-mb <N>`
@@ -348,12 +397,14 @@ Both CHM solvers support additional NVRTC modes.
 
 #### Mode compatibility
 
-- `rawdog-ptx` supports `direct` and `smem`, with 1, 2, 4 (default) or 8
+- `rawdog-ptx`, `rawdog-ptx-reusable` and `rawdog-cubin` support
+  `direct` and `smem`, with 1, 2, 4 (default) or 8
   items per thread, `readonly` table loads and optional `--stream-io`.
   It takes a detached table from Chm01, `--cuda-solve` or `--compact-pilot`.
   Omit `--embed-table-data` and `--cuda-pilot`. The latter returns a
   device-only handle and the PTX emitter requires a host table.
-  `--dump-fragment` prints the PTX module and `--source-out` saves it.
+  The two PTX modes accept `--dump-fragment` and `--source-out`.
+  The cubin mode requires `--cubin` and rejects both source options.
 - `aot` supports `direct` and `smem`, with four items per thread and
   `readonly` table loads. These are the AOT defaults. Its `smem` grid
   has at most as many persistent CTAs as the GPU has SMs. It rejects
@@ -382,20 +433,20 @@ Both CHM solvers support additional NVRTC modes.
 `--csv-header` prints a header and one result row. `--csv` prints just the row.
 All modes use the same columns in the same order.
 `table_variant` identifies the solver (`chm01-*`, `chm02-*`, `pilot-mphf`, or `pilot-mphf-cuda`).
-`mode` identifies the lookup implementation (`ptx`, `lto`, `rawdog-ptx` or `aot`).
+`mode` records the selected `--compile-mode`.
 
 | Field | Measurement |
 | --- | --- |
 | `build_input_ms` | With `--cuda-pilot`, allocate and upload the example's host build keys, then synchronize. An application with resident keys skips this step. |
 | `cuda_attempts_before_resize` | Configured Chm02 budget. Zero for other solvers. |
 | `build_ms` | Open the online context, configure the solver, create the table and read its metadata. For `--cuda-pilot`, time `PhOnlineJitCreateTableFromDeviceKeys64Ex` through stream synchronization, including optional output columns. Excludes driver initialization and the caller's primary context retention. |
-| `table_export_ms` | Copy the detached payload and, for AOT, export its descriptor. With `--cuda-pilot`, borrow and validate the device snapshot without copying the payload. |
-| `emit_ms`, `compose_ms` | Generate the CUDA fragment and compose the benchmark translation unit. In `rawdog-ptx`, `emit_ms` measures PTX emission and `compose_ms` is zero. |
-| `compile_ms`, `link_ms`, `module_load_ms` | NVRTC compilation, optional nvJitLink and explicit `cuModuleLoadDataEx`. In `rawdog-ptx`, only `module_load_ms` applies, including any driver JIT compilation. These and both source-generation times are zero for AOT. Its `fragment_bytes`, `combined_bytes` and `image_bytes` are also zero. |
+| `table_export_ms` | Copy the detached payload and export its descriptor for AOT, reusable PTX and precompiled cubins. With `--cuda-pilot`, borrow and validate the device snapshot without copying the payload. |
+| `emit_ms`, `compose_ms` | Generate the CUDA fragment and compose the benchmark translation unit. All RawDog GPU modes charge PTX emission to `emit_ms`. Only `rawdog-cubin` also charges package reading and validation to `compose_ms`. |
+| `compile_ms`, `link_ms`, `module_load_ms` | NVRTC compilation, optional nvJitLink and explicit `cuModuleLoadDataEx`. For RawDog GPU modes only `module_load_ms` applies. It includes any driver JIT compilation for PTX. Offline `ptxas` time is excluded for `rawdog-cubin`, whose `image_bytes` measures the native binary. These and both source-generation times are zero for AOT. Its `fragment_bytes`, `combined_bytes` and `image_bytes` are also zero. |
 | `alloc_ms` | Device allocations for probes, outputs, mode-specific buffers and detached host-table uploads. With `--cuda-pilot` the solver allocates its table and optional columns in `build_ms`. The estimate below excludes `alloc_ms`. |
 | `table_h2d_ms` | Upload the detached payload. Already included in `h2d_ms`, which also includes probe and membership keys. |
 | `kernel_avg_ms` | Mean CUDA event time for one pass over all probes, excluding warmups. |
-| `kernel_setup_ms` | Prepare the AOT launch plan and call `cudaFuncGetAttributes` to include [lazy kernel loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html) before warmup. For NVRTC and RawDog PTX, resolve module functions and configure launch geometry and shared memory. Excludes two-phase partition planning and phase-specific block counts. |
+| `kernel_setup_ms` | Prepare the AOT launch plan and call `cudaFuncGetAttributes` to include [lazy kernel loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html) before warmup. For NVRTC and RawDog GPU modes, resolve module functions, check the cubin target when applicable and configure launch geometry and shared memory. Excludes two-phase partition planning and phase-specific block counts. |
 | `membership_setup_ms` | For external probes on a host table, build the slot-ordered key array on CPU and upload it. Only the upload overlaps `h2d_ms`. With `--cuda-pilot`, the solver produces those keys in `build_ms`. |
 | `aot_cached_setup_ms` | Repeat AOT plan preparation and the attribute query in the same context with the kernel resident. Zero for the other modes. |
 

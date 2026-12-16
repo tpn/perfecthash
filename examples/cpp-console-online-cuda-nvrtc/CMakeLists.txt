@@ -581,6 +581,12 @@ endif()
 if(_ph_rawdog_ptx)
     target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
         PH_ONLINE_CUDA_HAS_RAWDOG_PTX)
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_reusable_ptx
+        REGEX "^#define PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED ")
+    if(_ph_reusable_ptx)
+        target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
+            PH_ONLINE_CUDA_HAS_REUSABLE_PTX)
+    endif()
 elseif(NOT PH_ONLINE_CUDA_ENABLE_NVRTC)
     message(FATAL_ERROR "To build without NVRTC, select an SDK that provides "
         "PhOnlineJitGetCudaPtxEx and PhOnlineJitFreeCudaPtx.")
@@ -940,6 +946,24 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         set_tests_properties(perfecthash.cuda.rawdog_ptx_direct perfecthash.cuda.rawdog_ptx_smem
             PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu
                 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+    endif()
+    if(_ph_reusable_ptx)
+        add_test(NAME perfecthash.cuda.rawdog_reusable
+            COMMAND cpp-console-online-cuda-nvrtc --compile-mode rawdog-ptx-reusable
+                --compact-pilot --lookup-mode smem --iterations 1 --stream-io
+                --keys-file "${_ph_keys}" --probe-keys-file "${_ph_probes}")
+        set_tests_properties(perfecthash.cuda.rawdog_reusable PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+        find_program(_ph_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}")
+        if(Python3_Interpreter_FOUND AND _ph_ptxas)
+            add_test(NAME perfecthash.cuda.rawdog_cubin
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_precompile.py"
+                    $<TARGET_FILE:cpp-console-online-cuda-nvrtc> "${_ph_ptxas}")
+            set_tests_properties(perfecthash.cuda.rawdog_cubin PROPERTIES
+                LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        endif()
     endif()
 endif()
 

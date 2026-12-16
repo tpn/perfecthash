@@ -776,9 +776,55 @@ if(PERFECTHASH_HAS_CUDA)
         target_compile_definitions(perfecthash_cuda_ptx_emit_tests PRIVATE PH_TEST_CUDA_PTX)
         target_link_libraries(perfecthash_cuda_ptx_emit_tests PRIVATE CUDA::cudart)
         add_test(NAME perfecthash.cuda.ptx COMMAND perfecthash_cuda_ptx_emit_tests --gpu)
-        set_tests_properties(perfecthash.cuda.ptx PROPERTIES
-            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
-            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        add_test(NAME perfecthash.cuda.ptx_reuse
+            COMMAND perfecthash_cuda_ptx_emit_tests --gpu-reuse)
+        set_tests_properties(perfecthash.cuda.ptx perfecthash.cuda.ptx_reuse
+            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+            TIMEOUT 600 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+
+        # Compile each distinct image once with the selected toolkit. Pass
+        # paths as argument vectors and keep the corpus private to this run.
+        find_program(PH_TEST_PTXAS ptxas HINTS "${CUDAToolkit_BIN_DIR}" NO_DEFAULT_PATH)
+        if(PH_TEST_PTXAS AND NOT CMAKE_CROSSCOMPILING)
+            set(ph_cubin_test "${CMAKE_CURRENT_BINARY_DIR}/test_ptx_cubins.py")
+            file(WRITE "${ph_cubin_test}" [=[
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+import concurrent.futures
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+exe, ptxas = sys.argv[1:]
+device = subprocess.run([exe, "--gpu-arch"], stdout=subprocess.PIPE, text=True)
+if device.returncode:
+    sys.exit(device.returncode)
+arch = device.stdout.strip()
+targets = subprocess.check_output([ptxas, "--help"], text=True)
+if arch not in re.findall(r"\bsm_[0-9]+\b", targets):
+    print(f"Skipping offline cubins. {ptxas} does not support {arch}.")
+    sys.exit(77)
+
+def assemble(source):
+    subprocess.run([ptxas, "-arch=" + arch, str(source),
+                    "-o", str(source.with_suffix(".cubin"))], check=True)
+
+with tempfile.TemporaryDirectory(dir=".") as directory:
+    options = ["--sm70"] if int(arch[3:]) < 80 else []
+    subprocess.run([exe, "--emit-reuse", directory, *options], check=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
+        list(workers.map(assemble, pathlib.Path(directory).glob("*.ptx")))
+    sys.exit(subprocess.call([exe, "--gpu-cubin", directory]))
+]=])
+            add_test(NAME perfecthash.cuda.ptx_cubin
+                COMMAND "${Python3_EXECUTABLE}" -B "${ph_cubin_test}"
+                        "$<TARGET_FILE:perfecthash_cuda_ptx_emit_tests>" "${PH_TEST_PTXAS}")
+            set_tests_properties(perfecthash.cuda.ptx_cubin PROPERTIES
+                LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+                TIMEOUT 600 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        endif()
     endif()
 
     if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc)

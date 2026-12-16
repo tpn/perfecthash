@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+
+"""Exercise offline assembly, cross-table reuse and package rejection on a GPU."""
+
+import csv
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+
+def run(*args, error=None, offline=False):
+    env = dict(os.environ)
+    if offline:
+        env["CUDA_VISIBLE_DEVICES"] = ""
+    result = subprocess.run(args, text=True, capture_output=True, env=env)
+    if error is not None:
+        if result.returncode == 0 or error not in result.stderr:
+            raise RuntimeError(f"Expected {error!r} for {args}, got {result}")
+    elif result.returncode:
+        raise RuntimeError(f"{args} failed: {result.stderr}")
+    return result.stdout
+
+
+def check(bench, assembler, folder):
+    source = folder / "lookup.ptx"
+    package = folder / "lookup.phcubin"
+    executable = [bench, "--iterations", "1", "--warmup", "0", "--build-threads", "1"]
+    emit = [*executable, "--compile-mode", "rawdog-ptx-reusable", "--source-out", source]
+    load = [*executable, "--compile-mode", "rawdog-cubin", "--cubin", package]
+
+    # Keep the extraction plan fixed and change the CHM seeds. For CompactPilot
+    # change the number of keys and use mixed probes to exercise OrderedKeys.
+    hits = folder / "keys.bin"
+    mixed = folder / "mixed.bin"
+    hits.write_bytes(b"0000aaaa0000bbbb0000cccc")
+    mixed.write_bytes(b"0000bbbb0000dddd0000aaaa0000bbbb")
+    for pilot in (False, True):
+        if pilot:
+            common = ["--compact-pilot", "--lookup-mode", "smem", "--keys-file", hits,
+                      "--probe-keys-file", mixed]
+            first, second = common, [*common, "--max-keys", "2"]
+        else:
+            common = ["--synthetic-keys", "4096", "--probe-count", "8193"]
+            first, second = [*common, "--rng-seed", "42"], [*common, "--rng-seed", "215"]
+        row, = csv.DictReader(run(*emit, *first, "--csv-header").splitlines())
+        sm = row["arch"].split("_")[1]
+        original = source.read_bytes()
+        if f".target sm_{sm}\n".encode() not in original:
+            print("SDK lacks a native target for the visible GPU")
+            return 77
+        run(*emit, *second, "--emit-only-sm", sm, offline=True)
+        if original != source.read_bytes():
+            raise RuntimeError("Compatible tables produced different PTX")
+
+        command = [sys.executable, Path(__file__).with_name("precompile.py"), source,
+                   "-o", package, "--ptxas", assembler]
+        assembled = subprocess.run(command, text=True, capture_output=True)
+        if assembled.returncode:
+            if f"Value 'sm_{sm}' is not defined" in assembled.stderr:
+                print(assembled.stderr)
+                return 77
+            raise RuntimeError(assembled.stderr)
+        for flags in (first, second):
+            row, = csv.DictReader(run(*load, *flags, "--threads", "64", "--csv-header").splitlines())
+            if (row["mode"] != "rawdog-cubin" or float(row["compile_ms"]) or
+                    float(row["link_ms"]) or not int(row["index_span"])):
+                raise RuntimeError(f"Unexpected benchmark result: {row}")
+        run(*load, *second, "--items-per-thread", "2", error="does not match")
+
+    valid = package.read_bytes()
+    def repack(ptx, image):
+        payload = ptx + image
+        return struct.pack("<8sIII", b"PHCUBIN1", len(ptx), len(image), zlib.crc32(payload)) + payload
+
+    # Recompute checksums to ensure the loader also checks the target and binary format.
+    other = "80" if sm != "80" else "86"
+    wrong_sm = original.replace(f".target sm_{sm}".encode(), f".target sm_{other}".encode())
+    for data, message in [
+        (b"", "Expected a cubin package"),
+        (valid[:-1], "Invalid cubin package length"),
+        (valid + b"\0", "Invalid cubin package length"),
+        (valid[:8] + b"\xff" * 8 + valid[16:], "Invalid cubin package length"),
+        (repack(original, original), "Missing native cubin"),
+        (repack(wrong_sm, valid[20 + len(original):]), "does not match"),
+        (valid[:-1] + bytes([valid[-1] ^ 1]), "Corrupt cubin package"),
+    ]:
+        package.write_bytes(data)
+        run(*load, *second, error=message)
+    package.unlink()
+    run(*load, *second, error="Cannot open --cubin")
+    return 0
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        sys.exit(check(sys.argv[1], sys.argv[2], Path(directory)))

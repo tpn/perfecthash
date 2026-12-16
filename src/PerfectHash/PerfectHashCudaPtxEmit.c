@@ -18,6 +18,7 @@ Abstract:
 #include "stdafx.h"
 #include "PerfectHashCudaPtxEmit.h"
 #include "PerfectHashCudaSourceEmit.h"
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,7 +32,8 @@ typedef struct _PTX_EMITTER {
     BOOLEAN Check;
     BOOLEAN Streaming;
     BOOLEAN Async;
-    USHORT Items;
+    BOOLEAN Parameterized;
+    BYTE Items;
     const CHAR *Prefix;
     const PH_ONLINE_JIT_CUDA_PTX_OPTIONS *Options;
     const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Table;
@@ -104,6 +106,57 @@ PtxImmediate(
     PtxWrite(Emit, ";\n");
 }
 
+//
+// The reusable kernel takes the public descriptor by value. Derive every
+// offset from its C declaration. Keep the original immediate forms for
+// specialized kernels and device functions.
+//
+
+#define PTX_OFFSET(Field) offsetof(PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR, Field)
+
+static
+VOID
+PtxLoadField(
+    _Inout_ PPTX_EMITTER Emit,
+    _In_ const CHAR *Instruction,
+    _In_ SIZE_T Offset
+    )
+{
+    PtxWrite(Emit, Instruction);
+    PtxWrite(Emit, ", [Descriptor+");
+    PtxNumber(Emit, Offset);
+    PtxWrite(Emit, "];\n");
+}
+
+static
+VOID
+PtxOperand(
+    _Inout_ PPTX_EMITTER Emit,
+    _In_ ULONGLONG Value,
+    _In_ const CHAR *Register
+    )
+{
+    if (Emit->Parameterized) {
+        PtxWrite(Emit, Register);
+    } else {
+        PtxNumber(Emit, Value);
+    }
+}
+
+static
+VOID
+PtxValue(
+    _Inout_ PPTX_EMITTER Emit,
+    _In_ const CHAR *Instruction,
+    _In_ ULONGLONG Value,
+    _In_ const CHAR *Register
+    )
+{
+    PtxWrite(Emit, Instruction);
+    PtxOperand(Emit, Value, Register);
+    PtxWrite(Emit, ";\n");
+}
+
 static
 VOID
 PtxDownsize(
@@ -124,13 +177,40 @@ PtxDownsize(
     }
 
     Bitmap = Emit->Table->Info.DownsizeBitmap;
-    Count = PhGetCudaDownsizeRuns(Bitmap, Runs);
+    Count = Emit->Parameterized ? Emit->Table->RunCount :
+                                  PhGetCudaDownsizeRuns(Bitmap, Runs);
     if (!Count) {
         PtxWrite(Emit, "cvt.u32.u64 %d, %key;\n");
         return;
     }
 
-    if (Count <= PERFECT_HASH_MAX_CUDA_DOWNSIZE_INLINE_RUNS) {
+    //
+    // The shared descriptor stores up to four shifted output masks.
+    // Longer patterns use its fixed six-stage compression plan.
+    //
+
+    if (Emit->Parameterized &&
+        Emit->Table->DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
+        PtxWrite(Emit, ".reg .u32 %runShift, %runMask;\n");
+        for (Index = 0; Index < Count; Index++) {
+            PtxLoadField(Emit, "ld.param.u32 %runShift",
+                         PTX_OFFSET(RunShift) + Index * sizeof(ULONG));
+            PtxLoadField(Emit, "ld.param.u32 %runMask",
+                         PTX_OFFSET(RunMask) + Index * sizeof(ULONG));
+            PtxWrite(Emit, "shr.u64 %bits, %key, %runShift;\n"
+                           "cvt.u32.u64 %t, %bits;\n");
+            if (!Index) {
+                PtxWrite(Emit, "and.b32 %d, %t, %runMask;\n");
+            } else {
+                PtxWrite(Emit, "and.b32 %t, %t, %runMask;\n"
+                               "or.b32 %d, %d, %t;\n");
+            }
+        }
+        return;
+    }
+
+    if (!Emit->Parameterized &&
+        Count <= PERFECT_HASH_MAX_CUDA_DOWNSIZE_INLINE_RUNS) {
         for (Index = 0; Index < Count; Index++) {
             Run = &Runs[Index];
             PtxWrite(Emit, "bfe.u64 %bits, %key, ");
@@ -152,13 +232,22 @@ PtxDownsize(
     // The descriptor already holds the six move masks for this bitmap.
     //
 
-    PtxImmediate(Emit, "and.b64 %bits, %key, ", Bitmap);
+    if (Emit->Parameterized) {
+        PtxWrite(Emit, ".reg .b64 %mask;\n");
+        PtxLoadField(Emit, "ld.param.u64 %mask",
+                     PTX_OFFSET(Info.DownsizeBitmap));
+    }
+    PtxValue(Emit, "and.b64 %bits, %key, ", Bitmap, "%mask");
     for (Index = 0; Index < 6; Index++) {
         ULONGLONG Mask;
 
         Mask = Emit->Table->MoveMask[Index];
-        if (Mask) {
-            PtxImmediate(Emit, "and.b64 %move, %bits, ", Mask);
+        if (Emit->Parameterized) {
+            PtxLoadField(Emit, "ld.param.u64 %mask",
+                         PTX_OFFSET(MoveMask) + Index * sizeof(ULONGLONG));
+        }
+        if (Mask || Emit->Parameterized) {
+            PtxValue(Emit, "and.b64 %move, %bits, ", Mask, "%mask");
             PtxWrite(Emit, "xor.b64 %bits, %bits, %move;\n");
             PtxImmediate(Emit, "shr.u64 %move, %move, ", 1u << Index);
             PtxWrite(Emit, "or.b64 %bits, %bits, %move;\n");
@@ -182,6 +271,7 @@ PtxChm(
     ULONG Offset;
     BOOLEAN FastRange;
     BOOLEAN Narrow;
+    const CHAR *Rotation;
 
     Info = &Emit->Table->Info;
     Hash = Info->HashFunctionId;
@@ -202,40 +292,47 @@ PtxChm(
             Rotate = Shift;
         }
 
+        Rotation = Vertex ? "%rotate2" : "%rotate1";
         if (Hash == PhOnlineJitHashXorShiftMultiplyRX) {
-            PtxImmediate(Emit, "shr.u32 %t, %d, ", Rotate);
+            PtxValue(Emit, "shr.u32 %t, %d, ", Rotate, Rotation);
             PtxWrite(Emit, "xor.b32 %v, %d, %t;\n"
                            "mul.lo.u32 %v, %v, ");
         } else {
             PtxWrite(Emit, "mul.lo.u32 %v, %d, ");
         }
-        PtxImmediate(Emit, "", Vertex ? Info->Seed2 : Info->Seed1);
+        PtxValue(Emit, "", Vertex ? Info->Seed2 : Info->Seed1,
+                 Vertex ? "%seed2" : "%seed1");
 
         if (Hash == PhOnlineJitHashMulshrolate2RX ||
             Hash == PhOnlineJitHashMulshrolate4RX ||
             (FastRange && Hash == PhOnlineJitHashMultiplyShiftR)) {
-            PtxImmediate(Emit, "shf.r.wrap.b32 %v, %v, %v, ", Rotate);
+            PtxValue(Emit, "shf.r.wrap.b32 %v, %v, %v, ", Rotate, Rotation);
         } else if (Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
-            PtxImmediate(Emit, "shr.u32 %t, %v, ", Rotate);
+            PtxValue(Emit, "shr.u32 %t, %v, ", Rotate, Rotation);
             PtxWrite(Emit, "xor.b32 %v, %v, %t;\n");
         }
 
         if (Hash == PhOnlineJitHashMulshrolate4RX ||
             Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
-            PtxImmediate(Emit, "mul.lo.u32 %v, %v, ",
-                         Vertex ? Info->Seed5 : Info->Seed4);
+            PtxValue(Emit, "mul.lo.u32 %v, %v, ",
+                     Vertex ? Info->Seed5 : Info->Seed4,
+                     Vertex ? "%seed5" : "%seed4");
         }
 
         if (FastRange) {
-            PtxImmediate(Emit, "mul.hi.u32 %v, %v, ", Info->HashMask);
+            PtxValue(Emit, "mul.hi.u32 %v, %v, ", Info->HashMask, "%range");
         } else {
-            PtxImmediate(Emit, "shr.u32 %v, %v, ", Shift);
-            if ((0xffffffffu >> Shift) > Info->HashMask) {
-                PtxImmediate(Emit, "and.b32 %v, %v, ", Info->HashMask);
+            PtxValue(Emit, "shr.u32 %v, %v, ", Shift,
+                     Hash == PhOnlineJitHashMultiplyShiftR ?
+                     Rotation : "%shift");
+            if (Emit->Parameterized ||
+                (0xffffffffu >> Shift) > Info->HashMask) {
+                PtxValue(Emit, "and.b32 %v, %v, ", Info->HashMask, "%range");
             }
         }
-        if (Vertex && Offset) {
-            PtxImmediate(Emit, "add.u32 %v, %v, ", Offset);
+        if (Vertex && (Offset || Emit->Parameterized)) {
+            PtxValue(Emit, "add.u32 %v, %v, ", Offset,
+                     FastRange ? "%range" : "%second");
         }
         PtxWrite(Emit, Narrow ? "mad.wide.u32 %addr, %v, 2, %table;\n" :
                                 "mad.wide.u32 %addr, %v, 4, %table;\n");
@@ -256,7 +353,8 @@ PtxChm(
         PtxWrite(Emit, "add.u32 %slot, %a, %b;\n");
     }
     if (!FastRange) {
-        PtxImmediate(Emit, "and.b32 %slot, %slot, ", Info->IndexMask);
+        PtxValue(Emit, "and.b32 %slot, %slot, ",
+                 Info->IndexMask, "%indexMask");
     }
 }
 
@@ -285,7 +383,7 @@ PtxPilot(
     }
     PtxWrite(Emit, Emit->Wide ? "mov.u64 %h, %key;\n" :
                                 "cvt.u64.u32 %h, %key;\n");
-    PtxImmediate(Emit, "xor.b64 %h, %h, ", Seed);
+    PtxValue(Emit, "xor.b64 %h, %h, ", Seed, "%seed");
     PtxWrite(Emit,
         "shr.u64 %t, %h, 30;\n"
         "xor.b64 %h, %h, %t;\n"
@@ -299,8 +397,9 @@ PtxPilot(
         "cvt.u32.u64 %r, %t;\n");
 
     if (Multiple) {
-        PtxImmediate(Emit, "mul.hi.u32 %part, %r, ", Table->NumParts);
-        PtxImmediate(Emit, "mul.lo.u32 %r, %r, ", Table->NumParts);
+        PtxValue(Emit, "mul.hi.u32 %part, %r, ",
+                 Table->NumParts, "%parts");
+        PtxValue(Emit, "mul.lo.u32 %r, %r, ", Table->NumParts, "%parts");
     }
 
     //
@@ -312,15 +411,16 @@ PtxPilot(
                    "sub.u32 %s, %s, %u;\n"
                    "shr.u32 %r, %r, 2;\n"
                    "add.u32 %s, %s, %r;\n");
-    PtxImmediate(Emit, "mul.hi.u32 %s, %s, ", Info->HashMask);
+    PtxValue(Emit, "mul.hi.u32 %s, %s, ", Info->HashMask, "%range");
     PtxWrite(Emit, "cvt.u64.u32 %addr, %s;\n");
     if (Multiple) {
         PtxWrite(Emit, "mad.wide.u32 %addr, %part, ");
-        PtxNumber(Emit, Info->HashMask);
+        PtxOperand(Emit, Info->HashMask, "%range");
         PtxWrite(Emit, ", %addr;\n");
     }
-    if (Table->RemapCount) {
-        PtxImmediate(Emit, "add.u64 %addr, %addr, ", Table->RemapCount * 4ULL);
+    if (Table->RemapCount || Emit->Parameterized) {
+        PtxValue(Emit, "add.u64 %addr, %addr, ",
+                 Table->RemapCount * 4ULL, "%pilotOffset");
     }
     PtxWrite(Emit, "add.u64 %addr, %addr, %table;\n");
     PtxWrite(Emit, Shared ? "ld.shared.u8 %r, [%addr];\n" :
@@ -344,20 +444,23 @@ PtxPilot(
         "xor.b64 %lo, %lo, %hi;\n"
         "mov.b64 {%r, %s}, %lo;\n"
         "xor.b32 %r, %r, %s;\n");
-    PtxImmediate(Emit, "mul.hi.u32 %slot, %r, ", Table->SlotsPerPart);
+    PtxValue(Emit, "mul.hi.u32 %slot, %r, ",
+                 Table->SlotsPerPart, "%slots");
     if (Multiple) {
         PtxWrite(Emit, "cvt.u64.u32 %t, %slot;\n"
                        "mad.wide.u32 %t, %part, ");
-        PtxNumber(Emit, Table->SlotsPerPart);
+        PtxOperand(Emit, Table->SlotsPerPart, "%slots");
         PtxWrite(Emit, ", %t;\n"
                        "cvt.u32.u64 %slot, %t;\n");
     }
-    if (Table->RemapCount) {
+    if (Table->RemapCount || Emit->Parameterized) {
         if (!Multiple) {
             PtxWrite(Emit, "cvt.u64.u32 %t, %slot;\n");
         }
-        PtxImmediate(Emit, "setp.ge.u64 %overflow, %t, ", Info->NumberOfKeys);
-        PtxImmediate(Emit, "sub.u64 %t, %t, ", Info->NumberOfKeys);
+        PtxValue(Emit, "setp.ge.u64 %overflow, %t, ",
+                 Info->NumberOfKeys, "%keyCount");
+        PtxValue(Emit, "sub.u64 %t, %t, ",
+                 Info->NumberOfKeys, "%keyCount");
         PtxWrite(Emit, "shl.b64 %t, %t, 2;\n"
                        "add.u64 %addr, %table, %t;\n"
                        "@%overflow ");
@@ -386,8 +489,8 @@ PtxProbe(
         // both the access and the comparison on a valid slot.
         //
 
-        PtxImmediate(Emit, "setp.lt.u32 %hit, %slot, ",
-                     Emit->Table->Info.NumberOfKeys);
+        PtxValue(Emit, "setp.lt.u32 %hit, %slot, ",
+                 Emit->Table->Info.NumberOfKeys, "%limit");
         if (Emit->Wide) {
             PtxWrite(Emit, "mad.wide.u32 %addr, %slot, 8, %ordered;\n"
                            "@%hit ld.global.nc.u64 %found, [%addr];\n"
@@ -413,6 +516,11 @@ PtxParameters(
         if (Emit->Check) {
             PtxWrite(Emit, ", .param .b64 OrderedKeys");
         }
+    }
+    if (Emit->Parameterized) {
+        PtxWrite(Emit, ", .param .align 8 .b8 Descriptor[");
+        PtxNumber(Emit, sizeof(PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR));
+        PtxWrite(Emit, "]");
     }
     PtxWrite(Emit, ")\n{\n"
                    ".reg .b64 %table, %addr, %ordered;\n"
@@ -475,7 +583,7 @@ PtxStageTable(
                    ".reg .b32 %word;\n"
                    "mov.u32 %word, %dynamic_smem_size;\n"
                    "cvt.u64.u32 %off, %word;\n");
-    PtxImmediate(Emit, "setp.lt.u64 %done, %off, ", Bytes);
+    PtxValue(Emit, "setp.lt.u64 %done, %off, ", Bytes, "%bytes");
     PtxWrite(Emit, "@%done bra.uni TooSmall;\n"
                    "mov.u64 %shared, ");
     PtxWrite(Emit, Emit->Prefix);
@@ -483,7 +591,7 @@ PtxStageTable(
                    "mul.wide.u32 %off, %tid32, 4;\n"
                    "mul.wide.u32 %step, %threads, 4;\n"
                    "Copy:\n");
-    PtxImmediate(Emit, "setp.ge.u64 %done, %off, ", Aligned);
+    PtxValue(Emit, "setp.ge.u64 %done, %off, ", Aligned, "%aligned");
     PtxWrite(Emit, "@%done bra Copied;\n"
                    "add.u64 %src, %table, %off;\n"
                    "add.u64 %dst, %shared, %off;\n");
@@ -499,15 +607,15 @@ PtxStageTable(
     if (Emit->Async) {
         PtxWrite(Emit, "cp.async.wait_all;\n");
     }
-    if (Bytes != Aligned) {
+    if (Bytes != Aligned || Emit->Parameterized) {
         //
         // The exported payload has no padding. Copy the remaining one
         // to three bytes without reading beyond the allocation.
         //
 
-        PtxImmediate(Emit, "add.u64 %off, %tid64, ", Aligned);
+        PtxValue(Emit, "add.u64 %off, %tid64, ", Aligned, "%aligned");
         PtxWrite(Emit, "Tail:\n");
-        PtxImmediate(Emit, "setp.ge.u64 %done, %off, ", Bytes);
+        PtxValue(Emit, "setp.ge.u64 %done, %off, ", Bytes, "%bytes");
         PtxWrite(Emit, "@%done bra Ready;\n"
                        "add.u64 %src, %table, %off;\n"
                        "add.u64 %dst, %shared, %off;\n"
@@ -519,6 +627,81 @@ PtxStageTable(
     }
     PtxWrite(Emit, "bar.sync 0;\n"
                    "mov.u64 %table, %shared;\n}\n");
+}
+
+//
+// Load invariant operands once before entering the grid-stride loop.
+// Seed1 and Seed2 are consecutive words, not necessarily 8-byte aligned.
+//
+
+static
+VOID
+PtxLoadDescriptor(
+    _Inout_ PPTX_EMITTER Emit,
+    _In_ BOOLEAN Shared
+    )
+{
+    ULONG Hash;
+    BOOLEAN Pilot;
+
+    Hash = Emit->Table->Info.HashFunctionId;
+    Pilot = !!(Emit->Table->Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT);
+
+    PtxWrite(Emit, ".reg .u32 %seed1, %seed2, %range;\n");
+    PtxLoadField(Emit, "ld.param.u32 %seed1", PTX_OFFSET(Info.Seed1));
+    PtxLoadField(Emit, "ld.param.u32 %seed2", PTX_OFFSET(Info.Seed2));
+    PtxLoadField(Emit, "ld.param.u32 %range", PTX_OFFSET(Info.HashMask));
+    if (Shared) {
+        PtxWrite(Emit, ".reg .u64 %bytes, %aligned;\n");
+        PtxLoadField(Emit, "ld.param.u64 %bytes",
+                     PTX_OFFSET(TableDataSizeInBytes));
+        PtxWrite(Emit, "and.b64 %aligned, %bytes, 0xfffffffffffffffc;\n");
+    }
+    if (Pilot || Emit->Check) {
+        PtxWrite(Emit, ".reg .u64 %keyCount;\n");
+        PtxLoadField(Emit, "ld.param.u64 %keyCount",
+                     PTX_OFFSET(Info.NumberOfKeys));
+        if (Emit->Check) {
+            PtxWrite(Emit, ".reg .u32 %limit;\n"
+                           "cvt.u32.u64 %limit, %keyCount;\n");
+        }
+    }
+    if (Pilot) {
+        PtxWrite(Emit, ".reg .u64 %seed, %pilotOffset;\n"
+                       ".reg .u32 %slots, %remap;\n"
+                       "mov.b64 %seed, {%seed1, %seed2};\n");
+        PtxLoadField(Emit, "ld.param.u32 %slots", PTX_OFFSET(SlotsPerPart));
+        PtxLoadField(Emit, "ld.param.u32 %remap", PTX_OFFSET(RemapCount));
+        PtxWrite(Emit, "mul.wide.u32 %pilotOffset, %remap, 4;\n");
+        if (Emit->Table->NumParts > 1) {
+            PtxWrite(Emit, ".reg .u32 %parts;\n");
+            PtxLoadField(Emit, "ld.param.u32 %parts", PTX_OFFSET(NumParts));
+        }
+        return;
+    }
+
+    PtxWrite(Emit, ".reg .u32 %seed3, %rotate1, %rotate2, %shift;\n");
+    PtxLoadField(Emit, "ld.param.u32 %seed3", PTX_OFFSET(Info.Seed3));
+    if (Hash == PhOnlineJitHashMultiplyShiftR) {
+        PtxWrite(Emit, "and.b32 %rotate1, %seed3, 31;\n"
+                       "bfe.u32 %rotate2, %seed3, 8, 5;\n");
+    } else {
+        PtxWrite(Emit, "and.b32 %shift, %seed3, 31;\n"
+                       "bfe.u32 %rotate1, %seed3, 8, 5;\n"
+                       "bfe.u32 %rotate2, %seed3, 16, 5;\n");
+    }
+    if (Hash == PhOnlineJitHashMulshrolate4RX ||
+        Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
+        PtxWrite(Emit, ".reg .u32 %seed4, %seed5;\n");
+        PtxLoadField(Emit, "ld.param.u32 %seed4", PTX_OFFSET(Info.Seed4));
+        PtxLoadField(Emit, "ld.param.u32 %seed5", PTX_OFFSET(Info.Seed5));
+    }
+    if (!(Emit->Table->Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)) {
+        PtxWrite(Emit, ".reg .u32 %indexMask, %second;\n");
+        PtxLoadField(Emit, "ld.param.u32 %indexMask",
+                     PTX_OFFSET(Info.IndexMask));
+        PtxLoadField(Emit, "ld.param.u32 %second", PTX_OFFSET(SecondOffset));
+    }
 }
 
 static
@@ -551,6 +734,9 @@ PtxKernel(
         "mov.u32 %grid, %nctaid.x;\n"
         "cvt.u64.u32 %tid64, %tid32;\n"
         "cvt.u64.u32 %step64, %threads;\n");
+    if (Emit->Parameterized) {
+        PtxLoadDescriptor(Emit, Shared);
+    }
     if (Shared) {
         PtxStageTable(Emit);
     }
@@ -697,6 +883,7 @@ PhEmitCudaPtx(
     PTX_EMITTER Emit = {0};
     ULONG Flags;
     ULONG Items;
+    BOOLEAN DirectOnly;
 
     if (!Options) {
         Options = &Defaults;
@@ -708,7 +895,9 @@ PhEmitCudaPtx(
     if (Flags & ~(PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS |
                   PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS |
                   PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO |
-                  PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP)) {
+                  PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP |
+                  PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED |
+                  PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY)) {
         return E_INVALIDARG;
     }
 
@@ -723,11 +912,16 @@ PhEmitCudaPtx(
     Emit.Check = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP);
     Emit.Streaming = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO);
 
-    if (!Target || !PtxValidPrefix(Emit.Prefix) ||
+    DirectOnly = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY);
+    Emit.Parameterized = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED);
+    if ((Emit.Parameterized && Emit.Baked) ||
+        ((DirectOnly || Emit.Parameterized) &&
+         (Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS)) ||
+        !Target || !PtxValidPrefix(Emit.Prefix) ||
         Items > 8 || (Items & (Items - 1))) {
         return E_INVALIDARG;
     }
-    Emit.Items = (USHORT)Items;
+    Emit.Items = (BYTE)Items;
     if (Emit.Baked) {
         if (!Options->TableDataDeviceVa || (Options->TableDataDeviceVa & 3)) {
             return E_INVALIDARG;
@@ -755,11 +949,16 @@ PhEmitCudaPtx(
         PtxFunction(&Emit);
     } else {
         PtxWrite(&Emit, Target);
-        PtxWrite(&Emit, "\n.address_size 64\n.extern .shared .align 8 .b8 ");
-        PtxWrite(&Emit, Emit.Prefix);
-        PtxWrite(&Emit, "_shared[];\n");
+        PtxWrite(&Emit, "\n.address_size 64\n");
+        if (!DirectOnly) {
+            PtxWrite(&Emit, ".extern .shared .align 8 .b8 ");
+            PtxWrite(&Emit, Emit.Prefix);
+            PtxWrite(&Emit, "_shared[];\n");
+        }
         PtxKernel(&Emit, FALSE);
-        PtxKernel(&Emit, TRUE);
+        if (!DirectOnly) {
+            PtxKernel(&Emit, TRUE);
+        }
     }
     if (Emit.Overflow) {
         free(Emit.Text);

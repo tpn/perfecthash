@@ -11,14 +11,19 @@ Abstract:
 
     Exercise direct PTX emission in CPU builds. With --gpu, load the
     generated modules and compare them and AOT lookup to the CPU index.
+    Reuse the same parameterized PTX or offline cubin across distinct tables.
 
 --*/
 
 #include <PerfectHash/PerfectHashOnlineJit.h>
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -41,6 +46,8 @@ constexpr auto Bake = PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS;
 constexpr auto Check = PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP;
 constexpr auto Stream = PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO;
 constexpr auto Omit = PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS;
+constexpr auto Parameterized = PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED;
+constexpr auto Direct = PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY;
 constexpr auto Pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
 constexpr auto Fast = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
 constexpr auto Wide = PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
@@ -147,8 +154,32 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     REQUIRE(Fragment.find("OrderedKeys") == std::string::npos);
     REQUIRE(Fragment.find("0x1234567800000000") != std::string::npos);
     REQUIRE(Fragment.find("0x8765432100000000") != std::string::npos);
+    Settings.Flags = Bake | Parameterized;
+    Reject();
+    Settings.Flags = Omit | Parameterized;
+    Reject();
+    Settings.Flags = Omit | Direct;
+    Reject();
+    Settings.Flags = Bake | Direct;
+    auto DirectPtx = Emit(Table, &Settings);
+    REQUIRE(DirectPtx.find("ph_dim0_index_kernel") != std::string::npos);
+    REQUIRE(DirectPtx.find("_index_smem_kernel") == std::string::npos);
+    REQUIRE(DirectPtx.find(".shared") == std::string::npos);
     PhOnlineJitReleaseTable(Table);
 }
+
+using ImageShape = std::array<uint32_t, 7>;
+
+struct Image {
+    ImageShape Shape{};
+    uint32_t Flags = 0;
+#ifdef PH_TEST_CUDA_PTX
+    CUmodule Module = nullptr;
+#endif
+};
+
+using Variants = std::array<const Image *, 4>;
+int Major = 8;
 
 #ifdef PH_TEST_CUDA_PTX
 
@@ -169,7 +200,7 @@ Driver(const char *Name)
     return reinterpret_cast<Function>(Address);
 }
 
-int Major, DefaultShared, MaxShared;
+int DefaultShared, MaxShared;
 
 CUmodule
 Load(const std::string &Ptx)
@@ -309,8 +340,8 @@ TestFusion(PH_ONLINE_JIT_CONTEXT *Context)
 
 template<typename Key>
 void
-VerifyGpu(PH_ONLINE_JIT_TABLE *Table, const Descriptor &D,
-          std::vector<Key> Probes, Key Miss)
+VerifyGpu(PH_ONLINE_JIT_TABLE *Table, Descriptor &D,
+          std::vector<Key> Probes, Key Miss, const Variants &Images)
 {
     const size_t Members = Probes.size();
     std::vector<uint32_t> Expected(Members);
@@ -341,6 +372,7 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, const Descriptor &D,
     const auto Shared = unsigned((D.TableDataSizeInBytes + 7) & ~uint64_t(7));
     bool Fits = Shared <= unsigned(MaxShared);
     const auto Case = Label;
+    size_t Variant = 0;
     for (auto Membership : {0u, Check}) {
         if (Membership) {
             Expected.resize(Probes.size(), UINT32_MAX);
@@ -348,7 +380,9 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, const Descriptor &D,
         VerifyAot(D, Data, Input, Membership ? Column : nullptr, Out,
                   Expected, Fits, Case.c_str());
 
-        for (auto Baked : {0u, Bake}) {
+        for (bool Alternate : {false, true}) {
+            const Image *Cached = Images[Variant++];
+            auto Baked = !Cached && Alternate ? Bake : 0u;
             Options Settings{};
             Settings.SizeOfStruct = sizeof(Settings);
             Settings.TargetSmMajor = Major >= 8 ? 8 : 7;
@@ -368,12 +402,16 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, const Descriptor &D,
                     Settings.OrderedKeysDeviceVa = reinterpret_cast<uintptr_t>(Column);
                 }
             }
-            Label = Case + " ptx=" + std::to_string(Settings.Flags);
-            auto Module = Load(Emit(Table, &Settings));
+            Label = Case + " variant=" + std::to_string(Variant);
+            auto Module = Cached ? Cached->Module : Load(Emit(Table, &Settings));
             uint64_t Count = Expected.size();
             void *Arguments[] = {&Input, &Out, &Count,
                                  Baked ? nullptr : &Data,
-                                 Baked || !Membership ? nullptr : &Column};
+                                 Baked || !Membership ? nullptr : &Column,
+                                 nullptr};
+            if (Cached) {
+                Arguments[Membership ? 5 : 4] = &D;
+            }
             auto Run = [&](const char *Name, unsigned Allocation, bool Guard) {
                 REQUIRE(cudaMemset(Out, 0xa5, Bytes) == cudaSuccess);
                 // An odd CTA and undersubscribed grid force partial warps,
@@ -394,13 +432,17 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, const Descriptor &D,
                 }
             };
             Run("ph_index_kernel", 0, false);
-            if (Fits) {
-                Run("ph_index_smem_kernel", Shared, false);
+            if (!Cached || !(Cached->Flags & Direct)) {
+                if (Fits) {
+                    Run("ph_index_smem_kernel", Shared, false);
+                }
+                Run("ph_index_smem_kernel", 0, true);
             }
-            Run("ph_index_smem_kernel", 0, true);
             Count = 0;
             Run("ph_index_kernel", 0, false);
-            Unload(Module);
+            if (!Cached) {
+                Unload(Module);
+            }
         }
     }
     REQUIRE(cudaFree(Data) == cudaSuccess);
@@ -411,10 +453,107 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, const Descriptor &D,
 
 #endif // PH_TEST_CUDA_PTX
 
+// Use the PTX bytes as the cache key. A second index independently checks
+// which tables must share code. The first table per shape is CPU-solved in
+// both the offline generator and the driver test, so numbering is stable.
+struct ReuseCache {
+    std::string Directory;
+    std::map<std::string, Image> Images;
+    std::map<ImageShape, const Image *> Shapes;
+
+    const Image *
+    Get(PH_ONLINE_JIT_TABLE *Table, const Options &Settings,
+        const ImageShape &Shape, bool Gpu)
+    {
+        auto Text = Emit(Table, &Settings);
+        bool Shared = !(Settings.Flags & Direct);
+        REQUIRE((Text.find("_index_smem_kernel") != std::string::npos) == Shared);
+        REQUIRE((Text.find("%dynamic_smem_size") != std::string::npos) == Shared);
+        auto [Entry, New] = Images.try_emplace(Text);
+        auto &Item = Entry->second;
+        if (New) {
+            Item.Shape = Shape;
+            Item.Flags = Settings.Flags;
+            auto Base = Directory + "/" + std::to_string(Images.size());
+            if (!Directory.empty() && !Gpu) {
+                std::ofstream Output(Base + ".ptx", std::ios::binary);
+                Output << Text;
+                Output.close();
+                REQUIRE(Output);
+            }
+#ifdef PH_TEST_CUDA_PTX
+            if (Gpu) {
+                if (!Directory.empty()) {
+                    auto Read = [](const std::string &Path) {
+                        std::ifstream Input(Path, std::ios::binary);
+                        REQUIRE(Input);
+                        return std::string(std::istreambuf_iterator<char>(Input), {});
+                    };
+                    REQUIRE(Read(Base + ".ptx") == Text);
+                    Text = Read(Base + ".cubin");
+                    REQUIRE(Text.compare(0, 4, "\177ELF") == 0);
+                }
+                Item.Module = Load(Text);
+            }
+#endif
+        }
+        REQUIRE(Item.Shape == Shape);
+        REQUIRE(Shapes.emplace(Shape, &Item).first->second == &Item);
+        return &Item;
+    }
+
+    Variants
+    Prepare(PH_ONLINE_JIT_TABLE *Table, const Descriptor &D, bool Gpu)
+    {
+        // Plain and bipartite And differ only in SecondOffset. All
+        // bitmaps with more than four runs use the same prefix plan.
+        Variants Result{};
+        unsigned Index = 0;
+        for (auto Membership : {0u, Check}) {
+            for (auto DirectOnly : {0u, Direct}) {
+                Options Settings{};
+                Settings.SizeOfStruct = sizeof(Settings);
+                Settings.TargetSmMajor = Major >= 8 ? 8 : 7;
+                Settings.ItemsPerThread = 1u << Index;
+                Settings.Flags = Parameterized | Membership | DirectOnly;
+                if (Membership) {
+                    Settings.Flags |= Stream;
+                }
+                ImageShape Shape = {
+                    D.Info.OriginalKeySizeInBytes,
+                    D.Info.AssignedElementSizeInBytes,
+                    D.Info.HashFunctionId,
+                    D.Flags & (Pilot | Fast),
+                    D.RunCount > 4 ? 5u : D.RunCount,
+                    D.NumParts > 1,
+                    Settings.Flags
+                };
+                Result[Index] = Get(Table, Settings, Shape, Gpu);
+                ++Index;
+            }
+        }
+        return Result;
+    }
+
+    void
+    Finish()
+    {
+        std::printf("%zu distinct parameterized images\n", Images.size());
+#ifdef PH_TEST_CUDA_PTX
+        for (auto &Entry : Images) {
+            if (Entry.second.Module) {
+                Unload(Entry.second.Module);
+            }
+        }
+#endif
+    }
+};
+
 template<typename Key>
 void
 TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
-          uint32_t Flags, const std::vector<Key> &Keys, unsigned Runs, bool Gpu)
+          uint32_t Flags, const std::vector<Key> &Keys, unsigned Runs, bool Gpu,
+          ReuseCache *Cache = nullptr)
 {
     Label = "hash=" + std::to_string(Hash) + " flags=" + std::to_string(Flags) +
             " width=" + std::to_string(sizeof(Key)) + " runs=" +
@@ -456,26 +595,40 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
             REQUIRE(Ptx.find("mul.hi.u32") != std::string::npos);
         }
     }
+    Variants Images{};
+    if (Cache) {
+        Images = Cache->Prepare(Table, D, Gpu);
+    }
 #ifdef PH_TEST_CUDA_PTX
     if (Gpu) {
         // For downsized keys, change a discarded bit. Membership must
         // reject the alias even though it hashes to the same slot.
-        Key Miss = Runs ? (Keys[0] ^ (Runs == 8 ? 16u : 1u)) :
+        auto Unused = ~D.Info.DownsizeBitmap;
+        Key Miss = Runs ? Key(Keys[0] ^ (Unused & (~Unused + 1))) :
                           Keys[0] * Key(Keys.size() + 1);
-        VerifyGpu(Table, D, Keys, Miss);
+        VerifyGpu(Table, D, Keys, Miss, Images);
     }
 #else
-    (void)Gpu;
+    (void)Images;
 #endif
     PhOnlineJitReleaseTable(Table);
 }
 
 void
-TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu)
+TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
+           bool Second = false)
 {
+    // Rebuild every shape with new seeds, dimensions and bit positions.
+    // The second GPU pass also switches the CHM solver from CPU to CUDA.
+    if (Second) {
+        REQUIRE(PhOnlineJitSetDeterministicRngSeed(
+            Context, 0x3187bce5490216dfULL, 1) == 0);
+    }
     std::vector<uint32_t> Keys;
+    std::vector<uint64_t> TwoRuns, FourRuns;
     std::vector<uint64_t> Runs, Scattered;
-    for (uint32_t Index = 1; Index <= 1049; ++Index) {
+    const unsigned Size = Second ? 521u : 1049u;
+    for (uint32_t Index = 1; Index <= Size; ++Index) {
         uint32_t Value = Index * 2654435761u;
         uint64_t Groups = 0, Bits = 0;
         for (unsigned Bit = 0; Bit < 32; ++Bit) {
@@ -484,12 +637,18 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu)
             Bits |= Mask << (2 * Bit + 1);
         }
         Keys.push_back(Value);
+        auto Two = (uint64_t(Value & 0xffff0000u) << 16) | (Value & 0xffffu);
+        auto Four = (uint64_t(Value & 0xff000000u) << 24) |
+                    (uint64_t(Value & 0x00ff0000u) << 16) |
+                    (uint64_t(Value & 0x0000ff00u) << 8) | (Value & 0xffu);
+        TwoRuns.push_back(Two << (Second ? 16 : 0));
+        FourRuns.push_back(Four << (Second ? 8 : 0));
         Runs.push_back(Groups);
         Scattered.push_back(Bits);
     }
 
     for (auto Solve : {0u, GpuSolve}) {
-        if (Solve && !Gpu) {
+        if ((Solve && !Gpu) || (Gpu && Cache && bool(Solve) != Second)) {
             continue;
         }
         for (auto Hash : {PhOnlineJitHashMultiplyShiftR,
@@ -501,24 +660,32 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu)
             for (auto Mode : {0u, PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, Fast}) {
                 for (auto Width : {0u, Wide}) {
                     auto Flags = Solve | Mode | Width;
-                    TestTable(Context, Hash, Flags, Keys, 0, Gpu);
-                    TestTable(Context, Hash, Flags, Runs, 8, Gpu);
-                    TestTable(Context, Hash, Flags, Scattered, 32, Gpu);
+                    TestTable(Context, Hash, Flags, Keys, 0, Gpu, Cache);
+                    if (Cache) {
+                        TestTable(Context, Hash, Flags, TwoRuns, 2, Gpu, Cache);
+                        TestTable(Context, Hash, Flags, FourRuns, 4, Gpu, Cache);
+                    }
+                    if (!Cache || !Second) {
+                        TestTable(Context, Hash, Flags, Runs, 8, Gpu, Cache);
+                    }
+                    if (!Cache || Second) {
+                        TestTable(Context, Hash, Flags, Scattered, 32, Gpu, Cache);
+                    }
                 }
             }
         }
     }
 
     std::vector<uint64_t> Full;
-    for (auto Count : {1049u, 262145u}) {
+    for (auto Count : {Size, Second ? 294913u : 262145u}) {
         Keys.clear();
         Full.clear();
         for (uint32_t Index = 1; Index <= Count; ++Index) {
             Keys.push_back(Index * 2654435761u);
             Full.push_back(Index * 0x9e3779b97f4a7c15ULL);
         }
-        TestTable(Context, PhOnlineJitHashMultiplyShiftRX, Pilot, Keys, 0, Gpu);
-        TestTable(Context, PhOnlineJitHashMultiplyShiftRX, Pilot, Full, 0, Gpu);
+        TestTable(Context, PhOnlineJitHashMultiplyShiftRX, Pilot, Keys, 0, Gpu, Cache);
+        TestTable(Context, PhOnlineJitHashMultiplyShiftRX, Pilot, Full, 0, Gpu, Cache);
     }
 }
 
@@ -527,8 +694,16 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu)
 int
 main(int Argc, char **Argv)
 {
-    bool Gpu = Argc == 2 && std::strcmp(Argv[1], "--gpu") == 0;
-    REQUIRE(Argc == 1 || Gpu);
+    const std::string Mode = Argc > 1 ? Argv[1] : "";
+    bool Generate = Mode == "--emit-reuse" && (Argc == 3 || Argc == 4);
+    bool Cubin = Mode == "--gpu-cubin" && Argc == 3;
+    bool Gpu = Cubin || (Argc == 2 && (Mode == "--gpu" ||
+                         Mode == "--gpu-reuse" || Mode == "--gpu-arch"));
+    REQUIRE(Argc == 1 || Gpu || Generate);
+    if (Argc == 4) {
+        REQUIRE(std::strcmp(Argv[3], "--sm70") == 0);
+        Major = 7;
+    }
 #ifdef PH_TEST_CUDA_PTX
     int Ordinal = 0;
     if (Gpu) {
@@ -539,6 +714,13 @@ main(int Argc, char **Argv)
         REQUIRE(cudaSetDevice(Ordinal) == cudaSuccess);
         REQUIRE(cudaDeviceGetAttribute(&Major, cudaDevAttrComputeCapabilityMajor,
                                        Ordinal) == cudaSuccess);
+        if (Mode == "--gpu-arch") {
+            int Minor = 0;
+            REQUIRE(cudaDeviceGetAttribute(&Minor, cudaDevAttrComputeCapabilityMinor,
+                                           Ordinal) == cudaSuccess);
+            std::printf("sm_%d%d\n", Major, Minor);
+            return 0;
+        }
         REQUIRE(cudaDeviceGetAttribute(&DefaultShared, cudaDevAttrMaxSharedMemoryPerBlock,
                                        Ordinal) == cudaSuccess);
         REQUIRE(cudaDeviceGetAttribute(&MaxShared, cudaDevAttrMaxSharedMemoryPerBlockOptin,
@@ -556,10 +738,25 @@ main(int Argc, char **Argv)
     if (Gpu) {
         REQUIRE(PhOnlineJitSetCudaSolveOptions(Context, Ordinal, 1,
                     PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE) == 0);
-        TestFusion(Context);
+        if (Mode == "--gpu") {
+            TestFusion(Context);
+        }
     }
 #endif
-    TestMatrix(Context, Gpu);
+    if (Mode == "--gpu") {
+        TestMatrix(Context, true, nullptr);
+    } else {
+        ReuseCache Cache;
+        if (Generate || Cubin) {
+            Cache.Directory = Argv[2];
+            REQUIRE(!Cache.Directory.empty());
+        }
+        TestMatrix(Context, Gpu, &Cache);
+        auto Count = Cache.Images.size();
+        TestMatrix(Context, Gpu, &Cache, true);
+        REQUIRE(Cache.Images.size() == Count);
+        Cache.Finish();
+    }
     PhOnlineJitClose(Context);
     std::puts(Gpu ? "PTX, AOT and CPU checks passed" : "PTX emission checks passed");
     return 0;

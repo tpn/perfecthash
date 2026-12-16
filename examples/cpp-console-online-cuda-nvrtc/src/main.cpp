@@ -26,6 +26,7 @@ cudaError_t PrepareAot(perfecthash::cuda::PLAN&,
 #endif
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -89,7 +90,13 @@ PH_ONLINE_JIT_HASH_FUNCTION parse_hash_function(std::string const& name)
   return PhOnlineJitHashMulshrolate4RX;
 }
 
-enum class compile_mode { ptx, lto, aot, rawdog_ptx };
+enum class compile_mode { ptx, lto, aot, rawdog_ptx, rawdog_ptx_reusable, rawdog_cubin };
+
+bool reusable_kernel(compile_mode mode)
+{
+  return mode == compile_mode::rawdog_ptx_reusable || mode == compile_mode::rawdog_cubin;
+}
+
 enum class lookup_mode {
   direct,
   smem,
@@ -108,6 +115,8 @@ compile_mode parse_compile_mode(std::string const& name)
   if (name == "lto") { return compile_mode::lto; }
   if (name == "aot") { return compile_mode::aot; }
   if (name == "rawdog-ptx") { return compile_mode::rawdog_ptx; }
+  if (name == "rawdog-ptx-reusable") { return compile_mode::rawdog_ptx_reusable; }
+  if (name == "rawdog-cubin") { return compile_mode::rawdog_cubin; }
   return compile_mode::ptx;
 }
 
@@ -118,6 +127,8 @@ char const* compile_mode_to_string(compile_mode mode)
     case compile_mode::lto: return "lto";
     case compile_mode::aot: return "aot";
     case compile_mode::rawdog_ptx: return "rawdog-ptx";
+    case compile_mode::rawdog_ptx_reusable: return "rawdog-ptx-reusable";
+    case compile_mode::rawdog_cubin: return "rawdog-cubin";
   }
   return "unknown";
 }
@@ -246,6 +257,8 @@ struct options {
   std::string keys_file;
   std::string probe_keys_file;
   std::string source_out_path;
+  std::string cubin_path;
+  int emit_only_sm = 0;
   int device_ordinal = 0;
   int build_threads = 0;
   int initial_resizes = 0;
@@ -398,6 +411,9 @@ void print_usage(char const* argv0)
 #else
        "rawdog-ptx"
 #endif
+#ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
+       "|rawdog-ptx-reusable|rawdog-cubin"
+#endif
 #ifdef PH_ONLINE_CUDA_ENABLE_AOT
        "|aot"
 #endif
@@ -408,6 +424,9 @@ void print_usage(char const* argv0)
        "       [--cpu-vector-width <1|2|4|8|16>] [--cpu-strict-vector-width <0|1>]\n"
        "       [--analyze-slot-reuse] [--analysis-only]\n"
        "       [--dump-fragment] [--source-out <path>] [--embed-table-data]\n"
+#ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
+       "       [--emit-only-sm <N> | --cubin <path>]\n"
+#endif
        "       [--csv] [--csv-header]\n"
        "       [--no-verify]\n";
   std::cout << "Hash names: multiplyshiftr, multiplyshiftrx, mulshrolate2rx,\n";
@@ -3373,6 +3392,16 @@ options parse_args(int argc, char** argv)
       opts.dump_fragment = true;
       continue;
     }
+    if (arg == "--cubin") {
+      opts.cubin_path = require_arg_value(argc, argv, &index, "--cubin");
+      continue;
+    }
+    if (arg == "--emit-only-sm") {
+      opts.emit_only_sm = parse_i32_arg(
+        require_arg_value(argc, argv, &index, "--emit-only-sm"), "--emit-only-sm");
+      if (opts.emit_only_sm <= 0) { throw std::runtime_error("--emit-only-sm must be positive"); }
+      continue;
+    }
     if (arg == "--source-out") {
       opts.source_out_path = require_arg_value(argc, argv, &index, "--source-out");
       continue;
@@ -3434,7 +3463,34 @@ options parse_args(int argc, char** argv)
   if (opts.cuda_solve && opts.compact_pilot) {
     throw std::runtime_error("--cuda-solve cannot be combined with --compact-pilot");
   }
-  bool const rawdog = opts.compile_mode_name == "rawdog-ptx";
+  auto const mode = parse_compile_mode(opts.compile_mode_name);
+  bool const rawdog = mode == compile_mode::rawdog_ptx || reusable_kernel(mode);
+#ifndef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
+  if (reusable_kernel(mode)) {
+    throw std::runtime_error("This SDK does not support parameterized PTX kernels");
+  }
+#endif
+  if (mode == compile_mode::rawdog_cubin) {
+    if (opts.cubin_path.empty() || !opts.source_out_path.empty() ||
+        opts.dump_fragment || opts.analysis_only) {
+      throw std::runtime_error("rawdog-cubin requires --cubin and excludes --source-out, "
+                               "--dump-fragment and --analysis-only");
+    }
+  } else if (!opts.cubin_path.empty()) {
+    throw std::runtime_error("--cubin requires --compile-mode rawdog-cubin");
+  }
+  if (opts.emit_only_sm &&
+      (mode != compile_mode::rawdog_ptx_reusable || opts.source_out_path.empty() ||
+       opts.cuda_solve || opts.analyze_slot_reuse || opts.csv || opts.cpu_backend_name != "none")) {
+    throw std::runtime_error("--emit-only-sm requires rawdog-ptx-reusable, --source-out, "
+                             "a CPU solver and no analysis, CPU benchmark or CSV options");
+  }
+  if (opts.emit_only_sm && opts.compact_pilot) {
+    auto const gpu = std::getenv("PERFECT_HASH_PILOT_CUDA");
+    if (gpu && std::strcmp(gpu, "1") == 0) {
+      throw std::runtime_error("Set PERFECT_HASH_PILOT_CUDA=0 for offline CompactPilot emission");
+    }
+  }
   if (opts.table_load_mode_name.empty()) {
     opts.table_load_mode_name = (opts.compile_mode_name == "aot" || rawdog) ? "readonly" : "generic";
   }
@@ -3443,15 +3499,15 @@ options parse_args(int argc, char** argv)
     throw std::runtime_error("--compile-mode rawdog-ptx requires an SDK with PhOnlineJitGetCudaPtxEx");
 #else
     if (opts.cuda_pilot || opts.embed_table_data || opts.table_load_mode_name != "readonly") {
-      throw std::runtime_error("--compile-mode rawdog-ptx requires a host table with detached data "
+      throw std::runtime_error("RawDog CUDA lookup requires a host table with detached data "
                                "and --table-load-mode readonly");
     }
     if (opts.lookup_mode_name != "direct" && opts.lookup_mode_name != "smem") {
-      throw std::runtime_error("--compile-mode rawdog-ptx supports --lookup-mode direct or smem");
+      throw std::runtime_error("RawDog CUDA lookup supports --lookup-mode direct or smem");
     }
     if (opts.items_per_thread != 1 && opts.items_per_thread != 2 &&
         opts.items_per_thread != 4 && opts.items_per_thread != 8) {
-      throw std::runtime_error("--compile-mode rawdog-ptx requires --items-per-thread 1, 2, 4 or 8");
+      throw std::runtime_error("RawDog CUDA lookup requires --items-per-thread 1, 2, 4 or 8");
     }
 #endif
   } else if (opts.compile_mode_name == "aot") {
@@ -3583,6 +3639,63 @@ void write_source(options const& opts, std::string_view source)
   }
 }
 
+#ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
+// Match precompile.py. Use trusted packages only. CRC-32 detects accidental
+// corruption, and the exact PTX comparison guards the descriptor and kernel ABI.
+std::vector<char> read_cubin(std::string const& path, std::string_view expected_ptx)
+{
+  std::ifstream file(path, std::ios::binary | std::ios::ate);
+  if (!file) { throw std::runtime_error("Cannot open --cubin file: " + path); }
+  auto const size = file.tellg();
+  file.seekg(0);
+  unsigned char header[20];
+  if (!file.read(reinterpret_cast<char*>(header), sizeof(header)) ||
+      std::memcmp(header, "PHCUBIN1", 8) != 0) {
+    throw std::runtime_error("Expected a cubin package from precompile.py");
+  }
+  auto u32 = [&](int offset) {
+    return std::uint32_t(header[offset]) | (std::uint32_t(header[offset + 1]) << 8) |
+           (std::uint32_t(header[offset + 2]) << 16) | (std::uint32_t(header[offset + 3]) << 24);
+  };
+  auto const source_size = u32(8);
+  auto const cubin_size = u32(12);
+  if (!source_size || source_size > 1024 * 1024 || cubin_size < 64 ||
+      cubin_size > 16 * 1024 * 1024 ||
+      size != std::streamoff(sizeof(header) + source_size + cubin_size)) {
+    throw std::runtime_error("Invalid cubin package length");
+  }
+
+  std::string source(source_size, '\0');
+  std::vector<char> cubin(cubin_size);
+  if (!file.read(source.data(), source_size) || !file.read(cubin.data(), cubin_size) ||
+      std::memcmp(cubin.data(), "\x7f" "ELF", 4) != 0) {
+    throw std::runtime_error("Missing native cubin in package");
+  }
+  static constexpr auto table = [] {
+    std::array<std::uint32_t, 256> entries{};
+    for (std::uint32_t i = 0; i < entries.size(); ++i) {
+      auto value = i;
+      for (int bit = 0; bit < 8; ++bit) {
+        value = (value >> 1) ^ ((value & 1) ? 0xedb88320u : 0u);
+      }
+      entries[i] = value;
+    }
+    return entries;
+  }();
+  std::uint32_t crc = 0xffffffffu;
+  auto update = [&](std::string_view bytes) {
+    for (unsigned char c : bytes) { crc = table[(crc ^ c) & 255u] ^ (crc >> 8); }
+  };
+  update(source);
+  update({cubin.data(), cubin.size()});
+  if (~crc != u32(16)) { throw std::runtime_error("Corrupt cubin package"); }
+  if (source != expected_ptx) {
+    throw std::runtime_error("Cubin package does not match the current PTX, shape or device SM");
+  }
+  return cubin;
+}
+#endif
+
 void load_module(void const* image, benchmark_result& result, module_handle& module)
 {
   auto module_load_start = steady_clock::now();
@@ -3593,23 +3706,29 @@ void load_module(void const* image, benchmark_result& result, module_handle& mod
 }
 
 #ifdef PH_ONLINE_CUDA_HAS_RAWDOG_PTX
-void load_rawdog_module(options const& opts,
-                        PH_ONLINE_JIT_TABLE* table,
-                        benchmark_result& result,
-                        module_handle& module)
+using ptx_image = std::unique_ptr<char, decltype(&PhOnlineJitFreeCudaPtx)>;
+
+ptx_image emit_rawdog_ptx(options const& opts, PH_ONLINE_JIT_TABLE* table, benchmark_result& result)
 {
   PH_ONLINE_JIT_CUDA_PTX_OPTIONS ptx{};
   ptx.SizeOfStruct = sizeof(ptx);
   ptx.TargetSmMajor = result.major;
   ptx.TargetSmMinor = result.minor;
   ptx.ItemsPerThread = opts.items_per_thread;
+#ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
+  if (reusable_kernel(result.mode)) {
+    ptx.Flags |= PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED;
+    if (result.lookup == lookup_mode::direct) { ptx.Flags |= PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY; }
+  }
+#endif
   if (opts.stream_io) { ptx.Flags |= PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO; }
   if (!opts.probe_keys_file.empty()) { ptx.Flags |= PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP; }
 
   char* text = nullptr;
   auto const start = steady_clock::now();
   auto status = PhOnlineJitGetCudaPtxEx(table, &ptx, &text, &result.fragment_bytes);
-  if (status == PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT && result.major >= 8) {
+  if (status == PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT && result.major >= 8 &&
+      !opts.emit_only_sm && result.mode != compile_mode::rawdog_cubin) {
     // A newer device can support PTX even if this SDK predates its SM name.
     ptx.TargetSmMajor = 8;
     ptx.TargetSmMinor = 0;
@@ -3617,12 +3736,12 @@ void load_rawdog_module(options const& opts,
   }
   throw_if_bad(status, "PhOnlineJitGetCudaPtxEx");
   result.emit_ms = elapsed_ms(start, steady_clock::now());
-  std::unique_ptr<char, decltype(&PhOnlineJitFreeCudaPtx)> image(text, PhOnlineJitFreeCudaPtx);
+  ptx_image image(text, PhOnlineJitFreeCudaPtx);
   result.combined_bytes = result.fragment_bytes;
   result.image_bytes = result.fragment_bytes + 1; // PTX images include the terminating NUL.
   if (opts.dump_fragment) { std::cout << image.get() << "\n"; }
   write_source(opts, {image.get(), result.fragment_bytes});
-  load_module(image.get(), result, module);
+  return image;
 }
 #endif
 
@@ -3843,7 +3962,7 @@ benchmark_result run_benchmark(options const& opts)
   // GPU solvers and lookup share the caller's primary context. Keep
   // driver and caller context initialization outside the build timer.
   CUdevice device{};
-  if (!opts.analysis_only || opts.cuda_solve) {
+  if ((!opts.analysis_only && !opts.emit_only_sm) || opts.cuda_solve) {
     throw_if_bad(cuInit(0), "cuInit");
     throw_if_bad(cuDeviceGet(&device, opts.device_ordinal), "cuDeviceGet");
   }
@@ -3877,7 +3996,8 @@ benchmark_result run_benchmark(options const& opts)
   PH_ONLINE_JIT_CUDA_DEVICE_TABLE snapshot{};
   perfecthash::cuda::static_mphf_ref<std::uint64_t> device_index{};
 #endif
-#if defined(PH_ONLINE_CUDA_ENABLE_AOT) || defined(PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR)
+#if defined(PH_ONLINE_CUDA_ENABLE_AOT) || defined(PH_ONLINE_CUDA_DEVICE_INCLUDE_DIR) || \
+    defined(PH_ONLINE_CUDA_HAS_REUSABLE_PTX)
   PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
 #endif
   ph_context_handle context;
@@ -4002,6 +4122,14 @@ benchmark_result run_benchmark(options const& opts)
     auto build_stop = steady_clock::now();
     result.build_ms = elapsed_ms(build_start, build_stop);
   }
+#ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
+  if (opts.emit_only_sm) {
+    result.major = opts.emit_only_sm / 10;
+    result.minor = opts.emit_only_sm % 10;
+    emit_rawdog_ptx(opts, table.value, result);
+    return result;
+  }
+#endif
   result.host_rss_after_build_bytes = current_rss_bytes();
   result.host_rss_delta_bytes =
     (result.host_rss_after_build_bytes >= result.host_rss_before_build_bytes)
@@ -4145,8 +4273,8 @@ benchmark_result run_benchmark(options const& opts)
 
   if (!opts.cuda_pilot && !opts.embed_table_data) {
     auto table_export_start = steady_clock::now();
-#ifdef PH_ONLINE_CUDA_ENABLE_AOT
-    if (result.mode == compile_mode::aot) {
+#if defined(PH_ONLINE_CUDA_ENABLE_AOT) || defined(PH_ONLINE_CUDA_HAS_REUSABLE_PTX)
+    if (result.mode == compile_mode::aot || reusable_kernel(result.mode)) {
       descriptor.SizeOfStruct = sizeof(descriptor);
       throw_if_bad(PhOnlineJitGetCudaTableDescriptor(table.value, &descriptor),
                    "PhOnlineJitGetCudaTableDescriptor");
@@ -4260,10 +4388,22 @@ benchmark_result run_benchmark(options const& opts)
   else { throw_if_bad(cuCtxSetCurrent(cu_context), "cuCtxSetCurrent(lookup)"); }
 
   module_handle module;
-  bool const rawdog = result.mode == compile_mode::rawdog_ptx;
+  bool const rawdog = result.mode == compile_mode::rawdog_ptx || reusable_kernel(result.mode);
 #ifdef PH_ONLINE_CUDA_HAS_RAWDOG_PTX
   if (rawdog) {
-    load_rawdog_module(opts, table.value, result, module);
+    auto ptx = emit_rawdog_ptx(opts, table.value, result);
+#ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
+    if (result.mode == compile_mode::rawdog_cubin) {
+      auto const start = steady_clock::now();
+      auto const image = read_cubin(opts.cubin_path, {ptx.get(), result.fragment_bytes});
+      result.compose_ms = elapsed_ms(start, steady_clock::now());
+      result.image_bytes = image.size();
+      load_module(image.data(), result, module);
+    } else
+#endif
+    {
+      load_module(ptx.get(), result, module);
+    }
   }
 #endif
 #ifdef PH_ONLINE_CUDA_ENABLE_NVRTC
@@ -4364,6 +4504,15 @@ benchmark_result run_benchmark(options const& opts)
                  "cuModuleGetFunction(blocksort_probe_kernel)");
   }
 
+  if (result.mode == compile_mode::rawdog_cubin) {
+    int sm = 0;
+    auto const kernel = result.lookup == lookup_mode::direct ? direct_function : smem_function;
+    throw_if_bad(cuFuncGetAttribute(&sm, CU_FUNC_ATTRIBUTE_BINARY_VERSION, kernel),
+                 "cuFuncGetAttribute(binary_version)");
+    if (sm != result.major * 10 + result.minor) {
+      throw std::runtime_error("Precompiled kernel SM does not match the device");
+    }
+  }
   result.kernel_setup_ms = elapsed_ms(setup_start, steady_clock::now());
 #ifdef PH_ONLINE_CUDA_ENABLE_AOT
   if (result.mode == compile_mode::aot) {
@@ -4619,10 +4768,13 @@ benchmark_result run_benchmark(options const& opts)
       &d_keys.value, &device_index, &d_ordered_build_keys, &d_indexes.value, &count};
     if (opts.cuda_pilot) { params = device_params; }
 #endif
-    // RawDog embeds the table shape. Only membership kernels take the last pointer.
     std::uint64_t rawdog_count = count;
     void* rawdog_params[] = {
-      &d_keys.value, &d_indexes.value, &rawdog_count, &d_table, &d_ordered_build_keys};
+      &d_keys.value, &d_indexes.value, &rawdog_count, &d_table, &d_ordered_build_keys, nullptr};
+#ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
+    // The descriptor follows the optional ordered keys and is passed by value.
+    if (reusable_kernel(result.mode)) { rawdog_params[validate_membership ? 5 : 4] = &descriptor; }
+#endif
     if (rawdog) { params = rawdog_params; }
     auto kernel_timings = run_probe_iterations(
       fn,
@@ -4877,6 +5029,7 @@ int main(int argc, char** argv)
     }
 #endif
     auto const result = run_benchmark(opts);
+    if (opts.emit_only_sm) { return 0; }
     if (opts.csv_header) { print_csv_header(); }
     if (opts.csv) { print_csv_row(result); }
     else { print_human_summary(result); }
