@@ -220,3 +220,7 @@ The standalone string example uses the CPU SDK's bipartite CHM export.
 Length-specific offsets feed one table. Sorted alias groups preserve exact
 results when a projection or its 32-bit folded value collides. Even a
 matching tag requires a byte comparison. Prefix lanes use stored lengths.
+
+XorShiftMultiplyRX kept fixed-size construction practical on the large
+numbered prefix set. The benchmark records setup separately and compares
+all query outputs to the independent oracle outside the timed region.

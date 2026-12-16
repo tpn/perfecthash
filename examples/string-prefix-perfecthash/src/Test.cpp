@@ -40,7 +40,11 @@ static void Test(const std::vector<std::string> &Strings)
 {
     std::vector<View> Keys(Strings.begin(), Strings.end());
     PhString Index(Keys);
+#ifdef PH_STRING_TEST_EXHAUSTION
+    Check(!Index.UsesChm());
+#else
     Check(Keys.empty() || Index.UsesChm());
+#endif
     auto Compare = [&](View Q) {
         auto Exact = PhString::Miss, Short = Exact, Long = Exact;
         for (size_t I = 0; I < Keys.size(); ++I) {
@@ -107,5 +111,21 @@ int main()
     Test(Chain);
     Test(Aliases);
     Test(Mixed);
+    // Three independently varying bytes in a single shuffle window.
+    std::vector<std::string> Window;
+    for (size_t I = 0; I < 64; ++I) {
+        Window.emplace_back(32, 'x');
+        for (size_t J = 0; J < 3; ++J) {
+            Window.back()[18 + 6 * J] += char((I >> (2 * J)) & 3);
+        }
+    }
+    Test(Window);
+    Window.clear();
+    for (size_t I = 0; I < 1024; ++I) {
+        Window.emplace_back(32, 'x');
+        Window.back()[28] = char(I >> 8);
+        Window.back()[30] = char(I);
+    }
+    Test(Window);
     return 0;
 }

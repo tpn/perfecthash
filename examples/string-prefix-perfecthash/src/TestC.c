@@ -23,6 +23,7 @@ TestC(
     char Buffer[] = { 'a', 0, 'b' };
     PH_STRING_VIEW Keys[] = { { Buffer, 3 }, { NULL, 0 }, { "a", 1 } };
     PH_STRING_VIEW Bad = { NULL, 1 };
+    PH_STRING_VIEW Original = { "a\0b", 3 };
     PH_STRING_VIEW Query = { "a\0bc", 4 };
     PPH_STRING_TABLE Table;
     int Result;
@@ -32,7 +33,8 @@ TestC(
         return 1;
     }
     Buffer[0] = 'z';
-    Result = (PhStringFind(Table, Query) != PH_STRING_MISS ||
+    Result = (PhStringFind(Table, Original) != 0 ||
+              PhStringFind(Table, Query) != PH_STRING_MISS ||
               PhPrefixLongest(Table, Query) != 0 ||
               PhPrefixShortest(Table, Query) != 1 ||
               PhStringFind(Table, Keys[1]) != 1 ||

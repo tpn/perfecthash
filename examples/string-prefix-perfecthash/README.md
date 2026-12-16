@@ -1,13 +1,18 @@
 # Static byte strings and prefix matching
 
-Build this consumer with an installed PerfectHash online SDK. The export
+From the repository root, install the online SDK from this revision.
+Older SDKs may lack fixed-size creation or CHM table export. The export
 functions have CUDA in their names but run on the CPU. No GPU is needed.
 
 ```sh
+cmake -S . -B build-online -DCMAKE_BUILD_TYPE=Release \
+    -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DBUILD_TESTING=OFF
+cmake --build build-online --config Release
+cmake --install build-online --config Release --prefix "$PWD/sdk"
 cmake -S examples/string-prefix-perfecthash -B build-strings \
-    -DCMAKE_PREFIX_PATH=/path/to/sdk -DCMAKE_BUILD_TYPE=Release
-cmake --build build-strings
-ctest --test-dir build-strings --output-on-failure
+    -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release
+cmake --build build-strings --config Release
+ctest --test-dir build-strings -C Release --output-on-failure
 ```
 
 Link the static target `PhString`. See `src/TestC.c` for C or use C++17.
@@ -29,7 +34,7 @@ C constructor. Finish all reads before destruction.
 
 Each populated length selects up to eight offsets from its first and last
 128 bytes by minimizing remaining equal pairs on up to 512 samples. A
-shared MultiplyShiftRX graph indexes distinct 32-bit projections. A sorted
+shared XorShiftMultiplyRX graph indexes distinct 32-bit projections. A sorted
 range resolves projection aliases. If the bounded graph search exhausts
 its budget, lookup binary-searches the sorted codes. Every candidate
 needs exact verification. A hit can read the entire key.
@@ -38,3 +43,71 @@ The compiler target selects scalar, AVX2, AVX-512F, NEON or SVE2 at build
 time. Target only instructions available on the machine running the binary.
 Prefix search processes full blocks of eligible lengths in priority order
 and scans the remainder. Work grows with the number of populated lengths.
+
+On Windows the build stages the SDK DLL next to the executables. Native
+x86-64 builds also test AVX2 and AVX-512F when configure-time probes
+succeed. To enable AVX2 for the benchmark with GCC or Clang add
+`-DCMAKE_CXX_FLAGS=-mavx2` when configuring a separate build. A selection
+that fits entirely in one valid 16-byte window can use a byte shuffle.
+All other selections read individual bytes.
+
+## Reproduce a comparison
+
+From this example directory, supply unique printable ASCII keys, one per
+line. The query generator accepts an output directory that does not yet
+exist. The default stream contains 40,000 queries with exactly 95% misses.
+Use `--miss 0` for hits. Each negative mutates the first, last or a random
+byte and retries until an independent oracle confirms the miss. Longest
+queries append a suffix. The oracle checks all eligible lengths.
+
+```sh
+printf '%s\n' /v1 /v1/items /v2/items > routes.txt
+python3 queries.py routes.txt stream longest --expand 4096
+../../build-strings/string-bench stream/keys.txt stream/queries.tsv longest \
+    > timings.csv 2> offsets.csv
+```
+
+Use the same mode in both commands. `--expand N` appends numbered
+suffixes to repeated input keys. With `--length L` it instead constructs
+N shared-head strings of L bytes ending in six decimal digits. The
+generator supports up to one million keys in either synthetic series.
+
+- Exact lookup optionally compares Abseil's flat hash map of string
+  views. Configure with `-DPH_STRING_ABSL=ON` and an Abseil CMake package.
+  Storage includes the backing string, which is already loaded at setup.
+- With gperf and Frozen installed, `-DPH_STRING_NTFS=ON` also compares
+  the original 16 NTFS names in the order in `controls/ntfs.gperf`.
+  Obtain the key file with
+  `awk -F, '/^%%/{n++;next} n==1{print $1}' controls/ntfs.gperf > ntfs.txt`.
+  Generated tables have zero runtime setup. This excludes generation
+  and compilation. Static data sizes estimate the gperf 3.1 arrays and
+  Frozen object plus string literals.
+- Longest prefix includes a compressed radix control (up to 512 levels)
+  and a scalar scan of lengths using the same byte extraction as PhPrefix.
+- Optional Rust controls use PtrHash with GxHash, unremapped slots and
+  original byte verification, anchored leftmost-longest Aho-Corasick
+  and an ASCII ZeroTrie cursor. Build on a host with AES support.
+
+```sh
+RUSTFLAGS="-C target-cpu=native" cargo build --locked --release \
+    --manifest-path controls/Cargo.toml
+RAYON_NUM_THREADS=1 controls/target/release/ph-string-controls \
+    stream/keys.txt stream/queries.tsv longest > controls.csv
+```
+
+The TSV has an unsigned expected ID, a tab and the query. Both drivers
+compare every output outside timing, drop two warmups and emit seven
+headerless CSV rows per method. Columns are method, runtime setup ns,
+resident bytes, repetition, pass ns, user CPU cycles and ID checksum.
+Cycle counts are blank without an available Linux hardware counter.
+Resident bytes estimate the index, verification storage and ID payload.
+They exclude allocator overhead, code, input parsing, query and result
+buffers. Aho-Corasick uses its library estimate. The C++ driver writes
+key length, population and selected offset to standard error on success.
+
+For setup A and median pass p, compare A + Kp with each control at
+positive integer K. If the candidate saves time per pass, its first
+strict win is max(1, floor((A - A_control) / (p_control - p)) + 1).
+Equal pass costs require cheaper setup. A slower pass cannot give a
+sustained win. Setup is a single observation per invocation, so repeat
+the entire process to study its variation.

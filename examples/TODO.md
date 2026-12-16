@@ -157,4 +157,4 @@
 
 ## Static string keys
 - [x] Build and validate PhString and PhPrefix with bounded reads.
-- [ ] Compare checked lookups and construction against string indexes.
+- [x] Compare checked lookups and construction against string indexes.

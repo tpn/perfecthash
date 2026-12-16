@@ -127,3 +127,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   on a one-attempt search. Registered this check on SDKs with the flag.
 - 2026-12-15 added the standalone PhString and PhPrefix consumer with
   binary string, projection alias, prefix chain and page-boundary tests.
+- 2026-12-15 added checked exact and longest-prefix streams, optional
+  C++ and Rust controls, forced solver exhaustion and native ISA tests.
+  Validated x86-64 scalar, AVX2 and AVX-512F plus AArch64 NEON and SVE2.

@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "ph-string-controls"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ptr_hash = "=1.1.0"
+gxhash = "=3.5.0"
+aho-corasick = "=1.1.5"
+zerotrie = {version = "=0.2.4", features = ["alloc"]}

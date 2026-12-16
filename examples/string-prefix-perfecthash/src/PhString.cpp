@@ -28,6 +28,7 @@ Abstract:
 #include <immintrin.h>
 #elif defined(__ARM_FEATURE_SVE2)
 #include <arm_sve.h>
+#include <arm_neon.h>
 #elif defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -42,6 +43,8 @@ struct Selection {
     Id Length;
     Id Count = 0;
     Id Offset[8] = {};
+    Id Base = Miss;
+    std::array<unsigned char, 16> Shuffle{};
 };
 
 // Minimize pairs left indistinguishable within each remaining group.
@@ -96,8 +99,14 @@ Selection Select(Id Length, const std::vector<Id> &Ids,
             }
         }
         S.Offset[S.Count++] = Chosen;
-        if (!Best && N == Ids.size()) {
-            break;
+        if (!Best) {
+            if (N == Ids.size()) {
+                break;
+            }
+            // A separated sample can still alias outside the sample.
+            // Spend remaining bytes on other high-diversity columns.
+            Ends.assign(1, N);
+            continue;
         }
         size_t Begin = 0;
         std::vector<size_t> Next;
@@ -116,6 +125,19 @@ Selection Select(Id Length, const std::vector<Id> &Ids,
         }
         Ends.swap(Next);
     }
+    // Build a single-window shuffle only if every load fits the key.
+    // Being on the same page would not guarantee a valid object read.
+    if (Length >= 16 && S.Count >= 3) {
+        const auto Range = std::minmax_element(S.Offset, S.Offset + S.Count);
+        const auto Base = std::min(*Range.first, Length - 16);
+        if (*Range.second - Base < 16) {
+            S.Base = Base;
+            S.Shuffle.fill(0x80);
+            for (Id I = 0; I < S.Count; ++I) {
+                S.Shuffle[I] = static_cast<unsigned char>(S.Offset[I] - Base);
+            }
+        }
+    }
     return S;
 }
 
@@ -132,8 +154,26 @@ Id Project(const Selection &S, View Query)
 {
     uint64_t Tag = 0;
     const auto *Bytes = reinterpret_cast<const unsigned char *>(Query.data());
-    for (Id I = 0; I < S.Count; ++I) {
-        Tag |= uint64_t(Bytes[S.Offset[I]]) << (8 * I);
+#if defined(__AVX2__) || defined(__AVX512F__)
+    if (S.Base != Miss) {
+        const auto Pack = _mm_loadu_si128(
+            reinterpret_cast<const __m128i *>(S.Shuffle.data()));
+        const auto Data = _mm_loadu_si128(
+            reinterpret_cast<const __m128i *>(Bytes + S.Base));
+        _mm_storel_epi64(reinterpret_cast<__m128i *>(&Tag),
+                         _mm_shuffle_epi8(Data, Pack));
+    } else
+#elif defined(__aarch64__) && defined(__ARM_NEON) && defined(__AARCH64EL__)
+    if (S.Base != Miss) {
+        const auto Data = vld1q_u8(Bytes + S.Base);
+        const auto Pack = vld1_u8(S.Shuffle.data());
+        Tag = vget_lane_u64(vreinterpret_u64_u8(vqtbl1_u8(Data, Pack)), 0);
+    } else
+#endif
+    {
+        for (Id I = 0; I < S.Count; ++I) {
+            Tag |= uint64_t(Bytes[S.Offset[I]]) << (8 * I);
+        }
     }
     return Mix(Id(Tag) ^ Mix(Id(Tag >> 32) + S.Length * 0x9e3779b9u));
 }
@@ -147,7 +187,8 @@ void Check(int32_t Result)
 
 struct Graph {
     std::vector<Id> Assigned;
-    Id A = 0, B = 0, Shift = 0, Mask = 0, Second = 0, IndexMask = 0;
+    Id PreA = 0, PreB = 0, A = 0, B = 0;
+    Id Shift = 0, Mask = 0, Second = 0, IndexMask = 0;
 
     void Build(const std::vector<Id> &Codes)
     {
@@ -164,9 +205,14 @@ struct Graph {
                                PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
                                PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
                                PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+#ifdef PH_STRING_TEST_EXHAUSTION
+        const auto Result = int32_t(0xe0040082u);
+        (void)Flags;
+#else
         const auto Result = PhOnlineJitCreateTable32Ex(
-            Raw, PhOnlineJitHashMultiplyShiftRX, Codes.data(), Codes.size(),
+            Raw, PhOnlineJitHashXorShiftMultiplyRX, Codes.data(), Codes.size(),
             Flags, &Table);
+#endif
         if (uint32_t(Result) == 0xe0040082u) {
             // Fixed-size search exhausted. Retain sorted code lookup.
             return;
@@ -186,7 +232,7 @@ struct Graph {
         const auto &Info = D.Info;
         if (D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
             D.Flags != PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE ||
-            Info.HashFunctionId != PhOnlineJitHashMultiplyShiftRX ||
+            Info.HashFunctionId != PhOnlineJitHashXorShiftMultiplyRX ||
             Width != sizeof(Id) || Count > INT32_MAX ||
             uint64_t(D.SecondOffset) + Info.HashMask >= Count ||
             Info.IndexMask > INT32_MAX || !Data ||
@@ -195,6 +241,8 @@ struct Graph {
         }
         A = Info.Seed1;
         B = Info.Seed2;
+        PreA = (Info.Seed3 >> 8) & 31;
+        PreB = (Info.Seed3 >> 16) & 31;
         Shift = Info.Seed3 & 31;
         Mask = Info.HashMask;
         Second = D.SecondOffset;
@@ -210,8 +258,8 @@ struct Graph {
 
     Id Slot(Id Code) const
     {
-        const Id X = ((Code * A) >> Shift) & Mask;
-        const Id Y = ((Code * B) >> Shift) & Mask;
+        const Id X = (((Code ^ (Code >> PreA)) * A) >> Shift) & Mask;
+        const Id Y = (((Code ^ (Code >> PreB)) * B) >> Shift) & Mask;
         return (Assigned[X] + Assigned[Second + Y]) & IndexMask;
     }
 };
@@ -345,46 +393,55 @@ constexpr size_t Lanes = 8;
 constexpr size_t Lanes = 1;
 #endif
 
-unsigned CandidateMask(const Graph &G, const Id *Tags,
-                       const Id *Codes, Id *Slots)
+unsigned CandidateMask(const Graph &G, const Id *TableCodes,
+                       const Id *QueryCodes, Id *Slots)
 {
     const auto *Data = G.Assigned.data();
 #if defined(__AVX512F__)
-    const auto K = _mm512_loadu_si512(Codes);
-    const auto Vertex = [&](Id Seed, Id Base) {
-        auto V = _mm512_mullo_epi32(K, _mm512_set1_epi32(Seed));
+    const auto K = _mm512_loadu_si512(QueryCodes);
+    const auto Vertex = [&](Id Pre, Id Seed, Id Base) {
+        auto V = _mm512_srlv_epi32(K, _mm512_set1_epi32(Pre));
+        V = _mm512_xor_si512(V, K);
+        V = _mm512_mullo_epi32(V, _mm512_set1_epi32(Seed));
         V = _mm512_srlv_epi32(V, _mm512_set1_epi32(G.Shift));
         V = _mm512_and_si512(V, _mm512_set1_epi32(G.Mask));
         V = _mm512_add_epi32(V, _mm512_set1_epi32(Base));
         return _mm512_i32gather_epi32(V, Data, 4);
     };
-    const auto Sum = _mm512_add_epi32(Vertex(G.A, 0), Vertex(G.B, G.Second));
+    const auto Sum = _mm512_add_epi32(Vertex(G.PreA, G.A, 0),
+                                      Vertex(G.PreB, G.B, G.Second));
     const auto S = _mm512_and_si512(Sum, _mm512_set1_epi32(G.IndexMask));
     _mm512_storeu_si512(Slots, S);
-    return _mm512_cmpeq_epi32_mask(K, _mm512_i32gather_epi32(S, Tags, 4));
+    return _mm512_cmpeq_epi32_mask(K, _mm512_i32gather_epi32(S, TableCodes, 4));
 #elif defined(__AVX2__)
-    const auto K = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(Codes));
-    const auto Vertex = [&](Id Seed, Id Base) {
-        auto V = _mm256_mullo_epi32(K, _mm256_set1_epi32(Seed));
+    const auto K = _mm256_loadu_si256(
+        reinterpret_cast<const __m256i *>(QueryCodes));
+    const auto Vertex = [&](Id Pre, Id Seed, Id Base) {
+        auto V = _mm256_srlv_epi32(K, _mm256_set1_epi32(Pre));
+        V = _mm256_xor_si256(V, K);
+        V = _mm256_mullo_epi32(V, _mm256_set1_epi32(Seed));
         V = _mm256_srlv_epi32(V, _mm256_set1_epi32(G.Shift));
         V = _mm256_and_si256(V, _mm256_set1_epi32(G.Mask));
         V = _mm256_add_epi32(V, _mm256_set1_epi32(Base));
         return _mm256_i32gather_epi32(reinterpret_cast<const int *>(Data), V, 4);
     };
-    const auto Sum = _mm256_add_epi32(Vertex(G.A, 0), Vertex(G.B, G.Second));
+    const auto Sum = _mm256_add_epi32(Vertex(G.PreA, G.A, 0),
+                                      Vertex(G.PreB, G.B, G.Second));
     const auto S = _mm256_and_si256(Sum, _mm256_set1_epi32(G.IndexMask));
     _mm256_storeu_si256(reinterpret_cast<__m256i *>(Slots), S);
     const auto T = _mm256_i32gather_epi32(
-        reinterpret_cast<const int *>(Tags), S, 4);
+        reinterpret_cast<const int *>(TableCodes), S, 4);
     return unsigned(_mm256_movemask_ps(
         _mm256_castsi256_ps(_mm256_cmpeq_epi32(K, T))));
 #else
 #if defined(__ARM_FEATURE_SVE2)
     for (size_t I = 0; I < Lanes; I += svcntw()) {
         const auto P = svwhilelt_b32(uint64_t(I), uint64_t(Lanes));
-        const auto K = svld1_u32(P, Codes + I);
-        const auto X = svlsr_n_u32_x(P, svmul_n_u32_x(P, K, G.A), G.Shift);
-        const auto Y = svlsr_n_u32_x(P, svmul_n_u32_x(P, K, G.B), G.Shift);
+        const auto K = svld1_u32(P, QueryCodes + I);
+        const auto L = sveor_u32_x(P, K, svlsr_n_u32_x(P, K, G.PreA));
+        const auto R = sveor_u32_x(P, K, svlsr_n_u32_x(P, K, G.PreB));
+        const auto X = svlsr_n_u32_x(P, svmul_n_u32_x(P, L, G.A), G.Shift);
+        const auto Y = svlsr_n_u32_x(P, svmul_n_u32_x(P, R, G.B), G.Shift);
         const auto A = svld1_gather_u32index_u32(
             P, Data, svand_n_u32_x(P, X, G.Mask));
         const auto B = svld1_gather_u32index_u32(
@@ -397,9 +454,11 @@ unsigned CandidateMask(const Graph &G, const Id *Tags,
     const auto Shift = vdupq_n_s32(-int(G.Shift));
     Id X[Lanes], Y[Lanes];
     for (size_t I = 0; I < Lanes; I += 4) {
-        const auto K = vld1q_u32(Codes + I);
-        vst1q_u32(X + I, vshlq_u32(vmulq_n_u32(K, G.A), Shift));
-        vst1q_u32(Y + I, vshlq_u32(vmulq_n_u32(K, G.B), Shift));
+        const auto K = vld1q_u32(QueryCodes + I);
+        const auto L = veorq_u32(K, vshlq_u32(K, vdupq_n_s32(-int(G.PreA))));
+        const auto R = veorq_u32(K, vshlq_u32(K, vdupq_n_s32(-int(G.PreB))));
+        vst1q_u32(X + I, vshlq_u32(vmulq_n_u32(L, G.A), Shift));
+        vst1q_u32(Y + I, vshlq_u32(vmulq_n_u32(R, G.B), Shift));
     }
     for (size_t I = 0; I < Lanes; ++I) {
         Slots[I] = (Data[X[I] & G.Mask] +
@@ -407,11 +466,11 @@ unsigned CandidateMask(const Graph &G, const Id *Tags,
     }
 #else
     (void)Data;
-    Slots[0] = G.Slot(Codes[0]);
+    Slots[0] = G.Slot(QueryCodes[0]);
 #endif
     unsigned Mask = 0;
     for (size_t I = 0; I < Lanes; ++I) {
-        Mask |= unsigned(Tags[Slots[I]] == Codes[I]) << I;
+        Mask |= unsigned(TableCodes[Slots[I]] == QueryCodes[I]) << I;
     }
     return Mask;
 #endif
@@ -427,11 +486,12 @@ Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
     if (Parallel && Lanes > 1 && !Index.Assigned.empty()) {
         while (High - Low >= Lanes) {
             const size_t Start = Longest ? High - Lanes : Low;
-            Id Tags[Lanes], Slots[Lanes];
+            Id QueryCodes[Lanes], Slots[Lanes];
             for (size_t I = 0; I < Lanes; ++I) {
-                Tags[I] = Project(Lengths[Start + I], Query);
+                QueryCodes[I] = Project(Lengths[Start + I], Query);
             }
-            unsigned Mask = CandidateMask(Index, Codes.data(), Tags, Slots);
+            unsigned Mask = CandidateMask(
+                Index, Codes.data(), QueryCodes, Slots);
             while (Mask) {
 #if defined(__GNUC__) || defined(__clang__)
                 const unsigned I = Longest ? 31u - __builtin_clz(Mask) :
