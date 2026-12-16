@@ -317,6 +317,36 @@ void StaticControls(const Input &Keys, const Input &Q)
 }
 #endif
 
+// Release the graph, key arena and projection metadata before any
+// comparison index starts allocating memory.
+void MeasureIndex(const Input &Keys, const Input &Q, bool Longest)
+{
+    const auto Start = Clock::now();
+    const PhString Index(Keys.Lines);
+    const auto Setup = Elapsed(Start);
+    if (!Index.UsesChm()) {
+        throw std::runtime_error("No CHM table. Do not report as a CHM run.");
+    }
+    std::map<size_t, size_t> Counts;
+    for (auto Key : Keys.Lines) {
+        ++Counts[Key.size()];
+    }
+    for (auto [Length, Count] : Counts) {
+        for (auto Offset : Index.Offsets(Length)) {
+            std::cerr << Length << ',' << Count << ',' << Offset << '\n';
+        }
+    }
+    if (Longest) {
+        Q.Measure("PhPrefix", Setup, Index.ResidentBytes(),
+                  [&](View V) { return Index.Longest(V); });
+        Q.Measure("scalar", Setup, Index.ResidentBytes(),
+                  [&](View V) { return Index.LongestScalar(V); });
+    } else {
+        Q.Measure("PhString", Setup, Index.ResidentBytes(),
+                  [&](View V) { return Index.Find(V); });
+    }
+}
+
 } // namespace
 
 #ifdef _WIN32
@@ -335,43 +365,24 @@ try {
         throw std::invalid_argument("Usage: string-bench KEYS QUERY exact|longest");
     }
     const Input Keys(Argv[1], false), Q(Argv[2], true);
-    auto Start = Clock::now();
-    const PhString Index(Keys.Lines);
-    const auto Setup = Elapsed(Start);
-    if (!Index.UsesChm()) {
-        throw std::runtime_error("No CHM table. Do not report as a CHM run.");
-    }
-    std::map<size_t, size_t> Counts;
-    for (auto Key : Keys.Lines) {
-        ++Counts[Key.size()];
-    }
-    for (auto [Length, Count] : Counts) {
-        for (auto Offset : Index.Offsets(Length)) {
-            std::cerr << Length << ',' << Count << ',' << Offset << '\n';
-        }
-    }
 #ifdef _WIN32
-    if (Mode(Argv[3]) == L"longest") {
+    const bool Longest = Mode(Argv[3]) == L"longest";
 #else
-    if (View(Argv[3]) == "longest") {
+    const bool Longest = View(Argv[3]) == "longest";
 #endif
-        Q.Measure("PhPrefix", Setup, Index.ResidentBytes(),
-                  [&](View V) { return Index.Longest(V); });
-        Q.Measure("scalar", Setup, Index.ResidentBytes(),
-                  [&](View V) { return Index.LongestScalar(V); });
-        Start = Clock::now();
+    MeasureIndex(Keys, Q, Longest);
+    if (Longest) {
+        const auto Start = Clock::now();
         const Radix Tree(Keys.Lines);
         const auto Build = Elapsed(Start);
         Q.Measure("radix", Build, Tree.Bytes(),
                   [&](View V) { return Tree.Longest(V); });
     } else {
-        Q.Measure("PhString", Setup, Index.ResidentBytes(),
-                  [&](View V) { return Index.Find(V); });
 #ifdef PH_USE_NTFS
         StaticControls(Keys, Q);
 #endif
 #ifdef PH_USE_ABSL
-        Start = Clock::now();
+        const auto Start = Clock::now();
         absl::flat_hash_map<View, Id> Map;
         Map.reserve(Keys.Lines.size());
         for (Id I = 0; I < Keys.Lines.size(); ++I) {

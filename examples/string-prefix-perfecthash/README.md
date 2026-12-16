@@ -138,7 +138,10 @@ resident bytes, repetition, pass ns, user CPU cycles and ID checksum.
 Cycle counts are blank without an available Linux hardware counter.
 Resident bytes estimate the index, verification storage and ID payload.
 They exclude allocator overhead, code, input parsing, query and result
-buffers. Aho-Corasick uses its library estimate. The C++ driver writes
+buffers. The C++ driver releases the graph and its arena before building
+a control. The Rust driver likewise measures one index at a time.
+Setup may use temporary graph and export buffers that are not resident
+after construction. Aho-Corasick uses its library estimate. The C++ driver writes
 key length, population and selected offset to standard error on success.
 
 For setup A and median pass p, compare A + Kp with each control at

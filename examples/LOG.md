@@ -186,3 +186,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 required the SDK probe to link despite compile-only
   toolchain defaults. Tested a missing export library, a shorter finite
   miss after a gap and generated hit IDs with nested payloads.
+- 2026-12-15 released the graph before constructing controls to
+  measure each resident index independently. Skipped edits that
+  preserve a prefix before copying the query. Checked stream digests.

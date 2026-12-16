@@ -178,3 +178,4 @@
 - [x] Retain later sibling ranges after an open byte.
 - [x] Prefer short endpoint probes, prune gap scans and test Windows Unicode paths.
 - [x] Link SDK probes and verify generated nested prefix IDs.
+- [x] Separate resident indexes during comparisons and skip covered mutations.

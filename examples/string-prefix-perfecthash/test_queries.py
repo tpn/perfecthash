@@ -259,6 +259,11 @@ class QueryTest(unittest.TestCase):
         before = rng.getstate()
         self.assertIsNone(module["mutate"](rng, "long", "/payload", 32, 11))
         self.assertEqual(rng.getstate(), before)
+        covered = [chr(c) for c in range(33, 127)]
+        for _ in range(100):
+            self.assertIsNone(
+                module["mutate"](rng, "X" * 4096, "/payload", 33, terminals=covered)
+            )
         rows = list(module["schedule"](40020, 95, rng))
         self.assertEqual(len(rows), 40020)
         self.assertEqual(sum(rows[:40000]), 38000)

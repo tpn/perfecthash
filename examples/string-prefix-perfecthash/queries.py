@@ -251,11 +251,21 @@ def read_keys(source, count, budget, collect=True):
     return keys
 
 
-def mutate(rng, key, suffix, low, limit=None):
+def mutate(rng, key, suffix, low, limit=None, terminals=None):
     if limit is not None and len(key) + len(suffix) > limit:
         return None
     pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
-    return key[:pos] + chr(rng.randrange(low, 127)) + key[pos + 1 :] + suffix
+    replacement = chr(rng.randrange(low, 127))
+    if replacement == key[pos]:
+        return None
+    if terminals:
+        # A mutation after the first matching terminal preserves it.
+        # A replacement that is a terminal by itself also guarantees a hit.
+        if pos and prefix_length(terminals, key) <= pos:
+            return None
+        if not pos and prefix_length(terminals, replacement):
+            return None
+    return key[:pos] + replacement + key[pos + 1 :] + suffix
 
 
 def trim_pool(pool):
@@ -369,8 +379,8 @@ def main():
         if fallback:
             return missing, rng.choice(fallback)
         for _ in range(1000):
-            q = mutate(rng, rng.choice(candidates), suffix, 33)
-            if is_miss(q):
+            q = mutate(rng, rng.choice(candidates), suffix, 33, terminals=terminals)
+            if q is not None and is_miss(q):
                 if not sampled:
                     if oracle(q) != missing:
                         raise RuntimeError("mutation oracle mismatch")
@@ -395,7 +405,7 @@ def main():
         # a factor of two of the shortest member, including sampled ones.
         limit = 2 * len(fallback[0])
         for _ in range(1000):
-            q = mutate(rng, rng.choice(candidates), suffix, 32, limit)
+            q = mutate(rng, rng.choice(candidates), suffix, 32, limit, terminals)
             if q is not None and is_miss(q) and q not in fallback:
                 fallback.append(q)
                 limit = min(limit, 2 * len(q))
