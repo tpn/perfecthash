@@ -67,6 +67,11 @@ supporting the operation. The generator fails if it cannot publish
 without replacing an existing destination. POSIX output directories
 use owner-only permissions because the files contain the original keys.
 
+Use stable, ordinary files for both drivers. The C++ reader checks for
+I/O errors and compares the bytes read with the size reported by the
+opened regular file. Virtual files such as procfs entries can report
+a different size. Copy their contents to ordinary files first.
+
 The default stream contains 40,000 queries with exactly 95% misses.
 Larger streams use shuffled blocks of up to 40,000 queries with the
 same requested ratio per block. Use `--miss 0` for hits. Each negative
@@ -76,8 +81,8 @@ sorted, disjoint shortest prefixes. Endpoint mutations can favor
 selections biased toward the ends. The mix is not uniform over offsets.
 A separate scan of eligible lengths determines the longest match on
 hits and checks the first random miss and any fallback. After 1,000
-failed random non-space mutations, the generator samples up to 1,000
-more mutations including space. It pools up to 32 verified misses,
+failed attempts, including any retries described below, the generator
+samples up to 1,000 more mutations including space. It pools up to 32 verified misses,
 reports the pool size and draws subsequent misses from it. A small
 pool can skew timings. Exact keys contribute lexical gaps from up to
 eight unsaturated lengths. The pool excludes queries longer than
@@ -109,6 +114,34 @@ using large counts or long keys.
 ```sh
 printf '%s\n' /v1 /v1/items /v2/items > routes.txt
 python3 queries.py routes.txt stream longest --expand 4096
+```
+
+### Verify the workload
+
+The drivers accept a complete final row with or without a trailing
+newline. They check the expected IDs in the rows supplied. An earlier
+truncation at a row boundary or a shorter query with the same expected ID
+can pass that check. The CSV checksum sums IDs and cannot identify the
+input bytes.
+
+For comparisons across builds or hosts, save digests immediately after
+generation. On Linux with GNU coreutils, run the first command once,
+then run the second before and after each comparison. Keep the digest
+file with the original results and transfer it alongside the inputs.
+Discard a run if verification fails.
+
+```sh
+sha256sum stream/keys.txt stream/queries.tsv > workload.sha256
+sha256sum --check workload.sha256
+```
+
+On macOS use `shasum -a 256` and `shasum -a 256 -c` respectively.
+On Windows compare both `Get-FileHash -Algorithm SHA256` results
+with the saved values.
+
+### Run the comparison
+
+```sh
 ../../build-strings/string-bench stream/keys.txt stream/queries.tsv longest \
     > timings.csv 2> offsets.csv
 ```

@@ -226,3 +226,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-16 checked read errors and regular-file byte counts before
   benchmarking. Added a failing input fixture and restricted GxHash
   padding to the Rust exact lookup path.
+- 2026-12-16 documented reliable regular-file sizes, accepted final
+  rows and how to compare SHA-256 digests before and after each run.
+  Confirmed that dropping a complete row fails the digest check.

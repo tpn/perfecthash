@@ -191,3 +191,4 @@
 - [x] Improve radix setup, mismatch diagnostics and edit coverage.
 - [x] Detect MSVC ARM64 NEON and skip singleton child searches.
 - [x] Detect input errors before measurement and avoid unused padding.
+- [x] Explain file assumptions and how to verify benchmark inputs.
