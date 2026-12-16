@@ -115,11 +115,12 @@ def main():
 
         expected = np.concatenate([np.asarray(x, dtype=np.uint32) for x in one()])
         reference = median(timed(one)[0] for _ in range(args.trials))
-        splits = []
-        for _ in range(args.trials):
-            duration, (data, ends) = timed(lambda: prepare(pattern, records))
-            splits.append(duration)
-        split_ms = median(splits)
+        # Discard each warm split immediately. Only the last one feeds
+        # the encoders, and its offsets can exceed the input byte count.
+        splits = [timed(lambda: prepare(pattern, records))[0]
+                  for _ in range(args.trials - 1)]
+        duration, (data, ends) = timed(lambda: prepare(pattern, records))
+        split_ms = median([*splits, duration])
 
         def emit(mode, setup, wall, resident="", info=None, stats=None, capacity=0,
                  entries=0, storage=""):
@@ -184,6 +185,7 @@ def main():
                     resident = info["resident_ms"]
                 emit(mode, setup, split_ms + wall, resident, info, stats,
                      capacity, len(cache), model.storage)
+        del data, ends
 
 
 if __name__ == "__main__":

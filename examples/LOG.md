@@ -184,3 +184,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - Exercise multiple WordPiece windows, specials, record sizes and reuse
   rounding. Report medians for the split and the model calls and explain
   the exclusion of lazy module loading from the warmed comparison.
+- Resolve each selected kernel during preparation, including the common
+  resolver. Release earlier trial buffers before measuring another split.
+  Tested an embedded Unicode line separator in a WordPiece vocabulary.

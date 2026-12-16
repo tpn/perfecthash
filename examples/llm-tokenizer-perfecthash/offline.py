@@ -16,6 +16,7 @@ from benchmark import batch, break_even, parse_args
 from corpora import million_prompt
 from ph_bpe import Model, WordPiece
 from plan import encode_allowed, merges, read_utf8, train
+from wordpiece import load_vocab
 
 MODES = os.environ.get('BPE_TEST_MODES', '').split()
 
@@ -130,6 +131,14 @@ class TestModel(unittest.TestCase):
                 self.assertEqual(ids.tolist(), [256, 257, 156, 257, 158,
                                                 257, 158, 222, 255, 0])
                 self.assertEqual(stats['cache'], len(cache))
+
+    def test_vocab_file(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "vocab.txt"
+            path.write_bytes("[UNK]\r\na\u2028b\r\nlast".encode())
+            vocab = load_vocab(path)
+        self.assertEqual(vocab, ["[UNK]", "a\u2028b", "last"])
+        self.assertEqual(WordPiece(vocab).encode(["last"]), [2])
 
     def test_wordpiece(self):
         vocab = ["[UNK]", "ab", "a", "##b", "##c", "é", "##é"]

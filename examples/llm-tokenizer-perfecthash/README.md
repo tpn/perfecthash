@@ -127,9 +127,10 @@ The multi-thread baseline requests eight threads even for a single record.
   cache training, index construction, JIT and device setup as applicable.
   Each GPU mode builds its own RawDog host model to exclude teardown of
   the previous GPU table. CUDA initialization can accrue to the first device mode. The vocabulary
-  and input file loads are common exclusions. The first correctness
-  call warms the kernels. Lazy module loading during that call is excluded
-  from both setup and pass time, so K describes warmed use.
+  and input file loads are common exclusions. Setup resolves the kernels
+  used by each mode, including first-use loading with lazy modules. The
+  resolver is shared and its first load can accrue to the first GPU mode.
+  An untimed correctness call warms the data path before each measurement.
 - The reference time is the median wall time to return Python ID lists.
   The example's pass estimate adds the median regex split to the median
   wall time for offsets to a NumPy ID array. GPU wall time includes allocation,

@@ -6,19 +6,25 @@ from pathlib import Path
 from statistics import median
 
 import regex
-from tokenizers import Tokenizer, models
 
 from timing import timed
 from ph_bpe import WordPiece
 
 
+def load_vocab(path):
+    with path.open(encoding="utf-8") as stream:
+        return [line.rstrip("\n") for line in stream]
+
+
 def main():
+    from tokenizers import Tokenizer, models
+
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("vocab", type=Path)
     parser.add_argument("input", type=Path)
     args = parser.parse_args()
-    with args.vocab.open(encoding="utf-8") as stream:
-        vocab = [line.rstrip("\n") for line in stream]
+    vocab = load_vocab(args.vocab)
     text = args.input.read_bytes().decode().lower()
     words = regex.findall(r"\S+", text)
     words.extend(["a" * 100, "a" * 101, "ab🫠", "αα", "é" * 100, "##s", "中"])

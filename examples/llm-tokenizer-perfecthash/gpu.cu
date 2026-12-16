@@ -206,7 +206,10 @@ struct PrefixGpu final : PrefixDevice {
     explicit PrefixGpu(const Dictionary &d)
         : index(d.index), pieces(d.pieces.size(), d.pieces.data()),
           pool(d.pool.size(), d.pool.data()), longest(d.longest), unknown(d.unknown)
-    {}
+    {
+        cudaFuncAttributes attrs{};
+        cuda_check(cudaFuncGetAttributes(&attrs, prefix));
+    }
 
     std::vector<Id> encode(const std::string &text,
                            const std::vector<Id> &ends) override
@@ -429,6 +432,10 @@ public:
         : words(w), pieces(entries.size(), entries.data()),
           pool(strings.size(), strings.data()), bytes(256, alphabet.data())
     {
+        // Charge first-use kernel resolution to preparation for every
+        // mode, even when the runtime uses lazy loading.
+        cudaFuncAttributes attrs{};
+        cuda_check(cudaFuncGetAttributes(&attrs, resolve));
         int ordinal;
         cuda_check(cudaGetDevice(&ordinal));
         cuda_check(cudaDeviceGetAttribute(&blocks, cudaDevAttrMultiProcessorCount,
@@ -448,12 +455,15 @@ public:
             if (map->size() != input.size()) {
                 throw std::runtime_error("incomplete cuco build");
             }
+            using View = decltype(map->ref(cuco::find));
+            cuda_check(cudaFuncGetAttributes(&attrs, merge_map<View>));
             storage += map->capacity() * sizeof(Pair);
             return;
         }
 #endif
 #ifdef BPE_CHM
         if (mode == "ordered") {
+            cuda_check(cudaFuncGetAttributes(&attrs, merge_ordered));
             auto keys = packed;
             auto graph = ordered.build(keys, ordinal);
             vertices = std::make_unique<Buffer<Id>>(graph.size(), graph.data());
@@ -473,7 +483,6 @@ public:
             cuda_check(cudaDeviceGetAttribute(
                 &cap, cudaDevAttrMaxSharedMemoryPerBlockOptin, ordinal));
             // This attribute belongs to the kernel, shared across models.
-            cudaFuncAttributes attrs{};
             cuda_check(cudaFuncGetAttributes(&attrs, merge_pilot<true>));
             cap -= int(attrs.sharedSizeBytes);
             if (cap < 0 || shared > size_t(cap)) {
@@ -481,7 +490,9 @@ public:
             }
             cuda_check(cudaFuncSetAttribute(merge_pilot<true>,
                 cudaFuncAttributeMaxDynamicSharedMemorySize, cap));
-        } else if (mode != "global") {
+        } else if (mode == "global") {
+            cuda_check(cudaFuncGetAttributes(&attrs, merge_pilot<false>));
+        } else {
             throw std::invalid_argument("unsupported GPU mode");
         }
     }
