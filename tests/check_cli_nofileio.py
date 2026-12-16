@@ -12,9 +12,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
-def solve(exe, source, output, *flags, expected_error=0, mask="And"):
+def solve(exe, source, output, *flags, expected_error=0, mask="And",
+          hash_name="MultiplyShiftR"):
     output.mkdir()
-    args = [exe, source, output, "Chm01", "MultiplyShiftR", mask, "1",
+    args = [exe, source, output, "Chm01", hash_name, mask, "1",
             "--Quiet", *flags]
     result = subprocess.run(args, timeout=30)
     expected = expected_error if sys.platform == "win32" else expected_error & 0xff
@@ -114,6 +115,37 @@ with tempfile.TemporaryDirectory() as tmp:
                   expected_error=error)
             if cache_bytes(sidecar) != data:
                 raise AssertionError(f"The {label} cache was modified")
+
+    # A missing cache must use the actual first graph. At 16 vertices
+    # both pinned products loop, so these keys require split ranges.
+    pair = root / "Pair.8.keys"
+    pair.write_bytes(struct.pack("<QQ", 0xffffffff00000001, 0xffffffff00000002))
+    pinned = ["--NoFileIo", previous, "--KeySizeInBytes=8",
+              "--MaxNumberOfTableResizes=0", "--AttemptsBeforeTableResize=16",
+              "--Seeds=1073741826,1073741831"]
+    count = solve(create, pair, root / "missing-pair", *pinned,
+                  hash_name="MultiplyShiftRX")
+    if count != 16:
+        raise AssertionError(count)
+
+    # These products differ at 64 vertices. GraphImpl 1 only accepts
+    # the ordinary graph, so a spurious split would reject this build.
+    cached_pair = Path(f"{pair}:Chm01_MultiplyShiftRX_And.TableSize")
+    cached_pair.write_bytes(struct.pack("<Q", 64))
+    pinned[-1] = "--Seeds=1073741826,1140850695"
+    count = solve(create, pair, root / "cached-pair", *pinned,
+                  "--GraphImpl=1", hash_name="MultiplyShiftRX")
+    if count != 64:
+        raise AssertionError(count)
+
+    # With no cache, two initial resizes reach the same ordinary graph.
+    count = solve(create, pair, root / "initial-pair", "--NoFileIo",
+                  "--KeySizeInBytes=8", "--GraphImpl=1", pinned[-1],
+                  "--InitialNumberOfTableResizes=2",
+                  "--MaxNumberOfTableResizes=2",
+                  "--AttemptsBeforeTableResize=16", hash_name="MultiplyShiftRX")
+    if count != 64:
+        raise AssertionError(count)
 
     # A nonzero original minimum can become zero only after projection.
     # Exercise the shared solver selection through the file-backed CLI.

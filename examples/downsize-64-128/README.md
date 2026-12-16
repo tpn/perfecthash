@@ -57,8 +57,8 @@ vertex ranges for pinned cycles, including odd multipliers with equal
 shifts in MultiplyShiftR. A nonzero seed byte pins the corresponding
 five-bit count, so even `0x20` pins a shift of zero before RX clamping. Fully
 pinned legs are also checked for individual self-loops at the largest
-reachable And graph. With a cached graph size the check uses the largest
-representable graph. Other cycles can still exhaust a constrained search. Use
+reachable And graph after resolving the cached size and resize policy.
+Other cycles can still exhaust a constrained search. Use
 `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` to select split ranges explicitly.
 
 ## Reproduce
@@ -104,7 +104,7 @@ build\wide\Release\wide-gpu.exe > gpu.csv
 The optional first argument is a binary file of distinct native
 `PH_KEY128` records with bit 127 clear, for example zero-padded ASCII symbols
 of at most 16 bytes on a little-endian host. If a CPU index exceeds its
-key limit or a CPU or GPU projection exhausts its search, the driver reports
+key or graph capacity or a CPU or GPU projection exhausts its search, the driver reports
 the skipped index on standard error and continues with the remaining
 methods. The driver generates 32,768
 keys for each synthetic case, including IPv6 host identifiers, UUID-shaped

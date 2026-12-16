@@ -21,10 +21,16 @@ uint64_t index_bytes(PH_ONLINE_JIT_TABLE *table) {
     return metrics.TableDataSizeInBytes;
 }
 
+constexpr uint32_t exhausted = 0xE0040081u;
+constexpr uint32_t too_many_keys = 0xE0040202u;
+constexpr uint32_t too_many_edges = 0xE0040314u;
+constexpr uint32_t too_many_vertices = 0xE0040315u;
+
 struct Trial {
     const char *method;
     PH_DOWNSIZE_PLAN128 plan;
     uint64_t build_ns, pass_ns, bytes;
+    int32_t status = 0;
 };
 
 Trial wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
@@ -38,24 +44,18 @@ Trial wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
     const auto status = PhOnlineJitCreateTable128Ex(
         context, hash, keys.data(), keys.size(), pilot ? compact : 0, &table);
     Owner owner(table, PhOnlineJitReleaseTable);
-    // Projection and solver exhaustion share a status. Only skip the
-    // former, and never prime the input before timing construction.
-    constexpr uint32_t exhausted = 0xE0040081u;
-    constexpr uint32_t too_many_keys = 0xE0040202u;
-    if (uint32_t(status) == too_many_keys) {
+    if (uint32_t(status) == too_many_keys ||
+        uint32_t(status) == too_many_edges ||
+        uint32_t(status) == too_many_vertices) {
         std::cerr << input.family << ": " << method
-                  << " key limit exceeded, skipping this index\n";
+                  << " capacity exceeded, skipping this index\n";
         return {};
     }
     if (uint32_t(status) == exhausted) {
-        const auto probe = PhDownsizeKeys128(context, keys.data(), keys.size(),
-                                             pilot ? 64 : 32, &plan, nullptr);
-        if (uint32_t(probe) == exhausted) {
-            std::cerr << input.family << ": " << method
-                      << " projection exhausted, skipping this index\n";
-            return {};
-        }
-        check(probe);
+        // Distinguish an exhausted projection from solver failure only
+        // after timing all other methods for this input.
+        plan.OutputBits = pilot ? 64 : 32;
+        return {method, plan, 0, 0, 0, status};
     }
     check(status);
     check(PhOnlineJitCompileTable(context, table, PhOnlineJitBackendRawDogJit,
@@ -95,6 +95,15 @@ void report_wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input,
                                           input.keys.size(),
                                           trial.plan.OutputBits, &plan, nullptr);
     const auto plan_ns = elapsed(start);
+    if (trial.status != 0) {
+        if (uint32_t(status) == exhausted) {
+            std::cerr << input.family << ": " << trial.method
+                      << " projection exhausted, skipping this index\n";
+            return;
+        }
+        check(status);
+        check(trial.status);
+    }
     if (status != 0) {
         std::cerr << input.family << ": " << trial.method
                   << " standalone planning unavailable (" << status << ")\n";
@@ -190,8 +199,8 @@ int main(int argc, char **argv) try {
     warm.family = "warmup";
     narrow(context, warm, true);
     narrow(context, warm, false);
-    wide(context, warm, false);
-    wide(context, warm, true);
+    check(wide(context, warm, false).status);
+    check(wide(context, warm, true).status);
 #ifdef PH_BENCH_ABSL
     abseil(warm);
 #endif

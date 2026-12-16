@@ -50,7 +50,8 @@ _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
 (STDAPICALLTYPE PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS)(
-    _In_ PPERFECT_HASH_TABLE Table
+    _In_ PPERFECT_HASH_TABLE Table,
+    _Out_ PBOOLEAN DefaultThreshold
     );
 typedef PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
       *PPERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS;
@@ -72,20 +73,16 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 static
 BOOLEAN
 PhProjectionForcesCycle(
-    _In_ PPERFECT_HASH_KEYS Keys,
-    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
-    _In_ PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId,
-    _In_ BOOLEAN UsePreviousTableSize,
-    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
+    _In_ PPERFECT_HASH_TABLE Table
     )
 {
+    PPERFECT_HASH_KEYS Keys = Table->Keys;
+    PPERFECT_HASH_CONTEXT Context = Table->Context;
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
     ULONG Index;
     ULONG Count;
     ULONG Values[5] = { 0 };
     ULONG Mask = ~0u;
-    ULONG Initial = 0;
-    ULONG Limit = GRAPH_SOLVING_RESIZE_TABLE_LIMIT;
-    BOOLEAN AutoResize = FALSE;
     ULONG_BYTES Counts;
     BYTE First;
     BYTE Second;
@@ -93,33 +90,9 @@ PhProjectionForcesCycle(
     ULARGE_INTEGER Pair;
     BOOLEAN SameParity;
     BOOLEAN TwoMultiplies;
-    PVALUE_ARRAY Seeds = NULL;
-    PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
+    PVALUE_ARRAY Seeds = Context->UserSeeds;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
 
-    if (!Parameters || !Parameters->Params) {
-        return FALSE;
-    }
-
-    //
-    // Match the final occurrence of each option, as in
-    // PerfectHashTableValidateCreateParameters().
-    //
-
-    for (Index = 0; Index < Parameters->NumberOfElements; Index++) {
-        Param = &Parameters->Params[Index];
-        if (Param->Id == TableCreateParameterSeedsId) {
-            Seeds = &Param->AsValueArray;
-        } else if (Param->Id == TableCreateParameterMaxNumberOfTableResizesId) {
-            Limit = Param->AsULong;
-        } else if (Param->Id ==
-                   TableCreateParameterInitialNumberOfTableResizesId) {
-            Initial = Param->AsULong;
-        } else if (Param->Id ==
-                   TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId) {
-            AutoResize = (Keys->KeysToEdgesRatio > Param->AsDouble);
-        }
-    }
     if (!Seeds || Seeds->ValueSizeInBytes != sizeof(ULONG) ||
         Seeds->NumberOfValues < 2 || !Seeds->Values) {
         return FALSE;
@@ -182,29 +155,37 @@ PhProjectionForcesCycle(
     // Test at the largest reachable And graph. Equal vertices there
     // coincide at every smaller power of two as well. Both CHM solvers
     // start with at least eight edges and twice as many vertices.
-    // Initial resizes count towards the resize limit. A cached graph
-    // size is unknown here, so use the largest representable power.
+    // Use the resolved sidecar size unless initial resizes override
+    // it. Those resizes already count towards the limit.
     //
 
-    if (MaskFunctionId == PerfectHashAndMaskFunctionId) {
-        ULONG Bits = 31;
+    if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
+        ULONG Bits = 4;
         ULONG Shift;
+        ULONG Initial = Context->InitialResizes;
+        ULONG Limit = Context->ResizeLimit;
+        ULONGLONG Size = Table->RequestedNumberOfTableElements.QuadPart;
 
-        if (!UsePreviousTableSize) {
-            Bits = 4;
-            while ((1u << (Bits - 1)) < Keys->NumberOfKeys.LowPart &&
-                   Bits < 31) {
+        if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table) &&
+            Keys->KeysToEdgesRatio >
+                Table->AutoResizeWhenKeysToEdgesRatioExceeds) {
+            Initial = 1;
+        }
+        if (Size && !Initial) {
+            Bits = 1;
+            while (Bits < 31 && (1ULL << Bits) < Size) {
                 Bits++;
             }
-            if (AutoResize) {
-                Initial = 1;
+        } else {
+            while (Bits < 31 &&
+                   (1u << (Bits - 1)) < Keys->NumberOfKeys.LowPart) {
+                Bits++;
             }
             if (Initial > Limit) {
                 Limit = Initial;
             }
-            Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
         }
-
+        Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
         Shift = 32 - Bits;
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             Mask = (1u << Bits) - 1u;
@@ -333,6 +314,7 @@ Return Value:
     HRESULT CreateValuesResult;
     ULONG NumberOfSeeds;
     ULONG NumberOfMasks;
+    BOOLEAN DefaultThreshold;
     PCSEED_MASKS SeedMasks;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     PPERFECT_HASH_FILE TableSizeFile = NULL;
@@ -483,23 +465,15 @@ Return Value:
     }
 
     //
-    // A new projection may introduce zero or a cycle forced by pinned
-    // multipliers. The standard bipartite checks below reject incompatible
-    // flags and modulus masking before invoking the solver.
+    // Zero always hashes to the same vertex on both legs. Preserve
+    // the historical contract for literal zero and legacy masks.
     //
 
-    if (!TableCreateFlags.UseBipartiteGraph &&
-        !TableCreateFlags.UseFastRange &&
+    if (Keys->State.HasNewProjection &&
+        Keys->Stats.KeysBitmap.Flags.HasZero &&
         (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
-        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
-        Keys->State.HasNewProjection &&
-        (Keys->Stats.KeysBitmap.Flags.HasZero ||
-         PhProjectionForcesCycle(Keys,
-                                 HashFunctionId,
-                                 MaskFunctionId,
-                                 TableCreateFlags.UsePreviousTableSize,
-                                 TableCreateParameters))) {
+        IsGoodPerfectHashHashFunctionId(HashFunctionId)) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 
@@ -597,7 +571,8 @@ Return Value:
 
     Table->TableCreateParameters = TableCreateParameters;
 
-    Result = PerfectHashTableValidateCreateParameters(Table);
+    Result = PerfectHashTableValidateCreateParameters(Table,
+                                                       &DefaultThreshold);
     if (FAILED(Result)) {
         PH_ERROR(ValidateTableCreateParameters, Result);
         goto Error;
@@ -650,6 +625,36 @@ Return Value:
         }
     } else {
         Table->RequestedNumberOfTableElements.QuadPart = 0;
+    }
+
+    //
+    // Only now are the user seeds, resize policy and cached size known.
+    // Rebind index routines if the pinned legs require disjoint ranges.
+    //
+
+    if (Keys->State.HasNewProjection &&
+        !Table->State.UsingBipartite &&
+        (AlgorithmId == PerfectHashChm01AlgorithmId ||
+         AlgorithmId == PerfectHashChm02AlgorithmId) &&
+        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
+        PhProjectionForcesCycle(Table)) {
+        if (Table->GraphImpl != 3 || IsModulusMasking(MaskFunctionId) ||
+            TableCreateFlags.UseOriginalSeededHashRoutines) {
+            Result = PH_E_NOT_IMPLEMENTED;
+            goto Error;
+        }
+        Table->TableCreateFlags.UseBipartiteGraph = TRUE;
+        Table->State.UsingBipartite = TRUE;
+        if (DefaultThreshold) {
+            Context->ResizeTableThreshold =
+                BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD;
+        }
+
+        CompletePerfectHashTableInitialization(Table);
+        if (!Table->IndexImplString) {
+            Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
+            goto Error;
+        }
     }
 
     //
@@ -833,7 +838,8 @@ End:
 _Use_decl_annotations_
 HRESULT
 PerfectHashTableValidateCreateParameters(
-    PPERFECT_HASH_TABLE Table
+    PPERFECT_HASH_TABLE Table,
+    PBOOLEAN DefaultThreshold
     )
 /*++
 
@@ -844,6 +850,9 @@ Routine Description:
 Arguments:
 
     Table - Supplies a pointer to the table.
+
+    DefaultThreshold - Receives whether a split graph should use its
+        default attempt threshold.
 
 Return Value:
 
@@ -1285,13 +1294,13 @@ Return Value:
     // If no resize threshold or resize limit has been set, use the defaults.
     //
 
+    *DefaultThreshold = (!SawResizeThreshold &&
+                         !SawFixedAttempts &&
+                         !SawMinAttempts &&
+                         !SawMaxAttempts &&
+                         !Table->TableCreateFlags.FindBestGraph);
     if (!SawResizeThreshold) {
-        if ((Table->TableCreateFlags.UseBipartiteGraph != FALSE ||
-             Table->TableCreateFlags.UseFastRange != FALSE) &&
-            !SawFixedAttempts &&
-            !SawMinAttempts &&
-            !SawMaxAttempts &&
-            Table->TableCreateFlags.FindBestGraph == FALSE) {
+        if (*DefaultThreshold && Table->State.UsingBipartite) {
             Context->ResizeTableThreshold =
                 BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD;
         } else {
