@@ -165,3 +165,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 bounded schedule shuffles to 40,000 rows, skipped
   ineligible lengths and checked large files before retaining keys.
   Tested a second partial block and limited long fallback outliers.
+- 2026-12-15 validated contributing keys incrementally, rejected
+  over-budget records mid-read and handled CRLF across buffer edges.
+  Trimmed pooled queries relative to the shortest verified miss.

@@ -6,7 +6,6 @@
 import argparse
 import ctypes
 import errno
-import io
 import os
 import random
 import sys
@@ -182,13 +181,50 @@ def schedule(count, miss, rng):
         count -= size
 
 
-def key_bytes(source):
-    # Count a lower bound without decoding or materializing huge lines.
-    # The normal parser rejects carriage returns outside CRLF delimiters.
-    used = 0
-    for block in iter(lambda: source.read(1024 * 1024), b""):
-        used += len(block) - block.count(b"\n") - block.count(b"\r")
-    return used
+def read_keys(source, count, budget, collect=True):
+    """Read only contributing keys, optionally checking sizes without retention."""
+    keys = []
+    parts = []
+    rows = width = 0
+    while count is None or rows < count:
+        block = source.readline(1024 * 1024)
+        if not block:
+            if width:
+                rows += 1
+                if collect:
+                    keys.append("".join(parts))
+            break
+        if block.endswith(b"\r"):
+            # CRLF may straddle the read bound. A bare CR is invalid.
+            if source.read(1) != b"\n":
+                raise ValueError("expected printable ASCII keys")
+            block += b"\n"
+        end = block.endswith(b"\n")
+        if end:
+            block = block[:-2] if block.endswith(b"\r\n") else block[:-1]
+        width += len(block)
+        budget -= len(block)
+        if budget < 0:
+            raise ValueError("key bytes exceed the 32-bit arena")
+        key = block.decode("ascii")
+        if not key.isprintable() or (end and not width):
+            raise ValueError("expected nonempty printable keys")
+        if collect:
+            parts.append(key)
+        if end:
+            if collect:
+                keys.append("".join(parts))
+                parts.clear()
+            rows += 1
+            width = 0
+    if not rows:
+        raise ValueError("expected nonempty printable keys")
+    return keys
+
+
+def trim_pool(pool):
+    limit = 2 * min(map(len, pool))
+    return [q for q in pool if len(q) <= limit]
 
 
 def main():
@@ -212,41 +248,38 @@ def main():
         if size > 2**32 - 1:
             parser.error("key bytes exceed the 32-bit arena")
 
+    if args.expand is not None and not 1 <= args.expand <= 1000000:
+        parser.error("--expand must be in [1, 1000000]")
+    if args.length is not None:
+        if args.expand is None:
+            parser.error("--length requires --expand")
+        if args.length < 6:
+            parser.error("--length must be at least 6")
+        check_size(args.expand * args.length)
+
+    count = 1 if args.length is not None else args.expand
+    budget = 2**32 - 1
+    if args.expand and args.length is None:
+        budget -= 7 * args.expand
     try:
         with args.keys.open("rb") as raw:
-            if args.expand is None and os.fstat(raw.fileno()).st_size >= 2**32:
-                check_size(key_bytes(raw))
+            if os.fstat(raw.fileno()).st_size > budget:
+                read_keys(raw, count, budget, collect=False)
                 raw.seek(0)
-            with io.TextIOWrapper(raw, encoding="ascii", newline="\n") as source:
-                keys = [
-                    line[:-2] if line.endswith("\r\n") else line.rstrip("\n")
-                    for line in source
-                ]
-    except UnicodeDecodeError:
-        parser.error("expected printable ASCII keys")
-    if not keys or any(not k or not k.isprintable() for k in keys):
-        parser.error("expected nonempty printable keys")
+            keys = read_keys(raw, count, budget)
+    except ValueError as error:
+        parser.error(str(error))
 
-    if args.expand is not None:
-        if not 1 <= args.expand <= 1000000:
-            parser.error("--expand must be in [1, 1000000]")
-        if args.length is None:
-            rounds, tail = divmod(args.expand, len(keys))
-            check_size(
-                7 * args.expand
-                + rounds * sum(map(len, keys))
-                + sum(map(len, keys[:tail]))
-            )
-            keys = [f"{keys[i % len(keys)]}/{i:06d}" for i in range(args.expand)]
-        else:
-            if args.length < 6:
-                parser.error("--length must be at least 6")
-            check_size(args.expand * args.length)
-            keys = ["x" * (args.length - 6) + f"{i:06d}" for i in range(args.expand)]
-    elif args.length is not None:
-        parser.error("--length requires --expand")
-    else:
-        check_size(sum(map(len, keys)))
+    if args.length is not None:
+        keys = ["x" * (args.length - 6) + f"{i:06d}" for i in range(args.expand)]
+    elif args.expand:
+        rounds, tail = divmod(args.expand, len(keys))
+        check_size(
+            7 * args.expand
+            + rounds * sum(map(len, keys))
+            + sum(map(len, keys[:tail]))
+        )
+        keys = [f"{keys[i % len(keys)]}/{i:06d}" for i in range(args.expand)]
     ids = {k: i for i, k in enumerate(keys)}
     if len(ids) != len(keys):
         parser.error("duplicate keys")
@@ -320,7 +353,7 @@ def main():
                 fallback.append(exact_miss(ids, width))
         # Do not amplify long outliers by repeatedly drawing them with
         # the same probability as a short miss. Keep pool widths within
-        # a factor of two of the shortest guaranteed member.
+        # a factor of two of the shortest member, including sampled ones.
         limit = 2 * len(fallback[0])
         for _ in range(1000):
             q = mutate(32)
@@ -328,6 +361,7 @@ def main():
                 fallback.append(q)
                 if len(fallback) == 32:
                     break
+        fallback[:] = trim_pool(fallback)
         if any(oracle(q) != missing for q in fallback):
             raise RuntimeError("mutation oracle mismatch")
         print(f"Reusing {len(fallback)} fallback negatives", file=sys.stderr)

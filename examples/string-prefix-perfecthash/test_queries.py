@@ -165,7 +165,20 @@ class QueryTest(unittest.TestCase):
     def test_stream_bounds(self):
         module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
         payload = b"x" * (2**20 - 1) + b"\r\ny\nz"
-        self.assertEqual(module["key_bytes"](io.BytesIO(payload)), 2**20 + 1)
+        read = module["read_keys"]
+        self.assertEqual(read(io.BytesIO(payload), None, 2**20 + 1), [
+            "x" * (2**20 - 1), "y", "z"
+        ])
+        source = io.BytesIO(b"x" * (2**21))
+        with self.assertRaisesRegex(ValueError, "arena"):
+            read(source, 1, 1000, collect=False)
+        self.assertEqual(source.tell(), 2**20)
+        source = io.BytesIO(b"a\n" + payload)
+        self.assertEqual(read(source, 1, 1), ["a"])
+        self.assertEqual(source.tell(), 2)
+        with self.assertRaisesRegex(ValueError, "nonempty"):
+            read(io.BytesIO(b"\n" * 100), None, 100, collect=False)
+        self.assertEqual(module["trim_pool"](["x" * 1000, "aa", "b"]), ["aa", "b"])
         rows = list(module["schedule"](40020, 95, random.Random(1701)))
         self.assertEqual(len(rows), 40020)
         self.assertEqual(sum(rows[:40000]), 38000)

@@ -78,7 +78,7 @@ more mutations including space. It pools up to 32 verified misses,
 reports the pool size and draws subsequent misses from it. A small
 pool can skew timings. Exact keys contribute lexical gaps from up to
 eight unsaturated lengths. The pool excludes queries longer than
-twice the first guaranteed miss. For prefix keys the generator uses a
+twice the shortest pooled miss. For prefix keys the generator uses a
 fallback prepared before staging any files. The generator tries up to
 32 endpoint mutations, then walks ranges of sorted terminals to find a
 missing edge. If every branch matches, it checks whether a mutated
@@ -96,8 +96,9 @@ python3 queries.py routes.txt stream longest --expand 4096
 
 With a multi-config generator use `../../build-strings/Release/string-bench`
 (`string-bench.exe` on Windows). Use the same mode in both commands.
-`--expand N` appends numbered
-suffixes to repeated input keys. With `--length L` it instead constructs
+`--expand N` reads up to N input keys and appends numbered suffixes,
+cycling through the input if necessary. With `--length L` the generator
+reads one nonempty placeholder and constructs
 N shared-head strings of L bytes ending in six decimal digits. The
 generator supports up to one million keys in either synthetic series.
 
