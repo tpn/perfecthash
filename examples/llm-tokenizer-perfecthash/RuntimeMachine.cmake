@@ -27,15 +27,26 @@ function(runtime_matches dll arch result)
     endif()
 endfunction()
 
+# find_file passes the caller's variables into the validator.
+function(validate_runtime accepted file)
+    runtime_matches("${file}" "${arch}" compatible)
+    set(${accepted} "${compatible}" PARENT_SCOPE)
+endfunction()
+
 # Respect toolchain roots and ignored directories during discovery.
 # A stale runtime may shadow a compatible one in the toolkit bin directory.
 function(find_toolkit_runtime name arch result)
     set(${result} "" PARENT_SCOPE)
     set(CMAKE_FIND_REQUIRED FALSE)
+    set(filter_args "")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+        set(filter_args VALIDATOR validate_runtime)
+    endif()
     foreach(directory IN ITEMS
             "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}")
         unset(bpe_candidate CACHE)
-        find_file(bpe_candidate "${name}" PATHS "${directory}" NO_DEFAULT_PATH)
+        find_file(bpe_candidate NAMES "${name}" PATHS "${directory}"
+            NO_DEFAULT_PATH ${filter_args})
         set(candidate "${bpe_candidate}")
         unset(bpe_candidate CACHE)
         runtime_matches("${candidate}" "${arch}" compatible)

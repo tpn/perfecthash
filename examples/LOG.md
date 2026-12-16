@@ -170,3 +170,8 @@ This file is append-only. Add new entries at the end with an explicit date.
   Hardware CTests skip when the CUDA runtime reports no device.
 - Simulated a push that fails after installing a frame and a transient
   error querying it. Exercised toolkit discovery with a target sysroot.
+- Reject CPU names and duplicate modes passed to the GPU options.
+  Checked both scripts with invalid arguments and both target architectures
+  with an incompatible runtime shadowing a compatible second search root.
+- Exercised a shared-memory producer alternating two legal boundaries.
+  All 20,000 results matched one complete layout or the other.

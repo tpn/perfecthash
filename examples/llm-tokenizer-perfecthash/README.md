@@ -59,7 +59,9 @@ majors make the solver runtime available beside the solver DLL or in
 the build environment's PATH. The build stages it beside the extension.
 For a common CUDA major use a toolkit at least as recent as the SDK's
 or set `-DBPE_CUDART_DLL=C:/path/to/cudart64_12.dll` (adjust the major).
-The filename alone cannot establish ABI compatibility. Windows validates
+For a cross-build with conflicting runtimes at the same relative path
+in multiple roots, use CMake 3.25+ for candidate validation or set
+the override explicitly. The filename alone cannot establish ABI compatibility. Windows validates
 the extension imports at import time and the solver imports on ordered
 preparation. Run the CUDA tests in a fresh Python process with the staged
 runtime.

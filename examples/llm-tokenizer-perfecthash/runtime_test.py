@@ -28,6 +28,9 @@ def check(arch, target, foreign):
         (root / "bin" / name).write_bytes(fixture(target))
         (root / "bin" / arch).mkdir()
         (root / "bin" / arch / name).write_bytes(fixture(foreign))
+        second = root / "other" / "bin" / arch
+        second.mkdir(parents=True)
+        (second / name).write_bytes(fixture(target))
         discover = root / "discover.cmake"
         discover.write_text(
             'cmake_minimum_required(VERSION 3.20)\n'
@@ -38,6 +41,13 @@ def check(arch, target, foreign):
             'find_toolkit_runtime("${name}" "${arch}" selected)\n'
             'if(NOT selected STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/bin/${name}")\n'
             '    message(FATAL_ERROR "Wrong toolkit runtime: ${selected}")\n'
+            'endif()\n'
+            'if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)\n'
+            '    list(APPEND CMAKE_FIND_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/other")\n'
+            '    find_toolkit_runtime("${name}" "${arch}" selected)\n'
+            '    if(NOT selected STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/other/bin/${arch}/${name}")\n'
+            '        message(FATAL_ERROR "Wrong secondary runtime: ${selected}")\n'
+            '    endif()\n'
             'endif()\n'
         )
         subprocess.run(

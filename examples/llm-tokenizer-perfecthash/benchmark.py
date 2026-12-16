@@ -81,10 +81,13 @@ def main():
     parser.add_argument("--sizes", type=int, nargs="+",
                         default=[1024, 16384, 262144, 1048576, 4194304, 67108864])
     parser.add_argument("--capacity", type=int, nargs="+", default=[0])
-    parser.add_argument("--gpu", nargs="+", default=[])
+    parser.add_argument("--gpu", choices=("global", "shared", "cuco", "ordered"),
+                        nargs="+", default=[])
     parser.add_argument("--hf", action="store_true")
     parser.add_argument("--trials", type=int, default=3)
     args = parser.parse_args()
+    if len(args.gpu) != len(set(args.gpu)):
+        parser.error("each GPU mode can be requested only once")
     if args.trials < 1 or (any(args.capacity) and not args.train):
         parser.error("positive trials and training data for nonzero capacities required")
     source = args.input.read_bytes()

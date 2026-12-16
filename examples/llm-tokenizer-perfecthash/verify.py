@@ -26,8 +26,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", type=Path, nargs="*")
     parser.add_argument("--train", type=Path)
-    parser.add_argument("--gpu", action="append", default=[])
+    parser.add_argument("--gpu", choices=("global", "shared", "cuco", "ordered"),
+                        action="append", default=[])
     args = parser.parse_args()
+    if len(args.gpu) != len(set(args.gpu)):
+        parser.error("each GPU mode can be requested only once")
     smaller = None
     for name in ["cl100k_base", "o200k_base"]:
         enc = tiktoken.get_encoding(name)
