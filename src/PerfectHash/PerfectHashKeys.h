@@ -40,10 +40,11 @@ typedef union _PERFECT_HASH_KEYS_STATE {
         ULONG Loaded:1;
 
         //
-        // Unused bits.
+        // A nonzero minimum became zero after projection.
         //
 
-        ULONG Unused:31;
+        ULONG ProjectionIntroducedZero:1;
+        ULONG Unused:30;
     };
 
     LONG AsLong;
@@ -82,7 +83,7 @@ typedef struct _PERFECT_HASH_KEYS_STATS {
     //
 
     ULONG BitCount[64];
-    ULONG PopCount[64];
+    ULONG PopCount[65];
 
 } PERFECT_HASH_KEYS_STATS;
 typedef PERFECT_HASH_KEYS_STATS *PPERFECT_HASH_KEYS_STATS;

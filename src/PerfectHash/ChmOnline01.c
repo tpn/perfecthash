@@ -3442,10 +3442,6 @@ CompileChm01IndexJit(
     CompileVectorIndex64x8 = (CompileIndex64 && CompileVectorIndex32x8);
 
     if (KeysDownsized) {
-        ULONGLONG One;
-        ULONGLONG Mask;
-        ULONGLONG Shifted;
-        ULONGLONG Leading;
         ULONGLONG Trailing;
         ULONGLONG PopCount;
 
@@ -3457,26 +3453,14 @@ CompileChm01IndexJit(
             return PH_E_NOT_IMPLEMENTED;
         }
 
-        One = 1;
-        Leading = Rtl->LeadingZeros64(DownsizeBitmap);
-        Trailing = Rtl->TrailingZeros64(DownsizeBitmap);
         PopCount = Rtl->PopulationCount64(DownsizeBitmap);
-        Mask = (One << (64 - Leading - Trailing)) - One;
-
-        DownsizeTrailingZeros = (BYTE)Trailing;
-
-        if (PopCount == 64) {
-            DownsizeContiguous = TRUE;
-        } else if (Leading == 0) {
-            DownsizeContiguous = FALSE;
-        } else {
-            Shifted = DownsizeBitmap;
-            Shifted >>= Trailing;
-            DownsizeContiguous = (Mask == Shifted);
-        }
-
-        if (DownsizeContiguous) {
-            DownsizeShiftedMask = Mask;
+        if (PopCount > 0 && PopCount <= 32) {
+            Trailing = Rtl->TrailingZeros64(DownsizeBitmap);
+            DownsizeTrailingZeros = (BYTE)Trailing;
+            DownsizeShiftedMask = (1ULL << PopCount) - 1;
+            DownsizeContiguous = (
+                (DownsizeBitmap >> Trailing) == DownsizeShiftedMask
+            );
         }
     }
 

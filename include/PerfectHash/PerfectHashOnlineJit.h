@@ -646,6 +646,21 @@ PhOnlineJitIndex32x2(
     uint32_t *Indexes
     );
 
+//
+// Index64 is unchecked. For exact membership, provide the original
+// NumberOfKeys keys in slot order, i.e. OrderedKeys[Index64(Key)] = Key.
+// Find64 returns UINT32_MAX for a miss, including a projected alias.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitFind64(
+    PH_ONLINE_JIT_TABLE *Table,
+    uint64_t Key,
+    const uint64_t *OrderedKeys,
+    uint32_t *Index
+    );
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex32x4(

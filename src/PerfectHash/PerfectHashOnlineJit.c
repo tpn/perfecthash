@@ -3687,6 +3687,42 @@ PhOnlineJitIndex64(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineJitFind64(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ uint64_t Key,
+    _In_ const uint64_t *OrderedKeys,
+    _Out_ uint32_t *Index
+    )
+{
+    HRESULT Result;
+    uint32_t Slot;
+    PH_ONLINE_JIT_TABLE_INFO Info;
+
+    if (!Table || !OrderedKeys || !Index) {
+        return E_INVALIDARG;
+    }
+    Result = PhOnlineJitGetTableInfo(Table, &Info);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    Result = PhOnlineJitIndex64(Table, Key, &Slot);
+    if (Result == E_FAIL) {
+        //
+        // An unseen key can map to a self-loop in a non-bipartite graph.
+        //
+        *Index = UINT32_MAX;
+        return S_OK;
+    }
+    if (FAILED(Result)) {
+        return Result;
+    }
+    *Index = (Slot < Info.NumberOfKeys && OrderedKeys[Slot] == Key) ?
+             Slot : UINT32_MAX;
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitIndex32x4(
     PH_ONLINE_JIT_TABLE *Table,
     const uint32_t *Keys,

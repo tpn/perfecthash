@@ -30,6 +30,55 @@ Abstract:
 extern "C" {
 #endif
 
+//
+// Filling a gap between runs costs its width and eliminates one run.
+// Fill the smallest remaining gap first. Neither the selected bits nor
+// the ordering guaranteed by the critical positions can be lost.
+//
+
+static inline
+ULONGLONG
+PhJoinDownsizeRuns(
+    _In_ PRTL Rtl,
+    _In_ ULONGLONG Mask,
+    _In_ ULONG Limit
+    )
+{
+    ULONGLONG Rest;
+    ULONGLONG Start;
+    ULONGLONG Gap;
+    ULONGLONG Best;
+    ULONG Width;
+    ULONG Shortest;
+    ULONG Used;
+
+    Used = (ULONG)Rtl->PopulationCount64(Mask);
+    while (Used < Limit) {
+        Rest = Mask;
+        Shortest = Limit - Used + 1;
+        Best = 0;
+        while (Rest) {
+            Start = Rest & (0ULL - Rest);
+            Rest &= Rest + Start;
+            if (!Rest) {
+                break;
+            }
+            Gap = ((Rest & (0ULL - Rest)) - Start) & ~Mask;
+            Width = (ULONG)Rtl->PopulationCount64(Gap);
+            if (Width < Shortest) {
+                Shortest = Width;
+                Best = Gap;
+            }
+        }
+        if (!Best) {
+            break;
+        }
+        Mask |= Best;
+        Used += Shortest;
+    }
+    return Mask;
+}
+
 BOOLEAN
 PhHasArm64Sve2BitPerm(
     VOID

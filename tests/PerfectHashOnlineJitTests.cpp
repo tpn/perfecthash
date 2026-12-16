@@ -88,11 +88,11 @@ uint64_t Mix64(uint64_t value) {
   return value;
 }
 
-std::vector<uint64_t> MakeNonDownsized64Keys(size_t count) {
-  std::vector<uint64_t> keys;
-  keys.reserve(count);
-  for (uint64_t i = 0; i < count; ++i) {
-    keys.push_back(Mix64(i + 1));
+// Distinguishing every singleton from zero requires all 33 positions.
+std::vector<uint64_t> MakeNonDownsized64Keys() {
+  std::vector<uint64_t> keys{0};
+  for (unsigned bit = 0; bit != 33; ++bit) {
+    keys.push_back(uint64_t{1} << bit);
   }
   return keys;
 }
@@ -484,12 +484,52 @@ TEST(PerfectHashOnlineJitTests, Index64On32BitTableIsNotImplemented) {
   ASSERT_EQ(PhOnlineJitIndex64(table.get(), 1ULL, &index), PH_E_NOT_IMPLEMENTED);
 }
 
+TEST(PerfectHashOnlineJitTests, ConstantOnesAndCriticalPositions64) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  for (bool preserve : {false, true}) {
+    for (bool critical : {false, true}) {
+      std::vector<uint64_t> keys;
+      for (uint64_t i = 0; i != 256; ++i) {
+        keys.push_back(critical ? (i << 56) | (Mix64(i) >> 8)
+                                : (UINT64_MAX << 8) | i);
+      }
+      if (preserve) {
+        std::reverse(keys.begin(), keys.end());
+      }
+      PH_ONLINE_JIT_TABLE *created = nullptr;
+      const auto flags = (preserve ? PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER
+                                   : PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) |
+                         (critical ? PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE : 0u);
+      ASSERT_EQ(PhOnlineJitCreateTable64Ex(
+          raw, PhOnlineJitHashMultiplyShiftRX, keys.data(), keys.size(),
+          flags, &created), S_OK);
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          table(created, &PhOnlineJitReleaseTable);
+      PH_ONLINE_JIT_TABLE_INFO info{};
+      ASSERT_EQ(PhOnlineJitGetTableInfo(created, &info), S_OK);
+      EXPECT_EQ(info.DownsizeBitmap, critical ? 0xffULL << 56 : 0xffULL);
+      for (uint32_t i = 0; i != keys.size(); ++i) {
+        uint32_t slot;
+        ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
+        EXPECT_EQ(slot, i);
+        ASSERT_EQ(PhOnlineJitFind64(created, keys[i] ^ (1ULL << 33),
+                                    keys.data(), &slot), S_OK);
+        EXPECT_EQ(slot, UINT32_MAX);
+      }
+    }
+  }
+}
+
 TEST(PerfectHashOnlineJitTests, CreateTable64RejectsNonDownsizedKeys) {
   auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
       nullptr, &PhOnlineJitClose);
   PH_ONLINE_JIT_CONTEXT *raw_context = nullptr;
   PH_ONLINE_JIT_TABLE *raw_table = nullptr;
-  auto keys = MakeNonDownsized64Keys(64);
+  auto keys = MakeNonDownsized64Keys();
 
   ASSERT_GE(PhOnlineJitOpen(&raw_context), 0);
   context.reset(raw_context);
@@ -1028,7 +1068,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
   EXPECT_EQ(PhOnlineJitSetCudaSolveOptions(raw, 0, 1, 0), E_INVALIDARG);
 
   const uint32_t keys[] = {1, 3, 5, 7};
-  const auto keys64 = MakeNonDownsized64Keys(16);
+  const auto keys64 = MakeNonDownsized64Keys();
   constexpr auto gpu = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
   constexpr auto hash = PhOnlineJitHashMulshrolate4RX;
   PH_ONLINE_JIT_TABLE *table = nullptr;
