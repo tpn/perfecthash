@@ -213,3 +213,10 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 The optional `--no-table-resize` argument requires CHM. The SDK must
 expose its fixed-size creation flag. Reject the request with older
 headers so benchmarks cannot silently use automatic growth.
+
+## LLM tokenizer
+
+Use the rank of the concatenated bytes as the BPE merge priority. Always
+break ties at the leftmost live pair. A PerfectHash index addresses the
+candidate payload. Membership requires full byte or 36-bit pair comparison.
+Keep ordinary UTF-8 input, allowed specials and WordPiece separate.

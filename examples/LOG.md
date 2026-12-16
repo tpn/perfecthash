@@ -125,3 +125,12 @@ This file is append-only. Add new entries at the end with an explicit date.
   and nonzero initial resizes.
 - 2026-12-15 confirmed that the CUDA console returns the fixed-size limit
   on a one-attempt search. Registered this check on SDKs with the flag.
+
+## 2026-12-15 — LLM tokenizer design
+
+- Counted 233,378 and 446,189 valid byte splits across cl100k_base and
+  o200k_base. Replaying each vocabulary entry to its last two tokens
+  reduced those counts to 100,000 and 199,742 candidate merge rules.
+- Added the standalone CPU model and offline test. Both encodings matched
+  tiktoken on WikiText-2 raw test, source files and edge cases with cache
+  entries selected from the training split.

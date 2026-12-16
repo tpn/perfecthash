@@ -154,3 +154,8 @@
 ## Fixed-size CHM benchmarks
 - [x] Support fixed-size creation for both CHM solvers in the CUDA console.
 - [x] Check CLI exhaustion with the fixed-size SDK.
+
+## LLM tokenizer example
+
+- [ ] Build verified CompactPilot piece and merge indexes and compare token
+  streams with both tiktoken vocabularies on CPU and CUDA.

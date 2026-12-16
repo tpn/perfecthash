@@ -1,0 +1,65 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+"""Construct canonical BPE rules and a frequency-ranked cache of whole pieces."""
+from collections import Counter
+from itertools import accumulate
+
+import numpy as np
+import regex
+
+
+def merges(vocab):
+    """Return (left, right, output) in increasing merge priority."""
+    rules = []
+    for token in sorted(vocab, key=vocab.get):
+        if len(token) == 1:
+            continue
+        parts = [token[i:i + 1] for i in range(len(token))]
+        while len(parts) > 2:
+            rank, i = min((vocab.get(a + b, 1 << 32), i)
+                          for i, (a, b) in enumerate(zip(parts, parts[1:])))
+            if rank >= vocab[token]:
+                raise ValueError("unreachable vocabulary entry")
+            parts[i:i + 2] = [parts[i] + parts[i + 1]]
+        left, right = map(vocab.__getitem__, parts)
+        if max(left, right) >= vocab[token]:
+            raise ValueError("non-monotone vocabulary")
+        rules.append((left, right, vocab[token]))
+    return rules
+
+
+def pieces(pattern, text):
+    end = 0
+    for match in pattern.finditer(text):
+        if match.start() != end or match.end() <= end:
+            raise ValueError("incomplete split")
+        end = match.end()
+        yield match.group().encode()
+    if end != len(text):
+        raise ValueError("trailing unmatched text")
+
+
+def split(pattern, text):
+    data = text.encode()
+    if len(data) > 2**31 - 1:
+        raise ValueError("batch exceeds 2 GiB")
+    lengths = map(len, pieces(pattern, text))
+    return data, np.fromiter(accumulate(lengths, initial=0), dtype=np.uint32)
+
+
+def train(enc, text, capacity):
+    if capacity < 0:
+        raise ValueError("negative cache capacity")
+    if not capacity:
+        return {}
+    pattern = regex.compile(enc._pat_str)
+    counts = Counter(x for x in pieces(pattern, text)
+                     if x not in enc._mergeable_ranks)
+    cache = {}
+    for piece, _ in counts.most_common():
+        ids = enc._encode_single_piece(piece)
+        if 2 <= len(ids) <= 3:
+            cache[piece] = ids
+            if len(cache) == capacity:
+                break
+    return cache
