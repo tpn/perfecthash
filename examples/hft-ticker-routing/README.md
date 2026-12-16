@@ -85,9 +85,9 @@ depend on the ROM contents and toolchain. No frequency guarantee follows.
 
 On Linux x86-64 or ARM64, install Abseil with CMake config files, the
 ankerl unordered_dense v4.5.0 and tsl robin-map v1.2.1 headers, and
-HdrHistogram_c 0.11.8 with its static library. Benchmark tests also use
-Python 3. Configure with
-`-DHFT_BENCH=ON`. Add dependency prefixes to `CMAKE_PREFIX_PATH` alongside
+HdrHistogram_c 0.11.8 with its static library. When Python 3.7+ is available,
+CTest also checks the crossover calculator and benchmark array sizes. Configure
+with `-DHFT_BENCH=ON`. Add dependency prefixes to `CMAKE_PREFIX_PATH` alongside
 the SDK. With CPU 4 available, a sample run is
 
 ```sh
@@ -97,7 +97,7 @@ python3 examples/hft-ticker-routing/reuse.py < run.csv > reuse.csv
 
 Arguments are CPU number (or `auto` to pin the current CPU), query count
 per case (1 to 100 million), seed and target percentage of misses (0–100).
-An optional fifth unsigned decimal specifies a **host-specific** raw L2
+An optional fifth 64-bit unsigned decimal specifies a **host-specific** raw L2
 miss event. Select it only after checking `perf list --details` on the
 target. Generic L1D and LLC read misses and optional L2 misses cover a
 separate replay of the entire independent pass, one pinned event at a

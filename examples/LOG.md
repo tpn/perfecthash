@@ -135,3 +135,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 counted the SDK values allocation in the HFT footprint,
   skipped replays for unavailable events and added tests for padded
   zero tags and break-even arithmetic.
+- 2026-12-15 tightened the timing boundary around inlined routes and
+  widened raw perf configuration parsing. Made the Python checks
+  optional and added an independent Chm01 allocation check.

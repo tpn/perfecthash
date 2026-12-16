@@ -22,6 +22,11 @@ router_target(hft-check check.cpp)
 if(BUILD_TESTING)
     add_test(NAME hft-check COMMAND hft-check)
     set_tests_properties(hft-check PROPERTIES TIMEOUT 120)
+    find_package(Python3 3.7 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME hft-reuse COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_reuse.py")
+    endif()
 endif()
 
 router_target(hft-emit emit.cpp)
@@ -69,10 +74,12 @@ if(HFT_BENCH)
     target_link_libraries(hft-bench PRIVATE absl::flat_hash_map
         hdr_histogram::hdr_histogram_static)
     if(BUILD_TESTING)
-        find_package(Python3 COMPONENTS Interpreter REQUIRED)
-        add_test(NAME hft-reuse COMMAND "${Python3_EXECUTABLE}" -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/test_reuse.py")
-        add_test(NAME hft-bench-check COMMAND hft-bench auto 1000 7 10)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME hft-bench-check COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" "$<TARGET_FILE:hft-bench>")
+        else()
+            add_test(NAME hft-bench-check COMMAND hft-bench auto 1000 7 10)
+        endif()
         set_tests_properties(hft-bench-check PROPERTIES TIMEOUT 180)
     endif()
 endif()

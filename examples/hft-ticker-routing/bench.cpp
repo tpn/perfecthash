@@ -90,7 +90,8 @@ struct Pressure {
 struct Run {
     const Keys& keys;
     const Trace& trace;
-    unsigned seed, l2;
+    unsigned seed;
+    std::uint64_t l2;
     bool options;
     std::uint64_t directory_ns;
 
@@ -126,8 +127,11 @@ struct Run {
             for (const auto& q : trace.probes) {
                 book.touch(q.address);
                 auto key = q.key;
-                asm volatile("" : "+r"(key) :: "memory");
+                // Fetch the input first, then release it to the inlined
+                // lookup only after the opening timestamp is available.
+                asm volatile("" :: "r"(key) : "memory");
                 const auto begin = stamp();
+                asm volatile("" : "+r"(key) : "r"(begin) : "memory");
                 const auto result = route(key);
                 const auto end = stamp(result);
                 if (result != q.expected) throw std::runtime_error("probe mismatch");
@@ -136,7 +140,7 @@ struct Run {
 
             // Only the independent pass includes updates in its timing. Sample
             // counters in another replay to avoid perturbing the latency run.
-            auto count = [&](unsigned type, unsigned config) {
+            auto count = [&](unsigned type, std::uint64_t config) {
                 Counter event(type, config);
                 if (!event.start()) return std::string("NA");
                 const auto value = pass();
@@ -211,8 +215,9 @@ struct Run {
     }
 };
 
-static unsigned number(std::string_view text) {
-    unsigned value;
+template<class T = unsigned>
+static T number(std::string_view text) {
+    T value;
     auto end = text.data() + text.size();
     auto result = std::from_chars(text.data(), end, value);
     if (result.ec != std::errc{} || result.ptr != end) {
@@ -226,7 +231,7 @@ int main(int argc, char** argv) try {
         throw std::invalid_argument("hft-bench CPU PROBES SEED MISS_PERCENT [L2_RAW]");
     }
     const auto n = number(argv[2]), seed = number(argv[3]), rate = number(argv[4]);
-    const auto l2 = argc == 6 ? number(argv[5]) : 0;
+    const auto l2 = argc == 6 ? number<std::uint64_t>(argv[5]) : 0;
     if (!n || n > 100000000 || rate > 100) throw std::invalid_argument("trace limits");
     pin(std::string_view(argv[1]) == "auto" ? unsigned(sched_getcpu()) :
         number(argv[1]));
