@@ -177,3 +177,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   All 20,000 results matched one complete layout or the other.
 - Accumulate repeated GPU options in the benchmark. The offline test
   checks combined modes and duplicate rejection across flags.
+- Isolate the host pilot builder in CTest. Reproduced and fixed offline
+  failures with a forced CUDA builder and no visible GPU.

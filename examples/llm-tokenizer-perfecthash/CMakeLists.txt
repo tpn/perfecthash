@@ -19,8 +19,11 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME bpe.offline COMMAND Python::Interpreter
              "${CMAKE_CURRENT_SOURCE_DIR}/offline.py")
+    # The lookup tests all use the host CompactPilot builder. Do not
+    # inherit a request to build pilots on a potentially absent GPU.
+    set(bpe_env "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>;PERFECT_HASH_PILOT_CUDA=0")
     set_tests_properties(bpe.offline PROPERTIES
-        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>;BPE_TEST_MODES=")
+        ENVIRONMENT "${bpe_env};BPE_TEST_MODES=")
 endif()
 
 option(BPE_CUDA "Build CUDA piece and pair lookup" OFF)
@@ -62,10 +65,10 @@ if(BUILD_TESTING AND BPE_CUDA)
              "${CMAKE_CURRENT_SOURCE_DIR}/context_test.py")
     set_tests_properties(bpe.context bpe.cuda PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(bpe.context PROPERTIES RESOURCE_LOCK cuda_gpu
-        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>")
+        ENVIRONMENT "${bpe_env}")
     set_tests_properties(bpe.cuda PROPERTIES RESOURCE_LOCK cuda_gpu
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>;BPE_TEST_MODES=${modes}")
+        ENVIRONMENT "${bpe_env};BPE_TEST_MODES=${modes}")
 endif()
 
 if(WIN32)
