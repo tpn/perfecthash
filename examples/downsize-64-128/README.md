@@ -38,8 +38,10 @@ the device. Order the final release after all uses. See [gpu.cu](gpu.cu).
 For an existing 64-bit table, supply a slot-ordered array of the original
 keys to `PhOnlineJitFind64`. Legacy fitting masks are unchanged. The loader
 tries dropping constant ones and then selecting critical positions only if
-the old mask exceeds 32 bits. Multiplicative CHM with And masking selects a
-bipartite graph when this introduces zero. Modulus masking cannot use that
+the old mask exceeds 32 bits. When there is room, it keeps one extra bit
+to prevent a nonzero minimum from becoming zero. If the mask is full and
+a projected zero is unavoidable, multiplicative CHM with And masking
+selects a bipartite graph. Modulus masking cannot use that
 graph and returns `PH_E_NOT_IMPLEMENTED`. Literal zero retains the existing
 requirement to request a bipartite graph or FastRange.
 
@@ -48,7 +50,10 @@ requirement to request a bipartite graph or FastRange.
 Use an installed Release SDK with RawDog enabled. The standalone CMake
 project builds the CPU driver by default. For both controls, install CUDA,
 a CUDA-enabled SDK, Abseil and xxHash development headers and supply a
-cuCollections checkout.
+cuCollections checkout. The `native` architecture selector needs CMake
+3.24 or newer. On CMake 3.20–3.23 use an explicit architecture such as
+`-DCMAKE_CUDA_ARCHITECTURES=90` for Hopper. On Windows use a matching
+SDK and toolkit architecture.
 
 ```sh
 cmake -S examples/downsize-64-128 -B build/wide -DCMAKE_BUILD_TYPE=Release \
@@ -63,11 +68,14 @@ build/wide/wide-gpu > gpu.csv
 
 The optional first argument is a binary file of distinct native
 `PH_KEY128` records with bit 127 clear, for example zero-padded ASCII symbols
-of at most 16 bytes on a little-endian host. The driver generates 32,768
+of at most 16 bytes on a little-endian host. If a CPU projection exhausts
+its search, the driver reports the skipped index on standard error and
+continues with the remaining methods. The driver generates 32,768
 keys for each synthetic case, including IPv6 host identifiers, UUID-shaped
 inputs, and the same 15 counter bits spread over different numbers of runs.
 Each pass uses at least 65,536 queries with one in four missing. Each
-constructor first runs on 4,096 keys to warm up. The driver checks every returned row against an independently constructed oracle.
+constructor first runs on 4,096 keys to warm up. The driver checks every
+returned row against an independently constructed oracle.
 
 `build_ns` includes the projection, solve, JIT compilation where applicable
 and payload setup. Inputs are resident, with a host copy for projection

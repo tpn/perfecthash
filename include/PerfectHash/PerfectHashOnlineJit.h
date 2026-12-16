@@ -10,7 +10,9 @@ Abstract:
 
     This header exposes a minimal public API for runtime creation of
     perfect hash tables with 32-bit, 64-bit or projected 128-bit keys via
-    online mode with RawDog JIT and LLVM JIT.
+    online mode. RawDog JIT supports all three widths. LLVM JIT supports
+    conventional, non-bipartite CHM tables with 32-bit or downsized
+    64-bit keys.
 
     CHM01 and CHM02 support 64-bit inputs that downsize to 32 bits.
     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT supports full-width 64-bit keys
@@ -309,7 +311,9 @@ PhFoldKey128(
 //
 // Use CHM on 32-bit projections (bipartite to handle zero), or specify
 // COMPACT_PILOT for a 64-bit projection. CHM also accepts CUDA_SOLVE.
-// As with CreateTable32Ex, PRESERVE_KEY_ORDER requests input ordinals.
+// Only CHM accepts PRESERVE_KEY_ORDER to request input ordinals.
+// CompactPilot assigns its own slots. Both support uncompiled lookup
+// or RawDog JIT. Explicit LLVM JIT is unsupported for 128-bit tables.
 // KEYS_ARE_SORTED checks the original (High, Low) pairs. The table owns
 // the original keys in slot order. CompileTable, GetTableInfo and CUDA
 // source export apply to the inner projected table. Use Find128 for
@@ -789,7 +793,8 @@ PhOnlineJitIndex32x2(
 //
 // Index64 is unchecked. For exact membership, provide the original
 // NumberOfKeys keys in slot order, i.e. OrderedKeys[Index64(Key)] = Key.
-// Find64 returns UINT32_MAX for a miss, including a projected alias.
+// On a miss, including a projected alias, Find64 returns success and
+// writes UINT32_MAX to *Index.
 //
 
 PH_ONLINE_JIT_API

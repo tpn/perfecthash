@@ -511,7 +511,14 @@ TEST(PerfectHashOnlineJitTests, ConstantOnesAndCriticalPositions64) {
           table(created, &PhOnlineJitReleaseTable);
       PH_ONLINE_JIT_TABLE_INFO info{};
       ASSERT_EQ(PhOnlineJitGetTableInfo(created, &info), S_OK);
-      EXPECT_EQ(info.DownsizeBitmap, critical ? 0xffULL << 56 : 0xffULL);
+      EXPECT_EQ(info.DownsizeBitmap, critical ? 0xffULL << 56 : 0x1ffULL);
+      if (!critical) {
+        auto result = PhOnlineJitCompileTable(raw, created,
+            PhOnlineJitBackendLlvmJit, 1, PhOnlineJitMaxIsaAuto);
+        if (result != PH_E_LLVM_BACKEND_NOT_FOUND) {
+          ASSERT_GE(result, 0);
+        }
+      }
       for (uint32_t i = 0; i != keys.size(); ++i) {
         uint32_t slot;
         ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
@@ -522,6 +529,28 @@ TEST(PerfectHashOnlineJitTests, ConstantOnesAndCriticalPositions64) {
       }
     }
   }
+}
+
+TEST(PerfectHashOnlineJitTests, WideSingletonKeepsOneBit) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  constexpr uint64_t key = UINT64_MAX;
+  PH_ONLINE_JIT_TABLE *created = nullptr;
+  ASSERT_EQ(PhOnlineJitCreateTable64(raw, PhOnlineJitHashMultiplyShiftRX,
+                                     &key, 1, &created), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      table(created, &PhOnlineJitReleaseTable);
+  PH_ONLINE_JIT_TABLE_INFO info{};
+  ASSERT_EQ(PhOnlineJitGetTableInfo(created, &info), S_OK);
+  EXPECT_EQ(info.DownsizeBitmap, 1u);
+  uint32_t slot;
+  ASSERT_EQ(PhOnlineJitFind64(created, key, &key, &slot), S_OK);
+  EXPECT_EQ(slot, 0u);
+  ASSERT_EQ(PhOnlineJitFind64(created, key ^ 2, &key, &slot), S_OK);
+  EXPECT_EQ(slot, UINT32_MAX);
 }
 
 TEST(PerfectHashOnlineJitTests, CriticalRunJoiningAndTickerKeys) {

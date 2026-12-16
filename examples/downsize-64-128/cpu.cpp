@@ -28,8 +28,14 @@ void wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
     PH_DOWNSIZE_PLAN128 plan{};
     PH_ONLINE_JIT_TABLE *table = nullptr;
     auto start = Clock::now();
-    check(PhDownsizeKeys128(context, keys.data(), keys.size(),
-                            pilot ? 64 : 32, &plan, nullptr));
+    const auto status = PhDownsizeKeys128(context, keys.data(), keys.size(),
+                                          pilot ? 64 : 32, &plan, nullptr);
+    if (uint32_t(status) == 0xE0040081u) {
+        std::cerr << input.family << ": " << (pilot ? "Pilot128" : "CHM128")
+                  << " projection exhausted, skipping this index\n";
+        return;
+    }
+    check(status);
     const auto plan_ns = elapsed(start);
     start = Clock::now();
     check(PhOnlineJitCreateTable128Ex(context, hash, keys.data(), keys.size(),

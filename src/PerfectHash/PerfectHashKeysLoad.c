@@ -1161,17 +1161,23 @@ Return Value:
     Projection = Bitmap;
     if (PopCount > 32 && !DisableImplicitKeyDownsizing(Keys)) {
         Projection ^= Common;
-        if (!Projection) {
-            //
-            // Generated CUDA uses zero for identity. Retain one set
-            // position for a singleton with a wide constant value.
-            //
-            Projection = Bitmap & (0ULL - Bitmap);
-        } else if (Rtl->PopulationCount64(Projection) > 32) {
+        if (Rtl->PopulationCount64(Projection) > 32) {
             Projection = Critical;
             if (Rtl->PopulationCount64(Projection) <= 32) {
                 Projection = PhJoinDownsizeRuns(Rtl, Projection, 32);
             }
+        }
+
+        //
+        // The minimum stays first under this projection. If it would
+        // become zero, keep one of its bits when space permits. This
+        // avoids a multiplicative self-loop on ordinary graphs, keeps
+        // LLVM available, and gives wide singletons a nonzero mask.
+        //
+
+        if (Stats.MinValue && !(Stats.MinValue & Projection) &&
+            Rtl->PopulationCount64(Projection) < 32) {
+            Projection |= Stats.MinValue & (0ULL - Stats.MinValue);
         }
     }
 

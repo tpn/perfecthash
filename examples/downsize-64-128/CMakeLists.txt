@@ -37,3 +37,38 @@ if(WIDE_KEYS_CUDA)
         add_test(NAME wide.gpu COMMAND wide-gpu)
     endif()
 endif()
+
+if(WIN32)
+    set(runtime_files "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+    if(WIDE_KEYS_CUDA)
+        find_package(CUDAToolkit REQUIRED)
+        if(MSVC AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+            target_compile_options(wide-gpu PRIVATE -Xcompiler=/Zc:preprocessor)
+        endif()
+        set(runtime_name "cudart64_${CUDAToolkit_VERSION_MAJOR}.dll")
+        if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
+            set(runtime_name "cudart64_110.dll")
+        endif()
+        set(runtime_arch x64)
+        if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
+           (NOT MSVC_CXX_ARCHITECTURE_ID AND
+            CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
+            set(runtime_arch arm64)
+        endif()
+        find_file(WIDE_CUDART_DLL "${runtime_name}" REQUIRED NO_DEFAULT_PATH
+            PATHS "${CUDAToolkit_BIN_DIR}/${runtime_arch}" "${CUDAToolkit_BIN_DIR}")
+        list(APPEND runtime_files "$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
+             "${WIDE_CUDART_DLL}")
+    endif()
+    # Both executables use the same output directory.
+    add_custom_target(wide-runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:wide-cpu>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${runtime_files} "$<TARGET_FILE_DIR:wide-cpu>"
+        DEPENDS ${runtime_files}
+        VERBATIM)
+    add_dependencies(wide-cpu wide-runtime)
+    if(WIDE_KEYS_CUDA)
+        add_dependencies(wide-gpu wide-runtime)
+    endif()
+endif()

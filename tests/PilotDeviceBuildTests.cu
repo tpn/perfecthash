@@ -300,6 +300,24 @@ VerifyWide(
         return;
     }
     Key = Keys[Row];
+    if (!View.Projection.Plan.Seed) {
+        const auto Mask = View.Projection.Plan.Mask;
+        uint64_t Expected = 0;
+        unsigned Target = 0;
+
+        for (unsigned Bit = 0; Bit < 128; ++Bit) {
+            const auto Word = Bit < 64 ? Key.Low : Key.High;
+            const auto Select = Bit < 64 ? Mask.Low : Mask.High;
+            const auto Offset = Bit % 64;
+            if ((Select >> Offset) & 1) {
+                Expected |= ((Word >> Offset) & 1) << Target;
+                ++Target;
+            }
+        }
+        if (View.Projection.project(Key) != Expected) {
+            __trap();
+        }
+    }
     Slot = View.find128(Key);
     if (Slot >= Count || Rows[Slot] != Row) {
         __trap();
@@ -330,14 +348,17 @@ CheckWide(
     perfecthash::cuda::device_view<uint64_t> Legacy = {};
     PH_DOWNSIZE_PLAN128 Plans[] = {
         {{0xff, 1}, 0, 8, 32},
-        {{0xffff, 0x5555555555555555ULL}, 0, 16, 64},
+        {{0xff, 0x5555555555555554ULL}, 0, 8, 64},
         {{UINT64_MAX, 0}, 0, 64, 64},
         {{0, 0}, 42, 0, 64}
     };
     PH_DOWNSIZE_PLAN128 Collision = {{0xff, 0}, 0, 8, 32};
 
     for (uint32_t Row = 0; Row < Count; ++Row) {
-        Host[Row] = {Row, 0x20010db800000000ULL | (Row >> 8)};
+        // Rows 0 and 256 have the same selected low bits. The sparse
+        // plan must move high bit 26 to distinguish these two rows.
+        const uint64_t Upper = Row >> 8;
+        Host[Row] = {Row, 0x20010db800000000ULL | (Upper << 26) | Upper};
     }
     Options.SizeOfStruct = sizeof(Options);
     Options.Stream = Stream;
