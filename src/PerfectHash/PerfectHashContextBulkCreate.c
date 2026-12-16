@@ -503,6 +503,8 @@ Return Value:
         return Result;
     }
 
+    AcquireSRWLockShared(&Context->CommandLineLock);
+
 #ifdef PH_WINDOWS
     Result = PerfectHashContextTryPrepareCallbackTableValuesFile(
         Context,
@@ -1258,6 +1260,7 @@ End:
     }
 
     RELEASE(Context->BulkCreateCsvFile);
+    ReleaseSRWLockShared(&Context->CommandLineLock);
 
     return Result;
 }
@@ -2073,7 +2076,6 @@ Return Value:
                                    &TableCreateParameters);
 
     if (FAILED(Result)) {
-        PerfectHashContextClearCommandLine(Context);
         return Result;
     }
 
@@ -2139,6 +2141,12 @@ Return Value:
     }
 
 Cleanup:
+#ifdef PH_WINDOWS
+    //
+    // The hook path borrows a string descriptor from the parameter array.
+    //
+    Context->CallbackDllPath = NULL;
+#endif
     PerfectHashContextClearCommandLine(Context);
     CleanupResult = CleanupTableCreateParameters(&TableCreateParameters);
     if (FAILED(CleanupResult)) {

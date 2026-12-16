@@ -1292,6 +1292,12 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     // no deadline. Checked before allocating graph storage on worker entry.
     ULONGLONG SolveDeadlineMilliseconds;
 
+    //
+    // Pin command text from CSV sizing through the final output write.
+    //
+
+    SRWLOCK CommandLineLock;
+
 } PERFECT_HASH_CONTEXT;
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
 

@@ -133,18 +133,37 @@ Return Value:
 
 static WCHAR EmptyCommandLine[] = L"";
 
+static
+VOID
+PerfectHashContextReplaceCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PWSTR CommandLine
+    )
+{
+    PWSTR Previous;
+    PALLOCATOR Allocator = Context->Allocator;
+
+    //
+    // Each replacement takes sole ownership of the previous allocation.
+    // Callers must still serialize an extract/create sequence on a context.
+    //
+
+    Previous = Context->CommandLineW;
+    Context->CommandLineW = CommandLine;
+
+    if (Previous && Previous != EmptyCommandLine) {
+        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Previous);
+    }
+}
+
 VOID
 PerfectHashContextClearCommandLine(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    PALLOCATOR Allocator = Context->Allocator;
-
-    if (Context->CommandLineW && Context->CommandLineW != EmptyCommandLine) {
-        Allocator->Vtbl->FreePointer(Allocator,
-                                     (PVOID *)&Context->CommandLineW);
-    }
-    Context->CommandLineW = EmptyCommandLine;
+    AcquireSRWLockExclusive(&Context->CommandLineLock);
+    PerfectHashContextReplaceCommandLine(Context, EmptyCommandLine);
+    ReleaseSRWLockExclusive(&Context->CommandLineLock);
 }
 
 HRESULT
@@ -163,8 +182,13 @@ PerfectHashContextSaveCommandLine(
         return E_OUTOFMEMORY;
     }
     CopyMemory(Copy, CommandLine, Count * sizeof(WCHAR));
-    PerfectHashContextClearCommandLine(Context);
-    Context->CommandLineW = Copy;
+
+    if (!TryAcquireSRWLockExclusive(&Context->CommandLineLock)) {
+        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Copy);
+        return PH_E_CONTEXT_LOCKED;
+    }
+    PerfectHashContextReplaceCommandLine(Context, Copy);
+    ReleaseSRWLockExclusive(&Context->CommandLineLock);
     return S_OK;
 }
 
@@ -237,6 +261,8 @@ Return Value:
     if (!ARGUMENT_PRESENT(Context)) {
         return E_POINTER;
     }
+
+    InitializeSRWLock(&Context->CommandLineLock);
 
     //
     // Create Rtl and Allocator components.
