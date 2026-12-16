@@ -789,12 +789,15 @@ if(PERFECTHASH_HAS_CUDA)
         # Compile each distinct image once with the selected toolkit. Pass
         # paths as argument vectors and keep the corpus private to this run.
         # Recheck the chosen toolkit after a build directory is reused.
-        if(NOT DEFINED PH_TEST_PTXAS)
+        set(PERFECTHASH_TEST_PTXAS "" CACHE FILEPATH
+            "Optional ptxas override for the offline PTX test")
+        if(PERFECTHASH_TEST_PTXAS)
+            set(_ph_test_ptxas "${PERFECTHASH_TEST_PTXAS}")
+        else()
             unset(_ph_test_ptxas CACHE)
             find_program(_ph_test_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}" NO_DEFAULT_PATH)
-            set(PH_TEST_PTXAS "${_ph_test_ptxas}")
         endif()
-        if(PH_TEST_PTXAS AND NOT CMAKE_CROSSCOMPILING)
+        if(_ph_test_ptxas AND NOT CMAKE_CROSSCOMPILING)
             set(ph_cubin_test "${CMAKE_CURRENT_BINARY_DIR}/test_ptx_cubins.py")
             file(WRITE "${ph_cubin_test}" [=[
 # Copyright (c) 2026 Trent Nelson
@@ -829,7 +832,7 @@ with tempfile.TemporaryDirectory(dir=".") as directory:
 ]=])
             add_test(NAME perfecthash.cuda.ptx_cubin
                 COMMAND "${Python3_EXECUTABLE}" -B "${ph_cubin_test}"
-                        "$<TARGET_FILE:perfecthash_cuda_ptx_emit_tests>" "${PH_TEST_PTXAS}")
+                        "$<TARGET_FILE:perfecthash_cuda_ptx_emit_tests>" "${_ph_test_ptxas}")
             set_tests_properties(perfecthash.cuda.ptx_cubin PROPERTIES
                 LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
                 TIMEOUT 600 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
