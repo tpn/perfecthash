@@ -1,0 +1,185 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    emit.cpp
+
+Abstract:
+
+    Specialize an offline classifier for one static IPv4 rule set.
+    Write its compile-time constants and the contents of array entry zero.
+
+--*/
+
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+void Check(int32_t Code)
+{
+    if (Code < 0) {
+        throw std::runtime_error("PerfectHash error " + std::to_string(Code));
+    }
+}
+
+std::vector<uint32_t> ReadKeys(const char *Path)
+{
+    std::ifstream File(Path, std::ios::binary);
+    std::vector<uint32_t> Keys;
+    uint8_t Bytes[4];
+    while (File.read(reinterpret_cast<char *>(Bytes), sizeof(Bytes))) {
+        if (Keys.size() == 5000000) {
+            throw std::length_error("at most five million IPv4 rules");
+        }
+        Keys.push_back((uint32_t(Bytes[0]) << 24) |
+                       (uint32_t(Bytes[1]) << 16) |
+                       (uint32_t(Bytes[2]) << 8) | Bytes[3]);
+    }
+    if (File.bad() || !File.eof() || File.gcount() || Keys.size() < 2) {
+        throw std::runtime_error("invalid IPv4 fixture");
+    }
+    std::sort(Keys.begin(), Keys.end());
+    if (std::adjacent_find(Keys.begin(), Keys.end()) != Keys.end()) {
+        throw std::invalid_argument("duplicate address");
+    }
+    return Keys;
+}
+
+void WriteNew(const char *Path, const void *Data, size_t Bytes)
+{
+    auto File = std::fopen(Path, "wbx");
+    if (!File) {
+        throw std::runtime_error("expected a new output file");
+    }
+    auto Written = std::fwrite(Data, 1, Bytes, File);
+    if (std::fclose(File) || Written != Bytes) {
+        throw std::runtime_error("failed to write output");
+    }
+}
+
+void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
+          const char *Header, const char *Output)
+{
+    PH_ONLINE_JIT_CONTEXT *Context{};
+    Check(PhOnlineJitOpen(&Context));
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+        Owner(Context, PhOnlineJitClose);
+    Check(PhOnlineJitSetMaxConcurrency(Context, 1));
+    Check(PhOnlineJitSetDeterministicRngSeed(Context, 43, 1));
+
+    PH_ONLINE_JIT_TABLE *Table{};
+    const uint32_t Mode = Pilot ? PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
+                                : PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+    const uint32_t Flags = Mode | PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
+        (Pilot ? 0 : PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16);
+    Check(PhOnlineJitCreateTable32Ex(Context, PhOnlineJitHashXorShiftMultiplyRX,
+                                     Keys.data(), Keys.size(), Flags, &Table));
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        Release(Table, PhOnlineJitReleaseTable);
+
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+    D.SizeOfStruct = sizeof(D);
+    Check(PhOnlineJitGetCudaTableDescriptor(Table, &D));
+    void *Data{};
+    size_t Bytes{};
+    Check(PhOnlineJitGetCudaTableData(Table, &Data, &Bytes, nullptr, nullptr));
+    std::unique_ptr<void, decltype(&PhOnlineJitFreeCudaTableData)>
+        Free(Data, PhOnlineJitFreeCudaTableData);
+    const auto &Info = D.Info;
+    if (D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
+        D.Flags != Mode || Info.KeySizeInBytes != 4 ||
+        Info.NumberOfKeys != Keys.size() || Bytes != D.TableDataSizeInBytes ||
+        !Bytes || Bytes > (1u << 27) || Info.AssignedElementSizeInBytes !=
+            (Pilot ? 1u : 4u)) {
+        throw std::runtime_error("unsupported table representation");
+    }
+    if (Pilot) {
+        if (!D.NumParts || !Info.HashMask ||
+            uint64_t(D.NumParts) * Info.HashMask + 4ull * D.RemapCount != Bytes ||
+            uint64_t(D.NumParts) * D.SlotsPerPart != Keys.size() + D.RemapCount ||
+            Keys.size() + D.RemapCount > UINT32_MAX) {
+            throw std::runtime_error("unexpected CompactPilot dimensions");
+        }
+    } else if (Info.HashFunctionId != PhOnlineJitHashXorShiftMultiplyRX ||
+               uint64_t(D.SecondOffset) + Info.HashMask >= Bytes / 4) {
+        throw std::runtime_error("unexpected Chm01 representation");
+    }
+
+    // Zero-filled maps fail open until the ready word is set. Padding rounds
+    // the pilot byte array up to the next word before the verification keys.
+    const size_t Words = (Bytes + 3) / 4;
+    std::vector<uint32_t> Image(1 + Words + Keys.size());
+    Image[0] = 1;
+    std::memcpy(Image.data() + 1, Data, Bytes);
+    std::vector<bool> Seen(Keys.size());
+    for (auto Key : Keys) {
+        uint32_t Slot{};
+        Check(PhOnlineJitIndex32(Table, Key, &Slot));
+        if (Slot >= Keys.size() || Seen[Slot]) {
+            throw std::logic_error("non-unique member slot");
+        }
+        Seen[Slot] = true;
+        Image[1 + Words + Slot] = Key;
+    }
+
+    std::ostringstream Constants;
+    Constants.exceptions(std::ios::badbit | std::ios::failbit);
+    Constants << "/*++\nCopyright (c) 2026 Trent Nelson\n"
+              << "SPDX-License-Identifier: Apache-2.0\n--*/\n";
+    auto Define = [&](const char *Name, uint32_t Value) {
+        Constants << "#define " << Name << ' ' << Value << "U\n";
+    };
+    Define("USE_PILOT", Pilot);
+    Define("RULE_COUNT", static_cast<uint32_t>(Keys.size()));
+    Define("INDEX_WORDS", static_cast<uint32_t>(Words));
+    Define("SEED_ONE", Info.Seed1);
+    Define("SEED_TWO", Info.Seed2);
+    if (Pilot) {
+        Define("PARTS", D.NumParts);
+        Define("BUCKETS", Info.HashMask);
+        Define("SLOTS", D.SlotsPerPart);
+        Define("REMAPS", D.RemapCount);
+    } else {
+        Define("SHIFT", Info.Seed3 & 31);
+        Define("FIRST_XOR", (Info.Seed3 >> 8) & 31);
+        Define("SECOND_XOR", (Info.Seed3 >> 16) & 31);
+        Define("HASH_MASK", Info.HashMask);
+        Define("SECOND_OFFSET", D.SecondOffset);
+        Define("INDEX_MASK", Info.IndexMask);
+    }
+    const auto Text = Constants.str();
+    WriteNew(Header, Text.data(), Text.size());
+    WriteNew(Output, Image.data(), Image.size() * 4);
+    std::cout << "rules=" << Keys.size() << " index_bytes=" << Bytes
+              << " map_value_bytes=" << Image.size() * 4 << '\n';
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+try {
+    if (argc != 5 || (std::string(argv[1]) != "pilot" &&
+                      std::string(argv[1]) != "chm")) {
+        throw std::invalid_argument("usage: emit-ipv4 chm|pilot keys header map");
+    }
+    Emit(std::string(argv[1]) == "pilot", ReadKeys(argv[2]), argv[3], argv[4]);
+    return 0;
+} catch (const std::exception &Error) {
+    std::cerr << Error.what() << '\n';
+    return 1;
+}

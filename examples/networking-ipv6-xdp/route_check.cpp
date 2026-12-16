@@ -9,17 +9,20 @@ Module Name:
 
 Abstract:
 
-    Compare two scalar longest-prefix oracles on offline routing fixtures.
+    Compare longest-prefix lookup strategies on offline routing fixtures.
 
 --*/
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#ifdef _WIN32
 #include <filesystem>
+#endif
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -49,6 +52,102 @@ unsigned Bit(const Address &Key, unsigned Position)
 {
     return (Key[Position / 8] >> (7 - Position % 8)) & 1;
 }
+
+constexpr Id BranchFlag = Id{1} << 31;
+
+// Insertion in ascending prefix length lets each expansion overwrite only
+// shorter matches. A new subtable inherits the parent's default rule.
+template<unsigned First, unsigned Next>
+class Expanded {
+    static constexpr size_t Fanout = size_t{1} << Next;
+    using Node = std::array<Id, Fanout>;
+    std::vector<Id> Root = std::vector<Id>(size_t{1} << First);
+    std::vector<Node> Children;
+
+    static unsigned FirstIndex(const Address &Key)
+    {
+        if constexpr (First == 24) {
+            return (unsigned(Key[0]) << 16) | (unsigned(Key[1]) << 8) | Key[2];
+        } else {
+            static_assert(First == 8);
+            return Key[0];
+        }
+    }
+
+    static unsigned NextIndex(const Address &Key, unsigned Position)
+    {
+        static_assert(Next == 4 || Next == 8);
+        return (Key[Position / 8] >> (8 - Next - Position % 8)) & (Fanout - 1);
+    }
+
+public:
+    explicit Expanded(const std::vector<Route> &Routes)
+    {
+        if (Routes.size() >= BranchFlag) {
+            throw std::length_error("payload exceeds 31 bits");
+        }
+        unsigned Previous = 0;
+        Id Value = 0;
+        for (const auto &Entry : Routes) {
+            if (Entry.Length < Previous ||
+                Entry.Length > (First == 24 ? 32 : 128) ||
+                Mask(Entry.Network, Entry.Length) != Entry.Network) {
+                throw std::invalid_argument(
+                    "expected canonical routes ordered by length");
+            }
+            Previous = Entry.Length;
+            const unsigned Index = FirstIndex(Entry.Network);
+            ++Value;
+            if (Entry.Length <= First) {
+                std::fill_n(Root.begin() + Index, 1u << (First - Entry.Length), Value);
+                continue;
+            }
+
+            Id *Slot = &Root[Index];
+            for (unsigned Pos = First; Pos < Entry.Length; Pos += Next) {
+                if (!(*Slot & BranchFlag)) {
+                    if (Children.size() >= BranchFlag) {
+                        throw std::length_error("too many subtables");
+                    }
+                    Node Child;
+                    Child.fill(*Slot);
+                    *Slot = BranchFlag | static_cast<Id>(Children.size());
+                    Children.push_back(Child);
+                    // Slot may be invalid after push_back.
+                    Slot = &Children.back()[NextIndex(Entry.Network, Pos)];
+                } else {
+                    const Id Child = *Slot ^ BranchFlag;
+                    Slot = &Children[Child][NextIndex(Entry.Network, Pos)];
+                }
+                if (Entry.Length <= Pos + Next) {
+                    std::fill_n(Slot, 1u << (Pos + Next - Entry.Length), Value);
+                    break;
+                }
+            }
+        }
+        Children.shrink_to_fit();
+    }
+
+    Id Find(const Address &Key) const
+    {
+        Id Value = Root[FirstIndex(Key)];
+        unsigned Pos = First;
+        while (Value & BranchFlag) {
+            Value = Children[Value ^ BranchFlag][NextIndex(Key, Pos)];
+            Pos += Next;
+        }
+        return Value;
+    }
+
+    size_t Bytes() const
+    {
+        return sizeof(*this) + Root.capacity() * sizeof(Id) +
+               Children.capacity() * sizeof(Node);
+    }
+};
+
+using Dir248 = Expanded<24, 8>;
+using Multibit = Expanded<8, 4>;
 
 class Radix {
     struct Node {
@@ -150,7 +249,13 @@ public:
     }
 };
 
-std::vector<Route> Read(const std::filesystem::path &Path, unsigned Width)
+#ifdef _WIN32
+using FilePath = std::filesystem::path;
+#else
+using FilePath = const char *;
+#endif
+
+std::vector<Route> Read(FilePath Path, unsigned Width)
 {
     std::ifstream Input(Path, std::ios::binary);
     std::vector<Route> Routes;
@@ -178,8 +283,20 @@ void Check(const std::vector<Route> &Routes, unsigned Width)
         Oracle.Insert(Entry, ++Value);
     }
     Tiers Split(Routes);
+    Multibit Nibbles(Routes);
+    std::optional<Dir248> Direct;
+    if (Width == 4) {
+        Direct.emplace(Routes);
+    }
+    std::cout << "Multibit bytes=" << Nibbles.Bytes();
+    if (Direct) {
+        std::cout << " DIR-24-8 bytes=" << Direct->Bytes();
+    }
+    std::cout << '\n';
     auto Compare = [&](const Address &Key) {
-        if (Split.Find(Key) != Oracle.Find(Key)) {
+        const auto Expected = Oracle.Find(Key);
+        if (Split.Find(Key) != Expected || Nibbles.Find(Key) != Expected ||
+            (Direct && Direct->Find(Key) != Expected)) {
             throw std::logic_error("longest match differs");
         }
     };
@@ -220,10 +337,17 @@ void Test()
         }
     }
     Routes.erase(Routes.begin());
-    if (Tiers(Routes).Find(Address{0x80}) || Split.Find({}) != 129) {
+    Radix Oracle;
+    Id Value = 0;
+    for (const auto &Entry : Routes) {
+        Oracle.Insert(Entry, ++Value);
+    }
+    if (Oracle.Find(Address{0x80}) || Tiers(Routes).Find(Address{0x80}) ||
+        Multibit(Routes).Find(Address{0x80}) || Split.Find({}) != 129) {
         throw std::logic_error("miss or host route");
     }
-    Check({{{}, 0}, {{192, 0, 2}, 24}, {{192, 0, 2, 128}, 25},
+    Check({{{}, 0}, {{192, 0}, 13}, {{192, 0, 2}, 24},
+           {{192, 0, 2, 128}, 25}, {{192, 0, 2, 240}, 28},
            {{192, 0, 2, 255}, 32}}, 4);
 }
 

@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+"""Compile one static rule set and check the XDP section before offline replay."""
+
+import argparse
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+from test_rules import synthetic_rules
+
+
+def check_graph(code):
+    """Decode the supported little-endian BPF jump subset in instruction slots."""
+    slots = list(struct.iter_unpack("<BBhi", code))
+    if not slots or len(slots) > 4096:
+        raise ValueError("unexpected program size")
+    edges = {}
+    calls = 0
+    pc = 0
+    while pc < len(slots):
+        op, registers, offset, immediate = slots[pc]
+        following = pc + (2 if op == 0x18 else 1)
+        if op == 0x18 and (following > len(slots) or slots[pc + 1][:3] != (0, 0, 0)):
+            raise ValueError("bad immediate continuation")
+        if op == 0x95:
+            edges[pc] = []
+        elif op == 0x85:
+            if registers or immediate != 1:
+                raise ValueError("only map lookup is expected")
+            calls += 1
+            edges[pc] = [following]
+        elif op & 7 in (5, 6):
+            if op >> 4 in (8, 9):
+                raise ValueError("unsupported transfer")
+            delta = immediate if op == 0x06 else offset
+            edges[pc] = [following + delta]
+            if op >> 4:
+                edges[pc].append(following)
+        else:
+            edges[pc] = [following]
+        pc = following
+
+    # Count LDDW as one instruction and two slots. Walk in topological
+    # order rather than treating every backward jump as a cycle.
+    degree = dict.fromkeys(edges, 0)
+    for targets in edges.values():
+        for target in targets:
+            if target not in edges:
+                raise ValueError("invalid instruction target")
+            degree[target] += 1
+    if calls != 1 or [pc for pc in edges if not degree[pc]] != [0]:
+        raise ValueError("expected one helper and a single entry point")
+    ready = [0]
+    depths = {0: 1}
+    visited = 0
+    while ready:
+        pc = ready.pop()
+        visited += 1
+        for target in edges[pc]:
+            depths[target] = max(depths.get(target, 0), depths[pc] + 1)
+            degree[target] -= 1
+            if not degree[target]:
+                ready.append(target)
+    if visited != len(edges):
+        raise ValueError("cycle in XDP section")
+    longest = max(depths.values())
+    print(f"instructions={len(edges)} slots={len(slots)} longest={longest} calls={calls}",
+          flush=True)
+
+
+def run(*args, **kwargs):
+    subprocess.run(args, check=True, **kwargs)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("clang", "objdump", "objcopy",
+                 "bpf_include", "arch_include", "keys", "replay"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--emit", nargs=argparse.REMAINDER, required=True)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(dir=".") as directory:
+        out = Path(directory).resolve()
+        if args.keys == Path("synthetic"):
+            args.keys = out / "rules.bin"
+            args.keys.write_bytes(synthetic_rules())
+        exercise(args, out)
+
+
+def exercise(args, out):
+    source = Path(__file__).with_name("classifier.bpf.c")
+    for mode in ("chm", "pilot"):
+        prefix = out / mode
+        header = prefix.with_suffix(".h")
+        image = prefix.with_suffix(".bin")
+        elf = prefix.with_suffix(".o")
+        raw = prefix.with_suffix(".insns")
+        print(mode, flush=True)
+        run(*args.emit, mode, args.keys, header, image)
+        run(args.clang, "-target", "bpf", "-O2", "-g", "-Wall", "-Werror",
+            "-Werror=declaration-after-statement", "-I", args.arch_include,
+            "-I", args.bpf_include, "-include", header, "-c", source, "-o", elf)
+        run(args.objdump, "-dr", elf)
+        run(args.objcopy, "--dump-section", f"xdp={raw}", elf)
+        check_graph(raw.read_bytes())
+        run(*args.emit[:-1], args.replay, elf, image, args.keys)
+
+
+if __name__ == "__main__":
+    main()

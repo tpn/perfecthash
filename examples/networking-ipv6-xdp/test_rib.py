@@ -44,14 +44,16 @@ class RibTest(unittest.TestCase):
         for family, subtype, width in (("4", 2, 4), ("6", 4, 16)):
             with self.subTest(family=family), tempfile.TemporaryDirectory() as tmp:
                 rib = Path(tmp) / "rib.bz2"
-                output = Path(tmp) / "networks.bin"
-                # /32 ranks first by frequency, /0..14 fill the remaining
-                # lanes in order. /15 and /65 must not receive a lane.
+                name = "networks-\U0001f310.bin" if sys.platform == "win32" else "networks.bin"
+                output = Path(tmp) / name
+                # /32 ranks first by frequency. Only /64 is eligible
+                # among the two equally frequent long IPv6 prefixes.
                 lengths = list(range(16)) + [32]
                 if family == "6":
-                    lengths.append(65)
+                    lengths.extend((64, 65))
                 raw = record(subtype, 32, b"\x20\x01\x0d\xb8")
                 if family == "6":
+                    raw += record(subtype, 64, b"\x80" + bytes(7))
                     raw += record(subtype, 65, bytes(8) + b"\x80")
                 for n in reversed(lengths):
                     raw += record(subtype, n, bytes((n + 7) // 8))
@@ -67,11 +69,15 @@ class RibTest(unittest.TestCase):
                     if n == 32:
                         expected += b"\x20\x20\x01\x0d\xb8" + bytes(width - 4)
                         rows.append(f"{family},32,2,0")
+                    elif n == 64:
+                        expected += b"\x40\x80" + bytes(15)
+                        rows.append("6,64,2,1")
                     elif n == 65:
                         expected += b"\x41" + bytes(8) + b"\x80" + bytes(7)
                         rows.append("6,65,2,")
                     else:
-                        lane = n + 1 if n < 15 else ""
+                        pos = n + (2 if family == "6" else 1)
+                        lane = pos if pos < 16 else ""
                         rows.append(f"{family},{n},1,{lane}")
                 self.assertEqual(result.stdout.splitlines(), rows)
                 self.assertEqual(output.read_bytes(), expected)

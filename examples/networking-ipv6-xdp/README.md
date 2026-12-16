@@ -47,9 +47,89 @@ addresses per length. Even after a common match it checks all potentially
 longer lengths in the other tier. A binary radix trie independently checks
 both endpoints of every network and 4,096 pseudorandom addresses. Both
 collectors include /0, so use synthetic fixtures for genuine misses.
-This is a correctness check. It provides no throughput or verifier result.
+The same probes also check a multibit trie with an 8-bit root and
+4-bit strides. IPv4 adds a DIR-24-8 reference with a 64 MiB root and
+256-entry extension tables. These two indexes require canonical networks
+in nondecreasing prefix length and fewer than 2^31 routes. They reserve
+the high bit of each 32-bit entry for child references. The byte counts
+include vector capacities and the index objects, excluding the input,
+test oracles and allocator overhead. These checks measure no throughput.
 
 | Snapshot at 2025-12-01 00:00 UTC | Unique networks | Lengths | Top 16 through /64 | Longer than /64 |
 |---|---:|---:|---:|---:|
 | RouteViews v6 | 245,009 | 52 | 239,768 | 21 |
 | RouteViews v4 (route-views2) | 1,076,659 | 26 | 1,076,021 | 0 |
+
+## Synthetic exact keys
+
+```sh
+python3 make_flows.py build/rules --count 5000000
+```
+
+This creates a new directory with two headerless, network-order files.
+Each row of `ipv4.bin` is a four-byte address. Each row of `flows.bin` is a
+13-byte IPv4 source, destination, source port, destination port and protocol
+tuple. The ports together form a permutation of the input row numbers, so
+the tuples are unique and a protocol-only change guarantees a miss. This
+makes an easy projection for testing. Do not infer real flow compressibility
+from it. These files are offline lookup keys only.
+
+## Optional XDP bytecode test
+
+On little-endian 64-bit Linux, install the PerfectHash online SDK, Linux
+UAPI and libbpf headers, Clang with BPF support and LLVM object tools.
+Use a uBPF build with ELF support. The following commands use a standalone
+PerfectHash SDK under `$PH_SDK` and a separate local uBPF installation.
+
+```sh
+(
+set -e
+git clone https://github.com/iovisor/ubpf.git build/ubpf
+git -C build/ubpf switch --detach 59f74ef200ccb346a9d6e0b67bfc361f8afea12e
+cmake -S build/ubpf -B build/vm -DCMAKE_BUILD_TYPE=Release \
+  -DUBPF_ENABLE_INSTALL=ON -DUBPF_SKIP_EXTERNAL=ON \
+  -DUBPF_INSTALL_GIT_HOOKS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/build/sdk"
+cmake --build build/vm --target install
+cmake -S . -B build/xdp -DNETWORKING_TEST_XDP=ON \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${PH_SDK:?};$PWD/build/sdk"
+cmake --build build/xdp
+ctest --test-dir build/xdp --output-on-failure -V
+)
+```
+
+Override `BPF_CLANG`, `BPF_OBJDUMP`, `BPF_OBJCOPY`, `BPF_INCLUDE` (parent
+of `bpf/bpf_helpers.h`) or `ARCH_INCLUDE` (parent of `asm/types.h`) at
+configure time for nonstandard installations. The VM needs an available
+address below 4 GiB to represent the XDP context's data pointers.
+
+For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
+and writes a header and a matching map image to new files. It builds bipartite Chm01
+with 32-bit assignments and XorShiftMultiplyRX, or CompactPilot with a
+little-endian remap followed by packed pilot bytes. The latter uses four
+32-bit partial products for the high half of a 64-bit multiplication.
+The one-element array's value has a ready word, word-aligned index and
+one full 32-bit key per occupied slot. The payload is implicit in membership.
+The constants and image must come from the same invocation.
+
+`check_bpf.py` specializes `classifier.bpf.c` with each header, disassembles
+the object, checks the instruction graph, then runs the same ELF entry
+point in the uBPF interpreter with a simulated array lookup. Use verbose
+CTest output to inspect the disassembly. The test checks all 1,001
+members, mixed probes, every header truncation, unsupported headers,
+a missing map value and an uninitialized value. Only use this harness on
+trusted, locally generated objects.
+
+For the five-million-rule case, generate the files above, then reconfigure
+the same build. The index and image sizes printed exclude builder scratch
+and kernel overhead. Use freshly generated keys and a separate build tree.
+
+```sh
+cmake -S . -B build/xdp -DNETWORKING_IPV4_KEYS="$PWD/build/rules/ipv4.bin"
+ctest --test-dir build/xdp -R '^extra-xdp$' -V
+```
+
+The classifier drops matching source addresses in untagged, unfragmented
+IPv4 fixtures without IP options. Missing data, unsupported layouts,
+truncated frames and nonmembers pass. This example does no checksum
+validation. It never attaches to an interface. No kernel map allocation,
+verifier acceptance, JIT performance or line rate follows from these tests.
