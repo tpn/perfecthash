@@ -19,11 +19,12 @@ class RoundTrip(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "dim.parquet"
             keys = pa.array([1, 2], pa.uint64())
-            with patch("columnar.pq.write_table", side_effect=OSError):
-                with self.assertRaises(OSError):
-                    publish(tool, keys, path)
-            self.assertFalse(path.exists())
-            self.assertFalse(sidecar(path).exists())
+            for suffix, target in ((".parquet", "columnar.pq.write_table"),
+                                   (".arrow", "columnar.ipc.new_file")):
+                with patch(target, side_effect=OSError("write failed")):
+                    with self.assertRaisesRegex(OSError, "write failed"):
+                        publish(tool, keys, path.with_suffix(suffix))
+                self.assertEqual(list(Path(temp).iterdir()), [])
             sidecar(path).write_bytes(b"existing")
             with self.assertRaises(FileExistsError):
                 publish(tool, keys, path)
@@ -85,7 +86,7 @@ class RoundTrip(unittest.TestCase):
                     publish(tool, keys, path)
                 self.assertEqual(keys[0].as_py(), 9)
                 if suffix == ".arrow":
-                    with ipc.open_file(path) as reader:
+                    with path.open("rb") as stream, ipc.open_file(stream) as reader:
                         column = reader.read_all().column(0).to_pylist()
                 else:
                     column = pq.read_table(path).column(0).to_pylist()
@@ -119,12 +120,17 @@ class RoundTrip(unittest.TestCase):
                     table = pq.read_table(path)
                     pq.write_table(table.take([2, 0, 1]), path)
                 else:
-                    with ipc.open_file(path) as reader:
+                    with path.open("rb") as stream, ipc.open_file(stream) as reader:
                         table = reader.read_all().take([2, 0, 1])
-                    with ipc.new_file(path, table.schema) as writer:
-                        writer.write_table(table)
+                    with path.open("wb") as stream:
+                        with ipc.new_file(stream, table.schema) as writer:
+                            writer.write_table(table)
                 with self.assertRaisesRegex(ValueError, "ordered key"):
                     resolve(path)
+                with patch("columnar.shutil.copyfileobj") as copy:
+                    with self.assertRaisesRegex(ValueError, "ordered key"):
+                        probe(tool, path, root / "queries", root / "rows")
+                    copy.assert_not_called()
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX FIFOs")
     def test_fifo(self):
@@ -135,6 +141,13 @@ class RoundTrip(unittest.TestCase):
                                     capture_output=True, timeout=5)
             self.assertEqual(result.returncode, 1)
             self.assertIn(b"nonempty file", result.stderr)
+            dim = path.with_suffix(".arrow")
+            publish(tool, pa.array([1, 2, 3], pa.uint64()), dim)
+            path.replace(sidecar(dim))
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                probe(tool, dim, path, path.with_suffix(".rows"))
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                resolve(dim)
 
     def test_index(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -146,13 +159,13 @@ class RoundTrip(unittest.TestCase):
                 path = root / ("dim" + suffix)
                 publish(tool, keys, path)
                 if suffix == ".arrow":
-                    with ipc.open_file(path) as source:
+                    with path.open("rb") as stream, ipc.open_file(stream) as source:
                         col = source.get_batch(0).column(0)
                         self.assertTrue(col.dictionary.equals(keys))
                 else:
-                    parquet = pq.ParquetFile(path)
-                    col = parquet.read().column(0)
-                    encodings = parquet.metadata.row_group(0).column(0).encodings
+                    with pq.ParquetFile(path) as parquet:
+                        col = parquet.read().column(0)
+                        encodings = parquet.metadata.row_group(0).column(0).encodings
                     self.assertIn("RLE_DICTIONARY", encodings)
                 self.assertEqual(col.to_pylist(), keys.to_pylist())
                 out = root / ("rows" + suffix)

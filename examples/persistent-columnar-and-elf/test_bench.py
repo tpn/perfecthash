@@ -32,6 +32,15 @@ def test(writer, bench, stored, runtime):
             if result.returncode != 1 or b"differs from oracle" not in result.stderr:
                 raise RuntimeError("Expected oracle mismatch")
 
+        # The oracle alone cannot detect a duplicate that is never probed.
+        keys.write_bytes(struct.pack("<3Q", 1, 2, 2))
+        probes.write_bytes(struct.pack("<Q", 1))
+        oracle.write_bytes(struct.pack("<I", 0))
+        result = subprocess.run([bench, runtime, keys, probes, oracle],
+                                capture_output=True)
+        if result.returncode != 1 or b"duplicate" not in result.stderr.lower():
+            raise RuntimeError("Expected a duplicate-key failure")
+
 
 if __name__ == "__main__":
     test(*sys.argv[1:])

@@ -3,10 +3,12 @@
 """Write a dictionary of distinct dimension keys and bind its sidecar."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -39,8 +41,20 @@ def verify_keys(metadata, batches):
         raise ValueError("Missing or mismatched ordered key digest")
 
 
+@contextmanager
+def regular(path):
+    def opener(name, flags):
+        return os.open(name, flags | getattr(os, "O_NONBLOCK", 0))
+
+    with open(path, "rb", opener=opener) as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not info.st_size:
+            raise ValueError("Expected a nonempty regular file")
+        yield stream
+
+
 def digest(path):
-    with path.open("rb") as stream:
+    with regular(path) as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest().encode("ascii")
 
 
@@ -73,21 +87,23 @@ def publish(tool, keys, path):
         subprocess.run([tool, "build", raw, companion], check=True)
         metadata = {DIGEST: digest(companion), ORDER: digest(raw)}
         # Reuse the builder's input. The caller's mapping may have changed.
-        with pa.memory_map(str(raw), "r") as source:
+        # On Windows a writer traceback can keep the Arrow table alive.
+        # Read after the builder exits so cleanup never unlinks a live map.
+        open_input = pa.OSFile if os.name == "nt" else pa.memory_map
+        with open_input(str(raw), "r") as source:
             snapshot = pa.Array.from_buffers(pa.uint64(), source.size() // 8,
                                              [None, source.read_buffer()])
             if path.suffix == ".arrow":
                 codes = pa.array(range(len(snapshot)), type=pa.int32())
                 column = pa.DictionaryArray.from_arrays(codes, snapshot)
                 table = pa.table({"key": column}, metadata=metadata)
-                with ipc.new_file(staged, table.schema) as f:
-                    f.write_table(table)
-                del column
+                with staged.open("wb") as output:
+                    with ipc.new_file(output, table.schema) as writer:
+                        writer.write_table(table)
             else:
                 table = pa.table({"key": snapshot}, metadata=metadata)
-                pq.write_table(table, staged, use_dictionary=["key"])
-            # Release Arrow buffer owners before removing the file on Windows.
-            del table, snapshot
+                with staged.open("wb") as output:
+                    pq.write_table(table, output, use_dictionary=["key"])
 
         # Stage both on the destination filesystem. Make the dictionary
         # visible last and never replace an existing output.
@@ -101,7 +117,7 @@ def publish(tool, keys, path):
             raise
 
 
-def verify(path, index):
+def expected_digest(path):
     if path.suffix == ".arrow":
         with pa.memory_map(str(path), "r") as source:
             reader = ipc.open_file(source)
@@ -114,23 +130,31 @@ def verify(path, index):
             verify_keys(metadata, reader.iter_batches())
     else:
         raise ValueError("Use .parquet or .arrow")
-    if not metadata or metadata.get(DIGEST) != digest(index):
+    if not metadata or DIGEST not in metadata:
+        raise ValueError("Missing sidecar digest")
+    return metadata[DIGEST]
+
+
+def verify(index, expected):
+    if digest(index) != expected:
         raise ValueError("Missing or mismatched sidecar digest")
 
 
 def resolve(path):
     """Check an immutable pair that the caller keeps stable through use."""
     index = sidecar(path)
-    verify(path, index)
+    verify(index, expected_digest(path))
     return index
 
 
 def probe(tool, path, probes, rows):
     # The subprocess opens a path. Pin the verified bytes across that open.
-    with tempfile.TemporaryDirectory() as temp:
+    expected = expected_digest(path)
+    with tempfile.TemporaryDirectory(dir=rows.parent) as temp:
         index = Path(temp) / "index"
-        shutil.copyfile(sidecar(path), index)
-        verify(path, index)
+        with regular(sidecar(path)) as source, index.open("xb") as output:
+            shutil.copyfileobj(source, output)
+        verify(index, expected)
         subprocess.run([tool, "probe", index, probes, rows], check=True)
 
 

@@ -99,6 +99,9 @@ try {
             const auto Begin = thrust::make_transform_iterator(
                 thrust::make_counting_iterator(Row(0)), InputPair{Keys.Data});
             Map.insert_async(Begin, Begin + Count, S);
+            if (T.Warmup) {
+                Require(Map.size(cuda::stream_ref{S}) == Count, "Duplicate key");
+            }
             auto Ref = Map.ref(cuco::find);
             Measure(Start, CucoIndex<decltype(Ref)>{Ref}, Count,
                     Map.capacity() * sizeof(Pair));
