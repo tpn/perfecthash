@@ -39,7 +39,10 @@ python3 -c 'import struct; print(struct.unpack("<3I", open("rows", "rb").read())
 
 Use `dim.arrow` and a fresh output path for Arrow IPC. Input arrays are
 nonempty, headerless little-endian uint64. Build keys must be unique.
-The companion path is the dictionary path plus `.ph`. The writer records
+The helper stages both files in the destination directory and uses POSIX
+hard links to publish the dictionary last. It requires a filesystem with
+hard links and one publisher per path. The companion path is the dictionary
+path plus `.ph`. The writer records
 its SHA-256 in the standard Parquet key-value metadata or Arrow schema
 metadata, which also appears in the IPC footer. The helper checks the digest
 before probing. This scan costs O(file size) and must be charged separately.
@@ -73,3 +76,60 @@ Use trusted file pairs, protect them from replacement and truncation
 through the last probe, and regenerate both files after rewriting a
 dimension. A digest does not authenticate a writer. Use new output names
 and publish completed files together. Discard partial output on failure.
+
+## Optional CUDA reader and comparisons
+
+Configure the standalone project with `-DPH_WITH_CUDA=ON` and your
+`CMAKE_CUDA_ARCHITECTURES`. With tests enabled, the CUDA tests require a
+device and Python 3.8+. Add `-DPH_WITH_CUFILE=ON` for the Linux cuFile
+library and a compatible filesystem. The reader borrows pointers derived
+from one device allocation. No pointers are stored or patched in the file.
+
+```sh
+build/dictionary-gpu probe dim.parquet.ph queries gpu-rows
+cmp rows gpu-rows
+build/dictionary-gpu cufile dim.parquet.ph queries storage-rows
+cmp rows storage-rows
+```
+
+Both commands assume a verified, immutable companion file. The first submits
+a single `cudaMemcpyAsync` for the entire mapped image. Pageable input can
+require blocking host staging. The second uses `cuFileRead` on the same open
+file descriptor as the mapping. Success alone cannot establish a direct
+storage path because the driver can select compatibility mode.
+
+To compare with runtime-built maps, add `-DPH_WITH_ABSL=ON` with an
+installed Abseil CMake package or set `-DCUCO_ROOT=/path/to/cuCollections`
+with CUDA enabled. Set `CCCL_ROOT` if cuCollections needs a separate CCCL
+checkout. Build all selected targets. Use the same distinct build column,
+probe column and independent expected row file for every comparison.
+
+```sh
+python3 -c 'import struct; open("oracle", "xb").write(struct.pack("<3I", 1, 2**32-1, 0))'
+build/bench mmap dim.parquet.ph queries oracle
+build/bench absl keys queries oracle
+build/bench-gpu dma dim.parquet.ph queries oracle
+build/bench-gpu cuco5 keys queries oracle
+```
+
+The cuco suffix selects a load factor from 0.4 through 0.9. This reference
+reserves the maximum key, so exclude that value from both input columns
+when comparing with cuco. Every measured pass must match the oracle.
+
+Each process runs one untimed setup and probe to warm libraries, the file
+cache and the CUDA context. The timed run starts with a fresh mapping.
+Setup includes mapping and header checks or runtime map construction.
+On the GPU it includes allocation, transfer of the index or raw keys, and
+stream synchronization. Probes and output space are already resident.
+The first pass includes any remaining faults. Eleven subsequent passes
+measure reuse. Every GPU pass includes a stream wait. Output downloads and
+oracle checks occur outside the timers between passes. The CSV reports
+nanoseconds and resident data bytes, including the complete padded sidecar,
+the Abseil object and allocation, or cuco capacity times pair size. The
+cuco example also holds 8 × N bytes of input keys during the trial. Account
+for these separately when comparing peak device allocation.
+
+For K passes, compare setup + first + (K − 1) × median resident time.
+The reader does no construction, but the writer, integrity scan and file
+cache state still matter. Measure the writer and digest policy separately.
+These warm trials exclude SQL planning, decoding and cold storage I/O.

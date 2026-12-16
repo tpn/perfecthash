@@ -69,7 +69,24 @@ int main()
             const Row Result = Broken.Find(K);
             Require(Result == Miss || Keys.at(Result) == K, "Bad remap");
         }
-        std::fill(Corrupt.begin() + Index.L.Rows, Corrupt.end(), 0xff);
-        Require(Broken.Find(Keys.front()) == Miss, "Invalid row id");
+        // Keep the pilots and keys intact. UINT32_MAX would already be
+        // indistinguishable from a miss even without the bounds check.
+        auto BadRows = Bytes;
+        const Row Invalid = Row(N);
+        for (size_t I = 0; I < N; ++I) {
+            std::memcpy(BadRows.data() + Index.L.Rows + I * sizeof(Row),
+                        &Invalid, sizeof(Invalid));
+        }
+        const View BadIndex(BadRows.data(), BadRows.size());
+        for (auto K : Keys) {
+            Require(BadIndex.Find(K) == Miss, "Invalid row id");
+        }
+        // Test geometry independently of accidental checksum damage.
+        auto BadHeader = Index.H;
+        BadHeader.Parts = UINT32_MAX;
+        BadHeader.Buckets = UINT32_MAX;
+        BadHeader.Checksum = Checksum(BadHeader);
+        std::memcpy(Bytes.data(), &BadHeader, sizeof(BadHeader));
+        Reject([&] { View(Bytes.data(), Bytes.size()); });
     }
 }

@@ -4,6 +4,7 @@
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -36,18 +37,28 @@ def publish(tool, keys, path):
         raw = Path(temp) / "keys"
         with raw.open("wb") as stream:
             stream.write(keys.buffers()[1].slice(keys.offset * 8, len(keys) * 8))
-        subprocess.run([tool, "build", raw, index], check=True)
-    metadata = {DIGEST: digest(index)}
-    if path.suffix == ".arrow":
-        codes = pa.array(range(len(keys)), type=pa.int32())
-        column = pa.DictionaryArray.from_arrays(codes, keys)
-        table = pa.table({"key": column}, metadata=metadata)
-        with path.open("xb") as stream, ipc.new_file(stream, table.schema) as f:
-            f.write_table(table)
-    else:
-        table = pa.table({"key": keys}, metadata=metadata)
-        with path.open("xb") as stream:
-            pq.write_table(table, stream, use_dictionary=["key"])
+        staged = Path(temp) / "dictionary"
+        companion = Path(temp) / "index"
+        subprocess.run([tool, "build", raw, companion], check=True)
+        metadata = {DIGEST: digest(companion)}
+        if path.suffix == ".arrow":
+            codes = pa.array(range(len(keys)), type=pa.int32())
+            column = pa.DictionaryArray.from_arrays(codes, keys)
+            table = pa.table({"key": column}, metadata=metadata)
+            with ipc.new_file(staged, table.schema) as f:
+                f.write_table(table)
+        else:
+            table = pa.table({"key": keys}, metadata=metadata)
+            pq.write_table(table, staged, use_dictionary=["key"])
+
+        # Stage both on the destination filesystem. Make the dictionary
+        # visible last and never replace an existing output.
+        os.link(companion, index)
+        try:
+            os.link(staged, path)
+        except OSError:
+            index.unlink()
+            raise
 
 
 def resolve(path):

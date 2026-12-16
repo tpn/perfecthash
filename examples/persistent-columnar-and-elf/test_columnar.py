@@ -8,11 +8,26 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from columnar import ipc, pa, pq, publish, resolve, sidecar
 
 
 class RoundTrip(unittest.TestCase):
+    def test_failed_publication(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "dim.parquet"
+            keys = pa.array([1, 2], pa.uint64())
+            with patch("columnar.pq.write_table", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    publish(tool, keys, path)
+            self.assertFalse(path.exists())
+            self.assertFalse(sidecar(path).exists())
+            sidecar(path).write_bytes(b"existing")
+            with self.assertRaises(FileExistsError):
+                publish(tool, keys, path)
+            self.assertEqual(sidecar(path).read_bytes(), b"existing")
+
     def test_index(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

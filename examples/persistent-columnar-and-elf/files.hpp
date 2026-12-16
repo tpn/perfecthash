@@ -13,11 +13,12 @@ namespace persistent {
 
 struct Mapping {
     const uint8_t *Data;
+    int Fd;
     size_t Size;
 
     explicit Mapping(const char *Name)
     {
-        const int Fd = open(Name, O_RDONLY | O_CLOEXEC);
+        Fd = open(Name, O_RDONLY | O_CLOEXEC);
         Require(Fd >= 0, "Cannot open input");
         struct stat Info{};
         if (fstat(Fd, &Info) || !S_ISREG(Info.st_mode) || Info.st_size <= 0) {
@@ -26,14 +27,20 @@ struct Mapping {
         }
         Size = size_t(Info.st_size);
         auto *Address = mmap(nullptr, Size, PROT_READ, MAP_PRIVATE, Fd, 0);
-        close(Fd);
-        Require(Address != MAP_FAILED, "Cannot map file");
+        if (Address == MAP_FAILED) {
+            close(Fd);
+            throw std::runtime_error("Cannot map file");
+        }
         Data = static_cast<const uint8_t *>(Address);
     }
 
     Mapping(const Mapping &) = delete;
     Mapping &operator=(const Mapping &) = delete;
-    ~Mapping() { munmap(const_cast<uint8_t *>(Data), Size); }
+    ~Mapping()
+    {
+        munmap(const_cast<uint8_t *>(Data), Size);
+        close(Fd);
+    }
 };
 
 template<class T>
