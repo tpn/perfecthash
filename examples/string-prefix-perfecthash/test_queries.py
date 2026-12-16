@@ -333,6 +333,19 @@ class QueryTest(unittest.TestCase):
         for gap in ("  ", " A", "A ", "~~"):
             self.assertEqual(miss(pairs - {gap}, 2), gap)
 
+    def test_dense_edits(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        alphabet = [chr(c) for c in range(33, 127)]
+        pairs = {a + b for a in alphabet for b in alphabet}
+        # Two spaces would need two edits. Every single space is reachable.
+        misses = module["dense_misses"](2, pairs, "", [])
+        self.assertEqual(
+            set(misses), {c + " " for c in alphabet} | {" " + c for c in alphabet}
+        )
+        keys = set(alphabet) | {" /", " a" + "x" * 4096}
+        terminals = module["shortest_prefixes"](keys)
+        self.assertEqual(module["dense_misses"](1, keys, "/payload", terminals), [])
+
     def test_dense_exact(self):
         self.check_dense("exact", b"")
 
@@ -424,8 +437,21 @@ class QueryTest(unittest.TestCase):
                     self.assertTrue(140 < short < 190, short)
                 else:
                     self.assertTrue(0 < short < 80, short)
+            # Comparable widths also need access to space mutations.
+            keys.write_bytes(b"\n".join(alphabet[1:] + [b" " + c for c in alphabet[1:]]))
+            probe = command.copy()
+            probe[4] = str(Path(root) / "adjacent")
+            probe[-1] = "200"
+            subprocess.run(probe, check=True)
+            rows = (Path(probe[4]) / "queries.tsv").read_bytes().splitlines()
             if suffix:
-                # A space is never selected randomly. Put neighbors last.
+                # The " /" prefix covers the one-byte space mutation.
+                self.assertEqual(rows.count(b"4294967295\t  " + suffix), 190)
+            else:
+                self.assertTrue(50 < rows.count(b"4294967295\t ") < 140)
+
+            if suffix:
+                # Only one pair is missing. Put its neighbors last.
                 gap = b"  "
                 almost = sorted((k for k in pairs if k != gap), key=lambda k: b" " in k)
                 keys.write_bytes(b"\n".join(almost))
@@ -456,6 +482,7 @@ class QueryTest(unittest.TestCase):
                 keys.write_bytes(b"\n".join(dense))
                 probe = command.copy()
                 probe[4] = str(Path(root) / "several")
+                probe[-1] = "4000"
                 subprocess.run(probe, check=True)
                 stream = Path(probe[4]) / "queries.tsv"
                 misses = {

@@ -11,6 +11,7 @@ import random
 import sys
 from bisect import bisect_right
 from collections import Counter, defaultdict
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -58,7 +59,7 @@ def shortest_prefixes(keys):
 def has_neighbor(head, group, ids):
     # Scan small groups. For larger groups there are only 94 other
     # printable bytes per position to look up in the original dictionary.
-    if len(group) <= 94 * len(head):
+    if group is not None and len(group) <= 94 * len(head):
         for key in group:
             diff = (a != b for a, b in zip(key, head))
             if any(diff) and not any(diff):
@@ -70,6 +71,24 @@ def has_neighbor(head, group, ids):
                 if chr(code) != original and before + chr(code) + after in ids:
                     return True
     return False
+
+
+def dense_misses(width, ids, suffix, terminals):
+    # Called only for widths with at least 94**width keys. The arena
+    # bounds width to four, so the search visits at most (95/94)**4
+    # times as many strings as there are keys of this length.
+    alphabet = "".join(map(chr, range(32, 127)))
+    misses = []
+    for chars in product(alphabet, repeat=width):
+        head = "".join(chars)
+        if head in ids:
+            continue
+        query = head + suffix
+        if suffix and prefix_length(terminals, query):
+            continue
+        if has_neighbor(head, None, ids):
+            misses.append(query)
+    return misses
 
 
 def apply_edit(edit, suffix):
@@ -340,23 +359,7 @@ def main():
     terminals = []
     verified = None
     full = set()
-    dense = set()
-    if args.miss:
-        counts = Counter(map(len, keys))
-        # A width can cover every non-space string yet admit space
-        # mutations. Retrying across widths then overweights long keys.
-        length, nonspace, capacity = 1, 94, 95
-        while nonspace <= len(keys):
-            if not suffix and counts[length] == capacity:
-                full.add(length)
-            elif counts[length] >= nonspace and lengths[-1] > 2 * length:
-                dense.add(length)
-            nonspace *= 94
-            capacity *= 95
-            length += 1
-        if len(full) == len(lengths):
-            parser.error("no single-byte mutation gives a miss")
-    candidates = [k for k in keys if len(k) not in full] if full else keys
+    dense = {}
     if args.miss and suffix:
         terminals = shortest_prefixes(keys)
         probe = prefix_probe(terminals, suffix, terminals)
@@ -364,6 +367,25 @@ def main():
             verified = prefix_miss(terminals, ids, suffix)
             if verified is None:
                 parser.error("no single-byte mutation gives a miss")
+    if args.miss:
+        counts = Counter(map(len, keys))
+        # Non-space edits alone may never escape a dense width.
+        length, nonspace, capacity = 1, 94, 95
+        while nonspace <= len(keys):
+            if counts[length] == capacity:
+                full.add(length)
+            elif counts[length] >= nonspace:
+                pool = dense_misses(length, ids, suffix, terminals)
+                if pool:
+                    dense[length] = pool
+                else:
+                    full.add(length)
+            nonspace *= 94
+            capacity *= 95
+            length += 1
+        if len(full) == len(lengths):
+            parser.error("no single-byte mutation gives a miss")
+    candidates = [k for k in keys if len(k) not in full] if full else keys
 
     # Without nested keys a nonzero edit cannot preserve a shorter
     # terminal. is_miss still checks the edited query in every case.
@@ -386,22 +408,6 @@ def main():
     rng = random.Random(1701)
     fallback = []
     sampled = False
-    gaps = {}
-
-    def short_miss(key):
-        # Retry this key with space before redrawing a much longer key.
-        # Ordinary draws still reach all lengths in the dictionary.
-        for _ in range(32):
-            q = mutate(rng, key, suffix, 32, None, guard, singles)
-            if q is not None and is_miss(q):
-                return q
-        if suffix:
-            edit = prefix_probe([key], suffix, terminals)
-            return apply_edit(edit, suffix) if edit else None
-        width = len(key)
-        if width not in gaps:
-            gaps[width] = exact_miss(ids, width)
-        return gaps[width]
 
     def query(miss):
         nonlocal sampled, verified
@@ -412,12 +418,11 @@ def main():
             return missing, rng.choice(fallback)
         for _ in range(1000):
             key = rng.choice(candidates)
-            q = mutate(rng, key, suffix, 33, None, guard, singles)
-            if q is None or not is_miss(q):
-                if len(key) not in dense:
-                    continue
-                q = short_miss(key)
-                if q is None:
+            if len(key) in dense:
+                q = rng.choice(dense[len(key)])
+            else:
+                q = mutate(rng, key, suffix, 33, None, guard, singles)
+                if q is None or not is_miss(q):
                     continue
             if not sampled:
                 if oracle(q) != missing:

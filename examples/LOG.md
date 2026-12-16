@@ -202,3 +202,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 retried rejected short edits locally in mixed-width
   dictionaries. Checked exact and longest workloads with both rare
   and common long keys. Kept ordinary sampling for sparse lengths.
+- 2026-12-15 replaced short-length retries with direct sampling from
+  reachable misses for densely populated lengths. Tested adjacent
+  lengths, all non-space pairs and prefix coverage by the suffix.

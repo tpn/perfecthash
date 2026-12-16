@@ -81,13 +81,16 @@ more mutations including space. It pools up to 32 verified misses,
 reports the pool size and draws subsequent misses from it. A small
 pool can skew timings. Exact keys contribute lexical gaps from up to
 eight unsaturated lengths. The pool excludes queries longer than
-twice the shortest pooled miss. Exact miss sampling skips lengths
-with no possible miss. A width L with at least 94^L keys could cover
-every non-space string of that length. If keys longer than 2L are
-present, both modes retry a rejected mutation at that width up to 32
-times with spaces allowed. Then exact tries a lexical gap at that width
-and prefix tries the two endpoints of the chosen key. This avoids
-drawing only long misses when a short miss requires a space.
+twice the shortest pooled miss.
+
+A length L with at least `94^L` keys could cover every non-space
+string of that length. For these dense lengths the generator lists
+all reachable one-byte misses, including space edits, and samples
+them uniformly when that length is drawn. Both modes exclude dense
+lengths with no legal miss. The arena bounds L to four in this case.
+This keeps longer lengths eligible without forcing all misses onto
+them when only a space edit can produce a short miss.
+
 The prefix generator samples up to 32 endpoint
 mutations of the shortest prefixes to establish feasibility. If that
 fails or it needs a reusable miss, it tries up to 32 more mutations

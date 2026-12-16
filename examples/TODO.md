@@ -183,3 +183,4 @@
 - [x] Retain compact feasibility edits and reject one-byte terminals early.
 - [x] Avoid amplifying long keys when short exact misses require spaces.
 - [x] Preserve long-key traffic while recovering dense short misses.
+- [x] Sample admissible dense misses directly and skip covered lengths.
