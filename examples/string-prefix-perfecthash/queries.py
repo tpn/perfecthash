@@ -85,7 +85,7 @@ def prefix_probe(terminals, suffix):
     return None
 
 
-def prefix_miss(terminals, ids, suffix):
+def prefix_miss(terminals, ids, suffix, best=None):
     # Traverse the trie one level at a time. A node is a contiguous
     # interval of terminals sharing the same first depth bytes. A missing
     # edge lets us mutate one child to a miss, whatever follows it.
@@ -95,7 +95,8 @@ def prefix_miss(terminals, ids, suffix):
     shortest = min(by_length)
     level = [(0, len(terminals))]
     depth = 0
-    best = None
+    if best and len(best) == shortest + len(suffix):
+        return best
     while level and (best is None or depth + len(suffix) < len(best)):
         children = []
         for start, stop in level:
@@ -108,24 +109,30 @@ def prefix_miss(terminals, ids, suffix):
                 ):
                     return head + suffix
             first = start
-            code = 32
+            gap = None
+            expected = 32
             while start < stop:
                 key = terminals[start]
-                if ord(key[depth]) != code:
-                    break
+                # Remember the gap but visit every occupied sibling.
+                # A later subtree may contain a much shorter miss.
+                code = ord(key[depth])
+                if expected < code and gap is None:
+                    gap = expected
+                expected = code + 1
                 end = start + 1
                 while end < stop and terminals[end][depth] == key[depth]:
                     end += 1
                 if len(key) > depth + 1:
                     children.append((start, end))
                 start = end
-                code += 1
-            if code < 127:
+            if gap is None and expected < 127:
+                gap = expected
+            if gap is not None:
                 # Any descendant can take this edge. Prefer a short
                 # representative before reusing it across a stream.
                 key = min(terminals[first:stop], key=len)
                 if best is None or len(key) + len(suffix) < len(best):
-                    best = key[:depth] + chr(code) + key[depth + 1 :] + suffix
+                    best = key[:depth] + chr(gap) + key[depth + 1 :] + suffix
                     if len(key) == shortest:
                         return best
         level = children
@@ -317,12 +324,12 @@ def main():
         if len(full) == len(lengths):
             parser.error("no single-byte mutation gives a miss")
     candidates = [k for k in keys if len(k) not in full] if full else keys
-    prefix_fallback = None
     if args.miss and suffix:
         terminals = shortest_prefixes(keys)
-        if prefix_probe(terminals, suffix) is None:
-            prefix_fallback = prefix_miss(terminals, ids, suffix)
-            if prefix_fallback is None:
+        probe = prefix_probe(terminals, suffix)
+        if probe is None:
+            verified = prefix_miss(terminals, ids, suffix)
+            if verified is None:
                 parser.error("no single-byte mutation gives a miss")
 
     def oracle(q):
@@ -362,7 +369,9 @@ def main():
         if suffix:
             # A probe proves feasibility. It can be an outlier, so do
             # the full search before allowing repeated draws.
-            fallback.append(prefix_fallback or prefix_miss(terminals, ids, suffix))
+            fallback.append(
+                verified if probe is None else prefix_miss(terminals, ids, suffix, probe)
+            )
         else:
             for width in sorted(set(lengths) - full)[:8]:
                 if fallback and width > 2 * len(fallback[0]):

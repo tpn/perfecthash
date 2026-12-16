@@ -177,3 +177,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 separated the prefix feasibility probe from reusable
   miss selection. Checked a missing interior byte, long outliers and
   a complete exact length with another length available for misses.
+- 2026-12-15 retained occupied siblings after the first gap and kept
+  the verified endpoint candidate. Tested short finite negatives behind
+  an open edge with and without a seed.

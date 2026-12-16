@@ -170,6 +170,19 @@ class QueryTest(unittest.TestCase):
             module["prefix_miss"](terminals, set(keys), "/payload"), "  /payload"
         )
 
+    def test_late_sibling(self):
+        module = runpy.run_path(str(Path(__file__).with_name("queries.py")))
+        chars = [chr(c) for c in range(32, 127)]
+        pairs = [a + b for a in chars[1:] for b in chars]
+        for tail in ("!", "~"):
+            keys = pairs + [" " + tail + "x" * 4096]
+            terminals = module["shortest_prefixes"](keys)
+            seed = module["prefix_probe"](terminals, "/payload")
+            for initial in (seed, None):
+                result = module["prefix_miss"](terminals, set(keys), "/payload", initial)
+                self.assertEqual(len(result), 10)
+                self.assertFalse(any(result.startswith(k) for k in keys))
+
     def test_finite_neighbors(self):
         neighbor = runpy.run_path(str(Path(__file__).with_name("queries.py")))[
             "has_neighbor"
