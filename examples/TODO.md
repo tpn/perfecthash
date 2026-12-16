@@ -159,3 +159,4 @@
 - [x] Check dense inputs and keep incomplete query streams out of timings.
 - [x] Build and validate PhString and PhPrefix with bounded reads.
 - [x] Compare checked lookups and construction against string indexes.
+- [x] Bound dense prefix miss search and reserve the output directory.

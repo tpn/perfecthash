@@ -39,7 +39,8 @@ if(BUILD_TESTING)
     find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME string-queries COMMAND "${Python3_EXECUTABLE}" -I
-            "${CMAKE_CURRENT_SOURCE_DIR}/test_queries.py")
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_queries.py"
+            "$<TARGET_FILE:string-bench>")
     endif()
     add_executable(string-tests src/Test.cpp src/TestC.c)
     target_link_libraries(string-tests PRIVATE PhString)

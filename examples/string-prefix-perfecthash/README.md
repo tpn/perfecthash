@@ -55,7 +55,13 @@ All other selections read individual bytes.
 
 From this example directory, supply unique printable ASCII keys, one per
 line. The query generator accepts an output directory that does not yet
-exist. The default stream contains 40,000 queries with exactly 95% misses.
+exist. The generator first
+writes both files in a temporary sibling directory. It reserves the
+output name with an exclusive directory creation and moves the completed
+query file last. An interruption during publication may leave a directory
+without a query file. Use a fresh path for a retry.
+
+The default stream contains 40,000 queries with exactly 95% misses.
 Use `--miss 0` for hits. Each negative mutates the first, last or a random
 byte and retries until an independent oracle confirms the miss. If 1,000
 random non-space mutations fail, the generator searches the full printable

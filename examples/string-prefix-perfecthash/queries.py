@@ -45,6 +45,12 @@ def main():
     ids = {k: i for i, k in enumerate(keys)}
     if len(ids) != len(keys):
         parser.error("duplicate keys")
+    if (
+        args.miss
+        and args.mode == "longest"
+        and all(chr(code) in ids for code in range(32, 127))
+    ):
+        parser.error("no single-byte mutation gives a miss")
     lengths = sorted({len(k) for k in keys}, reverse=True)
     missing = 2**32 - 1
 
@@ -61,8 +67,15 @@ def main():
     def find_miss():
         # Check the full printable alphabet, including space, if the
         # seeded non-space mutations fail on a densely populated set.
-        for key in keys:
-            for pos in range(len(key)):
+        for key in sorted(keys, key=len):
+            # Mutating after an already matching prefix cannot make a miss.
+            limit = len(key)
+            if args.mode == "longest":
+                for length in reversed(lengths):
+                    if key[:length] in ids:
+                        limit = length
+                        break
+            for pos in range(limit):
                 for code in range(32, 127):
                     q = key[:pos] + chr(code) + key[pos + 1 :] + suffix
                     if oracle(q) == missing:
@@ -98,9 +111,16 @@ def main():
         with (stage / "queries.tsv").open("w", encoding="ascii") as out:
             for miss in negative:
                 print(*query(miss), sep="\t", file=out)
-        if args.out.exists() or args.out.is_symlink():
+        # An ordinary POSIX directory rename could replace an empty
+        # directory created during generation. Reserve the name with an
+        # exclusive mkdir. Move the complete TSV last so a driver can never
+        # observe a truncated stream.
+        try:
+            args.out.mkdir(mode=0o700)
+        except FileExistsError:
             parser.error("output directory already exists")
-        stage.rename(args.out)
+        (stage / "keys.txt").rename(args.out / "keys.txt")
+        (stage / "queries.tsv").rename(args.out / "queries.tsv")
 
 
 if __name__ == "__main__":

@@ -132,3 +132,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   Validated x86-64 scalar, AVX2 and AVX-512F plus AArch64 NEON and SVE2.
 - 2026-12-15 checked the SDK consumer with MSVC, staged complete query
   streams before publication and added dense-alphabet regression tests.
+- 2026-12-15 verified that generating a stream preserves a concurrently
+  created directory and rejects complete one-byte prefix coverage.
+  Checked nested radix matches and rejection of incorrect benchmark IDs.
