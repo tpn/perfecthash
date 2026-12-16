@@ -66,10 +66,10 @@ __host__ __device__ inline uint4 Pattern(Row Id, Row Column)
     return {Id + 1, Column, ~Id, Id ^ Column};
 }
 
-__global__ void Fill(uint4 *Data, size_t Count, Row Width)
+__global__ void Fill(uint4 *Data, size_t First, size_t End, Row Width)
 {
-    for (size_t I = blockIdx.x * blockDim.x + threadIdx.x;
-         I < Count; I += gridDim.x * blockDim.x) {
+    for (size_t I = First + blockIdx.x * blockDim.x + threadIdx.x;
+         I < End; I += gridDim.x * blockDim.x) {
         Data[I] = Pattern(Row(I / Width), Row(I % Width));
     }
 }
@@ -141,8 +141,16 @@ inline void Embedding(Row N, Row Dim, bool Bf16, bool Mapped,
     Require(Bytes <= Budget, "row storage exceeds specified byte budget");
     std::cerr << "embedding bytes " << Bytes << '\n';
     Payload Rows(Bytes, Mapped);
-    Fill<<<4096, Threads>>>(Rows.Data, Bytes / sizeof(uint4), Width);
-    Check(cudaGetLastError());
+    // Large mapped writes can hit a kernel watchdog. Limit each launch
+    // to 16 MiB and use global vector offsets across chunk boundaries.
+    constexpr size_t Chunk = (16u << 20) / sizeof(uint4);
+    const size_t Count = Bytes / sizeof(uint4);
+    for (size_t First = 0; First < Count; First += Chunk) {
+        const size_t End = (std::min)(First + Chunk, Count);
+        Fill<<<Blocks(Row(End - First)), Threads>>>(Rows.Data, First,
+                                                    End, Width);
+        Check(cudaGetLastError());
+    }
     Check(cudaDeviceSynchronize());
     Buffer<Key> Keys(Contexts(N));
     Buffer<uint4> Output(size_t(Q) * Width);

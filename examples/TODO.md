@@ -163,3 +163,4 @@
 - [x] Refresh the Windows SDK DLL and surface inference CSV errors.
 - [x] Check the inference CSV and select the conforming MSVC preprocessor.
 - [x] Serialize GPU tests and cross-check reported inference index sizes.
+- [x] Bound row initialization and test an exact CLI payload budget.

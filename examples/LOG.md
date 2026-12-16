@@ -140,3 +140,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   examples and added an optional smoke CSV check for coverage and bytes.
 - 2026-12-15 serialized the inference GPU tests under parallel CTest
   and checked the reported verification widths and DFA hit counts.
+- 2026-12-15 bounded each inference row initialization launch to 16 MiB
+  and checked the final partial chunk at an exact BF16 payload budget.

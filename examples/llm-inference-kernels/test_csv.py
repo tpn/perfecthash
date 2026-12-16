@@ -78,6 +78,17 @@ if __name__ == "__main__":
         sys.exit(77)
     result.check_returncode()
     check_rows(result.stdout, "--cuco" in sys.argv[2:])
+    # Fill a full 16 MiB chunk and one final row. The hit batches force
+    # a lookup of that last row, which the executable checks on the CPU.
+    budget = str(8193 * 1024 * 2)
+    args = ["embedding", "8193", "1024", "bf16", "mapped", budget]
+    output = subprocess.check_output([sys.argv[1], *args], text=True)
+    rows = list(csv.DictReader(io.StringIO(output)))
+    check = TestCase()
+    check.assertEqual(len(rows), 30 if "--cuco" in sys.argv[2:] else 25)
+    for row in rows:
+        fields = ("op", "keys", "dimension", "format", "placement", "payload_bytes")
+        check.assertEqual([row[field] for field in fields], args)
     if Path("/dev/full").is_char_device():
         with open("/dev/full", "wb") as full:
             result = subprocess.run(command, stdout=full, stderr=subprocess.PIPE)

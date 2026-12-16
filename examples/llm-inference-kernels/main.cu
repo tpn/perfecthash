@@ -47,7 +47,7 @@ void CheckCollision()
     const Index Single{nullptr, PilotByte.Data, 0, 1, 1, 1, 1};
     const Approximate<uint8_t> Find{Single, Tag.Data, Id.Data};
     Buffer<uint4> RowData(Width), Out(Width);
-    Fill<<<1, Width>>>(RowData.Data, Width, Width);
+    Fill<<<1, Width>>>(RowData.Data, 0, Width, Width);
     Check(cudaGetLastError());
     Out.Poison();
     engram_lookup<false><<<1, Width>>>(Find, Probe.Data, 1, RowData.Data,
