@@ -31,6 +31,32 @@ void CheckPoison()
             First.Read()[0].z != Pattern(0, 0).z, "ambiguous output poison");
 }
 
+// With one slot, the nonmember Context(121) must alias Context(0).
+// Both have low byte 222 after Mix. No builder seed affects this test.
+void CheckCollision()
+{
+    constexpr Row Width = 32;
+    Batch B(1, 1, 0);
+    B.Keys[0] = Context(121);
+    Require(uint8_t(Mix(Context(0))) == 222 &&
+            uint8_t(Mix(B.Keys[0])) == 222, "bad collision fixture");
+    const Buffer<uint8_t> PilotByte(std::vector<uint8_t>{0});
+    const Buffer<uint8_t> Tag(std::vector<uint8_t>{222});
+    const Buffer<Row> Id(std::vector<Row>{0});
+    const Buffer<Key> Probe(B.Keys);
+    const Index Single{nullptr, PilotByte.Data, 0, 1, 1, 1, 1};
+    const Approximate<uint8_t> Find{Single, Tag.Data, Id.Data};
+    Buffer<uint4> RowData(Width), Out(Width);
+    Fill<<<1, Width>>>(RowData.Data, Width, Width);
+    Check(cudaGetLastError());
+    Out.Poison();
+    engram_lookup<false><<<1, Width>>>(Find, Probe.Data, 1, RowData.Data,
+                                      Width, Out.Data);
+    Check(cudaGetLastError());
+    Require(Validate(Out.Read(), B, 1, Width, false, "tag8") == 1,
+            "expected one false accept");
+}
+
 void Drafts(Row N, bool Smoke)
 {
     Buffer<Key> Keys(Contexts(N));
@@ -148,10 +174,13 @@ int Run(int Argc, char **Argv)
         }
     } else {
         CheckPoison();
+        CheckCollision();
         Embedding(N, 512, false, false, Budget, true);
         Embedding(N, 2048, true, true, Budget, true);
         Drafts(N, true);
-        Dfa(257, 9, 11, 257, true);
+        const auto Full = Dfa(257, 9, 11, 257, true);
+        const auto Sampled = Dfa(257, 9, 11, 31, true);
+        Require(Full == Sampled, "candidate count changed DFA");
     }
     Check(cudaDeviceSynchronize());
     return 0;

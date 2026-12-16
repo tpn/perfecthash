@@ -15,6 +15,7 @@ SPDX-License-Identifier: Apache-2.0
 #include <limits>
 #include <numeric>
 #include <random>
+#include <utility>
 
 namespace llm {
 
@@ -40,7 +41,7 @@ struct Popcount {
     __device__ Row operator()(Row X) const { return __popc(X); }
 };
 
-inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates,
+inline auto Dfa(Row Vocab, Row States, Row Degree, Row Candidates,
                 bool Smoke, bool Warmup = false)
 {
     const Row N = States * Degree;
@@ -117,6 +118,8 @@ inline void Dfa(Row Vocab, Row States, Row Degree, Row Candidates,
         Run(Dense{Bits.Data, Ranks.Data, Words},
             Ready("dense", Start, Count * 2 * sizeof(Row)));
     }
+    // Expose the generated transition table for the small smoke comparison.
+    return std::make_pair(std::move(Edges), std::move(Next));
 }
 
 } // namespace llm
