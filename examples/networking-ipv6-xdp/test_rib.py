@@ -51,6 +51,8 @@ class RibTest(unittest.TestCase):
                 if family == "6":
                     lengths.append(65)
                 raw = record(subtype, 32, b"\x20\x01\x0d\xb8")
+                if family == "6":
+                    raw += record(subtype, 65, bytes(8) + b"\x80")
                 for n in reversed(lengths):
                     raw += record(subtype, n, bytes((n + 7) // 8))
                 rib.write_bytes(bz2.compress(raw))
@@ -65,13 +67,18 @@ class RibTest(unittest.TestCase):
                     if n == 32:
                         expected += b"\x20\x20\x01\x0d\xb8" + bytes(width - 4)
                         rows.append(f"{family},32,2,0")
+                    elif n == 65:
+                        expected += b"\x41" + bytes(8) + b"\x80" + bytes(7)
+                        rows.append("6,65,2,")
                     else:
                         lane = n + 1 if n < 15 else ""
                         rows.append(f"{family},{n},1,{lane}")
                 self.assertEqual(result.stdout.splitlines(), rows)
                 self.assertEqual(output.read_bytes(), expected)
                 command = [*CHECKER, family, output]
-                subprocess.run(command, check=True)
+                success = subprocess.run(command, check=True, capture_output=True, text=True)
+                count = len(expected) // (width + 1)
+                self.assertIn(f"checked {count} networks", success.stdout)
                 output.write_bytes(expected[:-1])
                 failure = subprocess.run(command, capture_output=True, text=True)
                 self.assertEqual(failure.returncode, 1)

@@ -16,6 +16,7 @@ Abstract:
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -149,7 +150,7 @@ public:
     }
 };
 
-std::vector<Route> Read(const char *Path, unsigned Width)
+std::vector<Route> Read(const std::filesystem::path &Path, unsigned Width)
 {
     std::ifstream Input(Path, std::ios::binary);
     std::vector<Route> Routes;
@@ -228,12 +229,16 @@ void Test()
 
 } // namespace routing
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t **argv)
+#else
 int main(int argc, char **argv)
+#endif
 try {
     if (argc == 1) {
         routing::Test();
-    } else if (argc == 3 && (std::string(argv[1]) == "4" ||
-                            std::string(argv[1]) == "6")) {
+    } else if (argc == 3 && (argv[1][0] == '4' || argv[1][0] == '6') &&
+               !argv[1][1]) {
         const unsigned Width = argv[1][0] == '4' ? 4 : 16;
         routing::Check(routing::Read(argv[2], Width), Width);
     } else {

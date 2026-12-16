@@ -21,7 +21,11 @@ archive=https://archive.routeviews.org
 rib=bgpdata/2025.12/RIBS/rib.20251201.0000.bz2
 curl -fSL "$archive/route-views6/$rib" -o build/v6.bz2
 curl -fSL "$archive/$rib" -o build/v4.bz2
-(cd build && sha256sum -c ../rib.sha256)
+if command -v sha256sum >/dev/null; then
+    (cd build && sha256sum -c ../rib.sha256)
+else
+    (cd build && shasum -a 256 -c ../rib.sha256)
+fi
 python3 extract_rib.py 6 build/v6.bz2 build/v6.bin >build/v6.csv
 python3 extract_rib.py 4 build/v4.bz2 build/v4.bin >build/v4.csv
 build/route-check 6 build/v6.bin

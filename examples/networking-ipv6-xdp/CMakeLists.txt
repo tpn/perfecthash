@@ -7,12 +7,17 @@ include(CTest)
 
 add_executable(route-check route_check.cpp)
 target_compile_features(route-check PRIVATE cxx_std_17)
+if(MINGW)
+    target_link_options(route-check PRIVATE -municode)
+endif()
 
 if(BUILD_TESTING)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     add_test(NAME route-boundaries COMMAND route-check)
+    set(launcher "$<TARGET_GENEX_EVAL:route-check,$<TARGET_PROPERTY:route-check,CROSSCOMPILING_EMULATOR>>")
     add_test(NAME route-extraction
              COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_rib.py"
-                     --checker ${CMAKE_CROSSCOMPILING_EMULATOR}
-                     "$<TARGET_FILE:route-check>")
+                     --checker
+                     "$<$<BOOL:${launcher}>:${launcher};>$<TARGET_FILE:route-check>"
+             COMMAND_EXPAND_LISTS)
 endif()
