@@ -49,6 +49,7 @@ Bytes Read(const char *Path)
 
 constexpr size_t FrameSize = 34;
 constexpr size_t WithPayload = FrameSize + 8;
+constexpr size_t FullFrame = WithPayload + 256;
 constexpr uint64_t Handle = 1;
 Bytes Image;
 uint8_t *Frame;
@@ -161,6 +162,10 @@ void Replay(ubpf_vm *Vm, const Bytes &Input)
     Frame[17] = 28;
     Run(Hit, WithPayload, XDP_DROP);
     Run(Hit, WithPayload - 1, XDP_PASS);
+    Frame[16] = 1;
+    Run(Hit, FullFrame, XDP_DROP);
+    Run(Hit, WithPayload, XDP_PASS);
+    Frame[16] = 0;
     Frame[17] = 20;
     Missing = true;
     Run(Hit, FrameSize, XDP_PASS);
@@ -196,20 +201,20 @@ try {
 
     // The XDP context has 32-bit data pointers. Try low hints without
     // replacing an existing mapping and release unsuitable placements.
-    auto Unmap = [](uint8_t *Ptr) { munmap(Ptr, WithPayload); };
+    auto Unmap = [](uint8_t *Ptr) { munmap(Ptr, FullFrame); };
     std::unique_ptr<uint8_t, decltype(Unmap)> Mapping(nullptr, Unmap);
     for (uintptr_t Hint = 0x10000000; Hint < UINT32_MAX; Hint += 0x10000000) {
-        auto Base = mmap(reinterpret_cast<void *>(Hint), WithPayload,
+        auto Base = mmap(reinterpret_cast<void *>(Hint), FullFrame,
                          PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
                          -1, 0);
         if (Base == MAP_FAILED) {
             continue;
         }
-        if (Base && uintptr_t(Base) <= UINT32_MAX - WithPayload) {
+        if (Base && uintptr_t(Base) <= UINT32_MAX - FullFrame) {
             Mapping.reset(static_cast<uint8_t *>(Base));
             break;
         }
-        munmap(Base, WithPayload);
+        munmap(Base, FullFrame);
     }
     if (!Mapping) {
         throw std::runtime_error("need a low address for the XDP fixture");

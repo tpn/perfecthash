@@ -110,22 +110,39 @@ Probe(
             execute_process(COMMAND "${compiler}" --version OUTPUT_VARIABLE version)
             string(REGEX MATCH "clang version ([0-9]+)" matched "${version}")
             set(major "${CMAKE_MATCH_1}")
-            resolve_tool(dump "${BPF_OBJDUMP}" "${dir}"
-                         llvm-objdump-${major} llvm-objdump)
-            resolve_tool(copy "${BPF_OBJCOPY}" "${dir}"
-                         llvm-objcopy-${major} llvm-objcopy)
-            if(NOT dump OR NOT copy)
+            foreach(tool IN ITEMS llvm-objdump-${major} llvm-objdump)
+                resolve_tool(dump "${BPF_OBJDUMP}" "${dir}" "${tool}")
+                if(dump)
+                    execute_process(COMMAND "${dump}" -dr "${probe}.o"
+                                    RESULT_VARIABLE status
+                                    OUTPUT_VARIABLE listing ERROR_QUIET)
+                    if(status STREQUAL "0" AND
+                       listing MATCHES "[\r\n][ \t]*[0-9a-fA-F]+:[^\r\n]*[ \t]exit[ \t]*[\r\n]")
+                        break()
+                    endif()
+                    set(dump "")
+                endif()
+            endforeach()
+            if(NOT dump)
                 continue()
             endif()
-            execute_process(COMMAND "${dump}" -dr "${probe}.o"
-                            RESULT_VARIABLE dump_status OUTPUT_VARIABLE listing
-                            ERROR_QUIET)
-            execute_process(COMMAND "${copy}" --dump-section ".text=${probe}.bin"
-                                    "${probe}.o"
-                            RESULT_VARIABLE copy_status OUTPUT_QUIET ERROR_QUIET)
-            if(dump_status STREQUAL "0" AND listing MATCHES "exit" AND
-               copy_status STREQUAL "0" AND EXISTS "${probe}.bin")
-                set(found_tools TRUE)
+            foreach(tool IN ITEMS llvm-objcopy-${major} llvm-objcopy)
+                resolve_tool(copy "${BPF_OBJCOPY}" "${dir}" "${tool}")
+                if(copy)
+                    file(REMOVE "${probe}.bin")
+                    execute_process(COMMAND "${copy}" --dump-section
+                                    ".text=${probe}.bin" "${probe}.o"
+                                    RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET)
+                    if(status STREQUAL "0" AND EXISTS "${probe}.bin")
+                        file(SIZE "${probe}.bin" bytes)
+                        if(bytes GREATER 0)
+                            set(found_tools TRUE)
+                            break()
+                        endif()
+                    endif()
+                endif()
+            endforeach()
+            if(found_tools)
                 break()
             endif()
         endforeach()
@@ -149,8 +166,7 @@ Probe(
                      "${CMAKE_CURRENT_SOURCE_DIR}/check_bpf.py"
                      "${compiler}" "${dump}" "${copy}"
                      "${BPF_INCLUDE}" "${ARCH_INCLUDE}" "${input}"
-                     "--emit=$<JOIN:${emit},;--emit=>"
-                     "--replay=$<JOIN:${replay},;--replay=>"
+                     --commands "${emit}" --begin-replay-ipv4 "${replay}"
                      COMMAND_EXPAND_LISTS)
         endfunction()
         add_xdp_replay(offline-xdp --synthetic)

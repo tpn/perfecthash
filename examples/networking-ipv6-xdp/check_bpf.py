@@ -81,9 +81,17 @@ def main():
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--keys", type=Path)
     inputs.add_argument("--synthetic", action="store_true")
-    parser.add_argument("--emit", action="append", required=True)
-    parser.add_argument("--replay", action="append", required=True)
+    parser.add_argument("--commands", nargs=argparse.REMAINDER, required=True)
     args = parser.parse_args()
+    # Each vector can start with a different CTest launcher and its options.
+    marker = "--begin-replay-ipv4"
+    if args.commands.count(marker) != 1:
+        parser.error("expected one replay command separator")
+    split = args.commands.index(marker)
+    args.emit = args.commands[:split]
+    args.replay = args.commands[split + 1:]
+    if not args.emit or not args.replay:
+        parser.error("expected both emitter and replay commands")
     with tempfile.TemporaryDirectory(dir=".") as directory:
         out = Path(directory).resolve()
         if args.synthetic:
