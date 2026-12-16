@@ -603,6 +603,45 @@ TEST(PerfectHashOnlineJitTests, WideNonMinimumHighBit) {
   }
 }
 
+TEST(PerfectHashOnlineJitTests, WideOddMultiplierCycles) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  const uint32_t seeds[] = {0xb8672f8du, 0xeebc1449u};
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, seeds, 2), S_OK);
+
+  // Force 32 critical positions. Include an entire class of 2, 4 or
+  // 8 words permuted by any odd multiplier, without zero or bit 31 alone.
+  constexpr uint64_t prefix = 1ULL << 32;
+  for (unsigned bits : {2u, 3u, 4u}) {
+    std::vector<uint64_t> keys{prefix | 1, prefix | 2, prefix | 3};
+    for (unsigned bit = 2; bit < 32 - bits; ++bit) {
+      keys.push_back(prefix | (1ULL << bit));
+    }
+    for (unsigned i = 1; i < (1u << bits); i += 2) {
+      keys.push_back(prefix | (uint64_t{i} << (32 - bits)));
+    }
+    PH_ONLINE_JIT_TABLE *created = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable64Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+        keys.data(), keys.size(), PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE,
+        &created), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(created, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR graph{};
+    graph.SizeOfStruct = sizeof(graph);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(created, &graph), S_OK);
+    EXPECT_EQ(graph.Info.DownsizeBitmap, UINT32_MAX);
+    EXPECT_NE(graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, 0u);
+    for (uint32_t i = 0; i < keys.size(); ++i) {
+      uint32_t slot;
+      ASSERT_EQ(PhOnlineJitFind64(created, keys[i], keys.data(), &slot), S_OK);
+      EXPECT_EQ(slot, i);
+    }
+  }
+}
+
 TEST(PerfectHashOnlineJitTests, WideGuardWith31CriticalBits) {
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);

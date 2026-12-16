@@ -323,7 +323,7 @@ Return Value:
     }
 
     //
-    // A new projection may introduce zero or the fixed point of odd
+    // A new projection may introduce zero or a cycle forced by odd
     // multipliers. The standard bipartite checks below reject incompatible
     // flags and modulus masking before invoking the solver.
     //

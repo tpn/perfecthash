@@ -929,7 +929,7 @@ Return Value:
     ULONGLONG Critical = 0;
     ULONGLONG Difference;
     ULONGLONG Projection;
-    BOOLEAN HasHighBitKey = FALSE;
+    BOOLEAN HasCompleteOrbit = FALSE;
     ULONG Longest;
     ULONG Start;
     PULONGLONG Values;
@@ -1244,14 +1244,27 @@ Return Value:
                              DownsizedKeyArray);
 
         //
-        // A mandatory full-width mask can still produce the fixed
-        // point of odd multipliers. Preserve all legacy graph choices.
+        // Odd multipliers permute all words with the same number of
+        // trailing zeros. If every word of one such class is present,
+        // both hash legs visit the same set of vertices. There are at
+        // most as many vertices as edges, so an ordinary graph cannot
+        // peel. The smallest classes are {0x80000000} and the pair
+        // {0x40000000, 0xc0000000}. Preserve legacy graph choices.
         //
 
         if (PopCount > 32 && Rtl->PopulationCount64(Projection) == 32) {
+            ULONG Counts[32] = { 0 };
+            ULONG Word;
+            ULONG Zeros;
+
             for (Index = 0; Index < NumberOfKeys; Index++) {
-                if (DownsizedKeyArray[Index] == 0x80000000UL) {
-                    HasHighBitKey = TRUE;
+                Word = DownsizedKeyArray[Index];
+                if (!Word) {
+                    continue;
+                }
+                Zeros = Rtl->TrailingZeros32(Word);
+                if (++Counts[Zeros] == (1u << (31 - Zeros))) {
+                    HasCompleteOrbit = TRUE;
                     break;
                 }
             }
@@ -1309,7 +1322,7 @@ Return Value:
 
         Keys->State.ProjectionNeedsBipartite = (
             !KeysBitmap->Flags.HasZero &&
-            (Keys->Stats.KeysBitmap.Flags.HasZero || HasHighBitKey)
+            (Keys->Stats.KeysBitmap.Flags.HasZero || HasCompleteOrbit)
         );
 
         //

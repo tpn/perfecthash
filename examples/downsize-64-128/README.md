@@ -41,9 +41,12 @@ tries dropping constant ones and then selecting critical positions only if
 the old mask exceeds 32 bits. A spare bit can keep a nonzero minimum
 from becoming zero. The loader skips that guard if it would produce
 `0x80000000`, which maps to the same vertex on both legs with odd
-multipliers. For a nonzero input set, a new projection that still
-produces zero or the isolated high bit selects a bipartite graph for
-multiplicative CHM with And masking. Modulus masking cannot use that graph
+multipliers. Odd multipliers also permute the pair `0x40000000` and
+`0xc0000000`, so the two edges always loop or coincide on an ordinary
+graph. More generally, odd multiplication permutes all 32-bit words with
+a given number of trailing zeros. If a new projection of nonzero keys
+includes a complete such class or zero, the loader selects a bipartite
+graph for multiplicative CHM with And masking. Modulus masking cannot use it
 and returns `PH_E_NOT_IMPLEMENTED`. Literal zero retains the existing
 requirement to request a bipartite graph or FastRange.
 
@@ -68,6 +71,21 @@ cmake --build build/wide
 ctest --test-dir build/wide --output-on-failure
 build/wide/wide-cpu > cpu.csv
 build/wide/wide-gpu > gpu.csv
+```
+
+If cuCollections requires a newer CCCL than the CUDA toolkit provides,
+pass `-DCCCL_ROOT=/path/to/cccl` at configure time. Use the checkout root
+containing `cub`, `thrust` and `libcudacxx`.
+
+With a multi-configuration generator such as Visual Studio, omit
+`-DCMAKE_BUILD_TYPE=Release` and select the configuration at build and
+test time. For example, in a Windows developer command prompt run
+
+```bat
+cmake --build build/wide --config Release
+ctest --test-dir build/wide -C Release --output-on-failure
+build\wide\Release\wide-cpu.exe > cpu.csv
+build\wide\Release\wide-gpu.exe > gpu.csv
 ```
 
 The optional first argument is a binary file of distinct native

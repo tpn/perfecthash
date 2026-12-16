@@ -47,6 +47,17 @@ if(WIDE_KEYS_CUDA)
     target_compile_options(wide-gpu PRIVATE
         $<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:--extended-lambda>)
     target_include_directories(wide-gpu PRIVATE "${CUCO_PATH}")
+    if(CCCL_ROOT)
+        foreach(header cub/cub/cub.cuh thrust/thrust/iterator/counting_iterator.h
+                       libcudacxx/include/cuda/std/cstddef)
+            if(NOT EXISTS "${CCCL_ROOT}/${header}")
+                message(FATAL_ERROR "Missing ${CCCL_ROOT}/${header}")
+            endif()
+        endforeach()
+        target_include_directories(wide-gpu BEFORE PRIVATE
+            "${CCCL_ROOT}/cub" "${CCCL_ROOT}/thrust"
+            "${CCCL_ROOT}/libcudacxx/include")
+    endif()
     target_link_libraries(wide-gpu PRIVATE PerfectHash::PerfectHashOnlineCore
                                            PerfectHash::PerfectHashCuda)
     if(UNIX)
