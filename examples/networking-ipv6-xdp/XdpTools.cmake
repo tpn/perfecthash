@@ -41,7 +41,7 @@ function(xdp_probe tool path)
         file(REMOVE "${probe}.o")
         execute_process(COMMAND "${path}" -target bpf -O2 -g -Wall -Werror
                                 -Werror=declaration-after-statement
-                                -I "${ARCH_INCLUDE}" -I "${BPF_INCLUDE}"
+                                -I "${BPF_INCLUDE}" -I "${ARCH_INCLUDE}"
                                 -include "${probe}.h" -c "${classifier}" -o "${probe}.o"
                         RESULT_VARIABLE status ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.o")
@@ -177,14 +177,10 @@ function(xdp_find result tool override hint)
     endif()
 endfunction()
 
-# Older UAPI headers can compile without declaring the XDP ABI.
+# Check the actual replay source with the same SDK and include order.
 function(xdp_native_check result root)
-    include(CheckCXXSourceCompiles)
-    include(CMakePushCheckState)
-    cmake_push_check_state(RESET)
     set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
-    set(CMAKE_REQUIRED_LIBRARIES ubpf::ubpf)
-    set(CMAKE_CXX_STANDARD 17)
+    set(libraries ubpf::ubpf)
     if(root)
         # Pass the include as a target property. A plain try_compile
         # include list splits paths containing literal semicolons.
@@ -193,19 +189,13 @@ function(xdp_native_check result root)
         string(REPLACE "$<" "$<1:$><" path "${path}")
         set_property(TARGET networking-arch-headers PROPERTY
                      INTERFACE_INCLUDE_DIRECTORIES "${path}")
-        list(APPEND CMAKE_REQUIRED_LIBRARIES networking-arch-headers)
+        list(APPEND libraries networking-arch-headers)
     endif()
-    unset(NETWORKING_HAS_XDP_ABI CACHE)
-    check_cxx_source_compiles([=[
-        #include <ubpf.h>
-        #include <linux/bpf.h>
-        int main() {
-            xdp_md Context{};
-            return Context.data == Context.data_end ? XDP_PASS : XDP_DROP;
-        }
-    ]=] NETWORKING_HAS_XDP_ABI)
-    cmake_pop_check_state()
-    set(${result} "${NETWORKING_HAS_XDP_ABI}" PARENT_SCOPE)
+    try_compile(can_replay "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/replay-check"
+                "${CMAKE_CURRENT_SOURCE_DIR}/replay.cpp" CXX_STANDARD 17
+                LINK_LIBRARIES ${libraries} OUTPUT_VARIABLE log)
+    set(${result} "${can_replay}" PARENT_SCOPE)
+    set(replay_log "${log}" PARENT_SCOPE)
 endfunction()
 
 # An explicit root applies to both compilers. Otherwise prefer the
@@ -222,8 +212,9 @@ if(NOT native_ready)
         xdp_native_check(native_ready "${ARCH_INCLUDE}")
     endif()
     if(NOT native_ready)
-        message(FATAL_ERROR "replay-ipv4 needs Linux UAPI headers with xdp_md, "
-                "XDP_PASS and XDP_DROP. Check ARCH_INCLUDE.")
+        message(FATAL_ERROR "replay-ipv4 needs uBPF and Linux UAPI headers with "
+                "xdp_md, XDP_PASS and XDP_DROP. Check the uBPF SDK and ARCH_INCLUDE.\n"
+                "${replay_log}")
     endif()
     target_link_libraries(replay-ipv4 PRIVATE networking-arch-headers)
 endif()

@@ -27,7 +27,9 @@ Abstract:
 #include <iostream>
 #include <memory>
 #include <random>
+#include <sstream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -181,12 +183,72 @@ void Replay(ubpf_vm *Vm, const Bytes &Input)
     std::cout << "checks=" << Checks << " verified_misses=" << Misses << '\n';
 }
 
+// The XDP context has 32-bit data pointers. A hint never replaces an
+// existing page, even if another thread takes the address first.
+struct Unmap {
+    void operator()(uint8_t *Ptr) const { munmap(Ptr, FullFrame); }
+};
+
+using Region = std::unique_ptr<uint8_t, Unmap>;
+constexpr uintptr_t Stride = 0x10000000;
+constexpr uintptr_t Last = UINT32_MAX - FullFrame;
+
+Region TryPage(uintptr_t Hint)
+{
+    auto Base = mmap(reinterpret_cast<void *>(Hint), FullFrame,
+                     PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
+                     -1, 0);
+    if (Base == MAP_FAILED) {
+        return {};
+    }
+    if (!Base || uintptr_t(Base) > Last) {
+        munmap(Base, FullFrame);
+        return {};
+    }
+    return Region(static_cast<uint8_t *>(Base));
+}
+
+Region MapFrame()
+{
+    for (uintptr_t Hint = Stride; Hint <= Last; Hint += Stride) {
+        if (auto Page = TryPage(Hint)) {
+            return Page;
+        }
+    }
+
+    // Try the first page in each gap, skipping entire occupied ranges.
+    // The map is a snapshot. Always check the actual returned address.
+    const auto Size = sysconf(_SC_PAGESIZE);
+    if (Size <= 0) {
+        return {};
+    }
+    uintptr_t Next = static_cast<uintptr_t>(Size);
+    std::ifstream Maps("/proc/self/maps");
+    std::string Line;
+    while (Next <= Last && std::getline(Maps, Line)) {
+        std::istringstream Range(Line);
+        uintptr_t Start, End;
+        char Dash;
+        if (!(Range >> std::hex >> Start >> Dash >> End) || Dash != '-') {
+            continue;
+        }
+        if (Start >= Next + FullFrame) {
+            if (auto Page = TryPage(Next)) {
+                return Page;
+            }
+        }
+        Next = std::max(Next, End);
+    }
+    return Next <= Last ? TryPage(Next) : Region{};
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 try {
-    if (argc != 4) {
-        throw std::invalid_argument("usage: replay-ipv4 elf map keys");
+    const bool Reserve = argc == 5 && !std::strcmp(argv[4], "--reserve-hints");
+    if (argc != 4 && !Reserve) {
+        throw std::invalid_argument("usage: replay-ipv4 elf map keys [--reserve-hints]");
     }
     std::unique_ptr<ubpf_vm, decltype(&ubpf_destroy)>
         Vm(ubpf_create(), ubpf_destroy);
@@ -205,36 +267,32 @@ try {
         throw std::runtime_error(Message);
     }
 
-    // The XDP context has 32-bit data pointers. Use ordinary mmap hints
-    // so an existing mapping is never replaced. If the preferred page
-    // is taken and Linux returns a high address, try other low pages.
-    auto Unmap = [](uint8_t *Ptr) { munmap(Ptr, FullFrame); };
-    std::unique_ptr<uint8_t, decltype(Unmap)> Mapping(nullptr, Unmap);
-    const auto Page = sysconf(_SC_PAGESIZE);
-    if (Page <= 0) {
-        throw std::runtime_error("cannot determine the page size");
-    }
-    const auto Step = static_cast<uintptr_t>(Page);
-    for (uintptr_t Offset = 0; Offset <= UINT32_MAX - FullFrame; Offset += Step) {
-        const auto Hint = Offset == 0 ? uintptr_t{0x10000000} : Offset;
-        auto Base = mmap(reinterpret_cast<void *>(Hint), FullFrame,
-                         PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
-                         -1, 0);
-        if (Base == MAP_FAILED) {
-            continue;
+    std::vector<Region> Reservations;
+    if (Reserve) {
+        for (uintptr_t Hint = Stride; Hint <= Last; Hint += Stride) {
+            auto Page = TryPage(Hint);
+            if (uintptr_t(Page.get()) == Hint) {
+                std::memset(Page.get(), 0xA5, FullFrame);
+                Reservations.push_back(std::move(Page));
+            }
         }
-        if (Base && uintptr_t(Base) <= UINT32_MAX - FullFrame) {
-            Mapping.reset(static_cast<uint8_t *>(Base));
-            break;
-        }
-        munmap(Base, FullFrame);
     }
+    auto Mapping = MapFrame();
     if (!Mapping) {
         throw std::runtime_error("need a low address for the XDP fixture");
     }
     Frame = Mapping.get();
     Image = Read(argv[2]);
     Replay(Vm.get(), Read(argv[3]));
+    for (const auto &Page : Reservations) {
+        if (!std::all_of(Page.get(), Page.get() + FullFrame,
+                         [](uint8_t Byte) { return Byte == 0xA5; })) {
+            throw std::runtime_error("replay disturbed a reserved frame page");
+        }
+    }
+    if (Reserve) {
+        std::cout << "reserved_hints=" << Reservations.size() << '\n';
+    }
     return 0;
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';

@@ -161,12 +161,14 @@ def exercise(args, out):
                 raise ValueError("expected a multipart CompactPilot table")
             print(f"parts={match.group(1)}", flush=True)
         run(args.clang, "-target", "bpf", "-O2", "-g", "-Wall", "-Werror",
-            "-Werror=declaration-after-statement", "-I", args.arch_include,
-            "-I", args.bpf_include, "-include", header, "-c", source, "-o", elf)
+            "-Werror=declaration-after-statement", "-I", args.bpf_include,
+            "-I", args.arch_include, "-include", header, "-c", source, "-o", elf)
         run(args.objdump, "-dr", elf)
         run(args.objcopy, "--dump-section", f"xdp={raw}", elf)
         check_graph(raw.read_bytes())
         run(*args.replay, elf, image, args.keys)
+        if args.synthetic:
+            run(*args.replay, elf, image, args.keys, "--reserve-hints")
 
 
 if __name__ == "__main__":

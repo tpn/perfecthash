@@ -116,7 +116,10 @@ names from 23 through 14. It probes object tools beside Clang first,
 then searches for other copies if the probe fails. For each location
 the matching major version and unversioned names take precedence over
 other suffixes from 23 through 14. The VM needs an available address
-below 4 GiB to represent the XDP context's data pointers.
+below 4 GiB to represent the XDP context's data pointers. If the initial
+hints are busy, the harness checks gaps in `/proc/self/maps` with
+non-replacing hints. Both compiler invocations search `BPF_INCLUDE`
+before `ARCH_INCLUDE` for BPF headers.
 
 For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
 and writes a header and a matching map image to new files.
@@ -135,7 +138,9 @@ CTest output to inspect the disassembly. The test checks all 1,001
 members, mixed probes, a guaranteed miss, every header truncation,
 a complete and a truncated payload, the Don't Fragment flag, fragment
 offsets, unsupported headers, a missing map value and an uninitialized
-value. A direct emitter run also checks cleanup after a file size limit
+value. The synthetic test repeats the replay with the preferred mapping
+addresses reserved, then checks that the reservations are intact.
+A direct emitter run also checks cleanup after a file size limit
 interrupts a map write. This check is skipped for wrapped commands so
 the limit cannot affect a launcher's own output. Only use this harness
 on trusted, locally generated objects.
