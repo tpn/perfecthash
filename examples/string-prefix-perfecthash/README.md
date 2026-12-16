@@ -69,8 +69,9 @@ The default stream contains 40,000 queries with exactly 95% misses.
 Larger streams use shuffled blocks of up to 40,000 queries with the
 same requested ratio per block. Use `--miss 0` for hits. Each negative
 mutates the first, last or a random byte. Exact queries use dictionary
-membership. Prefix queries append
-`/payload` and check misses against sorted, disjoint shortest prefixes.
+membership. Prefix queries append `/payload` and check misses against
+sorted, disjoint shortest prefixes. Endpoint mutations can favor
+selections biased toward the ends. The mix is not uniform over offsets.
 A separate scan of eligible lengths determines the longest match on
 hits and checks the first random miss and any fallback. After 1,000
 failed random non-space mutations, the generator samples up to 1,000
@@ -98,14 +99,15 @@ With a multi-config generator use `../../build-strings/Release/string-bench`
 (`string-bench.exe` on Windows). Use the same mode in both commands.
 `--expand N` reads up to N input keys and appends numbered suffixes,
 cycling through the input if necessary. With `--length L` the generator
-reads one nonempty placeholder and constructs
-N shared-head strings of L bytes ending in six decimal digits. The
-generator supports up to one million keys in either synthetic series.
+validates one complete nonempty placeholder record without keeping
+its bytes. Supply a short, newline-terminated record. Only the generated
+keys consume the 32-bit arena. They have L bytes and end in six decimal
+digits. Either series supports up to one million keys.
 
 - Exact lookup optionally compares Abseil's flat hash map of string
   views. Configure with `-DPH_STRING_ABSL=ON` and an Abseil CMake package.
   Storage includes the backing string, which is already loaded at setup.
-- With gperf and Frozen installed, `-DPH_STRING_NTFS=ON` also compares
+- With gperf 3.1 and Frozen installed, `-DPH_STRING_NTFS=ON` also compares
   the original 16 NTFS names in the order in `controls/ntfs.gperf`.
   Obtain the key file with
   `awk -F, '/^%%/{n++;next} n==1{print $1}' controls/ntfs.gperf > ntfs.txt`.

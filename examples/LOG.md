@@ -171,3 +171,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 discarded fixed-length placeholders while validating,
   checked exact block boundaries with LF and CRLF, tested the CLI
   input limits and pruned the miss pool as shorter entries arrived.
+- 2026-12-15 rejected overlong candidates before constructing a
+  mutation, verified invalid placeholders and documented the endpoint
+  bias of the query distribution and the tested gperf version.

@@ -225,6 +225,13 @@ def read_keys(source, count, budget, collect=True):
     return keys
 
 
+def mutate(rng, key, suffix, low, limit=None):
+    if limit is not None and len(key) + len(suffix) > limit:
+        return None
+    pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
+    return key[:pos] + chr(rng.randrange(low, 127)) + key[pos + 1 :] + suffix
+
+
 def trim_pool(pool):
     limit = 2 * min(map(len, pool))
     return [q for q in pool if len(q) <= limit]
@@ -325,11 +332,6 @@ def main():
     fallback = []
     sampled = False
 
-    def mutate(low):
-        key = rng.choice(keys)
-        pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
-        return key[:pos] + chr(rng.randrange(low, 127)) + key[pos + 1 :] + suffix
-
     def query(miss):
         nonlocal sampled
         if not miss:
@@ -338,7 +340,7 @@ def main():
         if fallback:
             return missing, rng.choice(fallback)
         for _ in range(1000):
-            q = mutate(33)
+            q = mutate(rng, rng.choice(keys), suffix, 33)
             if is_miss(q):
                 if not sampled:
                     if oracle(q) != missing:
@@ -360,8 +362,8 @@ def main():
         # a factor of two of the shortest member, including sampled ones.
         limit = 2 * len(fallback[0])
         for _ in range(1000):
-            q = mutate(32)
-            if len(q) <= limit and is_miss(q) and q not in fallback:
+            q = mutate(rng, rng.choice(keys), suffix, 32, limit)
+            if q is not None and is_miss(q) and q not in fallback:
                 fallback.append(q)
                 limit = min(limit, 2 * len(q))
                 fallback[:] = trim_pool(fallback)

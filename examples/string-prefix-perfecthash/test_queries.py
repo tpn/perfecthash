@@ -183,7 +183,11 @@ class QueryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonempty"):
             read(io.BytesIO(b"\n" * 100), None, 100, collect=False)
         self.assertEqual(module["trim_pool"](["x" * 1000, "aa", "b"]), ["aa", "b"])
-        rows = list(module["schedule"](40020, 95, random.Random(1701)))
+        rng = random.Random(1701)
+        before = rng.getstate()
+        self.assertIsNone(module["mutate"](rng, "long", "/payload", 32, 11))
+        self.assertEqual(rng.getstate(), before)
+        rows = list(module["schedule"](40020, 95, rng))
         self.assertEqual(len(rows), 40020)
         self.assertEqual(sum(rows[:40000]), 38000)
         self.assertEqual(sum(rows[40000:]), 19)
@@ -197,6 +201,15 @@ class QueryTest(unittest.TestCase):
                 str(keys),
             ]
             options = ["exact", "--expand", "2", "--count", "20"]
+            keys.write_bytes(b"\xff\n")
+            out = Path(root) / "invalid"
+            result = subprocess.run(
+                command + [str(out)] + options + ["--length", "6"],
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"printable ASCII", result.stderr)
+            self.assertFalse(out.exists())
             for mode, data, flags, expected in (
                 ("names", b"a\nb\n", [], [b"a/000000", b"b/000001"]),
                 ("fixed", b"a\n", ["--length", "6"], [b"000000", b"000001"]),
