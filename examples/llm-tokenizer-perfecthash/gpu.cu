@@ -142,14 +142,22 @@ struct PrefixGpu final : PrefixDevice {
     Buffer<Piece> pieces;
     Buffer<char> pool;
     Id longest, unknown;
+    int ordinal;
     explicit PrefixGpu(const Dictionary &d)
         : index(d.index), pieces(d.pieces.size(), d.pieces.data()),
           pool(d.pool.size(), d.pool.data()), longest(d.longest), unknown(d.unknown)
-    {}
+    {
+        cuda_check(cudaGetDevice(&ordinal));
+    }
 
     std::vector<Id> encode(const std::string &text,
                            const std::vector<Id> &ends) override
     {
+        int current;
+        cuda_check(cudaGetDevice(&current));
+        if (current != ordinal) {
+            throw std::runtime_error("device changed after model upload");
+        }
         const Id count = Id(ends.size() - 1);
         Buffer<char> data(text.size(), text.data());
         Buffer<Id> offsets(ends.size(), ends.data()), out(text.size()), counts(count);
@@ -396,11 +404,15 @@ public:
             int cap = 0;
             cuda_check(cudaDeviceGetAttribute(
                 &cap, cudaDevAttrMaxSharedMemoryPerBlockOptin, ordinal));
-            if (shared > size_t(cap)) {
+            // This attribute belongs to the kernel, shared across models.
+            cudaFuncAttributes attrs{};
+            cuda_check(cudaFuncGetAttributes(&attrs, merge_pilot<true>));
+            cap -= int(attrs.sharedSizeBytes);
+            if (cap < 0 || shared > size_t(cap)) {
                 throw std::runtime_error("pilot exceeds shared memory limit");
             }
             cuda_check(cudaFuncSetAttribute(merge_pilot<true>,
-                cudaFuncAttributeMaxDynamicSharedMemorySize, int(shared)));
+                cudaFuncAttributeMaxDynamicSharedMemorySize, cap));
         } else if (mode != "global") {
             throw std::invalid_argument("unsupported GPU mode");
         }

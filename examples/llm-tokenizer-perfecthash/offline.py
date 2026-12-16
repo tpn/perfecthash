@@ -30,13 +30,12 @@ class TestModel(unittest.TestCase):
                 self.assertEqual(stats['cache'], len(cache))
 
     def test_wordpiece(self):
-        model = WordPiece(["[UNK]", "ab", "a", "##b", "##c", "é", "##é"])
+        vocab = ["[UNK]", "ab", "a", "##b", "##c", "é", "##é"]
         words = ["abc", "abc!", "abb", "é" * 100, "é" * 101]
         expected = [1, 4, 0, 1, 3, 5] + [6] * 99 + [0]
-        self.assertEqual(model.encode(words, False), expected)
+        self.assertEqual(WordPiece(vocab).encode(words), expected)
         if MODES:
-            model.prepare()
-            self.assertEqual(model.encode(words, True), expected)
+            self.assertEqual(WordPiece(vocab, True).encode(words), expected)
 
     @unittest.skipUnless(MODES, "CUDA not requested")
     def test_warp(self):

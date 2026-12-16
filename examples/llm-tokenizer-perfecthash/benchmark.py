@@ -151,9 +151,10 @@ def main():
         for capacity, cache_ms, cache in caches:
             for mode in ["scalar", "rawdog", *args.gpu]:
                 gpu = mode not in ("scalar", "rawdog")
-                if not gpu:
-                    build_ms, model = timed(lambda: Model(
-                        enc._mergeable_ranks, rules, cache, mode == "rawdog"))
+                # Give each mode a fresh model. Replacing an uploaded
+                # device inside prepare would time the previous teardown.
+                build_ms, model = timed(lambda: Model(
+                    enc._mergeable_ranks, rules, cache, mode != "scalar"))
                 extra = timed(lambda: model.prepare(mode))[0] if gpu else 0
                 setup = rule_ms + cache_ms + build_ms + extra
                 def run():

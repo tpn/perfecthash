@@ -28,6 +28,7 @@ def main():
     parser.add_argument("--train", type=Path)
     parser.add_argument("--gpu", action="append", default=[])
     args = parser.parse_args()
+    smaller = None
     for name in ["cl100k_base", "o200k_base"]:
         enc = tiktoken.get_encoding(name)
         pattern = regex.compile(enc._pat_str)
@@ -38,11 +39,17 @@ def main():
         for mode in ["cpu", *args.gpu]:
             if mode != "cpu":
                 model.prepare(mode)
+            # A kernel attribute is shared across models. Re-prepare
+            # the small model before launching with the larger pilot.
+            if mode == "shared" and smaller is not None:
+                smaller.prepare(mode)
             verify(enc, pattern, model, mode, args.files)
             special = "a  <|" + "".join(enc._special_tokens) + " 中"
             np.testing.assert_array_equal(
                 encode_allowed(model, enc, special, mode != "cpu"),
                 enc.encode(special, allowed_special="all"))
+        if "shared" in args.gpu:
+            smaller = model
 
 
 def verify(enc, pattern, model, mode, files):

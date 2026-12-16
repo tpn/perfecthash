@@ -174,6 +174,17 @@ public:
         if (rules.empty() || pieces.empty()) {
             throw std::invalid_argument("CUDA requires a vocabulary with merges");
         }
+#if defined(_WIN32) && defined(BPE_CHM)
+        // The solver uses LoadLibrary by name after Python has imported
+        // the extension. Preload its staged sibling for the solve.
+        py::object solver;
+        if (mode == "ordered") {
+            auto path = py::module_::import("pathlib").attr("Path")(
+                py::module_::import("ph_bpe").attr("__file__"));
+            auto dll = path.attr("resolve")().attr("with_name")("PerfectHashCuda.dll");
+            solver = py::module_::import("ctypes").attr("WinDLL")(py::str(dll));
+        }
+#endif
         device = upload(mode, words, pairs, pieces, pool, bytes, rules);
     }
 #endif
@@ -272,10 +283,8 @@ PYBIND11_MODULE(ph_bpe, module)
 {
     using namespace bpe;
     py::class_<WordPiece>(module, "WordPiece")
-        .def(py::init<const std::vector<std::string> &>())
-#ifdef BPE_CUDA
-        .def("prepare", &WordPiece::prepare)
-#endif
+        .def(py::init<const std::vector<std::string> &, bool>(),
+             py::arg("vocab"), py::arg("gpu") = false)
         .def("encode", &WordPiece::encode);
     py::class_<Model>(module, "Model")
         .def(py::init<py::dict, const std::vector<Rule> &, py::dict, bool>())

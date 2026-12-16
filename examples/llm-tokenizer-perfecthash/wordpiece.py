@@ -24,13 +24,12 @@ def main():
     oracle = Tokenizer(models.WordPiece({s: i for i, s in enumerate(vocab)},
                                         unk_token="[UNK]"))
     expected = [i for w in words for i in oracle.encode(w).ids]
-    setup, model = timed(lambda: WordPiece(vocab))
     for gpu in [False, True]:
-        upload = timed(model.prepare)[0] if gpu else 0
-        if model.encode(words, gpu) != expected:
+        setup, model = timed(lambda: WordPiece(vocab, gpu))
+        if model.encode(words) != expected:
             raise AssertionError("WordPiece mismatch")
-        ms = median(timed(lambda: model.encode(words, gpu))[0] for _ in range(5))
-        print("gpu" if gpu else "trie", len(words), len(expected), setup + upload, ms)
+        ms = median(timed(lambda: model.encode(words))[0] for _ in range(5))
+        print("gpu" if gpu else "trie", len(words), len(expected), setup, ms)
 
 
 if __name__ == "__main__":

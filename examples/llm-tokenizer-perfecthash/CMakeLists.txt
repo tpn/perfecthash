@@ -13,7 +13,7 @@ if(BUILD_TESTING)
     add_test(NAME bpe.offline COMMAND Python::Interpreter
              "${CMAKE_CURRENT_SOURCE_DIR}/offline.py")
     set_tests_properties(bpe.offline PROPERTIES
-        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>")
+        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>;BPE_TEST_MODES=")
 endif()
 
 option(BPE_CUDA "Build CUDA piece and pair lookup" OFF)
@@ -40,9 +40,13 @@ if(BUILD_TESTING AND BPE_CUDA)
     if(CUCO_ROOT)
         string(APPEND modes " cuco")
     endif()
+    if(TARGET PerfectHash::PerfectHashCuda)
+        string(APPEND modes " ordered")
+    endif()
     add_test(NAME bpe.cuda COMMAND Python::Interpreter
              "${CMAKE_CURRENT_SOURCE_DIR}/offline.py")
     set_tests_properties(bpe.cuda PROPERTIES RESOURCE_LOCK cuda_gpu
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:ph_bpe>;BPE_TEST_MODES=${modes}")
 endif()
 

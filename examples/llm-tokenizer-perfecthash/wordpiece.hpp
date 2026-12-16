@@ -34,8 +34,7 @@ class WordPiece {
         Id token = miss;
     };
     std::vector<Node> nodes{1};
-    Context context;
-    Dictionary dict;
+    Id unknown = miss;
 #ifdef BPE_CUDA
     std::unique_ptr<PrefixDevice> device;
 #endif
@@ -65,7 +64,7 @@ class WordPiece {
             }
             if (token == miss) {
                 output.resize(before);
-                output.push_back(dict.unknown);
+                output.push_back(unknown);
                 return;
             }
             output.push_back(token);
@@ -74,17 +73,20 @@ class WordPiece {
     }
 
 public:
-    explicit WordPiece(const std::vector<std::string> &vocab)
+    explicit WordPiece(const std::vector<std::string> &vocab, bool gpu)
     {
-        std::vector<Key> keys;
-        std::unordered_set<Key> seen;
-        for (const auto &s : vocab) {
-            if (s.empty() || s.size() > UINT32_MAX - dict.pool.size()) {
+        size_t total = 0;
+        for (size_t i = 0; i < vocab.size(); ++i) {
+            const auto &s = vocab[i];
+            if (s.empty() || s.size() > UINT32_MAX - total) {
                 throw std::invalid_argument("invalid WordPiece vocabulary");
             }
-            const Key key = digest(s.data(), Id(s.size()));
-            if (!seen.insert(key).second) {
-                throw std::invalid_argument("duplicate WordPiece digest");
+            total += s.size();
+            if (s == "[UNK]") {
+                unknown = Id(i);
+            }
+            if (gpu) {
+                continue;
             }
             Id node = 0;
             for (char c : s) {
@@ -94,16 +96,31 @@ public:
                     nodes.emplace_back();
                 }
             }
-            nodes[node].token = Id(keys.size());
-            if (s == "[UNK]") {
-                dict.unknown = Id(keys.size());
+            if (nodes[node].token != miss) {
+                throw std::invalid_argument("duplicate WordPiece token");
+            }
+            nodes[node].token = Id(i);
+        }
+        if (unknown == miss) {
+            throw std::invalid_argument("missing [UNK]");
+        }
+        if (!gpu) {
+            return;
+        }
+#ifdef BPE_CUDA
+        Context context;
+        Dictionary dict;
+        dict.unknown = unknown;
+        std::vector<Key> keys;
+        std::unordered_set<Key> seen;
+        for (const auto &s : vocab) {
+            const Key key = digest(s.data(), Id(s.size()));
+            if (!seen.insert(key).second) {
+                throw std::invalid_argument("duplicate WordPiece digest");
             }
             keys.push_back(key);
             dict.longest = std::max(dict.longest, Id(s.size()));
             dict.pool.insert(dict.pool.end(), s.begin(), s.end());
-        }
-        if (dict.unknown == miss) {
-            throw std::invalid_argument("missing [UNK]");
         }
         dict.index.build(context, keys, false);
         dict.pieces.resize(keys.size());
@@ -113,14 +130,19 @@ public:
             dict.pieces.at(dict.index(keys[i])) = {i, offset, size};
             offset += size;
         }
+        device = upload_prefix(dict);
+#else
+        throw std::invalid_argument("built without CUDA");
+#endif
     }
 
-#ifdef BPE_CUDA
-    void prepare() { device = upload_prefix(dict); }
-#endif
-
-    std::vector<Id> encode(const std::vector<std::string> &words, bool gpu) const
+    std::vector<Id> encode(const std::vector<std::string> &words) const
     {
+#ifdef BPE_CUDA
+        const bool gpu = bool(device);
+#else
+        constexpr bool gpu = false;
+#endif
         std::vector<Id> output;
         std::vector<Id> ends{0};
         std::string text;
@@ -134,19 +156,16 @@ public:
             } else if (std::count_if(word.begin(), word.end(), [](unsigned char c) {
                            return (c & 0xc0) != 0x80;
                        }) > 100) {
-                output.push_back(dict.unknown);
+                output.push_back(unknown);
             } else {
                 greedy(word, output);
             }
         }
 #ifdef BPE_CUDA
-        if (gpu && device) {
+        if (gpu) {
             return words.empty() ? output : device->encode(text, ends);
         }
 #endif
-        if (gpu) {
-            throw std::invalid_argument("prepare a CUDA prefix model first");
-        }
         return output;
     }
 };

@@ -103,7 +103,8 @@ The multi-thread baseline requests eight threads even for a single record.
 
 - Setup starts with an already loaded encoding and includes rule recovery,
   cache training, index construction, JIT and device setup as applicable.
-  CUDA initialization can accrue to the first device mode. The vocabulary
+  Each GPU mode builds its own RawDog host model to exclude teardown of
+  the previous GPU table. CUDA initialization can accrue to the first device mode. The vocabulary
   and input file loads are common exclusions.
 - The reference time is the median wall time to return Python ID lists.
   The example's pass estimate adds one measured regex split to the median
