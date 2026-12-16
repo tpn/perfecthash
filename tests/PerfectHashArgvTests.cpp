@@ -105,7 +105,8 @@ protected:
 #endif
   }
 
-  void OpenRetryTable(const std::filesystem::path &keysPath) {
+  void OpenRetryTable(const std::filesystem::path &keysPath,
+                      ULONG keySize = sizeof(ULONG)) {
     auto keysName = keysPath.wstring();
     UNICODE_STRING keysString = {};
     keysString.Length = static_cast<USHORT>(keysName.size() * sizeof(WCHAR));
@@ -119,7 +120,7 @@ protected:
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_KEYS),
         reinterpret_cast<void **>(&retryKeys_)));
-    ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, nullptr, &keysString, sizeof(ULONG)));
+    ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, nullptr, &keysString, keySize));
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_TABLE),
         reinterpret_cast<void **>(&retryTable_)));
@@ -181,6 +182,33 @@ TEST_F(PerfectHashArgvTests, InvalidNumArgs) {
   };
 
   EXPECT_EQ(PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS, RunTableCreate(args));
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
+  std::random_device entropy;
+  const auto candidate = std::filesystem::temp_directory_path() /
+      ("perfecthash-optional-" + std::to_string(entropy()) + "-" +
+       std::to_string(entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(candidate));
+  retryDirectory_ = candidate;
+  const auto keysPath = retryDirectory_ / "Projected.8.keys";
+  {
+    const ULONGLONG keys[] = {0xffffffff00000001ULL, 0xffffffff00000002ULL};
+    std::ofstream file(keysPath, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(keys), sizeof(keys));
+    ASSERT_TRUE(file.good());
+  }
+
+  ASSERT_NO_FATAL_FAILURE(OpenRetryTable(keysPath, sizeof(ULONGLONG)));
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  EXPECT_EQ(PH_E_NO_INDEX_IMPL_C_STRING_FOUND,
+            table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                          PerfectHashHashMultiplyShiftRXFunctionId,
+                          PerfectHashModulusMaskFunctionId, retryKeys_, &flags,
+                          nullptr));
 }
 
 TEST_F(PerfectHashArgvTests, FailedFileCreateRegeneratesSharedFiles) {

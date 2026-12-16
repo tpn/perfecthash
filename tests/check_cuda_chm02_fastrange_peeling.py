@@ -413,20 +413,29 @@ def check_projected_attempt_cap(exe: str, root: Path) -> None:
     # the solve-wide attempt cap before resizing, so it must split now.
     pair = root / "Capped.8.keys"
     pair.write_bytes(struct.pack("<QQ", 0xffffffff00000001, 0xffffffff00000002))
-    row, _ = run_chm02(
-        exe,
-        pair,
-        root / "out-projected-cap",
-        "MultiplyShiftRX",
-        [
-            "--NoFileIo", "--KeySizeInBytes=8", "--FixedAttempts=16",
-            "--AttemptsBeforeTableResize=16", "--MaxNumberOfTableResizes=1",
-            "--Seeds=1073741826,1207959559",
-        ],
-        require_debug_tokens=False,
-    )
-    if int(row["NumberOfTableResizeEvents"]) or int(row["NumberOfVertices"]) != 16:
-        raise AssertionError("The projected pair exceeded its attempt budget")
+    # The second multiplier pair first peels at 64 vertices. Each
+    # growth consumes 16 attempts, leaving one for that graph at 33.
+    for cap, multiplier, expected in (
+        (16, 0x48000007, (0, 16)),
+        (32, 0x44000007, (0, 16)),
+        (33, 0x44000007, (2, 64)),
+    ):
+        row, _ = run_chm02(
+            exe,
+            pair,
+            root / f"out-projected-cap-{cap}",
+            "MultiplyShiftRX",
+            [
+                "--NoFileIo", "--KeySizeInBytes=8", f"--FixedAttempts={cap}",
+                "--AttemptsBeforeTableResize=16", "--MaxNumberOfTableResizes=2",
+                f"--Seeds=1073741826,{multiplier}",
+            ],
+            require_debug_tokens=False,
+        )
+        observed = (int(row["NumberOfTableResizeEvents"]),
+                    int(row["NumberOfVertices"]))
+        if observed != expected:
+            raise AssertionError(f"Cap {cap} expected {expected}, got {observed}")
 
 
 def check_philox_offset(exe: str, root: Path) -> None:

@@ -684,6 +684,12 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   keys.push_back(prefix | 0xc0000000u);
   solve(keys, PhOnlineJitHashMultiplyShiftRX, {0xb8672f8d, 0xeebc1456}, 0);
   constexpr auto split = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+  // A nonzero byte whose low five bits are zero pins x ^ (x >> 0).
+  // Both legs collapse even when no multiplier is pinned.
+  solve({UINT64_MAX}, PhOnlineJitHashXorShiftMultiplyRX,
+        {0, 0, 0x00202000}, split);
+  solve({UINT64_MAX}, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+        {0, 0, 0x00202000}, split);
   solve(keys, PhOnlineJitHashMultiplyShiftRX,
         {0xb8672f8d, 0xeebc148c}, split, split);
   solve(keys, PhOnlineJitHashMultiplyShiftRX,

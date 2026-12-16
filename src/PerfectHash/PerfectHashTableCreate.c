@@ -103,6 +103,21 @@ PhProjectionForcesCycle(
     for (Index = 0; Index < Count; Index++) {
         Values[Index] = Seeds->Values[Index];
     }
+
+    //
+    // A pinned x ^ (x >> 0) erases the input regardless of the
+    // multiplier. Only a singleton can use two constant vertices.
+    //
+
+    Counts.AsULong = Values[2];
+    if (Keys->NumberOfKeys.LowPart == 1 &&
+        (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
+         HashFunctionId ==
+             PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) &&
+        Counts.Byte2 && Counts.Byte3 &&
+        !((Counts.Byte2 | Counts.Byte3) & 31u)) {
+        return TRUE;
+    }
     if (!Values[0] || !Values[1]) {
         return FALSE;
     }
@@ -140,7 +155,6 @@ PhProjectionForcesCycle(
         // reduces it to five bits. A nonzero byte can pin a zero count.
         //
 
-        Counts.AsULong = Values[2];
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             First = Counts.Byte1;
             Second = Counts.Byte2;
@@ -240,7 +254,6 @@ PhProjectionForcesCycle(
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             Mask = (1u << Bits) - 1u;
         } else {
-            Counts.AsULong = Values[2];
             if ((Counts.Byte1 & 31u) < Shift) {
                 Counts.Byte1 = (BYTE)Shift;
                 Values[2] = Counts.AsULong;
@@ -954,8 +967,8 @@ Return Value:
     Context = Table->Context;
     TableCreateParams = Table->TableCreateParameters;
 
-    Count = TableCreateParams->NumberOfElements;
-    Param = TableCreateParams->Params;
+    Count = (TableCreateParams ? TableCreateParams->NumberOfElements : 0);
+    Param = (TableCreateParams ? TableCreateParams->Params : NULL);
 
     GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
     FixedAttempts = 0;
