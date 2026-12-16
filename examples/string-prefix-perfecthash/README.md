@@ -37,7 +37,9 @@ Each populated length selects up to eight offsets from its first and last
 shared XorShiftMultiplyRX graph indexes distinct 32-bit projections. A sorted
 range resolves projection aliases. If the bounded graph search exhausts
 its budget, lookup binary-searches the sorted codes. Every candidate
-needs exact verification. A hit can read the entire key.
+needs exact verification. A hit can read the entire key. The benchmark
+requires a solved graph and exits before running controls if the search
+budget is exhausted.
 
 The compiler target selects scalar, AVX2, AVX-512F, NEON or SVE2 at build
 time. Target only instructions available on the machine running the binary.

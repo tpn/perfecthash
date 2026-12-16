@@ -72,6 +72,11 @@ def has_neighbor(head, group, ids):
     return False
 
 
+def apply_edit(edit, suffix):
+    key, pos, replacement = edit
+    return key[:pos] + replacement + key[pos + 1 :] + suffix
+
+
 def prefix_probe(keys, suffix, terminals):
     # A known miss proves feasibility without walking a long shared
     # prefix. Sample at most 16 terminals without advancing the stream RNG.
@@ -79,9 +84,10 @@ def prefix_probe(keys, suffix, terminals):
     for key in keys[::stride]:
         for pos in (0, len(key) - 1):
             other = " " if key[pos] != " " else "~"
-            probe = key[:pos] + other + key[pos + 1 :] + suffix
-            if not prefix_length(terminals, probe):
-                return probe
+            # Retain only a reference to the original key and the edit.
+            edit = (key, pos, other)
+            if not prefix_length(terminals, apply_edit(edit, suffix)):
+                return edit
     return None
 
 
@@ -98,12 +104,12 @@ def prefix_miss(terminals, ids, suffix, best=None):
     # Try the shortest keys independently of their lexical position.
     short = prefix_probe(by_length[shortest], suffix, terminals)
     if short is not None:
-        return short
+        return apply_edit(short, suffix)
     level = [(0, len(terminals))]
     depth = 0
-    if best and len(best) == shortest + len(suffix):
-        return best
-    while level and (best is None or depth + len(suffix) < len(best)):
+    if best and len(best[0]) == shortest:
+        return apply_edit(best, suffix)
+    while level and (best is None or depth < len(best[0])):
         children = []
         for start, stop in level:
             # A finite miss may stop inside a terminal or leave the
@@ -138,20 +144,20 @@ def prefix_miss(terminals, ids, suffix, best=None):
                 # Any descendant can take this edge. Prefer a short
                 # representative before reusing it across a stream.
                 key = min(terminals[first:stop], key=len)
-                if best is None or len(key) + len(suffix) < len(best):
-                    best = key[:depth] + chr(gap) + key[depth + 1 :] + suffix
+                if best is None or len(key) < len(best[0]):
+                    best = (key, depth, chr(gap))
                     if len(key) == shortest:
-                        return best
+                        return apply_edit(best, suffix)
                 # No deeper open edge in this range can improve on the
                 # shortest representative. Retain children only if a
                 # shorter finite query can end in this subtree.
                 i = bisect_right(widths, depth)
-                if i == len(widths) or widths[i] + len(suffix) >= len(best):
+                if i == len(widths) or widths[i] >= len(best[0]):
                     del children[child_base:]
         level = children
         depth += 1
 
-    return best
+    return apply_edit(best, suffix) if best else None
 
 
 def prefix_length(terminals, text):
@@ -251,21 +257,19 @@ def read_keys(source, count, budget, collect=True):
     return keys
 
 
-def mutate(rng, key, suffix, low, limit=None, terminals=None):
+def mutate(rng, key, suffix, low, limit=None, terminals=None, singles=()):
     if limit is not None and len(key) + len(suffix) > limit:
         return None
     pos = rng.choice([0, len(key) - 1, rng.randrange(len(key))])
     replacement = chr(rng.randrange(low, 127))
     if replacement == key[pos]:
         return None
-    if terminals:
-        # A mutation after the first matching terminal preserves it.
-        # A replacement that is a terminal by itself also guarantees a hit.
-        if pos and prefix_length(terminals, key) <= pos:
-            return None
-        if not pos and prefix_length(terminals, replacement):
-            return None
-    return key[:pos] + replacement + key[pos + 1 :] + suffix
+    # Reject guaranteed hits before copying the query.
+    if not pos and replacement in singles:
+        return None
+    if pos and terminals and prefix_length(terminals, key) <= pos:
+        return None
+    return apply_edit((key, pos, replacement), suffix)
 
 
 def trim_pool(pool):
@@ -334,6 +338,7 @@ def main():
     lengths = sorted({len(k) for k in keys})
     missing = 2**32 - 1
     terminals = []
+    verified = None
     full = set()
     if args.miss and not suffix:
         counts = Counter(map(len, keys))
@@ -358,6 +363,8 @@ def main():
     # Without nested keys a nonzero edit cannot preserve a shorter
     # terminal. is_miss still checks the edited query in every case.
     guard = terminals if len(terminals) < len(keys) else None
+    # A one-character replacement can be checked directly against ids.
+    singles = ids if suffix and 1 in lengths else ()
 
     def oracle(q):
         if not suffix:
@@ -376,14 +383,14 @@ def main():
     sampled = False
 
     def query(miss):
-        nonlocal sampled
+        nonlocal sampled, verified
         if not miss:
             q = rng.choice(keys) + suffix
             return oracle(q), q
         if fallback:
             return missing, rng.choice(fallback)
         for _ in range(1000):
-            q = mutate(rng, rng.choice(candidates), suffix, 33, terminals=guard)
+            q = mutate(rng, rng.choice(candidates), suffix, 33, None, guard, singles)
             if q is not None and is_miss(q):
                 if not sampled:
                     if oracle(q) != missing:
@@ -399,6 +406,7 @@ def main():
             fallback.append(
                 verified if probe is None else prefix_miss(terminals, ids, suffix, probe)
             )
+            verified = None
         else:
             for width in sorted(set(lengths) - full)[:8]:
                 if fallback and width > 2 * len(fallback[0]):
@@ -409,7 +417,7 @@ def main():
         # a factor of two of the shortest member, including sampled ones.
         limit = 2 * len(fallback[0])
         for _ in range(1000):
-            q = mutate(rng, rng.choice(candidates), suffix, 32, limit, guard)
+            q = mutate(rng, rng.choice(candidates), suffix, 32, limit, guard, singles)
             if q is not None and is_miss(q) and q not in fallback:
                 fallback.append(q)
                 limit = min(limit, 2 * len(q))

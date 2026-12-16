@@ -192,3 +192,7 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 skipped redundant prefix searches for dictionaries
   without nested keys. Verified identical workloads and made the
   Rust integration test require a wrong ID to fail with its query.
+- 2026-12-15 kept a source reference and edit for the prefix
+  feasibility check. Restored early rejection of one-byte terminals
+  without a per-query binary search. Clarified the benchmark graph
+  requirement and made C++ test failures print the reported error.

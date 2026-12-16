@@ -180,6 +180,7 @@ class QueryTest(unittest.TestCase):
             keys = pairs + [" " + tail + "x" * 4096]
             terminals = module["shortest_prefixes"](keys)
             seed = module["prefix_probe"](terminals, "/payload", terminals)
+            self.assertIs(seed[0], terminals[0])
             for initial in (seed, None):
                 result = module["prefix_miss"](terminals, set(keys), "/payload", initial)
                 self.assertEqual(len(result), 10)
@@ -262,8 +263,17 @@ class QueryTest(unittest.TestCase):
         covered = [chr(c) for c in range(33, 127)]
         for _ in range(100):
             self.assertIsNone(
-                module["mutate"](rng, "X" * 4096, "/payload", 33, terminals=covered)
+                module["mutate"](
+                    rng, "X" * 4096, "/payload", 33, None, covered, covered
+                )
             )
+        # A leading edit can hit a one-byte terminal even when the
+        # original key has no shorter match.
+        key = " " + "x" * 4096
+        for _ in range(100):
+            q = module["mutate"](rng, key, "/payload", 33, None, None, covered)
+            if q is not None:
+                self.assertTrue(q.startswith(" "))
         rows = list(module["schedule"](40020, 95, rng))
         self.assertEqual(len(rows), 40020)
         self.assertEqual(sum(rows[:40000]), 38000)

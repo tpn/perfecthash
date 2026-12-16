@@ -15,6 +15,7 @@ Abstract:
 
 #include <PerfectHash/PhString.hpp>
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <random>
 #include <stdexcept>
@@ -89,7 +90,7 @@ static void Test(const std::vector<std::string> &Strings)
 #endif
 }
 
-int main()
+int main() try
 {
     Check(!TestC());
     Test({});
@@ -128,4 +129,7 @@ int main()
     }
     Test(Window);
     return 0;
+} catch (const std::exception &Error) {
+    std::fprintf(stderr, "%s\n", Error.what());
+    return 1;
 }

@@ -180,3 +180,4 @@
 - [x] Link SDK probes and verify generated nested prefix IDs.
 - [x] Separate resident indexes during comparisons and skip covered mutations.
 - [x] Skip redundant prefix guards and exercise Rust mismatch diagnostics.
+- [x] Retain compact feasibility edits and reject one-byte terminals early.

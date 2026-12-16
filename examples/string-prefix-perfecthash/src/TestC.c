@@ -19,6 +19,17 @@ int
 TestC(
     void
     )
+/*++
+
+Routine Description:
+
+    Check ownership and byte counts through the standalone C API.
+
+Return Value:
+
+    Zero on success, nonzero on failure.
+
+--*/
 {
     char Buffer[] = { 'a', 0, 'b' };
     PH_STRING_VIEW Keys[] = { { Buffer, 3 }, { NULL, 0 }, { "a", 1 } };
