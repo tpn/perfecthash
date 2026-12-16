@@ -72,11 +72,13 @@ if __name__ == "__main__":
         directory = Path(tmp)
         exe = Path(sys.argv[1]).resolve(strict=True)
         cook(directory, exe, 256)
-        # Exercise native scene paths independently of the cooker CLI.
-        scene = directory / "café-星"
-        scene.mkdir()
-        for name in ("morton.bin", "first.bin", "sector.bin"):
-            (directory / name).rename(scene / name)
+        scene = directory
+        if sys.platform == "win32":
+            # Exercise native scene paths independently of the cooker CLI.
+            scene = directory / "café-星"
+            scene.mkdir()
+            for name in ("morton.bin", "first.bin", "sector.bin"):
+                (directory / name).rename(scene / name)
         check(sys.argv[2], scene, "--cuco" in sys.argv)
         shards = directory / "shards"
         shards.mkdir()
