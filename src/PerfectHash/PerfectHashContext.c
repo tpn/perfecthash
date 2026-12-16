@@ -183,6 +183,9 @@ PerfectHashContextSaveCommandLine(
     PWSTR Copy;
     SIZE_T Count;
     PALLOCATOR Allocator = Context->Allocator;
+#ifdef PH_WINDOWS
+    PRTL Rtl = Context->Rtl;
+#endif
 
     Count = wcslen(CommandLine) + 1;
     Copy = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(WCHAR));
