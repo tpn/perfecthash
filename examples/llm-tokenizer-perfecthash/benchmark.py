@@ -119,8 +119,9 @@ def main():
 
         expected = np.concatenate([np.asarray(x, dtype=np.uint32) for x in one()])
         reference = median(timed(one)[0] for _ in range(args.trials))
-        # Discard each warm split immediately. Only the last one feeds
-        # the encoders, and its offsets can exceed the input byte count.
+        # Warm the splitter even in one-trial runs. Keep only the last
+        # measured split, since its offsets can exceed the input byte count.
+        prepare(pattern, records)
         splits = [timed(lambda: prepare(pattern, records))[0]
                   for _ in range(args.trials - 1)]
         duration, (data, ends) = timed(lambda: prepare(pattern, records))

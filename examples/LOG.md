@@ -194,3 +194,7 @@ This file is append-only. Add new entries at the end with an explicit date.
   batches with a megabyte word. Kept dumpbin optional in strict toolchains.
 - Release the previous verification corpus and its arrays before reading
   another input. Checked object lifetime across three consecutive files.
+- Warm the splitter even for single trials. Check the exact ordered
+  lookup formula before upload and exercise 64-byte hits and 513-byte
+  misses offline. Preserve PYTHONPATH on CMake 3.22+ and test that an
+  unmatched bracket in a stale PATH entry cannot hide a usable runtime.

@@ -25,11 +25,14 @@ ctest --test-dir build/bpe --output-on-failure
 PYTHONPATH=build/bpe python "$example/verify.py" "$example/model.cpp"
 ```
 
-CTest uses an offline byte permutation and synthetic merges. The verification
-script downloads the standard vocabularies on first use and compares every ID
-with Rust tiktoken. Pass `--train TRAIN.txt TEST.txt` for a disjoint training
-corpus and held-out input. Keep the oracle check when changing regex or
-Unicode versions. The Python and Rust regex engines can differ.
+CTest uses an offline byte permutation and synthetic merges. CMake 3.20
+and 3.21 replace PYTHONPATH during tests. Install Python dependencies in
+the selected interpreter or use CMake 3.22+ to retain PYTHONPATH.
+The verification script downloads the standard vocabularies on first use
+and compares every ID with Rust tiktoken. Pass `--train TRAIN.txt TEST.txt`
+for a disjoint training corpus and held-out input. Keep the oracle check
+when changing regex or Unicode versions. The Python and Rust regex engines
+can differ.
 
 An eventual merged span cannot have had an earlier merge across its boundary.
 Removing outside merges keeps the internal rank ordering and leftmost tie
@@ -58,6 +61,8 @@ Windows staging has been checked with PE fixtures only. Native Windows
 execution is unverified. Build with dumpbin or objdump available. For mixed CUDA
 majors make the solver runtime available beside the solver DLL or in
 the build environment's PATH. The build stages it beside the extension.
+Use CMake list-compatible paths for the SDK, toolkit and build tools.
+PATH entries with unbalanced square brackets are skipped during staging.
 For a common CUDA major use a toolkit at least as recent as the SDK's
 or set `-DBPE_CUDART_DLL=C:/path/to/cudart64_12.dll` (adjust the major).
 For a cross-build with conflicting runtimes at the same relative path

@@ -7,7 +7,22 @@ cmake_minimum_required(VERSION 3.20)
 # or fail when the developer changes shells between configure and build.
 # Try each distinct path. A stale copy can shadow a usable inspector
 # further down PATH, even after configure-time discovery succeeds.
-file(TO_CMAKE_PATH "$ENV{PATH}" search_path)
+# Split before constructing a list. One stale PATH entry with an unmatched
+# bracket would otherwise absorb every subsequent directory.
+file(TO_CMAKE_PATH "$ENV{PATH}" native_paths)
+set(remaining "${native_paths};")
+set(search_path "")
+while(NOT remaining STREQUAL "")
+    string(FIND "${remaining}" ";" end)
+    string(SUBSTRING "${remaining}" 0 ${end} entry)
+    math(EXPR next "${end} + 1")
+    string(SUBSTRING "${remaining}" ${next} -1 remaining)
+    set(probe "${entry};next")
+    list(LENGTH probe fields)
+    if(fields EQUAL 2)
+        list(APPEND search_path "${entry}")
+    endif()
+endwhile()
 function(inspectors result configured)
     set(paths "${configured}")
     foreach(directory IN ITEMS "${linker_dir}" ${search_path})

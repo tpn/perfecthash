@@ -64,7 +64,7 @@ def check(arch, target, foreign):
         subprocess.run(
             [sys.argv[1], f"-Dsolver={solver}", f"-Dout={root / 'out'}",
              "-Dtoolkit=dir[", f"-Darch={arch}", "-Dstartup=cudart64_13.dll", "-P", str(stage)],
-            cwd=root, env=dict(os.environ, PATH="stale:valid tools:bin"),
+            cwd=root, env=dict(os.environ, PATH="stale:odd[:valid tools:odd]:bin"),
             check=True,
         )
         if (root / "out" / name).read_bytes() != fixture(target):

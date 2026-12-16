@@ -23,7 +23,7 @@ struct Ordered {
     const Id *vertices = nullptr;
     const Key *keys = nullptr;
 
-    __device__ Id operator()(Key key) const
+    __host__ __device__ Id operator()(Key key) const
     {
         const auto &info = d.Info;
         const Id x = project(key, seed);
@@ -77,19 +77,27 @@ struct Ordered {
             d.Flags != PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) {
             throw std::runtime_error("unexpected Chm02 layout");
         }
-        for (Id i = 0; i < input.size(); ++i) {
-            Id slot;
-            check(PhOnlineJitIndex32(raw, input[i], &slot));
-            if (slot != i) {
-                throw std::runtime_error("unexpected Chm02 order");
-            }
-        }
         void *data = nullptr;
         size_t size = 0;
         check(PhOnlineJitGetCudaTableData(raw, &data, &size, nullptr, nullptr));
         const std::unique_ptr<void, decltype(&PhOnlineJitFreeCudaTableData)>
             snapshot(data, PhOnlineJitFreeCudaTableData);
         const auto *begin = static_cast<const Id *>(data);
+        const auto range = uint64_t(d.Info.HashMask) + 1;
+        if (d.SecondOffset != range || size != 2 * range * sizeof(Id) ||
+            d.Info.NumberOfKeys != rules.size()) {
+            throw std::runtime_error("unexpected Chm02 partition size");
+        }
+        // Check the kernel's own projection, vertex math and rank mapping
+        // against every rule before publishing device pointers.
+        auto host = *this;
+        host.vertices = begin;
+        host.keys = rules.data();
+        for (Id i = 0; i < rules.size(); ++i) {
+            if (host(rules[i]) != i + 256) {
+                throw std::runtime_error("unexpected Chm02 order");
+            }
+        }
         return {begin, begin + size / sizeof(Id)};
     }
 };

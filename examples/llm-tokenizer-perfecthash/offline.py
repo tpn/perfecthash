@@ -158,9 +158,13 @@ class TestModel(unittest.TestCase):
 
     @unittest.skipUnless(MODES, "CUDA not requested")
     def test_warp(self):
-        model = Model(self.vocab, self.rules, {b'aba': [257, 158]}, True)
+        # Exercise a 64-byte whole hit, a long verified miss and a
+        # piece beyond the resolver's 512-byte probe limit.
+        for size in (4, 8, 16, 32, 64):
+            self.vocab[b'a' * size] = len(self.vocab)
+        model = Model(self.vocab, merges(self.vocab), {b'aba': [257, 158]}, True)
         pieces = [b'aaabc', b'aba', b'!', b'aab', b'aaba', b'abab', b'aaab'] * 37
-        pieces += [b'a' * i for i in range(1, 67)]
+        pieces += [b'a' * i for i in range(1, 67)] + [b'a' * 513]
         data = b''.join(pieces)
         ends = np.cumsum([0] + list(map(len, pieces)), dtype=np.uint32)
         expected, _ = model.encode(data, ends)
@@ -170,7 +174,7 @@ class TestModel(unittest.TestCase):
             hits, _ = model.encode(b"aba!aa", np.array([0, 3, 4, 6], np.uint32), 1)
             self.assertEqual(hits.tolist(), [257, 158, 222, 256])
             actual, stats = model.encode(data, ends, 3)
-            self.assertEqual(stats["fallback_bytes"], sum(range(33, 67)))
+            self.assertEqual(stats["fallback_bytes"], sum(range(33, 67)) - 64 + 513)
             np.testing.assert_array_equal(actual, expected)
 
     def test_byte_only(self):
