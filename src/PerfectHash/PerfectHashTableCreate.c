@@ -129,48 +129,57 @@ PhProjectionForcesCycle(
 
     SameParity = (((Values[0] ^ Values[1]) & 1u) == 0);
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        return SameParity;
-    }
+        //
+        // Opposite parity cannot give equal products on a nonzero
+        // word, but a pinned right shift may discard the difference.
+        //
 
-    //
-    // GraphApplyUserSeeds checks a byte before GraphApplySeedMasks
-    // reduces it to five bits. A nonzero byte can pin a zero count.
-    //
-
-    Counts.AsULong = Values[2];
-    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-        First = Counts.Byte1;
-        Second = Counts.Byte2;
+        if (SameParity && Keys->State.ProjectionHasCompleteOrbit) {
+            return TRUE;
+        }
+        if (!SameParity && !(Values[2] & 31u)) {
+            return FALSE;
+        }
     } else {
-        First = Counts.Byte2;
-        Second = Counts.Byte3;
-        Counts.Byte1 = 0;
-    }
-    if (!First || !Second) {
-        return FALSE;
-    }
+        //
+        // GraphApplyUserSeeds checks a byte before GraphApplySeedMasks
+        // reduces it to five bits. A nonzero byte can pin a zero count.
+        //
 
-    TwoMultiplies = (
-        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
-        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
-    );
-    if (TwoMultiplies && (!Values[3] || !Values[4])) {
-        return FALSE;
-    }
-    if (SameParity && ((First ^ Second) & 31u) == 0 &&
-        HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
-        (!TwoMultiplies || Values[3] == Values[4])) {
-        return TRUE;
+        Counts.AsULong = Values[2];
+        if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            First = Counts.Byte1;
+            Second = Counts.Byte2;
+        } else {
+            First = Counts.Byte2;
+            Second = Counts.Byte3;
+        }
+        if (!First || !Second) {
+            return FALSE;
+        }
+
+        TwoMultiplies = (
+            HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
+            HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+        );
+        if (TwoMultiplies && (!Values[3] || !Values[4])) {
+            return FALSE;
+        }
+        if (Keys->State.ProjectionHasCompleteOrbit &&
+            SameParity && ((First ^ Second) & 31u) == 0 &&
+            HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
+            (!TwoMultiplies || Values[3] == Values[4])) {
+            return TRUE;
+        }
     }
 
     //
-    // Different constants can still give an identical product on a
-    // projected key. Check the actual hash legs before any common RX
-    // shift or vertex mask. Equal words force a self-loop at every size.
-    // Only newly projected complete classes with pinned legs reach here.
+    // Apply each pinned shift, including the common RX shift. The
+    // graph can only increase the latter. With an unpinned common
+    // shift, compare the full words. Equality before masking forces
+    // a self-loop at every size.
     //
 
-    Values[2] = Counts.AsULong;
     Hash = SeededHashExRoutines[HashFunctionId];
     Words = (PULONG)Keys->KeyArrayBaseAddress;
     for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
@@ -442,13 +451,16 @@ Return Value:
     // flags and modulus masking before invoking the solver.
     //
 
-    if ((AlgorithmId == PerfectHashChm01AlgorithmId ||
+    if (!TableCreateFlags.UseBipartiteGraph &&
+        !TableCreateFlags.UseFastRange &&
+        (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
         IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
-        (Keys->State.ProjectionIntroducedZero ||
-         (Keys->State.ProjectionHasCompleteOrbit &&
-          PhProjectionForcesCycle(Keys, HashFunctionId,
-                                  TableCreateParameters)))) {
+        Keys->State.HasNewProjection &&
+        (Keys->Stats.KeysBitmap.Flags.HasZero ||
+         PhProjectionForcesCycle(Keys,
+                                 HashFunctionId,
+                                 TableCreateParameters))) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 

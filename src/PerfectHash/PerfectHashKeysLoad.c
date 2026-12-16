@@ -1281,12 +1281,10 @@ Return Value:
         // Literal zero retains the existing graph selection contract.
         //
 
-        Keys->State.ProjectionIntroducedZero = (
-            !KeysBitmap->Flags.HasZero && Keys->Stats.KeysBitmap.Flags.HasZero
+        Keys->State.HasNewProjection = (
+            PopCount > 32 && !KeysBitmap->Flags.HasZero
         );
-        Keys->State.ProjectionHasCompleteOrbit = (
-            !KeysBitmap->Flags.HasZero && HasCompleteOrbit
-        );
+        Keys->State.ProjectionHasCompleteOrbit = HasCompleteOrbit;
 
         //
         // Skip the final bitmap representation and copying of stats; the

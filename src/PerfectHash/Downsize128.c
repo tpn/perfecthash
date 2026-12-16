@@ -415,8 +415,13 @@ PhOnlineJitCreateTable128Ex(
         }
     }
     if (Pilot) {
+        //
+        // Ordering flags describe the original pairs. A verified fold
+        // may reorder them and Pilot assigns its own slots.
+        //
+
         Result = PhOnlineJitCreateTable64Ex(Context, HashFunction, Projected,
-                                            NumberOfKeys, Flags, &Table);
+                                            NumberOfKeys, Pilot, &Table);
     } else {
         Flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
         Result = PhOnlineJitCreateTable32Ex(Context, HashFunction, Projected,

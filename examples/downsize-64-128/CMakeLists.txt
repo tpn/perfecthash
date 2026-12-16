@@ -37,6 +37,17 @@ endif()
 if(WIDE_KEYS_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
+    get_target_property(solver_version PerfectHash::PerfectHashCuda
+                        PERFECTHASH_CUDA_VERSION)
+    if(solver_version)
+        string(REGEX MATCH "^[0-9]+" solver_major "${solver_version}")
+        if(NOT CUDAToolkit_VERSION_MAJOR EQUAL solver_major OR
+           CUDAToolkit_VERSION VERSION_LESS solver_version)
+            message(FATAL_ERROR
+                "PerfectHashCuda requires CUDA ${solver_version} or a "
+                "newer minor version of the same CUDA major.")
+        endif()
+    endif()
     if(CUCO_ROOT)
         set(CUCO_PATH "${CUCO_ROOT}/include")
         if(NOT EXISTS "${CUCO_PATH}/cuco/static_set.cuh")
@@ -82,17 +93,6 @@ if(WIN32)
         set(runtime_name "cudart64_${CUDAToolkit_VERSION_MAJOR}.dll")
         if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
             set(runtime_name "cudart64_110.dll")
-        endif()
-        get_target_property(solver_version PerfectHash::PerfectHashCuda
-                            PERFECTHASH_CUDA_VERSION)
-        if(solver_version)
-            string(REGEX MATCH "^[0-9]+" solver_major "${solver_version}")
-            if(NOT CUDAToolkit_VERSION_MAJOR EQUAL solver_major OR
-               CUDAToolkit_VERSION VERSION_LESS solver_version)
-                message(FATAL_ERROR
-                    "PerfectHashCuda requires CUDA ${solver_version} or a "
-                    "newer minor version of the same CUDA major.")
-            endif()
         endif()
         set(runtime_arch x64)
         if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR

@@ -44,7 +44,7 @@ typedef union _PERFECT_HASH_KEYS_STATE {
         // Hazards of a new projection. Preserve legacy graph choices.
         //
 
-        ULONG ProjectionIntroducedZero:1;
+        ULONG HasNewProjection:1;
         ULONG ProjectionHasCompleteOrbit:1;
         ULONG Unused:29;
     };

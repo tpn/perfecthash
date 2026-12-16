@@ -67,7 +67,7 @@ project builds the CPU driver by default. For both controls, install CUDA,
 a CUDA-enabled SDK, Abseil and xxHash development headers and supply a
 cuCollections checkout. The `native` architecture selector needs CMake
 3.24 or newer. On CMake 3.20–3.23 use an explicit architecture such as
-`-DCMAKE_CUDA_ARCHITECTURES=90` for Hopper. On Windows use a matching
+`-DCMAKE_CUDA_ARCHITECTURES=90` for Hopper. Use a matching
 SDK and toolkit architecture and CUDA major version. The toolkit minor
 version must be at least the one used to build the SDK. With Python 3.7
 or newer, CTest also exercises the projection exhaustion path.

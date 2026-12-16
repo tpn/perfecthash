@@ -686,6 +686,10 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   constexpr auto split = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
   solve(keys, PhOnlineJitHashMultiplyShiftRX,
         {0xb8672f8d, 0xeebc148c}, split, split);
+  solve(keys, PhOnlineJitHashMultiplyShiftRX,
+        {0xb8672f8d, 0xeebc148c, 0x1a}, split);
+  solve(keys, PhOnlineJitHashMultiplyShiftRX,
+        {0xb8672f8d, 0xeebc1456, 0x19}, 0);
   solve(keys, PhOnlineJitHashMultiplyShiftR,
         {0xb8672f8d, 0xeebc1449, 0x1a1a}, split);
   solve(keys, PhOnlineJitHashMultiplyShiftR,
@@ -716,6 +720,7 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   solve(keys, PhOnlineJitHashMulshrolate4RX,
         {1, 1, 0x060600, 1, 0x80000001}, split);
   solve(keys, PhOnlineJitHashMulshrolate4RX, {1, 1, 0x06061a, 1, 129}, split);
+  solve(keys, PhOnlineJitHashMulshrolate4RX, {1, 1, 0x06061a, 1, 128}, split);
 
   // The transformed words occupy different slots under this multiplier.
   constexpr uint32_t m = 0xe68be81du;
@@ -725,6 +730,11 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   solve(keys, PhOnlineJitHashXorShiftMultiplyRX, {m, 0x33333335, 0x070800}, 0);
   solve(keys, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
         {1, 1, 0x070800, m, 0x33333335}, 0);
+
+  // Constant ones are stripped. An individual word can still force
+  // a self-loop without any complete trailing-zero class.
+  solve({0xffffffff00000001ULL, 0xffffffff7ffffffeULL},
+        PhOnlineJitHashMultiplyShiftR, {1, 0x80000001, 0x2020}, split);
 
   // MultiplyShiftR can break the cycle with different shift counts.
   keys.clear();
@@ -864,6 +874,12 @@ TEST(PerfectHashOnlineJitTests, WideKeyMembership) {
       PH_ONLINE_JIT_TABLE *created = nullptr;
       auto flags = pilot ? PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
                          : PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER;
+      if (pilot && family == &one_hot) {
+        std::sort(keys.begin(), keys.end(), [](PH_KEY128 a, PH_KEY128 b) {
+          return a.High == b.High ? a.Low < b.Low : a.High < b.High;
+        });
+        flags |= PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+      }
       ASSERT_EQ(PhOnlineJitCreateTable128Ex(
           raw, PhOnlineJitHashMultiplyShiftRX, keys.data(), keys.size(),
           flags, &created), S_OK);
