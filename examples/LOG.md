@@ -161,3 +161,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 drained input copies before timing GPU construction.
   Kept CTest launchers relative to the build directory, evaluated
   the configured target emulator and guarded the CSV comparison.
+- 2026-12-15 kept conditional multi-argument launchers intact until
+  CTest generation for the environment and Python wrappers. Matched
+  the SDK's exact GPU opt-in and covered an empty setting on CPU.

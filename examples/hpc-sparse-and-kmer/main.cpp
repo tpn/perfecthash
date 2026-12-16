@@ -212,7 +212,8 @@ int main(int argc, char **argv) try
 #if !defined(WITH_CUDA) && !defined(WITH_PTHASH)
     if (!Export) {
         const auto *Cuda = std::getenv("PERFECT_HASH_PILOT_CUDA");
-        Require(!Cuda || std::string(Cuda) == "0",
+        // Match the SDK's IsCudaPilotMphfEnabled(). Empty means CPU.
+        Require(!Cuda || std::string(Cuda) != "1",
                 "set PERFECT_HASH_PILOT_CUDA=0 for CPU measurements");
     }
 #endif

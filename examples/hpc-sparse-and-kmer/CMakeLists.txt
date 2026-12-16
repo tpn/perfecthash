@@ -109,6 +109,14 @@ if(PTHASH_ROOT)
 endif()
 
 if(BUILD_TESTING)
+    # Keep conditional argument lists intact until generation. JOIN drops
+    # the empty prefix in native builds before COMMAND_EXPAND_LISTS runs.
+    function(wrapped_target exe output)
+        set(property "$<TARGET_PROPERTY:${exe},CROSSCOMPILING_EMULATOR>")
+        set(prefix "$<TARGET_GENEX_EVAL:${exe},${property}>")
+        set(${output} "$<JOIN:${prefix};$<TARGET_FILE:${exe}>,$<SEMICOLON>>" PARENT_SCOPE)
+    endfunction()
+    wrapped_target(sparse-bench bench_command)
     function(check_command name exe mode arg code expect)
         if(mode STREQUAL "matrix")
             set(arg "${CMAKE_CURRENT_SOURCE_DIR}/tests/${arg}.mtx")
@@ -154,11 +162,13 @@ if(BUILD_TESTING)
     test_workloads(sparse-bench cpu)
     check_command(sparse.trailing sparse-bench matrix trailing 0
         "csr,assembly,3,3,0,[0-9]+,36,")
+    set_tests_properties(sparse.trailing PROPERTIES
+        ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=")
     check_command(sparse.reject sparse-bench hex 0 1 "number out of range")
     # CMake 3.20 supports env --unset. Leave the SDK builder at its default.
     add_test(NAME sparse.default_cpu COMMAND "${CMAKE_COMMAND}" -E env
         --unset=PERFECT_HASH_PILOT_CUDA OMP_NUM_THREADS=2
-        ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:sparse-bench>"
+        "${bench_command}"
         keys 65536 8193 50 COMMAND_EXPAND_LISTS)
     set_tests_properties(sparse.default_cpu PROPERTIES TIMEOUT 120)
     check_command(sparse.reject_cuda sparse-bench matrix invalid 1 "set PERFECT_HASH_PILOT_CUDA=0")
@@ -198,10 +208,10 @@ if(BUILD_TESTING)
     if(Python3_Interpreter_FOUND)
         if(PTRHASH_BINARY)
             function(test_export name exe)
+                wrapped_target(${exe} export_command)
                 add_test(NAME ${name} COMMAND "${Python3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptrhash.py"
-                    ${CMAKE_CROSSCOMPILING_EMULATOR}
-                    "$<TARGET_FILE:${exe}>" "${PTRHASH_BINARY}" COMMAND_EXPAND_LISTS)
+                    "${export_command}" "${PTRHASH_BINARY}" COMMAND_EXPAND_LISTS)
                 set_tests_properties(${name} PROPERTIES TIMEOUT 120
                     ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
             endfunction()
@@ -212,7 +222,7 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME sparse.dimensions COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/dimensions.py"
-            ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:sparse-bench>"
+            "${bench_command}"
             COMMAND_EXPAND_LISTS)
         set_tests_properties(sparse.dimensions PROPERTIES TIMEOUT 120
             ENVIRONMENT "OMP_NUM_THREADS=2;PERFECT_HASH_PILOT_CUDA=0")
