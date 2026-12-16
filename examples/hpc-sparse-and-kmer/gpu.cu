@@ -298,6 +298,8 @@ struct Device {
         const Padding Layout(W);
         if (!Layout.Padded.empty()) {
             Buffer<Row> Padded(Layout.Padded);
+            // A pageable host copy can return while the device transfer runs.
+            Sync();
             const auto Setup = T.Ns();
             Compare({"ell-gpu", "assembly", Directory+4*Layout.Padded.size(), 0, Payload, Setup, Setup},
                     Ell{Starts.Data, Padded.Data, Layout.Width});

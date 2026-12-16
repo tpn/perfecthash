@@ -30,14 +30,18 @@ known-member test that returns a bare slot and verifies the permutation.
 
 The final CSV field fingerprints both ordered input streams and, for CSR
 workloads, the row count including trailing empty rows.
-CSV times are wall-clock nanoseconds. Setup starts with resident input keys
-and existing CSR for assembly. It includes index construction, compilation
-and any slot layout. The build column isolates construction. Pass time is
-the median of seven runs after one warmup. Index, verification and payload
-columns count logical bytes used by the lookup plus the CSR value array for
-assembly. They exclude input streams, query output, code, allocator overhead,
-validation and temporary build storage. Cached scatter requires a fixed
-contribution order. RawDog requests an AVX-512 or SVE2 cap. The SDK chooses
+CSV times are wall-clock nanoseconds. All workloads start with resident
+input keys. For assembly, graph and tensor runs, the corresponding CSR
+row offsets and columns are also resident. CSR search therefore has zero
+setup. Its crossovers are conservative if the application would first
+need to build or transfer CSR. Setup charges each additional index for
+construction, compilation and slot layout. The build column isolates
+construction. Pass time is the median of seven runs after one warmup.
+Index, verification and payload columns count logical bytes used by the
+lookup plus the CSR value array for assembly. They exclude input streams,
+query output, code, allocator overhead, validation and temporary build
+storage. Cached scatter requires a fixed contribution order.
+RawDog requests an AVX-512 or SVE2 cap. The SDK chooses
 the actual instruction path, which can include portable batch prefetch.
 
 ## GPU and external controls

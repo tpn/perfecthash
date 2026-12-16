@@ -11,11 +11,11 @@ from pathlib import Path
 
 exporter, consumer = (str(Path(arg).resolve()) for arg in sys.argv[1:])
 keys = 65536
-probes = 8193  # Force small worker partitions and a short prefetch tail.
 with tempfile.TemporaryDirectory() as directory:
     prefix = Path(directory) / "input"
     command = [consumer, prefix.name, "2", "1"]
-    for percent in (0, 50):
+    # One probe for two workers, then a short tail with and without misses.
+    for probes, percent in ((1, 0), (8193, 0), (8193, 50)):
         args = [str(keys), str(probes), str(percent)]
         subprocess.run([exporter, "export", *args, prefix.name],
                        cwd=directory, check=True)

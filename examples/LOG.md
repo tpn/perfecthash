@@ -138,3 +138,6 @@ This file is append-only. Add new entries at the end with an explicit date.
   dimension separators and made Windows runtime staging independent of relinking.
 - 2026-12-15 kept sparse example workers off a shared CPU affinity mask,
   split short PtrHash streams and used relative paths for temporary data.
+- 2026-12-15 documented the resident CSR baseline for sparse joins, included
+  device copy completion in ELL setup and added single-probe coverage for
+  two PtrHash workers.
