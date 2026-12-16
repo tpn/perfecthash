@@ -8,14 +8,17 @@ fn checked_streams() {
     let directory = tempfile::tempdir().unwrap();
     let keys = directory.path().join("keys.txt");
     let queries = directory.path().join("queries.tsv");
-    let check = |mode: &str, expected: &[&str]| {
-        let output = process::Command::new(env!("CARGO_BIN_EXE_ph-string-controls"))
+    let run = |mode: &str| {
+        process::Command::new(env!("CARGO_BIN_EXE_ph-string-controls"))
             .arg(&keys)
             .arg(&queries)
             .arg(mode)
             .env("RAYON_NUM_THREADS", "1")
             .output()
-            .unwrap();
+            .unwrap()
+    };
+    let check = |mode: &str, expected: &[&str]| {
+        let output = run(mode);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{stderr}");
         let csv = String::from_utf8(output.stdout).unwrap();
@@ -47,4 +50,11 @@ fn checked_streams() {
     )
     .unwrap();
     check("longest", &["aho_corasick", "zerotrie_ascii"]);
+
+    // Deliberately supply the ID of "a" instead of "abcd".
+    fs::write(&queries, b"1\tabcde\n").unwrap();
+    let output = run("longest");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("query 0: expected 1, got 0"), "{stderr}");
 }

@@ -355,6 +355,10 @@ def main():
             if verified is None:
                 parser.error("no single-byte mutation gives a miss")
 
+    # Without nested keys a nonzero edit cannot preserve a shorter
+    # terminal. is_miss still checks the edited query in every case.
+    guard = terminals if len(terminals) < len(keys) else None
+
     def oracle(q):
         if not suffix:
             return ids.get(q, missing)
@@ -379,7 +383,7 @@ def main():
         if fallback:
             return missing, rng.choice(fallback)
         for _ in range(1000):
-            q = mutate(rng, rng.choice(candidates), suffix, 33, terminals=terminals)
+            q = mutate(rng, rng.choice(candidates), suffix, 33, terminals=guard)
             if q is not None and is_miss(q):
                 if not sampled:
                     if oracle(q) != missing:
@@ -405,7 +409,7 @@ def main():
         # a factor of two of the shortest member, including sampled ones.
         limit = 2 * len(fallback[0])
         for _ in range(1000):
-            q = mutate(rng, rng.choice(candidates), suffix, 32, limit, terminals)
+            q = mutate(rng, rng.choice(candidates), suffix, 32, limit, guard)
             if q is not None and is_miss(q) and q not in fallback:
                 fallback.append(q)
                 limit = min(limit, 2 * len(q))

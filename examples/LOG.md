@@ -189,3 +189,6 @@ This file is append-only. Add new entries at the end with an explicit date.
 - 2026-12-15 released the graph before constructing controls to
   measure each resident index independently. Skipped edits that
   preserve a prefix before copying the query. Checked stream digests.
+- 2026-12-15 skipped redundant prefix searches for dictionaries
+  without nested keys. Verified identical workloads and made the
+  Rust integration test require a wrong ID to fail with its query.
