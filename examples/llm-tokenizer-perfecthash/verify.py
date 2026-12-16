@@ -68,6 +68,8 @@ def verify(enc, pattern, model, mode, files):
         if mode == "cpu" and sum(stats.values()) != len(ends) - 1:
             raise AssertionError("piece accounting")
         print(enc.name, mode, len(data), len(actual), stats)
+        # Release the previous corpus before the iterator reads another.
+        del text, data, ends, actual, stats
 
 
 if __name__ == "__main__":

@@ -192,3 +192,5 @@ This file is append-only. Add new entries at the end with an explicit date.
 - Apply the WordPiece code-point limit before upload. A zero-length span
   retains the position of an over-limit word. Tested all-unknown and mixed
   batches with a megabyte word. Kept dumpbin optional in strict toolchains.
+- Release the previous verification corpus and its arrays before reading
+  another input. Checked object lifetime across three consecutive files.
