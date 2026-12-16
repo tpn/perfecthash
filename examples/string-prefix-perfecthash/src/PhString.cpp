@@ -1,0 +1,588 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    PhString.cpp
+
+Abstract:
+
+    Select bytes by length, solve one bipartite CHM graph, and check
+    candidates against the original strings. Prefix lanes share the graph.
+
+--*/
+
+#include <PerfectHash/PhString.hpp>
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <map>
+#include <numeric>
+#include <stdexcept>
+
+#if defined(__AVX2__) || defined(__AVX512F__)
+#include <immintrin.h>
+#elif defined(__ARM_FEATURE_SVE2)
+#include <arm_sve.h>
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
+namespace {
+
+using View = std::string_view;
+using Id = uint32_t;
+constexpr Id Miss = PH_STRING_MISS;
+
+struct Selection {
+    Id Length;
+    Id Count = 0;
+    Id Offset[8] = {};
+};
+
+// Minimize pairs left indistinguishable within each remaining group.
+// Limit work per length on large inputs. Sampling affects bucket size
+// only. Construction groups every key again using its actual projection.
+Selection Select(Id Length, const std::vector<Id> &Ids,
+                 const std::vector<View> &Keys)
+{
+    Selection S{Length};
+    if (!Length) {
+        return S;
+    }
+    const size_t N = std::min<size_t>(Ids.size(), 512);
+    std::vector<Id> Order(N);
+    for (size_t I = 0; I < N; ++I) {
+        Order[I] = Ids[uint64_t(I) * Ids.size() / N];
+    }
+    std::vector<size_t> Ends{N};
+    const auto Byte = [&](Id I, Id Pos) {
+        return static_cast<unsigned char>(Keys[I][Pos]);
+    };
+    while (S.Count < 8 && S.Count < Length) {
+        size_t Best = SIZE_MAX;
+        Id Chosen = 0;
+        // Alternate ends. Resolve tail offsets against the stored prefix
+        // length here, never against the eventual query length.
+        for (Id J = 0; J < std::min(Length, 256u); ++J) {
+            const Id Pos = J % 2 ? Length - 1 - J / 2 : J / 2;
+            if (std::find(S.Offset, S.Offset + S.Count, Pos) !=
+                S.Offset + S.Count) {
+                continue;
+            }
+            size_t Pairs = 0, Begin = 0;
+            unsigned Hist[256] = {};
+            for (size_t End : Ends) {
+                if (End - Begin > 1) {
+                    for (size_t I = Begin; I < End; ++I) {
+                        Pairs += Hist[Byte(Order[I], Pos)]++;
+                    }
+                    for (size_t I = Begin; I < End; ++I) {
+                        Hist[Byte(Order[I], Pos)] = 0;
+                    }
+                }
+                Begin = End;
+            }
+            if (Pairs < Best) {
+                Best = Pairs;
+                Chosen = Pos;
+                if (!Best) {
+                    break;
+                }
+            }
+        }
+        S.Offset[S.Count++] = Chosen;
+        if (!Best && N == Ids.size()) {
+            break;
+        }
+        size_t Begin = 0;
+        std::vector<size_t> Next;
+        for (size_t End : Ends) {
+            std::sort(Order.begin() + Begin, Order.begin() + End,
+                      [&](Id A, Id B) {
+                          return Byte(A, Chosen) < Byte(B, Chosen);
+                      });
+            for (size_t I = Begin + 1; I < End; ++I) {
+                if (Byte(Order[I - 1], Chosen) != Byte(Order[I], Chosen)) {
+                    Next.push_back(I);
+                }
+            }
+            Next.push_back(End);
+            Begin = End;
+        }
+        Ends.swap(Next);
+    }
+    return S;
+}
+
+Id Mix(Id X)
+{
+    X ^= X >> 16;
+    X *= 0x7feb352du;
+    X ^= X >> 15;
+    X *= 0x846ca68bu;
+    return X ^ (X >> 16);
+}
+
+Id Project(const Selection &S, View Query)
+{
+    uint64_t Tag = 0;
+    const auto *Bytes = reinterpret_cast<const unsigned char *>(Query.data());
+    for (Id I = 0; I < S.Count; ++I) {
+        Tag |= uint64_t(Bytes[S.Offset[I]]) << (8 * I);
+    }
+    return Mix(Id(Tag) ^ Mix(Id(Tag >> 32) + S.Length * 0x9e3779b9u));
+}
+
+void Check(int32_t Result)
+{
+    if (Result < 0) {
+        throw std::runtime_error("PerfectHash online operation failed");
+    }
+}
+
+struct Graph {
+    std::vector<Id> Assigned;
+    Id A = 0, B = 0, Shift = 0, Mask = 0, Second = 0, IndexMask = 0;
+
+    void Build(const std::vector<Id> &Codes)
+    {
+        if (Codes.empty()) {
+            return;
+        }
+        PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
+        Check(PhOnlineJitOpen(&Raw));
+        std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+            Context(Raw, PhOnlineJitClose);
+        Check(PhOnlineJitSetMaxConcurrency(Raw, 1));
+        PH_ONLINE_JIT_TABLE *Table = nullptr;
+        constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
+                               PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
+                               PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
+                               PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+        const auto Result = PhOnlineJitCreateTable32Ex(
+            Raw, PhOnlineJitHashMultiplyShiftRX, Codes.data(), Codes.size(),
+            Flags, &Table);
+        if (uint32_t(Result) == 0xe0040082u) {
+            // Fixed-size search exhausted. Retain sorted code lookup.
+            return;
+        }
+        Check(Result);
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+            Owner(Table, PhOnlineJitReleaseTable);
+        PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+        D.SizeOfStruct = sizeof(D);
+        Check(PhOnlineJitGetCudaTableDescriptor(Table, &D));
+        void *Data = nullptr;
+        size_t Size = 0, Count = 0;
+        Id Width = 0;
+        Check(PhOnlineJitGetCudaTableData(Table, &Data, &Size, &Width, &Count));
+        std::unique_ptr<void, decltype(&PhOnlineJitFreeCudaTableData)>
+            Buffer(Data, PhOnlineJitFreeCudaTableData);
+        const auto &Info = D.Info;
+        if (D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
+            D.Flags != PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE ||
+            Info.HashFunctionId != PhOnlineJitHashMultiplyShiftRX ||
+            Width != sizeof(Id) || Count > INT32_MAX ||
+            uint64_t(D.SecondOffset) + Info.HashMask >= Count ||
+            Info.IndexMask > INT32_MAX || !Data ||
+            Size != Count * sizeof(Id)) {
+            throw std::runtime_error("Unsupported CHM descriptor");
+        }
+        A = Info.Seed1;
+        B = Info.Seed2;
+        Shift = Info.Seed3 & 31;
+        Mask = Info.HashMask;
+        Second = D.SecondOffset;
+        IndexMask = Info.IndexMask;
+        Assigned.resize(Count);
+        std::memcpy(Assigned.data(), Data, Size);
+        for (size_t I = 0; I < Codes.size(); ++I) {
+            if (Slot(Codes[I]) != I) {
+                throw std::runtime_error("CHM order mismatch");
+            }
+        }
+    }
+
+    Id Slot(Id Code) const
+    {
+        const Id X = ((Code * A) >> Shift) & Mask;
+        const Id Y = ((Code * B) >> Shift) & Mask;
+        return (Assigned[X] + Assigned[Second + Y]) & IndexMask;
+    }
+};
+
+struct Row {
+    Id Offset;
+    Id Length;
+    Id Original;
+};
+
+} // namespace
+
+struct _PH_STRING_TABLE {
+    Graph Index;
+    std::vector<char> Arena;
+    std::vector<Row> Rows;
+    std::vector<Id> Codes, Starts;
+    std::vector<Selection> Lengths;
+    std::array<Id, 256> ByLength{};
+
+    explicit _PH_STRING_TABLE(const std::vector<View> &Keys)
+    {
+        if (Keys.size() > INT32_MAX) {
+            throw std::length_error("Too many keys");
+        }
+        std::map<Id, std::vector<Id>> Groups;
+        size_t Bytes = 0;
+        for (Id I = 0; I < Keys.size(); ++I) {
+            if (Keys[I].size() > UINT32_MAX - Bytes) {
+                throw std::length_error("Key arena exceeds 32-bit offsets");
+            }
+            Groups[Id(Keys[I].size())].push_back(I);
+            Bytes += Keys[I].size();
+        }
+        ByLength.fill(Miss);
+        std::vector<Id> Tags(Keys.size()), Order(Keys.size());
+        for (const auto &[Length, Ids] : Groups) {
+            if (Length < ByLength.size()) {
+                ByLength[Length] = Id(Lengths.size());
+            }
+            Lengths.push_back(Select(Length, Ids, Keys));
+            for (Id I : Ids) {
+                Tags[I] = Project(Lengths.back(), Keys[I]);
+            }
+        }
+        std::iota(Order.begin(), Order.end(), 0u);
+        std::sort(Order.begin(), Order.end(), [&](Id A, Id B) {
+            return Tags[A] == Tags[B] ? Keys[A] < Keys[B] : Tags[A] < Tags[B];
+        });
+        Rows.reserve(Keys.size());
+        Arena.reserve(Bytes);
+        for (Id I : Order) {
+            if (Codes.empty() || Codes.back() != Tags[I]) {
+                Codes.push_back(Tags[I]);
+                Starts.push_back(Id(Rows.size()));
+            } else if (Keys[Rows.back().Original] == Keys[I]) {
+                throw std::invalid_argument("Duplicate key");
+            }
+            Rows.push_back({Id(Arena.size()), Id(Keys[I].size()), I});
+            if (!Keys[I].empty()) {
+                Arena.insert(Arena.end(), Keys[I].begin(), Keys[I].end());
+            }
+        }
+        Starts.push_back(Id(Rows.size()));
+        Index.Build(Codes);
+        if (!Index.Assigned.empty()) {
+            // Nonmembers can land outside the dense range. Padding keeps
+            // tag gathers in bounds. Verify still checks the real count.
+            Codes.resize(size_t(Index.IndexMask) + 1);
+        }
+    }
+
+    const Selection *ForLength(size_t Length) const
+    {
+        if (Length < ByLength.size()) {
+            const Id I = ByLength[Length];
+            return I == Miss ? nullptr : &Lengths[I];
+        }
+        const auto It = std::lower_bound(Lengths.begin(), Lengths.end(), Length,
+            [](const Selection &S, size_t L) { return S.Length < L; });
+        return It != Lengths.end() && It->Length == Length ? &*It : nullptr;
+    }
+
+    View Key(const Row &R) const
+    {
+        return R.Length ? View(Arena.data() + R.Offset, R.Length) : View{};
+    }
+
+    Id Verify(Id Slot, View Query) const
+    {
+        if (Slot >= Starts.size() - 1) {
+            return Miss;
+        }
+        const auto Begin = Rows.begin() + Starts[Slot];
+        const auto End = Rows.begin() + Starts[Slot + 1];
+        const auto It = End - Begin == 1 ? Begin :
+            std::lower_bound(Begin, End, Query,
+                [&](const Row &R, View Q) { return Key(R) < Q; });
+        return It != End && Key(*It) == Query ? It->Original : Miss;
+    }
+
+    Id Probe(const Selection &S, View Query) const
+    {
+        const Id Code = Project(S, Query);
+        const size_t Slot = Index.Assigned.empty() ?
+            size_t(std::lower_bound(Codes.begin(), Codes.end(), Code) -
+                   Codes.begin()) : Index.Slot(Code);
+        return Slot < Codes.size() && Codes[Slot] == Code ?
+            Verify(Id(Slot), Query.substr(0, S.Length)) : Miss;
+    }
+
+    Id Find(View Query) const
+    {
+        const auto *S = ForLength(Query.size());
+        return S ? Probe(*S, Query) : Miss;
+    }
+
+    Id Prefix(View Query, bool Longest, bool Parallel) const;
+};
+
+namespace {
+
+// Full blocks only. Short queries and partial blocks use scalar probes.
+// Every gather addresses a real vertex or a padded tag slot.
+#if defined(__AVX512F__)
+constexpr size_t Lanes = 16;
+#elif defined(__AVX2__) || defined(__ARM_FEATURE_SVE2) || \
+      (defined(__aarch64__) && defined(__ARM_NEON))
+constexpr size_t Lanes = 8;
+#else
+constexpr size_t Lanes = 1;
+#endif
+
+unsigned CandidateMask(const Graph &G, const Id *Tags,
+                       const Id *Codes, Id *Slots)
+{
+    const auto *Data = G.Assigned.data();
+#if defined(__AVX512F__)
+    const auto K = _mm512_loadu_si512(Codes);
+    const auto Vertex = [&](Id Seed, Id Base) {
+        auto V = _mm512_mullo_epi32(K, _mm512_set1_epi32(Seed));
+        V = _mm512_srlv_epi32(V, _mm512_set1_epi32(G.Shift));
+        V = _mm512_and_si512(V, _mm512_set1_epi32(G.Mask));
+        V = _mm512_add_epi32(V, _mm512_set1_epi32(Base));
+        return _mm512_i32gather_epi32(V, Data, 4);
+    };
+    const auto Sum = _mm512_add_epi32(Vertex(G.A, 0), Vertex(G.B, G.Second));
+    const auto S = _mm512_and_si512(Sum, _mm512_set1_epi32(G.IndexMask));
+    _mm512_storeu_si512(Slots, S);
+    return _mm512_cmpeq_epi32_mask(K, _mm512_i32gather_epi32(S, Tags, 4));
+#elif defined(__AVX2__)
+    const auto K = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(Codes));
+    const auto Vertex = [&](Id Seed, Id Base) {
+        auto V = _mm256_mullo_epi32(K, _mm256_set1_epi32(Seed));
+        V = _mm256_srlv_epi32(V, _mm256_set1_epi32(G.Shift));
+        V = _mm256_and_si256(V, _mm256_set1_epi32(G.Mask));
+        V = _mm256_add_epi32(V, _mm256_set1_epi32(Base));
+        return _mm256_i32gather_epi32(reinterpret_cast<const int *>(Data), V, 4);
+    };
+    const auto Sum = _mm256_add_epi32(Vertex(G.A, 0), Vertex(G.B, G.Second));
+    const auto S = _mm256_and_si256(Sum, _mm256_set1_epi32(G.IndexMask));
+    _mm256_storeu_si256(reinterpret_cast<__m256i *>(Slots), S);
+    const auto T = _mm256_i32gather_epi32(
+        reinterpret_cast<const int *>(Tags), S, 4);
+    return unsigned(_mm256_movemask_ps(
+        _mm256_castsi256_ps(_mm256_cmpeq_epi32(K, T))));
+#else
+#if defined(__ARM_FEATURE_SVE2)
+    for (size_t I = 0; I < Lanes; I += svcntw()) {
+        const auto P = svwhilelt_b32(uint64_t(I), uint64_t(Lanes));
+        const auto K = svld1_u32(P, Codes + I);
+        const auto X = svlsr_n_u32_x(P, svmul_n_u32_x(P, K, G.A), G.Shift);
+        const auto Y = svlsr_n_u32_x(P, svmul_n_u32_x(P, K, G.B), G.Shift);
+        const auto A = svld1_gather_u32index_u32(
+            P, Data, svand_n_u32_x(P, X, G.Mask));
+        const auto B = svld1_gather_u32index_u32(
+            P, Data + G.Second, svand_n_u32_x(P, Y, G.Mask));
+        svst1_u32(P, Slots + I,
+                  svand_n_u32_x(P, svadd_u32_x(P, A, B), G.IndexMask));
+    }
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    // AdvSIMD has no gather. Compute two groups of four vertex pairs.
+    const auto Shift = vdupq_n_s32(-int(G.Shift));
+    Id X[Lanes], Y[Lanes];
+    for (size_t I = 0; I < Lanes; I += 4) {
+        const auto K = vld1q_u32(Codes + I);
+        vst1q_u32(X + I, vshlq_u32(vmulq_n_u32(K, G.A), Shift));
+        vst1q_u32(Y + I, vshlq_u32(vmulq_n_u32(K, G.B), Shift));
+    }
+    for (size_t I = 0; I < Lanes; ++I) {
+        Slots[I] = (Data[X[I] & G.Mask] +
+                    Data[G.Second + (Y[I] & G.Mask)]) & G.IndexMask;
+    }
+#else
+    (void)Data;
+    Slots[0] = G.Slot(Codes[0]);
+#endif
+    unsigned Mask = 0;
+    for (size_t I = 0; I < Lanes; ++I) {
+        Mask |= unsigned(Tags[Slots[I]] == Codes[I]) << I;
+    }
+    return Mask;
+#endif
+}
+
+} // namespace
+
+Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
+{
+    const auto End = std::upper_bound(Lengths.begin(), Lengths.end(),
+        Query.size(), [](size_t L, const Selection &S) { return L < S.Length; });
+    size_t Low = 0, High = size_t(End - Lengths.begin());
+    if (Parallel && Lanes > 1 && !Index.Assigned.empty()) {
+        while (High - Low >= Lanes) {
+            const size_t Start = Longest ? High - Lanes : Low;
+            Id Tags[Lanes], Slots[Lanes];
+            for (size_t I = 0; I < Lanes; ++I) {
+                Tags[I] = Project(Lengths[Start + I], Query);
+            }
+            unsigned Mask = CandidateMask(Index, Codes.data(), Tags, Slots);
+            while (Mask) {
+#if defined(__GNUC__) || defined(__clang__)
+                const unsigned I = Longest ? 31u - __builtin_clz(Mask) :
+                                             __builtin_ctz(Mask);
+#else
+                unsigned I = Longest ? unsigned(Lanes - 1) : 0u;
+                while (!(Mask & (1u << I))) {
+                    I = Longest ? I - 1 : I + 1;
+                }
+#endif
+                const auto Length = Lengths[Start + I].Length;
+                const Id Hit = Verify(Slots[I], Query.substr(0, Length));
+                if (Hit != Miss) {
+                    return Hit;
+                }
+                Mask &= ~(1u << I);
+            }
+            if (Longest) {
+                High -= Lanes;
+            } else {
+                Low += Lanes;
+            }
+        }
+    }
+    while (Low < High) {
+        const Id Hit = Probe(Lengths[Longest ? --High : Low++], Query);
+        if (Hit != Miss) {
+            return Hit;
+        }
+    }
+    return Miss;
+}
+
+namespace perfect_hash {
+
+PhString::PhString(const std::vector<View> &Keys)
+    : Table(std::make_unique<PH_STRING_TABLE>(Keys))
+{
+}
+
+PhString::~PhString() = default;
+
+uint32_t PhString::Find(View Query) const noexcept
+{
+    return Table->Find(Query);
+}
+
+uint32_t PhString::Longest(View Query) const noexcept
+{
+    return Table->Prefix(Query, true, true);
+}
+
+uint32_t PhString::Shortest(View Query) const noexcept
+{
+    return Table->Prefix(Query, false, true);
+}
+
+uint32_t PhString::LongestScalar(View Query) const noexcept
+{
+    return Table->Prefix(Query, true, false);
+}
+
+bool PhString::UsesChm() const noexcept
+{
+    return !Table->Index.Assigned.empty();
+}
+
+size_t PhString::ResidentBytes() const noexcept
+{
+    const auto &T = *Table;
+    return sizeof(*this) + sizeof(T) + T.Arena.capacity() +
+           T.Rows.capacity() * sizeof(Row) +
+           T.Lengths.capacity() * sizeof(Selection) +
+           (T.Index.Assigned.capacity() + T.Codes.capacity() +
+            T.Starts.capacity()) * sizeof(Id);
+}
+
+std::vector<size_t> PhString::Offsets(size_t Length) const
+{
+    const auto *S = Table->ForLength(Length);
+    if (!S) {
+        return {};
+    }
+    return {S->Offset, S->Offset + S->Count};
+}
+
+} // namespace perfect_hash
+
+static View Bytes(PH_STRING_VIEW Span)
+{
+    return Span.Length ? View(Span.Data, Span.Length) : View{};
+}
+
+PPH_STRING_TABLE
+PhStringCreate(
+    _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
+    _In_ size_t Count
+    )
+{
+    if ((!Keys && Count) || Count > INT32_MAX) {
+        return nullptr;
+    }
+    try {
+        std::vector<View> Views;
+        Views.reserve(Count);
+        for (size_t I = 0; I < Count; ++I) {
+            if ((!Keys[I].Data && Keys[I].Length) || Keys[I].Length > UINT32_MAX) {
+                return nullptr;
+            }
+            Views.push_back(Bytes(Keys[I]));
+        }
+        return new PH_STRING_TABLE(Views);
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void
+PhStringDestroy(
+    _In_opt_ PPH_STRING_TABLE Table
+    )
+{
+    delete Table;
+}
+
+uint32_t
+PhStringFind(
+    _In_ PCPH_STRING_TABLE Table,
+    _In_ PH_STRING_VIEW Query
+    )
+{
+    return Table && (Query.Data || !Query.Length) ?
+        Table->Find(Bytes(Query)) : Miss;
+}
+
+uint32_t
+PhPrefixLongest(
+    _In_ PCPH_STRING_TABLE Table,
+    _In_ PH_STRING_VIEW Query
+    )
+{
+    return Table && (Query.Data || !Query.Length) ?
+        Table->Prefix(Bytes(Query), true, true) : Miss;
+}
+
+uint32_t
+PhPrefixShortest(
+    _In_ PCPH_STRING_TABLE Table,
+    _In_ PH_STRING_VIEW Query
+    )
+{
+    return Table && (Query.Data || !Query.Length) ?
+        Table->Prefix(Bytes(Query), false, true) : Miss;
+}

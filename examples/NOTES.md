@@ -213,3 +213,10 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 The optional `--no-table-resize` argument requires CHM. The SDK must
 expose its fixed-size creation flag. Reject the request with older
 headers so benchmarks cannot silently use automatic growth.
+
+## Static string keys
+
+The standalone string example uses the CPU SDK's bipartite CHM export.
+Length-specific offsets feed one table. Sorted alias groups preserve exact
+results when a projection or its 32-bit folded value collides. Even a
+matching tag requires a byte comparison. Prefix lanes use stored lengths.

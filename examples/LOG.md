@@ -125,3 +125,5 @@ This file is append-only. Add new entries at the end with an explicit date.
   and nonzero initial resizes.
 - 2026-12-15 confirmed that the CUDA console returns the fixed-size limit
   on a one-attempt search. Registered this check on SDKs with the flag.
+- 2026-12-15 added the standalone PhString and PhPrefix consumer with
+  binary string, projection alias, prefix chain and page-boundary tests.

@@ -154,3 +154,7 @@
 ## Fixed-size CHM benchmarks
 - [x] Support fixed-size creation for both CHM solvers in the CUDA console.
 - [x] Check CLI exhaustion with the fixed-size SDK.
+
+## Static string keys
+- [x] Build and validate PhString and PhPrefix with bounded reads.
+- [ ] Compare checked lookups and construction against string indexes.
