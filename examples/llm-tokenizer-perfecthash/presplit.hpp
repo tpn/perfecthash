@@ -3,9 +3,9 @@
 #pragma once
 
 #include <pybind11/numpy.h>
+#include <algorithm>
 #include <cstdint>
-#include <cstring>
-#include <vector>
+#include <deque>
 
 namespace bpe {
 
@@ -132,7 +132,7 @@ public:
     Scanner(const Char *text, const char *classes, uint32_t length, bool large)
         : s(text), type(classes), n(length), o200k(large) {}
 
-    void scan(std::vector<uint32_t> &ends, bool ascii) const
+    void scan(std::deque<uint32_t> &ends, bool ascii) const
     {
         uint32_t i = 0;
         while (i < n) {
@@ -170,11 +170,9 @@ inline pybind11::tuple presplit(pybind11::str text, pybind11::bytes classes,
     }
     const auto n = static_cast<uint32_t>(PyUnicode_GET_LENGTH(obj));
     const char *table = PyBytes_AS_STRING(classes.ptr());
-    std::vector<uint32_t> ends{0};
-    // Estimate one end per four characters for a normal 64 KiB record.
-    // For long runs the number of boundaries can be much smaller.
-    constexpr uint32_t record = 1u << 16;
-    ends.reserve(1 + (n < record ? n : record) / 4);
+    // A run of letters can be one piece, while alternating digits and
+    // letters can require one offset per character. Grow in blocks.
+    std::deque<uint32_t> ends{0};
     auto scan = [&](auto *p) {
         Scanner(p, table, n, o200k).scan(ends, n == size);
     };
@@ -186,7 +184,7 @@ inline pybind11::tuple presplit(pybind11::str text, pybind11::bytes classes,
         scan(PyUnicode_4BYTE_DATA(obj));
     }
     py::array_t<uint32_t> out(ends.size());
-    std::memcpy(out.mutable_data(), ends.data(), ends.size() * sizeof(uint32_t));
+    std::copy(ends.begin(), ends.end(), out.mutable_data());
     return py::make_tuple(data, out);
 }
 

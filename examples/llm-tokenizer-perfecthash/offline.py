@@ -60,8 +60,8 @@ class TestModel(unittest.TestCase):
                 self.assertEqual(data, text.encode())
                 self.assertEqual(ends.dtype, np.uint32)
                 self.assertEqual(ends.tolist(), offsets)
-            # Exercise sparse boundaries above the initial estimate cap
-            # and dense boundaries that force the vector to grow.
+            # Exercise a long sparse run and dense boundaries spanning
+            # many blocks of offset storage.
             for text, offsets in [("a" * 1000000, [0, 1000000]),
                                   ("1" * 90000, range(0, 90001, 3))]:
                 np.testing.assert_array_equal(scan(text)[1], offsets)
