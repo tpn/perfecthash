@@ -144,19 +144,28 @@ def publish(tool, keys, path):
             raise
 
 
+def checked_metadata(metadata):
+    # An ordinary columnar file needs no scan when it has no sidecar binding.
+    if not metadata or ORDER not in metadata:
+        raise ValueError("Missing ordered key digest")
+    if DIGEST not in metadata:
+        raise ValueError("Missing sidecar digest")
+    return metadata
+
+
 def read_dimension(path):
     with regular(path) as stream:
         if path.suffix == ".arrow":
             # A retained traceback must not pin a rejected file's mapping.
             with ipc.open_file(stream) as reader:
-                metadata = reader.schema.metadata
+                metadata = checked_metadata(reader.schema.metadata)
                 batches = reader.num_record_batches
                 ordered = ordered_digest(
                     reader.get_batch(i) for i in range(batches)
                 )
         elif path.suffix == ".parquet":
             with pq.ParquetFile(stream) as reader:
-                metadata = reader.metadata.metadata
+                metadata = checked_metadata(reader.metadata.metadata)
                 ordered = ordered_digest(reader.iter_batches())
         else:
             raise ValueError("Use .parquet or .arrow")
@@ -166,10 +175,8 @@ def read_dimension(path):
 def expected_digest(path):
     # Drop readers and decoded arrays before reporting a digest mismatch.
     metadata, ordered = read_dimension(path)
-    if not metadata or metadata.get(ORDER) != ordered:
-        raise ValueError("Missing or mismatched ordered key digest")
-    if DIGEST not in metadata:
-        raise ValueError("Missing sidecar digest")
+    if metadata[ORDER] != ordered:
+        raise ValueError("Mismatched ordered key digest")
     return metadata[DIGEST]
 
 

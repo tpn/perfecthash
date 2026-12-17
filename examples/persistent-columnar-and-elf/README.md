@@ -46,6 +46,14 @@ to use another existing writable directory. Relative paths start at the
 example source directory. The columnar fixtures need hard links and, on
 POSIX, FIFOs.
 
+On Linux with a dynamically linked GNU or Clang toolchain, CMake 3.29+,
+Ninja and Python 3.11+, run the optional registration check from a writable,
+executable build directory. Pass the SDK prefix as the argument. For the
+paths above, use `cd build` and then
+`python3 ../test_runners.py ../../../sdk`. It inspects CTest metadata
+for both Ninja generators, including an unavailable ELF interpreter and
+a runner selected only in Release.
+
 ## Write once and probe from another process
 
 ```sh
@@ -136,8 +144,8 @@ clear just that cached path with `-UCUFILE_LIBRARY`.
 The reader opens files without `O_DIRECT`. The cuFile test creates its
 fixture in the build directory by default. To change this, set
 `-DPH_CUFILE_TEST_DIR=/path/to/scratch` to an existing directory on a
-compatible filesystem. The reader borrows pointers derived from one device
-allocation. No pointers are stored or patched in the file.
+compatible filesystem. Relative paths start at the example source directory.
+The reader borrows pointers derived from one device allocation. No pointers are stored or patched in the file.
 
 ```sh
 build/dictionary-gpu probe dim.parquet.ph queries gpu-rows

@@ -16,8 +16,8 @@ import weakref
 from unittest.mock import patch
 
 from columnar import (
-    ipc, key_bytes, ordered_digest, pa, pq, probe, publish, resolve, sidecar,
-    stage_file,
+    DIGEST, ORDER, ipc, key_bytes, ordered_digest, pa, pq, probe, publish,
+    resolve, sidecar, stage_file,
 )
 
 
@@ -195,10 +195,29 @@ class RoundTrip(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "sidecar digest"):
                     resolve(path)
 
+    def test_missing_binding_skips_column_scan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for metadata in (None, {DIGEST: b"0" * 64}, {ORDER: b"0" * 64}):
+                table = pa.table({"key": pa.array([1], pa.uint64())},
+                                 metadata=metadata)
+                for suffix in (".arrow", ".parquet"):
+                    path = Path(temp) / ("ordinary" + suffix)
+                    with path.open("wb") as stream:
+                        if suffix == ".arrow":
+                            with ipc.new_file(stream, table.schema) as writer:
+                                writer.write_table(table)
+                        else:
+                            pq.write_table(table, stream)
+                    with patch("columnar.ordered_digest") as scan:
+                        with self.assertRaisesRegex(ValueError, "Missing .*digest"):
+                            resolve(path)
+                        scan.assert_not_called()
+
     def test_invalid_ipc_batch(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "invalid.arrow"
-            table = pa.table({"key": pa.array([1, None], pa.uint64())})
+            table = pa.table({"key": pa.array([1, None], pa.uint64())},
+                             metadata={DIGEST: b"0" * 64, ORDER: b"0" * 64})
             with path.open("wb") as stream:
                 with ipc.new_file(stream, table.schema) as writer:
                     writer.write_table(table)
