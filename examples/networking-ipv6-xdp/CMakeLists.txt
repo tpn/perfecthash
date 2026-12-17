@@ -105,6 +105,15 @@ if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP)
         if(MINGW)
             set(entry_options LINK_OPTIONS -municode)
         endif()
+        # Match target_compile_features(... cxx_std_17) when a toolchain
+        # or caller already requests a newer language mode.
+        set(standard "${CMAKE_CXX_STANDARD}")
+        if(NOT standard)
+            set(standard "${CMAKE_CXX_STANDARD_DEFAULT}")
+        endif()
+        if(NOT standard OR standard MATCHES "^(98|11|14)$")
+            set(standard 17)
+        endif()
         set(configs "${CMAKE_CONFIGURATION_TYPES}")
         if(NOT configs)
             # Iterate once even for an empty single-config build type.
@@ -124,7 +133,7 @@ if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP)
                      "CMAKE_EXE_LINKER_FLAGS_${suffix}")
             endif()
             try_compile(compatible "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${result}-check"
-                        "${source}" CXX_STANDARD 17 ${entry_options}
+                        "${source}" CXX_STANDARD "${standard}" ${entry_options}
                         LINK_LIBRARIES ${ARGN} OUTPUT_VARIABLE output)
             if(NOT compatible)
                 set(${result} FALSE PARENT_SCOPE)

@@ -157,7 +157,12 @@ names from 23 through 14. It probes object tools beside Clang first,
 then beside its resolved path, then in the normal search directories.
 For each location,
 the matching major version and unversioned names take precedence over
-other suffixes from 23 through 14. The VM needs an available address
+other suffixes from 23 through 14. CMake 3.25+ can reject individual
+executables during discovery. With CMake 3.20–3.24, use absolute tool
+overrides if multiple CMake search roots contain unmatched brackets.
+CMake lists cannot represent those exclusions together.
+
+The VM needs an available address
 below 4 GiB to represent the XDP context's data pointers. If the initial
 hints are busy, the harness checks gaps in `/proc/self/maps` with
 non-replacing hints. If procfs is unavailable it tries individual
