@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Configure-only regression test for native and runner-backed CTest entries."""
 
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -26,7 +27,22 @@ def check(tests, names, disabled=False):
             raise RuntimeError(f"Unexpected disabled state for {name}")
 
 
-def main(prefix, root):
+def check_cufile(configure, source, build):
+    # Configuration only. Never create fixture files in the source tree.
+    for scratch in ("relative;cuFile path", ""):
+        subprocess.run([*configure, "-G", "Ninja", "-B", build,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DCMAKE_TEST_LAUNCHER=",
+                        "-DCMAKE_CROSSCOMPILING_EMULATOR=",
+                        "-DPH_WITH_CUDA=ON", "-DPH_WITH_CUFILE=ON",
+                        f"-DPH_CUFILE_TEST_DIR={scratch}"], check=True)
+        test = registrations(build, "Release")["dictionary.cufile"]
+        expected = source / scratch if scratch else build
+        if test["command"][-2:] != ["cufile", str(expected)]:
+            raise RuntimeError(f"Unexpected fixture path {test['command']}")
+
+
+def main(prefix, root, cufile):
     source = Path(__file__).resolve().parent
     configure = ["cmake", "-S", source, "-DPH_TEST_COLUMNAR=ON",
                  f"-DCMAKE_PREFIX_PATH={prefix}",
@@ -35,32 +51,42 @@ def main(prefix, root):
     # a failed launch without requiring a second architecture or toolchain.
     bad = "-Wl,--dynamic-linker=/dev/null/no-loader"
     native = ["dictionary.format", "dictionary.columnar"]
-    single, multi = root / "single", root / "multi"
+    single = root / "single"
     subprocess.run([*configure, "-B", single, "-G", "Ninja",
+                    "-DCMAKE_TEST_LAUNCHER=",
+                    "-DCMAKE_CROSSCOMPILING_EMULATOR=",
                     "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CONFIGURATION_TYPES=Debug",
                     f"-DCMAKE_CXX_FLAGS_DEBUG={bad}"], check=True)
     check(registrations(single, "Release"), native)
 
     runner = "$<$<CONFIG:Release>:/usr/bin/env>;$<$<CONFIG:Release>:CPU=max,sve=off>"
-    subprocess.run([*configure, "-B", multi, "-G", "Ninja Multi-Config",
-                    "-DCMAKE_CONFIGURATION_TYPES=Debug;Release;RelWithDebInfo",
-                    "-DCMAKE_POLICY_DEFAULT_CMP0158=NEW",
-                    f"-DCMAKE_CROSSCOMPILING_EMULATOR={runner}",
-                    f"-DCMAKE_CXX_FLAGS_RELEASE={bad}",
-                    f"-DCMAKE_CXX_FLAGS_RELWITHDEBINFO={bad}"], check=True)
-    check(registrations(multi, "Debug"), native)
-    name = "dictionary.format-emulated"
-    release = registrations(multi, "Release")
-    check(release, [name])
-    command = release[name]["command"]
-    if len(command) != 3 or command[:2] != ["/usr/bin/env", "CPU=max,sve=off"]:
-        raise RuntimeError(f"Unexpected runner {command}")
-    unavailable = registrations(multi, "RelWithDebInfo")
-    check(unavailable, [name], disabled=True)
+    for emulator, launcher in [(runner, ""), ("", runner)]:
+        multi = root / ("emulator" if emulator else "launcher")
+        subprocess.run([*configure, "-B", multi, "-G", "Ninja Multi-Config",
+                        "-DCMAKE_CONFIGURATION_TYPES=Debug;Release;RelWithDebInfo",
+                        "-DCMAKE_POLICY_DEFAULT_CMP0158=NEW",
+                        f"-DCMAKE_CROSSCOMPILING_EMULATOR={emulator}",
+                        f"-DCMAKE_TEST_LAUNCHER={launcher}",
+                        f"-DCMAKE_EXE_LINKER_FLAGS_RELEASE={bad}",
+                        f"-DCMAKE_CXX_FLAGS_RELWITHDEBINFO={bad}"], check=True)
+        check(registrations(multi, "Debug"), native)
+        name = "dictionary.format-emulated"
+        release = registrations(multi, "Release")
+        check(release, [name])
+        command = release[name]["command"]
+        if len(command) != 3 or command[:2] != ["/usr/bin/env", "CPU=max,sve=off"]:
+            raise RuntimeError(f"Unexpected runner {command}")
+        unavailable = registrations(multi, "RelWithDebInfo")
+        check(unavailable, [name], disabled=True)
+    if cufile:
+        check_cufile(configure, source, root / "cufile")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: test_runners.py <SDK prefix>")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("prefix", type=Path, help="Installed PerfectHash SDK prefix")
+    parser.add_argument("--cufile", action="store_true",
+                        help="Also check CUDA and cuFile test paths")
+    options = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-        main(Path(sys.argv[1]).resolve(), Path(directory))
+        main(options.prefix.resolve(), Path(directory), options.cufile)
