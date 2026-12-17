@@ -99,6 +99,12 @@ if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP)
     endif()
     function(networking_check_build result log source)
         set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+        # Only the PhPrefix check runs on Windows. Match route-check's
+        # Unicode entry point even if the caller also sets -municode.
+        set(entry_options "")
+        if(MINGW)
+            set(entry_options LINK_OPTIONS -municode)
+        endif()
         set(configs "${CMAKE_CONFIGURATION_TYPES}")
         if(NOT configs)
             # Iterate once even for an empty single-config build type.
@@ -118,7 +124,7 @@ if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP)
                      "CMAKE_EXE_LINKER_FLAGS_${suffix}")
             endif()
             try_compile(compatible "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${result}-check"
-                        "${source}" CXX_STANDARD 17
+                        "${source}" CXX_STANDARD 17 ${entry_options}
                         LINK_LIBRARIES ${ARGN} OUTPUT_VARIABLE output)
             if(NOT compatible)
                 set(${result} FALSE PARENT_SCOPE)
@@ -137,7 +143,12 @@ if(NETWORKING_TEST_PHPREFIX)
         // SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
         // SPDX-License-Identifier: Apache-2.0
         #include <PerfectHash/PerfectHashOnlineJit.h>
-        int main() {
+        #ifdef _WIN32
+        int wmain(int, wchar_t **)
+        #else
+        int main()
+        #endif
+        {
             PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
             auto volatile Create = &PhOnlineJitCreateTable32Ex;
             auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
