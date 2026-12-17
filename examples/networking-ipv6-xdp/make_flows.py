@@ -66,8 +66,23 @@ def publish(parent, source, target):
     rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
                        ctypes.c_char_p, ctypes.c_uint]
     if rename(parent, os.fsencode(source), parent, os.fsencode(target), exclusive):
-        error = ctypes.get_errno()
-        raise OSError(error, os.strerror(error), str(target))
+        return ctypes.get_errno()
+    return 0
+
+
+def intended_mode(fd, mode, mask):
+    # A default ACL can override the umask. If we needed a temporary
+    # owner mask, measure the effective owner bits inside the staging
+    # directory, which inherits the same default ACL. The original
+    # mask is already restored.
+    if not mode & mask & 0o700:
+        return mode
+    os.mkdir(".mode", dir_fd=fd)
+    try:
+        owner = os.stat(".mode", dir_fd=fd, follow_symlinks=False).st_mode
+        return (mode & ~0o700) | (owner & 0o700)
+    finally:
+        os.rmdir(".mode", dir_fd=fd)
 
 
 @contextmanager
@@ -98,7 +113,8 @@ def output_directory(path, names=()):
         # On Linux an O_PATH handle can repair a directory even when
         # owner read is denied. Let mkdir apply both ACL and umask
         # directly so no extended attribute enumeration is required.
-        if sys.platform.startswith("linux") and hasattr(os, "O_PATH"):
+        if (sys.platform.startswith("linux") and hasattr(os, "O_PATH") and
+                os.path.isdir("/proc/self/fd")):
             os.mkdir(stage, dir_fd=parent)
             mask = 0
         else:
@@ -108,12 +124,12 @@ def output_directory(path, names=()):
         try:
             with directory_handle(stage, created, parent) as fd:
                 mode = stat.S_IMODE(created.st_mode)
-                requested = mode & ~(mask & 0o700)
                 writable = mode | 0o300
-                if requested != writable:
+                if mode != writable:
                     os.fchmod(fd, writable)
                     if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
                         raise PermissionError("cannot preserve inherited setgid")
+                requested = intended_mode(fd, mode, mask)
                 attempted = False
                 try:
                     yield fd
@@ -127,7 +143,12 @@ def output_directory(path, names=()):
                     if not os.path.samestat(os.fstat(parent), path.parent.stat()):
                         raise OSError("output parent changed")
                     attempted = True
-                    publish(parent, stage, path.name)
+                    error = publish(parent, stage, path.name)
+                    if error:
+                        # A rejected rename has a known outcome, unlike
+                        # an interrupt between the call and its return.
+                        attempted = False
+                        raise OSError(error, os.strerror(error), str(path))
                     if not os.path.samestat(created, path.lstat()):
                         raise OSError("output directory changed")
                 except BaseException:

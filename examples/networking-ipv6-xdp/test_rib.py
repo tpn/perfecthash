@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import bz2
+import errno
 import io
 import os
 import shutil
@@ -226,15 +227,23 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 raise PermissionError("parent access revoked")
             return original(path, *args, **kwargs)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp) / "rules"
-            with patch.object(os, "stat", lookup), self.assertRaises(PermissionError):
-                with rule_files(output, ("first",)) as (stream,):
-                    stream.write(b"fixture")
-                    revoked = True
-            self.assertFalse(output.exists())
-            for stage in Path(tmp).iterdir():
-                self.assertEqual(list(stage.iterdir()), [])
+        def reject(*args):
+            nonlocal revoked
+            revoked = True
+            return errno.EACCES
+
+        for during_rename in (False, True):
+            revoked = False
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "rules"
+                with patch.object(os, "stat", lookup), patch("make_flows.publish", reject):
+                    with self.assertRaises(PermissionError):
+                        with rule_files(output, ("first",)) as (stream,):
+                            stream.write(b"fixture")
+                            revoked = not during_rename
+                self.assertFalse(output.exists())
+                for stage in Path(tmp).iterdir():
+                    self.assertEqual(list(stage.iterdir()), [])
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_moved_parent_before_publish(self):
@@ -334,7 +343,8 @@ with new_files(Path(sys.argv[1])) as (stream,):
             original = os.umask(0o777)
             try:
                 direct.mkdir()
-                with patch.object(os.path, "isdir", without_procfs):
+                with patch.object(os.path, "isdir", without_procfs), \
+                        patch.object(os, "chmod", side_effect=AssertionError):
                     with rule_files(output, ("flow",)) as (stream,):
                         stream.write(b"fixture")
                 self.assertEqual(output.stat().st_mode, direct.stat().st_mode)

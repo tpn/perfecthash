@@ -154,6 +154,9 @@ generator closes all four files before publishing the directory with an
 exclusive rename. This requires Windows rename semantics, Linux
 `renameat2` with `RENAME_NOREPLACE` or macOS `renameatx_np` with
 `RENAME_EXCL`, including support in the C library and filesystem.
+On Linux, if a default ACL denies both owner read and the ability
+to create files, repairing the scratch directory requires
+`/proc/self/fd`. A restrictive umask alone needs no such repair.
 An interrupted run can leave a hidden `.flows-*` directory. The four
 headerless files use network byte order and occupy 245,000,000 bytes
 at five million rows.
