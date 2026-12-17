@@ -17,6 +17,7 @@ Abstract:
 
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <numeric>
 #include <sstream>
 
@@ -44,15 +45,18 @@ struct Workload {
     }
 };
 
-using Streams = std::array<Workload, 3>;
+using Streams = std::vector<Workload>;
 
 Streams MakeStreams(const std::vector<Route> &Routes, unsigned Width,
                     size_t Count)
 {
     const Radix Oracle(Routes);
     const Id Default = Oracle.DefaultRoute();
-    Streams Tests{Workload("uniform", Count), Workload("zipf", Count),
-                  Workload(Default ? "default-only" : "miss", Count)};
+    Streams Tests;
+    Tests.reserve(3);
+    Tests.emplace_back("uniform", Count);
+    Tests.emplace_back("zipf", Count);
+    Tests.emplace_back(Default ? "default-only" : "miss", Count);
 
     std::mt19937_64 Random(12345);
     const auto AddressDraw = [&] {
@@ -61,6 +65,42 @@ Streams MakeStreams(const std::vector<Route> &Routes, unsigned Width,
             Key[I] = static_cast<uint8_t>(Random());
         }
         return Key;
+    };
+    const auto Within = [&](const Route &Entry) {
+        auto Key = AddressDraw();
+        const auto Prefix = Mask(Key, Entry.Length);
+        for (size_t J = 0; J < Width; ++J) {
+            Key[J] = Entry.Network[J] | (Key[J] ^ Prefix[J]);
+        }
+        return Key;
+    };
+
+    // Retain the usual rejection stream on sparse snapshots. If it
+    // stalls, sample directly from the disjoint gaps, weighted by their
+    // share of the address space. Only a full covering has no gaps.
+    std::vector<Route> Gaps;
+    std::discrete_distribution<size_t> ChooseGap;
+    const auto Negative = [&]() -> std::optional<Address> {
+        if (Gaps.empty()) {
+            for (unsigned I = 0; I < 4096; ++I) {
+                const auto Key = AddressDraw();
+                if (Oracle.Find(Key) == Default) {
+                    return Key;
+                }
+            }
+            Gaps = Oracle.Gaps();
+            if (Gaps.empty()) {
+                return std::nullopt;
+            }
+            std::vector<double> Weights;
+            Weights.reserve(Gaps.size());
+            for (const auto &Gap : Gaps) {
+                Weights.push_back(std::ldexp(1.0, -int(Gap.Length)));
+            }
+            ChooseGap = std::discrete_distribution<size_t>(Weights.begin(),
+                                                          Weights.end());
+        }
+        return Within(Gaps[ChooseGap(Random)]);
     };
 
     // Zipf(1) over a seeded permutation avoids correlating popularity
@@ -82,23 +122,18 @@ Streams MakeStreams(const std::vector<Route> &Routes, unsigned Width,
         const double Draw = static_cast<double>(Random() >> 11) * 0x1p-53;
         const auto Rank = std::lower_bound(Cdf.begin(), Cdf.end(), Draw * Total);
         const auto &Entry = Routes[Order[Rank - Cdf.begin()]];
-        auto Key = AddressDraw();
-        const auto Prefix = Mask(Key, Entry.Length);
-        for (size_t J = 0; J < Width; ++J) {
-            Key[J] = Entry.Network[J] | (Key[J] ^ Prefix[J]);
-        }
+        const auto Key = Within(Entry);
         Tests[1].Add(Key, Oracle.Find(Key));
 
-        // A complete or nearly complete covering may leave no useful
-        // miss population. Never silently substitute ordinary hits.
-        unsigned Attempts = 0;
-        do {
-            if (++Attempts > 4096) {
-                throw std::runtime_error("cannot sample an uncovered address");
+        if (Tests.size() == 3) {
+            if (const auto Sample = Negative()) {
+                Tests.back().Add(*Sample, Default);
+            } else {
+                std::cerr << "omitting " << Tests.back().Name
+                          << " workload: all addresses have a more specific route\n";
+                Tests.pop_back();
             }
-            Key = AddressDraw();
-        } while (Oracle.Find(Key) != Default);
-        Tests[2].Add(Key, Default);
+        }
     }
     return Tests;
 }

@@ -177,7 +177,36 @@ public:
 
     Id DefaultRoute() const { return Nodes.front().Value; }
 
+    // A missing child above the first non-default rule represents a
+    // whole disjoint prefix for which only /0 (if present) can win.
+    std::vector<Route> Gaps() const
+    {
+        std::vector<Route> Result;
+        CollectGaps(0, {}, Result);
+        return Result;
+    }
+
 private:
+    void CollectGaps(Id Current, Route Path, std::vector<Route> &Result) const
+    {
+        const auto &Node = Nodes[Current];
+        if (Path.Length && Node.Value) {
+            return;
+        }
+        // All leaves contain rules. The next bit is within the family.
+        const unsigned Position = Path.Length++;
+        for (unsigned Side = 0; Side < 2; ++Side) {
+            if (Side) {
+                Path.Network[Position / 8] |= 0x80u >> (Position % 8);
+            }
+            if (Node.Child[Side]) {
+                CollectGaps(Node.Child[Side], Path, Result);
+            } else {
+                Result.push_back(Path);
+            }
+        }
+    }
+
     void Insert(const Route &Entry, Id Value)
     {
         Id Current = 0;

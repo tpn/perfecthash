@@ -185,8 +185,10 @@ The wide tables run on the CPU. The optional XDP path uses only IPv4.
 ## Reproduce the lookup measurements
 
 Enable `NETWORKING_ABSL=ON` with an installed Abseil CMake package and
-`xxhash.h` for the optional flat hash map. Choose the compiler target for
-the executing CPU as in the prefix section. For example, after building
+`xxhash.h` for the optional flat hash map. On Windows with a
+shared build of Abseil, add its DLL directory to `PATH` before running
+CTest or `wide-check`. Choose the compiler target for the executing CPU
+as in the prefix section. For example, after building
 and extracting the snapshots above, use these commands on a Linux host
 with logical CPU 0 available.
 
@@ -218,6 +220,8 @@ no Chm01 timing. Its cost is not part of the independent CompactPilot run.
   list of networks and fills in random host bits. The radix oracle resolves
   any more-specific route. The third stream selects only the default route
   when one exists, or a genuine miss otherwise. Both snapshots contain /0.
+  If more specific routes cover the whole address space, the checker
+  reports the omission on standard error and keeps the other streams.
 - For exact keys, uniform and Zipf(1) sample input rows. All miss queries
   change a network or protocol bit. The chain baseline stores one-based
   links in a contiguous node array, with a power-of-two bucket count.

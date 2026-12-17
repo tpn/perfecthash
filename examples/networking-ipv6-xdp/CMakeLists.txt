@@ -77,6 +77,10 @@ if(BUILD_TESTING)
     add_test(NAME synthetic-rules COMMAND "${python}" -B
              "${scripts}/test_rules.py")
     test_command(route-check route)
+    add_test(NAME route-streams
+             COMMAND "${python}" -B "${scripts}/test_streams.py"
+                     "${keep_empty}" "${route_launcher}" "${route_emulator}"
+                     "$<TARGET_FILE:route-check>")
     add_test(NAME route-extraction
              COMMAND "${python}" -B "${scripts}/test_rib.py"
                      --commands "${keep_empty}" "${route_launcher}" "${route_emulator}"
@@ -206,7 +210,7 @@ if(NETWORKING_TEST_WIDE)
         add_test(NAME projected-aliases COMMAND wide-check)
         test_command(wide-check wide)
         add_test(NAME wide-fixtures COMMAND "${python}" -B "${scripts}/test_wide.py"
-                 "${keep_empty}" "${wide_launcher}" "${wide_emulator}"
+                 "$<BOOL:${NETWORKING_ABSL}>" "${keep_empty}" "${wide_launcher}" "${wide_emulator}"
                  "$<TARGET_FILE:wide-check>")
     endif()
 endif()

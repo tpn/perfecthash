@@ -9,7 +9,7 @@ import struct
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from fixture_files import directory_mask, new_files
+from fixture_files import directory_handle, directory_mask, new_files
 
 MASK = (1 << 32) - 1
 MASK64 = (1 << 64) - 1
@@ -50,18 +50,35 @@ def wide_keys(index, flow):
 
 
 @contextmanager
+def bound_directory(fd):
+    # Relative creates, links and cleanup must stay in the directory
+    # we opened even if its original name is replaced while generating.
+    bound = Path(f"/proc/self/fd/{fd}")
+    if bound.is_dir() and os.path.samestat(bound.stat(), os.fstat(fd)):
+        yield bound
+        return
+    # Portable fallback for this single-threaded CLI without procfs.
+    previous = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fchdir(fd)
+        yield Path(".")
+    finally:
+        try:
+            os.fchdir(previous)
+        finally:
+            os.close(previous)
+
+
+@contextmanager
 def output_directory(path):
     with directory_mask() as mask:
         path.mkdir()
     created = path.lstat()
     try:
         if os.name != "posix":
-            yield
+            yield path
             return
-        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            if not os.path.samestat(created, os.fstat(fd)):
-                raise OSError("output directory changed")
+        with directory_handle(path, created) as fd:
             mode = stat.S_IMODE(created.st_mode)
             # An inherited Linux default ACL supersedes umask at mkdir.
             if (mask & 0o700 and hasattr(os, "listxattr") and
@@ -76,7 +93,8 @@ def output_directory(path):
                 if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
                     raise PermissionError("cannot preserve inherited setgid")
             try:
-                yield
+                with bound_directory(fd) as bound:
+                    yield bound
             finally:
                 if requested != writable:
                     os.fchmod(fd, requested)
@@ -84,8 +102,6 @@ def output_directory(path):
                         raise PermissionError("cannot restore output directory mode")
             if not os.path.samestat(created, path.lstat()):
                 raise OSError("output directory changed")
-        finally:
-            os.close(fd)
     except BaseException:
         with suppress(OSError):
             if os.path.samestat(created, path.lstat()):
@@ -100,9 +116,9 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.count <= 1 << 32:
         parser.error("count must be in [1, 2**32]")
-    with output_directory(args.output):
+    with output_directory(args.output) as output:
         names = ("ipv4.bin", "flows.bin", "host128.bin", "flow128.bin")
-        paths = [args.output / name for name in names]
+        paths = [output / name for name in names]
         with new_files(*paths) as (ips, flows, hosts, tenants):
             for index in range(args.count):
                 ip, flow = keys(index)

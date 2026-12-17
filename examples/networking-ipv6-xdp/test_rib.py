@@ -4,6 +4,7 @@
 import bz2
 import io
 import os
+import shutil
 import stat
 import struct
 import subprocess
@@ -206,14 +207,45 @@ with new_files(Path(sys.argv[1])) as (stream,):
             try:
                 reference.mkdir()
                 with self.assertRaisesRegex(OSError, "output directory changed"):
-                    with output_directory(output):
+                    with output_directory(output) as bound:
                         output.rename(moved)
                         output.symlink_to(other, target_is_directory=True)
+                        with new_files(bound / "fixture") as (stream,):
+                            stream.write(b"original directory")
             finally:
                 os.umask(original)
             self.assertEqual(other.stat().st_mode, before)
             self.assertEqual(moved.stat().st_mode, reference.stat().st_mode)
             self.assertTrue(output.is_symlink())
+            self.assertEqual(list(other.iterdir()), [])
+            self.assertEqual((moved / "fixture").read_bytes(), b"original directory")
+
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("setfacl"),
+                         "Linux default ACLs require setfacl")
+    def test_restrictive_directory_acl(self):
+        for permissions in ("r-x", "-wx", "---"):
+            with self.subTest(owner=permissions), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                root.chmod(0o2700)
+                acl = f"d:u::{permissions},d:g::r-x,d:o::---"
+                result = subprocess.run(["setfacl", "-m", acl, root], capture_output=True)
+                if result.returncode:
+                    self.skipTest("temporary filesystem lacks default ACLs")
+                reference = root / "direct"
+                reference.write_bytes(b"direct")
+                control = root / "control"
+                control.mkdir()
+                output = root / "out"
+                with output_directory(output) as bound:
+                    with new_files(bound / "fixture") as (stream,):
+                        scratch = Path(stream.name).parent.stat()
+                        self.assertEqual(scratch.st_mode & 0o777, 0o700)
+                        stream.write(b"fixture")
+                self.assertEqual(output.stat().st_mode, control.stat().st_mode)
+                output.chmod(0o700)
+                actual = (output / "fixture").stat()
+                self.assertEqual(actual.st_mode, reference.stat().st_mode)
+                self.assertEqual(actual.st_gid, reference.stat().st_gid)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux setgid inheritance")
     def test_lost_setgid(self):

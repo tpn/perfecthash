@@ -30,6 +30,7 @@ Abstract:
 #include <string>
 #include <vector>
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -65,6 +66,36 @@ std::vector<uint32_t> ReadKeys(const char *Path)
     return Keys;
 }
 
+// A default ACL can restrict even mkdtemp's owner permissions. Bind the
+// repair to the directory we inspected and retain its inherited group.
+bool PrivateDirectory(const char *Path)
+{
+    struct stat Info{};
+    if (lstat(Path, &Info) || !S_ISDIR(Info.st_mode)) {
+        return false;
+    }
+    if ((Info.st_mode & 0777) == S_IRWXU) {
+        return true;
+    }
+    const bool Readable = Info.st_mode & S_IRUSR;
+    const int Fd = open(Path, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC |
+                        (Readable ? O_RDONLY : O_PATH));
+    if (Fd < 0) {
+        return false;
+    }
+    struct stat Current{};
+    const auto Mode = S_IRWXU | (Info.st_mode & S_ISGID);
+    // Linux requires a descriptor link for chmod on an O_PATH handle.
+    char Link[64];
+    std::snprintf(Link, sizeof(Link), "/proc/self/fd/%d", Fd);
+    const bool Ready = !fstat(Fd, &Current) && Current.st_dev == Info.st_dev &&
+        Current.st_ino == Info.st_ino &&
+        !(Readable ? fchmod(Fd, Mode) : chmod(Link, Mode)) &&
+        !fstat(Fd, &Current) && (Current.st_mode & 07777) == Mode;
+    close(Fd);
+    return Ready;
+}
+
 // Keep incomplete output private, even if the process dies during a write.
 // The staging file and its final link must be on the same filesystem.
 class StagedFile {
@@ -93,9 +124,7 @@ public:
         if (!Created) {
             throw std::runtime_error("cannot stage output");
         }
-        struct stat Info{};
-        if (lstat(Directory.c_str(), &Info) ||
-            !S_ISDIR(Info.st_mode) || (Info.st_mode & 0777) != S_IRWXU) {
+        if (!PrivateDirectory(Directory.c_str())) {
             rmdir(Directory.c_str());
             throw std::runtime_error("cannot access staging directory");
         }

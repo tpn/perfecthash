@@ -470,6 +470,9 @@ try {
     const auto Input = Read(argv[2], Family == "flow104" ? 13 : 16);
     if (argc == 3) {
         Verify(Input, Family == "host128");
+        if (!std::cout.flush()) {
+            throw std::runtime_error("failed to write verification result");
+        }
         return 0;
     }
     const auto Platform = Argument(argv[4]);
@@ -495,7 +498,9 @@ try {
         std::cerr << "32-bit projection exhausted, no Chm01 result\n";
     }
     Trial.Measure<Perfect>("CompactPilot", true);
-    std::cout << Csv.str();
+    if (!(std::cout << Csv.str() << std::flush)) {
+        throw std::runtime_error("failed to write benchmark CSV");
+    }
     return 0;
 } catch (const NoProjection &) {
     std::cerr << "64-bit projection exhausted\n";

@@ -7,10 +7,14 @@ import tempfile
 from pathlib import Path
 
 from test_commands import commands
+from test_streams import check_csv
 
 
 def main():
-    checker, = commands(sys.argv[1:])
+    checker, = commands(sys.argv[2:])
+    methods = {"chain", "CompactPilot"}
+    if sys.argv[1] == "1":
+        methods.add("AbseilXXH3")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory) / "wide"
         generator = Path(__file__).with_name("make_flows.py")
@@ -23,6 +27,15 @@ def main():
             result = subprocess.run(command, check=True, capture_output=True)
             if b"members=4111 misses=4111" not in result.stdout:
                 raise ValueError("incomplete verification")
+            benchmark = [*command, "--bench", "test", "129", "1"]
+            report = subprocess.run(benchmark, check=True, capture_output=True)
+            check_csv(report.stdout, {"uniform", "zipf", "miss"}, methods)
+            if family == "host128" and len(checker) == 1 and Path("/dev/full").exists():
+                with open("/dev/full", "wb") as full:
+                    failed = subprocess.run(benchmark, stdout=full,
+                                            stderr=subprocess.PIPE)
+                if failed.returncode != 1 or b"failed to write" not in failed.stderr:
+                    raise ValueError("failed output was not reported")
             raw = source.read_bytes()
             for data, message in ((raw[:-1], b"incomplete"), (raw + raw, b"duplicate")):
                 source.write_bytes(data)
