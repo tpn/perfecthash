@@ -216,11 +216,22 @@ if(NETWORKING_TEST_WIDE)
     set(wide_dependencies PerfectHash::PerfectHashOnlineCore)
     if(NETWORKING_ABSL)
         find_package(absl CONFIG REQUIRED)
-        find_path(XXHASH_PATH xxhash.h REQUIRED)
+        # With an untyped -D override, find_path converts each list
+        # element to an absolute path. Keep a literal semicolon intact.
+        if(NOT "${XXHASH_PATH}" MATCHES ";")
+            find_path(XXHASH_PATH xxhash.h REQUIRED)
+        endif()
+        get_filename_component(xxhash_include "${XXHASH_PATH}" ABSOLUTE)
+        if(NOT EXISTS "${xxhash_include}/xxhash.h")
+            message(FATAL_ERROR "XXHASH_PATH must contain xxhash.h")
+        endif()
+        # This list property holds one literal include directory.
+        string(REPLACE ";" "\;" xxhash_include "${xxhash_include}")
+        literal_paths(xxhash_include)
         add_library(networking_xxhash INTERFACE IMPORTED)
         set_target_properties(networking_xxhash PROPERTIES
             INTERFACE_COMPILE_DEFINITIONS NETWORKING_ABSL
-            INTERFACE_INCLUDE_DIRECTORIES "${XXHASH_PATH}")
+            INTERFACE_INCLUDE_DIRECTORIES "${xxhash_include}")
         list(PREPEND wide_dependencies networking_xxhash)
         list(APPEND wide_dependencies absl::flat_hash_map)
     endif()

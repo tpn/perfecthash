@@ -258,7 +258,10 @@ should restore it without relinking.
 ## Reproduce the lookup measurements
 
 Enable `NETWORKING_ABSL=ON` with an installed Abseil CMake package and
-`xxhash.h` for the optional flat hash map. On Windows with a
+`xxhash.h` for the optional flat hash map. To override header discovery,
+pass a single absolute directory, e.g. `'-DXXHASH_PATH=/opt/xxhash/include'`.
+Use a plain path for incremental builds. A semicolon in a header path
+can make Ninja recompile the checker on every build. On Windows with a
 shared build of Abseil, add its DLL directory to `PATH` before running
 CTest or `wide-check`. Choose the compiler target for the executing CPU
 as in the prefix section. Multi-config builds check all configurations
@@ -429,11 +432,11 @@ The one-element array's value starts with two 32-bit words for the
 rule count and index length in words. The padded index follows, then
 one full 32-bit key per occupied slot. The payload is implicit in
 membership. Replay checks the rule count against the fixture and
-requires an exact image size before testing every member. The
-classifier compares both fields with the compiled constants, so an
-uninitialized value or a size mismatch passes the packet. Equal
-dimensions cannot identify a build. Always generate the constants
-and image together.
+rejects short or oversized images before running the program.
+The classifier returns `XDP_PASS` if either the declared rule count
+or index length differs from the compiled constant. This includes
+an uninitialized map value. Equal dimensions cannot identify a
+build. Always generate the constants and image together.
 
 `check_bpf.py` specializes `classifier.bpf.c` with each header, disassembles
 the object, checks the instruction graph, then runs the same ELF entry
