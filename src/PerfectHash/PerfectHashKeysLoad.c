@@ -1278,11 +1278,13 @@ Return Value:
         }
 
         //
-        // Literal zero retains the existing graph selection contract.
+        // All new projections need bounded attempt reservations.
+        // Only a zero introduced by projection requires a graph change.
         //
 
-        Keys->State.HasNewProjection = (
-            PopCount > 32 && !KeysBitmap->Flags.HasZero
+        Keys->State.HasNewProjection = (PopCount > 32);
+        Keys->State.ProjectionHasLiteralZero = (
+            PopCount > 32 && KeysBitmap->Flags.HasZero
         );
         Keys->State.ProjectionHasCompleteOrbit = HasCompleteOrbit;
 

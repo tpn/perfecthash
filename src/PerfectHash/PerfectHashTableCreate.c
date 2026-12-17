@@ -796,6 +796,7 @@ Return Value:
 
     CheckProjection = (
         Keys->State.HasNewProjection &&
+        !Keys->State.ProjectionHasLiteralZero &&
         (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
         IsGoodPerfectHashHashFunctionId(HashFunctionId)
@@ -1678,6 +1679,7 @@ Return Value:
         if ((Table->TableCreateFlags.UseBipartiteGraph ||
              Table->TableCreateFlags.UseFastRange ||
              (Table->Keys->State.HasNewProjection &&
+              !Table->Keys->State.ProjectionHasLiteralZero &&
               IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
               PhHasProjectionSeedOverride(Table))) &&
             !SawFixedAttempts &&

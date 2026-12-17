@@ -338,6 +338,17 @@ with tempfile.TemporaryDirectory() as tmp:
           "--KeySizeInBytes=8", "--Seeds=1,1", mask="Modulus",
           hash_name="MultiplyShiftRX", expected_error=0xE0040230)
 
+    # A literal zero still needs an explicit split. Once selected,
+    # both keys separate on the only draw, even with a second worker.
+    literal = root / "Literal.8.keys"
+    literal.write_bytes(struct.pack("<QQ", 0, 0xffffffffffffffff))
+    args = ["--NoFileIo", "--KeySizeInBytes=8", "--FixedAttempts=1",
+            "--Seeds=0x80000001,0x80000001"]
+    solve(create, literal, root / "literal", *args, hash_name="MultiplyShiftRX",
+          workers=2, expected_error=0xE004038F)
+    solve(create, literal, root / "literal-split", *args, "--Bipartite",
+          hash_name="MultiplyShiftRX", workers=2)
+
     # A nonzero original minimum can become zero only after projection.
     # Exercise the shared solver selection through the file-backed CLI.
     wide = root / "Projected.8.keys"

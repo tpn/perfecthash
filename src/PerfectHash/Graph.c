@@ -5927,29 +5927,35 @@ PhFinishProjectedAttempts(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
+    if (StopSolving(Context)) {
+        return FALSE;
+    }
+
     //
     // A worker can abort after reservation, e.g. on a protection error.
-    // An abandoned attempt must not turn a failure into a completed run.
+    // Only completed draws count toward a limit. A solution retained
+    // before an abort still needs its elapsed time.
     //
 
-    if (StopSolving(Context) ||
-        Context->Attempts - Context->FailedAttempts != Context->FinishedCount) {
-        return FALSE;
+    if (Context->Attempts - Context->FailedAttempts == Context->FinishedCount) {
+        if (!Context->FinishedCount &&
+            Context->Attempts == Context->ResizeTableThreshold) {
+            return TRUE;
+        }
+        if (Context->FixedAttempts &&
+            Context->Attempts >= Context->FixedAttempts) {
+            Context->State.FixedAttemptsReached = TRUE;
+        } else if (Context->MaxAttempts &&
+                   Context->Attempts >= Context->MaxAttempts) {
+            Context->State.MaxAttemptsReached = TRUE;
+        }
     }
-    if (!Context->FinishedCount &&
-        Context->Attempts == Context->ResizeTableThreshold) {
-        return TRUE;
+
+    if (Context->FinishedCount ||
+        Context->State.FixedAttemptsReached ||
+        Context->State.MaxAttemptsReached) {
+        CONTEXT_END_TIMERS(Solve);
     }
-    if (Context->FixedAttempts &&
-        Context->Attempts >= Context->FixedAttempts) {
-        Context->State.FixedAttemptsReached = TRUE;
-    } else if (Context->MaxAttempts &&
-               Context->Attempts >= Context->MaxAttempts) {
-        Context->State.MaxAttemptsReached = TRUE;
-    } else {
-        return FALSE;
-    }
-    CONTEXT_END_TIMERS(Solve);
     return FALSE;
 }
 
