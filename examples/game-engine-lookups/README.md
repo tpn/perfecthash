@@ -112,10 +112,12 @@ rejects the run. Increase the query count per pass and try again.
 
 ## CUDA lookups
 
-Build the SDK with CUDA 11.2 or newer. Both clients use the SDK's
-default stream-ordered allocator. Use a GPU that supports it and
-a client toolkit of the same major version at least as new as the SDK
-toolkit. The tests need PerfectHashCreate, the device-key API,
+The full SDK source build was tested with CUDA 13.5. Its graph
+kernels use `__grid_constant__`, which needs at least CUDA 11.7
+and compute capability 7.0. For a prebuilt SDK, the clients check
+the separate CUDA 11.2 minimum for the default stream-ordered
+allocator. Use a GPU that supports it and a client toolkit of the
+same major version at least as new as the SDK toolkit. The tests need PerfectHashCreate, the device-key API,
 `--BinaryOnly`, `--CuAttemptShard` and Python 3.8+
 with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
@@ -123,6 +125,11 @@ With an older CMake, specify your CUDA architecture number. The shell
 commands below assume a single-configuration Unix build. On Windows
 pass `install/bin/PerfectHashCreate.exe` to the cooker and use
 `build/rays/Release/game-spatial.exe` with a Release Visual Studio build.
+Windows test builds put the shader in `build/rays/shader/Release`
+by default to exercise DLL staging separately. To check a clean
+shader-only build, build the `game-shader-cuda` target first and run
+`ctest --test-dir build/rays -C Release -R game.staged`. The three
+checks compare the DLLs beside the executable against their sources.
 
 ```sh
 src=examples/game-engine-lookups

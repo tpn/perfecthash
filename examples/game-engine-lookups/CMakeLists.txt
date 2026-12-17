@@ -227,7 +227,7 @@ if(GAME_CUDA)
     # The SDK's default device allocator calls cudaMallocAsync.
     # A newer client toolkit cannot enable it in a pre-11.2 SDK.
     if(sdk_cuda VERSION_LESS 11.2)
-        message(FATAL_ERROR "Build the PerfectHash SDK with CUDA 11.2 or newer")
+        message(FATAL_ERROR "The SDK allocator requires CUDA 11.2 or newer")
     endif()
     string(REGEX MATCH "^[0-9]+" sdk_major "${sdk_cuda}")
     if(NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
@@ -281,6 +281,24 @@ if(GAME_CUDA)
             "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
         add_dependencies(game-shader-cuda-runtime game-cpu-runtime game-spatial-runtime)
         if(BUILD_TESTING)
+            # Separate the shader in default test builds so staging for
+            # another target cannot conceal a missing DLL. Respect caller
+            # overrides and check the actual destination in every case.
+            if(NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+                set_property(TARGET game-shader-cuda PROPERTY
+                    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shader")
+            endif()
+            function(test_shader_dependency name source filename)
+                add_test(NAME game.staged.${name} COMMAND "${CMAKE_COMMAND}"
+                    -E compare_files "${source}"
+                    "$<TARGET_FILE_DIR:game-shader-cuda>/${filename}")
+            endfunction()
+            foreach(lib IN ITEMS PerfectHashOnlineCore PerfectHashCuda)
+                test_shader_dependency(${lib} "$<TARGET_FILE:PerfectHash::${lib}>"
+                    "$<TARGET_FILE_NAME:PerfectHash::${lib}>")
+            endforeach()
+            test_shader_dependency(cudart "${cudart_dll}" "${runtime_name}")
+
             # Keep the import library unchanged and substitute another SDK
             # DLL lacking the device-key exports for the rejection case.
             function(test_device_exports name target arch)
