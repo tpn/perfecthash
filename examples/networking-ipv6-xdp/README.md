@@ -192,9 +192,10 @@ offsets, unsupported headers, a missing map value and an uninitialized
 value. An additional pass samples only members and checks that the
 explicit nonmember accounts for exactly one verified miss.
 
-The `occupied-xdp` test replays both classifiers with all 15 preferred
-addresses reserved. It exercises lookup with and without access to
-the mapping list and checks that the reservations are intact. CTest
+The `occupied-xdp` test first checks a synthetic mapping list covering
+the entire low address range. It then replays both classifiers with
+all 15 preferred addresses reserved, repeats the replay with an
+unavailable mapping list and checks that reservations are intact. CTest
 reports a skip if another mapping, such as sanitizer shadow memory,
 prevents the harness from reserving all 15 addresses.
 

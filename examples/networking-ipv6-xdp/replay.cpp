@@ -289,6 +289,12 @@ try {
 
     std::vector<Region> Reservations;
     if (Reserve) {
+        // A readable synthetic map covers the whole 32-bit range. The
+        // scanner must stop without probing a page, even without procfs.
+        std::istringstream Full("0-100000000 ---p 00000000 00:00 0\n");
+        if (FindGap(Full) || Full.eof()) {
+            throw std::runtime_error("expected the low address range to be full");
+        }
         for (uintptr_t Hint = Stride; Hint <= Last; Hint += Stride) {
             auto Page = TryPage(Hint);
             if (uintptr_t(Page.get()) == Hint) {

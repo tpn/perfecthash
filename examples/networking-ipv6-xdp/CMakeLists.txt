@@ -99,6 +99,31 @@ if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP)
     endif()
 endif()
 if(NETWORKING_TEST_PHPREFIX)
+    # Earlier SDKs can export the same target without fixed-size CHM.
+    include(CheckCXXSourceCompiles)
+    function(check_prefix_sdk)
+        set(CMAKE_CXX_STANDARD 17)
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+        set(CMAKE_REQUIRED_LIBRARIES PerfectHash::PerfectHashOnlineCore)
+        unset(NETWORKING_PREFIX_SDK CACHE)
+        check_cxx_source_compiles([=[
+            #include <PerfectHash/PerfectHashOnlineJit.h>
+            int main() {
+                PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+                auto volatile Create = &PhOnlineJitCreateTable32Ex;
+                auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
+                auto volatile Data = &PhOnlineJitGetCudaTableData;
+                auto volatile Free = &PhOnlineJitFreeCudaTableData;
+                D.Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+                return !(Create && Get && Data && Free && D.Flags);
+            }
+        ]=] NETWORKING_PREFIX_SDK)
+        if(NOT NETWORKING_PREFIX_SDK)
+            message(FATAL_ERROR "PhPrefix requires fixed-size CHM creation and export. "
+                    "Install the online SDK from this checkout (see README.md)")
+        endif()
+    endfunction()
+    check_prefix_sdk()
     set(strings "${CMAKE_CURRENT_SOURCE_DIR}/../string-prefix-perfecthash")
     target_sources(route-check PRIVATE "${strings}/src/PhString.cpp")
     target_include_directories(route-check PRIVATE "${strings}/include")
@@ -107,10 +132,12 @@ if(NETWORKING_TEST_PHPREFIX)
     if(WIN32)
         get_target_property(core_type PerfectHash::PerfectHashOnlineCore TYPE)
         if(core_type STREQUAL "SHARED_LIBRARY")
-            add_custom_command(TARGET route-check POST_BUILD
+            add_custom_target(route-runtime
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:route-check>"
                 COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                         "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
                         "$<TARGET_FILE_DIR:route-check>" VERBATIM)
+            add_dependencies(route-check route-runtime)
         endif()
     endif()
 endif()
