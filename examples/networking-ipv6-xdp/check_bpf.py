@@ -133,6 +133,13 @@ def check_rejections(args, out):
                 or b"distinct" not in result.stderr):
             raise ValueError("aliased destinations should not publish either file")
 
+    before = set(out.iterdir())
+    result = subprocess.run([*args.emit, "chm", args.keys, bytes(out) + b"/caf\xc3\xa9",
+                             bytes(out) + b"/CAF\xc3\x89"], capture_output=True)
+    if (result.returncode != 1 or set(out.iterdir()) != before
+            or b"ASCII output names" not in result.stderr):
+        raise ValueError("possible Unicode aliases should not publish either file")
+
     image.write_bytes(b"original")
     result = subprocess.run([*args.emit, "chm", args.keys, header, image],
                             capture_output=True)

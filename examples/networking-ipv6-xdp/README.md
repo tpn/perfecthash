@@ -172,7 +172,11 @@ On Windows the writers hold a directory handle that prevents renaming
 the scratch directory until close. The generator publishes the set by
 renaming that handle without replacing an existing destination.
 On POSIX the writer stages the set inside a private `.fixture-*`
-directory. Moving a directory between parents can require owner write
+directory. It claims the completed set under a fresh name and checks
+its identity before publishing. Give the writer exclusive use of this
+private directory until exit, including during cleanup. POSIX rename
+cannot enforce a source inode check against a process that can modify
+the private contents. Moving between parents can require owner write
 access. For a read-only output the writer checks the final mode before
 the rename and removes temporary owner write access immediately after
 it. Interruption or loss of access can leave that bit set on a complete
@@ -217,7 +221,10 @@ Enable `NETWORKING_ABSL=ON` with an installed Abseil CMake package and
 `xxhash.h` for the optional flat hash map. On Windows with a
 shared build of Abseil, add its DLL directory to `PATH` before running
 CTest or `wide-check`. Choose the compiler target for the executing CPU
-as in the prefix section. For example, after building
+as in the prefix section. Multi-config builds check all configurations
+by default. For a Release-only dependency, select
+`-DCMAKE_TRY_COMPILE_CONFIGURATION=Release` and build with
+`--config Release`. For example, after building
 and extracting the snapshots above, use these commands on a Linux host
 with logical CPU 0 available.
 
@@ -412,8 +419,9 @@ of the same name in the working directory to catch path resolution errors.
 
 The emitter requires Linux `O_TMPFILE` and hard links in each output
 directory. When the kernel denies `AT_EMPTY_PATH`, it also needs
-`/proc/self/fd` for the descriptor link. Choose new names that differ
-by more than ASCII letter case within a directory. Both files are
+`/proc/self/fd` for the descriptor link. For outputs in the same
+directory, choose new ASCII filenames that differ by more than case.
+This rules out Unicode normalization and case-folding aliases. Both files are
 written and synced without names before either is linked. A failed
 write releases the unnamed data on close even on a full filesystem.
 

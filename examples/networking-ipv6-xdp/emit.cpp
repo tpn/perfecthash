@@ -105,6 +105,11 @@ public:
         if (File < 0) {
             throw std::runtime_error("cannot create O_TMPFILE in output directory");
         }
+        struct stat Staged{};
+        if ((Parent.st_mode & S_ISGID) &&
+            (fstat(File, &Staged) || Staged.st_gid != Parent.st_gid)) {
+            throw std::runtime_error("staged output group changed");
+        }
         // The largest supported map is smaller than a single Linux
         // write limit. Reject a short write, including a file size limit.
         if (write(File, Data, Bytes) != static_cast<ssize_t>(Bytes) ||
@@ -136,10 +141,20 @@ public:
 
     bool SameDestination(const StagedFile &Other) const
     {
-        // Reject ASCII case variants consistently without creating a
-        // named probe file. linkat also excludes filesystem-specific aliases.
-        return Parent.st_dev == Other.Parent.st_dev &&
-            Parent.st_ino == Other.Parent.st_ino && !strcasecmp(Leaf, Other.Leaf);
+        if (Parent.st_dev != Other.Parent.st_dev ||
+            Parent.st_ino != Other.Parent.st_ino) {
+            return false;
+        }
+        // Avoid Unicode normalization and folding aliases without
+        // creating a named probe on the destination filesystem.
+        for (const auto Name : { Leaf, Other.Leaf }) {
+            for (auto Byte = Name; *Byte; ++Byte) {
+                if (static_cast<unsigned char>(*Byte) > 127) {
+                    throw std::invalid_argument("use ASCII output names in one directory");
+                }
+            }
+        }
+        return !strcasecmp(Leaf, Other.Leaf);
     }
 
     void Publish()

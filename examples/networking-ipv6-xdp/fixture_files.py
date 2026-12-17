@@ -163,69 +163,102 @@ def output_parent(path):
 
 
 @contextmanager
-def windows_directory(directory, names, mode=0o777):
-    """Deny renames of this Windows scratch directory until close."""
+def windows_directory(path, prefix, names):
+    """Create and lock a Windows scratch directory in one operation."""
     from ctypes import wintypes as win
 
-    api = ctypes.WinDLL("kernel32", use_last_error=True)
-    create = api.CreateFileW
+    # Resolve junctions once. Use this canonical path for file writes
+    # and a handle to its parent for directory creation and publication.
+    base = path.parent.resolve(strict=True)
+    parent = Parent(None, base.stat())
+    directory = base / (prefix + secrets.token_hex(12))
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    nt = ctypes.WinDLL("ntdll")
+
+    class UnicodeString(ctypes.Structure):
+        _fields_ = [("length", win.USHORT), ("maximum", win.USHORT),
+                    ("buffer", win.LPWSTR)]
+
+    class Attributes(ctypes.Structure):
+        _fields_ = [("size", win.DWORD), ("root", win.HANDLE),
+                    ("name", ctypes.POINTER(UnicodeString)), ("flags", win.DWORD),
+                    ("security", win.LPVOID), ("quality", win.LPVOID)]
+
+    create = kernel.CreateFileW
     create.argtypes = (win.LPCWSTR, win.DWORD, win.DWORD, win.LPVOID,
                        win.DWORD, win.DWORD, win.HANDLE)
     create.restype = win.HANDLE
-    close = api.CloseHandle
+    close = kernel.CloseHandle
     close.argtypes = (win.HANDLE,)
-    update = api.SetFileInformationByHandle
-    update.argtypes = (win.HANDLE, ctypes.c_int, win.LPVOID, win.DWORD)
-    directory.mkdir(mode=mode)
-    original = directory.lstat()
-
-    # DELETE access, share read/write only, OPEN_EXISTING,
-    # FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT.
-    handle = create(str(directory), 0x10000, 3, None, 3, 0x02200000, None)
-    if handle == win.HANDLE(-1).value:
+    mkdir = nt.NtCreateFile
+    mkdir.argtypes = (ctypes.POINTER(win.HANDLE), win.DWORD, win.LPVOID,
+                      win.LPVOID, win.LPVOID, win.DWORD, win.DWORD,
+                      win.DWORD, win.DWORD, win.LPVOID, win.DWORD)
+    update = nt.NtSetInformationFile
+    update.argtypes = (win.HANDLE, win.LPVOID, win.LPVOID, win.DWORD, win.DWORD)
+    # FILE_ADD_SUBDIRECTORY | FILE_TRAVERSE, no delete sharing,
+    # OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS.
+    root = create(str(base), 0x24, 3, None, 3, 0x02000000, None)
+    if root == win.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
+    handle = win.HANDLE()
+    io = (win.LPVOID * 2)()  # IO_STATUS_BLOCK
+    discard = True
 
-    def publish(target):
-        name = os.path.abspath(target).encode("utf-16-le", "surrogatepass")
+    def publish():
+        nonlocal discard
+        parent.check(path)
+        name = path.name.encode("utf-16-le", "surrogatepass")
 
         class RenameInfo(ctypes.Structure):
             _fields_ = [("flags", win.DWORD), ("root", win.HANDLE),
-                        ("length", win.DWORD), ("name", ctypes.c_char * len(name))]
+                        ("length", win.DWORD),
+                        ("name", ctypes.c_char * (len(name) + 2))]
 
-        info = RenameInfo()
-        info.length = len(name)
+        info = RenameInfo(0, root, len(name))
         ctypes.memmove(ctypes.addressof(info) + RenameInfo.name.offset, name, len(name))
-        # FileRenameInfo, full path and no replacement.
-        if not update(handle, 3, ctypes.byref(info), ctypes.sizeof(info)):
-            raise ctypes.WinError(ctypes.get_last_error())
+        # FileRenameInformation. On interruption, never delete a set
+        # that might already be visible under its final name.
+        discard = False
+        status = update(handle, io, ctypes.byref(info), ctypes.sizeof(info), 10)
+        if status < 0:
+            discard = True
+            raise ctypes.WinError(nt.RtlNtStatusToDosError(status))
+        parent.check(path)
 
     try:
-        if not os.path.samestat(original, directory.lstat()):
-            raise OSError("staging directory changed")
-        yield publish
-    finally:
+        parent.check(path)
+        length = 2 * len(directory.name)  # ASCII scratch name
+        name = UnicodeString(length, length + 2, directory.name)
+        attributes = Attributes(ctypes.sizeof(Attributes), root, ctypes.pointer(name))
+        # DELETE | SYNCHRONIZE, no delete sharing, FILE_CREATE,
+        # FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT.
+        status = mkdir(ctypes.byref(handle), 0x110000, ctypes.byref(attributes),
+                       io, None, 0, 3, 2, 0x21, None, 0)
+        if status < 0:
+            raise ctypes.WinError(nt.RtlNtStatusToDosError(status))
         try:
-            # A successful rename removed the scratch name. Otherwise
-            # discard only known files while the name is still locked.
-            with suppress(OSError):
-                if os.path.samestat(original, directory.lstat()):
-                    for name in names:
-                        with suppress(OSError):
-                            (directory / name).unlink()
-                    # FileDispositionInfo deletes the empty directory on
-                    # close. A busy file may prevent scratch cleanup.
-                    delete = ctypes.c_ubyte(1)
-                    update(handle, 4, ctypes.byref(delete), ctypes.sizeof(delete))
+            yield directory, parent, publish
         finally:
+            if discard:
+                for leaf in names:
+                    with suppress(OSError):
+                        os.unlink(directory / leaf)
+                # FileDispositionInformation deletes the empty directory on
+                # close. A busy file may prevent scratch cleanup.
+                delete = ctypes.c_ubyte(1)
+                update(handle, io, ctypes.byref(delete), ctypes.sizeof(delete), 13)
+    finally:
+        if handle.value:
             close(handle)
+        close(root)
 
 
 @contextmanager
 def staging_area(path):
     if os.name == "nt":
-        parent = Parent(None, path.parent.stat())
-        stage = path.with_name(".fixture-" + secrets.token_hex(12))
-        with windows_directory(stage, (path.name,), 0o700):
+        with windows_directory(path, ".fixture-", (path.name,)) as area:
+            stage, parent, _ = area
             yield stage / path.name, parent, None, None
         return
 
@@ -291,7 +324,7 @@ def new_files(*paths):
         for source, path, parent, fd in pending:
             parent.check(path)
             if fd is None:
-                os.link(source, path)
+                os.link(source, source.parent.parent / path.name)
             else:
                 check_stage(parent.fd, source.parent.name, fd)
                 os.link(source.name, path.name,

@@ -11,8 +11,8 @@ import sys
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
-from fixture_files import (cleanup_slot, directory_handle, directory_mask,
-                           rename_new as publish, staging_area, windows_directory)
+from fixture_files import (check_stage, cleanup_slot, directory_handle,
+                           directory_mask, rename_new, staging_area, windows_directory)
 
 MASK = (1 << 32) - 1
 MASK64 = (1 << 64) - 1
@@ -69,6 +69,23 @@ def intended_mode(fd, mode, mask):
         os.rmdir(".mode", dir_fd=fd)
 
 
+def publish(parent, source, target, destination, fd):
+    # A cleanup operation may move the writer's staging name. Take
+    # that name out of circulation, then check exactly what we claimed.
+    # Only the writer should touch the claim inside the private directory.
+    claimed = ".ready-" + secrets.token_hex(12)
+    rename_new(parent, source, claimed)
+    try:
+        check_stage(parent, claimed, fd)
+        rename_new(parent, claimed, target, destination)
+    except BaseException:
+        # Restore a displaced directory without overwriting anything.
+        # If publication completed, the public name is never rolled back.
+        with suppress(OSError):
+            rename_new(parent, claimed, source)
+        raise
+
+
 def set_mode(fd, mode):
     os.fchmod(fd, mode)
     if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
@@ -78,16 +95,16 @@ def set_mode(fd, mode):
 @contextmanager
 def output_directory(path, names=()):
     """Expose the complete set only after all writes and closes succeed."""
-    stage = ".flows-" + secrets.token_hex(12)
     if os.path.lexists(path):
         raise FileExistsError(path)
     if os.name == "nt":
-        temporary = path.with_name(stage)
-        with windows_directory(temporary, names) as move:
+        with windows_directory(path, ".flows-", names) as area:
+            temporary, _, move = area
             yield temporary
-            move(path)
+            move()
         return
 
+    stage = ".flows-" + secrets.token_hex(12)
     # A moved or replaced outer scratch name cannot redirect the source
     # of the final rename. Both ends use the original directory handles.
     with staging_area(path) as (_, handle, parent, _):
@@ -127,7 +144,7 @@ def output_directory(path, names=()):
                             raise OSError("staging directory changed")
                         handle.check(path)
                         try:
-                            publish(parent, stage, path.name, handle.fd)
+                            publish(parent, stage, path.name, handle.fd, fd)
                         finally:
                             if moving != requested:
                                 set_mode(fd, requested)

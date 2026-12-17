@@ -344,7 +344,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 raise PermissionError("parent access revoked")
             return original(path, *args, **kwargs)
 
-        def moved(parent, source, target, destination):
+        def moved(parent, source, target, destination, fd):
             nonlocal revoked
             os.rename(source, target, src_dir_fd=parent, dst_dir_fd=destination)
             revoked = True
@@ -439,14 +439,35 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 self.assertEqual((output / name).read_bytes(), b"complete")
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_replaced_rule_directory(self):
+        def swap(parent, source, target, destination, fd):
+            os.rename(source, "saved", src_dir_fd=parent, dst_dir_fd=parent)
+            os.mkdir(source, dir_fd=parent)
+            stage = next(root.glob(".fixture-*")) / source
+            (stage / "other").write_bytes(b"unrelated")
+            publish(parent, source, target, destination, fd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch("make_flows.publish", swap):
+                with self.assertRaisesRegex(OSError, "staging directory changed"):
+                    with rule_files(root / "rules", ("first",)) as (stream,):
+                        stream.write(b"complete")
+            self.assertFalse((root / "rules").exists())
+            other = next(root.glob(".fixture-*/.flows-*/other"))
+            self.assertEqual(other.read_bytes(), b"unrelated")
+            self.assertEqual((other.parent.parent / "saved/first").read_bytes(),
+                             b"complete")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_replaced_outer_name(self):
-        def swap(parent, source, target, destination):
+        def swap(parent, source, target, destination, fd):
             outer = next(root.glob(".fixture-*"))
             outer.rename(root / "moved")
             outer.mkdir()
             (outer / source).mkdir()
             (outer / source / "other").write_bytes(b"unrelated")
-            publish(parent, source, target, destination)
+            publish(parent, source, target, destination, fd)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -461,7 +482,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_moved_before_rename(self):
-        def moved(parent, source, target, destination):
+        def moved(parent, source, target, destination, fd):
             os.rename(source, target, src_dir_fd=parent, dst_dir_fd=destination)
             raise FileNotFoundError(source)
 
@@ -650,11 +671,16 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 with self.assertRaises(OSError):
                     stage.rename(root / "moved")
             self.assertEqual((output / "first").read_bytes(), b"complete")
+            # Six UTF-16 code units fill the 64-bit structure without
+            # trailing alignment padding.
+            with rule_files(root / "abcdef", ("first",)) as (stream,):
+                stream.write(b"aligned")
+            self.assertEqual((root / "abcdef/first").read_bytes(), b"aligned")
             with self.assertRaises(OSError):
                 with rule_files(root / "occupied", ("first",)) as (stream,):
                     stream.write(b"private")
                     (root / "occupied").mkdir()
-            self.assertEqual(set(root.iterdir()), {output, root / "occupied"})
+            self.assertEqual(set(root.iterdir()), {output, root / "abcdef", root / "occupied"})
             self.assertEqual(list((root / "occupied").iterdir()), [])
             with new_files(root / "routes") as (stream,):
                 stream.write(b"complete")
@@ -664,6 +690,27 @@ with new_files(Path(sys.argv[1])) as (stream,):
                     stage.rename(root / "moved")
             self.assertEqual((root / "routes").read_bytes(), b"complete")
             self.assertEqual(list(root.glob(".fixture-*")), [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory handles")
+    def test_windows_retargeted_parent(self):
+        # Changing cwd retargets a relative path just as replacing a
+        # junction would, including on hosts that disallow junctions.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            original, replacement = root / "original", root / "replacement"
+            original.mkdir()
+            replacement.mkdir()
+            previous = os.getcwd()
+            try:
+                os.chdir(original)
+                with self.assertRaisesRegex(OSError, "output parent changed"):
+                    with rule_files(Path("rules"), ("first",)) as (stream,):
+                        stream.write(b"complete")
+                        os.chdir(replacement)
+                self.assertEqual(list(original.iterdir()), [])
+                self.assertEqual(list(replacement.iterdir()), [])
+            finally:
+                os.chdir(previous)
 
     def test_close_failure(self):
         @contextmanager
