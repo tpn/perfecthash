@@ -182,6 +182,14 @@ struct Packed {
     }
 };
 
+// The product can exceed 32 bits even if every slice fits in size_t.
+// Count is at most 600M and Workers is a positive OpenMP team size.
+constexpr size_t SliceBoundary(size_t Count, size_t Worker, size_t Workers)
+{
+    return size_t(uint64_t(Count) * Worker / Workers);
+}
+static_assert(SliceBoundary(70000000, 62, 64) == 67812500);
+
 template<class Layout>
 void Sweep(const Run &B, const PilotIndex &Index, Sample S, Layout Entries,
            std::vector<Row> &Out)
@@ -201,8 +209,8 @@ void Sweep(const Run &B, const PilotIndex &Index, Sample S, Layout Entries,
             {
                 const size_t Worker = omp_get_thread_num();
                 const size_t Workers = omp_get_num_threads();
-                const size_t First = Out.size()*Worker / Workers;
-                const size_t Last = Out.size()*(Worker+1) / Workers;
+                const auto First = SliceBoundary(Out.size(), Worker, Workers);
+                const auto Last = SliceBoundary(Out.size(), Worker+1, Workers);
                 Index.Probe<D>(W.Probes.data()+First, Last-First,
                                Out.data()+First, Entries);
             }
