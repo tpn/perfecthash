@@ -163,9 +163,11 @@ generator closes all four files before publishing the directory with an
 exclusive rename. This requires Windows rename semantics, Linux
 `renameat2` with `RENAME_NOREPLACE` or macOS `renameatx_np` with
 `RENAME_EXCL`, including support in the C library and filesystem.
-An interrupted run can leave a hidden `.flows-*` directory. The four
-headerless files use network byte order and occupy 245,000,000 bytes
-at five million rows.
+Interruption or loss of access to the parent can leave a hidden
+`.flows-*` directory. Cleanup preserves files whenever it cannot verify
+that the staging name still points to the directory it opened. Allow
+room for a full set even on failure. The four headerless files use
+network byte order and occupy 245,000,000 bytes at five million rows.
 
 | File | Row bytes | Fields |
 |---|---:|---|
@@ -229,10 +231,13 @@ exhausts its candidates, the CSV identifies the scalar fallback as
 `PhPrefixSorted` and retains the other methods. To exercise that path,
 build the prefix example with `-DNETWORKING_FORCE_SORTED=ON`
 and run the `route-streams` test. For exact keys each SDK build
-includes opening a context, projection, solving, compiling with the
-automatic backend and mapping slots to input rows. Chm01 and CompactPilot
-are separate trials. If the 32-bit projection or CHM search exhausts
-its candidates, the checker prints a diagnostic and omits Chm01 timing. Its cost is not part of the independent CompactPilot run.
+includes opening a context, projection, solving and mapping slots to
+input rows. `Chm01Portable` uses the uncompiled checked lookup because
+LLVM cannot compile the bipartite layout. CompactPilot setup includes
+automatic backend selection and compilation where available. The
+diagnostics report the selected backend. If the 32-bit projection or
+CHM search exhausts its candidates, the checker prints a diagnostic
+and omits Chm01 timing. The CompactPilot trial runs independently.
 
 - For routes, uniform queries sample addresses. Zipf(1) samples a shuffled
   list of networks and fills in random host bits. The radix oracle resolves

@@ -3,6 +3,7 @@
 """Keep failed writes from leaving a valid-looking prefix of a fixture."""
 
 import os
+import secrets
 import stat
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
@@ -67,17 +68,48 @@ def directory_handle(path, created, parent=None):
         os.close(fd)
 
 
-def private_directory(path):
-    if os.name == "posix":
-        info = path.lstat()
-        # A restrictive default ACL may already allow write and search.
-        # Avoid chmod in that case to retain a nonmember setgid group.
-        if info.st_mode & 0o777 not in (0o300, 0o700):
-            with directory_handle(path, info) as fd:
-                mode = 0o700 | (info.st_mode & stat.S_ISGID)
-                os.fchmod(fd, mode)
-                if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
-                    raise PermissionError("cannot preserve private staging mode")
+@contextmanager
+def staging_area(path):
+    if os.name == "nt":
+        with TemporaryDirectory(dir=path.parent, prefix=".fixture-") as stage:
+            yield Path(stage) / path.name, None, None
+        return
+
+    access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    parent = os.open(path.parent, access | os.O_DIRECTORY)
+    try:
+        name = ".fixture-" + secrets.token_hex(12)
+        with directory_mask():
+            os.mkdir(name, 0o700, dir_fd=parent)
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        try:
+            with directory_handle(name, info, parent) as fd:
+                # Avoid chmod if owner write and search are sufficient.
+                if info.st_mode & 0o777 not in (0o300, 0o700):
+                    mode = 0o700 | (info.st_mode & stat.S_ISGID)
+                    os.fchmod(fd, mode)
+                    if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
+                        raise PermissionError("cannot preserve private staging mode")
+                yield path.parent / name / path.name, parent, fd
+        finally:
+            with suppress(OSError):
+                current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if os.path.samestat(info, current):
+                    os.rmdir(name, dir_fd=parent)
+    finally:
+        os.close(parent)
+
+
+def check_parent(path, parent):
+    if parent is not None and not os.path.samestat(os.fstat(parent), path.parent.stat()):
+        raise OSError("output parent changed")
+
+
+def open_fixture(source, fd):
+    if fd is None:
+        return source.open("xb")
+    return open(source, "xb", opener=lambda _, flags:
+                os.open(source.name, flags, 0o666, dir_fd=fd))
 
 
 @contextmanager
@@ -92,26 +124,31 @@ def new_files(*paths):
             for path in paths:
                 if os.path.lexists(path):
                     raise FileExistsError(path)
-                with directory_mask():
-                    stage = Path(scratch.enter_context(
-                        TemporaryDirectory(dir=path.parent, prefix=".fixture-")))
-                private_directory(stage)
-                source = stage / path.name
-                files.append(opened.enter_context(source.open("xb")))
-                parent = path.parent.stat()
-                if (parent.st_mode & stat.S_ISGID and
-                        os.fstat(files[-1].fileno()).st_gid != parent.st_gid):
-                    raise PermissionError("fixture did not inherit its parent group")
-                pending.append((source, path))
+                source, parent, fd = scratch.enter_context(staging_area(path))
+                stream = opened.enter_context(open_fixture(source, fd))
+                if fd is not None:
+                    scratch.callback(os.unlink, source.name, dir_fd=fd)
+                    info = os.fstat(parent)
+                    if (info.st_mode & stat.S_ISGID and
+                            os.fstat(stream.fileno()).st_gid != info.st_gid):
+                        raise PermissionError("fixture did not inherit its parent group")
+                files.append(stream)
+                pending.append((source, path, parent, fd))
             yield files
-        # Catch a competing writer before publishing any part. A final
-        # name may change ownership immediately after link(), so never
-        # attempt to unlink a public path during rollback.
-        for _, path in pending:
+        # A final name may change ownership immediately after link().
+        # Never attempt to unlink a public path during rollback.
+        for _, path, parent, _ in pending:
+            check_parent(path, parent)
             if os.path.lexists(path):
                 raise FileExistsError(path)
-        for source, path in pending:
-            os.link(source, path)
+        for source, path, parent, fd in pending:
+            if fd is None:
+                os.link(source, path)
+            else:
+                check_parent(path, parent)
+                os.link(source.name, path.name, src_dir_fd=fd, dst_dir_fd=parent)
+        for _, path, parent, _ in pending:
+            check_parent(path, parent)
     finally:
         # A reader can temporarily prevent deletion on Windows. Removing
         # the scratch links must not change the result of publication.

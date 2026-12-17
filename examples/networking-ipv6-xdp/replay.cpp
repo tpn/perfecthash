@@ -347,6 +347,9 @@ try {
     if (Reserve) {
         std::cout << "reserved_hints=" << Reservations.size() << '\n';
     }
+    if (!std::cout.flush()) {
+        throw std::runtime_error("failed to write XDP report");
+    }
     return 0;
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';

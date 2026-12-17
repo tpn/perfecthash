@@ -347,6 +347,9 @@ try {
         throw std::runtime_error("cannot handle file size limits");
     }
     Emit(std::string(argv[1]) == "pilot", ReadKeys(argv[2]), argv[3], argv[4]);
+    if (!std::cout.flush()) {
+        throw std::runtime_error("failed to write XDP report");
+    }
     return 0;
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';

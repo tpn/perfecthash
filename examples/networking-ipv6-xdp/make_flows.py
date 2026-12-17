@@ -66,8 +66,8 @@ def publish(parent, source, target):
     rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
                        ctypes.c_char_p, ctypes.c_uint]
     if rename(parent, os.fsencode(source), parent, os.fsencode(target), exclusive):
-        return ctypes.get_errno()
-    return 0
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(target))
 
 
 def intended_mode(fd, mode, mask):
@@ -132,7 +132,6 @@ def output_directory(path, names=()):
                     if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
                         raise PermissionError("cannot preserve inherited setgid")
                 requested = intended_mode(fd, mode, mask)
-                attempted = False
                 try:
                     yield fd
                     if requested != writable:
@@ -144,29 +143,17 @@ def output_directory(path, names=()):
                         raise OSError("staging directory changed")
                     if not os.path.samestat(os.fstat(parent), path.parent.stat()):
                         raise OSError("output parent changed")
-                    attempted = True
-                    error = publish(parent, stage, path.name)
-                    if error:
-                        # A rejected rename has a known outcome, unlike
-                        # an interrupt between the call and its return.
-                        attempted = False
-                        raise OSError(error, os.strerror(error), str(path))
+                    publish(parent, stage, path.name)
                     if not os.path.samestat(created, path.lstat()):
                         raise OSError("output directory changed")
                 except BaseException:
-                    # The rename can succeed just before Ctrl-C. The
-                    # handle would then point into the published set.
-                    # Until then, cleanup can still use the descriptor if
-                    # access to the parent has been revoked.
-                    try:
+                    # An interrupt or another writer can move a complete
+                    # set into place. If access to the parent is lost, the
+                    # open descriptor alone cannot prove it is still private.
+                    current = None
+                    with suppress(OSError):
                         current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
-                    except PermissionError:
-                        private = not attempted
-                    except OSError:
-                        private = False
-                    else:
-                        private = os.path.samestat(created, current)
-                    if private:
+                    if current is not None and os.path.samestat(created, current):
                         if requested != writable:
                             with suppress(OSError):
                                 os.fchmod(fd, writable)

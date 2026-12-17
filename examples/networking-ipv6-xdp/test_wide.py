@@ -40,9 +40,9 @@ def main():
                 if b"no Chm01 result" in report.stderr:
                     raise ValueError("missing CHM benchmark")
             elif (b"32-bit projection exhausted" not in report.stderr or
-                  b",Chm01," in report.stdout):
+                  b",Chm01Portable," in report.stdout):
                 raise ValueError("wrong projection exhaustion result")
-            expected = methods | {"Chm01"} if chm else methods
+            expected = methods | {"Chm01Portable"} if chm else methods
             check_csv(report.stdout, {"uniform", "zipf", "miss"}, expected)
         for family, file in (("host128", "host128.bin"), ("flow104", "flows.bin"),
                              ("flow128", "flow128.bin")):

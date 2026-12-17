@@ -129,6 +129,7 @@ class Perfect {
 
 public:
     PH_DOWNSIZE_PLAN128 Plan{};
+    PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
 
     Perfect(const Keys &Input, bool Pilot)
     {
@@ -145,8 +146,14 @@ public:
         Index.reset(Raw);
         CheckCreation(Status, Pilot);
         Check(PhOnlineJitGetDownsizePlan128(Raw, &Plan));
-        Check(PhOnlineJitCompileTable(Ctx, Raw, PhOnlineJitBackendAuto, 1,
-                                      PhOnlineJitMaxIsaAuto));
+        // Bipartite CHM supports portable lookup even in LLVM-only
+        // SDKs where compilation of that layout is unavailable.
+        if (Pilot) {
+            uint32_t Width{};
+            Check(PhOnlineJitCompileTableEx(Ctx, Raw, PhOnlineJitBackendAuto,
+                                            1, PhOnlineJitMaxIsaAuto, 0,
+                                            &Backend, &Width));
+        }
 
         // CompactPilot slots and sorted CHM ordinals need not equal input IDs.
         Payload.resize(Input.size());
@@ -345,7 +352,9 @@ struct Run {
             std::cerr << Family << ' ' << Name << " bits=" << Plan.OutputBits
                       << " mask_high=" << std::hex << Plan.Mask.High
                       << " mask_low=" << Plan.Mask.Low << std::dec
-                      << " seed=" << Plan.Seed << '\n';
+                      << " seed=" << Plan.Seed << " backend="
+                      << (Table.Backend == PhOnlineJitBackendRawDogJit
+                          ? "RawDog" : "portable") << '\n';
         }
         for (const auto &B : Batches) {
             Rows Output(B.Queries.size());
@@ -541,7 +550,7 @@ try {
     Trial.Measure<Flat>("AbseilXXH3");
 #endif
     RunPerfectTrials([&](bool Pilot) {
-        Trial.Measure<Perfect>(Pilot ? "CompactPilot" : "Chm01", Pilot);
+        Trial.Measure<Perfect>(Pilot ? "CompactPilot" : "Chm01Portable", Pilot);
     }, std::cerr);
     if (!(std::cout << Csv.str() << std::flush)) {
         throw std::runtime_error("failed to write benchmark CSV");

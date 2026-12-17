@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import bz2
-import errno
 import io
 import os
 import shutil
@@ -17,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from extract_rib import HEADER, networks
-from fixture_files import new_files
+from fixture_files import new_files, open_fixture
 from make_flows import output_directory, publish, rule_files
 from test_commands import commands
 from test_rules import prepare_group
@@ -236,23 +235,19 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 raise PermissionError("parent access revoked")
             return original(path, *args, **kwargs)
 
-        def reject(*args):
+        def moved(parent, source, target):
             nonlocal revoked
+            os.rename(source, target, src_dir_fd=parent, dst_dir_fd=parent)
             revoked = True
-            return errno.EACCES
+            raise PermissionError("access lost after move")
 
-        for during_rename in (False, True):
-            revoked = False
-            with tempfile.TemporaryDirectory() as tmp:
-                output = Path(tmp) / "rules"
-                with patch.object(os, "stat", lookup), patch("make_flows.publish", reject):
-                    with self.assertRaises(PermissionError):
-                        with rule_files(output, ("first",)) as (stream,):
-                            stream.write(b"fixture")
-                            revoked = not during_rename
-                self.assertFalse(output.exists())
-                for stage in Path(tmp).iterdir():
-                    self.assertEqual(list(stage.iterdir()), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "rules"
+            with patch.object(os, "stat", lookup), patch("make_flows.publish", moved):
+                with self.assertRaisesRegex(PermissionError, "access lost after move"):
+                    with rule_files(output, ("first",)) as (stream,):
+                        stream.write(b"complete")
+            self.assertEqual((output / "first").read_bytes(), b"complete")
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_moved_parent_before_publish(self):
@@ -287,7 +282,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
     def test_moved_before_rename(self):
         def moved(parent, source, target):
             os.rename(source, target, src_dir_fd=parent, dst_dir_fd=parent)
-            return errno.ENOENT
+            raise FileNotFoundError(source)
 
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "rules"
@@ -427,33 +422,49 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 os.umask(original)
             self.assertFalse(output.exists())
 
-    def test_cleanup_after_publish(self):
-        cleanup = tempfile.TemporaryDirectory.cleanup
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_moved_extraction_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent, moved = Path(tmp) / "parent", Path(tmp) / "moved"
+            parent.mkdir()
+            with self.assertRaisesRegex(OSError, "output parent changed"):
+                with new_files(parent / "routes") as (stream,):
+                    stream.write(bytes(17))
+                    parent.rename(moved)
+                    parent.mkdir()
+            self.assertEqual(list(parent.iterdir()), [])
+            self.assertEqual(list(moved.iterdir()), [])
 
-        def busy(directory):
-            cleanup(directory)
+    def test_cleanup_after_publish(self):
+        target = (tempfile.TemporaryDirectory, "cleanup") if os.name == "nt" else (os, "unlink")
+        cleanup = getattr(*target)
+        called = False
+
+        def busy(*args, **kwargs):
+            nonlocal called
+            cleanup(*args, **kwargs)
+            called = True
             raise PermissionError("simulated busy staging directory")
 
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "networks.bin"
-            with patch.object(tempfile.TemporaryDirectory, "cleanup", busy):
+            with patch.object(*target, busy):
                 with new_files(output) as (stream,):
                     stream.write(bytes(17))
+            self.assertTrue(called)
             self.assertEqual(output.read_bytes(), bytes(17))
 
     def test_close_failure(self):
-        original = Path.open
-
         @contextmanager
-        def failing_close(path, mode):
-            with original(path, mode) as stream:
+        def failing_close(path, fd):
+            with open_fixture(path, fd) as stream:
                 yield stream
             if path.name == second.name:
                 raise OSError("simulated close failure")
 
         with tempfile.TemporaryDirectory() as tmp:
             first, second = Path(tmp) / "first", Path(tmp) / "second"
-            with patch.object(Path, "open", failing_close):
+            with patch("fixture_files.open_fixture", failing_close):
                 with self.assertRaisesRegex(OSError, "close failure"):
                     with new_files(first, second) as files:
                         for stream in files:

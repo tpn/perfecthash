@@ -209,25 +209,30 @@ if(NETWORKING_TEST_PHPREFIX)
 endif()
 
 if(NETWORKING_TEST_WIDE)
-    networking_check_build(wide_compatible wide_log
-                           "${CMAKE_CURRENT_SOURCE_DIR}/wide_check.cpp"
-                           PerfectHash::PerfectHashOnlineCore)
-    if(NOT wide_compatible)
-        message(FATAL_ERROR "The wide checker needs the online SDK with checked "
-                "128-bit lookups. See README.md.\n${wide_log}")
-    endif()
-    add_executable(wide-check wide_check.cpp)
-    target_compile_features(wide-check PRIVATE cxx_std_17)
-    target_link_libraries(wide-check PRIVATE PerfectHash::PerfectHashOnlineCore)
-    if(MINGW)
-        target_link_options(wide-check PRIVATE -municode)
-    endif()
+    set(wide_dependencies PerfectHash::PerfectHashOnlineCore)
     if(NETWORKING_ABSL)
         find_package(absl CONFIG REQUIRED)
         find_path(XXHASH_PATH xxhash.h REQUIRED)
-        target_compile_definitions(wide-check PRIVATE NETWORKING_ABSL)
-        target_include_directories(wide-check SYSTEM PRIVATE "${XXHASH_PATH}")
-        target_link_libraries(wide-check PRIVATE absl::flat_hash_map)
+        add_library(networking_xxhash INTERFACE IMPORTED)
+        set_target_properties(networking_xxhash PROPERTIES
+            INTERFACE_COMPILE_DEFINITIONS NETWORKING_ABSL
+            INTERFACE_INCLUDE_DIRECTORIES "${XXHASH_PATH}")
+        list(PREPEND wide_dependencies networking_xxhash)
+        list(APPEND wide_dependencies absl::flat_hash_map)
+    endif()
+    networking_check_build(wide_compatible wide_log
+                           "${CMAKE_CURRENT_SOURCE_DIR}/wide_check.cpp"
+                           ${wide_dependencies})
+    if(NOT wide_compatible)
+        message(FATAL_ERROR "The wide checker needs the online SDK with checked "
+                "128-bit lookups and, when requested, Abseil and XXH3. "
+                "See README.md.\n${wide_log}")
+    endif()
+    add_executable(wide-check wide_check.cpp)
+    target_compile_features(wide-check PRIVATE cxx_std_17)
+    target_link_libraries(wide-check PRIVATE ${wide_dependencies})
+    if(MINGW)
+        target_link_options(wide-check PRIVATE -municode)
     endif()
     if(BUILD_TESTING)
         add_test(NAME projected-aliases COMMAND wide-check)
