@@ -1679,9 +1679,19 @@ PhOnlineJitCreateTableFromDeviceKeys128Ex(
     }
     if (Options) {
         Wide = *Options;
+    } else {
+        Wide.SizeOfStruct = sizeof(Wide);
     }
-    Wide.SizeOfStruct = sizeof(Wide);
-    Wide.Flags |= PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS;
+
+    //
+    // Request table-owned verification keys by default. Preserve the
+    // caller's flags for external buffers so BuildFromDevice rejects
+    // an OrderedKeys pointer supplied without its matching flag.
+    //
+
+    if (!Wide.OrderedKeys) {
+        Wide.Flags |= PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS;
+    }
     return CreateDeviceTable(Keys, NumberOfKeys, &Wide, TablePointer, Project);
 }
 

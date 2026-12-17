@@ -383,6 +383,29 @@ CheckWide(
         REQUIRE(View.Projection.Plan.LowBits == Plan.LowBits);
         REQUIRE(!PhOnlineJitReleaseCudaTable(Owner, Stream));
     }
+    //
+    // Always build the verification column, but only use caller storage
+    // when explicitly requested. A stale pointer may name a narrower array.
+    //
+
+    CHECK_CUDA(cudaMallocAsync(&Options.OrderedKeys, sizeof(Host), Stream));
+    REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, Count, &Plans[0], &Options, &Owner) == Invalid);
+    REQUIRE(!Owner);
+    Options.Flags = Both;
+    REQUIRE(!PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, Count, &Plans[0], &Options, &Owner));
+    REQUIRE(!PhOnlineJitGetCudaDeviceTable(Owner, &Table));
+    REQUIRE(Table.OrderedKeys == Options.OrderedKeys);
+    REQUIRE(decltype(View)::make(View, Table));
+    VerifyWide<<<3, 128, 0, Stream>>>(View, Keys, Table.SlotToRowId, Count);
+    CHECK_CUDA(cudaGetLastError());
+    CHECK_CUDA(cudaStreamSynchronize(Stream));
+    REQUIRE(!PhOnlineJitReleaseCudaTable(Owner, Stream));
+    CHECK_CUDA(cudaFreeAsync(Options.OrderedKeys, Stream));
+    Options.OrderedKeys = nullptr;
+    Options.Flags = ExportRows;
+
     REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
         Keys, Count, &Collision, &Options, &Owner) ==
         PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS);

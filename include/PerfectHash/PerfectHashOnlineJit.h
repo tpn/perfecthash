@@ -567,8 +567,8 @@ PhOnlineJitGetCudaTableDescriptor(
 // each options, resource or output structure to zero and set SizeOfStruct
 // to its size. NULL Options selects the defaults.
 //
-// Keys must name NumberOfKeys distinct uint32_t or uint64_t device elements
-// (1 through UINT32_MAX, subject to the installed CUB limit). Use naturally
+// Keys must name NumberOfKeys distinct uint32_t, uint64_t or PH_KEY128
+// elements (1 through UINT32_MAX, subject to the CUB limit). Use naturally
 // aligned, non-overlapping allocations on the current device. Stream is a
 // cudaStream_t, with NULL selecting the default stream. Queue input writes
 // before creation on this stream. Construction synchronizes the stream for
@@ -677,8 +677,10 @@ PhOnlineJitCreateTableFromDeviceKeys64Ex(
 // Plan is a host projection, e.g. from PhDownsizeKeys128. Distinct
 // device keys must also project distinctly. The builder rejects either
 // collision as E_DUPLICATE_KEYS. OrderedKeys (16 bytes per key) is always
-// built. Use device_view128::make on the resulting snapshot. In WIDE
-// mode MoveMask[0..4] holds Mask.Low, Mask.High, Seed, LowBits, OutputBits.
+// built. Leave OrderedKeys NULL for table-owned storage. A non-NULL
+// destination requires PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS.
+// Use device_view128::make on the resulting snapshot. In WIDE mode
+// MoveMask[0..4] holds Mask.Low, Mask.High, Seed, LowBits, OutputBits.
 // CompactPilot hashes the projected word zero-extended to 64 bits.
 //
 
