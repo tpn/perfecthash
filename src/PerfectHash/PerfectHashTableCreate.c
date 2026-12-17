@@ -106,18 +106,23 @@ PhProjectionForcesCycle(
     }
 
     //
-    // A pinned x ^ (x >> 0) erases the input regardless of the
-    // multiplier. Only a singleton can use two constant vertices.
+    // A pinned x ^ (x >> 0) erases one leg regardless of its
+    // multipliers. Use identities for that leg so the ordinary
+    // self-loop check can still evaluate the other leg.
     //
 
     Counts.AsULong = Values[2];
-    if (Keys->NumberOfKeys.LowPart == 1 &&
-        (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
-         HashFunctionId ==
-             PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) &&
-        Counts.Byte2 && Counts.Byte3 &&
-        !((Counts.Byte2 | Counts.Byte3) & 31u)) {
-        return TRUE;
+    if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
+        HashFunctionId ==
+            PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+        if (Counts.Byte2 && !(Counts.Byte2 & 31u)) {
+            Values[0] = 1;
+            Values[3] = 1;
+        }
+        if (Counts.Byte3 && !(Counts.Byte3 & 31u)) {
+            Values[1] = 1;
+            Values[4] = 1;
+        }
     }
     if (!Values[0] || !Values[1]) {
         return FALSE;
@@ -169,7 +174,8 @@ PhProjectionForcesCycle(
 
         TwoMultiplies = (
             HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
-            HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+            HashFunctionId ==
+                PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
         );
         if (TwoMultiplies && (!Values[3] || !Values[4])) {
             return FALSE;
@@ -399,6 +405,9 @@ Return Value:
     PULARGE_INTEGER RequestedNumberOfTableElements;
     LARGE_INTEGER EmptyEndOfFile = { 0 };
     PLARGE_INTEGER EndOfFile;
+#ifdef PH_WINDOWS
+    BOOLEAN OwnLowMemoryEvent = FALSE;
+#endif
     static const PERFECT_HASH_TABLE_CREATE_PARAMETERS EmptyParameters = {
         sizeof(PERFECT_HASH_TABLE_CREATE_PARAMETERS),
         0,
@@ -664,6 +673,25 @@ Return Value:
         (PPERFECT_HASH_TABLE_CREATE_PARAMETERS)&EmptyParameters
     );
 
+    //
+    // Direct Create() calls bypass the CLI and online RNG setup.
+    // A previous call can leave a valid generator ID even on error.
+    // Apply this request before the validator checks shard positions.
+    //
+
+    if (TableCreateParameters &&
+        ((TableCreateParameters->NumberOfElements == 0) !=
+         (TableCreateParameters->Params == NULL))) {
+        Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        goto Error;
+    }
+    Result = PerfectHashContextInitializeRng(Context,
+                                             &TableCreateFlags,
+                                             Table->TableCreateParameters);
+    if (FAILED(Result)) {
+        goto Error;
+    }
+
     Result = PerfectHashTableValidateCreateParameters(Table);
     if (FAILED(Result)) {
         PH_ERROR(ValidateTableCreateParameters, Result);
@@ -681,31 +709,20 @@ Return Value:
         goto Error;
     }
 
+#ifdef PH_WINDOWS
     //
-    // A direct Create() call can omit the parameters and bypass
-    // the context setup performed by the CLI and online wrappers.
+    // Only direct callers can lack the wait handle. Do not leave a
+    // dummy event installed for a later monitored solve.
     //
 
-#ifdef PH_USE_CUDA
-    if (AlgorithmId == PerfectHashChm02AlgorithmId && !TableCreateParameters) {
-        Result = PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
-        goto Error;
-    }
-#endif
-
-    if (!IsValidPerfectHashRngId(Context->RngId)) {
-        Result = PerfectHashContextInitializeRng(Context,
-                                                 &TableCreateFlags,
-                                                 Table->TableCreateParameters);
+    if (!Context->LowMemoryEvent) {
+        Result = PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE);
         if (FAILED(Result)) {
             goto Error;
         }
+        OwnLowMemoryEvent = TRUE;
     }
-
-    Result = PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE);
-    if (FAILED(Result)) {
-        goto Error;
-    }
+#endif
 
     //
     // Fixed-size shard workers may share a keys file. They never need
@@ -950,6 +967,15 @@ Error:
 
 End:
 
+#ifdef PH_WINDOWS
+    if (OwnLowMemoryEvent) {
+        if (!CloseEvent(Context->LowMemoryEvent)) {
+            SYS_ERROR(CloseHandle);
+        }
+        Context->LowMemoryEvent = NULL;
+    }
+#endif
+
     RELEASE(TableSizeFile);
     RELEASE(Table->Context);
     RELEASE(Table->Keys);
@@ -1011,7 +1037,7 @@ Return Value:
     BOOLEAN SawInitialResizes = FALSE;
     BOOLEAN SawResizeThreshold = FALSE;
     BOOLEAN IncompatibleShard = FALSE;
-    ULONG CuConcurrency = 0;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER CuConcurrency = NULL;
     BOOLEAN IncompatibleCuRng = FALSE;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
     PPERFECT_HASH_CONTEXT Context;
@@ -1230,7 +1256,7 @@ Return Value:
                 break;
 
             case TableCreateParameterCuConcurrencyId:
-                CuConcurrency = Param->AsULong;
+                CuConcurrency = Param;
                 break;
 
             case TableCreateParameterCuRngSubsequenceId:
@@ -1563,7 +1589,8 @@ Return Value:
 
     if (Table->CuAttemptStride) {
         if (Table->AlgorithmId != PerfectHashChm02AlgorithmId ||
-            CuConcurrency != Context->MaximumConcurrency ||
+            !CuConcurrency ||
+            CuConcurrency->AsULong != Context->MaximumConcurrency ||
             !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
             Table->MaxSolveTimeInSeconds ||
             Context->RngId != PerfectHashRngPhilox43210Id ||
@@ -1593,6 +1620,11 @@ Return Value:
         Result = PH_E_NOT_IMPLEMENTED;
         goto Error;
     }
+#ifdef PH_USE_CUDA
+    if (Table->AlgorithmId == PerfectHashChm02AlgorithmId && !CuConcurrency) {
+        return PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
+    }
+#endif
     Table->GraphImpl = GraphImpl;
 
     //

@@ -4790,6 +4790,14 @@ Language=English
 The online table solve timeout expired before a solution was found.
 .
 
+MessageId=0x41F
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_PROJECTION_EXHAUSTED
+Language=English
+The projection search found no collision-free mapping for the requested width.
+.
+
 ;// Failure counterparts for informational online solve outcomes.
 
 MessageId=0x080

@@ -5268,6 +5268,15 @@ Abstract:
 //
 #define PH_E_SOLVE_TIMEOUT_EXPIRED       ((HRESULT)0xE004041EL)
 
+//
+// MessageId: PH_E_PROJECTION_EXHAUSTED
+//
+// MessageText:
+//
+// The projection search found no collision-free mapping for the requested width.
+//
+#define PH_E_PROJECTION_EXHAUSTED        ((HRESULT)0xE004041FL)
+
 // Failure counterparts for informational online solve outcomes.
 //
 // MessageId: PH_E_ONLINE_CREATE_TABLE_ROUTINE_RECEIVED_SHUTDOWN_EVENT

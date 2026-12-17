@@ -690,6 +690,11 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
         {0, 0, 0x00202000}, split);
   solve({UINT64_MAX}, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
         {0, 0, 0x00202000}, split);
+  // One erased leg also loops if the other product shifts to zero.
+  solve({UINT64_MAX}, PhOnlineJitHashXorShiftMultiplyRX,
+        {0, 1, 0x00012000}, split);
+  solve({UINT64_MAX}, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+        {1, 0, 0x00200100, 1, 0}, split);
   solve(keys, PhOnlineJitHashMultiplyShiftRX,
         {0xb8672f8d, 0xeebc148c}, split, split);
   solve(keys, PhOnlineJitHashMultiplyShiftRX,
@@ -4504,6 +4509,7 @@ TEST(PerfectHashOnlineJitTests, WideProjectionExhaustion) {
   }
 
   constexpr auto exhausted = PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED;
+  EXPECT_EQ(exhausted, PH_E_PROJECTION_EXHAUSTED);
   EXPECT_NE(exhausted, PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION);
   PH_DOWNSIZE_PLAN128 plan{};
   EXPECT_EQ(PhDownsizeKeys128(raw, keys.data(), keys.size(), 32, &plan, nullptr),

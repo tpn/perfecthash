@@ -262,7 +262,7 @@ typedef struct _PH_DOWNSIZE_PLAN128 {
     uint32_t OutputBits;
 } PH_DOWNSIZE_PLAN128, *PPH_DOWNSIZE_PLAN128;
 
-#define PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED ((int32_t)0xE0048001u)
+#define PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED ((int32_t)0xE004041Fu)
 
 //
 // Plan an injective projection onto 32 or 64 bits. If present, Projected

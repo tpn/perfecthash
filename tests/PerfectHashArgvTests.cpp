@@ -234,6 +234,33 @@ TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
   }
 }
 
+TEST_F(PerfectHashArgvTests, WideProjectedRngRetry) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  flags.RngUseRandomStartSeed = TRUE;
+  PERFECT_HASH_TABLE_CREATE_PARAMETER seed = {};
+  seed.Id = TableCreateParameterRngSeedId;
+  seed.AsULongLong = 42;
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS parameters = {};
+  parameters.SizeOfStruct = sizeof(parameters);
+  parameters.NumberOfElements = 1;
+  parameters.Params = &seed;
+  auto create = [&]() {
+    return table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                         PerfectHashHashMultiplyShiftRXFunctionId,
+                         PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                         &parameters);
+  };
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    ASSERT_EQ(PH_E_RNG_USE_RANDOM_START_SEED_CONFLICTS_WITH_RNG_SEED, create());
+  }
+  flags.RngUseRandomStartSeed = FALSE;
+  EXPECT_EQ(S_OK, create());
+}
+
 #ifdef PH_USE_CUDA
 TEST_F(PerfectHashArgvTests, WideProjectedChm02WithoutParameters) {
   ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
@@ -241,11 +268,16 @@ TEST_F(PerfectHashArgvTests, WideProjectedChm02WithoutParameters) {
   PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
   flags.NoFileIo = TRUE;
   flags.Quiet = TRUE;
-  EXPECT_EQ(PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM,
-            table->Create(retryTable_, context_, PerfectHashChm02AlgorithmId,
-                          PerfectHashHashMultiplyShiftRXFunctionId,
-                          PerfectHashAndMaskFunctionId, retryKeys_, &flags,
-                          nullptr));
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS empty = {};
+  empty.SizeOfStruct = sizeof(empty);
+  PPERFECT_HASH_TABLE_CREATE_PARAMETERS cases[] = {nullptr, &empty};
+  for (auto params : cases) {
+    EXPECT_EQ(PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM,
+              table->Create(retryTable_, context_, PerfectHashChm02AlgorithmId,
+                            PerfectHashHashMultiplyShiftRXFunctionId,
+                            PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                            params));
+  }
 }
 #endif
 
