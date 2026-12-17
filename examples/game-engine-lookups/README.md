@@ -28,7 +28,11 @@ supports the shared-only online-rawdog-jit SDK profile. For spatial
 tests put the matching SDK and CUDA DLL directories on PATH.
 The CUDA build checks the selected PerfectHashCuda DLL exports with
 dumpbin or objdump and stages that DLL and the toolkit's shared runtime
-beside both CUDA clients. Add
+beside both CUDA clients. The runtime search checks the PE machine
+type in the toolkit's architecture subdirectory and then its bin
+directory. For split installations, set `-DGAME_CUDART_DLL=...` to
+the full path to the matching shared CUDA runtime DLL. Keep the same
+version available on PATH for the standalone solver. Add
 `-DGAME_ABSL=ON` with an installed Abseil package for
 `absl::flat_hash_map`. Add `-DGAME_TEST_RAWDOG=ON` to test an SDK
 with native RawDog code generation and append `--rawdog-jit` to the
