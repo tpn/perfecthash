@@ -125,3 +125,126 @@ This file is append-only. Add new entries at the end with an explicit date.
   and nonzero initial resizes.
 - 2026-12-15 confirmed that the CUDA console returns the fixed-size limit
   on a one-attempt search. Registered this check on SDKs with the flag.
+- 2026-12-15 added the standalone PhString and PhPrefix consumer with
+  binary string, projection alias, prefix chain and page-boundary tests.
+- 2026-12-15 added checked exact and longest-prefix streams, optional
+  C++ and Rust controls, forced solver exhaustion and native ISA tests.
+  Validated x86-64 scalar, AVX2 and AVX-512F plus AArch64 NEON and SVE2.
+- 2026-12-15 checked the SDK consumer with MSVC, staged complete query
+  streams before publication and added dense-alphabet regression tests.
+- 2026-12-15 verified that generating a stream preserves a concurrently
+  created directory and rejects complete one-byte prefix coverage.
+  Checked nested radix matches and rejection of incorrect benchmark IDs.
+- 2026-12-15 added exclusive directory publication, covered deeper
+  printable prefix sets and separated native driver tests from generation.
+- 2026-12-15 bounded the prefix coverage test by the shortest generated
+  query and verified owner-only access to published POSIX directories.
+- 2026-12-15 checked a trie-based mutation search for dense prefix sets
+  and added Rust integration fixtures for exact and anchored controls.
+- 2026-12-15 removed the radix depth limit, checked output failures,
+  and replaced the fallback's per-byte nodes with sorted, disjoint
+  prefix ranges. Verified 600 nested keys and saturated exact inputs.
+- 2026-12-15 streamed key output, used a lexical gap to find rare
+  exact misses and limited prefix mutations to relevant bytes. Checked
+  both query modes with one missing three-byte printable key.
+- 2026-12-15 checked finite query suffixes in fully covered prefix sets,
+  verified sparse exact neighbors and tested Linux rename support separately.
+- 2026-12-15 used a lexical gap for equal-width prefix terminals and
+  cross-checked random misses. Covered repeated suffixes, rare gaps
+  and the complete NTFS control dictionary in the driver tests.
+- 2026-12-15 searched mixed prefix widths by traversing ranges of
+  sorted terminals. Checked a 300-level path and added exact driver
+  coverage for Abseil with or without fixed NTFS controls.
+- 2026-12-15 rejected impossible prefix streams before staging and
+  probed one-byte substitutions for dense finite candidates. Checked
+  475 heads and 500,000 unrelated keys, plus both exact miss shapes.
+- 2026-12-15 documented why endpoint bytes can reject shared-prefix
+  mutations, named the fixed-size status and tested null tables. Added
+  a bounded feasibility probe, checked the projected key arena before
+  expansion and tested dense fallback misses at two lengths.
+- 2026-12-15 bounded schedule shuffles to 40,000 rows, skipped
+  ineligible lengths and checked large files before retaining keys.
+  Tested a second partial block and limited long fallback outliers.
+- 2026-12-15 validated contributing keys incrementally, rejected
+  over-budget records mid-read and handled CRLF across buffer edges.
+  Trimmed pooled queries relative to the shortest verified miss.
+- 2026-12-15 discarded fixed-length placeholders while validating,
+  checked exact block boundaries with LF and CRLF, tested the CLI
+  input limits and pruned the miss pool as shorter entries arrived.
+- 2026-12-15 rejected overlong candidates before constructing a
+  mutation, verified invalid placeholders and documented the endpoint
+  bias of the query distribution and the tested gperf version.
+- 2026-12-15 separated the prefix feasibility probe from reusable
+  miss selection. Checked a missing interior byte, long outliers and
+  a complete exact length with another length available for misses.
+- 2026-12-15 retained occupied siblings after the first gap and kept
+  the verified endpoint candidate. Tested short finite negatives behind
+  an open edge with and without a seed.
+- 2026-12-15 checked short endpoint probes independently of lexical
+  order, pruned exhausted gap ranges and used native wide arguments
+  in the Windows benchmark. Added a Unicode input-directory test.
+- 2026-12-15 required the SDK probe to link despite compile-only
+  toolchain defaults. Tested a missing export library, a shorter finite
+  miss after a gap and generated hit IDs with nested payloads.
+- 2026-12-15 released the graph before constructing controls to
+  measure each resident index independently. Skipped edits that
+  preserve a prefix before copying the query. Checked stream digests.
+- 2026-12-15 skipped redundant prefix searches for dictionaries
+  without nested keys. Verified identical workloads and made the
+  Rust integration test require a wrong ID to fail with its query.
+- 2026-12-15 kept a source reference and edit for the prefix
+  feasibility check. Restored early rejection of one-byte terminals
+  without a per-query binary search. Clarified the benchmark graph
+  requirement and made C++ test failures print the reported error.
+- 2026-12-15 used the verified fallback pool when an eligible exact
+  length can cover every non-space string. Added mixed-width negative
+  coverage and fixed the replacement position in the prefix guard test.
+- 2026-12-15 retried rejected short edits locally in mixed-width
+  dictionaries. Checked exact and longest workloads with both rare
+  and common long keys. Kept ordinary sampling for sparse lengths.
+- 2026-12-15 replaced short-length retries with direct sampling from
+  reachable misses for densely populated lengths. Tested adjacent
+  lengths, all non-space pairs and prefix coverage by the suffix.
+- 2026-12-15 limited exhaustive checks to the single-byte alphabet.
+  Retried congested lengths with a space and tested mixed-width
+  prefix misses and diversity across reachable pairs.
+- 2026-12-15 checked processor bits and enabled register state in
+  MSVC configure probes. Bounded direct miss discovery to two bytes
+  and spread fallback draws across eligible lengths.
+- 2026-12-16 checked terminal coverage before copying the tail of
+  an edited key. Tested sparse two-byte neighborhoods and removed
+  lengths that exceed the current fallback bound.
+- 2026-12-16 compared proposed prefix mutations in bounded chunks
+  before copying a long query, including the appended payload.
+  Checked terminal ordering across chunk and suffix boundaries.
+- 2026-12-16 used sorted child boundaries to avoid rescanning a
+  nested radix chain. Added row and ID diagnostics, nullable result
+  annotations and tests for suffix ordering and bounded slices.
+- 2026-12-16 selected NEON with the native MSVC ARM64 architecture
+  macro. Skipped radix boundary searches for singleton children and
+  tested a multi-entry rightmost branch next to a singleton.
+- 2026-12-16 checked read errors and regular-file byte counts before
+  benchmarking. Added a failing input fixture and restricted GxHash
+  padding to the Rust exact lookup path.
+- 2026-12-16 documented reliable regular-file sizes, accepted final
+  rows and how to compare SHA-256 digests before and after each run.
+  Confirmed that dropping a complete row fails the digest check.
+- 2026-12-16 applied the regular-file byte count check to the Rust
+  controls and clarified how the generator counts retry attempts.
+  Tested both shorter and longer reads on x86-64 and ARM64.
+- 2026-12-16 disabled inherited AVX-512F on the GCC and Clang AVX2
+  test target and probe. Confirmed 256-bit gathers with native flags.
+  Added a Linux driver check for a regular file reporting the wrong size.
+- 2026-12-16 required trusted output paths for generated streams and
+  owner-only POSIX files. Tested refusal of an unsafe shared parent.
+  Checked both text drivers with LF, CRLF, no final newline and a
+  bare CR. All 136 regenerated benchmark input files match.
+- 2026-12-16 made every new POSIX output parent private. Checked
+  nested paths and the README commands with umask 000. Verified that
+  both readers reject a bad key even when all queries are valid.
+- 2026-12-16 checked copied workloads with relative hashes and rejected
+  out-of-range query IDs before graph setup. Tested traversal and
+  concurrent output generation under private common directories.
+- 2026-12-16 verified input sizes and uniqueness before timing Rust
+  controls. Covered an unused duplicate and traversal through a new
+  directory to a pre-existing output subtree.

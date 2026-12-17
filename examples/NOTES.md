@@ -213,3 +213,18 @@ Start with `PerfectHashOnlineCore` / `PerfectHashOnlineCoreStatic` as the baseli
 The optional `--no-table-resize` argument requires CHM. The SDK must
 expose its fixed-size creation flag. Reject the request with older
 headers so benchmarks cannot silently use automatic growth.
+
+## Static string keys
+
+The standalone string example uses the CPU SDK's bipartite CHM export.
+Length-specific offsets feed one table. Sorted alias groups preserve exact
+results when a projection or its 32-bit folded value collides. Even a
+matching tag requires a byte comparison. Prefix lanes use stored lengths.
+
+XorShiftMultiplyRX kept fixed-size construction practical on the large
+numbered prefix set. The benchmark records setup separately and compares
+all query outputs to the independent oracle outside the timed region.
+
+The generator can test prefix membership by a predecessor search on
+lexically sorted shortest prefixes. These strings cover disjoint intervals.
+The original full dictionary resolves the longest match for output IDs.

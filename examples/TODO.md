@@ -154,3 +154,47 @@
 ## Fixed-size CHM benchmarks
 - [x] Support fixed-size creation for both CHM solvers in the CUDA console.
 - [x] Check CLI exhaustion with the fixed-size SDK.
+
+## Static string keys
+- [x] Check dense inputs and keep incomplete query streams out of timings.
+- [x] Build and validate PhString and PhPrefix with bounded reads.
+- [x] Compare checked lookups and construction against string indexes.
+- [x] Bound dense prefix miss search and reserve the output directory.
+- [x] Publish the whole stream exclusively and separate native driver tests.
+- [x] Verify finite prefix queries and preserve private stream permissions.
+- [x] Bound fallback work on dense keys and test checked Rust controls.
+- [x] Check benchmark output, long prefix chains and saturated input sets.
+- [x] Check rare exact misses and avoid repeating long prefix mutations.
+- [x] Distinguish unsupported renames from incorrect flags in tests.
+- [x] Check uniform prefix gaps, repeated suffixes and NTFS controls.
+- [x] Bound mixed prefix gap search and exercise optional exact controls.
+- [x] Check prefix miss feasibility before staging files.
+- [x] Document constant offsets and align status and null contracts.
+- [x] Bound generator scheduling and inspect large key files before loading.
+- [x] Limit source reads to contributing keys and trim long pooled misses.
+- [x] Validate synthetic placeholders without retaining their bytes.
+- [x] Skip long outliers before mutation and test invalid placeholders.
+- [x] Favor short reusable misses and skip complete exact lengths.
+- [x] Retain later sibling ranges after an open byte.
+- [x] Prefer short endpoint probes, prune gap scans and test Windows Unicode paths.
+- [x] Link SDK probes and verify generated nested prefix IDs.
+- [x] Separate resident indexes during comparisons and skip covered mutations.
+- [x] Skip redundant prefix guards and exercise Rust mismatch diagnostics.
+- [x] Retain compact feasibility edits and reject one-byte terminals early.
+- [x] Avoid amplifying long keys when short exact misses require spaces.
+- [x] Preserve long-key traffic while recovering dense short misses.
+- [x] Sample admissible dense misses directly and skip covered lengths.
+- [x] Recover blocked mutations by length without enumerating large alphabets.
+- [x] Check Windows ISA prerequisites and diversify short misses.
+- [x] Check covered prefix edits and trim ineligible fallback lengths.
+- [x] Bound scratch space while testing edits against prefix terminals.
+- [x] Improve radix setup, mismatch diagnostics and edit coverage.
+- [x] Detect MSVC ARM64 NEON and skip singleton child searches.
+- [x] Detect input errors before measurement and avoid unused padding.
+- [x] Explain file assumptions and how to verify benchmark inputs.
+- [x] Apply regular-file read checks to Rust and clarify retry counts.
+- [x] Isolate AVX2 tests and exercise the C++ input size mismatch.
+- [x] Protect staged input files and align the text benchmark readers.
+- [x] Keep new output ancestors private and isolate malformed key tests.
+- [x] Keep workload checks portable and reject impossible IDs before setup.
+- [x] Check existing output subtrees and validate Rust input dictionaries.
