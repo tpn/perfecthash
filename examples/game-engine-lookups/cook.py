@@ -262,16 +262,23 @@ def stage_solver(directory, exe, cudart):
     # isolated application directory for both the probe and the solves.
     if not re.fullmatch(r"cudart64_[0-9]+[.]dll", cudart.name.lower()):
         raise ValueError("expected a Windows cudart64 DLL")
-    for name in ("PerfectHash.dll", "PerfectHashCuda.dll"):
-        if not (exe.parent / name).is_file():
-            raise ValueError(f"missing {name} beside {exe}")
     shutil.copyfile(exe, directory / exe.name)
-    # Preserve application-local dependencies, including MSVC runtime
-    # DLLs. Never carry a competing CUDA runtime into the new directory.
+    # Keep private dependencies such as the MSVC runtime. Normalize the
+    # two SDK names for case-sensitive staging volumes and leave out
+    # competing CUDA runtimes.
+    required = {"perfecthash.dll": "PerfectHash.dll",
+                "perfecthashcuda.dll": "PerfectHashCuda.dll"}
     for file in exe.parent.iterdir():
-        if (file.suffix.lower() == ".dll" and file.is_file()
-                and not file.name.lower().startswith("cudart")):
-            shutil.copyfile(file, directory / file.name)
+        key = file.name.lower()
+        if (key.endswith(".dll") and not key.startswith("cudart")
+                and file.is_file()):
+            destination = directory / required.get(key, file.name)
+            if destination.exists():
+                raise ValueError(f"ambiguous solver dependency {file}")
+            shutil.copyfile(file, destination)
+    for name in required.values():
+        if not (directory / name).is_file():
+            raise ValueError(f"missing {name} beside {exe}")
     name = cudart.name.lower()
     shutil.copyfile(cudart, directory / name)
     # A different import name could silently pick up a DLL from PATH.

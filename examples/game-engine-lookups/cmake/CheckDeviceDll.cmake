@@ -6,20 +6,16 @@ function(ph_find_inspectors)
     # Each inspector is optional even when the caller requires finds.
     set(CMAKE_FIND_REQUIRED FALSE)
     get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
-    if(CMAKE_SCRIPT_MODE_FILE AND configured_dumpbin)
-        # The original linker directory can point back to the configured tool.
-        find_program(_ph_dumpbin NAMES dumpbin PATHS "${linker_dir}")
-        # CMAKE_PROGRAM_PATH in the build environment can mask the shell tool.
-        find_program(_ph_shell_dumpbin NAMES dumpbin PATHS ENV PATH NO_DEFAULT_PATH)
-        if(_ph_shell_dumpbin STREQUAL configured_dumpbin)
-            set(_ph_shell_dumpbin "")
-        endif()
-    else()
-        if(NOT EXISTS "${_ph_dumpbin}")
-            unset(_ph_dumpbin CACHE)
-        endif()
-        find_program(_ph_dumpbin NAMES dumpbin HINTS "${linker_dir}")
+    if(NOT EXISTS "${_ph_dumpbin}")
+        unset(_ph_dumpbin CACHE)
     endif()
+    find_program(_ph_dumpbin NAMES dumpbin HINTS "${linker_dir}")
+    # A stale linker directory or CMAKE_PROGRAM_PATH entry must not
+    # hide a working inspector on the developer shell's PATH.
+    if(NOT EXISTS "${_ph_shell_dumpbin}")
+        unset(_ph_shell_dumpbin CACHE)
+    endif()
+    find_program(_ph_shell_dumpbin NAMES dumpbin PATHS ENV PATH NO_DEFAULT_PATH)
 
     # Honor toolchain and CMake program search paths independently of PATH.
     foreach(name IN ITEMS llvm_objdump objdump)
@@ -78,11 +74,11 @@ function(ph_check_exports dll result)
     set(status 1)
     # At build time try the configured tool first. A different developer
     # shell may have a working dumpbin even if the first one no longer runs.
-    set(previous "")
     foreach(candidate IN ITEMS configured_dumpbin _ph_dumpbin _ph_shell_dumpbin)
         set(inspector "${${candidate}}")
-        if(NOT inspector STREQUAL previous AND EXISTS "${inspector}")
-            set(previous "${inspector}")
+        string(SHA256 id "${inspector}")
+        if(EXISTS "${inspector}" AND NOT tried_dumpbin_${id})
+            set(tried_dumpbin_${id} TRUE)
             execute_process(COMMAND "${inspector}" /nologo /exports /dependents "${dll}"
                 OUTPUT_VARIABLE exports RESULT_VARIABLE status ERROR_QUIET)
             if(status STREQUAL "0")

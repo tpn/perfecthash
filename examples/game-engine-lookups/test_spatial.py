@@ -100,18 +100,46 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
         raise ValueError("spatial client accepted the wrong CUDA library")
 
 
-def check_windows_staging(root, exe, cudart):
-    # Check the staging path even on a GPU SDK linked to static cudart.
-    # The PE parser has a separate fixture with a shared runtime import.
-    stage = root / "check-stage"
-    stage.mkdir()
-    extra = exe.parent / "local.dll"
-    extra.write_bytes(b"local")
-    staged = stage_solver(stage, exe, cudart)
-    if ((staged.parent / extra.name).read_bytes() != b"local" or
-            (staged.parent / cudart.name.lower()).read_bytes() != cudart.read_bytes()):
-        raise ValueError("incorrect solver dependencies")
-    extra.unlink()
+def check_windows_staging(root):
+    # The separate CMake test checks PE parsing. Simulate a plugin
+    # requiring cudart64_12 here to exercise the cooker's call boundary
+    # even when the installed plugin links its CUDA runtime statically.
+    sdk = root / "private"
+    sdk.mkdir()
+    exe = sdk / "PerfectHashCreate.exe"
+    exe.touch()
+    for name in ("perfecthash.dll", "perfecthashcuda.dll", "local.dll"):
+        (sdk / name).write_bytes(b"local")
+    (sdk / "cudart64_12.dll").touch()
+    for major in (12, 13):
+        stage = root / f"stage{major}"
+        stage.mkdir()
+        target = root / f"cudart64_{major}.dll"
+        target.write_bytes(b"chosen")
+
+        def inspect(command, **options):
+            if f"-DDLL={(stage / 'PerfectHashCuda.dll').as_posix()}" not in command:
+                raise ValueError("wrong plugin inspected")
+            if f"-Druntime_name={target.name}" not in command:
+                raise ValueError("missing selected runtime name")
+            if major != 12 and options.get("check"):
+                raise subprocess.CalledProcessError(1, command)
+
+        with patch("cook.subprocess.run", side_effect=inspect) as run:
+            try:
+                stage_solver(stage, exe, target)
+            except subprocess.CalledProcessError:
+                if major == 12:
+                    raise
+            else:
+                if major != 12:
+                    raise ValueError("ignored a competing CUDA runtime import")
+            run.assert_called_once()
+        for name in ("PerfectHash.dll", "PerfectHashCuda.dll", "local.dll"):
+            if (stage / name).read_bytes() != b"local":
+                raise ValueError("missing local dependency")
+        if (stage / target.name).read_bytes() != b"chosen":
+            raise ValueError("wrong CUDA DLL staged")
 
 
 def check_diagnostics(bench, root, exe, library_dir):
@@ -272,18 +300,15 @@ if __name__ == "__main__":
         scene = directory / ("café-不" if sys.platform == "win32" else "a,b")
         scene.mkdir()
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
+        check_windows_staging(directory)
         selected = args.cudart
         if sys.platform == "win32" and selected:
             # A broken runtime beside the installed solver would win
             # over PATH if the cook used the original directory.
             other = directory / "competing"
             other.mkdir()
-            for file in (exe, exe.parent / "PerfectHash.dll",
-                         exe.parent / "PerfectHashCuda.dll"):
-                shutil.copyfile(file, other / file.name)
-            (other / selected.name.lower()).touch()
-            exe = other / exe.name
-            check_windows_staging(directory, exe, selected)
+            exe = stage_solver(other, exe, selected)
+            (other / selected.name.lower()).write_bytes(b"")
         if sys.platform == "linux":
             if args.readelf:
                 check_cudart(args, directory)
@@ -303,9 +328,16 @@ if __name__ == "__main__":
             selected = other / args.cudart.name
             if not selected.exists():
                 selected.symlink_to(args.cudart)
-            # check_cudart left a competing runtime in directory.
+            # Exercise the solver independently of readelf and the
+            # clients' RUNPATH. Put only competing copies ahead of it.
+            conflict = directory / "foreign-runtime"
+            conflict.mkdir()
+            for name in SDK_LIBRARIES:
+                (conflict / name).touch()
+            for link in (directory / "solver" / "selected").iterdir():
+                shutil.copyfile(link, conflict / link.name)
             settings["LD_LIBRARY_PATH"] = os.pathsep.join(filter(
-                None, (str(directory), str(other), os.environ.get("LD_LIBRARY_PATH"))))
+                None, (str(conflict), os.environ.get("LD_LIBRARY_PATH"))))
         with patch.dict(os.environ, settings):
             child, _ = solver_environment(exe, args.library_dir)
             if "PH_VERIFY_CUDA_BATCH" in child:
