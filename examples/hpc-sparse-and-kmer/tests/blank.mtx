@@ -1,0 +1,12 @@
+%%MatrixMarket Matrix COORDINATE integer General
+
+% Blank lines may follow the header or separate entries.
+
+4 4 5
+
+1 4 1
+3 2 0
+
+3 2 2
+4 4 1
+1 1 1
