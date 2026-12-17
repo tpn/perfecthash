@@ -110,9 +110,11 @@ rejects the run. Increase the query count per pass and try again.
 
 ## CUDA lookups
 
-This path requires a CUDA-enabled SDK including PerfectHashCreate,
-the device-key API, `--BinaryOnly` (added in `76d0340f`), a GPU with
-stream-ordered allocation, and Python 3.8+
+Build the SDK with CUDA 11.2 or newer. Both clients use the SDK's
+default stream-ordered allocator. Use a GPU that supports it and
+a client toolkit of the same major version at least as new as the SDK
+toolkit. The tests need PerfectHashCreate, the device-key API,
+`--BinaryOnly` (added in `76d0340f`) and Python 3.8+
 with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
 With an older CMake, specify your CUDA architecture number. The shell

@@ -137,22 +137,35 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
     check_rejection(cuda_env 10000 1 "unset PERFECT_HASH_PILOT_CUDA")
     check_rejection(invalid 0 0 "out of range: 0")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
-        # Interpose one legacy symbol without disturbing sanitizer startup
-        # or changing the library used for the 128-bit implementation.
-        add_executable(game-cpu-interposed cpu.cpp test_release.cpp)
-        set_target_properties(game-cpu-interposed PROPERTIES ENABLE_EXPORTS ON)
-        target_compile_features(game-cpu-interposed PRIVATE cxx_std_17)
-        target_compile_definitions(game-cpu-interposed PRIVATE
+        # Use one definition per executable instead of LD_PRELOAD so
+        # sanitizers keep their normal startup order.
+        function(test_interposition target backend symbol)
+            target_sources(${target} PRIVATE test_interpose.cpp)
+            set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
+            target_compile_definitions(${target} PRIVATE GAME_OVERRIDE_${symbol})
+            add_test(NAME game.override.${symbol} COMMAND "${CMAKE_COMMAND}"
+                "-DBENCH=$<TARGET_FILE:${target}>" "-DCOUNT=10000" "-DEXTRA=${ARGN}"
+                "-DDIAGNOSTIC=${backend} requires the configured SDK runtime for ${symbol}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
+            set_tests_properties(game.override.${symbol} PROPERTIES
+                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0;CUDA_LAUNCH_BLOCKING=0")
+        endfunction()
+        add_library(game-test-main OBJECT cpu.cpp)
+        target_compile_features(game-test-main PUBLIC cxx_std_17)
+        target_compile_definitions(game-test-main PRIVATE
             GAME_CORE_PATH="$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
-        target_link_libraries(game-cpu-interposed PRIVATE
+        target_link_libraries(game-test-main PUBLIC
             PerfectHash::PerfectHashOnlineCore ${CMAKE_DL_LIBS})
-        add_dependencies(game-cpu game-cpu-interposed)
-        add_test(NAME game.cpu.interposed COMMAND "${CMAKE_COMMAND}"
-            "-DBENCH=$<TARGET_FILE:game-cpu-interposed>" "-DCOUNT=10000"
-            "-DDIAGNOSTIC=CPU requires the configured SDK runtime"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
-        set_tests_properties(game.cpu.interposed PROPERTIES
-            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        function(test_cpu_override backend symbol)
+            set(client "game-override-${symbol}")
+            add_executable(${client})
+            target_link_libraries(${client} PRIVATE game-test-main)
+            test_interposition(${client} "${backend}" "${symbol}" ${ARGN})
+            add_dependencies(game-cpu ${client})
+        endfunction()
+        test_cpu_override(CPU PhOnlineJitReleaseTable)
+        test_cpu_override(CPU PhOnlineJitIndex64Batch)
+        test_cpu_override(RawDog PhOnlineJitCompileTableEx --rawdog-jit)
     endif()
     if(GAME_TEST_RAWDOG AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
        AND NOT CMAKE_CROSSCOMPILING)
@@ -199,6 +212,11 @@ if(GAME_CUDA)
         }
     ]=] CUDA::cudart)
     get_target_property(sdk_cuda PerfectHash::PerfectHashCuda PERFECTHASH_CUDA_VERSION)
+    # The SDK's default device allocator calls cudaMallocAsync.
+    # A newer client toolkit cannot enable it in a pre-11.2 SDK.
+    if(sdk_cuda VERSION_LESS 11.2)
+        message(FATAL_ERROR "Build the PerfectHash SDK with CUDA 11.2 or newer")
+    endif()
     string(REGEX MATCH "^[0-9]+" sdk_major "${sdk_cuda}")
     if(NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
        CUDAToolkit_VERSION VERSION_LESS sdk_cuda)
@@ -317,6 +335,14 @@ if(GAME_CUDA)
             "$<TARGET_FILE:game-shader-cuda>" --cuda)
         set(test_args "")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_cuda_client(game-shader-interposed shader.cu "${cuda_runtime}")
+            target_link_libraries(game-shader-interposed PRIVATE
+                PerfectHash::PerfectHashOnlineCore)
+            target_compile_definitions(game-shader-interposed PRIVATE
+                GAME_CORE_PATH="$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+            test_interposition(game-shader-interposed Shader PhOnlineJitClose)
+            add_dependencies(game-shader-cuda game-shader-interposed)
+
             # Change only the expected file. Loading another copy can
             # disturb the compiler runtime or sanitizer library order.
             set(alternate_dir "${CMAKE_CURRENT_BINARY_DIR}/cuda-copy-$<CONFIG>")

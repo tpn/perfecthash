@@ -12,7 +12,7 @@ function(expect_rejection program)
 endfunction()
 
 if(NOT DEFINED CORE)
-    expect_rejection("${BENCH}")
+    expect_rejection("${BENCH}" ${EXTRA})
     return()
 endif()
 

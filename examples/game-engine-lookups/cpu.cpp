@@ -31,9 +31,15 @@ void Check(int32_t Status)
     }
 }
 
+struct ReleaseTable {
+    void operator()(PH_ONLINE_JIT_TABLE *Table) const noexcept
+    {
+        PhOnlineJitReleaseTable(Table);
+    }
+};
+
 struct Pilot {
-    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
-        Table{nullptr, PhOnlineJitReleaseTable};
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, ReleaseTable> Table;
     std::vector<Entry> Slots;
     uint64_t Bytes = 0;
     int64_t Compile = 0;
@@ -81,8 +87,7 @@ struct Pilot {
 };
 
 struct WidePilot {
-    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
-        Table{nullptr, PhOnlineJitReleaseTable};
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, ReleaseTable> Table;
     std::vector<Value> Slots;
     uint64_t Bytes;
     int64_t Compile = 0;
@@ -330,6 +335,7 @@ try {
     // call succeeds without installing native code.
     if (Argc == 6) {
         RequireRuntime("PhOnlineJitCompileTable", GAME_CORE_PATH, "RawDog");
+        RequireRuntime("PhOnlineJitCompileTableEx", GAME_CORE_PATH, "RawDog");
     }
     for (const auto Name : {"PhOnlineJitCreateTable128Ex",
                             "PhOnlineJitGetDownsizePlan128",
@@ -340,14 +346,15 @@ try {
     // including the deleter for a table built by the current SDK.
     for (const auto Name : {"PhOnlineJitOpen", "PhOnlineJitClose",
                             "PhOnlineJitCreateTable64Ex", "PhOnlineJitIndex64",
-                            "PhOnlineJitGetTableMetrics", "PhOnlineJitReleaseTable"}) {
+                            "PhOnlineJitGetTableMetrics", "PhOnlineJitReleaseTable",
+                            // Find128Batch calls this on the projected keys.
+                            "PhOnlineJitIndex64Batch"}) {
         RequireRuntime(Name, GAME_CORE_PATH, "CPU");
     }
 #endif
     PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
     Check(PhOnlineJitOpen(&Raw));
-    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
-        Context(Raw, PhOnlineJitClose);
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, CloseContext> Context(Raw);
     std::cout << "workload,keys,queries,misses,method,exact,setup_ns,pass_ns,"
                  "bytes,compile_ns,chain_ns\n";
     for (auto Kind : {Domain::Shader, Domain::Asset, Domain::Edge,

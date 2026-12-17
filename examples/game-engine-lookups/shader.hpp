@@ -11,6 +11,15 @@
 
 namespace game {
 
+// Call the SDK directly. Taking a deleter's address can give a non-PIE
+// executable a canonical PLT entry that hides the actual SDK provider.
+struct CloseContext {
+    void operator()(PH_ONLINE_JIT_CONTEXT *Context) const noexcept
+    {
+        PhOnlineJitClose(Context);
+    }
+};
+
 inline uint32_t Number(const std::string &Arg, uint32_t Min, uint32_t Max)
 {
     uint32_t Value;

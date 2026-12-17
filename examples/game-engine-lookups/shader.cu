@@ -151,8 +151,7 @@ try {
 #endif
     PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
     Owner::Verify(PhOnlineJitOpen(&Raw));
-    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
-        Context(Raw, PhOnlineJitClose);
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, CloseContext> Context(Raw);
     const Workload Base(Domain::Shader, Count, Queries, Rate);
     const WideShaders Wide(Base);
     std::cout << "workload,keys,queries,misses,method,exact,setup_ns,pass_ns,bytes\n";

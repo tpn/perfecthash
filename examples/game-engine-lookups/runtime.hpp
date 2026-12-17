@@ -22,7 +22,8 @@ inline void RequireRuntime(const char *Symbol, const char *Expected,
     if (!Address || !dladdr(Address, &Info) || !Info.dli_fname ||
         !std::filesystem::equivalent(Info.dli_fname, Expected, Error)) {
         throw std::runtime_error(std::string(Backend) +
-                                 " requires the configured SDK runtime");
+                                 " requires the configured SDK runtime for " +
+                                 Symbol);
     }
 }
 
