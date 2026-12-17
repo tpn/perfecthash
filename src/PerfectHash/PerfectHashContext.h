@@ -1292,6 +1292,12 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     // no deadline. Checked before allocating graph storage on worker entry.
     ULONGLONG SolveDeadlineMilliseconds;
 
+    //
+    // Pin command text from CSV sizing through the final output write.
+    //
+
+    SRWLOCK CommandLineLock;
+
 } PERFECT_HASH_CONTEXT;
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
 
@@ -1549,6 +1555,18 @@ extern PERFECT_HASH_CONTEXT_BULK_CREATE_ARGVA
 #endif
 extern PERFECT_HASH_CONTEXT_EXTRACT_TABLE_CREATE_ARGS_FROM_ARGVW
     PerfectHashContextExtractTableCreateArgsFromArgvW;
+
+VOID
+PerfectHashContextClearCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+HRESULT
+PerfectHashContextSaveCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PWSTR CommandLine
+    );
+
 extern PERFECT_HASH_CONTEXT_APPLY_THREADPOOL_PRIORITIES
     PerfectHashContextApplyThreadpoolPriorities;
 extern PERFECT_HASH_CONTEXT_INITIALIZE_RNG

@@ -107,6 +107,86 @@ CUDA libraries and runs with `--CompareGpuAndCpuGraphs`. If the local
 budget runs out without a winner, the CSV reports
 `PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED`.
 
+### Searching directories with shared winning attempts
+
+On Linux, [bulk_create_sharded.py](../scripts/bulk_create_sharded.py) starts one
+`PerfectHashBulkCreate` process per GPU. Each process handles every input so
+CUDA setup is shared across files. Ranks use the disjoint attempt sequences
+above. Each file has its own winning bound. When a rank verifies a solution,
+it lowers that bound. Peers finish work already in flight and stop once their
+next position cannot beat the bound. A later report can still improve the
+winner. Use `--no-cancel` to run each rank to its own first hit or limit.
+
+Use Python 3.10 or newer with [benchmark_chm02.py](../scripts/benchmark_chm02.py)
+beside the launcher and a [matching CUDA build](chm02-fixed-benchmark.md)
+with embedded error strings. For libraries outside the default `lib` or
+`lib64` layout, pass `--lib-dir` with the directory containing both
+`libPerfectHash.so` and `libPerfectHashCuda.so`. The example creates two
+sorted 32-bit inputs from the repository fixture and compares both modes.
+
+```sh
+mkdir sample-keys
+head -c 49152 keys/HologramWorld-31016.keys > sample-keys/Long.keys
+head -c 4096 keys/HologramWorld-31016.keys > sample-keys/Short.keys
+python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
+    --gpus 0,1 --seed 12345 --attempts 2409991 sample-keys results/shared
+python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
+    --gpus 0,1 --seed 12345 --attempts 2409991 --no-cancel sample-keys results/independent
+```
+
+* Use one to eight whole GPUs. Ordinals index the inherited
+  `CUDA_VISIBLE_DEVICES` list when set. Full `GPU-` UUIDs are accepted
+  directly when unmasked or explicitly listed there. Workers keep an inherited
+  mask intact and select one visible ordinal with `--CuDevices`. Without a
+  mask each worker sees only its requested GPU. Inherited masks must have
+  unique entries. Repeating a device in `--gpus` runs several ranks on it
+  and prints a warning. Use one naming scheme for all devices. Mixing
+  ordinals and UUIDs can name the same GPU twice. The launcher warns about
+  mixed identifiers without resolving aliases to physical GPUs.
+* Supply a fresh output directory. The launcher checks inputs and command
+  paths before creating it. Use simple ASCII filenames ending in
+  `.keys` with an initial letter or underscore. Subsequent characters may
+  include digits, dots, hyphens and underscores. Keep the inputs unchanged.
+* The decimal Philox seed defaults to 12345. The global cap per file defaults
+  to 1,000,000 and ranges from the rank count through 4,294,967,295. The
+  search uses `Chm02 Mulshrolate2RX And`, FastRange and zero resizes.
+  `--NoFileIo` disables table and project generation. GPU verification
+  stays enabled. With `--timeout N`, the launcher must observe all workers
+  exit within N seconds of starting the group. It checks completed ranks
+  while peers are running. A failed check stops the remaining workers even
+  with the default timeout of zero. Validation may finish after the deadline
+  if all workers have exited.
+
+For `Long.keys`, both commands should report winner 2,409,991 on rank 0.
+The launcher checks the command, geometry, rejection counts, verified seed
+words and earlier coverage for each input. Read the tabular output or
+`summary.json` after a successful exit. `winner` is the earliest global
+position and `attempts` sums committed work across ranks, including any
+later positions. A fully exhausted file has a null winner. Each numbered
+directory retains that rank's command, stdout, stderr and native CSV.
+Missing records, unverified cancellations or failed processes fail the run.
+The launcher reserves `PH_BULK_BOUND_FD` for its private Linux shared memory
+descriptor. Leave it unset when calling BulkCreate directly.
+
+#### Reuse GPU workers across directories
+
+Pass all input directories before the new output directory to pay for one
+CUDA initialization and shutdown per rank. For example, to search two
+directories in one invocation, run
+
+```sh
+python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
+    --gpus 0,1 day-one day-two results/together
+```
+
+For multiple directories the launcher makes temporary symbolic links under
+the output directory and removes them on completion or handled interruption.
+`inputs.json` maps the short names in the native CSVs
+to the zero-based directory index and filename. The printed results and
+`summary.json` distinguish `0/Example.keys` from `1/Example.keys`. Each
+input has its own attempt budget and winning bound. The workers exit after
+the group finishes. A new invocation pays the cold setup cost again.
+
 ## Original branch goals
 
 - Fix correctness blockers in the existing `Chm02` CUDA path.
