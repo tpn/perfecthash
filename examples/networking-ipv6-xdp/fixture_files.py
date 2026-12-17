@@ -30,8 +30,8 @@ def directory_handle(path, created, parent=None):
     """Open a new directory even if a Linux default ACL removed owner read."""
     flags = os.O_DIRECTORY | os.O_NOFOLLOW
     if not created.st_mode & stat.S_IRUSR and hasattr(os, "O_PATH"):
-        # O_PATH cannot be passed to fchmod. Follow only the descriptor
-        # we own, never the original name, when restoring owner access.
+        # O_PATH cannot be passed to fchmod. Prefer the descriptor
+        # link when restoring owner access.
         handle = os.open(path, flags | os.O_PATH, dir_fd=parent)
         try:
             if not os.path.samestat(created, os.fstat(handle)):
@@ -43,10 +43,16 @@ def directory_handle(path, created, parent=None):
                 return
             bound = f"/proc/self/fd/{handle}"
             mode = stat.S_IMODE(created.st_mode) | 0o700
-            os.chmod(bound, mode)
+            if os.path.isdir("/proc/self/fd"):
+                os.chmod(bound, mode)
+            else:
+                # In a chroot without procfs use the private staging
+                # name relative to the original directory. Fail closed
+                # if the platform cannot reject symlinks.
+                os.chmod(path, mode, dir_fd=parent, follow_symlinks=False)
             if stat.S_IMODE(os.fstat(handle).st_mode) != mode:
                 raise PermissionError("cannot preserve inherited setgid")
-            fd = os.open(bound, os.O_DIRECTORY | os.O_RDONLY)
+            fd = os.open(path, flags | os.O_RDONLY, dir_fd=parent)
         finally:
             os.close(handle)
     else:

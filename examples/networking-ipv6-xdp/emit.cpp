@@ -104,7 +104,7 @@ bool PrivateDirectory(const char *Path)
 class StagedFile {
     const char *Final;
     std::string Directory;
-    std::string Path;
+    int Stage = -1;
     struct stat Parent{};
     const char *Leaf;
 
@@ -127,7 +127,6 @@ public:
             throw std::runtime_error("cannot inspect output directory");
         }
         Directory += ".xpXXXXXX";
-        Path.reserve(Directory.size() + sizeof("/f"));
         // This single-threaded tool needs owner access to the scratch
         // directory even with a restrictive mask. A later chmod can
         // silently clear an inherited setgid bit on Linux.
@@ -141,10 +140,21 @@ public:
             rmdir(Directory.c_str());
             throw std::runtime_error("cannot access staging directory");
         }
-        Path = Directory;
-        Path += "/f";
-        auto File = std::fopen(Path.c_str(), "wbx");
+        Stage = open(Directory.c_str(), O_DIRECTORY | O_NOFOLLOW |
+                     O_PATH | O_CLOEXEC);
+        if (Stage < 0) {
+            rmdir(Directory.c_str());
+            throw std::runtime_error("cannot open staging directory");
+        }
+        const auto Fd = openat(Stage, Leaf, O_CREAT | O_EXCL | O_WRONLY |
+                               O_CLOEXEC, 0666);
+        auto File = Fd < 0 ? nullptr : fdopen(Fd, "wb");
         if (!File) {
+            if (Fd >= 0) {
+                close(Fd);
+                unlinkat(Stage, Leaf, 0);
+            }
+            close(Stage);
             rmdir(Directory.c_str());
             throw std::runtime_error("cannot open staged output");
         }
@@ -153,7 +163,8 @@ public:
             (fstat(fileno(File), &Staged) || Staged.st_gid != Parent.st_gid);
         const auto Written = WrongGroup ? 0 : std::fwrite(Data, 1, Bytes, File);
         if (std::fclose(File) || WrongGroup || Written != Bytes) {
-            unlink(Path.c_str());
+            unlinkat(Stage, Leaf, 0);
+            close(Stage);
             rmdir(Directory.c_str());
             throw std::runtime_error("failed to write output");
         }
@@ -163,20 +174,32 @@ public:
     StagedFile &operator=(const StagedFile &) = delete;
     ~StagedFile()
     {
-        unlink(Path.c_str());
+        unlinkat(Stage, Leaf, 0);
+        close(Stage);
         rmdir(Directory.c_str());
     }
 
     bool SameDestination(const StagedFile &Other) const
     {
-        return Parent.st_dev == Other.Parent.st_dev &&
-               Parent.st_ino == Other.Parent.st_ino &&
-               std::strcmp(Leaf, Other.Leaf) == 0;
+        if (Parent.st_dev != Other.Parent.st_dev ||
+            Parent.st_ino != Other.Parent.st_ino) {
+            return false;
+        }
+        // Probe in the private staging directory so filesystem name
+        // comparisons, including inherited case folding, apply.
+        struct stat Info{};
+        if (!fstatat(Stage, Other.Leaf, &Info, AT_SYMLINK_NOFOLLOW)) {
+            return true;
+        }
+        if (errno != ENOENT) {
+            throw std::runtime_error("cannot compare output names");
+        }
+        return false;
     }
 
     void Publish() const
     {
-        if (link(Path.c_str(), Final)) {
+        if (linkat(Stage, Leaf, AT_FDCWD, Final, 0)) {
             throw std::runtime_error("expected a new output file");
         }
     }

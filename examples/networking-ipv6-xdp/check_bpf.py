@@ -128,6 +128,21 @@ def check_rejections(args, out):
         if result.returncode != 1 or header.exists() or b"distinct" not in result.stderr:
             raise ValueError("identical destinations should not publish either file")
 
+    # Test a case-only alias on filesystems where the names coincide.
+    folded = out / header.name.upper()
+    header.touch()
+    same = folded.exists()
+    header.unlink()
+    result = subprocess.run([*args.emit, "chm", args.keys, header, folded],
+                            capture_output=True)
+    if same:
+        if result.returncode != 1 or header.exists() or b"distinct" not in result.stderr:
+            raise ValueError("case-folded alias should not publish either file")
+    else:
+        result.check_returncode()
+        header.unlink()
+        folded.unlink()
+
     image.write_bytes(b"original")
     result = subprocess.run([*args.emit, "chm", args.keys, header, image],
                             capture_output=True)

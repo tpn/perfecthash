@@ -114,6 +114,7 @@ def output_directory(path, names=()):
                     os.fchmod(fd, writable)
                     if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
                         raise PermissionError("cannot preserve inherited setgid")
+                attempted = False
                 try:
                     yield fd
                     if requested != writable:
@@ -125,20 +126,27 @@ def output_directory(path, names=()):
                         raise OSError("staging directory changed")
                     if not os.path.samestat(os.fstat(parent), path.parent.stat()):
                         raise OSError("output parent changed")
+                    attempted = True
                     publish(parent, stage, path.name)
                     if not os.path.samestat(created, path.lstat()):
                         raise OSError("output directory changed")
                 except BaseException:
                     # The rename can succeed just before Ctrl-C. The
                     # handle would then point into the published set.
-                    with suppress(OSError):
-                        current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
-                        if os.path.samestat(created, current):
-                            if requested != writable:
+                    # Until then, cleanup can still use the descriptor if
+                    # access to the parent has been revoked.
+                    private = not attempted
+                    if attempted:
+                        with suppress(OSError):
+                            current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
+                            private = os.path.samestat(created, current)
+                    if private:
+                        if requested != writable:
+                            with suppress(OSError):
                                 os.fchmod(fd, writable)
-                            for name in names:
-                                with suppress(OSError):
-                                    os.unlink(name, dir_fd=fd)
+                        for name in names:
+                            with suppress(OSError):
+                                os.unlink(name, dir_fd=fd)
                     raise
         except BaseException:
             with suppress(OSError):

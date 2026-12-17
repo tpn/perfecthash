@@ -217,6 +217,26 @@ with new_files(Path(sys.argv[1])) as (stream,):
             self.assertEqual(list(moved.iterdir()), [])
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_parent_access_revoked(self):
+        original = os.stat
+        revoked = False
+
+        def lookup(path, *args, **kwargs):
+            if revoked and kwargs.get("dir_fd") is not None:
+                raise PermissionError("parent access revoked")
+            return original(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "rules"
+            with patch.object(os, "stat", lookup), self.assertRaises(PermissionError):
+                with rule_files(output, ("first",)) as (stream,):
+                    stream.write(b"fixture")
+                    revoked = True
+            self.assertFalse(output.exists())
+            for stage in Path(tmp).iterdir():
+                self.assertEqual(list(stage.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_moved_parent_before_publish(self):
         with tempfile.TemporaryDirectory() as tmp:
             parent, moved = Path(tmp) / "parent", Path(tmp) / "moved"
@@ -302,9 +322,36 @@ with new_files(Path(sys.argv[1])) as (stream,):
                     self.assertEqual(path.stat().st_mode, reference.stat().st_mode)
                     self.assertEqual(path.stat().st_gid, reference.stat().st_gid)
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux without procfs")
+    def test_no_procfs(self):
+        isdir = os.path.isdir
+
+        def without_procfs(path):
+            return path != "/proc/self/fd" and isdir(path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output, direct = Path(tmp) / "generated", Path(tmp) / "direct"
+            original = os.umask(0o777)
+            try:
+                direct.mkdir()
+                with patch.object(os.path, "isdir", without_procfs):
+                    with rule_files(output, ("flow",)) as (stream,):
+                        stream.write(b"fixture")
+                self.assertEqual(output.stat().st_mode, direct.stat().st_mode)
+            finally:
+                os.umask(original)
+                direct.chmod(0o700)
+                if output.exists():
+                    output.chmod(0o700)
+
     @unittest.skipUnless(sys.platform == "linux", "Linux setgid inheritance")
     def test_lost_setgid(self):
         chmod = os.fchmod
+        mkdir = os.mkdir
+
+        def read_only(path, mode=0o777, *, dir_fd=None):
+            # Remove write access even when a default ACL overrides umask.
+            mkdir(path, mode & ~0o200, dir_fd=dir_fd)
 
         def clear_setgid(fd, mode):
             chmod(fd, mode & ~stat.S_ISGID)
@@ -316,10 +363,8 @@ with new_files(Path(sys.argv[1])) as (stream,):
             output = Path(tmp) / "out"
             original = os.umask(0o277)
             try:
-                # Model an ordinary setgid parent even if the runner's
-                # temporary directory also supplies a default ACL.
                 with patch.object(os, "fchmod", clear_setgid), \
-                        patch.object(os, "listxattr", return_value=[]):
+                        patch.object(os, "mkdir", read_only):
                     with self.assertRaisesRegex(PermissionError, "setgid"):
                         with output_directory(output):
                             self.fail("lost setgid before publishing")
