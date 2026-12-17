@@ -31,7 +31,8 @@ The columnar test and helper require Python 3.11+ and PyArrow. Omit
 its own CMake project and adds no dependencies to the SDK.
 Python-driven tests require a native configuration. The build checks
 that it can run a small C++ executable directly, including when a macOS
-build selects another architecture. When CMake reports cross-compilation
+build selects another architecture. Multi-configuration generators get
+a separate launch check per configuration. When CMake reports cross-compilation
 or the direct launch fails, CTest can still run the C++ format test if
 `CMAKE_CROSSCOMPILING_EMULATOR` or, on CMake 3.29+, `CMAKE_TEST_LAUNCHER`
 supplies a runner. For native builds, leave the emulator unset or select

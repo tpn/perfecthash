@@ -40,12 +40,13 @@ endfunction()
 dictionary_target(dictionary dictionary.cpp)
 # Python launches the tools directly. A same-OS architecture change can
 # leave CMAKE_CROSSCOMPILING false, so test an actual host launch.
-function(check_native_tests)
+function(check_launch config)
+    set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
     include(CheckCXXSourceRuns)
     set(CMAKE_CROSSCOMPILING_EMULATOR "")
     unset(PH_DIRECT_LAUNCH CACHE)
     check_cxx_source_runs("int main() { return 0; }" PH_DIRECT_LAUNCH)
-    set(native_tests "${PH_DIRECT_LAUNCH}" PARENT_SCOPE)
+    set(can_launch "${PH_DIRECT_LAUNCH}" PARENT_SCOPE)
 endfunction()
 
 # Prefer system scratch on POSIX. Windows native tools require paths
@@ -62,39 +63,73 @@ if(NOT "${PH_TEST_SCRATCH}" STREQUAL "")
 endif()
 
 set(native_tests OFF)
+set(native_only)
 if(BUILD_TESTING)
-    if(NOT CMAKE_CROSSCOMPILING)
-        check_native_tests()
-    endif()
     dictionary_target(dictionary-test test.cpp)
+    set(needs_runner ON)
+    set(runner_only)
+    if(NOT CMAKE_CROSSCOMPILING)
+        if(CMAKE_CONFIGURATION_TYPES)
+            # Multi-config builds can select a different CPU per configuration.
+            set(direct)
+            set(foreign)
+            foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+                check_launch("${config}")
+                if(can_launch)
+                    list(APPEND direct "${config}")
+                else()
+                    list(APPEND foreign "${config}")
+                endif()
+            endforeach()
+            if(direct)
+                set(native_tests ON)
+                set(native_only CONFIGURATIONS ${direct})
+            endif()
+            if(foreign)
+                set(runner_only CONFIGURATIONS ${foreign})
+            else()
+                set(needs_runner OFF)
+            endif()
+        else()
+            check_launch("${CMAKE_BUILD_TYPE}")
+            if(can_launch)
+                set(native_tests ON)
+                set(needs_runner OFF)
+            endif()
+        endif()
+    endif()
+    set(runner_test dictionary.format)
+    if(native_tests)
+        add_test(NAME dictionary.format COMMAND dictionary-test ${native_only})
+        set(runner_test dictionary.format-emulated)
+    endif()
     get_target_property(launcher dictionary-test TEST_LAUNCHER)
-    if(native_tests OR CMAKE_CROSSCOMPILING_EMULATOR OR
-       (POLICY CMP0158 AND launcher))
-        # A compiler can target a different CPU on the same OS. If the
-        # launch probe failed, allow the emulator even in that case.
+    if(needs_runner AND (CMAKE_CROSSCOMPILING_EMULATOR OR
+                         (POLICY CMP0158 AND launcher)))
+        # The launch probe failed. Allow the emulator even on the same OS.
         cmake_policy(PUSH)
-        if(NOT native_tests AND NOT CMAKE_CROSSCOMPILING AND POLICY CMP0158)
+        if(NOT CMAKE_CROSSCOMPILING AND POLICY CMP0158)
             cmake_policy(SET CMP0158 OLD)
         endif()
-        add_test(NAME dictionary.format COMMAND dictionary-test)
+        add_test(NAME ${runner_test} COMMAND dictionary-test ${runner_only})
         cmake_policy(POP)
-        if(NOT native_tests AND POLICY CMP0158)
+        if(POLICY CMP0158)
             # Either runner can be conditional on the selected configuration.
             set(prefix "$<TARGET_PROPERTY:dictionary-test,TEST_LAUNCHER>")
             set(emulator "$<TARGET_PROPERTY:dictionary-test,CROSSCOMPILING_EMULATOR>")
             set(runners "$<TARGET_GENEX_EVAL:dictionary-test,${prefix};${emulator}>")
             # Join with no separator so empty arguments do not count as a command.
-            set_property(TEST dictionary.format PROPERTY DISABLED
+            set_property(TEST ${runner_test} PROPERTY DISABLED
                 "$<STREQUAL:$<JOIN:${runners},>,>")
         endif()
-    else()
-        message(STATUS "Cannot run target tools here. Skipping dictionary tests.")
+    elseif(needs_runner)
+        message(STATUS "Skipping tests for targets without a runner.")
     endif()
     if(native_tests AND PH_TEST_COLUMNAR)
         find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
         add_test(NAME dictionary.columnar COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_columnar.py" $<TARGET_FILE:dictionary>
-            "${PH_TEST_SCRATCH}")
+            "${PH_TEST_SCRATCH}" ${native_only})
     endif()
 endif()
 
@@ -160,7 +195,7 @@ if(PH_WITH_CUDA)
             add_test(NAME dictionary.${method} COMMAND "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/test_gpu.py"
                 $<TARGET_FILE:dictionary> $<TARGET_FILE:dictionary-gpu>
-                ${method} "${scratch}")
+                ${method} "${scratch}" ${native_only})
         endfunction()
         gpu_test(probe "${CMAKE_CURRENT_BINARY_DIR}")
         if(PH_WITH_CUFILE)
@@ -180,7 +215,7 @@ if(native_tests AND (TARGET bench OR TARGET bench-gpu))
         add_test(NAME dictionary.${target} COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" $<TARGET_FILE:dictionary>
             $<TARGET_FILE:${target}> ${stored} ${runtime}
-            "${PH_TEST_SCRATCH}")
+            "${PH_TEST_SCRATCH}" ${native_only})
     endfunction()
     if(TARGET bench)
         test_comparison(bench mmap absl)
@@ -224,6 +259,6 @@ if(PH_WITH_ELF)
             "${CMAKE_CURRENT_SOURCE_DIR}/elf/test.py" "${elf_objcopy}"
             $<TARGET_FILE:elf-index> $<TARGET_FILE:elf-test>
             $<TARGET_FILE:elf-owner> $<TARGET_FILE:elf-peer>
-            "${CMAKE_CURRENT_BINARY_DIR}")
+            "${CMAKE_CURRENT_BINARY_DIR}" ${native_only})
     endif()
 endif()
