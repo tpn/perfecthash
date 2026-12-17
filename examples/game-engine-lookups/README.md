@@ -207,8 +207,11 @@ shard for Chm02. Within that shard all 32 low bits participate in the
 FastRange hash. The sorted keys make the recovered ordinal a Morton rank.
 
 The first solution and the 32-attempt `HighestGpuSectorScore` search
-use identical dimensions and Philox seed 11. The cooker verifies that
-the first successful seeds match. It reconstructs the winning score as
+use identical dimensions and Philox seed 11. The first solve skips
+coverage collection. With `--CuAttemptShard=0,2` it visits the same odd
+Philox subsequences as the coverage search, up to 32 candidates.
+The cooker verifies that the first successful seeds match and that
+the first solve reported no page or cache-line coverage. It reconstructs the winning score as
 the sum of squared nonzero assignment counts per 32-byte sector. A
 higher score can leave empty sectors that rays still read. The
 `.occupancy` files contain one byte per sector, each from 0 to 8.

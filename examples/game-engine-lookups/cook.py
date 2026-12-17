@@ -184,7 +184,11 @@ def solve(exe, path, out, best, env):
         args.extend(["--FindBestGraph", "--BestCoverageType=HighestGpuSectorScore",
                      "--FixedAttempts=32"])
     else:
-        args.append("--FirstGraphWins")
+        # Coverage solves use Philox subsequences 1, 3, 5, ... . A
+        # default first-winner solve without coverage switches to 1, 2,
+        # 3, ... . Rank zero at stride two keeps the same candidates.
+        args.extend(["--FirstGraphWins", "--SkipMemoryCoverageInFirstGraphWinsMode",
+                     "--AttemptsBeforeTableResize=32", "--CuAttemptShard=0,2"])
     subprocess.run(args, check=True, timeout=180, env=env)
     report, = out.glob("PerfectHash*.csv")
     row = read_metrics(report)
@@ -195,6 +199,9 @@ def solve(exe, path, out, best, env):
     if best:
         expected.update(BestCoverageType="HighestGpuSectorScore",
                         FindBestMemoryCoverage="Y", Attempts="32")
+    else:
+        expected.update(FirstGraphWins="Y", FindBestMemoryCoverage="N",
+                        NumberOfUsedCacheLines="0", NumberOfUsedPages="0")
     if any(row[k].strip() != v for k, v in expected.items()):
         raise ValueError(f"unexpected solver result in {report}")
     table, = out.rglob("*.pht1")
