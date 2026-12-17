@@ -119,7 +119,7 @@ python "$example/verify.py" --train /tmp/bpe-text/train.txt \
 python "$example/benchmark.py" /tmp/bpe-text/test.txt --hf \
   --gpu global shared cuco ordered --encoding o200k_base > sizes.csv
 python "$example/benchmark.py" /tmp/bpe-text/test.txt --splitter both \
-  --gpu shared cuco --encoding o200k_base --trials 5 > paired.csv
+  --gpu shared cuco --encoding o200k_base --trials 6 > paired.csv
 python "$example/benchmark.py" /tmp/bpe-text/test.txt --sizes 1048576 \
   --train /tmp/bpe-text/train.txt --capacity 0 1000 10000 250000 \
   --gpu global shared cuco > cache.csv
@@ -154,6 +154,10 @@ opening sentinel and verifies complete literals before ordinary splitting.
 
 `--splitter native` is the default. Use `regex` for the old path or
 `both` for paired trials that alternate order on the same lookup model.
+Paired runs round odd trial counts up to the next even number for all
+methods so each splitter goes first equally often. The CSV records the
+actual count. Training and regex splitting share one compiled pattern.
+Setup includes compilation once on any row needing either operation.
 `split_setup_ms` charges the initial table construction or regex compilation
 to each applicable row. `split_table_bytes` counts only the explicit host
 class table. The separate `table_bytes` column covers lookup storage.

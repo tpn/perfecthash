@@ -14,7 +14,6 @@ import numpy as np
 
 from benchmark import batch, break_even, parse_args, prepare
 from corpora import million_prompt
-from native import unicode_classes
 from ph_bpe import Model, WordPiece, presplit
 from plan import encode_allowed, merges, read_utf8, train
 from wordpiece import load_vocab
@@ -38,7 +37,14 @@ class TestModel(unittest.TestCase):
         self.rules = merges(self.vocab)
 
     def test_presplit(self):
-        table = unicode_classes()
+        # Keep this synthetic suite usable without tiktoken or vocabulary
+        # files. verify.py checks the real Rust-derived table separately.
+        classes = bytearray(b"." * 0x110000)
+        for label, chars in [("U", "AB"), ("L", "abeéwſ"), ("B", "中"),
+                             ("N", "1234"), ("S", "\r \t")]:
+            for ch in chars:
+                classes[ord(ch)] = ord(label)
+        table = bytes(classes)
         for large in (False, True):
             def scan(text):
                 return presplit(text, table, large)
@@ -71,6 +77,10 @@ class TestModel(unittest.TestCase):
     def test_gpu_options(self):
         flags = ["text", "--gpu", "global", "--gpu", "shared", "cuco"]
         self.assertEqual(parse_args(flags).gpu, ["global", "shared", "cuco"])
+        self.assertEqual(parse_args(flags).trials, 3)
+        paired = flags + ["--splitter", "both"]
+        self.assertEqual(parse_args(paired).trials, 4)
+        self.assertEqual(parse_args(paired + ["--trials", "6"]).trials, 6)
         for mode in ("global", "shared", "cuco", "rawdog"):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as ex:
                 parse_args(flags + ["--gpu", mode])

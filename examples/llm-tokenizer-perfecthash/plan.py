@@ -53,12 +53,13 @@ def read_utf8(path):
     return path.read_bytes().decode("utf-8")
 
 
-def train(enc, text, capacity):
+def train(enc, text, capacity, *, pattern=None):
     if capacity < 0:
         raise ValueError("negative cache capacity")
     if not capacity:
         return {}
-    pattern = regex.compile(enc._pat_str)
+    if pattern is None:
+        pattern = regex.compile(enc._pat_str)
     counts = Counter(x for x in pieces(pattern, text)
                      if x not in enc._mergeable_ranks)
     cache = {}

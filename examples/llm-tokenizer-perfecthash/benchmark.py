@@ -88,12 +88,15 @@ def parse_args(argv=None):
     parser.add_argument("--hf", action="store_true")
     parser.add_argument("--splitter", choices=("native", "regex", "both"),
                         default="native")
-    parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--trials", type=int, default=3,
+                        help="round up to an even count with --splitter both")
     args = parser.parse_args(argv)
     if len(args.gpu) != len(set(args.gpu)):
         parser.error("each GPU mode can be requested only once")
     if args.trials < 1 or (any(args.capacity) and not args.train):
         parser.error("positive trials and training data for nonzero capacities required")
+    if args.splitter == "both":
+        args.trials += args.trials % 2
     return args
 
 
@@ -114,11 +117,14 @@ def main():
     paths = {}
     if args.splitter in ("native", "both"):
         paths["native"] = timed(lambda: splitter(enc))
+    pattern_ms, pattern = 0, None
+    if args.splitter != "native" or any(args.capacity):
+        pattern_ms, pattern = timed(lambda: regex.compile(enc._pat_str))
     if args.splitter in ("regex", "both"):
-        paths["regex"] = timed(lambda: partial(split, regex.compile(enc._pat_str)))
+        paths["regex"] = (pattern_ms, partial(split, pattern))
     if args.hf:
         hf_ms, hf = timed(lambda: hf_model(enc, rules))
-    caches = [(capacity, *timed(lambda: train(enc, training, capacity)))
+    caches = [(capacity, *timed(lambda: train(enc, training, capacity, pattern=pattern)))
               for capacity in args.capacity]
     writer = None
     for size in args.sizes:
@@ -135,6 +141,7 @@ def main():
             info = info or {}
             nonlocal writer
             row = dict(encoding=enc.name, size=size, records=len(records),
+                       trials=args.trials,
                        tokens=len(expected), mode=mode, capacity=capacity,
                        entries=entries, setup_ms=setup, pass_ms=wall,
                        splitter=path, split_ms=split_ms, split_setup_ms=split_setup,
@@ -200,7 +207,10 @@ def main():
                     if gpu:
                         info = {k: median(r[k] for r in results) for k in results[0]}
                     cost = paths[name][0]
-                    emit(mode, setup + cost, median(wall),
+                    # Cache training uses the compiled regex even on
+                    # the native path. Charge its cost exactly once.
+                    training_regex = pattern_ms if capacity and name == "native" else 0
+                    emit(mode, setup + cost + training_regex, median(wall),
                          info["resident_ms"] if gpu else median(encoding),
                          info, stats, capacity, len(cache), model.storage,
                          name, median(splitting), cost)
