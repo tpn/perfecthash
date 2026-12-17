@@ -166,6 +166,15 @@ if(BUILD_TESTING)
     check_command(sparse.keys sparse-bench keys 65536 0 ",checked," 8193 0)
     check_command(sparse.mixed sparse-bench keys 65536 0 ",checked," 8193 45)
     check_command(sparse.miss sparse-bench keys 65536 0 ",checked," 8193 100)
+    # Empty slices, a partial drain, multiple shards and ring wraparound.
+    check_command(pipeline.short sparse-bench pipeline 1024 0
+        "pilot-packed-prefetch-64,checked,1024,1,1," 1 100)
+    check_command(pipeline.hits sparse-bench pipeline 65536 0
+        "pilot-prefetch-64,checked,65536,255,0," 255 0)
+    check_command(pipeline.mixed sparse-bench pipeline 262145 0
+        "pilot-packed-prefetch-64,checked,262145,8193,4096," 8193 50)
+    check_command(pipeline.miss sparse-bench pipeline 65536 0
+        "pilot-prefetch-0,checked,65536,8193,8193," 8193 100)
     function(test_workloads exe kind)
         # Require the partial-warp result when every image supports match.
         set(prefix "")
