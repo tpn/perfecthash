@@ -196,7 +196,7 @@ Return Value:
     Silent = (TableCreateFlags.Silent != FALSE);
 
     Context = Table->Context;
-    Concurrency = PhProjectedChm01Concurrency(Context, Table->Keys);
+    Concurrency = Context->MaximumConcurrency;
     NumberOfFileWorkThreads = GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS);
 
     //
@@ -1661,6 +1661,17 @@ SolverFinished:
         //      (especially considering setting the event superfluously is
         //      harmless).
         //
+
+        if (Context->MaximumConcurrency > 1 &&
+            Context->Table->Keys->State.HasNewProjection &&
+            PhFinishProjectedAttempts(Context)) {
+            if (!SetEvent(Context->TryLargerTableSizeEvent)) {
+                SYS_ERROR(SetEvent);
+            } else {
+                SetStopSolving(Context);
+                return;
+            }
+        }
 
         WaitResult = WaitForSingleObject(Context->TryLargerTableSizeEvent, 0);
 

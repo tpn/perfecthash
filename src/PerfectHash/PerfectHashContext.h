@@ -1581,32 +1581,9 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
-// A projection can require a split specifically because only the
-// first seed draw is available. Do not launch an idle peer that can
-// signal the stop or resize before that draw finishes.
-//
-
-FORCEINLINE
-ULONG
-PhProjectedChm01Concurrency(
-    _In_ PPERFECT_HASH_CONTEXT Context,
-    _In_ PPERFECT_HASH_KEYS Keys
-    )
-{
-    if (Keys->State.HasNewProjection &&
-        (Context->ResizeTableThreshold == 1 ||
-         Context->FixedAttempts == 1 || Context->MaxAttempts == 1)) {
-        return 1;
-    }
-    return Context->MaximumConcurrency;
-}
-
-//
-// Reserve one Chm01 attempt for a projected graph, or return zero.
-// The worker at Limit + 1 owns the stop or resize decision. Do not
-// consume later IDs while that worker is pending. An in-flight win
-// can suppress the resize, in which case the search may still need
-// the rest of its fixed or maximum attempts.
+// Reserve a projected Chm01 attempt, or return zero to retire this
+// worker. Reaching a budget stops admission only. A peer may still
+// publish a solution and continue a fixed or best-graph search.
 //
 
 FORCEINLINE
@@ -1624,11 +1601,11 @@ PhReserveProjectedAttempt(
 #else
         Previous = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
 #endif
-        if ((Context->FixedAttempts && Previous > Context->FixedAttempts) ||
-            (Context->MaxAttempts && Previous > Context->MaxAttempts)) {
+        if ((Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
+            (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
             return 0;
         }
-        if (Previous > Context->ResizeTableThreshold) {
+        if (Previous >= Context->ResizeTableThreshold) {
 #ifdef PH_WINDOWS
             Finished = InterlockedCompareExchange64(&Context->FinishedCount,
                                                      0,
@@ -1657,6 +1634,39 @@ PhReserveProjectedAttempt(
             return (ULONGLONG)Previous + 1;
         }
     }
+}
+
+//
+// Called only by the last projected Chm01 worker. All admitted
+// attempts have finished. As in GraphResetForAttempt, a resize
+// takes precedence over an equal attempt cap when no graph won.
+//
+
+FORCEINLINE
+BOOLEAN
+PhFinishProjectedAttempts(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    if (StopSolving(Context)) {
+        return FALSE;
+    }
+    if (!Context->FinishedCount &&
+        Context->Attempts == Context->ResizeTableThreshold &&
+        Context->FailedAttempts == Context->Attempts) {
+        return TRUE;
+    }
+    if (Context->FixedAttempts &&
+        Context->Attempts >= Context->FixedAttempts) {
+        Context->State.FixedAttemptsReached = TRUE;
+    } else if (Context->MaxAttempts &&
+               Context->Attempts >= Context->MaxAttempts) {
+        Context->State.MaxAttemptsReached = TRUE;
+    } else {
+        return FALSE;
+    }
+    CONTEXT_END_TIMERS(Solve);
+    return FALSE;
 }
 
 //

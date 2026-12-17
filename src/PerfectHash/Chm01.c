@@ -185,7 +185,7 @@ Return Value:
     Silent = (TableCreateFlags.Silent != FALSE);
 
     Context = Table->Context;
-    Concurrency = PhProjectedChm01Concurrency(Context, Table->Keys);
+    Concurrency = Context->MaximumConcurrency;
 
     //
     // If a non-zero value is supplied for predicted attempts, and the value is
@@ -1816,6 +1816,17 @@ SolverFinished:
         //      (especially considering setting the event superfluously is
         //      harmless).
         //
+
+        if (Context->MaximumConcurrency > 1 &&
+            Context->Table->Keys->State.HasNewProjection &&
+            PhFinishProjectedAttempts(Context)) {
+            if (!SetEvent(Context->TryLargerTableSizeEvent)) {
+                SYS_ERROR(SetEvent);
+            } else {
+                SetStopSolving(Context);
+                return;
+            }
+        }
 
         WaitResult = WaitForSingleObject(Context->TryLargerTableSizeEvent, 0);
 

@@ -229,17 +229,16 @@ TEST_F(PerfectHashArgvTests, InvalidNumArgs) {
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedResizeReservation) {
-  // Pause the worker with ID 2 before its resize decision. Two late
-  // workers must leave the fixed budget available if ID 1 wins.
+  // Leave both admitted workers in flight. The next peer must retire
+  // without consuming an ID or stopping the solve. If one graph wins,
+  // the last attempt is still available for the fixed-budget search.
   auto reserve = [&](ULONG finished) {
-    return TestReserveProjectedAttempt(context_, 1, 3, 0, finished);
+    return TestReserveProjectedAttempt(context_, 2, 3, 0, finished);
   };
   ASSERT_EQ(reserve(0), 1u);
   ASSERT_EQ(reserve(0), 2u);
   EXPECT_EQ(reserve(0), 0u);
-  EXPECT_EQ(reserve(0), 0u);
   EXPECT_EQ(reserve(1), 3u);
-  EXPECT_EQ(reserve(1), 4u);  // Fixed-attempt completion.
   EXPECT_EQ(reserve(1), 0u);
 }
 
@@ -249,7 +248,6 @@ TEST_F(PerfectHashArgvTests, WideProjectedMaximumReservation) {
     return TestReserveProjectedAttempt(context_, 2, 0, 1, 0);
   };
   ASSERT_EQ(reserve(), 1u);
-  ASSERT_EQ(reserve(), 2u);
   EXPECT_EQ(reserve(), 0u);
 }
 
