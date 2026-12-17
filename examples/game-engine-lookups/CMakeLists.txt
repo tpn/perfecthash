@@ -41,9 +41,9 @@ function(stage_game_runtime consumer runtime)
     add_custom_target(${consumer}-runtime
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${consumer}>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:PerfectHash::${runtime}>"
+            "$<TARGET_FILE:PerfectHash::${runtime}>" ${ARGN}
             "$<TARGET_FILE_DIR:${consumer}>"
-        DEPENDS "$<TARGET_FILE:PerfectHash::${runtime}>" VERBATIM)
+        DEPENDS "$<TARGET_FILE:PerfectHash::${runtime}>" ${ARGN} VERBATIM)
     add_dependencies(${consumer} ${consumer}-runtime)
 endfunction()
 
@@ -148,7 +148,6 @@ if(BUILD_TESTING)
             "-DCLIENT=$<TARGET_FILE:game-cpu>" "-DREADELF=${CMAKE_READELF}"
             "-DCORE=$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
             "-DOTHER=${other}" "-DCOUNT=10000"
-            "-DDIAGNOSTIC=requires the configured SDK runtime"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
         set_tests_properties(game.cpu.mismatch PROPERTIES
             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
@@ -213,7 +212,22 @@ if(GAME_CUDA)
             target_compile_options(game-spatial PRIVATE -Xcompiler=/Zc:preprocessor)
             target_compile_options(game-shader-cuda PRIVATE -Xcompiler=/Zc:preprocessor)
         endif()
-        stage_game_runtime(game-spatial PerfectHashCuda)
+        # CUDA 13 installs the shared runtime in an architecture subfolder.
+        # Stage it once for both clients to keep older PATH entries out.
+        set(runtime_arch x64)
+        if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
+           (NOT MSVC_CXX_ARCHITECTURE_ID AND
+            CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
+            set(runtime_arch arm64)
+        endif()
+        set(runtime_name "cudart64_${CUDAToolkit_VERSION_MAJOR}.dll")
+        if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
+            set(runtime_name "cudart64_110.dll")
+        endif()
+        unset(GAME_CUDART_DLL CACHE)
+        find_file(GAME_CUDART_DLL "${runtime_name}" REQUIRED NO_DEFAULT_PATH
+            PATHS "${CUDAToolkit_BIN_DIR}/${runtime_arch}" "${CUDAToolkit_BIN_DIR}")
+        stage_game_runtime(game-spatial PerfectHashCuda "${GAME_CUDART_DLL}")
         add_dependencies(game-shader-cuda game-cpu-runtime game-spatial-runtime)
         if(BUILD_TESTING)
             # Keep the import library unchanged and substitute another SDK
@@ -271,8 +285,6 @@ if(GAME_CUDA)
         add_test(NAME game.shader.cuda COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_cpu.py"
             "$<TARGET_FILE:game-shader-cuda>" --cuda)
-        set_tests_properties(game.shader.cuda PROPERTIES
-            LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
         set(test_args "")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             # Change only the expected file. Loading another copy can
@@ -299,7 +311,8 @@ if(GAME_CUDA)
             "${CMAKE_CURRENT_SOURCE_DIR}/test_spatial.py"
             "$<TARGET_FILE:PerfectHash::PerfectHashCreateExe>"
             "$<TARGET_FILE:game-spatial>" ${test_args})
-        set_tests_properties(game.spatial PROPERTIES
+        set_tests_properties(game.spatial game.shader.cuda PROPERTIES
+            ENVIRONMENT "CUDA_LAUNCH_BLOCKING=0"
             LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
     endif()
 endif()

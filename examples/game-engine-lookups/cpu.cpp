@@ -326,15 +326,15 @@ try {
     const auto Rate = Number(Argv[3], 0, 100);
     const auto Repeats = Number(Argv[4], 1, 101);
 #ifdef GAME_CORE_PATH
-    for (const auto Name : {"PhOnlineJitCreateTable128Ex",
-                            "PhOnlineJitGetDownsizePlan128",
-                            "PhOnlineJitFind128", "PhOnlineJitFind128Batch"}) {
-        RequireRuntime(Name, GAME_CORE_PATH, "Shader");
-    }
     // A loader override can choose an earlier runtime whose Pilot compile
     // call succeeds without installing native code.
     if (Argc == 6) {
         RequireRuntime("PhOnlineJitCompileTable", GAME_CORE_PATH, "RawDog");
+    }
+    for (const auto Name : {"PhOnlineJitCreateTable128Ex",
+                            "PhOnlineJitGetDownsizePlan128",
+                            "PhOnlineJitFind128", "PhOnlineJitFind128Batch"}) {
+        RequireRuntime(Name, GAME_CORE_PATH, "Shader");
     }
 #endif
     PH_ONLINE_JIT_CONTEXT *Raw = nullptr;

@@ -8,6 +8,20 @@
 int main()
 {
     using namespace game;
+    // Change one of six choices from four to five. Only that group's
+    // low flag should turn on, in the same limb as the keyword.
+    Key Fours = 0;
+    for (unsigned I = 0; I < 6; ++I) {
+        Fours |= Key(16) << (10 * I);
+    }
+    for (unsigned I = 0; I < 6; ++I) {
+        const auto Wide = WideMask(Fours + (Key(16) << (10 * I)));
+        const Key Flag = Key(1) << (I % 3);
+        if ((Wide.Low & 7) != (I < 3 ? Flag : 0) ||
+            (Wide.High & 7) != (I >= 3 ? Flag : 0)) {
+            return 1;
+        }
+    }
     // More than 64 varying bits require discriminating among features.
     // Check the encoding independently, including the top bit of each limb.
     PH_KEY128 Any{}, All{UINT64_MAX, UINT64_MAX};
