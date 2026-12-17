@@ -112,7 +112,11 @@ function(xdp_legacy_path result name)
         string(SUBSTRING "${rest}" 0 ${end} entry)
         math(EXPR next "${end} + 1")
         string(SUBSTRING "${rest}" ${next} -1 rest)
-        get_filename_component(path "${entry}/${name}" ABSOLUTE)
+        # Compare the resolved executable, including any CMake sysroot.
+        # A bare PATH entry can name a different file on the build host.
+        find_program(xdp_entry NAMES "${name}" PATHS "${entry}" NO_DEFAULT_PATH)
+        set(path "${xdp_entry}")
+        unset(xdp_entry CACHE)
         string(SHA256 id "${tool}:${path}")
         if(entry STREQUAL "" OR NOT seen_${id})
             string(APPEND filtered "${separator}${entry}")

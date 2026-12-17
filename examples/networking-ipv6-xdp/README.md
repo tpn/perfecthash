@@ -13,7 +13,10 @@ ctest --test-dir build -C Release --output-on-failure
 ## Replay a public snapshot
 
 Run from this directory on a Unix-like host with a single-config build.
-Use fresh output paths. The two collectors below are separate views.
+Use fresh output paths. Each binary fixture is published with a hard
+link after the writer closes it. Choose a filesystem that supports hard
+links. An interrupted writer can leave a hidden staging directory.
+The two collectors below are separate views.
 
 ```sh
 (
@@ -61,11 +64,26 @@ test oracles and allocator overhead. These checks measure no throughput.
 | RouteViews v6 | 245,009 | 52 | 239,768 | 21 |
 | RouteViews v4 (route-views2) | 1,076,659 | 26 | 1,076,021 | 0 |
 
+## Build the online SDK
+
+Build the SDK from this checkout with a C and C++ toolchain, Ninja and
+NASM on x86-64. Run from this example directory.
+
+```sh
+(
+set -e
+cmake -S ../.. -B build/ph -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DPERFECTHASH_ENABLE_INSTALL=ON -DPERFECTHASH_ENABLE_TESTS=OFF \
+  -DPERFECTHASH_BUILD_EXES=OFF -DCMAKE_INSTALL_PREFIX="$PWD/build/ph-sdk"
+cmake --build build/ph --target install
+)
+```
+
 ## Compare SIMD and scalar prefix probes
 
-Use the online SDK built from this checkout with the first two CMake
-commands in the XDP section. PhPrefix does not require uBPF. These
-commands assume the installed SDK is in `build/ph-sdk`, the snapshot
+PhPrefix does not require uBPF. These commands assume the online SDK
+from the previous section is installed in `build/ph-sdk`, the snapshot
 files above are present, and the executing CPU supports AVX-512F.
 
 ```sh
@@ -109,6 +127,7 @@ python3 make_flows.py build/rules --count 5000000
 ```
 
 This creates a new directory with two headerless, network-order files.
+Each file is published separately. Use a fresh directory on retry.
 Each row of `ipv4.bin` is a four-byte address. Each row of `flows.bin` is a
 13-byte IPv4 source, destination, source port, destination port and protocol
 tuple. The ports together form a permutation of the input row numbers, so
@@ -124,18 +143,13 @@ support. The emitter needs the online SDK's deterministic seed and CUDA
 table export APIs. Earlier SDKs such as v0.74.0 lack them. CMake
 checks that the selected SDK can compile and link the emitter.
 
-Build the SDK from this checkout with a C and C++ toolchain, Ninja and
-NASM on x86-64. Run from this example directory.
+Build the [online SDK](#build-the-online-sdk) first. From this example
+directory, install uBPF and build the offline tests.
 
 ```sh
 (
 set -e
 PH_SDK="$PWD/build/ph-sdk"
-cmake -S ../.. -B build/ph -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
-  -DPERFECTHASH_ENABLE_INSTALL=ON -DPERFECTHASH_ENABLE_TESTS=OFF \
-  -DPERFECTHASH_BUILD_EXES=OFF -DCMAKE_INSTALL_PREFIX="$PH_SDK"
-cmake --build build/ph --target install
 git clone https://github.com/iovisor/ubpf.git build/ubpf
 git -C build/ubpf switch --detach 59f74ef200ccb346a9d6e0b67bfc361f8afea12e
 cmake -S build/ubpf -B build/vm -DCMAKE_BUILD_TYPE=Release \
@@ -155,12 +169,16 @@ configure time for nonstandard installations. Use absolute paths for
 overrides. The build checks the unversioned Clang first and then versioned
 names from 23 through 14. It probes object tools beside Clang first,
 then beside its resolved path, then in the normal search directories.
-For each location,
-the matching major version and unversioned names take precedence over
-other suffixes from 23 through 14. CMake 3.25+ can reject individual
-executables during discovery. With CMake 3.20–3.24, use absolute tool
-overrides if multiple CMake search roots contain unmatched brackets.
-CMake lists cannot represent those exclusions together.
+At each location it prefers the matching major version, then the
+unversioned name, then other suffixes from 23 through 14.
+
+CMake 3.25+ can reject individual executables during discovery. On
+3.20–3.24, if a rejected tool reappears, the example retries the
+remaining `PATH` directories when environment searches are enabled.
+Use absolute tool overrides if discovery still fails. For example,
+older CMake versions cannot exclude multiple search roots with
+unmatched brackets together or reliably distinguish tools with the
+same relative path under different sysroots.
 
 The VM needs an available address
 below 4 GiB to represent the XDP context's data pointers. If the initial

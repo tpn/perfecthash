@@ -2,19 +2,37 @@
 # SPDX-License-Identifier: Apache-2.0
 """Keep failed writes from leaving a valid-looking prefix of a fixture."""
 
-from contextlib import ExitStack, contextmanager
+import os
+from contextlib import ExitStack, contextmanager, suppress
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+def undo_link(source, path):
+    with suppress(FileNotFoundError):
+        if os.path.samestat(source.stat(), path.lstat()):
+            path.unlink()
 
 
 @contextmanager
 def new_files(*paths):
-    # Register cleanup only after exclusive creation. Keep it armed until
-    # all streams, including buffered writers, have closed successfully.
-    with ExitStack() as cleanup:
+    # A killed writer may leave scratch files. Only publish closed streams
+    # and never replace a destination created while generation was running.
+    with ExitStack() as scratch:
+        pending = []
         with ExitStack() as opened:
             files = []
             for path in paths:
-                stream = opened.enter_context(path.open("xb"))
-                cleanup.callback(path.unlink, missing_ok=True)
-                files.append(stream)
+                if os.path.lexists(path):
+                    raise FileExistsError(path)
+                directory = scratch.enter_context(
+                    TemporaryDirectory(dir=path.parent, prefix=".fixture-"))
+                source = Path(directory) / path.name
+                files.append(opened.enter_context(source.open("xb")))
+                pending.append((source, path))
             yield files
-        cleanup.pop_all()
+        with ExitStack() as rollback:
+            for source, path in pending:
+                os.link(source, path)
+                rollback.callback(undo_link, source, path)
+            rollback.pop_all()

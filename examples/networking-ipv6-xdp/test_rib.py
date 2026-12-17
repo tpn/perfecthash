@@ -125,6 +125,42 @@ class RibTest(unittest.TestCase):
             self.assertFalse(first.exists())
             self.assertEqual(second.read_bytes(), b"original")
 
+    def test_interrupted_writer(self):
+        # Exit after flushing one complete IPv6 record without unwinding
+        # any context managers, as when a job is terminated mid-write.
+        code = """
+import os, sys
+sys.path.insert(0, os.getcwd())
+from pathlib import Path
+from fixture_files import new_files
+
+with new_files(Path(sys.argv[1])) as (stream,):
+    stream.write(bytes(17))
+    stream.flush()
+    os._exit(42)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp).absolute() / "networks.bin"
+            result = subprocess.run([sys.executable, "-I", "-B", "-c", code, output],
+                                    cwd=Path(__file__).parent)
+            self.assertEqual(result.returncode, 42)
+            self.assertFalse(output.exists())
+            with new_files(output) as (stream,):
+                stream.write(bytes(34))
+            self.assertEqual(output.read_bytes(), bytes(34))
+
+    def test_competing_writer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "first", Path(tmp) / "second"
+            with self.assertRaises(FileExistsError):
+                with new_files(first, second) as files:
+                    for stream in files:
+                        stream.write(b"staged")
+                    second.write_bytes(b"original")
+            self.assertFalse(first.exists())
+            self.assertEqual(second.read_bytes(), b"original")
+            self.assertEqual(list(Path(tmp).iterdir()), [second])
+
     def test_close_failure(self):
         original = Path.open
 
@@ -132,7 +168,7 @@ class RibTest(unittest.TestCase):
         def failing_close(path, mode):
             with original(path, mode) as stream:
                 yield stream
-            if path == second:
+            if path.name == second.name:
                 raise OSError("simulated close failure")
 
         with tempfile.TemporaryDirectory() as tmp:
