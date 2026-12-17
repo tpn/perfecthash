@@ -130,9 +130,11 @@ def initialized_library(trace, name):
     return matches[0]
 
 
-def verify_solver(exe, env, library, root):
+def verify_solver(exe, env, library, root, cudart=None):
     # Chm02 opens the CUDA module with dlopen after startup. Trace one
     # untimed solve to include that module and any inherited DT_RPATH.
+    if cudart is not None and library is None:
+        raise ValueError("--cudart is Linux only")
     probe = env.copy()
     if library is not None:
         probe["LD_DEBUG"] = "libs"
@@ -171,6 +173,17 @@ def verify_solver(exe, env, library, root):
                 if not matches:
                     issues.append(f"solver loaded {actual}, "
                                   f"expected {library / name}")
+        if cudart is not None and not failed:
+            runtimes = [path for path in initialized_paths(result.stderr)
+                        if re.fullmatch(r"libcudart[.]so(?:[.][0-9]+)*", path.name)]
+            if len(runtimes) != 1:
+                issues.append("cannot verify libcudart in the glibc loader trace")
+            else:
+                try:
+                    if not runtimes[0].samefile(cudart):
+                        issues.append(f"solver loaded {runtimes[0]}, expected {cudart}")
+                except OSError as error:
+                    issues.append(f"cannot compare libcudart: {error}")
     if failed:
         if not written:
             issues.append("missing .pht1 table")
@@ -216,8 +229,8 @@ def seeds(row, prefix=""):
     return tuple(int(row[f"{prefix}Seed{i}"], 0) for i in range(1, 6))
 
 
-def cook(root, exe, dim, library_dir=None, *, create=False):
-    cook_keys(root, exe, dim, None, library_dir, create=create)
+def cook(root, exe, dim, library_dir=None, *, create=False, cudart=None):
+    cook_keys(root, exe, dim, None, library_dir, create=create, cudart=cudart)
 
 
 # The current solver checks the first character for replay and forced
@@ -240,13 +253,13 @@ def check_environment():
         raise ValueError("unset CUDA_LAUNCH_BLOCKING before timing")
 
 
-def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False):
+def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=None):
     check_environment()
     exe = exe.resolve(strict=True)
     if not exe.is_file() or not os.access(exe, os.X_OK):
         raise ValueError(f"expected executable solver at {exe}")
     env, library = solver_environment(exe, library_dir)
-    verify_solver(exe, env, library, root)
+    verify_solver(exe, env, library, root, cudart)
     if create:
         root.mkdir(parents=True)
     root = root.resolve(strict=True)
@@ -297,5 +310,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("dimension", type=int, choices=WIDTHS)
     parser.add_argument("--library-dir", type=Path, help="Linux SDK libraries")
+    parser.add_argument("--cudart", type=Path,
+                        help="require this Linux CUDA runtime during the solve")
     args = parser.parse_args()
-    cook(args.output, args.exe, args.dimension, args.library_dir, create=True)
+    cook(args.output, args.exe, args.dimension, args.library_dir,
+         create=True, cudart=args.cudart)

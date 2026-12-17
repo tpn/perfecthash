@@ -290,6 +290,8 @@ if(GAME_CUDA)
     add_cuda_client(game-shader-cuda shader.cu "${cuda_runtime}")
     target_link_libraries(game-shader-cuda PRIVATE PerfectHash::PerfectHashOnlineCore)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/game-cudart-$<CONFIG>.txt"
+            CONTENT "$<TARGET_FILE:CUDA::cudart>\n")
         target_compile_definitions(game-shader-cuda PRIVATE
             GAME_CORE_PATH="$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
     endif()
@@ -442,10 +444,10 @@ if(GAME_CUDA)
             list(APPEND test_args
                 "--library-dir=$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>"
                 "--mismatch=$<TARGET_FILE:game-spatial-mismatch>"
-                "--alternate=${alternate}")
+                "--alternate=${alternate}"
+                "--cudart=$<TARGET_FILE:CUDA::cudart>")
             if(CMAKE_READELF)
                 list(APPEND test_args "--readelf=${CMAKE_READELF}"
-                    "--cudart=$<TARGET_FILE:CUDA::cudart>"
                     "--shader=$<TARGET_FILE:game-shader-cuda>")
                 add_dependencies(game-spatial game-shader-cuda)
             endif()

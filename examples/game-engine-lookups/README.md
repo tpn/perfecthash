@@ -127,7 +127,8 @@ PerfectHashCreate, the device-key API,
 with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
 With an older CMake, specify your CUDA architecture number. The shell
-commands below assume a single-configuration Unix build. On Windows
+commands below assume a single-configuration Linux build. On Windows
+omit the Linux-only `--cudart` argument and its value, then
 pass `install/bin/PerfectHashCreate.exe` to the cooker and use
 `build/rays/Release/game-spatial.exe` with a Release Visual Studio build.
 Windows test builds put the shader in `build/rays/shader/Release`
@@ -145,7 +146,8 @@ cmake -S "$src" -DPython3_EXECUTABLE="$python_bin" -B build/rays -DCMAKE_BUILD_T
 cmake --build build/rays --config Release
 ctest --test-dir build/rays -C Release --output-on-failure
 build/rays/game-shader-cuda 10000 200000 5 7 > shaders.csv
-"$python_bin" "$src/cook.py" install/bin/PerfectHashCreate build/scene 1024
+"$python_bin" "$src/cook.py" install/bin/PerfectHashCreate build/scene 1024 \
+    --cudart "$(cat build/rays/game-cudart-Release.txt)"
 build/rays/game-spatial build/scene 65536 7 > rays.csv &&
 "$python_bin" "$src/crossover.py" < rays.csv
 ```
@@ -192,7 +194,11 @@ directory to the solver's search path. Install one matching pair of
 beside `bin`. Multi-config build trees use the same configuration
 name below both directories. For a custom install path, append
 `--library-dir /path/to/sdk/lib/x86_64-linux-gnu` to the Linux cooker
-command. CTest supplies the SDK's configured directory automatically.
+command. For matched setup and query measurements, pass the CUDA
+runtime path recorded by CMake for the selected configuration as
+shown above. Without `--cudart` a standalone Linux cook checks the SDK
+pair but leaves CUDA runtime selection to the loader. CTest supplies
+the SDK directory and CUDA runtime automatically.
 
 Before creating the scene the cooker checks that a separate untimed
 Chm02 solve on temporary keys can write a `--BinaryOnly` table with
