@@ -1581,6 +1581,26 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
+// Avoid allocating idle graphs when a projected solve can admit
+// only one initial attempt. Keep the caller's limit for later tables.
+//
+
+FORCEINLINE
+ULONG
+PhProjectedChm01Concurrency(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    if (Keys->State.HasNewProjection &&
+        (Context->ResizeTableThreshold == 1 ||
+         Context->FixedAttempts == 1 || Context->MaxAttempts == 1)) {
+        return 1;
+    }
+    return Context->MaximumConcurrency;
+}
+
+//
 // Reserve a projected Chm01 attempt, or return zero to retire this
 // worker. Reaching a budget stops admission only. A peer may still
 // publish a solution and continue a fixed or best-graph search.
@@ -1636,38 +1656,10 @@ PhReserveProjectedAttempt(
     }
 }
 
-//
-// Called only by the last projected Chm01 worker. All admitted
-// attempts have finished. As in GraphResetForAttempt, a resize
-// takes precedence over an equal attempt cap when no graph won.
-//
-
-FORCEINLINE
 BOOLEAN
 PhFinishProjectedAttempts(
     _Inout_ PPERFECT_HASH_CONTEXT Context
-    )
-{
-    if (StopSolving(Context)) {
-        return FALSE;
-    }
-    if (!Context->FinishedCount &&
-        Context->Attempts == Context->ResizeTableThreshold &&
-        Context->FailedAttempts == Context->Attempts) {
-        return TRUE;
-    }
-    if (Context->FixedAttempts &&
-        Context->Attempts >= Context->FixedAttempts) {
-        Context->State.FixedAttemptsReached = TRUE;
-    } else if (Context->MaxAttempts &&
-               Context->Attempts >= Context->MaxAttempts) {
-        Context->State.MaxAttemptsReached = TRUE;
-    } else {
-        return FALSE;
-    }
-    CONTEXT_END_TIMERS(Solve);
-    return FALSE;
-}
+    );
 
 //
 // Both the post-create test and JIT compilation need an in-memory table.

@@ -257,11 +257,17 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Both keys give edge (0, 15) on the first graph. The pinned
     # products separate after growth, without a self-loop at either size.
-    count = solve(create, pair, root / "duplicate-edge", "--NoFileIo",
-                  "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=1",
-                  "--Seeds=67108864,4160749568,27", hash_name="MultiplyShiftRX")
-    if count != 32:
-        raise AssertionError(count)
+    for workers in (1, 3):
+        for resizes in (0, 1):
+            count = solve(create, pair, root / f"duplicate-{workers}-{resizes}",
+                          "--NoFileIo", "--KeySizeInBytes=8",
+                          f"--MaxNumberOfTableResizes={resizes}",
+                          "--AttemptsBeforeTableResize=2",
+                          "--Seeds=67108864,4160749568,27",
+                          hash_name="MultiplyShiftRX", workers=workers,
+                          expected_error=0 if resizes else 0x60040082)
+            if resizes and count != 32:
+                raise AssertionError(count)
 
     # At 16 vertices key 1 loops. Ordinary growth to 32 fixes it,
     # whereas a split still maps keys 2 and 5 to the same edge at 32.

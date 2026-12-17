@@ -185,7 +185,7 @@ Return Value:
     Silent = (TableCreateFlags.Silent != FALSE);
 
     Context = Table->Context;
-    Concurrency = Context->MaximumConcurrency;
+    Concurrency = PhProjectedChm01Concurrency(Context, Table->Keys);
 
     //
     // If a non-zero value is supplied for predicted attempts, and the value is

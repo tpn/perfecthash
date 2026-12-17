@@ -5916,6 +5916,43 @@ End:
 }
 
 
+//
+// Called only by the last projected Chm01 worker. All admitted
+// attempts have finished. As in GraphResetForAttempt, a resize
+// takes precedence over an equal attempt cap when no graph won.
+//
+
+BOOLEAN
+PhFinishProjectedAttempts(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    //
+    // A worker can abort after reservation, e.g. on a protection error.
+    // An abandoned attempt must not turn a failure into a completed run.
+    //
+
+    if (StopSolving(Context) ||
+        Context->Attempts - Context->FailedAttempts != Context->FinishedCount) {
+        return FALSE;
+    }
+    if (!Context->FinishedCount &&
+        Context->Attempts == Context->ResizeTableThreshold) {
+        return TRUE;
+    }
+    if (Context->FixedAttempts &&
+        Context->Attempts >= Context->FixedAttempts) {
+        Context->State.FixedAttemptsReached = TRUE;
+    } else if (Context->MaxAttempts &&
+               Context->Attempts >= Context->MaxAttempts) {
+        Context->State.MaxAttemptsReached = TRUE;
+    } else {
+        return FALSE;
+    }
+    CONTEXT_END_TIMERS(Solve);
+    return FALSE;
+}
+
 GRAPH_RESET GraphReset;
 
 _Use_decl_annotations_

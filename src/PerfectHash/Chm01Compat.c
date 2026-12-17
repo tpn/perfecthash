@@ -196,7 +196,7 @@ Return Value:
     Silent = (TableCreateFlags.Silent != FALSE);
 
     Context = Table->Context;
-    Concurrency = Context->MaximumConcurrency;
+    Concurrency = PhProjectedChm01Concurrency(Context, Table->Keys);
     NumberOfFileWorkThreads = GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS);
 
     //
