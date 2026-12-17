@@ -66,7 +66,10 @@ executable build directory. Pass the SDK prefix as the argument. For the
 paths above, use `cd build` and then
 `python3 ../test_runners.py ../../../sdk`. It inspects CTest metadata
 for both Ninja generators, including an unavailable ELF interpreter and
-a runner selected only in Release. With the CUDA and cuFile dependencies
+a runner selected only in Release. For a compiler that defaults to at
+least C++17 and accepts `-std=c++20`, append `--cxx20` to check that
+the probe preserves the caller's newer language mode.
+With the CUDA and cuFile dependencies
 below, append `--cufile` to check relative and empty fixture paths.
 With `nvcc` and a compatible `c++` on PATH, append `--nvcc` to verify
 that the CUDA host probe honors a custom Debug library path and that

@@ -86,11 +86,7 @@ function(check_launch language config)
         list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
             CMAKE_CUDA_HOST_COMPILER CMAKE_CUDA_RUNTIME_LIBRARY)
     else()
-        # Match cxx_std_17 without downgrading a newer language mode.
-        if(NOT CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD MATCHES "^(98|11|14)$")
-            set(CMAKE_CXX_STANDARD 17)
-            set(CMAKE_CXX_STANDARD_REQUIRED YES)
-        endif()
+        set(CMAKE_REQUIRED_LIBRARIES probe-cxx-standard)
         set(probe "int main() { return 0; }")
     endif()
     set(CMAKE_CROSSCOMPILING_EMULATOR "")
@@ -124,6 +120,10 @@ if(BUILD_TESTING)
     set(needs_runner ON)
     set(runner_only)
     if(NOT CMAKE_CROSSCOMPILING)
+        # Make the probe request the same minimum as the tools. Let
+        # CMake decide whether the compiler needs a language-mode flag.
+        add_library(probe-cxx-standard INTERFACE IMPORTED)
+        target_compile_features(probe-cxx-standard INTERFACE cxx_std_17)
         get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
         if(multi_config)
             # Multi-config builds can select a different CPU per configuration.

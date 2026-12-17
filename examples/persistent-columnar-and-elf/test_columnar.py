@@ -50,10 +50,14 @@ class RoundTrip(unittest.TestCase):
         # even though the temporary builder inputs exceed it.
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).absolute()
-            dest = root / ("x" * max(1, 246 - len(str(root))))
+            dest = root
             try:
-                dest.mkdir()
-                (dest / "long-path-check.bin").write_bytes(b"")
+                while len(str(dest)) < 247:
+                    length = min(32, max(1, 246 - len(str(dest))))
+                    dest = dest / ("x" * length)
+                    dest.mkdir()
+                # mkdir preserves the Win32 error when long paths are off.
+                (dest / "long-path-check").mkdir()
             except OSError as error:
                 if os.name == "nt" and error.winerror in (3, 206):
                     self.skipTest("Python cannot create long paths here")

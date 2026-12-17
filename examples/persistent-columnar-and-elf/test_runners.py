@@ -99,7 +99,7 @@ exec c++ "$@"
     check(registrations(build, "Debug"), native)
 
 
-def main(prefix, root, cufile, nvcc):
+def main(prefix, root, cufile, nvcc, cxx20):
     source = Path(__file__).resolve().parent
     configure = ["cmake", "-S", source, "-DPH_TEST_COLUMNAR=ON",
                  f"-DCMAKE_PREFIX_PATH={prefix}",
@@ -122,6 +122,19 @@ def main(prefix, root, cufile, nvcc):
                     f"-DCMAKE_REQUIRED_FLAGS={bad}",
                     f"-DCMAKE_CXX_FLAGS_DEBUG={bad}"], check=True)
     check(registrations(single, "Release"), native)
+
+    if cxx20:
+        # A compiler already defaulting to C++17 needs no extra flag to
+        # meet the target minimum. Preserve a newer flag from the caller.
+        newer = root / "newer"
+        header.write_text("#if __cplusplus < 202002L\n#error Need C++20\n#endif\n")
+        subprocess.run([*configure, "-B", newer, "-G", "Ninja",
+                        "-DCMAKE_TEST_LAUNCHER=",
+                        "-DCMAKE_CROSSCOMPILING_EMULATOR=",
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        f'-DCMAKE_CXX_FLAGS_RELEASE=-std=c++20 -include "{header}"'],
+                       check=True)
+        check(registrations(newer, "Release"), native)
 
     runner = "$<$<CONFIG:Release>:/usr/bin/env>;$<$<CONFIG:Release>:CPU=max,sve=off>"
     for emulator, launcher in [(runner, ""), ("", runner)]:
@@ -155,6 +168,9 @@ if __name__ == "__main__":
                         help="Also check CUDA and cuFile test paths")
     parser.add_argument("--nvcc", action="store_true",
                         help="Also check a CUDA-only host launch failure with NVCC")
+    parser.add_argument("--cxx20", action="store_true",
+                        help="Check -std=c++20 with a C++17 or newer default")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-        main(options.prefix.resolve(), Path(directory), options.cufile, options.nvcc)
+        main(options.prefix.resolve(), Path(directory), options.cufile,
+             options.nvcc, options.cxx20)
