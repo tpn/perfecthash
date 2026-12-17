@@ -52,8 +52,9 @@ SDK function it uses against the library selected at configure time.
 This includes context and table lifetimes, because an older preloaded
 library can shadow the release function while leaving wide lookups
 untouched. The Linux CUDA shader client checks both SDK libraries.
-Both clients check the context factory when it is globally visible.
-A hidden SDK factory binds internally.
+Both clients check the context factory when the SDK exports it.
+A hidden SDK factory binds internally. The Linux factory tests use
+`nm` or `llvm-nm` to distinguish these builds.
 These checks target incompatible runtime installations and do not
 audit every internal symbol in the dynamic loader.
 Keep that SDK in place and remove conflicting loader overrides. Use a

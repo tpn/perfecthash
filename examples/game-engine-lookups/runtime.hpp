@@ -32,10 +32,21 @@ inline void RequireContextRuntime(const char *Expected, const char *Backend)
 {
     RequireRuntime("PhOnlineJitOpen", Expected, Backend);
     RequireRuntime("PhOnlineJitClose", Expected, Backend);
-    // A hidden factory binds internally. Only an exported definition
-    // can come from a competing SDK in the global search order.
+    // A hidden factory binds internally even when another library
+    // exports the same name. Inspect the loaded core first, excluding
+    // names that dlsym on its handle finds in a dependency.
     constexpr auto Factory = "PerfectHashDllGetClassObject";
-    if (dlsym(RTLD_DEFAULT, Factory)) {
+    auto Core = dlopen(Expected, RTLD_LAZY | RTLD_NOLOAD);
+    if (!Core) {
+        throw std::runtime_error(std::string("Cannot inspect ") + Expected);
+    }
+    Dl_info Info{};
+    std::error_code Error;
+    const auto Address = dlsym(Core, Factory);
+    const bool Exported = Address && dladdr(Address, &Info) && Info.dli_fname &&
+        std::filesystem::equivalent(Info.dli_fname, Expected, Error);
+    dlclose(Core);
+    if (Exported) {
         RequireRuntime(Factory, Expected, Backend);
     }
 }

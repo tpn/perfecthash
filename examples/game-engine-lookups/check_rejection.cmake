@@ -11,6 +11,27 @@ function(expect_rejection program)
     endif()
 endfunction()
 
+if(DEFINED FACTORY_CORE)
+    if(NOT NM)
+        find_program(factory_nm NAMES nm llvm-nm REQUIRED)
+        set(NM "${factory_nm}")
+    endif()
+    execute_process(COMMAND "${NM}" -D --defined-only "${FACTORY_CORE}"
+        OUTPUT_VARIABLE exports COMMAND_ERROR_IS_FATAL ANY)
+    if(NOT exports MATCHES " PhOnlineJitOpen")
+        message(FATAL_ERROR "Cannot inspect exports in ${FACTORY_CORE}")
+    endif()
+    if(NOT exports MATCHES " PerfectHashDllGetClassObject")
+        # The executable's aborting stub should be harmless here.
+        execute_process(COMMAND "${BENCH}" "${COUNT}" 5 0 1
+            RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+        if(NOT "${result}" STREQUAL "0" OR NOT output MATCHES "shader128")
+            message(FATAL_ERROR "Hidden factory failed with ${result} ${output} ${error}")
+        endif()
+        return()
+    endif()
+endif()
+
 if(NOT DEFINED CORE)
     expect_rejection("${BENCH}" ${EXTRA})
     return()

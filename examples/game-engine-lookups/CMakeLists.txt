@@ -164,7 +164,13 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
             set_target_properties(${target} PROPERTIES
                 ENABLE_EXPORTS ON CXX_VISIBILITY_PRESET default)
             target_compile_definitions(${target} PRIVATE GAME_OVERRIDE_${symbol})
+            set(factory_args "")
+            if(symbol STREQUAL "PerfectHashDllGetClassObject")
+                set(factory_args "-DNM=${CMAKE_NM}"
+                    "-DFACTORY_CORE=$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+            endif()
             add_test(NAME game.override.${backend}.${symbol} COMMAND "${CMAKE_COMMAND}"
+                ${factory_args}
                 "-DBENCH=$<TARGET_FILE:${target}>" "-DCOUNT=10000" "-DEXTRA=${ARGN}"
                 "-DDIAGNOSTIC=${backend} requires the configured SDK runtime for ${symbol}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
@@ -411,6 +417,9 @@ if(GAME_CUDA)
             endfunction()
             test_shader_override(Shader PhOnlineJitClose)
             test_shader_override(Shader PerfectHashDllGetClassObject)
+            # A hidden factory makes this a positive GPU workload.
+            set_tests_properties(game.override.Shader.PerfectHashDllGetClassObject
+                PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
             test_shader_override(CUDA cudaRuntimeGetVersion)
             test_shader_override(CUDA cudaMallocAsync)
             test_shader_override(CUDA cudaFreeAsync)
