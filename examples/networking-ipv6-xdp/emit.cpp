@@ -69,35 +69,44 @@ std::vector<uint32_t> ReadKeys(const char *Path)
 // The staging file and its final link must be on the same filesystem.
 class StagedFile {
     const char *Final;
+    std::string Directory;
     std::string Path;
 
 public:
     StagedFile(const char *Name, const void *Data, size_t Bytes) : Final(Name)
     {
         if (const auto Slash = std::strrchr(Name, '/')) {
-            Path.assign(Name, Slash + 1);
+            Directory.assign(Name, Slash + 1);
         }
-        Path += ".xdp-XXXXXX";
-        const int Fd = mkstemp(Path.data());
-        if (Fd < 0) {
+        Directory += ".xdp-XXXXXX";
+        Path.reserve(Directory.size() + sizeof("/data"));
+        if (!mkdtemp(Directory.data())) {
             throw std::runtime_error("cannot stage output");
         }
-        auto File = fdopen(Fd, "wb");
+        // Keep the file private until publication while preserving the
+        // creator's umask on the published link.
+        Path = Directory;
+        Path += "/data";
+        auto File = std::fopen(Path.c_str(), "wbx");
         if (!File) {
-            close(Fd);
-            unlink(Path.c_str());
+            rmdir(Directory.c_str());
             throw std::runtime_error("cannot open staged output");
         }
         const auto Written = std::fwrite(Data, 1, Bytes, File);
         if (std::fclose(File) || Written != Bytes) {
             unlink(Path.c_str());
+            rmdir(Directory.c_str());
             throw std::runtime_error("failed to write output");
         }
     }
 
     StagedFile(const StagedFile &) = delete;
     StagedFile &operator=(const StagedFile &) = delete;
-    ~StagedFile() { unlink(Path.c_str()); }
+    ~StagedFile()
+    {
+        unlink(Path.c_str());
+        rmdir(Directory.c_str());
+    }
 
     void Publish() const
     {
