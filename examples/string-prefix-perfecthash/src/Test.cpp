@@ -1,0 +1,135 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    Test.cpp
+
+Abstract:
+
+    Differential and guard-page tests for exact and prefix queries.
+
+--*/
+
+#include <PerfectHash/PhString.hpp>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <stdexcept>
+#include <string>
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
+extern "C" int TestC(void);
+
+using perfect_hash::PhString;
+using View = std::string_view;
+
+static void Check(bool Ok)
+{
+    if (!Ok) {
+        throw std::runtime_error("String lookup test failed");
+    }
+}
+
+static void Test(const std::vector<std::string> &Strings)
+{
+    std::vector<View> Keys(Strings.begin(), Strings.end());
+    PhString Index(Keys);
+#ifdef PH_STRING_TEST_EXHAUSTION
+    Check(!Index.UsesChm());
+#else
+    Check(Keys.empty() || Index.UsesChm());
+#endif
+    auto Compare = [&](View Q) {
+        auto Exact = PhString::Miss, Short = Exact, Long = Exact;
+        for (size_t I = 0; I < Keys.size(); ++I) {
+            if (Q == Keys[I]) {
+                Exact = uint32_t(I);
+            }
+            if (Q.substr(0, Keys[I].size()) == Keys[I]) {
+                if (Short == PhString::Miss ||
+                    Keys[I].size() < Keys[Short].size()) {
+                    Short = uint32_t(I);
+                }
+                if (Long == PhString::Miss || Keys[I].size() > Keys[Long].size()) {
+                    Long = uint32_t(I);
+                }
+            }
+        }
+        Check(Index.Find(Q) == Exact && Index.Shortest(Q) == Short &&
+              Index.Longest(Q) == Long && Index.LongestScalar(Q) == Long);
+    };
+    Compare({});
+    for (auto S : Strings) {
+        Check(Index.Offsets(S.size()).size() <= 8);
+        Compare(S);
+        Compare(S + "suffix");
+        if (!S.empty()) {
+            S.back() ^= 1;
+            Compare(S);
+        }
+    }
+#if defined(__unix__) || defined(__APPLE__)
+    const auto Page = sysconf(_SC_PAGESIZE);
+    Check(Page >= 512);
+    auto *Base = static_cast<char *>(mmap(nullptr, 2 * Page,
+        PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    Check(Base != MAP_FAILED);
+    Check(mprotect(Base + Page, Page, PROT_NONE) == 0);
+    std::memset(Base, 'x', Page);
+    for (size_t N = 0; N <= 320; ++N) {
+        Compare(View(Base + Page - N, N));
+    }
+    Check(munmap(Base, 2 * Page) == 0);
+#endif
+}
+
+int main() try
+{
+    Check(!TestC());
+    Test({});
+    Test({"x"});
+    Test({"", "ab", "abcd", "b", "abc", "a", std::string("a\0", 2)});
+    std::vector<std::string> Chain, Aliases, Mixed;
+    std::mt19937 Rng(17);
+    for (size_t I = 1; I <= 300; ++I) {
+        Chain.emplace_back(I, 'x');
+        Aliases.emplace_back(300, 'x');
+        Aliases.back()[I - 1] = 0;
+        for (size_t J = 0; J < 3; ++J) {
+            Mixed.emplace_back(I + 1, 'x');
+            Mixed.back()[0] = char(J);
+            Mixed.back()[I] = char(Rng());
+        }
+    }
+    std::shuffle(Chain.begin(), Chain.end(), Rng);
+    Test(Chain);
+    Test(Aliases);
+    Test(Mixed);
+    // Three independently varying bytes in a single shuffle window.
+    std::vector<std::string> Window;
+    for (size_t I = 0; I < 64; ++I) {
+        Window.emplace_back(32, 'x');
+        for (size_t J = 0; J < 3; ++J) {
+            Window.back()[18 + 6 * J] += char((I >> (2 * J)) & 3);
+        }
+    }
+    Test(Window);
+    Window.clear();
+    for (size_t I = 0; I < 1024; ++I) {
+        Window.emplace_back(32, 'x');
+        Window.back()[28] = char(I >> 8);
+        Window.back()[30] = char(I);
+    }
+    Test(Window);
+    return 0;
+} catch (const std::exception &Error) {
+    std::fprintf(stderr, "%s\n", Error.what());
+    return 1;
+}

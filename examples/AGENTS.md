@@ -5,9 +5,7 @@
 - Keep this subtree optimized for two audiences: humans reading integration guidance and LLMs ingesting concise, structured context.
 
 ## Required Workflow
-- Update `examples/TODO.md` before and after meaningful work (mark planned/in-progress/done).
-- Append progress entries to `examples/LOG.md` only; do not rewrite or reorder prior entries.
-- Keep design decisions and assumptions in `examples/NOTES.md`.
+- Do not track ephemeral working logs, notes, or task trackers (`LOG.md`, `NOTES.md`, `TODO.md`) under `examples/`. Keep scratch ledgers untracked or outside the repository, and record durable design, build, and usage documentation in each example's own `examples/<example>/README.md`.
 - Commit in small, reviewable increments with messages that mention `examples`.
 
 ## CMake/Integration Guardrails
