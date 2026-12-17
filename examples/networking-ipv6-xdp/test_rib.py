@@ -3,6 +3,7 @@
 
 import bz2
 import io
+import os
 import struct
 import subprocess
 import sys
@@ -160,6 +161,21 @@ with new_files(Path(sys.argv[1])) as (stream,):
             self.assertFalse(first.exists())
             self.assertEqual(second.read_bytes(), b"original")
             self.assertEqual(list(Path(tmp).iterdir()), [second])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file modes")
+    def test_read_only_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "fixture"
+            reference = Path(tmp) / "reference"
+            original = os.umask(0o277)
+            try:
+                reference.write_bytes(bytes(17))
+                with new_files(output) as (stream,):
+                    stream.write(bytes(17))
+            finally:
+                os.umask(original)
+            self.assertEqual(output.stat().st_mode, reference.stat().st_mode)
+            self.assertEqual(output.read_bytes(), reference.read_bytes())
 
     def test_cleanup_after_publish(self):
         cleanup = tempfile.TemporaryDirectory.cleanup

@@ -78,15 +78,19 @@ public:
         if (const auto Slash = std::strrchr(Name, '/')) {
             Directory.assign(Name, Slash + 1);
         }
-        Directory += ".xdp-XXXXXX";
-        Path.reserve(Directory.size() + sizeof("/data"));
+        Directory += ".xpXXXXXX";
+        Path.reserve(Directory.size() + sizeof("/f"));
         if (!mkdtemp(Directory.data())) {
             throw std::runtime_error("cannot stage output");
         }
-        // Keep the file private until publication while preserving the
-        // creator's umask on the published link.
+        // The umask can clear owner search permission on a directory.
+        // Restore that permission without changing the mask for files.
+        if (chmod(Directory.c_str(), S_IRWXU)) {
+            rmdir(Directory.c_str());
+            throw std::runtime_error("cannot access staging directory");
+        }
         Path = Directory;
-        Path += "/data";
+        Path += "/f";
         auto File = std::fopen(Path.c_str(), "wbx");
         if (!File) {
             rmdir(Directory.c_str());

@@ -114,13 +114,20 @@ The encoder preserves embedded zeros and needs at most 128 bytes per query.
 A single PhPrefix index covers every length independently of the two-tier
 reference. The test checks each exact route ordinal with `Find`, then
 compares `Longest` and `LongestScalar` with the radix result on every
-probe. With `index=CHM`, full groups of 16 (AVX-512F) or 8 (AVX2, NEON or SVE2)
-eligible lengths use the parallel path in descending priority. The tail
-is scalar. The sorted fallback (`index=sorted`) uses scalar probes.
-`LongestScalar` uses the same projection and verification but evaluates
-one length at a time. The PhPrefix byte count includes the encoder,
+probe. Both paths check short keys and use PhPrefix's bitmap to rule
+out lengths. Sparse candidates use individual probes. With `index=CHM`,
+`Longest` can check dense groups of 16 lengths on AVX-512F or 8 on
+AVX2, NEON or SVE2. It checks the tail one length at a time.
+`LongestScalar` and the sorted fallback (`index=sorted`) use scalar
+probes throughout. The byte count includes the encoder, root filter,
 index, encoded verification keys and original ordinals. It excludes
 temporary construction buffers.
+
+Building with a SIMD target does not guarantee a vector probe. With the
+root filter from #185, Clang source coverage showed that the synthetic
+boundary test reached the vector candidate loop on AVX-512F and AVX2.
+Neither of the two snapshots above entered that loop on those builds.
+Use these replays for correctness checks.
 
 ## Synthetic exact keys
 

@@ -28,6 +28,9 @@ def new_files(*paths):
                     raise FileExistsError(path)
                 directory = scratch.enter_context(
                     TemporaryDirectory(dir=path.parent, prefix=".fixture-"))
+                if os.name == "posix":
+                    # The caller's umask may have removed write or search.
+                    os.chmod(directory, 0o700)
                 source = Path(directory) / path.name
                 files.append(opened.enter_context(source.open("xb")))
                 pending.append((source, path))

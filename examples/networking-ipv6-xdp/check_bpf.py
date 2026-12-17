@@ -3,6 +3,7 @@
 """Compile one static rule set and check the XDP section before offline replay."""
 
 import argparse
+import os
 import re
 import struct
 import subprocess
@@ -133,6 +134,20 @@ def check_rejections(args, out):
         print("Skipping file size limit for a wrapped emitter", flush=True)
         return
 
+    # Match direct file creation even if the mask restricts directories.
+    for mask in (0o027, 0o277):
+        reference = out / f"reference-{mask}"
+        original = os.umask(mask)
+        try:
+            reference.write_bytes(b"reference")
+            run(*args.emit, "chm", args.keys, header, image)
+        finally:
+            os.umask(original)
+        for path in (header, image):
+            if path.stat().st_mode != reference.stat().st_mode:
+                raise ValueError("unexpected output permissions")
+            path.unlink()
+
     # Permit the header but fail partway through the map. The next
     # exercise() call retries at the same two paths without a limit.
     import resource
@@ -140,10 +155,11 @@ def check_rejections(args, out):
     def limit_file_size():
         resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
 
+    before = set(out.iterdir())
     result = subprocess.run([*args.emit, "chm", args.keys, header, image],
                             capture_output=True, preexec_fn=limit_file_size)
     if (result.returncode != 1 or b"failed to write output" not in result.stderr
-            or header.exists() or image.exists()):
+            or set(out.iterdir()) != before):
         raise ValueError("failed to clean up size-limited outputs")
 
 
