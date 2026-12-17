@@ -252,19 +252,27 @@ endif()
 if(WIN32 AND (NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_WIDE))
     get_target_property(core_type PerfectHash::PerfectHashOnlineCore TYPE)
     if(core_type STREQUAL "SHARED_LIBRARY")
-        # Both checks normally share an output directory. Copy the runtime
-        # once per build, including builds which do not relink either check.
-        add_custom_target(route-runtime
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:route-check>"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                    "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
-                    "$<TARGET_FILE_DIR:route-check>" VERBATIM)
+        # Serialize copies in case both checkers share a directory.
+        # Run on incremental builds even if neither executable relinks.
+        set(checkers "")
         if(NETWORKING_TEST_PHPREFIX)
-            add_dependencies(route-check route-runtime)
+            list(APPEND checkers route-check)
         endif()
         if(NETWORKING_TEST_WIDE)
-            add_dependencies(wide-check route-runtime)
+            list(APPEND checkers wide-check)
         endif()
+        set(copy_commands "")
+        foreach(checker IN LISTS checkers)
+            list(APPEND copy_commands
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${checker}>"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                        "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
+                        "$<TARGET_FILE_DIR:${checker}>")
+        endforeach()
+        add_custom_target(route-runtime ${copy_commands} VERBATIM)
+        foreach(checker IN LISTS checkers)
+            add_dependencies(${checker} route-runtime)
+        endforeach()
     endif()
 endif()
 

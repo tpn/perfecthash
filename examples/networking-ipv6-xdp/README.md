@@ -170,7 +170,9 @@ exclusive rename. This requires Windows rename semantics, Linux
 `RENAME_EXCL`, including support in the C library and filesystem.
 On Windows the writers hold a directory handle that prevents renaming
 the scratch directory until close. The generator publishes the set by
-renaming that handle without replacing an existing destination.
+renaming that handle without replacing an existing destination. Use
+ordinary Windows filenames without reserved names, trailing spaces
+or trailing periods.
 On POSIX the writer stages the set inside a private `.fixture-*`
 directory. It claims the completed set under a fresh name and checks
 its identity before publishing. Give the writer exclusive use of this

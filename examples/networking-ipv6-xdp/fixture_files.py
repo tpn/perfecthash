@@ -163,9 +163,43 @@ def output_parent(path):
 
 
 @contextmanager
-def windows_directory(path, prefix, names):
+def scratch_acl(kernel, private):
+    """Match mkdir(mode=0o700) for a private Windows extraction area."""
+    from ctypes import wintypes as win
+
+    if not private:
+        yield None
+        return
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    convert = security.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = (win.LPCWSTR, win.DWORD, ctypes.POINTER(win.LPVOID), win.LPVOID)
+    release = kernel.LocalFree
+    release.argtypes = (win.LPVOID,)
+    release.restype = win.LPVOID
+    # Protected DACL, full control for System, administrators and owner.
+    policy = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"
+    descriptor = win.LPVOID()
+    if not convert(policy, 1, ctypes.byref(descriptor), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield descriptor
+    finally:
+        release(descriptor)
+
+
+@contextmanager
+def windows_directory(path, prefix, names, *, private=False):
     """Create and lock a Windows scratch directory in one operation."""
     from ctypes import wintypes as win
+
+    import msvcrt
+
+    # Native rename does not perform Win32 name normalization.
+    reserved = (os.path.isreserved(path.name) if hasattr(os.path, "isreserved")
+                else path.is_reserved())
+    if (not path.name or path.name.endswith((" ", ".")) or reserved or
+            any(ord(char) < 32 or char in '<>:"|?*' for char in path.name)):
+        raise ValueError("expected a regular Windows output name")
 
     # Resolve junctions once. Use this canonical path for file writes
     # and a handle to its parent for directory creation and publication.
@@ -196,11 +230,12 @@ def windows_directory(path, prefix, names):
                       win.DWORD, win.DWORD, win.LPVOID, win.DWORD)
     update = nt.NtSetInformationFile
     update.argtypes = (win.HANDLE, win.LPVOID, win.LPVOID, win.DWORD, win.DWORD)
-    # FILE_ADD_SUBDIRECTORY | FILE_TRAVERSE, no delete sharing,
+    # Add subdirectory, traverse and read attributes, no delete sharing,
     # OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS.
-    root = create(str(base), 0x24, 3, None, 3, 0x02000000, None)
+    root = create(str(base), 0xa4, 3, None, 3, 0x02000000, None)
     if root == win.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
+    root_fd = None
     handle = win.HANDLE()
     io = (win.LPVOID * 2)()  # IO_STATUS_BLOCK
     discard = True
@@ -227,14 +262,20 @@ def windows_directory(path, prefix, names):
         parent.check(path)
 
     try:
+        # open_osfhandle transfers ownership of the handle to the fd.
+        root_fd = msvcrt.open_osfhandle(root, os.O_RDONLY)
+        if not os.path.samestat(parent.info, os.fstat(root_fd)):
+            raise OSError("output handle changed")
         parent.check(path)
         length = 2 * len(directory.name)  # ASCII scratch name
         name = UnicodeString(length, length + 2, directory.name)
         attributes = Attributes(ctypes.sizeof(Attributes), root, ctypes.pointer(name))
         # DELETE | SYNCHRONIZE, no delete sharing, FILE_CREATE,
         # FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT.
-        status = mkdir(ctypes.byref(handle), 0x110000, ctypes.byref(attributes),
-                       io, None, 0, 3, 2, 0x21, None, 0)
+        with scratch_acl(kernel, private) as security:
+            attributes.security = security
+            status = mkdir(ctypes.byref(handle), 0x110000, ctypes.byref(attributes),
+                           io, None, 0, 3, 2, 0x21, None, 0)
         if status < 0:
             raise ctypes.WinError(nt.RtlNtStatusToDosError(status))
         try:
@@ -251,13 +292,16 @@ def windows_directory(path, prefix, names):
     finally:
         if handle.value:
             close(handle)
-        close(root)
+        if root_fd is None:
+            close(root)
+        else:
+            os.close(root_fd)
 
 
 @contextmanager
 def staging_area(path):
     if os.name == "nt":
-        with windows_directory(path, ".fixture-", (path.name,)) as area:
+        with windows_directory(path, ".fixture-", (path.name,), private=True) as area:
             stage, parent, _ = area
             yield stage / path.name, parent, None, None
         return

@@ -240,6 +240,7 @@ void Benchmark(Char **Args, unsigned Width)
     const auto Routes = Read(Args[2], Width);
     const auto Tests = MakeStreams(Routes, Width, Queries);
     std::ostringstream Csv;
+    Csv.exceptions(std::ios::badbit | std::ios::failbit);
     Csv << "platform,family,workload,method,keys,queries,misses,build_ns,"
            "pass_ns,bytes,checksum\n";
     Run Trial{Csv, Platform, Width == 4 ? "ipv4" : "ipv6", Routes, Tests,

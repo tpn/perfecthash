@@ -712,6 +712,45 @@ with new_files(Path(sys.argv[1])) as (stream,):
             finally:
                 os.chdir(previous)
 
+    @unittest.skipUnless(os.name == "nt", "Windows directory handles")
+    def test_windows_parent_replaced_before_open(self):
+        from fixture_files import Parent
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            original = root / "original"
+            original.mkdir()
+            previous = os.getcwd()
+
+            def move(fd, info):
+                # Keep the relative path pointing at the original
+                # directory while replacing the resolved path.
+                os.chdir(root)
+                original.rename(root / "moved")
+                original.mkdir()
+                os.chdir(root / "moved")
+                return Parent(fd, info)
+
+            try:
+                os.chdir(original)
+                with patch("fixture_files.Parent", move):
+                    with self.assertRaisesRegex(OSError, "output handle changed"):
+                        with rule_files(Path("rules"), ("first",)):
+                            self.fail("opened a replacement directory")
+            finally:
+                os.chdir(previous)
+            self.assertEqual(list(original.iterdir()), [])
+            self.assertEqual(list((root / "moved").iterdir()), [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows filename normalization")
+    def test_windows_ambiguous_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for leaf in ("rules.", "rules ", "rules:stream"):
+                with self.assertRaises(ValueError):
+                    with rule_files(Path(tmp) / leaf, ("first",)):
+                        self.fail("accepted ambiguous destination")
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_close_failure(self):
         @contextmanager
         def failing_close(path, fd):

@@ -542,6 +542,7 @@ try {
     }
     const auto Batches = Workloads(Input, Family == "host128", Count);
     std::ostringstream Csv;
+    Csv.exceptions(std::ios::badbit | std::ios::failbit);
     Run Trial{Csv, Platform, Family, Input, Batches, Reps};
     Csv << "platform,family,workload,method,keys,queries,misses,build_ns,"
                  "pass_ns,bytes,checksum\n";
