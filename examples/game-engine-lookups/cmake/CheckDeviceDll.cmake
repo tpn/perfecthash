@@ -2,30 +2,38 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Resolve the tool during configuration, even for a source-built DLL.
-get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
-if(CMAKE_SCRIPT_MODE_FILE AND configured_dumpbin)
-    # The original linker directory can point back to the configured tool.
-    find_program(_ph_dumpbin NAMES dumpbin PATHS "${linker_dir}")
-    # CMAKE_PROGRAM_PATH in the build environment can mask the shell tool.
-    find_program(_ph_shell_dumpbin NAMES dumpbin PATHS ENV PATH NO_DEFAULT_PATH)
-    if(_ph_shell_dumpbin STREQUAL configured_dumpbin)
-        set(_ph_shell_dumpbin "")
+function(ph_find_inspectors)
+    # Each inspector is optional even when the caller requires finds.
+    set(CMAKE_FIND_REQUIRED FALSE)
+    get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
+    if(CMAKE_SCRIPT_MODE_FILE AND configured_dumpbin)
+        # The original linker directory can point back to the configured tool.
+        find_program(_ph_dumpbin NAMES dumpbin PATHS "${linker_dir}")
+        # CMAKE_PROGRAM_PATH in the build environment can mask the shell tool.
+        find_program(_ph_shell_dumpbin NAMES dumpbin PATHS ENV PATH NO_DEFAULT_PATH)
+        if(_ph_shell_dumpbin STREQUAL configured_dumpbin)
+            set(_ph_shell_dumpbin "")
+        endif()
+    else()
+        if(NOT EXISTS "${_ph_dumpbin}")
+            unset(_ph_dumpbin CACHE)
+        endif()
+        find_program(_ph_dumpbin NAMES dumpbin HINTS "${linker_dir}")
     endif()
-else()
-    if(NOT EXISTS "${_ph_dumpbin}")
-        unset(_ph_dumpbin CACHE)
-    endif()
-    find_program(_ph_dumpbin NAMES dumpbin HINTS "${linker_dir}")
-endif()
 
-# Honor toolchain and CMake program search paths independently of PATH.
-foreach(name IN ITEMS llvm_objdump objdump)
-    if(NOT EXISTS "${_ph_${name}}")
-        unset(_ph_${name} CACHE)
-    endif()
-endforeach()
-find_program(_ph_llvm_objdump NAMES llvm-objdump)
-find_program(_ph_objdump NAMES objdump)
+    # Honor toolchain and CMake program search paths independently of PATH.
+    foreach(name IN ITEMS llvm_objdump objdump)
+        if(NOT EXISTS "${_ph_${name}}")
+            unset(_ph_${name} CACHE)
+        endif()
+    endforeach()
+    find_program(_ph_llvm_objdump NAMES llvm-objdump)
+    find_program(_ph_objdump NAMES objdump)
+    foreach(name IN ITEMS _ph_dumpbin _ph_shell_dumpbin _ph_llvm_objdump _ph_objdump)
+        set(${name} "${${name}}" PARENT_SCOPE)
+    endforeach()
+endfunction()
+ph_find_inspectors()
 
 # GNU and LLVM use different headings. Imports in adjacent sections
 # must never satisfy an export check, regardless of their order.

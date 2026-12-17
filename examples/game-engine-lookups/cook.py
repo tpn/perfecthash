@@ -262,11 +262,45 @@ def stage_solver(directory, exe, cudart):
     # isolated application directory for both the probe and the solves.
     if not re.fullmatch(r"cudart64_[0-9]+[.]dll", cudart.name.lower()):
         raise ValueError("expected a Windows cudart64 DLL")
-    for file in (exe, exe.parent / "PerfectHash.dll",
-                 exe.parent / "PerfectHashCuda.dll"):
-        shutil.copyfile(file, directory / file.name)
-    shutil.copyfile(cudart, directory / cudart.name.lower())
+    for name in ("PerfectHash.dll", "PerfectHashCuda.dll"):
+        if not (exe.parent / name).is_file():
+            raise ValueError(f"missing {name} beside {exe}")
+    shutil.copyfile(exe, directory / exe.name)
+    # Preserve application-local dependencies, including MSVC runtime
+    # DLLs. Never carry a competing CUDA runtime into the new directory.
+    for file in exe.parent.iterdir():
+        if (file.suffix.lower() == ".dll" and file.is_file()
+                and not file.name.lower().startswith("cudart")):
+            shutil.copyfile(file, directory / file.name)
+    name = cudart.name.lower()
+    shutil.copyfile(cudart, directory / name)
+    # A different import name could silently pick up a DLL from PATH.
+    inspector = Path(__file__).resolve().parent / "cmake" / "RequireDeviceDll.cmake"
+    command = [os.environ.get("GAME_CMAKE", "cmake"),
+               f"-DDLL={(directory / 'PerfectHashCuda.dll').as_posix()}",
+               f"-Druntime_name={name}"]
+    for option in ("configured_dumpbin", "configured_llvm_objdump",
+                   "configured_objdump", "CMAKE_OBJDUMP"):
+        if tool := os.environ.get("GAME_" + option.upper()):
+            command.append(f"-D{option}={tool}")
+    subprocess.run([*command, "-P", inspector], check=True, timeout=60)
     return directory / exe.name
+
+
+def stage_linux_runtime(runtime_dir, cudart):
+    # Neither the SDK nor the toolkit directory should shadow
+    # the other's selected files. Expose only the SONAME links
+    # referring to this runtime for the lifetime of the cook.
+    selected = cudart.resolve(strict=True)
+    if not selected.is_file():
+        raise ValueError(f"expected CUDA runtime file at {cudart}")
+    for parent in {cudart.absolute().parent, selected.parent}:
+        for path in parent.glob("libcudart.so*"):
+            if (re.fullmatch(r"libcudart[.]so(?:[.][0-9]+)*", path.name)
+                    and path.is_file() and path.samefile(selected)):
+                link = runtime_dir / path.name
+                if not link.exists():
+                    link.symlink_to(selected)
 
 
 def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=None):
@@ -282,20 +316,8 @@ def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=No
         elif cudart is not None:
             if sys.platform != "linux":
                 raise ValueError("--cudart requires Linux or Windows")
-            # Neither the SDK nor the toolkit directory should shadow
-            # the other's selected files. Expose only the SONAME links
-            # referring to this runtime for the lifetime of the cook.
             runtime_dir = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-            selected = cudart.resolve(strict=True)
-            if not selected.is_file():
-                raise ValueError(f"expected CUDA runtime file at {cudart}")
-            for parent in {cudart.absolute().parent, selected.parent}:
-                for path in parent.glob("libcudart.so*"):
-                    if (re.fullmatch(r"libcudart[.]so(?:[.][0-9]+)*", path.name)
-                            and path.is_file() and path.samefile(selected)):
-                        link = runtime_dir / path.name
-                        if not link.exists():
-                            link.symlink_to(selected)
+            stage_linux_runtime(runtime_dir, cudart)
         env, library = solver_environment(exe, library_dir, runtime_dir)
         verify_solver(exe, env, library, root, cudart)
         write_scene(root, exe, dim, keys, env, create)

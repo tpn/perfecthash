@@ -19,7 +19,8 @@ import numpy as np
 from test_cpu import check_output_error
 
 from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys,
-                  read_metrics, solver_environment, spread)
+                  read_metrics, solver_environment, spread, stage_linux_runtime,
+                  stage_solver)
 
 
 def check_cudart(args, directory):
@@ -50,8 +51,11 @@ def check_cudart(args, directory):
 def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
     # Keep the real solver environment and vary the expected file. This
     # exercises each mismatch even when the solver has a fixed RPATH.
-    env, library = solver_environment(exe, library_dir)
     root.mkdir()
+    runtime = root / "selected"
+    runtime.mkdir()
+    stage_linux_runtime(runtime, cudart)
+    env, library = solver_environment(exe, library_dir, runtime)
     unused = root / "unused"
     for mismatch in SDK_LIBRARIES:
         other = root / mismatch
@@ -63,7 +67,7 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
                 (other / name).symlink_to(library / name)
         with patch("cook.solver_environment", return_value=(env, other)):
             try:
-                cook(unused, exe, 256, other, create=True)
+                cook(unused, exe, 256, other, create=True, cudart=cudart)
             except ValueError as error:
                 expected = f"expected {other / mismatch}"
                 if unused.exists() or expected not in str(error):
@@ -76,13 +80,14 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
     other = root / "runtime" / "other-cudart.so"
     other.parent.mkdir()
     shutil.copyfile(cudart, other)
-    try:
-        cook(unused, exe, 256, library_dir, cudart=other, create=True)
-    except ValueError as error:
-        if unused.exists() or f"expected {other}" not in str(error):
-            raise
-    else:
-        raise ValueError("accepted competing solver CUDA runtime")
+    with patch("cook.solver_environment", return_value=(env, library)):
+        try:
+            cook(unused, exe, 256, library_dir, cudart=other, create=True)
+        except ValueError as error:
+            if unused.exists() or f"expected {other}" not in str(error):
+                raise
+        else:
+            raise ValueError("accepted competing solver CUDA runtime")
 
     # The negative client expects a separate copy of the same library.
     # Use the normal loader paths even with a fixed RPATH or sanitizers.
@@ -93,6 +98,20 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
     error = b"CompactPilot requires the configured SDK runtime"
     if result.returncode != 1 or result.stdout or error not in result.stderr:
         raise ValueError("spatial client accepted the wrong CUDA library")
+
+
+def check_windows_staging(root, exe, cudart):
+    # Check the staging path even on a GPU SDK linked to static cudart.
+    # The PE parser has a separate fixture with a shared runtime import.
+    stage = root / "check-stage"
+    stage.mkdir()
+    extra = exe.parent / "local.dll"
+    extra.write_bytes(b"local")
+    staged = stage_solver(stage, exe, cudart)
+    if ((staged.parent / extra.name).read_bytes() != b"local" or
+            (staged.parent / cudart.name.lower()).read_bytes() != cudart.read_bytes()):
+        raise ValueError("incorrect solver dependencies")
+    extra.unlink()
 
 
 def check_diagnostics(bench, root, exe, library_dir):
@@ -264,6 +283,7 @@ if __name__ == "__main__":
                 shutil.copyfile(file, other / file.name)
             (other / selected.name.lower()).touch()
             exe = other / exe.name
+            check_windows_staging(directory, exe, selected)
         if sys.platform == "linux":
             if args.readelf:
                 check_cudart(args, directory)
@@ -285,7 +305,7 @@ if __name__ == "__main__":
                 selected.symlink_to(args.cudart)
             # check_cudart left a competing runtime in directory.
             settings["LD_LIBRARY_PATH"] = os.pathsep.join(filter(
-                None, (str(other), str(directory), os.environ.get("LD_LIBRARY_PATH"))))
+                None, (str(directory), str(other), os.environ.get("LD_LIBRARY_PATH"))))
         with patch.dict(os.environ, settings):
             child, _ = solver_environment(exe, args.library_dir)
             if "PH_VERIFY_CUDA_BATCH" in child:

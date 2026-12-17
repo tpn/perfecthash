@@ -208,7 +208,11 @@ the SDK directory and the CUDA runtime.
 
 On Windows `--cudart` stages a private copy of the solver next to the
 selected DLL. Use an installed `PerfectHashCreate.exe` with matching
-`PerfectHash.dll` and `PerfectHashCuda.dll` beside it. The probe and
+`PerfectHash.dll` and `PerfectHashCuda.dll` beside it. The cooker keeps
+application-local DLLs except for older CUDA runtimes. Keep CMake
+and a PE inspector available so it can check the plugin’s imported
+runtime name. A plugin linked to the static runtime continues using
+its built-in code regardless of the selected client DLL. The probe and
 measured solves use this same private directory, so an old runtime
 beside the installed solver cannot override the selected file.
 Staging takes place before setup timing. Without `--cudart`, Windows

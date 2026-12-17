@@ -80,7 +80,7 @@ endif()
         common = [sys.argv[1], f"-Dmodule={module.as_posix()}", f"-DDLL={dll.as_posix()}"]
         tool = Path(tmp) / ("llvm-objdump.exe" if sys.platform == "win32" else "llvm-objdump")
         tool.touch(mode=0o755)
-        core = [*common, "-Dcheck_core=ON", f"-Dfallback={tool.as_posix()}",
+        core = [*common, "-DCMAKE_FIND_REQUIRED=ON", "-Dcheck_core=ON", f"-Dfallback={tool.as_posix()}",
                 f"-DCMAKE_PROGRAM_PATH={tool.parent.as_posix()}"]
         subprocess.run([*core, "-Dbatch=PhOnlineJitFind128Batch", "-P", script],
                        check=True)

@@ -475,5 +475,13 @@ if(GAME_CUDA)
         set_tests_properties(game.spatial game.shader.cuda PROPERTIES
             ENVIRONMENT "CUDA_LAUNCH_BLOCKING=0"
             LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
+        if(WIN32)
+            set_property(TEST game.spatial APPEND PROPERTY ENVIRONMENT
+                "GAME_CMAKE=${CMAKE_COMMAND}"
+                "GAME_CONFIGURED_DUMPBIN=${_ph_dumpbin}"
+                "GAME_CONFIGURED_LLVM_OBJDUMP=${_ph_llvm_objdump}"
+                "GAME_CONFIGURED_OBJDUMP=${_ph_objdump}"
+                "GAME_CMAKE_OBJDUMP=${CMAKE_OBJDUMP}")
+        endif()
     endif()
 endif()
