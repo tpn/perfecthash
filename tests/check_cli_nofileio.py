@@ -130,12 +130,22 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # A single nonzero weight pins the shift unless an explicit seed
     # byte overrides it. GraphImpl 1 can only use the ordinary graph.
-    weights = ",".join("1" if n == 1 else "0" for n in range(32))
-    weighted = [f"--Seed3Byte{byte}MaskCounts={weights}" for byte in (1, 2)]
-    solve(create, pair, root / "weighted-pair", *pinned[:-1], *weighted,
-          "--Seeds=1,1")
-    solve(create, pair, root / "override-pair", *pinned[:-1], *weighted,
-          "--GraphImpl=1", "--Seeds=1,1,32")
+    for shift in (0, 1):
+        weights = ",".join("1" if n == shift else "0" for n in range(32))
+        weighted = [f"--Seed3Byte{byte}MaskCounts={weights}" for byte in (1, 2)]
+        solve(create, pair, root / f"weighted-{shift}", *pinned[:-1],
+              *weighted, "--Seeds=1,1")
+        override = 32 if shift else 1
+        solve(create, pair, root / f"override-{shift}", *pinned[:-1],
+              *weighted, "--GraphImpl=1", f"--Seeds=1,1,{override}")
+
+    # Both keys give edge (0, 15) on the first graph. The pinned
+    # products separate after growth, without a self-loop at either size.
+    count = solve(create, pair, root / "duplicate-edge", "--NoFileIo",
+                  "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=1",
+                  "--Seeds=67108864,4160749568,27", hash_name="MultiplyShiftRX")
+    if count != 32:
+        raise AssertionError(count)
 
     # At 16 vertices key 1 loops. Ordinary growth to 32 fixes it,
     # whereas a split still maps keys 2 and 5 to the same edge at 32.

@@ -732,6 +732,12 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   solve(keys, PhOnlineJitHashMultiplyShiftR, {1, 1, 0x2020}, split);
   solve(keys, PhOnlineJitHashMultiplyShiftR, {2, 2, 0x0101}, split);
   solve(keys, PhOnlineJitHashMultiplyShiftR, {2, 2, 1}, split);
+  // With no rotation, either even multiplier zeros the high-bit key.
+  // The first multiplier on one leg is free in each of these cases.
+  solve(keys, PhOnlineJitHashMulshrolate4RX,
+        {0, 0x02000000, 0x00202000, 2, 2}, split);
+  solve(keys, PhOnlineJitHashMulshrolate4RX,
+        {0x02000000, 0, 0x00202000, 2, 2}, split);
   solve(keys, PhOnlineJitHashMulshrolate4RX, {1, 1, 0x060600, 1, 1}, split);
 
   solve(keys, PhOnlineJitHashMulshrolate4RX,

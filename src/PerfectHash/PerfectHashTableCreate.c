@@ -101,8 +101,7 @@ PhFixedSeedByte(
 static
 BOOLEAN
 PhProjectionForcesCycle(
-    _In_ PPERFECT_HASH_TABLE Table,
-    _In_ BOOLEAN StartingGraph
+    _In_ PPERFECT_HASH_TABLE Table
     )
 {
     PPERFECT_HASH_KEYS Keys = Table->Keys;
@@ -151,6 +150,23 @@ PhProjectionForcesCycle(
             Counts.Byte2 = PhFixedSeedByte(Context->Seed3Byte2MaskCounts, 2);
         }
         Values[2] = Counts.AsULong;
+    }
+
+    //
+    // Multiplication commutes across a fixed zero rotation. If only
+    // the last multiplier is pinned, put it first so that the zero
+    // product test below also works for a free initial multiplier.
+    //
+
+    if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+        if (!Values[0] && Counts.Byte2 && !(Counts.Byte2 & 31u)) {
+            Values[0] = Values[3];
+            Values[3] = 0;
+        }
+        if (!Values[1] && Counts.Byte3 && !(Counts.Byte3 & 31u)) {
+            Values[1] = Values[4];
+            Values[4] = 0;
+        }
     }
 
     //
@@ -237,9 +253,9 @@ PhProjectionForcesCycle(
     }
 
     //
-    // Test at the starting or largest reachable And graph. Equal
-    // vertices at the largest size coincide at every smaller power
-    // of two as well. Both CHM solvers start with at least eight
+    // Test at the largest reachable And graph. Equal vertices there
+    // coincide at every smaller power of two as well.
+    // Both CHM solvers start with at least eight
     // edges and twice as many vertices.
     // Use the resolved sidecar size unless initial resizes override
     // it. Those resizes already count towards the limit.
@@ -267,9 +283,7 @@ PhProjectionForcesCycle(
         // Zero disables the Chm02 resize threshold.
         //
 
-        if (StartingGraph) {
-            Limit = Initial;
-        } else if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
+        if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
             if (!Threshold) {
                 Limit = Initial;
             } else if (Cap && Limit > Initial) {
@@ -745,7 +759,7 @@ Return Value:
     //
 
     if (!Table->IndexImplString) {
-        Result = (PhProjectionForcesCycle(Table, FALSE) ?
+        Result = (PhProjectionForcesCycle(Table) ?
                   PH_E_NOT_IMPLEMENTED : PH_E_NO_INDEX_IMPL_C_STRING_FOUND);
         goto Error;
     }
@@ -820,7 +834,7 @@ Return Value:
     //
 
     if (CheckProjection && !Table->State.UsingBipartite &&
-        PhProjectionForcesCycle(Table, FALSE)) {
+        PhProjectionForcesCycle(Table)) {
         if (Table->GraphImpl != 3 || IsModulusMasking(MaskFunctionId) ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
@@ -828,26 +842,11 @@ Return Value:
         }
         Table->TableCreateFlags.UseBipartiteGraph = TRUE;
         Table->State.UsingBipartite = TRUE;
-        if (Table->State.UseDefaultResizeThreshold) {
-            Context->ResizeTableThreshold =
-                BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
-        }
-
         CompletePerfectHashTableInitialization(Table);
         if (!Table->IndexImplString) {
             Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
             goto CloseTableSizeFile;
         }
-    } else if (CheckProjection && !Table->State.UsingBipartite &&
-               Table->State.UseDefaultResizeThreshold &&
-               PhProjectionForcesCycle(Table, TRUE)) {
-        //
-        // A pinned self-loop can disappear after growth. Keep both
-        // legs at full width but bound retries at the smaller size.
-        //
-
-        Context->ResizeTableThreshold =
-            BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
     }
 
     //
@@ -1494,14 +1493,21 @@ Return Value:
     // If no resize threshold or resize limit has been set, use the defaults.
     //
 
-    Table->State.UseDefaultResizeThreshold = (
-        !SawResizeThreshold && !SawFixedAttempts && !SawMinAttempts &&
-        !SawMaxAttempts && !Table->TableCreateFlags.FindBestGraph
-    );
     if (!SawResizeThreshold) {
-        if (Table->State.UseDefaultResizeThreshold &&
-            (Table->TableCreateFlags.UseBipartiteGraph ||
-             Table->TableCreateFlags.UseFastRange)) {
+        //
+        // Pinned seeds can repeat the same cycle or duplicate edge
+        // until the graph grows. Bound retries on new projections
+        // even if the first graph has no self-loop.
+        //
+
+        if ((Table->TableCreateFlags.UseBipartiteGraph ||
+             Table->TableCreateFlags.UseFastRange ||
+             (Context->UserSeeds && Table->Keys->State.HasNewProjection &&
+              IsGoodPerfectHashHashFunctionId(Table->HashFunctionId))) &&
+            !SawFixedAttempts &&
+            !SawMinAttempts &&
+            !SawMaxAttempts &&
+            !Table->TableCreateFlags.FindBestGraph) {
             Context->ResizeTableThreshold =
                 BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
         } else {
