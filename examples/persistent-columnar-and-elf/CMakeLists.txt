@@ -73,7 +73,12 @@ function(check_launch language config)
         set(CMAKE_CUDA_STANDARD 17)
         set(CMAKE_CUDA_STANDARD_REQUIRED YES)
         set(CMAKE_CUDA_RUNTIME_LIBRARY Shared)
-        set(CMAKE_REQUIRED_LIBRARIES CUDA::cudart)
+        # Older try_run projects cannot import an alias from the caller.
+        get_target_property(runtime_target CUDA::cudart ALIASED_TARGET)
+        if(runtime_target STREQUAL "runtime_target-NOTFOUND")
+            set(runtime_target CUDA::cudart)
+        endif()
+        set(CMAKE_REQUIRED_LIBRARIES "${runtime_target}")
         # Retain the runtime even with --as-needed. Take an address so
         # no CUDA API calls or working GPU are required at configure time.
         set(probe [[
