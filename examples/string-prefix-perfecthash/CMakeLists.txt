@@ -8,39 +8,32 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
 find_package(PerfectHash CONFIG REQUIRED)
 
-include(CMakePushCheckState)
-include(CheckCXXSourceCompiles)
-function(check_string_sdk)
-    # Require a successful link even if the toolchain normally probes
-    # compilation only. Leave the caller's try-compile mode unchanged.
-    cmake_push_check_state(RESET)
-    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
-    set(CMAKE_REQUIRED_LIBRARIES PerfectHash::PerfectHashOnlineCore)
-    unset(PH_STRING_SDK CACHE)
-    check_cxx_source_compiles([=[
-        #include <PerfectHash/PerfectHashOnlineJit.h>
-        int main() {
-            PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
-            auto volatile Create = &PhOnlineJitCreateTable32Ex;
-            auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
-            auto volatile Data = &PhOnlineJitGetCudaTableData;
-            auto volatile Free = &PhOnlineJitFreeCudaTableData;
-            D.Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
-            return !(Create && Get && Data && Free && D.Flags);
-        }
-    ]=] PH_STRING_SDK)
-    cmake_pop_check_state()
-    if(NOT PH_STRING_SDK)
-        message(FATAL_ERROR "PhString needs fixed-size creation and CHM export. "
-            "Install the online-rawdog-jit SDK from this revision (see README.md).")
-    endif()
-endfunction()
-check_string_sdk()
+include(cmake/PhStringCheckSDK.cmake)
+ph_string_check_sdk(ph_string_sdk_ok)
+if(NOT ph_string_sdk_ok)
+    message(FATAL_ERROR "PhString needs fixed-size creation and CHM export. "
+        "Install the online-rawdog-jit SDK from this revision (see README.md).")
+endif()
 
+include(GNUInstallDirs)
 add_library(PhString STATIC src/PhString.cpp)
+set_target_properties(PhString PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(PhString::PhString ALIAS PhString)
 target_compile_features(PhString PUBLIC cxx_std_17)
-target_include_directories(PhString PUBLIC include)
+target_include_directories(PhString PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(PhString PUBLIC PerfectHash::PerfectHashOnlineCore)
+
+set(ph_string_package "${CMAKE_INSTALL_LIBDIR}/cmake/PhString")
+install(TARGETS PhString EXPORT PhStringTargets
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}/PhString/$<CONFIG>")
+install(FILES include/PerfectHash/PhString.h include/PerfectHash/PhString.hpp
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/PerfectHash")
+install(EXPORT PhStringTargets NAMESPACE PhString::
+    DESTINATION "${ph_string_package}")
+install(FILES cmake/PhStringConfig.cmake cmake/PhStringCheckSDK.cmake
+    DESTINATION "${ph_string_package}")
 
 option(PH_STRING_ABSL "Compare exact lookup with Abseil" OFF)
 option(PH_STRING_NTFS "Compare gperf and Frozen on the 16 NTFS keys" OFF)

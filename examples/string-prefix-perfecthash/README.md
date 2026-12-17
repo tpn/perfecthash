@@ -15,7 +15,72 @@ cmake --build build-strings --config Release
 ctest --test-dir build-strings -C Release --output-on-failure
 ```
 
-Link the static target `PhString`. See `src/TestC.c` for C or use C++17.
+## Consume the installed library
+
+Install the static library and both headers, then point a separate
+project at both installation prefixes. The online SDK remains a runtime
+dependency. Use headers and binaries from the same SDK build, including
+the DLL or shared library on the runtime search path. CMake checks for
+the flag declaration and required exports. An older library can expose
+the same symbols and reject the flag at runtime. The installed test
+creates tables to check the runtime as well.
+On MSVC, build and install each configuration you consume, using the same
+runtime and iterator debug settings. To add Debug to a multi-config
+installation, repeat the build and install with `--config Debug` and the
+same prefix. For a Release-only installation, limit the consuming Visual
+Studio project to `-DCMAKE_CONFIGURATION_TYPES=Release`. The imported
+target keeps Debug and Release archives separate by default on MSVC.
+Install custom configurations by name or map them to ABI-compatible
+archives. The mapping initializes all imported targets created afterward,
+including the SDK. For example, if a Profile build uses a RelWithDebInfo
+PhString archive and a Release SDK, use an ordered list before loading
+either package.
+
+```cmake
+set(CMAKE_MAP_IMPORTED_CONFIG_PROFILE RelWithDebInfo Release)
+find_package(PhString CONFIG REQUIRED)
+```
+
+To check a relocated Release installation from a POSIX shell, run
+
+```sh
+(
+    set -e
+    root=$(mktemp -d "$PWD/ph-install.XXXXXXXX")
+    cmake --install build-strings --config Release --prefix "$root/strings"
+    cmake -E rename "$root/strings" "$root/relocated"
+    cmake -S examples/string-prefix-perfecthash/tests/installed \
+        -B "$root/app" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CONFIGURATION_TYPES=Release \
+        -DCMAKE_PREFIX_PATH="$root/relocated;$PWD/sdk"
+    cmake --build "$root/app" --config Release
+    ctest --test-dir "$root/app" -C Release --output-on-failure
+)
+```
+
+To check MSVC archive selection with a multi-config Visual Studio
+generator, start with the same Release-only installation. Configure
+the installed test in a fresh directory with
+`-DCMAKE_CONFIGURATION_TYPES=Debug`. Generation should reject the
+missing Debug location for `PhString::PhString`. Build and install
+PhString with `--config Debug` into the same prefix, then repeat in a
+new consumer directory with `"-DCMAKE_CONFIGURATION_TYPES=Debug;Release"`.
+Build and run CTest once per configuration. For single-config Ninja,
+use separate build directories with `-DCMAKE_BUILD_TYPE=Debug` and
+`-DCMAKE_BUILD_TYPE=Release` for both PhString and the consumer.
+
+In the application CMake project, enable C++ for linking even if the
+entry point is C. For example, to build an application in `main.c` use
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(my_app LANGUAGES C CXX)
+find_package(PhString CONFIG REQUIRED)
+add_executable(my_app main.c)
+target_link_libraries(my_app PRIVATE PhString::PhString)
+```
+
+See `src/TestC.c` for the C interface, or use the C++17 owner.
 
 ```cpp
 #include <PerfectHash/PhString.hpp>
@@ -43,8 +108,27 @@ budget is exhausted.
 
 The compiler target selects scalar, AVX2, AVX-512F, NEON or SVE2 at build
 time. Target only instructions available on the machine running the binary.
-Prefix search processes full blocks of eligible lengths in priority order
-and scans the remainder. Work grows with the number of populated lengths.
+
+Prefix search checks short terminals first. The empty key has its own ID.
+A direct first-byte table holds one-byte IDs and bounds a sorted search
+for a second byte. Shortest match can stop here. Longest match keeps the
+best short ID in case no longer key matches.
+
+For lengths of three or more, a bitmap column maps the first three bytes
+to a mask of possible lengths. Up to seven more columns intersect pairs
+at offsets (3, 4), (7, 8), through (27, 28). The columns occupy at most
+16 KiB. A key too short for a pair sets its bit in every bucket of that
+column. A query never reads a pair beyond its end. Hash collisions can
+keep extra lengths alive. Only exact verification can accept a long key.
+
+A 256-byte table counts how many long lengths fit each query through
+255 bytes. Larger queries can use binary search after filtering.
+An empty mask skips the graph. With up to 64 eligible long lengths,
+sparse masks visit candidates in match order. Bits are shared modulo 64.
+If more than 64 long lengths fit the query, a nonempty mask triggers the
+full eligible scan. This scan and the
+dense case can use SIMD. `LongestScalar` shares the filter and omits the
+parallel length scan.
 
 On Windows the build stages the SDK DLL next to the executables. Native
 x86-64 builds also test AVX2 and AVX-512F when configure-time probes
@@ -180,7 +264,8 @@ digits. Either series supports up to one million keys.
   and compilation. Static data sizes estimate the gperf 3.1 arrays and
   Frozen object plus string literals.
 - Longest prefix includes an iterative compressed radix control
-  and a scalar scan of lengths using the same byte extraction as PhPrefix.
+  and a scalar PhPrefix control. It keeps the same short terminals,
+  bitmap filter and byte extraction, disabling the parallel length scan.
 - Optional Rust controls use PtrHash with GxHash, unremapped slots and
   original byte verification, anchored leftmost-longest Aho-Corasick
   and an ASCII ZeroTrie cursor. Build on a host with AES support.
