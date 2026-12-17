@@ -243,6 +243,8 @@ def exercise(args, out):
         if args.occupied:
             result = subprocess.run([*replay, "--reserve-hints"])
             if result.returncode == 77:
+                if len(args.replay) == 1:
+                    check_report_error([*replay, "--reserve-hints"])
                 raise SystemExit(77)
             result.check_returncode()
         else:

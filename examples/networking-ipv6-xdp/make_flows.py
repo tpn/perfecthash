@@ -3,8 +3,6 @@
 """Write synthetic IPv4, IPv6 and flow rule keys in network byte order."""
 
 import argparse
-import ctypes
-import errno
 import os
 import secrets
 import stat
@@ -13,8 +11,8 @@ import sys
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
-from fixture_files import (check_parent, claim_for_cleanup, directory_handle,
-                           directory_mask, output_parent)
+from fixture_files import (cleanup_slot, directory_handle, directory_mask,
+                           output_parent, rename_new as publish)
 
 MASK = (1 << 32) - 1
 MASK64 = (1 << 64) - 1
@@ -52,27 +50,6 @@ def wide_keys(index, flow):
     network = 0x20010DB800000000 | permute(index >> 4)
     tenant = permute(index >> 12) & 0xFFFFFF
     return HOST.pack(network, splitmix64(index)), tenant.to_bytes(3, "big") + flow
-
-
-def publish(parent, source, target):
-    # Like the string-prefix example, require an exclusive rename.
-    # Ordinary POSIX rename can replace an existing empty directory.
-    libc = ctypes.CDLL(None, use_errno=True)
-    if sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
-        rename, exclusive = libc.renameat2, 1  # RENAME_NOREPLACE
-    elif sys.platform == "darwin" and hasattr(libc, "renameatx_np"):
-        rename, exclusive = libc.renameatx_np, 4  # RENAME_EXCL
-    else:
-        raise OSError(errno.ENOSYS, "exclusive directory rename unavailable")
-    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                       ctypes.c_char_p, ctypes.c_uint]
-    if parent is None:
-        # Absolute paths ignore the directory argument to renameat.
-        source, target = Path(source).absolute(), Path(target).absolute()
-        parent = -1
-    if rename(parent, os.fsencode(source), parent, os.fsencode(target), exclusive):
-        error = ctypes.get_errno()
-        raise OSError(error, os.strerror(error), str(target))
 
 
 def intended_mode(fd, mode, mask):
@@ -114,9 +91,9 @@ def output_directory(path, names=()):
             raise
         return
 
-    with output_parent(path) as (parent, original):
-        if parent is None:
-            stage = path.parent / stage
+    with output_parent(path) as handle:
+        parent = handle.fd
+        stage = handle.base / stage
         # On Linux an O_PATH handle can repair a directory even when
         # owner read is denied. Let mkdir apply both ACL and umask
         # directly so no extended attribute enumeration is required.
@@ -137,30 +114,25 @@ def output_directory(path, names=()):
                     if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
                         raise PermissionError("cannot preserve inherited setgid")
                 requested = intended_mode(fd, mode, mask)
-                try:
-                    yield fd
-                    if requested != writable:
-                        os.fchmod(fd, requested)
-                        if stat.S_IMODE(os.fstat(fd).st_mode) != requested:
-                            raise PermissionError("cannot restore output directory mode")
-                    current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
-                    if not os.path.samestat(created, current):
-                        raise OSError("staging directory changed")
-                    check_parent(path, original)
-                    publish(parent, stage, path if parent is None else path.name)
-                    check_parent(path, original)
-                    if not os.path.samestat(created, path.lstat()):
-                        raise OSError("output directory changed")
-                except BaseException:
-                    # Preserve a moved or inaccessible set on ambiguity.
-                    with suppress(OSError), claim_for_cleanup(parent, stage, fd):
+                with cleanup_slot(parent, stage, fd) as discard:
+                    try:
+                        yield fd
                         if requested != writable:
-                            with suppress(OSError):
-                                os.fchmod(fd, writable)
-                        for name in names:
-                            with suppress(OSError):
-                                os.unlink(name, dir_fd=fd)
-                    raise
+                            os.fchmod(fd, requested)
+                            if stat.S_IMODE(os.fstat(fd).st_mode) != requested:
+                                raise PermissionError("cannot restore output directory mode")
+                        current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
+                        if not os.path.samestat(created, current):
+                            raise OSError("staging directory changed")
+                        handle.check(path)
+                        publish(parent, stage, handle.base / path.name)
+                        handle.check(path)
+                        if not os.path.samestat(created, path.lstat()):
+                            raise OSError("output directory changed")
+                    except BaseException:
+                        with suppress(OSError):
+                            discard(names, writable if requested != writable else None)
+                        raise
         except BaseException:
             with suppress(OSError):
                 current = os.stat(stage, dir_fd=parent, follow_symlinks=False)

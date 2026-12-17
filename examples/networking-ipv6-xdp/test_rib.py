@@ -220,6 +220,53 @@ with new_files(Path(sys.argv[1])) as (stream,):
             self.assertEqual(set(parent.iterdir()), {output, rules})
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_search_only_parent_swap(self):
+        original, link = os.open, os.link
+
+        def denied(name, flags, *args, **kwargs):
+            if name == parent:
+                raise PermissionError("parent read denied")
+            return original(name, flags, *args, **kwargs)
+
+        def swap(*args, **kwargs):
+            parent.rename(moved)
+            parent.mkdir()
+            link(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            parent, moved = Path(tmp) / "before", Path(tmp) / "after"
+            parent.mkdir()
+            with patch.object(os, "O_SEARCH", os.O_RDONLY, create=True), \
+                    patch.object(os, "open", denied), patch.object(os, "link", swap):
+                with self.assertRaisesRegex(OSError, "output parent changed"):
+                    with new_files(parent / "routes") as (stream,):
+                        stream.write(b"complete")
+            self.assertEqual(list(parent.iterdir()), [])
+            self.assertEqual((moved / "routes").read_bytes(), b"complete")
+            self.assertEqual(list(moved.iterdir()), [moved / "routes"])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_no_allocation_during_rollback(self):
+        for extractor in (True, False):
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "routes"
+                writer = new_files(output) if extractor else rule_files(output, ("routes",))
+                original = os.mkdir
+                full = False
+
+                def mkdir(*args, **kwargs):
+                    if full:
+                        raise OSError("no space")
+                    original(*args, **kwargs)
+
+                with patch.object(os, "mkdir", mkdir), self.assertRaisesRegex(OSError, "quota"):
+                    with writer as (stream,):
+                        stream.write(b"partial")
+                        full = True
+                        raise OSError("quota exhausted")
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_replaced_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "out"
@@ -299,6 +346,28 @@ with new_files(Path(sys.argv[1])) as (stream,):
                         raise OSError("abort")
                 self.assertFalse(output.exists())
                 self.assertEqual((Path(tmp) / "saved/routes").read_bytes(), b"complete")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_restore_displaced_stage(self):
+        replace = os.replace
+
+        def swap(name, target, **kwargs):
+            parent = kwargs["src_dir_fd"]
+            os.rename(name, "saved", src_dir_fd=parent, dst_dir_fd=parent)
+            os.mkdir(name, dir_fd=parent)
+            (root / name / "other").write_bytes(b"other")
+            replace(name, target, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(os, "replace", swap), self.assertRaisesRegex(OSError, "abort"):
+                with new_files(root / "routes") as (stream,):
+                    stage = Path(stream.name).parent
+                    stream.write(b"complete")
+                    raise OSError("abort")
+            self.assertEqual((root / "saved/routes").read_bytes(), b"complete")
+            self.assertEqual((stage / "other").read_bytes(), b"other")
+            self.assertEqual(set(root.iterdir()), {stage, root / "saved"})
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_moved_parent_before_publish(self):
