@@ -25,7 +25,7 @@ function(require_game_api target source)
         unset(GAME_API_LINKS CACHE)
         check_cxx_source_compiles("${source}" GAME_API_LINKS)
         if(NOT GAME_API_LINKS)
-            message(FATAL_ERROR "Reinstall ${target} with the 64-bit CompactPilot API and native probe support")
+            message(FATAL_ERROR "Reinstall ${target} with the checked 64/128-bit APIs and native probe support")
         endif()
         if(WIN32 AND target STREQUAL "PerfectHashCuda")
             string(TOUPPER "LOCATION_${config}" location)
@@ -55,16 +55,16 @@ require_game_api(PerfectHashOnlineCore [=[
         auto volatile metrics = &PhOnlineJitGetTableMetrics;
         auto volatile compile = &PhOnlineJitCompileTable;
         static_assert(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT != 0);
-        // This header marker shipped with native Pilot probes in 2b17e1cd.
-        // It is present in CPU-only SDKs too. Older compile calls silently
-        // returned success without installing native code.
-        #ifndef PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS
-        #error SDK predates native CompactPilot compilation
-        #endif
+        auto volatile downsize = &PhDownsizeKeys128;
+        auto volatile wide = &PhOnlineJitCreateTable128Ex;
+        auto volatile plan = &PhOnlineJitGetDownsizePlan128;
+        auto volatile find = &PhOnlineJitFind128;
+        auto volatile batch = &PhOnlineJitFind128Batch;
         (void)PhOnlineJitHashXorShiftMultiplyRX;
         (void)PhOnlineJitBackendRawDogJit;
         (void)PhOnlineJitMaxIsaAuto;
-        return !(create && index64 && metrics && compile);
+        return !(create && index64 && metrics && compile &&
+                 downsize && wide && plan && find && batch);
     }
 ]=])
 
@@ -89,6 +89,7 @@ endif()
 if(BUILD_TESTING)
     add_executable(game-workload-test test_workload.cpp)
     target_compile_features(game-workload-test PRIVATE cxx_std_17)
+    target_link_libraries(game-workload-test PRIVATE PerfectHash::PerfectHashOnlineCore)
     add_test(NAME game.workload COMMAND game-workload-test)
     find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -154,7 +155,7 @@ if(BUILD_TESTING)
     endif()
 endif()
 
-option(GAME_CUDA "Build the CUDA spatial benchmark" OFF)
+option(GAME_CUDA "Build the CUDA spatial and shader benchmarks" OFF)
 if(GAME_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
@@ -168,13 +169,20 @@ if(GAME_CUDA)
         #endif
         int main() {
             auto volatile create = &PhOnlineJitCreateTableFromDeviceKeys64Ex;
+            auto volatile wide = &PhOnlineJitCreateTableFromDeviceKeys128Ex;
             auto volatile view = &PhOnlineJitGetCudaDeviceTable;
             auto volatile release = &PhOnlineJitReleaseCudaTable;
-            return !(create && view && release);
+            return !(create && wide && view && release);
         }
     ]=] CUDA::cudart)
-    function(add_spatial_client target expected_runtime)
-        add_executable(${target} spatial.cu)
+    get_target_property(sdk_cuda PerfectHash::PerfectHashCuda PERFECTHASH_CUDA_VERSION)
+    string(REGEX MATCH "^[0-9]+" sdk_major "${sdk_cuda}")
+    if(NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
+       CUDAToolkit_VERSION VERSION_LESS sdk_cuda)
+        message(FATAL_ERROR "Use a compatible CUDA toolkit for SDK ${sdk_cuda}")
+    endif()
+    function(add_cuda_client target file expected_runtime)
+        add_executable(${target} ${file})
         target_link_libraries(${target} PRIVATE
             PerfectHash::PerfectHashCuda CUDA::cudart)
         set_target_properties(${target} PROPERTIES CUDA_STANDARD 17
@@ -189,15 +197,24 @@ if(GAME_CUDA)
             target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
         endif()
     endfunction()
-    add_spatial_client(game-spatial "$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
+    set(cuda_runtime "$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
+    add_cuda_client(game-spatial spatial.cu "${cuda_runtime}")
+    add_cuda_client(game-shader-cuda shader.cu "${cuda_runtime}")
+    target_link_libraries(game-shader-cuda PRIVATE PerfectHash::PerfectHashOnlineCore)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(game-shader-cuda PRIVATE
+            GAME_CORE_PATH="$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+    endif()
     if(WIN32)
         if(MINGW)
             target_link_options(game-spatial PRIVATE -municode)
         endif()
         if(MSVC AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
             target_compile_options(game-spatial PRIVATE -Xcompiler=/Zc:preprocessor)
+            target_compile_options(game-shader-cuda PRIVATE -Xcompiler=/Zc:preprocessor)
         endif()
         stage_game_runtime(game-spatial PerfectHashCuda)
+        add_dependencies(game-shader-cuda game-cpu-runtime game-spatial-runtime)
         if(BUILD_TESTING)
             # Keep the import library unchanged and substitute another SDK
             # DLL lacking the device-key exports for the rejection case.
@@ -251,13 +268,18 @@ if(GAME_CUDA)
         if(NOT binary_only)
             message(FATAL_ERROR "CUDA tests require an SDK with --BinaryOnly")
         endif()
+        add_test(NAME game.shader.cuda COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_cpu.py"
+            "$<TARGET_FILE:game-shader-cuda>" --cuda)
+        set_tests_properties(game.shader.cuda PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
         set(test_args "")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             # Change only the expected file. Loading another copy can
             # disturb the compiler runtime or sanitizer library order.
             set(alternate_dir "${CMAKE_CURRENT_BINARY_DIR}/cuda-copy-$<CONFIG>")
             set(alternate "${alternate_dir}/$<TARGET_FILE_NAME:PerfectHash::PerfectHashCuda>")
-            add_spatial_client(game-spatial-mismatch "${alternate}")
+            add_cuda_client(game-spatial-mismatch spatial.cu "${alternate}")
             add_custom_target(game-spatial-copy
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${alternate_dir}"
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -1,12 +1,31 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 
-#include "workload.hpp"
+#include "shader.hpp"
+#include <bitset>
 #include <unordered_map>
 
 int main()
 {
     using namespace game;
+    // More than 64 varying bits require discriminating among features.
+    // Check the encoding independently, including the top bit of each limb.
+    PH_KEY128 Any{}, All{UINT64_MAX, UINT64_MAX};
+    for (uint32_t I = 0; I < 10000; ++I) {
+        const Key Mask = ShaderMask(I);
+        const auto Wide = WideMask(Mask);
+        if (((Wide.Low >> 34) | ((Wide.High >> 34) << 30)) != Mask) {
+            return 1;
+        }
+        Any.Low |= Wide.Low;
+        Any.High |= Wide.High;
+        All.Low &= Wide.Low;
+        All.High &= Wide.High;
+    }
+    if (std::bitset<64>(Any.Low ^ All.Low).count() != 33 ||
+        std::bitset<64>(Any.High ^ All.High).count() != 33) {
+        return 1;
+    }
     // Leave the last source with only one outgoing edge.
     constexpr uint32_t Count = 10001;
     constexpr uint32_t Sources = 626;

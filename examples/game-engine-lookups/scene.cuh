@@ -44,6 +44,14 @@ inline int64_t Ready(Clock::time_point Start)
         Clock::now() - Start).count();
 }
 
+struct Event {
+    cudaEvent_t Handle;
+    Event() { Check(cudaEventCreate(&Handle)); }
+    Event(const Event &) = delete;
+    Event &operator=(const Event &) = delete;
+    ~Event() { cudaEventDestroy(Handle); }
+};
+
 template<class T>
 struct Buffer {
     T *Data = nullptr;

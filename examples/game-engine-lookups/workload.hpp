@@ -12,7 +12,7 @@ namespace game {
 
 using Key = uint64_t;
 using Value = uint64_t;
-constexpr Value Miss = UINT64_MAX;
+constexpr Value MissingValue = UINT64_MAX;
 enum class Domain { Shader, Asset, Edge, Updated };
 
 struct Entry {
@@ -92,7 +92,7 @@ struct Workload {
                 }
             }
             Probes.push_back(Item.Input);
-            Expected.push_back(Absent ? Miss : Item.Output);
+            Expected.push_back(Absent ? MissingValue : Item.Output);
         }
     }
 };

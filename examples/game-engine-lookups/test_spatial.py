@@ -15,6 +15,8 @@ from unittest.mock import patch
 
 import numpy as np
 
+from test_cpu import check_output_error
+
 from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys,
                   read_metrics, solver_environment, spread)
 
@@ -102,7 +104,8 @@ def check(bench, root, cuco):
         if (int(row["queries"]) != 1025 * 64 or int(row["keys"]) != 100352
                 or not 0 < int(row["misses"]) < int(row["queries"])
                 or misses.setdefault(name, row["misses"]) != row["misses"]
-                or int(row["bytes"]) <= 0 or int(row["setup_ns"]) <= 0):
+                or int(row["bytes"]) <= 0 or int(row["setup_ns"]) <= 0
+                or int(row["pass_ns"]) <= 0):
             raise ValueError(row)
         if method.startswith("xor-grid"):
             false_hits[name, method] = int(row["false_hits"])
@@ -116,6 +119,7 @@ def check(bench, root, cuco):
     for name in misses:
         if not 0 <= false_hits[name, "xor-grid-mask"] < false_hits[name, "xor-grid"]:
             raise ValueError(f"mask failed to reject empty samples in {name}")
+    check_output_error([bench, root, "1", "1"])
     path = root / "sector.bin"
     path.write_bytes(path.read_bytes()[:-1])
     result = subprocess.run([bench, root, "1", "1"], capture_output=True, text=True)

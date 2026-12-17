@@ -2,10 +2,10 @@
 
 Build a table offline and pay for exact membership checks at runtime.
 Use matching headers and libraries from this checkout, including the
-64-bit CompactPilot native probe API introduced in `2b17e1cd`. Older
-SDKs could report success without installing a native probe. To install
-it and build the standalone CPU example, run these commands from the
-repository root. For spatial lookups also pass
+checked 128-bit API from #174. CMake links a probe against the selected
+SDK to reject stale imports. To install the SDK and build the standalone
+CPU example, run these commands from the
+repository root. For GPU lookups also pass
 `-DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native` to the
 SDK configuration command (CMake 3.24+).
 
@@ -32,12 +32,11 @@ dumpbin or objdump and copies that DLL beside the executable. Add
 `absl::flat_hash_map`. Add `-DGAME_TEST_RAWDOG=ON` to test an SDK
 with native RawDog code generation and append `--rawdog-jit` to the
 command to measure its scalar probe. An unavailable explicit backend
-fails the run. On Unix the native run checks that the loaded compile
-function belongs to the same library file selected at configure time.
+fails the run. On Unix the client checks the loaded 128-bit CPU
+entry points and, for native runs, the compile function against the
+library file selected at configure time.
 Keep that SDK in place and remove conflicting loader overrides. Use a
-fresh install prefix. The hash ABI version and backend result cannot
-identify an old CPU library installed under new headers at that path.
-Such a mix can mislabel portable probes as native.
+fresh install prefix. Reconfigure and rebuild after replacing the SDK.
 
 ## CPU workloads
 
@@ -45,7 +44,13 @@ Arguments are key count (10,000–250,000), queries per pass (1–10M),
 miss probability in percent (0–100) and measured passes (1–101).
 
 - A shader key selects one feature from each of six 10-bit groups.
-  The payload is its pipeline state object (PSO) slot.
+  The payload is its pipeline state object (PSO) slot. `shader64` packs
+  all six groups into the low 60 bits. `shader128` places three groups
+  in the top 30 bits of each limb, including bit 127. Each limb also
+  has three low flags, one per group, set for choices five to nine.
+  This gives 66 varying bits for the 64-bit projection. Both widths
+  use the same permutation IDs and queries. The wide dictionaries
+  use `PhFoldKey128` for hashing and compare both limbs.
 - A 64-bit asset ID maps to a page-aligned archive offset.
 - An ECS key concatenates an archetype ID and a component ID. Toggling
   the corresponding bit adds or removes that component. Each source has
@@ -59,7 +64,12 @@ miss probability in percent (0–100) and measured passes (1–101).
 All methods consume the same deterministic probe stream. CompactPilot
 scatters full keys and payloads into candidate order and compares the
 key before returning a value. Every build key and every result is
-checked outside the pass timer. The pass includes output writes.
+checked outside the pass timer. For 128-bit masks the SDK builds the
+projection with `PhOnlineJitCreateTable128Ex` and keeps the full keys.
+The timed probe calls `PhOnlineJitFind128` and reads the slot payload.
+RawDog compiles the inner probe. Both scalar and batch checks must
+reject two extra nonmembers whose projections match a build key.
+The pass includes output writes.
 The independent pass measures throughput. A separate `chain_ns` pass
 decodes each query by XOR with the preceding result to measure serial
 latency on the same inputs. Keep `PERFECT_HASH_PILOT_CUDA` unset for
@@ -80,7 +90,7 @@ It reports the first positive integer K at which the candidate's
 `never`. This estimate uses the recorded samples. Repeat fresh builds
 to study noise before interpreting a small difference.
 
-## CUDA spatial lookup
+## CUDA lookups
 
 This path requires a CUDA-enabled SDK including PerfectHashCreate,
 the device-key API, `--BinaryOnly` (added in `76d0340f`), a GPU with
@@ -100,6 +110,7 @@ cmake -S "$src" -DPython3_EXECUTABLE="$python_bin" -B build/rays -DCMAKE_BUILD_T
     -DCMAKE_CUDA_ARCHITECTURES=native
 cmake --build build/rays --config Release
 ctest --test-dir build/rays -C Release --output-on-failure
+build/rays/game-shader-cuda 10000 200000 5 7 > shaders.csv
 "$python_bin" "$src/cook.py" install/bin/PerfectHashCreate build/scene 1024
 build/rays/game-spatial build/scene 65536 7 > rays.csv &&
 "$python_bin" "$src/crossover.py" < rays.csv
@@ -111,7 +122,24 @@ cuCollections `e7283ed941badd33cbffcf820bcc47a65545f07d`.
 Use the same CUDA device for cooking and lookup. Keep the raw solver CSV
 files local. They include machine information.
 
-### Cook
+### Shader permutation lookup
+
+`game-shader-cuda` accepts the four numeric CPU arguments. Use a
+toolkit of the SDK's CUDA major version and at least its minor version.
+On Linux the client checks the CPU downsizer and CUDA builder libraries
+before reporting results. Both sets of masks are already available on
+host and device. Setup includes `PhDownsizeKeys128` on the host for the
+wide case, the device-key build, ordered keys, slot-to-row mapping and
+view creation. Each CUDA thread looks up one mask with `find` or
+`find128`, tests for a miss and writes a 32-bit PSO ID. The slot-to-row
+array is the payload. Resident bytes include the index, the original
+8- or 16-byte verification keys and the 4-byte IDs. CPU values use
+8 bytes throughout. Both views must recover every build row and
+match the CPU reference on all queries. The wide view must also
+reject both projection aliases. Timing uses the same event method
+as the ray marcher below.
+
+### Cook a spatial scene
 
 Unset `PH_DEBUG_CUDA_CHM02` and `PH_VERIFY_CUDA_BATCH` before cooking.
 Logging and replaying candidates distort setup times. In the current
@@ -201,8 +229,9 @@ Reading and writing the intermediate
 benchmark image, auditing scores, checking the SDK installation and
 generating the scene are excluded.
 Compare setup as
-end-to-end costs of these integration paths. Device events measure
-only the resident kernel. The pass time in ms is `pass_ns / 1e6`.
+end-to-end costs of these integration paths. The event interval brackets
+one resident launch. It can include gaps between submissions for short
+kernels. The pass time in ms is `pass_ns / 1e6`.
 Throughput in billions of 64-step rays/s is `rays / pass_ns`.
 
 Profile separately. For example, with one repeat the trace contains a

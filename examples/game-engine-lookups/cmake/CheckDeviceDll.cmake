@@ -59,6 +59,7 @@ function(ph_check_device_dll dll result)
         return()
     endif()
     foreach(symbol IN ITEMS PhOnlineJitCreateTableFromDeviceKeys64Ex
+                            PhOnlineJitCreateTableFromDeviceKeys128Ex
                             PhOnlineJitGetCudaDeviceTable PhOnlineJitReleaseCudaTable)
         if(NOT exports MATCHES "[ \t]${symbol}([ \t\r\n]|$)")
             return()

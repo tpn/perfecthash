@@ -50,14 +50,6 @@ __global__ void March(Lookup Map, const Row *Mask, const Ray *Rays,
     }
 }
 
-struct Event {
-    cudaEvent_t Handle;
-    Event() { Check(cudaEventCreate(&Handle)); }
-    Event(const Event &) = delete;
-    Event &operator=(const Event &) = delete;
-    ~Event() { cudaEventDestroy(Handle); }
-};
-
 struct Benchmark {
     const Scene &S;
     Row Count, Rays, Repeats;

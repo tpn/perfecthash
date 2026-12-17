@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "workload.hpp"
+#include "shader.hpp"
 #include <memory>
 #include <stdexcept>
 #include <unordered_map>
@@ -50,12 +50,31 @@ struct CountingAllocator {
     }
 };
 
-using Alloc = CountingAllocator<std::pair<const Key, Value>>;
+struct ShaderEqual {
+    bool operator()(PH_KEY128 A, PH_KEY128 B) const
+    {
+        return A.Low == B.Low && A.High == B.High;
+    }
+};
+
+struct ShaderHash {
+    size_t operator()(PH_KEY128 K) const
+    {
+        return static_cast<size_t>(PhFoldKey128(K, 0x9e3779b97f4a7c15ULL));
+    }
+};
+
+template<class K>
+using Alloc = CountingAllocator<std::pair<const K, Value>>;
 using Standard = std::unordered_map<Key, Value, std::hash<Key>,
-                                    std::equal_to<Key>, Alloc>;
+                                    std::equal_to<Key>, Alloc<Key>>;
+using WideStandard = std::unordered_map<PH_KEY128, Value, ShaderHash,
+                                        ShaderEqual, Alloc<PH_KEY128>>;
 #ifdef GAME_ABSL
 using Flat = absl::flat_hash_map<Key, Value, absl::Hash<Key>,
-                                std::equal_to<Key>, Alloc>;
+                                std::equal_to<Key>, Alloc<Key>>;
+using WideFlat = absl::flat_hash_map<PH_KEY128, Value, ShaderHash,
+                                    ShaderEqual, Alloc<PH_KEY128>>;
 #endif
 
 template<class Map>
@@ -64,7 +83,9 @@ struct Dictionary {
     Map Entries;
 
     Dictionary(const Dictionary &) = delete;
-    explicit Dictionary(const Workload &Data) : Entries(Alloc(&Bytes))
+    template<class Input>
+    explicit Dictionary(const Input &Data)
+        : Entries(typename Map::allocator_type(&Bytes))
     {
         Entries.reserve(Data.Keys.size());
         for (size_t I = 0; I < Data.Keys.size(); ++I) {
@@ -74,10 +95,10 @@ struct Dictionary {
         }
     }
 
-    Value Find(Key Input) const
+    Value Find(typename Map::key_type Input) const
     {
         auto It = Entries.find(Input);
-        return It == Entries.end() ? Miss : It->second;
+        return It == Entries.end() ? MissingValue : It->second;
     }
 };
 
