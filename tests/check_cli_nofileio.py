@@ -248,12 +248,29 @@ with tempfile.TemporaryDirectory() as tmp:
           "--AttemptsBeforeTableResize=64", "--Rng=Philox43210",
           "--RngSeed=0x20261212", hash_name="Mulshrolate4RX")
 
+    # The first raw draw gives the free factor even parity for this
+    # Philox seed. Keep the ordinary graph when the budget admits it.
+    solve(create, one, root / "periodic-factor", *pinned[:-2],
+          "--Seeds=0,0x80000000,0x202000,0x80000000,1", "--GraphImpl=1",
+          "--AttemptsBeforeTableResize=68", "--Rng=Philox43210",
+          "--RngSeed=2", hash_name="Mulshrolate4RX", expected_draws=(68, 1))
+
     # The high bit is fixed by both odd multipliers on attempt one.
     # The pinned first product separates all 33 keys on the split.
     high_bit = root / "HighBit.8.keys"
     words = [1, 2, 3] + [1 << i for i in range(2, 32)]
     high_bit.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
                                   for word in words))
+    # Both initial products preserve the high bit. Rotations of one
+    # and two followed by multiplication by two and four restore it.
+    fixed = ["--Seeds=0x077cb531,0,0x020100,2,4", "--Rng=Philox43210",
+             "--RngSeed=0x20261212"]
+    solve(create, high_bit, root / "high-bit-loop", *pinned[:-2], *fixed,
+          "--FixedAttempts=1", hash_name="Mulshrolate4RX",
+          expected_draws=(1, 1))
+    solve(create, high_bit, root / "high-bit-raw", *pinned[:-1], *fixed,
+          "--GraphImpl=1", "--DisableOddSeeds", hash_name="Mulshrolate4RX")
+
     for budget, workers in ((1, 1), (1, 2), (2, 3)):
         for limit in ("FixedAttempts", "MaxAttempts", "AttemptsBeforeTableResize"):
             solve(create, high_bit, root / f"first-draw-{limit}-{workers}",

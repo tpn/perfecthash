@@ -59,14 +59,20 @@ shifts in MultiplyShiftR. A nonzero seed byte pins the corresponding
 five-bit count, so even `0x20` pins a shift of zero before RX clamping. Fully
 pinned legs are also checked for individual self-loops at the largest
 reachable And graph after resolving the cached size and resize policy.
-With a fixed rotation in Mulshrolate4RX, an odd final multiplier leaves
-both zero and `0x80000000` unchanged. The check uses this fact only when
-the search budget guarantees normalized draws.
+For Mulshrolate4RX, an odd multiplier leaves both zero and `0x80000000`
+unchanged. The planner checks the high bit before a free initial factor
+and after a fixed rotation before a free final factor. This applies only
+when the search budget guarantees normalized draws. Starting at attempt
+68, periodic raw draws can change the parity and break the loop.
 If a pinned self-loop at the starting size can disappear after growth,
 the ordinary graph keeps both legs at full width and defaults to 4,096
 attempts per size. Explicit attempt and resize settings still apply.
 Other cycles can still exhaust a constrained search. Use
 `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` to select split ranges explicitly.
+
+For best-graph scoring, `--KeysSubset` takes 32-bit table keys. Apply the
+table's mask to extract those bits from the original 64-bit keys first.
+Keep using the original keys for membership verification.
 
 ## Reproduce
 

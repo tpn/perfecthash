@@ -179,6 +179,7 @@ PhProjectionForcesCycle(
     BOOLEAN SecondErased = FALSE;
     BOOLEAN FirstPinned = TRUE;
     BOOLEAN SecondPinned = TRUE;
+    BOOLEAN HighBitOnly = FALSE;
     ULONG FirstMask = ~0u;
     ULONG SecondMask = ~0u;
     ULONG Byte1Choices = 0;
@@ -361,8 +362,28 @@ PhProjectionForcesCycle(
         }
     }
 
-    if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1]) ||
-        (!FirstPinned && FirstMask == ~0u && (Values[0] & 1u)) ||
+    //
+    // A free initial factor usually leaves the product unknown. On
+    // double-multiply hashes it stays odd through every normalized
+    // draw. The high bit is the only nonzero word fixed by all odd
+    // factors. It forms a complete trailing-zero class on its own.
+    //
+
+    if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
+        if (!NormalizedOnly || !TwoMultiplies ||
+            !Keys->State.ProjectionHasCompleteOrbit) {
+            return FALSE;
+        }
+        HighBitOnly = TRUE;
+        if (!Values[0]) {
+            Values[0] = 1;
+        }
+        if (!Values[1]) {
+            Values[1] = 1;
+        }
+    }
+
+    if ((!FirstPinned && FirstMask == ~0u && (Values[0] & 1u)) ||
         (!SecondPinned && SecondMask == ~0u && (Values[1] & 1u))) {
         return FALSE;
     }
@@ -519,7 +540,8 @@ PhProjectionForcesCycle(
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
                 ULONG Word = Words[Index];
 
-                if ((FirstPinned || !(Word * Values[0] & FirstMask)) &&
+                if ((!HighBitOnly || Word == 0x80000000u) &&
+                    (FirstPinned || !(Word * Values[0] & FirstMask)) &&
                     (SecondPinned || !(Word * Values[1] & SecondMask))) {
                     Pair.QuadPart = Hash(Word, Values, TrialMask);
                     if (Pair.LowPart == Pair.HighPart) {
