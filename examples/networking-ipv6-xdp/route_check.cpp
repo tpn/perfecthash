@@ -28,6 +28,10 @@ Abstract:
 #include <string>
 #include <vector>
 
+#ifdef NETWORKING_TEST_PHPREFIX
+#include <PerfectHash/PhString.hpp>
+#endif
+
 namespace routing {
 
 using Address = std::array<uint8_t, 16>;
@@ -249,6 +253,97 @@ public:
     }
 };
 
+#ifdef NETWORKING_TEST_PHPREFIX
+// A byte-string prefix must end on a byte boundary. Emit the high bits
+// of an octet at each populated length within it, then the full octet.
+// All earlier octets are therefore present even across a gap in lengths.
+class PrefixRoutes {
+    using Index = perfect_hash::PhPrefix;
+    struct Step {
+        uint8_t Octet;
+        uint8_t Mask;
+    };
+    std::array<Step, 128> Steps{};
+    size_t Count = 0;
+    std::optional<Index> Table;
+
+    void Encode(const Address &Key, char *Output, size_t Size) const
+    {
+        for (size_t I = 0; I < Size; ++I) {
+            const auto &Part = Steps[I];
+            Output[I] = static_cast<char>(Key[Part.Octet] & Part.Mask);
+        }
+    }
+
+public:
+    explicit PrefixRoutes(const std::vector<Route> &Routes)
+    {
+        unsigned Longest = 0;
+        std::array<bool, 129> Present{};
+        std::array<size_t, 129> Sizes{};
+        for (const auto &Entry : Routes) {
+            Present.at(Entry.Length) = true;
+            Longest = std::max(Longest, Entry.Length);
+        }
+        for (unsigned Bits = 1; Bits <= Longest; ++Bits) {
+            if (Present[Bits] || Bits % 8 == 0) {
+                const auto Byte = static_cast<uint8_t>((Bits - 1) / 8);
+                const auto Shift = 7 - (Bits - 1) % 8;
+                const auto Mask = static_cast<uint8_t>(0xffu << Shift);
+                Steps[Count++] = {Byte, Mask};
+            }
+            Sizes[Bits] = Count;
+        }
+
+        size_t Bytes = 0;
+        for (const auto &Entry : Routes) {
+            const auto Size = Sizes[Entry.Length];
+            if (Size > UINT32_MAX - Bytes) {
+                throw std::length_error("PhPrefix key arena exceeds 32 bits");
+            }
+            Bytes += Size;
+        }
+        // PhString copies the keys. Keep the views stable through emplace.
+        std::string Arena(Bytes, '\0');
+        std::vector<Index::View> Keys;
+        Keys.reserve(Routes.size());
+        size_t Offset = 0;
+        for (const auto &Entry : Routes) {
+            const auto Size = Sizes[Entry.Length];
+            Encode(Entry.Network, Arena.data() + Offset, Size);
+            Keys.emplace_back(Arena.data() + Offset, Size);
+            Offset += Size;
+        }
+        Table.emplace(Keys);
+        for (size_t I = 0; I < Keys.size(); ++I) {
+            if (Table->Find(Keys[I]) != I) {
+                throw std::logic_error("PhString route ordinal differs");
+            }
+        }
+    }
+
+    void Check(const Address &Key, Id Expected) const
+    {
+        std::array<char, 128> Buffer;
+        Encode(Key, Buffer.data(), Count);
+        const Index::View Query(Buffer.data(), Count);
+        const Id Ordinal = Expected ? Expected - 1 : Index::Miss;
+        if (Table->Longest(Query) != Ordinal ||
+            Table->LongestScalar(Query) != Ordinal) {
+            throw std::logic_error("PhPrefix longest match differs");
+        }
+    }
+
+    void Describe() const
+    {
+        // ResidentBytes includes the PhString object stored in Table.
+        std::cout << " PhPrefix bytes="
+                  << Table->ResidentBytes() + sizeof(*this) - sizeof(Index)
+                  << " index=" << (Table->UsesChm() ? "CHM" : "sorted");
+    }
+};
+#endif
+
 #ifdef _WIN32
 using FilePath = std::filesystem::path;
 #else
@@ -292,9 +387,16 @@ void Check(const std::vector<Route> &Routes, unsigned Width)
     if (Direct) {
         std::cout << " DIR-24-8 bytes=" << Direct->Bytes();
     }
+#ifdef NETWORKING_TEST_PHPREFIX
+    PrefixRoutes Prefix(Routes);
+    Prefix.Describe();
+#endif
     std::cout << '\n';
     auto Compare = [&](const Address &Key) {
         const auto Expected = Oracle.Find(Key);
+#ifdef NETWORKING_TEST_PHPREFIX
+        Prefix.Check(Key, Expected);
+#endif
         if (Split.Find(Key) != Expected || Nibbles.Find(Key) != Expected ||
             (Direct && Direct->Find(Key) != Expected)) {
             throw std::logic_error("longest match differs");
@@ -346,6 +448,18 @@ void Test()
         Multibit(Routes).Find(Address{0x80}) || Split.Find({}) != 129) {
         throw std::logic_error("miss or host route");
     }
+#ifdef NETWORKING_TEST_PHPREFIX
+    // Exercise full groups of lengths without a default route.
+    Check(Routes, 16);
+    // The two /65s differ only in an octet with no route boundary.
+    Address Host{0xa5, 0x38, 0, 0, 0, 0, 0, 0, 0x80};
+    Host.back() = 0xfe;
+    Address Other = Mask(Host, 65);
+    Other[5] = 1;
+    Check({{Mask(Host, 1), 1}, {Mask(Host, 13), 13},
+           {Mask(Host, 65), 65}, {Other, 65}, {Host, 127}, {Host, 128}}, 16);
+    Check({{{}, 0}}, 16);
+#endif
     Check({{{}, 0}, {{192, 0}, 13}, {{192, 0, 2}, 24},
            {{192, 0, 2, 128}, 25}, {{192, 0, 2, 240}, 28},
            {{192, 0, 2, 255}, 32}}, 4);

@@ -61,6 +61,47 @@ test oracles and allocator overhead. These checks measure no throughput.
 | RouteViews v6 | 245,009 | 52 | 239,768 | 21 |
 | RouteViews v4 (route-views2) | 1,076,659 | 26 | 1,076,021 | 0 |
 
+## Compare SIMD and scalar prefix probes
+
+Use the online SDK built from this checkout with the first two CMake
+commands in the XDP section. PhPrefix does not require uBPF. These
+commands assume the installed SDK is in `build/ph-sdk`, the snapshot
+files above are present, and the executing CPU supports AVX-512F.
+
+```sh
+cmake -S . -B build/prefix -DCMAKE_BUILD_TYPE=Release \
+  -DNETWORKING_TEST_PHPREFIX=ON -DCMAKE_PREFIX_PATH="$PWD/build/ph-sdk" \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-mavx512f
+cmake --build build/prefix
+ctest --test-dir build/prefix --output-on-failure
+build/prefix/route-check 6 build/v6.bin
+build/prefix/route-check 4 build/v4.bin
+```
+
+The option compiles [PhString.cpp](../string-prefix-perfecthash/src/PhString.cpp)
+directly into `route-check`. It can be combined with `NETWORKING_TEST_XDP`.
+Instruction selection is compile-time. For AVX2 use `-mavx2` instead.
+Omit the x86 flag on ARM64 and for a baseline compiler target.
+
+PhPrefix matches byte strings. To retain partial octets, the encoder
+emits one byte at every populated bit length and every octet boundary.
+For example, with only /13 and /24 routes, the query 192.43.2.1 begins
+with 192, 40 (the high five bits of 43), 43 and 2. Each stored string
+stops at its own prefix boundary. All preceding octets are represented,
+including those without a route boundary. The empty string represents /0.
+The encoder preserves embedded zeros and needs at most 128 bytes per query.
+
+A single PhPrefix index covers every length independently of the two-tier
+reference. The test checks each exact route ordinal with `Find`, then
+compares `Longest` and `LongestScalar` with the radix result on every
+probe. With `index=CHM`, full groups of 16 (AVX-512F) or 8 (AVX2 or NEON)
+eligible lengths use the parallel path in descending priority. The tail
+is scalar. The sorted fallback (`index=sorted`) uses scalar probes.
+`LongestScalar` uses the same projection and verification but evaluates
+one length at a time. The PhPrefix byte count includes the encoder,
+index, encoded verification keys and original ordinals. It excludes
+temporary construction buffers.
+
 ## Synthetic exact keys
 
 ```sh
