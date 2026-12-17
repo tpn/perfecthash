@@ -22,7 +22,7 @@ function(separate_checkers)
         set_target_properties(wide-check PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/wide only")
         file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/paths-$<CONFIG>.txt"
-             CONTENT "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>\n$<TARGET_FILE:route-check>\n$<TARGET_FILE:wide-check>\n")
+             CONTENT "${PerfectHash_CONFIG}\n$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>\n$<TARGET_FILE:route-check>\n$<TARGET_FILE:wide-check>\n")
     endif()
 endfunction()
 cmake_language(DEFER CALL separate_checkers)
@@ -31,13 +31,22 @@ cmake_language(DEFER CALL separate_checkers)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sdk", type=Path, help="installed Windows SDK prefix")
+    parser.add_argument("package", type=Path,
+                        help="directory containing the installed PerfectHashConfig.cmake")
+    parser.add_argument("-G", dest="generator", help="CMake generator")
+    parser.add_argument("-A", dest="platform", help="generator platform, e.g. ARM64")
+    parser.add_argument("-T", dest="toolset", help="generator toolset")
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
-    sdk = args.sdk.resolve(strict=True)
-    package = sdk / "lib/cmake/PerfectHash"
-    if not (package / "PerfectHashConfig.cmake").is_file():
-        parser.error("expected an installed SDK with lib/cmake/PerfectHash")
+    package = args.package.resolve()
+    config = package / "PerfectHashConfig.cmake"
+    if not config.is_file():
+        parser.error("pass the directory containing PerfectHashConfig.cmake")
+    options = []
+    for flag, value in (("-G", args.generator), ("-A", args.platform),
+                        ("-T", args.toolset)):
+        if value:
+            options.extend((flag, value))
     # MSBuild warns against incremental builds inside the system TEMP.
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         root = Path(tmp).resolve()
@@ -45,7 +54,7 @@ def main():
         include = root / "setup.cmake"
         include.write_text(SETUP, encoding="utf-8")
         subprocess.run([
-            "cmake", "-S", source, "-B", build, "-DBUILD_TESTING=OFF",
+            "cmake", *options, "-S", source, "-B", build, "-DBUILD_TESTING=OFF",
             "-DNETWORKING_TEST_WIDE=ON", "-DNETWORKING_TEST_PHPREFIX=ON",
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CONFIGURATION_TYPES=Release",
             "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
@@ -53,7 +62,9 @@ def main():
             "-DCMAKE_PROJECT_INCLUDE=" + include.as_posix(),
         ], check=True)
         paths = (build / "paths-Release.txt").read_text(encoding="utf-8")
-        dll, route, wide = map(Path, paths.splitlines())
+        selected, dll, route, wide = map(Path, paths.splitlines())
+        if not selected.samefile(config):
+            raise RuntimeError(f"CMake selected a different SDK at {selected}")
         if route.parent != build / "route only" or wide.parent != build / "wide only":
             raise RuntimeError("expected separate runtime directories in the test build")
         expected = dll.read_bytes()

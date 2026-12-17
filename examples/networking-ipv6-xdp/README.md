@@ -236,13 +236,24 @@ path uses only IPv4.
 
 ### Check Windows DLL staging
 
-From this example directory in a Windows developer shell, run
-`python -B test_runtime.py C:/path/to/ph-sdk` with the installed
-shared SDK prefix. This test creates a temporary build directory under
-the working directory and uses the default CMake generator for Release.
-It puts the two executables in separate directories and builds each
-target alone. Only that target's DLL should appear. After the copy
-is deleted, an incremental build should restore it without relinking.
+Pass the directory containing the installed shared SDK's
+`PerfectHashConfig.cmake`. Adjust the path if the SDK was installed
+with a custom `PERFECTHASH_INSTALL_CMAKEDIR`. Match the generator
+(`-G`), platform (`-A`) and toolset (`-T`) to the SDK as needed.
+Omitted options use CMake defaults. For example, from this directory
+on Windows with Visual Studio 2022 and an x64 SDK, run
+
+```powershell
+python -B test_runtime.py C:/ph-sdk/lib/cmake/PerfectHash -G "Visual Studio 17 2022" -A x64
+```
+
+For an ARM64 SDK use `-A ARM64` with Visual Studio. With Ninja, omit
+`-A` and run from a developer shell targeting the SDK's architecture.
+The test verifies the selected config file and creates a temporary
+Release build under the working directory. It puts executables in
+separate directories and builds each target alone. Only that target's
+DLL should appear. After the copy is deleted, an incremental build
+should restore it without relinking.
 
 ## Reproduce the lookup measurements
 
