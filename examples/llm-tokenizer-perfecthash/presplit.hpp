@@ -171,7 +171,10 @@ inline pybind11::tuple presplit(pybind11::str text, pybind11::bytes classes,
     const auto n = static_cast<uint32_t>(PyUnicode_GET_LENGTH(obj));
     const char *table = PyBytes_AS_STRING(classes.ptr());
     std::vector<uint32_t> ends{0};
-    ends.reserve(1 + n / 4);
+    // Estimate one end per four characters for a normal 64 KiB record.
+    // For long runs the number of boundaries can be much smaller.
+    constexpr uint32_t record = 1u << 16;
+    ends.reserve(1 + (n < record ? n : record) / 4);
     auto scan = [&](auto *p) {
         Scanner(p, table, n, o200k).scan(ends, n == size);
     };
