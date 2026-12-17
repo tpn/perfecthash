@@ -30,6 +30,9 @@ def check(arch, target, foreign):
         script.write_text(
             'cmake_minimum_required(VERSION 3.20)\n'
             'include("${module}")\n'
+            'if(test_windows_prefix)\n'
+            '    set(CMAKE_HOST_WIN32 TRUE)\n'
+            'endif()\n'
             # Model a missing DLL export on an otherwise correct target.
             'if(version)\n'
             '    game_cuda_exports("${version}" game_runtime_symbols)\n'
@@ -84,16 +87,30 @@ def check(arch, target, foreign):
                             f"-DCUDAToolkit_BIN_DIR={roots[0].as_posix()}/bin",
                             *options[1:]], check=True)
         # A real staging path is searched directly, even in root-only mode.
-        prefixes = [toolkit.as_posix(), toolkit.as_posix() + "/"]
+        staged = [*common, f"-DCUDAToolkit_BIN_DIR={toolkit.as_posix()}",
+                  "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
+                  f"-DCMAKE_FIND_ROOT_PATH={roots[0].as_posix()}",
+                  f"-Dexpected={second.as_posix()}"]
+        for prefix in (toolkit.as_posix(), toolkit.as_posix() + "/"):
+            subprocess.run([*staged, f"-DCMAKE_STAGING_PREFIX={prefix}",
+                            "-P", script], check=True)
+
+        # A different directory with the same folded name must not
+        # let a host DLL bypass root-only discovery. Exercise Windows
+        # prefix handling on case-sensitive build hosts too.
         alternate = root / "TOOL KIT"
-        if sys.platform == "win32" and alternate.is_dir() and alternate.samefile(toolkit):
-            prefixes.append(alternate.as_posix())
-        for prefix in prefixes:
-            subprocess.run([*common, f"-DCUDAToolkit_BIN_DIR={toolkit.as_posix()}",
-                            f"-DCMAKE_STAGING_PREFIX={prefix}",
-                            "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
-                            f"-DCMAKE_FIND_ROOT_PATH={roots[0].as_posix()}",
-                            f"-Dexpected={second.as_posix()}", "-P", script], check=True)
+        alternate.mkdir(exist_ok=True)
+        alias = alternate.samefile(toolkit)
+        if not alias or sys.platform == "win32":
+            result = subprocess.run(
+                [*staged, "-Dtest_windows_prefix=ON",
+                 f"-DCMAKE_STAGING_PREFIX={alternate.as_posix()}", "-P", script],
+                capture_output=True)
+            if alias:
+                result.check_returncode()
+            elif not result.returncode or b"Set GAME_CUDART_OVERRIDE" not in result.stderr:
+                raise ValueError("distinct staging directories were conflated")
+
         # The relative toolkit directory can itself start with the root.
         nested = roots[0] / roots[0].relative_to(roots[0].anchor) / "bin"
         nested.mkdir(parents=True)
