@@ -12,10 +12,13 @@ target_link_libraries(consumer PRIVATE PhString::PhString)
 if(WIN32)
     get_target_property(core_type PerfectHash::PerfectHashOnlineCore TYPE)
     if(core_type STREQUAL "SHARED_LIBRARY")
-        add_custom_command(TARGET consumer POST_BUILD
+        add_custom_target(consumer-runtime
+            COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:consumer>"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
                 "$<TARGET_FILE_DIR:consumer>" VERBATIM)
+        add_dependencies(consumer consumer-runtime)
     endif()
 endif()
 add_test(NAME installed-phstring COMMAND consumer)

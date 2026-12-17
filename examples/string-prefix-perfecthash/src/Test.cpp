@@ -70,6 +70,13 @@ static void Test(const std::vector<std::string> &Strings)
         Check(Index.Offsets(S.size()).size() <= 8);
         Compare(S);
         Compare(S + "suffix");
+        if (S.size() >= 3) {
+            Compare(View(S).substr(0, 1));
+            Compare(View(S).substr(0, 2));
+            auto Other = S;
+            Other[2] ^= 1;
+            Compare(Other);
+        }
         if (!S.empty()) {
             S.back() ^= 1;
             Compare(S);
@@ -96,6 +103,22 @@ int main() try
     Test({});
     Test({"x"});
     Test({"", "ab", "abcd", "b", "abc", "a", std::string("a\0", 2)});
+    Test({"x", "xy", "xyz", "a", "azzz", "bc", "bcd"});
+    Test({"", "x", "xy", "xyz", "xyzw", "xyzabcdefghijklmnop"});
+    std::vector<std::string> Pairs = {"\xff", "\xff\xff!", std::string(1, 0)};
+    for (size_t I = 0; I < 256; ++I) {
+        Pairs.emplace_back(std::string{"\xff"} + char(I));
+    }
+    Test(Pairs);
+    // Exercise the high bit, the folded mask, and samples past a short
+    // prefix. The last two keys share a bit with a shorter length.
+    std::vector<std::string> Roots = {"a", "ab"};
+    for (size_t I = 0; I < 66; ++I) {
+        Roots.emplace_back(I + 3, char(I));
+        if (I >= 62) {
+            Test(Roots);
+        }
+    }
     std::vector<std::string> Chain, Aliases, Mixed;
     std::mt19937 Rng(17);
     for (size_t I = 1; I <= 300; ++I) {

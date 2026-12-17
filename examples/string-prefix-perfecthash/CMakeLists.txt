@@ -17,6 +17,7 @@ endif()
 
 include(GNUInstallDirs)
 add_library(PhString STATIC src/PhString.cpp)
+set_target_properties(PhString PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(PhString::PhString ALIAS PhString)
 target_compile_features(PhString PUBLIC cxx_std_17)
 target_include_directories(PhString PUBLIC

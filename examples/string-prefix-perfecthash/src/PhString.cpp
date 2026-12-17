@@ -23,6 +23,7 @@ Abstract:
 #include <map>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 
 #if defined(__AVX2__) || defined(__AVX512F__)
 #include <immintrin.h>
@@ -41,6 +42,132 @@ namespace {
 using View = std::string_view;
 using Id = uint32_t;
 constexpr Id Miss = PH_STRING_MISS;
+
+// Prefix lengths below three are terminals in their own right. Keep the
+// original IDs so a failed long lookup never erases a shorter match.
+struct PrefixRoots {
+    struct First {
+        Id One = Miss;
+        Id Begin = 0;
+    };
+    using Pair = std::pair<Id, Id>;
+    using Column = std::array<uint64_t, 256>;
+
+    Id Empty = Miss;
+    Id Start = 0;
+    std::vector<First> Short;
+    std::vector<Pair> Pairs;
+    std::vector<Column> Columns;
+
+    static unsigned Byte(View S, size_t Offset)
+    {
+        return static_cast<unsigned char>(S[Offset]);
+    }
+
+    static unsigned Bucket(View S, size_t ColumnIndex)
+    {
+        // First three bytes, then pairs at offsets 3, 7, 11, ... 27.
+        // Collisions add candidates. No hash match is accepted as a hit.
+        const auto End = ColumnIndex ? 4 * ColumnIndex : 2;
+        Id Code = (Byte(S, End - 1) << 8) | Byte(S, End);
+        if (!ColumnIndex) {
+            Code |= Byte(S, 0) << 16;
+        }
+        return (Code * 0x9e3779b9u) >> 24;
+    }
+
+    static size_t Count(size_t Length)
+    {
+        return Length < 3 ? 0 : std::min<size_t>(8, 1 + (Length - 1) / 4);
+    }
+
+    void Build(const std::vector<View> &Keys,
+               const std::map<Id, std::vector<Id>> &Groups)
+    {
+        if (Groups.empty()) {
+            return;
+        }
+        // Spend one more 2 KiB column per four groups, up to 16 KiB.
+        Columns.resize(std::min(Count(Groups.rbegin()->first),
+                                1 + Groups.size() / 4));
+        size_t Ordinal = 0;
+        for (const auto &[Length, Ids] : Groups) {
+            if (Length < 3) {
+                ++Start;
+                if (Length == 0) {
+                    Empty = Ids.front();
+                    continue;
+                }
+                Short.resize(257);
+                for (const auto I : Ids) {
+                    const unsigned A = Byte(Keys[I], 0);
+                    if (Length == 1) {
+                        Short[A].One = I;
+                    } else {
+                        ++Short[A + 1].Begin;
+                        Pairs.emplace_back((A << 8) | Byte(Keys[I], 1), I);
+                    }
+                }
+                continue;
+            }
+            // If more than 64 lengths share the filter, a bit represents
+            // several lengths. Use the full scan for surviving queries.
+            const auto Bit = uint64_t{1} << (Ordinal++ % 64);
+            const auto Used = std::min(Count(Length), Columns.size());
+            for (const auto I : Ids) {
+                for (size_t J = 0; J < Used; ++J) {
+                    Columns[J][Bucket(Keys[I], J)] |= Bit;
+                }
+            }
+            // A sample beyond a key cannot exclude its length.
+            for (size_t J = Used; J < Columns.size(); ++J) {
+                for (auto &Mask : Columns[J]) {
+                    Mask |= Bit;
+                }
+            }
+        }
+        std::sort(Pairs.begin(), Pairs.end());
+        for (size_t I = 1; I < Short.size(); ++I) {
+            Short[I].Begin += Short[I - 1].Begin;
+        }
+    }
+
+    Id Terminal(View Q, bool Longest) const
+    {
+        if (Short.empty() || Q.empty() || (!Longest && Empty != Miss)) {
+            return Empty;
+        }
+        const unsigned A = Byte(Q, 0);
+        const Id One = Short[A].One;
+        if (Q.size() >= 2 && (Longest || One == Miss) &&
+            Short[A].Begin != Short[A + 1].Begin) {
+            const Id Code = (A << 8) | Byte(Q, 1);
+            const auto End = Pairs.begin() + Short[A + 1].Begin;
+            const auto It = std::lower_bound(Pairs.begin() + Short[A].Begin,
+                                             End, Pair{Code, 0});
+            if (It != End && It->first == Code) {
+                return It->second;
+            }
+        }
+        return One == Miss ? Empty : One;
+    }
+
+    uint64_t Candidates(View Q) const
+    {
+        const auto N = std::min(Count(Q.size()), Columns.size());
+        uint64_t Bits = Columns[0][Bucket(Q, 0)];
+        for (size_t J = 1; J < N && Bits; ++J) {
+            Bits &= Columns[J][Bucket(Q, J)];
+        }
+        return Bits;
+    }
+
+    size_t Storage() const
+    {
+        return Short.capacity() * sizeof(First) + Pairs.capacity() * sizeof(Pair)
+             + Columns.capacity() * sizeof(Column);
+    }
+};
 
 struct Selection {
     Id Length;
@@ -280,6 +407,7 @@ struct Row {
 } // namespace
 
 struct _PH_STRING_TABLE {
+    PrefixRoots Roots;
     Graph Index;
     std::vector<char> Arena;
     std::vector<Row> Rows;
@@ -331,6 +459,7 @@ struct _PH_STRING_TABLE {
             }
         }
         Starts.push_back(Id(Rows.size()));
+        Roots.Build(Keys, Groups);
         Index.Build(Codes);
         if (!Index.Assigned.empty()) {
             // Nonmembers can land outside the dense range. Padding keeps
@@ -487,9 +616,45 @@ unsigned CandidateMask(const Graph &G, const Id *TableCodes,
 
 Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
 {
-    const auto End = std::upper_bound(Lengths.begin(), Lengths.end(),
+    const Id Fallback = Roots.Terminal(Query, Longest);
+    const size_t Begin = Roots.Start;
+    if ((!Longest && Fallback != Miss) || Begin == Lengths.size() ||
+        Query.size() < Lengths[Begin].Length) {
+        return Fallback;
+    }
+    auto Bits = Roots.Candidates(Query);
+    if (!Bits) {
+        return Fallback;
+    }
+    const size_t Count = Lengths.size() - Begin;
+    if (Count <= 64 &&
+        (Count < Lanes || Bits != (UINT64_MAX >> (64 - Count)))) {
+        // Walk sparse candidates in priority order. Dense masks retain
+        // the original SIMD scan over contiguous groups of lengths.
+        while (Bits) {
+#if defined(__GNUC__) || defined(__clang__)
+            const auto I = Longest ? 63 - __builtin_clzll(Bits) :
+                                      __builtin_ctzll(Bits);
+#else
+            unsigned I = Longest ? 63 : 0;
+            while (!(Bits & (uint64_t{1} << I))) {
+                I = Longest ? I - 1 : I + 1;
+            }
+#endif
+            const auto &S = Lengths[Begin + I];
+            if (S.Length <= Query.size()) {
+                const Id Hit = Probe(S, Query);
+                if (Hit != Miss) {
+                    return Hit;
+                }
+            }
+            Bits &= ~(uint64_t{1} << I);
+        }
+        return Fallback;
+    }
+    const auto End = std::upper_bound(Lengths.begin() + Begin, Lengths.end(),
         Query.size(), [](size_t L, const Selection &S) { return L < S.Length; });
-    size_t Low = 0, High = size_t(End - Lengths.begin());
+    size_t Low = Begin, High = size_t(End - Lengths.begin());
     if (Parallel && Lanes > 1 && !Index.Assigned.empty()) {
         while (High - Low >= Lanes) {
             const size_t Start = Longest ? High - Lanes : Low;
@@ -529,7 +694,7 @@ Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
             return Hit;
         }
     }
-    return Miss;
+    return Fallback;
 }
 
 namespace perfect_hash {
@@ -569,7 +734,7 @@ bool PhString::UsesChm() const noexcept
 size_t PhString::ResidentBytes() const noexcept
 {
     const auto &T = *Table;
-    return sizeof(*this) + sizeof(T) + T.Arena.capacity() +
+    return sizeof(*this) + sizeof(T) + T.Roots.Storage() + T.Arena.capacity() +
            T.Rows.capacity() * sizeof(Row) +
            T.Lengths.capacity() * sizeof(Selection) +
            (T.Index.Assigned.capacity() + T.Codes.capacity() +

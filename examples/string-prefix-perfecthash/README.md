@@ -21,14 +21,24 @@ Install the static library and both headers, then point a separate
 project at both installation prefixes. The online SDK remains a runtime
 dependency. For shared builds put its DLL or shared library on the
 runtime search path.
+On MSVC, build and install each configuration you consume, using the same
+runtime and iterator debug settings. To add Debug to a multi-config
+installation, repeat the build and install with `--config Debug` and the
+same prefix. CMake can otherwise select a Release archive for a Debug
+application, which is ABI-incompatible.
 
 ```sh
-cmake --install build-strings --config Release --prefix "$PWD/strings"
-cmake -E rename strings relocated-strings
-cmake -S examples/string-prefix-perfecthash/tests/installed -B build-consumer \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/relocated-strings;$PWD/sdk"
-cmake --build build-consumer --config Release
-ctest --test-dir build-consumer -C Release --output-on-failure
+(
+    set -e
+    root=$(mktemp -d "$PWD/ph-install.XXXXXXXX")
+    cmake --install build-strings --config Release --prefix "$root/strings"
+    cmake -E rename "$root/strings" "$root/relocated"
+    cmake -S examples/string-prefix-perfecthash/tests/installed \
+        -B "$root/app" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_PREFIX_PATH="$root/relocated;$PWD/sdk"
+    cmake --build "$root/app" --config Release
+    ctest --test-dir "$root/app" -C Release --output-on-failure
+)
 ```
 
 In the application CMake project, enable C++ for linking even if the
@@ -70,8 +80,24 @@ budget is exhausted.
 
 The compiler target selects scalar, AVX2, AVX-512F, NEON or SVE2 at build
 time. Target only instructions available on the machine running the binary.
-Prefix search processes full blocks of eligible lengths in priority order
-and scans the remainder. Work grows with the number of populated lengths.
+
+Prefix search checks short terminals first. The empty key has its own ID.
+A direct first-byte table holds one-byte IDs and bounds a sorted search
+for a second byte. Shortest match can stop here. Longest match keeps the
+best short ID in case no longer key matches.
+
+For lengths of three or more, a bitmap column maps the first three bytes
+to a mask of possible lengths. Up to seven more columns intersect pairs
+at offsets (3, 4), (7, 8), through (27, 28). The columns occupy at most
+16 KiB. A key too short for a pair sets its bit in every bucket of that
+column. A query never reads a pair beyond its end. Hash collisions can
+keep extra lengths alive. Only exact verification can accept a long key.
+
+An empty mask skips the graph. With up to 64 long lengths, sparse masks
+visit candidates in match order. For more lengths, bits are shared modulo
+64 and a nonempty mask triggers the full eligible scan. This scan and the
+dense case can use SIMD. `LongestScalar` shares the filter and omits the
+parallel length scan.
 
 On Windows the build stages the SDK DLL next to the executables. Native
 x86-64 builds also test AVX2 and AVX-512F when configure-time probes
