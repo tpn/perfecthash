@@ -206,14 +206,16 @@ def check_rejections(args, out):
 
 
 def check_replay_keys(replay, keys, malformed):
-    # Use the same members so verdict checks alone cannot catch the
-    # duplicate. Check the size limit with a sparse input.
+    # A subset can pass every sampled verdict. Drop a complete record,
+    # then preserve the count but duplicate another member.
     data = keys.read_bytes()
-    malformed.write_bytes(data + data[:4])
     command = [*replay[:-1], malformed, "--all-hits"]
-    result = subprocess.run(command, capture_output=True)
-    if result.returncode != 1 or b"duplicate address" not in result.stderr:
-        raise ValueError("replay accepted duplicate rules")
+    for contents, message in ((data[:-4], b"rule count mismatch"),
+                              (data[:-4] + data[:4], b"duplicate address")):
+        malformed.write_bytes(contents)
+        result = subprocess.run(command, capture_output=True)
+        if result.returncode != 1 or message not in result.stderr:
+            raise ValueError(f"expected replay to reject rules with {message!r}")
     with malformed.open("wb") as stream:
         stream.truncate(5000001 * 4)
     result = subprocess.run(command, capture_output=True)

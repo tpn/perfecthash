@@ -425,9 +425,12 @@ It builds bipartite Chm01 with 32-bit assignments and XorShiftMultiplyRX,
 or CompactPilot with a little-endian remap followed by packed pilot bytes.
 The latter uses four 32-bit partial products for the high half of a
 64-bit multiplication.
-The one-element array's value has a ready word, word-aligned index and
-one full 32-bit key per occupied slot. The payload is implicit in membership.
-The constants and image must come from the same invocation.
+The one-element array's value has a 32-bit rule count, a word-aligned
+index and one full 32-bit key per occupied slot. The payload is implicit
+in membership. Replay checks the count against the fixture before
+testing every member. The classifier compares it with the compiled
+count, so an uninitialized value passes the packet. The count cannot
+identify the build. Always generate the constants and image together.
 
 `check_bpf.py` specializes `classifier.bpf.c` with each header, disassembles
 the object, checks the instruction graph, then runs the same ELF entry

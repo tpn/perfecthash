@@ -230,11 +230,11 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
         throw std::runtime_error("unexpected Chm01 representation");
     }
 
-    // Zero-filled maps fail open until the ready word is set. Padding rounds
-    // the pilot byte array up to the next word before the verification keys.
+    // A zero count denotes an uninitialized map. Pad the pilot byte
+    // array to the next word before the verification keys.
     const size_t Words = (Bytes + 3) / 4;
     std::vector<uint32_t> Image(1 + Words + Keys.size());
-    Image[0] = 1;
+    Image[0] = static_cast<uint32_t>(Keys.size());
     std::memcpy(Image.data() + 1, Data, Bytes);
     std::vector<bool> Seen(Keys.size());
     for (auto Key : Keys) {

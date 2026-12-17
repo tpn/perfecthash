@@ -93,6 +93,14 @@ void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
     if (Image.size() < 4 || Input.size() % 4 || Input.size() < 8) {
         throw std::runtime_error("invalid input");
     }
+    uint32_t RuleCount;
+    std::memcpy(&RuleCount, Image.data(), sizeof(RuleCount));
+    if (RuleCount != Input.size() / 4) {
+        throw std::invalid_argument("rule count mismatch");
+    }
+    if (Image.size() % 4 || Image.size() <= Input.size() + 4) {
+        throw std::invalid_argument("invalid map size");
+    }
     std::vector<uint32_t> Keys;
     for (size_t Pos = 0; Pos < Input.size(); Pos += 4) {
         Keys.push_back((uint32_t(Input[Pos]) << 24) |

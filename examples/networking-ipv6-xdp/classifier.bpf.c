@@ -25,7 +25,7 @@ typedef __u32 ULONG;
 typedef __u64 ULONGLONG;
 
 typedef struct _RULE_SET {
-    ULONG Ready;
+    ULONG RuleCount;
     ULONG Index[INDEX_WORDS];
     ULONG Keys[RULE_COUNT];
 } RULE_SET, *PRULE_SET;
@@ -166,7 +166,7 @@ Classify(
     Key = ((ULONG)Frame[26] << 24) | ((ULONG)Frame[27] << 16) |
           ((ULONG)Frame[28] << 8) | Frame[29];
     Table = bpf_map_lookup_elem(&Rules, &Zero);
-    if (!Table || !Table->Ready) {
+    if (!Table || Table->RuleCount != RULE_COUNT) {
         return XDP_PASS;
     }
     Slot = Candidate(Table->Index, Key);
