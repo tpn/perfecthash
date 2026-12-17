@@ -140,6 +140,7 @@ try {
 #ifdef GAME_CUDA_PATH
     RequireCudaRuntime();
     for (const auto Name : {"PhOnlineJitOpen", "PhOnlineJitClose",
+                            "PerfectHashDllGetClassObject",
                             "PhDownsizeKeys128"}) {
         RequireRuntime(Name, GAME_CORE_PATH, "Shader");
     }

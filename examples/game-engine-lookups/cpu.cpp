@@ -345,6 +345,7 @@ try {
     // A preloaded older SDK can supply only the legacy entry points,
     // including the deleter for a table built by the current SDK.
     for (const auto Name : {"PhOnlineJitOpen", "PhOnlineJitClose",
+                            "PerfectHashDllGetClassObject",
                             "PhOnlineJitCreateTable64Ex", "PhOnlineJitIndex64",
                             "PhOnlineJitGetTableMetrics", "PhOnlineJitReleaseTable",
                             // Find128Batch calls this on the projected keys.

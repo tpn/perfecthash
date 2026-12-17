@@ -160,13 +160,14 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         # sanitizers keep their normal startup order.
         function(test_interposition target backend symbol)
             target_sources(${target} PRIVATE test_interpose.cpp)
+            target_compile_features(${target} PRIVATE cxx_std_17)
             set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
             target_compile_definitions(${target} PRIVATE GAME_OVERRIDE_${symbol})
-            add_test(NAME game.override.${symbol} COMMAND "${CMAKE_COMMAND}"
+            add_test(NAME game.override.${backend}.${symbol} COMMAND "${CMAKE_COMMAND}"
                 "-DBENCH=$<TARGET_FILE:${target}>" "-DCOUNT=10000" "-DEXTRA=${ARGN}"
                 "-DDIAGNOSTIC=${backend} requires the configured SDK runtime for ${symbol}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
-            set_tests_properties(game.override.${symbol} PROPERTIES
+            set_tests_properties(game.override.${backend}.${symbol} PROPERTIES
                 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0;CUDA_LAUNCH_BLOCKING=0")
         endfunction()
         add_library(game-test-main OBJECT cpu.cpp)
@@ -182,6 +183,7 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
             test_interposition(${client} "${backend}" "${symbol}" ${ARGN})
             add_dependencies(game-cpu ${client})
         endfunction()
+        test_cpu_override(CPU PerfectHashDllGetClassObject)
         test_cpu_override(CPU PhOnlineJitReleaseTable)
         test_cpu_override(CPU PhOnlineJitIndex64Batch)
         test_cpu_override(RawDog PhOnlineJitCompileTableEx --rawdog-jit)
@@ -253,8 +255,7 @@ if(GAME_CUDA)
        CUDAToolkit_VERSION VERSION_LESS sdk_cuda)
         message(FATAL_ERROR "Use a compatible CUDA toolkit for SDK ${sdk_cuda}")
     endif()
-    function(add_cuda_client target file expected_runtime)
-        add_executable(${target} ${file})
+    function(configure_cuda_client target expected_runtime)
         target_link_libraries(${target} PRIVATE
             PerfectHash::PerfectHashCuda CUDA::cudart)
         set_target_properties(${target} PROPERTIES CUDA_STANDARD 17
@@ -272,6 +273,10 @@ if(GAME_CUDA)
             endif()
             target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
         endif()
+    endfunction()
+    function(add_cuda_client target file expected_runtime)
+        add_executable(${target} ${file})
+        configure_cuda_client(${target} "${expected_runtime}")
     endfunction()
     set(cuda_runtime "$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
     add_cuda_client(game-spatial spatial.cu "${cuda_runtime}")
@@ -388,13 +393,29 @@ if(GAME_CUDA)
             "$<TARGET_FILE:game-shader-cuda>" --cuda)
         set(test_args "")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            add_cuda_client(game-shader-interposed shader.cu "${cuda_runtime}")
-            target_link_libraries(game-shader-interposed PRIVATE
+            # Compile the CUDA main once for all single-symbol overrides.
+            add_library(game-shader-test-main OBJECT shader.cu)
+            configure_cuda_client(game-shader-test-main "${cuda_runtime}")
+            target_link_libraries(game-shader-test-main PRIVATE
                 PerfectHash::PerfectHashOnlineCore)
-            target_compile_definitions(game-shader-interposed PRIVATE
+            target_compile_definitions(game-shader-test-main PRIVATE
                 GAME_CORE_PATH="$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
-            test_interposition(game-shader-interposed Shader PhOnlineJitClose)
-            add_dependencies(game-shader-cuda game-shader-interposed)
+            function(test_shader_override backend symbol)
+                set(client "game-shader-override-${symbol}")
+                add_cuda_client(${client} "$<TARGET_OBJECTS:game-shader-test-main>"
+                    "${cuda_runtime}")
+                target_link_libraries(${client} PRIVATE PerfectHash::PerfectHashOnlineCore)
+                test_interposition(${client} "${backend}" "${symbol}")
+                add_dependencies(game-shader-cuda ${client})
+            endfunction()
+            test_shader_override(Shader PhOnlineJitClose)
+            test_shader_override(Shader PerfectHashDllGetClassObject)
+            test_shader_override(CUDA cudaRuntimeGetVersion)
+            test_shader_override(CUDA cudaMallocAsync)
+            test_shader_override(CUDA cudaFreeAsync)
+            if(sdk_cuda VERSION_GREATER_EQUAL 12.8)
+                test_shader_override(CUDA cudaStreamGetDevice)
+            endif()
 
             # Change only the expected file. Loading another copy can
             # disturb the compiler runtime or sanitizer library order.
