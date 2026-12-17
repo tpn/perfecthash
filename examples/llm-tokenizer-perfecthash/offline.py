@@ -148,17 +148,24 @@ class TestModel(unittest.TestCase):
             order.append(path)
             return text.encode(), np.array([0, 4], dtype=np.uint32)
 
+        def fixed_cost(fn):
+            result = fn()
+            if callable(result):  # native splitter
+                return 2, result
+            if isinstance(result, benchmark.regex.Pattern):
+                return 4, result
+            return 1, result
+
         with TemporaryDirectory() as directory:
             path = Path(directory) / "input"
             path.write_text("abab")
             args = parse_args([str(path), "--train", str(path), "--sizes", "4",
                                "--splitter", "both", "--capacity", "0", "1"])
             output = StringIO()
-            # Charge each setup operation one unit and use fixed pass times.
             with (patch.dict("sys.modules", tiktoken=library),
                   patch.dict(os.environ),
                   patch.object(benchmark, "parse_args", return_value=args),
-                  patch.object(benchmark, "timed", lambda fn: (1, fn())),
+                  patch.object(benchmark, "timed", fixed_cost),
                   patch.object(benchmark, "perf_counter_ns", count().__next__),
                   patch.object(benchmark, "splitter", lambda e: lambda t: segment("N", t)),
                   patch.object(benchmark, "split", lambda pattern, t: segment("R", t)),
@@ -166,10 +173,14 @@ class TestModel(unittest.TestCase):
                 benchmark.main()
         self.assertEqual("".join(order), "NRRNNRRNNR" * 4)
         rows = [r for r in csv.DictReader(StringIO(output.getvalue())) if r["splitter"]]
-        self.assertEqual(len(rows), 8)
-        for row in rows:
-            extra = row["capacity"] == "1" and row["splitter"] == "native"
-            self.assertEqual(float(row["setup_ms"]), 4 + extra)
+        # Rule recovery, training and model construction cost one each.
+        expected = {("native", "0"): 5, ("native", "1"): 9,
+                    ("regex", "0"): 7, ("regex", "1"): 7}
+        self.assertCountEqual(
+            [(r["mode"], r["splitter"], r["capacity"], float(r["setup_ms"]))
+             for r in rows],
+            [(model, path, cap, cost) for model in ("scalar", "rawdog")
+             for (path, cap), cost in expected.items()])
 
     def test_special(self):
         model = Model(self.vocab, self.rules, {}, False)

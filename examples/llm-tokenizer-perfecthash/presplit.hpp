@@ -130,7 +130,7 @@ public:
     Scanner(const Char *text, const char *classes, uint32_t length, bool large)
         : s(text), type(classes), n(length), o200k(large) {}
 
-    pybind11::array_t<uint32_t> scan(bool ascii) const
+    pybind11::array_t<uint32_t> scan(uint32_t size) const
     {
         // Write directly into the output. A normal record needs at most
         // 256 KiB plus the initial zero. Count larger inputs first so
@@ -147,9 +147,14 @@ public:
         pybind11::ssize_t count = 1;
         uint32_t i = 0, bytes = 0;
         ends[0] = 0;
+        // For a single piece the input byte count is its final offset.
+        if (capacity == 2) {
+            ends[1] = size;
+            return out;
+        }
         while (i < n) {
             const auto j = next(i);
-            if (ascii) {
+            if (n == size) {
                 bytes = j;
             } else {
                 for (auto k = i; k < j; ++k) {
@@ -186,7 +191,8 @@ inline pybind11::tuple presplit(pybind11::str text, pybind11::bytes classes,
     const auto n = static_cast<uint32_t>(PyUnicode_GET_LENGTH(obj));
     const char *table = PyBytes_AS_STRING(classes.ptr());
     auto scan = [&](auto *p) {
-        auto ends = Scanner(p, table, n, o200k).scan(n == size);
+        auto ends = Scanner(p, table, n, o200k).scan(
+            static_cast<uint32_t>(size));
         return py::make_tuple(data, ends);
     };
     if (PyUnicode_KIND(obj) == PyUnicode_1BYTE_KIND) {
