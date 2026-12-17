@@ -197,7 +197,7 @@ if(GAME_CUDA)
     find_package(CUDAToolkit REQUIRED)
     if(WIN32)
         # CUDA 13 installs the shared runtime in an architecture subfolder.
-        # Stage it once for both clients to keep older PATH entries out.
+        # Stage it beside both clients to keep older PATH entries out.
         set(runtime_arch x64)
         if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
            (NOT MSVC_CXX_ARCHITECTURE_ID AND
@@ -275,7 +275,11 @@ if(GAME_CUDA)
         select_game_runtime("${runtime_name}" "${runtime_arch}" cudart_dll)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${cudart_dll}")
         stage_game_runtime(game-spatial PerfectHashCuda "${cudart_dll}")
-        add_dependencies(game-shader-cuda game-cpu-runtime game-spatial-runtime)
+        # Client output directories may differ. Serialize copies when
+        # they coincide so parallel builds never write the same DLL.
+        stage_game_runtime(game-shader-cuda PerfectHashCuda "${cudart_dll}"
+            "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+        add_dependencies(game-shader-cuda-runtime game-cpu-runtime game-spatial-runtime)
         if(BUILD_TESTING)
             # Keep the import library unchanged and substitute another SDK
             # DLL lacking the device-key exports for the rejection case.

@@ -40,6 +40,41 @@ endif()
                        check=True)
 
 
+def check_plugin():
+    module = Path(__file__).resolve().parent / "cmake" / "RequireDeviceDll.cmake"
+    with tempfile.TemporaryDirectory() as tmp:
+        dll = Path(tmp) / "plugin.dll"
+        dll.write_bytes(fixture(0x8664))
+        script = Path(tmp) / "plugin.cmake"
+        script.write_text(r"""
+cmake_minimum_required(VERSION 3.20)
+# Provide dumpbin output without requiring Windows or loading a DLL.
+set(configured_dumpbin "${CMAKE_COMMAND}")
+function(execute_process)
+    cmake_parse_arguments(inspect "" "OUTPUT_VARIABLE;RESULT_VARIABLE" "" ${ARGN})
+    set(${inspect_RESULT_VARIABLE} 0 PARENT_SCOPE)
+    set(${inspect_OUTPUT_VARIABLE}
+        "Dump of file [cudart64_11.dll/plugin.dll
+         PhOnlineJitCreateTableFromDeviceKeys64Ex
+         PhOnlineJitCreateTableFromDeviceKeys128Ex
+         PhOnlineJitGetCudaDeviceTable
+         PhOnlineJitReleaseCudaTable
+         cudart64_12.dll" PARENT_SCOPE)
+endfunction()
+set(runtime_arch x64)
+include("${module}")
+""", encoding="utf-8")
+        common = [sys.argv[1], f"-Dmodule={module.as_posix()}", f"-DDLL={dll.as_posix()}"]
+        subprocess.run([*common, "-Druntime_name=cudart64_12.dll", "-P", script],
+                       check=True)
+        result = subprocess.run(
+            [*common, "-Druntime_name=cudart64_13.dll", "-P", script],
+            capture_output=True)
+        if not result.returncode or b"imports cudart64_12.dll" not in b" ".join(
+                result.stderr.split()):
+            raise ValueError("expected a mismatched CUDA plugin dependency rejection")
+
+
 def check(arch, target, foreign):
     module = Path(__file__).resolve().parent / "cmake" / "GameRuntime.cmake"
     with tempfile.TemporaryDirectory() as tmp:
@@ -174,5 +209,6 @@ def check(arch, target, foreign):
 
 if __name__ == "__main__":
     inspect_tables()
+    check_plugin()
     check("arm64", 0xAA64, 0x8664)
     check("x64", 0x8664, 0xAA64)

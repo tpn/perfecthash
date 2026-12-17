@@ -40,12 +40,16 @@ endfunction()
 # prefixes each name with "DLL Name:". A static runtime has no entry.
 function(ph_cudart_dependencies text result)
     string(TOLOWER "${text}" text)
-    string(REGEX MATCHALL "[^\r\n]*cudart64_[0-9]+[.]dll[^\r\n]*" lines "${text}")
+    # Do not turn arbitrary paths in the inspector banner into CMake
+    # list entries. Double newlines so adjacent matches share no bytes.
+    string(REPLACE "\n" "\n\n" text "${text}")
+    string(REGEX MATCHALL
+        "\n[ \t]*(dll name:[ \t]*)?cudart64_[0-9]+[.]dll[ \t\r]*\n"
+        lines "\n${text}\n")
     set(names "")
     foreach(line IN LISTS lines)
-        if(line MATCHES "^[ \t]*(dll name:[ \t]*)?(cudart64_[0-9]+[.]dll)[ \t]*$")
-            list(APPEND names "${CMAKE_MATCH_2}")
-        endif()
+        string(REGEX MATCH "cudart64_[0-9]+[.]dll" name "${line}")
+        list(APPEND names "${name}")
     endforeach()
     set(${result} "${names}" PARENT_SCOPE)
 endfunction()
