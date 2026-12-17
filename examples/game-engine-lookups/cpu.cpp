@@ -336,6 +336,13 @@ try {
                             "PhOnlineJitFind128", "PhOnlineJitFind128Batch"}) {
         RequireRuntime(Name, GAME_CORE_PATH, "Shader");
     }
+    // A preloaded older SDK can supply only the legacy entry points,
+    // including the deleter for a table built by the current SDK.
+    for (const auto Name : {"PhOnlineJitOpen", "PhOnlineJitClose",
+                            "PhOnlineJitCreateTable64Ex", "PhOnlineJitIndex64",
+                            "PhOnlineJitGetTableMetrics", "PhOnlineJitReleaseTable"}) {
+        RequireRuntime(Name, GAME_CORE_PATH, "CPU");
+    }
 #endif
     PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
     Check(PhOnlineJitOpen(&Raw));

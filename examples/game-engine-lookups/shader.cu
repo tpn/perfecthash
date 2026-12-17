@@ -138,7 +138,10 @@ try {
         throw std::invalid_argument("unset CUDA_LAUNCH_BLOCKING before timing");
     }
 #ifdef GAME_CUDA_PATH
-    RequireRuntime("PhDownsizeKeys128", GAME_CORE_PATH, "Shader");
+    for (const auto Name : {"PhOnlineJitOpen", "PhOnlineJitClose",
+                            "PhDownsizeKeys128"}) {
+        RequireRuntime(Name, GAME_CORE_PATH, "Shader");
+    }
     for (const auto Name : {"PhOnlineJitCreateTableFromDeviceKeys64Ex",
                             "PhOnlineJitCreateTableFromDeviceKeys128Ex",
                             "PhOnlineJitGetCudaDeviceTable",

@@ -22,6 +22,11 @@ python3 examples/game-engine-lookups/crossover.py < cpu.csv
 ```
 
 Use the Release subdirectory with multi-configuration generators.
+For cross builds, set `CMAKE_CROSSCOMPILING_EMULATOR` to run the CPU
+workload and command-line tests on the build host. Without an emulator
+CTest keeps the host-side checks. The Python tests that launch benchmark
+processes directly require a native build.
+
 Windows builds copy the matching PerfectHashOnlineCore DLL beside
 game-cpu so an older copy on PATH cannot take precedence. This also
 supports the shared-only online-rawdog-jit SDK profile. For spatial
@@ -40,9 +45,12 @@ version available on PATH for the standalone solver. Add
 `absl::flat_hash_map`. Add `-DGAME_TEST_RAWDOG=ON` to test an SDK
 with native RawDog code generation and append `--rawdog-jit` to the
 command to measure its scalar probe. An unavailable explicit backend
-fails the run. On Unix the client checks the loaded 128-bit CPU
-entry points and, for native runs, the compile function against the
-library file selected at configure time.
+fails the run. On Unix the CPU client checks the provider of every
+SDK function it uses against the library selected at configure time.
+This includes context and table lifetimes, because an older preloaded
+library can shadow the release function while leaving wide lookups
+untouched. The Linux CUDA shader client checks both SDK libraries
+before opening its context.
 Keep that SDK in place and remove conflicting loader overrides. Use a
 fresh install prefix. Reconfigure and rebuild after replacing the SDK.
 

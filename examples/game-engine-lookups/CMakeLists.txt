@@ -90,7 +90,6 @@ if(BUILD_TESTING)
     add_executable(game-workload-test test_workload.cpp)
     target_compile_features(game-workload-test PRIVATE cxx_std_17)
     target_link_libraries(game-workload-test PRIVATE PerfectHash::PerfectHashOnlineCore)
-    add_test(NAME game.workload COMMAND game-workload-test)
     find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME game.runtime COMMAND "${Python3_EXECUTABLE}" -B
@@ -106,6 +105,11 @@ if(BUILD_TESTING)
                 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
         endif()
     endif()
+endif()
+
+# Only the host-side checks can run without a target emulator.
+if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
+    add_test(NAME game.workload COMMAND game-workload-test)
     foreach(rate IN ITEMS 0 50 100)
         add_test(NAME game.cpu.miss${rate}
                  COMMAND game-cpu 10001 20003 ${rate} 1)
@@ -132,6 +136,24 @@ if(BUILD_TESTING)
     endfunction()
     check_rejection(cuda_env 10000 1 "unset PERFECT_HASH_PILOT_CUDA")
     check_rejection(invalid 0 0 "out of range: 0")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+        # Interpose one legacy symbol without disturbing sanitizer startup
+        # or changing the library used for the 128-bit implementation.
+        add_executable(game-cpu-interposed cpu.cpp test_release.cpp)
+        set_target_properties(game-cpu-interposed PROPERTIES ENABLE_EXPORTS ON)
+        target_compile_features(game-cpu-interposed PRIVATE cxx_std_17)
+        target_compile_definitions(game-cpu-interposed PRIVATE
+            GAME_CORE_PATH="$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+        target_link_libraries(game-cpu-interposed PRIVATE
+            PerfectHash::PerfectHashOnlineCore ${CMAKE_DL_LIBS})
+        add_dependencies(game-cpu game-cpu-interposed)
+        add_test(NAME game.cpu.interposed COMMAND "${CMAKE_COMMAND}"
+            "-DBENCH=$<TARGET_FILE:game-cpu-interposed>" "-DCOUNT=10000"
+            "-DDIAGNOSTIC=CPU requires the configured SDK runtime"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_rejection.cmake")
+        set_tests_properties(game.cpu.interposed PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+    endif()
     if(GAME_TEST_RAWDOG AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
        AND NOT CMAKE_CROSSCOMPILING)
         # Expect a separate copy of the same runtime. This exercises the

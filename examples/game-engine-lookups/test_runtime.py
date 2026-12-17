@@ -102,14 +102,16 @@ def check(arch, target, foreign):
         alternate.mkdir(exist_ok=True)
         alias = alternate.samefile(toolkit)
         if not alias or sys.platform == "win32":
-            result = subprocess.run(
-                [*staged, "-Dtest_windows_prefix=ON",
-                 f"-DCMAKE_STAGING_PREFIX={alternate.as_posix()}", "-P", script],
-                capture_output=True)
+            command = [*staged, "-Dtest_windows_prefix=ON",
+                       f"-DCMAKE_STAGING_PREFIX={alternate.as_posix()}", "-P", script]
             if alias:
-                result.check_returncode()
-            elif not result.returncode or b"Set GAME_CUDART_OVERRIDE" not in result.stderr:
-                raise ValueError("distinct staging directories were conflated")
+                subprocess.run(command, check=True)
+            else:
+                result = subprocess.run(command, capture_output=True)
+                if not result.returncode:
+                    raise ValueError("distinct staging directories were conflated")
+                if b"Set GAME_CUDART_OVERRIDE" not in result.stderr:
+                    raise RuntimeError(result.stderr.decode(errors="replace"))
 
         # The relative toolkit directory can itself start with the root.
         nested = roots[0] / roots[0].relative_to(roots[0].anchor) / "bin"
