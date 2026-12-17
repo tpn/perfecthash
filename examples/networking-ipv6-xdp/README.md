@@ -472,7 +472,8 @@ the pair. Each link is exclusive. Interruption or a filesystem-specific
 alias can leave one complete output. The emitter never removes a
 published name. Use fresh paths on retry.
 
-The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
+Both the emitter and replay accept 2 through 5,000,000 distinct
+addresses. Pass the original rule file to replay. Generate the
 files above for the five-million-rule case and reconfigure the same build.
 Relative values of `NETWORKING_IPV4_KEYS` start in this example's source
 directory. Use an absolute path for fixtures stored elsewhere. The index

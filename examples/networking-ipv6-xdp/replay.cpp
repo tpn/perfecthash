@@ -36,11 +36,11 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 
-Bytes Read(const char *Path)
+Bytes Read(const char *Path, std::streamoff Limit = 256 * 1024 * 1024)
 {
     std::ifstream In(Path, std::ios::binary | std::ios::ate);
     const auto Size = In.tellg();
-    if (Size <= 0 || Size > 256 * 1024 * 1024) {
+    if (Size <= 0 || Size > Limit) {
         throw std::runtime_error("invalid fixture size");
     }
     Bytes Result(static_cast<size_t>(Size));
@@ -100,6 +100,9 @@ void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
                        (uint32_t(Input[Pos + 2]) << 8) | Input[Pos + 3]);
     }
     std::sort(Keys.begin(), Keys.end());
+    if (std::adjacent_find(Keys.begin(), Keys.end()) != Keys.end()) {
+        throw std::invalid_argument("duplicate address");
+    }
     Frame[12] = 8;
     Frame[14] = 0x45;
     Frame[17] = 20;
@@ -339,7 +342,7 @@ try {
         }
         Frame = Mapping.get();
         Image = Read(argv[2]);
-        Replay(Vm.get(), Read(argv[3]), AllHits);
+        Replay(Vm.get(), Read(argv[3], 5000000 * 4), AllHits);
         Frame = nullptr;
     };
     Exercise(MapFrame());

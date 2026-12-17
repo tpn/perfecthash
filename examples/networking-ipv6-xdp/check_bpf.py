@@ -205,6 +205,22 @@ def check_rejections(args, out):
         raise ValueError("failed to clean up size-limited outputs")
 
 
+def check_replay_keys(replay, keys, malformed):
+    # Use the same members so verdict checks alone cannot catch the
+    # duplicate. Check the size limit with a sparse input.
+    data = keys.read_bytes()
+    malformed.write_bytes(data + data[:4])
+    command = [*replay[:-1], malformed, "--all-hits"]
+    result = subprocess.run(command, capture_output=True)
+    if result.returncode != 1 or b"duplicate address" not in result.stderr:
+        raise ValueError("replay accepted duplicate rules")
+    with malformed.open("wb") as stream:
+        stream.truncate(5000001 * 4)
+    result = subprocess.run(command, capture_output=True)
+    if result.returncode != 1 or b"invalid fixture size" not in result.stderr:
+        raise ValueError("replay missed the fixture size limit")
+
+
 def check_report_error(command, message=b"failed to write XDP report"):
     with open(os.devnull, "rb") as sink:
         failed = subprocess.run(command, stdout=sink, stderr=subprocess.PIPE)
@@ -246,6 +262,7 @@ def exercise(args, out):
             run(*replay)
             if args.synthetic:
                 run(*replay, "--all-hits")
+                check_replay_keys(replay, args.keys, out / "bad-rules.bin")
                 if len(args.replay) == 1:
                     check_report_error(replay)
                     missing = [*replay, "--test-missing-hint"]
