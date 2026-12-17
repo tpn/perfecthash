@@ -308,6 +308,10 @@ int main(int argc, char **argv) try
     Pt({W, Threads, 7});
 #else
     Cpu({W, Threads, 7}, Pipeline);
+    if (Pipeline) {
+        std::cout.flush();
+        Require(std::cout.good(), "cannot write pipeline CSV");
+    }
 #endif
     return 0;
 } catch (const std::exception &Error) {

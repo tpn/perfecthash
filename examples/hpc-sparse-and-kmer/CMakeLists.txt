@@ -134,6 +134,9 @@ if(BUILD_TESTING)
             set(arg "${CMAKE_CURRENT_SOURCE_DIR}/tests/${arg}.mtx")
         endif()
         wrapped_target(${exe} invocation)
+        if(mode STREQUAL "pipeline")
+            list(APPEND checker --pipeline)
+        endif()
         if(Python3_Interpreter_FOUND)
             add_test(NAME ${name} COMMAND ${checker} "${code}" "${expect}"
                 "${invocation}" "${mode}" "${arg}" ${ARGN} COMMAND_EXPAND_LISTS)
@@ -175,6 +178,8 @@ if(BUILD_TESTING)
         "pilot-packed-prefetch-64,checked,262145,8193,4096," 8193 50)
     check_command(pipeline.miss sparse-bench pipeline 65536 0
         "pilot-prefetch-0,checked,65536,8193,8193," 8193 100)
+    set_tests_properties(pipeline.short PROPERTIES ENVIRONMENT
+        "OMP_NUM_THREADS=2;OMP_THREAD_LIMIT=2;OMP_MAX_ACTIVE_LEVELS=1;PERFECT_HASH_PILOT_CUDA=0")
     function(test_workloads exe kind)
         # Require the partial-warp result when every image supports match.
         set(prefix "")

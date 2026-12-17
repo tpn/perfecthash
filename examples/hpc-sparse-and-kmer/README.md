@@ -188,6 +188,12 @@ above to compare checked lookups on the same CompactPilot table. The
 `pilot-cpu` control uses the existing SDK batch API. The example copies the
 public CompactPilot snapshot to host memory and checks its inlined slot
 calculation against every member's SDK slot before measuring queries.
+Pipeline output goes to stdout. Check the exit status before consuming
+a redirected CSV. Native CTest runs with Python validate the complete
+CSV. Like the other examples, runs through launchers or emulators only
+look for a result marker in potentially mixed output. The executable
+checks every lookup in either case.
+
 This path works with a CPU-only SDK. It depends on the pilot hash ABI and
 little-endian remap layout. Keep it in sync with `PilotMphf.c`.
 
