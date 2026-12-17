@@ -88,12 +88,15 @@ exec c++ "$@"
     # A literal override must work even without target expressions.
     reconfigure = [*configure, "-B", build, "-DCMAKE_BUILD_RPATH=",
                    "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
+                   "-DCMAKE_SKIP_BUILD_RPATH=ON",
                    "-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib"]
     subprocess.run(reconfigure, env=env, check=True)
     check(registrations(build, "Debug"), native)
     subprocess.run([*reconfigure, f"-DPH_PROBE_RPATH={root}"], env=env, check=True)
     check(registrations(build, "Debug"), [*native, "dictionary.probe"])
     check(registrations(build, "Release"), native)
+    subprocess.run([*reconfigure, "-DCMAKE_SKIP_RPATH=ON"], env=env, check=True)
+    check(registrations(build, "Debug"), native)
 
 
 def main(prefix, root, cufile, nvcc):

@@ -46,6 +46,7 @@ function(check_launch language config)
     # Allow a literal search path even for an install-RPATH build.
     if(DEFINED PH_PROBE_RPATH)
         set(CMAKE_BUILD_WITH_INSTALL_RPATH OFF)
+        set(CMAKE_SKIP_BUILD_RPATH OFF)
         set(CMAKE_BUILD_RPATH "${PH_PROBE_RPATH}")
         set(CMAKE_INSTALL_RPATH "")
     else()
@@ -173,7 +174,7 @@ if(BUILD_TESTING)
         find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
         add_test(NAME dictionary.columnar COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_columnar.py" $<TARGET_FILE:dictionary>
-            "${PH_TEST_SCRATCH}" ${native_only})
+            "--scratch=${PH_TEST_SCRATCH}" ${native_only})
     endif()
 endif()
 

@@ -367,9 +367,11 @@ class RoundTrip(unittest.TestCase):
 
 if __name__ == "__main__":
     tool = Path(sys.argv.pop(1)).resolve()
-    if len(sys.argv) > 1 and Path(sys.argv[1]).is_dir():
-        directory = sys.argv.pop(1)
+    if len(sys.argv) > 1 and sys.argv[1].startswith("--scratch="):
+        directory = sys.argv.pop(1).removeprefix("--scratch=")
         if directory:
+            if not Path(directory).is_dir():
+                sys.exit(f"Missing columnar test scratch directory: {directory}")
             # Cover both this process and the command-line probe it starts.
             tempfile.tempdir = str(Path(directory).resolve())
             os.environ["TMPDIR"] = tempfile.tempdir
