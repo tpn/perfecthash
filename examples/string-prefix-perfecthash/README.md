@@ -24,8 +24,11 @@ runtime search path.
 
 ```sh
 cmake --install build-strings --config Release --prefix "$PWD/strings"
-cmake -S my-app -B build-app -DCMAKE_PREFIX_PATH="$PWD/strings;$PWD/sdk"
-cmake --build build-app --config Release
+cmake -E rename strings relocated-strings
+cmake -S examples/string-prefix-perfecthash/tests/installed -B build-consumer \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/relocated-strings;$PWD/sdk"
+cmake --build build-consumer --config Release
+ctest --test-dir build-consumer -C Release --output-on-failure
 ```
 
 In the application CMake project, enable C++ for linking even if the
