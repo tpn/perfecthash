@@ -58,13 +58,16 @@ To check a relocated Release installation from a POSIX shell, run
 )
 ```
 
-To check MSVC archive selection, start with the same Release-only
-installation. Configure the installed test in a fresh directory with
+To check MSVC archive selection with a multi-config Visual Studio
+generator, start with the same Release-only installation. Configure
+the installed test in a fresh directory with
 `-DCMAKE_CONFIGURATION_TYPES=Debug`. Generation should reject the
 missing Debug location for `PhString::PhString`. Build and install
 PhString with `--config Debug` into the same prefix, then repeat in a
 new consumer directory with `"-DCMAKE_CONFIGURATION_TYPES=Debug;Release"`.
-Build and run CTest once per configuration.
+Build and run CTest once per configuration. For single-config Ninja,
+use separate build directories with `-DCMAKE_BUILD_TYPE=Debug` and
+`-DCMAKE_BUILD_TYPE=Release` for both PhString and the consumer.
 
 In the application CMake project, enable C++ for linking even if the
 entry point is C. For example, to build an application in `main.c` use
@@ -261,7 +264,8 @@ digits. Either series supports up to one million keys.
   and compilation. Static data sizes estimate the gperf 3.1 arrays and
   Frozen object plus string literals.
 - Longest prefix includes an iterative compressed radix control
-  and a scalar scan of lengths using the same byte extraction as PhPrefix.
+  and a scalar PhPrefix control. It keeps the same short terminals,
+  bitmap filter and byte extraction, disabling the parallel length scan.
 - Optional Rust controls use PtrHash with GxHash, unremapped slots and
   original byte verification, anchored leftmost-longest Aho-Corasick
   and an ASCII ZeroTrie cursor. Build on a host with AES support.
