@@ -78,17 +78,24 @@ public:
         if (const auto Slash = std::strrchr(Name, '/')) {
             Directory.assign(Name, Slash + 1);
         }
+        struct stat Parent{};
+        if (stat(Directory.empty() ? "." : Directory.c_str(), &Parent)) {
+            throw std::runtime_error("cannot inspect output directory");
+        }
         Directory += ".xpXXXXXX";
         Path.reserve(Directory.size() + sizeof("/f"));
-        if (!mkdtemp(Directory.data())) {
+        // This single-threaded tool needs owner access to the scratch
+        // directory even with a restrictive mask. A later chmod can
+        // silently clear an inherited setgid bit on Linux.
+        const auto Mask = umask(0077);
+        const auto Created = mkdtemp(Directory.data());
+        umask(Mask);
+        if (!Created) {
             throw std::runtime_error("cannot stage output");
         }
-        // Restore owner access if needed. Keep the inherited setgid bit
-        // so the published file has the destination directory's group.
         struct stat Info{};
         if (lstat(Directory.c_str(), &Info) ||
-            ((Info.st_mode & S_IRWXU) != S_IRWXU &&
-             chmod(Directory.c_str(), S_IRWXU | (Info.st_mode & S_ISGID)))) {
+            !S_ISDIR(Info.st_mode) || (Info.st_mode & 0777) != S_IRWXU) {
             rmdir(Directory.c_str());
             throw std::runtime_error("cannot access staging directory");
         }
@@ -99,8 +106,11 @@ public:
             rmdir(Directory.c_str());
             throw std::runtime_error("cannot open staged output");
         }
-        const auto Written = std::fwrite(Data, 1, Bytes, File);
-        if (std::fclose(File) || Written != Bytes) {
+        struct stat Staged{};
+        const bool WrongGroup = (Parent.st_mode & S_ISGID) &&
+            (fstat(fileno(File), &Staged) || Staged.st_gid != Parent.st_gid);
+        const auto Written = WrongGroup ? 0 : std::fwrite(Data, 1, Bytes, File);
+        if (std::fclose(File) || WrongGroup || Written != Bytes) {
             unlink(Path.c_str());
             rmdir(Directory.c_str());
             throw std::runtime_error("failed to write output");

@@ -52,6 +52,7 @@ def test_restrictive_mask():
         output = Path(directory) / "rules"
         reference = Path(directory) / "reference"
         file = Path(directory) / "file"
+        os.chmod(directory, 0o2700)
         original = os.umask(0o277)
         try:
             reference.mkdir()
@@ -60,9 +61,10 @@ def test_restrictive_mask():
                             output, "--count", "1"], check=True)
             if output.stat().st_mode != reference.stat().st_mode:
                 raise ValueError("generator changed the directory mode")
-            for name in ("ipv4.bin", "flows.bin"):
-                if (output / name).stat().st_mode != file.stat().st_mode:
-                    raise ValueError("generator changed the fixture mode")
+            for name in ("ipv4.bin", "flows.bin", "host128.bin", "flow128.bin"):
+                actual, expected = (output / name).stat(), file.stat()
+                if actual.st_mode != expected.st_mode or actual.st_gid != expected.st_gid:
+                    raise ValueError("generator changed the fixture mode or group")
         finally:
             os.umask(original)
             if output.exists():
@@ -70,7 +72,7 @@ def test_restrictive_mask():
 
 
 def test_files():
-    count = 17
+    count = 4097
     with tempfile.TemporaryDirectory() as directory:
         output = Path(directory) / "rules"
         subprocess.run([sys.executable, "-B", Path(__file__).with_name("make_flows.py"),
@@ -87,6 +89,20 @@ def test_files():
             expected = b"".join(keys(i)[column] for i in range(count))
             if (output / name).read_bytes() != expected:
                 raise ValueError(f"unexpected records in {name}")
+        hosts = (output / "host128.bin").read_bytes()
+        tenants = (output / "flow128.bin").read_bytes()
+        if len(hosts) != 16 * count or len(tenants) != 16 * count:
+            raise ValueError("incorrect wide fixture length")
+        for index, expected in ((0, "20010db800000000e220a8397b1dcdaf"),
+                                (15, "20010db800000000875b9307abf55005"),
+                                (16, "20010db8688990c05de186dcba779207")):
+            if hosts[16 * index:16 * (index + 1)] != bytes.fromhex(expected):
+                raise ValueError(f"incorrect IPv6 host in record {index}")
+        for index in range(count):
+            tenant = bytes(3) if index < 4096 else bytes.fromhex("8990c0")
+            flow = records[13 * index:13 * (index + 1)]
+            if tenants[16 * index:16 * (index + 1)] != tenant + flow:
+                raise ValueError(f"incorrect tenant flow in record {index}")
 
 
 if __name__ == "__main__":

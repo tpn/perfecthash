@@ -9,14 +9,20 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def ensure_owner_access(directory):
-    """Repair a restrictive umask on a new directory. Preserve setgid."""
-    if os.name == "posix":
-        mode = stat.S_IMODE(os.stat(directory).st_mode)
-        if mode & 0o700 != 0o700:
-            os.chmod(directory, mode | 0o700)
-            return mode
-    return None
+@contextmanager
+def directory_mask():
+    """Allow owner access during mkdir in these single-threaded tools."""
+    if os.name != "posix":
+        yield 0
+        return
+    # Repairing permissions after creation can clear inherited setgid.
+    # Restore the original mask before opening any fixture files.
+    mask = os.umask(0o077)
+    try:
+        os.umask(mask & ~0o700)
+        yield mask
+    finally:
+        os.umask(mask)
 
 
 def undo_link(source, path):
@@ -37,11 +43,15 @@ def new_files(*paths):
             for path in paths:
                 if os.path.lexists(path):
                     raise FileExistsError(path)
-                directory = scratch.enter_context(
-                    TemporaryDirectory(dir=path.parent, prefix=".fixture-"))
-                ensure_owner_access(directory)
+                with directory_mask():
+                    directory = scratch.enter_context(
+                        TemporaryDirectory(dir=path.parent, prefix=".fixture-"))
                 source = Path(directory) / path.name
                 files.append(opened.enter_context(source.open("xb")))
+                parent = path.parent.stat()
+                if (parent.st_mode & stat.S_ISGID and
+                        os.fstat(files[-1].fileno()).st_gid != parent.st_gid):
+                    raise PermissionError("fixture did not inherit its parent group")
                 pending.append((source, path))
             yield files
         with ExitStack() as rollback:

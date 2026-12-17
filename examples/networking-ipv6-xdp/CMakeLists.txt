@@ -84,6 +84,8 @@ if(BUILD_TESTING)
 endif()
 
 option(NETWORKING_TEST_PHPREFIX "Compare PhPrefix with the route oracles" OFF)
+option(NETWORKING_TEST_WIDE "Check exact IPv6 hosts and flow keys" OFF)
+option(NETWORKING_ABSL "Add Abseil and XXH3 to the wide-key benchmarks" OFF)
 option(NETWORKING_TEST_XDP "Compile and replay XDP fixtures on Linux" OFF)
 if(NETWORKING_TEST_XDP)
     if(CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
@@ -92,15 +94,14 @@ if(NETWORKING_TEST_XDP)
         message(FATAL_ERROR "Offline XDP tests require native little-endian 64-bit Linux")
     endif()
 endif()
-if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP)
+if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP OR NETWORKING_TEST_WIDE)
     find_package(PerfectHash CONFIG REQUIRED)
     if(NOT TARGET PerfectHash::PerfectHashOnlineCore)
         message(FATAL_ERROR "Install the online SDK from this checkout (see README.md)")
     endif()
     function(networking_check_build result log source)
         set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
-        # Only the PhPrefix check runs on Windows. Match route-check's
-        # Unicode entry point even if the caller also sets -municode.
+        # Both route and wide checks use a Windows Unicode entry point.
         set(entry_options "")
         if(MINGW)
             set(entry_options LINK_OPTIONS -municode)
@@ -178,15 +179,53 @@ if(NETWORKING_TEST_PHPREFIX)
     target_include_directories(route-check PRIVATE "${strings}/include")
     target_compile_definitions(route-check PRIVATE NETWORKING_TEST_PHPREFIX)
     target_link_libraries(route-check PRIVATE PerfectHash::PerfectHashOnlineCore)
-    if(WIN32)
-        get_target_property(core_type PerfectHash::PerfectHashOnlineCore TYPE)
-        if(core_type STREQUAL "SHARED_LIBRARY")
-            add_custom_target(route-runtime
-                COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:route-check>"
-                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                        "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
-                        "$<TARGET_FILE_DIR:route-check>" VERBATIM)
+endif()
+
+if(NETWORKING_TEST_WIDE)
+    networking_check_build(wide_compatible wide_log
+                           "${CMAKE_CURRENT_SOURCE_DIR}/wide_check.cpp"
+                           PerfectHash::PerfectHashOnlineCore)
+    if(NOT wide_compatible)
+        message(FATAL_ERROR "The wide checker needs the online SDK with checked "
+                "128-bit lookups. See README.md.\n${wide_log}")
+    endif()
+    add_executable(wide-check wide_check.cpp)
+    target_compile_features(wide-check PRIVATE cxx_std_17)
+    target_link_libraries(wide-check PRIVATE PerfectHash::PerfectHashOnlineCore)
+    if(MINGW)
+        target_link_options(wide-check PRIVATE -municode)
+    endif()
+    if(NETWORKING_ABSL)
+        find_package(absl CONFIG REQUIRED)
+        find_path(XXHASH_PATH xxhash.h REQUIRED)
+        target_compile_definitions(wide-check PRIVATE NETWORKING_ABSL)
+        target_include_directories(wide-check SYSTEM PRIVATE "${XXHASH_PATH}")
+        target_link_libraries(wide-check PRIVATE absl::flat_hash_map)
+    endif()
+    if(BUILD_TESTING)
+        add_test(NAME projected-aliases COMMAND wide-check)
+        test_command(wide-check wide)
+        add_test(NAME wide-fixtures COMMAND "${python}" -B "${scripts}/test_wide.py"
+                 "${keep_empty}" "${wide_launcher}" "${wide_emulator}"
+                 "$<TARGET_FILE:wide-check>")
+    endif()
+endif()
+
+if(WIN32 AND (NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_WIDE))
+    get_target_property(core_type PerfectHash::PerfectHashOnlineCore TYPE)
+    if(core_type STREQUAL "SHARED_LIBRARY")
+        # Both checks normally share an output directory. Copy the runtime
+        # once per build, including builds which do not relink either check.
+        add_custom_target(route-runtime
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:route-check>"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
+                    "$<TARGET_FILE_DIR:route-check>" VERBATIM)
+        if(NETWORKING_TEST_PHPREFIX)
             add_dependencies(route-check route-runtime)
+        endif()
+        if(NETWORKING_TEST_WIDE)
+            add_dependencies(wide-check route-runtime)
         endif()
     endif()
 endif()

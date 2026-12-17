@@ -22,6 +22,7 @@ Abstract:
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <memory_resource>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -161,6 +162,22 @@ class Radix {
     std::vector<Node> Nodes{Node{}};
 
 public:
+    explicit Radix(const std::vector<Route> &Routes)
+    {
+        Id Value = 0;
+        for (const auto &Entry : Routes) {
+            Insert(Entry, ++Value);
+        }
+    }
+
+    size_t Bytes() const
+    {
+        return sizeof(*this) + Nodes.capacity() * sizeof(Node);
+    }
+
+    Id DefaultRoute() const { return Nodes.front().Value; }
+
+private:
     void Insert(const Route &Entry, Id Value)
     {
         Id Current = 0;
@@ -181,10 +198,11 @@ public:
         Nodes[Current].Value = Value;
     }
 
+public:
     Id Find(const Address &Key) const
     {
         Id Current = 0;
-        Id Best = Nodes.front().Value;
+        Id Best = DefaultRoute();
         for (unsigned I = 0; I < 128; ++I) {
             Current = Nodes[Current].Child[Bit(Key, I)];
             if (!Current) {
@@ -198,14 +216,48 @@ public:
     }
 };
 
+// Map node sizes vary by standard library. Track the live allocations of
+// both levels, excluding the upstream allocator's bookkeeping.
+class MapStorage : public std::pmr::memory_resource {
+    void *do_allocate(size_t Size, size_t Alignment) override
+    {
+        auto *Data = std::pmr::new_delete_resource()->allocate(Size, Alignment);
+        Bytes += Size;
+        return Data;
+    }
+
+    void do_deallocate(void *Data, size_t Size, size_t Alignment) override
+    {
+        Bytes -= Size;
+        std::pmr::new_delete_resource()->deallocate(Data, Size, Alignment);
+    }
+
+    bool do_is_equal(const memory_resource &Other) const noexcept override
+    {
+        return this == &Other;
+    }
+
+public:
+    MapStorage() = default;
+    MapStorage(const MapStorage &) = delete;
+    MapStorage &operator=(const MapStorage &) = delete;
+    size_t Bytes = 0;
+};
+
 // Model the length split without assuming any SIMD layout or hash function.
 // Each set of lengths has an independent, exact lookup.
 class Tiers {
-    using Group = std::map<Address, Id>;
-    using Tier = std::map<unsigned, Group, std::greater<unsigned>>;
-    Tier Common, Other;
+    using Group = std::pmr::map<Address, Id>;
+    using Tier = std::pmr::map<unsigned, Group, std::greater<unsigned>>;
+    MapStorage Storage;
+    Tier Common{&Storage}, Other{&Storage};
 
 public:
+    size_t Bytes() const
+    {
+        return sizeof(*this) + Storage.Bytes;
+    }
+
     explicit Tiers(const std::vector<Route> &Routes)
     {
         std::array<size_t, 129> Counts{};
@@ -276,7 +328,7 @@ class PrefixRoutes {
     }
 
 public:
-    explicit PrefixRoutes(const std::vector<Route> &Routes)
+    explicit PrefixRoutes(const std::vector<Route> &Routes, bool Verify = true)
     {
         unsigned Longest = 0;
         std::array<bool, 129> Present{};
@@ -315,31 +367,49 @@ public:
             Offset += Size;
         }
         Table.emplace(Keys);
-        for (size_t I = 0; I < Keys.size(); ++I) {
-            if (Table->Find(Keys[I]) != I) {
-                throw std::logic_error("PhString route ordinal differs");
+        if (Verify) {
+            for (size_t I = 0; I < Keys.size(); ++I) {
+                if (Table->Find(Keys[I]) != I) {
+                    throw std::logic_error("PhString route ordinal differs");
+                }
             }
         }
     }
 
-    void Check(const Address &Key, Id Expected) const
+private:
+    template<bool Scalar>
+    Id Lookup(const Address &Key) const
     {
         std::array<char, 128> Buffer;
         Encode(Key, Buffer.data(), Count);
         const Index::View Query(Buffer.data(), Count);
-        const Id Ordinal = Expected ? Expected - 1 : Index::Miss;
-        if (Table->Longest(Query) != Ordinal ||
-            Table->LongestScalar(Query) != Ordinal) {
+        const Id Ordinal = Scalar ? Table->LongestScalar(Query) :
+                                    Table->Longest(Query);
+        return Ordinal == Index::Miss ? 0 : Ordinal + 1;
+    }
+
+public:
+    Id Find(const Address &Key) const { return Lookup<false>(Key); }
+    Id FindScalar(const Address &Key) const { return Lookup<true>(Key); }
+    bool UsesChm() const { return Table->UsesChm(); }
+
+    void Check(const Address &Key, Id Expected) const
+    {
+        if (Find(Key) != Expected || FindScalar(Key) != Expected) {
             throw std::logic_error("PhPrefix longest match differs");
         }
     }
 
-    void Describe() const
+    size_t Bytes() const
     {
         // ResidentBytes includes the PhString object stored in Table.
-        std::cout << " PhPrefix bytes="
-                  << Table->ResidentBytes() + sizeof(*this) - sizeof(Index)
-                  << " index=" << (Table->UsesChm() ? "CHM" : "sorted");
+        return Table->ResidentBytes() + sizeof(*this) - sizeof(Index);
+    }
+
+    void Describe() const
+    {
+        std::cout << " PhPrefix bytes=" << Bytes()
+                  << " index=" << (UsesChm() ? "CHM" : "sorted");
     }
 };
 #endif
@@ -372,11 +442,7 @@ std::vector<Route> Read(FilePath Path, unsigned Width)
 
 void Check(const std::vector<Route> &Routes, unsigned Width)
 {
-    Radix Oracle;
-    Id Value = 0;
-    for (const auto &Entry : Routes) {
-        Oracle.Insert(Entry, ++Value);
-    }
+    Radix Oracle(Routes);
     Tiers Split(Routes);
     Multibit Nibbles(Routes);
     std::optional<Dir248> Direct;
@@ -439,11 +505,7 @@ void Test()
         }
     }
     Routes.erase(Routes.begin());
-    Radix Oracle;
-    Id Value = 0;
-    for (const auto &Entry : Routes) {
-        Oracle.Insert(Entry, ++Value);
-    }
+    Radix Oracle(Routes);
     if (Oracle.Find(Address{0x80}) || Tiers(Routes).Find(Address{0x80}) ||
         Multibit(Routes).Find(Address{0x80}) || Split.Find({}) != 129) {
         throw std::logic_error("miss or host route");
@@ -473,6 +535,8 @@ void Test()
 
 } // namespace routing
 
+#include "route_bench.hpp"
+
 #ifdef _WIN32
 int wmain(int argc, wchar_t **argv)
 #else
@@ -481,12 +545,19 @@ int main(int argc, char **argv)
 try {
     if (argc == 1) {
         routing::Test();
-    } else if (argc == 3 && (argv[1][0] == '4' || argv[1][0] == '6') &&
+    } else if ((argc == 3 || argc == 7) &&
+               (argv[1][0] == '4' || argv[1][0] == '6') &&
                !argv[1][1]) {
         const unsigned Width = argv[1][0] == '4' ? 4 : 16;
-        routing::Check(routing::Read(argv[2], Width), Width);
+        if (argc == 7) {
+            routing::Benchmark(argv, Width);
+        } else {
+            routing::Check(routing::Read(argv[2], Width), Width);
+        }
     } else {
-        throw std::invalid_argument("usage: route-check [4|6 networks.bin]");
+        throw std::invalid_argument(
+            "usage: route-check [4|6 networks.bin "
+            "[--bench platform queries repetitions]]");
     }
     return 0;
 } catch (const std::exception &Error) {

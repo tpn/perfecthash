@@ -1,15 +1,20 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""Write synthetic IPv4 /32 and five-tuple rule keys in network byte order."""
+"""Write synthetic IPv4, IPv6 and flow rule keys in network byte order."""
 
 import argparse
+import os
+import stat
 import struct
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from fixture_files import ensure_owner_access, new_files
+from fixture_files import directory_mask, new_files
 
 MASK = (1 << 32) - 1
+MASK64 = (1 << 64) - 1
 FLOW = struct.Struct(">IIHHB")
+HOST = struct.Struct(">QQ")
 
 
 def permute(value):
@@ -29,6 +34,65 @@ def keys(index):
     return word.to_bytes(4, "big"), flow
 
 
+def splitmix64(index):
+    word = (index + 0x9E3779B97F4A7C15) & MASK64
+    word = ((word ^ (word >> 30)) * 0xBF58476D1CE4E5B9) & MASK64
+    word = ((word ^ (word >> 27)) * 0x94D049BB133111EB) & MASK64
+    return word ^ (word >> 31)
+
+
+def wide_keys(index, flow):
+    # Sixteen hosts share each /64 within 2001:db8::/32. The second
+    # 128-bit key prepends a 24-bit tenant to the original 104-bit tuple.
+    network = 0x20010DB800000000 | permute(index >> 4)
+    tenant = permute(index >> 12) & 0xFFFFFF
+    return HOST.pack(network, splitmix64(index)), tenant.to_bytes(3, "big") + flow
+
+
+@contextmanager
+def output_directory(path):
+    with directory_mask() as mask:
+        path.mkdir()
+    created = path.lstat()
+    try:
+        if os.name != "posix":
+            yield
+            return
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if not os.path.samestat(created, os.fstat(fd)):
+                raise OSError("output directory changed")
+            mode = stat.S_IMODE(created.st_mode)
+            # An inherited Linux default ACL supersedes umask at mkdir.
+            if (mask & 0o700 and hasattr(os, "listxattr") and
+                    "system.posix_acl_default" in os.listxattr(fd)):
+                mask = 0
+            requested = mode & ~(mask & 0o700)
+            writable = mode | 0o700
+            if requested != writable:
+                # A nonmember may lose inherited setgid on chmod. Detect
+                # this before publishing anything into the directory.
+                os.fchmod(fd, writable)
+                if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
+                    raise PermissionError("cannot preserve inherited setgid")
+            try:
+                yield
+            finally:
+                if requested != writable:
+                    os.fchmod(fd, requested)
+                    if stat.S_IMODE(os.fstat(fd).st_mode) != requested:
+                        raise PermissionError("cannot restore output directory mode")
+            if not os.path.samestat(created, path.lstat()):
+                raise OSError("output directory changed")
+        finally:
+            os.close(fd)
+    except BaseException:
+        with suppress(OSError):
+            if os.path.samestat(created, path.lstat()):
+                path.rmdir()
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -36,26 +100,17 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.count <= 1 << 32:
         parser.error("count must be in [1, 2**32]")
-    args.output.mkdir()
-    try:
-        mode = ensure_owner_access(args.output)
-        try:
-            paths = args.output / "ipv4.bin", args.output / "flows.bin"
-            with new_files(*paths) as (ips, flows):
-                for index in range(args.count):
-                    ip, flow = keys(index)
-                    ips.write(ip)
-                    flows.write(flow)
-        finally:
-            if mode is not None:
-                args.output.chmod(mode)
-    except BaseException:
-        # Never remove files belonging to another writer.
-        try:
-            args.output.rmdir()
-        except OSError:
-            pass
-        raise
+    with output_directory(args.output):
+        names = ("ipv4.bin", "flows.bin", "host128.bin", "flow128.bin")
+        paths = [args.output / name for name in names]
+        with new_files(*paths) as (ips, flows, hosts, tenants):
+            for index in range(args.count):
+                ip, flow = keys(index)
+                host, tenant_flow = wide_keys(index, flow)
+                ips.write(ip)
+                flows.write(flow)
+                hosts.write(host)
+                tenants.write(tenant_flow)
 
 
 if __name__ == "__main__":

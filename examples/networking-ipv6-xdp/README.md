@@ -59,7 +59,7 @@ The same probes also check a multibit trie with an 8-bit root and
 in nondecreasing prefix length and fewer than 2^31 routes. They reserve
 the high bit of each 32-bit entry for child references. The byte counts
 include vector capacities and the index objects, excluding the input,
-test oracles and allocator overhead. These checks measure no throughput.
+test oracles and allocator overhead. The default run only checks correctness.
 
 | Snapshot at 2025-12-01 00:00 UTC | Unique networks | Lengths | Top 16 through /64 | Longer than /64 |
 |---|---:|---:|---:|---:|
@@ -131,21 +131,139 @@ boundary test reached the vector candidate loop on AVX-512F and AVX2.
 Neither of the two snapshots above entered that loop on those builds.
 Use these replays for correctness checks.
 
-## Synthetic exact keys
+## Exact host and flow lookups
+
+Build the online SDK above first. Run the following commands from this
+example directory.
 
 ```sh
+cmake -S . -B build/lookup -DCMAKE_BUILD_TYPE=Release \
+  -DNETWORKING_TEST_WIDE=ON -DNETWORKING_TEST_PHPREFIX=ON \
+  -DCMAKE_PREFIX_PATH="$PWD/build/ph-sdk"
+cmake --build build/lookup
+ctest --test-dir build/lookup --output-on-failure
 python3 make_flows.py build/rules --count 5000000
+build/lookup/wide-check host128 build/rules/host128.bin
+build/lookup/wide-check flow104 build/rules/flows.bin
+build/lookup/wide-check flow128 build/rules/flow128.bin
 ```
 
-This creates a new directory with two headerless, network-order files.
-The output filesystem must support hard links. Each file is published
-separately. Use a fresh directory on retry.
-Each row of `ipv4.bin` is a four-byte address. Each row of `flows.bin` is a
-13-byte IPv4 source, destination, source port, destination port and protocol
-tuple. The ports together form a permutation of the input row numbers, so
-the tuples are unique and a protocol-only change guarantees a miss. This
-makes an easy projection for testing. Do not infer real flow compressibility
-from it. These files are offline lookup keys only.
+Use an empty destination path under a private directory. The single-threaded
+generator needs a filesystem with hard links. It creates four headerless
+files in network byte order. Each file is published separately. Use a fresh
+directory on retry. The five-million-row fixture occupies 245,000,000 bytes.
+
+| File | Row bytes | Fields |
+|---|---:|---|
+| `ipv4.bin` | 4 | IPv4 source for offline XDP |
+| `host128.bin` | 16 | IPv6 host in 2001:db8::/32 with 16 hosts per /64 |
+| `flows.bin` | 13 | IPv4 source, destination, source port, destination port, protocol |
+| `flow128.bin` | 16 | 24-bit tenant followed by the same 13-byte tuple |
+
+The reader zero-extends 13-byte tuples into the SDK's two-word key.
+The tenant is an additional namespace. A pair of IPv6 addresses plus
+ports and protocol would need more than 128 bits. The synthetic port
+pair is a permutation of the input row number. These structured keys
+do not establish how well a production flow table will compress.
+
+The native SDK plans a projection using varying or distinguishing bits
+of sorted key pairs. Its fallback can also verify a low window or a
+seeded fold. The checker builds a 64-bit CompactPilot projection, maps
+each slot back to its one-based input row and calls
+`PhOnlineJitFind128Batch`. The SDK compares the original key before
+returning a slot. A miss becomes row zero. The checker tests every row,
+then flips a network bit for hosts or the low protocol bit for flows and
+confirms absence independently against a sorted copy. It rejects files
+with duplicate keys, partial records or a near-miss control that is a
+member. Supply 2 to 5,000,000 rows in the declared format.
+
+The `projected-aliases` test uses a different set that needs bits from
+both words. It changes an omitted bit and checks that both scalar and
+batched lookups reject the resulting aliases for Chm01 and CompactPilot.
+The wide tables run on the CPU. The optional XDP path uses only IPv4.
+
+## Reproduce the lookup measurements
+
+Enable `NETWORKING_ABSL=ON` with an installed Abseil CMake package and
+`xxhash.h` for the optional flat hash map. Choose the compiler target for
+the executing CPU as in the prefix section. For example, after building
+and extracting the snapshots above, use these commands on a Linux host
+with logical CPU 0 available.
+
+```sh
+(
+set -e
+run_lookup() { taskset -c 0 "$@" --bench local 262144 7; }
+run_lookup build/lookup/route-check 6 build/v6.bin
+run_lookup build/lookup/route-check 4 build/v4.bin
+run_lookup build/lookup/wide-check host128 build/rules/host128.bin
+run_lookup build/lookup/wide-check flow104 build/rules/flows.bin
+run_lookup build/lookup/wide-check flow128 build/rules/flow128.bin
+)
+```
+
+Each command prints a separate CSV. Use an odd number of repetitions.
+Each method builds once, warms up once per workload and reports the median
+resident pass in nanoseconds. The pass includes writing the payload IDs.
+The checker compares every result with the oracle after each pass.
+Input decoding, query generation, warmup and validation are outside the
+timed regions. Each construction includes its own index and payload setup.
+The two PhPrefix modes share one build. For exact keys each SDK build
+includes opening a context, projection, solving, compiling with the
+automatic backend and mapping slots to input rows. Chm01 and CompactPilot
+are separate trials. A failed 32-bit projection produces a diagnostic and
+no Chm01 timing. Its cost is not part of the independent CompactPilot run.
+
+- For routes, uniform queries sample addresses. Zipf(1) samples a shuffled
+  list of networks and fills in random host bits. The radix oracle resolves
+  any more-specific route. The third stream selects only the default route
+  when one exists, or a genuine miss otherwise. Both snapshots contain /0.
+- For exact keys, uniform and Zipf(1) sample input rows. All miss queries
+  change a network or protocol bit. The chain baseline stores one-based
+  links in a contiguous node array, with a power-of-two bucket count.
+  Abseil uses `flat_hash_map` with XXH3.
+- Bytes describe lookup storage. For exact SDK tables this is the packed
+  index, projection plan, 16 verification bytes and a four-byte payload
+  per key. Chains count allocated buckets and nodes. Abseil counts slot
+  capacity times the value size plus one control byte per slot. These
+  figures exclude allocator and SDK runtime overhead, compiled code,
+  build scratch, input data and query buffers. They are not process RSS.
+
+For a batch of N queries and a median pass p in nanoseconds, throughput
+in millions of lookups per second is 1000 N / p. Compare setup A plus K
+passes with the baseline using the strict inequality
+`A + K*p < A_ref + K*p_ref`. When p is smaller, the first winning pass
+is `max(1, floor((A - A_ref) / (p_ref - p)) + 1)`. A slower lookup can
+only win temporarily if its setup is cheaper.
+
+### What the two runs showed
+
+[All 120 measurements](measurements.csv) use 262,144 queries per pass
+and seven measured passes on one pinned CPU thread. These are CPU
+lookups on a Threadripper PRO 7975WX and a DGX Spark GB10. The table
+shows setup A and median pass p in milliseconds, decimal MB of index
+and result storage, and millions of lookups per second. Crossover counts
+use the unrounded nanoseconds in the CSV.
+
+| CPU | Input | Method | A (ms) | p (ms) | MB | M/s |
+|---|---|---|---:|---:|---:|---:|
+| 7975WX | IPv6 Zipf | multibit | 16.58 | 6.673 | 8.86 | 39.29 |
+| 7975WX | IPv6 Zipf | PhPrefix | 60.75 | 44.126 | 13.75 | 5.94 |
+| 7975WX | IPv4 Zipf | DIR-24-8 | 44.91 | 0.404 | 68.91 | 649.49 |
+| 7975WX | host128 uniform | AbseilXXH3 | 197.75 | 6.839 | 209.72 | 38.33 |
+| 7975WX | host128 uniform | CompactPilot | 1564.58 | 4.819 | 101.66 | 54.40 |
+| GB10 | host128 uniform | AbseilXXH3 | 114.62 | 4.661 | 209.72 | 56.25 |
+| GB10 | host128 uniform | CompactPilot | 1068.93 | 4.260 | 101.66 | 61.53 |
+| 7975WX | flow104 miss | AbseilXXH3 | 196.43 | 1.433 | 209.72 | 182.93 |
+| 7975WX | flow104 miss | CompactPilot | 1711.51 | 2.915 | 101.66 | 89.94 |
+
+On uniform IPv6 host hits, CompactPilot first beat Abseil including
+setup at pass 677 on the 7975WX and 2,383 on GB10. For the 104-bit
+all-miss stream, Abseil won at every reuse count on both CPUs. Multibit
+beat PhPrefix on IPv6 Zipf for both setup and lookup. The wide 32-bit
+projection search exhausted its candidates for all three five-million-key
+sets. Each 64-bit plan used bits from both words. These experiments
+measure no kernel, NIC or packet forwarding costs.
 
 ## Optional XDP bytecode test
 

@@ -4,6 +4,7 @@
 import bz2
 import io
 import os
+import stat
 import struct
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 from extract_rib import HEADER, networks
 from fixture_files import new_files
+from make_flows import output_directory
 from test_commands import commands
 
 
@@ -167,15 +169,76 @@ with new_files(Path(sys.argv[1])) as (stream,):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "fixture"
             reference = Path(tmp) / "reference"
+            # Prefer a supplementary group so a missing setgid bit changes
+            # the published GID even for an unprivileged test runner.
+            for group in os.getgroups():
+                if group != os.getegid():
+                    try:
+                        os.chown(tmp, -1, group)
+                    except PermissionError:
+                        continue
+                    break
+            os.chmod(tmp, 0o2700)
             original = os.umask(0o277)
             try:
                 reference.write_bytes(bytes(17))
                 with new_files(output) as (stream,):
+                    scratch = Path(stream.name).parent.stat()
+                    self.assertEqual(stat.S_IMODE(scratch.st_mode) & 0o777, 0o700)
+                    if sys.platform == "linux" and os.stat(tmp).st_mode & stat.S_ISGID:
+                        self.assertTrue(scratch.st_mode & stat.S_ISGID)
                     stream.write(bytes(17))
             finally:
                 os.umask(original)
             self.assertEqual(output.stat().st_mode, reference.stat().st_mode)
+            self.assertEqual(output.stat().st_gid, reference.stat().st_gid)
             self.assertEqual(output.read_bytes(), reference.read_bytes())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_replaced_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output, moved = Path(tmp) / "out", Path(tmp) / "moved"
+            other = Path(tmp) / "other"
+            other.mkdir()
+            before = other.stat().st_mode
+            reference = Path(tmp) / "reference"
+            original = os.umask(0o277)
+            try:
+                reference.mkdir()
+                with self.assertRaisesRegex(OSError, "output directory changed"):
+                    with output_directory(output):
+                        output.rename(moved)
+                        output.symlink_to(other, target_is_directory=True)
+            finally:
+                os.umask(original)
+            self.assertEqual(other.stat().st_mode, before)
+            self.assertEqual(moved.stat().st_mode, reference.stat().st_mode)
+            self.assertTrue(output.is_symlink())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux setgid inheritance")
+    def test_lost_setgid(self):
+        chmod = os.fchmod
+
+        def clear_setgid(fd, mode):
+            chmod(fd, mode & ~stat.S_ISGID)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chmod(tmp, 0o2700)
+            if not os.stat(tmp).st_mode & stat.S_ISGID:
+                self.skipTest("filesystem lacks setgid")
+            output = Path(tmp) / "out"
+            original = os.umask(0o277)
+            try:
+                # Model an ordinary setgid parent even if the runner's
+                # temporary directory also supplies a default ACL.
+                with patch.object(os, "fchmod", clear_setgid), \
+                        patch.object(os, "listxattr", return_value=[]):
+                    with self.assertRaisesRegex(PermissionError, "setgid"):
+                        with output_directory(output):
+                            self.fail("lost setgid before publishing")
+            finally:
+                os.umask(original)
+            self.assertFalse(output.exists())
 
     def test_cleanup_after_publish(self):
         cleanup = tempfile.TemporaryDirectory.cleanup
