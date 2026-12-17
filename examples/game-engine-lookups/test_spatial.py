@@ -253,6 +253,17 @@ if __name__ == "__main__":
         scene = directory / ("café-不" if sys.platform == "win32" else "a,b")
         scene.mkdir()
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
+        selected = args.cudart
+        if sys.platform == "win32" and selected:
+            # A broken runtime beside the installed solver would win
+            # over PATH if the cook used the original directory.
+            other = directory / "competing"
+            other.mkdir()
+            for file in (exe, exe.parent / "PerfectHash.dll",
+                         exe.parent / "PerfectHashCuda.dll"):
+                shutil.copyfile(file, other / file.name)
+            (other / selected.name.lower()).touch()
+            exe = other / exe.name
         if sys.platform == "linux":
             if args.readelf:
                 check_cudart(args, directory)
@@ -264,17 +275,25 @@ if __name__ == "__main__":
             other.mkdir()
             for lib in ("libPerfectHash.so", "libPerfectHashCuda.so"):
                 (other / lib).touch()
+            # The requested toolkit may itself contain a conflicting
+            # SDK. Include both real SONAME links and unusable SDKs.
+            for path in args.cudart.parent.glob("libcudart.so*"):
+                if path.is_file() and path.samefile(args.cudart):
+                    (other / path.name).symlink_to(args.cudart)
+            selected = other / args.cudart.name
+            if not selected.exists():
+                selected.symlink_to(args.cudart)
             # check_cudart left a competing runtime in directory.
             settings["LD_LIBRARY_PATH"] = os.pathsep.join(filter(
                 None, (str(other), str(directory), os.environ.get("LD_LIBRARY_PATH"))))
         with patch.dict(os.environ, settings):
-            child, _ = solver_environment(exe, args.library_dir, args.cudart)
+            child, _ = solver_environment(exe, args.library_dir)
             if "PH_VERIFY_CUDA_BATCH" in child:
                 raise ValueError("forwarded disabled verification switch")
             previous = Path.cwd()
             try:
                 os.chdir(scene)
-                cook(Path("."), exe, 256, args.library_dir, cudart=args.cudart)
+                cook(Path("."), exe, 256, args.library_dir, cudart=selected)
             finally:
                 os.chdir(previous)
         if not (scene / "Shell0.keys").is_file() or not any(

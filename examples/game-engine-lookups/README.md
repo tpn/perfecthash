@@ -129,8 +129,8 @@ with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
 With an older CMake, specify your CUDA architecture number. The shell
 commands below assume a single-configuration Linux build. On Windows
-omit the Linux-only `--cudart` argument and its value, then
-pass `install/bin/PerfectHashCreate.exe` to the cooker and use
+use the same `--cudart` argument with the path from the configuration
+file. Pass `install/bin/PerfectHashCreate.exe` to the cooker and use
 `build/rays/Release/game-spatial.exe` with a Release Visual Studio build.
 Windows test builds put the shader in `build/rays/shader/Release`
 by default to exercise DLL staging separately. To check a clean
@@ -197,12 +197,22 @@ name below both directories. For a custom install path, append
 `--library-dir /path/to/sdk/lib/x86_64-linux-gnu` to the Linux cooker
 command. For matched setup and query measurements, pass the CUDA
 runtime path recorded by CMake for the selected configuration as
-shown above. The cooker puts its directory first on the loader search
-path for the probe and all measured solves. A fixed DT_RPATH can still
-win and must resolve to the same file. Without `--cudart` a standalone
-Linux cook checks the SDK pair but leaves CUDA runtime selection to
-the loader. CTest supplies
-the SDK directory and CUDA runtime automatically.
+shown above. Keep the toolkit’s normal versioned `libcudart.so` links
+in place. The cooker creates a temporary directory containing only
+links to the selected runtime. The solver searches it before the
+SDK directory and inherited loader paths, including during the probe.
+A fixed DT_RPATH can take precedence and must resolve to the same
+file. Without `--cudart` a standalone Linux cook checks the SDK pair
+but leaves CUDA runtime selection to the loader. CTest supplies both
+the SDK directory and the CUDA runtime.
+
+On Windows `--cudart` stages a private copy of the solver next to the
+selected DLL. Use an installed `PerfectHashCreate.exe` with matching
+`PerfectHash.dll` and `PerfectHashCuda.dll` beside it. The probe and
+measured solves use this same private directory, so an old runtime
+beside the installed solver cannot override the selected file.
+Staging takes place before setup timing. Without `--cudart`, Windows
+uses the installed solver and its normal DLL search.
 
 Before creating the scene the cooker checks that a separate untimed
 Chm02 solve on temporary keys can write a `--BinaryOnly` table with

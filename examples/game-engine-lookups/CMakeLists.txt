@@ -317,6 +317,8 @@ if(GAME_CUDA)
         endif()
         select_game_runtime("${runtime_name}" "${runtime_arch}" cudart_dll)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${cudart_dll}")
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/game-cudart-$<CONFIG>.txt"
+            CONTENT "${cudart_dll}\n")
         stage_game_runtime(game-spatial PerfectHashCuda)
         # Client output directories may differ. Serialize copies when
         # they coincide so parallel builds never write the same DLL.
@@ -347,6 +349,8 @@ if(GAME_CUDA)
             function(test_device_exports name target arch)
                 add_test(NAME game.dll.${name} COMMAND "${CMAKE_COMMAND}"
                     "-Dconfigured_dumpbin=${_ph_dumpbin}"
+                    "-Dconfigured_llvm_objdump=${_ph_llvm_objdump}"
+                    "-Dconfigured_objdump=${_ph_objdump}"
                     "-DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}"
                     "-DDLL=$<TARGET_FILE:PerfectHash::${target}>"
                     "-Druntime_arch=${arch}" "-Druntime_name=${runtime_name}"
@@ -407,6 +411,9 @@ if(GAME_CUDA)
             "${CMAKE_CURRENT_SOURCE_DIR}/test_cpu.py"
             "$<TARGET_FILE:game-shader-cuda>" --cuda)
         set(test_args "")
+        if(WIN32)
+            list(APPEND test_args "--cudart=${cudart_dll}")
+        endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             # Compile the CUDA main once for all single-symbol overrides.
             add_library(game-shader-test-main OBJECT shader.cu)

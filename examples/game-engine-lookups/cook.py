@@ -4,11 +4,13 @@
 """Cook matched first-solution and sector-scored graphs for a thin shell."""
 
 import argparse
+from contextlib import ExitStack
 import csv
 import io
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -69,7 +71,7 @@ def read_metrics(report):
 SDK_LIBRARIES = ("libPerfectHash.so", "libPerfectHashCuda.so")
 
 
-def solver_environment(exe, library_dir=None, cudart=None):
+def solver_environment(exe, library_dir=None, runtime_dir=None):
     # Follow the installed and multi-config layouts in benchmark_chm02.py.
     env = os.environ.copy()
     # Older verifiers checked presence, including when set to zero.
@@ -92,10 +94,8 @@ def solver_environment(exe, library_dir=None, cudart=None):
     if len(pairs) != 1:
         raise ValueError(f"expected one matching SDK library pair for {exe}")
     search = [str(pairs[0])]
-    if cudart is not None:
-        # Preserve the directory containing the SONAME symlink, which
-        # need not be the directory containing its final target.
-        search.insert(0, str(cudart.absolute().parent))
+    if runtime_dir is not None:
+        search.insert(0, str(runtime_dir))
     for directory in search:
         if any(char in directory for char in ":;$"):
             raise ValueError(f"unsafe LD_LIBRARY_PATH component {directory}")
@@ -139,8 +139,6 @@ def initialized_library(trace, name):
 def verify_solver(exe, env, library, root, cudart=None):
     # Chm02 opens the CUDA module with dlopen after startup. Trace one
     # untimed solve to include that module and any inherited DT_RPATH.
-    if cudart is not None and library is None:
-        raise ValueError("--cudart is Linux only")
     probe = env.copy()
     if library is not None:
         probe["LD_DEBUG"] = "libs"
@@ -259,13 +257,51 @@ def check_environment():
         raise ValueError("unset CUDA_LAUNCH_BLOCKING before timing")
 
 
+def stage_solver(directory, exe, cudart):
+    # Windows searches beside the executable before PATH. Use an
+    # isolated application directory for both the probe and the solves.
+    if not re.fullmatch(r"cudart64_[0-9]+[.]dll", cudart.name.lower()):
+        raise ValueError("expected a Windows cudart64 DLL")
+    for file in (exe, exe.parent / "PerfectHash.dll",
+                 exe.parent / "PerfectHashCuda.dll"):
+        shutil.copyfile(file, directory / file.name)
+    shutil.copyfile(cudart, directory / cudart.name.lower())
+    return directory / exe.name
+
+
 def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=None):
     check_environment()
     exe = exe.resolve(strict=True)
     if not exe.is_file() or not os.access(exe, os.X_OK):
         raise ValueError(f"expected executable solver at {exe}")
-    env, library = solver_environment(exe, library_dir, cudart)
-    verify_solver(exe, env, library, root, cudart)
+    with ExitStack() as stack:
+        runtime_dir = None
+        if cudart is not None and sys.platform == "win32":
+            stage = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            exe = stage_solver(stage, exe, cudart)
+        elif cudart is not None:
+            if sys.platform != "linux":
+                raise ValueError("--cudart requires Linux or Windows")
+            # Neither the SDK nor the toolkit directory should shadow
+            # the other's selected files. Expose only the SONAME links
+            # referring to this runtime for the lifetime of the cook.
+            runtime_dir = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            selected = cudart.resolve(strict=True)
+            if not selected.is_file():
+                raise ValueError(f"expected CUDA runtime file at {cudart}")
+            for parent in {cudart.absolute().parent, selected.parent}:
+                for path in parent.glob("libcudart.so*"):
+                    if (re.fullmatch(r"libcudart[.]so(?:[.][0-9]+)*", path.name)
+                            and path.is_file() and path.samefile(selected)):
+                        link = runtime_dir / path.name
+                        if not link.exists():
+                            link.symlink_to(selected)
+        env, library = solver_environment(exe, library_dir, runtime_dir)
+        verify_solver(exe, env, library, root, cudart)
+        write_scene(root, exe, dim, keys, env, create)
+
+
+def write_scene(root, exe, dim, keys, env, create):
     if create:
         root.mkdir(parents=True)
     root = root.resolve(strict=True)
@@ -317,7 +353,7 @@ if __name__ == "__main__":
     parser.add_argument("dimension", type=int, choices=WIDTHS)
     parser.add_argument("--library-dir", type=Path, help="Linux SDK libraries")
     parser.add_argument("--cudart", type=Path,
-                        help="require this Linux CUDA runtime during the solve")
+                        help="use this Linux or Windows CUDA runtime during the solve")
     args = parser.parse_args()
     cook(args.output, args.exe, args.dimension, args.library_dir,
          create=True, cudart=args.cudart)

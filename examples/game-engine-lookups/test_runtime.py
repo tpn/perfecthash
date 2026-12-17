@@ -53,7 +53,7 @@ set(configured_dumpbin "${CMAKE_COMMAND}")
 set(CMAKE_OBJDUMP "host-only-objdump")
 function(execute_process)
     cmake_parse_arguments(inspect "" "OUTPUT_VARIABLE;RESULT_VARIABLE" "" ${ARGN})
-    if(fallback AND NOT "llvm-objdump" IN_LIST ARGN)
+    if(fallback AND NOT "${fallback}" IN_LIST ARGN)
         set(${inspect_RESULT_VARIABLE} 1 PARENT_SCOPE)
         return()
     endif()
@@ -78,7 +78,10 @@ if(check_core)
 endif()
 """, encoding="utf-8")
         common = [sys.argv[1], f"-Dmodule={module.as_posix()}", f"-DDLL={dll.as_posix()}"]
-        core = [*common, "-Dcheck_core=ON", "-Dfallback=ON"]
+        tool = Path(tmp) / ("llvm-objdump.exe" if sys.platform == "win32" else "llvm-objdump")
+        tool.touch(mode=0o755)
+        core = [*common, "-Dcheck_core=ON", f"-Dfallback={tool.as_posix()}",
+                f"-DCMAKE_PROGRAM_PATH={tool.parent.as_posix()}"]
         subprocess.run([*core, "-Dbatch=PhOnlineJitFind128Batch", "-P", script],
                        check=True)
         stale = subprocess.run([*core, "-P", script], capture_output=True)

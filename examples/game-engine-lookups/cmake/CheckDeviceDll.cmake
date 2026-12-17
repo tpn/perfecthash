@@ -18,6 +18,15 @@ else()
     find_program(_ph_dumpbin NAMES dumpbin HINTS "${linker_dir}")
 endif()
 
+# Honor toolchain and CMake program search paths independently of PATH.
+foreach(name IN ITEMS llvm_objdump objdump)
+    if(NOT EXISTS "${_ph_${name}}")
+        unset(_ph_${name} CACHE)
+    endif()
+endforeach()
+find_program(_ph_llvm_objdump NAMES llvm-objdump)
+find_program(_ph_objdump NAMES objdump)
+
 # GNU and LLVM use different headings. Imports in adjacent sections
 # must never satisfy an export check, regardless of their order.
 function(ph_objdump_exports text result)
@@ -76,13 +85,19 @@ function(ph_check_exports dll result)
     set(using_objdump FALSE)
     if(NOT status STREQUAL "0")
         # A configured host-only inspector may not support PE. Try
-        # distinct command-line tools from PATH before giving up.
-        set(tools "${CMAKE_OBJDUMP}" llvm-objdump objdump)
-        list(REMOVE_DUPLICATES tools)
-        foreach(tool IN LISTS tools)
+        # the configured and discovered tools, then search PATH.
+        # Keep paths as individual arguments even if they contain '['.
+        foreach(tool IN ITEMS "${CMAKE_OBJDUMP}" "${configured_llvm_objdump}"
+                "${configured_objdump}" "${_ph_llvm_objdump}" "${_ph_objdump}"
+                llvm-objdump objdump)
             if(NOT tool)
                 continue()
             endif()
+            string(SHA256 id "${tool}")
+            if(tried_${id})
+                continue()
+            endif()
+            set(tried_${id} TRUE)
             execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C
                 "${tool}" -p "${dll}"
                 OUTPUT_VARIABLE exports RESULT_VARIABLE status ERROR_QUIET)
