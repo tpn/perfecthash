@@ -15,7 +15,31 @@ cmake --build build-strings --config Release
 ctest --test-dir build-strings -C Release --output-on-failure
 ```
 
-Link the static target `PhString`. See `src/TestC.c` for C or use C++17.
+## Consume the installed library
+
+Install the static library and both headers, then point a separate
+project at both installation prefixes. The online SDK remains a runtime
+dependency. For shared builds put its DLL or shared library on the
+runtime search path.
+
+```sh
+cmake --install build-strings --config Release --prefix "$PWD/strings"
+cmake -S my-app -B build-app -DCMAKE_PREFIX_PATH="$PWD/strings;$PWD/sdk"
+cmake --build build-app --config Release
+```
+
+In the application CMake project, enable C++ for linking even if the
+entry point is C. For example, to build an application in `main.c` use
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(my_app LANGUAGES C CXX)
+find_package(PhString CONFIG REQUIRED)
+add_executable(my_app main.c)
+target_link_libraries(my_app PRIVATE PhString::PhString)
+```
+
+See `src/TestC.c` for the C interface, or use the C++17 owner.
 
 ```cpp
 #include <PerfectHash/PhString.hpp>

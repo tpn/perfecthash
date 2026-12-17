@@ -37,10 +37,23 @@ function(check_string_sdk)
 endfunction()
 check_string_sdk()
 
+include(GNUInstallDirs)
 add_library(PhString STATIC src/PhString.cpp)
+add_library(PhString::PhString ALIAS PhString)
 target_compile_features(PhString PUBLIC cxx_std_17)
-target_include_directories(PhString PUBLIC include)
+target_include_directories(PhString PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(PhString PUBLIC PerfectHash::PerfectHashOnlineCore)
+
+set(ph_string_package "${CMAKE_INSTALL_LIBDIR}/cmake/PhString")
+install(TARGETS PhString EXPORT PhStringTargets
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(FILES include/PerfectHash/PhString.h include/PerfectHash/PhString.hpp
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/PerfectHash")
+install(EXPORT PhStringTargets NAMESPACE PhString::
+    DESTINATION "${ph_string_package}")
+install(FILES cmake/PhStringConfig.cmake DESTINATION "${ph_string_package}")
 
 option(PH_STRING_ABSL "Compare exact lookup with Abseil" OFF)
 option(PH_STRING_NTFS "Compare gperf and Frozen on the 16 NTFS keys" OFF)
