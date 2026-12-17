@@ -21,8 +21,13 @@ function(separate_checkers)
             RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/route only")
         set_target_properties(wide-check PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/wide only")
-        file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/paths-$<CONFIG>.txt"
-             CONTENT "${PerfectHash_CONFIG}\n$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>\n$<TARGET_FILE:route-check>\n$<TARGET_FILE:wide-check>\n")
+        file(WRITE "${CMAKE_BINARY_DIR}/selected.txt" "${PerfectHash_CONFIG}")
+        file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/sdk-$<CONFIG>.txt"
+             CONTENT "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
+        foreach(target IN ITEMS route-check wide-check)
+            file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/${target}-$<CONFIG>.txt"
+                 CONTENT "$<TARGET_FILE:${target}>")
+        endforeach()
     endif()
 endfunction()
 cmake_language(DEFER CALL separate_checkers)
@@ -61,10 +66,20 @@ def main():
             "-DPerfectHash_DIR=" + package.as_posix(),
             "-DCMAKE_PROJECT_INCLUDE=" + include.as_posix(),
         ], check=True)
-        paths = (build / "paths-Release.txt").read_text(encoding="utf-8")
-        selected, dll, route, wide = map(Path, paths.splitlines())
-        if not selected.samefile(config):
+        # Each path has its own file. Unicode line separators are
+        # valid in Windows names and must survive the round trip.
+        selected = Path((build / "selected.txt").read_text(encoding="utf-8"))
+        # A config may be hard-linked into two SDKs with different
+        # neighboring targets files. Check the directory as well.
+        if not selected.parent.samefile(package) or not selected.samefile(config):
             raise RuntimeError(f"CMake selected a different SDK at {selected}")
+
+        def artifact(label):
+            manifest = build / (label + "-Release.txt")
+            return Path(manifest.read_text(encoding="utf-8"))
+
+        dll = artifact("sdk")
+        route, wide = artifact("route-check"), artifact("wide-check")
         if route.parent != build / "route only" or wide.parent != build / "wide only":
             raise RuntimeError("expected separate runtime directories in the test build")
         expected = dll.read_bytes()
