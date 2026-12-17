@@ -117,7 +117,8 @@ kernels use `__grid_constant__`, which needs at least CUDA 11.7
 and compute capability 7.0. For a prebuilt SDK, the clients check
 the separate CUDA 11.2 minimum for the default stream-ordered
 allocator. Use a GPU that supports it and a client toolkit of the
-same major version at least as new as the SDK toolkit. The tests need PerfectHashCreate, the device-key API,
+same major version at least as new as the SDK toolkit. The tests need
+PerfectHashCreate, the device-key API,
 `--BinaryOnly`, `--CuAttemptShard` and Python 3.8+
 with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
@@ -205,8 +206,11 @@ with tracing off. The probe can warm the driver and filesystem caches.
 Unset `CUDA_LAUNCH_BLOCKING` when measuring an existing scene too.
 Blocking the host between event submissions can inflate pass times.
 At startup on Linux, `game-spatial` checks the loaded device-key entry
-points against the CUDA library selected by CMake. A conflicting
-`LD_LIBRARY_PATH` can override RUNPATH. Remove the conflicting path or
+points against the CUDA library selected by CMake. Both GPU clients
+also verify the provider of the CUDA runtime version, the asynchronous
+allocator and, for SDKs built with CUDA 12.8 or newer,
+`cudaStreamGetDevice`. A conflicting `LD_LIBRARY_PATH` can override
+RUNPATH even when both PerfectHash libraries match. Remove the conflicting path or
 reconfigure against the intended SDK if the client rejects it.
 
 The grid dimensions 256, 1024 and 4096

@@ -7,6 +7,7 @@ import argparse
 import csv
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,31 @@ from test_cpu import check_output_error
 
 from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys,
                   read_metrics, solver_environment, spread)
+
+
+def check_cudart(args, directory):
+    # Override the SONAME only where the loader honors LD_LIBRARY_PATH.
+    # Copy the configured file so constructors still see a valid runtime.
+    for client, options in ((args.bench, ["unused", "1", "1"]),
+                            (args.shader, ["10000", "5", "0", "1"])):
+        dynamic = subprocess.check_output([args.readelf, "-d", client],
+                                          env=dict(os.environ, LC_ALL="C"))
+        if b"(RUNPATH)" not in dynamic:
+            continue
+        name = re.search(rb"\(NEEDED\).*\[(libcudart\.so[.0-9]*)\]", dynamic)
+        if not name:
+            raise ValueError(f"no shared CUDA runtime on {client}")
+        other = directory / name[1].decode("ascii")
+        shutil.copyfile(args.cudart, other)
+        path = os.pathsep.join(filter(None, (str(directory),
+                                            os.environ.get("LD_LIBRARY_PATH"))))
+        result = subprocess.run([client, *options], capture_output=True,
+                                env=dict(os.environ, LD_LIBRARY_PATH=path),
+                                timeout=30)
+        if (result.returncode != 1 or result.stdout or
+                b"runtime for cudaRuntimeGetVersion" not in result.stderr or
+                os.fsencode(other) not in result.stderr):
+            raise ValueError(f"expected {client} to reject {other}: {result.stderr!r}")
 
 
 def check_linux_runtimes(client, alternate, root, exe, library_dir):
@@ -157,6 +183,9 @@ if __name__ == "__main__":
     parser.add_argument("--library-dir", type=Path)
     parser.add_argument("--mismatch", type=Path, required=sys.platform == "linux")
     parser.add_argument("--alternate", type=Path, required=sys.platform == "linux")
+    parser.add_argument("--readelf", type=Path)
+    parser.add_argument("--cudart", type=Path)
+    parser.add_argument("--shader", type=Path)
     args = parser.parse_args()
     args.bench = args.bench.resolve(strict=True)
     if args.mismatch is not None:
@@ -210,6 +239,8 @@ if __name__ == "__main__":
         scene.mkdir()
         settings = {"PH_VERIFY_CUDA_BATCH": "0"}
         if sys.platform == "linux":
+            if args.readelf:
+                check_cudart(args, directory)
             check_linux_runtimes(args.mismatch, args.alternate,
                                  directory / "solver", exe, args.library_dir)
             # Invalid libraries at the front of the inherited search path

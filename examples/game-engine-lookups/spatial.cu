@@ -290,6 +290,7 @@ try {
         throw std::invalid_argument("unset CUDA_LAUNCH_BLOCKING before timing");
     }
 #ifdef GAME_CUDA_PATH
+    RequireCudaRuntime();
     for (const auto Name : {"PhOnlineJitCreateTableFromDeviceKeys64Ex",
                             "PhOnlineJitGetCudaDeviceTable",
                             "PhOnlineJitReleaseCudaTable"}) {

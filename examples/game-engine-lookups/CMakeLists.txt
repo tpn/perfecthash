@@ -12,7 +12,15 @@ function(require_game_api target source)
     endif()
     set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
     set(CMAKE_CXX_STANDARD 17)
-    set(CMAKE_REQUIRED_LIBRARIES PerfectHash::${target} ${ARGN})
+    # Older try_compile versions cannot import an alias directly.
+    set(CMAKE_REQUIRED_LIBRARIES "")
+    foreach(lib IN ITEMS PerfectHash::${target} ${ARGN})
+        get_target_property(underlying "${lib}" ALIASED_TARGET)
+        if(underlying)
+            set(lib "${underlying}")
+        endif()
+        list(APPEND CMAKE_REQUIRED_LIBRARIES "${lib}")
+    endforeach()
     set(configs "${CMAKE_CONFIGURATION_TYPES}")
     if(NOT configs)
         set(configs "${CMAKE_BUILD_TYPE}")
@@ -38,12 +46,23 @@ endfunction()
 # Online-only SDK profiles export the shared CPU runtime. Keep that
 # specific DLL next to its consumer even when no relink is needed.
 function(stage_game_runtime consumer runtime)
+    set(cuda_copy "")
+    set(cuda_source "")
+    if(runtime STREQUAL "PerfectHashCuda")
+        # An override can use a differently cased source basename.
+        # Stage the canonical import name even on case-sensitive volumes.
+        set(cuda_source "${cudart_dll}")
+        set(cuda_copy COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${cuda_source}" "$<TARGET_FILE_DIR:${consumer}>/${runtime_name}")
+    endif()
     add_custom_target(${consumer}-runtime
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${consumer}>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:PerfectHash::${runtime}>" ${ARGN}
             "$<TARGET_FILE_DIR:${consumer}>"
-        DEPENDS "$<TARGET_FILE:PerfectHash::${runtime}>" ${ARGN} VERBATIM)
+        ${cuda_copy}
+        DEPENDS "$<TARGET_FILE:PerfectHash::${runtime}>" ${ARGN} ${cuda_source}
+        VERBATIM)
     add_dependencies(${consumer} ${consumer}-runtime)
 endfunction()
 
@@ -246,7 +265,11 @@ if(GAME_CUDA)
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             target_compile_definitions(${target} PRIVATE
-                GAME_CUDA_PATH="${expected_runtime}")
+                GAME_CUDA_PATH="${expected_runtime}"
+                GAME_CUDART_PATH="$<TARGET_FILE:CUDA::cudart>")
+            if(sdk_cuda VERSION_GREATER_EQUAL 12.8)
+                target_compile_definitions(${target} PRIVATE GAME_STREAM_GET_DEVICE)
+            endif()
             target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
         endif()
     endfunction()
@@ -274,10 +297,10 @@ if(GAME_CUDA)
         endif()
         select_game_runtime("${runtime_name}" "${runtime_arch}" cudart_dll)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${cudart_dll}")
-        stage_game_runtime(game-spatial PerfectHashCuda "${cudart_dll}")
+        stage_game_runtime(game-spatial PerfectHashCuda)
         # Client output directories may differ. Serialize copies when
         # they coincide so parallel builds never write the same DLL.
-        stage_game_runtime(game-shader-cuda PerfectHashCuda "${cudart_dll}"
+        stage_game_runtime(game-shader-cuda PerfectHashCuda
             "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
         add_dependencies(game-shader-cuda-runtime game-cpu-runtime game-spatial-runtime)
         if(BUILD_TESTING)
@@ -389,6 +412,12 @@ if(GAME_CUDA)
                 "--library-dir=$<TARGET_FILE_DIR:PerfectHash::PerfectHashCuda>"
                 "--mismatch=$<TARGET_FILE:game-spatial-mismatch>"
                 "--alternate=${alternate}")
+            if(CMAKE_READELF)
+                list(APPEND test_args "--readelf=${CMAKE_READELF}"
+                    "--cudart=$<TARGET_FILE:CUDA::cudart>"
+                    "--shader=$<TARGET_FILE:game-shader-cuda>")
+                add_dependencies(game-spatial game-shader-cuda)
+            endif()
         endif()
         if(CUCO_ROOT)
             list(APPEND test_args --cuco)
