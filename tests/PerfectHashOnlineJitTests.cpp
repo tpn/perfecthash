@@ -1077,6 +1077,16 @@ TEST(PerfectHashOnlineJitTests, WideProjectionBoundaries) {
       keys, 2, PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED, &out),
       PH_E_KEYS_NOT_SORTED);
   EXPECT_EQ(out, nullptr);
+
+  // Overflow must be reported before the planner reads the duplicate pair.
+  for (auto flags : {0u, PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE}) {
+    const auto resizes = flags ? 99u : 28u;
+    ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, resizes, nullptr, 0), S_OK);
+    EXPECT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+        keys, 3, flags, &out),
+        PH_E_ONLINE_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE);
+    EXPECT_EQ(out, nullptr);
+  }
 }
 
 TEST(PerfectHashOnlineJitTests, CreateTable64RejectsNonDownsizedKeys) {

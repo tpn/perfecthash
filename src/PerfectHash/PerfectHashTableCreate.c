@@ -120,22 +120,36 @@ BYTE
 PhWeightedSeedByte(
     _In_opt_ PCSEED_MASK_COUNTS Weights,
     _In_ BYTE ByteNumber,
-    _In_ BOOLEAN CommonShift
+    _In_ BOOLEAN CommonShift,
+    _Inout_updates_(32) PBYTE Choices
     )
 {
     BYTE Index;
+    BYTE Count = 0;
+    ULONG Previous = 0;
 
     if (!Weights || !Weights->Total || Weights->SeedNumber != 3 ||
         Weights->ByteNumber != ByteNumber) {
         return 0;
     }
     for (Index = 0; Index < ARRAYSIZE(Weights->Cumulative); Index++) {
-        if (Weights->Cumulative[Index]) {
-            if (CommonShift || Weights->Cumulative[Index] == Weights->Total) {
+        if (Weights->Cumulative[Index] > Previous) {
+            if (!Count &&
+                (CommonShift || Weights->Cumulative[Index] == Weights->Total)) {
                 return Index ? Index : 32;
             }
-            break;
+            Choices[Count++] = Index;
+            Previous = Weights->Cumulative[Index];
         }
+    }
+
+    //
+    // Each leg can have a different number of supported counts.
+    // Repeat the first possible draw while testing the other leg.
+    //
+
+    while (Count < 32) {
+        Choices[Count++] = Choices[0];
     }
     return 0;
 }
@@ -171,7 +185,10 @@ PhProjectionForcesCycle(
     BOOLEAN SecondErased = FALSE;
     BOOLEAN FirstPinned = TRUE;
     BOOLEAN SecondPinned = TRUE;
-    ULONG_BYTES Step = { 0 };
+    BYTE Byte1Choices[32];
+    BYTE Byte2Choices[32];
+    ULONG_BYTES Trials[32];
+    ULONG NumberOfTrials = 1;
     PVALUE_ARRAY Seeds = Context->UserSeeds;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
 
@@ -189,20 +206,26 @@ PhProjectionForcesCycle(
     // GraphApplyUserSeeds overrides weighted choices byte by byte.
     //
 
+    for (Index = 0; Index < 32; Index++) {
+        Byte1Choices[Index] = (BYTE)Index;
+        Byte2Choices[Index] = (BYTE)Index;
+    }
     Counts.AsULong = Values[2];
     if (Table->TableCreateParameters->Flags.HasSeedMaskCounts) {
         if (!Counts.Byte1) {
             Counts.Byte1 = PhWeightedSeedByte(
                 Context->Seed3Byte1MaskCounts,
                 1,
-                HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId
+                HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId,
+                Byte1Choices
             );
         }
         if (!Counts.Byte2) {
             Counts.Byte2 = PhWeightedSeedByte(
                 Context->Seed3Byte2MaskCounts,
                 2,
-                FALSE
+                FALSE,
+                Byte2Choices
             );
         }
         Values[2] = Counts.AsULong;
@@ -284,12 +307,8 @@ PhProjectionForcesCycle(
         );
         FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
-        if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-            Step.Byte1 = !First && FirstPinned;
-            Step.Byte2 = !Second && SecondPinned;
-        } else {
-            Step.Byte2 = !First && FirstPinned;
-            Step.Byte3 = !Second && SecondPinned;
+        if ((!First && FirstPinned) || (!Second && SecondPinned)) {
+            NumberOfTrials = ARRAYSIZE(Trials);
         }
 
         //
@@ -403,6 +422,29 @@ PhProjectionForcesCycle(
         }
     }
 
+    //
+    // Each variable byte affects only its own leg. Sweep both lists
+    // of possible draws together and compare each leg with its first
+    // supported vertex. Explicit seed bytes win over weighted choices.
+    //
+
+    Trials[0] = Counts;
+    if (NumberOfTrials > 1) {
+        for (Count = 0; Count < NumberOfTrials; Count++) {
+            Trials[Count] = Counts;
+            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                if (!Counts.Byte1) {
+                    Trials[Count].Byte1 = Byte1Choices[Count];
+                }
+            } else if (!Counts.Byte3 && SecondPinned) {
+                Trials[Count].Byte3 = (BYTE)Count;
+            }
+            if (!Counts.Byte2) {
+                Trials[Count].Byte2 = Byte2Choices[Count];
+            }
+        }
+    }
+
     Words = (PULONG)Keys->KeyArrayBaseAddress;
     Hash = SeededHashExRoutines[HashFunctionId];
     for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
@@ -410,31 +452,18 @@ PhProjectionForcesCycle(
             (!SecondPinned && Words[Index] * Values[1] != 0)) {
             continue;
         }
+        Values[2] = Trials[0].AsULong;
         Pair.QuadPart = Hash(Words[Index], Values, Mask);
         if (Pair.LowPart != Pair.HighPart) {
             continue;
         }
-        if (!Step.AsULong) {
-            return TRUE;
-        }
-
-        //
-        // An unpinned shift or rotation can still map every choice
-        // to the same vertex. Each byte affects only its own leg.
-        // Test both legs against their original vertices in one
-        // sweep, stopping at the first counterexample. Count zero
-        // was tested above. Step has a one in each variable byte,
-        // so multiplication by a five-bit count cannot carry.
-        //
-
-        for (Count = 1; Count < 32; Count++) {
-            Values[2] = Counts.AsULong | (Step.AsULong * Count);
+        for (Count = 1; Count < NumberOfTrials; Count++) {
+            Values[2] = Trials[Count].AsULong;
             if (Hash(Words[Index], Values, Mask) != Pair.QuadPart) {
                 break;
             }
         }
-        Values[2] = Counts.AsULong;
-        if (Count == 32) {
+        if (Count == NumberOfTrials) {
             return TRUE;
         }
     }

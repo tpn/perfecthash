@@ -149,6 +149,16 @@ with tempfile.TemporaryDirectory() as tmp:
           f"--Seed3Byte1MaskCounts={high}", "--Seeds=1073741826,1342177287,28",
           hash_name="MultiplyShiftRX")
 
+    # Key 2 loops for both supported rotations, 6 and 7. An explicit
+    # rotation of 2 overrides the weights and lets the ordinary graph peel.
+    rotations = ",".join("1" if n in (6, 7) else "0" for n in range(32))
+    choices = f"--Seed3Byte2MaskCounts={rotations}"
+    solve(create, pair, root / "weighted-rotate", *pinned[:-1], choices,
+          "--Seeds=1,2147483648,2097152", hash_name="Mulshrolate2RX")
+    solve(create, pair, root / "explicit-rotate", *pinned[:-1], choices,
+          "--GraphImpl=1", "--Seeds=1,2147483648,2097664",
+          hash_name="Mulshrolate2RX")
+
     # A forced common shift of 31 leaves only two ordinary vertices.
     # Split ranges can solve this pair even with both multipliers free.
     last = ",".join(["0"] * 31 + ["1"])
