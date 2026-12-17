@@ -65,6 +65,16 @@ struct Mapping {
 #endif
     }
 
+#ifndef _WIN32
+    void CloseDescriptor() noexcept
+    {
+        if (Fd >= 0) {
+            close(Fd);
+            Fd = -1;
+        }
+    }
+#endif
+
     Mapping(const Mapping &) = delete;
     Mapping &operator=(const Mapping &) = delete;
     ~Mapping()
@@ -73,7 +83,7 @@ struct Mapping {
         UnmapViewOfFile(Data);
 #else
         munmap(const_cast<uint8_t *>(Data), Size);
-        close(Fd);
+        CloseDescriptor();
 #endif
     }
 };

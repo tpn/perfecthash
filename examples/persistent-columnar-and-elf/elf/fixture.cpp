@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 #include "workload.hpp"
+#include <deque>
 #include <dlfcn.h>
+#include <sys/resource.h>
 #include <iostream>
 
 int main(int Argc, char **Argv)
@@ -55,4 +57,19 @@ int main(int Argc, char **Argv)
         dlvsym(Handle, "NonDefault", "V1"));
     Require(Only && Only() == 9, "Missing non-default version");
     dlclose(Handle);
+
+    // Limit only this test process. Keep more mappings alive than the
+    // number of descriptors available and read the first mapping again.
+    rlimit Limit{};
+    if (getrlimit(RLIMIT_NOFILE, &Limit) == 0 && Limit.rlim_cur > 128) {
+        Limit.rlim_cur = 128;
+        if (setrlimit(RLIMIT_NOFILE, &Limit) != 0) {
+            std::cerr << "Could not lower descriptor limit\n";
+        }
+    }
+    std::deque<symbols::Object> Scope;
+    for (unsigned I = 0; I < 150; ++I) {
+        Scope.emplace_back(File);
+    }
+    Require(Scope.front().Exports() == Exports, "Invalidated ELF mapping");
 }

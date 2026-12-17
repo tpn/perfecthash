@@ -79,6 +79,9 @@ public:
     explicit Object(const char *Path)
         : Image(Path), Header(Read<Elf64_Ehdr>(At(0, sizeof(Elf64_Ehdr))))
     {
+        // The mapping survives close. A large scope needs only one open
+        // input at a time, even when it spans 150 shared objects.
+        Image.CloseDescriptor();
         persistent::CheckHost();
         Require(!std::memcmp(Header.e_ident, ELFMAG, SELFMAG) &&
                 Header.e_ident[EI_CLASS] == ELFCLASS64 &&
