@@ -122,6 +122,12 @@ def check_rejections(args, out):
                 or header.exists() or image.exists()):
             raise ValueError("failed to reject malformed keys before writing")
 
+    for alias in (str(header), str(out) + "/./" + header.name):
+        result = subprocess.run([*args.emit, "chm", args.keys, header, alias],
+                                capture_output=True)
+        if result.returncode != 1 or header.exists() or b"distinct" not in result.stderr:
+            raise ValueError("identical destinations should not publish either file")
+
     image.write_bytes(b"original")
     result = subprocess.run([*args.emit, "chm", args.keys, header, image],
                             capture_output=True)

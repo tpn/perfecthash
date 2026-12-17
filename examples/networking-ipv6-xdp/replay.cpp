@@ -212,9 +212,11 @@ Region TryPage(uintptr_t Hint)
     return Region(static_cast<uint8_t *>(Base));
 }
 
-Region FindGap(std::istream &Maps, Region (*Probe)(uintptr_t) = TryPage)
+template<class ProbeType = decltype(&TryPage)>
+Region FindGap(std::istream &Maps, ProbeType Probe = TryPage)
 {
-    // Try the first page in each gap, skipping entire occupied ranges.
+    // The first page of a gap can be below the kernel's address floor.
+    // Try later pages too, skipping entire occupied ranges.
     // The map is a snapshot. Always check the actual returned address.
     const auto Size = sysconf(_SC_PAGESIZE);
     if (Size <= 0) {
@@ -229,18 +231,16 @@ Region FindGap(std::istream &Maps, Region (*Probe)(uintptr_t) = TryPage)
         if (!(Range >> std::hex >> Start >> Dash >> End) || Dash != '-') {
             continue;
         }
-        if (Start >= Next + FullFrame) {
+        while (Next <= Last && Start >= Next + FullFrame) {
             if (auto Page = Probe(Next)) {
                 return Page;
             }
+            Next += static_cast<uintptr_t>(Size);
         }
         Next = std::max(Next, End);
     }
     // Without a complete map (for example in a chroot without procfs)
     // check individual pages after the ranges already visited.
-    if (Maps.eof() && !Maps.bad() && Next > static_cast<uintptr_t>(Size)) {
-        return Next <= Last ? Probe(Next) : Region{};
-    }
     for (; Next <= Last; Next += static_cast<uintptr_t>(Size)) {
         if (auto Page = Probe(Next)) {
             return Page;
@@ -297,6 +297,17 @@ try {
         };
         if (FindGap(Full, RejectProbe) || Full.eof()) {
             throw std::runtime_error("expected the low address range to be full");
+        }
+        const uintptr_t Size = sysconf(_SC_PAGESIZE);
+        std::stringstream Gap;
+        Gap << std::hex << 3 * Size << "-100000000 ---p 00000000 00:00 0\n";
+        std::vector<uintptr_t> Seen;
+        FindGap(Gap, [&](uintptr_t Hint) {
+            Seen.push_back(Hint);
+            return Region{};
+        });
+        if (Seen != std::vector<uintptr_t>{Size, 2 * Size}) {
+            throw std::runtime_error("skipped a candidate after a rejected hint");
         }
         for (uintptr_t Hint = Stride; Hint <= Last; Hint += Stride) {
             auto Page = TryPage(Hint);

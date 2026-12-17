@@ -53,20 +53,6 @@ def wide_keys(index, flow):
     return HOST.pack(network, splitmix64(index)), tenant.to_bytes(3, "big") + flow
 
 
-def has_default_acl(fd):
-    if not hasattr(os, "listxattr"):
-        return False
-    try:
-        return "system.posix_acl_default" in os.listxattr(fd)
-    except OSError as error:
-        # A filesystem or sandbox may disallow xattr enumeration.
-        # Honor the requested umask if the ACL cannot be queried.
-        if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS,
-                               errno.EPERM, errno.EACCES):
-            raise
-        return False
-
-
 def publish(parent, source, target):
     # Like the string-prefix example, require an exclusive rename.
     # Ordinary POSIX rename can replace an existing empty directory.
@@ -109,15 +95,19 @@ def output_directory(path, names=()):
     access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
     parent = os.open(path.parent, access | os.O_DIRECTORY)
     try:
-        with directory_mask() as mask:
+        # On Linux an O_PATH handle can repair a directory even when
+        # owner read is denied. Let mkdir apply both ACL and umask
+        # directly so no extended attribute enumeration is required.
+        if sys.platform.startswith("linux") and hasattr(os, "O_PATH"):
             os.mkdir(stage, dir_fd=parent)
+            mask = 0
+        else:
+            with directory_mask() as mask:
+                os.mkdir(stage, dir_fd=parent)
         created = os.stat(stage, dir_fd=parent, follow_symlinks=False)
         try:
             with directory_handle(stage, created, parent) as fd:
                 mode = stat.S_IMODE(created.st_mode)
-                # A default ACL supersedes the process mask at mkdir.
-                if mode & 0o700 != 0o700 or (mask & 0o700 and has_default_acl(fd)):
-                    mask = 0
                 requested = mode & ~(mask & 0o700)
                 writable = mode | 0o300
                 if requested != writable:
@@ -133,14 +123,22 @@ def output_directory(path, names=()):
                     current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
                     if not os.path.samestat(created, current):
                         raise OSError("staging directory changed")
+                    if not os.path.samestat(os.fstat(parent), path.parent.stat()):
+                        raise OSError("output parent changed")
                     publish(parent, stage, path.name)
+                    if not os.path.samestat(created, path.lstat()):
+                        raise OSError("output directory changed")
                 except BaseException:
-                    if requested != writable:
-                        with suppress(OSError):
-                            os.fchmod(fd, writable)
-                    for name in names:
-                        with suppress(OSError):
-                            os.unlink(name, dir_fd=fd)
+                    # The rename can succeed just before Ctrl-C. The
+                    # handle would then point into the published set.
+                    with suppress(OSError):
+                        current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
+                        if os.path.samestat(created, current):
+                            if requested != writable:
+                                os.fchmod(fd, writable)
+                            for name in names:
+                                with suppress(OSError):
+                                    os.unlink(name, dir_fd=fd)
                     raise
         except BaseException:
             with suppress(OSError):

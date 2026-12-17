@@ -105,6 +105,8 @@ class StagedFile {
     const char *Final;
     std::string Directory;
     std::string Path;
+    struct stat Parent{};
+    const char *Leaf;
 
 public:
     StagedFile(const char *Name, const void *Data, size_t Bytes) : Final(Name)
@@ -113,10 +115,14 @@ public:
         if (!lstat(Name, &Existing) || errno != ENOENT) {
             throw std::runtime_error("expected a new output file");
         }
+        Leaf = Name;
         if (const auto Slash = std::strrchr(Name, '/')) {
-            Directory.assign(Name, Slash + 1);
+            Leaf = Slash + 1;
+            Directory.assign(Name, Leaf);
         }
-        struct stat Parent{};
+        if (!*Leaf || !std::strcmp(Leaf, ".") || !std::strcmp(Leaf, "..")) {
+            throw std::invalid_argument("expected an output file name");
+        }
         if (stat(Directory.empty() ? "." : Directory.c_str(), &Parent)) {
             throw std::runtime_error("cannot inspect output directory");
         }
@@ -159,6 +165,13 @@ public:
     {
         unlink(Path.c_str());
         rmdir(Directory.c_str());
+    }
+
+    bool SameDestination(const StagedFile &Other) const
+    {
+        return Parent.st_dev == Other.Parent.st_dev &&
+               Parent.st_ino == Other.Parent.st_ino &&
+               std::strcmp(Leaf, Other.Leaf) == 0;
     }
 
     void Publish() const
@@ -263,6 +276,9 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
     const auto Text = Constants.str();
     const StagedFile Definitions(Header, Text.data(), Text.size());
     const StagedFile Map(Output, Image.data(), Image.size() * 4);
+    if (Definitions.SameDestination(Map)) {
+        throw std::invalid_argument("expected distinct output files");
+    }
     // A final name may be replaced immediately after link(). Never
     // unlink a published path, even when the second link fails.
     Definitions.Publish();

@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import bz2
-import errno
 import io
 import os
 import shutil
@@ -18,7 +17,7 @@ from unittest.mock import patch
 
 from extract_rib import HEADER, networks
 from fixture_files import new_files
-from make_flows import output_directory, rule_files
+from make_flows import output_directory, publish, rule_files
 from test_commands import commands
 from test_rules import prepare_group
 
@@ -217,22 +216,34 @@ with new_files(Path(sys.argv[1])) as (stream,):
                     raise OSError("writer failed")
             self.assertEqual(list(moved.iterdir()), [])
 
-    @unittest.skipUnless(hasattr(os, "listxattr"), "POSIX xattrs")
-    def test_unsupported_acl(self):
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_moved_parent_before_publish(self):
         with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp) / "fixture"
-            original = os.umask(0o277)
-            try:
-                with patch.object(os, "listxattr", side_effect=OSError(errno.ENOTSUP, "")):
-                    with output_directory(output):
-                        pass
-                self.assertEqual(output.stat().st_mode & 0o200, 0)
-                with patch.object(os, "listxattr", side_effect=OSError(errno.EIO, "")):
-                    with self.assertRaises(OSError):
-                        with output_directory(Path(tmp) / "error"):
-                            self.fail("unexpected xattr error ignored")
-            finally:
-                os.umask(original)
+            parent, moved = Path(tmp) / "parent", Path(tmp) / "moved"
+            parent.mkdir()
+            with self.assertRaisesRegex(OSError, "output parent changed"):
+                with rule_files(parent / "rules", ("first",)) as (stream,):
+                    stream.write(b"fixture")
+                    parent.rename(moved)
+                    parent.mkdir()
+            self.assertEqual(list(moved.iterdir()), [])
+            self.assertEqual(list(parent.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_interrupted_after_rename(self):
+        def interrupt(*args):
+            publish(*args)
+            raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "rules"
+            names = ("first", "second")
+            with patch("make_flows.publish", interrupt), self.assertRaises(KeyboardInterrupt):
+                with rule_files(output, names) as files:
+                    for stream in files:
+                        stream.write(b"complete")
+            for name in names:
+                self.assertEqual((output / name).read_bytes(), b"complete")
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_search_only_cwd(self):
@@ -282,9 +293,14 @@ with new_files(Path(sys.argv[1])) as (stream,):
                     stream.write(b"fixture")
                 self.assertEqual(output.stat().st_mode, control.stat().st_mode)
                 output.chmod(0o700)
-                actual = (root / "fixture").stat()
-                self.assertEqual(actual.st_mode, reference.stat().st_mode)
-                self.assertEqual(actual.st_gid, reference.stat().st_gid)
+                generated = root / "generated"
+                with rule_files(generated, ("flow",)) as (stream,):
+                    stream.write(b"fixture")
+                self.assertEqual(generated.stat().st_mode, control.stat().st_mode)
+                generated.chmod(0o700)
+                for path in (root / "fixture", generated / "flow"):
+                    self.assertEqual(path.stat().st_mode, reference.stat().st_mode)
+                    self.assertEqual(path.stat().st_gid, reference.stat().st_gid)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux setgid inheritance")
     def test_lost_setgid(self):

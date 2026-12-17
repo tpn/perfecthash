@@ -90,6 +90,36 @@ struct NoChmSolution : std::runtime_error {
     NoChmSolution() : std::runtime_error("CHM search exhausted") {}
 };
 
+// The public header documents distinct CHM search and resize limits.
+constexpr uint32_t NoSolution = 0xe0040081u;
+constexpr uint32_t ResizeLimit = 0xe0040082u;
+
+void CheckCreation(int32_t Status, bool Pilot)
+{
+    if (Status == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
+        throw NoProjection{};
+    }
+    if (!Pilot && (uint32_t(Status) == NoSolution ||
+                   uint32_t(Status) == ResizeLimit)) {
+        throw NoChmSolution{};
+    }
+    Check(Status);
+}
+
+// Only documented failures of the optional CHM trial are recoverable.
+template<class Trial>
+void RunPerfectTrials(Trial Measure, std::ostream &Log)
+{
+    try {
+        Measure(false);
+    } catch (const NoProjection &) {
+        Log << "32-bit projection exhausted, no Chm01 result\n";
+    } catch (const NoChmSolution &) {
+        Log << "CHM search exhausted, no Chm01 result\n";
+    }
+    Measure(true);
+}
+
 class Perfect {
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Context{nullptr, PhOnlineJitClose};
@@ -112,15 +142,7 @@ public:
             Ctx, PhOnlineJitHashMultiplyShiftRX, Input.data(), Input.size(),
             Flags, &Raw);
         Index.reset(Raw);
-        if (Status == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
-            throw NoProjection{};
-        }
-        // PhOnlineJitCreateTable128Ex distinguishes projection
-        // exhaustion from a CHM solver that found no solution.
-        if (!Pilot && uint32_t(Status) == 0xe0040081u) {
-            throw NoChmSolution{};
-        }
-        Check(Status);
+        CheckCreation(Status, Pilot);
         Check(PhOnlineJitGetDownsizePlan128(Raw, &Plan));
         Check(PhOnlineJitCompileTable(Ctx, Raw, PhOnlineJitBackendAuto, 1,
                                       PhOnlineJitMaxIsaAuto));
@@ -354,6 +376,18 @@ struct Run {
 
 void SelfTest()
 {
+    for (auto Status : {NoSolution, ResizeLimit}) {
+        std::ostringstream Log;
+        std::vector<bool> Trials;
+        RunPerfectTrials([&](bool Pilot) {
+            Trials.push_back(Pilot);
+            CheckCreation(Pilot ? 0 : static_cast<int32_t>(Status), Pilot);
+        }, Log);
+        if (Trials != std::vector<bool>{false, true} ||
+            Log.str().find("CHM search exhausted") == std::string::npos) {
+            throw std::logic_error("lost trial after CHM exhaustion");
+        }
+    }
     const uint8_t Wire[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
     const auto Full = Decode(Wire, 16);
     const auto Flow = Decode(Wire + 3, 13);
@@ -500,14 +534,9 @@ try {
 #ifdef NETWORKING_ABSL
     Trial.Measure<Flat>("AbseilXXH3");
 #endif
-    try {
-        Trial.Measure<Perfect>("Chm01", false);
-    } catch (const NoProjection &) {
-        std::cerr << "32-bit projection exhausted, no Chm01 result\n";
-    } catch (const NoChmSolution &) {
-        std::cerr << "CHM search exhausted, no Chm01 result\n";
-    }
-    Trial.Measure<Perfect>("CompactPilot", true);
+    RunPerfectTrials([&](bool Pilot) {
+        Trial.Measure<Perfect>(Pilot ? "CompactPilot" : "Chm01", Pilot);
+    }, std::cerr);
     if (!(std::cout << Csv.str() << std::flush)) {
         throw std::runtime_error("failed to write benchmark CSV");
     }
