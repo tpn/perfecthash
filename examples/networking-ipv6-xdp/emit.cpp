@@ -26,13 +26,13 @@ Abstract:
 #include <fstream>
 #include <iostream>
 #include <memory>
-#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <fcntl.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -68,70 +68,18 @@ std::vector<uint32_t> ReadKeys(const char *Path)
     return Keys;
 }
 
-// A default ACL can restrict even mkdirat's owner permissions. Bind the
-// repair to the directory we inspected and retain its inherited group.
-bool PrivateDirectory(int Fd, const struct stat &Info)
-{
-    // Staging needs write and search. Adding unnecessary read access
-    // can silently clear setgid when the parent group is not ours.
-    const auto Access = Info.st_mode & 0777;
-    if (Access == 0300 || Access == 0700) {
-        return true;
-    }
-    struct stat Current{};
-    const auto Mode = S_IRWXU | (Info.st_mode & S_ISGID);
-    // Linux requires a descriptor link for chmod on an O_PATH handle.
-    char Link[64];
-    std::snprintf(Link, sizeof(Link), "/proc/self/fd/%d", Fd);
-    const int Result = (Info.st_mode & S_IRUSR) ? fchmod(Fd, Mode)
-                                               : chmod(Link, Mode);
-    return !Result && !fstat(Fd, &Current) &&
-        (Current.st_mode & 07777) == Mode;
-}
-
-// Keep incomplete output private, even if the process dies during a write.
-// The staging file and its final link must be on the same filesystem.
+// Keep incomplete output unnamed on the destination filesystem. Closing
+// the descriptor reclaims a failed write even if no space remains for a
+// rename or a cleanup process moves the output directory.
 class StagedFile {
     std::string Directory = ".";
-    const char *Leaf;
+    const char *Leaf = nullptr;
     struct stat Parent{};
     int ParentFd = -1;
-    int Stage = -1;
-    char Scratch[32]{};
-    char Trash[32]{};
-    struct stat Original{};
-    bool Created = false;
-    bool OwnFile = false;
+    int File = -1;
 
     // Delegation ensures cleanup on exceptions during staging.
     StagedFile() = default;
-
-    bool Matches(const char *Name) const
-    {
-        struct stat Current{};
-        return !fstatat(ParentFd, Name, &Current, AT_SYMLINK_NOFOLLOW) &&
-            Original.st_dev == Current.st_dev && Original.st_ino == Current.st_ino;
-    }
-
-    // A concurrent move of the scratch directory can win the rename.
-    // Never delete a replacement, even if it is an empty directory.
-    void Discard() const
-    {
-        if (!Matches(Scratch) ||
-            renameat2(ParentFd, Scratch, ParentFd, Trash, RENAME_NOREPLACE)) {
-            return;
-        }
-        if (!Matches(Trash)) {
-            renameat2(ParentFd, Trash, ParentFd, Scratch, RENAME_NOREPLACE);
-            return;
-        }
-        if (OwnFile) {
-            unlinkat(Stage, Leaf, 0);
-        }
-        if (Matches(Trash)) {
-            unlinkat(ParentFd, Trash, AT_REMOVEDIR);
-        }
-    }
 
 public:
     StagedFile(const char *Name, const void *Data, size_t Bytes) : StagedFile()
@@ -153,44 +101,14 @@ public:
             errno != ENOENT) {
             throw std::runtime_error("expected a new output file");
         }
-        std::random_device Draw;
-        std::snprintf(Scratch, sizeof(Scratch), ".xp%08x%08x", Draw(), Draw());
-        std::snprintf(Trash, sizeof(Trash), ".xd%08x%08x", Draw(), Draw());
-        // This single-threaded tool needs owner access to the scratch
-        // directory even with a restrictive mask. A later chmod can
-        // silently clear an inherited setgid bit on Linux.
-        const auto Mask = umask(0077);
-        const auto Result = mkdirat(ParentFd, Scratch, 0700);
-        umask(Mask);
-        if (Result || fstatat(ParentFd, Scratch, &Original, AT_SYMLINK_NOFOLLOW) ||
-            !S_ISDIR(Original.st_mode)) {
-            throw std::runtime_error("cannot stage output");
+        File = openat(ParentFd, ".", O_TMPFILE | O_WRONLY | O_CLOEXEC, 0666);
+        if (File < 0) {
+            throw std::runtime_error("cannot create O_TMPFILE in output directory");
         }
-        Created = true;
-        const auto Access = (Original.st_mode & S_IRUSR) ? O_RDONLY : O_PATH;
-        Stage = openat(ParentFd, Scratch, O_DIRECTORY | O_NOFOLLOW |
-                       Access | O_CLOEXEC);
-        struct stat Current{};
-        if (Stage < 0 || fstat(Stage, &Current) ||
-            Current.st_dev != Original.st_dev || Current.st_ino != Original.st_ino ||
-            !PrivateDirectory(Stage, Original)) {
-            throw std::runtime_error("cannot open staging directory");
-        }
-        const auto Fd = openat(Stage, Leaf, O_CREAT | O_EXCL | O_WRONLY |
-                               O_CLOEXEC, 0666);
-        OwnFile = Fd >= 0;
-        auto File = OwnFile ? fdopen(Fd, "wb") : nullptr;
-        if (!File) {
-            if (OwnFile) {
-                close(Fd);
-            }
-            throw std::runtime_error("cannot open staged output");
-        }
-        struct stat Staged{};
-        const bool WrongGroup = (Parent.st_mode & S_ISGID) &&
-            (fstat(fileno(File), &Staged) || Staged.st_gid != Parent.st_gid);
-        const auto Written = WrongGroup ? 0 : std::fwrite(Data, 1, Bytes, File);
-        if (std::fclose(File) || WrongGroup || Written != Bytes) {
+        // The largest supported map is smaller than a single Linux
+        // write limit. Reject a short write, including a file size limit.
+        if (write(File, Data, Bytes) != static_cast<ssize_t>(Bytes) ||
+            fsync(File)) {
             throw std::runtime_error("failed to write output");
         }
     }
@@ -199,11 +117,8 @@ public:
     StagedFile &operator=(const StagedFile &) = delete;
     ~StagedFile()
     {
-        if (Created) {
-            Discard();
-        }
-        if (Stage >= 0) {
-            close(Stage);
+        if (File >= 0) {
+            close(File);
         }
         if (ParentFd >= 0) {
             close(ParentFd);
@@ -221,31 +136,35 @@ public:
 
     bool SameDestination(const StagedFile &Other) const
     {
-        if (Parent.st_dev != Other.Parent.st_dev ||
-            Parent.st_ino != Other.Parent.st_ino) {
-            return false;
-        }
-        // Probe in the private staging directory so filesystem name
-        // comparisons, including inherited case folding, apply.
-        struct stat Info{};
-        if (!fstatat(Stage, Other.Leaf, &Info, AT_SYMLINK_NOFOLLOW)) {
-            return true;
-        }
-        if (errno != ENOENT) {
-            throw std::runtime_error("cannot compare output names");
-        }
-        return false;
+        // Reject ASCII case variants consistently without creating a
+        // named probe file. linkat also excludes filesystem-specific aliases.
+        return Parent.st_dev == Other.Parent.st_dev &&
+            Parent.st_ino == Other.Parent.st_ino && !strcasecmp(Leaf, Other.Leaf);
     }
 
-    void Publish() const
+    void Publish()
     {
         CheckParent();
-        if (linkat(Stage, Leaf, ParentFd, Leaf, 0)) {
-            throw std::runtime_error("expected a new output file");
+        if (linkat(File, "", ParentFd, Leaf, AT_EMPTY_PATH)) {
+            if (errno != ENOENT && errno != EINVAL &&
+                errno != EPERM && errno != EACCES) {
+                throw std::runtime_error("cannot link unnamed output to a new file");
+            }
+            // Some kernels require a descriptor link for an unprivileged
+            // caller. Follow only the link to this open, unnamed file.
+            char Link[64];
+            std::snprintf(Link, sizeof(Link), "/proc/self/fd/%d", File);
+            if (linkat(AT_FDCWD, Link, ParentFd, Leaf, AT_SYMLINK_FOLLOW)) {
+                throw std::runtime_error("cannot link unnamed output to a new file");
+            }
+        }
+        const auto Result = close(File);
+        File = -1;
+        if (Result) {
+            throw std::runtime_error("failed to close output");
         }
         CheckParent();
     }
-
 };
 
 void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
@@ -339,8 +258,8 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
         Define("INDEX_MASK", Info.IndexMask);
     }
     const auto Text = Constants.str();
-    const StagedFile Definitions(Header, Text.data(), Text.size());
-    const StagedFile Map(Output, Image.data(), Image.size() * 4);
+    StagedFile Definitions(Header, Text.data(), Text.size());
+    StagedFile Map(Output, Image.data(), Image.size() * 4);
     if (Definitions.SameDestination(Map)) {
         throw std::invalid_argument("expected distinct output files");
     }

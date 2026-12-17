@@ -11,7 +11,6 @@ import sys
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 
 @contextmanager
@@ -164,11 +163,70 @@ def output_parent(path):
 
 
 @contextmanager
+def windows_directory(directory, names, mode=0o777):
+    """Deny renames of this Windows scratch directory until close."""
+    from ctypes import wintypes as win
+
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = api.CreateFileW
+    create.argtypes = (win.LPCWSTR, win.DWORD, win.DWORD, win.LPVOID,
+                       win.DWORD, win.DWORD, win.HANDLE)
+    create.restype = win.HANDLE
+    close = api.CloseHandle
+    close.argtypes = (win.HANDLE,)
+    update = api.SetFileInformationByHandle
+    update.argtypes = (win.HANDLE, ctypes.c_int, win.LPVOID, win.DWORD)
+    directory.mkdir(mode=mode)
+    original = directory.lstat()
+
+    # DELETE access, share read/write only, OPEN_EXISTING,
+    # FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT.
+    handle = create(str(directory), 0x10000, 3, None, 3, 0x02200000, None)
+    if handle == win.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def publish(target):
+        name = os.path.abspath(target).encode("utf-16-le", "surrogatepass")
+
+        class RenameInfo(ctypes.Structure):
+            _fields_ = [("flags", win.DWORD), ("root", win.HANDLE),
+                        ("length", win.DWORD), ("name", ctypes.c_char * len(name))]
+
+        info = RenameInfo()
+        info.length = len(name)
+        ctypes.memmove(ctypes.addressof(info) + RenameInfo.name.offset, name, len(name))
+        # FileRenameInfo, full path and no replacement.
+        if not update(handle, 3, ctypes.byref(info), ctypes.sizeof(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    try:
+        if not os.path.samestat(original, directory.lstat()):
+            raise OSError("staging directory changed")
+        yield publish
+    finally:
+        try:
+            # A successful rename removed the scratch name. Otherwise
+            # discard only known files while the name is still locked.
+            with suppress(OSError):
+                if os.path.samestat(original, directory.lstat()):
+                    for name in names:
+                        with suppress(OSError):
+                            (directory / name).unlink()
+                    # FileDispositionInfo deletes the empty directory on
+                    # close. A busy file may prevent scratch cleanup.
+                    delete = ctypes.c_ubyte(1)
+                    update(handle, 4, ctypes.byref(delete), ctypes.sizeof(delete))
+        finally:
+            close(handle)
+
+
+@contextmanager
 def staging_area(path):
     if os.name == "nt":
-        with TemporaryDirectory(dir=path.parent, prefix=".fixture-") as stage:
-            parent = Parent(None, path.parent.stat())
-            yield Path(stage) / path.name, parent, None, None
+        parent = Parent(None, path.parent.stat())
+        stage = path.with_name(".fixture-" + secrets.token_hex(12))
+        with windows_directory(stage, (path.name,), 0o700):
+            yield stage / path.name, parent, None, None
         return
 
     with output_parent(path) as handle:

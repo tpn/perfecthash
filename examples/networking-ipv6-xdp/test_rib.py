@@ -581,8 +581,11 @@ with new_files(Path(sys.argv[1])) as (stream,):
         mkdir = os.mkdir
 
         def read_only(path, mode=0o777, *, dir_fd=None):
-            # Remove write access even when a default ACL overrides umask.
-            mkdir(path, mode & ~0o200, dir_fd=dir_fd)
+            # Exercise the inner rule directory's setgid check even
+            # when a default ACL overrides umask.
+            if str(path).startswith(".flows-"):
+                mode &= ~0o200
+            mkdir(path, mode, dir_fd=dir_fd)
 
         def clear_setgid(fd, mode):
             chmod(fd, mode & ~stat.S_ISGID)
@@ -596,7 +599,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
             try:
                 with patch.object(os, "fchmod", clear_setgid), \
                         patch.object(os, "mkdir", read_only):
-                    with self.assertRaisesRegex(PermissionError, "setgid"):
+                    with self.assertRaisesRegex(PermissionError, "inherited setgid"):
                         with output_directory(output):
                             self.fail("lost setgid before publishing")
             finally:
@@ -617,7 +620,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
             self.assertEqual(list(moved.iterdir()), [])
 
     def test_cleanup_after_publish(self):
-        target = (tempfile.TemporaryDirectory, "cleanup") if os.name == "nt" else (os, "unlink")
+        target = (os, "unlink")
         cleanup = getattr(*target)
         called = False
 
@@ -634,6 +637,33 @@ with new_files(Path(sys.argv[1])) as (stream,):
                     stream.write(bytes(17))
             self.assertTrue(called)
             self.assertEqual(output.read_bytes(), bytes(17))
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory handles")
+    def test_windows_stage_locked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "rules-\U0001f310"
+            with rule_files(output, ("first",)) as (stream,):
+                stream.write(b"complete")
+                stream.close()
+                stage = next(root.glob(".flows-*"))
+                with self.assertRaises(OSError):
+                    stage.rename(root / "moved")
+            self.assertEqual((output / "first").read_bytes(), b"complete")
+            with self.assertRaises(OSError):
+                with rule_files(root / "occupied", ("first",)) as (stream,):
+                    stream.write(b"private")
+                    (root / "occupied").mkdir()
+            self.assertEqual(set(root.iterdir()), {output, root / "occupied"})
+            self.assertEqual(list((root / "occupied").iterdir()), [])
+            with new_files(root / "routes") as (stream,):
+                stream.write(b"complete")
+                stream.close()
+                stage = next(root.glob(".fixture-*"))
+                with self.assertRaises(OSError):
+                    stage.rename(root / "moved")
+            self.assertEqual((root / "routes").read_bytes(), b"complete")
+            self.assertEqual(list(root.glob(".fixture-*")), [])
 
     def test_close_failure(self):
         @contextmanager

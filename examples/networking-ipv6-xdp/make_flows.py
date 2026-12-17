@@ -12,7 +12,7 @@ from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 from fixture_files import (cleanup_slot, directory_handle, directory_mask,
-                           rename_new as publish, staging_area)
+                           rename_new as publish, staging_area, windows_directory)
 
 MASK = (1 << 32) - 1
 MASK64 = (1 << 64) - 1
@@ -82,19 +82,10 @@ def output_directory(path, names=()):
     if os.path.lexists(path):
         raise FileExistsError(path)
     if os.name == "nt":
-        # A Windows rename already rejects an existing destination.
         temporary = path.with_name(stage)
-        temporary.mkdir()
-        try:
+        with windows_directory(temporary, names) as move:
             yield temporary
-            temporary.rename(path)
-        except BaseException:
-            for name in names:
-                with suppress(OSError):
-                    (temporary / name).unlink()
-            with suppress(OSError):
-                temporary.rmdir()
-            raise
+            move(path)
         return
 
     # A moved or replaced outer scratch name cannot redirect the source

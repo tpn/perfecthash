@@ -10,7 +10,7 @@ On POSIX the writers require a handle to the actual output parent to
 prevent publication into a replacement directory. If Python provides
 neither `O_SEARCH` nor `O_PATH`, the parent must also grant read access.
 On Linux, if a default ACL denies both owner read and the ability to
-create files, the extractor, rule generator and XDP emitter require
+create files, the extractor and rule generator require
 `/proc/self/fd` to repair the scratch directory. A restrictive umask
 alone needs no such repair. When a required mode change clears an
 inherited setgid bit these tools stop before publishing any files.
@@ -168,6 +168,9 @@ generator closes all four files before publishing the directory with an
 exclusive rename. This requires Windows rename semantics, Linux
 `renameat2` with `RENAME_NOREPLACE` or macOS `renameatx_np` with
 `RENAME_EXCL`, including support in the C library and filesystem.
+On Windows the writers hold a directory handle that prevents renaming
+the scratch directory until close. The generator publishes the set by
+renaming that handle without replacing an existing destination.
 On POSIX the writer stages the set inside a private `.fixture-*`
 directory. Moving a directory between parents can require owner write
 access. For a read-only output the writer checks the final mode before
@@ -407,14 +410,17 @@ multiple CompactPilot parts and replays members and misses. The
 addresses in 16 bytes. A fresh out-of-source build puts an invalid file
 of the same name in the working directory to catch path resolution errors.
 
-The emitter stages the header and map before publishing each with a
-hard link. Use a private directory and require a successful exit before
-using the pair. The two links are separate operations. A failure or
-interruption can leave hidden staging files or a single complete output.
-The emitter never removes a published name. Cleanup uses Linux
-`renameat2` with `RENAME_NOREPLACE` to claim a scratch directory before
-deletion. If cleanup cannot claim it, inspect hidden files before retrying
-with fresh paths.
+The emitter requires Linux `O_TMPFILE` and hard links in each output
+directory. When the kernel denies `AT_EMPTY_PATH`, it also needs
+`/proc/self/fd` for the descriptor link. Choose new names that differ
+by more than ASCII letter case within a directory. Both files are
+written and synced without names before either is linked. A failed
+write releases the unnamed data on close even on a full filesystem.
+
+Use a private directory and require a successful exit before using
+the pair. Each link is exclusive. Interruption or a filesystem-specific
+alias can leave one complete output. The emitter never removes a
+published name. Use fresh paths on retry.
 
 The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
 files above for the five-million-rule case and reconfigure the same build.

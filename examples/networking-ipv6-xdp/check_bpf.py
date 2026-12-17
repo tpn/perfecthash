@@ -122,26 +122,16 @@ def check_rejections(args, out):
                 or header.exists() or image.exists()):
             raise ValueError("failed to reject malformed keys before writing")
 
-    for alias in (str(header), str(out) + "/./" + header.name):
+    # The emitter rejects case-only variants even on case-sensitive
+    # filesystems. This avoids a visible probe file to test case folding.
+    for alias in (str(header), str(out) + "/./" + header.name,
+                  str(out / header.name.upper())):
+        before = set(out.iterdir())
         result = subprocess.run([*args.emit, "chm", args.keys, header, alias],
                                 capture_output=True)
-        if result.returncode != 1 or header.exists() or b"distinct" not in result.stderr:
-            raise ValueError("identical destinations should not publish either file")
-
-    # Test a case-only alias on filesystems where the names coincide.
-    folded = out / header.name.upper()
-    header.touch()
-    same = folded.exists()
-    header.unlink()
-    result = subprocess.run([*args.emit, "chm", args.keys, header, folded],
-                            capture_output=True)
-    if same:
-        if result.returncode != 1 or header.exists() or b"distinct" not in result.stderr:
-            raise ValueError("case-folded alias should not publish either file")
-    else:
-        result.check_returncode()
-        header.unlink()
-        folded.unlink()
+        if (result.returncode != 1 or set(out.iterdir()) != before
+                or b"distinct" not in result.stderr):
+            raise ValueError("aliased destinations should not publish either file")
 
     image.write_bytes(b"original")
     result = subprocess.run([*args.emit, "chm", args.keys, header, image],
