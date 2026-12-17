@@ -21,7 +21,8 @@ def output(*args):
 
 class SymbolTests(unittest.TestCase):
     def test_sections(self):
-        with tempfile.TemporaryDirectory() as temp:
+        # dlopen needs executable mappings, which system temp may forbid.
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             root = Path(temp)
             staged = list(stage(tool, objcopy, root / "copies", [owner, peer]))
             indexed = [s[0] for s in staged]
@@ -108,5 +109,6 @@ class SymbolTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    _, objcopy, tool, fixture, owner, peer = sys.argv
+    _, objcopy, tool, fixture, owner, peer, *paths = sys.argv
+    scratch = paths[0] if paths else None
     unittest.main(argv=[sys.argv[0]])

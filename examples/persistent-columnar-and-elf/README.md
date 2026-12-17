@@ -33,7 +33,14 @@ Python-driven tests require a native configuration. The build checks
 that it can run a small C++ executable directly, including when a macOS
 build selects another architecture. When CMake reports cross-compilation
 or the direct launch fails, CTest can still run the C++ format test if
-`CMAKE_CROSSCOMPILING_EMULATOR` supplies a runner.
+`CMAKE_CROSSCOMPILING_EMULATOR` supplies a runner. On native builds CTest
+honors the configured emulator according to CMake policy CMP0158. Leave
+the emulator unset for a native run on older CMake releases.
+
+The columnar and benchmark tests use system temporary storage on POSIX
+and the build directory on Windows. Set `-DPH_TEST_SCRATCH=/path/to/dir`
+to use another writable directory. The columnar fixtures need hard links
+and, on POSIX, FIFOs.
 
 ## Write once and probe from another process
 

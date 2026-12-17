@@ -54,12 +54,20 @@ class RoundTrip(unittest.TestCase):
             decoded.append(weakref.ref(keys))
             return key_bytes(keys)
 
+        inputs = []
+
+        def make_batch(value):
+            keys = pa.array([value], pa.uint64()).dictionary_encode()
+            batch = pa.record_batch([keys], names=["key"])
+            inputs.append(weakref.ref(batch))
+            return batch
+
         def batches():
             for value in (7, 9):
-                keys = pa.array([value], pa.uint64()).dictionary_encode()
-                yield pa.record_batch([keys], names=["key"])
+                yield make_batch(value)
                 gc.collect()
                 self.assertIsNone(decoded[-1]())
+                self.assertIsNone(inputs[-1]())
 
         with patch("columnar.key_bytes", track):
             result = ordered_digest(batches())

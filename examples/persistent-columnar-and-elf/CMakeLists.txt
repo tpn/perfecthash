@@ -48,6 +48,15 @@ function(check_native_tests)
     set(native_tests "${PH_DIRECT_LAUNCH}" PARENT_SCOPE)
 endfunction()
 
+# Prefer system scratch on POSIX. Windows native tools require paths
+# representable in the system code page, like the build directory.
+set(default_scratch "")
+if(WIN32)
+    set(default_scratch "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+set(PH_TEST_SCRATCH "${default_scratch}" CACHE PATH
+    "Optional scratch directory for columnar and benchmark tests")
+
 set(native_tests OFF)
 if(BUILD_TESTING)
     if(NOT CMAKE_CROSSCOMPILING)
@@ -57,9 +66,7 @@ if(BUILD_TESTING)
     if(native_tests OR CMAKE_CROSSCOMPILING_EMULATOR)
         # CMake 3.29 can ignore the emulator for same-OS builds (CMP0158).
         # Append it after any existing launcher, and never run it twice.
-        if(native_tests)
-            set_property(TARGET dictionary-test PROPERTY CROSSCOMPILING_EMULATOR "")
-        elseif(POLICY CMP0158 AND NOT CMAKE_CROSSCOMPILING)
+        if(NOT native_tests AND POLICY CMP0158 AND NOT CMAKE_CROSSCOMPILING)
             set_property(TARGET dictionary-test APPEND PROPERTY
                 TEST_LAUNCHER "${CMAKE_CROSSCOMPILING_EMULATOR}")
             set_property(TARGET dictionary-test PROPERTY CROSSCOMPILING_EMULATOR "")
@@ -72,7 +79,7 @@ if(BUILD_TESTING)
         find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
         add_test(NAME dictionary.columnar COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_columnar.py" $<TARGET_FILE:dictionary>
-            "${CMAKE_CURRENT_BINARY_DIR}")
+            ${PH_TEST_SCRATCH})
     endif()
 endif()
 
@@ -158,7 +165,7 @@ if(native_tests AND (TARGET bench OR TARGET bench-gpu))
         add_test(NAME dictionary.${target} COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" $<TARGET_FILE:dictionary>
             $<TARGET_FILE:${target}> ${stored} ${runtime}
-            "${CMAKE_CURRENT_BINARY_DIR}")
+            ${PH_TEST_SCRATCH})
     endfunction()
     if(TARGET bench)
         test_comparison(bench mmap absl)
@@ -201,6 +208,7 @@ if(PH_WITH_ELF)
         add_test(NAME dictionary.elf COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/elf/test.py" "${elf_objcopy}"
             $<TARGET_FILE:elf-index> $<TARGET_FILE:elf-test>
-            $<TARGET_FILE:elf-owner> $<TARGET_FILE:elf-peer>)
+            $<TARGET_FILE:elf-owner> $<TARGET_FILE:elf-peer>
+            "${CMAKE_CURRENT_BINARY_DIR}")
     endif()
 endif()
