@@ -77,15 +77,22 @@ def check(arch, target, foreign):
                             *options[1:]], check=True)
 
         # A staging prefix must not hide an already rooted directory.
-        subprocess.run([options[0], "-DCMAKE_STAGING_PREFIX=/bin",
-                        f"-DCUDAToolkit_BIN_DIR={roots[0].as_posix()}/bin",
-                        *options[1:]], check=True)
+        # Even when that root doubles as a staging prefix, the other
+        # root still supplies the preferred architecture-specific DLL.
+        for prefix in ("/bin", roots[0].as_posix()):
+            subprocess.run([options[0], f"-DCMAKE_STAGING_PREFIX={prefix}",
+                            f"-DCUDAToolkit_BIN_DIR={roots[0].as_posix()}/bin",
+                            *options[1:]], check=True)
         # A real staging path is searched directly, even in root-only mode.
-        subprocess.run([*common, f"-DCUDAToolkit_BIN_DIR={toolkit.as_posix()}",
-                        f"-DCMAKE_STAGING_PREFIX={toolkit.as_posix()}",
-                        "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
-                        f"-DCMAKE_FIND_ROOT_PATH={roots[0].as_posix()}",
-                        f"-Dexpected={second.as_posix()}", "-P", script], check=True)
+        prefixes = [toolkit.as_posix(), toolkit.as_posix() + "/"]
+        if sys.platform == "win32":
+            prefixes.append(toolkit.as_posix().upper())
+        for prefix in prefixes:
+            subprocess.run([*common, f"-DCUDAToolkit_BIN_DIR={toolkit.as_posix()}",
+                            f"-DCMAKE_STAGING_PREFIX={prefix}",
+                            "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
+                            f"-DCMAKE_FIND_ROOT_PATH={roots[0].as_posix()}",
+                            f"-Dexpected={second.as_posix()}", "-P", script], check=True)
         # The relative toolkit directory can itself start with the root.
         nested = roots[0] / roots[0].relative_to(roots[0].anchor) / "bin"
         nested.mkdir(parents=True)

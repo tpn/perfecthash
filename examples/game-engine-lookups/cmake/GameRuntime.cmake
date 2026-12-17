@@ -48,6 +48,17 @@ function(game_runtime_matches dll arch result)
     endif()
 endfunction()
 
+# Match prefixes with host filesystem semantics. Keep the spelling
+# of each directory for discovery, even on a Windows host.
+function(game_path_prefix prefix path result)
+    if(CMAKE_HOST_WIN32)
+        string(TOLOWER "${prefix}" prefix)
+        string(TOLOWER "${path}" path)
+    endif()
+    cmake_path(IS_PREFIX prefix "${path}" NORMALIZE matched)
+    set(${result} "${matched}" PARENT_SCOPE)
+endfunction()
+
 # Try each toolchain root separately. CMake before 3.25 has no
 # find_file VALIDATOR to skip a same-named, incompatible DLL.
 function(game_find_toolkit_runtime name arch result)
@@ -60,28 +71,34 @@ function(game_find_toolkit_runtime name arch result)
     endif()
     # FindCUDAToolkit can already have rooted the bin path. Preserve
     # its location within the most specific containing toolchain root.
-    cmake_path(NORMAL_PATH CUDAToolkit_BIN_DIR OUTPUT_VARIABLE bin)
-    if(CMAKE_STAGING_PREFIX)
-        cmake_path(IS_PREFIX CMAKE_STAGING_PREFIX "${bin}" NORMALIZE staged)
-        if(staged)
-            # An actual staging path is already a host-side location.
-            set(roots "")
-        endif()
-    endif()
+    set(bin "${CUDAToolkit_BIN_DIR}/")
+    cmake_path(NORMAL_PATH bin)
     cmake_path(GET bin RELATIVE_PART relative)
     set(longest 0)
     foreach(root IN LISTS roots)
         cmake_path(NORMAL_PATH root)
-        cmake_path(IS_PREFIX root "${bin}" NORMALIZE inside)
+        game_path_prefix("${root}" "${bin}" inside)
         string(LENGTH "${root}" length)
         if(inside AND length GREATER longest)
-            file(RELATIVE_PATH relative "${root}" "${bin}")
+            string(SUBSTRING "${bin}" ${length} -1 relative)
+            string(REGEX REPLACE "^/" "" relative "${relative}")
             set(longest "${length}")
         endif()
     endforeach()
     # Build each absolute path once. Letting find_file re-root a stripped
     # path can confuse it with a staging prefix or a repeated root name.
     set(directories "")
+    if(CMAKE_STAGING_PREFIX)
+        game_path_prefix("${CMAKE_STAGING_PREFIX}" "${bin}" staged)
+        if(staged)
+            # A standalone staging directory is host-side. When it
+            # also belongs to a root, retain the other roots as fallbacks.
+            list(APPEND directories "${bin}")
+            if(NOT longest)
+                set(roots "")
+            endif()
+        endif()
+    endif()
     foreach(root IN LISTS roots)
         cmake_path(APPEND root "${relative}" OUTPUT_VARIABLE directory)
         list(APPEND directories "${directory}")
