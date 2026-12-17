@@ -29,7 +29,9 @@ runtime and iterator debug settings. To add Debug to a multi-config
 installation, repeat the build and install with `--config Debug` and the
 same prefix. For a Release-only installation, limit the consuming Visual
 Studio project to `-DCMAKE_CONFIGURATION_TYPES=Release`. The imported
-target disallows fallback between Debug and Release archives on MSVC.
+target keeps Debug and Release archives separate by default on MSVC.
+Install custom configurations by name or supply an ABI-compatible
+`CMAKE_MAP_IMPORTED_CONFIG_<CONFIG>` before calling `find_package`.
 
 ```sh
 (

@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 
+if(TARGET PhString::PhString)
+    return()
+endif()
+
 include(CMakeFindDependencyMacro)
 find_dependency(PerfectHash CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/PhStringCheckSDK.cmake")
@@ -15,10 +19,26 @@ include("${CMAKE_CURRENT_LIST_DIR}/PhStringTargets.cmake")
 
 # A Debug consumer cannot safely link a Release MSVC static archive.
 # Keep CMake from silently falling back across runtime configurations.
+function(_ph_string_map_archives)
+    set(configs NOCONFIG ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
+    foreach(config IN LISTS configs)
+        string(TOUPPER "${config}" name)
+        # Respect an explicit mapping supplied by the consumer.
+        get_property(mapped TARGET PhString::PhString
+            PROPERTY MAP_IMPORTED_CONFIG_${name} SET)
+        if(mapped)
+            continue()
+        endif()
+        # Debug and custom configurations require an exact match.
+        set(archives "${name}")
+        if(name MATCHES "^(RELEASE|MINSIZEREL|RELWITHDEBINFO|NOCONFIG)$")
+            list(APPEND archives RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG)
+        endif()
+        set_property(TARGET PhString::PhString
+            PROPERTY MAP_IMPORTED_CONFIG_${name} "${archives}")
+    endforeach()
+endfunction()
+
 if(MSVC)
-    set_target_properties(PhString::PhString PROPERTIES
-        MAP_IMPORTED_CONFIG_DEBUG Debug
-        MAP_IMPORTED_CONFIG_RELEASE "Release;RelWithDebInfo;MinSizeRel;NOCONFIG"
-        MAP_IMPORTED_CONFIG_RELWITHDEBINFO "RelWithDebInfo;Release;MinSizeRel;NOCONFIG"
-        MAP_IMPORTED_CONFIG_MINSIZEREL "MinSizeRel;Release;RelWithDebInfo;NOCONFIG")
+    _ph_string_map_archives()
 endif()

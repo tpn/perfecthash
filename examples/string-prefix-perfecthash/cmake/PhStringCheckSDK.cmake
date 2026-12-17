@@ -18,25 +18,43 @@ function(ph_string_check_sdk result)
         set(${result} FALSE PARENT_SCOPE)
         return()
     endif()
+    get_property(multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(multi AND CMAKE_CONFIGURATION_TYPES)
+        foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+            _ph_string_probe_sdk("${config}" ok)
+            if(NOT ok)
+                break()
+            endif()
+        endforeach()
+    else()
+        _ph_string_probe_sdk("${CMAKE_BUILD_TYPE}" ok)
+    endif()
+    set(${result} "${ok}" PARENT_SCOPE)
+endfunction()
+
+function(_ph_string_probe_sdk config result)
     cmake_push_check_state(RESET)
     set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
-    if(CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-        set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
-    endif()
+    set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
     set(CMAKE_REQUIRED_LIBRARIES PerfectHash::PerfectHashOnlineCore)
     unset(PH_STRING_SDK CACHE)
     check_cxx_source_compiles([=[
         #include <PerfectHash/PerfectHashOnlineJit.h>
         int main() {
             PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+            auto volatile Open = &PhOnlineJitOpen;
+            auto volatile Close = &PhOnlineJitClose;
+            auto volatile Limit = &PhOnlineJitSetMaxConcurrency;
+            auto volatile Release = &PhOnlineJitReleaseTable;
             auto volatile Create = &PhOnlineJitCreateTable32Ex;
             auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
             auto volatile Data = &PhOnlineJitGetCudaTableData;
             auto volatile Free = &PhOnlineJitFreeCudaTableData;
             D.Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
-            return !(Create && Get && Data && Free && D.Flags);
+            return !(Open && Close && Limit && Release && Create &&
+                     Get && Data && Free && D.Flags);
         }
     ]=] PH_STRING_SDK)
     cmake_pop_check_state()
