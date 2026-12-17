@@ -3,9 +3,7 @@
 #pragma once
 
 #include <pybind11/numpy.h>
-#include <algorithm>
 #include <cstdint>
-#include <deque>
 
 namespace bpe {
 
@@ -132,12 +130,25 @@ public:
     Scanner(const Char *text, const char *classes, uint32_t length, bool large)
         : s(text), type(classes), n(length), o200k(large) {}
 
-    void scan(std::deque<uint32_t> &ends, bool ascii) const
+    pybind11::array_t<uint32_t> scan(bool ascii) const
     {
-        uint32_t i = 0;
+        // Write directly into the output. A normal record needs at most
+        // 256 KiB plus the initial zero. Count larger inputs first so
+        // even a single long word needs only two offsets.
+        pybind11::ssize_t capacity = n + 1;
+        if (n > (1u << 16)) {
+            capacity = 1;
+            for (uint32_t i = 0; i < n; i = next(i)) {
+                ++capacity;
+            }
+        }
+        pybind11::array_t<uint32_t> out(capacity);
+        auto *ends = out.mutable_data();
+        pybind11::ssize_t count = 1;
+        uint32_t i = 0, bytes = 0;
+        ends[0] = 0;
         while (i < n) {
             const auto j = next(i);
-            uint32_t bytes = ends.back();
             if (ascii) {
                 bytes = j;
             } else {
@@ -146,9 +157,13 @@ public:
                     bytes += 1 + (c >= 0x80) + (c >= 0x800) + (c >= 0x10000);
                 }
             }
-            ends.push_back(bytes);
+            ends[count++] = bytes;
             i = j;
         }
+        if (count < capacity) {
+            out.resize({count});
+        }
+        return out;
     }
 };
 
@@ -170,22 +185,17 @@ inline pybind11::tuple presplit(pybind11::str text, pybind11::bytes classes,
     }
     const auto n = static_cast<uint32_t>(PyUnicode_GET_LENGTH(obj));
     const char *table = PyBytes_AS_STRING(classes.ptr());
-    // A run of letters can be one piece, while alternating digits and
-    // letters can require one offset per character. Grow in blocks.
-    std::deque<uint32_t> ends{0};
     auto scan = [&](auto *p) {
-        Scanner(p, table, n, o200k).scan(ends, n == size);
+        auto ends = Scanner(p, table, n, o200k).scan(n == size);
+        return py::make_tuple(data, ends);
     };
     if (PyUnicode_KIND(obj) == PyUnicode_1BYTE_KIND) {
-        scan(PyUnicode_1BYTE_DATA(obj));
-    } else if (PyUnicode_KIND(obj) == PyUnicode_2BYTE_KIND) {
-        scan(PyUnicode_2BYTE_DATA(obj));
-    } else {
-        scan(PyUnicode_4BYTE_DATA(obj));
+        return scan(PyUnicode_1BYTE_DATA(obj));
     }
-    py::array_t<uint32_t> out(ends.size());
-    std::copy(ends.begin(), ends.end(), out.mutable_data());
-    return py::make_tuple(data, out);
+    if (PyUnicode_KIND(obj) == PyUnicode_2BYTE_KIND) {
+        return scan(PyUnicode_2BYTE_DATA(obj));
+    }
+    return scan(PyUnicode_4BYTE_DATA(obj));
 }
 
 } // namespace bpe

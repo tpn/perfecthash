@@ -1,10 +1,13 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 """Exercise rank order, byte permutation, verified misses and cache entries."""
+import csv
+from itertools import count
 import multiprocessing as mp
 import os
 import unittest
-from contextlib import redirect_stderr
+from unittest.mock import patch
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +15,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+import benchmark
 from benchmark import batch, break_even, parse_args, prepare
 from corpora import million_prompt
 from ph_bpe import Model, WordPiece, presplit
@@ -60,10 +64,12 @@ class TestModel(unittest.TestCase):
                 self.assertEqual(data, text.encode())
                 self.assertEqual(ends.dtype, np.uint32)
                 self.assertEqual(ends.tolist(), offsets)
-            # Exercise a long sparse run and dense boundaries spanning
-            # many blocks of offset storage.
+            # Check the single-pass cutoff and exact-size path with
+            # sparse, dense and multibyte inputs.
             for text, offsets in [("a" * 1000000, [0, 1000000]),
-                                  ("1" * 90000, range(0, 90001, 3))]:
+                                  ("é" * 65536, [0, 131072]),
+                                  ("中" * 65537, [0, 196611]),
+                                  ("a1" * 45000, range(90001))]:
                 np.testing.assert_array_equal(scan(text)[1], offsets)
             data, ends = prepare(scan, ["a", "ab", "😀"])
             self.assertEqual(data, "aab😀".encode())
@@ -127,6 +133,43 @@ class TestModel(unittest.TestCase):
         self.assertEqual(break_even(1.0, 1, 1.1), 10)
         self.assertEqual(break_even(1.01, 1, 1.1), 11)
         self.assertEqual(break_even(1, 1, 1), "")
+
+    @unittest.skipIf(MODES, "paired benchmark uses CPU models")
+    def test_paired(self):
+        enc = SimpleNamespace(
+            name="fixture", _mergeable_ranks=self.vocab, _pat_str=".+",
+            _encode_single_piece=lambda x: [257, 257],
+            encode_ordinary=lambda x: [257, 257],
+            encode_ordinary_batch=lambda records, num_threads: [[257, 257]])
+        library = SimpleNamespace(get_encoding=lambda name: enc)
+        order = []
+
+        def segment(path, text):
+            order.append(path)
+            return text.encode(), np.array([0, 4], dtype=np.uint32)
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input"
+            path.write_text("abab")
+            args = parse_args([str(path), "--train", str(path), "--sizes", "4",
+                               "--splitter", "both", "--capacity", "0", "1"])
+            output = StringIO()
+            # Charge each setup operation one unit and use fixed pass times.
+            with (patch.dict("sys.modules", tiktoken=library),
+                  patch.dict(os.environ),
+                  patch.object(benchmark, "parse_args", return_value=args),
+                  patch.object(benchmark, "timed", lambda fn: (1, fn())),
+                  patch.object(benchmark, "perf_counter_ns", count().__next__),
+                  patch.object(benchmark, "splitter", lambda e: lambda t: segment("N", t)),
+                  patch.object(benchmark, "split", lambda pattern, t: segment("R", t)),
+                  redirect_stdout(output)):
+                benchmark.main()
+        self.assertEqual("".join(order), "NRRNNRRNNR" * 4)
+        rows = [r for r in csv.DictReader(StringIO(output.getvalue())) if r["splitter"]]
+        self.assertEqual(len(rows), 8)
+        for row in rows:
+            extra = row["capacity"] == "1" and row["splitter"] == "native"
+            self.assertEqual(float(row["setup_ms"]), 4 + extra)
 
     def test_special(self):
         model = Model(self.vocab, self.rules, {}, False)
