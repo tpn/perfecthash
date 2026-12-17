@@ -1,0 +1,75 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+import csv
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from stage import stage
+
+
+def output(*args):
+    result = subprocess.run(args, text=True, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(result.stderr)
+    return result.stdout
+
+
+class SymbolTests(unittest.TestCase):
+    def test_sections(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            staged = list(stage(tool, objcopy, root / "copies", [owner, peer]))
+            indexed = [s[0] for s in staged]
+            output(fixture, indexed[0])
+            for seed in (172, 173):
+                raw = output(tool, "bench", str(seed), *indexed)
+                rows = list(csv.DictReader(raw.splitlines()))
+                methods = {r["method"] for r in rows}
+                self.assertEqual(methods, {"gnu", "ph"})
+                self.assertEqual({r["placement"] for r in rows},
+                                 {"early", "late", "mixed", "shared"})
+                self.assertEqual(rows[0]["method"], "ph" if seed % 2 else "gnu")
+                pairs = {}
+                for r in rows:
+                    if r["method"] == "ph":
+                        self.assertEqual(int(r["section_bytes"]),
+                            sum(s[1] for s in staged[:int(r["objects"])]))
+                    key = tuple(r[k] for k in ("objects", "placement",
+                        "batch_miss_pct", "kind", "pass", "first", "signature",
+                        "queries", "name_bytes", "misses", "probes", "rejections"))
+                    pairs.setdefault(key, []).append(r["method"])
+                self.assertEqual(len(pairs), 6 * (7 + 8 + 7))
+                for pair in pairs.values():
+                    self.assertCountEqual(pair, methods)
+            image = (root / "copies/000.ph.hash").read_bytes()
+            bad = root / "bad.bin"
+            broken = root / "bad.so"
+            names, = struct.unpack_from("<I", image, 12)
+            count_offset = 32 + 8 * ((names + 3) // 4) + 4
+            index_bytes, = struct.unpack_from("<Q", image, 24)
+            for offset in (0, 8, 12, 16, 20, 24, count_offset,
+                           len(image) - index_bytes):
+                data = bytearray(image)
+                data[offset] ^= 0x80
+                bad.write_bytes(data)
+                output(objcopy, "--add-section", f".ph.hash={bad}", owner, broken)
+                self.reject(tool, "bench", "172", broken)
+            self.reject(tool, "bench", "172", owner)
+            self.reject(tool, "bench", "-1", indexed[0])
+            self.reject(tool, "build", indexed[0], root / "again")
+            self.reject(tool, "build", owner, bad)
+            bad.write_bytes(b"ELF")
+            self.reject(tool, "build", bad, root / "short")
+
+    def reject(self, *args):
+        result = subprocess.run(args, capture_output=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+
+
+if __name__ == "__main__":
+    _, objcopy, tool, fixture, owner, peer = sys.argv
+    unittest.main(argv=[sys.argv[0]])

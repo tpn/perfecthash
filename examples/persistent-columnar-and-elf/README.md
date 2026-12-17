@@ -178,3 +178,90 @@ For K passes, compare setup + first + (K − 1) × median resident time.
 The reader does no construction, but the writer, integrity scan and file
 cache state still matter. Measure the writer and digest policy separately.
 These warm trials exclude SQL planning, decoding and cold storage I/O.
+
+## Linux ELF symbol comparison
+
+`PH_WITH_ELF` is an opt-in Linux ELF64 experiment. It requires the sibling
+`examples/string-prefix-perfecthash` sources from this checkout, the same
+online SDK, GNU-style symbol versioning, Python 3.8+ and GNU objcopy.
+Run these commands in `examples/persistent-columnar-and-elf` after installing
+the SDK as above. The last two lines compare the versioned test objects.
+Replace them with paths to your own trusted shared libraries for a larger run.
+
+```sh
+cmake -S . -B build-elf -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/../../sdk" -DPH_WITH_ELF=ON
+cmake --build build-elf -j
+ctest --test-dir build-elf --output-on-failure
+python3 elf/stage.py build-elf/elf-index copies \
+  build-elf/libelf-owner.so build-elf/libelf-peer.so > writers.csv
+build-elf/elf-index bench 172 copies/*.so > lookups.csv
+```
+
+The destination directory must be new. Allow room for a full copy of
+each library plus the indexes. The writer scans eligible definitions in
+`.dynsym` and validates their names against the existing GNU table. It
+constructs PhString on sorted, distinct names, checks every returned ID
+and exports its per-length byte selections. Up to eight selected bytes
+form a 64-bit projection mixed with the name length. Distinct projections
+feed one CompactPilot table. Names sharing a projection occupy a range
+in its slot order. The temporary PhString owner dies in the writer.
+
+`elf-index build input.so output.ph.hash` emits a position-independent
+section payload. The staging script calls objcopy on a copy to add this
+read-only, non-allocated section. Existing loader behavior is unchanged.
+Only use ordinary uncompressed, immutable little-endian ELF64 shared
+objects with section headers, a dynamic string table and GNU hash.
+The reader maps each copy once for both methods. It checks section bounds,
+layout and every exported ID before the timed search. It assumes trusted
+input and stable mappings throughout. Leave the copies out of loader paths.
+
+| Component in file order | Bytes |
+|---|---:|
+| PHSYM64 header, version 1 | 32 |
+| Two-bit test within a sampled Bloom word | 8 × ceil(names / 4) |
+| PhString length, count, end-relative offsets and reserved bytes | 16 × distinct lengths |
+| Group boundaries in pilot slot order | 4 × (distinct projections + 1) |
+| Dynamic symbol indexes | 4 × names |
+| Padding relative to the section start | 0 to 63 |
+| PHSLOT64 header, remaps and pilots for a nonempty index | 64 + packed bytes |
+
+PHSLOT64 uses the dictionary header geometry and checksum with a distinct
+magic and size. Only the packed candidate data follows it. Both methods
+borrow the same ELF symbol, string and version tables. The section byte
+counts include each complete index and exclude those shared tables.
+Every candidate must pass an exact name comparison. This simulation returns
+the first eligible unversioned definition, including default versions.
+It omits hidden versions, relocation processing, namespace rules, IFUNC
+execution and other loader work. It does not measure application startup.
+
+### Reading the ELF CSV
+
+Put the owner first in the input list, followed by up to 149 peers.
+The owner needs unique Itanium-mangled exports in each tested scope.
+The late search places it last. Early moves it first with identical names.
+Mixed draws from distinct mangled exports across the scope. Shared draws
+from names defined by multiple objects. Empty pools are skipped. Every
+lookup checks both the expected object position and dynamic symbol index
+against a separate scan. Each batch samples 10,000 queries with replacement.
+At 0%, 50% or 100% query misses, negatives change a single byte and
+retain the length and `_Z` prefix. Edits alternate between the tail and
+positions across the name. All negatives are checked absent. The fraction
+`rejections / probes` counts unsuccessful object visits, including those
+in successful searches.
+
+At each scope the GNU path computes one hash and walks the mapped Bloom,
+bucket and chain arrays. The persistent path pays for one length scan and
+one shared sample of the beginning, middle and end. Each object tests its
+own mapped Bloom filter before looking up that length and its selected
+positions. Only null-terminated query pointers enter either search.
+
+Use consecutive seeds to alternate which method runs first. Compare
+identical seed, scope, placement, miss percentage, signature, kind and pass.
+`ns` is elapsed nanoseconds for the entire record. Divide by `queries`
+for time per name. Each single hit or miss and each batch at pass zero
+follows `MADV_DONTNEED` on all private object mappings. This leaves parsed
+headers and the filesystem cache available. The five following batches use
+resident pages. Single samples include timer overhead. The CSV includes
+minor and major page fault deltas. Report writer and objcopy process times
+separately from reader probes.

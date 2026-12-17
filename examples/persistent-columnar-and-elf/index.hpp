@@ -85,26 +85,28 @@ struct Layout {
     }
 };
 
-inline Header Parse(const uint8_t *Data, size_t Size)
+inline Header Parse(const uint8_t *Data, size_t Size, bool SlotsOnly = false)
 {
     CheckHost();
     Require(Data && Size >= sizeof(Header), "Short header");
     const Header H = Read<Header>(Data);
-    Require(!std::memcmp(H.Magic, "PHDICT64", 8) && H.Version == 1 &&
+    const char *Magic = SlotsOnly ? "PHSLOT64" : "PHDICT64";
+    Require(!std::memcmp(H.Magic, Magic, 8) && H.Version == 1 &&
             H.Endian == 0x01020304 && H.HashAbi == 2 && H.Checksum == Checksum(H),
             "Unsupported dictionary format");
-    Require(H.Bytes == Size && Layout(H).Total == Size, "Invalid file size");
+    const Layout L(H);
+    const size_t Expected = SlotsOnly ? sizeof(H) + L.Packed : L.Total;
+    Require(H.Bytes == Size && Expected == Size, "Invalid file size");
     return H;
 }
 
 // Borrow a validated, immutable image. All CPU reads tolerate unaligned data.
-struct View {
+struct PilotView {
     const uint8_t *Base;
     Header H;
-    Layout L;
 
-    View(const uint8_t *Data, size_t Size)
-        : Base(Data), H(Parse(Data, Size)), L(H) {}
+    PilotView(const uint8_t *Data, size_t Size, bool SlotsOnly)
+        : Base(Data), H(Parse(Data, Size, SlotsOnly)) {}
 
     // Same arithmetic as static_mphf_ref::lookup_tile, including the high
     // half of the product. The candidate is meaningful only for known keys.
@@ -141,6 +143,13 @@ struct View {
         return Slot < H.Count ? Row(Slot) :
                Read<Row>(Table + 4 * (Slot - H.Count));
     }
+};
+
+struct View : PilotView {
+    Layout L;
+
+    View(const uint8_t *Data, size_t Size)
+        : PilotView(Data, Size, false), L(H) {}
 
     Row Find(Key Input) const
     {
