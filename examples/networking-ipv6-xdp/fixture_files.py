@@ -57,7 +57,9 @@ def directory_handle(path, created):
 def private_directory(path):
     if os.name == "posix":
         info = path.lstat()
-        if info.st_mode & 0o777 != 0o700:
+        # A restrictive default ACL may already allow write and search.
+        # Avoid chmod in that case to retain a nonmember setgid group.
+        if info.st_mode & 0o377 != 0o300:
             with directory_handle(path, info) as fd:
                 mode = 0o700 | (info.st_mode & stat.S_ISGID)
                 os.fchmod(fd, mode)

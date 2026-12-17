@@ -210,7 +210,11 @@ resident pass in nanoseconds. The pass includes writing the payload IDs.
 The checker compares every result with the oracle after each pass.
 Input decoding, query generation, warmup and validation are outside the
 timed regions. Each construction includes its own index and payload setup.
-The two PhPrefix modes share one build. For exact keys each SDK build
+The two PhPrefix modes share one build. If the fixed-size CHM search
+exhausts its candidates, the CSV identifies the scalar fallback as
+`PhPrefixSorted` and retains the other methods. To exercise that path,
+build the prefix example with `-DCMAKE_CXX_FLAGS=-DPH_STRING_TEST_EXHAUSTION`
+and run the `route-streams` test. For exact keys each SDK build
 includes opening a context, projection, solving, compiling with the
 automatic backend and mapping slots to input rows. Chm01 and CompactPilot
 are separate trials. A failed 32-bit projection produces a diagnostic and

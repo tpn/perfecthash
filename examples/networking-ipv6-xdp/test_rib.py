@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import bz2
+import errno
 import io
 import os
 import shutil
@@ -220,6 +221,44 @@ with new_files(Path(sys.argv[1])) as (stream,):
             self.assertEqual(list(other.iterdir()), [])
             self.assertEqual((moved / "fixture").read_bytes(), b"original directory")
 
+    @unittest.skipUnless(hasattr(os, "listxattr"), "POSIX xattrs")
+    def test_unsupported_acl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "fixture"
+            original = os.umask(0o277)
+            try:
+                with patch.object(os, "listxattr", side_effect=OSError(errno.ENOTSUP, "")):
+                    with output_directory(output):
+                        pass
+                self.assertEqual(output.stat().st_mode & 0o200, 0)
+                with patch.object(os, "listxattr", side_effect=OSError(errno.EIO, "")):
+                    with self.assertRaises(OSError):
+                        with output_directory(Path(tmp) / "error"):
+                            self.fail("unexpected xattr error ignored")
+            finally:
+                os.umask(original)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_search_only_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            cwd = root / "cwd"
+            cwd.mkdir()
+            cwd.chmod(0o100)
+            original = os.getcwd()
+            try:
+                os.chdir(cwd)
+                output = root / "rules"
+                with patch.object(Path, "is_dir", return_value=False):
+                    with output_directory(output) as bound:
+                        with new_files(bound / "fixture") as (stream,):
+                            stream.write(b"anchored")
+                self.assertTrue(os.path.samefile(".", cwd))
+                self.assertEqual((output / "fixture").read_bytes(), b"anchored")
+            finally:
+                os.chdir(original)
+                cwd.chmod(0o700)
+
     @unittest.skipUnless(sys.platform == "linux" and shutil.which("setfacl"),
                          "Linux default ACLs require setfacl")
     def test_restrictive_directory_acl(self):
@@ -239,7 +278,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 with output_directory(output) as bound:
                     with new_files(bound / "fixture") as (stream,):
                         scratch = Path(stream.name).parent.stat()
-                        self.assertEqual(scratch.st_mode & 0o777, 0o700)
+                        self.assertEqual(scratch.st_mode & 0o377, 0o300)
                         stream.write(b"fixture")
                 self.assertEqual(output.stat().st_mode, control.stat().st_mode)
                 output.chmod(0o700)

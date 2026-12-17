@@ -4,6 +4,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(networking-ipv6-xdp LANGUAGES CXX)
 include(CTest)
+option(NETWORKING_TEST_PHPREFIX "Compare PhPrefix with the route oracles" OFF)
 
 add_executable(route-check route_check.cpp)
 target_compile_features(route-check PRIVATE cxx_std_17)
@@ -79,7 +80,8 @@ if(BUILD_TESTING)
     test_command(route-check route)
     add_test(NAME route-streams
              COMMAND "${python}" -B "${scripts}/test_streams.py"
-                     "${keep_empty}" "${route_launcher}" "${route_emulator}"
+                     "$<BOOL:${NETWORKING_TEST_PHPREFIX}>" "${keep_empty}"
+                     "${route_launcher}" "${route_emulator}"
                      "$<TARGET_FILE:route-check>")
     add_test(NAME route-extraction
              COMMAND "${python}" -B "${scripts}/test_rib.py"
@@ -87,7 +89,6 @@ if(BUILD_TESTING)
                      "$<TARGET_FILE:route-check>")
 endif()
 
-option(NETWORKING_TEST_PHPREFIX "Compare PhPrefix with the route oracles" OFF)
 option(NETWORKING_TEST_WIDE "Check exact IPv6 hosts and flow keys" OFF)
 option(NETWORKING_ABSL "Add Abseil and XXH3 to the wide-key benchmarks" OFF)
 option(NETWORKING_TEST_XDP "Compile and replay XDP fixtures on Linux" OFF)
@@ -119,13 +120,15 @@ if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP OR NETWORKING_TEST_WIDE)
         if(NOT standard OR standard MATCHES "^(98|11|14)$")
             set(standard 17)
         endif()
-        set(configs "${CMAKE_CONFIGURATION_TYPES}")
-        if(NOT configs)
+        get_property(multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+        if(multi AND NOT "${CMAKE_CONFIGURATION_TYPES}" STREQUAL "")
+            set(configs "${CMAKE_CONFIGURATION_TYPES}")
+        else()
             # Iterate once even for an empty single-config build type.
             set(configs single)
         endif()
         foreach(config IN LISTS configs)
-            if(CMAKE_CONFIGURATION_TYPES)
+            if(multi AND NOT "${CMAKE_CONFIGURATION_TYPES}" STREQUAL "")
                 set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
             else()
                 set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")

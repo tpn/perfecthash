@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 """Check both generated wire formats and short or duplicate input."""
+import os
 import subprocess
 import sys
 import tempfile
@@ -30,9 +31,10 @@ def main():
             benchmark = [*command, "--bench", "test", "129", "1"]
             report = subprocess.run(benchmark, check=True, capture_output=True)
             check_csv(report.stdout, {"uniform", "zipf", "miss"}, methods)
-            if family == "host128" and len(checker) == 1 and Path("/dev/full").exists():
-                with open("/dev/full", "wb") as full:
-                    failed = subprocess.run(benchmark, stdout=full,
+            if family == "host128" and len(checker) == 1 and os.name == "posix":
+                # A read-only stdout descriptor fails on the first flush.
+                with open(os.devnull, "rb") as sink:
+                    failed = subprocess.run(benchmark, stdout=sink,
                                             stderr=subprocess.PIPE)
                 if failed.returncode != 1 or b"failed to write" not in failed.stderr:
                     raise ValueError("failed output was not reported")

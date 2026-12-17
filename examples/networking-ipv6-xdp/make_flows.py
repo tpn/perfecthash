@@ -3,6 +3,7 @@
 """Write synthetic IPv4, IPv6 and flow rule keys in network byte order."""
 
 import argparse
+import errno
 import os
 import stat
 import struct
@@ -58,15 +59,37 @@ def bound_directory(fd):
         yield bound
         return
     # Portable fallback for this single-threaded CLI without procfs.
-    previous = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
-    try:
+    # Saving an execute-only working directory needs search access.
+    # Prefer a descriptor so renames are safe.
+    search = getattr(os, "O_SEARCH", getattr(os, "O_PATH", None))
+    if search is None:
+        previous = os.getcwd()
         os.fchdir(fd)
-        yield Path(".")
-    finally:
         try:
-            os.fchdir(previous)
+            yield Path(".")
+        finally:
+            os.chdir(previous)
+    else:
+        previous = os.open(".", search | os.O_DIRECTORY)
+        try:
+            os.fchdir(fd)
+            try:
+                yield Path(".")
+            finally:
+                os.fchdir(previous)
         finally:
             os.close(previous)
+
+
+def has_default_acl(fd):
+    if not hasattr(os, "listxattr"):
+        return False
+    try:
+        return "system.posix_acl_default" in os.listxattr(fd)
+    except OSError as error:
+        if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
+        return False
 
 
 @contextmanager
@@ -81,8 +104,7 @@ def output_directory(path):
         with directory_handle(path, created) as fd:
             mode = stat.S_IMODE(created.st_mode)
             # An inherited Linux default ACL supersedes umask at mkdir.
-            if (mask & 0o700 and hasattr(os, "listxattr") and
-                    "system.posix_acl_default" in os.listxattr(fd)):
+            if mask & 0o700 and has_default_acl(fd):
                 mask = 0
             requested = mode & ~(mask & 0o700)
             writable = mode | 0o700

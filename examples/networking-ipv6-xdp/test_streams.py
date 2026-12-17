@@ -29,8 +29,17 @@ def check_csv(report, workloads, required):
         raise ValueError(f"incomplete benchmark output {pairs}")
 
 
+def check_routes(result, workloads, methods):
+    if sys.argv[1] == "1":
+        if b"measuring sorted fallback" in result.stderr:
+            methods.add("PhPrefixSorted")
+        else:
+            methods.update({"PhPrefix", "PhPrefixScalar"})
+    check_csv(result.stdout, workloads, methods)
+
+
 def main():
-    checker, = commands(sys.argv[1:])
+    checker, = commands(sys.argv[2:])
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "routes.bin"
         command = [*checker, "6", source, "--bench", "test", "129", "1"]
@@ -40,7 +49,7 @@ def main():
         result = subprocess.run(ipv4, check=True, capture_output=True)
         if b"omitting miss workload" not in result.stderr:
             raise ValueError("expected diagnostic for full IPv4 coverage")
-        check_csv(result.stdout, {"uniform", "zipf"}, {"dir24-8", "multibit"})
+        check_routes(result, {"uniform", "zipf"}, {"dir24-8", "multibit"})
         # Binary prefixes 1, 01, 001, ... leave only the all-zero address.
         almost = b"".join(bytes([n]) + (1 << (128 - n)).to_bytes(16, "big")
                           for n in range(1, 129))
@@ -58,7 +67,7 @@ def main():
                         raise ValueError("expected diagnostic for full coverage")
                 else:
                     names.add(other)
-                check_csv(result.stdout, names, {"radix", "tiered", "multibit"})
+                check_routes(result, names, {"radix", "tiered", "multibit"})
 
 
 if __name__ == "__main__":

@@ -74,7 +74,9 @@ bool PrivateDirectory(const char *Path)
     if (lstat(Path, &Info) || !S_ISDIR(Info.st_mode)) {
         return false;
     }
-    if ((Info.st_mode & 0777) == S_IRWXU) {
+    // Staging needs write and search. Adding unnecessary read access
+    // can silently clear setgid when the parent group is not ours.
+    if ((Info.st_mode & 0377) == 0300) {
         return true;
     }
     const bool Readable = Info.st_mode & S_IRUSR;

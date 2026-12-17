@@ -5,6 +5,7 @@
 import argparse
 import os
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -147,6 +148,27 @@ def check_rejections(args, out):
             if path.stat().st_mode != reference.stat().st_mode:
                 raise ValueError("unexpected output permissions")
             path.unlink()
+
+    # A Linux default ACL can remove read access even from the owner.
+    # Keep the permission test in a separate directory so the generated
+    # BPF inputs used by the compiler retain their normal access modes.
+    if shutil.which("setfacl"):
+        acl = out / "acl"
+        acl.mkdir()
+        acl.chmod(0o2700)
+        result = subprocess.run(
+            ["setfacl", "-m", "d:u::--x,d:g::r-x,d:o::---", acl],
+            capture_output=True,
+        )
+        if result.returncode == 0:
+            reference = acl / "direct"
+            reference.write_bytes(b"reference")
+            expected = reference.stat()
+            run(*args.emit, "chm", args.keys, acl / header.name, acl / image.name)
+            for name in (header.name, image.name):
+                actual = (acl / name).stat()
+                if (actual.st_mode, actual.st_gid) != (expected.st_mode, expected.st_gid):
+                    raise ValueError("emitter changed inherited file mode or group")
 
     # Permit the header but fail partway through the map. The next
     # exercise() call retries at the same two paths without a limit.

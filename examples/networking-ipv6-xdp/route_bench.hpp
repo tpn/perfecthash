@@ -254,13 +254,16 @@ void Benchmark(Char **Args, unsigned Width)
     const auto Start = Clock::now();
     const PrefixRoutes Table(Routes, false);
     const auto Setup = Elapsed(Start);
-    if (!Table.UsesChm()) {
-        throw std::runtime_error("PhPrefix search exhausted, no CHM to time");
+    if (Table.UsesChm()) {
+        Trial.Measure("PhPrefix", Setup, Table.Bytes(),
+                      [&](const Address &Key) { return Table.Find(Key); });
+        Trial.Measure("PhPrefixScalar", Setup, Table.Bytes(),
+                      [&](const Address &Key) { return Table.FindScalar(Key); });
+    } else {
+        std::cerr << "PhPrefix search exhausted, measuring sorted fallback\n";
+        Trial.Measure("PhPrefixSorted", Setup, Table.Bytes(),
+                      [&](const Address &Key) { return Table.Find(Key); });
     }
-    Trial.Measure("PhPrefix", Setup, Table.Bytes(),
-                  [&](const Address &Key) { return Table.Find(Key); });
-    Trial.Measure("PhPrefixScalar", Setup, Table.Bytes(),
-                  [&](const Address &Key) { return Table.FindScalar(Key); });
 #endif
     if (!(std::cout << Csv.str() << std::flush)) {
         throw std::runtime_error("failed to write benchmark CSV");
