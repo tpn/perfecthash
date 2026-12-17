@@ -13,7 +13,8 @@ import sys
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
-from fixture_files import directory_handle, directory_mask
+from fixture_files import (check_parent, claim_for_cleanup, directory_handle,
+                           directory_mask, output_parent)
 
 MASK = (1 << 32) - 1
 MASK64 = (1 << 64) - 1
@@ -65,6 +66,10 @@ def publish(parent, source, target):
         raise OSError(errno.ENOSYS, "exclusive directory rename unavailable")
     rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
                        ctypes.c_char_p, ctypes.c_uint]
+    if parent is None:
+        # Absolute paths ignore the directory argument to renameat.
+        source, target = Path(source).absolute(), Path(target).absolute()
+        parent = -1
     if rename(parent, os.fsencode(source), parent, os.fsencode(target), exclusive):
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error), str(target))
@@ -109,9 +114,9 @@ def output_directory(path, names=()):
             raise
         return
 
-    access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
-    parent = os.open(path.parent, access | os.O_DIRECTORY)
-    try:
+    with output_parent(path) as (parent, original):
+        if parent is None:
+            stage = path.parent / stage
         # On Linux an O_PATH handle can repair a directory even when
         # owner read is denied. Let mkdir apply both ACL and umask
         # directly so no extended attribute enumeration is required.
@@ -141,19 +146,14 @@ def output_directory(path, names=()):
                     current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
                     if not os.path.samestat(created, current):
                         raise OSError("staging directory changed")
-                    if not os.path.samestat(os.fstat(parent), path.parent.stat()):
-                        raise OSError("output parent changed")
-                    publish(parent, stage, path.name)
+                    check_parent(path, original)
+                    publish(parent, stage, path if parent is None else path.name)
+                    check_parent(path, original)
                     if not os.path.samestat(created, path.lstat()):
                         raise OSError("output directory changed")
                 except BaseException:
-                    # An interrupt or another writer can move a complete
-                    # set into place. If access to the parent is lost, the
-                    # open descriptor alone cannot prove it is still private.
-                    current = None
-                    with suppress(OSError):
-                        current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
-                    if current is not None and os.path.samestat(created, current):
+                    # Preserve a moved or inaccessible set on ambiguity.
+                    with suppress(OSError), claim_for_cleanup(parent, stage, fd):
                         if requested != writable:
                             with suppress(OSError):
                                 os.fchmod(fd, writable)
@@ -167,8 +167,6 @@ def output_directory(path, names=()):
                 if os.path.samestat(created, current):
                     os.rmdir(stage, dir_fd=parent)
             raise
-    finally:
-        os.close(parent)
 
 
 @contextmanager

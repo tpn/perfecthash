@@ -197,6 +197,29 @@ with new_files(Path(sys.argv[1])) as (stream,):
             self.assertEqual(output.read_bytes(), reference.read_bytes())
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_search_only_parent(self):
+        original = os.open
+
+        def denied(name, flags, *args, **kwargs):
+            if name == parent:
+                raise PermissionError("parent read denied")
+            return original(name, flags, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            output = parent / "routes"
+            with patch.object(os, "O_SEARCH", os.O_RDONLY, create=True), \
+                    patch.object(os, "open", denied):
+                with new_files(output) as (stream,):
+                    stream.write(b"complete")
+                rules = parent / "rules"
+                with rule_files(rules, ("flow",)) as (stream,):
+                    stream.write(b"complete")
+            self.assertEqual(output.read_bytes(), b"complete")
+            self.assertEqual((rules / "flow").read_bytes(), b"complete")
+            self.assertEqual(set(parent.iterdir()), {output, rules})
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_replaced_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "out"
@@ -248,6 +271,34 @@ with new_files(Path(sys.argv[1])) as (stream,):
                     with rule_files(output, ("first",)) as (stream,):
                         stream.write(b"complete")
             self.assertEqual((output / "first").read_bytes(), b"complete")
+
+        revoked = False
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "rules"
+            with patch.object(os, "stat", lookup), self.assertRaises(PermissionError):
+                with rule_files(output, ("first",)) as (stream,):
+                    stream.write(b"complete")
+                    next(Path(tmp).glob(".flows-*")).rename(output)
+                    revoked = True
+            self.assertEqual((output / "first").read_bytes(), b"complete")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_move_during_cleanup(self):
+        def race(source, target, **kwargs):
+            os.rename(source, "saved", src_dir_fd=kwargs["src_dir_fd"],
+                      dst_dir_fd=kwargs["src_dir_fd"])
+            raise FileNotFoundError(source)
+
+        for extractor in (True, False):
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "routes"
+                writer = new_files(output) if extractor else rule_files(output, ("routes",))
+                with patch.object(os, "replace", race), self.assertRaisesRegex(OSError, "abort"):
+                    with writer as (stream,):
+                        stream.write(b"complete")
+                        raise OSError("abort")
+                self.assertFalse(output.exists())
+                self.assertEqual((Path(tmp) / "saved/routes").read_bytes(), b"complete")
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_moved_parent_before_publish(self):

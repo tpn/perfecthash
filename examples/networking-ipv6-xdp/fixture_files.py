@@ -68,17 +68,69 @@ def directory_handle(path, created, parent=None):
         os.close(fd)
 
 
+def check_stage(parent, name, fd):
+    current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    if not os.path.samestat(os.fstat(fd), current):
+        raise OSError("staging directory changed")
+
+
+@contextmanager
+def claim_for_cleanup(parent, name, fd):
+    # The producer and a concurrent rename out of the staging name
+    # cannot both win. Reserve our own empty destination, move the
+    # stage away from its original name, then verify the open handle
+    # before removing any contents. All scratch paths are private.
+    check_stage(parent, name, fd)
+    trash = Path(name).with_name(".discard-" + secrets.token_hex(16))
+    os.mkdir(trash, 0, dir_fd=parent)
+    try:
+        os.replace(name, trash, src_dir_fd=parent, dst_dir_fd=parent)
+    except BaseException:
+        with suppress(OSError):
+            os.rmdir(trash, dir_fd=parent)
+        raise
+    check_stage(parent, trash, fd)
+    try:
+        yield
+    finally:
+        os.rmdir(trash, dir_fd=parent)
+
+
+def discard_fixture(source, parent, fd):
+    name = source.parent if parent is None else source.parent.name
+    with claim_for_cleanup(parent, name, fd):
+        os.unlink(source.name, dir_fd=fd)
+
+
+@contextmanager
+def output_parent(path):
+    access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    try:
+        parent = os.open(path.parent, access | os.O_DIRECTORY)
+    except PermissionError:
+        # Some POSIX Python builds lack search-only directory handles.
+        # Keep path-based publication for a write/search-only parent.
+        if access != os.O_RDONLY:
+            raise
+        parent = None
+    try:
+        original = path.parent.stat() if parent is None else os.fstat(parent)
+        yield parent, original
+    finally:
+        if parent is not None:
+            os.close(parent)
+
+
 @contextmanager
 def staging_area(path):
     if os.name == "nt":
         with TemporaryDirectory(dir=path.parent, prefix=".fixture-") as stage:
-            yield Path(stage) / path.name, None, None
+            yield Path(stage) / path.name, None, None, path.parent.stat()
         return
 
-    access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
-    parent = os.open(path.parent, access | os.O_DIRECTORY)
-    try:
-        name = ".fixture-" + secrets.token_hex(12)
+    with output_parent(path) as (parent, original):
+        leaf = ".fixture-" + secrets.token_hex(12)
+        name = path.parent / leaf if parent is None else leaf
         with directory_mask():
             os.mkdir(name, 0o700, dir_fd=parent)
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
@@ -90,18 +142,16 @@ def staging_area(path):
                     os.fchmod(fd, mode)
                     if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
                         raise PermissionError("cannot preserve private staging mode")
-                yield path.parent / name / path.name, parent, fd
+                yield path.parent / leaf / path.name, parent, fd, original
         finally:
             with suppress(OSError):
                 current = os.stat(name, dir_fd=parent, follow_symlinks=False)
                 if os.path.samestat(info, current):
                     os.rmdir(name, dir_fd=parent)
-    finally:
-        os.close(parent)
 
 
-def check_parent(path, parent):
-    if parent is not None and not os.path.samestat(os.fstat(parent), path.parent.stat()):
+def check_parent(path, info):
+    if not os.path.samestat(info, path.parent.stat()):
         raise OSError("output parent changed")
 
 
@@ -124,31 +174,33 @@ def new_files(*paths):
             for path in paths:
                 if os.path.lexists(path):
                     raise FileExistsError(path)
-                source, parent, fd = scratch.enter_context(staging_area(path))
+                source, parent, fd, info = scratch.enter_context(staging_area(path))
                 stream = opened.enter_context(open_fixture(source, fd))
                 if fd is not None:
-                    scratch.callback(os.unlink, source.name, dir_fd=fd)
-                    info = os.fstat(parent)
+                    scratch.callback(discard_fixture, source, parent, fd)
                     if (info.st_mode & stat.S_ISGID and
                             os.fstat(stream.fileno()).st_gid != info.st_gid):
                         raise PermissionError("fixture did not inherit its parent group")
                 files.append(stream)
-                pending.append((source, path, parent, fd))
+                pending.append((source, path, parent, fd, info))
             yield files
         # A final name may change ownership immediately after link().
         # Never attempt to unlink a public path during rollback.
-        for _, path, parent, _ in pending:
-            check_parent(path, parent)
+        for _, path, _, _, info in pending:
+            check_parent(path, info)
             if os.path.lexists(path):
                 raise FileExistsError(path)
-        for source, path, parent, fd in pending:
+        for source, path, parent, fd, info in pending:
+            check_parent(path, info)
             if fd is None:
                 os.link(source, path)
             else:
-                check_parent(path, parent)
-                os.link(source.name, path.name, src_dir_fd=fd, dst_dir_fd=parent)
-        for _, path, parent, _ in pending:
-            check_parent(path, parent)
+                name = source.parent if parent is None else source.parent.name
+                check_stage(parent, name, fd)
+                target = path if parent is None else path.name
+                os.link(source.name, target, src_dir_fd=fd, dst_dir_fd=parent)
+        for _, path, _, _, info in pending:
+            check_parent(path, info)
     finally:
         # A reader can temporarily prevent deletion on Windows. Removing
         # the scratch links must not change the result of publication.

@@ -352,7 +352,7 @@ struct Run {
             std::cerr << Family << ' ' << Name << " bits=" << Plan.OutputBits
                       << " mask_high=" << std::hex << Plan.Mask.High
                       << " mask_low=" << Plan.Mask.Low << std::dec
-                      << " seed=" << Plan.Seed << " backend="
+                      << " seed=" << Plan.Seed << " installed_backend="
                       << (Table.Backend == PhOnlineJitBackendRawDogJit
                           ? "RawDog" : "portable") << '\n';
         }

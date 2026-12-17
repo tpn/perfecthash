@@ -24,6 +24,8 @@ Run from this directory on a Unix-like host with a single-config build.
 Use fresh output paths. Each binary fixture is published with a hard
 link after the writer closes it. Choose a filesystem that supports hard
 links. An interrupted writer can leave a hidden staging directory.
+Both generators can leave a private `.discard-*` directory if cleanup
+is interrupted. Keep scratch locations private until the writer exits.
 The two collectors below are separate views.
 
 ```sh
@@ -235,7 +237,12 @@ includes opening a context, projection, solving and mapping slots to
 input rows. `Chm01Portable` uses the uncompiled checked lookup because
 LLVM cannot compile the bipartite layout. CompactPilot setup includes
 automatic backend selection and compilation where available. The
-diagnostics report the selected backend. If the 32-bit projection or
+diagnostics report the installed backend. This does not identify every
+instruction executed. The SDK handles 128-bit batches in chunks of 64.
+With a CompactPilot footprint of at least 256 KiB and an installed
+probe without prefetch, full chunks use the portable prefetch path.
+This covers every timed chunk in the five-million-key CompactPilot
+trials here. They request width one and use 262,144 queries per pass. If the 32-bit projection or
 CHM search exhausts its candidates, the checker prints a diagnostic
 and omits Chm01 timing. The CompactPilot trial runs independently.
 

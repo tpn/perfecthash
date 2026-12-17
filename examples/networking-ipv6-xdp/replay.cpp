@@ -320,6 +320,9 @@ try {
             std::cout << "Skipping occupied replay. Reserved "
                       << Reservations.size() << " of " << Last / Stride
                       << " preferred addresses.\n";
+            if (!std::cout.flush()) {
+                throw std::runtime_error("failed to write XDP report");
+            }
             return 77;
         }
     }

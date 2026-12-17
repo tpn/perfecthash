@@ -208,6 +208,13 @@ def check_rejections(args, out):
         raise ValueError("failed to clean up size-limited outputs")
 
 
+def check_report_error(command):
+    with open(os.devnull, "rb") as sink:
+        failed = subprocess.run(command, stdout=sink, stderr=subprocess.PIPE)
+    if failed.returncode != 1 or b"failed to write XDP report" not in failed.stderr:
+        raise ValueError("missing XDP report failure")
+
+
 def exercise(args, out):
     source = Path(__file__).with_name("classifier.bpf.c")
     uapi = ["-I", args.uapi] if args.uapi else []
@@ -242,6 +249,15 @@ def exercise(args, out):
             run(*replay)
             if args.synthetic:
                 run(*replay, "--all-hits")
+                if len(args.replay) == 1:
+                    check_report_error(replay)
+                if len(args.emit) == 1:
+                    other, data = out / "result.h", out / "result.bin"
+                    check_report_error([*args.emit, mode, args.keys, other, data])
+                    if other.read_bytes() != header.read_bytes() or data.read_bytes() != image.read_bytes():
+                        raise ValueError("report failure changed the published artifacts")
+                    other.unlink()
+                    data.unlink()
 
 
 if __name__ == "__main__":
