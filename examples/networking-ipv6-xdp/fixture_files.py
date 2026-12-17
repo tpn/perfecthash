@@ -3,9 +3,20 @@
 """Keep failed writes from leaving a valid-looking prefix of a fixture."""
 
 import os
+import stat
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+
+def ensure_owner_access(directory):
+    """Repair a restrictive umask on a new directory. Preserve setgid."""
+    if os.name == "posix":
+        mode = stat.S_IMODE(os.stat(directory).st_mode)
+        if mode & 0o700 != 0o700:
+            os.chmod(directory, mode | 0o700)
+            return mode
+    return None
 
 
 def undo_link(source, path):
@@ -28,9 +39,7 @@ def new_files(*paths):
                     raise FileExistsError(path)
                 directory = scratch.enter_context(
                     TemporaryDirectory(dir=path.parent, prefix=".fixture-"))
-                if os.name == "posix":
-                    # The caller's umask may have removed write or search.
-                    os.chmod(directory, 0o700)
+                ensure_owner_access(directory)
                 source = Path(directory) / path.name
                 files.append(opened.enter_context(source.open("xb")))
                 pending.append((source, path))

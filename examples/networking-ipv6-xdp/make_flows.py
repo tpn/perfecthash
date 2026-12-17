@@ -6,7 +6,7 @@ import argparse
 import struct
 from pathlib import Path
 
-from fixture_files import new_files
+from fixture_files import ensure_owner_access, new_files
 
 MASK = (1 << 32) - 1
 FLOW = struct.Struct(">IIHHB")
@@ -38,11 +38,17 @@ def main():
         parser.error("count must be in [1, 2**32]")
     args.output.mkdir()
     try:
-        with new_files(args.output / "ipv4.bin", args.output / "flows.bin") as (ips, flows):
-            for index in range(args.count):
-                ip, flow = keys(index)
-                ips.write(ip)
-                flows.write(flow)
+        mode = ensure_owner_access(args.output)
+        try:
+            paths = args.output / "ipv4.bin", args.output / "flows.bin"
+            with new_files(*paths) as (ips, flows):
+                for index in range(args.count):
+                    ip, flow = keys(index)
+                    ips.write(ip)
+                    flows.write(flow)
+        finally:
+            if mode is not None:
+                args.output.chmod(mode)
     except BaseException:
         # Never remove files belonging to another writer.
         try:

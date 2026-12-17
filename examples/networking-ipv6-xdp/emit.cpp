@@ -83,9 +83,12 @@ public:
         if (!mkdtemp(Directory.data())) {
             throw std::runtime_error("cannot stage output");
         }
-        // The umask can clear owner search permission on a directory.
-        // Restore that permission without changing the mask for files.
-        if (chmod(Directory.c_str(), S_IRWXU)) {
+        // Restore owner access if needed. Keep the inherited setgid bit
+        // so the published file has the destination directory's group.
+        struct stat Info{};
+        if (lstat(Directory.c_str(), &Info) ||
+            ((Info.st_mode & S_IRWXU) != S_IRWXU &&
+             chmod(Directory.c_str(), S_IRWXU | (Info.st_mode & S_ISGID)))) {
             rmdir(Directory.c_str());
             throw std::runtime_error("cannot access staging directory");
         }

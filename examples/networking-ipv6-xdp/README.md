@@ -115,9 +115,11 @@ A single PhPrefix index covers every length independently of the two-tier
 reference. The test checks each exact route ordinal with `Find`, then
 compares `Longest` and `LongestScalar` with the radix result on every
 probe. Both paths check short keys and use PhPrefix's bitmap to rule
-out lengths. Sparse candidates use individual probes. With `index=CHM`,
-`Longest` can check dense groups of 16 lengths on AVX-512F or 8 on
-AVX2, NEON or SVE2. It checks the tail one length at a time.
+out lengths. With at most 64 eligible lengths beyond the short keys,
+a sparse bitmap selects individual probes. Above 64, lengths share
+bits and even a sparse nonempty bitmap can lead to vector probes.
+With `index=CHM`, `Longest` can check groups of 16 lengths on AVX-512F
+or 8 on AVX2, NEON or SVE2. It checks the tail one length at a time.
 `LongestScalar` and the sorted fallback (`index=sorted`) use scalar
 probes throughout. The byte count includes the encoder, root filter,
 index, encoded verification keys and original ordinals. It excludes

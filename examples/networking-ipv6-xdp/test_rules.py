@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 import struct
 import subprocess
 import sys
@@ -44,6 +45,30 @@ def synthetic_rules():
     return b"".join(addresses)
 
 
+def test_restrictive_mask():
+    if os.name != "posix":
+        return
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory) / "rules"
+        reference = Path(directory) / "reference"
+        file = Path(directory) / "file"
+        original = os.umask(0o277)
+        try:
+            reference.mkdir()
+            file.write_bytes(b"reference")
+            subprocess.run([sys.executable, "-B", Path(__file__).with_name("make_flows.py"),
+                            output, "--count", "1"], check=True)
+            if output.stat().st_mode != reference.stat().st_mode:
+                raise ValueError("generator changed the directory mode")
+            for name in ("ipv4.bin", "flows.bin"):
+                if (output / name).stat().st_mode != file.stat().st_mode:
+                    raise ValueError("generator changed the fixture mode")
+        finally:
+            os.umask(original)
+            if output.exists():
+                output.chmod(0o700)
+
+
 def test_files():
     count = 17
     with tempfile.TemporaryDirectory() as directory:
@@ -68,3 +93,4 @@ if __name__ == "__main__":
     test_graph()
     synthetic_rules()
     test_files()
+    test_restrictive_mask()
