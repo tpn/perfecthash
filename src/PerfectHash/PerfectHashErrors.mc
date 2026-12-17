@@ -787,10 +787,13 @@ Table Create Parameters:
     --AttemptsBeforeTableResize=N
 
         Sets the number of solve attempts before a permitted resize.
-        The usual default is 4,294,967,295. Bipartite and FastRange graphs
-        default to 4,096 attempts, as do newly downsized 64-bit keys with
-        pinned seeds. These shorter defaults apply only when no minimum,
-        maximum or fixed attempt count or --FindBestGraph was requested.
+        The usual default is 4,294,967,295. A shorter default of 4,096
+        applies to bipartite and FastRange graphs. It also applies when a
+        64-bit key set needs the new projection (more than 32 bits set in
+        the OR of the keys, with no zero key) and explicit seed values or
+        weighted seed counts constrain the hash. The shorter default
+        requires inactive best-graph search and no minimum, maximum or
+        fixed attempt count.
 
     --MaxNumberOfTableResizes=N [default = 5]
 

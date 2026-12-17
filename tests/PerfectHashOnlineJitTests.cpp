@@ -690,6 +690,16 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
         {0, 0, 0x00202000}, split);
   solve({UINT64_MAX}, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
         {0, 0, 0x00202000}, split);
+  // With a free XOR count, every possible product still shifts to zero.
+  solve({UINT64_MAX}, PhOnlineJitHashXorShiftMultiplyRX,
+        {1, 0, 0x00200000}, split);
+  solve({UINT64_MAX}, PhOnlineJitHashXorShiftMultiplyRX,
+        {0, 1, 0x00002000}, split);
+  solve({UINT64_MAX}, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+        {1, 0, 0x00200000, 1, 0}, split);
+  // Nonzero counts escape the loop for this multiplier.
+  solve({UINT64_MAX}, PhOnlineJitHashXorShiftMultiplyRX,
+        {0x80000000, 0, 0x00200000}, 0);
   // One erased leg also loops if the other product shifts to zero.
   solve({UINT64_MAX}, PhOnlineJitHashXorShiftMultiplyRX,
         {0, 1, 0x00012000}, split);
@@ -1044,6 +1054,10 @@ TEST(PerfectHashOnlineJitTests, WideProjectionBoundaries) {
     EXPECT_EQ(PhOnlineJitCreateTable128(raw, PhOnlineJitHashMultiplyShiftRX,
                                          keys, 2000000001u, &out),
               PH_E_TOO_MANY_KEYS);
+    EXPECT_EQ(out, nullptr);
+    EXPECT_EQ(PhOnlineJitCreateTable128(raw, PhOnlineJitHashMultiplyShiftRX,
+                                         keys, (1ULL << 30) + 1, &out),
+              PH_E_TOO_MANY_VERTICES);
     EXPECT_EQ(out, nullptr);
   }
   for (auto flags : {1u << 31,

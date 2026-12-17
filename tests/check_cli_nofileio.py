@@ -149,6 +149,14 @@ with tempfile.TemporaryDirectory() as tmp:
           f"--Seed3Byte1MaskCounts={high}", "--Seeds=1073741826,1342177287,28",
           hash_name="MultiplyShiftRX")
 
+    # A forced common shift of 31 leaves only two ordinary vertices.
+    # Split ranges can solve this pair even with both multipliers free.
+    last = ",".join(["0"] * 31 + ["1"])
+    for name, seeds in (("random", []), ("zero", ["--Seeds=0"])):
+        solve(create, pair, root / f"last-{name}", "--NoFileIo",
+              "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=0", *seeds,
+              f"--Seed3Byte1MaskCounts={last}", hash_name="MultiplyShiftRX")
+
     # Even multipliers collapse 0x40000000 and 0xc0000000 to the same
     # edge. A split cannot help. Both graphs must report the resize limit
     # instead of rejecting an ordinary-only implementation.

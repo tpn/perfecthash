@@ -74,10 +74,18 @@ PhHasProjectionSeedOverride(
     )
 {
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
-    PVALUE_ARRAY Seeds = Table->Context->UserSeeds;
+    PPERFECT_HASH_CONTEXT Context = Table->Context;
+    PVALUE_ARRAY Seeds = Context->UserSeeds;
     ULONG Count;
     ULONG Index;
     ULONG Mask;
+
+    if (Table->TableCreateParameters->Flags.HasSeedMaskCounts &&
+        (Context->Seed3Byte1MaskCounts ||
+         (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId &&
+          Context->Seed3Byte2MaskCounts))) {
+        return TRUE;
+    }
 
     if (!Seeds || !Seeds->Values || Seeds->ValueSizeInBytes != sizeof(ULONG)) {
         return FALSE;
@@ -163,19 +171,18 @@ PhProjectionForcesCycle(
     BOOLEAN SecondErased = FALSE;
     BOOLEAN FirstPinned = TRUE;
     BOOLEAN SecondPinned = TRUE;
+    ULONG_BYTES Step = { 0 };
     PVALUE_ARRAY Seeds = Context->UserSeeds;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
 
-    if (!Seeds || Seeds->ValueSizeInBytes != sizeof(ULONG) ||
-        Seeds->NumberOfValues < 2 || !Seeds->Values) {
-        return FALSE;
-    }
-    Count = Seeds->NumberOfValues;
-    if (Count > ARRAYSIZE(Values)) {
-        Count = ARRAYSIZE(Values);
-    }
-    for (Index = 0; Index < Count; Index++) {
-        Values[Index] = Seeds->Values[Index];
+    if (Seeds && Seeds->Values && Seeds->ValueSizeInBytes == sizeof(ULONG)) {
+        Count = Seeds->NumberOfValues;
+        if (Count > ARRAYSIZE(Values)) {
+            Count = ARRAYSIZE(Values);
+        }
+        for (Index = 0; Index < Count; Index++) {
+            Values[Index] = Seeds->Values[Index];
+        }
     }
 
     //
@@ -199,6 +206,18 @@ PhProjectionForcesCycle(
             );
         }
         Values[2] = Counts.AsULong;
+    }
+
+    //
+    // A forest needs more vertices than edges. A common RX shift
+    // can restrict the graph to too few vertices regardless of the
+    // multipliers. Growth cannot recover the discarded bits.
+    //
+
+    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+        Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - (Counts.Byte1 & 31u)))) {
+        return TRUE;
     }
 
     //
@@ -263,26 +282,27 @@ PhProjectionForcesCycle(
             HashFunctionId ==
                 PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
         );
-        FirstPinned = (FirstErased ||
-                       (First && (!TwoMultiplies || Values[3])));
-        SecondPinned = (SecondErased ||
-                        (Second && (!TwoMultiplies || Values[4])));
+        FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
+        SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
+        if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            Step.Byte1 = !First && FirstPinned;
+            Step.Byte2 = !Second && SecondPinned;
+        } else {
+            Step.Byte2 = !First && FirstPinned;
+            Step.Byte3 = !Second && SecondPinned;
+        }
 
         //
         // A zero first product stays zero through all later transforms.
         // Only an even multiplier can do that for a nonzero word.
-        // XorShiftMultiplyRX transforms the word before multiplying.
         //
 
-        if (!FirstPinned || !SecondPinned) {
-            if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
-                (!FirstPinned && (Values[0] & 1u)) ||
-                (!SecondPinned && (Values[1] & 1u))) {
-                return FALSE;
-            }
+        if ((!FirstPinned && (Values[0] & 1u)) ||
+            (!SecondPinned && (Values[1] & 1u))) {
+            return FALSE;
         }
 
-        if (FirstPinned && SecondPinned && BothOdd &&
+        if (First && Second && FirstPinned && SecondPinned && BothOdd &&
             Keys->State.ProjectionHasCompleteOrbit &&
             ((First ^ Second) & 31u) == 0 &&
             HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
@@ -391,7 +411,30 @@ PhProjectionForcesCycle(
             continue;
         }
         Pair.QuadPart = Hash(Words[Index], Values, Mask);
-        if (Pair.LowPart == Pair.HighPart) {
+        if (Pair.LowPart != Pair.HighPart) {
+            continue;
+        }
+        if (!Step.AsULong) {
+            return TRUE;
+        }
+
+        //
+        // An unpinned shift or rotation can still map every choice
+        // to the same vertex. Each byte affects only its own leg.
+        // Test both legs against their original vertices in one
+        // sweep, stopping at the first counterexample. Count zero
+        // was tested above. Step has a one in each variable byte,
+        // so multiplication by a five-bit count cannot carry.
+        //
+
+        for (Count = 1; Count < 32; Count++) {
+            Values[2] = Counts.AsULong | (Step.AsULong * Count);
+            if (Hash(Words[Index], Values, Mask) != Pair.QuadPart) {
+                break;
+            }
+        }
+        Values[2] = Counts.AsULong;
+        if (Count == 32) {
             return TRUE;
         }
     }

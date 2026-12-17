@@ -150,13 +150,20 @@ protected:
     ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
   }
 
-  void CheckSeedThreshold(const char *seeds, ULONG expected) {
+  void CheckSeedThreshold(const char *seeds, ULONG expected,
+                          unsigned weightedByte = 0) {
     ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
-    ASSERT_EQ(S_OK, RunTableCreate({
+    std::vector<std::string> args = {
         "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
         (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
         "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
-        "--KeySizeInBytes=8", seeds}));
+        "--KeySizeInBytes=8", seeds};
+    if (weightedByte) {
+      args.push_back("--Seed3Byte" + std::to_string(weightedByte) +
+          "MaskCounts=0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,"
+          "0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0");
+    }
+    ASSERT_EQ(S_OK, RunTableCreate(args));
     EXPECT_EQ(expected, TestResizeTableThreshold(context_));
   }
 
@@ -269,6 +276,14 @@ TEST_F(PerfectHashArgvTests, WideProjectedRandomSeedDefault) {
 
 TEST_F(PerfectHashArgvTests, WideProjectedUnusedSeedDefault) {
   CheckSeedThreshold("--Seeds=0,0,256,1,1", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedWeightedSeedDefault) {
+  CheckSeedThreshold("--Seeds=0", 4096u, 1);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedUnusedWeightDefault) {
+  CheckSeedThreshold("--Seeds=0", ~0u, 2);
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedPinnedSeedDefault) {
