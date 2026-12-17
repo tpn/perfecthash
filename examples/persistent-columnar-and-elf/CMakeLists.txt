@@ -60,6 +60,12 @@ function(check_launch language config)
         CMAKE_SKIP_RPATH CMAKE_SKIP_BUILD_RPATH CMAKE_BUILD_WITH_INSTALL_RPATH
         CMAKE_INSTALL_RPATH CMAKE_SKIP_INSTALL_RPATH)
     include(CheckSourceRuns)
+    # The host programs do not use requirements from other feature checks.
+    # Shadow them locally. Unsetting them would expose cached flags again.
+    foreach(setting IN ITEMS FLAGS DEFINITIONS INCLUDES LINK_OPTIONS
+                             LIBRARIES LINK_DIRECTORIES)
+        set(CMAKE_REQUIRED_${setting} "")
+    endforeach()
     if(language STREQUAL "CUDA")
         # The host executable needs the same runtime search path as the
         # reader when the toolkit lives outside the system paths.

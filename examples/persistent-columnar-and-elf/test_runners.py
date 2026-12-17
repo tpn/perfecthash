@@ -115,6 +115,7 @@ def main(prefix, root, cufile, nvcc):
                     "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CONFIGURATION_TYPES=Debug",
                     "-DCMAKE_BUILD_RPATH=$<TARGET_FILE_DIR:dictionary>",
                     f"-DPH_PROBE_RPATH={root}",
+                    f"-DCMAKE_REQUIRED_FLAGS={bad}",
                     f"-DCMAKE_CXX_FLAGS_DEBUG={bad}"], check=True)
     check(registrations(single, "Release"), native)
 
