@@ -86,6 +86,14 @@ if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
     target_link_libraries(perfecthash_unit_tests PRIVATE Threads::Threads)
 endif()
 
+if(WIN32)
+    target_sources(perfecthash_unit_tests PRIVATE ContextEventTest.c)
+    set_source_files_properties(ContextEventTest.c PROPERTIES
+        COMPILE_DEFINITIONS _PERFECT_HASH_INTERNAL_BUILD
+        INCLUDE_DIRECTORIES "${PERFECTHASH_SRC_DIR}/PerfectHash"
+    )
+endif()
+
 perfecthash_apply_common_definitions(perfecthash_unit_tests)
 target_compile_definitions(perfecthash_unit_tests
     PRIVATE PERFECTHASH_TEST_ROOT_DIR="${PERFECTHASH_ROOT_DIR}"

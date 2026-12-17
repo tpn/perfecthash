@@ -10,6 +10,10 @@
 #include <fstream>
 #include <random>
 
+#ifdef PH_WINDOWS
+extern "C" HANDLE TestLowMemoryEvent(PPERFECT_HASH_CONTEXT Context);
+#endif
+
 namespace {
 
 struct TableShim { PPERFECT_HASH_TABLE_VTBL Vtbl; };
@@ -232,6 +236,44 @@ TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
     ASSERT_EQ(S_OK, table->Index(retryTable_, key, &index));
     EXPECT_EQ(index, key - 1);
   }
+#ifdef PH_WINDOWS
+  // Direct Create owns its dummy event. A subsequent monitored solve
+  // on this context must install a real low-memory notification.
+  ASSERT_EQ(nullptr, TestLowMemoryEvent(context_));
+  ASSERT_EQ(S_OK, RunTableCreate({
+      "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+      (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "--KeySizeInBytes=8", "--MonitorLowMemory"}));
+  HANDLE event = TestLowMemoryEvent(context_);
+  ASSERT_NE(nullptr, event);
+  BOOL low = FALSE;
+  EXPECT_TRUE(QueryMemoryResourceNotification(event, &low));
+#endif
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedResizeRetry) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  PERFECT_HASH_TABLE_CREATE_PARAMETER resize = {};
+  resize.Id = TableCreateParameterInitialNumberOfTableResizesId;
+  resize.AsULong = 28;  // 16 vertices doubled 28 times overflows ULONG.
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS parameters = {};
+  parameters.SizeOfStruct = sizeof(parameters);
+  parameters.NumberOfElements = 1;
+  parameters.Params = &resize;
+  auto create = [&](PPERFECT_HASH_TABLE_CREATE_PARAMETERS params) {
+    return table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                         PerfectHashHashMultiplyShiftRXFunctionId,
+                         PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                         params);
+  };
+  ASSERT_EQ(PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE,
+            create(&parameters));
+  EXPECT_EQ(S_OK, create(nullptr));
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedRngRetry) {

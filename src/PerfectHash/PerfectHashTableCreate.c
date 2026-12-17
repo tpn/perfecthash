@@ -63,6 +63,35 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 //
 
 //
+// A weighted byte is fixed only if one position has the entire
+// weight. As with explicit user seeds, 32 encodes a pinned zero.
+//
+
+static
+BYTE
+PhFixedSeedByte(
+    _In_opt_ PCSEED_MASK_COUNTS Weights,
+    _In_ BYTE ByteNumber
+    )
+{
+    BYTE Index;
+
+    if (!Weights || !Weights->Total || Weights->SeedNumber != 3 ||
+        Weights->ByteNumber != ByteNumber) {
+        return 0;
+    }
+    for (Index = 0; Index < ARRAYSIZE(Weights->Cumulative); Index++) {
+        if (Weights->Cumulative[Index]) {
+            if (Weights->Cumulative[Index] == Weights->Total) {
+                return Index ? Index : 32;
+            }
+            break;
+        }
+    }
+    return 0;
+}
+
+//
 // A complete trailing-zero class forces a cycle when both products
 // cover the same set and the remaining transforms are identical.
 // Leave the ordinary graph available when the seed search can break
@@ -90,6 +119,10 @@ PhProjectionForcesCycle(
     ULARGE_INTEGER Pair;
     BOOLEAN SameParity;
     BOOLEAN TwoMultiplies;
+    BOOLEAN FirstErased = FALSE;
+    BOOLEAN SecondErased = FALSE;
+    BOOLEAN FirstPinned = TRUE;
+    BOOLEAN SecondPinned = TRUE;
     PVALUE_ARRAY Seeds = Context->UserSeeds;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
 
@@ -106,43 +139,33 @@ PhProjectionForcesCycle(
     }
 
     //
-    // A pinned x ^ (x >> 0) erases one leg regardless of its
-    // multipliers. Use identities for that leg so the ordinary
-    // self-loop check can still evaluate the other leg.
+    // GraphApplyUserSeeds overrides weighted choices byte by byte.
     //
 
     Counts.AsULong = Values[2];
+    if (Table->TableCreateParameters->Flags.HasSeedMaskCounts) {
+        if (!Counts.Byte1) {
+            Counts.Byte1 = PhFixedSeedByte(Context->Seed3Byte1MaskCounts, 1);
+        }
+        if (!Counts.Byte2) {
+            Counts.Byte2 = PhFixedSeedByte(Context->Seed3Byte2MaskCounts, 2);
+        }
+        Values[2] = Counts.AsULong;
+    }
+
+    //
+    // A pinned x ^ (x >> 0) erases a leg regardless of its multipliers.
+    // Otherwise the first multiplier must be known.
+    //
+
     if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
         HashFunctionId ==
             PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
-        if (Counts.Byte2 && !(Counts.Byte2 & 31u)) {
-            Values[0] = 1;
-            Values[3] = 1;
-        }
-        if (Counts.Byte3 && !(Counts.Byte3 & 31u)) {
-            Values[1] = 1;
-            Values[4] = 1;
-        }
+        FirstErased = Counts.Byte2 && !(Counts.Byte2 & 31u);
+        SecondErased = Counts.Byte3 && !(Counts.Byte3 & 31u);
     }
-    if (!Values[0] || !Values[1]) {
+    if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
         return FALSE;
-    }
-
-    //
-    // A zero product stays zero through all later transformations,
-    // including an unpinned shift or rotation. XorShiftMultiplyRX
-    // transforms its input before multiplying, so it is different.
-    //
-
-    Words = (PULONG)Keys->KeyArrayBaseAddress;
-    if (HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
-        !((Values[0] | Values[1]) & 1u)) {
-        for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
-            if (!(Words[Index] * Values[0]) &&
-                !(Words[Index] * Values[1])) {
-                return TRUE;
-            }
-        }
     }
 
     //
@@ -168,17 +191,28 @@ PhProjectionForcesCycle(
             First = Counts.Byte2;
             Second = Counts.Byte3;
         }
-        if (!First || !Second) {
-            return FALSE;
-        }
-
         TwoMultiplies = (
             HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
             HashFunctionId ==
                 PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
         );
-        if (TwoMultiplies && (!Values[3] || !Values[4])) {
-            return FALSE;
+        FirstPinned = (FirstErased ||
+                       (First && (!TwoMultiplies || Values[3])));
+        SecondPinned = (SecondErased ||
+                        (Second && (!TwoMultiplies || Values[4])));
+
+        //
+        // A zero first product stays zero through all later transforms.
+        // Only an even multiplier can do that for a nonzero word.
+        // XorShiftMultiplyRX transforms the word before multiplying.
+        //
+
+        if (!FirstPinned || !SecondPinned) {
+            if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
+                (!FirstPinned && (Values[0] & 1u)) ||
+                (!SecondPinned && (Values[1] & 1u))) {
+                return FALSE;
+            }
         }
 
         //
@@ -186,13 +220,15 @@ PhProjectionForcesCycle(
         // leg to a single multiply, even with different final seeds.
         //
 
-        if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
+        if (FirstPinned && SecondPinned &&
+            HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
             !((First | Second) & 31u) &&
             Keys->State.ProjectionHasCompleteOrbit &&
             !(((Values[0] * Values[3]) ^ (Values[1] * Values[4])) & 1u)) {
             return TRUE;
         }
-        if (Keys->State.ProjectionHasCompleteOrbit &&
+        if (FirstPinned && SecondPinned &&
+            Keys->State.ProjectionHasCompleteOrbit &&
             SameParity && ((First ^ Second) & 31u) == 0 &&
             HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
             (!TwoMultiplies || Values[3] == Values[4])) {
@@ -283,8 +319,13 @@ PhProjectionForcesCycle(
         }
     }
 
+    Words = (PULONG)Keys->KeyArrayBaseAddress;
     Hash = SeededHashExRoutines[HashFunctionId];
     for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
+        if ((!FirstPinned && Words[Index] * Values[0] != 0) ||
+            (!SecondPinned && Words[Index] * Values[1] != 0)) {
+            continue;
+        }
         Pair.QuadPart = Hash(Words[Index], Values, Mask);
         if (Pair.LowPart == Pair.HighPart) {
             return TRUE;
@@ -1065,6 +1106,7 @@ Return Value:
     Table->CuAttemptRank = 0;
     Table->CuAttemptStride = 0;
     Context->FixedAttempts = 0;
+    Context->InitialResizes = 0;
     Context->SolveDeadlineMilliseconds = 0;
     Table->MaxSolveTimeInSeconds = 0;
     Table->RelativeMaxSolveTimeInFiletime.AsULongLong = 0;
@@ -1123,7 +1165,6 @@ Return Value:
         Table->CuAttemptRank = Shard->AsCuAttemptShard[0];
         Table->CuAttemptStride = Shard->AsCuAttemptShard[1];
         Context->State.HasBestCoverageTargetValue = FALSE;
-        Context->InitialResizes = 0;
     }
 
     for (Index = 0; Index < Count; Index++, Param++) {

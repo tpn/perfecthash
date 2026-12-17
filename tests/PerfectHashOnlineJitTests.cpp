@@ -761,6 +761,12 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
         {0x20000001, 0x20000000, 0x20}, split);
   solve(pair, PhOnlineJitHashMultiplyShiftRX, {0x40000002, 0x40000003}, split);
   solve(pair, PhOnlineJitHashMultiplyShiftR, {1, 0x80000001, 0x2020}, split);
+  // One XOR leg is always zero. Key 2 also zeros the other product
+  // before either unpinned final multiplier is applied.
+  solve(pair, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+        {0x80000000, 0x80000000, 0x00012000}, split);
+  solve(pair, PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+        {0x80000000, 0, 0x00200100}, split);
   // The low bits differentiate these products only on larger graphs.
   solve(pair, PhOnlineJitHashMultiplyShiftRX, {0x40000002, 0x40000007}, split);
 
