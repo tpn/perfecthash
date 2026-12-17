@@ -12,7 +12,7 @@ import tempfile
 
 
 def test(writer, bench, stored, runtime, scratch=None):
-    with tempfile.TemporaryDirectory(dir=scratch) as temp:
+    with tempfile.TemporaryDirectory(dir=scratch or None) as temp:
         root = Path(temp)
         keys = root / "keys"
         index = root / "index"
