@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 
-#include "router.hpp"
+#include "pilot.hpp"
 #include <iostream>
 
 using namespace hft;
@@ -18,6 +18,39 @@ static void reject(Parser parse, std::string_view field) {
         return;
     }
     throw std::runtime_error("accepted malformed symbol");
+}
+
+static void check_inline(const Router& original, const Keys& keys) {
+    InlinePilot<PackedSlots> packed(keys);
+    InlinePilot<SplitSlots> split(keys);
+    // Compare raw slots too. Full-key checks can hide a wrong index on a miss.
+    const auto compare = [&](Key key) {
+        const Book expected = original(key);
+        require(packed.index(key) == original.index(key));
+        require(split(key) == expected && packed(key) == expected);
+    };
+    for (auto key : keys) {
+        compare(key);
+        compare(key + 1);
+        compare(key + 500);
+    }
+    for (Key key : {Key{0}, Key{1} << 63, ~Key{0}}) compare(key);
+
+    std::array<Key, packet_size> input{};
+    std::array<Book, packet_size + 1> output{};
+    for (std::size_t n = 0; n <= packet_size; ++n) {
+        output.fill(1234);
+        for (std::size_t i = 0; i < n; ++i) input[i] = keys[i] + i % 2;
+        packed.packet(input.data(), output.data(), n);
+        for (std::size_t i = 0; i < n; ++i) require(output[i] == original(input[i]));
+        require(output[n] == 1234);
+    }
+    try {
+        packed.packet(nullptr, nullptr, packet_size + 1);
+    } catch (const std::invalid_argument&) {
+        return;
+    }
+    throw std::runtime_error("accepted oversized packet");
 }
 
 int main() try {
@@ -53,6 +86,7 @@ int main() try {
                     outside |= route.index(other) >= keys.size();
                 }
                 if (!pilot) require(outside);
+                if (options && pilot && compiled) check_inline(route, keys);
             }
         }
     }
