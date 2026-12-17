@@ -784,11 +784,13 @@ Table Create Parameters:
         Sets the main work (i.e. the CPU-intensive graph solving) threadpool
         priority, or the file work threadpool priority, to the given value.
 
-    --AttemptsBeforeTableResize=N [default = 4,294,967,295 ]
+    --AttemptsBeforeTableResize=N
 
-        Specifies the number of attempts at solving the graph that will be made
-        before a table resize event will occur (assuming that resize events are
-        permitted, as per the following flag).
+        Sets the number of solve attempts before a permitted resize.
+        The usual default is 4,294,967,295. Bipartite and FastRange graphs
+        default to 4,096 attempts, as do newly downsized 64-bit keys with
+        pinned seeds. These shorter defaults apply only when no minimum,
+        maximum or fixed attempt count or --FindBestGraph was requested.
 
     --MaxNumberOfTableResizes=N [default = 5]
 

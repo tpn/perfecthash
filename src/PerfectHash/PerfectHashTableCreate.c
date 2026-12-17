@@ -63,15 +63,56 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 //
 
 //
-// A weighted byte is fixed only if one position has the entire
-// weight. As with explicit user seeds, 32 encodes a pinned zero.
+// Zero seed words and unused bytes leave the corresponding draw
+// random. Only count overrides consumed by the selected hash.
+//
+
+static
+BOOLEAN
+PhHasProjectionSeedOverride(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
+    PVALUE_ARRAY Seeds = Table->Context->UserSeeds;
+    ULONG Count;
+    ULONG Index;
+    ULONG Mask;
+
+    if (!Seeds || !Seeds->Values || Seeds->ValueSizeInBytes != sizeof(ULONG)) {
+        return FALSE;
+    }
+
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+        Mask = 0xff;
+    } else if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        Mask = 0xffff;
+    } else {
+        Mask = 0xffffff;
+    }
+
+    Count = (ULONG)HashRoutineNumberOfSeeds[HashFunctionId];
+    for (Index = 0; Index < Count && Index < Seeds->NumberOfValues; Index++) {
+        if (Seeds->Values[Index] & (Index == 2 ? Mask : ~0u)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
+// For a common RX shift, equality at the lowest supported shift
+// implies equality at every higher shift. For independent shifts
+// and rotations only a single weighted choice is fixed. As with
+// explicit seeds, 32 encodes a pinned zero.
 //
 
 static
 BYTE
-PhFixedSeedByte(
+PhWeightedSeedByte(
     _In_opt_ PCSEED_MASK_COUNTS Weights,
-    _In_ BYTE ByteNumber
+    _In_ BYTE ByteNumber,
+    _In_ BOOLEAN CommonShift
     )
 {
     BYTE Index;
@@ -82,7 +123,7 @@ PhFixedSeedByte(
     }
     for (Index = 0; Index < ARRAYSIZE(Weights->Cumulative); Index++) {
         if (Weights->Cumulative[Index]) {
-            if (Weights->Cumulative[Index] == Weights->Total) {
+            if (CommonShift || Weights->Cumulative[Index] == Weights->Total) {
                 return Index ? Index : 32;
             }
             break;
@@ -116,7 +157,7 @@ PhProjectionForcesCycle(
     BYTE Second;
     PULONG Words;
     ULARGE_INTEGER Pair;
-    BOOLEAN SameParity;
+    BOOLEAN BothOdd;
     BOOLEAN TwoMultiplies;
     BOOLEAN FirstErased = FALSE;
     BOOLEAN SecondErased = FALSE;
@@ -144,10 +185,18 @@ PhProjectionForcesCycle(
     Counts.AsULong = Values[2];
     if (Table->TableCreateParameters->Flags.HasSeedMaskCounts) {
         if (!Counts.Byte1) {
-            Counts.Byte1 = PhFixedSeedByte(Context->Seed3Byte1MaskCounts, 1);
+            Counts.Byte1 = PhWeightedSeedByte(
+                Context->Seed3Byte1MaskCounts,
+                1,
+                HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId
+            );
         }
         if (!Counts.Byte2) {
-            Counts.Byte2 = PhFixedSeedByte(Context->Seed3Byte2MaskCounts, 2);
+            Counts.Byte2 = PhWeightedSeedByte(
+                Context->Seed3Byte2MaskCounts,
+                2,
+                FALSE
+            );
         }
         Values[2] = Counts.AsULong;
     }
@@ -185,13 +234,15 @@ PhProjectionForcesCycle(
     }
 
     //
-    // Odd multipliers permute the class. Two even multipliers collapse
-    // pairs differing in the high bit, or map the singleton to zero.
+    // Only odd multipliers permute the class. Two even multipliers
+    // collapse a high-bit pair to the same edge on either graph.
+    // Let the solver report that failure. The per-word test below
+    // still catches a singleton mapped to zero.
     //
 
-    SameParity = (((Values[0] ^ Values[1]) & 1u) == 0);
+    BothOdd = ((Values[0] & Values[1] & 1u) != 0);
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        if (SameParity && Keys->State.ProjectionHasCompleteOrbit) {
+        if (BothOdd && Keys->State.ProjectionHasCompleteOrbit) {
             return TRUE;
         }
     } else {
@@ -231,24 +282,23 @@ PhProjectionForcesCycle(
             }
         }
 
-        //
-        // Pinned rotations of zero collapse each Mulshrolate4RX
-        // leg to a single multiply, even with different final seeds.
-        //
+        if (FirstPinned && SecondPinned && BothOdd &&
+            Keys->State.ProjectionHasCompleteOrbit &&
+            ((First ^ Second) & 31u) == 0 &&
+            HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            //
+            // With zero rotations each leg reduces to one product.
+            // Different odd final factors still permute the class.
+            //
 
-        if (FirstPinned && SecondPinned &&
-            HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
-            !((First | Second) & 31u) &&
-            Keys->State.ProjectionHasCompleteOrbit &&
-            !(((Values[0] * Values[3]) ^ (Values[1] * Values[4])) & 1u)) {
-            return TRUE;
-        }
-        if (FirstPinned && SecondPinned &&
-            Keys->State.ProjectionHasCompleteOrbit &&
-            SameParity && ((First ^ Second) & 31u) == 0 &&
-            HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
-            (!TwoMultiplies || Values[3] == Values[4])) {
-            return TRUE;
+            if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
+                !(First & 31u)) {
+                if (Values[3] & Values[4] & 1u) {
+                    return TRUE;
+                }
+            } else if (!TwoMultiplies || Values[3] == Values[4]) {
+                return TRUE;
+            }
         }
     }
 
@@ -1502,8 +1552,9 @@ Return Value:
 
         if ((Table->TableCreateFlags.UseBipartiteGraph ||
              Table->TableCreateFlags.UseFastRange ||
-             (Context->UserSeeds && Table->Keys->State.HasNewProjection &&
-              IsGoodPerfectHashHashFunctionId(Table->HashFunctionId))) &&
+             (Table->Keys->State.HasNewProjection &&
+              IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
+              PhHasProjectionSeedOverride(Table))) &&
             !SawFixedAttempts &&
             !SawMinAttempts &&
             !SawMaxAttempts &&

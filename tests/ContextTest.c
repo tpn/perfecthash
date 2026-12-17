@@ -5,16 +5,25 @@ SPDX-License-Identifier: Apache-2.0
 
 Module Name:
 
-    ContextEventTest.c
+    ContextTest.c
 
 Abstract:
 
-    Expose the internal low-memory handle to the Windows retry test.
+    Expose context state to the table creation tests.
 
 --*/
 
 #include "stdafx.h"
 
+ULONG
+TestResizeTableThreshold(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    return Context->ResizeTableThreshold;
+}
+
+#ifdef PH_WINDOWS
 HANDLE
 TestLowMemoryEvent(
     _In_ PPERFECT_HASH_CONTEXT Context
@@ -22,3 +31,4 @@ TestLowMemoryEvent(
 {
     return Context->LowMemoryEvent;
 }
+#endif

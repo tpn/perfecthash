@@ -10,6 +10,7 @@
 #include <fstream>
 #include <random>
 
+extern "C" ULONG TestResizeTableThreshold(PPERFECT_HASH_CONTEXT Context);
 #ifdef PH_WINDOWS
 extern "C" HANDLE TestLowMemoryEvent(PPERFECT_HASH_CONTEXT Context);
 #endif
@@ -149,6 +150,16 @@ protected:
     ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
   }
 
+  void CheckSeedThreshold(const char *seeds, ULONG expected) {
+    ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+    ASSERT_EQ(S_OK, RunTableCreate({
+        "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+        (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+        "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+        "--KeySizeInBytes=8", seeds}));
+    EXPECT_EQ(expected, TestResizeTableThreshold(context_));
+  }
+
   // A run writes its .csv report to the output directory, --NoFileIo or not.
   static bool HasCsvReport(const std::filesystem::path &outputDirectory) {
     std::error_code error;
@@ -250,6 +261,18 @@ TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
   BOOL low = FALSE;
   EXPECT_TRUE(QueryMemoryResourceNotification(event, &low));
 #endif
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedRandomSeedDefault) {
+  CheckSeedThreshold("--Seeds=0", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedUnusedSeedDefault) {
+  CheckSeedThreshold("--Seeds=0,0,256,1,1", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedPinnedSeedDefault) {
+  CheckSeedThreshold("--Seeds=1073741826,1342177287", 4096u);
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedResizeRetry) {

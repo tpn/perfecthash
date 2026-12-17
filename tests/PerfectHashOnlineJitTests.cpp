@@ -1023,6 +1023,15 @@ TEST(PerfectHashOnlineJitTests, WideProjectionBoundaries) {
   EXPECT_EQ(plan.LowBits, 64u);
   EXPECT_EQ(values[0], UINT64_MAX);
   EXPECT_EQ(values[1], 0u);
+
+  const PH_KEY128 unsorted[] = {{8, 2}, {0, 0}, {8, 0}};
+  uint32_t narrow[4] = {0, 0, 0, 0xabcdef01u};
+  ASSERT_EQ(PhDownsizeKeys128(raw, unsorted, 3, 32, &plan, narrow), S_OK);
+  EXPECT_EQ(narrow[0], 3u);
+  EXPECT_EQ(narrow[1], 0u);
+  EXPECT_EQ(narrow[2], 1u);
+  EXPECT_EQ(narrow[3], 0xabcdef01u);
+
   EXPECT_EQ(PhDownsizeKeys128(raw, keys, 1, 32, &plan, nullptr), S_OK);
   EXPECT_EQ(plan.LowBits, 0u);
   EXPECT_EQ(PhDownsizeKeys128(raw, keys, 3, 32, &plan, nullptr),

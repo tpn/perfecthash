@@ -139,6 +139,28 @@ with tempfile.TemporaryDirectory() as tmp:
         solve(create, pair, root / f"override-{shift}", *pinned[:-1],
               *weighted, "--GraphImpl=1", f"--Seeds=1,1,{override}")
 
+    # Only shifts 30 and 31 can be drawn. Both loop even though the
+    # graph-size minimum of 28 would distinguish the vertices.
+    high = ",".join(["0"] * 30 + ["1", "1"])
+    solve(create, pair, root / "weighted-rx", *pinned[:-1],
+          f"--Seed3Byte1MaskCounts={high}", "--Seeds=1073741826,1342177287",
+          hash_name="MultiplyShiftRX")
+    solve(create, pair, root / "explicit-rx", *pinned[:-1], "--GraphImpl=1",
+          f"--Seed3Byte1MaskCounts={high}", "--Seeds=1073741826,1342177287,28",
+          hash_name="MultiplyShiftRX")
+
+    # Even multipliers collapse 0x40000000 and 0xc0000000 to the same
+    # edge. A split cannot help. Both graphs must report the resize limit
+    # instead of rejecting an ordinary-only implementation.
+    even = root / "Even.8.keys"
+    words = [1, 2, 3] + [1 << bit for bit in range(2, 31)] + [0xc0000000]
+    even.write_bytes(b"".join(struct.pack("<Q", 0xffffffff00000000 | word)
+                              for word in words))
+    for impl in (1, 3):
+        solve(create, even, root / f"even-{impl}", *pinned[:-1],
+              f"--GraphImpl={impl}", "--Seeds=3721854806,2906162016",
+              hash_name="MultiplyShiftRX", expected_error=0x60040082)
+
     # Both keys give edge (0, 15) on the first graph. The pinned
     # products separate after growth, without a self-loop at either size.
     count = solve(create, pair, root / "duplicate-edge", "--NoFileIo",
