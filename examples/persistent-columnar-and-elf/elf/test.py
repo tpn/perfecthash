@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 import csv
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -26,11 +27,16 @@ class SymbolTests(unittest.TestCase):
             indexed = [s[0] for s in staged]
             output(fixture, indexed[0])
             if Path("/dev/full").is_char_device():
-                with open("/dev/full", "r+b") as full:
-                    failure = subprocess.run([tool, "bench", "172", *indexed],
-                                             stdout=full, stderr=subprocess.PIPE)
-                self.assertEqual(failure.returncode, 1)
-                self.assertIn(b"write benchmark CSV", failure.stderr)
+                try:
+                    fd = os.open("/dev/full", os.O_WRONLY)
+                except OSError:
+                    pass  # The device may be restricted in a container.
+                else:
+                    with os.fdopen(fd, "wb") as full:
+                        failure = subprocess.run([tool, "bench", "172", *indexed],
+                                                 stdout=full, stderr=subprocess.PIPE)
+                    self.assertEqual(failure.returncode, 1)
+                    self.assertIn(b"write benchmark CSV", failure.stderr)
             reference = None
             for mode in ("bench", "bench-reverse"):
                 raw = output(tool, mode, "172", *indexed)

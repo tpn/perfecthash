@@ -3,6 +3,7 @@
 """Each comparator must emit correct results and reject an incorrect oracle."""
 
 import csv
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -10,8 +11,8 @@ import sys
 import tempfile
 
 
-def test(writer, bench, stored, runtime):
-    with tempfile.TemporaryDirectory() as temp:
+def test(writer, bench, stored, runtime, scratch=None):
+    with tempfile.TemporaryDirectory(dir=scratch) as temp:
         root = Path(temp)
         keys = root / "keys"
         index = root / "index"
@@ -29,10 +30,15 @@ def test(writer, bench, stored, runtime):
                 raise RuntimeError("Unexpected benchmark output")
             if (method == stored and sys.platform == "linux" and
                     Path("/dev/full").is_char_device()):
-                with open("/dev/full", "r+b") as full:
-                    failure = subprocess.run(args, stdout=full, stderr=subprocess.PIPE)
-                if failure.returncode != 1 or b"write benchmark CSV" not in failure.stderr:
-                    raise RuntimeError("Expected CSV output failure")
+                try:
+                    fd = os.open("/dev/full", os.O_WRONLY)
+                except OSError:
+                    pass  # The device may be restricted in a container.
+                else:
+                    with os.fdopen(fd, "wb") as full:
+                        failure = subprocess.run(args, stdout=full, stderr=subprocess.PIPE)
+                    if failure.returncode != 1 or b"write benchmark CSV" not in failure.stderr:
+                        raise RuntimeError("Expected CSV output failure")
             oracle.write_bytes(bytes(16))
             result = subprocess.run(args, capture_output=True)
             if result.returncode != 1 or b"differs from oracle" not in result.stderr:

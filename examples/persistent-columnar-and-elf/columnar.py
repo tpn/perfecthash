@@ -36,6 +36,8 @@ def ordered_digest(batches):
         if pa.types.is_dictionary(keys.type):
             keys = keys.dictionary_decode()
         checksum.update(key_bytes(keys))
+        # Release both the decoded array and the input before advancing.
+        del keys, batch
     return checksum.hexdigest().encode("ascii")
 
 

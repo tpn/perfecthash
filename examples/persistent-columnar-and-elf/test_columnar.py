@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reader compatibility, sidecar binding, and independent process checks."""
 
+import gc
 import hashlib
 from io import BytesIO
 import os
@@ -11,9 +12,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import weakref
 from unittest.mock import patch
 
-from columnar import ipc, pa, pq, probe, publish, resolve, sidecar, stage_file
+from columnar import (
+    ipc, key_bytes, ordered_digest, pa, pq, probe, publish, resolve, sidecar,
+    stage_file,
+)
+
+scratch = None
 
 
 class RoundTrip(unittest.TestCase):
@@ -24,7 +31,7 @@ class RoundTrip(unittest.TestCase):
             self.assertFalse(name in maps.read_bytes())
 
     def test_cli(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             root = Path(temp)
             keys, probes = root / "keys", root / "queries"
             keys.write_bytes(struct.pack("<3Q", 7, 2**63, 0))
@@ -40,6 +47,25 @@ class RoundTrip(unittest.TestCase):
                 self.assertEqual(struct.unpack("<3I", out.read_bytes()),
                                  (2, 0xffffffff, 1))
 
+    def test_batch_lifetime(self):
+        decoded = []
+
+        def track(keys):
+            decoded.append(weakref.ref(keys))
+            return key_bytes(keys)
+
+        def batches():
+            for value in (7, 9):
+                keys = pa.array([value], pa.uint64()).dictionary_encode()
+                yield pa.record_batch([keys], names=["key"])
+                gc.collect()
+                self.assertIsNone(decoded[-1]())
+
+        with patch("columnar.key_bytes", track):
+            result = ordered_digest(batches())
+        data = struct.pack("<2Q", 7, 9)
+        self.assertEqual(result, hashlib.sha256(data).hexdigest().encode())
+
     def test_bounded_copy(self):
         class Partial(BytesIO):
             def read(self, size):
@@ -48,14 +74,14 @@ class RoundTrip(unittest.TestCase):
                 return super().read(min(size, 8191))
 
         data = bytes(range(251)) * 5000
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             path = Path(temp) / "copy"
             result = stage_file(Partial(data), len(data), path)
             self.assertEqual(path.read_bytes(), data)
             self.assertEqual(result, hashlib.sha256(data).hexdigest().encode())
 
     def test_staging_length(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             root = Path(temp)
             with self.assertRaisesRegex(ValueError, "Short read"):
                 stage_file(BytesIO(b"abc"), 4, root / "short")
@@ -63,7 +89,7 @@ class RoundTrip(unittest.TestCase):
                 stage_file(BytesIO(b"abc"), 2, root / "long")
 
     def test_failed_publication(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             path = Path(temp) / "dim.parquet"
             keys = pa.array([1, 2], pa.uint64())
             for suffix, target in ((".parquet", "columnar.pq.write_table"),
@@ -85,7 +111,7 @@ class RoundTrip(unittest.TestCase):
             self.assertEqual(sidecar(path).read_bytes(), b"existing")
 
     def test_second_link_failure(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             path = Path(temp) / "dim.arrow"
             keys = pa.array([4, 7, 1], pa.uint64())
             link = os.link
@@ -104,7 +130,7 @@ class RoundTrip(unittest.TestCase):
             self.assertEqual(resolve(path), sidecar(path))
 
     def test_interrupted_link(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             path = Path(temp) / "dim.parquet"
             keys = pa.array([4, 7, 1], pa.uint64())
             link = os.link
@@ -125,7 +151,7 @@ class RoundTrip(unittest.TestCase):
 
     def test_input_changed_after_staging(self):
         run = subprocess.run
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             for suffix in (".parquet", ".arrow"):
                 path = Path(temp) / ("snapshot" + suffix)
                 data = bytearray(struct.pack("<3Q", 4, 7, 1))
@@ -164,7 +190,7 @@ class RoundTrip(unittest.TestCase):
                     resolve(path)
 
     def test_invalid_ipc_batch(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             path = Path(temp) / "invalid.arrow"
             table = pa.table({"key": pa.array([1, None], pa.uint64())})
             with path.open("wb") as stream:
@@ -180,7 +206,7 @@ class RoundTrip(unittest.TestCase):
                 self.fail("Null key was accepted")
 
     def test_preserved_metadata_after_sort(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             root = Path(temp)
             for suffix in (".parquet", ".arrow"):
                 path = root / ("sorted" + suffix)
@@ -224,7 +250,7 @@ class RoundTrip(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX FIFOs")
     def test_fifo(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             path = Path(temp) / "fifo"
             os.mkfifo(path)
             result = subprocess.run([tool, "build", path, path.with_suffix(".ph")],
@@ -252,7 +278,7 @@ class RoundTrip(unittest.TestCase):
             reject("probe", dim, path, rows)
 
     def test_index(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
             root = Path(temp)
             keys = pa.array([17, 2**64 - 1, 0, 2**32, 1, 2**63], pa.uint64())[1:]
             probes = root / "probes"
@@ -285,4 +311,6 @@ class RoundTrip(unittest.TestCase):
 
 if __name__ == "__main__":
     tool = Path(sys.argv.pop(1)).resolve()
+    if len(sys.argv) > 1 and Path(sys.argv[1]).is_dir():
+        scratch = Path(sys.argv.pop(1)).resolve()
     unittest.main()

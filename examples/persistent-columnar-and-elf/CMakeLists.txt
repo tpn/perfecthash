@@ -54,18 +54,25 @@ if(BUILD_TESTING)
         check_native_tests()
     endif()
     dictionary_target(dictionary-test test.cpp)
-    if(native_tests)
+    if(native_tests OR CMAKE_CROSSCOMPILING_EMULATOR)
+        # CMake 3.29 can ignore the emulator for same-OS builds (CMP0158).
+        # Append it after any existing launcher, and never run it twice.
+        if(native_tests)
+            set_property(TARGET dictionary-test PROPERTY CROSSCOMPILING_EMULATOR "")
+        elseif(POLICY CMP0158 AND NOT CMAKE_CROSSCOMPILING)
+            set_property(TARGET dictionary-test APPEND PROPERTY
+                TEST_LAUNCHER "${CMAKE_CROSSCOMPILING_EMULATOR}")
+            set_property(TARGET dictionary-test PROPERTY CROSSCOMPILING_EMULATOR "")
+        endif()
         add_test(NAME dictionary.format COMMAND dictionary-test)
-    elseif(CMAKE_CROSSCOMPILING_EMULATOR)
-        add_test(NAME dictionary.format COMMAND
-            ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:dictionary-test>)
     else()
         message(STATUS "Cannot run target tools here. Skipping dictionary tests.")
     endif()
     if(native_tests AND PH_TEST_COLUMNAR)
         find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
         add_test(NAME dictionary.columnar COMMAND "${Python3_EXECUTABLE}" -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/test_columnar.py" $<TARGET_FILE:dictionary>)
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_columnar.py" $<TARGET_FILE:dictionary>
+            "${CMAKE_CURRENT_BINARY_DIR}")
     endif()
 endif()
 
@@ -150,7 +157,8 @@ if(native_tests AND (TARGET bench OR TARGET bench-gpu))
         add_dependencies(${target} dictionary)
         add_test(NAME dictionary.${target} COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" $<TARGET_FILE:dictionary>
-            $<TARGET_FILE:${target}> ${stored} ${runtime})
+            $<TARGET_FILE:${target}> ${stored} ${runtime}
+            "${CMAKE_CURRENT_BINARY_DIR}")
     endfunction()
     if(TARGET bench)
         test_comparison(bench mmap absl)
