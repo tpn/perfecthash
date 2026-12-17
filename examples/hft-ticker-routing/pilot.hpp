@@ -17,6 +17,10 @@ constexpr std::size_t packet_size = 8;
 inline void prefetch(const void* address) {
 #if defined(__GNUC__) || defined(__clang__)
     __builtin_prefetch(address, 0, 3);
+#elif defined(_MSC_VER) && defined(_M_X64)
+    _mm_prefetch(static_cast<const char*>(address), _MM_HINT_T0);
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+    __prefetch(address);
 #else
     (void)address;
 #endif
@@ -77,6 +81,11 @@ public:
 
     std::size_t index_bytes() const { return bytes; }
 
+    Book index(Key key) const { return resolve(locate(key)); }
+
+private:
+    template<class> friend class InlinePilot;
+
     struct Probe {
         Key hash;
         std::size_t bucket;
@@ -106,11 +115,10 @@ public:
         c = ((c ^ (c >> 30)) * 0xbf58476d1ce4e5b9ULL) | 1;
         const Key v = fold(p.hash ^ c, c);
         const Book mix = Book(v) ^ Book(v >> 32);
-        const Key slot = Key(p.part) * view.SlotsPerPart + scale(mix, view.SlotsPerPart);
+        const Key slot = Key(p.part) * view.SlotsPerPart +
+                         scale(mix, view.SlotsPerPart);
         return slot < view.Count ? Book(slot) : remap(slot - view.Count);
     }
-
-    Book index(Key key) const { return resolve(locate(key)); }
 };
 
 struct PackedSlots {
@@ -157,7 +165,10 @@ class InlinePilot {
 
 public:
     explicit InlinePilot(const Keys& keys)
-        : table(Solved(keys, true, true), keys.size()), slots(keys.size()) {
+        : InlinePilot(keys, Solved(keys, true, true)) {}
+
+    InlinePilot(const Keys& keys, const Solved& solver)
+        : table(solver, keys.size()), slots(keys.size()) {
         for (std::size_t i = 0; i < keys.size(); ++i) {
             slots.put(index(keys[i]), keys[i], Book(i));
         }

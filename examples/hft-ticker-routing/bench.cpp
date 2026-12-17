@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "baselines.hpp"
-#include "router.hpp"
+#include "pilot.hpp"
 #include "timers.hpp"
 #include <hdr_histogram.h>
 #include <charconv>
 #include <iostream>
 #include <numeric>
 #include <random>
+#include <type_traits>
 
 using namespace hft;
 
@@ -87,19 +88,137 @@ struct Pressure {
     }
 };
 
+// A packet is timed as one unit. A dependent single-message stream stores
+// key[i] XOR expected[i-1], so the actual previous result unlocks the key.
+struct Paired {
+    Trace& trace;
+    unsigned seed;
+    std::uint64_t directory_ns, setup, jit;
+    std::size_t index, bytes, key_count;
+
+    void xor_previous() {
+        Book previous = 0;
+        for (auto& q : trace.probes) {
+            q.key ^= previous;
+            previous = q.expected;
+        }
+    }
+
+    template<std::size_t Width, bool Dependent, bool Hints = false, class Route>
+    void test(const char* name, const Route& route) {
+        static_assert(!Dependent || Width == 1);
+        if constexpr (Dependent) xor_previous();
+        for (bool active : {false, true}) {
+            Pressure book(active);
+            Histogram hist;
+            auto replay = [&](auto sample) {
+                constexpr bool timed = decltype(sample)::value;
+                std::uint64_t sum = 0;
+                Book previous = 0;
+                // The CLI requires a whole number of packets.
+                for (std::size_t pos = 0; pos < trace.probes.size(); pos += Width) {
+                    const auto* q = trace.probes.data() + pos;
+                    std::array<Key, Width> input;
+                    std::array<Book, Width> output;
+                    for (std::size_t i = 0; i < Width; ++i) {
+                        book.touch(q[i].address);
+                        input[i] = q[i].key;
+                    }
+
+                    std::uint64_t start = 0;
+                    if constexpr (timed) {
+                        if constexpr (Width == 1) {
+                            asm volatile("" :: "r"(input[0]) : "memory");
+                            start = stamp();
+                            asm volatile("" : "+r"(input[0]) : "r"(start) : "memory");
+                        } else {
+                            asm volatile("" :: "m"(input) : "memory");
+                            start = stamp();
+                            asm volatile("" : "+m"(input) : "r"(start) : "memory");
+                        }
+                    }
+                    if constexpr (Dependent) input[0] ^= previous;
+                    if constexpr (Hints) {
+                        route.packet(input.data(), output.data(), Width);
+                    } else {
+                        for (std::size_t i = 0; i < Width; ++i) {
+                            output[i] = route(input[i]);
+                        }
+                    }
+                    if constexpr (Dependent) {
+                        previous = output[0];
+                        // Keep the dependency even after checking the result.
+                        asm volatile("" : "+r"(previous));
+                    }
+                    if constexpr (timed) {
+                        if constexpr (Width > 1) {
+                            asm volatile("" :: "m"(output) : "memory");
+                        }
+                        const auto end = stamp(output[0]);
+                        hist.record(end - start);
+                        for (std::size_t i = 0; i < Width; ++i) {
+                            if (output[i] != q[i].expected) {
+                                throw std::runtime_error("paired probe mismatch");
+                            }
+                        }
+                    } else {
+                        for (auto id : output) sum += id;
+                    }
+                }
+                return sum;
+            };
+            if (replay(std::false_type{}) != trace.sum) {
+                throw std::runtime_error("paired warmup mismatch");
+            }
+            const auto start = now_ns();
+            const auto sum = replay(std::false_type{});
+            const auto elapsed = now_ns() - start;
+            if (sum != trace.sum) throw std::runtime_error("paired pass mismatch");
+
+            Histogram empty;
+            for (unsigned i = 0; i < 10000; ++i) {
+                const auto begin = stamp();
+                empty.record(stamp() - begin);
+            }
+            replay(std::true_type{});
+            const auto mode = Width > 1 ? "packet8" :
+                              Dependent ? "dependent" : "independent";
+            std::cout << "options," << name << ',' << seed << ',' << key_count << ','
+                      << trace.probes.size() << ',' << trace.misses << ','
+                      << book.words.size() * sizeof(Key) << ',' << directory_ns
+                      << ',' << setup << ',' << jit << ',' << index << ',' << bytes
+                      << ',' << elapsed << ',' << timer() << ',' << empty.at(50)
+                      << ',' << mode << ',' << hist.at(50) << ',' << hist.at(99)
+                      << ',' << hist.at(99.9) << ',' << hist.at(99.99) << std::endl;
+        }
+        if constexpr (Dependent) xor_previous();
+    }
+};
+
 struct Run {
     const Keys& keys;
-    const Trace& trace;
+    Trace& trace;
     unsigned seed;
     std::uint64_t l2;
     bool options;
     std::uint64_t directory_ns;
+    bool paired;
 
     template<class Route>
     void measure(const char* name, const Route& route, std::uint64_t setup,
                  std::size_t bytes, std::size_t index = 0, std::uint64_t jit = 0) {
         for (Book i = 0; i < keys.size(); ++i) {
             if (route(keys[i]) != i) throw std::runtime_error("book mismatch");
+        }
+        if (paired) {
+            Paired trial{trace, seed, directory_ns, setup, jit, index, bytes, keys.size()};
+            trial.test<1, false>(name, route);
+            trial.test<1, true>(name, route);
+            trial.test<packet_size, false>(name, route);
+            if constexpr (std::is_same_v<Route, InlinePilot<PackedSlots>>) {
+                trial.test<packet_size, false, true>("Prefetch8", route);
+            }
+            return;
         }
         for (bool active : {false, true}) {
             Pressure book(active);
@@ -195,16 +314,37 @@ struct Run {
                 total, index, end - compiled);
     }
 
+    template<class Slots>
+    void inlined(const char* name) {
+        const auto start = now_ns();
+        InlinePilot<Slots> route(keys);
+        const auto setup = now_ns() - start;
+        measure(name, route, setup, route.bytes(), route.index_bytes());
+    }
+
     void all() {
         // Rotate case order across independently seeded runs.
-        for (unsigned i = 0; i < 7; ++i) {
-            switch ((seed % 7 + i) % 7) {
+        const unsigned cases = paired ? 6 : 7;
+        const unsigned first = paired ? (seed / 3) % cases : seed % cases;
+        for (unsigned i = 0; i < cases; ++i) {
+            switch ((first + i) % cases) {
             case 0: perfect(false); break;
             case 1: perfect(true); break;
-            case 2: baseline<Dictionary<Flat>>("absl"); break;
-            case 3: baseline<Dictionary<Dense>>("ankerl"); break;
+            case 2:
+                if (paired) inlined<SplitSlots>("InlineSplit");
+                else baseline<Dictionary<Flat>>("absl");
+                break;
+            case 3:
+                if (paired) inlined<PackedSlots>("InlinePacked");
+                else baseline<Dictionary<Dense>>("ankerl");
+                break;
             case 4: baseline<Dictionary<Robin>>("robin"); break;
-            case 5: baseline<Sorted>("binary"); break;
+            case 5:
+                if (!paired) {
+                    baseline<Sorted>("binary");
+                    break;
+                }
+                [[fallthrough]];
             case 6:
 #if defined(__x86_64__)
                 if (__builtin_cpu_supports("bmi2")) baseline<Direct>("PEXT", options);
@@ -227,24 +367,31 @@ static T number(std::string_view text) {
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 5 && argc != 6) {
-        throw std::invalid_argument("hft-bench CPU PROBES SEED MISS_PERCENT [L2_RAW]");
+    const bool paired = argc > 1 && std::string_view(argv[1]) == "--paired";
+    if (paired) { --argc; ++argv; }
+    if (argc != 5 && (paired || argc != 6)) {
+        throw std::invalid_argument("hft-bench [--paired] CPU PROBES SEED MISS_PERCENT [L2_RAW]");
     }
     const auto n = number(argv[2]), seed = number(argv[3]), rate = number(argv[4]);
     const auto l2 = argc == 6 ? number<std::uint64_t>(argv[5]) : 0;
     if (!n || n > 100000000 || rate > 100) throw std::invalid_argument("trace limits");
+    if (paired && n % packet_size) {
+        throw std::invalid_argument("paired probe count must be divisible by eight");
+    }
     pin(std::string_view(argv[1]) == "auto" ? unsigned(sched_getcpu()) :
         number(argv[1]));
     std::cout << "directory,router,seed,keys,queries,misses,pressure_bytes,directory_ns,"
-                 "setup_ns,jit_ns,index_bytes,total_bytes,pass_ns,timer,empty_p50,"
-                 "p50,p90,p99,p999,p9999,p99999,p999999,max,l1d_miss,l2_config,"
+                 "setup_ns,jit_ns,index_bytes,total_bytes,pass_ns,timer,empty_p50,";
+    if (paired) std::cout << "mode,p50,p99,p999,p9999\n";
+    else std::cout << "p50,p90,p99,p999,p9999,p99999,p999999,max,l1d_miss,l2_config,"
                  "l2_miss,llc_miss\n";
     for (bool options : {false, true}) {
+        if (paired && !options) continue;
         const auto start = now_ns();
         const auto keys = directory(options);
         const auto elapsed = now_ns() - start;
-        const Trace trace(keys, options, n, seed, rate);
-        Run run{keys, trace, seed, l2, options, elapsed};
+        Trace trace(keys, options, n, seed, rate);
+        Run run{keys, trace, seed, l2, options, elapsed, paired};
         run.all();
     }
 } catch (const std::exception& e) {

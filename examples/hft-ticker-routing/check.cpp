@@ -20,13 +20,45 @@ static void reject(Parser parse, std::string_view field) {
     throw std::runtime_error("accepted malformed symbol");
 }
 
+template<class Route>
+static void check_packet(const Router& original, const Route& route, const Keys& keys) {
+    std::array<Key, packet_size> input{};
+    std::array<Book, packet_size + 1> output{};
+    require(keys.size() % packet_size == 0);
+    for (std::size_t pos = 0; pos < keys.size(); pos += packet_size) {
+        for (unsigned offset : {0u, 1u, 500u}) {
+            for (std::size_t i = 0; i < packet_size; ++i) {
+                input[i] = keys[pos + i] + offset;
+            }
+            route.packet(input.data(), output.data(), packet_size);
+            for (std::size_t i = 0; i < packet_size; ++i) {
+                require(output[i] == (offset ? miss : Book(pos + i)));
+            }
+        }
+    }
+    for (std::size_t n = 0; n <= packet_size; ++n) {
+        output.fill(1234);
+        for (std::size_t i = 0; i < n; ++i) input[i] = keys[i] + i % 2;
+        route.packet(input.data(), output.data(), n);
+        for (std::size_t i = 0; i < n; ++i) require(output[i] == original(input[i]));
+        require(output[n] == 1234);
+    }
+    try {
+        route.packet(nullptr, nullptr, packet_size + 1);
+    } catch (const std::invalid_argument&) {
+        return;
+    }
+    throw std::runtime_error("accepted oversized packet");
+}
+
 static void check_inline(const Router& original, const Keys& keys) {
-    InlinePilot<PackedSlots> packed(keys);
-    InlinePilot<SplitSlots> split(keys);
+    InlinePilot<PackedSlots> packed(keys, original);
+    InlinePilot<SplitSlots> split(keys, original);
     // Compare raw slots too. Full-key checks can hide a wrong index on a miss.
     const auto compare = [&](Key key) {
         const Book expected = original(key);
-        require(packed.index(key) == original.index(key));
+        const Book slot = original.index(key);
+        require(packed.index(key) == slot && split.index(key) == slot);
         require(split(key) == expected && packed(key) == expected);
     };
     for (auto key : keys) {
@@ -36,21 +68,14 @@ static void check_inline(const Router& original, const Keys& keys) {
     }
     for (Key key : {Key{0}, Key{1} << 63, ~Key{0}}) compare(key);
 
-    std::array<Key, packet_size> input{};
-    std::array<Book, packet_size + 1> output{};
-    for (std::size_t n = 0; n <= packet_size; ++n) {
-        output.fill(1234);
-        for (std::size_t i = 0; i < n; ++i) input[i] = keys[i] + i % 2;
-        packed.packet(input.data(), output.data(), n);
-        for (std::size_t i = 0; i < n; ++i) require(output[i] == original(input[i]));
-        require(output[n] == 1234);
-    }
+    check_packet(original, packed, keys);
+    check_packet(original, split, keys);
     try {
-        packed.packet(nullptr, nullptr, packet_size + 1);
-    } catch (const std::invalid_argument&) {
+        PilotIndex wrong_size(original, keys.size() - 1);
+    } catch (const std::runtime_error&) {
         return;
     }
-    throw std::runtime_error("accepted oversized packet");
+    throw std::runtime_error("accepted mismatched key count");
 }
 
 int main() try {
@@ -69,6 +94,11 @@ int main() try {
                        "ABC   270115C0005000X", "ABC   270115C0005000"}) {
         reject(option, field);
     }
+    // The exported image must survive destruction of the temporary solver.
+    const auto small = directory(false);
+    InlinePilot<PackedSlots> detached(small);
+    require(detached(small.back()) == small.size() - 1);
+    require(detached(~Key{0}) == miss);
     for (bool options : {false, true}) {
         const auto keys = directory(options);
         require(keys.size() == (options ? 1500000 : 10000));
