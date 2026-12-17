@@ -29,6 +29,9 @@ ctest --test-dir build --output-on-failure
 The columnar test and helper require Python 3.11+ and PyArrow. Omit
 `-DPH_TEST_COLUMNAR=ON` for the C++ format test alone. The example has
 its own CMake project and adds no dependencies to the SDK.
+Cross-builds register only the C++ format test. Configure a CTest emulator
+if the build host cannot run the target binary. Tests that launch tools
+through Python run only in native builds.
 
 ## Write once and probe from another process
 
@@ -181,9 +184,11 @@ These warm trials exclude SQL planning, decoding and cold storage I/O.
 
 ## Linux ELF symbol comparison
 
-`PH_WITH_ELF` is an opt-in Linux ELF64 experiment. It requires the sibling
-`examples/string-prefix-perfecthash` sources from this checkout, the same
-online SDK, GNU-style symbol versioning, Python 3.8+ and GNU objcopy. Run ELF tests natively.
+Enable `PH_WITH_ELF` on Linux to build `elf-index` with the same online SDK
+and the sibling `examples/string-prefix-perfecthash` sources. Staging ELF64
+libraries requires Python 3.8+ and objcopy (or `--objcopy llvm-objcopy`).
+The native tests also need a linker supporting GNU hash and version
+scripts, and a runtime with `dlvsym`.
 Run these commands in `examples/persistent-columnar-and-elf` after installing
 the SDK as above. The last commands compare the versioned test objects.
 Replace them with paths to your own trusted shared libraries for a larger run.

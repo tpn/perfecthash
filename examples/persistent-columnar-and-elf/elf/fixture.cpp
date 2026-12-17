@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
-#include "section.hpp"
+#include "workload.hpp"
 #include <dlfcn.h>
 #include <iostream>
 
@@ -20,6 +20,18 @@ int main(int Argc, char **Argv)
         const auto Id = Packed.Find(Name.c_str(), Name.size());
         Require(Id == (C == 'Z' ? 0 : Exports.at(Name)), "Projection alias");
     }
+    // Leave only an uppercase replacement for a one-byte suffix.
+    symbols::Workload Pool({&Packed});
+    for (unsigned Value = 1; Value <= 255; ++Value) {
+        if (Value != 'A') {
+            Pool.Names["_Z" + std::string(1, static_cast<char>(Value))] =
+                {1, false};
+        }
+    }
+    symbols::Query Q{"_Za", 1};
+    Pool.MakeAbsent(Q, 0);
+    Require(!Q.Expected && Q.Name == "_ZA", "Missing non-lowercase edit");
+
     auto Handle = dlopen(File, RTLD_NOW | RTLD_LOCAL);
     Require(Handle, "dlopen failed");
     for (const char *Name : {"Versioned", "Weak", "Protected", "_ZN4Demo4NameEi",

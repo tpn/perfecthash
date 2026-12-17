@@ -73,8 +73,9 @@ struct Workload {
         for (size_t I = 0; I < Tail; ++I) {
             auto &Byte = Q.Name[2 + (I + Offset) % Tail];
             const char Saved = Byte;
-            for (char Candidate = 'a'; Candidate <= 'z'; ++Candidate) {
-                Byte = Candidate;
+            // Prefer lowercase edits, then visit every other non-NUL byte.
+            for (unsigned Step = 0; Step < 255; ++Step) {
+                Byte = static_cast<char>(1 + ('a' - 1 + Step) % 255);
                 if (!Names.count(Q.Name)) {
                     Q.Expected = 0;
                     return;

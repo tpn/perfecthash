@@ -41,7 +41,8 @@ dictionary_target(dictionary dictionary.cpp)
 if(BUILD_TESTING)
     dictionary_target(dictionary-test test.cpp)
     add_test(NAME dictionary.format COMMAND dictionary-test)
-    if(PH_TEST_COLUMNAR)
+    # Host Python cannot run cross-built binaries via the CTest emulator.
+    if(PH_TEST_COLUMNAR AND NOT CMAKE_CROSSCOMPILING)
         find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
         add_test(NAME dictionary.columnar COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_columnar.py" $<TARGET_FILE:dictionary>)
@@ -103,7 +104,7 @@ if(PH_WITH_CUDA)
         target_compile_options(bench-gpu PRIVATE
             $<$<CUDA_COMPILER_ID:NVIDIA>:--extended-lambda>)
     endif()
-    if(BUILD_TESTING)
+    if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
         add_dependencies(dictionary-gpu dictionary)
         function(gpu_test method scratch)
@@ -123,7 +124,8 @@ elseif(PH_WITH_CUFILE OR CUCO_ROOT)
     message(FATAL_ERROR "cuFile and cuCollections require PH_WITH_CUDA=ON")
 endif()
 
-if(BUILD_TESTING AND (TARGET bench OR TARGET bench-gpu))
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND
+   (TARGET bench OR TARGET bench-gpu))
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     function(test_comparison target stored runtime)
         add_dependencies(${target} dictionary)
