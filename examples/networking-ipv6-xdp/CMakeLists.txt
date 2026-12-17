@@ -222,8 +222,10 @@ if(NETWORKING_TEST_WIDE)
             find_path(XXHASH_PATH xxhash.h REQUIRED)
         endif()
         get_filename_component(xxhash_include "${XXHASH_PATH}" ABSOLUTE)
-        if(NOT EXISTS "${xxhash_include}/xxhash.h")
-            message(FATAL_ERROR "XXHASH_PATH must contain xxhash.h")
+        if(NOT EXISTS "${xxhash_include}/xxhash.h" OR
+           IS_DIRECTORY "${xxhash_include}/xxhash.h")
+            message(FATAL_ERROR
+                "XXHASH_PATH must contain xxhash.h: ${xxhash_include}")
         endif()
         # This list property holds one literal include directory.
         string(REPLACE ";" "\;" xxhash_include "${xxhash_include}")

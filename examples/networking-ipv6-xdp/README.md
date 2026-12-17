@@ -362,6 +362,49 @@ projection search exhausted its candidates for all three five-million-key
 sets. Each 64-bit plan used bits from both words. These experiments
 measure no kernel, NIC or packet forwarding costs.
 
+### Check the xxHash header override
+
+This optional Linux regression test uses Clang and Ninja. Run it from
+this directory with the SDK above installed, an Abseil package on the
+CMake search path and `XXHASH_HEADER` set to the absolute path of a
+working `xxhash.h`. It leaves the builds and logs under `build/`.
+The first configuration must reject a directory named `xxhash.h` even
+with a fallback header available. A deliberate error then tests which
+header the configuration probe reads. Finally, Clang traces the header
+selected for the actual build.
+
+```sh
+(
+set -eu
+work=$(mktemp -d "$PWD/build/xxhash.XXXXXXXX")
+inc="$work/"'include;test-$<CONFIG>'
+mkdir "$inc"
+configure_wide_check() {
+    cmake -G Ninja -S . -B "$1" -DCMAKE_BUILD_TYPE=Release \
+      -DNETWORKING_TEST_WIDE=ON -DNETWORKING_ABSL=ON \
+      -DCMAKE_PREFIX_PATH="$PWD/build/ph-sdk" \
+      -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-H \
+      "-DXXHASH_PATH=$inc"
+}
+mkdir "$inc/xxhash.h"
+if (export CPLUS_INCLUDE_PATH="$(dirname "$XXHASH_HEADER")"
+    configure_wide_check "$work/bad") > "$work/bad.log" 2>&1; then
+    exit 1
+fi
+grep -F 'XXHASH_PATH must contain xxhash.h' "$work/bad.log"
+rmdir "$inc/xxhash.h"
+echo '#error wide_probe_selected_override' > "$inc/xxhash.h"
+if configure_wide_check "$work/probe" > "$work/probe.log" 2>&1; then
+    exit 1
+fi
+grep -F 'wide_probe_selected_override' "$work/probe.log"
+cp "$XXHASH_HEADER" "$inc/xxhash.h"
+configure_wide_check "$work/real"
+cmake --build "$work/real" --target wide-check > "$work/build.log" 2>&1
+grep -F '/include;test-$<CONFIG>/xxhash.h' "$work/build.log"
+)
+```
+
 ## Optional XDP bytecode test
 
 On little-endian 64-bit Linux, install Linux UAPI and libbpf headers,
@@ -431,8 +474,9 @@ The latter uses four 32-bit partial products for the high half of a
 The one-element array's value starts with two 32-bit words for the
 rule count and index length in words. The padded index follows, then
 one full 32-bit key per occupied slot. The payload is implicit in
-membership. Replay checks the rule count against the fixture and
-rejects short or oversized images before running the program.
+membership. Replay requires a nonzero declared index length and a rule
+count matching the fixture. It checks that the image contains exactly
+`8 + 4 * (index words + rule count)` bytes before running the program.
 The classifier returns `XDP_PASS` if either the declared rule count
 or index length differs from the compiled constant. This includes
 an uninitialized map value. Equal dimensions cannot identify a
