@@ -42,7 +42,33 @@ def check_cufile(configure, source, build):
             raise RuntimeError(f"Unexpected fixture path {test['command']}")
 
 
-def main(prefix, root, cufile):
+def check_cuda_host(configure, root, native):
+    # NVCC links via its host compiler. Mark just the Release links, then
+    # use an unavailable loader for those links in the CUDA toolchain only.
+    host = root / "cuda-host"
+    host.write_text("""#!/bin/sh
+for arg do
+    if [ "$arg" = -Wl,--defsym=ph_bad_loader=1 ]; then
+        set -- "$@" -Wl,--dynamic-linker=/dev/null/no-loader
+        break
+    fi
+done
+exec c++ "$@"
+""")
+    host.chmod(0o700)
+    build = root / "nvcc"
+    subprocess.run([*configure, "-B", build, "-G", "Ninja Multi-Config",
+                    "-DCMAKE_CONFIGURATION_TYPES=Debug;Release",
+                    "-DCMAKE_TEST_LAUNCHER=",
+                    "-DCMAKE_CROSSCOMPILING_EMULATOR=",
+                    "-DPH_WITH_CUDA=ON", f"-DCMAKE_CUDA_HOST_COMPILER={host}",
+                    "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=-Wl,--defsym=ph_bad_loader=1"],
+                   check=True)
+    check(registrations(build, "Debug"), [*native, "dictionary.probe"])
+    check(registrations(build, "Release"), native)
+
+
+def main(prefix, root, cufile, nvcc):
     source = Path(__file__).resolve().parent
     configure = ["cmake", "-S", source, "-DPH_TEST_COLUMNAR=ON",
                  f"-DCMAKE_PREFIX_PATH={prefix}",
@@ -78,6 +104,8 @@ def main(prefix, root, cufile):
             raise RuntimeError(f"Unexpected runner {command}")
         unavailable = registrations(multi, "RelWithDebInfo")
         check(unavailable, [name], disabled=True)
+    if nvcc:
+        check_cuda_host(configure, root, native)
     if cufile:
         check_cufile(configure, source, root / "cufile")
 
@@ -87,6 +115,8 @@ if __name__ == "__main__":
     parser.add_argument("prefix", type=Path, help="Installed PerfectHash SDK prefix")
     parser.add_argument("--cufile", action="store_true",
                         help="Also check CUDA and cuFile test paths")
+    parser.add_argument("--nvcc", action="store_true",
+                        help="Also check a CUDA-only host launch failure with NVCC")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-        main(options.prefix.resolve(), Path(directory), options.cufile)
+        main(options.prefix.resolve(), Path(directory), options.cufile, options.nvcc)

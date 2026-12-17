@@ -47,9 +47,13 @@ function(check_launch language config)
         "CMAKE_EXE_LINKER_FLAGS_${suffix}")
     include(CheckSourceRuns)
     if(language STREQUAL "CUDA")
+        # The host executable needs the same runtime search path as the
+        # reader when the toolkit lives outside the system paths.
+        set(CMAKE_BUILD_RPATH "${CUDAToolkit_LIBRARY_DIR}")
         set(CMAKE_CUDA_RUNTIME_LIBRARY Shared)
         list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
-            CMAKE_CUDA_HOST_COMPILER CMAKE_CUDA_RUNTIME_LIBRARY)
+            CMAKE_CUDA_HOST_COMPILER CMAKE_CUDA_RUNTIME_LIBRARY
+            CMAKE_BUILD_RPATH)
     endif()
     set(CMAKE_CROSSCOMPILING_EMULATOR "")
     unset(PH_DIRECT_LAUNCH CACHE)
@@ -175,7 +179,7 @@ if(PH_WITH_CUDA)
         target_link_libraries(${name} PRIVATE PerfectHash::PerfectHashOnlineCore
             CUDA::cudart)
         set_property(TARGET ${name} APPEND PROPERTY BUILD_RPATH
-            "$<TARGET_FILE_DIR:CUDA::cudart>")
+            "${CUDAToolkit_LIBRARY_DIR}")
     endfunction()
     cuda_reader(dictionary-gpu gpu.cu)
     if(PH_WITH_CUFILE)

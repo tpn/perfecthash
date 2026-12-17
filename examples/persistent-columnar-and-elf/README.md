@@ -57,6 +57,9 @@ paths above, use `cd build` and then
 for both Ninja generators, including an unavailable ELF interpreter and
 a runner selected only in Release. With the CUDA and cuFile dependencies
 below, append `--cufile` to check relative and empty fixture paths.
+With NVCC and a compatible `c++` on PATH, append `--nvcc` to verify
+that a CUDA-only loader failure in Release preserves all CPU tests
+and the Debug GPU test.
 
 ## Write once and probe from another process
 
