@@ -173,13 +173,19 @@ On Windows the writers hold a directory handle that prevents renaming
 the scratch directory until close. The generator publishes the set by
 renaming that handle without replacing an existing destination. Use
 ordinary Windows filenames without reserved names, trailing spaces
-or trailing periods. Rule sets inherit permissions from the output
-parent. The extractor keeps its files private through publication.
-On Windows the hard link retains the private file permissions of a
-Python 3.13+ `TemporaryDirectory` (owner, administrators and System).
-For another account, copy the completed fixture into that account's
-workspace using the appropriate access controls.
-On POSIX the writer stages the set inside a private `.fixture-*`
+or trailing periods. Windows rule sets inherit parent permissions.
+For extracted routes on Windows, the extractor sets a protected
+discretionary access control list on the staging directory. Its files
+inherit access for the owner, administrators and System. Publication
+by hard link retains those permissions. To share with another account,
+copy the completed fixture with the appropriate access controls.
+
+On POSIX an extracted file keeps its creation permissions (mode
+0666 filtered by the umask or inherited ACL) when linked. With umask
+022 and no default ACL that means 0644. Keep the output directory
+private if access must be restricted.
+
+On POSIX the rule writer stages the set inside a private `.fixture-*`
 directory. It claims the completed set under a fresh name and checks
 its identity before publishing. Give the writer exclusive use of this
 private directory until exit, including during cleanup. POSIX rename
@@ -193,6 +199,8 @@ before using the output. Cleanup preserves files whenever it cannot verify
 that the staging name still points to the directory it opened. Allow
 room for a full set even on failure. The four headerless files use
 network byte order and occupy 245,000,000 bytes at five million rows.
+The generator can also produce standalone fixtures outside the
+2 to 5,000,000 row range accepted by `wide-check` and `emit-ipv4`.
 
 | File | Row bytes | Fields |
 |---|---:|---|
@@ -225,6 +233,16 @@ Lookups run on the CPU. Outside benchmark mode a CUDA-enabled SDK
 can build CompactPilot on the GPU. Leave `PERFECT_HASH_PILOT_CUDA`
 unset or set it to `0` for CPU-only verification. The optional XDP
 path uses only IPv4.
+
+### Check Windows DLL staging
+
+From this example directory in a Windows developer shell, run
+`python -B test_runtime.py C:/path/to/ph-sdk` with the installed
+shared SDK prefix. This test creates a temporary build directory under
+the working directory and uses the default CMake generator for Release.
+It puts the two executables in separate directories and builds each
+target alone. Only that target's DLL should appear. After the copy
+is deleted, an incremental build should restore it without relinking.
 
 ## Reproduce the lookup measurements
 

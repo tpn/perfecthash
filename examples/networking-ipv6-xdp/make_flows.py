@@ -178,7 +178,11 @@ def rule_files(path, names):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--count", type=int, default=5_000_000)
+    parser.add_argument(
+        "--count", type=int, default=5_000_000,
+        help="rows per file, 1 through 2**32 (default 5000000). "
+             "wide-check and emit-ipv4 accept only 2 through 5000000 rows.",
+    )
     args = parser.parse_args()
     if not 1 <= args.count <= 1 << 32:
         parser.error("count must be in [1, 2**32]")
