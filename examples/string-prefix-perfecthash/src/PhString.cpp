@@ -59,6 +59,8 @@ struct PrefixRoots {
 
     Id Empty = Miss;
     Id Start = 0;
+    // A query through 255 bytes can fit at most 253 long lengths.
+    std::array<uint8_t, 256> Eligible{};
     std::vector<First> Short;
     std::vector<Pair> Pairs;
     std::vector<Column> Columns;
@@ -114,8 +116,10 @@ struct PrefixRoots {
                 }
                 continue;
             }
-            // If more than 64 lengths share the filter, a bit represents
-            // several lengths. Use the full scan for surviving queries.
+            if (Length < Eligible.size()) {
+                Eligible[Length] = 1;
+            }
+            // Higher ordinals can share bits with the first 64 lengths.
             const auto Bit = uint64_t{1} << (Ordinal++ % 64);
             const auto Used = std::min(Count(Length), Columns.size());
             for (const auto I : Ids) {
@@ -129,6 +133,9 @@ struct PrefixRoots {
                     Mask |= Bit;
                 }
             }
+        }
+        for (size_t I = 1; I < Eligible.size(); ++I) {
+            Eligible[I] += Eligible[I - 1];
         }
         std::sort(Pairs.begin(), Pairs.end());
         for (size_t I = 1; I < Short.size(); ++I) {
@@ -622,16 +629,24 @@ Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
 {
     const Id Fallback = Roots.Terminal(Query, Longest);
     const size_t Begin = Roots.Start;
-    if ((!Longest && Fallback != Miss) || Begin == Lengths.size() ||
-        Query.size() < Lengths[Begin].Length) {
+    if ((!Longest && Fallback != Miss) || Begin == Lengths.size()) {
+        return Fallback;
+    }
+    size_t Low = Begin, High = Lengths.size();
+    if (Query.size() < Roots.Eligible.size()) {
+        High = Begin + Roots.Eligible[Query.size()];
+        if (Low == High) {
+            return Fallback;
+        }
+    } else if (Query.size() < Lengths[Begin].Length) {
         return Fallback;
     }
     auto Bits = Roots.Candidates(Query);
     if (!Bits) {
         return Fallback;
     }
-    size_t Low = Begin, High = Lengths.size();
-    if (Query.size() < Lengths.back().Length) {
+    if (Query.size() >= Roots.Eligible.size() &&
+        Query.size() < Lengths.back().Length) {
         const auto End = std::upper_bound(Lengths.begin() + Begin,
             Lengths.end(), Query.size(), [](size_t L, const Selection &S) {
                 return L < S.Length;

@@ -125,6 +125,7 @@ int main() try
     for (size_t N = 3; N <= 67; ++N) {
         Dense.emplace_back(N, 'x');
     }
+    Dense.emplace_back("xxxy");
     Dense[63][2] = 'y';
     Test(Dense);
     std::vector<std::string> Chain, Aliases, Mixed;

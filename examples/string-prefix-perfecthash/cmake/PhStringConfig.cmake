@@ -8,7 +8,17 @@ ph_string_check_sdk(_ph_string_sdk_ok)
 if(NOT _ph_string_sdk_ok)
     set(PhString_FOUND FALSE)
     set(PhString_NOT_FOUND_MESSAGE
-        "Enable C++ and use a PerfectHash SDK with fixed-size creation and CHM export.")
+        "Enable C++ and use an installed PerfectHash SDK with fixed-size creation and CHM export.")
     return()
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/PhStringTargets.cmake")
+
+# A Debug consumer cannot safely link a Release MSVC static archive.
+# Keep CMake from silently falling back across runtime configurations.
+if(MSVC)
+    set_target_properties(PhString::PhString PROPERTIES
+        MAP_IMPORTED_CONFIG_DEBUG Debug
+        MAP_IMPORTED_CONFIG_RELEASE "Release;RelWithDebInfo;MinSizeRel;NOCONFIG"
+        MAP_IMPORTED_CONFIG_RELWITHDEBINFO "RelWithDebInfo;Release;MinSizeRel;NOCONFIG"
+        MAP_IMPORTED_CONFIG_MINSIZEREL "MinSizeRel;Release;RelWithDebInfo;NOCONFIG")
+endif()

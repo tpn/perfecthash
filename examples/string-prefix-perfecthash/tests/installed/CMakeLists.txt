@@ -12,6 +12,7 @@ target_link_libraries(consumer PRIVATE PhString::PhString)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Pull the installed archive into a shared library to catch missing PIC.
     add_library(consumer-c SHARED ../../src/TestC.c)
+    set_target_properties(consumer-c PROPERTIES C_VISIBILITY_PRESET default)
     target_link_libraries(consumer-c PRIVATE PhString::PhString)
     target_link_libraries(consumer PRIVATE consumer-c)
 else()

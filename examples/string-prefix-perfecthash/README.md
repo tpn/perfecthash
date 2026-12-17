@@ -27,8 +27,9 @@ creates tables to check the runtime as well.
 On MSVC, build and install each configuration you consume, using the same
 runtime and iterator debug settings. To add Debug to a multi-config
 installation, repeat the build and install with `--config Debug` and the
-same prefix. CMake can otherwise select a Release archive for a Debug
-application, which is ABI-incompatible.
+same prefix. For a Release-only installation, limit the consuming Visual
+Studio project to `-DCMAKE_CONFIGURATION_TYPES=Release`. The imported
+target disallows fallback between Debug and Release archives on MSVC.
 
 ```sh
 (
@@ -38,6 +39,7 @@ application, which is ABI-incompatible.
     cmake -E rename "$root/strings" "$root/relocated"
     cmake -S examples/string-prefix-perfecthash/tests/installed \
         -B "$root/app" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CONFIGURATION_TYPES=Release \
         -DCMAKE_PREFIX_PATH="$root/relocated;$PWD/sdk"
     cmake --build "$root/app" --config Release
     ctest --test-dir "$root/app" -C Release --output-on-failure
@@ -96,6 +98,8 @@ at offsets (3, 4), (7, 8), through (27, 28). The columns occupy at most
 column. A query never reads a pair beyond its end. Hash collisions can
 keep extra lengths alive. Only exact verification can accept a long key.
 
+A 256-byte table counts how many long lengths fit each query through
+255 bytes. Larger queries can use binary search after filtering.
 An empty mask skips the graph. With up to 64 eligible long lengths,
 sparse masks visit candidates in match order. Bits are shared modulo 64.
 If more than 64 long lengths fit the query, a nonempty mask triggers the
