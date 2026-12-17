@@ -4,7 +4,9 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,12 +45,22 @@ def check_cufile(configure, source, build):
 
 
 def check_cuda_host(configure, root, native):
-    # NVCC links via its host compiler. Mark just the Release links, then
-    # use an unavailable loader for those links in the CUDA toolchain only.
+    nvcc = shutil.which("nvcc")
+    if not nvcc:
+        raise RuntimeError("--nvcc requires nvcc on PATH")
+    # The Debug host link requires a library outside the default loader
+    # paths. Its SONAME keeps the absolute file path out of DT_NEEDED.
     host = root / "cuda-host"
+    subprocess.run(["c++", "-shared", "-fPIC", "-x", "c++", "-",
+                    "-Wl,-soname,cuda-host.so", "-o", host.with_suffix(".so")],
+                   input=b"int fixture;\n", check=True)
+    # Only the CUDA host links get this dependency and the bad Release loader.
     host.write_text("""#!/bin/sh
 for arg do
-    if [ "$arg" = -Wl,--defsym=ph_bad_loader=1 ]; then
+    if [ "$arg" = -Wl,--defsym=ph_rpath=1 ]; then
+        set -- "$@" -Wl,--no-as-needed "$0.so"
+        break
+    elif [ "$arg" = -Wl,--defsym=ph_bad_loader=1 ]; then
         set -- "$@" -Wl,--dynamic-linker=/dev/null/no-loader
         break
     fi
@@ -61,8 +73,12 @@ exec c++ "$@"
                     "-DCMAKE_CONFIGURATION_TYPES=Debug;Release",
                     "-DCMAKE_TEST_LAUNCHER=",
                     "-DCMAKE_CROSSCOMPILING_EMULATOR=",
-                    "-DPH_WITH_CUDA=ON", f"-DCMAKE_CUDA_HOST_COMPILER={host}",
+                    "-DPH_WITH_CUDA=ON", f"-DCMAKE_CUDA_COMPILER={nvcc}",
+                    f"-DCMAKE_CUDA_HOST_COMPILER={host}",
+                    f"-DCMAKE_BUILD_RPATH={root}",
+                    "-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-Wl,--defsym=ph_rpath=1",
                     "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=-Wl,--defsym=ph_bad_loader=1"],
+                   env=dict(os.environ, CUDACXX=nvcc, CUDAHOSTCXX=str(host)),
                    check=True)
     check(registrations(build, "Debug"), [*native, "dictionary.probe"])
     check(registrations(build, "Release"), native)

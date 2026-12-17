@@ -33,9 +33,11 @@ Python-driven tests require a native configuration. The build checks
 that it can run a small C++ executable directly, including when a macOS
 build selects another architecture. Multi-configuration generators get
 a separate launch check per configuration. Python-driven GPU tests also
-require a successful launch of a CUDA host executable compiled with the
-selected toolkit. Neither launch check verifies GPU availability or the
-runtime dependencies of the full tools. When CMake reports cross-compilation
+require a successful launch of a CUDA host executable linked to the selected
+shared CUDA runtime. These small probes check compiler output. Running
+the actual tests still requires a working GPU for CUDA and all enabled
+dependencies such as the SDK and cuFile. Use runtime search paths valid
+in standalone CMake probes. When CMake reports cross-compilation
 or the direct launch fails, CTest can still run the C++ format test if
 `CMAKE_CROSSCOMPILING_EMULATOR` or, on CMake 3.29+, `CMAKE_TEST_LAUNCHER`
 supplies a runner. For native builds, leave the emulator unset or select
@@ -57,9 +59,11 @@ paths above, use `cd build` and then
 for both Ninja generators, including an unavailable ELF interpreter and
 a runner selected only in Release. With the CUDA and cuFile dependencies
 below, append `--cufile` to check relative and empty fixture paths.
-With NVCC and a compatible `c++` on PATH, append `--nvcc` to verify
-that a CUDA-only loader failure in Release preserves all CPU tests
-and the Debug GPU test.
+With `nvcc` and a compatible `c++` on PATH, append `--nvcc` to verify
+that the CUDA host probe honors a custom Debug library path and that
+a CUDA-only loader failure in Release preserves all CPU tests. This
+fixture selects the compilers on PATH regardless of `CUDACXX` and
+`CUDAHOSTCXX`.
 
 ## Write once and probe from another process
 

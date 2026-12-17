@@ -44,20 +44,33 @@ function(check_launch language config)
     set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
     string(TOUPPER "${config}" suffix)
     list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
-        "CMAKE_EXE_LINKER_FLAGS_${suffix}")
+        "CMAKE_EXE_LINKER_FLAGS_${suffix}" CMAKE_BUILD_RPATH
+        CMAKE_SKIP_RPATH CMAKE_SKIP_BUILD_RPATH CMAKE_BUILD_WITH_INSTALL_RPATH
+        CMAKE_INSTALL_RPATH CMAKE_SKIP_INSTALL_RPATH)
     include(CheckSourceRuns)
     if(language STREQUAL "CUDA")
         # The host executable needs the same runtime search path as the
         # reader when the toolkit lives outside the system paths.
-        set(CMAKE_BUILD_RPATH "${CUDAToolkit_LIBRARY_DIR}")
+        list(APPEND CMAKE_BUILD_RPATH "${CUDAToolkit_LIBRARY_DIR}")
         set(CMAKE_CUDA_RUNTIME_LIBRARY Shared)
+        set(CMAKE_REQUIRED_LIBRARIES CUDA::cudart)
+        # Retain the runtime even with --as-needed. Take an address so
+        # no CUDA API calls or working GPU are required at configure time.
+        set(probe [[
+            #include <cuda_runtime_api.h>
+            int main() {
+                auto volatile runtime = &cudaGetErrorString;
+                return !runtime;
+            }
+        ]])
         list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
-            CMAKE_CUDA_HOST_COMPILER CMAKE_CUDA_RUNTIME_LIBRARY
-            CMAKE_BUILD_RPATH)
+            CMAKE_CUDA_HOST_COMPILER CMAKE_CUDA_RUNTIME_LIBRARY)
+    else()
+        set(probe "int main() { return 0; }")
     endif()
     set(CMAKE_CROSSCOMPILING_EMULATOR "")
     unset(PH_DIRECT_LAUNCH CACHE)
-    check_source_runs(${language} "int main() { return 0; }" PH_DIRECT_LAUNCH)
+    check_source_runs(${language} "${probe}" PH_DIRECT_LAUNCH)
     set(can_launch "${PH_DIRECT_LAUNCH}" PARENT_SCOPE)
 endfunction()
 
