@@ -105,7 +105,7 @@ PhTryProjection128(
     ULONG Attempt;
     SIZE_T Index;
     uint64_t *Values;
-    HRESULT Result = PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
+    HRESULT Result = PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED;
 
     Values = (uint64_t *)malloc(Count * sizeof(*Values));
     if (!Values) {

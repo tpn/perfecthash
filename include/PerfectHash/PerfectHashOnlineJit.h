@@ -262,12 +262,15 @@ typedef struct _PH_DOWNSIZE_PLAN128 {
     uint32_t OutputBits;
 } PH_DOWNSIZE_PLAN128, *PPH_DOWNSIZE_PLAN128;
 
+#define PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED ((int32_t)0xE0048001u)
+
 //
 // Plan an injective projection onto 32 or 64 bits. If present, Projected
 // receives NumberOfKeys uint32_t or uint64_t elements in input order.
-// Use disjoint buffers. Duplicate keys return 0xE0040211. Search
-// exhaustion returns 0xE0040081. A 32-bit failure can be retried with
-// 64 bits. Plans are independent of context and input lifetimes.
+// Use disjoint buffers. Duplicate keys return 0xE0040211. If no candidate
+// separates all keys, return PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED.
+// Retry a 32-bit search with 64 bits. Plans are independent of context
+// and input lifetimes.
 // A successful plan covers this set only. Projection is not membership.
 //
 
@@ -311,6 +314,9 @@ PhFoldKey128(
 //
 // Use CHM on 32-bit projections (bipartite to handle zero), or specify
 // COMPACT_PILOT for a 64-bit projection. CHM also accepts CUDA_SOLVE.
+// Both constructors return PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED if the
+// projection search fails before solving. A CHM solve that finds no
+// solution retains its own status (0xE0040081).
 // CHM assigns ascending (High, Low) ordinals by default and with SORT_KEYS.
 // Only CHM accepts PRESERVE_KEY_ORDER to request input ordinals.
 // CompactPilot assigns its own slots. Both support uncompiled lookup

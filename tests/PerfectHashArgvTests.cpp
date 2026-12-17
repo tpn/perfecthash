@@ -126,6 +126,25 @@ protected:
         reinterpret_cast<void **>(&retryTable_)));
   }
 
+  void OpenProjectedTable() {
+    std::random_device entropy;
+    const auto candidate = std::filesystem::temp_directory_path() /
+        ("perfecthash-optional-" + std::to_string(entropy()) + "-" +
+         std::to_string(entropy()));
+    ASSERT_TRUE(std::filesystem::create_directory(candidate));
+    retryDirectory_ = candidate;
+    const auto keysPath = retryDirectory_ / "Projected.8.keys";
+    {
+      const ULONGLONG keys[] = {0xffffffff00000001ULL, 0xffffffff00000002ULL};
+      std::ofstream file(keysPath, std::ios::binary);
+      file.write(reinterpret_cast<const char *>(keys), sizeof(keys));
+      ASSERT_TRUE(file.good());
+    }
+
+    ASSERT_NO_FATAL_FAILURE(OpenRetryTable(keysPath, sizeof(ULONGLONG)));
+    ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+  }
+
   // A run writes its .csv report to the output directory, --NoFileIo or not.
   static bool HasCsvReport(const std::filesystem::path &outputDirectory) {
     std::error_code error;
@@ -185,21 +204,7 @@ TEST_F(PerfectHashArgvTests, InvalidNumArgs) {
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
-  std::random_device entropy;
-  const auto candidate = std::filesystem::temp_directory_path() /
-      ("perfecthash-optional-" + std::to_string(entropy()) + "-" +
-       std::to_string(entropy()));
-  ASSERT_TRUE(std::filesystem::create_directory(candidate));
-  retryDirectory_ = candidate;
-  const auto keysPath = retryDirectory_ / "Projected.8.keys";
-  {
-    const ULONGLONG keys[] = {0xffffffff00000001ULL, 0xffffffff00000002ULL};
-    std::ofstream file(keysPath, std::ios::binary);
-    file.write(reinterpret_cast<const char *>(keys), sizeof(keys));
-    ASSERT_TRUE(file.good());
-  }
-
-  ASSERT_NO_FATAL_FAILURE(OpenRetryTable(keysPath, sizeof(ULONGLONG)));
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
   auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
   PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
   flags.NoFileIo = TRUE;
@@ -210,6 +215,39 @@ TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
                           PerfectHashModulusMaskFunctionId, retryKeys_, &flags,
                           nullptr));
 }
+
+TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  ASSERT_EQ(S_OK,
+            table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                          PerfectHashHashMultiplyShiftRXFunctionId,
+                          PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                          nullptr));
+  for (ULONG key : {1u, 2u}) {
+    ULONG index = 0;
+    ASSERT_EQ(S_OK, table->Index(retryTable_, key, &index));
+    EXPECT_EQ(index, key - 1);
+  }
+}
+
+#ifdef PH_USE_CUDA
+TEST_F(PerfectHashArgvTests, WideProjectedChm02WithoutParameters) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  EXPECT_EQ(PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM,
+            table->Create(retryTable_, context_, PerfectHashChm02AlgorithmId,
+                          PerfectHashHashMultiplyShiftRXFunctionId,
+                          PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                          nullptr));
+}
+#endif
 
 TEST_F(PerfectHashArgvTests, FailedFileCreateRegeneratesSharedFiles) {
   std::random_device entropy;

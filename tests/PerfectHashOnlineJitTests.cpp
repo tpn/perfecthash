@@ -705,6 +705,11 @@ TEST(PerfectHashOnlineJitTests, WidePinnedGraphChoice) {
   solve(keys, PhOnlineJitHashMulshrolate2RX,
         {0xb8672f8f, 0xeebc1453, 0x040100}, 0);
 
+  // Two zero rotations reduce each leg to one product. Different
+  // odd second multipliers still permute the complete two-word class.
+  solve(keys, PhOnlineJitHashMulshrolate4RX,
+        {0xb8672f8d, 0xeebc1449, 0x202000, 1, 3}, split);
+
   // All 32 positions are critical and all low six-bit residues are
   // distinct. Each of these split graphs uses the residues as vertices.
   keys.clear();
@@ -4480,4 +4485,34 @@ TEST(PerfectHashOnlineJitTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
     EXPECT_EQ(std::unordered_set<uint32_t>(rd_out.begin(), rd_out.end()).size(),
               keys.size());
   }
+}
+
+TEST(PerfectHashOnlineJitTests, WideProjectionExhaustion) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      ctx(raw, &PhOnlineJitClose);
+
+  // The low window drops bit 32. Each extra pair collides under one
+  // of the four 32-bit folds in the driver's check_exhaustion.py fixture.
+  std::vector<PH_KEY128> keys{{0, 0}};
+  for (unsigned bit = 0; bit <= 32; ++bit) {
+    keys.push_back({uint64_t{1} << bit, 0});
+  }
+  for (uint64_t low : {4785, 14917, 1014, 66595, 48428, 72654, 44764, 82673}) {
+    keys.push_back({low, 0});
+  }
+
+  constexpr auto exhausted = PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED;
+  EXPECT_NE(exhausted, PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION);
+  PH_DOWNSIZE_PLAN128 plan{};
+  EXPECT_EQ(PhDownsizeKeys128(raw, keys.data(), keys.size(), 32, &plan, nullptr),
+            exhausted);
+  PH_ONLINE_JIT_TABLE *table = nullptr;
+  EXPECT_EQ(PhOnlineJitCreateTable128(raw, PhOnlineJitHashMultiplyShiftRX,
+                                      keys.data(), keys.size(), &table),
+            exhausted);
+  EXPECT_EQ(table, nullptr);
+  EXPECT_EQ(PhDownsizeKeys128(raw, keys.data(), keys.size(), 64, &plan, nullptr),
+            S_OK);
 }

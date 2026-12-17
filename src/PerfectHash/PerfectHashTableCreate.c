@@ -23,7 +23,7 @@ Abstract:
 //
 
 #define GRAPH_SOLVING_ATTEMPTS_THRESHOLD ((ULONG)(~0))
-#define BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD 4096
+#define BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD 4096
 
 //
 // Define a limit for how many times the table resizing will be attempted before
@@ -72,7 +72,8 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 static
 BOOLEAN
 PhProjectionForcesCycle(
-    _In_ PPERFECT_HASH_TABLE Table
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ BOOLEAN StartingGraph
     )
 {
     PPERFECT_HASH_KEYS Keys = Table->Keys;
@@ -173,6 +174,18 @@ PhProjectionForcesCycle(
         if (TwoMultiplies && (!Values[3] || !Values[4])) {
             return FALSE;
         }
+
+        //
+        // Pinned rotations of zero collapse each Mulshrolate4RX
+        // leg to a single multiply, even with different final seeds.
+        //
+
+        if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
+            !((First | Second) & 31u) &&
+            Keys->State.ProjectionHasCompleteOrbit &&
+            !(((Values[0] * Values[3]) ^ (Values[1] * Values[4])) & 1u)) {
+            return TRUE;
+        }
         if (Keys->State.ProjectionHasCompleteOrbit &&
             SameParity && ((First ^ Second) & 31u) == 0 &&
             HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
@@ -182,9 +195,10 @@ PhProjectionForcesCycle(
     }
 
     //
-    // Test at the largest reachable And graph. Equal vertices there
-    // coincide at every smaller power of two as well. Both CHM solvers
-    // start with at least eight edges and twice as many vertices.
+    // Test at the starting or largest reachable And graph. Equal
+    // vertices at the largest size coincide at every smaller power
+    // of two as well. Both CHM solvers start with at least eight
+    // edges and twice as many vertices.
     // Use the resolved sidecar size unless initial resizes override
     // it. Those resizes already count towards the limit.
     //
@@ -211,7 +225,9 @@ PhProjectionForcesCycle(
         // Zero disables the Chm02 resize threshold.
         //
 
-        if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
+        if (StartingGraph) {
+            Limit = Initial;
+        } else if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
             if (!Threshold) {
                 Limit = Initial;
             } else if (Cap && Limit > Initial) {
@@ -383,6 +399,14 @@ Return Value:
     PULARGE_INTEGER RequestedNumberOfTableElements;
     LARGE_INTEGER EmptyEndOfFile = { 0 };
     PLARGE_INTEGER EndOfFile;
+    static const PERFECT_HASH_TABLE_CREATE_PARAMETERS EmptyParameters = {
+        sizeof(PERFECT_HASH_TABLE_CREATE_PARAMETERS),
+        0,
+        NULL,
+        NULL,
+        { 0 },
+        0
+    };
 
     C_ASSERT(sizeof(*Table->Coverage16) > sizeof(*Table->Coverage));
 
@@ -634,7 +658,11 @@ Return Value:
     // Validate the table create parameters.
     //
 
-    Table->TableCreateParameters = TableCreateParameters;
+    Table->TableCreateParameters = (
+        TableCreateParameters ?
+        TableCreateParameters :
+        (PPERFECT_HASH_TABLE_CREATE_PARAMETERS)&EmptyParameters
+    );
 
     Result = PerfectHashTableValidateCreateParameters(Table);
     if (FAILED(Result)) {
@@ -648,8 +676,34 @@ Return Value:
     //
 
     if (!Table->IndexImplString) {
-        Result = (PhProjectionForcesCycle(Table) ?
+        Result = (PhProjectionForcesCycle(Table, FALSE) ?
                   PH_E_NOT_IMPLEMENTED : PH_E_NO_INDEX_IMPL_C_STRING_FOUND);
+        goto Error;
+    }
+
+    //
+    // A direct Create() call can omit the parameters and bypass
+    // the context setup performed by the CLI and online wrappers.
+    //
+
+#ifdef PH_USE_CUDA
+    if (AlgorithmId == PerfectHashChm02AlgorithmId && !TableCreateParameters) {
+        Result = PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
+        goto Error;
+    }
+#endif
+
+    if (!IsValidPerfectHashRngId(Context->RngId)) {
+        Result = PerfectHashContextInitializeRng(Context,
+                                                 &TableCreateFlags,
+                                                 Table->TableCreateParameters);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
+
+    Result = PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE);
+    if (FAILED(Result)) {
         goto Error;
     }
 
@@ -708,7 +762,7 @@ Return Value:
     //
 
     if (CheckProjection && !Table->State.UsingBipartite &&
-        PhProjectionForcesCycle(Table)) {
+        PhProjectionForcesCycle(Table, FALSE)) {
         if (Table->GraphImpl != 3 || IsModulusMasking(MaskFunctionId) ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
@@ -718,7 +772,7 @@ Return Value:
         Table->State.UsingBipartite = TRUE;
         if (Table->State.UseDefaultResizeThreshold) {
             Context->ResizeTableThreshold =
-                BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD;
+                BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
         }
 
         CompletePerfectHashTableInitialization(Table);
@@ -726,6 +780,16 @@ Return Value:
             Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
             goto CloseTableSizeFile;
         }
+    } else if (CheckProjection && !Table->State.UsingBipartite &&
+               Table->State.UseDefaultResizeThreshold &&
+               PhProjectionForcesCycle(Table, TRUE)) {
+        //
+        // A pinned self-loop can disappear after growth. Keep both
+        // legs at full width but bound retries at the smaller size.
+        //
+
+        Context->ResizeTableThreshold =
+            BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
     }
 
     //
@@ -967,8 +1031,8 @@ Return Value:
     Context = Table->Context;
     TableCreateParams = Table->TableCreateParameters;
 
-    Count = (TableCreateParams ? TableCreateParams->NumberOfElements : 0);
-    Param = (TableCreateParams ? TableCreateParams->Params : NULL);
+    Count = TableCreateParams->NumberOfElements;
+    Param = TableCreateParams->Params;
 
     GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
     FixedAttempts = 0;
@@ -1372,7 +1436,7 @@ Return Value:
             (Table->TableCreateFlags.UseBipartiteGraph ||
              Table->TableCreateFlags.UseFastRange)) {
             Context->ResizeTableThreshold =
-                BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD;
+                BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
         } else {
             Context->ResizeTableThreshold = GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
         }

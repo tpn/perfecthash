@@ -128,6 +128,20 @@ with tempfile.TemporaryDirectory() as tmp:
     if count != 16:
         raise AssertionError(count)
 
+    # At 16 vertices key 1 loops. Ordinary growth to 32 fixes it,
+    # whereas a split still maps keys 2 and 5 to the same edge at 32.
+    # The default threshold must not keep retrying the smaller graph.
+    growing = root / "Growing.8.keys"
+    growing.write_bytes(struct.pack("<QQQ", 0xffffffff00000001,
+                                    0xffffffff00000002, 0xffffffff00000005))
+    for impl in (1, 3):
+        count = solve(create, growing, root / f"growing-{impl}", "--NoFileIo",
+                      "--KeySizeInBytes=8", f"--GraphImpl={impl}",
+                      "--MaxNumberOfTableResizes=1",
+                      "--Seeds=1409286145,1476395009", hash_name="MultiplyShiftRX")
+        if count != 32:
+            raise AssertionError(count)
+
     # These products differ at 64 vertices. GraphImpl 1 only accepts
     # the ordinary graph, so a spurious split would reject this build.
     cached_pair = Path(f"{pair}:Chm01_MultiplyShiftRX_And.TableSize")

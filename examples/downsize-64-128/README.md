@@ -20,7 +20,8 @@ independent sort and collision check. The 32-bit fold search stops at
 262,144 keys. No such cutoff applies to the structured cases.
 
 `PhOnlineJitCreateTable128` uses a 32-bit projection with a bipartite CHM
-graph so a projected zero is legal. On projection exhaustion, try
+graph so a projected zero is legal. If the constructor returns
+`PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED`, try
 `PhOnlineJitCreateTable128Ex` with `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`
 for 64 bits. CHM accepts at most 2,000,000,000 keys. Duplicate inputs
 are errors. Compile the resulting table
@@ -58,6 +59,9 @@ shifts in MultiplyShiftR. A nonzero seed byte pins the corresponding
 five-bit count, so even `0x20` pins a shift of zero before RX clamping. Fully
 pinned legs are also checked for individual self-loops at the largest
 reachable And graph after resolving the cached size and resize policy.
+If a pinned self-loop at the starting size can disappear after growth,
+the ordinary graph keeps both legs at full width and defaults to 4,096
+attempts per size. Explicit attempt and resize settings still apply.
 Other cycles can still exhaust a constrained search. Use
 `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` to select split ranges explicitly.
 

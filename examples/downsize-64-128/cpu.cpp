@@ -21,7 +21,6 @@ uint64_t index_bytes(PH_ONLINE_JIT_TABLE *table) {
     return metrics.TableDataSizeInBytes;
 }
 
-constexpr uint32_t exhausted = 0xE0040081u;
 constexpr uint32_t too_many_elements = 0xE0040083u;
 constexpr uint32_t too_many_keys = 0xE0040202u;
 constexpr uint32_t too_many_edges = 0xE0040314u;
@@ -31,7 +30,6 @@ struct Trial {
     const char *method;
     PH_DOWNSIZE_PLAN128 plan;
     uint64_t build_ns, pass_ns, bytes;
-    int32_t status = 0;
 };
 
 Trial wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
@@ -53,11 +51,10 @@ Trial wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
                   << " capacity exceeded, skipping this index\n";
         return {};
     }
-    if (uint32_t(status) == exhausted) {
-        // Distinguish an exhausted projection from solver failure only
-        // after timing all other methods for this input.
-        plan.OutputBits = pilot ? 64 : 32;
-        return {method, plan, 0, 0, 0, status};
+    if (status == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
+        std::cerr << input.family << ": " << method
+                  << " projection exhausted, skipping this index\n";
+        return {};
     }
     check(status);
     check(PhOnlineJitCompileTable(context, table, PhOnlineJitBackendRawDogJit,
@@ -97,15 +94,6 @@ void report_wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input,
                                           input.keys.size(),
                                           trial.plan.OutputBits, &plan, nullptr);
     const auto plan_ns = elapsed(start);
-    if (trial.status != 0) {
-        if (uint32_t(status) == exhausted) {
-            std::cerr << input.family << ": " << trial.method
-                      << " projection exhausted, skipping this index\n";
-            return;
-        }
-        check(status);
-        check(trial.status);
-    }
     if (status != 0) {
         std::cerr << input.family << ": " << trial.method
                   << " standalone planning unavailable (" << status << ")\n";
@@ -201,8 +189,9 @@ int main(int argc, char **argv) try {
     warm.family = "warmup";
     narrow(context, warm, true);
     narrow(context, warm, false);
-    check(wide(context, warm, false).status);
-    check(wide(context, warm, true).status);
+    if (!wide(context, warm, false).method || !wide(context, warm, true).method) {
+        throw std::runtime_error("wide warmup failed");
+    }
 #ifdef PH_BENCH_ABSL
     abseil(warm);
 #endif

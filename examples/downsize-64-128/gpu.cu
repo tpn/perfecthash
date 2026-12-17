@@ -123,7 +123,7 @@ void compare(PH_ONLINE_JIT_CONTEXT *context, const Input &input) {
         const auto start = Clock::now();
         const auto status = PhDownsizeKeys128(context, input.keys.data(),
                                               count, 64, &plan, nullptr);
-        if (uint32_t(status) == 0xE0040081u) {
+        if (status == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
             std::cerr << input.family << ": CudaPilot128 projection exhausted,"
                       << " skipping this index\n";
             return;
