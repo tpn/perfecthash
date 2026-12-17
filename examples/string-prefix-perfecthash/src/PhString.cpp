@@ -25,6 +25,10 @@ Abstract:
 #include <stdexcept>
 #include <utility>
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+
 #if defined(__AVX2__) || defined(__AVX512F__)
 #include <immintrin.h>
 #elif (defined(_MSC_VER) && defined(_M_ARM64)) || \
@@ -626,35 +630,53 @@ Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
     if (!Bits) {
         return Fallback;
     }
-    const size_t Count = Lengths.size() - Begin;
-    if (Count <= 64 &&
-        (Count < Lanes || Bits != (UINT64_MAX >> (64 - Count)))) {
-        // Walk sparse candidates in priority order. Dense masks retain
-        // the original SIMD scan over contiguous groups of lengths.
-        while (Bits) {
+    size_t Low = Begin, High = Lengths.size();
+    if (Query.size() < Lengths.back().Length) {
+        const auto End = std::upper_bound(Lengths.begin() + Begin,
+            Lengths.end(), Query.size(), [](size_t L, const Selection &S) {
+                return L < S.Length;
+            });
+        High = size_t(End - Lengths.begin());
+    }
+    const auto Count = High - Begin;
+    if (Count <= 64) {
+        // Even when higher ordinals share these bits, the first 64
+        // lengths have distinct bits. Discard lengths past the query.
+        const uint64_t Eligible = UINT64_MAX >> (64 - Count);
+        Bits &= Eligible;
+        if (Count < Lanes || Bits != Eligible) {
+            // Sparse candidates only. Dense masks can use SIMD below.
+            while (Bits) {
 #if defined(__GNUC__) || defined(__clang__)
-            const auto I = Longest ? 63 - __builtin_clzll(Bits) :
-                                      __builtin_ctzll(Bits);
+                const auto I = Longest ? 63 - __builtin_clzll(Bits) :
+                                          __builtin_ctzll(Bits);
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+                unsigned long I;
+                if (Longest) {
+                    _BitScanReverse64(&I, Bits);
+                } else {
+                    _BitScanForward64(&I, Bits);
+                }
 #else
-            unsigned I = Longest ? 63 : 0;
-            while (!(Bits & (uint64_t{1} << I))) {
-                I = Longest ? I - 1 : I + 1;
-            }
+                size_t I = (Longest ? High - 1 : Low) - Begin;
+                while (!(Bits & (uint64_t{1} << I))) {
+                    I = Longest ? I - 1 : I + 1;
+                }
+                if (Longest) {
+                    High = Begin + I;
+                } else {
+                    Low = Begin + I + 1;
+                }
 #endif
-            const auto &S = Lengths[Begin + I];
-            if (S.Length <= Query.size()) {
-                const Id Hit = Probe(S, Query);
+                const Id Hit = Probe(Lengths[Begin + I], Query);
                 if (Hit != Miss) {
                     return Hit;
                 }
+                Bits &= ~(uint64_t{1} << I);
             }
-            Bits &= ~(uint64_t{1} << I);
+            return Fallback;
         }
-        return Fallback;
     }
-    const auto End = std::upper_bound(Lengths.begin() + Begin, Lengths.end(),
-        Query.size(), [](size_t L, const Selection &S) { return L < S.Length; });
-    size_t Low = Begin, High = size_t(End - Lengths.begin());
     if (Parallel && Lanes > 1 && !Index.Assigned.empty()) {
         while (High - Low >= Lanes) {
             const size_t Start = Longest ? High - Lanes : Low;

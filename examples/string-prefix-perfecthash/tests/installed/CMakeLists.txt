@@ -7,8 +7,16 @@ find_package(PhString CONFIG REQUIRED)
 include(CTest)
 
 # No source-tree include paths or explicit SDK links.
-add_executable(consumer ../../src/Test.cpp ../../src/TestC.c)
+add_executable(consumer ../../src/Test.cpp)
 target_link_libraries(consumer PRIVATE PhString::PhString)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Pull the installed archive into a shared library to catch missing PIC.
+    add_library(consumer-c SHARED ../../src/TestC.c)
+    target_link_libraries(consumer-c PRIVATE PhString::PhString)
+    target_link_libraries(consumer PRIVATE consumer-c)
+else()
+    target_sources(consumer PRIVATE ../../src/TestC.c)
+endif()
 if(WIN32)
     get_target_property(core_type PerfectHash::PerfectHashOnlineCore TYPE)
     if(core_type STREQUAL "SHARED_LIBRARY")

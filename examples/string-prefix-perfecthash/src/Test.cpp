@@ -119,6 +119,14 @@ int main() try
             Test(Roots);
         }
     }
+    // Long, identical roots survive a three-byte query. Only the first
+    // length fits, even when the folded bit is also set by length 67.
+    std::vector<std::string> Dense;
+    for (size_t N = 3; N <= 67; ++N) {
+        Dense.emplace_back(N, 'x');
+    }
+    Dense[63][2] = 'y';
+    Test(Dense);
     std::vector<std::string> Chain, Aliases, Mixed;
     std::mt19937 Rng(17);
     for (size_t I = 1; I <= 300; ++I) {

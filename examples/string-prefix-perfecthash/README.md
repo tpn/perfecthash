@@ -19,8 +19,11 @@ ctest --test-dir build-strings -C Release --output-on-failure
 
 Install the static library and both headers, then point a separate
 project at both installation prefixes. The online SDK remains a runtime
-dependency. For shared builds put its DLL or shared library on the
-runtime search path.
+dependency. Use headers and binaries from the same SDK build, including
+the DLL or shared library on the runtime search path. CMake checks for
+the flag declaration and required exports. An older library can expose
+the same symbols and reject the flag at runtime. The installed test
+creates tables to check the runtime as well.
 On MSVC, build and install each configuration you consume, using the same
 runtime and iterator debug settings. To add Debug to a multi-config
 installation, repeat the build and install with `--config Debug` and the
@@ -93,9 +96,10 @@ at offsets (3, 4), (7, 8), through (27, 28). The columns occupy at most
 column. A query never reads a pair beyond its end. Hash collisions can
 keep extra lengths alive. Only exact verification can accept a long key.
 
-An empty mask skips the graph. With up to 64 long lengths, sparse masks
-visit candidates in match order. For more lengths, bits are shared modulo
-64 and a nonempty mask triggers the full eligible scan. This scan and the
+An empty mask skips the graph. With up to 64 eligible long lengths,
+sparse masks visit candidates in match order. Bits are shared modulo 64.
+If more than 64 long lengths fit the query, a nonempty mask triggers the
+full eligible scan. This scan and the
 dense case can use SIMD. `LongestScalar` shares the filter and omits the
 parallel length scan.
 
