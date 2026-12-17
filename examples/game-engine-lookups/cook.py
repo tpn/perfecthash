@@ -69,7 +69,7 @@ def read_metrics(report):
 SDK_LIBRARIES = ("libPerfectHash.so", "libPerfectHashCuda.so")
 
 
-def solver_environment(exe, library_dir=None):
+def solver_environment(exe, library_dir=None, cudart=None):
     # Follow the installed and multi-config layouts in benchmark_chm02.py.
     env = os.environ.copy()
     # Older verifiers checked presence, including when set to zero.
@@ -91,11 +91,17 @@ def solver_environment(exe, library_dir=None):
                                              for name in SDK_LIBRARIES)]
     if len(pairs) != 1:
         raise ValueError(f"expected one matching SDK library pair for {exe}")
-    lib = str(pairs[0])
-    if any(char in lib for char in ":;$"):
-        raise ValueError(f"unsafe LD_LIBRARY_PATH component {lib}")
-    inherited = env.get("LD_LIBRARY_PATH")
-    env["LD_LIBRARY_PATH"] = lib + (os.pathsep + inherited if inherited else "")
+    search = [str(pairs[0])]
+    if cudart is not None:
+        # Preserve the directory containing the SONAME symlink, which
+        # need not be the directory containing its final target.
+        search.insert(0, str(cudart.absolute().parent))
+    for directory in search:
+        if any(char in directory for char in ":;$"):
+            raise ValueError(f"unsafe LD_LIBRARY_PATH component {directory}")
+    if env.get("LD_LIBRARY_PATH"):
+        search.append(env["LD_LIBRARY_PATH"])
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(search)
     return env, pairs[0]
 
 
@@ -258,7 +264,7 @@ def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=No
     exe = exe.resolve(strict=True)
     if not exe.is_file() or not os.access(exe, os.X_OK):
         raise ValueError(f"expected executable solver at {exe}")
-    env, library = solver_environment(exe, library_dir)
+    env, library = solver_environment(exe, library_dir, cudart)
     verify_solver(exe, env, library, root, cudart)
     if create:
         root.mkdir(parents=True)

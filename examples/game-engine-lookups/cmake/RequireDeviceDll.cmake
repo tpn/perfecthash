@@ -3,10 +3,26 @@
 
 include("${CMAKE_CURRENT_LIST_DIR}/CheckDeviceDll.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GameRuntime.cmake")
-if(NOT CMAKE_OBJDUMP)
-    find_program(game_objdump NAMES llvm-objdump objdump)
-    set(CMAKE_OBJDUMP "${game_objdump}")
-endif()
+
+# The Windows linker reads the import library, not the DLL that will
+# actually be staged. Check every API used by either core client.
+function(require_core_exports dll)
+    ph_check_exports("${dll}" valid
+        PhOnlineJitOpen PhOnlineJitClose PhOnlineJitCreateTable64Ex
+        PhOnlineJitIndex64 PhOnlineJitGetTableMetrics PhOnlineJitCompileTable
+        PhOnlineJitReleaseTable PhDownsizeKeys128 PhOnlineJitCreateTable128Ex
+        PhOnlineJitGetDownsizePlan128 PhOnlineJitFind128 PhOnlineJitFind128Batch)
+    if(NOT valid)
+        message(FATAL_ERROR "Cannot verify online core exports in ${dll}. "
+            "Use a matching SDK and dumpbin or objdump.")
+    endif()
+    if(runtime_arch)
+        game_machine_matches("${dll}" "${runtime_arch}" compatible)
+        if(NOT compatible)
+            message(FATAL_ERROR "Expected ${runtime_arch} core DLL in ${dll}")
+        endif()
+    endif()
+endfunction()
 
 function(require_device_exports dll)
     ph_check_exports("${dll}" valid

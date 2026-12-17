@@ -27,14 +27,15 @@ workload and command-line tests on the build host. Without an emulator
 CTest keeps the host-side checks. The Python tests that launch benchmark
 processes directly require a native build.
 
-Windows builds copy the matching PerfectHashOnlineCore DLL beside
-game-cpu so an older copy on PATH cannot take precedence. This also
+Windows builds check the machine type and exports of the selected
+PerfectHashOnlineCore DLL, then copy it beside game-cpu so an older copy on PATH cannot take precedence. This also
 supports the shared-only online-rawdog-jit SDK profile. For spatial
 tests put the matching SDK and CUDA DLL directories on PATH.
 The CUDA build checks the selected PerfectHashCuda DLL machine type,
 exports and shared CUDA runtime dependencies for each configuration.
-A plugin with a static runtime has no cudart import. Keep dumpbin or
-objdump available for inspection. The build stages the DLL and the
+A plugin with a static runtime has no cudart import. Keep dumpbin,
+llvm-objdump or objdump available for DLL inspection, including
+for CPU-only builds. The build stages the DLL and the
 toolkit's shared runtime beside both CUDA clients. The runtime search checks the PE machine
 type and required client exports in the toolkit's architecture
 subdirectory across toolchain roots before falling back to plain bin
@@ -196,8 +197,11 @@ name below both directories. For a custom install path, append
 `--library-dir /path/to/sdk/lib/x86_64-linux-gnu` to the Linux cooker
 command. For matched setup and query measurements, pass the CUDA
 runtime path recorded by CMake for the selected configuration as
-shown above. Without `--cudart` a standalone Linux cook checks the SDK
-pair but leaves CUDA runtime selection to the loader. CTest supplies
+shown above. The cooker puts its directory first on the loader search
+path for the probe and all measured solves. A fixed DT_RPATH can still
+win and must resolve to the same file. Without `--cudart` a standalone
+Linux cook checks the SDK pair but leaves CUDA runtime selection to
+the loader. CTest supplies
 the SDK directory and CUDA runtime automatically.
 
 Before creating the scene the cooker checks that a separate untimed

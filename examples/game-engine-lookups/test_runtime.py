@@ -50,21 +50,40 @@ def check_plugin():
 cmake_minimum_required(VERSION 3.20)
 # Provide dumpbin output without requiring Windows or loading a DLL.
 set(configured_dumpbin "${CMAKE_COMMAND}")
+set(CMAKE_OBJDUMP "host-only-objdump")
 function(execute_process)
     cmake_parse_arguments(inspect "" "OUTPUT_VARIABLE;RESULT_VARIABLE" "" ${ARGN})
+    if(fallback AND NOT "llvm-objdump" IN_LIST ARGN)
+        set(${inspect_RESULT_VARIABLE} 1 PARENT_SCOPE)
+        return()
+    endif()
     set(${inspect_RESULT_VARIABLE} 0 PARENT_SCOPE)
     set(${inspect_OUTPUT_VARIABLE}
         "Dump of file [cudart64_11.dll/plugin.dll
+         DLL Name: cudart64_12.dll
+         Export Table:
+         PhOnlineJitOpen PhOnlineJitClose PhOnlineJitCreateTable64Ex
+         PhOnlineJitIndex64 PhOnlineJitGetTableMetrics PhOnlineJitCompileTable
+         PhOnlineJitReleaseTable PhDownsizeKeys128 PhOnlineJitCreateTable128Ex
+         PhOnlineJitGetDownsizePlan128 PhOnlineJitFind128 ${batch}
          PhOnlineJitCreateTableFromDeviceKeys64Ex
          PhOnlineJitCreateTableFromDeviceKeys128Ex
          PhOnlineJitGetCudaDeviceTable
-         PhOnlineJitReleaseCudaTable
-         cudart64_12.dll" PARENT_SCOPE)
+         PhOnlineJitReleaseCudaTable" PARENT_SCOPE)
 endfunction()
 set(runtime_arch x64)
 include("${module}")
+if(check_core)
+    require_core_exports("${DLL}")
+endif()
 """, encoding="utf-8")
         common = [sys.argv[1], f"-Dmodule={module.as_posix()}", f"-DDLL={dll.as_posix()}"]
+        core = [*common, "-Dcheck_core=ON", "-Dfallback=ON"]
+        subprocess.run([*core, "-Dbatch=PhOnlineJitFind128Batch", "-P", script],
+                       check=True)
+        stale = subprocess.run([*core, "-P", script], capture_output=True)
+        if not stale.returncode or b"Cannot verify online core exports" not in stale.stderr:
+            raise ValueError("accepted a core without the 128-bit batch export")
         subprocess.run([*common, "-Druntime_name=cudart64_12.dll", "-P", script],
                        check=True)
         result = subprocess.run(

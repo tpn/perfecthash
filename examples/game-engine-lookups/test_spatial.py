@@ -73,7 +73,8 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
 
     # The SDK pair matches but the expected CUDA runtime is a distinct
     # copy. This works even when an embedded RPATH overrides the shell.
-    other = root / "other-cudart.so"
+    other = root / "runtime" / "other-cudart.so"
+    other.parent.mkdir()
     shutil.copyfile(cudart, other)
     try:
         cook(unused, exe, 256, library_dir, cudart=other, create=True)
@@ -200,6 +201,8 @@ if __name__ == "__main__":
     parser.add_argument("--shader", type=Path)
     args = parser.parse_args()
     args.bench = args.bench.resolve(strict=True)
+    if args.cudart is not None:
+        args.cudart = args.cudart.absolute()
     if args.mismatch is not None:
         args.mismatch = args.mismatch.resolve(strict=True)
     if args.library_dir is not None:
@@ -261,10 +264,11 @@ if __name__ == "__main__":
             other.mkdir()
             for lib in ("libPerfectHash.so", "libPerfectHashCuda.so"):
                 (other / lib).touch()
+            # check_cudart left a competing runtime in directory.
             settings["LD_LIBRARY_PATH"] = os.pathsep.join(filter(
-                None, (str(other), os.environ.get("LD_LIBRARY_PATH"))))
+                None, (str(other), str(directory), os.environ.get("LD_LIBRARY_PATH"))))
         with patch.dict(os.environ, settings):
-            child, _ = solver_environment(exe, args.library_dir)
+            child, _ = solver_environment(exe, args.library_dir, args.cudart)
             if "PH_VERIFY_CUDA_BATCH" in child:
                 raise ValueError("forwarded disabled verification switch")
             previous = Path.cwd()
