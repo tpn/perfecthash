@@ -42,17 +42,17 @@ dictionary_target(dictionary dictionary.cpp)
 # leave CMAKE_CROSSCOMPILING false, so test an actual host launch.
 function(check_launch language config)
     set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
-    # A nested project has no access to the parent project's targets.
-    # Keep literal and configuration-only entries unless overridden.
-    foreach(paths IN ITEMS CMAKE_BUILD_RPATH CMAKE_INSTALL_RPATH)
-        if("${${paths}}" MATCHES [[\$<TARGET_]])
-            if(DEFINED PH_PROBE_RPATH)
-                set(${paths} "${PH_PROBE_RPATH}")
-            else()
-                list(FILTER ${paths} EXCLUDE REGEX [[\$<TARGET_]])
-            endif()
-        endif()
-    endforeach()
+    # The probe has its own output directory and no project targets.
+    # Allow a literal search path even for an install-RPATH build.
+    if(DEFINED PH_PROBE_RPATH)
+        set(CMAKE_BUILD_WITH_INSTALL_RPATH OFF)
+        set(CMAKE_BUILD_RPATH "${PH_PROBE_RPATH}")
+        set(CMAKE_INSTALL_RPATH "")
+    else()
+        foreach(paths IN ITEMS CMAKE_BUILD_RPATH CMAKE_INSTALL_RPATH)
+            list(FILTER ${paths} EXCLUDE REGEX [[\$<TARGET_]])
+        endforeach()
+    endif()
     string(TOUPPER "${config}" suffix)
     list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
         "CMAKE_EXE_LINKER_FLAGS_${suffix}" CMAKE_BUILD_RPATH
@@ -84,6 +84,11 @@ function(check_launch language config)
     set(CMAKE_CROSSCOMPILING_EMULATOR "")
     unset(PH_DIRECT_LAUNCH CACHE)
     check_source_runs(${language} "${probe}" PH_DIRECT_LAUNCH)
+    if(NOT PH_DIRECT_LAUNCH)
+        message(STATUS "Skipping direct ${language} tests for '${config}': "
+            "could not build and run a host program in the probe directory. "
+            "Check the toolchain and PH_PROBE_RPATH.")
+    endif()
     set(can_launch "${PH_DIRECT_LAUNCH}" PARENT_SCOPE)
 endfunction()
 

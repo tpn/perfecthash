@@ -69,6 +69,7 @@ exec c++ "$@"
 """)
     host.chmod(0o700)
     build = root / "nvcc"
+    env = dict(os.environ, CUDACXX=nvcc, CUDAHOSTCXX=str(host))
     subprocess.run([*configure, "-B", build, "-G", "Ninja Multi-Config",
                     "-DCMAKE_CONFIGURATION_TYPES=Debug;Release",
                     "-DCMAKE_TEST_LAUNCHER=",
@@ -79,8 +80,18 @@ exec c++ "$@"
                     f"-DCMAKE_BUILD_RPATH={root};$<TARGET_FILE_DIR:dictionary>",
                     "-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-Wl,--defsym=ph_rpath=1",
                     "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=-Wl,--defsym=ph_bad_loader=1"],
-                   env=dict(os.environ, CUDACXX=nvcc, CUDAHOSTCXX=str(host)),
-                   check=True)
+                   env=env, check=True)
+    check(registrations(build, "Debug"), [*native, "dictionary.probe"])
+    check(registrations(build, "Release"), native)
+
+    # A probe's temporary directory is not the reader's output directory.
+    # A literal override must work even without target expressions.
+    reconfigure = [*configure, "-B", build, "-DCMAKE_BUILD_RPATH=",
+                   "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
+                   "-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib"]
+    subprocess.run(reconfigure, env=env, check=True)
+    check(registrations(build, "Debug"), native)
+    subprocess.run([*reconfigure, f"-DPH_PROBE_RPATH={root}"], env=env, check=True)
     check(registrations(build, "Debug"), [*native, "dictionary.probe"])
     check(registrations(build, "Release"), native)
 

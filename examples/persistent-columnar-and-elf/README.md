@@ -38,8 +38,11 @@ shared CUDA runtime. These small probes check compiler output. Running
 the actual tests still requires a working GPU for CUDA and all enabled
 dependencies such as the SDK and cuFile. The standalone probes omit
 RPATH entries that reference project targets. Keep each expression
-within one list element or pass `-DPH_PROBE_RPATH=/path/to/lib` to
-replace a target-dependent list for these checks.
+within one list element. If the tools use executable-relative paths
+or target expressions, pass `-DPH_PROBE_RPATH=/path/to/lib` to use a
+literal search path in the temporary probe directories. This replaces
+the inherited paths for the checks only, including when the build uses
+the install RPATH. Global RPATH suppression still applies.
 When CMake reports cross-compilation
 or the direct launch fails, CTest can still run the C++ format test if
 `CMAKE_CROSSCOMPILING_EMULATOR` or, on CMake 3.29+, `CMAKE_TEST_LAUNCHER`
