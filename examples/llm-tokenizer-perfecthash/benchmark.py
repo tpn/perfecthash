@@ -4,14 +4,17 @@
 import argparse
 import csv
 from decimal import Decimal
+from functools import partial
 import os
 from pathlib import Path
 from statistics import median
 import sys
+from time import perf_counter_ns
 
 import numpy as np
 import regex
 
+from native import splitter
 from plan import merges, read_utf8, split, train
 from timing import timed
 
@@ -51,11 +54,11 @@ def batch(source, size):
     return records
 
 
-def prepare(pattern, records):
+def prepare(segment, records):
     blocks, offsets = [], [np.zeros(1, dtype=np.uint32)]
     base = 0
     for record in records:
-        data, ends = split(pattern, record)
+        data, ends = segment(record)
         blocks.append(data)
         offsets.append(ends[1:] + base)
         base += len(data)
@@ -83,6 +86,8 @@ def parse_args(argv=None):
     parser.add_argument("--gpu", choices=("global", "shared", "cuco", "ordered"),
                         nargs="+", action="extend", default=[])
     parser.add_argument("--hf", action="store_true")
+    parser.add_argument("--splitter", choices=("native", "regex", "both"),
+                        default="native")
     parser.add_argument("--trials", type=int, default=3)
     args = parser.parse_args(argv)
     if len(args.gpu) != len(set(args.gpu)):
@@ -105,7 +110,12 @@ def main():
     training = read_utf8(args.train) if args.train else ""
     enc = tiktoken.get_encoding(args.encoding)
     rule_ms, rules = timed(lambda: merges(enc._mergeable_ranks))
-    regex_ms, pattern = timed(lambda: regex.compile(enc._pat_str))
+    # Hold the lookup model fixed across paired splitter measurements.
+    paths = {}
+    if args.splitter in ("native", "both"):
+        paths["native"] = timed(lambda: splitter(enc))
+    if args.splitter in ("regex", "both"):
+        paths["regex"] = timed(lambda: partial(split, regex.compile(enc._pat_str)))
     if args.hf:
         hf_ms, hf = timed(lambda: hf_model(enc, rules))
     caches = [(capacity, *timed(lambda: train(enc, training, capacity)))
@@ -119,22 +129,16 @@ def main():
 
         expected = np.concatenate([np.asarray(x, dtype=np.uint32) for x in one()])
         reference = median(timed(one)[0] for _ in range(args.trials))
-        # Warm the splitter even in one-trial runs. Keep only the last
-        # measured split, since its offsets can exceed the input byte count.
-        prepare(pattern, records)
-        splits = [timed(lambda: prepare(pattern, records))[0]
-                  for _ in range(args.trials - 1)]
-        duration, (data, ends) = timed(lambda: prepare(pattern, records))
-        split_ms = median([*splits, duration])
 
         def emit(mode, setup, wall, resident="", info=None, stats=None, capacity=0,
-                 entries=0, storage=""):
+                 entries=0, storage="", path="", split_ms="", split_setup=""):
             info = info or {}
             nonlocal writer
             row = dict(encoding=enc.name, size=size, records=len(records),
                        tokens=len(expected), mode=mode, capacity=capacity,
                        entries=entries, setup_ms=setup, pass_ms=wall,
-                       split_ms=split_ms if resident != "" else "",
+                       splitter=path, split_ms=split_ms, split_setup_ms=split_setup,
+                       split_table_bytes=0x110000 if path == "native" else 0,
                        resident_ms=resident, upload_ms=info.get("upload_ms", ""),
                        download_ms=info.get("download_ms", ""),
                        fallback_bytes=info.get("fallback_bytes", ""),
@@ -169,31 +173,39 @@ def main():
                 build_ms, model = timed(lambda: Model(
                     enc._mergeable_ranks, rules, cache, mode != "scalar"))
                 extra = timed(lambda: model.prepare(mode))[0] if gpu else 0
-                setup = rule_ms + regex_ms + cache_ms + build_ms + extra
-                def run():
-                    return model.encode(data, ends, int(gpu))
-
-                actual, info = run()
-                np.testing.assert_array_equal(actual, expected)
-                del actual
-                if not gpu:
-                    stats = info
-                times, measurements = [], []
-                for _ in range(args.trials):
-                    duration, (output, sample) = timed(run)
-                    np.testing.assert_array_equal(output, expected)
-                    del output
-                    times.append(duration)
-                    measurements.append(sample)
-                wall = median(times)
-                resident = wall
-                if gpu:
-                    info = {key: median(s[key] for s in measurements) for key in info}
-                    resident = info["resident_ms"]
-                emit(mode, setup, split_ms + wall, resident, info, stats,
-                     capacity, len(cache), model.storage)
+                setup = rule_ms + cache_ms + build_ms + extra
+                samples = {name: [] for name in paths}
+                # Warm every path once, then alternate order within a pair.
+                # Include creation of the UTF-8 batch and its byte offsets.
+                order = list(paths)
+                for trial in range(args.trials + 1):
+                    for name in order:
+                        segment = paths[name][1]
+                        start = perf_counter_ns()
+                        data, ends = prepare(segment, records)
+                        middle = perf_counter_ns()
+                        actual, info = model.encode(data, ends, int(gpu))
+                        stop = perf_counter_ns()
+                        np.testing.assert_array_equal(actual, expected)
+                        del actual, data, ends
+                        if trial:
+                            samples[name].append(((stop - start) / 1e6,
+                                                  (middle - start) / 1e6,
+                                                  (stop - middle) / 1e6, info))
+                    order.reverse()
+                for name, rows in samples.items():
+                    wall, splitting, encoding, results = zip(*rows)
+                    stats = None if gpu else results[0]
+                    info = {}
+                    if gpu:
+                        info = {k: median(r[k] for r in results) for k in results[0]}
+                    cost = paths[name][0]
+                    emit(mode, setup + cost, median(wall),
+                         info["resident_ms"] if gpu else median(encoding),
+                         info, stats, capacity, len(cache), model.storage,
+                         name, median(splitting), cost)
                 del model
-        del data, ends, records, expected
+        del records, expected
 
 
 if __name__ == "__main__":

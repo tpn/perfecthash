@@ -1,12 +1,12 @@
 # Exact BPE over complete pieces
 
 This standalone C++17 consumer of PerfectHashOnlineCore uses Python for
-vocabulary preparation and regex splitting. It targets ordinary UTF-8 text
+vocabulary preparation and a native scanner for ordinary UTF-8 text
 with tiktoken 0.14.0 and the two base encodings in `verify.py`. Treat the
 low-level model constructor as an internal interface. It expects trusted
 vocabulary, cache and rule data from `plan.py` for one encoding.
 
-From the repository root with CMake 3.20+, Python 3.10+ and a C++17 compiler,
+From the repository root with CMake 3.20+, CPython 3.10+ and a C++17 compiler,
 install numpy, regex, tiktoken==0.14.0 and pybind11 in your environment. For
 a single-configuration build on Linux run
 
@@ -30,9 +30,37 @@ and 3.21 replace PYTHONPATH during tests. Install Python dependencies in
 the selected interpreter or use CMake 3.22+ to retain PYTHONPATH.
 The verification script downloads the standard vocabularies on first use
 and compares every ID with Rust tiktoken. Pass `--train TRAIN.txt TEST.txt`
-for a disjoint training corpus and held-out input. Keep the oracle check
-when changing regex or Unicode versions. The Python and Rust regex engines
-can differ.
+for a disjoint training corpus and held-out input.
+
+## Native piece boundaries
+
+Call `prepare = native.splitter(enc)` once with a stock `cl100k_base` or
+`o200k_base` encoding. Call `model.encode(*prepare(text))` on CPU or
+`model.encode(*prepare(text), 1)` after preparing the GPU model. Pass
+`prepare=prepare` to `encode_allowed` to use the same scanner between
+allowed special literals. Input strings must encode to valid UTF-8 in at
+most 2,147,483,647 bytes. Use separate calls for independent records.
+
+At setup, six one-character patterns select Unicode scalar values in
+tiktoken's Rust engine. A byte-only vocabulary makes the matched bytes
+observable. The resulting immutable class table occupies 1,114,112 bytes
+and is shared across the two encodings. This avoids depending on the
+Unicode version of Python's regex engine. The low-level scanner expects
+the trusted table from `native.unicode_classes()`.
+
+The C++ scanner reads CPython's one-, two- or four-byte characters and
+returns UTF-8 bytes with uint32 offsets starting at zero. ASCII offsets
+are already byte offsets. Other strings use the UTF-8 widths of their
+characters. The scanner implements both patterns directly, including
+the overlapping uncased letters and marks in o200k, without a per-record
+regex fallback. Keep the version pin and retest if either pattern changes.
+
+The verifier checks boundaries independently of final IDs by giving
+every substring of short test cases a unique rank. Each Rust match then
+produces exactly one ID. The original Python regex path remains available
+for comparison and cache training. Its Unicode classifications can differ.
+The benchmark checks the selected paths against Rust IDs and stops on a
+mismatch. Cache hits always require a complete, byte-verified piece.
 
 An eventual merged span cannot have had an earlier merge across its boundary.
 Removing outside merges keeps the internal rank ordering and leftmost tie
@@ -90,6 +118,8 @@ python "$example/verify.py" --train /tmp/bpe-text/train.txt \
   /tmp/bpe-text/{test.txt,code.txt,min.json,cl100k_base.txt,o200k_base.txt}
 python "$example/benchmark.py" /tmp/bpe-text/test.txt --hf \
   --gpu global shared cuco ordered --encoding o200k_base > sizes.csv
+python "$example/benchmark.py" /tmp/bpe-text/test.txt --splitter both \
+  --gpu shared cuco --encoding o200k_base --trials 5 > paired.csv
 python "$example/benchmark.py" /tmp/bpe-text/test.txt --sizes 1048576 \
   --train /tmp/bpe-text/train.txt --capacity 0 1000 10000 250000 \
   --gpu global shared cuco > cache.csv
@@ -122,6 +152,12 @@ opening sentinel and verifies complete literals before ordinary splitting.
 
 ## Reading the CSV
 
+`--splitter native` is the default. Use `regex` for the old path or
+`both` for paired trials that alternate order on the same lookup model.
+`split_setup_ms` charges the initial table construction or regex compilation
+to each applicable row. `split_table_bytes` counts only the explicit host
+class table. The separate `table_bytes` column covers lookup storage.
+
 The three command-line runners pin the CompactPilot builder to the CPU
 even when the parent shell sets `PERFECT_HASH_PILOT_CUDA=1`. The GPU
 mode selects the lookup path.
@@ -131,7 +167,8 @@ the input and pads split UTF-8 code points with spaces. Every engine sees
 the same records. Million-token single prompts are separate oracle cases.
 The multi-thread baseline requests eight threads even for a single record.
 
-- Setup starts with an already loaded encoding and includes regex compilation, rule recovery,
+- Setup starts with an already loaded encoding and includes splitter setup,
+  rule recovery,
   cache training, index construction, JIT and device setup as applicable.
   Each GPU mode builds its own RawDog host model to exclude teardown of
   the previous GPU table. CUDA initialization can accrue to the first device mode. The vocabulary
@@ -141,8 +178,9 @@ The multi-thread baseline requests eight threads even for a single record.
   Later rows in the same context reuse previously loaded kernels.
   An untimed correctness call warms the data path before each measurement.
 - The reference time is the median wall time to return Python ID lists.
-  The example's pass estimate adds the median regex split to the median
-  wall time for offsets to a NumPy ID array. GPU wall time includes allocation,
+  The example times each pass from Python strings to a NumPy ID array,
+  including UTF-8 encoding, splitting and batch assembly (`split_ms`).
+  The reported medians need not add up. GPU wall time includes allocation,
   transfers, CPU fallback and packing. MB/s and Mtokens/s use decimal units.
 - GPU resident time covers the synchronized resolver and merge kernels plus
   queue reset. Its output is sparse and may require CPU fallback. Upload

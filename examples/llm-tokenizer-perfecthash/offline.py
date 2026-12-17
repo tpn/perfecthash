@@ -12,9 +12,10 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from benchmark import batch, break_even, parse_args
+from benchmark import batch, break_even, parse_args, prepare
 from corpora import million_prompt
-from ph_bpe import Model, WordPiece
+from native import unicode_classes
+from ph_bpe import Model, WordPiece, presplit
 from plan import encode_allowed, merges, read_utf8, train
 from wordpiece import load_vocab
 
@@ -35,6 +36,37 @@ class TestModel(unittest.TestCase):
         self.vocab = {bytes([x]): 255 - x for x in range(256)}
         self.vocab.update({b'aa': 256, b'ab': 257, b'bc': 258, b'aab': 259})
         self.rules = merges(self.vocab)
+
+    def test_presplit(self):
+        table = unicode_classes()
+        for large in (False, True):
+            def scan(text):
+                return presplit(text, table, large)
+
+            for text, offsets in [
+                ("", [0]), ("a\0b", [0, 1, 3]), ("é1", [0, 2, 3]),
+                ("A中B", [0, 4, 5] if large else [0, 5]),
+                ("\r \t", [0, 1, 3] if large else [0, 3]),
+                ("a\U00011de0234", [0, 1, 5, 8]),
+                ("we'ſ", [0, 5] if large else [0, 2, 5]),
+            ]:
+                data, ends = scan(text)
+                self.assertEqual(data, text.encode())
+                self.assertEqual(ends.dtype, np.uint32)
+                self.assertEqual(ends.tolist(), offsets)
+            data, ends = prepare(scan, ["a", "ab", "😀"])
+            self.assertEqual(data, "aab😀".encode())
+            self.assertEqual(ends.tolist(), [0, 1, 3, 7])
+            model = Model(self.vocab, self.rules, {}, True)
+            expected = [158, 257, *[255 - b for b in "😀".encode()]]
+            self.assertEqual(model.encode(data, ends)[0].tolist(), expected)
+            for mode in MODES:
+                model.prepare(mode)
+                self.assertEqual(model.encode(data, ends, 1)[0].tolist(), expected)
+        with self.assertRaises(ValueError):
+            presplit("A", b"", False)
+        with self.assertRaises(UnicodeEncodeError):
+            presplit("\ud800", table, False)
 
     def test_gpu_options(self):
         flags = ["text", "--gpu", "global", "--gpu", "shared", "cuco"]

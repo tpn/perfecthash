@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compare complete output streams with the Rust tiktoken implementation."""
 import argparse
-from itertools import chain
+from itertools import accumulate, chain, product
 import os
 from pathlib import Path
 
@@ -22,6 +22,30 @@ def samples():
         yield "a" * length + "b" * length + " " * length
 
 
+def verify_boundaries(enc, prepare):
+    # A whole-piece hit for every substring exposes the Rust engine's
+    # boundaries, even if a different split gives identical BPE token IDs.
+    alphabet = "Aa'漢\u0301※1\r\n/\t "
+    cases = ["".join(x) for n in range(5) for x in product(alphabet, repeat=n)]
+    cases.extend(["A漢BCd", "a\U00011de0234", "😀\x00\u0301", "we'ſ",
+                  "a'LLb'VeC'rE", " \r\n\t ", "٢٣④𝟓", "ab\u0558c"])
+    ranks = {bytes([i]): i for i in range(256)}
+    for text in cases:
+        for i in range(len(text)):
+            for j in range(i + 1, len(text) + 1):
+                ranks.setdefault(text[i:j].encode(), len(ranks))
+    probe = tiktoken.Encoding(name="boundaries", pat_str=enc._pat_str,
+                              mergeable_ranks=ranks, special_tokens={})
+    lengths = list(map(len, ranks))
+    for text in cases:
+        ids = probe.encode_ordinary(text)
+        expected = list(accumulate(map(lengths.__getitem__, ids), initial=0))
+        data, ends = prepare(text)
+        if data != text.encode() or ends.tolist() != expected:
+            raise AssertionError((enc.name, text, ends, expected))
+    print("boundary cases", enc.name, len(cases))
+
+
 def main():
     # All lookup comparisons use the same host pilot builder.
     os.environ["PERFECT_HASH_PILOT_CUDA"] = "0"
@@ -39,6 +63,7 @@ def main():
     for name in ["cl100k_base", "o200k_base"]:
         enc = tiktoken.get_encoding(name)
         prepare = splitter(enc)
+        verify_boundaries(enc, prepare)
         vocab = enc._mergeable_ranks
         rules = merges(vocab)
         cache = train(enc, read_utf8(args.train), 250000) if args.train else {}

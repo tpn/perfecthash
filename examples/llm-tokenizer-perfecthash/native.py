@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 """Compile a table for the two tiktoken 0.14.0 pre-tokenizers."""
-from functools import partial
+from functools import cache, partial
 
 
+@cache
 def unicode_classes():
     import tiktoken
 
@@ -12,8 +13,8 @@ def unicode_classes():
     # tokenizer itself supplies the property sets, including newly assigned
     # characters. Never mix Python and Rust versions of the Unicode tables.
     ranks = {bytes([i]): i for i in range(256)}
-    scalars = "".join(map(chr, range(0xd800))) + "".join(map(chr, range(0xe000, 0x110000)))
     table = bytearray(b"." * 0x110000)
+    probes = []
     for label, pattern in [
         ("U", r"[\p{Lu}\p{Lt}]"), ("L", r"\p{Ll}"),
         ("B", r"[\p{Lm}\p{Lo}]"), ("M", r"\p{M}"),
@@ -21,8 +22,14 @@ def unicode_classes():
     ]:
         probe = tiktoken.Encoding(name="class", pat_str=pattern,
                                   mergeable_ranks=ranks, special_tokens={})
-        for ch in bytes(probe.encode_ordinary(scalars)).decode():
-            table[ord(ch)] = ord(label)
+        probes.append((ord(label), probe))
+    for start in range(0, len(table), 0x10000):
+        scalars = "".join(map(chr, range(start, start + 0x10000)))
+        if not start:
+            scalars = scalars[:0xd800] + scalars[0xe000:]  # skip surrogates
+        for label, probe in probes:
+            for ch in bytes(probe.encode_ordinary(scalars)).decode():
+                table[ord(ch)] = label
     return bytes(table)
 
 
