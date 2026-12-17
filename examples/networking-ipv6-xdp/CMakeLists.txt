@@ -235,6 +235,8 @@ if(NETWORKING_TEST_WIDE)
         add_test(NAME wide-fixtures COMMAND "${python}" -B "${scripts}/test_wide.py"
                  "$<BOOL:${NETWORKING_ABSL}>" "${keep_empty}" "${wide_launcher}" "${wide_emulator}"
                  "$<TARGET_FILE:wide-check>")
+        set_tests_properties(projected-aliases wide-fixtures PROPERTIES
+                             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
     endif()
 endif()
 
@@ -285,6 +287,7 @@ if(NETWORKING_TEST_XDP)
                      --commands "${keep_empty}"
                      "${emit_launcher}" "${emit_emulator}" "$<TARGET_FILE:emit-ipv4>"
                      "${replay_launcher}" "${replay_emulator}" "$<TARGET_FILE:replay-ipv4>")
+            set_tests_properties(${name} PROPERTIES ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
         endfunction()
         function(add_fixture_replay name fixture)
             if(NOT fixture MATCHES "^/")

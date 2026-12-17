@@ -6,6 +6,11 @@ data only by default. Use private scratch space under your control.
 The extractor and emitter need hard links. The rule generator needs
 exclusive directory rename as described below. Use a filesystem that
 supports both for the Python temporary directory and the test build.
+On Linux, if a default ACL denies both owner read and the ability to
+create files, the extractor, rule generator and XDP emitter require
+`/proc/self/fd` to repair the scratch directory. A restrictive umask
+alone needs no such repair. When a required mode change clears an
+inherited setgid bit these tools stop before publishing any files.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -149,14 +154,15 @@ build/lookup/wide-check flow104 build/rules/flows.bin
 build/lookup/wide-check flow128 build/rules/flow128.bin
 ```
 
+The CPU benchmark rejects `PERFECT_HASH_PILOT_CUDA=1` so a CUDA-enabled
+SDK cannot silently include GPU construction in a CPU setup time.
+CTest sets this variable to `0` for the wide-key and XDP tests.
+
 Use a new destination under a private directory. The single-threaded
 generator closes all four files before publishing the directory with an
 exclusive rename. This requires Windows rename semantics, Linux
 `renameat2` with `RENAME_NOREPLACE` or macOS `renameatx_np` with
 `RENAME_EXCL`, including support in the C library and filesystem.
-On Linux, if a default ACL denies both owner read and the ability
-to create files, repairing the scratch directory requires
-`/proc/self/fd`. A restrictive umask alone needs no such repair.
 An interrupted run can leave a hidden `.flows-*` directory. The four
 headerless files use network byte order and occupy 245,000,000 bytes
 at five million rows.

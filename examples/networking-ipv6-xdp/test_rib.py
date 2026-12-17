@@ -98,6 +98,12 @@ class RibTest(unittest.TestCase):
                 success = subprocess.run(command, check=True, capture_output=True, text=True)
                 count = len(expected) // (width + 1)
                 self.assertIn(f"checked {count} networks", success.stdout)
+                if os.name == "posix" and len(CHECKER) == 1:
+                    with open(os.devnull, "rb") as sink:
+                        failed = subprocess.run(command, stdout=sink,
+                                                stderr=subprocess.PIPE)
+                    self.assertEqual(failed.returncode, 1)
+                    self.assertIn(b"failed to write verification report", failed.stderr)
                 output.write_bytes(expected[:-1])
                 failure = subprocess.run(command, capture_output=True, text=True)
                 self.assertEqual(failure.returncode, 1)
@@ -178,7 +184,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 reference.write_bytes(bytes(17))
                 with new_files(output) as (stream,):
                     scratch = Path(stream.name).parent.stat()
-                    self.assertEqual(stat.S_IMODE(scratch.st_mode) & 0o777, 0o700)
+                    self.assertIn(scratch.st_mode & 0o777, (0o300, 0o700))
                     if sys.platform == "linux" and os.stat(tmp).st_mode & stat.S_ISGID:
                         self.assertTrue(scratch.st_mode & stat.S_ISGID)
                     stream.write(bytes(17))
@@ -186,6 +192,9 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 os.umask(original)
             self.assertEqual(output.stat().st_mode, reference.stat().st_mode)
             self.assertEqual(output.stat().st_gid, reference.stat().st_gid)
+            # An inherited owner ACL may also deny reading the files.
+            output.chmod(0o600)
+            reference.chmod(0o600)
             self.assertEqual(output.read_bytes(), reference.read_bytes())
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
@@ -275,6 +284,19 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 self.assertEqual((output / name).read_bytes(), b"complete")
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_moved_before_rename(self):
+        def moved(parent, source, target):
+            os.rename(source, target, src_dir_fd=parent, dst_dir_fd=parent)
+            return errno.ENOENT
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "rules"
+            with patch("make_flows.publish", moved), self.assertRaises(FileNotFoundError):
+                with rule_files(output, ("first",)) as (stream,):
+                    stream.write(b"complete")
+            self.assertEqual((output / "first").read_bytes(), b"complete")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_search_only_cwd(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -311,6 +333,16 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 control = root / "control"
                 control.mkdir()
                 output = root / "out"
+                if permissions == "---" and not os.path.isdir("/proc/self/fd"):
+                    with self.assertRaises(PermissionError):
+                        with output_directory(output):
+                            self.fail("inaccessible staging directory")
+                    with self.assertRaises(PermissionError):
+                        with new_files(root / "fixture"):
+                            self.fail("inaccessible staging directory")
+                    self.assertFalse(output.exists())
+                    self.assertFalse((root / "fixture").exists())
+                    continue
                 with output_directory(output) as fd:
                     if permissions == "-wx" and hasattr(os, "O_PATH"):
                         self.assertTrue(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_PATH)
@@ -338,21 +370,34 @@ with new_files(Path(sys.argv[1])) as (stream,):
         def without_procfs(path):
             return path != "/proc/self/fd" and isdir(path)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            output, direct = Path(tmp) / "generated", Path(tmp) / "direct"
-            original = os.umask(0o777)
-            try:
-                direct.mkdir()
-                with patch.object(os.path, "isdir", without_procfs), \
-                        patch.object(os, "chmod", side_effect=AssertionError):
-                    with rule_files(output, ("flow",)) as (stream,):
-                        stream.write(b"fixture")
-                self.assertEqual(output.stat().st_mode, direct.stat().st_mode)
-            finally:
-                os.umask(original)
-                direct.chmod(0o700)
-                if output.exists():
-                    output.chmod(0o700)
+        cases = [(0o777, False), (0o477, False)]
+        if shutil.which("setfacl"):
+            cases.append((0o777, True))
+        for mask, acl in cases:
+            with self.subTest(mask=mask, acl=acl), tempfile.TemporaryDirectory() as tmp:
+                if acl:
+                    result = subprocess.run(
+                        ["setfacl", "-m", "d:u::rwx,d:g::---,d:o::---", tmp],
+                        capture_output=True)
+                    if result.returncode:
+                        self.skipTest("temporary filesystem lacks default ACLs")
+                output, direct = Path(tmp) / "generated", Path(tmp) / "direct"
+                original = os.umask(mask)
+                try:
+                    direct.mkdir()
+                    with patch.object(os.path, "isdir", without_procfs), \
+                            patch.object(os, "chmod", side_effect=AssertionError):
+                        with rule_files(output, ("flow",)) as (stream,):
+                            stream.write(b"fixture")
+                    self.assertEqual(output.stat().st_mode, direct.stat().st_mode)
+                finally:
+                    os.umask(original)
+                    if direct.exists():
+                        direct.chmod(0o700)
+                    if output.exists():
+                        output.chmod(0o700)
+                if acl:
+                    self.assertEqual((output / "flow").read_bytes(), b"fixture")
 
     @unittest.skipUnless(sys.platform == "linux", "Linux setgid inheritance")
     def test_lost_setgid(self):

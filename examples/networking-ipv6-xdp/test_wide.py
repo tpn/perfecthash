@@ -26,6 +26,11 @@ def main():
         # defeats all four seeded 32-bit folds.
         projection = root / "projection.bin"
         benchmark = [*checker, "host128", projection, "--bench", "test", "129", "1"]
+        if len(checker) == 1:
+            rejected = subprocess.run(benchmark, capture_output=True,
+                                      env=dict(os.environ, PERFECT_HASH_PILOT_CUDA="1"))
+            if rejected.returncode != 1 or b"PERFECT_HASH_PILOT_CUDA=0" not in rejected.stderr:
+                raise ValueError("CPU measurements must reject the CUDA builder")
         exhausted = [0, *(1 << n for n in range(33)),
                      4785, 14917, 1014, 66595, 48428, 72654, 44764, 82673]
         for keys, chm in ((range(4096), True), (exhausted, False)):

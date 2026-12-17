@@ -77,6 +77,8 @@ def intended_mode(fd, mode, mask):
     # mask is already restored.
     if not mode & mask & 0o700:
         return mode
+    if not sys.platform.startswith("linux"):
+        return mode & ~(mask & 0o700)
     os.mkdir(".mode", dir_fd=fd)
     try:
         owner = os.stat(".mode", dir_fd=fd, follow_symlinks=False).st_mode
@@ -118,7 +120,7 @@ def output_directory(path, names=()):
             os.mkdir(stage, dir_fd=parent)
             mask = 0
         else:
-            with directory_mask() as mask:
+            with directory_mask(search_only=hasattr(os, "O_PATH")) as mask:
                 os.mkdir(stage, dir_fd=parent)
         created = os.stat(stage, dir_fd=parent, follow_symlinks=False)
         try:
@@ -156,11 +158,14 @@ def output_directory(path, names=()):
                     # handle would then point into the published set.
                     # Until then, cleanup can still use the descriptor if
                     # access to the parent has been revoked.
-                    private = not attempted
-                    if attempted:
-                        with suppress(OSError):
-                            current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
-                            private = os.path.samestat(created, current)
+                    try:
+                        current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
+                    except PermissionError:
+                        private = not attempted
+                    except OSError:
+                        private = False
+                    else:
+                        private = os.path.samestat(created, current)
                     if private:
                         if requested != writable:
                             with suppress(OSError):

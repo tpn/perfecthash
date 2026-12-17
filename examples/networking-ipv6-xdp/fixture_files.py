@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 
 @contextmanager
-def directory_mask():
+def directory_mask(search_only=False):
     """Allow owner access during mkdir in these single-threaded tools."""
     if os.name != "posix":
         yield 0
@@ -19,8 +19,14 @@ def directory_mask():
     # Restore the original mask before opening any fixture files.
     mask = os.umask(0o077)
     try:
-        os.umask(mask & ~0o700)
-        yield mask
+        # O_PATH lets a writer keep an inherited setgid directory
+        # with write and search but no read permission.
+        if search_only and not mask & 0o300:
+            os.umask(mask)
+            yield 0
+        else:
+            os.umask(mask & ~0o700)
+            yield mask
     finally:
         os.umask(mask)
 
@@ -66,7 +72,7 @@ def private_directory(path):
         info = path.lstat()
         # A restrictive default ACL may already allow write and search.
         # Avoid chmod in that case to retain a nonmember setgid group.
-        if info.st_mode & 0o377 != 0o300:
+        if info.st_mode & 0o777 not in (0o300, 0o700):
             with directory_handle(path, info) as fd:
                 mode = 0o700 | (info.st_mode & stat.S_ISGID)
                 os.fchmod(fd, mode)

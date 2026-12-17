@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 
+import errno
 import os
 import struct
 import subprocess
@@ -54,8 +55,10 @@ def prepare_group(directory):
         try:
             os.chown(directory, -1, group)
             break
-        except PermissionError:
-            continue
+        except OSError as error:
+            # A user namespace can expose unmapped supplementary IDs.
+            if error.errno not in (errno.EACCES, errno.EPERM, errno.EINVAL):
+                raise
     try:
         os.chmod(directory, 0o2700)
     except PermissionError:

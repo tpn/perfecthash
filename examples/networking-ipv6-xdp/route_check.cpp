@@ -515,6 +515,9 @@ void Check(const std::vector<Route> &Routes, unsigned Width)
     }
     std::cout << "checked " << Routes.size() << " networks and "
               << 2 * Routes.size() + 4096 << " addresses\n";
+    if (!std::cout.flush()) {
+        throw std::runtime_error("failed to write verification report");
+    }
 }
 
 void Test()

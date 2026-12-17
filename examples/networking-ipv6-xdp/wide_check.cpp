@@ -10,6 +10,7 @@
 #include <filesystem>
 #endif
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -504,6 +505,11 @@ try {
     if (argc != 3 && (argc != 7 || Argument(argv[3]) != "--bench")) {
         throw std::invalid_argument(
             "wide-check host128|flow104|flow128 FILE [--bench PLATFORM QUERIES REPS]");
+    }
+    // Match the SDK's exact opt-in. CPU setup costs include solving.
+    const auto Cuda = std::getenv("PERFECT_HASH_PILOT_CUDA");
+    if (argc == 7 && Cuda && std::string(Cuda) == "1") {
+        throw std::invalid_argument("set PERFECT_HASH_PILOT_CUDA=0 for CPU measurements");
     }
     const auto Family = Argument(argv[1]);
     if (Family != "host128" && Family != "flow104" && Family != "flow128") {
