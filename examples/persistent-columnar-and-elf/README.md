@@ -1,0 +1,325 @@
+# Persistent dimension dictionaries
+
+Build a CompactPilot index when writing a dimension. A reader maps a companion
+file and returns the original zero-based row for each matching uint64 key.
+The missing row is `UINT32_MAX`. Zero and `UINT64_MAX` are ordinary keys.
+The reader never constructs a hash table or generates machine code.
+
+## Standalone build
+
+Use a little-endian 64-bit system with C++17. Install the PerfectHash
+online SDK from this checkout. It must provide hash ABI 2, CompactPilot
+descriptor export and `PerfectHashCudaDeviceView.cuh`. The Linux commands
+below start at the repository root. On Windows use x64 or ARM64, paths
+representable in the system code page and a matching SDK. Native tools
+use wide file opens and extend long drive and UNC paths. Python must
+also support long paths for deeply nested staging directories. Put optional
+CUDA runtime DLLs on PATH.
+
+```sh
+cmake -S . -B build-sdk -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DCMAKE_BUILD_TYPE=Release -DPERFECTHASH_ENABLE_INSTALL=ON \
+  -DCMAKE_INSTALL_PREFIX="$PWD/sdk" -DBUILD_TESTING=OFF
+cmake --build build-sdk --target install
+cd examples/persistent-columnar-and-elf
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/../../sdk" \
+  -DCMAKE_BUILD_TYPE=Release -DPH_TEST_COLUMNAR=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The columnar test and helper require Python 3.11+ and PyArrow. Omit
+`-DPH_TEST_COLUMNAR=ON` for the C++ format test alone. The example has
+its own CMake project and adds no dependencies to the SDK.
+Python-driven tests require a native configuration. The build checks
+that it can run a small C++ executable directly, including when a macOS
+build selects another architecture. Multi-configuration generators get
+a separate launch check per configuration. Python-driven GPU tests also
+require a successful launch of a CUDA host executable linked to the selected
+shared CUDA runtime. These small probes check compiler output. Running
+the actual tests still requires a working GPU for CUDA and all enabled
+dependencies such as the SDK and cuFile. The standalone probes omit
+RPATH entries that reference project targets. Keep each expression
+within one list element. If the tools use executable-relative paths
+or target expressions, pass `-DPH_PROBE_RPATH=/path/to/lib` to use a
+literal search path in the temporary probe directories. This explicitly
+enables a build RPATH for the probes even if the tools suppress it or
+use an install RPATH. Global `CMAKE_SKIP_RPATH` still applies. The actual
+tools retain their original settings.
+When CMake reports cross-compilation
+or the direct launch fails, CTest can still run the C++ format test if
+`CMAKE_CROSSCOMPILING_EMULATOR` or, on CMake 3.29+, `CMAKE_TEST_LAUNCHER`
+supplies a runner. For native builds, leave the emulator unset or select
+CMake policy CMP0158 `NEW` to bypass emulation. The project's 3.20 policy
+baseline honors a configured emulator by default. A configured launcher
+must be able to run the target with the selected emulator settings.
+
+The columnar and benchmark tests use system temporary storage on POSIX
+and the build directory on Windows. Set `-DPH_TEST_SCRATCH=/path/to/dir`
+to use another existing writable directory. Relative paths start at the
+example source directory. The columnar fixtures need hard links and, on
+POSIX, FIFOs.
+
+On Linux with a dynamically linked GNU or Clang toolchain, CMake 3.29+,
+Ninja and Python 3.11+, run the optional registration check from a writable,
+executable build directory. Pass the SDK prefix as the argument. For the
+paths above, use `cd build` and then
+`python3 ../test_runners.py ../../../sdk`. It inspects CTest metadata
+for both Ninja generators, including an unavailable ELF interpreter and
+a runner selected only in Release. For a compiler that defaults to at
+least C++17 and accepts `-std=c++20`, append `--cxx20` to check that
+the probe preserves the caller's newer language mode.
+With the CUDA and cuFile dependencies
+below, append `--cufile` to check relative and empty fixture paths.
+With `nvcc` and a compatible `c++` on PATH, append `--nvcc` to verify
+that the CUDA host probe honors a custom Debug library path and that
+a CUDA-only loader failure in Release preserves all CPU tests. This
+fixture selects the compilers on PATH regardless of `CUDACXX` and
+`CUDAHOSTCXX`.
+
+## Write once and probe from another process
+
+```sh
+python3 -c 'import struct; open("keys", "xb").write(struct.pack("<3Q", 9, 0, 2**63))'
+python3 -c 'import struct; open("queries", "xb").write(struct.pack("<3Q", 0, 5, 9))'
+python3 columnar.py build/dictionary build keys dim.parquet
+python3 columnar.py build/dictionary probe dim.parquet queries rows
+python3 -c 'import struct; print(struct.unpack("<3I", open("rows", "rb").read()))'
+# (1, 4294967295, 0)
+```
+
+Use `dim.arrow` and a fresh output path for Arrow IPC. Input arrays are
+nonempty, headerless little-endian uint64. Build keys must be unique. The native builder
+accepts at most 4,294,967,295 keys.
+The CLI copies the raw input in bounded chunks and hashes it as it goes.
+The helper uses the staged builder input when writing the dimension to
+keep both outputs consistent. It reads the staged keys into an 8 × N byte
+buffer after the builder exits. A writer error can retain the table in
+memory through its traceback. Release errors promptly in batch jobs.
+The helper stages both files in the destination directory and uses hard
+links to publish the dictionary last. Use one publisher per path.
+The companion path is the dictionary path plus `.ph`. If a publisher dies
+between links, first confirm that it
+has stopped, the dictionary is absent and the companion belongs to that
+failed attempt. Move the orphan aside before retrying, or use a new name.
+
+The writer records SHA-256 digests of the sidecar and ordered keys in
+standard Parquet key-value metadata or Arrow schema metadata, also present
+in the IPC footer.
+
+The helper requires a nonempty uint64 key column and scans both
+inputs before probing. Decoding the key column
+catches rewrites that retain old metadata. The IPC verifier reads batches
+from the checked stream. Budget memory for the dictionary and decoded
+batch. Retaining a validation error will not pin a mapping of the input.
+Charge this linear validation cost separately.
+
+The Python probe command copies the sidecar to private temporary storage
+while hashing it. The subprocess opens that verified copy. Budget one
+extra sidecar in the system temporary directory on POSIX or beside the
+output on Windows. Use trusted directories for all files, including
+temporary files. Prevent replacement of directories and files until the
+commands finish. To avoid copying, use the native fast path on a previously
+verified pair that stays immutable.
+
+The Arrow file uses one dictionary with at most 2,147,483,647 rows for
+int32 indices. The example builds those codes from a Python range.
+Include that conversion in Arrow writer timings. For Parquet, row IDs are
+logical dimension ordinals across the file, independent of row groups or
+a writer falling back to plain encoding. A lookup does not locate individual
+compressed pages or enumerate repeated fact rows.
+
+## Experimental v1 format
+
+| Region | File offset | Bytes |
+|---|---:|---:|
+| Header | 0 | 64 |
+| Packed SDK table | 64 | 4 × remaps + parts × buckets per part |
+| Full keys in slot order | next 64-byte boundary | 8 × N |
+| Original ordinals in slot order | next 64-byte boundary | 4 × N |
+| Zero padding | end of ordinals | round file up to 4096 |
+
+The header stores magic, version, endian marker, hash ABI, key count,
+partition geometry, remap count, seed, total bytes and an FNV-1a checksum
+of the preceding 56 bytes. The table holds little-endian remap words
+followed by byte pilots. The reader derives all offsets from the counts.
+It bounds the candidate slot before comparing the complete key, then
+bounds the returned ordinal.
+
+For previously verified, immutable inputs the native commands are
+`build/dictionary build keys dim.ph` and
+`build/dictionary probe dim.ph queries native-rows`. The native reader checks
+structure and header damage only. Body corruption may change answers.
+Use trusted file pairs, protect them from replacement and truncation
+through the last probe, and regenerate both files after rewriting a
+dimension. A digest does not authenticate a writer. Use new output names
+and publish completed files together. Discard partial output on failure.
+
+## Optional CUDA reader and comparisons
+
+Configure the standalone project with `-DPH_WITH_CUDA=ON` and your
+`CMAKE_CUDA_ARCHITECTURES`. With tests enabled, the CUDA tests require a
+device and Python 3.8+. Add `-DPH_WITH_CUFILE=ON` with CUDA 12.2 or
+newer, Linux cuFile (GDS 1.7 or newer) and a compatible filesystem.
+By default CMake searches the selected toolkit for cuFile. If overriding
+`CUFILE_LIBRARY`, supply a matching version. Use a fresh build directory
+when switching toolkits. For a stale cuFile path within the same toolkit,
+clear just that cached path with `-UCUFILE_LIBRARY`.
+The reader opens files without `O_DIRECT`. The cuFile test creates its
+fixture in the build directory by default. To change this, set
+`-DPH_CUFILE_TEST_DIR=/path/to/scratch` to an existing directory on a
+compatible filesystem. Relative paths start at the example source directory.
+An empty setting uses the build directory. The reader borrows pointers
+derived from one device allocation. No pointers are stored or patched in
+the file.
+
+```sh
+build/dictionary-gpu probe dim.parquet.ph queries gpu-rows
+cmp rows gpu-rows
+build/dictionary-gpu cufile dim.parquet.ph queries storage-rows
+cmp rows storage-rows
+```
+
+Both commands assume a verified, immutable companion file. The first submits
+a single `cudaMemcpyAsync` for the entire mapped image. Pageable input can
+require blocking host staging. The second uses `cuFileRead` on the same open
+file descriptor as the mapping. Success alone cannot establish a direct
+storage path because the driver can select compatibility mode.
+
+To compare with runtime-built maps, add `-DPH_WITH_ABSL=ON` with an
+installed Abseil CMake package or set `-DCUCO_ROOT=/path/to/cuCollections`
+with CUDA enabled. Set `CCCL_ROOT` if cuCollections needs a separate CCCL
+checkout. The cuco comparator was tested on Linux. With MSVC 19.44 and
+nvcc 13.5, the tested cuCollections headers failed to compile. Leave
+`CUCO_ROOT` unset to build the Windows CUDA reader independently.
+
+Benchmark tests require Python 3.8+, including the CPU-only
+Abseil test. Set `-DBUILD_TESTING=OFF` to omit tests and their dependencies.
+Build all selected targets. Use the same distinct build column,
+probe column and independent expected row file for every comparison.
+Keep these files immutable across input checks, warmup and measurement.
+
+```sh
+python3 -c 'import struct; open("oracle", "xb").write(struct.pack("<3I", 1, 2**32-1, 0))'
+build/bench mmap dim.parquet.ph queries oracle
+build/bench absl keys queries oracle
+build/bench-gpu dma dim.parquet.ph queries oracle
+build/bench-gpu cuco5 keys queries oracle
+```
+
+The cuco suffix selects a load factor from 0.4 through 0.9. This reference
+reserves the maximum key, so exclude that value from both input columns
+when comparing with cuco. Every measured pass must match the oracle.
+
+Each process runs one untimed setup and probe to warm libraries, the file
+cache and the CUDA context. The timed run starts with a fresh mapping.
+Setup includes mapping and header checks or runtime map construction.
+On the GPU it includes allocation, transfer of the index or raw keys, and
+stream synchronization. Probes and output space are already resident.
+The first pass includes any remaining faults. Eleven subsequent passes
+measure reuse. Every GPU pass includes a stream wait. Output downloads and
+oracle checks occur outside the timers between passes. The CSV reports
+nanoseconds and resident data bytes, including the complete padded sidecar,
+the Abseil object and allocation, or cuco capacity times pair size. The
+cuco example also holds 8 × N bytes of input keys during the trial. Account
+for these separately when comparing peak device allocation.
+
+For K passes, compare setup + first + (K − 1) × median resident time.
+The reader does no construction, but the writer, integrity scan and file
+cache state still matter. Measure the writer and digest policy separately.
+These warm trials exclude SQL planning, decoding and cold storage I/O.
+
+## Linux ELF symbol comparison
+
+Enable `PH_WITH_ELF` on Linux to build `elf-index` with the same online SDK
+and the sibling `examples/string-prefix-perfecthash` sources. Staging ELF64
+libraries requires Python 3.8+ and objcopy (or `--objcopy llvm-objcopy`).
+The native tests also need a linker supporting GNU hash and version
+scripts, and a runtime with `dlvsym`. Tests default to on. To build just
+the index tool without test dependencies, configure with `-DBUILD_TESTING=OFF`
+and build the `elf-index` target.
+Run these commands in `examples/persistent-columnar-and-elf` after installing
+the SDK as above. The last commands compare the versioned test objects.
+Replace them with paths to your own trusted shared libraries for a larger run.
+
+```sh
+cmake -S . -B build-elf -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/../../sdk" -DPH_WITH_ELF=ON
+cmake --build build-elf -j
+ctest --test-dir build-elf --output-on-failure
+python3 elf/stage.py build-elf/elf-index copies \
+  build-elf/libelf-owner.so build-elf/libelf-peer.so > writers.csv
+build-elf/elf-index bench 172 copies/*.so > lookups.csv
+build-elf/elf-index bench-reverse 172 copies/*.so > reversed.csv
+```
+
+The destination directory must be new. Allow room for a full copy of
+each library plus the indexes. The writer scans eligible definitions in
+`.dynsym` and validates their names against the existing GNU table. It
+constructs PhString on sorted, distinct names, checks every returned ID
+and exports its per-length byte selections. Up to eight selected bytes
+form a 64-bit projection mixed with the name length. Distinct projections
+feed one CompactPilot table. Names sharing a projection occupy a range
+in its slot order. A binary search resolves names within each range.
+The temporary PhString owner dies in the writer.
+
+`elf-index build input.so output.ph.hash` emits a position-independent
+section payload. The staging script calls objcopy on a copy to add this
+read-only, non-allocated section, then removes the separate payload.
+Existing loader behavior is unchanged.
+Only use ordinary uncompressed, immutable little-endian ELF64 shared
+objects with section headers, a dynamic string table and GNU hash.
+The reader maps each copy once for both methods. It checks section bounds,
+layout and every exported ID before the timed search. It assumes trusted
+input and stable mappings throughout. Leave the copies out of loader paths.
+
+| Component in file order | Bytes |
+|---|---:|
+| PHSYM64 header, version 1 | 32 |
+| Two-bit test within a sampled Bloom word | 8 × ceil(names / 4) |
+| PhString length, count, end-relative offsets and reserved bytes | 16 × distinct lengths |
+| Group boundaries in pilot slot order | 4 × (distinct projections + 1) |
+| Dynamic symbol indexes | 4 × names |
+| Padding relative to the section start | 0 to 63 |
+| PHSLOT64 header, remaps and pilots for a nonempty index | 64 + packed bytes |
+
+PHSLOT64 uses the dictionary header geometry and checksum with a distinct
+magic and size. Only the packed candidate data follows it. Both methods
+borrow the same ELF symbol, string and version tables. The section byte
+counts include each complete index and exclude those shared tables.
+Every candidate must pass an exact name comparison. This simulation returns
+the first eligible unversioned definition, including default versions.
+It omits hidden versions, relocation processing, namespace rules, IFUNC
+execution and other loader work. It does not measure application startup.
+
+### Reading the ELF CSV
+
+Put the owner first in the input list, followed by up to 149 peers.
+The owner needs unique Itanium-mangled exports in each tested scope.
+The late search places it last. Early moves it first with identical names.
+Mixed draws from distinct mangled exports across the scope. Shared draws
+from names defined by multiple objects. Empty pools are skipped. Every
+lookup checks both the expected object position and dynamic symbol index
+against a separate scan. Each batch samples 10,000 queries with replacement.
+At 0%, 50% or 100% query misses, negatives change a single byte and
+retain the length and `_Z` prefix. Edits alternate between the tail and
+positions across the name. All negatives are checked absent. The fraction
+`rejections / probes` counts unsuccessful object visits, including those
+in successful searches.
+
+At each scope the GNU path computes one hash and walks the mapped Bloom,
+bucket and chain arrays. The persistent path pays for one length scan and
+one shared sample of the beginning, middle and end. Each object tests its
+own mapped Bloom filter before looking up that length and its selected
+positions. Only null-terminated query pointers enter either search.
+
+Run each seed in both orders. `bench` runs GNU first and `bench-reverse`
+runs the stored index first with the same queries. Compare
+identical seed, scope, placement, miss percentage, signature, kind and pass.
+`ns` is elapsed nanoseconds for the entire record. Divide by `queries`
+for time per name. Each single hit or miss and each batch at pass zero
+follows `MADV_DONTNEED` on all private object mappings. This leaves parsed
+headers and the filesystem cache available. The five following batches use
+resident pages. Single samples include timer overhead. The CSV includes
+minor and major page fault deltas. Report writer and objcopy process times
+separately from reader probes.
