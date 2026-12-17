@@ -36,8 +36,11 @@ a separate launch check per configuration. Python-driven GPU tests also
 require a successful launch of a CUDA host executable linked to the selected
 shared CUDA runtime. These small probes check compiler output. Running
 the actual tests still requires a working GPU for CUDA and all enabled
-dependencies such as the SDK and cuFile. Use runtime search paths valid
-in standalone CMake probes. When CMake reports cross-compilation
+dependencies such as the SDK and cuFile. The standalone probes omit
+RPATH entries that reference project targets. Keep each expression
+within one list element or pass `-DPH_PROBE_RPATH=/path/to/lib` to
+replace a target-dependent list for these checks.
+When CMake reports cross-compilation
 or the direct launch fails, CTest can still run the C++ format test if
 `CMAKE_CROSSCOMPILING_EMULATOR` or, on CMake 3.29+, `CMAKE_TEST_LAUNCHER`
 supplies a runner. For native builds, leave the emulator unset or select
@@ -95,7 +98,8 @@ The writer records SHA-256 digests of the sidecar and ordered keys in
 standard Parquet key-value metadata or Arrow schema metadata, also present
 in the IPC footer.
 
-The helper scans both inputs before probing. Decoding the key column
+The helper requires a nonempty uint64 key column and scans both
+inputs before probing. Decoding the key column
 catches rewrites that retain old metadata. The IPC verifier reads batches
 from the checked stream. Budget memory for the dictionary and decoded
 batch. Retaining a validation error will not pin a mapping of the input.

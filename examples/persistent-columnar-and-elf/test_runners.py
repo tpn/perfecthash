@@ -75,7 +75,8 @@ exec c++ "$@"
                     "-DCMAKE_CROSSCOMPILING_EMULATOR=",
                     "-DPH_WITH_CUDA=ON", f"-DCMAKE_CUDA_COMPILER={nvcc}",
                     f"-DCMAKE_CUDA_HOST_COMPILER={host}",
-                    f"-DCMAKE_BUILD_RPATH={root}",
+                    "-DCMAKE_CUDA_STANDARD=03",
+                    f"-DCMAKE_BUILD_RPATH={root};$<TARGET_FILE_DIR:dictionary>",
                     "-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-Wl,--defsym=ph_rpath=1",
                     "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=-Wl,--defsym=ph_bad_loader=1"],
                    env=dict(os.environ, CUDACXX=nvcc, CUDAHOSTCXX=str(host)),
@@ -98,6 +99,8 @@ def main(prefix, root, cufile, nvcc):
                     "-DCMAKE_TEST_LAUNCHER=",
                     "-DCMAKE_CROSSCOMPILING_EMULATOR=",
                     "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CONFIGURATION_TYPES=Debug",
+                    "-DCMAKE_BUILD_RPATH=$<TARGET_FILE_DIR:dictionary>",
+                    f"-DPH_PROBE_RPATH={root}",
                     f"-DCMAKE_CXX_FLAGS_DEBUG={bad}"], check=True)
     check(registrations(single, "Release"), native)
 

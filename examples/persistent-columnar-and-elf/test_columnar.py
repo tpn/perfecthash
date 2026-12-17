@@ -68,7 +68,8 @@ class RoundTrip(unittest.TestCase):
                 self.assertIsNone(inputs[-1]())
 
         with patch("columnar.key_bytes", track):
-            result = ordered_digest(batches())
+            schema = pa.schema([("key", pa.dictionary(pa.int32(), pa.uint64()))])
+            result = ordered_digest(schema, batches())
         data = struct.pack("<2Q", 7, 9)
         self.assertEqual(result, hashlib.sha256(data).hexdigest().encode())
 
@@ -212,6 +213,36 @@ class RoundTrip(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "Missing .*digest"):
                             resolve(path)
                         scan.assert_not_called()
+
+    def test_empty_dimensions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for suffix in (".arrow", ".parquet"):
+                path = root / ("empty" + suffix)
+                publish(tool, pa.array([2, 4, 6], pa.uint64()), path)
+                (root / "queries").write_bytes(struct.pack("<Q", 4))
+                index = sidecar(path).read_bytes()
+                metadata = {
+                    DIGEST: hashlib.sha256(index).hexdigest().encode(),
+                    ORDER: hashlib.sha256(b"").hexdigest().encode(),
+                }
+                for name, kind, reason in [
+                    ("key", pa.uint64(), "nonempty"),
+                    ("key", pa.int64(), "uint64"),
+                    ("other", pa.uint64(), "one dimension column"),
+                ]:
+                    table = pa.table({name: pa.array([], kind)}, metadata=metadata)
+                    with path.open("wb") as output:
+                        if suffix == ".arrow":
+                            # Valid IPC file, no batches at all.
+                            with ipc.new_file(output, table.schema):
+                                pass
+                        else:
+                            pq.write_table(table, output)
+                    with self.assertRaisesRegex(ValueError, reason):
+                        resolve(path)
+                    with self.assertRaisesRegex(ValueError, reason):
+                        probe(tool, path, root / "queries", root / "rows")
 
     def test_invalid_ipc_batch(self):
         with tempfile.TemporaryDirectory() as temp:

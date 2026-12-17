@@ -42,6 +42,17 @@ dictionary_target(dictionary dictionary.cpp)
 # leave CMAKE_CROSSCOMPILING false, so test an actual host launch.
 function(check_launch language config)
     set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
+    # A nested project has no access to the parent project's targets.
+    # Keep literal and configuration-only entries unless overridden.
+    foreach(paths IN ITEMS CMAKE_BUILD_RPATH CMAKE_INSTALL_RPATH)
+        if("${${paths}}" MATCHES [[\$<TARGET_]])
+            if(DEFINED PH_PROBE_RPATH)
+                set(${paths} "${PH_PROBE_RPATH}")
+            else()
+                list(FILTER ${paths} EXCLUDE REGEX [[\$<TARGET_]])
+            endif()
+        endif()
+    endforeach()
     string(TOUPPER "${config}" suffix)
     list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
         "CMAKE_EXE_LINKER_FLAGS_${suffix}" CMAKE_BUILD_RPATH
@@ -52,6 +63,8 @@ function(check_launch language config)
         # The host executable needs the same runtime search path as the
         # reader when the toolkit lives outside the system paths.
         list(APPEND CMAKE_BUILD_RPATH "${CUDAToolkit_LIBRARY_DIR}")
+        set(CMAKE_CUDA_STANDARD 17)
+        set(CMAKE_CUDA_STANDARD_REQUIRED YES)
         set(CMAKE_CUDA_RUNTIME_LIBRARY Shared)
         set(CMAKE_REQUIRED_LIBRARIES CUDA::cudart)
         # Retain the runtime even with --as-needed. Take an address so
@@ -299,6 +312,7 @@ if(PH_WITH_ELF)
         add_library(elf-peer SHARED elf/exports.cpp)
         target_compile_definitions(elf-peer PRIVATE PEER)
         foreach(so IN ITEMS elf-owner elf-peer)
+            set_property(TARGET ${so} PROPERTY CXX_VISIBILITY_PRESET default)
             set(map "${CMAKE_CURRENT_SOURCE_DIR}/elf/exports.map")
             target_link_options(${so} PRIVATE
                 "LINKER:--hash-style=gnu" "LINKER:--version-script=${map}")

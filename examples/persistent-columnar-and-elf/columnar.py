@@ -27,17 +27,27 @@ def key_bytes(keys):
     return keys.buffers()[1].slice(keys.offset * 8, len(keys) * 8)
 
 
-def ordered_digest(batches):
+def ordered_digest(schema, batches):
+    # Empty IPC files may supply a schema but no batches to inspect.
+    if schema.names != ["key"]:
+        raise ValueError("Expected one dimension column")
+    kind = schema.field(0).type
+    if pa.types.is_dictionary(kind):
+        kind = kind.value_type
+    if kind != pa.uint64():
+        raise ValueError("Expected a uint64 dimension")
     checksum = hashlib.sha256()
+    count = 0
     for batch in batches:
-        if batch.schema.names != ["key"]:
-            raise ValueError("Expected one dimension column")
         keys = batch.column(0)
         if pa.types.is_dictionary(keys.type):
             keys = keys.dictionary_decode()
         checksum.update(key_bytes(keys))
+        count += len(keys)
         # Release both the decoded array and the input before advancing.
         del keys, batch
+    if not count:
+        raise ValueError("Expected a nonempty dimension")
     return checksum.hexdigest().encode("ascii")
 
 
@@ -161,12 +171,12 @@ def read_dimension(path):
                 metadata = checked_metadata(reader.schema.metadata)
                 batches = reader.num_record_batches
                 ordered = ordered_digest(
-                    reader.get_batch(i) for i in range(batches)
+                    reader.schema, (reader.get_batch(i) for i in range(batches))
                 )
         elif path.suffix == ".parquet":
             with pq.ParquetFile(stream) as reader:
                 metadata = checked_metadata(reader.metadata.metadata)
-                ordered = ordered_digest(reader.iter_batches())
+                ordered = ordered_digest(reader.schema_arrow, reader.iter_batches())
         else:
             raise ValueError("Use .parquet or .arrow")
     return metadata, ordered
