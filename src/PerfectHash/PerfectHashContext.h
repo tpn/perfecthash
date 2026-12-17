@@ -1600,15 +1600,25 @@ PhReserveProjectedAttempt(
     for (;;) {
 #ifdef PH_WINDOWS
         Previous = InterlockedCompareExchange64(&Context->Attempts, 0, 0);
-        Finished = InterlockedCompareExchange64(&Context->FinishedCount, 0, 0);
 #else
         Previous = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
-        Finished = __atomic_load_n(&Context->FinishedCount, __ATOMIC_RELAXED);
 #endif
-        if ((!Finished && Previous > Context->ResizeTableThreshold) ||
-            (Context->FixedAttempts && Previous > Context->FixedAttempts) ||
+        if ((Context->FixedAttempts && Previous > Context->FixedAttempts) ||
             (Context->MaxAttempts && Previous > Context->MaxAttempts)) {
             return 0;
+        }
+        if (Previous > Context->ResizeTableThreshold) {
+#ifdef PH_WINDOWS
+            Finished = InterlockedCompareExchange64(&Context->FinishedCount,
+                                                     0,
+                                                     0);
+#else
+            Finished = __atomic_load_n(&Context->FinishedCount,
+                                       __ATOMIC_RELAXED);
+#endif
+            if (!Finished) {
+                return 0;
+            }
         }
 
 #ifdef PH_WINDOWS

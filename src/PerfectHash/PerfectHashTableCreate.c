@@ -283,8 +283,21 @@ PhProjectionForcesCycle(
     // Let the solver report that failure. The per-word test below
     // still catches a singleton mapped to zero.
     //
+    // Free factors start odd. Single-multiply hashes can alternate
+    // parity only if the graph reaches a second attempt. With two
+    // multiplies the factors stay odd until the first raw draw.
+    //
 
-    BothOdd = ((Values[0] & Values[1] & 1u) != 0);
+    TwoMultiplies = (
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
+        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+    );
+    if (NormalizedOnly && (TwoMultiplies || Threshold == 1 || Cap == 1)) {
+        BothOdd = ((!Values[0] || (Values[0] & 1u)) &&
+                   (!Values[1] || (Values[1] & 1u)));
+    } else {
+        BothOdd = ((Values[0] & Values[1] & 1u) != 0);
+    }
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
         if (BothOdd && Keys->State.ProjectionHasCompleteOrbit) {
             return TRUE;
@@ -302,24 +315,9 @@ PhProjectionForcesCycle(
             First = Counts.Byte2;
             Second = Counts.Byte3;
         }
-        TwoMultiplies = (
-            HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
-            HashFunctionId ==
-                PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
-        );
         FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
 
-        //
-        // On two-multiply hashes a free factor stays odd throughout
-        // a normalized search. Single-multiply hashes can alternate
-        // parity even during normalized attempts.
-        //
-
-        if (TwoMultiplies && NormalizedOnly) {
-            BothOdd = ((!Values[0] || (Values[0] & 1u)) &&
-                       (!Values[1] || (Values[1] & 1u)));
-        }
         if (First && Second && BothOdd &&
             Keys->State.ProjectionHasCompleteOrbit &&
             ((First ^ Second) & 31u) == 0 &&

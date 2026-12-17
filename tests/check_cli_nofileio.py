@@ -221,6 +221,16 @@ with tempfile.TemporaryDirectory() as tmp:
     solve(create, orbit, root / "free-fifth", *pinned[:-1], *factors,
           "--DisableOddSeeds", "--GraphImpl=1", hash_name="Mulshrolate4RX")
 
+    # The high bit is fixed by both odd multipliers on attempt one.
+    # The pinned first product separates all 33 keys on the split.
+    high_bit = root / "HighBit.8.keys"
+    words = [1, 2, 3] + [1 << i for i in range(2, 32)]
+    high_bit.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
+                                  for word in words))
+    solve(create, high_bit, root / "first-draw", "--NoFileIo",
+          "--KeySizeInBytes=8", "--FixedAttempts=1", "--Seeds=0x077cb531",
+          hash_name="MultiplyShiftRX")
+
     # A forced common shift of 31 leaves only two ordinary vertices.
     # Split ranges can solve this pair even with both multipliers free.
     last = ",".join(["0"] * 31 + ["1"])
