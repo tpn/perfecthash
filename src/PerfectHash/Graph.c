@@ -5559,8 +5559,7 @@ Return Value:
     }
 #endif
 
-    if (Context->MaximumConcurrency > 1 && Context->Table->Keys &&
-        Context->Table->Keys->State.HasNewProjection) {
+    if (Context->Table->Keys && Context->Table->Keys->State.HasNewProjection) {
         Graph->Attempt = PhReserveProjectedAttempt(Context);
         if (!Graph->Attempt) {
             return PH_S_GRAPH_SOLVING_STOPPED;

@@ -1581,8 +1581,9 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
-// Skip idle graphs only when no second draw is possible. A successful
-// draw can lift the resize limit for fixed or best-graph searches.
+// Limit graph allocations to the number of draws that can run at
+// once. Before a win the resize threshold applies. Exceeding that
+// threshold requires at least one completed draw.
 //
 
 FORCEINLINE
@@ -1592,13 +1593,24 @@ PhProjectedChm01Concurrency(
     _In_ PPERFECT_HASH_KEYS Keys
     )
 {
-    if (Keys->State.HasNewProjection &&
-        (Context->FixedAttempts == 1 || Context->MaxAttempts == 1 ||
-         (FirstSolvedGraphWins(Context) &&
-          Context->ResizeTableThreshold == 1))) {
-        return 1;
+    ULONG Limit;
+
+    if (!Keys->State.HasNewProjection) {
+        return Context->MaximumConcurrency;
     }
-    return Context->MaximumConcurrency;
+
+    if (FirstSolvedGraphWins(Context)) {
+        Limit = Context->ResizeTableThreshold;
+    } else {
+        Limit = (Context->FixedAttempts ?
+                 Context->FixedAttempts : Context->MaxAttempts);
+        if (Limit > 1 && Limit > Context->ResizeTableThreshold) {
+            Limit--;
+        }
+    }
+
+    return (Limit && Limit < Context->MaximumConcurrency ?
+            Limit : Context->MaximumConcurrency);
 }
 
 //

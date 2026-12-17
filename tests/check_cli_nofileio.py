@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 def solve(exe, source, output, *flags, expected_error=0, mask="And",
-          hash_name="MultiplyShiftR", workers=1):
+          hash_name="MultiplyShiftR", workers=1, expected_draws=None):
     output.mkdir()
     args = [exe, source, output, "Chm01", hash_name, mask, str(workers),
             "--Quiet", *flags]
@@ -30,6 +30,10 @@ def solve(exe, source, output, *flags, expected_error=0, mask="And",
         row, = csv.DictReader(stream)
     if row["TableCreateResult"] != "S_OK":
         raise AssertionError(f"{args} reported {row['TableCreateResult']}")
+    if expected_draws is not None:
+        draws = (int(row["Attempts"]), int(row["SuccessfulAttempts"]))
+        if draws != expected_draws:
+            raise AssertionError(f"{args} reported {draws}, expected {expected_draws}")
     return int(row["NumberOfVertices"])
 
 
@@ -342,12 +346,15 @@ with tempfile.TemporaryDirectory() as tmp:
     # both keys separate on the only draw, even with a second worker.
     literal = root / "Literal.8.keys"
     literal.write_bytes(struct.pack("<QQ", 0, 0xffffffffffffffff))
-    args = ["--NoFileIo", "--KeySizeInBytes=8", "--FixedAttempts=1",
-            "--Seeds=0x80000001,0x80000001"]
-    solve(create, literal, root / "literal", *args, hash_name="MultiplyShiftRX",
-          workers=2, expected_error=0xE004038F)
-    solve(create, literal, root / "literal-split", *args, "--Bipartite",
-          hash_name="MultiplyShiftRX", workers=2)
+    args = ["--NoFileIo", "--KeySizeInBytes=8", "--Seeds=0x80000001,0x80000001"]
+    solve(create, literal, root / "literal", *args, "--FixedAttempts=1",
+          hash_name="MultiplyShiftRX", workers=2, expected_error=0xE004038F)
+    for workers in (1, 2, 3):
+        for budget in (1, 2):
+            solve(create, literal, root / f"literal-{workers}-{budget}", *args,
+                  "--Bipartite", "--AttemptsBeforeTableResize=1",
+                  f"--FixedAttempts={budget}", hash_name="MultiplyShiftRX",
+                  workers=workers, expected_draws=(budget, budget))
 
     # A nonzero original minimum can become zero only after projection.
     # Exercise the shared solver selection through the file-backed CLI.

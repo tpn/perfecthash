@@ -1817,8 +1817,7 @@ SolverFinished:
         //      harmless).
         //
 
-        if (Context->MaximumConcurrency > 1 &&
-            Context->Table->Keys->State.HasNewProjection &&
+        if (Context->Table->Keys->State.HasNewProjection &&
             PhFinishProjectedAttempts(Context)) {
             if (!SetEvent(Context->TryLargerTableSizeEvent)) {
                 SYS_ERROR(SetEvent);
