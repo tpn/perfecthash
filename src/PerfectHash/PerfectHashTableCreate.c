@@ -169,6 +169,10 @@ PhProjectionForcesCycle(
     BYTE Second = 0;
     PULONG Words;
     ULARGE_INTEGER Pair;
+    ULONG Cap = Context->FixedAttempts ?
+                Context->FixedAttempts : Context->MaxAttempts;
+    ULONG Threshold = Context->ResizeTableThreshold;
+    BOOLEAN NormalizedOnly;
     BOOLEAN BothOdd;
     BOOLEAN TwoMultiplies;
     BOOLEAN FirstErased = FALSE;
@@ -234,6 +238,19 @@ PhProjectionForcesCycle(
     }
 
     //
+    // GraphLoadNewSeeds admits the first raw draw at attempt 68.
+    // Only Chm02 and serial Chm01 can bound the reserved attempt.
+    // Concurrent Chm01 workers can pass either stop condition.
+    //
+
+    NormalizedOnly = (
+        !IsDisableOddSeeds(Table) && !Table->CuAttemptStride &&
+        ((Threshold && Threshold < 68) || (Cap && Cap < 68)) &&
+        (Table->AlgorithmId == PerfectHashChm02AlgorithmId ||
+         Context->MaximumConcurrency == 1)
+    );
+
+    //
     // Multiplication commutes across a fixed zero rotation. If only
     // the last multiplier is pinned, put it first so that the zero
     // product test below also works for a free initial multiplier.
@@ -260,9 +277,6 @@ PhProjectionForcesCycle(
             PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
         FirstErased = Counts.Byte2 && !(Counts.Byte2 & 31u);
         SecondErased = Counts.Byte3 && !(Counts.Byte3 & 31u);
-    }
-    if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
-        return FALSE;
     }
 
     //
@@ -299,16 +313,16 @@ PhProjectionForcesCycle(
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
 
         //
-        // A zero first product stays zero through all later transforms.
-        // Only an even multiplier can do that for a nonzero word.
+        // On two-multiply hashes a free factor stays odd throughout
+        // a normalized search. Single-multiply hashes can alternate
+        // parity even during normalized attempts.
         //
 
-        if ((!FirstPinned && (Values[0] & 1u)) ||
-            (!SecondPinned && (Values[1] & 1u))) {
-            return FALSE;
+        if (TwoMultiplies && NormalizedOnly) {
+            BothOdd = ((!Values[0] || (Values[0] & 1u)) &&
+                       (!Values[1] || (Values[1] & 1u)));
         }
-
-        if (First && Second && FirstPinned && SecondPinned && BothOdd &&
+        if (First && Second && BothOdd &&
             Keys->State.ProjectionHasCompleteOrbit &&
             ((First ^ Second) & 31u) == 0 &&
             HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
@@ -319,13 +333,26 @@ PhProjectionForcesCycle(
 
             if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
                 !(First & 31u)) {
-                if (Values[3] & Values[4] & 1u) {
+                if (((Values[3] & 1u) || (!Values[3] && NormalizedOnly)) &&
+                    ((Values[4] & 1u) || (!Values[4] && NormalizedOnly))) {
                     return TRUE;
                 }
-            } else if (!TwoMultiplies || Values[3] == Values[4]) {
+            } else if (!TwoMultiplies ||
+                       (Values[3] && Values[3] == Values[4])) {
                 return TRUE;
             }
         }
+    }
+
+    //
+    // A zero first product stays zero through all later transforms.
+    // Only an even multiplier can do that for a nonzero word.
+    //
+
+    if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1]) ||
+        (!FirstPinned && (Values[0] & 1u)) ||
+        (!SecondPinned && (Values[1] & 1u))) {
+        return FALSE;
     }
 
     //
@@ -340,9 +367,6 @@ PhProjectionForcesCycle(
     if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
         ULONG Bits = 4;
         ULONG Shift;
-        ULONG Cap = Context->FixedAttempts ?
-                    Context->FixedAttempts : Context->MaxAttempts;
-        ULONG Threshold = Context->ResizeTableThreshold;
         ULONG Initial = Context->InitialResizes;
         ULONG Limit = Context->ResizeLimit;
         ULONGLONG Size = Table->RequestedNumberOfTableElements.QuadPart;
@@ -369,19 +393,13 @@ PhProjectionForcesCycle(
                     Limit = Initial + Available;
                 }
             }
-        } else if (Cap && Cap < Threshold) {
+        } else if (Cap && Cap < Threshold && Context->MaximumConcurrency == 1) {
             //
             // Chm01 checks growth first and resets the attempt count
-            // after a resize. Concurrent workers can overshoot the
-            // cap. Never reject an explicit ordinary-only graph on
-            // that soft limit alone.
+            // after a resize. A smaller hard cap prevents growth.
             //
 
-            if (Context->MaximumConcurrency == 1 ||
-                (Table->GraphImpl == 3 &&
-                 !Table->TableCreateFlags.UseOriginalSeededHashRoutines)) {
-                Limit = Initial;
-            }
+            Limit = Initial;
         }
         if (Size && !Initial) {
             Bits = 1;
@@ -399,19 +417,12 @@ PhProjectionForcesCycle(
         }
 
         //
-        // GraphLoadNewSeeds first admits a raw draw at attempt 68
-        // of each size. During shorter searches, independent RX
-        // counts are nonzero. MultiplyShiftR can draw at most the
-        // shift of the smallest graph. Weighted and explicit bytes
-        // are applied after normalization and keep their own domains.
+        // On normalized draws independent RX counts are nonzero.
+        // MultiplyShiftR can draw at most the shift of the smallest
+        // graph. Weighted and explicit bytes override normalization.
         //
 
-        if (!IsDisableOddSeeds(Table) && !Table->CuAttemptStride &&
-            ((Threshold && Threshold < 68) || (Cap && Cap < 68)) &&
-            (Table->AlgorithmId == PerfectHashChm02AlgorithmId ||
-             Context->MaximumConcurrency == 1 ||
-             (Table->GraphImpl == 3 &&
-              !Table->TableCreateFlags.UseOriginalSeededHashRoutines))) {
+        if (NormalizedOnly) {
             if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
                 ULONG Minimum = Initial < 31 - Bits ? Bits + Initial : 31;
 

@@ -186,6 +186,19 @@ with tempfile.TemporaryDirectory() as tmp:
               "--Seeds=1073741825,1073741825,30",
               hash_name="XorShiftMultiplyRX")
 
+    # With zero rotations, a normalized fifth seed stays odd and
+    # both products permute the pair 0x40000000 and 0xc0000000.
+    orbit = root / "Orbit.8.keys"
+    words = [1, 2, 3] + [1 << i for i in range(2, 31)] + [0xc0000000]
+    orbit.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
+                               for word in words))
+    factors = ["--Seeds=0xb8672f8d,0xeebc1449,0x00202000,1",
+               "--Rng=Philox43210", "--RngSeed=0x20261212"]
+    solve(create, orbit, root / "odd-fifth", *pinned[:-1], *factors,
+          hash_name="Mulshrolate4RX")
+    solve(create, orbit, root / "free-fifth", *pinned[:-1], *factors,
+          "--DisableOddSeeds", "--GraphImpl=1", hash_name="Mulshrolate4RX")
+
     # A forced common shift of 31 leaves only two ordinary vertices.
     # Split ranges can solve this pair even with both multipliers free.
     last = ",".join(["0"] * 31 + ["1"])
