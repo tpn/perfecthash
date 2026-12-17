@@ -31,9 +31,11 @@ Windows builds copy the matching PerfectHashOnlineCore DLL beside
 game-cpu so an older copy on PATH cannot take precedence. This also
 supports the shared-only online-rawdog-jit SDK profile. For spatial
 tests put the matching SDK and CUDA DLL directories on PATH.
-The CUDA build checks the selected PerfectHashCuda DLL exports with
-dumpbin or objdump and stages that DLL and the toolkit's shared runtime
-beside both CUDA clients. The runtime search checks the PE machine
+The CUDA build checks the selected PerfectHashCuda DLL machine type,
+exports and shared CUDA runtime dependencies for each configuration.
+A plugin with a static runtime has no cudart import. Keep dumpbin or
+objdump available for inspection. The build stages the DLL and the
+toolkit's shared runtime beside both CUDA clients. The runtime search checks the PE machine
 type and required client exports in the toolkit's architecture
 subdirectory across toolchain roots before falling back to plain bin
 directories. This includes the asynchronous allocator for SDKs built

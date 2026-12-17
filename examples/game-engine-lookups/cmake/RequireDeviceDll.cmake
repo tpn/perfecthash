@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 include("${CMAKE_CURRENT_LIST_DIR}/CheckDeviceDll.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/GameRuntime.cmake")
 if(NOT CMAKE_OBJDUMP)
     find_program(game_objdump NAMES llvm-objdump objdump)
     set(CMAKE_OBJDUMP "${game_objdump}")
@@ -15,6 +16,19 @@ function(require_device_exports dll)
     if(NOT valid)
         message(FATAL_ERROR "Cannot verify device-key exports in ${dll}. "
             "Use a matching CUDA SDK and dumpbin or objdump.")
+    endif()
+    if(runtime_arch)
+        game_machine_matches("${dll}" "${runtime_arch}" compatible)
+        if(NOT compatible)
+            message(FATAL_ERROR "Expected ${runtime_arch} device DLL in ${dll}")
+        endif()
+    endif()
+    if(runtime_name)
+        foreach(dep IN LISTS ph_cudart_imports)
+            if(NOT dep STREQUAL runtime_name)
+                message(FATAL_ERROR "${dll} imports ${dep}, expected ${runtime_name}")
+            endif()
+        endforeach()
     endif()
 endfunction()
 

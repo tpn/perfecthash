@@ -17,7 +17,7 @@ function(game_cuda_exports version result)
 endfunction()
 
 # Inspect PE headers without loading a target DLL on the build host.
-function(game_runtime_matches dll arch result)
+function(game_machine_matches dll arch result)
     set(${result} FALSE PARENT_SCOPE)
     if(NOT EXISTS "${dll}" OR IS_DIRECTORY "${dll}")
         return()
@@ -38,14 +38,16 @@ function(game_runtime_matches dll arch result)
     file(READ "${dll}" signature OFFSET ${pe} LIMIT 6 HEX)
     if((arch STREQUAL "x64" AND signature STREQUAL "504500006486") OR
        (arch STREQUAL "arm64" AND signature STREQUAL "5045000064aa"))
-        if(game_runtime_symbols)
-            ph_check_exports("${dll}" valid ${game_runtime_symbols})
-            if(NOT valid)
-                return()
-            endif()
-        endif()
         set(${result} TRUE PARENT_SCOPE)
     endif()
+endfunction()
+
+function(game_runtime_matches dll arch result)
+    game_machine_matches("${dll}" "${arch}" valid)
+    if(valid AND game_runtime_symbols)
+        ph_check_exports("${dll}" valid ${game_runtime_symbols})
+    endif()
+    set(${result} "${valid}" PARENT_SCOPE)
 endfunction()
 
 # Match prefixes with host filesystem semantics. Keep the spelling

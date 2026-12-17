@@ -196,6 +196,18 @@ if(GAME_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
     if(WIN32)
+        # CUDA 13 installs the shared runtime in an architecture subfolder.
+        # Stage it once for both clients to keep older PATH entries out.
+        set(runtime_arch x64)
+        if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
+           (NOT MSVC_CXX_ARCHITECTURE_ID AND
+            CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
+            set(runtime_arch arm64)
+        endif()
+        set(runtime_name "cudart64_${CUDAToolkit_VERSION_MAJOR}.dll")
+        if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
+            set(runtime_name "cudart64_110.dll")
+        endif()
         include(cmake/RequireDeviceDll.cmake)
     endif()
     require_game_api(PerfectHashCuda [=[
@@ -254,19 +266,6 @@ if(GAME_CUDA)
             target_compile_options(game-spatial PRIVATE -Xcompiler=/Zc:preprocessor)
             target_compile_options(game-shader-cuda PRIVATE -Xcompiler=/Zc:preprocessor)
         endif()
-        # CUDA 13 installs the shared runtime in an architecture subfolder.
-        # Stage it once for both clients to keep older PATH entries out.
-        set(runtime_arch x64)
-        if(MSVC_CXX_ARCHITECTURE_ID STREQUAL "ARM64" OR
-           (NOT MSVC_CXX_ARCHITECTURE_ID AND
-            CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
-            set(runtime_arch arm64)
-        endif()
-        set(runtime_name "cudart64_${CUDAToolkit_VERSION_MAJOR}.dll")
-        if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
-            set(runtime_name "cudart64_110.dll")
-        endif()
-        include(cmake/GameRuntime.cmake)
         game_cuda_exports("${sdk_cuda}" game_runtime_symbols)
         set(GAME_CUDART_OVERRIDE "" CACHE FILEPATH "CUDA runtime for the game clients")
         if(GAME_CUDART_DLL AND NOT GAME_CUDART_OVERRIDE)
@@ -280,15 +279,24 @@ if(GAME_CUDA)
         if(BUILD_TESTING)
             # Keep the import library unchanged and substitute another SDK
             # DLL lacking the device-key exports for the rejection case.
-            function(test_device_exports name target)
+            function(test_device_exports name target arch)
                 add_test(NAME game.dll.${name} COMMAND "${CMAKE_COMMAND}"
                     "-Dconfigured_dumpbin=${_ph_dumpbin}"
                     "-DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}"
                     "-DDLL=$<TARGET_FILE:PerfectHash::${target}>"
+                    "-Druntime_arch=${arch}" "-Druntime_name=${runtime_name}"
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/RequireDeviceDll.cmake")
             endfunction()
-            test_device_exports(matching PerfectHashCuda)
-            test_device_exports(stale PerfectHashOnlineCore)
+            test_device_exports(matching PerfectHashCuda "${runtime_arch}")
+            test_device_exports(stale PerfectHashOnlineCore "${runtime_arch}")
+            if(runtime_arch STREQUAL "x64")
+                set(other_arch arm64)
+            else()
+                set(other_arch x64)
+            endif()
+            test_device_exports(machine PerfectHashCuda "${other_arch}")
+            set_tests_properties(game.dll.machine PROPERTIES
+                PASS_REGULAR_EXPRESSION "Expected ${other_arch} device DLL")
             set_tests_properties(game.dll.stale PROPERTIES
                 PASS_REGULAR_EXPRESSION "Cannot verify device-key exports"
                 FAIL_REGULAR_EXPRESSION "Cannot inspect")

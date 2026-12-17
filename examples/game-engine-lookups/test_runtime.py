@@ -13,6 +13,33 @@ def fixture(machine):
     return b"MZ" + bytes(58) + struct.pack("<I4sH", 64, b"PE\0\0", machine)
 
 
+def inspect_tables():
+    module = Path(__file__).resolve().parent / "cmake" / "CheckDeviceDll.cmake"
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "inspect.cmake"
+        script.write_text(r"""
+cmake_minimum_required(VERSION 3.20)
+include("${module}")
+foreach(header IN ITEMS "Export Table:" "[Ordinal/Name Pointer] Table")
+    set(text "Import Tables:\n 9 ImportA\n\n${header}\r\n 1 Actual\r\n\r\nDelay Import Tables:\n 2 ImportB")
+    ph_objdump_exports("${text}" exports)
+    if(NOT exports MATCHES " Actual" OR exports MATCHES "Import")
+        message(FATAL_ERROR "Wrong export section: ${exports}")
+    endif()
+endforeach()
+ph_cudart_dependencies("  CUDART64_12.DLL\r\n  DLL Name: cudart64_13.dll\n" deps)
+if(NOT deps STREQUAL "cudart64_12.dll;cudart64_13.dll")
+    message(FATAL_ERROR "Wrong cudart imports: ${deps}")
+endif()
+ph_cudart_dependencies("  DLL Name: KERNEL32.dll\n" deps)
+if(deps)
+    message(FATAL_ERROR "Unexpected cudart import")
+endif()
+""", encoding="utf-8")
+        subprocess.run([sys.argv[1], f"-Dmodule={module.as_posix()}", "-P", script],
+                       check=True)
+
+
 def check(arch, target, foreign):
     module = Path(__file__).resolve().parent / "cmake" / "GameRuntime.cmake"
     with tempfile.TemporaryDirectory() as tmp:
@@ -146,5 +173,6 @@ def check(arch, target, foreign):
 
 
 if __name__ == "__main__":
+    inspect_tables()
     check("arm64", 0xAA64, 0x8664)
     check("x64", 0x8664, 0xAA64)
