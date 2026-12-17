@@ -239,15 +239,13 @@ PhProjectionForcesCycle(
 
     //
     // GraphLoadNewSeeds admits the first raw draw at attempt 68.
-    // Only Chm02 and serial Chm01 can bound the reserved attempt.
-    // Concurrent Chm01 workers can pass either stop condition.
+    // GraphResetForAttempt stops late Chm01 workers on projected
+    // keys. Chm02 bounds the reservation itself.
     //
 
     NormalizedOnly = (
         !IsDisableOddSeeds(Table) && !Table->CuAttemptStride &&
-        ((Threshold && Threshold < 68) || (Cap && Cap < 68)) &&
-        (Table->AlgorithmId == PerfectHashChm02AlgorithmId ||
-         Context->MaximumConcurrency == 1)
+        ((Threshold && Threshold < 68) || (Cap && Cap < 68))
     );
 
     //
@@ -393,7 +391,7 @@ PhProjectionForcesCycle(
                     Limit = Initial + Available;
                 }
             }
-        } else if (Cap && Cap < Threshold && Context->MaximumConcurrency == 1) {
+        } else if (Cap && Cap < Threshold) {
             //
             // Chm01 checks growth first and resets the attempt count
             // after a resize. A smaller hard cap prevents growth.

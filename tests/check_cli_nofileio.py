@@ -13,9 +13,9 @@ from pathlib import Path
 
 
 def solve(exe, source, output, *flags, expected_error=0, mask="And",
-          hash_name="MultiplyShiftR"):
+          hash_name="MultiplyShiftR", workers=1):
     output.mkdir()
-    args = [exe, source, output, "Chm01", hash_name, mask, "1",
+    args = [exe, source, output, "Chm01", hash_name, mask, str(workers),
             "--Quiet", *flags]
     result = subprocess.run(args, timeout=30)
     expected = expected_error if sys.platform == "win32" else expected_error & 0xff
@@ -160,24 +160,32 @@ with tempfile.TemporaryDirectory() as tmp:
           hash_name="Mulshrolate2RX")
 
     # Shift 0 loops on key 1 and shift 1 loops on key 2. No single
-    # key disqualifies both shifts.
+    # key disqualifies both shifts. Assert rejection before the draw
+    # because only one of the two choices can solve the split graph.
     shifts = ",".join(["1", "1"] + ["0"] * 30)
     solve(create, pair, root / "different-loops", *pinned[:-1],
-          f"--Seed3Byte1MaskCounts={shifts}", "--Seeds=15,31,256")
+          f"--Seed3Byte1MaskCounts={shifts}", "--Seeds=15,31,256",
+          "--GraphImpl=1", expected_error=0xE0040230)
 
     # Before the first raw draw, the free XOR shift cannot be zero.
     normalized = root / "Normalized.8.keys"
     normalized.write_bytes(struct.pack("<QQ", 0xffffffff3fffffff,
                                        0xffffffff40000000))
     shifts = ",".join("1" if n in (28, 31) else "0" for n in range(32))
-    solve(create, normalized, root / "normalized", *pinned[:-1],
-          f"--Seed3Byte2MaskCounts={shifts}", "--Seeds=1073741825,1,30",
-          hash_name="XorShiftMultiplyRX")
+    for workers in (1, 2):
+        solve(create, normalized, root / f"normalized-{workers}", *pinned[:-1],
+              f"--Seed3Byte2MaskCounts={shifts}", "--Seeds=1073741825,1,30",
+              hash_name="XorShiftMultiplyRX", workers=workers)
 
     # With raw draws available, a zero on just one leg can break
     # the loop. Keep the ordinary graph available in both modes.
     one = root / "One.8.keys"
     one.write_bytes(struct.pack("<Q", 0xffffffffffffffff))
+    for workers in (1, 2):
+        solve(create, one, root / f"short-{workers}", *pinned[:-1],
+              "--Seeds=1073741825,1073741825,30",
+              hash_name="XorShiftMultiplyRX", workers=workers)
+
     for label, limit, extra in (("periodic", 4096, []),
                                 ("raw", 67, ["--DisableOddSeeds"])):
         solve(create, one, root / label, *pinned[:-2], "--GraphImpl=1",
@@ -271,11 +279,13 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError(count)
 
     # No grow attempt can run before this solve budget expires.
-    count = solve(create, pair, root / "limited-pair", "--NoFileIo",
-                  "--KeySizeInBytes=8", pinned[-1], "--FixedAttempts=16",
-                  "--AttemptsBeforeTableResize=32", hash_name="MultiplyShiftRX")
-    if count != 16:
-        raise AssertionError(count)
+    for workers in (1, 2):
+        count = solve(create, pair, root / f"limited-pair-{workers}",
+                      "--NoFileIo", "--KeySizeInBytes=8", pinned[-1],
+                      "--FixedAttempts=16", "--AttemptsBeforeTableResize=32",
+                      hash_name="MultiplyShiftRX", workers=workers)
+        if count != 16:
+            raise AssertionError(count)
 
     # A rejected split must also close the writable size stream on failure.
     rejected = root / "Rejected.8.keys"

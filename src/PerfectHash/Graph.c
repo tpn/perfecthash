@@ -5561,6 +5561,24 @@ Return Value:
 
     Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
 
+    //
+    // Projected keys use the attempt budget to choose the graph.
+    // The worker at the boundary owns the stop or resize signal.
+    // If it is preempted, later workers must not draw more seeds
+    // or signal a resize past an earlier attempt cap.
+    //
+
+    if (Context->MaximumConcurrency > 1 &&
+        Context->Table->Keys && Context->Table->Keys->State.HasNewProjection &&
+        ((!Context->FinishedCount &&
+          Graph->Attempt - 1 > Context->ResizeTableThreshold) ||
+         (Context->FixedAttempts &&
+          Graph->Attempt - 1 > Context->FixedAttempts) ||
+         (Context->MaxAttempts &&
+          Graph->Attempt - 1 > Context->MaxAttempts))) {
+        return PH_S_GRAPH_SOLVING_STOPPED;
+    }
+
     if ((Context->FinishedCount == 0) &&
         Graph->Attempt - 1 == Context->ResizeTableThreshold) {
 
