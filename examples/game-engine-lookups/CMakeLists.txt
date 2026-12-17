@@ -226,8 +226,17 @@ if(GAME_CUDA)
         if(CUDAToolkit_VERSION_MAJOR EQUAL 11)
             set(runtime_name "cudart64_110.dll")
         endif()
+        # The same DLL basename spans multiple CUDA minor releases.
+        # Check the client calls and the CUDA 12.8 SDK stream check.
+        set(game_runtime_symbols cudaDeviceSynchronize cudaEventCreate
+            cudaEventDestroy cudaEventElapsedTime cudaEventRecord
+            cudaEventSynchronize cudaFree cudaGetErrorString cudaGetLastError
+            cudaMalloc cudaMemcpy cudaMemset cudaLaunchKernel)
+        if(sdk_cuda VERSION_GREATER_EQUAL 12.8)
+            list(APPEND game_runtime_symbols cudaStreamGetDevice)
+        endif()
         include(cmake/GameRuntime.cmake)
-        set(GAME_CUDART_DLL "" CACHE FILEPATH "CUDA runtime for the game clients")
+        set(GAME_CUDART_OVERRIDE "" CACHE FILEPATH "CUDA runtime for the game clients")
         select_game_runtime("${runtime_name}" "${runtime_arch}" cudart_dll)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${cudart_dll}")
         stage_game_runtime(game-spatial PerfectHashCuda "${cudart_dll}")
@@ -258,7 +267,7 @@ if(GAME_CUDA)
         target_compile_options(game-spatial PRIVATE
             $<$<CUDA_COMPILER_ID:NVIDIA>:--extended-lambda>)
     endif()
-    if(BUILD_TESTING)
+    if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
         execute_process(COMMAND "${Python3_EXECUTABLE}" -B -c "import numpy"
             RESULT_VARIABLE numpy_status ERROR_QUIET)

@@ -29,8 +29,9 @@ tests put the matching SDK and CUDA DLL directories on PATH.
 The CUDA build checks the selected PerfectHashCuda DLL exports with
 dumpbin or objdump and stages that DLL and the toolkit's shared runtime
 beside both CUDA clients. The runtime search checks the PE machine
-type in the toolkit's architecture subdirectory and then its bin
-directory. For split installations, set `-DGAME_CUDART_DLL=...` to
+type and required client exports in the toolkit's architecture
+subdirectory and then its bin directory. For SDKs built with CUDA
+12.8 or newer it also checks for `cudaStreamGetDevice`. For split installations, set `-DGAME_CUDART_OVERRIDE=...` to
 the full path to the matching shared CUDA runtime DLL. Keep the same
 version available on PATH for the standalone solver. Add
 `-DGAME_ABSL=ON` with an installed Abseil package for
@@ -124,7 +125,8 @@ build/rays/game-spatial build/scene 65536 7 > rays.csv &&
 For cuco add `-DCUCO_ROOT=/path/to/cucollections`. The example uses
 the toolkit's CCCL. The CUDA build was tested with Toolkit 13.5 and
 cuCollections `e7283ed941badd33cbffcf820bcc47a65545f07d`.
-Use the same CUDA device for cooking and lookup. Keep the raw solver CSV
+Use the same CUDA device for cooking and lookup. The Python CUDA tests
+launch target binaries directly and run only in native builds. Keep the raw solver CSV
 files local. They include machine information.
 
 ### Shader permutation lookup

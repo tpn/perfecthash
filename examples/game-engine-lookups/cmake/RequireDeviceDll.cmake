@@ -8,7 +8,10 @@ if(NOT CMAKE_OBJDUMP)
 endif()
 
 function(require_device_exports dll)
-    ph_check_device_dll("${dll}" valid)
+    ph_check_exports("${dll}" valid
+        PhOnlineJitCreateTableFromDeviceKeys64Ex
+        PhOnlineJitCreateTableFromDeviceKeys128Ex
+        PhOnlineJitGetCudaDeviceTable PhOnlineJitReleaseCudaTable)
     if(NOT valid)
         message(FATAL_ERROR "Cannot verify device-key exports in ${dll}. "
             "Use a matching CUDA SDK and dumpbin or objdump.")

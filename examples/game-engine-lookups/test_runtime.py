@@ -34,17 +34,31 @@ def check(arch, target, foreign):
             'if(NOT selected STREQUAL expected)\n'
             '    message(FATAL_ERROR "Wrong selection: ${selected}")\n'
             'endif()\n', encoding="utf-8")
+        # Auto-discovery used to cache GAME_CUDART_DLL. A stale cache
+        # entry must not become a user override on reconfiguration.
+        common = [sys.argv[1], f"-Dmodule={module.as_posix()}", f"-Dname={name}",
+                  f"-Darch={arch}", f"-DGAME_CUDART_DLL={first.as_posix()}"]
         for path, expected in [("", second), (override, override), (first, None)]:
             result = subprocess.run(
-                [sys.argv[1], f"-Dmodule={module.as_posix()}", f"-Dname={name}",
-                 f"-Darch={arch}", f"-DCUDAToolkit_BIN_DIR={toolkit.as_posix()}",
-                 "-DGAME_CUDART_DLL=" + (path.as_posix() if path else ""),
+                [*common, f"-DCUDAToolkit_BIN_DIR={toolkit.as_posix()}",
+                 "-DGAME_CUDART_OVERRIDE=" + (path.as_posix() if path else ""),
                  "-Dexpected=" + (expected.as_posix() if expected else ""),
                  "-P", script], capture_output=True)
             if expected is not None:
                 result.check_returncode()
-            elif not result.returncode or b"GAME_CUDART_DLL must name" not in result.stderr:
+            elif not result.returncode or b"GAME_CUDART_OVERRIDE must name" not in result.stderr:
                 raise ValueError("expected a foreign-runtime rejection")
+
+        # Identical relative paths in two toolchain roots, wrong machine first.
+        roots = [root / "first", root / "second"]
+        for folder, machine in zip(roots, (foreign, target)):
+            dll = folder / "bin" / arch / name
+            dll.parent.mkdir(parents=True)
+            dll.write_bytes(fixture(machine))
+        subprocess.run([*common, "-DCUDAToolkit_BIN_DIR=/bin",
+                        "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
+                        "-DCMAKE_FIND_ROOT_PATH=" + ";".join(r.as_posix() for r in roots),
+                        f"-Dexpected={dll.as_posix()}", "-P", script], check=True)
 
 
 if __name__ == "__main__":

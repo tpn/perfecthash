@@ -20,7 +20,7 @@ endif()
 
 # Linking against a current import library cannot detect a stale DLL.
 # Inspect the export table without loading the DLL on the build host.
-function(ph_check_device_dll dll result)
+function(ph_check_exports dll result)
     set(${result} FALSE PARENT_SCOPE)
     set(status 1)
     # At build time try the configured tool first. A different developer
@@ -32,7 +32,6 @@ function(ph_check_device_dll dll result)
             set(previous "${inspector}")
             execute_process(COMMAND "${inspector}" /nologo /exports /dependents "${dll}"
                 OUTPUT_VARIABLE exports RESULT_VARIABLE status ERROR_QUIET)
-            set(report "${exports}")
             if(status STREQUAL "0")
                 break()
             endif()
@@ -42,7 +41,6 @@ function(ph_check_device_dll dll result)
         execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C
             "${CMAKE_OBJDUMP}" -p "${dll}"
             OUTPUT_VARIABLE exports RESULT_VARIABLE status ERROR_QUIET)
-        set(report "${exports}")
         # GNU and LLVM objdump also list PE imports before the exports.
         string(FIND "${exports}" "[Ordinal/Name Pointer] Table" start)
         if(start EQUAL -1)
@@ -58,19 +56,10 @@ function(ph_check_device_dll dll result)
         message(STATUS "Cannot inspect ${dll} using dumpbin or objdump.")
         return()
     endif()
-    foreach(symbol IN ITEMS PhOnlineJitCreateTableFromDeviceKeys64Ex
-                            PhOnlineJitCreateTableFromDeviceKeys128Ex
-                            PhOnlineJitGetCudaDeviceTable PhOnlineJitReleaseCudaTable)
+    foreach(symbol IN LISTS ARGN)
         if(NOT exports MATCHES "[ \t]${symbol}([ \t\r\n]|$)")
             return()
         endif()
     endforeach()
-    if(ARGC GREATER 2)
-        # dumpbin lists plain names. Both objdump variants prefix DLL Name.
-        string(TOLOWER "${report}" report)
-        string(REGEX MATCH "[\r\n][ \t]*(dll name:[ \t]*)?(cudart64_[0-9]+[.]dll)[ \t]*[\r\n]"
-            matched "${report}")
-        set(${ARGV2} "${CMAKE_MATCH_2}" PARENT_SCOPE)
-    endif()
     set(${result} TRUE PARENT_SCOPE)
 endfunction()
