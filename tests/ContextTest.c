@@ -23,6 +23,22 @@ TestResizeTableThreshold(
     return Context->ResizeTableThreshold;
 }
 
+ULONGLONG
+TestReserveProjectedAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG Threshold,
+    _In_ ULONG Fixed,
+    _In_ ULONG Maximum,
+    _In_ ULONG Finished
+    )
+{
+    Context->ResizeTableThreshold = Threshold;
+    Context->FixedAttempts = Fixed;
+    Context->MaxAttempts = Maximum;
+    Context->FinishedCount = Finished;
+    return PhReserveProjectedAttempt(Context);
+}
+
 #ifdef PH_WINDOWS
 HANDLE
 TestLowMemoryEvent(

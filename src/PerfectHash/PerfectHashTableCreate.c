@@ -480,8 +480,26 @@ PhProjectionForcesCycle(
             continue;
         }
         for (SecondCount = 0; SecondCount < 32; SecondCount++) {
+            ULONG TrialMask = Mask;
+
             if (!(SecondChoices & (1u << SecondCount))) {
                 continue;
+            }
+
+            //
+            // A normalized free shift of S is possible only through
+            // 32 - S vertex bits. Use the largest graph admitting
+            // both draws. Pinned bytes and weights bypass the limit.
+            //
+
+            if (NormalizedOnly &&
+                HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                if (!First && !Byte1Choices) {
+                    TrialMask &= ~0u >> FirstCount;
+                }
+                if (!Second && !Byte2Choices) {
+                    TrialMask &= ~0u >> SecondCount;
+                }
             }
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
@@ -490,7 +508,7 @@ PhProjectionForcesCycle(
 
                 if ((FirstPinned || Word * Values[0] == 0) &&
                     (SecondPinned || Word * Values[1] == 0)) {
-                    Pair.QuadPart = Hash(Word, Values, Mask);
+                    Pair.QuadPart = Hash(Word, Values, TrialMask);
                     if (Pair.LowPart == Pair.HighPart) {
                         break;
                     }

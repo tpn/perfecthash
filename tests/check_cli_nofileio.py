@@ -167,6 +167,20 @@ with tempfile.TemporaryDirectory() as tmp:
           f"--Seed3Byte1MaskCounts={shifts}", "--Seeds=15,31,256",
           "--GraphImpl=1", expected_error=0xE0040230)
 
+    # Shift 25 avoids loops at 256 vertices but is available only at
+    # 128 vertices, where key 255 loops. The split peels at 128.
+    growth = root / "Growth.8.keys"
+    words = [1, 2, 3, 4, 8, 16, 32, 69, 135, 255]
+    words.extend((1 << bit) | (bit + 25) for bit in range(8, 31))
+    words.append(1 << 31)
+    growth.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
+                                for word in words))
+    count = solve(create, growth, root / "growth-shift", "--NoFileIo",
+                  "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=1",
+                  "--AttemptsBeforeTableResize=16", "--Seeds=1,0x01000001,32")
+    if count != 128:
+        raise AssertionError(count)
+
     # Before the first raw draw, the free XOR shift cannot be zero.
     normalized = root / "Normalized.8.keys"
     normalized.write_bytes(struct.pack("<QQ", 0xffffffff3fffffff,

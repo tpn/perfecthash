@@ -1581,6 +1581,54 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
+// Reserve one Chm01 attempt for a projected graph, or return zero.
+// The worker at Limit + 1 owns the stop or resize decision. Do not
+// consume later IDs while that worker is pending. An in-flight win
+// can suppress the resize, in which case the search may still need
+// the rest of its fixed or maximum attempts.
+//
+
+FORCEINLINE
+ULONGLONG
+PhReserveProjectedAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    LONGLONG Previous;
+    LONGLONG Finished;
+
+    for (;;) {
+#ifdef PH_WINDOWS
+        Previous = InterlockedCompareExchange64(&Context->Attempts, 0, 0);
+        Finished = InterlockedCompareExchange64(&Context->FinishedCount, 0, 0);
+#else
+        Previous = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
+        Finished = __atomic_load_n(&Context->FinishedCount, __ATOMIC_RELAXED);
+#endif
+        if ((!Finished && Previous > Context->ResizeTableThreshold) ||
+            (Context->FixedAttempts && Previous > Context->FixedAttempts) ||
+            (Context->MaxAttempts && Previous > Context->MaxAttempts)) {
+            return 0;
+        }
+
+#ifdef PH_WINDOWS
+        if (InterlockedCompareExchange64(&Context->Attempts,
+                                         Previous + 1,
+                                         Previous) == Previous) {
+#else
+        if (__atomic_compare_exchange_n(&Context->Attempts,
+                                        &Previous,
+                                        Previous + 1,
+                                        FALSE,
+                                        __ATOMIC_RELAXED,
+                                        __ATOMIC_RELAXED)) {
+#endif
+            return (ULONGLONG)Previous + 1;
+        }
+    }
+}
+
+//
 // Both the post-create test and JIT compilation need an in-memory table.
 // Only skip allocating and copying it when neither operation needs it.
 //

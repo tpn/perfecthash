@@ -11,6 +11,9 @@
 #include <random>
 
 extern "C" ULONG TestResizeTableThreshold(PPERFECT_HASH_CONTEXT Context);
+extern "C" ULONGLONG TestReserveProjectedAttempt(
+    PPERFECT_HASH_CONTEXT Context, ULONG Threshold, ULONG Fixed,
+    ULONG Maximum, ULONG Finished);
 #ifdef PH_WINDOWS
 extern "C" HANDLE TestLowMemoryEvent(PPERFECT_HASH_CONTEXT Context);
 #endif
@@ -223,6 +226,31 @@ TEST_F(PerfectHashArgvTests, InvalidNumArgs) {
   };
 
   EXPECT_EQ(PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS, RunTableCreate(args));
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedResizeReservation) {
+  // Pause the worker with ID 2 before its resize decision. Two late
+  // workers must leave the fixed budget available if ID 1 wins.
+  auto reserve = [&](ULONG finished) {
+    return TestReserveProjectedAttempt(context_, 1, 3, 0, finished);
+  };
+  ASSERT_EQ(reserve(0), 1u);
+  ASSERT_EQ(reserve(0), 2u);
+  EXPECT_EQ(reserve(0), 0u);
+  EXPECT_EQ(reserve(0), 0u);
+  EXPECT_EQ(reserve(1), 3u);
+  EXPECT_EQ(reserve(1), 4u);  // Fixed-attempt completion.
+  EXPECT_EQ(reserve(1), 0u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedMaximumReservation) {
+  // The maximum comes first. No later worker may signal a resize.
+  auto reserve = [&] {
+    return TestReserveProjectedAttempt(context_, 2, 0, 1, 0);
+  };
+  ASSERT_EQ(reserve(), 1u);
+  ASSERT_EQ(reserve(), 2u);
+  EXPECT_EQ(reserve(), 0u);
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
