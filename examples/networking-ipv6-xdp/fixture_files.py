@@ -26,13 +26,13 @@ def directory_mask():
 
 
 @contextmanager
-def directory_handle(path, created):
+def directory_handle(path, created, parent=None):
     """Open a new directory even if a Linux default ACL removed owner read."""
     flags = os.O_DIRECTORY | os.O_NOFOLLOW
     if not created.st_mode & stat.S_IRUSR and hasattr(os, "O_PATH"):
         # O_PATH cannot be passed to fchmod. Follow only the descriptor
         # we own, never the original name, when restoring owner access.
-        handle = os.open(path, flags | os.O_PATH)
+        handle = os.open(path, flags | os.O_PATH, dir_fd=parent)
         try:
             if not os.path.samestat(created, os.fstat(handle)):
                 raise OSError("output directory changed")
@@ -50,7 +50,7 @@ def directory_handle(path, created):
         finally:
             os.close(handle)
     else:
-        fd = os.open(path, flags | os.O_RDONLY)
+        fd = os.open(path, flags | os.O_RDONLY, dir_fd=parent)
     try:
         if not os.path.samestat(created, os.fstat(fd)):
             raise OSError("output directory changed")
@@ -72,15 +72,8 @@ def private_directory(path):
                     raise PermissionError("cannot preserve private staging mode")
 
 
-def undo_link(source, path, directory):
-    with suppress(FileNotFoundError):
-        info = os.stat(path, dir_fd=directory, follow_symlinks=False)
-        if os.path.samestat(source.stat(), info):
-            os.unlink(path, dir_fd=directory)
-
-
 @contextmanager
-def new_files(*paths, directory=None):
+def new_files(*paths):
     # A killed writer may leave scratch files. Only publish closed streams
     # and never replace a destination created while generation was running.
     scratch = ExitStack()
@@ -89,34 +82,28 @@ def new_files(*paths, directory=None):
         with ExitStack() as opened:
             files = []
             for path in paths:
-                if directory is None:
-                    dest, root = path, path.parent
-                    parent = root.stat()
-                else:
-                    # The generator creates the output directory itself.
-                    # Stage beside it under the same private parent, then
-                    # publish by descriptor even if the name is replaced.
-                    dest, root = path.name, path.parent.parent
-                    parent = os.fstat(directory)
-                with suppress(FileNotFoundError):
-                    os.stat(dest, dir_fd=directory, follow_symlinks=False)
+                if os.path.lexists(path):
                     raise FileExistsError(path)
                 with directory_mask():
-                    stage = scratch.enter_context(
-                        TemporaryDirectory(dir=root, prefix=".fixture-"))
-                private_directory(Path(stage))
-                source = Path(stage) / path.name
+                    stage = Path(scratch.enter_context(
+                        TemporaryDirectory(dir=path.parent, prefix=".fixture-")))
+                private_directory(stage)
+                source = stage / path.name
                 files.append(opened.enter_context(source.open("xb")))
+                parent = path.parent.stat()
                 if (parent.st_mode & stat.S_ISGID and
                         os.fstat(files[-1].fileno()).st_gid != parent.st_gid):
                     raise PermissionError("fixture did not inherit its parent group")
-                pending.append((source, dest))
+                pending.append((source, path))
             yield files
-        with ExitStack() as rollback:
-            for source, path in pending:
-                os.link(source, path, dst_dir_fd=directory)
-                rollback.callback(undo_link, source, path, directory)
-            rollback.pop_all()
+        # Catch a competing writer before publishing any part. A final
+        # name may change ownership immediately after link(), so never
+        # attempt to unlink a public path during rollback.
+        for _, path in pending:
+            if os.path.lexists(path):
+                raise FileExistsError(path)
+        for source, path in pending:
+            os.link(source, path)
     finally:
         # A reader can temporarily prevent deletion on Windows. Removing
         # the scratch links must not change the result of publication.

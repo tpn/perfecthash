@@ -2,9 +2,10 @@
 
 Build the standalone scalar reference with CMake 3.20+, C++17 and Python
 3.8+ for the extraction and rule generator tests. CTest uses synthetic
-data only by default. The Python temporary directory and all fixture
-output directories must support hard links. Use private scratch space
-for the tests and generators.
+data only by default. Use private scratch space under your control.
+The extractor and emitter need hard links. The rule generator needs
+exclusive directory rename as described below. Use a filesystem that
+supports both for the Python temporary directory and the test build.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -148,10 +149,14 @@ build/lookup/wide-check flow104 build/rules/flows.bin
 build/lookup/wide-check flow128 build/rules/flow128.bin
 ```
 
-Use an empty destination path under a private directory. The single-threaded
-generator needs a filesystem with hard links. It creates four headerless
-files in network byte order. Each file is published separately. Use a fresh
-directory on retry. The five-million-row fixture occupies 245,000,000 bytes.
+Use a new destination under a private directory. The single-threaded
+generator closes all four files before publishing the directory with an
+exclusive rename. This requires Windows rename semantics, Linux
+`renameat2` with `RENAME_NOREPLACE` or macOS `renameatx_np` with
+`RENAME_EXCL`, including support in the C library and filesystem.
+An interrupted run can leave a hidden `.flows-*` directory. The four
+headerless files use network byte order and occupy 245,000,000 bytes
+at five million rows.
 
 | File | Row bytes | Fields |
 |---|---:|---|
@@ -217,8 +222,8 @@ build the prefix example with `-DNETWORKING_FORCE_SORTED=ON`
 and run the `route-streams` test. For exact keys each SDK build
 includes opening a context, projection, solving, compiling with the
 automatic backend and mapping slots to input rows. Chm01 and CompactPilot
-are separate trials. A failed 32-bit projection produces a diagnostic and
-no Chm01 timing. Its cost is not part of the independent CompactPilot run.
+are separate trials. If the 32-bit projection or CHM search exhausts
+its candidates, the checker prints a diagnostic and omits Chm01 timing. Its cost is not part of the independent CompactPilot run.
 
 - For routes, uniform queries sample addresses. Zipf(1) samples a shuffled
   list of networks and fills in random host bits. The radix oracle resolves
@@ -373,8 +378,9 @@ of the same name in the working directory to catch path resolution errors.
 
 The emitter stages the header and map before publishing each with a
 hard link. Use a private directory and require a successful exit before
-using the pair. The two links are separate operations. An interruption
-can leave hidden staging files or a single complete output.
+using the pair. The two links are separate operations. A failure or
+interruption can leave hidden staging files or a single complete output.
+The emitter never removes a published name. Use fresh paths on retry.
 
 The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
 files above for the five-million-rule case and reconfigure the same build.

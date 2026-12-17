@@ -8,7 +8,8 @@ import sys
 
 def arguments(value, preserve_empty):
     # CMake list separators are unescaped semicolons outside balanced
-    # square brackets. Only the backslash immediately before a semicolon
+    # square brackets. CMake counts unmatched closing brackets too.
+    # Only the backslash immediately before a semicolon
     # is removed. An absent property is the empty list under both policies.
     if not value:
         return
@@ -45,6 +46,12 @@ if __name__ == "__main__":
     wanted = ["", "last"] if sys.argv[1] == "preserve" else ["last"]
     if child.stdout.strip() != repr(wanted):
         raise ValueError(f"unexpected child arguments {child.stdout!r}")
+
+    # Match list(LENGTH ...) and foreach(IN LISTS ...) even for
+    # unmatched brackets in the original target property.
+    for value in ("a];b;c", "a[;b;c"):
+        if list(arguments(value, False)) != [value]:
+            raise ValueError("unexpected CMake bracket splitting")
 
     for policy in ("0", "1"):
         extra = [""] if policy == "1" else []

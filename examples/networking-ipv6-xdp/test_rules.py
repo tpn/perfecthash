@@ -45,6 +45,23 @@ def synthetic_rules():
     return b"".join(addresses)
 
 
+def prepare_group(directory):
+    # Prefer a supplementary group so a dropped setgid bit is observable.
+    # BSD temporary directories can inherit a group we cannot use.
+    primary = os.getegid()
+    groups = [group for group in os.getgroups() if group != primary]
+    for group in [*groups, primary]:
+        try:
+            os.chown(directory, -1, group)
+            break
+        except PermissionError:
+            continue
+    try:
+        os.chmod(directory, 0o2700)
+    except PermissionError:
+        os.chmod(directory, 0o700)
+
+
 def test_restrictive_mask():
     if os.name != "posix":
         return
@@ -52,7 +69,7 @@ def test_restrictive_mask():
         output = Path(directory) / "rules"
         reference = Path(directory) / "reference"
         file = Path(directory) / "file"
-        os.chmod(directory, 0o2700)
+        prepare_group(directory)
         original = os.umask(0o277)
         try:
             reference.mkdir()

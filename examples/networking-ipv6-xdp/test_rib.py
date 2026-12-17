@@ -18,8 +18,9 @@ from unittest.mock import patch
 
 from extract_rib import HEADER, networks
 from fixture_files import new_files
-from make_flows import output_directory
+from make_flows import output_directory, rule_files
 from test_commands import commands
+from test_rules import prepare_group
 
 
 def record(subtype, length, prefix, count=1):
@@ -171,16 +172,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "fixture"
             reference = Path(tmp) / "reference"
-            # Prefer a supplementary group so a missing setgid bit changes
-            # the published GID even for an unprivileged test runner.
-            for group in os.getgroups():
-                if group != os.getegid():
-                    try:
-                        os.chown(tmp, -1, group)
-                    except PermissionError:
-                        continue
-                    break
-            os.chmod(tmp, 0o2700)
+            prepare_group(tmp)
             original = os.umask(0o277)
             try:
                 reference.write_bytes(bytes(17))
@@ -199,27 +191,31 @@ with new_files(Path(sys.argv[1])) as (stream,):
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_replaced_output(self):
         with tempfile.TemporaryDirectory() as tmp:
-            output, moved = Path(tmp) / "out", Path(tmp) / "moved"
+            output = Path(tmp) / "out"
             other = Path(tmp) / "other"
             other.mkdir()
             before = other.stat().st_mode
-            reference = Path(tmp) / "reference"
-            original = os.umask(0o277)
-            try:
-                reference.mkdir()
-                with self.assertRaisesRegex(OSError, "output directory changed"):
-                    with output_directory(output) as fd:
-                        output.rename(moved)
-                        output.symlink_to(other, target_is_directory=True)
-                        with new_files(output / "fixture", directory=fd) as (stream,):
-                            stream.write(b"original directory")
-            finally:
-                os.umask(original)
+            with self.assertRaises(FileExistsError):
+                with rule_files(output, ("fixture",)) as (stream,):
+                    output.symlink_to(other, target_is_directory=True)
+                    stream.write(b"private")
             self.assertEqual(other.stat().st_mode, before)
-            self.assertEqual(moved.stat().st_mode, reference.stat().st_mode)
             self.assertTrue(output.is_symlink())
             self.assertEqual(list(other.iterdir()), [])
-            self.assertEqual((moved / "fixture").read_bytes(), b"original directory")
+            self.assertEqual(set(Path(tmp).iterdir()), {output, other})
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_moved_parent_rollback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent, moved = Path(tmp) / "parent", Path(tmp) / "moved"
+            parent.mkdir()
+            output = parent / "rules"
+            with self.assertRaisesRegex(OSError, "writer failed"):
+                with rule_files(output, ("first", "second")) as files:
+                    files[0].write(b"staged")
+                    parent.rename(moved)
+                    raise OSError("writer failed")
+            self.assertEqual(list(moved.iterdir()), [])
 
     @unittest.skipUnless(hasattr(os, "listxattr"), "POSIX xattrs")
     def test_unsupported_acl(self):
@@ -249,9 +245,8 @@ with new_files(Path(sys.argv[1])) as (stream,):
             try:
                 os.chdir(cwd)
                 output = root / "rules"
-                with output_directory(output) as fd:
-                    with new_files(output / "fixture", directory=fd) as (stream,):
-                        stream.write(b"anchored")
+                with rule_files(output, ("fixture",)) as (stream,):
+                    stream.write(b"anchored")
                 self.assertTrue(os.path.samefile(".", cwd))
                 self.assertEqual((output / "fixture").read_bytes(), b"anchored")
             finally:
@@ -266,7 +261,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
         for permissions in ("r-x", "-wx", "---"):
             with self.subTest(owner=permissions), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                root.chmod(0o2700)
+                prepare_group(root)
                 acl = f"d:u::{permissions},d:g::r-x,d:o::---"
                 result = subprocess.run(["setfacl", "-m", acl, root], capture_output=True)
                 if result.returncode:
@@ -280,14 +275,14 @@ with new_files(Path(sys.argv[1])) as (stream,):
                     if permissions == "-wx" and hasattr(os, "O_PATH"):
                         self.assertTrue(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_PATH)
                         self.assertEqual(os.fstat(fd).st_mode, control.stat().st_mode)
-                    with new_files(output / "fixture", directory=fd) as (stream,):
-                        scratch = Path(stream.name).parent.stat()
-                        expected = 0o300 if permissions == "-wx" else 0o700
-                        self.assertEqual(scratch.st_mode & 0o777, expected)
-                        stream.write(b"fixture")
+                with new_files(root / "fixture") as (stream,):
+                    scratch = Path(stream.name).parent.stat()
+                    expected = 0o300 if permissions == "-wx" else 0o700
+                    self.assertEqual(scratch.st_mode & 0o777, expected)
+                    stream.write(b"fixture")
                 self.assertEqual(output.stat().st_mode, control.stat().st_mode)
                 output.chmod(0o700)
-                actual = (output / "fixture").stat()
+                actual = (root / "fixture").stat()
                 self.assertEqual(actual.st_mode, reference.stat().st_mode)
                 self.assertEqual(actual.st_gid, reference.stat().st_gid)
 
@@ -299,7 +294,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
             chmod(fd, mode & ~stat.S_ISGID)
 
         with tempfile.TemporaryDirectory() as tmp:
-            os.chmod(tmp, 0o2700)
+            prepare_group(tmp)
             if not os.stat(tmp).st_mode & stat.S_ISGID:
                 self.skipTest("filesystem lacks setgid")
             output = Path(tmp) / "out"

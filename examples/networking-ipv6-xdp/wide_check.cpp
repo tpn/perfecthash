@@ -86,6 +86,9 @@ void Check(int32_t Status)
 }
 
 struct NoProjection {};
+struct NoChmSolution : std::runtime_error {
+    NoChmSolution() : std::runtime_error("CHM search exhausted") {}
+};
 
 class Perfect {
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
@@ -111,6 +114,11 @@ public:
         Index.reset(Raw);
         if (Status == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
             throw NoProjection{};
+        }
+        // PhOnlineJitCreateTable128Ex distinguishes projection
+        // exhaustion from a CHM solver that found no solution.
+        if (!Pilot && uint32_t(Status) == 0xe0040081u) {
+            throw NoChmSolution{};
         }
         Check(Status);
         Check(PhOnlineJitGetDownsizePlan128(Raw, &Plan));
@@ -496,6 +504,8 @@ try {
         Trial.Measure<Perfect>("Chm01", false);
     } catch (const NoProjection &) {
         std::cerr << "32-bit projection exhausted, no Chm01 result\n";
+    } catch (const NoChmSolution &) {
+        std::cerr << "CHM search exhausted, no Chm01 result\n";
     }
     Trial.Measure<Perfect>("CompactPilot", true);
     if (!(std::cout << Csv.str() << std::flush)) {

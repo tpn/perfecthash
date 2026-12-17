@@ -3,14 +3,17 @@
 """Write synthetic IPv4, IPv6 and flow rule keys in network byte order."""
 
 import argparse
+import ctypes
 import errno
 import os
+import secrets
 import stat
 import struct
-from contextlib import contextmanager, suppress
+import sys
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
-from fixture_files import directory_handle, directory_mask, new_files
+from fixture_files import directory_handle, directory_mask
 
 MASK = (1 << 32) - 1
 MASK64 = (1 << 64) - 1
@@ -56,48 +59,109 @@ def has_default_acl(fd):
     try:
         return "system.posix_acl_default" in os.listxattr(fd)
     except OSError as error:
-        if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+        # A filesystem or sandbox may disallow xattr enumeration.
+        # Honor the requested umask if the ACL cannot be queried.
+        if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS,
+                               errno.EPERM, errno.EACCES):
             raise
         return False
 
 
+def publish(parent, source, target):
+    # Like the string-prefix example, require an exclusive rename.
+    # Ordinary POSIX rename can replace an existing empty directory.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        rename, exclusive = libc.renameat2, 1  # RENAME_NOREPLACE
+    elif sys.platform == "darwin" and hasattr(libc, "renameatx_np"):
+        rename, exclusive = libc.renameatx_np, 4  # RENAME_EXCL
+    else:
+        raise OSError(errno.ENOSYS, "exclusive directory rename unavailable")
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                       ctypes.c_char_p, ctypes.c_uint]
+    if rename(parent, os.fsencode(source), parent, os.fsencode(target), exclusive):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(target))
+
+
 @contextmanager
-def output_directory(path):
-    with directory_mask() as mask:
-        path.mkdir()
-    created = path.lstat()
+def output_directory(path, names=()):
+    """Expose the complete set only after all writes and closes succeed."""
+    stage = ".flows-" + secrets.token_hex(12)
+    if os.path.lexists(path):
+        raise FileExistsError(path)
+    if os.name == "nt":
+        # A Windows rename already rejects an existing destination.
+        temporary = path.with_name(stage)
+        temporary.mkdir()
+        try:
+            yield temporary
+            temporary.rename(path)
+        except BaseException:
+            for name in names:
+                with suppress(OSError):
+                    (temporary / name).unlink()
+            with suppress(OSError):
+                temporary.rmdir()
+            raise
+        return
+
+    access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    parent = os.open(path.parent, access | os.O_DIRECTORY)
     try:
-        if os.name != "posix":
-            yield None
-            return
-        with directory_handle(path, created) as fd:
-            mode = stat.S_IMODE(created.st_mode)
-            # mkdir allowed all owner bits. An inherited ACL can
-            # override this and takes precedence over the process mask.
-            if mode & 0o700 != 0o700 or (mask & 0o700 and has_default_acl(fd)):
-                mask = 0
-            requested = mode & ~(mask & 0o700)
-            writable = mode | 0o300
-            if requested != writable:
-                # A nonmember may lose inherited setgid on chmod. Detect
-                # this before publishing anything into the directory.
-                os.fchmod(fd, writable)
-                if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
-                    raise PermissionError("cannot preserve inherited setgid")
-            try:
-                yield fd
-            finally:
+        with directory_mask() as mask:
+            os.mkdir(stage, dir_fd=parent)
+        created = os.stat(stage, dir_fd=parent, follow_symlinks=False)
+        try:
+            with directory_handle(stage, created, parent) as fd:
+                mode = stat.S_IMODE(created.st_mode)
+                # A default ACL supersedes the process mask at mkdir.
+                if mode & 0o700 != 0o700 or (mask & 0o700 and has_default_acl(fd)):
+                    mask = 0
+                requested = mode & ~(mask & 0o700)
+                writable = mode | 0o300
                 if requested != writable:
-                    os.fchmod(fd, requested)
-                    if stat.S_IMODE(os.fstat(fd).st_mode) != requested:
-                        raise PermissionError("cannot restore output directory mode")
-            if not os.path.samestat(created, path.lstat()):
-                raise OSError("output directory changed")
-    except BaseException:
-        with suppress(OSError):
-            if os.path.samestat(created, path.lstat()):
-                path.rmdir()
-        raise
+                    os.fchmod(fd, writable)
+                    if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
+                        raise PermissionError("cannot preserve inherited setgid")
+                try:
+                    yield fd
+                    if requested != writable:
+                        os.fchmod(fd, requested)
+                        if stat.S_IMODE(os.fstat(fd).st_mode) != requested:
+                            raise PermissionError("cannot restore output directory mode")
+                    current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
+                    if not os.path.samestat(created, current):
+                        raise OSError("staging directory changed")
+                    publish(parent, stage, path.name)
+                except BaseException:
+                    if requested != writable:
+                        with suppress(OSError):
+                            os.fchmod(fd, writable)
+                    for name in names:
+                        with suppress(OSError):
+                            os.unlink(name, dir_fd=fd)
+                    raise
+        except BaseException:
+            with suppress(OSError):
+                current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
+                if os.path.samestat(created, current):
+                    os.rmdir(stage, dir_fd=parent)
+            raise
+    finally:
+        os.close(parent)
+
+
+@contextmanager
+def rule_files(path, names):
+    with output_directory(path, names) as stage, ExitStack() as opened:
+        def create(name):
+            if os.name == "nt":
+                return (stage / name).open("xb")
+            return open(name, "xb", opener=lambda item, flags:
+                        os.open(item, flags, 0o666, dir_fd=stage))
+
+        yield [opened.enter_context(create(name)) for name in names]
 
 
 def main():
@@ -107,17 +171,15 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.count <= 1 << 32:
         parser.error("count must be in [1, 2**32]")
-    with output_directory(args.output) as fd:
-        names = ("ipv4.bin", "flows.bin", "host128.bin", "flow128.bin")
-        paths = [args.output / name for name in names]
-        with new_files(*paths, directory=fd) as (ips, flows, hosts, tenants):
-            for index in range(args.count):
-                ip, flow = keys(index)
-                host, tenant_flow = wide_keys(index, flow)
-                ips.write(ip)
-                flows.write(flow)
-                hosts.write(host)
-                tenants.write(tenant_flow)
+    names = ("ipv4.bin", "flows.bin", "host128.bin", "flow128.bin")
+    with rule_files(args.output, names) as (ips, flows, hosts, tenants):
+        for index in range(args.count):
+            ip, flow = keys(index)
+            host, tenant_flow = wide_keys(index, flow)
+            ips.write(ip)
+            flows.write(flow)
+            hosts.write(host)
+            tenants.write(tenant_flow)
 
 
 if __name__ == "__main__":

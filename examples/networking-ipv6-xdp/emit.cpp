@@ -19,6 +19,7 @@ Abstract:
 #include <algorithm>
 #include <csignal>
 #include <cstdint>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -108,6 +109,10 @@ class StagedFile {
 public:
     StagedFile(const char *Name, const void *Data, size_t Bytes) : Final(Name)
     {
+        struct stat Existing{};
+        if (!lstat(Name, &Existing) || errno != ENOENT) {
+            throw std::runtime_error("expected a new output file");
+        }
         if (const auto Slash = std::strrchr(Name, '/')) {
             Directory.assign(Name, Slash + 1);
         }
@@ -163,14 +168,6 @@ public:
         }
     }
 
-    void Undo() const
-    {
-        struct stat Staged{}, Published{};
-        if (!lstat(Path.c_str(), &Staged) && !lstat(Final, &Published) &&
-            Staged.st_dev == Published.st_dev && Staged.st_ino == Published.st_ino) {
-            unlink(Final);
-        }
-    }
 };
 
 void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
@@ -266,13 +263,10 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
     const auto Text = Constants.str();
     const StagedFile Definitions(Header, Text.data(), Text.size());
     const StagedFile Map(Output, Image.data(), Image.size() * 4);
+    // A final name may be replaced immediately after link(). Never
+    // unlink a published path, even when the second link fails.
     Definitions.Publish();
-    try {
-        Map.Publish();
-    } catch (...) {
-        Definitions.Undo();
-        throw;
-    }
+    Map.Publish();
     std::cout << "rules=" << Keys.size() << " index_bytes=" << Bytes
               << " map_value_bytes=" << Image.size() * 4 << '\n';
 }
