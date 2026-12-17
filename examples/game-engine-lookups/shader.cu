@@ -139,11 +139,8 @@ try {
     }
 #ifdef GAME_CUDA_PATH
     RequireCudaRuntime();
-    for (const auto Name : {"PhOnlineJitOpen", "PhOnlineJitClose",
-                            "PerfectHashDllGetClassObject",
-                            "PhDownsizeKeys128"}) {
-        RequireRuntime(Name, GAME_CORE_PATH, "Shader");
-    }
+    RequireContextRuntime(GAME_CORE_PATH, "Shader");
+    RequireRuntime("PhDownsizeKeys128", GAME_CORE_PATH, "Shader");
     for (const auto Name : {"PhOnlineJitCreateTableFromDeviceKeys64Ex",
                             "PhOnlineJitCreateTableFromDeviceKeys128Ex",
                             "PhOnlineJitGetCudaDeviceTable",

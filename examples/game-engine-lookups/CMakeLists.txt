@@ -161,7 +161,8 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         function(test_interposition target backend symbol)
             target_sources(${target} PRIVATE test_interpose.cpp)
             target_compile_features(${target} PRIVATE cxx_std_17)
-            set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
+            set_target_properties(${target} PROPERTIES
+                ENABLE_EXPORTS ON CXX_VISIBILITY_PRESET default)
             target_compile_definitions(${target} PRIVATE GAME_OVERRIDE_${symbol})
             add_test(NAME game.override.${backend}.${symbol} COMMAND "${CMAKE_COMMAND}"
                 "-DBENCH=$<TARGET_FILE:${target}>" "-DCOUNT=10000" "-DEXTRA=${ARGN}"

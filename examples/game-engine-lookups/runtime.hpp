@@ -28,6 +28,18 @@ inline void RequireRuntime(const char *Symbol, const char *Expected,
     }
 }
 
+inline void RequireContextRuntime(const char *Expected, const char *Backend)
+{
+    RequireRuntime("PhOnlineJitOpen", Expected, Backend);
+    RequireRuntime("PhOnlineJitClose", Expected, Backend);
+    // A hidden factory binds internally. Only an exported definition
+    // can come from a competing SDK in the global search order.
+    constexpr auto Factory = "PerfectHashDllGetClassObject";
+    if (dlsym(RTLD_DEFAULT, Factory)) {
+        RequireRuntime(Factory, Expected, Backend);
+    }
+}
+
 #ifdef GAME_CUDART_PATH
 // A matching SDK can still load another toolkit's runtime via RUNPATH.
 // Validate the allocator and version-specific API before creating a table.
