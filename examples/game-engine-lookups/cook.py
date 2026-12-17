@@ -286,8 +286,9 @@ def stage_solver(directory, exe, cudart):
     command = [os.environ.get("GAME_CMAKE", "cmake"),
                f"-DDLL={(directory / 'PerfectHashCuda.dll').as_posix()}",
                f"-Druntime_name={name}"]
-    for option in ("configured_dumpbin", "configured_llvm_objdump",
-                   "configured_objdump", "CMAKE_OBJDUMP"):
+    for option in ("configured_dumpbin", "configured_shell_dumpbin",
+                   "configured_llvm_objdump", "configured_shell_llvm_objdump",
+                   "configured_objdump", "configured_shell_objdump", "CMAKE_OBJDUMP"):
         if tool := os.environ.get("GAME_" + option.upper()):
             command.append(f"-D{option}={tool}")
     subprocess.run([*command, "-P", inspector], check=True, timeout=60)

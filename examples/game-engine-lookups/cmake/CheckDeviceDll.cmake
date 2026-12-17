@@ -6,27 +6,22 @@ function(ph_find_inspectors)
     # Each inspector is optional even when the caller requires finds.
     set(CMAKE_FIND_REQUIRED FALSE)
     get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
-    if(NOT EXISTS "${_ph_dumpbin}")
-        unset(_ph_dumpbin CACHE)
-    endif()
-    find_program(_ph_dumpbin NAMES dumpbin HINTS "${linker_dir}")
-    # A stale linker directory or CMAKE_PROGRAM_PATH entry must not
-    # hide a working inspector on the developer shell's PATH.
-    if(NOT EXISTS "${_ph_shell_dumpbin}")
-        unset(_ph_shell_dumpbin CACHE)
-    endif()
-    find_program(_ph_shell_dumpbin NAMES dumpbin PATHS ENV PATH NO_DEFAULT_PATH)
-
-    # Honor toolchain and CMake program search paths independently of PATH.
-    foreach(name IN ITEMS llvm_objdump objdump)
-        if(NOT EXISTS "${_ph_${name}}")
-            unset(_ph_${name} CACHE)
-        endif()
-    endforeach()
-    find_program(_ph_llvm_objdump NAMES llvm-objdump)
-    find_program(_ph_objdump NAMES objdump)
-    foreach(name IN ITEMS _ph_dumpbin _ph_shell_dumpbin _ph_llvm_objdump _ph_objdump)
-        set(${name} "${${name}}" PARENT_SCOPE)
+    # Toolsets and PATH can change while a previously found executable
+    # remains on disk. Refresh both searches, including in script mode.
+    foreach(program IN ITEMS dumpbin llvm-objdump objdump)
+        string(REPLACE "-" "_" key "${program}")
+        set(primary "_ph_${key}")
+        set(shell "_ph_shell_${key}")
+        foreach(var IN ITEMS ${primary} ${shell})
+            unset(${var} CACHE)
+            set(${var} "${var}-NOTFOUND")
+        endforeach()
+        find_program(${primary} NAMES "${program}" HINTS "${linker_dir}")
+        find_program(${shell} NAMES "${program}" PATHS ENV PATH
+            NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+        foreach(var IN ITEMS ${primary} ${shell})
+            set(${var} "${${var}}" PARENT_SCOPE)
+        endforeach()
     endforeach()
 endfunction()
 ph_find_inspectors()
@@ -74,7 +69,8 @@ function(ph_check_exports dll result)
     set(status 1)
     # At build time try the configured tool first. A different developer
     # shell may have a working dumpbin even if the first one no longer runs.
-    foreach(candidate IN ITEMS configured_dumpbin _ph_dumpbin _ph_shell_dumpbin)
+    foreach(candidate IN ITEMS configured_dumpbin configured_shell_dumpbin
+            _ph_dumpbin _ph_shell_dumpbin)
         set(inspector "${${candidate}}")
         string(SHA256 id "${inspector}")
         if(EXISTS "${inspector}" AND NOT tried_dumpbin_${id})
@@ -92,8 +88,9 @@ function(ph_check_exports dll result)
         # the configured and discovered tools, then search PATH.
         # Keep paths as individual arguments even if they contain '['.
         foreach(tool IN ITEMS "${CMAKE_OBJDUMP}" "${configured_llvm_objdump}"
-                "${configured_objdump}" "${_ph_llvm_objdump}" "${_ph_objdump}"
-                llvm-objdump objdump)
+                "${configured_objdump}" "${configured_shell_llvm_objdump}"
+                "${configured_shell_objdump}" "${_ph_llvm_objdump}" "${_ph_objdump}"
+                "${_ph_shell_llvm_objdump}" "${_ph_shell_objdump}")
             if(NOT tool)
                 continue()
             endif()

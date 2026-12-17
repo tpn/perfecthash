@@ -40,6 +40,37 @@ endif()
                        check=True)
 
 
+def check_inspector_refresh():
+    module = Path(__file__).resolve().parent / "cmake" / "CheckDeviceDll.cmake"
+    with tempfile.TemporaryDirectory() as tmp:
+        name = "dumpbin.exe" if sys.platform == "win32" else "dumpbin"
+        folders = [Path(tmp) / part for part in ("first", "second")]
+        for folder in folders:
+            folder.mkdir()
+            (folder / name).touch(mode=0o755)
+        script = Path(tmp) / "refresh.cmake"
+        script.write_text(r"""
+cmake_minimum_required(VERSION 3.20)
+set(CMAKE_FIND_REQUIRED TRUE)
+set(ENV{PATH} "${first}")
+include("${module}")
+if(NOT _ph_shell_dumpbin STREQUAL "${first}/${name}")
+    message(FATAL_ERROR "Expected first inspector, got ${_ph_shell_dumpbin}")
+endif()
+set(ENV{PATH} "${second}")
+ph_find_inspectors()
+if(NOT _ph_shell_dumpbin STREQUAL "${second}/${name}")
+    message(FATAL_ERROR "Stale inspector: ${_ph_shell_dumpbin}")
+endif()
+if(NOT CMAKE_FIND_REQUIRED)
+    message(FATAL_ERROR "Changed the caller's search policy")
+endif()
+""", encoding="utf-8")
+        subprocess.run([sys.argv[1], f"-Dmodule={module.as_posix()}", f"-Dname={name}",
+                        f"-Dfirst={folders[0].as_posix()}", f"-Dsecond={folders[1].as_posix()}",
+                        "-P", script], check=True)
+
+
 def check_plugin():
     module = Path(__file__).resolve().parent / "cmake" / "RequireDeviceDll.cmake"
     with tempfile.TemporaryDirectory() as tmp:
@@ -231,6 +262,7 @@ def check(arch, target, foreign):
 
 if __name__ == "__main__":
     inspect_tables()
+    check_inspector_refresh()
     check_plugin()
     check("arm64", 0xAA64, 0x8664)
     check("x64", 0x8664, 0xAA64)

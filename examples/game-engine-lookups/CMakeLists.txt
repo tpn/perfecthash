@@ -59,23 +59,22 @@ endfunction()
 # Online-only SDK profiles export the shared CPU runtime. Keep that
 # specific DLL next to its consumer even when no relink is needed.
 function(stage_game_runtime consumer runtime)
-    set(cuda_copy "")
-    set(cuda_source "")
-    if(runtime STREQUAL "PerfectHashCuda")
-        # An override can use a differently cased source basename.
-        # Stage the canonical import name even on case-sensitive volumes.
-        set(cuda_source "${cudart_dll}")
-        set(cuda_copy COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${cuda_source}" "$<TARGET_FILE_DIR:${consumer}>/${runtime_name}")
-    endif()
     add_custom_target(${consumer}-runtime
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${consumer}>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:PerfectHash::${runtime}>" ${ARGN}
             "$<TARGET_FILE_DIR:${consumer}>"
-        ${cuda_copy}
-        DEPENDS "$<TARGET_FILE:PerfectHash::${runtime}>" ${ARGN} ${cuda_source}
+        DEPENDS "$<TARGET_FILE:PerfectHash::${runtime}>" ${ARGN}
         VERBATIM)
+    if(runtime STREQUAL "PerfectHashCuda")
+        # Keep the override path out of CMake lists. An unmatched '['
+        # in a directory name would absorb the next argument. Use the
+        # canonical import name even on case-sensitive volumes.
+        add_custom_command(TARGET ${consumer}-runtime POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${cudart_dll}" "$<TARGET_FILE_DIR:${consumer}>/${runtime_name}"
+            VERBATIM)
+    endif()
     add_dependencies(${consumer} ${consumer}-runtime)
 endfunction()
 
@@ -316,7 +315,6 @@ if(GAME_CUDA)
                 "For a split installation set GAME_CUDART_OVERRIDE explicitly.")
         endif()
         select_game_runtime("${runtime_name}" "${runtime_arch}" cudart_dll)
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${cudart_dll}")
         file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/game-cudart-$<CONFIG>.txt"
             CONTENT "${cudart_dll}\n")
         stage_game_runtime(game-spatial PerfectHashCuda)
@@ -349,8 +347,11 @@ if(GAME_CUDA)
             function(test_device_exports name target arch)
                 add_test(NAME game.dll.${name} COMMAND "${CMAKE_COMMAND}"
                     "-Dconfigured_dumpbin=${_ph_dumpbin}"
+                    "-Dconfigured_shell_dumpbin=${_ph_shell_dumpbin}"
                     "-Dconfigured_llvm_objdump=${_ph_llvm_objdump}"
+                    "-Dconfigured_shell_llvm_objdump=${_ph_shell_llvm_objdump}"
                     "-Dconfigured_objdump=${_ph_objdump}"
+                    "-Dconfigured_shell_objdump=${_ph_shell_objdump}"
                     "-DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}"
                     "-DDLL=$<TARGET_FILE:PerfectHash::${target}>"
                     "-Druntime_arch=${arch}" "-Druntime_name=${runtime_name}"
@@ -411,8 +412,12 @@ if(GAME_CUDA)
             "${CMAKE_CURRENT_SOURCE_DIR}/test_cpu.py"
             "$<TARGET_FILE:game-shader-cuda>" --cuda)
         set(test_args "")
+        if(CUCO_ROOT)
+            list(APPEND test_args --cuco)
+        endif()
         if(WIN32)
-            list(APPEND test_args "--cudart=${cudart_dll}")
+            # Use the verified staged copy in the solver test.
+            list(APPEND test_args "--cudart=$<TARGET_FILE_DIR:game-spatial>/${runtime_name}")
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             # Compile the CUDA main once for all single-symbol overrides.
@@ -465,9 +470,6 @@ if(GAME_CUDA)
                 add_dependencies(game-spatial game-shader-cuda)
             endif()
         endif()
-        if(CUCO_ROOT)
-            list(APPEND test_args --cuco)
-        endif()
         add_test(NAME game.spatial COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_spatial.py"
             "$<TARGET_FILE:PerfectHash::PerfectHashCreateExe>"
@@ -479,9 +481,16 @@ if(GAME_CUDA)
             set_property(TEST game.spatial APPEND PROPERTY ENVIRONMENT
                 "GAME_CMAKE=${CMAKE_COMMAND}"
                 "GAME_CONFIGURED_DUMPBIN=${_ph_dumpbin}"
+                "GAME_CONFIGURED_SHELL_DUMPBIN=${_ph_shell_dumpbin}"
                 "GAME_CONFIGURED_LLVM_OBJDUMP=${_ph_llvm_objdump}"
+                "GAME_CONFIGURED_SHELL_LLVM_OBJDUMP=${_ph_shell_llvm_objdump}"
                 "GAME_CONFIGURED_OBJDUMP=${_ph_objdump}"
+                "GAME_CONFIGURED_SHELL_OBJDUMP=${_ph_shell_objdump}"
                 "GAME_CMAKE_OBJDUMP=${CMAKE_OBJDUMP}")
         endif()
+    endif()
+    if(WIN32)
+        # Keep the user-provided path last in the dependency list.
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${cudart_dll}")
     endif()
 endif()

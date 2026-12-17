@@ -141,6 +141,23 @@ def check_windows_staging(root):
         if (stage / target.name).read_bytes() != b"chosen":
             raise ValueError("wrong CUDA DLL staged")
 
+    # On case-sensitive volumes two source files can collide after
+    # canonicalization. Reject the pair before invoking the inspector.
+    alias = sdk / "PerfectHashCuda.dll"
+    if not alias.exists():
+        alias.touch()
+        stage = root / "ambiguous"
+        stage.mkdir()
+        with patch("cook.subprocess.run") as run:
+            try:
+                stage_solver(stage, exe, target)
+            except ValueError as error:
+                if "ambiguous solver dependency" not in str(error):
+                    raise
+            else:
+                raise ValueError("accepted two spellings of the plugin")
+            run.assert_not_called()
+
 
 def check_diagnostics(bench, root, exe, library_dir):
     unused = root / "unused"
