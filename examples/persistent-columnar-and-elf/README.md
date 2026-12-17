@@ -41,8 +41,9 @@ must be able to run the target with the selected emulator settings.
 
 The columnar and benchmark tests use system temporary storage on POSIX
 and the build directory on Windows. Set `-DPH_TEST_SCRATCH=/path/to/dir`
-to use another writable directory. The columnar fixtures need hard links
-and, on POSIX, FIFOs.
+to use another existing writable directory. Relative paths start at the
+example source directory. The columnar fixtures need hard links and, on
+POSIX, FIFOs.
 
 ## Write once and probe from another process
 

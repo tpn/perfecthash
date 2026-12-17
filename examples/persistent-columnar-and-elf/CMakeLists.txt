@@ -54,8 +54,12 @@ set(default_scratch "")
 if(WIN32)
     set(default_scratch "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
+# A PATH cache entry interprets semicolons as list separators.
 set(PH_TEST_SCRATCH "${default_scratch}" CACHE STRING
     "Optional scratch directory for columnar and benchmark tests")
+if(NOT "${PH_TEST_SCRATCH}" STREQUAL "")
+    cmake_path(ABSOLUTE_PATH PH_TEST_SCRATCH)
+endif()
 
 set(native_tests OFF)
 if(BUILD_TESTING)
@@ -75,6 +79,11 @@ if(BUILD_TESTING)
             set_property(TARGET dictionary-test PROPERTY CROSSCOMPILING_EMULATOR "")
         endif()
         add_test(NAME dictionary.format COMMAND dictionary-test)
+        if(NOT native_tests AND POLICY CMP0158)
+            # Either runner can be conditional on the selected configuration.
+            set_property(TEST dictionary.format PROPERTY DISABLED
+                "$<NOT:$<OR:$<BOOL:${launcher}>,$<BOOL:${CMAKE_CROSSCOMPILING_EMULATOR}>>>")
+        endif()
     else()
         message(STATUS "Cannot run target tools here. Skipping dictionary tests.")
     endif()
