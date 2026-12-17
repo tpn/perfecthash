@@ -12,7 +12,7 @@ from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 from fixture_files import (cleanup_slot, directory_handle, directory_mask,
-                           output_parent, rename_new as publish)
+                           rename_new as publish, staging_area)
 
 MASK = (1 << 32) - 1
 MASK64 = (1 << 64) - 1
@@ -69,6 +69,12 @@ def intended_mode(fd, mode, mask):
         os.rmdir(".mode", dir_fd=fd)
 
 
+def set_mode(fd, mode):
+    os.fchmod(fd, mode)
+    if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
+        raise PermissionError("cannot restore output directory mode")
+
+
 @contextmanager
 def output_directory(path, names=()):
     """Expose the complete set only after all writes and closes succeed."""
@@ -91,9 +97,9 @@ def output_directory(path, names=()):
             raise
         return
 
-    with output_parent(path) as handle:
-        parent = handle.fd
-        stage = handle.base / stage
+    # A moved or replaced outer scratch name cannot redirect the source
+    # of the final rename. Both ends use the original directory handles.
+    with staging_area(path) as (_, handle, parent, _):
         # On Linux an O_PATH handle can repair a directory even when
         # owner read is denied. Let mkdir apply both ACL and umask
         # directly so no extended attribute enumeration is required.
@@ -117,15 +123,23 @@ def output_directory(path, names=()):
                 with cleanup_slot(parent, stage, fd) as discard:
                     try:
                         yield fd
+                        # Linux requires write permission to update ".."
+                        # on a directory moving between parents. Check
+                        # mode restoration before moving a read-only set.
+                        moving = requested | stat.S_IWUSR
                         if requested != writable:
-                            os.fchmod(fd, requested)
-                            if stat.S_IMODE(os.fstat(fd).st_mode) != requested:
-                                raise PermissionError("cannot restore output directory mode")
+                            set_mode(fd, requested)
+                            if moving != requested:
+                                set_mode(fd, moving)
                         current = os.stat(stage, dir_fd=parent, follow_symlinks=False)
                         if not os.path.samestat(created, current):
                             raise OSError("staging directory changed")
                         handle.check(path)
-                        publish(parent, stage, handle.base / path.name)
+                        try:
+                            publish(parent, stage, path.name, handle.fd)
+                        finally:
+                            if moving != requested:
+                                set_mode(fd, requested)
                         handle.check(path)
                         if not os.path.samestat(created, path.lstat()):
                             raise OSError("output directory changed")

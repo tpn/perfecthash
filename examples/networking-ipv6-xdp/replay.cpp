@@ -264,11 +264,14 @@ Region MapFrame()
 
 int main(int argc, char **argv)
 try {
-    const bool Reserve = argc == 5 && !std::strcmp(argv[4], "--reserve-hints");
+    const bool MissingHint = argc == 5 &&
+        !std::strcmp(argv[4], "--test-missing-hint");
+    const bool Reserve = MissingHint ||
+        (argc == 5 && !std::strcmp(argv[4], "--reserve-hints"));
     const bool AllHits = argc == 5 && !std::strcmp(argv[4], "--all-hits");
     if (argc != 4 && !Reserve && !AllHits) {
         throw std::invalid_argument(
-            "usage: replay-ipv4 elf map keys [--reserve-hints|--all-hits]");
+            "usage: replay-ipv4 elf map keys [--reserve-hints|--test-missing-hint|--all-hits]");
     }
     std::unique_ptr<ubpf_vm, decltype(&ubpf_destroy)>
         Vm(ubpf_create(), ubpf_destroy);
@@ -310,6 +313,10 @@ try {
             throw std::runtime_error("skipped a candidate after a rejected hint");
         }
         for (uintptr_t Hint = Stride; Hint <= Last; Hint += Stride) {
+            // Force a short reservation for the skip-report test.
+            if (MissingHint && Hint == Stride) {
+                continue;
+            }
             auto Page = TryPage(Hint);
             if (uintptr_t(Page.get()) == Hint) {
                 std::memset(Page.get(), 0xA5, FullFrame);
@@ -321,7 +328,7 @@ try {
                       << Reservations.size() << " of " << Last / Stride
                       << " preferred addresses.\n";
             if (!std::cout.flush()) {
-                throw std::runtime_error("failed to write XDP report");
+                throw std::runtime_error("failed to write XDP skip report");
             }
             return 77;
         }

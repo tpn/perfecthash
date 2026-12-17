@@ -70,36 +70,23 @@ std::vector<uint32_t> ReadKeys(const char *Path)
 
 // A default ACL can restrict even mkdirat's owner permissions. Bind the
 // repair to the directory we inspected and retain its inherited group.
-bool PrivateDirectory(int Parent, const char *Path)
+bool PrivateDirectory(int Fd, const struct stat &Info)
 {
-    struct stat Info{};
-    if (fstatat(Parent, Path, &Info, AT_SYMLINK_NOFOLLOW) ||
-        !S_ISDIR(Info.st_mode)) {
-        return false;
-    }
     // Staging needs write and search. Adding unnecessary read access
     // can silently clear setgid when the parent group is not ours.
     const auto Access = Info.st_mode & 0777;
     if (Access == 0300 || Access == 0700) {
         return true;
     }
-    const bool Readable = Info.st_mode & S_IRUSR;
-    const int Fd = openat(Parent, Path, O_DIRECTORY | O_NOFOLLOW |
-                          O_CLOEXEC | (Readable ? O_RDONLY : O_PATH));
-    if (Fd < 0) {
-        return false;
-    }
     struct stat Current{};
     const auto Mode = S_IRWXU | (Info.st_mode & S_ISGID);
     // Linux requires a descriptor link for chmod on an O_PATH handle.
     char Link[64];
     std::snprintf(Link, sizeof(Link), "/proc/self/fd/%d", Fd);
-    const bool Ready = !fstat(Fd, &Current) && Current.st_dev == Info.st_dev &&
-        Current.st_ino == Info.st_ino &&
-        !(Readable ? fchmod(Fd, Mode) : chmod(Link, Mode)) &&
-        !fstat(Fd, &Current) && (Current.st_mode & 07777) == Mode;
-    close(Fd);
-    return Ready;
+    const int Result = (Info.st_mode & S_IRUSR) ? fchmod(Fd, Mode)
+                                               : chmod(Link, Mode);
+    return !Result && !fstat(Fd, &Current) &&
+        (Current.st_mode & 07777) == Mode;
 }
 
 // Keep incomplete output private, even if the process dies during a write.
@@ -111,11 +98,40 @@ class StagedFile {
     int ParentFd = -1;
     int Stage = -1;
     char Scratch[32]{};
+    char Trash[32]{};
+    struct stat Original{};
     bool Created = false;
     bool OwnFile = false;
 
     // Delegation ensures cleanup on exceptions during staging.
     StagedFile() = default;
+
+    bool Matches(const char *Name) const
+    {
+        struct stat Current{};
+        return !fstatat(ParentFd, Name, &Current, AT_SYMLINK_NOFOLLOW) &&
+            Original.st_dev == Current.st_dev && Original.st_ino == Current.st_ino;
+    }
+
+    // A concurrent move of the scratch directory can win the rename.
+    // Never delete a replacement, even if it is an empty directory.
+    void Discard() const
+    {
+        if (!Matches(Scratch) ||
+            renameat2(ParentFd, Scratch, ParentFd, Trash, RENAME_NOREPLACE)) {
+            return;
+        }
+        if (!Matches(Trash)) {
+            renameat2(ParentFd, Trash, ParentFd, Scratch, RENAME_NOREPLACE);
+            return;
+        }
+        if (OwnFile) {
+            unlinkat(Stage, Leaf, 0);
+        }
+        if (Matches(Trash)) {
+            unlinkat(ParentFd, Trash, AT_REMOVEDIR);
+        }
+    }
 
 public:
     StagedFile(const char *Name, const void *Data, size_t Bytes) : StagedFile()
@@ -139,18 +155,25 @@ public:
         }
         std::random_device Draw;
         std::snprintf(Scratch, sizeof(Scratch), ".xp%08x%08x", Draw(), Draw());
+        std::snprintf(Trash, sizeof(Trash), ".xd%08x%08x", Draw(), Draw());
         // This single-threaded tool needs owner access to the scratch
         // directory even with a restrictive mask. A later chmod can
         // silently clear an inherited setgid bit on Linux.
         const auto Mask = umask(0077);
-        Created = !mkdirat(ParentFd, Scratch, 0700);
+        const auto Result = mkdirat(ParentFd, Scratch, 0700);
         umask(Mask);
-        if (!Created || !PrivateDirectory(ParentFd, Scratch)) {
+        if (Result || fstatat(ParentFd, Scratch, &Original, AT_SYMLINK_NOFOLLOW) ||
+            !S_ISDIR(Original.st_mode)) {
             throw std::runtime_error("cannot stage output");
         }
+        Created = true;
+        const auto Access = (Original.st_mode & S_IRUSR) ? O_RDONLY : O_PATH;
         Stage = openat(ParentFd, Scratch, O_DIRECTORY | O_NOFOLLOW |
-                       O_PATH | O_CLOEXEC);
-        if (Stage < 0) {
+                       Access | O_CLOEXEC);
+        struct stat Current{};
+        if (Stage < 0 || fstat(Stage, &Current) ||
+            Current.st_dev != Original.st_dev || Current.st_ino != Original.st_ino ||
+            !PrivateDirectory(Stage, Original)) {
             throw std::runtime_error("cannot open staging directory");
         }
         const auto Fd = openat(Stage, Leaf, O_CREAT | O_EXCL | O_WRONLY |
@@ -176,14 +199,11 @@ public:
     StagedFile &operator=(const StagedFile &) = delete;
     ~StagedFile()
     {
-        if (OwnFile) {
-            unlinkat(Stage, Leaf, 0);
+        if (Created) {
+            Discard();
         }
         if (Stage >= 0) {
             close(Stage);
-        }
-        if (Created) {
-            unlinkat(ParentFd, Scratch, AT_REMOVEDIR);
         }
         if (ParentFd >= 0) {
             close(ParentFd);

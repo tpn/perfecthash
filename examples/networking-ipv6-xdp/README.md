@@ -6,6 +6,9 @@ data only by default. Use private scratch space under your control.
 The extractor and emitter need hard links. The rule generator needs
 exclusive directory rename as described below. Use a filesystem that
 supports both for the Python temporary directory and the test build.
+On POSIX the writers require a handle to the actual output parent to
+prevent publication into a replacement directory. If Python provides
+neither `O_SEARCH` nor `O_PATH`, the parent must also grant read access.
 On Linux, if a default ACL denies both owner read and the ability to
 create files, the extractor, rule generator and XDP emitter require
 `/proc/self/fd` to repair the scratch directory. A restrictive umask
@@ -165,8 +168,13 @@ generator closes all four files before publishing the directory with an
 exclusive rename. This requires Windows rename semantics, Linux
 `renameat2` with `RENAME_NOREPLACE` or macOS `renameatx_np` with
 `RENAME_EXCL`, including support in the C library and filesystem.
-Interruption or loss of access to the parent can leave a hidden
-`.flows-*` directory. Cleanup preserves files whenever it cannot verify
+On POSIX the writer stages the set inside a private `.fixture-*`
+directory. Moving a directory between parents can require owner write
+access. For a read-only output the writer checks the final mode before
+the rename and removes temporary owner write access immediately after
+it. Interruption or loss of access can leave that bit set on a complete
+set or leave hidden scratch directories. Require a successful exit
+before using the output. Cleanup preserves files whenever it cannot verify
 that the staging name still points to the directory it opened. Allow
 room for a full set even on failure. The four headerless files use
 network byte order and occupy 245,000,000 bytes at five million rows.
@@ -379,6 +387,8 @@ offsets, unsupported headers, a missing map value and an uninitialized
 value. An additional pass samples only members and checks that the
 explicit nonmember accounts for exactly one verified miss.
 
+The synthetic test uses `--test-missing-hint` to withhold one preferred
+address and check the skip report with writable and unwritable stdout.
 The `occupied-xdp` test first checks a synthetic mapping list covering
 the entire low address range. It then replays both classifiers with
 all 15 preferred addresses reserved, repeats the replay with an
@@ -401,7 +411,10 @@ The emitter stages the header and map before publishing each with a
 hard link. Use a private directory and require a successful exit before
 using the pair. The two links are separate operations. A failure or
 interruption can leave hidden staging files or a single complete output.
-The emitter never removes a published name. Use fresh paths on retry.
+The emitter never removes a published name. Cleanup uses Linux
+`renameat2` with `RENAME_NOREPLACE` to claim a scratch directory before
+deletion. If cleanup cannot claim it, inspect hidden files before retrying
+with fresh paths.
 
 The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
 files above for the five-million-rule case and reconfigure the same build.

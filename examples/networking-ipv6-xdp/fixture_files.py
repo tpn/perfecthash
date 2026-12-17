@@ -37,7 +37,7 @@ def directory_mask(search_only=False):
 
 
 @contextmanager
-def directory_handle(path, created, parent=None):
+def directory_handle(path, created, parent=None, *, private=False):
     """Open a new directory even if a Linux default ACL removed owner read."""
     flags = os.O_DIRECTORY | os.O_NOFOLLOW
     if not created.st_mode & stat.S_IRUSR and hasattr(os, "O_PATH"):
@@ -47,13 +47,15 @@ def directory_handle(path, created, parent=None):
         try:
             if not os.path.samestat(created, os.fstat(handle)):
                 raise OSError("output directory changed")
-            if created.st_mode & 0o700 == 0o300:
+            if created.st_mode & (0o777 if private else 0o700) == 0o300:
                 # Relative links need only write and search. Keeping this
                 # handle avoids a chmod that might clear inherited setgid.
                 yield handle
                 return
             bound = f"/proc/self/fd/{handle}"
             mode = stat.S_IMODE(created.st_mode) | 0o700
+            if private:
+                mode &= ~0o077
             if not os.path.isdir("/proc/self/fd"):
                 raise PermissionError("owner ACL repair requires descriptor links")
             os.chmod(bound, mode)
@@ -78,7 +80,7 @@ def check_stage(parent, name, fd):
         raise OSError("staging directory changed")
 
 
-def rename_new(parent, source, target):
+def rename_new(parent, source, target, destination=None):
     # Like the string-prefix example, require an exclusive rename.
     # Ordinary POSIX rename can replace an existing empty directory.
     libc = ctypes.CDLL(None, use_errno=True)
@@ -90,7 +92,8 @@ def rename_new(parent, source, target):
         raise OSError(errno.ENOSYS, "exclusive directory rename unavailable")
     rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
                        ctypes.c_char_p, ctypes.c_uint]
-    if rename(parent, os.fsencode(source), parent, os.fsencode(target), exclusive):
+    dest = parent if destination is None else destination
+    if rename(parent, os.fsencode(source), dest, os.fsencode(target), exclusive):
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error), str(target))
 
@@ -120,7 +123,9 @@ def cleanup_slot(parent, name, fd):
                 print(f"preserved displaced directory at {trash}", file=sys.stderr)
             raise
         if writable is not None:
-            os.fchmod(fd, writable)
+            # A failed mode change may have left write access intact.
+            with suppress(OSError):
+                os.fchmod(fd, writable)
         for file in files:
             with suppress(OSError):
                 os.unlink(file, dir_fd=fd)
@@ -138,83 +143,50 @@ def cleanup_slot(parent, name, fd):
 @dataclass
 class Parent:
     fd: int
-    base: Path
     info: os.stat_result
 
     def check(self, path):
         if not os.path.samestat(self.info, path.parent.stat()):
             raise OSError("output parent changed")
-        if self.fd is not None:
-            current = os.stat(self.base, dir_fd=self.fd)
-            if not os.path.samestat(self.info, current):
-                raise OSError("output anchor moved")
 
 
 @contextmanager
 def output_parent(path):
+    # A pathname, or ".." through a movable child, can redirect a
+    # hard link after the last identity check. Require the parent
+    # descriptor itself before creating any scratch files.
     access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    parent = os.open(path.parent, access | os.O_DIRECTORY)
     try:
-        parent = os.open(path.parent, access | os.O_DIRECTORY)
-    except PermissionError:
-        if access != os.O_RDONLY:
-            raise
-    else:
-        try:
-            yield Parent(parent, Path("."), os.fstat(parent))
-        finally:
-            os.close(parent)
-        return
-
-    # Some POSIX builds lack a search-only open. A separate scratch
-    # directory gives us a stable path to its parent even if the owner
-    # mask removes all access from the final rule directory.
-    original = path.parent.stat()
-    anchor = path.parent / (".anchor-" + secrets.token_hex(12))
-    with directory_mask():
-        anchor.mkdir(mode=0o700)
-    info = anchor.lstat()
-    try:
-        with directory_handle(anchor, info) as fd:
-            handle = Parent(fd, Path(".."), original)
-            handle.check(path)
-            try:
-                yield handle
-            finally:
-                with suppress(OSError):
-                    name = handle.base / anchor.name
-                    check_stage(fd, name, fd)
-                    os.rmdir(name, dir_fd=fd)
+        yield Parent(parent, os.fstat(parent))
     finally:
-        with suppress(OSError):
-            if os.path.samestat(info, anchor.lstat()):
-                anchor.rmdir()
+        os.close(parent)
 
 
 @contextmanager
 def staging_area(path):
     if os.name == "nt":
         with TemporaryDirectory(dir=path.parent, prefix=".fixture-") as stage:
-            parent = Parent(None, Path("."), path.parent.stat())
+            parent = Parent(None, path.parent.stat())
             yield Path(stage) / path.name, parent, None, None
         return
 
     with output_parent(path) as handle:
         parent = handle.fd
-        leaf = ".fixture-" + secrets.token_hex(12)
-        name = handle.base / leaf
+        name = ".fixture-" + secrets.token_hex(12)
         with directory_mask():
             os.mkdir(name, 0o700, dir_fd=parent)
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
         try:
-            with directory_handle(name, info, parent) as fd:
+            with directory_handle(name, info, parent, private=True) as fd:
                 # Avoid chmod if owner write and search are sufficient.
-                if info.st_mode & 0o777 not in (0o300, 0o700):
+                if os.fstat(fd).st_mode & 0o777 not in (0o300, 0o700):
                     mode = 0o700 | (info.st_mode & stat.S_ISGID)
                     os.fchmod(fd, mode)
                     if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
-                        raise PermissionError("cannot preserve private staging mode")
+                        raise PermissionError("cannot preserve private mode and setgid")
                 with cleanup_slot(parent, name, fd) as discard:
-                    yield path.parent / leaf / path.name, handle, fd, discard
+                    yield path.parent / name / path.name, handle, fd, discard
         finally:
             with suppress(OSError):
                 current = os.stat(name, dir_fd=parent, follow_symlinks=False)
@@ -263,8 +235,8 @@ def new_files(*paths):
             if fd is None:
                 os.link(source, path)
             else:
-                check_stage(parent.fd, parent.base / source.parent.name, fd)
-                os.link(source.name, parent.base / path.name,
+                check_stage(parent.fd, source.parent.name, fd)
+                os.link(source.name, path.name,
                         src_dir_fd=fd, dst_dir_fd=parent.fd)
         for _, path, parent, _ in pending:
             parent.check(path)

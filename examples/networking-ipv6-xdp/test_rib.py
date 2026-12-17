@@ -197,7 +197,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
             self.assertEqual(output.read_bytes(), reference.read_bytes())
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
-    def test_search_only_parent(self):
+    def test_parent_handle_required(self):
         original = os.open
 
         def denied(name, flags, *args, **kwargs):
@@ -210,23 +210,16 @@ with new_files(Path(sys.argv[1])) as (stream,):
             output = parent / "routes"
             with patch.object(os, "O_SEARCH", os.O_RDONLY, create=True), \
                     patch.object(os, "open", denied):
-                with new_files(output) as (stream,):
-                    stream.write(b"complete")
-                rules = parent / "rules"
-                with rule_files(rules, ("flow",)) as (stream,):
-                    stream.write(b"complete")
-            self.assertEqual(output.read_bytes(), b"complete")
-            self.assertEqual((rules / "flow").read_bytes(), b"complete")
-            self.assertEqual(set(parent.iterdir()), {output, rules})
+                for writer in (new_files(output), rule_files(output, ("flow",))):
+                    with self.assertRaisesRegex(PermissionError, "parent read denied"):
+                        with writer:
+                            self.fail("unanchored writer")
+            self.assertEqual(list(parent.iterdir()), [])
 
-    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    @unittest.skipUnless(hasattr(os, "O_PATH") or hasattr(os, "O_SEARCH"),
+                         "requires search handles")
     def test_search_only_parent_swap(self):
-        original, link = os.open, os.link
-
-        def denied(name, flags, *args, **kwargs):
-            if name == parent:
-                raise PermissionError("parent read denied")
-            return original(name, flags, *args, **kwargs)
+        link = os.link
 
         def swap(*args, **kwargs):
             parent.rename(moved)
@@ -236,14 +229,60 @@ with new_files(Path(sys.argv[1])) as (stream,):
         with tempfile.TemporaryDirectory() as tmp:
             parent, moved = Path(tmp) / "before", Path(tmp) / "after"
             parent.mkdir()
-            with patch.object(os, "O_SEARCH", os.O_RDONLY, create=True), \
-                    patch.object(os, "open", denied), patch.object(os, "link", swap):
-                with self.assertRaisesRegex(OSError, "output parent changed"):
-                    with new_files(parent / "routes") as (stream,):
-                        stream.write(b"complete")
+            parent.chmod(0o300)
+            try:
+                with rule_files(parent / "rules", ("flow",)) as (stream,):
+                    stream.write(b"rules")
+                with patch.object(os, "link", swap):
+                    with self.assertRaisesRegex(OSError, "output parent changed"):
+                        with new_files(parent / "routes") as (stream,):
+                            stream.write(b"complete")
+            finally:
+                (moved if moved.exists() else parent).chmod(0o700)
             self.assertEqual(list(parent.iterdir()), [])
             self.assertEqual((moved / "routes").read_bytes(), b"complete")
-            self.assertEqual(list(moved.iterdir()), [moved / "routes"])
+            self.assertEqual((moved / "rules/flow").read_bytes(), b"rules")
+            self.assertEqual(set(moved.iterdir()), {moved / "routes", moved / "rules"})
+
+    @unittest.skipUnless(sys.platform == "linux" and os.path.isdir("/proc/self/fd"),
+                         "Linux descriptor links")
+    def test_restrict_scratch_with_group_access(self):
+        original = os.mkdir
+
+        def inherited(name, mode, *, dir_fd=None):
+            original(name, mode, dir_fd=dir_fd)
+            os.chmod(name, 0o350, dir_fd=dir_fd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "routes"
+            with patch.object(os, "mkdir", inherited):
+                with new_files(output) as (stream,):
+                    scratch = Path(stream.name).parent
+                    self.assertEqual(scratch.stat().st_mode & 0o777, 0o700)
+                    stream.write(b"complete")
+            self.assertEqual(output.read_bytes(), b"complete")
+            self.assertEqual(list(Path(tmp).iterdir()), [output])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_denied_restore_keeps_cleanup(self):
+        mkdir, chmod = os.mkdir, os.fchmod
+        writing = False
+
+        def restrict(name, mode=0o777, *, dir_fd=None):
+            mkdir(name, mode & ~0o200, dir_fd=dir_fd)
+
+        def deny(fd, mode):
+            if writing:
+                raise PermissionError("denied restore")
+            chmod(fd, mode)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(os, "mkdir", restrict), patch.object(os, "fchmod", deny):
+                with self.assertRaisesRegex(PermissionError, "denied restore"):
+                    with rule_files(Path(tmp) / "rules", ("flow",)) as (stream,):
+                        stream.write(b"complete")
+                        writing = True
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_no_allocation_during_rollback(self):
@@ -305,9 +344,9 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 raise PermissionError("parent access revoked")
             return original(path, *args, **kwargs)
 
-        def moved(parent, source, target):
+        def moved(parent, source, target, destination):
             nonlocal revoked
-            os.rename(source, target, src_dir_fd=parent, dst_dir_fd=parent)
+            os.rename(source, target, src_dir_fd=parent, dst_dir_fd=destination)
             revoked = True
             raise PermissionError("access lost after move")
 
@@ -325,7 +364,7 @@ with new_files(Path(sys.argv[1])) as (stream,):
             with patch.object(os, "stat", lookup), self.assertRaises(PermissionError):
                 with rule_files(output, ("first",)) as (stream,):
                     stream.write(b"complete")
-                    next(Path(tmp).glob(".flows-*")).rename(output)
+                    next(Path(tmp).glob(".fixture-*/.flows-*")).rename(output)
                     revoked = True
             self.assertEqual((output / "first").read_bytes(), b"complete")
 
@@ -345,7 +384,8 @@ with new_files(Path(sys.argv[1])) as (stream,):
                         stream.write(b"complete")
                         raise OSError("abort")
                 self.assertFalse(output.exists())
-                self.assertEqual((Path(tmp) / "saved/routes").read_bytes(), b"complete")
+                pattern = "saved/routes" if extractor else ".fixture-*/saved/routes"
+                self.assertEqual(next(Path(tmp).glob(pattern)).read_bytes(), b"complete")
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_restore_displaced_stage(self):
@@ -399,9 +439,30 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 self.assertEqual((output / name).read_bytes(), b"complete")
 
     @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
+    def test_replaced_outer_name(self):
+        def swap(parent, source, target, destination):
+            outer = next(root.glob(".fixture-*"))
+            outer.rename(root / "moved")
+            outer.mkdir()
+            (outer / source).mkdir()
+            (outer / source / "other").write_bytes(b"unrelated")
+            publish(parent, source, target, destination)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "rules"
+            with patch("make_flows.publish", swap):
+                with rule_files(output, ("first",)) as (stream,):
+                    stream.write(b"complete")
+            self.assertEqual((output / "first").read_bytes(), b"complete")
+            other = next(root.glob(".fixture-*/.flows-*/other"))
+            self.assertEqual(other.read_bytes(), b"unrelated")
+            self.assertEqual(list((root / "moved").iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory descriptors")
     def test_moved_before_rename(self):
-        def moved(parent, source, target):
-            os.rename(source, target, src_dir_fd=parent, dst_dir_fd=parent)
+        def moved(parent, source, target, destination):
+            os.rename(source, target, src_dir_fd=parent, dst_dir_fd=destination)
             raise FileNotFoundError(source)
 
         with tempfile.TemporaryDirectory() as tmp:

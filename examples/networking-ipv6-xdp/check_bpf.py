@@ -208,10 +208,10 @@ def check_rejections(args, out):
         raise ValueError("failed to clean up size-limited outputs")
 
 
-def check_report_error(command):
+def check_report_error(command, message=b"failed to write XDP report"):
     with open(os.devnull, "rb") as sink:
         failed = subprocess.run(command, stdout=sink, stderr=subprocess.PIPE)
-    if failed.returncode != 1 or b"failed to write XDP report" not in failed.stderr:
+    if failed.returncode != 1 or message not in failed.stderr:
         raise ValueError("missing XDP report failure")
 
 
@@ -243,8 +243,6 @@ def exercise(args, out):
         if args.occupied:
             result = subprocess.run([*replay, "--reserve-hints"])
             if result.returncode == 77:
-                if len(args.replay) == 1:
-                    check_report_error([*replay, "--reserve-hints"])
                 raise SystemExit(77)
             result.check_returncode()
         else:
@@ -253,6 +251,11 @@ def exercise(args, out):
                 run(*replay, "--all-hits")
                 if len(args.replay) == 1:
                     check_report_error(replay)
+                    missing = [*replay, "--test-missing-hint"]
+                    skipped = subprocess.run(missing, capture_output=True)
+                    if skipped.returncode != 77 or b"Skipping occupied" not in skipped.stdout:
+                        raise ValueError("missing preferred hint did not report a skip")
+                    check_report_error(missing, b"failed to write XDP skip report")
                 if len(args.emit) == 1:
                     other, data = out / "result.h", out / "result.bin"
                     check_report_error([*args.emit, mode, args.keys, other, data])
