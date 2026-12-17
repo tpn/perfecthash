@@ -9,6 +9,7 @@
 #endif
 #include <windows.h>
 #else
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -90,6 +91,13 @@ std::vector<T> Load(const char *Name, size_t Limit = SIZE_MAX)
     return Values;
 }
 
+// Keep each request below the signed 32-bit limit on macOS.
+constexpr uint32_t WriteSize(size_t Remaining)
+{
+    constexpr uint32_t Limit = 1u << 30;
+    return Remaining > Limit ? Limit : static_cast<uint32_t>(Remaining);
+}
+
 template<class T>
 void Save(const char *Name, const std::vector<T> &Values)
 {
@@ -105,15 +113,17 @@ void Save(const char *Name, const std::vector<T> &Values)
     auto *Data = reinterpret_cast<const uint8_t *>(Values.data());
     size_t Remaining = sizeof(T) * Values.size();
     while (Remaining) {
+        const auto Chunk = WriteSize(Remaining);
 #ifdef _WIN32
         DWORD Written = 0;
-        const DWORD Chunk = DWORD(Remaining > 0x40000000 ?
-                                  0x40000000 : Remaining);
         if (!WriteFile(File, Data, Chunk, &Written, nullptr)) {
             break;
         }
 #else
-        const auto Written = write(Fd, Data, Remaining);
+        const auto Written = write(Fd, Data, Chunk);
+        if (Written < 0 && errno == EINTR) {
+            continue;
+        }
 #endif
         if (Written <= 0) {
             break;

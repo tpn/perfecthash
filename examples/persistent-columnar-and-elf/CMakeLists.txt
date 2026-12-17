@@ -38,11 +38,26 @@ function(dictionary_target name source)
 endfunction()
 
 dictionary_target(dictionary dictionary.cpp)
+# Python launches target binaries directly, bypassing CTest's emulator.
+# Selecting a different architecture on the same OS does not necessarily
+# set CMAKE_CROSSCOMPILING.
+set(native_tests OFF)
 if(BUILD_TESTING)
+    if(NOT CMAKE_CROSSCOMPILING)
+        set(native_tests ON)
+        if(APPLE AND CMAKE_OSX_ARCHITECTURES AND
+           NOT CMAKE_HOST_SYSTEM_PROCESSOR IN_LIST CMAKE_OSX_ARCHITECTURES)
+            set(native_tests OFF)
+        elseif(WIN32 AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "^ARM64" AND
+               NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+            set(native_tests OFF)
+        endif()
+    endif()
     dictionary_target(dictionary-test test.cpp)
-    add_test(NAME dictionary.format COMMAND dictionary-test)
-    # Host Python cannot run cross-built binaries via the CTest emulator.
-    if(PH_TEST_COLUMNAR AND NOT CMAKE_CROSSCOMPILING)
+    if(native_tests OR (CMAKE_CROSSCOMPILING AND CMAKE_CROSSCOMPILING_EMULATOR))
+        add_test(NAME dictionary.format COMMAND dictionary-test)
+    endif()
+    if(native_tests AND PH_TEST_COLUMNAR)
         find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
         add_test(NAME dictionary.columnar COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_columnar.py" $<TARGET_FILE:dictionary>)
@@ -104,7 +119,7 @@ if(PH_WITH_CUDA)
         target_compile_options(bench-gpu PRIVATE
             $<$<CUDA_COMPILER_ID:NVIDIA>:--extended-lambda>)
     endif()
-    if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    if(native_tests)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
         add_dependencies(dictionary-gpu dictionary)
         function(gpu_test method scratch)
@@ -124,8 +139,7 @@ elseif(PH_WITH_CUFILE OR CUCO_ROOT)
     message(FATAL_ERROR "cuFile and cuCollections require PH_WITH_CUDA=ON")
 endif()
 
-if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND
-   (TARGET bench OR TARGET bench-gpu))
+if(native_tests AND (TARGET bench OR TARGET bench-gpu))
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     function(test_comparison target stored runtime)
         add_dependencies(${target} dictionary)
@@ -157,7 +171,7 @@ if(PH_WITH_ELF)
         target_link_libraries(${name} PRIVATE elf-strings)
     endfunction()
     elf_executable(elf-index scope.cpp)
-    if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    if(native_tests)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
         find_program(elf_objcopy NAMES objcopy llvm-objcopy REQUIRED)
         add_library(elf-owner SHARED elf/exports.cpp)

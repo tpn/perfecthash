@@ -1,11 +1,17 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 #include "build.hpp"
+#include "files.hpp"
 #include <algorithm>
 #include <random>
 #include <unordered_map>
 
 using namespace persistent;
+
+static_assert(WriteSize(17) == 17);
+static_assert(WriteSize(size_t{1} << 30) == (1u << 30));
+static_assert(WriteSize(size_t{1} << 31) == (1u << 30));
+static_assert(WriteSize((size_t{1} << 32) + 1) == (1u << 30));
 
 template<class F>
 static void Reject(F Attempt)
