@@ -370,7 +370,9 @@ int main(int argc, char** argv) try {
     const bool paired = argc > 1 && std::string_view(argv[1]) == "--paired";
     if (paired) { --argc; ++argv; }
     if (argc != 5 && (paired || argc != 6)) {
-        throw std::invalid_argument("hft-bench [--paired] CPU PROBES SEED MISS_PERCENT [L2_RAW]");
+        throw std::invalid_argument(
+            "hft-bench CPU PROBES SEED MISS_PERCENT [L2_RAW]\n"
+            "hft-bench --paired CPU PROBES SEED MISS_PERCENT");
     }
     const auto n = number(argv[2]), seed = number(argv[3]), rate = number(argv[4]);
     const auto l2 = argc == 6 ? number<std::uint64_t>(argv[5]) : 0;

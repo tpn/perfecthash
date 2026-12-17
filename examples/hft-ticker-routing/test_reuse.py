@@ -10,6 +10,12 @@ import reuse
 
 
 class ReuseTest(unittest.TestCase):
+    def test_empty_paired_input(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            reuse.main(io.StringIO("directory,mode,router\n"))
+        self.assertIn("mode", next(csv.reader(io.StringIO(out.getvalue()))))
+
     def test_packet_pairs(self):
         data = io.StringIO(
             "directory,keys,seed,queries,misses,pressure_bytes,timer,router,setup_ns,pass_ns,mode\n"

@@ -43,6 +43,10 @@ def main(binary):
                 raise ValueError("unexpected retained bytes")
     if expected:
         raise ValueError(f"missing cases: {expected}")
+    invalid = subprocess.run(command + ["42"], capture_output=True, text=True)
+    usage = [line for line in invalid.stderr.splitlines() if "--paired" in line]
+    if invalid.returncode != 1 or len(usage) != 1 or "L2_RAW" in usage[0]:
+        raise ValueError("expected paired raw-event rejection")
     command[3] = "999"
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 1 or "divisible by eight" not in result.stderr:

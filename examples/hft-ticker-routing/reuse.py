@@ -15,7 +15,8 @@ def crossover(delta, gain):
 
 
 def main(stream):
-    rows = list(csv.DictReader(stream))
+    reader = csv.DictReader(stream)
+    rows = list(reader)
     match = (
         "directory",
         "keys",
@@ -26,7 +27,7 @@ def main(stream):
         "timer",
     )
     candidates = ("CompactPilot", "Chm01")
-    if rows and "mode" in rows[0]:
+    if "mode" in (reader.fieldnames or ()):
         match += ("mode",)
         candidates += ("InlineSplit", "InlinePacked", "Prefetch8")
     out = csv.writer(sys.stdout)
