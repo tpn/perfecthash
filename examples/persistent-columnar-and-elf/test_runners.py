@@ -109,12 +109,16 @@ def main(prefix, root, cufile, nvcc):
     bad = "-Wl,--dynamic-linker=/dev/null/no-loader"
     native = ["dictionary.format", "dictionary.columnar"]
     single = root / "single"
+    header = root / "requires17.hpp"
+    header.write_text("#if __cplusplus < 201703L\n#error Need C++17\n#endif\n")
     subprocess.run([*configure, "-B", single, "-G", "Ninja",
                     "-DCMAKE_TEST_LAUNCHER=",
                     "-DCMAKE_CROSSCOMPILING_EMULATOR=",
                     "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CONFIGURATION_TYPES=Debug",
                     "-DCMAKE_BUILD_RPATH=$<TARGET_FILE_DIR:dictionary>",
                     f"-DPH_PROBE_RPATH={root}",
+                    "-DCMAKE_CXX_STANDARD=14",
+                    f'-DCMAKE_CXX_FLAGS_RELEASE=-include "{header}"',
                     f"-DCMAKE_REQUIRED_FLAGS={bad}",
                     f"-DCMAKE_CXX_FLAGS_DEBUG={bad}"], check=True)
     check(registrations(single, "Release"), native)

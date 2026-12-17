@@ -8,6 +8,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <filesystem>
+#include <string>
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -19,6 +21,28 @@
 
 namespace persistent {
 
+#ifdef _WIN32
+// The Python publisher's staging files can exceed MAX_PATH even when
+// both final names fit. Extended paths require absolute backslash names.
+inline std::wstring NativePath(const char *Name)
+{
+    const std::filesystem::path Input(Name);
+    const auto &Text = Input.native();
+    if (Text.rfind(LR"(\\?\)", 0) == 0 || Text.rfind(LR"(\\.\)", 0) == 0) {
+        return Text;
+    }
+    auto Full = std::filesystem::absolute(Input).lexically_normal();
+    const auto &Path = Full.make_preferred().native();
+    if (Path.size() < MAX_PATH && Text.size() < MAX_PATH) {
+        return Text;
+    }
+    if (Path.rfind(LR"(\\)", 0) == 0) {
+        return LR"(\\?\UNC\)" + Path.substr(2);
+    }
+    return LR"(\\?\)" + Path;
+}
+#endif
+
 struct Mapping {
     const uint8_t *Data;
 #ifndef _WIN32
@@ -29,8 +53,9 @@ struct Mapping {
     explicit Mapping(const char *Name)
     {
 #ifdef _WIN32
-        const auto File = CreateFileA(Name, GENERIC_READ, FILE_SHARE_READ,
-                                      nullptr, OPEN_EXISTING, 0, nullptr);
+        const auto File = CreateFileW(NativePath(Name).c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                      0, nullptr);
         Require(File != INVALID_HANDLE_VALUE, "Cannot open input");
         LARGE_INTEGER Length{};
         if (GetFileType(File) != FILE_TYPE_DISK ||
@@ -133,8 +158,9 @@ void Save(const char *Name, const std::vector<T> &Values)
 {
     // Never truncate a file that might already be mapped.
 #ifdef _WIN32
-    const auto File = CreateFileA(Name, GENERIC_WRITE, 0, nullptr,
-                                  CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const auto File = CreateFileW(NativePath(Name).c_str(), GENERIC_WRITE,
+                                  0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+                                  nullptr);
     Require(File != INVALID_HANDLE_VALUE, "Expected an unused output path");
     const auto Put = [File](const uint8_t *Data, uint32_t Chunk) {
         DWORD Written = 0;

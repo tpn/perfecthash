@@ -11,7 +11,9 @@ Use a little-endian 64-bit system with C++17. Install the PerfectHash
 online SDK from this checkout. It must provide hash ABI 2, CompactPilot
 descriptor export and `PerfectHashCudaDeviceView.cuh`. The Linux commands
 below start at the repository root. On Windows use x64 or ARM64, paths
-representable in the system code page and a matching SDK. Put any optional
+representable in the system code page and a matching SDK. Native tools
+use wide file opens and extend long drive and UNC paths. Python must
+also support long paths for deeply nested staging directories. Put optional
 CUDA runtime DLLs on PATH.
 
 ```sh

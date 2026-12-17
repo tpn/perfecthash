@@ -45,6 +45,29 @@ class RoundTrip(unittest.TestCase):
                 self.assertEqual(struct.unpack("<3I", out.read_bytes()),
                                  (2, 0xffffffff, 1))
 
+    def test_long_staging_paths(self):
+        # Both published names can fit the legacy Windows path limit
+        # even though the temporary builder inputs exceed it.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).absolute()
+            dest = root / ("x" * max(1, 246 - len(str(root))))
+            try:
+                dest.mkdir()
+                (dest / "long-path-check.bin").write_bytes(b"")
+            except OSError as error:
+                if os.name == "nt" and error.winerror in (3, 206):
+                    self.skipTest("Python cannot create long paths here")
+                raise
+            queries = dest / "q"
+            queries.write_bytes(struct.pack("<2Q", 6, 3))
+            for suffix in (".arrow", ".parquet"):
+                path = dest / ("k" + suffix)
+                rows = dest / ("r" + suffix)
+                publish(tool, pa.array([2, 4, 6], pa.uint64()), path)
+                probe(tool, path, queries, rows)
+                self.assertEqual(struct.unpack("<2I", rows.read_bytes()),
+                                 (2, 0xffffffff))
+
     def test_batch_lifetime(self):
         decoded = []
 

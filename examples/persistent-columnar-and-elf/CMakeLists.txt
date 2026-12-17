@@ -86,6 +86,11 @@ function(check_launch language config)
         list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
             CMAKE_CUDA_HOST_COMPILER CMAKE_CUDA_RUNTIME_LIBRARY)
     else()
+        # Match cxx_std_17 without downgrading a newer language mode.
+        if(NOT CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD MATCHES "^(98|11|14)$")
+            set(CMAKE_CXX_STANDARD 17)
+            set(CMAKE_CXX_STANDARD_REQUIRED YES)
+        endif()
         set(probe "int main() { return 0; }")
     endif()
     set(CMAKE_CROSSCOMPILING_EMULATOR "")
