@@ -153,3 +153,49 @@ time. Unsupported, unrequested or unscheduled counters read `NA`.
   linear interpolation per query. Zero means always at least tied,
   `never` means no sustained crossover. Repeat measurements to assess
   noise before interpreting small differences.
+
+## Paired option lookups
+
+With the same Linux dependencies, run the following from the repository
+root. Use a whole number of eight-key packets for the paired experiment.
+The optional raw L2 event applies only to the original benchmark.
+
+```sh
+build/hft/hft-bench --paired 4 10000000 7 10 > paired.csv
+python3 examples/hft-ticker-routing/reuse.py < paired.csv > paired-reuse.csv
+```
+
+All cases replay the same option trace and return checked book IDs. The
+reference methods are the original scalar RawDog CompactPilot and Chm01
+paths, Robin Hood hashing and, on BMI2-capable x86, direct PEXT. Compare
+them with three variations on the same 64-bit CompactPilot calculation.
+
+* `InlineSplit` uses the SDK's validated descriptor and the exported
+  little-endian remap words and pilot bytes. It keeps the original split
+  key and ID arrays. The hot path in `pilot.hpp` needs no library calls.
+* `InlinePacked` uses the same index and one 16-byte aligned slot per key.
+  Each entry contains an eight-byte key, a four-byte ID and four bytes of
+  padding. A single candidate entry carries both values at the cost of
+  six million more bytes across this directory. Both inline setups include
+  solving, exporting, populating the slots and releasing the solver.
+* `Prefetch8` reuses that packed router, including its setup cost. It issues
+  pilot prefetches for a packet, then resolves the slots and prefetches
+  the entries, then checks all eight keys. Compare against `InlinePacked`
+  in the same packet mode to measure the effect of staging and prefetching.
+
+The CSV has three modes. In `independent` each query arrives ready to use.
+In `dependent` the trace stores each key XORed with the previous expected
+result, starting with zero. Decoding uses the previous **actual** result,
+including the miss sentinel. The timed lookup includes that XOR. The
+uninterrupted pass exposes a true dependency chain. Both single-key sample
+loops fence every lookup, which limits overlap even in independent mode.
+
+In `packet8` one timing sample covers eight results in input order. Each
+method receives the whole packet before the opening timestamp. No packet
+assembly delay is modeled. With pressure on, all 32 book updates precede
+that timestamp. Single-message samples have four updates before each.
+The `p50`, `p99`, `p999` and `p9999` columns are ticks per **sample**.
+Divide `pass_ns` by `queries` for nanoseconds per **key** in every mode,
+including book updates. The paired run omits performance counters.
+`reuse.py` only pairs rows within one mode. Its per-query thresholds are
+linear projections, so round up to a whole packet for packet feeds.

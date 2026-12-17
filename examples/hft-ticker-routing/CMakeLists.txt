@@ -79,9 +79,12 @@ if(HFT_BENCH)
         if(Python3_Interpreter_FOUND AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
             add_test(NAME hft-bench-check COMMAND "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" "$<TARGET_FILE:hft-bench>")
+            add_test(NAME hft-paired COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/test_paired.py" "$<TARGET_FILE:hft-bench>")
         else()
+            add_test(NAME hft-paired COMMAND hft-bench --paired auto 1000 7 10)
             add_test(NAME hft-bench-check COMMAND hft-bench auto 1000 7 10 4294967296)
         endif()
-        set_tests_properties(hft-bench-check PROPERTIES TIMEOUT 180)
+        set_tests_properties(hft-bench-check hft-paired PROPERTIES TIMEOUT 180)
     endif()
 endif()
