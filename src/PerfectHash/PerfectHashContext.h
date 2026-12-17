@@ -1581,6 +1581,27 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
+// A projection can require a split specifically because only the
+// first seed draw is available. Do not launch an idle peer that can
+// signal the stop or resize before that draw finishes.
+//
+
+FORCEINLINE
+ULONG
+PhProjectedChm01Concurrency(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    if (Keys->State.HasNewProjection &&
+        (Context->ResizeTableThreshold == 1 ||
+         Context->FixedAttempts == 1 || Context->MaxAttempts == 1)) {
+        return 1;
+    }
+    return Context->MaximumConcurrency;
+}
+
+//
 // Reserve one Chm01 attempt for a projected graph, or return zero.
 // The worker at Limit + 1 owns the stop or resize decision. Do not
 // consume later IDs while that worker is pending. An in-flight win

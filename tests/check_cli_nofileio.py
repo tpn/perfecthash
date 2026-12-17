@@ -227,9 +227,12 @@ with tempfile.TemporaryDirectory() as tmp:
     words = [1, 2, 3] + [1 << i for i in range(2, 32)]
     high_bit.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
                                   for word in words))
-    solve(create, high_bit, root / "first-draw", "--NoFileIo",
-          "--KeySizeInBytes=8", "--FixedAttempts=1", "--Seeds=0x077cb531",
-          hash_name="MultiplyShiftRX")
+    for workers in (1, 2):
+        for limit in ("FixedAttempts", "MaxAttempts", "AttemptsBeforeTableResize"):
+            solve(create, high_bit, root / f"first-draw-{limit}-{workers}",
+                  "--NoFileIo", "--KeySizeInBytes=8", f"--{limit}=1",
+                  "--MaxNumberOfTableResizes=0", "--Seeds=0x077cb531",
+                  hash_name="MultiplyShiftRX", workers=workers)
 
     # A forced common shift of 31 leaves only two ordinary vertices.
     # Split ranges can solve this pair even with both multipliers free.
