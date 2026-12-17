@@ -179,6 +179,8 @@ PhProjectionForcesCycle(
     BOOLEAN SecondErased = FALSE;
     BOOLEAN FirstPinned = TRUE;
     BOOLEAN SecondPinned = TRUE;
+    ULONG FirstMask = ~0u;
+    ULONG SecondMask = ~0u;
     ULONG Byte1Choices = 0;
     ULONG Byte2Choices = 0;
     ULONG FirstChoices = 1;
@@ -341,13 +343,27 @@ PhProjectionForcesCycle(
     }
 
     //
-    // A zero first product stays zero through all later transforms.
-    // Only an even multiplier can do that for a nonzero word.
+    // A free final factor preserves zero. On normalized Mulshrolate4RX
+    // draws it is odd, so it also preserves the high bit alone. For a
+    // pinned right rotation R, bit (R - 1) mod 32 becomes that high bit.
+    // Use one for the free factor only on words passing the mask below.
     //
 
+    if (NormalizedOnly &&
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+        if (!FirstPinned && First) {
+            FirstMask = ~(1u << ((First - 1u) & 31u));
+            Values[3] = 1;
+        }
+        if (!SecondPinned && Second) {
+            SecondMask = ~(1u << ((Second - 1u) & 31u));
+            Values[4] = 1;
+        }
+    }
+
     if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1]) ||
-        (!FirstPinned && (Values[0] & 1u)) ||
-        (!SecondPinned && (Values[1] & 1u))) {
+        (!FirstPinned && FirstMask == ~0u && (Values[0] & 1u)) ||
+        (!SecondPinned && SecondMask == ~0u && (Values[1] & 1u))) {
         return FALSE;
     }
 
@@ -466,8 +482,7 @@ PhProjectionForcesCycle(
     // Different words can rule out different count pairs. Stop at
     // the first pair without a forced self-loop. Start each scan at
     // the last conflicting word so a persistent loop costs one hash
-    // per pair. No seed search is needed for unpinned multipliers
-    // unless the corresponding product vanishes.
+    // per pair. A free multiplier must leave its input unchanged.
     //
 
     Index = 0;
@@ -504,8 +519,8 @@ PhProjectionForcesCycle(
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
                 ULONG Word = Words[Index];
 
-                if ((FirstPinned || Word * Values[0] == 0) &&
-                    (SecondPinned || Word * Values[1] == 0)) {
+                if ((FirstPinned || !(Word * Values[0] & FirstMask)) &&
+                    (SecondPinned || !(Word * Values[1] & SecondMask))) {
                     Pair.QuadPart = Hash(Word, Values, TrialMask);
                     if (Pair.LowPart == Pair.HighPart) {
                         break;

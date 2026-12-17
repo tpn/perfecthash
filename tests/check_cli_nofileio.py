@@ -225,6 +225,29 @@ with tempfile.TemporaryDirectory() as tmp:
     solve(create, orbit, root / "free-fifth", *pinned[:-1], *factors,
           "--DisableOddSeeds", "--GraphImpl=1", hash_name="Mulshrolate4RX")
 
+    # A singleton projects to 1. Each leg reaches the high bit before
+    # the free odd factor, even if the first factor is the free one
+    # with zero rotation. A raw draw can still break the loop.
+    for name, seeds in (
+        ("free-first", "0,0x80000000,0x202000,0x80000000,1"),
+        ("free-last", "0x80000000,0x80000000,0x202000"),
+        ("rotated", "1,0x80000000,0x200100,0,1"),
+    ):
+        flags = [*pinned[:-2], f"--Seeds={seeds}", "--Rng=Philox43210",
+                 "--RngSeed=0x20261212"]
+        solve(create, one, root / name, *flags, "--FixedAttempts=1",
+              hash_name="Mulshrolate4RX", expected_draws=(1, 1))
+        solve(create, one, root / f"raw-{name}", *flags, "--DisableOddSeeds",
+              "--GraphImpl=1", "--AttemptsBeforeTableResize=64",
+              hash_name="Mulshrolate4RX")
+
+    # Rotating the high bit right by one gives 0x40000000. An odd
+    # final multiplier can change that value, so allow ordinary graphs.
+    solve(create, one, root / "rotated-variable", *pinned[:-2],
+          "--Seeds=0x80000000,0x40000000,0x200100,0,1", "--GraphImpl=1",
+          "--AttemptsBeforeTableResize=64", "--Rng=Philox43210",
+          "--RngSeed=0x20261212", hash_name="Mulshrolate4RX")
+
     # The high bit is fixed by both odd multipliers on attempt one.
     # The pinned first product separates all 33 keys on the split.
     high_bit = root / "HighBit.8.keys"

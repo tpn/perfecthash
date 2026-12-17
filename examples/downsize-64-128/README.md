@@ -59,6 +59,9 @@ shifts in MultiplyShiftR. A nonzero seed byte pins the corresponding
 five-bit count, so even `0x20` pins a shift of zero before RX clamping. Fully
 pinned legs are also checked for individual self-loops at the largest
 reachable And graph after resolving the cached size and resize policy.
+With a fixed rotation in Mulshrolate4RX, an odd final multiplier leaves
+both zero and `0x80000000` unchanged. The check uses this fact only when
+the search budget guarantees normalized draws.
 If a pinned self-loop at the starting size can disappear after growth,
 the ordinary graph keeps both legs at full width and defaults to 4,096
 attempts per size. Explicit attempt and resize settings still apply.
