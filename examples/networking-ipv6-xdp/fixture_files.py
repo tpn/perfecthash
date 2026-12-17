@@ -164,7 +164,7 @@ def output_parent(path):
 
 @contextmanager
 def scratch_acl(kernel, private):
-    """Match mkdir(mode=0o700) for a private Windows extraction area."""
+    """Keep extracted files private, including their final hard links."""
     from ctypes import wintypes as win
 
     if not private:

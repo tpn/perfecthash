@@ -154,6 +154,7 @@ cmake -S . -B build/lookup -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/lookup
 ctest --test-dir build/lookup --output-on-failure
 python3 make_flows.py build/rules --count 5000000
+export PERFECT_HASH_PILOT_CUDA=0
 build/lookup/wide-check host128 build/rules/host128.bin
 build/lookup/wide-check flow104 build/rules/flows.bin
 build/lookup/wide-check flow128 build/rules/flow128.bin
@@ -172,7 +173,12 @@ On Windows the writers hold a directory handle that prevents renaming
 the scratch directory until close. The generator publishes the set by
 renaming that handle without replacing an existing destination. Use
 ordinary Windows filenames without reserved names, trailing spaces
-or trailing periods.
+or trailing periods. Rule sets inherit permissions from the output
+parent. The extractor keeps its files private through publication.
+On Windows the hard link retains the private file permissions of a
+Python 3.13+ `TemporaryDirectory` (owner, administrators and System).
+For another account, copy the completed fixture into that account's
+workspace using the appropriate access controls.
 On POSIX the writer stages the set inside a private `.fixture-*`
 directory. It claims the completed set under a fresh name and checks
 its identity before publishing. Give the writer exclusive use of this
@@ -215,7 +221,10 @@ member. Supply 2 to 5,000,000 rows in the declared format.
 The `projected-aliases` test uses a different set that needs bits from
 both words. It changes an omitted bit and checks that both scalar and
 batched lookups reject the resulting aliases for Chm01 and CompactPilot.
-The wide tables run on the CPU. The optional XDP path uses only IPv4.
+Lookups run on the CPU. Outside benchmark mode a CUDA-enabled SDK
+can build CompactPilot on the GPU. Leave `PERFECT_HASH_PILOT_CUDA`
+unset or set it to `0` for CPU-only verification. The optional XDP
+path uses only IPv4.
 
 ## Reproduce the lookup measurements
 
@@ -313,8 +322,10 @@ use the unrounded nanoseconds in the CSV.
 
 On uniform IPv6 host hits, CompactPilot first beat Abseil including
 setup at pass 677 on the 7975WX and 2,383 on GB10. For the 104-bit
-all-miss stream, Abseil won at every reuse count on both CPUs. Multibit
-beat PhPrefix on IPv6 Zipf for both setup and lookup. The wide 32-bit
+all-miss stream, Abseil beat CompactPilot at every reuse count on
+both CPUs. Including setup, chaining was cheapest for passes 1 to 8
+on the 7975WX. Abseil took the lead at pass 9 there and pass 1 on
+GB10. Multibit beat PhPrefix on IPv6 Zipf for both setup and lookup. The wide 32-bit
 projection search exhausted its candidates for all three five-million-key
 sets. Each 64-bit plan used bits from both words. These experiments
 measure no kernel, NIC or packet forwarding costs.

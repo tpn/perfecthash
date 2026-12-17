@@ -671,16 +671,18 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 with self.assertRaises(OSError):
                     stage.rename(root / "moved")
             self.assertEqual((output / "first").read_bytes(), b"complete")
-            # Six UTF-16 code units fill the 64-bit structure without
-            # trailing alignment padding.
-            with rule_files(root / "abcdef", ("first",)) as (stream,):
-                stream.write(b"aligned")
-            self.assertEqual((root / "abcdef/first").read_bytes(), b"aligned")
+            # Cover every alignment of the UTF-16 length modulo four,
+            # including a name that leaves no spare structure padding.
+            aligned = [root / ("a" * n) for n in range(4, 8)]
+            for target in aligned:
+                with rule_files(target, ("first",)) as (stream,):
+                    stream.write(b"aligned")
+                self.assertEqual((target / "first").read_bytes(), b"aligned")
             with self.assertRaises(OSError):
                 with rule_files(root / "occupied", ("first",)) as (stream,):
                     stream.write(b"private")
                     (root / "occupied").mkdir()
-            self.assertEqual(set(root.iterdir()), {output, root / "abcdef", root / "occupied"})
+            self.assertEqual(set(root.iterdir()), {output, *aligned, root / "occupied"})
             self.assertEqual(list((root / "occupied").iterdir()), [])
             with new_files(root / "routes") as (stream,):
                 stream.write(b"complete")
