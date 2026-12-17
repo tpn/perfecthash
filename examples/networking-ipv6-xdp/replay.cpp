@@ -212,7 +212,7 @@ Region TryPage(uintptr_t Hint)
     return Region(static_cast<uint8_t *>(Base));
 }
 
-Region FindGap(std::istream &Maps)
+Region FindGap(std::istream &Maps, Region (*Probe)(uintptr_t) = TryPage)
 {
     // Try the first page in each gap, skipping entire occupied ranges.
     // The map is a snapshot. Always check the actual returned address.
@@ -230,7 +230,7 @@ Region FindGap(std::istream &Maps)
             continue;
         }
         if (Start >= Next + FullFrame) {
-            if (auto Page = TryPage(Next)) {
+            if (auto Page = Probe(Next)) {
                 return Page;
             }
         }
@@ -239,10 +239,10 @@ Region FindGap(std::istream &Maps)
     // Without a complete map (for example in a chroot without procfs)
     // check individual pages after the ranges already visited.
     if (Maps.eof() && !Maps.bad() && Next > static_cast<uintptr_t>(Size)) {
-        return Next <= Last ? TryPage(Next) : Region{};
+        return Next <= Last ? Probe(Next) : Region{};
     }
     for (; Next <= Last; Next += static_cast<uintptr_t>(Size)) {
-        if (auto Page = TryPage(Next)) {
+        if (auto Page = Probe(Next)) {
             return Page;
         }
     }
@@ -292,7 +292,10 @@ try {
         // A readable synthetic map covers the whole 32-bit range. The
         // scanner must stop without probing a page, even without procfs.
         std::istringstream Full("0-100000000 ---p 00000000 00:00 0\n");
-        if (FindGap(Full) || Full.eof()) {
+        auto RejectProbe = [](uintptr_t) -> Region {
+            throw std::runtime_error("probed a page inside a full mapping");
+        };
+        if (FindGap(Full, RejectProbe) || Full.eof()) {
             throw std::runtime_error("expected the low address range to be full");
         }
         for (uintptr_t Hint = Stride; Hint <= Last; Hint += Stride) {

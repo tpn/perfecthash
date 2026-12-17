@@ -97,53 +97,7 @@ if(NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_XDP)
     if(NOT TARGET PerfectHash::PerfectHashOnlineCore)
         message(FATAL_ERROR "Install the online SDK from this checkout (see README.md)")
     endif()
-endif()
-if(NETWORKING_TEST_PHPREFIX)
-    # Earlier SDKs can export the same target without fixed-size CHM.
-    include(CheckCXXSourceCompiles)
-    function(check_prefix_sdk)
-        set(CMAKE_CXX_STANDARD 17)
-        set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
-        set(CMAKE_REQUIRED_LIBRARIES PerfectHash::PerfectHashOnlineCore)
-        unset(NETWORKING_PREFIX_SDK CACHE)
-        check_cxx_source_compiles([=[
-            #include <PerfectHash/PerfectHashOnlineJit.h>
-            int main() {
-                PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
-                auto volatile Create = &PhOnlineJitCreateTable32Ex;
-                auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
-                auto volatile Data = &PhOnlineJitGetCudaTableData;
-                auto volatile Free = &PhOnlineJitFreeCudaTableData;
-                D.Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
-                return !(Create && Get && Data && Free && D.Flags);
-            }
-        ]=] NETWORKING_PREFIX_SDK)
-        if(NOT NETWORKING_PREFIX_SDK)
-            message(FATAL_ERROR "PhPrefix requires fixed-size CHM creation and export. "
-                    "Install the online SDK from this checkout (see README.md)")
-        endif()
-    endfunction()
-    check_prefix_sdk()
-    set(strings "${CMAKE_CURRENT_SOURCE_DIR}/../string-prefix-perfecthash")
-    target_sources(route-check PRIVATE "${strings}/src/PhString.cpp")
-    target_include_directories(route-check PRIVATE "${strings}/include")
-    target_compile_definitions(route-check PRIVATE NETWORKING_TEST_PHPREFIX)
-    target_link_libraries(route-check PRIVATE PerfectHash::PerfectHashOnlineCore)
-    if(WIN32)
-        get_target_property(core_type PerfectHash::PerfectHashOnlineCore TYPE)
-        if(core_type STREQUAL "SHARED_LIBRARY")
-            add_custom_target(route-runtime
-                COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:route-check>"
-                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                        "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
-                        "$<TARGET_FILE_DIR:route-check>" VERBATIM)
-            add_dependencies(route-check route-runtime)
-        endif()
-    endif()
-endif()
-
-if(NETWORKING_TEST_XDP)
-    function(xdp_check_build result log source)
+    function(networking_check_build result log source)
         set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
         set(configs "${CMAKE_CONFIGURATION_TYPES}")
         if(NOT configs)
@@ -163,8 +117,8 @@ if(NETWORKING_TEST_XDP)
                 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
                      "CMAKE_EXE_LINKER_FLAGS_${suffix}")
             endif()
-            try_compile(compatible "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${source}-check"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/${source}.cpp" CXX_STANDARD 17
+            try_compile(compatible "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${result}-check"
+                        "${source}" CXX_STANDARD 17
                         LINK_LIBRARIES ${ARGN} OUTPUT_VARIABLE output)
             if(NOT compatible)
                 set(${result} FALSE PARENT_SCOPE)
@@ -175,7 +129,51 @@ if(NETWORKING_TEST_XDP)
         endforeach()
         set(${result} TRUE PARENT_SCOPE)
     endfunction()
-    xdp_check_build(sdk_compatible sdk_log emit PerfectHash::PerfectHashOnlineCore)
+endif()
+if(NETWORKING_TEST_PHPREFIX)
+    # Earlier SDKs can export the same target without fixed-size CHM.
+    set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/prefix-sdk.cpp")
+    file(WRITE "${probe}" [=[
+        // SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
+        // SPDX-License-Identifier: Apache-2.0
+        #include <PerfectHash/PerfectHashOnlineJit.h>
+        int main() {
+            PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+            auto volatile Create = &PhOnlineJitCreateTable32Ex;
+            auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
+            auto volatile Data = &PhOnlineJitGetCudaTableData;
+            auto volatile Free = &PhOnlineJitFreeCudaTableData;
+            D.Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+            return !(Create && Get && Data && Free && D.Flags);
+        }
+    ]=])
+    networking_check_build(prefix_compatible prefix_log "${probe}"
+                           PerfectHash::PerfectHashOnlineCore)
+    if(NOT prefix_compatible)
+        message(FATAL_ERROR "PhPrefix requires fixed-size CHM creation and export. "
+                "Check the online SDK and compiler settings (see README.md).\n${prefix_log}")
+    endif()
+    set(strings "${CMAKE_CURRENT_SOURCE_DIR}/../string-prefix-perfecthash")
+    target_sources(route-check PRIVATE "${strings}/src/PhString.cpp")
+    target_include_directories(route-check PRIVATE "${strings}/include")
+    target_compile_definitions(route-check PRIVATE NETWORKING_TEST_PHPREFIX)
+    target_link_libraries(route-check PRIVATE PerfectHash::PerfectHashOnlineCore)
+    if(WIN32)
+        get_target_property(core_type PerfectHash::PerfectHashOnlineCore TYPE)
+        if(core_type STREQUAL "SHARED_LIBRARY")
+            add_custom_target(route-runtime
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:route-check>"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                        "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
+                        "$<TARGET_FILE_DIR:route-check>" VERBATIM)
+            add_dependencies(route-check route-runtime)
+        endif()
+    endif()
+endif()
+
+if(NETWORKING_TEST_XDP)
+    networking_check_build(sdk_compatible sdk_log "${CMAKE_CURRENT_SOURCE_DIR}/emit.cpp"
+                           PerfectHash::PerfectHashOnlineCore)
     if(NOT sdk_compatible)
         message(FATAL_ERROR "Cannot build emit-ipv4 with the selected PerfectHash SDK. "
                 "Install the SDK from this checkout (see README.md).\n${sdk_log}")

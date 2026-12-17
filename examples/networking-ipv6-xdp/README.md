@@ -94,7 +94,7 @@ The encoder preserves embedded zeros and needs at most 128 bytes per query.
 A single PhPrefix index covers every length independently of the two-tier
 reference. The test checks each exact route ordinal with `Find`, then
 compares `Longest` and `LongestScalar` with the radix result on every
-probe. With `index=CHM`, full groups of 16 (AVX-512F) or 8 (AVX2 or NEON)
+probe. With `index=CHM`, full groups of 16 (AVX-512F) or 8 (AVX2, NEON or SVE2)
 eligible lengths use the parallel path in descending priority. The tail
 is scalar. The sorted fallback (`index=sorted`) uses scalar probes.
 `LongestScalar` uses the same projection and verification but evaluates
