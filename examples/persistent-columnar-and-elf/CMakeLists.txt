@@ -70,19 +70,22 @@ if(BUILD_TESTING)
     get_target_property(launcher dictionary-test TEST_LAUNCHER)
     if(native_tests OR CMAKE_CROSSCOMPILING_EMULATOR OR
        (POLICY CMP0158 AND launcher))
-        # CMake 3.29 can ignore the emulator for same-OS builds (CMP0158).
-        # Append it after any existing launcher, and never run it twice.
-        if(NOT native_tests AND POLICY CMP0158 AND NOT CMAKE_CROSSCOMPILING
-           AND CMAKE_CROSSCOMPILING_EMULATOR)
-            set_property(TARGET dictionary-test APPEND PROPERTY
-                TEST_LAUNCHER "${CMAKE_CROSSCOMPILING_EMULATOR}")
-            set_property(TARGET dictionary-test PROPERTY CROSSCOMPILING_EMULATOR "")
+        # A compiler can target a different CPU on the same OS. If the
+        # launch probe failed, allow the emulator even in that case.
+        cmake_policy(PUSH)
+        if(NOT native_tests AND NOT CMAKE_CROSSCOMPILING AND POLICY CMP0158)
+            cmake_policy(SET CMP0158 OLD)
         endif()
         add_test(NAME dictionary.format COMMAND dictionary-test)
+        cmake_policy(POP)
         if(NOT native_tests AND POLICY CMP0158)
             # Either runner can be conditional on the selected configuration.
+            set(prefix "$<TARGET_PROPERTY:dictionary-test,TEST_LAUNCHER>")
+            set(emulator "$<TARGET_PROPERTY:dictionary-test,CROSSCOMPILING_EMULATOR>")
+            set(runners "$<TARGET_GENEX_EVAL:dictionary-test,${prefix};${emulator}>")
+            # Join with no separator so empty arguments do not count as a command.
             set_property(TEST dictionary.format PROPERTY DISABLED
-                "$<NOT:$<OR:$<BOOL:${launcher}>,$<BOOL:${CMAKE_CROSSCOMPILING_EMULATOR}>>>")
+                "$<STREQUAL:$<JOIN:${runners},>,>")
         endif()
     else()
         message(STATUS "Cannot run target tools here. Skipping dictionary tests.")
