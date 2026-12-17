@@ -1,10 +1,13 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 """Exercise rank order, byte permutation, verified misses and cache entries."""
+import csv
+from itertools import count
 import multiprocessing as mp
 import os
 import unittest
-from contextlib import redirect_stderr
+from unittest.mock import patch
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,9 +15,10 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from benchmark import batch, break_even, parse_args
+import benchmark
+from benchmark import batch, break_even, parse_args, prepare
 from corpora import million_prompt
-from ph_bpe import Model, WordPiece
+from ph_bpe import Model, WordPiece, presplit
 from plan import encode_allowed, merges, read_utf8, train
 from wordpiece import load_vocab
 
@@ -36,9 +40,58 @@ class TestModel(unittest.TestCase):
         self.vocab.update({b'aa': 256, b'ab': 257, b'bc': 258, b'aab': 259})
         self.rules = merges(self.vocab)
 
+    def test_presplit(self):
+        # Keep this synthetic suite usable without tiktoken or vocabulary
+        # files. verify.py checks the real Rust-derived table separately.
+        classes = bytearray(b"." * 0x110000)
+        for label, chars in [("U", "AB"), ("L", "abeéwſ"), ("B", "中"),
+                             ("N", "1234"), ("S", "\r \t")]:
+            for ch in chars:
+                classes[ord(ch)] = ord(label)
+        table = bytes(classes)
+        for large in (False, True):
+            def scan(text):
+                return presplit(text, table, large)
+
+            for text, offsets in [
+                ("", [0]), ("a\0b", [0, 1, 3]), ("é1", [0, 2, 3]),
+                ("A中B", [0, 4, 5] if large else [0, 5]),
+                ("\r \t", [0, 1, 3] if large else [0, 3]),
+                ("a\U00011de0234", [0, 1, 5, 8]),
+                ("we'ſ", [0, 5] if large else [0, 2, 5]),
+            ]:
+                data, ends = scan(text)
+                self.assertEqual(data, text.encode())
+                self.assertEqual(ends.dtype, np.uint32)
+                self.assertEqual(ends.tolist(), offsets)
+            # Check the single-pass cutoff and exact-size path with
+            # sparse, dense and multibyte inputs.
+            for text, offsets in [("a" * 1000000, [0, 1000000]),
+                                  ("é" * 65536, [0, 131072]),
+                                  ("中" * 65537, [0, 196611]),
+                                  ("a1" * 45000, range(90001))]:
+                np.testing.assert_array_equal(scan(text)[1], offsets)
+            data, ends = prepare(scan, ["a", "ab", "😀"])
+            self.assertEqual(data, "aab😀".encode())
+            self.assertEqual(ends.tolist(), [0, 1, 3, 7])
+            model = Model(self.vocab, self.rules, {}, True)
+            expected = [158, 257, *[255 - b for b in "😀".encode()]]
+            self.assertEqual(model.encode(data, ends)[0].tolist(), expected)
+            for mode in MODES:
+                model.prepare(mode)
+                self.assertEqual(model.encode(data, ends, 1)[0].tolist(), expected)
+        with self.assertRaises(ValueError):
+            presplit("A", b"", False)
+        with self.assertRaises(UnicodeEncodeError):
+            presplit("\ud800", table, False)
+
     def test_gpu_options(self):
         flags = ["text", "--gpu", "global", "--gpu", "shared", "cuco"]
         self.assertEqual(parse_args(flags).gpu, ["global", "shared", "cuco"])
+        self.assertEqual(parse_args(flags).trials, 3)
+        paired = flags + ["--splitter", "both"]
+        self.assertEqual(parse_args(paired).trials, 4)
+        self.assertEqual(parse_args(paired + ["--trials", "6"]).trials, 6)
         for mode in ("global", "shared", "cuco", "rawdog"):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as ex:
                 parse_args(flags + ["--gpu", mode])
@@ -80,6 +133,54 @@ class TestModel(unittest.TestCase):
         self.assertEqual(break_even(1.0, 1, 1.1), 10)
         self.assertEqual(break_even(1.01, 1, 1.1), 11)
         self.assertEqual(break_even(1, 1, 1), "")
+
+    @unittest.skipIf(MODES, "paired benchmark uses CPU models")
+    def test_paired(self):
+        enc = SimpleNamespace(
+            name="fixture", _mergeable_ranks=self.vocab, _pat_str=".+",
+            _encode_single_piece=lambda x: [257, 257],
+            encode_ordinary=lambda x: [257, 257],
+            encode_ordinary_batch=lambda records, num_threads: [[257, 257]])
+        library = SimpleNamespace(get_encoding=lambda name: enc)
+        order = []
+
+        def segment(path, text):
+            order.append(path)
+            return text.encode(), np.array([0, 4], dtype=np.uint32)
+
+        def fixed_cost(fn):
+            result = fn()
+            if callable(result):  # native splitter
+                return 2, result
+            if isinstance(result, benchmark.regex.Pattern):
+                return 4, result
+            return 1, result
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input"
+            path.write_text("abab")
+            args = parse_args([str(path), "--train", str(path), "--sizes", "4",
+                               "--splitter", "both", "--capacity", "0", "1"])
+            output = StringIO()
+            with (patch.dict("sys.modules", tiktoken=library),
+                  patch.dict(os.environ),
+                  patch.object(benchmark, "parse_args", return_value=args),
+                  patch.object(benchmark, "timed", fixed_cost),
+                  patch.object(benchmark, "perf_counter_ns", count().__next__),
+                  patch.object(benchmark, "splitter", lambda e: lambda t: segment("N", t)),
+                  patch.object(benchmark, "split", lambda pattern, t: segment("R", t)),
+                  redirect_stdout(output)):
+                benchmark.main()
+        self.assertEqual("".join(order), "NRRNNRRNNR" * 4)
+        rows = [r for r in csv.DictReader(StringIO(output.getvalue())) if r["splitter"]]
+        # Rule recovery, training and model construction cost one each.
+        expected = {("native", "0"): 5, ("native", "1"): 9,
+                    ("regex", "0"): 7, ("regex", "1"): 7}
+        self.assertCountEqual(
+            [(r["mode"], r["splitter"], r["capacity"], float(r["setup_ms"]))
+             for r in rows],
+            [(model, path, cap, cost) for model in ("scalar", "rawdog")
+             for (path, cap), cost in expected.items()])
 
     def test_special(self):
         model = Model(self.vocab, self.rules, {}, False)

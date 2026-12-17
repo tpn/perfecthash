@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Construct canonical BPE rules and a frequency-ranked cache of whole pieces."""
 from collections import Counter
+from functools import partial
 from itertools import accumulate
 
 import numpy as np
@@ -52,12 +53,13 @@ def read_utf8(path):
     return path.read_bytes().decode("utf-8")
 
 
-def train(enc, text, capacity):
+def train(enc, text, capacity, *, pattern=None):
     if capacity < 0:
         raise ValueError("negative cache capacity")
     if not capacity:
         return {}
-    pattern = regex.compile(enc._pat_str)
+    if pattern is None:
+        pattern = regex.compile(enc._pat_str)
     counts = Counter(x for x in pieces(pattern, text)
                      if x not in enc._mergeable_ranks)
     cache = {}
@@ -70,14 +72,15 @@ def train(enc, text, capacity):
     return cache
 
 
-def encode_allowed(model, enc, text, gpu=False):
+def encode_allowed(model, enc, text, gpu=False, *, prepare=None):
     """Allow all built-in specials. Split ordinary spans around exact literals."""
-    pattern = regex.compile(enc._pat_str)
+    if prepare is None:
+        prepare = partial(split, regex.compile(enc._pat_str))
     ids = []
 
     def ordinary(span):
         if span:
-            data, ends = split(pattern, span)
+            data, ends = prepare(span)
             ids.extend(model.encode(data, ends, int(gpu))[0].tolist())
 
     start = 0

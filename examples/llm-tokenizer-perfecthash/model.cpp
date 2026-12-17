@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "gpu.hpp"
 #include "wordpiece.hpp"
+#include "presplit.hpp"
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -296,6 +297,8 @@ public:
 PYBIND11_MODULE(ph_bpe, module)
 {
     using namespace bpe;
+    module.def("presplit", &presplit, py::arg("text").noconvert(),
+               py::arg("classes").noconvert(), py::arg("o200k"));
 #ifdef BPE_CUDA
     module.def("cuda_available", &cuda_available);
 #endif
