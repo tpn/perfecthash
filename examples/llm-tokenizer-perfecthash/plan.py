@@ -70,14 +70,15 @@ def train(enc, text, capacity):
     return cache
 
 
-def encode_allowed(model, enc, text, gpu=False):
+def encode_allowed(model, enc, text, gpu=False, *, prepare=None):
     """Allow all built-in specials. Split ordinary spans around exact literals."""
-    pattern = regex.compile(enc._pat_str)
+    if prepare is None:
+        pattern = regex.compile(enc._pat_str)
     ids = []
 
     def ordinary(span):
         if span:
-            data, ends = split(pattern, span)
+            data, ends = prepare(span) if prepare else split(pattern, span)
             ids.extend(model.encode(data, ends, int(gpu))[0].tolist())
 
     start = 0

@@ -7,10 +7,10 @@ import os
 from pathlib import Path
 
 import numpy as np
-import regex
 import tiktoken
 
-from plan import encode_allowed, merges, read_utf8, split, train
+from native import splitter
+from plan import encode_allowed, merges, read_utf8, train
 
 
 def samples():
@@ -38,7 +38,7 @@ def main():
     smaller = None
     for name in ["cl100k_base", "o200k_base"]:
         enc = tiktoken.get_encoding(name)
-        pattern = regex.compile(enc._pat_str)
+        prepare = splitter(enc)
         vocab = enc._mergeable_ranks
         rules = merges(vocab)
         cache = train(enc, read_utf8(args.train), 250000) if args.train else {}
@@ -51,18 +51,18 @@ def main():
                 # limit after preparing a large model. Test in this order.
                 smaller.prepare(mode)
                 smaller = None
-            verify(enc, pattern, model, mode, args.files)
-            special = "a  <|" + "".join(enc._special_tokens) + " 中"
+            verify(enc, prepare, model, mode, args.files)
+            special = "a\U00011de0234  <|" + "".join(enc._special_tokens) + " 中"
             np.testing.assert_array_equal(
-                encode_allowed(model, enc, special, mode != "cpu"),
+                encode_allowed(model, enc, special, mode != "cpu", prepare=prepare),
                 enc.encode(special, allowed_special="all"))
         if name == "cl100k_base" and "shared" in args.gpu:
             smaller = model
 
 
-def verify(enc, pattern, model, mode, files):
+def verify(enc, prepare, model, mode, files):
     for text in chain(samples(), (read_utf8(p) for p in files)):
-        data, ends = split(pattern, text)
+        data, ends = prepare(text)
         actual, stats = model.encode(data, ends, int(mode != "cpu"))
         np.testing.assert_array_equal(actual, enc.encode_ordinary(text))
         if mode == "cpu" and sum(stats.values()) != len(ends) - 1:
