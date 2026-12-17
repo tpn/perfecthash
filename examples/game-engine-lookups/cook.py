@@ -99,6 +99,13 @@ def solver_environment(exe, library_dir=None):
     return env, pairs[0]
 
 
+# Coverage solves visit odd Philox subsequences. Skipping coverage
+# switches to consecutive attempts, so use rank zero at stride two
+# to preserve the search order in both the probe and measured solve.
+FIRST_SOLVE = ("--FirstGraphWins", "--SkipMemoryCoverageInFirstGraphWinsMode",
+               "--AttemptsBeforeTableResize=32", "--CuAttemptShard=0,2")
+
+
 def solver_command(exe, path, out):
     return [
         str(exe), str(path), str(out), "Chm02", "MultiplyXorShiftMultiplyRX",
@@ -142,7 +149,8 @@ def verify_solver(exe, env, library, root):
         np.arange(1, 31017, dtype="<u4").tofile(path)
         out = Path(tmp) / "result"
         out.mkdir()
-        args = solver_command(exe, path, out) + ["--FirstGraphWins"]
+        args = solver_command(exe, path, out)
+        args.extend(FIRST_SOLVE)
         result = subprocess.run(args, env=probe, capture_output=True, timeout=180)
         written = any(out.rglob("*.pht1"))
 
@@ -184,11 +192,7 @@ def solve(exe, path, out, best, env):
         args.extend(["--FindBestGraph", "--BestCoverageType=HighestGpuSectorScore",
                      "--FixedAttempts=32"])
     else:
-        # Coverage solves use Philox subsequences 1, 3, 5, ... . A
-        # default first-winner solve without coverage switches to 1, 2,
-        # 3, ... . Rank zero at stride two keeps the same candidates.
-        args.extend(["--FirstGraphWins", "--SkipMemoryCoverageInFirstGraphWinsMode",
-                     "--AttemptsBeforeTableResize=32", "--CuAttemptShard=0,2"])
+        args.extend(FIRST_SOLVE)
     subprocess.run(args, check=True, timeout=180, env=env)
     report, = out.glob("PerfectHash*.csv")
     row = read_metrics(report)

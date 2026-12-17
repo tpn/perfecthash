@@ -68,10 +68,14 @@ def check_diagnostics(bench, root, exe, library_dir):
     for code, output, messages in [(23, diagnostic, expected),
                                    (0, b"", ["exit 0", "missing .pht1"])]:
         failure = subprocess.CompletedProcess([], code, b"", output)
-        with patch("cook.subprocess.run", return_value=failure):
+        with patch("cook.subprocess.run", return_value=failure) as run:
             try:
                 cook(unused, exe, 256, library_dir, create=True)
             except RuntimeError as error:
+                command = run.call_args.args[0]
+                if ("--CuAttemptShard=0,2" not in command or
+                        "--SkipMemoryCoverageInFirstGraphWinsMode" not in command):
+                    raise ValueError("did not probe the first-winner options")
                 if unused.exists() or any(m not in str(error) for m in messages):
                     raise
             else:

@@ -116,7 +116,7 @@ Build the SDK with CUDA 11.2 or newer. Both clients use the SDK's
 default stream-ordered allocator. Use a GPU that supports it and
 a client toolkit of the same major version at least as new as the SDK
 toolkit. The tests need PerfectHashCreate, the device-key API,
-`--BinaryOnly` (added in `76d0340f`) and Python 3.8+
+`--BinaryOnly`, `--CuAttemptShard` and Python 3.8+
 with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
 With an older CMake, specify your CUDA architecture number. The shell
@@ -183,7 +183,8 @@ name below both directories. For a custom install path, append
 command. CTest supplies the SDK's configured directory automatically.
 
 Before creating the scene the cooker checks that a separate untimed
-Chm02 solve on temporary keys can write a `--BinaryOnly` table. On
+Chm02 solve on temporary keys can write a `--BinaryOnly` table with
+the same first-winner and `--CuAttemptShard` options as the cook. On
 Windows it uses the scene volume for this check because table metadata
 uses a named stream. On Windows run CTest in a writable build
 directory on a volume that supports named streams. On Linux the
@@ -248,7 +249,9 @@ The setup clock starts with sorted keys available on both host and
 device. It covers building and uploading method-specific data, plus
 the occupancy mask when used. Chm02 also charges for per-shard key
 files and solver processes, including startup, search, output and
-reading the generated tables. The solver runs with `--SkipTestAfterCreate`
+reading the generated tables. Sector search also creates and removes
+a table-size sidecar per shard. The attempt-sharded first solver skips
+that file. The solver runs with `--SkipTestAfterCreate`
 to exclude its separate CPU tests and microbenchmarks. The GPU client
 checks every build key outside the setup timer for each exact method.
 Reading and writing the intermediate
