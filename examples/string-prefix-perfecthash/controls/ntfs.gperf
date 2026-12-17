@@ -1,0 +1,31 @@
+%{
+/*
+ * Copyright (c) 2026 Trent Nelson <trent@trent.me>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+%}
+%language=C++
+%struct-type
+%define slot-name Name
+%readonly-tables
+%compare-lengths
+%includes
+struct Record { const char *Name; unsigned Id; };
+%%
+$AttrDef, 0
+$BadClus, 1
+$Bitmap, 2
+$Boot, 3
+$Cairo, 4
+$DATA, 5
+$Extend, 6
+$INDEX_ALLOCATION, 7
+$LogFile, 8
+$Mft, 9
+$MftMirr, 10
+$Secure, 11
+$UpCase, 12
+$Volume, 13
+., 14
+????, 15
+%%

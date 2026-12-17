@@ -747,6 +747,14 @@ Return Value:
         }
     }
 
+#ifdef PH_LINUX
+    if (Table->BulkBound &&
+        (!Shard || Shard->AsCuAttemptShard[1] != Table->BulkBound->Width ||
+         Context->RngSubsequence || Context->MaximumConcurrency != 1)) {
+        return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+    }
+#endif
+
     if (Shard) {
         if (IncompatibleShard || Table->TableCreateFlags.FindBestGraph ||
             TableCreateParams->Flags.HasSeedMaskCounts) {

@@ -631,6 +631,21 @@ SkipWritingCsvRow(
 }
 
 
+#ifdef PH_LINUX
+//
+// BulkCreate lends a single ordered solver the shared minimum for one
+// input. Only Winner points into shared memory. Wave and Stop are the
+// bounds observed when admitting a wave and retiring the worker.
+//
+
+typedef struct _PH_BULK_BOUND {
+    PULONGLONG Winner;
+    ULONGLONG Wave;
+    ULONGLONG Stop;
+    ULONG Width;
+} PH_BULK_BOUND, *PPH_BULK_BOUND;
+#endif
+
 //
 // Define the PERFECT_HASH_TABLE structure.
 //
@@ -1052,6 +1067,9 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
 
     ULONG CuAttemptRank;
     ULONG CuAttemptStride;
+#ifdef PH_LINUX
+    PPH_BULK_BOUND BulkBound;
+#endif
 
 } PERFECT_HASH_TABLE;
 typedef PERFECT_HASH_TABLE *PPERFECT_HASH_TABLE;

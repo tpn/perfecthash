@@ -126,6 +126,89 @@ Return Value:
 
 
 //
+// Extractors may be used separately from creation. Keep an owned copy
+// for subsequent CSV and generated output, including after ArgvA frees
+// its temporary wide buffer. Direct callers start with an empty string.
+//
+
+static WCHAR EmptyCommandLine[] = L"";
+
+static
+VOID
+PerfectHashContextReplaceCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PWSTR CommandLine
+    )
+{
+    PWSTR Previous;
+    PALLOCATOR Allocator = Context->Allocator;
+
+    //
+    // Each replacement takes sole ownership of the previous allocation.
+    // Callers must still serialize an extract/create sequence on a context.
+    //
+
+    Previous = Context->CommandLineW;
+    Context->CommandLineW = CommandLine;
+
+    if (Previous && Previous != EmptyCommandLine) {
+        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Previous);
+    }
+}
+
+VOID
+PerfectHashContextClearCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    //
+    // Context methods hold CommandLineLock across CSV output. A caller
+    // using Table->Create directly holds only the context lock while the
+    // file workers copy the command. Take the locks in creation order.
+    //
+
+    AcquireSRWLockExclusive(&Context->CommandLineLock);
+    AcquireSRWLockExclusive(&Context->Lock);
+    PerfectHashContextReplaceCommandLine(Context, EmptyCommandLine);
+    ReleaseSRWLockExclusive(&Context->Lock);
+    ReleaseSRWLockExclusive(&Context->CommandLineLock);
+}
+
+HRESULT
+PerfectHashContextSaveCommandLine(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PWSTR CommandLine
+    )
+{
+    PWSTR Copy;
+    SIZE_T Count;
+    PALLOCATOR Allocator = Context->Allocator;
+#ifdef PH_WINDOWS
+    PRTL Rtl = Context->Rtl;
+#endif
+
+    Count = wcslen(CommandLine) + 1;
+    Copy = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(WCHAR));
+    if (!Copy) {
+        return E_OUTOFMEMORY;
+    }
+    CopyMemory(Copy, CommandLine, Count * sizeof(WCHAR));
+
+    if (TryAcquireSRWLockExclusive(&Context->CommandLineLock)) {
+        if (TryAcquirePerfectHashContextLockExclusive(Context)) {
+            PerfectHashContextReplaceCommandLine(Context, Copy);
+            ReleasePerfectHashContextLockExclusive(Context);
+            ReleaseSRWLockExclusive(&Context->CommandLineLock);
+            return S_OK;
+        }
+        ReleaseSRWLockExclusive(&Context->CommandLineLock);
+    }
+
+    Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Copy);
+    return PH_E_CONTEXT_LOCKED;
+}
+
+//
 // Main context creation routine.
 //
 
@@ -195,6 +278,8 @@ Return Value:
         return E_POINTER;
     }
 
+    InitializeSRWLock(&Context->CommandLineLock);
+
     //
     // Create Rtl and Allocator components.
     //
@@ -254,6 +339,12 @@ Return Value:
 
     Rtl = Context->Rtl;
     Allocator = Context->Allocator;
+
+    //
+    // Direct callers have no command line for CSV and generated output.
+    //
+
+    Context->CommandLineW = EmptyCommandLine;
 
     //
     // Initialize system allocation granularity.
@@ -1080,6 +1171,7 @@ Return Value:
     RELEASE(Context->BulkCreateCsvFile);
     RELEASE(Context->BaseOutputDirectory);
     RELEASE(Context->Cu);
+    PerfectHashContextReplaceCommandLine(Context, EmptyCommandLine);
     RELEASE(Context->Allocator);
     RELEASE(Context->Rtl);
 }
