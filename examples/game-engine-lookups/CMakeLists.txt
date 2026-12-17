@@ -227,16 +227,23 @@ if(GAME_CUDA)
             set(runtime_name "cudart64_110.dll")
         endif()
         # The same DLL basename spans multiple CUDA minor releases.
-        # Check the client calls and the CUDA 12.8 SDK stream check.
+        # Check the client calls and SDK stream and allocation APIs.
         set(game_runtime_symbols cudaDeviceSynchronize cudaEventCreate
             cudaEventDestroy cudaEventElapsedTime cudaEventRecord
             cudaEventSynchronize cudaFree cudaGetErrorString cudaGetLastError
             cudaMalloc cudaMemcpy cudaMemset cudaLaunchKernel)
+        if(sdk_cuda VERSION_GREATER_EQUAL 11.2)
+            list(APPEND game_runtime_symbols cudaMallocAsync cudaFreeAsync)
+        endif()
         if(sdk_cuda VERSION_GREATER_EQUAL 12.8)
             list(APPEND game_runtime_symbols cudaStreamGetDevice)
         endif()
         include(cmake/GameRuntime.cmake)
         set(GAME_CUDART_OVERRIDE "" CACHE FILEPATH "CUDA runtime for the game clients")
+        if(GAME_CUDART_DLL AND NOT GAME_CUDART_OVERRIDE)
+            message(STATUS "Ignoring old GAME_CUDART_DLL discovery cache. "
+                "For a split installation set GAME_CUDART_OVERRIDE explicitly.")
+        endif()
         select_game_runtime("${runtime_name}" "${runtime_arch}" cudart_dll)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${cudart_dll}")
         stage_game_runtime(game-spatial PerfectHashCuda "${cudart_dll}")

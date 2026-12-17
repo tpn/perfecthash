@@ -30,6 +30,17 @@ def check(arch, target, foreign):
         script.write_text(
             'cmake_minimum_required(VERSION 3.20)\n'
             'include("${module}")\n'
+            # Stand in for dumpbin/objdump on synthetic PE headers.
+            'function(ph_check_exports file result)\n'
+            '    file(STRINGS "${file}" symbols REGEX "^cuda")\n'
+            '    foreach(symbol IN LISTS ARGN)\n'
+            '        if(NOT symbol IN_LIST symbols)\n'
+            '            set(${result} FALSE PARENT_SCOPE)\n'
+            '            return()\n'
+            '        endif()\n'
+            '    endforeach()\n'
+            '    set(${result} TRUE PARENT_SCOPE)\n'
+            'endfunction()\n'
             'select_game_runtime("${name}" "${arch}" selected)\n'
             'if(NOT selected STREQUAL expected)\n'
             '    message(FATAL_ERROR "Wrong selection: ${selected}")\n'
@@ -55,10 +66,30 @@ def check(arch, target, foreign):
             dll = folder / "bin" / arch / name
             dll.parent.mkdir(parents=True)
             dll.write_bytes(fixture(machine))
-        subprocess.run([*common, "-DCUDAToolkit_BIN_DIR=/bin",
-                        "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
-                        "-DCMAKE_FIND_ROOT_PATH=" + ";".join(r.as_posix() for r in roots),
-                        f"-Dexpected={dll.as_posix()}", "-P", script], check=True)
+        # A usable plain-bin fallback must not hide an architecture-
+        # specific file in a later root. Repeat with a rooted bin path.
+        (roots[0] / "bin" / name).write_bytes(fixture(target))
+        options = [*common, "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
+                   "-DCMAKE_FIND_ROOT_PATH=" + ";".join(r.as_posix() for r in roots),
+                   f"-Dexpected={dll.as_posix()}", "-P", script]
+        for folder in ("/bin", (roots[0] / "bin").as_posix()):
+            subprocess.run([options[0], f"-DCUDAToolkit_BIN_DIR={folder}",
+                            *options[1:]], check=True)
+
+        # Same machine and DLL name, but only the second runtime has
+        # asynchronous allocation and stream-device support.
+        stale = roots[0] / "bin" / arch / name
+        stale.write_bytes(fixture(target) + b"\0cudaMalloc\0")
+        dll.write_bytes(stale.read_bytes() + b"cudaMallocAsync\0cudaFreeAsync\0"
+                        b"cudaStreamGetDevice\0")
+        query = [options[0], "-DCUDAToolkit_BIN_DIR=/bin",
+                 "-Dgame_runtime_symbols=cudaMalloc;cudaMallocAsync;cudaFreeAsync;"
+                 "cudaStreamGetDevice", *options[1:]]
+        subprocess.run(query, check=True)
+        result = subprocess.run([query[0], f"-DGAME_CUDART_OVERRIDE={stale.as_posix()}",
+                                 *query[1:]], capture_output=True)
+        if not result.returncode or b"GAME_CUDART_OVERRIDE must name" not in result.stderr:
+            raise ValueError("expected a missing-export rejection")
 
 
 if __name__ == "__main__":

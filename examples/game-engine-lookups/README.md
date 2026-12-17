@@ -30,8 +30,10 @@ The CUDA build checks the selected PerfectHashCuda DLL exports with
 dumpbin or objdump and stages that DLL and the toolkit's shared runtime
 beside both CUDA clients. The runtime search checks the PE machine
 type and required client exports in the toolkit's architecture
-subdirectory and then its bin directory. For SDKs built with CUDA
-12.8 or newer it also checks for `cudaStreamGetDevice`. For split installations, set `-DGAME_CUDART_OVERRIDE=...` to
+subdirectory across toolchain roots before falling back to plain bin
+directories. This includes the asynchronous allocator for SDKs built
+with CUDA 11.2 or later and `cudaStreamGetDevice` for 12.8 or later.
+For split installations, set `-DGAME_CUDART_OVERRIDE=...` to
 the full path to the matching shared CUDA runtime DLL. Keep the same
 version available on PATH for the standalone solver. Add
 `-DGAME_ABSL=ON` with an installed Abseil package for
