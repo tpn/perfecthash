@@ -121,11 +121,10 @@ PhWeightedSeedByte(
     _In_opt_ PCSEED_MASK_COUNTS Weights,
     _In_ BYTE ByteNumber,
     _In_ BOOLEAN CommonShift,
-    _Inout_updates_(32) PBYTE Choices
+    _Inout_ PULONG Choices
     )
 {
     BYTE Index;
-    BYTE Count = 0;
     ULONG Previous = 0;
 
     if (!Weights || !Weights->Total || Weights->SeedNumber != 3 ||
@@ -134,22 +133,13 @@ PhWeightedSeedByte(
     }
     for (Index = 0; Index < ARRAYSIZE(Weights->Cumulative); Index++) {
         if (Weights->Cumulative[Index] > Previous) {
-            if (!Count &&
+            if (!Previous &&
                 (CommonShift || Weights->Cumulative[Index] == Weights->Total)) {
                 return Index ? Index : 32;
             }
-            Choices[Count++] = Index;
+            *Choices |= 1u << Index;
             Previous = Weights->Cumulative[Index];
         }
-    }
-
-    //
-    // Each leg can have a different number of supported counts.
-    // Repeat the first possible draw while testing the other leg.
-    //
-
-    while (Count < 32) {
-        Choices[Count++] = Choices[0];
     }
     return 0;
 }
@@ -175,8 +165,8 @@ PhProjectionForcesCycle(
     ULONG Values[5] = { 0 };
     ULONG Mask = ~0u;
     ULONG_BYTES Counts;
-    BYTE First;
-    BYTE Second;
+    BYTE First = 0;
+    BYTE Second = 0;
     PULONG Words;
     ULARGE_INTEGER Pair;
     BOOLEAN BothOdd;
@@ -185,10 +175,14 @@ PhProjectionForcesCycle(
     BOOLEAN SecondErased = FALSE;
     BOOLEAN FirstPinned = TRUE;
     BOOLEAN SecondPinned = TRUE;
-    BYTE Byte1Choices[32];
-    BYTE Byte2Choices[32];
-    ULONG_BYTES Trials[32];
-    ULONG NumberOfTrials = 1;
+    ULONG Byte1Choices = 0;
+    ULONG Byte2Choices = 0;
+    ULONG FirstChoices = 1;
+    ULONG SecondChoices = 1;
+    ULONG Draws = ~0u;
+    ULONG FirstCount;
+    ULONG SecondCount;
+    ULONG Offset = 0;
     PVALUE_ARRAY Seeds = Context->UserSeeds;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
 
@@ -206,10 +200,6 @@ PhProjectionForcesCycle(
     // GraphApplyUserSeeds overrides weighted choices byte by byte.
     //
 
-    for (Index = 0; Index < 32; Index++) {
-        Byte1Choices[Index] = (BYTE)Index;
-        Byte2Choices[Index] = (BYTE)Index;
-    }
     Counts.AsULong = Values[2];
     if (Table->TableCreateParameters->Flags.HasSeedMaskCounts) {
         if (!Counts.Byte1) {
@@ -217,7 +207,7 @@ PhProjectionForcesCycle(
                 Context->Seed3Byte1MaskCounts,
                 1,
                 HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId,
-                Byte1Choices
+                &Byte1Choices
             );
         }
         if (!Counts.Byte2) {
@@ -225,7 +215,7 @@ PhProjectionForcesCycle(
                 Context->Seed3Byte2MaskCounts,
                 2,
                 FALSE,
-                Byte2Choices
+                &Byte2Choices
             );
         }
         Values[2] = Counts.AsULong;
@@ -307,9 +297,6 @@ PhProjectionForcesCycle(
         );
         FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
-        if ((!First && FirstPinned) || (!Second && SecondPinned)) {
-            NumberOfTrials = ARRAYSIZE(Trials);
-        }
 
         //
         // A zero first product stays zero through all later transforms.
@@ -410,6 +397,30 @@ PhProjectionForcesCycle(
                 Limit = Initial;
             }
         }
+
+        //
+        // GraphLoadNewSeeds first admits a raw draw at attempt 68
+        // of each size. During shorter searches, independent RX
+        // counts are nonzero. MultiplyShiftR can draw at most the
+        // shift of the smallest graph. Weighted and explicit bytes
+        // are applied after normalization and keep their own domains.
+        //
+
+        if (!IsDisableOddSeeds(Table) && !Table->CuAttemptStride &&
+            ((Threshold && Threshold < 68) || (Cap && Cap < 68)) &&
+            (Table->AlgorithmId == PerfectHashChm02AlgorithmId ||
+             Context->MaximumConcurrency == 1 ||
+             (Table->GraphImpl == 3 &&
+              !Table->TableCreateFlags.UseOriginalSeededHashRoutines))) {
+            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                ULONG Minimum = Initial < 31 - Bits ? Bits + Initial : 31;
+
+                Draws >>= Minimum - 1;
+            } else {
+                Draws &= ~1u;
+            }
+        }
+
         Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
         Shift = 32 - Bits;
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
@@ -423,51 +434,68 @@ PhProjectionForcesCycle(
     }
 
     //
-    // Each variable byte affects only its own leg. Sweep both lists
-    // of possible draws together and compare each leg with its first
-    // supported vertex. Explicit seed bytes win over weighted choices.
+    // A set bit marks an admissible count. A fixed byte is already
+    // present in Counts and needs only the zero (no change) trial.
     //
 
-    Trials[0] = Counts;
-    if (NumberOfTrials > 1) {
-        for (Count = 0; Count < NumberOfTrials; Count++) {
-            Trials[Count] = Counts;
-            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-                if (!Counts.Byte1) {
-                    Trials[Count].Byte1 = Byte1Choices[Count];
-                }
-            } else if (!Counts.Byte3 && SecondPinned) {
-                Trials[Count].Byte3 = (BYTE)Count;
-            }
-            if (!Counts.Byte2) {
-                Trials[Count].Byte2 = Byte2Choices[Count];
-            }
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        if (!First) {
+            FirstChoices = Byte1Choices ? Byte1Choices : Draws;
+        }
+        if (!Second) {
+            SecondChoices = Byte2Choices ? Byte2Choices : Draws;
+        }
+    } else if (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) {
+        Offset = 8;
+        if (!First && FirstPinned) {
+            FirstChoices = Byte2Choices ? Byte2Choices : Draws;
+        }
+        if (!Second && SecondPinned) {
+            SecondChoices = Draws;
         }
     }
 
+    //
+    // Different words can rule out different count pairs. Stop at
+    // the first pair without a forced self-loop. Start each scan at
+    // the last conflicting word so a persistent loop costs one hash
+    // per pair. No seed search is needed for unpinned multipliers
+    // unless the corresponding product vanishes.
+    //
+
+    Index = 0;
     Words = (PULONG)Keys->KeyArrayBaseAddress;
     Hash = SeededHashExRoutines[HashFunctionId];
-    for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
-        if ((!FirstPinned && Words[Index] * Values[0] != 0) ||
-            (!SecondPinned && Words[Index] * Values[1] != 0)) {
+    for (FirstCount = 0; FirstCount < 32; FirstCount++) {
+        if (!(FirstChoices & (1u << FirstCount))) {
             continue;
         }
-        Values[2] = Trials[0].AsULong;
-        Pair.QuadPart = Hash(Words[Index], Values, Mask);
-        if (Pair.LowPart != Pair.HighPart) {
-            continue;
-        }
-        for (Count = 1; Count < NumberOfTrials; Count++) {
-            Values[2] = Trials[Count].AsULong;
-            if (Hash(Words[Index], Values, Mask) != Pair.QuadPart) {
-                break;
+        for (SecondCount = 0; SecondCount < 32; SecondCount++) {
+            if (!(SecondChoices & (1u << SecondCount))) {
+                continue;
+            }
+            Values[2] = Counts.AsULong |
+                        ((FirstCount | (SecondCount << 8)) << Offset);
+            for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
+                ULONG Word = Words[Index];
+
+                if ((FirstPinned || Word * Values[0] == 0) &&
+                    (SecondPinned || Word * Values[1] == 0)) {
+                    Pair.QuadPart = Hash(Word, Values, Mask);
+                    if (Pair.LowPart == Pair.HighPart) {
+                        break;
+                    }
+                }
+                if (++Index == Keys->NumberOfKeys.LowPart) {
+                    Index = 0;
+                }
+            }
+            if (Count == Keys->NumberOfKeys.LowPart) {
+                return FALSE;
             }
         }
-        if (Count == NumberOfTrials) {
-            return TRUE;
-        }
     }
-    return FALSE;
+    return TRUE;
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;

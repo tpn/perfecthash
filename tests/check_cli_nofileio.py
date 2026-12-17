@@ -159,6 +159,33 @@ with tempfile.TemporaryDirectory() as tmp:
           "--GraphImpl=1", "--Seeds=1,2147483648,2097664",
           hash_name="Mulshrolate2RX")
 
+    # Shift 0 loops on key 1 and shift 1 loops on key 2. No single
+    # key disqualifies both shifts.
+    shifts = ",".join(["1", "1"] + ["0"] * 30)
+    solve(create, pair, root / "different-loops", *pinned[:-1],
+          f"--Seed3Byte1MaskCounts={shifts}", "--Seeds=15,31,256")
+
+    # Before the first raw draw, the free XOR shift cannot be zero.
+    normalized = root / "Normalized.8.keys"
+    normalized.write_bytes(struct.pack("<QQ", 0xffffffff3fffffff,
+                                       0xffffffff40000000))
+    shifts = ",".join("1" if n in (28, 31) else "0" for n in range(32))
+    solve(create, normalized, root / "normalized", *pinned[:-1],
+          f"--Seed3Byte2MaskCounts={shifts}", "--Seeds=1073741825,1,30",
+          hash_name="XorShiftMultiplyRX")
+
+    # With raw draws available, a zero on just one leg can break
+    # the loop. Keep the ordinary graph available in both modes.
+    one = root / "One.8.keys"
+    one.write_bytes(struct.pack("<Q", 0xffffffffffffffff))
+    for label, limit, extra in (("periodic", 4096, []),
+                                ("raw", 67, ["--DisableOddSeeds"])):
+        solve(create, one, root / label, *pinned[:-2], "--GraphImpl=1",
+              "--Rng=Philox43210", "--RngSeed=0x20261212", *extra,
+              f"--AttemptsBeforeTableResize={limit}",
+              "--Seeds=1073741825,1073741825,30",
+              hash_name="XorShiftMultiplyRX")
+
     # A forced common shift of 31 leaves only two ordinary vertices.
     # Split ranges can solve this pair even with both multipliers free.
     last = ",".join(["0"] * 31 + ["1"])
