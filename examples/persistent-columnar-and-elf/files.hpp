@@ -98,6 +98,26 @@ constexpr uint32_t WriteSize(size_t Remaining)
     return Remaining > Limit ? Limit : static_cast<uint32_t>(Remaining);
 }
 
+template<class Sink>
+bool WriteAll(const uint8_t *Data, size_t Remaining, Sink Put)
+{
+    while (Remaining) {
+        const auto Chunk = WriteSize(Remaining);
+        const auto Written = Put(Data, Chunk);
+#ifndef _WIN32
+        if (Written < 0 && errno == EINTR) {
+            continue;
+        }
+#endif
+        if (Written <= 0 || size_t(Written) > Chunk) {
+            return false;
+        }
+        Data += Written;
+        Remaining -= Written;
+    }
+    return true;
+}
+
 template<class T>
 void Save(const char *Name, const std::vector<T> &Values)
 {
@@ -106,37 +126,25 @@ void Save(const char *Name, const std::vector<T> &Values)
     const auto File = CreateFileA(Name, GENERIC_WRITE, 0, nullptr,
                                   CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     Require(File != INVALID_HANDLE_VALUE, "Expected an unused output path");
+    const auto Put = [File](const uint8_t *Data, uint32_t Chunk) {
+        DWORD Written = 0;
+        return WriteFile(File, Data, Chunk, &Written, nullptr) ? Written : 0UL;
+    };
 #else
     const int Fd = open(Name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
     Require(Fd >= 0, "Expected an unused output path");
+    const auto Put = [Fd](const uint8_t *Data, uint32_t Chunk) {
+        return write(Fd, Data, Chunk);
+    };
 #endif
-    auto *Data = reinterpret_cast<const uint8_t *>(Values.data());
-    size_t Remaining = sizeof(T) * Values.size();
-    while (Remaining) {
-        const auto Chunk = WriteSize(Remaining);
-#ifdef _WIN32
-        DWORD Written = 0;
-        if (!WriteFile(File, Data, Chunk, &Written, nullptr)) {
-            break;
-        }
-#else
-        const auto Written = write(Fd, Data, Chunk);
-        if (Written < 0 && errno == EINTR) {
-            continue;
-        }
-#endif
-        if (Written <= 0) {
-            break;
-        }
-        Data += Written;
-        Remaining -= Written;
-    }
+    const auto *Data = reinterpret_cast<const uint8_t *>(Values.data());
+    const bool Complete = WriteAll(Data, sizeof(T) * Values.size(), Put);
 #ifdef _WIN32
     const int Status = !CloseHandle(File);
 #else
     const int Status = close(Fd);
 #endif
-    Require(!Status && !Remaining, "Incomplete output. Discard the file.");
+    Require(!Status && Complete, "Incomplete output. Discard the file.");
 }
 
 } // namespace persistent

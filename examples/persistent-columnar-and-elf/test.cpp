@@ -24,8 +24,34 @@ static void Reject(F Attempt)
     throw std::logic_error("Invalid input accepted");
 }
 
+static void TestShortWrites()
+{
+    const uint8_t Data[] = {3, 1, 4, 1, 5};
+    std::vector<uint8_t> Output;
+    int Calls = 0;
+    auto Sink = [&](const uint8_t *Next, uint32_t Chunk) -> int {
+        ++Calls;
+#ifndef _WIN32
+        if (Calls == 2) {
+            errno = EINTR;
+            return -1;
+        }
+#endif
+        const auto Count = std::min<uint32_t>(2, Chunk);
+        Output.insert(Output.end(), Next, Next + Count);
+        return int(Count);
+    };
+    Require(WriteAll(Data, sizeof(Data), Sink) &&
+            Output.size() == sizeof(Data) &&
+            !std::memcmp(Output.data(), Data, sizeof(Data)), "Short write");
+    Require(!WriteAll(Data, sizeof(Data),
+                      [](const uint8_t *, uint32_t) { return 0; }),
+            "Zero-length write accepted");
+}
+
 int main()
 {
+    TestShortWrites();
     Reject([] { Build({}); });
     Reject([] { Build({1, 2, 1}); });
 

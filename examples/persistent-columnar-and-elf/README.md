@@ -29,10 +29,11 @@ ctest --test-dir build --output-on-failure
 The columnar test and helper require Python 3.11+ and PyArrow. Omit
 `-DPH_TEST_COLUMNAR=ON` for the C++ format test alone. The example has
 its own CMake project and adds no dependencies to the SDK.
-Tests that launch tools through Python require a native build. When
-CMake reports cross-compilation, only the C++ format test can run, and
-only with `CMAKE_CROSSCOMPILING_EMULATOR` set. For a macOS build with
-explicit architectures, include the host architecture to register tests.
+Python-driven tests require a native configuration. The build checks
+that it can run a small C++ executable directly, including when a macOS
+build selects another architecture. When CMake reports cross-compilation
+or the direct launch fails, CTest can still run the C++ format test if
+`CMAKE_CROSSCOMPILING_EMULATOR` supplies a runner.
 
 ## Write once and probe from another process
 

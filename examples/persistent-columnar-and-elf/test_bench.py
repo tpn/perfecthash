@@ -27,6 +27,12 @@ def test(writer, bench, stored, runtime):
             row, = csv.DictReader(out.splitlines())
             if row["method"] != method or int(row["misses"]) != 1:
                 raise RuntimeError("Unexpected benchmark output")
+            if (method == stored and sys.platform == "linux" and
+                    Path("/dev/full").is_char_device()):
+                with open("/dev/full", "r+b") as full:
+                    failure = subprocess.run(args, stdout=full, stderr=subprocess.PIPE)
+                if failure.returncode != 1 or b"write benchmark CSV" not in failure.stderr:
+                    raise RuntimeError("Expected CSV output failure")
             oracle.write_bytes(bytes(16))
             result = subprocess.run(args, capture_output=True)
             if result.returncode != 1 or b"differs from oracle" not in result.stderr:

@@ -63,6 +63,7 @@ struct Trial {
             std::cout << ',' << Value;
         }
         std::cout << '\n';
+        Require(std::cout.flush().good(), "Failed to write benchmark CSV");
     }
 };
 

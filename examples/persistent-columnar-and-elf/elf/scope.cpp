@@ -206,6 +206,7 @@ try {
         Objects.push_back(&Sections.front());
         Visit(Objects, Seed, Reverse);
     }
+    Require(std::cout.flush().good(), "Failed to write benchmark CSV");
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';
     return 1;

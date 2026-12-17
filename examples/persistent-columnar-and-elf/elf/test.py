@@ -25,6 +25,12 @@ class SymbolTests(unittest.TestCase):
             staged = list(stage(tool, objcopy, root / "copies", [owner, peer]))
             indexed = [s[0] for s in staged]
             output(fixture, indexed[0])
+            if Path("/dev/full").is_char_device():
+                with open("/dev/full", "r+b") as full:
+                    failure = subprocess.run([tool, "bench", "172", *indexed],
+                                             stdout=full, stderr=subprocess.PIPE)
+                self.assertEqual(failure.returncode, 1)
+                self.assertIn(b"write benchmark CSV", failure.stderr)
             reference = None
             for mode in ("bench", "bench-reverse"):
                 raw = output(tool, mode, "172", *indexed)

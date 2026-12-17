@@ -38,24 +38,29 @@ function(dictionary_target name source)
 endfunction()
 
 dictionary_target(dictionary dictionary.cpp)
-# Python launches target binaries directly, bypassing CTest's emulator.
-# Selecting a different architecture on the same OS does not necessarily
-# set CMAKE_CROSSCOMPILING.
+# Python launches the tools directly. A same-OS architecture change can
+# leave CMAKE_CROSSCOMPILING false, so test an actual host launch.
+function(check_native_tests)
+    include(CheckCXXSourceRuns)
+    set(CMAKE_CROSSCOMPILING_EMULATOR "")
+    unset(PH_DIRECT_LAUNCH CACHE)
+    check_cxx_source_runs("int main() { return 0; }" PH_DIRECT_LAUNCH)
+    set(native_tests "${PH_DIRECT_LAUNCH}" PARENT_SCOPE)
+endfunction()
+
 set(native_tests OFF)
 if(BUILD_TESTING)
     if(NOT CMAKE_CROSSCOMPILING)
-        set(native_tests ON)
-        if(APPLE AND CMAKE_OSX_ARCHITECTURES AND
-           NOT CMAKE_HOST_SYSTEM_PROCESSOR IN_LIST CMAKE_OSX_ARCHITECTURES)
-            set(native_tests OFF)
-        elseif(WIN32 AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "^ARM64" AND
-               NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
-            set(native_tests OFF)
-        endif()
+        check_native_tests()
     endif()
     dictionary_target(dictionary-test test.cpp)
-    if(native_tests OR (CMAKE_CROSSCOMPILING AND CMAKE_CROSSCOMPILING_EMULATOR))
+    if(native_tests)
         add_test(NAME dictionary.format COMMAND dictionary-test)
+    elseif(CMAKE_CROSSCOMPILING_EMULATOR)
+        add_test(NAME dictionary.format COMMAND
+            ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:dictionary-test>)
+    else()
+        message(STATUS "Cannot run target tools here. Skipping dictionary tests.")
     endif()
     if(native_tests AND PH_TEST_COLUMNAR)
         find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
