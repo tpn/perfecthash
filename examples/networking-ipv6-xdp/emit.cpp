@@ -233,9 +233,10 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
     // A zero count denotes an uninitialized map. Pad the pilot byte
     // array to the next word before the verification keys.
     const size_t Words = (Bytes + 3) / 4;
-    std::vector<uint32_t> Image(1 + Words + Keys.size());
+    std::vector<uint32_t> Image(2 + Words + Keys.size());
     Image[0] = static_cast<uint32_t>(Keys.size());
-    std::memcpy(Image.data() + 1, Data, Bytes);
+    Image[1] = static_cast<uint32_t>(Words);
+    std::memcpy(Image.data() + 2, Data, Bytes);
     std::vector<bool> Seen(Keys.size());
     for (auto Key : Keys) {
         uint32_t Slot{};
@@ -244,7 +245,7 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
             throw std::logic_error("non-unique member slot");
         }
         Seen[Slot] = true;
-        Image[1 + Words + Slot] = Key;
+        Image[2 + Words + Slot] = Key;
     }
 
     std::ostringstream Constants;

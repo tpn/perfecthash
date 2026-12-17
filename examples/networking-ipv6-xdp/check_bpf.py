@@ -223,6 +223,28 @@ def check_replay_keys(replay, keys, malformed):
         raise ValueError("replay missed the fixture size limit")
 
 
+def check_replay_image(replay, image, malformed):
+    data = image.read_bytes()
+    # Keep the count and all classifier reads intact when appending.
+    # Removing the index entirely also tests the nonempty index guard.
+    count, words = struct.unpack_from("<II", data)
+    if not words or len(data) != 8 + 4 * (words + count):
+        raise ValueError("unexpected emitted map dimensions")
+    empty = struct.pack("<II", count, 0) + data[8 + 4 * words:]
+    # A 32-bit conversion to bytes would wrap to the correct size.
+    huge = struct.pack("<II", count, words + (1 << 30)) + data[8:]
+    command = [*replay[:-2], malformed, replay[-1]]
+    for contents in (data + b"x", data + b"xxxx", data[:-4], empty, huge):
+        malformed.write_bytes(contents)
+        result = subprocess.run(command, capture_output=True)
+        if result.returncode != 1 or b"invalid map size" not in result.stderr:
+            raise ValueError("replay missed an invalid map size")
+    malformed.write_bytes(data[:4])
+    result = subprocess.run(command, capture_output=True)
+    if result.returncode != 1 or b"short map header" not in result.stderr:
+        raise ValueError("replay missed a short map header")
+
+
 def check_report_error(command, message=b"failed to write XDP report"):
     with open(os.devnull, "rb") as sink:
         failed = subprocess.run(command, stdout=sink, stderr=subprocess.PIPE)
@@ -265,6 +287,7 @@ def exercise(args, out):
             if args.synthetic:
                 run(*replay, "--all-hits")
                 check_replay_keys(replay, args.keys, out / "bad-rules.bin")
+                check_replay_image(replay, image, out / "bad-map.bin")
                 if len(args.replay) == 1:
                     check_report_error(replay)
                     missing = [*replay, "--test-missing-hint"]

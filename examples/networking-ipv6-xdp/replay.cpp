@@ -90,15 +90,21 @@ uint64_t Lookup(uint64_t Map, uint64_t Key, uint64_t, uint64_t, uint64_t)
 
 void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
 {
-    if (Image.size() < 4 || Input.size() % 4 || Input.size() < 8) {
+    if (Input.size() % 4 || Input.size() < 8) {
         throw std::runtime_error("invalid input");
     }
-    uint32_t RuleCount;
-    std::memcpy(&RuleCount, Image.data(), sizeof(RuleCount));
+    uint32_t Header[2];
+    if (Image.size() < sizeof(Header)) {
+        throw std::invalid_argument("short map header");
+    }
+    std::memcpy(Header, Image.data(), sizeof(Header));
+    const uint32_t RuleCount = Header[0];
+    const uint32_t IndexWords = Header[1];
     if (RuleCount != Input.size() / 4) {
         throw std::invalid_argument("rule count mismatch");
     }
-    if (Image.size() % 4 || Image.size() <= Input.size() + 4) {
+    if (!IndexWords ||
+        Image.size() != sizeof(Header) + 4ull * IndexWords + Input.size()) {
         throw std::invalid_argument("invalid map size");
     }
     std::vector<uint32_t> Keys;
@@ -193,6 +199,14 @@ void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
     Missing = true;
     Run(Hit, FrameSize, XDP_PASS);
     Missing = false;
+    // A different nonzero count must also pass a known member. Exercise
+    // each compiled guard independently with the original data intact.
+    for (auto &Field : Header) {
+        ++Field;
+        std::memcpy(Image.data(), Header, sizeof(Header));
+        Run(Hit, FrameSize, XDP_PASS);
+        --Field;
+    }
     std::fill(Image.begin(), Image.end(), 0);
     Run(0, FrameSize, XDP_PASS);
     std::cout << "checks=" << Checks << " verified_misses=" << Misses << '\n';

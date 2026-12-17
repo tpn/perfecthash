@@ -425,12 +425,15 @@ It builds bipartite Chm01 with 32-bit assignments and XorShiftMultiplyRX,
 or CompactPilot with a little-endian remap followed by packed pilot bytes.
 The latter uses four 32-bit partial products for the high half of a
 64-bit multiplication.
-The one-element array's value has a 32-bit rule count, a word-aligned
-index and one full 32-bit key per occupied slot. The payload is implicit
-in membership. Replay checks the count against the fixture before
-testing every member. The classifier compares it with the compiled
-count, so an uninitialized value passes the packet. The count cannot
-identify the build. Always generate the constants and image together.
+The one-element array's value starts with two 32-bit words for the
+rule count and index length in words. The padded index follows, then
+one full 32-bit key per occupied slot. The payload is implicit in
+membership. Replay checks the rule count against the fixture and
+requires an exact image size before testing every member. The
+classifier compares both fields with the compiled constants, so an
+uninitialized value or a size mismatch passes the packet. Equal
+dimensions cannot identify a build. Always generate the constants
+and image together.
 
 `check_bpf.py` specializes `classifier.bpf.c` with each header, disassembles
 the object, checks the instruction graph, then runs the same ELF entry
@@ -438,9 +441,10 @@ point in the uBPF interpreter with a simulated array lookup. Use verbose
 CTest output to inspect the disassembly. The test checks all 1,001
 members, mixed probes, a guaranteed miss, every header truncation,
 a complete and a truncated payload, the Don't Fragment flag, fragment
-offsets, unsupported headers, a missing map value and an uninitialized
-value. An additional pass samples only members and checks that the
-explicit nonmember accounts for exactly one verified miss.
+offsets, unsupported headers, a missing map value, an uninitialized
+value and each nonzero dimension mismatch. An additional pass
+samples only members and checks that the explicit nonmember accounts
+for exactly one verified miss.
 
 The synthetic test uses `--test-missing-hint` to withhold one preferred
 address and check the skip report with writable and unwritable stdout.
