@@ -127,10 +127,10 @@ void Run(const Search<Stored> &Table, const Queries &Batch, const char *Placemen
 }
 
 void Compare(const Scope &Objects, const Queries &Batch, const char *Label,
-             unsigned Pct, uint64_t Seed)
+             unsigned Pct, uint64_t Seed, bool Reverse)
 {
     const auto N = Objects.size();
-    if (Seed & 1) {
+    if (Reverse) {
         Run(Search<true>{Objects}, Batch, Label, N, Pct, Seed);
         Run(Search<false>{Objects}, Batch, Label, N, Pct, Seed);
     } else {
@@ -139,7 +139,7 @@ void Compare(const Scope &Objects, const Queries &Batch, const char *Label,
     }
 }
 
-void Visit(const Scope &Objects, uint64_t Seed)
+void Visit(const Scope &Objects, uint64_t Seed, bool Reverse)
 {
     const auto N = Objects.size();
     const Workload Set(Objects);
@@ -152,14 +152,14 @@ void Visit(const Scope &Objects, uint64_t Seed)
                            Pool == &Set.Mixed ? "mixed" : "shared";
         for (unsigned Pct : {0, 50, 100}) {
             auto Batch = Set.Sample(*Pool, 10000, Pct, Seed);
-            Compare(Objects, Batch, Label, Pct, Seed);
+            Compare(Objects, Batch, Label, Pct, Seed, Reverse);
             if (Pool == &Set.Late && N > 1) {
                 Scope Early(Objects);
                 std::rotate(Early.begin(), Early.end() - 1, Early.end());
                 for (auto &Q : Batch) {
                     Q.Expected = static_cast<uint32_t>(Q.Expected);
                 }
-                Compare(Early, Batch, "early", Pct, Seed);
+                Compare(Early, Batch, "early", Pct, Seed, Reverse);
             }
         }
     }
@@ -175,8 +175,11 @@ try {
         persistent::Save(Argv[3], Data);
         return 0;
     }
-    Require(Argc >= 4 && Argc <= 153 && std::string_view(Argv[1]) == "bench",
-            "elf-index build input.so output.ph.hash | bench seed owner.so [peers]");
+    const bool Reverse = Argc >= 2 && std::string_view(Argv[1]) == "bench-reverse";
+    Require(Argc >= 4 && Argc <= 153 &&
+            (Reverse || std::string_view(Argv[1]) == "bench"),
+            "elf-index build input.so output.ph.hash | "
+            "bench[-reverse] seed owner.so [peers]");
     uint64_t Seed = 0;
     const auto *End = Argv[2] + std::strlen(Argv[2]);
     const auto Parse = std::from_chars(Argv[2], End, Seed);
@@ -201,7 +204,7 @@ try {
             Objects.push_back(&Sections[I]);
         }
         Objects.push_back(&Sections.front());
-        Visit(Objects, Seed);
+        Visit(Objects, Seed, Reverse);
     }
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';

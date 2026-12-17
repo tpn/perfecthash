@@ -21,7 +21,9 @@ def stage(tool, objcopy, root, files):
                         "--set-section-flags", ".ph.hash=readonly",
                         source, target], check=True)
         end = perf_counter_ns()
-        yield target, raw.stat().st_size, built - start, end - built
+        size = raw.stat().st_size
+        raw.unlink()
+        yield target, size, built - start, end - built
 
 
 if __name__ == "__main__":

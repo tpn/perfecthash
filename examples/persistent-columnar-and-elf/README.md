@@ -183,9 +183,9 @@ These warm trials exclude SQL planning, decoding and cold storage I/O.
 
 `PH_WITH_ELF` is an opt-in Linux ELF64 experiment. It requires the sibling
 `examples/string-prefix-perfecthash` sources from this checkout, the same
-online SDK, GNU-style symbol versioning, Python 3.8+ and GNU objcopy.
+online SDK, GNU-style symbol versioning, Python 3.8+ and GNU objcopy. Run ELF tests natively.
 Run these commands in `examples/persistent-columnar-and-elf` after installing
-the SDK as above. The last two lines compare the versioned test objects.
+the SDK as above. The last commands compare the versioned test objects.
 Replace them with paths to your own trusted shared libraries for a larger run.
 
 ```sh
@@ -196,6 +196,7 @@ ctest --test-dir build-elf --output-on-failure
 python3 elf/stage.py build-elf/elf-index copies \
   build-elf/libelf-owner.so build-elf/libelf-peer.so > writers.csv
 build-elf/elf-index bench 172 copies/*.so > lookups.csv
+build-elf/elf-index bench-reverse 172 copies/*.so > reversed.csv
 ```
 
 The destination directory must be new. Allow room for a full copy of
@@ -205,11 +206,13 @@ constructs PhString on sorted, distinct names, checks every returned ID
 and exports its per-length byte selections. Up to eight selected bytes
 form a 64-bit projection mixed with the name length. Distinct projections
 feed one CompactPilot table. Names sharing a projection occupy a range
-in its slot order. The temporary PhString owner dies in the writer.
+in its slot order. A binary search resolves names within each range.
+The temporary PhString owner dies in the writer.
 
 `elf-index build input.so output.ph.hash` emits a position-independent
 section payload. The staging script calls objcopy on a copy to add this
-read-only, non-allocated section. Existing loader behavior is unchanged.
+read-only, non-allocated section, then removes the separate payload.
+Existing loader behavior is unchanged.
 Only use ordinary uncompressed, immutable little-endian ELF64 shared
 objects with section headers, a dynamic string table and GNU hash.
 The reader maps each copy once for both methods. It checks section bounds,
@@ -256,7 +259,8 @@ one shared sample of the beginning, middle and end. Each object tests its
 own mapped Bloom filter before looking up that length and its selected
 positions. Only null-terminated query pointers enter either search.
 
-Use consecutive seeds to alternate which method runs first. Compare
+Run each seed in both orders. `bench` runs GNU first and `bench-reverse`
+runs the stored index first with the same queries. Compare
 identical seed, scope, placement, miss percentage, signature, kind and pass.
 `ns` is elapsed nanoseconds for the entire record. Divide by `queries`
 for time per name. Each single hit or miss and each batch at pass zero

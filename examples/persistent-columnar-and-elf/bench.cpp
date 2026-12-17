@@ -22,18 +22,21 @@ try {
             }, [] {});
         } else if (T.Method == "absl") {
             const auto Start = Clock::now();
-            const Mapping File(Argv[2]);
-            const size_t Count = File.Size / sizeof(Key);
-            Require(Count <= UINT32_MAX && File.Size % sizeof(Key) == 0,
-                    "Invalid key count");
             absl::flat_hash_map<Key, Row> Map;
-            Map.reserve(Count);
-            for (size_t I = 0; I < Count; ++I) {
-                Map.emplace(Read<Key>(File.Data + sizeof(Key) * I), Row(I));
+            {
+                const Mapping File(Argv[2]);
+                const size_t Count = File.Size / sizeof(Key);
+                Require(Count <= UINT32_MAX && File.Size % sizeof(Key) == 0,
+                        "Invalid key count");
+                Map.reserve(Count);
+                for (size_t I = 0; I < Count; ++I) {
+                    const auto Input = Read<Key>(File.Data + sizeof(Key) * I);
+                    Map.emplace(Input, Row(I));
+                }
+                Require(Map.size() == Count, "Duplicate keys");
             }
-            Require(Map.size() == Count, "Duplicate keys");
             const auto Bytes = absl::container_internal::AllocatedByteSize(Map);
-            T.Measure(Start, Clock::now(), Count, Bytes + sizeof(Map), [&] {
+            T.Measure(Start, Clock::now(), Map.size(), Bytes + sizeof(Map), [&] {
                 for (size_t I = 0; I < T.Probes.size(); ++I) {
                     const auto It = Map.find(T.Probes[I]);
                     T.Output[I] = It == Map.end() ? Miss : It->second;

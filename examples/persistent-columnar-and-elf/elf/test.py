@@ -25,14 +25,15 @@ class SymbolTests(unittest.TestCase):
             staged = list(stage(tool, objcopy, root / "copies", [owner, peer]))
             indexed = [s[0] for s in staged]
             output(fixture, indexed[0])
-            for seed in (172, 173):
-                raw = output(tool, "bench", str(seed), *indexed)
+            reference = None
+            for mode in ("bench", "bench-reverse"):
+                raw = output(tool, mode, "172", *indexed)
                 rows = list(csv.DictReader(raw.splitlines()))
                 methods = {r["method"] for r in rows}
                 self.assertEqual(methods, {"gnu", "ph"})
                 self.assertEqual({r["placement"] for r in rows},
                                  {"early", "late", "mixed", "shared"})
-                self.assertEqual(rows[0]["method"], "ph" if seed % 2 else "gnu")
+                self.assertEqual(rows[0]["method"], "gnu" if mode == "bench" else "ph")
                 pairs = {}
                 for r in rows:
                     if r["method"] == "ph":
@@ -43,9 +44,33 @@ class SymbolTests(unittest.TestCase):
                         "queries", "name_bytes", "misses", "probes", "rejections"))
                     pairs.setdefault(key, []).append(r["method"])
                 self.assertEqual(len(pairs), 6 * (7 + 8 + 7))
+                if reference is not None:
+                    self.assertEqual(reference, set(pairs))
+                reference = set(pairs)
                 for pair in pairs.values():
                     self.assertCountEqual(pair, methods)
-            image = (root / "copies/000.ph.hash").read_bytes()
+            self.assertFalse(list((root / "copies").glob("*.ph.hash")))
+            # Move the section name table to an extended index and use
+            # section zero for both escape values.
+            data = bytearray(indexed[0].read_bytes())
+            offset, = struct.unpack_from("<Q", data, 40)
+            count, strings = struct.unpack_from("<HH", data, 60)
+            table = bytearray(data[offset:offset + count * 64])
+            names = table[strings * 64:(strings + 1) * 64]
+            table.extend(bytes(0xff00 * 64 - len(table)))
+            table.extend(names)
+            struct.pack_into("<HH", data, 60, 0, 0xffff)
+            struct.pack_into("<Q", data, 40, len(data))
+            struct.pack_into("<QI", table, 32, 0xff01, 0xff00)
+            extended = root / "extended.so"
+            extended.write_bytes(data + table)
+            output(tool, "bench", "172", extended)
+            struct.pack_into("<Q", table, 32, (1 << 64) - 1)
+            extended.write_bytes(data + table)
+            self.reject(tool, "bench", "172", extended)
+            payload = root / "for-corruption.ph.hash"
+            output(tool, "build", owner, payload)
+            image = payload.read_bytes()
             bad = root / "bad.bin"
             broken = root / "bad.so"
             names, = struct.unpack_from("<I", image, 12)

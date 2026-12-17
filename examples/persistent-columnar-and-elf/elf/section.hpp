@@ -165,10 +165,18 @@ public:
                 if (Id >= H.Groups) {
                     return 0;
                 }
-                const Row End = Start(size_t(Id) + 1);
-                for (size_t I = Start(Id); I < End; ++I) {
-                    const Row Symbol = Read<Row>(Base + Layout.Ids + 4 * I);
-                    if (Dso.Matches(Symbol, Name)) {
+                // Group members retain their lexicographic input order.
+                // Bound the cost of names differing only in unsampled bytes.
+                size_t Begin = Start(Id), End = Start(size_t(Id) + 1);
+                while (Begin < End) {
+                    const size_t Pos = Begin + (End - Begin) / 2;
+                    const Row Symbol = Read<Row>(Base + Layout.Ids + 4 * Pos);
+                    const int Order = Dso.Compare(Symbol, Name);
+                    if (Order < 0) {
+                        Begin = Pos + 1;
+                    } else if (Order > 0) {
+                        End = Pos;
+                    } else {
                         return Symbol;
                     }
                 }

@@ -31,6 +31,7 @@ inline uint32_t Hash(const char *Name)
 class Object {
     Mapping Image;
     Elf64_Ehdr Header;
+    uint32_t Sections;
     const uint8_t *Bloom, *Buckets, *Chains, *Symbols;
     const uint8_t *Versions = nullptr;
     const char *Names;
@@ -48,9 +49,9 @@ class Object {
 
     Elf64_Shdr Section(uint32_t I) const
     {
-        Require(I < Header.e_shnum, "Invalid section number");
+        Require(I < Sections, "Invalid section number");
         const auto *Table = At(Header.e_shoff,
-                               size_t(Header.e_shnum) * sizeof(Elf64_Shdr));
+                               size_t(Sections) * sizeof(Elf64_Shdr));
         return Read<Elf64_Shdr>(Table + sizeof(Elf64_Shdr) * I);
     }
 
@@ -85,13 +86,21 @@ public:
                 Header.e_type == ET_DYN &&
                 Header.e_shentsize == sizeof(Elf64_Shdr),
                 "Expected ELF64 LE shared object with section headers");
-        const auto Sh = Section(Header.e_shstrndx);
+        // ELF uses section zero to escape 16-bit table counts and indexes.
+        Require(Header.e_shoff, "Expected section headers");
+        const auto Zero = Read<Elf64_Shdr>(
+            At(Header.e_shoff, sizeof(Elf64_Shdr)));
+        const auto N = Header.e_shnum ? Header.e_shnum : Zero.sh_size;
+        Require(N && N <= UINT32_MAX, "Invalid section count");
+        Sections = uint32_t(N);
+        const auto Sh = Section(Header.e_shstrndx == SHN_XINDEX ?
+                                Zero.sh_link : Header.e_shstrndx);
         Require(Sh.sh_type == SHT_STRTAB && Sh.sh_size, "Missing section names");
         const auto *Strings = reinterpret_cast<const char *>(
             At(Sh.sh_offset, Sh.sh_size));
         Require(!Strings[Sh.sh_size - 1], "Unterminated section names");
         Elf64_Shdr Table{};
-        for (uint32_t I = 0; I < Header.e_shnum; ++I) {
+        for (uint32_t I = 0; I < Sections; ++I) {
             const auto S = Section(I);
             Require(S.sh_name < Sh.sh_size, "Invalid section name");
             if (!std::strcmp(Strings + S.sh_name, ".ph.hash")) {
@@ -116,7 +125,7 @@ public:
         Symbols = At(Sym.sh_offset, Sym.sh_size);
         Names = reinterpret_cast<const char *>(At(Str.sh_offset, Str.sh_size));
         Require(!Names[Str.sh_size - 1], "Unterminated dynamic string table");
-        for (uint32_t I = 0; I < Header.e_shnum; ++I) {
+        for (uint32_t I = 0; I < Sections; ++I) {
             const auto S = Section(I);
             if (S.sh_type == SHT_GNU_versym && S.sh_link == Table.sh_link) {
                 Require(!Versions && S.sh_size >= 2ull * Count,
@@ -150,6 +159,14 @@ public:
     size_t Bytes() const { return HashBytes; }
     const uint8_t *PackedData() const { return Packed; }
     size_t PackedSize() const { return PackedBytes; }
+
+    int Compare(uint32_t Id, const char *Name) const
+    {
+        Require(Id && Id < Count, "Invalid dynamic symbol index");
+        const auto S = Symbol(Id);
+        Require(Eligible(Id, S), "Ineligible .ph.hash symbol");
+        return std::strcmp(Names + S.st_name, Name);
+    }
 
     bool Matches(uint32_t Id, const char *Name) const
     {
