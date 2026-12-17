@@ -30,16 +30,16 @@ def check(arch, target, foreign):
         script.write_text(
             'cmake_minimum_required(VERSION 3.20)\n'
             'include("${module}")\n'
-            # Stand in for dumpbin/objdump on synthetic PE headers.
+            # Model a missing DLL export on an otherwise correct target.
+            'if(version)\n'
+            '    game_cuda_exports("${version}" game_runtime_symbols)\n'
+            'endif()\n'
             'function(ph_check_exports file result)\n'
-            '    file(STRINGS "${file}" symbols REGEX "^cuda")\n'
-            '    foreach(symbol IN LISTS ARGN)\n'
-            '        if(NOT symbol IN_LIST symbols)\n'
-            '            set(${result} FALSE PARENT_SCOPE)\n'
-            '            return()\n'
-            '        endif()\n'
-            '    endforeach()\n'
-            '    set(${result} TRUE PARENT_SCOPE)\n'
+            '    if(file STREQUAL stale AND missing IN_LIST ARGN)\n'
+            '        set(${result} FALSE PARENT_SCOPE)\n'
+            '    else()\n'
+            '        set(${result} TRUE PARENT_SCOPE)\n'
+            '    endif()\n'
             'endfunction()\n'
             'select_game_runtime("${name}" "${arch}" selected)\n'
             'if(NOT selected STREQUAL expected)\n'
@@ -76,20 +76,46 @@ def check(arch, target, foreign):
             subprocess.run([options[0], f"-DCUDAToolkit_BIN_DIR={folder}",
                             *options[1:]], check=True)
 
-        # Same machine and DLL name, but only the second runtime has
-        # asynchronous allocation and stream-device support.
+        # A staging prefix must not hide an already rooted directory.
+        subprocess.run([options[0], "-DCMAKE_STAGING_PREFIX=/bin",
+                        f"-DCUDAToolkit_BIN_DIR={roots[0].as_posix()}/bin",
+                        *options[1:]], check=True)
+        # A real staging path is searched directly, even in root-only mode.
+        subprocess.run([*common, f"-DCUDAToolkit_BIN_DIR={toolkit.as_posix()}",
+                        f"-DCMAKE_STAGING_PREFIX={toolkit.as_posix()}",
+                        "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
+                        f"-DCMAKE_FIND_ROOT_PATH={roots[0].as_posix()}",
+                        f"-Dexpected={second.as_posix()}", "-P", script], check=True)
+        # The relative toolkit directory can itself start with the root.
+        nested = roots[0] / roots[0].relative_to(roots[0].anchor) / "bin"
+        nested.mkdir(parents=True)
+        (nested / name).write_bytes(fixture(target))
+        subprocess.run([*common, "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
+                        f"-DCMAKE_FIND_ROOT_PATH={roots[0].as_posix()}",
+                        f"-DCUDAToolkit_BIN_DIR={nested.as_posix()}",
+                        f"-Dexpected={(nested / name).as_posix()}", "-P", script],
+                       check=True)
+
+        # Same architecture. Omit one symbol at a time and test the
+        # SDK version on each side of its introduction.
         stale = roots[0] / "bin" / arch / name
-        stale.write_bytes(fixture(target) + b"\0cudaMalloc\0")
-        dll.write_bytes(stale.read_bytes() + b"cudaMallocAsync\0cudaFreeAsync\0"
-                        b"cudaStreamGetDevice\0")
-        query = [options[0], "-DCUDAToolkit_BIN_DIR=/bin",
-                 "-Dgame_runtime_symbols=cudaMalloc;cudaMallocAsync;cudaFreeAsync;"
-                 "cudaStreamGetDevice", *options[1:]]
-        subprocess.run(query, check=True)
-        result = subprocess.run([query[0], f"-DGAME_CUDART_OVERRIDE={stale.as_posix()}",
-                                 *query[1:]], capture_output=True)
-        if not result.returncode or b"GAME_CUDART_OVERRIDE must name" not in result.stderr:
-            raise ValueError("expected a missing-export rejection")
+        stale.write_bytes(fixture(target))
+        for missing, before, after in [
+            ("cudaMallocAsync", "11.1", "11.2"),
+            ("cudaFreeAsync", "11.1", "11.2"),
+            ("cudaStreamGetDevice", "12.7", "12.8"),
+        ]:
+            query = [*options[:-3], "-DCUDAToolkit_BIN_DIR=/bin",
+                     f"-Dstale={stale.as_posix()}", f"-Dmissing={missing}"]
+            for version, selected in [(before, stale), (after, dll)]:
+                subprocess.run([*query, f"-Dversion={version}",
+                                f"-Dexpected={selected.as_posix()}", "-P", script],
+                               check=True)
+            result = subprocess.run([*query, f"-Dversion={after}",
+                                     f"-DGAME_CUDART_OVERRIDE={stale.as_posix()}",
+                                     "-P", script], capture_output=True)
+            if not result.returncode or b"GAME_CUDART_OVERRIDE must name" not in result.stderr:
+                raise ValueError(f"expected rejection for missing {missing}")
 
 
 if __name__ == "__main__":

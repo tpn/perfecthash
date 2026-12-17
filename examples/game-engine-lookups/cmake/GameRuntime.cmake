@@ -1,6 +1,21 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
 
+# The runtime DLL basename spans multiple CUDA minor releases.
+function(game_cuda_exports version result)
+    set(required cudaDeviceSynchronize cudaEventCreate cudaEventDestroy
+        cudaEventElapsedTime cudaEventRecord cudaEventSynchronize cudaFree
+        cudaGetErrorString cudaGetLastError cudaMalloc cudaMemcpy cudaMemset
+        cudaLaunchKernel)
+    if(version VERSION_GREATER_EQUAL 11.2)
+        list(APPEND required cudaMallocAsync cudaFreeAsync)
+    endif()
+    if(version VERSION_GREATER_EQUAL 12.8)
+        list(APPEND required cudaStreamGetDevice)
+    endif()
+    set(${result} "${required}" PARENT_SCOPE)
+endfunction()
+
 # Inspect PE headers without loading a target DLL on the build host.
 function(game_runtime_matches dll arch result)
     set(${result} FALSE PARENT_SCOPE)
@@ -45,35 +60,41 @@ function(game_find_toolkit_runtime name arch result)
     endif()
     # FindCUDAToolkit can already have rooted the bin path. Preserve
     # its location within the most specific containing toolchain root.
-    set(bin "${CUDAToolkit_BIN_DIR}")
+    cmake_path(NORMAL_PATH CUDAToolkit_BIN_DIR OUTPUT_VARIABLE bin)
+    if(CMAKE_STAGING_PREFIX)
+        cmake_path(IS_PREFIX CMAKE_STAGING_PREFIX "${bin}" NORMALIZE staged)
+        if(staged)
+            # An actual staging path is already a host-side location.
+            set(roots "")
+        endif()
+    endif()
+    cmake_path(GET bin RELATIVE_PART relative)
     set(longest 0)
     foreach(root IN LISTS roots)
-        cmake_path(IS_PREFIX root "${CUDAToolkit_BIN_DIR}" NORMALIZE inside)
+        cmake_path(NORMAL_PATH root)
+        cmake_path(IS_PREFIX root "${bin}" NORMALIZE inside)
         string(LENGTH "${root}" length)
         if(inside AND length GREATER longest)
-            file(RELATIVE_PATH relative "${root}" "${CUDAToolkit_BIN_DIR}")
-            set(bin "/${relative}")
+            file(RELATIVE_PATH relative "${root}" "${bin}")
             set(longest "${length}")
         endif()
     endforeach()
+    # Build each absolute path once. Letting find_file re-root a stripped
+    # path can confuse it with a staging prefix or a repeated root name.
+    set(directories "")
+    foreach(root IN LISTS roots)
+        cmake_path(APPEND root "${relative}" OUTPUT_VARIABLE directory)
+        list(APPEND directories "${directory}")
+    endforeach()
     if(NOT roots OR NOT CMAKE_FIND_ROOT_PATH_MODE_INCLUDE STREQUAL "ONLY")
-        list(APPEND roots "NO_CMAKE_FIND_ROOT_PATH")
+        list(APPEND directories "${bin}")
     endif()
-    set(CMAKE_SYSROOT "")
-    set(CMAKE_SYSROOT_LINK "")
-    set(CMAKE_SYSROOT_COMPILE "")
+    list(REMOVE_DUPLICATES directories)
     foreach(suffix IN ITEMS "/${arch}" "")
-        foreach(root IN LISTS roots)
-            set(CMAKE_FIND_ROOT_PATH "${root}")
-            set(mode ONLY_CMAKE_FIND_ROOT_PATH)
-            set(directory "${bin}${suffix}")
-            if(root STREQUAL "NO_CMAKE_FIND_ROOT_PATH")
-                set(mode NO_CMAKE_FIND_ROOT_PATH)
-                set(directory "${CUDAToolkit_BIN_DIR}${suffix}")
-            endif()
+        foreach(directory IN LISTS directories)
             unset(game_candidate CACHE)
-            find_file(game_candidate NAMES "${name}" PATHS "${directory}"
-                NO_DEFAULT_PATH ${mode})
+            find_file(game_candidate NAMES "${name}" PATHS "${directory}${suffix}"
+                NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
             set(candidate "${game_candidate}")
             unset(game_candidate CACHE)
             game_runtime_matches("${candidate}" "${arch}" compatible)
