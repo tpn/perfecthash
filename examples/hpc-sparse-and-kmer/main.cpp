@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "bench.hpp"
+#if !defined(WITH_CUDA) && !defined(WITH_PTHASH)
+#include "pipeline.hpp"
+#endif
 #include <atomic>
 #include <cstdlib>
 #include <omp.h>
@@ -40,7 +43,8 @@ void Save(const std::string &Path, const std::vector<T> &Values)
 void Pt(const Run &B);
 void Gpu(const Run &B);
 
-void Cpu(const Run &B)
+#if !defined(WITH_CUDA) && !defined(WITH_PTHASH)
+void Cpu(const Run &B, bool Pipeline)
 {
     const auto &W = B.W;
     const auto N = W.Keys.size();
@@ -149,7 +153,7 @@ void Cpu(const Run &B)
         Require(Slot < N && !Seen[Slot], "invalid permutation");
         Seen[Slot] = true;
     }
-    if (!W.Assembly && !W.Misses) {
+    if (!Pipeline && !W.Assembly && !W.Misses) {
         B.Measure(S, [&] {
             Batch(W.Probes, [&](size_t I, Row Slot) { Out[I] = Slot; });
         }, [&] {
@@ -169,7 +173,8 @@ void Cpu(const Run &B)
             Ordered[Slots[I]] = W.Keys[I];
         }
     }
-    S.Setup += MappingCost + Layout.Ns();
+    const auto SplitCost = Layout.Ns();
+    S.Setup += MappingCost + SplitCost;
     S.Mode = W.Assembly ? "assembly" : "checked";
     S.Payload = 4*N;
     S.Verification = 8*Ordered.size();
@@ -191,7 +196,35 @@ void Cpu(const Run &B)
             }
         });
     }, Validate);
+    if (Pipeline) {
+        Timer Export;
+        PilotIndex Index(T.Handle, N);
+        S.Setup += Export.Ns();
+        // Check the inlined mapping against the SDK for every build key.
+        int Mismatch = 0;
+#pragma omp parallel for schedule(static) reduction(|:Mismatch)
+        for (int64_t I = 0; I < int64_t(N); ++I) {
+            Mismatch |= Index.Resolve(Index.Locate(W.Keys[I])) != Slots[I];
+        }
+        Require(!Mismatch, "pipeline index mismatch");
+        S.Method = "pilot-prefetch";
+        Sweep(B, Index, S, Split{Ordered.data(), Rows.data()}, Out);
+
+        std::vector<Key>().swap(Ordered);
+        std::vector<Row>().swap(Rows);
+        Timer Pack;
+        std::vector<Entry> Entries(N);
+#pragma omp parallel for schedule(static)
+        for (int64_t I = 0; I < int64_t(N); ++I) {
+            Entries[Slots[I]] = {W.Keys[I], Row(I)};
+        }
+        S.Setup = S.Setup - SplitCost + Pack.Ns();
+        S.Method = "pilot-packed-prefetch";
+        S.IndexBytes += N*(sizeof(Entry) - sizeof(Key) - sizeof(Row));
+        Sweep(B, Index, S, Packed{Entries.data()}, Out);
+    }
 }
+#endif
 
 } // namespace hpc
 
@@ -199,6 +232,11 @@ int main(int argc, char **argv) try
 {
     using namespace hpc;
     const std::string Kind = argc > 1 ? argv[1] : "";
+#if !defined(WITH_CUDA) && !defined(WITH_PTHASH)
+    const bool Pipeline = Kind == "pipeline";
+#else
+    constexpr bool Pipeline = false;
+#endif
     const bool Export = Kind == "export" && argc == 6;
 #ifdef WITH_PTHASH
     Require(Export || (Kind == "keys" && argc == 5),
@@ -207,6 +245,9 @@ int main(int argc, char **argv) try
 #else
     Require(Export || argc == 3 || argc == 5,
             "usage: hex|tet SIDE, matrix FILE, keys|tensor|graph N Q MISS_PERCENT "
+#ifndef WITH_CUDA
+            "or pipeline N Q MISS_PERCENT "
+#endif
             "or export N Q MISS_PERCENT PREFIX");
 #endif
 #if !defined(WITH_CUDA) && !defined(WITH_PTHASH)
@@ -232,7 +273,7 @@ int main(int argc, char **argv) try
     } else if ((Kind == "graph" || Kind == "tensor") && argc == 5) {
         W.Sparse(Kind == "graph", Parse(argv[2], 64, 262144),
                  Parse(argv[3], 1, 600000000), Parse(argv[4], 0, 100));
-    } else if (Kind == "keys" && argc == 5) {
+    } else if ((Kind == "keys" || Pipeline) && argc == 5) {
         const Row N = Parse(argv[2], 1, 600000000);
 #ifdef WITH_PTHASH
         Require(N >= 65536, "dense PTHash baseline needs at least 65536 keys");
@@ -266,7 +307,11 @@ int main(int argc, char **argv) try
 #elif defined(WITH_PTHASH)
     Pt({W, Threads, 7});
 #else
-    Cpu({W, Threads, 7});
+    Cpu({W, Threads, 7}, Pipeline);
+    if (Pipeline) {
+        std::cout.flush();
+        Require(std::cout.good(), "cannot write pipeline CSV");
+    }
 #endif
     return 0;
 } catch (const std::exception &Error) {

@@ -180,3 +180,39 @@ reports the positive integer interval satisfying
 `A + K*p < A_base + K*p_base`. Ties are excluded. A lower setup cost and
 slower pass can win for a finite prefix only. The build rate for scatter,
 ELL and cuco represents complete setup normalized by the unique key count.
+
+### CPU prefetch experiment
+
+Use `sparse-bench pipeline N Q MISS_PERCENT` in place of the `keys` command
+above to compare checked lookups on the same CompactPilot table. The
+`pilot-cpu` control uses the existing SDK batch API. The example copies the
+public CompactPilot snapshot to host memory and checks its inlined slot
+calculation against every member's SDK slot before measuring queries.
+Pipeline output goes to stdout. Check the exit status before consuming
+a redirected CSV. Native CTest runs with Python validate the complete
+CSV. Like the other examples, runs through launchers or emulators only
+look for a result marker in potentially mixed output. The executable
+checks every lookup in either case.
+
+This path works with a CPU-only SDK. It depends on the pilot hash ABI and
+little-endian remap layout. Keep it in sync with `PilotMphf.c`.
+
+Each worker hashes a probe and prefetches its pilot, resolves the slot
+(including any overflow remap) after D probes, then verifies the full key
+after another D probes. Hits return the input ordinal and misses return
+`UINT32_MAX`. Every configuration checks the full batch against the
+reference. The method suffix gives D in probes per stage (8, 16, 32, 64).
+The zero suffix is a direct inlined control without rings or prefetch
+hints. Whether the processor honors a hint depends on the target.
+
+- `pilot-prefetch-D` prefetches separate 8-byte key and 4-byte row arrays.
+- `pilot-packed-prefetch-D` prefetches one aligned 16-byte entry. The
+  4 bytes of padding per slot are charged to `index_bytes`.
+
+Setup includes the shared build, compilation and slot mapping, the chosen
+layout and, for the inlined variants, snapshot export and remap checks.
+The byte columns count one resident dictionary. During the experiment
+the SDK table coexists with the snapshot. The driver also keeps inputs,
+reference outputs and temporary build and validation arrays. The two
+rings use 20D bytes per worker on 64-bit targets. Repeat each comparison
+with fresh processes and report each distance to expose tuning effects.
