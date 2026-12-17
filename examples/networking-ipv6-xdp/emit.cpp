@@ -20,6 +20,7 @@ Abstract:
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -28,6 +29,9 @@ Abstract:
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -61,18 +65,56 @@ std::vector<uint32_t> ReadKeys(const char *Path)
     return Keys;
 }
 
-void WriteNew(const char *Path, const void *Data, size_t Bytes)
-{
-    auto File = std::fopen(Path, "wbx");
-    if (!File) {
-        throw std::runtime_error("expected a new output file");
+// Keep incomplete output private, even if the process dies during a write.
+// The staging file and its final link must be on the same filesystem.
+class StagedFile {
+    const char *Final;
+    std::string Path;
+
+public:
+    StagedFile(const char *Name, const void *Data, size_t Bytes) : Final(Name)
+    {
+        if (const auto Slash = std::strrchr(Name, '/')) {
+            Path.assign(Name, Slash + 1);
+        }
+        Path += ".xdp-XXXXXX";
+        const int Fd = mkstemp(Path.data());
+        if (Fd < 0) {
+            throw std::runtime_error("cannot stage output");
+        }
+        auto File = fdopen(Fd, "wb");
+        if (!File) {
+            close(Fd);
+            unlink(Path.c_str());
+            throw std::runtime_error("cannot open staged output");
+        }
+        const auto Written = std::fwrite(Data, 1, Bytes, File);
+        if (std::fclose(File) || Written != Bytes) {
+            unlink(Path.c_str());
+            throw std::runtime_error("failed to write output");
+        }
     }
-    auto Written = std::fwrite(Data, 1, Bytes, File);
-    if (std::fclose(File) || Written != Bytes) {
-        std::remove(Path);
-        throw std::runtime_error("failed to write output");
+
+    StagedFile(const StagedFile &) = delete;
+    StagedFile &operator=(const StagedFile &) = delete;
+    ~StagedFile() { unlink(Path.c_str()); }
+
+    void Publish() const
+    {
+        if (link(Path.c_str(), Final)) {
+            throw std::runtime_error("expected a new output file");
+        }
     }
-}
+
+    void Undo() const
+    {
+        struct stat Staged{}, Published{};
+        if (!lstat(Path.c_str(), &Staged) && !lstat(Final, &Published) &&
+            Staged.st_dev == Published.st_dev && Staged.st_ino == Published.st_ino) {
+            unlink(Final);
+        }
+    }
+};
 
 void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
           const char *Header, const char *Output)
@@ -165,11 +207,13 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
         Define("INDEX_MASK", Info.IndexMask);
     }
     const auto Text = Constants.str();
-    WriteNew(Header, Text.data(), Text.size());
+    const StagedFile Definitions(Header, Text.data(), Text.size());
+    const StagedFile Map(Output, Image.data(), Image.size() * 4);
+    Definitions.Publish();
     try {
-        WriteNew(Output, Image.data(), Image.size() * 4);
+        Map.Publish();
     } catch (...) {
-        std::remove(Header);
+        Definitions.Undo();
         throw;
     }
     std::cout << "rules=" << Keys.size() << " index_bytes=" << Bytes
@@ -184,7 +228,7 @@ try {
                       std::string(argv[1]) != "chm")) {
         throw std::invalid_argument("usage: emit-ipv4 chm|pilot keys header map");
     }
-    // Let stdio report EFBIG so WriteNew can remove partial outputs.
+    // Let stdio report EFBIG so staging can remove partial outputs.
     if (std::signal(SIGXFSZ, SIG_IGN) == SIG_ERR) {
         throw std::runtime_error("cannot handle file size limits");
     }

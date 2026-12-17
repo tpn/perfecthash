@@ -2,7 +2,9 @@
 
 Build the standalone scalar reference with CMake 3.20+, C++17 and Python
 3.8+ for the extraction and rule generator tests. CTest uses synthetic
-data only by default.
+data only by default. The Python temporary directory and all fixture
+output directories must support hard links. Use private scratch space
+for the tests and generators.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -127,7 +129,8 @@ python3 make_flows.py build/rules --count 5000000
 ```
 
 This creates a new directory with two headerless, network-order files.
-Each file is published separately. Use a fresh directory on retry.
+The output filesystem must support hard links. Each file is published
+separately. Use a fresh directory on retry.
 Each row of `ipv4.bin` is a four-byte address. Each row of `flows.bin` is a
 13-byte IPv4 source, destination, source port, destination port and protocol
 tuple. The ports together form a permutation of the input row numbers, so
@@ -232,6 +235,11 @@ multiple CompactPilot parts and replays members and misses. The
 `relative-xdp` test reads `test-ipv4.keys` as four consecutive network-order
 addresses in 16 bytes. A fresh out-of-source build puts an invalid file
 of the same name in the working directory to catch path resolution errors.
+
+The emitter stages the header and map before publishing each with a
+hard link. Use a private directory and require a successful exit before
+using the pair. The two links are separate operations. An interruption
+can leave hidden staging files or a single complete output.
 
 The emitter accepts 2 through 5,000,000 distinct addresses. Generate the
 files above for the five-million-rule case and reconfigure the same build.

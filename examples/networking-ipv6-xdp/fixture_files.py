@@ -18,7 +18,8 @@ def undo_link(source, path):
 def new_files(*paths):
     # A killed writer may leave scratch files. Only publish closed streams
     # and never replace a destination created while generation was running.
-    with ExitStack() as scratch:
+    scratch = ExitStack()
+    try:
         pending = []
         with ExitStack() as opened:
             files = []
@@ -36,3 +37,8 @@ def new_files(*paths):
                 os.link(source, path)
                 rollback.callback(undo_link, source, path)
             rollback.pop_all()
+    finally:
+        # A reader can temporarily prevent deletion on Windows. Removing
+        # the scratch links must not change the result of publication.
+        with suppress(OSError):
+            scratch.close()

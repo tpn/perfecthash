@@ -114,7 +114,8 @@ function(xdp_legacy_path result name)
         string(SUBSTRING "${rest}" ${next} -1 rest)
         # Compare the resolved executable, including any CMake sysroot.
         # A bare PATH entry can name a different file on the build host.
-        find_program(xdp_entry NAMES "${name}" PATHS "${entry}" NO_DEFAULT_PATH)
+        find_program(xdp_entry NAMES "${name}" PATHS "${entry}" NO_DEFAULT_PATH
+                     ${ARGN})
         set(path "${xdp_entry}")
         unset(xdp_entry CACHE)
         string(SHA256 id "${tool}:${path}")
@@ -140,18 +141,19 @@ function(xdp_search result tool name hint)
     set(path_only FALSE)
     while(TRUE)
         if(path_only)
-            xdp_legacy_path(search "${name}")
+            xdp_legacy_path(search "${name}" ${ARGN})
             set(ENV{PATH} "${search}")
-            find_program(xdp_candidate NAMES "${name}" PATHS ENV PATH NO_DEFAULT_PATH)
+            find_program(xdp_candidate NAMES "${name}" PATHS ENV PATH NO_DEFAULT_PATH
+                         ${ARGN})
             set(ENV{PATH} "${original}")
         elseif(hint)
             find_program(xdp_candidate NAMES "${name}" PATHS "${hint}" NO_DEFAULT_PATH
-                         ${validator})
+                         ${validator} ${ARGN})
         elseif(validator OR search STREQUAL original)
-            find_program(xdp_candidate NAMES "${name}" ${validator})
+            find_program(xdp_candidate NAMES "${name}" ${validator} ${ARGN})
         else()
             set(ENV{PATH} "${search}")
-            find_program(xdp_candidate NAMES "${name}")
+            find_program(xdp_candidate NAMES "${name}" ${ARGN})
             set(ENV{PATH} "${original}")
         endif()
         set(path "${xdp_candidate}")
@@ -178,7 +180,7 @@ function(xdp_search result tool name hint)
                 continue()
             endif()
             if(NOT hint AND path MATCHES "[][]")
-                xdp_legacy_path(filtered "${name}")
+                xdp_legacy_path(filtered "${name}" ${ARGN})
                 if(NOT filtered STREQUAL search)
                     set(search "${filtered}")
                     continue()
@@ -246,6 +248,16 @@ function(xdp_find result tool override hint resolved)
     foreach(location IN ITEMS "${hint}" "${resolved}" "")
         foreach(name IN LISTS names)
             xdp_search(found "${tool}" "${name}" "${location}")
+            # Legacy exclusions can hide both the rooted and host copies
+            # of a tool. Retry the host only when the caller allows both.
+            if(NOT found AND CMAKE_VERSION VERSION_LESS 3.25 AND
+               (CMAKE_FIND_ROOT_PATH OR CMAKE_SYSROOT OR CMAKE_SYSROOT_COMPILE OR
+                CMAKE_SYSROOT_LINK) AND
+               (NOT CMAKE_FIND_ROOT_PATH_MODE_PROGRAM OR
+                CMAKE_FIND_ROOT_PATH_MODE_PROGRAM STREQUAL "BOTH"))
+                xdp_search(found "${tool}" "${name}" "${location}"
+                           NO_CMAKE_FIND_ROOT_PATH)
+            endif()
             if(found)
                 break()
             endif()

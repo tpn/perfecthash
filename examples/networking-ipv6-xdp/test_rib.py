@@ -161,6 +161,20 @@ with new_files(Path(sys.argv[1])) as (stream,):
             self.assertEqual(second.read_bytes(), b"original")
             self.assertEqual(list(Path(tmp).iterdir()), [second])
 
+    def test_cleanup_after_publish(self):
+        cleanup = tempfile.TemporaryDirectory.cleanup
+
+        def busy(directory):
+            cleanup(directory)
+            raise PermissionError("simulated busy staging directory")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "networks.bin"
+            with patch.object(tempfile.TemporaryDirectory, "cleanup", busy):
+                with new_files(output) as (stream,):
+                    stream.write(bytes(17))
+            self.assertEqual(output.read_bytes(), bytes(17))
+
     def test_close_failure(self):
         original = Path.open
 
