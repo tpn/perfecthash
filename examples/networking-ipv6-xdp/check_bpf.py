@@ -152,12 +152,14 @@ def check_rejections(args, out):
     # A Linux default ACL can remove read access even from the owner.
     # Keep the permission test in a separate directory so the generated
     # BPF inputs used by the compiler retain their normal access modes.
-    if shutil.which("setfacl"):
-        acl = out / "acl"
+    for owner in ("--x", "-wx"):
+        if not shutil.which("setfacl"):
+            break
+        acl = out / f"acl-{owner}"
         acl.mkdir()
         acl.chmod(0o2700)
         result = subprocess.run(
-            ["setfacl", "-m", "d:u::--x,d:g::r-x,d:o::---", acl],
+            ["setfacl", "-m", f"d:u::{owner},d:g::r-x,d:o::---", acl],
             capture_output=True,
         )
         if result.returncode == 0:

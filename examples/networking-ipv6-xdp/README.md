@@ -213,7 +213,7 @@ timed regions. Each construction includes its own index and payload setup.
 The two PhPrefix modes share one build. If the fixed-size CHM search
 exhausts its candidates, the CSV identifies the scalar fallback as
 `PhPrefixSorted` and retains the other methods. To exercise that path,
-build the prefix example with `-DCMAKE_CXX_FLAGS=-DPH_STRING_TEST_EXHAUSTION`
+build the prefix example with `-DNETWORKING_FORCE_SORTED=ON`
 and run the `route-streams` test. For exact keys each SDK build
 includes opening a context, projection, solving, compiling with the
 automatic backend and mapping slots to input rows. Chm01 and CompactPilot

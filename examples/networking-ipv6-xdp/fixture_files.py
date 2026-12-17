@@ -36,6 +36,11 @@ def directory_handle(path, created):
         try:
             if not os.path.samestat(created, os.fstat(handle)):
                 raise OSError("output directory changed")
+            if created.st_mode & 0o700 == 0o300:
+                # Relative links need only write and search. Keeping this
+                # handle avoids a chmod that might clear inherited setgid.
+                yield handle
+                return
             bound = f"/proc/self/fd/{handle}"
             mode = stat.S_IMODE(created.st_mode) | 0o700
             os.chmod(bound, mode)
@@ -67,14 +72,15 @@ def private_directory(path):
                     raise PermissionError("cannot preserve private staging mode")
 
 
-def undo_link(source, path):
+def undo_link(source, path, directory):
     with suppress(FileNotFoundError):
-        if os.path.samestat(source.stat(), path.lstat()):
-            path.unlink()
+        info = os.stat(path, dir_fd=directory, follow_symlinks=False)
+        if os.path.samestat(source.stat(), info):
+            os.unlink(path, dir_fd=directory)
 
 
 @contextmanager
-def new_files(*paths):
+def new_files(*paths, directory=None):
     # A killed writer may leave scratch files. Only publish closed streams
     # and never replace a destination created while generation was running.
     scratch = ExitStack()
@@ -83,24 +89,33 @@ def new_files(*paths):
         with ExitStack() as opened:
             files = []
             for path in paths:
-                if os.path.lexists(path):
+                if directory is None:
+                    dest, root = path, path.parent
+                    parent = root.stat()
+                else:
+                    # The generator creates the output directory itself.
+                    # Stage beside it under the same private parent, then
+                    # publish by descriptor even if the name is replaced.
+                    dest, root = path.name, path.parent.parent
+                    parent = os.fstat(directory)
+                with suppress(FileNotFoundError):
+                    os.stat(dest, dir_fd=directory, follow_symlinks=False)
                     raise FileExistsError(path)
                 with directory_mask():
-                    directory = scratch.enter_context(
-                        TemporaryDirectory(dir=path.parent, prefix=".fixture-"))
-                private_directory(Path(directory))
-                source = Path(directory) / path.name
+                    stage = scratch.enter_context(
+                        TemporaryDirectory(dir=root, prefix=".fixture-"))
+                private_directory(Path(stage))
+                source = Path(stage) / path.name
                 files.append(opened.enter_context(source.open("xb")))
-                parent = path.parent.stat()
                 if (parent.st_mode & stat.S_ISGID and
                         os.fstat(files[-1].fileno()).st_gid != parent.st_gid):
                     raise PermissionError("fixture did not inherit its parent group")
-                pending.append((source, path))
+                pending.append((source, dest))
             yield files
         with ExitStack() as rollback:
             for source, path in pending:
-                os.link(source, path)
-                rollback.callback(undo_link, source, path)
+                os.link(source, path, dst_dir_fd=directory)
+                rollback.callback(undo_link, source, path, directory)
             rollback.pop_all()
     finally:
         # A reader can temporarily prevent deletion on Windows. Removing

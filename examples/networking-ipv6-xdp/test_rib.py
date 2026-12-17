@@ -208,10 +208,10 @@ with new_files(Path(sys.argv[1])) as (stream,):
             try:
                 reference.mkdir()
                 with self.assertRaisesRegex(OSError, "output directory changed"):
-                    with output_directory(output) as bound:
+                    with output_directory(output) as fd:
                         output.rename(moved)
                         output.symlink_to(other, target_is_directory=True)
-                        with new_files(bound / "fixture") as (stream,):
+                        with new_files(output / "fixture", directory=fd) as (stream,):
                             stream.write(b"original directory")
             finally:
                 os.umask(original)
@@ -249,10 +249,9 @@ with new_files(Path(sys.argv[1])) as (stream,):
             try:
                 os.chdir(cwd)
                 output = root / "rules"
-                with patch.object(Path, "is_dir", return_value=False):
-                    with output_directory(output) as bound:
-                        with new_files(bound / "fixture") as (stream,):
-                            stream.write(b"anchored")
+                with output_directory(output) as fd:
+                    with new_files(output / "fixture", directory=fd) as (stream,):
+                        stream.write(b"anchored")
                 self.assertTrue(os.path.samefile(".", cwd))
                 self.assertEqual((output / "fixture").read_bytes(), b"anchored")
             finally:
@@ -262,6 +261,8 @@ with new_files(Path(sys.argv[1])) as (stream,):
     @unittest.skipUnless(sys.platform == "linux" and shutil.which("setfacl"),
                          "Linux default ACLs require setfacl")
     def test_restrictive_directory_acl(self):
+        import fcntl
+
         for permissions in ("r-x", "-wx", "---"):
             with self.subTest(owner=permissions), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -275,10 +276,14 @@ with new_files(Path(sys.argv[1])) as (stream,):
                 control = root / "control"
                 control.mkdir()
                 output = root / "out"
-                with output_directory(output) as bound:
-                    with new_files(bound / "fixture") as (stream,):
+                with output_directory(output) as fd:
+                    if permissions == "-wx" and hasattr(os, "O_PATH"):
+                        self.assertTrue(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_PATH)
+                        self.assertEqual(os.fstat(fd).st_mode, control.stat().st_mode)
+                    with new_files(output / "fixture", directory=fd) as (stream,):
                         scratch = Path(stream.name).parent.stat()
-                        self.assertEqual(scratch.st_mode & 0o377, 0o300)
+                        expected = 0o300 if permissions == "-wx" else 0o700
+                        self.assertEqual(scratch.st_mode & 0o777, expected)
                         stream.write(b"fixture")
                 self.assertEqual(output.stat().st_mode, control.stat().st_mode)
                 output.chmod(0o700)

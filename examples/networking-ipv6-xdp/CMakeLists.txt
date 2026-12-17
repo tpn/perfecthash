@@ -5,6 +5,10 @@ cmake_minimum_required(VERSION 3.20)
 project(networking-ipv6-xdp LANGUAGES CXX)
 include(CTest)
 option(NETWORKING_TEST_PHPREFIX "Compare PhPrefix with the route oracles" OFF)
+option(NETWORKING_FORCE_SORTED "Test the sorted PhPrefix fallback" OFF)
+if(NETWORKING_FORCE_SORTED)
+    set(NETWORKING_TEST_PHPREFIX ON)
+endif()
 
 add_executable(route-check route_check.cpp)
 target_compile_features(route-check PRIVATE cxx_std_17)
@@ -80,7 +84,8 @@ if(BUILD_TESTING)
     test_command(route-check route)
     add_test(NAME route-streams
              COMMAND "${python}" -B "${scripts}/test_streams.py"
-                     "$<BOOL:${NETWORKING_TEST_PHPREFIX}>" "${keep_empty}"
+                     "$<IF:$<BOOL:${NETWORKING_FORCE_SORTED}>,sorted,$<BOOL:${NETWORKING_TEST_PHPREFIX}>>"
+                     "${keep_empty}"
                      "${route_launcher}" "${route_emulator}"
                      "$<TARGET_FILE:route-check>")
     add_test(NAME route-extraction
@@ -185,6 +190,9 @@ if(NETWORKING_TEST_PHPREFIX)
     target_sources(route-check PRIVATE "${strings}/src/PhString.cpp")
     target_include_directories(route-check PRIVATE "${strings}/include")
     target_compile_definitions(route-check PRIVATE NETWORKING_TEST_PHPREFIX)
+    if(NETWORKING_FORCE_SORTED)
+        target_compile_definitions(route-check PRIVATE PH_STRING_TEST_EXHAUSTION)
+    endif()
     target_link_libraries(route-check PRIVATE PerfectHash::PerfectHashOnlineCore)
 endif()
 

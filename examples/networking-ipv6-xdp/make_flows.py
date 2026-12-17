@@ -50,37 +50,6 @@ def wide_keys(index, flow):
     return HOST.pack(network, splitmix64(index)), tenant.to_bytes(3, "big") + flow
 
 
-@contextmanager
-def bound_directory(fd):
-    # Relative creates, links and cleanup must stay in the directory
-    # we opened even if its original name is replaced while generating.
-    bound = Path(f"/proc/self/fd/{fd}")
-    if bound.is_dir() and os.path.samestat(bound.stat(), os.fstat(fd)):
-        yield bound
-        return
-    # Portable fallback for this single-threaded CLI without procfs.
-    # Saving an execute-only working directory needs search access.
-    # Prefer a descriptor so renames are safe.
-    search = getattr(os, "O_SEARCH", getattr(os, "O_PATH", None))
-    if search is None:
-        previous = os.getcwd()
-        os.fchdir(fd)
-        try:
-            yield Path(".")
-        finally:
-            os.chdir(previous)
-    else:
-        previous = os.open(".", search | os.O_DIRECTORY)
-        try:
-            os.fchdir(fd)
-            try:
-                yield Path(".")
-            finally:
-                os.fchdir(previous)
-        finally:
-            os.close(previous)
-
-
 def has_default_acl(fd):
     if not hasattr(os, "listxattr"):
         return False
@@ -99,15 +68,16 @@ def output_directory(path):
     created = path.lstat()
     try:
         if os.name != "posix":
-            yield path
+            yield None
             return
         with directory_handle(path, created) as fd:
             mode = stat.S_IMODE(created.st_mode)
-            # An inherited Linux default ACL supersedes umask at mkdir.
-            if mask & 0o700 and has_default_acl(fd):
+            # mkdir allowed all owner bits. An inherited ACL can
+            # override this and takes precedence over the process mask.
+            if mode & 0o700 != 0o700 or (mask & 0o700 and has_default_acl(fd)):
                 mask = 0
             requested = mode & ~(mask & 0o700)
-            writable = mode | 0o700
+            writable = mode | 0o300
             if requested != writable:
                 # A nonmember may lose inherited setgid on chmod. Detect
                 # this before publishing anything into the directory.
@@ -115,8 +85,7 @@ def output_directory(path):
                 if stat.S_IMODE(os.fstat(fd).st_mode) != writable:
                     raise PermissionError("cannot preserve inherited setgid")
             try:
-                with bound_directory(fd) as bound:
-                    yield bound
+                yield fd
             finally:
                 if requested != writable:
                     os.fchmod(fd, requested)
@@ -138,10 +107,10 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.count <= 1 << 32:
         parser.error("count must be in [1, 2**32]")
-    with output_directory(args.output) as output:
+    with output_directory(args.output) as fd:
         names = ("ipv4.bin", "flows.bin", "host128.bin", "flow128.bin")
-        paths = [output / name for name in names]
-        with new_files(*paths) as (ips, flows, hosts, tenants):
+        paths = [args.output / name for name in names]
+        with new_files(*paths, directory=fd) as (ips, flows, hosts, tenants):
             for index in range(args.count):
                 ip, flow = keys(index)
                 host, tenant_flow = wide_keys(index, flow)
