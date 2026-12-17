@@ -34,11 +34,19 @@ endfunction()
 
 function(_ph_string_probe_sdk config result)
     cmake_push_check_state(RESET)
+    if(PhString_FIND_QUIETLY)
+        set(CMAKE_REQUIRED_QUIET TRUE)
+    endif()
     set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
-    set(CMAKE_REQUIRED_LIBRARIES PerfectHash::PerfectHashOnlineCore)
+    # CMake before 3.29 needs the imported target itself in try_compile.
+    get_target_property(core PerfectHash::PerfectHashOnlineCore ALIASED_TARGET)
+    if(NOT core)
+        set(core PerfectHash::PerfectHashOnlineCore)
+    endif()
+    set(CMAKE_REQUIRED_LIBRARIES "${core}")
     unset(PH_STRING_SDK CACHE)
     check_cxx_source_compiles([=[
         #include <PerfectHash/PerfectHashOnlineJit.h>

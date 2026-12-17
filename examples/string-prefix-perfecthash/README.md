@@ -30,8 +30,18 @@ installation, repeat the build and install with `--config Debug` and the
 same prefix. For a Release-only installation, limit the consuming Visual
 Studio project to `-DCMAKE_CONFIGURATION_TYPES=Release`. The imported
 target keeps Debug and Release archives separate by default on MSVC.
-Install custom configurations by name or supply an ABI-compatible
-`CMAKE_MAP_IMPORTED_CONFIG_<CONFIG>` before calling `find_package`.
+Install custom configurations by name or map them to ABI-compatible
+archives. The mapping initializes all imported targets created afterward,
+including the SDK. For example, if a Profile build uses a RelWithDebInfo
+PhString archive and a Release SDK, use an ordered list before loading
+either package.
+
+```cmake
+set(CMAKE_MAP_IMPORTED_CONFIG_PROFILE RelWithDebInfo Release)
+find_package(PhString CONFIG REQUIRED)
+```
+
+To check a relocated Release installation from a POSIX shell, run
 
 ```sh
 (
@@ -47,6 +57,14 @@ Install custom configurations by name or supply an ABI-compatible
     ctest --test-dir "$root/app" -C Release --output-on-failure
 )
 ```
+
+To check MSVC archive selection, start with the same Release-only
+installation. Configure the installed test in a fresh directory with
+`-DCMAKE_CONFIGURATION_TYPES=Debug`. Generation should reject the
+missing Debug location for `PhString::PhString`. Build and install
+PhString with `--config Debug` into the same prefix, then repeat in a
+new consumer directory with `"-DCMAKE_CONFIGURATION_TYPES=Debug;Release"`.
+Build and run CTest once per configuration.
 
 In the application CMake project, enable C++ for linking even if the
 entry point is C. For example, to build an application in `main.c` use

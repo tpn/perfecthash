@@ -20,7 +20,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/PhStringTargets.cmake")
 # A Debug consumer cannot safely link a Release MSVC static archive.
 # Keep CMake from silently falling back across runtime configurations.
 function(_ph_string_map_archives)
-    set(configs NOCONFIG ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
+    set(configs DEBUG RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG
+        ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
     foreach(config IN LISTS configs)
         string(TOUPPER "${config}" name)
         # Respect an explicit mapping supplied by the consumer.
