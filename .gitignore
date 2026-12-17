@@ -45,6 +45,12 @@ DartConfiguration.tcl
 keys/*.keys*
 *TableSize
 examples/sqlite-online-jit/results/
+examples/LOG.md
+examples/NOTES.md
+examples/TODO.md
+examples/*/LOG.md
+examples/*/NOTES.md
+examples/*/TODO.md
 conda/out/
 conda/out-*/
 .envrc
