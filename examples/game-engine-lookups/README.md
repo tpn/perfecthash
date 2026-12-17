@@ -96,7 +96,9 @@ Feed one run to `crossover.py` to compare exact methods in both directions.
 It reports the first positive integer K at which the candidate's
 `setup_ns + K * pass_ns` is strictly smaller and stays smaller, or
 `never`. This estimate uses the recorded samples. Repeat fresh builds
-to study noise before interpreting a small difference.
+to study noise before interpreting a small difference. A short pass
+can fit within a single clock tick. If the median is zero, the tool
+rejects the run. Increase the query count per pass and try again.
 
 ## CUDA lookups
 

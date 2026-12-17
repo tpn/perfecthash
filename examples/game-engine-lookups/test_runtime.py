@@ -85,8 +85,9 @@ def check(arch, target, foreign):
                             *options[1:]], check=True)
         # A real staging path is searched directly, even in root-only mode.
         prefixes = [toolkit.as_posix(), toolkit.as_posix() + "/"]
-        if sys.platform == "win32":
-            prefixes.append(toolkit.as_posix().upper())
+        alternate = root / "TOOL KIT"
+        if sys.platform == "win32" and alternate.is_dir() and alternate.samefile(toolkit):
+            prefixes.append(alternate.as_posix())
         for prefix in prefixes:
             subprocess.run([*common, f"-DCUDAToolkit_BIN_DIR={toolkit.as_posix()}",
                             f"-DCMAKE_STAGING_PREFIX={prefix}",

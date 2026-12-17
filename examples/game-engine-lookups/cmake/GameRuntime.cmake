@@ -51,11 +51,24 @@ endfunction()
 # Match prefixes with host filesystem semantics. Keep the spelling
 # of each directory for discovery, even on a Windows host.
 function(game_path_prefix prefix path result)
-    if(CMAKE_HOST_WIN32)
-        string(TOLOWER "${prefix}" prefix)
-        string(TOLOWER "${path}" path)
+    cmake_path(NORMAL_PATH prefix)
+    cmake_path(IS_PREFIX prefix "${path}" matched)
+    if(CMAKE_HOST_WIN32 AND NOT matched AND IS_DIRECTORY "${prefix}")
+        # Windows permits case-sensitive directories. Confirm that a
+        # case-only spelling difference names the same physical parent.
+        string(TOLOWER "${prefix}" folded)
+        string(TOLOWER "${path}" candidate)
+        cmake_path(IS_PREFIX folded "${candidate}" possible)
+        if(possible)
+            string(LENGTH "${prefix}" length)
+            string(SUBSTRING "${path}" 0 ${length} parent)
+            file(REAL_PATH "${prefix}" expected)
+            file(REAL_PATH "${parent}" actual)
+            if(expected STREQUAL actual)
+                set(matched TRUE)
+            endif()
+        endif()
     endif()
-    cmake_path(IS_PREFIX prefix "${path}" NORMALIZE matched)
     set(${result} "${matched}" PARENT_SCOPE)
 endfunction()
 

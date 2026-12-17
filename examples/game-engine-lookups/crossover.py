@@ -28,7 +28,13 @@ def comparisons(rows):
         method = row["method"]
         if method in methods:
             raise ValueError(f"duplicate {method} in workload {key}")
-        methods[method] = (int(row["setup_ns"]), int(row["pass_ns"]))
+        setup, duration = int(row["setup_ns"]), int(row["pass_ns"])
+        if setup < 0:
+            raise ValueError(f"{method} has negative setup_ns")
+        if duration <= 0:
+            raise ValueError(f"{method} needs positive pass_ns. "
+                             "Run more queries per pass.")
+        methods[method] = (setup, duration)
     for key, methods in groups.items():
         for candidate, baseline in itertools.permutations(methods, 2):
             yield (*key, candidate, baseline,
@@ -41,4 +47,7 @@ if __name__ == "__main__":
     writer = csv.writer(sys.stdout)
     writer.writerow(("workload", "keys", "queries", "misses", "candidate",
                      "baseline", "first_strict_win"))
-    writer.writerows(comparisons(csv.DictReader(sys.stdin)))
+    try:
+        writer.writerows(comparisons(csv.DictReader(sys.stdin)))
+    except ValueError as error:
+        sys.exit(str(error))
