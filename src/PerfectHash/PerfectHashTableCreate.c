@@ -18,18 +18,12 @@ Abstract:
 #include "stdafx.h"
 
 //
-// Cap the maximum key set size we're willing to process to 2 billion.
-//
-
-#define MAXIMUM_NUMBER_OF_KEYS 2000000000
-
-//
 // Define the threshold for how many attempts need to be made at finding a
 // perfect hash solution before we double our number of vertices and try again.
 //
 
 #define GRAPH_SOLVING_ATTEMPTS_THRESHOLD ((ULONG)(~0))
-#define BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD 4096
+#define BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD 4096
 
 //
 // Define a limit for how many times the table resizing will be attempted before
@@ -67,6 +61,504 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 //
 // Begin method implementations.
 //
+
+//
+// Zero seed words and unused bytes leave the corresponding draw
+// random. Only count overrides consumed by the selected hash.
+//
+
+static
+BOOLEAN
+PhHasProjectionSeedOverride(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
+    PPERFECT_HASH_CONTEXT Context = Table->Context;
+    PVALUE_ARRAY Seeds = Context->UserSeeds;
+    ULONG Count;
+    ULONG Index;
+    ULONG Mask;
+
+    if (Table->TableCreateParameters->Flags.HasSeedMaskCounts &&
+        (Context->Seed3Byte1MaskCounts ||
+         (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId &&
+          Context->Seed3Byte2MaskCounts))) {
+        return TRUE;
+    }
+
+    if (!Seeds || !Seeds->Values || Seeds->ValueSizeInBytes != sizeof(ULONG)) {
+        return FALSE;
+    }
+
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+        Mask = 0xff;
+    } else if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        Mask = 0xffff;
+    } else {
+        Mask = 0xffffff;
+    }
+
+    Count = (ULONG)HashRoutineNumberOfSeeds[HashFunctionId];
+    for (Index = 0; Index < Count && Index < Seeds->NumberOfValues; Index++) {
+        if (Seeds->Values[Index] & (Index == 2 ? Mask : ~0u)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
+// For a common RX shift, equality at the lowest supported shift
+// implies equality at every higher shift. For independent shifts
+// and rotations only a single weighted choice is fixed. As with
+// explicit seeds, 32 encodes a pinned zero.
+//
+
+static
+BYTE
+PhWeightedSeedByte(
+    _In_opt_ PCSEED_MASK_COUNTS Weights,
+    _In_ BYTE ByteNumber,
+    _In_ BOOLEAN CommonShift,
+    _Inout_ PULONG Choices
+    )
+{
+    BYTE Index;
+    ULONG Previous = 0;
+
+    if (!Weights || !Weights->Total || Weights->SeedNumber != 3 ||
+        Weights->ByteNumber != ByteNumber) {
+        return 0;
+    }
+    for (Index = 0; Index < ARRAYSIZE(Weights->Cumulative); Index++) {
+        if (Weights->Cumulative[Index] > Previous) {
+            if (!Previous &&
+                (CommonShift || Weights->Cumulative[Index] == Weights->Total)) {
+                return Index ? Index : 32;
+            }
+            *Choices |= 1u << Index;
+            Previous = Weights->Cumulative[Index];
+        }
+    }
+    return 0;
+}
+
+//
+// A complete trailing-zero class forces a cycle when both products
+// cover the same set and the remaining transforms are identical.
+// Leave the ordinary graph available when the seed search can break
+// the cycle. Callers can also request a bipartite graph explicitly.
+//
+
+static
+BOOLEAN
+PhProjectionForcesCycle(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    PPERFECT_HASH_KEYS Keys = Table->Keys;
+    PPERFECT_HASH_CONTEXT Context = Table->Context;
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
+    ULONG Index;
+    ULONG Count;
+    ULONG Values[5] = { 0 };
+    ULONG Mask = ~0u;
+    ULONG_BYTES Counts;
+    BYTE First = 0;
+    BYTE Second = 0;
+    PULONG Words;
+    ULARGE_INTEGER Pair;
+    ULONG Cap = Context->FixedAttempts ?
+                Context->FixedAttempts : Context->MaxAttempts;
+    ULONG Threshold = Context->ResizeTableThreshold;
+    BOOLEAN NormalizedOnly;
+    BOOLEAN BothOdd;
+    BOOLEAN TwoMultiplies;
+    BOOLEAN FirstErased = FALSE;
+    BOOLEAN SecondErased = FALSE;
+    BOOLEAN FirstPinned = TRUE;
+    BOOLEAN SecondPinned = TRUE;
+    BOOLEAN HighBitOnly = FALSE;
+    ULONG FirstMask = ~0u;
+    ULONG SecondMask = ~0u;
+    ULONG Byte1Choices = 0;
+    ULONG Byte2Choices = 0;
+    ULONG FirstChoices = 1;
+    ULONG SecondChoices = 1;
+    ULONG Draws = ~0u;
+    ULONG FirstCount;
+    ULONG SecondCount;
+    ULONG Offset = 0;
+    PVALUE_ARRAY Seeds = Context->UserSeeds;
+    PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
+
+    if (Seeds && Seeds->Values && Seeds->ValueSizeInBytes == sizeof(ULONG)) {
+        Count = Seeds->NumberOfValues;
+        if (Count > ARRAYSIZE(Values)) {
+            Count = ARRAYSIZE(Values);
+        }
+        for (Index = 0; Index < Count; Index++) {
+            Values[Index] = Seeds->Values[Index];
+        }
+    }
+
+    //
+    // GraphApplyUserSeeds overrides weighted choices byte by byte.
+    //
+
+    Counts.AsULong = Values[2];
+    if (Table->TableCreateParameters->Flags.HasSeedMaskCounts) {
+        if (!Counts.Byte1) {
+            Counts.Byte1 = PhWeightedSeedByte(
+                Context->Seed3Byte1MaskCounts,
+                1,
+                HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId,
+                &Byte1Choices
+            );
+        }
+        if (!Counts.Byte2) {
+            Counts.Byte2 = PhWeightedSeedByte(
+                Context->Seed3Byte2MaskCounts,
+                2,
+                FALSE,
+                &Byte2Choices
+            );
+        }
+        Values[2] = Counts.AsULong;
+    }
+
+    //
+    // A forest needs more vertices than edges. A common RX shift
+    // can restrict the graph to too few vertices regardless of the
+    // multipliers. Growth cannot recover the discarded bits.
+    //
+
+    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+        Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - (Counts.Byte1 & 31u)))) {
+        return TRUE;
+    }
+
+    //
+    // GraphLoadNewSeeds admits the first raw draw at attempt 68.
+    // GraphResetForAttempt stops late Chm01 workers on projected
+    // keys. Chm02 bounds the reservation itself.
+    //
+
+    NormalizedOnly = (
+        !IsDisableOddSeeds(Table) && !Table->CuAttemptStride &&
+        ((Threshold && Threshold < 68) || (Cap && Cap < 68))
+    );
+
+    //
+    // Multiplication commutes across a fixed zero rotation. If only
+    // the last multiplier is pinned, put it first so that the zero
+    // product test below also works for a free initial multiplier.
+    //
+
+    if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+        if (!Values[0] && Counts.Byte2 && !(Counts.Byte2 & 31u)) {
+            Values[0] = Values[3];
+            Values[3] = 0;
+        }
+        if (!Values[1] && Counts.Byte3 && !(Counts.Byte3 & 31u)) {
+            Values[1] = Values[4];
+            Values[4] = 0;
+        }
+    }
+
+    //
+    // A pinned x ^ (x >> 0) erases a leg regardless of its multipliers.
+    // Otherwise the first multiplier must be known.
+    //
+
+    if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
+        HashFunctionId ==
+            PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+        FirstErased = Counts.Byte2 && !(Counts.Byte2 & 31u);
+        SecondErased = Counts.Byte3 && !(Counts.Byte3 & 31u);
+    }
+
+    //
+    // Only odd multipliers permute the class. Two even multipliers
+    // collapse a high-bit pair to the same edge on either graph.
+    // Let the solver report that failure. The per-word test below
+    // still catches a singleton mapped to zero.
+    //
+    // Free factors start odd. Single-multiply hashes can alternate
+    // parity only if the graph reaches a second attempt. With two
+    // multiplies the factors stay odd until the first raw draw.
+    //
+
+    TwoMultiplies = (
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
+        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+    );
+    if (NormalizedOnly && (TwoMultiplies || Threshold == 1 || Cap == 1)) {
+        BothOdd = ((!Values[0] || (Values[0] & 1u)) &&
+                   (!Values[1] || (Values[1] & 1u)));
+    } else {
+        BothOdd = ((Values[0] & Values[1] & 1u) != 0);
+    }
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+        if (BothOdd && Keys->State.ProjectionHasCompleteOrbit) {
+            return TRUE;
+        }
+    } else {
+        //
+        // GraphApplyUserSeeds checks a byte before GraphApplySeedMasks
+        // reduces it to five bits. A nonzero byte can pin a zero count.
+        //
+
+        if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            First = Counts.Byte1;
+            Second = Counts.Byte2;
+        } else {
+            First = Counts.Byte2;
+            Second = Counts.Byte3;
+        }
+        FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
+        SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
+
+        if (First && Second && BothOdd &&
+            Keys->State.ProjectionHasCompleteOrbit &&
+            ((First ^ Second) & 31u) == 0 &&
+            HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            //
+            // With zero rotations each leg reduces to one product.
+            // Different odd final factors still permute the class.
+            //
+
+            if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
+                !(First & 31u)) {
+                if (((Values[3] & 1u) || (!Values[3] && NormalizedOnly)) &&
+                    ((Values[4] & 1u) || (!Values[4] && NormalizedOnly))) {
+                    return TRUE;
+                }
+            } else if (!TwoMultiplies ||
+                       (Values[3] && Values[3] == Values[4])) {
+                return TRUE;
+            }
+        }
+    }
+
+    //
+    // A free final factor preserves zero. On normalized Mulshrolate4RX
+    // draws it is odd, so it also preserves the high bit alone. For a
+    // pinned right rotation R, bit (R - 1) mod 32 becomes that high bit.
+    // Use one for the free factor only on words passing the mask below.
+    //
+
+    if (NormalizedOnly &&
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+        if (!FirstPinned && First) {
+            FirstMask = ~(1u << ((First - 1u) & 31u));
+            Values[3] = 1;
+        }
+        if (!SecondPinned && Second) {
+            SecondMask = ~(1u << ((Second - 1u) & 31u));
+            Values[4] = 1;
+        }
+    }
+
+    //
+    // A free initial factor usually leaves the product unknown. On
+    // double-multiply hashes it stays odd through every normalized
+    // draw. The high bit is the only nonzero word fixed by all odd
+    // factors. It forms a complete trailing-zero class on its own.
+    //
+
+    if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
+        if (!NormalizedOnly || !TwoMultiplies ||
+            !Keys->State.ProjectionHasCompleteOrbit) {
+            return FALSE;
+        }
+        HighBitOnly = TRUE;
+        if (!Values[0]) {
+            Values[0] = 1;
+        }
+        if (!Values[1]) {
+            Values[1] = 1;
+        }
+    }
+
+    if ((!FirstPinned && FirstMask == ~0u && (Values[0] & 1u)) ||
+        (!SecondPinned && SecondMask == ~0u && (Values[1] & 1u))) {
+        return FALSE;
+    }
+
+    //
+    // Test at the largest reachable And graph. Equal vertices there
+    // coincide at every smaller power of two as well.
+    // Both CHM solvers start with at least eight
+    // edges and twice as many vertices.
+    // Use the resolved sidecar size unless initial resizes override
+    // it. Those resizes already count towards the limit.
+    //
+
+    if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
+        ULONG Bits = 4;
+        ULONG Shift;
+        ULONG Initial = Context->InitialResizes;
+        ULONG Limit = Context->ResizeLimit;
+        ULONGLONG Size = Table->RequestedNumberOfTableElements.QuadPart;
+
+        if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table) &&
+            Keys->KeysToEdgesRatio >
+                Table->AutoResizeWhenKeysToEdgesRatioExceeds) {
+            Initial = 1;
+        }
+
+        //
+        // Chm02 reserves from a solve-wide budget before checking
+        // for growth. Each resize must leave at least one attempt.
+        // Zero disables the Chm02 resize threshold.
+        //
+
+        if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
+            if (!Threshold) {
+                Limit = Initial;
+            } else if (Cap && Limit > Initial) {
+                ULONG Available = (Cap - 1) / Threshold;
+
+                if (Available < Limit - Initial) {
+                    Limit = Initial + Available;
+                }
+            }
+        } else if (Cap && Cap < Threshold) {
+            //
+            // Chm01 checks growth first and resets the attempt count
+            // after a resize. A smaller hard cap prevents growth.
+            //
+
+            Limit = Initial;
+        }
+        if (Size && !Initial) {
+            Bits = 1;
+            while (Bits < 31 && (1ULL << Bits) < Size) {
+                Bits++;
+            }
+        } else {
+            while (Bits < 31 &&
+                   (1u << (Bits - 1)) < Keys->NumberOfKeys.LowPart) {
+                Bits++;
+            }
+            if (Initial > Limit) {
+                Limit = Initial;
+            }
+        }
+
+        //
+        // On normalized draws independent RX counts are nonzero.
+        // MultiplyShiftR can draw at most the shift of the smallest
+        // graph. Weighted and explicit bytes override normalization.
+        //
+
+        if (NormalizedOnly) {
+            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                ULONG Minimum = Initial < 31 - Bits ? Bits + Initial : 31;
+
+                Draws >>= Minimum - 1;
+            } else {
+                Draws &= ~1u;
+            }
+        }
+
+        Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
+        Shift = 32 - Bits;
+        if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            Mask = (1u << Bits) - 1u;
+        } else {
+            if ((Counts.Byte1 & 31u) < Shift) {
+                Counts.Byte1 = (BYTE)Shift;
+                Values[2] = Counts.AsULong;
+            }
+        }
+    }
+
+    //
+    // A set bit marks an admissible count. A fixed byte is already
+    // present in Counts and needs only the zero (no change) trial.
+    //
+
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        if (!First) {
+            FirstChoices = Byte1Choices ? Byte1Choices : Draws;
+        }
+        if (!Second) {
+            SecondChoices = Byte2Choices ? Byte2Choices : Draws;
+        }
+    } else if (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) {
+        Offset = 8;
+        if (!First && FirstPinned) {
+            FirstChoices = Byte2Choices ? Byte2Choices : Draws;
+        }
+        if (!Second && SecondPinned) {
+            SecondChoices = Draws;
+        }
+    }
+
+    //
+    // Different words can rule out different count pairs. Stop at
+    // the first pair without a forced self-loop. Start each scan at
+    // the last conflicting word so a persistent loop costs one hash
+    // per pair. A free multiplier must leave its input unchanged.
+    //
+
+    Index = 0;
+    Words = (PULONG)Keys->KeyArrayBaseAddress;
+    Hash = SeededHashExRoutines[HashFunctionId];
+    for (FirstCount = 0; FirstCount < 32; FirstCount++) {
+        if (!(FirstChoices & (1u << FirstCount))) {
+            continue;
+        }
+        for (SecondCount = 0; SecondCount < 32; SecondCount++) {
+            ULONG TrialMask = Mask;
+
+            if (!(SecondChoices & (1u << SecondCount))) {
+                continue;
+            }
+
+            //
+            // A normalized free shift of S is possible only through
+            // 32 - S vertex bits. Use the largest graph admitting
+            // both draws. Pinned bytes and weights bypass the limit.
+            //
+
+            if (NormalizedOnly &&
+                HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                if (!First && !Byte1Choices) {
+                    TrialMask &= ~0u >> FirstCount;
+                }
+                if (!Second && !Byte2Choices) {
+                    TrialMask &= ~0u >> SecondCount;
+                }
+            }
+            Values[2] = Counts.AsULong |
+                        ((FirstCount | (SecondCount << 8)) << Offset);
+            for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
+                ULONG Word = Words[Index];
+
+                if ((!HighBitOnly || Word == 0x80000000u) &&
+                    (FirstPinned || !(Word * Values[0] & FirstMask)) &&
+                    (SecondPinned || !(Word * Values[1] & SecondMask))) {
+                    Pair.QuadPart = Hash(Word, Values, TrialMask);
+                    if (Pair.LowPart == Pair.HighPart) {
+                        break;
+                    }
+                }
+                if (++Index == Keys->NumberOfKeys.LowPart) {
+                    Index = 0;
+                }
+            }
+            if (Count == Keys->NumberOfKeys.LowPart) {
+                return FALSE;
+            }
+        }
+    }
+    return TRUE;
+}
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
 
@@ -174,11 +666,23 @@ Return Value:
     ULONG NumberOfSeeds;
     ULONG NumberOfMasks;
     PCSEED_MASKS SeedMasks;
+    BOOLEAN CheckProjection;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     PPERFECT_HASH_FILE TableSizeFile = NULL;
     PULARGE_INTEGER RequestedNumberOfTableElements;
     LARGE_INTEGER EmptyEndOfFile = { 0 };
     PLARGE_INTEGER EndOfFile;
+#ifdef PH_WINDOWS
+    BOOLEAN OwnLowMemoryEvent = FALSE;
+#endif
+    static const PERFECT_HASH_TABLE_CREATE_PARAMETERS EmptyParameters = {
+        sizeof(PERFECT_HASH_TABLE_CREATE_PARAMETERS),
+        0,
+        NULL,
+        NULL,
+        { 0 },
+        0
+    };
 
     C_ASSERT(sizeof(*Table->Coverage16) > sizeof(*Table->Coverage));
 
@@ -201,7 +705,7 @@ Return Value:
         return E_POINTER;
     }
 
-    if (Keys->NumberOfKeys.QuadPart > MAXIMUM_NUMBER_OF_KEYS) {
+    if (Keys->NumberOfKeys.QuadPart > PH_MAXIMUM_CHM_KEYS) {
         return PH_E_TOO_MANY_KEYS;
     }
 
@@ -224,6 +728,17 @@ Return Value:
 
     if (!IsValidPerfectHashMaskFunctionId(MaskFunctionId)) {
         return PH_E_INVALID_MASK_FUNCTION_ID;
+    }
+
+    //
+    // Both CHM solvers consume 32-bit keys. Reject a full-width 64-bit
+    // array before it can be interpreted as a sequence of 32-bit words.
+    //
+
+    if ((AlgorithmId == PerfectHashChm01AlgorithmId ||
+         AlgorithmId == PerfectHashChm02AlgorithmId) &&
+        Keys->KeySizeInBytes != sizeof(ULONG)) {
+        return PH_E_NOT_IMPLEMENTED;
     }
 
     if (!TryAcquirePerfectHashContextLockExclusive(Context)) {
@@ -312,6 +827,22 @@ Return Value:
     }
 
     //
+    // Zero always hashes to the same vertex on both legs. Preserve
+    // the historical contract for literal zero and legacy masks.
+    //
+
+    CheckProjection = (
+        Keys->State.HasNewProjection &&
+        !Keys->State.ProjectionHasLiteralZero &&
+        (AlgorithmId == PerfectHashChm01AlgorithmId ||
+         AlgorithmId == PerfectHashChm02AlgorithmId) &&
+        IsGoodPerfectHashHashFunctionId(HashFunctionId)
+    );
+    if (CheckProjection && Keys->Stats.KeysBitmap.Flags.HasZero) {
+        TableCreateFlags.UseBipartiteGraph = TRUE;
+    }
+
+    //
     // Copy create flags.
     //
 
@@ -394,7 +925,8 @@ Return Value:
 
     CompletePerfectHashTableInitialization(Table);
 
-    if (!Table->IndexImplString) {
+    if (!Table->IndexImplString &&
+        !(CheckProjection && IsModulusMasking(MaskFunctionId))) {
         Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
         goto Error;
     }
@@ -403,13 +935,62 @@ Return Value:
     // Validate the table create parameters.
     //
 
-    Table->TableCreateParameters = TableCreateParameters;
+    Table->TableCreateParameters = (
+        TableCreateParameters ?
+        TableCreateParameters :
+        (PPERFECT_HASH_TABLE_CREATE_PARAMETERS)&EmptyParameters
+    );
+
+    //
+    // Direct Create() calls bypass the CLI and online RNG setup.
+    // A previous call can leave a valid generator ID even on error.
+    // Apply this request before the validator checks shard positions.
+    //
+
+    if (TableCreateParameters &&
+        ((TableCreateParameters->NumberOfElements == 0) !=
+         (TableCreateParameters->Params == NULL))) {
+        Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        goto Error;
+    }
+    Result = PerfectHashContextInitializeRng(Context,
+                                             &TableCreateFlags,
+                                             Table->TableCreateParameters);
+    if (FAILED(Result)) {
+        goto Error;
+    }
 
     Result = PerfectHashTableValidateCreateParameters(Table);
     if (FAILED(Result)) {
         PH_ERROR(ValidateTableCreateParameters, Result);
         goto Error;
     }
+
+    //
+    // Only a projected Modulus request can still lack an index.
+    // Its forced split check needs the validated seeds, not a size.
+    //
+
+    if (!Table->IndexImplString) {
+        Result = (PhProjectionForcesCycle(Table) ?
+                  PH_E_NOT_IMPLEMENTED : PH_E_NO_INDEX_IMPL_C_STRING_FOUND);
+        goto Error;
+    }
+
+#ifdef PH_WINDOWS
+    //
+    // Only direct callers can lack the wait handle. Do not leave a
+    // dummy event installed for a later monitored solve.
+    //
+
+    if (!Context->LowMemoryEvent) {
+        Result = PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+        OwnLowMemoryEvent = TRUE;
+    }
+#endif
 
     //
     // Fixed-size shard workers may share a keys file. They never need
@@ -461,6 +1042,27 @@ Return Value:
     }
 
     //
+    // Only now are the user seeds, resize policy and cached size known.
+    // Rebind index routines if the pinned legs require disjoint ranges.
+    //
+
+    if (CheckProjection && !Table->State.UsingBipartite &&
+        PhProjectionForcesCycle(Table)) {
+        if (Table->GraphImpl != 3 || IsModulusMasking(MaskFunctionId) ||
+            TableCreateFlags.UseOriginalSeededHashRoutines) {
+            Result = PH_E_NOT_IMPLEMENTED;
+            goto CloseTableSizeFile;
+        }
+        Table->TableCreateFlags.UseBipartiteGraph = TRUE;
+        Table->State.UsingBipartite = TRUE;
+        CompletePerfectHashTableInitialization(Table);
+        if (!Table->IndexImplString) {
+            Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
+            goto CloseTableSizeFile;
+        }
+    }
+
+    //
     // Dispatch remaining creation work to the algorithm-specific routine.
     //
 
@@ -502,6 +1104,8 @@ Return Value:
     }
 
     RELEASE(Table->OutputPath);
+
+CloseTableSizeFile:
 
     //
     // Use an empty (0) end of file if we're ignoring previous table size, or
@@ -616,6 +1220,15 @@ Error:
 
 End:
 
+#ifdef PH_WINDOWS
+    if (OwnLowMemoryEvent) {
+        if (!CloseEvent(Context->LowMemoryEvent)) {
+            SYS_ERROR(CloseHandle);
+        }
+        Context->LowMemoryEvent = NULL;
+    }
+#endif
+
     RELEASE(TableSizeFile);
     RELEASE(Table->Context);
     RELEASE(Table->Keys);
@@ -677,7 +1290,7 @@ Return Value:
     BOOLEAN SawInitialResizes = FALSE;
     BOOLEAN SawResizeThreshold = FALSE;
     BOOLEAN IncompatibleShard = FALSE;
-    ULONG CuConcurrency = 0;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER CuConcurrency = NULL;
     BOOLEAN IncompatibleCuRng = FALSE;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
     PPERFECT_HASH_CONTEXT Context;
@@ -705,6 +1318,7 @@ Return Value:
     Table->CuAttemptRank = 0;
     Table->CuAttemptStride = 0;
     Context->FixedAttempts = 0;
+    Context->InitialResizes = 0;
     Context->SolveDeadlineMilliseconds = 0;
     Table->MaxSolveTimeInSeconds = 0;
     Table->RelativeMaxSolveTimeInFiletime.AsULongLong = 0;
@@ -763,7 +1377,6 @@ Return Value:
         Table->CuAttemptRank = Shard->AsCuAttemptShard[0];
         Table->CuAttemptStride = Shard->AsCuAttemptShard[1];
         Context->State.HasBestCoverageTargetValue = FALSE;
-        Context->InitialResizes = 0;
     }
 
     for (Index = 0; Index < Count; Index++, Param++) {
@@ -896,7 +1509,7 @@ Return Value:
                 break;
 
             case TableCreateParameterCuConcurrencyId:
-                CuConcurrency = Param->AsULong;
+                CuConcurrency = Param;
                 break;
 
             case TableCreateParameterCuRngSubsequenceId:
@@ -1094,14 +1707,24 @@ Return Value:
     //
 
     if (!SawResizeThreshold) {
-        if ((Table->TableCreateFlags.UseBipartiteGraph != FALSE ||
-             Table->TableCreateFlags.UseFastRange != FALSE) &&
+        //
+        // Pinned seeds can repeat the same cycle or duplicate edge
+        // until the graph grows. Bound retries on new projections
+        // even if the first graph has no self-loop.
+        //
+
+        if ((Table->TableCreateFlags.UseBipartiteGraph ||
+             Table->TableCreateFlags.UseFastRange ||
+             (Table->Keys->State.HasNewProjection &&
+              !Table->Keys->State.ProjectionHasLiteralZero &&
+              IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
+              PhHasProjectionSeedOverride(Table))) &&
             !SawFixedAttempts &&
             !SawMinAttempts &&
             !SawMaxAttempts &&
-            Table->TableCreateFlags.FindBestGraph == FALSE) {
+            !Table->TableCreateFlags.FindBestGraph) {
             Context->ResizeTableThreshold =
-                BIPARTITE_FASTRANGE_SOLVING_ATTEMPTS_THRESHOLD;
+                BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
         } else {
             Context->ResizeTableThreshold = GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
         }
@@ -1228,7 +1851,8 @@ Return Value:
 
     if (Table->CuAttemptStride) {
         if (Table->AlgorithmId != PerfectHashChm02AlgorithmId ||
-            CuConcurrency != Context->MaximumConcurrency ||
+            !CuConcurrency ||
+            CuConcurrency->AsULong != Context->MaximumConcurrency ||
             !FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
             Table->MaxSolveTimeInSeconds ||
             Context->RngId != PerfectHashRngPhilox43210Id ||
@@ -1258,6 +1882,11 @@ Return Value:
         Result = PH_E_NOT_IMPLEMENTED;
         goto Error;
     }
+#ifdef PH_USE_CUDA
+    if (Table->AlgorithmId == PerfectHashChm02AlgorithmId && !CuConcurrency) {
+        return PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
+    }
+#endif
     Table->GraphImpl = GraphImpl;
 
     //

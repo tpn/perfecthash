@@ -66,6 +66,13 @@ foreach(consumer IN ITEMS PerfectHashOnline PerfectHashOnlineStatic
     add_dependencies(${consumer} ${target})
 endforeach()
 
+# A shared CUDA runtime from an older minor version can lack required
+# exports even when the library name matches.
+set_property(TARGET ${target} PROPERTY PERFECTHASH_CUDA_VERSION
+    "${CUDAToolkit_VERSION_MAJOR}.${CUDAToolkit_VERSION_MINOR}")
+set_property(TARGET ${target} APPEND PROPERTY EXPORT_PROPERTIES
+    PERFECTHASH_CUDA_VERSION)
+
 if(WIN32 AND CUDAToolkit_BIN_DIR AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     # The Windows plugin loader resolves dependencies beside the DLL.
     # Stage the matching shared runtime in the build tree for clients

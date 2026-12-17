@@ -386,6 +386,8 @@ protected:
     return table;
   }
 
+  void CheckJitIndex64(const std::vector<ULONGLONG> &keys, ULONGLONG mask);
+
 protected:
   PICLASSFACTORY classFactory_ = nullptr;
   PPERFECT_HASH_ONLINE online_ = nullptr;
@@ -5041,6 +5043,19 @@ TEST_F(PerfectHashOnlineTests, JitInterfaceIndex64x2x4x8MatchesDownsizedIndex) {
       97ull, 101ull, 103ull, 107ull, 109ull, 113ull, 127ull, 131ull,
   };
 
+  CheckJitIndex64(keys, BuildDownsizeMask(keys));
+}
+
+TEST_F(PerfectHashOnlineTests, JitInterfaceIndex64ProjectsThroughBit63) {
+  std::vector<ULONGLONG> keys;
+  for (ULONGLONG value = 1; value <= 32; ++value) {
+    keys.push_back((value << 58) | ((1ull << 50) - 1));
+  }
+  CheckJitIndex64(keys, 0x3full << 58);
+}
+
+void PerfectHashOnlineTests::CheckJitIndex64(
+    const std::vector<ULONGLONG> &keys, ULONGLONG mask) {
   PPERFECT_HASH_TABLE table =
       CreateTableFromKeys64(keys, PerfectHashHashMultiplyShiftRFunctionId);
   ASSERT_NE(table, nullptr);
@@ -5048,7 +5063,6 @@ TEST_F(PerfectHashOnlineTests, JitInterfaceIndex64x2x4x8MatchesDownsizedIndex) {
   auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
   ASSERT_NE(shim->Vtbl->SlowIndex, nullptr);
 
-  const ULONGLONG mask = BuildDownsizeMask(keys);
   std::vector<ULONG> expected;
   expected.reserve(keys.size());
 

@@ -925,9 +925,14 @@ Return Value:
     ULONGLONG Prev;
     ULONGLONG Bitmap;
     BYTE PopCount;
-    BYTE NumberOfClearBits;
+    ULONGLONG Common = ~0ULL;
+    ULONGLONG Critical = 0;
+    ULONGLONG Difference;
+    ULONGLONG Projection;
+    BOOLEAN HasCompleteOrbit = FALSE;
     ULONG Longest;
     ULONG Start;
+    PULONGLONG SortedCopy = NULL;
     PULONGLONG Values;
     PULONGLONG KeyArray;
     PCHAR String;
@@ -981,97 +986,53 @@ Return Value:
         return PH_E_NUM_KEYS_IS_ZERO;
     }
 
-    Stats.MinValue = (ULONGLONG)-1;
-    Stats.MaxValue = 0;
-
     Values = KeyArray;
-
     if (Keys->LoadFlags.PreserveKeyOrder) {
-        PULONGLONG SortedCopy = (PULONGLONG)Allocator->Vtbl->Malloc(
-            Allocator,
-            (SIZE_T)NumberOfKeys * sizeof(ULONGLONG)
-        );
+        SIZE_T Size;
+
+        if (NumberOfKeys > ((SIZE_T)-1) / sizeof(*Values)) {
+            return PH_E_TOO_MANY_KEYS;
+        }
+        Size = (SIZE_T)NumberOfKeys * sizeof(*Values);
+        SortedCopy = (PULONGLONG)Allocator->Vtbl->Malloc(Allocator, Size);
         if (!SortedCopy) {
             return E_OUTOFMEMORY;
         }
 
-        CopyMemory(SortedCopy,
-                   KeyArray,
-                   (SIZE_T)NumberOfKeys * sizeof(ULONGLONG));
+        CopyMemory(SortedCopy, KeyArray, Size);
         qsort(SortedCopy,
               (size_t)NumberOfKeys,
-              sizeof(ULONGLONG),
+              sizeof(*Values),
               CompareUlongLongKeys);
-
-        for (Index = 1; Index < NumberOfKeys; Index++) {
-            if (SortedCopy[Index - 1] == SortedCopy[Index]) {
-                Allocator->Vtbl->FreePointer(Allocator, PPV(&SortedCopy));
-                return PH_E_DUPLICATE_KEYS_DETECTED;
-            }
-        }
-
-        Stats.MinValue = SortedCopy[0];
-        Stats.MaxValue = SortedCopy[NumberOfKeys - 1];
-        if (SortedCopy[0] == 0) {
-            KeysBitmap->Flags.HasZero = TRUE;
-        }
-        Allocator->Vtbl->FreePointer(Allocator, PPV(&SortedCopy));
-
-        for (Index = 0; Index < NumberOfKeys; Index++) {
-            Key = *Values++;
-
-            PopCount = (BYTE)Rtl->PopulationCount64(Key);
-            Stats.PopCount[PopCount] += 1;
-
-            while (Key) {
-                Bit = Rtl->TrailingZeros64(Key);
-                Key &= Key - 1ULL;
-                Bitmap |= (1ULL << Bit);
-                Stats.BitCount[Bit] += 1;
-            }
-        }
-    } else {
-
-        //
-        // If the first value is zero, toggle the relevant bitmap flag.
-        //
-
-        if (*Values == 0) {
-            KeysBitmap->Flags.HasZero = TRUE;
-        }
-
-        for (Index = 0; Index < NumberOfKeys; Index++) {
-            Key = *Values++;
-
-            if (Index > 0) {
-                if (Prev > Key) {
-                    return PH_E_KEYS_NOT_SORTED;
-                } else if (Prev == Key) {
-                    return PH_E_DUPLICATE_KEYS_DETECTED;
-                }
-            }
-
-            Prev = Key;
-
-            PopCount = (BYTE)Rtl->PopulationCount64(Key);
-            Stats.PopCount[PopCount] += 1;
-
-            while (Key) {
-                Bit = Rtl->TrailingZeros64(Key);
-                Key &= Key - 1ULL;
-                Bitmap |= (1ULL << Bit);
-                Stats.BitCount[Bit] += 1;
-            }
-        }
-
-        //
-        // We've verified the keys are sorted and unique, so we can obtain the
-        // min/max values from the start and end of the array.
-        //
-
-        Stats.MinValue = KeyArray[0];
-        Stats.MaxValue = KeyArray[NumberOfKeys - 1];
+        Values = SortedCopy;
     }
+
+    for (Index = 0; Index < NumberOfKeys; Index++) {
+        Key = Values[Index];
+        if (Index && Prev >= Key) {
+            if (SortedCopy) {
+                Allocator->Vtbl->FreePointer(Allocator, PPV(&SortedCopy));
+            }
+            return Prev == Key ? PH_E_DUPLICATE_KEYS_DETECTED :
+                                 PH_E_KEYS_NOT_SORTED;
+        }
+
+        Prev = Key;
+        Common &= Key;
+        PopCount = (BYTE)Rtl->PopulationCount64(Key);
+        Stats.PopCount[PopCount] += 1;
+
+        while (Key) {
+            Bit = Rtl->TrailingZeros64(Key);
+            Key &= Key - 1ULL;
+            Bitmap |= (1ULL << Bit);
+            Stats.BitCount[Bit] += 1;
+        }
+    }
+
+    Stats.MinValue = Values[0];
+    Stats.MaxValue = Values[NumberOfKeys - 1];
+    KeysBitmap->Flags.HasZero = (Stats.MinValue == 0);
 
     //
     // Set the linear flag if the array of keys represents a linear sequence of
@@ -1135,7 +1096,6 @@ Return Value:
     //
 
     InvertedBitmap = ~Bitmap;
-    NumberOfClearBits = (BYTE)Rtl->PopulationCount64(InvertedBitmap);
 
     RtlBitmap.Buffer = (PULONG)&InvertedBitmap;
     RtlBitmap.SizeOfBitMap = 64;
@@ -1146,12 +1106,72 @@ Return Value:
     KeysBitmap->LongestRunStart = (BYTE)Start;
 
     //
-    // If there are 32 or more clear bits, we have an opportunity to shrink
-    // the keys from ULONGLONG to ULONG using the parallel bit extraction
-    // intrinsic _pext_u64().
+    // Loaded tables recover the original mask from their keys, so retain
+    // any legacy OR mask that fits. Otherwise strip constant ones, then
+    // keep the highest differing bit of each sorted adjacent pair. PEXT
+    // retains that pair's order, even if we add bits to join adjacent runs.
     //
 
-    if (NumberOfClearBits >= 32 && !DisableImplicitKeyDownsizing(Keys)) {
+    Projection = Bitmap;
+    if (PopCount > 32 && !DisableImplicitKeyDownsizing(Keys)) {
+        ULONG Width;
+        ULONG Limit = 32;
+        ULONGLONG Guard;
+        BOOLEAN JoinRuns;
+
+        Projection ^= Common;
+        Width = (ULONG)Rtl->PopulationCount64(Projection);
+        JoinRuns = (Width >= 32 ||
+                    (Width == 31 && Stats.MinValue &&
+                     !(Stats.MinValue & Projection)));
+        if (JoinRuns) {
+            for (Index = 1; Index < NumberOfKeys; Index++) {
+                Difference = Values[Index - 1] ^ Values[Index];
+                Critical |= 1ULL << (63 - Rtl->LeadingZeros64(Difference));
+            }
+            Projection = Critical;
+        }
+
+        //
+        // The minimum stays first under this projection. If it would
+        // become zero, keep one of its bits when space permits. This
+        // avoids a multiplicative self-loop on ordinary graphs, keeps
+        // LLVM available, and gives wide singletons a nonzero mask.
+        //
+
+        if (Stats.MinValue && !(Stats.MinValue & Projection)) {
+            Guard = Stats.MinValue & (0ULL - Stats.MinValue);
+
+            //
+            // An isolated top bit hashes to the same vertex on both
+            // legs with odd multipliers. Do not put a new guard into
+            // bit 31. Leave zero for the bipartite solver if needed.
+            //
+
+            if (Guard > Projection) {
+                Limit = 31;
+            }
+            if (Rtl->PopulationCount64(Projection) < Limit) {
+                Projection |= Guard;
+            }
+        }
+
+        //
+        // Never spend the final bit on an optional gap. This avoids
+        // introducing a high-bit fixed point just to join two runs.
+        //
+
+        if (JoinRuns) {
+            Projection = PhJoinDownsizeRuns(Rtl, Projection, 31);
+        }
+    }
+
+    if (SortedCopy) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&SortedCopy));
+    }
+
+    if (!DisableImplicitKeyDownsizing(Keys) &&
+        Rtl->PopulationCount64(Projection) <= 32) {
 
         const ULONG DownsizedKeySizeInBytes = sizeof(ULONG);
 
@@ -1177,12 +1197,39 @@ Return Value:
         // available, falling back to portable scalar extraction otherwise.
         //
 
-        ASSERT(Rtl->PopulationCount64(Bitmap) <= 32);
+        ASSERT(Rtl->PopulationCount64(Projection) <= 32);
         PhDownsizeKeys64To32(Rtl,
                              KeyArray,
                              (size_t)NumberOfKeys,
-                             (uint64_t)Bitmap,
+                             (uint64_t)Projection,
                              DownsizedKeyArray);
+
+        //
+        // Odd multipliers permute all words with the same number of
+        // trailing zeros. If every word of one such class is present,
+        // a common shift gives both legs the same vertices. There are at
+        // most as many vertices as edges, so an ordinary graph cannot
+        // peel. The smallest classes are {0x80000000} and the pair
+        // {0x40000000, 0xc0000000}. Preserve legacy graph choices.
+        //
+
+        if (PopCount > 32 && Rtl->PopulationCount64(Projection) == 32) {
+            ULONG Counts[32] = { 0 };
+            ULONG Word;
+            ULONG Zeros;
+
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                Word = DownsizedKeyArray[Index];
+                if (!Word) {
+                    continue;
+                }
+                Zeros = Rtl->TrailingZeros32(Word);
+                if (++Counts[Zeros] == (1u << (31 - Zeros))) {
+                    HasCompleteOrbit = TRUE;
+                    break;
+                }
+            }
+        }
 
         //
         // Keys have been downsized successfully.  Update the key size, capture
@@ -1191,7 +1238,7 @@ Return Value:
 
         Keys->KeySizeInBytes = DownsizedKeySizeInBytes;
         Keys->KeySizeType = LongType;
-        Keys->DownsizeBitmap = Bitmap;
+        Keys->DownsizeBitmap = Projection;
         Keys->Flags.DownsizingOccurred = TRUE;
 
         //
@@ -1231,6 +1278,17 @@ Return Value:
         }
 
         //
+        // All new projections need bounded attempt reservations.
+        // Only a zero introduced by projection requires a graph change.
+        //
+
+        Keys->State.HasNewProjection = (PopCount > 32);
+        Keys->State.ProjectionHasLiteralZero = (
+            PopCount > 32 && KeysBitmap->Flags.HasZero
+        );
+        Keys->State.ProjectionHasCompleteOrbit = HasCompleteOrbit;
+
+        //
         // Skip the final bitmap representation and copying of stats; the
         // 32-bit load stats routine above takes precedence now that we've
         // downsized our keys.
@@ -1238,12 +1296,6 @@ Return Value:
 
         goto End;
     }
-
-    //
-    // If we get to this point, no key downsizing has been performed.  That is,
-    // the bitmap of all key bit values has less than 32 zeros present in it.
-    // Continue with the normal stats finalization.
-    //
 
     //
     // Construct a string representation of the bitmap.

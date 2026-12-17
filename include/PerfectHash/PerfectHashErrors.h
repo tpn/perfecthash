@@ -370,16 +370,14 @@ Abstract:
 // 
 //     --DisableImplicitKeyDownsizing
 // 
-//         When loading keys that are 64-bit (8 bytes), a bitmap is kept that
-//         tracks whether or not a given bit was seen across the entire key set.
-//         After enumerating the set, the number of zeros in the bitmap are
-//         counted; if this number is less than or equal to 32, it means that the
-//         entire key set can be compressed into 32-bit values with some parallel
-//         bit extraction logic (i.e. _pext_u64()).  As this has beneficial size
-//         and performance implications, when detected, the key load operation will
-//         implicitly heap-allocate another array and convert all the 64-bit keys
-//         into their unique 32-bit equivalent.  Specifying this flag will disable
-//         this behavior.
+//         By default, the loader compresses 64-bit keys when it can select
+//         at most 32 bits that distinguish every key. It keeps an existing
+//         OR mask that fits. Otherwise it drops constant bits and can keep
+//         the highest differing bits of sorted neighbors. Extra bits may
+//         join adjacent runs or keep a nonzero key from becoming zero.
+//         The loader allocates a new array for the extracted 32-bit keys.
+//         A newly introduced zero can require a bipartite CHM graph.
+//         Specify this flag to keep the original 64-bit keys.
 // 
 //     --TryInferKeySizeFromKeysFilename
 // 
@@ -849,11 +847,16 @@ Abstract:
 //         Sets the main work (i.e. the CPU-intensive graph solving) threadpool
 //         priority, or the file work threadpool priority, to the given value.
 // 
-//     --AttemptsBeforeTableResize=N [default = 4,294,967,295 ]
+//     --AttemptsBeforeTableResize=N
 // 
-//         Specifies the number of attempts at solving the graph that will be made
-//         before a table resize event will occur (assuming that resize events are
-//         permitted, as per the following flag).
+//         Sets the number of solve attempts before a permitted resize.
+//         The usual default is 4,294,967,295. A shorter default of 4,096
+//         applies to bipartite and FastRange graphs. It also applies when a
+//         64-bit key set needs the new projection (more than 32 bits set in
+//         the OR of the keys, with no zero key) and explicit seed values or
+//         weighted seed counts constrain the hash. The shorter default
+//         requires inactive best-graph search and no minimum, maximum or
+//         fixed attempt count.
 // 
 //     --MaxNumberOfTableResizes=N [default = 5]
 // 
@@ -5269,6 +5272,15 @@ Abstract:
 // The online table solve timeout expired before a solution was found.
 //
 #define PH_E_SOLVE_TIMEOUT_EXPIRED       ((HRESULT)0xE004041EL)
+
+//
+// MessageId: PH_E_PROJECTION_EXHAUSTED
+//
+// MessageText:
+//
+// The projection search found no collision-free mapping for the requested width.
+//
+#define PH_E_PROJECTION_EXHAUSTED        ((HRESULT)0xE004041FL)
 
 // Failure counterparts for informational online solve outcomes.
 //

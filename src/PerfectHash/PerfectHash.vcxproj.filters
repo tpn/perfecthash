@@ -136,6 +136,9 @@
     <ClCompile Include="Downsize64.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Downsize128.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Downsize64Sve2.c">
       <Filter>Source Files</Filter>
     </ClCompile>

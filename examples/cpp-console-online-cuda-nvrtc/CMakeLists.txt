@@ -804,6 +804,18 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
             PASS_REGULAR_EXPRESSION "NEEDED"
             FAIL_REGULAR_EXPRESSION "NEEDED[^\n]*libPerfectHashCuda")
     endif()
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_wide
+        REGEX "^#define PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE ")
+    if(_ph_wide)
+        find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME perfecthash.cuda.projected_graph
+                COMMAND "${Python3_EXECUTABLE}"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/check_projected_graph.py"
+                        "$<TARGET_FILE:cpp-console-online-cuda-nvrtc>")
+            set_tests_properties(perfecthash.cuda.projected_graph PROPERTIES TIMEOUT 60)
+        endif()
+    endif()
     # Eight bytes per key. Equal low words, repeats and absent keys check
     # full-width membership and a tail shorter than a warp.
     set(_ph_keys "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/pilot-keys.bin")

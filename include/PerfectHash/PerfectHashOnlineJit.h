@@ -9,8 +9,10 @@ Module Name:
 Abstract:
 
     This header exposes a minimal public API for runtime creation of
-    32-bit and 64-bit perfect hash tables via online mode with RawDog JIT and
-    LLVM JIT.
+    perfect hash tables with 32-bit, 64-bit or projected 128-bit keys via
+    online mode. RawDog JIT supports all three widths. LLVM JIT supports
+    conventional, non-bipartite CHM tables with 32-bit or downsized
+    64-bit keys.
 
     CHM01 and CHM02 support 64-bit inputs that downsize to 32 bits.
     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT supports full-width 64-bit keys
@@ -242,6 +244,136 @@ PhOnlineJitCreateTable64Ex(
     );
 
 //
+// Wide keys use numeric limbs, least significant word first. Extract
+// Mask.Low, then Mask.High in increasing bit order. LowBits is the
+// population count of Mask.Low. A nonzero Seed instead selects the
+// verified fold with both masks and LowBits zero.
+//
+
+typedef struct _PH_KEY128 {
+    uint64_t Low;
+    uint64_t High;
+} PH_KEY128, *PPH_KEY128;
+
+typedef struct _PH_DOWNSIZE_PLAN128 {
+    PH_KEY128 Mask;
+    uint64_t Seed;
+    uint32_t LowBits;
+    uint32_t OutputBits;
+} PH_DOWNSIZE_PLAN128, *PPH_DOWNSIZE_PLAN128;
+
+#define PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED ((int32_t)0xE004041Fu)
+
+//
+// Plan an injective projection onto 32 or 64 bits. If present, Projected
+// receives NumberOfKeys uint32_t or uint64_t elements in input order.
+// Use disjoint buffers. Duplicate keys return 0xE0040211. If no candidate
+// separates all keys, return PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED.
+// Retry a 32-bit search with 64 bits. Plans are independent of context
+// and input lifetimes.
+// A successful plan covers this set only. Projection is not membership.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhDownsizeKeys128(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    const PH_KEY128 *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t OutputBits,
+    PH_DOWNSIZE_PLAN128 *Plan,
+    void *Projected
+    );
+
+//
+// Use the same unsigned arithmetic for host and device. Mix each input
+// before truncating so changes in either high half reach the low bits.
+//
+
+#if defined(__CUDACC__) || defined(__CUDA__)
+__host__ __device__
+#endif
+static inline
+uint64_t
+PhFoldKey128(
+    PH_KEY128 Key,
+    uint64_t Seed
+    )
+{
+    uint64_t Value;
+
+    Value = Key.High ^ Seed;
+    Value = (Value ^ (Value >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    Value ^= Value >> 27;
+    Value ^= Key.Low;
+    Value = (Value ^ (Value >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    Value = (Value ^ (Value >> 27)) * 0x94D049BB133111EBULL;
+    return Value ^ (Value >> 31);
+}
+
+//
+// Use CHM on 32-bit projections (bipartite to handle zero), or specify
+// COMPACT_PILOT for a 64-bit projection. CHM also accepts CUDA_SOLVE.
+// Both constructors return PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED if the
+// projection search fails before solving. A CHM solve that finds no
+// solution retains its own status (0xE0040081).
+// CHM assigns ascending (High, Low) ordinals by default and with SORT_KEYS.
+// Only CHM accepts PRESERVE_KEY_ORDER to request input ordinals.
+// CompactPilot assigns its own slots. Both support uncompiled lookup
+// or RawDog JIT. Explicit LLVM JIT is unsupported for 128-bit tables.
+// KEYS_ARE_SORTED validates (High, Low) order and preserves the original
+// ordinals for CHM even when a projection reorders the keys. The table
+// owns the keys in slot order. CompileTable, GetTableInfo and CUDA
+// source export apply to the inner projected table. Use Find128 for
+// checked probes. Misses return success with index UINT32_MAX.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable128(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const PH_KEY128 *Keys,
+    uint64_t NumberOfKeys,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable128Ex(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const PH_KEY128 *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetDownsizePlan128(
+    PH_ONLINE_JIT_TABLE *Table,
+    PH_DOWNSIZE_PLAN128 *Plan
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitFind128(
+    PH_ONLINE_JIT_TABLE *Table,
+    PH_KEY128 Key,
+    uint32_t *Index
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitFind128Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const PH_KEY128 *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    );
+
+//
 // CompactPilot lookup works without compilation. Auto and RawDogJit compile
 // a native probe for the original key width on supported x64 and ARM64
 // builds. If RawDog was omitted or executable memory is unavailable,
@@ -395,6 +527,7 @@ PhOnlineJitFreeCudaTableData(
 #define PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE   0u
 #define PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS   1u
 #define PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX 2u
+#define PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE   3u
 
 typedef struct _PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
     uint32_t SizeOfStruct;
@@ -434,8 +567,8 @@ PhOnlineJitGetCudaTableDescriptor(
 // each options, resource or output structure to zero and set SizeOfStruct
 // to its size. NULL Options selects the defaults.
 //
-// Keys must name NumberOfKeys distinct uint32_t or uint64_t device elements
-// (1 through UINT32_MAX, subject to the installed CUB limit). Use naturally
+// Keys must name NumberOfKeys distinct uint32_t, uint64_t or PH_KEY128
+// elements (1 through UINT32_MAX, subject to the CUB limit). Use naturally
 // aligned, non-overlapping allocations on the current device. Stream is a
 // cudaStream_t, with NULL selecting the default stream. Queue input writes
 // before creation on this stream. Construction synchronizes the stream for
@@ -536,6 +669,27 @@ int32_t
 PhOnlineJitCreateTableFromDeviceKeys64Ex(
     const uint64_t *Keys,
     uint64_t NumberOfKeys,
+    const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
+    PH_ONLINE_JIT_CUDA_TABLE **TablePointer
+    );
+
+//
+// Plan is a host projection, e.g. from PhDownsizeKeys128. Distinct
+// device keys must also project distinctly. The builder rejects either
+// collision as E_DUPLICATE_KEYS. OrderedKeys (16 bytes per key) is always
+// built. Leave OrderedKeys NULL for table-owned storage. A non-NULL
+// destination requires PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS.
+// Use device_view128::make on the resulting snapshot. In WIDE mode
+// MoveMask[0..4] holds Mask.Low, Mask.High, Seed, LowBits, OutputBits.
+// CompactPilot hashes the projected word zero-extended to 64 bits.
+//
+
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitCreateTableFromDeviceKeys128Ex(
+    const PH_KEY128 *Keys,
+    uint64_t NumberOfKeys,
+    const PH_DOWNSIZE_PLAN128 *Plan,
     const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
     PH_ONLINE_JIT_CUDA_TABLE **TablePointer
     );
@@ -644,6 +798,22 @@ PhOnlineJitIndex32x2(
     PH_ONLINE_JIT_TABLE *Table,
     const uint32_t *Keys,
     uint32_t *Indexes
+    );
+
+//
+// Index64 is unchecked. For exact membership, provide the original
+// NumberOfKeys keys in slot order, i.e. OrderedKeys[Index64(Key)] = Key.
+// On a miss, including a projected alias, Find64 returns success and
+// writes UINT32_MAX to *Index.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitFind64(
+    PH_ONLINE_JIT_TABLE *Table,
+    uint64_t Key,
+    const uint64_t *OrderedKeys,
+    uint32_t *Index
     );
 
 PH_ONLINE_JIT_API

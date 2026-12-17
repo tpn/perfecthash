@@ -50,3 +50,10 @@ EXPORTS
     PhOnlineRawdogReleaseTable
     PhOnlineJitSetCudaSolveOptions
     PhOnlineJitGetCudaTableDescriptor
+    PhDownsizeKeys128
+    PhOnlineJitCreateTable128
+    PhOnlineJitCreateTable128Ex
+    PhOnlineJitGetDownsizePlan128
+    PhOnlineJitFind128
+    PhOnlineJitFind128Batch
+    PhOnlineJitFind64

@@ -69,6 +69,7 @@ if(NOT CARGO_EXECUTABLE)
 endif()
 
 add_executable(perfecthash_unit_tests
+    ContextTest.c
     PerfectHashArgvTests.cpp
     PerfectHashOnlineJitTests.cpp
     PerfectHashCudaDeviceViewTests.cpp
@@ -85,6 +86,11 @@ if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
     target_sources(perfecthash_unit_tests PRIVATE PerfectHashCompatTests.cpp)
     target_link_libraries(perfecthash_unit_tests PRIVATE Threads::Threads)
 endif()
+
+set_source_files_properties(ContextTest.c PROPERTIES
+    COMPILE_DEFINITIONS _PERFECT_HASH_INTERNAL_BUILD
+    INCLUDE_DIRECTORIES "${PERFECTHASH_SRC_DIR}/PerfectHash"
+)
 
 perfecthash_apply_common_definitions(perfecthash_unit_tests)
 target_compile_definitions(perfecthash_unit_tests

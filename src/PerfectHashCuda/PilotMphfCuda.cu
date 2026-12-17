@@ -25,7 +25,7 @@ Abstract:
 #include "PilotMphfCuda.cuh"
 
 #define PERFECT_HASH_CUDA_PILOT_BUILD
-#include <PerfectHash/PerfectHashOnlineJit.h>
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
 #undef PERFECT_HASH_CUDA_PILOT_BUILD
 
 #ifdef _WIN32
@@ -147,6 +147,37 @@ ThreadIndex()
     return (size_t)blockIdx.x * blockDim.x + threadIdx.x;
 }
 
+//
+// Ordinary keys need no projection state. Pass the wide plan by value
+// only in the wide instantiation, keeping both hash passes identical.
+//
+
+template <typename KeyType>
+struct PROJECT_KEY {
+    __device__
+    uint64_t
+    operator()(
+        _In_ KeyType Key
+        ) const
+    {
+        return Key;
+    }
+};
+
+template <>
+struct PROJECT_KEY<PH_KEY128> {
+    perfecthash::cuda::projection128 Projection;
+
+    __device__
+    uint64_t
+    operator()(
+        _In_ PH_KEY128 Key
+        ) const
+    {
+        return Projection.project(Key);
+    }
+};
+
 template <typename KeyType>
 __global__
 void
@@ -154,13 +185,14 @@ HashKeys(
     _In_ const KeyType *Keys,
     _In_ uint32_t Count,
     _In_ uint64_t Seed,
+    _In_ PROJECT_KEY<KeyType> Project,
     _Out_ uint64_t *Hashes
     )
 {
     size_t Index = ThreadIndex();
 
     if (Index < Count) {
-        Hashes[Index] = Mix((uint64_t)Keys[Index] ^ Seed);
+        Hashes[Index] = Mix(Project(Keys[Index]) ^ Seed);
     }
 }
 
@@ -744,6 +776,7 @@ MapOrdinals(
     _In_ uint64_t Seed,
     _In_ const uint32_t *Remap,
     _Out_opt_ uint32_t *Order,
+    _In_ PROJECT_KEY<KeyType> Project,
     _Out_opt_ KeyType *OrderedKeys
     )
 {
@@ -751,7 +784,7 @@ MapOrdinals(
 
     if (Index < Solver.Count && !*Solver.Status) {
         KeyType Key = Keys[Index];
-        uint64_t Hash = Mix((uint64_t)Key ^ Seed);
+        uint64_t Hash = Mix(Project(Key) ^ Seed);
         uint32_t Bucket = BucketForHash(Solver, Hash);
         uint32_t Part = Bucket / Solver.Buckets;
         size_t Slot = (size_t)Part * Solver.Slots +
@@ -1004,7 +1037,8 @@ Construct(
     _Inout_ PH_PILOT_CUDA_BUILD &Build,
     _Inout_ WORKSPACE &Workspace,
     _In_opt_ DEVICE_BUILD *Direct,
-    _In_ cudaStream_t Stream
+    _In_ cudaStream_t Stream,
+    _In_ PROJECT_KEY<KeyType> Project = {}
     )
 {
     SOLVER Solver = {};
@@ -1112,7 +1146,7 @@ Construct(
 
         CHECK_CUDA(cudaMemsetAsync(Solver.Status, 0, sizeof(uint32_t), Stream));
         HashKeys<<<Blocks(Count), Threads, 0, Stream>>>(Keys, Solver.Count,
-                                                      Seed, Unsorted);
+                                                      Seed, Project, Unsorted);
         CHECK_CUDA(cudaGetLastError());
         CHECK_CUDA(cub::DeviceRadixSort::SortKeys(
             Scratch, SortBytes, Unsorted, Solver.Hashes,
@@ -1172,7 +1206,7 @@ Construct(
         CHECK_CUDA(cudaGetLastError());
         if (Order || Ordered) {
             MapOrdinals<<<Blocks(Count), Threads, 0, Stream>>>(
-                Solver, Keys, Seed, Remap, Order, Ordered
+                Solver, Keys, Seed, Remap, Order, Project, Ordered
             );
             CHECK_CUDA(cudaGetLastError());
         }
@@ -1381,7 +1415,8 @@ BuildFromDevice(
     _In_ uint64_t Count,
     _In_ const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS &Options,
     _Inout_ DEVICE_BUILD &Direct,
-    _Inout_ WORKSPACE &Workspace
+    _Inout_ WORKSPACE &Workspace,
+    _In_ PROJECT_KEY<KeyType> Project
     )
 {
     PH_ONLINE_JIT_CUDA_TABLE &Owner = *Direct.Owner;
@@ -1404,7 +1439,7 @@ BuildFromDevice(
 
     Build.Keys = Keys;
     Build.NumberOfKeys = Count;
-    Build.KeySizeInBytes = sizeof(KeyType);
+    Build.KeySizeInBytes = sizeof(KeyType) == 4 ? 4 : 8;
     Build.BaseSeed = Options.BaseSeed;
     Build.DevicePointers = 1;
     Build.Stream = Options.Stream;
@@ -1429,10 +1464,11 @@ BuildFromDevice(
     if (Status != PhPilotCudaSuccess) {
         return Status;
     }
-    if (!IsDeviceBuffer(Keys, sizeof(KeyType), Owner.Device) ||
+    if (!IsDeviceBuffer(Keys, alignof(KeyType), Owner.Device) ||
         (Options.OrderedKeys &&
          (!ExportKeys ||
-          !IsDeviceBuffer(Options.OrderedKeys, sizeof(KeyType), Owner.Device) ||
+          !IsDeviceBuffer(Options.OrderedKeys, alignof(KeyType),
+                          Owner.Device) ||
           Overlap(Keys, KeyBytes, Options.OrderedKeys, KeyBytes))) ||
         (Options.SlotToRowId &&
          (!ExportRows ||
@@ -1485,7 +1521,8 @@ BuildFromDevice(
     }
     Build.Packed = Owner.Data;
     Build.SlotToInput = Owner.SlotToRowId;
-    Status = Construct<KeyType>(Build, Workspace, &Direct, Direct.Stream);
+    Status = Construct<KeyType>(Build, Workspace, &Direct, Direct.Stream,
+                                Project);
     if (Status != PhPilotCudaSuccess) {
         return Status;
     }
@@ -1499,7 +1536,16 @@ BuildFromDevice(
         (size_t)Build.NumParts * Build.SlotsPerPart - Count
     );
     Descriptor.TableDataSizeInBytes = Build.PackedSize;
-    Info.KeySizeInBytes = sizeof(KeyType);
+    if constexpr (sizeof(KeyType) == sizeof(PH_KEY128)) {
+        const auto &Plan = Project.Projection.Plan;
+        Descriptor.DownsizeMode = PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE;
+        Descriptor.MoveMask[0] = Plan.Mask.Low;
+        Descriptor.MoveMask[1] = Plan.Mask.High;
+        Descriptor.MoveMask[2] = Plan.Seed;
+        Descriptor.MoveMask[3] = Plan.LowBits;
+        Descriptor.MoveMask[4] = Plan.OutputBits;
+    }
+    Info.KeySizeInBytes = Build.KeySizeInBytes;
     Info.OriginalKeySizeInBytes = sizeof(KeyType);
     Info.AssignedElementSizeInBytes = 1;
     Info.HashMask = Build.BucketsPerPart;
@@ -1517,7 +1563,8 @@ CreateDeviceTable(
     _In_ const KeyType *Keys,
     _In_ uint64_t NumberOfKeys,
     _In_opt_ const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
-    _Outptr_ PH_ONLINE_JIT_CUDA_TABLE **TablePointer
+    _Outptr_ PH_ONLINE_JIT_CUDA_TABLE **TablePointer,
+    _In_ PROJECT_KEY<KeyType> Project = {}
     )
 {
     PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Defaults = {};
@@ -1548,7 +1595,8 @@ CreateDeviceTable(
         return PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY;
     }
     Direct.Owner = Owner;
-    Status = BuildFromDevice(Keys, NumberOfKeys, *Options, Direct, Workspace);
+    Status = BuildFromDevice(Keys, NumberOfKeys, *Options, Direct, Workspace,
+                             Project);
     if (Workspace.Base) {
         if (Status != PhPilotCudaSuccess) {
             //
@@ -1605,6 +1653,46 @@ PhOnlineJitCreateTableFromDeviceKeys64Ex(
     )
 {
     return CreateDeviceTable(Keys, NumberOfKeys, Options, TablePointer);
+}
+
+extern "C"
+PH_ONLINE_JIT_CUDA_API
+int32_t
+PhOnlineJitCreateTableFromDeviceKeys128Ex(
+    _In_ const PH_KEY128 *Keys,
+    _In_ uint64_t NumberOfKeys,
+    _In_ const PH_DOWNSIZE_PLAN128 *Plan,
+    _In_opt_ const PH_ONLINE_JIT_CUDA_BUILD_OPTIONS *Options,
+    _Outptr_ PH_ONLINE_JIT_CUDA_TABLE **TablePointer
+    )
+{
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Wide = {};
+    PROJECT_KEY<PH_KEY128> Project = {};
+
+    if (!TablePointer) {
+        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+    }
+    *TablePointer = nullptr;
+    if (!Plan || !Project.Projection.prepare(*Plan) ||
+        (Options && Options->SizeOfStruct < sizeof(Wide))) {
+        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+    }
+    if (Options) {
+        Wide = *Options;
+    } else {
+        Wide.SizeOfStruct = sizeof(Wide);
+    }
+
+    //
+    // Request table-owned verification keys by default. Preserve the
+    // caller's flags for external buffers so BuildFromDevice rejects
+    // an OrderedKeys pointer supplied without its matching flag.
+    //
+
+    if (!Wide.OrderedKeys) {
+        Wide.Flags |= PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS;
+    }
+    return CreateDeviceTable(Keys, NumberOfKeys, &Wide, TablePointer, Project);
 }
 
 extern "C"

@@ -1,6 +1,6 @@
 /*++
 
-Copyright (c) 2018-2023 Trent Nelson <trent@trent.me>
+Copyright (c) 2018-2026 Trent Nelson <trent@trent.me>
 
 Module Name:
 
@@ -155,11 +155,12 @@ Return Value:
     Indices.SizeOfBitMap = NumberOfBits.LowPart;
 
     //
-    // Align the bitmap up to an 8 byte boundary then divide by 8.
+    // TestBit32 and SetBit32 access a full ULONG, including for the
+    // final partial word of a small projected table.
     //
 
     BitmapBufferSize.QuadPart = (
-        ALIGN_UP(NumberOfBits.QuadPart, 8) >> 3ULL
+        ((NumberOfBits.QuadPart + 31) >> 5) * sizeof(ULONG)
     );
 
     //
@@ -272,6 +273,7 @@ Return Value:
         // Verify bit isn't already set and set it.
         //
 
+        ASSERT(ValueIndex < NumberOfKeys);
         ASSERT(!TestBit32(BitmapBuffer, ValueIndex));
         SetBit32(BitmapBuffer, ValueIndex);
 

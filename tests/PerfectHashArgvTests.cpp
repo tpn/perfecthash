@@ -10,6 +10,14 @@
 #include <fstream>
 #include <random>
 
+extern "C" ULONG TestResizeTableThreshold(PPERFECT_HASH_CONTEXT Context);
+extern "C" ULONGLONG TestReserveProjectedAttempt(
+    PPERFECT_HASH_CONTEXT Context, ULONG Threshold, ULONG Fixed,
+    ULONG Maximum, ULONG Finished);
+#ifdef PH_WINDOWS
+extern "C" HANDLE TestLowMemoryEvent(PPERFECT_HASH_CONTEXT Context);
+#endif
+
 namespace {
 
 struct TableShim { PPERFECT_HASH_TABLE_VTBL Vtbl; };
@@ -105,7 +113,8 @@ protected:
 #endif
   }
 
-  void OpenRetryTable(const std::filesystem::path &keysPath) {
+  void OpenRetryTable(const std::filesystem::path &keysPath,
+                      ULONG keySize = sizeof(ULONG)) {
     auto keysName = keysPath.wstring();
     UNICODE_STRING keysString = {};
     keysString.Length = static_cast<USHORT>(keysName.size() * sizeof(WCHAR));
@@ -119,10 +128,46 @@ protected:
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_KEYS),
         reinterpret_cast<void **>(&retryKeys_)));
-    ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, nullptr, &keysString, sizeof(ULONG)));
+    ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, nullptr, &keysString, keySize));
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_TABLE),
         reinterpret_cast<void **>(&retryTable_)));
+  }
+
+  void OpenProjectedTable() {
+    std::random_device entropy;
+    const auto candidate = std::filesystem::temp_directory_path() /
+        ("perfecthash-optional-" + std::to_string(entropy()) + "-" +
+         std::to_string(entropy()));
+    ASSERT_TRUE(std::filesystem::create_directory(candidate));
+    retryDirectory_ = candidate;
+    const auto keysPath = retryDirectory_ / "Projected.8.keys";
+    {
+      const ULONGLONG keys[] = {0xffffffff00000001ULL, 0xffffffff00000002ULL};
+      std::ofstream file(keysPath, std::ios::binary);
+      file.write(reinterpret_cast<const char *>(keys), sizeof(keys));
+      ASSERT_TRUE(file.good());
+    }
+
+    ASSERT_NO_FATAL_FAILURE(OpenRetryTable(keysPath, sizeof(ULONGLONG)));
+    ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+  }
+
+  void CheckSeedThreshold(const char *seeds, ULONG expected,
+                          unsigned weightedByte = 0) {
+    ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+    std::vector<std::string> args = {
+        "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+        (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+        "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+        "--KeySizeInBytes=8", seeds};
+    if (weightedByte) {
+      args.push_back("--Seed3Byte" + std::to_string(weightedByte) +
+          "MaskCounts=0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,"
+          "0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0");
+    }
+    ASSERT_EQ(S_OK, RunTableCreate(args));
+    EXPECT_EQ(expected, TestResizeTableThreshold(context_));
   }
 
   // A run writes its .csv report to the output directory, --NoFileIo or not.
@@ -182,6 +227,165 @@ TEST_F(PerfectHashArgvTests, InvalidNumArgs) {
 
   EXPECT_EQ(PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS, RunTableCreate(args));
 }
+
+TEST_F(PerfectHashArgvTests, WideProjectedResizeReservation) {
+  // Leave both admitted workers in flight. The next peer must retire
+  // without consuming an ID or stopping the solve. If one graph wins,
+  // the last attempt is still available for the fixed-budget search.
+  auto reserve = [&](ULONG finished) {
+    return TestReserveProjectedAttempt(context_, 2, 3, 0, finished);
+  };
+  ASSERT_EQ(reserve(0), 1u);
+  ASSERT_EQ(reserve(0), 2u);
+  EXPECT_EQ(reserve(0), 0u);
+  EXPECT_EQ(reserve(1), 3u);
+  EXPECT_EQ(reserve(1), 0u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedMaximumReservation) {
+  // The maximum comes first. No later worker may signal a resize.
+  auto reserve = [&] {
+    return TestReserveProjectedAttempt(context_, 2, 0, 1, 0);
+  };
+  ASSERT_EQ(reserve(), 1u);
+  EXPECT_EQ(reserve(), 0u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  EXPECT_EQ(PH_E_NO_INDEX_IMPL_C_STRING_FOUND,
+            table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                          PerfectHashHashMultiplyShiftRXFunctionId,
+                          PerfectHashModulusMaskFunctionId, retryKeys_, &flags,
+                          nullptr));
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  ASSERT_EQ(S_OK,
+            table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                          PerfectHashHashMultiplyShiftRXFunctionId,
+                          PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                          nullptr));
+  for (ULONG key : {1u, 2u}) {
+    ULONG index = 0;
+    ASSERT_EQ(S_OK, table->Index(retryTable_, key, &index));
+    EXPECT_EQ(index, key - 1);
+  }
+#ifdef PH_WINDOWS
+  // Direct Create owns its dummy event. A subsequent monitored solve
+  // on this context must install a real low-memory notification.
+  ASSERT_EQ(nullptr, TestLowMemoryEvent(context_));
+  ASSERT_EQ(S_OK, RunTableCreate({
+      "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+      (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "--KeySizeInBytes=8", "--MonitorLowMemory"}));
+  HANDLE event = TestLowMemoryEvent(context_);
+  ASSERT_NE(nullptr, event);
+  BOOL low = FALSE;
+  EXPECT_TRUE(QueryMemoryResourceNotification(event, &low));
+#endif
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedRandomSeedDefault) {
+  CheckSeedThreshold("--Seeds=0", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedUnusedSeedDefault) {
+  CheckSeedThreshold("--Seeds=0,0,256,1,1", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedWeightedSeedDefault) {
+  CheckSeedThreshold("--Seeds=0", 4096u, 1);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedUnusedWeightDefault) {
+  CheckSeedThreshold("--Seeds=0", ~0u, 2);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedPinnedSeedDefault) {
+  CheckSeedThreshold("--Seeds=1073741826,1342177287", 4096u);
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedResizeRetry) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  PERFECT_HASH_TABLE_CREATE_PARAMETER resize = {};
+  resize.Id = TableCreateParameterInitialNumberOfTableResizesId;
+  resize.AsULong = 28;  // 16 vertices doubled 28 times overflows ULONG.
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS parameters = {};
+  parameters.SizeOfStruct = sizeof(parameters);
+  parameters.NumberOfElements = 1;
+  parameters.Params = &resize;
+  auto create = [&](PPERFECT_HASH_TABLE_CREATE_PARAMETERS params) {
+    return table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                         PerfectHashHashMultiplyShiftRXFunctionId,
+                         PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                         params);
+  };
+  ASSERT_EQ(PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE,
+            create(&parameters));
+  EXPECT_EQ(S_OK, create(nullptr));
+}
+
+TEST_F(PerfectHashArgvTests, WideProjectedRngRetry) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  flags.RngUseRandomStartSeed = TRUE;
+  PERFECT_HASH_TABLE_CREATE_PARAMETER seed = {};
+  seed.Id = TableCreateParameterRngSeedId;
+  seed.AsULongLong = 42;
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS parameters = {};
+  parameters.SizeOfStruct = sizeof(parameters);
+  parameters.NumberOfElements = 1;
+  parameters.Params = &seed;
+  auto create = [&]() {
+    return table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                         PerfectHashHashMultiplyShiftRXFunctionId,
+                         PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                         &parameters);
+  };
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    ASSERT_EQ(PH_E_RNG_USE_RANDOM_START_SEED_CONFLICTS_WITH_RNG_SEED, create());
+  }
+  flags.RngUseRandomStartSeed = FALSE;
+  EXPECT_EQ(S_OK, create());
+}
+
+#ifdef PH_USE_CUDA
+TEST_F(PerfectHashArgvTests, WideProjectedChm02WithoutParameters) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.NoFileIo = TRUE;
+  flags.Quiet = TRUE;
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS empty = {};
+  empty.SizeOfStruct = sizeof(empty);
+  PPERFECT_HASH_TABLE_CREATE_PARAMETERS cases[] = {nullptr, &empty};
+  for (auto params : cases) {
+    EXPECT_EQ(PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM,
+              table->Create(retryTable_, context_, PerfectHashChm02AlgorithmId,
+                            PerfectHashHashMultiplyShiftRXFunctionId,
+                            PerfectHashAndMaskFunctionId, retryKeys_, &flags,
+                            params));
+  }
+}
+#endif
 
 TEST_F(PerfectHashArgvTests, FailedFileCreateRegeneratesSharedFiles) {
   std::random_device entropy;

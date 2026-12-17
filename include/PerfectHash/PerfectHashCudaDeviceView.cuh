@@ -349,6 +349,146 @@ struct device_view {
 };
 
 //
+// Prepare the parallel extract stages once on the host. A contiguous
+// limb reduces to a single shift and mask. Sparse limbs take six fixed
+// stages, independent of the number of selected positions.
+//
+
+struct projection128 {
+    struct limb {
+        uint64_t Mask;
+        uint64_t Move[6];
+        unsigned Shift;
+
+        unsigned prepare(uint64_t Bits) noexcept
+        {
+            unsigned Count = 0;
+            Mask = Bits;
+            Shift = 0;
+            if (!Bits) {
+                return 0;
+            }
+            while (!((Bits >> Shift) & 1)) {
+                ++Shift;
+            }
+            for (uint64_t Remaining = Bits; Remaining; ++Count) {
+                Remaining &= Remaining - 1;
+            }
+            const uint64_t Packed = Bits >> Shift;
+            if (!(Packed & (Packed + 1))) {
+                return Count;
+            }
+            Shift = 64;
+            uint64_t Holes = ~Bits << 1;
+            for (unsigned Stage = 0; Stage < 6; ++Stage) {
+                uint64_t Prefix = Holes;
+                for (unsigned Step = 1; Step < 64; Step *= 2) {
+                    Prefix ^= Prefix << Step;
+                }
+                Move[Stage] = Prefix & Bits;
+                Bits = (Bits ^ Move[Stage]) | (Move[Stage] >> (1u << Stage));
+                Holes &= ~Prefix;
+            }
+            return Count;
+        }
+
+        PH_VIEW_HD uint64_t extract(uint64_t Value) const noexcept
+        {
+            Value &= Mask;
+            if (Shift < 64) {
+                return Value >> Shift;
+            }
+#ifdef __CUDA_ARCH__
+#pragma unroll
+#endif
+            for (unsigned Stage = 0; Stage < 6; ++Stage) {
+                const uint64_t Moved = Value & Move[Stage];
+                Value = (Value ^ Moved) | (Moved >> (1u << Stage));
+            }
+            return Value;
+        }
+    };
+
+    limb Low;
+    limb High;
+    PH_DOWNSIZE_PLAN128 Plan;
+
+    bool prepare(const PH_DOWNSIZE_PLAN128 &Input) noexcept
+    {
+        Low = {};
+        High = {};
+        Plan = Input;
+        const unsigned Width = Low.prepare(Plan.Mask.Low);
+        const unsigned Total = Width + High.prepare(Plan.Mask.High);
+        return (Plan.OutputBits == 32 || Plan.OutputBits == 64) &&
+               Width == Plan.LowBits && Total <= Plan.OutputBits &&
+               (!Plan.Seed || !Total);
+    }
+
+    PH_VIEW_HD uint64_t project(PH_KEY128 Key) const noexcept
+    {
+        if (Plan.Seed) {
+            const auto Value = PhFoldKey128(Key, Plan.Seed);
+            return Plan.OutputBits == 32 ? uint32_t(Value) : Value;
+        }
+        const auto Value = Low.extract(Key.Low);
+        return Plan.Mask.High ?
+               Value | (High.extract(Key.High) << Plan.LowBits) : Value;
+    }
+};
+
+struct device_view128 {
+    static_mphf_ref<uint64_t> Index;
+    const PH_KEY128 *OrderedKeys;
+    projection128 Projection;
+
+    static bool
+    make(
+        device_view128 &View,
+        const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table
+        ) noexcept
+    {
+        if (Table.SizeOfStruct != sizeof(Table) || Table.Reserved ||
+            !Table.OrderedKeys ||
+            uintptr_t(Table.OrderedKeys) % alignof(PH_KEY128)) {
+            return false;
+        }
+        auto D = Table.Descriptor;
+        if (D.Info.OriginalKeySizeInBytes != sizeof(PH_KEY128) ||
+            D.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE ||
+            D.MoveMask[3] > 64 || D.MoveMask[4] > 64) {
+            return false;
+        }
+        const PH_DOWNSIZE_PLAN128 Plan{
+            {D.MoveMask[0], D.MoveMask[1]}, D.MoveMask[2],
+            uint32_t(D.MoveMask[3]), uint32_t(D.MoveMask[4])};
+        D.Info.OriginalKeySizeInBytes = sizeof(uint64_t);
+        D.DownsizeMode = PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE;
+        projection128 Prepared{};
+        if (!Prepared.prepare(Plan) ||
+            !static_mphf_ref<uint64_t>::make(View.Index, D, Table.TableData)) {
+            return false;
+        }
+        View.Projection = Prepared;
+        View.OrderedKeys = static_cast<const PH_KEY128 *>(Table.OrderedKeys);
+        return true;
+    }
+
+#ifdef PH_VIEW_DEVICE
+    PH_VIEW_DEVICE uint32_t find128(PH_KEY128 Key) const noexcept
+    {
+        const uint32_t Slot = Index.lookup(Projection.project(Key));
+        if (Slot >= Index.Count) {
+            return UINT32_MAX;
+        }
+        const auto Exact = OrderedKeys[Slot];
+        return Exact.Low == Key.Low && Exact.High == Key.High ?
+               Slot : UINT32_MAX;
+    }
+#endif
+};
+
+//
 // A split map borrows OrderedKeys and a separate payload array. A packed
 // map instead borrows an array of packed_entry objects containing both.
 // try_get() leaves the output untouched on misses. By default it uses

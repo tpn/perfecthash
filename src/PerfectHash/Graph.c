@@ -5559,7 +5559,14 @@ Return Value:
     }
 #endif
 
-    Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
+    if (Context->Table->Keys && Context->Table->Keys->State.HasNewProjection) {
+        Graph->Attempt = PhReserveProjectedAttempt(Context);
+        if (!Graph->Attempt) {
+            return PH_S_GRAPH_SOLVING_STOPPED;
+        }
+    } else {
+        Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
+    }
 
     if ((Context->FinishedCount == 0) &&
         Graph->Attempt - 1 == Context->ResizeTableThreshold) {
@@ -5907,6 +5914,49 @@ End:
     return Result;
 }
 
+
+//
+// Called only by the last projected Chm01 worker. All admitted
+// attempts have finished. As in GraphResetForAttempt, a resize
+// takes precedence over an equal attempt cap when no graph won.
+//
+
+BOOLEAN
+PhFinishProjectedAttempts(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    if (StopSolving(Context)) {
+        return FALSE;
+    }
+
+    //
+    // A worker can abort after reservation, e.g. on a protection error.
+    // Only completed draws count toward a limit. A solution retained
+    // before an abort still needs its elapsed time.
+    //
+
+    if (Context->Attempts - Context->FailedAttempts == Context->FinishedCount) {
+        if (!Context->FinishedCount &&
+            Context->Attempts == Context->ResizeTableThreshold) {
+            return TRUE;
+        }
+        if (Context->FixedAttempts &&
+            Context->Attempts >= Context->FixedAttempts) {
+            Context->State.FixedAttemptsReached = TRUE;
+        } else if (Context->MaxAttempts &&
+                   Context->Attempts >= Context->MaxAttempts) {
+            Context->State.MaxAttemptsReached = TRUE;
+        }
+    }
+
+    if (Context->FinishedCount ||
+        Context->State.FixedAttemptsReached ||
+        Context->State.MaxAttemptsReached) {
+        CONTEXT_END_TIMERS(Solve);
+    }
+    return FALSE;
+}
 
 GRAPH_RESET GraphReset;
 

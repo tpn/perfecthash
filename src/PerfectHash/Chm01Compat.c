@@ -169,9 +169,9 @@ Return Value:
 )                                   \
     FILE_WORK_ITEM Verb##Name;
 
-    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR);
-    SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR);
-    CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR);
+    PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR)
+    SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR)
+    CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_STACK_VAR)
 
 #define EXPAND_AS_ZERO_STACK_VAR(   \
     Verb, VUpper, Name, Upper,      \
@@ -196,7 +196,7 @@ Return Value:
     Silent = (TableCreateFlags.Silent != FALSE);
 
     Context = Table->Context;
-    Concurrency = Context->MaximumConcurrency;
+    Concurrency = PhProjectedChm01Concurrency(Context, Table->Keys);
     NumberOfFileWorkThreads = GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS);
 
     //
@@ -1661,6 +1661,16 @@ SolverFinished:
         //      (especially considering setting the event superfluously is
         //      harmless).
         //
+
+        if (Context->Table->Keys->State.HasNewProjection &&
+            PhFinishProjectedAttempts(Context)) {
+            if (!SetEvent(Context->TryLargerTableSizeEvent)) {
+                SYS_ERROR(SetEvent);
+            } else {
+                SetStopSolving(Context);
+                return;
+            }
+        }
 
         WaitResult = WaitForSingleObject(Context->TryLargerTableSizeEvent, 0);
 

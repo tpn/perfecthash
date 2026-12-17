@@ -12,9 +12,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
-def solve(exe, source, output, *flags, expected_error=0):
+def solve(exe, source, output, *flags, expected_error=0, mask="And",
+          hash_name="MultiplyShiftR", workers=1, expected_draws=None):
     output.mkdir()
-    args = [exe, source, output, "Chm01", "MultiplyShiftR", "And", "1",
+    args = [exe, source, output, "Chm01", hash_name, mask, str(workers),
             "--Quiet", *flags]
     result = subprocess.run(args, timeout=30)
     expected = expected_error if sys.platform == "win32" else expected_error & 0xff
@@ -29,6 +30,10 @@ def solve(exe, source, output, *flags, expected_error=0):
         row, = csv.DictReader(stream)
     if row["TableCreateResult"] != "S_OK":
         raise AssertionError(f"{args} reported {row['TableCreateResult']}")
+    if expected_draws is not None:
+        draws = (int(row["Attempts"]), int(row["SuccessfulAttempts"]))
+        if draws != expected_draws:
+            raise AssertionError(f"{args} reported {draws}, expected {expected_draws}")
     return int(row["NumberOfVertices"])
 
 
@@ -114,3 +119,301 @@ with tempfile.TemporaryDirectory() as tmp:
                   expected_error=error)
             if cache_bytes(sidecar) != data:
                 raise AssertionError(f"The {label} cache was modified")
+
+    # A missing cache must use the actual first graph. At 16 vertices
+    # both pinned products loop, so these keys require split ranges.
+    pair = root / "Pair.8.keys"
+    pair.write_bytes(struct.pack("<QQ", 0xffffffff00000001, 0xffffffff00000002))
+    pinned = ["--NoFileIo", previous, "--KeySizeInBytes=8",
+              "--MaxNumberOfTableResizes=0", "--AttemptsBeforeTableResize=16",
+              "--Seeds=1073741826,1073741831"]
+    count = solve(create, pair, root / "missing-pair", *pinned,
+                  hash_name="MultiplyShiftRX")
+    if count != 16:
+        raise AssertionError(count)
+
+    # A single nonzero weight pins the shift unless an explicit seed
+    # byte overrides it. GraphImpl 1 can only use the ordinary graph.
+    for shift in (0, 1):
+        weights = ",".join("1" if n == shift else "0" for n in range(32))
+        weighted = [f"--Seed3Byte{byte}MaskCounts={weights}" for byte in (1, 2)]
+        solve(create, pair, root / f"weighted-{shift}", *pinned[:-1],
+              *weighted, "--Seeds=1,1")
+        override = 32 if shift else 1
+        solve(create, pair, root / f"override-{shift}", *pinned[:-1],
+              *weighted, "--GraphImpl=1", f"--Seeds=1,1,{override}")
+
+    # Only shifts 30 and 31 can be drawn. Both loop even though the
+    # graph-size minimum of 28 would distinguish the vertices.
+    high = ",".join(["0"] * 30 + ["1", "1"])
+    solve(create, pair, root / "weighted-rx", *pinned[:-1],
+          f"--Seed3Byte1MaskCounts={high}", "--Seeds=1073741826,1342177287",
+          hash_name="MultiplyShiftRX")
+    solve(create, pair, root / "explicit-rx", *pinned[:-1], "--GraphImpl=1",
+          f"--Seed3Byte1MaskCounts={high}", "--Seeds=1073741826,1342177287,28",
+          hash_name="MultiplyShiftRX")
+
+    # Key 2 loops for both supported rotations, 6 and 7. An explicit
+    # rotation of 2 overrides the weights and lets the ordinary graph peel.
+    rotations = ",".join("1" if n in (6, 7) else "0" for n in range(32))
+    choices = f"--Seed3Byte2MaskCounts={rotations}"
+    solve(create, pair, root / "weighted-rotate", *pinned[:-1], choices,
+          "--Seeds=1,2147483648,2097152", hash_name="Mulshrolate2RX")
+    solve(create, pair, root / "explicit-rotate", *pinned[:-1], choices,
+          "--GraphImpl=1", "--Seeds=1,2147483648,2097664",
+          hash_name="Mulshrolate2RX")
+
+    # Shift 0 loops on key 1 and shift 1 loops on key 2. No single
+    # key disqualifies both shifts. Assert rejection before the draw
+    # because only one of the two choices can solve the split graph.
+    shifts = ",".join(["1", "1"] + ["0"] * 30)
+    solve(create, pair, root / "different-loops", *pinned[:-1],
+          f"--Seed3Byte1MaskCounts={shifts}", "--Seeds=15,31,256",
+          "--GraphImpl=1", expected_error=0xE0040230)
+
+    # Shift 25 avoids loops at 256 vertices but is available only at
+    # 128 vertices, where key 255 loops. The split peels at 128.
+    growth = root / "Growth.8.keys"
+    words = [1, 2, 3, 4, 8, 16, 32, 69, 135, 255]
+    words.extend((1 << bit) | (bit + 25) for bit in range(8, 31))
+    words.append(1 << 31)
+    growth.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
+                                for word in words))
+    count = solve(create, growth, root / "growth-shift", "--NoFileIo",
+                  "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=1",
+                  "--AttemptsBeforeTableResize=16", "--Seeds=1,0x01000001,32")
+    if count != 128:
+        raise AssertionError(count)
+
+    # Before the first raw draw, the free XOR shift cannot be zero.
+    normalized = root / "Normalized.8.keys"
+    normalized.write_bytes(struct.pack("<QQ", 0xffffffff3fffffff,
+                                       0xffffffff40000000))
+    shifts = ",".join("1" if n in (28, 31) else "0" for n in range(32))
+    for workers in (1, 2):
+        solve(create, normalized, root / f"normalized-{workers}", *pinned[:-1],
+              f"--Seed3Byte2MaskCounts={shifts}", "--Seeds=1073741825,1,30",
+              hash_name="XorShiftMultiplyRX", workers=workers)
+
+    # With raw draws available, a zero on just one leg can break
+    # the loop. Keep the ordinary graph available in both modes.
+    one = root / "One.8.keys"
+    one.write_bytes(struct.pack("<Q", 0xffffffffffffffff))
+    for workers in (1, 2):
+        solve(create, one, root / f"short-{workers}", *pinned[:-1],
+              "--Seeds=1073741825,1073741825,30",
+              hash_name="XorShiftMultiplyRX", workers=workers)
+
+    for label, limit, extra in (("periodic", 4096, []),
+                                ("raw", 67, ["--DisableOddSeeds"])):
+        solve(create, one, root / label, *pinned[:-2], "--GraphImpl=1",
+              "--Rng=Philox43210", "--RngSeed=0x20261212", *extra,
+              f"--AttemptsBeforeTableResize={limit}",
+              "--Seeds=1073741825,1073741825,30",
+              hash_name="XorShiftMultiplyRX")
+
+    # With zero rotations, a normalized fifth seed stays odd and
+    # both products permute the pair 0x40000000 and 0xc0000000.
+    orbit = root / "Orbit.8.keys"
+    words = [1, 2, 3] + [1 << i for i in range(2, 31)] + [0xc0000000]
+    orbit.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
+                               for word in words))
+    factors = ["--Seeds=0xb8672f8d,0xeebc1449,0x00202000,1",
+               "--Rng=Philox43210", "--RngSeed=0x20261212"]
+    solve(create, orbit, root / "odd-fifth", *pinned[:-1], *factors,
+          hash_name="Mulshrolate4RX")
+    solve(create, orbit, root / "free-fifth", *pinned[:-1], *factors,
+          "--DisableOddSeeds", "--GraphImpl=1", hash_name="Mulshrolate4RX")
+
+    # A singleton projects to 1. Each leg reaches the high bit before
+    # the free odd factor, even if the first factor is the free one
+    # with zero rotation. A raw draw can still break the loop.
+    for name, seeds in (
+        ("free-first", "0,0x80000000,0x202000,0x80000000,1"),
+        ("free-last", "0x80000000,0x80000000,0x202000"),
+        ("rotated", "1,0x80000000,0x200100,0,1"),
+    ):
+        flags = [*pinned[:-2], f"--Seeds={seeds}", "--Rng=Philox43210",
+                 "--RngSeed=0x20261212"]
+        solve(create, one, root / name, *flags, "--FixedAttempts=1",
+              hash_name="Mulshrolate4RX", expected_draws=(1, 1))
+        solve(create, one, root / f"raw-{name}", *flags, "--DisableOddSeeds",
+              "--GraphImpl=1", "--AttemptsBeforeTableResize=64",
+              hash_name="Mulshrolate4RX")
+
+    # Rotating the high bit right by one gives 0x40000000. An odd
+    # final multiplier can change that value, so allow ordinary graphs.
+    solve(create, one, root / "rotated-variable", *pinned[:-2],
+          "--Seeds=0x80000000,0x40000000,0x200100,0,1", "--GraphImpl=1",
+          "--AttemptsBeforeTableResize=64", "--Rng=Philox43210",
+          "--RngSeed=0x20261212", hash_name="Mulshrolate4RX")
+
+    # The first raw draw gives the free factor even parity for this
+    # Philox seed. Keep the ordinary graph when the budget admits it.
+    solve(create, one, root / "periodic-factor", *pinned[:-2],
+          "--Seeds=0,0x80000000,0x202000,0x80000000,1", "--GraphImpl=1",
+          "--AttemptsBeforeTableResize=68", "--Rng=Philox43210",
+          "--RngSeed=2", hash_name="Mulshrolate4RX", expected_draws=(68, 1))
+
+    # The high bit is fixed by both odd multipliers on attempt one.
+    # The pinned first product separates all 33 keys on the split.
+    high_bit = root / "HighBit.8.keys"
+    words = [1, 2, 3] + [1 << i for i in range(2, 32)]
+    high_bit.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
+                                  for word in words))
+    # Both initial products preserve the high bit. Rotations of one
+    # and two followed by multiplication by two and four restore it.
+    fixed = ["--Seeds=0x077cb531,0,0x020100,2,4", "--Rng=Philox43210",
+             "--RngSeed=0x20261212"]
+    solve(create, high_bit, root / "high-bit-loop", *pinned[:-2], *fixed,
+          "--FixedAttempts=1", hash_name="Mulshrolate4RX",
+          expected_draws=(1, 1))
+    solve(create, high_bit, root / "high-bit-raw", *pinned[:-1], *fixed,
+          "--GraphImpl=1", "--DisableOddSeeds", hash_name="Mulshrolate4RX")
+
+    for budget, workers in ((1, 1), (1, 2), (2, 3)):
+        for limit in ("FixedAttempts", "MaxAttempts", "AttemptsBeforeTableResize"):
+            solve(create, high_bit, root / f"first-draw-{limit}-{workers}",
+                  "--NoFileIo", "--KeySizeInBytes=8", f"--{limit}={budget}",
+                  "--MaxNumberOfTableResizes=0", "--Seeds=0x077cb531",
+                  *(["--Bipartite"] if budget == 2 else []),
+                  hash_name="MultiplyShiftRX", workers=workers)
+
+    # A forced common shift of 31 leaves only two ordinary vertices.
+    # Split ranges can solve this pair even with both multipliers free.
+    last = ",".join(["0"] * 31 + ["1"])
+    for name, seeds in (("random", []), ("zero", ["--Seeds=0"])):
+        solve(create, pair, root / f"last-{name}", "--NoFileIo",
+              "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=0", *seeds,
+              f"--Seed3Byte1MaskCounts={last}", hash_name="MultiplyShiftRX")
+
+    # Even multipliers collapse 0x40000000 and 0xc0000000 to the same
+    # edge. A split cannot help. Both graphs must report the resize limit
+    # instead of rejecting an ordinary-only implementation.
+    even = root / "Even.8.keys"
+    words = [1, 2, 3] + [1 << bit for bit in range(2, 31)] + [0xc0000000]
+    even.write_bytes(b"".join(struct.pack("<Q", 0xffffffff00000000 | word)
+                              for word in words))
+    for impl in (1, 3):
+        solve(create, even, root / f"even-{impl}", *pinned[:-1],
+              f"--GraphImpl={impl}", "--Seeds=3721854806,2906162016",
+              hash_name="MultiplyShiftRX", expected_error=0x60040082)
+
+    # Both keys give edge (0, 15) on the first graph. The pinned
+    # products separate after growth, without a self-loop at either size.
+    for workers in (1, 3):
+        for resizes in (0, 1):
+            count = solve(create, pair, root / f"duplicate-{workers}-{resizes}",
+                          "--NoFileIo", "--KeySizeInBytes=8",
+                          f"--MaxNumberOfTableResizes={resizes}",
+                          "--AttemptsBeforeTableResize=2",
+                          "--Seeds=67108864,4160749568,27",
+                          hash_name="MultiplyShiftRX", workers=workers,
+                          expected_error=0 if resizes else 0x60040082)
+            if resizes and count != 32:
+                raise AssertionError(count)
+
+    # At 16 vertices key 1 loops. Ordinary growth to 32 fixes it,
+    # whereas a split still maps keys 2 and 5 to the same edge at 32.
+    # The default threshold must not keep retrying the smaller graph.
+    growing = root / "Growing.8.keys"
+    growing.write_bytes(struct.pack("<QQQ", 0xffffffff00000001,
+                                    0xffffffff00000002, 0xffffffff00000005))
+    for impl in (1, 3):
+        count = solve(create, growing, root / f"growing-{impl}", "--NoFileIo",
+                      "--KeySizeInBytes=8", f"--GraphImpl={impl}",
+                      "--MaxNumberOfTableResizes=1",
+                      "--Seeds=1409286145,1476395009", hash_name="MultiplyShiftRX")
+        if count != 32:
+            raise AssertionError(count)
+
+    # These products differ at 64 vertices. GraphImpl 1 only accepts
+    # the ordinary graph, so a spurious split would reject this build.
+    cached_pair = Path(f"{pair}:Chm01_MultiplyShiftRX_And.TableSize")
+    cached_pair.write_bytes(struct.pack("<Q", 64))
+    pinned[-1] = "--Seeds=1073741826,1140850695"
+    count = solve(create, pair, root / "cached-pair", *pinned,
+                  "--GraphImpl=1", hash_name="MultiplyShiftRX")
+    if count != 64:
+        raise AssertionError(count)
+
+    # Both explicit and automatic initial growth override a stale cache.
+    cached_pair.write_bytes(struct.pack("<Q", 16))
+    count = solve(create, pair, root / "initial-pair", "--NoFileIo", previous,
+                  "--KeySizeInBytes=8", "--GraphImpl=1", pinned[-1],
+                  "--InitialNumberOfTableResizes=2",
+                  "--MaxNumberOfTableResizes=2",
+                  "--AttemptsBeforeTableResize=16", hash_name="MultiplyShiftRX")
+    if count != 64:
+        raise AssertionError(count)
+
+    count = solve(create, pair, root / "automatic-pair", "--NoFileIo",
+                  previous, "--KeySizeInBytes=8", "--GraphImpl=1",
+                  "--Seeds=1073741826,1207959559",
+                  "--AutoResizeWhenKeysToEdgesRatioExceeds=0.1",
+                  "--MaxNumberOfTableResizes=1",
+                  "--AttemptsBeforeTableResize=16", hash_name="MultiplyShiftRX")
+    if count != 32 or cache_bytes(cached_pair) != struct.pack("<Q", 16):
+        raise AssertionError(count)
+
+    # No grow attempt can run before this solve budget expires.
+    for workers in (1, 2):
+        count = solve(create, pair, root / f"limited-pair-{workers}",
+                      "--NoFileIo", "--KeySizeInBytes=8", pinned[-1],
+                      "--FixedAttempts=16", "--AttemptsBeforeTableResize=32",
+                      hash_name="MultiplyShiftRX", workers=workers)
+        if count != 16:
+            raise AssertionError(count)
+
+    # A rejected split must also close the writable size stream on failure.
+    rejected = root / "Rejected.8.keys"
+    rejected.write_bytes(pair.read_bytes())
+    solve(create, rejected, root / "rejected-pair", "--GraphImpl=1",
+          "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=0",
+          "--AttemptsBeforeTableResize=16", "--Seeds=1073741826,1073741831",
+          hash_name="MultiplyShiftRX", expected_error=0xE0040230)
+    if cache_bytes(Path(f"{rejected}:Chm01_MultiplyShiftRX_And.TableSize")):
+        raise AssertionError("The rejected projection left a stale size")
+
+    solve(create, pair, root / "ordinary-modulus", "--NoFileIo",
+          "--KeySizeInBytes=8", mask="Modulus", hash_name="MultiplyShiftRX",
+          expected_error=0xE004030D)  # PH_E_NO_INDEX_IMPL_C_STRING_FOUND
+    solve(create, pair, root / "pinned-modulus", "--NoFileIo",
+          "--KeySizeInBytes=8", "--Seeds=1,1", mask="Modulus",
+          hash_name="MultiplyShiftRX", expected_error=0xE0040230)
+
+    # A literal zero still needs an explicit split. Once selected,
+    # both keys separate on the only draw, even with a second worker.
+    literal = root / "Literal.8.keys"
+    literal.write_bytes(struct.pack("<QQ", 0, 0xffffffffffffffff))
+    args = ["--NoFileIo", "--KeySizeInBytes=8", "--Seeds=0x80000001,0x80000001"]
+    solve(create, literal, root / "literal", *args, "--FixedAttempts=1",
+          hash_name="MultiplyShiftRX", workers=2, expected_error=0xE004038F)
+    for workers in (1, 2, 3):
+        for budget in (1, 2):
+            solve(create, literal, root / f"literal-{workers}-{budget}", *args,
+                  "--Bipartite", "--AttemptsBeforeTableResize=1",
+                  f"--FixedAttempts={budget}", hash_name="MultiplyShiftRX",
+                  workers=workers, expected_draws=(budget, budget))
+
+    # A nonzero original minimum can become zero only after projection.
+    # Exercise the shared solver selection through the file-backed CLI.
+    wide = root / "Projected.8.keys"
+    # Each one-hot value needs its own bit to distinguish it from the
+    # prefix. Even a critical mask leaves no room for a nonzero guard.
+    prefix = 0xffffffff00000000
+    wide.write_bytes(struct.pack("<33Q", prefix,
+                                 *(prefix | (1 << i) for i in range(32))))
+    solve(create, wide, root / "projected-zero", "--NoFileIo",
+          "--KeySizeInBytes=8")
+    solve(create, wide, root / "projected-modulus", "--NoFileIo",
+          "--KeySizeInBytes=8", mask="Modulus",
+          expected_error=0xE0040230)  # PH_E_NOT_IMPLEMENTED
+
+    # A 33rd mandatory position leaves a full-width key buffer.
+    # Never feed halves of those records to a 32-bit CHM solver.
+    prefix = 0xfffffffe00000000
+    wide.write_bytes(struct.pack("<34Q", prefix,
+                                 *(prefix | (1 << i) for i in range(33))))
+    solve(create, wide, root / "too-wide", "--NoFileIo",
+          "--KeySizeInBytes=8", expected_error=0xE0040230)

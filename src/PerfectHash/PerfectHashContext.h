@@ -1581,6 +1581,100 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
+// Limit graph allocations to the number of draws that can run at
+// once. Before a win the resize threshold applies. Exceeding that
+// threshold requires at least one completed draw.
+//
+
+FORCEINLINE
+ULONG
+PhProjectedChm01Concurrency(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    ULONG Limit;
+
+    if (!Keys->State.HasNewProjection) {
+        return Context->MaximumConcurrency;
+    }
+
+    if (FirstSolvedGraphWins(Context)) {
+        Limit = Context->ResizeTableThreshold;
+    } else {
+        Limit = (Context->FixedAttempts ?
+                 Context->FixedAttempts : Context->MaxAttempts);
+        if (Limit > 1 && Limit > Context->ResizeTableThreshold) {
+            Limit--;
+        }
+    }
+
+    return (Limit && Limit < Context->MaximumConcurrency ?
+            Limit : Context->MaximumConcurrency);
+}
+
+//
+// Reserve a projected Chm01 attempt, or return zero to retire this
+// worker. Reaching a budget stops admission only. A peer may still
+// publish a solution and continue a fixed or best-graph search.
+//
+
+FORCEINLINE
+ULONGLONG
+PhReserveProjectedAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    LONGLONG Previous;
+    LONGLONG Finished;
+
+    for (;;) {
+#ifdef PH_WINDOWS
+        Previous = InterlockedCompareExchange64(&Context->Attempts, 0, 0);
+#else
+        Previous = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
+#endif
+        if ((Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
+            (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
+            return 0;
+        }
+        if (Previous >= Context->ResizeTableThreshold) {
+#ifdef PH_WINDOWS
+            Finished = InterlockedCompareExchange64(&Context->FinishedCount,
+                                                     0,
+                                                     0);
+#else
+            Finished = __atomic_load_n(&Context->FinishedCount,
+                                       __ATOMIC_RELAXED);
+#endif
+            if (!Finished) {
+                return 0;
+            }
+        }
+
+#ifdef PH_WINDOWS
+        if (InterlockedCompareExchange64(&Context->Attempts,
+                                         Previous + 1,
+                                         Previous) == Previous) {
+#else
+        if (__atomic_compare_exchange_n(&Context->Attempts,
+                                        &Previous,
+                                        Previous + 1,
+                                        FALSE,
+                                        __ATOMIC_RELAXED,
+                                        __ATOMIC_RELAXED)) {
+#endif
+            return (ULONGLONG)Previous + 1;
+        }
+    }
+}
+
+BOOLEAN
+PhFinishProjectedAttempts(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+//
 // Both the post-create test and JIT compilation need an in-memory table.
 // Only skip allocating and copying it when neither operation needs it.
 //

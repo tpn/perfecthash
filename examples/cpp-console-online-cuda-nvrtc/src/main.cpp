@@ -740,7 +740,7 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
                                        PH_ONLINE_JIT_HASH_FUNCTION hash_function,
                                        PH_ONLINE_JIT_TABLE_INFO const& info,
                                        bool fastrange,
-                                       bool bipartite)
+                                       std::uint32_t second_offset)
 {
   auto const downsized = downsize_key64(key, info);
   auto const seed1 = static_cast<std::uint64_t>(info.Seed1);
@@ -793,10 +793,9 @@ host_slot_pair slot_pair_from_key_host(std::uint64_t key,
         throw std::runtime_error("Unsupported FastRange hash function for host slot analysis");
     }
     return {fast_range32_host(u1, info.HashMask),
-            info.HashMask + fast_range32_host(u2, info.HashMask)};
+            second_offset + fast_range32_host(u2, info.HashMask)};
   }
 
-  const std::uint32_t second_offset = bipartite ? (info.HashMask + 1u) : 0u;
   auto const downsized32 = static_cast<std::uint32_t>(downsized);
   auto const seed1_32 = static_cast<std::uint32_t>(seed1);
   auto const seed2_32 = static_cast<std::uint32_t>(seed2);
@@ -865,7 +864,7 @@ tile_reuse_stats analyze_slot_reuse_for_tile(std::vector<std::uint64_t> const& k
                                              PH_ONLINE_JIT_HASH_FUNCTION hash_function,
                                              PH_ONLINE_JIT_TABLE_INFO const& info,
                                              bool fastrange,
-                                             bool bipartite,
+                                             std::uint32_t second_offset,
                                              std::size_t block_threads,
                                              std::size_t group_threads,
                                              std::size_t items_per_thread)
@@ -895,7 +894,7 @@ tile_reuse_stats analyze_slot_reuse_for_tile(std::vector<std::uint64_t> const& k
           const std::size_t idx = base + item * block_threads + tid;
           if (idx < limit) {
             auto const slots =
-              slot_pair_from_key_host(keys[idx], hash_function, info, fastrange, bipartite);
+              slot_pair_from_key_host(keys[idx], hash_function, info, fastrange, second_offset);
             requests.push_back(slots.first);
             requests.push_back(slots.second);
           }
@@ -3506,13 +3505,13 @@ options parse_args(int argc, char** argv)
   return opts;
 }
 
-std::string describe_table_variant(options const& opts)
+std::string describe_table_variant(options const& opts, benchmark_result const& result)
 {
   if (opts.cuda_pilot) { return "pilot-mphf-cuda"; }
   if (opts.compact_pilot) { return "pilot-mphf"; }
   std::string const algorithm = opts.cuda_solve ? "chm02" : "chm01";
-  if (opts.fastrange) { return algorithm + "-bipartite-fastrange"; }
-  if (opts.bipartite) { return algorithm + "-bipartite-and"; }
+  if (result.fastrange) { return algorithm + "-bipartite-fastrange"; }
+  if (result.bipartite) { return algorithm + "-bipartite-and"; }
   return algorithm + "-and";
 }
 
@@ -3617,7 +3616,6 @@ benchmark_result run_benchmark(options const& opts)
   benchmark_result result;
   auto const selected_hash = parse_hash_function(opts.hash_name);
   result.hash_name = opts.cuda_pilot ? "pilot-mphf" : opts.hash_name;
-  result.table_variant = describe_table_variant(opts);
   result.mode = parse_compile_mode(opts.compile_mode_name);
   result.lookup = parse_lookup_mode(opts.lookup_mode_name);
   result.table_load = parse_table_load_mode(opts.table_load_mode_name);
@@ -3909,6 +3907,26 @@ benchmark_result run_benchmark(options const& opts)
       : 0;
   result.host_peak_rss_bytes = peak_rss_bytes();
 
+  // The solver can select a bipartite graph when projection introduces
+  // zero. Report the graph that was built and analyze its actual vertices.
+  std::uint32_t second_offset = 0;
+#ifdef PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE
+  if (!opts.cuda_pilot && !opts.compact_pilot) {
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR graph{};
+    graph.SizeOfStruct = sizeof(graph);
+    throw_if_bad(PhOnlineJitGetCudaTableDescriptor(table.value, &graph),
+                 "PhOnlineJitGetCudaTableDescriptor");
+    result.fastrange = (graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0;
+    result.bipartite = (graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0;
+    second_offset = graph.SecondOffset;
+  }
+#else
+  if (result.bipartite) {
+    second_offset = cpu_table_info.HashMask + (result.fastrange ? 0u : 1u);
+  }
+#endif
+  result.table_variant = describe_table_variant(opts, result);
+
   if (opts.analyze_slot_reuse) {
     auto const table_hash = static_cast<PH_ONLINE_JIT_HASH_FUNCTION>(cpu_table_info.HashFunctionId);
     auto const warp_stats =
@@ -3916,7 +3934,7 @@ benchmark_result run_benchmark(options const& opts)
                                   table_hash,
                                   cpu_table_info,
                                   result.fastrange,
-                                  result.bipartite,
+                                  second_offset,
                                   static_cast<std::size_t>(opts.threads),
                                   32u,
                                   static_cast<std::size_t>(opts.items_per_thread));
@@ -3925,7 +3943,7 @@ benchmark_result run_benchmark(options const& opts)
                                   table_hash,
                                   cpu_table_info,
                                   result.fastrange,
-                                  result.bipartite,
+                                  second_offset,
                                   static_cast<std::size_t>(opts.threads),
                                   static_cast<std::size_t>(opts.threads),
                                   static_cast<std::size_t>(opts.items_per_thread));

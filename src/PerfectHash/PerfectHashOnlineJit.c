@@ -95,25 +95,9 @@ PhResolveOnlineJitCreateFlags(
     _Out_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags
     )
 {
-    uint32_t OrderFlags;
-
     if (!ARGUMENT_PRESENT(KeysLoadFlags) ||
         !ARGUMENT_PRESENT(TableCreateFlags)) {
         return E_POINTER;
-    }
-
-    if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0) {
-        return E_INVALIDARG;
-    }
-
-    OrderFlags = Flags & (
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-        PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
-        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-    );
-
-    if ((OrderFlags & (OrderFlags - 1u)) != 0) {
-        return E_INVALIDARG;
     }
 
     KeysLoadFlags->AsULong = 0;
@@ -334,6 +318,64 @@ PhMapOnlineJitHashFunction(
         default:
             return E_INVALIDARG;
     }
+
+    return S_OK;
+}
+
+HRESULT
+PhValidateOnlineJitCreate(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_ uint32_t Flags,
+    _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
+    )
+{
+    HRESULT Result;
+    uint32_t OrderFlags;
+
+    Result = PhMapOnlineJitHashFunction(HashFunction, HashFunctionId);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0) {
+        return E_INVALIDARG;
+    }
+
+    OrderFlags = Flags & (
+        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+        PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
+        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
+    );
+
+    if ((OrderFlags & (OrderFlags - 1u)) != 0) {
+        return E_INVALIDARG;
+    }
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
+        (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                   PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                   PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED))) {
+        return E_INVALIDARG;
+    }
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE) &&
+        Context->InitialResizes) {
+        return E_INVALIDARG;
+    }
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) &&
+        (!IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
+         (Context->MaxConcurrency &&
+          Context->CuConcurrency > Context->MaxConcurrency))) {
+        return E_INVALIDARG;
+    }
+
+#ifndef PH_USE_CUDA
+    if (Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+#endif
 
     return S_OK;
 }
@@ -2417,7 +2459,10 @@ PhCreateOnlineJitTable(
         return E_INVALIDARG;
     }
 
-    Result = PhMapOnlineJitHashFunction(HashFunction, &HashFunctionId);
+    Result = PhValidateOnlineJitCreate(Context,
+                                       HashFunction,
+                                       Flags,
+                                       &HashFunctionId);
     if (FAILED(Result)) {
         return Result;
     }
@@ -2425,14 +2470,6 @@ PhCreateOnlineJitTable(
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0) {
         PPH_PILOT_MPHF_TABLE PilotTable = NULL;
         ULONGLONG Seed;
-
-        if ((Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
-                       PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-                       PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)) != 0 ||
-            ((Flags & PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS) != 0 &&
-             (Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0)) {
-            return E_INVALIDARG;
-        }
 
         Seed = Context->HasDeterministicRngSeed ?
                Context->DeterministicRngSeed : 0;
@@ -2472,22 +2509,11 @@ PhCreateOnlineJitTable(
     }
 
     NoTableResize = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE) != 0);
-    if (NoTableResize && Context->InitialResizes != 0) {
-        return E_INVALIDARG;
-    }
-
     MaximumConcurrency = Context->MaxConcurrency;
     AlgorithmId = PerfectHashChm01AlgorithmId;
     CudaSolve = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) != 0);
+#ifdef PH_USE_CUDA
     if (CudaSolve) {
-        if (!IsGoodPerfectHashHashFunctionId(HashFunctionId) ||
-            (MaximumConcurrency != 0 &&
-             Context->CuConcurrency > MaximumConcurrency)) {
-            return E_INVALIDARG;
-        }
-#ifndef PH_USE_CUDA
-        return PH_E_NOT_IMPLEMENTED;
-#else
 
         //
         // Chm02 starts CPU solvers for any spare concurrency. Limit the
@@ -2497,8 +2523,8 @@ PhCreateOnlineJitTable(
         MaximumConcurrency = Context->CuConcurrency;
         AlgorithmId = PerfectHashChm02AlgorithmId;
         TableCreateFlags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
-#endif
     }
+#endif
 
     PhPopulateOnlineJitCreateParameters(Context,
                                         CudaSolve,
@@ -3687,6 +3713,41 @@ PhOnlineJitIndex64(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineJitFind64(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ uint64_t Key,
+    _In_ const uint64_t *OrderedKeys,
+    _Out_ uint32_t *Index
+    )
+{
+    HRESULT Result;
+    uint32_t Slot;
+    ULONGLONG Count;
+
+    if (!Table || Table->Ordered128 || !OrderedKeys || !Index) {
+        return E_INVALIDARG;
+    }
+    Result = PhOnlineJitIndex64(Table, Key, &Slot);
+    if (Result == E_FAIL) {
+        //
+        // An unseen key can map to a self-loop in a non-bipartite graph.
+        //
+        *Index = UINT32_MAX;
+        return S_OK;
+    }
+    if (FAILED(Result)) {
+        return Result;
+    }
+    Count = (Table->PilotTable ?
+             Table->PilotTable->NumberOfKeys :
+             Table->Table->TableInfoOnDisk->NumberOfKeys.QuadPart);
+    *Index = (Slot < Count && OrderedKeys[Slot] == Key) ?
+             Slot : UINT32_MAX;
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitIndex32x4(
     PH_ONLINE_JIT_TABLE *Table,
     const uint32_t *Keys,
@@ -4688,5 +4749,9 @@ PhOnlineJitReleaseTable(
         Table->Table = NULL;
     }
 
+    if (Table->ProjectionRtl) {
+        Table->ProjectionRtl->Vtbl->Release(Table->ProjectionRtl);
+    }
+    free(Table->Ordered128);
     free(Table);
 }

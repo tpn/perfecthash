@@ -208,6 +208,7 @@ set(Source_Files
     "Component.c"
     "dllmain.c"
     "Downsize64.c"
+    "Downsize128.c"
     "Downsize64Sve2.c"
     "Graph.c"
     "GraphNeon.c"

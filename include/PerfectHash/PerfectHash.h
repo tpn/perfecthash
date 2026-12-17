@@ -2014,16 +2014,13 @@ typedef union _PERFECT_HASH_KEYS_LOAD_FLAGS {
         ULONG SkipKeysVerification:1;
 
         //
-        // When loading keys that are 64-bit (8 bytes), a bitmap is kept that
-        // tracks whether or not a given bit was seen across the entire key set.
-        // After enumerating the set, the number of zeros (bit not set) in the
-        // bitmap are counted; if this number is less than or equal to 32, it
-        // means that the entire key set can be compressed into 32-bit values
-        // with some parallel bit extraction logic (i.e. _pext_u64()).  As this
-        // has beneficial size and performance implications, when detected, the
-        // key load operation will implicitly heap-allocate another array and
-        // convert all the 64-bit keys into their unique 32-bit equivalent.
-        // When set, this flag disables that behavior.
+        // Disable automatic extraction of 32-bit keys from 64-bit input.
+        // By default, keep the original OR mask if it fits. Otherwise try
+        // the varying positions and then the highest differing positions
+        // of adjacent sorted keys. These projections preserve order and
+        // uniqueness on the input set. Always check membership against
+        // the original keys. A projected zero requires a bipartite graph
+        // with the multiplicative hash functions.
         //
 
         ULONG DisableImplicitKeyDownsizing:1;

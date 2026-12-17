@@ -283,6 +283,149 @@ CheckBuild(
     CHECK_CUDA(cudaStreamSynchronize(BuildStream));
 }
 
+__global__
+void
+VerifyWide(
+    perfecthash::cuda::device_view128 View,
+    const PH_KEY128 *Keys,
+    const uint32_t *Rows,
+    uint32_t Count
+    )
+{
+    uint32_t Row = blockIdx.x * blockDim.x + threadIdx.x;
+    PH_KEY128 Key;
+    uint32_t Slot;
+
+    if (Row >= Count) {
+        return;
+    }
+    Key = Keys[Row];
+    if (!View.Projection.Plan.Seed) {
+        const auto Mask = View.Projection.Plan.Mask;
+        uint64_t Expected = 0;
+        unsigned Target = 0;
+
+        for (unsigned Bit = 0; Bit < 128; ++Bit) {
+            const auto Word = Bit < 64 ? Key.Low : Key.High;
+            const auto Select = Bit < 64 ? Mask.Low : Mask.High;
+            const auto Offset = Bit % 64;
+            if ((Select >> Offset) & 1) {
+                Expected |= ((Word >> Offset) & 1) << Target;
+                ++Target;
+            }
+        }
+        if (View.Projection.project(Key) != Expected) {
+            __trap();
+        }
+    }
+    Slot = View.find128(Key);
+    if (Slot >= Count || Rows[Slot] != Row) {
+        __trap();
+    }
+    Key.High ^= 1ULL << 63;
+    if (View.find128(Key) != UINT32_MAX) {
+        __trap();
+    }
+    Key = Keys[Row];
+    Key.Low ^= 1ULL << 63;
+    if (View.find128(Key) != UINT32_MAX) {
+        __trap();
+    }
+}
+
+void
+CheckWide(
+    cudaStream_t Stream
+    )
+{
+    constexpr uint32_t Count = 259;
+    PH_KEY128 Host[Count];
+    PH_KEY128 *Keys;
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options = {};
+    PH_ONLINE_JIT_CUDA_TABLE *Owner = nullptr;
+    PH_ONLINE_JIT_CUDA_DEVICE_TABLE Table = {};
+    perfecthash::cuda::device_view128 View = {};
+    perfecthash::cuda::device_view<uint64_t> Legacy = {};
+    PH_DOWNSIZE_PLAN128 Plans[] = {
+        {{0xff, 1}, 0, 8, 32},
+        {{0xff, 0x5555555555555554ULL}, 0, 8, 64},
+        {{UINT64_MAX, 0}, 0, 64, 64},
+        {{0, 0}, 42, 0, 64}
+    };
+    PH_DOWNSIZE_PLAN128 Collision = {{0xff, 0}, 0, 8, 32};
+    PH_DOWNSIZE_PLAN128 Fold = {{0, 0}, 42, 0, 32};
+    PH_KEY128 Pair[] = {{6742, 0}, {41951, 0}};
+
+    for (uint32_t Row = 0; Row < Count; ++Row) {
+        // Rows 0 and 256 have the same selected low bits. The sparse
+        // plan must move high bit 26 to distinguish these two rows.
+        const uint64_t Upper = Row >> 8;
+        Host[Row] = {Row, 0x20010db800000000ULL | (Upper << 26) | Upper};
+    }
+    Options.SizeOfStruct = sizeof(Options);
+    Options.Stream = Stream;
+    Options.Flags = ExportRows;
+    Table.SizeOfStruct = sizeof(Table);
+    CHECK_CUDA(cudaMallocAsync(&Keys, sizeof(Host), Stream));
+    CHECK_CUDA(cudaMemcpyAsync(Keys, Host, sizeof(Host),
+                               cudaMemcpyHostToDevice, Stream));
+    for (const auto &Plan : Plans) {
+        REQUIRE(!PhOnlineJitCreateTableFromDeviceKeys128Ex(
+            Keys, Count, &Plan, &Options, &Owner));
+        REQUIRE(!PhOnlineJitGetCudaDeviceTable(Owner, &Table));
+        REQUIRE(!decltype(Legacy)::make(Legacy, Table));
+        REQUIRE(decltype(View)::make(View, Table));
+        VerifyWide<<<3, 128, 0, Stream>>>(View, Keys, Table.SlotToRowId, Count);
+        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(cudaStreamSynchronize(Stream));
+        Table.Descriptor.MoveMask[3]++;
+        REQUIRE(!decltype(View)::make(View, Table));
+        REQUIRE(View.Projection.Plan.LowBits == Plan.LowBits);
+        REQUIRE(!PhOnlineJitReleaseCudaTable(Owner, Stream));
+    }
+    //
+    // Always build the verification column, but only use caller storage
+    // when explicitly requested. A stale pointer may name a narrower array.
+    //
+
+    CHECK_CUDA(cudaMallocAsync(&Options.OrderedKeys, sizeof(Host), Stream));
+    REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, Count, &Plans[0], &Options, &Owner) == Invalid);
+    REQUIRE(!Owner);
+    Options.Flags = Both;
+    REQUIRE(!PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, Count, &Plans[0], &Options, &Owner));
+    REQUIRE(!PhOnlineJitGetCudaDeviceTable(Owner, &Table));
+    REQUIRE(Table.OrderedKeys == Options.OrderedKeys);
+    REQUIRE(decltype(View)::make(View, Table));
+    VerifyWide<<<3, 128, 0, Stream>>>(View, Keys, Table.SlotToRowId, Count);
+    CHECK_CUDA(cudaGetLastError());
+    CHECK_CUDA(cudaStreamSynchronize(Stream));
+    REQUIRE(!PhOnlineJitReleaseCudaTable(Owner, Stream));
+    CHECK_CUDA(cudaFreeAsync(Options.OrderedKeys, Stream));
+    Options.OrderedKeys = nullptr;
+    Options.Flags = ExportRows;
+
+    REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, Count, &Collision, &Options, &Owner) ==
+        PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS);
+    REQUIRE(!Owner);
+    // The folds differ above bit 31 but both end in 0x9e9d221e.
+    REQUIRE(PhFoldKey128(Pair[0], Fold.Seed) == 0x6f2088bb9e9d221eULL);
+    REQUIRE(PhFoldKey128(Pair[1], Fold.Seed) == 0xe87b89ad9e9d221eULL);
+    CHECK_CUDA(cudaMemcpyAsync(Keys, Pair, sizeof(Pair),
+                               cudaMemcpyHostToDevice, Stream));
+    REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, 2, &Fold, &Options, &Owner) ==
+        PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS);
+    REQUIRE(!Owner);
+    Collision.LowBits++;
+    REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
+        Keys, Count, &Collision, &Options, &Owner) == Invalid);
+    REQUIRE(!Owner);
+    CHECK_CUDA(cudaFreeAsync(Keys, Stream));
+}
+
 void
 CheckArguments(
     cudaStream_t Stream
@@ -380,6 +523,7 @@ main()
     CHECK_CUDA(cudaHostAlloc(&Control, sizeof(*Control), cudaHostAllocMapped));
 
     CheckArguments(Stream);
+    CheckWide(Stream);
     for (Flags = 0; Flags <= Both; Flags++) {
         CheckBuild<uint32_t>(Stream, Probe, Control, Flags, 0);
         CheckBuild<uint64_t>(Stream, Probe, nullptr, Flags, 0);
