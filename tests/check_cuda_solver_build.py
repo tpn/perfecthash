@@ -72,15 +72,17 @@ function(add_solver_control)
     set(src "${CMAKE_CURRENT_BINARY_DIR}/SolverControl.cu")
     file(WRITE "${src}" "")
     add_library(SolverControl OBJECT EXCLUDE_FROM_ALL "${src}")
-    set_property(TARGET SolverControl PROPERTY COMPILE_OPTIONS
-                 "${solver_inherited_options}")
+    set_property(TARGET SolverControl PROPERTY COMPILE_OPTIONS "")
     target_compile_definitions(SolverControl PRIVATE ${PH_SOLVER_TEST_MARKERS})
-    # Capture target options before CMake removes duplicate switches.
-    foreach(target IN ITEMS SolverControl PerfectHashCuda PerfectHashCudaPilot)
+    # Directory expressions can depend on target properties. Evaluate both
+    # lists on the same target before CMake removes duplicate switches.
+    foreach(target IN ITEMS PerfectHashCuda PerfectHashCudaPilot)
         get_target_property(options ${target} COMPILE_OPTIONS)
-        file(GENERATE
-            OUTPUT "${target}-$<CONFIG>-$<COMPILE_LANGUAGE>.txt"
-            CONTENT "${options}" TARGET ${target})
+        set(suffix "$<CONFIG>-$<COMPILE_LANGUAGE>.txt")
+        file(GENERATE OUTPUT "${target}-inherited-${suffix}"
+             CONTENT "${solver_inherited_options}" TARGET ${target})
+        file(GENERATE OUTPUT "${target}-${suffix}"
+             CONTENT "${options}" TARGET ${target})
     endforeach()
 endfunction()
 cmake_language(DEFER CALL add_solver_control)
@@ -131,21 +133,20 @@ def check_flags(
         return Counter(ALIASES.get(arg, arg) for arg in args)
 
     baseline = flags("SolverControl.cu")
-    inherited = options("SolverControl")
     for source, target, expected in (
         ("Graph.cu", "PerfectHashCuda", solver),
         ("Coverage.cu", "PerfectHashCuda", solver),
         ("PilotMphfCuda.cu", "PerfectHashCudaPilot", pilot),
     ):
         actual = flags(source)
+        inherited = options(f"{target}-inherited")
         added = options(target) - inherited
         # Common compiler flags remain repeated on the command line. Directory
         # options can collapse with an identical target option into one switch.
         extra = {
             arg
             for arg in PROFILE | DEBUG
-            if actual[arg] > baseline[arg]
-            or (actual[arg] and inherited[arg] and added[arg])
+            if actual[arg] > baseline[arg] and (not inherited[arg] or added[arg])
         }
         if extra != expected:
             raise AssertionError(f"{case} {source} expected {expected}, got {extra}")
