@@ -1122,10 +1122,10 @@ typedef union _GRAPH_FLAGS {
         ULONG AttemptPromotedVertices3:1;
 
         //
-        // Unused bits.
+        // The most recent NEON dispatch called a generated loop.
         //
 
-        ULONG Unused:1;
+        ULONG UsedNeonRawDogKernel:1;
     };
     LONG AsLong;
     ULONG AsULong;
@@ -1679,6 +1679,16 @@ typedef struct _GRAPH_VTBL {
     PGRAPH_HASH_KEYS HashKeys;
 } GRAPH_VTBL;
 typedef GRAPH_VTBL *PGRAPH_VTBL;
+
+//
+// The packed vertex pairs and the emitter's native instruction words
+// both require little-endian storage.
+//
+
+#if (defined(_MSC_VER) && defined(_M_ARM64)) || \
+    (defined(__AARCH64EL__) && defined(__ARM_NEON))
+#define PH_HAS_ARM64_NEON 1
+#endif
 
 //
 // Define the graph structure.
@@ -2286,6 +2296,15 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     PVOID EndpointLocalityScratch;
     SIZE_T EndpointLocalityScratchSizeInBytes;
 
+#ifdef PH_HAS_ARM64_NEON
+    //
+    // The worker owns the graph exclusively while hashing.  Keep generated
+    // code with the graph so its lifetime is independent of the worker.
+    //
+
+    struct _PH_NEON_RAWDOG_CACHE *NeonCache;
+#endif
+
 } GRAPH;
 typedef GRAPH *PGRAPH;
 
@@ -2435,11 +2454,47 @@ extern GRAPH_APPLY_SEED_MASKS GraphApplySeedMasks;
 extern GRAPH_APPLY_WEIGHTED_SEED_MASKS GraphApplyWeightedSeedMasks;
 extern GRAPH_POST_HASH_KEYS GraphPostHashKeys;
 
-#if (defined(_MSC_VER) && defined(_M_ARM64)) || \
-    (defined(__aarch64__) && defined(__ARM_NEON))
-#define PH_HAS_ARM64_NEON 1
+#ifdef PH_HAS_ARM64_NEON
+typedef enum _PH_NEON_EXEC_MODE {
+    PhNeonExecAuto = 0,
+    PhNeonExecForceAot = 1,
+    PhNeonExecForceRawDog = 2,
+} PH_NEON_EXEC_MODE;
+
+typedef enum _PH_NEON_STORE_MODE {
+    PhNeonStoreAuto = 0,
+    PhNeonStoreZip,
+    PhNeonStoreSt2
+} PH_NEON_STORE_MODE;
+
+_Must_inspect_result_
+_Success_(return >= 0)
+_Requires_exclusive_lock_held_(Graph->Lock)
+HRESULT
+GraphHashKeysNeonWithMode(
+    _In_ PGRAPH Graph,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) PKEY Keys,
+    _In_ PH_NEON_EXEC_MODE ExecMode,
+    _In_ PH_NEON_STORE_MODE StoreMode
+    );
+
 extern GRAPH_HASH_KEYS GraphHashKeys_NEON;
+extern GRAPH_HASH_KEYS GraphHashKeysNeonAot;
+extern GRAPH_HASH_KEYS GraphHashKeysNeonRawDog;
 BOOL GraphHasNeon(VOID);
+
+VOID
+GraphReleaseNeonCache(
+    _Inout_ PGRAPH Graph
+    );
+
+#if defined(PH_WINDOWS) && defined(PH_HAS_RAWDOG_JIT)
+VOID
+GraphDrainNeonCaches(
+    VOID
+    );
+#endif
 #endif
 
 //

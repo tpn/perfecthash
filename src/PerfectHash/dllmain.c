@@ -125,6 +125,11 @@ _DllMainCRTStartup(
         case DLL_THREAD_DETACH:
             break;
         case DLL_PROCESS_DETACH:
+#if defined(PH_HAS_ARM64_NEON) && defined(PH_HAS_RAWDOG_JIT)
+            if (Reserved == NULL) {
+                GraphDrainNeonCaches();
+            }
+#endif
             if (!PerfectHashTlsProcessDetach(Module, Reason, Reserved)) {
                 NOTHING;
             }

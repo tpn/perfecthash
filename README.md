@@ -229,16 +229,25 @@ batch lookups select NEON automatically when the ISA cap permits it.
 LLVM can generate SIMD lookup kernels for the same hashes on ClassicPow2
 tables.
 
-With `--HashAllKeysFirst`, the ARM64 solver can hash four keys at a time
-using NEON for MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX,
-Mulshrolate4RX, XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX. Both 16-bit
-and 32-bit vertex pairs are supported. A hash
-JIT selected with `--TryUseJitHashFunction` takes precedence, at any
-concurrency. To benchmark NEON against scalar, leave that option off in both
-runs and add `--DoNotTryUseNeonHashFunction` to the scalar run. The CSV fields
-`UsedNeonHashFunction` and `UsedJitHashFunction` show which of the two the
-winning graph used. Lookups
-in a solved table use the backend and batch width chosen by the caller.
+With `--HashAllKeysFirst` on little-endian ARM64 hosts with NEON, the solver
+hashes blocks of 16 keys for MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX,
+Mulshrolate4RX, XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX.  It
+handles the remainder in groups of four, then hashes any final keys
+individually.  Both 16-bit and 32-bit vertex pairs are supported.
+
+A hash JIT selected with `--TryUseJitHashFunction` takes precedence at any
+concurrency.  Independently, NEON can use RawDog to specialize a loop for
+the current shifts, rotations and layout.  For fewer than 131,072 keys,
+it waits for a repeated candidate before generating code.  Larger tables
+can use a generated loop immediately.  NEON uses static code for selected
+common cases and when executable memory is unavailable or RawDog is
+disabled at build time (`-DPERFECTHASH_ENABLE_RAWDOG_JIT=OFF`).
+
+To compare NEON with scalar hashing, leave `--TryUseJitHashFunction` off in
+both runs and add `--DoNotTryUseNeonHashFunction` to the scalar run.  The CSV
+field `UsedNeonHashFunction` covers both static and generated NEON loops.
+`UsedJitHashFunction` records use of the separately selected hash JIT.
+Lookups in a solved table use the backend and batch width the caller chose.
 [Grace lookup and solver benchmarks](docs/benchmarks/windows-arm64-grace-jit/README.md)
 
 You can also download the latest binaries from the [Releases](https://github.com/tpn/perfecthash/releases/)

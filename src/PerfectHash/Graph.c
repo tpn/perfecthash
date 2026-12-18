@@ -389,6 +389,9 @@ Return Value:
     }
 
     Graph->SizeOfStruct = sizeof(*Graph);
+#ifdef PH_HAS_ARM64_NEON
+    Graph->NeonCache = NULL;
+#endif
 
     //
     // Create Rtl and Allocator components.
@@ -499,6 +502,10 @@ Return Value:
     //
 
     ASSERT(Graph->SizeOfStruct == sizeof(*Graph));
+
+#ifdef PH_HAS_ARM64_NEON
+    GraphReleaseNeonCache(Graph);
+#endif
 
     //
     // Release applicable COM references.
@@ -5649,6 +5656,7 @@ Return Value:
         Graph->Flags.UsedAvx2HashFunction = FALSE;
         Graph->Flags.UsedAvx512HashFunction = FALSE;
         Graph->Flags.UsedNeonHashFunction = FALSE;
+        Graph->Flags.UsedNeonRawDogKernel = FALSE;
         Graph->Flags.UsedJitHashFunction = FALSE;
         Graph->Flags.UsedAvx2MemoryCoverageFunction = FALSE;
         Graph->Vtbl->HashKeys = GraphHashKeys;
