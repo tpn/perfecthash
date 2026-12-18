@@ -451,7 +451,9 @@ if(PERFECTHASH_HAS_CUDA)
             if(PERFECTHASH_TEST_NINJA)
                 # Carry the native toolchain into both builds without inheriting
                 # the parent generator's configuration selection.
+                set(PH_SOLVER_TEST_MARKERS "PH_SOLVER_CONTROL;PH_SOLVER_$<CONFIG>")
                 set(solver_vars
+                    PH_SOLVER_TEST_MARKERS
                     CMAKE_TOOLCHAIN_FILE
                     CMAKE_SYSROOT CMAKE_SYSROOT_COMPILE CMAKE_SYSROOT_LINK
                     CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_CUDA_HOST_COMPILER
