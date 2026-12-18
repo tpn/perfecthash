@@ -213,6 +213,7 @@ if(PERFECTHASH_ARCH_ARM64)
             target_compile_definitions(perfecthash_neon_collision_test PRIVATE
                 PH_TEST_NEON_MPROTECT)
             target_link_options(perfecthash_neon_collision_test PRIVATE
+                "LINKER:--wrap=calloc"
                 "LINKER:--wrap=mprotect"
                 "LINKER:--wrap=munmap")
         endif()

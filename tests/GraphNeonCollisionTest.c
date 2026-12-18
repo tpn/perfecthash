@@ -92,12 +92,40 @@ ProbeExecutePolicy(
 #endif
 
 #ifdef PH_TEST_NEON_MPROTECT
+static BOOLEAN FailNextAllocation;
 static BOOLEAN DenyExecute;
 static ULONG ExecuteRequests;
 static ULONG ReleaseFailures;
 static ULONG Releases;
 static ULONG_PTR LastPage;
 static SIZE_T PageBytes;
+
+extern
+PVOID
+RealCalloc(
+    _In_ SIZE_T Count,
+    _In_ SIZE_T Size
+    ) __asm__("__real_calloc");
+
+PVOID
+TestCalloc(
+    _In_ SIZE_T Count,
+    _In_ SIZE_T Size
+    ) __asm__("__wrap_calloc");
+
+PVOID
+TestCalloc(
+    _In_ SIZE_T Count,
+    _In_ SIZE_T Size
+    )
+{
+    if (FailNextAllocation) {
+        FailNextAllocation = FALSE;
+        errno = ENOMEM;
+        return NULL;
+    }
+    return RealCalloc(Count, Size);
+}
 
 extern
 int
@@ -563,7 +591,9 @@ RunArenaTest(
     InitializeArenaGraph(&TestGraph, FALSE);
 
     //
-    // A large table should emit on first use, even with a cold cache.
+    // Fail the first cache allocation.  Static hashing must still succeed
+    // without requesting executable memory.  The next large-table call
+    // must allocate a fresh cache and emit immediately.
     //
 
     BuildTestKeys(LargeKeys, ARRAYSIZE(LargeKeys));
@@ -573,20 +603,30 @@ RunArenaTest(
                            ARRAYSIZE(LargeKeys),
                            LargeKeys,
                            LargeScalar,
-                           sizeof(LargeScalar)) != S_OK ||
-        !VerifyRunnerParity(GraphHashKeys_NEON,
-                            "GraphHashKeys_NEON(large)",
-                            &TestGraph,
-                            ARRAYSIZE(LargeKeys),
-                            LargeKeys,
-                            S_OK,
-                            LargeScalar,
-                            LargeActual,
-                            sizeof(LargeActual)) ||
-        ExecuteRequests != 1u ||
-        !TestGraph.Flags.UsedNeonRawDogKernel) {
-        fprintf(stderr, "Large-table first-use failure\n");
+                           sizeof(LargeScalar)) != S_OK) {
         return FALSE;
+    }
+    for (Pass = 0; Pass < 2u; Pass++) {
+        FailNextAllocation = (Pass == 0u);
+        errno = EDOM;
+        if (!VerifyRunnerParity(GraphHashKeys_NEON,
+                                "GraphHashKeys_NEON(large)",
+                                &TestGraph,
+                                ARRAYSIZE(LargeKeys),
+                                LargeKeys,
+                                S_OK,
+                                LargeScalar,
+                                LargeActual,
+                                sizeof(LargeActual)) ||
+            FailNextAllocation ||
+            (Pass == 0u && errno != EDOM) ||
+            (TestGraph.NeonCache != NULL) != (Pass != 0u) ||
+            ExecuteRequests != Pass ||
+            TestGraph.Flags.UsedNeonRawDogKernel != (Pass != 0u)) {
+            fprintf(stderr, "Large-table first-use failure at pass %u\n",
+                    (unsigned)Pass);
+            return FALSE;
+        }
     }
     GraphReleaseNeonCache(&TestGraph);
 
