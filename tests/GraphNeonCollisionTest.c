@@ -8,9 +8,11 @@ Module Name:
 
 Abstract:
 
-    Verify ARM64 NEON GraphHashKeys parity, shift/rotate edge cases, key-count
-    tails, RawDog cache eviction, and exact self-loop collision prefix behavior
-    across all six curated hashes, all three graph layouts, and 16/32-bit pairs.
+    This module verifies ARM64 NEON GraphHashKeys parity, shift and rotate
+    boundary values, non-multiple-of-16 key-count tails, RawDog virtual-arena
+    rollover, and exact self-loop collision prefix behavior across all six
+    curated hash functions, all three CHM graph layouts, and both 16-bit and
+    32-bit vertex pairs.
 
 --*/
 

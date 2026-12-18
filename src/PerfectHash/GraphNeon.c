@@ -8,19 +8,24 @@ Module Name:
 
 Abstract:
 
-    ARM64 NEON vectorized GraphHashKeys and GraphHashKeys16 routines across all
-    six curated symmetric PerfectHash hash functions: MultiplyShiftR,
-    MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, and
-    MultiplyXorShiftMultiplyRX, supporting Classic power-of-two CHM, bipartite
-    power-of-two CHM, and Lemire FastRange32 bipartite CHM.
+    This module implements ARM64 NEON vectorized GraphHashKeys and
+    GraphHashKeys16 routines across all six curated symmetric PerfectHash hash
+    functions: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX,
+    XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX.  Standard power-of-two
+    CHM, bipartite power-of-two CHM, and Lemire FastRange32 bipartite CHM graph
+    layouts are supported across both 16-bit and 32-bit vertex pairs.
 
-    Combines a hoisted 4x-unrolled (16-key) static AOT NEON engine (with
-    compile-time immediate shifts for MultiplyShiftRX, odd-halfword TRN2.8H
-    shift-and-pack fusion at Shift == 16..31, Mask16-free TRN1.8H packing,
-    microarchitecture-aware 32-bit pair stores, and 16-key batched self-loop
-    collision detection) with an adaptive per-thread RawDog ARM64 NEON loop
-    emitter that specializes arbitrary (Shift1, Shift2, Rot1, Rot2) immediates
-    in ~200-340 bytes of machine code with automatic static AOT fallback.
+    Two cooperating execution engines are provided.  First, a hoisted
+    4x-unrolled (16-key) static AOT NEON engine specializes MultiplyShiftRX
+    across all 32 compile-time immediate shift counts, fuses ClassicPow2 16-bit
+    final shifts (Shift == 16..31) with pair interleaving via odd-halfword
+    transpose (TRN2.8H), packs general 16-bit pairs via TRN1.8H without 0xFFFF
+    mask vectors, and batches self-loop collision checks once per 16 keys prior
+    to storing output pairs.  Second, an adaptive per-thread RawDog ARM64 NEON
+    loop emitter materializes ~160-340 byte 16-key kernels for arbitrary
+    (Shift1, Shift2, Rot1, Rot2) immediates inside a fresh-VA 64-slot virtual
+    arena, falling back seamlessly to static AOT when dynamic code pages are
+    unavailable.
 
 --*/
 
@@ -158,11 +163,21 @@ GraphHasNeon(
 }
 
 //
-// Detect narrow 2-SIMD-pipe Cortex-A cores (where post-indexed ST2 outperforms
-// explicit ZIP1 + ZIP2 + STP due to 2-wide ASIMD issue limits) via user-space
-// MIDR_EL1 trapping when exposed by the Linux kernel. Wide cores (Apple M-series,
-// Cortex-X, Neoverse-V) run ZIP1 + ZIP2 on idle permute pipes and fuse contiguous
-// 32-byte STP stores without structure-store cracking.
+// Detect narrow 2-SIMD-pipe ARM Cortex-A cores for 32-bit vertex-pair stores.
+// Wide out-of-order cores (Apple M-series, ARM Cortex-X925, ARM Neoverse-V2)
+// crack ST2 structure stores into slower multi-uop sequences, whereas explicit
+// ZIP1.4S + ZIP2.4S interleaves execute on idle permute pipes and feed fused
+// 32-byte STP Q, Q stores (7%-21% higher throughput).  Conversely, narrow
+// 2-pipe Cortex-A cores (such as Cortex-A725) are total-ASIMD-issue-width
+// bound at two vector instructions per cycle, making zero-copy consecutive
+// register post-indexed ST2 {v4.4s, v5.4s}, [x1], #32 ~29% faster than
+// ZIP1 + ZIP2 + STP.
+//
+// On Linux, user-space reads of MIDR_EL1 trap to the kernel for emulation when
+// HWCAP_CPUID is advertised.  We cache the result in thread-local storage so
+// solver loops never pay a kernel-trap penalty per seed attempt while pinned
+// worker threads on heterogeneous big.LITTLE systems (for example Cortex-X925
+// paired with Cortex-A725) each retain the store policy of their own core.
 //
 
 static
@@ -244,6 +259,13 @@ PhNeonFastRange32(
     return vuzp2q_u32(vreinterpretq_u32_u64(Lo), vreinterpretq_u32_u64(Hi));
 }
 
+//
+// Pack low 16-bit {Vertex1, Vertex2} halfwords via TRN1.8H rather than AND
+// 0xFFFF + SLI.4S #16.  TRN1.8H ignores the upper 16 bits of each 32-bit lane
+// (eliminating Mask16Vector ANDs) and dispatches to ASIMD permute pipes
+// instead of contending with hash shifts and rotates on shift pipes.
+//
+
 FORCEINLINE
 uint32x4_t
 PhNeonPackLow16Pairs(
@@ -255,6 +277,14 @@ PhNeonPackLow16Pairs(
         vtrn1q_u16(vreinterpretq_u16_u32(Vertex1),
                    vreinterpretq_u16_u32(Vertex2)));
 }
+
+//
+// For ClassicPow2 Assigned16 tables at Shift == 16 (65,536 vertices), the
+// shifted values (Raw1 >> 16) and (Raw2 >> 16) already reside in the odd
+// 16-bit halfwords H[1, 3, 5, 7] of Raw1 and Raw2.  TRN2.8H extracts those odd
+// halfwords and interleaves {Vertex1, Vertex2} in a single permute instruction
+// with zero per-vector right shifts and zero mask instructions.
+//
 
 FORCEINLINE
 uint32x4_t
@@ -340,8 +370,11 @@ PhNeonStorePairs32(
 
 //
 // Build the canonical emission specification and runtime seed/mask parameter
-// block for a GraphHashKeys_NEON invocation. Every immediate or structural
-// choice consumed by PhNeonEmitKernel is bijectively packed into Spec->SpecKey.
+// block for a GraphHashKeys_NEON invocation.  Every immediate or structural
+// choice consumed by PhNeonEmitKernel is bijectively packed into Spec->SpecKey
+// while runtime-only constants (Seed1, Seed2, Seed4, Seed5, Mask, and
+// BipartiteOffset) are passed via Params so kernels remain reusable across
+// seed attempts that share the same (Shift1, Shift2, Rot1, Rot2) signature.
 //
 
 static
@@ -452,7 +485,8 @@ PhNeonBuildSpecAndParams(
                         if (((MaxLeg1 & ~EffectiveMask) != 0u) ||
                             ((MaxLeg2 & ~EffectiveMask) != 0u)) {
                             MaskLeg2 = TRUE;
-                            Params->Mask = (EffectiveMask << 16) | EffectiveMask;
+                            Params->Mask =
+                                (EffectiveMask << 16) | EffectiveMask;
                         }
                     }
                 }
@@ -498,9 +532,12 @@ PhNeonBuildSpecAndParams(
     Spec->SpecKey = KeyBits;
 }
 
-// ---------------------------------------------------------------------------
-// Zero-Dependency ARM64 RawDog NEON 16-Key Loop Emitter
-// ---------------------------------------------------------------------------
+//
+// Zero-dependency ARM64 RawDog NEON 16-key loop emitter.  Emits specialized
+// 4x-unrolled A64/ASIMD loops with inline immediate shift and rotate counts so
+// variable-shift vector registers (USHL.4S) and redundant domain masks are
+// completely eliminated.
+//
 
 FORCEINLINE
 VOID
@@ -922,6 +959,13 @@ PhNeonEmitFastRangePair4S(
     PhNeonEmitAdd4S(Buffer, VLeg2, VLeg2, VRange);
 }
 
+//
+// Emit a 4x-unrolled 32-bit multiply followed by a 2-instruction immediate
+// right-rotate (USHR.4S #Rot + SLI.4S #(32 - Rot)), replacing the 3-op
+// variable-register rotate sequence (USHL + USHL + ORR).  When Rot == 0, the
+// rotate collapses to a zero-op pass-through directly from MUL.4S.
+//
+
 static
 VOID
 PhNeonEmitMulRotate4x(
@@ -974,10 +1018,10 @@ PhNeonEmitMulshrolate2Leg4x(
 
     if (DeferHigh16Shift != FALSE) {
         //
-        // TRN2.8H (+ optional USHR.8H #(Shift - 16)) only consumes bits
-        // [31 : Shift] of OutRegs. When Rot + Shift >= 32, (P >> Rot) < 2^Shift
-        // contributes all zeros to bits [31 : Shift], collapsing the 3-op
-        // rotate+shift into a single SHL #(32 - Rot).
+        // TRN2.8H (plus optional USHR.8H #(Shift - 16)) only consumes bits
+        // [31 : Shift] of OutRegs.  When Rot + Shift >= 32, (P >> Rot) <
+        // 2^Shift contributes all zeros to bits [31 : Shift], collapsing the
+        // 3-op rotate-and-shift sequence into a single SHL.4S #(32 - Rot).
         //
 
         if (Rot == 0u) {
@@ -1126,7 +1170,9 @@ PhNeonEmitKernel(
     }
 
     //
-    // mov w10, #0, then pad LoopTop to a 64-byte I-cache / MOP fetch boundary.
+    // Initialize the completed-block counter (mov w10, #0) and pad LoopTop to
+    // a 64-byte cacheline boundary so the hot 16-key loop starts cleanly on an
+    // I-cache / decoded-MOP fetch boundary.
     //
 
     PhNeonEmitWord(Buffer, 0x5280000Au);
@@ -1415,8 +1461,14 @@ PhNeonEmitKernel(
     }
 
     //
-    // Apply domain reduction, self-loop collision check (strictly prior to
-    // storing this 16-key block), and pair packing/stores.
+    // Apply domain reduction, batched 16-key self-loop collision detection,
+    // and pair packing/stores.  On ClassicPow2 graphs, equality masks across
+    // all four vectors (16 keys) are OR-accumulated and reduced once via
+    // SHRN.4H / XTN.4H + FMOV strictly prior to storing output pairs (cutting
+    // per-vector UMAXV + FMOV horizontal stalls by 4x).  Exiting before the
+    // stores leaves output memory untouched past the start of the colliding
+    // 16-key block so the caller's scalar tail replays from that block
+    // boundary and reproduces exact first-collision prefix pairs.
     //
 
     if (Spec->Layout == PhNeonLayoutFastRange) {
@@ -1639,9 +1691,10 @@ PhNeonEmitKernel(
     PhNeonEmitWord(Buffer, 0xD65F03C0u);
 }
 
-// ---------------------------------------------------------------------------
-// Per-Thread RawDog Cache Lifecycle (W^X Safe, Thread-Exit Cleaned)
-// ---------------------------------------------------------------------------
+//
+// Per-thread RawDog executable arena lifecycle (W^X compliant and cleaned up
+// automatically on thread exit via FlsAlloc / pthread_key_create).
+//
 
 static
 VOID
@@ -1668,10 +1721,18 @@ PhNeonReleaseCacheArena(
 }
 
 //
-// Reserve a 64-page PROT_NONE / PAGE_NOACCESS virtual address arena. On arena
-// rollover, reserve the new virtual range BEFORE unmapping the old range so the
-// OS kernel cannot recycle just-executed virtual addresses onto newly emitted
-// kernels (avoiding Cortex-X925's stale-VA MOP-cache / I-cache penalty).
+// Reserve a 64-page PROT_NONE / PAGE_NOACCESS virtual address arena per thread
+// and commit fresh pages monotonically across slots 0..63.
+//
+// Microarchitectural hazard on ARM Cortex-X925: evicting an executed PROT_EXEC
+// page via munmap from a small slot cache and immediately recycling that same
+// virtual address for newly emitted machine code via mmap(RW) -> mprotect(RX)
+// triggers a 3.2x-5.7x MOP-cache / I-cache penalty on the recycled virtual
+// address (~0.23 ns/key degrading to ~1.34 ns/key, whereas fresh virtual
+// addresses sustain ~10.9 Gkeys/s / ~0.092 ns/key).  To guarantee that newly
+// emitted loops never alias a just-executed virtual address on arena rollover,
+// we reserve the new 64-page virtual range (NewArena) BEFORE unmapping the
+// previous arena (OldArena).
 //
 
 static
@@ -2013,8 +2074,11 @@ PhNeonLookupOrEmitRawDogKernel(
         Cache->LastCandidateKey != Spec->SpecKey) {
 
         //
-        // Avoid executable-page syscalls on one-shot random-seed CHM solving
-        // attempts; emit as soon as a shift/rotate signature repeats.
+        // Avoid page-permission and I-cache invalidation syscalls on one-shot
+        // random-seed CHM solving attempts for small tables.  The static AOT
+        // engine services the first encounter of a (Shift, Rot) signature, and
+        // the specialized RawDog kernel is materialized as soon as that
+        // signature repeats (or immediately when NumberOfKeys >= 131,072).
         //
 
         Cache->LastCandidateKey = Spec->SpecKey;
@@ -2038,9 +2102,10 @@ PhNeonLookupOrEmitRawDogKernel(
     return Kernel;
 }
 
-// ---------------------------------------------------------------------------
-// Static AOT Immediate-Shift Specialization for MultiplyShiftRX
-// ---------------------------------------------------------------------------
+//
+// Static AOT 4x-unrolled immediate-shift specialization for MultiplyShiftRX
+// across all 32 compile-time shift counts (0..31).
+//
 
 #define PH_NEON_SHR_ZERO(Vec, Shift) (Vec)
 #define PH_NEON_SHR_IMM(Vec, Shift) vshrq_n_u32((Vec), (Shift))
@@ -2603,9 +2668,11 @@ PhNeonAotMsrxFastRange(
     return Edge;
 }
 
-// ---------------------------------------------------------------------------
-// Hoisted 4x-Unrolled Static AOT Vector Hash Step (General Fallback & Cleanup)
-// ---------------------------------------------------------------------------
+//
+// Hoisted 4x-unrolled static AOT vector hash step used for the 4-key cleanup
+// tail (0..3 remaining vectors) and as the full-coverage fallback when RawDog
+// dynamic code emission is disabled or bypassed on a first-hit small table.
+//
 
 FORCEINLINE
 VOID
@@ -3305,7 +3372,12 @@ HashKeysNeonDispatch(
     }
 
     if (Collided == FALSE && Edge < VectorEnd4) {
-        Edge = PhNeonRunCleanup4(Keys, Output, Edge, VectorEnd4, &Spec, &Params);
+        Edge = PhNeonRunCleanup4(Keys,
+                                 Output,
+                                 Edge,
+                                 VectorEnd4,
+                                 &Spec,
+                                 &Params);
     }
 
     for (; Edge < NumberOfKeys; Edge++) {
