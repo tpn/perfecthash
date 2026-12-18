@@ -267,6 +267,26 @@ TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
     ASSERT_NE(Table->PilotBatch, nullptr);
     Table->PilotBatch(Keys.data(), Actual.data(), Keys.size(), Scratch);
     EXPECT_EQ(Actual, Expected);
+
+    const auto Installed = Table->PilotBatch;
+    const auto Size = Table->PilotCodeSize;
+    const auto Prefetch = Table->UsePrefetchBatch;
+    for (uint32_t Requested : {0u, 16u}) {
+        ASSERT_EQ(PhOnlineJitCompileTableEx(
+            Context, Table, PhOnlineJitBackendRawDogJit, Requested,
+            PhOnlineJitMaxIsaNeon,
+            PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, nullptr, nullptr),
+            PH_E_NOT_IMPLEMENTED);
+        ASSERT_EQ(Table->PilotBatch, Installed);
+        EXPECT_EQ(Table->PilotCodeSize, Size);
+        EXPECT_EQ(Table->CompiledVectorWidth, 16u);
+        EXPECT_EQ(Table->UsePrefetchBatch, Prefetch);
+        EXPECT_FALSE(Table->PilotHasPrefetch);
+        Actual.fill(UINT32_MAX);
+        ASSERT_EQ(PhOnlineJitIndex32Batch(Table, Keys.data(), Keys.size(),
+                                          Actual.data()), S_OK);
+        EXPECT_EQ(Actual, Expected);
+    }
 }
 
 #endif
