@@ -65,8 +65,13 @@ def control_target(tmp: Path) -> Path:
     hook = tmp / "control.cmake"
     hook.write_text(
         """
-# Exercise a directory option also requested by the Debug solver.
-add_compile_options("$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CUDA>>:-g>")
+# Exercise a duplicate Debug switch and a grouped option specific to the
+# separable solver target. Leave Release commands unchanged.
+set(solver_cuda "$<COMPILE_LANGUAGE:CUDA>")
+set(solver_rdc "$<BOOL:$<TARGET_PROPERTY:CUDA_SEPARABLE_COMPILATION>>")
+add_compile_options(
+    "$<$<AND:$<CONFIG:Debug>,${solver_cuda}>:-g>"
+    "$<$<AND:$<CONFIG:RelWithDebInfo>,${solver_cuda},${solver_rdc}>:SHELL:-g>")
 get_directory_property(solver_inherited_options COMPILE_OPTIONS)
 function(add_solver_control)
     set(src "${CMAKE_CURRENT_BINARY_DIR}/SolverControl.cu")
@@ -129,8 +134,13 @@ def check_flags(
 
     def options(target: str) -> Counter:
         path = build / f"{target}-{config}-CUDA.txt"
-        args = path.read_text(encoding="utf-8", errors="surrogateescape").split(";")
-        return Counter(ALIASES.get(arg, arg) for arg in args)
+        raw = path.read_text(encoding="utf-8", errors="surrogateescape")
+        result = Counter()
+        for item in raw.split(";"):
+            # CMake parses SHELL: groups as UNIX_COMMAND on every platform.
+            args = shlex.split(item[6:]) if item.startswith("SHELL:") else [item]
+            result.update(ALIASES.get(arg, arg) for arg in args)
+        return result
 
     baseline = flags("SolverControl.cu")
     for source, target, expected in (
