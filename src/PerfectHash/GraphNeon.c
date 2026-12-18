@@ -21,8 +21,8 @@ Abstract:
     final shifts (Shift == 16..31) with pair interleaving via odd-halfword
     transpose (TRN2.8H), packs general 16-bit pairs via TRN1.8H without 0xFFFF
     mask vectors, and batches self-loop collision checks once per 16 keys prior
-    to storing output pairs.  Second, an adaptive per-thread RawDog ARM64 NEON
-    loop emitter materializes ~160-340 byte 16-key kernels for arbitrary
+    to storing output pairs.  Second, a graph-local RawDog ARM64 NEON loop
+    emitter specializes 16-key kernels for arbitrary
     (Shift1, Shift2, Rot1, Rot2) immediates inside a fresh-VA 64-slot virtual
     arena, falling back seamlessly to static AOT when dynamic code pages are
     unavailable.
@@ -34,13 +34,12 @@ Abstract:
 #ifdef PH_HAS_ARM64_NEON
 
 #include <arm_neon.h>
+#include <string.h>
 #include "PerfectHashEventsPrivate.h"
 
 #if !defined(PH_WINDOWS)
 #include <errno.h>
-#include <pthread.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
@@ -534,6 +533,8 @@ PhNeonBuildSpecAndParams(
     KeyBits |= ((Rot2 & 31u) << 26);
     Spec->SpecKey = KeyBits;
 }
+
+#ifdef PH_HAS_RAWDOG_JIT
 
 //
 // Zero-dependency ARM64 RawDog NEON 16-key loop emitter.  Emits specialized
@@ -1179,7 +1180,7 @@ PhNeonEmitKernel(
     //
 
     PhNeonEmitWord(Buffer, 0x5280000Au);
-    while ((Buffer->Count & 15u) != 0u) {
+    while (!Buffer->Overflow && (Buffer->Count & 15u) != 0u) {
         PhNeonEmitWord(Buffer, 0xD503201Fu);
     }
 
@@ -1694,9 +1695,10 @@ PhNeonEmitKernel(
     PhNeonEmitWord(Buffer, 0xD65F03C0u);
 }
 
+#endif // PH_HAS_RAWDOG_JIT
+
 //
-// Per-thread RawDog executable arena lifecycle (W^X compliant and cleaned up
-// automatically on thread exit via FlsAlloc / pthread_key_create).
+// Retire the arena and invalidate all kernels before reusing any slot.
 //
 
 static
@@ -1723,9 +1725,33 @@ PhNeonReleaseCacheArena(
     }
 }
 
+_Use_decl_annotations_
+VOID
+GraphReleaseNeonCache(
+    PGRAPH Graph
+    )
+{
+    PPH_NEON_RAWDOG_CACHE Cache;
+
+    Cache = Graph->NeonCache;
+    if (Cache == NULL) {
+        return;
+    }
+
+    Graph->NeonCache = NULL;
+    PhNeonReleaseCacheArena(Cache);
+#if defined(PH_WINDOWS)
+    HeapFree(GetProcessHeap(), 0, Cache);
+#else
+    free(Cache);
+#endif
+}
+
+#ifdef PH_HAS_RAWDOG_JIT
+
 //
-// Reserve a 64-page PROT_NONE / PAGE_NOACCESS virtual address arena per thread
-// and commit fresh pages monotonically across slots 0..63.
+// Reserve a 64-page PROT_NONE / PAGE_NOACCESS arena per graph and commit
+// fresh pages monotonically across slots 0..63.
 //
 // Microarchitectural hazard on ARM Cortex-X925: evicting an executed PROT_EXEC
 // page via munmap from a small slot cache and immediately recycling that same
@@ -1792,12 +1818,11 @@ PhNeonEnsureArenaSlot(
                                MAP_PRIVATE | MAP_ANONYMOUS,
                                -1,
                                0);
+        if (NewArena == NULL) {
+            munmap(NewArena, ArenaBytes);
+        }
         errno = SavedErrno;
         if (NewArena == MAP_FAILED || NewArena == NULL) {
-            if (NewArena != MAP_FAILED && NewArena != NULL) {
-                munmap(NewArena, ArenaBytes);
-            }
-            errno = SavedErrno;
             return FALSE;
         }
     }
@@ -1820,6 +1845,7 @@ PhNeonMaterializeArenaKernel(
     SIZE_T CodeBytes;
     SIZE_T PageBytes;
     PBYTE Slice;
+    PBYTE Entry;
 
     if (Buffer->Overflow != FALSE || Buffer->Count == 0u) {
         return NULL;
@@ -1830,11 +1856,18 @@ PhNeonMaterializeArenaKernel(
 
     PageBytes = Cache->PageBytes;
     CodeBytes = (SIZE_T)Buffer->Count * sizeof(ULONG);
-    if (CodeBytes > PageBytes) {
+    //
+    // Clang's indirect call sanitizer reads the two words preceding a
+    // function.  Leave a zeroed prefix even on the first page and preserve
+    // 64-byte alignment for the loop.
+    //
+
+    if (PageBytes < 64u || CodeBytes > PageBytes - 64u) {
         return NULL;
     }
 
     Slice = Cache->ArenaBase + ((SIZE_T)Cache->UsedSlots * PageBytes);
+    Entry = Slice + 64u;
 
 #if defined(PH_WINDOWS)
     {
@@ -1846,7 +1879,7 @@ PhNeonMaterializeArenaKernel(
                          PAGE_READWRITE) == NULL) {
             return NULL;
         }
-        CopyInline(Slice, Buffer->Words, CodeBytes);
+        memcpy(Entry, Buffer->Words, CodeBytes);
         OldProtect = 0;
         if (!VirtualProtect(Slice,
                             PageBytes,
@@ -1854,7 +1887,7 @@ PhNeonMaterializeArenaKernel(
                             &OldProtect)) {
             return NULL;
         }
-        if (!FlushInstructionCache(GetCurrentProcess(), Slice, CodeBytes)) {
+        if (!FlushInstructionCache(GetCurrentProcess(), Entry, CodeBytes)) {
             return NULL;
         }
     }
@@ -1867,183 +1900,23 @@ PhNeonMaterializeArenaKernel(
             errno = SavedErrno;
             return NULL;
         }
-        memcpy(Slice, Buffer->Words, CodeBytes);
+        memcpy(Entry, Buffer->Words, CodeBytes);
         if (mprotect(Slice, PageBytes, PROT_READ | PROT_EXEC) != 0) {
-            mprotect(Slice, PageBytes, PROT_NONE);
             errno = SavedErrno;
             return NULL;
         }
-        __builtin___clear_cache((char *)Slice, (char *)Slice + CodeBytes);
+        __builtin___clear_cache((char *)Entry, (char *)Entry + CodeBytes);
         errno = SavedErrno;
     }
 #endif
 
-    return (PPH_NEON_RAWDOG_KERNEL)(ULONG_PTR)Slice;
+    return (PPH_NEON_RAWDOG_KERNEL)(ULONG_PTR)Entry;
 }
-
-#if defined(PH_WINDOWS)
-
-static INIT_ONCE PhNeonCacheInitOnce = INIT_ONCE_STATIC_INIT;
-static DWORD PhNeonFlsIndex = FLS_OUT_OF_INDEXES;
-static __declspec(thread) PPH_NEON_RAWDOG_CACHE PhNeonTlsCache = NULL;
-
-static
-VOID
-NTAPI
-PhNeonFlsCallback(
-    _In_opt_ PVOID Value
-    )
-{
-    PPH_NEON_RAWDOG_CACHE Cache;
-
-    Cache = (PPH_NEON_RAWDOG_CACHE)Value;
-    if (Cache == NULL) {
-        return;
-    }
-    if (PhNeonTlsCache == Cache) {
-        PhNeonTlsCache = NULL;
-    }
-    PhNeonReleaseCacheArena(Cache);
-    HeapFree(GetProcessHeap(), 0, Cache);
-}
-
-static
-BOOL
-CALLBACK
-PhNeonInitOnceCallback(
-    _Inout_ PINIT_ONCE InitOnce,
-    _Inout_opt_ PVOID Parameter,
-    _Out_opt_ PVOID *Context
-    )
-{
-    UNREFERENCED_PARAMETER(InitOnce);
-    UNREFERENCED_PARAMETER(Parameter);
-    UNREFERENCED_PARAMETER(Context);
-
-    PhNeonFlsIndex = FlsAlloc(PhNeonFlsCallback);
-    return (PhNeonFlsIndex != FLS_OUT_OF_INDEXES);
-}
-
-static
-PPH_NEON_RAWDOG_CACHE
-PhNeonGetThreadCache(
-    VOID
-    )
-{
-    PPH_NEON_RAWDOG_CACHE Cache;
-
-    Cache = PhNeonTlsCache;
-    if (Cache != NULL) {
-        return Cache;
-    }
-    if (!InitOnceExecuteOnce(&PhNeonCacheInitOnce,
-                             PhNeonInitOnceCallback,
-                             NULL,
-                             NULL)) {
-        return NULL;
-    }
-    Cache = (PPH_NEON_RAWDOG_CACHE)HeapAlloc(GetProcessHeap(),
-                                             HEAP_ZERO_MEMORY,
-                                             sizeof(*Cache));
-    if (Cache == NULL) {
-        return NULL;
-    }
-    if (!FlsSetValue(PhNeonFlsIndex, Cache)) {
-        HeapFree(GetProcessHeap(), 0, Cache);
-        return NULL;
-    }
-    PhNeonTlsCache = Cache;
-    return Cache;
-}
-
-#else
-
-static pthread_once_t PhNeonCacheOnce = PTHREAD_ONCE_INIT;
-static pthread_key_t PhNeonPthreadKey;
-static BOOLEAN PhNeonPthreadKeyValid = FALSE;
-static __thread PPH_NEON_RAWDOG_CACHE PhNeonTlsCache = NULL;
-
-static
-VOID
-PhNeonDestroyThreadCache(
-    _In_opt_ PVOID Value
-    )
-{
-    PPH_NEON_RAWDOG_CACHE Cache;
-
-    Cache = (PPH_NEON_RAWDOG_CACHE)Value;
-    if (Cache == NULL) {
-        return;
-    }
-    if (PhNeonTlsCache == Cache) {
-        PhNeonTlsCache = NULL;
-    }
-    PhNeonReleaseCacheArena(Cache);
-    free(Cache);
-}
-
-static
-VOID
-PhNeonCreatePthreadKey(
-    VOID
-    )
-{
-    if (pthread_key_create(&PhNeonPthreadKey, PhNeonDestroyThreadCache) == 0) {
-        PhNeonPthreadKeyValid = TRUE;
-    }
-}
-
-static
-PPH_NEON_RAWDOG_CACHE
-PhNeonGetThreadCache(
-    VOID
-    )
-{
-    PPH_NEON_RAWDOG_CACHE Cache;
-
-    Cache = PhNeonTlsCache;
-    if (Cache != NULL) {
-        return Cache;
-    }
-    pthread_once(&PhNeonCacheOnce, PhNeonCreatePthreadKey);
-    if (PhNeonPthreadKeyValid == FALSE) {
-        return NULL;
-    }
-    Cache = (PPH_NEON_RAWDOG_CACHE)calloc(1, sizeof(*Cache));
-    if (Cache == NULL) {
-        return NULL;
-    }
-    if (pthread_setspecific(PhNeonPthreadKey, Cache) != 0) {
-        free(Cache);
-        return NULL;
-    }
-    PhNeonTlsCache = Cache;
-    return Cache;
-}
-
-__attribute__((destructor))
-static
-VOID
-PhNeonModuleCleanup(
-    VOID
-    )
-{
-    PPH_NEON_RAWDOG_CACHE Cache;
-
-    Cache = PhNeonTlsCache;
-    if (Cache != NULL) {
-        if (PhNeonPthreadKeyValid != FALSE) {
-            pthread_setspecific(PhNeonPthreadKey, NULL);
-        }
-        PhNeonDestroyThreadCache(Cache);
-    }
-}
-
-#endif
 
 static
 PPH_NEON_RAWDOG_KERNEL
 PhNeonLookupOrEmitRawDogKernel(
+    _Inout_ PGRAPH Graph,
     _In_ PCPH_NEON_EMIT_SPEC Spec,
     _In_ ULONG NumberOfKeys,
     _In_ BOOLEAN ForceEmit
@@ -2056,9 +1929,19 @@ PhNeonLookupOrEmitRawDogKernel(
     PH_NEON_EMIT_BUFFER Buffer;
     PPH_NEON_RAWDOG_KERNEL Kernel;
 
-    Cache = PhNeonGetThreadCache();
+    Cache = Graph->NeonCache;
     if (Cache == NULL) {
-        return NULL;
+#if defined(PH_WINDOWS)
+        Cache = (PPH_NEON_RAWDOG_CACHE)HeapAlloc(GetProcessHeap(),
+                                                 HEAP_ZERO_MEMORY,
+                                                 sizeof(*Cache));
+#else
+        Cache = (PPH_NEON_RAWDOG_CACHE)calloc(1, sizeof(*Cache));
+#endif
+        if (Cache == NULL) {
+            return NULL;
+        }
+        Graph->NeonCache = Cache;
     }
 
     for (Index = 0; Index < Cache->UsedSlots; Index++) {
@@ -2095,6 +1978,7 @@ PhNeonLookupOrEmitRawDogKernel(
     PhNeonEmitKernel(&Buffer, Spec);
     Kernel = PhNeonMaterializeArenaKernel(Cache, &Buffer);
     if (Kernel == NULL) {
+        PhNeonReleaseCacheArena(Cache);
         Cache->Disabled = TRUE;
         return NULL;
     }
@@ -2104,6 +1988,8 @@ PhNeonLookupOrEmitRawDogKernel(
     Cache->Slots[SlotIndex].Kernel = Kernel;
     return Kernel;
 }
+
+#endif // PH_HAS_RAWDOG_JIT
 
 //
 // Static AOT 4x-unrolled immediate-shift specialization for MultiplyShiftRX
@@ -3343,10 +3229,13 @@ HashKeysNeonDispatch(
                                               &Collided);
             }
             RanVector16 = TRUE;
-        } else if (ExecMode != PhNeonExecForceAot) {
+        }
+#ifdef PH_HAS_RAWDOG_JIT
+        else if (ExecMode != PhNeonExecForceAot) {
             PPH_NEON_RAWDOG_KERNEL Kernel;
 
             Kernel = PhNeonLookupOrEmitRawDogKernel(
+                Graph,
                 &Spec,
                 NumberOfKeys,
                 (ExecMode == PhNeonExecForceRawDog));
@@ -3362,8 +3251,18 @@ HashKeysNeonDispatch(
                 RanVector16 = TRUE;
             }
         }
+#endif
 
         if (RanVector16 == FALSE) {
+            //
+            // The forced runner must exercise generated code for every
+            // complete block.  Only automatic dispatch may fall back.
+            //
+
+            if (ExecMode == PhNeonExecForceRawDog) {
+                Result = PH_E_SYSTEM_CALL_FAILED;
+                goto Finished;
+            }
             Edge = PhNeonRunAotGeneral16(Keys,
                                          Output,
                                          VectorEnd16,
@@ -3426,6 +3325,7 @@ HashKeysNeonDispatch(
         }
     }
 
+Finished:
     STOP_GRAPH_COUNTER(HashKeys);
     EVENT_WRITE_GRAPH(HashKeys);
     return GraphPostHashKeys(Result, Graph);

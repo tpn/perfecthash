@@ -205,6 +205,17 @@ if(PERFECTHASH_ARCH_ARM64)
     target_link_libraries(perfecthash_neon_collision_test PRIVATE PerfectHashOnlineCoreStatic)
     target_compile_definitions(perfecthash_neon_collision_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
     target_include_directories(perfecthash_neon_collision_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    if(PERFECTHASH_HAS_RAWDOG_JIT)
+        target_compile_definitions(perfecthash_neon_collision_test PRIVATE
+            PH_HAS_RAWDOG_JIT)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+           CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$")
+            target_compile_definitions(perfecthash_neon_collision_test PRIVATE
+                PH_TEST_NEON_MPROTECT)
+            target_link_options(perfecthash_neon_collision_test PRIVATE
+                "LINKER:--wrap=mprotect")
+        endif()
+    endif()
     add_test(NAME perfecthash_unit_tests.Arm64NeonCollisionPrefix COMMAND perfecthash_neon_collision_test)
     set_tests_properties(perfecthash_unit_tests.Arm64NeonCollisionPrefix PROPERTIES SKIP_RETURN_CODE 77)
 endif()

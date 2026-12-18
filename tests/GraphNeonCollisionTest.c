@@ -22,6 +22,51 @@ Abstract:
 
 #ifdef PH_HAS_ARM64_NEON
 
+#ifdef PH_TEST_NEON_MPROTECT
+#include <errno.h>
+#include <sys/mman.h>
+
+static BOOLEAN DenyExecute;
+static ULONG ExecuteRequests;
+static ULONG_PTR LastPage;
+static SIZE_T PageBytes;
+
+extern
+int
+RealProtect(
+    _In_ PVOID Address,
+    _In_ SIZE_T Length,
+    _In_ int Protection
+    ) __asm__("__real_mprotect");
+
+extern
+int
+TestProtect(
+    _In_ PVOID Address,
+    _In_ SIZE_T Length,
+    _In_ int Protection
+    ) __asm__("__wrap_mprotect");
+
+int
+TestProtect(
+    _In_ PVOID Address,
+    _In_ SIZE_T Length,
+    _In_ int Protection
+    )
+{
+    if ((Protection & PROT_EXEC) != 0) {
+        ExecuteRequests++;
+        LastPage = (ULONG_PTR)Address;
+        PageBytes = Length;
+        if (DenyExecute) {
+            errno = EACCES;
+            return -1;
+        }
+    }
+    return RealProtect(Address, Length, Protection);
+}
+#endif
+
 #define MAX_TEST_KEYS 80u
 #define SENTINEL_BYTE 0x9Du
 
@@ -36,7 +81,7 @@ typedef struct _ROTATE_PAIR {
 
 static
 VOID
-BuildCollisionFreeKeys(
+BuildTestKeys(
     _Out_writes_(MaxKeys) PKEY Keys,
     _In_ ULONG MaxKeys
     )
@@ -199,6 +244,10 @@ RunLegacyNineKeyRegression(
             TestGraph.Flags.UsingAssigned16 = (Bits == 16);
             TestTable.HashMask = (Bits == 16 ? 0xFFFFu : 0x1FFFFu);
             TestGraph.Seed3 = (Bits == 16 ? 0x000D1F10u : 0x000D1F0Fu);
+            if (TestTable.HashFunctionId ==
+                PerfectHashHashMultiplyShiftRFunctionId) {
+                TestGraph.Seed3Bytes.Byte2 = TestGraph.Seed3Bytes.Byte1;
+            }
             PairSize = (Bits == 16
                 ? sizeof(VERTEX16_PAIR)
                 : sizeof(VERTEX_PAIR));
@@ -213,6 +262,13 @@ RunLegacyNineKeyRegression(
                         "Legacy scalar fixture failed for hash %u, %u bits\n",
                         (unsigned)TestTable.HashFunctionId,
                         (unsigned)Bits);
+                return FALSE;
+            }
+
+            if (Bits == 32 &&
+                (Scalar[0].Vertex1 <= 0xFFFFu ||
+                 Scalar[0].Vertex2 <= 0xFFFFu)) {
+                fprintf(stderr, "Expected two 17-bit vertices at edge 0\n");
                 return FALSE;
             }
 
@@ -254,6 +310,133 @@ RunLegacyNineKeyRegression(
     return TRUE;
 }
 
+#ifdef PH_TEST_NEON_MPROTECT
+//
+// Check the adaptive path without priming it via the forced emitter.  Count
+// actual executable-page requests to distinguish cache hits from fallback.
+//
+
+static
+BOOLEAN
+RunArenaTest(
+    VOID
+    )
+{
+    static KEY LargeKeys[131072];
+    static VERTEX_PAIR LargeScalar[ARRAYSIZE(LargeKeys)];
+    static VERTEX_PAIR LargeActual[ARRAYSIZE(LargeKeys)];
+    KEY Keys[32];
+    VERTEX_PAIR Scalar[ARRAYSIZE(Keys)];
+    VERTEX_PAIR Actual[ARRAYSIZE(Keys)];
+    ULONG Index;
+    ULONG Pass;
+    ULONG_PTR FirstPage;
+
+    BuildTestKeys(Keys, ARRAYSIZE(Keys));
+    TestGraph.Flags.UsingAssigned16 = FALSE;
+    TestTable.State.UsingBipartite = TRUE;
+    TestTable.State.UsingFastRange = TRUE;
+    TestTable.HashMask = 137648u;
+    TestTable.HashModulus = TestTable.HashMask;
+    TestTable.HashFunctionId = PerfectHashHashMulshrolate4RXFunctionId;
+    TestGraph.NumberOfSeeds =
+        HashRoutineNumberOfSeeds[TestTable.HashFunctionId];
+    TestGraph.Seed1 = 0xE7DD8DA3u;
+    TestGraph.Seed2 = 0xA1BE901Bu;
+    TestGraph.Seed4 = 0xD445A349u;
+    TestGraph.Seed5 = 0x85BC199Du;
+
+    //
+    // A large table should emit on first use, even with a cold cache.
+    //
+
+    BuildTestKeys(LargeKeys, ARRAYSIZE(LargeKeys));
+    TestGraph.Seed3 = 0x001F0D10u;
+    ExecuteRequests = 0;
+    if (RunScalarReference(&TestGraph,
+                           ARRAYSIZE(LargeKeys),
+                           LargeKeys,
+                           LargeScalar,
+                           sizeof(LargeScalar)) != S_OK ||
+        !VerifyRunnerParity(GraphHashKeys_NEON,
+                            "GraphHashKeys_NEON(large)",
+                            &TestGraph,
+                            ARRAYSIZE(LargeKeys),
+                            LargeKeys,
+                            S_OK,
+                            LargeScalar,
+                            LargeActual,
+                            sizeof(LargeActual)) ||
+        ExecuteRequests != 1u) {
+        fprintf(stderr, "Large-table first-use failure\n");
+        return FALSE;
+    }
+    GraphReleaseNeonCache(&TestGraph);
+
+    //
+    // Populate all 64 slots, roll over once, then reject the next kernel.
+    // Each new signature should use AOT, emit once and reuse the kernel
+    // with different runtime seeds.  After denial, stay on AOT.
+    //
+
+    TestGraph.Flags.UsingAssigned16 = TRUE;
+    TestTable.HashMask = 32576u;
+    TestTable.HashModulus = TestTable.HashMask;
+    ExecuteRequests = 0;
+    FirstPage = 0;
+    for (Index = 0; Index < 67u; Index++) {
+        TestGraph.Seed3 = ((Index & 31u) << 8) | ((Index >> 5) << 16);
+        DenyExecute = (Index >= 65u);
+        for (Pass = 0; Pass < 3u; Pass++) {
+            ULONG ExpectedRequests;
+
+            TestGraph.Seed1 += 2u;
+            if (RunScalarReference(&TestGraph,
+                                   ARRAYSIZE(Keys),
+                                   Keys,
+                                   Scalar,
+                                   sizeof(Scalar)) != S_OK) {
+                return FALSE;
+            }
+            if (!VerifyRunnerParity(GraphHashKeys_NEON,
+                                    "GraphHashKeys_NEON(arena)",
+                                    &TestGraph,
+                                    ARRAYSIZE(Keys),
+                                    Keys,
+                                    S_OK,
+                                    Scalar,
+                                    Actual,
+                                    sizeof(Actual))) {
+                return FALSE;
+            }
+            ExpectedRequests = Index + (Pass != 0u);
+            if (ExpectedRequests > 66u) {
+                ExpectedRequests = 66u;
+            }
+            if (ExecuteRequests != ExpectedRequests) {
+                fprintf(stderr, "Unexpected RX count at %u/%u: %u vs %u\n",
+                        (unsigned)Index, (unsigned)Pass,
+                        (unsigned)ExecuteRequests, (unsigned)ExpectedRequests);
+                return FALSE;
+            }
+        }
+        if (Index == 0u) {
+            FirstPage = LastPage;
+        } else if (Index < 64u && LastPage != FirstPage + Index * PageBytes) {
+            fprintf(stderr, "Nonconsecutive NEON arena slot\n");
+            return FALSE;
+        } else if (Index == 64u && LastPage >= FirstPage &&
+                   LastPage < FirstPage + 64u * PageBytes) {
+            fprintf(stderr, "NEON arena reused on rollover\n");
+            return FALSE;
+        }
+    }
+    DenyExecute = FALSE;
+    GraphReleaseNeonCache(&TestGraph);
+    return (TestGraph.NeonCache == NULL);
+}
+#endif
+
 static
 BOOLEAN
 RunFullMatrixAndCollisionLanes(
@@ -268,7 +451,6 @@ RunFullMatrixAndCollisionLanes(
         PerfectHashHashXorShiftMultiplyRXFunctionId,
         PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId,
     };
-    static const BYTE Shifts[] = { 0, 1, 9, 15, 16, 17, 31 };
     static const ROTATE_PAIR Rotates[] = {
         { 0, 0 },
         { 0, 13 },
@@ -276,11 +458,13 @@ RunFullMatrixAndCollisionLanes(
         { 1, 31 },
         { 31, 1 },
         { 13, 13 },
+        { 15, 17 },
+        { 32, 255 },
         { 16, 16 },
         { 17, 28 },
     };
     static const ULONG Counts[] = {
-        0, 1, 3, 4, 7, 15, 16, 17, 31, 32, 33, 63, 64, 65
+        0, 1, 2, 3, 4, 7, 15, 16, 17, 18, 24, 26, 31, 32, 33, 63, 64, 65
     };
     static const BYTE CollisionShifts[] = { 15, 16, 17, 24 };
     KEY BaseKeys[MAX_TEST_KEYS];
@@ -294,7 +478,7 @@ RunFullMatrixAndCollisionLanes(
     ULONG RotIndex;
     ULONG CountIndex;
 
-    BuildCollisionFreeKeys(BaseKeys, MAX_TEST_KEYS);
+    BuildTestKeys(BaseKeys, MAX_TEST_KEYS);
 
     TestGraph.Seed1 = 0xE7DD8DA3u;
     TestGraph.Seed2 = 0xA1BE901Bu;
@@ -327,7 +511,7 @@ RunFullMatrixAndCollisionLanes(
                 }
 
                 for (ShiftIndex = 0;
-                     ShiftIndex < ARRAYSIZE(Shifts);
+                     ShiftIndex < 32u;
                      ShiftIndex++) {
 
                     for (RotIndex = 0;
@@ -337,7 +521,7 @@ RunFullMatrixAndCollisionLanes(
                         HRESULT ScalarResult;
 
                         Seed3.AsULong = 0;
-                        Seed3.Byte1 = Shifts[ShiftIndex];
+                        Seed3.Byte1 = (BYTE)ShiftIndex;
                         if (HashId == PerfectHashHashMultiplyShiftRFunctionId) {
                             if (LayoutIndex == 2) {
                                 Seed3.Byte1 = Rotates[RotIndex].Rot1;
@@ -388,18 +572,6 @@ RunFullMatrixAndCollisionLanes(
                                 return FALSE;
                             }
 
-                            if (!VerifyRunnerParity(GraphHashKeysNeonRawDog,
-                                                    "GraphHashKeysNeonRawDog",
-                                                    &TestGraph,
-                                                    Count,
-                                                    BaseKeys,
-                                                    ScalarResult,
-                                                    Scalar,
-                                                    Actual,
-                                                    sizeof(Actual))) {
-                                return FALSE;
-                            }
-
                             if (!VerifyRunnerParity(GraphHashKeys_NEON,
                                                     "GraphHashKeys_NEON#1",
                                                     &TestGraph,
@@ -423,6 +595,20 @@ RunFullMatrixAndCollisionLanes(
                                                     sizeof(Actual))) {
                                 return FALSE;
                             }
+
+#ifdef PH_HAS_RAWDOG_JIT
+                            if (!VerifyRunnerParity(GraphHashKeysNeonRawDog,
+                                                    "GraphHashKeysNeonRawDog",
+                                                    &TestGraph,
+                                                    Count,
+                                                    BaseKeys,
+                                                    ScalarResult,
+                                                    Scalar,
+                                                    Actual,
+                                                    sizeof(Actual))) {
+                                return FALSE;
+                            }
+#endif
                         }
                     }
                 }
@@ -487,6 +673,11 @@ RunFullMatrixAndCollisionLanes(
                         : GraphHashKeys)(&TestGraph, 1u, &TrialKey);
                     if (ScalarResult == S_OK) {
                         WorkingKeys[FillIndex++] = TrialKey;
+                    } else if (ScalarResult !=
+                               PH_E_GRAPH_VERTEX_COLLISION_FAILURE ||
+                               Candidate > 4096u) {
+                        fprintf(stderr, "Cannot build scalar fixture\n");
+                        return FALSE;
                     }
                 }
 
@@ -526,6 +717,7 @@ RunFullMatrixAndCollisionLanes(
                         return FALSE;
                     }
 
+#ifdef PH_HAS_RAWDOG_JIT
                     if (!VerifyRunnerParity(
                             GraphHashKeysNeonRawDog,
                             "GraphHashKeysNeonRawDog(collision-lane)",
@@ -539,6 +731,7 @@ RunFullMatrixAndCollisionLanes(
                         WorkingKeys[TargetLane] = SavedKey;
                         return FALSE;
                     }
+#endif
 
                     if (!VerifyRunnerParity(
                             GraphHashKeys_NEON,
@@ -571,6 +764,8 @@ main(
     )
 {
 #ifdef PH_HAS_ARM64_NEON
+    int Status;
+
     if (!GraphHasNeon()) {
         return 77;
     }
@@ -579,15 +774,29 @@ main(
     TestContext.Table = &TestTable;
     QueryPerformanceFrequency(&TestContext.Frequency);
 
+    Status = 1;
     if (!RunLegacyNineKeyRegression()) {
-        return 1;
+        goto End;
     }
-
+#ifdef PH_TEST_NEON_MPROTECT
+    if (!RunArenaTest()) {
+        goto End;
+    }
+#endif
     if (!RunFullMatrixAndCollisionLanes()) {
-        return 1;
+        goto End;
     }
+#ifndef PH_HAS_RAWDOG_JIT
+    if (TestGraph.NeonCache != NULL) {
+        fprintf(stderr, "Unexpected NEON cache with RawDog disabled\n");
+        goto End;
+    }
+#endif
+    Status = 0;
 
-    return 0;
+End:
+    GraphReleaseNeonCache(&TestGraph);
+    return Status;
 #else
     return 77;
 #endif

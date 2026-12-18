@@ -1680,6 +1680,11 @@ typedef struct _GRAPH_VTBL {
 } GRAPH_VTBL;
 typedef GRAPH_VTBL *PGRAPH_VTBL;
 
+#if (defined(_MSC_VER) && defined(_M_ARM64)) || \
+    (defined(__aarch64__) && defined(__ARM_NEON))
+#define PH_HAS_ARM64_NEON 1
+#endif
+
 //
 // Define the graph structure.
 //
@@ -2286,6 +2291,15 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     PVOID EndpointLocalityScratch;
     SIZE_T EndpointLocalityScratchSizeInBytes;
 
+#ifdef PH_HAS_ARM64_NEON
+    //
+    // The worker owns the graph exclusively while hashing.  Keep generated
+    // code with the graph so its lifetime is independent of the worker.
+    //
+
+    struct _PH_NEON_RAWDOG_CACHE *NeonCache;
+#endif
+
 } GRAPH;
 typedef GRAPH *PGRAPH;
 
@@ -2435,13 +2449,16 @@ extern GRAPH_APPLY_SEED_MASKS GraphApplySeedMasks;
 extern GRAPH_APPLY_WEIGHTED_SEED_MASKS GraphApplyWeightedSeedMasks;
 extern GRAPH_POST_HASH_KEYS GraphPostHashKeys;
 
-#if (defined(_MSC_VER) && defined(_M_ARM64)) || \
-    (defined(__aarch64__) && defined(__ARM_NEON))
-#define PH_HAS_ARM64_NEON 1
+#ifdef PH_HAS_ARM64_NEON
 extern GRAPH_HASH_KEYS GraphHashKeys_NEON;
 extern GRAPH_HASH_KEYS GraphHashKeysNeonAot;
 extern GRAPH_HASH_KEYS GraphHashKeysNeonRawDog;
 BOOL GraphHasNeon(VOID);
+
+VOID
+GraphReleaseNeonCache(
+    _Inout_ PGRAPH Graph
+    );
 #endif
 
 //
