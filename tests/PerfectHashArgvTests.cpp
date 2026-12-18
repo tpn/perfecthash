@@ -958,6 +958,31 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     EXPECT_LT(rank, 1.0);
   }
 
+  // Endpoint-true HardwareLocalityScore CLI parsing + double CSV formatting.
+  {
+    const auto hwOut = tableOut.parent_path() / "single_hw_locality";
+    std::filesystem::create_directories(hwOut);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
+             "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--FindBestGraph",
+             "--BestCoverageType=HighestHardwareLocalityScore",
+             "--BestCoverageAttempts=1"}));
+    const auto [headers, row] = parseFirstCsv(hwOut);
+    ASSERT_EQ(headers.size(), row.size());
+    std::string bestStr;
+    for (size_t i = 0; i < headers.size(); ++i) {
+      if (headers[i] == "BestGraph1_Value") {
+        bestStr = row[i];
+      }
+    }
+    ASSERT_NE(std::string::npos, bestStr.find('.'));
+    EXPECT_GT(std::stod(bestStr), 0.0);
+  }
+
   // Bulk-create CSV with native Assigned16 + HighestGpuSectorRank.
   ASSERT_EQ(
       S_OK,

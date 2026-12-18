@@ -473,6 +473,20 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
     ULONGLONG GpuSectorScore;
     DOUBLE GpuSectorRank;
 
+    //
+    // Endpoint-true cache locality metrics evaluated directly on
+    // Graph->VertexPairs (invariant to tree rerooting, +t/-t color shifts,
+    // and zero-valued root entries).
+    //
+
+    ULONG NumberOfEndpointUsedCacheLines;
+    ULONG NumberOfEndpointEmptyCacheLines;
+    ULONG L1dSetConflictOverflowSquared;
+    ULONG EndpointLocalityPadding;
+    DOUBLE WindowedEndpointCacheLines;
+    DOUBLE L2SetAccessImbalanceChiSquare;
+    DOUBLE HardwareLocalityScore;
+
 } ASSIGNED_MEMORY_COVERAGE;
 typedef ASSIGNED_MEMORY_COVERAGE *PASSIGNED_MEMORY_COVERAGE;
 typedef const ASSIGNED_MEMORY_COVERAGE *PCASSIGNED_MEMORY_COVERAGE;
@@ -832,6 +846,14 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
 
     ULONGLONG GpuSectorScore;
     DOUBLE GpuSectorRank;
+
+    ULONG NumberOfEndpointUsedCacheLines;
+    ULONG NumberOfEndpointEmptyCacheLines;
+    ULONG L1dSetConflictOverflowSquared;
+    ULONG EndpointLocalityPadding;
+    DOUBLE WindowedEndpointCacheLines;
+    DOUBLE L2SetAccessImbalanceChiSquare;
+    DOUBLE HardwareLocalityScore;
 
 } ASSIGNED16_MEMORY_COVERAGE;
 typedef ASSIGNED16_MEMORY_COVERAGE *PASSIGNED16_MEMORY_COVERAGE;

@@ -907,6 +907,21 @@ Table Create Parameters:
             HighestGpuSectorRank
             LowestGpuSectorRank
 
+            LowestNumberOfEndpointUsedCacheLines
+            HighestNumberOfEndpointUsedCacheLines
+
+            HighestNumberOfEndpointEmptyCacheLines
+            LowestNumberOfEndpointEmptyCacheLines
+
+            HighestNumberOfKeysWithVerticesMappingToSameCacheLine
+            LowestNumberOfKeysWithVerticesMappingToSameCacheLine
+
+            LowestWindowedEndpointCacheLines
+            HighestWindowedEndpointCacheLines
+
+            HighestHardwareLocalityScore
+            LowestHardwareLocalityScore
+
         The following predicates must be used in conjunction with --KeysSubset
         (only applies to PerfectHashCreate.exe):
 

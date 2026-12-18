@@ -64,3 +64,27 @@ used HologramWorld and a larger Chm01 graph. Record index 12 in that
 experiment was the thirteenth improvement, at attempt 1,648,720. This
 fixture keeps the key count and line width while changing the keys,
 graph size and search stream. Compare scores within each experiment.
+
+## Endpoint-true CPU cache-locality objectives
+
+Because nonzero-assignment objectives (`HighestScore`, `HighestRank`,
+`HighestNumberOfEmptyCacheLines`) ignore zero-valued tree roots that
+`Assigned[v1] + Assigned[v2]` still reads at lookup time—and vary under
+BFS root selection or bipartite $+t/-t$ assignment shifts that leave every
+memory address unchanged—`Chm01` and CPU `Chm02` also provide endpoint-true
+`--BestCoverageType` predicates evaluated directly over `VertexPairs`:
+
+- `LowestNumberOfEndpointUsedCacheLines` / `HighestNumberOfEndpointEmptyCacheLines`:
+  minimizes distinct 64-byte cache lines touched across all `{v1(x), v2(x)}`
+  endpoints (counting zero-valued root reads).
+- `HighestNumberOfKeysWithVerticesMappingToSameCacheLine`: maximizes keys
+  whose two endpoints land in the same 64-byte cache line (`SameCacheLine` is
+  also populated on CUDA `Chm02`).
+- `LowestWindowedEndpointCacheLines`: minimizes mean distinct cache lines
+  touched per sliding window of up to 256 consecutive keys for sequential or
+  locality-clustered probe streams.
+- `HighestHardwareLocalityScore`: combines same-line coalescing, 256-key
+  sliding-window line reuse, and endpoint empty lines with an L2 set-access
+  $\chi^2$ imbalance penalty to avoid half-cache set pile-ups on skewed
+  workloads.
+

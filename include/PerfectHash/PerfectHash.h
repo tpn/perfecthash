@@ -4139,7 +4139,17 @@ IsValidPerfectHashTableCreateParameterId(
     ENTRY(GpuSectorScore, Lowest, <)                                  \
     ENTRY(GpuSectorScore, Highest, >)                                 \
     ENTRY(GpuSectorRank, Lowest, <)                                   \
-    LAST_ENTRY(GpuSectorRank, Highest, >)
+    ENTRY(GpuSectorRank, Highest, >)                                  \
+    ENTRY(NumberOfEndpointUsedCacheLines, Lowest, <)                  \
+    ENTRY(NumberOfEndpointUsedCacheLines, Highest, >)                 \
+    ENTRY(NumberOfEndpointEmptyCacheLines, Highest, >)                \
+    ENTRY(NumberOfEndpointEmptyCacheLines, Lowest, <)                 \
+    ENTRY(NumberOfKeysWithVerticesMappingToSameCacheLine, Highest, >) \
+    ENTRY(NumberOfKeysWithVerticesMappingToSameCacheLine, Lowest, <)  \
+    ENTRY(WindowedEndpointCacheLines, Lowest, <)                      \
+    ENTRY(WindowedEndpointCacheLines, Highest, >)                     \
+    ENTRY(HardwareLocalityScore, Highest, >)                          \
+    LAST_ENTRY(HardwareLocalityScore, Lowest, <)
 
 #define BEST_COVERAGE_TYPE_TABLE_ENTRY(ENTRY) \
     BEST_COVERAGE_TYPE_TABLE(ENTRY, ENTRY, ENTRY)
@@ -4270,7 +4280,29 @@ DoesBestCoverageTypeUseDouble(
         Type == BestCoverageTypeLowestRankId                               ||
         Type == BestCoverageTypeHighestRankId                              ||
         Type == BestCoverageTypeLowestGpuSectorRankId                      ||
-        Type == BestCoverageTypeHighestGpuSectorRankId
+        Type == BestCoverageTypeHighestGpuSectorRankId                     ||
+        Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId         ||
+        Type == BestCoverageTypeHighestWindowedEndpointCacheLinesId        ||
+        Type == BestCoverageTypeHighestHardwareLocalityScoreId             ||
+        Type == BestCoverageTypeLowestHardwareLocalityScoreId
+    );
+}
+
+FORCEINLINE
+BOOLEAN
+DoesBestCoverageTypeRequireHostVertexPairs(
+    _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
+    )
+{
+    return (
+        Type == BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId   ||
+        Type == BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId  ||
+        Type == BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId ||
+        Type == BestCoverageTypeLowestNumberOfEndpointEmptyCacheLinesId  ||
+        Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId       ||
+        Type == BestCoverageTypeHighestWindowedEndpointCacheLinesId      ||
+        Type == BestCoverageTypeHighestHardwareLocalityScoreId           ||
+        Type == BestCoverageTypeLowestHardwareLocalityScoreId
     );
 }
 

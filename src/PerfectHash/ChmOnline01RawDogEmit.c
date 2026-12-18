@@ -626,67 +626,82 @@ X64EmitJccRel32To(
 //
 // Emits table lookup + combine into EAX given:
 //   R10 = AssignedBase
-//   (optional Rcx/disp32 if UseBipartite)
-//   RAX = zero-extended Vertex1
-//   RDX = zero-extended Vertex2
+//   RCX = Assigned2Base (when RcxHasAssigned2Base != FALSE)
+//   RAX = zero-extended Vertex1 (hot / primary bank)
+//   RDX = zero-extended Vertex2 (cold / secondary bank)
+//
+// Issues the Bank 2 (RDX) load FIRST and the Bank 1 (RAX) load as an
+// independent MOV on the second AGU so cold Bank 2 misses enter a Miss Address
+// Buffer (MAB/MSHR) ahead of L1/L2-hot Bank 1 hits without a load-op-add
+// dependency chain.
 //
 static
 VOID
-X64EmitLookupAndCombineFromRaxRdx(
+X64EmitLookupAndCombineFromRaxRdxEx(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ PCRAWDOG_EMIT_SPEC Spec
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ BOOLEAN RcxHasAssigned2Base
     )
 {
     const int64_t Assigned2Delta =
         (int64_t)Spec->Assigned2Base - (int64_t)Spec->AssignedBase;
+    const BOOLEAN DistinctBank2 =
+        (Spec->UseBipartite != FALSE) && (Assigned2Delta != 0);
     const BOOLEAN UseDisp32ForV2 =
-        (Spec->UseBipartite != FALSE) &&
-        (Assigned2Delta != 0) &&
+        DistinctBank2 &&
         (Assigned2Delta >= INT32_MIN) &&
         (Assigned2Delta <= INT32_MAX);
 
     if (!Spec->UseAssigned16) {
+        if (!DistinctBank2) {
+            // mov edx, dword [r10 + rdx*4] -> 41 8B 14 92
+            RawDogEmitU8(Buf, 0x41u);
+            RawDogEmitU8(Buf, 0x8Bu);
+            RawDogEmitU8(Buf, 0x14u);
+            RawDogEmitU8(Buf, 0x92u);
+        } else if (RcxHasAssigned2Base) {
+            // mov edx, dword [rcx + rdx*4] -> 8B 14 91
+            RawDogEmitU8(Buf, 0x8Bu);
+            RawDogEmitU8(Buf, 0x14u);
+            RawDogEmitU8(Buf, 0x91u);
+        } else if (UseDisp32ForV2) {
+            // mov edx, dword [r10 + rdx*4 + disp32] -> 41 8B 94 92 <disp32>
+            RawDogEmitU8(Buf, 0x41u);
+            RawDogEmitU8(Buf, 0x8Bu);
+            RawDogEmitU8(Buf, 0x94u);
+            RawDogEmitU8(Buf, 0x92u);
+            RawDogEmitU32(Buf, (uint32_t)(int32_t)Assigned2Delta);
+        } else {
+            X64EmitMovImm64(Buf, X64_RCX, Spec->Assigned2Base);
+            // mov edx, dword [rcx + rdx*4] -> 8B 14 91
+            RawDogEmitU8(Buf, 0x8Bu);
+            RawDogEmitU8(Buf, 0x14u);
+            RawDogEmitU8(Buf, 0x91u);
+        }
+
         // mov eax, dword [r10 + rax*4] -> 41 8B 04 82
         RawDogEmitU8(Buf, 0x41u);
         RawDogEmitU8(Buf, 0x8Bu);
         RawDogEmitU8(Buf, 0x04u);
         RawDogEmitU8(Buf, 0x82u);
 
-        if (!Spec->UseBipartite || Assigned2Delta == 0) {
-            // add eax, dword [r10 + rdx*4] -> 41 03 04 92
-            RawDogEmitU8(Buf, 0x41u);
-            RawDogEmitU8(Buf, 0x03u);
-            RawDogEmitU8(Buf, 0x04u);
-            RawDogEmitU8(Buf, 0x92u);
-        } else if (UseDisp32ForV2) {
-            // add eax, dword [r10 + rdx*4 + disp32] -> 41 03 84 92 <disp32>
-            RawDogEmitU8(Buf, 0x41u);
-            RawDogEmitU8(Buf, 0x03u);
-            RawDogEmitU8(Buf, 0x84u);
-            RawDogEmitU8(Buf, 0x92u);
-            RawDogEmitU32(Buf, (uint32_t)(int32_t)Assigned2Delta);
-        } else {
-            X64EmitMovImm64(Buf, X64_RCX, Spec->Assigned2Base);
-            // add eax, dword [rcx + rdx*4] -> 03 04 91
-            RawDogEmitU8(Buf, 0x03u);
-            RawDogEmitU8(Buf, 0x04u);
-            RawDogEmitU8(Buf, 0x91u);
-        }
+        // add eax, edx -> 01 D0
+        RawDogEmitU8(Buf, 0x01u);
+        RawDogEmitU8(Buf, 0xD0u);
     } else {
-        // movzx eax, word [r10 + rax*2] -> 41 0F B7 04 42
-        RawDogEmitU8(Buf, 0x41u);
-        RawDogEmitU8(Buf, 0x0Fu);
-        RawDogEmitU8(Buf, 0xB7u);
-        RawDogEmitU8(Buf, 0x04u);
-        RawDogEmitU8(Buf, 0x42u);
-
-        if (!Spec->UseBipartite || Assigned2Delta == 0) {
+        if (!DistinctBank2) {
             // movzx edx, word [r10 + rdx*2] -> 41 0F B7 14 52
             RawDogEmitU8(Buf, 0x41u);
             RawDogEmitU8(Buf, 0x0Fu);
             RawDogEmitU8(Buf, 0xB7u);
             RawDogEmitU8(Buf, 0x14u);
             RawDogEmitU8(Buf, 0x52u);
+        } else if (RcxHasAssigned2Base) {
+            // movzx edx, word [rcx + rdx*2] -> 0F B7 14 51
+            RawDogEmitU8(Buf, 0x0Fu);
+            RawDogEmitU8(Buf, 0xB7u);
+            RawDogEmitU8(Buf, 0x14u);
+            RawDogEmitU8(Buf, 0x51u);
         } else if (UseDisp32ForV2) {
             // movzx edx, word [r10 + rdx*2 + disp32] -> 41 0F B7 94 52 <disp32>
             RawDogEmitU8(Buf, 0x41u);
@@ -704,6 +719,13 @@ X64EmitLookupAndCombineFromRaxRdx(
             RawDogEmitU8(Buf, 0x51u);
         }
 
+        // movzx eax, word [r10 + rax*2] -> 41 0F B7 04 42
+        RawDogEmitU8(Buf, 0x41u);
+        RawDogEmitU8(Buf, 0x0Fu);
+        RawDogEmitU8(Buf, 0xB7u);
+        RawDogEmitU8(Buf, 0x04u);
+        RawDogEmitU8(Buf, 0x42u);
+
         // add eax, edx -> 01 D0
         RawDogEmitU8(Buf, 0x01u);
         RawDogEmitU8(Buf, 0xD0u);
@@ -717,6 +739,16 @@ X64EmitLookupAndCombineFromRaxRdx(
         RawDogEmitU8(Buf, 0xB7u);
         RawDogEmitU8(Buf, 0xC0u);
     }
+}
+
+static
+VOID
+X64EmitLookupAndCombineFromRaxRdx(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ PCRAWDOG_EMIT_SPEC Spec
+    )
+{
+    X64EmitLookupAndCombineFromRaxRdxEx(Buf, Spec, FALSE);
 }
 
 //
@@ -1356,9 +1388,14 @@ X64EmitVectorSubChunkBody(
     X64EmitVecStoreToRspOffset(Buf, 2u, 64u, SimdWidth);
 
     for (Lane = 0; Lane < SimdWidth; Lane++) {
-        X64EmitLoadRspDispToReg32(Buf, X64_RAX, Lane * 4u);
         X64EmitLoadRspDispToReg32(Buf, X64_RDX, 64u + Lane * 4u);
-        X64EmitLookupAndCombineFromRaxRdx(Buf, Spec);
+        X64EmitLoadRspDispToReg32(Buf, X64_RAX, Lane * 4u);
+        X64EmitLookupAndCombineFromRaxRdxEx(
+            Buf,
+            Spec,
+            (BOOLEAN)(Spec->UseBipartite &&
+                      Spec->Assigned2Base != Spec->AssignedBase)
+        );
         X64EmitStoreEaxToR9Disp(Buf, BaseDispBytes + Lane * 4u);
     }
 }
@@ -1495,6 +1532,9 @@ RawDogEmitVectorFixedPtr(
                 : VectorWidth;
         X64EmitMovImm64(&Buf, X64_R10, Spec->AssignedBase);
         X64EmitVectorSeedBroadcasts(&Buf, Spec, SimdWidth, UseAvx2ForX4);
+        if (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase) {
+            X64EmitMovImm64(&Buf, X64_RCX, Spec->Assigned2Base);
+        }
         X64EmitVectorChunkBody(&Buf, Spec, VectorWidth, Isa);
     }
 
@@ -1623,6 +1663,9 @@ RawDogEmitIndex32Batch(
                     ? 8u
                     : VectorWidth;
             X64EmitVectorSeedBroadcasts(&Buf, Spec, SimdWidth, UseAvx2ForX4);
+        }
+        if (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase) {
+            X64EmitMovImm64(&Buf, X64_RCX, Spec->Assigned2Base);
         }
 
         VecLoopTop = Buf.Length;
@@ -2364,13 +2407,13 @@ A64EmitLookupAndCombineW3W4(
         (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase) ? 10u : 9u;
 
     if (!Spec->UseAssigned16) {
-        // ldr w3, [x9, w3, uxtw #2]; ldr w4, [xBase2, w4, uxtw #2]
-        RawDogEmitU32(Buf, 0xB8605800u | (3u << 16) | (9u << 5) | 3u);
+        // Issue cold/wide Bank 2 load FIRST: ldr w4, [xBase2, w4, uxtw #2]; ldr w3, [x9, w3, uxtw #2]
         RawDogEmitU32(Buf, 0xB8605800u | (4u << 16) | (Base2Reg << 5) | 4u);
+        RawDogEmitU32(Buf, 0xB8605800u | (3u << 16) | (9u << 5) | 3u);
     } else {
-        // ldrh w3, [x9, w3, uxtw #1]; ldrh w4, [xBase2, w4, uxtw #1]
-        RawDogEmitU32(Buf, 0x78605800u | (3u << 16) | (9u << 5) | 3u);
+        // Issue cold/wide Bank 2 load FIRST: ldrh w4, [xBase2, w4, uxtw #1]; ldrh w3, [x9, w3, uxtw #1]
         RawDogEmitU32(Buf, 0x78605800u | (4u << 16) | (Base2Reg << 5) | 4u);
+        RawDogEmitU32(Buf, 0x78605800u | (3u << 16) | (9u << 5) | 3u);
     }
 
     A64EmitAdd32(Buf, 3u, 3u, 4u);

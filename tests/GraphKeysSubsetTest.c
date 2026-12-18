@@ -1918,6 +1918,272 @@ End:
     return Status;
 }
 
+static
+INT
+TestEndpointLocalityCoverageAndSkew(
+    VOID
+    )
+{
+    ULONG Index;
+    ULONGLONG Skewed32;
+    ULONGLONG Skewed16;
+    ULONGLONG Half32;
+    ULONGLONG Half16;
+    ULONGLONG ScoreBefore;
+    ULONGLONG ScoreAfter;
+    ULONG UsedBefore;
+    ULONG EpUsedBefore;
+    ULONG EpEmptyBefore;
+    ULONG SameLineBefore;
+    DOUBLE WinBefore;
+    DOUBLE HwScoreBefore;
+    GRAPH Graph32;
+    GRAPH Graph32Avx;
+    GRAPH Graph16;
+    PASSIGNED_MEMORY_COVERAGE Cov32;
+    PASSIGNED_MEMORY_COVERAGE Cov32Avx;
+    PASSIGNED16_MEMORY_COVERAGE Cov16;
+#if defined(_MSC_VER)
+    __declspec(align(32)) static ASSIGNED Assigned32[64];
+    __declspec(align(32)) static ASSIGNED16 Assigned16[128];
+#else
+    static ASSIGNED Assigned32[64] __attribute__((aligned(32)));
+    static ASSIGNED16 Assigned16[128] __attribute__((aligned(32)));
+#endif
+    ASSIGNED_PAGE_COUNT Page32[1];
+    ASSIGNED_LARGE_PAGE_COUNT LargePage32[1];
+    ASSIGNED_CACHE_LINE_COUNT Line32[4];
+    ASSIGNED_PAGE_COUNT Page32Avx[1];
+    ASSIGNED_LARGE_PAGE_COUNT LargePage32Avx[1];
+    ASSIGNED_CACHE_LINE_COUNT Line32Avx[4];
+    ASSIGNED16_PAGE_COUNT Page16[1];
+    ASSIGNED16_LARGE_PAGE_COUNT LargePage16[1];
+    ASSIGNED16_CACHE_LINE_COUNT Line16[4];
+    VERTEX_PAIR Pairs32[3];
+    VERTEX16_PAIR Pairs16[3];
+
+    //
+    // 1. Verify PhChm01ComputeCacheSkewedFastRangeVertices places Bank 2 at
+    //    +33 cache lines (+2,112 bytes mod 4,096) for both 32-bit and 16-bit.
+    //
+
+    Skewed32 = PhChm01ComputeCacheSkewedFastRangeVertices(31016u, FALSE);
+    Half32 = Skewed32 >> 1ULL;
+    if (((Half32 * sizeof(ULONG)) & 4095ULL) != 2112ULL) {
+        return 81;
+    }
+
+    Skewed16 = PhChm01ComputeCacheSkewedFastRangeVertices(31016u, TRUE);
+    Half16 = Skewed16 >> 1ULL;
+    if (((Half16 * sizeof(USHORT)) & 4095ULL) != 2112ULL) {
+        return 82;
+    }
+
+    //
+    // 2. Build a 4-cache-line 32-bit bipartite graph (64 vertices = 256 bytes)
+    //    with 3 keys:
+    //      Key 0 -> (0, 5)   [both in cache line 0 -> SameCacheLine]
+    //      Key 1 -> (5, 32)  [line 0 and line 2; vertex 32 is a 0-valued root!]
+    //      Key 2 -> (16, 17) [both in cache line 1 -> SameCacheLine]
+    //
+    //    Assigned[0]=0, Assigned[5]=0 (Wait: Key 0 = 0, Key 1 = 0? Let's make
+    //    Assigned[0]=1, Assigned[5]=0 (0-valued root), Assigned[32]=0 -> no,
+    //    Key 0 = 1 (1+0), Key 1 = 0 (0+0 -> vertex 32 in line 2 has 0!),
+    //    Key 2 = 2 (Assigned[16]=2, Assigned[17]=0).
+    //    Notice cache line 2 (vertices 32..47) is ALL ZEROS, so legacy
+    //    NumberOfUsedCacheLines only sees 2 used lines (lines 0 and 1), while
+    //    endpoint-true NumberOfEndpointUsedCacheLines sees 3 lines (0, 1, 2)!
+    //
+
+    memset(Assigned32, 0, sizeof(Assigned32));
+    memset(Page32, 0, sizeof(Page32));
+    memset(LargePage32, 0, sizeof(LargePage32));
+    memset(Line32, 0, sizeof(Line32));
+    memset(&Graph32, 0, sizeof(Graph32));
+
+    Assigned32[0] = 1u;
+    Assigned32[5] = 0u;
+    Assigned32[32] = 0u;
+    Assigned32[16] = 2u;
+    Assigned32[17] = 0u;
+
+    Pairs32[0].Vertex1 = 0u;
+    Pairs32[0].Vertex2 = 5u;
+    Pairs32[1].Vertex1 = 5u;
+    Pairs32[1].Vertex2 = 32u;
+    Pairs32[2].Vertex1 = 16u;
+    Pairs32[2].Vertex2 = 17u;
+
+    Graph32.NumberOfKeys = 3u;
+    Graph32.NumberOfVertices = 64u;
+    Graph32.Assigned = Assigned32;
+    Graph32.VertexPairs = Pairs32;
+    Cov32 = &Graph32.AssignedMemoryCoverage;
+    Cov32->TotalNumberOfPages = 1u;
+    Cov32->TotalNumberOfLargePages = 1u;
+    Cov32->TotalNumberOfCacheLines = 4u;
+    Cov32->TotalNumberOfGpuSectors = 8u;
+    Cov32->TotalNumberOfGpuCacheLines = 2u;
+    Cov32->NumberOfAssignedPerPage = Page32;
+    Cov32->NumberOfAssignedPerLargePage = LargePage32;
+    Cov32->NumberOfAssignedPerCacheLine = Line32;
+
+    GraphCalculateAssignedMemoryCoverage(&Graph32);
+
+    if (Cov32->NumberOfUsedCacheLines != 2u ||
+        Cov32->NumberOfEndpointUsedCacheLines != 3u ||
+        Cov32->NumberOfEndpointEmptyCacheLines != 1u ||
+        Cov32->NumberOfKeysWithVerticesMappingToSameCacheLine != 2u ||
+        Cov32->L1dSetConflictOverflowSquared != 0u) {
+        return 83;
+    }
+
+    if (HostSupportsAvx2()) {
+        memset(Page32Avx, 0, sizeof(Page32Avx));
+        memset(LargePage32Avx, 0, sizeof(LargePage32Avx));
+        memset(Line32Avx, 0, sizeof(Line32Avx));
+        memset(&Graph32Avx, 0, sizeof(Graph32Avx));
+
+        Graph32Avx.NumberOfKeys = 3u;
+        Graph32Avx.NumberOfVertices = 64u;
+        Graph32Avx.Assigned = Assigned32;
+        Graph32Avx.VertexPairs = Pairs32;
+        Cov32Avx = &Graph32Avx.AssignedMemoryCoverage;
+        Cov32Avx->TotalNumberOfPages = 1u;
+        Cov32Avx->TotalNumberOfLargePages = 1u;
+        Cov32Avx->TotalNumberOfCacheLines = 4u;
+        Cov32Avx->TotalNumberOfGpuSectors = 8u;
+        Cov32Avx->TotalNumberOfGpuCacheLines = 2u;
+        Cov32Avx->NumberOfAssignedPerPage = Page32Avx;
+        Cov32Avx->NumberOfAssignedPerLargePage = LargePage32Avx;
+        Cov32Avx->NumberOfAssignedPerCacheLine = Line32Avx;
+
+        GraphCalculateAssignedMemoryCoverage_AVX2(&Graph32Avx);
+
+        if (Cov32Avx->NumberOfEndpointUsedCacheLines !=
+                Cov32->NumberOfEndpointUsedCacheLines ||
+            Cov32Avx->NumberOfEndpointEmptyCacheLines !=
+                Cov32->NumberOfEndpointEmptyCacheLines ||
+            Cov32Avx->NumberOfKeysWithVerticesMappingToSameCacheLine !=
+                Cov32->NumberOfKeysWithVerticesMappingToSameCacheLine ||
+            Cov32Avx->WindowedEndpointCacheLines !=
+                Cov32->WindowedEndpointCacheLines ||
+            Cov32Avx->HardwareLocalityScore !=
+                Cov32->HardwareLocalityScore) {
+            return 84;
+        }
+    }
+
+    //
+    // 3. Apply a +t/-t assignment shift / tree reroot on component {0, 5, 32}:
+    //      Assigned[0] = 0, Assigned[5] = 1, Assigned[32] = 2 (mod 3: 0+1=1,
+    //      1+2=3===0 mod 3) -> every vertex 5, 32, 16, 17 now becomes non-zero!
+    //    Legacy NumberOfUsedCacheLines & Score change, while every endpoint
+    //    locality metric remains bit-for-bit identical!
+    //
+
+    UsedBefore = Cov32->NumberOfUsedCacheLines;
+    ScoreBefore = Cov32->Score;
+    EpUsedBefore = Cov32->NumberOfEndpointUsedCacheLines;
+    EpEmptyBefore = Cov32->NumberOfEndpointEmptyCacheLines;
+    SameLineBefore = Cov32->NumberOfKeysWithVerticesMappingToSameCacheLine;
+    WinBefore = Cov32->WindowedEndpointCacheLines;
+    HwScoreBefore = Cov32->HardwareLocalityScore;
+
+    Assigned32[0] = 0u;
+    Assigned32[5] = 1u;
+    Assigned32[32] = 2u;
+    Assigned32[16] = 1u;
+    Assigned32[17] = 1u;
+
+    memset(Page32, 0, sizeof(Page32));
+    memset(LargePage32, 0, sizeof(LargePage32));
+    memset(Line32, 0, sizeof(Line32));
+    memset(Cov32, 0, sizeof(*Cov32));
+    Cov32->TotalNumberOfPages = 1u;
+    Cov32->TotalNumberOfLargePages = 1u;
+    Cov32->TotalNumberOfCacheLines = 4u;
+    Cov32->TotalNumberOfGpuSectors = 8u;
+    Cov32->TotalNumberOfGpuCacheLines = 2u;
+    Cov32->NumberOfAssignedPerPage = Page32;
+    Cov32->NumberOfAssignedPerLargePage = LargePage32;
+    Cov32->NumberOfAssignedPerCacheLine = Line32;
+
+    GraphCalculateAssignedMemoryCoverage(&Graph32);
+    ScoreAfter = Cov32->Score;
+
+    if (Cov32->NumberOfUsedCacheLines == UsedBefore ||
+        ScoreAfter == ScoreBefore ||
+        Cov32->NumberOfEndpointUsedCacheLines != EpUsedBefore ||
+        Cov32->NumberOfEndpointEmptyCacheLines != EpEmptyBefore ||
+        Cov32->NumberOfKeysWithVerticesMappingToSameCacheLine !=
+            SameLineBefore ||
+        Cov32->WindowedEndpointCacheLines != WinBefore ||
+        Cov32->HardwareLocalityScore != HwScoreBefore) {
+        return 85;
+    }
+
+    //
+    // 4. Verify Assigned16 endpoint locality calculation (32 elements/line).
+    //
+
+    memset(Assigned16, 0, sizeof(Assigned16));
+    memset(Page16, 0, sizeof(Page16));
+    memset(LargePage16, 0, sizeof(LargePage16));
+    memset(Line16, 0, sizeof(Line16));
+    memset(&Graph16, 0, sizeof(Graph16));
+
+    Assigned16[0] = 1u;
+    Assigned16[32] = 2u;
+    Pairs16[0].Vertex1 = 0u;
+    Pairs16[0].Vertex2 = 10u;
+    Pairs16[1].Vertex1 = 10u;
+    Pairs16[1].Vertex2 = 64u;
+    Pairs16[2].Vertex1 = 32u;
+    Pairs16[2].Vertex2 = 40u;
+
+    for (Index = 0; Index < 3u; Index++) {
+        if (Pairs16[Index].Vertex2 >= 128u) {
+            return 86;
+        }
+    }
+
+    Graph16.Flags.UsingAssigned16 = TRUE;
+    Graph16.NumberOfKeys = 3u;
+    Graph16.NumberOfVertices = 128u;
+    Graph16.Assigned16 = Assigned16;
+    Graph16.Vertex16Pairs = Pairs16;
+    Cov16 = &Graph16.Assigned16MemoryCoverage;
+    Cov16->TotalNumberOfPages = 1u;
+    Cov16->TotalNumberOfLargePages = 1u;
+    Cov16->TotalNumberOfCacheLines = 4u;
+    Cov16->TotalNumberOfGpuSectors = 8u;
+    Cov16->TotalNumberOfGpuCacheLines = 2u;
+    Cov16->NumberOfAssignedPerPage = Page16;
+    Cov16->NumberOfAssignedPerLargePage = LargePage16;
+    Cov16->NumberOfAssignedPerCacheLine = Line16;
+
+    GraphCalculateAssigned16MemoryCoverage(&Graph16);
+
+    if (Cov16->NumberOfUsedCacheLines != 2u ||
+        Cov16->NumberOfEndpointUsedCacheLines != 3u ||
+        Cov16->NumberOfEndpointEmptyCacheLines != 1u ||
+        Cov16->NumberOfKeysWithVerticesMappingToSameCacheLine != 2u) {
+        return 87;
+    }
+
+    if (!DoesBestCoverageTypeUseDouble(
+            BestCoverageTypeLowestWindowedEndpointCacheLinesId) ||
+        !DoesBestCoverageTypeUseDouble(
+            BestCoverageTypeHighestHardwareLocalityScoreId) ||
+        DoesBestCoverageTypeUseDouble(
+            BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId)) {
+        return 88;
+    }
+
+    return 0;
+}
+
 INT
 main(
     VOID
@@ -1955,5 +2221,10 @@ main(
         return Status;
     }
 
-    return TestSeedMaskContextReuse();
+    Status = TestSeedMaskContextReuse();
+    if (Status != 0) {
+        return Status;
+    }
+
+    return TestEndpointLocalityCoverageAndSkew();
 }

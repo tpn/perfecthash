@@ -1692,6 +1692,20 @@ Return Value:
             Context->State.BestMemoryCoverageForKeysSubset = TRUE;
         }
 
+        if (DoesBestCoverageTypeRequireHostVertexPairs(
+                Context->BestCoverageType)) {
+            if (Context->KeysSubset != NULL) {
+                Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
+                goto Error;
+            }
+            if (Table->AlgorithmId == PerfectHashChm02AlgorithmId &&
+                CuConcurrency != NULL &&
+                CuConcurrency->AsULong > 0) {
+                Result = PH_E_NOT_IMPLEMENTED;
+                goto Error;
+            }
+        }
+
     } else {
 
         //

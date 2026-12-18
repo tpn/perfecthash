@@ -66,8 +66,8 @@ Return Value:
             goto Error;
         }
         Assigned = Table->Assigned;
-        Vertex1 = Assigned[Hash.LowPart];
         Vertex2 = Assigned[Hash.HighPart];
+        Vertex1 = Assigned[Hash.LowPart];
         *Index = (ULONG)((Vertex1 + Vertex2) & TableInfo->IndexMask);
         return S_OK;
     }
@@ -149,8 +149,8 @@ Routine Description:
             goto Error;
         }
         Assigned = Table->Assigned16;
-        Vertex1 = Assigned[Pair32.LowPart];
         Vertex2 = Assigned[Pair32.HighPart];
+        Vertex1 = Assigned[Pair32.LowPart];
         Combined = (ULONG)Vertex1 + (ULONG)Vertex2;
         *Index = Combined & TableInfo->IndexMask;
         return S_OK;

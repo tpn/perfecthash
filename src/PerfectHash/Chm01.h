@@ -194,6 +194,48 @@ PhChm01ComputeInitialFastRangeVertices(
     return (Half << 1ULL);
 }
 
+//
+// Computes a cache-set-skewed FastRange vertex count (2 * HalfVertices) such
+// that Bank 2 starts at an odd +33 cache-line (2,112-byte = half-L1d + 1 set)
+// offset mod 4,096 relative to Bank 1 when total size exceeds L1d (32 KiB),
+// preventing systematic L1d set and Zen 4 linear-address uTag aliasing between
+// Bank 1 [0, Half) and Bank 2 [Half, 2 * Half) with zero padding overhead.
+//
+// N.B. Staged as an opt-in replacement for PhChm01ComputeInitialFastRangeVertices
+//      so persisted .pht1 default table-dimension expectations remain unchanged
+//      unless cache-skewed FastRange sizing is explicitly requested.
+//
+
+FORCEINLINE
+ULONGLONG
+PhChm01ComputeCacheSkewedFastRangeVertices(
+    _In_ ULONG NumberOfKeys,
+    _In_ BOOLEAN UsingAssigned16
+    )
+{
+    ULONGLONG TotalVertices;
+    ULONGLONG Half;
+    ULONGLONG PageElements;
+    ULONGLONG TargetResidue;
+    ULONGLONG CurrentResidue;
+
+    TotalVertices = PhChm01ComputeInitialFastRangeVertices(NumberOfKeys);
+    Half = TotalVertices >> 1ULL;
+    PageElements = UsingAssigned16 ? 2048ULL : 1024ULL;
+    TargetResidue = UsingAssigned16 ? 1056ULL : 528ULL;
+
+    if (Half >= (PageElements >> 1ULL)) {
+        CurrentResidue = Half & (PageElements - 1ULL);
+        if (CurrentResidue <= TargetResidue) {
+            Half += (TargetResidue - CurrentResidue);
+        } else {
+            Half += (PageElements - CurrentResidue + TargetResidue);
+        }
+    }
+
+    return (Half << 1ULL);
+}
+
 FORCEINLINE
 ULONGLONG
 PhChm01GrowFastRangeVertices(
