@@ -131,6 +131,19 @@ RawDogEmitPilotBatch(
     _In_ ULONG VectorWidth,
     _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
     _In_ BOOLEAN Prefetch,
+    _Out_ PRAWDOG_PILOT_CODE Code
+    );
+
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+_Must_inspect_result_
+HRESULT
+RawDogEmitPilotBatchEx(
+    _In_ const struct _PH_PILOT_MPHF_TABLE *Table,
+    _In_ ULONG VectorWidth,
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    _In_ BOOLEAN Prefetch,
     _In_ BOOLEAN DeepPrefetch,
     _Out_ PRAWDOG_PILOT_CODE Code
     );

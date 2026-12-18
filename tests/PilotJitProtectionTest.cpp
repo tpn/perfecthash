@@ -52,15 +52,18 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
     PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendLlvmJit;
     uint32_t Width = 0;
     auto Compile = [&](PH_ONLINE_JIT_BACKEND Target, uint32_t Flags = 0,
-                       bool Deny = true) {
+                       bool Deny = true, uint32_t Requested = 16) {
         DenyExecute = Deny;
         const auto Status = PhOnlineJitCompileTableEx(
-            Context, Table, Target, 16, PhOnlineJitMaxIsaAuto, Flags,
+            Context, Table, Target, Requested, PhOnlineJitMaxIsaAuto, Flags,
             &Backend, &Width);
         if (Status == PH_E_SYSTEM_CALL_FAILED) {
             EXPECT_EQ(errno, EACCES);
         }
-        EXPECT_FALSE(DenyExecute) << "Missing execute permission request";
+        if (Status != PH_E_NOT_IMPLEMENTED ||
+            !(Flags & PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH)) {
+            EXPECT_FALSE(DenyExecute) << "Missing execute permission request";
+        }
         DenyExecute = false;
         return Status;
     };
@@ -79,6 +82,12 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
         Owner(Table, PhOnlineJitReleaseTable);
     ASSERT_EQ(Probe(Expected), S_OK);
 
+    constexpr auto Deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
+    const auto Denied = Compile(PhOnlineJitBackendAuto, Deep, true, 0);
+    ASSERT_TRUE(Denied == PH_E_SYSTEM_CALL_FAILED ||
+                Denied == PH_E_NOT_IMPLEMENTED);
+    EXPECT_EQ(Table->PilotBatch, nullptr);
+    EXPECT_FALSE(Table->UsePrefetchBatch);
     ASSERT_EQ(Compile(PhOnlineJitBackendAuto), S_OK);
     EXPECT_EQ(Backend, PhOnlineJitBackendAuto);
     EXPECT_EQ(Width, 1u);
@@ -98,6 +107,7 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
     EXPECT_EQ(Compile(PhOnlineJitBackendAuto,
                       PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH),
               PH_E_SYSTEM_CALL_FAILED);
+    EXPECT_EQ(Compile(PhOnlineJitBackendAuto, Deep, true, 0), Denied);
     EXPECT_FALSE(Table->UsePrefetchBatch);
     ASSERT_EQ(Table->PilotBatch, Installed);
     Actual.fill(UINT32_MAX);

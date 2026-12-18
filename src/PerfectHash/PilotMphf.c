@@ -2262,7 +2262,8 @@ PhPilotResolveBatch(
                                             Table->SlotsPerPart);
         Slot = (uint64_t)Ring[Index].Part * Table->SlotsPerPart + Relative;
         Slots[Index] = PH_PILOT_LIKELY(Slot < Table->NumberOfKeys) ?
-                       (uint32_t)Slot : Table->Remap[Slot - Table->NumberOfKeys];
+                       (uint32_t)Slot :
+                       Table->Remap[Slot - Table->NumberOfKeys];
     }
 }
 

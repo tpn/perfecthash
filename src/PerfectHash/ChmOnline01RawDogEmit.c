@@ -338,6 +338,30 @@ RawDogFinalizePilotCode(
     return S_OK;
 }
 
+//
+// The full and online shared libraries can coexist in one process.
+// Keep the original five-argument symbol callable when the ELF loader
+// binds an older library's call to this copy of the emitter.
+//
+
+_Use_decl_annotations_
+HRESULT
+RawDogEmitPilotBatch(
+    const PH_PILOT_MPHF_TABLE *Table,
+    ULONG VectorWidth,
+    PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    BOOLEAN Prefetch,
+    PRAWDOG_PILOT_CODE Code
+    )
+{
+    return RawDogEmitPilotBatchEx(Table,
+                                  VectorWidth,
+                                  Isa,
+                                  Prefetch,
+                                  FALSE,
+                                  Code);
+}
+
 _Use_decl_annotations_
 VOID
 RawDogFreePilotCode(
@@ -2090,7 +2114,7 @@ X64EmitPilotBuckets(
 
 _Use_decl_annotations_
 HRESULT
-RawDogEmitPilotBatch(
+RawDogEmitPilotBatchEx(
     const PH_PILOT_MPHF_TABLE *Table,
     ULONG VectorWidth,
     PERFECT_HASH_JIT_MAX_ISA_ID Isa,
@@ -3209,7 +3233,7 @@ A64EmitPilotBatch(
 
 _Use_decl_annotations_
 HRESULT
-RawDogEmitPilotBatch(
+RawDogEmitPilotBatchEx(
     const PH_PILOT_MPHF_TABLE *Table,
     ULONG VectorWidth,
     PERFECT_HASH_JIT_MAX_ISA_ID Isa,

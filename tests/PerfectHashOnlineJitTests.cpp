@@ -19,6 +19,11 @@
 #include <unordered_set>
 #include <vector>
 
+#if defined(__aarch64__) && defined(__linux__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
+
 namespace {
 
 #ifndef PERFECTHASH_TEST_BUILD_LIB_DIR
@@ -115,6 +120,65 @@ HRESULT STDAPICALLTYPE ScriptedCompileTable(
 
 }  // namespace
 
+#if defined(PH_HAS_RAWDOG_JIT)
+#if defined(__ELF__)
+// Model an older library already in global scope. Any new six-argument
+// call bound to this five-argument symbol would treat a flag as a pointer.
+// Fail safely if the shared library routes pilot compilation here.
+struct _RAWDOG_PILOT_CODE;
+extern "C" __attribute__((visibility("default"))) HRESULT
+RawDogEmitPilotBatch(const _PH_PILOT_MPHF_TABLE *, ULONG,
+                     PERFECT_HASH_JIT_MAX_ISA_ID, BOOLEAN,
+                     _RAWDOG_PILOT_CODE *) {
+  ADD_FAILURE() << "Bound pilot compilation to the legacy ELF symbol";
+  return E_FAIL;
+}
+#endif
+
+// Check the cap and the host independently of the last installed probe.
+static bool SupportsPilotD32(PH_ONLINE_JIT_MAX_ISA cap) {
+#if defined(_M_X64) || defined(__x86_64__)
+  if (cap != PhOnlineJitMaxIsaAuto && cap != PhOnlineJitMaxIsaAvx2 &&
+      cap != PhOnlineJitMaxIsaAvx512) {
+    return false;
+  }
+#if defined(_MSC_VER)
+  return IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) != FALSE;
+#else
+  __builtin_cpu_init();
+  return __builtin_cpu_supports("avx2") != 0;
+#endif
+#elif defined(_M_ARM64) || (defined(__aarch64__) && defined(__ARM_NEON))
+  if (cap >= PhOnlineJitMaxIsaAvx && cap <= PhOnlineJitMaxIsaAvx512) {
+    return false;
+  }
+  // Explicit SVE2 uses a different schedule when available.
+#if defined(_WIN32)
+  // Use the feature IDs even when building with a pre-SVE Windows SDK.
+  constexpr DWORD sve = 46;
+  constexpr DWORD sve2 = 47;
+  if (cap == PhOnlineJitMaxIsaSve2 && IsProcessorFeaturePresent(sve) &&
+      IsProcessorFeaturePresent(sve2)) {
+    return false;
+  }
+  return IsProcessorFeaturePresent(PF_ARM_NEON_INSTRUCTIONS_AVAILABLE) != FALSE;
+#elif defined(__linux__)
+#if defined(HWCAP_SVE) && defined(HWCAP2_SVE2)
+  if (cap == PhOnlineJitMaxIsaSve2 && (getauxval(AT_HWCAP) & HWCAP_SVE) &&
+      (getauxval(AT_HWCAP2) & HWCAP2_SVE2)) {
+    return false;
+  }
+#endif
+  return (getauxval(AT_HWCAP) & HWCAP_ASIMD) != 0;
+#else
+  return true;
+#endif
+#else
+  return false;
+#endif
+}
+#endif
+
 template <typename Key, typename Entry, typename Create, typename Index,
           typename Lookup>
 static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
@@ -122,14 +186,17 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   SCOPED_TRACE(sizeof(Key));
   SCOPED_TRACE(flags);
   const bool pilot = (flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0;
-  constexpr size_t count = 257;
+  // Use multiple CompactPilot parts and non-power-of-two CHM key counts.
+  const size_t count = pilot ? 262144 : 257;
   std::vector<Key> keys(count), ordered(count);
   for (size_t i = 0; i < count; ++i) {
     keys[i] = static_cast<Key>(pilot ? i * 0x9e3779b97f4a7c15ULL : 2 * i + 1);
   }
   if constexpr (sizeof(Key) == 8) {
     if (!pilot) {
-      keys = MakeDownsized64Keys(count);
+      // Skip projected zero, which collides in conventional CHM.
+      keys = MakeDownsized64Keys(count + 1);
+      keys.erase(keys.begin());
     }
   }
   std::sort(keys.begin(), keys.end());
@@ -202,6 +269,9 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   EXPECT_EQ(lookup(raw, nullptr, 1, &verify, &output), E_INVALIDARG);
   EXPECT_EQ(lookup(raw, input, 1, nullptr, &output), E_INVALIDARG);
   EXPECT_EQ(lookup(raw, input, 1, &verify, nullptr), E_INVALIDARG);
+  for (size_t n : {SIZE_MAX / sizeof(Key) + 1, SIZE_MAX}) {
+    EXPECT_EQ(lookup(raw, input, n, &verify, &output), E_INVALIDARG);
+  }
   const auto wrong = sizeof(Key) == 8
       ? PhOnlineJitLookup32Batch(raw, nullptr, 0, nullptr, nullptr)
       : PhOnlineJitLookup64Batch(raw, nullptr, 0, nullptr, nullptr);
@@ -213,6 +283,46 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
       {count, nullptr, rows.data(), entries.data(), nullptr}};
   for (const auto &bad : invalid) {
     EXPECT_EQ(lookup(raw, input, 1, &bad, &output), E_INVALIDARG);
+  }
+
+  if ((flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) && sizeof(Key) == 4) {
+    // Locate a miss beyond the last slot. Put the end of each verification
+    // array directly against a guard page to catch out-of-range loads.
+    Key miss = 0;
+    uint32_t slot = 0;
+    for (; miss < 65536; ++miss) {
+      ASSERT_GE(index(raw, miss, &slot), 0);
+      if (slot >= count) {
+        break;
+      }
+    }
+    ASSERT_GE(slot, count);
+    SYSTEM_INFO system{};
+    GetSystemInfo(&system);
+    const size_t page = system.dwPageSize;
+    ASSERT_GE(page, count * sizeof(Entry));
+    auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
+    std::unique_ptr<BYTE, decltype(release)> memory(
+        static_cast<BYTE *>(VirtualAlloc(
+            nullptr, 4 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
+        release);
+    ASSERT_NE(memory, nullptr);
+    DWORD old = 0;
+    auto *end = memory.get() + page;
+    auto *tag_end = end + 2 * page;
+    ASSERT_TRUE(VirtualProtect(end, page, PAGE_NOACCESS, &old));
+    ASSERT_TRUE(VirtualProtect(tag_end, page, PAGE_NOACCESS, &old));
+    auto *packed = reinterpret_cast<Entry *>(end - count * sizeof(Entry));
+    auto *tag = tag_end - count;
+    std::copy(entries.begin(), entries.end(), packed);
+    std::copy(tags.begin(), tags.end(), tag);
+    PH_ONLINE_JIT_VERIFY guarded{count, nullptr, nullptr, packed, tag};
+    for (bool tagged : {false, true}) {
+      guarded.Tags = tagged ? tag : nullptr;
+      output = 0;
+      ASSERT_EQ(lookup(raw, &miss, 1, &guarded, &output), S_OK);
+      EXPECT_EQ(output, UINT32_MAX);
+    }
   }
 
   const auto check_layouts = [&] {
@@ -246,6 +356,24 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
                   PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, nullptr, nullptr),
               0);
     check_layouts();
+
+    // Automatic width must also honor D32 for packed lookups. Tagged
+    // and split lookups on the same table still use the portable path.
+    const bool available = SupportsPilotD32(PhOnlineJitMaxIsaAuto);
+    const auto previous = raw->PilotBatch;
+    uint32_t width = 0;
+    const auto status = PhOnlineJitCompileTableEx(
+        context, raw, PhOnlineJitBackendAuto, 0, PhOnlineJitMaxIsaAuto,
+        PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, nullptr, &width);
+    if (available) {
+      ASSERT_EQ(status, S_OK);
+      EXPECT_EQ(width, 16u);
+      EXPECT_TRUE(raw->PilotHasPrefetch);
+    } else {
+      EXPECT_EQ(status, PH_E_NOT_IMPLEMENTED);
+      EXPECT_EQ(previous, raw->PilotBatch);
+    }
+    check_layouts();
   }
 #endif
 }
@@ -257,7 +385,11 @@ TEST(PerfectHashOnlineJitTests, CheckedBatchLayoutsAndTagCollisions) {
       raw, &PhOnlineJitClose);
   ASSERT_GE(PhOnlineJitSetMaxConcurrency(raw, 1), 0);
   ASSERT_GE(PhOnlineJitSetDeterministicRngSeed(raw, 123456789, 1), 0);
+  static_assert(PH_ONLINE_JIT_TAG8(0) == 0);
+  static_assert(PH_ONLINE_JIT_TAG8(1) == 0x9e);
+  static_assert(PH_ONLINE_JIT_TAG8(UINT64_MAX) == 0x61);
   const uint32_t modes[] = {
+      0u, PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
       PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
       PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
       PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT};
@@ -1092,6 +1224,10 @@ TEST(PerfectHashOnlineJitTests, WideKeyMembership) {
       std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
           table(created, &PhOnlineJitReleaseTable);
       PH_DOWNSIZE_PLAN128 plan{};
+      EXPECT_EQ(PhOnlineJitLookup32Batch(created, nullptr, 0, nullptr, nullptr),
+                PH_E_NOT_IMPLEMENTED);
+      EXPECT_EQ(PhOnlineJitLookup64Batch(created, nullptr, 0, nullptr, nullptr),
+                PH_E_NOT_IMPLEMENTED);
       ASSERT_EQ(PhOnlineJitGetDownsizePlan128(created, &plan), S_OK);
       ASSERT_EQ(plan.OutputBits, pilot ? 64u : 32u);
       if (family == &one_hot) {
@@ -3315,12 +3451,11 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
         PH_ONLINE_JIT_BACKEND backend = PhOnlineJitBackendAuto;
         uint32_t actual = 0;
         const auto previous = raw->PilotBatch;
-        const bool had_prefetch = raw->PilotHasPrefetch;
         const auto status = PhOnlineJitCompileTableEx(
             context, raw, PhOnlineJitBackendRawDogJit, width, cap,
             flag | PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
             &backend, &actual);
-        if (flag == deep && (width != 16 || !had_prefetch)) {
+        if (flag == deep && (width != 16 || !SupportsPilotD32(cap))) {
           EXPECT_EQ(status, width != 16 ? E_INVALIDARG : PH_E_NOT_IMPLEMENTED);
           EXPECT_EQ(previous, raw->PilotBatch);
           continue;

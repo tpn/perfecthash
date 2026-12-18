@@ -2801,7 +2801,7 @@ PhOnlineJitCompileTableEx(
 #if defined(PH_HAS_RAWDOG_JIT)
         Isa = RawDogPilotIsa(Context->Online->Rtl,
                              (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
-        Result = RawDogEmitPilotBatch(
+        Result = RawDogEmitPilotBatchEx(
             Table->PilotTable,
             Width,
             Isa,
@@ -5016,7 +5016,8 @@ PhLookupBatch(
     SIZE_T Done;
     SIZE_T Head;
 
-    if (!Table || (Count && (!Keys || !Rows || !Verify))) {
+    if (!Table || Count > SIZE_MAX / Width ||
+        (Count && (!Keys || !Rows || !Verify))) {
         return E_INVALIDARG;
     }
 
@@ -5140,7 +5141,12 @@ PhOnlineJitLookup32Batch(
     _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
     )
 {
-    return PhLookupBatch(Table, Keys, NumberOfKeys, sizeof(*Keys), Verify, Rows);
+    return PhLookupBatch(Table,
+                         Keys,
+                         NumberOfKeys,
+                         sizeof(*Keys),
+                         Verify,
+                         Rows);
 }
 
 PH_ONLINE_JIT_API
@@ -5153,7 +5159,12 @@ PhOnlineJitLookup64Batch(
     _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
     )
 {
-    return PhLookupBatch(Table, Keys, NumberOfKeys, sizeof(*Keys), Verify, Rows);
+    return PhLookupBatch(Table,
+                         Keys,
+                         NumberOfKeys,
+                         sizeof(*Keys),
+                         Verify,
+                         Rows);
 }
 
 PH_ONLINE_JIT_API
