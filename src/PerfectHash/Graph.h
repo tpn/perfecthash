@@ -2439,6 +2439,8 @@ extern GRAPH_POST_HASH_KEYS GraphPostHashKeys;
     (defined(__aarch64__) && defined(__ARM_NEON))
 #define PH_HAS_ARM64_NEON 1
 extern GRAPH_HASH_KEYS GraphHashKeys_NEON;
+extern GRAPH_HASH_KEYS GraphHashKeysNeonAot;
+extern GRAPH_HASH_KEYS GraphHashKeysNeonRawDog;
 BOOL GraphHasNeon(VOID);
 #endif
 
