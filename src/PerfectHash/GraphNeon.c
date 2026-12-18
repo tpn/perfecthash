@@ -52,6 +52,7 @@ Abstract:
 #include <asm/hwcap.h>
 #include <sched.h>
 #include <sys/auxv.h>
+#include <sys/resource.h>
 #endif
 
 #define PH_NEON_RAWDOG_CACHE_SLOTS 64u
@@ -191,7 +192,7 @@ PhNeonPreferSt2ForAssigned32(
     VOID
     )
 {
-#if defined(PH_LINUX) && defined(HWCAP_CPUID) && \
+#if defined(PH_LINUX) && defined(HWCAP_CPUID) && defined(RUSAGE_THREAD) && \
     (defined(__GNUC__) || defined(__clang__))
     static __thread int CachedCpu = -1;
     static __thread BOOLEAN CachedPreferSt2;
@@ -202,6 +203,8 @@ PhNeonPreferSt2ForAssigned32(
     ULONG Implementer;
     ULONG PartNumber;
     BOOLEAN PreferSt2;
+    struct rusage Before;
+    struct rusage After;
 
     SavedErrno = errno;
     Cpu = sched_getcpu();
@@ -210,6 +213,19 @@ PhNeonPreferSt2ForAssigned32(
         return (Cpu < 0) ? FALSE : CachedPreferSt2;
     }
 
+    //
+    // Equal CPU samples can hide a round trip to a different core while
+    // reading MIDR.  Only cache a probe if this thread ran continuously
+    // through the register read and the confirming CPU sample.  If
+    // switch counts are unavailable, use the default ZIP policy.
+    //
+
+    if (getrusage(RUSAGE_THREAD, &Before) != 0) {
+        CachedCpu = Cpu;
+        CachedPreferSt2 = FALSE;
+        errno = SavedErrno;
+        return FALSE;
+    }
     PreferSt2 = FALSE;
     HwCap = getauxval(AT_HWCAP);
     if ((HwCap & HWCAP_CPUID) != 0) {
@@ -249,9 +265,14 @@ PhNeonPreferSt2ForAssigned32(
             }
         }
     }
-    if (Cpu == sched_getcpu()) {
+    if (Cpu == sched_getcpu() &&
+        getrusage(RUSAGE_THREAD, &After) == 0 &&
+        Before.ru_nvcsw == After.ru_nvcsw &&
+        Before.ru_nivcsw == After.ru_nivcsw) {
         CachedCpu = Cpu;
         CachedPreferSt2 = PreferSt2;
+    } else {
+        PreferSt2 = FALSE;
     }
     errno = SavedErrno;
     return PreferSt2;
