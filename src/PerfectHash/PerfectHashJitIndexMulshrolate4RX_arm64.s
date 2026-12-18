@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Trent Nelson <trent@trent.me>
 //
-// Mulshrolate4RX RawDog index for 1, 4, 8, or 16 keys.  The batched
-// entry points receive all keys by value, followed by one output pointer
-// per key.  The scalar entry point returns the index in w0.
+// Mulshrolate4RX RawDog index for 4, 8, or 16 keys.  The batched entry
+// points receive all keys by value, followed by one output pointer per key.
 
         .text
         .p2align 4
@@ -131,12 +130,10 @@ RawDogFinalShift:
         ldr     w6, RawDogSeed5
         ldr     w17, RawDogIndexMask
 
-#if RAWDOG_KEY_COUNT > 1
         add     x9, x29, #16            // Start of packed keys.
         mov     w7, #RAWDOG_KEY_COUNT
 1:
         ldr     w0, [x9], #4
-#endif
         mul     w1, w0, w14
         mul     w2, w0, w15
         rorv    w1, w1, w3
@@ -155,13 +152,11 @@ RawDogFinalShift:
         add     w0, w1, w2
         and     w0, w0, w17
 
-#if RAWDOG_KEY_COUNT > 1
         ldr     x12, [x8], #8           // Next output pointer.
         str     w0, [x12]
         subs    w7, w7, #1
         b.ne    1b
         ldp     x29, x30, [sp], #FRAME_SIZE
-#endif
 #endif
         ret
 

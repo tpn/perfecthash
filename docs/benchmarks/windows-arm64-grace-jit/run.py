@@ -52,8 +52,7 @@ def measure_lookup(exe, bits, backend, lanes):
         vector = re.search(r"JIT vector widths:([^\n]*)", output)
         if (f"Active JIT backend: {backend}\n" not in output or
                 not compiled or str(lanes) not in compiled[1].split() or
-                not vector or (str(lanes) in vector[1].split()) !=
-                (backend == "llvm" and lanes > 1)):
+                not vector or (str(lanes) in vector[1].split()) != (lanes > 1)):
             raise RuntimeError(output)
     return dict(backend=backend, bits=bits, lanes=lanes, lookup_ms=float(lookup[1]),
                 compile_ms=float(jit[1]) if jit else None)

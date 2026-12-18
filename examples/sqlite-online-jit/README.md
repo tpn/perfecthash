@@ -99,8 +99,8 @@ This runs:
 
 Matrix mode strictly requests each width when compiling the JIT. SQLite builds
 its index map and probes it one key at a time through `PhOnlineJitIndex32`.
-Callers of the 16-key batch API can use scalar batches with RawDog on ARM64
-or vector instructions with LLVM.
+On ARM64 with NEON, RawDog hashes a 16-key batch in four groups of four
+lanes. LLVM can also generate vector instructions for batch lookup.
 
 ### Single Configuration
 

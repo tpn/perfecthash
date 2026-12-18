@@ -100,12 +100,38 @@ RawDogEmitVectorFixedPtr(
     _Out_ PBYTE *CodeOut
     );
 
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+_Must_inspect_result_
+HRESULT
+RawDogEmitVectorFixedPtrEx(
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG VectorWidth,
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    _Inout_opt_ PVOID UnwindEntry,
+    _Out_ PBYTE *CodeOut
+    );
+
 _Must_inspect_result_
 HRESULT
 RawDogEmitIndex32Batch(
     _In_ PCRAWDOG_EMIT_SPEC Spec,
     _In_ ULONG VectorWidth,
     _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    _Out_ PBYTE *CodeOut
+    );
+
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+_Must_inspect_result_
+HRESULT
+RawDogEmitIndex32BatchEx(
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG VectorWidth,
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    _Inout_opt_ PVOID UnwindEntry,
     _Out_ PBYTE *CodeOut
     );
 

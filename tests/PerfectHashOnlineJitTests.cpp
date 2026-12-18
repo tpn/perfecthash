@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <future>
 #include <memory>
@@ -21,6 +22,11 @@
 
 #if defined(__aarch64__) && defined(__linux__)
 extern "C" BOOL PhTestPilotHasNeon();
+#endif
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -130,6 +136,19 @@ RawDogEmitPilotBatch(const _PH_PILOT_MPHF_TABLE *, ULONG,
                      PERFECT_HASH_JIT_MAX_ISA_ID, BOOLEAN,
                      _RAWDOG_PILOT_CODE *) {
   ADD_FAILURE() << "Bound pilot compilation to the legacy ELF symbol";
+  return E_FAIL;
+}
+struct _RAWDOG_EMIT_SPEC;
+extern "C" __attribute__((visibility("default"))) HRESULT
+RawDogEmitVectorFixedPtr(const _RAWDOG_EMIT_SPEC *, ULONG,
+                         PERFECT_HASH_JIT_MAX_ISA_ID, PBYTE *) {
+  ADD_FAILURE() << "Bound vector compilation to the legacy ELF symbol";
+  return E_FAIL;
+}
+extern "C" __attribute__((visibility("default"))) HRESULT
+RawDogEmitIndex32Batch(const _RAWDOG_EMIT_SPEC *, ULONG,
+                       PERFECT_HASH_JIT_MAX_ISA_ID, PBYTE *) {
+  ADD_FAILURE() << "Bound batch compilation to the legacy ELF symbol";
   return E_FAIL;
 }
 #endif
@@ -1685,6 +1704,136 @@ TEST(PerfectHashOnlineJitTests, DuplicateKeysWithPreserveKeyOrderRejected) {
 }
 
 #if defined(PH_HAS_RAWDOG_JIT)
+#include "RawDogCpuFeaturesTest.h"
+
+// Compiled width alone does not prove SIMD dispatch. Verify both the reported
+// JIT info and the emitted batch instruction stream against the requested ISA.
+static void CheckRawDogDispatch(PH_ONLINE_JIT_TABLE *table,
+                                uint32_t width,
+                                PH_ONLINE_JIT_MAX_ISA requested_isa) {
+  struct TableShim {
+    PPERFECT_HASH_TABLE_VTBL Vtbl;
+  };
+  auto *inner = table->Table;
+  auto *shim = reinterpret_cast<TableShim *>(inner);
+  PPERFECT_HASH_TABLE_JIT_INTERFACE jit = nullptr;
+  const HRESULT query = shim->Vtbl->QueryInterface(
+      inner,
+#ifdef PH_WINDOWS
+      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#else
+      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#endif
+      reinterpret_cast<void **>(&jit));
+  ASSERT_GE(query, 0);
+  ASSERT_NE(jit, nullptr);
+  PERFECT_HASH_TABLE_JIT_INFO info = {};
+  const HRESULT result = jit->Vtbl->GetInfo(jit, &info);
+  jit->Vtbl->Release(jit);
+  ASSERT_GE(result, 0);
+  EXPECT_TRUE(info.Flags.BackendRawDog);
+  EXPECT_TRUE(info.Flags.Index32BatchCompiled);
+
+  RAWDOG_TEST_KERNEL_INFO kinfo = {};
+  ASSERT_NE(InspectRawDogCompiledKernels(table, width, &kinfo), 0);
+  ASSERT_NE(kinfo.Index32BatchFunction, nullptr);
+
+  if (width == 1) {
+    EXPECT_EQ(kinfo.BatchVecMulCount, 0u);
+#if defined(_WIN32) && defined(_M_X64)
+    DWORD64 image_base = 0;
+    EXPECT_EQ(RtlLookupFunctionEntry(
+                  reinterpret_cast<DWORD64>(kinfo.Index32BatchFunction),
+                  &image_base, nullptr),
+              nullptr);
+#endif
+    return;
+  }
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+  const bool expect_neon =
+      (kinfo.HostHasNeon != 0u) &&
+      (requested_isa == PhOnlineJitMaxIsaAuto ||
+       requested_isa == PhOnlineJitMaxIsaNeon ||
+       requested_isa == PhOnlineJitMaxIsaSve ||
+       requested_isa == PhOnlineJitMaxIsaSve2);
+  if (!expect_neon) {
+    EXPECT_EQ(info.JitMaxIsa, PerfectHashJitMaxIsaAuto);
+    EXPECT_EQ(info.TargetFeatures[0], '\0');
+    EXPECT_EQ(kinfo.BatchVecMulCount, 0u);
+    if (width == 4) {
+      EXPECT_TRUE(info.Flags.Index32x4Compiled);
+      EXPECT_FALSE(info.Flags.Index32x4Vector);
+#if !defined(PH_HAS_RAWDOG_JIT_BLOBS)
+      EXPECT_TRUE(info.Flags.Index32x4PtrCompiled);
+#endif
+    } else if (width == 8) {
+      EXPECT_TRUE(info.Flags.Index32x8Compiled);
+      EXPECT_FALSE(info.Flags.Index32x8Vector);
+#if !defined(PH_HAS_RAWDOG_JIT_BLOBS)
+      EXPECT_TRUE(info.Flags.Index32x8PtrCompiled);
+#endif
+    } else {
+      ASSERT_EQ(width, 16u);
+      EXPECT_TRUE(info.Flags.Index32x16Compiled);
+      EXPECT_FALSE(info.Flags.Index32x16Vector);
+#if !defined(PH_HAS_RAWDOG_JIT_BLOBS)
+      EXPECT_TRUE(info.Flags.Index32x16PtrCompiled);
+#endif
+    }
+    return;
+  }
+  EXPECT_NE(info.TargetFeatures[0], '\0');
+  EXPECT_EQ(info.JitMaxIsa, PerfectHashJitMaxIsaNeon);
+  EXPECT_NE(kinfo.BatchHasBoundCheck, 0u);
+  EXPECT_NE(kinfo.BatchHasBackEdge, 0u);
+  EXPECT_EQ(kinfo.BatchSimdLanes, 4u);
+  EXPECT_GE(kinfo.BatchVecMulCount, width / 2u);
+#elif defined(__x86_64__) || defined(_M_X64)
+  EXPECT_NE(info.TargetFeatures[0], '\0');
+  if (requested_isa == PhOnlineJitMaxIsaAvx) {
+    ASSERT_EQ(width, 4u);
+    EXPECT_EQ(info.JitMaxIsa, PerfectHashJitMaxIsaAvx);
+  } else if (requested_isa == PhOnlineJitMaxIsaAvx2) {
+    EXPECT_TRUE((width == 4u && info.JitMaxIsa == PerfectHashJitMaxIsaAvx) ||
+                info.JitMaxIsa == PerfectHashJitMaxIsaAvx2);
+  } else {
+    EXPECT_TRUE((width == 4 && info.JitMaxIsa == PerfectHashJitMaxIsaAvx) ||
+                info.JitMaxIsa == PerfectHashJitMaxIsaAvx2 ||
+                (width == 16 && info.JitMaxIsa == PerfectHashJitMaxIsaAvx512));
+  }
+  if (info.JitMaxIsa == PerfectHashJitMaxIsaAvx) {
+    EXPECT_EQ(kinfo.BatchHasAvx2Ops, 0u);
+  } else if (info.JitMaxIsa == PerfectHashJitMaxIsaAvx2) {
+    EXPECT_NE(kinfo.BatchHasAvx2Ops, 0u);
+  }
+  EXPECT_NE(kinfo.BatchHasBoundCheck, 0u);
+  EXPECT_NE(kinfo.BatchHasBackEdge, 0u);
+  if (width == 4) {
+    EXPECT_EQ(kinfo.BatchSimdLanes, 4u);
+  } else if (width == 8) {
+    EXPECT_EQ(kinfo.BatchSimdLanes, 8u);
+  } else if (info.JitMaxIsa == PerfectHashJitMaxIsaAvx512) {
+    EXPECT_EQ(kinfo.BatchSimdLanes, 16u);
+  } else {
+    EXPECT_EQ(kinfo.BatchSimdLanes, 8u);
+  }
+  EXPECT_GE(kinfo.BatchVecMulCount * kinfo.BatchSimdLanes, 2u * width);
+#endif
+
+  if (width == 4) {
+    EXPECT_TRUE(info.Flags.Index32x4Vector);
+    EXPECT_TRUE(info.Flags.Index32x4PtrCompiled);
+  } else if (width == 8) {
+    EXPECT_TRUE(info.Flags.Index32x8Vector);
+    EXPECT_TRUE(info.Flags.Index32x8PtrCompiled);
+  } else {
+    ASSERT_EQ(width, 16u);
+    EXPECT_TRUE(info.Flags.Index32x16Vector);
+    EXPECT_TRUE(info.Flags.Index32x16PtrCompiled);
+  }
+}
+
 TEST(PerfectHashOnlineJitTests,
      RawDogPointerBatchAndFixedWidthParityAcrossAllGoodHashes32And16) {
   auto context = std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>(
@@ -1786,13 +1935,30 @@ TEST(PerfectHashOnlineJitTests,
       auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
           raw_table, &PhOnlineJitReleaseTable);
 
+      PH_ONLINE_JIT_TABLE_INFO info = {};
+      ASSERT_GE(PhOnlineJitGetTableInfo(table.get(), &info), 0);
+      ASSERT_EQ(info.AssignedElementSizeInBytes, no_assigned16 ? 4u : 2u);
+
       // Capture uncompiled C SlowIndex reference indices.
       std::vector<uint32_t> expected(keys.size(), 0xFFFFFFFFu);
       for (size_t i = 0; i < keys.size(); ++i) {
         ASSERT_GE(PhOnlineJitIndex32(table.get(), keys[i], &expected[i]), 0);
       }
 
+#if defined(__x86_64__) || defined(_M_X64)
+      // The x8 blob requires AVX2 even when its shift counts are immediate.
+      EXPECT_EQ(PhOnlineJitCompileTableEx(
+                    context.get(), table.get(), PhOnlineJitBackendRawDogJit,
+                    8, PhOnlineJitMaxIsaAvx,
+                    PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                    nullptr, nullptr),
+                PH_E_NOT_IMPLEMENTED);
+#endif
+
       for (const auto &wc : kWidthCases) {
+        SCOPED_TRACE(::testing::Message()
+                     << "hash=" << h << " width=" << wc.width
+                     << " isa=" << wc.isa << " no_a16=" << no_assigned16);
         PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
         uint32_t eff_width = 0;
         int32_t compile_hr = PhOnlineJitCompileTableEx(
@@ -1823,6 +1989,7 @@ TEST(PerfectHashOnlineJitTests,
         } else {
           EXPECT_TRUE(eff_width == 8u || eff_width == 16u);
         }
+        CheckRawDogDispatch(table.get(), eff_width, wc.isa);
 
         // Verify scalar RawDog Index32.
         for (size_t i = 0; i < keys.size(); ++i) {
@@ -2744,6 +2911,10 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeRawDogAllWidthsAndIsasExact
         auto table = std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
             raw_table, &PhOnlineJitReleaseTable);
 
+        PH_ONLINE_JIT_TABLE_INFO info = {};
+        ASSERT_GE(PhOnlineJitGetTableInfo(table.get(), &info), 0);
+        ASSERT_EQ(info.AssignedElementSizeInBytes, no_assigned16 ? 4u : 2u);
+
         // Capture uncompiled C SlowIndex reference indices.
         std::vector<uint32_t> expected(keys.size(), 0xFFFFFFFFu);
         for (size_t i = 0; i < keys.size(); ++i) {
@@ -2751,6 +2922,10 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeRawDogAllWidthsAndIsasExact
         }
 
         for (const auto &wc : kWidthCases) {
+          SCOPED_TRACE(::testing::Message()
+                       << "hash=" << h << " width=" << wc.width
+                       << " isa=" << wc.isa << " no_a16=" << no_assigned16
+                       << " fast_range=" << fast_range);
           PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
           uint32_t eff_width = 0;
           int32_t compile_hr = PhOnlineJitCompileTableEx(
@@ -2773,6 +2948,7 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeRawDogAllWidthsAndIsasExact
                                    << " width=" << wc.width;
           EXPECT_EQ(eff_backend, PhOnlineJitBackendRawDogJit);
           EXPECT_EQ(eff_width, wc.width);
+          CheckRawDogDispatch(table.get(), eff_width, wc.isa);
 
           for (size_t i = 0; i < keys.size(); ++i) {
             uint32_t idx = 0xFFFFFFFFu;
@@ -5027,3 +5203,754 @@ TEST(PerfectHashOnlineJitTests, WideProjectionExhaustion) {
   EXPECT_EQ(PhDownsizeKeys128(raw, keys.data(), keys.size(), 64, &plan, nullptr),
             S_OK);
 }
+
+#if defined(PH_HAS_RAWDOG_JIT)
+TEST(PerfectHashOnlineJitTests, RawDogSequentialCompileRotationParity) {
+  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw_ctx), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      ctx(raw_ctx, &PhOnlineJitClose);
+
+  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[] = {
+      PhOnlineJitHashMultiplyShiftR,
+      PhOnlineJitHashMultiplyShiftRX,
+      PhOnlineJitHashMulshrolate2RX,
+      PhOnlineJitHashMulshrolate4RX,
+      PhOnlineJitHashXorShiftMultiplyRX,
+      PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+  };
+  const uint32_t kWidths[] = {1u, 4u, 8u, 16u};
+
+  std::vector<uint32_t> keys(37);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    keys[i] = static_cast<uint32_t>((i + 1) * 2654435761u);
+  }
+
+  // Cover all 96 uncoupled (6 hash x 2 FastRange x 2 Assigned16 x 4 width)
+  // combinations and verify effective width + scalar/batch parity.
+  for (uint32_t iter = 0; iter < 96; ++iter) {
+    const auto hash = kHashes[iter % 6u];
+    const uint32_t mode = (iter / 6u) % 4u;
+    const uint32_t width = kWidths[(iter / 24u) % 4u];
+    const uint32_t create_flags =
+        ((mode & 1u) ? PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE : 0u) |
+        ((mode & 2u) ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
+
+    PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+    ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                  ctx.get(), hash, keys.data(), keys.size(), create_flags,
+                  &raw_table),
+              0);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        table(raw_table, &PhOnlineJitReleaseTable);
+
+    std::vector<uint32_t> expected(keys.size(), UINT32_MAX);
+    for (size_t i = 0; i < keys.size(); ++i) {
+      ASSERT_GE(PhOnlineJitIndex32(table.get(), keys[i], &expected[i]), 0);
+    }
+
+    PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
+    uint32_t eff_width = 0;
+    ASSERT_GE(PhOnlineJitCompileTableEx(
+                  ctx.get(), table.get(), PhOnlineJitBackendRawDogJit, width,
+                  PhOnlineJitMaxIsaAuto, 0, &eff_backend, &eff_width),
+              0);
+    EXPECT_EQ(eff_backend, PhOnlineJitBackendRawDogJit);
+    if (width == 1u) {
+      EXPECT_EQ(eff_width, 1u);
+    } else if (width == 4u) {
+      EXPECT_TRUE(eff_width == 1u || eff_width == 4u);
+    } else if (width == 8u) {
+      EXPECT_TRUE(eff_width == 1u || eff_width == 4u || eff_width == 8u);
+    } else {
+      EXPECT_TRUE(eff_width == 1u || eff_width == 4u ||
+                  eff_width == 8u || eff_width == 16u);
+    }
+
+    for (size_t i = 0; i < keys.size(); ++i) {
+      uint32_t idx = UINT32_MAX;
+      ASSERT_GE(PhOnlineJitIndex32(table.get(), keys[i], &idx), 0);
+      EXPECT_EQ(idx, expected[i]);
+    }
+
+    std::vector<uint32_t> batch_out(keys.size(), UINT32_MAX);
+    ASSERT_GE(PhOnlineJitIndex32Batch(
+                  table.get(), keys.data(), keys.size(), batch_out.data()),
+              0);
+    EXPECT_EQ(batch_out, expected);
+  }
+
+#if !defined(_WIN32)
+  // Verify virtual code-page rotation, occupied-hint collision + reprobe, and
+  // ring-slot wraparound reuse on POSIX (accounting for RLIMIT_AS caps and
+  // advisory non-fixed mmap semantics).
+  const long sys_page = sysconf(_SC_PAGESIZE);
+  ASSERT_GT(sys_page, 0);
+  const uintptr_t page_size = static_cast<uintptr_t>(sys_page);
+  const uintptr_t expected_stride = 17u * page_size;
+
+  struct rlimit as_rlim = {};
+  const bool have_rlim = (getrlimit(RLIMIT_AS, &as_rlim) == 0);
+  const uint64_t min_compact_as =
+      static_cast<uint64_t>(65u * expected_stride) + (96ULL << 20);
+  const bool allows_ring =
+      !have_rlim || as_rlim.rlim_cur == RLIM_INFINITY ||
+      static_cast<uint64_t>(as_rlim.rlim_cur) >= min_compact_as;
+
+  PH_ONLINE_JIT_TABLE *rot_raw = nullptr;
+  ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                ctx.get(), PhOnlineJitHashMultiplyShiftRX,
+                keys.data(), keys.size(), 0u, &rot_raw),
+            0);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      rot_table(rot_raw, &PhOnlineJitReleaseTable);
+
+  std::vector<uint32_t> rot_expected(keys.size(), UINT32_MAX);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    ASSERT_GE(PhOnlineJitIndex32(rot_table.get(), keys[i], &rot_expected[i]),
+              0);
+  }
+
+  auto compile_and_inspect = [&](RAWDOG_TEST_KERNEL_INFO *out_info) {
+    PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
+    uint32_t eff_width = 0;
+    ASSERT_GE(PhOnlineJitCompileTableEx(
+                  ctx.get(), rot_table.get(), PhOnlineJitBackendRawDogJit, 1u,
+                  PhOnlineJitMaxIsaAuto, 0, &eff_backend, &eff_width),
+              0);
+    ASSERT_NE(InspectRawDogCompiledKernels(rot_table.get(), 1u, out_info), 0);
+    ASSERT_NE(out_info->Index32Function, nullptr);
+    ASSERT_NE(out_info->Index32BatchFunction, nullptr);
+  };
+
+  std::vector<uintptr_t> scalar_addrs;
+  std::vector<uintptr_t> batch_addrs;
+  scalar_addrs.reserve(32);
+  batch_addrs.reserve(32);
+  for (uint32_t i = 0; i < 32; ++i) {
+    RAWDOG_TEST_KERNEL_INFO kinfo = {};
+    compile_and_inspect(&kinfo);
+    scalar_addrs.push_back(reinterpret_cast<uintptr_t>(kinfo.Index32Function));
+    batch_addrs.push_back(
+        reinterpret_cast<uintptr_t>(kinfo.Index32BatchFunction));
+  }
+
+  std::unordered_set<uintptr_t> unique_pages;
+  size_t honored_steps = 0;
+  std::unordered_set<uintptr_t> colors_4k;
+  for (size_t i = 0; i < scalar_addrs.size(); ++i) {
+    EXPECT_EQ(scalar_addrs[i] & (page_size - 1u), 0u);
+    EXPECT_EQ(batch_addrs[i] & (page_size - 1u), 0u);
+    unique_pages.insert(scalar_addrs[i]);
+    unique_pages.insert(batch_addrs[i]);
+    colors_4k.insert((scalar_addrs[i] >> 12) & 0xFu);
+    colors_4k.insert((batch_addrs[i] >> 12) & 0xFu);
+    if (scalar_addrs[i] > batch_addrs[i] &&
+        (scalar_addrs[i] - batch_addrs[i]) == expected_stride) {
+      ++honored_steps;
+    }
+  }
+  if (allows_ring) {
+    // Without hints (mmap(NULL) recycling after munmap), unique_pages collapses
+    // to <= 4 pages and honored_steps == 0.
+    EXPECT_GE(unique_pages.size(), 16u);
+    EXPECT_GE(honored_steps, 8u);
+    if (page_size == 4096u && honored_steps >= 16u) {
+      EXPECT_EQ(colors_4k.size(), 16u);
+    }
+  }
+
+  // Occupied-address collision + reprobe test: accept either a downward stride
+  // pair or a ring-wrap pair from the 32nd sample, pre-map a live rw sentinel
+  // page at cur_batch - expected_stride, and verify compilation relocates
+  // without touching the sentinel. If cur_batch happened to sit on the final
+  // slot of the 64-slot or 2048-slot ring so compilation wrapped cleanly to
+  // (slot 1, slot 2), re-aim the sentinel at slot 3 and compile once more so
+  // an actual hint collision and new-anchor reprobe are always exercised.
+  const uintptr_t cur_scalar = scalar_addrs.back();
+  const uintptr_t cur_batch = batch_addrs.back();
+  const bool cur_down =
+      cur_scalar > cur_batch && (cur_scalar - cur_batch) == expected_stride;
+  const bool cur_wrap =
+      cur_batch > cur_scalar &&
+      ((cur_batch - cur_scalar) == 63u * expected_stride ||
+       (cur_batch - cur_scalar) == 2047u * expected_stride);
+  if ((cur_down || cur_wrap) && cur_batch > expected_stride) {
+    uintptr_t predicted_next = cur_batch - expected_stride;
+    void *sentinel = mmap(reinterpret_cast<void *>(predicted_next), page_size,
+                          PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    ASSERT_NE(sentinel, MAP_FAILED);
+    bool sentinel_occupied_predicted =
+        (sentinel == reinterpret_cast<void *>(predicted_next));
+    std::memset(sentinel, 0xA5, page_size);
+
+    RAWDOG_TEST_KERNEL_INFO collided_info = {};
+    compile_and_inspect(&collided_info);
+
+    auto post_collide_scalar =
+        reinterpret_cast<uintptr_t>(collided_info.Index32Function);
+    auto post_collide_batch =
+        reinterpret_cast<uintptr_t>(collided_info.Index32BatchFunction);
+    const bool wrapped_past_bottom_slot =
+        post_collide_scalar > cur_batch &&
+        ((post_collide_scalar - cur_batch) == 63u * expected_stride ||
+         (post_collide_scalar - cur_batch) == 2047u * expected_stride) &&
+        post_collide_scalar > post_collide_batch &&
+        (post_collide_scalar - post_collide_batch) == expected_stride;
+    if (wrapped_past_bottom_slot && post_collide_batch > expected_stride) {
+      EXPECT_NE(collided_info.Index32Function, sentinel);
+      EXPECT_NE(collided_info.Index32BatchFunction, sentinel);
+      const auto *first_bytes = static_cast<const uint8_t *>(sentinel);
+      for (size_t b = 0; b < page_size; b += 64) {
+        EXPECT_EQ(first_bytes[b], 0xA5u);
+      }
+      ASSERT_EQ(munmap(sentinel, page_size), 0);
+
+      predicted_next = post_collide_batch - expected_stride;
+      sentinel = mmap(reinterpret_cast<void *>(predicted_next), page_size,
+                      PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      ASSERT_NE(sentinel, MAP_FAILED);
+      sentinel_occupied_predicted =
+          (sentinel == reinterpret_cast<void *>(predicted_next));
+      std::memset(sentinel, 0xA5, page_size);
+
+      collided_info = {};
+      compile_and_inspect(&collided_info);
+      post_collide_scalar =
+          reinterpret_cast<uintptr_t>(collided_info.Index32Function);
+      post_collide_batch =
+          reinterpret_cast<uintptr_t>(collided_info.Index32BatchFunction);
+    }
+
+    if (allows_ring && honored_steps >= 16u) {
+      EXPECT_TRUE(sentinel_occupied_predicted);
+    }
+    EXPECT_NE(collided_info.Index32Function, sentinel);
+    EXPECT_NE(collided_info.Index32BatchFunction, sentinel);
+
+    const auto *sentinel_bytes = static_cast<const uint8_t *>(sentinel);
+    for (size_t b = 0; b < page_size; b += 64) {
+      EXPECT_EQ(sentinel_bytes[b], 0xA5u);
+    }
+
+    std::vector<uint32_t> batch_out(keys.size(), UINT32_MAX);
+    ASSERT_GE(PhOnlineJitIndex32Batch(rot_table.get(), keys.data(),
+                                      keys.size(), batch_out.data()),
+              0);
+    EXPECT_EQ(batch_out, rot_expected);
+
+    const bool scalar_relocated_off_stride =
+        !(post_collide_scalar > post_collide_batch &&
+          (post_collide_scalar - post_collide_batch) == expected_stride);
+    if (sentinel_occupied_predicted && allows_ring) {
+      EXPECT_TRUE(scalar_relocated_off_stride);
+      // Exclude every possible successor slot on an unchanged 64-slot or
+      // 2048-slot ring (both downward slot+1 and wrap-to-slot-1).
+      EXPECT_NE(post_collide_batch, predicted_next - expected_stride);
+      EXPECT_NE(post_collide_batch, predicted_next + 63u * expected_stride);
+      EXPECT_NE(post_collide_batch, predicted_next + 2047u * expected_stride);
+
+      RAWDOG_TEST_KERNEL_INFO reprobed_info = {};
+      compile_and_inspect(&reprobed_info);
+      const auto reprobed_scalar =
+          reinterpret_cast<uintptr_t>(reprobed_info.Index32Function);
+      const auto reprobed_batch =
+          reinterpret_cast<uintptr_t>(reprobed_info.Index32BatchFunction);
+      EXPECT_GT(post_collide_batch, reprobed_scalar);
+      EXPECT_EQ(post_collide_batch - reprobed_scalar, expected_stride);
+      EXPECT_GT(reprobed_scalar, reprobed_batch);
+      EXPECT_EQ(reprobed_scalar - reprobed_batch, expected_stride);
+    }
+
+    ASSERT_EQ(munmap(sentinel, page_size), 0);
+  }
+
+  // Exercise full ring wraparound for whichever ring size the emitter probed
+  // (compact 64 slots = 32 two-blob compiles, or standard 2048 slots = 1024
+  // two-blob compiles) across the flat allocation stream so wraps either inside
+  // a (scalar, batch) pair or between consecutive pairs are verified
+  // identically, using a bounded 3-attempt retry for one-off advisory
+  // collisions.
+  bool verified_wrap_reuse = false;
+  for (uint32_t attempt = 0u;
+       attempt < 3u && !verified_wrap_reuse;
+       ++attempt) {
+    std::vector<uintptr_t> stream;
+    stream.reserve(2050u);
+    auto append_compile = [&]() {
+      RAWDOG_TEST_KERNEL_INFO step_info = {};
+      compile_and_inspect(&step_info);
+      stream.push_back(reinterpret_cast<uintptr_t>(step_info.Index32Function));
+      stream.push_back(
+          reinterpret_cast<uintptr_t>(step_info.Index32BatchFunction));
+    };
+
+    for (uint32_t i = 0u; i < 33u; ++i) {
+      append_compile();
+    }
+
+    auto check_ring_cycle = [&](size_t ring_slots) -> bool {
+      if (stream.size() < ring_slots + 2u) {
+        return false;
+      }
+      size_t down_steps = 0u;
+      size_t wrap_steps = 0u;
+      const uintptr_t wrap_span = (ring_slots - 1u) * expected_stride;
+      for (size_t t = 0u; t < ring_slots; ++t) {
+        const uintptr_t prev_addr = stream[t];
+        const uintptr_t next_addr = stream[t + 1u];
+        if (prev_addr > next_addr &&
+            (prev_addr - next_addr) == expected_stride) {
+          ++down_steps;
+        } else if (next_addr > prev_addr &&
+                   (next_addr - prev_addr) == wrap_span) {
+          ++wrap_steps;
+        } else {
+          return false;
+        }
+      }
+      return down_steps == (ring_slots - 1u) && wrap_steps == 1u &&
+             stream[ring_slots] == stream[0u] &&
+             stream[ring_slots + 1u] == stream[1u];
+    };
+
+    if (check_ring_cycle(64u)) {
+      verified_wrap_reuse = true;
+      break;
+    }
+
+    bool prefix_fits_2048 = true;
+    size_t early_wraps_2048 = 0u;
+    for (size_t t = 0u; t + 1u < stream.size(); ++t) {
+      if (stream[t] > stream[t + 1u] &&
+          (stream[t] - stream[t + 1u]) == expected_stride) {
+        continue;
+      }
+      if (stream[t + 1u] > stream[t] &&
+          (stream[t + 1u] - stream[t]) == 2047u * expected_stride &&
+          early_wraps_2048 == 0u) {
+        ++early_wraps_2048;
+        continue;
+      }
+      prefix_fits_2048 = false;
+      break;
+    }
+    if (!prefix_fits_2048) {
+      continue;
+    }
+
+    for (uint32_t i = 33u; i < 1025u; ++i) {
+      append_compile();
+    }
+    if (check_ring_cycle(2048u)) {
+      verified_wrap_reuse = true;
+    }
+  }
+  if (allows_ring) {
+    EXPECT_TRUE(verified_wrap_reuse);
+  }
+  {
+    std::vector<uint32_t> batch_out(keys.size(), UINT32_MAX);
+    ASSERT_GE(PhOnlineJitIndex32Batch(rot_table.get(), keys.data(),
+                                      keys.size(), batch_out.data()),
+              0);
+    EXPECT_EQ(batch_out, rot_expected);
+  }
+#endif
+}
+
+#if defined(_WIN32) && defined(_M_X64)
+TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
+  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw_ctx), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      ctx(raw_ctx, &PhOnlineJitClose);
+
+  std::vector<uint32_t> keys(33);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    keys[i] = static_cast<uint32_t>((i + 1) * 2654435761u);
+  }
+
+  // Test both MultiplyShiftRX (minimal XMM saves) and Mulshrolate4RX
+  // (Seed5 + FastRange + wide vector scratch XMM6..XMM9 saves).
+  const PH_ONLINE_JIT_HASH_FUNCTION kHashes[] = {
+      PhOnlineJitHashMultiplyShiftRX,
+      PhOnlineJitHashMulshrolate4RX,
+  };
+
+  bool saw_vec_compile = false;
+  bool saw_xmm_unwind_codes = false;
+
+  for (auto hash : kHashes) {
+    for (uint32_t create_flags :
+         {0u, static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
+                                    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16)}) {
+      PH_ONLINE_JIT_TABLE *raw_table = nullptr;
+      ASSERT_GE(PhOnlineJitCreateTable32Ex(
+                    ctx.get(), hash, keys.data(), keys.size(), create_flags,
+                    &raw_table),
+                0);
+      std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+          table(raw_table, &PhOnlineJitReleaseTable);
+
+      // Width-1 scalar compile: both Index32 and Index32Batch must be true
+      // frameless leaf functions with no registered RUNTIME_FUNCTION.
+      PH_ONLINE_JIT_BACKEND eff_backend = PhOnlineJitBackendAuto;
+      uint32_t eff_width = 0;
+      ASSERT_GE(PhOnlineJitCompileTableEx(
+                    ctx.get(), table.get(), PhOnlineJitBackendRawDogJit, 1u,
+                    PhOnlineJitMaxIsaAuto, 0, &eff_backend, &eff_width),
+                0);
+      RAWDOG_TEST_KERNEL_INFO scalar_info = {};
+      ASSERT_NE(InspectRawDogCompiledKernels(table.get(), 1u, &scalar_info), 0);
+      DWORD64 image_base = 0;
+      EXPECT_EQ(RtlLookupFunctionEntry(
+                    reinterpret_cast<DWORD64>(scalar_info.Index32Function),
+                    &image_base, nullptr),
+                nullptr);
+      EXPECT_EQ(RtlLookupFunctionEntry(
+                    reinterpret_cast<DWORD64>(scalar_info.Index32BatchFunction),
+                    &image_base, nullptr),
+                nullptr);
+
+      // Compile AVX2-capped widths 4 and 8 (exercising fixed-width x4/x8 and
+      // 8-lane XMM8/9 omission even on AVX-512 hosts) plus Auto width 16
+      // (exercising x16 and 16-lane XMM8/9 saves on AVX-512 hosts), verifying
+      // RtlVirtualUnwind across partial prolog, body, scalar tail, XMM-restore
+      // pre-epilog, and canonical epilog boundaries for every framed routine.
+      struct VecReq {
+        uint32_t width;
+        PH_ONLINE_JIT_MAX_ISA max_isa;
+      };
+      const VecReq kVecReqs[] = {
+          {4u, PhOnlineJitMaxIsaAvx2},
+          {8u, PhOnlineJitMaxIsaAvx2},
+          {16u, PhOnlineJitMaxIsaAuto},
+      };
+
+      std::vector<DWORD64> prev_registered_bases;
+      for (const auto &vreq : kVecReqs) {
+        ASSERT_GE(PhOnlineJitCompileTableEx(
+                      ctx.get(), table.get(), PhOnlineJitBackendRawDogJit,
+                      vreq.width, vreq.max_isa, 0, &eff_backend, &eff_width),
+                  0);
+        if (eff_width == 1u) {
+          continue;
+        }
+        saw_vec_compile = true;
+
+        RAWDOG_TEST_KERNEL_INFO vec_info = {};
+        ASSERT_NE(
+            InspectRawDogCompiledKernels(table.get(), eff_width, &vec_info),
+            0);
+        ASSERT_NE(vec_info.Index32BatchFunction, nullptr);
+        if (eff_width == 4u) {
+          ASSERT_NE(vec_info.Index32x4PtrFunction, nullptr);
+        } else if (eff_width == 8u) {
+          ASSERT_NE(vec_info.Index32x8PtrFunction, nullptr);
+        } else if (eff_width == 16u) {
+          ASSERT_NE(vec_info.Index32x16PtrFunction, nullptr);
+        }
+        struct FramedFnCase {
+          const void *ptr;
+          uint32_t simd_lanes;
+        };
+        const FramedFnCase framed_fns[] = {
+            {vec_info.Index32BatchFunction, vec_info.BatchSimdLanes},
+            {vec_info.Index32x4PtrFunction, 4u},
+            {vec_info.Index32x8PtrFunction, 8u},
+            {vec_info.Index32x16PtrFunction, vec_info.BatchSimdLanes},
+        };
+
+        std::vector<DWORD64> registered_bases;
+        for (const auto &fn_case : framed_fns) {
+          const void *fn_ptr = fn_case.ptr;
+          if (!fn_ptr) {
+            continue;
+          }
+          const auto base = reinterpret_cast<DWORD64>(fn_ptr);
+          const auto *code_bytes = reinterpret_cast<const uint8_t *>(fn_ptr);
+          registered_bases.push_back(base);
+
+          DWORD64 lookup_base = 0;
+          PRUNTIME_FUNCTION entry =
+              RtlLookupFunctionEntry(base + 8u, &lookup_base, nullptr);
+          ASSERT_NE(entry, nullptr);
+          EXPECT_EQ(lookup_base, base);
+          ASSERT_GT(entry->EndAddress, 8u);
+
+          const auto *uinfo =
+              reinterpret_cast<const uint8_t *>(base + entry->UnwindData);
+          EXPECT_EQ(uinfo[0] & 0x7u, 1u);
+          const uint8_t prolog_size = uinfo[1];
+          const uint8_t code_count = uinfo[2];
+          ASSERT_GE(code_count, 2u);
+
+          // Decode UNWIND_CODE array to verify exact prolog offsets and saved
+          // XMM128 slot records.
+          uint8_t push_rsi_end = 0;
+          uint8_t push_rdi_end = 0;
+          uint8_t sub_rsp_end = 0;
+          uint32_t saved_xmm_mask = 0;
+          uint8_t xmm_save_end[16] = {};
+          uint32_t xmm_slot_bytes[16] = {};
+          for (uint8_t slot = 0; slot < code_count; ) {
+            const uint8_t code_off = uinfo[4u + slot * 2u];
+            const uint8_t op_info = uinfo[4u + slot * 2u + 1u];
+            const uint8_t uw_op = op_info & 0xFu;
+            const uint8_t uw_reg = (op_info >> 4) & 0xFu;
+            if (uw_op == 0u) {  // UWOP_PUSH_NONVOL
+              if (uw_reg == 6u) {
+                push_rsi_end = code_off;
+              } else if (uw_reg == 7u) {
+                push_rdi_end = code_off;
+              }
+              slot += 1u;
+            } else if (uw_op == 2u) {  // UWOP_ALLOC_SMALL
+              EXPECT_EQ(uw_reg, 8u);  // (8 * 8) + 8 = 72 bytes (0x48)
+              sub_rsp_end = code_off;
+              slot += 1u;
+            } else if (uw_op == 8u) {  // UWOP_SAVE_XMM128
+              ASSERT_LT(static_cast<uint32_t>(slot + 1u),
+                        static_cast<uint32_t>(code_count));
+              ASSERT_GE(uw_reg, 6u);
+              ASSERT_LE(uw_reg, 9u);
+              const uint16_t scaled_off = static_cast<uint16_t>(
+                  uinfo[4u + (slot + 1u) * 2u] |
+                  (static_cast<uint16_t>(uinfo[4u + (slot + 1u) * 2u + 1u])
+                   << 8));
+              saved_xmm_mask |= (1u << uw_reg);
+              xmm_save_end[uw_reg] = code_off;
+              xmm_slot_bytes[uw_reg] =
+                  static_cast<uint32_t>(scaled_off) * 16u;
+              slot += 2u;
+            } else {
+              FAIL() << "Unexpected UNWIND_CODE op "
+                     << static_cast<int>(uw_op);
+            }
+          }
+
+          EXPECT_EQ(push_rsi_end, 5u);  // endbr64 (4B) + push rsi (1B)
+          EXPECT_EQ(push_rdi_end, 6u);  // + push rdi (1B)
+          const bool has_xmm_frame = (sub_rsp_end != 0u);
+          if (has_xmm_frame) {
+            EXPECT_EQ(sub_rsp_end, 10u);  // + sub rsp, 0x48 (4B)
+            EXPECT_NE(saved_xmm_mask, 0u);
+            saw_xmm_unwind_codes = true;
+          } else {
+            EXPECT_EQ(saved_xmm_mask, 0u);
+          }
+          if (hash == PhOnlineJitHashMulshrolate4RX && create_flags != 0u) {
+            EXPECT_EQ(saved_xmm_mask & ((1u << 6) | (1u << 7)),
+                      ((1u << 6) | (1u << 7)));
+          }
+          if (fn_case.simd_lanes <= 8u) {
+            EXPECT_EQ(saved_xmm_mask & ((1u << 8) | (1u << 9)), 0u);
+          } else if (fn_case.simd_lanes == 16u) {
+            EXPECT_EQ(saved_xmm_mask & ((1u << 8) | (1u << 9)),
+                      ((1u << 8) | (1u << 9)));
+          }
+
+          uint32_t xmm_restore_bytes = 0u;
+          for (uint32_t reg = 6u; reg <= 9u; ++reg) {
+            if ((saved_xmm_mask & (1u << reg)) != 0u) {
+              EXPECT_EQ(xmm_slot_bytes[reg], (reg - 6u) * 16u);
+              xmm_restore_bytes += (xmm_slot_bytes[reg] == 0u) ? 6u : 10u;
+            }
+          }
+          const uint32_t epilog_len = has_xmm_frame ? 7u : 3u;
+          ASSERT_GT(entry->EndAddress,
+                    static_cast<DWORD>(prolog_size + xmm_restore_bytes +
+                                       epilog_len));
+          const DWORD pre_epilog_off =
+              entry->EndAddress - epilog_len - xmm_restore_bytes;
+
+          alignas(16) uint8_t fake_stack[256] = {};
+          uint8_t *body_sp = fake_stack + 64;
+          const uint64_t kCanaryRsi = 0xA1A2A3A4A5A6A7A8ULL;
+          const uint64_t kCanaryRdi = 0xB1B2B3B4B5B6B7B8ULL;
+          const uint64_t kPoisonRsi = 0xDEAD0006DEAD0006ULL;
+          const uint64_t kPoisonRdi = 0xDEAD0007DEAD0007ULL;
+          const uint64_t kReturnRip = 0x1122334455667788ULL;
+          const M128A kCanaryXmm[4] = {
+              {0x6666666666666666ULL, 0x1616161616161616ULL},
+              {0x7777777777777777ULL, 0x1717171717171717ULL},
+              {0x8888888888888888ULL, 0x1818181818181818ULL},
+              {0x9999999999999999ULL, 0x1919191919191919ULL},
+          };
+          const M128A kPoisonXmm[4] = {
+              {0xBAD6BAD6BAD6BAD6ULL, 0x0606060606060606ULL},
+              {0xBAD7BAD7BAD7BAD7ULL, 0x0707070707070707ULL},
+              {0xBAD8BAD8BAD8BAD8ULL, 0x0808080808080808ULL},
+              {0xBAD9BAD9BAD9BAD9ULL, 0x0909090909090909ULL},
+          };
+
+          const size_t gpr_off = has_xmm_frame ? 0x48u : 0u;
+          if (has_xmm_frame) {
+            for (uint32_t i = 0; i < 4u; ++i) {
+              std::memcpy(body_sp + i * 0x10u, &kCanaryXmm[i], sizeof(M128A));
+            }
+          }
+          std::memcpy(body_sp + gpr_off + 0x00, &kCanaryRdi, sizeof(uint64_t));
+          std::memcpy(body_sp + gpr_off + 0x08, &kCanaryRsi, sizeof(uint64_t));
+          std::memcpy(body_sp + gpr_off + 0x10, &kReturnRip, sizeof(uint64_t));
+          const DWORD64 caller_rsp =
+              reinterpret_cast<DWORD64>(body_sp + gpr_off + 0x18);
+
+          struct UnwindProbe {
+            DWORD64 pc;
+            DWORD64 sp;
+            bool unwinds_rsi_from_stack;
+            bool unwinds_rdi_from_stack;
+            uint32_t unwound_xmm_mask;
+          };
+          std::vector<UnwindProbe> probes;
+          const auto sp_ret =
+              reinterpret_cast<DWORD64>(body_sp + gpr_off + 0x10);
+          const auto sp_rsi =
+              reinterpret_cast<DWORD64>(body_sp + gpr_off + 0x08);
+          const auto sp_rdi = reinterpret_cast<DWORD64>(body_sp + gpr_off);
+          const auto sp_body = reinterpret_cast<DWORD64>(body_sp);
+          // Partial prolog boundary 0: after endbr64, before push rsi.
+          probes.push_back({base + 4u, sp_ret, false, false, 0u});
+          // Partial prolog boundary 1: after push rsi, before push rdi.
+          probes.push_back({base + push_rsi_end, sp_rsi, true, false, 0u});
+          // Partial prolog boundary 2: after push rdi, before sub rsp.
+          probes.push_back({base + push_rdi_end, sp_rdi, true, true, 0u});
+          if (has_xmm_frame) {
+            // Partial prolog boundary 3: after sub rsp, before XMM saves.
+            probes.push_back({base + sub_rsp_end, sp_body, true, true, 0u});
+            uint32_t prefix_xmm_mask = 0u;
+            for (uint32_t reg = 6u; reg <= 9u; ++reg) {
+              if ((saved_xmm_mask & (1u << reg)) != 0u) {
+                prefix_xmm_mask |= (1u << reg);
+                probes.push_back({base + xmm_save_end[reg], sp_body,
+                                  true, true, prefix_xmm_mask});
+              }
+            }
+          }
+
+          // Body entry boundary (base + prolog_size).
+          probes.push_back(
+              {base + prolog_size, sp_body, true, true, saved_xmm_mask});
+
+          // Scalar tail instruction boundaries in Index32BatchFunction: the
+          // backward `jnz TailLoopTop` sits right before pre_epilog_off.
+          if (fn_ptr == vec_info.Index32BatchFunction) {
+            ASSERT_GT(pre_epilog_off, static_cast<DWORD>(prolog_size + 6u));
+            const DWORD tail_jnz_off = pre_epilog_off - 6u;
+            ASSERT_EQ(code_bytes[tail_jnz_off], 0x0Fu);
+            ASSERT_EQ(code_bytes[tail_jnz_off + 1u], 0x85u);
+            int32_t tail_rel32 = 0;
+            std::memcpy(&tail_rel32, code_bytes + tail_jnz_off + 2u,
+                        sizeof(tail_rel32));
+            ASSERT_LT(tail_rel32, 0);
+            const int64_t tail_top_signed =
+                static_cast<int64_t>(pre_epilog_off) + tail_rel32;
+            ASSERT_GT(tail_top_signed, static_cast<int64_t>(prolog_size));
+            const auto tail_top_off = static_cast<DWORD>(tail_top_signed);
+            // TailLoopTop starts with `mov eax, dword ptr [r8]` (41 8B 00).
+            EXPECT_EQ(code_bytes[tail_top_off], 0x41u);
+            EXPECT_EQ(code_bytes[tail_top_off + 1u], 0x8Bu);
+            EXPECT_EQ(code_bytes[tail_top_off + 2u], 0x00u);
+
+            probes.push_back(
+                {base + tail_top_off, sp_body, true, true, saved_xmm_mask});
+            probes.push_back(
+                {base + tail_jnz_off, sp_body, true, true, saved_xmm_mask});
+          }
+
+          // Pre-epilog XMM restore start boundary (before canonical add rsp).
+          if (has_xmm_frame) {
+            EXPECT_EQ(code_bytes[pre_epilog_off], 0xC4u);
+            probes.push_back(
+                {base + pre_epilog_off, sp_body, true, true, saved_xmm_mask});
+            // Canonical epilog start: add rsp, 0x48 (XMM loads already ran).
+            EXPECT_EQ(code_bytes[entry->EndAddress - 7u], 0x48u);
+            EXPECT_EQ(code_bytes[entry->EndAddress - 6u], 0x83u);
+            EXPECT_EQ(code_bytes[entry->EndAddress - 5u], 0xC4u);
+            EXPECT_EQ(code_bytes[entry->EndAddress - 4u], 0x48u);
+            probes.push_back(
+                {base + entry->EndAddress - 7u, sp_body, true, true, 0u});
+          }
+          // Canonical GPR epilog boundaries: pop rdi; pop rsi; ret.
+          EXPECT_EQ(code_bytes[entry->EndAddress - 3u], 0x5Fu);
+          EXPECT_EQ(code_bytes[entry->EndAddress - 2u], 0x5Eu);
+          EXPECT_EQ(code_bytes[entry->EndAddress - 1u], 0xC3u);
+          probes.push_back(
+              {base + entry->EndAddress - 3u, sp_rdi, true, true, 0u});
+          probes.push_back(
+              {base + entry->EndAddress - 2u, sp_rsi, true, false, 0u});
+          probes.push_back(
+              {base + entry->EndAddress - 1u, sp_ret, false, false, 0u});
+
+          for (const auto &probe : probes) {
+            CONTEXT uctx = {};
+            uctx.Rip = probe.pc;
+            uctx.Rsp = probe.sp;
+            uctx.Rsi = probe.unwinds_rsi_from_stack ? kPoisonRsi : kCanaryRsi;
+            uctx.Rdi = probe.unwinds_rdi_from_stack ? kPoisonRdi : kCanaryRdi;
+            uctx.Xmm6 = kPoisonXmm[0];
+            uctx.Xmm7 = kPoisonXmm[1];
+            uctx.Xmm8 = kPoisonXmm[2];
+            uctx.Xmm9 = kPoisonXmm[3];
+
+            PVOID handler_data = nullptr;
+            DWORD64 establisher_frame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, probe.pc, entry, &uctx,
+                             &handler_data, &establisher_frame, nullptr);
+            EXPECT_EQ(uctx.Rip, kReturnRip);
+            EXPECT_EQ(uctx.Rsp, caller_rsp);
+            EXPECT_EQ(uctx.Rsi, kCanaryRsi);
+            EXPECT_EQ(uctx.Rdi, kCanaryRdi);
+
+            const M128A *ctx_xmms[4] = {
+                &uctx.Xmm6, &uctx.Xmm7, &uctx.Xmm8, &uctx.Xmm9,
+            };
+            for (uint32_t i = 0; i < 4u; ++i) {
+              const uint32_t reg = 6u + i;
+              const M128A &expected_xmm =
+                  ((probe.unwound_xmm_mask & (1u << reg)) != 0u)
+                      ? kCanaryXmm[i]
+                      : kPoisonXmm[i];
+              EXPECT_EQ(
+                  std::memcmp(ctx_xmms[i], &expected_xmm, sizeof(M128A)), 0)
+                  << "XMM" << reg << " mismatch at PC offset "
+                  << (probe.pc - base);
+            }
+          }
+        }
+
+        // Recompilation must unregister previous dynamic RUNTIME_FUNCTIONs.
+        for (DWORD64 old_base : prev_registered_bases) {
+          if (std::find(registered_bases.begin(), registered_bases.end(),
+                        old_base) == registered_bases.end()) {
+            DWORD64 lookup_base = 0;
+            EXPECT_EQ(
+                RtlLookupFunctionEntry(old_base + 8u, &lookup_base, nullptr),
+                nullptr);
+          }
+        }
+        prev_registered_bases = registered_bases;
+
+        // Table release must unregister all remaining RUNTIME_FUNCTIONs.
+        if (vreq.width == 16u) {
+          table.reset();
+          for (DWORD64 old_base : registered_bases) {
+            DWORD64 lookup_base = 0;
+            EXPECT_EQ(
+                RtlLookupFunctionEntry(old_base + 8u, &lookup_base, nullptr),
+                nullptr);
+          }
+        }
+      }
+    }
+  }
+  if (saw_vec_compile) {
+    EXPECT_TRUE(saw_xmm_unwind_codes);
+  }
+}
+#endif
+#endif
