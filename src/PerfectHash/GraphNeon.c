@@ -196,18 +196,18 @@ PhNeonPreferSt2ForAssigned32(
     static __thread int CachedCpu = -1;
     static __thread BOOLEAN CachedPreferSt2;
     int Cpu;
+    int SavedErrno;
     ULONG_PTR HwCap;
     ULONGLONG Midr;
     ULONG Implementer;
     ULONG PartNumber;
     BOOLEAN PreferSt2;
 
+    SavedErrno = errno;
     Cpu = sched_getcpu();
-    if (Cpu < 0) {
-        return FALSE;
-    }
-    if (Cpu == CachedCpu) {
-        return CachedPreferSt2;
+    if (Cpu < 0 || Cpu == CachedCpu) {
+        errno = SavedErrno;
+        return (Cpu < 0) ? FALSE : CachedPreferSt2;
     }
 
     PreferSt2 = FALSE;
@@ -253,6 +253,7 @@ PhNeonPreferSt2ForAssigned32(
         CachedCpu = Cpu;
         CachedPreferSt2 = PreferSt2;
     }
+    errno = SavedErrno;
     return PreferSt2;
 #else
     return FALSE;
@@ -2071,7 +2072,12 @@ PhNeonLookupOrEmitRawDogKernel(
     PH_NEON_EMIT_BUFFER Buffer;
     PPH_NEON_RAWDOG_KERNEL Kernel;
 #if !defined(PH_WINDOWS)
-    int SavedErrno;
+    //
+    // Clang can elide an ordinary errno save and restore around its
+    // calloc builtin.  Keep the snapshot observable on the cold path.
+    //
+
+    volatile int SavedErrno;
 #endif
 
     Cache = Graph->NeonCache;
