@@ -900,11 +900,15 @@ PhOnlineJitIndex64BatchPrefetch(
 // Optional Tags[Slot] must equal PH_ONLINE_JIT_TAG8(K). A tag match always
 // requires a full key comparison. All arrays span NumberOfSlots entries.
 //
+// Supports CompactPilot and Chm01/Chm02 with an AND mask, a curated
+// hash function and at most 32 bits after downsizing. Projected 128-bit
+// tables and other unsupported configurations return PH_E_NOT_IMPLEMENTED.
+//
 // An untagged packed lookup uses the compiled CompactPilot producer when
-// it has prefetch enabled. Other cases use a portable pipeline. Keep the
-// table and inputs immutable and separate from the output during a call.
-// Projected 128-bit tables are unsupported. For zero queries the probe,
-// verification and output pointers may be NULL.
+// it has prefetch enabled. Other supported cases use a portable pipeline.
+// Keep the table and inputs immutable and separate from the output during
+// a call. For zero queries the probe, verification and output pointers
+// may be NULL.
 //
 
 typedef struct _PH_ONLINE_JIT_ENTRY32 {
@@ -933,12 +937,20 @@ typedef struct _PH_ONLINE_JIT_VERIFY {
 // Allow standalone use without requiring the Windows SAL headers.
 //
 
-#if !defined(_In_) && !defined(_In_opt_) && \
-    !defined(_In_reads_opt_) && !defined(_Out_writes_opt_)
-#define PH_ONLINE_JIT_LOCAL_SAL
+#ifndef _In_
+#define PH_ONLINE_JIT_DEFINED_IN
 #define _In_
+#endif
+#ifndef _In_opt_
+#define PH_ONLINE_JIT_DEFINED_IN_OPT
 #define _In_opt_
+#endif
+#ifndef _In_reads_opt_
+#define PH_ONLINE_JIT_DEFINED_IN_READS_OPT
 #define _In_reads_opt_(Count)
+#endif
+#ifndef _Out_writes_opt_
+#define PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
 #define _Out_writes_opt_(Count)
 #endif
 
@@ -962,12 +974,21 @@ PhOnlineJitLookup64Batch(
     _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
     );
 
-#ifdef PH_ONLINE_JIT_LOCAL_SAL
+#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
 #undef _Out_writes_opt_
+#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_IN_READS_OPT
 #undef _In_reads_opt_
+#undef PH_ONLINE_JIT_DEFINED_IN_READS_OPT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_IN_OPT
 #undef _In_opt_
+#undef PH_ONLINE_JIT_DEFINED_IN_OPT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_IN
 #undef _In_
-#undef PH_ONLINE_JIT_LOCAL_SAL
+#undef PH_ONLINE_JIT_DEFINED_IN
 #endif
 
 PH_ONLINE_JIT_API
