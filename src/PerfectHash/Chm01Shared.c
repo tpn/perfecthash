@@ -660,13 +660,14 @@ Return Value:
     );
 
     Info->EndpointLocalityScratchSizeInBytes = (
-        DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType) ?
-            GetEndpointLocalityScratchSizeInBytes(
-                (ULONG)BYTES_TO_CACHE_LINES(
-                    NumberOfVertices.QuadPart << GpuAssignedShift
-                )
-            ) :
-            0ULL
+        (FindBestMemoryCoverage(Context) &&
+         DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType))
+            ? GetEndpointLocalityScratchSizeInBytes(
+                  (ULONG)BYTES_TO_CACHE_LINES(
+                      NumberOfVertices.QuadPart << GpuAssignedShift
+                  )
+              )
+            : 0ULL
     );
 
     //

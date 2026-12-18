@@ -755,7 +755,8 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
 
     //
     // Co-located endpoint key counts populated by full-table Chm01
-    // endpoint-locality predicates (--KeysSubset uses ASSIGNED_MEMORY_COVERAGE).
+    // endpoint-locality predicates (--KeysSubset uses
+    // ASSIGNED_MEMORY_COVERAGE).
     //
 
     ULONG NumberOfKeysWithVerticesMappingToSamePage;
@@ -2280,7 +2281,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     SIZE_T VertexPairsAllocationSizeInBytes;
     SIZE_T VertexPairsLogicalSizeInBytes;
 
-    // Preallocated per-graph scratch buffer for Chm01 endpoint-locality scoring.
+    // Preallocated per-graph scratch buffer for Chm01 endpoint scoring.
     PVOID EndpointLocalityScratch;
     SIZE_T EndpointLocalityScratchSizeInBytes;
 

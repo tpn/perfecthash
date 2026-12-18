@@ -589,7 +589,11 @@ if(PERFECTHASH_HAS_CUDA)
         add_test(NAME perfecthash.cuda.stale_plugin
             COMMAND perfecthash_stale_cuda_plugin_client)
         set_tests_properties(perfecthash.cuda.stale_plugin PROPERTIES
-            LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
+            LABELS "cuda"
+            RESOURCE_LOCK "cuda_gpu"
+            SKIP_RETURN_CODE 77
+            ENVIRONMENT
+                "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:perfecthash_stale_cuda_plugin>")
     endif()
 
     add_executable(perfecthash_cuda_threshold2_bitset_tests

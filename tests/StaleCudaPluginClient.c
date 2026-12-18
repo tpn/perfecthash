@@ -17,6 +17,8 @@ Abstract:
 #include "stdafx.h"
 #include <stdio.h>
 
+extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
+
 INT
 main(
     VOID

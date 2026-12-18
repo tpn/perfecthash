@@ -73,14 +73,18 @@ Because nonzero-assignment objectives (`HighestScore`, `HighestRank`,
 BFS root selection or bipartite $+t/-t$ assignment shifts that leave every
 memory address unchanged—`Chm01` also provides endpoint-true
 `--BestCoverageType` predicates evaluated directly over host `VertexPairs`
-(without `--KeysSubset`; `--HashAllKeysFirst` is required when `--GraphImpl`
-is `1` or `2`):
+(modeling 64-byte cache lines relative to a 64-byte-aligned `Assigned` table
+base; unsupported with `--KeysSubset` or `Chm02`, and `--HashAllKeysFirst` is
+required when `--GraphImpl` is `1` or `2`):
 
 - `LowestNumberOfEndpointUsedCacheLines` / `HighestNumberOfEndpointEmptyCacheLines`:
   minimizes distinct 64-byte cache lines touched across all `{v1(x), v2(x)}`
   endpoints (counting zero-valued root reads).
 - `HighestNumberOfKeysWithVerticesMappingToSameCacheLine`: maximizes keys
-  whose two endpoints land in the same 64-byte cache line.
+  whose two endpoints land in the same 64-byte cache line. On `Bipartite` and
+  `FastRange` tables whose Bank 2 byte offset is 64-byte-aligned, Bank 1 and
+  Bank 2 occupy disjoint cache lines, so this count is provably zero and the
+  search stops immediately after the first solved graph.
 - `LowestWindowedEndpointCacheLines`: minimizes mean distinct cache lines
   touched per sliding window of up to 256 consecutive keys (sampled at stride
   128 with an anchored final window covering trailing keys) for sequential or

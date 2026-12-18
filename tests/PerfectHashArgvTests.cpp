@@ -1015,8 +1015,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     EXPECT_EQ("0", sameBest1);
     EXPECT_EQ("1", newBestCount);
 
-    // Reject --KeysSubset and --GraphImpl=1 --DoNotHashAllKeysFirst on endpoint
-    // predicates.
+    // Reject --KeysSubset and --GraphImpl=1|2 --DoNotHashAllKeysFirst on
+    // active endpoint predicates, while permitting disabled/below-threshold
+    // first-graph-wins solves without crashing.
     EXPECT_EQ(
         PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
         runFreshContext(
@@ -1027,14 +1028,112 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
              "--BestCoverageType="
              "HighestNumberOfKeysWithVerticesMappingToSameCacheLine",
              "--BestCoverageAttempts=1", "--KeysSubset=1,2"}));
+    for (const char *impl : {"--GraphImpl=1", "--GraphImpl=2"}) {
+      EXPECT_EQ(
+          PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
+               "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo", impl,
+               "--DoNotHashAllKeysFirst", "--FindBestGraph",
+               "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+               "--BestCoverageAttempts=1"}));
+      // Below MinNumberOfKeysForFindBestGraph disables FindBestGraph cleanly.
+      const auto belowOut =
+          tableOut.parent_path() / (std::string("below_thresh_") + (impl + 12));
+      std::filesystem::create_directories(belowOut);
+      EXPECT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", keysPath.string(), belowOut.string(),
+               "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+               "--SkipTestAfterCreate", impl, "--DoNotHashAllKeysFirst",
+               "--FindBestGraph", "--MinNumberOfKeysForFindBestGraph=100000",
+               "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+               "--BestCoverageAttempts=1"}));
+    }
+    // --BestCoverageType without --FindBestGraph also runs first-graph-wins.
+    const auto noFbgOut = tableOut.parent_path() / "no_fbg_graphimpl1";
+    std::filesystem::create_directories(noFbgOut);
     EXPECT_EQ(
-        PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+        S_OK,
         runFreshContext(
             false,
-            {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
-             "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
-             "--GraphImpl=1", "--DoNotHashAllKeysFirst", "--FindBestGraph",
+            {"PerfectHashCreate", keysPath.string(), noFbgOut.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--GraphImpl=1",
+             "--DoNotHashAllKeysFirst",
+             "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines"}));
+
+    // 4-key one-cache-line table: all endpoint predicates (integer and double)
+    // are constant across valid graphs and must terminate after the first
+    // solution under --BestCoverageAttempts=2 instead of spinning indefinitely.
+    const auto tinyKeysPath = tableOut.parent_path() / "Tiny4.keys";
+    {
+      const uint32_t tinyKeys[4] = {1u, 3u, 5u, 7u};
+      std::ofstream tinyOut(tinyKeysPath, std::ios::binary);
+      tinyOut.write(reinterpret_cast<const char *>(tinyKeys), sizeof(tinyKeys));
+      ASSERT_TRUE(tinyOut.good());
+    }
+    for (const char *pred :
+         {"--BestCoverageType="
+          "LowestNumberOfKeysWithVerticesMappingToSameCacheLine",
+          "--BestCoverageType=LowestWindowedEndpointCacheLines"}) {
+      const auto tinyOutDir =
+          tableOut.parent_path() /
+          (std::string("tiny_oneline_") +
+           (std::string(pred).find("Window") != std::string::npos ? "win"
+                                                                  : "same"));
+      std::filesystem::create_directories(tinyOutDir);
+      ASSERT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", tinyKeysPath.string(), tinyOutDir.string(),
+               "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+               "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
+               "--MinNumberOfKeysForFindBestGraph=1", pred,
+               "--BestCoverageAttempts=2"}));
+    }
+
+    // Exercise real GraphLoadInfo scratch allocation across a 32-bit solver
+    // (--DoNotTryUseHash16Impl) and a mixed-width 33,000-key FastRange solve
+    // (32-bit VertexPairs + 16-bit emitted table).
+    const auto wide32Out = tableOut.parent_path() / "wide32_endpoint";
+    std::filesystem::create_directories(wide32Out);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), wide32Out.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--DoNotTryUseHash16Impl",
+             "--FindBestGraph",
              "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+             "--BestCoverageAttempts=1"}));
+    const auto mixedKeysPath = tableOut.parent_path() / "Mixed33000.keys";
+    {
+      std::vector<uint32_t> mixedKeys(33000);
+      for (uint32_t i = 0; i < 33000u; ++i) {
+        mixedKeys[i] = (i + 1u) * 3u;
+      }
+      std::ofstream mixedFile(mixedKeysPath, std::ios::binary);
+      mixedFile.write(reinterpret_cast<const char *>(mixedKeys.data()),
+                      static_cast<std::streamsize>(mixedKeys.size() *
+                                                   sizeof(uint32_t)));
+      ASSERT_TRUE(mixedFile.good());
+    }
+    const auto mixedOut = tableOut.parent_path() / "mixed33000_fastrange";
+    std::filesystem::create_directories(mixedOut);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", mixedKeysPath.string(), mixedOut.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
+             "--BestCoverageType=LowestWindowedEndpointCacheLines",
              "--BestCoverageAttempts=1"}));
 
     // Rejected double-target request followed by integer endpoint request on

@@ -14,84 +14,143 @@ Abstract:
 
 --*/
 
-#ifdef _WIN32
+#include <stdint.h>
+
+#ifdef _MSC_VER
+#include <sal.h>
 #define PH_PLUGIN_EXPORT __declspec(dllexport)
 #else
+#ifndef _In_
+#define _In_
+#endif
+#ifndef _Inout_
+#define _Inout_
+#endif
 #define PH_PLUGIN_EXPORT __attribute__((visibility("default")))
 #endif
 
+typedef int32_t HRESULT;
+typedef int32_t INT;
+typedef uint32_t ULONG;
+typedef void *PVOID;
+
+#define PH_STALE_CUDA_E_FAIL ((HRESULT)0x80004005L)
+
 PH_PLUGIN_EXPORT
-int
+HRESULT
 GraphCuIsAcyclicV2(
-    void *Graph,
-    unsigned int BlocksPerGrid,
-    unsigned int ThreadsPerBlock,
-    unsigned int SharedMemoryInBytes
-    )
-{
-    (void)Graph;
-    (void)BlocksPerGrid;
-    (void)ThreadsPerBlock;
-    (void)SharedMemoryInBytes;
-    return -1;
-}
+    _In_ PVOID Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
+    );
 
 PH_PLUGIN_EXPORT
-int
+HRESULT
 GraphCuAddKeysV2(
-    void *Graph,
-    unsigned int BlocksPerGrid,
-    unsigned int ThreadsPerBlock,
-    unsigned int SharedMemoryInBytes
-    )
-{
-    (void)Graph;
-    (void)BlocksPerGrid;
-    (void)ThreadsPerBlock;
-    (void)SharedMemoryInBytes;
-    return -1;
-}
+    _In_ PVOID Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
+    );
 
 PH_PLUGIN_EXPORT
-int
+HRESULT
 GraphCuAssignV2(
-    void *Graph,
-    unsigned int BlocksPerGrid,
-    unsigned int ThreadsPerBlock,
-    unsigned int SharedMemoryInBytes
-    )
-{
-    (void)Graph;
-    (void)BlocksPerGrid;
-    (void)ThreadsPerBlock;
-    (void)SharedMemoryInBytes;
-    return -1;
-}
+    _In_ PVOID Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
+    );
 
 PH_PLUGIN_EXPORT
-int
+HRESULT
 GraphCuVerifyV2(
-    void *Graph,
-    unsigned int BlocksPerGrid,
-    unsigned int ThreadsPerBlock,
-    unsigned int SharedMemoryInBytes
+    _In_ PVOID Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
+    );
+
+PH_PLUGIN_EXPORT
+HRESULT
+GraphCuAssignedCoverageV2(
+    _Inout_ PVOID Graph,
+    _In_ INT Operation
+    );
+
+PH_PLUGIN_EXPORT
+HRESULT
+GraphCuIsAcyclicV2(
+    _In_ PVOID Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
     )
 {
     (void)Graph;
     (void)BlocksPerGrid;
     (void)ThreadsPerBlock;
     (void)SharedMemoryInBytes;
-    return -1;
+    return PH_STALE_CUDA_E_FAIL;
 }
 
 PH_PLUGIN_EXPORT
-int
+HRESULT
+GraphCuAddKeysV2(
+    _In_ PVOID Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
+    )
+{
+    (void)Graph;
+    (void)BlocksPerGrid;
+    (void)ThreadsPerBlock;
+    (void)SharedMemoryInBytes;
+    return PH_STALE_CUDA_E_FAIL;
+}
+
+PH_PLUGIN_EXPORT
+HRESULT
+GraphCuAssignV2(
+    _In_ PVOID Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
+    )
+{
+    (void)Graph;
+    (void)BlocksPerGrid;
+    (void)ThreadsPerBlock;
+    (void)SharedMemoryInBytes;
+    return PH_STALE_CUDA_E_FAIL;
+}
+
+PH_PLUGIN_EXPORT
+HRESULT
+GraphCuVerifyV2(
+    _In_ PVOID Graph,
+    _In_ ULONG BlocksPerGrid,
+    _In_ ULONG ThreadsPerBlock,
+    _In_ ULONG SharedMemoryInBytes
+    )
+{
+    (void)Graph;
+    (void)BlocksPerGrid;
+    (void)ThreadsPerBlock;
+    (void)SharedMemoryInBytes;
+    return PH_STALE_CUDA_E_FAIL;
+}
+
+PH_PLUGIN_EXPORT
+HRESULT
 GraphCuAssignedCoverageV2(
-    void *Graph,
-    int Operation
+    _Inout_ PVOID Graph,
+    _In_ INT Operation
     )
 {
     (void)Graph;
     (void)Operation;
-    return -1;
+    return PH_STALE_CUDA_E_FAIL;
 }

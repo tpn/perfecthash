@@ -1312,9 +1312,11 @@ X64EmitLoadRspDispToReg32(
 }
 
 //
-// Emits one SIMD sub-chunk of SimdWidth (4, 8, or 16) at BaseDispBytes from R8/R9,
-// assuming:
+// Emits one SIMD sub-chunk of SimdWidth (4, 8, or 16) at BaseDispBytes from
+// R8/R9, assuming:
 //   R8 = Keys, R9 = Outputs, R10 = AssignedBase
+//   RCX = Assigned2Base when Spec->UseBipartite &&
+//         Spec->Assigned2Base != Spec->AssignedBase
 //   vec3 = Seed1, vec4 = Seed2, vec5 = HashMask or Seed4, vec6 = Seed5
 //   [rsp + 0..63] and [rsp + 64..127] available for wide spill.
 //

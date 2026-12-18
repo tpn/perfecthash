@@ -2352,6 +2352,7 @@ typedef struct _ENDPOINT_LOCALITY_SUMMARY {
     ULONG SameLineCount;
     ULONG EndpointUsedLines;
     ULONG EndpointEmptyLines;
+    ULONG Padding;
     DOUBLE WindowedEndpointCacheLines;
     DOUBLE HardwareLocalityScore;
 } ENDPOINT_LOCALITY_SUMMARY;
@@ -2366,8 +2367,9 @@ ShouldCalculateEndpointLocalityCoverage(
 
 Routine Description:
 
-    Returns TRUE when the active --BestCoverageType predicate requires
-    host-side endpoint-locality evaluation over Graph->VertexPairs.
+    Returns TRUE when FindBestMemoryCoverage mode is active and the selected
+    --BestCoverageType predicate requires host-side endpoint-locality
+    evaluation over Graph->VertexPairs.
 
 Arguments:
 
@@ -2381,6 +2383,7 @@ Return Value:
 {
     return (
         Graph->Context != NULL &&
+        FindBestMemoryCoverage(Graph->Context) &&
         DoesBestCoverageTypeRequireHostVertexPairs(
             Graph->Context->BestCoverageType
         )
@@ -2497,8 +2500,7 @@ Return Value:
     ULONGLONG MinEndpointUsedLines;
     ULONGLONG MaxEndpointUsedLines;
 
-    if (!DoesBestCoverageTypeRequireHostVertexPairs(CoverageType) ||
-        DoesBestCoverageTypeUseDouble(CoverageType)) {
+    if (!DoesBestCoverageTypeRequireHostVertexPairs(CoverageType)) {
         return FALSE;
     }
 
@@ -2509,6 +2511,21 @@ Return Value:
         &EmittedElementShift,
         &TotalEndpointLines
     );
+
+    //
+    // When the entire emitted assignment table occupies at most one 64-byte
+    // cache line, every key maps both endpoints to line 0 and every endpoint
+    // locality predicate (including double-valued window/hardware scores) is
+    // constant across all valid graphs at this table size.
+    //
+
+    if (TotalEndpointLines <= 1u) {
+        return TRUE;
+    }
+
+    if (DoesBestCoverageTypeUseDouble(CoverageType)) {
+        return FALSE;
+    }
 
     ElementsPerLine = (ULONG)(CACHE_LINE_SIZE >> EmittedElementShift);
     DisjointCacheLineBanks = (
@@ -2645,6 +2662,9 @@ Return Value:
     ULONG SameLargePageCount;
     ULONG EndpointUsedLines;
     ULONG ActiveL2Sets;
+    ULONG BaseLinesPerSet;
+    ULONG ExtraLineSets;
+    ULONG LinesInSet;
     ULONG WindowSize;
     ULONG WindowStep;
     ULONG WindowStart;
@@ -2656,7 +2676,9 @@ Return Value:
     ULONG_PTR Offset2;
     ULONGLONG RequiredScratchBytes;
     ULONGLONG WindowDistinctSum;
-    DOUBLE MeanL2Accesses;
+    DOUBLE TotalAccesses;
+    DOUBLE InvTotalLines;
+    DOUBLE ExpectedSetAccesses;
     DOUBLE Diff;
     DOUBLE ChiSquare;
     DOUBLE WindowMeanLines;
@@ -2671,7 +2693,7 @@ Return Value:
     PULONG LineHitCounts;
     PUSHORT LineEpochs;
 
-    ZeroMemory(Summary, sizeof(*Summary));
+    ZeroInline(Summary, sizeof(*Summary));
 
     NumberOfKeys = Graph->NumberOfKeys;
     Pairs32 = Graph->VertexPairs;
@@ -2701,7 +2723,7 @@ Return Value:
     LineHitCounts = L2SetAccessCounts + PH_ENDPOINT_L2_NUM_SETS;
     LineEpochs = (PUSHORT)(LineHitCounts + TotalLines);
 
-    ZeroMemory(
+    ZeroInline(
         L2SetAccessCounts,
         ((SIZE_T)(PH_ENDPOINT_L2_NUM_SETS + TotalLines) * sizeof(ULONG)) +
             ((SIZE_T)TotalLines * sizeof(USHORT))
@@ -2725,7 +2747,7 @@ Return Value:
         LineIndex1 = (ULONG)(Offset1 >> CACHE_LINE_SHIFT);
         LineIndex2 = (ULONG)(Offset2 >> CACHE_LINE_SHIFT);
         if (LineIndex1 >= TotalLines || LineIndex2 >= TotalLines) {
-            continue;
+            PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
         }
 
         LineHitCounts[LineIndex1]++;
@@ -2759,13 +2781,20 @@ Return Value:
     ActiveL2Sets = (TotalLines < PH_ENDPOINT_L2_NUM_SETS)
         ? TotalLines
         : PH_ENDPOINT_L2_NUM_SETS;
-    MeanL2Accesses = ((DOUBLE)(2ULL * (ULONGLONG)NumberOfKeys)) /
-                     (DOUBLE)ActiveL2Sets;
+    BaseLinesPerSet = TotalLines / PH_ENDPOINT_L2_NUM_SETS;
+    ExtraLineSets = TotalLines % PH_ENDPOINT_L2_NUM_SETS;
+    TotalAccesses = (DOUBLE)(2ULL * (ULONGLONG)NumberOfKeys);
+    InvTotalLines = 1.0 / (DOUBLE)TotalLines;
     ChiSquare = 0.0;
-    if (MeanL2Accesses > 0.0) {
+    if (TotalAccesses > 0.0 && ActiveL2Sets > 0) {
         for (SetIndex = 0; SetIndex < ActiveL2Sets; SetIndex++) {
-            Diff = (DOUBLE)L2SetAccessCounts[SetIndex] - MeanL2Accesses;
-            ChiSquare += (Diff * Diff) / MeanL2Accesses;
+            LinesInSet = BaseLinesPerSet +
+                         ((SetIndex < ExtraLineSets) ? 1u : 0u);
+            ExpectedSetAccesses = (
+                TotalAccesses * (DOUBLE)LinesInSet * InvTotalLines
+            );
+            Diff = (DOUBLE)L2SetAccessCounts[SetIndex] - ExpectedSetAccesses;
+            ChiSquare += (Diff * Diff) / ExpectedSetAccesses;
         }
         ChiSquare /= (DOUBLE)ActiveL2Sets;
     }
@@ -2781,7 +2810,7 @@ Return Value:
 
     for (;;) {
         if (Epoch == 0) {
-            ZeroMemory(LineEpochs, (SIZE_T)TotalLines * sizeof(USHORT));
+            ZeroInline(LineEpochs, (SIZE_T)TotalLines * sizeof(USHORT));
             Epoch = 1;
         }
 
@@ -2801,11 +2830,14 @@ Return Value:
                 LineIndex2 = (ULONG)((((ULONG_PTR)Pair32.Vertex2)
                                       << ElementShift) >> CACHE_LINE_SHIFT);
             }
-            if (LineIndex1 < TotalLines && LineEpochs[LineIndex1] != Epoch) {
+            if (LineIndex1 >= TotalLines || LineIndex2 >= TotalLines) {
+                PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+            }
+            if (LineEpochs[LineIndex1] != Epoch) {
                 LineEpochs[LineIndex1] = Epoch;
                 DistinctInWindow++;
             }
-            if (LineIndex2 < TotalLines && LineEpochs[LineIndex2] != Epoch) {
+            if (LineEpochs[LineIndex2] != Epoch) {
                 LineEpochs[LineIndex2] = Epoch;
                 DistinctInWindow++;
             }
@@ -4655,10 +4687,22 @@ End:
     }
 
     //
-    // Skip integer floor/ceiling checks for floating-point predicates.
+    // Evaluate endpoint-locality optimum bounds first (including one-line
+    // tables where even floating-point endpoint scores are constant), then
+    // skip integer floor/ceiling checks for floating-point predicates.
     //
 
-    if (IsCoverageValueDouble) {
+    if (!StopGraphSolving &&
+        HasReachedOptimalEndpointCoverageBound(
+            BestGraph,
+            CurrentBestCoverage->TotalNumberOfCacheLines,
+            FALSE,
+            CoverageType,
+            BestCoverageValue)) {
+        StopGraphSolving = TRUE;
+    }
+
+    if (StopGraphSolving || IsCoverageValueDouble) {
         goto SkipComparatorCheck;
     }
 
@@ -4799,16 +4843,6 @@ End:
                 StopGraphSolving = TRUE;
             }
         }
-    }
-
-    if (!StopGraphSolving &&
-        HasReachedOptimalEndpointCoverageBound(
-            BestGraph,
-            CurrentBestCoverage->TotalNumberOfCacheLines,
-            FALSE,
-            CoverageType,
-            BestCoverageValue)) {
-        StopGraphSolving = TRUE;
     }
 
     //
@@ -8411,10 +8445,22 @@ End:
     }
 
     //
-    // Skip integer floor/ceiling checks for floating-point predicates.
+    // Evaluate endpoint-locality optimum bounds first (including one-line
+    // tables where even floating-point endpoint scores are constant), then
+    // skip integer floor/ceiling checks for floating-point predicates.
     //
 
-    if (IsCoverageValueDouble) {
+    if (!StopGraphSolving &&
+        HasReachedOptimalEndpointCoverageBound(
+            BestGraph,
+            CurrentBestCoverage->TotalNumberOfCacheLines,
+            TRUE,
+            CoverageType,
+            BestCoverageValue)) {
+        StopGraphSolving = TRUE;
+    }
+
+    if (StopGraphSolving || IsCoverageValueDouble) {
         goto SkipComparatorCheck;
     }
 
@@ -8551,16 +8597,6 @@ End:
                 StopGraphSolving = TRUE;
             }
         }
-    }
-
-    if (!StopGraphSolving &&
-        HasReachedOptimalEndpointCoverageBound(
-            BestGraph,
-            CurrentBestCoverage->TotalNumberOfCacheLines,
-            TRUE,
-            CoverageType,
-            BestCoverageValue)) {
-        StopGraphSolving = TRUE;
     }
 
     //

@@ -806,12 +806,12 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("            #pragma unroll\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
                "                 item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("                low_vals[item] =\n"
-               "                    load_global_table_value("
-               "table, local_slots[item].first);\n");
     OUTPUT_RAW("                high_vals[item] =\n"
                "                    load_global_table_value("
                "table, local_slots[item].second);\n");
+    OUTPUT_RAW("                low_vals[item] =\n"
+               "                    load_global_table_value("
+               "table, local_slots[item].first);\n");
     OUTPUT_RAW("            }\n");
     OUTPUT_RAW("            #pragma unroll\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"

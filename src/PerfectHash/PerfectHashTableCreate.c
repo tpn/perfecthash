@@ -1889,7 +1889,8 @@ Return Value:
             !SawResizeThreshold || !Context->ResizeTableThreshold ||
             Context->RngSubsequence >
                 ~0ULL - GetSeedAttempt(Table, Context->ResizeTableThreshold)) {
-            return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+            Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+            goto Error;
         }
     }
 
@@ -1909,7 +1910,8 @@ Return Value:
     }
 #ifdef PH_USE_CUDA
     if (Table->AlgorithmId == PerfectHashChm02AlgorithmId && !CuConcurrency) {
-        return PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
+        Result = PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM;
+        goto Error;
     }
 #endif
     Table->GraphImpl = GraphImpl;

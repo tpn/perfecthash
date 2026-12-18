@@ -1982,17 +1982,22 @@ TestEndpointLocalityCoverageAndSkew(
     __declspec(align(32)) static ASSIGNED Assigned32[64];
     __declspec(align(32)) static ASSIGNED16 Assigned16[128];
     __declspec(align(32)) static ASSIGNED AssignedTail[9600];
+    __declspec(align(32)) static ASSIGNED AssignedMixed[68832];
     __declspec(align(32)) static BYTE ScratchBytes[32768];
 #else
     static ASSIGNED Assigned32[64] __attribute__((aligned(32)));
     static ASSIGNED16 Assigned16[128] __attribute__((aligned(32)));
     static ASSIGNED AssignedTail[9600] __attribute__((aligned(32)));
+    static ASSIGNED AssignedMixed[68832] __attribute__((aligned(32)));
     static BYTE ScratchBytes[32768] __attribute__((aligned(32)));
 #endif
     static ASSIGNED_PAGE_COUNT PageTail[10];
     static ASSIGNED_LARGE_PAGE_COUNT LargePageTail[1];
     static ASSIGNED_CACHE_LINE_COUNT LineTail[600];
     static VERTEX_PAIR PairsTail[639];
+    static ASSIGNED_PAGE_COUNT PageMixed[68];
+    static ASSIGNED_LARGE_PAGE_COUNT LargePageMixed[1];
+    static ASSIGNED_CACHE_LINE_COUNT LineMixed[4302];
     ASSIGNED_PAGE_COUNT Page32[1];
     ASSIGNED_LARGE_PAGE_COUNT LargePage32[1];
     ASSIGNED_CACHE_LINE_COUNT Line32[4];
@@ -2002,9 +2007,6 @@ TestEndpointLocalityCoverageAndSkew(
     ASSIGNED16_PAGE_COUNT Page16[1];
     ASSIGNED16_LARGE_PAGE_COUNT LargePage16[1];
     ASSIGNED16_CACHE_LINE_COUNT Line16[4];
-    ASSIGNED_PAGE_COUNT PageMixed[1];
-    ASSIGNED_LARGE_PAGE_COUNT LargePageMixed[1];
-    ASSIGNED_CACHE_LINE_COUNT LineMixed[4];
     VERTEX_PAIR Pairs32[4];
     VERTEX16_PAIR Pairs16[3];
     VERTEX_PAIR PairsMixed[2];
@@ -2078,6 +2080,7 @@ TestEndpointLocalityCoverageAndSkew(
 
     Table32.State.UsingBipartite = TRUE;
     Context32.Table = &Table32;
+    Context32.State.FindBestMemoryCoverage = TRUE;
     Context32.BestCoverageType = BestCoverageTypeHighestHardwareLocalityScoreId;
 
     Assigned32[0] = 1u;
@@ -2251,6 +2254,7 @@ TestEndpointLocalityCoverageAndSkew(
 
     Table16.State.UsingAssigned16 = TRUE;
     Context16.Table = &Table16;
+    Context16.State.FindBestMemoryCoverage = TRUE;
     Context16.BestCoverageType = BestCoverageTypeHighestHardwareLocalityScoreId;
 
     Assigned16[0] = 1u;
@@ -2298,14 +2302,17 @@ TestEndpointLocalityCoverageAndSkew(
     }
 
     //
-    // 5. Verify mixed-width FastRange geometry (32-bit VertexPairs in solver
-    //    with Table.State.UsingAssigned16 = TRUE for emitted 16-bit table):
-    //    64 vertices = 4 solver 32-bit lines, but 2 emitted 16-bit 64B lines.
-    //    Vertices (0, 20) both lie in emitted line 0 (bytes 0 and 40), and
-    //    vertices (32, 50) both lie in emitted line 1 (bytes 64 and 100).
+    // 5. Verify genuine mixed-width FastRange geometry (68,832 vertices =
+    //    2 * 34,416 banks, 4,302 solver 32-bit lines vs 2,151 emitted 16-bit
+    //    64-byte lines):
+    //      Pair 0: (34415, 34416) crosses the Bank 1 / Bank 2 split (34,416
+    //              is an odd multiple of 16) so both endpoints share emitted
+    //              16-bit line 1,075 while occupying distinct 32-bit lines!
+    //      Pair 1: (0, 68831) spans Bank 1 line 0 and Bank 2 line 2,150 with
+    //              Vertex2 = 68,831 > 65,535 (requiring 32-bit VertexPairs).
     //
 
-    memset(Assigned32, 0, sizeof(Assigned32));
+    memset(AssignedMixed, 0, sizeof(AssignedMixed));
     memset(PageMixed, 0, sizeof(PageMixed));
     memset(LargePageMixed, 0, sizeof(LargePageMixed));
     memset(LineMixed, 0, sizeof(LineMixed));
@@ -2316,39 +2323,40 @@ TestEndpointLocalityCoverageAndSkew(
     MixedTable.State.UsingAssigned16 = TRUE;
     MixedTable.State.UsingFastRange = TRUE;
     MixedContext.Table = &MixedTable;
+    MixedContext.State.FindBestMemoryCoverage = TRUE;
     MixedContext.BestCoverageType =
         BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId;
 
-    Assigned32[0] = 1u;
-    Assigned32[32] = 1u;
-    PairsMixed[0].Vertex1 = 0u;
-    PairsMixed[0].Vertex2 = 20u;
-    PairsMixed[1].Vertex1 = 32u;
-    PairsMixed[1].Vertex2 = 50u;
+    AssignedMixed[34415] = 1u;
+    AssignedMixed[68831] = 1u;
+    PairsMixed[0].Vertex1 = 34415u;
+    PairsMixed[0].Vertex2 = 34416u;
+    PairsMixed[1].Vertex1 = 0u;
+    PairsMixed[1].Vertex2 = 68831u;
 
     GraphMixed.Context = &MixedContext;
     GraphMixed.NumberOfKeys = 2u;
-    GraphMixed.NumberOfVertices = 64u;
-    GraphMixed.Assigned = Assigned32;
+    GraphMixed.NumberOfVertices = 68832u;
+    GraphMixed.Assigned = AssignedMixed;
     GraphMixed.VertexPairs = PairsMixed;
     GraphMixed.EndpointLocalityScratch = ScratchBytes;
     GraphMixed.EndpointLocalityScratchSizeInBytes = sizeof(ScratchBytes);
     CovMixed = &GraphMixed.AssignedMemoryCoverage;
-    CovMixed->TotalNumberOfPages = 1u;
+    CovMixed->TotalNumberOfPages = 68u;
     CovMixed->TotalNumberOfLargePages = 1u;
-    CovMixed->TotalNumberOfCacheLines = 4u;
-    CovMixed->TotalNumberOfGpuSectors = 4u;
-    CovMixed->TotalNumberOfGpuCacheLines = 1u;
+    CovMixed->TotalNumberOfCacheLines = 4302u;
+    CovMixed->TotalNumberOfGpuSectors = 4302u;
+    CovMixed->TotalNumberOfGpuCacheLines = 1076u;
     CovMixed->NumberOfAssignedPerPage = PageMixed;
     CovMixed->NumberOfAssignedPerLargePage = LargePageMixed;
     CovMixed->NumberOfAssignedPerCacheLine = LineMixed;
 
     GraphCalculateAssignedMemoryCoverage(&GraphMixed);
 
-    if (CovMixed->TotalNumberOfCacheLines != 4u ||
-        CovMixed->NumberOfEndpointUsedCacheLines != 2u ||
-        CovMixed->NumberOfEndpointEmptyCacheLines != 0u ||
-        CovMixed->NumberOfKeysWithVerticesMappingToSameCacheLine != 2u) {
+    if (CovMixed->TotalNumberOfCacheLines != 4302u ||
+        CovMixed->NumberOfEndpointUsedCacheLines != 3u ||
+        CovMixed->NumberOfEndpointEmptyCacheLines != 2148u ||
+        CovMixed->NumberOfKeysWithVerticesMappingToSameCacheLine != 1u) {
         return 89;
     }
 
@@ -2401,6 +2409,36 @@ TestEndpointLocalityCoverageAndSkew(
         CovTail->WindowedEndpointCacheLines != 0.0) {
         return 90;
     }
+
+    //
+    // Also verify first-solved-graph-wins mode skips endpoint calculation even
+    // if BestCoverageType holds an endpoint predicate ID.
+    //
+
+    memset(PageTail, 0, sizeof(PageTail));
+    memset(LargePageTail, 0, sizeof(LargePageTail));
+    memset(LineTail, 0, sizeof(LineTail));
+    memset(CovTail, 0, sizeof(*CovTail));
+    CovTail->TotalNumberOfPages = 10u;
+    CovTail->TotalNumberOfLargePages = 1u;
+    CovTail->TotalNumberOfCacheLines = 600u;
+    CovTail->TotalNumberOfGpuSectors = 1200u;
+    CovTail->TotalNumberOfGpuCacheLines = 300u;
+    CovTail->NumberOfAssignedPerPage = PageTail;
+    CovTail->NumberOfAssignedPerLargePage = LargePageTail;
+    CovTail->NumberOfAssignedPerCacheLine = LineTail;
+
+    Context32.State.FirstSolvedGraphWins = TRUE;
+    Context32.State.FindBestMemoryCoverage = FALSE;
+    Context32.BestCoverageType =
+        BestCoverageTypeLowestWindowedEndpointCacheLinesId;
+    GraphCalculateAssignedMemoryCoverage(&GraphTail);
+    if (CovTail->NumberOfEndpointUsedCacheLines != 0u ||
+        CovTail->WindowedEndpointCacheLines != 0.0) {
+        return 90;
+    }
+    Context32.State.FirstSolvedGraphWins = FALSE;
+    Context32.State.FindBestMemoryCoverage = TRUE;
 
     memset(PageTail, 0, sizeof(PageTail));
     memset(LargePageTail, 0, sizeof(LargePageTail));

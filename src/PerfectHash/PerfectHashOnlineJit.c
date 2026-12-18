@@ -2005,17 +2005,17 @@ PhEmitOnlineCudaSource(
                    "                 item < kItemsPerThread; ++item) {\n");
         OUTPUT_RAW("                if constexpr (!has_embedded_table_data ||\n"
                    "                              (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
-        OUTPUT_RAW("                    low_vals[item] =\n"
-                   "                        load_global_table_value("
-                   "tbl, local_slots[item].first);\n");
         OUTPUT_RAW("                    high_vals[item] =\n"
                    "                        load_global_table_value("
                    "tbl, local_slots[item].second);\n");
+        OUTPUT_RAW("                    low_vals[item] =\n"
+                   "                        load_global_table_value("
+                   "tbl, local_slots[item].first);\n");
         OUTPUT_RAW("                } else {\n");
-        OUTPUT_RAW("                    low_vals[item] = static_cast<uint32_t>("
-                   "tbl[local_slots[item].first]);\n");
         OUTPUT_RAW("                    high_vals[item] = static_cast<uint32_t>("
                    "tbl[local_slots[item].second]);\n");
+        OUTPUT_RAW("                    low_vals[item] = static_cast<uint32_t>("
+                   "tbl[local_slots[item].first]);\n");
         OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("            #pragma unroll\n");
