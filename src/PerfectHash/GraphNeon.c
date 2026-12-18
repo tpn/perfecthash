@@ -29,6 +29,10 @@ Abstract:
 
 --*/
 
+#if defined(PH_LINUX) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include "stdafx.h"
 
 #ifdef PH_HAS_ARM64_NEON
@@ -46,6 +50,7 @@ Abstract:
 
 #ifdef PH_LINUX
 #include <asm/hwcap.h>
+#include <sched.h>
 #include <sys/auxv.h>
 #endif
 
@@ -134,12 +139,17 @@ typedef struct _PH_NEON_RAWDOG_SLOT {
 } PH_NEON_RAWDOG_SLOT;
 typedef PH_NEON_RAWDOG_SLOT *PPH_NEON_RAWDOG_SLOT;
 
+typedef struct _PH_NEON_ARENA {
+    PBYTE Base;
+    SIZE_T Bytes;
+} PH_NEON_ARENA, *PPH_NEON_ARENA;
+
 typedef struct _PH_NEON_RAWDOG_CACHE {
     ULONG LastCandidateKey;
     ULONG UsedSlots;
     SIZE_T PageBytes;
-    SIZE_T ArenaBytes;
-    PBYTE ArenaBase;
+    PH_NEON_ARENA Arena;
+    PH_NEON_ARENA Pending;
     BOOLEAN Disabled;
     BYTE Reserved[7];
     PH_NEON_RAWDOG_SLOT Slots[PH_NEON_RAWDOG_CACHE_SLOTS];
@@ -176,10 +186,8 @@ GraphHasNeon(
 // ZIP1 + ZIP2 + STP.
 //
 // On Linux, user-space reads of MIDR_EL1 trap to the kernel for emulation when
-// HWCAP_CPUID is advertised.  We cache the result in thread-local storage so
-// solver loops never pay a kernel-trap penalty per seed attempt while pinned
-// worker threads on heterogeneous big.LITTLE systems (for example Cortex-X925
-// paired with Cortex-A725) each retain the store policy of their own core.
+// HWCAP_CPUID is advertised.  Cache the policy until the worker migrates
+// to another CPU, avoiding a kernel trap on every seed attempt.
 //
 
 static
@@ -188,24 +196,30 @@ PhNeonPreferSt2ForAssigned32(
     VOID
     )
 {
-#if defined(PH_LINUX) && (defined(__GNUC__) || defined(__clang__))
-    static __thread BYTE PhNeonTlsPreferSt2State = 0u;
+#if defined(PH_LINUX) && defined(HWCAP_CPUID) && \
+    (defined(__GNUC__) || defined(__clang__))
+    static __thread int CachedCpu = -1;
+    static __thread BOOLEAN CachedPreferSt2;
+    int Cpu;
     ULONG_PTR HwCap;
     ULONGLONG Midr;
     ULONG Implementer;
     ULONG PartNumber;
     BOOLEAN PreferSt2;
 
-    if (PhNeonTlsPreferSt2State != 0u) {
-        return (PhNeonTlsPreferSt2State == 2u);
+    Cpu = sched_getcpu();
+    if (Cpu < 0) {
+        return FALSE;
+    }
+    if (Cpu == CachedCpu) {
+        return CachedPreferSt2;
     }
 
     PreferSt2 = FALSE;
     HwCap = getauxval(AT_HWCAP);
-#ifdef HWCAP_CPUID
     if ((HwCap & HWCAP_CPUID) != 0) {
         Midr = 0;
-        __asm__("mrs %0, midr_el1" : "=r"(Midr));
+        __asm__ volatile("mrs %0, midr_el1" : "=r"(Midr));
         Implementer = (ULONG)((Midr >> 24) & 0xFFu);
         PartNumber = (ULONG)((Midr >> 4) & 0xFFFu);
         if (Implementer == 0x41u) {
@@ -233,13 +247,10 @@ PhNeonPreferSt2ForAssigned32(
             }
         }
     }
-#else
-    UNREFERENCED_PARAMETER(HwCap);
-    UNREFERENCED_PARAMETER(Midr);
-    UNREFERENCED_PARAMETER(Implementer);
-    UNREFERENCED_PARAMETER(PartNumber);
-#endif
-    PhNeonTlsPreferSt2State = PreferSt2 ? 2u : 1u;
+    if (Cpu == sched_getcpu()) {
+        CachedCpu = Cpu;
+        CachedPreferSt2 = PreferSt2;
+    }
     return PreferSt2;
 #else
     return FALSE;
@@ -1698,30 +1709,55 @@ PhNeonEmitKernel(
 #endif // PH_HAS_RAWDOG_JIT
 
 //
-// Retire the arena and invalidate all kernels before reusing any slot.
+// A nonzero size denotes an owned mapping, even at address zero.  Retain
+// ownership on failure so graph rundown can retry both sides of a rollover.
 //
 
 static
-VOID
-PhNeonReleaseCacheArena(
-    _Inout_ PPH_NEON_RAWDOG_CACHE Cache
+BOOLEAN
+PhNeonReleaseArena(
+    _Inout_ PPH_NEON_ARENA Arena
     )
 {
-    ULONG Index;
-
-    if (Cache->ArenaBase != NULL) {
-#if defined(PH_WINDOWS)
-        VirtualFree(Cache->ArenaBase, 0, MEM_RELEASE);
-#else
-        munmap(Cache->ArenaBase, Cache->ArenaBytes);
-#endif
-        Cache->ArenaBase = NULL;
+    if (Arena->Bytes == 0) {
+        return TRUE;
     }
-    Cache->ArenaBytes = 0;
-    Cache->UsedSlots = 0;
-    for (Index = 0; Index < PH_NEON_RAWDOG_CACHE_SLOTS; Index++) {
-        Cache->Slots[Index].SpecKey = 0;
-        Cache->Slots[Index].Kernel = NULL;
+
+#if defined(PH_WINDOWS)
+    if (!VirtualFree(Arena->Base, 0, MEM_RELEASE)) {
+        return FALSE;
+    }
+#else
+    if (munmap(Arena->Base, Arena->Bytes) != 0) {
+        return FALSE;
+    }
+#endif
+
+    Arena->Base = NULL;
+    Arena->Bytes = 0;
+    return TRUE;
+}
+
+static
+VOID
+PhNeonRundownArena(
+    _Inout_ PPH_NEON_ARENA Arena
+    )
+{
+    if (PhNeonReleaseArena(Arena)) {
+        return;
+    }
+
+    //
+    // Allow one retry for a transient failure during final teardown.
+    //
+
+    if (!PhNeonReleaseArena(Arena)) {
+#if defined(PH_WINDOWS)
+        SYS_ERROR(VirtualFree);
+#else
+        PH_ERROR(munmap, errno);
+#endif
     }
 }
 
@@ -1739,7 +1775,8 @@ GraphReleaseNeonCache(
     }
 
     Graph->NeonCache = NULL;
-    PhNeonReleaseCacheArena(Cache);
+    PhNeonRundownArena(&Cache->Pending);
+    PhNeonRundownArena(&Cache->Arena);
 #if defined(PH_WINDOWS)
     HeapFree(GetProcessHeap(), 0, Cache);
 #else
@@ -1774,7 +1811,7 @@ PhNeonEnsureArenaSlot(
     SIZE_T ArenaBytes;
     PBYTE NewArena;
 
-    if (Cache->ArenaBase != NULL &&
+    if (Cache->Arena.Base != NULL &&
         Cache->UsedSlots < PH_NEON_RAWDOG_CACHE_SLOTS) {
         return TRUE;
     }
@@ -1818,19 +1855,28 @@ PhNeonEnsureArenaSlot(
                                MAP_PRIVATE | MAP_ANONYMOUS,
                                -1,
                                0);
-        if (NewArena == NULL) {
-            munmap(NewArena, ArenaBytes);
-        }
         errno = SavedErrno;
-        if (NewArena == MAP_FAILED || NewArena == NULL) {
+        if (NewArena == MAP_FAILED) {
             return FALSE;
         }
     }
 #endif
 
-    PhNeonReleaseCacheArena(Cache);
-    Cache->ArenaBase = NewArena;
-    Cache->ArenaBytes = ArenaBytes;
+    //
+    // A successful POSIX mapping at zero cannot serve as a C buffer.
+    // If retiring the old arena fails, preserve its kernels and discard
+    // the replacement.  The caller disables further emission on failure.
+    //
+
+    Cache->Pending.Base = NewArena;
+    Cache->Pending.Bytes = ArenaBytes;
+    if (NewArena == NULL || !PhNeonReleaseArena(&Cache->Arena)) {
+        PhNeonReleaseArena(&Cache->Pending);
+        return FALSE;
+    }
+    Cache->Arena = Cache->Pending;
+    Cache->Pending.Base = NULL;
+    Cache->Pending.Bytes = 0;
     Cache->UsedSlots = 0;
     return TRUE;
 }
@@ -1856,6 +1902,7 @@ PhNeonMaterializeArenaKernel(
 
     PageBytes = Cache->PageBytes;
     CodeBytes = (SIZE_T)Buffer->Count * sizeof(ULONG);
+
     //
     // Clang's indirect call sanitizer reads the two words preceding a
     // function.  Leave a zeroed prefix even on the first page and preserve
@@ -1866,7 +1913,7 @@ PhNeonMaterializeArenaKernel(
         return NULL;
     }
 
-    Slice = Cache->ArenaBase + ((SIZE_T)Cache->UsedSlots * PageBytes);
+    Slice = Cache->Arena.Base + ((SIZE_T)Cache->UsedSlots * PageBytes);
     Entry = Slice + 64u;
 
 #if defined(PH_WINDOWS)
@@ -1885,10 +1932,10 @@ PhNeonMaterializeArenaKernel(
                             PageBytes,
                             PAGE_EXECUTE_READ,
                             &OldProtect)) {
-            return NULL;
+            goto Discard;
         }
         if (!FlushInstructionCache(GetCurrentProcess(), Entry, CodeBytes)) {
-            return NULL;
+            goto Discard;
         }
     }
 #else
@@ -1903,7 +1950,7 @@ PhNeonMaterializeArenaKernel(
         memcpy(Entry, Buffer->Words, CodeBytes);
         if (mprotect(Slice, PageBytes, PROT_READ | PROT_EXEC) != 0) {
             errno = SavedErrno;
-            return NULL;
+            goto Discard;
         }
         __builtin___clear_cache((char *)Entry, (char *)Entry + CodeBytes);
         errno = SavedErrno;
@@ -1911,6 +1958,17 @@ PhNeonMaterializeArenaKernel(
 #endif
 
     return (PPH_NEON_RAWDOG_KERNEL)(ULONG_PTR)Entry;
+
+Discard:
+    //
+    // Never publish a partially initialized page or reuse its address.
+    // Keep ownership for rundown if the OS rejects the release.
+    //
+
+    if (PhNeonReleaseArena(&Cache->Arena)) {
+        Cache->UsedSlots = 0;
+    }
+    return NULL;
 }
 
 static
@@ -1978,7 +2036,6 @@ PhNeonLookupOrEmitRawDogKernel(
     PhNeonEmitKernel(&Buffer, Spec);
     Kernel = PhNeonMaterializeArenaKernel(Cache, &Buffer);
     if (Kernel == NULL) {
-        PhNeonReleaseCacheArena(Cache);
         Cache->Disabled = TRUE;
         return NULL;
     }
@@ -3260,6 +3317,7 @@ HashKeysNeonDispatch(
             //
 
             if (ExecMode == PhNeonExecForceRawDog) {
+                Graph->Flags.UsedNeonHashFunction = FALSE;
                 Result = PH_E_SYSTEM_CALL_FAILED;
                 goto Finished;
             }

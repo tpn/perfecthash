@@ -22,12 +22,80 @@ Abstract:
 
 #ifdef PH_HAS_ARM64_NEON
 
-#ifdef PH_TEST_NEON_MPROTECT
+#ifdef PH_HAS_RAWDOG_JIT
+#ifndef PH_WINDOWS
 #include <errno.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#endif
 
+static BOOLEAN ExecuteDenied;
+
+//
+// Detect execution policy separately from the emitter.  Only a permission
+// error allows the forced runner to fail.  Always verify AOT and Auto.
+//
+
+static
+BOOLEAN
+ProbeExecutePolicy(
+    VOID
+    )
+{
+    PVOID Page;
+
+#ifdef PH_WINDOWS
+    DWORD Previous;
+    DWORD Error;
+
+    Page = VirtualAlloc(NULL, PAGE_SIZE, MEM_RESERVE | MEM_COMMIT,
+                        PAGE_READWRITE);
+    if (!Page) {
+        return FALSE;
+    }
+    if (!VirtualProtect(Page, PAGE_SIZE, PAGE_EXECUTE_READ, &Previous)) {
+        Error = GetLastError();
+        ExecuteDenied = (Error == ERROR_ACCESS_DENIED);
+#ifdef ERROR_DYNAMIC_CODE_BLOCKED
+        if (Error == ERROR_DYNAMIC_CODE_BLOCKED) {
+            ExecuteDenied = TRUE;
+        }
+#endif
+        if (!ExecuteDenied) {
+            VirtualFree(Page, 0, MEM_RELEASE);
+            return FALSE;
+        }
+    }
+    return (VirtualFree(Page, 0, MEM_RELEASE) != 0);
+#else
+    long Bytes;
+
+    Bytes = sysconf(_SC_PAGESIZE);
+    if (Bytes <= 0) {
+        return FALSE;
+    }
+    Page = mmap(NULL, (SIZE_T)Bytes, PROT_READ | PROT_WRITE,
+                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (Page == MAP_FAILED) {
+        return FALSE;
+    }
+    if (mprotect(Page, (SIZE_T)Bytes, PROT_READ | PROT_EXEC) != 0) {
+        ExecuteDenied = (errno == EACCES || errno == EPERM);
+        if (!ExecuteDenied) {
+            munmap(Page, (SIZE_T)Bytes);
+            return FALSE;
+        }
+    }
+    return (munmap(Page, (SIZE_T)Bytes) == 0);
+#endif
+}
+#endif
+
+#ifdef PH_TEST_NEON_MPROTECT
 static BOOLEAN DenyExecute;
 static ULONG ExecuteRequests;
+static ULONG ReleaseFailures;
+static ULONG Releases;
 static ULONG_PTR LastPage;
 static SIZE_T PageBytes;
 
@@ -64,6 +132,40 @@ TestProtect(
         }
     }
     return RealProtect(Address, Length, Protection);
+}
+
+extern
+int
+RealUnmap(
+    _In_opt_ PVOID Address,
+    _In_ SIZE_T Length
+    ) __asm__("__real_munmap");
+
+extern
+int
+TestUnmap(
+    _In_opt_ PVOID Address,
+    _In_ SIZE_T Length
+    ) __asm__("__wrap_munmap");
+
+int
+TestUnmap(
+    _In_opt_ PVOID Address,
+    _In_ SIZE_T Length
+    )
+{
+    int Result;
+
+    if (ReleaseFailures != 0) {
+        ReleaseFailures--;
+        errno = ENOMEM;
+        return -1;
+    }
+    Result = RealUnmap(Address, Length);
+    if (Result == 0) {
+        Releases++;
+    }
+    return Result;
 }
 #endif
 
@@ -119,6 +221,33 @@ RunScalarReference(
         : GraphHashKeys(Graph, Count, Keys);
 }
 
+#ifdef PH_HAS_RAWDOG_JIT
+static
+BOOLEAN
+VerifyDeniedEmission(
+    _In_ PGRAPH Graph,
+    _In_ HRESULT Result,
+    _In_reads_bytes_(Bytes) const VOID *Buffer,
+    _In_ SIZE_T Bytes
+    )
+{
+    SIZE_T Index;
+
+    if (Result != PH_E_SYSTEM_CALL_FAILED ||
+        Graph->Flags.UsedNeonHashFunction) {
+        fprintf(stderr, "Incorrect forced emission status\n");
+        return FALSE;
+    }
+    for (Index = 0; Index < Bytes; Index++) {
+        if (((const BYTE *)Buffer)[Index] != SENTINEL_BYTE) {
+            fprintf(stderr, "Failed emission wrote output\n");
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+#endif
+
 static
 BOOLEAN
 VerifyRunnerParity(
@@ -141,6 +270,13 @@ VerifyRunnerParity(
     Graph->Flags.UsedNeonHashFunction = FALSE;
     ActualResult = Runner(Graph, Count, Keys);
     ExpectUsedNeon = (Count >= 4u);
+
+#ifdef PH_HAS_RAWDOG_JIT
+    if (ExecuteDenied && Runner == GraphHashKeysNeonRawDog && Count >= 16u) {
+        return VerifyDeniedEmission(Graph, ActualResult,
+                                    ActualBuffer, BufferBytes);
+    }
+#endif
 
     if (ActualResult != ExpectedResult) {
         fprintf(stderr,
@@ -311,6 +447,39 @@ RunLegacyNineKeyRegression(
 }
 
 #ifdef PH_TEST_NEON_MPROTECT
+static
+VOID
+InitializeArenaGraph(
+    _Inout_ PGRAPH Graph,
+    _In_ BOOLEAN Assigned16
+    )
+{
+    Graph->Context = &TestContext;
+    Graph->Flags.UsingAssigned16 = Assigned16;
+    TestTable.State.UsingBipartite = TRUE;
+    TestTable.State.UsingFastRange = TRUE;
+    TestTable.HashMask = Assigned16 ? 32576u : 137648u;
+    TestTable.HashModulus = TestTable.HashMask;
+    TestTable.HashFunctionId = PerfectHashHashMulshrolate4RXFunctionId;
+    Graph->NumberOfSeeds =
+        HashRoutineNumberOfSeeds[TestTable.HashFunctionId];
+    Graph->Seed1 = 0xE7DD8DA3u;
+    Graph->Seed2 = 0xA1BE901Bu;
+    Graph->Seed3 = 0;
+    Graph->Seed4 = 0xD445A349u;
+    Graph->Seed5 = 0x85BC199Du;
+}
+
+static
+VOID
+SetArenaRotations(
+    _In_ ULONG Index
+    )
+{
+    TestGraph.Seed3Bytes.Byte2 = (BYTE)(Index & 31u);
+    TestGraph.Seed3Bytes.Byte3 = (BYTE)(Index >> 5);
+}
+
 //
 // Check the adaptive path without priming it via the forced emitter.  Count
 // actual executable-page requests to distinguish cache hits from fallback.
@@ -333,18 +502,7 @@ RunArenaTest(
     ULONG_PTR FirstPage;
 
     BuildTestKeys(Keys, ARRAYSIZE(Keys));
-    TestGraph.Flags.UsingAssigned16 = FALSE;
-    TestTable.State.UsingBipartite = TRUE;
-    TestTable.State.UsingFastRange = TRUE;
-    TestTable.HashMask = 137648u;
-    TestTable.HashModulus = TestTable.HashMask;
-    TestTable.HashFunctionId = PerfectHashHashMulshrolate4RXFunctionId;
-    TestGraph.NumberOfSeeds =
-        HashRoutineNumberOfSeeds[TestTable.HashFunctionId];
-    TestGraph.Seed1 = 0xE7DD8DA3u;
-    TestGraph.Seed2 = 0xA1BE901Bu;
-    TestGraph.Seed4 = 0xD445A349u;
-    TestGraph.Seed5 = 0x85BC199Du;
+    InitializeArenaGraph(&TestGraph, FALSE);
 
     //
     // A large table should emit on first use, even with a cold cache.
@@ -379,13 +537,11 @@ RunArenaTest(
     // with different runtime seeds.  After denial, stay on AOT.
     //
 
-    TestGraph.Flags.UsingAssigned16 = TRUE;
-    TestTable.HashMask = 32576u;
-    TestTable.HashModulus = TestTable.HashMask;
+    InitializeArenaGraph(&TestGraph, TRUE);
     ExecuteRequests = 0;
     FirstPage = 0;
     for (Index = 0; Index < 67u; Index++) {
-        TestGraph.Seed3 = ((Index & 31u) << 8) | ((Index >> 5) << 16);
+        SetArenaRotations(Index);
         DenyExecute = (Index >= 65u);
         for (Pass = 0; Pass < 3u; Pass++) {
             ULONG ExpectedRequests;
@@ -432,8 +588,79 @@ RunArenaTest(
         }
     }
     DenyExecute = FALSE;
+    memset(Actual, SENTINEL_BYTE, sizeof(Actual));
+    if (!VerifyDeniedEmission(
+            &TestGraph,
+            GraphHashKeysNeonRawDog(&TestGraph, ARRAYSIZE(Keys), Keys),
+            Actual,
+            sizeof(Actual)) ||
+        ExecuteRequests != 66u) {
+        return FALSE;
+    }
     GraphReleaseNeonCache(&TestGraph);
     return (TestGraph.NeonCache == NULL);
+}
+
+//
+// Start with two graphs on the same worker.  After releasing the second,
+// force rollover of the first and fail retirement of one or both arenas.
+// A cached hit must still work and rundown must release every mapping.
+//
+
+static
+BOOLEAN
+RunRetirementTest(
+    _In_ ULONG Failures
+    )
+{
+    static GRAPH Other;
+    KEY Keys[32];
+    VERTEX_PAIR Actual[ARRAYSIZE(Keys)];
+    ULONG Index;
+    HRESULT Result;
+    BOOLEAN Success;
+
+    BuildTestKeys(Keys, ARRAYSIZE(Keys));
+    ExecuteRequests = 0;
+    Releases = 0;
+    Success = FALSE;
+    InitializeArenaGraph(&TestGraph, TRUE);
+    InitializeArenaGraph(&Other, TRUE);
+    TestGraph.VertexPairs = Actual;
+    Other.VertexPairs = Actual;
+    if (GraphHashKeysNeonRawDog(&TestGraph, 32u, Keys) != S_OK ||
+        GraphHashKeysNeonRawDog(&Other, 32u, Keys) != S_OK ||
+        ExecuteRequests != 2u) {
+        goto End;
+    }
+    GraphReleaseNeonCache(&Other);
+    for (Index = 0; Index < 64u; Index++) {
+        SetArenaRotations(Index);
+        if (GraphHashKeysNeonRawDog(&TestGraph, 32u, Keys) != S_OK) {
+            goto End;
+        }
+    }
+    if (ExecuteRequests != 65u || Releases != 1u) {
+        goto End;
+    }
+
+    ReleaseFailures = Failures;
+    SetArenaRotations(64u);
+    memset(Actual, SENTINEL_BYTE, sizeof(Actual));
+    Result = GraphHashKeysNeonRawDog(&TestGraph, 32u, Keys);
+    if (!VerifyDeniedEmission(&TestGraph, Result, Actual, sizeof(Actual)) ||
+        ReleaseFailures != 0u) {
+        goto End;
+    }
+    SetArenaRotations(0u);
+    Success = (GraphHashKeysNeonRawDog(&TestGraph, 32u, Keys) == S_OK &&
+               ExecuteRequests == 65u);
+
+End:
+    ReleaseFailures = 0;
+    GraphReleaseNeonCache(&Other);
+    GraphReleaseNeonCache(&TestGraph);
+    return (Success && Releases == 3u);
 }
 #endif
 
@@ -778,8 +1005,21 @@ main(
     if (!RunLegacyNineKeyRegression()) {
         goto End;
     }
+#ifdef PH_HAS_RAWDOG_JIT
+    if (!ProbeExecutePolicy()) {
+        fprintf(stderr, "Executable memory probe failed\n");
+        goto End;
+    }
+    if (ExecuteDenied) {
+        fprintf(stderr, "Executable memory denied, checking fallback\n");
+    }
+#endif
 #ifdef PH_TEST_NEON_MPROTECT
-    if (!RunArenaTest()) {
+    if (!ExecuteDenied &&
+        (!RunArenaTest() ||
+         !RunRetirementTest(1u) ||
+         !RunRetirementTest(2u))) {
+        fprintf(stderr, "Arena lifetime failure\n");
         goto End;
     }
 #endif
