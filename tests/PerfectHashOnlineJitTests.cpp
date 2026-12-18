@@ -20,8 +20,7 @@
 #include <vector>
 
 #if defined(__aarch64__) && defined(__linux__)
-#include <asm/hwcap.h>
-#include <sys/auxv.h>
+extern "C" BOOL PhTestPilotHasNeon();
 #endif
 
 namespace {
@@ -149,15 +148,14 @@ static bool SupportsPilotD32(PH_ONLINE_JIT_MAX_ISA cap) {
   return __builtin_cpu_supports("avx2") != 0;
 #endif
 #elif (defined(_MSC_VER) && defined(_M_ARM64)) || \
-    (defined(__aarch64__) && defined(PH_TEST_C_HAS_NEON)) || \
-    (defined(__aarch64__) && !defined(__linux__) && defined(__ARM_NEON))
+    (defined(__aarch64__) && (defined(__linux__) || defined(__ARM_NEON)))
   if (cap >= PhOnlineJitMaxIsaAvx && cap <= PhOnlineJitMaxIsaAvx512) {
     return false;
   }
 #if defined(_WIN32)
   return IsProcessorFeaturePresent(PF_ARM_NEON_INSTRUCTIONS_AVAILABLE) != FALSE;
 #elif defined(__linux__)
-  return (getauxval(AT_HWCAP) & HWCAP_ASIMD) != 0;
+  return PhTestPilotHasNeon() != FALSE;
 #else
   return true;
 #endif
@@ -405,12 +403,38 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     if (available) {
       ASSERT_EQ(status, S_OK);
       EXPECT_EQ(width, 16u);
-      EXPECT_TRUE(raw->PilotHasPrefetch);
+      EXPECT_EQ(raw->PilotHasPrefetch, PH_PILOT_PREFETCH_D32);
     } else {
       EXPECT_EQ(status, PH_E_NOT_IMPLEMENTED);
       EXPECT_EQ(previous, raw->PilotBatch);
     }
     check_layouts();
+
+    // The native packed path relies on the pilot remap to keep misses
+    // in range. End the last record at an inaccessible page.
+    if (raw->PilotHasPrefetch) {
+      SYSTEM_INFO system{};
+      GetSystemInfo(&system);
+      const size_t page = system.dwPageSize;
+      const size_t bytes = count * sizeof(Entry);
+      const size_t span = (bytes + page - 1) / page * page;
+      auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
+      std::unique_ptr<BYTE, decltype(release)> memory(
+          static_cast<BYTE *>(VirtualAlloc(
+              nullptr, span + page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
+          release);
+      ASSERT_NE(memory, nullptr);
+      DWORD old = 0;
+      auto *end = memory.get() + span;
+      ASSERT_TRUE(VirtualProtect(end, page, PAGE_NOACCESS, &old));
+      auto *records = reinterpret_cast<Entry *>(end - bytes);
+      std::copy(entries.begin(), entries.end(), records);
+      packed.Entries = records;
+      packed.Tags = nullptr;
+      std::vector<uint32_t> result(probes.size());
+      ASSERT_EQ(lookup(raw, input, probes.size(), &packed, result.data()), S_OK);
+      EXPECT_EQ(result, expected_rows);
+    }
   }
 #endif
 }
@@ -3508,8 +3532,12 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
   ASSERT_TRUE(VirtualProtect(memory.get() + 5 * page, page, PAGE_NOACCESS,
                              &old));
   ASSERT_GE(page, sizeof(uint64_t) * PH_PILOT_BATCH_SCRATCH_QWORDS);
-  auto *scratch = reinterpret_cast<uint64_t *>(memory.get() + 5 * page) -
-                  PH_PILOT_BATCH_SCRATCH_QWORDS;
+  auto *scratch_end = reinterpret_cast<uint64_t *>(memory.get() + 5 * page);
+#if defined(_M_X64) || defined(__x86_64__)
+  auto *ordinary = scratch_end - 48;
+#else
+  uint64_t *ordinary = nullptr;
+#endif
 
   const auto caps = {PhOnlineJitMaxIsaAuto, PhOnlineJitMaxIsaAvx,
                      PhOnlineJitMaxIsaAvx2, PhOnlineJitMaxIsaAvx512,
@@ -3558,19 +3586,17 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
 #endif
         EXPECT_EQ(raw->UsePrefetchBatch != FALSE, flag != 0);
         auto native = raw->PilotBatch;
+        auto *scratch = ordinary;
         if (flag == deep) {
+          scratch = scratch_end - PH_PILOT_BATCH_SCRATCH_QWORDS;
           ASSERT_EQ(raw->PilotHasPrefetch, PH_PILOT_PREFETCH_D32);
           native = reinterpret_cast<PH_PILOT_BATCH_FUNCTION>(
               reinterpret_cast<uintptr_t>(native) + PH_PILOT_D32_ENTRY_OFFSET);
           // Model legacy callers with a single block before a guard page
           // on x64, or no scratch at all on ARM64.
-          uint64_t *legacy = nullptr;
-#if defined(_M_X64) || defined(__x86_64__)
-          legacy = reinterpret_cast<uint64_t *>(memory.get() + page) - 48;
-#endif
           std::array<uint32_t, 257> legacy_output{};
           raw->PilotBatch(probes.data(), legacy_output.data(), probes.size(),
-                          legacy);
+                          ordinary);
           ASSERT_EQ(legacy_output, expected);
         }
         native(nullptr, nullptr, 0, scratch);

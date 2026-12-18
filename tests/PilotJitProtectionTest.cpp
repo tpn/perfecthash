@@ -25,15 +25,15 @@ Abstract:
 
 static thread_local bool DenyExecute;
 
-#if defined(PH_TEST_C_HAS_NEON)
+#if defined(__aarch64__)
 static thread_local bool DisableNeon;
-extern BOOL RealHasNeon() __asm__("__real_GraphHasNeon");
+extern "C" BOOL PhTestPilotHasNeon();
 extern BOOL TestHasNeon() __asm__("__wrap_GraphHasNeon");
 
 BOOL
 TestHasNeon()
 {
-    return DisableNeon ? FALSE : RealHasNeon();
+    return DisableNeon ? FALSE : PhTestPilotHasNeon();
 }
 #endif
 
@@ -184,8 +184,8 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
     const auto Denied = Compile(PhOnlineJitBackendAuto, Deep, true, 0);
 #if defined(__x86_64__)
     const bool Supported = __builtin_cpu_supports("avx2") != 0;
-#elif defined(PH_TEST_C_HAS_NEON)
-    const bool Supported = RealHasNeon() != FALSE;
+#elif defined(__aarch64__)
+    const bool Supported = PhTestPilotHasNeon() != FALSE;
 #else
     const bool Supported = false;
 #endif
@@ -224,12 +224,10 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
 
 TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
 {
-#if defined(PH_TEST_C_HAS_NEON)
     struct NeonOverride {
         NeonOverride() { DisableNeon = true; }
         ~NeonOverride() { DisableNeon = false; }
     } Override;
-#endif
     PH_ONLINE_JIT_CONTEXT *Context = nullptr;
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     std::array<uint32_t, 33> Keys{}, Expected{}, Actual{};

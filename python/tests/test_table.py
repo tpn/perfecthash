@@ -222,6 +222,7 @@ def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
 @pytest.mark.parametrize("bits", [32, 64])
 def test_exact_lookup_verifier_and_rows(bits: int) -> None:
     import ctypes as ct
+    import os
 
     from perfecthash.online import jit
 
@@ -235,6 +236,11 @@ def test_exact_lookup_verifier_and_rows(bits: int) -> None:
         key_size_bytes=4 if bits == 32 else 8,
         compile_jit=False,
     ) as table:
+        if os.getenv("GITHUB_ACTIONS") != "true" and not any(
+            hasattr(table._library, f"PhOnlineJitLookupExact{width}")
+            for width in (32, 64)
+        ):
+            pytest.skip("The selected ABI-v2 library predates exact lookup")
         lookup = getattr(table._library, f"PhOnlineJitLookupExact{bits}")
         ordered = (key_type * len(keys))()
         rows = (ct.c_uint32 * len(keys))()

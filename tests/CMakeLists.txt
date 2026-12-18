@@ -68,16 +68,6 @@ if(NOT CARGO_EXECUTABLE)
     set(CARGO_EXECUTABLE "")
 endif()
 
-# The C library and C++ tests may use different architecture flags.
-# Match Graph.h's C build and only wrap a symbol the library defines.
-if(PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_IS_LINUX)
-    include(CheckSymbolExists)
-    check_symbol_exists(__ARM_NEON "" PERFECTHASH_TEST_C_HAS_NEON)
-    if(PERFECTHASH_TEST_C_HAS_NEON)
-        add_compile_definitions(PH_TEST_C_HAS_NEON)
-    endif()
-endif()
-
 add_executable(perfecthash_unit_tests
     ContextTest.c
     PerfectHashArgvTests.cpp
@@ -384,7 +374,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
     perfecthash_apply_common_definitions(perfecthash_pilot_protection_test)
     target_link_options(perfecthash_pilot_protection_test PRIVATE
         "LINKER:--wrap=mprotect")
-    if(PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_TEST_C_HAS_NEON)
+    if(PERFECTHASH_ARCH_ARM64)
         target_link_options(perfecthash_pilot_protection_test PRIVATE
             "LINKER:--wrap=GraphHasNeon")
     endif()
@@ -392,6 +382,20 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
         COMMAND perfecthash_pilot_protection_test)
     set_tests_properties(perfecthash_unit_tests.PilotExecuteDenied PROPERTIES
         LABELS fast ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+endif()
+
+# Build the capability check with the library's C settings. C++ flags
+# can differ, and the effective instruction set may vary by configuration.
+if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HAS_RAWDOG_JIT)
+    add_library(perfecthash_pilot_neon_check OBJECT PilotJitNeon.c)
+    perfecthash_apply_common_settings(perfecthash_pilot_neon_check)
+    target_compile_definitions(perfecthash_pilot_neon_check PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+    target_include_directories(perfecthash_pilot_neon_check PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    foreach(client perfecthash_unit_tests perfecthash_arm64_online_core_tests perfecthash_pilot_protection_test)
+        if(TARGET ${client})
+            target_sources(${client} PRIVATE $<TARGET_OBJECTS:perfecthash_pilot_neon_check>)
+        endif()
+    endforeach()
 endif()
 
 add_executable(perfecthash_pilot_concurrency_test PilotMphfConcurrencyTest.c)
