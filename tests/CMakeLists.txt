@@ -108,13 +108,11 @@ if(PERFECTHASH_HAS_RAWDOG_JIT)
     if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
         target_compile_definitions(perfecthash_unit_tests PRIVATE PH_HAS_RAWDOG_JIT_BLOBS)
     endif()
-    if(PERFECTHASH_ARCH_X86_64)
-        target_sources(perfecthash_unit_tests PRIVATE RawDogCpuFeaturesTest.c)
-        set_source_files_properties(RawDogCpuFeaturesTest.c PROPERTIES
-            COMPILE_DEFINITIONS _PERFECT_HASH_INTERNAL_BUILD
-            INCLUDE_DIRECTORIES "${PERFECTHASH_SRC_DIR}/PerfectHash"
-        )
-    endif()
+    target_sources(perfecthash_unit_tests PRIVATE RawDogCpuFeaturesTest.c)
+    set_source_files_properties(RawDogCpuFeaturesTest.c PROPERTIES
+        COMPILE_DEFINITIONS _PERFECT_HASH_INTERNAL_BUILD
+        INCLUDE_DIRECTORIES "${PERFECTHASH_SRC_DIR}/PerfectHash"
+    )
 endif()
 if(TARGET PerfectHashLLVM)
     add_dependencies(perfecthash_unit_tests PerfectHashLLVM)
@@ -213,7 +211,10 @@ endif()
 
 if((WIN32 OR PERFECTHASH_IS_LINUX) AND PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HAS_RAWDOG_JIT AND TARGET PerfectHashLLVM)
     # Exercise the slim API through the shared library used by installed Core clients.
-    add_executable(perfecthash_arm64_online_core_tests PerfectHashOnlineJitTests.cpp)
+    add_executable(perfecthash_arm64_online_core_tests
+        PerfectHashOnlineJitTests.cpp
+        RawDogCpuFeaturesTest.c
+    )
     target_link_libraries(perfecthash_arm64_online_core_tests PRIVATE PerfectHashOnlineCore GTest::gtest_main)
     target_compile_features(perfecthash_arm64_online_core_tests PRIVATE cxx_std_17)
     perfecthash_apply_common_definitions(perfecthash_arm64_online_core_tests)

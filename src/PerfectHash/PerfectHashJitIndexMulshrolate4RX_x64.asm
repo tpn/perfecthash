@@ -1,7 +1,7 @@
         title "Perfect Hash RawDog Mulshrolate4RX x64"
 
-; Windows x64 index kernels.  CMake assembles this file once per key count
-; and assigned element width.  Each sentinel occurs once in the emitted blob.
+; Windows x64 batched index kernels (4, 8, or 16 keys).  CMake assembles
+; this file per key count and assigned width; each sentinel occurs once.
 
 include PerfectHash.inc
 
@@ -14,8 +14,6 @@ LoadAssignedPair MACRO
         mov     edx, dword ptr [r10 + rdx * 4]
     ENDIF
 ENDM
-
-IF KEY_COUNT NE 1
 
 ; The home space and the by-value key slots provide two vectors of scratch
 ; space.  Pack the keys in ascending order to keep unread stack keys intact.
@@ -75,36 +73,10 @@ RotateVertex MACRO vertex, sentinel
         vpor    vertex, vertex, temporary
     ENDIF
 ENDM
-ENDIF
 
         LEAF_ENTRY ENTRY_NAME, _TEXT$00, NoPad
 
         mov     r10, 0A1A1A1A1A1A1A1A1h         ; Assigned base address.
-IF KEY_COUNT EQ 1
-        mov     eax, ecx
-        mov     edx, ecx
-        mov     r8,  0B1B1B1B1B1B1B1B1h         ; Seed1.
-        imul    eax, r8d
-        mov     rcx, 0E1E1E1E1E1E1E1E1h         ; Seed3 byte 2.
-        ror     eax, cl
-        mov     r8,  0B2B2B2B2B2B2B2B2h         ; Seed4.
-        imul    eax, r8d
-
-        mov     r8,  0C1C1C1C1C1C1C1C1h         ; Seed2.
-        imul    edx, r8d
-        mov     rcx, 0D2D2D2D2D2D2D2D2h         ; Seed3 byte 3.
-        ror     edx, cl
-        mov     r8,  0B3B3B3B3B3B3B3B3h         ; Seed5.
-        imul    edx, r8d
-
-        mov     rcx, 0D1D1D1D1D1D1D1D1h         ; Seed3 byte 1.
-        shr     eax, cl
-        shr     edx, cl
-        LoadAssignedPair
-        add     eax, edx
-        mov     r9,  02121212121212121h         ; Index mask.
-        and     eax, r9d
-ELSE
         mov     dword ptr [rsp + FIRST_VECTOR + 0], ecx
         mov     dword ptr [rsp + FIRST_VECTOR + 4], edx
         mov     dword ptr [rsp + FIRST_VECTOR + 8], r8d
@@ -150,7 +122,6 @@ lane = lane + 1
         ENDM
 
         vzeroupper
-ENDIF
         ret
         LEAF_END ENTRY_NAME, _TEXT$00
 

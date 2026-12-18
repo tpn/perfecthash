@@ -289,4 +289,105 @@ TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
     }
 }
 
+TEST(PerfectHashOnlineJitTests, ChmWithoutNeon)
+{
+    struct NeonOverride {
+        NeonOverride() { DisableNeon = true; }
+        ~NeonOverride() { DisableNeon = false; }
+    } Override;
+    PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+    std::array<uint32_t, 33> Keys{};
+    PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
+    uint32_t Width = 0;
+
+    for (size_t Index = 0; Index < Keys.size(); ++Index) {
+        Keys[Index] = uint32_t(Index + 1) * 0x9E3779B9u;
+    }
+    ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+        Client(Context, PhOnlineJitClose);
+
+    struct TableCase {
+        PH_ONLINE_JIT_HASH_FUNCTION Hash;
+        uint32_t CreateFlags;
+    };
+    const TableCase Cases[] = {
+        {PhOnlineJitHashMulshrolate4RX, 0u},
+        {PhOnlineJitHashXorShiftMultiplyRX,
+         PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE},
+    };
+
+    for (const auto &Case : Cases) {
+        PH_ONLINE_JIT_TABLE *Table = nullptr;
+        std::array<uint32_t, 33> Expected{}, Actual{};
+
+        ASSERT_EQ(PhOnlineJitCreateTable32Ex(
+            Context, Case.Hash, Keys.data(), Keys.size(),
+            Case.CreateFlags, &Table), S_OK);
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+            Owner(Table, PhOnlineJitReleaseTable);
+        ASSERT_EQ(PhOnlineJitIndex32Batch(Table, Keys.data(), Keys.size(),
+                                          Expected.data()), S_OK);
+
+        struct TableShim {
+            PPERFECT_HASH_TABLE_VTBL Vtbl;
+        };
+        auto *Inner = Table->Table;
+        auto *Shim = reinterpret_cast<TableShim *>(Inner);
+
+        // Explicit vector-only internal compile flags must reject when NEON is
+        // unavailable on the host.
+        PERFECT_HASH_TABLE_COMPILE_FLAGS VecOnlyFlags{};
+        VecOnlyFlags.Jit = TRUE;
+        VecOnlyFlags.JitBackendRawDog = TRUE;
+        VecOnlyFlags.JitVectorIndex32x8 = TRUE;
+        VecOnlyFlags.JitMaxIsa = PerfectHashJitMaxIsaNeon;
+        EXPECT_EQ(Shim->Vtbl->Compile(Inner, &VecOnlyFlags,
+                                      PerfectHashArm64CpuArchId),
+                  PH_E_NOT_IMPLEMENTED);
+
+        // Public fixed-width compiles (both Auto and Neon max-ISA caps,
+        // including STRICT_VECTOR_WIDTH) must succeed via the non-NEON scalar
+        // path, reporting non-vector flags and Auto effective ISA on multi-key
+        // requests (ReqWidth > 1).
+        for (auto MaxIsa : {PhOnlineJitMaxIsaNeon, PhOnlineJitMaxIsaAuto}) {
+            for (uint32_t ReqWidth : {1u, 4u, 8u, 16u}) {
+                ASSERT_EQ(PhOnlineJitCompileTableEx(
+                              Context, Table, PhOnlineJitBackendRawDogJit,
+                              ReqWidth, MaxIsa,
+                              PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                              &Backend, &Width),
+                          S_OK);
+                EXPECT_EQ(Backend, PhOnlineJitBackendRawDogJit);
+                EXPECT_EQ(Width, ReqWidth);
+
+                PPERFECT_HASH_TABLE_JIT_INTERFACE JitIf = nullptr;
+                ASSERT_EQ(Shim->Vtbl->QueryInterface(
+                              Inner,
+                              &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+                              reinterpret_cast<void **>(&JitIf)),
+                          S_OK);
+                ASSERT_NE(JitIf, nullptr);
+                PERFECT_HASH_TABLE_JIT_INFO Info{};
+                ASSERT_EQ(JitIf->Vtbl->GetInfo(JitIf, &Info), S_OK);
+                JitIf->Vtbl->Release(JitIf);
+                EXPECT_TRUE(Info.Flags.BackendRawDog);
+                EXPECT_TRUE(Info.Flags.Index32BatchCompiled);
+                EXPECT_FALSE(Info.Flags.Index32x4Vector);
+                EXPECT_FALSE(Info.Flags.Index32x8Vector);
+                EXPECT_FALSE(Info.Flags.Index32x16Vector);
+                if (ReqWidth > 1u) {
+                    EXPECT_EQ(Info.JitMaxIsa, PerfectHashJitMaxIsaAuto);
+                    EXPECT_EQ(Info.TargetFeatures[0], '\0');
+                }
+                Actual.fill(UINT32_MAX);
+                ASSERT_EQ(PhOnlineJitIndex32Batch(Table, Keys.data(),
+                                                  Keys.size(), Actual.data()),
+                          S_OK);
+                EXPECT_EQ(Actual, Expected);
+            }
+        }
+    }
+}
+
 #endif

@@ -1,6 +1,31 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+
+Module Name:
+
+    RawDogCpuFeaturesTest.c
+
+Abstract:
+
+    CPU feature masking and compiled RawDog machine-code inspection helpers
+    for Online JIT unit tests across x86-64 and ARM64.
+
+--*/
+
 #include "stdafx.h"
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PerfectHashOnlineJitPrivate.h"
+#include "RawDogCpuFeaturesTest.h"
+
+#if defined(PH_LINUX) && (defined(__aarch64__) || defined(_M_ARM64))
+BOOL
+PhTestPilotHasNeon(
+    VOID
+    );
+#endif
+
+#if defined(__x86_64__) || defined(_M_X64)
 
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("xsave")))
@@ -11,11 +36,16 @@ CanExecuteAvx512F(
     )
 {
     PRTL_CPU_FEATURES Features = &Table->Table->Rtl->CpuFeatures;
-    return Features->AVX512F && Features->OSXSAVE && (_xgetbv(0) & 0xe6) == 0xe6;
+    return (Features->AVX512F &&
+            Features->OSXSAVE &&
+            (_xgetbv(0) & 0xe6) == 0xe6);
 }
 
+//
 // Mask the optional extensions beyond the x4 or x16 kernel's requirements.
 // The test owns the table and compiles it synchronously.
+//
+
 int32_t
 CompileRawDogWithMinimumFeatures(
     PH_ONLINE_JIT_CONTEXT *Context,
@@ -39,9 +69,200 @@ CompileRawDogWithMinimumFeatures(
     }
     Features->AVX2 = FALSE;
     Result = PhOnlineJitCompileTableEx(
-        Context, Table, PhOnlineJitBackendRawDogJit, Width, MaxIsa,
-        PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH, NULL, NULL
+        Context,
+        Table,
+        PhOnlineJitBackendRawDogJit,
+        Width,
+        MaxIsa,
+        PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+        NULL,
+        NULL
     );
     Features->F7Ebx = Saved;
     return Result;
+}
+
+#endif
+
+int
+InspectRawDogCompiledKernels(
+    PH_ONLINE_JIT_TABLE *Table,
+    uint32_t ExpectedWidth,
+    RAWDOG_TEST_KERNEL_INFO *Out
+    )
+{
+    PPERFECT_HASH_TABLE Inner;
+    PPERFECT_HASH_TABLE_JIT Jit;
+    const BYTE *Code;
+    ULONG Offset;
+    BOOLEAN SeenEntryBound = FALSE;
+    BOOLEAN SeenKeyLoad = FALSE;
+    ULONG FirstKeyLoadOffset = 0u;
+
+    if (!Table || !Out) {
+        return 0;
+    }
+
+    memset(Out, 0, sizeof(*Out));
+    Inner = Table->Table;
+    if (!Inner || !Inner->Jit) {
+        return 0;
+    }
+
+    Jit = Inner->Jit;
+    Out->Index32Function = Jit->Index32Function;
+    Out->Index32BatchFunction = Jit->Index32BatchFunction;
+    Out->Index32x4PtrFunction = Jit->Index32x4PtrFunction;
+    Out->Index32x8PtrFunction = Jit->Index32x8PtrFunction;
+    Out->Index32x16PtrFunction = Jit->Index32x16PtrFunction;
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+#if defined(PH_WINDOWS)
+    Out->HostHasNeon =
+        IsProcessorFeaturePresent(PF_ARM_NEON_INSTRUCTIONS_AVAILABLE) ? 1u : 0u;
+#elif defined(PH_LINUX)
+    Out->HostHasNeon = (PhTestPilotHasNeon() != FALSE) ? 1u : 0u;
+#elif defined(__ARM_NEON)
+    Out->HostHasNeon = 1u;
+#else
+    Out->HostHasNeon = 0u;
+#endif
+#elif !(defined(__x86_64__) || defined(_M_X64))
+    UNREFERENCED_PARAMETER(SeenEntryBound);
+    UNREFERENCED_PARAMETER(SeenKeyLoad);
+    UNREFERENCED_PARAMETER(FirstKeyLoadOffset);
+#endif
+
+    Code = (const BYTE *)Jit->Index32BatchFunction;
+    if (!Code || !Jit->Flags.Index32BatchCompiled) {
+        return 1;
+    }
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+    for (Offset = 0u; Offset + 8u <= 4096u; Offset += 4u) {
+        ULONG Word = 0u;
+        ULONG NextWord = 0u;
+        ULONG CmpImmWord;
+
+        memcpy(&Word, Code + Offset, sizeof(Word));
+        memcpy(&NextWord, Code + Offset + 4u, sizeof(NextWord));
+        if (Word == 0u) {
+            break;
+        }
+        CmpImmWord = 0xF100005Fu | ((ExpectedWidth & 0xFFFu) << 10);
+        if (!SeenEntryBound &&
+            ExpectedWidth > 1u &&
+            Word == CmpImmWord &&
+            (NextWord & 0xFF80001Fu) == 0x54000003u) {
+            SeenEntryBound = TRUE;
+            Out->BatchHasBoundCheck = 1u;
+        } else if (SeenEntryBound &&
+                   !SeenKeyLoad &&
+                   (Offset & 63u) == 0u &&
+                   Word == 0x3DC00000u) {
+            SeenKeyLoad = TRUE;
+            FirstKeyLoadOffset = Offset;
+        } else if ((Word & 0xFFE0FC00u) == 0x4EA09C00u) {
+            Out->BatchSimdLanes = 4u;
+            Out->BatchVecMulCount++;
+        } else if (SeenEntryBound &&
+                   SeenKeyLoad &&
+                   Out->BatchVecMulCount > 0u &&
+                   ExpectedWidth > 1u &&
+                   Word == CmpImmWord &&
+                   (NextWord & 0xFF80001Fu) == 0x54800002u) {
+            int32_t Imm19 = (int32_t)((NextWord >> 5) & 0x7FFFFu) - 0x80000;
+            int32_t Target = (int32_t)(Offset + 4u) + (Imm19 * 4);
+            if (Target == (int32_t)FirstKeyLoadOffset) {
+                Out->BatchHasBackEdge = 1u;
+                break;
+            }
+        } else if (ExpectedWidth == 1u && Word == 0xD65F03C0u) {
+            break;
+        }
+    }
+#elif defined(__x86_64__) || defined(_M_X64)
+    for (Offset = 0u; Offset + 10u <= 4096u; Offset++) {
+        const BYTE *Op = Code + Offset;
+        int32_t Rel32 = 0;
+
+        if (Op[0] == 0u && Op[1] == 0u && Op[2] == 0u && Op[3] == 0u &&
+            Op[4] == 0u && Op[5] == 0u && Op[6] == 0u && Op[7] == 0u) {
+            break;
+        }
+        if (!SeenEntryBound &&
+            ExpectedWidth > 1u &&
+            Op[0] == 0x49u && Op[1] == 0x83u &&
+            Op[2] == 0xFBu && Op[3] == (BYTE)ExpectedWidth &&
+            Op[4] == 0x0Fu && Op[5] == 0x82u) {
+            memcpy(&Rel32, Op + 6u, sizeof(Rel32));
+            if (Rel32 > 0) {
+                SeenEntryBound = TRUE;
+                Out->BatchHasBoundCheck = 1u;
+            }
+        } else if (SeenEntryBound &&
+                   !SeenKeyLoad &&
+                   (Offset & 31u) == 0u &&
+                   ((Op[0] == 0xC4u &&
+                     Op[1] == 0xC1u &&
+                     (Op[2] == 0x7Au || Op[2] == 0x7Eu) &&
+                     Op[3] == 0x6Fu &&
+                     Op[4] == 0x00u) ||
+                    (Op[0] == 0x62u &&
+                     Op[1] == 0xD1u &&
+                     Op[2] == 0x7Eu &&
+                     Op[3] == 0x48u &&
+                     Op[4] == 0x6Fu &&
+                     Op[5] == 0x00u))) {
+            SeenKeyLoad = TRUE;
+            FirstKeyLoadOffset = Offset;
+        } else if ((Op[0] == 0xC4u &&
+                    (Op[1] & 0x5Fu) == 0x42u &&
+                    (Op[2] & 0xFBu) == 0x79u &&
+                    Op[3] == 0x58u &&
+                    (Op[4] & 0xC0u) == 0xC0u) ||
+                   (Op[0] == 0xC4u &&
+                    (Op[1] & 0x5Fu) == 0x43u &&
+                    (Op[2] & 0x83u) == 0x01u &&
+                    Op[3] == 0x02u &&
+                    (Op[4] & 0xC0u) == 0xC0u &&
+                    (Op[5] == 0x0Au || Op[5] == 0xAAu))) {
+            Out->BatchHasAvx2Ops = 1u;
+        } else if (Op[0] == 0xC4u &&
+                   (Op[1] & 0x5Fu) == 0x42u &&
+                   (Op[2] & 0x83u) == 0x01u &&
+                   Op[3] == 0x40u &&
+                   (Op[4] & 0xC0u) == 0xC0u) {
+            Out->BatchSimdLanes = (Op[2] & 4u) ? 8u : 4u;
+            Out->BatchVecMulCount++;
+        } else if (Op[0] == 0x62u &&
+                   (Op[1] & 0x5Fu) == 0x52u &&
+                   (Op[2] & 0x87u) == 0x05u &&
+                   Op[3] == 0x48u &&
+                   Op[4] == 0x40u &&
+                   (Op[5] & 0xC0u) == 0xC0u) {
+            Out->BatchSimdLanes = 16u;
+            Out->BatchVecMulCount++;
+        } else if (SeenEntryBound &&
+                   SeenKeyLoad &&
+                   Out->BatchVecMulCount > 0u &&
+                   ExpectedWidth > 1u &&
+                   Op[0] == 0x49u && Op[1] == 0x83u &&
+                   Op[2] == 0xFBu && Op[3] == (BYTE)ExpectedWidth &&
+                   Op[4] == 0x0Fu && Op[5] == 0x83u) {
+            memcpy(&Rel32, Op + 6u, sizeof(Rel32));
+            if (Rel32 < 0) {
+                int32_t Target = (int32_t)(Offset + 10u) + Rel32;
+                if (Target == (int32_t)FirstKeyLoadOffset) {
+                    Out->BatchHasBackEdge = 1u;
+                    break;
+                }
+            }
+        }
+    }
+#else
+    UNREFERENCED_PARAMETER(ExpectedWidth);
+#endif
+
+    return 1;
 }

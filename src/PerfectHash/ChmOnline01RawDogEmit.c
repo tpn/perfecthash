@@ -79,6 +79,65 @@ RawDogEmitU32(
     RawDogEmitBytes(Buf, (const BYTE *)&Value, sizeof(Value));
 }
 
+#if !defined(PH_WINDOWS)
+static ULONG_PTR RawDogExecHintState = 0;
+static ULONG RawDogExecHintSlot = 0;
+
+static
+ULONG_PTR
+RawDogProbeExecHintState(
+    _In_ SIZE_T RuntimePageSize,
+    _In_ SIZE_T Stride
+    )
+{
+    SIZE_T WindowBytes;
+    SIZE_T GuardBytes;
+    SIZE_T ProbeBytes;
+    PVOID Probe;
+    ULONG_PTR CompactFlag = 0u;
+    ULONG_PTR NewState = 0u;
+
+    //
+    // Probe the kernel VMA allocator for a contiguous unmapped region covering
+    // 2049 * Stride bytes plus a 64 MiB guard buffer, immediately unmap the
+    // temporary PROT_NONE reservation, and anchor the rotating hint window at
+    // Probe + WindowBytes so unhinted allocations near the upper end of the
+    // probed range do not immediately overlap the ring.  Under tight RLIMIT_AS
+    // caps where the full 2049-slot probe fails, fall back to a 64-slot ring
+    // and pack the compact-ring flag into bit 0 of the page-aligned anchor.
+    //
+
+    WindowBytes = (SIZE_T)2049u * Stride;
+    GuardBytes = (SIZE_T)0x04000000ULL;
+    ProbeBytes = WindowBytes + GuardBytes;
+    Probe = mmap(NULL,
+                 ProbeBytes,
+                 PROT_NONE,
+                 MAP_PRIVATE | MAP_ANONYMOUS,
+                 -1,
+                 0);
+    if (Probe == MAP_FAILED) {
+        CompactFlag = 1u;
+        WindowBytes = (SIZE_T)65u * Stride;
+        GuardBytes = (SIZE_T)0x00400000ULL;
+        ProbeBytes = WindowBytes + GuardBytes;
+        Probe = mmap(NULL,
+                     ProbeBytes,
+                     PROT_NONE,
+                     MAP_PRIVATE | MAP_ANONYMOUS,
+                     -1,
+                     0);
+    }
+    if (Probe != MAP_FAILED) {
+        munmap(Probe, ProbeBytes);
+        NewState = (((ULONG_PTR)Probe + WindowBytes) &
+                    ~(ULONG_PTR)(RuntimePageSize - 1u)) |
+                   CompactFlag;
+    }
+    return NewState;
+}
+#endif
+
 static
 HRESULT
 RawDogFinalizeExecutableCodeEx(
@@ -90,9 +149,20 @@ RawDogFinalizeExecutableCodeEx(
     SYSTEM_INFO SystemInfo;
     SIZE_T RuntimePageSize;
     SIZE_T AllocSize;
+    PVOID HintAddress = NULL;
     PBYTE Code;
     DWORD OldProtect = 0;
     BOOL Success;
+#if !defined(PH_WINDOWS)
+    ULONG_PTR HintState = 0u;
+    ULONG_PTR Anchor;
+    ULONG_PTR Expected;
+    ULONG_PTR NewState;
+    ULONG SlotMask;
+    ULONG Slot;
+    SIZE_T Stride;
+    SIZE_T Offset;
+#endif
 
     if (!ARGUMENT_PRESENT(Buf) || !ARGUMENT_PRESENT(CodeOut)) {
         return E_POINTER;
@@ -110,10 +180,77 @@ RawDogFinalizeExecutableCodeEx(
         : (SIZE_T)PAGE_SIZE;
     AllocSize = ALIGN_UP(Buf->Length, RuntimePageSize);
 
-    Code = (PBYTE)VirtualAlloc(NULL,
+#if !defined(PH_WINDOWS)
+    //
+    // Rotate non-fixed mmap address hints for single-page blobs across a
+    // 2048-slot (or compact 64-slot) ring using a fixed 17-page stride,
+    // cycling PC[15:12] across all 16 4-KiB page colors in a 64 KiB L1I/BTB
+    // index window when 4 KiB hints are honored.  Multi-page blobs or offsets
+    // that would underflow Anchor - PageSize omit the hint, and any hint
+    // colliding with an existing mapping is safely relocated by the OS
+    // (MAP_FIXED is never passed) and triggers an atomic window reprobe.
+    //
+
+    Stride = (SIZE_T)17u * RuntimePageSize;
+    if (AllocSize <= RuntimePageSize) {
+        HintState = __atomic_load_n(&RawDogExecHintState, __ATOMIC_RELAXED);
+        if (HintState == 0u) {
+            NewState = RawDogProbeExecHintState(RuntimePageSize, Stride);
+            if (NewState != 0u) {
+                Expected = 0u;
+                if (__atomic_compare_exchange_n(&RawDogExecHintState,
+                                                &Expected,
+                                                NewState,
+                                                FALSE,
+                                                __ATOMIC_RELAXED,
+                                                __ATOMIC_RELAXED)) {
+                    HintState = NewState;
+                } else {
+                    HintState = Expected;
+                }
+            }
+        }
+        Anchor = HintState & ~(ULONG_PTR)1u;
+        if (Anchor != 0u) {
+            SlotMask = ((HintState & 1u) != 0u) ? 63u : 2047u;
+            Slot = (__atomic_fetch_add(&RawDogExecHintSlot,
+                                       1u,
+                                       __ATOMIC_RELAXED) &
+                    SlotMask) + 1u;
+            Offset = (SIZE_T)Slot * Stride;
+            if (Anchor > Offset + RuntimePageSize) {
+                HintAddress = (PVOID)(Anchor - Offset);
+            }
+        }
+    }
+#endif
+
+    Code = (PBYTE)VirtualAlloc(HintAddress,
                                AllocSize,
                                MEM_RESERVE | MEM_COMMIT,
                                PAGE_READWRITE);
+#if !defined(PH_WINDOWS)
+    if (!Code && HintAddress != NULL) {
+        Code = (PBYTE)VirtualAlloc(NULL,
+                                   AllocSize,
+                                   MEM_RESERVE | MEM_COMMIT,
+                                   PAGE_READWRITE);
+    }
+    if (Code && HintAddress != NULL && Code != (PBYTE)HintAddress) {
+        NewState = RawDogProbeExecHintState(RuntimePageSize, Stride);
+        if (NewState != 0u) {
+            Expected = HintState;
+            if (__atomic_compare_exchange_n(&RawDogExecHintState,
+                                            &Expected,
+                                            NewState,
+                                            FALSE,
+                                            __ATOMIC_RELAXED,
+                                            __ATOMIC_RELAXED)) {
+                __atomic_store_n(&RawDogExecHintSlot, 0u, __ATOMIC_RELAXED);
+            }
+        }
+    }
+#endif
     if (!Code) {
         if (ReportErrors) {
             SYS_ERROR(VirtualAlloc);
@@ -274,6 +411,11 @@ RawDogBuildEmitSpecFromTable(
             return PH_E_NOT_IMPLEMENTED;
     }
 
+    if ((Spec->HasHashMask && Spec->HasSeed4) ||
+        (Spec->UseFastRange && Spec->HasHashMask)) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+
     return S_OK;
 }
 
@@ -345,6 +487,30 @@ RawDogFinalizePilotCode(
 // Keep the original five-argument symbol callable when the ELF loader
 // binds an older library's call to this copy of the emitter.
 //
+
+_Use_decl_annotations_
+HRESULT
+RawDogEmitVectorFixedPtr(
+    PCRAWDOG_EMIT_SPEC Spec,
+    ULONG VectorWidth,
+    PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    PBYTE *CodeOut
+    )
+{
+    return RawDogEmitVectorFixedPtrEx(Spec, VectorWidth, Isa, NULL, CodeOut);
+}
+
+_Use_decl_annotations_
+HRESULT
+RawDogEmitIndex32Batch(
+    PCRAWDOG_EMIT_SPEC Spec,
+    ULONG VectorWidth,
+    PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    PBYTE *CodeOut
+    )
+{
+    return RawDogEmitIndex32BatchEx(Spec, VectorWidth, Isa, NULL, CodeOut);
+}
 
 _Use_decl_annotations_
 HRESULT
@@ -649,227 +815,380 @@ X64EmitJccRel32To(
     X64PatchRel32(Buf, Patch, TargetOffset);
 }
 
-//
-// Emits table lookup + combine into EAX given:
-//   R10 = AssignedBase
-//   RCX = Assigned2Base (when RcxHasAssigned2Base != FALSE)
-//   RAX = zero-extended Vertex1 (hot / primary bank)
-//   RDX = zero-extended Vertex2 (cold / secondary bank)
-//
-// Issues the Bank 2 (RDX) load FIRST and the Bank 1 (RAX) load as an
-// independent MOV on the second AGU so cold Bank 2 misses enter a Miss Address
-// Buffer (MAB/MSHR) ahead of L1/L2-hot Bank 1 hits without a load-op-add
-// dependency chain.
-//
-static
+FORCEINLINE
 VOID
-X64EmitLookupAndCombineFromRaxRdxEx(
-    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ PCRAWDOG_EMIT_SPEC Spec,
-    _In_ BOOLEAN RcxHasAssigned2Base
+X64EmitEndbr64(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf
     )
 {
-    const int64_t Assigned2Delta =
-        (int64_t)Spec->Assigned2Base - (int64_t)Spec->AssignedBase;
-    const BOOLEAN DistinctBank2 =
-        (Spec->UseBipartite != FALSE) && (Assigned2Delta != 0);
-    const BOOLEAN UseDisp32ForV2 =
-        DistinctBank2 &&
-        (Assigned2Delta >= INT32_MIN) &&
-        (Assigned2Delta <= INT32_MAX);
+    RawDogEmitU8(Buf, 0xF3u);
+    RawDogEmitU8(Buf, 0x0Fu);
+    RawDogEmitU8(Buf, 0x1Eu);
+    RawDogEmitU8(Buf, 0xFAu);
+}
 
-    if (!Spec->UseAssigned16) {
-        if (!DistinctBank2) {
-            // mov edx, dword [r10 + rdx*4] -> 41 8B 14 92
-            RawDogEmitU8(Buf, 0x41u);
-            RawDogEmitU8(Buf, 0x8Bu);
-            RawDogEmitU8(Buf, 0x14u);
-            RawDogEmitU8(Buf, 0x92u);
-        } else if (RcxHasAssigned2Base) {
-            // mov edx, dword [rcx + rdx*4] -> 8B 14 91
-            RawDogEmitU8(Buf, 0x8Bu);
-            RawDogEmitU8(Buf, 0x14u);
-            RawDogEmitU8(Buf, 0x91u);
-        } else if (UseDisp32ForV2) {
-            // mov edx, dword [r10 + rdx*4 + disp32] -> 41 8B 94 92 <disp32>
-            RawDogEmitU8(Buf, 0x41u);
-            RawDogEmitU8(Buf, 0x8Bu);
-            RawDogEmitU8(Buf, 0x94u);
-            RawDogEmitU8(Buf, 0x92u);
-            RawDogEmitU32(Buf, (uint32_t)(int32_t)Assigned2Delta);
-        } else {
-            X64EmitMovImm64(Buf, X64_RCX, Spec->Assigned2Base);
-            // mov edx, dword [rcx + rdx*4] -> 8B 14 91
-            RawDogEmitU8(Buf, 0x8Bu);
-            RawDogEmitU8(Buf, 0x14u);
-            RawDogEmitU8(Buf, 0x91u);
-        }
+static
+VOID
+X64EmitAlign(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ SIZE_T Alignment
+    )
+{
+    static const BYTE Nop1[] = { 0x90u };
+    static const BYTE Nop2[] = { 0x66u, 0x90u };
+    static const BYTE Nop3[] = { 0x0Fu, 0x1Fu, 0x00u };
+    static const BYTE Nop4[] = { 0x0Fu, 0x1Fu, 0x40u, 0x00u };
+    static const BYTE Nop5[] = { 0x0Fu, 0x1Fu, 0x44u, 0x00u, 0x00u };
+    static const BYTE Nop6[] = { 0x66u, 0x0Fu, 0x1Fu, 0x44u, 0x00u, 0x00u };
+    static const BYTE Nop7[] = {
+        0x0Fu, 0x1Fu, 0x80u, 0x00u, 0x00u, 0x00u, 0x00u
+    };
+    static const BYTE Nop8[] = {
+        0x0Fu, 0x1Fu, 0x84u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u
+    };
+    static const BYTE Nop9[] = {
+        0x66u, 0x0Fu, 0x1Fu, 0x84u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u
+    };
+    SIZE_T Remainder;
+    SIZE_T Pad;
 
-        // mov eax, dword [r10 + rax*4] -> 41 8B 04 82
-        RawDogEmitU8(Buf, 0x41u);
+    if (Alignment <= 1u || Buf->Overflow) {
+        return;
+    }
+
+    Remainder = Buf->Length & (Alignment - 1u);
+    if (Remainder == 0u) {
+        return;
+    }
+
+    Pad = Alignment - Remainder;
+    while (Pad >= 9u) {
+        RawDogEmitBytes(Buf, Nop9, sizeof(Nop9));
+        Pad -= 9u;
+    }
+    switch (Pad) {
+        case 8u:
+            RawDogEmitBytes(Buf, Nop8, sizeof(Nop8));
+            break;
+        case 7u:
+            RawDogEmitBytes(Buf, Nop7, sizeof(Nop7));
+            break;
+        case 6u:
+            RawDogEmitBytes(Buf, Nop6, sizeof(Nop6));
+            break;
+        case 5u:
+            RawDogEmitBytes(Buf, Nop5, sizeof(Nop5));
+            break;
+        case 4u:
+            RawDogEmitBytes(Buf, Nop4, sizeof(Nop4));
+            break;
+        case 3u:
+            RawDogEmitBytes(Buf, Nop3, sizeof(Nop3));
+            break;
+        case 2u:
+            RawDogEmitBytes(Buf, Nop2, sizeof(Nop2));
+            break;
+        case 1u:
+            RawDogEmitBytes(Buf, Nop1, sizeof(Nop1));
+            break;
+        default:
+            break;
+    }
+}
+
+FORCEINLINE
+VOID
+X64ResolveBase2Addressing(
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ BOOLEAN PreferDedicatedBase2,
+    _Out_ PBOOLEAN NeedsDedicatedBase2,
+    _Out_ PBOOLEAN UseDisp32ForV2,
+    _Out_ PULONG Disp32Out
+    )
+{
+    LONGLONG Delta;
+
+    Delta = (LONGLONG)Spec->Assigned2Base - (LONGLONG)Spec->AssignedBase;
+    if (!Spec->UseBipartite || Delta == 0) {
+        *NeedsDedicatedBase2 = FALSE;
+        *UseDisp32ForV2 = FALSE;
+        *Disp32Out = 0u;
+    } else if (!PreferDedicatedBase2 &&
+               Delta >= INT32_MIN &&
+               Delta <= INT32_MAX) {
+        *NeedsDedicatedBase2 = FALSE;
+        *UseDisp32ForV2 = TRUE;
+        *Disp32Out = (ULONG)(LONG)Delta;
+    } else {
+        *NeedsDedicatedBase2 = TRUE;
+        *UseDisp32ForV2 = FALSE;
+        *Disp32Out = 0u;
+    }
+}
+
+FORCEINLINE
+VOID
+X64EmitLoadTableElem32ToReg(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstReg,
+    _In_ ULONG BaseReg,
+    _In_ ULONG IndexReg,
+    _In_ BOOLEAN HasDisp32,
+    _In_ ULONG Disp32,
+    _In_ BOOLEAN UseAssigned16
+    )
+{
+    BYTE Rex;
+    BYTE Mod;
+
+    Rex = (BYTE)((((DstReg >> 3) & 1u) << 2) |
+                 (((IndexReg >> 3) & 1u) << 1) |
+                 ((BaseReg >> 3) & 1u));
+    Mod = HasDisp32 ? 0x80u : 0x00u;
+
+    if (Rex != 0u) {
+        RawDogEmitU8(Buf, (BYTE)(0x40u | Rex));
+    }
+    if (UseAssigned16) {
+        RawDogEmitU8(Buf, 0x0Fu);
+        RawDogEmitU8(Buf, 0xB7u);
+    } else {
         RawDogEmitU8(Buf, 0x8Bu);
-        RawDogEmitU8(Buf, 0x04u);
-        RawDogEmitU8(Buf, 0x82u);
-
-        // add eax, edx -> 01 D0
-        RawDogEmitU8(Buf, 0x01u);
-        RawDogEmitU8(Buf, 0xD0u);
-    } else {
-        if (!DistinctBank2) {
-            // movzx edx, word [r10 + rdx*2] -> 41 0F B7 14 52
-            RawDogEmitU8(Buf, 0x41u);
-            RawDogEmitU8(Buf, 0x0Fu);
-            RawDogEmitU8(Buf, 0xB7u);
-            RawDogEmitU8(Buf, 0x14u);
-            RawDogEmitU8(Buf, 0x52u);
-        } else if (RcxHasAssigned2Base) {
-            // movzx edx, word [rcx + rdx*2] -> 0F B7 14 51
-            RawDogEmitU8(Buf, 0x0Fu);
-            RawDogEmitU8(Buf, 0xB7u);
-            RawDogEmitU8(Buf, 0x14u);
-            RawDogEmitU8(Buf, 0x51u);
-        } else if (UseDisp32ForV2) {
-            // movzx edx, word [r10 + rdx*2 + disp32] -> 41 0F B7 94 52 <disp32>
-            RawDogEmitU8(Buf, 0x41u);
-            RawDogEmitU8(Buf, 0x0Fu);
-            RawDogEmitU8(Buf, 0xB7u);
-            RawDogEmitU8(Buf, 0x94u);
-            RawDogEmitU8(Buf, 0x52u);
-            RawDogEmitU32(Buf, (uint32_t)(int32_t)Assigned2Delta);
-        } else {
-            X64EmitMovImm64(Buf, X64_RCX, Spec->Assigned2Base);
-            // movzx edx, word [rcx + rdx*2] -> 0F B7 14 51
-            RawDogEmitU8(Buf, 0x0Fu);
-            RawDogEmitU8(Buf, 0xB7u);
-            RawDogEmitU8(Buf, 0x14u);
-            RawDogEmitU8(Buf, 0x51u);
-        }
-
-        // movzx eax, word [r10 + rax*2] -> 41 0F B7 04 42
-        RawDogEmitU8(Buf, 0x41u);
-        RawDogEmitU8(Buf, 0x0Fu);
-        RawDogEmitU8(Buf, 0xB7u);
-        RawDogEmitU8(Buf, 0x04u);
-        RawDogEmitU8(Buf, 0x42u);
-
-        // add eax, edx -> 01 D0
-        RawDogEmitU8(Buf, 0x01u);
-        RawDogEmitU8(Buf, 0xD0u);
     }
-
-    if (!Spec->OmitIndexMask) {
-        X64EmitAndReg32Imm32(Buf, X64_RAX, Spec->IndexMask);
-    } else if (Spec->UseAssigned16) {
-        // movzx eax, ax -> 0F B7 C0 (uint16_t modular wraparound)
-        RawDogEmitU8(Buf, 0x0Fu);
-        RawDogEmitU8(Buf, 0xB7u);
-        RawDogEmitU8(Buf, 0xC0u);
+    RawDogEmitU8(Buf, (BYTE)(Mod | ((DstReg & 7u) << 3) | 0x04u));
+    RawDogEmitU8(Buf,
+                 (BYTE)(((UseAssigned16 ? 1u : 2u) << 6) |
+                        ((IndexReg & 7u) << 3) |
+                        (BaseReg & 7u)));
+    if (HasDisp32) {
+        RawDogEmitU32(Buf, Disp32);
     }
 }
 
-static
+FORCEINLINE
 VOID
-X64EmitLookupAndCombineFromRaxRdx(
+X64EmitAddReg32(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ PCRAWDOG_EMIT_SPEC Spec
+    _In_ ULONG Dst,
+    _In_ ULONG Src
     )
 {
-    X64EmitLookupAndCombineFromRaxRdxEx(Buf, Spec, FALSE);
+    BYTE Rex;
+
+    Rex = (BYTE)((((Src >> 3) & 1u) << 2) | ((Dst >> 3) & 1u));
+    if (Rex != 0u) {
+        RawDogEmitU8(Buf, (BYTE)(0x40u | Rex));
+    }
+    RawDogEmitU8(Buf, 0x01u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((Src & 7u) << 3) | (Dst & 7u)));
 }
 
-//
-// Emits scalar hash computation of Key (in KeyReg, may equal RAX or RDI/RCX)
-// producing Vertex1 in EAX and Vertex2 in EDX.
-// Note: computes EDX (Vertex2) from KeyReg FIRST when KeyReg == RAX so KeyReg
-// is not overwritten before Vertex2 is computed.
-//
+FORCEINLINE
+VOID
+X64EmitMovzxReg32Low16(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Reg
+    )
+{
+    BYTE Rex;
+
+    Rex = (BYTE)((((Reg >> 3) & 1u) << 2) | ((Reg >> 3) & 1u));
+    if (Rex != 0u) {
+        RawDogEmitU8(Buf, (BYTE)(0x40u | Rex));
+    }
+    RawDogEmitU8(Buf, 0x0Fu);
+    RawDogEmitU8(Buf, 0xB7u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((Reg & 7u) << 3) | (Reg & 7u)));
+}
+
 static
 VOID
-X64EmitScalarVerticesFromKeyReg(
+X64EmitFinalizeCombinedReg(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ PCRAWDOG_EMIT_SPEC Spec,
-    _In_ ULONG KeyReg
+    _In_ ULONG Reg
     )
 {
-    const ULONG ScratchReg = (KeyReg == X64_RCX) ? X64_R8 : X64_RCX;
+    if (!Spec->OmitIndexMask) {
+        if (Spec->IndexMask != 0xFFFFFFFFu) {
+            X64EmitAndReg32Imm32(Buf, Reg, Spec->IndexMask);
+        }
+    } else if (Spec->UseAssigned16) {
+        X64EmitMovzxReg32Low16(Buf, Reg);
+    }
+}
 
-    // Vertex 2 -> EDX
+static
+VOID
+X64EmitLookupAndCombineRegs(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG V1Reg,
+    _In_ ULONG V2Reg,
+    _In_ ULONG Base2Reg,
+    _In_ BOOLEAN UseDisp32ForV2,
+    _In_ ULONG Disp32
+    )
+{
+    //
+    // Issue the cold/secondary Bank 2 (V2Reg) load first and the primary Bank 1
+    // (V1Reg) load as an independent MOV on the second AGU so Bank 2 misses
+    // enter a Miss Address Buffer (MAB/MSHR) ahead of L1/L2-hot Bank 1 hits
+    // without a load-op-add dependency chain.
+    //
+
+    X64EmitLoadTableElem32ToReg(Buf,
+                                V2Reg,
+                                Base2Reg,
+                                V2Reg,
+                                UseDisp32ForV2,
+                                Disp32,
+                                Spec->UseAssigned16);
+    X64EmitLoadTableElem32ToReg(Buf,
+                                V1Reg,
+                                X64_R10,
+                                V1Reg,
+                                FALSE,
+                                0u,
+                                Spec->UseAssigned16);
+    X64EmitAddReg32(Buf, V1Reg, V2Reg);
+    X64EmitFinalizeCombinedReg(Buf, Spec, V1Reg);
+}
+
+FORCEINLINE
+VOID
+X64EmitImulReg64Imm32(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Dst,
+    _In_ ULONG Src,
+    _In_ ULONG Imm32
+    )
+{
+    BYTE Rex;
+
+    Rex = (BYTE)(0x48u | (((Dst >> 3) & 1u) << 2) | ((Src >> 3) & 1u));
+    RawDogEmitU8(Buf, Rex);
+    RawDogEmitU8(Buf, 0x69u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((Dst & 7u) << 3) | (Src & 7u)));
+    RawDogEmitU32(Buf, Imm32);
+}
+
+FORCEINLINE
+VOID
+X64EmitImulReg64Reg64(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Dst,
+    _In_ ULONG Src
+    )
+{
+    BYTE Rex;
+
+    Rex = (BYTE)(0x48u | (((Dst >> 3) & 1u) << 2) | ((Src >> 3) & 1u));
+    RawDogEmitU8(Buf, Rex);
+    RawDogEmitU8(Buf, 0x0Fu);
+    RawDogEmitU8(Buf, 0xAFu);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((Dst & 7u) << 3) | (Src & 7u)));
+}
+
+FORCEINLINE
+VOID
+X64EmitShrReg64Imm8(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Reg,
+    _In_ ULONG Count
+    )
+{
+    BYTE Rex;
+
+    Rex = (BYTE)(0x48u | ((Reg >> 3) & 1u));
+    RawDogEmitU8(Buf, Rex);
+    RawDogEmitU8(Buf, 0xC1u);
+    RawDogEmitU8(Buf, (BYTE)(0xE8u | (Reg & 7u)));
+    RawDogEmitU8(Buf, (BYTE)Count);
+}
+
+//
+// Emits scalar hash computation of Key (in KeyReg, may equal V1Reg) producing
+// Vertex1 in V1Reg and Vertex2 in V2Reg. Computes V2Reg first so
+// KeyReg == V1Reg is never overwritten before V2Reg reads it.
+//
+static
+VOID
+X64EmitScalarVerticesToRegs(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG KeyReg,
+    _In_ ULONG V1Reg,
+    _In_ ULONG V2Reg,
+    _In_ ULONG ScratchReg
+    )
+{
     if (Spec->HasPreXorShift) {
-        X64EmitMovReg32(Buf, X64_RDX, KeyReg);
-        X64EmitMovReg32(Buf, ScratchReg, X64_RDX);
+        X64EmitMovReg32(Buf, V2Reg, KeyReg);
+        X64EmitMovReg32(Buf, ScratchReg, V2Reg);
         X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot2);
-        X64EmitXorReg32(Buf, X64_RDX, ScratchReg);
-        X64EmitImulReg32Imm32(Buf, X64_RDX, X64_RDX, Spec->Seed2);
-    } else {
-        X64EmitImulReg32Imm32(Buf, X64_RDX, KeyReg, Spec->Seed2);
-        if (Spec->HasRot2) {
-            X64EmitRorReg32Imm8(Buf, X64_RDX, Spec->Rot2);
-        } else if (Spec->HasPostXorShift) {
-            X64EmitMovReg32(Buf, ScratchReg, X64_RDX);
-            X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot2);
-            X64EmitXorReg32(Buf, X64_RDX, ScratchReg);
-        }
-        if (Spec->HasSeed5) {
-            X64EmitImulReg32Imm32(Buf, X64_RDX, X64_RDX, Spec->Seed5);
-        }
-    }
-    X64EmitShrReg32Imm8(Buf, X64_RDX, Spec->Shift2);
-    if (Spec->HasHashMask) {
-        X64EmitAndReg32Imm32(Buf, X64_RDX, Spec->HashMask);
-    }
+        X64EmitXorReg32(Buf, V2Reg, ScratchReg);
+        X64EmitImulReg32Imm32(Buf, V2Reg, V2Reg, Spec->Seed2);
 
-    // Vertex 1 -> EAX
-    if (Spec->HasPreXorShift) {
-        X64EmitMovReg32(Buf, X64_RAX, KeyReg);
-        X64EmitMovReg32(Buf, ScratchReg, X64_RAX);
+        X64EmitMovReg32(Buf, V1Reg, KeyReg);
+        X64EmitMovReg32(Buf, ScratchReg, V1Reg);
         X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot1);
-        X64EmitXorReg32(Buf, X64_RAX, ScratchReg);
-        X64EmitImulReg32Imm32(Buf, X64_RAX, X64_RAX, Spec->Seed1);
+        X64EmitXorReg32(Buf, V1Reg, ScratchReg);
+        X64EmitImulReg32Imm32(Buf, V1Reg, V1Reg, Spec->Seed1);
     } else {
-        X64EmitImulReg32Imm32(Buf, X64_RAX, KeyReg, Spec->Seed1);
-        if (Spec->HasRot1) {
-            X64EmitRorReg32Imm8(Buf, X64_RAX, Spec->Rot1);
+        X64EmitImulReg32Imm32(Buf, V2Reg, KeyReg, Spec->Seed2);
+        X64EmitImulReg32Imm32(Buf, V1Reg, KeyReg, Spec->Seed1);
+
+        if (Spec->HasRot2) {
+            X64EmitRorReg32Imm8(Buf, V2Reg, Spec->Rot2);
         } else if (Spec->HasPostXorShift) {
-            X64EmitMovReg32(Buf, ScratchReg, X64_RAX);
+            X64EmitMovReg32(Buf, ScratchReg, V2Reg);
+            X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot2);
+            X64EmitXorReg32(Buf, V2Reg, ScratchReg);
+        }
+        if (Spec->HasRot1) {
+            X64EmitRorReg32Imm8(Buf, V1Reg, Spec->Rot1);
+        } else if (Spec->HasPostXorShift) {
+            X64EmitMovReg32(Buf, ScratchReg, V1Reg);
             X64EmitShrReg32Imm8(Buf, ScratchReg, Spec->Rot1);
-            X64EmitXorReg32(Buf, X64_RAX, ScratchReg);
+            X64EmitXorReg32(Buf, V1Reg, ScratchReg);
+        }
+
+        if (Spec->HasSeed5) {
+            X64EmitImulReg32Imm32(Buf, V2Reg, V2Reg, Spec->Seed5);
         }
         if (Spec->HasSeed4) {
-            X64EmitImulReg32Imm32(Buf, X64_RAX, X64_RAX, Spec->Seed4);
+            X64EmitImulReg32Imm32(Buf, V1Reg, V1Reg, Spec->Seed4);
         }
     }
-    X64EmitShrReg32Imm8(Buf, X64_RAX, Spec->Shift1);
+
+    X64EmitShrReg32Imm8(Buf, V2Reg, Spec->Shift2);
+    X64EmitShrReg32Imm8(Buf, V1Reg, Spec->Shift1);
     if (Spec->HasHashMask) {
-        X64EmitAndReg32Imm32(Buf, X64_RAX, Spec->HashMask);
+        X64EmitAndReg32Imm32(Buf, V2Reg, Spec->HashMask);
+        X64EmitAndReg32Imm32(Buf, V1Reg, Spec->HashMask);
     }
 
     if (Spec->UseFastRange) {
-        // mov ecx, HalfVertices -> B9 <imm32>
-        RawDogEmitU8(Buf, 0xB9u);
-        RawDogEmitU32(Buf, Spec->HalfVertices);
-        // imul rdx, rcx -> 48 0F AF D1; shr rdx, 32 -> 48 C1 EA 20
-        RawDogEmitU8(Buf, 0x48u);
-        RawDogEmitU8(Buf, 0x0Fu);
-        RawDogEmitU8(Buf, 0xAFu);
-        RawDogEmitU8(Buf, 0xD1u);
-        RawDogEmitU8(Buf, 0x48u);
-        RawDogEmitU8(Buf, 0xC1u);
-        RawDogEmitU8(Buf, 0xEAu);
-        RawDogEmitU8(Buf, 0x20u);
-        // imul rax, rcx -> 48 0F AF C1; shr rax, 32 -> 48 C1 E8 20
-        RawDogEmitU8(Buf, 0x48u);
-        RawDogEmitU8(Buf, 0x0Fu);
-        RawDogEmitU8(Buf, 0xAFu);
-        RawDogEmitU8(Buf, 0xC1u);
-        RawDogEmitU8(Buf, 0x48u);
-        RawDogEmitU8(Buf, 0xC1u);
-        RawDogEmitU8(Buf, 0xE8u);
-        RawDogEmitU8(Buf, 0x20u);
+        if (Spec->HalfVertices <= 0x7FFFFFFFu) {
+            X64EmitImulReg64Imm32(Buf, V2Reg, V2Reg, Spec->HalfVertices);
+            X64EmitImulReg64Imm32(Buf, V1Reg, V1Reg, Spec->HalfVertices);
+        } else {
+            if (ScratchReg >= 8u) {
+                RawDogEmitU8(Buf, 0x41u);
+            }
+            RawDogEmitU8(Buf, (BYTE)(0xB8u + (ScratchReg & 7u)));
+            RawDogEmitU32(Buf, Spec->HalfVertices);
+            X64EmitImulReg64Reg64(Buf, V2Reg, ScratchReg);
+            X64EmitImulReg64Reg64(Buf, V1Reg, ScratchReg);
+        }
+        X64EmitShrReg64Imm8(Buf, V2Reg, 32u);
+        X64EmitShrReg64Imm8(Buf, V1Reg, 32u);
     }
 }
 
 // ---------------------------------------------------------------------------
-// VEX (AVX / AVX2) and EVEX (AVX-512) Vector Helpers (vec0..vec6)
+// VEX (AVX / AVX2) and EVEX (AVX-512) Vector Helpers (vec0..vec9)
 // ---------------------------------------------------------------------------
 
 FORCEINLINE
@@ -991,41 +1310,47 @@ X64EmitVecLoadKeysFromR8(
     }
 }
 
+#ifdef PH_WINDOWS
 static
 VOID
 X64EmitVecStoreToRspOffset(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ ULONG SrcVec,
-    _In_ uint32_t DispBytes,
-    _In_ ULONG VectorWidth
+    _In_ ULONG DispBytes
     )
 {
-    if (VectorWidth == 16) {
-        X64EmitEvex512(Buf, 1u, 0u, 0u, 2u, SrcVec, X64_RSP);
-        RawDogEmitU8(Buf, 0x7Fu);
-        if (DispBytes == 0) {
-            RawDogEmitU8(Buf, (BYTE)(0x04u | ((SrcVec & 7u) << 3)));
-            RawDogEmitU8(Buf, 0x24u);
-        } else {
-            // Use disp32 (ModRM = 10_reg_100) to avoid EVEX disp8*64 scaling.
-            RawDogEmitU8(Buf, (BYTE)(0x84u | ((SrcVec & 7u) << 3)));
-            RawDogEmitU8(Buf, 0x24u);
-            RawDogEmitU32(Buf, DispBytes);
-        }
+    X64EmitVex3(Buf, 1u, 0u, 0u, 0u, 2u, SrcVec, X64_RSP);
+    RawDogEmitU8(Buf, 0x7Fu);
+    if (DispBytes == 0u) {
+        RawDogEmitU8(Buf, (BYTE)(0x04u | ((SrcVec & 7u) << 3)));
+        RawDogEmitU8(Buf, 0x24u);
     } else {
-        ULONG LBit = (VectorWidth == 8) ? 1u : 0u;
-        X64EmitVex3(Buf, 1u, 0u, 0u, LBit, 2u, SrcVec, X64_RSP);
-        RawDogEmitU8(Buf, 0x7Fu);
-        if (DispBytes == 0) {
-            RawDogEmitU8(Buf, (BYTE)(0x04u | ((SrcVec & 7u) << 3)));
-            RawDogEmitU8(Buf, 0x24u);
-        } else {
-            RawDogEmitU8(Buf, (BYTE)(0x84u | ((SrcVec & 7u) << 3)));
-            RawDogEmitU8(Buf, 0x24u);
-            RawDogEmitU32(Buf, DispBytes);
-        }
+        RawDogEmitU8(Buf, (BYTE)(0x84u | ((SrcVec & 7u) << 3)));
+        RawDogEmitU8(Buf, 0x24u);
+        RawDogEmitU32(Buf, DispBytes);
     }
 }
+
+static
+VOID
+X64EmitVecLoadFromRspOffset(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstVec,
+    _In_ ULONG DispBytes
+    )
+{
+    X64EmitVex3(Buf, 1u, 0u, 0u, 0u, 2u, DstVec, X64_RSP);
+    RawDogEmitU8(Buf, 0x6Fu);
+    if (DispBytes == 0u) {
+        RawDogEmitU8(Buf, (BYTE)(0x04u | ((DstVec & 7u) << 3)));
+        RawDogEmitU8(Buf, 0x24u);
+    } else {
+        RawDogEmitU8(Buf, (BYTE)(0x84u | ((DstVec & 7u) << 3)));
+        RawDogEmitU8(Buf, 0x24u);
+        RawDogEmitU32(Buf, DispBytes);
+    }
+}
+#endif
 
 static
 VOID
@@ -1049,6 +1374,26 @@ X64EmitVecMul32(
 
 static
 VOID
+X64EmitVecOr(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstVec,
+    _In_ ULONG Src1Vec,
+    _In_ ULONG Src2Vec,
+    _In_ ULONG VectorWidth
+    )
+{
+    if (VectorWidth == 16) {
+        X64EmitEvex512(Buf, 1u, 0u, Src1Vec, 1u, DstVec, Src2Vec);
+    } else {
+        ULONG LBit = (VectorWidth == 8) ? 1u : 0u;
+        X64EmitVex3(Buf, 1u, 0u, Src1Vec, LBit, 1u, DstVec, Src2Vec);
+    }
+    RawDogEmitU8(Buf, 0xEBu);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstVec & 7u) << 3) | (Src2Vec & 7u)));
+}
+
+static
+VOID
 X64EmitVecSrli32(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ ULONG DstVec,
@@ -1059,6 +1404,9 @@ X64EmitVecSrli32(
 {
     Shift &= 31u;
     if (Shift == 0) {
+        if (DstVec != SrcVec) {
+            X64EmitVecOr(Buf, DstVec, SrcVec, SrcVec, VectorWidth);
+        }
         return;
     }
     if (VectorWidth == 16) {
@@ -1084,35 +1432,20 @@ X64EmitVecSlli32(
 {
     Shift &= 31u;
     if (Shift == 0) {
+        if (DstVec != SrcVec) {
+            X64EmitVecOr(Buf, DstVec, SrcVec, SrcVec, VectorWidth);
+        }
         return;
     }
-    {
-        ULONG LBit = (VectorWidth == 8) ? 1u : 0u;
-        X64EmitVex3(Buf, 1u, 0u, DstVec, LBit, 1u, 6u, SrcVec);
-        RawDogEmitU8(Buf, 0x72u);
-        RawDogEmitU8(Buf, (BYTE)(0xF0u | (SrcVec & 7u))); // ModRM /6
-        RawDogEmitU8(Buf, (BYTE)Shift);
-    }
-}
-
-static
-VOID
-X64EmitVecOr(
-    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ ULONG DstVec,
-    _In_ ULONG Src1Vec,
-    _In_ ULONG Src2Vec,
-    _In_ ULONG VectorWidth
-    )
-{
     if (VectorWidth == 16) {
-        X64EmitEvex512(Buf, 1u, 0u, Src1Vec, 1u, DstVec, Src2Vec);
+        X64EmitEvex512(Buf, 1u, 0u, DstVec, 1u, 6u, SrcVec);
     } else {
         ULONG LBit = (VectorWidth == 8) ? 1u : 0u;
-        X64EmitVex3(Buf, 1u, 0u, Src1Vec, LBit, 1u, DstVec, Src2Vec);
+        X64EmitVex3(Buf, 1u, 0u, DstVec, LBit, 1u, 6u, SrcVec);
     }
-    RawDogEmitU8(Buf, 0xEBu);
-    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstVec & 7u) << 3) | (Src2Vec & 7u)));
+    RawDogEmitU8(Buf, 0x72u);
+    RawDogEmitU8(Buf, (BYTE)(0xF0u | (SrcVec & 7u))); // ModRM /6
+    RawDogEmitU8(Buf, (BYTE)Shift);
 }
 
 static
@@ -1218,7 +1551,8 @@ X64EmitVecSlli64(
 
 //
 // Computes VecReg = ((uint64_t)VecReg * (uint64_t)RangeVec) >> 32 across all
-// 4, 8, or 16 lanes using ScratchVec (works on AVX1, AVX2, and AVX-512F).
+// 4, 8, or 16 lanes using ScratchVec and single-instruction lane blend
+// (vpblendw on AVX1, vpblendd on AVX2, vpblendmd{k1} on AVX-512F).
 //
 static
 VOID
@@ -1227,21 +1561,58 @@ X64EmitVecFastRange32(
     _In_ ULONG VecReg,
     _In_ ULONG RangeVec,
     _In_ ULONG ScratchVec,
-    _In_ ULONG VectorWidth
+    _In_ ULONG VectorWidth,
+    _In_ BOOLEAN UseAvx2ForX4
     )
 {
-    // ScratchVec = ((VecReg >>q 32) *udq RangeVec), isolate odd high dwords.
-    X64EmitVecSrli64(Buf, ScratchVec, VecReg, 32u, VectorWidth);
-    X64EmitVecMulUdq(Buf, ScratchVec, ScratchVec, RangeVec, VectorWidth);
-    X64EmitVecSrli64(Buf, ScratchVec, ScratchVec, 32u, VectorWidth);
-    X64EmitVecSlli64(Buf, ScratchVec, ScratchVec, 32u, VectorWidth);
+    BYTE RInv;
+    BYTE XInv;
+    BYTE BInv;
+    ULONG LBit;
 
-    // VecReg = (VecReg *udq RangeVec) >>q 32 (even high dwords in even slots).
+    // Odd lanes -> ScratchVec[63:32]; Even lanes -> VecReg[31:0].
+    X64EmitVecSrli64(Buf, ScratchVec, VecReg, 32u, VectorWidth);
     X64EmitVecMulUdq(Buf, VecReg, VecReg, RangeVec, VectorWidth);
+    X64EmitVecMulUdq(Buf, ScratchVec, ScratchVec, RangeVec, VectorWidth);
     X64EmitVecSrli64(Buf, VecReg, VecReg, 32u, VectorWidth);
 
-    // Merge even + odd 32-bit lanes.
-    X64EmitVecOr(Buf, VecReg, VecReg, ScratchVec, VectorWidth);
+    if (VectorWidth == 16u) {
+        // vpblendmd zmm_VecReg {k1}, zmm_VecReg, zmm_ScratchVec
+        RInv = (BYTE)(~((VecReg >> 3) & 1u) & 1u);
+        XInv = 1u;
+        BInv = (BYTE)(~((ScratchVec >> 3) & 1u) & 1u);
+        RawDogEmitU8(Buf, 0x62u);
+        RawDogEmitU8(
+            Buf,
+            (BYTE)((RInv << 7) | (XInv << 6) | (BInv << 5) | 0x12u)
+        );
+        RawDogEmitU8(Buf, (BYTE)((((~VecReg) & 0xFu) << 3) | 0x05u));
+        RawDogEmitU8(Buf, 0x49u); // L'L = 10 (512-bit), V' = 1, k1 mask
+        RawDogEmitU8(Buf, 0x64u);
+        RawDogEmitU8(
+            Buf,
+            (BYTE)(0xC0u | ((VecReg & 7u) << 3) | (ScratchVec & 7u))
+        );
+    } else if (VectorWidth == 8u || UseAvx2ForX4) {
+        // vpblendd VecReg, VecReg, ScratchVec, 0xAA/0x0A
+        LBit = (VectorWidth == 8u) ? 1u : 0u;
+        X64EmitVex3(Buf, 3u, 0u, VecReg, LBit, 1u, VecReg, ScratchVec);
+        RawDogEmitU8(Buf, 0x02u);
+        RawDogEmitU8(
+            Buf,
+            (BYTE)(0xC0u | ((VecReg & 7u) << 3) | (ScratchVec & 7u))
+        );
+        RawDogEmitU8(Buf, (BYTE)((VectorWidth == 8u) ? 0xAAu : 0x0Au));
+    } else {
+        // Pure AVX1: vpblendw xmm_VecReg, xmm_VecReg, xmm_ScratchVec, 0xCC
+        X64EmitVex3(Buf, 3u, 0u, VecReg, 0u, 1u, VecReg, ScratchVec);
+        RawDogEmitU8(Buf, 0x0Eu);
+        RawDogEmitU8(
+            Buf,
+            (BYTE)(0xC0u | ((VecReg & 7u) << 3) | (ScratchVec & 7u))
+        );
+        RawDogEmitU8(Buf, 0xCCu);
+    }
 }
 
 static
@@ -1254,14 +1625,346 @@ X64EmitVecAnd32(
     _In_ ULONG VectorWidth
     )
 {
-    if (VectorWidth == 16) {
+    ULONG LBit;
+
+    if (VectorWidth == 16u) {
         X64EmitEvex512(Buf, 1u, 0u, Src1Vec, 1u, DstVec, Src2Vec);
     } else {
-        ULONG LBit = (VectorWidth == 8) ? 1u : 0u;
+        LBit = (VectorWidth == 8u) ? 1u : 0u;
         X64EmitVex3(Buf, 1u, 0u, Src1Vec, LBit, 1u, DstVec, Src2Vec);
     }
     RawDogEmitU8(Buf, 0xDBu);
     RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstVec & 7u) << 3) | (Src2Vec & 7u)));
+}
+
+static
+VOID
+X64EmitVecAdd32(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstVec,
+    _In_ ULONG Src1Vec,
+    _In_ ULONG Src2Vec,
+    _In_ ULONG VectorWidth
+    )
+{
+    ULONG LBit;
+
+    if (VectorWidth == 16u) {
+        X64EmitEvex512(Buf, 1u, 0u, Src1Vec, 1u, DstVec, Src2Vec);
+    } else {
+        LBit = (VectorWidth == 8u) ? 1u : 0u;
+        X64EmitVex3(Buf, 1u, 0u, Src1Vec, LBit, 1u, DstVec, Src2Vec);
+    }
+    RawDogEmitU8(Buf, 0xFEu);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstVec & 7u) << 3) | (Src2Vec & 7u)));
+}
+
+FORCEINLINE
+VOID
+X64EmitVecAdd16Xmm(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstXmm,
+    _In_ ULONG Src1Xmm,
+    _In_ ULONG Src2Xmm
+    )
+{
+    X64EmitVex3(Buf, 1u, 0u, Src1Xmm, 0u, 1u, DstXmm, Src2Xmm);
+    RawDogEmitU8(Buf, 0xFDu);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstXmm & 7u) << 3) | (Src2Xmm & 7u)));
+}
+
+static
+VOID
+X64EmitVecPmovzxwd(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstVec,
+    _In_ ULONG SrcVec,
+    _In_ ULONG VectorWidth
+    )
+{
+    ULONG LBit;
+
+    if (VectorWidth == 16u) {
+        X64EmitEvex512(Buf, 2u, 0u, 0u, 1u, DstVec, SrcVec);
+    } else {
+        LBit = (VectorWidth == 8u) ? 1u : 0u;
+        X64EmitVex3(Buf, 2u, 0u, 0u, LBit, 1u, DstVec, SrcVec);
+    }
+    RawDogEmitU8(Buf, 0x33u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstVec & 7u) << 3) | (SrcVec & 7u)));
+}
+
+FORCEINLINE
+VOID
+X64EmitExtractF128Hi(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstXmm,
+    _In_ ULONG SrcYmm
+    )
+{
+    X64EmitVex3(Buf, 3u, 0u, 0u, 1u, 1u, SrcYmm, DstXmm);
+    RawDogEmitU8(Buf, 0x19u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((SrcYmm & 7u) << 3) | (DstXmm & 7u)));
+    RawDogEmitU8(Buf, 0x01u);
+}
+
+FORCEINLINE
+VOID
+X64EmitInsertF128Hi(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstYmm,
+    _In_ ULONG Src1Ymm,
+    _In_ ULONG Src2Xmm
+    )
+{
+    X64EmitVex3(Buf, 3u, 0u, Src1Ymm, 1u, 1u, DstYmm, Src2Xmm);
+    RawDogEmitU8(Buf, 0x18u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstYmm & 7u) << 3) | (Src2Xmm & 7u)));
+    RawDogEmitU8(Buf, 0x01u);
+}
+
+FORCEINLINE
+VOID
+X64EmitExtractI32x4(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstXmm,
+    _In_ ULONG SrcZmm,
+    _In_ ULONG Imm8
+    )
+{
+    X64EmitEvex512(Buf, 3u, 0u, 0u, 1u, SrcZmm, DstXmm);
+    RawDogEmitU8(Buf, 0x39u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((SrcZmm & 7u) << 3) | (DstXmm & 7u)));
+    RawDogEmitU8(Buf, (BYTE)Imm8);
+}
+
+FORCEINLINE
+VOID
+X64EmitInsertI32x4(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstZmm,
+    _In_ ULONG Src1Zmm,
+    _In_ ULONG Src2Xmm,
+    _In_ ULONG Imm8
+    )
+{
+    X64EmitEvex512(Buf, 3u, 0u, Src1Zmm, 1u, DstZmm, Src2Xmm);
+    RawDogEmitU8(Buf, 0x38u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstZmm & 7u) << 3) | (Src2Xmm & 7u)));
+    RawDogEmitU8(Buf, (BYTE)Imm8);
+}
+
+static
+VOID
+X64EmitVecStoreToR9Disp(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG SrcVec,
+    _In_ ULONG DispBytes,
+    _In_ ULONG VectorWidth
+    )
+{
+    ULONG LBit;
+
+    if (VectorWidth == 16u) {
+        X64EmitEvex512(Buf, 1u, 0u, 0u, 2u, SrcVec, X64_R9);
+        RawDogEmitU8(Buf, 0x7Fu);
+        if (DispBytes == 0u) {
+            RawDogEmitU8(Buf, (BYTE)(((SrcVec & 7u) << 3) | (X64_R9 & 7u)));
+        } else {
+            RawDogEmitU8(
+                Buf,
+                (BYTE)(0x80u | ((SrcVec & 7u) << 3) | (X64_R9 & 7u))
+            );
+            RawDogEmitU32(Buf, DispBytes);
+        }
+    } else {
+        LBit = (VectorWidth == 8u) ? 1u : 0u;
+        X64EmitVex3(Buf, 1u, 0u, 0u, LBit, 2u, SrcVec, X64_R9);
+        RawDogEmitU8(Buf, 0x7Fu);
+        if (DispBytes == 0u) {
+            RawDogEmitU8(Buf, (BYTE)(((SrcVec & 7u) << 3) | (X64_R9 & 7u)));
+        } else if (DispBytes <= 127u) {
+            RawDogEmitU8(
+                Buf,
+                (BYTE)(0x40u | ((SrcVec & 7u) << 3) | (X64_R9 & 7u))
+            );
+            RawDogEmitU8(Buf, (BYTE)DispBytes);
+        } else {
+            RawDogEmitU8(
+                Buf,
+                (BYTE)(0x80u | ((SrcVec & 7u) << 3) | (X64_R9 & 7u))
+            );
+            RawDogEmitU32(Buf, DispBytes);
+        }
+    }
+}
+
+//
+// Extracts 4 uint32 indices from SrcXmm (consumed in place) into 64-bit
+// zero-extended GPRs:
+//   RCX = lane 0, RAX = lane 1, RSI = lane 2, RDX = lane 3.
+// Uses only 1 vector shuffle uop (vpshufd 0x4E) + 2 vmovq transfers.
+//
+static
+VOID
+X64EmitExtract4LanesToGprs(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG SrcXmm
+    )
+{
+    // vmovq rax, SrcXmm
+    X64EmitVex3(Buf, 1u, 1u, 0u, 0u, 1u, SrcXmm, X64_RAX);
+    RawDogEmitU8(Buf, 0x7Eu);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((SrcXmm & 7u) << 3) | X64_RAX));
+
+    // vpshufd SrcXmm, SrcXmm, 0x4E
+    X64EmitVex3(Buf, 1u, 0u, 0u, 0u, 1u, SrcXmm, SrcXmm);
+    RawDogEmitU8(Buf, 0x70u);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((SrcXmm & 7u) << 3) | (SrcXmm & 7u)));
+    RawDogEmitU8(Buf, 0x4Eu);
+
+    // mov ecx, eax; shr rax, 32
+    RawDogEmitU8(Buf, 0x89u);
+    RawDogEmitU8(Buf, 0xC1u);
+    X64EmitShrReg64Imm8(Buf, X64_RAX, 32u);
+
+    // vmovq rdx, SrcXmm
+    X64EmitVex3(Buf, 1u, 1u, 0u, 0u, 1u, SrcXmm, X64_RDX);
+    RawDogEmitU8(Buf, 0x7Eu);
+    RawDogEmitU8(Buf, (BYTE)(0xC0u | ((SrcXmm & 7u) << 3) | X64_RDX));
+
+    // mov esi, edx; shr rdx, 32
+    RawDogEmitU8(Buf, 0x89u);
+    RawDogEmitU8(Buf, 0xD6u);
+    X64EmitShrReg64Imm8(Buf, X64_RDX, 32u);
+}
+
+FORCEINLINE
+VOID
+X64EmitVpinsrwMem(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstXmm,
+    _In_ ULONG BaseReg,
+    _In_ ULONG IndexReg,
+    _In_ BOOLEAN HasDisp32,
+    _In_ ULONG Disp32,
+    _In_ ULONG WordLane
+    )
+{
+    BYTE Mod;
+
+    Mod = HasDisp32 ? 0x80u : 0x00u;
+    X64EmitVex3(Buf, 1u, 0u, DstXmm, 0u, 1u, DstXmm, BaseReg);
+    RawDogEmitU8(Buf, 0xC4u);
+    RawDogEmitU8(Buf, (BYTE)(Mod | ((DstXmm & 7u) << 3) | 0x04u));
+    RawDogEmitU8(
+        Buf,
+        (BYTE)((1u << 6) | ((IndexReg & 7u) << 3) | (BaseReg & 7u))
+    );
+    if (HasDisp32) {
+        RawDogEmitU32(Buf, Disp32);
+    }
+    RawDogEmitU8(Buf, (BYTE)WordLane);
+}
+
+static
+VOID
+X64EmitGather4WordsToXmm(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstXmm,
+    _In_ ULONG IdxXmm,
+    _In_ ULONG BaseReg,
+    _In_ BOOLEAN HasDisp32,
+    _In_ ULONG Disp32,
+    _In_ ULONG BaseWordLane
+    )
+{
+    X64EmitExtract4LanesToGprs(Buf, IdxXmm);
+
+    if (BaseWordLane == 0u) {
+        X64EmitLoadTableElem32ToReg(Buf,
+                                    X64_RCX,
+                                    BaseReg,
+                                    X64_RCX,
+                                    HasDisp32,
+                                    Disp32,
+                                    TRUE);
+        X64EmitVex3(Buf, 1u, 0u, 0u, 0u, 1u, DstXmm, X64_RCX);
+        RawDogEmitU8(Buf, 0x6Eu);
+        RawDogEmitU8(Buf, (BYTE)(0xC0u | ((DstXmm & 7u) << 3) | X64_RCX));
+    } else {
+        X64EmitVpinsrwMem(Buf,
+                          DstXmm,
+                          BaseReg,
+                          X64_RCX,
+                          HasDisp32,
+                          Disp32,
+                          BaseWordLane);
+    }
+
+    X64EmitVpinsrwMem(Buf,
+                      DstXmm,
+                      BaseReg,
+                      X64_RAX,
+                      HasDisp32,
+                      Disp32,
+                      BaseWordLane + 1u);
+    X64EmitVpinsrwMem(Buf,
+                      DstXmm,
+                      BaseReg,
+                      X64_RSI,
+                      HasDisp32,
+                      Disp32,
+                      BaseWordLane + 2u);
+    X64EmitVpinsrwMem(Buf,
+                      DstXmm,
+                      BaseReg,
+                      X64_RDX,
+                      HasDisp32,
+                      Disp32,
+                      BaseWordLane + 3u);
+}
+
+static
+VOID
+X64EmitGather4DwordsToXmm(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG DstXmm,
+    _In_ ULONG IdxXmm,
+    _In_ ULONG BaseReg,
+    _In_ BOOLEAN HasDisp32,
+    _In_ ULONG Disp32
+    )
+{
+    static const ULONG Gprs[3] = { X64_RAX, X64_RSI, X64_RDX };
+    BYTE Mod;
+    ULONG Step;
+
+    Mod = HasDisp32 ? 0x80u : 0x00u;
+    X64EmitExtract4LanesToGprs(Buf, IdxXmm);
+
+    // vmovd DstXmm, dword ptr [BaseReg + rcx*4 (+ disp32)]
+    X64EmitVex3(Buf, 1u, 0u, 0u, 0u, 1u, DstXmm, BaseReg);
+    RawDogEmitU8(Buf, 0x6Eu);
+    RawDogEmitU8(Buf, (BYTE)(Mod | ((DstXmm & 7u) << 3) | 0x04u));
+    RawDogEmitU8(Buf, (BYTE)((2u << 6) | (X64_RCX << 3) | (BaseReg & 7u)));
+    if (HasDisp32) {
+        RawDogEmitU32(Buf, Disp32);
+    }
+
+    for (Step = 0u; Step < 3u; Step++) {
+        X64EmitVex3(Buf, 3u, 0u, DstXmm, 0u, 1u, DstXmm, BaseReg);
+        RawDogEmitU8(Buf, 0x22u);
+        RawDogEmitU8(Buf, (BYTE)(Mod | ((DstXmm & 7u) << 3) | 0x04u));
+        RawDogEmitU8(Buf,
+                     (BYTE)((2u << 6) |
+                            ((Gprs[Step] & 7u) << 3) |
+                            (BaseReg & 7u)));
+        if (HasDisp32) {
+            RawDogEmitU32(Buf, Disp32);
+        }
+        RawDogEmitU8(Buf, (BYTE)(Step + 1u));
+    }
 }
 
 static
@@ -1275,20 +1978,19 @@ X64EmitVecRor32Imm8(
     )
 {
     Rot &= 31u;
-    if (Rot == 0) {
+    if (Rot == 0u) {
         return;
     }
 
-    if (VectorWidth == 16) {
-        // AVX-512 native immediate rotate right: vprord zmm, zmm, imm8 (EVEX.512.66.0F.W0 72 /0 ib)
+    if (VectorWidth == 16u) {
+        // AVX-512 native immediate rotate right: vprord zmm, zmm, imm8
         X64EmitEvex512(Buf, 1u, 0u, VecReg, 1u, 0u, VecReg);
         RawDogEmitU8(Buf, 0x72u);
-        RawDogEmitU8(Buf, (BYTE)(0xC0u | (VecReg & 7u))); // ModRM /0
+        RawDogEmitU8(Buf, (BYTE)(0xC0u | (VecReg & 7u)));
         RawDogEmitU8(Buf, (BYTE)Rot);
         return;
     }
 
-    // AVX / AVX2 immediate shifts + OR using ScratchVec
     X64EmitVecSrli32(Buf, ScratchVec, VecReg, Rot, VectorWidth);
     X64EmitVecSlli32(Buf, VecReg, VecReg, 32u - Rot, VectorWidth);
     X64EmitVecOr(Buf, VecReg, ScratchVec, VecReg, VectorWidth);
@@ -1296,55 +1998,35 @@ X64EmitVecRor32Imm8(
 
 static
 VOID
-X64EmitStoreEaxToR9Disp(
+X64EmitStoreReg32ToR9Disp(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ uint32_t DispBytes
+    _In_ ULONG SrcReg,
+    _In_ ULONG DispBytes
     )
 {
-    RawDogEmitU8(Buf, 0x41u);
-    RawDogEmitU8(Buf, 0x89u);
-    if (DispBytes == 0) {
-        RawDogEmitU8(Buf, 0x01u); // mov [r9], eax
-    } else if (DispBytes <= 127u) {
-        RawDogEmitU8(Buf, 0x41u); // mov [r9 + disp8], eax
-        RawDogEmitU8(Buf, (BYTE)DispBytes);
-    } else {
-        RawDogEmitU8(Buf, 0x81u); // mov [r9 + disp32], eax
-        RawDogEmitU32(Buf, DispBytes);
-    }
-}
+    BYTE Rex;
 
-static
-VOID
-X64EmitLoadRspDispToReg32(
-    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ ULONG DstReg, // RAX (0) or RDX (2)
-    _In_ uint32_t DispBytes
-    )
-{
-    RawDogEmitU8(Buf, 0x8Bu);
-    if (DispBytes == 0) {
-        RawDogEmitU8(Buf, (BYTE)(0x04u | ((DstReg & 7u) << 3)));
-        RawDogEmitU8(Buf, 0x24u);
+    Rex = (BYTE)(0x41u | (((SrcReg >> 3) & 1u) << 2));
+    RawDogEmitU8(Buf, Rex);
+    RawDogEmitU8(Buf, 0x89u);
+    if (DispBytes == 0u) {
+        RawDogEmitU8(Buf, (BYTE)(((SrcReg & 7u) << 3) | 0x01u));
     } else if (DispBytes <= 127u) {
-        RawDogEmitU8(Buf, (BYTE)(0x44u | ((DstReg & 7u) << 3)));
-        RawDogEmitU8(Buf, 0x24u);
+        RawDogEmitU8(Buf, (BYTE)(0x41u | ((SrcReg & 7u) << 3)));
         RawDogEmitU8(Buf, (BYTE)DispBytes);
     } else {
-        RawDogEmitU8(Buf, (BYTE)(0x84u | ((DstReg & 7u) << 3)));
-        RawDogEmitU8(Buf, 0x24u);
+        RawDogEmitU8(Buf, (BYTE)(0x81u | ((SrcReg & 7u) << 3)));
         RawDogEmitU32(Buf, DispBytes);
     }
 }
 
 //
-// Emits one SIMD sub-chunk of SimdWidth (4, 8, or 16) at BaseDispBytes from
-// R8/R9, assuming:
-//   R8 = Keys, R9 = Outputs, R10 = AssignedBase
-//   RCX = Assigned2Base when Spec->UseBipartite &&
-//         Spec->Assigned2Base != Spec->AssignedBase
+// Emits one in-register SIMD sub-chunk of SimdWidth (4, 8, or 16) at
+// BaseDispBytes from R8/R9 without touching RSP, issuing cold/secondary Bank 2
+// loads ahead of primary Bank 1 loads:
+//   R8 = Keys, R9 = Outputs, R10 = AssignedBase, RDI = Assigned2Base
 //   vec3 = Seed1, vec4 = Seed2, vec5 = HashMask or Seed4, vec6 = Seed5
-//   [rsp + 0..63] and [rsp + 64..127] available for wide spill.
+//   vec7 = HalfVertices (if UseFastRange) or IndexMask (if !OmitIndexMask)
 //
 static
 VOID
@@ -1352,11 +2034,13 @@ X64EmitVectorSubChunkBody(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ PCRAWDOG_EMIT_SPEC Spec,
     _In_ ULONG SimdWidth,
-    _In_ uint32_t BaseDispBytes
+    _In_ ULONG BaseDispBytes,
+    _In_ BOOLEAN UseAvx2ForX4,
+    _In_ ULONG Base2Reg,
+    _In_ BOOLEAN UseDisp32ForV2,
+    _In_ ULONG Disp32
     )
 {
-    ULONG Lane;
-
     X64EmitVecLoadKeysFromR8(Buf, 0u, BaseDispBytes, SimdWidth);
 
     if (Spec->HasPreXorShift) {
@@ -1408,24 +2092,219 @@ X64EmitVectorSubChunkBody(
     }
 
     if (Spec->UseFastRange) {
-        X64EmitVecFastRange32(Buf, 1u, 7u, 0u, SimdWidth);
-        X64EmitVecFastRange32(Buf, 2u, 7u, 0u, SimdWidth);
+        X64EmitVecFastRange32(Buf, 1u, 7u, 0u, SimdWidth, UseAvx2ForX4);
+        X64EmitVecFastRange32(Buf, 2u, 7u, 0u, SimdWidth, UseAvx2ForX4);
     }
 
-    X64EmitVecStoreToRspOffset(Buf, 1u, 0u, SimdWidth);
-    X64EmitVecStoreToRspOffset(Buf, 2u, 64u, SimdWidth);
-
-    for (Lane = 0; Lane < SimdWidth; Lane++) {
-        X64EmitLoadRspDispToReg32(Buf, X64_RDX, 64u + Lane * 4u);
-        X64EmitLoadRspDispToReg32(Buf, X64_RAX, Lane * 4u);
-        X64EmitLookupAndCombineFromRaxRdxEx(
-            Buf,
-            Spec,
-            (BOOLEAN)(Spec->UseBipartite &&
-                      Spec->Assigned2Base != Spec->AssignedBase)
-        );
-        X64EmitStoreEaxToR9Disp(Buf, BaseDispBytes + Lane * 4u);
+    if (SimdWidth == 4u) {
+        if (Spec->UseAssigned16) {
+            X64EmitGather4WordsToXmm(Buf,
+                                     0u,
+                                     2u,
+                                     Base2Reg,
+                                     UseDisp32ForV2,
+                                     Disp32,
+                                     0u);
+            X64EmitGather4WordsToXmm(Buf, 1u, 1u, X64_R10, FALSE, 0u, 0u);
+            if (Spec->OmitIndexMask) {
+                X64EmitVecAdd16Xmm(Buf, 0u, 0u, 1u);
+                X64EmitVecPmovzxwd(Buf, 0u, 0u, 4u);
+            } else {
+                X64EmitVecPmovzxwd(Buf, 0u, 0u, 4u);
+                X64EmitVecPmovzxwd(Buf, 1u, 1u, 4u);
+                X64EmitVecAdd32(Buf, 0u, 0u, 1u, 4u);
+                if (Spec->IndexMask != 0xFFFFFFFFu) {
+                    X64EmitVecAnd32(Buf, 0u, 0u, 7u, 4u);
+                }
+            }
+        } else {
+            X64EmitGather4DwordsToXmm(Buf,
+                                      0u,
+                                      2u,
+                                      Base2Reg,
+                                      UseDisp32ForV2,
+                                      Disp32);
+            X64EmitGather4DwordsToXmm(Buf, 1u, 1u, X64_R10, FALSE, 0u);
+            X64EmitVecAdd32(Buf, 0u, 0u, 1u, 4u);
+            if (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu) {
+                X64EmitVecAnd32(Buf, 0u, 0u, 7u, 4u);
+            }
+        }
+        X64EmitVecStoreToR9Disp(Buf, 0u, BaseDispBytes, 4u);
+        return;
     }
+
+    if (SimdWidth == 8u) {
+        if (Spec->UseAssigned16) {
+            X64EmitExtractF128Hi(Buf, 0u, 2u);
+            X64EmitGather4WordsToXmm(Buf,
+                                     2u,
+                                     2u,
+                                     Base2Reg,
+                                     UseDisp32ForV2,
+                                     Disp32,
+                                     0u);
+            X64EmitGather4WordsToXmm(Buf,
+                                     2u,
+                                     0u,
+                                     Base2Reg,
+                                     UseDisp32ForV2,
+                                     Disp32,
+                                     4u);
+
+            X64EmitExtractF128Hi(Buf, 0u, 1u);
+            X64EmitGather4WordsToXmm(Buf, 1u, 1u, X64_R10, FALSE, 0u, 0u);
+            X64EmitGather4WordsToXmm(Buf, 1u, 0u, X64_R10, FALSE, 0u, 4u);
+
+            if (Spec->OmitIndexMask) {
+                X64EmitVecAdd16Xmm(Buf, 1u, 1u, 2u);
+                X64EmitVecPmovzxwd(Buf, 0u, 1u, 8u);
+            } else {
+                X64EmitVecPmovzxwd(Buf, 0u, 1u, 8u);
+                X64EmitVecPmovzxwd(Buf, 1u, 2u, 8u);
+                X64EmitVecAdd32(Buf, 0u, 0u, 1u, 8u);
+                if (Spec->IndexMask != 0xFFFFFFFFu) {
+                    X64EmitVecAnd32(Buf, 0u, 0u, 7u, 8u);
+                }
+            }
+        } else {
+            X64EmitExtractF128Hi(Buf, 0u, 2u);
+            X64EmitGather4DwordsToXmm(Buf,
+                                      2u,
+                                      2u,
+                                      Base2Reg,
+                                      UseDisp32ForV2,
+                                      Disp32);
+            X64EmitGather4DwordsToXmm(Buf,
+                                      0u,
+                                      0u,
+                                      Base2Reg,
+                                      UseDisp32ForV2,
+                                      Disp32);
+            X64EmitInsertF128Hi(Buf, 2u, 2u, 0u);
+
+            X64EmitExtractF128Hi(Buf, 0u, 1u);
+            X64EmitGather4DwordsToXmm(Buf, 1u, 1u, X64_R10, FALSE, 0u);
+            X64EmitGather4DwordsToXmm(Buf, 0u, 0u, X64_R10, FALSE, 0u);
+            X64EmitInsertF128Hi(Buf, 1u, 1u, 0u);
+
+            X64EmitVecAdd32(Buf, 0u, 1u, 2u, 8u);
+            if (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu) {
+                X64EmitVecAnd32(Buf, 0u, 0u, 7u, 8u);
+            }
+        }
+        X64EmitVecStoreToR9Disp(Buf, 0u, BaseDispBytes, 8u);
+        return;
+    }
+
+    // SimdWidth == 16 (AVX-512F)
+    if (Spec->UseAssigned16) {
+        X64EmitExtractI32x4(Buf, 0u, 2u, 1u);
+        X64EmitExtractI32x4(Buf, 8u, 2u, 2u);
+        X64EmitExtractI32x4(Buf, 9u, 2u, 3u);
+        X64EmitGather4WordsToXmm(Buf,
+                                 2u,
+                                 2u,
+                                 Base2Reg,
+                                 UseDisp32ForV2,
+                                 Disp32,
+                                 0u);
+        X64EmitGather4WordsToXmm(Buf,
+                                 2u,
+                                 0u,
+                                 Base2Reg,
+                                 UseDisp32ForV2,
+                                 Disp32,
+                                 4u);
+        X64EmitGather4WordsToXmm(Buf,
+                                 8u,
+                                 8u,
+                                 Base2Reg,
+                                 UseDisp32ForV2,
+                                 Disp32,
+                                 0u);
+        X64EmitGather4WordsToXmm(Buf,
+                                 8u,
+                                 9u,
+                                 Base2Reg,
+                                 UseDisp32ForV2,
+                                 Disp32,
+                                 4u);
+        X64EmitInsertF128Hi(Buf, 8u, 2u, 8u);
+
+        X64EmitExtractI32x4(Buf, 0u, 1u, 1u);
+        X64EmitExtractI32x4(Buf, 2u, 1u, 2u);
+        X64EmitExtractI32x4(Buf, 9u, 1u, 3u);
+        X64EmitGather4WordsToXmm(Buf, 1u, 1u, X64_R10, FALSE, 0u, 0u);
+        X64EmitGather4WordsToXmm(Buf, 1u, 0u, X64_R10, FALSE, 0u, 4u);
+        X64EmitGather4WordsToXmm(Buf, 2u, 2u, X64_R10, FALSE, 0u, 0u);
+        X64EmitGather4WordsToXmm(Buf, 2u, 9u, X64_R10, FALSE, 0u, 4u);
+
+        if (Spec->OmitIndexMask) {
+            X64EmitExtractF128Hi(Buf, 0u, 8u);
+            X64EmitVecAdd16Xmm(Buf, 1u, 8u, 1u);
+            X64EmitVecAdd16Xmm(Buf, 2u, 0u, 2u);
+            X64EmitInsertF128Hi(Buf, 1u, 1u, 2u);
+            X64EmitVecPmovzxwd(Buf, 0u, 1u, 16u);
+        } else {
+            X64EmitInsertF128Hi(Buf, 1u, 1u, 2u);
+            X64EmitVecPmovzxwd(Buf, 0u, 8u, 16u);
+            X64EmitVecPmovzxwd(Buf, 1u, 1u, 16u);
+            X64EmitVecAdd32(Buf, 0u, 0u, 1u, 16u);
+            if (Spec->IndexMask != 0xFFFFFFFFu) {
+                X64EmitVecAnd32(Buf, 0u, 0u, 7u, 16u);
+            }
+        }
+    } else {
+        X64EmitExtractI32x4(Buf, 0u, 2u, 1u);
+        X64EmitExtractI32x4(Buf, 8u, 2u, 2u);
+        X64EmitExtractI32x4(Buf, 9u, 2u, 3u);
+        X64EmitGather4DwordsToXmm(Buf,
+                                  2u,
+                                  2u,
+                                  Base2Reg,
+                                  UseDisp32ForV2,
+                                  Disp32);
+        X64EmitGather4DwordsToXmm(Buf,
+                                  0u,
+                                  0u,
+                                  Base2Reg,
+                                  UseDisp32ForV2,
+                                  Disp32);
+        X64EmitInsertI32x4(Buf, 2u, 2u, 0u, 1u);
+        X64EmitGather4DwordsToXmm(Buf,
+                                  0u,
+                                  8u,
+                                  Base2Reg,
+                                  UseDisp32ForV2,
+                                  Disp32);
+        X64EmitInsertI32x4(Buf, 2u, 2u, 0u, 2u);
+        X64EmitGather4DwordsToXmm(Buf,
+                                  0u,
+                                  9u,
+                                  Base2Reg,
+                                  UseDisp32ForV2,
+                                  Disp32);
+        X64EmitInsertI32x4(Buf, 2u, 2u, 0u, 3u);
+
+        X64EmitExtractI32x4(Buf, 0u, 1u, 1u);
+        X64EmitExtractI32x4(Buf, 8u, 1u, 2u);
+        X64EmitExtractI32x4(Buf, 9u, 1u, 3u);
+        X64EmitGather4DwordsToXmm(Buf, 1u, 1u, X64_R10, FALSE, 0u);
+        X64EmitGather4DwordsToXmm(Buf, 0u, 0u, X64_R10, FALSE, 0u);
+        X64EmitInsertI32x4(Buf, 1u, 1u, 0u, 1u);
+        X64EmitGather4DwordsToXmm(Buf, 0u, 8u, X64_R10, FALSE, 0u);
+        X64EmitInsertI32x4(Buf, 1u, 1u, 0u, 2u);
+        X64EmitGather4DwordsToXmm(Buf, 0u, 9u, X64_R10, FALSE, 0u);
+        X64EmitInsertI32x4(Buf, 1u, 1u, 0u, 3u);
+
+        X64EmitVecAdd32(Buf, 0u, 1u, 2u, 16u);
+        if (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu) {
+            X64EmitVecAnd32(Buf, 0u, 0u, 7u, 16u);
+        }
+    }
+
+    X64EmitVecStoreToR9Disp(Buf, 0u, BaseDispBytes, 16u);
 }
 
 static
@@ -1434,14 +2313,39 @@ X64EmitVectorChunkBody(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ PCRAWDOG_EMIT_SPEC Spec,
     _In_ ULONG VectorWidth,
-    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    _In_ BOOLEAN UseAvx2ForX4,
+    _In_ ULONG Base2Reg,
+    _In_ BOOLEAN UseDisp32ForV2,
+    _In_ ULONG Disp32
     )
 {
     if (VectorWidth == 16u && Isa != PerfectHashJitMaxIsaAvx512) {
-        X64EmitVectorSubChunkBody(Buf, Spec, 8u, 0u);
-        X64EmitVectorSubChunkBody(Buf, Spec, 8u, 32u);
+        X64EmitVectorSubChunkBody(Buf,
+                                  Spec,
+                                  8u,
+                                  0u,
+                                  UseAvx2ForX4,
+                                  Base2Reg,
+                                  UseDisp32ForV2,
+                                  Disp32);
+        X64EmitVectorSubChunkBody(Buf,
+                                  Spec,
+                                  8u,
+                                  32u,
+                                  UseAvx2ForX4,
+                                  Base2Reg,
+                                  UseDisp32ForV2,
+                                  Disp32);
     } else {
-        X64EmitVectorSubChunkBody(Buf, Spec, VectorWidth, 0u);
+        X64EmitVectorSubChunkBody(Buf,
+                                  Spec,
+                                  VectorWidth,
+                                  0u,
+                                  UseAvx2ForX4,
+                                  Base2Reg,
+                                  UseDisp32ForV2,
+                                  Disp32);
     }
 }
 
@@ -1457,17 +2361,259 @@ X64EmitVectorSeedBroadcasts(
     X64EmitBroadcastImm32ToVec(Buf, 3u, Spec->Seed1, VectorWidth, UseAvx2ForX4);
     X64EmitBroadcastImm32ToVec(Buf, 4u, Spec->Seed2, VectorWidth, UseAvx2ForX4);
     if (Spec->HasHashMask) {
-        X64EmitBroadcastImm32ToVec(Buf, 5u, Spec->HashMask, VectorWidth, UseAvx2ForX4);
+        X64EmitBroadcastImm32ToVec(Buf,
+                                   5u,
+                                   Spec->HashMask,
+                                   VectorWidth,
+                                   UseAvx2ForX4);
     } else if (Spec->HasSeed4) {
-        X64EmitBroadcastImm32ToVec(Buf, 5u, Spec->Seed4, VectorWidth, UseAvx2ForX4);
+        X64EmitBroadcastImm32ToVec(Buf,
+                                   5u,
+                                   Spec->Seed4,
+                                   VectorWidth,
+                                   UseAvx2ForX4);
     }
     if (Spec->HasSeed5) {
-        X64EmitBroadcastImm32ToVec(Buf, 6u, Spec->Seed5, VectorWidth, UseAvx2ForX4);
+        X64EmitBroadcastImm32ToVec(Buf,
+                                   6u,
+                                   Spec->Seed5,
+                                   VectorWidth,
+                                   UseAvx2ForX4);
     }
     if (Spec->UseFastRange) {
-        X64EmitBroadcastImm32ToVec(Buf, 7u, Spec->HalfVertices, VectorWidth, UseAvx2ForX4);
+        X64EmitBroadcastImm32ToVec(Buf,
+                                   7u,
+                                   Spec->HalfVertices,
+                                   VectorWidth,
+                                   UseAvx2ForX4);
+        if (VectorWidth == 16u) {
+            // mov eax, 0xAAAA; kmovw k1, eax (C5 F8 92 C8)
+            X64EmitMovEaxImm32(Buf, 0xAAAAu);
+            RawDogEmitU8(Buf, 0xC5u);
+            RawDogEmitU8(Buf, 0xF8u);
+            RawDogEmitU8(Buf, 0x92u);
+            RawDogEmitU8(Buf, 0xC8u);
+        }
+    } else if (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu) {
+        X64EmitBroadcastImm32ToVec(Buf,
+                                   7u,
+                                   Spec->IndexMask,
+                                   VectorWidth,
+                                   UseAvx2ForX4);
     }
 }
+
+#ifdef PH_WINDOWS
+typedef struct _RAWDOG_X64_WIN_UNWIND {
+    BOOLEAN SaveGprs;
+    BOOLEAN SaveXmm6;
+    BOOLEAN SaveXmm7;
+    BOOLEAN SaveXmm8;
+    BOOLEAN SaveXmm9;
+    BOOLEAN HasXmmFrame;
+    BYTE PushRsiEnd;
+    BYTE PushRdiEnd;
+    BYTE SubRspEnd;
+    BYTE SaveXmm6End;
+    BYTE SaveXmm7End;
+    BYTE SaveXmm8End;
+    BYTE SaveXmm9End;
+    BYTE PrologEnd;
+    BYTE Reserved[2];
+} RAWDOG_X64_WIN_UNWIND;
+typedef RAWDOG_X64_WIN_UNWIND *PRAWDOG_X64_WIN_UNWIND;
+typedef const RAWDOG_X64_WIN_UNWIND *PCRAWDOG_X64_WIN_UNWIND;
+
+static
+VOID
+X64EmitWinProlog(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _Inout_ PRAWDOG_X64_WIN_UNWIND Unw
+    )
+{
+    if (!Unw->SaveGprs) {
+        Unw->PrologEnd = 0u;
+        return;
+    }
+
+    RawDogEmitU8(Buf, 0x56u); // push rsi
+    Unw->PushRsiEnd = (BYTE)Buf->Length;
+    RawDogEmitU8(Buf, 0x57u); // push rdi
+    Unw->PushRdiEnd = (BYTE)Buf->Length;
+
+    if (Unw->HasXmmFrame) {
+        // sub rsp, 0x48 -> 48 83 EC 48
+        RawDogEmitU8(Buf, 0x48u);
+        RawDogEmitU8(Buf, 0x83u);
+        RawDogEmitU8(Buf, 0xECu);
+        RawDogEmitU8(Buf, 0x48u);
+        Unw->SubRspEnd = (BYTE)Buf->Length;
+
+        if (Unw->SaveXmm6) {
+            X64EmitVecStoreToRspOffset(Buf, 6u, 0x00u);
+            Unw->SaveXmm6End = (BYTE)Buf->Length;
+        }
+        if (Unw->SaveXmm7) {
+            X64EmitVecStoreToRspOffset(Buf, 7u, 0x10u);
+            Unw->SaveXmm7End = (BYTE)Buf->Length;
+        }
+        if (Unw->SaveXmm8) {
+            X64EmitVecStoreToRspOffset(Buf, 8u, 0x20u);
+            Unw->SaveXmm8End = (BYTE)Buf->Length;
+        }
+        if (Unw->SaveXmm9) {
+            X64EmitVecStoreToRspOffset(Buf, 9u, 0x30u);
+            Unw->SaveXmm9End = (BYTE)Buf->Length;
+        }
+    }
+
+    Unw->PrologEnd = (BYTE)Buf->Length;
+}
+
+static
+VOID
+X64EmitWinEpilog(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ PCRAWDOG_X64_WIN_UNWIND Unw
+    )
+{
+    if (!Unw->SaveGprs) {
+        return;
+    }
+
+    if (Unw->HasXmmFrame) {
+        if (Unw->SaveXmm6) {
+            X64EmitVecLoadFromRspOffset(Buf, 6u, 0x00u);
+        }
+        if (Unw->SaveXmm7) {
+            X64EmitVecLoadFromRspOffset(Buf, 7u, 0x10u);
+        }
+        if (Unw->SaveXmm8) {
+            X64EmitVecLoadFromRspOffset(Buf, 8u, 0x20u);
+        }
+        if (Unw->SaveXmm9) {
+            X64EmitVecLoadFromRspOffset(Buf, 9u, 0x30u);
+        }
+        // Canonical Windows x64 epilog begins here: add rsp, 0x48; pop; ret.
+        RawDogEmitU8(Buf, 0x48u);
+        RawDogEmitU8(Buf, 0x83u);
+        RawDogEmitU8(Buf, 0xC4u);
+        RawDogEmitU8(Buf, 0x48u);
+    }
+
+    RawDogEmitU8(Buf, 0x5Fu); // pop rdi
+    RawDogEmitU8(Buf, 0x5Eu); // pop rsi
+}
+
+static
+HRESULT
+X64FinalizeWinExecutableCode(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ PCRAWDOG_X64_WIN_UNWIND Unw,
+    _In_ ULONG CodeEndOffset,
+    _Inout_opt_ PVOID UnwindEntry,
+    _Out_ PBYTE *CodeOut
+    )
+{
+    HRESULT Result;
+    PBYTE Code = NULL;
+    ULONG UnwindOffset = 0u;
+    ULONG CodeSlots = 0u;
+    PRUNTIME_FUNCTION RuntimeFn;
+
+    if (!Unw->SaveGprs) {
+        return RawDogFinalizeExecutableCode(Buf, CodeOut);
+    }
+
+    if (!ARGUMENT_PRESENT(UnwindEntry)) {
+        return E_POINTER;
+    }
+
+    while ((Buf->Length & 3u) != 0u) {
+        RawDogEmitU8(Buf, 0u);
+    }
+    UnwindOffset = (ULONG)Buf->Length;
+
+    CodeSlots = 2u +
+                (Unw->HasXmmFrame ? 1u : 0u) +
+                (Unw->SaveXmm6 ? 2u : 0u) +
+                (Unw->SaveXmm7 ? 2u : 0u) +
+                (Unw->SaveXmm8 ? 2u : 0u) +
+                (Unw->SaveXmm9 ? 2u : 0u);
+
+    //
+    // Emit Windows x64 UNWIND_INFO (Version=1, Flags=0, no frame pointer)
+    // with UNWIND_CODE records ordered by descending CodeOffset.
+    //
+
+    RawDogEmitU8(Buf, 0x01u);
+    RawDogEmitU8(Buf, Unw->PrologEnd);
+    RawDogEmitU8(Buf, (BYTE)CodeSlots);
+    RawDogEmitU8(Buf, 0x00u);
+
+    if (Unw->SaveXmm9) {
+        RawDogEmitU8(Buf, Unw->SaveXmm9End);
+        RawDogEmitU8(Buf, (BYTE)((9u << 4) | 8u)); // UWOP_SAVE_XMM128
+        RawDogEmitU8(Buf, 3u);
+        RawDogEmitU8(Buf, 0u);
+    }
+    if (Unw->SaveXmm8) {
+        RawDogEmitU8(Buf, Unw->SaveXmm8End);
+        RawDogEmitU8(Buf, (BYTE)((8u << 4) | 8u));
+        RawDogEmitU8(Buf, 2u);
+        RawDogEmitU8(Buf, 0u);
+    }
+    if (Unw->SaveXmm7) {
+        RawDogEmitU8(Buf, Unw->SaveXmm7End);
+        RawDogEmitU8(Buf, (BYTE)((7u << 4) | 8u));
+        RawDogEmitU8(Buf, 1u);
+        RawDogEmitU8(Buf, 0u);
+    }
+    if (Unw->SaveXmm6) {
+        RawDogEmitU8(Buf, Unw->SaveXmm6End);
+        RawDogEmitU8(Buf, (BYTE)((6u << 4) | 8u));
+        RawDogEmitU8(Buf, 0u);
+        RawDogEmitU8(Buf, 0u);
+    }
+    if (Unw->HasXmmFrame) {
+        RawDogEmitU8(Buf, Unw->SubRspEnd);
+        RawDogEmitU8(Buf, (BYTE)((8u << 4) | 2u)); // UWOP_ALLOC_SMALL (72B)
+    }
+    RawDogEmitU8(Buf, Unw->PushRdiEnd);
+    RawDogEmitU8(Buf, (BYTE)((X64_RDI << 4) | 0u)); // UWOP_PUSH_NONVOL RDI
+    RawDogEmitU8(Buf, Unw->PushRsiEnd);
+    RawDogEmitU8(Buf, (BYTE)((X64_RSI << 4) | 0u)); // UWOP_PUSH_NONVOL RSI
+
+    if ((CodeSlots & 1u) != 0u) {
+        RawDogEmitU8(Buf, 0u);
+        RawDogEmitU8(Buf, 0u);
+    }
+
+    Result = RawDogFinalizeExecutableCode(Buf, &Code);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    RuntimeFn = (PRUNTIME_FUNCTION)UnwindEntry;
+    if (RuntimeFn->EndAddress != 0u) {
+        VirtualFree(Code, 0, MEM_RELEASE);
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+    RuntimeFn->BeginAddress = 0u;
+    RuntimeFn->EndAddress = CodeEndOffset;
+    RuntimeFn->UnwindData = UnwindOffset;
+    if (!RtlAddFunctionTable(RuntimeFn, 1u, (ULONG_PTR)Code)) {
+        RuntimeFn->BeginAddress = 0u;
+        RuntimeFn->EndAddress = 0u;
+        RuntimeFn->UnwindData = 0u;
+        VirtualFree(Code, 0, MEM_RELEASE);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    *CodeOut = Code;
+    return S_OK;
+}
+#endif
 
 _Use_decl_annotations_
 HRESULT
@@ -1478,6 +2624,11 @@ RawDogEmitScalarIndex32(
 {
     BYTE Storage[512];
     RAWDOG_EMIT_BUFFER Buf;
+    BOOLEAN NeedsDedicatedBase2;
+    BOOLEAN UseDisp32ForV2;
+    ULONG Disp32;
+    ULONG Base2Reg;
+    ULONG ScratchReg;
 #ifdef PH_WINDOWS
     const ULONG KeyReg = X64_RCX;
 #else
@@ -1489,10 +2640,34 @@ RawDogEmitScalarIndex32(
     }
 
     RawDogBufInit(&Buf, Storage, sizeof(Storage));
+    X64ResolveBase2Addressing(Spec,
+                              TRUE,
+                              &NeedsDedicatedBase2,
+                              &UseDisp32ForV2,
+                              &Disp32);
 
+    X64EmitEndbr64(&Buf);
     X64EmitMovImm64(&Buf, X64_R10, Spec->AssignedBase);
-    X64EmitScalarVerticesFromKeyReg(&Buf, Spec, KeyReg);
-    X64EmitLookupAndCombineFromRaxRdx(&Buf, Spec);
+    ScratchReg = (KeyReg == X64_RCX) ? X64_R8 : X64_RCX;
+    X64EmitScalarVerticesToRegs(&Buf,
+                                Spec,
+                                KeyReg,
+                                X64_RAX,
+                                X64_RDX,
+                                ScratchReg);
+    if (NeedsDedicatedBase2) {
+        Base2Reg = X64_RCX;
+        X64EmitMovImm64(&Buf, Base2Reg, Spec->Assigned2Base);
+    } else {
+        Base2Reg = X64_R10;
+    }
+    X64EmitLookupAndCombineRegs(&Buf,
+                                Spec,
+                                X64_RAX,
+                                X64_RDX,
+                                Base2Reg,
+                                UseDisp32ForV2,
+                                Disp32);
     RawDogEmitU8(&Buf, 0xC3u); // ret
 
     return RawDogFinalizeExecutableCode(&Buf, CodeOut);
@@ -1500,114 +2675,111 @@ RawDogEmitScalarIndex32(
 
 _Use_decl_annotations_
 HRESULT
-RawDogEmitVectorFixedPtr(
+RawDogEmitVectorFixedPtrEx(
     PCRAWDOG_EMIT_SPEC Spec,
     ULONG VectorWidth,
     PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    PVOID UnwindEntry,
     PBYTE *CodeOut
     )
 {
     BYTE Storage[2048];
     RAWDOG_EMIT_BUFFER Buf;
     BOOLEAN UseAvx2ForX4;
+    BOOLEAN NeedsDedicatedBase2;
+    BOOLEAN UseDisp32ForV2;
+    ULONG Disp32;
+    ULONG Base2Reg;
+    ULONG SimdWidth;
 #ifdef PH_WINDOWS
-    BOOLEAN SaveXmm6;
-    BOOLEAN SaveXmm7;
+    RAWDOG_X64_WIN_UNWIND Unw;
+    ULONG CodeEndOffset;
 #endif
 
     if (!ARGUMENT_PRESENT(Spec) || !ARGUMENT_PRESENT(CodeOut)) {
         return E_POINTER;
     }
 
-    if (VectorWidth != 4 && VectorWidth != 8 && VectorWidth != 16) {
+    if (VectorWidth != 4u && VectorWidth != 8u && VectorWidth != 16u) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
     UseAvx2ForX4 = (Isa != PerfectHashJitMaxIsaAvx);
-#ifdef PH_WINDOWS
-    SaveXmm6 = (Spec->HasSeed5 != FALSE);
-    SaveXmm7 = (Spec->UseFastRange != FALSE);
-#endif
+    SimdWidth = (VectorWidth == 16u && Isa != PerfectHashJitMaxIsaAvx512)
+        ? 8u
+        : VectorWidth;
+    X64ResolveBase2Addressing(Spec,
+                              TRUE,
+                              &NeedsDedicatedBase2,
+                              &UseDisp32ForV2,
+                              &Disp32);
+    Base2Reg = NeedsDedicatedBase2 ? X64_RDI : X64_R10;
+
     RawDogBufInit(&Buf, Storage, sizeof(Storage));
+    X64EmitEndbr64(&Buf);
 
 #ifdef PH_WINDOWS
+    ZeroStructInline(Unw);
+    Unw.SaveGprs = TRUE;
+    Unw.SaveXmm6 = (Spec->HasSeed5 != FALSE);
+    Unw.SaveXmm7 = (Spec->UseFastRange != FALSE ||
+                    (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu));
+    Unw.SaveXmm8 = (SimdWidth == 16u);
+    Unw.SaveXmm9 = (SimdWidth == 16u);
+    Unw.HasXmmFrame = (Unw.SaveXmm6 || Unw.SaveXmm7 ||
+                       Unw.SaveXmm8 || Unw.SaveXmm9);
+    X64EmitWinProlog(&Buf, &Unw);
     X64EmitMovReg64(&Buf, X64_R8, X64_RCX);
     X64EmitMovReg64(&Buf, X64_R9, X64_RDX);
 #else
+    UNREFERENCED_PARAMETER(UnwindEntry);
     X64EmitMovReg64(&Buf, X64_R8, X64_RDI);
     X64EmitMovReg64(&Buf, X64_R9, X64_RSI);
 #endif
 
-    // sub rsp, 0xA8 -> 48 81 EC A8 00 00 00
-    RawDogEmitU8(&Buf, 0x48u);
-    RawDogEmitU8(&Buf, 0x81u);
-    RawDogEmitU8(&Buf, 0xECu);
-    RawDogEmitU32(&Buf, 0xA8u);
+    X64EmitMovImm64(&Buf, X64_R10, Spec->AssignedBase);
+    if (NeedsDedicatedBase2) {
+        X64EmitMovImm64(&Buf, X64_RDI, Spec->Assigned2Base);
+    }
+    X64EmitVectorSeedBroadcasts(&Buf, Spec, SimdWidth, UseAvx2ForX4);
+    X64EmitVectorChunkBody(&Buf,
+                           Spec,
+                           VectorWidth,
+                           Isa,
+                           UseAvx2ForX4,
+                           Base2Reg,
+                           UseDisp32ForV2,
+                           Disp32);
 
-#ifdef PH_WINDOWS
-    if (SaveXmm6) {
-        X64EmitVecStoreToRspOffset(&Buf, 6u, 0x80u, 4u);
-    }
-    if (SaveXmm7) {
-        X64EmitVecStoreToRspOffset(&Buf, 7u, 0x90u, 4u);
-    }
-#endif
-
-    {
-        const ULONG SimdWidth =
-            (VectorWidth == 16u && Isa != PerfectHashJitMaxIsaAvx512)
-                ? 8u
-                : VectorWidth;
-        X64EmitMovImm64(&Buf, X64_R10, Spec->AssignedBase);
-        X64EmitVectorSeedBroadcasts(&Buf, Spec, SimdWidth, UseAvx2ForX4);
-        if (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase) {
-            X64EmitMovImm64(&Buf, X64_RCX, Spec->Assigned2Base);
-        }
-        X64EmitVectorChunkBody(&Buf, Spec, VectorWidth, Isa);
-    }
-
-#ifdef PH_WINDOWS
-    if (SaveXmm6) {
-        // vmovdqu xmm6, [rsp + 0x80]
-        X64EmitVex3(&Buf, 1u, 0u, 0u, 0u, 2u, 6u, X64_RSP);
-        RawDogEmitU8(&Buf, 0x6Fu);
-        RawDogEmitU8(&Buf, 0xB4u);
-        RawDogEmitU8(&Buf, 0x24u);
-        RawDogEmitU32(&Buf, 0x80u);
-    }
-    if (SaveXmm7) {
-        // vmovdqu xmm7, [rsp + 0x90]
-        X64EmitVex3(&Buf, 1u, 0u, 0u, 0u, 2u, 7u, X64_RSP);
-        RawDogEmitU8(&Buf, 0x6Fu);
-        RawDogEmitU8(&Buf, 0xBCu);
-        RawDogEmitU8(&Buf, 0x24u);
-        RawDogEmitU32(&Buf, 0x90u);
-    }
-#endif
-
-    if (VectorWidth >= 8) {
-        // vzeroupper -> C5 F8 77
+    if (VectorWidth >= 8u) {
+        // vzeroupper -> C5 F8 77 (emitted before Win64 stack teardown).
         RawDogEmitU8(&Buf, 0xC5u);
         RawDogEmitU8(&Buf, 0xF8u);
         RawDogEmitU8(&Buf, 0x77u);
     }
 
-    // add rsp, 0xA8 -> 48 81 C4 A8 00 00 00
-    RawDogEmitU8(&Buf, 0x48u);
-    RawDogEmitU8(&Buf, 0x81u);
-    RawDogEmitU8(&Buf, 0xC4u);
-    RawDogEmitU32(&Buf, 0xA8u);
+#ifdef PH_WINDOWS
+    X64EmitWinEpilog(&Buf, &Unw);
     RawDogEmitU8(&Buf, 0xC3u); // ret
-
+    CodeEndOffset = (ULONG)Buf.Length;
+    return X64FinalizeWinExecutableCode(&Buf,
+                                        &Unw,
+                                        CodeEndOffset,
+                                        UnwindEntry,
+                                        CodeOut);
+#else
+    RawDogEmitU8(&Buf, 0xC3u); // ret
     return RawDogFinalizeExecutableCode(&Buf, CodeOut);
+#endif
 }
 
 _Use_decl_annotations_
 HRESULT
-RawDogEmitIndex32Batch(
+RawDogEmitIndex32BatchEx(
     PCRAWDOG_EMIT_SPEC Spec,
     ULONG VectorWidth,
     PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    PVOID UnwindEntry,
     PBYTE *CodeOut
     )
 {
@@ -1615,60 +2787,89 @@ RawDogEmitIndex32Batch(
     RAWDOG_EMIT_BUFFER Buf;
     SIZE_T EarlyZeroPatch;
     SIZE_T SkipVecPatch = 0;
+    SIZE_T SkipScalar2xPatch = 0;
     SIZE_T SkipTailPatch = 0;
     SIZE_T VecLoopTop;
+    SIZE_T Scalar2xLoopTop;
     SIZE_T TailLoopTop;
     BOOLEAN HasVecLoop;
+    BOOLEAN HasScalar2xLoop;
     BOOLEAN UseAvx2ForX4;
+    BOOLEAN PreferDedicatedBase2;
+    BOOLEAN NeedsDedicatedBase2;
+    BOOLEAN UseDisp32ForV2;
+    ULONG Disp32;
+    ULONG Base2Reg;
+    ULONG SimdWidth;
 #ifdef PH_WINDOWS
-    BOOLEAN SaveXmm6;
-    BOOLEAN SaveXmm7;
+    RAWDOG_X64_WIN_UNWIND Unw;
+    ULONG CodeEndOffset;
 #endif
 
     if (!ARGUMENT_PRESENT(Spec) || !ARGUMENT_PRESENT(CodeOut)) {
         return E_POINTER;
     }
 
-    if (VectorWidth != 1 && VectorWidth != 4 &&
-        VectorWidth != 8 && VectorWidth != 16) {
+    if (VectorWidth != 1u && VectorWidth != 4u &&
+        VectorWidth != 8u && VectorWidth != 16u) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    HasVecLoop = (VectorWidth >= 4);
+    HasVecLoop = (VectorWidth >= 4u);
     UseAvx2ForX4 = (Isa != PerfectHashJitMaxIsaAvx);
+    SimdWidth = (VectorWidth == 16u && Isa != PerfectHashJitMaxIsaAvx512)
+        ? 8u
+        : VectorWidth;
 #ifdef PH_WINDOWS
-    SaveXmm6 = (HasVecLoop && Spec->HasSeed5 != FALSE);
-    SaveXmm7 = (HasVecLoop && Spec->UseFastRange != FALSE);
+    PreferDedicatedBase2 = HasVecLoop;
+#else
+    PreferDedicatedBase2 = TRUE;
 #endif
+    X64ResolveBase2Addressing(Spec,
+                              PreferDedicatedBase2,
+                              &NeedsDedicatedBase2,
+                              &UseDisp32ForV2,
+                              &Disp32);
+    Base2Reg = NeedsDedicatedBase2 ? X64_RDI : X64_R10;
+    HasScalar2xLoop = !HasVecLoop;
 
     RawDogBufInit(&Buf, Storage, sizeof(Storage));
+    X64EmitEndbr64(&Buf);
 
-    // Normalize (Keys, Outputs, Count) -> (R8, R9, R11).
 #ifdef PH_WINDOWS
+    ZeroStructInline(Unw);
+    Unw.SaveGprs = (HasVecLoop || NeedsDedicatedBase2);
+    Unw.SaveXmm6 = (HasVecLoop && Spec->HasSeed5 != FALSE);
+    Unw.SaveXmm7 = (HasVecLoop &&
+                    (Spec->UseFastRange != FALSE ||
+                     (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu)));
+    Unw.SaveXmm8 = (HasVecLoop && SimdWidth == 16u);
+    Unw.SaveXmm9 = (HasVecLoop && SimdWidth == 16u);
+    Unw.HasXmmFrame = (Unw.SaveXmm6 || Unw.SaveXmm7 ||
+                       Unw.SaveXmm8 || Unw.SaveXmm9);
+    X64EmitWinProlog(&Buf, &Unw);
     X64EmitMovReg64(&Buf, X64_R11, X64_R8);
     X64EmitMovReg64(&Buf, X64_R8, X64_RCX);
     X64EmitMovReg64(&Buf, X64_R9, X64_RDX);
 #else
+    UNREFERENCED_PARAMETER(UnwindEntry);
     X64EmitMovReg64(&Buf, X64_R8, X64_RDI);
     X64EmitMovReg64(&Buf, X64_R9, X64_RSI);
     X64EmitMovReg64(&Buf, X64_R11, X64_RDX);
 #endif
 
-    // test r11, r11 -> 4D 85 DB; jz .early_ret
+    // test r11, r11 -> 4D 85 DB; jz .epilogue
     RawDogEmitU8(&Buf, 0x4Du);
     RawDogEmitU8(&Buf, 0x85u);
     RawDogEmitU8(&Buf, 0xDBu);
     EarlyZeroPatch = X64EmitJccRel32Placeholder(&Buf, 0x84u);
 
     X64EmitMovImm64(&Buf, X64_R10, Spec->AssignedBase);
+    if (NeedsDedicatedBase2) {
+        X64EmitMovImm64(&Buf, X64_RDI, Spec->Assigned2Base);
+    }
 
     if (HasVecLoop) {
-        // sub rsp, 0xA8 -> 48 81 EC A8 00 00 00
-        RawDogEmitU8(&Buf, 0x48u);
-        RawDogEmitU8(&Buf, 0x81u);
-        RawDogEmitU8(&Buf, 0xECu);
-        RawDogEmitU32(&Buf, 0xA8u);
-
         // cmp r11, VectorWidth -> 49 83 FB <imm8>; jb .tail_check
         RawDogEmitU8(&Buf, 0x49u);
         RawDogEmitU8(&Buf, 0x83u);
@@ -1676,28 +2877,18 @@ RawDogEmitIndex32Batch(
         RawDogEmitU8(&Buf, (BYTE)VectorWidth);
         SkipVecPatch = X64EmitJccRel32Placeholder(&Buf, 0x82u); // JB
 
-#ifdef PH_WINDOWS
-        if (SaveXmm6) {
-            X64EmitVecStoreToRspOffset(&Buf, 6u, 0x80u, 4u);
-        }
-        if (SaveXmm7) {
-            X64EmitVecStoreToRspOffset(&Buf, 7u, 0x90u, 4u);
-        }
-#endif
-
-        {
-            const ULONG SimdWidth =
-                (VectorWidth == 16u && Isa != PerfectHashJitMaxIsaAvx512)
-                    ? 8u
-                    : VectorWidth;
-            X64EmitVectorSeedBroadcasts(&Buf, Spec, SimdWidth, UseAvx2ForX4);
-        }
-        if (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase) {
-            X64EmitMovImm64(&Buf, X64_RCX, Spec->Assigned2Base);
-        }
+        X64EmitVectorSeedBroadcasts(&Buf, Spec, SimdWidth, UseAvx2ForX4);
+        X64EmitAlign(&Buf, 32u);
 
         VecLoopTop = Buf.Length;
-        X64EmitVectorChunkBody(&Buf, Spec, VectorWidth, Isa);
+        X64EmitVectorChunkBody(&Buf,
+                               Spec,
+                               VectorWidth,
+                               Isa,
+                               UseAvx2ForX4,
+                               Base2Reg,
+                               UseDisp32ForV2,
+                               Disp32);
 
         // add r8, VectorWidth * 4 -> 49 83 C0 <imm8>
         RawDogEmitU8(&Buf, 0x49u);
@@ -1724,24 +2915,7 @@ RawDogEmitIndex32Batch(
         RawDogEmitU8(&Buf, (BYTE)VectorWidth);
         X64EmitJccRel32To(&Buf, 0x83u, VecLoopTop); // JAE
 
-#ifdef PH_WINDOWS
-        if (SaveXmm6) {
-            X64EmitVex3(&Buf, 1u, 0u, 0u, 0u, 2u, 6u, X64_RSP);
-            RawDogEmitU8(&Buf, 0x6Fu);
-            RawDogEmitU8(&Buf, 0xB4u);
-            RawDogEmitU8(&Buf, 0x24u);
-            RawDogEmitU32(&Buf, 0x80u);
-        }
-        if (SaveXmm7) {
-            X64EmitVex3(&Buf, 1u, 0u, 0u, 0u, 2u, 7u, X64_RSP);
-            RawDogEmitU8(&Buf, 0x6Fu);
-            RawDogEmitU8(&Buf, 0xBCu);
-            RawDogEmitU8(&Buf, 0x24u);
-            RawDogEmitU32(&Buf, 0x90u);
-        }
-#endif
-
-        if (VectorWidth >= 8) {
+        if (VectorWidth >= 8u) {
             // vzeroupper -> C5 F8 77
             RawDogEmitU8(&Buf, 0xC5u);
             RawDogEmitU8(&Buf, 0xF8u);
@@ -1755,18 +2929,113 @@ RawDogEmitIndex32Batch(
         RawDogEmitU8(&Buf, 0x85u);
         RawDogEmitU8(&Buf, 0xDBu);
         SkipTailPatch = X64EmitJccRel32Placeholder(&Buf, 0x84u);
+    } else if (HasScalar2xLoop) {
+        // cmp r11, 2 -> 49 83 FB 02; jb .tail1
+        RawDogEmitU8(&Buf, 0x49u);
+        RawDogEmitU8(&Buf, 0x83u);
+        RawDogEmitU8(&Buf, 0xFBu);
+        RawDogEmitU8(&Buf, 2u);
+        SkipScalar2xPatch = X64EmitJccRel32Placeholder(&Buf, 0x82u); // JB
+
+        X64EmitAlign(&Buf, 32u);
+        Scalar2xLoopTop = Buf.Length;
+
+        //
+        // Issue Key 0's table loads and store before starting Key 1 so Key 0's
+        // L1/L2 requests launch immediately.  Reusing volatile RAX/RDX/RCX for
+        // Key 1 keeps normal scalar batches frameless on Windows x64 while the
+        // core's register renamer overlaps Key 1's hash with Key 0's loads.
+        //
+
+        RawDogEmitU8(&Buf, 0x41u);
+        RawDogEmitU8(&Buf, 0x8Bu);
+        RawDogEmitU8(&Buf, 0x00u);
+        X64EmitScalarVerticesToRegs(&Buf,
+                                    Spec,
+                                    X64_RAX,
+                                    X64_RAX,
+                                    X64_RDX,
+                                    X64_RCX);
+        X64EmitLookupAndCombineRegs(&Buf,
+                                    Spec,
+                                    X64_RAX,
+                                    X64_RDX,
+                                    Base2Reg,
+                                    UseDisp32ForV2,
+                                    Disp32);
+        X64EmitStoreReg32ToR9Disp(&Buf, X64_RAX, 0u);
+
+        // mov eax, dword [r8 + 4] -> 41 8B 40 04
+        RawDogEmitU8(&Buf, 0x41u);
+        RawDogEmitU8(&Buf, 0x8Bu);
+        RawDogEmitU8(&Buf, 0x40u);
+        RawDogEmitU8(&Buf, 0x04u);
+        X64EmitScalarVerticesToRegs(&Buf,
+                                    Spec,
+                                    X64_RAX,
+                                    X64_RAX,
+                                    X64_RDX,
+                                    X64_RCX);
+        X64EmitLookupAndCombineRegs(&Buf,
+                                    Spec,
+                                    X64_RAX,
+                                    X64_RDX,
+                                    Base2Reg,
+                                    UseDisp32ForV2,
+                                    Disp32);
+        X64EmitStoreReg32ToR9Disp(&Buf, X64_RAX, 4u);
+
+        // add r8, 8; add r9, 8; sub r11, 2; cmp r11, 2; jae Scalar2xLoopTop
+        RawDogEmitU8(&Buf, 0x49u);
+        RawDogEmitU8(&Buf, 0x83u);
+        RawDogEmitU8(&Buf, 0xC0u);
+        RawDogEmitU8(&Buf, 8u);
+
+        RawDogEmitU8(&Buf, 0x49u);
+        RawDogEmitU8(&Buf, 0x83u);
+        RawDogEmitU8(&Buf, 0xC1u);
+        RawDogEmitU8(&Buf, 8u);
+
+        RawDogEmitU8(&Buf, 0x49u);
+        RawDogEmitU8(&Buf, 0x83u);
+        RawDogEmitU8(&Buf, 0xEBu);
+        RawDogEmitU8(&Buf, 2u);
+
+        RawDogEmitU8(&Buf, 0x49u);
+        RawDogEmitU8(&Buf, 0x83u);
+        RawDogEmitU8(&Buf, 0xFBu);
+        RawDogEmitU8(&Buf, 2u);
+        X64EmitJccRel32To(&Buf, 0x83u, Scalar2xLoopTop); // JAE
+
+        X64PatchRel32(&Buf, SkipScalar2xPatch, Buf.Length);
+        RawDogEmitU8(&Buf, 0x4Du);
+        RawDogEmitU8(&Buf, 0x85u);
+        RawDogEmitU8(&Buf, 0xDBu);
+        SkipTailPatch = X64EmitJccRel32Placeholder(&Buf, 0x84u);
     }
 
-    // Inline-immediate scalar tail loop for remaining (0..VectorWidth-1) keys.
+    // Inline-immediate scalar tail loop for remaining keys.
+    X64EmitAlign(&Buf, 16u);
     TailLoopTop = Buf.Length;
     // mov eax, dword [r8] -> 41 8B 00
     RawDogEmitU8(&Buf, 0x41u);
     RawDogEmitU8(&Buf, 0x8Bu);
     RawDogEmitU8(&Buf, 0x00u);
 
-    X64EmitScalarVerticesFromKeyReg(&Buf, Spec, X64_RAX);
-    X64EmitLookupAndCombineFromRaxRdx(&Buf, Spec);
-    X64EmitStoreEaxToR9Disp(&Buf, 0u);
+    X64EmitScalarVerticesToRegs(&Buf,
+                                Spec,
+                                X64_RAX,
+                                X64_RAX,
+                                X64_RDX,
+                                X64_RCX);
+    X64EmitLookupAndCombineRegs(&Buf,
+                                Spec,
+                                X64_RAX,
+                                X64_RDX,
+                                Base2Reg,
+                                UseDisp32ForV2,
+                                Disp32);
+    X64EmitStoreReg32ToR9Disp(&Buf, X64_RAX, 0u);
 
     // add r8, 4; add r9, 4; sub r11, 1; jnz TailLoopTop
     RawDogEmitU8(&Buf, 0x49u);
@@ -1786,19 +3055,22 @@ RawDogEmitIndex32Batch(
 
     X64EmitJccRel32To(&Buf, 0x85u, TailLoopTop); // JNZ
 
-    if (HasVecLoop) {
-        X64PatchRel32(&Buf, SkipTailPatch, Buf.Length);
-        // add rsp, 0xA8 -> 48 81 C4 A8 00 00 00
-        RawDogEmitU8(&Buf, 0x48u);
-        RawDogEmitU8(&Buf, 0x81u);
-        RawDogEmitU8(&Buf, 0xC4u);
-        RawDogEmitU32(&Buf, 0xA8u);
-    }
-
+    X64PatchRel32(&Buf, SkipTailPatch, Buf.Length);
     X64PatchRel32(&Buf, EarlyZeroPatch, Buf.Length);
-    RawDogEmitU8(&Buf, 0xC3u); // ret
 
+#ifdef PH_WINDOWS
+    X64EmitWinEpilog(&Buf, &Unw);
+    RawDogEmitU8(&Buf, 0xC3u); // ret
+    CodeEndOffset = (ULONG)Buf.Length;
+    return X64FinalizeWinExecutableCode(&Buf,
+                                        &Unw,
+                                        CodeEndOffset,
+                                        UnwindEntry,
+                                        CodeOut);
+#else
+    RawDogEmitU8(&Buf, 0xC3u); // ret
     return RawDogFinalizeExecutableCode(&Buf, CodeOut);
+#endif
 }
 
 //
@@ -2464,24 +3736,97 @@ A64EmitAdd32(
     RawDogEmitU32(Buf, 0x0B000000u | ((Rm & 31u) << 16) | ((Rn & 31u) << 5) | (Rd & 31u));
 }
 
+FORCEINLINE
+ULONG
+A64ContiguousMaskWidth(
+    _In_ ULONG Mask
+    )
+{
+    ULONG Width;
+    ULONG Temp;
+
+    if (Mask == 0u || Mask == 0xFFFFFFFFu || (Mask & (Mask + 1u)) != 0u) {
+        return 0u;
+    }
+
+    Width = 0u;
+    Temp = Mask;
+    while (Temp != 0u) {
+        Width++;
+        Temp >>= 1u;
+    }
+    return Width;
+}
+
+FORCEINLINE
+VOID
+A64EmitUbfx32(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Rd,
+    _In_ ULONG Rn,
+    _In_ ULONG Lsb,
+    _In_ ULONG Width
+    )
+{
+    ULONG Imms;
+
+    Lsb &= 31u;
+    if (Lsb + Width >= 32u) {
+        A64EmitLsrImm32(Buf, Rd, Rn, Lsb);
+        return;
+    }
+    Imms = Lsb + Width - 1u;
+    RawDogEmitU32(Buf,
+                  0x53000000u |
+                  (Lsb << 16) |
+                  ((Imms & 31u) << 10) |
+                  ((Rn & 31u) << 5) |
+                  (Rd & 31u));
+}
+
+FORCEINLINE
+VOID
+A64EmitPadToOffsetOrAlign(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ SIZE_T MinOffsetBytes,
+    _In_ SIZE_T AlignBytes
+    )
+{
+    while (Buf->Length < MinOffsetBytes && !Buf->Overflow) {
+        RawDogEmitU32(Buf, 0xD503201Fu); // nop
+    }
+    if (AlignBytes > 4u) {
+        while ((Buf->Length & (AlignBytes - 1u)) != 0u && !Buf->Overflow) {
+            RawDogEmitU32(Buf, 0xD503201Fu); // nop
+        }
+    }
+}
+
 //
 // Loads constant seeds/masks into volatile GPRs:
 //   x9  = AssignedBase
-//   x10 = Assigned2Base (equals AssignedBase when !UseBipartite)
+//   x10 = Assigned2Base (loaded only when UseBipartite && Base2 != Base1)
 //   w11 = Seed1
 //   w12 = Seed2
 //   w13 = Seed4
 //   w14 = Seed5
-//   w15 = HashMask
-//   w16 = IndexMask
+//   w15 = HalfVertices (FastRange) or HashMask (NEON or non-contiguous)
+//   w16 = IndexMask (only when non-contiguous and not omitted)
 //
 static
 VOID
 A64EmitLoadConstants(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ PCRAWDOG_EMIT_SPEC Spec
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ BOOLEAN NeedNeonMasks
     )
 {
+    ULONG HashMaskWidth;
+    ULONG IndexMaskWidth;
+
+    HashMaskWidth = A64ContiguousMaskWidth(Spec->HashMask);
+    IndexMaskWidth = A64ContiguousMaskWidth(Spec->IndexMask);
+
     A64EmitMovImm64(Buf, 9u, Spec->AssignedBase);
     if (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase) {
         A64EmitMovImm64(Buf, 10u, Spec->Assigned2Base);
@@ -2496,115 +3841,182 @@ A64EmitLoadConstants(
     }
     if (Spec->UseFastRange) {
         A64EmitMovImm32(Buf, 15u, Spec->HalfVertices);
-    } else if (Spec->HasHashMask) {
+    } else if (Spec->HasHashMask &&
+               (NeedNeonMasks ||
+                (Spec->HashMask != 0xFFFFFFFFu && HashMaskWidth == 0u))) {
         A64EmitMovImm32(Buf, 15u, Spec->HashMask);
     }
-    if (!Spec->OmitIndexMask) {
+    if (!Spec->OmitIndexMask &&
+        Spec->IndexMask != 0xFFFFFFFFu &&
+        IndexMaskWidth == 0u) {
         A64EmitMovImm32(Buf, 16u, Spec->IndexMask);
     }
 }
 
-//
-// Given Vertex1 in w3 and Vertex2 in w4, loads Assigned[w3] + Assigned2[w4]
-// and masks into w3.
-//
 static
 VOID
-A64EmitLookupAndCombineW3W4(
+A64EmitFinalizeCombinedReg(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ PCRAWDOG_EMIT_SPEC Spec
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG Reg
     )
 {
-    const ULONG Base2Reg =
-        (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase) ? 10u : 9u;
-
-    if (!Spec->UseAssigned16) {
-        //
-        // Issue cold/wide Bank 2 load first:
-        //   ldr w4, [xBase2, w4, uxtw #2]
-        //   ldr w3, [x9, w3, uxtw #2]
-        //
-        RawDogEmitU32(Buf, 0xB8605800u | (4u << 16) | (Base2Reg << 5) | 4u);
-        RawDogEmitU32(Buf, 0xB8605800u | (3u << 16) | (9u << 5) | 3u);
-    } else {
-        //
-        // Issue cold/wide Bank 2 load first:
-        //   ldrh w4, [xBase2, w4, uxtw #1]
-        //   ldrh w3, [x9, w3, uxtw #1]
-        //
-        RawDogEmitU32(Buf, 0x78605800u | (4u << 16) | (Base2Reg << 5) | 4u);
-        RawDogEmitU32(Buf, 0x78605800u | (3u << 16) | (9u << 5) | 3u);
-    }
-
-    A64EmitAdd32(Buf, 3u, 3u, 4u);
+    ULONG IndexMaskWidth;
 
     if (!Spec->OmitIndexMask) {
-        A64EmitAnd32(Buf, 3u, 3u, 16u);
+        if (Spec->IndexMask == 0xFFFFFFFFu) {
+            return;
+        }
+        IndexMaskWidth = A64ContiguousMaskWidth(Spec->IndexMask);
+        if (IndexMaskWidth != 0u) {
+            A64EmitUbfx32(Buf, Reg, Reg, 0u, IndexMaskWidth);
+        } else {
+            A64EmitAnd32(Buf, Reg, Reg, 16u);
+        }
     } else if (Spec->UseAssigned16) {
-        // and w3, w3, #0xffff -> ubfm w3, w3, #0, #15 (uxth w3, w3 = 0x53003C63)
-        RawDogEmitU32(Buf, 0x53003C63u);
+        A64EmitUbfx32(Buf, Reg, Reg, 0u, 16u);
     }
 }
 
 static
 VOID
-A64EmitScalarFromKeyRegToW3(
+A64EmitLookupAndCombineRegs(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ PCRAWDOG_EMIT_SPEC Spec,
-    _In_ ULONG KeyReg
+    _In_ ULONG DstReg,
+    _In_ ULONG V1Reg,
+    _In_ ULONG V2Reg
     )
 {
-    if (Spec->HasPreXorShift) {
-        A64EmitEorLsrImm32(Buf, 4u, KeyReg, Spec->Rot2);
-        A64EmitMul32(Buf, 4u, 4u, 12u);
+    ULONG Base2Reg;
+
+    Base2Reg = (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase)
+        ? 10u
+        : 9u;
+
+    //
+    // Issue cold/wide Bank 2 load first ahead of hot Bank 1 load.
+    //
+
+    if (!Spec->UseAssigned16) {
+        RawDogEmitU32(Buf,
+                      0xB8605800u |
+                      ((V2Reg & 31u) << 16) |
+                      (Base2Reg << 5) |
+                      (V2Reg & 31u));
+        RawDogEmitU32(Buf,
+                      0xB8605800u |
+                      ((V1Reg & 31u) << 16) |
+                      (9u << 5) |
+                      (DstReg & 31u));
     } else {
-        A64EmitMul32(Buf, 4u, KeyReg, 12u);
-        if (Spec->HasRot2) {
-            A64EmitRorImm32(Buf, 4u, 4u, Spec->Rot2);
-        } else if (Spec->HasPostXorShift) {
-            A64EmitEorLsrImm32(Buf, 4u, 4u, Spec->Rot2);
-        }
-        if (Spec->HasSeed5) {
-            A64EmitMul32(Buf, 4u, 4u, 14u);
-        }
-    }
-    A64EmitLsrImm32(Buf, 4u, 4u, Spec->Shift2);
-    if (Spec->HasHashMask) {
-        A64EmitAnd32(Buf, 4u, 4u, 15u);
+        RawDogEmitU32(Buf,
+                      0x78605800u |
+                      ((V2Reg & 31u) << 16) |
+                      (Base2Reg << 5) |
+                      (V2Reg & 31u));
+        RawDogEmitU32(Buf,
+                      0x78605800u |
+                      ((V1Reg & 31u) << 16) |
+                      (9u << 5) |
+                      (DstReg & 31u));
     }
 
+    A64EmitAdd32(Buf, DstReg, DstReg, V2Reg);
+    A64EmitFinalizeCombinedReg(Buf, Spec, DstReg);
+}
+
+static
+VOID
+A64EmitScalarVerticesToRegs(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG KeyReg,
+    _In_ ULONG V1Reg,
+    _In_ ULONG V2Reg
+    )
+{
+    ULONG HashMaskWidth;
+
+    HashMaskWidth = Spec->HasHashMask
+        ? A64ContiguousMaskWidth(Spec->HashMask)
+        : 0u;
+
     if (Spec->HasPreXorShift) {
-        A64EmitEorLsrImm32(Buf, 3u, KeyReg, Spec->Rot1);
-        A64EmitMul32(Buf, 3u, 3u, 11u);
+        A64EmitEorLsrImm32(Buf, V2Reg, KeyReg, Spec->Rot2);
+        A64EmitEorLsrImm32(Buf, V1Reg, KeyReg, Spec->Rot1);
+        A64EmitMul32(Buf, V2Reg, V2Reg, 12u);
+        A64EmitMul32(Buf, V1Reg, V1Reg, 11u);
     } else {
-        A64EmitMul32(Buf, 3u, KeyReg, 11u);
-        if (Spec->HasRot1) {
-            A64EmitRorImm32(Buf, 3u, 3u, Spec->Rot1);
+        A64EmitMul32(Buf, V2Reg, KeyReg, 12u);
+        A64EmitMul32(Buf, V1Reg, KeyReg, 11u);
+        if (Spec->HasRot2) {
+            A64EmitRorImm32(Buf, V2Reg, V2Reg, Spec->Rot2);
         } else if (Spec->HasPostXorShift) {
-            A64EmitEorLsrImm32(Buf, 3u, 3u, Spec->Rot1);
+            A64EmitEorLsrImm32(Buf, V2Reg, V2Reg, Spec->Rot2);
+        }
+        if (Spec->HasRot1) {
+            A64EmitRorImm32(Buf, V1Reg, V1Reg, Spec->Rot1);
+        } else if (Spec->HasPostXorShift) {
+            A64EmitEorLsrImm32(Buf, V1Reg, V1Reg, Spec->Rot1);
+        }
+        if (Spec->HasSeed5) {
+            A64EmitMul32(Buf, V2Reg, V2Reg, 14u);
         }
         if (Spec->HasSeed4) {
-            A64EmitMul32(Buf, 3u, 3u, 13u);
+            A64EmitMul32(Buf, V1Reg, V1Reg, 13u);
         }
     }
-    A64EmitLsrImm32(Buf, 3u, 3u, Spec->Shift1);
-    if (Spec->HasHashMask) {
-        A64EmitAnd32(Buf, 3u, 3u, 15u);
+
+    if (Spec->HasHashMask && HashMaskWidth != 0u) {
+        A64EmitUbfx32(Buf, V2Reg, V2Reg, Spec->Shift2, HashMaskWidth);
+        A64EmitUbfx32(Buf, V1Reg, V1Reg, Spec->Shift1, HashMaskWidth);
+    } else {
+        A64EmitLsrImm32(Buf, V2Reg, V2Reg, Spec->Shift2);
+        A64EmitLsrImm32(Buf, V1Reg, V1Reg, Spec->Shift1);
+        if (Spec->HasHashMask && Spec->HashMask != 0xFFFFFFFFu) {
+            A64EmitAnd32(Buf, V2Reg, V2Reg, 15u);
+            A64EmitAnd32(Buf, V1Reg, V1Reg, 15u);
+        }
     }
 
     if (Spec->UseFastRange) {
-        // umull x4, w4, w15; lsr x4, x4, #32
-        RawDogEmitU32(Buf, 0x9BA07C00u | (15u << 16) | (4u << 5) | 4u);
-        RawDogEmitU32(Buf, 0xD360FC00u | (4u << 5) | 4u);
-        // umull x3, w3, w15; lsr x3, x3, #32
-        RawDogEmitU32(Buf, 0x9BA07C00u | (15u << 16) | (3u << 5) | 3u);
-        RawDogEmitU32(Buf, 0xD360FC00u | (3u << 5) | 3u);
+        RawDogEmitU32(Buf,
+                      0x9BA07C00u |
+                      (15u << 16) |
+                      ((V2Reg & 31u) << 5) |
+                      (V2Reg & 31u));
+        RawDogEmitU32(Buf,
+                      0x9BA07C00u |
+                      (15u << 16) |
+                      ((V1Reg & 31u) << 5) |
+                      (V1Reg & 31u));
+        RawDogEmitU32(Buf,
+                      0xD360FC00u |
+                      ((V2Reg & 31u) << 5) |
+                      (V2Reg & 31u));
+        RawDogEmitU32(Buf,
+                      0xD360FC00u |
+                      ((V1Reg & 31u) << 5) |
+                      (V1Reg & 31u));
     }
-
-    A64EmitLookupAndCombineW3W4(Buf, Spec);
 }
 
-// NEON 4S helpers (v0..v7 are volatile on all ARM64 ABIs)
+static
+VOID
+A64EmitScalarFromKeyRegToDst(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG KeyReg,
+    _In_ ULONG DstReg,
+    _In_ ULONG V2ScratchReg
+    )
+{
+    A64EmitScalarVerticesToRegs(Buf, Spec, KeyReg, DstReg, V2ScratchReg);
+    A64EmitLookupAndCombineRegs(Buf, Spec, DstReg, DstReg, V2ScratchReg);
+}
+
+// NEON 4S helpers (v0..v7 and v16..v31 are volatile on all ARM64 ABIs)
 FORCEINLINE
 VOID
 A64NeonDup4SFromW(
@@ -2638,7 +4050,7 @@ A64NeonUshr4S(
     )
 {
     Shift &= 31u;
-    if (Shift == 0) {
+    if (Shift == 0u) {
         return;
     }
     RawDogEmitU32(Buf, 0x6F000400u | (((64u - Shift) & 0x3Fu) << 16) |
@@ -2655,7 +4067,7 @@ A64NeonShl4S(
     )
 {
     Shift &= 31u;
-    if (Shift == 0) {
+    if (Shift == 0u) {
         return;
     }
     RawDogEmitU32(Buf, 0x4F005400u | (((32u + Shift) & 0x3Fu) << 16) |
@@ -2708,7 +4120,7 @@ A64NeonRor4S(
     )
 {
     Rot &= 31u;
-    if (Rot == 0) {
+    if (Rot == 0u) {
         return;
     }
     A64NeonUshr4S(Buf, VScratch, VReg, Rot);
@@ -2743,20 +4155,35 @@ VOID
 A64NeonFastRange4S(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ ULONG VReg,
-    _In_ ULONG VRange
+    _In_ ULONG VRange,
+    _In_ ULONG VScratchLo,
+    _In_ ULONG VScratchHi
     )
 {
-    // umull v0.2d, VReg.2s, VRange.2s
-    RawDogEmitU32(Buf, 0x2EA0C000u | ((VRange & 31u) << 16) | ((VReg & 31u) << 5) | 0u);
-    // umull2 v16.2d, VReg.4s, VRange.4s
-    RawDogEmitU32(Buf, 0x6EA0C000u | ((VRange & 31u) << 16) | ((VReg & 31u) << 5) | 16u);
-    // uzp2 VReg.4s, v0.4s, v16.4s
-    RawDogEmitU32(Buf, 0x4E805800u | (16u << 16) | (0u << 5) | (VReg & 31u));
+    // umull VScratchLo.2d, VReg.2s, VRange.2s
+    RawDogEmitU32(Buf,
+                  0x2EA0C000u |
+                  ((VRange & 31u) << 16) |
+                  ((VReg & 31u) << 5) |
+                  (VScratchLo & 31u));
+    // umull2 VScratchHi.2d, VReg.4s, VRange.4s
+    RawDogEmitU32(Buf,
+                  0x6EA0C000u |
+                  ((VRange & 31u) << 16) |
+                  ((VReg & 31u) << 5) |
+                  (VScratchHi & 31u));
+    // uzp2 VReg.4s, VScratchLo.4s, VScratchHi.4s
+    RawDogEmitU32(Buf,
+                  0x4E805800u |
+                  ((VScratchHi & 31u) << 16) |
+                  ((VScratchLo & 31u) << 5) |
+                  (VReg & 31u));
 }
 
 //
 // Emits one 4-lane NEON block at byte offset BlockIdx * 16 from x0 (Keys)
-// and stores 4 uint32 outputs to x1 (Outputs) + BlockIdx * 16.
+// using fmov/lsr/umov lane extraction, 8 GPR table loads (ldrh/ldr), integer
+// add + UBFX/AND masking, and two paired 64-bit stp stores to x1 (Outputs).
 //
 static
 VOID
@@ -2766,9 +4193,16 @@ A64EmitNeonBlock4(
     _In_ ULONG BlockIdx
     )
 {
-    ULONG Lane;
+    ULONG Base2Reg;
+
+    Base2Reg = (Spec->UseBipartite &&
+                Spec->Assigned2Base != Spec->AssignedBase)
+        ? 10u
+        : 9u;
+
     // ldr q0, [x0, #(BlockIdx * 16)]
-    RawDogEmitU32(Buf, 0x3DC00000u | ((BlockIdx & 0xFFFu) << 10) | (0u << 5) | 0u);
+    RawDogEmitU32(Buf,
+                  0x3DC00000u | ((BlockIdx & 0xFFFu) << 10) | (0u << 5) | 0u);
 
     if (Spec->HasPreXorShift) {
         if ((Spec->Rot1 & 31u) == 0u) {
@@ -2777,16 +4211,15 @@ A64EmitNeonBlock4(
             A64NeonUshr4S(Buf, 1u, 0u, Spec->Rot1);
             A64NeonEor16B(Buf, 1u, 0u, 1u);
         }
-        A64NeonMul4S(Buf, 1u, 1u, 3u);
-        A64NeonUshr4S(Buf, 1u, 1u, Spec->Shift1);
-
         if ((Spec->Rot2 & 31u) == 0u) {
             A64NeonEor16B(Buf, 2u, 2u, 2u);
         } else {
             A64NeonUshr4S(Buf, 2u, 0u, Spec->Rot2);
             A64NeonEor16B(Buf, 2u, 0u, 2u);
         }
+        A64NeonMul4S(Buf, 1u, 1u, 3u);
         A64NeonMul4S(Buf, 2u, 2u, 4u);
+        A64NeonUshr4S(Buf, 1u, 1u, Spec->Shift1);
         A64NeonUshr4S(Buf, 2u, 2u, Spec->Shift2);
     } else {
         A64NeonMul4S(Buf, 1u, 0u, 3u);
@@ -2808,13 +4241,13 @@ A64EmitNeonBlock4(
         A64NeonUshr4S(Buf, 1u, 1u, Spec->Shift1);
 
         if (Spec->HasRot2) {
-            A64NeonRor4S(Buf, 2u, 0u, Spec->Rot2);
+            A64NeonRor4S(Buf, 2u, 16u, Spec->Rot2);
         } else if (Spec->HasPostXorShift) {
             if ((Spec->Rot2 & 31u) == 0u) {
                 A64NeonEor16B(Buf, 2u, 2u, 2u);
             } else {
-                A64NeonUshr4S(Buf, 0u, 2u, Spec->Rot2);
-                A64NeonEor16B(Buf, 2u, 2u, 0u);
+                A64NeonUshr4S(Buf, 16u, 2u, Spec->Rot2);
+                A64NeonEor16B(Buf, 2u, 2u, 16u);
             }
         }
         if (Spec->HasSeed5) {
@@ -2823,25 +4256,81 @@ A64EmitNeonBlock4(
         A64NeonUshr4S(Buf, 2u, 2u, Spec->Shift2);
     }
 
-    if (Spec->HasHashMask) {
+    if (Spec->HasHashMask && Spec->HashMask != 0xFFFFFFFFu) {
         A64NeonAnd16B(Buf, 1u, 1u, 5u);
         A64NeonAnd16B(Buf, 2u, 2u, 5u);
     }
 
     if (Spec->UseFastRange) {
-        A64NeonFastRange4S(Buf, 1u, 7u);
-        A64NeonFastRange4S(Buf, 2u, 7u);
+        A64NeonFastRange4S(Buf, 1u, 7u, 0u, 16u);
+        A64NeonFastRange4S(Buf, 2u, 7u, 17u, 18u);
     }
 
-    for (Lane = 0; Lane < 4; Lane++) {
-        ULONG WordIdx = BlockIdx * 4u + Lane;
-        // umov w3, v1.s[Lane]; umov w4, v2.s[Lane]
-        RawDogEmitU32(Buf, 0x0E003C00u | (((Lane << 3) | 4u) << 16) | (1u << 5) | 3u);
-        RawDogEmitU32(Buf, 0x0E003C00u | (((Lane << 3) | 4u) << 16) | (2u << 5) | 4u);
-        A64EmitLookupAndCombineW3W4(Buf, Spec);
-        // str w3, [x1, #(WordIdx * 4)]
-        RawDogEmitU32(Buf, 0xB9000000u | ((WordIdx & 0xFFFu) << 10) | (1u << 5) | 3u);
+    //
+    // Extract all 8 vertex indices via 2 fmov + 2 lsr + 4 umov (6 SIMD->GPR
+    // transfers total, zero SIMD ins shuffles), issue 8 parallel GPR loads,
+    // combine + UBFX mask on the integer ALUs while NEON pipes hash the next
+    // block, and emit two paired 64-bit STP stores.
+    //
+    RawDogEmitU32(Buf, 0x9E660023u); // fmov x3, d1  (w3=v1[0], x3>>32=v1[1])
+    RawDogEmitU32(Buf, 0x9E660047u); // fmov x7, d2  (w7=v2[0], x7>>32=v2[1])
+    RawDogEmitU32(Buf, 0xD360FC64u); // lsr  x4, x3, #32
+    RawDogEmitU32(Buf, 0xD360FCF1u); // lsr  x17, x7, #32
+    RawDogEmitU32(Buf, 0x0E143C25u); // umov w5, v1.s[2]
+    RawDogEmitU32(Buf, 0x0E143C48u); // umov w8, v2.s[2]
+
+    if (Spec->UseAssigned16) {
+        // Issue cold/wide Bank 2 loads ahead of hot Bank 1 loads on each lane.
+        RawDogEmitU32(Buf, 0x78605800u | (7u << 16) | (Base2Reg << 5) | 7u);
+        RawDogEmitU32(Buf, 0x78605800u | (3u << 16) | (9u << 5) | 3u);
+        RawDogEmitU32(Buf, 0x78605800u | (17u << 16) | (Base2Reg << 5) | 17u);
+        RawDogEmitU32(Buf, 0x78605800u | (4u << 16) | (9u << 5) | 4u);
+        RawDogEmitU32(Buf, 0x0E1C3C26u); // umov w6, v1.s[3]
+        A64EmitAdd32(Buf, 3u, 3u, 7u);
+        RawDogEmitU32(Buf, 0x0E1C3C47u); // umov w7, v2.s[3]
+        RawDogEmitU32(Buf, 0x78605800u | (8u << 16) | (Base2Reg << 5) | 8u);
+        RawDogEmitU32(Buf, 0x78605800u | (5u << 16) | (9u << 5) | 5u);
+        RawDogEmitU32(Buf, 0x78605800u | (7u << 16) | (Base2Reg << 5) | 7u);
+        RawDogEmitU32(Buf, 0x78605800u | (6u << 16) | (9u << 5) | 6u);
+        A64EmitAdd32(Buf, 4u, 4u, 17u);
+        A64EmitAdd32(Buf, 5u, 5u, 8u);
+        A64EmitAdd32(Buf, 6u, 6u, 7u);
+    } else {
+        // Issue cold/wide Bank 2 loads ahead of hot Bank 1 loads on each lane.
+        RawDogEmitU32(Buf, 0xB8605800u | (7u << 16) | (Base2Reg << 5) | 7u);
+        RawDogEmitU32(Buf, 0xB8605800u | (3u << 16) | (9u << 5) | 3u);
+        RawDogEmitU32(Buf, 0xB8605800u | (17u << 16) | (Base2Reg << 5) | 17u);
+        RawDogEmitU32(Buf, 0xB8605800u | (4u << 16) | (9u << 5) | 4u);
+        RawDogEmitU32(Buf, 0x0E1C3C26u); // umov w6, v1.s[3]
+        A64EmitAdd32(Buf, 3u, 3u, 7u);
+        RawDogEmitU32(Buf, 0x0E1C3C47u); // umov w7, v2.s[3]
+        RawDogEmitU32(Buf, 0xB8605800u | (8u << 16) | (Base2Reg << 5) | 8u);
+        RawDogEmitU32(Buf, 0xB8605800u | (5u << 16) | (9u << 5) | 5u);
+        RawDogEmitU32(Buf, 0xB8605800u | (7u << 16) | (Base2Reg << 5) | 7u);
+        RawDogEmitU32(Buf, 0xB8605800u | (6u << 16) | (9u << 5) | 6u);
+        A64EmitAdd32(Buf, 4u, 4u, 17u);
+        A64EmitAdd32(Buf, 5u, 5u, 8u);
+        A64EmitAdd32(Buf, 6u, 6u, 7u);
     }
+
+    A64EmitFinalizeCombinedReg(Buf, Spec, 3u);
+    A64EmitFinalizeCombinedReg(Buf, Spec, 4u);
+    A64EmitFinalizeCombinedReg(Buf, Spec, 5u);
+    A64EmitFinalizeCombinedReg(Buf, Spec, 6u);
+
+    // Paired 64-bit stores: stp w3, w4 and stp w5, w6 to [x1 + BlockIdx * 16].
+    RawDogEmitU32(Buf,
+                  0x29000000u |
+                  (((BlockIdx * 4u) & 0x7Fu) << 15) |
+                  (4u << 10) |
+                  (1u << 5) |
+                  3u);
+    RawDogEmitU32(Buf,
+                  0x29000000u |
+                  (((BlockIdx * 4u + 2u) & 0x7Fu) << 15) |
+                  (6u << 10) |
+                  (1u << 5) |
+                  5u);
 }
 
 FORCEINLINE
@@ -2854,7 +4343,7 @@ A64PatchImm19(
 {
     uint32_t Insn;
     int32_t Imm19;
-    if (Buf->Overflow || BranchOffset + 4 > Buf->Length) {
+    if (Buf->Overflow || BranchOffset + 4u > Buf->Length) {
         Buf->Overflow = TRUE;
         return;
     }
@@ -2879,10 +4368,9 @@ RawDogEmitScalarIndex32(
     }
 
     RawDogBufInit(&Buf, Storage, sizeof(Storage));
-    A64EmitLoadConstants(&Buf, Spec);
-    A64EmitScalarFromKeyRegToW3(&Buf, Spec, 0u);
-    // mov w0, w3 (orr w0, wzr, w3 = 0x2A0303E0)
-    RawDogEmitU32(&Buf, 0x2A0303E0u);
+    RawDogEmitU32(&Buf, 0xD503245Fu); // bti c
+    A64EmitLoadConstants(&Buf, Spec, FALSE);
+    A64EmitScalarFromKeyRegToDst(&Buf, Spec, 0u, 0u, 4u);
     RawDogEmitU32(&Buf, 0xD65F03C0u); // ret
 
     return RawDogFinalizeExecutableCode(&Buf, CodeOut);
@@ -2890,10 +4378,11 @@ RawDogEmitScalarIndex32(
 
 _Use_decl_annotations_
 HRESULT
-RawDogEmitVectorFixedPtr(
+RawDogEmitVectorFixedPtrEx(
     PCRAWDOG_EMIT_SPEC Spec,
     ULONG VectorWidth,
     PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    PVOID UnwindEntry,
     PBYTE *CodeOut
     )
 {
@@ -2902,27 +4391,36 @@ RawDogEmitVectorFixedPtr(
     ULONG Blocks;
     ULONG BlockIdx;
     ULONG Lane;
+    BOOLEAN UseNeon;
+
+    UNREFERENCED_PARAMETER(UnwindEntry);
 
     if (!ARGUMENT_PRESENT(Spec) || !ARGUMENT_PRESENT(CodeOut)) {
         return E_POINTER;
     }
 
-    if (VectorWidth != 4 && VectorWidth != 8 && VectorWidth != 16) {
+    if (VectorWidth != 4u && VectorWidth != 8u && VectorWidth != 16u) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
+    UseNeon = (Isa != PerfectHashJitMaxIsaAuto);
     RawDogBufInit(&Buf, Storage, sizeof(Storage));
-    A64EmitLoadConstants(&Buf, Spec);
+    RawDogEmitU32(&Buf, 0xD503245Fu); // bti c
+    A64EmitLoadConstants(&Buf, Spec, UseNeon);
 
-    if (Isa == PerfectHashJitMaxIsaAuto) {
-        for (Lane = 0; Lane < VectorWidth; Lane++) {
+    if (!UseNeon) {
+        for (Lane = 0u; Lane < VectorWidth; Lane++) {
             // ldr w5, [x0, #(Lane * 4)]
-            RawDogEmitU32(&Buf,
-                          0xB9400000u | ((Lane & 0xFFFu) << 10) | (0u << 5) | 5u);
-            A64EmitScalarFromKeyRegToW3(&Buf, Spec, 5u);
+            RawDogEmitU32(
+                &Buf,
+                0xB9400000u | ((Lane & 0xFFFu) << 10) | (0u << 5) | 5u
+            );
+            A64EmitScalarFromKeyRegToDst(&Buf, Spec, 5u, 3u, 4u);
             // str w3, [x1, #(Lane * 4)]
-            RawDogEmitU32(&Buf,
-                          0xB9000000u | ((Lane & 0xFFFu) << 10) | (1u << 5) | 3u);
+            RawDogEmitU32(
+                &Buf,
+                0xB9000000u | ((Lane & 0xFFFu) << 10) | (1u << 5) | 3u
+            );
         }
         RawDogEmitU32(&Buf, 0xD65F03C0u); // ret
         return RawDogFinalizeExecutableCode(&Buf, CodeOut);
@@ -2930,7 +4428,7 @@ RawDogEmitVectorFixedPtr(
 
     Blocks = VectorWidth >> 2;
     A64EmitNeonBroadcasts(&Buf, Spec);
-    for (BlockIdx = 0; BlockIdx < Blocks; BlockIdx++) {
+    for (BlockIdx = 0u; BlockIdx < Blocks; BlockIdx++) {
         A64EmitNeonBlock4(&Buf, Spec, BlockIdx);
     }
     RawDogEmitU32(&Buf, 0xD65F03C0u); // ret
@@ -2940,10 +4438,11 @@ RawDogEmitVectorFixedPtr(
 
 _Use_decl_annotations_
 HRESULT
-RawDogEmitIndex32Batch(
+RawDogEmitIndex32BatchEx(
     PCRAWDOG_EMIT_SPEC Spec,
     ULONG VectorWidth,
     PERFECT_HASH_JIT_MAX_ISA_ID Isa,
+    PVOID UnwindEntry,
     PBYTE *CodeOut
     )
 {
@@ -2951,33 +4450,44 @@ RawDogEmitIndex32Batch(
     RAWDOG_EMIT_BUFFER Buf;
     SIZE_T CbzPatch;
     SIZE_T SkipVecPatch = 0;
+    SIZE_T SkipScalar2xPatch = 0;
     SIZE_T SkipTailPatch = 0;
     SIZE_T VecLoopTop;
+    SIZE_T Scalar2xLoopTop;
     SIZE_T TailLoopTop;
+    SIZE_T BackBranch;
+    SIZE_T TailBackBranch;
     BOOLEAN HasVecLoop;
     ULONG Blocks;
     ULONG BlockIdx;
+    ULONG Base2Reg;
 
-    UNREFERENCED_PARAMETER(Isa);
+    UNREFERENCED_PARAMETER(UnwindEntry);
 
     if (!ARGUMENT_PRESENT(Spec) || !ARGUMENT_PRESENT(CodeOut)) {
         return E_POINTER;
     }
 
-    if (VectorWidth != 1 && VectorWidth != 4 &&
-        VectorWidth != 8 && VectorWidth != 16) {
+    if (VectorWidth != 1u && VectorWidth != 4u &&
+        VectorWidth != 8u && VectorWidth != 16u) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    HasVecLoop = (VectorWidth >= 4);
+    HasVecLoop = (VectorWidth >= 4u && Isa != PerfectHashJitMaxIsaAuto);
     Blocks = VectorWidth >> 2;
+    Base2Reg = (Spec->UseBipartite &&
+                Spec->Assigned2Base != Spec->AssignedBase)
+        ? 10u
+        : 9u;
+
     RawDogBufInit(&Buf, Storage, sizeof(Storage));
+    RawDogEmitU32(&Buf, 0xD503245Fu); // bti c
 
     // cbz x2, .done
     CbzPatch = Buf.Length;
     RawDogEmitU32(&Buf, 0xB4000002u);
 
-    A64EmitLoadConstants(&Buf, Spec);
+    A64EmitLoadConstants(&Buf, Spec, HasVecLoop);
 
     if (HasVecLoop) {
         // cmp x2, #VectorWidth; b.lo .tail_check
@@ -2987,48 +4497,99 @@ RawDogEmitIndex32Batch(
 
         A64EmitNeonBroadcasts(&Buf, Spec);
 
+        //
+        // Keep VecLoopTop at a fixed 128-byte (32-instruction) cache-aligned
+        // offset so variable-length MOVK prologues never shift hot branch PCs
+        // when virtual pages are recycled across compilations.
+        //
+        A64EmitPadToOffsetOrAlign(&Buf, 128u, 64u);
+
         VecLoopTop = Buf.Length;
-        for (BlockIdx = 0; BlockIdx < Blocks; BlockIdx++) {
+        for (BlockIdx = 0u; BlockIdx < Blocks; BlockIdx++) {
             A64EmitNeonBlock4(&Buf, Spec, BlockIdx);
         }
 
-        // add x0, x0, #(VectorWidth*4); add x1, x1, #(VectorWidth*4); sub x2, x2, #VectorWidth
-        RawDogEmitU32(&Buf, 0x91000000u | (((VectorWidth * 4u) & 0xFFFu) << 10));
-        RawDogEmitU32(&Buf, 0x91000021u | (((VectorWidth * 4u) & 0xFFFu) << 10));
+        // Advance x0/x1 by VectorWidth * 4 and decrement x2 by VectorWidth.
+        RawDogEmitU32(&Buf,
+                      0x91000000u | (((VectorWidth * 4u) & 0xFFFu) << 10));
+        RawDogEmitU32(&Buf,
+                      0x91000021u | (((VectorWidth * 4u) & 0xFFFu) << 10));
         RawDogEmitU32(&Buf, 0xD1000042u | ((VectorWidth & 0xFFFu) << 10));
 
         // cmp x2, #VectorWidth; b.hs VecLoopTop
         RawDogEmitU32(&Buf, 0xF100005Fu | ((VectorWidth & 0xFFFu) << 10));
-        {
-            SIZE_T BackBranch = Buf.Length;
-            RawDogEmitU32(&Buf, 0x54000002u);
-            A64PatchImm19(&Buf, BackBranch, VecLoopTop);
-        }
+        BackBranch = Buf.Length;
+        RawDogEmitU32(&Buf, 0x54000002u);
+        A64PatchImm19(&Buf, BackBranch, VecLoopTop);
 
         A64PatchImm19(&Buf, SkipVecPatch, Buf.Length);
         SkipTailPatch = Buf.Length;
         RawDogEmitU32(&Buf, 0xB4000002u); // cbz x2, .done
+        A64EmitPadToOffsetOrAlign(&Buf, 0u, 32u);
+    } else {
+        // cmp x2, #2; b.lo .tail1
+        RawDogEmitU32(&Buf, 0xF100085Fu);
+        SkipScalar2xPatch = Buf.Length;
+        RawDogEmitU32(&Buf, 0x54000003u);
+
+        A64EmitPadToOffsetOrAlign(&Buf, 128u, 64u);
+        Scalar2xLoopTop = Buf.Length;
+
+        // ldp w5, w6, [x0], #8
+        RawDogEmitU32(&Buf, 0x28C11805u);
+        A64EmitScalarVerticesToRegs(&Buf, Spec, 5u, 3u, 4u);
+        A64EmitScalarVerticesToRegs(&Buf, Spec, 6u, 7u, 8u);
+
+        if (!Spec->UseAssigned16) {
+            RawDogEmitU32(&Buf,
+                          0xB8605800u | (4u << 16) | (Base2Reg << 5) | 4u);
+            RawDogEmitU32(&Buf, 0xB8605800u | (3u << 16) | (9u << 5) | 3u);
+            RawDogEmitU32(&Buf,
+                          0xB8605800u | (8u << 16) | (Base2Reg << 5) | 8u);
+            RawDogEmitU32(&Buf, 0xB8605800u | (7u << 16) | (9u << 5) | 7u);
+        } else {
+            RawDogEmitU32(&Buf,
+                          0x78605800u | (4u << 16) | (Base2Reg << 5) | 4u);
+            RawDogEmitU32(&Buf, 0x78605800u | (3u << 16) | (9u << 5) | 3u);
+            RawDogEmitU32(&Buf,
+                          0x78605800u | (8u << 16) | (Base2Reg << 5) | 8u);
+            RawDogEmitU32(&Buf, 0x78605800u | (7u << 16) | (9u << 5) | 7u);
+        }
+
+        A64EmitAdd32(&Buf, 3u, 3u, 4u);
+        A64EmitAdd32(&Buf, 7u, 7u, 8u);
+        A64EmitFinalizeCombinedReg(&Buf, Spec, 3u);
+        A64EmitFinalizeCombinedReg(&Buf, Spec, 7u);
+
+        // stp w3, w7, [x1], #8; sub x2, #2; cmp x2, #2; b.hs Scalar2xLoopTop
+        RawDogEmitU32(&Buf, 0x28811C23u);
+        RawDogEmitU32(&Buf, 0xD1000842u);
+        RawDogEmitU32(&Buf, 0xF100085Fu);
+        BackBranch = Buf.Length;
+        RawDogEmitU32(&Buf, 0x54000002u);
+        A64PatchImm19(&Buf, BackBranch, Scalar2xLoopTop);
+
+        A64PatchImm19(&Buf, SkipScalar2xPatch, Buf.Length);
+        SkipTailPatch = Buf.Length;
+        RawDogEmitU32(&Buf, 0xB4000002u); // cbz x2, .done
+        A64EmitPadToOffsetOrAlign(&Buf, 0u, 32u);
     }
 
     TailLoopTop = Buf.Length;
     // ldr w5, [x0]
     RawDogEmitU32(&Buf, 0xB9400005u);
-    A64EmitScalarFromKeyRegToW3(&Buf, Spec, 5u);
+    A64EmitScalarFromKeyRegToDst(&Buf, Spec, 5u, 3u, 4u);
     // str w3, [x1]
     RawDogEmitU32(&Buf, 0xB9000023u);
     // add x0, x0, #4; add x1, x1, #4; subs x2, x2, #1; b.ne TailLoopTop
     RawDogEmitU32(&Buf, 0x91001000u);
     RawDogEmitU32(&Buf, 0x91001021u);
     RawDogEmitU32(&Buf, 0xF1000442u);
-    {
-        SIZE_T TailBackBranch = Buf.Length;
-        RawDogEmitU32(&Buf, 0x54000001u);
-        A64PatchImm19(&Buf, TailBackBranch, TailLoopTop);
-    }
+    TailBackBranch = Buf.Length;
+    RawDogEmitU32(&Buf, 0x54000001u);
+    A64PatchImm19(&Buf, TailBackBranch, TailLoopTop);
 
-    if (HasVecLoop) {
-        A64PatchImm19(&Buf, SkipTailPatch, Buf.Length);
-    }
+    A64PatchImm19(&Buf, SkipTailPatch, Buf.Length);
     A64PatchImm19(&Buf, CbzPatch, Buf.Length);
     RawDogEmitU32(&Buf, 0xD65F03C0u); // ret
 

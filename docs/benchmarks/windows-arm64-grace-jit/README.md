@@ -10,7 +10,10 @@ These measurements use the Windows ARM64 changes based on `f2d5be6`, Windows
 Windows reported SVE and SVE2. A native `rdvl` probe returned 16 bytes (128
 bits) on the calling thread. LLVM measurements below use a NEON cap. The
 16-key LLVM kernel emitted vector multiplies and shifts on four 32-bit lanes
-per instruction. RawDog's multi-key ARM64 routines batch scalar operations.
+per instruction. The RawDog build measured here batched scalar operations
+for MultiplyShiftR. Current ARM64 builds use four-lane NEON for this hash
+at widths 4, 8 and 16. The runner now requires those vector flags.
+The measurements below describe the earlier build.
 
 ## Online lookup
 
