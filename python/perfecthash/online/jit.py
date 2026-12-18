@@ -26,6 +26,7 @@ PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 7
 
 PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH = 1 << 0
 PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH = 1 << 1
+PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH = 1 << 2
 
 PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
 PH_E_LLVM_BACKEND_NOT_FOUND = 0xE004041C - (1 << 32)
@@ -93,6 +94,18 @@ class _PhOnlineJitTableMetrics(ctypes.Structure):
         ("NumberOfSolutionsFound", ctypes.c_uint64),
         ("NumberOfTableResizeEvents", ctypes.c_uint64),
         ("TotalNumberOfAttemptsWithSmallerTableSizes", ctypes.c_uint64),
+    ]
+
+
+class _PhOnlineJitVerify(ctypes.Structure):
+    _fields_ = [
+        ("SizeOfStruct", ctypes.c_uint32),
+        ("Reserved", ctypes.c_uint32),
+        ("NumberOfSlots", ctypes.c_size_t),
+        ("Keys", ctypes.c_void_p),
+        ("Rows", ctypes.POINTER(ctypes.c_uint32)),
+        ("Entries", ctypes.c_void_p),
+        ("Tags", ctypes.POINTER(ctypes.c_uint8)),
     ]
 
 
@@ -323,6 +336,26 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
             ctypes.POINTER(ctypes.c_uint32),
         ]
         library.PhOnlineJitIndex64BatchPrefetch.restype = ctypes.c_int32
+
+    if hasattr(library, "PhOnlineJitLookupExact32"):
+        library.PhOnlineJitLookupExact32.argtypes = [
+            _TablePointer,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_size_t,
+            ctypes.POINTER(_PhOnlineJitVerify),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        library.PhOnlineJitLookupExact32.restype = ctypes.c_int32
+
+    if hasattr(library, "PhOnlineJitLookupExact64"):
+        library.PhOnlineJitLookupExact64.argtypes = [
+            _TablePointer,
+            ctypes.POINTER(ctypes.c_uint64),
+            ctypes.c_size_t,
+            ctypes.POINTER(_PhOnlineJitVerify),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        library.PhOnlineJitLookupExact64.restype = ctypes.c_int32
 
     library.PhOnlineJitReleaseTable.argtypes = [_TablePointer]
     library.PhOnlineJitReleaseTable.restype = None

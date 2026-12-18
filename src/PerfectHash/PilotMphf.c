@@ -2202,12 +2202,70 @@ PhPilotMphfIndex64BatchScalar(
     }
 }
 
-typedef struct _PH_PILOT_RING_ENTRY {
-    uint64_t Hx;
-    uint64_t GlobalBucket;
-    uint32_t Part;
-    uint32_t Reserved;
-} PH_PILOT_RING_ENTRY;
+//
+// Prepare and retire one block of the checked pipeline. Keep the exact
+// construction arithmetic here, including the full 64-bit overflow slot.
+//
+
+VOID
+PhPilotLocateBatch(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ const VOID *Keys,
+    _In_ SIZE_T Count,
+    _Out_writes_(Count) PPH_PILOT_RING_ENTRY Ring
+    )
+{
+    SIZE_T Index;
+
+    for (Index = 0; Index < Count; Index++) {
+        uint64_t Key;
+        uint64_t Hx;
+        uint32_t Part;
+        uint32_t Bucket;
+        uint64_t GlobalBucket;
+
+        Key = Table->KeySizeInBytes == sizeof(uint32_t) ?
+              ((const uint32_t *)Keys)[Index] :
+              ((const uint64_t *)Keys)[Index];
+        Hx = PhPilotMix64(Key ^ Table->GlobalSeed);
+        PhPilotExtractPartAndBucket(Hx,
+                                    Table->NumParts,
+                                    Table->BucketsPerPart,
+                                    &Part,
+                                    &Bucket);
+        GlobalBucket = (uint64_t)Part * Table->BucketsPerPart + Bucket;
+        PH_PILOT_PREFETCH_L1(&Table->Pilots[GlobalBucket]);
+        Ring[Index].Hx = Hx;
+        Ring[Index].GlobalBucket = GlobalBucket;
+        Ring[Index].Part = Part;
+    }
+}
+
+VOID
+PhPilotResolveBatch(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_reads_(Count) const PH_PILOT_RING_ENTRY *Ring,
+    _In_ SIZE_T Count,
+    _Out_writes_(Count) uint32_t *Slots
+    )
+{
+    SIZE_T Index;
+
+    for (Index = 0; Index < Count; Index++) {
+        uint8_t Pilot;
+        uint32_t Relative;
+        uint64_t Slot;
+
+        Pilot = Table->Pilots[Ring[Index].GlobalBucket];
+        Relative = PhPilotHashSlotWithCoeff(Ring[Index].Hx,
+                                            PhPilotCoeff64(Pilot),
+                                            Table->SlotsPerPart);
+        Slot = (uint64_t)Ring[Index].Part * Table->SlotsPerPart + Relative;
+        Slots[Index] = PH_PILOT_LIKELY(Slot < Table->NumberOfKeys) ?
+                       (uint32_t)Slot :
+                       Table->Remap[Slot - Table->NumberOfKeys];
+    }
+}
 
 VOID
 PhPilotMphfIndex32BatchPrefetch(

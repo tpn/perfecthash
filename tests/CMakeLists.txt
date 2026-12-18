@@ -384,6 +384,20 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
         LABELS fast ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
 endif()
 
+# Build the capability check with the library's C settings. C++ flags
+# can differ, and the effective instruction set may vary by configuration.
+if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HAS_RAWDOG_JIT)
+    add_library(perfecthash_pilot_neon_check STATIC PilotJitNeon.c)
+    perfecthash_apply_common_settings(perfecthash_pilot_neon_check)
+    target_compile_definitions(perfecthash_pilot_neon_check PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+    target_include_directories(perfecthash_pilot_neon_check PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    foreach(client perfecthash_unit_tests perfecthash_arm64_online_core_tests perfecthash_pilot_protection_test)
+        if(TARGET ${client})
+            target_link_libraries(${client} PRIVATE perfecthash_pilot_neon_check)
+        endif()
+    endforeach()
+endif()
+
 add_executable(perfecthash_pilot_concurrency_test PilotMphfConcurrencyTest.c)
 target_link_libraries(perfecthash_pilot_concurrency_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_pilot_concurrency_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)

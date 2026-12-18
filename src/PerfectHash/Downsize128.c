@@ -578,7 +578,7 @@ PhOnlineJitFind128Batch(
                 Wide[Index] = PhProject128(Table->ProjectionRtl,
                                            Plan, Keys[Index]);
             }
-            Result = PhOnlineJitIndex64Batch(Table, Wide, Count, Indexes);
+            Result = PhIndex64BatchInternal(Table, Wide, Count, Indexes);
         }
         if (FAILED(Result)) {
             return Result;

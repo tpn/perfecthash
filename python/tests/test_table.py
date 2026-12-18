@@ -219,6 +219,47 @@ def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
         assert table64.index_many(keys64) == list(range(len(keys64)))
 
 
+@pytest.mark.parametrize("bits", [32, 64])
+def test_exact_lookup_verifier_and_rows(bits: int) -> None:
+    import ctypes as ct
+    import os
+
+    from perfecthash.online import jit
+
+    key_type = ct.c_uint32 if bits == 32 else ct.c_uint64
+    high = 1 << (bits - 1)
+    keys = [high + 2 * i for i in range(48)]
+    with jit.build_jit_table(
+        keys,
+        compact_pilot=True,
+        keys_are_sorted=True,
+        key_size_bytes=4 if bits == 32 else 8,
+        compile_jit=False,
+    ) as table:
+        if os.getenv("GITHUB_ACTIONS") != "true" and not any(
+            hasattr(table._library, f"PhOnlineJitLookupExact{width}")
+            for width in (32, 64)
+        ):
+            pytest.skip("The selected ABI-v2 library predates exact lookup")
+        lookup = getattr(table._library, f"PhOnlineJitLookupExact{bits}")
+        ordered = (key_type * len(keys))()
+        rows = (ct.c_uint32 * len(keys))()
+        for i, key in enumerate(keys):
+            slot = table.index(key)
+            ordered[slot] = key
+            rows[slot] = 1000 + i
+        verify = jit._PhOnlineJitVerify(
+            SizeOfStruct=ct.sizeof(jit._PhOnlineJitVerify),
+            NumberOfSlots=len(keys),
+            Keys=ct.cast(ordered, ct.c_void_p),
+            Rows=rows,
+        )
+        probes = (key_type * 3)(keys[-1], high + 1, keys[0])
+        result = (ct.c_uint32 * len(probes))()
+        assert lookup(table._table, probes, len(probes), ct.byref(verify), result) == 0
+        assert list(result) == [1047, 0xFFFFFFFF, 1000]
+
+
 def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
     with pytest.raises(ValueError, match="non-order-preserving"):
         build_table([0, 1, 2, 3], algorithm="pilot_mphf", preserve_order=True)
