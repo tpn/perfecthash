@@ -456,15 +456,18 @@ if(PERFECTHASH_HAS_CUDA)
                     PH_SOLVER_TEST_MARKERS
                     CMAKE_TOOLCHAIN_FILE
                     CMAKE_SYSROOT CMAKE_SYSROOT_COMPILE CMAKE_SYSROOT_LINK
-                    CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_CUDA_HOST_COMPILER
-                    CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
+                    CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_CUDA_HOST_COMPILER)
                 foreach(lang IN ITEMS C CXX CUDA)
                     list(APPEND solver_vars
                         CMAKE_${lang}_COMPILER_ARG1
                         CMAKE_${lang}_COMPILER_TARGET
                         CMAKE_${lang}_COMPILER_EXTERNAL_TOOLCHAIN
-                        CMAKE_${lang}_COMPILER_LAUNCHER
-                        CMAKE_${lang}_FLAGS)
+                        CMAKE_${lang}_COMPILER_LAUNCHER)
+                endforeach()
+                foreach(kind IN ITEMS C CXX CUDA EXE_LINKER SHARED_LINKER MODULE_LINKER)
+                    list(APPEND solver_vars CMAKE_${kind}_FLAGS
+                        CMAKE_${kind}_FLAGS_DEBUG CMAKE_${kind}_FLAGS_RELEASE
+                        CMAKE_${kind}_FLAGS_RELWITHDEBINFO)
                 endforeach()
                 list(APPEND solver_vars ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
                 list(REMOVE_DUPLICATES solver_vars)
@@ -473,8 +476,7 @@ if(PERFECTHASH_HAS_CUDA)
                 set(solver_toolchain "${CMAKE_CURRENT_BINARY_DIR}/solver-toolchain.txt")
                 file(WRITE "${solver_toolchain}" "")
                 foreach(var IN LISTS solver_vars)
-                    if(DEFINED ${var} AND NOT "${${var}}" STREQUAL "" AND
-                       NOT "${${var}}" MATCHES "\\$<TARGET_")
+                    if(DEFINED ${var} AND NOT "${${var}}" MATCHES "\\$<TARGET_")
                         string(HEX "${${var}}" solver_value)
                         file(APPEND "${solver_toolchain}" "${var}=${solver_value}\n")
                     endif()

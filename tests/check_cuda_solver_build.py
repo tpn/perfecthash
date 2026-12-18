@@ -65,12 +65,23 @@ def control_target(tmp: Path) -> Path:
     hook = tmp / "control.cmake"
     hook.write_text(
         """
+# Exercise a directory option also requested by the Debug solver.
+add_compile_options("$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CUDA>>:-g>")
+get_directory_property(solver_inherited_options COMPILE_OPTIONS)
 function(add_solver_control)
     set(src "${CMAKE_CURRENT_BINARY_DIR}/SolverControl.cu")
     file(WRITE "${src}" "")
     add_library(SolverControl OBJECT EXCLUDE_FROM_ALL "${src}")
-    set_property(TARGET SolverControl PROPERTY COMPILE_OPTIONS "")
+    set_property(TARGET SolverControl PROPERTY COMPILE_OPTIONS
+                 "${solver_inherited_options}")
     target_compile_definitions(SolverControl PRIVATE ${PH_SOLVER_TEST_MARKERS})
+    # Capture target options before CMake removes duplicate switches.
+    foreach(target IN ITEMS SolverControl PerfectHashCuda PerfectHashCudaPilot)
+        get_target_property(options ${target} COMPILE_OPTIONS)
+        file(GENERATE
+            OUTPUT "${target}-$<CONFIG>-$<COMPILE_LANGUAGE>.txt"
+            CONTENT "${options}" TARGET ${target})
+    endforeach()
 endfunction()
 cmake_language(DEFER CALL add_solver_control)
 """,
@@ -80,7 +91,7 @@ cmake_language(DEFER CALL add_solver_control)
 
 
 def check_flags(
-    database: list[dict[str, str]], config: str, multi: bool, profile: bool
+    build: Path, database: list[dict[str, str]], config: str, multi: bool, profile: bool
 ) -> None:
     solver = PROFILE if profile or config != "Release" else set()
     pilot = {"-lineinfo"}
@@ -114,16 +125,28 @@ def check_flags(
             raise AssertionError(f"{case} lost control definitions in {commands[0]}")
         return Counter(ALIASES.get(arg, arg) for arg in args)
 
-    # Count repeated switches. An inherited -G must not satisfy the solver's
-    # Debug requirement, or look like a solver option in a Release build.
+    def options(target: str) -> Counter:
+        path = build / f"{target}-{config}-CUDA.txt"
+        args = path.read_text(encoding="utf-8", errors="surrogateescape").split(";")
+        return Counter(ALIASES.get(arg, arg) for arg in args)
+
     baseline = flags("SolverControl.cu")
-    for source, expected in (
-        ("Graph.cu", solver),
-        ("Coverage.cu", solver),
-        ("PilotMphfCuda.cu", pilot),
+    inherited = options("SolverControl")
+    for source, target, expected in (
+        ("Graph.cu", "PerfectHashCuda", solver),
+        ("Coverage.cu", "PerfectHashCuda", solver),
+        ("PilotMphfCuda.cu", "PerfectHashCudaPilot", pilot),
     ):
         actual = flags(source)
-        extra = {arg for arg in PROFILE | DEBUG if actual[arg] > baseline[arg]}
+        added = options(target) - inherited
+        # Common compiler flags remain repeated on the command line. Directory
+        # options can collapse with an identical target option into one switch.
+        extra = {
+            arg
+            for arg in PROFILE | DEBUG
+            if actual[arg] > baseline[arg]
+            or (actual[arg] and inherited[arg] and added[arg])
+        }
         if extra != expected:
             raise AssertionError(f"{case} {source} expected {expected}, got {extra}")
         print(case, source, sorted(extra), flush=True)
@@ -134,6 +157,9 @@ def main() -> None:
     multi = generator == "Ninja Multi-Config"
     env = os.environ.copy()
     for key in (
+        "CFLAGS",
+        "CXXFLAGS",
+        "LDFLAGS",
         "CUDAARCHS",
         "CUDAFLAGS",
         "CMAKE_BUILD_TYPE",
@@ -187,7 +213,7 @@ def main() -> None:
                     )
                 )
                 for config in configs:
-                    check_flags(database, config, multi, profile)
+                    check_flags(build, database, config, multi, profile)
                 if "Debug" in configs and not profile:
                     # Register limits on unoptimized callees fail at device link.
                     subprocess.run(
