@@ -124,11 +124,13 @@ typedef struct _PH_NEON_EMIT_BUFFER {
     ULONG Count;
     ULONG Capacity;
     BOOLEAN Overflow;
+    BYTE Reserved[7];
 } PH_NEON_EMIT_BUFFER;
 typedef PH_NEON_EMIT_BUFFER *PPH_NEON_EMIT_BUFFER;
 
 typedef struct _PH_NEON_RAWDOG_SLOT {
     ULONG SpecKey;
+    ULONG Reserved;
     PPH_NEON_RAWDOG_KERNEL Kernel;
 } PH_NEON_RAWDOG_SLOT;
 typedef PH_NEON_RAWDOG_SLOT *PPH_NEON_RAWDOG_SLOT;
@@ -140,6 +142,7 @@ typedef struct _PH_NEON_RAWDOG_CACHE {
     SIZE_T ArenaBytes;
     PBYTE ArenaBase;
     BOOLEAN Disabled;
+    BYTE Reserved[7];
     PH_NEON_RAWDOG_SLOT Slots[PH_NEON_RAWDOG_CACHE_SLOTS];
 } PH_NEON_RAWDOG_CACHE;
 typedef PH_NEON_RAWDOG_CACHE *PPH_NEON_RAWDOG_CACHE;
