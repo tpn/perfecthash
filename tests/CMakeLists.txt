@@ -449,6 +449,9 @@ if(PERFECTHASH_HAS_CUDA)
                 find_program(PERFECTHASH_TEST_NINJA NAMES ninja ninja-build)
             endif()
             if(PERFECTHASH_TEST_NINJA)
+                # The architecture probe invokes the compiler outside CMake.
+                separate_arguments(solver_nvcc_args NATIVE_COMMAND
+                    "${CMAKE_CUDA_COMPILER_ARG1} ${CMAKE_CUDA_FLAGS}")
                 foreach(generator IN ITEMS "Ninja" "Ninja Multi-Config")
                     string(TOLOWER "${generator}" suffix)
                     string(REPLACE " " "-" suffix "${suffix}")
@@ -463,7 +466,12 @@ if(PERFECTHASH_HAS_CUDA)
                             "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
                             "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
                             "-DCMAKE_CUDA_HOST_COMPILER=${CMAKE_CUDA_HOST_COMPILER}"
+                            "-DCMAKE_C_COMPILER_ARG1=${CMAKE_C_COMPILER_ARG1}"
+                            "-DCMAKE_CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"
+                            "-DCMAKE_CUDA_COMPILER_ARG1=${CMAKE_CUDA_COMPILER_ARG1}"
+                            "-DCMAKE_CUDA_FLAGS=${CMAKE_CUDA_FLAGS}"
                             "-DCUDAToolkit_ROOT=${CUDAToolkit_LIBRARY_ROOT}"
+                            -- ${solver_nvcc_args}
                     )
                     set_tests_properties(${test_name} PROPERTIES
                         LABELS "cuda" TIMEOUT 600 PROCESSORS 2

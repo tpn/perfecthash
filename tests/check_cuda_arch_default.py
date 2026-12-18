@@ -91,12 +91,14 @@ def probe_visible_gpu_arches(cuda_compiler: str, env: dict[str, str]) -> set[str
     return arches
 
 
-def choose_supported_explicit_arch(cuda_compiler: str, env: dict[str, str]) -> str:
+def choose_supported_explicit_arch(
+    cuda_compiler: str, env: dict[str, str], *compiler_args: str
+) -> str:
     """Pick an explicit SM number supported by the active nvcc toolchain."""
     nvcc = cuda_compiler or "nvcc"
     try:
         res = subprocess.run(
-            [nvcc, "--list-gpu-arch"],
+            [nvcc, *compiler_args, "--list-gpu-arch"],
             env=env,
             text=True,
             stdout=subprocess.PIPE,

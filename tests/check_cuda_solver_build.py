@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,21 @@ ALIASES = {
     "--generate-line-info": "-lineinfo",
     "-src-in-ptx": "--source-in-ptx",
 }
+
+
+def toolchain_option(option: str) -> str:
+    # Keep host compiler selection and quoting intact. Only discard switches
+    # that would mask the project's per-configuration CUDA flag policy.
+    key, _, value = option.partition("=")
+    if key not in ("-DCMAKE_CUDA_FLAGS", "-DCMAKE_CUDA_COMPILER_ARG1"):
+        return option
+    words = re.split(r"(\s+)", value)
+    kept = []
+    for word in words:
+        flag = word.strip("'\"")
+        if ALIASES.get(flag, flag) not in PROFILE | DEBUG:
+            kept.append(word)
+    return key + "=" + "".join(kept)
 
 
 def check_flags(
@@ -49,7 +65,8 @@ def check_flags(
         case = f"{config} profiling={'ON' if profile else 'default'} {source}"
         if len(commands) != 1:
             raise AssertionError(f"{case} expected one command, got {len(commands)}")
-        flags = {ALIASES.get(arg, arg) for arg in commands[0].split()}
+        args = (word.strip("'\"") for word in commands[0].split())
+        flags = {ALIASES.get(arg, arg) for arg in args}
         actual = flags & (PROFILE | DEBUG)
         if actual != expected:
             raise AssertionError(
@@ -66,7 +83,8 @@ def main() -> None:
     env = os.environ.copy()
     for key in ("CUDAARCHS", "CUDAFLAGS", "CMAKE_BUILD_TYPE"):
         env.pop(key, None)
-    arch = choose_supported_explicit_arch(nvcc, env)
+    separator = toolchain.index("--")
+    arch = choose_supported_explicit_arch(nvcc, env, *toolchain[separator + 1 :])
 
     with tempfile.TemporaryDirectory(prefix="ph-solver-") as tmp:
         build = Path(tmp) / "build"
@@ -86,7 +104,7 @@ def main() -> None:
             str(build),
             "-G",
             generator,
-            *toolchain,
+            *(toolchain_option(arg) for arg in toolchain[:separator]),
             f"-DCMAKE_CUDA_COMPILER={nvcc}",
             f"-DCMAKE_CUDA_ARCHITECTURES={arch}-real",
             "-DPERFECTHASH_USE_CUDA=ON",
