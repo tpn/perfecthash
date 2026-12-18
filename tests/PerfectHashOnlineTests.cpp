@@ -525,9 +525,9 @@ TEST_F(PerfectHashOnlineTests, SkipGraphVerificationReturnsUsableTable) {
 bool HostHasNeon() {
 #if defined(PH_WINDOWS) && defined(_M_ARM64)
   return IsProcessorFeaturePresent(PF_ARM_NEON_INSTRUCTIONS_AVAILABLE);
-#elif defined(PH_LINUX) && defined(__aarch64__) && defined(__ARM_NEON)
+#elif defined(PH_LINUX) && defined(__AARCH64EL__) && defined(__ARM_NEON)
   return (getauxval(AT_HWCAP) & HWCAP_ASIMD) != 0;
-#elif defined(PH_MAC) && defined(__aarch64__) && defined(__ARM_NEON)
+#elif defined(PH_MAC) && defined(__AARCH64EL__) && defined(__ARM_NEON)
   return true;
 #else
   return false;

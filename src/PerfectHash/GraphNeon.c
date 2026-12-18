@@ -218,23 +218,30 @@ PhNeonPreferSt2ForAssigned32(
         Implementer = (ULONG)((Midr >> 24) & 0xFFu);
         PartNumber = (ULONG)((Midr >> 4) & 0xFFFu);
         if (Implementer == 0x41u) {
+            //
+            // Cortex-A parts that favor ST2, in part number order.
+            //
+            // A53, A35, A55, A57, A72, A73, A75, A76, A77, A78,
+            // A510, A710, A715, A520, A720 and A725.
+            //
+
             switch (PartNumber) {
-                case 0xD03u: // Cortex-A53
-                case 0xD04u: // Cortex-A35
-                case 0xD05u: // Cortex-A55
-                case 0xD07u: // Cortex-A57
-                case 0xD08u: // Cortex-A72
-                case 0xD09u: // Cortex-A73
-                case 0xD0Au: // Cortex-A75
-                case 0xD0Bu: // Cortex-A76
-                case 0xD0Du: // Cortex-A77
-                case 0xD41u: // Cortex-A78
-                case 0xD46u: // Cortex-A510
-                case 0xD47u: // Cortex-A710
-                case 0xD4Du: // Cortex-A715
-                case 0xD80u: // Cortex-A520
-                case 0xD81u: // Cortex-A720
-                case 0xD87u: // Cortex-A725
+                case 0xD03u:
+                case 0xD04u:
+                case 0xD05u:
+                case 0xD07u:
+                case 0xD08u:
+                case 0xD09u:
+                case 0xD0Au:
+                case 0xD0Bu:
+                case 0xD0Du:
+                case 0xD41u:
+                case 0xD46u:
+                case 0xD47u:
+                case 0xD4Du:
+                case 0xD80u:
+                case 0xD81u:
+                case 0xD87u:
                     PreferSt2 = TRUE;
                     break;
                 default:
@@ -1936,20 +1943,14 @@ PhNeonEnsureArenaSlot(
         return FALSE;
     }
 #else
-    {
-        int SavedErrno;
-
-        SavedErrno = errno;
-        NewArena = (PBYTE)mmap(NULL,
-                               ArenaBytes,
-                               PROT_NONE,
-                               MAP_PRIVATE | MAP_ANONYMOUS,
-                               -1,
-                               0);
-        errno = SavedErrno;
-        if (NewArena == MAP_FAILED) {
-            return FALSE;
-        }
+    NewArena = (PBYTE)mmap(NULL,
+                           ArenaBytes,
+                           PROT_NONE,
+                           MAP_PRIVATE | MAP_ANONYMOUS,
+                           -1,
+                           0);
+    if (NewArena == MAP_FAILED) {
+        return FALSE;
     }
 #endif
 
@@ -2030,22 +2031,14 @@ PhNeonMaterializeArenaKernel(
         }
     }
 #else
-    {
-        int SavedErrno;
-
-        SavedErrno = errno;
-        if (mprotect(Slice, PageBytes, PROT_READ | PROT_WRITE) != 0) {
-            errno = SavedErrno;
-            return NULL;
-        }
-        memcpy(Entry, Buffer->Words, CodeBytes);
-        if (mprotect(Slice, PageBytes, PROT_READ | PROT_EXEC) != 0) {
-            errno = SavedErrno;
-            goto Discard;
-        }
-        __builtin___clear_cache((char *)Entry, (char *)Entry + CodeBytes);
-        errno = SavedErrno;
+    if (mprotect(Slice, PageBytes, PROT_READ | PROT_WRITE) != 0) {
+        return NULL;
     }
+    memcpy(Entry, Buffer->Words, CodeBytes);
+    if (mprotect(Slice, PageBytes, PROT_READ | PROT_EXEC) != 0) {
+        goto Discard;
+    }
+    __builtin___clear_cache((char *)Entry, (char *)Entry + CodeBytes);
 #endif
 
     return (PPH_NEON_RAWDOG_KERNEL)(ULONG_PTR)Entry;
@@ -2077,6 +2070,9 @@ PhNeonLookupOrEmitRawDogKernel(
     ULONG Words[PH_NEON_RAWDOG_MAX_WORDS];
     PH_NEON_EMIT_BUFFER Buffer;
     PPH_NEON_RAWDOG_KERNEL Kernel;
+#if !defined(PH_WINDOWS)
+    int SavedErrno;
+#endif
 
     Cache = Graph->NeonCache;
     if (Cache == NULL) {
@@ -2125,7 +2121,19 @@ PhNeonLookupOrEmitRawDogKernel(
     Buffer.Capacity = PH_NEON_RAWDOG_MAX_WORDS;
     Buffer.Overflow = FALSE;
     PhNeonEmitKernel(&Buffer, Spec);
+
+    //
+    // Preserve errno across the entire speculative mapping attempt,
+    // including cleanup if either protection or rollover fails.
+    //
+
+#if !defined(PH_WINDOWS)
+    SavedErrno = errno;
+#endif
     Kernel = PhNeonMaterializeArenaKernel(Cache, &Buffer);
+#if !defined(PH_WINDOWS)
+    errno = SavedErrno;
+#endif
     if (Kernel == NULL) {
         Cache->Disabled = TRUE;
         return NULL;
@@ -3497,7 +3505,7 @@ GraphHashKeysNeonWithMode(
     BOOLEAN UseSt2;
 
     UseSt2 = FALSE;
-    if (!IsUsingAssigned16(Graph)) {
+    if (NumberOfKeys >= 4u && !IsUsingAssigned16(Graph)) {
         UseSt2 = (StoreMode == PhNeonStoreAuto)
             ? PhNeonPreferSt2ForAssigned32()
             : (StoreMode == PhNeonStoreSt2);
