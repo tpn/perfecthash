@@ -2081,7 +2081,9 @@ PhNeonLookupOrEmitRawDogKernel(
                                                  HEAP_ZERO_MEMORY,
                                                  sizeof(*Cache));
 #else
+        SavedErrno = errno;
         Cache = (PPH_NEON_RAWDOG_CACHE)calloc(1, sizeof(*Cache));
+        errno = SavedErrno;
 #endif
         if (Cache == NULL) {
             return NULL;

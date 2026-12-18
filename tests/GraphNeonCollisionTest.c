@@ -622,6 +622,9 @@ RunArenaTest(
                                    sizeof(Scalar)) != S_OK) {
                 return FALSE;
             }
+            if (Index == 65u && Pass == 1u) {
+                errno = EDOM;
+            }
             if (!VerifyRunnerParity(GraphHashKeys_NEON,
                                     "GraphHashKeys_NEON(arena)",
                                     &TestGraph,
@@ -631,6 +634,10 @@ RunArenaTest(
                                     Scalar,
                                     Actual,
                                     sizeof(Actual))) {
+                return FALSE;
+            }
+            if (Index == 65u && Pass == 1u && errno != EDOM) {
+                fprintf(stderr, "Failed emission changed errno\n");
                 return FALSE;
             }
             if (TestGraph.Flags.UsedNeonRawDogKernel !=
