@@ -886,6 +886,90 @@ PhOnlineJitIndex64BatchPrefetch(
     uint32_t *Indexes
     );
 
+//
+// Exact membership with caller-owned verification data in *slot* order.
+// Set NumberOfSlots to the table's key count. Supply exactly one layout:
+//
+//   Keys only       Return the slot (sorted rank for sorted CHM keys).
+//   Keys and Rows   Return Rows[Slot].
+//   Entries only    Return the interleaved entry's Row.
+//
+// Keys and Entries use the original key width, even for downsized CHM.
+// For each member K, store K and its optional row at Index(K). CompactPilot
+// slots generally differ from input ordinals. Reserve UINT32_MAX for misses.
+// Optional Tags[Slot] must equal PH_ONLINE_JIT_TAG8(K). A tag match always
+// requires a full key comparison. All arrays span NumberOfSlots entries.
+//
+// An untagged packed lookup uses the compiled CompactPilot producer when
+// it has prefetch enabled. Other cases use a portable pipeline. Keep the
+// table and inputs immutable and separate from the output during a call.
+// Projected 128-bit tables are unsupported. For zero queries the probe,
+// verification and output pointers may be NULL.
+//
+
+typedef struct _PH_ONLINE_JIT_ENTRY32 {
+    uint32_t Key;
+    uint32_t Row;
+} PH_ONLINE_JIT_ENTRY32, *PPH_ONLINE_JIT_ENTRY32;
+
+typedef struct _PH_ONLINE_JIT_ENTRY64 {
+    uint64_t Key;
+    uint32_t Row;
+    uint32_t Reserved;
+} PH_ONLINE_JIT_ENTRY64, *PPH_ONLINE_JIT_ENTRY64;
+
+typedef struct _PH_ONLINE_JIT_VERIFY {
+    size_t NumberOfSlots;
+    const void *Keys;
+    const uint32_t *Rows;
+    const void *Entries;
+    const uint8_t *Tags;
+} PH_ONLINE_JIT_VERIFY, *PPH_ONLINE_JIT_VERIFY;
+
+#define PH_ONLINE_JIT_TAG8(Key) \
+    ((uint8_t)(((uint64_t)(Key) * UINT64_C(0x9E3779B97F4A7C15)) >> 56))
+
+//
+// Allow standalone use without requiring the Windows SAL headers.
+//
+
+#if !defined(_In_) && !defined(_In_opt_) && \
+    !defined(_In_reads_opt_) && !defined(_Out_writes_opt_)
+#define PH_ONLINE_JIT_LOCAL_SAL
+#define _In_
+#define _In_opt_
+#define _In_reads_opt_(Count)
+#define _Out_writes_opt_(Count)
+#endif
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitLookup32Batch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_opt_(NumberOfKeys) const uint32_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitLookup64Batch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_opt_(NumberOfKeys) const uint64_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
+    );
+
+#ifdef PH_ONLINE_JIT_LOCAL_SAL
+#undef _Out_writes_opt_
+#undef _In_reads_opt_
+#undef _In_opt_
+#undef _In_
+#undef PH_ONLINE_JIT_LOCAL_SAL
+#endif
+
 PH_ONLINE_JIT_API
 void
 PhOnlineJitReleaseTable(

@@ -38,6 +38,8 @@ EXPORTS
     PhOnlineJitIndex64Batch
     PhOnlineJitIndex32BatchPrefetch
     PhOnlineJitIndex64BatchPrefetch
+    PhOnlineJitLookup32Batch
+    PhOnlineJitLookup64Batch
     PhOnlineJitReleaseTable
     PhOnlineRawdogGetHashAbiVersion
     PhOnlineRawdogOpen

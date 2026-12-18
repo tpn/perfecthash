@@ -4726,6 +4726,436 @@ PhOnlineJitIndex64Batch(
                                                 Indexes);
 }
 
+//
+// The checked pipeline rotates blocks of independent queries. Issue the next
+// block before consuming the previous one's hints. Only four counts need
+// initialization. A zero count also represents a bubble during fill/drain.
+//
+
+#define PH_LOOKUP_BLOCK_SIZE 32u
+
+typedef struct _PH_LOOKUP_BLOCK {
+    SIZE_T Offset;
+    SIZE_T Count;
+    union {
+        PH_PILOT_RING_ENTRY Pilot[PH_LOOKUP_BLOCK_SIZE];
+        struct {
+            uint32_t First[PH_LOOKUP_BLOCK_SIZE];
+            uint32_t Second[PH_LOOKUP_BLOCK_SIZE];
+        } Chm;
+    } Pending;
+    uint32_t Slots[PH_LOOKUP_BLOCK_SIZE];
+} PH_LOOKUP_BLOCK, *PPH_LOOKUP_BLOCK;
+
+static
+VOID
+PhLocateChmBlock(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ const VOID *Keys,
+    _In_ BOOLEAN Wide,
+    _Inout_ PPH_LOOKUP_BLOCK Block
+    )
+{
+    PTABLE_INFO_ON_DISK Info;
+    ULONG_BYTES Seed3;
+    const uint32_t *Input;
+    uint32_t Narrow[PH_LOOKUP_BLOCK_SIZE];
+    SIZE_T Index;
+
+    Info = Table->TableInfoOnDisk;
+    Seed3.AsULong = Info->Seed3;
+    if (Wide) {
+        PhDownsizeKeys64To32(Table->Rtl,
+                             Keys,
+                             Block->Count,
+                             Table->DownsizeBitmap,
+                             Narrow);
+        Input = Narrow;
+    } else {
+        Input = Keys;
+    }
+
+    for (Index = 0; Index < Block->Count; Index++) {
+        uint32_t First;
+        uint32_t Second;
+
+        PhChm01ComputeVerticesFastInline(Input[Index],
+                                         Table->HashFunctionId,
+                                         Table->State.UsingFastRange,
+                                         Table->State.UsingBipartite,
+                                         Info->Seed1,
+                                         Info->Seed2,
+                                         Seed3.Byte1 & 31u,
+                                         Seed3.Byte2 & 31u,
+                                         Seed3.Byte3 & 31u,
+                                         Info->Seed4,
+                                         Info->Seed5,
+                                         Table->HashMask,
+                                         Table->HashModulus,
+                                         &First,
+                                         &Second);
+        Block->Pending.Chm.First[Index] = First;
+        Block->Pending.Chm.Second[Index] = Second;
+        if (Info->AssignedElementSizeInBytes == sizeof(USHORT)) {
+            PH_JIT_PREFETCH_L1(&Table->Assigned16[First]);
+            PH_JIT_PREFETCH_L1(&Table->Assigned16[Second]);
+        } else {
+            PH_JIT_PREFETCH_L1(&Table->Assigned[First]);
+            PH_JIT_PREFETCH_L1(&Table->Assigned[Second]);
+        }
+    }
+}
+
+static
+VOID
+PhResolveChmBlock(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _Inout_ PPH_LOOKUP_BLOCK Block
+    )
+{
+    BOOLEAN Is16;
+    SIZE_T Index;
+
+    Is16 = Table->TableInfoOnDisk->AssignedElementSizeInBytes == sizeof(USHORT);
+    for (Index = 0; Index < Block->Count; Index++) {
+        uint32_t First;
+        uint32_t Second;
+        uint32_t Sum;
+
+        First = Block->Pending.Chm.First[Index];
+        Second = Block->Pending.Chm.Second[Index];
+        Sum = Is16 ? Table->Assigned16[First] + Table->Assigned16[Second] :
+                     Table->Assigned[First] + Table->Assigned[Second];
+        Block->Slots[Index] = Sum & Table->IndexMask;
+    }
+}
+
+FORCEINLINE
+uint64_t
+PhLookupKey(
+    _In_ const VOID *Keys,
+    _In_ SIZE_T Index,
+    _In_ BOOLEAN Wide
+    )
+{
+    return Wide ? ((const uint64_t *)Keys)[Index] :
+                  ((const uint32_t *)Keys)[Index];
+}
+
+static
+VOID
+PhWarmLookupBlock(
+    _In_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _In_ const VOID *Keys,
+    _In_ BOOLEAN Wide,
+    _Inout_ PPH_LOOKUP_BLOCK Block
+    )
+{
+    SIZE_T Index;
+    SIZE_T Stride;
+    const BYTE *Base;
+
+    if (Verify->Entries) {
+        Base = Verify->Entries;
+        Stride = Wide ? sizeof(PH_ONLINE_JIT_ENTRY64) :
+                        sizeof(PH_ONLINE_JIT_ENTRY32);
+    } else {
+        Base = Verify->Keys;
+        Stride = Wide ? sizeof(uint64_t) : sizeof(uint32_t);
+    }
+
+    for (Index = 0; Index < Block->Count; Index++) {
+        uint32_t Slot;
+
+        Slot = Block->Slots[Index];
+        if (Slot >= Verify->NumberOfSlots) {
+            continue;
+        }
+        if (Verify->Tags) {
+            uint64_t Key;
+
+            Key = PhLookupKey(Keys, Block->Offset + Index, Wide);
+            if (Verify->Tags[Slot] != PH_ONLINE_JIT_TAG8(Key)) {
+                Block->Slots[Index] = UINT32_MAX;
+                continue;
+            }
+        }
+        PH_JIT_PREFETCH_L1(Base + Stride * Slot);
+        if (Verify->Rows) {
+            PH_JIT_PREFETCH_L1(&Verify->Rows[Slot]);
+        }
+    }
+}
+
+static
+VOID
+PhRetireLookupBlock(
+    _In_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _In_ const VOID *Keys,
+    _In_ BOOLEAN Wide,
+    _In_ const PH_LOOKUP_BLOCK *Block,
+    _Out_writes_(Block->Count) uint32_t *Rows
+    )
+{
+    SIZE_T Index;
+
+    for (Index = 0; Index < Block->Count; Index++) {
+        uint32_t Slot;
+        uint32_t Row;
+        uint64_t Key;
+        uint64_t Stored;
+
+        Slot = Block->Slots[Index];
+        if (Slot >= Verify->NumberOfSlots) {
+            Rows[Index] = UINT32_MAX;
+            continue;
+        }
+        Key = PhLookupKey(Keys, Block->Offset + Index, Wide);
+        if (!Verify->Entries) {
+            Stored = PhLookupKey(Verify->Keys, Slot, Wide);
+            Row = Verify->Rows ? Verify->Rows[Slot] : Slot;
+        } else if (Wide) {
+            const PH_ONLINE_JIT_ENTRY64 *Entries = Verify->Entries;
+
+            Stored = Entries[Slot].Key;
+            Row = Entries[Slot].Row;
+        } else {
+            const PH_ONLINE_JIT_ENTRY32 *Entries = Verify->Entries;
+
+            Stored = Entries[Slot].Key;
+            Row = Entries[Slot].Row;
+        }
+        Rows[Index] = Row | (0u - (uint32_t)(Stored != Key));
+    }
+}
+
+//
+// With a prefetching native pilot producer, retain its SIMD schedule and
+// prefetch the interleaved records from a bounded window of slots. The
+// CompactPilot remap maps even unoccupied overflow slots in range (to 0).
+// This invariant does not apply to CHM or to a rejected fingerprint.
+//
+
+static
+VOID
+PhLookupPackedPilot(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ const VOID *Keys,
+    _In_ SIZE_T Count,
+    _In_ const VOID *Entries,
+    _Out_writes_(Count) uint32_t *Rows
+    )
+{
+    uint32_t Slots[512];
+    SIZE_T Offset;
+    SIZE_T Width;
+
+    Width = Table->PilotTable->KeySizeInBytes;
+    Offset = 0;
+    while (Offset < Count) {
+        SIZE_T Length;
+        SIZE_T Index;
+        const BYTE *Input;
+
+        Length = min(Count - Offset, ARRAYSIZE(Slots));
+        Input = (const BYTE *)Keys + Offset * Width;
+        PhRunPilotBatch(Table, Input, Slots, Length);
+        if (Width == sizeof(uint32_t)) {
+            const PH_ONLINE_JIT_ENTRY32 *Packed = Entries;
+            const uint32_t *Probes = (const uint32_t *)Input;
+
+            for (Index = 0; Index < Length; Index++) {
+                SIZE_T Ahead = Index + PH_LOOKUP_BLOCK_SIZE;
+                const PH_ONLINE_JIT_ENTRY32 *Entry;
+                uint32_t Different;
+
+                if (Ahead < Length) {
+                    PH_JIT_PREFETCH_L1(&Packed[Slots[Ahead]]);
+                }
+                Entry = &Packed[Slots[Index]];
+                Different = (Entry->Key != Probes[Index]);
+                Rows[Offset + Index] = Entry->Row | (0u - Different);
+            }
+        } else {
+            const PH_ONLINE_JIT_ENTRY64 *Packed = Entries;
+            const uint64_t *Probes = (const uint64_t *)Input;
+
+            for (Index = 0; Index < Length; Index++) {
+                SIZE_T Ahead = Index + PH_LOOKUP_BLOCK_SIZE;
+                const PH_ONLINE_JIT_ENTRY64 *Entry;
+                uint32_t Different;
+
+                if (Ahead < Length) {
+                    PH_JIT_PREFETCH_L1(&Packed[Slots[Ahead]]);
+                }
+                Entry = &Packed[Slots[Index]];
+                Different = (Entry->Key != Probes[Index]);
+                Rows[Offset + Index] = Entry->Row | (0u - Different);
+            }
+        }
+        Offset += Length;
+    }
+}
+
+static
+HRESULT
+PhLookupBatch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_opt_ const VOID *Keys,
+    _In_ SIZE_T Count,
+    _In_ SIZE_T Width,
+    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _Out_writes_opt_(Count) uint32_t *Rows
+    )
+{
+    PH_LOOKUP_BLOCK Ring[4];
+    const PH_PILOT_MPHF_TABLE *Pilot;
+    uint64_t NumberOfSlots;
+    BOOLEAN Wide;
+    SIZE_T Next;
+    SIZE_T Done;
+    SIZE_T Head;
+
+    if (!Table || (Count && (!Keys || !Rows || !Verify))) {
+        return E_INVALIDARG;
+    }
+
+    Pilot = Table->PilotTable;
+    if (Table->Count128) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    if (Pilot) {
+        if (Pilot->KeySizeInBytes != Width) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        NumberOfSlots = Pilot->NumberOfKeys;
+    } else {
+        PTABLE_INFO_ON_DISK Info;
+
+        if (!PhChm01SupportsPrefetchBatch(Table->Table)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        Info = Table->Table->TableInfoOnDisk;
+        if (Info->OriginalKeySizeInBytes != Width ||
+            Info->KeySizeInBytes > sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        NumberOfSlots = Info->NumberOfKeys.QuadPart;
+    }
+
+    if (!Count) {
+        return S_OK;
+    }
+    if (Verify->NumberOfSlots != NumberOfSlots ||
+        (Verify->Keys != NULL) == (Verify->Entries != NULL) ||
+        (Verify->Entries && Verify->Rows)) {
+        return E_INVALIDARG;
+    }
+
+    if (Pilot && Table->PilotBatch && Table->PilotHasPrefetch &&
+        Verify->Entries && !Verify->Tags) {
+        PhLookupPackedPilot(Table, Keys, Count, Verify->Entries, Rows);
+        return S_OK;
+    }
+
+    Wide = Width == sizeof(uint64_t);
+    for (Head = 0; Head < ARRAYSIZE(Ring); Head++) {
+        Ring[Head].Count = 0;
+    }
+
+    Next = Done = Head = 0;
+    while (Done < Count) {
+        PPH_LOOKUP_BLOCK Input;
+        PPH_LOOKUP_BLOCK Resolve;
+        PPH_LOOKUP_BLOCK Warm;
+        PPH_LOOKUP_BLOCK Retire;
+
+        Input = &Ring[Head];
+        Resolve = &Ring[(Head + 3u) & 3u];
+        Warm = Verify->Tags ? &Ring[(Head + 2u) & 3u] : Resolve;
+        Retire = &Ring[(Head + (Verify->Tags ? 1u : 2u)) & 3u];
+        Head = (Head + 1u) & 3u;
+
+        Input->Count = min(Count - Next, PH_LOOKUP_BLOCK_SIZE);
+        Input->Offset = Next;
+        if (Input->Count) {
+            const BYTE *Probes = (const BYTE *)Keys + Next * Width;
+
+            if (Pilot) {
+                PhPilotLocateBatch(Pilot,
+                                   Probes,
+                                   Input->Count,
+                                   Input->Pending.Pilot);
+            } else {
+                PhLocateChmBlock(Table->Table, Probes, Wide, Input);
+            }
+            Next += Input->Count;
+        }
+
+        if (Resolve->Count) {
+            if (Pilot) {
+                PhPilotResolveBatch(Pilot,
+                                    Resolve->Pending.Pilot,
+                                    Resolve->Count,
+                                    Resolve->Slots);
+            } else {
+                PhResolveChmBlock(Table->Table, Resolve);
+            }
+
+            //
+            // A nonmember may map beyond the CHM key count. Check bounds
+            // before forming even a prefetch address in caller storage.
+            //
+
+            if (Verify->Tags) {
+                SIZE_T Index;
+
+                for (Index = 0; Index < Resolve->Count; Index++) {
+                    uint32_t Slot = Resolve->Slots[Index];
+
+                    if (Slot < NumberOfSlots) {
+                        PH_JIT_PREFETCH_L1(&Verify->Tags[Slot]);
+                    }
+                }
+            }
+        }
+        if (Warm->Count) {
+            PhWarmLookupBlock(Verify, Keys, Wide, Warm);
+        }
+        if (Retire->Count) {
+            PhRetireLookupBlock(Verify, Keys, Wide, Retire, Rows + Done);
+            Done += Retire->Count;
+        }
+    }
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitLookup32Batch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_opt_(NumberOfKeys) const uint32_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
+    )
+{
+    return PhLookupBatch(Table, Keys, NumberOfKeys, sizeof(*Keys), Verify, Rows);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitLookup64Batch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_opt_(NumberOfKeys) const uint64_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
+    )
+{
+    return PhLookupBatch(Table, Keys, NumberOfKeys, sizeof(*Keys), Verify, Rows);
+}
+
 PH_ONLINE_JIT_API
 void
 PhOnlineJitReleaseTable(

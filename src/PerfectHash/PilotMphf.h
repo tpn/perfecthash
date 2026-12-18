@@ -208,6 +208,29 @@ PhPilotMphfIndex64BatchScalar(
     _Out_writes_(Count) uint32_t *Indexes
     );
 
+typedef struct _PH_PILOT_RING_ENTRY {
+    uint64_t Hx;
+    uint64_t GlobalBucket;
+    uint32_t Part;
+    uint32_t Reserved;
+} PH_PILOT_RING_ENTRY, *PPH_PILOT_RING_ENTRY;
+
+VOID
+PhPilotLocateBatch(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ const VOID *Keys,
+    _In_ SIZE_T Count,
+    _Out_writes_(Count) PPH_PILOT_RING_ENTRY Ring
+    );
+
+VOID
+PhPilotResolveBatch(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_reads_(Count) const PH_PILOT_RING_ENTRY *Ring,
+    _In_ SIZE_T Count,
+    _Out_writes_(Count) uint32_t *Slots
+    );
+
 VOID
 PhPilotMphfIndex32BatchPrefetch(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
