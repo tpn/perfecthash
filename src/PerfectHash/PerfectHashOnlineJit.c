@@ -2801,6 +2801,10 @@ PhOnlineJitCompileTableEx(
 #if defined(PH_HAS_RAWDOG_JIT)
         Isa = RawDogPilotIsa(Context->Online->Rtl,
                              (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
+        if (DeepPrefetch && Isa == PerfectHashJitMaxIsaSve2) {
+            // D32 needs the NEON schedule even under an SVE2 cap.
+            Isa = PerfectHashJitMaxIsaNeon;
+        }
         Result = RawDogEmitPilotBatchEx(
             Table->PilotTable,
             Width,
@@ -2817,7 +2821,8 @@ PhOnlineJitCompileTableEx(
             Table->PilotBatch =
                 (PH_PILOT_BATCH_FUNCTION)(ULONG_PTR)Code.Address;
             Table->PilotCodeSize = Code.Size;
-            Table->PilotHasPrefetch = Code.HasPrefetch;
+            Table->PilotHasPrefetch = (BYTE)(DeepPrefetch ?
+                PH_PILOT_PREFETCH_D32 : Code.HasPrefetch);
             Backend = PhOnlineJitBackendRawDogJit;
         } else if (DeepPrefetch || Backend != PhOnlineJitBackendAuto ||
                    Table->PilotBatch ||
@@ -3576,9 +3581,15 @@ PhRunPilotBatch(
     _In_ size_t Count
     )
 {
+    PH_PILOT_BATCH_FUNCTION Batch;
     ULONGLONG Scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
 
-    Table->PilotBatch(Keys, Indexes, Count, Scratch);
+    Batch = Table->PilotBatch;
+    if (Table->PilotHasPrefetch == PH_PILOT_PREFETCH_D32) {
+        Batch = (PH_PILOT_BATCH_FUNCTION)((ULONG_PTR)Batch +
+                                          PH_PILOT_D32_ENTRY_OFFSET);
+    }
+    Batch(Keys, Indexes, Count, Scratch);
 }
 
 PH_ONLINE_JIT_API
@@ -4665,6 +4676,18 @@ PhOnlineJitIndex64Batch(
     uint32_t *Indexes
     )
 {
+    return PhIndex64BatchInternal(Table, Keys, NumberOfKeys, Indexes);
+}
+
+_Use_decl_annotations_
+int32_t
+PhIndex64BatchInternal(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
     PPERFECT_HASH_TABLE InnerTable;
     PTABLE_INFO_ON_DISK TableInfo;
 
@@ -4781,8 +4804,8 @@ PhLocateChmBlock(
 
         PhChm01ComputeVerticesFastInline(Input[Index],
                                          Table->HashFunctionId,
-                                         Table->State.UsingFastRange,
-                                         Table->State.UsingBipartite,
+                                         Table->State.UsingFastRange != FALSE,
+                                         Table->State.UsingBipartite != FALSE,
                                          Info->Seed1,
                                          Info->Seed2,
                                          Seed3.Byte1 & 31u,
@@ -4824,8 +4847,12 @@ PhResolveChmBlock(
 
         First = Block->Pending.Chm.First[Index];
         Second = Block->Pending.Chm.Second[Index];
-        Sum = Is16 ? Table->Assigned16[First] + Table->Assigned16[Second] :
-                     Table->Assigned[First] + Table->Assigned[Second];
+        if (Is16) {
+            Sum = (uint32_t)Table->Assigned16[First] +
+                  (uint32_t)Table->Assigned16[Second];
+        } else {
+            Sum = Table->Assigned[First] + Table->Assigned[Second];
+        }
         Block->Slots[Index] = Sum & Table->IndexMask;
     }
 }
@@ -4973,7 +5000,7 @@ PhLookupPackedPilot(
                     PH_JIT_PREFETCH_L1(&Packed[Slots[Ahead]]);
                 }
                 Entry = &Packed[Slots[Index]];
-                Different = (Entry->Key != Probes[Index]);
+                Different = (uint32_t)(Entry->Key != Probes[Index]);
                 Rows[Offset + Index] = Entry->Row | (0u - Different);
             }
         } else {
@@ -4989,7 +5016,7 @@ PhLookupPackedPilot(
                     PH_JIT_PREFETCH_L1(&Packed[Slots[Ahead]]);
                 }
                 Entry = &Packed[Slots[Index]];
-                Different = (Entry->Key != Probes[Index]);
+                Different = (uint32_t)(Entry->Key != Probes[Index]);
                 Rows[Offset + Index] = Entry->Row | (0u - Different);
             }
         }
@@ -5047,7 +5074,8 @@ PhLookupBatch(
     if (!Count) {
         return S_OK;
     }
-    if (Verify->NumberOfSlots != NumberOfSlots ||
+    if (Verify->SizeOfStruct < sizeof(*Verify) || Verify->Reserved != 0 ||
+        Verify->NumberOfSlots != NumberOfSlots ||
         (Verify->Keys != NULL) == (Verify->Entries != NULL) ||
         (Verify->Entries && Verify->Rows)) {
         return E_INVALIDARG;

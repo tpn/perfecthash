@@ -134,8 +134,8 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 //
 // CompactPilot only. Request a 32-key RawDog prefetch ring at width 16
 // (or 0 for automatic width). Implies PREFETCH_BATCH. Requires AVX2,
-// AVX-512 or NEON. If unavailable, compilation reports an error and
-// leaves the previous implementation installed.
+// AVX-512 or NEON. D32 uses NEON even under an SVE2 cap. If unavailable,
+// compilation reports an error and leaves the old implementation installed.
 //
 
 #define PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH (1u << 2)
@@ -888,7 +888,9 @@ PhOnlineJitIndex64BatchPrefetch(
 
 //
 // Exact membership with caller-owned verification data in *slot* order.
-// Set NumberOfSlots to the table's key count. Supply exactly one layout:
+// Zero-initialize Verify, set SizeOfStruct to sizeof(*Verify), leave
+// Reserved zero and set NumberOfSlots to the table's key count.
+// Supply exactly one layout:
 //
 //   Keys only       Return the slot (sorted rank for sorted CHM keys).
 //   Keys and Rows   Return Rows[Slot].
@@ -897,8 +899,10 @@ PhOnlineJitIndex64BatchPrefetch(
 // Keys and Entries use the original key width, even for downsized CHM.
 // For each member K, store K and its optional row at Index(K). CompactPilot
 // slots generally differ from input ordinals. Reserve UINT32_MAX for misses.
-// Optional Tags[Slot] must equal PH_ONLINE_JIT_TAG8(K). A tag match always
-// requires a full key comparison. All arrays span NumberOfSlots entries.
+// Optional Tags[Slot] must equal PH_ONLINE_JIT_TAG8(K) for the unsigned
+// key of the original width. Cast signed 32-bit values to uint32_t before
+// computing tags to avoid sign extension. A tag match still requires a
+// full key comparison. All verification arrays span NumberOfSlots entries.
 //
 // Supports CompactPilot and Chm01/Chm02 with an AND mask, a curated
 // hash function and at most 32 bits after downsizing. Projected 128-bit
@@ -923,6 +927,8 @@ typedef struct _PH_ONLINE_JIT_ENTRY64 {
 } PH_ONLINE_JIT_ENTRY64, *PPH_ONLINE_JIT_ENTRY64;
 
 typedef struct _PH_ONLINE_JIT_VERIFY {
+    uint32_t SizeOfStruct;
+    uint32_t Reserved;
     size_t NumberOfSlots;
     const void *Keys;
     const uint32_t *Rows;

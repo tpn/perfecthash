@@ -27,6 +27,8 @@ Abstract:
 
 #include "ChmOnline01RawDogEmit.h"
 #include "PilotMphf.h"
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include "PerfectHashOnlineJitPrivate.h"
 
 typedef struct _RAWDOG_EMIT_BUFFER {
     PBYTE Data;
@@ -2128,6 +2130,7 @@ RawDogEmitPilotBatchEx(
     PRAWDOG_EMIT_BUFFER Buf = &Buffer;
     ULONG Lanes = 1;
     ULONG Index;
+    SIZE_T LegacyTail = 0;
     SIZE_T Start;
     SIZE_T Tail;
     SIZE_T End;
@@ -2161,6 +2164,24 @@ RawDogEmitPilotBatchEx(
     }
 
     RawDogBufInit(Buf, Storage, sizeof(Storage));
+    if (DeepPrefetch) {
+        //
+        // Older callers provide only one block. Discard their scratch
+        // pointer and use the scalar tail. New callers enter at +16.
+        //
+
+        X64_PILOT_BYTES(0xF3, 0x0F, 0x1E, 0xFA);     // endbr64
+#ifdef PH_WINDOWS
+        X64_PILOT_BYTES(0x45, 0x31, 0xC9);           // xor r9d, r9d
+#else
+        X64_PILOT_BYTES(0x31, 0xC9);                 // xor ecx, ecx
+#endif
+        for (Index = (ULONG)Buf->Length;
+             Index < PH_PILOT_D32_ENTRY_OFFSET;
+             Index++) {
+            RawDogEmitU8(Buf, 0x90);                // nop
+        }
+    }
     X64_PILOT_BYTES(0xF3, 0x0F, 0x1E, 0xFA);         // endbr64
 #ifdef PH_WINDOWS
     X64EmitMovReg64(Buf, X64_R11, X64_R8);
@@ -2195,6 +2216,8 @@ RawDogEmitPilotBatchEx(
             // RDX points to block C and is saved in XMM0 across the MULs.
             //
 
+            X64_PILOT_BYTES(0x48, 0x85, 0xC9); // test rcx, rcx
+            LegacyTail = X64EmitJccRel32Placeholder(Buf, 0x84);
             X64_PILOT_BYTES(0x48, 0x8D, 0x91); // lea rdx, [rcx+768]
             RawDogEmitU32(Buf, Stride * 2);
             Prime = Buf->Length;
@@ -2241,6 +2264,9 @@ RawDogEmitPilotBatchEx(
             X64_PILOT_BYTES(0xC5, 0xF8, 0x77);              // vzeroupper
         }
         X64PatchRel32(Buf, Tail, Buf->Length);
+        if (DeepPrefetch) {
+            X64PatchRel32(Buf, LegacyTail, Buf->Length);
+        }
     }
 
     //
@@ -3139,6 +3165,7 @@ A64EmitPilotBatch(
     SIZE_T Top;
     SIZE_T Branch;
     SIZE_T Tail;
+    SIZE_T LegacyTail = 0;
     ULONG Index;
     ULONG Reg;
 
@@ -3156,6 +3183,8 @@ A64EmitPilotBatch(
             // one block after issuing prefetches, wrapping from C to A.
             //
 
+            LegacyTail = Buf->Length;
+            RawDogEmitU32(Buf, 0xB4000011u); // cbz x17, Tail
             RawDogEmitU32(Buf, 0x9108022Du); // add x13, x17, #512
             RawDogEmitU32(Buf, 0x9E6701A0u); // fmov d0, x13
             Prime = Buf->Length;
@@ -3217,6 +3246,9 @@ A64EmitPilotBatch(
         RawDogEmitU32(Buf, 0x54000002u); // b.hs Top
         A64PatchImm19(Buf, Branch, Top);
         A64PatchImm19(Buf, Tail, Buf->Length);
+        if (DeepPrefetch) {
+            A64PatchImm19(Buf, LegacyTail, Buf->Length);
+        }
     }
 
     Tail = Buf->Length;
@@ -3243,7 +3275,7 @@ RawDogEmitPilotBatchEx(
     )
 {
     RAWDOG_EMIT_BUFFER Buffer;
-    BYTE Storage[4096];
+    BYTE Storage[8192];
     SIZE_T Position;
     BOOLEAN Wide;
     BOOLEAN UseNeon = FALSE;
@@ -3260,6 +3292,20 @@ RawDogEmitPilotBatchEx(
     }
 
     RawDogBufInit(&Buffer, Storage, sizeof(Storage));
+    if (DeepPrefetch) {
+        //
+        // Match the x64 entry layout. Only the second entry accepts
+        // three scratch blocks. The mapping base takes the scalar tail.
+        //
+
+        RawDogEmitU32(&Buffer, 0xD503245Fu); // bti c
+        RawDogEmitU32(&Buffer, 0xAA1F03E3u); // mov x3, xzr
+        for (Position = Buffer.Length;
+             Position < PH_PILOT_D32_ENTRY_OFFSET;
+             Position += sizeof(ULONG)) {
+            RawDogEmitU32(&Buffer, 0xD503201Fu); // nop
+        }
+    }
     RawDogEmitU32(&Buffer, 0xD503245Fu); // bti c
     if (DeepPrefetch) {
         RawDogEmitU32(&Buffer, 0xAA0303F1u); // mov x17, x3 (scratch)
@@ -3280,11 +3326,12 @@ RawDogEmitPilotBatchEx(
     // Keep the loop at a stable offset when a newly compiled table reuses
     // a code address. The number of MOVKs varies with the seed, sizes and
     // pointers. Moving these branches can make repeated probes much slower.
-    // BTI, scratch, seven X and three W immediates take at most 36 words.
+    // Allow 36 words after the optional compatibility entry.
     //
 
     for (Position = Buffer.Length;
-         Position < 36 * sizeof(ULONG);
+         Position < 36 * sizeof(ULONG) +
+                    (DeepPrefetch ? PH_PILOT_D32_ENTRY_OFFSET : 0);
          Position += sizeof(ULONG)) {
         RawDogEmitU32(&Buffer, 0xD503201Fu); // nop
     }

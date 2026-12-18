@@ -32,6 +32,15 @@ struct PH_ONLINE_JIT_CONTEXT {
 
 struct _PH_PILOT_MPHF_TABLE;
 
+//
+// The mapping base accepts the legacy scratch contract (48 qwords on
+// x64, NULL on ARM64). D32 adds a second aligned entry for callers that
+// supply all three blocks. Keep the mode in the original prefetch byte
+// so a legacy recompile replaces it with FALSE or TRUE along with code.
+//
+
+#define PH_PILOT_PREFETCH_D32 2u
+#define PH_PILOT_D32_ENTRY_OFFSET 16u
 #define PH_PILOT_BATCH_SCRATCH_QWORDS (3u * 16u * 3u)
 
 typedef
@@ -40,7 +49,7 @@ VOID
     _In_ const void *Keys,
     _Out_writes_(Count) uint32_t *Indexes,
     _In_ size_t Count,
-    _Out_writes_(PH_PILOT_BATCH_SCRATCH_QWORDS) uint64_t *Scratch
+    _Out_opt_ uint64_t *Scratch
     );
 
 struct PH_ONLINE_JIT_TABLE {
@@ -49,7 +58,7 @@ struct PH_ONLINE_JIT_TABLE {
     uint32_t CompiledVectorWidth;
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction;
     BOOLEAN UsePrefetchBatch;
-    BOOLEAN PilotHasPrefetch;
+    BYTE PilotHasPrefetch;
     BYTE Reserved[2];
     volatile LONG PilotCompileLock;
     PH_PILOT_BATCH_FUNCTION PilotBatch;
@@ -59,6 +68,17 @@ struct PH_ONLINE_JIT_TABLE {
     struct _RTL *ProjectionRtl;
     uint64_t Count128;
 };
+
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+int32_t
+PhIndex64BatchInternal(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_opt_(NumberOfKeys) const uint64_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _Out_writes_opt_(NumberOfKeys) uint32_t *Indexes
+    );
 
 HRESULT
 PhValidateOnlineJitCreate(
