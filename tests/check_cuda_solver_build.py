@@ -64,14 +64,38 @@ def control_target(tmp: Path) -> Path:
     # solver options. Never build this object or override the toolchain flags.
     hook = tmp / "control.cmake"
     hook.write_text(
-        """
+        r"""
+# In script mode, use CMake's list and SHELL: parsing on the generated
+# options. Escaped semicolons inside an argument are not list separators.
+if(CMAKE_SCRIPT_MODE_FILE)
+    cmake_minimum_required(VERSION 3.20)
+    file(GLOB inputs "PerfectHashCuda*-*-CUDA.options")
+    foreach(path IN LISTS inputs)
+        file(READ "${path}" options)
+        set(lines "")
+        foreach(item IN LISTS options)
+            if(item MATCHES "^SHELL:(.*)$")
+                separate_arguments(args UNIX_COMMAND "${CMAKE_MATCH_1}")
+                foreach(arg IN LISTS args)
+                    string(APPEND lines "${arg}\n")
+                endforeach()
+            else()
+                string(APPEND lines "${item}\n")
+            endif()
+        endforeach()
+        file(WRITE "${path}.txt" "${lines}")
+    endforeach()
+    return()
+endif()
+
 # Exercise a duplicate Debug switch and a grouped option specific to the
 # separable solver target. Leave Release commands unchanged.
 set(solver_cuda "$<COMPILE_LANGUAGE:CUDA>")
 set(solver_rdc "$<BOOL:$<TARGET_PROPERTY:CUDA_SEPARABLE_COMPILATION>>")
+set(solver_group "SHELL:-g -G -D 'PH_TAG=a\;b'")
 add_compile_options(
     "$<$<AND:$<CONFIG:Debug>,${solver_cuda}>:-g>"
-    "$<$<AND:$<CONFIG:RelWithDebInfo>,${solver_cuda},${solver_rdc}>:SHELL:-g>")
+    "$<$<AND:$<CONFIG:RelWithDebInfo>,${solver_cuda},${solver_rdc}>:${solver_group}>")
 get_directory_property(solver_inherited_options COMPILE_OPTIONS)
 function(add_solver_control)
     set(src "${CMAKE_CURRENT_BINARY_DIR}/SolverControl.cu")
@@ -83,7 +107,7 @@ function(add_solver_control)
     # lists on the same target before CMake removes duplicate switches.
     foreach(target IN ITEMS PerfectHashCuda PerfectHashCudaPilot)
         get_target_property(options ${target} COMPILE_OPTIONS)
-        set(suffix "$<CONFIG>-$<COMPILE_LANGUAGE>.txt")
+        set(suffix "$<CONFIG>-$<COMPILE_LANGUAGE>.options")
         file(GENERATE OUTPUT "${target}-inherited-${suffix}"
              CONTENT "${solver_inherited_options}" TARGET ${target})
         file(GENERATE OUTPUT "${target}-${suffix}"
@@ -133,14 +157,9 @@ def check_flags(
         return Counter(ALIASES.get(arg, arg) for arg in args)
 
     def options(target: str) -> Counter:
-        path = build / f"{target}-{config}-CUDA.txt"
+        path = build / f"{target}-{config}-CUDA.options.txt"
         raw = path.read_text(encoding="utf-8", errors="surrogateescape")
-        result = Counter()
-        for item in raw.split(";"):
-            # CMake parses SHELL: groups as UNIX_COMMAND on every platform.
-            args = shlex.split(item[6:]) if item.startswith("SHELL:") else [item]
-            result.update(ALIASES.get(arg, arg) for arg in args)
-        return result
+        return Counter(ALIASES.get(arg, arg) for arg in raw.splitlines())
 
     baseline = flags("SolverControl.cu")
     for source, target, expected in (
@@ -150,6 +169,12 @@ def check_flags(
     ):
         actual = flags(source)
         inherited = options(f"{target}-inherited")
+        if (
+            target == "PerfectHashCuda"
+            and config == "RelWithDebInfo"
+            and not {"-g", "-G", "PH_TAG=a;b"}.issubset(inherited)
+        ):
+            raise AssertionError(f"{case} lost grouped options in {inherited}")
         added = options(target) - inherited
         # Common compiler flags remain repeated on the command line. Directory
         # options can collapse with an identical target option into one switch.
@@ -218,6 +243,7 @@ def main() -> None:
             for configs in groups:
                 args = [] if multi else [f"-DCMAKE_BUILD_TYPE={configs[0]}"]
                 subprocess.run([*configure, *args], env=env, check=True)
+                subprocess.run([cmake, "-P", hook], cwd=build, env=env, check=True)
                 database = json.loads(
                     (build / "compile_commands.json").read_text(
                         encoding="utf-8", errors="surrogateescape"
