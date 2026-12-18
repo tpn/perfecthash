@@ -88,11 +88,11 @@ if(CMAKE_SCRIPT_MODE_FILE)
     return()
 endif()
 
-# Exercise a duplicate Debug switch and a grouped option specific to the
-# separable solver target. Leave Release commands unchanged.
+# Exercise a duplicate Debug switch and a group on the separable solver.
+# Use definitions so the group cannot hide extra debug or profiling flags.
 set(solver_cuda "$<COMPILE_LANGUAGE:CUDA>")
 set(solver_rdc "$<BOOL:$<TARGET_PROPERTY:CUDA_SEPARABLE_COMPILATION>>")
-set(solver_group "SHELL:-g -G -D 'PH_TAG=a\;b'")
+set(solver_group "SHELL:-DPH_SOLVER_GROUP -D 'PH_TAG=a\;b'")
 add_compile_options(
     "$<$<AND:$<CONFIG:Debug>,${solver_cuda}>:-g>"
     "$<$<AND:$<CONFIG:RelWithDebInfo>,${solver_cuda},${solver_rdc}>:${solver_group}>")
@@ -172,7 +172,7 @@ def check_flags(
         if (
             target == "PerfectHashCuda"
             and config == "RelWithDebInfo"
-            and not {"-g", "-G", "PH_TAG=a;b"}.issubset(inherited)
+            and not {"-DPH_SOLVER_GROUP", "-D", "PH_TAG=a;b"}.issubset(inherited)
         ):
             raise AssertionError(f"{case} lost grouped options in {inherited}")
         added = options(target) - inherited
