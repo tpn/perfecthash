@@ -1993,18 +1993,9 @@ TestEndpointLocalityCoverageAndSkew(
     static ASSIGNED16 Assigned16[128] __attribute__((aligned(32)));
     static ASSIGNED AssignedTail[9600] __attribute__((aligned(32)));
     static ASSIGNED AssignedMixed[68832] __attribute__((aligned(32)));
-    static ASSIGNED_PAGE_COUNT
-        PageTail[BYTES_TO_PAGES(sizeof(AssignedTail))];
-    static ASSIGNED_LARGE_PAGE_COUNT
-        LargePageTail[BYTES_TO_LARGE_PAGES(sizeof(AssignedTail))];
-    static ASSIGNED_PAGE_COUNT
-        PageMixed[BYTES_TO_PAGES(sizeof(AssignedMixed))];
-    static ASSIGNED_LARGE_PAGE_COUNT
-        LargePageMixed[BYTES_TO_LARGE_PAGES(sizeof(AssignedMixed))];
     static BYTE ScratchBytes[32768] __attribute__((aligned(32)));
     BYTE TailProbe[16] __attribute__((aligned(32)));
 #endif
-#if defined(_MSC_VER)
     static ASSIGNED_PAGE_COUNT
         PageTail[BYTES_TO_PAGES(sizeof(AssignedTail))];
     static ASSIGNED_LARGE_PAGE_COUNT
@@ -2013,7 +2004,6 @@ TestEndpointLocalityCoverageAndSkew(
         PageMixed[BYTES_TO_PAGES(sizeof(AssignedMixed))];
     static ASSIGNED_LARGE_PAGE_COUNT
         LargePageMixed[BYTES_TO_LARGE_PAGES(sizeof(AssignedMixed))];
-#endif
     static ASSIGNED_CACHE_LINE_COUNT LineTail[600];
     static VERTEX_PAIR PairsTail[639];
     static ASSIGNED_CACHE_LINE_COUNT LineMixed[4302];

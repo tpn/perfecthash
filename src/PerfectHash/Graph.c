@@ -2463,14 +2463,19 @@ HasReachedOptimalEndpointCoverageBound(
     _In_ ULONG FallbackTotalLines,
     _In_ BOOLEAN UseAssigned16Pairs,
     _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType,
-    _In_ ULONGLONG BestCoverageValue
+    _In_ ULONGLONG BestCoverageValue,
+    _In_ DOUBLE BestCoverageValueAsDouble
     )
 /*++
 
 Routine Description:
 
-    Determines whether BestCoverageValue has reached a tight proven optimum
-    for any integer endpoint-locality coverage predicate (IDs 63..68).
+    Determines whether BestCoverageValue or BestCoverageValueAsDouble has
+    reached a tight proven optimum across all endpoint-locality coverage
+    predicates (IDs 63..72), including constant one-line and two-line
+    disjoint-bank tables, integer used/empty/same-line bounds, per-window
+    [MinWindowLines, MaxWindowLines] bounds for WindowedEndpointCacheLines,
+    and the zero-penalty ceiling for HighestHardwareLocalityScore.
 
 Arguments:
 
@@ -2486,10 +2491,13 @@ Arguments:
     BestCoverageValue - Supplies the active best graph's integer predicate
         value.
 
+    BestCoverageValueAsDouble - Supplies the active best graph's floating-point
+        predicate value.
+
 Return Value:
 
-    TRUE if no candidate graph can improve upon BestCoverageValue; FALSE
-    otherwise.
+    TRUE if no candidate graph can improve upon the active best graph's
+    endpoint-locality score; FALSE otherwise.
 
 --*/
 {
@@ -2497,8 +2505,13 @@ Return Value:
     ULONG EmittedElementShift;
     ULONG TotalEndpointLines;
     ULONG ElementsPerLine;
+    ULONG WindowSize;
     ULONGLONG MinEndpointUsedLines;
     ULONGLONG MaxEndpointUsedLines;
+    ULONGLONG MinWindowLines;
+    ULONGLONG MaxWindowLines;
+    ULONGLONG MaxSameLineCount;
+    DOUBLE MaxHardwareScore;
 
     if (!DoesBestCoverageTypeRequireHostVertexPairs(CoverageType)) {
         return FALSE;
@@ -2525,43 +2538,91 @@ Return Value:
 
     //
     // When the entire emitted assignment table occupies at most one 64-byte
-    // cache line, or occupies two cache lines split evenly across disjoint
-    // bipartite/FastRange banks (one line per bank), every key touches the
-    // exact same cache line(s) and every endpoint-locality predicate
-    // (including double-valued window/hardware scores) is constant across all
-    // valid graphs at this table size.
+    // cache line, has zero keys, or occupies two cache lines split evenly
+    // across disjoint bipartite/FastRange banks (one line per bank), every key
+    // touches the exact same cache line(s) and every endpoint-locality
+    // predicate (including double-valued window/hardware scores) is constant
+    // across all valid graphs at this table size.
     //
 
     if (TotalEndpointLines <= 1u ||
+        BestGraph->NumberOfKeys == 0u ||
         (TotalEndpointLines == 2u && DisjointCacheLineBanks)) {
         return TRUE;
     }
 
-    if (DoesBestCoverageTypeUseDouble(CoverageType)) {
-        return FALSE;
+    MinEndpointUsedLines = (
+        ((ULONGLONG)BestGraph->NumberOfKeys +
+         1ULL +
+         (ULONGLONG)ElementsPerLine -
+         1ULL) /
+        (ULONGLONG)ElementsPerLine
+    );
+    if (DisjointCacheLineBanks && MinEndpointUsedLines < 2ULL) {
+        MinEndpointUsedLines = 2ULL;
     }
-
-    if (BestGraph->NumberOfKeys == 0) {
-        MinEndpointUsedLines = 0ULL;
-    } else {
-        MinEndpointUsedLines = (
-            ((ULONGLONG)BestGraph->NumberOfKeys +
-             1ULL +
-             (ULONGLONG)ElementsPerLine -
-             1ULL) /
-            (ULONGLONG)ElementsPerLine
-        );
-        if (DisjointCacheLineBanks && MinEndpointUsedLines < 2ULL) {
-            MinEndpointUsedLines = 2ULL;
-        }
-        if (MinEndpointUsedLines > (ULONGLONG)TotalEndpointLines) {
-            MinEndpointUsedLines = (ULONGLONG)TotalEndpointLines;
-        }
+    if (MinEndpointUsedLines > (ULONGLONG)TotalEndpointLines) {
+        MinEndpointUsedLines = (ULONGLONG)TotalEndpointLines;
     }
 
     MaxEndpointUsedLines = 2ULL * (ULONGLONG)BestGraph->NumberOfKeys;
     if ((ULONGLONG)TotalEndpointLines < MaxEndpointUsedLines) {
         MaxEndpointUsedLines = (ULONGLONG)TotalEndpointLines;
+    }
+
+    MaxSameLineCount = (
+        DisjointCacheLineBanks ? 0ULL : (ULONGLONG)BestGraph->NumberOfKeys
+    );
+
+    if (DoesBestCoverageTypeUseDouble(CoverageType)) {
+        WindowSize = (BestGraph->NumberOfKeys < PH_ENDPOINT_WINDOW_MAX_KEYS)
+            ? BestGraph->NumberOfKeys
+            : PH_ENDPOINT_WINDOW_MAX_KEYS;
+
+        MinWindowLines = (
+            ((ULONGLONG)WindowSize +
+             1ULL +
+             (ULONGLONG)ElementsPerLine -
+             1ULL) /
+            (ULONGLONG)ElementsPerLine
+        );
+        if (DisjointCacheLineBanks && MinWindowLines < 2ULL) {
+            MinWindowLines = 2ULL;
+        }
+        if (MinWindowLines > (ULONGLONG)TotalEndpointLines) {
+            MinWindowLines = (ULONGLONG)TotalEndpointLines;
+        }
+
+        MaxWindowLines = 2ULL * (ULONGLONG)WindowSize;
+        if ((ULONGLONG)TotalEndpointLines < MaxWindowLines) {
+            MaxWindowLines = (ULONGLONG)TotalEndpointLines;
+        }
+
+        if (CoverageType ==
+            BestCoverageTypeLowestWindowedEndpointCacheLinesId) {
+            return (BestCoverageValueAsDouble <= (DOUBLE)MinWindowLines);
+        }
+
+        if (CoverageType ==
+            BestCoverageTypeHighestWindowedEndpointCacheLinesId) {
+            return (BestCoverageValueAsDouble >= (DOUBLE)MaxWindowLines);
+        }
+
+        if (CoverageType == BestCoverageTypeHighestHardwareLocalityScoreId) {
+            MaxHardwareScore = (
+                (PH_ENDPOINT_SCORE_SAME_LINE_WEIGHT *
+                 (DOUBLE)MaxSameLineCount) +
+                (PH_ENDPOINT_SCORE_WINDOW_REUSE_WEIGHT *
+                 ((DOUBLE)(2ULL * (ULONGLONG)WindowSize) -
+                  (DOUBLE)MinWindowLines)) +
+                (PH_ENDPOINT_SCORE_EMPTY_LINE_WEIGHT *
+                 (DOUBLE)((ULONGLONG)TotalEndpointLines -
+                          MinEndpointUsedLines))
+            );
+            return (BestCoverageValueAsDouble >= MaxHardwareScore);
+        }
+
+        return FALSE;
     }
 
     if (CoverageType ==
@@ -2596,11 +2657,7 @@ Return Value:
     if (CoverageType ==
         BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId)
     {
-        return (
-            BestCoverageValue >=
-            (DisjointCacheLineBanks ? 0ULL
-                                    : (ULONGLONG)BestGraph->NumberOfKeys)
-        );
+        return (BestCoverageValue >= MaxSameLineCount);
     }
 
     if (CoverageType ==
@@ -4314,6 +4371,7 @@ Return Value:
     BOOLEAN UsingEmittedAssigned16 = FALSE;
     DOUBLE TargetValueAsDouble = 0.0;
     DOUBLE CoverageValueAsDouble = 0.0;
+    DOUBLE BestCoverageValueAsDouble = 0.0;
     LONG EqualBestGraphIndex = 0;
     LONGLONG Attempt;
     PGRAPH BestGraph;
@@ -4661,6 +4719,7 @@ End:
         BestCoverageValue = (IsCoverageValueDouble                        \
                                  ? 0ULL                                   \
                                  : (ULONGLONG)CurrentBestCoverage->Name); \
+        BestCoverageValueAsDouble = (DOUBLE)CurrentBestCoverage->Name;    \
         break;
 
     switch (CoverageType) {
@@ -4699,7 +4758,8 @@ End:
             CurrentBestCoverage->TotalNumberOfCacheLines,
             FALSE,
             CoverageType,
-            BestCoverageValue)) {
+            BestCoverageValue,
+            BestCoverageValueAsDouble)) {
         StopGraphSolving = TRUE;
     }
 
@@ -8074,6 +8134,7 @@ Return Value:
     ULONGLONG CoverageLimit = 0;
     DOUBLE TargetValueAsDouble = 0.0;
     DOUBLE CoverageValueAsDouble = 0.0;
+    DOUBLE BestCoverageValueAsDouble = 0.0;
     LONG EqualBestGraphIndex = 0;
     LONGLONG Attempt;
     PGRAPH BestGraph;
@@ -8419,6 +8480,7 @@ End:
         BestCoverageValue = (IsCoverageValueDouble                        \
                                  ? 0ULL                                   \
                                  : (ULONGLONG)CurrentBestCoverage->Name); \
+        BestCoverageValueAsDouble = (DOUBLE)CurrentBestCoverage->Name;    \
         break;
 
     switch (CoverageType) {
@@ -8457,7 +8519,8 @@ End:
             CurrentBestCoverage->TotalNumberOfCacheLines,
             TRUE,
             CoverageType,
-            BestCoverageValue)) {
+            BestCoverageValue,
+            BestCoverageValueAsDouble)) {
         StopGraphSolving = TRUE;
     }
 

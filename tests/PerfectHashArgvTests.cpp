@@ -1082,10 +1082,26 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
                "--BestCoverageTargetValue=1000000"}));
     }
 
-    // 4-key one-cache-line table and 3-key 32-bit two-cache-line disjoint-bank
-    // FastRange table: all endpoint predicates (integer and double) are
-    // constant across valid graphs and must terminate after the first solution
-    // under --BestCoverageAttempts=2 instead of spinning indefinitely.
+    // 4-key one-cache-line table, 3-key 32-bit two-cache-line disjoint-bank
+    // FastRange table, and 32-key / 512-key ClassicPow2 windowed optimum
+    // cases: proven theoretical bounds must stop solving without exhausting
+    // --MaxAttempts=256.
+    auto expectSolvedCountBetween = [&](const std::filesystem::path &dir,
+                                        unsigned long long minSolved,
+                                        unsigned long long maxSolved) {
+      const auto [hdrs, vals] = parseFirstCsv(dir);
+      ASSERT_EQ(hdrs.size(), vals.size());
+      bool sawSolved = false;
+      for (size_t i = 0; i < hdrs.size(); ++i) {
+        if (hdrs[i] == "SuccessfulAttempts") {
+          sawSolved = true;
+          const auto solved = std::stoull(vals[i]);
+          EXPECT_GE(solved, minSolved);
+          EXPECT_LE(solved, maxSolved);
+        }
+      }
+      EXPECT_TRUE(sawSolved);
+    };
     const auto tinyKeysPath = tableOut.parent_path() / "Tiny4.keys";
     {
       const uint32_t tinyKeys[4] = {1u, 3u, 5u, 7u};
@@ -1111,7 +1127,8 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
                "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
                "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
                "--MinNumberOfKeysForFindBestGraph=1", pred,
-               "--BestCoverageAttempts=2"}));
+               "--BestCoverageAttempts=2", "--MaxAttempts=256"}));
+      expectSolvedCountBetween(tinyOutDir, 1ULL, 1ULL);
     }
     const auto tiny3KeysPath = tableOut.parent_path() / "Tiny3.keys";
     {
@@ -1139,8 +1156,61 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
                "--Silent", "--NoFileIo", "--SkipTestAfterCreate",
                "--UseFastRange", "--DoNotTryUseHash16Impl", "--FindBestGraph",
                "--MinNumberOfKeysForFindBestGraph=1", pred,
-               "--BestCoverageAttempts=2"}));
+               "--BestCoverageAttempts=2", "--MaxAttempts=256"}));
+      expectSolvedCountBetween(tiny2LineOutDir, 1ULL, 1ULL);
     }
+    const auto keys32Path = tableOut.parent_path() / "Classic32.keys";
+    {
+      uint32_t keys32[32];
+      for (uint32_t i = 0; i < 32u; ++i) {
+        keys32[i] = i + 1u;
+      }
+      std::ofstream out32(keys32Path, std::ios::binary);
+      out32.write(reinterpret_cast<const char *>(keys32), sizeof(keys32));
+      ASSERT_TRUE(out32.good());
+    }
+    for (const char *pred :
+         {"--BestCoverageType=LowestWindowedEndpointCacheLines",
+          "--BestCoverageType=HighestWindowedEndpointCacheLines"}) {
+      const auto out32Dir =
+          tableOut.parent_path() /
+          (std::string("classic32_") +
+           (std::string(pred).find("Lowest") != std::string::npos ? "low"
+                                                                  : "high"));
+      std::filesystem::create_directories(out32Dir);
+      ASSERT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", keys32Path.string(), out32Dir.string(),
+               "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+               "--SkipTestAfterCreate", "--FindBestGraph",
+               "--MinNumberOfKeysForFindBestGraph=1", pred,
+               "--BestCoverageAttempts=2", "--MaxAttempts=256"}));
+      expectSolvedCountBetween(out32Dir, 1ULL, 1ULL);
+    }
+    const auto keys512Path = tableOut.parent_path() / "Classic512.keys";
+    {
+      uint32_t keys512[512];
+      for (uint32_t i = 0; i < 512u; ++i) {
+        keys512[i] = i + 1u;
+      }
+      std::ofstream out512(keys512Path, std::ios::binary);
+      out512.write(reinterpret_cast<const char *>(keys512), sizeof(keys512));
+      ASSERT_TRUE(out512.good());
+    }
+    const auto out512Dir = tableOut.parent_path() / "classic512_high_win";
+    std::filesystem::create_directories(out512Dir);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keys512Path.string(), out512Dir.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--FindBestGraph",
+             "--BestCoverageType=HighestWindowedEndpointCacheLines",
+             "--BestCoverageAttempts=2", "--MaxAttempts=256"}));
+    expectSolvedCountBetween(out512Dir, 1ULL, 16ULL);
 
     // Exercise real GraphLoadInfo scratch allocation across a 32-bit solver
     // (--DoNotTryUseHash16Impl) and a mixed-width 33,000-key FastRange solve

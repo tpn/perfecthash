@@ -378,8 +378,9 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
 
     //
     // Co-located endpoint key counts (keys whose two vertices land within the
-    // same 4 KiB page, 2 MiB large page, or 64-byte cache line), populated for
-    // --KeysSubset coverage and full-table Chm01 endpoint-locality predicates.
+    // same page [PAGE_SIZE], large page [LARGE_PAGE_SIZE], or 64-byte cache
+    // line), populated for --KeysSubset coverage and full-table Chm01
+    // endpoint-locality predicates.
     //
 
     ULONG NumberOfKeysWithVerticesMappingToSamePage;
