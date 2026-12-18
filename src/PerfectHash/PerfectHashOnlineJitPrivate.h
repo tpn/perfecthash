@@ -32,13 +32,15 @@ struct PH_ONLINE_JIT_CONTEXT {
 
 struct _PH_PILOT_MPHF_TABLE;
 
+#define PH_PILOT_BATCH_SCRATCH_QWORDS (3u * 16u * 3u)
+
 typedef
 VOID
 (*PH_PILOT_BATCH_FUNCTION)(
     _In_ const void *Keys,
     _Out_writes_(Count) uint32_t *Indexes,
     _In_ size_t Count,
-    _Out_opt_ uint64_t *Scratch
+    _Out_writes_(PH_PILOT_BATCH_SCRATCH_QWORDS) uint64_t *Scratch
     );
 
 struct PH_ONLINE_JIT_TABLE {

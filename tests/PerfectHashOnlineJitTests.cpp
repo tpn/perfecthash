@@ -3152,14 +3152,27 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
     SCOPED_TRACE(cap);
     for (uint32_t width : {1u, 2u, 4u, 8u, 16u}) {
       SCOPED_TRACE(width);
-      for (uint32_t flag : {0u, PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH}) {
+      constexpr auto deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
+      for (uint32_t flag : {0u, PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+                            deep}) {
         SCOPED_TRACE(flag);
         PH_ONLINE_JIT_BACKEND backend = PhOnlineJitBackendAuto;
         uint32_t actual = 0;
-        ASSERT_GE(PhOnlineJitCompileTableEx(
-                      context, raw, PhOnlineJitBackendRawDogJit, width, cap,
-                      flag | PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
-                      &backend, &actual), 0);
+        const auto previous = raw->PilotBatch;
+        const bool had_prefetch = raw->PilotHasPrefetch;
+        const auto status = PhOnlineJitCompileTableEx(
+            context, raw, PhOnlineJitBackendRawDogJit, width, cap,
+            flag | PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+            &backend, &actual);
+        if (flag == deep && (width != 16 || !had_prefetch)) {
+          EXPECT_EQ(status, width != 16 ? E_INVALIDARG : PH_E_NOT_IMPLEMENTED);
+          EXPECT_EQ(previous, raw->PilotBatch);
+          continue;
+        }
+        ASSERT_GE(status, 0);
+        if (flag == deep) {
+          EXPECT_TRUE(raw->PilotHasPrefetch);
+        }
         ASSERT_EQ(backend, PhOnlineJitBackendRawDogJit);
         ASSERT_EQ(actual, width);
         ASSERT_NE(raw->PilotBatch, nullptr);
@@ -3178,9 +3191,9 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
         }
 #endif
         EXPECT_EQ(raw->UsePrefetchBatch != FALSE, flag != 0);
-        uint64_t scratch[3 * 16];
+        uint64_t scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
         raw->PilotBatch(nullptr, nullptr, 0, scratch);
-        for (size_t n = 1; n <= 33; ++n) {
+        for (size_t n = 1; n <= (flag == deep ? 97u : 33u); ++n) {
           auto *input = reinterpret_cast<Key *>(
               memory.get() + page - n * sizeof(Key));
           auto *out = reinterpret_cast<uint32_t *>(
@@ -3320,6 +3333,12 @@ TEST(PerfectHashOnlineJitTests,
   auto chm =
       std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>(
           raw_chm, &PhOnlineJitReleaseTable);
+
+  EXPECT_EQ(PhOnlineJitCompileTableEx(
+                ctx.get(), chm.get(), PhOnlineJitBackendAuto, 16,
+                PhOnlineJitMaxIsaAuto,
+                PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
+                nullptr, nullptr), E_INVALIDARG);
 
   // Explicit LLVM backend with invalid width (3) must return E_INVALIDARG
   // directly rather than silently falling back across widths, and must not

@@ -2733,6 +2733,7 @@ PhOnlineJitCompileTableEx(
     ULONG CandidateCount = 0;
     ULONG Index;
     BOOLEAN StrictVectorWidth;
+    BOOLEAN DeepPrefetch;
 
     if (!ARGUMENT_PRESENT(Context) ||
         !ARGUMENT_PRESENT(Context->Online) ||
@@ -2741,8 +2742,13 @@ PhOnlineJitCompileTableEx(
         return E_INVALIDARG;
     }
 
+    DeepPrefetch =
+        (Flags & PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH) != 0;
     if ((Flags & ~(PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH |
-                   PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH)) != 0) {
+                   PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH |
+                   PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH)) != 0 ||
+        (DeepPrefetch && (!Table->PilotTable ||
+                          (VectorWidth != 0 && VectorWidth != 16)))) {
         return E_INVALIDARG;
     }
 
@@ -2779,7 +2785,7 @@ PhOnlineJitCompileTableEx(
             return PH_E_NOT_IMPLEMENTED;
         }
 #if !defined(PH_HAS_RAWDOG_JIT)
-        if (Backend == PhOnlineJitBackendRawDogJit) {
+        if (DeepPrefetch || Backend == PhOnlineJitBackendRawDogJit) {
             return PH_E_NOT_IMPLEMENTED;
         }
 #endif
@@ -2790,7 +2796,8 @@ PhOnlineJitCompileTableEx(
         Width = VectorWidth ? VectorWidth : 16;
         StrictVectorWidth =
             (Flags & PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH) != 0;
-        Prefetch = (Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0;
+        Prefetch = DeepPrefetch ||
+            (Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0;
 #if defined(PH_HAS_RAWDOG_JIT)
         Isa = RawDogPilotIsa(Context->Online->Rtl,
                              (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
@@ -2799,6 +2806,7 @@ PhOnlineJitCompileTableEx(
             Width,
             Isa,
             Prefetch || PhPilotLargeFootprint(Table->PilotTable),
+            DeepPrefetch,
             &Code
         );
         if (SUCCEEDED(Result)) {
@@ -2811,7 +2819,7 @@ PhOnlineJitCompileTableEx(
             Table->PilotCodeSize = Code.Size;
             Table->PilotHasPrefetch = Code.HasPrefetch;
             Backend = PhOnlineJitBackendRawDogJit;
-        } else if (Backend != PhOnlineJitBackendAuto ||
+        } else if (DeepPrefetch || Backend != PhOnlineJitBackendAuto ||
                    Table->PilotBatch ||
                    (Result != PH_E_SYSTEM_CALL_FAILED &&
                     Result != E_OUTOFMEMORY)) {
@@ -3555,8 +3563,8 @@ PhDispatchOnlineJitVectorChunk(
 
 //
 // Keep per-call temporary storage in the C frame so the generated leaf
-// never adjusts the stack. AVX2 and AVX-512 hold up to 16 independent
-// hashes, parts and bucket offsets here before the scalar multiply-fold.
+// never adjusts the stack. A 32-key lookahead needs three blocks of 16
+// hashes, parts and bucket offsets. ARM64 recomputes the part.
 //
 
 static
@@ -3568,13 +3576,9 @@ PhRunPilotBatch(
     _In_ size_t Count
     )
 {
-#if defined(PH_RAWDOG_X64)
-    uint64_t Scratch[3 * 16];
+    ULONGLONG Scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
 
     Table->PilotBatch(Keys, Indexes, Count, Scratch);
-#else
-    Table->PilotBatch(Keys, Indexes, Count, NULL);
-#endif
 }
 
 PH_ONLINE_JIT_API

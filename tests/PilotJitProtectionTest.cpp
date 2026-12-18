@@ -123,7 +123,7 @@ TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
     std::array<uint32_t, 33> Keys{}, Expected{}, Actual{};
     PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
     uint32_t Width = 0;
-    uint64_t Scratch[3 * 16];
+    uint64_t Scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
     constexpr auto Flags = PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH |
                            PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH;
     auto Compile = [&](uint32_t Requested) {

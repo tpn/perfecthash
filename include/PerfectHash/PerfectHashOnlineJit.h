@@ -130,6 +130,16 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 
 #define PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH (1u << 0)
 #define PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH      (1u << 1)
+
+//
+// CompactPilot only. Request a 32-key RawDog prefetch ring at width 16
+// (or 0 for automatic width). Implies PREFETCH_BATCH. Requires AVX2,
+// AVX-512 or NEON. If unavailable, compilation reports an error and
+// leaves the previous implementation installed.
+//
+
+#define PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH (1u << 2)
+
 #define PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS    (1u << 0)
 #define PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA (1u << 1)
 

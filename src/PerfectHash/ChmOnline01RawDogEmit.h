@@ -131,6 +131,7 @@ RawDogEmitPilotBatch(
     _In_ ULONG VectorWidth,
     _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa,
     _In_ BOOLEAN Prefetch,
+    _In_ BOOLEAN DeepPrefetch,
     _Out_ PRAWDOG_PILOT_CODE Code
     );
 
