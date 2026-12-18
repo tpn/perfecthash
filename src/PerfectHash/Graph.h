@@ -2467,6 +2467,9 @@ typedef enum _PH_NEON_STORE_MODE {
     PhNeonStoreSt2
 } PH_NEON_STORE_MODE;
 
+_Must_inspect_result_
+_Success_(return >= 0)
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphHashKeysNeonWithMode(
     _In_ PGRAPH Graph,

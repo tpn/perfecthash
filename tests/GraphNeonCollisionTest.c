@@ -317,6 +317,12 @@ VerifyRunnerParity(
     }
     ExpectUsedNeon = (Count >= 4u);
 
+    if ((Runner == GraphHashKeysNeonAot || Count < 16u) &&
+        Graph->Flags.UsedNeonRawDogKernel) {
+        fprintf(stderr, "Unexpected generated kernel dispatch\n");
+        return FALSE;
+    }
+
 #ifdef PH_HAS_RAWDOG_JIT
     if (Runner == GraphHashKeysNeonRawDog && Count >= 16u) {
         if (ExecuteDenied) {
@@ -692,7 +698,7 @@ RunRetirementTest(
     _In_ ULONG Failures
     )
 {
-    static GRAPH Other;
+    static GRAPH Other = { .Lock = SRWLOCK_INIT };
     KEY Keys[32];
     VERTEX_PAIR Actual[ARRAYSIZE(Keys)];
     ULONG Index;
@@ -704,6 +710,7 @@ RunRetirementTest(
     Releases = 0;
     Success = FALSE;
     InitializeArenaGraph(&TestGraph, TRUE);
+    AcquireSRWLockExclusive(&Other.Lock);
     InitializeArenaGraph(&Other, TRUE);
     TestGraph.VertexPairs = Actual;
     Other.VertexPairs = Actual;
@@ -738,6 +745,7 @@ RunRetirementTest(
 End:
     ReleaseFailures = 0;
     GraphReleaseNeonCache(&Other);
+    ReleaseSRWLockExclusive(&Other.Lock);
 
     //
     // Exhaust both release attempts for each remaining arena.  Even
@@ -1164,6 +1172,8 @@ main(
         return 77;
     }
 
+    InitializeSRWLock(&TestGraph.Lock);
+    AcquireSRWLockExclusive(&TestGraph.Lock);
     TestGraph.Context = &TestContext;
     TestContext.Table = &TestTable;
     QueryPerformanceFrequency(&TestContext.Frequency);
@@ -1207,6 +1217,7 @@ main(
 
 End:
     GraphReleaseNeonCache(&TestGraph);
+    ReleaseSRWLockExclusive(&TestGraph.Lock);
     return Status;
 #else
     return 77;

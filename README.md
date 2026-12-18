@@ -229,11 +229,11 @@ batch lookups select NEON automatically when the ISA cap permits it.
 LLVM can generate SIMD lookup kernels for the same hashes on ClassicPow2
 tables.
 
-With `--HashAllKeysFirst`, the ARM64 solver uses NEON to hash blocks of
-16 keys for MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX,
-XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX.  It handles the remainder
-in groups of four, then hashes any final keys individually.  Both 16-bit and
-32-bit vertex pairs are supported.
+With `--HashAllKeysFirst` on little-endian ARM64 hosts with NEON, the solver
+hashes blocks of 16 keys for MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX,
+Mulshrolate4RX, XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX.  It
+handles the remainder in groups of four, then hashes any final keys
+individually.  Both 16-bit and 32-bit vertex pairs are supported.
 
 A hash JIT selected with `--TryUseJitHashFunction` takes precedence at any
 concurrency.  Independently, NEON can use RawDog to specialize a loop for
