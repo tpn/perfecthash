@@ -172,11 +172,18 @@ PhNeonPreferSt2ForAssigned32(
     )
 {
 #if defined(PH_LINUX) && (defined(__GNUC__) || defined(__clang__))
+    static __thread BYTE PhNeonTlsPreferSt2State = 0u;
     ULONG_PTR HwCap;
     ULONGLONG Midr;
     ULONG Implementer;
     ULONG PartNumber;
+    BOOLEAN PreferSt2;
 
+    if (PhNeonTlsPreferSt2State != 0u) {
+        return (PhNeonTlsPreferSt2State == 2u);
+    }
+
+    PreferSt2 = FALSE;
     HwCap = getauxval(AT_HWCAP);
 #ifdef HWCAP_CPUID
     if ((HwCap & HWCAP_CPUID) != 0) {
@@ -202,7 +209,8 @@ PhNeonPreferSt2ForAssigned32(
                 case 0xD80u: // Cortex-A520
                 case 0xD81u: // Cortex-A720
                 case 0xD87u: // Cortex-A725
-                    return TRUE;
+                    PreferSt2 = TRUE;
+                    break;
                 default:
                     break;
             }
@@ -214,8 +222,11 @@ PhNeonPreferSt2ForAssigned32(
     UNREFERENCED_PARAMETER(Implementer);
     UNREFERENCED_PARAMETER(PartNumber);
 #endif
-#endif
+    PhNeonTlsPreferSt2State = PreferSt2 ? 2u : 1u;
+    return PreferSt2;
+#else
     return FALSE;
+#endif
 }
 
 FORCEINLINE
@@ -2271,10 +2282,10 @@ PhNeonAotMsrxClassic16(
                 return Edge;                                                  \
             }                                                                 \
             Dst = (uint32_t *)&Out32[Edge];                                   \
-            PhNeonStorePairs32(Dst, A0, B0, UseSt2);                          \
-            PhNeonStorePairs32(Dst + 8, A1, B1, UseSt2);                      \
-            PhNeonStorePairs32(Dst + 16, A2, B2, UseSt2);                     \
-            PhNeonStorePairs32(Dst + 24, A3, B3, UseSt2);                     \
+            PhNeonStorePairs32(Dst, A0, B0, FALSE);                           \
+            PhNeonStorePairs32(Dst + 8, A1, B1, FALSE);                       \
+            PhNeonStorePairs32(Dst + 16, A2, B2, FALSE);                      \
+            PhNeonStorePairs32(Dst + 24, A3, B3, FALSE);                      \
         }                                                                     \
         break
 
@@ -2287,7 +2298,6 @@ PhNeonAotMsrxClassic32(
     _In_ ULONG Seed1,
     _In_ ULONG Seed2,
     _In_ ULONG Shift1,
-    _In_ BOOLEAN UseSt2,
     _Out_ PBOOLEAN Collided
     )
 {
@@ -2413,10 +2423,10 @@ PhNeonAotMsrxClassic32(
                 B3 = vaddq_u32(ShrMacro(vmulq_u32(K3, Seed2Vec), (Shift)),    \
                                OffsetVec);                                    \
                 Dst = (uint32_t *)&Out32[Edge];                               \
-                PhNeonStorePairs32(Dst, A0, B0, UseSt2);                      \
-                PhNeonStorePairs32(Dst + 8, A1, B1, UseSt2);                  \
-                PhNeonStorePairs32(Dst + 16, A2, B2, UseSt2);                 \
-                PhNeonStorePairs32(Dst + 24, A3, B3, UseSt2);                 \
+                PhNeonStorePairs32(Dst, A0, B0, FALSE);                       \
+                PhNeonStorePairs32(Dst + 8, A1, B1, FALSE);                   \
+                PhNeonStorePairs32(Dst + 16, A2, B2, FALSE);                  \
+                PhNeonStorePairs32(Dst + 24, A3, B3, FALSE);                  \
             }                                                                 \
         }                                                                     \
         break
@@ -2431,8 +2441,7 @@ PhNeonAotMsrxBipartite(
     _In_ ULONG Seed2,
     _In_ ULONG Shift1,
     _In_ ULONG BipartiteOffset,
-    _In_ BOOLEAN Assigned16,
-    _In_ BOOLEAN UseSt2
+    _In_ BOOLEAN Assigned16
     )
 {
     EDGE Edge;
@@ -2496,8 +2505,7 @@ PhNeonAotMsrxFastRange(
     _In_ ULONG Seed1,
     _In_ ULONG Seed2,
     _In_ ULONG HalfVertices,
-    _In_ BOOLEAN Assigned16,
-    _In_ BOOLEAN UseSt2
+    _In_ BOOLEAN Assigned16
     )
 {
     EDGE Edge;
@@ -2551,44 +2559,6 @@ PhNeonAotMsrxFastRange(
                       PhNeonPackLow16Pairs(A2, B2));
             vst1q_u32((uint32_t *)&Out16[Edge + 12],
                       PhNeonPackLow16Pairs(A3, B3));
-        }
-    } else if (UseSt2 != FALSE) {
-        for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
-            uint32x4_t K0;
-            uint32x4_t K1;
-            uint32x4_t K2;
-            uint32x4_t K3;
-            uint32x4_t A0;
-            uint32x4_t B0;
-            uint32x4_t A1;
-            uint32x4_t B1;
-            uint32x4_t A2;
-            uint32x4_t B2;
-            uint32x4_t A3;
-            uint32x4_t B3;
-            uint32_t *Dst;
-
-            K0 = vld1q_u32((const uint32_t *)&Keys[Edge]);
-            K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);
-            K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);
-            K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);
-            A0 = PhNeonFastRange32(vmulq_u32(K0, Seed1Vec), RangeVec);
-            B0 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K0, Seed2Vec), RangeVec),
-                           RangeVec);
-            A1 = PhNeonFastRange32(vmulq_u32(K1, Seed1Vec), RangeVec);
-            B1 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K1, Seed2Vec), RangeVec),
-                           RangeVec);
-            A2 = PhNeonFastRange32(vmulq_u32(K2, Seed1Vec), RangeVec);
-            B2 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K2, Seed2Vec), RangeVec),
-                           RangeVec);
-            A3 = PhNeonFastRange32(vmulq_u32(K3, Seed1Vec), RangeVec);
-            B3 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K3, Seed2Vec), RangeVec),
-                           RangeVec);
-            Dst = (uint32_t *)&Out32[Edge];
-            PhNeonStorePairs32(Dst, A0, B0, TRUE);
-            PhNeonStorePairs32(Dst + 8, A1, B1, TRUE);
-            PhNeonStorePairs32(Dst + 16, A2, B2, TRUE);
-            PhNeonStorePairs32(Dst + 24, A3, B3, TRUE);
         }
     } else {
         for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
@@ -3235,7 +3205,9 @@ HashKeysNeonDispatch(
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     Table = Graph->Context->Table;
-    UseSt2 = PhNeonPreferSt2ForAssigned32();
+    UseSt2 = IsUsingAssigned16(Graph)
+        ? FALSE
+        : PhNeonPreferSt2ForAssigned32();
     PhNeonBuildSpecAndParams(Graph, Table, Variant, UseSt2, &Spec, &Params);
 
     Output = Spec.Assigned16
@@ -3273,8 +3245,7 @@ HashKeysNeonDispatch(
                                               Params.Seed1,
                                               Params.Seed2,
                                               Params.Mask,
-                                              Spec.Assigned16,
-                                              Spec.UseSt2);
+                                              Spec.Assigned16);
             } else if (Spec.Layout == PhNeonLayoutBipartite) {
                 Edge = PhNeonAotMsrxBipartite(Keys,
                                               Output,
@@ -3283,8 +3254,7 @@ HashKeysNeonDispatch(
                                               Params.Seed2,
                                               Spec.Shift1,
                                               Params.BipartiteOffset,
-                                              Spec.Assigned16,
-                                              Spec.UseSt2);
+                                              Spec.Assigned16);
             } else if (Spec.Assigned16 != FALSE) {
                 Edge = PhNeonAotMsrxClassic16(Keys,
                                               Graph->Vertex16Pairs,
@@ -3300,7 +3270,6 @@ HashKeysNeonDispatch(
                                               Params.Seed1,
                                               Params.Seed2,
                                               Spec.Shift1,
-                                              Spec.UseSt2,
                                               &Collided);
             }
             RanVector16 = TRUE;
