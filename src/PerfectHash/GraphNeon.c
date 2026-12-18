@@ -80,12 +80,6 @@ typedef enum _PH_NEON_PACK_MODE {
     PhNeonPackTrn2Gt16 = 3,
 } PH_NEON_PACK_MODE;
 
-typedef enum _PH_NEON_EXEC_MODE {
-    PhNeonExecAuto = 0,
-    PhNeonExecForceAot = 1,
-    PhNeonExecForceRawDog = 2,
-} PH_NEON_EXEC_MODE;
-
 typedef struct _PH_NEON_KERNEL_PARAMS {
     ULONG Seed1;
     ULONG Seed2;
@@ -946,7 +940,7 @@ PhNeonEmitFastRangePair4S(
 {
     //
     // Interleave both legs' widened 32x32->64 multiplies ahead of UZP2 so
-    // narrow in-order / 2-pipe cores (Cortex-A725) hide UMULL2 latency:
+    // narrow 2-pipe cores (Cortex-A725) hide UMULL2 latency:
     //   umull  v20.2d, VLeg1.2s, VRange.2s
     //   umull2 v21.2d, VLeg1.4s, VRange.4s
     //   umull  v22.2d, VLeg2.2s, VRange.2s
@@ -1708,17 +1702,19 @@ PhNeonEmitKernel(
 }
 
 //
-// Detach a snapshot before retrying failed releases.  No graph or worker
-// is retained and no OS release runs under the list lock.
+// Retry at most one older cache per graph rundown.  Append failures at
+// the tail so one persistent error cannot starve other retired caches.
+// At module unload take the entire list without waiting for the lock.
 //
 
 static SRWLOCK PhNeonRetiredLock = SRWLOCK_INIT;
-static PPH_NEON_RAWDOG_CACHE PhNeonRetiredCaches;
+static PPH_NEON_RAWDOG_CACHE PhNeonRetiredHead;
+static PPH_NEON_RAWDOG_CACHE PhNeonRetiredTail;
 
 static
 PPH_NEON_RAWDOG_CACHE
 PhNeonTakeRetiredCaches(
-    VOID
+    _In_ BOOLEAN DrainAll
     )
 {
     PPH_NEON_RAWDOG_CACHE Head;
@@ -1726,8 +1722,14 @@ PhNeonTakeRetiredCaches(
     if (!TryAcquireSRWLockExclusive(&PhNeonRetiredLock)) {
         return NULL;
     }
-    Head = PhNeonRetiredCaches;
-    PhNeonRetiredCaches = NULL;
+    Head = PhNeonRetiredHead;
+    if (DrainAll || Head == PhNeonRetiredTail) {
+        PhNeonRetiredHead = NULL;
+        PhNeonRetiredTail = NULL;
+    } else {
+        PhNeonRetiredHead = Head->Next;
+        Head->Next = NULL;
+    }
     ReleaseSRWLockExclusive(&PhNeonRetiredLock);
     return Head;
 }
@@ -1818,7 +1820,7 @@ GraphDrainNeonCaches(
     PPH_NEON_RAWDOG_CACHE Cache;
     PPH_NEON_RAWDOG_CACHE Next;
 
-    for (Cache = PhNeonTakeRetiredCaches(); Cache; Cache = Next) {
+    for (Cache = PhNeonTakeRetiredCaches(TRUE); Cache; Cache = Next) {
         Next = Cache->Next;
         PhNeonRundownArena(&Cache->Pending, FALSE);
         PhNeonRundownArena(&Cache->Arena, FALSE);
@@ -1837,10 +1839,12 @@ GraphReleaseNeonCache(
 #ifdef PH_HAS_RAWDOG_JIT
     PPH_NEON_RAWDOG_CACHE Cache;
     PPH_NEON_RAWDOG_CACHE Next;
+    BOOLEAN ReportFailure;
     BOOLEAN Released;
 
-    Next = PhNeonTakeRetiredCaches();
+    Next = PhNeonTakeRetiredCaches(FALSE);
     Cache = Graph->NeonCache;
+    ReportFailure = (Cache != NULL);
     if (Cache != NULL) {
         Graph->NeonCache = NULL;
         Cache->Next = Next;
@@ -1850,15 +1854,21 @@ GraphReleaseNeonCache(
     while (Next != NULL) {
         Cache = Next;
         Next = Cache->Next;
-        Released = PhNeonRundownArena(&Cache->Pending, TRUE);
-        if (PhNeonRundownArena(&Cache->Arena, TRUE) && Released) {
+        Released = PhNeonRundownArena(&Cache->Pending, ReportFailure);
+        if (PhNeonRundownArena(&Cache->Arena, ReportFailure) && Released) {
             PhNeonFreeCache(Cache);
         } else {
+            Cache->Next = NULL;
             AcquireSRWLockExclusive(&PhNeonRetiredLock);
-            Cache->Next = PhNeonRetiredCaches;
-            PhNeonRetiredCaches = Cache;
+            if (PhNeonRetiredTail != NULL) {
+                PhNeonRetiredTail->Next = Cache;
+            } else {
+                PhNeonRetiredHead = Cache;
+            }
+            PhNeonRetiredTail = Cache;
             ReleaseSRWLockExclusive(&PhNeonRetiredLock);
         }
+        ReportFailure = FALSE;
     }
 #else
     (VOID)Graph;
@@ -3279,7 +3289,8 @@ HashKeysNeonDispatch(
     _In_ ULONG NumberOfKeys,
     _In_reads_(NumberOfKeys) PKEY Keys,
     _In_ PH_NEON_HASH_VARIANT Variant,
-    _In_ PH_NEON_EXEC_MODE ExecMode
+    _In_ PH_NEON_EXEC_MODE ExecMode,
+    _In_ BOOLEAN UseSt2
     )
 {
     PPERFECT_HASH_TABLE Table;
@@ -3291,7 +3302,6 @@ HashKeysNeonDispatch(
     ULONG Blocks16;
     EDGE Edge;
     KEY Key;
-    BOOLEAN UseSt2;
     BOOLEAN Collided;
     BOOLEAN RanVector16;
     HRESULT Result;
@@ -3299,9 +3309,6 @@ HashKeysNeonDispatch(
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     Table = Graph->Context->Table;
-    UseSt2 = IsUsingAssigned16(Graph)
-        ? FALSE
-        : PhNeonPreferSt2ForAssigned32();
     PhNeonBuildSpecAndParams(Graph, Table, Variant, UseSt2, &Spec, &Params);
 
     Output = Spec.Assigned16
@@ -3472,52 +3479,73 @@ Finished:
     return GraphPostHashKeys(Result, Graph);
 }
 
-static
+//
+// The public solver always selects the native store policy.  The private
+// parity runner can also exercise both policies on the same ARM64 core.
+//
+
+_Use_decl_annotations_
 HRESULT
 GraphHashKeysNeonWithMode(
-    _In_ PGRAPH Graph,
-    _In_ ULONG NumberOfKeys,
-    _In_reads_(NumberOfKeys) PKEY Keys,
-    _In_ PH_NEON_EXEC_MODE ExecMode
+    PGRAPH Graph,
+    ULONG NumberOfKeys,
+    PKEY Keys,
+    PH_NEON_EXEC_MODE ExecMode,
+    PH_NEON_STORE_MODE StoreMode
     )
 {
+    BOOLEAN UseSt2;
+
+    UseSt2 = FALSE;
+    if (!IsUsingAssigned16(Graph)) {
+        UseSt2 = (StoreMode == PhNeonStoreAuto)
+            ? PhNeonPreferSt2ForAssigned32()
+            : (StoreMode == PhNeonStoreSt2);
+    }
+
     switch ((ULONG)Graph->Context->Table->HashFunctionId) {
         case PerfectHashHashMultiplyShiftRFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMultiplyShiftR,
-                                        ExecMode);
+                                        ExecMode,
+                                        UseSt2);
         case PerfectHashHashMultiplyShiftRXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMultiplyShiftRX,
-                                        ExecMode);
+                                        ExecMode,
+                                        UseSt2);
         case PerfectHashHashMulshrolate2RXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMulshrolate2RX,
-                                        ExecMode);
+                                        ExecMode,
+                                        UseSt2);
         case PerfectHashHashMulshrolate4RXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMulshrolate4RX,
-                                        ExecMode);
+                                        ExecMode,
+                                        UseSt2);
         case PerfectHashHashXorShiftMultiplyRXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonXorShiftMultiplyRX,
-                                        ExecMode);
+                                        ExecMode,
+                                        UseSt2);
         case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMultiplyXorShiftMultiplyRX,
-                                        ExecMode);
+                                        ExecMode,
+                                        UseSt2);
         default:
             return IsUsingAssigned16(Graph)
                 ? GraphHashKeys16(Graph, NumberOfKeys, Keys)
@@ -3536,7 +3564,8 @@ GraphHashKeys_NEON(
     return GraphHashKeysNeonWithMode(Graph,
                                      NumberOfKeys,
                                      Keys,
-                                     PhNeonExecAuto);
+                                     PhNeonExecAuto,
+                                     PhNeonStoreAuto);
 }
 
 _Use_decl_annotations_
@@ -3550,7 +3579,8 @@ GraphHashKeysNeonAot(
     return GraphHashKeysNeonWithMode(Graph,
                                      NumberOfKeys,
                                      Keys,
-                                     PhNeonExecForceAot);
+                                     PhNeonExecForceAot,
+                                     PhNeonStoreAuto);
 }
 
 _Use_decl_annotations_
@@ -3564,7 +3594,8 @@ GraphHashKeysNeonRawDog(
     return GraphHashKeysNeonWithMode(Graph,
                                      NumberOfKeys,
                                      Keys,
-                                     PhNeonExecForceRawDog);
+                                     PhNeonExecForceRawDog,
+                                     PhNeonStoreAuto);
 }
 
 #endif

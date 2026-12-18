@@ -172,6 +172,7 @@ TestUnmap(
 #define MAX_TEST_KEYS 80u
 #define SENTINEL_BYTE 0x9Du
 
+static PH_NEON_STORE_MODE TestStoreMode;
 static GRAPH TestGraph;
 static PERFECT_HASH_CONTEXT TestContext;
 static PERFECT_HASH_TABLE TestTable;
@@ -299,7 +300,21 @@ VerifyRunnerParity(
     memset(ActualBuffer, SENTINEL_BYTE, BufferBytes);
     Graph->VertexPairs = (PVERTEX_PAIR)ActualBuffer;
     Graph->Flags.UsedNeonHashFunction = FALSE;
-    ActualResult = Runner(Graph, Count, Keys);
+    if (TestStoreMode == PhNeonStoreAuto) {
+        ActualResult = Runner(Graph, Count, Keys);
+    } else {
+        PH_NEON_EXEC_MODE Mode;
+
+        if (Runner == GraphHashKeysNeonRawDog) {
+            Mode = PhNeonExecForceRawDog;
+        } else if (Runner == GraphHashKeysNeonAot) {
+            Mode = PhNeonExecForceAot;
+        } else {
+            Mode = PhNeonExecAuto;
+        }
+        ActualResult = GraphHashKeysNeonWithMode(Graph, Count, Keys,
+                                                 Mode, TestStoreMode);
+    }
     ExpectUsedNeon = (Count >= 4u);
 
 #ifdef PH_HAS_RAWDOG_JIT
@@ -801,7 +816,7 @@ RunMaskedCollisions(
 static
 BOOLEAN
 RunFullMatrixAndCollisionLanes(
-    VOID
+    _In_ PH_NEON_STORE_MODE StoreMode
     )
 {
     static const PERFECT_HASH_HASH_FUNCTION_ID Hashes[] = {
@@ -834,11 +849,14 @@ RunFullMatrixAndCollisionLanes(
     VERTEX_PAIR Expected[MAX_TEST_KEYS];
     ULONG HashIndex;
     ULONG LayoutIndex;
+    ULONG FirstWidth;
     ULONG Bits;
     ULONG ShiftIndex;
     ULONG RotIndex;
     ULONG CountIndex;
 
+    TestStoreMode = StoreMode;
+    FirstWidth = (StoreMode == PhNeonStoreAuto) ? 16u : 32u;
     BuildTestKeys(BaseKeys, MAX_TEST_KEYS);
 
     TestGraph.Seed1 = 0xE7DD8DA3u;
@@ -857,7 +875,7 @@ RunFullMatrixAndCollisionLanes(
             TestTable.State.UsingBipartite = (LayoutIndex >= 1);
             TestTable.State.UsingFastRange = (LayoutIndex == 2);
 
-            for (Bits = 16; Bits <= 32; Bits += 16) {
+            for (Bits = FirstWidth; Bits <= 32; Bits += 16) {
                 TestGraph.Flags.UsingAssigned16 = (Bits == 16);
 
                 if (LayoutIndex == 2) {
@@ -958,6 +976,20 @@ RunFullMatrixAndCollisionLanes(
                             }
 
 #ifdef PH_HAS_RAWDOG_JIT
+                            //
+                            // On the second encounter MultiplyShiftRX
+                            // uses a generated loop only for ST2 stores.
+                            //
+
+                            if (StoreMode != PhNeonStoreAuto &&
+                                HashId ==
+                                    PerfectHashHashMultiplyShiftRXFunctionId &&
+                                Count >= 16u && !ExecuteDenied &&
+                                TestGraph.Flags.UsedNeonRawDogKernel !=
+                                    (StoreMode == PhNeonStoreSt2)) {
+                                fprintf(stderr, "MSRX dispatch mismatch\n");
+                                return FALSE;
+                            }
                             if (!VerifyRunnerParity(GraphHashKeysNeonRawDog,
                                                     "GraphHashKeysNeonRawDog",
                                                     &TestGraph,
@@ -986,7 +1018,7 @@ RunFullMatrixAndCollisionLanes(
         TestTable.State.UsingFastRange = FALSE;
         TestTable.HashModulus = 0;
 
-        for (Bits = 16; Bits <= 32; Bits += 16) {
+        for (Bits = FirstWidth; Bits <= 32; Bits += 16) {
             SIZE_T PairSize;
 
             TestGraph.Flags.UsingAssigned16 = (Bits == 16);
@@ -1114,6 +1146,7 @@ RunFullMatrixAndCollisionLanes(
         }
     }
 
+    TestStoreMode = PhNeonStoreAuto;
     return TRUE;
 }
 
@@ -1158,7 +1191,10 @@ main(
         goto End;
     }
 #endif
-    if (!RunFullMatrixAndCollisionLanes() || !RunMaskedCollisions()) {
+    if (!RunMaskedCollisions() ||
+        !RunFullMatrixAndCollisionLanes(PhNeonStoreAuto) ||
+        !RunFullMatrixAndCollisionLanes(PhNeonStoreZip) ||
+        !RunFullMatrixAndCollisionLanes(PhNeonStoreSt2)) {
         goto End;
     }
 #ifndef PH_HAS_RAWDOG_JIT

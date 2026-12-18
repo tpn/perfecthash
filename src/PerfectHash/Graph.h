@@ -1680,8 +1680,13 @@ typedef struct _GRAPH_VTBL {
 } GRAPH_VTBL;
 typedef GRAPH_VTBL *PGRAPH_VTBL;
 
+//
+// The packed vertex pairs and the emitter's native instruction words
+// both require little-endian storage.
+//
+
 #if (defined(_MSC_VER) && defined(_M_ARM64)) || \
-    (defined(__aarch64__) && defined(__ARM_NEON))
+    (defined(__AARCH64EL__) && defined(__ARM_NEON))
 #define PH_HAS_ARM64_NEON 1
 #endif
 
@@ -2450,6 +2455,27 @@ extern GRAPH_APPLY_WEIGHTED_SEED_MASKS GraphApplyWeightedSeedMasks;
 extern GRAPH_POST_HASH_KEYS GraphPostHashKeys;
 
 #ifdef PH_HAS_ARM64_NEON
+typedef enum _PH_NEON_EXEC_MODE {
+    PhNeonExecAuto = 0,
+    PhNeonExecForceAot = 1,
+    PhNeonExecForceRawDog = 2,
+} PH_NEON_EXEC_MODE;
+
+typedef enum _PH_NEON_STORE_MODE {
+    PhNeonStoreAuto = 0,
+    PhNeonStoreZip,
+    PhNeonStoreSt2
+} PH_NEON_STORE_MODE;
+
+HRESULT
+GraphHashKeysNeonWithMode(
+    _In_ PGRAPH Graph,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) PKEY Keys,
+    _In_ PH_NEON_EXEC_MODE ExecMode,
+    _In_ PH_NEON_STORE_MODE StoreMode
+    );
+
 extern GRAPH_HASH_KEYS GraphHashKeys_NEON;
 extern GRAPH_HASH_KEYS GraphHashKeysNeonAot;
 extern GRAPH_HASH_KEYS GraphHashKeysNeonRawDog;
