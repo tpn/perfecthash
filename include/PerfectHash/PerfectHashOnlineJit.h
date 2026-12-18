@@ -962,7 +962,7 @@ typedef struct _PH_ONLINE_JIT_VERIFY {
 
 PH_ONLINE_JIT_API
 int32_t
-PhOnlineJitLookup32Batch(
+PhOnlineJitLookupExact32(
     _In_ PH_ONLINE_JIT_TABLE *Table,
     _In_reads_opt_(NumberOfKeys) const uint32_t *Keys,
     _In_ size_t NumberOfKeys,
@@ -972,7 +972,7 @@ PhOnlineJitLookup32Batch(
 
 PH_ONLINE_JIT_API
 int32_t
-PhOnlineJitLookup64Batch(
+PhOnlineJitLookupExact64(
     _In_ PH_ONLINE_JIT_TABLE *Table,
     _In_reads_opt_(NumberOfKeys) const uint64_t *Keys,
     _In_ size_t NumberOfKeys,

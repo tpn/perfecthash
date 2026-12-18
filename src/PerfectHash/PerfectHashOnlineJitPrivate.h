@@ -52,6 +52,15 @@ VOID
     _Out_opt_ uint64_t *Scratch
     );
 
+typedef
+VOID
+(*PH_PILOT_D32_FUNCTION)(
+    _In_ const void *Keys,
+    _Out_writes_(Count) uint32_t *Indexes,
+    _In_ size_t Count,
+    _Out_writes_opt_(PH_PILOT_BATCH_SCRATCH_QWORDS) uint64_t *Scratch
+    );
+
 struct PH_ONLINE_JIT_TABLE {
     PPERFECT_HASH_TABLE Table;
     struct _PH_PILOT_MPHF_TABLE *PilotTable;

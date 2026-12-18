@@ -274,8 +274,8 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     EXPECT_EQ(lookup(raw, input, n, &verify, &output), E_INVALIDARG);
   }
   const auto wrong = sizeof(Key) == 8
-      ? PhOnlineJitLookup32Batch(raw, nullptr, 0, nullptr, nullptr)
-      : PhOnlineJitLookup64Batch(raw, nullptr, 0, nullptr, nullptr);
+      ? PhOnlineJitLookupExact32(raw, nullptr, 0, nullptr, nullptr)
+      : PhOnlineJitLookupExact64(raw, nullptr, 0, nullptr, nullptr);
   EXPECT_EQ(wrong, PH_E_NOT_IMPLEMENTED);
   const PH_ONLINE_JIT_VERIFY invalid[] = {
       {size - 1, 0, count, ordered.data(), nullptr, nullptr, nullptr},
@@ -420,10 +420,10 @@ TEST(PerfectHashOnlineJitTests, CheckedBatchLayoutsAndTagCollisions) {
   for (auto flags : modes) {
     VerifyCheckedBatch<uint32_t, PH_ONLINE_JIT_ENTRY32>(
         raw, flags, PhOnlineJitCreateTable32Ex, PhOnlineJitIndex32,
-        PhOnlineJitLookup32Batch);
+        PhOnlineJitLookupExact32);
     VerifyCheckedBatch<uint64_t, PH_ONLINE_JIT_ENTRY64>(
         raw, flags, PhOnlineJitCreateTable64Ex, PhOnlineJitIndex64,
-        PhOnlineJitLookup64Batch);
+        PhOnlineJitLookupExact64);
   }
 }
 
@@ -1248,9 +1248,9 @@ TEST(PerfectHashOnlineJitTests, WideKeyMembership) {
       std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
           table(created, &PhOnlineJitReleaseTable);
       PH_DOWNSIZE_PLAN128 plan{};
-      EXPECT_EQ(PhOnlineJitLookup32Batch(created, nullptr, 0, nullptr, nullptr),
+      EXPECT_EQ(PhOnlineJitLookupExact32(created, nullptr, 0, nullptr, nullptr),
                 PH_E_NOT_IMPLEMENTED);
-      EXPECT_EQ(PhOnlineJitLookup64Batch(created, nullptr, 0, nullptr, nullptr),
+      EXPECT_EQ(PhOnlineJitLookupExact64(created, nullptr, 0, nullptr, nullptr),
                 PH_E_NOT_IMPLEMENTED);
       ASSERT_EQ(PhOnlineJitGetDownsizePlan128(created, &plan), S_OK);
       ASSERT_EQ(plan.OutputBits, pilot ? 64u : 32u);
@@ -2254,12 +2254,12 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
         // Bit zero is absent from both 64-bit member projections.
         const uint64_t probes[] = {keys64[0], keys64[0] ^ 1u};
         verify.Keys = keys64.data();
-        ASSERT_EQ(PhOnlineJitLookup64Batch(created, probes, 2, &verify,
+        ASSERT_EQ(PhOnlineJitLookupExact64(created, probes, 2, &verify,
                                            indexes.data()), S_OK);
       } else {
         const uint32_t probes[] = {keys[0], (count + 1u) * 2654435761u};
         verify.Keys = keys.data();
-        ASSERT_EQ(PhOnlineJitLookup32Batch(created, probes, 2, &verify,
+        ASSERT_EQ(PhOnlineJitLookupExact32(created, probes, 2, &verify,
                                            indexes.data()), S_OK);
       }
       EXPECT_EQ(indexes[0], 0u);
@@ -4235,7 +4235,7 @@ TEST(PerfectHashOnlineJitTests,
                               ordered.data(), nullptr, nullptr, nullptr};
     const uint32_t probes[] = {0, miss};
     uint32_t slots[2]{};
-    ASSERT_EQ(PhOnlineJitLookup32Batch(t32.get(), probes, 2, &verify, slots),
+    ASSERT_EQ(PhOnlineJitLookupExact32(t32.get(), probes, 2, &verify, slots),
               S_OK);
     EXPECT_EQ(slots[0], expected32[0]);
     EXPECT_EQ(slots[1], UINT32_MAX);

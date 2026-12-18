@@ -337,25 +337,25 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
         ]
         library.PhOnlineJitIndex64BatchPrefetch.restype = ctypes.c_int32
 
-    if hasattr(library, "PhOnlineJitLookup32Batch"):
-        library.PhOnlineJitLookup32Batch.argtypes = [
+    if hasattr(library, "PhOnlineJitLookupExact32"):
+        library.PhOnlineJitLookupExact32.argtypes = [
             _TablePointer,
             ctypes.POINTER(ctypes.c_uint32),
             ctypes.c_size_t,
             ctypes.POINTER(_PhOnlineJitVerify),
             ctypes.POINTER(ctypes.c_uint32),
         ]
-        library.PhOnlineJitLookup32Batch.restype = ctypes.c_int32
+        library.PhOnlineJitLookupExact32.restype = ctypes.c_int32
 
-    if hasattr(library, "PhOnlineJitLookup64Batch"):
-        library.PhOnlineJitLookup64Batch.argtypes = [
+    if hasattr(library, "PhOnlineJitLookupExact64"):
+        library.PhOnlineJitLookupExact64.argtypes = [
             _TablePointer,
             ctypes.POINTER(ctypes.c_uint64),
             ctypes.c_size_t,
             ctypes.POINTER(_PhOnlineJitVerify),
             ctypes.POINTER(ctypes.c_uint32),
         ]
-        library.PhOnlineJitLookup64Batch.restype = ctypes.c_int32
+        library.PhOnlineJitLookupExact64.restype = ctypes.c_int32
 
     library.PhOnlineJitReleaseTable.argtypes = [_TablePointer]
     library.PhOnlineJitReleaseTable.restype = None

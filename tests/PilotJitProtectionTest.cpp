@@ -25,6 +25,40 @@ Abstract:
 
 static thread_local bool DenyExecute;
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+static thread_local bool DisableNeon;
+extern BOOL RealHasNeon() __asm__("__real_GraphHasNeon");
+extern BOOL TestHasNeon() __asm__("__wrap_GraphHasNeon");
+
+BOOL
+TestHasNeon()
+{
+    return DisableNeon ? FALSE : RealHasNeon();
+}
+#endif
+
+//
+// Give the public dispatcher two valid leaf entries with different effects.
+// The base leaves the output untouched. The entry at +16 stores UINT32_MAX.
+//
+
+static_assert(PH_PILOT_D32_ENTRY_OFFSET == 16);
+extern "C" void PilotDispatchProbe(const void *, uint32_t *, size_t, uint64_t *);
+__asm__(".pushsection .text\n"
+        ".balign 16\n"
+        ".globl PilotDispatchProbe\n"
+        "PilotDispatchProbe:\n"
+#if defined(__x86_64__)
+        "endbr64\nret\n"
+        ".balign 16\n"
+        "endbr64\nmovl $-1, (%rsi)\nret\n"
+#elif defined(__aarch64__)
+        "hint #34\nret\n"     // bti c
+        ".balign 16\n"
+        "hint #34\nmov w9, #-1\nstr w9, [x1]\nret\n"
+#endif
+        ".popsection\n");
+
 extern int RealProtect(void *, size_t, int) __asm__("__real_mprotect");
 extern int TestProtect(void *, size_t, int) __asm__("__wrap_mprotect");
 
@@ -82,10 +116,27 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
         Owner(Table, PhOnlineJitReleaseTable);
     ASSERT_EQ(Probe(Expected), S_OK);
 
+    auto Recording = *Table;
+    Recording.PilotBatch = PilotDispatchProbe;
+    Recording.PilotHasPrefetch = TRUE;
+    uint32_t Slot = 0;
+    ASSERT_EQ(PhOnlineJitIndex32Batch(&Recording, Keys.data(), 1, &Slot), S_OK);
+    EXPECT_EQ(Slot, 0u);
+    Recording.PilotHasPrefetch = PH_PILOT_PREFETCH_D32;
+    ASSERT_EQ(PhOnlineJitIndex32Batch(&Recording, Keys.data(), 1, &Slot), S_OK);
+    EXPECT_EQ(Slot, UINT32_MAX);
+
     constexpr auto Deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
     const auto Denied = Compile(PhOnlineJitBackendAuto, Deep, true, 0);
-    ASSERT_TRUE(Denied == PH_E_SYSTEM_CALL_FAILED ||
-                Denied == PH_E_NOT_IMPLEMENTED);
+#if defined(__x86_64__)
+    const bool Supported = __builtin_cpu_supports("avx2") != 0;
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    const bool Supported = RealHasNeon() != FALSE;
+#else
+    const bool Supported = false;
+#endif
+    ASSERT_EQ(Denied, Supported ? PH_E_SYSTEM_CALL_FAILED :
+                                  PH_E_NOT_IMPLEMENTED);
     EXPECT_EQ(Table->PilotBatch, nullptr);
     EXPECT_FALSE(Table->UsePrefetchBatch);
     ASSERT_EQ(Compile(PhOnlineJitBackendAuto), S_OK);
@@ -117,17 +168,14 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
 
 #if defined(__aarch64__)
 
-// Force the integer path in this test executable, even on a NEON host.
-extern BOOL NoNeon() __asm__("__wrap_GraphHasNeon");
-
-BOOL
-NoNeon()
-{
-    return FALSE;
-}
-
 TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
 {
+#if defined(__ARM_NEON)
+    struct NeonOverride {
+        NeonOverride() { DisableNeon = true; }
+        ~NeonOverride() { DisableNeon = false; }
+    } Override;
+#endif
     PH_ONLINE_JIT_CONTEXT *Context = nullptr;
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     std::array<uint32_t, 33> Keys{}, Expected{}, Actual{};

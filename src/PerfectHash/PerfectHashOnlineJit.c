@@ -3581,15 +3581,17 @@ PhRunPilotBatch(
     _In_ size_t Count
     )
 {
-    PH_PILOT_BATCH_FUNCTION Batch;
     ULONGLONG Scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
 
-    Batch = Table->PilotBatch;
     if (Table->PilotHasPrefetch == PH_PILOT_PREFETCH_D32) {
-        Batch = (PH_PILOT_BATCH_FUNCTION)((ULONG_PTR)Batch +
-                                          PH_PILOT_D32_ENTRY_OFFSET);
+        PH_PILOT_D32_FUNCTION Deep;
+
+        Deep = (PH_PILOT_D32_FUNCTION)((ULONG_PTR)Table->PilotBatch +
+                                       PH_PILOT_D32_ENTRY_OFFSET);
+        Deep(Keys, Indexes, Count, Scratch);
+    } else {
+        Table->PilotBatch(Keys, Indexes, Count, Scratch);
     }
-    Batch(Keys, Indexes, Count, Scratch);
 }
 
 PH_ONLINE_JIT_API
@@ -5161,7 +5163,7 @@ PhLookupBatch(
 
 PH_ONLINE_JIT_API
 int32_t
-PhOnlineJitLookup32Batch(
+PhOnlineJitLookupExact32(
     _In_ PH_ONLINE_JIT_TABLE *Table,
     _In_reads_opt_(NumberOfKeys) const uint32_t *Keys,
     _In_ size_t NumberOfKeys,
@@ -5179,7 +5181,7 @@ PhOnlineJitLookup32Batch(
 
 PH_ONLINE_JIT_API
 int32_t
-PhOnlineJitLookup64Batch(
+PhOnlineJitLookupExact64(
     _In_ PH_ONLINE_JIT_TABLE *Table,
     _In_reads_opt_(NumberOfKeys) const uint64_t *Keys,
     _In_ size_t NumberOfKeys,
