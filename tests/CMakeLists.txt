@@ -441,6 +441,37 @@ if(PERFECTHASH_HAS_CUDA)
         PROPERTIES ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0"
     )
     if(TARGET PerfectHashCuda AND TARGET CUDA::cudart)
+        # Exercise both generators even when the parent uses only one.
+        if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND NOT CMAKE_CROSSCOMPILING)
+            if(CMAKE_GENERATOR MATCHES "^Ninja")
+                set(PERFECTHASH_TEST_NINJA "${CMAKE_MAKE_PROGRAM}")
+            elseif(NOT WIN32)
+                find_program(PERFECTHASH_TEST_NINJA NAMES ninja ninja-build)
+            endif()
+            if(PERFECTHASH_TEST_NINJA)
+                foreach(generator IN ITEMS "Ninja" "Ninja Multi-Config")
+                    string(TOLOWER "${generator}" suffix)
+                    string(REPLACE " " "-" suffix "${suffix}")
+                    set(test_name "perfecthash.cuda.cmake.solver-${suffix}")
+                    add_test(
+                        NAME ${test_name}
+                        COMMAND ${Python3_EXECUTABLE} -B
+                            "${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_solver_build.py"
+                            "${CMAKE_COMMAND}" "${PERFECTHASH_ROOT_DIR}"
+                            "${generator}" "${CMAKE_CUDA_COMPILER}"
+                            "-DCMAKE_MAKE_PROGRAM=${PERFECTHASH_TEST_NINJA}"
+                            "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+                            "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+                            "-DCMAKE_CUDA_HOST_COMPILER=${CMAKE_CUDA_HOST_COMPILER}"
+                            "-DCUDAToolkit_ROOT=${CUDAToolkit_LIBRARY_ROOT}"
+                    )
+                    set_tests_properties(${test_name} PROPERTIES
+                        LABELS "cuda" TIMEOUT 600 PROCESSORS 2
+                        ENVIRONMENT "CUDA_VISIBLE_DEVICES=-1")
+                endforeach()
+            endif()
+        endif()
+
         # A static client exercises plugin discovery without preloading
         # the plugin or the CUDA runtime.
         add_executable(perfecthash_cuda_pilot_loader PilotMphfCudaLoader.cpp)
