@@ -1122,10 +1122,10 @@ typedef union _GRAPH_FLAGS {
         ULONG AttemptPromotedVertices3:1;
 
         //
-        // Unused bits.
+        // The most recent NEON dispatch called a generated loop.
         //
 
-        ULONG Unused:1;
+        ULONG UsedNeonRawDogKernel:1;
     };
     LONG AsLong;
     ULONG AsULong;
@@ -2459,6 +2459,13 @@ VOID
 GraphReleaseNeonCache(
     _Inout_ PGRAPH Graph
     );
+
+#if defined(PH_WINDOWS) && defined(PH_HAS_RAWDOG_JIT)
+VOID
+GraphDrainNeonCaches(
+    VOID
+    );
+#endif
 #endif
 
 //

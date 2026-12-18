@@ -5656,6 +5656,7 @@ Return Value:
         Graph->Flags.UsedAvx2HashFunction = FALSE;
         Graph->Flags.UsedAvx512HashFunction = FALSE;
         Graph->Flags.UsedNeonHashFunction = FALSE;
+        Graph->Flags.UsedNeonRawDogKernel = FALSE;
         Graph->Flags.UsedJitHashFunction = FALSE;
         Graph->Flags.UsedAvx2MemoryCoverageFunction = FALSE;
         Graph->Vtbl->HashKeys = GraphHashKeys;

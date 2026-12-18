@@ -214,8 +214,38 @@ RunScalarReference(
     _In_ SIZE_T BufferBytes
     )
 {
+    PPERFECT_HASH_TABLE Table;
+    ULONG Shift;
+    ULONG Edge;
+
+    Table = Graph->Context->Table;
+    Shift = Graph->Seed3Bytes.Byte1 & 31u;
     memset(ScalarBuffer, SENTINEL_BYTE, BufferBytes);
     Graph->VertexPairs = (PVERTEX_PAIR)ScalarBuffer;
+
+    //
+    // The solver clamps bipartite RX shifts to keep the halves disjoint.
+    // For deliberately smaller shifts, test raw pair arithmetic including
+    // wraparound.  The solver's self-loop check assumes valid seeds.
+    //
+
+    if (Table->State.UsingBipartite && !Table->State.UsingFastRange &&
+        Table->HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        (0xFFFFFFFFu >> Shift) > Table->HashMask) {
+        for (Edge = 0; Edge < Count; Edge++) {
+            if (IsUsingAssigned16(Graph)) {
+                Graph->Vertex16Pairs[Edge].AsULong =
+                    PhChm01HashPair16(Table, Keys[Edge], &Graph->FirstSeed,
+                                      (USHORT)Table->HashMask);
+            } else {
+                Graph->VertexPairs[Edge].AsULongLong =
+                    PhChm01HashPair32(Table, Keys[Edge], &Graph->FirstSeed,
+                                      Table->HashMask);
+            }
+        }
+        return S_OK;
+    }
+
     return IsUsingAssigned16(Graph)
         ? GraphHashKeys16(Graph, Count, Keys)
         : GraphHashKeys(Graph, Count, Keys);
@@ -234,7 +264,8 @@ VerifyDeniedEmission(
     SIZE_T Index;
 
     if (Result != PH_E_SYSTEM_CALL_FAILED ||
-        Graph->Flags.UsedNeonHashFunction) {
+        Graph->Flags.UsedNeonHashFunction ||
+        Graph->Flags.UsedNeonRawDogKernel) {
         fprintf(stderr, "Incorrect forced emission status\n");
         return FALSE;
     }
@@ -272,9 +303,15 @@ VerifyRunnerParity(
     ExpectUsedNeon = (Count >= 4u);
 
 #ifdef PH_HAS_RAWDOG_JIT
-    if (ExecuteDenied && Runner == GraphHashKeysNeonRawDog && Count >= 16u) {
-        return VerifyDeniedEmission(Graph, ActualResult,
-                                    ActualBuffer, BufferBytes);
+    if (Runner == GraphHashKeysNeonRawDog && Count >= 16u) {
+        if (ExecuteDenied) {
+            return VerifyDeniedEmission(Graph, ActualResult,
+                                        ActualBuffer, BufferBytes);
+        }
+        if (!Graph->Flags.UsedNeonRawDogKernel) {
+            fprintf(stderr, "Forced runner did not call a kernel\n");
+            return FALSE;
+        }
     }
 #endif
 
@@ -488,7 +525,7 @@ SetArenaRotations(
 static
 BOOLEAN
 RunArenaTest(
-    VOID
+    _In_ BOOLEAN FailRelease
     )
 {
     static KEY LargeKeys[131072];
@@ -525,7 +562,8 @@ RunArenaTest(
                             LargeScalar,
                             LargeActual,
                             sizeof(LargeActual)) ||
-        ExecuteRequests != 1u) {
+        ExecuteRequests != 1u ||
+        !TestGraph.Flags.UsedNeonRawDogKernel) {
         fprintf(stderr, "Large-table first-use failure\n");
         return FALSE;
     }
@@ -543,6 +581,15 @@ RunArenaTest(
     for (Index = 0; Index < 67u; Index++) {
         SetArenaRotations(Index);
         DenyExecute = (Index >= 65u);
+        if (Index == 65u) {
+            //
+            // Optionally fail both the immediate discard and the first
+            // rundown attempt.  The retry must release the same arena.
+            //
+
+            Releases = 0;
+            ReleaseFailures = FailRelease ? 2u : 0u;
+        }
         for (Pass = 0; Pass < 3u; Pass++) {
             ULONG ExpectedRequests;
 
@@ -563,6 +610,12 @@ RunArenaTest(
                                     Scalar,
                                     Actual,
                                     sizeof(Actual))) {
+                return FALSE;
+            }
+            if (TestGraph.Flags.UsedNeonRawDogKernel !=
+                (Index < 65u && Pass != 0u)) {
+                fprintf(stderr, "Unexpected dispatch at %u/%u\n",
+                        (unsigned)Index, (unsigned)Pass);
                 return FALSE;
             }
             ExpectedRequests = Index + (Pass != 0u);
@@ -588,17 +641,28 @@ RunArenaTest(
         }
     }
     DenyExecute = FALSE;
+
+    //
+    // A successful discard must invalidate the cached slot.  With a
+    // failed discard the old page is still mapped, so check a miss.
+    //
+
+    SetArenaRotations(FailRelease ? 66u : 64u);
     memset(Actual, SENTINEL_BYTE, sizeof(Actual));
     if (!VerifyDeniedEmission(
             &TestGraph,
             GraphHashKeysNeonRawDog(&TestGraph, ARRAYSIZE(Keys), Keys),
             Actual,
             sizeof(Actual)) ||
-        ExecuteRequests != 66u) {
+        ExecuteRequests != 66u ||
+        Releases != (FailRelease ? 0u : 1u) ||
+        ReleaseFailures != (FailRelease ? 1u : 0u)) {
         return FALSE;
     }
     GraphReleaseNeonCache(&TestGraph);
-    return (TestGraph.NeonCache == NULL);
+    return (TestGraph.NeonCache == NULL &&
+            Releases == 1u &&
+            ReleaseFailures == 0u);
 }
 
 //
@@ -659,10 +723,80 @@ RunRetirementTest(
 End:
     ReleaseFailures = 0;
     GraphReleaseNeonCache(&Other);
+
+    //
+    // Exhaust both release attempts for each remaining arena.  Even
+    // after the graph is gone, a subsequent rundown must recover them.
+    //
+
+    if (Success) {
+        ReleaseFailures = Failures * 2u;
+    }
     GraphReleaseNeonCache(&TestGraph);
-    return (Success && Releases == 3u);
+    if (!Success || TestGraph.NeonCache != NULL ||
+        ReleaseFailures != 0u || Releases != 3u - Failures) {
+        return FALSE;
+    }
+    GraphReleaseNeonCache(&Other);
+    return (Releases == 3u);
 }
 #endif
+
+//
+// With odd keys the unmasked products differ only in the high bit.  A
+// reduced mask removes precisely that bit after either shift, producing a
+// self-loop in lane zero.  Neither high-half packing shortcut is valid.
+//
+
+static
+BOOLEAN
+RunMaskedCollisions(
+    VOID
+    )
+{
+    KEY Keys[32];
+    VERTEX_PAIR Scalar[ARRAYSIZE(Keys)];
+    VERTEX_PAIR Actual[ARRAYSIZE(Keys)];
+    BYTE Shift;
+    HRESULT Result;
+
+    BuildTestKeys(Keys, ARRAYSIZE(Keys));
+    TestGraph.Flags.UsingAssigned16 = TRUE;
+    TestTable.State.UsingBipartite = FALSE;
+    TestTable.State.UsingFastRange = FALSE;
+    TestTable.HashModulus = 0;
+    TestTable.HashFunctionId = PerfectHashHashMultiplyShiftRFunctionId;
+    TestGraph.NumberOfSeeds =
+        HashRoutineNumberOfSeeds[TestTable.HashFunctionId];
+    TestGraph.Seed1 = 0x80000001u;
+    TestGraph.Seed2 = 1u;
+    TestGraph.Seed3 = 0;
+
+    for (Shift = 16u; Shift <= 17u; Shift++) {
+        TestGraph.Seed3Bytes.Byte1 = Shift;
+        TestGraph.Seed3Bytes.Byte2 = Shift;
+        TestTable.HashMask = (Shift == 16u) ? 0x7FFFu : 0x3FFFu;
+        Result = RunScalarReference(&TestGraph, ARRAYSIZE(Keys), Keys,
+                                    Scalar, sizeof(Scalar));
+        if (Result != PH_E_GRAPH_VERTEX_COLLISION_FAILURE ||
+            !VerifyRunnerParity(GraphHashKeysNeonAot, "Masked AOT",
+                                &TestGraph, ARRAYSIZE(Keys), Keys, Result,
+                                Scalar, Actual, sizeof(Actual)) ||
+            !VerifyRunnerParity(GraphHashKeys_NEON, "Masked Auto",
+                                &TestGraph, ARRAYSIZE(Keys), Keys, Result,
+                                Scalar, Actual, sizeof(Actual))) {
+            return FALSE;
+        }
+#ifdef PH_HAS_RAWDOG_JIT
+        if (!VerifyRunnerParity(GraphHashKeysNeonRawDog, "Masked RawDog",
+                                &TestGraph, ARRAYSIZE(Keys), Keys, Result,
+                                Scalar, Actual, sizeof(Actual))) {
+            return FALSE;
+        }
+#endif
+    }
+    return TRUE;
+}
 
 static
 BOOLEAN
@@ -1016,14 +1150,15 @@ main(
 #endif
 #ifdef PH_TEST_NEON_MPROTECT
     if (!ExecuteDenied &&
-        (!RunArenaTest() ||
+        (!RunArenaTest(FALSE) ||
+         !RunArenaTest(TRUE) ||
          !RunRetirementTest(1u) ||
          !RunRetirementTest(2u))) {
         fprintf(stderr, "Arena lifetime failure\n");
         goto End;
     }
 #endif
-    if (!RunFullMatrixAndCollisionLanes()) {
+    if (!RunFullMatrixAndCollisionLanes() || !RunMaskedCollisions()) {
         goto End;
     }
 #ifndef PH_HAS_RAWDOG_JIT

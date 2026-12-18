@@ -150,6 +150,7 @@ typedef struct _PH_NEON_RAWDOG_CACHE {
     SIZE_T PageBytes;
     PH_NEON_ARENA Arena;
     PH_NEON_ARENA Pending;
+    struct _PH_NEON_RAWDOG_CACHE *Next;
     BOOLEAN Disabled;
     BYTE Reserved[7];
     PH_NEON_RAWDOG_SLOT Slots[PH_NEON_RAWDOG_CACHE_SLOTS];
@@ -1706,7 +1707,30 @@ PhNeonEmitKernel(
     PhNeonEmitWord(Buffer, 0xD65F03C0u);
 }
 
-#endif // PH_HAS_RAWDOG_JIT
+//
+// Detach a snapshot before retrying failed releases.  No graph or worker
+// is retained and no OS release runs under the list lock.
+//
+
+static SRWLOCK PhNeonRetiredLock = SRWLOCK_INIT;
+static PPH_NEON_RAWDOG_CACHE PhNeonRetiredCaches;
+
+static
+PPH_NEON_RAWDOG_CACHE
+PhNeonTakeRetiredCaches(
+    VOID
+    )
+{
+    PPH_NEON_RAWDOG_CACHE Head;
+
+    if (!TryAcquireSRWLockExclusive(&PhNeonRetiredLock)) {
+        return NULL;
+    }
+    Head = PhNeonRetiredCaches;
+    PhNeonRetiredCaches = NULL;
+    ReleaseSRWLockExclusive(&PhNeonRetiredLock);
+    return Head;
+}
 
 //
 // A nonzero size denotes an owned mapping, even at address zero.  Retain
@@ -1739,27 +1763,70 @@ PhNeonReleaseArena(
 }
 
 static
-VOID
+BOOLEAN
 PhNeonRundownArena(
-    _Inout_ PPH_NEON_ARENA Arena
+    _Inout_ PPH_NEON_ARENA Arena,
+    _In_ BOOLEAN ReportFailure
     )
 {
-    if (PhNeonReleaseArena(Arena)) {
-        return;
+    ULONG Attempt;
+
+    for (Attempt = 0; Attempt < 2; Attempt++) {
+        if (PhNeonReleaseArena(Arena)) {
+            return TRUE;
+        }
     }
-
-    //
-    // Allow one retry for a transient failure during final teardown.
-    //
-
-    if (!PhNeonReleaseArena(Arena)) {
+    if (ReportFailure) {
 #if defined(PH_WINDOWS)
         SYS_ERROR(VirtualFree);
 #else
         PH_ERROR(munmap, errno);
 #endif
     }
+    return FALSE;
 }
+
+static
+VOID
+PhNeonFreeCache(
+    _In_ PPH_NEON_RAWDOG_CACHE Cache
+    )
+{
+#if defined(PH_WINDOWS)
+    HeapFree(GetProcessHeap(), 0, Cache);
+#else
+    free(Cache);
+#endif
+}
+
+//
+// Make one last nonblocking pass at module unload.  Under the Windows
+// loader lock, avoid diagnostics and leave process exit to the OS.
+//
+
+#if defined(PH_WINDOWS)
+_Use_decl_annotations_
+#else
+static
+__attribute__((destructor))
+#endif
+VOID
+GraphDrainNeonCaches(
+    VOID
+    )
+{
+    PPH_NEON_RAWDOG_CACHE Cache;
+    PPH_NEON_RAWDOG_CACHE Next;
+
+    for (Cache = PhNeonTakeRetiredCaches(); Cache; Cache = Next) {
+        Next = Cache->Next;
+        PhNeonRundownArena(&Cache->Pending, FALSE);
+        PhNeonRundownArena(&Cache->Arena, FALSE);
+        PhNeonFreeCache(Cache);
+    }
+}
+
+#endif // PH_HAS_RAWDOG_JIT
 
 _Use_decl_annotations_
 VOID
@@ -1767,20 +1834,34 @@ GraphReleaseNeonCache(
     PGRAPH Graph
     )
 {
+#ifdef PH_HAS_RAWDOG_JIT
     PPH_NEON_RAWDOG_CACHE Cache;
+    PPH_NEON_RAWDOG_CACHE Next;
+    BOOLEAN Released;
 
+    Next = PhNeonTakeRetiredCaches();
     Cache = Graph->NeonCache;
-    if (Cache == NULL) {
-        return;
+    if (Cache != NULL) {
+        Graph->NeonCache = NULL;
+        Cache->Next = Next;
+        Next = Cache;
     }
 
-    Graph->NeonCache = NULL;
-    PhNeonRundownArena(&Cache->Pending);
-    PhNeonRundownArena(&Cache->Arena);
-#if defined(PH_WINDOWS)
-    HeapFree(GetProcessHeap(), 0, Cache);
+    while (Next != NULL) {
+        Cache = Next;
+        Next = Cache->Next;
+        Released = PhNeonRundownArena(&Cache->Pending, TRUE);
+        if (PhNeonRundownArena(&Cache->Arena, TRUE) && Released) {
+            PhNeonFreeCache(Cache);
+        } else {
+            AcquireSRWLockExclusive(&PhNeonRetiredLock);
+            Cache->Next = PhNeonRetiredCaches;
+            PhNeonRetiredCaches = Cache;
+            ReleaseSRWLockExclusive(&PhNeonRetiredLock);
+        }
+    }
 #else
-    free(Cache);
+    (VOID)Graph;
 #endif
 }
 
@@ -2019,10 +2100,10 @@ PhNeonLookupOrEmitRawDogKernel(
 
         //
         // Avoid page-permission and I-cache invalidation syscalls on one-shot
-        // random-seed CHM solving attempts for small tables.  The static AOT
-        // engine services the first encounter of a (Shift, Rot) signature, and
-        // the specialized RawDog kernel is materialized as soon as that
-        // signature repeats (or immediately when NumberOfKeys >= 131,072).
+        // random-seed CHM solving attempts for small tables.  Remember the
+        // most recent uncached signature and emit on a consecutive match.
+        // Cache hits leave the candidate alone.  Larger tables amortize
+        // emission on the first call.
         //
 
         Cache->LastCandidateKey = Spec->SpecKey;
@@ -3236,6 +3317,7 @@ HashKeysNeonDispatch(
     Result = S_OK;
 
     Graph->Flags.UsedNeonHashFunction = (VectorEnd4 != 0u);
+    Graph->Flags.UsedNeonRawDogKernel = FALSE;
     START_GRAPH_COUNTER();
 
     if (Blocks16 > 0u) {
@@ -3303,6 +3385,7 @@ HashKeysNeonDispatch(
                                          Output,
                                          Blocks16,
                                          &Params);
+                Graph->Flags.UsedNeonRawDogKernel = TRUE;
                 Edge = BlocksCompleted << 4;
                 Collided = (BlocksCompleted < Blocks16);
                 RanVector16 = TRUE;
