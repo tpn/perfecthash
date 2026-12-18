@@ -215,6 +215,9 @@ typedef struct _PH_PILOT_RING_ENTRY {
     uint32_t Reserved;
 } PH_PILOT_RING_ENTRY, *PPH_PILOT_RING_ENTRY;
 
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
 VOID
 PhPilotLocateBatch(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
@@ -223,6 +226,9 @@ PhPilotLocateBatch(
     _Out_writes_(Count) PPH_PILOT_RING_ENTRY Ring
     );
 
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
 VOID
 PhPilotResolveBatch(
     _In_ const PH_PILOT_MPHF_TABLE *Table,

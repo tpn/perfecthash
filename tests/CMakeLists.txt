@@ -68,6 +68,16 @@ if(NOT CARGO_EXECUTABLE)
     set(CARGO_EXECUTABLE "")
 endif()
 
+# The C library and C++ tests may use different architecture flags.
+# Match Graph.h's C build and only wrap a symbol the library defines.
+if(PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_IS_LINUX)
+    include(CheckSymbolExists)
+    check_symbol_exists(__ARM_NEON "" PERFECTHASH_TEST_C_HAS_NEON)
+    if(PERFECTHASH_TEST_C_HAS_NEON)
+        add_compile_definitions(PH_TEST_C_HAS_NEON)
+    endif()
+endif()
+
 add_executable(perfecthash_unit_tests
     ContextTest.c
     PerfectHashArgvTests.cpp
@@ -374,7 +384,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
     perfecthash_apply_common_definitions(perfecthash_pilot_protection_test)
     target_link_options(perfecthash_pilot_protection_test PRIVATE
         "LINKER:--wrap=mprotect")
-    if(PERFECTHASH_ARCH_ARM64)
+    if(PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_TEST_C_HAS_NEON)
         target_link_options(perfecthash_pilot_protection_test PRIVATE
             "LINKER:--wrap=GraphHasNeon")
     endif()

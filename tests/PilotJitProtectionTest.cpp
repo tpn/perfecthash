@@ -25,7 +25,7 @@ Abstract:
 
 static thread_local bool DenyExecute;
 
-#if defined(__aarch64__) && defined(__ARM_NEON)
+#if defined(PH_TEST_C_HAS_NEON)
 static thread_local bool DisableNeon;
 extern BOOL RealHasNeon() __asm__("__real_GraphHasNeon");
 extern BOOL TestHasNeon() __asm__("__wrap_GraphHasNeon");
@@ -39,7 +39,7 @@ TestHasNeon()
 
 //
 // Give the public dispatcher two valid leaf entries with different effects.
-// The base leaves the output untouched. The entry at +16 stores UINT32_MAX.
+// The base returns slot zero. The entry at +16 returns slot one.
 //
 
 static_assert(PH_PILOT_D32_ENTRY_OFFSET == 16);
@@ -49,13 +49,13 @@ __asm__(".pushsection .text\n"
         ".globl PilotDispatchProbe\n"
         "PilotDispatchProbe:\n"
 #if defined(__x86_64__)
-        "endbr64\nret\n"
+        "endbr64\nmovl $0, (%rsi)\nret\n"
         ".balign 16\n"
-        "endbr64\nmovl $-1, (%rsi)\nret\n"
+        "endbr64\nmovl $1, (%rsi)\nret\n"
 #elif defined(__aarch64__)
-        "hint #34\nret\n"     // bti c
+        "hint #34\nstr wzr, [x1]\nret\n"     // bti c
         ".balign 16\n"
-        "hint #34\nmov w9, #-1\nstr w9, [x1]\nret\n"
+        "hint #34\nmov w9, #1\nstr w9, [x1]\nret\n"
 #endif
         ".popsection\n");
 
@@ -75,6 +75,70 @@ TestProtect(
         return -1;
     }
     return RealProtect(Address, Length, Protection);
+}
+
+template <typename Key, typename Entry, typename Create, typename Batch,
+          typename Lookup>
+static void
+CheckPilotDispatch(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    Create NewTable,
+    Batch IndexBatch,
+    Lookup Exact
+    )
+{
+    PH_ONLINE_JIT_TABLE *Table = nullptr;
+    const std::array<Key, 2> Keys{17, Key(-1)};
+    std::array<uint32_t, 2> Slots{};
+    std::array<Entry, 2> Entries{};
+    PH_ONLINE_JIT_VERIFY Verify{};
+
+    ASSERT_EQ(NewTable(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
+                       Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                       &Table), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        Owner(Table, PhOnlineJitReleaseTable);
+    ASSERT_EQ(IndexBatch(Table, Keys.data(), Keys.size(), Slots.data()), S_OK);
+    for (size_t Index = 0; Index < Keys.size(); ++Index) {
+        ASSERT_LT(Slots[Index], Entries.size());
+        Entries[Slots[Index]].Key = Keys[Index];
+        Entries[Slots[Index]].Row = 100 + Slots[Index];
+    }
+    Verify.SizeOfStruct = sizeof(Verify);
+    Verify.NumberOfSlots = Entries.size();
+    Verify.Entries = Entries.data();
+
+    auto Recording = *Table;
+    Recording.PilotBatch = PilotDispatchProbe;
+    for (uint32_t Slot : {0u, 1u}) {
+        uint32_t Output = UINT32_MAX;
+
+        Recording.PilotHasPrefetch = Slot ? PH_PILOT_PREFETCH_D32 : TRUE;
+        ASSERT_EQ(IndexBatch(&Recording, Keys.data(), 1, &Output), S_OK);
+        EXPECT_EQ(Output, Slot);
+        for (const auto &EntryValue : Entries) {
+            Output = 0;
+            ASSERT_EQ(Exact(&Recording, &EntryValue.Key, 1, &Verify, &Output),
+                      S_OK);
+            EXPECT_EQ(Output, EntryValue.Key == Entries[Slot].Key ?
+                              EntryValue.Row : UINT32_MAX);
+        }
+    }
+}
+
+TEST(PerfectHashOnlineJitTests, PilotD32EntryDispatch)
+{
+    PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+
+    ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+        Client(Context, PhOnlineJitClose);
+    CheckPilotDispatch<uint32_t, PH_ONLINE_JIT_ENTRY32>(
+        Context, PhOnlineJitCreateTable32Ex, PhOnlineJitIndex32Batch,
+        PhOnlineJitLookupExact32);
+    CheckPilotDispatch<uint64_t, PH_ONLINE_JIT_ENTRY64>(
+        Context, PhOnlineJitCreateTable64Ex, PhOnlineJitIndex64Batch,
+        PhOnlineJitLookupExact64);
 }
 
 TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
@@ -116,21 +180,11 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
         Owner(Table, PhOnlineJitReleaseTable);
     ASSERT_EQ(Probe(Expected), S_OK);
 
-    auto Recording = *Table;
-    Recording.PilotBatch = PilotDispatchProbe;
-    Recording.PilotHasPrefetch = TRUE;
-    uint32_t Slot = 0;
-    ASSERT_EQ(PhOnlineJitIndex32Batch(&Recording, Keys.data(), 1, &Slot), S_OK);
-    EXPECT_EQ(Slot, 0u);
-    Recording.PilotHasPrefetch = PH_PILOT_PREFETCH_D32;
-    ASSERT_EQ(PhOnlineJitIndex32Batch(&Recording, Keys.data(), 1, &Slot), S_OK);
-    EXPECT_EQ(Slot, UINT32_MAX);
-
     constexpr auto Deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
     const auto Denied = Compile(PhOnlineJitBackendAuto, Deep, true, 0);
 #if defined(__x86_64__)
     const bool Supported = __builtin_cpu_supports("avx2") != 0;
-#elif defined(__aarch64__) && defined(__ARM_NEON)
+#elif defined(PH_TEST_C_HAS_NEON)
     const bool Supported = RealHasNeon() != FALSE;
 #else
     const bool Supported = false;
@@ -170,7 +224,7 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
 
 TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
 {
-#if defined(__ARM_NEON)
+#if defined(PH_TEST_C_HAS_NEON)
     struct NeonOverride {
         NeonOverride() { DisableNeon = true; }
         ~NeonOverride() { DisableNeon = false; }

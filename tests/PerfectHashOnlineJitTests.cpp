@@ -149,7 +149,8 @@ static bool SupportsPilotD32(PH_ONLINE_JIT_MAX_ISA cap) {
   return __builtin_cpu_supports("avx2") != 0;
 #endif
 #elif (defined(_MSC_VER) && defined(_M_ARM64)) || \
-    (defined(__aarch64__) && defined(__ARM_NEON))
+    (defined(__aarch64__) && defined(PH_TEST_C_HAS_NEON)) || \
+    (defined(__aarch64__) && !defined(__linux__) && defined(__ARM_NEON))
   if (cap >= PhOnlineJitMaxIsaAvx && cap <= PhOnlineJitMaxIsaAvx512) {
     return false;
   }
@@ -288,7 +289,15 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     EXPECT_EQ(lookup(raw, input, 1, &bad, &output), E_INVALIDARG);
   }
 
-  if ((flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) && sizeof(Key) == 4) {
+  struct ExtendedVerifier {
+    PH_ONLINE_JIT_VERIFY base;
+    uint64_t extra;
+  } extended{verify, 0};
+  extended.base.SizeOfStruct = sizeof(extended);
+  ASSERT_EQ(lookup(raw, input, 1, &extended.base, &output), S_OK);
+  EXPECT_EQ(output, expected_slots[0]);
+
+  if (flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) {
     // Locate a miss beyond the last slot. Put the end of each verification
     // array directly against a guard page to catch out-of-range loads.
     SYSTEM_INFO system{};
@@ -296,7 +305,8 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     const size_t page = system.dwPageSize;
     Key miss = 0;
     uint32_t slot = 0;
-    for (; miss < 65536; ++miss) {
+    for (uint64_t i = 0; i < 65536; ++i) {
+      miss = static_cast<Key>(sizeof(Key) == 8 ? i << 20 : i);
       ASSERT_GE(index(raw, miss, &slot), 0);
       if (slot >= count && slot - count < page / sizeof(Entry)) {
         break;
@@ -304,15 +314,15 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     }
     ASSERT_GE(slot, count);
     ASSERT_LT(slot - count, page / sizeof(Entry));
-    ASSERT_GE(page, count * sizeof(Entry));
+    ASSERT_GE(2 * page, count * sizeof(Entry));
     auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
     std::unique_ptr<BYTE, decltype(release)> memory(
         static_cast<BYTE *>(VirtualAlloc(
-            nullptr, 4 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
+            nullptr, 5 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
         release);
     ASSERT_NE(memory, nullptr);
     DWORD old = 0;
-    auto *end = memory.get() + page;
+    auto *end = memory.get() + 2 * page;
     auto *tag_end = end + 2 * page;
     ASSERT_TRUE(VirtualProtect(end, page, PAGE_NOACCESS, &old));
     ASSERT_TRUE(VirtualProtect(tag_end, page, PAGE_NOACCESS, &old));
@@ -323,9 +333,14 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     PH_ONLINE_JIT_VERIFY guarded{size, 0, count, nullptr, nullptr, packed, tag};
     for (bool tagged : {false, true}) {
       guarded.Tags = tagged ? tag : nullptr;
-      output = 0;
-      ASSERT_EQ(lookup(raw, &miss, 1, &guarded, &output), S_OK);
-      EXPECT_EQ(output, UINT32_MAX);
+      std::array<Key, 97> misses;
+      std::array<uint32_t, 97> results{};
+      misses.fill(miss);
+      ASSERT_EQ(lookup(raw, misses.data(), misses.size(), &guarded,
+                       results.data()), S_OK);
+      for (auto result : results) {
+        EXPECT_EQ(result, UINT32_MAX);
+      }
     }
   }
 
@@ -3473,7 +3488,7 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
     EXPECT_EQ(output, expected);
   }
 #else
-  // End both arrays immediately before inaccessible pages. Test every
+  // Guard both arrays and scratch with inaccessible pages. Test every
   // remainder modulo 16 at naturally aligned, often non-vector-aligned bases.
   SYSTEM_INFO info = {};
   GetSystemInfo(&info);
@@ -3482,13 +3497,19 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
   auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
   std::unique_ptr<BYTE, decltype(release)> memory(
       static_cast<BYTE *>(VirtualAlloc(
-          nullptr, 4 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
+          nullptr, 6 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
       release);
   ASSERT_NE(memory, nullptr);
   DWORD old = 0;
   ASSERT_TRUE(VirtualProtect(memory.get() + page, page, PAGE_NOACCESS, &old));
   ASSERT_TRUE(VirtualProtect(memory.get() + 3 * page, page, PAGE_NOACCESS,
                              &old));
+
+  ASSERT_TRUE(VirtualProtect(memory.get() + 5 * page, page, PAGE_NOACCESS,
+                             &old));
+  ASSERT_GE(page, sizeof(uint64_t) * PH_PILOT_BATCH_SCRATCH_QWORDS);
+  auto *scratch = reinterpret_cast<uint64_t *>(memory.get() + 5 * page) -
+                  PH_PILOT_BATCH_SCRATCH_QWORDS;
 
   const auto caps = {PhOnlineJitMaxIsaAuto, PhOnlineJitMaxIsaAvx,
                      PhOnlineJitMaxIsaAvx2, PhOnlineJitMaxIsaAvx512,
@@ -3536,7 +3557,6 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
         }
 #endif
         EXPECT_EQ(raw->UsePrefetchBatch != FALSE, flag != 0);
-        uint64_t scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
         auto native = raw->PilotBatch;
         if (flag == deep) {
           ASSERT_EQ(raw->PilotHasPrefetch, PH_PILOT_PREFETCH_D32);

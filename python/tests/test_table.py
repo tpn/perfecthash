@@ -232,7 +232,7 @@ def test_exact_lookup_verifier_and_rows(bits: int) -> None:
         keys,
         compact_pilot=True,
         keys_are_sorted=True,
-        key_size_bytes=ct.sizeof(key_type),
+        key_size_bytes=4 if bits == 32 else 8,
         compile_jit=False,
     ) as table:
         lookup = getattr(table._library, f"PhOnlineJitLookupExact{bits}")

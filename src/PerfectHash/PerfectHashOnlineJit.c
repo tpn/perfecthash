@@ -3573,6 +3573,24 @@ PhDispatchOnlineJitVectorChunk(
 //
 
 static
+DECLSPEC_NOINLINE
+VOID
+PhRunPilotD32Batch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ const void *Keys,
+    _Out_writes_(Count) uint32_t *Indexes,
+    _In_ size_t Count
+    )
+{
+    PH_PILOT_D32_FUNCTION Deep;
+    uint64_t Scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
+
+    Deep = (PH_PILOT_D32_FUNCTION)((ULONG_PTR)Table->PilotBatch +
+                                   PH_PILOT_D32_ENTRY_OFFSET);
+    Deep(Keys, Indexes, Count, Scratch);
+}
+
+static
 VOID
 PhRunPilotBatch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -3581,16 +3599,16 @@ PhRunPilotBatch(
     _In_ size_t Count
     )
 {
-    ULONGLONG Scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
-
     if (Table->PilotHasPrefetch == PH_PILOT_PREFETCH_D32) {
-        PH_PILOT_D32_FUNCTION Deep;
-
-        Deep = (PH_PILOT_D32_FUNCTION)((ULONG_PTR)Table->PilotBatch +
-                                       PH_PILOT_D32_ENTRY_OFFSET);
-        Deep(Keys, Indexes, Count, Scratch);
+        PhRunPilotD32Batch(Table, Keys, Indexes, Count);
     } else {
+#if defined(_M_X64) || defined(__x86_64__)
+        uint64_t Scratch[3 * 16];
+
         Table->PilotBatch(Keys, Indexes, Count, Scratch);
+#else
+        Table->PilotBatch(Keys, Indexes, Count, NULL);
+#endif
     }
 }
 
