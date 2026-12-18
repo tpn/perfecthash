@@ -194,6 +194,52 @@ PhChm01ComputeInitialFastRangeVertices(
     return (Half << 1ULL);
 }
 
+//
+// Computes a cache-set-skewed FastRange vertex count (2 * HalfVertices) such
+// that Bank 2 starts at an odd +33 cache-line (2,112-byte = half-L1d + 1 set)
+// offset mod 4,096 relative to Bank 1 whenever total assignment storage exceeds
+// 32 KiB (L1d capacity).  Adjusting HalfVertices directly avoids introducing
+// an unindexed gap between Bank 1 [0, Half) and Bank 2 [Half, 2 * Half) while
+// growing each bank by less than one 4 KiB page.
+//
+// N.B. Staged as an opt-in helper (exercised by tests/GraphKeysSubsetTest.c)
+//      rather than replacing PhChm01ComputeInitialFastRangeVertices by default
+//      so persisted .pht1 table dimensions and pinned benchmark seeds remain
+//      unchanged.
+//
+
+FORCEINLINE
+ULONGLONG
+PhChm01ComputeCacheSkewedFastRangeVertices(
+    _In_ ULONG NumberOfKeys,
+    _In_ BOOLEAN UsingAssigned16
+    )
+{
+    ULONGLONG TotalVertices;
+    ULONGLONG Half;
+    ULONGLONG MinSkewHalf;
+    ULONGLONG PageElements;
+    ULONGLONG TargetResidue;
+    ULONGLONG CurrentResidue;
+
+    TotalVertices = PhChm01ComputeInitialFastRangeVertices(NumberOfKeys);
+    Half = TotalVertices >> 1ULL;
+    MinSkewHalf = UsingAssigned16 ? 8192ULL : 4096ULL;
+    PageElements = UsingAssigned16 ? 2048ULL : 1024ULL;
+    TargetResidue = UsingAssigned16 ? 1056ULL : 528ULL;
+
+    if (Half > MinSkewHalf) {
+        CurrentResidue = Half & (PageElements - 1ULL);
+        if (CurrentResidue <= TargetResidue) {
+            Half += (TargetResidue - CurrentResidue);
+        } else {
+            Half += (PageElements - CurrentResidue + TargetResidue);
+        }
+    }
+
+    return (Half << 1ULL);
+}
+
 FORCEINLINE
 ULONGLONG
 PhChm01GrowFastRangeVertices(

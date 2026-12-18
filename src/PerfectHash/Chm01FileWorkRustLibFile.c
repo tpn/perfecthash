@@ -452,8 +452,8 @@ SaveRustLibFileChm01(
         }
         OUTPUT_RAW("    let v1 = (((u1 as u64) * (HASH_MASK as u64)) >> 32) as usize;\n");
         OUTPUT_RAW("    let v2 = (HASH_MASK as usize) + ((((u2 as u64) * (HASH_MASK as u64)) >> 32) as usize);\n");
-        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[v1] as u32;\n");
         OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[v2] as u32;\n");
+        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[v1] as u32;\n");
         OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
     } else if (Table->State.UsingBipartite != FALSE) {
         OUTPUT_RAW("    let half = (HASH_MASK as usize) + 1;\n");
@@ -483,8 +483,8 @@ SaveRustLibFileChm01(
             OUTPUT_RAW("    let v1 = (rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4) >> SEED3_BYTE1) as usize;\n");
             OUTPUT_RAW("    let v2 = half + ((rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3).wrapping_mul(SEED5) >> SEED3_BYTE1) as usize);\n");
         }
-        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[v1] as u32;\n");
         OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[v2] as u32;\n");
+        OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[v1] as u32;\n");
         OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
     } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
         OUTPUT_RAW("    let mut vertex1: KeyType = "

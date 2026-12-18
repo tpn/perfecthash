@@ -1869,10 +1869,10 @@ PhEmitOnlineCudaSource(
                "    original_key_type key, const table_data_type* table) "
                "noexcept {\n");
     OUTPUT_RAW("    const slot_pair_type slots = slot_pair_from_key(key);\n");
-    OUTPUT_RAW("    const uint32_t value_low = "
-               "static_cast<uint32_t>(table[slots.first]);\n");
     OUTPUT_RAW("    const uint32_t value_high = "
                "static_cast<uint32_t>(table[slots.second]);\n");
+    OUTPUT_RAW("    const uint32_t value_low = "
+               "static_cast<uint32_t>(table[slots.first]);\n");
     OUTPUT_RAW("    return static_cast<uint32_t>("
                "(value_low + value_high) & index_mask);\n");
     OUTPUT_RAW("}\n\n");
@@ -1882,10 +1882,10 @@ PhEmitOnlineCudaSource(
                "                      const table_data_type* global_table) "
                "noexcept {\n");
     OUTPUT_RAW("    const slot_pair_type slots = slot_pair_from_key(key);\n");
-    OUTPUT_RAW("    const uint32_t value_low =\n"
-               "        load_global_table_value(global_table, slots.first);\n");
     OUTPUT_RAW("    const uint32_t value_high =\n"
                "        load_global_table_value(global_table, slots.second);\n");
+    OUTPUT_RAW("    const uint32_t value_low =\n"
+               "        load_global_table_value(global_table, slots.first);\n");
     OUTPUT_RAW("    return static_cast<uint32_t>("
                "(value_low + value_high) & index_mask);\n");
     OUTPUT_RAW("}\n\n");
@@ -2005,17 +2005,17 @@ PhEmitOnlineCudaSource(
                    "                 item < kItemsPerThread; ++item) {\n");
         OUTPUT_RAW("                if constexpr (!has_embedded_table_data ||\n"
                    "                              (PERFECTHASH_CUDA_EMBEDDED_TABLE_IS_GLOBAL != 0)) {\n");
-        OUTPUT_RAW("                    low_vals[item] =\n"
-                   "                        load_global_table_value("
-                   "tbl, local_slots[item].first);\n");
         OUTPUT_RAW("                    high_vals[item] =\n"
                    "                        load_global_table_value("
                    "tbl, local_slots[item].second);\n");
+        OUTPUT_RAW("                    low_vals[item] =\n"
+                   "                        load_global_table_value("
+                   "tbl, local_slots[item].first);\n");
         OUTPUT_RAW("                } else {\n");
-        OUTPUT_RAW("                    low_vals[item] = static_cast<uint32_t>("
-                   "tbl[local_slots[item].first]);\n");
         OUTPUT_RAW("                    high_vals[item] = static_cast<uint32_t>("
                    "tbl[local_slots[item].second]);\n");
+        OUTPUT_RAW("                    low_vals[item] = static_cast<uint32_t>("
+                   "tbl[local_slots[item].first]);\n");
         OUTPUT_RAW("                }\n");
         OUTPUT_RAW("            }\n");
         OUTPUT_RAW("            #pragma unroll\n");

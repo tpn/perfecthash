@@ -958,6 +958,349 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     EXPECT_LT(rank, 1.0);
   }
 
+  // Endpoint-true HardwareLocalityScore CLI parsing + double CSV formatting,
+  // integer endpoint selection + disjoint-bank early exit, validation
+  // rejections, and rejected-request context reuse.
+  {
+    const auto hwOut = tableOut.parent_path() / "single_hw_locality";
+    std::filesystem::create_directories(hwOut);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
+             "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--FindBestGraph",
+             "--BestCoverageType=HighestHardwareLocalityScore",
+             "--BestCoverageAttempts=1"}));
+    const auto [headers, row] = parseFirstCsv(hwOut);
+    ASSERT_EQ(headers.size(), row.size());
+    std::string bestStr;
+    for (size_t i = 0; i < headers.size(); ++i) {
+      if (headers[i] == "BestGraph1_Value") {
+        bestStr = row[i];
+      }
+    }
+    ASSERT_NE(std::string::npos, bestStr.find('.'));
+    EXPECT_GT(std::stod(bestStr), 0.0);
+
+    // Integer endpoint predicate + disjoint-bank early exit: on aligned
+    // Bipartite/FastRange, SameCacheLine is provably 0, so
+    // HighestNumberOfKeysWithVerticesMappingToSameCacheLine with
+    // --BestCoverageAttempts=2 must stop after the first optimal graph instead
+    // of spinning forever waiting for a second improvement.
+    const auto sameLineOut = tableOut.parent_path() / "single_same_line_bipartite";
+    std::filesystem::create_directories(sameLineOut);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), sameLineOut.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
+             "--BestCoverageType="
+             "HighestNumberOfKeysWithVerticesMappingToSameCacheLine",
+             "--BestCoverageAttempts=2"}));
+    const auto [sameHeaders, sameRow] = parseFirstCsv(sameLineOut);
+    ASSERT_EQ(sameHeaders.size(), sameRow.size());
+    std::string sameBest1;
+    std::string newBestCount;
+    for (size_t i = 0; i < sameHeaders.size(); ++i) {
+      if (sameHeaders[i] == "BestGraph1_Value") {
+        sameBest1 = sameRow[i];
+      } else if (sameHeaders[i] == "NewBestGraphCount") {
+        newBestCount = sameRow[i];
+      }
+    }
+    EXPECT_EQ("0", sameBest1);
+    EXPECT_EQ("1", newBestCount);
+
+    // Reject --KeysSubset and --GraphImpl=1|2 --DoNotHashAllKeysFirst on
+    // active endpoint predicates, while permitting disabled/below-threshold
+    // first-graph-wins solves without crashing.
+    EXPECT_EQ(
+        PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
+             "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--FindBestGraph",
+             "--BestCoverageType="
+             "HighestNumberOfKeysWithVerticesMappingToSameCacheLine",
+             "--BestCoverageAttempts=1", "--KeysSubset=1,2"}));
+    for (const char *impl : {"--GraphImpl=1", "--GraphImpl=2"}) {
+      EXPECT_EQ(
+          PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
+               "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo", impl,
+               "--DoNotHashAllKeysFirst", "--FindBestGraph",
+               "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+               "--BestCoverageAttempts=1"}));
+      // Below MinNumberOfKeysForFindBestGraph disables FindBestGraph cleanly.
+      const auto belowOut =
+          tableOut.parent_path() / (std::string("below_thresh_") + (impl + 12));
+      std::filesystem::create_directories(belowOut);
+      EXPECT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", keysPath.string(), belowOut.string(),
+               "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+               "--SkipTestAfterCreate", impl, "--DoNotHashAllKeysFirst",
+               "--FindBestGraph", "--MinNumberOfKeysForFindBestGraph=100000",
+               "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+               "--BestCoverageAttempts=1"}));
+    }
+    // --BestCoverageType (with or without --BestCoverageTargetValue) without
+    // --FindBestGraph also runs first-graph-wins without trapping.
+    const auto noFbgOut = tableOut.parent_path() / "no_fbg_graphimpl1";
+    std::filesystem::create_directories(noFbgOut);
+    EXPECT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), noFbgOut.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--GraphImpl=1",
+             "--DoNotHashAllKeysFirst",
+             "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines"}));
+    for (const char *impl : {"--GraphImpl=1", "--GraphImpl=2"}) {
+      const auto noFbgTargetOut =
+          tableOut.parent_path() /
+          (std::string("no_fbg_target_") + (impl[12] == '1' ? "1" : "2"));
+      std::filesystem::create_directories(noFbgTargetOut);
+      EXPECT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", keysPath.string(), noFbgTargetOut.string(),
+               "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+               "--SkipTestAfterCreate", impl, "--DoNotHashAllKeysFirst",
+               "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+               "--BestCoverageTargetValue=1000000"}));
+    }
+
+    // 4-key one-cache-line table, 3-key 32-bit two-cache-line disjoint-bank
+    // FastRange table, and 32-key / 512-key ClassicPow2 windowed optimum
+    // cases: proven theoretical bounds must stop solving without exhausting
+    // --MaxAttempts=256.
+    auto expectSolvedCountBetween = [&](const std::filesystem::path &dir,
+                                        unsigned long long minSolved,
+                                        unsigned long long maxSolved) {
+      const auto [hdrs, vals] = parseFirstCsv(dir);
+      ASSERT_EQ(hdrs.size(), vals.size());
+      bool sawSolved = false;
+      for (size_t i = 0; i < hdrs.size(); ++i) {
+        if (hdrs[i] == "SuccessfulAttempts") {
+          sawSolved = true;
+          const auto solved = std::stoull(vals[i]);
+          EXPECT_GE(solved, minSolved);
+          EXPECT_LE(solved, maxSolved);
+        }
+      }
+      EXPECT_TRUE(sawSolved);
+    };
+    const auto tinyKeysPath = tableOut.parent_path() / "Tiny4.keys";
+    {
+      const uint32_t tinyKeys[4] = {1u, 3u, 5u, 7u};
+      std::ofstream tinyOut(tinyKeysPath, std::ios::binary);
+      tinyOut.write(reinterpret_cast<const char *>(tinyKeys), sizeof(tinyKeys));
+      ASSERT_TRUE(tinyOut.good());
+    }
+    for (const char *pred :
+         {"--BestCoverageType="
+          "LowestNumberOfKeysWithVerticesMappingToSameCacheLine",
+          "--BestCoverageType=LowestWindowedEndpointCacheLines"}) {
+      const auto tinyOutDir =
+          tableOut.parent_path() /
+          (std::string("tiny_oneline_") +
+           (std::string(pred).find("Window") != std::string::npos ? "win"
+                                                                  : "same"));
+      std::filesystem::create_directories(tinyOutDir);
+      ASSERT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", tinyKeysPath.string(), tinyOutDir.string(),
+               "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+               "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
+               "--MinNumberOfKeysForFindBestGraph=1", pred,
+               "--BestCoverageAttempts=2", "--MaxAttempts=256"}));
+      expectSolvedCountBetween(tinyOutDir, 1ULL, 1ULL);
+    }
+    const auto tiny3KeysPath = tableOut.parent_path() / "Tiny3.keys";
+    {
+      const uint32_t tiny3Keys[3] = {1u, 3u, 5u};
+      std::ofstream tiny3Out(tiny3KeysPath, std::ios::binary);
+      tiny3Out.write(reinterpret_cast<const char *>(tiny3Keys),
+                     sizeof(tiny3Keys));
+      ASSERT_TRUE(tiny3Out.good());
+    }
+    for (const char *pred :
+         {"--BestCoverageType=LowestWindowedEndpointCacheLines",
+          "--BestCoverageType=HighestHardwareLocalityScore"}) {
+      const auto tiny2LineOutDir =
+          tableOut.parent_path() /
+          (std::string("tiny_twoline32_") +
+           (std::string(pred).find("Window") != std::string::npos ? "win"
+                                                                  : "hw"));
+      std::filesystem::create_directories(tiny2LineOutDir);
+      ASSERT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", tiny3KeysPath.string(),
+               tiny2LineOutDir.string(), "Chm01", "MultiplyShiftR", "And", "1",
+               "--Silent", "--NoFileIo", "--SkipTestAfterCreate",
+               "--UseFastRange", "--DoNotTryUseHash16Impl", "--FindBestGraph",
+               "--MinNumberOfKeysForFindBestGraph=1", pred,
+               "--BestCoverageAttempts=2", "--MaxAttempts=256"}));
+      expectSolvedCountBetween(tiny2LineOutDir, 1ULL, 1ULL);
+    }
+    const auto keys32Path = tableOut.parent_path() / "Classic32.keys";
+    {
+      uint32_t keys32[32];
+      for (uint32_t i = 0; i < 32u; ++i) {
+        keys32[i] = i + 1u;
+      }
+      std::ofstream out32(keys32Path, std::ios::binary);
+      out32.write(reinterpret_cast<const char *>(keys32), sizeof(keys32));
+      ASSERT_TRUE(out32.good());
+    }
+    for (const char *pred :
+         {"--BestCoverageType=LowestWindowedEndpointCacheLines",
+          "--BestCoverageType=HighestWindowedEndpointCacheLines"}) {
+      const auto out32Dir =
+          tableOut.parent_path() /
+          (std::string("classic32_") +
+           (std::string(pred).find("Lowest") != std::string::npos ? "low"
+                                                                  : "high"));
+      std::filesystem::create_directories(out32Dir);
+      ASSERT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", keys32Path.string(), out32Dir.string(),
+               "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+               "--SkipTestAfterCreate", "--FindBestGraph",
+               "--MinNumberOfKeysForFindBestGraph=1", pred,
+               "--BestCoverageAttempts=2", "--MaxAttempts=256"}));
+      expectSolvedCountBetween(out32Dir, 1ULL, 1ULL);
+    }
+    const auto keys512Path = tableOut.parent_path() / "Classic512.keys";
+    {
+      uint32_t keys512[512];
+      for (uint32_t i = 0; i < 512u; ++i) {
+        keys512[i] = i + 1u;
+      }
+      std::ofstream out512(keys512Path, std::ios::binary);
+      out512.write(reinterpret_cast<const char *>(keys512), sizeof(keys512));
+      ASSERT_TRUE(out512.good());
+    }
+    const auto out512Dir = tableOut.parent_path() / "classic512_high_win";
+    std::filesystem::create_directories(out512Dir);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keys512Path.string(), out512Dir.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--FindBestGraph",
+             "--BestCoverageType=HighestWindowedEndpointCacheLines",
+             "--BestCoverageAttempts=2", "--MaxAttempts=256"}));
+    expectSolvedCountBetween(out512Dir, 1ULL, 16ULL);
+
+    // Exercise real GraphLoadInfo scratch allocation across a 32-bit solver
+    // (--DoNotTryUseHash16Impl) and a mixed-width 33,000-key FastRange solve
+    // (32-bit VertexPairs + 16-bit emitted table).
+    const auto wide32Out = tableOut.parent_path() / "wide32_endpoint";
+    std::filesystem::create_directories(wide32Out);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), wide32Out.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--DoNotTryUseHash16Impl",
+             "--FindBestGraph",
+             "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+             "--BestCoverageAttempts=1"}));
+    const auto mixedKeysPath = tableOut.parent_path() / "Mixed33000.keys";
+    {
+      std::vector<uint32_t> mixedKeys(33000);
+      for (uint32_t i = 0; i < 33000u; ++i) {
+        mixedKeys[i] = (i + 1u) * 3u;
+      }
+      std::ofstream mixedFile(mixedKeysPath, std::ios::binary);
+      mixedFile.write(reinterpret_cast<const char *>(mixedKeys.data()),
+                      static_cast<std::streamsize>(mixedKeys.size() *
+                                                   sizeof(uint32_t)));
+      ASSERT_TRUE(mixedFile.good());
+    }
+    const auto mixedOut = tableOut.parent_path() / "mixed33000_fastrange";
+    std::filesystem::create_directories(mixedOut);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", mixedKeysPath.string(), mixedOut.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
+             "--BestCoverageType=LowestWindowedEndpointCacheLines",
+             "--BestCoverageAttempts=1"}));
+
+    // Rejected double-target request followed by integer endpoint request on
+    // the same reused context_ must not retain the stale double target.
+    ASSERT_NO_FATAL_FAILURE(OpenRetryTable(keysPath));
+    ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+    auto retryVtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+    ULONG subsetValues[] = {1, 2};
+    PERFECT_HASH_TABLE_CREATE_PARAMETER retryParams[3] = {};
+    retryParams[0].Id = TableCreateParameterBestCoverageTypeId;
+    retryParams[0].AsBestCoverageType =
+        BestCoverageTypeHighestHardwareLocalityScoreId;
+    retryParams[1].Id = TableCreateParameterBestCoverageTargetValueId;
+    retryParams[1].AsDouble = 1234.5;
+    retryParams[2].Id = TableCreateParameterKeysSubsetId;
+    retryParams[2].AsKeysSubset.Values = subsetValues;
+    retryParams[2].AsKeysSubset.NumberOfValues = 2;
+    retryParams[2].AsKeysSubset.ValueSizeInBytes = sizeof(ULONG);
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS retryParameters = {};
+    retryParameters.SizeOfStruct = sizeof(retryParameters);
+    retryParameters.NumberOfElements = 3;
+    retryParameters.Params = retryParams;
+    retryParameters.Flags.HasBestCoverageTargetValue = TRUE;
+    PERFECT_HASH_TABLE_CREATE_FLAGS retryFlags = {};
+    retryFlags.NoFileIo = TRUE;
+    retryFlags.Quiet = TRUE;
+    retryFlags.HashAllKeysFirst = TRUE;
+    retryFlags.FindBestGraph = TRUE;
+    retryFlags.DisableCsvOutputFile = TRUE;
+    EXPECT_EQ(
+        PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+        retryVtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                          PerfectHashHashMultiplyShiftRFunctionId,
+                          PerfectHashAndMaskFunctionId, retryKeys_,
+                          &retryFlags, &retryParameters));
+
+    retryParams[0].AsBestCoverageType =
+        BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId;
+    retryParams[1] = {};
+    retryParams[1].Id = TableCreateParameterBestCoverageAttemptsId;
+    retryParams[1].AsULongLong = 1;
+    retryParameters.NumberOfElements = 2;
+    retryParameters.Flags.HasBestCoverageTargetValue = FALSE;
+    EXPECT_EQ(
+        S_OK,
+        retryVtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                          PerfectHashHashMultiplyShiftRFunctionId,
+                          PerfectHashAndMaskFunctionId, retryKeys_,
+                          &retryFlags, &retryParameters));
+    EXPECT_EQ(S_OK, retryVtbl->Test(retryTable_, retryKeys_, FALSE));
+  }
+
   // Bulk-create CSV with native Assigned16 + HighestGpuSectorRank.
   ASSERT_EQ(
       S_OK,

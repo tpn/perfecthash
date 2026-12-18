@@ -658,10 +658,10 @@ SaveCudaSourceFileChm01(
                "const table_data_type* table) noexcept {\n");
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
     OUTPUT_RAW("        const slot_pair_type slots = slot_pair_from_key(key);\n");
-    OUTPUT_RAW("        const std::uint32_t value_low =\n"
-               "            static_cast<std::uint32_t>(table[slots.first]);\n");
     OUTPUT_RAW("        const std::uint32_t value_high =\n"
                "            static_cast<std::uint32_t>(table[slots.second]);\n");
+    OUTPUT_RAW("        const std::uint32_t value_low =\n"
+               "            static_cast<std::uint32_t>(table[slots.first]);\n");
     OUTPUT_RAW("        return static_cast<std::uint32_t>("
                "(value_low + value_high) & index_mask);\n");
     OUTPUT_RAW("    }\n");
@@ -676,12 +676,12 @@ SaveCudaSourceFileChm01(
                "noexcept {\n");
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
     OUTPUT_RAW("        const slot_pair_type slots = slot_pair_from_key(key);\n");
-    OUTPUT_RAW("        const std::uint32_t value_low =\n"
-               "            load_global_table_value(global_table, "
-               "slots.first);\n");
     OUTPUT_RAW("        const std::uint32_t value_high =\n"
                "            load_global_table_value(global_table, "
                "slots.second);\n");
+    OUTPUT_RAW("        const std::uint32_t value_low =\n"
+               "            load_global_table_value(global_table, "
+               "slots.first);\n");
     OUTPUT_RAW("        return static_cast<std::uint32_t>("
                "(value_low + value_high) & index_mask);\n");
     OUTPUT_RAW("    }\n");
@@ -806,12 +806,12 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("            #pragma unroll\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"
                "                 item < kItemsPerThread; ++item) {\n");
-    OUTPUT_RAW("                low_vals[item] =\n"
-               "                    load_global_table_value("
-               "table, local_slots[item].first);\n");
     OUTPUT_RAW("                high_vals[item] =\n"
                "                    load_global_table_value("
                "table, local_slots[item].second);\n");
+    OUTPUT_RAW("                low_vals[item] =\n"
+               "                    load_global_table_value("
+               "table, local_slots[item].first);\n");
     OUTPUT_RAW("            }\n");
     OUTPUT_RAW("            #pragma unroll\n");
     OUTPUT_RAW("            for (std::size_t item = 0u;\n"

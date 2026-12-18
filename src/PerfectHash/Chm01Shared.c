@@ -659,6 +659,17 @@ Return Value:
             0ULL
     );
 
+    Info->EndpointLocalityScratchSizeInBytes = (
+        (FindBestMemoryCoverage(Context) &&
+         DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType))
+            ? GetEndpointLocalityScratchSizeInBytes(
+                  (ULONG)BYTES_TO_CACHE_LINES(
+                      NumberOfVertices.QuadPart << GpuAssignedShift
+                  )
+              )
+            : 0ULL
+    );
+
     //
     // Array sizes for the number of assigned per page, large page and cache
     // line.
@@ -725,6 +736,7 @@ Return Value:
         Info->NumberOfAssignedPerLargePageSizeInBytes +
         Info->NumberOfAssignedPerCacheLineSizeInBytes +
         Info->SubsetHitsPerGpuSectorSizeInBytes +
+        Info->EndpointLocalityScratchSizeInBytes +
 
         //
         // Begin bitmaps.
