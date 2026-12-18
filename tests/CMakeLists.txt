@@ -449,9 +449,31 @@ if(PERFECTHASH_HAS_CUDA)
                 find_program(PERFECTHASH_TEST_NINJA NAMES ninja ninja-build)
             endif()
             if(PERFECTHASH_TEST_NINJA)
-                # The architecture probe invokes the compiler outside CMake.
-                separate_arguments(solver_nvcc_args NATIVE_COMMAND
-                    "${CMAKE_CUDA_COMPILER_ARG1} ${CMAKE_CUDA_FLAGS}")
+                # Carry the native toolchain into both builds without inheriting
+                # the parent generator's configuration selection.
+                set(solver_vars
+                    CMAKE_TOOLCHAIN_FILE
+                    CMAKE_SYSROOT CMAKE_SYSROOT_COMPILE CMAKE_SYSROOT_LINK
+                    CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_CUDA_HOST_COMPILER
+                    CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
+                foreach(lang IN ITEMS C CXX CUDA)
+                    list(APPEND solver_vars
+                        CMAKE_${lang}_COMPILER_ARG1
+                        CMAKE_${lang}_COMPILER_TARGET
+                        CMAKE_${lang}_COMPILER_EXTERNAL_TOOLCHAIN
+                        CMAKE_${lang}_COMPILER_LAUNCHER
+                        CMAKE_${lang}_FLAGS)
+                endforeach()
+                list(APPEND solver_vars ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
+                list(REMOVE_DUPLICATES solver_vars)
+                set(solver_toolchain)
+                foreach(var IN LISTS solver_vars)
+                    if(DEFINED ${var} AND NOT "${${var}}" STREQUAL "" AND
+                       NOT "${${var}}" MATCHES "\\$<TARGET_")
+                        string(REPLACE ";" "\;" solver_value "${${var}}")
+                        list(APPEND solver_toolchain "-D${var}=${solver_value}")
+                    endif()
+                endforeach()
                 foreach(generator IN ITEMS "Ninja" "Ninja Multi-Config")
                     string(TOLOWER "${generator}" suffix)
                     string(REPLACE " " "-" suffix "${suffix}")
@@ -463,15 +485,8 @@ if(PERFECTHASH_HAS_CUDA)
                             "${CMAKE_COMMAND}" "${PERFECTHASH_ROOT_DIR}"
                             "${generator}" "${CMAKE_CUDA_COMPILER}"
                             "-DCMAKE_MAKE_PROGRAM=${PERFECTHASH_TEST_NINJA}"
-                            "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
-                            "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
-                            "-DCMAKE_CUDA_HOST_COMPILER=${CMAKE_CUDA_HOST_COMPILER}"
-                            "-DCMAKE_C_COMPILER_ARG1=${CMAKE_C_COMPILER_ARG1}"
-                            "-DCMAKE_CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"
-                            "-DCMAKE_CUDA_COMPILER_ARG1=${CMAKE_CUDA_COMPILER_ARG1}"
-                            "-DCMAKE_CUDA_FLAGS=${CMAKE_CUDA_FLAGS}"
+                            ${solver_toolchain}
                             "-DCUDAToolkit_ROOT=${CUDAToolkit_LIBRARY_ROOT}"
-                            -- ${solver_nvcc_args}
                     )
                     set_tests_properties(${test_name} PROPERTIES
                         LABELS "cuda" TIMEOUT 600 PROCESSORS 2

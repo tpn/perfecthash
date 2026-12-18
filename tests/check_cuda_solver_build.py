@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import os
-import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -26,19 +26,37 @@ ALIASES = {
 }
 
 
-def toolchain_option(option: str) -> str:
-    # Keep host compiler selection and quoting intact. Only discard switches
-    # that would mask the project's per-configuration CUDA flag policy.
-    key, _, value = option.partition("=")
-    if key not in ("-DCMAKE_CUDA_FLAGS", "-DCMAKE_CUDA_COMPILER_ARG1"):
-        return option
-    words = re.split(r"(\s+)", value)
-    kept = []
-    for word in words:
-        flag = word.strip("'\"")
-        if ALIASES.get(flag, flag) not in PROFILE | DEBUG:
-            kept.append(word)
-    return key + "=" + "".join(kept)
+def split_args(command: str) -> list[str]:
+    if os.name != "nt":
+        return shlex.split(command)
+
+    # Windows quotes and backslashes follow the native command-line rules.
+    # Supply a dummy executable because argv[0] is parsed specially.
+    import ctypes
+
+    parse = ctypes.windll.shell32.CommandLineToArgvW
+    parse.argtypes = (ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_int))
+    parse.restype = ctypes.POINTER(ctypes.c_wchar_p)
+    count = ctypes.c_int()
+    args = parse("nvcc " + command, ctypes.byref(count))
+    if not args:
+        raise ctypes.WinError()
+    try:
+        return args[1 : count.value]
+    finally:
+        ctypes.windll.kernel32.LocalFree(args)
+
+
+def solver_flags(value: str) -> list[str]:
+    return [
+        arg for arg in split_args(value) if ALIASES.get(arg, arg) not in PROFILE | DEBUG
+    ]
+
+
+def join_args(args: list[str]) -> str:
+    if os.name == "nt":
+        return subprocess.list2cmdline(args)
+    return " ".join(shlex.quote(arg) for arg in args)
 
 
 def check_flags(
@@ -65,7 +83,7 @@ def check_flags(
         case = f"{config} profiling={'ON' if profile else 'default'} {source}"
         if len(commands) != 1:
             raise AssertionError(f"{case} expected one command, got {len(commands)}")
-        args = (word.strip("'\"") for word in commands[0].split())
+        args = split_args(commands[0])
         flags = {ALIASES.get(arg, arg) for arg in args}
         actual = flags & (PROFILE | DEBUG)
         if actual != expected:
@@ -81,10 +99,22 @@ def main() -> None:
     cmake, source, generator, nvcc, *toolchain = sys.argv[1:]
     multi = generator == "Ninja Multi-Config"
     env = os.environ.copy()
-    for key in ("CUDAARCHS", "CUDAFLAGS", "CMAKE_BUILD_TYPE"):
+    for key in ("CUDAARCHS", "CUDAFLAGS", "CMAKE_BUILD_TYPE", "CMAKE_TOOLCHAIN_FILE"):
         env.pop(key, None)
-    separator = toolchain.index("--")
-    arch = choose_supported_explicit_arch(nvcc, env, *toolchain[separator + 1 :])
+    # Preserve compiler selection, including quoted paths with flag-like words.
+    example = '-ccbin "toolchains/gcc -G" -lineinfo --source-in-ptx'
+    if split_args(join_args(solver_flags(example))) != ["-ccbin", "toolchains/gcc -G"]:
+        raise AssertionError("CUDA flag filtering changed a quoted compiler path")
+
+    nvcc_args = []
+    for index, option in enumerate(toolchain):
+        key, _, value = option.partition("=")
+        if key in ("-DCMAKE_CUDA_FLAGS", "-DCMAKE_CUDA_COMPILER_ARG1"):
+            kept = solver_flags(value)
+            nvcc_args.extend(kept)
+            if kept != split_args(value):
+                toolchain[index] = key + "=" + join_args(kept)
+    arch = choose_supported_explicit_arch(nvcc, env, *nvcc_args)
 
     with tempfile.TemporaryDirectory(prefix="ph-solver-") as tmp:
         build = Path(tmp) / "build"
@@ -104,7 +134,7 @@ def main() -> None:
             str(build),
             "-G",
             generator,
-            *(toolchain_option(arg) for arg in toolchain[:separator]),
+            *toolchain,
             f"-DCMAKE_CUDA_COMPILER={nvcc}",
             f"-DCMAKE_CUDA_ARCHITECTURES={arch}-real",
             "-DPERFECTHASH_USE_CUDA=ON",
