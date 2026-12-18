@@ -554,6 +554,42 @@ if(PERFECTHASH_HAS_CUDA)
         add_test(NAME perfecthash.cuda.coverage COMMAND perfecthash_cuda_coverage_test)
         set_tests_properties(perfecthash.cuda.coverage PROPERTIES
             LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
+
+        set(stale_cuda_dir "${CMAKE_CURRENT_BINARY_DIR}/stale-cuda-plugin")
+        add_library(perfecthash_stale_cuda_plugin SHARED StaleCudaPlugin.c)
+        add_executable(perfecthash_stale_cuda_plugin_client StaleCudaPluginClient.c)
+        foreach(kind RUNTIME LIBRARY ARCHIVE)
+            set_target_properties(
+                perfecthash_stale_cuda_plugin
+                perfecthash_stale_cuda_plugin_client
+                PROPERTIES ${kind}_OUTPUT_DIRECTORY "${stale_cuda_dir}")
+            foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+                string(TOUPPER "${config}" config_upper)
+                set_target_properties(
+                    perfecthash_stale_cuda_plugin
+                    perfecthash_stale_cuda_plugin_client
+                    PROPERTIES ${kind}_OUTPUT_DIRECTORY_${config_upper}
+                        "${stale_cuda_dir}/${config}")
+            endforeach()
+        endforeach()
+        set_target_properties(perfecthash_stale_cuda_plugin PROPERTIES
+            OUTPUT_NAME PerfectHashCuda)
+        target_link_libraries(perfecthash_stale_cuda_plugin_client PRIVATE
+            PerfectHashOnlineCoreStatic)
+        target_compile_definitions(perfecthash_stale_cuda_plugin_client PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_stale_cuda_plugin_client PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        add_dependencies(perfecthash_stale_cuda_plugin_client
+            perfecthash_stale_cuda_plugin)
+        if(NOT WIN32)
+            target_link_options(perfecthash_stale_cuda_plugin_client PRIVATE
+                "LINKER:-rpath,$<TARGET_FILE_DIR:perfecthash_stale_cuda_plugin>")
+        endif()
+        add_test(NAME perfecthash.cuda.stale_plugin
+            COMMAND perfecthash_stale_cuda_plugin_client)
+        set_tests_properties(perfecthash.cuda.stale_plugin PROPERTIES
+            LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
     endif()
 
     add_executable(perfecthash_cuda_threshold2_bitset_tests

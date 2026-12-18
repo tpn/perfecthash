@@ -1320,6 +1320,16 @@ Return Value:
     Context->FixedAttempts = 0;
     Context->InitialResizes = 0;
     Context->SolveDeadlineMilliseconds = 0;
+    Context->BestCoverageType = BestCoverageTypeNullId;
+    Context->BestCoverageAttempts = 0;
+    Context->BestCoverageTargetValue.AsULongLong = 0;
+    Context->MaxNumberOfEqualBestGraphs = 0;
+    Context->MinNumberOfKeysForFindBestGraph = 0;
+    Context->KeysSubset = NULL;
+    Context->State.HasBestCoverageTargetValue = FALSE;
+    Context->State.BestCoverageTargetValueIsDouble = FALSE;
+    Context->State.BestCoverageTargetValueFound = FALSE;
+    Context->State.BestMemoryCoverageForKeysSubset = FALSE;
     Table->MaxSolveTimeInSeconds = 0;
     Table->RelativeMaxSolveTimeInFiletime.AsULongLong = 0;
 
@@ -1694,13 +1704,14 @@ Return Value:
 
         if (DoesBestCoverageTypeRequireHostVertexPairs(
                 Context->BestCoverageType)) {
-            if (Context->KeysSubset != NULL) {
-                Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
+            if (Context->KeysSubset != NULL ||
+                ((GraphImpl == 1 || GraphImpl == 2) &&
+                 Table->TableCreateFlags.HashAllKeysFirst == FALSE)) {
+                Result =
+                    PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
                 goto Error;
             }
-            if (Table->AlgorithmId == PerfectHashChm02AlgorithmId &&
-                CuConcurrency != NULL &&
-                CuConcurrency->AsULong > 0) {
+            if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
                 Result = PH_E_NOT_IMPLEMENTED;
                 goto Error;
             }
@@ -1926,6 +1937,17 @@ Return Value:
     goto End;
 
 Error:
+
+    Context->BestCoverageType = BestCoverageTypeNullId;
+    Context->BestCoverageAttempts = 0;
+    Context->BestCoverageTargetValue.AsULongLong = 0;
+    Context->MaxNumberOfEqualBestGraphs = 0;
+    Context->MinNumberOfKeysForFindBestGraph = 0;
+    Context->KeysSubset = NULL;
+    Context->State.HasBestCoverageTargetValue = FALSE;
+    Context->State.BestCoverageTargetValueIsDouble = FALSE;
+    Context->State.BestCoverageTargetValueFound = FALSE;
+    Context->State.BestMemoryCoverageForKeysSubset = FALSE;
 
     if (Result == S_OK) {
         Result = PH_E_TABLE_CREATE_PARAMETER_VALIDATION_FAILED;

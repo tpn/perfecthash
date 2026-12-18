@@ -1269,7 +1269,14 @@ Return Value:
     Context->State.SolveTimeoutExpired = FALSE;
     Context->State.FixedAttemptsReached = FALSE;
     Context->State.MaxAttemptsReached = FALSE;
+    Context->State.HasBestCoverageTargetValue = FALSE;
+    Context->State.BestCoverageTargetValueIsDouble = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;
+    Context->BestCoverageType = BestCoverageTypeNullId;
+    Context->BestCoverageAttempts = 0;
+    Context->BestCoverageTargetValue.AsULongLong = 0;
+    Context->MaxNumberOfEqualBestGraphs = 0;
+    Context->MinNumberOfKeysForFindBestGraph = 0;
 
     Context->GpuAddKeysSuccessButCpuAddKeysFailures = 0;
     Context->GpuIsAcyclicButCpuIsCyclicFailures = 0;

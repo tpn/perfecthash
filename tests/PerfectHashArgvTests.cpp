@@ -958,7 +958,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     EXPECT_LT(rank, 1.0);
   }
 
-  // Endpoint-true HardwareLocalityScore CLI parsing + double CSV formatting.
+  // Endpoint-true HardwareLocalityScore CLI parsing + double CSV formatting,
+  // integer endpoint selection + disjoint-bank early exit, validation
+  // rejections, and rejected-request context reuse.
   {
     const auto hwOut = tableOut.parent_path() / "single_hw_locality";
     std::filesystem::create_directories(hwOut);
@@ -981,6 +983,108 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     }
     ASSERT_NE(std::string::npos, bestStr.find('.'));
     EXPECT_GT(std::stod(bestStr), 0.0);
+
+    // Integer endpoint predicate + disjoint-bank early exit: on aligned
+    // Bipartite/FastRange, SameCacheLine is provably 0, so
+    // HighestNumberOfKeysWithVerticesMappingToSameCacheLine with
+    // --BestCoverageAttempts=2 must stop after the first optimal graph instead
+    // of spinning forever waiting for a second improvement.
+    const auto sameLineOut = tableOut.parent_path() / "single_same_line_bipartite";
+    std::filesystem::create_directories(sameLineOut);
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), sameLineOut.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
+             "--BestCoverageType="
+             "HighestNumberOfKeysWithVerticesMappingToSameCacheLine",
+             "--BestCoverageAttempts=2"}));
+    const auto [sameHeaders, sameRow] = parseFirstCsv(sameLineOut);
+    ASSERT_EQ(sameHeaders.size(), sameRow.size());
+    std::string sameBest1;
+    std::string newBestCount;
+    for (size_t i = 0; i < sameHeaders.size(); ++i) {
+      if (sameHeaders[i] == "BestGraph1_Value") {
+        sameBest1 = sameRow[i];
+      } else if (sameHeaders[i] == "NewBestGraphCount") {
+        newBestCount = sameRow[i];
+      }
+    }
+    EXPECT_EQ("0", sameBest1);
+    EXPECT_EQ("1", newBestCount);
+
+    // Reject --KeysSubset and --GraphImpl=1 --DoNotHashAllKeysFirst on endpoint
+    // predicates.
+    EXPECT_EQ(
+        PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
+             "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--FindBestGraph",
+             "--BestCoverageType="
+             "HighestNumberOfKeysWithVerticesMappingToSameCacheLine",
+             "--BestCoverageAttempts=1", "--KeysSubset=1,2"}));
+    EXPECT_EQ(
+        PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
+             "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--GraphImpl=1", "--DoNotHashAllKeysFirst", "--FindBestGraph",
+             "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+             "--BestCoverageAttempts=1"}));
+
+    // Rejected double-target request followed by integer endpoint request on
+    // the same reused context_ must not retain the stale double target.
+    ASSERT_NO_FATAL_FAILURE(OpenRetryTable(keysPath));
+    ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+    auto retryVtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+    ULONG subsetValues[] = {1, 2};
+    PERFECT_HASH_TABLE_CREATE_PARAMETER retryParams[3] = {};
+    retryParams[0].Id = TableCreateParameterBestCoverageTypeId;
+    retryParams[0].AsBestCoverageType =
+        BestCoverageTypeHighestHardwareLocalityScoreId;
+    retryParams[1].Id = TableCreateParameterBestCoverageTargetValueId;
+    retryParams[1].AsDouble = 1234.5;
+    retryParams[2].Id = TableCreateParameterKeysSubsetId;
+    retryParams[2].AsKeysSubset.Values = subsetValues;
+    retryParams[2].AsKeysSubset.NumberOfValues = 2;
+    retryParams[2].AsKeysSubset.ValueSizeInBytes = sizeof(ULONG);
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS retryParameters = {};
+    retryParameters.SizeOfStruct = sizeof(retryParameters);
+    retryParameters.NumberOfElements = 3;
+    retryParameters.Params = retryParams;
+    retryParameters.Flags.HasBestCoverageTargetValue = TRUE;
+    PERFECT_HASH_TABLE_CREATE_FLAGS retryFlags = {};
+    retryFlags.NoFileIo = TRUE;
+    retryFlags.Quiet = TRUE;
+    retryFlags.HashAllKeysFirst = TRUE;
+    retryFlags.FindBestGraph = TRUE;
+    retryFlags.DisableCsvOutputFile = TRUE;
+    EXPECT_EQ(
+        PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+        retryVtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                          PerfectHashHashMultiplyShiftRFunctionId,
+                          PerfectHashAndMaskFunctionId, retryKeys_,
+                          &retryFlags, &retryParameters));
+
+    retryParams[0].AsBestCoverageType =
+        BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId;
+    retryParams[1] = {};
+    retryParams[1].Id = TableCreateParameterBestCoverageAttemptsId;
+    retryParams[1].AsULongLong = 1;
+    retryParameters.NumberOfElements = 2;
+    retryParameters.Flags.HasBestCoverageTargetValue = FALSE;
+    EXPECT_EQ(
+        S_OK,
+        retryVtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                          PerfectHashHashMultiplyShiftRFunctionId,
+                          PerfectHashAndMaskFunctionId, retryKeys_,
+                          &retryFlags, &retryParameters));
+    EXPECT_EQ(S_OK, retryVtbl->Test(retryTable_, retryKeys_, FALSE));
   }
 
   // Bulk-create CSV with native Assigned16 + HighestGpuSectorRank.

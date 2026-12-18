@@ -658,10 +658,10 @@ SaveCudaSourceFileChm01(
                "const table_data_type* table) noexcept {\n");
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
     OUTPUT_RAW("        const slot_pair_type slots = slot_pair_from_key(key);\n");
-    OUTPUT_RAW("        const std::uint32_t value_low =\n"
-               "            static_cast<std::uint32_t>(table[slots.first]);\n");
     OUTPUT_RAW("        const std::uint32_t value_high =\n"
                "            static_cast<std::uint32_t>(table[slots.second]);\n");
+    OUTPUT_RAW("        const std::uint32_t value_low =\n"
+               "            static_cast<std::uint32_t>(table[slots.first]);\n");
     OUTPUT_RAW("        return static_cast<std::uint32_t>("
                "(value_low + value_high) & index_mask);\n");
     OUTPUT_RAW("    }\n");
@@ -676,12 +676,12 @@ SaveCudaSourceFileChm01(
                "noexcept {\n");
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
     OUTPUT_RAW("        const slot_pair_type slots = slot_pair_from_key(key);\n");
-    OUTPUT_RAW("        const std::uint32_t value_low =\n"
-               "            load_global_table_value(global_table, "
-               "slots.first);\n");
     OUTPUT_RAW("        const std::uint32_t value_high =\n"
                "            load_global_table_value(global_table, "
                "slots.second);\n");
+    OUTPUT_RAW("        const std::uint32_t value_low =\n"
+               "            load_global_table_value(global_table, "
+               "slots.first);\n");
     OUTPUT_RAW("        return static_cast<std::uint32_t>("
                "(value_low + value_high) & index_mask);\n");
     OUTPUT_RAW("    }\n");

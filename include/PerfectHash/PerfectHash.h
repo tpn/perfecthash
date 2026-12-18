@@ -4294,6 +4294,18 @@ DoesBestCoverageTypeRequireHostVertexPairs(
     _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
     )
 {
+    if (Type ==
+        BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId)
+    {
+        return TRUE;
+    }
+
+    if (Type ==
+        BestCoverageTypeLowestNumberOfKeysWithVerticesMappingToSameCacheLineId)
+    {
+        return TRUE;
+    }
+
     return (
         Type == BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId   ||
         Type == BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId  ||

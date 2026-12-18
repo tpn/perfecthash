@@ -178,7 +178,7 @@ StoreCoverage(
 
 EXTERN_C
 HRESULT
-GraphCuAssignedCoverageV2(
+GraphCuAssignedCoverageV3(
     _Inout_ PGRAPH Graph,
     _In_ CU_COVERAGE_OPERATION Operation
     )

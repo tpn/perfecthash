@@ -2352,18 +2352,251 @@ typedef struct _ENDPOINT_LOCALITY_SUMMARY {
     ULONG SameLineCount;
     ULONG EndpointUsedLines;
     ULONG EndpointEmptyLines;
-    ULONG L1dSetConflictOverflowSquared;
     DOUBLE WindowedEndpointCacheLines;
-    DOUBLE L2SetAccessImbalanceChiSquare;
     DOUBLE HardwareLocalityScore;
 } ENDPOINT_LOCALITY_SUMMARY;
 typedef ENDPOINT_LOCALITY_SUMMARY *PENDPOINT_LOCALITY_SUMMARY;
 
+FORCEINLINE
+BOOLEAN
+ShouldCalculateEndpointLocalityCoverage(
+    _In_ PGRAPH Graph
+    )
+/*++
+
+Routine Description:
+
+    Returns TRUE when the active --BestCoverageType predicate requires
+    host-side endpoint-locality evaluation over Graph->VertexPairs.
+
+Arguments:
+
+    Graph - Supplies a pointer to the graph instance.
+
+Return Value:
+
+    TRUE if endpoint-locality metrics are required; FALSE otherwise.
+
+--*/
+{
+    return (
+        Graph->Context != NULL &&
+        DoesBestCoverageTypeRequireHostVertexPairs(
+            Graph->Context->BestCoverageType
+        )
+    );
+}
+
+FORCEINLINE
+VOID
+GetGraphEmittedEndpointLineGeometry(
+    _In_ PGRAPH Graph,
+    _In_ ULONG FallbackTotalLines,
+    _In_ BOOLEAN UseAssigned16Pairs,
+    _Out_ PULONG EmittedElementShiftOut,
+    _Out_ PULONG TotalEndpointLinesOut
+    )
+/*++
+
+Routine Description:
+
+    Derives the emitted assignment element shift (ASSIGNED16_SHIFT vs
+    ASSIGNED_SHIFT) and emitted 64-byte cache-line count for endpoint-locality
+    evaluation and early-exit bounds, accounting for mixed-width FastRange
+    solves (32,769..65,536 keys) that solve with 32-bit VertexPairs while
+    emitting a 16-bit USHORT table.
+
+Arguments:
+
+    Graph - Supplies a pointer to the graph instance.
+
+    FallbackTotalLines - Supplies the solver coverage struct's
+        TotalNumberOfCacheLines.
+
+    UseAssigned16Pairs - Supplies TRUE when the graph uses 16-bit Vertex16Pairs.
+
+    EmittedElementShiftOut - Receives the emitted element byte shift.
+
+    TotalEndpointLinesOut - Receives the total number of 64-byte cache lines in
+        the emitted assignment table.
+
+Return Value:
+
+    None.
+
+--*/
+{
+    BOOLEAN UsingEmittedAssigned16;
+    ULONG EmittedElementShift;
+    ULONG TotalEndpointLines;
+
+    UsingEmittedAssigned16 = (
+        UseAssigned16Pairs != FALSE ||
+        (Graph->Context != NULL &&
+         Graph->Context->Table != NULL &&
+         Graph->Context->Table->State.UsingAssigned16 != FALSE)
+    );
+    EmittedElementShift = UsingEmittedAssigned16
+        ? ASSIGNED16_SHIFT
+        : ASSIGNED_SHIFT;
+    TotalEndpointLines = (
+        (UsingEmittedAssigned16 &&
+         !UseAssigned16Pairs &&
+         Graph->NumberOfVertices > 0)
+            ? (ULONG)BYTES_TO_CACHE_LINES(
+                  ((ULONGLONG)Graph->NumberOfVertices) << ASSIGNED16_SHIFT
+              )
+            : FallbackTotalLines
+    );
+
+    *EmittedElementShiftOut = EmittedElementShift;
+    *TotalEndpointLinesOut = TotalEndpointLines;
+}
+
 static
 BOOLEAN
+HasReachedOptimalEndpointCoverageBound(
+    _In_ PGRAPH BestGraph,
+    _In_ ULONG FallbackTotalLines,
+    _In_ BOOLEAN UseAssigned16Pairs,
+    _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType,
+    _In_ ULONGLONG BestCoverageValue
+    )
+/*++
+
+Routine Description:
+
+    Determines whether BestCoverageValue has reached a tight proven optimum
+    for any integer endpoint-locality coverage predicate (IDs 63..68).
+
+Arguments:
+
+    BestGraph - Supplies a pointer to the current winning graph instance.
+
+    FallbackTotalLines - Supplies the solver coverage struct's
+        TotalNumberOfCacheLines.
+
+    UseAssigned16Pairs - Supplies TRUE when BestGraph uses 16-bit Vertex16Pairs.
+
+    CoverageType - Supplies the active best coverage predicate ID.
+
+    BestCoverageValue - Supplies the active best graph's integer predicate
+        value.
+
+Return Value:
+
+    TRUE if no candidate graph can improve upon BestCoverageValue; FALSE
+    otherwise.
+
+--*/
+{
+    BOOLEAN DisjointCacheLineBanks;
+    ULONG EmittedElementShift;
+    ULONG TotalEndpointLines;
+    ULONG ElementsPerLine;
+    ULONGLONG MinEndpointUsedLines;
+    ULONGLONG MaxEndpointUsedLines;
+
+    if (!DoesBestCoverageTypeRequireHostVertexPairs(CoverageType) ||
+        DoesBestCoverageTypeUseDouble(CoverageType)) {
+        return FALSE;
+    }
+
+    GetGraphEmittedEndpointLineGeometry(
+        BestGraph,
+        FallbackTotalLines,
+        UseAssigned16Pairs,
+        &EmittedElementShift,
+        &TotalEndpointLines
+    );
+
+    ElementsPerLine = (ULONG)(CACHE_LINE_SIZE >> EmittedElementShift);
+    DisjointCacheLineBanks = (
+        BestGraph->Context != NULL &&
+        BestGraph->Context->Table != NULL &&
+        (BestGraph->Context->Table->State.UsingBipartite != FALSE ||
+         BestGraph->Context->Table->State.UsingFastRange != FALSE) &&
+        (((((ULONGLONG)(BestGraph->NumberOfVertices >> 1))
+           << EmittedElementShift) &
+          (CACHE_LINE_SIZE - 1ULL)) == 0ULL)
+    );
+
+    if (BestGraph->NumberOfKeys == 0) {
+        MinEndpointUsedLines = 0ULL;
+    } else {
+        MinEndpointUsedLines = (
+            ((ULONGLONG)BestGraph->NumberOfKeys +
+             1ULL +
+             (ULONGLONG)ElementsPerLine -
+             1ULL) /
+            (ULONGLONG)ElementsPerLine
+        );
+        if (DisjointCacheLineBanks && MinEndpointUsedLines < 2ULL) {
+            MinEndpointUsedLines = 2ULL;
+        }
+        if (MinEndpointUsedLines > (ULONGLONG)TotalEndpointLines) {
+            MinEndpointUsedLines = (ULONGLONG)TotalEndpointLines;
+        }
+    }
+
+    MaxEndpointUsedLines = 2ULL * (ULONGLONG)BestGraph->NumberOfKeys;
+    if ((ULONGLONG)TotalEndpointLines < MaxEndpointUsedLines) {
+        MaxEndpointUsedLines = (ULONGLONG)TotalEndpointLines;
+    }
+
+    if (CoverageType ==
+        BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId) {
+        return (BestCoverageValue <= MinEndpointUsedLines);
+    }
+
+    if (CoverageType ==
+        BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId) {
+        return (
+            TotalEndpointLines > 0 &&
+            BestCoverageValue >= MaxEndpointUsedLines
+        );
+    }
+
+    if (CoverageType ==
+        BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId) {
+        return (
+            BestCoverageValue >=
+            ((ULONGLONG)TotalEndpointLines - MinEndpointUsedLines)
+        );
+    }
+
+    if (CoverageType ==
+        BestCoverageTypeLowestNumberOfEndpointEmptyCacheLinesId) {
+        return (
+            BestCoverageValue <=
+            ((ULONGLONG)TotalEndpointLines - MaxEndpointUsedLines)
+        );
+    }
+
+    if (CoverageType ==
+        BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId)
+    {
+        return (
+            BestCoverageValue >=
+            (DisjointCacheLineBanks ? 0ULL
+                                    : (ULONGLONG)BestGraph->NumberOfKeys)
+        );
+    }
+
+    if (CoverageType ==
+        BestCoverageTypeLowestNumberOfKeysWithVerticesMappingToSameCacheLineId)
+    {
+        return (BestCoverageValue == 0ULL);
+    }
+
+    return FALSE;
+}
+
+static
+VOID
 GraphCalculateEndpointLocalityCoverageCore(
     _In_ PGRAPH Graph,
-    _In_ ULONG TotalLines,
+    _In_ ULONG FallbackTotalLines,
     _In_ BOOLEAN UseAssigned16Pairs,
     _Out_ PENDPOINT_LOCALITY_SUMMARY Summary
     )
@@ -2380,19 +2613,18 @@ Arguments:
 
     Graph - Supplies a pointer to the solved graph instance.
 
-    TotalLines - Supplies the total number of 64-byte cache lines in the
-        assigned array.
+    FallbackTotalLines - Supplies the solver coverage struct's
+        TotalNumberOfCacheLines.
 
-    UseAssigned16Pairs - Supplies TRUE to read 16-bit Vertex16Pairs with
-        ASSIGNED16_SHIFT, or FALSE to read 32-bit VertexPairs with
-        ASSIGNED_SHIFT.
+    UseAssigned16Pairs - Supplies TRUE to decode 16-bit Vertex16Pairs, or FALSE
+        to decode 32-bit VertexPairs.
 
     Summary - Receives the computed endpoint-locality metrics.
 
 Return Value:
 
-    TRUE if endpoint pairs were present and Summary was populated; FALSE
-    otherwise.
+    None.  Raises PH_E_INVARIANT_CHECK_FAILED if vertex pairs or preallocated
+    endpoint-locality scratch storage are missing when keys are present.
 
 --*/
 {
@@ -2406,14 +2638,13 @@ Return Value:
     ULONG LargePageIndex2;
     ULONG SetIndex;
     ULONG NumberOfKeys;
+    ULONG TotalLines;
     ULONG ElementShift;
     ULONG SameLineCount;
     ULONG SamePageCount;
     ULONG SameLargePageCount;
     ULONG EndpointUsedLines;
     ULONG ActiveL2Sets;
-    ULONG Overflow;
-    ULONG L1OverflowSquared;
     ULONG WindowSize;
     ULONG WindowStep;
     ULONG WindowStart;
@@ -2423,62 +2654,58 @@ Return Value:
     USHORT Epoch;
     ULONG_PTR Offset1;
     ULONG_PTR Offset2;
+    ULONGLONG RequiredScratchBytes;
     ULONGLONG WindowDistinctSum;
     DOUBLE MeanL2Accesses;
     DOUBLE Diff;
     DOUBLE ChiSquare;
     DOUBLE WindowMeanLines;
-    DOUBLE Reuse256;
+    DOUBLE ReuseWindow;
     DOUBLE EmptyLines;
     DOUBLE ImbalancePenalty;
     VERTEX_PAIR Pair32;
     VERTEX16_PAIR Pair16;
     const VERTEX_PAIR *Pairs32;
     const VERTEX16_PAIR *Pairs16;
+    PULONG L2SetAccessCounts;
     PULONG LineHitCounts;
     PUSHORT LineEpochs;
-    BOOLEAN AllocatedBuffers;
-    ULONG StackHitCounts[512];
-    USHORT StackEpochs[512];
-    ULONG L1SetLineCounts[64];
-    ULONG L2SetAccessCounts[2048];
 
     ZeroMemory(Summary, sizeof(*Summary));
 
     NumberOfKeys = Graph->NumberOfKeys;
     Pairs32 = Graph->VertexPairs;
     Pairs16 = Graph->Vertex16Pairs;
-    ElementShift = UseAssigned16Pairs ? ASSIGNED16_SHIFT : ASSIGNED_SHIFT;
 
-    if (NumberOfKeys == 0 ||
-        TotalLines == 0 ||
-        (UseAssigned16Pairs ? (Pairs16 == NULL) : (Pairs32 == NULL))) {
-        return FALSE;
+    GetGraphEmittedEndpointLineGeometry(
+        Graph,
+        FallbackTotalLines,
+        UseAssigned16Pairs,
+        &ElementShift,
+        &TotalLines
+    );
+
+    if (NumberOfKeys == 0 || TotalLines == 0) {
+        return;
     }
 
-    AllocatedBuffers = FALSE;
-    if (TotalLines <= ARRAYSIZE(StackHitCounts)) {
-        LineHitCounts = StackHitCounts;
-        LineEpochs = StackEpochs;
-        ZeroMemory(StackHitCounts, TotalLines * sizeof(ULONG));
-        ZeroMemory(StackEpochs, TotalLines * sizeof(USHORT));
-    } else {
-        LineHitCounts = (PULONG)calloc(TotalLines, sizeof(ULONG));
-        LineEpochs = (PUSHORT)calloc(TotalLines, sizeof(USHORT));
-        if (LineHitCounts == NULL || LineEpochs == NULL) {
-            if (LineHitCounts != NULL) {
-                free(LineHitCounts);
-            }
-            if (LineEpochs != NULL) {
-                free(LineEpochs);
-            }
-            return FALSE;
-        }
-        AllocatedBuffers = TRUE;
+    RequiredScratchBytes = GetEndpointLocalityScratchSizeInBytes(TotalLines);
+    if ((UseAssigned16Pairs ? (Pairs16 == NULL) : (Pairs32 == NULL)) ||
+        Graph->EndpointLocalityScratch == NULL ||
+        (ULONGLONG)Graph->EndpointLocalityScratchSizeInBytes <
+            RequiredScratchBytes) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
     }
 
-    ZeroMemory(L1SetLineCounts, sizeof(L1SetLineCounts));
-    ZeroMemory(L2SetAccessCounts, sizeof(L2SetAccessCounts));
+    L2SetAccessCounts = (PULONG)Graph->EndpointLocalityScratch;
+    LineHitCounts = L2SetAccessCounts + PH_ENDPOINT_L2_NUM_SETS;
+    LineEpochs = (PUSHORT)(LineHitCounts + TotalLines);
+
+    ZeroMemory(
+        L2SetAccessCounts,
+        ((SIZE_T)(PH_ENDPOINT_L2_NUM_SETS + TotalLines) * sizeof(ULONG)) +
+            ((SIZE_T)TotalLines * sizeof(USHORT))
+    );
 
     SameLineCount = 0;
     SamePageCount = 0;
@@ -2524,20 +2751,14 @@ Return Value:
     for (LineIndex = 0; LineIndex < TotalLines; LineIndex++) {
         if (LineHitCounts[LineIndex] > 0) {
             EndpointUsedLines++;
-            L1SetLineCounts[LineIndex & 63u]++;
-            L2SetAccessCounts[LineIndex & 2047u] += LineHitCounts[LineIndex];
+            L2SetAccessCounts[LineIndex & (PH_ENDPOINT_L2_NUM_SETS - 1u)] +=
+                LineHitCounts[LineIndex];
         }
     }
 
-    L1OverflowSquared = 0;
-    for (SetIndex = 0; SetIndex < 64u; SetIndex++) {
-        if (L1SetLineCounts[SetIndex] > 8u) {
-            Overflow = L1SetLineCounts[SetIndex] - 8u;
-            L1OverflowSquared += Overflow * Overflow;
-        }
-    }
-
-    ActiveL2Sets = (TotalLines < 2048u) ? TotalLines : 2048u;
+    ActiveL2Sets = (TotalLines < PH_ENDPOINT_L2_NUM_SETS)
+        ? TotalLines
+        : PH_ENDPOINT_L2_NUM_SETS;
     MeanL2Accesses = ((DOUBLE)(2ULL * (ULONGLONG)NumberOfKeys)) /
                      (DOUBLE)ActiveL2Sets;
     ChiSquare = 0.0;
@@ -2549,18 +2770,18 @@ Return Value:
         ChiSquare /= (DOUBLE)ActiveL2Sets;
     }
 
-    WindowSize = (NumberOfKeys < 256u) ? NumberOfKeys : 256u;
+    WindowSize = (NumberOfKeys < PH_ENDPOINT_WINDOW_MAX_KEYS)
+        ? NumberOfKeys
+        : PH_ENDPOINT_WINDOW_MAX_KEYS;
     WindowStep = (WindowSize > 1u) ? (WindowSize >> 1u) : 1u;
     WindowDistinctSum = 0;
     WindowCount = 0;
     Epoch = 1;
+    WindowStart = 0;
 
-    for (WindowStart = 0;
-         WindowStart + WindowSize <= NumberOfKeys;
-         WindowStart += WindowStep) {
-
+    for (;;) {
         if (Epoch == 0) {
-            ZeroMemory(LineEpochs, TotalLines * sizeof(USHORT));
+            ZeroMemory(LineEpochs, (SIZE_T)TotalLines * sizeof(USHORT));
             Epoch = 1;
         }
 
@@ -2593,72 +2814,91 @@ Return Value:
         WindowDistinctSum += (ULONGLONG)DistinctInWindow;
         WindowCount++;
         Epoch++;
+
+        if (WindowStart + WindowSize == NumberOfKeys) {
+            break;
+        }
+        if (NumberOfKeys - (WindowStart + WindowSize) >= WindowStep) {
+            WindowStart += WindowStep;
+        } else {
+            WindowStart = NumberOfKeys - WindowSize;
+        }
     }
 
     WindowMeanLines = (WindowCount > 0)
         ? ((DOUBLE)WindowDistinctSum / (DOUBLE)WindowCount)
         : (DOUBLE)(2u * WindowSize);
 
-    Reuse256 = (DOUBLE)(2u * WindowSize) - WindowMeanLines;
+    ReuseWindow = (DOUBLE)(2u * WindowSize) - WindowMeanLines;
     EmptyLines = (DOUBLE)(TotalLines - EndpointUsedLines);
-    ImbalancePenalty = (ChiSquare > 2.2) ? (150.0 * (ChiSquare - 2.2)) : 0.0;
+    ImbalancePenalty = (ChiSquare > PH_ENDPOINT_L2_CHISQ_THRESHOLD)
+        ? (PH_ENDPOINT_L2_CHISQ_PENALTY_WEIGHT *
+           (ChiSquare - PH_ENDPOINT_L2_CHISQ_THRESHOLD))
+        : 0.0;
 
     Summary->SameLargePageCount = SameLargePageCount;
     Summary->SamePageCount = SamePageCount;
     Summary->SameLineCount = SameLineCount;
     Summary->EndpointUsedLines = EndpointUsedLines;
     Summary->EndpointEmptyLines = TotalLines - EndpointUsedLines;
-    Summary->L1dSetConflictOverflowSquared = L1OverflowSquared;
     Summary->WindowedEndpointCacheLines = WindowMeanLines;
-    Summary->L2SetAccessImbalanceChiSquare = ChiSquare;
     Summary->HardwareLocalityScore = (
-        (4.0 * (DOUBLE)SameLineCount) +
-        (20.0 * Reuse256) +
-        (0.5 * EmptyLines) -
+        (PH_ENDPOINT_SCORE_SAME_LINE_WEIGHT * (DOUBLE)SameLineCount) +
+        (PH_ENDPOINT_SCORE_WINDOW_REUSE_WEIGHT * ReuseWindow) +
+        (PH_ENDPOINT_SCORE_EMPTY_LINE_WEIGHT * EmptyLines) -
         ImbalancePenalty
     );
-
-    if (AllocatedBuffers != FALSE) {
-        free(LineHitCounts);
-        free(LineEpochs);
-    }
-
-    return TRUE;
 }
 
 static
 VOID
 GraphCalculateEndpointLocalityCoverage(
     _In_ PGRAPH Graph,
-    _Inout_ PASSIGNED_MEMORY_COVERAGE Coverage,
-    _In_ BOOLEAN PreserveCoLocatedCounts
+    _Inout_ PASSIGNED_MEMORY_COVERAGE Coverage
     )
+/*++
+
+Routine Description:
+
+    Populates endpoint-true cache-locality metrics on a 32-bit solver graph's
+    ASSIGNED_MEMORY_COVERAGE structure when requested by the active
+    --BestCoverageType predicate.
+
+Arguments:
+
+    Graph - Supplies a pointer to the solved graph instance.
+
+    Coverage - Supplies a pointer to the 32-bit memory coverage structure to
+        populate.
+
+Return Value:
+
+    None.
+
+--*/
 {
     ENDPOINT_LOCALITY_SUMMARY Summary;
 
-    if (!GraphCalculateEndpointLocalityCoverageCore(
-            Graph,
-            Coverage->TotalNumberOfCacheLines,
-            FALSE,
-            &Summary)) {
+    if (!ShouldCalculateEndpointLocalityCoverage(Graph)) {
         return;
     }
 
-    if (!PreserveCoLocatedCounts) {
-        Coverage->NumberOfKeysWithVerticesMappingToSameLargePage =
-            Summary.SameLargePageCount;
-        Coverage->NumberOfKeysWithVerticesMappingToSamePage =
-            Summary.SamePageCount;
-        Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine =
-            Summary.SameLineCount;
-    }
+    GraphCalculateEndpointLocalityCoverageCore(
+        Graph,
+        Coverage->TotalNumberOfCacheLines,
+        FALSE,
+        &Summary
+    );
+
+    Coverage->NumberOfKeysWithVerticesMappingToSameLargePage =
+        Summary.SameLargePageCount;
+    Coverage->NumberOfKeysWithVerticesMappingToSamePage =
+        Summary.SamePageCount;
+    Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine =
+        Summary.SameLineCount;
     Coverage->NumberOfEndpointUsedCacheLines = Summary.EndpointUsedLines;
     Coverage->NumberOfEndpointEmptyCacheLines = Summary.EndpointEmptyLines;
-    Coverage->L1dSetConflictOverflowSquared =
-        Summary.L1dSetConflictOverflowSquared;
     Coverage->WindowedEndpointCacheLines = Summary.WindowedEndpointCacheLines;
-    Coverage->L2SetAccessImbalanceChiSquare =
-        Summary.L2SetAccessImbalanceChiSquare;
     Coverage->HardwareLocalityScore = Summary.HardwareLocalityScore;
 }
 
@@ -2993,7 +3233,7 @@ Return Value:
     // Evaluate endpoint-true locality metrics and verify invariants.
     //
 
-    GraphCalculateEndpointLocalityCoverage(Graph, Coverage, FALSE);
+    GraphCalculateEndpointLocalityCoverage(Graph, Coverage);
 
     VerifyMemoryCoverageInvariants(Graph, Coverage);
 
@@ -3501,7 +3741,7 @@ Return Value:
     // Evaluate endpoint-true locality metrics and verify invariants.
     //
 
-    GraphCalculateEndpointLocalityCoverage(Graph, Coverage, FALSE);
+    GraphCalculateEndpointLocalityCoverage(Graph, Coverage);
 
     VerifyMemoryCoverageInvariants(Graph, Coverage);
 
@@ -4548,21 +4788,6 @@ End:
                 CoverageLimit = (UsingEmittedAssigned16 ? 64 : 32);
                 break;
 
-            case BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId:
-                HasLimit = TRUE;
-                CoverageLimit = (
-                    (Graph->NumberOfKeys >= 1 &&
-                     CurrentBestCoverage->TotalNumberOfCacheLines > 0)
-                        ? (CurrentBestCoverage->TotalNumberOfCacheLines - 1)
-                        : CurrentBestCoverage->TotalNumberOfCacheLines
-                );
-                break;
-
-            case BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId:
-                HasLimit = TRUE;
-                CoverageLimit = Graph->NumberOfKeys;
-                break;
-
             default:
                 break;
         }
@@ -4574,6 +4799,16 @@ End:
                 StopGraphSolving = TRUE;
             }
         }
+    }
+
+    if (!StopGraphSolving &&
+        HasReachedOptimalEndpointCoverageBound(
+            BestGraph,
+            CurrentBestCoverage->TotalNumberOfCacheLines,
+            FALSE,
+            CoverageType,
+            BestCoverageValue)) {
+        StopGraphSolving = TRUE;
     }
 
     //
@@ -5768,6 +6003,38 @@ SkipGraphVtblHackery:
 
         ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Coverage16,
                                         NumberOfAssignedPerLargePage);
+    }
+
+    if (Info->EndpointLocalityScratchSizeInBytes > 0) {
+        if (Graph->EndpointLocalityScratch == NULL) {
+            Graph->EndpointLocalityScratch =
+                Allocator->Vtbl->AlignedMalloc(
+                    Allocator,
+                    (ULONG_PTR)Info->EndpointLocalityScratchSizeInBytes,
+                    YMMWORD_ALIGNMENT
+                );
+            if (Graph->EndpointLocalityScratch == NULL) {
+                Result = E_OUTOFMEMORY;
+                goto Error;
+            }
+        } else {
+            PVOID NewEndpointLocalityScratch;
+
+            NewEndpointLocalityScratch =
+                Allocator->Vtbl->AlignedReAlloc(
+                    Allocator,
+                    Graph->EndpointLocalityScratch,
+                    (ULONG_PTR)Info->EndpointLocalityScratchSizeInBytes,
+                    YMMWORD_ALIGNMENT
+                );
+            if (NewEndpointLocalityScratch == NULL) {
+                Result = E_OUTOFMEMORY;
+                goto Error;
+            }
+            Graph->EndpointLocalityScratch = NewEndpointLocalityScratch;
+        }
+        Graph->EndpointLocalityScratchSizeInBytes =
+            (SIZE_T)Info->EndpointLocalityScratchSizeInBytes;
     }
 
     //
@@ -7260,16 +7527,39 @@ GraphCalculateEndpointLocalityCoverage16(
     _In_ PGRAPH Graph,
     _Inout_ PASSIGNED16_MEMORY_COVERAGE Coverage
     )
+/*++
+
+Routine Description:
+
+    Populates endpoint-true cache-locality metrics on a 16-bit solver graph's
+    ASSIGNED16_MEMORY_COVERAGE structure when requested by the active
+    --BestCoverageType predicate.
+
+Arguments:
+
+    Graph - Supplies a pointer to the solved graph instance.
+
+    Coverage - Supplies a pointer to the 16-bit memory coverage structure to
+        populate.
+
+Return Value:
+
+    None.
+
+--*/
 {
     ENDPOINT_LOCALITY_SUMMARY Summary;
 
-    if (!GraphCalculateEndpointLocalityCoverageCore(
-            Graph,
-            Coverage->TotalNumberOfCacheLines,
-            TRUE,
-            &Summary)) {
+    if (!ShouldCalculateEndpointLocalityCoverage(Graph)) {
         return;
     }
+
+    GraphCalculateEndpointLocalityCoverageCore(
+        Graph,
+        Coverage->TotalNumberOfCacheLines,
+        TRUE,
+        &Summary
+    );
 
     Coverage->NumberOfKeysWithVerticesMappingToSameLargePage =
         Summary.SameLargePageCount;
@@ -7278,11 +7568,7 @@ GraphCalculateEndpointLocalityCoverage16(
         Summary.SameLineCount;
     Coverage->NumberOfEndpointUsedCacheLines = Summary.EndpointUsedLines;
     Coverage->NumberOfEndpointEmptyCacheLines = Summary.EndpointEmptyLines;
-    Coverage->L1dSetConflictOverflowSquared =
-        Summary.L1dSetConflictOverflowSquared;
     Coverage->WindowedEndpointCacheLines = Summary.WindowedEndpointCacheLines;
-    Coverage->L2SetAccessImbalanceChiSquare =
-        Summary.L2SetAccessImbalanceChiSquare;
     Coverage->HardwareLocalityScore = Summary.HardwareLocalityScore;
 }
 
@@ -8254,21 +8540,6 @@ End:
                 CoverageLimit = 64;
                 break;
 
-            case BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId:
-                HasLimit = TRUE;
-                CoverageLimit = (
-                    (Graph->NumberOfKeys >= 1 &&
-                     CurrentBestCoverage->TotalNumberOfCacheLines > 0)
-                        ? (CurrentBestCoverage->TotalNumberOfCacheLines - 1)
-                        : CurrentBestCoverage->TotalNumberOfCacheLines
-                );
-                break;
-
-            case BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId:
-                HasLimit = TRUE;
-                CoverageLimit = Graph->NumberOfKeys;
-                break;
-
             default:
                 break;
         }
@@ -8280,6 +8551,16 @@ End:
                 StopGraphSolving = TRUE;
             }
         }
+    }
+
+    if (!StopGraphSolving &&
+        HasReachedOptimalEndpointCoverageBound(
+            BestGraph,
+            CurrentBestCoverage->TotalNumberOfCacheLines,
+            TRUE,
+            CoverageType,
+            BestCoverageValue)) {
+        StopGraphSolving = TRUE;
     }
 
     //

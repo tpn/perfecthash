@@ -377,9 +377,9 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
     };
 
     //
-    // If we're calculating memory coverage for a subset of keys, the following
-    // counts will reflect the situation where the two vertices for a given key
-    // are co-located within the same page, large page and cache line.
+    // Co-located endpoint key counts (keys whose two vertices land within the
+    // same 4 KiB page, 2 MiB large page, or 64-byte cache line), populated for
+    // --KeysSubset coverage and full-table Chm01 endpoint-locality predicates.
     //
 
     ULONG NumberOfKeysWithVerticesMappingToSamePage;
@@ -481,10 +481,7 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
 
     ULONG NumberOfEndpointUsedCacheLines;
     ULONG NumberOfEndpointEmptyCacheLines;
-    ULONG L1dSetConflictOverflowSquared;
-    ULONG EndpointLocalityPadding;
     DOUBLE WindowedEndpointCacheLines;
-    DOUBLE L2SetAccessImbalanceChiSquare;
     DOUBLE HardwareLocalityScore;
 
 } ASSIGNED_MEMORY_COVERAGE;
@@ -757,12 +754,8 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
     };
 
     //
-    // If we're calculating memory coverage for a subset of keys, the following
-    // counts will reflect the situation where the two vertices for a given key
-    // are co-located within the same page, large page and cache line.
-    //
-    // N.B. Coverage for key subsets has not yet been implemented for the
-    //      ASSIGNED16 logic yet.
+    // Co-located endpoint key counts populated by full-table Chm01
+    // endpoint-locality predicates (--KeysSubset uses ASSIGNED_MEMORY_COVERAGE).
     //
 
     ULONG NumberOfKeysWithVerticesMappingToSamePage;
@@ -849,10 +842,7 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
 
     ULONG NumberOfEndpointUsedCacheLines;
     ULONG NumberOfEndpointEmptyCacheLines;
-    ULONG L1dSetConflictOverflowSquared;
-    ULONG EndpointLocalityPadding;
     DOUBLE WindowedEndpointCacheLines;
-    DOUBLE L2SetAccessImbalanceChiSquare;
     DOUBLE HardwareLocalityScore;
 
 } ASSIGNED16_MEMORY_COVERAGE;
@@ -1374,6 +1364,7 @@ typedef struct _GRAPH_INFO {
     ULONGLONG NumberOfAssignedPerPageSizeInBytes;
     ULONGLONG NumberOfAssignedPerLargePageSizeInBytes;
     ULONGLONG SubsetHitsPerGpuSectorSizeInBytes;
+    ULONGLONG EndpointLocalityScratchSizeInBytes;
 
     //
     // The allocation size of all the arrays, bitmap buffers, and memory
@@ -2289,8 +2280,51 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     SIZE_T VertexPairsAllocationSizeInBytes;
     SIZE_T VertexPairsLogicalSizeInBytes;
 
+    // Preallocated per-graph scratch buffer for Chm01 endpoint-locality scoring.
+    PVOID EndpointLocalityScratch;
+    SIZE_T EndpointLocalityScratchSizeInBytes;
+
 } GRAPH;
 typedef GRAPH *PGRAPH;
+
+//
+// Reference cache geometry and composite weights for Chm01 endpoint-locality
+// scoring (2,048-set 1 MiB 8-way L2, 64-byte cache lines, and 256-key sliding
+// windows sampled at half-window stride 128 plus an anchored final window
+// covering trailing keys).
+//
+
+#define PH_ENDPOINT_L2_NUM_SETS 2048u
+#define PH_ENDPOINT_WINDOW_MAX_KEYS 256u
+
+#define PH_ENDPOINT_SCORE_SAME_LINE_WEIGHT 4.0
+#define PH_ENDPOINT_SCORE_WINDOW_REUSE_WEIGHT 20.0
+#define PH_ENDPOINT_SCORE_EMPTY_LINE_WEIGHT 0.5
+#define PH_ENDPOINT_L2_CHISQ_THRESHOLD 2.2
+#define PH_ENDPOINT_L2_CHISQ_PENALTY_WEIGHT 150.0
+
+FORCEINLINE
+ULONGLONG
+GetEndpointLocalityScratchSizeInBytes(
+    _In_ ULONG TotalEndpointCacheLines
+    )
+{
+    ULONGLONG L2SetCountsBytes;
+    ULONGLONG LineCountsBytes;
+    ULONGLONG LineEpochsBytes;
+
+    L2SetCountsBytes = (ULONGLONG)PH_ENDPOINT_L2_NUM_SETS * sizeof(ULONG);
+    LineCountsBytes = (ULONGLONG)TotalEndpointCacheLines * sizeof(ULONG);
+    LineEpochsBytes = ALIGN_UP(
+        (ULONGLONG)TotalEndpointCacheLines * sizeof(USHORT),
+        sizeof(ULONG)
+    );
+
+    return ALIGN_UP(
+        L2SetCountsBytes + LineCountsBytes + LineEpochsBytes,
+        YMMWORD_ALIGNMENT
+    );
+}
 
 //
 // Locking macro helpers.

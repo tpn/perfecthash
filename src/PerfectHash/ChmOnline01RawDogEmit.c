@@ -2407,11 +2407,19 @@ A64EmitLookupAndCombineW3W4(
         (Spec->UseBipartite && Spec->Assigned2Base != Spec->AssignedBase) ? 10u : 9u;
 
     if (!Spec->UseAssigned16) {
-        // Issue cold/wide Bank 2 load FIRST: ldr w4, [xBase2, w4, uxtw #2]; ldr w3, [x9, w3, uxtw #2]
+        //
+        // Issue cold/wide Bank 2 load first:
+        //   ldr w4, [xBase2, w4, uxtw #2]
+        //   ldr w3, [x9, w3, uxtw #2]
+        //
         RawDogEmitU32(Buf, 0xB8605800u | (4u << 16) | (Base2Reg << 5) | 4u);
         RawDogEmitU32(Buf, 0xB8605800u | (3u << 16) | (9u << 5) | 3u);
     } else {
-        // Issue cold/wide Bank 2 load FIRST: ldrh w4, [xBase2, w4, uxtw #1]; ldrh w3, [x9, w3, uxtw #1]
+        //
+        // Issue cold/wide Bank 2 load first:
+        //   ldrh w4, [xBase2, w4, uxtw #1]
+        //   ldrh w3, [x9, w3, uxtw #1]
+        //
         RawDogEmitU32(Buf, 0x78605800u | (4u << 16) | (Base2Reg << 5) | 4u);
         RawDogEmitU32(Buf, 0x78605800u | (3u << 16) | (9u << 5) | 3u);
     }

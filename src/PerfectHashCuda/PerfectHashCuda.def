@@ -1,8 +1,8 @@
 LIBRARY PerfectHashCuda
 EXPORTS
-    GraphCuIsAcyclicV2
-    GraphCuAddKeysV2
-    GraphCuAssignV2
-    GraphCuVerifyV2
-    GraphCuAssignedCoverageV2
+    GraphCuIsAcyclicV3
+    GraphCuAddKeysV3
+    GraphCuAssignV3
+    GraphCuVerifyV3
+    GraphCuAssignedCoverageV3
     PhCudaBuildPilotMphf

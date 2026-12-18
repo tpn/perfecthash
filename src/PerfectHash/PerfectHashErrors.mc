@@ -907,6 +907,9 @@ Table Create Parameters:
             HighestGpuSectorRank
             LowestGpuSectorRank
 
+        The following endpoint-locality predicates apply to Chm01 without
+        --KeysSubset (and require --HashAllKeysFirst when --GraphImpl=1 or 2):
+
             LowestNumberOfEndpointUsedCacheLines
             HighestNumberOfEndpointUsedCacheLines
 

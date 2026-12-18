@@ -71,20 +71,21 @@ Because nonzero-assignment objectives (`HighestScore`, `HighestRank`,
 `HighestNumberOfEmptyCacheLines`) ignore zero-valued tree roots that
 `Assigned[v1] + Assigned[v2]` still reads at lookup time—and vary under
 BFS root selection or bipartite $+t/-t$ assignment shifts that leave every
-memory address unchanged—`Chm01` and CPU `Chm02` also provide endpoint-true
-`--BestCoverageType` predicates evaluated directly over `VertexPairs`:
+memory address unchanged—`Chm01` also provides endpoint-true
+`--BestCoverageType` predicates evaluated directly over host `VertexPairs`
+(without `--KeysSubset`; `--HashAllKeysFirst` is required when `--GraphImpl`
+is `1` or `2`):
 
 - `LowestNumberOfEndpointUsedCacheLines` / `HighestNumberOfEndpointEmptyCacheLines`:
   minimizes distinct 64-byte cache lines touched across all `{v1(x), v2(x)}`
   endpoints (counting zero-valued root reads).
 - `HighestNumberOfKeysWithVerticesMappingToSameCacheLine`: maximizes keys
-  whose two endpoints land in the same 64-byte cache line (`SameCacheLine` is
-  also populated on CUDA `Chm02`).
+  whose two endpoints land in the same 64-byte cache line.
 - `LowestWindowedEndpointCacheLines`: minimizes mean distinct cache lines
-  touched per sliding window of up to 256 consecutive keys for sequential or
+  touched per sliding window of up to 256 consecutive keys (sampled at stride
+  128 with an anchored final window covering trailing keys) for sequential or
   locality-clustered probe streams.
 - `HighestHardwareLocalityScore`: combines same-line coalescing, 256-key
   sliding-window line reuse, and endpoint empty lines with an L2 set-access
   $\chi^2$ imbalance penalty to avoid half-cache set pile-ups on skewed
   workloads.
-
