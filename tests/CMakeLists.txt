@@ -466,12 +466,15 @@ if(PERFECTHASH_HAS_CUDA)
                 endforeach()
                 list(APPEND solver_vars ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
                 list(REMOVE_DUPLICATES solver_vars)
-                set(solver_toolchain)
+                # Values can contain CMake list separators and generator
+                # expressions that must be evaluated by the child generator.
+                set(solver_toolchain "${CMAKE_CURRENT_BINARY_DIR}/solver-toolchain.txt")
+                file(WRITE "${solver_toolchain}" "")
                 foreach(var IN LISTS solver_vars)
                     if(DEFINED ${var} AND NOT "${${var}}" STREQUAL "" AND
                        NOT "${${var}}" MATCHES "\\$<TARGET_")
-                        string(REPLACE ";" "\;" solver_value "${${var}}")
-                        list(APPEND solver_toolchain "-D${var}=${solver_value}")
+                        string(HEX "${${var}}" solver_value)
+                        file(APPEND "${solver_toolchain}" "${var}=${solver_value}\n")
                     endif()
                 endforeach()
                 foreach(generator IN ITEMS "Ninja" "Ninja Multi-Config")
@@ -484,8 +487,8 @@ if(PERFECTHASH_HAS_CUDA)
                             "${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_solver_build.py"
                             "${CMAKE_COMMAND}" "${PERFECTHASH_ROOT_DIR}"
                             "${generator}" "${CMAKE_CUDA_COMPILER}"
+                            "${solver_toolchain}"
                             "-DCMAKE_MAKE_PROGRAM=${PERFECTHASH_TEST_NINJA}"
-                            ${solver_toolchain}
                             "-DCUDAToolkit_ROOT=${CUDAToolkit_LIBRARY_ROOT}"
                     )
                     set_tests_properties(${test_name} PROPERTIES
