@@ -585,15 +585,22 @@ if(PERFECTHASH_HAS_CUDA)
         if(NOT WIN32)
             target_link_options(perfecthash_stale_cuda_plugin_client PRIVATE
                 "LINKER:-rpath,$<TARGET_FILE_DIR:perfecthash_stale_cuda_plugin>")
+            if(UNIX AND NOT APPLE)
+                target_link_options(perfecthash_stale_cuda_plugin_client PRIVATE
+                    "LINKER:--disable-new-dtags")
+            endif()
         endif()
         add_test(NAME perfecthash.cuda.stale_plugin
             COMMAND perfecthash_stale_cuda_plugin_client)
         set_tests_properties(perfecthash.cuda.stale_plugin PROPERTIES
             LABELS "cuda"
             RESOURCE_LOCK "cuda_gpu"
-            SKIP_RETURN_CODE 77
-            ENVIRONMENT
-                "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:perfecthash_stale_cuda_plugin>")
+            SKIP_RETURN_CODE 77)
+        if(NOT WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL "3.22")
+            set_tests_properties(perfecthash.cuda.stale_plugin PROPERTIES
+                ENVIRONMENT_MODIFICATION
+                    "LD_LIBRARY_PATH=path_list_prepend:$<TARGET_FILE_DIR:perfecthash_stale_cuda_plugin>")
+        endif()
     endif()
 
     add_executable(perfecthash_cuda_threshold2_bitset_tests

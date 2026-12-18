@@ -1857,7 +1857,8 @@ Return Value:
         Context->MaxAttempts > 0 ||
         Context->FixedAttempts > 0 ||
         Context->TargetNumberOfSolutions > 0 ||
-        IsLookingForBestCoverageTargetValue(Context))
+        (FindBestMemoryCoverage(Context) &&
+         IsLookingForBestCoverageTargetValue(Context)))
     {
         //
         // We don't want to stop solving after the first solution is found, so

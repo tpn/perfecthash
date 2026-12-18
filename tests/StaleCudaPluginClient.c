@@ -55,10 +55,8 @@ main(
         Cu->Vtbl->Release(Cu);
     }
 
-    if (Result != PH_E_PERFECT_HASH_CUDA_DLL_LOAD_SYMBOLS_FAILED &&
-        Result !=
-            PH_E_PERFECT_HASH_CUDA_DLL_LOAD_SYMBOLS_FAILED_TO_LOAD_ALL_SYMBOLS)
-    {
+    if (Result !=
+        PH_E_PERFECT_HASH_CUDA_DLL_LOAD_SYMBOLS_FAILED_TO_LOAD_ALL_SYMBOLS) {
         fprintf(stderr,
                 "Expected stale V2 PerfectHashCuda rejection, got: 0x%08x\n",
                 (unsigned)Result);

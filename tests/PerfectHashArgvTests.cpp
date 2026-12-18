@@ -1053,7 +1053,8 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
                "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
                "--BestCoverageAttempts=1"}));
     }
-    // --BestCoverageType without --FindBestGraph also runs first-graph-wins.
+    // --BestCoverageType (with or without --BestCoverageTargetValue) without
+    // --FindBestGraph also runs first-graph-wins without trapping.
     const auto noFbgOut = tableOut.parent_path() / "no_fbg_graphimpl1";
     std::filesystem::create_directories(noFbgOut);
     EXPECT_EQ(
@@ -1065,10 +1066,26 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
              "--SkipTestAfterCreate", "--GraphImpl=1",
              "--DoNotHashAllKeysFirst",
              "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines"}));
+    for (const char *impl : {"--GraphImpl=1", "--GraphImpl=2"}) {
+      const auto noFbgTargetOut =
+          tableOut.parent_path() /
+          (std::string("no_fbg_target_") + (impl[12] == '1' ? "1" : "2"));
+      std::filesystem::create_directories(noFbgTargetOut);
+      EXPECT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", keysPath.string(), noFbgTargetOut.string(),
+               "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+               "--SkipTestAfterCreate", impl, "--DoNotHashAllKeysFirst",
+               "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+               "--BestCoverageTargetValue=1000000"}));
+    }
 
-    // 4-key one-cache-line table: all endpoint predicates (integer and double)
-    // are constant across valid graphs and must terminate after the first
-    // solution under --BestCoverageAttempts=2 instead of spinning indefinitely.
+    // 4-key one-cache-line table and 3-key 32-bit two-cache-line disjoint-bank
+    // FastRange table: all endpoint predicates (integer and double) are
+    // constant across valid graphs and must terminate after the first solution
+    // under --BestCoverageAttempts=2 instead of spinning indefinitely.
     const auto tinyKeysPath = tableOut.parent_path() / "Tiny4.keys";
     {
       const uint32_t tinyKeys[4] = {1u, 3u, 5u, 7u};
@@ -1093,6 +1110,34 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
               {"PerfectHashCreate", tinyKeysPath.string(), tinyOutDir.string(),
                "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
                "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
+               "--MinNumberOfKeysForFindBestGraph=1", pred,
+               "--BestCoverageAttempts=2"}));
+    }
+    const auto tiny3KeysPath = tableOut.parent_path() / "Tiny3.keys";
+    {
+      const uint32_t tiny3Keys[3] = {1u, 3u, 5u};
+      std::ofstream tiny3Out(tiny3KeysPath, std::ios::binary);
+      tiny3Out.write(reinterpret_cast<const char *>(tiny3Keys),
+                     sizeof(tiny3Keys));
+      ASSERT_TRUE(tiny3Out.good());
+    }
+    for (const char *pred :
+         {"--BestCoverageType=LowestWindowedEndpointCacheLines",
+          "--BestCoverageType=HighestHardwareLocalityScore"}) {
+      const auto tiny2LineOutDir =
+          tableOut.parent_path() /
+          (std::string("tiny_twoline32_") +
+           (std::string(pred).find("Window") != std::string::npos ? "win"
+                                                                  : "hw"));
+      std::filesystem::create_directories(tiny2LineOutDir);
+      ASSERT_EQ(
+          S_OK,
+          runFreshContext(
+              false,
+              {"PerfectHashCreate", tiny3KeysPath.string(),
+               tiny2LineOutDir.string(), "Chm01", "MultiplyShiftR", "And", "1",
+               "--Silent", "--NoFileIo", "--SkipTestAfterCreate",
+               "--UseFastRange", "--DoNotTryUseHash16Impl", "--FindBestGraph",
                "--MinNumberOfKeysForFindBestGraph=1", pred,
                "--BestCoverageAttempts=2"}));
     }

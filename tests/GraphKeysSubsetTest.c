@@ -1943,6 +1943,7 @@ TestEndpointLocalityCoverageAndSkew(
 {
     ULONG Index;
     ULONG IdValue;
+    ULONG RepeatPass;
     ULONG SeenMask;
     ULONG LookupBefore;
     ULONG LookupAfter;
@@ -1971,11 +1972,13 @@ TestEndpointLocalityCoverageAndSkew(
     GRAPH Graph32;
     GRAPH Graph32Avx;
     GRAPH Graph16;
+    GRAPH GraphTwoLine;
     GRAPH GraphTail;
     GRAPH GraphMixed;
     PASSIGNED_MEMORY_COVERAGE Cov32;
     PASSIGNED_MEMORY_COVERAGE Cov32Avx;
     PASSIGNED16_MEMORY_COVERAGE Cov16;
+    PASSIGNED_MEMORY_COVERAGE CovTwoLine;
     PASSIGNED_MEMORY_COVERAGE CovTail;
     PASSIGNED_MEMORY_COVERAGE CovMixed;
 #if defined(_MSC_VER)
@@ -1984,20 +1987,39 @@ TestEndpointLocalityCoverageAndSkew(
     __declspec(align(32)) static ASSIGNED AssignedTail[9600];
     __declspec(align(32)) static ASSIGNED AssignedMixed[68832];
     __declspec(align(32)) static BYTE ScratchBytes[32768];
+    __declspec(align(32)) BYTE TailProbe[16];
 #else
     static ASSIGNED Assigned32[64] __attribute__((aligned(32)));
     static ASSIGNED16 Assigned16[128] __attribute__((aligned(32)));
     static ASSIGNED AssignedTail[9600] __attribute__((aligned(32)));
     static ASSIGNED AssignedMixed[68832] __attribute__((aligned(32)));
+    static ASSIGNED_PAGE_COUNT
+        PageTail[BYTES_TO_PAGES(sizeof(AssignedTail))];
+    static ASSIGNED_LARGE_PAGE_COUNT
+        LargePageTail[BYTES_TO_LARGE_PAGES(sizeof(AssignedTail))];
+    static ASSIGNED_PAGE_COUNT
+        PageMixed[BYTES_TO_PAGES(sizeof(AssignedMixed))];
+    static ASSIGNED_LARGE_PAGE_COUNT
+        LargePageMixed[BYTES_TO_LARGE_PAGES(sizeof(AssignedMixed))];
     static BYTE ScratchBytes[32768] __attribute__((aligned(32)));
+    BYTE TailProbe[16] __attribute__((aligned(32)));
 #endif
-    static ASSIGNED_PAGE_COUNT PageTail[10];
-    static ASSIGNED_LARGE_PAGE_COUNT LargePageTail[1];
+#if defined(_MSC_VER)
+    static ASSIGNED_PAGE_COUNT
+        PageTail[BYTES_TO_PAGES(sizeof(AssignedTail))];
+    static ASSIGNED_LARGE_PAGE_COUNT
+        LargePageTail[BYTES_TO_LARGE_PAGES(sizeof(AssignedTail))];
+    static ASSIGNED_PAGE_COUNT
+        PageMixed[BYTES_TO_PAGES(sizeof(AssignedMixed))];
+    static ASSIGNED_LARGE_PAGE_COUNT
+        LargePageMixed[BYTES_TO_LARGE_PAGES(sizeof(AssignedMixed))];
+#endif
     static ASSIGNED_CACHE_LINE_COUNT LineTail[600];
     static VERTEX_PAIR PairsTail[639];
-    static ASSIGNED_PAGE_COUNT PageMixed[68];
-    static ASSIGNED_LARGE_PAGE_COUNT LargePageMixed[1];
     static ASSIGNED_CACHE_LINE_COUNT LineMixed[4302];
+    ASSIGNED_PAGE_COUNT PageTwoLine[1];
+    ASSIGNED_LARGE_PAGE_COUNT LargePageTwoLine[1];
+    ASSIGNED_CACHE_LINE_COUNT LineTwoLine[2];
     ASSIGNED_PAGE_COUNT Page32[1];
     ASSIGNED_LARGE_PAGE_COUNT LargePage32[1];
     ASSIGNED_CACHE_LINE_COUNT Line32[4];
@@ -2007,6 +2029,7 @@ TestEndpointLocalityCoverageAndSkew(
     ASSIGNED16_PAGE_COUNT Page16[1];
     ASSIGNED16_LARGE_PAGE_COUNT LargePage16[1];
     ASSIGNED16_CACHE_LINE_COUNT Line16[4];
+    VERTEX_PAIR PairsTwoLine[2];
     VERTEX_PAIR Pairs32[4];
     VERTEX16_PAIR Pairs16[3];
     VERTEX_PAIR PairsMixed[2];
@@ -2342,8 +2365,9 @@ TestEndpointLocalityCoverageAndSkew(
     GraphMixed.EndpointLocalityScratch = ScratchBytes;
     GraphMixed.EndpointLocalityScratchSizeInBytes = sizeof(ScratchBytes);
     CovMixed = &GraphMixed.AssignedMemoryCoverage;
-    CovMixed->TotalNumberOfPages = 68u;
-    CovMixed->TotalNumberOfLargePages = 1u;
+    CovMixed->TotalNumberOfPages = (ULONG)BYTES_TO_PAGES(sizeof(AssignedMixed));
+    CovMixed->TotalNumberOfLargePages =
+        (ULONG)BYTES_TO_LARGE_PAGES(sizeof(AssignedMixed));
     CovMixed->TotalNumberOfCacheLines = 4302u;
     CovMixed->TotalNumberOfGpuSectors = 4302u;
     CovMixed->TotalNumberOfGpuCacheLines = 1076u;
@@ -2358,6 +2382,80 @@ TestEndpointLocalityCoverageAndSkew(
         CovMixed->NumberOfEndpointEmptyCacheLines != 2148u ||
         CovMixed->NumberOfKeysWithVerticesMappingToSameCacheLine != 1u) {
         return 89;
+    }
+
+    //
+    // 5b. Verify ZeroInline / AllOnesInline trailing-byte clearing on
+    //     non-8-byte-multiple lengths (exercising __stosq + trailing bytes on
+    //     Windows x64) and repeated 2-line (TotalLines % 4 != 0) scoring with
+    //     Epoch-1-poisoned scratch storage.
+    //
+
+    memset(TailProbe, 0xA5, sizeof(TailProbe));
+    ZeroInline(TailProbe, 13u);
+    for (Index = 0u; Index < 13u; Index++) {
+        if (TailProbe[Index] != 0x00u) {
+            return 89;
+        }
+    }
+    for (Index = 13u; Index < 16u; Index++) {
+        if (TailProbe[Index] != 0xA5u) {
+            return 89;
+        }
+    }
+    AllOnesInline(TailProbe, 11u);
+    for (Index = 0u; Index < 11u; Index++) {
+        if (TailProbe[Index] != 0xFFu) {
+            return 89;
+        }
+    }
+    if (TailProbe[11] != 0x00u ||
+        TailProbe[12] != 0x00u ||
+        TailProbe[13] != 0xA5u) {
+        return 89;
+    }
+
+    for (Index = 0u; Index < sizeof(ScratchBytes); Index += 2u) {
+        ScratchBytes[Index] = 1u;
+        ScratchBytes[Index + 1u] = 0u;
+    }
+    PairsTwoLine[0].Vertex1 = 0u;
+    PairsTwoLine[0].Vertex2 = 16u;
+    PairsTwoLine[1].Vertex1 = 1u;
+    PairsTwoLine[1].Vertex2 = 17u;
+    Context32.State.FirstSolvedGraphWins = FALSE;
+    Context32.State.FindBestMemoryCoverage = TRUE;
+    Context32.BestCoverageType =
+        BestCoverageTypeLowestWindowedEndpointCacheLinesId;
+
+    for (RepeatPass = 0u; RepeatPass < 2u; RepeatPass++) {
+        memset(PageTwoLine, 0, sizeof(PageTwoLine));
+        memset(LargePageTwoLine, 0, sizeof(LargePageTwoLine));
+        memset(LineTwoLine, 0, sizeof(LineTwoLine));
+        memset(&GraphTwoLine, 0, sizeof(GraphTwoLine));
+        GraphTwoLine.Context = &Context32;
+        GraphTwoLine.NumberOfKeys = 2u;
+        GraphTwoLine.NumberOfVertices = 32u;
+        GraphTwoLine.Assigned = Assigned32;
+        GraphTwoLine.VertexPairs = PairsTwoLine;
+        GraphTwoLine.EndpointLocalityScratch = ScratchBytes;
+        GraphTwoLine.EndpointLocalityScratchSizeInBytes = sizeof(ScratchBytes);
+        CovTwoLine = &GraphTwoLine.AssignedMemoryCoverage;
+        CovTwoLine->TotalNumberOfPages = 1u;
+        CovTwoLine->TotalNumberOfLargePages = 1u;
+        CovTwoLine->TotalNumberOfCacheLines = 2u;
+        CovTwoLine->TotalNumberOfGpuSectors = 4u;
+        CovTwoLine->TotalNumberOfGpuCacheLines = 1u;
+        CovTwoLine->NumberOfAssignedPerPage = PageTwoLine;
+        CovTwoLine->NumberOfAssignedPerLargePage = LargePageTwoLine;
+        CovTwoLine->NumberOfAssignedPerCacheLine = LineTwoLine;
+
+        GraphCalculateAssignedMemoryCoverage(&GraphTwoLine);
+        if (CovTwoLine->NumberOfEndpointUsedCacheLines != 2u ||
+            CovTwoLine->NumberOfEndpointEmptyCacheLines != 0u ||
+            CovTwoLine->WindowedEndpointCacheLines != 2.0) {
+            return 89;
+        }
     }
 
     //
@@ -2394,8 +2492,9 @@ TestEndpointLocalityCoverageAndSkew(
     GraphTail.EndpointLocalityScratch = ScratchBytes;
     GraphTail.EndpointLocalityScratchSizeInBytes = sizeof(ScratchBytes);
     CovTail = &GraphTail.AssignedMemoryCoverage;
-    CovTail->TotalNumberOfPages = 10u;
-    CovTail->TotalNumberOfLargePages = 1u;
+    CovTail->TotalNumberOfPages = (ULONG)BYTES_TO_PAGES(sizeof(AssignedTail));
+    CovTail->TotalNumberOfLargePages =
+        (ULONG)BYTES_TO_LARGE_PAGES(sizeof(AssignedTail));
     CovTail->TotalNumberOfCacheLines = 600u;
     CovTail->TotalNumberOfGpuSectors = 1200u;
     CovTail->TotalNumberOfGpuCacheLines = 300u;
@@ -2419,8 +2518,9 @@ TestEndpointLocalityCoverageAndSkew(
     memset(LargePageTail, 0, sizeof(LargePageTail));
     memset(LineTail, 0, sizeof(LineTail));
     memset(CovTail, 0, sizeof(*CovTail));
-    CovTail->TotalNumberOfPages = 10u;
-    CovTail->TotalNumberOfLargePages = 1u;
+    CovTail->TotalNumberOfPages = (ULONG)BYTES_TO_PAGES(sizeof(AssignedTail));
+    CovTail->TotalNumberOfLargePages =
+        (ULONG)BYTES_TO_LARGE_PAGES(sizeof(AssignedTail));
     CovTail->TotalNumberOfCacheLines = 600u;
     CovTail->TotalNumberOfGpuSectors = 1200u;
     CovTail->TotalNumberOfGpuCacheLines = 300u;
@@ -2444,8 +2544,9 @@ TestEndpointLocalityCoverageAndSkew(
     memset(LargePageTail, 0, sizeof(LargePageTail));
     memset(LineTail, 0, sizeof(LineTail));
     memset(CovTail, 0, sizeof(*CovTail));
-    CovTail->TotalNumberOfPages = 10u;
-    CovTail->TotalNumberOfLargePages = 1u;
+    CovTail->TotalNumberOfPages = (ULONG)BYTES_TO_PAGES(sizeof(AssignedTail));
+    CovTail->TotalNumberOfLargePages =
+        (ULONG)BYTES_TO_LARGE_PAGES(sizeof(AssignedTail));
     CovTail->TotalNumberOfCacheLines = 600u;
     CovTail->TotalNumberOfGpuSectors = 1200u;
     CovTail->TotalNumberOfGpuCacheLines = 300u;

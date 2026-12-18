@@ -1415,6 +1415,7 @@ ZeroMemoryInline(
 
 #if defined(_M_X64) && defined(PH_WINDOWS)
     __stosq(Dest, FillQuad, NumberOfQuadwords);
+    Dest += NumberOfQuadwords;
 #else
     while (NumberOfQuadwords) {
         *Dest++ = (DWORD64)FillQuad;

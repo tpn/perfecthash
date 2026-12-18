@@ -2512,21 +2512,6 @@ Return Value:
         &TotalEndpointLines
     );
 
-    //
-    // When the entire emitted assignment table occupies at most one 64-byte
-    // cache line, every key maps both endpoints to line 0 and every endpoint
-    // locality predicate (including double-valued window/hardware scores) is
-    // constant across all valid graphs at this table size.
-    //
-
-    if (TotalEndpointLines <= 1u) {
-        return TRUE;
-    }
-
-    if (DoesBestCoverageTypeUseDouble(CoverageType)) {
-        return FALSE;
-    }
-
     ElementsPerLine = (ULONG)(CACHE_LINE_SIZE >> EmittedElementShift);
     DisjointCacheLineBanks = (
         BestGraph->Context != NULL &&
@@ -2537,6 +2522,24 @@ Return Value:
            << EmittedElementShift) &
           (CACHE_LINE_SIZE - 1ULL)) == 0ULL)
     );
+
+    //
+    // When the entire emitted assignment table occupies at most one 64-byte
+    // cache line, or occupies two cache lines split evenly across disjoint
+    // bipartite/FastRange banks (one line per bank), every key touches the
+    // exact same cache line(s) and every endpoint-locality predicate
+    // (including double-valued window/hardware scores) is constant across all
+    // valid graphs at this table size.
+    //
+
+    if (TotalEndpointLines <= 1u ||
+        (TotalEndpointLines == 2u && DisjointCacheLineBanks)) {
+        return TRUE;
+    }
+
+    if (DoesBestCoverageTypeUseDouble(CoverageType)) {
+        return FALSE;
+    }
 
     if (BestGraph->NumberOfKeys == 0) {
         MinEndpointUsedLines = 0ULL;
@@ -2723,11 +2726,7 @@ Return Value:
     LineHitCounts = L2SetAccessCounts + PH_ENDPOINT_L2_NUM_SETS;
     LineEpochs = (PUSHORT)(LineHitCounts + TotalLines);
 
-    ZeroInline(
-        L2SetAccessCounts,
-        ((SIZE_T)(PH_ENDPOINT_L2_NUM_SETS + TotalLines) * sizeof(ULONG)) +
-            ((SIZE_T)TotalLines * sizeof(USHORT))
-    );
+    ZeroInline(L2SetAccessCounts, (SIZE_T)RequiredScratchBytes);
 
     SameLineCount = 0;
     SamePageCount = 0;
@@ -2810,7 +2809,9 @@ Return Value:
 
     for (;;) {
         if (Epoch == 0) {
-            ZeroInline(LineEpochs, (SIZE_T)TotalLines * sizeof(USHORT));
+            for (LineIndex = 0; LineIndex < TotalLines; LineIndex++) {
+                LineEpochs[LineIndex] = 0;
+            }
             Epoch = 1;
         }
 
