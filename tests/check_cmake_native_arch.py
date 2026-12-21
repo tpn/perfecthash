@@ -21,6 +21,9 @@ if(multi_config)
 elseif(TEST_CONFIGS)
     set(CMAKE_CONFIGURATION_TYPES "${TEST_CONFIGS}")
 endif()
+# Use the parent compiler command for detection, then isolate the test flags.
+set(CMAKE_C_COMPILER_ARG1 "${TEST_ARG1}")
+set(CMAKE_CXX_COMPILER_ARG1 "")
 set(CMAKE_C_FLAGS "${TEST_C}")
 set(CMAKE_CXX_FLAGS "${TEST_CXX}")
 set(CMAKE_C_FLAGS_RELEASE "-DPH_RELEASE ${TEST_RELEASE}")
@@ -72,7 +75,7 @@ def main():
         def check(
             native, *, c="", cpp="", release="", option="", enabled="ON",
             release_only=False, option_flags="-march=armv8.2-a", debug_flags=None,
-            build_type="Release", cpp_only=False, configs="",
+            build_type="Release", cpp_only=False, configs="", arg1="",
         ):
             subprocess.run(
                 [
@@ -82,7 +85,7 @@ def main():
                     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                     f"-DPERFECTHASH_ROOT_DIR={root}",
                     f"-DPERFECTHASH_ENABLE_NATIVE_ARCH={enabled}",
-                    f"-DTEST_C={c}", f"-DTEST_CXX={cpp}",
+                    f"-DTEST_C={c}", f"-DTEST_CXX={cpp}", f"-DTEST_ARG1={arg1}",
                     f"-DTEST_RELEASE={release}", f"-DTEST_OPTION={option}",
                 ],
                 check=True,
@@ -95,7 +98,7 @@ def main():
                 suffix = Path(row["file"]).suffix
                 is_release = "-DPH_RELEASE" in flags
                 seen.add((suffix, is_release))
-                expected = shlex.split(c if suffix == ".c" else cpp)
+                expected = shlex.split(f"{arg1} {c}" if suffix == ".c" else cpp)
                 if is_release and suffix == ".c" and release:
                     expected.append(release)
                 applies = (is_release or not release_only) and (not cpp_only or suffix == ".cpp")
@@ -122,6 +125,7 @@ def main():
         check(True)
         check(False, enabled="OFF")
         check(False, c="-mcpu=cortex-a78ae")
+        check(False, arg1="-mcpu=cortex-a78ae")
         check(False, cpp="-march=armv8.2-a")
         check(False, c="-march=native")
         check(False, release="-mcpu=cortex-a78ae")
@@ -131,6 +135,7 @@ def main():
             check(True, release="-mcpu=cortex-a78ae", build_type="")
         check(False, option="-march=armv8.2-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a")
+        check(False, option="-O3$<SEMICOLON>-march=armv8.2-a")
         check(False, option="$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a>")
         check(False, option="SHELL:-O2 '-march=armv8.2-a'")
         check(False, option="$<$<CONFIG:Debug,Release>:-march=armv8.2-a>")
@@ -164,6 +169,11 @@ def main():
                     "$<$<CONFIG:Release>:-march=armv8-a+crc>"),
             option_flags="-Xassembler -march=armv8-a+crc",
             debug_flags="-Xassembler -march=armv8-a",
+        )
+        check(
+            False,
+            option="-Xassembler;$<IF:$<CONFIG:Debug>,-g,--noexecstack>;-march=armv8.2-a",
+            option_flags="-Xassembler -march=armv8.2-a",
         )
         check(True, option="-Xassembler;-march=armv8-a+crc",
               option_flags="-Xassembler -march=armv8-a+crc")

@@ -1486,10 +1486,13 @@ if(NOT MSVC AND NOT CMAKE_CROSSCOMPILING AND CMAKE_GENERATOR MATCHES "Ninja|Make
         ${CMAKE_CXX_COMPILER}
         "${CMAKE_GENERATOR}"
         "-DCMAKE_MAKE_PROGRAM:FILEPATH=${CMAKE_MAKE_PROGRAM}"
+        "-DCMAKE_C_COMPILER_ARG1:STRING=${CMAKE_C_COMPILER_ARG1}"
+        "-DCMAKE_CXX_COMPILER_ARG1:STRING=${CMAKE_CXX_COMPILER_ARG1}"
     )
     add_test(NAME perfecthash.cmake.native_arch COMMAND ${_ph_arch_test})
     if(PERFECTHASH_HAS_ARM64_SVE2_BITPERM AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
-       AND CMAKE_GENERATOR STREQUAL "Ninja")
+       AND CMAKE_GENERATOR STREQUAL "Ninja"
+       AND NOT "${CMAKE_C_COMPILER_ARG1} ${CMAKE_CXX_COMPILER_ARG1}" MATCHES "-m(cpu|arch)=")
         add_test(NAME perfecthash.cmake.native_arch_sve2 COMMAND ${_ph_arch_test} --sve2)
     endif()
     unset(_ph_arch_test)

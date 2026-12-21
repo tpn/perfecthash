@@ -315,12 +315,14 @@ function(perfecthash_has_cpu_target output lang config)
         string(REGEX REPLACE "\\$<1:([^<>]*)>" "\\1" active "${active}")
     endwhile()
 
-    # A remaining expression can span several list elements. If stripping
-    # it removes a CPU selection, suppress the default conservatively.
+    # An unresolved expression can span several list elements. If stripping
+    # it removes a CPU selection, suppress the default conservatively. Keep
+    # the original operands for the forwarding check below.
+    string(REPLACE "$<SEMICOLON>" ";" active "${active}")
     if(active MATCHES "\\$<")
         string(REGEX MATCHALL "-m(cpu|arch)=" before "${active}")
-        string(GENEX_STRIP "${active}" active)
-        string(REGEX MATCHALL "-m(cpu|arch)=" after "${active}")
+        string(GENEX_STRIP "${active}" stripped)
+        string(REGEX MATCHALL "-m(cpu|arch)=" after "${stripped}")
         if(NOT "${before}" STREQUAL "${after}")
             set(${output} TRUE PARENT_SCOPE)
             return()
@@ -348,7 +350,8 @@ function(perfecthash_has_cpu_target output lang config)
             set(forwarded FALSE)
         elseif(arg MATCHES "^-X(assembler|linker|preprocessor)$")
             set(forwarded TRUE)
-        elseif(arg MATCHES "^(/clang:)?-m(cpu|arch)(=|$)")
+        elseif(arg MATCHES "^(/clang:)?-m(cpu|arch)(=|$)" OR
+               (arg MATCHES "\\$<" AND arg MATCHES "-m(cpu|arch)="))
             set(${output} TRUE PARENT_SCOPE)
             return()
         endif()
