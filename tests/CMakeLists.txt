@@ -441,6 +441,67 @@ if(PERFECTHASH_HAS_CUDA)
         PROPERTIES ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0"
     )
     if(TARGET PerfectHashCuda AND TARGET CUDA::cudart)
+        # Exercise both generators even when the parent uses only one.
+        if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND NOT CMAKE_CROSSCOMPILING)
+            if(CMAKE_GENERATOR MATCHES "^Ninja")
+                set(PERFECTHASH_TEST_NINJA "${CMAKE_MAKE_PROGRAM}")
+            elseif(NOT WIN32)
+                find_program(PERFECTHASH_TEST_NINJA NAMES ninja ninja-build)
+            endif()
+            if(PERFECTHASH_TEST_NINJA)
+                # Carry the native toolchain into both builds without inheriting
+                # the parent generator's configuration selection.
+                set(PH_SOLVER_TEST_MARKERS "PH_SOLVER_CONTROL;PH_SOLVER_$<CONFIG>")
+                set(solver_vars
+                    PH_SOLVER_TEST_MARKERS
+                    CMAKE_TOOLCHAIN_FILE
+                    CMAKE_SYSROOT CMAKE_SYSROOT_COMPILE CMAKE_SYSROOT_LINK
+                    CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_CUDA_HOST_COMPILER)
+                foreach(lang IN ITEMS C CXX CUDA)
+                    list(APPEND solver_vars
+                        CMAKE_${lang}_COMPILER_ARG1
+                        CMAKE_${lang}_COMPILER_TARGET
+                        CMAKE_${lang}_COMPILER_EXTERNAL_TOOLCHAIN
+                        CMAKE_${lang}_COMPILER_LAUNCHER)
+                endforeach()
+                foreach(kind IN ITEMS C CXX CUDA EXE_LINKER SHARED_LINKER MODULE_LINKER)
+                    list(APPEND solver_vars CMAKE_${kind}_FLAGS
+                        CMAKE_${kind}_FLAGS_DEBUG CMAKE_${kind}_FLAGS_RELEASE
+                        CMAKE_${kind}_FLAGS_RELWITHDEBINFO)
+                endforeach()
+                list(APPEND solver_vars ${CMAKE_TRY_COMPILE_PLATFORM_VARIABLES})
+                list(REMOVE_DUPLICATES solver_vars)
+                # Values can contain CMake list separators and generator
+                # expressions that must be evaluated by the child generator.
+                set(solver_toolchain "${CMAKE_CURRENT_BINARY_DIR}/solver-toolchain.txt")
+                file(WRITE "${solver_toolchain}" "")
+                foreach(var IN LISTS solver_vars)
+                    if(DEFINED ${var} AND NOT "${${var}}" MATCHES "\\$<TARGET_")
+                        string(HEX "${${var}}" solver_value)
+                        file(APPEND "${solver_toolchain}" "${var}=${solver_value}\n")
+                    endif()
+                endforeach()
+                foreach(generator IN ITEMS "Ninja" "Ninja Multi-Config")
+                    string(TOLOWER "${generator}" suffix)
+                    string(REPLACE " " "-" suffix "${suffix}")
+                    set(test_name "perfecthash.cuda.cmake.solver-${suffix}")
+                    add_test(
+                        NAME ${test_name}
+                        COMMAND ${Python3_EXECUTABLE} -B
+                            "${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_solver_build.py"
+                            "${CMAKE_COMMAND}" "${PERFECTHASH_ROOT_DIR}"
+                            "${generator}" "${CMAKE_CUDA_COMPILER}"
+                            "${solver_toolchain}"
+                            "-DCMAKE_MAKE_PROGRAM=${PERFECTHASH_TEST_NINJA}"
+                            "-DCUDAToolkit_ROOT=${CUDAToolkit_LIBRARY_ROOT}"
+                    )
+                    set_tests_properties(${test_name} PROPERTIES
+                        LABELS "cuda" TIMEOUT 600 PROCESSORS 2
+                        ENVIRONMENT "CUDA_VISIBLE_DEVICES=-1")
+                endforeach()
+            endif()
+        endif()
+
         # A static client exercises plugin discovery without preloading
         # the plugin or the CUDA runtime.
         add_executable(perfecthash_cuda_pilot_loader PilotMphfCudaLoader.cpp)

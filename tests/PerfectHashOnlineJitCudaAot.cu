@@ -16,9 +16,97 @@ Abstract:
 
 #include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+
+namespace Ph = perfecthash::cuda;
+
+template<class Key>
+__global__ void
+ProbeSinglePart(
+    Ph::device_view<Key, Ph::staging::none, true> View,
+    const Key *Keys,
+    uint32_t *Out,
+    size_t Count,
+    size_t Capacity
+    )
+{
+    extern __shared__ uint32_t Storage[];
+    const size_t Index = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (View.template load_to_smem<Ph::staging::pilots>(Storage, Capacity) &&
+        Index < Count) {
+        const Ph::device_view<Key, Ph::staging::pilots, true> Staged =
+            View.template make_smem_view<Ph::staging::pilots>(Storage);
+        const auto Slot = View.find(Keys[Index]);
+        if (Slot == Staged.find(Keys[Index])) {
+            Out[Index] = Slot;
+        }
+    }
+}
+
+template<class Key, class Element, unsigned Mode, unsigned Hash, bool FastRange>
+__global__ void
+ProbeLegacyHelpers(
+    const Ph::DESCRIPTOR D,
+    const Element *Assigned,
+    const Key *Keys,
+    const Key *OrderedKeys,
+    uint32_t *Out,
+    size_t Count
+    )
+{
+    const size_t Index = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (Index >= Count) {
+        return;
+    }
+    const Key Input = Keys[Index];
+    const uint32_t Projected = Ph::detail::Downsize<Mode>(D, Input);
+    const uint2 Pair = Ph::detail::Vertices<Hash, FastRange>(D, Projected);
+    const uint32_t Slot =
+        (uint32_t(Assigned[Pair.x]) + uint32_t(Assigned[Pair.y])) &
+        D.Info.IndexMask;
+    if (OrderedKeys &&
+        (Slot >= D.Info.NumberOfKeys || OrderedKeys[Slot] != Input)) {
+        Out[Index] = UINT32_MAX;
+        return;
+    }
+    Out[Index] = Slot;
+}
+
+template<class Key, class Element, unsigned Mode, bool FastRange>
+void
+LaunchLegacyHelpers(
+    const Ph::DESCRIPTOR &D,
+    const void *Table,
+    const void *Keys,
+    const void *OrderedKeys,
+    uint32_t *Out,
+    size_t Count
+    )
+{
+    const auto *Assigned = static_cast<const Element *>(Table);
+    const auto *Input = static_cast<const Key *>(Keys);
+    const auto *Ordered = static_cast<const Key *>(OrderedKeys);
+    const unsigned Blocks = unsigned((Count + 127) / 128);
+#define PH_LAUNCH_LEGACY(Name)                                              \
+    case PhOnlineJitHash##Name:                                             \
+        ProbeLegacyHelpers<Key, Element, Mode, PhOnlineJitHash##Name,       \
+                           FastRange><<<Blocks, 128>>>(                     \
+            D, Assigned, Input, Ordered, Out, Count);                       \
+        return
+
+    switch (D.Info.HashFunctionId) {
+        PH_LAUNCH_LEGACY(MultiplyShiftR);
+        PH_LAUNCH_LEGACY(MultiplyShiftRX);
+        PH_LAUNCH_LEGACY(Mulshrolate2RX);
+        PH_LAUNCH_LEGACY(Mulshrolate4RX);
+        PH_LAUNCH_LEGACY(XorShiftMultiplyRX);
+        PH_LAUNCH_LEGACY(MultiplyXorShiftMultiplyRX);
+    }
+#undef PH_LAUNCH_LEGACY
+}
 
 void
 VerifyAot(
@@ -32,9 +120,11 @@ VerifyAot(
     const char *Label
     )
 {
-    namespace Ph = perfecthash::cuda;
     const size_t Count = Expected.size();
     const size_t Bytes = Count * sizeof(uint32_t);
+    const bool AllMembers =
+        std::find(Expected.begin(), Expected.end(), UINT32_MAX) ==
+        Expected.end();
     std::vector<uint32_t> Actual(Count);
     auto Check = [Label](cudaError_t Result, const char *Operation) {
         if (Result != cudaSuccess) {
@@ -46,6 +136,98 @@ VerifyAot(
 
     Ph::PLAN Invalid{};
     auto Corrupt = Descriptor;
+    auto Reject = [&](const char *Reason) {
+        if (Ph::Prepare(Invalid, Corrupt, Count, false) !=
+            cudaErrorInvalidValue) {
+            std::fprintf(stderr, "[%s] accepted %s\n", Label, Reason);
+            std::exit(1);
+        }
+        Corrupt = Descriptor;
+    };
+    if (Descriptor.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+        Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE) {
+        Corrupt.DownsizeMode = PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS;
+        Reject("downsized mode on 32-bit CHM table");
+        Corrupt.Info.DownsizeBitmap = 1;
+        Reject("downsize bitmap on 32-bit CHM table");
+        Corrupt.RunCount = 1;
+        Reject("run count on 32-bit CHM table");
+        Corrupt.RunMask[0] = 1;
+        Reject("run mask on 32-bit CHM table");
+        Corrupt.RunShift[0] = 1;
+        Reject("run shift on 32-bit CHM table");
+        Corrupt.MoveMask[0] = 1;
+        Reject("move mask on 32-bit CHM table");
+    }
+    if (Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
+        Corrupt.DownsizeMode = PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX;
+        Reject("runs descriptor switched to prefix mode");
+        Corrupt.MoveMask[0] = 1;
+        Reject("move mask on runs descriptor");
+        Corrupt.Info.DownsizeBitmap = 0x1FFFFFFFFULL;
+        Corrupt.RunCount = 1;
+        for (unsigned I = 0; I < 4; ++I) {
+            Corrupt.RunShift[I] = 0;
+            Corrupt.RunMask[I] = I == 0 ? UINT32_MAX : 0;
+        }
+        Reject("runs descriptor exceeding 32 extracted bits");
+        for (unsigned Runs = 0; Runs <= 5; ++Runs) {
+            if (Runs != Descriptor.RunCount) {
+                Corrupt.RunCount = Runs;
+                Reject("wrong run count");
+            }
+        }
+        if (Descriptor.RunCount == 2) {
+            Corrupt.RunCount = 1;
+            Corrupt.RunMask[1] = 0;
+            Corrupt.RunShift[1] = 0;
+            Reject("run missing from the bitmap extraction schedule");
+        }
+        for (unsigned I = 0; I < 4; ++I) {
+            if (I < Descriptor.RunCount) {
+                Corrupt.RunMask[I] &= Corrupt.RunMask[I] - 1;
+                Reject("truncated run mask");
+                Corrupt.RunShift[I] ^= 1u;
+                Reject("wrong run shift");
+            } else {
+                Corrupt.RunMask[I] = 1u;
+                Reject("trailing run mask");
+                Corrupt.RunShift[I] = 1u;
+                Reject("trailing run shift");
+            }
+        }
+    }
+    if (Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX) {
+        Corrupt.DownsizeMode = PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS;
+        Reject("prefix descriptor switched to runs mode");
+        Corrupt.RunCount = 4;
+        Reject("prefix descriptor with four runs");
+        Corrupt.RunCount = Descriptor.RunCount + 1;
+        Reject("wrong prefix run count");
+        Corrupt.RunMask[0] = 1;
+        Reject("run mask on prefix descriptor");
+        Corrupt.RunShift[0] = 1;
+        Reject("run shift on prefix descriptor");
+        for (unsigned Stage = 0; Stage < 6; ++Stage) {
+            Corrupt.MoveMask[Stage] ^= 1ULL;
+            Reject("corrupted prefix move mask");
+        }
+        uint64_t WideMask = 0x5555555555555557ULL;
+        Corrupt.Info.DownsizeBitmap = WideMask;
+        Corrupt.RunCount = 31;
+        uint64_t Holes = (~WideMask) << 1;
+        for (unsigned Stage = 0; Stage < 6; ++Stage) {
+            uint64_t Prefix = Holes;
+            for (unsigned Step = 1; Step < 64; Step *= 2) {
+                Prefix ^= Prefix << Step;
+            }
+            const uint64_t Move = Prefix & WideMask;
+            Corrupt.MoveMask[Stage] = Move;
+            WideMask = (WideMask ^ Move) | (Move >> (1u << Stage));
+            Holes &= ~Prefix;
+        }
+        Reject("prefix descriptor exceeding 32 extracted bits");
+    }
     Corrupt.HashAbiVersion = 0;
     if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue) {
         std::fprintf(stderr, "[%s] accepted incompatible hash ABI\n", Label);
@@ -54,7 +236,8 @@ VerifyAot(
     Corrupt = Descriptor;
     Corrupt.TableDataSizeInBytes++;
     if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue ||
-        Ph::Prepare(Invalid, Descriptor, SIZE_MAX, false) != cudaErrorInvalidValue ||
+        Ph::Prepare(Invalid, Descriptor, SIZE_MAX, false) !=
+            cudaErrorInvalidValue ||
         Ph::Prepare(Invalid, Descriptor, Count, false, false, 0) !=
             cudaErrorInvalidValue ||
         Ph::Launch(Invalid, Table, Keys, Out) != cudaErrorInvalidValue) {
@@ -62,11 +245,195 @@ VerifyAot(
         std::exit(1);
     }
 
+    if (Descriptor.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+        (OrderedKeys || AllMembers)) {
+        const bool Fast =
+            (Descriptor.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0;
+        const bool Wide = Descriptor.Info.AssignedElementSizeInBytes == 4;
+        Check(cudaMemset(Out, 0xA5, Bytes), "clear legacy helper results");
+        auto DispatchLegacy = [&](auto KeyTag, auto ElemTag) {
+            using Key = decltype(KeyTag);
+            using Elem = decltype(ElemTag);
+            if constexpr (sizeof(Key) == 4) {
+                if (Fast) {
+                    LaunchLegacyHelpers<Key, Elem,
+                                        PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE, true>(
+                        Descriptor, Table, Keys, OrderedKeys, Out, Count);
+                } else {
+                    LaunchLegacyHelpers<Key, Elem,
+                                        PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE,
+                                        false>(
+                        Descriptor, Table, Keys, OrderedKeys, Out, Count);
+                }
+            } else if (Descriptor.DownsizeMode ==
+                       PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
+                if (Fast) {
+                    LaunchLegacyHelpers<Key, Elem,
+                                        PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, true>(
+                        Descriptor, Table, Keys, OrderedKeys, Out, Count);
+                } else {
+                    LaunchLegacyHelpers<Key, Elem,
+                                        PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS,
+                                        false>(
+                        Descriptor, Table, Keys, OrderedKeys, Out, Count);
+                }
+            } else {
+                if (Fast) {
+                    LaunchLegacyHelpers<Key, Elem,
+                                        PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX,
+                                        true>(
+                        Descriptor, Table, Keys, OrderedKeys, Out, Count);
+                } else {
+                    LaunchLegacyHelpers<Key, Elem,
+                                        PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX,
+                                        false>(
+                        Descriptor, Table, Keys, OrderedKeys, Out, Count);
+                }
+            }
+        };
+        if (Descriptor.Info.OriginalKeySizeInBytes == 4) {
+            if (Wide) {
+                DispatchLegacy(uint32_t{}, uint32_t{});
+            } else {
+                DispatchLegacy(uint32_t{}, uint16_t{});
+            }
+        } else if (Wide) {
+            DispatchLegacy(uint64_t{}, uint32_t{});
+        } else {
+            DispatchLegacy(uint64_t{}, uint16_t{});
+        }
+        Check(cudaGetLastError(), "launch legacy helpers");
+        Check(cudaMemcpy(Actual.data(), Out, Bytes, cudaMemcpyDeviceToHost),
+              "read legacy helpers");
+        if (Actual != Expected) {
+            std::fprintf(stderr, "[%s] legacy helper mismatch\n", Label);
+            std::exit(1);
+        }
+    }
+
+    if (OrderedKeys &&
+        Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
+        const PH_ONLINE_JIT_CUDA_DEVICE_TABLE DeviceTable{
+            sizeof(PH_ONLINE_JIT_CUDA_DEVICE_TABLE), 0, Descriptor, Table,
+            OrderedKeys, nullptr};
+        auto CheckView = [&](auto Value) {
+            using Key = decltype(Value);
+            using Ref = Ph::static_mphf_ref<Key, Ph::staging::none, true>;
+            using View = Ph::device_view<Key, Ph::staging::none, true>;
+            Ref Index{};
+            View Checked{};
+            const bool Single = Descriptor.NumParts == 1;
+            if (Ref::make(Index, DeviceTable) != Single ||
+                View::make(Checked, DeviceTable) != Single) {
+                std::fprintf(stderr, "[%s] wrong single-part validation\n",
+                             Label);
+                std::exit(1);
+            }
+            if (Single && FitsShared) {
+                const auto Size =
+                    Checked.template shared_bytes<Ph::staging::pilots>();
+                int Device = 0;
+                int DefaultShared = 0;
+                int OptInShared = 0;
+                Check(cudaGetDevice(&Device), "get device");
+                Check(cudaDeviceGetAttribute(
+                          &DefaultShared, cudaDevAttrMaxSharedMemoryPerBlock,
+                          Device),
+                      "query default shared memory");
+                Check(cudaDeviceGetAttribute(
+                          &OptInShared,
+                          cudaDevAttrMaxSharedMemoryPerBlockOptin, Device),
+                      "query opt-in shared memory");
+                if (Size > size_t(DefaultShared) &&
+                    Size <= size_t(OptInShared)) {
+                    Check(cudaFuncSetAttribute(
+                              ProbeSinglePart<Key>,
+                              cudaFuncAttributeMaxDynamicSharedMemorySize,
+                              OptInShared),
+                          "opt in view shared memory");
+                }
+                Check(cudaMemset(Out, 0xA5, Bytes), "clear view results");
+                ProbeSinglePart<Key><<<(Count + 127) / 128, 128, Size>>>(
+                    Checked, static_cast<const Key *>(Keys), Out, Count, Size);
+                Check(cudaGetLastError(), "launch view");
+                Check(cudaMemcpy(Actual.data(), Out, Bytes,
+                                 cudaMemcpyDeviceToHost), "read view");
+                if (Actual != Expected) {
+                    std::fprintf(stderr, "[%s] single-part view mismatch\n",
+                                 Label);
+                    std::exit(1);
+                }
+            }
+        };
+        if (Descriptor.Info.OriginalKeySizeInBytes == 4) {
+            CheckView(uint32_t{});
+        } else {
+            CheckView(uint64_t{});
+        }
+    }
+
+    if (OrderedKeys && AllMembers &&
+        Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS &&
+        Descriptor.RunCount == 0) {
+        constexpr size_t BatchCount = 1029;
+        std::vector<uint64_t> Mixed(BatchCount);
+        std::vector<uint32_t> Want(BatchCount);
+        std::vector<uint32_t> Got(BatchCount);
+        for (size_t Index = 0; Index < BatchCount; ++Index) {
+            if (Index % 2 == 0) {
+                Mixed[Index] = 0;
+                Want[Index] = Expected[0];
+            } else {
+                Mixed[Index] = (Index % 4 == 1)
+                                   ? uint64_t(Index)
+                                   : (uint64_t(Index) << 32);
+                Want[Index] = UINT32_MAX;
+            }
+        }
+        uint64_t *DeviceMixed = nullptr;
+        uint32_t *DeviceOut = nullptr;
+        Check(cudaMalloc(&DeviceMixed, BatchCount * sizeof(uint64_t)),
+              "alloc zero-run mixed probes");
+        Check(cudaMalloc(&DeviceOut, BatchCount * sizeof(uint32_t)),
+              "alloc zero-run mixed outputs");
+        Check(cudaMemcpy(DeviceMixed, Mixed.data(),
+                         BatchCount * sizeof(uint64_t), cudaMemcpyHostToDevice),
+              "upload zero-run mixed probes");
+        for (bool Smem : {false, true}) {
+            if (Smem && !FitsShared) {
+                continue;
+            }
+            Ph::PLAN BatchPlan{};
+            Check(Ph::Prepare(BatchPlan, Descriptor, BatchCount, Smem, false,
+                              128),
+                  "prepare zero-run mixed batch");
+            Check(cudaMemset(DeviceOut, 0xA5, BatchCount * sizeof(uint32_t)),
+                  "clear zero-run mixed outputs");
+            Check(Ph::Launch(BatchPlan, Table, DeviceMixed, DeviceOut,
+                             OrderedKeys),
+                  "launch zero-run mixed batch");
+            Check(cudaMemcpy(Got.data(), DeviceOut,
+                             BatchCount * sizeof(uint32_t),
+                             cudaMemcpyDeviceToHost),
+                  "read zero-run mixed outputs");
+            if (Got != Want) {
+                std::fprintf(stderr, "[%s] zero-run mixed batch mismatch\n",
+                             Label);
+                std::exit(1);
+            }
+        }
+        Check(cudaFree(DeviceOut), "free zero-run mixed outputs");
+        Check(cudaFree(DeviceMixed), "free zero-run mixed probes");
+    }
+
     for (bool Smem : {false, true}) {
         for (bool Streaming : {false, true}) {
             Ph::PLAN Plan{};
+            // For 513 keys, exercise a single-key tail and a tail spanning
+            // more than one block row.
+            const int Threads = Streaming ? 96 : 128;
             auto Result = Ph::Prepare(Plan, Descriptor, Count, Smem,
-                                      Streaming, 128);
+                                      Streaming, Threads);
             if (Smem && !FitsShared) {
                 if (Result != cudaErrorInvalidConfiguration) {
                     std::fprintf(stderr, "[%s] unexpected oversized smem result\n", Label);
@@ -75,16 +442,24 @@ VerifyAot(
                 continue;
             }
             Check(Result, "prepare");
-            Check(Ph::Prepare(Plan, Plan.Descriptor, Count, Smem, Streaming, 128),
+            Check(Ph::Prepare(Plan, Plan.Descriptor, Count, Smem, Streaming,
+                              Threads),
                   "prepare with saved descriptor");
             if (Ph::Prepare(Plan, Corrupt, Count, Smem) != cudaErrorInvalidValue) {
                 std::fprintf(stderr, "[%s] accepted corrupt replacement\n", Label);
                 std::exit(1);
             }
+            if (Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+                Ph::Launch(Plan, static_cast<const uint8_t *>(Table) + 1,
+                           Keys, Out, OrderedKeys) != cudaErrorInvalidValue) {
+                std::fprintf(stderr, "[%s] accepted misaligned pilot image\n",
+                             Label);
+                std::exit(1);
+            }
             // A failed replacement must leave the original plan usable.
-            auto Run = [&](bool UnderAllocated) {
+            auto Run = [&](const void *Ordered, bool UnderAllocated) {
                 Check(cudaMemset(Out, 0xA5, Bytes), "memset");
-                Check(Ph::Launch(Plan, Table, Keys, Out, OrderedKeys), "launch");
+                Check(Ph::Launch(Plan, Table, Keys, Out, Ordered), "launch");
                 Check(cudaMemcpy(Actual.data(), Out, Bytes,
                                  cudaMemcpyDeviceToHost), "readback");
                 for (size_t Index = 0; Index < Count; ++Index) {
@@ -99,10 +474,14 @@ VerifyAot(
                     }
                 }
             };
-            Run(false);
+            // The same plan must handle both indexing and membership checks.
+            if (OrderedKeys && AllMembers) {
+                Run(nullptr, false);
+            }
+            Run(OrderedKeys, false);
             if (Smem && !Streaming) {
                 Plan.SharedBytes = 0;
-                Run(true);
+                Run(OrderedKeys, true);
             }
         }
     }

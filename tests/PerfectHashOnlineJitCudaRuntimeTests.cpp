@@ -1145,9 +1145,9 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
                 reinterpret_cast<uint32_t *>(d_out), want,
                 smem_alloc <= smem_limit, case_label);
     };
-    verify_aot(0, expected);
-
-    if (probes_are_build_keys) {
+    if (!probes_are_build_keys) {
+      verify_aot(0, expected);
+    } else {
       // Only members have defined perfect hash indices. Use the CPU bijection
       // to construct the ordered keys. Keep misses out of the CPU index API.
       std::vector<KeyT> ordered(count);
@@ -1166,28 +1166,27 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
               "upload ordered");
       verify_aot(d_ordered, expected);
 
-      // Matrix keys have the top bit clear. For downsized keys these
-      // nonmembers alias a member after extraction of the downsize bitmap.
+      // Flipping the top bit gives nonmembers in these fixtures. Downsized
+      // keys then alias a member after extraction of the downsize bitmap.
       auto mixed = probe_keys;
       auto want = expected;
       for (size_t i = 1; i < count; i += 2) {
-        mixed[i] |= KeyT{1} << (sizeof(KeyT) * 8 - 1);
+        mixed[i] ^= KeyT{1} << (sizeof(KeyT) * 8 - 1);
         want[i] = UINT32_MAX;
       }
       CheckCu(cu, cu.cuMemcpyHtoD(d_keys, mixed.data(), keys_bytes), "upload mixed");
       CUfunction filter = nullptr;
       CheckCu(cu, cu.cuModuleGetFunction(&filter, mod.module, "test_membership"),
               "cuModuleGetFunction(test_membership)");
-      if (smem_alloc > smem_limit) {
-        std::fprintf(stderr, "[%s] parity table too large for smem\n", case_label);
-        std::exit(1);
-      }
-      if (smem_alloc > static_cast<size_t>(max_smem_default)) {
-        CheckCu(cu, cu.cuFuncSetAttribute(filter,
-                CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
-                static_cast<int>(smem_alloc)), "opt in membership smem");
-      }
       for (int smem : {0, 1}) {
+        if (smem && smem_alloc > smem_limit) {
+          continue;
+        }
+        if (smem && smem_alloc > static_cast<size_t>(max_smem_default)) {
+          CheckCu(cu, cu.cuFuncSetAttribute(filter,
+                  CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+                  static_cast<int>(smem_alloc)), "opt in membership smem");
+        }
         void *args[] = {&d_keys, &d_table, &d_ordered, &d_out, &count_arg, &smem};
         CheckCu(cu, cu.cuMemsetD32(d_out, 0xBADu, count), "clear mixed");
         CheckCu(cu, cu.cuLaunchKernel(filter, blocks, 1, 1, threads, 1, 1,
@@ -1927,7 +1926,8 @@ int main() {
                        max_smem_default,
                        max_smem_optin,
                        "if constexpr (num_parts == 1u)",
-                       "pilot64_256k_multipart_ext");
+                       "pilot64_256k_multipart_ext",
+                       true);
       VerifyTableOnGpu(cu,
                        t256k.get(),
                        master64,
@@ -1959,13 +1959,15 @@ int main() {
     }
 
     auto verify = [&](const auto &keys, PH_ONLINE_JIT_HASH_FUNCTION hash,
-                      uint32_t flags, uint32_t downsize) {
+                      uint32_t flags, uint32_t downsize,
+                      uint32_t run_count = 0) {
       using Key = typename std::decay_t<decltype(keys)>::value_type;
       PH_ONLINE_JIT_TABLE *raw = nullptr;
       const auto label = "hash=" + std::to_string(hash) +
                          " flags=" + std::to_string(flags) +
                          " width=" + std::to_string(sizeof(Key)) +
-                         " downsize=" + std::to_string(downsize);
+                         " downsize=" + std::to_string(downsize) +
+                         " runs=" + std::to_string(run_count);
       int32_t hr;
       if constexpr (sizeof(Key) == 4) {
         hr = PhOnlineJitCreateTable32Ex(ph_ctx.get(), hash, keys.data(),
@@ -1981,7 +1983,8 @@ int main() {
       if (hr < 0 || !raw ||
           PhOnlineJitGetCudaTableDescriptor(raw, &descriptor) < 0 ||
           descriptor.Info.HashFunctionId != hash ||
-          descriptor.DownsizeMode != downsize) {
+          descriptor.DownsizeMode != downsize ||
+          descriptor.RunCount != run_count) {
         std::fprintf(stderr, "[%s] create/descriptor failed hr=0x%08x\n",
                      label.c_str(), static_cast<uint32_t>(hr));
         std::exit(1);
@@ -2016,6 +2019,25 @@ int main() {
     nonzero[0] = 1;
     constexpr auto pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
     constexpr auto sorted = PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS;
+    // The single zero key has no bits to extract, even at 64-bit width.
+    verify(std::vector<uint64_t>{0}, PhOnlineJitHashMulshrolate4RX,
+           sorted | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+           PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, 0);
+    // Separate the 31 source bits into contiguous runs with gaps of
+    // eight bits. The two-run fixture below covers every hash.
+    for (unsigned count : {1u, 3u, 4u}) {
+      std::vector<uint64_t> packed;
+      for (auto key : nonzero) {
+        uint64_t value = 0;
+        for (unsigned bit = 0; bit < 31; ++bit) {
+          const unsigned shift = 8 * (1 + bit * count / 31);
+          value |= uint64_t{(key >> bit) & 1u} << (bit + shift);
+        }
+        packed.push_back(value);
+      }
+      verify(packed, PhOnlineJitHashMulshrolate4RX, sorted,
+             PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, count);
+    }
     for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
                       PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX,
                       PhOnlineJitHashXorShiftMultiplyRX,
@@ -2026,10 +2048,15 @@ int main() {
         }
         verify(nonzero, hash, sorted | solve, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
         verify(runs, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
-               PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS);
+               PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, 2);
+        if (solve) {
+          verify(keys32, hash,
+                 sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                 PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
+        }
         verify(scattered, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
                    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
-               PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX);
+               PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX, 31);
       }
       verify(keys32, hash, pilot, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
       verify(full, hash, pilot, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);

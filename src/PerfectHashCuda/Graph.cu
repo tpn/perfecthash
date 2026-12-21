@@ -17,6 +17,7 @@ Abstract:
 #include <iostream>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <fstream>
 #include <cstring>
 
@@ -74,13 +75,69 @@ namespace cg = cooperative_groups;
 #define EMPTY (-1)
 #define IsEmpty(Value) (Value == ((decltype(Value))EMPTY))
 
-template<typename GraphType, typename HashFnType, typename Shape>
+//
+// Select the same specialization for occupancy and launch. The null
+// FastRange ID denotes the And path, which resolves its hash once per
+// thread before entering the key loop.
+//
+
+template<PERFECT_HASH_HASH_FUNCTION_ID Id>
+using GRAPH_CU_HASH_ID = std::integral_constant<PERFECT_HASH_HASH_FUNCTION_ID,
+                                              Id>;
+
+template<typename Shape, typename Selector>
+HOST
+static
+PVOID
+GraphCuSelectHashKernel(
+    _In_ const Shape *Graph,
+    _In_ Selector Select
+    )
+{
+    if (Graph->VertexMask != Graph->VertexModulus) {
+        return Select(GRAPH_CU_HASH_ID<PerfectHashNullHashFunctionId>{});
+    }
+
+#define EXPAND_AS_FAST_RANGE_KERNEL(Name)                               \
+    case PerfectHashHash##Name##FunctionId:                             \
+        return Select(GRAPH_CU_HASH_ID<PerfectHashHash##Name##FunctionId>{});
+
+    switch (Graph->HashFunctionId) {
+        PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_FAST_RANGE_KERNEL)
+        default:
+            return nullptr;
+    }
+
+#undef EXPAND_AS_FAST_RANGE_KERNEL
+}
+
+template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId,
+         typename Shape>
+FORCEINLINE
+DEVICE
+auto
+GraphCuGetAndHash(
+    _In_ const Shape *Graph
+    )
+{
+    if constexpr (HashId == PerfectHashNullHashFunctionId) {
+        return GetHashFunctionForId<typename GraphType::VertexPairType,
+                                    typename GraphType::HashVertexType,
+                                    typename GraphType::KeyType>(
+            Graph->HashFunctionId);
+    } else {
+        return nullptr;
+    }
+}
+
+template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId,
+         typename HashFnType, typename Shape>
 FORCEINLINE
 DEVICE
 typename GraphType::VertexPairType
 GraphCuHashKey(
     _In_ const Shape *Graph,
-    _In_ HashFnType HashFunction,
+    _In_ HashFnType AndHash,
     _In_ typename GraphType::KeyType Key,
     _In_ const GRAPH_SEEDS &GraphSeeds
     )
@@ -91,83 +148,51 @@ GraphCuHashKey(
 
     VertexPairType Hash;
 
-    if (Graph->VertexMask == Graph->VertexModulus) {
-        uint32_t U1 = 0u;
-        uint32_t U2 = 0u;
-        const uint32_t Key32 = (uint32_t)Key;
-        const uint32_t HalfVertices = (uint32_t)Graph->VertexModulus;
+    if constexpr (HashId == PerfectHashNullHashFunctionId) {
+        Hash = AndHash(Key, (HashVertexType)Graph->VertexMask, GraphSeeds);
+        if (Graph->VertexModulus == (Graph->NumberOfVertices >> 1u)) {
+            Hash.Vertex2 = (VertexType)(
+                (ULONG)Hash.Vertex2 + (ULONG)Graph->VertexModulus
+            );
+        }
+    } else {
+        const ULONG HalfVertices = Graph->VertexModulus;
+        const ULONG Shift1 = GraphSeeds.Seed3Bytes.Byte1 & 31u;
+        const ULONG Shift2 = GraphSeeds.Seed3Bytes.Byte2 & 31u;
+        const ULONG Shift3 = GraphSeeds.Seed3Bytes.Byte3 & 31u;
+        ULONG U1 = (ULONG)Key;
+        ULONG U2 = (ULONG)Key;
 
-        switch ((ULONG)Graph->HashFunctionId) {
-            case PerfectHashHashMultiplyShiftRFunctionId:
-                U1 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed1,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte1 & 31u));
-                U2 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed2,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u));
-                break;
+        if constexpr (HashId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            U1 ^= U1 >> Shift2;
+            U2 ^= U2 >> Shift3;
+        }
+        U1 *= GraphSeeds.Seed1;
+        U2 *= GraphSeeds.Seed2;
 
-            case PerfectHashHashMultiplyShiftRXFunctionId:
-                U1 = Key32 * GraphSeeds.Seed1;
-                U2 = Key32 * GraphSeeds.Seed2;
-                break;
+        if constexpr (HashId == PerfectHashHashMultiplyShiftRFunctionId) {
+            U1 = __funnelshift_r(U1, U1, Shift1);
+            U2 = __funnelshift_r(U2, U2, Shift2);
+        } else if constexpr (
+            HashId == PerfectHashHashMulshrolate2RXFunctionId ||
+            HashId == PerfectHashHashMulshrolate4RXFunctionId) {
+            U1 = __funnelshift_r(U1, U1, Shift2);
+            U2 = __funnelshift_r(U2, U2, Shift3);
+        } else if constexpr (
+            HashId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+            U1 ^= U1 >> Shift2;
+            U2 ^= U2 >> Shift3;
+        }
 
-            case PerfectHashHashMulshrolate2RXFunctionId:
-                U1 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed1,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u));
-                U2 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed2,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u));
-                break;
-
-            case PerfectHashHashMulshrolate4RXFunctionId:
-                U1 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed1,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u)) *
-                    GraphSeeds.Seed4;
-                U2 = RotateRight<uint32_t, uint32_t>(
-                    Key32 * GraphSeeds.Seed2,
-                    (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u)) *
-                    GraphSeeds.Seed5;
-                break;
-
-            case PerfectHashHashXorShiftMultiplyRXFunctionId:
-                U1 = (Key32 ^
-                      (Key32 >> (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u))) *
-                     GraphSeeds.Seed1;
-                U2 = (Key32 ^
-                      (Key32 >> (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u))) *
-                     GraphSeeds.Seed2;
-                break;
-
-            case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
-                U1 = Key32 * GraphSeeds.Seed1;
-                U1 = (U1 ^
-                      (U1 >> (uint32_t)(GraphSeeds.Seed3Bytes.Byte2 & 31u))) *
-                     GraphSeeds.Seed4;
-                U2 = Key32 * GraphSeeds.Seed2;
-                U2 = (U2 ^
-                      (U2 >> (uint32_t)(GraphSeeds.Seed3Bytes.Byte3 & 31u))) *
-                     GraphSeeds.Seed5;
-                break;
-
-            default:
-                Hash.Vertex1 = (VertexType)0;
-                Hash.Vertex2 = (VertexType)0;
-                return Hash;
+        if constexpr (
+            HashId == PerfectHashHashMulshrolate4RXFunctionId ||
+            HashId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+            U1 *= GraphSeeds.Seed4;
+            U2 *= GraphSeeds.Seed5;
         }
 
         Hash.Vertex1 = (VertexType)__umulhi(U1, HalfVertices);
         Hash.Vertex2 = (VertexType)(HalfVertices + __umulhi(U2, HalfVertices));
-        return Hash;
-    }
-
-    Hash = HashFunction(Key, (HashVertexType)Graph->VertexMask, GraphSeeds);
-    if (Graph->VertexModulus == (Graph->NumberOfVertices >> 1u)) {
-        Hash.Vertex2 = (VertexType)(
-            (uint32_t)Hash.Vertex2 + (uint32_t)Graph->VertexModulus
-        );
     }
 
     return Hash;
@@ -323,7 +348,8 @@ GraphCuCountCollisions(
     } while (Previous != Expected);
 }
 
-template<typename GraphType, bool Fuse, bool Sparse>
+template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId,
+         bool Sparse>
 GLOBAL
 VOID
 GraphCuHashKeysKernel(
@@ -336,7 +362,7 @@ GraphCuHashKeysKernel(
 
     const auto *Keys = (const KeyType *)Graph->DeviceKeys;
     auto *Pairs = (VertexPairType *)Graph->VertexPairs;
-    auto HashFunction = GraphGetHashFunction(Graph);
+    auto AndHash = GraphCuGetAndHash<GraphType, HashId>(Graph);
     const size_t Stride = (size_t)gridDim.x * blockDim.x;
     size_t Index = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -348,8 +374,8 @@ GraphCuHashKeysKernel(
             break;
         }
         if (Valid) {
-            const VertexPairType Pair = GraphCuHashKey<GraphType>(
-                Graph, HashFunction, Keys[Index], GraphSeeds);
+            const VertexPairType Pair = GraphCuHashKey<GraphType, HashId>(
+                Graph, AndHash, Keys[Index], GraphSeeds);
             const uint32_t A = Pair.Vertex1;
             const uint32_t B = Pair.Vertex2;
 
@@ -360,15 +386,15 @@ GraphCuHashKeysKernel(
                                     Live);
             Pairs[Index] = Pair;
 
-            if constexpr (Fuse) {
-                GraphCuAddEdge(Graph, Index, A);
-                GraphCuAddEdge(Graph, Index, B);
-            } else if constexpr (Sparse) {
+            if constexpr (Sparse) {
                 auto *Seen = (uint32_t *)Graph->CuVertexLocks;
                 auto *Many = Seen + GraphCuBitmapWords(Graph);
 
                 GraphCuMarkEndpoint(Seen, Many, A);
                 GraphCuMarkEndpoint(Seen, Many, B);
+            } else if constexpr (HashId != PerfectHashNullHashFunctionId) {
+                GraphCuAddEdge(Graph, Index, A);
+                GraphCuAddEdge(Graph, Index, B);
             }
         }
     }
@@ -694,7 +720,7 @@ GetCoopKernelConfig(
     return S_OK;
 }
 
-template<typename GraphType, bool Fuse, bool Sparse = false>
+template<typename GraphType, bool Sparse = false>
 HOST
 static
 HRESULT
@@ -707,18 +733,29 @@ GraphCuLaunchAddKeys(
     )
 {
     auto *DeviceGraph = (GraphType *)Graph->CuDeviceGraph;
+    const bool Separate = Graph->VertexMask != Graph->VertexModulus;
+    PVOID Args[] = { &DeviceGraph, &Graph->GraphSeeds };
+    PVOID Kernel;
     ULONG AddBlocks = Blocks;
     ULONG AddThreads = Threads;
     HRESULT Result;
 
-    Result = GetKernelConfig(
-        Graph, (PVOID)GraphCuHashKeysKernel<GraphType, Fuse, Sparse>,
-        Blocks, Threads, Shared);
+    Kernel = GraphCuSelectHashKernel(Graph, [](auto Id) {
+        constexpr auto Hash = decltype(Id)::value;
+        constexpr bool Bitmap = Sparse && Hash != PerfectHashNullHashFunctionId;
+
+        return (PVOID)GraphCuHashKeysKernel<GraphType, Hash, Bitmap>;
+    });
+    if (!Kernel) {
+        return PH_E_HASH_FUNCTION_NOT_SUPPORTED_ON_GPU;
+    }
+
+    Result = GetKernelConfig(Graph, Kernel, Blocks, Threads, Shared);
     if (FAILED(Result)) {
         return Result;
     }
 
-    if constexpr (!Fuse && !Sparse) {
+    if (Separate) {
         Result = GetKernelConfig(
             Graph, (PVOID)GraphCuAddHashedKeysKernel<GraphType>,
             AddBlocks, AddThreads, Shared);
@@ -740,11 +777,14 @@ GraphCuLaunchAddKeys(
     //
 
     (void)cudaGetLastError();
-    GraphCuHashKeysKernel<GraphType, Fuse, Sparse>
-        <<<Blocks, Threads, Shared, Stream>>>(DeviceGraph, Graph->GraphSeeds);
-    CUDA_CALL(cudaPeekAtLastError());
+    CUDA_CALL(cudaLaunchKernel(Kernel,
+                               dim3(Blocks),
+                               dim3(Threads),
+                               Args,
+                               Shared,
+                               Stream));
 
-    if constexpr (!Fuse && !Sparse) {
+    if (Separate) {
         GraphCuAddHashedKeysKernel<GraphType>
             <<<AddBlocks, AddThreads, Shared, Stream>>>(DeviceGraph);
         CUDA_CALL(cudaPeekAtLastError());
@@ -794,25 +834,15 @@ GraphCuAddKeysV3(
     // the collision counters before touching Vertices3 in a second kernel.
     //
 
-    if (Sparse) {
-        Result = GraphCuLaunchAddKeys<GRAPH32, false, true>(
+    if (Small) {
+        Result = GraphCuLaunchAddKeys<GRAPH16>(
             Graph, Stream, BlocksPerGrid, ThreadsPerBlock, SharedMemoryInBytes);
-    } else if (Small) {
-        Result = FastRange ?
-            GraphCuLaunchAddKeys<GRAPH16, true>(
-                Graph, Stream, BlocksPerGrid, ThreadsPerBlock,
-                SharedMemoryInBytes) :
-            GraphCuLaunchAddKeys<GRAPH16, false>(
-                Graph, Stream, BlocksPerGrid, ThreadsPerBlock,
-                SharedMemoryInBytes);
+    } else if (Sparse) {
+        Result = GraphCuLaunchAddKeys<GRAPH32, true>(
+            Graph, Stream, BlocksPerGrid, ThreadsPerBlock, SharedMemoryInBytes);
     } else {
-        Result = FastRange ?
-            GraphCuLaunchAddKeys<GRAPH32, true>(
-                Graph, Stream, BlocksPerGrid, ThreadsPerBlock,
-                SharedMemoryInBytes) :
-            GraphCuLaunchAddKeys<GRAPH32, false>(
-                Graph, Stream, BlocksPerGrid, ThreadsPerBlock,
-                SharedMemoryInBytes);
+        Result = GraphCuLaunchAddKeys<GRAPH32>(
+            Graph, Stream, BlocksPerGrid, ThreadsPerBlock, SharedMemoryInBytes);
     }
     if (FAILED(Result)) {
         return Result;
@@ -2576,7 +2606,7 @@ GraphCuRunAssignMultiLaunch(
     return S_OK;
 }
 
-template<typename GraphType>
+template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId>
 GLOBAL
 VOID
 GraphCuVerifyKernel(
@@ -2593,12 +2623,12 @@ GraphCuVerifyKernel(
     const auto *Assigned = (const AssignedType *)Graph->Assigned;
     const size_t Stride = (size_t)gridDim.x * blockDim.x;
     const uint32_t IndexMask = Graph->EdgeMask;
-    auto HashFunction = GraphGetHashFunction(Graph);
+    auto AndHash = GraphCuGetAndHash<GraphType, HashId>(Graph);
     size_t Index = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
 
     for (; Index < Graph->NumberOfKeys; Index += Stride) {
-        const VertexPairType Hash = GraphCuHashKey<GraphType>(
-            Graph, HashFunction, Keys[Index], GraphSeeds);
+        const VertexPairType Hash = GraphCuHashKey<GraphType, HashId>(
+            Graph, AndHash, Keys[Index], GraphSeeds);
 
         if (Hash.Vertex1 == Hash.Vertex2 ||
             (((uint32_t)Assigned[Hash.Vertex1] +
@@ -2865,8 +2895,17 @@ GraphCuVerifyV3(
     DeviceGraph = Graph->CuDeviceGraph;
     Stream = (CUstream_st *)SolveContext->Stream;
 
-    Kernel = IsUsingAssigned16(Graph) ? (PVOID)GraphCuVerifyKernel<GRAPH16> :
-                                        (PVOID)GraphCuVerifyKernel<GRAPH32>;
+    Kernel = GraphCuSelectHashKernel(Graph, [Graph](auto Id) {
+        constexpr auto Hash = decltype(Id)::value;
+
+        return IsUsingAssigned16(Graph) ?
+            (PVOID)GraphCuVerifyKernel<GRAPH16, Hash> :
+            (PVOID)GraphCuVerifyKernel<GRAPH32, Hash>;
+    });
+    if (!Kernel) {
+        return PH_E_HASH_FUNCTION_NOT_SUPPORTED_ON_GPU;
+    }
+
     Result = GetKernelConfig(Graph,
                              Kernel,
                              BlocksPerGrid,
@@ -2930,8 +2969,14 @@ GraphCuNormalizeRotation(
     return (BYTE)(1u + (((Value >> 5u) + Entropy) % 31u));
 }
 
+//
+// Only the first block generates candidates. Share the Philox code across
+// hash specializations instead of inlining it into every batch kernel.
+//
+
+static
 DEVICE
-FORCEINLINE
+__noinline__
 VOID
 GraphCuGenerateCandidate(
     _In_ const PH_CU_BATCH &Batch,
@@ -3087,12 +3132,29 @@ GraphCuWalkLeaves(
 }
 
 //
+// Bound register usage in the shared generator so its short prologue does
+// not limit occupancy for the entire screening loop. Older targets can
+// have a limit of 1024 resident threads per SM. With device debugging,
+// out-of-line callees can exceed the optimized kernel's register limit.
+//
+
+#if defined(__CUDACC_DEBUG__)
+#define PH_CU_BATCH_MIN_BLOCKS 1
+#elif defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+#define PH_CU_BATCH_MIN_BLOCKS 6
+#else
+#define PH_CU_BATCH_MIN_BLOCKS 4
+#endif
+
+//
 // gridDim.y rows own independent scratch. Each row screens one candidate
 // per round with gridDim.x blocks. Every block participates in each grid
 // barrier, including rows with failed seeds, collisions or no final work.
 //
 
+template<PERFECT_HASH_HASH_FUNCTION_ID HashId>
 GLOBAL
+__launch_bounds__(PH_CU_COOP_THREADS, PH_CU_BATCH_MIN_BLOCKS)
 VOID
 GraphCuBatchKernel(
     _In_ const __grid_constant__ PH_CU_BATCH Batch
@@ -3106,9 +3168,7 @@ GraphCuBatchKernel(
     const ULONG Stride = gridDim.x * blockDim.x;
     auto *Vertices = (Word *)Batch.Vertices +
                      (SIZE_T)blockIdx.y * Batch.NumberOfVertices;
-    auto Hash = GetHashFunctionForId<GRAPH32::VertexPairType,
-                                     GRAPH32::HashVertexType,
-                                     GRAPH32::KeyType>(Batch.HashFunctionId);
+    auto AndHash = GraphCuGetAndHash<GRAPH32, HashId>(&Batch);
     ULONG Base;
 
     static_assert(PH_CU_MAX_WIDE_CANDIDATES <= PH_CU_COOP_THREADS);
@@ -3133,8 +3193,13 @@ GraphCuBatchKernel(
         if (Ready) {
             GRAPH_SEEDS Seeds = {};
 
+            //
+            // Generation zeroes unused words. Copy the fixed-size array
+            // so the compiler can keep each hash's live words in registers.
+            //
+
             Seeds.NumberOfSeeds = Batch.NumberOfSeeds;
-            for (Index = 0; Index < Batch.NumberOfSeeds; Index++) {
+            for (Index = 0; Index < ARRAYSIZE(Candidate->Seeds); Index++) {
                 Seeds.Seeds[Index] = Candidate->Seeds[Index];
             }
 
@@ -3146,8 +3211,8 @@ GraphCuBatchKernel(
                     break;
                 }
                 if (Valid) {
-                    const auto Pair = GraphCuHashKey<GRAPH32>(
-                        &Batch, Hash, Batch.Keys[Index], Seeds);
+                    const auto Pair = GraphCuHashKey<GRAPH32, HashId>(
+                        &Batch, AndHash, Batch.Keys[Index], Seeds);
                     const uint32_t A = Pair.Vertex1;
                     const uint32_t B = Pair.Vertex2;
 
@@ -3183,6 +3248,8 @@ GraphCuBatchKernel(
     }
 }
 
+#undef PH_CU_BATCH_MIN_BLOCKS
+
 //
 // Optional private entry points. Decline unsupported configurations only
 // before submission, including synchronous rejections. Once submitted,
@@ -3200,7 +3267,7 @@ GraphCuLaunchBatch(
     )
 {
     PVOID Args[] = { Batch };
-    PVOID Kernel = (PVOID)GraphCuBatchKernel;
+    PVOID Kernel;
     ULONG Blocks;
     ULONG Threads;
     ULONG Rows;
@@ -3268,6 +3335,13 @@ GraphCuLaunchBatch(
          (Batch->Rows > PH_CU_MAX_WIDE_ROWS ||
           Batch->NumberOfVertices > PH_CU_MAX_WIDE_VERTICES))) {
         return PH_E_NOT_IMPLEMENTED;
+    }
+
+    Kernel = GraphCuSelectHashKernel(Batch, [](auto Id) {
+        return (PVOID)GraphCuBatchKernel<decltype(Id)::value>;
+    });
+    if (!Kernel) {
+        return E_INVALIDARG;
     }
 
     Result = GetCoopKernelConfig(Kernel, UINT32_MAX, Blocks, Threads);

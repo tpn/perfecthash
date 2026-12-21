@@ -13,6 +13,8 @@ Abstract:
     on the host with make(), then pass the reference by value to a kernel.
     Keep every backing allocation immutable and alive through the last use.
     Match the original unsigned key width and supply payloads in slot order.
+    Rebuild CUDA and host C++ translation units together when updating this
+    header.
 
 --*/
 
@@ -39,7 +41,12 @@ namespace perfecthash::cuda {
 
 enum class staging { none, pilots, table };
 
-template<class Key, staging Stage = staging::none>
+//
+// SinglePart removes the partition calculation for tables with NumParts == 1.
+// make() checks that requirement. The default accepts any partition count.
+//
+
+template<class Key, staging Stage = staging::none, bool SinglePart = false>
 struct static_mphf_ref {
     static_assert(std::is_unsigned<Key>::value &&
                   (sizeof(Key) == 4 || sizeof(Key) == 8),
@@ -91,6 +98,7 @@ struct static_mphf_ref {
             Info.OriginalKeySizeInBytes == sizeof(Key) &&
             Info.KeySizeInBytes == sizeof(Key) &&
             Info.NumberOfKeys && Info.NumberOfKeys <= UINT32_MAX &&
+            (!SinglePart || D.NumParts == 1) &&
             Buckets && Slots == Info.NumberOfKeys + D.RemapCount &&
             D.TableDataSizeInBytes <= SIZE_MAX &&
             D.TableDataSizeInBytes == Info.NumberOfTableElements &&
@@ -185,7 +193,7 @@ struct static_mphf_ref {
     }
 
     template<staging Mode = staging::table>
-    PH_VIEW_DEVICE static_mphf_ref<Key, Mode>
+    PH_VIEW_DEVICE static_mphf_ref<Key, Mode, SinglePart>
     make_smem_view(const void *Buffer) const noexcept
     {
         static_assert(Mode != staging::none && Stage == staging::none);
@@ -208,7 +216,7 @@ struct static_mphf_ref {
                 uint32_t (&Slots)[Items]) const noexcept
     {
         uint64_t Hashes[Items];
-        uint32_t Parts[Items];
+        [[maybe_unused]] uint32_t Parts[SinglePart ? 1 : Items]{};
         size_t Buckets[Items];
         uint8_t Bytes[Items];
 #pragma unroll
@@ -217,15 +225,19 @@ struct static_mphf_ref {
             X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
             X = (X ^ (X >> 27)) * 0x94D049BB133111EBULL;
             X ^= X >> 31;
-            const uint64_t Product = (X >> 32) * NumParts;
-            const uint32_t Part = uint32_t(Product >> 32);
-            const uint32_t Rem = uint32_t(Product);
+            uint32_t Rem = uint32_t(X >> 32);
+            if constexpr (!SinglePart) {
+                const uint64_t Product = uint64_t(Rem) * NumParts;
+                Parts[Index] = uint32_t(Product >> 32);
+                Rem = uint32_t(Product);
+            }
             const uint32_t Square = __umulhi(Rem, Rem);
             const uint32_t Skew = Square - (Square >> 2) + (Rem >> 2);
             Hashes[Index] = X;
-            Parts[Index] = Part;
-            Buckets[Index] = size_t(Part) * BucketsPerPart +
-                             __umulhi(Skew, BucketsPerPart);
+            Buckets[Index] = __umulhi(Skew, BucketsPerPart);
+            if constexpr (!SinglePart) {
+                Buckets[Index] += size_t(Parts[Index]) * BucketsPerPart;
+            }
         }
 
         //
@@ -254,8 +266,10 @@ struct static_mphf_ref {
             const uint64_t Value = Hashes[Index] ^ C;
             const uint64_t Fold = (Value * C) ^ __umul64hi(Value, C);
             const uint32_t Mix = uint32_t(Fold >> 32) ^ uint32_t(Fold);
-            const uint64_t Slot = uint64_t(Parts[Index]) * SlotsPerPart +
-                                  __umulhi(Mix, SlotsPerPart);
+            uint64_t Slot = __umulhi(Mix, SlotsPerPart);
+            if constexpr (!SinglePart) {
+                Slot += uint64_t(Parts[Index]) * SlotsPerPart;
+            }
             if (Slot < Count) {
                 Slots[Index] = uint32_t(Slot);
             } else if constexpr (Stage == staging::table) {
@@ -285,9 +299,9 @@ struct static_mphf_ref {
 // keys in slot order for the lifetime of this view.
 //
 
-template<class Key, staging Mode = staging::none>
+template<class Key, staging Mode = staging::none, bool SinglePart = false>
 struct device_view {
-    static_mphf_ref<Key, Mode> Index;
+    static_mphf_ref<Key, Mode, SinglePart> Index;
     const Key *OrderedKeys;
 
     static bool
@@ -298,7 +312,7 @@ struct device_view {
     {
         static_assert(Mode == staging::none);
         if (!Table.OrderedKeys || uintptr_t(Table.OrderedKeys) % alignof(Key) ||
-            !static_mphf_ref<Key>::make(View.Index, Table)) {
+            !decltype(Index)::make(View.Index, Table)) {
             return false;
         }
         View.OrderedKeys = static_cast<const Key *>(Table.OrderedKeys);
@@ -320,7 +334,7 @@ struct device_view {
     }
 
     template<staging Stage = staging::table>
-    PH_VIEW_DEVICE device_view<Key, Stage>
+    PH_VIEW_DEVICE device_view<Key, Stage, SinglePart>
     make_smem_view(const void *Buffer) const noexcept
     {
         return {Index.template make_smem_view<Stage>(Buffer), OrderedKeys};
