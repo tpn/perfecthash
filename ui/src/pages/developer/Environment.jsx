@@ -7,6 +7,7 @@ const pythonOptions = [
   { value: "3.12", label: "Python 3.12" },
   { value: "3.13", label: "Python 3.13" },
   { value: "3.13t", label: "Python 3.13t (free-threaded)" },
+  { value: "3.14", label: "Python 3.14" },
   { value: "3.14t", label: "Python 3.14t (free-threaded)" }
 ];
 

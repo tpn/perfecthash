@@ -6,19 +6,14 @@ import App from "./App.jsx";
 
 const renderApp = (initialEntry) =>
   render(
-    <MemoryRouter
-      initialEntries={[initialEntry]}
-      future={{
-        v7_startTransition: true,
-        v7_relativeSplatPath: true
-      }}
-    >
+    <MemoryRouter initialEntries={[initialEntry]}>
       <App />
     </MemoryRouter>
   );
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("PerfectHash UI", () => {
@@ -69,12 +64,99 @@ describe("PerfectHash UI", () => {
 
     const preview = screen.getByTestId("command-preview");
     expect(preview).toHaveTextContent("/tmp/example.keys");
-    expect(preview).toHaveTextContent("PerfectHashBulkCreate.exe");
+    expect(preview).toHaveTextContent("PerfectHashBulkCreate");
   });
 
   it("disables run locally when required fields are missing", () => {
     renderApp("/user/create");
     const runButton = screen.getByRole("button", { name: "Run locally" });
     expect(runButton).toBeDisabled();
+  });
+});
+
+describe("Create command controls", () => {
+  it("keeps the sample at 32 bits and validates incompatible options", async () => {
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const preview = screen.getByTestId("command-preview");
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.type(screen.getByLabelText("Keys path"), "keys/HologramWorld-31016.keys");
+    expect(run).toBeEnabled();
+    expect(preview).not.toHaveTextContent("TryInferKeySize");
+    await user.selectOptions(screen.getByLabelText("Key width"), "infer");
+    expect(run).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Key width"), "64");
+    expect(preview).toHaveTextContent("--KeySizeInBytes=8");
+    await user.click(screen.getByLabelText(/Compile outputs/));
+    await user.selectOptions(screen.getByLabelText("Artifacts"), "--BinaryOnly");
+    expect(preview).toHaveTextContent("--BinaryOnly");
+    expect(preview).not.toHaveTextContent("--Compile");
+    await user.selectOptions(screen.getByLabelText("Artifacts"), "--NoFileIo");
+    expect(preview).not.toHaveTextContent("--BinaryOnly");
+    expect(preview).not.toHaveTextContent("--DisableCsvOutputFile");
+    await user.click(screen.getByLabelText("Disable CSV output"));
+    expect(preview).toHaveTextContent("--NoFileIo --DisableCsvOutputFile");
+    await user.click(screen.getByRole("button", { name: "Reset defaults" }));
+    expect(run).toBeDisabled();
+    expect(preview).toHaveTextContent("And 8 --AttemptsBeforeTableResize=128");
+  });
+
+  it("builds a bounded CUDA search and sends raw argv", async () => {
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.selectOptions(screen.getByLabelText("Command shell"), "posix");
+    await user.type(screen.getByLabelText("Keys path"), "my keys/example.keys");
+    await user.selectOptions(screen.getByLabelText("Search objective"), "HighestHardwareLocalityScore");
+    await user.selectOptions(screen.getByLabelText("Algorithm"), "Chm02");
+    const objective = screen.getByLabelText("Search objective");
+    expect(objective).toHaveValue("HighestScore");
+    await user.selectOptions(objective, "HighestGpuSectorScore");
+    await user.selectOptions(screen.getByLabelText("Graph layout"), "--UseFastRange");
+    const workers = screen.getByLabelText("CUDA workers");
+    await user.clear(workers);
+    await user.type(workers, "9");
+    expect(run).toBeDisabled();
+    await user.clear(workers);
+    await user.type(workers, "1");
+    await user.click(screen.getByText("Advanced options"));
+    await user.type(screen.getByLabelText("Extra arguments"), '--CuDevices="0"');
+    expect(screen.getByTestId("command-preview")).toHaveTextContent(
+      "'my keys/example.keys' ./out Chm02 MultiplyShiftRX And 8 --UseFastRange --CuConcurrency=1"
+    );
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ exitCode: 0, durationMs: 42 })
+    });
+    vi.stubGlobal("fetch", fetch);
+    await user.click(run);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).args).toEqual([
+      "my keys/example.keys", "./out", "Chm02", "MultiplyShiftRX", "And", "8",
+      "--UseFastRange", "--CuConcurrency=1", "--FindBestGraph",
+      "--BestCoverageType=HighestGpuSectorScore", "--FixedAttempts=128", "--CuDevices=0"
+    ]);
+    await user.selectOptions(screen.getByLabelText("Algorithm"), "Chm01");
+    expect(screen.getByTestId("command-preview")).not.toHaveTextContent("--CuConcurrency");
+  });
+
+  it("quotes Windows paths and rejects incomplete arguments or invalid counts", async () => {
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");
+    await user.type(screen.getByLabelText(/Executable path/), "C:/Program Files/PerfectHashCreate.exe");
+    await user.type(screen.getByLabelText("Keys path"), "D:/O'Brien/test.keys");
+    expect(screen.getByTestId("command-preview")).toHaveTextContent(
+      "& 'C:/Program Files/PerfectHashCreate.exe' 'D:/O''Brien/test.keys'"
+    );
+    const total = screen.getByLabelText("Max concurrency");
+    await user.clear(total);
+    await user.type(total, "1.5");
+    expect(run).toBeDisabled();
+    await user.clear(total);
+    await user.type(total, "0");
+    expect(run).toBeEnabled();
+    await user.click(screen.getByText("Advanced options"));
+    await user.type(screen.getByLabelText("Extra arguments"), '--RngSeed="123');
+    expect(run).toBeDisabled();
   });
 });

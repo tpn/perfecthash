@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatCommand } from "../../command.js";
 import TerminalSession from "../../components/TerminalSession.jsx";
 
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
@@ -30,26 +31,13 @@ const multiConfigGenerators = new Set([
   "Visual Studio 17 2022"
 ]);
 
-const quoteIfNeeded = (value) => {
-  if (!value) return "";
-  if (/\s/.test(value)) return `"${value}"`;
-  return value;
-};
-
-const quotePosix = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
-
-const quotePowerShell = (value) =>
-  `'${String(value).replace(/'/g, "''")}'`;
-
-const formatCommand = (command, args) =>
-  [quoteIfNeeded(command), ...(args || []).map(quoteIfNeeded)]
-    .filter(Boolean)
-    .join(" ");
-
 export default function DeveloperBuild() {
   const [platformInfo, setPlatformInfo] = useState(null);
   const [platformError, setPlatformError] = useState("");
-  const [generator, setGenerator] = useState("Ninja");
+  const [generator, setGenerator] = useState(() =>
+    readStorageValue("perfecthash.generator", /^Win/.test(navigator.platform)
+      ? "Visual Studio 17 2022" : "Ninja")
+  );
   const [sourceDir, setSourceDir] = useState(".");
   const [buildDir, setBuildDir] = useState(
     readStorageValue(BUILD_DIR_KEY, "build")
@@ -63,6 +51,8 @@ export default function DeveloperBuild() {
   );
   const [exportCompileCommands, setExportCompileCommands] = useState(true);
   const [enableNativeArch, setEnableNativeArch] = useState(true);
+  const [profile, setProfile] = useState("full");
+  const [enableGBench, setEnableGBench] = useState(false);
   const [enableTests, setEnableTests] = useState(true);
   const [enableInstall, setEnableInstall] = useState(true);
   const [enableCuda, setEnableCuda] = useState(false);
@@ -92,9 +82,6 @@ export default function DeveloperBuild() {
           throw new Error(payload.error || "Unable to detect platform.");
         }
         setPlatformInfo(payload);
-        if (payload.platform === "win32") {
-          setGenerator("Visual Studio 17 2022");
-        }
       } catch (error) {
         setPlatformError(error.message);
       }
@@ -144,21 +131,23 @@ export default function DeveloperBuild() {
     [generator]
   );
 
-  const canResetBuildDir = useMemo(() => {
-    const trimmed = buildDir.trim();
-    if (!trimmed) return false;
-    const normalized = trimmed.replace(/\\/g, "/");
-    if (normalized === "." || normalized === "/" || normalized === "./") {
-      return false;
+  const windows = platformInfo?.platform === "win32";
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("perfecthash.generator", generator);
+    } catch {
+      // Local storage is optional.
     }
-    if (normalized.includes("..")) {
-      return false;
-    }
-    return true;
-  }, [buildDir]);
+  }, [generator]);
 
   const configureArgs = useMemo(() => {
     const args = ["-S", sourceDir, "-B", buildDir];
+    if (resetBeforeConfigure) args.push("--fresh");
+    args.push(`-DPERFECTHASH_BUILD_PROFILE=${profile}`);
+    if (enableTests) {
+      args.push(`-DPERFECTHASH_ENABLE_GBENCH=${enableGBench ? "ON" : "OFF"}`);
+    }
     if (generator) {
       args.push("-G", generator);
     }
@@ -185,6 +174,9 @@ export default function DeveloperBuild() {
     return args;
   }, [
     sourceDir,
+    resetBeforeConfigure,
+    profile,
+    enableGBench,
     buildDir,
     generator,
     isMultiConfig,
@@ -198,39 +190,6 @@ export default function DeveloperBuild() {
     enablePenter,
     cudaArch,
     exportCompileCommands
-  ]);
-
-  const configureExecution = useMemo(() => {
-    const cmakePreview = formatCommand("cmake", configureArgs);
-    if (!resetBeforeConfigure || !canResetBuildDir) {
-      return {
-        command: "cmake",
-        args: configureArgs,
-        preview: cmakePreview
-      };
-    }
-
-    if (platformInfo?.platform === "win32") {
-      const resetCommand = `if (Test-Path -LiteralPath ${quotePowerShell(buildDir)}) { Remove-Item -Recurse -Force -LiteralPath ${quotePowerShell(buildDir)} }`;
-      return {
-        command: "powershell",
-        args: ["-NoProfile", "-Command", `${resetCommand}; ${cmakePreview}`],
-        preview: `${resetCommand}\n${cmakePreview}`
-      };
-    }
-
-    const resetCommand = `rm -rf -- ${quotePosix(buildDir)}`;
-    return {
-      command: "bash",
-      args: ["-lc", `${resetCommand} && ${cmakePreview}`],
-      preview: `${resetCommand}\n${cmakePreview}`
-    };
-  }, [
-    configureArgs,
-    resetBeforeConfigure,
-    canResetBuildDir,
-    buildDir,
-    platformInfo?.platform
   ]);
 
   const buildArgs = useMemo(() => {
@@ -307,7 +266,7 @@ export default function DeveloperBuild() {
         title,
         status: "running",
         minimized: false,
-        commandPreview: formatCommand(command, args),
+        commandPreview: formatCommand(command, args, windows),
         section
       };
 
@@ -396,14 +355,10 @@ export default function DeveloperBuild() {
   const handleConfigure = async () => {
     setActionStatus("");
     try {
-      if (resetBeforeConfigure && !canResetBuildDir) {
-        setActionStatus("Reset build directory is disabled for unsafe paths.");
-        return;
-      }
       await startSession({
         title: "CMake configure",
-        command: configureExecution.command,
-        args: configureExecution.args,
+        command: "cmake",
+        args: configureArgs,
         section: "configure"
       });
     } catch (error) {
@@ -508,24 +463,23 @@ export default function DeveloperBuild() {
             </select>
           </label>
           <label>
-            Reset build directory
-            <div className="mode-toggle">
-              <button
-                type="button"
-                className={resetBeforeConfigure ? "toggle active" : "toggle"}
-                onClick={() => setResetBeforeConfigure(true)}
-                disabled={!canResetBuildDir}
-              >
-                Yes
-              </button>
-              <button
-                type="button"
-                className={!resetBeforeConfigure ? "toggle active" : "toggle"}
-                onClick={() => setResetBeforeConfigure(false)}
-              >
-                No
-              </button>
-            </div>
+            Build profile
+            <select value={profile} onChange={(event) => setProfile(event.target.value)}>
+              <option value="full">Full (includes CLI tools)</option>
+              <option value="online-rawdog-jit">Online · RawDog JIT</option>
+              <option value="online-llvm-jit">Online · LLVM JIT</option>
+              <option value="online-rawdog-and-llvm-jit">Online · Both JITs</option>
+            </select>
+          </label>
+          <label>
+            Fresh CMake cache (3.24+)
+            <select
+              value={resetBeforeConfigure ? "yes" : "no"}
+              onChange={(event) => setResetBeforeConfigure(event.target.value === "yes")}
+            >
+              <option value="no">No</option>
+              <option value="yes">Yes</option>
+            </select>
           </label>
           <label>
             Install prefix preset
@@ -575,6 +529,10 @@ export default function DeveloperBuild() {
           </label>
         </div>
 
+        <p className="status">
+          Use a separate build directory or a fresh cache when switching profiles.
+          Online profiles omit the Create and Bulk Create executables.
+        </p>
         {isMultiConfig && (
           <p className="status">
             Multi-config generator selected. Build type is chosen at build time.
@@ -618,6 +576,18 @@ export default function DeveloperBuild() {
           <label className="flag-item">
             <input
               type="checkbox"
+              checked={enableTests && enableGBench}
+              disabled={!enableTests}
+              onChange={(event) => setEnableGBench(event.target.checked)}
+            />
+            <span className="flag-label">
+              <span className="flag-title">Google Benchmark suites</span>
+              <span className="flag-description">Include in perfecthash_benchmarks with tests enabled.</span>
+            </span>
+          </label>
+          <label className="flag-item">
+            <input
+              type="checkbox"
               checked={enableInstall}
               onChange={(event) => setEnableInstall(event.target.checked)}
             />
@@ -651,7 +621,7 @@ export default function DeveloperBuild() {
         </div>
 
         <pre className="command-preview">
-          {configureExecution.preview}
+          {formatCommand("cmake", configureArgs, windows)}
         </pre>
 
         {session && session.section === "configure" && (
@@ -737,7 +707,7 @@ export default function DeveloperBuild() {
           </label>
         </div>
         <pre className="command-preview">
-          {formatCommand("cmake", buildArgs)}
+          {formatCommand("cmake", buildArgs, windows)}
         </pre>
 
         {session && session.section === "build" && (
@@ -803,7 +773,7 @@ export default function DeveloperBuild() {
           </label>
         </div>
         <pre className="command-preview">
-          {formatCommand("cmake", installArgs)}
+          {formatCommand("cmake", installArgs, windows)}
         </pre>
 
         {session && session.section === "install" && (

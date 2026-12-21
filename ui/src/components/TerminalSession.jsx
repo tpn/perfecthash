@@ -25,9 +25,15 @@ export default function TerminalSession({
 }) {
   const terminalRef = useRef(null);
   const xtermRef = useRef(null);
-  const fitRef = useRef(null);
   const pendingOutput = useRef([]);
   const cardRef = useRef(null);
+  const callbacks = useRef({ onStatusChange, onSudoPrompt });
+
+  // An exit updates the parent, which recreates its callbacks. Reopening
+  // the same stream would replay the exit and repeat that update forever.
+  useEffect(() => {
+    callbacks.current = { onStatusChange, onSudoPrompt };
+  }, [onStatusChange, onSudoPrompt]);
 
   useEffect(() => {
     let observer = null;
@@ -60,7 +66,6 @@ export default function TerminalSession({
       observer.observe(terminalRef.current);
 
       xtermRef.current = terminal;
-      fitRef.current = fitAddon;
 
       if (pendingOutput.current.length) {
         pendingOutput.current.forEach((chunk) => terminal.write(chunk));
@@ -93,7 +98,7 @@ export default function TerminalSession({
 
     stream.addEventListener("status", (event) => {
       const payload = JSON.parse(event.data);
-      onStatusChange(session.id, payload);
+      callbacks.current.onStatusChange(session.id, payload);
       if (payload.state === "exit") {
         stream.close();
       }
@@ -101,12 +106,16 @@ export default function TerminalSession({
 
     stream.addEventListener("sudo", (event) => {
       const payload = JSON.parse(event.data);
-      onSudoPrompt(session.id, payload.message || "sudo password required");
+      callbacks.current.onSudoPrompt?.(
+        session.id,
+        payload.message || "sudo password required"
+      );
     });
 
     stream.onerror = () => {
-      onStatusChange(session.id, {
+      callbacks.current.onStatusChange(session.id, {
         state: "stream-error",
+        closed: stream.readyState === EventSource.CLOSED,
         message: "Terminal connection lost."
       });
     };
@@ -114,7 +123,7 @@ export default function TerminalSession({
     return () => {
       stream.close();
     };
-  }, [session.id, onStatusChange, onSudoPrompt]);
+  }, [session.id]);
 
   useEffect(() => {
     if (xtermRef.current) {
@@ -130,9 +139,10 @@ export default function TerminalSession({
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")
       ?.matches;
     const behavior = reduceMotion ? "auto" : "smooth";
-    requestAnimationFrame(() => {
-      cardRef.current.scrollIntoView({ behavior, block: "start" });
+    const frame = requestAnimationFrame(() => {
+      cardRef.current?.scrollIntoView({ behavior, block: "start" });
     });
+    return () => cancelAnimationFrame(frame);
   }, [session.id]);
 
   const renderStatusIcon = (status) => {

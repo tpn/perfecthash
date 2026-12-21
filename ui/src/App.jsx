@@ -8,9 +8,9 @@ import AnalysisBenchmarks from "./pages/analysis/Benchmarks.jsx";
 import NotFound from "./pages/NotFound.jsx";
 
 const topTabs = [
-  { path: "/user/create", label: "User" },
-  { path: "/developer/environment", label: "Developer" },
-  { path: "/analysis/overview", label: "Analysis" }
+  { path: "/user", label: "User" },
+  { path: "/developer", label: "Developer" },
+  { path: "/analysis", label: "Analysis" }
 ];
 
 const subTabs = {

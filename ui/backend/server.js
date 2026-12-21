@@ -48,6 +48,17 @@ const allowedCommands = new Set([
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const SUDO_PROMPT_REGEX = /(\[sudo\].*password|password for .*:|sudo password|\bPassword:)/i;
 
+// This runner can launch a shell. Accept local requests and same-origin
+// browser traffic through Vite, which preserves the original Host header.
+app.use((req, res, next) => {
+  const { host, origin } = req.headers;
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) ||
+      (origin && origin !== "http://" + host && origin !== "https://" + host)) {
+    return res.status(403).json({ error: "Use the local UI origin." });
+  }
+  next();
+});
+
 app.use(express.json({ limit: "1mb" }));
 
 const appendOutput = (target, chunk) => {
@@ -312,8 +323,14 @@ app.post("/api/run", (req, res) => {
   let stderr = { data: "", size: 0, truncated: false };
   let responded = false;
 
+  // Windows native path handling expects fully qualified paths.
+  if (process.platform === "win32" && args.length >= 2) {
+    args[0] = path.resolve(rootDir, args[0]);
+    args[1] = path.resolve(rootDir, args[1]);
+  }
+
   const child = spawn(sanitized, args, {
-    cwd: process.cwd(),
+    cwd: rootDir,
     windowsHide: true,
     shell: false
   });
@@ -484,6 +501,6 @@ app.post("/api/terminal/stop", (req, res) => {
   }
 });
 
-app.listen(port, () => {
+app.listen(port, "127.0.0.1", () => {
   console.log(`PerfectHash UI runner listening on http://127.0.0.1:${port}`);
 });

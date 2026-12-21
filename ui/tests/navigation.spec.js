@@ -21,7 +21,7 @@ test("command builder updates preview", async ({ page }) => {
   await page.getByRole("button", { name: "Bulk Create" }).click();
 
   const preview = page.getByTestId("command-preview");
-  await expect(preview).toContainText("PerfectHashBulkCreate.exe");
+  await expect(preview).toContainText("PerfectHashBulkCreate");
   await expect(preview).toContainText("/tmp/keys/example.keys");
 });
 
@@ -46,6 +46,16 @@ test("cmake configure preview updates", async ({ page }) => {
   const preview = configureSection.locator("pre.command-preview");
   await expect(preview).toContainText("build.dev");
   await expect(preview).toContainText("Ninja Multi-Config");
+  await page.getByLabel("Build profile").selectOption("online-rawdog-jit");
+  await expect(preview).toContainText("-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit");
+  await page.getByLabel("Google Benchmark suites").check();
+  await expect(preview).toContainText("-DPERFECTHASH_ENABLE_GBENCH=ON");
+  await page.getByLabel("Fresh CMake cache").selectOption("yes");
+  await expect(preview).toContainText("--fresh");
+  await expect(preview).not.toContainText("rm -rf");
+  await page.getByLabel("Build profile").selectOption("full");
+  await page.getByRole("link", { name: "User" }).click();
+  await expect(page.getByTestId("command-preview")).toContainText("build.dev/bin/Release/PerfectHashCreate");
 });
 
 test("test page honors build defaults", async ({ page }) => {
@@ -64,6 +74,48 @@ test("test page honors build defaults", async ({ page }) => {
   await expect(preview).toContainText("build.dev");
   await expect(preview).toContainText("-C Debug");
 
-  const exeInput = page.getByLabel("PerfectHashCreate executable").first();
-  await expect(exeInput).toHaveValue(/build\.dev\/bin\/PerfectHashCreate(\.exe)?/);
+  await expect(preview).toContainText("--no-tests=error");
+  await expect(preview).not.toContainText("-R ");
+  await expect(page.getByLabel("Test regex")).toHaveValue("");
+});
+
+test("CTest quotes the preview and sends one raw filter to the runner", async ({ page }) => {
+  let streams = 0;
+  await page.route("**/api/terminal/start", (route) =>
+    route.fulfill({ json: { id: "test-session" } })
+  );
+  await page.route("**/api/terminal/stream/test-session", (route) => {
+    streams++;
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: 'event: status\ndata: {"state":"exit","ok":true,"exitCode":0}\n\n'
+    });
+  });
+
+  await page.goto("/developer/test");
+  const suite = page.getByLabel("Test suite");
+  const regex = page.getByLabel("Test regex");
+  const preview = page.locator("section", {
+    has: page.getByRole("heading", { name: "CTest" })
+  }).locator("pre.command-preview");
+  await suite.selectOption({ label: "Create and Bulk Create" });
+  await expect(regex).toHaveValue("^perfecthash[.]cli[.](create|bulk)$");
+  await suite.selectOption({ label: "FastRange code generation" });
+  const filter = "^perfecthash[.]cli[.]codegen[.]fastrange([.]|$)";
+  await expect(regex).toHaveValue(filter);
+  await expect(preview).toContainText(`-R '${filter}'`);
+
+  const request = page.waitForRequest("**/api/terminal/start");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const { command, args } = (await request).postDataJSON();
+  expect(command).toBe("ctest");
+  expect(args.slice(-2)).toEqual(["-R", filter]);
+
+  await expect(page.getByTitle("success")).toBeVisible();
+  const streamsAfterExit = streams;
+  await regex.fill("^perfecthash[.]cli[.]hash_jit$");
+  await expect(suite.locator("option:checked")).toHaveText("Custom");
+  await suite.selectOption({ label: "All registered tests" });
+  await expect(preview).not.toContainText("-R ");
+  expect(streams).toBe(streamsAfterExit);
 });
