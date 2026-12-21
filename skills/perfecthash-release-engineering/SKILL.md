@@ -29,21 +29,28 @@ Primary repo files:
    - If the tree is dirty, do not cut a real tag unless the user explicitly wants a dirty-tree release.
 2. Check `RELEASE-NOTES.md`.
    - Ensure `Unreleased` reflects what is actually being shipped.
-3. Dry-run the cut helper when validating mechanics.
+3. Before tagging, set `version` in `CITATION.cff` to `X.Y.Z` (without the
+   leading `v`) and `date-released` to the tag date (`YYYY-MM-DD`). Run
+   `cffconvert --validate` and commit the metadata with the release notes.
+4. Dry-run the cut helper when validating mechanics.
 
 ```bash
 ci/cut-release.sh --version X.Y.Z --dry-run
 ```
 
-4. Cut the tag for a real release.
+5. Cut the tag for a real release.
 
 ```bash
 ci/cut-release.sh --version X.Y.Z --push
 ```
 
-5. After tag push, rely on `.github/workflows/release.yml` for the cross-platform build and GitHub release publication.
+6. After tag push, rely on `.github/workflows/release.yml` for the cross-platform build and GitHub release publication.
    - For the `full` profile, this now includes bundled standalone Python wheels.
-6. Record significant release-engineering changes in `agents/RELEASE-ENGINEERING-LOG.md` and keep `agents/RELEASE-ENGINEERING-TODO.md` synchronized.
+7. Once the tag is public, run `python3 scripts/save_software_heritage.py --save`
+   to request a Software Heritage visit. Keep the JSON receipt and match its
+   `id` in `python3 scripts/save_software_heritage.py --status`. Check for a
+   successful task and a full visit before recording the `snapshot_swhid`.
+8. Record significant release-engineering changes in `agents/RELEASE-ENGINEERING-LOG.md` and keep `agents/RELEASE-ENGINEERING-TODO.md` synchronized.
 
 ## Guardrails
 

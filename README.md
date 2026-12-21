@@ -741,3 +741,39 @@ Identical to Linux, except you don't need `export LD_LIBRARY_PATH=.`:
 % make
 % ./BenchmarkIndex_HologramWorld_31016_Chm01_MultiplyShiftR_And
 ```
+
+## Citing PerfectHash
+
+Cite the version you used. The example below cites
+[v0.74.0 archived by Software Heritage](https://archive.softwareheritage.org/swh:1:rel:b8cc710fddf799459b47c6efb382c7635613b1ab/).
+See [CITATION.cff](CITATION.cff) for the latest release metadata.
+Starting with the first GPU release after Wave 1, we plan to provide a
+version-specific Zenodo DOI for each tagged release.
+
+```bibtex
+@software{nelson2026perfecthash,
+  author  = {Nelson, Trent},
+  title   = {{PerfectHash}},
+  version = {0.74.0},
+  year    = {2026},
+  url     = {https://github.com/tpn/perfecthash},
+  note    = {Source code archived by Software Heritage}
+}
+```
+
+If you discuss the CPU or GPU algorithms, cite the corresponding
+forthcoming paper.
+
+```bibtex
+@unpublished{nelson2026perfecthash_cpu,
+  author = {Nelson, Trent},
+  title  = {{Building Order-Preserving Perfect Hashes for Structured Integer Keys on CPUs}},
+  note   = {Preprint forthcoming}
+}
+
+@unpublished{nelson2026perfecthash_gpu,
+  author = {Nelson, Trent},
+  title  = {{GPU-Native Perfect Hashing: Packed Modular-Sum Two-Graph Peeling, Transactional Pilot-Cuckoo Construction, and Device-Resident Lookup}},
+  note   = {Preprint forthcoming}
+}
+```
