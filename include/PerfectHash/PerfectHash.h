@@ -2554,14 +2554,8 @@ typedef SEED_MASK_COUNTS *PSEED_MASK_COUNTS;
 typedef const SEED_MASK_COUNTS *PCSEED_MASK_COUNTS;
 
 //
-// Define an enumeration for identifying the type of table masking used by the
-// underlying perfect hash table.  This has performance and size implications.
-// Modulus masking typically results in smaller tables at the expenses of slower
-// modulus-based hash functions.  Non-modulus masking requires power-of-2 sized
-// tables, which will be larger, but the resulting mask function can be done
-// by logical AND instructions, which are fast.
-//
-// N.B. Modulus masking does not work.
+// Mask IDs are stored in .pht1 files and used by FFI callers.  Keep the
+// retired Modulus name in the lookup table so And retains its ordinal.
 //
 
 #define PERFECT_HASH_MASK_FUNCTION_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
@@ -2571,33 +2565,31 @@ typedef const SEED_MASK_COUNTS *PCSEED_MASK_COUNTS;
 #define PERFECT_HASH_MASK_FUNCTION_TABLE_ENTRY(ENTRY) \
     PERFECT_HASH_MASK_FUNCTION_TABLE(ENTRY, ENTRY, ENTRY)
 
-#define EXPAND_AS_MASK_FUNCTION_ENUM(Name, NumberOfSeeds) \
-    PerfectHash##Name##MaskFunctionId,
-
 typedef enum _PERFECT_HASH_MASK_FUNCTION_ID {
-
-    //
-    // Null masking type.
-    //
-
-    PerfectHashNullMaskFunctionId          = 0,
-
-    PERFECT_HASH_MASK_FUNCTION_TABLE_ENTRY(EXPAND_AS_MASK_FUNCTION_ENUM)
-
-    //
-    // N.B. Keep the next value last.
-    //
-
+    PerfectHashNullMaskFunctionId = 0,
+    PerfectHashModulusMaskFunctionId = 1,  // Retired.  Do not reuse.
+    PerfectHashAndMaskFunctionId = 2,
     PerfectHashInvalidMaskFunctionId,
-
-
 } PERFECT_HASH_MASK_FUNCTION_ID;
 typedef PERFECT_HASH_MASK_FUNCTION_ID
       *PPERFECT_HASH_MASK_FUNCTION_ID;
 
+C_ASSERT(PerfectHashAndMaskFunctionId == 2);
+
 //
-// Provide a simple inline masking type validation routine.
+// The former Modulus predicate has been removed.  Use this support
+// check for dispatch.  To identify a retired record, compare its ID
+// directly with PerfectHashModulusMaskFunctionId.
 //
+
+FORCEINLINE
+BOOLEAN
+IsSupportedPerfectHashMaskFunctionId(
+    _In_ PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId
+    )
+{
+    return MaskFunctionId == PerfectHashAndMaskFunctionId;
+}
 
 FORCEINLINE
 BOOLEAN
@@ -2605,25 +2597,7 @@ IsValidPerfectHashMaskFunctionId(
     _In_ PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId
     )
 {
-    return (
-        MaskFunctionId > PerfectHashNullMaskFunctionId &&
-        MaskFunctionId < PerfectHashInvalidMaskFunctionId
-    );
-}
-
-//
-// Masking tends to fall into one of two buckets: modulus and not-modulus.
-// Provide an inline routine that guarantees to match all current and future
-// modulus masking function IDs.
-//
-
-FORCEINLINE
-BOOLEAN
-IsModulusMasking(
-    _In_ PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId
-    )
-{
-    return MaskFunctionId == PerfectHashModulusMaskFunctionId;
+    return IsSupportedPerfectHashMaskFunctionId(MaskFunctionId);
 }
 
 //
@@ -2854,9 +2828,6 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         //      all future solutions found will be valid, assuming no changes to
         //      the parameters or underlying implementations.
         //
-        // N.B. When modulus masking is being used, the graph verification logic
-        //      correctly detects that invalid solutions are being generated.
-        //
 
         ULONGLONG SkipGraphVerification:1;
 
@@ -3020,17 +2991,10 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG DisableCsvOutputFile:1;
 
         //
-        // When set, clamps the number of edges to always be equal to the
-        // number of keys, rounded up to a power of two, regardless of the
-        // number of table resizes currently in effect.  Normally, when a table
-        // is resized, the number of vertices are doubled, and the number of
-        // edges are set to the number of vertices shifted right once (divided
-        // by two).  When this flag is set, the vertex doubling stays the same,
-        // however, the number of edges is always clamped to be equal to the
-        // number of keys rounded up to a power of two.  This is a research
-        // option used to evaluate the impact of the number of edges on the
-        // graph solving probability for a given key set.  Only applies to
-        // And masking (i.e. not modulus masking).
+        // When resizing a power-of-two table, keep the edge count at the
+        // number of keys rounded up to a power of two.  By default, the edge
+        // count grows to half the new vertex count.  FastRange ignores this
+        // flag and uses one edge per key.
         //
 
         ULONGLONG ClampNumberOfEdges:1;
@@ -4627,6 +4591,11 @@ HRESULT
     _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters
     );
 typedef PERFECT_HASH_TABLE_CREATE *PPERFECT_HASH_TABLE_CREATE;
+
+//
+// Load maps the table and its information stream.  Keep both files
+// unchanged until all readers have released the table.
+//
 
 typedef
 _Success_(return >= 0)

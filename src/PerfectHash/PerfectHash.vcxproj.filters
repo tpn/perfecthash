@@ -40,9 +40,6 @@
     <ClCompile Include="PerfectHashTableInsert.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="PerfectHashPrimes.c">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="PerfectHashTableDelete.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -487,9 +484,6 @@
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PerfectHashNames.h">
-      <Filter>Private Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="PerfectHashPrimes.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Graph.h">

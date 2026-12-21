@@ -272,7 +272,7 @@ VERIFY_HASH_ARRAY_SIZE(SeededHash16ExRoutines);
 
 const PPERFECT_HASH_TABLE_MASK_HASH MaskHashRoutines[] = {
     NULL,
-    PerfectHashTableMaskHashModulus,
+    NULL,  // Retired Modulus slot.
     PerfectHashTableMaskHashAnd,
     NULL
 };
@@ -284,7 +284,7 @@ VERIFY_MASK_ARRAY_SIZE(MaskHashRoutines);
 
 const PPERFECT_HASH_TABLE_MASK_INDEX MaskIndexRoutines[] = {
     NULL,
-    PerfectHashTableMaskIndexModulus,
+    NULL,  // Retired Modulus slot.
     PerfectHashTableMaskIndexAnd,
     NULL
 };

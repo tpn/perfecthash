@@ -132,19 +132,7 @@ AbsoluteEdge(
     ULONG AbsEdge;
     ULONG MaskedEdge;
 
-    //
-    // Re-enable this if modulus ever works again.
-    //
-#if 0
-    if (IsModulusMasking(Graph->MaskFunctionId)) {
-        MaskedEdge = Edge % Graph->EdgeModulus;
-    } else {
-        MaskedEdge = Edge & Graph->EdgeMask;
-    }
-#else
     MaskedEdge = Edge & Graph->EdgeMask;
-#endif
-
     AbsEdge = (MaskedEdge + (Index * Graph->NumberOfEdges));
     return AbsEdge;
 }

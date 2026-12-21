@@ -225,19 +225,16 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _TABLE_INFO_ON_DISK {
     ULARGE_INTEGER NumberOfKeys;
 
     //
-    // Final number of elements in the underlying table.  This will vary
-    // depending on how the graph was created.  If modulus masking is in use,
-    // this will reflect the number of keys (unless a custom table size was
-    // requested during creation).  Otherwise, this will be the number of keys
-    // rounded up to the next power of 2.  (That is, take the number of keys,
-    // round up to a power of 2, then round that up to the next power of 2.)
+    // Total vertex count, including both banks for bipartite tables.
     //
 
     ULARGE_INTEGER NumberOfTableElements;
 
     //
     // Capture the hash and index details required by MaskHash(), MaskIndex()
-    // and Index() routines.
+    // and Index() routines.  In bipartite tables the first bank size is
+    // the second bank offset.  Only FastRange stores the second bank size
+    // in the hash mask slot.
     //
 
     ULONG HashSize;
@@ -246,14 +243,24 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _TABLE_INFO_ON_DISK {
     ULONG HashShift;
     ULONG IndexShift;
 
-    ULONG HashMask;
+    union {
+        ULONG HashMask;
+        ULONG Bank2Elements;
+    };
     ULONG IndexMask;
 
     ULONG HashFold;
     ULONG IndexFold;
 
-    ULONG HashModulus;
-    ULONG IndexModulus;
+    union {
+        ULONG HashModulus;
+        ULONG Bank1Elements;
+        ULONG SecondOffset;
+    };
+    union {
+        ULONG IndexModulus;
+        ULONG NumberOfEdges;
+    };
 
     //
     // Seed data.
@@ -394,6 +401,13 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _TABLE_INFO_ON_DISK {
 
 } TABLE_INFO_ON_DISK;
 typedef TABLE_INFO_ON_DISK *PTABLE_INFO_ON_DISK;
+
+C_ASSERT(sizeof(TABLE_INFO_ON_DISK) == 232);
+C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, MaskFunctionId) == 24);
+C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, Bank2Elements) == 80);
+C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, Bank1Elements) == 96);
+C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, SecondOffset) == 96);
+C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, NumberOfEdges) == 100);
 
 //
 // Function typedefs for private functions.

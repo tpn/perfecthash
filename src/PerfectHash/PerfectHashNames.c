@@ -216,6 +216,13 @@ Return Value:
             break;
         }
         if (Rtl->RtlEqualUnicodeString(String, Name, FALSE) != FALSE) {
+            //
+            // Retired IDs retain their name slots to preserve ordinals.
+            //
+
+            if (!IsValidIdFunctions[EnumId](Index)) {
+                break;
+            }
             *IdPointer = Index;
             return S_OK;
         }

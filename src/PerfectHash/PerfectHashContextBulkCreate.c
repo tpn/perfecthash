@@ -452,6 +452,10 @@ Return Value:
         return E_INVALIDARG;
     }
 
+    if (!IsSupportedPerfectHashMaskFunctionId(MaskFunctionId)) {
+        return PH_E_INVALID_MASK_FUNCTION_ID;
+    }
+
     if (!ARGUMENT_PRESENT(BaseOutputDirectory)) {
         return E_POINTER;
     } else if (!IsValidMinimumDirectoryUnicodeString(BaseOutputDirectory)) {
@@ -478,10 +482,6 @@ Return Value:
     }
 
     if (!IsValidPerfectHashHashFunctionId(HashFunctionId)) {
-        return E_INVALIDARG;
-    }
-
-    if (!IsValidPerfectHashMaskFunctionId(MaskFunctionId)) {
         return E_INVALIDARG;
     }
 

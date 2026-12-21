@@ -235,7 +235,6 @@ PhProjectionForcesCycle(
     //
 
     if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
-        Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
         Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - (Counts.Byte1 & 31u)))) {
         return TRUE;
     }
@@ -397,7 +396,7 @@ PhProjectionForcesCycle(
     // it. Those resizes already count towards the limit.
     //
 
-    if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
+    {
         ULONG Bits = 4;
         ULONG Shift;
         ULONG Initial = Context->InitialResizes;
@@ -726,7 +725,7 @@ Return Value:
         return PH_E_INVALID_HASH_FUNCTION_ID;
     }
 
-    if (!IsValidPerfectHashMaskFunctionId(MaskFunctionId)) {
+    if (!IsSupportedPerfectHashMaskFunctionId(MaskFunctionId)) {
         return PH_E_INVALID_MASK_FUNCTION_ID;
     }
 
@@ -855,7 +854,6 @@ Return Value:
         if ((AlgorithmId != PerfectHashChm01AlgorithmId &&
              AlgorithmId != PerfectHashChm02AlgorithmId) ||
             !IsGoodPerfectHashHashFunctionId(HashFunctionId) ||
-            IsModulusMasking(MaskFunctionId) ||
             TableCreateFlags.UseOriginalSeededHashRoutines != FALSE) {
             Result = PH_E_NOT_IMPLEMENTED;
             goto Error;
@@ -925,8 +923,7 @@ Return Value:
 
     CompletePerfectHashTableInitialization(Table);
 
-    if (!Table->IndexImplString &&
-        !(CheckProjection && IsModulusMasking(MaskFunctionId))) {
+    if (!Table->IndexImplString) {
         Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
         goto Error;
     }
@@ -966,17 +963,6 @@ Return Value:
         goto Error;
     }
 
-    //
-    // Only a projected Modulus request can still lack an index.
-    // Its forced split check needs the validated seeds, not a size.
-    //
-
-    if (!Table->IndexImplString) {
-        Result = (PhProjectionForcesCycle(Table) ?
-                  PH_E_NOT_IMPLEMENTED : PH_E_NO_INDEX_IMPL_C_STRING_FOUND);
-        goto Error;
-    }
-
 #ifdef PH_WINDOWS
     //
     // Only direct callers can lack the wait handle. Do not leave a
@@ -1003,6 +989,8 @@ Return Value:
     if (!Table->CuAttemptStride && Keys->File && Keys->File->Path &&
         (!TableCreateFlags.NoFileIo || TableCreateFlags.UsePreviousTableSize)) {
 
+        ULONGLONG CachedVertices;
+
         Result = PerfectHashKeysLoadTableSize(
             Keys,
             AlgorithmId,
@@ -1018,24 +1006,20 @@ Return Value:
         }
 
         //
-        // If we haven't been asked to use the previous table size, or if a
-        // cached FastRange non-power-of-two table size is incompatible with
-        // standard power-of-two masking (or smaller than the key count),
-        // reset the table's requested number of elements back to 0.
+        // A keys file can grow without invalidating its size stream.
+        // Power-of-two graphs start at 16 vertices and have at most
+        // half as many edges as vertices.  FastRange derives its edge
+        // count directly from the current key count.
         //
 
-        if (TableCreateFlags.UsePreviousTableSize == FALSE) {
-            Table->RequestedNumberOfTableElements.QuadPart = 0;
-        } else if (Table->RequestedNumberOfTableElements.QuadPart > 0 &&
-                   !IsModulusMasking(MaskFunctionId)) {
-            if (TableCreateFlags.UseFastRange == FALSE &&
-                !IsPowerOfTwo(Table->RequestedNumberOfTableElements.QuadPart)) {
-                Table->RequestedNumberOfTableElements.QuadPart = 0;
-            } else if (TableCreateFlags.UseFastRange != FALSE &&
-                       Table->RequestedNumberOfTableElements.QuadPart <
-                       Keys->NumberOfKeys.QuadPart) {
-                Table->RequestedNumberOfTableElements.QuadPart = 0;
-            }
+        CachedVertices = RequestedNumberOfTableElements->QuadPart;
+        if (!TableCreateFlags.UsePreviousTableSize ||
+            CachedVertices < Keys->NumberOfKeys.QuadPart ||
+            (!TableCreateFlags.UseFastRange &&
+             (CachedVertices < 16 ||
+              !IsPowerOfTwo(CachedVertices) ||
+              (CachedVertices >> 1) < Keys->NumberOfKeys.QuadPart))) {
+            RequestedNumberOfTableElements->QuadPart = 0;
         }
     } else {
         Table->RequestedNumberOfTableElements.QuadPart = 0;
@@ -1048,7 +1032,7 @@ Return Value:
 
     if (CheckProjection && !Table->State.UsingBipartite &&
         PhProjectionForcesCycle(Table)) {
-        if (Table->GraphImpl != 3 || IsModulusMasking(MaskFunctionId) ||
+        if (Table->GraphImpl != 3 ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
             goto CloseTableSizeFile;
@@ -1137,8 +1121,8 @@ CloseTableSizeFile:
             RequestedNumberOfTableElements->QuadPart = Table->HashSize;
 
             //
-            // Invariant checks: the number of table elements should be greater than
-            // zero, and, if non-modulus masking is active, should be a power of 2.
+            // Only FastRange permits non-power-of-two vertex counts.
+            // Every saved table must have at least one vertex.
             //
 
             if (RequestedNumberOfTableElements->QuadPart == 0) {
@@ -1147,8 +1131,7 @@ CloseTableSizeFile:
                 goto Error;
             }
 
-            if (!IsModulusMasking(MaskFunctionId) &&
-                Table->State.UsingFastRange == FALSE &&
+            if (Table->State.UsingFastRange == FALSE &&
                 !IsPowerOfTwo(RequestedNumberOfTableElements->QuadPart)) {
                 Result = PH_E_INVARIANT_CHECK_FAILED;
                 PH_ERROR(PerfectHashTableCreate_NumTableElemsNotPow2, Result);
@@ -1404,11 +1387,6 @@ Return Value:
                 break;
 
             case TableCreateParameterInitialNumberOfTableResizesId:
-                if (IsModulusMasking(Table->MaskFunctionId)) {
-                    Result =
-                        PH_E_INITIAL_RESIZES_NOT_SUPPORTED_FOR_MODULUS_MASKING;
-                    goto Error;
-                }
                 Context->InitialResizes = Param->AsULong;
                 SawInitialResizes = TRUE;
                 break;

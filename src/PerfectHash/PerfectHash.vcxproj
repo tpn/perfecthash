@@ -134,7 +134,6 @@
     <ClInclude Include="PerfectHashOnline.h" />
     <ClInclude Include="PerfectHashNames.h" />
     <ClInclude Include="PerfectHashPath.h" />
-    <ClInclude Include="PerfectHashPrimes.h" />
     <ClInclude Include="ChmOnline01RawDogEmit.h" />
     <ClInclude Include="PerfectHashCudaSourceEmit.h" />
     <ClInclude Include="PilotMphf.h" />
@@ -262,7 +261,6 @@
     </ClCompile>
     <ClCompile Include="PerfectHashNames.c" />
     <ClCompile Include="PerfectHashPath.c" />
-    <ClCompile Include="PerfectHashPrimes.c" />
     <ClCompile Include="PerfectHashAllocator.c" />
     <ClCompile Include="PerfectHashConstants.c" />
     <ClCompile Include="PerfectHashTableCompile.c" />

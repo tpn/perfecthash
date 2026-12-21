@@ -1172,10 +1172,7 @@ DEFINE_UNUSED_STATE(GRAPH);
 typedef struct _GRAPH_DIMENSIONS {
 
     //
-    // Number of edges in the graph.  This corresponds to the number of keys
-    // in our input set.  If modulus masking is active, the number of keys and
-    // the number of edges will be identical.  Otherwise, the number of edges
-    // will be the number of keys rounded up to a power of 2.
+    // FastRange uses one edge per key.  Other modes use a power of two.
     //
 
     ULONG NumberOfEdges;
@@ -1269,11 +1266,8 @@ typedef struct _GRAPH_INFO {
     ULONG AllocationGranularity;
 
     //
-    // If a masking type other than modulus is active, the AbsoluteEdge() needs
-    // a way to mask edge values that exceed the number of edges in the table.
-    // It does this via EdgeMask, which is initialized to the number of edges
-    // (which will be power-of-2 sized for non-modulus masking), minus 1, such
-    // that all lower bits will be set.
+    // AbsoluteEdge() maps both copies of an edge to the same index by
+    // masking with the power-of-two edge count minus one.
     //
 
     ULONG EdgeMask;
@@ -1698,26 +1692,25 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     COMMON_COMPONENT_HEADER(GRAPH);
 
     //
-    // Edge and vertex masks that can be used when non-modulus masking is in
-    // place.  Both of these values are duplicated from the info structure as
-    // they are accessed frequently.
-    //
+    // Cache the masks and dimensions used during solving.  FastRange
+    // stores the two bank sizes in the vertex slots.  AssignedModulus
+    // holds the edge count.  FastRange assignment wraps at the assigned
+    // element width independently of the number of edges.
     //
 
     ULONG EdgeMask;
-    ULONG VertexMask;
-
-    //
-    // Ditto for modulus-masking equivalents.
-    //
-
-    ULONG EdgeModulus;
-    ULONG VertexModulus;
-
-    //
-    // Duplicate the mask type, as well, as this directs AbsoluteEdge()'s
-    // decision to use the two masks above.
-    //
+    union {
+        ULONG VertexMask;
+        ULONG Bank2Vertices;
+    };
+    union {
+        ULONG EdgeModulus;
+        ULONG AssignedModulus;
+    };
+    union {
+        ULONG VertexModulus;
+        ULONG Bank1Vertices;
+    };
 
     PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
 
@@ -2307,6 +2300,20 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
 
 } GRAPH;
 typedef GRAPH *PGRAPH;
+
+C_ASSERT(FIELD_OFFSET(GRAPH, Bank2Vertices) ==
+         FIELD_OFFSET(GRAPH, EdgeMask) + sizeof(ULONG));
+C_ASSERT(FIELD_OFFSET(GRAPH, AssignedModulus) ==
+         FIELD_OFFSET(GRAPH, EdgeMask) + 2 * sizeof(ULONG));
+C_ASSERT(FIELD_OFFSET(GRAPH, Bank1Vertices) ==
+         FIELD_OFFSET(GRAPH, EdgeMask) + 3 * sizeof(ULONG));
+#if defined(PH_LINUX) && defined(__x86_64__) && defined(__GLIBC__)
+#ifdef PH_USE_CUDA
+C_ASSERT(sizeof(GRAPH) == 1576);
+#else
+C_ASSERT(sizeof(GRAPH) == 1296);
+#endif
+#endif
 
 //
 // Reference cache geometry and composite weights for Chm01 endpoint-locality

@@ -38,6 +38,79 @@ PerfectHashTableLoad(
 
 #else
 
+//
+// Check the serialized mask dimensions.  The assigned data is separate.
+// The caller has already checked the key and vertex counts are nonzero.
+//
+
+static
+BOOLEAN
+IsValidAndTableLayout(
+    _In_ const TABLE_INFO_ON_DISK *Info
+    )
+{
+    ULONG Vertices = Info->HashSize;
+    ULONG Edges = Info->IndexSize;
+    ULONG HashRange;
+    ULONGLONG Keys = Info->NumberOfKeys.QuadPart;
+
+    if (Vertices != Info->NumberOfTableElements.QuadPart ||
+        Edges != Info->NumberOfEdges ||
+        Edges >= Vertices ||
+        Edges < Keys) {
+        return FALSE;
+    }
+
+    //
+    // FastRange has one edge per key.  The index wraps at the assigned
+    // element width, even when 16-bit assignments span more than 64K
+    // vertices.
+    //
+
+    if (Info->Flags.UsingFastRange) {
+        ULONG IndexMask = Info->Flags.UsingAssigned16 ? 0xffffu : 0xffffffffu;
+
+        return (2ULL * Info->Bank1Elements == Vertices &&
+                Info->Bank2Elements == Info->Bank1Elements &&
+                Edges == Keys &&
+                Edges - 1u <= IndexMask &&
+                Info->IndexMask == IndexMask);
+    }
+
+    //
+    // Clamping can leave fewer than half as many edges as vertices.
+    // RoundUpPowerOfTwo32() returns at least two edges.
+    //
+
+    HashRange = Info->Flags.UsingBipartite ? Vertices >> 1 : Vertices;
+    if (!IsPowerOfTwo(Vertices) ||
+        (Info->Flags.UsingAssigned16 && Vertices > 65536u) ||
+        Info->HashModulus != HashRange ||
+        Info->HashMask != HashRange - 1u ||
+        !IsPowerOfTwo(Edges) ||
+        Info->IndexMask != Edges - 1u) {
+        return FALSE;
+    }
+
+    //
+    // Bipartite RX lookups use the shifted vertices directly.  Check
+    // their upper bound using the actual shift, including pinned seeds
+    // that select a smaller range than the full bank.
+    //
+
+    if (Info->Flags.UsingBipartite &&
+        !IsAndHashMaskRequired(Info->HashFunctionId)) {
+        ULONG_BYTES Seed3;
+
+        Seed3.AsULong = Info->Seed3;
+        if ((0xffffffffu >> (Seed3.Byte1 & 31u)) > Info->HashMask) {
+            return FALSE;
+        }
+    }
+
+    return TRUE;
+}
+
 _Use_decl_annotations_
 HRESULT
 PerfectHashTableLoad(
@@ -140,6 +213,7 @@ Return Value:
     PPERFECT_HASH_PATH InfoStreamPath = NULL;
     PTABLE_INFO_ON_DISK TableInfoOnDisk;
     PERFECT_HASH_ALGORITHM_ID AlgorithmId;
+    PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
     PERFECT_HASH_FILE_LOAD_FLAGS FileLoadFlags;
     PERFECT_HASH_FILE_LOAD_FLAGS InfoStreamLoadFlags;
     PERFECT_HASH_TABLE_LOAD_FLAGS TableLoadFlags;
@@ -338,6 +412,16 @@ Return Value:
     }
 
     //
+    // Reject retired mask IDs before inspecting keys or binding routines.
+    //
+
+    MaskFunctionId = TableInfoOnDisk->MaskFunctionId;
+    if (!IsSupportedPerfectHashMaskFunctionId(MaskFunctionId)) {
+        Result = PH_E_INVALID_MASK_FUNCTION_ID;
+        goto Error;
+    }
+
+    //
     // If a Keys parameter has been provided, compare the number of keys it
     // reports to the number of keys registered in the :Info header.  Error
     // out if they differ.
@@ -397,51 +481,16 @@ Return Value:
         goto Error;
     }
 
-    //
-    // Validate the masking type.
-    //
-
-    if (!IsValidPerfectHashMaskFunctionId(TableInfoOnDisk->MaskFunctionId)) {
-        Result = PH_E_INVALID_MASK_FUNCTION_ID;
-        goto Error;
-    }
-
     if (TableInfoOnDisk->Flags.UsingBipartite ||
         TableInfoOnDisk->Flags.UsingFastRange) {
-        ULONGLONG HalfElements;
-        ULONGLONG TotalElements;
-
         if (AlgorithmId != PerfectHashChm01AlgorithmId &&
             AlgorithmId != PerfectHashChm02AlgorithmId) {
             Result = PH_E_INVALID_ALGORITHM_ID;
             goto Error;
         }
-        if (TableInfoOnDisk->MaskFunctionId != PerfectHashAndMaskFunctionId) {
-            Result = PH_E_INVALID_MASK_FUNCTION_ID;
-            goto Error;
-        }
         if (!IsGoodPerfectHashHashFunctionId(TableInfoOnDisk->HashFunctionId)) {
             Result = PH_E_INVALID_HASH_FUNCTION_ID;
             goto Error;
-        }
-
-        HalfElements = (ULONGLONG)TableInfoOnDisk->HashModulus;
-        TotalElements = TableInfoOnDisk->NumberOfTableElements.QuadPart;
-        if (HalfElements == 0ULL || (HalfElements * 2ULL) != TotalElements) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            goto Error;
-        }
-        if (TableInfoOnDisk->Flags.UsingFastRange) {
-            if (TableInfoOnDisk->HashMask != TableInfoOnDisk->HashModulus) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                goto Error;
-            }
-        } else {
-            if ((HalfElements & (HalfElements - 1ULL)) != 0ULL ||
-                TableInfoOnDisk->HashMask != (TableInfoOnDisk->HashModulus - 1u)) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                goto Error;
-            }
         }
     }
 
@@ -476,6 +525,22 @@ Return Value:
 
     if (NumberOfKeys > NumberOfTableElements) {
         Result = PH_E_NUM_KEYS_EXCEEDS_NUM_TABLE_ELEMENTS;
+        goto Error;
+    }
+
+    //
+    // The effective mask for bipartite RX depends on the third seed.
+    // Check the serialized seed count before interpreting the layout.
+    //
+
+    if (TableInfoOnDisk->NumberOfSeeds !=
+        (ULONG)HashRoutineNumberOfSeeds[TableInfoOnDisk->HashFunctionId]) {
+        Result = PH_E_INVALID_NUMBER_OF_SEEDS;
+        goto Error;
+    }
+
+    if (!IsValidAndTableLayout(TableInfoOnDisk)) {
+        Result = PH_E_INVARIANT_CHECK_FAILED;
         goto Error;
     }
 
@@ -590,7 +655,7 @@ Return Value:
     //
 
     Table->AlgorithmId = AlgorithmId;
-    Table->MaskFunctionId = TableInfoOnDisk->MaskFunctionId;
+    Table->MaskFunctionId = MaskFunctionId;
     Table->HashFunctionId = TableInfoOnDisk->HashFunctionId;
     Table->State.UsingAssigned16 = TableInfoOnDisk->Flags.UsingAssigned16;
     Table->State.UsingBipartite = (

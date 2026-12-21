@@ -67,6 +67,20 @@
   native uint32 or uint64 buffer matching the table, or pass an iterable
   of Python integers. Byte sequences and byte-sized Python arrays and
   memoryviews retain their one-key-per-element behavior.
+- Retired the unsupported `Modulus` mask (ID 1). Use `And` (still ID 2).
+  Name lookup no longer resolves `Modulus`. The CLI, creation, table-size
+  lookup and loading reject unsupported masks with
+  `PH_E_INVALID_MASK_FUNCTION_ID`. Create and bulk create check the mask
+  before binding the output directory. For capability checks, use
+  `IsSupportedPerfectHashMaskFunctionId` in place of the removed
+  `IsModulusMasking` helper. The header now defines the IDs explicitly
+  and no longer provides the `EXPAND_AS_MASK_FUNCTION_ENUM` macro.
+  The message ID for
+  `PH_E_INITIAL_RESIZES_NOT_SUPPORTED_FOR_MODULUS_MASKING` remains
+  reserved, but creation no longer returns this error.
+- Loading an And table with inconsistent mask dimensions now returns
+  `PH_E_INVARIANT_CHECK_FAILED`. A seed count that disagrees with the
+  hash function returns `PH_E_INVALID_NUMBER_OF_SEEDS`.
 - CUDA `Chm02` can screen wider batches during long FastRange searches
   on small graphs when the first solution wins and coverage is skipped.
   A single search using two to eight GPUs can now screen up to 128
@@ -122,6 +136,8 @@
 ### Fixed
 - The CLI aligns guard pages to the runtime page size so an Arm64 build
   made on a 4 KiB system can write CSV rows on a larger-page kernel.
+- Creation ignores cached And table sizes that would leave fewer edges
+  than keys after the key set grows.
 - CMake now honors explicit `-mcpu` and `-march` flags in C and C++ builds.
   This prevents the default `-march=native` from enabling instructions
   unavailable on the target CPU when building on a different machine.

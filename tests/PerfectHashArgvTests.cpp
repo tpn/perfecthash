@@ -153,6 +153,63 @@ protected:
     ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
   }
 
+  enum class TableShape { Classic, Clamped, Bipartite, FastRange };
+  void CheckLoadMasks(TableShape Shape);
+
+  void CheckContextMask(bool Bulk) {
+    ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+    const auto Output = retryDirectory_ / "out";
+    auto SourceName = (Bulk ? retryDirectory_ :
+                       retryDirectory_ / "Projected.8.keys").wstring();
+    auto OutputName = Output.wstring();
+    auto AsUnicodeString = [](std::wstring &Name) {
+      UNICODE_STRING String = {};
+      String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+      String.MaximumLength = String.Length + sizeof(WCHAR);
+      String.Buffer = Name.data();
+      return String;
+    };
+    const auto Source = AsUnicodeString(SourceName);
+    const auto Destination = AsUnicodeString(OutputName);
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+    Flags.NoFileIo = TRUE;
+    Flags.Quiet = TRUE;
+    Flags.DisableCsvOutputFile = TRUE;
+    PERFECT_HASH_TABLE_CREATE_PARAMETER KeySize = {};
+    KeySize.Id = TableCreateParameterKeySizeInBytesId;
+    KeySize.AsULong = sizeof(ULONGLONG);
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Params = {};
+    Params.SizeOfStruct = sizeof(Params);
+    Params.NumberOfElements = 1;
+    Params.Params = &KeySize;
+    const auto Algorithm = PerfectHashChm01AlgorithmId;
+    const auto Hash = PerfectHashHashMultiplyShiftRXFunctionId;
+    auto Create = [&](PERFECT_HASH_MASK_FUNCTION_ID Mask) {
+      if (Bulk) {
+        return context_->Vtbl->BulkCreate(
+            context_, &Source, &Destination, Algorithm, Hash, Mask,
+            nullptr, nullptr, &Flags, nullptr, &Params);
+      }
+      return context_->Vtbl->TableCreate(
+          context_, &Source, &Destination, Algorithm, Hash, Mask,
+          nullptr, nullptr, &Flags, nullptr, &Params);
+    };
+
+    EXPECT_EQ(PH_E_INVALID_MASK_FUNCTION_ID,
+              Create(PerfectHashModulusMaskFunctionId));
+
+    // Setting the output directory consumes the context's only binding.
+    EXPECT_FALSE(std::filesystem::exists(Output));
+    PPERFECT_HASH_DIRECTORY Bound = nullptr;
+    EXPECT_EQ(PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET,
+              context_->Vtbl->GetBaseOutputDirectory(context_, &Bound));
+    if (Bound) {
+      Bound->Vtbl->Release(Bound);
+    }
+    ASSERT_EQ(S_OK, Create(PerfectHashAndMaskFunctionId));
+    EXPECT_TRUE(std::filesystem::is_directory(Output));
+  }
+
   void CheckSeedThreshold(const char *seeds, ULONG expected,
                           unsigned weightedByte = 0) {
     ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
@@ -252,15 +309,25 @@ TEST_F(PerfectHashArgvTests, WideProjectedMaximumReservation) {
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
+#define PH_TEST_HASH_ID(Name) PerfectHashHash##Name##FunctionId,
+  const PERFECT_HASH_HASH_FUNCTION_ID HashIds[] = {
+      PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(PH_TEST_HASH_ID)};
+#undef PH_TEST_HASH_ID
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.NoFileIo = TRUE;
+  Flags.Quiet = TRUE;
   ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
-  auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
-  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
-  flags.NoFileIo = TRUE;
-  flags.Quiet = TRUE;
-  EXPECT_EQ(PH_E_NO_INDEX_IMPL_C_STRING_FOUND,
-            table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+  auto Table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  for (auto HashId : HashIds) {
+    EXPECT_EQ(PH_E_INVALID_MASK_FUNCTION_ID,
+              Table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                            HashId, PerfectHashModulusMaskFunctionId,
+                            retryKeys_, &Flags, nullptr)) << HashId;
+  }
+  EXPECT_EQ(S_OK,
+            Table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
                           PerfectHashHashMultiplyShiftRXFunctionId,
-                          PerfectHashModulusMaskFunctionId, retryKeys_, &flags,
+                          PerfectHashAndMaskFunctionId, retryKeys_, &Flags,
                           nullptr));
 }
 
@@ -669,6 +736,14 @@ TEST_F(PerfectHashArgvTests, ValidatesMinimumKeysPathLengthBeforeLoading) {
 #endif
 }
 
+TEST_F(PerfectHashArgvTests, TableCreateRejectsModulusBeforeBindingOutput) {
+  CheckContextMask(false);
+}
+
+TEST_F(PerfectHashArgvTests, BulkCreateRejectsModulusBeforeBindingOutput) {
+  CheckContextMask(true);
+}
+
 TEST_F(PerfectHashArgvTests, InvalidAlgorithmId) {
   const std::vector<std::string> args = {
       "PerfectHashCreate",
@@ -697,18 +772,219 @@ TEST_F(PerfectHashArgvTests, InvalidHashFunctionId) {
   EXPECT_EQ(PH_E_INVALID_HASH_FUNCTION_ID, RunTableCreate(args));
 }
 
-TEST_F(PerfectHashArgvTests, InvalidMaskFunctionId) {
-  const std::vector<std::string> args = {
-      "PerfectHashCreate",
-      "keys",
-      "out",
-      "Chm01",
-      "MultiplyShiftR",
-      "NotAMask",
-      "1",
+TEST_F(PerfectHashArgvTests, MaskNameLookupDoesNotReturnRetiredId) {
+  auto Extract = [&](const WCHAR *Name, PERFECT_HASH_MASK_FUNCTION_ID &Mask) {
+    std::wstring Args[] = {L"PerfectHashCreate", L"keys", L"out", L"Chm01",
+                           L"MultiplyShiftR", Name, L"1"};
+    std::vector<PWSTR> Argv;
+    for (auto &Arg : Args) {
+      Argv.push_back(Arg.data());
+    }
+    UNICODE_STRING Keys = {}, Output = {};
+    PERFECT_HASH_ALGORITHM_ID Algorithm = {};
+    PERFECT_HASH_HASH_FUNCTION_ID Hash = {};
+    ULONG Concurrency = 0;
+    PERFECT_HASH_CONTEXT_TABLE_CREATE_FLAGS ContextFlags = {};
+    PERFECT_HASH_KEYS_LOAD_FLAGS KeysFlags = {};
+    PERFECT_HASH_TABLE_CREATE_FLAGS CreateFlags = {};
+    PERFECT_HASH_TABLE_COMPILE_FLAGS CompileFlags = {};
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Params = {};
+    Params.SizeOfStruct = sizeof(Params);
+    return context_->Vtbl->ExtractTableCreateArgsFromArgvW(
+        context_, static_cast<ULONG>(Argv.size()), Argv.data(), Argv[0],
+        &Keys, &Output, &Algorithm, &Hash, &Mask, &Concurrency, &ContextFlags,
+        &KeysFlags, &CreateFlags, &CompileFlags, &Params);
   };
 
-  EXPECT_EQ(PH_E_INVALID_MASK_FUNCTION_ID, RunTableCreate(args));
+  // A later ID check would also reject 1 if name lookup returned it.
+  PERFECT_HASH_MASK_FUNCTION_ID Mask = PerfectHashNullMaskFunctionId;
+  EXPECT_EQ(PH_E_INVALID_MASK_FUNCTION_ID, Extract(L"Modulus", Mask));
+  EXPECT_NE(PerfectHashModulusMaskFunctionId, Mask);
+  EXPECT_TRUE(SUCCEEDED(Extract(L"And", Mask)));
+  EXPECT_EQ(PerfectHashAndMaskFunctionId, Mask);
+}
+
+TEST_F(PerfectHashArgvTests, InvalidMaskFunctionId) {
+  for (const char *Mask : {"NotAMask", "Modulus", "1", "0", "3"}) {
+    EXPECT_EQ(PH_E_INVALID_MASK_FUNCTION_ID,
+              RunTableCreate({"PerfectHashCreate", "keys", "out", "Chm01",
+                              "MultiplyShiftR", Mask, "1"})) << Mask;
+  }
+}
+
+void PerfectHashArgvTests::CheckLoadMasks(TableShape Shape) {
+  std::random_device Entropy;
+  const auto Directory = std::filesystem::temp_directory_path() /
+      ("ph-mask-" + std::to_string(Entropy()) + "-" +
+       std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Directory));
+  retryDirectory_ = Directory;
+  const auto KeysPath = Directory / "Test.keys";
+  const auto Output = Directory / "out";
+  {
+    const ULONG Keys[] = {1, 3, 5, 7};
+    std::ofstream File(KeysPath, std::ios::binary);
+    File.write(reinterpret_cast<const char *>(Keys), sizeof(Keys));
+    ASSERT_TRUE(File.good());
+  }
+
+  const bool Classic = (Shape == TableShape::Classic ||
+                        Shape == TableShape::Clamped);
+  std::vector<std::string> Args = {
+      "PerfectHashCreate", KeysPath.string(), Output.string(), "Chm01",
+      Classic ? "MultiplyShiftR" : "MultiplyShiftRX",
+      "2", "1", "--Quiet", "--BinaryOnly"};
+  if (Classic) {
+    Args.emplace_back("--DoNotTryUseHash16Impl");
+    if (Shape == TableShape::Clamped) {
+      Args.emplace_back("--ClampNumberOfEdges");
+      Args.emplace_back("--InitialNumberOfTableResizes=1");
+    }
+  } else if (Shape == TableShape::Bipartite) {
+    // A pinned shift of 30 is safe for an eight-vertex bank (minimum 29).
+    Args.emplace_back("--UseBipartiteGraph");
+    Args.emplace_back("--Seeds=0x20000001,0x20000001,30");
+  } else if (Shape == TableShape::FastRange) {
+    Args.emplace_back("--UseFastRange");
+  }
+  ASSERT_EQ(S_OK, RunTableCreate(Args));
+  std::filesystem::path TablePath;
+  for (const auto &Entry :
+       std::filesystem::recursive_directory_iterator(Output)) {
+    if (Entry.path().extension() == ".pht1") {
+      TablePath = Entry.path();
+      break;
+    }
+  }
+  ASSERT_FALSE(TablePath.empty());
+  auto InfoPath = TablePath;
+  InfoPath += ":Info";
+  // Pin serialized TABLE_INFO_ON_DISK offsets independently of the loader.
+  constexpr std::streamoff MaskIdOffset = 24;
+  constexpr std::streamoff KeyCountOffset = 48;
+  constexpr std::streamoff HashSizeOffset = 64;
+  constexpr std::streamoff IndexSizeOffset = 68;
+  constexpr std::streamoff HashMaskOffset = 80;
+  constexpr std::streamoff IndexMaskOffset = 84;
+  constexpr std::streamoff EdgeCountOffset = 100;
+  constexpr std::streamoff SeedCountOffset = 104;
+  constexpr std::streamoff Seed3Offset = 116;
+  auto ReplaceField = [&](std::streamoff Offset, ULONG Value, ULONG &Previous) {
+    std::fstream Info(InfoPath,
+                      std::ios::binary | std::ios::in | std::ios::out);
+    Info.seekg(Offset);
+    Info.read(reinterpret_cast<char *>(&Previous), sizeof(Previous));
+    ASSERT_TRUE(Info.good());
+    Info.seekp(Offset);
+    Info.write(reinterpret_cast<const char *>(&Value), sizeof(Value));
+    Info.close();
+    ASSERT_TRUE(Info.good());
+  };
+
+  ASSERT_NO_FATAL_FAILURE(OpenRetryTable(KeysPath));
+  auto Table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  auto Name = TablePath.wstring();
+  UNICODE_STRING Path = {};
+  Path.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+  Path.MaximumLength = Path.Length + sizeof(WCHAR);
+  Path.Buffer = Name.data();
+
+  auto CheckInvalidField = [&](std::streamoff Offset, ULONG Value,
+                               HRESULT Expected) {
+    ULONG Original = 0;
+    ULONG Previous = 0;
+    ASSERT_NO_FATAL_FAILURE(ReplaceField(Offset, Value, Original));
+    if (Offset == MaskIdOffset) {
+      ASSERT_EQ(2u, Original);
+    } else if (Offset == EdgeCountOffset && Shape == TableShape::Clamped) {
+      // The file holds one 32-bit assignment per vertex.
+      ASSERT_LT(2ULL * Original * sizeof(ULONG),
+                std::filesystem::file_size(TablePath));
+    } else if (Offset == Seed3Offset) {
+      ASSERT_EQ(30u, Original & 31u);
+    }
+    ASSERT_EQ(Expected, Table->Load(retryTable_, nullptr, &Path, retryKeys_))
+        << Offset << " = " << Value;
+    ASSERT_NO_FATAL_FAILURE(ReplaceField(Offset, Original, Previous));
+    ASSERT_EQ(Value, Previous);
+  };
+  for (ULONG Mask : {0u, 1u, 3u, 0xffffffffu}) {
+    ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+        MaskIdOffset, Mask, PH_E_INVALID_MASK_FUNCTION_ID));
+  }
+  ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+      IndexSizeOffset, 0u, PH_E_INVARIANT_CHECK_FAILED));
+  ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+      EdgeCountOffset, 0u, PH_E_INVARIANT_CHECK_FAILED));
+  if (Shape == TableShape::FastRange) {
+    // Keep both bank sizes and the index mask intact.  Set the key and
+    // edge counts to the combined bank size, leaving no spare vertex.
+    constexpr std::streamoff Counts[] = {
+        KeyCountOffset, IndexSizeOffset, EdgeCountOffset};
+    ULONG Vertices = 0;
+    ULONG Previous = 0;
+    {
+      std::ifstream Info(InfoPath, std::ios::binary);
+      Info.seekg(HashSizeOffset);
+      Info.read(reinterpret_cast<char *>(&Vertices), sizeof(Vertices));
+      ASSERT_TRUE(Info.good());
+    }
+    ASSERT_GT(Vertices, 4u);
+    for (auto Offset : Counts) {
+      ASSERT_NO_FATAL_FAILURE(ReplaceField(Offset, Vertices, Previous));
+      ASSERT_EQ(4u, Previous);
+    }
+    ASSERT_EQ(PH_E_INVARIANT_CHECK_FAILED,
+              Table->Load(retryTable_, nullptr, &Path, nullptr));
+    for (auto Offset : Counts) {
+      ASSERT_NO_FATAL_FAILURE(ReplaceField(Offset, 4u, Previous));
+      ASSERT_EQ(Vertices, Previous);
+    }
+  } else {
+    // Keep both counts and the index mask consistent, but allow only
+    // two edges for four keys.
+    ULONG Size = 0;
+    ULONG Count = 0;
+    ULONG Previous = 0;
+    ASSERT_NO_FATAL_FAILURE(ReplaceField(IndexSizeOffset, 2u, Size));
+    ASSERT_NO_FATAL_FAILURE(ReplaceField(EdgeCountOffset, 2u, Count));
+    ASSERT_EQ(Size, Count);
+    ASSERT_GT(Size, 2u);
+    ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+        IndexMaskOffset, 1u, PH_E_INVARIANT_CHECK_FAILED));
+    ASSERT_NO_FATAL_FAILURE(ReplaceField(IndexSizeOffset, Size, Previous));
+    ASSERT_EQ(2u, Previous);
+    ASSERT_NO_FATAL_FAILURE(ReplaceField(EdgeCountOffset, Count, Previous));
+    ASSERT_EQ(2u, Previous);
+  }
+  ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+      HashMaskOffset, 0xffffffffu, PH_E_INVARIANT_CHECK_FAILED));
+  ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+      IndexMaskOffset, 0u, PH_E_INVARIANT_CHECK_FAILED));
+  ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+      SeedCountOffset, 0u, PH_E_INVALID_NUMBER_OF_SEEDS));
+  if (Shape == TableShape::Bipartite) {
+    ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+        Seed3Offset, 0x01010101u, PH_E_INVARIANT_CHECK_FAILED));
+  }
+  ASSERT_EQ(S_OK, Table->Load(retryTable_, nullptr, &Path, retryKeys_));
+  EXPECT_EQ(S_OK, Table->Test(retryTable_, retryKeys_, FALSE));
+}
+
+TEST_F(PerfectHashArgvTests, LoadRejectsRetiredMaskAndAcceptsRestoredAnd) {
+  CheckLoadMasks(TableShape::Classic);
+}
+
+TEST_F(PerfectHashArgvTests, LoadAcceptsClampedEdgesAfterResize) {
+  CheckLoadMasks(TableShape::Clamped);
+}
+
+TEST_F(PerfectHashArgvTests, LoadRejectsInvalidBipartiteMasksAndShift) {
+  CheckLoadMasks(TableShape::Bipartite);
+}
+
+TEST_F(PerfectHashArgvTests, LoadRejectsInvalidFastRangeMasks) {
+  CheckLoadMasks(TableShape::FastRange);
 }
 
 TEST_F(PerfectHashArgvTests, MissingTableCreateParamValue) {
