@@ -9,6 +9,9 @@ authors:
     affiliation: NVIDIA
 version: "0.74.0"
 date-released: 2026-03-13
+identifiers:
+  - type: swh
+    value: "swh:1:rel:b8cc710fddf799459b47c6efb382c7635613b1ab"
 license: BSD-3-Clause
 repository-code: "https://github.com/tpn/perfecthash"
 url: "https://github.com/tpn/perfecthash"
