@@ -294,10 +294,23 @@ endfunction()
 function(perfecthash_has_cpu_target output lang config)
     set(${output} FALSE PARENT_SCOPE)
     get_directory_property(active COMPILE_OPTIONS)
-    # Bracket-valued definitions can group unrelated CMake list elements.
-    # Mask brackets only in the copies used for target recognition.
-    string(REGEX REPLACE "[][]" "_" active "${active}")
-    string(REPLACE "\\;" "_" active "${active}")
+    # A parent can also set directory-wide flags via link_libraries().
+    get_directory_property(libraries LINK_LIBRARIES)
+    foreach(library IN LISTS libraries)
+        if(TARGET "${library}")
+            get_target_property(usage "${library}" INTERFACE_COMPILE_OPTIONS)
+            if(usage)
+                list(APPEND active "${usage}")
+            endif()
+        endif()
+    endforeach()
+
+    # Protect list boundaries without merging distinct options during
+    # de-duplication. Only the copy used for recognition is escaped.
+    string(REPLACE "%" "%25" active "${active}")
+    string(REPLACE "[" "%5B" active "${active}")
+    string(REPLACE "]" "%5D" active "${active}")
+    string(REPLACE "\\;" "%3B" active "${active}")
     string(REPLACE "$<SEMICOLON>" ";" active "${active}")
     string(REGEX MATCHALL "\\$<(CONFIG|COMPILE_LANGUAGE):[^<>]*>" guards "${active}")
     foreach(guard IN LISTS guards)
@@ -327,7 +340,7 @@ function(perfecthash_has_cpu_target output lang config)
 
     # Other expressions may introduce arguments or change forwarding
     # boundaries. Never let a native default override a possible target.
-    if(active MATCHES "\\$<" AND active MATCHES "-m(cpu|arch)")
+    if(active MATCHES "\\$<" AND active MATCHES "-m(cpu|arch)([=,>$]|$)")
         set(${output} TRUE PARENT_SCOPE)
         return()
     endif()
@@ -339,7 +352,10 @@ function(perfecthash_has_cpu_target output lang config)
     # Raw compiler flags retain their original order and duplicates.
     list(REMOVE_DUPLICATES active)
     foreach(option IN LISTS active)
-        if(option MATCHES "^SHELL:(.*)")
+        # Inactive guards add no arguments, unlike quoted empty operands.
+        if("${option}" STREQUAL "")
+            continue()
+        elseif(option MATCHES "^SHELL:(.*)")
             separate_arguments(group UNIX_COMMAND "${CMAKE_MATCH_1}")
             list(APPEND options "${group}")
         else()
@@ -350,9 +366,6 @@ function(perfecthash_has_cpu_target output lang config)
     # Skip arguments forwarded to other tools.
     set(forwarded FALSE)
     foreach(arg IN LISTS options)
-        if("${arg}" STREQUAL "")
-            continue()
-        endif()
         if(forwarded)
             set(forwarded FALSE)
         elseif(arg MATCHES "^-X(assembler|linker|preprocessor)$")

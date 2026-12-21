@@ -1491,9 +1491,13 @@ if(NOT MSVC AND NOT CMAKE_CROSSCOMPILING AND CMAKE_GENERATOR MATCHES "Ninja|Make
     )
     add_test(NAME perfecthash.cmake.native_arch COMMAND ${_ph_arch_test})
     if(PERFECTHASH_HAS_ARM64_SVE2_BITPERM AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
-       AND CMAKE_GENERATOR STREQUAL "Ninja"
-       AND NOT "${CMAKE_C_COMPILER_ARG1} ${CMAKE_CXX_COMPILER_ARG1}" MATCHES "-m(cpu|arch)=")
-        add_test(NAME perfecthash.cmake.native_arch_sve2 COMMAND ${_ph_arch_test} --sve2)
+       AND CMAKE_GENERATOR STREQUAL "Ninja")
+        # The cache smoke test must be able to compile with the native default.
+        perfecthash_native_arch_option(_ph_native)
+        if(_ph_native STREQUAL "-march=native")
+            add_test(NAME perfecthash.cmake.native_arch_sve2 COMMAND ${_ph_arch_test} --sve2)
+        endif()
+        unset(_ph_native)
     endif()
     unset(_ph_arch_test)
 endif()

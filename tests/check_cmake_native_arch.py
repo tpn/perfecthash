@@ -28,7 +28,11 @@ set(CMAKE_C_FLAGS "${TEST_C}")
 set(CMAKE_CXX_FLAGS "${TEST_CXX}")
 set(CMAKE_C_FLAGS_RELEASE "-DPH_RELEASE ${TEST_RELEASE}")
 set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE ${TEST_CPP_RELEASE}")
-if(TEST_BRACKETS)
+if(TEST_INTERFACE)
+    add_library(cpu_options INTERFACE)
+    target_compile_options(cpu_options INTERFACE "${TEST_OPTION}")
+    link_libraries(cpu_options)
+elseif(TEST_BRACKETS)
     add_compile_options("-DOPEN=[" "${TEST_OPTION}" "-DCLOSE=]")
 else()
     add_compile_options("${TEST_OPTION}")
@@ -80,6 +84,7 @@ def main():
             native, *, c="", cpp="", release="", option="", enabled="ON",
             release_only=False, option_flags="-march=armv8.2-a", debug_flags=None,
             build_type="Release", cpp_only=False, configs="", arg1="", cpp_release="", brackets=False,
+            interface=False,
         ):
             subprocess.run(
                 [
@@ -92,6 +97,7 @@ def main():
                     f"-DTEST_C={c}", f"-DTEST_CXX={cpp}", f"-DTEST_ARG1={arg1}",
                     f"-DTEST_RELEASE={release}", f"-DTEST_CPP_RELEASE={cpp_release}",
                     f"-DTEST_OPTION={option}", f"-DTEST_BRACKETS={brackets}",
+                    f"-DTEST_INTERFACE={interface}",
                 ],
                 check=True,
                 timeout=60,
@@ -104,7 +110,7 @@ def main():
                 is_release = "-DPH_RELEASE" in flags
                 seen.add((suffix, is_release))
                 inputs = shlex.split(f"{arg1} {c}" if suffix == ".c" else cpp)
-                expected = [f for f in inputs if not f.startswith("-D")]
+                expected = [f for f in inputs if f and not f.startswith("-D")]
                 if is_release:
                     expected.extend(shlex.split(release if suffix == ".c" else cpp_release))
                 applies = (is_release or not release_only or debug_flags) and (
@@ -117,7 +123,7 @@ def main():
                     expected.append("-march=native")
                 actual = [
                     f for f in flags
-                    if f.startswith(("-mcpu=", "-march=", "-mtune=", "-Wa,", "-Xassembler", "/clang:-m"))
+                    if f.startswith(("-mcpu=", "-march=", "-mtune=", "-Wa,", "-Xassembler", "-Xlinker", "-rpath", "/clang:-m"))
                 ]
                 if actual != expected:
                     raise AssertionError(f"Expected {expected}, got {row['command']}")
@@ -135,6 +141,7 @@ def main():
         check(False, c="-mcpu=cortex-a78ae")
         check(False, c="-DOPEN=[ -march=armv8.2-a -DCLOSE=]")
         check(False, arg1="-mcpu=cortex-a78ae")
+        check(False, c="-Xlinker -rpath -Xlinker '' -march=armv8.2-a")
         check(False, cpp="-march=armv8.2-a")
         check(False, c="-march=native")
         check(False, release="-mcpu=cortex-a78ae")
@@ -145,10 +152,17 @@ def main():
             check(True, release="-mcpu=cortex-a78ae", build_type="Debug")
             check(True, release="-mcpu=cortex-a78ae", build_type="")
         check(False, option="-march=armv8.2-a")
+        check(False, option="-march=armv8.2-a", interface=True)
         check(False, option="SHELL:-O2 -march=armv8.2-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a", brackets=True)
         check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=>-march=armv8.2-a")
         check(False, option="-O3$<SEMICOLON>-march=armv8.2-a")
+        check(
+            False,
+            option="-Iinc_1_;-Xassembler;-Iinc[1];-march=armv8.2-a",
+            option_flags="-Xassembler -march=armv8.2-a",
+        )
+        check(True, option="-Itest-march-flags;$<$<C_COMPILER_ID:GNU>:-Wall>", option_flags="")
         check(False, option=r"-DPH_TAG=a\;-Xassembler;-march=armv8.2-a")
         check(
             False,
