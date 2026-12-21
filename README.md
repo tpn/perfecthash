@@ -312,10 +312,11 @@ An explicit flag applies only to the language you set it for. For example,
 
 PerfectHash checks inherited directory options and direct compile options
 from targets named in `link_libraries()`. It resolves simple configuration
-and language guards. If unresolved generator expressions and CPU flags
-remain together, it disables the native default conservatively. For CPU
-flags supplied only through transitive dependencies or added after target
-creation, use `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`.
+and language guards. For CPU options guarded by imported configuration
+mappings or unresolved generator expressions, it conservatively disables
+the native default. Use `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` for CPU
+flags supplied through transitive dependencies, computed target names
+or options added after target creation.
 
 When building for another CPU, set both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`.
 For a Jetson Orin build on another Arm host, use

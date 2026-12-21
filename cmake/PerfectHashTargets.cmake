@@ -291,27 +291,8 @@ endfunction()
 # Resolve simple guards before splitting lists. One conditional can contain
 # several options or sit next to another conditional. Leave other expressions
 # intact so a literal CPU selection still protects both languages.
-function(perfecthash_has_cpu_target output lang config)
-    set(${output} FALSE PARENT_SCOPE)
-    get_directory_property(active COMPILE_OPTIONS)
-    # A parent can also set directory-wide flags via link_libraries().
-    get_directory_property(libraries LINK_LIBRARIES)
-    foreach(library IN LISTS libraries)
-        if(TARGET "${library}")
-            get_target_property(usage "${library}" INTERFACE_COMPILE_OPTIONS)
-            if(usage)
-                list(APPEND active "${usage}")
-            endif()
-        endif()
-    endforeach()
-
-    # Protect list boundaries without merging distinct options during
-    # de-duplication. Only the copy used for recognition is escaped.
-    string(REPLACE "%" "%25" active "${active}")
-    string(REPLACE "[" "%5B" active "${active}")
-    string(REPLACE "]" "%5D" active "${active}")
-    string(REPLACE "\\;" "%3B" active "${active}")
-    string(REPLACE "$<SEMICOLON>" ";" active "${active}")
+function(perfecthash_resolve_cpu_guards variable lang config)
+    set(active "${${variable}}")
     string(REGEX MATCHALL "\\$<(CONFIG|COMPILE_LANGUAGE):[^<>]*>" guards "${active}")
     foreach(guard IN LISTS guards)
         if(guard MATCHES "^\\$<CONFIG:(.*)>$")
@@ -337,6 +318,41 @@ function(perfecthash_has_cpu_target output lang config)
         string(REGEX REPLACE "\\$<IF:0,[^<>,]*,([^<>,]*)>" "\\1" active "${active}")
         string(REGEX REPLACE "\\$<IF:1,([^<>,]*),[^<>,]*>" "\\1" active "${active}")
     endwhile()
+    set(${variable} "${active}" PARENT_SCOPE)
+endfunction()
+
+function(perfecthash_has_cpu_target output lang config)
+    set(${output} FALSE PARENT_SCOPE)
+    get_directory_property(active COMPILE_OPTIONS)
+    # A parent can also set directory-wide flags via link_libraries().
+    get_directory_property(libraries LINK_LIBRARIES)
+    perfecthash_resolve_cpu_guards(libraries "${lang}" "${config}")
+    foreach(library IN LISTS libraries)
+        if(TARGET "${library}")
+            get_target_property(usage "${library}" INTERFACE_COMPILE_OPTIONS)
+            if(usage)
+                # An imported target can activate another configuration's
+                # flags. Preserve possible CPU selections in that case.
+                get_property(mapped TARGET "${library}"
+                    PROPERTY "MAP_IMPORTED_CONFIG_${config}" SET)
+                if(mapped AND usage MATCHES "\\$<CONFIG:"
+                   AND usage MATCHES "-m(cpu|arch)([=,>$]|$)")
+                    set(${output} TRUE PARENT_SCOPE)
+                    return()
+                endif()
+                list(APPEND active "${usage}")
+            endif()
+        endif()
+    endforeach()
+
+    # Protect list boundaries without merging distinct options during
+    # de-duplication. Only the copy used for recognition is escaped.
+    string(REPLACE "%" "%25" active "${active}")
+    string(REPLACE "[" "%5B" active "${active}")
+    string(REPLACE "]" "%5D" active "${active}")
+    string(REPLACE "\\;" "%3B" active "${active}")
+    string(REPLACE "$<SEMICOLON>" ";" active "${active}")
+    perfecthash_resolve_cpu_guards(active "${lang}" "${config}")
 
     # Other expressions may introduce arguments or change forwarding
     # boundaries. Never let a native default override a possible target.
