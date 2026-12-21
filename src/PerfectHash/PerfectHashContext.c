@@ -217,19 +217,37 @@ PerfectHashContextSaveCommandLine(
 }
 
 VOID
-PerfectHashContextResetBestGraphShadow(
+PerfectHashContextResetBestGraph(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 /*++
 
 Routine Description:
 
-    Invalidate the previous search before starting any solver workers.
+    Discard results belonging to the previous geometry.  A user can
+    request a resize after a promotion.  The coordinator drains workers
+    before reusing the winner as an ordinary graph in the new search.
 
 --*/
 {
+    _Benign_race_begin_
     Context->BestGraphShadowGeometry = 0;
     Context->BestGraphShadowValueBits = 0;
+    Context->BestGraph = NULL;
+    Context->SpareGraph = NULL;
+    Context->SolvedContext = NULL;
+    Context->FinishedCount = 0;
+    Context->NewBestGraphCount = 0;
+    Context->EqualBestGraphCount = 0;
+    Context->CurrentBestGraphEqualCount = 0;
+    Context->FirstAttemptSolved = 0;
+    Context->MostRecentSolvedAttempt = 0;
+    Context->RunningSolutionsFoundRatio = 0.0;
+    Context->State.FixedAttemptsReached = FALSE;
+    Context->State.MaxAttemptsReached = FALSE;
+    Context->State.BestCoverageTargetValueFound = FALSE;
+    ZeroArrayInline(Context->BestGraphInfo);
+    _Benign_race_end_
 }
 
 //
@@ -358,7 +376,7 @@ Return Value:
     Context->State.AsULong = 0;
     ClearStopSolving(Context);
     Context->Flags.AsULong = 0;
-    PerfectHashContextResetBestGraphShadow(Context);
+    PerfectHashContextResetBestGraph(Context);
 
     //
     // Create guarded lists.
@@ -1259,13 +1277,9 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
-
     if (!ARGUMENT_PRESENT(Context)) {
         return E_POINTER;
     }
-
-    Rtl = Context->Rtl;
 
     Context->AlgorithmId = PerfectHashNullAlgorithmId;
     Context->HashFunctionId = PerfectHashNullHashFunctionId;
@@ -1273,7 +1287,6 @@ Return Value:
 
     Context->AlgorithmContext = NULL;
     Context->HashFunctionContext = NULL;
-    Context->SolvedContext = NULL;
 
     Context->Attempts = 0;
     Context->MinAttempts = 0;
@@ -1282,7 +1295,6 @@ Return Value:
     Context->InitialTableSize = 0;
     Context->StartMilliseconds = 0;
     Context->ResizeTableThreshold = 0;
-    Context->MostRecentSolvedAttempt = 0;
     Context->TargetNumberOfSolutions = 0;
     Context->HighestDeletedEdgesCount = 0;
     Context->NumberOfTableResizeEvents = 0;
@@ -1304,7 +1316,6 @@ Return Value:
     Context->VerifyElapsedMicroseconds.QuadPart = 0;
 
     Context->FailedAttempts = 0;
-    Context->FinishedCount = 0;
 
     Context->BaselineAttempts = 0;
     Context->BaselineFileTime.AsULongLong = 0;
@@ -1321,11 +1332,8 @@ Return Value:
     Context->LowMemoryObserved = 0;
     Context->State.AllGraphsFailedMemoryAllocation = FALSE;
     Context->State.SolveTimeoutExpired = FALSE;
-    Context->State.FixedAttemptsReached = FALSE;
-    Context->State.MaxAttemptsReached = FALSE;
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
-    Context->State.BestCoverageTargetValueFound = FALSE;
     Context->BestCoverageType = BestCoverageTypeNullId;
     Context->BestCoverageAttempts = 0;
     Context->BestCoverageTargetValue.AsULongLong = 0;
@@ -1352,20 +1360,7 @@ Return Value:
     Context->Seed3Byte1MaskCounts = NULL;
     Context->Seed3Byte2MaskCounts = NULL;
 
-    //
-    // Suppress concurrency warnings.
-    //
-
-    _Benign_race_begin_
-    Context->BestGraph = NULL;
-    PerfectHashContextResetBestGraphShadow(Context);
-    Context->SpareGraph = NULL;
-    Context->NewBestGraphCount = 0;
-    Context->FirstAttemptSolved = 0;
-    Context->EqualBestGraphCount = 0;
-    Context->RunningSolutionsFoundRatio = 0.0;
-    ZeroArray(Context->BestGraphInfo);
-    _Benign_race_end_
+    PerfectHashContextResetBestGraph(Context);
 
     return S_OK;
 }

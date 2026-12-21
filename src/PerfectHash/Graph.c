@@ -355,7 +355,9 @@ GraphInitializeRoutines(
 
 #elif defined(PH_HAS_ARM64_NEON)
 
-    if (!IsUsingAssigned16(Graph) && GraphHasNeon()) {
+    if (!TableCreateFlags.DoNotTryUseNeonHashFunction &&
+        !IsUsingAssigned16(Graph) &&
+        GraphHasNeon()) {
         Graph->Vtbl->CalculateAssignedMemoryCoverage =
             GraphCalculateAssignedMemoryCoverage_NEON;
     }
@@ -719,6 +721,38 @@ GraphShadowGeometry(
                       Graph->NumberOfKeys);
 }
 
+FORCEINLINE
+VOID
+GraphCopyShadowBits(
+    _Out_writes_bytes_all_(sizeof(DOUBLE)) PVOID Destination,
+    _In_reads_bytes_(sizeof(DOUBLE)) const VOID *Source
+    )
+{
+    //
+    // CopyInline uses DWORD64 accesses.  On strict-aliasing compilers
+    // use an inline byte copy to preserve the double representation.
+    //
+
+#if defined(_MSC_VER) && !defined(__clang__)
+    CopyInline(Destination, Source, sizeof(DOUBLE));
+#else
+    memcpy(Destination, Source, sizeof(DOUBLE));
+#endif
+}
+
+FORCEINLINE
+BOOLEAN
+GraphReachedSolutionLimit(
+    _In_ PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+
+    return (Context->TargetNumberOfSolutions &&
+            Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            Graph->SolutionNumber >= Context->TargetNumberOfSolutions);
+}
+
 static
 VOID
 GraphPublishBestValue(
@@ -736,9 +770,9 @@ GraphPublishBestValue(
     }
 
     if (DoesBestCoverageTypeUseDouble(Context->BestCoverageType)) {
-        CopyInline(&Bits, &ValueAsDouble, sizeof(Bits));
+        GraphCopyShadowBits(&Bits, &ValueAsDouble);
     } else {
-        CopyInline(&Bits, &Value, sizeof(Bits));
+        GraphCopyShadowBits(&Bits, &Value);
     }
     GraphStoreShadow(&Context->BestGraphShadowValueBits, Bits);
     GraphStoreShadow(&Context->BestGraphShadowGeometry,
@@ -757,6 +791,7 @@ GraphReadBestValue(
     Context = Graph->Context;
     if (Context->AlgorithmId != PerfectHashChm01AlgorithmId ||
         IsCuGraph(Graph) || StopSolving(Context) ||
+        GraphReachedSolutionLimit(Graph) ||
         EventEnabledGraphFoundEvent() || !Graph->NumberOfVertices ||
         PhLoadSolverCounter(&Context->BestGraphShadowGeometry) !=
             GraphShadowGeometry(Graph)) {
@@ -792,7 +827,7 @@ Routine Description:
 
     Type = Graph->Context->BestCoverageType;
     UseDouble = DoesBestCoverageTypeUseDouble(Type);
-    CopyInline(&BestDouble, &Bits, sizeof(BestDouble));
+    GraphCopyShadowBits(&BestDouble, &Bits);
 
 #define CANDIDATE_FIELD(Name) (IsUsingAssigned16(Graph) ? \
     Graph->Assigned16MemoryCoverage.Name : Graph->AssignedMemoryCoverage.Name)
@@ -3252,7 +3287,7 @@ Return Value:
         BestWindowMean = 0.0;
         if (Predicate == BestCoverageTypeLowestWindowedEndpointCacheLinesId &&
             GraphReadBestValue(Graph, &Bits)) {
-            CopyInline(&BestWindowMean, &Bits, sizeof(BestWindowMean));
+            GraphCopyShadowBits(&BestWindowMean, &Bits);
         }
         return GraphCalculateWindowedLines(
             Graph,
@@ -4922,7 +4957,7 @@ Routine Description:
                     EventEnabledGraphMemoryCoverageCacheLineCountsEvent())))) {
         Result = Graph->Vtbl->Assign(Graph);
         if (FAILED(Result)) {
-            PH_RAISE(Result);
+            return Result;
         }
         GraphCalculateSolvedCoverage(Graph);
         *Deferred = FALSE;
@@ -5566,6 +5601,15 @@ SkipComparatorCheck:
     }
 
     //
+    // The limiting solution always reaches registration, even if it
+    // loses.  Give it a chance to win before honoring the solution cap.
+    //
+
+    if (GraphReachedSolutionLimit(Graph)) {
+        StopGraphSolving = TRUE;
+    }
+
+    //
     // If we found a best graph and have been told to look for a target value,
     // check whether our coverage value meets the target criteria even if the
     // theoretical floor/ceiling check above also set StopGraphSolving so
@@ -5909,9 +5953,21 @@ Return Value:
     // A Chm02 worker can create an index-zero CPU oracle mid-search.
     //
 
-    if (Graph->Index == 0 && Info->Context != NULL &&
+    if (Graph->Index == 0 && Info->PrevInfo && Info->Context &&
         Info->Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
-        PerfectHashContextResetBestGraphShadow(Info->Context);
+        PPERFECT_HASH_TABLE Table = Info->Context->Table;
+
+        //
+        // A completion callback can copy coverage while the coordinator
+        // drains a user-requested resize.  The table allocates the larger
+        // 16-bit coverage structure for either width.
+        //
+
+        if (Info->Context->FinishedCount && Table && Table->Coverage16) {
+            Table->State.CoverageUsesAssigned16 = FALSE;
+            ZeroStructPointerInline(Table->Coverage16);
+        }
+        PerfectHashContextResetBestGraph(Info->Context);
     }
 
     Graph->Info = Info;
@@ -6160,7 +6216,8 @@ End:
 
     //
     // Compatibility workers can finish without a FinishedWork callback.
-    // The last worker to leave accounts for all skipped registrations.
+    // Each worker refreshes the ratio on exit so the last update
+    // includes solutions that skipped registration on any worker.
     //
 
     if (FindBestMemoryCoverage(Graph->Context) &&
@@ -6760,7 +6817,9 @@ SkipGraphVtblHackery:
 
         //
         // Reserve a private, aligned epoch slot beyond the advertised
-        // arrays.  A resize can move every array boundary.
+        // arrays.  The page-rounded heap estimate covers the arrays,
+        // and the growable heap supplies this extra YMMWORD per graph.
+        // A resize can move every array boundary.
         //
 
         AllocationSize = (SIZE_T)Info->EndpointLocalityScratchSizeInBytes +
@@ -9372,6 +9431,15 @@ SkipComparatorCheck:
 
     if (Context->FixedAttempts > 0) {
         StopGraphSolving = FALSE;
+    }
+
+    //
+    // The limiting solution always reaches registration, even if it
+    // loses.  Give it a chance to win before honoring the solution cap.
+    //
+
+    if (GraphReachedSolutionLimit(Graph)) {
+        StopGraphSolving = TRUE;
     }
 
     //

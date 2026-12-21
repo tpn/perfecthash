@@ -713,8 +713,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     struct _GRAPH *SpareGraph;
 
     //
-    // Zero geometry means no winner.  SetInfo resets both slots before
-    // dispatch.  During a solve the key and vertex counts are immutable,
+    // Zero geometry means no winner.  Reset both slots on each resize.
+    // During a solve the key and vertex counts are immutable,
     // and only the winning value changes, monotonically, under the lock.
     //
 
@@ -1322,7 +1322,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
 
 VOID
-PerfectHashContextResetBestGraphShadow(
+PerfectHashContextResetBestGraph(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 
@@ -1349,12 +1349,18 @@ UpdateRunningSolutionsFoundRatio(
     LONGLONG Finished;
 
     //
-    // Workers reserve attempts and solutions outside the best graph lock.
-    // Read the numerator first so the denominator covers those reservations.
+    // Chm01 reserves an extra attempt to detect the limit.  Workers can
+    // also stop mid-attempt.  Count only completed outcomes, including
+    // solutions rejected before registration.  Keep Chm02 accounting
+    // separate as GPU assignment can fail after reserving a solution.
     //
 
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
-    Attempts = PhLoadSolverCounter(&Context->Attempts);
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+        Attempts = Finished + PhLoadSolverCounter(&Context->FailedAttempts);
+    } else {
+        Attempts = PhLoadSolverCounter(&Context->Attempts);
+    }
     if (Attempts > 0) {
         Context->RunningSolutionsFoundRatio =
             (DOUBLE)Finished / (DOUBLE)Attempts;

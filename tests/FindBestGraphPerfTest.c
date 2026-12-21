@@ -26,7 +26,8 @@ typedef struct _TEST_GEOMETRY {
     ULONG NumberOfKeys;
     BOOLEAN FastRange;
     BOOLEAN Emit16;
-    USHORT Padding;
+    BOOLEAN CrossWidth;
+    BYTE Padding;
 } TEST_GEOMETRY, *PTEST_GEOMETRY;
 
 typedef struct _SEARCH_RESULT {
@@ -42,6 +43,13 @@ typedef struct _SEARCH_RESULT {
     ULONG NumberOfSeeds;
     ULONG Seeds[MAX_NUMBER_OF_SEEDS];
 } SEARCH_RESULT, *PSEARCH_RESULT;
+
+typedef enum _SEARCH_MODE {
+    FixedBudget,
+    EqualLimit,
+    SolutionLimit,
+    ResizeAfterWinner
+} SEARCH_MODE;
 
 #define FIXED_ATTEMPTS 512u
 
@@ -192,6 +200,7 @@ SolveEager(
 
 static PGRAPH_ASSIGN OriginalAssign;
 static PGRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE OriginalCoverage;
+static BOOLEAN FirstWinnerUses16;
 static ULONG Attempts;
 static LONG Assignments;
 static LONG FullScans;
@@ -296,6 +305,41 @@ ObserveSolve(
 static
 HRESULT
 STDAPICALLTYPE
+RequestResizeAfterWinner(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    HRESULT Result;
+    PPERFECT_HASH_CONTEXT Context;
+
+    Context = Graph->Context;
+    if (Context->NumberOfTableResizeEvents != 0) {
+        return ObserveSolve(Graph, NewGraph);
+    }
+
+    //
+    // Request the same retry as the console immediately after the first
+    // promotion. The previous winner becomes an active worker again.
+    //
+
+    Result = GraphSolve(Graph, NewGraph);
+    if (Result != PH_S_USE_NEW_GRAPH_FOR_SOLVING) {
+        return Result;
+    }
+    FirstWinnerUses16 = IsUsingAssigned16(Graph);
+    Context->State.UserRequestedResize = TRUE;
+    SetStopSolving(Context);
+    if (!SetEvent(Context->TryLargerTableSizeEvent)) {
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+    *NewGraph = NULL;
+    return PH_S_GRAPH_SOLVING_STOPPED;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
 SolveAfterResize(
     _In_ PGRAPH Graph,
     _Inout_ PGRAPH *NewGraph
@@ -339,16 +383,20 @@ Search(
     _In_ PTEST_GEOMETRY Geometry,
     _In_ COVERAGE_TYPE Type,
     _In_ PGRAPH_SOLVE Solve,
-    _In_ BOOLEAN StopOnTies,
+    _In_ SEARCH_MODE Mode,
     _Out_ PSEARCH_RESULT Snapshot
     )
 {
     HRESULT Result;
     BOOLEAN Resize;
+    BOOLEAN StopOnTies;
+    BOOLEAN StopOnSolutions;
     BOOLEAN Solver16;
     BOOLEAN Tracing = FALSE;
     ULONG Index;
     ULONG Actual;
+    ULONG Budget;
+    LONGLONG Completed;
     LONG ExpectedAssignments;
     PGRAPH_SOLVE OriginalSolve;
     PTABLE_INFO_ON_DISK Info;
@@ -357,8 +405,22 @@ Search(
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[9] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
-    Resize = (Solve == SolveAfterResize);
-    Solver16 = (Geometry->Emit16 && Geometry->NumberOfKeys <= 32767);
+    Resize = (Solve == SolveAfterResize || Mode == ResizeAfterWinner);
+    StopOnTies = (Mode == EqualLimit);
+    StopOnSolutions = (Mode == SolutionLimit && Solve == ObserveSolve);
+
+    //
+    // Philox solves attempts 1 and 2 for the small fixtures, 1 and 5
+    // for the mixed-width case. Replay exactly this prefix eagerly.
+    //
+
+    Budget = Resize ? 128 : FIXED_ATTEMPTS;
+    if (Mode == SolutionLimit) {
+        Budget = (Geometry->NumberOfKeys == 35000) ? 5 : 2;
+    }
+    Solver16 = (Geometry->Emit16 &&
+                Geometry->NumberOfKeys <= 32767 &&
+                !Geometry->CrossWidth);
     Flags.NoFileIo = TRUE;
     Flags.Quiet = TRUE;
     Flags.HashAllKeysFirst = TRUE;
@@ -377,15 +439,30 @@ Search(
     Params[3].AsULong = 1;
     Params[4].Id = TableCreateParameterBestCoverageTypeId;
     Params[4].AsBestCoverageType = Type;
-    Params[5].Id = StopOnTies ? TableCreateParameterMaxAttemptsId :
-                                TableCreateParameterFixedAttemptsId;
-    Params[5].AsULong = Resize ? 128 : FIXED_ATTEMPTS;
+    Params[5].Id = (StopOnTies || StopOnSolutions) ?
+                   TableCreateParameterMaxAttemptsId :
+                   TableCreateParameterFixedAttemptsId;
+    Params[5].AsULong = StopOnSolutions ? FIXED_ATTEMPTS : Budget;
     Params[6].Id = TableCreateParameterAttemptsBeforeTableResizeId;
     Params[6].AsULong = Resize ? 64 : FIXED_ATTEMPTS;
     Params[7].Id = TableCreateParameterBestCoverageAttemptsId;
     Params[7].AsULongLong = FIXED_ATTEMPTS;
     Params[8].Id = TableCreateParameterMaxNumberOfEqualBestGraphsId;
     Params[8].AsULong = StopOnTies ? 2 : 0;
+    if (StopOnSolutions) {
+        //
+        // Neither target is attainable. MaxAttempts bounds regressions.
+        //
+
+        Params[7].Id = TableCreateParameterBestCoverageTargetValueId;
+        Params[7].AsDouble = (Type == BestCoverageTypeHighestRankId) ?
+                             2.0 : 0.0;
+        Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[8].AsULong = 2;
+    } else if (Mode == ResizeAfterWinner && Solve == SolveEager) {
+        Params[8].Id = TableCreateParameterInitialNumberOfTableResizesId;
+        Params[8].AsULong = 1;
+    }
     Create.SizeOfStruct = sizeof(Create);
     Create.NumberOfElements = ARRAYSIZE(Params);
     Create.Params = Params;
@@ -402,12 +479,15 @@ Search(
         return Result;
     }
 
+    FirstWinnerUses16 = FALSE;
     Attempts = 0;
     Assignments = 0;
     FullScans = 0;
     Timestamps = 0;
     OriginalSolve = GraphInterface.Solve;
-    GraphInterface.Solve = Solve;
+    GraphInterface.Solve = (Mode == ResizeAfterWinner &&
+                            Solve == ObserveSolve) ?
+                           RequestResizeAfterWinner : Solve;
     Result = Table->Vtbl->Create(Table,
                                  Context,
                                  PerfectHashChm01AlgorithmId,
@@ -430,7 +510,8 @@ Search(
         !Context->FinishedCount || !Context->NewBestGraphCount ||
         !Info->NumberOfSeeds || Info->NumberOfSeeds > MAX_NUMBER_OF_SEEDS ||
         (Context->NumberOfTableResizeEvents != 0) != Resize ||
-        (!StopOnTies && !Context->State.FixedAttemptsReached)) {
+        (!StopOnTies && !StopOnSolutions &&
+         !Context->State.FixedAttemptsReached)) {
         goto End;
     }
 
@@ -450,6 +531,21 @@ Search(
         CopyCoverage(&Snapshot->Coverage, Table->Coverage);
     }
 
+    if (Mode == SolutionLimit &&
+        (Snapshot->Solutions != 2 ||
+         Context->State.BestCoverageTargetValueFound ||
+         Context->State.MaxAttemptsReached)) {
+        goto End;
+    }
+    if (Mode == ResizeAfterWinner &&
+        (Context->NumberOfTableResizeEvents != 1 ||
+         (Solve == ObserveSolve &&
+          (!Context->TotalNumberOfAttemptsWithSmallerTableSizes ||
+           (Geometry->CrossWidth && !FirstWinnerUses16) ||
+           Info->NumberOfTableElements.QuadPart <=
+               Context->InitialTableSize)))) {
+        goto End;
+    }
     if (StopOnTies && (Snapshot->Solutions != 3 ||
                        Snapshot->NewBest != 1 ||
                        Snapshot->EqualBest != 2 ||
@@ -464,7 +560,7 @@ Search(
                EventEnabledGraphFoundEqualBestEvent() ||
                EventEnabledGraphMemoryCoverageCacheLineCountsEvent());
 #endif
-    if (Solve == ObserveSolve && !StopOnTies && Attempts != FIXED_ATTEMPTS) {
+    if (Solve == ObserveSolve && !StopOnTies && Attempts != Budget) {
         goto End;
     }
     if (Solve == ObserveSolve && !Tracing) {
@@ -486,9 +582,17 @@ Search(
         }
     }
 
+    //
+    // A worker can reserve a sentinel attempt without running Solve.
+    // In parallel, other workers can also retire in the middle of Solve.
+    //
+
+    Completed = (Solve == ObserveSolve ?
+                 (LONGLONG)Attempts :
+                 Context->FinishedCount + Context->FailedAttempts);
     if (Solve != SolveEager &&
         Context->RunningSolutionsFoundRatio !=
-            (DOUBLE)Context->FinishedCount / (DOUBLE)Context->Attempts) {
+            (DOUBLE)Context->FinishedCount / (DOUBLE)Completed) {
         goto End;
     }
     if (Solve != SolveEager && Snapshot->NewBest <= MAX_BEST_GRAPH_INFO) {
@@ -537,6 +641,36 @@ End:
 
 static
 HRESULT
+CheckReplay(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ PTEST_GEOMETRY Geometry,
+    _In_ COVERAGE_TYPE Type,
+    _In_ SEARCH_MODE Mode
+    )
+{
+    HRESULT Result;
+    SEARCH_RESULT Expected;
+    SEARCH_RESULT Actual;
+
+    Result = Search(Context, Keys, Geometry, Type, SolveEager, Mode, &Expected);
+    if (Result != S_OK) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry, Type, ObserveSolve, Mode, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+    if (memcmp(&Expected, &Actual, sizeof(Actual)) != 0) {
+        fprintf(stderr, "Eager and production winners differ, mode %d\n",
+                (INT)Mode);
+        return E_UNEXPECTED;
+    }
+    return S_OK;
+}
+
+static
+HRESULT
 TestGeometry(
     _In_ PPERFECT_HASH_CONTEXT Context,
     _In_ PTEST_GEOMETRY Geometry
@@ -564,7 +698,6 @@ TestGeometry(
     ULONG Predicate = 0;
     PPERFECT_HASH_KEYS Keys;
     PERFECT_HASH_KEYS_LOAD_FLAGS Flags = { 0 };
-    SEARCH_RESULT Expected;
     SEARCH_RESULT Actual;
 
     Result = Context->Vtbl->CreateInstance(Context,
@@ -590,29 +723,41 @@ TestGeometry(
     if (FAILED(Result)) {
         goto End;
     }
+    Predicate = BestCoverageTypeLowestWindowedEndpointCacheLinesId;
+    Result = CheckReplay(Context, Keys, Geometry,
+                         BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                         ResizeAfterWinner);
+    if (Result != S_OK || Geometry->CrossWidth) {
+        goto End;
+    }
     for (Index = 0; Index < ARRAYSIZE(Types); Index++) {
         Predicate = Types[Index];
-        Result = Search(Context, Keys, Geometry, Types[Index],
-                        SolveEager, FALSE, &Expected);
+        Result = CheckReplay(Context, Keys, Geometry, Types[Index],
+                             FixedBudget);
         if (Result != S_OK) {
             goto End;
         }
-        Result = Search(Context, Keys, Geometry, Types[Index],
-                        ObserveSolve, FALSE, &Actual);
-        if (Result != S_OK) {
-            goto End;
-        }
-        if (memcmp(&Expected, &Actual, sizeof(Actual)) != 0) {
-            fprintf(stderr, "Eager and production winners differ\n");
-            Result = E_UNEXPECTED;
-            goto End;
+
+        //
+        // The second solution loses strictly for ClassicPow2 Rank and
+        // 32-bit W256, wins for 32-bit FastRange, and ties for 16-bit
+        // W256. The limiting candidate must still compete in all cases.
+        //
+
+        if (Predicate == BestCoverageTypeHighestRankId ||
+            Predicate == BestCoverageTypeLowestWindowedEndpointCacheLinesId) {
+            Result = CheckReplay(Context, Keys, Geometry, Types[Index],
+                                 SolutionLimit);
+            if (Result != S_OK) {
+                goto End;
+            }
         }
     }
 
     Predicate = BestCoverageTypeLowestWindowedEndpointCacheLinesId;
     Result = Search(Context, Keys, Geometry,
                     BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                    ObserveSolve, TRUE, &Actual);
+                    ObserveSolve, EqualLimit, &Actual);
     if (Result != S_OK) {
         goto End;
     }
@@ -623,7 +768,7 @@ TestGeometry(
     for (Index = 0; Index < ARRAYSIZE(Types); Index++) {
         Predicate = Types[Index];
         Result = Search(Context, Keys, Geometry, Types[Index],
-                        SolveAfterResize, FALSE, &Actual);
+                        SolveAfterResize, FixedBudget, &Actual);
         if (Result != S_OK) {
             goto End;
         }
@@ -652,11 +797,18 @@ main(
     )
 {
     static TEST_GEOMETRY Geometries[] = {
-        { 777, FALSE, FALSE, 0 },
-        { 777, FALSE, TRUE, 0 },
-        { 777, TRUE, FALSE, 0 },
-        { 777, TRUE, TRUE, 0 },
-        { 35000, TRUE, TRUE, 0 }
+        { 777, FALSE, FALSE, FALSE, 0 },
+        { 777, FALSE, TRUE, FALSE, 0 },
+        { 777, TRUE, FALSE, FALSE, 0 },
+        { 777, TRUE, TRUE, FALSE, 0 },
+        { 35000, TRUE, TRUE, FALSE, 0 },
+
+        //
+        // Resize only. The second generation uses 32-bit vertex pairs
+        // with the same 16-bit emitted table element size as the first.
+        //
+
+        { 27000, TRUE, TRUE, TRUE, 0 }
     };
     ULONG Index;
     HRESULT Result;
