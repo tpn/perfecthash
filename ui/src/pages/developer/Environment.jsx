@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { formatCommand } from "../../command.js";
+import { formatCommand, formatPrerequisites } from "../../command.js";
 import { usePlatform } from "../../usePlatform.js";
 import TerminalSession, { useTerminalSession } from "../../components/TerminalSession.jsx";
 
@@ -81,19 +81,13 @@ export default function DeveloperEnvironment() {
   const [compilerVersion, setCompilerVersion] = useState("18");
   const [envName, setEnvName] = useState("perfecthash-dev");
   const [includeRust, setIncludeRust] = useState(false);
-  const [sudoPrompt, setSudoPrompt] = useState(null);
-  const [sudoPassword, setSudoPassword] = useState("");
   const [actionStatus, setActionStatus] = useState("");
   const [bootstrapStatus, setBootstrapStatus] = useState("");
   const [isBootstrapping, setIsBootstrapping] = useState(false);
   const { busy, startSession, terminalProps } = useTerminalSession({
     platformInfo,
     windows,
-    onError: setActionStatus,
-    onFinish: () => {
-      setSudoPrompt(null);
-      setSudoPassword("");
-    }
+    onError: setActionStatus
   });
 
   const launchDisabled = busy || isBootstrapping;
@@ -136,30 +130,6 @@ export default function DeveloperEnvironment() {
     if (!includeRust) return null;
     return { WITH_RUST: "1" };
   }, [includeRust]);
-
-  const handleSudoPrompt = (id, message) => {
-    setSudoPrompt({ id, message });
-  };
-
-  const handleSubmitPassword = async () => {
-    if (!sudoPrompt) return;
-    const password = sudoPassword;
-    setSudoPassword("");
-    setSudoPrompt(null);
-    await fetch("/api/terminal/input", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: sudoPrompt.id,
-        input: password
-      })
-    });
-  };
-
-  const handleCancelPassword = () => {
-    setSudoPassword("");
-    setSudoPrompt(null);
-  };
 
   const handleInstallPrereqs = async () => {
     if (!systemCommand) return;
@@ -322,12 +292,13 @@ export default function DeveloperEnvironment() {
           </div>
         )}
         <div className="form-grid">
-          <label>
+          <div role="group" aria-label="Include Rust/Cargo">
             Include Rust/Cargo
             <div className="mode-toggle">
               <button
                 type="button"
                 className={includeRust ? "toggle active" : "toggle"}
+                aria-pressed={includeRust}
                 onClick={() => setIncludeRust(true)}
               >
                 Yes
@@ -335,23 +306,24 @@ export default function DeveloperEnvironment() {
               <button
                 type="button"
                 className={!includeRust ? "toggle active" : "toggle"}
+                aria-pressed={!includeRust}
                 onClick={() => setIncludeRust(false)}
               >
                 No
               </button>
             </div>
-          </label>
+          </div>
         </div>
         {includeRust && (
           <p className="env-muted">Adds Rust/Cargo to the install script.</p>
         )}
         {systemCommand && (
           <pre className="command-preview">
-            {formatCommand(systemCommand.command, systemCommand.args, windows)}
+            {formatPrerequisites(systemCommand.command, systemCommand.args, windows, systemEnv)}
           </pre>
         )}
         {terminalProps.session?.section === "system" && (
-          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
+          <TerminalSession key={terminalProps.session.id} {...terminalProps} />
         )}
       </section>
 
@@ -483,38 +455,9 @@ export default function DeveloperEnvironment() {
           {formatCommand(condaRunCommand.command, condaRunCommand.args, windows)}
         </pre>
         {terminalProps.session?.section === "conda" && (
-          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
+          <TerminalSession key={terminalProps.session.id} {...terminalProps} />
         )}
       </section>
-
-      {sudoPrompt && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
-            <h3>Sudo password required</h3>
-            <p className="env-muted">{sudoPrompt.message}</p>
-            <label>
-              Password
-              <input
-                type="password"
-                value={sudoPassword}
-                onChange={(event) => setSudoPassword(event.target.value)}
-              />
-            </label>
-            <div className="modal-actions">
-              <button type="button" className="button" onClick={handleSubmitPassword}>
-                Submit
-              </button>
-              <button
-                type="button"
-                className="button ghost"
-                onClick={handleCancelPassword}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { formatCommand } from "../command.js";
+import { formatPrerequisites } from "../command.js";
+import { useRunningCommand } from "../useRunningCommand.js";
 import "@xterm/xterm/css/xterm.css";
 
 const terminalTheme = {
@@ -19,7 +20,7 @@ const terminalTheme = {
 
 // A disconnected stream does not tell us whether the process has exited.
 // Keep the session and its Stop control until the runner confirms exit.
-export function useTerminalSession({ platformInfo, windows, onError, onFinish }) {
+export function useTerminalSession({ platformInfo, windows, onError }) {
   const [session, setSession] = useState(null);
   const [starting, setStarting] = useState(false);
   const active = useRef(false);
@@ -27,41 +28,49 @@ export function useTerminalSession({ platformInfo, windows, onError, onFinish })
   const busy = starting || session?.status === "running" ||
     session?.status === "stopping";
 
+  useRunningCommand(busy);
+
   const startSession = async ({
     title, command, args, env, allowSudo, section, autoMinimizeOnSuccess, trackCompletion
   }) => {
     if (active.current) throw new Error("A terminal session is already active.");
+    const requestId = crypto.randomUUID();
     active.current = true;
     setStarting(true);
+    let payload;
     try {
       const response = await fetch("/api/terminal/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ command, args, env, allowSudo, cwd: platformInfo?.rootDir })
+        body: JSON.stringify({
+          id: requestId, command, args, env, allowSudo, cwd: platformInfo?.rootDir
+        })
       });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Unable to start terminal session.");
-      }
-      setSession({
-        id: payload.id,
-        title,
-        status: "running",
-        minimized: false,
-        autoMinimizeOnSuccess,
-        commandPreview: formatCommand(command, args, windows),
-        section
-      });
-      if (trackCompletion) {
-        return new Promise((resolve, reject) => {
-          completion.current = { resolve, reject };
-        });
-      }
-    } catch (error) {
-      active.current = false;
-      throw error;
+      payload = await response.json();
+    } catch {
+      // The runner may already have started the command. Look up our ID
+      // through the stream instead of letting the user launch it again.
+      onError("Start response lost. Checking the requested terminal session.");
     } finally {
       setStarting(false);
+    }
+    if (payload?.error) {
+      active.current = false;
+      throw new Error(payload.error);
+    }
+    setSession({
+      id: payload?.id || requestId,
+      title,
+      status: "running",
+      minimized: false,
+      autoMinimizeOnSuccess,
+      commandPreview: formatPrerequisites(command, args, windows, env),
+      section
+    });
+    if (trackCompletion) {
+      return new Promise((resolve, reject) => {
+        completion.current = { resolve, reject };
+      });
     }
   };
 
@@ -103,7 +112,6 @@ export function useTerminalSession({ platformInfo, windows, onError, onFinish })
 
   const onStatusChange = (id, payload) => {
     if (session?.id !== id || (payload.state !== "exit" && !payload.closed)) return;
-    onFinish?.();
     if (payload.closed) {
       interruptBootstrap();
       return;
@@ -122,10 +130,18 @@ export function useTerminalSession({ platformInfo, windows, onError, onFinish })
     completion.current = null;
   };
 
+  // A runner restart can lose a session without stopping its child.
+  // Release the guard only after the operator confirms it has stopped.
+  const onDismiss = () => {
+    active.current = false;
+    setSession(null);
+    onError("");
+  };
+
   return {
     busy,
     startSession,
-    terminalProps: { session, onToggle, onStop, onStatusChange }
+    terminalProps: { session, onToggle, onStop, onStatusChange, onDismiss, onError }
   };
 }
 
@@ -133,22 +149,41 @@ export default function TerminalSession({
   session,
   onToggle,
   onStatusChange,
-  onSudoPrompt,
+  onDismiss,
+  onError,
   onStop
 }) {
+  const [prompt, setPrompt] = useState(null);
+
+  const submitPassword = async (event) => {
+    event.preventDefault();
+    const input = event.currentTarget.elements.password.value;
+    setPrompt(null);
+    try {
+      const response = await fetch("/api/terminal/input", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: session.id, promptId: prompt.promptId, input })
+      });
+      if (!response.ok) throw new Error();
+    } catch {
+      onError("Password submission unconfirmed. Stop the command if it is still waiting.");
+    }
+  };
+
   const [disconnected, setDisconnected] = useState(false);
   const [retry, setRetry] = useState(0);
   const terminalRef = useRef(null);
   const xtermRef = useRef(null);
   const pendingOutput = useRef([]);
   const cardRef = useRef(null);
-  const callbacks = useRef({ onStatusChange, onSudoPrompt });
+  const statusChange = useRef(onStatusChange);
 
   // An exit updates the parent, which recreates its callbacks. Reopening
   // the same stream would replay the exit and repeat that update forever.
   useEffect(() => {
-    callbacks.current = { onStatusChange, onSudoPrompt };
-  }, [onStatusChange, onSudoPrompt]);
+    statusChange.current = onStatusChange;
+  }, [onStatusChange]);
 
   useEffect(() => {
     let observer = null;
@@ -221,24 +256,23 @@ export default function TerminalSession({
 
     stream.addEventListener("status", (event) => {
       const payload = JSON.parse(event.data);
-      callbacks.current.onStatusChange(session.id, payload);
+      statusChange.current(session.id, payload);
       if (payload.state === "exit") {
+        setPrompt(null);
         stream.close();
       }
     });
 
     stream.addEventListener("sudo", (event) => {
       const payload = JSON.parse(event.data);
-      callbacks.current.onSudoPrompt?.(
-        session.id,
-        payload.message || "sudo password required"
-      );
+      if (payload.promptId) setPrompt(payload);
     });
 
     stream.onerror = () => {
+      setPrompt(null);
       if (stream.readyState !== EventSource.CLOSED) return;
       setDisconnected(true);
-      callbacks.current.onStatusChange(session.id, { state: "stream-error", closed: true });
+      statusChange.current(session.id, { state: "stream-error", closed: true });
     };
 
     return () => {
@@ -316,7 +350,7 @@ export default function TerminalSession({
         <div className="panel" role="alert">
           <p>
             Terminal connection lost. The command may still be running.
-            Reconnect to check its status or verify it stopped before reloading the page.
+            Reconnect or check the process on the runner before dismissing this session.
           </p>
           <button type="button" className="button" onClick={() => {
             setDisconnected(false);
@@ -324,6 +358,27 @@ export default function TerminalSession({
           }}>
             Reconnect
           </button>
+          <button type="button" className="button ghost" onClick={onDismiss}>
+            I verified it stopped
+          </button>
+        </div>
+      )}
+      {prompt && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <form key={prompt.promptId} className="modal-card" onSubmit={submitPassword}>
+            <h3>Sudo password required</h3>
+            <p className="env-muted">{prompt.message}</p>
+            <label>
+              Password
+              <input type="password" name="password" autoComplete="off" />
+            </label>
+            <div className="modal-actions">
+              <button type="submit" className="button">Submit</button>
+              <button type="button" className="button ghost" onClick={() => setPrompt(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
         </div>
       )}
       <div className="terminal-body" aria-hidden={session.minimized}>

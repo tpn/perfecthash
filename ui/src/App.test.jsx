@@ -1,16 +1,16 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App.jsx";
 import { createCommand, defaults } from "./pages/user/createCommand.js";
 
-const renderApp = (initialEntry) =>
-  render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <App />
-    </MemoryRouter>
-  );
+const renderApp = (initialEntry) => {
+  const router = createMemoryRouter([{ path: "*", element: <App /> }], {
+    initialEntries: [initialEntry]
+  });
+  return render(<RouterProvider router={router} />);
+};
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -21,6 +21,8 @@ describe("PerfectHash UI", () => {
   it("keeps native paths usable with a POSIX command preview", () => {
     const form = { ...defaults, shell: "posix", keys: "sample.keys", output: "/tmp" };
     expect(createCommand(form).args.slice(0, 2)).toEqual(["./sample.keys", "/./tmp"]);
+    expect(createCommand({ ...form, width: "infer", keys: "sample16.bin" }).error)
+      .toMatch(/8 or 16 bits/);
     const keys = String.raw`C:\data\sample.keys`;
     const output = String.raw`\\server\share`;
     expect(createCommand({ ...form, keys, output }).args.slice(0, 2)).toEqual([keys, output]);
@@ -33,7 +35,12 @@ describe("PerfectHash UI", () => {
     const form = { ...defaults, shell: "powershell", previous: true };
     expect(createCommand(form).executable).toBe("build/bin/Release/PerfectHashCreate.exe");
     expect(createCommand(form).args).toContain("--UsePreviousTableSize");
-    expect(createCommand({ ...form, resizes: "1" }).args).not.toContain("--UsePreviousTableSize");
+    expect(createCommand({ ...form, extra: "--Example=1.2" }).preview)
+      .toContain("'--Example=1.2'");
+    const resized = { ...form, resizes: "1" };
+    expect(createCommand(resized).args).toContain("--UsePreviousTableSize");
+    expect(createCommand({ ...resized, artifacts: "--NoFileIo" }).args)
+      .not.toContain("--UsePreviousTableSize");
   });
 
   it("routes to the create page by default", () => {

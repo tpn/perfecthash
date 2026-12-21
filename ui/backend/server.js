@@ -46,7 +46,9 @@ const allowedCommands = new Set([
 ]);
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
-const SUDO_PROMPT_REGEX = /(\[sudo\].*password|password for .*:|sudo password|\bPassword:)/i;
+const TRANSCRIPT_MARKER = "[earlier terminal output truncated]\r\n";
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const SUDO_PROMPT_REGEX = /\bpassword(?: for [^\r\n]+)?:[ \t]*$/i;
 
 // This runner can launch a shell. Accept local requests and same-origin
 // browser traffic through Vite, which preserves the original Host header.
@@ -87,6 +89,32 @@ const appendOutput = (target, chunk) => {
 const finalizeOutput = (target) => {
   if (!target.truncated) return target.data;
   return `${target.data}\n[output truncated]`;
+};
+
+// Keep recent PTY output for reconnects. Evict bytes from the oldest chunks
+// instead of copying the entire transcript on every write.
+const retainOutput = (output, data) => {
+  const chunk = Buffer.from(data);
+  output.chunks.push(chunk);
+  output.size += chunk.length;
+  if (output.size > MAX_OUTPUT_BYTES) output.truncated = true;
+  const limit = MAX_OUTPUT_BYTES - (output.truncated ? TRANSCRIPT_MARKER.length : 0);
+  while (output.size > limit) {
+    const oldest = output.chunks[0];
+    const drop = Math.min(oldest.length, output.size - limit);
+    if (drop === oldest.length) output.chunks.shift();
+    else output.chunks[0] = oldest.subarray(drop);
+    output.size -= drop;
+  }
+};
+
+const replayOutput = (output) => {
+  const data = Buffer.concat(output.chunks, output.size);
+  if (!output.truncated) return data.toString();
+  // Skip a partial UTF-8 character at the eviction boundary.
+  let start = 0;
+  while ((data[start] & 0xc0) === 0x80) start++;
+  return TRANSCRIPT_MARKER + data.toString("utf8", start);
 };
 
 const sanitizeExecutable = (executable) => {
@@ -135,17 +163,40 @@ const broadcast = (session, event, payload) => {
   session.clients.forEach((client) => sendEvent(client, event, payload));
 };
 
-const createSession = ({ command, args, cwd, env, allowSudo }) => {
-  const id = randomUUID();
+// A prompt can precede the first SSE connection. Deliver it to one client
+// only, and never include an input token in a transcript replay.
+const deliverPrompt = (session) => {
+  const prompt = session.prompt;
+  if (!prompt || prompt.client || !session.clients.size) return;
+  const [client] = session.clients;
+  prompt.client = client;
+  sendEvent(client, "sudo", { message: prompt.message, promptId: prompt.id });
+};
+
+const createSession = ({ id, command, args, cwd, env, allowSudo }) => {
   const workingDir = resolveWorkingDir(cwd);
+  // Unix PTYs may report a failed exec as a child exit after spawn succeeds.
+  if (process.platform !== "win32") {
+    const search = command.includes("/") ? [""] : (env?.PATH ?? process.env.PATH ?? "").split(":");
+    const found = search.some((dir) => {
+      const file = path.resolve(workingDir, dir, command);
+      try {
+        fs.accessSync(file, fs.constants.X_OK);
+        return fs.statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
+    if (!found) throw new Error("Command unavailable.");
+  }
   const session = {
     id,
     command,
     args,
     cwd: workingDir,
     allowSudo: Boolean(allowSudo),
-    awaitingSudo: false,
-    output: { data: "", size: 0, truncated: false },
+    prompt: null,
+    output: { chunks: [], size: 0, truncated: false },
     status: "running",
     exitInfo: null,
     clients: new Set()
@@ -166,19 +217,24 @@ const createSession = ({ command, args, cwd, env, allowSudo }) => {
   session.pty = ptyProcess;
 
   ptyProcess.onData((data) => {
-    session.output = appendOutput(session.output, data);
+    retainOutput(session.output, data);
     broadcast(session, "output", { chunk: data });
 
-    if (session.allowSudo && !session.awaitingSudo) {
-      if (SUDO_PROMPT_REGEX.test(data)) {
-        session.awaitingSudo = true;
-        broadcast(session, "sudo", { message: data.trim() || "sudo password" });
+    // Further output can indicate a timeout or that the command advanced
+    // past the prompt. Never accept an answer to an earlier line.
+    if (session.allowSudo && data.trim()) {
+      session.prompt = null;
+      const line = data.slice(Math.max(data.lastIndexOf("\n"), data.lastIndexOf("\r")) + 1);
+      if (SUDO_PROMPT_REGEX.test(line)) {
+        session.prompt = { id: randomUUID(), message: line.trim(), client: null };
+        deliverPrompt(session);
       }
     }
   });
 
   ptyProcess.onExit(({ exitCode, signal }) => {
     session.status = "exited";
+    session.prompt = null;
     session.exitInfo = {
       state: "exit",
       exitCode,
@@ -363,7 +419,13 @@ app.post("/api/run", (req, res) => {
 });
 
 app.post("/api/terminal/start", (req, res) => {
-  const { command, args, cwd, env, allowSudo } = req.body || {};
+  const { id = randomUUID(), command, args, cwd, env, allowSudo } = req.body || {};
+  if (typeof id !== "string" || !SESSION_ID.test(id)) {
+    return res.status(400).json({ error: "Expected a UUID v4 session ID." });
+  }
+  if (sessions.has(id)) {
+    return res.status(409).json({ error: "Session ID is already in use." });
+  }
   if (!command || !isAllowedCommand(command)) {
     res.status(400).json({
       error: "Command is not allowed."
@@ -377,15 +439,12 @@ app.post("/api/terminal/start", (req, res) => {
     return;
   }
 
-  const session = createSession({
-    command,
-    args: args || [],
-    cwd,
-    env,
-    allowSudo
-  });
-
-  res.json({ id: session.id });
+  try {
+    createSession({ id, command, args: args || [], cwd, env, allowSudo });
+  } catch {
+    return res.status(500).json({ error: "Unable to start terminal command." });
+  }
+  res.json({ id });
 });
 
 app.get("/api/terminal/stream/:id", (req, res) => {
@@ -405,35 +464,42 @@ app.get("/api/terminal/stream/:id", (req, res) => {
   session.clients.add(res);
 
   // Each connection starts with a fresh terminal, including EventSource retries.
-  if (session.output.data) {
-    sendEvent(res, "output", { chunk: finalizeOutput(session.output) });
+  if (session.output.size) {
+    sendEvent(res, "output", { chunk: replayOutput(session.output) });
   }
   if (session.exitInfo) {
     sendEvent(res, "status", session.exitInfo);
-  } else if (session.awaitingSudo) {
-    sendEvent(res, "sudo", { message: "sudo password required" });
+  } else {
+    deliverPrompt(session);
   }
 
   req.on("close", () => {
     session.clients.delete(res);
+    if (session.prompt?.client === res) session.prompt = null;
   });
 });
 
 app.post("/api/terminal/input", (req, res) => {
-  const { id, input } = req.body || {};
+  const { id, promptId, input } = req.body || {};
   const session = sessions.get(id);
   if (!session) {
     res.status(404).json({ error: "Session not found." });
     return;
   }
-  if (typeof input !== "string") {
-    res.status(400).json({ error: "Input must be a string." });
-    return;
+  if (typeof input !== "string" || /[\r\n]/.test(input)) {
+    return res.status(400).json({ error: "Expected a single line of input." });
+  }
+  if (session.status !== "running" || !session.prompt?.client ||
+      session.prompt.id !== promptId) {
+    return res.status(409).json({ error: "This prompt is no longer active." });
   }
 
-  const payload = input.endsWith("\n") ? input : `${input}\n`;
-  session.pty.write(payload);
-  session.awaitingSudo = false;
+  session.prompt = null;
+  try {
+    session.pty.write(`${input}\n`);
+  } catch {
+    return res.status(500).json({ error: "Unable to submit terminal input." });
+  }
 
   res.json({ ok: true });
 });
@@ -450,14 +516,17 @@ app.post("/api/terminal/stop", (req, res) => {
     return;
   }
 
+  session.prompt = null;
+  session.allowSudo = false;
   try {
-    if (session.pty && typeof session.pty.write === "function") {
-      session.pty.write("\u0003");
+    // Windows PTYs reject signal arguments. On POSIX, signal the process
+    // directly so a queued Ctrl+C write cannot outlive the PTY descriptor.
+    if (process.platform === "win32") {
+      session.pty.kill();
+      return res.json({ ok: true });
     }
-    if (session.pty && typeof session.pty.kill === "function") {
-      session.pty.kill("SIGINT");
-    }
-    if (process.platform !== "win32" && session.pty?.pid) {
+    session.pty.kill("SIGINT");
+    if (session.pty.pid) {
       try {
         process.kill(-session.pty.pid, "SIGINT");
       } catch (error) {
@@ -472,7 +541,7 @@ app.post("/api/terminal/stop", (req, res) => {
       } catch (error) {
         // Ignore termination errors.
       }
-      if (process.platform !== "win32" && session.pty?.pid) {
+      if (session.pty.pid) {
         try {
           process.kill(-session.pty.pid, "SIGTERM");
         } catch (error) {
@@ -488,7 +557,7 @@ app.post("/api/terminal/stop", (req, res) => {
       } catch (error) {
         // Ignore kill errors.
       }
-      if (process.platform !== "win32" && session.pty?.pid) {
+      if (session.pty.pid) {
         try {
           process.kill(-session.pty.pid, "SIGKILL");
         } catch (error) {

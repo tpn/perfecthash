@@ -27,6 +27,13 @@ runner through a tunnel or reverse proxy. Set `PERFECTHASH_UI_SERVER_PORT`
 for both processes to change the port. `VITE_RUNNER_URL` overrides only
 the Create endpoint for a custom runner.
 
+If a developer command loses its terminal connection, use **Reconnect**
+to see the latest 1 MiB of output. The runner keeps completed sessions
+for five minutes. After a runner restart or session expiry, verify the
+process has stopped before dismissing the session. Leaving the page
+can lose the controls while the command keeps running. Password prompts
+are single-use. If a prompt is lost, stop the command before retrying.
+
 ## Create a table
 
 1. Use **Developer → Build** with the full profile to build the CLI tools.
@@ -43,6 +50,8 @@ the Create endpoint for a custom runner.
    build directory's `bin` or `bin/<config>` folder. Override it for other
    layouts. The runner launches the program directly with an argument array.
    The shell choice controls preview quoting and the default executable.
+   Choose the runner’s platform to run locally. You can still copy commands
+   for another platform.
 3. Choose classic, bipartite or FastRange sizing. First-solution searches
    try 128 attempts before resizing by default in the UI. Clear the field to
    use the CLI default. For a bounded FindBestGraph example, choose highest

@@ -9,7 +9,10 @@ export function formatCommand(command, args, windows = false, pathCount = 0) {
       : value.replaceAll("'", "'\\''");
     return "'" + escaped + "'";
   };
-  const quote = (value) => /^[a-zA-Z0-9_./:=+-]+$/.test(value) ? value : literal(value);
+  const quote = (value) => {
+    if (windows && value.startsWith("-") && value.includes(".")) return literal(value);
+    return /^[a-zA-Z0-9_./:=+-]+$/.test(value) ? value : literal(value);
+  };
   const program = quote(command);
   const prefix = windows && program.startsWith("'") ? "& " : "";
   const words = args.map((arg, index) => {
@@ -49,4 +52,13 @@ export function parseExtraArgs(value) {
   if (quote) return null;
   if (started) args.push(word);
   return args;
+}
+
+// WITH_RUST is the only optional environment setting on the install scripts.
+export function formatPrerequisites(command, args, windows, env) {
+  const preview = formatCommand(command, args, windows);
+  if (!env?.WITH_RUST) return preview;
+  if (!windows) return "WITH_RUST=1 " + preview;
+  return "$savedRust = $env:WITH_RUST\ntry { $env:WITH_RUST = '1'\n" +
+    preview + "\n} finally { $env:WITH_RUST = $savedRust }";
 }

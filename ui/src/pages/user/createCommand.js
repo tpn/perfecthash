@@ -92,7 +92,9 @@ export function createCommand(form) {
   if (form.verbosity) args.push(form.verbosity);
   if (form.noCsv) args.push("--DisableCsvOutputFile");
   if (form.skipTest) args.push("--SkipTestAfterCreate");
-  if (form.resizes === "0" && form.previous) args.push("--UsePreviousTableSize");
+  if (form.previous && (form.resizes === "0" || form.artifacts !== "--NoFileIo")) {
+    args.push("--UsePreviousTableSize");
+  }
   if (form.largePages) args.push("--TryLargePagesForKeysData");
   if (form.width === "32" && form.skipVerify) args.push("--SkipKeysVerification");
   if (!gpu && !form.graph && form.jit) args.push("--TryUseJitHashFunction");
@@ -112,7 +114,7 @@ export function createCommand(form) {
     error = "Enter a positive whole number of attempts.";
   } else if (!form.objective && form.threshold && !uint(form.threshold, 1)) {
     error = "Enter a positive resize threshold or leave it blank.";
-  } else if (!bulk && form.width === "infer" && /(?:8|16)\.keys$/i.test(form.keys)) {
+  } else if (!bulk && form.width === "infer" && /(?:8|16)\.[^./\\]+$/.test(form.keys)) {
     error = "This name implies 8 or 16 bits. Select the actual 32- or 64-bit key width.";
   } else if (!extra) {
     error = "Close the quote in extra arguments.";

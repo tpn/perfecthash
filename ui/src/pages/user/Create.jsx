@@ -1,19 +1,24 @@
 import { useState } from "react";
+import { useRunningCommand } from "../../useRunningCommand.js";
 import { usePlatform } from "../../usePlatform.js";
 import { hashOptions } from "../../hashes.js";
 import { cpuObjectives, createCommand, defaults, objectives } from "./createCommand.js";
 
 export default function UserCreate() {
-  const { windows, pending } = usePlatform();
+  const { windows, pending, platformInfo } = usePlatform();
   const [values, setForm] = useState(defaults);
   const form = { ...values, shell: values.shell || (windows ? "powershell" : "posix") };
   const [copyStatus, setCopyStatus] = useState("");
   const [result, setResult] = useState(null);
   const [running, setRunning] = useState(false);
+  useRunningCommand(running);
   const bulk = form.mode === "bulk";
   const gpu = form.algorithm === "Chm02";
   const command = createCommand(form);
   const waitingForShell = pending && !values.shell;
+  const previewOnly = !import.meta.env.VITE_RUNNER_URL && platformInfo &&
+    windows !== (form.shell === "powershell");
+  const runDisabled = pending || previewOnly || Boolean(command.error) || running;
 
   const update = (changes) => {
     setCopyStatus("");
@@ -53,7 +58,7 @@ export default function UserCreate() {
   };
 
   const handleRun = async () => {
-    if (command.error || running || waitingForShell) return;
+    if (runDisabled) return;
     setRunning(true);
     setResult(null);
     try {
@@ -236,7 +241,10 @@ export default function UserCreate() {
             <summary>Advanced options</summary>
             <div className="options">
               {!gpu && !form.graph && flag("jit", "Try LLVM JIT hashing")}
-              {form.resizes === "0" && flag("previous", "Use previous table size if cached")}
+              {(form.resizes === "0" || form.artifacts !== "--NoFileIo") &&
+                flag("previous", form.resizes === "0"
+                  ? "Use previous table size if cached"
+                  : "Save resized table size for later runs")}
               {flag("largePages", "Try large pages for keys")}
               {form.width === "32" && flag("skipVerify", "Skip verification of presorted keys")}
             </div>
@@ -281,12 +289,15 @@ export default function UserCreate() {
             Copy command
           </button>
           <button type="button" className="button" onClick={handleRun}
-            disabled={waitingForShell || Boolean(command.error) || running}>
+            disabled={runDisabled}>
             {running ? "Running…" : "Run locally"}
           </button>
         </div>
         <div role="status">
           {waitingForShell && <p className="status">Detecting runner platform…</p>}
+          {previewOnly && (
+            <p className="status">Preview only. Select {windows ? "Windows PowerShell" : "POSIX shell"} to run locally.</p>
+          )}
           {command.error && <p className="status">{command.error}</p>}
           {copyStatus && <p className="status">{copyStatus}</p>}
           {result?.error && <p className="status">{result.error}</p>}

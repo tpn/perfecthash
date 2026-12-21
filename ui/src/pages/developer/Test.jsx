@@ -212,7 +212,7 @@ export default function DeveloperTest() {
         </pre>
       </section>
 
-      {terminalProps.session && <TerminalSession {...terminalProps} />}
+      {terminalProps.session && <TerminalSession key={terminalProps.session.id} {...terminalProps} />}
     </div>
   );
 }

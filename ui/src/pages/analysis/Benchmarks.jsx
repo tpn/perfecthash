@@ -7,7 +7,7 @@ const benchmarkCards = [
       "Use the same build, keys, seed and worker count for each pair.",
     steps: [
       "Alternate the order of the runs to check for drift.",
-      "Record failed solves and compare median SolveMicroseconds across successful runs."
+      "Record failed solves. Measure wall time across resizes, since SolveMicroseconds covers only the final size."
     ]
   },
   {
@@ -19,7 +19,7 @@ const benchmarkCards = [
   {
     title: "Check CPU dispatch",
     description:
-      "To test the solver’s hash JIT, repeat the classic Chm01 run with --TryUseJitHashFunction on the classic layout.",
+      "To test the solver’s hash JIT, repeat the classic Chm01 run with --TryUseJitHashFunction.",
     steps: [
       "Check UsedJitHashFunction for Y to confirm the JIT ran.",
       "On ARM64, check UsedNeonHashFunction for NEON hashing."

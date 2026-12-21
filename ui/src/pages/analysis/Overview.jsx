@@ -11,7 +11,7 @@ const overviewCards = [
   {
     title: "Read the timings",
     description:
-      "SolveMicroseconds includes search time after the winning attempt.",
+      "SolveMicroseconds covers the final size and can include work after the winning attempt.",
     steps: [
       "Compare Attempts and NumberOfVertices to see how much work changed.",
       "Check UsedAssigned16 for 16-bit assignments."

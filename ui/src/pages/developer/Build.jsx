@@ -66,17 +66,11 @@ export default function DeveloperBuild() {
   const [cleanFirst, setCleanFirst] = useState(false);
   const [installComponent, setInstallComponent] = useState("");
   const [resetBeforeConfigure, setResetBeforeConfigure] = useState(false);
-  const [sudoPrompt, setSudoPrompt] = useState(null);
-  const [sudoPassword, setSudoPassword] = useState("");
   const [actionStatus, setActionStatus] = useState("");
   const { busy, startSession, terminalProps } = useTerminalSession({
     platformInfo,
     windows,
-    onError: setActionStatus,
-    onFinish: () => {
-      setSudoPrompt(null);
-      setSudoPassword("");
-    }
+    onError: setActionStatus
   });
 
   useEffect(() => {
@@ -209,30 +203,6 @@ export default function DeveloperBuild() {
     }
     return args;
   }, [buildDir, buildConfig, installPrefix, installComponent]);
-
-  const handleSudoPrompt = (id, message) => {
-    setSudoPrompt({ id, message });
-  };
-
-  const handleSubmitPassword = async () => {
-    if (!sudoPrompt) return;
-    const password = sudoPassword;
-    setSudoPassword("");
-    setSudoPrompt(null);
-    await fetch("/api/terminal/input", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: sudoPrompt.id,
-        input: password
-      })
-    });
-  };
-
-  const handleCancelPassword = () => {
-    setSudoPassword("");
-    setSudoPrompt(null);
-  };
 
   const handleConfigure = async () => {
     setActionStatus("");
@@ -511,7 +481,7 @@ export default function DeveloperBuild() {
         </pre>
 
         {terminalProps.session?.section === "configure" && (
-          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
+          <TerminalSession key={terminalProps.session.id} {...terminalProps} />
         )}
       </section>
 
@@ -596,7 +566,7 @@ export default function DeveloperBuild() {
         </pre>
 
         {terminalProps.session?.section === "build" && (
-          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
+          <TerminalSession key={terminalProps.session.id} {...terminalProps} />
         )}
       </section>
 
@@ -661,38 +631,9 @@ export default function DeveloperBuild() {
         </pre>
 
         {terminalProps.session?.section === "install" && (
-          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
+          <TerminalSession key={terminalProps.session.id} {...terminalProps} />
         )}
       </section>
-
-      {sudoPrompt && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
-            <h3>Sudo password required</h3>
-            <p className="env-muted">{sudoPrompt.message}</p>
-            <label>
-              Password
-              <input
-                type="password"
-                value={sudoPassword}
-                onChange={(event) => setSudoPassword(event.target.value)}
-              />
-            </label>
-            <div className="modal-actions">
-              <button type="button" className="button" onClick={handleSubmitPassword}>
-                Submit
-              </button>
-              <button
-                type="button"
-                className="button ghost"
-                onClick={handleCancelPassword}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <section className="panel" style={{ "--stagger": 5 }}>
         <h3>Agent companion</h3>

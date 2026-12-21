@@ -143,6 +143,9 @@ test("a lost stream keeps tests busy until the same session reports exit", async
   await expect(page.getByRole("alert")).toContainText("The command may still be running");
   await page.getByRole("link", { name: "Developer" }).click();
   await expect(page).toHaveURL(/\/developer\/test$/);
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("link", { name: "Build" }).click();
+  await expect(page).toHaveURL(/\/developer\/test$/);
   await expect(run).toBeDisabled();
   await expect(page.getByRole("button", { name: "Unit" })).toBeDisabled();
   await page.getByRole("button", { name: "Reconnect" }).click();
@@ -170,6 +173,8 @@ test("a closed bootstrap stream stops before creating the environment", async ({
   });
   await page.goto("/developer/environment");
   const bootstrap = page.getByRole("button", { name: "Bootstrap" });
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(page.getByText("WITH_RUST=1 mock")).toBeVisible();
   await bootstrap.click();
   await expect(page.getByText(/Terminal connection lost/)).toBeVisible();
   await expect(page.getByText(/Bootstrap interrupted/)).toBeVisible();
@@ -197,6 +202,10 @@ test("runner platform sets defaults without overriding the selected generator", 
   await expect(page.getByLabel("Command shell")).toHaveValue("powershell");
   const preview = page.getByTestId("command-preview");
   await expect(preview).toContainText("build/bin/Release/PerfectHashCreate.exe");
+  await page.getByLabel("Command shell").selectOption("posix");
+  await expect(run).toBeDisabled();
+  await expect(page.getByRole("status")).toContainText("Preview only");
+  await expect(page.getByRole("button", { name: "Copy command" })).toBeEnabled();
   await page.goto("/developer/build");
   const generator = page.getByLabel("Generator");
   await expect(generator).toHaveValue("Visual Studio 17 2022");
@@ -232,4 +241,56 @@ test("Configure waits for the platform and keeps a disconnected build active", a
   await expect(page.getByRole("button", { name: "Stop session" })).toBeEnabled();
   await expect(configure).toBeDisabled();
   await expect(page.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "I verified it stopped" }).click();
+  await expect(configure).toBeEnabled();
+});
+
+test("an interrupted start recovers the original process without a retry", async ({ page }) => {
+  let starts = 0;
+  let requested;
+  await page.route("**/api/terminal/start", async (route) => {
+    starts++;
+    requested = route.request().postDataJSON().id;
+    const actual = await route.fetch();
+    expect(actual.ok()).toBe(true);
+    await route.abort();
+  });
+  await page.goto("/developer/test");
+  const stream = page.waitForRequest("**/api/terminal/stream/*");
+  // A missing test directory gives a quick, deterministic CTest failure.
+  await page.getByLabel("Build directory").fill("missing-ui-test-directory");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  expect((await stream).url()).toContain("/stream/" + requested);
+  await expect(page.getByTitle("error")).toBeVisible();
+  expect(starts).toBe(1);
+});
+
+test("stopping bootstrap prevents the second step even on a clean exit", async ({ page }) => {
+  let starts = 0;
+  let exit;
+  const stopped = new Promise((resolve) => { exit = resolve; });
+  await page.route("**/api/platform", (route) =>
+    route.fulfill({ json: { platform: "linux", install: { command: "mock", args: [] } } })
+  );
+  await page.route("**/api/terminal/start", (route) => {
+    starts++;
+    return route.fulfill({ json: { id: "interrupt" } });
+  });
+  await page.route("**/api/terminal/stream/interrupt", async (route) => {
+    await stopped;
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: 'event: status\ndata: {"state":"exit","ok":true,"exitCode":0}\n\n'
+    });
+  });
+  await page.route("**/api/terminal/stop", (route) => {
+    exit();
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/developer/environment");
+  await page.getByRole("button", { name: "Bootstrap" }).click();
+  await page.getByRole("button", { name: "Stop session" }).click();
+  await expect(page.getByTitle("success")).toBeVisible();
+  await expect(page.getByText(/Bootstrap interrupted/)).toBeVisible();
+  expect(starts).toBe(1);
 });
