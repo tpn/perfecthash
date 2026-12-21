@@ -1,0 +1,42 @@
+# PerfectHash User Guide & Configuration Advisor
+
+> High-performance static, online-JIT (RawDog & LLVM), persistent-mmap, and CUDA GPU perfect hashing library for 32-bit, 64-bit, 128-bit, and byte-string/prefix key sets.
+
+## Machine-Readable Agent Endpoints
+- [Advisor Schema & Decision Tree JSON](https://perfecthash.trent.me/advisor-schema.json): Full 8-question decision tree, pipeline stages, and 12 presets.
+- [Preset Recommendations JSON](https://perfecthash.trent.me/advisor-presets.json): Complete recommendations, footprints, CLI flags, and code snippets.
+- [Full Single-File Documentation Corpus](https://perfecthash.trent.me/llms-full.txt): Concatenated user guide text for LLM context ingestion.
+- Local CLI equivalent: `ph advise --schema` or `ph advise --preset <id> --format json`
+
+## Guide Chapters
+- [Welcome & Task Router](https://perfecthash.trent.me/index.html)
+- [Install and Build Profiles](https://perfecthash.trent.me/install.html)
+- [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
+- [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
+- [Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)](https://perfecthash.trent.me/algorithms.html)
+- [Curated Hash Functions and Odd Seed Rules](https://perfecthash.trent.me/hash-functions.html)
+- [Key Widths and Injective 64/128-bit Downsizing](https://perfecthash.trent.me/key-widths.html)
+- [Pure Perfect Hash vs. Exact Membership Verification](https://perfecthash.trent.me/checked-lookups.html)
+- [Cache-Locality Search (--FindBestGraph)](https://perfecthash.trent.me/cache-locality.html)
+- [Offline CLI and Generated C/C++17/Rust/Binary Artifacts](https://perfecthash.trent.me/offline-codegen.html)
+- [Online Runtime and RawDog / LLVM JIT (C & C++17)](https://perfecthash.trent.me/online-jit.html)
+- [Python CLI (ph) and Programmatic API (build_table)](https://perfecthash.trent.me/python-guide.html)
+- [CUDA GPU Solving and Device Lookups](https://perfecthash.trent.me/cuda-gpu.html)
+- [Byte Strings and Prefix Matching (PhString & PhPrefix)](https://perfecthash.trent.me/strings-and-prefixes.html)
+- [Domain Playbooks and 18 Example Walkthroughs](https://perfecthash.trent.me/playbooks.html)
+- [Agent & Automation Integration](https://perfecthash.trent.me/agent-guide.html)
+- [CLI Flag, Header, and Error Reference](https://perfecthash.trent.me/reference.html)
+
+## Workload Presets (`ph advise --preset <id> --format json`)
+- `compiler-keywords` (Compiler Keywords & Static Dispatch, ~512 keys): Zero-overhead static keyword/opcode index compiled directly into C, C++17, or Rust. [Preset link](https://perfecthash.trent.me/advisor.html?preset=compiler-keywords)
+- `sqlite-dimension-join` (SQLite / Embedded DB Runtime Join, ~31,016 keys): Build an in-memory RawDog JIT table on the fly from a dimension scan and probe batches. [Preset link](https://perfecthash.trent.me/advisor.html?preset=sqlite-dimension-join)
+- `gpu-columnar-join` (GPU Hash Join & Dictionary Remap, ~2,000,000 keys): Zero-copy device CompactPilot build from uint64 GPU columns with single-kernel exact row remap. [Preset link](https://perfecthash.trent.me/advisor.html?preset=gpu-columnar-join)
+- `llm-bpe-tokenizer` (LLM BPE Tokenizer (cl100k / o200k), ~200,000 keys): Static vocabulary longest-prefix scanner using PhPrefix with root bloom filtering. [Preset link](https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer)
+- `llm-inference-routing` (LLM Inference KV-Cache & Adapter Lookup, ~32,768 keys): Shared-memory staged GPU CompactPilot view for ultra-fast block-table and LoRA routing inside CUDA kernels. [Preset link](https://perfecthash.trent.me/advisor.html?preset=llm-inference-routing)
+- `ipv6-xdp-routing` (IPv6 Route & eBPF/XDP Classifier, ~250,000 keys): Injective 128->32 key downsizing with exact 128-bit verification for static RIB/XDP packet classification. [Preset link](https://perfecthash.trent.me/advisor.html?preset=ipv6-xdp-routing)
+- `hft-ticker-routing` (HFT Checked Ticker Routing (CPU), ~16,384 keys): Sub-10ns checked symbol/instrument routing with RawDog JIT over packed 64-bit ticker codes. [Preset link](https://perfecthash.trent.me/advisor.html?preset=hft-ticker-routing)
+- `fpga-verilog-router` (FPGA / ASIC SystemVerilog Lookup, ~4,096 keys): Deterministic fixed-clock-cycle hardware lookup synthesized from offline PerfectHash parameters. [Preset link](https://perfecthash.trent.me/advisor.html?preset=fpga-verilog-router)
+- `hpc-kmer-sparse` (HPC Sparse Matrix & Genomics k-mers, ~10,000,000 keys): 10M+ 64-bit keys using CompactPilot (~2.68 bits/key) with 32-key RawDog software prefetch ring. [Preset link](https://perfecthash.trent.me/advisor.html?preset=hpc-kmer-sparse)
+- `game-engine-cook` (Game Engine 128-bit Asset / ECS Cook, ~500,000 keys): Cook 128-bit asset GUIDs offline with exact membership checks for CPU streaming and GPU shaders. [Preset link](https://perfecthash.trent.me/advisor.html?preset=game-engine-cook)
+- `persistent-columnar-elf` (Persistent Columnar & ELF Symbol Index, ~250,000 keys): Write an immutable CompactPilot + OrderedKeys companion section; readers mmap with zero runtime build. [Preset link](https://perfecthash.trent.me/advisor.html?preset=persistent-columnar-elf)
+- `cache-optimal-offline` (Cache-Locality Tuned Static Table, ~31,016 keys): Offline --FindBestGraph search with endpoint-true cache-line & L2 set-balance scoring on ARM64 or x64. [Preset link](https://perfecthash.trent.me/advisor.html?preset=cache-optimal-offline)

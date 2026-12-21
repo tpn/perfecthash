@@ -1,30 +1,958 @@
 [
   {
-    "objectID": "syntax-highlighter-test.html",
-    "href": "syntax-highlighter-test.html",
-    "title": "Test Syntax Highlighting",
-    "section": "",
-    "text": "Assembly Slim (fasm)Assembly Slim (asm)Assembly Full (asm)Assembly Full (fasm)CDiff AsmIACA\n\n\nmov      rax,  String.Buffer[rdx]                   ; Load address of string buffer.\nvpbroadcastb xmm4, byte ptr String.Length[rdx]      ; Broadcast string length.\nvmovdqa  xmm3, xmmword ptr StringTable.Lengths[rcx] ; Load table lengths.\nvmovdqu  xmm0, xmmword ptr [rax]                    ; Load string buffer.\nvpcmpgtb xmm1, xmm3, xmm4                           ; Identify slots &gt; string len.\nvpshufb  xmm5, xmm0, StringTable.UniqueIndex[rcx]   ; Rearrange string by unique index.\nvpcmpeqb xmm5, xmm5, StringTable.UniqueChars[rcx]   ; Compare rearranged to unique.\nvptest   xmm1, xmm5                                 ; Unique slots AND (!long slots).\njnc      short Pfx10                                ; CY=0, continue with routine.\nxor      eax, eax                                   ; CY=1, no match.\nnot      al                                         ; al = -1 (NO_MATCH_FOUND).\nret                                                 ; Return NO_MATCH_FOUND.\n\n\nmov      rax,  String.Buffer[rdx]                   ; Load address of string buffer.\nvpbroadcastb xmm4, byte ptr String.Length[rdx]      ; Broadcast string length.\nvmovdqa  xmm3, xmmword ptr StringTable.Lengths[rcx] ; Load table lengths.\nvmovdqu  xmm0, xmmword ptr [rax]                    ; Load string buffer.\nvpcmpgtb xmm1, xmm3, xmm4                           ; Identify slots &gt; string len.\nvpshufb  xmm5, xmm0, StringTable.UniqueIndex[rcx]   ; Rearrange string by unique index.\nvpcmpeqb xmm5, xmm5, StringTable.UniqueChars[rcx]   ; Compare rearranged to unique.\nvptest   xmm1, xmm5                                 ; Unique slots AND (!long slots).\njnc      short Pfx10                                ; CY=0, continue with routine.\nxor      eax, eax                                   ; CY=1, no match.\nnot      al                                         ; al = -1 (NO_MATCH_FOUND).\nret                                                 ; Return NO_MATCH_FOUND.\n\n\n;++\n;\n; STRING_TABLE_INDEX\n; IsPrefixOfStringInTable_x64_*(\n;     _In_ PSTRING_TABLE StringTable,\n;     _In_ PSTRING String,\n;     _Out_opt_ PSTRING_MATCH Match\n;     )\n;\n; Routine Description:\n;\n;   Searches a string table to see if any strings \"prefix match\" the given\n;   search string.  That is, whether any string in the table \"starts with\n;   or is equal to\" the search string.\n;\n; Arguments:\n;\n;   StringTable - Supplies a pointer to a STRING_TABLE struct.\n;\n;   String - Supplies a pointer to a STRING struct that contains the string to\n;       search for.\n;\n;   Match - Optionally supplies a pointer to a variable that contains the\n;       address of a STRING_MATCH structure.  This will be populated with\n;       additional details about the match if a non-NULL pointer is supplied.\n;\n; Return Value:\n;\n;   Index of the prefix match if one was found, NO_MATCH_FOUND if not.\n;\n;--\n\n        LEAF_ENTRY IsPrefixOfStringInTable_x64_1, _TEXT$00\n\n        ;IACA_VC_START\n\n;\n; Load the string buffer into xmm0, and the unique indexes from the string table\n; into xmm1.  Shuffle the buffer according to the unique indexes, and store the\n; result back into xmm0.\n;\n\n        mov     rax, String.Buffer[rdx]\n        vmovdqu xmm0, xmmword ptr [rax]                 ; Load search buffer.\n        vmovdqa xmm1, xmmword ptr StringTable.UniqueIndex[rcx] ; Load indexes.\n        vpshufb xmm0, xmm0, xmm1\n\n;\n; Load the string table's unique character array into xmm2, and the lengths for\n; each string slot into xmm3.\n;\n\n        vmovdqa xmm2, xmmword ptr StringTable.UniqueChars[rcx]  ; Load chars.\n        vmovdqa xmm3, xmmword ptr StringTable.Lengths[rcx]      ; Load lengths.\n\n;\n; Set xmm5 to all ones.  This is used later.\n;\n\n        vpcmpeqq    xmm5, xmm5, xmm5                    ; Set xmm5 to all ones.\n\n;\n; Broadcast the byte-sized string length into xmm4.\n;\n\n        vpbroadcastb xmm4, byte ptr String.Length[rdx]  ; Broadcast length.\n\n;\n; Compare the search string's unique character array (xmm0) against the string\n; table's unique chars (xmm2), saving the result back into xmm0.\n;\n\n        vpcmpeqb    xmm0, xmm0, xmm2            ; Compare unique chars.\n\n;\n; Compare the search string's length, which we've broadcasted to all 8-byte\n; elements of the xmm4 register, to the lengths of the slots in the string\n; table, to find those that are greater in length.  Invert the result, such\n; that we're left with a masked register where each 0xff element indicates\n; a slot with a length less than or equal to our search string's length.\n;\n\n        vpcmpgtb    xmm1, xmm4, xmm3            ; Identify long slots.\n        vpxor       xmm1, xmm1, xmm5            ; Invert the result.\n\n;\n; Intersect-via-test xmm0 and xmm1 to identify string slots of a suitable\n; length with a matching unique character.\n;\n\n        vptest      xmm0, xmm1                  ; Check for no match.\n        ;jnz        short @F                    ; There was a match.\n                                                ; (Not yet implemented.)\n\n;\n; No match, set rax to -1 and return.\n;\n\n        xor         eax, eax                    ;\n        not         al                          ; rax = -1\n        ret\n\n        ;IACA_VC_END\n        LEAF_END   IsPrefixOfStringInTable_x64_1, _TEXT$00\n\n; vim:set tw=80 ts=8 sw=4 sts=4 et syntax=masm fo=croql comments=\\:;           :\n\n\n;++\n;\n; STRING_TABLE_INDEX\n; IsPrefixOfStringInTable_x64_*(\n;     _In_ PSTRING_TABLE StringTable,\n;     _In_ PSTRING String,\n;     _Out_opt_ PSTRING_MATCH Match\n;     )\n;\n; Routine Description:\n;\n;   Searches a string table to see if any strings \"prefix match\" the given\n;   search string.  That is, whether any string in the table \"starts with\n;   or is equal to\" the search string.\n;\n; Arguments:\n;\n;   StringTable - Supplies a pointer to a STRING_TABLE struct.\n;\n;   String - Supplies a pointer to a STRING struct that contains the string to\n;       search for.\n;\n;   Match - Optionally supplies a pointer to a variable that contains the\n;       address of a STRING_MATCH structure.  This will be populated with\n;       additional details about the match if a non-NULL pointer is supplied.\n;\n; Return Value:\n;\n;   Index of the prefix match if one was found, NO_MATCH_FOUND if not.\n;\n;--\n\n        LEAF_ENTRY IsPrefixOfStringInTable_x64_1, _TEXT$00\n\n        ;IACA_VC_START\n\n;\n; Load the string buffer into xmm0, and the unique indexes from the string table\n; into xmm1.  Shuffle the buffer according to the unique indexes, and store the\n; result back into xmm0.\n;\n\n        mov     rax, String.Buffer[rdx]\n        vmovdqu xmm0, xmmword ptr [rax]                 ; Load search buffer.\n        vmovdqa xmm1, xmmword ptr StringTable.UniqueIndex[rcx] ; Load indexes.\n        vpshufb xmm0, xmm0, xmm1\n\n;\n; Load the string table's unique character array into xmm2, and the lengths for\n; each string slot into xmm3.\n;\n\n        vmovdqa xmm2, xmmword ptr StringTable.UniqueChars[rcx]  ; Load chars.\n        vmovdqa xmm3, xmmword ptr StringTable.Lengths[rcx]      ; Load lengths.\n\n;\n; Set xmm5 to all ones.  This is used later.\n;\n\n        vpcmpeqq    xmm5, xmm5, xmm5                    ; Set xmm5 to all ones.\n\n;\n; Broadcast the byte-sized string length into xmm4.\n;\n\n        vpbroadcastb xmm4, byte ptr String.Length[rdx]  ; Broadcast length.\n\n;\n; Compare the search string's unique character array (xmm0) against the string\n; table's unique chars (xmm2), saving the result back into xmm0.\n;\n\n        vpcmpeqb    xmm0, xmm0, xmm2            ; Compare unique chars.\n\n;\n; Compare the search string's length, which we've broadcasted to all 8-byte\n; elements of the xmm4 register, to the lengths of the slots in the string\n; table, to find those that are greater in length.  Invert the result, such\n; that we're left with a masked register where each 0xff element indicates\n; a slot with a length less than or equal to our search string's length.\n;\n\n        vpcmpgtb    xmm1, xmm4, xmm3            ; Identify long slots.\n        vpxor       xmm1, xmm1, xmm5            ; Invert the result.\n\n;\n; Intersect-via-test xmm0 and xmm1 to identify string slots of a suitable\n; length with a matching unique character.\n;\n\n        vptest      xmm0, xmm1                  ; Check for no match.\n        ;jnz        short @F                    ; There was a match.\n                                                ; (Not yet implemented.)\n\n;\n; No match, set rax to -1 and return.\n;\n\n        xor         eax, eax                    ;\n        not         al                          ; rax = -1\n        ret\n\n        ;IACA_VC_END\n\n        LEAF_END   IsPrefixOfStringInTable_x64_1, _TEXT$00\n\n; vim:set tw=80 ts=8 sw=4 sts=4 et syntax=masm fo=croql comments=\\:;           :\n\n\n_Use_decl_annotations_\nSTRING_TABLE_INDEX\nIsPrefixOfStringInTable_11(\n    PSTRING_TABLE StringTable,\n    PSTRING String,\n    PSTRING_MATCH Match\n    )\n/*++\n\nRoutine Description:\n\n    Searches a string table to see if any strings \"prefix match\" the given\n    search string.  That is, whether any string in the table \"starts with\n    or is equal to\" the search string.\n\n    This version is based off version 10, but with the vpandn used at the\n    end of the initial test, as suggested by Wojciech Mula (@pshufb).\n\nArguments:\n\n    StringTable - Supplies a pointer to a STRING_TABLE struct.\n\n    String - Supplies a pointer to a STRING struct that contains the string to\n        search for.\n\n    Match - Optionally supplies a pointer to a variable that contains the\n        address of a STRING_MATCH structure.  This will be populated with\n        additional details about the match if a non-NULL pointer is supplied.\n\nReturn Value:\n\n    Index of the prefix match if one was found, NO_MATCH_FOUND if not.\n\n--*/\n{\n    ULONG Bitmap;\n    ULONG Mask;\n    ULONG Count;\n    ULONG Length;\n    ULONG Index;\n    ULONG Shift = 0;\n    ULONG CharactersMatched;\n    ULONG NumberOfTrailingZeros;\n    ULONG SearchLength;\n    PSTRING TargetString;\n    STRING_SLOT Slot;\n    STRING_SLOT Search;\n    STRING_SLOT Compare;\n    SLOT_LENGTHS Lengths;\n    XMMWORD LengthXmm;\n    XMMWORD UniqueChar;\n    XMMWORD TableUniqueChars;\n    XMMWORD IncludeSlotsByUniqueChar;\n    XMMWORD IgnoreSlotsByLength;\n    XMMWORD IncludeSlots;\n\n    //\n    // Unconditionally do the following five operations before checking any of\n    // the results and determining how the search should proceed:\n    //\n    //  1. Load the search string into an Xmm register, and broadcast the\n    //     character indicated by the unique character index (relative to\n    //     other strings in the table) across a second Xmm register.\n    //\n    //  2. Load the string table's unique character array into an Xmm register.\n    //\n    //  3. Broadcast the search string's length into an XMM register.\n    //\n    //  3. Load the string table's slot lengths array into an XMM register.\n    //\n    //  4. Compare the unique character from step 1 to the string table's unique\n    //     character array set up in step 2.  The result of this comparison\n    //     will produce an XMM register with each byte set to either 0xff if\n    //     the unique character was found, or 0x0 if it wasn't.\n    //\n    //  5. Compare the search string's length from step 3 to the string table's\n    //     slot length array set up in step 3.  This allows us to identify the\n    //     slots that have strings that are of lesser or equal length to our\n    //     search string.  As we're doing a prefix search, we can ignore any\n    //     slots longer than our incoming search string.\n    //\n    // We do all five of these operations up front regardless of whether or not\n    // they're strictly necessary.  That is, if the unique character isn't in\n    // the unique character array, we don't need to load array lengths -- and\n    // vice versa.  However, we assume the benefits afforded by giving the CPU\n    // a bunch of independent things to do unconditionally up-front outweigh\n    // the cost of putting in branches and conditionally loading things if\n    // necessary.\n    //\n\n    //\n    // Load the first 16-bytes of the search string into an XMM register.\n    //\n\n    Search.CharsXmm = _mm_loadu_si128((PXMMWORD)String-&gt;Buffer);\n\n    //\n    // Broadcast the search string's unique characters according to the string\n    // table's unique character index.\n    //\n\n    UniqueChar = _mm_shuffle_epi8(Search.CharsXmm,\n                                  StringTable-&gt;UniqueIndex.IndexXmm);\n\n    //\n    // Load the slot length array into an XMM register.\n    //\n\n    Lengths.SlotsXmm = _mm_load_si128(&StringTable-&gt;Lengths.SlotsXmm);\n\n    //\n    // Load the string table's unique character array into an XMM register.\n    //\n\n    TableUniqueChars = _mm_load_si128(&StringTable-&gt;UniqueChars.CharsXmm);\n\n    //\n    // Broadcast the search string's length into an XMM register.\n    //\n\n    LengthXmm.m128i_u8[0] = (BYTE)String-&gt;Length;\n    LengthXmm = _mm_broadcastb_epi8(LengthXmm);\n\n    //\n    // Compare the search string's unique character with all of the unique\n    // characters of strings in the table, saving the results into an XMM\n    // register.  This comparison will indicate which slots we can ignore\n    // because the characters at a given index don't match.  Matched slots\n    // will be 0xff, unmatched slots will be 0x0.\n    //\n\n    IncludeSlotsByUniqueChar = _mm_cmpeq_epi8(UniqueChar, TableUniqueChars);\n\n    //\n    // Find all slots that are longer than the incoming string length, as these\n    // are the ones we're going to exclude from any prefix match.\n    //\n    // N.B. Because we default the length of empty slots to 0x7f, they will\n    //      handily be included in the ignored set (i.e. their words will also\n    //      be set to 0xff), which means they'll also get filtered out when\n    //      we do the \"and not\" intersection with the include slots next.\n    //\n\n    IgnoreSlotsByLength = _mm_cmpgt_epi8(Lengths.SlotsXmm, LengthXmm);\n\n    //\n    // We're now ready to intersect the two XMM registers to determine which\n    // slots should still be included in the comparison (i.e. which slots have\n    // the exact same unique character as the string and a length less than or\n    // equal to the length of the search string).\n    //\n    // As the IgnoreSlotsByLength XMM register is the inverse of what we want\n    // at the moment (we want 0xff for slots to include, and 0x00 for slots\n    // to ignore; it's currently the other way around), we use _mm_andnot_si128\n    // instead of just _mm_and_si128.\n    //\n\n    IncludeSlots = _mm_andnot_si128(IgnoreSlotsByLength,\n                                    IncludeSlotsByUniqueChar);\n\n    //\n    // Generate a mask.\n    //\n\n    Bitmap = _mm_movemask_epi8(IncludeSlots);\n\n    if (!Bitmap) {\n\n        //\n        // No bits were set, so there are no strings in this table starting\n        // with the same character and of a lesser or equal length as the\n        // search string.\n        //\n\n        return NO_MATCH_FOUND;\n    }\n\n    //\n    // Calculate the \"search length\" of the incoming string, which ensures we\n    // only compare up to the first 16 characters.\n    //\n\n    SearchLength = min(String-&gt;Length, 16);\n\n    //\n    // A popcount against the mask will tell us how many slots we matched, and\n    // thus, need to compare.\n    //\n\n    Count = __popcnt(Bitmap);\n\n    do {\n\n        //\n        // Extract the next index by counting the number of trailing zeros left\n        // in the bitmap and adding the amount we've already shifted by.\n        //\n\n        NumberOfTrailingZeros = _tzcnt_u32(Bitmap);\n        Index = NumberOfTrailingZeros + Shift;\n\n        //\n        // Shift the bitmap right, past the zeros and the 1 that was just found,\n        // such that it's positioned correctly for the next loop's tzcnt. Update\n        // the shift count accordingly.\n        //\n\n        Bitmap &gt;&gt;= (NumberOfTrailingZeros + 1);\n        Shift = Index + 1;\n\n        //\n        // Load the slot and its length.\n        //\n\n        Slot.CharsXmm = _mm_load_si128(&StringTable-&gt;Slots[Index].CharsXmm);\n        Length = Lengths.Slots[Index];\n\n        //\n        // Compare the slot to the search string.\n        //\n\n        Compare.CharsXmm = _mm_cmpeq_epi8(Slot.CharsXmm, Search.CharsXmm);\n\n        //\n        // Create a mask of the comparison, then filter out high bits from the\n        // search string's length (which is capped at 16).  (This shouldn't be\n        // technically necessary as the string array buffers should have been\n        // calloc'd and zeroed, but optimizing compilers can often ignore the\n        // zeroing request -- which can produce some bizarre results where the\n        // debug build is correct (because the buffers were zeroed) but the\n        // release build fails because the zeroing got ignored and there are\n        // junk bytes past the NULL terminator, which get picked up in our\n        // 128-bit loads.)\n        //\n\n        Mask = _bzhi_u32(_mm_movemask_epi8(Compare.CharsXmm), SearchLength);\n\n        //\n        // Count how many characters matched.\n        //\n\n        CharactersMatched = __popcnt(Mask);\n\n        if ((USHORT)CharactersMatched &lt; Length && Length &lt;= 16) {\n\n            //\n            // The slot length is longer than the number of characters matched\n            // from the search string; this isn't a prefix match.  Continue.\n            //\n\n            continue;\n        }\n\n        if (Length &gt; 16) {\n\n            //\n            // The first 16 characters in the string matched against this\n            // slot, and the slot is oversized (longer than 16 characters),\n            // so do a direct comparison between the remaining buffers.\n            //\n\n            TargetString = &StringTable-&gt;pStringArray-&gt;Strings[Index];\n\n            CharactersMatched = IsPrefixMatch(String, TargetString, 16);\n\n            if (CharactersMatched == NO_MATCH_FOUND) {\n\n                //\n                // The prefix match failed, continue our search.\n                //\n\n                continue;\n            }\n        }\n\n        //\n        // This slot is a prefix match.  Fill out the Match structure if the\n        // caller provided a non-NULL pointer, then return the index of the\n        // match.\n        //\n\n        if (ARGUMENT_PRESENT(Match)) {\n\n            Match-&gt;Index = (BYTE)Index;\n            Match-&gt;NumberOfMatchedCharacters = (BYTE)CharactersMatched;\n            Match-&gt;String = &StringTable-&gt;pStringArray-&gt;Strings[Index];\n\n        }\n\n        return (STRING_TABLE_INDEX)Index;\n\n    } while (--Count);\n\n    //\n    // If we get here, we didn't find a match.\n    //\n\n    //IACA_VC_END();\n\n    return NO_MATCH_FOUND;\n}\n\n\n% diff -u IsPrefixOfStringInTable_x64_2.asm IsPrefixOfStringInTable_x64_4.asm\n--- IsPrefixOfStringInTable_x64_2.asm   2018-04-26 14:15:53.805409700 -0400\n+++ IsPrefixOfStringInTable_x64_4.asm   2018-04-26 14:16:37.909717200 -0400\n@@ -33,6 +33,10 @@\n ;   search string.  That is, whether any string in the table \"starts with\n ;   or is equal to\" the search string.\n ;\n+;   This routine is based off version 2, but leverages the fact that\n+;   vptest sets the carry flag if '(xmm0 and (not xmm1))' evaluates\n+;   to all 0s, avoiding the the need to do the pxor or pandn steps.\n+;\n ; Arguments:\n ;\n ;   StringTable - Supplies a pointer to a STRING_TABLE struct.\n@@ -50,7 +54,7 @@\n ;\n ;--\n\n-        LEAF_ENTRY IsPrefixOfStringInTable_x64_2, _TEXT$00\n+        LEAF_ENTRY IsPrefixOfStringInTable_x64_4, _TEXT$00\n\n ;\n ; Load the string buffer into xmm0, and the unique indexes from the string table\n@@ -83,12 +87,6 @@\n         vmovdqa xmm3, xmmword ptr StringTable.Lengths[rcx]      ; Load lengths.\n\n ;\n-; Set xmm2 to all ones.  We use this later to invert the length comparison.\n-;\n-\n-        vpcmpeqq    xmm2, xmm2, xmm2            ; Set xmm2 to all ones.\n-\n-;\n ; Broadcast the byte-sized string length into xmm4.\n ;\n\n@@ -103,16 +101,16 @@\n ;\n\n         vpcmpgtb    xmm1, xmm3, xmm4            ; Identify long slots.\n-        vpxor       xmm1, xmm1, xmm2            ; Invert the result.\n\n ;\n ; Intersect-and-test the unique character match xmm mask register (xmm5) with\n-; the length match mask xmm register (xmm1).  This affects flags, allowing us\n-; to do a fast-path exit for the no-match case (where ZF = 1).\n+; the inverted length match mask xmm register (xmm1).  This will set the carry\n+; flag (CY = 1) if the result of 'xmm5 and (not xmm1)' is all 0s, which allows\n+; us to do a fast-path exit for the no-match case.\n ;\n\n-        vptest      xmm5, xmm1                  ; Check for no match.\n-        jnz         short Pfx10                 ; There was a match.\n+        vptest      xmm1, xmm5                  ; Check for no match.\n+        jnc         short Pfx10                 ; There was a match.\n\n ;\n ; No match, set rax to -1 and return.\n@@ -159,12 +157,12 @@\n         vpinsrq     xmm2, xmm2, rdx, 1          ; Save rdx into xmm2q[1].\n\n ;\n-; Intersect xmm5 and xmm1 (as we did earlier with the 'vptest xmm5, xmm1'),\n+; Intersect xmm5 and xmm1 (as we did earlier with the 'vptest xmm1, xmm5'),\n ; yielding a mask identifying indices we need to perform subsequent matches\n ; upon.  Convert this into a bitmap and save in xmm2d[2].\n ;\n\n-        vpand       xmm5, xmm5, xmm1            ; Intersect unique + lengths.\n+        vpandn      xmm5, xmm1, xmm5            ; Intersect unique + lengths.\n         vpmovmskb   edx, xmm5                   ; Generate a bitmap from mask.\n\n ;\n@@ -473,7 +471,7 @@\n\n         ;IACA_VC_END\n\n-        LEAF_END   IsPrefixOfStringInTable_x64_2, _TEXT$00\n+        LEAF_END   IsPrefixOfStringInTable_x64_4, _TEXT$00\n\n ; vim:set tw=80 ts=8 sw=4 sts=4 et syntax=masm fo=croql comments=\\:;           :\n\n\nS:\\Source\\tracer&gt;iaca x64\\Release\\StringTable2.dll\nIntel(R) Architecture Code Analyzer\nVersion -  v3.0-28-g1ba2cbb build date: 2017-10-23;17:30:24\nAnalyzed File -  x64\\Release\\StringTable2.dll\nBinary Format - 64Bit\nArchitecture  -  SKL\nAnalysis Type - Throughput\n\nThroughput Analysis Report\n--------------------------\nBlock Throughput: 3.48 Cycles       Throughput Bottleneck: FrontEnd\nLoop Count:  24\nPort Binding In Cycles Per Iteration:\n----------------------------------------------------------------------------\n| Port   |  0  - DV  |  1  |  2  - D   |  3  - D   |  4  |  5  |  6  |  7  |\n----------------------------------------------------------------------------\n| Cycles | 2.0   0.0 | 1.0 | 3.5   3.5 | 3.5   3.5 | 0.0 | 3.0 | 2.0 | 0.0 |\n----------------------------------------------------------------------------\n\nDV - Divider pipe (on port 0)\nD - Data fetch pipe (on ports 2 and 3)\n* - instruction micro-ops not bound to a port\n^ - Micro Fusion occurred\n\n|    | Ports pressure in cycles        | |\n|μops|0DV| 1 | 2 - D | 3 - D |4| 5 | 6 |7|\n-------------------------------------------\n| 1  |   |   |0.5 0.5|0.5 0.5| |   |   | | mov rax, qword ptr [rdx+0x8]\n| 2  |   |   |0.5 0.5|0.5 0.5| |1.0|   | | vpbroadcastb xmm4, byte ptr [rdx]\n| 1  |   |   |0.5 0.5|0.5 0.5| |   |   | | vmovdqa xmm3, xmmword ptr [rcx+0x20]\n| 1  |   |   |0.5 0.5|0.5 0.5| |   |   | | vmovdqu xmm0, xmmword ptr [rax]\n| 1  |1.0|   |       |       | |   |   | | vpcmpgtb xmm1, xmm3, xmm4\n| 2^ |   |   |0.5 0.5|0.5 0.5| |1.0|   | | vpshufb xmm5, xmm0, xmmword ptr [rcx+0x10]\n| 2^ |   |1.0|0.5 0.5|0.5 0.5| |   |   | | vpcmpeqb xmm5, xmm5, xmmword ptr [rcx]\n| 2  |1.0|   |       |       | |1.0|   | | vptest xmm1, xmm5\n| 1  |   |   |       |       | |   |1.0| | jnb 0x10\n| 1* |   |   |       |       | |   |   | | xor eax, eax\n| 1  |   |   |       |       | |   |1.0| | not al\n| 3^ |   |   |0.5 0.5|0.5 0.5| |   |   | | ret\nTotal Num Of μops: 18"
-  },
-  {
-    "objectID": "functions/index.html",
-    "href": "functions/index.html",
-    "title": "Hash Functions",
-    "section": "",
-    "text": "Contents\n   \n  \n  MultiplyShiftR\n  MultiplyShiftRX\n  \n\n\nMultiplyShiftR\n\nSlimExpanded\n\n\nuint32_t\nIndexMultiplyShiftR(\n    uint32_t Key\n    )\n{\n    uint32_t Vertex1;\n    uint32_t Vertex2;\n\n    Vertex1 = ((Key * SEED1) &gt;&gt; SEED3_BYTE1) & HASH_MASK;\n    Vertex2 = ((Key * SEED2) &gt;&gt; SEED3_BYTE2) & HASH_MASK;\n\n    return (Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;\n}\n\n\n#include &lt;stdint.h&gt;\n\n#define SEED1 0x20190903\n#define SEED2 0x19811025\n#define SEED3_BYTE1 0x10\n#define SEED3_BYTE2 0x7\n#define HASH_MASK (uint32_t)0xffff\n#define INDEX_MASK (uint32_t)0x7fff\n\nextern uint32_t Assigned[];\n\nuint32_t\nIndexMultiplyShiftR(\n    uint32_t Key\n    )\n{\n    uint32_t Vertex1;\n    uint32_t Vertex2;\n\n    Vertex1 = (((Key * SEED1) &gt;&gt; SEED3_BYTE1) & HASH_MASK;\n    Vertex2 = (((Key * SEED2) &gt;&gt; SEED3_BYTE2) & HASH_MASK;\n\n    return (Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;\n}\n\n\n\n\n\nMultiplyShiftRX\n\nSlimExpandedAssemblyLLVM MCA\n\n\nuint32_t\nIndexMultiplyShiftRX(\n    uint32_t Key\n    )\n{\n    uint32_t Vertex1;\n    uint32_t Vertex2;\n\n    Vertex1 = ((Key * SEED1) &gt;&gt; SEED3_BYTE1);\n    Vertex2 = ((Key * SEED2) &gt;&gt; SEED3_BYTE2);\n\n    return (Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;\n}\n\n\n#include &lt;stdint.h&gt;\n\n#define SEED1 0x20190903\n#define SEED2 0x19811025\n#define SEED3_BYTE1 0x10\n#define SEED3_BYTE2 0x7\n#define INDEX_MASK (uint32_t)0x7fff\n\nextern uint32_t Assigned[];\n\nuint32_t\nIndexMultiplyShiftRX(\n    uint32_t Key\n    )\n{\n    uint32_t Vertex1;\n    uint32_t Vertex2;\n\n    Vertex1 = ((Key * SEED1) &gt;&gt; SEED3_BYTE1);\n    Vertex2 = ((Key * SEED2) &gt;&gt; SEED3_BYTE2);\n\n    return (Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;\n}\n\n\n\nIndexMultiplyShiftRX(unsigned int):\n        imul    ecx, edi, 538511619\n        imul    eax, edi, 427888677\n        shr     ecx, 16\n        lea     rdx, [rip + Assigned]\n        shr     eax, 7\n        mov     eax, dword ptr [rdx + 4*rax]\n        add     eax, dword ptr [rdx + 4*rcx]\n        and     eax, 32767\n        ret\n\n\nIterations:        100\nInstructions:      1400\nTotal Cycles:      413\nTotal uOps:        1600\n\nDispatch Width:    4\nuOps Per Cycle:    3.87\nIPC:               3.39\nBlock RThroughput: 4.0\n\n\nInstruction Info:\n[1]: #uOps\n[2]: Latency\n[3]: RThroughput\n[4]: MayLoad\n[5]: MayStore\n[6]: HasSideEffects (U)\n\n[1]    [2]    [3]    [4]    [5]    [6]    Instructions:\n 1      3     1.00                        imul  ecx, edi, 538511619\n 1      3     1.00                        imul  eax, edi, 427888677\n 1      1     0.50                        shr   ecx, 16\n 1      1     0.50                        lea   rdx, [rip + Assigned]\n 1      1     0.50                        shr   eax, 7\n 1      5     0.50    *                   mov   eax, dword ptr [rdx + 4*rax]\n 2      6     0.50    *                   add   eax, dword ptr [rdx + 4*rcx]\n 1      1     0.33                        and   eax, 32767\n 1      1     1.00                  U     ret\n 1      1     0.50                        lea   rax, [rip + Assigned]\n 1      5     0.50    *                   mov   eax, dword ptr [rax + 79726608]\n 2      6     0.50    *                   add   eax, dword ptr [rip + Assigned+1600]\n 1      1     0.33                        and   eax, 32767\n 1      1     1.00                  U     ret\n\n\nResources:\n[0]   - SBDivider\n[1]   - SBFPDivider\n[2]   - SBPort0\n[3]   - SBPort1\n[4]   - SBPort4\n[5]   - SBPort5\n[6.0] - SBPort23\n[6.1] - SBPort23\n\n\nResource pressure per iteration:\n[0]    [1]    [2]    [3]    [4]    [5]    [6.0]  [6.1]  \n -      -     3.99   4.01    -     4.00   2.00   2.00   \n\nResource pressure by instruction:\n[0]    [1]    [2]    [3]    [4]    [5]    [6.0]  [6.1]  Instructions:\n -      -      -     1.00    -      -      -      -     imul    ecx, edi, 538511619\n -      -      -     1.00    -      -      -      -     imul    eax, edi, 427888677\n -      -     0.74    -      -     0.26    -      -     shr ecx, 16\n -      -     0.76   0.24    -      -      -      -     lea rdx, [rip + Assigned]\n -      -     0.04    -      -     0.96    -      -     shr eax, 7\n -      -      -      -      -      -      -     1.00   mov eax, dword ptr [rdx + 4*rax]\n -      -     0.28   0.01    -     0.71   1.00    -     add eax, dword ptr [rdx + 4*rcx]\n -      -     0.93   0.04    -     0.03    -      -     and eax, 32767\n -      -      -      -      -     1.00    -      -     ret\n -      -     0.27   0.73    -      -      -      -     lea rax, [rip + Assigned]\n -      -      -      -      -      -      -     1.00   mov eax, dword ptr [rax + 79726608]\n -      -     0.03   0.96    -     0.01   1.00    -     add eax, dword ptr [rip + Assigned+1600]\n -      -     0.94   0.03    -     0.03    -      -     and eax, 32767\n -      -      -      -      -     1.00    -      -     ret"
-  },
-  {
-    "objectID": "documentation/index.html",
-    "href": "documentation/index.html",
-    "title": "Documentation",
-    "section": "",
-    "text": "TODO."
-  },
-  {
     "objectID": "index.html",
     "href": "index.html",
-    "title": "Perfect Hash",
+    "title": "PerfectHash User Guide",
     "section": "",
-    "text": "Trent Nelson’s Perfect Hash Project.\nWork in progress.\nContact: trent@trent.me."
+    "text": "Welcome\nPerfectHash builds fast, static and runtime perfect hash tables over 32-bit, 64-bit, and 128-bit integer key sets as well as arbitrary byte strings and prefixes. Depending on your workload, it can emit zero-dependency C, C++17, Rust, or SystemVerilog source offline; solve and JIT-compile native SIMD routines in memory at runtime via RawDog or LLVM; memory-map persistent zero-copy index files; or construct and probe tables directly on NVIDIA GPUs.\nBecause PerfectHash spans multiple algorithms (Chm01, Chm02, CompactPilot, PhString, PhPrefix), sizing modes (And, --UseBipartiteGraph, --UseFastRange), and membership contracts (unchecked Index(Key) vs. exact UINT32_MAX miss detection), start with the interactive advisor or pick your task directly from the routing table below.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Welcome"
+    ]
+  },
+  {
+    "objectID": "index.html#get-started",
+    "href": "index.html#get-started",
+    "title": "PerfectHash User Guide",
+    "section": "Get started",
+    "text": "Get started\n\n1  Install and Build Profiles: install tpn-perfecthash or pick the right CMake build profile (full, online-rawdog-jit, PERFECTHASH_USE_CUDA=ON).\n2  Five-Minute Quickstart: build and query your first table in five minutes from the CLI, Python, or C/C++17.\n3  Interactive Configuration Advisor: use the interactive decision tree to choose the best layout, hash function, and runtime tier for your exact key domain and cardinality.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Welcome"
+    ]
+  },
+  {
+    "objectID": "index.html#find-your-task",
+    "href": "index.html#find-your-task",
+    "title": "PerfectHash User Guide",
+    "section": "Find your task",
+    "text": "Find your task\n\n\n\n\n\n\n\n\nI want to\nRecommended mode & surface\nGuide\n\n\n\n\nWalk through all PerfectHash options interactively\nConfiguration Advisor (ph advise / web UI)\n3  Interactive Configuration Advisor\n\n\nGenerate a static C, C++17 header-only, or Rust table at build time\nPerfectHashCreate / ph create (Chm01)\n9  Offline CLI and Generated Artifacts\n\n\nBuild and JIT-compile fast native tables at runtime with zero compiler dependency\nPerfectHashOnlineRawdog.h / PerfectHashOnlineJit.h (RawDog JIT)\n10  Online Runtime and RawDog / LLVM JIT (C & C++17)\n\n\nIndex keys in Python with native C/SIMD speed\nperfecthash.build_table() / ph build-online\n11  Python CLI and Programmatic API\n\n\nPack millions of 32-bit or full-width 64-bit keys into ~2.68 bits/key\nCompactPilot (PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT / pilot_mphf)\n4  Algorithms and Table Layouts\n\n\nEliminate \\(4\\times\\) power-of-two resizing cliffs or support literal key 0\n--UseFastRange (~\\(2.10N\\)) or --UseBipartiteGraph\n4  Algorithms and Table Layouts\n\n\nReject non-member queries cleanly (UINT32_MAX on miss)\nPhOnlineJitLookupExact32/64 & slot-ordered OrderedKeys\n7  Pure Perfect Hash vs. Exact Membership\n\n\nIndex 64-bit or 128-bit keys (UUIDs, IPv6 routes, asset GUIDs)\nAutomatic 64→32 downsizing, full-width CompactPilot, or PhDownsizeKeys128\n6  Key Widths and Injective Downsizing\n\n\nMatch static byte strings or longest BPE tokenizer prefixes (cl100k / o200k)\nPhString & PhPrefix (PhPrefixLongest)\n13  Byte Strings and Prefix Matching (PhString & PhPrefix)\n\n\nSolve tables on GPU or run fused GPU hash joins / KV-cache lookups\nChm02 CUDA solver, PerfectHashCudaDeviceView.cuh, CudaRuntime.cuh\n12  CUDA GPU Solving and Device Lookups\n\n\nSpend offline search budget to optimize CPU cache-line or GPU sector locality\n--FindBestGraph & endpoint-true --BestCoverageType predicates\n8  Cache-Locality Search (--FindBestGraph)\n\n\nMemory-map an immutable dictionary or ELF symbol index with zero startup build\n--BinaryOnly (.pht1) or persistent CompactPilot image\n14  Domain Playbooks and Example Walkthroughs\n\n\nSynthesize deterministic fixed-clock-cycle hardware lookup logic\nOffline Chm01 + SystemVerilog ROM pipeline\n14  Domain Playbooks and Example Walkthroughs\n\n\nDrive configuration selection from an AI coding agent or automation script\nph advise --format json, window.PerfectHashAdvisor, advisor-schema.json\nAppendix A — Agent & Automation Integration",
+    "crumbs": [
+      "Configuration Advisor",
+      "Welcome"
+    ]
+  },
+  {
+    "objectID": "index.html#architecture-at-a-glance",
+    "href": "index.html#architecture-at-a-glance",
+    "title": "PerfectHash User Guide",
+    "section": "Architecture at a glance",
+    "text": "Architecture at a glance\nEvery PerfectHash workload flows through six orthogonal decisions:\n\nKey Projection (6  Key Widths and Injective Downsizing): native uint32_t, automatic 64→32 bit-run/prefix extraction (DownsizeBitmap), native full-width uint64_t, injective 128-bit PhDownsizeKeys128 / PhFoldKey128, or unpadded byte spans (PhString / PhPrefix).\nSolver Engine (4  Algorithms and Table Layouts, 12  CUDA GPU Solving and Device Lookups): SIMD-accelerated CPU GraphImpl=3 (x64 AVX2/AVX-512 and ARM64 NEON), CPU bucket/pilot solver, multi-wave CUDA Chm02, or zero-copy device CUB CompactPilot builder.\nTable Layout (4  Algorithms and Table Layouts): power-of-two Chm01/Chm02 (And or --UseBipartiteGraph), smooth non-power-of-two --UseFastRange (~\\(2.10N\\) vertices), or dense minimal CompactPilot (~\\(2.68\\) bits/key).\nHash / Mixing Primitive (5  Curated Hash Functions and Seed Rules): the curated 6-hash family (MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, MultiplyXorShiftMultiplyRX) with odd-seed biasing, or 8-bit pilot seed mixing.\nLookup & Compilation Tier (9  Offline CLI and Generated Artifacts, 10  Online Runtime and RawDog / LLVM JIT (C & C++17), 12  CUDA GPU Solving and Device Lookups): ahead-of-time C/C++17/Rust/SystemVerilog, RawDog JIT (scalar, 16-wide SIMD gather, 32-key prefetch ring), LLVM MCJIT, zero-copy mmap, or CUDA static_mphf_ref / precompiled runtime plans / NVRTC PTX.\nMembership Contract (7  Pure Perfect Hash vs. Exact Membership): pure unchecked Index(Key) when queries are closed over the build set, or slot-ordered OrderedKeys (+ optional 8-bit Tag8 and SlotToRowId) returning UINT32_MAX on misses.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Welcome"
+    ]
+  },
+  {
+    "objectID": "install.html",
+    "href": "install.html",
+    "title": "1  Install and Build Profiles",
+    "section": "",
+    "text": "1.1 Python package (tpn-perfecthash)\nPerfectHash ships both as pre-bundled Python wheels / Conda packages and as a CMake-first C/C++17/CUDA SDK with slim profile targets so downstream applications link only what they need.\nThe published PyPI distribution is named tpn-perfecthash and exposes the perfecthash Python module plus the ph command-line tool:\nBundled platform wheels stage native shared libraries and CLI binaries under perfecthash/_native/, so perfecthash.build_table() and ph create work out of the box without a separate C compiler.\nFor a local editable source checkout:",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>1</span>  <span class='chapter-title'>Install and Build Profiles</span>"
+    ]
+  },
+  {
+    "objectID": "install.html#python-package-tpn-perfecthash",
+    "href": "install.html#python-package-tpn-perfecthash",
+    "title": "1  Install and Build Profiles",
+    "section": "",
+    "text": "python -m pip install tpn-perfecthash\nph --version\nph advise --list-presets\n\n\n./scripts/install-python-native-prefix.sh\nexport PERFECTHASH_PREFIX=\"$PWD/.perfecthash-prefix\"\nenv -u PYTHONPATH uv sync",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>1</span>  <span class='chapter-title'>Install and Build Profiles</span>"
+    ]
+  },
+  {
+    "objectID": "install.html#conda-packages",
+    "href": "install.html#conda-packages",
+    "title": "1  Install and Build Profiles",
+    "section": "1.2 Conda packages",
+    "text": "1.2 Conda packages\nThe multi-output Conda recipe under conda/recipe/ separates full CLI tooling from minimal online JIT runtimes:\n\n\n\n\n\n\n\nConda package\nContents\n\n\n\n\nperfecthash\nMeta-package installing perfecthash-full + perfecthash-python\n\n\nperfecthash-full\nFull native library, PerfectHashCreate, PerfectHashBulkCreate, and online runtimes\n\n\nperfecthash-python\nPython perfecthash API and ph CLI backed by perfecthash-full\n\n\nperfecthash-online-rawdog-jit\nMinimal zero-LLVM x64/ARM64 runtime library (PerfectHashOnlineCore)\n\n\nperfecthash-online-rawdog-and-llvm-jit\nOnline runtime with both RawDog JIT and LLVM MCJIT\n\n\nperfecthash-online-llvm-jit\nLLVM-only online JIT runtime",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>1</span>  <span class='chapter-title'>Install and Build Profiles</span>"
+    ]
+  },
+  {
+    "objectID": "install.html#cmake-build-profiles",
+    "href": "install.html#cmake-build-profiles",
+    "title": "1  Install and Build Profiles",
+    "section": "1.3 CMake build profiles",
+    "text": "1.3 CMake build profiles\nWhen building from source or embedding PerfectHash via CMake FetchContent / find_package, select -DPERFECTHASH_BUILD_PROFILE=&lt;profile&gt; to match your deployment footprint:\n\n\n\n\n\n\n\n\nPERFECTHASH_BUILD_PROFILE\nExported CMake targets\nBest for\n\n\n\n\nfull (default)\nPerfectHash::PerfectHash, PerfectHash::PerfectHashOnline, PerfectHash::PerfectHashOnlineCore, PerfectHashCreateExe, PerfectHashBulkCreateExe (+ PerfectHashCuda, PerfectHashLLVM when enabled)\nOffline code generation, benchmarks, CUDA builds, and full development\n\n\nonline-rawdog-jit\nPerfectHash::PerfectHashOnlineCore\nSmallest embeddable C/C++17 runtime for x86-64 and ARM64 with no LLVM dependency\n\n\nonline-rawdog-and-llvm-jit\nPerfectHash::PerfectHashOnlineCore, PerfectHash::PerfectHashLLVM, PerfectHash::PerfectHash\nRuntime A/B comparison between RawDog JIT and LLVM MCJIT\n\n\nonline-llvm-jit\nPerfectHash::PerfectHashOnlineCore, PerfectHash::PerfectHashLLVM, PerfectHash::PerfectHash\nLLVM-only JIT deployments\n\n\n\n\nMinimal RawDog Runtime (CPU)Full SDK (CPU + CLI Tools)Full SDK + CUDA GPU Support\n\n\ncmake -S . -B build -G Ninja \\\n  -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \\\n  -DPERFECTHASH_ENABLE_TESTS=OFF \\\n  -DCMAKE_INSTALL_PREFIX=\"$PWD/install\"\ncmake --build build --parallel\ncmake --install build\n\n\ncmake -S . -B build -G Ninja \\\n  -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full \\\n  -DPERFECTHASH_ENABLE_LLVM=OFF \\\n  -DCMAKE_INSTALL_PREFIX=\"$PWD/install\"\ncmake --build build --parallel\nctest --test-dir build --output-on-failure\n\n\ncmake -S . -B build-cuda -G Ninja \\\n  -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full \\\n  -DPERFECTHASH_USE_CUDA=ON \\\n  -DCMAKE_CUDA_ARCHITECTURES=native \\\n  -DCMAKE_INSTALL_PREFIX=\"$PWD/install-cuda\"\ncmake --build build-cuda --parallel\ncmake --install build-cuda",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>1</span>  <span class='chapter-title'>Install and Build Profiles</span>"
+    ]
+  },
+  {
+    "objectID": "install.html#consuming-perfecthash-from-downstream-cmake",
+    "href": "install.html#consuming-perfecthash-from-downstream-cmake",
+    "title": "1  Install and Build Profiles",
+    "section": "1.4 Consuming PerfectHash from downstream CMake",
+    "text": "1.4 Consuming PerfectHash from downstream CMake\nPerfectHash supports both find_package(PerfectHash CONFIG REQUIRED) against an installed prefix and direct FetchContent consumption (when used as a subproject, PERFECTHASH_ENABLE_TESTS and PERFECTHASH_BUILD_EXES automatically default to OFF):\ncmake_minimum_required(VERSION 3.20)\nproject(my_lookup_service LANGUAGES C CXX)\n\nfind_package(PerfectHash CONFIG REQUIRED)\n\nadd_executable(my_app main.cpp)\ntarget_link_libraries(my_app PRIVATE PerfectHash::PerfectHashOnlineCore)\nSee examples/cmake-fetchcontent-consumer for a complete dual-mode FetchContent + find_package consumer template.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>1</span>  <span class='chapter-title'>Install and Build Profiles</span>"
+    ]
+  },
+  {
+    "objectID": "install.html#key-cmake-options",
+    "href": "install.html#key-cmake-options",
+    "title": "1  Install and Build Profiles",
+    "section": "1.5 Key CMake options",
+    "text": "1.5 Key CMake options\n\n\n\n\n\n\n\n\nOption\nDefault\nEffect\n\n\n\n\nPERFECTHASH_BUILD_PROFILE\nfull\nSelects full, online-rawdog-jit, online-rawdog-and-llvm-jit, or online-llvm-jit\n\n\nPERFECTHASH_USE_CUDA\nOFF\nBuilds PerfectHashCuda (Chm02 GPU solver and device CompactPilot builder)\n\n\nPERFECTHASH_ENABLE_RAWDOG_JIT\nON\nEnables RawDog native machine-code JIT on x86-64 and ARM64\n\n\nPERFECTHASH_ENABLE_LLVM\nON\nEnables LLVM MCJIT backend if an LLVM installation is detected\n\n\nPERFECTHASH_ENABLE_NATIVE_ARCH\nON\nEnables -march=native when no explicit target CPU flag is supplied\n\n\nPERFECTHASH_BUILD_EXES\nON (top-level)\nBuilds PerfectHashCreate and PerfectHashBulkCreate\n\n\nPERFECTHASH_ENABLE_PGO_GENERATE / USE\nOFF\nTwo-stage Profile-Guided Optimization builds acrossClang, GCC, and MSVC",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>1</span>  <span class='chapter-title'>Install and Build Profiles</span>"
+    ]
+  },
+  {
+    "objectID": "quickstart.html",
+    "href": "quickstart.html",
+    "title": "2  Five-Minute Quickstart",
+    "section": "",
+    "text": "2.1 1. Python in-process (perfecthash.build_table)\nYou can build and probe a PerfectHash table in three primary ways: in-process from Python, ahead-of-time via the CLI, or in-memory from C/C++17 using RawDog JIT.\nUse build_table() when your keys are already in Python lists, array('I') / array('Q'), or memoryview / NumPy buffers:",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>2</span>  <span class='chapter-title'>Five-Minute Quickstart</span>"
+    ]
+  },
+  {
+    "objectID": "quickstart.html#python-in-process-perfecthash.build_table",
+    "href": "quickstart.html#python-in-process-perfecthash.build_table",
+    "title": "2  Five-Minute Quickstart",
+    "section": "",
+    "text": "from perfecthash import build_table\n\nkeys = [101, 205, 309, 412, 518, 623, 729, 834]\n\n# Low-latency CHM01 table with Lemire FastRange bipartite sizing\nwith build_table(\n    keys,\n    algorithm=\"chm01\",\n    hash_function=\"MultiplyShiftR\",\n    fast_range=True,\n) as table:\n    print(\"slot for 518:\", table.index(518))\n    print(\"batch slots:\", table.index_many(keys))\n    print(f\"{table.bits_per_key:.2f} bits/key ({table.table_size_bytes} bytes)\")\n\n# Dense [0, N) Minimal Perfect Hash (~2.68 bits/key) for 32-bit or full 64-bit keys\nkeys64 = [0x9E3779B97F4A7C15 ^ i for i in range(10_000)]\nwith build_table(\n    keys64,\n    algorithm=\"pilot_mphf\",\n    key_size_bytes=8,\n    prefetch=True,\n) as mphf:\n    slots = mphf.index_many(keys64)\n    assert sorted(slots) == list(range(len(keys64)))",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>2</span>  <span class='chapter-title'>Five-Minute Quickstart</span>"
+    ]
+  },
+  {
+    "objectID": "quickstart.html#offline-cli-code-generation-perfecthashcreate-ph-create",
+    "href": "quickstart.html#offline-cli-code-generation-perfecthashcreate-ph-create",
+    "title": "2  Five-Minute Quickstart",
+    "section": "2.2 2. Offline CLI code generation (PerfectHashCreate / ph create)",
+    "text": "2.2 2. Offline CLI code generation (PerfectHashCreate / ph create)\nOffline generation reads a binary .keys file (sorted little-endian uint32_t or uint64_t values) and emits standalone C, header-only C++17, Rust, Python, and CUDA files:\n# Create a sample little-endian uint32 .keys file\nfrom array import array\nfrom pathlib import Path\n\nPath(\"sample.keys\").write_bytes(array(\"I\", sorted([3, 7, 15, 31, 63, 127, 255, 511])).tobytes())\n\nNative C CLIPython Wrapper CLI (ph)\n\n\nPerfectHashCreate sample.keys out \\\n  Chm01 MultiplyShiftRX And 0 \\\n  --GraphImpl=3 --IndexOnly\n\n\n# Preview the exact translated C command with --emit-c-argv or --dry-run\nph create sample.keys out \\\n  --hash-function MultiplyShiftRX \\\n  --graph-impl 3 \\\n  --dry-run\n\n# Or build and verify an online table directly from sample.keys\nph build-online sample.keys --algorithm chm01 --hash-function MultiplyShiftRX\n\n\n\nThe out/ directory receives self-contained generated artifacts including &lt;Name&gt;.c, &lt;Name&gt;.h, &lt;Name&gt;_CppHeaderOnly.hpp, Rust Cargo.toml + src/lib.rs, &lt;Name&gt;.pht1 binary table data, and CMake/Makefile test and benchmark targets (Chapter 9).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>2</span>  <span class='chapter-title'>Five-Minute Quickstart</span>"
+    ]
+  },
+  {
+    "objectID": "quickstart.html#c-c17-in-memory-rawdog-jit-perfecthashonlinejit.h",
+    "href": "quickstart.html#c-c17-in-memory-rawdog-jit-perfecthashonlinejit.h",
+    "title": "2  Five-Minute Quickstart",
+    "section": "2.3 3. C / C++17 in-memory RawDog JIT (PerfectHashOnlineJit.h)",
+    "text": "2.3 3. C / C++17 in-memory RawDog JIT (PerfectHashOnlineJit.h)\nLink PerfectHash::PerfectHashOnlineCore (-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit) to construct and JIT-compile tables at runtime with zero external compiler or LLVM dependency:\n#include &lt;PerfectHash/PerfectHashOnlineJit.h&gt;\n#include &lt;assert.h&gt;\n#include &lt;stdint.h&gt;\n\nint main(void) {\n    static const uint32_t Keys[] = {0u, 17u, 42u, 99u, 256u, 1024u, 4096u, 65535u};\n    const size_t Count = sizeof(Keys) / sizeof(Keys[0]);\n    uint32_t Slots[8] = {0};\n\n    PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n    PH_ONLINE_JIT_TABLE *Table = NULL;\n\n    int32_t Hr = PhOnlineJitOpen(&Ctx);\n    assert(Hr &gt;= 0);\n\n    // FASTRANGE implies bipartite vertex splitting, safely supporting literal key 0.\n    Hr = PhOnlineJitCreateTable32Ex(\n        Ctx,\n        PhOnlineJitHashMultiplyShiftR,\n        Keys,\n        Count,\n        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,\n        &Table\n    );\n    assert(Hr &gt;= 0);\n\n    // Emit native x86-64 (AVX2/AVX-512) or ARM64 (NEON) machine code.\n    Hr = PhOnlineJitCompileTable(\n        Ctx,\n        Table,\n        PhOnlineJitBackendRawDogJit,\n        16,\n        PhOnlineJitMaxIsaAuto\n    );\n    assert(Hr &gt;= 0);\n\n    Hr = PhOnlineJitIndex32Batch(Table, Keys, Count, Slots);\n    assert(Hr &gt;= 0);\n\n    PhOnlineJitReleaseTable(Table);\n    PhOnlineJitClose(Ctx);\n    return 0;\n}",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>2</span>  <span class='chapter-title'>Five-Minute Quickstart</span>"
+    ]
+  },
+  {
+    "objectID": "quickstart.html#ask-ph-advise-for-your-workload",
+    "href": "quickstart.html#ask-ph-advise-for-your-workload",
+    "title": "2  Five-Minute Quickstart",
+    "section": "2.4 4. Ask ph advise for your workload",
+    "text": "2.4 4. Ask ph advise for your workload\nBefore tuning flags manually, run the built-in advisor from the terminal—or open Chapter 3 in your browser—to get a tailored command and code recipe:\nph advise --preset gpu-columnar-join --key-count 5000000\nph advise --key-domain u128-wide --membership checked-exact --format json",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>2</span>  <span class='chapter-title'>Five-Minute Quickstart</span>"
+    ]
+  },
+  {
+    "objectID": "advisor.html",
+    "href": "advisor.html",
+    "title": "3  Interactive Configuration Advisor",
+    "section": "",
+    "text": "3.1 Reading the advisor outputs\nWalk through the 8 multiple-choice questions below—or pick one of the 12 Workload Presets—to find the recommended PerfectHash algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust the Distinct Keys slider to see live memory footprints and CPU/GPU cache residency across power-of-two cliffs.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>3</span>  <span class='chapter-title'>Interactive Configuration Advisor</span>"
+    ]
+  },
+  {
+    "objectID": "advisor.html#reading-the-advisor-outputs",
+    "href": "advisor.html#reading-the-advisor-outputs",
+    "title": "3  Interactive Configuration Advisor",
+    "section": "",
+    "text": "6-Stage Execution Pipeline: Highlights the active choice across Key Projection, Solver Engine, Table Layout, Hash / Mixer, Lookup Tier, and Membership Check. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.\nMemory Footprint & Cache Residency: Compares your active layout against CHM Power-of-Two (And), CHM Bipartite FastRange (~2.10N), and CompactPilot MPHF (~2.68 bits/key) at your exact key count. Try clicking 65,537 (2^16+1 cliff) in the quick-pick bar to observe how --UseFastRange and CompactPilot avoid the \\(4\\times\\) power-of-two jump from uint16_t to uint32_t vertices.\nShareable URLs & Agent Automation: Every selection updates the page URL query parameters (?preset=...&lifecycle=...&keys=...) and serializes the full structured recommendation into #ph-advisor-output (and window.PerfectHashAdvisor.getState()). Terminal agents can query the identical engine via ph advise --format json (Appendix A).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Get started",
+      "<span class='chapter-number'>3</span>  <span class='chapter-title'>Interactive Configuration Advisor</span>"
+    ]
+  },
+  {
+    "objectID": "algorithms.html",
+    "href": "algorithms.html",
+    "title": "4  Algorithms and Table Layouts",
+    "section": "",
+    "text": "4.1 Side-by-side comparison\nPerfectHash provides two complementary algorithm families—2-part acyclic hypergraphs (CHM: Chm01 on CPU, Chm02 on CUDA) and bucket-pilot minimal perfect hashing (CompactPilot / PilotMphf)—plus three CHM vertex-sizing modes (And, Bipartite, and FastRange).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>4</span>  <span class='chapter-title'>Algorithms and Table Layouts</span>"
+    ]
+  },
+  {
+    "objectID": "algorithms.html#side-by-side-comparison",
+    "href": "algorithms.html#side-by-side-comparison",
+    "title": "4  Algorithms and Table Layouts",
+    "section": "",
+    "text": "Table 4.1: PerfectHash table layouts and trade-offs.\n\n\n\n\n\n\n\n\n\n\n\n\n\nLayout\nOutput slot range\nTypical index size\nSupports key 0?\nNative full-width uint64_t?\nBest when\n\n\n\n\nChm01 / Chm02 Classic (And)\nOrder-preserved [0, N) (or [0, 2^k))\n\\(2 \\times \\text{pow2}(N)\\) elements (uint16_t \\(\\le 16\\text{K}\\) keys, else uint32_t)\nOnly if 0 does not self-loop\nVia \\(\\le 32\\)-bit downsizing\nSmall static tables (\\(\\le 16,384\\) non-zero keys) needing ~6-cycle scalar latency\n\n\nChm01 / Chm02 --UseBipartiteGraph\nOrder-preserved [0, N)\n\\(2 \\times \\text{pow2}(N)\\) elements\nYes\nVia \\(\\le 32\\)-bit downsizing\nPower-of-two masking where literal 0 can appear or odd cycles/self-loops hurt solve rate\n\n\nChm01 / Chm02 --UseFastRange\nOrder-preserved [0, N)\n\\(\\approx 2.10 N\\) elements (uint16_t up to \\(65,536\\) keys, else uint32_t)\nYes (implies bipartite)\nVia \\(\\le 32\\)-bit downsizing\nGeneral CHM default above 16K keys; eliminates \\(4\\times\\) power-of-two memory cliffs\n\n\nCompactPilot (PilotMphf)\nDense minimal [0, N)\n~2.65–2.68 bits/key (uint8_t Pilots[] + uint32_t Remap[])\nYes\nYes (full 64-bit entropy)\nLarge key sets, full-entropy 64-bit keys, GPU shared-memory/L2 tables, and persistent mmap",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>4</span>  <span class='chapter-title'>Algorithms and Table Layouts</span>"
+    ]
+  },
+  {
+    "objectID": "algorithms.html#acyclic-2-graph-chm-chm01-and-chm02",
+    "href": "algorithms.html#acyclic-2-graph-chm-chm01-and-chm02",
+    "title": "4  Algorithms and Table Layouts",
+    "section": "4.2 Acyclic 2-graph CHM (Chm01 and Chm02)",
+    "text": "4.2 Acyclic 2-graph CHM (Chm01 and Chm02)\nIn a CHM perfect hash table, each key \\(x\\) hashes to two vertices \\((v_1(x), v_2(x))\\) representing an undirected edge labeled with \\(x\\)’s desired output index. If the resulting \\(N\\)-edge graph is acyclic, a simple tree traversal assigns vertex values Assigned[] such that:\n\\[\n\\text{Index}(x) = (\\text{Assigned}[v_1(x)] + \\text{Assigned}[v_2(x)]) \\bmod M\n\\]\nEvery lookup executes two independent array loads with zero pointer chasing and zero data-dependent branches.\n\nChm01 (--GraphImpl=3, default) solves graphs on the CPU using vectorized key-hashing kernels (GraphHashKeys in x86-64 AVX2/AVX-512 and ARM64 NEON) and automatic 16-bit USHORT graph state (Hash16) whenever vertex counts fit in 16 bits.\nChm02 solves the exact same table representation on NVIDIA GPUs using device Philox RNG waves (IsAcyclic, Assign, Verify on GPU), screening up to 128 candidate graphs per device per wave and supporting multi-process fleet sharding via --CuAttemptShard=R,W (Chapter 12).\n\n\n4.2.1 Classic And vs. --UseBipartiteGraph\nIn classic CHM (And without bipartite partitioning), \\(v_1\\) and \\(v_2\\) both draw from \\([0, V)\\). Two subtleties follow:\n\nLiteral key 0: Purely multiplicative/shift/rotate hashes map 0 to (0, 0), creating an immediate self-loop (\\(v_1 == v_2\\)).\nAssigned16 boundary: Because internal GraphImpl=3 reserves sentinel USHORT values above 65,534, power-of-two And uses 2-byte uint16_t assignments up to \\(V = 32,768\\) (\\(N \\le 16,384\\) keys), jumping to 4-byte uint32_t assignments at \\(N = 16,385\\).\n\nAdding --UseBipartiteGraph (--Bipartite, or PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) splits the vertex array into two disjoint halves:\n\\[\nv_1(x) \\in [0, V/2), \\qquad v_2(x) \\in [V/2, V)\n\\]\nSelf-loops (\\(v_1 == v_2\\)) and odd-length cycles become structurally impossible, and literal key 0 maps cleanly to edge (0, V/2) across all six curated hash functions with zero extra scalar lookup instructions.\n\n\n4.2.2 Eliminating power-of-two cliffs with --UseFastRange\nPower-of-two sizing suffers a sharp \\(4\\times\\) memory cliff right past powers of two. At \\(N = 65,537 = 2^{16} + 1\\) keys:\n\nClassic And rounds up to \\(2^{17} = 131,072\\), doubles to \\(V = 262,144\\) vertices, and widens from uint16_t to uint32_t—jumping from 128 KiB (at 16K keys) / 512 KiB (at 65,536 keys) to 1,024 KiB (128 bits/key).\n--UseFastRange (--FastRange, or PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) replaces power-of-two bitmasks with Lemire’s FastRange32 high-multiply range reduction: \\[\nv_1(x) = \\left\\lfloor \\frac{h_1(x) \\cdot (V/2)}{2^{32}} \\right\\rfloor, \\qquad v_2(x) = \\frac{V}{2} + \\left\\lfloor \\frac{h_2(x) \\cdot (V/2)}{2^{32}} \\right\\rfloor\n\\] where \\(V \\approx 2.10 N\\). It grows smoothly with \\(N\\) and uses modular uint16_t / uint32_t direct-sum assignment—extending 2-byte Assigned16 tables all the way to \\(N = 65,536\\) keys (~269 KiB) and holding \\(N = 65,537\\) to ~538 KiB instead of 1,024 KiB.\n\n\n\n\n\n\n\nNote\n\n\n\n--UseFastRange automatically implies --UseBipartiteGraph, so literal key 0 is always supported.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>4</span>  <span class='chapter-title'>Algorithms and Table Layouts</span>"
+    ]
+  },
+  {
+    "objectID": "algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf",
+    "href": "algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf",
+    "title": "4  Algorithms and Table Layouts",
+    "section": "4.3 Minimal bucket-pilot hashing (CompactPilot / PilotMphf)",
+    "text": "4.3 Minimal bucket-pilot hashing (CompactPilot / PilotMphf)\nWhen your table exceeds L2/L3 cache—or your keys are full-entropy 64-bit integers whose separating bits cannot fit into a 32-bit CHM projection—select CompactPilot (PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT in C/C++, algorithm=\"pilot_mphf\" in Python, or PhOnlineJitCreateTableFromDeviceKeys*Ex on CUDA):\n\nKeys partition across shards and hash into small variable-density buckets sorted from largest to smallest.\nFor each bucket \\(b\\), the solver finds an 8-bit uint8_t Pilot value (Pilots[b]) that mixes with the key hash to land every key in \\(b\\) on an unclaimed slot in \\([0, S)\\) (\\(S \\approx 1.01 N\\)).\nThe few keys landing in \\([N, S)\\) are redirected back into unused holes in \\([0, N)\\) through a tiny uint32_t Remap[] array.\n\nThe resulting packed table (Remap[] followed immediately by Pilots[]) consumes only ~2.65–2.68 bits/key:\n\n1,000,000 keys take ~335 KiB (comfortably inside a single CPU core’s L2 cache or a GPU’s L2 cache, vs. 8–16 MiB for a CHM uint32_t array).\nSlot ordinals are a dense permutation of \\([0, N)\\), Note that CompactPilot slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense SlotToRowId[Slot] column (built automatically on GPU with PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID, or supplied in PH_ONLINE_JIT_VERIFY.Rows on CPU; see Chapter 7).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>4</span>  <span class='chapter-title'>Algorithms and Table Layouts</span>"
+    ]
+  },
+  {
+    "objectID": "hash-functions.html",
+    "href": "hash-functions.html",
+    "title": "5  Curated Hash Functions and Seed Rules",
+    "section": "",
+    "text": "5.1 The curated six-hash set\nPerfectHash standardizes on a curated family of six multiplicative, shift, rotate, and xorshift hash functions (IsGoodPerfectHashHashFunctionId() in include/PerfectHash/PerfectHash.h). Every member of this set is supported across offline codegen, CPU SIMD solving (GraphImpl=3 AVX2/AVX-512 and ARM64 NEON), RawDog JIT, LLVM JIT, Python, and CUDA Chm02.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>5</span>  <span class='chapter-title'>Curated Hash Functions and Seed Rules</span>"
+    ]
+  },
+  {
+    "objectID": "hash-functions.html#the-curated-six-hash-set",
+    "href": "hash-functions.html#the-curated-six-hash-set",
+    "title": "5  Curated Hash Functions and Seed Rules",
+    "section": "",
+    "text": "Table 5.1: Curated PerfectHash functions (GOOD_HASH_FUNCTIONS).\n\n\n\n\n\n\n\n\n\n\n\nHash function\nSeeds\nCore arithmetic per vertex\nWhen to choose it\n\n\n\n\nMultiplyShiftR\n3\n((Key * Seed) &gt;&gt; Shift) & HashMask (or FastRange32)\nDefault general-purpose choice for both FastRange and And across CPU and CUDA\n\n\nMultiplyShiftRX\n3\n(Key * Seed) &gt;&gt; Shift (shift absorbs mask width)\nFastest scalar And lookup (~6 cycles, 8 uops on x86-64) for small/medium power-of-two tables\n\n\nMulshrolate2RX\n3\n( Ror32(Key * Seed1, R1) * ... ) &gt;&gt; Shift (rotate + multiply)\nBest first step-up for structured, low-entropy, or downsized 64/128-bit keys and FastRange\n\n\nMulshrolate4RX\n5\nAdditional rotate-multiply mixing stage (5 seeds)\nStubborn key sets where avoiding a \\(2\\times\\) table resize saves cache misses\n\n\nXorShiftMultiplyRX\n3\n(((Key ^ (Key &gt;&gt; S)) * Seed) &gt;&gt; Shift)\nClustered sequential/stride integer IDs where high-to-low avalanche before multiply helps\n\n\nMultiplyXorShiftMultiplyRX\n5\nTwo-multiply xorshift finalizer (5 seeds)\nMaximum 32-bit avalanche on adversarial bit patterns before permitting a table resize\n\n\n\n\n\n\n\n\n\n\n\n\nTipALU cycles vs. table resizes\n\n\n\nFor L1-resident tables (\\(\\le 4\\text{K}\\) keys), MultiplyShiftRX and MultiplyShiftR win by shaving 1–2 ALU instructions. Once a table crosses L1/L2 boundaries, avoiding a \\(2\\times\\) table resize is worth far more than 1–2 ALU cycles—if MultiplyShiftR needs a resize on a structured key set, try Mulshrolate2RX or Mulshrolate4RX (or switch to --UseFastRange).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>5</span>  <span class='chapter-title'>Curated Hash Functions and Seed Rules</span>"
+    ]
+  },
+  {
+    "objectID": "hash-functions.html#scalar-lookup-anatomy",
+    "href": "hash-functions.html#scalar-lookup-anatomy",
+    "title": "5  Curated Hash Functions and Seed Rules",
+    "section": "5.2 Scalar lookup anatomy",
+    "text": "5.2 Scalar lookup anatomy\nIn generated C/C++17 and RawDog JIT code, all seeds, shifts, and masks are baked as immediate instruction constants rather than memory-loaded struct fields:\n\nMultiplyShiftRX (And)MultiplyShiftR (FastRange Bipartite)XorShiftMultiplyRX\n\n\nuint32_t Index(uint32_t Key) {\n    uint32_t Vertex1 = (Key * SEED1) &gt;&gt; SHIFT;\n    uint32_t Vertex2 = (Key * SEED2) &gt;&gt; SHIFT;\n    return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;\n}\n\n\nuint32_t Index(uint32_t Key) {\n    uint32_t H1 = (Key * SEED1) &gt;&gt; SEED3_BYTE1;\n    uint32_t H2 = (Key * SEED2) &gt;&gt; SEED3_BYTE2;\n    uint32_t Vertex1 = (uint32_t)(((uint64_t)H1 * HALF_VERTICES) &gt;&gt; 32);\n    uint32_t Vertex2 = HALF_VERTICES + (uint32_t)(((uint64_t)H2 * HALF_VERTICES) &gt;&gt; 32);\n    return (uint32_t)((uint16_t)(Assigned[Vertex1] + Assigned[Vertex2]));\n}\n\n\nuint32_t Index(uint32_t Key) {\n    uint32_t Mixed = Key ^ (Key &gt;&gt; SEED3_BYTE2);\n    uint32_t Vertex1 = (Mixed * SEED1) &gt;&gt; SEED3_BYTE1;\n    uint32_t Vertex2 = (Mixed * SEED2) &gt;&gt; SEED3_BYTE1;\n    return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;\n}",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>5</span>  <span class='chapter-title'>Curated Hash Functions and Seed Rules</span>"
+    ]
+  },
+  {
+    "objectID": "hash-functions.html#odd-multiplicative-seeds-and-shift-normalization",
+    "href": "hash-functions.html#odd-multiplicative-seeds-and-shift-normalization",
+    "title": "5  Curated Hash Functions and Seed Rules",
+    "section": "5.3 Odd multiplicative seeds and shift normalization",
+    "text": "5.3 Odd multiplicative seeds and shift normalization\nEven 32-bit multipliers lose low-bit bijectivity modulo \\(2^{32}\\), and degenerate shift/rotate counts (0 or \\(\\ge 32\\)) either waste attempts or trigger undefined C shift widths. By default, PerfectHash normalizes candidate RNG draws before hashing:\n\nOdd multipliers: Multiplicative seeds are forced odd (Seed |= 1), with automatic even-attempt singly-even alternation on classic non-bipartite MultiplyShiftRX / equal-shift MultiplyShiftR & Mulshrolate2RX so key 0x80000000 cannot lock into a fixed-point self-loop.\nValid shift/rotate ranges: Shift and rotate bytes in Seed3 (and Seed4/Seed5 for 5-seed hashes) are normalized into valid non-trivial ranges (1..31 for rotational/xorshift hashes and FastRange MultiplyShiftR; 0..HashShift for power-of-two MultiplyShiftR).\nPeriodic raw fallback: After 64 attempts at a given size, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.\n\nYou only need --DisableOddSeeds (--UseRawSeeds / PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS) when reproducing historical pre-2026 seed streams or running A/B solver experiments.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>5</span>  <span class='chapter-title'>Curated Hash Functions and Seed Rules</span>"
+    ]
+  },
+  {
+    "objectID": "key-widths.html",
+    "href": "key-widths.html",
+    "title": "6  Key Widths and Injective Downsizing",
+    "section": "",
+    "text": "6.1 Width decision matrix\nPerfectHash handles 32-bit, 64-bit, and 128-bit integer keys. Choosing the right representation depends on how many discriminative bits are needed to separate every distinct member of your build set \\(S\\).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>6</span>  <span class='chapter-title'>Key Widths and Injective Downsizing</span>"
+    ]
+  },
+  {
+    "objectID": "key-widths.html#width-decision-matrix",
+    "href": "key-widths.html#width-decision-matrix",
+    "title": "6  Key Widths and Injective Downsizing",
+    "section": "",
+    "text": "Input key width\nEntropy / bit structure\nBest path\nPrimary API / Flag\n\n\n\n\nuint32_t (4 B)\nNo literal 0\nNative 32-bit CHM (And or FastRange) or CompactPilot\nDefault (KeySizeInBytes=4)\n\n\nuint32_t (4 B)\nMay contain literal 0\n--UseBipartiteGraph, --UseFastRange, or CompactPilot\n--UseFastRange / FASTRANGE\n\n\nuint64_t (8 B)\n\\(\\le 32\\) separating bits (pointers, packed tickers, structured IDs)\nAutomatic 64→32 bit-run or parallel-prefix downsizing into CHM\n--KeySizeInBytes=8 / PhOnlineJitCreateTable64Ex\n\n\nuint64_t (8 B)\n\\(&gt; 32\\) separating bits (random 64-bit hashes, k-mers, dense IDs)\nNative full-width 64-bit CompactPilot (no downsizing needed!)\nPH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT / PhOnlineJitCreateTableFromDeviceKeys64Ex\n\n\nPH_KEY128 (16 B)\nUUIDs, IPv6 routes, 128-bit asset GUIDs\nPhDownsizeKeys128 onto 32 bits (CHM) or 64 bits (CompactPilot)\nPhDownsizeKeys128 + OrderedKeys128 check",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>6</span>  <span class='chapter-title'>Key Widths and Injective Downsizing</span>"
+    ]
+  },
+  {
+    "objectID": "key-widths.html#automatic-64-bit-to-32-bit-downsizing",
+    "href": "key-widths.html#automatic-64-bit-to-32-bit-downsizing",
+    "title": "6  Key Widths and Injective Downsizing",
+    "section": "6.2 Automatic 64-bit to 32-bit downsizing",
+    "text": "6.2 Automatic 64-bit to 32-bit downsizing\nWhen you load 64-bit keys into CHM (--KeySizeInBytes=8, --TryInferKeySizeFromKeysFilename on *64.keys, or PhOnlineJitCreateTable64Ex without COMPACT_PILOT), the key loader automatically searches for a uint64_t DownsizeBitmap with at most 32 set bits that keeps every key distinct:\n\nIf the bitwise OR of all keys already has popcount &lt;= 32, that mask is used directly.\nOtherwise, constant bits across the set are dropped and separating bit positions between sorted neighbors are selected (joining adjacent bit runs where budget permits and avoiding introducing an unnecessary zero projection).\nAt lookup time:\n\nCPU x86-64 / ARM64: RawDog and LLVM JIT emit PEXT (BMI2) or compact shift-mask bit-run extraction (Index64).\nCUDA (PerfectHashOnlineJitCudaRuntime.cuh): Prepare() specializes the kernel template by exact contiguous bit-run count (EXTRACTION::Runs1 through Runs4) or parallel prefix compaction (EXTRACTION::Prefix), avoiding loop overhead on GPU.\n\n\n\n\n\n\n\n\nNote\n\n\n\nBecause bit extraction can map a non-zero 64-bit key to 0u, prefer --UseBipartiteGraph or --UseFastRange whenever building CHM tables over downsized 64-bit keys. To force native full-width 64-bit hashing without downsizing, use CompactPilot (PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT or --DisableImplicitKeyDownsizing where supported).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>6</span>  <span class='chapter-title'>Key Widths and Injective Downsizing</span>"
+    ]
+  },
+  {
+    "objectID": "key-widths.html#full-width-64-bit-keys-with-compactpilot",
+    "href": "key-widths.html#full-width-64-bit-keys-with-compactpilot",
+    "title": "6  Key Widths and Injective Downsizing",
+    "section": "6.3 Full-width 64-bit keys with CompactPilot",
+    "text": "6.3 Full-width 64-bit keys with CompactPilot\nRandom or cryptographic 64-bit keys with \\(N \\gtrsim 2^{16}\\) frequently require more than 32 bits to separate all pairs (by the birthday bound). Rather than failing with projection exhaustion, CompactPilot hashes all 64 bits natively:\n\nCPU: PhOnlineJitCreateTable64Ex(..., PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table) or Python build_table(keys64, algorithm=\"pilot_mphf\", key_size_bytes=8).\nGPU: PhOnlineJitCreateTableFromDeviceKeys64Ex(d_keys64, count, &opts, &gpu_table) + perfecthash::cuda::static_mphf_ref&lt;uint64_t&gt;.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>6</span>  <span class='chapter-title'>Key Widths and Injective Downsizing</span>"
+    ]
+  },
+  {
+    "objectID": "key-widths.html#bit-wide-keys-ph_key128-and-phdownsizekeys128",
+    "href": "key-widths.html#bit-wide-keys-ph_key128-and-phdownsizekeys128",
+    "title": "6  Key Widths and Injective Downsizing",
+    "section": "6.4 128-bit wide keys (PH_KEY128 and PhDownsizeKeys128)",
+    "text": "6.4 128-bit wide keys (PH_KEY128 and PhDownsizeKeys128)\nRepresent 128-bit keys as two little-endian uint64_t numeric words (PH_KEY128{Low, High}; decode big-endian network bytes such as IPv6 addresses into host uint64_t limbs first so adjacent prefixes stay numerically ordered).\nPhDownsizeKeys128 plans an injective projection onto OutputBits (32 for CHM or 64 for CompactPilot):\n#include &lt;PerfectHash/PerfectHashOnlineJit.h&gt;\n\nPH_DOWNSIZE_PLAN128 Plan = {0};\n// Try 32-bit projection first for CHM; retry with OutputBits = 64 + CompactPilot if exhausted.\nint32_t Hr = PhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, Projected32);\nif (Hr == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {\n    Hr = PhDownsizeKeys128(Ctx, Keys128, Count, 64, &Plan, Projected64);\n}\nHow PhDownsizeKeys128 chooses a plan:\n\nBitmask extraction (Plan.Seed == 0): Tries varying-bit and neighbor-MSB masks across Mask.Low and Mask.High (LowBits = popcount(Mask.Low)).\nVerified seeded 64-bit fold (Plan.Seed != 0): When masks exceed the bit budget, tests seeded PhFoldKey128(Key, Seed) mixes (__host__ __device__ identical arithmetic on CPU and CUDA) and verifies zero collisions across all Count build keys before returning success.\n\nOn GPU, PhOnlineJitCreateTableFromDeviceKeys128Ex accepts the resulting PH_DOWNSIZE_PLAN128, rejects any device duplicate/collision, and populates OrderedKeys (16 bytes/key) for exact 128-bit device verification (examples/downsize-64-128, examples/networking-ipv6-xdp, examples/game-engine-lookups).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>6</span>  <span class='chapter-title'>Key Widths and Injective Downsizing</span>"
+    ]
+  },
+  {
+    "objectID": "checked-lookups.html",
+    "href": "checked-lookups.html",
+    "title": "7  Pure Perfect Hash vs. Exact Membership",
+    "section": "",
+    "text": "7.1 When unchecked Index(Key) is safe\nA perfect hash function \\(f : S \\to [0, M)\\) guarantees no collisions among members of the build set \\(S\\). However, \\(f\\) is still a total arithmetic function over all \\(2^{32}\\) or \\(2^{64}\\) integers: given a non-member \\(q \\notin S\\), an unchecked Index(q) returns whichever slot \\(f(q)\\) computes, aliasing a member slot or an unassigned slot.\nDeciding between unchecked pure lookup and checked exact membership is the second step in Chapter 3 because it determines whether you store a verification key array alongside the index.\nUse unchecked Index() (--IndexOnly, PhOnlineJitIndex32, PhOnlineJitIndex32Batch, table.index(), or static_mphf_ref::index()) only when upstream logic guarantees every queried key belongs to \\(S\\):\nUnchecked tables require zero key storage (0 verification bytes/key).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>7</span>  <span class='chapter-title'>Pure Perfect Hash vs. Exact Membership</span>"
+    ]
+  },
+  {
+    "objectID": "checked-lookups.html#when-unchecked-indexkey-is-safe",
+    "href": "checked-lookups.html#when-unchecked-indexkey-is-safe",
+    "title": "7  Pure Perfect Hash vs. Exact Membership",
+    "section": "",
+    "text": "Pre-validated enum, opcode, or AST node dispatch tables.\nForeign-key joins where referential integrity guarantees every fact-table key exists in the dimension table.\nInternal state machines or dense ID remaps over a closed domain.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>7</span>  <span class='chapter-title'>Pure Perfect Hash vs. Exact Membership</span>"
+    ]
+  },
+  {
+    "objectID": "checked-lookups.html#how-exact-membership-works-uint32_max-on-miss",
+    "href": "checked-lookups.html#how-exact-membership-works-uint32_max-on-miss",
+    "title": "7  Pure Perfect Hash vs. Exact Membership",
+    "section": "7.2 How exact membership works (UINT32_MAX on miss)",
+    "text": "7.2 How exact membership works (UINT32_MAX on miss)\nTo reject arbitrary non-member queries (and any downsize-projection aliases from Chapter 6), store the original full-width build keys in slot order (OrderedKeys), so that for every member \\(k \\in S\\):\n\\[\n\\text{OrderedKeys}[\\text{Index}(k)] = k\n\\]\nAt query time, compute Slot = Index(Query), compare OrderedKeys[Slot] == Query at the original key width, and return Slot (or SlotToRowId[Slot]) on match and UINT32_MAX (0xFFFFFFFFu) on mismatch.\n\n\n\n\n\n\nWarningSlot order vs. input order\n\n\n\n\nFor sorted CHM tables (Chm01/Chm02 without re-ordering), Index(k) preserves the input array rank (0..N-1), so OrderedKeys equals your sorted build keys array.\nFor CompactPilot (PilotMphf), slots in [0, N) are assigned by bucket-pilot placement and differ from input array order! Always populate OrderedKeys by scattering each build key k = InputKeys[row] into Slot = Index(k):\nOrderedKeys[Slot] = InputKeys[Row];\nSlotToRowId[Slot] = (uint32_t)Row;",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>7</span>  <span class='chapter-title'>Pure Perfect Hash vs. Exact Membership</span>"
+    ]
+  },
+  {
+    "objectID": "checked-lookups.html#pipelined-cpu-exact-batch-lookup-phonlinejitlookupexact32-64",
+    "href": "checked-lookups.html#pipelined-cpu-exact-batch-lookup-phonlinejitlookupexact32-64",
+    "title": "7  Pure Perfect Hash vs. Exact Membership",
+    "section": "7.3 Pipelined CPU exact batch lookup (PhOnlineJitLookupExact32 / 64)",
+    "text": "7.3 Pipelined CPU exact batch lookup (PhOnlineJitLookupExact32 / 64)\nPerfectHashOnlineJit.h provides PhOnlineJitLookupExact32 and PhOnlineJitLookupExact64, which pipeline hash slot computation, software prefetching, optional 8-bit tag filtering, and full-width key comparison across batches:\n#include &lt;PerfectHash/PerfectHashOnlineJit.h&gt;\n\n// Prepare slot-ordered verification arrays once after compiling Table:\nfor (size_t Row = 0; Row &lt; Count; ++Row) {\n    uint32_t Slot = 0;\n    PhOnlineJitIndex64(Table, BuildKeys[Row], &Slot);\n    OrderedKeys[Slot] = BuildKeys[Row];\n    SlotToRowId[Slot] = (uint32_t)Row;\n    Tags[Slot] = PH_ONLINE_JIT_TAG8(BuildKeys[Row]); // optional 1-byte prefilter\n}\n\nPH_ONLINE_JIT_VERIFY Verify = {0};\nVerify.SizeOfStruct = sizeof(Verify);\nVerify.NumberOfSlots = Count;\nVerify.Keys = OrderedKeys;\nVerify.Rows = SlotToRowId; // omit (NULL) to return Slot directly instead of Row\nVerify.Tags = Tags;        // optional: filters misses before 8-byte key load\n\nint32_t Hr = PhOnlineJitLookupExact64(\n    Table,\n    ProbeKeys,\n    ProbeCount,\n    &Verify,\n    OutRows // receives Row (0..Count-1) on hit, or UINT32_MAX on miss\n);\n\n7.3.1 Choosing among the three PH_ONLINE_JIT_VERIFY layouts\n\n\n\n\n\n\n\n\nPH_ONLINE_JIT_VERIFY fields populated\nWhat OutRows[i] receives on hit\nBest memory trade-off\n\n\n\n\nKeys only (Rows = NULL, Entries = NULL)\nSlot (0..N-1)\nLowest memory (\\(4N\\) or \\(8N\\) bytes); ideal when payload arrays are already stored in slot order\n\n\nKeys + Rows (Entries = NULL)\nRows[Slot] (original input ordinal)\nBest when most queries miss, Especially with Tags = PH_ONLINE_JIT_TAG8(K)—Rows[Slot] is touched only after Keys[Slot] matches\n\n\nEntries only (PH_ONLINE_JIT_ENTRY32 / ENTRY64)\nEntries[Slot].Row\nBest when most queries hit: interleaved {Key, Row} occupies a single cache line instead of two separate arrays\n\n\n\nFor single 64-bit scalar queries without batch setup, PhOnlineJitFind64(Table, Key, OrderedKeys, &Index) performs an immediate checked lookup and writes UINT32_MAX on miss.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>7</span>  <span class='chapter-title'>Pure Perfect Hash vs. Exact Membership</span>"
+    ]
+  },
+  {
+    "objectID": "checked-lookups.html#gpu-exact-membership",
+    "href": "checked-lookups.html#gpu-exact-membership",
+    "title": "7  Pure Perfect Hash vs. Exact Membership",
+    "section": "7.4 GPU exact membership",
+    "text": "7.4 GPU exact membership\nBoth CUDA lookup surfaces support exact membership natively:\n\nDevice CompactPilot (PerfectHashCudaDeviceView.cuh): Pass PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID in PH_ONLINE_JIT_CUDA_BUILD_OPTIONS.Flags. The device builder materializes OrderedKeys and SlotToRowId directly on GPU in one pass without host copies (examples/cpp-cuda-device-view-join-remap).\nDetached CHM / Pilot Runtime (PerfectHashOnlineJitCudaRuntime.cuh): Pass d_ordered_build_keys as the 5th argument to perfecthash::cuda::Launch(Plan, d_table, d_probes, d_out, d_ordered_build_keys, stream). Launch() automatically dispatches Plan.MembershipKernel and writes UINT32_MAX for misses.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>7</span>  <span class='chapter-title'>Pure Perfect Hash vs. Exact Membership</span>"
+    ]
+  },
+  {
+    "objectID": "cache-locality.html",
+    "href": "cache-locality.html",
+    "title": "8  Cache-Locality Search (--FindBestGraph)",
+    "section": "",
+    "text": "8.1 Endpoint-true CPU locality objectives (Chm01)\nMany distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in --FirstGraphWins mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.\nWhen you build a static table offline and query it millions or billions of times, --FindBestGraph continues solving across an attempt or improvement budget and retains the graph that optimizes a hardware cache-locality predicate (--BestCoverageType).\nEvery CHM lookup Assigned[v1(x)] + Assigned[v2(x)] reads both vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (HighestScore, HighestNumberOfEmptyCacheLines) ignored. For Chm01 CPU workloads (without --KeysSubset), prefer the endpoint-true predicates evaluated directly over VertexPairs on 64-byte cache lines:",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>8</span>  <span class='chapter-title'>Cache-Locality Search (`--FindBestGraph`)</span>"
+    ]
+  },
+  {
+    "objectID": "cache-locality.html#endpoint-true-cpu-locality-objectives-chm01",
+    "href": "cache-locality.html#endpoint-true-cpu-locality-objectives-chm01",
+    "title": "8  Cache-Locality Search (--FindBestGraph)",
+    "section": "",
+    "text": "Table 8.1: Endpoint-true CPU cache-locality objectives.\n\n\n\n\n\n\n\n\n\n\n--BestCoverageType\nTarget probe pattern\nWhat it optimizes\n\n\n\n\nHighestHardwareLocalityScore\nGeneral & skewed/Zipfian CPU probes (recommended default)\nCombines same-line coalescing, 256-key window reuse, and empty lines with an L2 set-access \\(\\chi^2\\) imbalance penalty to prevent cache-set pile-ups\n\n\nLowestWindowedEndpointCacheLines\nSequential / clustered key streams\nMinimizes mean distinct 64B cache lines touched across sliding 256-key windows (stride 128); terminates early if the theoretical per-window floor is reached\n\n\nLowestNumberOfEndpointUsedCacheLines\nWorking-set footprint pressure\nMinimizes total distinct 64B cache lines touched across all {v1(x), v2(x)} endpoints\n\n\nHighestNumberOfKeysWithVerticesMappingToSameCacheLine\nNon-bipartite And point lookups\nMaximizes keys whose two vertex loads land in the same 64B cache line (1 cache miss instead of 2 on cold probes)\n\n\n\n\n\n\n\n\n\n\n\n\nWarningSame-cache-line objective vs. Bipartite / FastRange\n\n\n\nOn --UseBipartiteGraph and --UseFastRange tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 (\\(v_1\\)) and Bank 2 (\\(v_2\\)) occupy disjoint cache lines by construction, so HighestNumberOfKeysWithVerticesMappingToSameCacheLine is provably 0 (and stops immediately after the first solved graph unless --FixedAttempts is set). Use HighestHardwareLocalityScore or LowestNumberOfEndpointUsedCacheLines for bipartite and FastRange tables.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>8</span>  <span class='chapter-title'>Cache-Locality Search (`--FindBestGraph`)</span>"
+    ]
+  },
+  {
+    "objectID": "cache-locality.html#gpu-sector-and-bulk-create-objectives",
+    "href": "cache-locality.html#gpu-sector-and-bulk-create-objectives",
+    "title": "8  Cache-Locality Search (--FindBestGraph)",
+    "section": "8.2 GPU sector and bulk-create objectives",
+    "text": "8.2 GPU sector and bulk-create objectives\n\nGPU 32-byte sector packing (Chm02 or GPU lookup tables): Use --BestCoverageType=HighestGpuSectorScore (or LowestNumberOfUsedGpuSectors) to concentrate assignments into 32-byte GPU memory sectors (docs/chm02-cache-search.md).\nKnown hot key subset (--KeysSubset): When a small profiled subset of keys dominates traffic, supply --KeysSubset=k1,k2,... (ascending integers) with LowestNumberOfCacheLinesUsedByKeysSubset or LowestNumberOfGpuSectorsUsedByKeysSubset (PerfectHashCreate only).\nBulk creation across varying table sizes (PerfectHashBulkCreate): Raw line counts and sum-of-squares scores depend on \\(N\\). Use normalized rank (--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5) together with --MaxNumberOfEqualBestGraphs=10 so every table across a heterogeneous directory stops once tightly packed.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>8</span>  <span class='chapter-title'>Cache-Locality Search (`--FindBestGraph`)</span>"
+    ]
+  },
+  {
+    "objectID": "cache-locality.html#example-commands",
+    "href": "cache-locality.html#example-commands",
+    "title": "8  Cache-Locality Search (--FindBestGraph)",
+    "section": "8.3 Example commands",
+    "text": "8.3 Example commands\n\nSkewed / General CPU Hot TableNon-Bipartite Same-Line CoalescingDeterministic GPU Chm02 Sector Search\n\n\nPerfectHashCreate keys/HologramWorld-31016.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange \\\n  --FindBestGraph \\\n  --BestCoverageType=HighestHardwareLocalityScore \\\n  --BestCoverageAttempts=8 \\\n  --MaxNumberOfEqualBestGraphs=16 \\\n  --MaxSolveTimeInSeconds=30\n\n\nPerfectHashCreate keys/HologramWorld-31016.keys out \\\n  Chm01 MultiplyShiftRX And 0 \\\n  --GraphImpl=3 \\\n  --FindBestGraph \\\n  --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine \\\n  --BestCoverageAttempts=10\n\n\nPerfectHashCreate keys/HologramWorld-31016.keys out \\\n  Chm02 MultiplyShiftR And 1 \\\n  --CuConcurrency=1 --CuDevices=0 --UseFastRange \\\n  --Rng=Philox43210 --RngSeed=11 \\\n  --FindBestGraph \\\n  --BestCoverageType=HighestGpuSectorScore \\\n  --FixedAttempts=256",
+    "crumbs": [
+      "Configuration Advisor",
+      "Core concepts",
+      "<span class='chapter-number'>8</span>  <span class='chapter-title'>Cache-Locality Search (`--FindBestGraph`)</span>"
+    ]
+  },
+  {
+    "objectID": "offline-codegen.html",
+    "href": "offline-codegen.html",
+    "title": "9  Offline CLI and Generated Artifacts",
+    "section": "",
+    "text": "9.1 Command syntax\nUse PerfectHashCreate (single .keys file) or PerfectHashBulkCreate (directory of .keys files) when your key set is known at build or asset-cook time and you want zero runtime solver or JIT dependencies.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>9</span>  <span class='chapter-title'>Offline CLI and Generated Artifacts</span>"
+    ]
+  },
+  {
+    "objectID": "offline-codegen.html#command-syntax",
+    "href": "offline-codegen.html#command-syntax",
+    "title": "9  Offline CLI and Generated Artifacts",
+    "section": "",
+    "text": "PerfectHashCreate &lt;KeysPath&gt; &lt;OutputDirectory&gt; \\\n  &lt;Algorithm&gt; &lt;HashFunction&gt; &lt;MaskFunction&gt; &lt;MaximumConcurrency&gt; \\\n  [CreateFlags] [KeysLoadFlags] [TableCreateFlags] [TableCreateParameters]\n\nAlgorithm: Chm01 (CPU SIMD solver) or Chm02 (CUDA GPU solver; requires --CuConcurrency=&lt;N&gt;).\nHashFunction: One of MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, or MultiplyXorShiftMultiplyRX (Chapter 5).\nMaskFunction: And (combine with --UseFastRange for non-power-of-two Lemire sizing or --UseBipartiteGraph for zero-safe power-of-two halves; Chapter 4).\nMaximumConcurrency: Worker thread budget (0 uses total logical cores).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>9</span>  <span class='chapter-title'>Offline CLI and Generated Artifacts</span>"
+    ]
+  },
+  {
+    "objectID": "offline-codegen.html#output-modes",
+    "href": "offline-codegen.html#output-modes",
+    "title": "9  Offline CLI and Generated Artifacts",
+    "section": "9.2 Output modes",
+    "text": "9.2 Output modes\nChoose one of three file-emission modes depending on what your build pipeline consumes:\n\n\n\n\n\n\n\n\nMode flag\nFiles written\nUse case\n\n\n\n\n(default full source tree)\nC library/test/benchmark files, C++17 header-only .hpp, Rust crate (Cargo.toml + src/lib.rs), Python module, CUDA .cu, .pht1 binary, CMakeLists.txt, Makefile, Visual Studio .vcxproj, and CSV metrics\nEmbedding directly into C, C++17, Rust, Python, or CUDA builds\n\n\n--IndexOnly\nDefines CPH_INDEX_ONLY, omitting Values[], Insert(), Lookup(), and Delete() from C targets\nSmallest compiled binary when your application manages payload arrays separately (Payloads[Index(Key)])\n\n\n--BinaryOnly\nWrites only &lt;Table&gt;.pht1 + :Info metadata stream and CSV metrics (skips all source/project templates)\nPersistent binary artifacts loaded via mmap or PerfectHashTableLoad without C compilation\n\n\n--NoFileIo\nSolves and verifies in memory without writing table or source files (add --DisableCsvOutputFile for zero output writes)\nPure solver throughput benchmarking and --CuAttemptShard parameter sweeps\n\n\n\n\n\n\n\n\n\nWarningOutput staging and old/ directory rotation\n\n\n\nWhen publishing --BinaryOnly outputs or runs using --IncludeNumberOfTableResizeEventsInOutputPath / --IncludeNumberOfTableElementsInOutputPath, PerfectHash stages files in a temporary directory and rotates any pre-existing target directory into &lt;OutputDirectory&gt;/old/... on success. Use a dedicated output directory per writer and prune old/ periodically during repeated sweeps.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>9</span>  <span class='chapter-title'>Offline CLI and Generated Artifacts</span>"
+    ]
+  },
+  {
+    "objectID": "offline-codegen.html#consuming-generated-language-targets",
+    "href": "offline-codegen.html#consuming-generated-language-targets",
+    "title": "9  Offline CLI and Generated Artifacts",
+    "section": "9.3 Consuming generated language targets",
+    "text": "9.3 Consuming generated language targets\nFor a key file Widgets.keys solved with Chm01 MultiplyShiftRX And, the generated sub-directory &lt;OutputDir&gt;/Widgets_&lt;N&gt;_Chm01_MultiplyShiftRX_And/ contains ready-to-use multi-language bindings:\n\nHeader-Only C++17 (*_CppHeaderOnly.hpp)C Library (*.h + *.c / *_TableData.c)Rust Crate (Cargo.toml + *_RustLib.rs)\n\n\nDrop the generated *_CppHeaderOnly.hpp file straight into any C++17 target—no library link step required:\n#include \"Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp\"\n\nuint32_t lookup_slot(uint32_t key) noexcept {\n    return Widgets_31016_Chm01_MultiplyShiftRX_And::Index(key);\n}\n\n\nCompile &lt;Base&gt;.c and &lt;Base&gt;_TableData.c (plus &lt;Base&gt;_Support.c if building standalone executables) or include the generated CMakeLists.txt:\n#define CPH_INDEX_ONLY\n#include \"Widgets_31016_Chm01_MultiplyShiftRX_And.h\"\n\nuint32_t Slot = CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index(Key);\n\n\nEach output directory includes a self-contained Rust crate with index(), unit tests (*_RustTest.rs), and benchmark harness (*_RustBench.rs):\ncd out/Widgets_31016_Chm01_MultiplyShiftRX_And\ncargo test --release",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>9</span>  <span class='chapter-title'>Offline CLI and Generated Artifacts</span>"
+    ]
+  },
+  {
+    "objectID": "offline-codegen.html#bulk-creation-perfecthashbulkcreate-ph-bulk-create",
+    "href": "offline-codegen.html#bulk-creation-perfecthashbulkcreate-ph-bulk-create",
+    "title": "9  Offline CLI and Generated Artifacts",
+    "section": "9.4 Bulk creation (PerfectHashBulkCreate / ph bulk-create)",
+    "text": "9.4 Bulk creation (PerfectHashBulkCreate / ph bulk-create)\nTo solve an entire directory of .keys files in one pass and collect consolidated CSV telemetry:\nPerfectHashBulkCreate keys/ out/ \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange --SkipTestAfterCreate\nAdd --OmitCsvRowIfTableCreateFailed or --OmitCsvRowIfTableCreateSucceeded when filtering large corpus sweeps.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>9</span>  <span class='chapter-title'>Offline CLI and Generated Artifacts</span>"
+    ]
+  },
+  {
+    "objectID": "online-jit.html",
+    "href": "online-jit.html",
+    "title": "10  Online Runtime and RawDog / LLVM JIT (C & C++17)",
+    "section": "",
+    "text": "10.1 Choosing a public header\nWhen your key set is discovered at runtime—from a database dimension scan, symbol table, configuration payload, or network control plane—use the Online Runtime to construct and JIT-compile specialized machine code in memory with zero external compiler toolchain.\nPerfectHash exposes two clean, zero-Windows-macro &lt;stdint.h&gt; headers under include/PerfectHash/:",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>10</span>  <span class='chapter-title'>Online Runtime and RawDog / LLVM JIT (C & C++17)</span>"
+    ]
+  },
+  {
+    "objectID": "online-jit.html#choosing-a-public-header",
+    "href": "online-jit.html#choosing-a-public-header",
+    "title": "10  Online Runtime and RawDog / LLVM JIT (C & C++17)",
+    "section": "",
+    "text": "Header\nScope\nLink target\n\n\n\n\nPerfectHash/PerfectHashOnlineRawdog.h\nUltra-minimal 32-bit CHM01 + RawDog JIT API (Open, CreateTable32Ex, CompileTable, Index32, Index32Batch, ReleaseTable, Close)\nPerfectHash::PerfectHashOnlineCore (online-rawdog-jit profile)\n\n\nPerfectHash/PerfectHashOnlineJit.h (umbrella: PerfectHashOnline.h)\nFull online surface: 32/64/128-bit keys, Chm01, GPU Chm02 (CUDA_SOLVE), CompactPilot, RawDog & LLVM backends, PREFETCH_BATCH / DEEP_PREFETCH_BATCH, LookupExact32/64, and CUDA descriptor/NVRTC export\nPerfectHash::PerfectHashOnlineCore (or PerfectHashOnline + PerfectHashLLVM / PerfectHashCuda)",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>10</span>  <span class='chapter-title'>Online Runtime and RawDog / LLVM JIT (C & C++17)</span>"
+    ]
+  },
+  {
+    "objectID": "online-jit.html#rawdog-jit-vs.-llvm-mcjit",
+    "href": "online-jit.html#rawdog-jit-vs.-llvm-mcjit",
+    "title": "10  Online Runtime and RawDog / LLVM JIT (C & C++17)",
+    "section": "10.2 RawDog JIT vs. LLVM MCJIT",
+    "text": "10.2 RawDog JIT vs. LLVM MCJIT\n\n\n\n\n\n\n\n\n\nBackend\nDependencies\nSupported tables\nArchitecture highlights\n\n\n\n\nPhOnlineJitBackendRawDogJit (recommended)\nZero external dependencies\nChm01/Chm02 (And, Bipartite, FastRange), CompactPilot, 32-bit, downsized & full-width 64-bit, projected 128-bit\nDirect native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + UBFX/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring\n\n\nPhOnlineJitBackendLlvmJit\nPerfectHashLLVM (LLVM libraries)\nConventional non-bipartite CHM (And) with 32-bit or downsized 64-bit keys\nFull LLVM IR optimization pipeline and --JitMaxIsa target lowering\n\n\nPhOnlineJitBackendAuto\nAutomatic\nAll PerfectHashOnlineJit.h tables\nPrefers native RawDog JIT on x64/ARM64; falls back gracefully to portable C/pipelined lookup if JIT executable pages are disallowed (e.g., strict W^X sandboxes)",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>10</span>  <span class='chapter-title'>Online Runtime and RawDog / LLVM JIT (C & C++17)</span>"
+    ]
+  },
+  {
+    "objectID": "online-jit.html#vector-widths-isa-caps-and-software-prefetching",
+    "href": "online-jit.html#vector-widths-isa-caps-and-software-prefetching",
+    "title": "10  Online Runtime and RawDog / LLVM JIT (C & C++17)",
+    "section": "10.3 Vector widths, ISA caps, and software prefetching",
+    "text": "10.3 Vector widths, ISA caps, and software prefetching\nCall PhOnlineJitCompileTableEx after creating a table to install specialized scalar and batch entry points:\nPH_ONLINE_JIT_BACKEND EffectiveBackend = PhOnlineJitBackendAuto;\nuint32_t EffectiveWidth = 0;\n\nint32_t Hr = PhOnlineJitCompileTableEx(\n    Ctx,\n    Table,\n    PhOnlineJitBackendRawDogJit,\n    16, // Logical batch width: 0 (auto=16), 1, 2, 4, 8, or 16\n    PhOnlineJitMaxIsaAuto, // Auto, Avx, Avx2, Avx512, Neon, Sve, Sve2\n    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,\n    &EffectiveBackend,\n    &EffectiveWidth\n);\n\nLogical VectorWidth: 16 (or 0 for auto) lets RawDog unroll and interleave vector gathers across AVX2 (2x8), AVX-512 (1x16), or ARM64 NEON (4x4). Pass PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH if you want compilation to fail rather than downgrade width.\nPH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH: Enables software lookahead prefetching during PhOnlineJitIndex32Batch / Index64Batch (and Index*BatchPrefetch).\nPH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH (CompactPilot only): Installs a 32-key RawDog prefetch ring (requires AVX2, AVX-512, or NEON at width 16/auto) to hide main-memory DRAM latency on multi-million-key MPHF tables (examples/hpc-sparse-and-kmer).\nARM64 SVE2: Pass PhOnlineJitMaxIsaSve2 explicitly on SVE2-capable AArch64 hosts to opt into SVE2 gather emission (default Auto selects battle-tested NEON).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>10</span>  <span class='chapter-title'>Online Runtime and RawDog / LLVM JIT (C & C++17)</span>"
+    ]
+  },
+  {
+    "objectID": "online-jit.html#concurrency-and-lifecycle-rules",
+    "href": "online-jit.html#concurrency-and-lifecycle-rules",
+    "title": "10  Online Runtime and RawDog / LLVM JIT (C & C++17)",
+    "section": "10.4 Concurrency and lifecycle rules",
+    "text": "10.4 Concurrency and lifecycle rules\n\n\n\n\n\n\nImportantSafe concurrent probing\n\n\n\n\nConcurrent lookups: Once compiled (or immediately after creation for portable CompactPilot), any number of threads may call PhOnlineJitIndex*, PhOnlineJitFind64, and PhOnlineJitLookupExact* concurrently on the same PH_ONLINE_JIT_TABLE *.\nRecompilation & teardown: Finish all active lookups before calling PhOnlineJitCompileTable* or PhOnlineJitReleaseTable on that table—recompilation swaps and frees the previous executable page. If a recompile fails, the previous entry point remains safely installed.\n\n\n\nSee examples/cpp-console-online-rawdog-jit, examples/cpp-console-online-jit, and examples/sqlite-online-jit for standalone CMake consumers.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>10</span>  <span class='chapter-title'>Online Runtime and RawDog / LLVM JIT (C & C++17)</span>"
+    ]
+  },
+  {
+    "objectID": "python-guide.html",
+    "href": "python-guide.html",
+    "title": "11  Python CLI and Programmatic API",
+    "section": "",
+    "text": "11.1 Programmatic API (perfecthash.build_table)\nThe perfecthash Python package (tpn-perfecthash on PyPI) provides two deliberately distinct tracks plus the configuration advisor:",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>11</span>  <span class='chapter-title'>Python CLI and Programmatic API</span>"
+    ]
+  },
+  {
+    "objectID": "python-guide.html#programmatic-api-perfecthash.build_table",
+    "href": "python-guide.html#programmatic-api-perfecthash.build_table",
+    "title": "11  Python CLI and Programmatic API",
+    "section": "",
+    "text": "from array import array\nfrom perfecthash import BuildTableOptions, TableAlgorithm, TableBackend, build_table\n\n# Zero-copy buffer protocol inputs (array, memoryview, numpy.ndarray) or Python sequences\nkeys = array(\"I\", [0, 10, 20, 35, 99, 1024, 65535])\n\nwith build_table(\n    memoryview(keys),\n    algorithm=TableAlgorithm.Chm01,   # or \"chm01\" | \"pilot_mphf\"\n    hash_function=\"MultiplyShiftR\",   # any of the 6 GOOD_HASH_FUNCTIONS\n    backend=TableBackend.Auto,        # \"auto\" | \"rawdog_jit\" | \"llvm_jit\"\n    fast_range=True,                  # smooth ~2.10N bipartite sizing (zero-key safe)\n    prefetch=False,                   # set True for large DRAM-bound batch streams\n    vector_width=16,\n    key_size_bytes=4,                 # 4 (uint32) or 8 (uint64)\n) as table:\n    single_slot = table.index(35)\n    all_slots = table.index_many(memoryview(keys))\n\n    # Write batch results directly into a preallocated uint32 buffer without list allocation\n    out = array(\"I\", [0]) * len(keys)\n    table.index_into(memoryview(keys), memoryview(out))\n\n11.1.1 Choosing chm01 vs. pilot_mphf in Python\n\n\n\n\n\n\n\n\nParameter\nalgorithm=\"chm01\"\nalgorithm=\"pilot_mphf\" (CompactPilot)\n\n\n\n\nTypical memory\n~33–68 bits/key (fast_range=True)\n~2.65–2.68 bits/key\n\n\n64-bit keys (key_size_bytes=8)\nRequires \\(\\le 32\\) separating bits (auto-downsized)\nFull 64-bit entropy supported\n\n\nSlot ordering\nPreserves sorted key rank (preserve_order=True optional)\nDense [0, key_count) permutation\n\n\nBest for\nLowest scalar point-lookup latency & small/medium sets\nLarge tables (\\(\\ge 250\\text{K}\\) keys) & arbitrary 64-bit hashes\n\n\n\n\n\n11.1.2 Table metadata properties\nEvery Table context manager exposes:\n\ntable.algorithm (TableAlgorithm.Chm01 or TableAlgorithm.PilotMphf)\ntable.backend (TableBackend)\ntable.hash_function (GoodHashFunction)\ntable.key_count (int)\ntable.table_size_bytes (int) and table.bits_per_key (float)\ntable.vector_width (int) and table.library_path (Path)",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>11</span>  <span class='chapter-title'>Python CLI and Programmatic API</span>"
+    ]
+  },
+  {
+    "objectID": "python-guide.html#python-cli-ph",
+    "href": "python-guide.html#python-cli-ph",
+    "title": "11  Python CLI and Programmatic API",
+    "section": "11.2 Python CLI (ph)",
+    "text": "11.2 Python CLI (ph)\n\nph adviseph build-onlineph create & ph bulk-create\n\n\n# List all 12 workload presets\nph advise --list-presets\n\n# Get Markdown or JSON configuration advice\nph advise --preset hpc-kmer-sparse --key-count 10000000\nph advise --lifecycle online-jit --key-domain u64-dense --format json\n\n\n# Build, verify bijectivity, and print byte size & bits/key on a .keys file\nph build-online keys/HologramWorld-31016.keys \\\n  --algorithm chm01 \\\n  --hash-function MultiplyShiftR \\\n  --fast-range\n\nph build-online keys/random64.keys \\\n  --algorithm pilot_mphf \\\n  --key-size-bytes 8 \\\n  --prefetch\n\n\n# Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly\nph create keys/HologramWorld-31016.keys out \\\n  --hash-function MultiplyShiftR \\\n  --fast-range \\\n  --graph-impl 3 \\\n  --dry-run\n\nph bulk-create keys/ out/ \\\n  --hash-function MultiplyShiftR \\\n  --fast-range \\\n  --skip-test-after-create",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>11</span>  <span class='chapter-title'>Python CLI and Programmatic API</span>"
+    ]
+  },
+  {
+    "objectID": "python-guide.html#native-binary-and-library-discovery-order",
+    "href": "python-guide.html#native-binary-and-library-discovery-order",
+    "title": "11  Python CLI and Programmatic API",
+    "section": "11.3 Native binary and library discovery order",
+    "text": "11.3 Native binary and library discovery order\nWhen resolving PerfectHashOnlineCore or PerfectHashCreate, perfecthash.discovery searches in deterministic installation-first order:\n\nExplicit environment overrides (PERFECTHASH_ONLINE_JIT_LIB, PERFECTHASH_CREATE_BINARY, etc.).\nWheel-bundled native directories under perfecthash/_native/.\nExplicit prefix variable PERFECTHASH_PREFIX.\nActive Python / Conda environment prefix (sys.prefix, CONDA_PREFIX).\nLocal source-tree CMake build directories (build/, install/).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>11</span>  <span class='chapter-title'>Python CLI and Programmatic API</span>"
+    ]
+  },
+  {
+    "objectID": "cuda-gpu.html",
+    "href": "cuda-gpu.html",
+    "title": "12  CUDA GPU Solving and Device Lookups",
+    "section": "",
+    "text": "12.1 Choosing your GPU workflow\nPerfectHash treats where you solve the table and where you probe the table independently. Build with -DPERFECTHASH_USE_CUDA=ON (Chapter 1) to unlock GPU graph solving (Chm02), zero-copy GPU CompactPilot construction, and three CUDA C++17 kernel lookup paths.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>12</span>  <span class='chapter-title'>CUDA GPU Solving and Device Lookups</span>"
+    ]
+  },
+  {
+    "objectID": "cuda-gpu.html#choosing-your-gpu-workflow",
+    "href": "cuda-gpu.html#choosing-your-gpu-workflow",
+    "title": "12  CUDA GPU Solving and Device Lookups",
+    "section": "",
+    "text": "Goal\nBuild / Solve API\nDevice Lookup Surface\nExample\n\n\n\n\nZero-copy GPU build + fused kernel join / remap (32-, 64-, or 128-bit device columns)\nPhOnlineJitCreateTableFromDeviceKeys{32,64,128}Ex (CUB + cudaMallocAsync, zero PCIe key/table copies)\nPerfectHashCudaDeviceView.cuh (perfecthash::cuda::static_mphf_ref) inside your own __global__ kernel\nexamples/cpp-cuda-device-view-join-remap, examples/llm-inference-kernels\n\n\nHost online table + precompiled CUDA batch lookup (no runtime NVRTC compilation)\nPhOnlineJitCreateTable*Ex (CPU Chm01, GPU CUDA_SOLVE Chm02, or COMPACT_PILOT)\nPerfectHashOnlineJitCudaRuntime.cuh (perfecthash::cuda::Prepare + Launch)\nexamples/cpp-console-online-cuda-nvrtc\n\n\nTable-specialized PTX / LTO codegen (immediates baked into SASS)\nPhOnlineJitGetCudaSourceEx + PhOnlineJitGetCudaTableData\nNVRTC / nvJitLink compiled index_kernel or index_smem_kernel\nexamples/cpp-console-online-cuda-nvrtc\n\n\nMassive offline multi-GPU CHM search\nPerfectHashCreate ... Chm02 with --CuConcurrency & --CuAttemptShard=R,W\nCPU AOT/JIT or CUDA kernels\ndocs/chm02-cuda-mainline.md",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>12</span>  <span class='chapter-title'>CUDA GPU Solving and Device Lookups</span>"
+    ]
+  },
+  {
+    "objectID": "cuda-gpu.html#zero-copy-device-compactpilot-and-static_mphf_ref",
+    "href": "cuda-gpu.html#zero-copy-device-compactpilot-and-static_mphf_ref",
+    "title": "12  CUDA GPU Solving and Device Lookups",
+    "section": "12.2 1. Zero-copy device CompactPilot and static_mphf_ref",
+    "text": "12.2 1. Zero-copy device CompactPilot and static_mphf_ref\nWhen keys already reside in GPU memory (such as a uint64_t dimension column or KV-cache block table), build a CompactPilot table directly on the active cudaStream_t:\n#include &lt;PerfectHash/PerfectHashCudaDeviceView.cuh&gt;\n\nPH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {};\nOpts.SizeOfStruct = sizeof(Opts);\nOpts.Stream = stream;\nOpts.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |\n             PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;\n\nPH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\nint32_t Hr = PhOnlineJitCreateTableFromDeviceKeys64Ex(\n    d_build_keys, num_keys, &Opts, &GpuTable);\n\nPH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\nPhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\n\nperfecthash::cuda::static_mphf_ref&lt;uint64_t&gt; View{};\nperfecthash::cuda::static_mphf_ref&lt;uint64_t&gt;::make(View, Snap);\nPass View by value into your CUDA kernel alongside Snap.OrderedKeys and Snap.SlotToRowId. Inside a kernel, choose among three shared-memory staging modes via perfecthash::cuda::staging:\n\nstaging::table: Stages both Remap[] and Pilots[] into dynamic shared memory (View.shared_bytes&lt;staging::table&gt;()). Best when total index bytes fit in per-block SMEM (\\(\\lesssim 96\\text{--}160\\text{ KiB}\\), covering up to ~300K–450K keys at 2.68 bits/key!).\nstaging::pilots: Stages the hot uint8_t Pilots[] array in shared memory while keeping Remap[] in global/L2 (make_smem_view). Doubles the key count that fits in SMEM.\nstaging::none: Reads directly from read-only global memory / L2 cache with zero shared-memory reservation. If Snap.Descriptor.NumParts == 1, pass SinglePart = true (static_mphf_ref&lt;uint64_t, staging::none, true&gt;) to elide the partition division.\n\nOrder PhOnlineJitReleaseCudaTable(GpuTable, stream) after the last kernel reading table-owned device buffers.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>12</span>  <span class='chapter-title'>CUDA GPU Solving and Device Lookups</span>"
+    ]
+  },
+  {
+    "objectID": "cuda-gpu.html#precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh",
+    "href": "cuda-gpu.html#precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh",
+    "title": "12  CUDA GPU Solving and Device Lookups",
+    "section": "12.3 2. Precompiled CUDA runtime plans (PerfectHashOnlineJitCudaRuntime.cuh)",
+    "text": "12.3 2. Precompiled CUDA runtime plans (PerfectHashOnlineJitCudaRuntime.cuh)\nIf you construct a table via PerfectHashOnlineJit.h on the host (either CHM or CompactPilot) and want to launch GPU batch lookups without invoking NVRTC at runtime:\n#include &lt;PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh&gt;\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\n\nperfecthash::cuda::PLAN Plan{};\ncudaError_t Err = perfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\n\n// Unchecked lookup (pass nullptr for OrderedBuildKeys) or exact membership\n// (pass d_ordered_build_keys; misses receive UINT32_MAX):\nErr = perfecthash::cuda::Launch(\n    Plan,\n    d_table_data,\n    d_probe_keys,\n    d_out_indexes,\n    d_ordered_build_keys, // or nullptr for pure unchecked lookup\n    stream\n);\nPrepare() inspects Desc once on the host and selects a shape-specialized precompiled kernel (specializing hash function, Assigned16 vs Assigned32, And vs Bipartite vs FastRange, and 64-bit downsize Runs1..4 vs Prefix).",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>12</span>  <span class='chapter-title'>CUDA GPU Solving and Device Lookups</span>"
+    ]
+  },
+  {
+    "objectID": "cuda-gpu.html#gpu-chm02-solving-and-multi-process---cuattemptshard",
+    "href": "cuda-gpu.html#gpu-chm02-solving-and-multi-process---cuattemptshard",
+    "title": "12  CUDA GPU Solving and Device Lookups",
+    "section": "12.4 3. GPU Chm02 solving and multi-process --CuAttemptShard",
+    "text": "12.4 3. GPU Chm02 solving and multi-process --CuAttemptShard\nTo accelerate CHM graph construction on GPU:\n\nIn-process Online API: Set PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE on PhOnlineJitCreateTable*Ex (optionally tuning device ordinal, concurrency, and resize attempt threshold via PhOnlineJitSetCudaSolveOptions).\nOffline CLI (Chm02): Pass Chm02 as the algorithm and specify --CuConcurrency=&lt;N&gt; (must be \\(\\ge 1\\) and \\(\\le \\text{MaximumConcurrency}\\); when equal, solving is 100% GPU-only using device Philox43210 waves of up to 128 candidates per GPU).\nMulti-process GPU fleet sharding: Split a large deterministic search across \\(W\\) independent processes or nodes with --CuAttemptShard=R,W (\\(0 \\le R &lt; W\\)) using identical --Rng=Philox43210 --RngSeed=&lt;S&gt;:\n\nCUDA_VISIBLE_DEVICES=0 PerfectHashCreate keys.keys out0 \\\n  Chm02 Mulshrolate2RX And 1 \\\n  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \\\n  --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=0,4\nRank \\(R\\) deterministically evaluates global attempts \\(1 + R + (L - 1)W\\), preserving exact single-process seed reproducibility across distributed GPU fleets.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>12</span>  <span class='chapter-title'>CUDA GPU Solving and Device Lookups</span>"
+    ]
+  },
+  {
+    "objectID": "strings-and-prefixes.html",
+    "href": "strings-and-prefixes.html",
+    "title": "13  Byte Strings and Prefix Matching (PhString & PhPrefix)",
+    "section": "",
+    "text": "13.1 Capabilities and guarantees\nWhile core CHM and CompactPilot index fixed-width 32-, 64-, and 128-bit integer keys, PhString and PhPrefix (examples/string-prefix-perfecthash/include/PerfectHash/PhString.h and C++17 wrapper PhString.hpp) build immutable exact-match and prefix-match dictionaries over arbitrary variable-length byte spans.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>13</span>  <span class='chapter-title'>Byte Strings and Prefix Matching (PhString & PhPrefix)</span>"
+    ]
+  },
+  {
+    "objectID": "strings-and-prefixes.html#capabilities-and-guarantees",
+    "href": "strings-and-prefixes.html#capabilities-and-guarantees",
+    "title": "13  Byte Strings and Prefix Matching (PhString & PhPrefix)",
+    "section": "",
+    "text": "Unpadded byte spans (PH_STRING_VIEW{Data, Length}): Keys may be empty (Length == 0) and may contain embedded '\\0' bytes—no NUL-termination or caller buffer padding is required.\nExact membership built in: All queries verify the candidate byte span and return either the zero-based build ordinal (0 .. Count - 1) or PH_STRING_MISS (UINT32_MAX).\nThread-safe concurrent reads: Once PhStringCreate returns, any number of threads can call PhStringFind, PhPrefixLongest, and PhPrefixShortest concurrently without locks until PhStringDestroy.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>13</span>  <span class='chapter-title'>Byte Strings and Prefix Matching (PhString & PhPrefix)</span>"
+    ]
+  },
+  {
+    "objectID": "strings-and-prefixes.html#exact-string-lookup-phstringfind",
+    "href": "strings-and-prefixes.html#exact-string-lookup-phstringfind",
+    "title": "13  Byte Strings and Prefix Matching (PhString & PhPrefix)",
+    "section": "13.2 Exact string lookup (PhStringFind)",
+    "text": "13.2 Exact string lookup (PhStringFind)\n#include &lt;PerfectHash/PhString.h&gt;\n#include &lt;assert.h&gt;\n#include &lt;string.h&gt;\n\nstatic PH_STRING_VIEW view(const char *s) {\n    PH_STRING_VIEW v = {s, strlen(s)};\n    return v;\n}\n\nint main(void) {\n    const PH_STRING_VIEW Keys[] = {\n        view(\"SELECT\"),\n        view(\"FROM\"),\n        view(\"WHERE\"),\n        view(\"GROUP BY\"),\n    };\n\n    PPH_STRING_TABLE Table = PhStringCreate(Keys, 4);\n    assert(Table != NULL);\n\n    assert(PhStringFind(Table, view(\"WHERE\")) == 2u);\n    assert(PhStringFind(Table, view(\"HAVING\")) == PH_STRING_MISS);\n\n    PhStringDestroy(Table);\n    return 0;\n}",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>13</span>  <span class='chapter-title'>Byte Strings and Prefix Matching (PhString & PhPrefix)</span>"
+    ]
+  },
+  {
+    "objectID": "strings-and-prefixes.html#longest-and-shortest-prefix-matching-phprefixlongest-shortest",
+    "href": "strings-and-prefixes.html#longest-and-shortest-prefix-matching-phprefixlongest-shortest",
+    "title": "13  Byte Strings and Prefix Matching (PhString & PhPrefix)",
+    "section": "13.3 Longest and shortest prefix matching (PhPrefixLongest / Shortest)",
+    "text": "13.3 Longest and shortest prefix matching (PhPrefixLongest / Shortest)\nTokenizer vocabularies (such as OpenAI cl100k_base and o200k_base BPE dictionaries with 100K–200K byte tokens), HTTP/URI routers, and protocol scanners frequently ask: “Which token in my dictionary is the longest (or shortest) prefix of the remaining input byte stream?”\n// Given vocabulary {\"a\", \"al\", \"alpha\", \"bet\"} at indices 0, 1, 2, 3:\nPH_STRING_VIEW Input = {\"alphabet\", 8};\n\nuint32_t LongestId  = PhPrefixLongest(Table, Input);  // returns 2 (\"alpha\")\nuint32_t ShortestId = PhPrefixShortest(Table, Input); // returns 0 (\"a\")\nUnder the hood, PhPrefix organizes distinct token lengths into length-stratified perfect hash layers guarded by a root bloom filter over short prefixes, pruning candidate lengths that cannot match before probing per-length tables.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>13</span>  <span class='chapter-title'>Byte Strings and Prefix Matching (PhString & PhPrefix)</span>"
+    ]
+  },
+  {
+    "objectID": "strings-and-prefixes.html#standalone-build-and-llm-tokenizer-showcase",
+    "href": "strings-and-prefixes.html#standalone-build-and-llm-tokenizer-showcase",
+    "title": "13  Byte Strings and Prefix Matching (PhString & PhPrefix)",
+    "section": "13.4 Standalone build and LLM tokenizer showcase",
+    "text": "13.4 Standalone build and LLM tokenizer showcase\nBuild string-prefix-perfecthash or the full cl100k/o200k BPE tokenizer benchmark (examples/llm-tokenizer-perfecthash) against an installed online-rawdog-jit SDK prefix:\ncmake -S . -B build-sdk -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \\\n  -DBUILD_TESTING=OFF \\\n  -DCMAKE_INSTALL_PREFIX=\"$PWD/sdk\"\ncmake --build build-sdk --target install\n\ncmake -S examples/string-prefix-perfecthash -B build-strings \\\n  -DCMAKE_BUILD_TYPE=Release \\\n  -DCMAKE_PREFIX_PATH=\"$PWD/sdk\"\ncmake --build build-strings\nctest --test-dir build-strings --output-on-failure",
+    "crumbs": [
+      "Configuration Advisor",
+      "Programming guides",
+      "<span class='chapter-number'>13</span>  <span class='chapter-title'>Byte Strings and Prefix Matching (PhString & PhPrefix)</span>"
+    ]
+  },
+  {
+    "objectID": "playbooks.html",
+    "href": "playbooks.html",
+    "title": "14  Domain Playbooks and Example Walkthroughs",
+    "section": "",
+    "text": "14.1 Complete examples/ directory map\nEvery preset in the Interactive Configuration Advisor (Chapter 3) corresponds to a runnable, CTest-verified workload under examples/ in the PerfectHash repository. Use these playbooks as reference architectures when integrating PerfectHash into production systems.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Workload playbooks",
+      "<span class='chapter-number'>14</span>  <span class='chapter-title'>Domain Playbooks and Example Walkthroughs</span>"
+    ]
+  },
+  {
+    "objectID": "playbooks.html#complete-examples-directory-map",
+    "href": "playbooks.html#complete-examples-directory-map",
+    "title": "14  Domain Playbooks and Example Walkthroughs",
+    "section": "",
+    "text": "Example directory\nDomain\nKey type & mode\nAdvisor preset\n\n\n\n\nexamples/cmake-fetchcontent-consumer\nCMake integration\nFetchContent + find_package (online-rawdog-jit)\ncompiler-keywords\n\n\nexamples/cpp-console-online-rawdog-jit\nMinimal C++ runtime\n32-bit PerfectHashOnlineRawdog.h\ncompiler-keywords\n\n\nexamples/cpp-console-online-jit\nDual-backend JIT\nRawDog JIT vs. LLVM JIT CLI driver\nsqlite-dimension-join\n\n\nexamples/sqlite-online-jit\nEmbedded database join\nSQLite virtual table A/B vs. B-tree join (1..16 SIMD widths)\nsqlite-dimension-join\n\n\nexamples/cpp-cuda-device-view-join-remap\nGPU analytics join\nDevice uint64_t CompactPilot + static_mphf_ref exact row remap\ngpu-columnar-join\n\n\nexamples/cpp-console-online-cuda-nvrtc\nCUDA solver & NVRTC matrix\nCPU Chm01 vs. GPU Chm02 vs. device CompactPilot + PTX/LTO\ngpu-columnar-join\n\n\nexamples/cpp-console-cuco-static-map-bench\nGPU baseline comparison\ncuCollections cuco::static_map&lt;uint64_t, uint32_t&gt; harness\ngpu-columnar-join\n\n\nexamples/cpp-console-cuco-static-multiset-bench\nGPU multiset baseline\ncuCollections cuco::static_multiset&lt;uint64_t&gt; harness\ngpu-columnar-join\n\n\nexamples/tpch-query-probes\nRealistic DB skew\nTPC-H SF10 q5/q8/q21 build keys & skewed probe streams\ngpu-columnar-join\n\n\nexamples/string-prefix-perfecthash\nStatic byte dictionaries\nPhString & PhPrefix vs. Rust/gperf controls\nllm-bpe-tokenizer\n\n\nexamples/llm-tokenizer-perfecthash\nLLM tokenization\ncl100k & o200k longest-prefix BPE scanning verified vs. tiktoken\nllm-bpe-tokenizer\n\n\nexamples/llm-inference-kernels\nLLM GPU serving\nCUDA shared-memory staged CompactPilot for KV/adapter lookup\nllm-inference-routing\n\n\nexamples/downsize-64-128\nWide-key projection\nChecked 64- & 128-bit PhDownsizeKeys128 vs. Abseil/XXH3 & cuco\nipv6-xdp-routing\n\n\nexamples/networking-ipv6-xdp\nPacket classification\nIPv6 RIB extraction, 128→32 projection, and eBPF/XDP verifier checks\nipv6-xdp-routing\n\n\nexamples/hft-ticker-routing\nTrading & FPGA RTL\nChecked CPU ticker routing + synthesizable router.sv SystemVerilog\nhft-ticker-routing, fpga-verilog-router\n\n\nexamples/hpc-sparse-and-kmer\nHPC & genomics\n10M+ 64-bit sparse assembly & k-mers with 32-key prefetch ring\nhpc-kmer-sparse\n\n\nexamples/game-engine-lookups\nGame engine cooking\nCook-time 128-bit asset GUIDs for CPU streaming & GPU shaders\ngame-engine-cook\n\n\nexamples/persistent-columnar-and-elf\nZero-copy persistence\nMmapped CompactPilot columnar dictionaries & ELF symbol tables\npersistent-columnar-elf",
+    "crumbs": [
+      "Configuration Advisor",
+      "Workload playbooks",
+      "<span class='chapter-number'>14</span>  <span class='chapter-title'>Domain Playbooks and Example Walkthroughs</span>"
+    ]
+  },
+  {
+    "objectID": "playbooks.html#sec-playbook-db",
+    "href": "playbooks.html#sec-playbook-db",
+    "title": "14  Domain Playbooks and Example Walkthroughs",
+    "section": "14.2 Databases and GPU hash joins",
+    "text": "14.2 Databases and GPU hash joins\n\nIn-process CPU joins (examples/sqlite-online-jit): When joining a fact scan against an in-memory dimension table (\\(1\\text{K}\\text{--}500\\text{K}\\) keys), build a RawDog JIT table (--UseFastRange so key 0 is safe and sizing stays ~\\(2.10N\\)) and probe in 16-wide vector batches.\nGPU dimension joins (examples/cpp-cuda-device-view-join-remap): Build a CompactPilot table directly from the device uint64_t dimension column (PhOnlineJitCreateTableFromDeviceKeys64Ex with ORDERED_KEYS | SLOT_TO_ROW_ID). In a single probe kernel using perfecthash::cuda::static_mphf_ref&lt;uint64_t&gt;, map each fact key directly to its original dimension row (or UINT32_MAX on miss) and gather the payload—eliminating intermediate slot buffers and outperforming open-addressed GPU hash tables once probe-to-build ratios amortize the one-time MPHF solve.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Workload playbooks",
+      "<span class='chapter-number'>14</span>  <span class='chapter-title'>Domain Playbooks and Example Walkthroughs</span>"
+    ]
+  },
+  {
+    "objectID": "playbooks.html#sec-playbook-llm",
+    "href": "playbooks.html#sec-playbook-llm",
+    "title": "14  Domain Playbooks and Example Walkthroughs",
+    "section": "14.3 AI tokenizers and LLM inference kernels",
+    "text": "14.3 AI tokenizers and LLM inference kernels\n\nBPE Vocabulary Scanning (examples/llm-tokenizer-perfecthash): Static vocabularies of 100K–200K byte pieces (cl100k_base, o200k_base) use PhPrefixLongest (Chapter 13) with root bloom filtering to test candidate prefix lengths without pointer-heavy trie traversal.\nGPU KV-Cache & Adapter Block Tables (examples/llm-inference-kernels): Active 64-bit prefix-cache hashes or LoRA adapter IDs (\\(4\\text{K}\\text{--}128\\text{K}\\) entries) fit inside a GPU block’s dynamic shared memory at ~2.68 bits/key (staging::table or staging::pilots in PerfectHashCudaDeviceView.cuh), replacing global HBM hash probes with single-cycle SMEM pilot reads.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Workload playbooks",
+      "<span class='chapter-number'>14</span>  <span class='chapter-title'>Domain Playbooks and Example Walkthroughs</span>"
+    ]
+  },
+  {
+    "objectID": "playbooks.html#sec-playbook-hft-rtl",
+    "href": "playbooks.html#sec-playbook-hft-rtl",
+    "title": "14  Domain Playbooks and Example Walkthroughs",
+    "section": "14.4 Networking (IPv6 / XDP) and HFT / SystemVerilog RTL {#sec-playbook-ipv6-xdp}",
+    "text": "14.4 Networking (IPv6 / XDP) and HFT / SystemVerilog RTL {#sec-playbook-ipv6-xdp}\n\nIPv6 FIB & eBPF/XDP (examples/networking-ipv6-xdp): Decode big-endian IPv6 prefixes into PH_KEY128{Low, High}, run PhDownsizeKeys128 onto 32 bits, solve a bipartite/FastRange CHM table offline, and emit bounded C lookup code verified under the Linux BPF verifier (classifier.bpf.c) with exact 128-bit rule confirmation.\nHFT Ticker Routing & FPGA RTL (examples/hft-ticker-routing):\n\nCPU: Pack 8-byte ASCII instrument symbols into uint64_t words, compile an online RawDog checked lookup, and route ticks in single-digit nanoseconds.\nHardware RTL: Synthesize MultiplyShiftR + And parameters into router.sv (dual-port BRAM Assigned ROM + parallel 1-cycle key verification register) for deterministic, jitter-free clock-cycle routing.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Workload playbooks",
+      "<span class='chapter-number'>14</span>  <span class='chapter-title'>Domain Playbooks and Example Walkthroughs</span>"
+    ]
+  },
+  {
+    "objectID": "playbooks.html#sec-playbook-persistent",
+    "href": "playbooks.html#sec-playbook-persistent",
+    "title": "14  Domain Playbooks and Example Walkthroughs",
+    "section": "14.5 HPC sparse assembly, game engines, and persistent mmap {#sec-playbook-hpc-kmer} {#sec-playbook-game-engine}",
+    "text": "14.5 HPC sparse assembly, game engines, and persistent mmap {#sec-playbook-hpc-kmer} {#sec-playbook-game-engine}\n\nHPC Sparse Matrices & Genomics k-mers (examples/hpc-sparse-and-kmer): Indexing 10M+ 64-bit (row, col) matrix coordinates or canonical DNA k-mers uses CompactPilot (PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) compiled with PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH (32-key RawDog software prefetch ring) + PhOnlineJitLookupExact64.\nGame Engine Cook-Time Asset Maps (examples/game-engine-lookups): Cook 128-bit asset GUIDs offline during build packaging so runtime scene streaming and GPU shader resource binding perform \\(O(1)\\) exact lookups without runtime hash-table construction or rehashing hitches.\nPersistent Columnar & ELF Symbol Indexes (examples/persistent-columnar-and-elf): Serialize the CompactPilot descriptor, Remap[] + Pilots[] byte image, and slot-ordered OrderedKeys[] alongside a Parquet/columnar segment or custom ELF section. Readers mmap the file and validate static_mphf_ref::valid(Descriptor)—achieving instant cold-start queries with zero memory allocation, zero solving, and zero JIT compilation.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Workload playbooks",
+      "<span class='chapter-number'>14</span>  <span class='chapter-title'>Domain Playbooks and Example Walkthroughs</span>"
+    ]
+  },
+  {
+    "objectID": "agent-guide.html",
+    "href": "agent-guide.html",
+    "title": "Appendix A — Agent & Automation Integration",
+    "section": "",
+    "text": "A.1 Four ways an agent can drive the advisor\nThe PerfectHash Configuration Advisor is designed from the ground up so AI coding agents, CI pipelines, and browser automations can query the exact same decision model that powers the human web UI (Chapter 3), without scraping prose or guessing CLI flag combinations.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>A</span>  <span class='chapter-title'>Agent & Automation Integration</span>"
+    ]
+  },
+  {
+    "objectID": "agent-guide.html#four-ways-an-agent-can-drive-the-advisor",
+    "href": "agent-guide.html#four-ways-an-agent-can-drive-the-advisor",
+    "title": "Appendix A — Agent & Automation Integration",
+    "section": "",
+    "text": "Agent environment\nRecommended interface\nOutput\n\n\n\n\nLocal shell / coding agent (Claude Code, Codex, Antigravity, Cursor)\nph advise ... --format json\nValidated JSON (AdvisorRecommendation or AdvisorCatalog)\n\n\nIn-process Python agent / tool\nperfecthash.advise_configuration()\nStrongly-typed frozen Pydantic v2 AdvisorRecommendation\n\n\nRemote web / doc-fetching agent (no local repo)\nGET /advisor-schema.json, /advisor-presets.json, /llms.txt, /llms-full.txt\nStatic JSON schema, precomputed recommendations, and Markdown corpus\n\n\nBrowser / Playwright subagent\nURL query parameters, window.PerfectHashAdvisor, or #ph-advisor-output DOM JSON\nLive UI sync + deterministic JSON serialization",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>A</span>  <span class='chapter-title'>Agent & Automation Integration</span>"
+    ]
+  },
+  {
+    "objectID": "agent-guide.html#cli-automation-ph-advise---format-json",
+    "href": "agent-guide.html#cli-automation-ph-advise---format-json",
+    "title": "Appendix A — Agent & Automation Integration",
+    "section": "A.2 1. CLI automation (ph advise --format json)",
+    "text": "A.2 1. CLI automation (ph advise --format json)\nAgents with shell access can inspect the full 8-question schema first, or pass partial or complete workload constraints directly:\n# 1. Inspect every question, valid enum value, pipeline stage, and preset\nph advise --schema\n\n# 2. List all 12 canonical presets as JSON\nph advise --list-presets --format json\n\n# 3. Query with partial constraints — next_questions tells the agent which axes\n#    remain defaulted if it wants to ask the user a clarifying question!\nph advise \\\n  --key-domain u128-wide \\\n  --membership checked-exact \\\n  --key-count 500000 \\\n  --format json\n\n# 4. Override a preset with specific target architecture or cardinality\nph advise \\\n  --preset gpu-columnar-join \\\n  --key-count 10000000 \\\n  --format json\n\nA.2.1 JSON response contract\nEvery ph advise --format json call returns an object with these top-level fields:\n\nheadline, summary, schema_version, preset_id\nanswers: resolved map of all 8 axes (lifecycle, membership, key_domain, key_count_band, priority, platform, probe_pattern, host_language)\nanswered_questions & next_questions: explicitly supplied axes vs. defaulted axes (ideal for multi-turn agent clarification loops)\nalgorithm, layout, hash_function, mask_function, bipartite, fast_range, compact_pilot, checked_membership, find_best_graph, best_coverage_type\ncmake_build_profile, use_cuda, primary_header\nactive_pipeline: 6-stage node IDs (ingestion, solver, layout, hash, runtime, verification)\nfootprints & selected_footprint: exact index_bytes, verify_bytes, total_bytes, index_bits_per_key, total_bits_per_key, and cache_tier\nrationale & notes (severity: \"info\" | \"warning\", code, message)\nrelevant_docs & relevant_examples\nsnippets: ready-to-use python_cli, c_cli, cmake, c_cpp, python_api, and cuda_cpp strings",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>A</span>  <span class='chapter-title'>Agent & Automation Integration</span>"
+    ]
+  },
+  {
+    "objectID": "agent-guide.html#python-library-api-perfecthash.advisor",
+    "href": "agent-guide.html#python-library-api-perfecthash.advisor",
+    "title": "Appendix A — Agent & Automation Integration",
+    "section": "A.3 2. Python library API (perfecthash.advisor)",
+    "text": "A.3 2. Python library API (perfecthash.advisor)\nfrom perfecthash import advise_configuration, load_advisor_catalog\n\ncatalog = load_advisor_catalog()\nrec = advise_configuration(\n    answers={\n        \"lifecycle\": \"online-jit\",\n        \"membership\": \"checked-exact\",\n        \"key_domain\": \"u64-dense\",\n        \"priority\": \"batch-throughput\",\n        \"platform\": \"arm64\",\n    },\n    key_count=4_000_000,\n)\n\nprint(rec.headline)\nprint(rec.snippets.c_cpp)",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>A</span>  <span class='chapter-title'>Agent & Automation Integration</span>"
+    ]
+  },
+  {
+    "objectID": "agent-guide.html#browser-webview-automation-window.perfecthashadvisor",
+    "href": "agent-guide.html#browser-webview-automation-window.perfecthashadvisor",
+    "title": "Appendix A — Agent & Automation Integration",
+    "section": "A.4 3. Browser / Webview automation (window.PerfectHashAdvisor)",
+    "text": "A.4 3. Browser / Webview automation (window.PerfectHashAdvisor)\nOn advisor.html, browser agents can drive or read the visualizer deterministically via three mechanisms:\n\nDirect URL query parameters (zero clicks needed):\nhttps://perfecthash.trent.me/advisor.html?lifecycle=gpu-device&membership=checked-exact&key_domain=u64-dense&priority=batch-throughput&platform=cuda&keys=2000000\nhttps://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer\nJavaScript controller (window.PerfectHashAdvisor):\n// Read full catalog or compute stateless recommendations\nconst schema = window.PerfectHashAdvisor.getCatalog();\nconst statelessRec = window.PerfectHashAdvisor.recommend({\n  answers: { key_domain: \"u64-dense\", membership: \"checked-exact\" },\n  key_count: 1000000,\n});\n\n// Drive the live UI and read its synchronized state\nwindow.PerfectHashAdvisor.setState({\n  answers: { lifecycle: \"online-jit\", priority: \"memory-footprint\" },\n  key_count: 500000,\n});\nconst current = window.PerfectHashAdvisor.getState().recommendation;\nDOM JSON sink & semantic attributes:\n\n#ph-advisor-output (&lt;script type=\"application/json\" id=\"ph-advisor-output\"&gt;) always holds the current serialized AdvisorRecommendation JSON.\nInteractive choice buttons expose data-advisor-question=\"&lt;axis&gt;\" and data-advisor-option=\"&lt;value&gt;\" with aria-pressed=\"true|false\".",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>A</span>  <span class='chapter-title'>Agent & Automation Integration</span>"
+    ]
+  },
+  {
+    "objectID": "agent-guide.html#static-http-endpoints-on-github-pages",
+    "href": "agent-guide.html#static-http-endpoints-on-github-pages",
+    "title": "Appendix A — Agent & Automation Integration",
+    "section": "A.5 4. Static HTTP endpoints on GitHub Pages",
+    "text": "A.5 4. Static HTTP endpoints on GitHub Pages\nRemote agents without Python or a browser can fetch:\n\n/llms.txt: Concise index of guide chapters, presets, and JSON endpoints.\n/llms-full.txt: Complete single-file Markdown corpus of all guide chapters.\n/advisor-schema.json: Canonical decision-tree catalog (python/perfecthash/advisor_data.json).\n/advisor-presets.json: Precomputed AdvisorRecommendation payloads for all 12 workload presets.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>A</span>  <span class='chapter-title'>Agent & Automation Integration</span>"
+    ]
+  },
+  {
+    "objectID": "reference.html",
+    "href": "reference.html",
+    "title": "Appendix B — CLI Flag, Header, and Error Reference",
+    "section": "",
+    "text": "B.1 High-leverage PerfectHashCreate / BulkCreate flags\nThis appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes.\nFor the exhaustive 1,000-line CLI flag listing, see USAGE.txt or use the interactive CLI Flag Builder.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>B</span>  <span class='chapter-title'>CLI Flag, Header, and Error Reference</span>"
+    ]
+  },
+  {
+    "objectID": "reference.html#high-leverage-perfecthashcreate-bulkcreate-flags",
+    "href": "reference.html#high-leverage-perfecthashcreate-bulkcreate-flags",
+    "title": "Appendix B — CLI Flag, Header, and Error Reference",
+    "section": "",
+    "text": "Flag / Parameter\nCategory\nPurpose\n\n\n\n\n--UseFastRange (--FastRange)\nLayout\nLemire non-power-of-two bipartite sizing (~\\(2.10N\\) vertices; Assigned16 up to 65,536 keys; implies --UseBipartiteGraph)\n\n\n--UseBipartiteGraph (--Bipartite)\nLayout\nDisjoint \\([0, V/2)\\) and \\([V/2, V)\\) vertex halves; eliminates self-loops and supports literal key 0\n\n\n--GraphImpl=3\nSolver\nFastest SIMD-accelerated CPU graph solver (default 3; AVX2/AVX-512 on x64, NEON on ARM64)\n\n\n--IndexOnly\nCodegen\nEmits CPH_INDEX_ONLY (omits Values[] array and Insert/Lookup/Delete helpers)\n\n\n--BinaryOnly\nOutput\nWrites only .pht1 + :Info metadata stream and CSV row (skips source/build file templates)\n\n\n--NoFileIo\nOutput\nSolves in memory without writing .pht1 or source files (pair with --DisableCsvOutputFile for zero writes)\n\n\n--Compile\nBuild\nCompiles generated C output after creation (or combines with --Jit for LLVM JIT benchmarking)\n\n\n--KeySizeInBytes=4|8\nKeys\nInput .keys element width (8-bit files auto-downsize to \\(\\le 32\\) bits unless --DisableImplicitKeyDownsizing is set)\n\n\n--TryInferKeySizeFromKeysFilename\nKeys\nTreats *64.keys filenames as 64-bit (KeySizeInBytes=8)\n\n\n--SkipTestAfterCreate\nCreate\nSkips post-create verification and benchmark pass\n\n\n--FindBestGraph\nSearch\nSearches across --BestCoverageAttempts=N (or --FixedAttempts=N) for the best --BestCoverageType=&lt;Predicate&gt;\n\n\n--BestCoverageTargetValue=D\nSearch\nEarly-stops --FindBestGraph once the target predicate threshold (e.g. HighestRank 0.5) is met\n\n\n--MaxNumberOfEqualBestGraphs=N\nSearch\nStops --FindBestGraph after encountering N ties at the current record value\n\n\n--MaxSolveTimeInSeconds=S\nSolver\nBounds per-table wall-clock solve time\n\n\n--CuConcurrency=N\nCUDA\nMandatory GPU solver worker count for Chm02 (\\(1 \\le N \\le \\text{MaximumConcurrency}\\))\n\n\n--CuDevices=d0[,d1,...]\nCUDA\nExplicit CUDA device ordinals for Chm02\n\n\n--CuAttemptShard=R,W\nCUDA\nDeterministic multi-process search sharding: rank R of W evaluates attempts \\(1 + R + (L-1)W\\)\n\n\n--Rng=Philox43210|System\nRNG\nDeterministic counter-based Philox43210 (default; pair with --RngSeed) vs. OS entropy System\n\n\n--DisableOddSeeds\nRNG\nDisables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>B</span>  <span class='chapter-title'>CLI Flag, Header, and Error Reference</span>"
+    ]
+  },
+  {
+    "objectID": "reference.html#console-output-progress-legend",
+    "href": "reference.html#console-output-progress-legend",
+    "title": "Appendix B — CLI Flag, Header, and Error Reference",
+    "section": "B.2 Console output progress legend",
+    "text": "B.2 Console output progress legend\nWhen running without --Silent, PerfectHashCreate and PerfectHashBulkCreate print single-character status markers per table:\n\n\n\n\n\n\n\nChar\nMeaning\n\n\n\n\n.\nTable solved and created successfully\n\n\n+\nTable resize event occurred (attempt threshold reached at current vertex count)\n\n\nx\nFailed to solve within attempt and resize limits\n\n\nF\nTarget predicate/solution count was not reached within --FixedAttempts\n\n\nt\n--MaxSolveTimeInSeconds timeout reached before solving\n\n\n* / ! / L\nWorker scratch allocation failure (*), out of memory (!), or low-memory ~90% RAM abort (L)\n\n\nV\nGraph solved, but post-create Values[] test array allocation failed (bypass with --SkipTestAfterCreate)\n\n\nT\nRequested number of table elements exceeded representation limits\n\n\nS\nExternal shutdown event received",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>B</span>  <span class='chapter-title'>CLI Flag, Header, and Error Reference</span>"
+    ]
+  },
+  {
+    "objectID": "reference.html#public-header-map-includeperfecthash",
+    "href": "reference.html#public-header-map-includeperfecthash",
+    "title": "Appendix B — CLI Flag, Header, and Error Reference",
+    "section": "B.3 Public header map (include/PerfectHash/)",
+    "text": "B.3 Public header map (include/PerfectHash/)\n\n\n\n\n\n\n\nHeader\nPurpose\n\n\n\n\nPerfectHash/PerfectHashOnlineRawdog.h\nMinimal zero-macro C/C++ API for 32-bit online CHM01 + RawDog JIT\n\n\nPerfectHash/PerfectHashOnlineJit.h\nFull online C/C++ API: 32/64/128-bit keys, Chm01/Chm02/CompactPilot, RawDog & LLVM JIT, LookupExact32/64, CUDA device build & NVRTC export\n\n\nPerfectHash/PerfectHashOnline.h\nConvenience umbrella header including PerfectHashOnlineJit.h\n\n\nPerfectHash/PerfectHashCudaDeviceView.cuh\nNon-owning CUDA C++17 perfecthash::cuda::static_mphf_ref&lt;Key, Stage, SinglePart&gt; device views (staging::none, pilots, table)\n\n\nPerfectHash/PerfectHashOnlineJitCudaRuntime.cuh\nPrecompiled shape-specialized CUDA C++17 Prepare() + Launch() batch lookup plans (unchecked and exact membership)\n\n\nPerfectHash/CompiledPerfectHash.h\nCommon runtime macros and types for offline generated C tables\n\n\nPerfectHash/PerfectHash.h\nFull COM-style core generator interface (PerfectHashContext, PerfectHashTable, PerfectHashKeys, X-macro flag tables)\n\n\nPerfectHash/PerfectHashErrors.h\nPH_E_* and PH_I_* HRESULT status codes\n\n\nPerfectHash/PhString.h / PhString.hpp\nImmutable exact byte-string and prefix tables (examples/string-prefix-perfecthash/include/)",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>B</span>  <span class='chapter-title'>CLI Flag, Header, and Error Reference</span>"
+    ]
+  },
+  {
+    "objectID": "reference.html#deep-dive-engineering-notes-in-docs",
+    "href": "reference.html#deep-dive-engineering-notes-in-docs",
+    "title": "Appendix B — CLI Flag, Header, and Error Reference",
+    "section": "B.4 Deep-dive engineering notes in docs/",
+    "text": "B.4 Deep-dive engineering notes in docs/\nMaintainers and researchers looking for implementation and benchmark details can also consult the standalone notes in the repository’s docs/ directory:\n\nARCHITECTURE.md: High-level component layout across src/PerfectHash, src/PerfectHashCuda, src/CompiledPerfectHashTable, and python/.\ndocs/chm02-cuda-mainline.md: Device Philox screening waves, scratch growth, --CompareGpuAndCpuGraphs, and --CuAttemptShard=R,W semantics.\ndocs/chm02-cache-search.md: Deterministic --FindBestGraph GPU sector experiments and endpoint-true CPU cache-locality scoring math.\ndocs/chm02-fixed-benchmark.md: Fixed-attempt throughput benchmarking methodology.\ndocs/python-cli-and-api.md: Design notes on the ph CLI and perfecthash Python package.\ndocs/packaging.md & docs/release-process.md: Multi-output Conda recipes, PyPI OIDC wheel bundling, and tag-driven release automation.",
+    "crumbs": [
+      "Configuration Advisor",
+      "Appendices",
+      "<span class='chapter-number'>B</span>  <span class='chapter-title'>CLI Flag, Header, and Error Reference</span>"
+    ]
   }
 ]

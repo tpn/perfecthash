@@ -1,0 +1,1493 @@
+# PerfectHash User Guide & Configuration Advisor
+
+> High-performance static, online-JIT (RawDog & LLVM), persistent-mmap, and CUDA GPU perfect hashing library for 32-bit, 64-bit, 128-bit, and byte-string/prefix key sets.
+
+## Machine-Readable Agent Endpoints
+- [Advisor Schema & Decision Tree JSON](https://perfecthash.trent.me/advisor-schema.json): Full 8-question decision tree, pipeline stages, and 12 presets.
+- [Preset Recommendations JSON](https://perfecthash.trent.me/advisor-presets.json): Complete recommendations, footprints, CLI flags, and code snippets.
+- [Full Single-File Documentation Corpus](https://perfecthash.trent.me/llms-full.txt): Concatenated user guide text for LLM context ingestion.
+- Local CLI equivalent: `ph advise --schema` or `ph advise --preset <id> --format json`
+
+## Guide Chapters
+- [Welcome & Task Router](https://perfecthash.trent.me/index.html)
+- [Install and Build Profiles](https://perfecthash.trent.me/install.html)
+- [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
+- [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
+- [Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)](https://perfecthash.trent.me/algorithms.html)
+- [Curated Hash Functions and Odd Seed Rules](https://perfecthash.trent.me/hash-functions.html)
+- [Key Widths and Injective 64/128-bit Downsizing](https://perfecthash.trent.me/key-widths.html)
+- [Pure Perfect Hash vs. Exact Membership Verification](https://perfecthash.trent.me/checked-lookups.html)
+- [Cache-Locality Search (--FindBestGraph)](https://perfecthash.trent.me/cache-locality.html)
+- [Offline CLI and Generated C/C++17/Rust/Binary Artifacts](https://perfecthash.trent.me/offline-codegen.html)
+- [Online Runtime and RawDog / LLVM JIT (C & C++17)](https://perfecthash.trent.me/online-jit.html)
+- [Python CLI (ph) and Programmatic API (build_table)](https://perfecthash.trent.me/python-guide.html)
+- [CUDA GPU Solving and Device Lookups](https://perfecthash.trent.me/cuda-gpu.html)
+- [Byte Strings and Prefix Matching (PhString & PhPrefix)](https://perfecthash.trent.me/strings-and-prefixes.html)
+- [Domain Playbooks and 18 Example Walkthroughs](https://perfecthash.trent.me/playbooks.html)
+- [Agent & Automation Integration](https://perfecthash.trent.me/agent-guide.html)
+- [CLI Flag, Header, and Error Reference](https://perfecthash.trent.me/reference.html)
+
+## Workload Presets (`ph advise --preset <id> --format json`)
+- `compiler-keywords` (Compiler Keywords & Static Dispatch, ~512 keys): Zero-overhead static keyword/opcode index compiled directly into C, C++17, or Rust. [Preset link](https://perfecthash.trent.me/advisor.html?preset=compiler-keywords)
+- `sqlite-dimension-join` (SQLite / Embedded DB Runtime Join, ~31,016 keys): Build an in-memory RawDog JIT table on the fly from a dimension scan and probe batches. [Preset link](https://perfecthash.trent.me/advisor.html?preset=sqlite-dimension-join)
+- `gpu-columnar-join` (GPU Hash Join & Dictionary Remap, ~2,000,000 keys): Zero-copy device CompactPilot build from uint64 GPU columns with single-kernel exact row remap. [Preset link](https://perfecthash.trent.me/advisor.html?preset=gpu-columnar-join)
+- `llm-bpe-tokenizer` (LLM BPE Tokenizer (cl100k / o200k), ~200,000 keys): Static vocabulary longest-prefix scanner using PhPrefix with root bloom filtering. [Preset link](https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer)
+- `llm-inference-routing` (LLM Inference KV-Cache & Adapter Lookup, ~32,768 keys): Shared-memory staged GPU CompactPilot view for ultra-fast block-table and LoRA routing inside CUDA kernels. [Preset link](https://perfecthash.trent.me/advisor.html?preset=llm-inference-routing)
+- `ipv6-xdp-routing` (IPv6 Route & eBPF/XDP Classifier, ~250,000 keys): Injective 128->32 key downsizing with exact 128-bit verification for static RIB/XDP packet classification. [Preset link](https://perfecthash.trent.me/advisor.html?preset=ipv6-xdp-routing)
+- `hft-ticker-routing` (HFT Checked Ticker Routing (CPU), ~16,384 keys): Sub-10ns checked symbol/instrument routing with RawDog JIT over packed 64-bit ticker codes. [Preset link](https://perfecthash.trent.me/advisor.html?preset=hft-ticker-routing)
+- `fpga-verilog-router` (FPGA / ASIC SystemVerilog Lookup, ~4,096 keys): Deterministic fixed-clock-cycle hardware lookup synthesized from offline PerfectHash parameters. [Preset link](https://perfecthash.trent.me/advisor.html?preset=fpga-verilog-router)
+- `hpc-kmer-sparse` (HPC Sparse Matrix & Genomics k-mers, ~10,000,000 keys): 10M+ 64-bit keys using CompactPilot (~2.68 bits/key) with 32-key RawDog software prefetch ring. [Preset link](https://perfecthash.trent.me/advisor.html?preset=hpc-kmer-sparse)
+- `game-engine-cook` (Game Engine 128-bit Asset / ECS Cook, ~500,000 keys): Cook 128-bit asset GUIDs offline with exact membership checks for CPU streaming and GPU shaders. [Preset link](https://perfecthash.trent.me/advisor.html?preset=game-engine-cook)
+- `persistent-columnar-elf` (Persistent Columnar & ELF Symbol Index, ~250,000 keys): Write an immutable CompactPilot + OrderedKeys companion section; readers mmap with zero runtime build. [Preset link](https://perfecthash.trent.me/advisor.html?preset=persistent-columnar-elf)
+- `cache-optimal-offline` (Cache-Locality Tuned Static Table, ~31,016 keys): Offline --FindBestGraph search with endpoint-true cache-line & L2 set-balance scoring on ARM64 or x64. [Preset link](https://perfecthash.trent.me/advisor.html?preset=cache-optimal-offline)
+
+---
+
+# Welcome & Task Router (https://perfecthash.trent.me/index.html)
+
+# Welcome {.unnumbered}
+
+PerfectHash builds fast, static and runtime perfect hash tables over 32-bit, 64-bit, and 128-bit integer key sets as well as arbitrary byte strings and prefixes. Depending on your workload, it can emit zero-dependency C, C++17, Rust, or SystemVerilog source offline; solve and JIT-compile native SIMD routines in memory at runtime via RawDog or LLVM; memory-map persistent zero-copy index files; or construct and probe tables directly on NVIDIA GPUs.
+
+Because PerfectHash spans multiple algorithms (`Chm01`, `Chm02`, `CompactPilot`, `PhString`, `PhPrefix`), sizing modes (`And`, `--UseBipartiteGraph`, `--UseFastRange`), and membership contracts (unchecked `Index(Key)` vs. exact `UINT32_MAX` miss detection), start with the interactive advisor or pick your task directly from the routing table below.
+
+::: {.callout-tip}
+## Not sure which mode or flag combination to use?
+Open the **[Interactive Configuration Advisor](advisor.qmd)** to walk through an 8-step multiple-choice decision tree—or jump straight to 12 workload presets—with live memory-footprint bars, a 6-stage pipeline diagram, and copy-pasteable CLI, C/C++17, Python, CUDA, and CMake snippets.
+
+Coding agents can drive the exact same decision engine via `ph advise --format json`, [`/advisor-schema.json`](advisor-schema.json), or [`/llms.txt`](llms.txt) (@sec-agent-guide).
+:::
+
+## Get started
+
+1. @sec-install: install `tpn-perfecthash` or pick the right CMake build profile (`full`, `online-rawdog-jit`, `PERFECTHASH_USE_CUDA=ON`).
+2. @sec-quickstart: build and query your first table in five minutes from the CLI, Python, or C/C++17.
+3. @sec-advisor: use the interactive decision tree to choose the best layout, hash function, and runtime tier for your exact key domain and cardinality.
+
+## Find your task
+
+| I want to | Recommended mode & surface | Guide |
+|---|---|---|
+| Walk through all PerfectHash options interactively | Configuration Advisor (`ph advise` / web UI) | @sec-advisor |
+| Generate a static C, C++17 header-only, or Rust table at build time | `PerfectHashCreate` / `ph create` (`Chm01`) | @sec-offline-codegen |
+| Build and JIT-compile fast native tables at runtime with zero compiler dependency | `PerfectHashOnlineRawdog.h` / `PerfectHashOnlineJit.h` (RawDog JIT) | @sec-online-jit |
+| Index keys in Python with native C/SIMD speed | `perfecthash.build_table()` / `ph build-online` | @sec-python-guide |
+| Pack millions of 32-bit or full-width 64-bit keys into ~2.68 bits/key | `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` / `pilot_mphf`) | @sec-algorithms |
+| Eliminate $4\times$ power-of-two resizing cliffs or support literal key `0` | `--UseFastRange` (~$2.10N$) or `--UseBipartiteGraph` | @sec-algorithms |
+| Reject non-member queries cleanly (`UINT32_MAX` on miss) | `PhOnlineJitLookupExact32/64` & slot-ordered `OrderedKeys` | @sec-checked-lookups |
+| Index 64-bit or 128-bit keys (UUIDs, IPv6 routes, asset GUIDs) | Automatic 64→32 downsizing, full-width `CompactPilot`, or `PhDownsizeKeys128` | @sec-key-widths |
+| Match static byte strings or longest BPE tokenizer prefixes (`cl100k` / `o200k`) | `PhString` & `PhPrefix` (`PhPrefixLongest`) | @sec-strings-and-prefixes |
+| Solve tables on GPU or run fused GPU hash joins / KV-cache lookups | `Chm02` CUDA solver, `PerfectHashCudaDeviceView.cuh`, `CudaRuntime.cuh` | @sec-cuda-gpu |
+| Spend offline search budget to optimize CPU cache-line or GPU sector locality | `--FindBestGraph` & endpoint-true `--BestCoverageType` predicates | @sec-cache-locality |
+| Memory-map an immutable dictionary or ELF symbol index with zero startup build | `--BinaryOnly` (`.pht1`) or persistent `CompactPilot` image | @sec-playbooks |
+| Synthesize deterministic fixed-clock-cycle hardware lookup logic | Offline `Chm01` + SystemVerilog ROM pipeline | @sec-playbooks |
+| Drive configuration selection from an AI coding agent or automation script | `ph advise --format json`, `window.PerfectHashAdvisor`, `advisor-schema.json` | @sec-agent-guide |
+
+## Architecture at a glance
+
+Every PerfectHash workload flows through six orthogonal decisions:
+
+1. **Key Projection** (@sec-key-widths): native `uint32_t`, automatic 64→32 bit-run/prefix extraction (`DownsizeBitmap`), native full-width `uint64_t`, injective 128-bit `PhDownsizeKeys128` / `PhFoldKey128`, or unpadded byte spans (`PhString` / `PhPrefix`).
+2. **Solver Engine** (@sec-algorithms, @sec-cuda-gpu): SIMD-accelerated CPU `GraphImpl=3` (x64 AVX2/AVX-512 and ARM64 NEON), CPU bucket/pilot solver, multi-wave CUDA `Chm02`, or zero-copy device CUB `CompactPilot` builder.
+3. **Table Layout** (@sec-algorithms): power-of-two `Chm01`/`Chm02` (`And` or `--UseBipartiteGraph`), smooth non-power-of-two `--UseFastRange` (~$2.10N$ vertices), or dense minimal `CompactPilot` (~$2.68$ bits/key).
+4. **Hash / Mixing Primitive** (@sec-hash-functions): the curated 6-hash family (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX`) with odd-seed biasing, or 8-bit pilot seed mixing.
+5. **Lookup & Compilation Tier** (@sec-offline-codegen, @sec-online-jit, @sec-cuda-gpu): ahead-of-time C/C++17/Rust/SystemVerilog, RawDog JIT (scalar, 16-wide SIMD gather, 32-key prefetch ring), LLVM MCJIT, zero-copy `mmap`, or CUDA `static_mphf_ref` / precompiled runtime plans / NVRTC PTX.
+6. **Membership Contract** (@sec-checked-lookups): pure unchecked `Index(Key)` when queries are closed over the build set, or slot-ordered `OrderedKeys` (+ optional 8-bit `Tag8` and `SlotToRowId`) returning `UINT32_MAX` on misses.
+
+---
+
+# Install and Build Profiles (https://perfecthash.trent.me/install.html)
+
+# Install and Build Profiles {#sec-install}
+
+PerfectHash ships both as pre-bundled Python wheels / Conda packages and as a CMake-first C/C++17/CUDA SDK with slim profile targets so downstream applications link only what they need.
+
+## Python package (`tpn-perfecthash`)
+
+The published PyPI distribution is named `tpn-perfecthash` and exposes the `perfecthash` Python module plus the `ph` command-line tool:
+
+```bash
+python -m pip install tpn-perfecthash
+ph --version
+ph advise --list-presets
+```
+
+Bundled platform wheels stage native shared libraries and CLI binaries under `perfecthash/_native/`, so `perfecthash.build_table()` and `ph create` work out of the box without a separate C compiler.
+
+For a local editable source checkout:
+
+```bash
+./scripts/install-python-native-prefix.sh
+export PERFECTHASH_PREFIX="$PWD/.perfecthash-prefix"
+env -u PYTHONPATH uv sync
+```
+
+## Conda packages
+
+The multi-output Conda recipe under `conda/recipe/` separates full CLI tooling from minimal online JIT runtimes:
+
+| Conda package | Contents |
+|---|---|
+| `perfecthash` | Meta-package installing `perfecthash-full` + `perfecthash-python` |
+| `perfecthash-full` | Full native library, `PerfectHashCreate`, `PerfectHashBulkCreate`, and online runtimes |
+| `perfecthash-python` | Python `perfecthash` API and `ph` CLI backed by `perfecthash-full` |
+| `perfecthash-online-rawdog-jit` | Minimal zero-LLVM x64/ARM64 runtime library (`PerfectHashOnlineCore`) |
+| `perfecthash-online-rawdog-and-llvm-jit` | Online runtime with both RawDog JIT and LLVM MCJIT |
+| `perfecthash-online-llvm-jit` | LLVM-only online JIT runtime |
+
+## CMake build profiles
+
+When building from source or embedding PerfectHash via CMake `FetchContent` / `find_package`, select `-DPERFECTHASH_BUILD_PROFILE=<profile>` to match your deployment footprint:
+
+| `PERFECTHASH_BUILD_PROFILE` | Exported CMake targets | Best for |
+|---|---|---|
+| `full` *(default)* | `PerfectHash::PerfectHash`, `PerfectHash::PerfectHashOnline`, `PerfectHash::PerfectHashOnlineCore`, `PerfectHashCreateExe`, `PerfectHashBulkCreateExe` (+ `PerfectHashCuda`, `PerfectHashLLVM` when enabled) | Offline code generation, benchmarks, CUDA builds, and full development |
+| `online-rawdog-jit` | `PerfectHash::PerfectHashOnlineCore` | Smallest embeddable C/C++17 runtime for x86-64 and ARM64 with **no LLVM dependency** |
+| `online-rawdog-and-llvm-jit` | `PerfectHash::PerfectHashOnlineCore`, `PerfectHash::PerfectHashLLVM`, `PerfectHash::PerfectHash` | Runtime A/B comparison between RawDog JIT and LLVM MCJIT |
+| `online-llvm-jit` | `PerfectHash::PerfectHashOnlineCore`, `PerfectHash::PerfectHashLLVM`, `PerfectHash::PerfectHash` | LLVM-only JIT deployments |
+
+::: {.panel-tabset}
+
+## Minimal RawDog Runtime (CPU)
+
+```bash
+cmake -S . -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DPERFECTHASH_ENABLE_TESTS=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install"
+cmake --build build --parallel
+cmake --install build
+```
+
+## Full SDK (CPU + CLI Tools)
+
+```bash
+cmake -S . -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=full \
+  -DPERFECTHASH_ENABLE_LLVM=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install"
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+## Full SDK + CUDA GPU Support
+
+```bash
+cmake -S . -B build-cuda -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=full \
+  -DPERFECTHASH_USE_CUDA=ON \
+  -DCMAKE_CUDA_ARCHITECTURES=native \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install-cuda"
+cmake --build build-cuda --parallel
+cmake --install build-cuda
+```
+
+:::
+
+## Consuming PerfectHash from downstream CMake
+
+PerfectHash supports both `find_package(PerfectHash CONFIG REQUIRED)` against an installed prefix and direct `FetchContent` consumption (when used as a subproject, `PERFECTHASH_ENABLE_TESTS` and `PERFECTHASH_BUILD_EXES` automatically default to `OFF`):
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(my_lookup_service LANGUAGES C CXX)
+
+find_package(PerfectHash CONFIG REQUIRED)
+
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE PerfectHash::PerfectHashOnlineCore)
+```
+
+See `examples/cmake-fetchcontent-consumer` for a complete dual-mode `FetchContent` + `find_package` consumer template.
+
+## Key CMake options
+
+| Option | Default | Effect |
+|---|---|---|
+| `PERFECTHASH_BUILD_PROFILE` | `full` | Selects `full`, `online-rawdog-jit`, `online-rawdog-and-llvm-jit`, or `online-llvm-jit` |
+| `PERFECTHASH_USE_CUDA` | `OFF` | Builds `PerfectHashCuda` (`Chm02` GPU solver and device `CompactPilot` builder) |
+| `PERFECTHASH_ENABLE_RAWDOG_JIT` | `ON` | Enables RawDog native machine-code JIT on x86-64 and ARM64 |
+| `PERFECTHASH_ENABLE_LLVM` | `ON` | Enables LLVM MCJIT backend if an LLVM installation is detected |
+| `PERFECTHASH_ENABLE_NATIVE_ARCH` | `ON` | Enables `-march=native` when no explicit target CPU flag is supplied |
+| `PERFECTHASH_BUILD_EXES` | `ON` (top-level) | Builds `PerfectHashCreate` and `PerfectHashBulkCreate` |
+| `PERFECTHASH_ENABLE_PGO_GENERATE` / `USE` | `OFF` | Two-stage Profile-Guided Optimization builds acrossClang, GCC, and MSVC |
+
+---
+
+# Five-Minute Quickstart (https://perfecthash.trent.me/quickstart.html)
+
+# Five-Minute Quickstart {#sec-quickstart}
+
+You can build and probe a PerfectHash table in three primary ways: in-process from Python, ahead-of-time via the CLI, or in-memory from C/C++17 using RawDog JIT.
+
+## 1. Python in-process (`perfecthash.build_table`)
+
+Use `build_table()` when your keys are already in Python lists, `array('I')` / `array('Q')`, or `memoryview` / NumPy buffers:
+
+```python
+from perfecthash import build_table
+
+keys = [101, 205, 309, 412, 518, 623, 729, 834]
+
+# Low-latency CHM01 table with Lemire FastRange bipartite sizing
+with build_table(
+    keys,
+    algorithm="chm01",
+    hash_function="MultiplyShiftR",
+    fast_range=True,
+) as table:
+    print("slot for 518:", table.index(518))
+    print("batch slots:", table.index_many(keys))
+    print(f"{table.bits_per_key:.2f} bits/key ({table.table_size_bytes} bytes)")
+
+# Dense [0, N) Minimal Perfect Hash (~2.68 bits/key) for 32-bit or full 64-bit keys
+keys64 = [0x9E3779B97F4A7C15 ^ i for i in range(10_000)]
+with build_table(
+    keys64,
+    algorithm="pilot_mphf",
+    key_size_bytes=8,
+    prefetch=True,
+) as mphf:
+    slots = mphf.index_many(keys64)
+    assert sorted(slots) == list(range(len(keys64)))
+```
+
+## 2. Offline CLI code generation (`PerfectHashCreate` / `ph create`)
+
+Offline generation reads a binary `.keys` file (sorted little-endian `uint32_t` or `uint64_t` values) and emits standalone C, header-only C++17, Rust, Python, and CUDA files:
+
+```python
+# Create a sample little-endian uint32 .keys file
+from array import array
+from pathlib import Path
+
+Path("sample.keys").write_bytes(array("I", sorted([3, 7, 15, 31, 63, 127, 255, 511])).tobytes())
+```
+
+::: {.panel-tabset}
+
+## Native C CLI
+
+```bash
+PerfectHashCreate sample.keys out \
+  Chm01 MultiplyShiftRX And 0 \
+  --GraphImpl=3 --IndexOnly
+```
+
+## Python Wrapper CLI (`ph`)
+
+```bash
+# Preview the exact translated C command with --emit-c-argv or --dry-run
+ph create sample.keys out \
+  --hash-function MultiplyShiftRX \
+  --graph-impl 3 \
+  --dry-run
+
+# Or build and verify an online table directly from sample.keys
+ph build-online sample.keys --algorithm chm01 --hash-function MultiplyShiftRX
+```
+
+:::
+
+The `out/` directory receives self-contained generated artifacts including `<Name>.c`, `<Name>.h`, `<Name>_CppHeaderOnly.hpp`, Rust `Cargo.toml` + `src/lib.rs`, `<Name>.pht1` binary table data, and CMake/Makefile test and benchmark targets (@sec-offline-codegen).
+
+## 3. C / C++17 in-memory RawDog JIT (`PerfectHashOnlineJit.h`)
+
+Link `PerfectHash::PerfectHashOnlineCore` (`-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit`) to construct and JIT-compile tables at runtime with zero external compiler or LLVM dependency:
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include <assert.h>
+#include <stdint.h>
+
+int main(void) {
+    static const uint32_t Keys[] = {0u, 17u, 42u, 99u, 256u, 1024u, 4096u, 65535u};
+    const size_t Count = sizeof(Keys) / sizeof(Keys[0]);
+    uint32_t Slots[8] = {0};
+
+    PH_ONLINE_JIT_CONTEXT *Ctx = NULL;
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+
+    int32_t Hr = PhOnlineJitOpen(&Ctx);
+    assert(Hr >= 0);
+
+    // FASTRANGE implies bipartite vertex splitting, safely supporting literal key 0.
+    Hr = PhOnlineJitCreateTable32Ex(
+        Ctx,
+        PhOnlineJitHashMultiplyShiftR,
+        Keys,
+        Count,
+        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+        &Table
+    );
+    assert(Hr >= 0);
+
+    // Emit native x86-64 (AVX2/AVX-512) or ARM64 (NEON) machine code.
+    Hr = PhOnlineJitCompileTable(
+        Ctx,
+        Table,
+        PhOnlineJitBackendRawDogJit,
+        16,
+        PhOnlineJitMaxIsaAuto
+    );
+    assert(Hr >= 0);
+
+    Hr = PhOnlineJitIndex32Batch(Table, Keys, Count, Slots);
+    assert(Hr >= 0);
+
+    PhOnlineJitReleaseTable(Table);
+    PhOnlineJitClose(Ctx);
+    return 0;
+}
+```
+
+## 4. Ask `ph advise` for your workload
+
+Before tuning flags manually, run the built-in advisor from the terminal—or open @sec-advisor in your browser—to get a tailored command and code recipe:
+
+```bash
+ph advise --preset gpu-columnar-join --key-count 5000000
+ph advise --key-domain u128-wide --membership checked-exact --format json
+```
+
+---
+
+# Interactive Configuration Advisor (https://perfecthash.trent.me/advisor.html)
+
+# Interactive Configuration Advisor {#sec-advisor}
+
+Walk through the 8 multiple-choice questions below—or pick one of the **12 Workload Presets**—to find the recommended PerfectHash algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust the **Distinct Keys** slider to see live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
+
+```{=html}
+<div data-ph-advisor></div>
+<div class="ph-advisor-fallback">
+  <p><strong>JavaScript is disabled or unavailable.</strong> You can run the exact same decision engine from the terminal with <code>ph advise</code> (see <a href="agent-guide.html">Agent &amp; Automation Integration</a>) or consult the static decision summary below:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Workload</th>
+        <th>Recommended Mode</th>
+        <th>Key Flags / API</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Static 32-bit IDs / keywords (&le;16K keys, non-zero)</td>
+        <td>Offline <code>Chm01</code> + <code>MultiplyShiftRX</code> + <code>And</code></td>
+        <td><code>PerfectHashCreate keys.keys out Chm01 MultiplyShiftRX And 0 --IndexOnly</code></td>
+      </tr>
+      <tr>
+        <td>32-bit keys including <code>0</code> or &gt;16K keys avoiding 4x power-of-two cliffs</td>
+        <td><code>Chm01</code> + <code>--UseFastRange</code> (bipartite, ~2.10N, <code>Assigned16</code> up to 65,536 keys)</td>
+        <td><code>--UseFastRange</code> / <code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code></td>
+      </tr>
+      <tr>
+        <td>Full-entropy 64-bit keys or smallest footprint (~2.68 bits/key)</td>
+        <td>Online <code>CompactPilot</code> (<code>PilotMphf</code>)</td>
+        <td><code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code> / <code>build_table(..., algorithm="pilot_mphf")</code></td>
+      </tr>
+      <tr>
+        <td>128-bit keys (UUIDs, IPv6, asset GUIDs)</td>
+        <td>Injective 128&rarr;32/64 downsizing + exact 128-bit check</td>
+        <td><code>PhDownsizeKeys128</code> + <code>OrderedKeys128[Slot] == Key</code></td>
+      </tr>
+      <tr>
+        <td>Byte strings or BPE tokenizer prefixes</td>
+        <td><code>PhString</code> / <code>PhPrefix</code></td>
+        <td><code>PhStringCreate</code> + <code>PhStringFind</code> / <code>PhPrefixLongest</code></td>
+      </tr>
+      <tr>
+        <td>GPU device columns &amp; CUDA kernel joins</td>
+        <td>Zero-copy CUDA <code>CompactPilot</code> + <code>static_mphf_ref</code></td>
+        <td><code>PhOnlineJitCreateTableFromDeviceKeys64Ex</code> + <code>PerfectHashCudaDeviceView.cuh</code></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+```
+
+## Reading the advisor outputs
+
+- **6-Stage Execution Pipeline**: Highlights the active choice across *Key Projection*, *Solver Engine*, *Table Layout*, *Hash / Mixer*, *Lookup Tier*, and *Membership Check*. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.
+- **Memory Footprint & Cache Residency**: Compares your active layout against `CHM Power-of-Two (And)`, `CHM Bipartite FastRange (~2.10N)`, and `CompactPilot MPHF (~2.68 bits/key)` at your exact key count. Try clicking **`65,537 (2^16+1 cliff)`** in the quick-pick bar to observe how `--UseFastRange` and `CompactPilot` avoid the $4\times$ power-of-two jump from `uint16_t` to `uint32_t` vertices.
+- **Shareable URLs & Agent Automation**: Every selection updates the page URL query parameters (`?preset=...&lifecycle=...&keys=...`) and serializes the full structured recommendation into `#ph-advisor-output` (and `window.PerfectHashAdvisor.getState()`). Terminal agents can query the identical engine via `ph advise --format json` (@sec-agent-guide).
+
+---
+
+# Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot) (https://perfecthash.trent.me/algorithms.html)
+
+# Algorithms and Table Layouts {#sec-algorithms}
+
+PerfectHash provides two complementary algorithm families—2-part acyclic hypergraphs (**CHM**: `Chm01` on CPU, `Chm02` on CUDA) and bucket-pilot minimal perfect hashing (**`CompactPilot`** / `PilotMphf`)—plus three CHM vertex-sizing modes (`And`, `Bipartite`, and `FastRange`).
+
+## Side-by-side comparison
+
+| Layout | Output slot range | Typical index size | Supports key `0`? | Native full-width `uint64_t`? | Best when |
+|---|---|---|---|---|---|
+| `Chm01` / `Chm02` Classic (`And`) |Order-preserved `[0, N)` (or `[0, 2^k)`) | $2 \times \text{pow2}(N)$ elements (`uint16_t` $\le 16\text{K}$ keys, else `uint32_t`) | Only if `0` does not self-loop | Via $\le 32$-bit downsizing | Small static tables ($\le 16,384$ non-zero keys) needing ~6-cycle scalar latency |
+| `Chm01` / `Chm02` `--UseBipartiteGraph` | Order-preserved `[0, N)` | $2 \times \text{pow2}(N)$ elements | **Yes** | Via $\le 32$-bit downsizing | Power-of-two masking where literal `0` can appear or odd cycles/self-loops hurt solve rate |
+| `Chm01` / `Chm02` `--UseFastRange` | Order-preserved `[0, N)` | $\approx 2.10 N$ elements (`uint16_t` up to **$65,536$ keys**, else `uint32_t`) | **Yes** (implies bipartite) | Via $\le 32$-bit downsizing | General CHM default above 16K keys; eliminates $4\times$ power-of-two memory cliffs |
+| `CompactPilot` (`PilotMphf`) | Dense minimal `[0, N)` | **~2.65–2.68 bits/key** (`uint8_t Pilots[]` + `uint32_t Remap[]`) | **Yes** | **Yes** (full 64-bit entropy) | Large key sets, full-entropy 64-bit keys, GPU shared-memory/L2 tables, and persistent `mmap` |
+
+: PerfectHash table layouts and trade-offs. {#tbl-algorithms}
+
+## Acyclic 2-graph CHM (`Chm01` and `Chm02`)
+
+In a CHM perfect hash table, each key $x$ hashes to two vertices $(v_1(x), v_2(x))$ representing an undirected edge labeled with $x$'s desired output index. If the resulting $N$-edge graph is **acyclic**, a simple tree traversal assigns vertex values `Assigned[]` such that:
+
+$$
+\text{Index}(x) = (\text{Assigned}[v_1(x)] + \text{Assigned}[v_2(x)]) \bmod M
+$$
+
+Every lookup executes two independent array loads with zero pointer chasing and zero data-dependent branches.
+
+- **`Chm01` (`--GraphImpl=3`, default)** solves graphs on the CPU using vectorized key-hashing kernels (`GraphHashKeys` in x86-64 AVX2/AVX-512 and ARM64 NEON) and automatic 16-bit `USHORT` graph state (`Hash16`) whenever vertex counts fit in 16 bits.
+- **`Chm02`** solves the exact same table representation on NVIDIA GPUs using device Philox RNG waves (`IsAcyclic`, `Assign`, `Verify` on GPU), screening up to 128 candidate graphs per device per wave and supporting multi-process fleet sharding via `--CuAttemptShard=R,W` (@sec-cuda-gpu).
+
+### Classic `And` vs. `--UseBipartiteGraph`
+
+In classic CHM (`And` without bipartite partitioning), $v_1$ and $v_2$ both draw from $[0, V)$. Two subtleties follow:
+
+1. **Literal key `0`**: Purely multiplicative/shift/rotate hashes map `0` to `(0, 0)`, creating an immediate self-loop ($v_1 == v_2$).
+2. **`Assigned16` boundary**: Because internal `GraphImpl=3` reserves sentinel `USHORT` values above `65,534`, power-of-two `And` uses 2-byte `uint16_t` assignments up to $V = 32,768$ ($N \le 16,384$ keys), jumping to 4-byte `uint32_t` assignments at $N = 16,385$.
+
+Adding **`--UseBipartiteGraph`** (`--Bipartite`, or `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`) splits the vertex array into two disjoint halves:
+
+$$
+v_1(x) \in [0, V/2), \qquad v_2(x) \in [V/2, V)
+$$
+
+Self-loops ($v_1 == v_2$) and odd-length cycles become structurally impossible, and literal key `0` maps cleanly to edge `(0, V/2)` across all six curated hash functions with zero extra scalar lookup instructions.
+
+### Eliminating power-of-two cliffs with `--UseFastRange`
+
+Power-of-two sizing suffers a sharp **$4\times$ memory cliff** right past powers of two. At $N = 65,537 = 2^{16} + 1$ keys:
+
+- Classic `And` rounds up to $2^{17} = 131,072$, doubles to $V = 262,144$ vertices, and widens from `uint16_t` to `uint32_t`—jumping from **128 KiB** (at 16K keys) / **512 KiB** (at 65,536 keys) to **1,024 KiB** (`128 bits/key`).
+- **`--UseFastRange`** (`--FastRange`, or `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE`) replaces power-of-two bitmasks with Lemire's `FastRange32` high-multiply range reduction:
+  $$
+  v_1(x) = \left\lfloor \frac{h_1(x) \cdot (V/2)}{2^{32}} \right\rfloor, \qquad v_2(x) = \frac{V}{2} + \left\lfloor \frac{h_2(x) \cdot (V/2)}{2^{32}} \right\rfloor
+  $$
+  where $V \approx 2.10 N$. It grows smoothly with $N$ and uses modular `uint16_t` / `uint32_t` direct-sum assignment—extending 2-byte `Assigned16` tables all the way to **$N = 65,536$ keys** (~269 KiB) and holding $N = 65,537$ to ~538 KiB instead of 1,024 KiB.
+
+::: {.callout-note}
+`--UseFastRange` automatically implies `--UseBipartiteGraph`, so literal key `0` is always supported.
+:::
+
+## Minimal bucket-pilot hashing (`CompactPilot` / `PilotMphf`)
+
+When your table exceeds L2/L3 cache—or your keys are full-entropy 64-bit integers whose separating bits cannot fit into a 32-bit CHM projection—select **`CompactPilot`** (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` in C/C++, `algorithm="pilot_mphf"` in Python, or `PhOnlineJitCreateTableFromDeviceKeys*Ex` on CUDA):
+
+1. Keys partition across shards and hash into small variable-density buckets sorted from largest to smallest.
+2. For each bucket $b$, the solver finds an 8-bit **`uint8_t Pilot`** value (`Pilots[b]`) that mixes with the key hash to land every key in $b$ on an unclaimed slot in $[0, S)$ ($S \approx 1.01 N$).
+3. The few keys landing in $[N, S)$ are redirected back into unused holes in $[0, N)$ through a tiny `uint32_t Remap[]` array.
+
+The resulting packed table (`Remap[]` followed immediately by `Pilots[]`) consumes only **~2.65–2.68 bits/key**:
+
+- **1,000,000 keys** take **~335 KiB** (comfortably inside a single CPU core's L2 cache or a GPU's L2 cache, vs. 8–16 MiB for a CHM `uint32_t` array).
+- **Slot ordinals** are a dense permutation of $[0, N)$, Note that `CompactPilot` slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense `SlotToRowId[Slot]` column (built automatically on GPU with `PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID`, or supplied in `PH_ONLINE_JIT_VERIFY.Rows` on CPU; see @sec-checked-lookups).
+
+---
+
+# Curated Hash Functions and Odd Seed Rules (https://perfecthash.trent.me/hash-functions.html)
+
+# Curated Hash Functions and Seed Rules {#sec-hash-functions}
+
+PerfectHash standardizes on a curated family of **six** multiplicative, shift, rotate, and xorshift hash functions (`IsGoodPerfectHashHashFunctionId()` in `include/PerfectHash/PerfectHash.h`). Every member of this set is supported across offline codegen, CPU SIMD solving (`GraphImpl=3` AVX2/AVX-512 and ARM64 NEON), RawDog JIT, LLVM JIT, Python, and CUDA `Chm02`.
+
+## The curated six-hash set
+
+| Hash function | Seeds | Core arithmetic per vertex | When to choose it |
+|---|---:|---|---|
+| `MultiplyShiftR` | 3 | `((Key * Seed) >> Shift) & HashMask` (or `FastRange32`) | **Default general-purpose choice** for both `FastRange` and `And` across CPU and CUDA |
+| `MultiplyShiftRX` | 3 | `(Key * Seed) >> Shift` (shift absorbs mask width) | **Fastest scalar `And` lookup** (~6 cycles, 8 uops on x86-64) for small/medium power-of-two tables |
+| `Mulshrolate2RX` | 3 | `( Ror32(Key * Seed1, R1) * ... ) >> Shift` (rotate + multiply) | **Best first step-up** for structured, low-entropy, or downsized 64/128-bit keys and `FastRange` |
+| `Mulshrolate4RX` | 5 | Additional rotate-multiply mixing stage (5 seeds) | Stubborn key sets where avoiding a $2\times$ table resize saves cache misses |
+| `XorShiftMultiplyRX` | 3 | `(((Key ^ (Key >> S)) * Seed) >> Shift)` | Clustered sequential/stride integer IDs where high-to-low avalanche before multiply helps |
+| `MultiplyXorShiftMultiplyRX` | 5 | Two-multiply xorshift finalizer (5 seeds) | Maximum 32-bit avalanche on adversarial bit patterns before permitting a table resize |
+
+: Curated PerfectHash functions (`GOOD_HASH_FUNCTIONS`). {#tbl-hash-functions}
+
+::: {.callout-tip}
+## ALU cycles vs. table resizes
+For L1-resident tables ($\le 4\text{K}$ keys), `MultiplyShiftRX` and `MultiplyShiftR` win by shaving 1–2 ALU instructions. Once a table crosses L1/L2 boundaries, avoiding a $2\times$ table resize is worth far more than 1–2 ALU cycles—if `MultiplyShiftR` needs a resize on a structured key set, try `Mulshrolate2RX` or `Mulshrolate4RX` (or switch to `--UseFastRange`).
+:::
+
+## Scalar lookup anatomy
+
+In generated C/C++17 and RawDog JIT code, all seeds, shifts, and masks are baked as immediate instruction constants rather than memory-loaded struct fields:
+
+::: {.panel-tabset}
+
+## `MultiplyShiftRX` (`And`)
+
+```c
+uint32_t Index(uint32_t Key) {
+    uint32_t Vertex1 = (Key * SEED1) >> SHIFT;
+    uint32_t Vertex2 = (Key * SEED2) >> SHIFT;
+    return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;
+}
+```
+
+## `MultiplyShiftR` (`FastRange` Bipartite)
+
+```c
+uint32_t Index(uint32_t Key) {
+    uint32_t H1 = (Key * SEED1) >> SEED3_BYTE1;
+    uint32_t H2 = (Key * SEED2) >> SEED3_BYTE2;
+    uint32_t Vertex1 = (uint32_t)(((uint64_t)H1 * HALF_VERTICES) >> 32);
+    uint32_t Vertex2 = HALF_VERTICES + (uint32_t)(((uint64_t)H2 * HALF_VERTICES) >> 32);
+    return (uint32_t)((uint16_t)(Assigned[Vertex1] + Assigned[Vertex2]));
+}
+```
+
+## `XorShiftMultiplyRX`
+
+```c
+uint32_t Index(uint32_t Key) {
+    uint32_t Mixed = Key ^ (Key >> SEED3_BYTE2);
+    uint32_t Vertex1 = (Mixed * SEED1) >> SEED3_BYTE1;
+    uint32_t Vertex2 = (Mixed * SEED2) >> SEED3_BYTE1;
+    return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;
+}
+```
+
+:::
+
+## Odd multiplicative seeds and shift normalization
+
+Even 32-bit multipliers lose low-bit bijectivity modulo $2^{32}$, and degenerate shift/rotate counts (`0` or $\ge 32$) either waste attempts or trigger undefined C shift widths. By default, PerfectHash normalizes candidate RNG draws before hashing:
+
+1. **Odd multipliers**: Multiplicative seeds are forced odd (`Seed |= 1`), with automatic even-attempt singly-even alternation on classic non-bipartite `MultiplyShiftRX` / equal-shift `MultiplyShiftR` & `Mulshrolate2RX` so key `0x80000000` cannot lock into a fixed-point self-loop.
+2. **Valid shift/rotate ranges**: Shift and rotate bytes in `Seed3` (and `Seed4`/`Seed5` for 5-seed hashes) are normalized into valid non-trivial ranges (`1..31` for rotational/xorshift hashes and `FastRange` `MultiplyShiftR`; `0..HashShift` for power-of-two `MultiplyShiftR`).
+3. **Periodic raw fallback**: After 64 attempts at a given size, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.
+
+You only need `--DisableOddSeeds` (`--UseRawSeeds` / `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`) when reproducing historical pre-2026 seed streams or running A/B solver experiments.
+
+---
+
+# Key Widths and Injective 64/128-bit Downsizing (https://perfecthash.trent.me/key-widths.html)
+
+# Key Widths and Injective Downsizing {#sec-key-widths}
+
+PerfectHash handles 32-bit, 64-bit, and 128-bit integer keys. Choosing the right representation depends on how many **discriminative bits** are needed to separate every distinct member of your build set $S$.
+
+::: {.callout-important}
+## Downsizing is an injective projection on $S$, not a membership proof
+An injective projection guarantees $p(k_1) \neq p(k_2)$ for all distinct build keys $k_1, k_2 \in S$. An arbitrary **non-member** key $q \notin S$ can still project to the same 32-bit or 64-bit value as a valid member (`alias`). Whenever queries are not restricted to $S$, verify the **original full-width key** (`uint64_t` or `PH_KEY128`) at the returned slot (@sec-checked-lookups).
+:::
+
+## Width decision matrix
+
+| Input key width | Entropy / bit structure | Best path | Primary API / Flag |
+|---|---|---|---|
+| `uint32_t` (4 B) | No literal `0` | Native 32-bit CHM (`And` or `FastRange`) or `CompactPilot` | Default (`KeySizeInBytes=4`) |
+| `uint32_t` (4 B) | May contain literal `0` | `--UseBipartiteGraph`, `--UseFastRange`, or `CompactPilot` | `--UseFastRange` / `FASTRANGE` |
+| `uint64_t` (8 B) | $\le 32$ separating bits (pointers, packed tickers, structured IDs) | Automatic 64→32 bit-run or parallel-prefix downsizing into CHM | `--KeySizeInBytes=8` / `PhOnlineJitCreateTable64Ex` |
+| `uint64_t` (8 B) | $> 32$ separating bits (random 64-bit hashes, k-mers, dense IDs) | Native full-width 64-bit **`CompactPilot`** (no downsizing needed!) | `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` / `PhOnlineJitCreateTableFromDeviceKeys64Ex` |
+| `PH_KEY128` (16 B) | UUIDs, IPv6 routes, 128-bit asset GUIDs | `PhDownsizeKeys128` onto 32 bits (CHM) or 64 bits (`CompactPilot`) | `PhDownsizeKeys128` + `OrderedKeys128` check |
+
+## Automatic 64-bit to 32-bit downsizing
+
+When you load 64-bit keys into CHM (`--KeySizeInBytes=8`, `--TryInferKeySizeFromKeysFilename` on `*64.keys`, or `PhOnlineJitCreateTable64Ex` without `COMPACT_PILOT`), the key loader automatically searches for a `uint64_t DownsizeBitmap` with at most 32 set bits that keeps every key distinct:
+
+1. If the bitwise OR of all keys already has `popcount <= 32`, that mask is used directly.
+2. Otherwise, constant bits across the set are dropped and separating bit positions between sorted neighbors are selected (joining adjacent bit runs where budget permits and avoiding introducing an unnecessary zero projection).
+3. At lookup time:
+   - **CPU x86-64 / ARM64**: RawDog and LLVM JIT emit `PEXT` (BMI2) or compact shift-mask bit-run extraction (`Index64`).
+   - **CUDA (`PerfectHashOnlineJitCudaRuntime.cuh`)**: `Prepare()` specializes the kernel template by exact contiguous bit-run count (`EXTRACTION::Runs1` through `Runs4`) or parallel prefix compaction (`EXTRACTION::Prefix`), avoiding loop overhead on GPU.
+
+::: {.callout-note}
+Because bit extraction can map a non-zero 64-bit key to `0u`, prefer `--UseBipartiteGraph` or `--UseFastRange` whenever building CHM tables over downsized 64-bit keys. To force native full-width 64-bit hashing without downsizing, use `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` or `--DisableImplicitKeyDownsizing` where supported).
+:::
+
+## Full-width 64-bit keys with `CompactPilot`
+
+Random or cryptographic 64-bit keys with $N \gtrsim 2^{16}$ frequently require more than 32 bits to separate all pairs (by the birthday bound). Rather than failing with projection exhaustion, **`CompactPilot`** hashes all 64 bits natively:
+
+- **CPU**: `PhOnlineJitCreateTable64Ex(..., PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table)` or Python `build_table(keys64, algorithm="pilot_mphf", key_size_bytes=8)`.
+- **GPU**: `PhOnlineJitCreateTableFromDeviceKeys64Ex(d_keys64, count, &opts, &gpu_table)` + `perfecthash::cuda::static_mphf_ref<uint64_t>`.
+
+## 128-bit wide keys (`PH_KEY128` and `PhDownsizeKeys128`)
+
+Represent 128-bit keys as two little-endian `uint64_t` numeric words (`PH_KEY128{Low, High}`; decode big-endian network bytes such as IPv6 addresses into host `uint64_t` limbs first so adjacent prefixes stay numerically ordered).
+
+`PhDownsizeKeys128` plans an injective projection onto `OutputBits` (`32` for CHM or `64` for `CompactPilot`):
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+PH_DOWNSIZE_PLAN128 Plan = {0};
+// Try 32-bit projection first for CHM; retry with OutputBits = 64 + CompactPilot if exhausted.
+int32_t Hr = PhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, Projected32);
+if (Hr == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
+    Hr = PhDownsizeKeys128(Ctx, Keys128, Count, 64, &Plan, Projected64);
+}
+```
+
+How `PhDownsizeKeys128` chooses a plan:
+
+1. **Bitmask extraction (`Plan.Seed == 0`)**: Tries varying-bit and neighbor-MSB masks across `Mask.Low` and `Mask.High` (`LowBits = popcount(Mask.Low)`).
+2. **Verified seeded 64-bit fold (`Plan.Seed != 0`)**: When masks exceed the bit budget, tests seeded `PhFoldKey128(Key, Seed)` mixes (`__host__ __device__` identical arithmetic on CPU and CUDA) and verifies zero collisions across all `Count` build keys before returning success.
+
+On GPU, `PhOnlineJitCreateTableFromDeviceKeys128Ex` accepts the resulting `PH_DOWNSIZE_PLAN128`, rejects any device duplicate/collision, and populates `OrderedKeys` (16 bytes/key) for exact 128-bit device verification (`examples/downsize-64-128`, `examples/networking-ipv6-xdp`, `examples/game-engine-lookups`).
+
+---
+
+# Pure Perfect Hash vs. Exact Membership Verification (https://perfecthash.trent.me/checked-lookups.html)
+
+# Pure Perfect Hash vs. Exact Membership {#sec-checked-lookups}
+
+A **perfect hash function** $f : S \to [0, M)$ guarantees no collisions among members of the build set $S$. However, $f$ is still a total arithmetic function over all $2^{32}$ or $2^{64}$ integers: **given a non-member $q \notin S$, an unchecked `Index(q)` returns whichever slot $f(q)$ computes**, aliasing a member slot or an unassigned slot.
+
+Deciding between **unchecked pure lookup** and **checked exact membership** is the second step in @sec-advisor because it determines whether you store a verification key array alongside the index.
+
+## When unchecked `Index(Key)` is safe
+
+Use unchecked `Index()` (`--IndexOnly`, `PhOnlineJitIndex32`, `PhOnlineJitIndex32Batch`, `table.index()`, or `static_mphf_ref::index()`) **only** when upstream logic guarantees every queried key belongs to $S$:
+
+- Pre-validated enum, opcode, or AST node dispatch tables.
+- Foreign-key joins where referential integrity guarantees every fact-table key exists in the dimension table.
+- Internal state machines or dense ID remaps over a closed domain.
+
+Unchecked tables require **zero** key storage (`0` verification bytes/key).
+
+## How exact membership works (`UINT32_MAX` on miss)
+
+To reject arbitrary non-member queries (and any downsize-projection aliases from @sec-key-widths), store the original full-width build keys in **slot order** (`OrderedKeys`), so that for every member $k \in S$:
+
+$$
+\text{OrderedKeys}[\text{Index}(k)] = k
+$$
+
+At query time, compute `Slot = Index(Query)`, compare `OrderedKeys[Slot] == Query` at the **original** key width, and return `Slot` (or `SlotToRowId[Slot]`) on match and **`UINT32_MAX`** (`0xFFFFFFFFu`) on mismatch.
+
+::: {.callout-warning}
+## Slot order vs. input order
+- For **sorted CHM** tables (`Chm01`/`Chm02` without re-ordering), `Index(k)` preserves the input array rank (`0..N-1`), so `OrderedKeys` equals your sorted build keys array.
+- For **`CompactPilot`** (`PilotMphf`), slots in `[0, N)` are assigned by bucket-pilot placement and **differ** from input array order! Always populate `OrderedKeys` by scattering each build key `k = InputKeys[row]` into `Slot = Index(k)`:
+  ```c
+  OrderedKeys[Slot] = InputKeys[Row];
+  SlotToRowId[Slot] = (uint32_t)Row;
+  ```
+:::
+
+## Pipelined CPU exact batch lookup (`PhOnlineJitLookupExact32` / `64`)
+
+`PerfectHashOnlineJit.h` provides `PhOnlineJitLookupExact32` and `PhOnlineJitLookupExact64`, which pipeline hash slot computation, software prefetching, optional 8-bit tag filtering, and full-width key comparison across batches:
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+// Prepare slot-ordered verification arrays once after compiling Table:
+for (size_t Row = 0; Row < Count; ++Row) {
+    uint32_t Slot = 0;
+    PhOnlineJitIndex64(Table, BuildKeys[Row], &Slot);
+    OrderedKeys[Slot] = BuildKeys[Row];
+    SlotToRowId[Slot] = (uint32_t)Row;
+    Tags[Slot] = PH_ONLINE_JIT_TAG8(BuildKeys[Row]); // optional 1-byte prefilter
+}
+
+PH_ONLINE_JIT_VERIFY Verify = {0};
+Verify.SizeOfStruct = sizeof(Verify);
+Verify.NumberOfSlots = Count;
+Verify.Keys = OrderedKeys;
+Verify.Rows = SlotToRowId; // omit (NULL) to return Slot directly instead of Row
+Verify.Tags = Tags;        // optional: filters misses before 8-byte key load
+
+int32_t Hr = PhOnlineJitLookupExact64(
+    Table,
+    ProbeKeys,
+    ProbeCount,
+    &Verify,
+    OutRows // receives Row (0..Count-1) on hit, or UINT32_MAX on miss
+);
+```
+
+### Choosing among the three `PH_ONLINE_JIT_VERIFY` layouts
+
+| `PH_ONLINE_JIT_VERIFY` fields populated | What `OutRows[i]` receives on hit | Best memory trade-off |
+|---|---|---|
+| `Keys` only (`Rows = NULL`, `Entries = NULL`) | `Slot` (`0..N-1`) | Lowest memory ($4N$ or $8N$ bytes); ideal when payload arrays are already stored in slot order |
+| `Keys` + `Rows` (`Entries = NULL`) | `Rows[Slot]` (original input ordinal) | Best when **most queries miss**, Especially with `Tags = PH_ONLINE_JIT_TAG8(K)`—`Rows[Slot]` is touched only after `Keys[Slot]` matches |
+| `Entries` only (`PH_ONLINE_JIT_ENTRY32` / `ENTRY64`) | `Entries[Slot].Row` | Best when **most queries hit**: interleaved `{Key, Row}` occupies a single cache line instead of two separate arrays |
+
+For single 64-bit scalar queries without batch setup, `PhOnlineJitFind64(Table, Key, OrderedKeys, &Index)` performs an immediate checked lookup and writes `UINT32_MAX` on miss.
+
+## GPU exact membership
+
+Both CUDA lookup surfaces support exact membership natively:
+
+- **Device `CompactPilot` (`PerfectHashCudaDeviceView.cuh`)**: Pass `PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID` in `PH_ONLINE_JIT_CUDA_BUILD_OPTIONS.Flags`. The device builder materializes `OrderedKeys` and `SlotToRowId` directly on GPU in one pass without host copies (`examples/cpp-cuda-device-view-join-remap`).
+- **Detached CHM / Pilot Runtime (`PerfectHashOnlineJitCudaRuntime.cuh`)**: Pass `d_ordered_build_keys` as the 5th argument to `perfecthash::cuda::Launch(Plan, d_table, d_probes, d_out, d_ordered_build_keys, stream)`. `Launch()` automatically dispatches `Plan.MembershipKernel` and writes `UINT32_MAX` for misses.
+
+---
+
+# Cache-Locality Search (--FindBestGraph) (https://perfecthash.trent.me/cache-locality.html)
+
+# Cache-Locality Search (`--FindBestGraph`) {#sec-cache-locality}
+
+Many distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in **`--FirstGraphWins`** mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.
+
+When you build a static table offline and query it millions or billions of times, **`--FindBestGraph`** continues solving across an attempt or improvement budget and retains the graph that optimizes a hardware cache-locality predicate (`--BestCoverageType`).
+
+::: {.callout-note}
+## Minimum key-count threshold
+Tables with fewer than 512 keys occupy only a handful of 64-byte cache lines, so cache-packing variance is negligible. `--FindBestGraph` automatically falls back to `--FirstGraphWins` below `--MinNumberOfKeysForFindBestGraph=512` unless you lower that threshold explicitly.
+:::
+
+## Endpoint-true CPU locality objectives (`Chm01`)
+
+Every CHM lookup `Assigned[v1(x)] + Assigned[v2(x)]` reads **both** vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (`HighestScore`, `HighestNumberOfEmptyCacheLines`) ignored. For `Chm01` CPU workloads (without `--KeysSubset`), prefer the **endpoint-true** predicates evaluated directly over `VertexPairs` on 64-byte cache lines:
+
+| `--BestCoverageType` | Target probe pattern | What it optimizes |
+|---|---|---|
+| `HighestHardwareLocalityScore` | **General & skewed/Zipfian CPU probes** *(recommended default)* | Combines same-line coalescing, 256-key window reuse, and empty lines with an L2 set-access $\chi^2$ imbalance penalty to prevent cache-set pile-ups |
+| `LowestWindowedEndpointCacheLines` | **Sequential / clustered key streams** | Minimizes mean distinct 64B cache lines touched across sliding 256-key windows (stride 128); terminates early if the theoretical per-window floor is reached |
+| `LowestNumberOfEndpointUsedCacheLines` | **Working-set footprint pressure** | Minimizes total distinct 64B cache lines touched across all `{v1(x), v2(x)}` endpoints |
+| `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` | **Non-bipartite `And` point lookups** | Maximizes keys whose two vertex loads land in the **same** 64B cache line (1 cache miss instead of 2 on cold probes) |
+
+: Endpoint-true CPU cache-locality objectives. {#tbl-endpoint-objectives}
+
+::: {.callout-warning}
+## Same-cache-line objective vs. Bipartite / FastRange
+On `--UseBipartiteGraph` and `--UseFastRange` tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 ($v_1$) and Bank 2 ($v_2$) occupy disjoint cache lines by construction, so `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` is provably `0` (and stops immediately after the first solved graph unless `--FixedAttempts` is set). Use `HighestHardwareLocalityScore` or `LowestNumberOfEndpointUsedCacheLines` for bipartite and FastRange tables.
+:::
+
+## GPU sector and bulk-create objectives
+
+- **GPU 32-byte sector packing (`Chm02` or GPU lookup tables)**: Use `--BestCoverageType=HighestGpuSectorScore` (or `LowestNumberOfUsedGpuSectors`) to concentrate assignments into 32-byte GPU memory sectors (`docs/chm02-cache-search.md`).
+- **Known hot key subset (`--KeysSubset`)**: When a small profiled subset of keys dominates traffic, supply `--KeysSubset=k1,k2,...` (ascending integers) with `LowestNumberOfCacheLinesUsedByKeysSubset` or `LowestNumberOfGpuSectorsUsedByKeysSubset` (`PerfectHashCreate` only).
+- **Bulk creation across varying table sizes (`PerfectHashBulkCreate`)**: Raw line counts and sum-of-squares scores depend on $N$. Use normalized rank (`--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5`) together with `--MaxNumberOfEqualBestGraphs=10` so every table across a heterogeneous directory stops once tightly packed.
+
+## Example commands
+
+::: {.panel-tabset}
+
+## Skewed / General CPU Hot Table
+
+```bash
+PerfectHashCreate keys/HologramWorld-31016.keys out \
+  Chm01 MultiplyShiftR And 0 \
+  --GraphImpl=3 --UseFastRange \
+  --FindBestGraph \
+  --BestCoverageType=HighestHardwareLocalityScore \
+  --BestCoverageAttempts=8 \
+  --MaxNumberOfEqualBestGraphs=16 \
+  --MaxSolveTimeInSeconds=30
+```
+
+## Non-Bipartite Same-Line Coalescing
+
+```bash
+PerfectHashCreate keys/HologramWorld-31016.keys out \
+  Chm01 MultiplyShiftRX And 0 \
+  --GraphImpl=3 \
+  --FindBestGraph \
+  --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine \
+  --BestCoverageAttempts=10
+```
+
+## Deterministic GPU `Chm02` Sector Search
+
+```bash
+PerfectHashCreate keys/HologramWorld-31016.keys out \
+  Chm02 MultiplyShiftR And 1 \
+  --CuConcurrency=1 --CuDevices=0 --UseFastRange \
+  --Rng=Philox43210 --RngSeed=11 \
+  --FindBestGraph \
+  --BestCoverageType=HighestGpuSectorScore \
+  --FixedAttempts=256
+```
+
+:::
+
+---
+
+# Offline CLI and Generated C/C++17/Rust/Binary Artifacts (https://perfecthash.trent.me/offline-codegen.html)
+
+# Offline CLI and Generated Artifacts {#sec-offline-codegen}
+
+Use **`PerfectHashCreate`** (single `.keys` file) or **`PerfectHashBulkCreate`** (directory of `.keys` files) when your key set is known at build or asset-cook time and you want zero runtime solver or JIT dependencies.
+
+## Command syntax
+
+```bash
+PerfectHashCreate <KeysPath> <OutputDirectory> \
+  <Algorithm> <HashFunction> <MaskFunction> <MaximumConcurrency> \
+  [CreateFlags] [KeysLoadFlags] [TableCreateFlags] [TableCreateParameters]
+```
+
+- **`Algorithm`**: `Chm01` (CPU SIMD solver) or `Chm02` (CUDA GPU solver; requires `--CuConcurrency=<N>`).
+- **`HashFunction`**: One of `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, or `MultiplyXorShiftMultiplyRX` (@sec-hash-functions).
+- **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; @sec-algorithms).
+- **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
+
+## Output modes
+
+Choose one of three file-emission modes depending on what your build pipeline consumes:
+
+| Mode flag | Files written | Use case |
+|---|---|---|
+| *(default full source tree)* | C library/test/benchmark files, C++17 header-only `.hpp`, Rust crate (`Cargo.toml` + `src/lib.rs`), Python module, CUDA `.cu`, `.pht1` binary, `CMakeLists.txt`, `Makefile`, Visual Studio `.vcxproj`, and CSV metrics | Embedding directly into C, C++17, Rust, Python, or CUDA builds |
+| `--IndexOnly` | Defines `CPH_INDEX_ONLY`, omitting `Values[]`, `Insert()`, `Lookup()`, and `Delete()` from C targets | Smallest compiled binary when your application manages payload arrays separately (`Payloads[Index(Key)]`) |
+| `--BinaryOnly` | Writes **only** `<Table>.pht1` + `:Info` metadata stream and CSV metrics (skips all source/project templates) | Persistent binary artifacts loaded via `mmap` or `PerfectHashTableLoad` without C compilation |
+| `--NoFileIo` | Solves and verifies in memory without writing table or source files (add `--DisableCsvOutputFile` for zero output writes) | Pure solver throughput benchmarking and `--CuAttemptShard` parameter sweeps |
+
+::: {.callout-warning}
+## Output staging and `old/` directory rotation
+When publishing `--BinaryOnly` outputs or runs using `--IncludeNumberOfTableResizeEventsInOutputPath` / `--IncludeNumberOfTableElementsInOutputPath`, PerfectHash stages files in a temporary directory and rotates any pre-existing target directory into `<OutputDirectory>/old/...` on success. Use a dedicated output directory per writer and prune `old/` periodically during repeated sweeps.
+:::
+
+## Consuming generated language targets
+
+For a key file `Widgets.keys` solved with `Chm01 MultiplyShiftRX And`, the generated sub-directory `<OutputDir>/Widgets_<N>_Chm01_MultiplyShiftRX_And/` contains ready-to-use multi-language bindings:
+
+::: {.panel-tabset}
+
+## Header-Only C++17 (`*_CppHeaderOnly.hpp`)
+
+Drop the generated `*_CppHeaderOnly.hpp` file straight into any C++17 target—no library link step required:
+
+```cpp
+#include "Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"
+
+uint32_t lookup_slot(uint32_t key) noexcept {
+    return Widgets_31016_Chm01_MultiplyShiftRX_And::Index(key);
+}
+```
+
+## C Library (`*.h` + `*.c` / `*_TableData.c`)
+
+Compile `<Base>.c` and `<Base>_TableData.c` (plus `<Base>_Support.c` if building standalone executables) or include the generated `CMakeLists.txt`:
+
+```c
+#define CPH_INDEX_ONLY
+#include "Widgets_31016_Chm01_MultiplyShiftRX_And.h"
+
+uint32_t Slot = CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index(Key);
+```
+
+## Rust Crate (`Cargo.toml` + `*_RustLib.rs`)
+
+Each output directory includes a self-contained Rust crate with `index()`, unit tests (`*_RustTest.rs`), and benchmark harness (`*_RustBench.rs`):
+
+```bash
+cd out/Widgets_31016_Chm01_MultiplyShiftRX_And
+cargo test --release
+```
+
+:::
+
+## Bulk creation (`PerfectHashBulkCreate` / `ph bulk-create`)
+
+To solve an entire directory of `.keys` files in one pass and collect consolidated CSV telemetry:
+
+```bash
+PerfectHashBulkCreate keys/ out/ \
+  Chm01 MultiplyShiftR And 0 \
+  --GraphImpl=3 --UseFastRange --SkipTestAfterCreate
+```
+
+Add `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` when filtering large corpus sweeps.
+
+---
+
+# Online Runtime and RawDog / LLVM JIT (C & C++17) (https://perfecthash.trent.me/online-jit.html)
+
+# Online Runtime and RawDog / LLVM JIT (C & C++17) {#sec-online-jit}
+
+When your key set is discovered at runtime—from a database dimension scan, symbol table, configuration payload, or network control plane—use the **Online Runtime** to construct and JIT-compile specialized machine code in memory with zero external compiler toolchain.
+
+## Choosing a public header
+
+PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `include/PerfectHash/`:
+
+| Header | Scope | Link target |
+|---|---|---|
+| `PerfectHash/PerfectHashOnlineRawdog.h` | Ultra-minimal 32-bit CHM01 + RawDog JIT API (`Open`, `CreateTable32Ex`, `CompileTable`, `Index32`, `Index32Batch`, `ReleaseTable`, `Close`) | `PerfectHash::PerfectHashOnlineCore` (`online-rawdog-jit` profile) |
+| `PerfectHash/PerfectHashOnlineJit.h` *(umbrella: `PerfectHashOnline.h`)* | Full online surface: 32/64/128-bit keys, `Chm01`, GPU `Chm02` (`CUDA_SOLVE`), `CompactPilot`, RawDog & LLVM backends, `PREFETCH_BATCH` / `DEEP_PREFETCH_BATCH`, `LookupExact32/64`, and CUDA descriptor/NVRTC export | `PerfectHash::PerfectHashOnlineCore` (or `PerfectHashOnline` + `PerfectHashLLVM` / `PerfectHashCuda`) |
+
+## RawDog JIT vs. LLVM MCJIT
+
+| Backend | Dependencies | Supported tables | Architecture highlights |
+|---|---|---|---|
+| `PhOnlineJitBackendRawDogJit` *(recommended)* | **Zero** external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
+| `PhOnlineJitBackendLlvmJit` | `PerfectHashLLVM` (LLVM libraries) | Conventional non-bipartite CHM (`And`) with 32-bit or downsized 64-bit keys | Full LLVM IR optimization pipeline and `--JitMaxIsa` target lowering |
+| `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64; falls back gracefully to portable C/pipelined lookup if JIT executable pages are disallowed (e.g., strict W^X sandboxes) |
+
+## Vector widths, ISA caps, and software prefetching
+
+Call `PhOnlineJitCompileTableEx` after creating a table to install specialized scalar and batch entry points:
+
+```c
+PH_ONLINE_JIT_BACKEND EffectiveBackend = PhOnlineJitBackendAuto;
+uint32_t EffectiveWidth = 0;
+
+int32_t Hr = PhOnlineJitCompileTableEx(
+    Ctx,
+    Table,
+    PhOnlineJitBackendRawDogJit,
+    16, // Logical batch width: 0 (auto=16), 1, 2, 4, 8, or 16
+    PhOnlineJitMaxIsaAuto, // Auto, Avx, Avx2, Avx512, Neon, Sve, Sve2
+    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+    &EffectiveBackend,
+    &EffectiveWidth
+);
+```
+
+- **Logical `VectorWidth`**: `16` (or `0` for auto) lets RawDog unroll and interleave vector gathers across AVX2 (`2x8`), AVX-512 (`1x16`), or ARM64 NEON (`4x4`). Pass `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` if you want compilation to fail rather than downgrade width.
+- **`PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH`**: Enables software lookahead prefetching during `PhOnlineJitIndex32Batch` / `Index64Batch` (and `Index*BatchPrefetch`).
+- **`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (`CompactPilot` only)**: Installs a **32-key RawDog prefetch ring** (requires AVX2, AVX-512, or NEON at width 16/auto) to hide main-memory DRAM latency on multi-million-key MPHF tables (`examples/hpc-sparse-and-kmer`).
+- **ARM64 SVE2**: Pass `PhOnlineJitMaxIsaSve2` explicitly on SVE2-capable AArch64 hosts to opt into SVE2 gather emission (default `Auto` selects battle-tested NEON).
+
+## Concurrency and lifecycle rules
+
+::: {.callout-important}
+## Safe concurrent probing
+1. **Concurrent lookups**: Once compiled (or immediately after creation for portable `CompactPilot`), any number of threads may call `PhOnlineJitIndex*`, `PhOnlineJitFind64`, and `PhOnlineJitLookupExact*` concurrently on the same `PH_ONLINE_JIT_TABLE *`.
+2. **Recompilation & teardown**: Finish all active lookups before calling `PhOnlineJitCompileTable*` or `PhOnlineJitReleaseTable` on that table—recompilation swaps and frees the previous executable page. If a recompile fails, the previous entry point remains safely installed.
+:::
+
+See `examples/cpp-console-online-rawdog-jit`, `examples/cpp-console-online-jit`, and `examples/sqlite-online-jit` for standalone CMake consumers.
+
+---
+
+# Python CLI (ph) and Programmatic API (build_table) (https://perfecthash.trent.me/python-guide.html)
+
+# Python CLI and Programmatic API {#sec-python-guide}
+
+The `perfecthash` Python package (`tpn-perfecthash` on PyPI) provides two deliberately distinct tracks plus the configuration advisor:
+
+1. **In-process native tables** via `perfecthash.build_table()` (backed by the native Online JIT / `CompactPilot` C ABI—table lookups stay in compiled C/SIMD, never pure Python loops).
+2. **Command-line workflows** via `ph` (`python -m perfecthash`):
+   - `ph advise`: interactive/JSON decision-tree configuration advisor (@sec-advisor, @sec-agent-guide).
+   - `ph build-online`: build and verify an in-memory `chm01` or `pilot_mphf` table directly from a `.keys` file.
+   - `ph create` / `ph bulk-create`: Python-idiomatic wrappers around offline `PerfectHashCreate` and `PerfectHashBulkCreate`.
+
+## Programmatic API (`perfecthash.build_table`)
+
+```python
+from array import array
+from perfecthash import BuildTableOptions, TableAlgorithm, TableBackend, build_table
+
+# Zero-copy buffer protocol inputs (array, memoryview, numpy.ndarray) or Python sequences
+keys = array("I", [0, 10, 20, 35, 99, 1024, 65535])
+
+with build_table(
+    memoryview(keys),
+    algorithm=TableAlgorithm.Chm01,   # or "chm01" | "pilot_mphf"
+    hash_function="MultiplyShiftR",   # any of the 6 GOOD_HASH_FUNCTIONS
+    backend=TableBackend.Auto,        # "auto" | "rawdog_jit" | "llvm_jit"
+    fast_range=True,                  # smooth ~2.10N bipartite sizing (zero-key safe)
+    prefetch=False,                   # set True for large DRAM-bound batch streams
+    vector_width=16,
+    key_size_bytes=4,                 # 4 (uint32) or 8 (uint64)
+) as table:
+    single_slot = table.index(35)
+    all_slots = table.index_many(memoryview(keys))
+
+    # Write batch results directly into a preallocated uint32 buffer without list allocation
+    out = array("I", [0]) * len(keys)
+    table.index_into(memoryview(keys), memoryview(out))
+```
+
+### Choosing `chm01` vs. `pilot_mphf` in Python
+
+| Parameter | `algorithm="chm01"` | `algorithm="pilot_mphf"` (`CompactPilot`) |
+|---|---|---|
+| Typical memory | ~33–68 bits/key (`fast_range=True`) | **~2.65–2.68 bits/key** |
+| 64-bit keys (`key_size_bytes=8`) | Requires $\le 32$ separating bits (auto-downsized) | **Full 64-bit entropy supported** |
+| Slot ordering | Preserves sorted key rank (`preserve_order=True` optional) | Dense `[0, key_count)` permutation |
+| Best for | Lowest scalar point-lookup latency & small/medium sets | Large tables ($\ge 250\text{K}$ keys) & arbitrary 64-bit hashes |
+
+### Table metadata properties
+
+Every `Table` context manager exposes:
+
+- `table.algorithm` (`TableAlgorithm.Chm01` or `TableAlgorithm.PilotMphf`)
+- `table.backend` (`TableBackend`)
+- `table.hash_function` (`GoodHashFunction`)
+- `table.key_count` (`int`)
+- `table.table_size_bytes` (`int`) and `table.bits_per_key` (`float`)
+- `table.vector_width` (`int`) and `table.library_path` (`Path`)
+
+## Python CLI (`ph`)
+
+::: {.panel-tabset}
+
+## `ph advise`
+
+```bash
+# List all 12 workload presets
+ph advise --list-presets
+
+# Get Markdown or JSON configuration advice
+ph advise --preset hpc-kmer-sparse --key-count 10000000
+ph advise --lifecycle online-jit --key-domain u64-dense --format json
+```
+
+## `ph build-online`
+
+```bash
+# Build, verify bijectivity, and print byte size & bits/key on a .keys file
+ph build-online keys/HologramWorld-31016.keys \
+  --algorithm chm01 \
+  --hash-function MultiplyShiftR \
+  --fast-range
+
+ph build-online keys/random64.keys \
+  --algorithm pilot_mphf \
+  --key-size-bytes 8 \
+  --prefetch
+```
+
+## `ph create` & `ph bulk-create`
+
+```bash
+# Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly
+ph create keys/HologramWorld-31016.keys out \
+  --hash-function MultiplyShiftR \
+  --fast-range \
+  --graph-impl 3 \
+  --dry-run
+
+ph bulk-create keys/ out/ \
+  --hash-function MultiplyShiftR \
+  --fast-range \
+  --skip-test-after-create
+```
+
+:::
+
+## Native binary and library discovery order
+
+When resolving `PerfectHashOnlineCore` or `PerfectHashCreate`, `perfecthash.discovery` searches in deterministic installation-first order:
+
+1. Explicit environment overrides (`PERFECTHASH_ONLINE_JIT_LIB`, `PERFECTHASH_CREATE_BINARY`, etc.).
+2. Wheel-bundled native directories under `perfecthash/_native/`.
+3. Explicit prefix variable `PERFECTHASH_PREFIX`.
+4. Active Python / Conda environment prefix (`sys.prefix`, `CONDA_PREFIX`).
+5. Local source-tree CMake build directories (`build/`, `install/`).
+
+---
+
+# CUDA GPU Solving and Device Lookups (https://perfecthash.trent.me/cuda-gpu.html)
+
+# CUDA GPU Solving and Device Lookups {#sec-cuda-gpu}
+
+PerfectHash treats **where you solve the table** and **where you probe the table** independently. Build with `-DPERFECTHASH_USE_CUDA=ON` (@sec-install) to unlock GPU graph solving (`Chm02`), zero-copy GPU `CompactPilot` construction, and three CUDA C++17 kernel lookup paths.
+
+## Choosing your GPU workflow
+
+| Goal | Build / Solve API | Device Lookup Surface | Example |
+|---|---|---|---|
+| **Zero-copy GPU build + fused kernel join / remap** (32-, 64-, or 128-bit device columns) | `PhOnlineJitCreateTableFromDeviceKeys{32,64,128}Ex` (CUB + `cudaMallocAsync`, zero PCIe key/table copies) | `PerfectHashCudaDeviceView.cuh` (`perfecthash::cuda::static_mphf_ref`) inside your own `__global__` kernel | `examples/cpp-cuda-device-view-join-remap`, `examples/llm-inference-kernels` |
+| **Host online table + precompiled CUDA batch lookup** (no runtime NVRTC compilation) | `PhOnlineJitCreateTable*Ex` (CPU `Chm01`, GPU `CUDA_SOLVE` `Chm02`, or `COMPACT_PILOT`) | `PerfectHashOnlineJitCudaRuntime.cuh` (`perfecthash::cuda::Prepare` + `Launch`) | `examples/cpp-console-online-cuda-nvrtc` |
+| **Table-specialized PTX / LTO codegen** (immediates baked into SASS) | `PhOnlineJitGetCudaSourceEx` + `PhOnlineJitGetCudaTableData` | NVRTC / `nvJitLink` compiled `index_kernel` or `index_smem_kernel` | `examples/cpp-console-online-cuda-nvrtc` |
+| **Massive offline multi-GPU CHM search** | `PerfectHashCreate ... Chm02` with `--CuConcurrency` & `--CuAttemptShard=R,W` | CPU AOT/JIT or CUDA kernels | `docs/chm02-cuda-mainline.md` |
+
+## 1. Zero-copy device `CompactPilot` and `static_mphf_ref`
+
+When keys already reside in GPU memory (such as a `uint64_t` dimension column or KV-cache block table), build a `CompactPilot` table directly on the active `cudaStream_t`:
+
+```cpp
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+
+PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {};
+Opts.SizeOfStruct = sizeof(Opts);
+Opts.Stream = stream;
+Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
+             PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+
+PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;
+int32_t Hr = PhOnlineJitCreateTableFromDeviceKeys64Ex(
+    d_build_keys, num_keys, &Opts, &GpuTable);
+
+PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};
+PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);
+
+perfecthash::cuda::static_mphf_ref<uint64_t> View{};
+perfecthash::cuda::static_mphf_ref<uint64_t>::make(View, Snap);
+```
+
+Pass `View` **by value** into your CUDA kernel alongside `Snap.OrderedKeys` and `Snap.SlotToRowId`. Inside a kernel, choose among three shared-memory staging modes via `perfecthash::cuda::staging`:
+
+- **`staging::table`**: Stages both `Remap[]` and `Pilots[]` into dynamic shared memory (`View.shared_bytes<staging::table>()`). Best when total index bytes fit in per-block SMEM ($\lesssim 96\text{--}160\text{ KiB}$, covering up to ~300K–450K keys at 2.68 bits/key!).
+- **`staging::pilots`**: Stages the hot `uint8_t Pilots[]` array in shared memory while keeping `Remap[]` in global/L2 (`make_smem_view`). Doubles the key count that fits in SMEM.
+- **`staging::none`**: Reads directly from read-only global memory / L2 cache with zero shared-memory reservation. If `Snap.Descriptor.NumParts == 1`, pass `SinglePart = true` (`static_mphf_ref<uint64_t, staging::none, true>`) to elide the partition division.
+
+Order `PhOnlineJitReleaseCudaTable(GpuTable, stream)` after the last kernel reading table-owned device buffers.
+
+## 2. Precompiled CUDA runtime plans (`PerfectHashOnlineJitCudaRuntime.cuh`)
+
+If you construct a table via `PerfectHashOnlineJit.h` on the host (either CHM or `CompactPilot`) and want to launch GPU batch lookups **without** invoking NVRTC at runtime:
+
+```cpp
+#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
+
+PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};
+PhOnlineJitGetCudaTableDescriptor(Table, &Desc);
+
+perfecthash::cuda::PLAN Plan{};
+cudaError_t Err = perfecthash::cuda::Prepare(Plan, Desc, ProbeCount);
+
+// Unchecked lookup (pass nullptr for OrderedBuildKeys) or exact membership
+// (pass d_ordered_build_keys; misses receive UINT32_MAX):
+Err = perfecthash::cuda::Launch(
+    Plan,
+    d_table_data,
+    d_probe_keys,
+    d_out_indexes,
+    d_ordered_build_keys, // or nullptr for pure unchecked lookup
+    stream
+);
+```
+
+`Prepare()` inspects `Desc` once on the host and selects a shape-specialized precompiled kernel (specializing hash function, `Assigned16` vs `Assigned32`, `And` vs `Bipartite` vs `FastRange`, and 64-bit downsize `Runs1..4` vs `Prefix`).
+
+## 3. GPU `Chm02` solving and multi-process `--CuAttemptShard`
+
+To accelerate CHM graph construction on GPU:
+
+- **In-process Online API**: Set `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` on `PhOnlineJitCreateTable*Ex` (optionally tuning device ordinal, concurrency, and resize attempt threshold via `PhOnlineJitSetCudaSolveOptions`).
+- **Offline CLI (`Chm02`)**: Pass `Chm02` as the algorithm and specify `--CuConcurrency=<N>` (must be $\ge 1$ and $\le \text{MaximumConcurrency}$; when equal, solving is 100% GPU-only using device Philox43210 waves of up to 128 candidates per GPU).
+- **Multi-process GPU fleet sharding**: Split a large deterministic search across $W$ independent processes or nodes with `--CuAttemptShard=R,W` ($0 \le R < W$) using identical `--Rng=Philox43210 --RngSeed=<S>`:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 PerfectHashCreate keys.keys out0 \
+  Chm02 Mulshrolate2RX And 1 \
+  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
+  --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=0,4
+```
+
+Rank $R$ deterministically evaluates global attempts $1 + R + (L - 1)W$, preserving exact single-process seed reproducibility across distributed GPU fleets.
+
+---
+
+# Byte Strings and Prefix Matching (PhString & PhPrefix) (https://perfecthash.trent.me/strings-and-prefixes.html)
+
+# Byte Strings and Prefix Matching (PhString & PhPrefix) {#sec-strings-and-prefixes}
+
+While core CHM and `CompactPilot` index fixed-width 32-, 64-, and 128-bit integer keys, **`PhString`** and **`PhPrefix`** (`examples/string-prefix-perfecthash/include/PerfectHash/PhString.h` and C++17 wrapper `PhString.hpp`) build immutable exact-match and prefix-match dictionaries over arbitrary variable-length byte spans.
+
+## Capabilities and guarantees
+
+- **Unpadded byte spans (`PH_STRING_VIEW{Data, Length}`)**: Keys may be empty (`Length == 0`) and may contain embedded `'\0'` bytes—no NUL-termination or caller buffer padding is required.
+- **Exact membership built in**: All queries verify the candidate byte span and return either the zero-based build ordinal (`0 .. Count - 1`) or **`PH_STRING_MISS`** (`UINT32_MAX`).
+- **Thread-safe concurrent reads**: Once `PhStringCreate` returns, any number of threads can call `PhStringFind`, `PhPrefixLongest`, and `PhPrefixShortest` concurrently without locks until `PhStringDestroy`.
+
+## Exact string lookup (`PhStringFind`)
+
+```c
+#include <PerfectHash/PhString.h>
+#include <assert.h>
+#include <string.h>
+
+static PH_STRING_VIEW view(const char *s) {
+    PH_STRING_VIEW v = {s, strlen(s)};
+    return v;
+}
+
+int main(void) {
+    const PH_STRING_VIEW Keys[] = {
+        view("SELECT"),
+        view("FROM"),
+        view("WHERE"),
+        view("GROUP BY"),
+    };
+
+    PPH_STRING_TABLE Table = PhStringCreate(Keys, 4);
+    assert(Table != NULL);
+
+    assert(PhStringFind(Table, view("WHERE")) == 2u);
+    assert(PhStringFind(Table, view("HAVING")) == PH_STRING_MISS);
+
+    PhStringDestroy(Table);
+    return 0;
+}
+```
+
+## Longest and shortest prefix matching (`PhPrefixLongest` / `Shortest`)
+
+Tokenizer vocabularies (such as OpenAI `cl100k_base` and `o200k_base` BPE dictionaries with 100K–200K byte tokens), HTTP/URI routers, and protocol scanners frequently ask: *"Which token in my dictionary is the longest (or shortest) prefix of the remaining input byte stream?"*
+
+```c
+// Given vocabulary {"a", "al", "alpha", "bet"} at indices 0, 1, 2, 3:
+PH_STRING_VIEW Input = {"alphabet", 8};
+
+uint32_t LongestId  = PhPrefixLongest(Table, Input);  // returns 2 ("alpha")
+uint32_t ShortestId = PhPrefixShortest(Table, Input); // returns 0 ("a")
+```
+
+Under the hood, `PhPrefix` organizes distinct token lengths into length-stratified perfect hash layers guarded by a **root bloom filter** over short prefixes, pruning candidate lengths that cannot match before probing per-length tables.
+
+## Standalone build and LLM tokenizer showcase
+
+Build `string-prefix-perfecthash` or the full `cl100k`/`o200k` BPE tokenizer benchmark (`examples/llm-tokenizer-perfecthash`) against an installed `online-rawdog-jit` SDK prefix:
+
+```bash
+cmake -S . -B build-sdk -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DBUILD_TESTING=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/sdk"
+cmake --build build-sdk --target install
+
+cmake -S examples/string-prefix-perfecthash -B build-strings \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/sdk"
+cmake --build build-strings
+ctest --test-dir build-strings --output-on-failure
+```
+
+---
+
+# Domain Playbooks and 18 Example Walkthroughs (https://perfecthash.trent.me/playbooks.html)
+
+# Domain Playbooks and Example Walkthroughs {#sec-playbooks}
+
+Every preset in the **[Interactive Configuration Advisor](advisor.qmd)** (@sec-advisor) corresponds to a runnable, CTest-verified workload under `examples/` in the PerfectHash repository. Use these playbooks as reference architectures when integrating PerfectHash into production systems.
+
+## Complete `examples/` directory map
+
+| Example directory | Domain | Key type & mode | Advisor preset |
+|---|---|---|---|
+| `examples/cmake-fetchcontent-consumer` | CMake integration | `FetchContent` + `find_package` (`online-rawdog-jit`) | `compiler-keywords` |
+| `examples/cpp-console-online-rawdog-jit` | Minimal C++ runtime | 32-bit `PerfectHashOnlineRawdog.h` | `compiler-keywords` |
+| `examples/cpp-console-online-jit` | Dual-backend JIT | RawDog JIT vs. LLVM JIT CLI driver | `sqlite-dimension-join` |
+| `examples/sqlite-online-jit` | Embedded database join | SQLite virtual table A/B vs. B-tree join (`1..16` SIMD widths) | `sqlite-dimension-join` |
+| `examples/cpp-cuda-device-view-join-remap` | GPU analytics join | Device `uint64_t` `CompactPilot` + `static_mphf_ref` exact row remap | `gpu-columnar-join` |
+| `examples/cpp-console-online-cuda-nvrtc` | CUDA solver & NVRTC matrix | CPU `Chm01` vs. GPU `Chm02` vs. device `CompactPilot` + PTX/LTO | `gpu-columnar-join` |
+| `examples/cpp-console-cuco-static-map-bench` | GPU baseline comparison | `cuCollections` `cuco::static_map<uint64_t, uint32_t>` harness | `gpu-columnar-join` |
+| `examples/cpp-console-cuco-static-multiset-bench` | GPU multiset baseline | `cuCollections` `cuco::static_multiset<uint64_t>` harness | `gpu-columnar-join` |
+| `examples/tpch-query-probes` | Realistic DB skew | TPC-H SF10 `q5`/`q8`/`q21` build keys & skewed probe streams | `gpu-columnar-join` |
+| `examples/string-prefix-perfecthash` | Static byte dictionaries | `PhString` & `PhPrefix` vs. Rust/gperf controls | `llm-bpe-tokenizer` |
+| `examples/llm-tokenizer-perfecthash` | LLM tokenization | `cl100k` & `o200k` longest-prefix BPE scanning verified vs. `tiktoken` | `llm-bpe-tokenizer` |
+| `examples/llm-inference-kernels` | LLM GPU serving | CUDA shared-memory staged `CompactPilot` for KV/adapter lookup | `llm-inference-routing` |
+| `examples/downsize-64-128` | Wide-key projection | Checked 64- & 128-bit `PhDownsizeKeys128` vs. Abseil/XXH3 & `cuco` | `ipv6-xdp-routing` |
+| `examples/networking-ipv6-xdp` | Packet classification | IPv6 RIB extraction, 128→32 projection, and eBPF/XDP verifier checks | `ipv6-xdp-routing` |
+| `examples/hft-ticker-routing` | Trading & FPGA RTL | Checked CPU ticker routing + synthesizable `router.sv` SystemVerilog | `hft-ticker-routing`, `fpga-verilog-router` |
+| `examples/hpc-sparse-and-kmer` | HPC & genomics | 10M+ 64-bit sparse assembly & k-mers with 32-key prefetch ring | `hpc-kmer-sparse` |
+| `examples/game-engine-lookups` | Game engine cooking | Cook-time 128-bit asset GUIDs for CPU streaming & GPU shaders | `game-engine-cook` |
+| `examples/persistent-columnar-and-elf` | Zero-copy persistence | Mmapped `CompactPilot` columnar dictionaries & ELF symbol tables | `persistent-columnar-elf` |
+
+## Databases and GPU hash joins {#sec-playbook-db}
+
+- **In-process CPU joins (`examples/sqlite-online-jit`)**: When joining a fact scan against an in-memory dimension table ($1\text{K}\text{--}500\text{K}$ keys), build a RawDog JIT table (`--UseFastRange` so key `0` is safe and sizing stays ~$2.10N$) and probe in 16-wide vector batches.
+- **GPU dimension joins (`examples/cpp-cuda-device-view-join-remap`)**: Build a `CompactPilot` table directly from the device `uint64_t` dimension column (`PhOnlineJitCreateTableFromDeviceKeys64Ex` with `ORDERED_KEYS | SLOT_TO_ROW_ID`). In a single probe kernel using `perfecthash::cuda::static_mphf_ref<uint64_t>`, map each fact key directly to its original dimension row (or `UINT32_MAX` on miss) and gather the payload—eliminating intermediate slot buffers and outperforming open-addressed GPU hash tables once probe-to-build ratios amortize the one-time MPHF solve.
+
+## AI tokenizers and LLM inference kernels {#sec-playbook-llm}
+
+- **BPE Vocabulary Scanning (`examples/llm-tokenizer-perfecthash`)**: Static vocabularies of 100K–200K byte pieces (`cl100k_base`, `o200k_base`) use `PhPrefixLongest` (@sec-strings-and-prefixes) with root bloom filtering to test candidate prefix lengths without pointer-heavy trie traversal.
+- **GPU KV-Cache & Adapter Block Tables (`examples/llm-inference-kernels`)**: Active 64-bit prefix-cache hashes or LoRA adapter IDs ($4\text{K}\text{--}128\text{K}$ entries) fit inside a GPU block's dynamic shared memory at ~2.68 bits/key (`staging::table` or `staging::pilots` in `PerfectHashCudaDeviceView.cuh`), replacing global HBM hash probes with single-cycle SMEM pilot reads.
+
+## Networking (IPv6 / XDP) and HFT / SystemVerilog RTL {#sec-playbook-ipv6-xdp} {#sec-playbook-hft-rtl}
+
+- **IPv6 FIB & eBPF/XDP (`examples/networking-ipv6-xdp`)**: Decode big-endian IPv6 prefixes into `PH_KEY128{Low, High}`, run `PhDownsizeKeys128` onto 32 bits, solve a bipartite/FastRange CHM table offline, and emit bounded C lookup code verified under the Linux BPF verifier (`classifier.bpf.c`) with exact 128-bit rule confirmation.
+- **HFT Ticker Routing & FPGA RTL (`examples/hft-ticker-routing`)**:
+  - *CPU*: Pack 8-byte ASCII instrument symbols into `uint64_t` words, compile an online RawDog checked lookup, and route ticks in single-digit nanoseconds.
+  - *Hardware RTL*: Synthesize `MultiplyShiftR` + `And` parameters into `router.sv` (dual-port BRAM `Assigned` ROM + parallel 1-cycle key verification register) for deterministic, jitter-free clock-cycle routing.
+
+## HPC sparse assembly, game engines, and persistent `mmap` {#sec-playbook-hpc-kmer} {#sec-playbook-game-engine} {#sec-playbook-persistent}
+
+- **HPC Sparse Matrices & Genomics k-mers (`examples/hpc-sparse-and-kmer`)**: Indexing 10M+ 64-bit `(row, col)` matrix coordinates or canonical DNA k-mers uses `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) compiled with `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (32-key RawDog software prefetch ring) + `PhOnlineJitLookupExact64`.
+- **Game Engine Cook-Time Asset Maps (`examples/game-engine-lookups`)**: Cook 128-bit asset GUIDs offline during build packaging so runtime scene streaming and GPU shader resource binding perform $O(1)$ exact lookups without runtime hash-table construction or rehashing hitches.
+- **Persistent Columnar & ELF Symbol Indexes (`examples/persistent-columnar-and-elf`)**: Serialize the `CompactPilot` descriptor, `Remap[] + Pilots[]` byte image, and slot-ordered `OrderedKeys[]` alongside a Parquet/columnar segment or custom ELF section. Readers `mmap` the file and validate `static_mphf_ref::valid(Descriptor)`—achieving instant cold-start queries with zero memory allocation, zero solving, and zero JIT compilation.
+
+---
+
+# Agent & Automation Integration (https://perfecthash.trent.me/agent-guide.html)
+
+# Agent & Automation Integration {#sec-agent-guide}
+
+The PerfectHash Configuration Advisor is designed from the ground up so **AI coding agents, CI pipelines, and browser automations** can query the exact same decision model that powers the human web UI (@sec-advisor), without scraping prose or guessing CLI flag combinations.
+
+## Four ways an agent can drive the advisor
+
+| Agent environment | Recommended interface | Output |
+|---|---|---|
+| **Local shell / coding agent** (Claude Code, Codex, Antigravity, Cursor) | `ph advise ... --format json` | Validated JSON (`AdvisorRecommendation` or `AdvisorCatalog`) |
+| **In-process Python agent / tool** | `perfecthash.advise_configuration()` | Strongly-typed frozen Pydantic v2 `AdvisorRecommendation` |
+| **Remote web / doc-fetching agent** (no local repo) | `GET /advisor-schema.json`, `/advisor-presets.json`, `/llms.txt`, `/llms-full.txt` | Static JSON schema, precomputed recommendations, and Markdown corpus |
+| **Browser / Playwright subagent** | URL query parameters, `window.PerfectHashAdvisor`, or `#ph-advisor-output` DOM JSON | Live UI sync + deterministic JSON serialization |
+
+## 1. CLI automation (`ph advise --format json`)
+
+Agents with shell access can inspect the full 8-question schema first, or pass partial or complete workload constraints directly:
+
+```bash
+# 1. Inspect every question, valid enum value, pipeline stage, and preset
+ph advise --schema
+
+# 2. List all 12 canonical presets as JSON
+ph advise --list-presets --format json
+
+# 3. Query with partial constraints — next_questions tells the agent which axes
+#    remain defaulted if it wants to ask the user a clarifying question!
+ph advise \
+  --key-domain u128-wide \
+  --membership checked-exact \
+  --key-count 500000 \
+  --format json
+
+# 4. Override a preset with specific target architecture or cardinality
+ph advise \
+  --preset gpu-columnar-join \
+  --key-count 10000000 \
+  --format json
+```
+
+### JSON response contract
+
+Every `ph advise --format json` call returns an object with these top-level fields:
+
+- `headline`, `summary`, `schema_version`, `preset_id`
+- `answers`: resolved map of all 8 axes (`lifecycle`, `membership`, `key_domain`, `key_count_band`, `priority`, `platform`, `probe_pattern`, `host_language`)
+- `answered_questions` & `next_questions`: explicitly supplied axes vs. defaulted axes (ideal for multi-turn agent clarification loops)
+- `algorithm`, `layout`, `hash_function`, `mask_function`, `bipartite`, `fast_range`, `compact_pilot`, `checked_membership`, `find_best_graph`, `best_coverage_type`
+- `cmake_build_profile`, `use_cuda`, `primary_header`
+- `active_pipeline`: 6-stage node IDs (`ingestion`, `solver`, `layout`, `hash`, `runtime`, `verification`)
+- `footprints` & `selected_footprint`: exact `index_bytes`, `verify_bytes`, `total_bytes`, `index_bits_per_key`, `total_bits_per_key`, and `cache_tier`
+- `rationale` & `notes` (`severity`: `"info"` | `"warning"`, `code`, `message`)
+- `relevant_docs` & `relevant_examples`
+- `snippets`: ready-to-use `python_cli`, `c_cli`, `cmake`, `c_cpp`, `python_api`, and `cuda_cpp` strings
+
+## 2. Python library API (`perfecthash.advisor`)
+
+```python
+from perfecthash import advise_configuration, load_advisor_catalog
+
+catalog = load_advisor_catalog()
+rec = advise_configuration(
+    answers={
+        "lifecycle": "online-jit",
+        "membership": "checked-exact",
+        "key_domain": "u64-dense",
+        "priority": "batch-throughput",
+        "platform": "arm64",
+    },
+    key_count=4_000_000,
+)
+
+print(rec.headline)
+print(rec.snippets.c_cpp)
+```
+
+## 3. Browser / Webview automation (`window.PerfectHashAdvisor`)
+
+On [`advisor.html`](advisor.qmd), browser agents can drive or read the visualizer deterministically via three mechanisms:
+
+1. **Direct URL query parameters** (zero clicks needed):
+   ```text
+   https://perfecthash.trent.me/advisor.html?lifecycle=gpu-device&membership=checked-exact&key_domain=u64-dense&priority=batch-throughput&platform=cuda&keys=2000000
+   https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer
+   ```
+2. **JavaScript controller (`window.PerfectHashAdvisor`)**:
+   ```javascript
+   // Read full catalog or compute stateless recommendations
+   const schema = window.PerfectHashAdvisor.getCatalog();
+   const statelessRec = window.PerfectHashAdvisor.recommend({
+     answers: { key_domain: "u64-dense", membership: "checked-exact" },
+     key_count: 1000000,
+   });
+
+   // Drive the live UI and read its synchronized state
+   window.PerfectHashAdvisor.setState({
+     answers: { lifecycle: "online-jit", priority: "memory-footprint" },
+     key_count: 500000,
+   });
+   const current = window.PerfectHashAdvisor.getState().recommendation;
+   ```
+3. **DOM JSON sink & semantic attributes**:
+   - `#ph-advisor-output` (`<script type="application/json" id="ph-advisor-output">`) always holds the current serialized `AdvisorRecommendation` JSON.
+   - Interactive choice buttons expose `data-advisor-question="<axis>"` and `data-advisor-option="<value>"` with `aria-pressed="true|false"`.
+
+## 4. Static HTTP endpoints on GitHub Pages
+
+Remote agents without Python or a browser can fetch:
+
+- [`/llms.txt`](llms.txt): Concise index of guide chapters, presets, and JSON endpoints.
+- [`/llms-full.txt`](llms-full.txt): Complete single-file Markdown corpus of all guide chapters.
+- [`/advisor-schema.json`](advisor-schema.json): Canonical decision-tree catalog (`python/perfecthash/advisor_data.json`).
+- [`/advisor-presets.json`](advisor-presets.json): Precomputed `AdvisorRecommendation` payloads for all 12 workload presets.
+
+---
+
+# CLI Flag, Header, and Error Reference (https://perfecthash.trent.me/reference.html)
+
+# CLI Flag, Header, and Error Reference {#sec-reference}
+
+This appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes.
+
+## High-leverage `PerfectHashCreate` / `BulkCreate` flags
+
+| Flag / Parameter | Category | Purpose |
+|---|---|---|
+| `--UseFastRange` (`--FastRange`) | Layout | Lemire non-power-of-two bipartite sizing (~$2.10N$ vertices; `Assigned16` up to 65,536 keys; implies `--UseBipartiteGraph`) |
+| `--UseBipartiteGraph` (`--Bipartite`) | Layout | Disjoint $[0, V/2)$ and $[V/2, V)$ vertex halves; eliminates self-loops and supports literal key `0` |
+| `--GraphImpl=3` | Solver | Fastest SIMD-accelerated CPU graph solver (default `3`; AVX2/AVX-512 on x64, NEON on ARM64) |
+| `--IndexOnly` | Codegen | Emits `CPH_INDEX_ONLY` (omits `Values[]` array and `Insert`/`Lookup`/`Delete` helpers) |
+| `--BinaryOnly` | Output | Writes only `.pht1` + `:Info` metadata stream and CSV row (skips source/build file templates) |
+| `--NoFileIo` | Output | Solves in memory without writing `.pht1` or source files (pair with `--DisableCsvOutputFile` for zero writes) |
+| `--Compile` | Build | Compiles generated C output after creation (or combines with `--Jit` for LLVM JIT benchmarking) |
+| `--KeySizeInBytes=4|8` | Keys | Input `.keys` element width (8-bit files auto-downsize to $\le 32$ bits unless `--DisableImplicitKeyDownsizing` is set) |
+| `--TryInferKeySizeFromKeysFilename` | Keys | Treats `*64.keys` filenames as 64-bit (`KeySizeInBytes=8`) |
+| `--SkipTestAfterCreate` | Create | Skips post-create verification and benchmark pass |
+| `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
+| `--BestCoverageTargetValue=D` | Search | Early-stops `--FindBestGraph` once the target predicate threshold (e.g. `HighestRank` `0.5`) is met |
+| `--MaxNumberOfEqualBestGraphs=N` | Search | Stops `--FindBestGraph` after encountering `N` ties at the current record value |
+| `--MaxSolveTimeInSeconds=S` | Solver | Bounds per-table wall-clock solve time |
+| `--CuConcurrency=N` | CUDA | Mandatory GPU solver worker count for `Chm02` ($1 \le N \le \text{MaximumConcurrency}$) |
+| `--CuDevices=d0[,d1,...]` | CUDA | Explicit CUDA device ordinals for `Chm02` |
+| `--CuAttemptShard=R,W` | CUDA | Deterministic multi-process search sharding: rank `R` of `W` evaluates attempts $1 + R + (L-1)W$ |
+| `--Rng=Philox43210|System` | RNG | Deterministic counter-based `Philox43210` (default; pair with `--RngSeed`) vs. OS entropy `System` |
+| `--DisableOddSeeds` | RNG | Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons |
+
+For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) or use the interactive [CLI Flag Builder](https://perfecthash.trent.me/create/).
+
+## Console output progress legend
+
+When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate` print single-character status markers per table:
+
+| Char | Meaning |
+|---|---|
+| `.` | Table solved and created successfully |
+| `+` | Table resize event occurred (attempt threshold reached at current vertex count) |
+| `x` | Failed to solve within attempt and resize limits |
+| `F` | Target predicate/solution count was not reached within `--FixedAttempts` |
+| `t` | `--MaxSolveTimeInSeconds` timeout reached before solving |
+| `*` / `!` / `L` | Worker scratch allocation failure (`*`), out of memory (`!`), or low-memory ~90% RAM abort (`L`) |
+| `V` | Graph solved, but post-create `Values[]` test array allocation failed (bypass with `--SkipTestAfterCreate`) |
+| `T` | Requested number of table elements exceeded representation limits |
+| `S` | External shutdown event received |
+
+## Public header map (`include/PerfectHash/`)
+
+| Header | Purpose |
+|---|---|
+| `PerfectHash/PerfectHashOnlineRawdog.h` | Minimal zero-macro C/C++ API for 32-bit online CHM01 + RawDog JIT |
+| `PerfectHash/PerfectHashOnlineJit.h` | Full online C/C++ API: 32/64/128-bit keys, `Chm01`/`Chm02`/`CompactPilot`, RawDog & LLVM JIT, `LookupExact32/64`, CUDA device build & NVRTC export |
+| `PerfectHash/PerfectHashOnline.h` | Convenience umbrella header including `PerfectHashOnlineJit.h` |
+| `PerfectHash/PerfectHashCudaDeviceView.cuh` | Non-owning CUDA C++17 `perfecthash::cuda::static_mphf_ref<Key, Stage, SinglePart>` device views (`staging::none`, `pilots`, `table`) |
+| `PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh` | Precompiled shape-specialized CUDA C++17 `Prepare()` + `Launch()` batch lookup plans (unchecked and exact membership) |
+| `PerfectHash/CompiledPerfectHash.h` | Common runtime macros and types for offline generated C tables |
+| `PerfectHash/PerfectHash.h` | Full COM-style core generator interface (`PerfectHashContext`, `PerfectHashTable`, `PerfectHashKeys`, X-macro flag tables) |
+| `PerfectHash/PerfectHashErrors.h` | `PH_E_*` and `PH_I_*` `HRESULT` status codes |
+| `PerfectHash/PhString.h` / `PhString.hpp` | Immutable exact byte-string and prefix tables (`examples/string-prefix-perfecthash/include/`) |
+
+## Deep-dive engineering notes in `docs/`
+
+Maintainers and researchers looking for implementation and benchmark details can also consult the standalone notes in the repository's `docs/` directory:
+
+- [`ARCHITECTURE.md`](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md): High-level component layout across `src/PerfectHash`, `src/PerfectHashCuda`, `src/CompiledPerfectHashTable`, and `python/`.
+- [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md): Device Philox screening waves, scratch growth, `--CompareGpuAndCpuGraphs`, and `--CuAttemptShard=R,W` semantics.
+- [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): Deterministic `--FindBestGraph` GPU sector experiments and endpoint-true CPU cache-locality scoring math.
+- [`docs/chm02-fixed-benchmark.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md): Fixed-attempt throughput benchmarking methodology.
+- [`docs/python-cli-and-api.md`](https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md): Design notes on the `ph` CLI and `perfecthash` Python package.
+- [`docs/packaging.md`](https://github.com/tpn/perfecthash/blob/main/docs/packaging.md) & [`docs/release-process.md`](https://github.com/tpn/perfecthash/blob/main/docs/release-process.md): Multi-output Conda recipes, PyPI OIDC wheel bundling, and tag-driven release automation.
+
+---
+
