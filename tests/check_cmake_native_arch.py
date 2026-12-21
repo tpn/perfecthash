@@ -22,7 +22,7 @@ set(CMAKE_C_FLAGS "${TEST_C}")
 set(CMAKE_CXX_FLAGS "${TEST_CXX}")
 set(CMAKE_C_FLAGS_RELEASE "-DPH_RELEASE ${TEST_RELEASE}")
 set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE")
-add_compile_options(${TEST_OPTION})
+add_compile_options("${TEST_OPTION}")
 include("${PERFECTHASH_ROOT_DIR}/cmake/PerfectHashTargets.cmake")
 add_library(probe OBJECT probe.c probe.cpp)
 perfecthash_apply_common_settings(probe)
@@ -40,7 +40,7 @@ def main():
 
         def check(
             native, *, c="", cpp="", release="", option="", enabled="ON",
-            release_only=False, debug_option="-march=armv8.2-a",
+            release_only=False, option_flags="-march=armv8.2-a", debug_flags=None,
         ):
             subprocess.run(
                 [
@@ -67,7 +67,8 @@ def main():
                 if is_release and suffix == ".c" and release:
                     expected.append(release)
                 if option and (is_release or not release_only):
-                    expected.append("-march=armv8.2-a" if is_release else debug_option)
+                    selected = option_flags if is_release or debug_flags is None else debug_flags
+                    expected.extend(shlex.split(selected))
                 if native or ((release or release_only) and not is_release):
                     expected.append("-march=native")
                 actual = [
@@ -92,13 +93,23 @@ def main():
         check(False, option="SHELL:-O2 -march=armv8.2-a")
         check(False, option="$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a>")
         check(False, option="SHELL:-O2 '-march=armv8.2-a'")
-        check(False, option="$<$<CONFIG:Release>:-march=armv8.2-a>", release_only=True)
+        check(False, option="$<$<CONFIG:Debug,Release>:-march=armv8.2-a>")
+        for guarded in (
+            "$<$<CONFIG:Release>:-march=armv8.2-a>",
+            "$<$<CONFIG:Debug>:-O0>$<$<CONFIG:Release>:-march=armv8.2-a>",
+            "$<$<CONFIG:Release>:-O3;-march=armv8.2-a>",
+        ):
+            check(False, option=guarded, release_only=True)
         check(
             False,
             option=("$<$<COMPILE_LANGUAGE:C,CXX>:"
                     "$<IF:$<CONFIG:Release>,-march=armv8.2-a,-mcpu=generic>>"),
-            debug_option="-mcpu=generic",
+            debug_flags="-mcpu=generic",
         )
+        check(True, option="-Xassembler;-march=armv8-a+crc",
+              option_flags="-Xassembler -march=armv8-a+crc")
+        check(True, option="$<$<COMPILE_LANGUAGE:C,CXX>:-Wa,-march=armv8-a+crc>",
+              option_flags="-Wa,-march=armv8-a+crc")
         check(True, c="-Xassembler -march=armv8-a+crc")
         check(True, c="-Wa,-march=armv8-a+crc")
         check(True, c="-mtune=generic")

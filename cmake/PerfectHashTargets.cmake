@@ -321,23 +321,37 @@ function(perfecthash_native_arch_option output)
         endif()
     endif()
 
-    # Preserve simple configuration guards on inherited options. Other
-    # generator expressions may depend on the target or language, so guard
-    # both languages without copying those expressions into the C-only probe.
-    get_directory_property(directory_options COMPILE_OPTIONS)
+    # Resolve simple guards before splitting lists. A single conditional
+    # can contain several options or sit next to another conditional.
+    # Treat a CPU target in either language as applying to both. Keep more
+    # complex expressions out of the C-only probe and err on the safe side.
+    get_directory_property(inherited COMPILE_OPTIONS)
+    string(REGEX MATCHALL "\\$<CONFIG:[^<>]*>" guards "${inherited}")
     set(explicit_configs)
     foreach(config IN LISTS configs)
-        string(TOUPPER "${config}" upper)
-        set(options)
-        foreach(option IN LISTS directory_options)
-            if(option MATCHES "^\\$<\\$<CONFIG:([^<>]+)>:(.*)>$")
-                set(option "${CMAKE_MATCH_2}")
-                string(TOUPPER ",${CMAKE_MATCH_1}," guards)
-                string(FIND "${guards}" ",${upper}," index)
-                if(index EQUAL -1)
-                    continue()
-                endif()
+        if(config STREQUAL "__NOCONFIG__")
+            set(upper "")
+        else()
+            string(TOUPPER "${config}" upper)
+        endif()
+        set(active "${inherited}")
+        foreach(guard IN LISTS guards)
+            string(REGEX REPLACE "^\\$<CONFIG:(.*)>$" ",\\1," names "${guard}")
+            string(TOUPPER "${names}" names)
+            string(FIND "${names}" ",${upper}," index)
+            if(index EQUAL -1)
+                string(REPLACE "${guard}" "0" active "${active}")
+            else()
+                string(REPLACE "${guard}" "1" active "${active}")
             endif()
+        endforeach()
+        string(REGEX REPLACE "\\$<0:[^<>]*>" "" active "${active}")
+        string(REGEX REPLACE
+            "\\$<(1|\\$<COMPILE_LANGUAGE:[^<>]+>):([^<>]*)>" "\\2"
+            active "${active}"
+        )
+        set(options)
+        foreach(option IN LISTS active)
             if(option MATCHES "^SHELL:(.*)")
                 separate_arguments(group UNIX_COMMAND "${CMAKE_MATCH_1}")
                 list(APPEND options ${group})
