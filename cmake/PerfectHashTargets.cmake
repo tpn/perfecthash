@@ -297,6 +297,7 @@ function(perfecthash_has_cpu_target output lang config)
     # Bracket-valued definitions can group unrelated CMake list elements.
     # Mask brackets only in the copies used for target recognition.
     string(REGEX REPLACE "[][]" "_" active "${active}")
+    string(REPLACE "\\;" "_" active "${active}")
     string(REPLACE "$<SEMICOLON>" ";" active "${active}")
     string(REGEX MATCHALL "\\$<(CONFIG|COMPILE_LANGUAGE):[^<>]*>" guards "${active}")
     foreach(guard IN LISTS guards)
@@ -326,7 +327,7 @@ function(perfecthash_has_cpu_target output lang config)
 
     # Other expressions may introduce arguments or change forwarding
     # boundaries. Never let a native default override a possible target.
-    if(active MATCHES "\\$<" AND active MATCHES "-m(cpu|arch)=")
+    if(active MATCHES "\\$<" AND active MATCHES "-m(cpu|arch)")
         set(${output} TRUE PARENT_SCOPE)
         return()
     endif()
@@ -334,10 +335,13 @@ function(perfecthash_has_cpu_target output lang config)
     separate_arguments(options NATIVE_COMMAND
         "${CMAKE_${lang}_COMPILER_ARG1} ${CMAKE_${lang}_FLAGS} ${CMAKE_${lang}_FLAGS_${config}}")
     string(REGEX REPLACE "[][]" "_" options "${options}")
+    # CMake de-duplicates directory options before expanding SHELL: groups.
+    # Raw compiler flags retain their original order and duplicates.
+    list(REMOVE_DUPLICATES active)
     foreach(option IN LISTS active)
         if(option MATCHES "^SHELL:(.*)")
             separate_arguments(group UNIX_COMMAND "${CMAKE_MATCH_1}")
-            list(APPEND options ${group})
+            list(APPEND options "${group}")
         else()
             list(APPEND options "${option}")
         endif()

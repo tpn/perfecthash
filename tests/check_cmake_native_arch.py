@@ -149,6 +149,14 @@ def main():
         check(False, option="SHELL:-O2 -march=armv8.2-a", brackets=True)
         check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=>-march=armv8.2-a")
         check(False, option="-O3$<SEMICOLON>-march=armv8.2-a")
+        check(False, option=r"-DPH_TAG=a\;-Xassembler;-march=armv8.2-a")
+        check(
+            False,
+            option="-Xassembler;--noexecstack;-Xassembler;-march=armv8.2-a",
+            option_flags="-Xassembler -march=armv8.2-a",
+        )
+        check(False, option="$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,"
+                            "-Xcompiler=-march,-march>=armv8.2-a")
         check(False, option="$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a>")
         check(False, option="SHELL:-O2 '-march=armv8.2-a'")
         check(False, option="$<$<CONFIG:Debug,Release>:-march=armv8.2-a>")
