@@ -315,6 +315,18 @@ function(perfecthash_has_cpu_target output lang config)
         string(REGEX REPLACE "\\$<1:([^<>]*)>" "\\1" active "${active}")
     endwhile()
 
+    # A remaining expression can span several list elements. If stripping
+    # it removes a CPU selection, suppress the default conservatively.
+    if(active MATCHES "\\$<")
+        string(REGEX MATCHALL "-m(cpu|arch)=" before "${active}")
+        string(GENEX_STRIP "${active}" active)
+        string(REGEX MATCHALL "-m(cpu|arch)=" after "${active}")
+        if(NOT "${before}" STREQUAL "${after}")
+            set(${output} TRUE PARENT_SCOPE)
+            return()
+        endif()
+    endif()
+
     separate_arguments(options NATIVE_COMMAND
         "${CMAKE_${lang}_COMPILER_ARG1} ${CMAKE_${lang}_FLAGS} ${CMAKE_${lang}_FLAGS_${config}}")
     foreach(option IN LISTS active)
@@ -329,12 +341,14 @@ function(perfecthash_has_cpu_target output lang config)
     # Skip arguments forwarded to other tools.
     set(forwarded FALSE)
     foreach(arg IN LISTS options)
+        if("${arg}" STREQUAL "")
+            continue()
+        endif()
         if(forwarded)
             set(forwarded FALSE)
         elseif(arg MATCHES "^-X(assembler|linker|preprocessor)$")
             set(forwarded TRUE)
-        elseif(arg MATCHES "^(/clang:)?-m(cpu|arch)(=|$)" OR
-               (arg MATCHES "\\$<" AND arg MATCHES "-m(cpu|arch)="))
+        elseif(arg MATCHES "^(/clang:)?-m(cpu|arch)(=|$)")
             set(${output} TRUE PARENT_SCOPE)
             return()
         endif()

@@ -1478,15 +1478,21 @@ if(IS_DIRECTORY "${ph_console_cmake}" AND IS_DIRECTORY "${ph_sqlite_cmake}")
 endif()
 
 if(NOT MSVC AND NOT CMAKE_CROSSCOMPILING AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
-    add_test(
-        NAME perfecthash.cmake.native_arch
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cmake_native_arch.py
-            ${CMAKE_COMMAND}
-            ${PERFECTHASH_ROOT_DIR}
-            ${CMAKE_C_COMPILER}
-            ${CMAKE_CXX_COMPILER}
-            "${CMAKE_GENERATOR}"
+    set(_ph_arch_test
+        ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cmake_native_arch.py
+        ${CMAKE_COMMAND}
+        ${PERFECTHASH_ROOT_DIR}
+        ${CMAKE_C_COMPILER}
+        ${CMAKE_CXX_COMPILER}
+        "${CMAKE_GENERATOR}"
+        "-DCMAKE_MAKE_PROGRAM:FILEPATH=${CMAKE_MAKE_PROGRAM}"
     )
+    add_test(NAME perfecthash.cmake.native_arch COMMAND ${_ph_arch_test})
+    if(PERFECTHASH_HAS_ARM64_SVE2_BITPERM AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+       AND CMAKE_GENERATOR STREQUAL "Ninja")
+        add_test(NAME perfecthash.cmake.native_arch_sve2 COMMAND ${_ph_arch_test} --sve2)
+    endif()
+    unset(_ph_arch_test)
 endif()
 
 if(NOT PERFECTHASH_IS_EMSCRIPTEN)

@@ -32,11 +32,39 @@ perfecthash_apply_common_settings(probe)
 """
 
 
+def check_sve2(build, cmake, root, cc, cxx, generator, *cmake_args):
+    """Reconfigure the real Arm probe when only the C++ target changes."""
+    probe = build / "src/PerfectHash/CMakeFiles/ph_sve2_bitperm_probe/build_Release"
+    for target in ("", "-march=armv8-a", ""):
+        subprocess.run(
+            [
+                cmake, "-S", root, "-B", str(build), "-G", generator, *cmake_args,
+                f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
+                "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CONFIGURATION_TYPES=Debug",
+                "-DCMAKE_C_FLAGS=", f"-DCMAKE_CXX_FLAGS={target}",
+                "-DCMAKE_C_FLAGS_DEBUG=-finvalid-inactive-debug-flag",
+                "-DCMAKE_DISABLE_FIND_PACKAGE_LLVM=TRUE",
+                "-DPERFECTHASH_ENABLE_INSTALL=OFF", "-DPERFECTHASH_BUILD_EXES=OFF",
+                "-DPERFECTHASH_ENABLE_TESTS=OFF", "-DPERFECTHASH_USE_CUDA=OFF",
+                "-DPERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD=ON",
+            ],
+            check=True,
+            timeout=90,
+        )
+        flags = next(line for line in (probe / "build.ninja").read_text().splitlines()
+                     if line.lstrip().startswith("FLAGS = "))
+        if ("-march=native" in shlex.split(flags)) != (not target):
+            raise AssertionError(f"C++ target {target!r} produced probe {flags}")
+
+
 def main():
-    cmake, root, cc, cxx, generator = sys.argv[1:]
+    cmake, root, cc, cxx, generator, *cmake_args = sys.argv[1:]
     with tempfile.TemporaryDirectory(prefix="ph-native-arch-") as tmp:
         src = Path(tmp)
         build = src / "build"
+        if cmake_args and cmake_args[-1] == "--sve2":
+            check_sve2(build, cmake, root, cc, cxx, generator, *cmake_args[:-1])
+            return
         (src / "CMakeLists.txt").write_text(PROJECT)
         (src / "probe.c").touch()
         (src / "probe.cpp").touch()
@@ -48,7 +76,7 @@ def main():
         ):
             subprocess.run(
                 [
-                    cmake, "-S", tmp, "-B", str(build), "-G", generator,
+                    cmake, "-S", tmp, "-B", str(build), "-G", generator, *cmake_args,
                     f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
                     f"-DCMAKE_BUILD_TYPE={build_type}", f"-DTEST_CONFIGS={configs}",
                     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
@@ -70,7 +98,8 @@ def main():
                 expected = shlex.split(c if suffix == ".c" else cpp)
                 if is_release and suffix == ".c" and release:
                     expected.append(release)
-                if option and (is_release or not release_only) and (not cpp_only or suffix == ".cpp"):
+                applies = (is_release or not release_only) and (not cpp_only or suffix == ".cpp")
+                if option and applies:
                     selected = option_flags if is_release or debug_flags is None else debug_flags
                     expected.extend(shlex.split(selected))
                 if native or ((release or release_only) and not is_release):
@@ -119,11 +148,22 @@ def main():
             "$<$<CONFIG:Release>:$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a>>",
         ):
             check(False, option=guarded, release_only=True)
+            if generator != "Ninja Multi-Config":
+                check(True, option=guarded, release_only=True, build_type="Debug")
+        # An unresolved expression can supply a list. Protect both configs.
+        check(False, option="$<IF:$<CONFIG:Debug>,-O0;-g,-march=armv8.2-a>", debug_flags="")
         check(
             False,
             option=("$<$<COMPILE_LANGUAGE:C,CXX>:"
                     "$<IF:$<CONFIG:Release>,-march=armv8.2-a,-mcpu=generic>>"),
             debug_flags="-mcpu=generic",
+        )
+        check(
+            True,
+            option=("-Xassembler;$<$<CONFIG:Debug>:-march=armv8-a>;"
+                    "$<$<CONFIG:Release>:-march=armv8-a+crc>"),
+            option_flags="-Xassembler -march=armv8-a+crc",
+            debug_flags="-Xassembler -march=armv8-a",
         )
         check(True, option="-Xassembler;-march=armv8-a+crc",
               option_flags="-Xassembler -march=armv8-a+crc")

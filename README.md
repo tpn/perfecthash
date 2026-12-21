@@ -307,17 +307,19 @@ By default, PerfectHash adds `-march=native` on supported compilers. An
 explicit `-mcpu=` or `-march=` in the C or C++ flags suppresses that default
 for both languages in the affected configuration. This includes flags
 that CMake picks up from `CFLAGS` and `CXXFLAGS` on the first configure.
+An explicit flag applies only to the language you set it for. For example,
+`CFLAGS=-march=native` alone leaves C++ at its compiler default.
 For inherited compile options, PerfectHash respects simple `$<CONFIG:...>`
 guards. A CPU flag inside a more complex generator expression can disable
 the default across configurations.
 
-When building for another CPU, set both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`
-to target it. For example,
-use `-DCMAKE_C_FLAGS=-mcpu=cortex-a78ae -DCMAKE_CXX_FLAGS=-mcpu=cortex-a78ae`
-when building for Jetson Orin on another Arm host.
+When building for another CPU, set both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`.
+For a Jetson Orin build on another Arm host, use
+`-DCMAKE_C_FLAGS=-mcpu=cortex-a78ae -DCMAKE_CXX_FLAGS=-mcpu=cortex-a78ae`.
+For CUDA builds, also set `CMAKE_CUDA_ARCHITECTURES` for the target GPU.
 
 Use `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` to disable native defaults without
-specifying a CPU. Explicit CPU flags leave CUDA architecture selection unchanged.
+specifying a CPU.
 
 Build profile examples:
 
