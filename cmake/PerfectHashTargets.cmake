@@ -314,24 +314,21 @@ function(perfecthash_has_cpu_target output lang config)
             string(REPLACE "${guard}" "1" active "${active}")
         endif()
     endforeach()
-    while(active MATCHES "\\$<[01]:[^<>]*>")
+    # Reduce simple conditions inside out. Only split the resulting
+    # option list after evaluating guards, including those around SHELL:.
+    string(REGEX REPLACE "\\$<BOOL:([01])>" "\\1" active "${active}")
+    while(active MATCHES "\\$<([01]:[^<>]*|IF:[01],[^<>,]*,[^<>,]*)>")
         string(REGEX REPLACE "\\$<0:[^<>]*>" "" active "${active}")
         string(REGEX REPLACE "\\$<1:([^<>]*)>" "\\1" active "${active}")
+        string(REGEX REPLACE "\\$<IF:0,[^<>,]*,([^<>,]*)>" "\\1" active "${active}")
+        string(REGEX REPLACE "\\$<IF:1,([^<>,]*),[^<>,]*>" "\\1" active "${active}")
     endwhile()
 
-    # An unresolved expression can span several list elements. If stripping
-    # it removes a CPU selection, suppress the default conservatively. Keep
-    # the original operands for the forwarding check below.
-    if(active MATCHES "\\$<")
-        # Ignore -Wa, -Wl, and -Wp, operands that cannot introduce a list.
-        string(REGEX REPLACE "-W[alp],(\\$<[^<>;]*>|-m(cpu|arch)=)" "" scan "${active}")
-        string(REGEX MATCHALL "-m(cpu|arch)=" before "${scan}")
-        string(GENEX_STRIP "${scan}" stripped)
-        string(REGEX MATCHALL "-m(cpu|arch)=" after "${stripped}")
-        if(NOT "${before}" STREQUAL "${after}")
-            set(${output} TRUE PARENT_SCOPE)
-            return()
-        endif()
+    # Other expressions may introduce arguments or change forwarding
+    # boundaries. Never let a native default override a possible target.
+    if(active MATCHES "\\$<" AND active MATCHES "-m(cpu|arch)=")
+        set(${output} TRUE PARENT_SCOPE)
+        return()
     endif()
 
     separate_arguments(options NATIVE_COMMAND
@@ -351,9 +348,6 @@ function(perfecthash_has_cpu_target output lang config)
     foreach(arg IN LISTS options)
         if("${arg}" STREQUAL "")
             continue()
-        endif()
-        if(arg MATCHES "^\\$<")
-            string(GENEX_STRIP "${arg}" arg)
         endif()
         if(forwarded)
             set(forwarded FALSE)

@@ -107,7 +107,9 @@ def main():
                 expected = [f for f in inputs if not f.startswith("-D")]
                 if is_release:
                     expected.extend(shlex.split(release if suffix == ".c" else cpp_release))
-                applies = (is_release or not release_only) and (not cpp_only or suffix == ".cpp")
+                applies = (is_release or not release_only or debug_flags) and (
+                    not cpp_only or suffix == ".cpp"
+                )
                 if option and applies:
                     selected = option_flags if is_release or debug_flags is None else debug_flags
                     expected.extend(shlex.split(selected))
@@ -167,8 +169,16 @@ def main():
             check(False, option=guarded, release_only=True)
             if generator != "Ninja Multi-Config":
                 check(True, option=guarded, release_only=True, build_type="Debug")
-        # An unresolved expression can supply a list. Protect both configs.
-        check(False, option="$<IF:$<CONFIG:Debug>,-O0;-g,-march=armv8.2-a>", debug_flags="")
+        check(False, option="$<IF:$<CONFIG:Debug>,-O0;-g,-march=armv8.2-a>", release_only=True)
+        check(False, option="SHELL:$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler >-march=armv8.2-a")
+        check(
+            False,
+            option=("$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-Wa,"
+                    "$<IF:$<CONFIG:Debug>,-g,-g -march=armv8.2-a>>"),
+            option_flags="-Wa,-g -march=armv8.2-a",
+            debug_flags="-Wa,-g",
+            release_only=True,
+        )
         check(
             False,
             option=("$<$<COMPILE_LANGUAGE:C,CXX>:"
@@ -208,6 +218,13 @@ def main():
             option="$<$<BOOL:1>:-Wa,-march=armv8-a+crc>",
             option_flags="-Wa,-march=armv8-a+crc",
         )
+        check(
+            True,
+            option="-Xassembler;$<IF:$<CONFIG:Debug>,-march=armv8-a,-march=armv8-a+crc>",
+            option_flags="-Xassembler -march=armv8-a+crc",
+            debug_flags="-Xassembler -march=armv8-a",
+        )
+        check(True, option="$<$<BOOL:1>:-Wa,>-march=armv8-a", option_flags="-Wa,-march=armv8-a")
         check(True, c="-Xassembler -march=armv8-a+crc")
         check(True, c="-Wa,-march=armv8-a+crc")
         check(True, c="-mtune=generic")

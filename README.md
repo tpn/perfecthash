@@ -309,9 +309,11 @@ for both languages in the affected configuration. This includes flags
 that CMake picks up from `CFLAGS` and `CXXFLAGS` on the first configure.
 An explicit flag applies only to the language you set it for. For example,
 `CFLAGS=-march=native` alone leaves C++ at its compiler default.
-For inherited compile options, PerfectHash respects simple `$<CONFIG:...>`
-guards. A CPU flag inside a more complex generator expression can disable
-the default across configurations.
+
+For inherited compile options, PerfectHash checks simple configuration
+and language guards. If unresolved generator expressions and CPU flags
+remain together in the option list, PerfectHash disables the native
+default conservatively.
 
 When building for another CPU, set both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`.
 For a Jetson Orin build on another Arm host, use
