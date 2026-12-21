@@ -27,7 +27,7 @@ set(CMAKE_CXX_COMPILER_ARG1 "")
 set(CMAKE_C_FLAGS "${TEST_C}")
 set(CMAKE_CXX_FLAGS "${TEST_CXX}")
 set(CMAKE_C_FLAGS_RELEASE "-DPH_RELEASE ${TEST_RELEASE}")
-set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE")
+set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE ${TEST_CPP_RELEASE}")
 add_compile_options("${TEST_OPTION}")
 include("${PERFECTHASH_ROOT_DIR}/cmake/PerfectHashTargets.cmake")
 add_library(probe OBJECT probe.c probe.cpp)
@@ -75,7 +75,7 @@ def main():
         def check(
             native, *, c="", cpp="", release="", option="", enabled="ON",
             release_only=False, option_flags="-march=armv8.2-a", debug_flags=None,
-            build_type="Release", cpp_only=False, configs="", arg1="",
+            build_type="Release", cpp_only=False, configs="", arg1="", cpp_release="",
         ):
             subprocess.run(
                 [
@@ -86,7 +86,8 @@ def main():
                     f"-DPERFECTHASH_ROOT_DIR={root}",
                     f"-DPERFECTHASH_ENABLE_NATIVE_ARCH={enabled}",
                     f"-DTEST_C={c}", f"-DTEST_CXX={cpp}", f"-DTEST_ARG1={arg1}",
-                    f"-DTEST_RELEASE={release}", f"-DTEST_OPTION={option}",
+                    f"-DTEST_RELEASE={release}", f"-DTEST_CPP_RELEASE={cpp_release}",
+                    f"-DTEST_OPTION={option}",
                 ],
                 check=True,
                 timeout=60,
@@ -98,18 +99,19 @@ def main():
                 suffix = Path(row["file"]).suffix
                 is_release = "-DPH_RELEASE" in flags
                 seen.add((suffix, is_release))
-                expected = shlex.split(f"{arg1} {c}" if suffix == ".c" else cpp)
-                if is_release and suffix == ".c" and release:
-                    expected.append(release)
+                inputs = shlex.split(f"{arg1} {c}" if suffix == ".c" else cpp)
+                expected = [f for f in inputs if not f.startswith("-D")]
+                if is_release:
+                    expected.extend(shlex.split(release if suffix == ".c" else cpp_release))
                 applies = (is_release or not release_only) and (not cpp_only or suffix == ".cpp")
                 if option and applies:
                     selected = option_flags if is_release or debug_flags is None else debug_flags
                     expected.extend(shlex.split(selected))
-                if native or ((release or release_only) and not is_release):
+                if native or ((release or cpp_release or release_only) and not is_release):
                     expected.append("-march=native")
                 actual = [
                     f for f in flags
-                    if f.startswith(("-mcpu=", "-march=", "-mtune=", "-Wa,", "-Xassembler"))
+                    if f.startswith(("-mcpu=", "-march=", "-mtune=", "-Wa,", "-Xassembler", "/clang:-m"))
                 ]
                 if actual != expected:
                     raise AssertionError(f"Expected {expected}, got {row['command']}")
@@ -125,10 +127,13 @@ def main():
         check(True)
         check(False, enabled="OFF")
         check(False, c="-mcpu=cortex-a78ae")
+        check(False, c="-DOPEN=[ -march=armv8.2-a -DCLOSE=]")
         check(False, arg1="-mcpu=cortex-a78ae")
         check(False, cpp="-march=armv8.2-a")
         check(False, c="-march=native")
         check(False, release="-mcpu=cortex-a78ae")
+        check(False, cpp_release="-march=armv8.2-a")
+        check(False, cpp="/clang:-mcpu=cortex-a78ae")
         if generator != "Ninja Multi-Config":
             check(False, release="-mcpu=cortex-a78ae", configs="Debug")
             check(True, release="-mcpu=cortex-a78ae", build_type="Debug")
@@ -150,6 +155,7 @@ def main():
             "$<$<CONFIG:Release>:-march=armv8.2-a>",
             "$<$<CONFIG:Debug>:-O0>$<$<CONFIG:Release>:-march=armv8.2-a>",
             "$<$<CONFIG:Release>:-O3;-march=armv8.2-a>",
+            "$<$<CONFIG:Release>:-O3$<SEMICOLON>-march=armv8.2-a>",
             "$<$<CONFIG:Release>:$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a>>",
         ):
             check(False, option=guarded, release_only=True)
@@ -179,6 +185,12 @@ def main():
               option_flags="-Xassembler -march=armv8-a+crc")
         check(True, option="$<$<COMPILE_LANGUAGE:C,CXX>:-Wa,-march=armv8-a+crc>",
               option_flags="-Wa,-march=armv8-a+crc")
+        check(
+            True,
+            option="-Wa,-march=$<IF:$<CONFIG:Debug>,armv8-a,armv8-a+crc>",
+            option_flags="-Wa,-march=armv8-a+crc",
+            debug_flags="-Wa,-march=armv8-a",
+        )
         check(True, c="-Xassembler -march=armv8-a+crc")
         check(True, c="-Wa,-march=armv8-a+crc")
         check(True, c="-mtune=generic")

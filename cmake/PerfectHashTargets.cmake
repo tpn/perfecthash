@@ -294,6 +294,7 @@ endfunction()
 function(perfecthash_has_cpu_target output lang config)
     set(${output} FALSE PARENT_SCOPE)
     get_directory_property(active COMPILE_OPTIONS)
+    string(REPLACE "$<SEMICOLON>" ";" active "${active}")
     string(REGEX MATCHALL "\\$<(CONFIG|COMPILE_LANGUAGE):[^<>]*>" guards "${active}")
     foreach(guard IN LISTS guards)
         if(guard MATCHES "^\\$<CONFIG:(.*)>$")
@@ -318,7 +319,6 @@ function(perfecthash_has_cpu_target output lang config)
     # An unresolved expression can span several list elements. If stripping
     # it removes a CPU selection, suppress the default conservatively. Keep
     # the original operands for the forwarding check below.
-    string(REPLACE "$<SEMICOLON>" ";" active "${active}")
     if(active MATCHES "\\$<")
         string(REGEX MATCHALL "-m(cpu|arch)=" before "${active}")
         string(GENEX_STRIP "${active}" stripped)
@@ -340,6 +340,10 @@ function(perfecthash_has_cpu_target output lang config)
         endif()
     endforeach()
 
+    # Brackets in separate definitions can group unrelated CMake list
+    # elements. Mask them only in the copy used to recognize options.
+    string(REGEX REPLACE "[][]" "_" options "${options}")
+
     # Skip arguments forwarded to other tools.
     set(forwarded FALSE)
     foreach(arg IN LISTS options)
@@ -350,8 +354,7 @@ function(perfecthash_has_cpu_target output lang config)
             set(forwarded FALSE)
         elseif(arg MATCHES "^-X(assembler|linker|preprocessor)$")
             set(forwarded TRUE)
-        elseif(arg MATCHES "^(/clang:)?-m(cpu|arch)(=|$)" OR
-               (arg MATCHES "\\$<" AND arg MATCHES "-m(cpu|arch)="))
+        elseif(arg MATCHES "^(/clang:)?-m(cpu|arch)(=|$)")
             set(${output} TRUE PARENT_SCOPE)
             return()
         endif()
