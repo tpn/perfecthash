@@ -15,8 +15,11 @@ PROJECT = """\
 cmake_minimum_required(VERSION 3.20)
 project(NativeArch C CXX)
 find_package(Threads REQUIRED)
-if(CMAKE_CONFIGURATION_TYPES)
+get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(multi_config)
     set(CMAKE_CONFIGURATION_TYPES Debug Release)
+elseif(TEST_CONFIGS)
+    set(CMAKE_CONFIGURATION_TYPES "${TEST_CONFIGS}")
 endif()
 set(CMAKE_C_FLAGS "${TEST_C}")
 set(CMAKE_CXX_FLAGS "${TEST_CXX}")
@@ -41,12 +44,13 @@ def main():
         def check(
             native, *, c="", cpp="", release="", option="", enabled="ON",
             release_only=False, option_flags="-march=armv8.2-a", debug_flags=None,
+            build_type="Release", cpp_only=False, configs="",
         ):
             subprocess.run(
                 [
                     cmake, "-S", tmp, "-B", str(build), "-G", generator,
                     f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
-                    "-DCMAKE_BUILD_TYPE=Release",
+                    f"-DCMAKE_BUILD_TYPE={build_type}", f"-DTEST_CONFIGS={configs}",
                     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                     f"-DPERFECTHASH_ROOT_DIR={root}",
                     f"-DPERFECTHASH_ENABLE_NATIVE_ARCH={enabled}",
@@ -66,7 +70,7 @@ def main():
                 expected = shlex.split(c if suffix == ".c" else cpp)
                 if is_release and suffix == ".c" and release:
                     expected.append(release)
-                if option and (is_release or not release_only):
+                if option and (is_release or not release_only) and (not cpp_only or suffix == ".cpp"):
                     selected = option_flags if is_release or debug_flags is None else debug_flags
                     expected.extend(shlex.split(selected))
                 if native or ((release or release_only) and not is_release):
@@ -77,9 +81,12 @@ def main():
                 ]
                 if actual != expected:
                     raise AssertionError(f"Expected {expected}, got {row['command']}")
-            required = {(".c", True), (".cpp", True)}
+            required_configs = (build_type == "Release",)
             if generator == "Ninja Multi-Config":
-                required.update({(".c", False), (".cpp", False)})
+                required_configs = (True, False)
+            required = {
+                (suffix, config) for suffix in (".c", ".cpp") for config in required_configs
+            }
             if not required <= seen:
                 raise AssertionError(f"Missing compile commands: {required - seen}")
 
@@ -89,15 +96,27 @@ def main():
         check(False, cpp="-march=armv8.2-a")
         check(False, c="-march=native")
         check(False, release="-mcpu=cortex-a78ae")
+        if generator != "Ninja Multi-Config":
+            check(False, release="-mcpu=cortex-a78ae", configs="Debug")
+            check(True, release="-mcpu=cortex-a78ae", build_type="Debug")
+            check(True, release="-mcpu=cortex-a78ae", build_type="")
         check(False, option="-march=armv8.2-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a")
         check(False, option="$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a>")
         check(False, option="SHELL:-O2 '-march=armv8.2-a'")
         check(False, option="$<$<CONFIG:Debug,Release>:-march=armv8.2-a>")
+        check(
+            False,
+            option="$<$<COMPILE_LANGUAGE:C>:-O3>$<$<COMPILE_LANGUAGE:CXX>:-march=armv8.2-a>",
+            cpp_only=True,
+        )
+        check(True, option="$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-march=x>", option_flags="")
+        check(True, option="$<$<COMPILE_LANGUAGE:ASM>:-march=armv8-a>", option_flags="")
         for guarded in (
             "$<$<CONFIG:Release>:-march=armv8.2-a>",
             "$<$<CONFIG:Debug>:-O0>$<$<CONFIG:Release>:-march=armv8.2-a>",
             "$<$<CONFIG:Release>:-O3;-march=armv8.2-a>",
+            "$<$<CONFIG:Release>:$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a>>",
         ):
             check(False, option=guarded, release_only=True)
         check(
