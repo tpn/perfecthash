@@ -38,14 +38,21 @@ if(TEST_INTERFACE)
     if(TEST_INTERFACE STREQUAL "mapped")
         set_property(TARGET cpu_options PROPERTY MAP_IMPORTED_CONFIG_DEBUG Release)
     endif()
-    if(TEST_INTERFACE STREQUAL "conditional")
+    if(TEST_INTERFACE STREQUAL "property")
+        add_compile_options("$<TARGET_PROPERTY:cpu_options,INTERFACE_COMPILE_OPTIONS>")
+    elseif(TEST_INTERFACE STREQUAL "conditional")
         link_libraries("$<$<CONFIG:Release>:cpu_options>")
+    elseif(TEST_INTERFACE STREQUAL "guarded")
+        add_library(ph::cpu ALIAS cpu_options)
+        link_libraries("$<BUILD_INTERFACE:$<$<BOOL:ON>:ph::cpu>>")
     elseif(TEST_INTERFACE STREQUAL "negated")
         link_libraries("$<$<NOT:$<CONFIG:Debug>>:cpu_options>")
     else()
         link_libraries(cpu_options)
     endif()
-elseif(TEST_BRACKETS)
+elseif(TEST_BOUNDARY STREQUAL "backslash")
+    add_compile_options("-DPH_TAG=a\\\\" "${TEST_OPTION}")
+elseif(TEST_BOUNDARY)
     add_compile_options("-DOPEN=[" "${TEST_OPTION}" "-DCLOSE=]")
 else()
     add_compile_options("${TEST_OPTION}")
@@ -96,7 +103,7 @@ def main():
         def check(
             native, *, c="", cpp="", release="", option="", enabled="ON",
             release_only=False, option_flags="-march=armv8.2-a", debug_flags=None,
-            build_type="Release", cpp_only=False, configs="", arg1="", cpp_release="", brackets=False,
+            build_type="Release", cpp_only=False, configs="", arg1="", cpp_release="", boundary="",
             interface=False,
         ):
             subprocess.run(
@@ -109,7 +116,7 @@ def main():
                     f"-DPERFECTHASH_ENABLE_NATIVE_ARCH={enabled}",
                     f"-DTEST_C={c}", f"-DTEST_CXX={cpp}", f"-DTEST_ARG1={arg1}",
                     f"-DTEST_RELEASE={release}", f"-DTEST_CPP_RELEASE={cpp_release}",
-                    f"-DTEST_OPTION={option}", f"-DTEST_BRACKETS={brackets}",
+                    f"-DTEST_OPTION={option}", f"-DTEST_BOUNDARY={boundary}",
                     f"-DTEST_INTERFACE={interface}",
                 ],
                 check=True,
@@ -169,14 +176,17 @@ def main():
             check(True, release="-mcpu=cortex-a78ae", build_type="Debug")
             check(True, release="-mcpu=cortex-a78ae", build_type="")
         check(False, option="-march=armv8.2-a")
+        check(False, option="-march=armv8.2-a", boundary="backslash")
         check(False, option="-march=armv8.2-a", interface=True)
         check(False, option="-march=armv8.2-a", interface="conditional", release_only=True)
+        check(False, option="-march=armv8.2-a", interface="property")
+        check(False, option="-march=armv8.2-a", interface="guarded")
         check(False, option="-march=armv8.2-a", interface="negated", release_only=True)
         check(False, option="$<$<CONFIG:Release>:-march=armv8.2-a>", interface="mapped")
         check(True, option="$<$<CONFIG:Release>:-O3>;-Wa,-march=armv8-a",
               interface="mapped", option_flags="-Wa,-march=armv8-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a")
-        check(False, option="SHELL:-O2 -march=armv8.2-a", brackets=True)
+        check(False, option="SHELL:-O2 -march=armv8.2-a", boundary="brackets")
         check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=>-march=armv8.2-a")
         check(False, option="-O3$<SEMICOLON>-march=armv8.2-a")
         check(
@@ -186,6 +196,9 @@ def main():
         )
         check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;-Wa,-march=armv8-a",
               option_flags="-Wa,-march=armv8-a")
+        check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;SHELL:-Xassembler -march=armv8-a",
+              option_flags="-Xassembler -march=armv8-a")
+        check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-g;-Wa,>-march=armv8.2-a")
         check(True, option="-Itest-march-flags;$<$<C_COMPILER_ID:GNU>:-Wall>", option_flags="")
         check(False, option=r"-DPH_TAG=a\;-Xassembler;-march=armv8.2-a")
         check(

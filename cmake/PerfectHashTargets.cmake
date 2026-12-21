@@ -334,6 +334,13 @@ function(perfecthash_has_cpu_target output lang config)
     # A parent can also set directory-wide flags via link_libraries().
     get_directory_property(libraries LINK_LIBRARIES)
     perfecthash_resolve_cpu_guards(libraries "${lang}" "${config}")
+    if(libraries MATCHES "\\$<")
+        # A remaining guard may still name a target, including a namespace.
+        string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*"
+            candidates "${libraries}")
+        list(APPEND libraries ${candidates})
+        list(REMOVE_DUPLICATES libraries)
+    endif()
     foreach(library IN LISTS libraries)
         if(TARGET "${library}")
             get_target_property(usage "${library}" INTERFACE_COMPILE_OPTIONS)
@@ -358,12 +365,14 @@ function(perfecthash_has_cpu_target output lang config)
     string(REPLACE "$<SEMICOLON>" ";" active "${active}")
     perfecthash_resolve_cpu_guards(active "${lang}" "${config}")
 
-    # Other expressions may introduce arguments or change forwarding
-    # boundaries. Never let a native default override a possible target.
-    if(active MATCHES "\\$<")
+    # The property cannot distinguish an escaped semicolon from an
+    # option ending in a backslash followed by another option. As with
+    # unresolved expressions, protect possible CPU selections.
+    if(active MATCHES "\\$<|%3B")
         set(possible "${active}")
-        list(FILTER possible EXCLUDE REGEX "^-Wa,[^$]*$")
-        if(possible MATCHES "-m(cpu|arch)([=,>$]|$)")
+        list(FILTER possible EXCLUDE REGEX "^-Wa,[^$%<>]*$")
+        list(FILTER possible EXCLUDE REGEX "^SHELL:-Xassembler[ \t]+[^ \t$%<>]+$")
+        if(possible MATCHES "\\$<TARGET_PROPERTY:|-m(cpu|arch)([=,>$]|$)")
             set(${output} TRUE PARENT_SCOPE)
             return()
         endif()
