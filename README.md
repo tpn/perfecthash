@@ -749,8 +749,10 @@ Cite the version you used. The example below cites
 See [CITATION.cff](CITATION.cff) for the latest release metadata and the
 [release checklist](skills/perfecthash-release-engineering/SKILL.md#release-workflow)
 for how to update it and verify the archive.
-Starting with the first GPU release after Wave 1, we plan to provide a
-version-specific Zenodo DOI for each tagged release.
+
+We plan to issue a version-specific Zenodo DOI for each tagged release,
+starting with the first GPU release after Wave 1 of the CUDA lookup work
+(kernel specialization and PTX generation).
 
 ```bibtex
 @software{nelson2026perfecthash,

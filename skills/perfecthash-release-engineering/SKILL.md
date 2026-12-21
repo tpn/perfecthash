@@ -40,7 +40,10 @@ Primary repo files:
 ci/cut-release.sh --version X.Y.Z --dry-run
 ```
 
-5. Cut the tag for a real release.
+5. For a real release, merge the citation and release notes into the public
+   default branch first. The cut helper pushes only the tag. Fetch the branch
+   and confirm that `HEAD` is the intended published release commit and that
+   `date-released` still matches the tag date. Then cut the tag.
 
 ```bash
 ci/cut-release.sh --version X.Y.Z --push
