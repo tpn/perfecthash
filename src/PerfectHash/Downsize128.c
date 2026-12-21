@@ -204,14 +204,14 @@ PhPlanKeys128(
         }
         Difference = Sorted[Index].High ^ Sorted[Index - 1].High;
         if (Difference) {
-            Critical.High |= 1ULL << (63 - Rtl->LeadingZeros64(Difference));
+            Critical.High |= PhHighestSetBitMask64NonZero(Difference);
         } else {
             Difference = Sorted[Index].Low ^ Sorted[Index - 1].Low;
             if (!Difference) {
                 free(Copy);
                 return PH_E_DUPLICATE_KEYS_DETECTED;
             }
-            Critical.Low |= 1ULL << (63 - Rtl->LeadingZeros64(Difference));
+            Critical.Low |= PhHighestSetBitMask64NonZero(Difference);
         }
     }
     //
