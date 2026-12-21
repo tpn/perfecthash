@@ -22,10 +22,14 @@ elseif(TEST_CONFIGS)
     set(CMAKE_CONFIGURATION_TYPES "${TEST_CONFIGS}")
 endif()
 # Use the parent compiler command for detection, then isolate the test flags.
+set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "")
+set_property(DIRECTORY PROPERTY LINK_LIBRARIES "")
 set(CMAKE_C_COMPILER_ARG1 "${TEST_ARG1}")
 set(CMAKE_CXX_COMPILER_ARG1 "")
 set(CMAKE_C_FLAGS "${TEST_C}")
 set(CMAKE_CXX_FLAGS "${TEST_CXX}")
+set(CMAKE_C_FLAGS_DEBUG "")
+set(CMAKE_CXX_FLAGS_DEBUG "")
 set(CMAKE_C_FLAGS_RELEASE "-DPH_RELEASE ${TEST_RELEASE}")
 set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE ${TEST_CPP_RELEASE}")
 if(TEST_INTERFACE)
@@ -36,6 +40,8 @@ if(TEST_INTERFACE)
     endif()
     if(TEST_INTERFACE STREQUAL "conditional")
         link_libraries("$<$<CONFIG:Release>:cpu_options>")
+    elseif(TEST_INTERFACE STREQUAL "negated")
+        link_libraries("$<$<NOT:$<CONFIG:Debug>>:cpu_options>")
     else()
         link_libraries(cpu_options)
     endif()
@@ -123,10 +129,14 @@ def main():
                 applies = (is_release or not release_only or debug_flags) and (
                     not cpp_only or suffix == ".cpp"
                 )
+                # Interface options follow the target's own compile options.
+                default = native or ((release or cpp_release or release_only) and not is_release)
+                if default and interface:
+                    expected.append("-march=native")
                 if option and applies:
                     selected = option_flags if is_release or debug_flags is None else debug_flags
                     expected.extend(shlex.split(selected))
-                if native or ((release or cpp_release or release_only) and not is_release):
+                if default and not interface:
                     expected.append("-march=native")
                 actual = [
                     f for f in flags
@@ -161,7 +171,10 @@ def main():
         check(False, option="-march=armv8.2-a")
         check(False, option="-march=armv8.2-a", interface=True)
         check(False, option="-march=armv8.2-a", interface="conditional", release_only=True)
+        check(False, option="-march=armv8.2-a", interface="negated", release_only=True)
         check(False, option="$<$<CONFIG:Release>:-march=armv8.2-a>", interface="mapped")
+        check(True, option="$<$<CONFIG:Release>:-O3>;-Wa,-march=armv8-a",
+              interface="mapped", option_flags="-Wa,-march=armv8-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a", brackets=True)
         check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=>-march=armv8.2-a")
@@ -171,6 +184,8 @@ def main():
             option="-Iinc_1_;-Xassembler;-Iinc[1];-march=armv8.2-a",
             option_flags="-Xassembler -march=armv8.2-a",
         )
+        check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;-Wa,-march=armv8-a",
+              option_flags="-Wa,-march=armv8-a")
         check(True, option="-Itest-march-flags;$<$<C_COMPILER_ID:GNU>:-Wall>", option_flags="")
         check(False, option=r"-DPH_TAG=a\;-Xassembler;-march=armv8.2-a")
         check(
