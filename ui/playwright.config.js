@@ -10,7 +10,7 @@ export default defineConfig({
   webServer: [
     {
       command: "npm run server",
-      url: "http://127.0.0.1:7071/api/health",
+      url: "http://127.0.0.1:" + (process.env.PERFECTHASH_UI_SERVER_PORT || "7071") + "/api/health",
       reuseExistingServer: !process.env.CI
     },
     {

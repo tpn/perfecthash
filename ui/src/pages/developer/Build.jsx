@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCommand } from "../../command.js";
+import { usePlatform } from "../../usePlatform.js";
 import TerminalSession from "../../components/TerminalSession.jsx";
 
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
@@ -32,12 +33,11 @@ const multiConfigGenerators = new Set([
 ]);
 
 export default function DeveloperBuild() {
-  const [platformInfo, setPlatformInfo] = useState(null);
-  const [platformError, setPlatformError] = useState("");
-  const [generator, setGenerator] = useState(() =>
-    readStorageValue("perfecthash.generator", /^Win/.test(navigator.platform)
-      ? "Visual Studio 17 2022" : "Ninja")
+  const { platformInfo, platformError, windows } = usePlatform();
+  const [selectedGenerator, setGenerator] = useState(() =>
+    readStorageValue("perfecthash.generator", "")
   );
+  const generator = selectedGenerator || (windows ? "Visual Studio 17 2022" : "Ninja");
   const [sourceDir, setSourceDir] = useState(".");
   const [buildDir, setBuildDir] = useState(
     readStorageValue(BUILD_DIR_KEY, "build")
@@ -72,23 +72,6 @@ export default function DeveloperBuild() {
   const [actionStatus, setActionStatus] = useState("");
   const completionRef = useRef(new Map());
   const startInFlightRef = useRef(false);
-
-  useEffect(() => {
-    const fetchPlatform = async () => {
-      try {
-        const response = await fetch("/api/platform");
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(payload.error || "Unable to detect platform.");
-        }
-        setPlatformInfo(payload);
-      } catch (error) {
-        setPlatformError(error.message);
-      }
-    };
-
-    fetchPlatform();
-  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -131,15 +114,13 @@ export default function DeveloperBuild() {
     [generator]
   );
 
-  const windows = platformInfo?.platform === "win32";
-
   useEffect(() => {
     try {
-      window.localStorage.setItem("perfecthash.generator", generator);
+      if (selectedGenerator) window.localStorage.setItem("perfecthash.generator", selectedGenerator);
     } catch {
       // Local storage is optional.
     }
-  }, [generator]);
+  }, [selectedGenerator]);
 
   const configureArgs = useMemo(() => {
     const args = ["-S", sourceDir, "-B", buildDir];
@@ -306,9 +287,12 @@ export default function DeveloperBuild() {
   };
 
   const handleSessionStatus = (id, payload) => {
+    if (payload.closed) {
+      setActionStatus("Terminal connection lost. Check the process before retrying.");
+    }
     setSession((current) => {
       if (!current || current.id !== id) return current;
-      if (payload.state === "exit") {
+      if (payload.state === "exit" || payload.closed) {
         const status = payload.ok ? "success" : "error";
         return {
           ...current,
@@ -319,7 +303,7 @@ export default function DeveloperBuild() {
       return current;
     });
 
-    if (payload.state === "exit") {
+    if (payload.state === "exit" || payload.closed) {
       const resolver = completionRef.current.get(id);
       if (resolver) {
         resolver(Boolean(payload.ok));
@@ -493,7 +477,6 @@ export default function DeveloperBuild() {
             >
               <option value="">Select preset</option>
               <option value="./install">./install</option>
-              <option value="$HOME">$HOME</option>
               <option value="/usr/local">/usr/local</option>
               <option value="/opt">/opt</option>
               <option value="/usr">/usr</option>

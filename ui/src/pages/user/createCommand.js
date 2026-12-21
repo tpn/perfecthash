@@ -20,7 +20,7 @@ export const defaults = {
   mode: "create",
   keys: "",
   output: "./out",
-  shell: /^Win/.test(navigator.platform) ? "powershell" : "posix",
+  shell: "",
   executable: "",
   algorithm: "Chm01",
   hash: "MultiplyShiftRX",
@@ -60,9 +60,14 @@ export function createCommand(form) {
   const defaultExe = buildDirectory(windows) + name + (windows ? ".exe" : "");
   const executable = form.executable.trim() || defaultExe;
   const extra = parseExtraArgs(form.extra);
+  // The native path parser requires a directory separator.
+  const pathArg = (value, placeholder) => {
+    if (!value) return placeholder;
+    return windows || value.includes("/") ? value : "./" + value;
+  };
   const args = [
-    form.keys || (bulk ? "<keys-directory>" : "<keys-path>"),
-    form.output || "<output-dir>",
+    pathArg(form.keys, bulk ? "<keys-directory>" : "<keys-path>"),
+    pathArg(form.output, "<output-dir>"),
     form.algorithm,
     form.hash,
     "And",
@@ -90,7 +95,7 @@ export function createCommand(form) {
   if (form.width === "32" && form.skipVerify) args.push("--SkipKeysVerification");
   if (!gpu && !form.graph && form.jit) args.push("--TryUseJitHashFunction");
   if (!form.artifacts && form.indexOnly) args.push("--IndexOnly");
-  if (!form.artifacts && form.compile) args.push("--Compile");
+  if (windows && !form.artifacts && form.compile) args.push("--Compile");
   if (extra) args.push(...extra);
 
   let error = "";
@@ -111,5 +116,5 @@ export function createCommand(form) {
     error = "Close the quote in extra arguments.";
   }
 
-  return { executable, defaultExe, args, preview: formatCommand(executable, args, windows), error };
+  return { executable, defaultExe, args, preview: formatCommand(executable, args, windows, 2), error };
 }

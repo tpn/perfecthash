@@ -87,7 +87,12 @@ describe("Create command controls", () => {
     expect(run).toBeDisabled();
     await user.selectOptions(screen.getByLabelText("Key width"), "64");
     expect(preview).toHaveTextContent("--KeySizeInBytes=8");
+    await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");
     await user.click(screen.getByLabelText(/Compile outputs/));
+    expect(preview).toHaveTextContent("--Compile");
+    await user.selectOptions(screen.getByLabelText("Command shell"), "posix");
+    expect(preview).not.toHaveTextContent("--Compile");
+    await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");
     await user.selectOptions(screen.getByLabelText("Artifacts"), "--BinaryOnly");
     expect(preview).toHaveTextContent("--BinaryOnly");
     expect(preview).not.toHaveTextContent("--Compile");
@@ -146,7 +151,9 @@ describe("Create command controls", () => {
     await user.type(screen.getByLabelText(/Executable path/), "C:/Program Files/PerfectHashCreate.exe");
     await user.type(screen.getByLabelText("Keys path"), "D:/O'Brien/test.keys");
     expect(screen.getByTestId("command-preview")).toHaveTextContent(
-      "& 'C:/Program Files/PerfectHashCreate.exe' 'D:/O''Brien/test.keys'"
+      "& 'C:/Program Files/PerfectHashCreate.exe' " +
+      "($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath('D:/O''Brien/test.keys')) " +
+      "($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath('./out'))"
     );
     const total = screen.getByLabelText("Max concurrency");
     await user.clear(total);

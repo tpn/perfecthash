@@ -123,7 +123,7 @@ export default function TerminalSession({
     return () => {
       stream.close();
     };
-  }, [session.id]);
+  }, [session.id, session.retry]);
 
   useEffect(() => {
     if (xtermRef.current) {

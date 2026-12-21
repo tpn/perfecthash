@@ -1,9 +1,12 @@
 import { useState } from "react";
+import { usePlatform } from "../../usePlatform.js";
 import { hashOptions } from "../../hashes.js";
 import { cpuObjectives, createCommand, defaults, objectives } from "./createCommand.js";
 
 export default function UserCreate() {
-  const [form, setForm] = useState(defaults);
+  const { windows } = usePlatform();
+  const [values, setForm] = useState(defaults);
+  const form = { ...values, shell: values.shell || (windows ? "powershell" : "posix") };
   const [copyStatus, setCopyStatus] = useState("");
   const [result, setResult] = useState(null);
   const [running, setRunning] = useState(false);
@@ -14,7 +17,7 @@ export default function UserCreate() {
   const update = (changes) => {
     setCopyStatus("");
     setResult(null);
-    setForm({ ...form, ...changes });
+    setForm({ ...values, ...changes });
   };
 
   const field = (key) => ({
@@ -225,7 +228,7 @@ export default function UserCreate() {
             {flag("noCsv", "Disable CSV output")}
             {flag("skipTest", "Skip post-create test and benchmarks")}
             {!form.artifacts && flag("indexOnly", "Generate index only")}
-            {!form.artifacts && flag("compile", "Compile outputs with MSBuild")}
+            {form.shell === "powershell" && !form.artifacts && flag("compile", "Compile outputs with MSBuild")}
           </div>
 
           <details>

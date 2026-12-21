@@ -17,12 +17,17 @@ test("navigate across top-level sections", async ({ page }) => {
 
 test("command builder updates preview", async ({ page }) => {
   await page.goto("/user/create");
-  await page.getByLabel("Keys path").fill("/tmp/keys/example.keys");
+  await page.getByLabel("Command shell").selectOption("posix");
+  await page.getByLabel("Keys path").fill("sample.keys");
+  await page.getByLabel("Output directory").fill("results");
+  await page.getByRole("link", { name: "User" }).click();
+  await expect(page.getByTestId("command-preview")).toContainText("./sample.keys ./results");
   await page.getByRole("button", { name: "Bulk Create" }).click();
+  await page.getByLabel("Keys directory").fill("keys");
 
   const preview = page.getByTestId("command-preview");
   await expect(preview).toContainText("PerfectHashBulkCreate");
-  await expect(preview).toContainText("/tmp/keys/example.keys");
+  await expect(preview).toContainText("./keys ./results");
 });
 
 test("cmake configure preview updates", async ({ page }) => {
@@ -118,4 +123,65 @@ test("CTest quotes the preview and sends one raw filter to the runner", async ({
   await suite.selectOption({ label: "All registered tests" });
   await expect(preview).not.toContainText("-R ");
   expect(streams).toBe(streamsAfterExit);
+});
+
+test("a lost stream keeps tests busy until the same session reports exit", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/terminal/start", (route) =>
+    route.fulfill({ json: { id: "pending-test" } })
+  );
+  await page.route("**/api/terminal/stream/pending-test", (route) => {
+    if (++attempts === 1) return route.fulfill({ status: 403 });
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: 'event: status\ndata: {"state":"exit","ok":true,"exitCode":0}\n\n'
+    });
+  });
+  await page.goto("/developer/test");
+  const run = page.getByRole("button", { name: "Run", exact: true });
+  await run.click();
+  await expect(page.getByRole("alert")).toContainText("Tests may still be running");
+  await expect(run).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Unit" })).toBeDisabled();
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect(page.getByTitle("success")).toBeVisible();
+  await expect(run).toBeEnabled();
+  expect(attempts).toBe(2);
+});
+
+test("a closed bootstrap stream stops before creating the environment", async ({ page }) => {
+  let starts = 0;
+  await page.route("**/api/platform", (route) =>
+    route.fulfill({ json: { platform: "linux", install: { command: "mock", args: [] } } })
+  );
+  await page.route("**/api/terminal/start", (route) => {
+    starts++;
+    return route.fulfill({ json: { id: "mock-install" } });
+  });
+  await page.route("**/api/terminal/stream/mock-install", (route) =>
+    route.fulfill({ status: 404 })
+  );
+  await page.goto("/developer/environment");
+  const bootstrap = page.getByRole("button", { name: "Bootstrap" });
+  await bootstrap.click();
+  await expect(page.getByText(/Terminal connection lost/)).toBeVisible();
+  await expect(page.getByText("System prerequisites failed.")).toBeVisible();
+  await expect(bootstrap).toBeEnabled();
+  expect(starts).toBe(1);
+});
+
+test("runner platform sets defaults without overriding the selected generator", async ({ page }) => {
+  await page.route("**/api/platform", (route) => route.fulfill({ json: { platform: "win32" } }));
+  await page.goto("/user/create");
+  await expect(page.getByLabel("Command shell")).toHaveValue("powershell");
+  const preview = page.getByTestId("command-preview");
+  await expect(preview).toContainText("build/bin/Release/PerfectHashCreate.exe");
+  await page.goto("/developer/build");
+  const generator = page.getByLabel("Generator");
+  await expect(generator).toHaveValue("Visual Studio 17 2022");
+  await generator.selectOption("Ninja");
+  await page.getByRole("link", { name: "User" }).click();
+  await expect(preview).toContainText("build/bin/PerfectHashCreate.exe");
+  await page.goto("/developer/build");
+  await expect(generator).toHaveValue("Ninja");
 });

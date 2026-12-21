@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { formatCommand } from "../../command.js";
+import { usePlatform } from "../../usePlatform.js";
 import TerminalSession from "../../components/TerminalSession.jsx";
 
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
@@ -34,8 +35,7 @@ const readStorageValue = (key, fallback) => {
 };
 
 export default function DeveloperTest() {
-  const [platformInfo, setPlatformInfo] = useState(null);
-  const [platformError, setPlatformError] = useState("");
+  const { platformInfo, platformError, windows } = usePlatform();
   const [buildDir, setBuildDir] = useState(() =>
     readStorageValue(BUILD_DIR_KEY, "build")
   );
@@ -58,27 +58,6 @@ export default function DeveloperTest() {
       // Ignore storage errors.
     }
   }, [buildDir, buildConfig]);
-
-  useEffect(() => {
-    const fetchPlatform = async () => {
-      try {
-        const response = await fetch("/api/platform");
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(payload.error || "Unable to detect platform.");
-        }
-        setPlatformInfo(payload);
-      } catch (error) {
-        setPlatformError(error.message);
-      }
-    };
-
-    fetchPlatform();
-  }, []);
-
-  const windows = platformInfo
-    ? platformInfo.platform === "win32"
-    : navigator.platform.startsWith("Win");
 
   const ctestArgs = ["--test-dir", buildDir, "-C", buildConfig, "--no-tests=error"];
   if (outputOnFailure) ctestArgs.push("--output-on-failure");
@@ -144,11 +123,13 @@ export default function DeveloperTest() {
 
   const handleSessionStatus = (id, payload) => {
     if (payload.state !== "exit" && !payload.closed) return;
-    if (payload.closed) setActionStatus(payload.message);
     setSession((current) => {
       if (current?.id !== id) return current;
+      // A failed stream says nothing about the lifetime of the test process.
+      if (payload.closed) return { ...current, disconnected: true };
       return {
         ...current,
+        disconnected: false,
         status: payload.ok ? "success" : "error",
         exitCode: payload.exitCode
       };
@@ -292,6 +273,19 @@ export default function DeveloperTest() {
         </pre>
       </section>
 
+      {session?.disconnected && (
+        <section className="panel" role="alert">
+          <p>Connection lost. Tests may still be running. Reconnect to check
+            their status or verify they stopped before reloading the page.</p>
+          <button type="button" className="button" onClick={() => setSession((current) => ({
+            ...current,
+            disconnected: false,
+            retry: (current.retry || 0) + 1
+          }))}>
+            Reconnect
+          </button>
+        </section>
+      )}
       {session && (
         <TerminalSession
           session={session}

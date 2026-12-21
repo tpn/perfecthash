@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { usePlatform } from "../../usePlatform.js";
 import TerminalSession from "../../components/TerminalSession.jsx";
 
 const pythonOptions = [
@@ -82,8 +83,7 @@ const formatCommand = (command, args) =>
     .join(" ");
 
 export default function DeveloperEnvironment() {
-  const [platformInfo, setPlatformInfo] = useState(null);
-  const [platformError, setPlatformError] = useState("");
+  const { platformInfo, platformError } = usePlatform();
   const [condaTool, setCondaTool] = useState("mamba");
   const [pythonChoice, setPythonChoice] = useState("3.13");
   const [cudaChoice, setCudaChoice] = useState("none");
@@ -99,23 +99,6 @@ export default function DeveloperEnvironment() {
   const [isBootstrapping, setIsBootstrapping] = useState(false);
   const completionRef = useRef(new Map());
   const startInFlightRef = useRef(false);
-
-  useEffect(() => {
-    const fetchPlatform = async () => {
-      try {
-        const response = await fetch("/api/platform");
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(payload.error || "Unable to detect platform.");
-        }
-        setPlatformInfo(payload);
-      } catch (error) {
-        setPlatformError(error.message);
-      }
-    };
-
-    fetchPlatform();
-  }, []);
 
   const compilerOptions = useMemo(() => {
     return compilerFamily === "gcc" ? gccVersions : llvmVersions;
@@ -242,9 +225,12 @@ export default function DeveloperEnvironment() {
   };
 
   const handleSessionStatus = (id, payload) => {
+    if (payload.closed) {
+      setActionStatus("Terminal connection lost. Check the process before retrying.");
+    }
     setSession((current) => {
       if (!current || current.id !== id) return current;
-      if (payload.state === "exit") {
+      if (payload.state === "exit" || payload.closed) {
         const status = payload.ok ? "success" : "error";
         const minimized = payload.ok && current.autoMinimizeOnSuccess
           ? true
@@ -256,13 +242,10 @@ export default function DeveloperEnvironment() {
           exitCode: payload.exitCode
         };
       }
-      if (payload.state === "stream-error") {
-        return current;
-      }
       return current;
     });
 
-    if (payload.state === "exit") {
+    if (payload.state === "exit" || payload.closed) {
       const resolver = completionRef.current.get(id);
       if (resolver) {
         resolver(Boolean(payload.ok));

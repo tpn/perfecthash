@@ -12,7 +12,8 @@ test("runner rejects cross-origin requests and nonlocal Host headers", async ({ 
     data: {}
   });
   expect(response.status()).toBe(403);
-  const direct = await request.get("http://127.0.0.1:7071/api/platform", {
+  const port = process.env.PERFECTHASH_UI_SERVER_PORT || "7071";
+  const direct = await request.get("http://127.0.0.1:" + port + "/api/platform", {
     headers: { Host: "example.org" }
   });
   expect(direct.status()).toBe(403);
