@@ -1,0 +1,84 @@
+# Pure Perfect Hash vs. Exact Membership {#sec-checked-lookups}
+
+A **perfect hash function** $f : S \to [0, M)$ guarantees no collisions among members of the build set $S$. However, $f$ is still a total arithmetic function over all $2^{32}$ or $2^{64}$ integers: **given a non-member $q \notin S$, an unchecked `Index(q)` returns whichever slot $f(q)$ computes**, aliasing a member slot or an unassigned slot.
+
+Deciding between **unchecked pure lookup** and **checked exact membership** is the second step in @sec-advisor because it determines whether you store a verification key array alongside the index.
+
+## When unchecked `Index(Key)` is safe
+
+Use unchecked `Index()` (`--IndexOnly`, `PhOnlineJitIndex32`, `PhOnlineJitIndex32Batch`, `table.index()`, or `static_mphf_ref::index()`) **only** when upstream logic guarantees every queried key belongs to $S$:
+
+- Pre-validated enum, opcode, or AST node dispatch tables.
+- Foreign-key joins where referential integrity guarantees every fact-table key exists in the dimension table.
+- Internal state machines or dense ID remaps over a closed domain.
+
+Unchecked tables require **zero** key storage (`0` verification bytes/key).
+
+## How exact membership works (`UINT32_MAX` on miss)
+
+To reject arbitrary non-member queries (and any downsize-projection aliases from @sec-key-widths), store the original full-width build keys in **slot order** (`OrderedKeys`), so that for every member $k \in S$:
+
+$$
+\text{OrderedKeys}[\text{Index}(k)] = k
+$$
+
+At query time, compute `Slot = Index(Query)`, compare `OrderedKeys[Slot] == Query` at the **original** key width, and return `Slot` (or `SlotToRowId[Slot]`) on match and **`UINT32_MAX`** (`0xFFFFFFFFu`) on mismatch.
+
+::: {.callout-warning}
+## Slot order vs. input order
+- For **sorted CHM** tables (`Chm01`/`Chm02` without re-ordering), `Index(k)` preserves the input array rank (`0..N-1`), so `OrderedKeys` equals your sorted build keys array.
+- For **`CompactPilot`** (`PilotMphf`), slots in `[0, N)` are assigned by bucket-pilot placement and **differ** from input array order! Always populate `OrderedKeys` by scattering each build key `k = InputKeys[row]` into `Slot = Index(k)`:
+  ```c
+  OrderedKeys[Slot] = InputKeys[Row];
+  SlotToRowId[Slot] = (uint32_t)Row;
+  ```
+:::
+
+## Pipelined CPU exact batch lookup (`PhOnlineJitLookupExact32` / `64`)
+
+`PerfectHashOnlineJit.h` provides `PhOnlineJitLookupExact32` and `PhOnlineJitLookupExact64`, which pipeline hash slot computation, software prefetching, optional 8-bit tag filtering, and full-width key comparison across batches:
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+// Prepare slot-ordered verification arrays once after compiling Table:
+for (size_t Row = 0; Row < Count; ++Row) {
+    uint32_t Slot = 0;
+    PhOnlineJitIndex64(Table, BuildKeys[Row], &Slot);
+    OrderedKeys[Slot] = BuildKeys[Row];
+    SlotToRowId[Slot] = (uint32_t)Row;
+    Tags[Slot] = PH_ONLINE_JIT_TAG8(BuildKeys[Row]); // optional 1-byte prefilter
+}
+
+PH_ONLINE_JIT_VERIFY Verify = {0};
+Verify.SizeOfStruct = sizeof(Verify);
+Verify.NumberOfSlots = Count;
+Verify.Keys = OrderedKeys;
+Verify.Rows = SlotToRowId; // omit (NULL) to return Slot directly instead of Row
+Verify.Tags = Tags;        // optional: filters misses before 8-byte key load
+
+int32_t Hr = PhOnlineJitLookupExact64(
+    Table,
+    ProbeKeys,
+    ProbeCount,
+    &Verify,
+    OutRows // receives Row (0..Count-1) on hit, or UINT32_MAX on miss
+);
+```
+
+### Choosing among the three `PH_ONLINE_JIT_VERIFY` layouts
+
+| `PH_ONLINE_JIT_VERIFY` fields populated | What `OutRows[i]` receives on hit | Best memory trade-off |
+|---|---|---|
+| `Keys` only (`Rows = NULL`, `Entries = NULL`) | `Slot` (`0..N-1`) | Lowest memory ($4N$ or $8N$ bytes); ideal when payload arrays are already stored in slot order |
+| `Keys` + `Rows` (`Entries = NULL`) | `Rows[Slot]` (original input ordinal) | Best when **most queries miss**, Especially with `Tags = PH_ONLINE_JIT_TAG8(K)`—`Rows[Slot]` is touched only after `Keys[Slot]` matches |
+| `Entries` only (`PH_ONLINE_JIT_ENTRY32` / `ENTRY64`) | `Entries[Slot].Row` | Best when **most queries hit**: interleaved `{Key, Row}` occupies a single cache line instead of two separate arrays |
+
+For single 64-bit scalar queries without batch setup, `PhOnlineJitFind64(Table, Key, OrderedKeys, &Index)` performs an immediate checked lookup and writes `UINT32_MAX` on miss.
+
+## GPU exact membership
+
+Both CUDA lookup surfaces support exact membership natively:
+
+- **Device `CompactPilot` (`PerfectHashCudaDeviceView.cuh`)**: Pass `PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID` in `PH_ONLINE_JIT_CUDA_BUILD_OPTIONS.Flags`. The device builder materializes `OrderedKeys` and `SlotToRowId` directly on GPU in one pass without host copies (`examples/cpp-cuda-device-view-join-remap`).
+- **Detached CHM / Pilot Runtime (`PerfectHashOnlineJitCudaRuntime.cuh`)**: Pass `d_ordered_build_keys` as the 5th argument to `perfecthash::cuda::Launch(Plan, d_table, d_probes, d_out, d_ordered_build_keys, stream)`. `Launch()` automatically dispatches `Plan.MembershipKernel` and writes `UINT32_MAX` for misses.

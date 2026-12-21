@@ -1,0 +1,1256 @@
+from __future__ import annotations
+
+import json
+import math
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+AdvisorQuestionId = Literal[
+    "lifecycle",
+    "membership",
+    "key_domain",
+    "key_count_band",
+    "priority",
+    "platform",
+    "probe_pattern",
+    "host_language",
+]
+
+QUESTION_ORDER: tuple[AdvisorQuestionId, ...] = (
+    "lifecycle",
+    "membership",
+    "key_domain",
+    "key_count_band",
+    "priority",
+    "platform",
+    "probe_pattern",
+    "host_language",
+)
+
+
+class PipelineNode(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    label: str
+    tag: str
+
+
+class PipelineStage(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    label: str
+    nodes: list[PipelineNode]
+
+
+class AdvisorChoice(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    value: str
+    label: str
+    tag: str
+    summary: str
+    default_count: int | None = None
+
+
+class AdvisorQuestion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: AdvisorQuestionId
+    step: int
+    title: str
+    prompt: str
+    default: str
+    choices: list[AdvisorChoice]
+
+
+class AdvisorPreset(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    title: str
+    category: str
+    summary: str
+    example_path: str
+    doc_path: str
+    key_count: int
+    answers: dict[AdvisorQuestionId, str]
+
+
+class AdvisorCatalog(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    schema_version: str
+    title: str
+    summary: str
+    pipeline_stages: list[PipelineStage]
+    questions: list[AdvisorQuestion]
+    presets: list[AdvisorPreset]
+
+
+class FootprintVariant(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    label: str
+    index_bytes: int
+    verify_bytes: int
+    total_bytes: int
+    index_bits_per_key: float
+    total_bits_per_key: float
+    cache_tier: str
+    selected: bool
+
+
+class AdvisorNote(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    severity: Literal["info", "warning"]
+    code: str
+    message: str
+
+
+class AdvisorSnippets(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    c_cli: str
+    python_cli: str
+    cmake: str
+    c_cpp: str
+    python_api: str
+    cuda_cpp: str
+
+
+class AdvisorRecommendation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    schema_version: str
+    preset_id: str | None = None
+    headline: str
+    summary: str
+    answers: dict[AdvisorQuestionId, str]
+    answered_questions: list[AdvisorQuestionId]
+    next_questions: list[AdvisorQuestionId]
+    key_count: int
+    algorithm: str
+    layout: str
+    hash_function: str
+    mask_function: str
+    bipartite: bool
+    fast_range: bool
+    compact_pilot: bool
+    checked_membership: bool
+    find_best_graph: bool
+    best_coverage_type: str | None = None
+    cmake_build_profile: str
+    use_cuda: bool
+    primary_header: str
+    active_pipeline: dict[str, str]
+    rationale: list[str]
+    notes: list[AdvisorNote] = Field(default_factory=list)
+    footprints: list[FootprintVariant]
+    selected_footprint: FootprintVariant
+    relevant_docs: list[str]
+    relevant_examples: list[str]
+    snippets: AdvisorSnippets
+
+
+def _catalog_path() -> Path:
+    return Path(__file__).with_name("advisor_data.json")
+
+
+@lru_cache(maxsize=1)
+def load_advisor_catalog() -> AdvisorCatalog:
+    raw = json.loads(_catalog_path().read_text(encoding="utf-8"))
+    return AdvisorCatalog.model_validate(raw)
+
+
+def load_advisor_raw_dict() -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(_catalog_path().read_text(encoding="utf-8"))
+    return data
+
+
+def _round2(value: float) -> float:
+    return math.floor(value * 100.0 + 0.5) / 100.0
+
+
+def _next_power_of_two(value: int) -> int:
+    n = max(4, value)
+    return 1 << (n - 1).bit_length()
+
+
+def _fastrange_vertices(key_count: int) -> int:
+    half = max(4, math.ceil(key_count * 1.05))
+    if half % 2 != 0:
+        half += 1
+    return 2 * half
+
+
+def _classify_cache_tier(total_bytes: int, *, is_cuda: bool) -> str:
+    if total_bytes <= 48 * 1024:
+        return "GPU SMEM / L1 (<48 KiB)" if is_cuda else "CPU L1 (<48 KiB)"
+    if is_cuda and total_bytes <= 160 * 1024:
+        return "GPU Extended SMEM (<=160 KiB)"
+    if total_bytes <= 1024 * 1024:
+        return "GPU L2 (<1 MiB)" if is_cuda else "CPU L2 (<=1 MiB)"
+    if total_bytes <= 32 * 1024 * 1024:
+        return "GPU L2 (<=32 MiB)" if is_cuda else "CPU L3 (<=32 MiB)"
+    return "GPU HBM (>32 MiB)" if is_cuda else "Main DRAM (>32 MiB)"
+
+
+def _key_verify_width(key_domain: str) -> int:
+    if key_domain in {"u32-nonzero", "u32-with-zero"}:
+        return 4
+    if key_domain in {"u64-sparse", "u64-dense"}:
+        return 8
+    return 16
+
+
+def _compute_footprints(
+    *,
+    key_count: int,
+    key_domain: str,
+    checked: bool,
+    selected_id: str,
+    is_cuda: bool,
+) -> list[FootprintVariant]:
+    n = max(1, key_count)
+    verify_elem = _key_verify_width(key_domain) if checked else 0
+    verify_bytes = n * verify_elem
+
+    and_vertices = 2 * _next_power_of_two(n)
+    and_elem = 2 if and_vertices <= 65534 else 4
+    and_index_bytes = and_vertices * and_elem
+
+    fr_vertices = _fastrange_vertices(n)
+    fr_elem = 2 if n <= 65536 else 4
+    fr_index_bytes = fr_vertices * fr_elem
+
+    pilot_index_bytes = max(64, math.ceil(n * 2.68 / 8.0))
+    string_index_bytes = max(128, math.ceil(n * 6.0))
+
+    raw_variants = [
+        ("chm-and", "CHM Power-of-Two (And)", and_index_bytes),
+        ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes),
+        ("compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilot_index_bytes),
+    ]
+    if selected_id == "string-layered":
+        raw_variants.append(
+            (
+                "string-layered",
+                "PhString / PhPrefix Layered Index",
+                string_index_bytes,
+            )
+        )
+
+    is_str_domain = key_domain in {"byte-strings", "string-prefixes"}
+    variants: list[FootprintVariant] = []
+    for variant_id, label, idx_bytes in raw_variants:
+        v_bytes = (
+            n * 24
+            if (variant_id == "string-layered" and is_str_domain)
+            else verify_bytes
+        )
+        tot_bytes = idx_bytes + v_bytes
+        is_sel = variant_id == selected_id or (
+            selected_id == "chm-bipartite" and variant_id == "chm-and"
+        )
+        variants.append(
+            FootprintVariant(
+                id=variant_id,
+                label=label,
+                index_bytes=idx_bytes,
+                verify_bytes=v_bytes,
+                total_bytes=tot_bytes,
+                index_bits_per_key=_round2((idx_bytes * 8.0) / n),
+                total_bits_per_key=_round2((tot_bytes * 8.0) / n),
+                cache_tier=_classify_cache_tier(tot_bytes, is_cuda=is_cuda),
+                selected=is_sel,
+            )
+        )
+    return variants
+
+
+def _band_for_count(key_count: int) -> str:
+    if key_count <= 512:
+        return "tiny"
+    if key_count <= 65536:
+        return "small"
+    if key_count <= 2_000_000:
+        return "medium"
+    return "large"
+
+
+def advise_configuration(
+    *,
+    preset: str | None = None,
+    answers: dict[str, str] | None = None,
+    key_count: int | None = None,
+) -> AdvisorRecommendation:
+    catalog = load_advisor_catalog()
+    questions_by_id = {q.id: q for q in catalog.questions}
+    presets_by_id = {p.id: p for p in catalog.presets}
+
+    selected_preset: AdvisorPreset | None = None
+    if preset is not None:
+        if preset not in presets_by_id:
+            valid_presets = ", ".join(sorted(presets_by_id))
+            msg = f"Unknown preset '{preset}'. Valid presets: {valid_presets}"
+            raise ValueError(msg)
+        selected_preset = presets_by_id[preset]
+
+    provided = dict(answers or {})
+    for q_key, q_val in provided.items():
+        if q_key not in questions_by_id:
+            raise ValueError(f"Unknown advisor question '{q_key}'.")
+        question_obj = questions_by_id[q_key]  # type: ignore[index]
+        valid_values = {c.value for c in question_obj.choices}
+        if q_val not in valid_values:
+            opts = ", ".join(sorted(valid_values))
+            msg = f"Invalid value '{q_val}' for '{q_key}'. Valid values: {opts}"
+            raise ValueError(msg)
+
+    resolved: dict[AdvisorQuestionId, str] = {}
+    answered: list[AdvisorQuestionId] = []
+    unanswered: list[AdvisorQuestionId] = []
+
+    for q_id in QUESTION_ORDER:
+        if q_id in provided:
+            resolved[q_id] = provided[q_id]
+            answered.append(q_id)
+        elif selected_preset is not None and q_id in selected_preset.answers:
+            resolved[q_id] = selected_preset.answers[q_id]
+            answered.append(q_id)
+        else:
+            resolved[q_id] = questions_by_id[q_id].default
+            unanswered.append(q_id)
+
+    if key_count is not None:
+        if key_count < 1:
+            raise ValueError("key_count must be >= 1")
+        effective_count = key_count
+        if "key_count_band" not in provided:
+            resolved["key_count_band"] = _band_for_count(effective_count)
+    elif selected_preset is not None and "key_count_band" not in provided:
+        effective_count = selected_preset.key_count
+    else:
+        band_choice = next(
+            c
+            for c in questions_by_id["key_count_band"].choices
+            if c.value == resolved["key_count_band"]
+        )
+        effective_count = band_choice.default_count or 31016
+
+    lifecycle = resolved["lifecycle"]
+    membership = resolved["membership"]
+    key_domain = resolved["key_domain"]
+    priority = resolved["priority"]
+    platform = resolved["platform"]
+    probe_pattern = resolved["probe_pattern"]
+    host_language = resolved["host_language"]
+
+    is_cuda = (
+        platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
+    )
+    is_string = key_domain in {"byte-strings", "string-prefixes"}
+    checked = membership == "checked-exact" or is_string or key_domain == "u128-wide"
+
+    notes: list[AdvisorNote] = []
+    rationale: list[str] = []
+    docs: list[str] = ["advisor.html"]
+    examples: list[str] = []
+
+    if key_domain == "u128-wide" and membership == "guaranteed-member":
+        notes.append(
+            AdvisorNote(
+                severity="info",
+                code="wide-projection-verify",
+                message=(
+                    "128-bit projections map only the build set injectively; "
+                    "non-members can collide under PhDownsizeKeys128, so keep "
+                    "full 128-bit verification whenever inputs are not "
+                    "strictly closed."
+                ),
+            )
+        )
+        checked = membership == "checked-exact"
+
+    if is_string and membership == "guaranteed-member":
+        notes.append(
+            AdvisorNote(
+                severity="info",
+                code="string-always-exact",
+                message=(
+                    "PhString and PhPrefix store unpadded byte spans and "
+                    "always verify exact string/prefix membership (returning "
+                    "PH_STRING_MISS on misses)."
+                ),
+            )
+        )
+
+    bipartite = False
+    fast_range = False
+    compact_pilot = False
+    find_best_graph = False
+    best_coverage_type: str | None = None
+    mask_function = "And"
+    use_cuda_build = is_cuda
+    cmake_profile = "online-rawdog-jit"
+    primary_header = "PerfectHash/PerfectHashOnlineJit.h"
+
+    if is_string:
+        ingestion_id = "string-span"
+    elif key_domain == "u128-wide":
+        ingestion_id = "downsize-128"
+    elif key_domain == "u64-dense":
+        ingestion_id = "native-u64"
+    elif key_domain == "u64-sparse":
+        ingestion_id = "downsize-64-32"
+    else:
+        ingestion_id = "native-u32"
+
+    if is_string:
+        algorithm = "PhPrefix" if key_domain == "string-prefixes" else "PhString"
+        layout_id = "string-layered"
+        solver_id = "cpu-graphimpl3"
+        hash_function = "MultiplyShiftR"
+        hash_node_id = "MultiplyShiftR"
+        runtime_id = "rawdog-jit" if platform in {"x86_64", "arm64"} else "aot-compiled"
+        verification_id = "checked-span"
+        primary_header = "PerfectHash/PhString.h"
+        cmake_profile = "online-rawdog-jit"
+        docs.extend(["strings-and-prefixes.html", "playbooks.html"])
+        examples.append(
+            "examples/llm-tokenizer-perfecthash"
+            if key_domain == "string-prefixes"
+            else "examples/string-prefix-perfecthash"
+        )
+        rationale.append(
+            f"{algorithm} indexes arbitrary byte spans (including embedded "
+            "NULs) without caller padding, returning zero-based build IDs "
+            "or PH_STRING_MISS."
+        )
+        if key_domain == "string-prefixes":
+            rationale.append(
+                "PhPrefixLongest pairs per-length perfect hash tables with a "
+                "root bloom prefilter to prune dead prefix lengths on "
+                "BPE/WordPiece token streams."
+            )
+    elif lifecycle == "hardware-rtl":
+        algorithm = "Chm01"
+        bipartite = key_domain != "u32-nonzero"
+        fast_range = False
+        layout_id = "chm-bipartite" if bipartite else "chm-and"
+        solver_id = "cpu-graphimpl3"
+        hash_function = "MultiplyShiftR"
+        hash_node_id = "MultiplyShiftR"
+        runtime_id = "rtl-verilog"
+        verification_id = "checked-keys" if checked else "unchecked-index"
+        cmake_profile = "full"
+        primary_header = "PerfectHash/CompiledPerfectHash.h"
+        docs.extend(["offline-codegen.html", "playbooks.html"])
+        examples.append("examples/hft-ticker-routing")
+        rationale.append(
+            "Power-of-two And masking with MultiplyShiftR maps to 1 "
+            "multiplier + wire bit-slices and dual-port BRAM reads in "
+            "SystemVerilog for deterministic fixed-cycle latency."
+        )
+        if key_domain in {"u64-dense", "u128-wide"}:
+            notes.append(
+                AdvisorNote(
+                    severity="warning",
+                    code="rtl-wide-key",
+                    message=(
+                        "Pre-extract <=32 discriminative bits offline before "
+                        "synthesizing the CHM ROM, and compare the full wide "
+                        "key in a parallel pipeline register."
+                    ),
+                )
+            )
+    else:
+        choose_pilot = (
+            key_domain == "u64-dense"
+            or (
+                lifecycle == "persistent-mmap"
+                and (
+                    key_domain in {"u64-sparse", "u64-dense", "u128-wide"}
+                    or priority == "memory-footprint"
+                )
+            )
+            or (
+                is_cuda
+                and (
+                    key_domain in {"u64-dense", "u128-wide"}
+                    or priority == "memory-footprint"
+                    or (checked and lifecycle == "gpu-device")
+                )
+            )
+            or (
+                lifecycle == "online-jit"
+                and (
+                    priority == "memory-footprint"
+                    or (effective_count >= 1_000_000 and priority == "batch-throughput")
+                )
+            )
+        )
+
+        if choose_pilot and lifecycle == "offline-codegen":
+            if key_domain == "u64-dense":
+                notes.append(
+                    AdvisorNote(
+                        severity="warning",
+                        code="offline-u64-dense-requires-online-pilot",
+                        message=(
+                            "Offline PerfectHashCreate C/Rust codegen targets "
+                            "32-bit or <=32-bit downsizeable 64-bit keys. "
+                            "Full-entropy 64-bit keys require Online "
+                            "CompactPilot (PerfectHashOnlineJit.h or "
+                            "persistent CompactPilot export)."
+                        ),
+                    )
+                )
+            else:
+                choose_pilot = False
+
+        if choose_pilot:
+            compact_pilot = True
+            algorithm = "CompactPilot"
+            layout_id = "compact-pilot"
+            if key_domain in {"u64-sparse", "u64-dense"}:
+                ingestion_id = "native-u64"
+            hash_function = "MultiplyShiftR"
+            hash_node_id = "pilot-mixer"
+            if is_cuda and lifecycle == "gpu-device":
+                solver_id = "gpu-device-pilot"
+                runtime_id = "cuda-runtime"
+                primary_header = "PerfectHash/PerfectHashCudaDeviceView.cuh"
+                cmake_profile = "full"
+                docs.extend(["cuda-gpu.html", "checked-lookups.html"])
+                examples.extend(
+                    [
+                        "examples/cpp-cuda-device-view-join-remap",
+                        "examples/llm-inference-kernels",
+                    ]
+                )
+                rationale.append(
+                    "PhOnlineJitCreateTableFromDeviceKeys*Ex constructs a "
+                    "CompactPilot MPHF directly from device columns using "
+                    "CUB and cudaMallocAsync with zero PCIe key or table "
+                    "transfers."
+                )
+            elif is_cuda:
+                solver_id = "cpu-pilot"
+                runtime_id = (
+                    "cuda-nvrtc" if priority == "scalar-latency" else "cuda-runtime"
+                )
+                primary_header = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh"
+                cmake_profile = "full"
+                docs.extend(["cuda-gpu.html", "algorithms.html"])
+                examples.append("examples/cpp-console-online-cuda-nvrtc")
+                rationale.append(
+                    "CompactPilot packs the MPHF to ~2.68 bits/key so Pilots "
+                    "(or the entire table) fit in GPU shared memory or L2 "
+                    "cache."
+                )
+            elif lifecycle == "persistent-mmap":
+                solver_id = "cpu-pilot"
+                runtime_id = "mmap-view"
+                primary_header = "PerfectHash/PerfectHashCudaDeviceView.cuh"
+                cmake_profile = "online-rawdog-jit"
+                docs.extend(["playbooks.html", "checked-lookups.html"])
+                examples.append("examples/persistent-columnar-and-elf")
+                rationale.append(
+                    "Writing the immutable CompactPilot descriptor + "
+                    "Remap/Pilots + OrderedKeys image lets readers mmap and "
+                    "probe immediately with zero startup build or JIT."
+                )
+            else:
+                solver_id = "cpu-pilot"
+                runtime_id = (
+                    "rawdog-jit" if platform in {"x86_64", "arm64"} else "aot-compiled"
+                )
+                primary_header = "PerfectHash/PerfectHashOnlineJit.h"
+                cmake_profile = "online-rawdog-jit"
+                docs.extend(["online-jit.html", "algorithms.html"])
+                examples.append(
+                    "examples/hpc-sparse-and-kmer"
+                    if effective_count >= 1_000_000
+                    else "examples/hft-ticker-routing"
+                )
+                rationale.append(
+                    "CompactPilot produces a minimal [0, N) perfect hash at "
+                    "~2.68 bits/key and handles full-width 64-bit keys "
+                    "natively without downsizing limits."
+                )
+                if effective_count >= 250_000 or probe_pattern == "vector-batch":
+                    rationale.append(
+                        "Enable PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH "
+                        "on x64/ARM64 to pipeline a 32-key RawDog lookahead "
+                        "ring across DRAM-bound batches."
+                    )
+            is_big_batch = probe_pattern == "vector-batch" or effective_count >= 250_000
+            verification_id = (
+                "checked-tag-rows"
+                if (checked and is_big_batch)
+                else ("checked-keys" if checked else "unchecked-index")
+            )
+        else:
+            use_gpu_solver = is_cuda and (
+                priority in {"fast-build", "cache-locality"}
+                or effective_count >= 250_000
+            )
+            algorithm = "Chm02" if use_gpu_solver else "Chm01"
+            solver_id = "gpu-chm02" if use_gpu_solver else "cpu-graphimpl3"
+
+            needs_zero_safe = key_domain in {
+                "u32-with-zero",
+                "u64-sparse",
+                "u128-wide",
+            }
+            wants_fastrange = (
+                priority == "memory-footprint"
+                or (effective_count > 16384 and host_language != "rust")
+                or use_gpu_solver
+            )
+
+            if wants_fastrange:
+                fast_range = True
+                bipartite = True
+                layout_id = "chm-fastrange"
+                rationale.append(
+                    "--UseFastRange uses Lemire non-power-of-two bipartite "
+                    "sizing (~2.10N vertices), eliminating 4x power-of-two "
+                    "cliffs and extending 16-bit Assigned16 tables up to "
+                    "N = 65,536 keys."
+                )
+            elif needs_zero_safe:
+                bipartite = True
+                layout_id = "chm-bipartite"
+                rationale.append(
+                    "--UseBipartiteGraph splits vertices into disjoint "
+                    "halves, eliminating self-loops and supporting literal "
+                    "key 0 across multiplicative hashes."
+                )
+            else:
+                layout_id = "chm-and"
+                rationale.append(
+                    "Power-of-two And masking keeps vertex extraction to a "
+                    "single shift/mask for minimum ALU latency."
+                )
+
+            if fast_range:
+                if (
+                    key_domain in {"u64-sparse", "u128-wide"}
+                    or effective_count >= 250_000
+                ):
+                    hash_function = "Mulshrolate2RX"
+                    rationale.append(
+                        "Mulshrolate2RX adds a pre-multiply rotation that "
+                        "boosts FastRange first-size solve probability on "
+                        "structured or downsized keys."
+                    )
+                else:
+                    hash_function = "MultiplyShiftR"
+                    rationale.append(
+                        "MultiplyShiftR pairs directly with 64-bit FastRange "
+                        "high-multiply reduction on x64, ARM64 NEON, and "
+                        "CUDA."
+                    )
+            elif key_domain in {"u64-sparse", "u128-wide"}:
+                hash_function = "Mulshrolate2RX"
+                rationale.append(
+                    "Mulshrolate2RX mixes extracted bit runs cleanly before "
+                    "final shift/mask."
+                )
+            elif effective_count <= 16384 and priority == "scalar-latency":
+                hash_function = "MultiplyShiftRX"
+                rationale.append(
+                    "MultiplyShiftRX collapses the final vertex mask into "
+                    "the right shift (~6 cycles / 8 uops on x64, full NEON "
+                    "vectorization on ARM64)."
+                )
+            else:
+                hash_function = "MultiplyShiftR"
+                rationale.append(
+                    "MultiplyShiftR is the fastest general-purpose 3-seed "
+                    "hash across scalar, SIMD GraphImpl=3 solving, and "
+                    "RawDog JIT."
+                )
+            hash_node_id = hash_function
+
+            if priority == "cache-locality":
+                if effective_count < 512:
+                    notes.append(
+                        AdvisorNote(
+                            severity="info",
+                            code="findbest-min-keys",
+                            message=(
+                                "Tables with <512 keys fit in a handful of "
+                                "L1 lines; --FindBestGraph is skipped below "
+                                "--MinNumberOfKeysForFindBestGraph=512 "
+                                "unless overridden."
+                            ),
+                        )
+                    )
+                else:
+                    find_best_graph = True
+                    if is_cuda or algorithm == "Chm02":
+                        best_coverage_type = "HighestGpuSectorScore"
+                        rationale.append(
+                            "--FindBestGraph with HighestGpuSectorScore "
+                            "packs assignments into 32-byte GPU memory "
+                            "sectors."
+                        )
+                    elif probe_pattern == "sequential-window":
+                        best_coverage_type = "LowestWindowedEndpointCacheLines"
+                        rationale.append(
+                            "LowestWindowedEndpointCacheLines minimizes "
+                            "distinct 64B cache lines touched across "
+                            "sliding 256-key windows."
+                        )
+                    elif not bipartite and probe_pattern == "single-random":
+                        best_coverage_type = (
+                            "HighestNumberOfKeysWithVerticesMappingToSameCacheLine"
+                        )
+                        rationale.append(
+                            "Same-cache-line coalescing maximizes keys whose "
+                            "two CHM vertex loads hit the same 64B cache "
+                            "line on non-bipartite And tables."
+                        )
+                    else:
+                        best_coverage_type = "HighestHardwareLocalityScore"
+                        rationale.append(
+                            "HighestHardwareLocalityScore balances endpoint "
+                            "line reuse with an L2 set-access chi-squared "
+                            "penalty to prevent set pile-ups."
+                        )
+                    docs.append("cache-locality.html")
+
+            if lifecycle == "offline-codegen":
+                runtime_id = "aot-compiled"
+                cmake_profile = "full"
+                primary_header = "PerfectHash/CompiledPerfectHash.h"
+                docs.append("offline-codegen.html")
+                examples.append(
+                    "examples/networking-ipv6-xdp"
+                    if key_domain == "u128-wide"
+                    else "examples/cmake-fetchcontent-consumer"
+                )
+            elif lifecycle == "persistent-mmap":
+                runtime_id = "mmap-view"
+                cmake_profile = "full"
+                primary_header = "PerfectHash/PerfectHash.h"
+                docs.extend(["offline-codegen.html", "playbooks.html"])
+                examples.append("examples/persistent-columnar-and-elf")
+            elif is_cuda:
+                runtime_id = (
+                    "cuda-nvrtc" if priority == "scalar-latency" else "cuda-runtime"
+                )
+                cmake_profile = "full"
+                primary_header = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh"
+                docs.append("cuda-gpu.html")
+                examples.append("examples/cpp-console-online-cuda-nvrtc")
+            elif platform == "portable":
+                runtime_id = "aot-compiled"
+                cmake_profile = "full"
+                primary_header = "PerfectHash/PerfectHashOnlineJit.h"
+                notes.append(
+                    AdvisorNote(
+                        severity="info",
+                        code="portable-no-jit",
+                        message=(
+                            "When executable JIT memory is unavailable, "
+                            "PhOnlineJitCompileTable with Backend=Auto falls "
+                            "back cleanly to portable scalar/pipelined C "
+                            "lookup, or use offline source codegen."
+                        ),
+                    )
+                )
+                docs.append("online-jit.html")
+                examples.append("examples/cpp-console-online-jit")
+            else:
+                runtime_id = "rawdog-jit"
+                cmake_profile = "online-rawdog-jit"
+                is_simple_32 = key_domain in {"u32-nonzero", "u32-with-zero"}
+                primary_header = (
+                    "PerfectHash/PerfectHashOnlineRawdog.h"
+                    if (is_simple_32 and not checked and not use_gpu_solver)
+                    else "PerfectHash/PerfectHashOnlineJit.h"
+                )
+                docs.append("online-jit.html")
+                examples.append(
+                    "examples/sqlite-online-jit"
+                    if probe_pattern == "vector-batch"
+                    else "examples/cpp-console-online-rawdog-jit"
+                )
+
+            verification_id = (
+                "checked-tag-rows"
+                if (checked and probe_pattern == "vector-batch")
+                else ("checked-keys" if checked else "unchecked-index")
+            )
+
+    if host_language == "python":
+        docs.append("python-guide.html")
+    if checked and "checked-lookups.html" not in docs:
+        docs.append("checked-lookups.html")
+    if (
+        key_domain in {"u64-sparse", "u64-dense", "u128-wide"}
+        and "key-widths.html" not in docs
+    ):
+        docs.append("key-widths.html")
+    if selected_preset is not None:
+        if selected_preset.doc_path not in docs:
+            docs.insert(0, selected_preset.doc_path)
+        if selected_preset.example_path not in examples:
+            examples.insert(0, selected_preset.example_path)
+
+    docs = list(dict.fromkeys(docs))
+    examples = list(dict.fromkeys(examples))
+
+    footprints = _compute_footprints(
+        key_count=effective_count,
+        key_domain=key_domain,
+        checked=checked,
+        selected_id=layout_id,
+        is_cuda=is_cuda,
+    )
+    selected_fp = next((fp for fp in footprints if fp.selected), footprints[0])
+
+    snippets = _build_snippets(
+        algorithm=algorithm,
+        layout_id=layout_id,
+        hash_function=hash_function,
+        mask_function=mask_function,
+        bipartite=bipartite,
+        fast_range=fast_range,
+        compact_pilot=compact_pilot,
+        checked=checked,
+        find_best_graph=find_best_graph,
+        best_coverage_type=best_coverage_type,
+        key_domain=key_domain,
+        key_count=effective_count,
+        lifecycle=lifecycle,
+        platform=platform,
+        probe_pattern=probe_pattern,
+        cmake_profile=cmake_profile,
+        use_cuda=use_cuda_build,
+        selected_fp=selected_fp,
+    )
+
+    active_pipeline = {
+        "ingestion": ingestion_id,
+        "solver": solver_id,
+        "layout": layout_id,
+        "hash": hash_node_id,
+        "runtime": runtime_id,
+        "verification": verification_id,
+    }
+
+    mode_badge = (
+        f"{algorithm}"
+        if algorithm in {"CompactPilot", "PhString", "PhPrefix"}
+        else (
+            f"{algorithm} + FastRange + {hash_function}"
+            if fast_range
+            else (
+                f"{algorithm} + Bipartite + {hash_function}"
+                if bipartite
+                else f"{algorithm} + {hash_function} + {mask_function}"
+            )
+        )
+    )
+    check_label = "Exact Membership" if checked else "Pure Unchecked Index"
+    headline = f"{mode_badge} ({check_label})"
+    total_str = _format_bytes(selected_fp.total_bytes)
+    summary = (
+        f"Recommended for {effective_count:,} keys ({key_domain}): "
+        f"{selected_fp.index_bits_per_key:.2f} index bits/key "
+        f"({total_str} total incl. verification, {selected_fp.cache_tier})."
+    )
+
+    return AdvisorRecommendation(
+        schema_version=catalog.schema_version,
+        preset_id=selected_preset.id if selected_preset is not None else None,
+        headline=headline,
+        summary=summary,
+        answers=resolved,
+        answered_questions=answered,
+        next_questions=unanswered,
+        key_count=effective_count,
+        algorithm=algorithm,
+        layout=layout_id,
+        hash_function=hash_function,
+        mask_function=mask_function,
+        bipartite=bipartite,
+        fast_range=fast_range,
+        compact_pilot=compact_pilot,
+        checked_membership=checked,
+        find_best_graph=find_best_graph,
+        best_coverage_type=best_coverage_type,
+        cmake_build_profile=cmake_profile,
+        use_cuda=use_cuda_build,
+        primary_header=primary_header,
+        active_pipeline=active_pipeline,
+        rationale=rationale,
+        notes=notes,
+        footprints=footprints,
+        selected_footprint=selected_fp,
+        relevant_docs=docs,
+        relevant_examples=examples,
+        snippets=snippets,
+    )
+
+
+def _format_bytes(num_bytes: int) -> str:
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024.0:.1f} KiB"
+    if num_bytes < 1024 * 1024 * 1024:
+        return f"{num_bytes / (1024.0 * 1024.0):.2f} MiB"
+    return f"{num_bytes / (1024.0 * 1024.0 * 1024.0):.2f} GiB"
+
+
+def _build_snippets(
+    *,
+    algorithm: str,
+    layout_id: str,
+    hash_function: str,
+    mask_function: str,
+    bipartite: bool,
+    fast_range: bool,
+    compact_pilot: bool,
+    checked: bool,
+    find_best_graph: bool,
+    best_coverage_type: str | None,
+    key_domain: str,
+    key_count: int,
+    lifecycle: str,
+    platform: str,
+    probe_pattern: str,
+    cmake_profile: str,
+    use_cuda: bool,
+    selected_fp: FootprintVariant,
+) -> AdvisorSnippets:
+    del layout_id
+    c_algo = "Chm02" if algorithm == "Chm02" else "Chm01"
+    is_64 = key_domain in {"u64-sparse", "u64-dense"}
+    keys_file = "keys/input64.keys" if is_64 else "keys/input.keys"
+    c_flags: list[str] = ["--GraphImpl=3"]
+    if c_algo == "Chm02":
+        c_flags = ["--CuConcurrency=1", "--CuDevices=0"]
+    if fast_range:
+        c_flags.append("--UseFastRange")
+    elif bipartite:
+        c_flags.append("--UseBipartiteGraph")
+    if is_64:
+        c_flags.append("--KeySizeInBytes=8")
+    if lifecycle == "persistent-mmap":
+        c_flags.append("--BinaryOnly")
+    elif not checked and lifecycle == "offline-codegen":
+        c_flags.append("--IndexOnly")
+    if find_best_graph and best_coverage_type is not None:
+        c_flags.extend(
+            [
+                "--FindBestGraph",
+                "--BestCoverageAttempts=8",
+                f"--BestCoverageType={best_coverage_type}",
+            ]
+        )
+    concurrency_arg = "1" if c_algo == "Chm02" else "0"
+    c_cli = (
+        f"PerfectHashCreate {keys_file} out \\\n"
+        f"  {c_algo} {hash_function} {mask_function} {concurrency_arg} \\\n"
+        f"  {' '.join(c_flags)}"
+    )
+    if algorithm in {"CompactPilot", "PhString", "PhPrefix"}:
+        c_cli = (
+            f"# Note: {algorithm} uses the Online SDK / C++17 or Python "
+            "runtime API.\n"
+            f"# Nearest offline CHM equivalent:\n{c_cli}"
+        )
+
+    if compact_pilot or lifecycle == "online-jit":
+        py_algo = "pilot_mphf" if compact_pilot else "chm01"
+        py_flags = [f"--algorithm {py_algo}"]
+        if not compact_pilot:
+            py_flags.append(f"--hash-function {hash_function}")
+            if fast_range:
+                py_flags.append("--fast-range")
+            elif bipartite:
+                py_flags.append("--bipartite")
+        if is_64:
+            py_flags.append("--key-size-bytes 8")
+        if probe_pattern == "vector-batch" or key_count >= 250_000:
+            py_flags.append("--prefetch")
+        python_cli = f"ph build-online {keys_file} {' '.join(py_flags)}"
+    else:
+        ph_flags = [f"--hash-function {hash_function}", "--graph-impl 3"]
+        if fast_range:
+            ph_flags.append("--fast-range")
+        elif bipartite:
+            ph_flags.append("--bipartite")
+        if lifecycle == "persistent-mmap":
+            ph_flags.append("--binary-only")
+        python_cli = f"ph create {keys_file} out {' '.join(ph_flags)}"
+
+    cuda_cmake = (
+        " \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native"
+        if use_cuda
+        else ""
+    )
+    link_target = (
+        "PerfectHash::PerfectHashCuda PerfectHash::PerfectHashOnline"
+        if use_cuda
+        else (
+            "PerfectHash::PerfectHashOnlineCore"
+            if cmake_profile == "online-rawdog-jit"
+            else "PerfectHash::PerfectHashOnline"
+        )
+    )
+    cmake = (
+        f"cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n"
+        f"  -DPERFECTHASH_BUILD_PROFILE={cmake_profile}{cuda_cmake}\n"
+        f"cmake --build build --parallel\n"
+        f"# Consumer CMake target_link_libraries:\n"
+        f"# target_link_libraries(app PRIVATE {link_target})"
+    )
+
+    if algorithm in {"PhString", "PhPrefix"}:
+        query_fn = "PhPrefixLongest" if algorithm == "PhPrefix" else "PhStringFind"
+        c_cpp = (
+            "#include <PerfectHash/PhString.h>\n\n"
+            'PH_STRING_VIEW Vocab[] = {{"alpha", 5}, {"beta", 4}};\n'
+            "PPH_STRING_TABLE Table = PhStringCreate(Vocab, 2);\n"
+            f'uint32_t Id = {query_fn}(Table, (PH_STRING_VIEW){{"alphabet", 8}});\n'
+            "// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\n"
+            "PhStringDestroy(Table);"
+        )
+    elif key_domain == "u128-wide":
+        proj_bits = "64" if compact_pilot else "32"
+        create_flag = (
+            "PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT"
+            if compact_pilot
+            else "PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE"
+        )
+        c_cpp = (
+            "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
+            "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
+            "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
+            "PH_DOWNSIZE_PLAN128 Plan = {0};\n"
+            "PhOnlineJitOpen(&Ctx);\n"
+            f"PhDownsizeKeys128(Ctx, Keys128, Count, {proj_bits}, "
+            "&Plan, ProjectedKeys);\n"
+            f"PhOnlineJitCreateTable{proj_bits}Ex(\n"
+            f"    Ctx, PhOnlineJitHash{hash_function}, ProjectedKeys, Count,\n"
+            f"    {create_flag}, &Table);\n"
+            "PhOnlineJitCompileTable("
+            "Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
+            "// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 "
+            "for exact membership."
+        )
+    else:
+        width = "64" if is_64 else "32"
+        create_flags: list[str] = []
+        if compact_pilot:
+            create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT")
+        elif fast_range:
+            create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE")
+        elif bipartite:
+            create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE")
+        if algorithm == "Chm02":
+            create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE")
+        flag_expr = " | ".join(create_flags) if create_flags else "0u"
+
+        is_big_batch = probe_pattern == "vector-batch" or key_count >= 250_000
+        compile_flags = "0u"
+        if compact_pilot and is_big_batch:
+            compile_flags = "PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH"
+        elif is_big_batch:
+            compile_flags = "PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH"
+
+        isa_cap = (
+            "PhOnlineJitMaxIsaNeon" if platform == "arm64" else "PhOnlineJitMaxIsaAuto"
+        )
+        if checked:
+            lookup_tail = (
+                "PH_ONLINE_JIT_VERIFY Verify = "
+                f"{{sizeof(Verify), 0, Count, OrderedKeys{width}, "
+                "SlotToRowId, NULL, NULL};\n"
+                f"PhOnlineJitLookupExact{width}("
+                "Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n"
+                "// Non-members write UINT32_MAX to OutRows[i]."
+            )
+        elif probe_pattern == "vector-batch":
+            lookup_tail = (
+                f"PhOnlineJitIndex{width}Batch("
+                "Table, ProbeKeys, ProbeCount, OutSlots);"
+            )
+        else:
+            lookup_tail = (
+                f"uint32_t Slot = 0;\n"
+                f"PhOnlineJitIndex{width}(Table, ProbeKey, &Slot);"
+            )
+        c_cpp = (
+            "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
+            "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
+            "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
+            "PhOnlineJitOpen(&Ctx);\n"
+            f"PhOnlineJitCreateTable{width}Ex(\n"
+            f"    Ctx, PhOnlineJitHash{hash_function}, Keys, Count,\n"
+            f"    {flag_expr}, &Table);\n"
+            "PhOnlineJitCompileTableEx(\n"
+            f"    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, {isa_cap},\n"
+            f"    {compile_flags}, NULL, NULL);\n"
+            f"{lookup_tail}"
+        )
+
+    py_algo_expr = '"pilot_mphf"' if compact_pilot else '"chm01"'
+    py_kwargs = [f"algorithm={py_algo_expr}"]
+    if not compact_pilot:
+        py_kwargs.append(f'hash_function="{hash_function}"')
+        if fast_range:
+            py_kwargs.append("fast_range=True")
+        elif bipartite:
+            py_kwargs.append("bipartite=True")
+    if is_64:
+        py_kwargs.append("key_size_bytes=8")
+    if probe_pattern == "vector-batch" or key_count >= 250_000:
+        py_kwargs.append("prefetch=True")
+    python_api = (
+        "from perfecthash import build_table\n\n"
+        f"with build_table(keys, {', '.join(py_kwargs)}) as table:\n"
+        "    slot = table.index(keys[0])\n"
+        "    slots = table.index_many(keys)"
+    )
+
+    if compact_pilot:
+        cuda_width = "64" if is_64 else "32"
+        cuda_type = f"uint{cuda_width}_t"
+        stage_mode = (
+            "perfecthash::cuda::staging::table"
+            if selected_fp.index_bytes <= 96 * 1024
+            else (
+                "perfecthash::cuda::staging::pilots"
+                if (selected_fp.index_bytes // 2) <= 96 * 1024
+                else "perfecthash::cuda::staging::none"
+            )
+        )
+        build_flags = (
+            "PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | "
+            "PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID"
+            if checked
+            else "0u"
+        )
+        cuda_cpp = (
+            "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n"
+            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\n"
+            f"Opts.Flags = {build_flags};\n"
+            "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n"
+            f"PhOnlineJitCreateTableFromDeviceKeys{cuda_width}Ex("
+            "d_keys, count, &Opts, &GpuTable);\n"
+            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\n"
+            "PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\n"
+            f"perfecthash::cuda::static_mphf_ref<{cuda_type}> View{{}};\n"
+            f"perfecthash::cuda::static_mphf_ref<{cuda_type}>::make("
+            "View, Snap);\n"
+            f"// Recommended kernel staging for {key_count:,} keys: "
+            f"{stage_mode}"
+        )
+    else:
+        ordered_arg = "d_ordered_build_keys" if checked else "nullptr"
+        cuda_cpp = (
+            "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\n"
+            "PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\n"
+            "PhOnlineJitGetCudaTableDescriptor(Table, &Desc);\n"
+            "perfecthash::cuda::PLAN Plan{};\n"
+            "perfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\n"
+            "perfecthash::cuda::Launch(\n"
+            "    Plan, d_table_data, d_probe_keys, d_out_indexes,\n"
+            f"    {ordered_arg}, stream);"
+        )
+
+    return AdvisorSnippets(
+        c_cli=c_cli,
+        python_cli=python_cli,
+        cmake=cmake,
+        c_cpp=c_cpp,
+        python_api=python_api,
+        cuda_cpp=cuda_cpp,
+    )
+
+
+def format_recommendation_markdown(rec: AdvisorRecommendation) -> str:
+    mode_flag = (
+        " (`--UseFastRange`)"
+        if rec.fast_range
+        else (" (`--UseBipartiteGraph`)" if rec.bipartite else "")
+    )
+    member_desc = (
+        "checked-exact (UINT32_MAX on miss)"
+        if rec.checked_membership
+        else "pure unchecked Index(Key)"
+    )
+    cuda_flag = " `-DPERFECTHASH_USE_CUDA=ON`" if rec.use_cuda else ""
+    lines = [
+        f"# {rec.headline}",
+        "",
+        rec.summary,
+        "",
+        "## Selected Pipeline",
+        f"- **Algorithm / Layout**: `{rec.algorithm}` (`{rec.layout}`)",
+        f"- **Hash / Mask**: `{rec.hash_function}` / `{rec.mask_function}`{mode_flag}",
+        f"- **Membership**: `{member_desc}`",
+        f"- **CMake Profile**: `-DPERFECTHASH_BUILD_PROFILE={rec.cmake_build_profile}`"
+        f"{cuda_flag}",
+        f"- **Primary Header**: `{rec.primary_header}`",
+        "",
+        "## Why This Configuration",
+    ]
+    for item in rec.rationale:
+        lines.append(f"- {item}")
+    if rec.notes:
+        lines.extend(["", "## Notes & Constraints"])
+        for note in rec.notes:
+            lines.append(f"- **[{note.severity.upper()}]** {note.message}")
+    lines.extend(
+        [
+            "",
+            "## Footprint Comparison",
+            "| Layout | Index Bits/Key | Total Bytes | Cache Tier |",
+            "|---|---:|---:|---|",
+        ]
+    )
+    for fp in rec.footprints:
+        marker = " **(recommended)**" if fp.selected else ""
+        lines.append(
+            f"| {fp.label}{marker} | {fp.index_bits_per_key:.2f} | "
+            f"{_format_bytes(fp.total_bytes)} | {fp.cache_tier} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Commands & Snippets",
+            "### Python CLI",
+            f"```bash\n{rec.snippets.python_cli}\n```",
+            "### C CLI",
+            f"```bash\n{rec.snippets.c_cli}\n```",
+            "### C / C++17",
+            f"```c\n{rec.snippets.c_cpp}\n```",
+        ]
+    )
+    if rec.next_questions:
+        rem = ", ".join(rec.next_questions)
+        lines.extend(
+            [
+                "",
+                "## Remaining Unspecified Axes (Using Defaults)",
+                f"Specify any of `{rem}` to refine further.",
+            ]
+        )
+    return "\n".join(lines)

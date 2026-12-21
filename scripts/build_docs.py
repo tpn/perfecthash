@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+"""Sync advisor assets, render the PerfectHash Quarto User Guide, and verify outputs."""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+GUIDE_DIR = REPO_ROOT / "docs" / "guide"
+PYTHON_SRC = REPO_ROOT / "python"
+
+if str(PYTHON_SRC) not in sys.path:
+    sys.path.insert(0, str(PYTHON_SRC))
+
+from perfecthash.advisor import (  # noqa: E402
+    advise_configuration,
+    load_advisor_catalog,
+    load_advisor_raw_dict,
+)
+
+
+def sync_advisor_assets() -> Path:
+    """Write advisor-data.js from python/perfecthash/advisor_data.json."""
+    raw = load_advisor_raw_dict()
+    assets_dir = GUIDE_DIR / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    target = assets_dir / "advisor-data.js"
+    payload = json.dumps(raw, indent=2, sort_keys=False)
+    content = (
+        "// Auto-generated from advisor_data.json by scripts/build_docs.py.\n"
+        "// Run `python3 scripts/build_docs.py --sync-only` after updates.\n"
+        f"globalThis.PERFECTHASH_ADVISOR_CATALOG = {payload};\n"
+    )
+    target.write_text(content, encoding="utf-8")
+    return target
+
+
+def _strip_qmd_frontmatter(text: str) -> str:
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            return text[end + 5 :].strip()
+    return text.strip()
+
+
+def _build_llms_txt(site_url: str) -> tuple[str, str]:
+    catalog = load_advisor_catalog()
+    base = site_url.rstrip("/")
+
+    chapters = [
+        ("index.html", "Welcome & Task Router", GUIDE_DIR / "index.qmd"),
+        ("install.html", "Install and Build Profiles", GUIDE_DIR / "install.qmd"),
+        ("quickstart.html", "Five-Minute Quickstart", GUIDE_DIR / "quickstart.qmd"),
+        (
+            "advisor.html",
+            "Interactive Configuration Advisor",
+            GUIDE_DIR / "advisor.qmd",
+        ),
+        (
+            "algorithms.html",
+            "Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)",
+            GUIDE_DIR / "algorithms.qmd",
+        ),
+        (
+            "hash-functions.html",
+            "Curated Hash Functions and Odd Seed Rules",
+            GUIDE_DIR / "hash-functions.qmd",
+        ),
+        (
+            "key-widths.html",
+            "Key Widths and Injective 64/128-bit Downsizing",
+            GUIDE_DIR / "key-widths.qmd",
+        ),
+        (
+            "checked-lookups.html",
+            "Pure Perfect Hash vs. Exact Membership Verification",
+            GUIDE_DIR / "checked-lookups.qmd",
+        ),
+        (
+            "cache-locality.html",
+            "Cache-Locality Search (--FindBestGraph)",
+            GUIDE_DIR / "cache-locality.qmd",
+        ),
+        (
+            "offline-codegen.html",
+            "Offline CLI and Generated C/C++17/Rust/Binary Artifacts",
+            GUIDE_DIR / "offline-codegen.qmd",
+        ),
+        (
+            "online-jit.html",
+            "Online Runtime and RawDog / LLVM JIT (C & C++17)",
+            GUIDE_DIR / "online-jit.qmd",
+        ),
+        (
+            "python-guide.html",
+            "Python CLI (ph) and Programmatic API (build_table)",
+            GUIDE_DIR / "python-guide.qmd",
+        ),
+        (
+            "cuda-gpu.html",
+            "CUDA GPU Solving and Device Lookups",
+            GUIDE_DIR / "cuda-gpu.qmd",
+        ),
+        (
+            "strings-and-prefixes.html",
+            "Byte Strings and Prefix Matching (PhString & PhPrefix)",
+            GUIDE_DIR / "strings-and-prefixes.qmd",
+        ),
+        (
+            "playbooks.html",
+            "Domain Playbooks and 18 Example Walkthroughs",
+            GUIDE_DIR / "playbooks.qmd",
+        ),
+        (
+            "agent-guide.html",
+            "Agent & Automation Integration",
+            GUIDE_DIR / "agent-guide.qmd",
+        ),
+        (
+            "reference.html",
+            "CLI Flag, Header, and Error Reference",
+            GUIDE_DIR / "reference.qmd",
+        ),
+    ]
+
+    llms_lines = [
+        "# PerfectHash User Guide & Configuration Advisor",
+        "",
+        (
+            "> High-performance static, online-JIT (RawDog & LLVM), "
+            "persistent-mmap, and CUDA GPU perfect hashing library for "
+            "32-bit, 64-bit, 128-bit, and byte-string/prefix key sets."
+        ),
+        "",
+        "## Machine-Readable Agent Endpoints",
+        (
+            f"- [Advisor Schema & Decision Tree JSON]({base}/advisor-schema.json): "
+            "Full 8-question decision tree, pipeline stages, and 12 presets."
+        ),
+        (
+            f"- [Preset Recommendations JSON]({base}/advisor-presets.json): "
+            "Complete recommendations, footprints, CLI flags, and code snippets."
+        ),
+        (
+            f"- [Full Single-File Documentation Corpus]({base}/llms-full.txt): "
+            "Concatenated user guide text for LLM context ingestion."
+        ),
+        (
+            "- Local CLI equivalent: `ph advise --schema` or "
+            "`ph advise --preset <id> --format json`"
+        ),
+        "",
+        "## Guide Chapters",
+    ]
+    for href, title, _ in chapters:
+        llms_lines.append(f"- [{title}]({base}/{href})")
+
+    llms_lines.extend(
+        ["", "## Workload Presets (`ph advise --preset <id> --format json`)"]
+    )
+    for p in catalog.presets:
+        llms_lines.append(
+            f"- `{p.id}` ({p.title}, ~{p.key_count:,} keys): {p.summary} "
+            f"[Preset link]({base}/advisor.html?preset={p.id})"
+        )
+
+    full_lines = [*llms_lines, "", "---", ""]
+    for href, title, qmd_path in chapters:
+        if qmd_path.is_file():
+            body = _strip_qmd_frontmatter(qmd_path.read_text(encoding="utf-8"))
+            full_lines.extend([f"# {title} ({base}/{href})", "", body, "", "---", ""])
+
+    return "\n".join(llms_lines) + "\n", "\n".join(full_lines) + "\n"
+
+
+def _write_redirect_stub(dest: Path, target_rel: str, title: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    safe_target = html.escape(target_rel, quote=True)
+    safe_title = html.escape(title)
+    dest.write_text(
+        f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Redirecting to {safe_title}</title>
+  <meta http-equiv="refresh" content="0; url={safe_target}" />
+  <link rel="canonical" href="{safe_target}" />
+  <script>location.replace({json.dumps(target_rel)});</script>
+</head>
+<body>
+  <p>Redirecting to <a href="{safe_target}">{safe_title}</a>...</p>
+</body>
+</html>
+""",
+        encoding="utf-8",
+    )
+
+
+def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
+    sync_advisor_assets()
+    quarto_bin = shutil.which("quarto")
+    if not quarto_bin:
+        raise RuntimeError("quarto CLI not found on PATH.")
+
+    output_abs = output_dir.resolve()
+    if output_abs.exists():
+        shutil.rmtree(output_abs)
+    output_abs.parent.mkdir(parents=True, exist_ok=True)
+
+    env = dict(os.environ)
+    env.pop("PYTHONPATH", None)
+
+    cmd = [
+        quarto_bin,
+        "render",
+        str(GUIDE_DIR),
+        "--output-dir",
+        str(output_abs),
+    ]
+    subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=True)
+
+    # Emit machine-readable agent endpoints
+    raw_catalog = load_advisor_raw_dict()
+    (output_abs / "advisor-schema.json").write_text(
+        json.dumps(raw_catalog, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    catalog = load_advisor_catalog()
+    preset_bundle = {
+        "schema_version": catalog.schema_version,
+        "presets": [
+            advise_configuration(preset=p.id).model_dump() for p in catalog.presets
+        ],
+    }
+    (output_abs / "advisor-presets.json").write_text(
+        json.dumps(preset_bundle, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    llms_txt, llms_full_txt = _build_llms_txt(site_url)
+    (output_abs / "llms.txt").write_text(llms_txt, encoding="utf-8")
+    (output_abs / "llms-full.txt").write_text(llms_full_txt, encoding="utf-8")
+
+    # GitHub Pages markers & legacy route redirects
+    (output_abs / ".nojekyll").write_text("", encoding="utf-8")
+    if cname:
+        (output_abs / "CNAME").write_text(f"{cname.strip()}\n", encoding="utf-8")
+
+    _write_redirect_stub(
+        output_abs / "documentation" / "index.html",
+        "../index.html",
+        "PerfectHash User Guide",
+    )
+    _write_redirect_stub(
+        output_abs / "functions" / "index.html",
+        "../hash-functions.html",
+        "Curated Hash Functions",
+    )
+
+
+def check_site(output_dir: Path) -> None:
+    """Validate rendered HTML chapters, internal relative links, and JSON endpoints."""
+    output_abs = output_dir.resolve()
+    required_files = [
+        "index.html",
+        "install.html",
+        "quickstart.html",
+        "advisor.html",
+        "algorithms.html",
+        "hash-functions.html",
+        "key-widths.html",
+        "checked-lookups.html",
+        "cache-locality.html",
+        "offline-codegen.html",
+        "online-jit.html",
+        "python-guide.html",
+        "cuda-gpu.html",
+        "strings-and-prefixes.html",
+        "playbooks.html",
+        "agent-guide.html",
+        "reference.html",
+        "advisor-schema.json",
+        "advisor-presets.json",
+        "llms.txt",
+        "llms-full.txt",
+        ".nojekyll",
+        "assets/advisor-data.js",
+        "assets/ph-advisor.js",
+        "assets/ph-advisor.css",
+        "assets/site-analytics.js",
+    ]
+    missing = [rel for rel in required_files if not (output_abs / rel).is_file()]
+    if missing:
+        raise RuntimeError(f"Rendered site is missing required artifacts: {missing}")
+
+    # Validate JSON endpoints
+    schema = json.loads(
+        (output_abs / "advisor-schema.json").read_text(encoding="utf-8")
+    )
+    presets = json.loads(
+        (output_abs / "advisor-presets.json").read_text(encoding="utf-8")
+    )
+    if len(schema.get("questions", [])) != 8:
+        raise RuntimeError("advisor-schema.json does not contain 8 questions.")
+    if len(presets.get("presets", [])) < 12:
+        raise RuntimeError(
+            "advisor-presets.json has fewer than 12 preset recommendations."
+        )
+
+    # Validate advisor host mount marker in advisor.html
+    advisor_html = (output_abs / "advisor.html").read_text(encoding="utf-8")
+    if "data-ph-advisor" not in advisor_html:
+        raise RuntimeError("advisor.html is missing data-ph-advisor mount container.")
+
+    # Check internal relative hrefs across rendered top-level HTML files
+    href_pattern = re.compile(r'href="([^"#?]+)')
+    broken: list[str] = []
+    for html_file in sorted(output_abs.glob("*.html")):
+        text = html_file.read_text(encoding="utf-8")
+        for match in href_pattern.finditer(text):
+            href = match.group(1)
+            if href.startswith(
+                ("http://", "https://", "mailto:", "javascript:", "data:")
+            ):
+                continue
+            # Allow external gh-pages /create/ companion route
+            if href.rstrip("/") in {"create", "./create", "/create"}:
+                continue
+            resolved = (html_file.parent / href).resolve()
+            if not resolved.exists():
+                broken.append(f"{html_file.name} -> {href}")
+    if broken:
+        sample = ", ".join(broken[:10])
+        raise RuntimeError(
+            f"Broken relative links in rendered site ({len(broken)}): {sample}"
+        )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=GUIDE_DIR / "_site",
+        help="Destination directory for rendered HTML site.",
+    )
+    parser.add_argument(
+        "--site-url",
+        default="https://perfecthash.trent.me",
+        help="Canonical public site URL for llms.txt links.",
+    )
+    parser.add_argument(
+        "--cname",
+        default="perfecthash.trent.me",
+        help="Custom domain written to CNAME (pass empty string to omit).",
+    )
+    parser.add_argument(
+        "--sync-only",
+        action="store_true",
+        help="Only regenerate advisor-data.js without rendering Quarto.",
+    )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Only validate an already-rendered output directory.",
+    )
+    args = parser.parse_args()
+
+    if args.sync_only:
+        target = sync_advisor_assets()
+        print(f"Synced {target.relative_to(REPO_ROOT)}")
+        return 0
+
+    if not args.check_only:
+        build_site(
+            args.output,
+            site_url=args.site_url,
+            cname=args.cname or None,
+        )
+    check_site(args.output)
+    print(f"Verified PerfectHash docs site at {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

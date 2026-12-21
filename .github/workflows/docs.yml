@@ -1,0 +1,142 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
+name: docs
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/docs.yml"
+      - "docs/guide/**"
+      - "python/perfecthash/**"
+      - "python/tests/test_advisor.py"
+      - "scripts/build_docs.py"
+      - "pyproject.toml"
+      - "uv.lock"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/docs.yml"
+      - "docs/guide/**"
+      - "python/perfecthash/**"
+      - "python/tests/test_advisor.py"
+      - "scripts/build_docs.py"
+      - "pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: render and check user guide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python package and test tools
+        run: env -u PYTHONPATH uv sync --locked --python 3.12
+
+      - name: Install Quarto
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/quarto.deb" \
+            https://github.com/quarto-dev/quarto-cli/releases/download/v1.9.36/quarto-1.9.36-linux-amd64.deb
+          printf '%s  %s\n' \
+            8c47762e78fe58642246a94d18f67eb332c1778b711e5bef991ef3c15490d83a \
+            "$RUNNER_TEMP/quarto.deb" | sha256sum --check
+          sudo dpkg --install "$RUNNER_TEMP/quarto.deb"
+
+      - name: Verify advisor schema, CLI, and JS parity
+        run: env -u PYTHONPATH uv run pytest python/tests/test_advisor.py
+
+      - name: Render and verify Quarto user guide
+        run: >-
+          env -u PYTHONPATH uv run python scripts/build_docs.py
+          --output "$RUNNER_TEMP/perfecthash-site"
+
+      - name: Upload rendered site artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: perfecthash-user-guide
+          path: ${{ runner.temp }}/perfecthash-site
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    name: publish to gh-pages
+    needs: build
+    if: >-
+      github.repository == 'tpn/perfecthash' &&
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: perfecthash-gh-pages-publish
+      cancel-in-progress: false
+    steps:
+      - name: Checkout gh-pages branch
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          fetch-depth: 1
+          path: gh-pages
+
+      - name: Download rendered site artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: perfecthash-user-guide
+          path: rendered-site
+
+      - name: Stage rendered user guide into gh-pages/docs
+        run: |
+          set -euo pipefail
+          stage_create="$RUNNER_TEMP/preserved-create"
+          if [ -d gh-pages/docs/create ]; then
+            cp -a gh-pages/docs/create "$stage_create"
+          fi
+          rm -rf gh-pages/docs
+          mkdir -p gh-pages/docs
+          cp -a rendered-site/. gh-pages/docs/
+          if [ -d "$stage_create" ]; then
+            rm -rf gh-pages/docs/create
+            cp -a "$stage_create" gh-pages/docs/create
+          fi
+          printf 'perfecthash.trent.me\n' > gh-pages/CNAME
+          printf 'perfecthash.trent.me\n' > gh-pages/docs/CNAME
+          : > gh-pages/.nojekyll
+          : > gh-pages/docs/.nojekyll
+
+      - name: Commit and push gh-pages update
+        working-directory: gh-pages
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No documentation changes to publish."
+            exit 0
+          fi
+          git commit -m "Publish PerfectHash User Guide from ${{ github.sha }}"
+          git push origin HEAD:gh-pages

@@ -1,0 +1,120 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
+/*-- scss:defaults --*/
+
+$primary: #0b7285;
+$font-family-sans-serif: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+$font-family-monospace: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+$font-size-base: 1.02rem;
+$headings-font-family: $font-family-sans-serif;
+$headings-font-weight: 700;
+$navbar-bg: #0b1120;
+$navbar-fg: #f8fafc;
+$navbar-hl: #38bdf8;
+$code-block-border-left: #0b7285;
+
+/*-- scss:rules --*/
+
+.navbar {
+  background: linear-gradient(90deg, #0b1120, #0f1f2e);
+  border-bottom: 2px solid #0b7285;
+
+  .navbar-brand {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .nav-link,
+  .quarto-color-scheme-toggle,
+  #quarto-search .aa-DetachedSearchButton {
+    color: #f8fafc;
+  }
+}
+
+@media (max-width: 575.98px) {
+  #quarto-header .navbar {
+    padding-inline: 0.5rem;
+
+    .navbar-container {
+      padding-inline: 0;
+    }
+
+    .navbar-brand {
+      margin-right: 0.4rem;
+      font-size: 1.1rem;
+    }
+  }
+}
+
+#quarto-sidebar {
+  .sidebar-title {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .sidebar-item-container .active {
+    font-weight: 700;
+  }
+}
+
+#title-block-header {
+  padding-bottom: 1.1rem;
+  border-bottom: 3px solid #0b7285;
+
+  .title {
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+  }
+
+  .subtitle {
+    max-width: 46rem;
+    line-height: 1.5;
+  }
+}
+
+main {
+  line-height: 1.65;
+
+  p,
+  li {
+    overflow-wrap: anywhere;
+  }
+
+  a {
+    text-underline-offset: 0.16em;
+  }
+
+  pre,
+  code {
+    font-size: 0.87em;
+  }
+
+  pre code {
+    font-size: inherit;
+  }
+
+  :not(pre) > code:not(.sourceCode) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .table {
+    font-size: 0.91em;
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+.nav-footer {
+  border-top: 2px solid #0b7285;
+  background: #0b1120;
+  color: #cbd5e1;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}

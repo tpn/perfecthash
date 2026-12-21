@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from perfecthash import (
+    GOOD_HASH_FUNCTIONS,
+    advise_configuration,
+    load_advisor_catalog,
+)
+from perfecthash.cli import app
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+RUNNER = CliRunner()
+
+
+def test_catalog_integrates_real_repo_paths_and_hashes() -> None:
+    catalog = load_advisor_catalog()
+    assert catalog.schema_version == "1.0.0"
+    assert len(catalog.questions) == 8
+    assert len(catalog.presets) >= 12
+    assert len(catalog.pipeline_stages) == 6
+
+    good_names = {h.value for h in GOOD_HASH_FUNCTIONS}
+    for preset in catalog.presets:
+        example_dir = REPO_ROOT / preset.example_path
+        assert example_dir.is_dir(), f"Missing example dir: {preset.example_path}"
+
+        rec = advise_configuration(preset=preset.id)
+        assert rec.preset_id == preset.id
+        assert rec.hash_function in good_names
+        assert rec.selected_footprint.total_bytes >= rec.selected_footprint.index_bytes
+        for ex in rec.relevant_examples:
+            assert (REPO_ROOT / ex).is_dir(), f"Missing recommended example: {ex}"
+
+
+def test_partial_answers_report_next_questions_for_agents() -> None:
+    rec = advise_configuration(
+        answers={
+            "key_domain": "u64-dense",
+            "membership": "checked-exact",
+        },
+        key_count=1_500_000,
+    )
+    assert rec.algorithm == "CompactPilot"
+    assert rec.compact_pilot is True
+    assert rec.checked_membership is True
+    assert "key_domain" in rec.answered_questions
+    assert "membership" in rec.answered_questions
+    assert "lifecycle" in rec.next_questions
+    assert "PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT" in rec.snippets.c_cpp
+    assert "PhOnlineJitLookupExact64" in rec.snippets.c_cpp
+
+
+def test_zero_key_and_fastrange_sizing_rules() -> None:
+    rec_zero_small = advise_configuration(
+        answers={
+            "lifecycle": "online-jit",
+            "membership": "guaranteed-member",
+            "key_domain": "u32-with-zero",
+            "priority": "scalar-latency",
+        },
+        key_count=4096,
+    )
+    assert rec_zero_small.bipartite is True
+    assert rec_zero_small.fast_range is False
+
+    rec_fr = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "membership": "guaranteed-member",
+            "key_domain": "u32-nonzero",
+            "priority": "scalar-latency",
+        },
+        key_count=31016,
+    )
+    assert rec_fr.fast_range is True
+    assert rec_fr.bipartite is True
+    assert "--UseFastRange" in rec_fr.snippets.c_cli
+
+
+def test_cache_locality_objectives_select_valid_predicates() -> None:
+    rec_window = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "priority": "cache-locality",
+            "probe_pattern": "sequential-window",
+        },
+        key_count=31016,
+    )
+    assert rec_window.find_best_graph is True
+    assert rec_window.best_coverage_type == "LowestWindowedEndpointCacheLines"
+
+    rec_tiny = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "priority": "cache-locality",
+        },
+        key_count=128,
+    )
+    assert rec_tiny.find_best_graph is False
+    assert any(n.code == "findbest-min-keys" for n in rec_tiny.notes)
+
+
+def test_string_and_gpu_join_paths() -> None:
+    rec_prefix = advise_configuration(preset="llm-bpe-tokenizer")
+    assert rec_prefix.algorithm == "PhPrefix"
+    assert "PhPrefixLongest" in rec_prefix.snippets.c_cpp
+
+    rec_gpu = advise_configuration(preset="gpu-columnar-join")
+    assert rec_gpu.algorithm == "CompactPilot"
+    assert rec_gpu.use_cuda is True
+    assert "PhOnlineJitCreateTableFromDeviceKeys64Ex" in rec_gpu.snippets.cuda_cpp
+
+
+def test_invalid_inputs_raise_value_error() -> None:
+    with pytest.raises(ValueError, match="Unknown preset"):
+        advise_configuration(preset="does-not-exist")
+    with pytest.raises(ValueError, match="Invalid value"):
+        advise_configuration(answers={"lifecycle": "quantum-teleport"})
+
+
+def test_cli_advise_json_and_schema() -> None:
+    res_schema = RUNNER.invoke(app, ["advise", "--schema"])
+    assert res_schema.exit_code == 0
+    schema_obj = json.loads(res_schema.stdout)
+    assert schema_obj["schema_version"] == "1.0.0"
+
+    res_presets = RUNNER.invoke(app, ["advise", "--list-presets", "--format", "json"])
+    assert res_presets.exit_code == 0
+    presets_obj = json.loads(res_presets.stdout)
+    assert len(presets_obj) >= 12
+
+    res_rec = RUNNER.invoke(
+        app,
+        [
+            "advise",
+            "--preset",
+            "hpc-kmer-sparse",
+            "--key-count",
+            "5000000",
+            "--format",
+            "json",
+        ],
+    )
+    assert res_rec.exit_code == 0
+    rec_obj = json.loads(res_rec.stdout)
+    assert rec_obj["algorithm"] == "CompactPilot"
+    assert rec_obj["key_count"] == 5000000
+
+    res_md = RUNNER.invoke(app, ["advise", "--preset", "compiler-keywords"])
+    assert res_md.exit_code == 0
+    assert "## Selected Pipeline" in res_md.stdout
+
+
+def test_javascript_engine_matches_python_engine() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js not available for JS advisor parity check.")
+
+    js_engine = REPO_ROOT / "docs" / "guide" / "assets" / "ph-advisor.js"
+    catalog_json = REPO_ROOT / "python" / "perfecthash" / "advisor_data.json"
+    assert js_engine.is_file()
+
+    catalog = load_advisor_catalog()
+    preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
+    extra_cases: list[dict[str, object]] = [
+        {
+            "answers": {
+                "lifecycle": "offline-codegen",
+                "membership": "guaranteed-member",
+                "key_domain": "u32-nonzero",
+                "priority": "cache-locality",
+                "probe_pattern": "single-random",
+            },
+            "key_count": 8192,
+        },
+        {
+            "answers": {
+                "lifecycle": "hardware-rtl",
+                "membership": "checked-exact",
+                "key_domain": "u128-wide",
+            },
+            "key_count": 4096,
+        },
+        {
+            "answers": {
+                "lifecycle": "online-jit",
+                "platform": "portable",
+                "key_domain": "u32-with-zero",
+            },
+            "key_count": 2048,
+        },
+    ]
+    cases = preset_cases + extra_cases
+
+    cat_str = json.dumps(str(catalog_json))
+    eng_str = json.dumps(str(js_engine))
+    node_script = (
+        "const fs = require('fs');\n"
+        f"const cat = JSON.parse(fs.readFileSync({cat_str}, 'utf8'));\n"
+        f"const adv = require({eng_str});\n"
+        "adv.setCatalog(cat);\n"
+        "const cases = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
+        "const out = cases.map((c) => adv.recommend(c));\n"
+        "process.stdout.write(JSON.stringify(out));\n"
+    )
+    proc = subprocess.run(
+        [node, "-e", node_script],
+        input=json.dumps(cases),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    js_results = json.loads(proc.stdout)
+
+    for idx, case in enumerate(cases):
+        py_rec = advise_configuration(
+            preset=case.get("preset"),  # type: ignore[arg-type]
+            answers=case.get("answers"),  # type: ignore[arg-type]
+            key_count=case.get("key_count"),  # type: ignore[arg-type]
+        ).model_dump()
+        assert js_results[idx] == py_rec, f"JS/Python mismatch on case {idx}: {case}"

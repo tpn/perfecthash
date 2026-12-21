@@ -1,0 +1,55 @@
+# Online Runtime and RawDog / LLVM JIT (C & C++17) {#sec-online-jit}
+
+When your key set is discovered at runtime—from a database dimension scan, symbol table, configuration payload, or network control plane—use the **Online Runtime** to construct and JIT-compile specialized machine code in memory with zero external compiler toolchain.
+
+## Choosing a public header
+
+PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `include/PerfectHash/`:
+
+| Header | Scope | Link target |
+|---|---|---|
+| `PerfectHash/PerfectHashOnlineRawdog.h` | Ultra-minimal 32-bit CHM01 + RawDog JIT API (`Open`, `CreateTable32Ex`, `CompileTable`, `Index32`, `Index32Batch`, `ReleaseTable`, `Close`) | `PerfectHash::PerfectHashOnlineCore` (`online-rawdog-jit` profile) |
+| `PerfectHash/PerfectHashOnlineJit.h` *(umbrella: `PerfectHashOnline.h`)* | Full online surface: 32/64/128-bit keys, `Chm01`, GPU `Chm02` (`CUDA_SOLVE`), `CompactPilot`, RawDog & LLVM backends, `PREFETCH_BATCH` / `DEEP_PREFETCH_BATCH`, `LookupExact32/64`, and CUDA descriptor/NVRTC export | `PerfectHash::PerfectHashOnlineCore` (or `PerfectHashOnline` + `PerfectHashLLVM` / `PerfectHashCuda`) |
+
+## RawDog JIT vs. LLVM MCJIT
+
+| Backend | Dependencies | Supported tables | Architecture highlights |
+|---|---|---|---|
+| `PhOnlineJitBackendRawDogJit` *(recommended)* | **Zero** external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
+| `PhOnlineJitBackendLlvmJit` | `PerfectHashLLVM` (LLVM libraries) | Conventional non-bipartite CHM (`And`) with 32-bit or downsized 64-bit keys | Full LLVM IR optimization pipeline and `--JitMaxIsa` target lowering |
+| `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64; falls back gracefully to portable C/pipelined lookup if JIT executable pages are disallowed (e.g., strict W^X sandboxes) |
+
+## Vector widths, ISA caps, and software prefetching
+
+Call `PhOnlineJitCompileTableEx` after creating a table to install specialized scalar and batch entry points:
+
+```c
+PH_ONLINE_JIT_BACKEND EffectiveBackend = PhOnlineJitBackendAuto;
+uint32_t EffectiveWidth = 0;
+
+int32_t Hr = PhOnlineJitCompileTableEx(
+    Ctx,
+    Table,
+    PhOnlineJitBackendRawDogJit,
+    16, // Logical batch width: 0 (auto=16), 1, 2, 4, 8, or 16
+    PhOnlineJitMaxIsaAuto, // Auto, Avx, Avx2, Avx512, Neon, Sve, Sve2
+    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+    &EffectiveBackend,
+    &EffectiveWidth
+);
+```
+
+- **Logical `VectorWidth`**: `16` (or `0` for auto) lets RawDog unroll and interleave vector gathers across AVX2 (`2x8`), AVX-512 (`1x16`), or ARM64 NEON (`4x4`). Pass `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` if you want compilation to fail rather than downgrade width.
+- **`PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH`**: Enables software lookahead prefetching during `PhOnlineJitIndex32Batch` / `Index64Batch` (and `Index*BatchPrefetch`).
+- **`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (`CompactPilot` only)**: Installs a **32-key RawDog prefetch ring** (requires AVX2, AVX-512, or NEON at width 16/auto) to hide main-memory DRAM latency on multi-million-key MPHF tables (`examples/hpc-sparse-and-kmer`).
+- **ARM64 SVE2**: Pass `PhOnlineJitMaxIsaSve2` explicitly on SVE2-capable AArch64 hosts to opt into SVE2 gather emission (default `Auto` selects battle-tested NEON).
+
+## Concurrency and lifecycle rules
+
+::: {.callout-important}
+## Safe concurrent probing
+1. **Concurrent lookups**: Once compiled (or immediately after creation for portable `CompactPilot`), any number of threads may call `PhOnlineJitIndex*`, `PhOnlineJitFind64`, and `PhOnlineJitLookupExact*` concurrently on the same `PH_ONLINE_JIT_TABLE *`.
+2. **Recompilation & teardown**: Finish all active lookups before calling `PhOnlineJitCompileTable*` or `PhOnlineJitReleaseTable` on that table—recompilation swaps and frees the previous executable page. If a recompile fails, the previous entry point remains safely installed.
+:::
+
+See `examples/cpp-console-online-rawdog-jit`, `examples/cpp-console-online-jit`, and `examples/sqlite-online-jit` for standalone CMake consumers.

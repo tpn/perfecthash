@@ -1,0 +1,72 @@
+# Byte Strings and Prefix Matching (PhString & PhPrefix) {#sec-strings-and-prefixes}
+
+While core CHM and `CompactPilot` index fixed-width 32-, 64-, and 128-bit integer keys, **`PhString`** and **`PhPrefix`** (`examples/string-prefix-perfecthash/include/PerfectHash/PhString.h` and C++17 wrapper `PhString.hpp`) build immutable exact-match and prefix-match dictionaries over arbitrary variable-length byte spans.
+
+## Capabilities and guarantees
+
+- **Unpadded byte spans (`PH_STRING_VIEW{Data, Length}`)**: Keys may be empty (`Length == 0`) and may contain embedded `'\0'` bytes—no NUL-termination or caller buffer padding is required.
+- **Exact membership built in**: All queries verify the candidate byte span and return either the zero-based build ordinal (`0 .. Count - 1`) or **`PH_STRING_MISS`** (`UINT32_MAX`).
+- **Thread-safe concurrent reads**: Once `PhStringCreate` returns, any number of threads can call `PhStringFind`, `PhPrefixLongest`, and `PhPrefixShortest` concurrently without locks until `PhStringDestroy`.
+
+## Exact string lookup (`PhStringFind`)
+
+```c
+#include <PerfectHash/PhString.h>
+#include <assert.h>
+#include <string.h>
+
+static PH_STRING_VIEW view(const char *s) {
+    PH_STRING_VIEW v = {s, strlen(s)};
+    return v;
+}
+
+int main(void) {
+    const PH_STRING_VIEW Keys[] = {
+        view("SELECT"),
+        view("FROM"),
+        view("WHERE"),
+        view("GROUP BY"),
+    };
+
+    PPH_STRING_TABLE Table = PhStringCreate(Keys, 4);
+    assert(Table != NULL);
+
+    assert(PhStringFind(Table, view("WHERE")) == 2u);
+    assert(PhStringFind(Table, view("HAVING")) == PH_STRING_MISS);
+
+    PhStringDestroy(Table);
+    return 0;
+}
+```
+
+## Longest and shortest prefix matching (`PhPrefixLongest` / `Shortest`)
+
+Tokenizer vocabularies (such as OpenAI `cl100k_base` and `o200k_base` BPE dictionaries with 100K–200K byte tokens), HTTP/URI routers, and protocol scanners frequently ask: *"Which token in my dictionary is the longest (or shortest) prefix of the remaining input byte stream?"*
+
+```c
+// Given vocabulary {"a", "al", "alpha", "bet"} at indices 0, 1, 2, 3:
+PH_STRING_VIEW Input = {"alphabet", 8};
+
+uint32_t LongestId  = PhPrefixLongest(Table, Input);  // returns 2 ("alpha")
+uint32_t ShortestId = PhPrefixShortest(Table, Input); // returns 0 ("a")
+```
+
+Under the hood, `PhPrefix` organizes distinct token lengths into length-stratified perfect hash layers guarded by a **root bloom filter** over short prefixes, pruning candidate lengths that cannot match before probing per-length tables.
+
+## Standalone build and LLM tokenizer showcase
+
+Build `string-prefix-perfecthash` or the full `cl100k`/`o200k` BPE tokenizer benchmark (`examples/llm-tokenizer-perfecthash`) against an installed `online-rawdog-jit` SDK prefix:
+
+```bash
+cmake -S . -B build-sdk -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DBUILD_TESTING=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/sdk"
+cmake --build build-sdk --target install
+
+cmake -S examples/string-prefix-perfecthash -B build-strings \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/sdk"
+cmake --build build-strings
+ctest --test-dir build-strings --output-on-failure
+```

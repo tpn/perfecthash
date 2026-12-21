@@ -1,0 +1,72 @@
+# Curated Hash Functions and Seed Rules {#sec-hash-functions}
+
+PerfectHash standardizes on a curated family of **six** multiplicative, shift, rotate, and xorshift hash functions (`IsGoodPerfectHashHashFunctionId()` in `include/PerfectHash/PerfectHash.h`). Every member of this set is supported across offline codegen, CPU SIMD solving (`GraphImpl=3` AVX2/AVX-512 and ARM64 NEON), RawDog JIT, LLVM JIT, Python, and CUDA `Chm02`.
+
+## The curated six-hash set
+
+| Hash function | Seeds | Core arithmetic per vertex | When to choose it |
+|---|---:|---|---|
+| `MultiplyShiftR` | 3 | `((Key * Seed) >> Shift) & HashMask` (or `FastRange32`) | **Default general-purpose choice** for both `FastRange` and `And` across CPU and CUDA |
+| `MultiplyShiftRX` | 3 | `(Key * Seed) >> Shift` (shift absorbs mask width) | **Fastest scalar `And` lookup** (~6 cycles, 8 uops on x86-64) for small/medium power-of-two tables |
+| `Mulshrolate2RX` | 3 | `( Ror32(Key * Seed1, R1) * ... ) >> Shift` (rotate + multiply) | **Best first step-up** for structured, low-entropy, or downsized 64/128-bit keys and `FastRange` |
+| `Mulshrolate4RX` | 5 | Additional rotate-multiply mixing stage (5 seeds) | Stubborn key sets where avoiding a $2\times$ table resize saves cache misses |
+| `XorShiftMultiplyRX` | 3 | `(((Key ^ (Key >> S)) * Seed) >> Shift)` | Clustered sequential/stride integer IDs where high-to-low avalanche before multiply helps |
+| `MultiplyXorShiftMultiplyRX` | 5 | Two-multiply xorshift finalizer (5 seeds) | Maximum 32-bit avalanche on adversarial bit patterns before permitting a table resize |
+
+: Curated PerfectHash functions (`GOOD_HASH_FUNCTIONS`). {#tbl-hash-functions}
+
+::: {.callout-tip}
+## ALU cycles vs. table resizes
+For L1-resident tables ($\le 4\text{K}$ keys), `MultiplyShiftRX` and `MultiplyShiftR` win by shaving 1–2 ALU instructions. Once a table crosses L1/L2 boundaries, avoiding a $2\times$ table resize is worth far more than 1–2 ALU cycles—if `MultiplyShiftR` needs a resize on a structured key set, try `Mulshrolate2RX` or `Mulshrolate4RX` (or switch to `--UseFastRange`).
+:::
+
+## Scalar lookup anatomy
+
+In generated C/C++17 and RawDog JIT code, all seeds, shifts, and masks are baked as immediate instruction constants rather than memory-loaded struct fields:
+
+::: {.panel-tabset}
+
+## `MultiplyShiftRX` (`And`)
+
+```c
+uint32_t Index(uint32_t Key) {
+    uint32_t Vertex1 = (Key * SEED1) >> SHIFT;
+    uint32_t Vertex2 = (Key * SEED2) >> SHIFT;
+    return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;
+}
+```
+
+## `MultiplyShiftR` (`FastRange` Bipartite)
+
+```c
+uint32_t Index(uint32_t Key) {
+    uint32_t H1 = (Key * SEED1) >> SEED3_BYTE1;
+    uint32_t H2 = (Key * SEED2) >> SEED3_BYTE2;
+    uint32_t Vertex1 = (uint32_t)(((uint64_t)H1 * HALF_VERTICES) >> 32);
+    uint32_t Vertex2 = HALF_VERTICES + (uint32_t)(((uint64_t)H2 * HALF_VERTICES) >> 32);
+    return (uint32_t)((uint16_t)(Assigned[Vertex1] + Assigned[Vertex2]));
+}
+```
+
+## `XorShiftMultiplyRX`
+
+```c
+uint32_t Index(uint32_t Key) {
+    uint32_t Mixed = Key ^ (Key >> SEED3_BYTE2);
+    uint32_t Vertex1 = (Mixed * SEED1) >> SEED3_BYTE1;
+    uint32_t Vertex2 = (Mixed * SEED2) >> SEED3_BYTE1;
+    return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;
+}
+```
+
+:::
+
+## Odd multiplicative seeds and shift normalization
+
+Even 32-bit multipliers lose low-bit bijectivity modulo $2^{32}$, and degenerate shift/rotate counts (`0` or $\ge 32$) either waste attempts or trigger undefined C shift widths. By default, PerfectHash normalizes candidate RNG draws before hashing:
+
+1. **Odd multipliers**: Multiplicative seeds are forced odd (`Seed |= 1`), with automatic even-attempt singly-even alternation on classic non-bipartite `MultiplyShiftRX` / equal-shift `MultiplyShiftR` & `Mulshrolate2RX` so key `0x80000000` cannot lock into a fixed-point self-loop.
+2. **Valid shift/rotate ranges**: Shift and rotate bytes in `Seed3` (and `Seed4`/`Seed5` for 5-seed hashes) are normalized into valid non-trivial ranges (`1..31` for rotational/xorshift hashes and `FastRange` `MultiplyShiftR`; `0..HashShift` for power-of-two `MultiplyShiftR`).
+3. **Periodic raw fallback**: After 64 attempts at a given size, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.
+
+You only need `--DisableOddSeeds` (`--UseRawSeeds` / `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`) when reproducing historical pre-2026 seed streams or running A/B solver experiments.

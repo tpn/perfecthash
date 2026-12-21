@@ -1,0 +1,84 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
+project:
+  type: book
+  resources:
+    - assets/**
+
+book:
+  title: "PerfectHash User Guide"
+  site-url: https://perfecthash.trent.me/
+  favicon: assets/favicon.ico
+  subtitle: "Choose the right algorithm, key projection, runtime JIT or GPU backend, and exact-membership contract for your workload."
+  author: "Trent Nelson"
+  date: today
+  navbar:
+    title: "PerfectHash"
+    background: dark
+    pinned: true
+    left:
+      - text: "Configuration Advisor"
+        href: advisor.qmd
+      - text: "Domain Playbooks"
+        href: playbooks.qmd
+      - text: "CLI Flag Builder"
+        href: https://perfecthash.trent.me/create/
+    right:
+      - text: "llms.txt"
+        href: llms.txt
+      - icon: github
+        text: "Source"
+        href: https://github.com/tpn/perfecthash
+  sidebar:
+    title: "User Guide"
+    style: docked
+    collapse-level: 2
+  page-footer:
+    left: "Copyright (c) 2018-2026 Trent Nelson · Apache-2.0"
+    right: "Built with Quarto"
+  chapters:
+    - index.qmd
+    - part: "Get started"
+      chapters:
+        - install.qmd
+        - quickstart.qmd
+        - advisor.qmd
+    - part: "Core concepts"
+      chapters:
+        - algorithms.qmd
+        - hash-functions.qmd
+        - key-widths.qmd
+        - checked-lookups.qmd
+        - cache-locality.qmd
+    - part: "Programming guides"
+      chapters:
+        - offline-codegen.qmd
+        - online-jit.qmd
+        - python-guide.qmd
+        - cuda-gpu.qmd
+        - strings-and-prefixes.qmd
+    - part: "Workload playbooks"
+      chapters:
+        - playbooks.qmd
+  appendices:
+    - agent-guide.qmd
+    - reference.qmd
+
+execute:
+  freeze: auto
+  warning: false
+
+format:
+  html:
+    theme:
+      dark: [darkly, perfecthash.scss, theme-dark.scss]
+      light: [flatly, perfecthash.scss, theme-light.scss]
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-copy: true
+    code-overflow: wrap
+    include-in-header:
+      text: |
+        <script src="assets/site-analytics.js" defer></script>

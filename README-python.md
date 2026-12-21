@@ -7,12 +7,13 @@ useful legacy functionality over in small, verifiable slices.
 
 ## Status
 
-There are currently four Python-facing workflows:
+There are currently five Python-facing workflows:
 
-1. Offline CLI workflow via `ph create` (supports `--bipartite`, `--fast-range`, and `--disable-odd-seeds`)
-2. Offline CLI workflow via `ph bulk-create` (supports `--bipartite`, `--fast-range`, and `--disable-odd-seeds`)
-3. Online verification CLI workflow via `ph build-online` (`--algorithm chm01|pilot_mphf`, `--bipartite`, `--fast-range`, `--disable-odd-seeds`, `--prefetch`, `--key-size-bytes 4|8`)
-4. In-process programmatic workflow via `build_table()` (`TableAlgorithm.Chm01` and compact ~2.6 bits/key `TableAlgorithm.PilotMphf`, 32-bit/64-bit keys, `preserve_order`, `bipartite`, `fast_range`, `disable_odd_seeds`, `prefetch`, `index_many()`, `index_into()`)
+1. Interactive / JSON configuration advisor via `ph advise` (`--preset`, `--schema`, `--format json`, and `perfecthash.advise_configuration()`)
+2. Offline CLI workflow via `ph create` (supports `--bipartite`, `--fast-range`, and `--disable-odd-seeds`)
+3. Offline CLI workflow via `ph bulk-create` (supports `--bipartite`, `--fast-range`, and `--disable-odd-seeds`)
+4. Online verification CLI workflow via `ph build-online` (`--algorithm chm01|pilot_mphf`, `--bipartite`, `--fast-range`, `--disable-odd-seeds`, `--prefetch`, `--key-size-bytes 4|8`)
+5. In-process programmatic workflow via `build_table()` (`TableAlgorithm.Chm01` and compact ~2.6 bits/key `TableAlgorithm.PilotMphf`, 32-bit/64-bit keys, `preserve_order`, `bipartite`, `fast_range`, `disable_odd_seeds`, `prefetch`, `index_many()`, `index_into()`)
 
 These are intentionally different:
 

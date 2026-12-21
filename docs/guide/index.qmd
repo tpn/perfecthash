@@ -1,0 +1,48 @@
+# Welcome {.unnumbered}
+
+PerfectHash builds fast, static and runtime perfect hash tables over 32-bit, 64-bit, and 128-bit integer key sets as well as arbitrary byte strings and prefixes. Depending on your workload, it can emit zero-dependency C, C++17, Rust, or SystemVerilog source offline; solve and JIT-compile native SIMD routines in memory at runtime via RawDog or LLVM; memory-map persistent zero-copy index files; or construct and probe tables directly on NVIDIA GPUs.
+
+Because PerfectHash spans multiple algorithms (`Chm01`, `Chm02`, `CompactPilot`, `PhString`, `PhPrefix`), sizing modes (`And`, `--UseBipartiteGraph`, `--UseFastRange`), and membership contracts (unchecked `Index(Key)` vs. exact `UINT32_MAX` miss detection), start with the interactive advisor or pick your task directly from the routing table below.
+
+::: {.callout-tip}
+## Not sure which mode or flag combination to use?
+Open the **[Interactive Configuration Advisor](advisor.qmd)** to walk through an 8-step multiple-choice decision tree—or jump straight to 12 workload presets—with live memory-footprint bars, a 6-stage pipeline diagram, and copy-pasteable CLI, C/C++17, Python, CUDA, and CMake snippets.
+
+Coding agents can drive the exact same decision engine via `ph advise --format json`, [`/advisor-schema.json`](advisor-schema.json), or [`/llms.txt`](llms.txt) (@sec-agent-guide).
+:::
+
+## Get started
+
+1. @sec-install: install `tpn-perfecthash` or pick the right CMake build profile (`full`, `online-rawdog-jit`, `PERFECTHASH_USE_CUDA=ON`).
+2. @sec-quickstart: build and query your first table in five minutes from the CLI, Python, or C/C++17.
+3. @sec-advisor: use the interactive decision tree to choose the best layout, hash function, and runtime tier for your exact key domain and cardinality.
+
+## Find your task
+
+| I want to | Recommended mode & surface | Guide |
+|---|---|---|
+| Walk through all PerfectHash options interactively | Configuration Advisor (`ph advise` / web UI) | @sec-advisor |
+| Generate a static C, C++17 header-only, or Rust table at build time | `PerfectHashCreate` / `ph create` (`Chm01`) | @sec-offline-codegen |
+| Build and JIT-compile fast native tables at runtime with zero compiler dependency | `PerfectHashOnlineRawdog.h` / `PerfectHashOnlineJit.h` (RawDog JIT) | @sec-online-jit |
+| Index keys in Python with native C/SIMD speed | `perfecthash.build_table()` / `ph build-online` | @sec-python-guide |
+| Pack millions of 32-bit or full-width 64-bit keys into ~2.68 bits/key | `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` / `pilot_mphf`) | @sec-algorithms |
+| Eliminate $4\times$ power-of-two resizing cliffs or support literal key `0` | `--UseFastRange` (~$2.10N$) or `--UseBipartiteGraph` | @sec-algorithms |
+| Reject non-member queries cleanly (`UINT32_MAX` on miss) | `PhOnlineJitLookupExact32/64` & slot-ordered `OrderedKeys` | @sec-checked-lookups |
+| Index 64-bit or 128-bit keys (UUIDs, IPv6 routes, asset GUIDs) | Automatic 64→32 downsizing, full-width `CompactPilot`, or `PhDownsizeKeys128` | @sec-key-widths |
+| Match static byte strings or longest BPE tokenizer prefixes (`cl100k` / `o200k`) | `PhString` & `PhPrefix` (`PhPrefixLongest`) | @sec-strings-and-prefixes |
+| Solve tables on GPU or run fused GPU hash joins / KV-cache lookups | `Chm02` CUDA solver, `PerfectHashCudaDeviceView.cuh`, `CudaRuntime.cuh` | @sec-cuda-gpu |
+| Spend offline search budget to optimize CPU cache-line or GPU sector locality | `--FindBestGraph` & endpoint-true `--BestCoverageType` predicates | @sec-cache-locality |
+| Memory-map an immutable dictionary or ELF symbol index with zero startup build | `--BinaryOnly` (`.pht1`) or persistent `CompactPilot` image | @sec-playbooks |
+| Synthesize deterministic fixed-clock-cycle hardware lookup logic | Offline `Chm01` + SystemVerilog ROM pipeline | @sec-playbooks |
+| Drive configuration selection from an AI coding agent or automation script | `ph advise --format json`, `window.PerfectHashAdvisor`, `advisor-schema.json` | @sec-agent-guide |
+
+## Architecture at a glance
+
+Every PerfectHash workload flows through six orthogonal decisions:
+
+1. **Key Projection** (@sec-key-widths): native `uint32_t`, automatic 64→32 bit-run/prefix extraction (`DownsizeBitmap`), native full-width `uint64_t`, injective 128-bit `PhDownsizeKeys128` / `PhFoldKey128`, or unpadded byte spans (`PhString` / `PhPrefix`).
+2. **Solver Engine** (@sec-algorithms, @sec-cuda-gpu): SIMD-accelerated CPU `GraphImpl=3` (x64 AVX2/AVX-512 and ARM64 NEON), CPU bucket/pilot solver, multi-wave CUDA `Chm02`, or zero-copy device CUB `CompactPilot` builder.
+3. **Table Layout** (@sec-algorithms): power-of-two `Chm01`/`Chm02` (`And` or `--UseBipartiteGraph`), smooth non-power-of-two `--UseFastRange` (~$2.10N$ vertices), or dense minimal `CompactPilot` (~$2.68$ bits/key).
+4. **Hash / Mixing Primitive** (@sec-hash-functions): the curated 6-hash family (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX`) with odd-seed biasing, or 8-bit pilot seed mixing.
+5. **Lookup & Compilation Tier** (@sec-offline-codegen, @sec-online-jit, @sec-cuda-gpu): ahead-of-time C/C++17/Rust/SystemVerilog, RawDog JIT (scalar, 16-wide SIMD gather, 32-key prefetch ring), LLVM MCJIT, zero-copy `mmap`, or CUDA `static_mphf_ref` / precompiled runtime plans / NVRTC PTX.
+6. **Membership Contract** (@sec-checked-lookups): pure unchecked `Index(Key)` when queries are closed over the build set, or slot-ordered `OrderedKeys` (+ optional 8-bit `Tag8` and `SlotToRowId`) returning `UINT32_MAX` on misses.

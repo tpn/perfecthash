@@ -1,0 +1,133 @@
+# Five-Minute Quickstart {#sec-quickstart}
+
+You can build and probe a PerfectHash table in three primary ways: in-process from Python, ahead-of-time via the CLI, or in-memory from C/C++17 using RawDog JIT.
+
+## 1. Python in-process (`perfecthash.build_table`)
+
+Use `build_table()` when your keys are already in Python lists, `array('I')` / `array('Q')`, or `memoryview` / NumPy buffers:
+
+```python
+from perfecthash import build_table
+
+keys = [101, 205, 309, 412, 518, 623, 729, 834]
+
+# Low-latency CHM01 table with Lemire FastRange bipartite sizing
+with build_table(
+    keys,
+    algorithm="chm01",
+    hash_function="MultiplyShiftR",
+    fast_range=True,
+) as table:
+    print("slot for 518:", table.index(518))
+    print("batch slots:", table.index_many(keys))
+    print(f"{table.bits_per_key:.2f} bits/key ({table.table_size_bytes} bytes)")
+
+# Dense [0, N) Minimal Perfect Hash (~2.68 bits/key) for 32-bit or full 64-bit keys
+keys64 = [0x9E3779B97F4A7C15 ^ i for i in range(10_000)]
+with build_table(
+    keys64,
+    algorithm="pilot_mphf",
+    key_size_bytes=8,
+    prefetch=True,
+) as mphf:
+    slots = mphf.index_many(keys64)
+    assert sorted(slots) == list(range(len(keys64)))
+```
+
+## 2. Offline CLI code generation (`PerfectHashCreate` / `ph create`)
+
+Offline generation reads a binary `.keys` file (sorted little-endian `uint32_t` or `uint64_t` values) and emits standalone C, header-only C++17, Rust, Python, and CUDA files:
+
+```python
+# Create a sample little-endian uint32 .keys file
+from array import array
+from pathlib import Path
+
+Path("sample.keys").write_bytes(array("I", sorted([3, 7, 15, 31, 63, 127, 255, 511])).tobytes())
+```
+
+::: {.panel-tabset}
+
+## Native C CLI
+
+```bash
+PerfectHashCreate sample.keys out \
+  Chm01 MultiplyShiftRX And 0 \
+  --GraphImpl=3 --IndexOnly
+```
+
+## Python Wrapper CLI (`ph`)
+
+```bash
+# Preview the exact translated C command with --emit-c-argv or --dry-run
+ph create sample.keys out \
+  --hash-function MultiplyShiftRX \
+  --graph-impl 3 \
+  --dry-run
+
+# Or build and verify an online table directly from sample.keys
+ph build-online sample.keys --algorithm chm01 --hash-function MultiplyShiftRX
+```
+
+:::
+
+The `out/` directory receives self-contained generated artifacts including `<Name>.c`, `<Name>.h`, `<Name>_CppHeaderOnly.hpp`, Rust `Cargo.toml` + `src/lib.rs`, `<Name>.pht1` binary table data, and CMake/Makefile test and benchmark targets (@sec-offline-codegen).
+
+## 3. C / C++17 in-memory RawDog JIT (`PerfectHashOnlineJit.h`)
+
+Link `PerfectHash::PerfectHashOnlineCore` (`-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit`) to construct and JIT-compile tables at runtime with zero external compiler or LLVM dependency:
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include <assert.h>
+#include <stdint.h>
+
+int main(void) {
+    static const uint32_t Keys[] = {0u, 17u, 42u, 99u, 256u, 1024u, 4096u, 65535u};
+    const size_t Count = sizeof(Keys) / sizeof(Keys[0]);
+    uint32_t Slots[8] = {0};
+
+    PH_ONLINE_JIT_CONTEXT *Ctx = NULL;
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+
+    int32_t Hr = PhOnlineJitOpen(&Ctx);
+    assert(Hr >= 0);
+
+    // FASTRANGE implies bipartite vertex splitting, safely supporting literal key 0.
+    Hr = PhOnlineJitCreateTable32Ex(
+        Ctx,
+        PhOnlineJitHashMultiplyShiftR,
+        Keys,
+        Count,
+        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+        &Table
+    );
+    assert(Hr >= 0);
+
+    // Emit native x86-64 (AVX2/AVX-512) or ARM64 (NEON) machine code.
+    Hr = PhOnlineJitCompileTable(
+        Ctx,
+        Table,
+        PhOnlineJitBackendRawDogJit,
+        16,
+        PhOnlineJitMaxIsaAuto
+    );
+    assert(Hr >= 0);
+
+    Hr = PhOnlineJitIndex32Batch(Table, Keys, Count, Slots);
+    assert(Hr >= 0);
+
+    PhOnlineJitReleaseTable(Table);
+    PhOnlineJitClose(Ctx);
+    return 0;
+}
+```
+
+## 4. Ask `ph advise` for your workload
+
+Before tuning flags manually, run the built-in advisor from the terminal—or open @sec-advisor in your browser—to get a tailored command and code recipe:
+
+```bash
+ph advise --preset gpu-columnar-join --key-count 5000000
+ph advise --key-domain u128-wide --membership checked-exact --format json
+```
