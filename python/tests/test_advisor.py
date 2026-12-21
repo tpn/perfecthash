@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -140,7 +141,7 @@ def test_string_and_gpu_join_paths() -> None:
 def test_build_docs_rejects_unsafe_output_paths(tmp_path: Path) -> None:
     proc_repo = subprocess.run(
         [
-            "python3",
+            sys.executable,
             str(REPO_ROOT / "scripts" / "build_docs.py"),
             "--output",
             str(REPO_ROOT / "docs" / "guide"),
@@ -157,7 +158,7 @@ def test_build_docs_rejects_unsafe_output_paths(tmp_path: Path) -> None:
     (unrelated / "keep.txt").write_text("do not delete", encoding="utf-8")
     proc_nonempty = subprocess.run(
         [
-            "python3",
+            sys.executable,
             str(REPO_ROOT / "scripts" / "build_docs.py"),
             "--output",
             str(unrelated),
@@ -167,6 +168,7 @@ def test_build_docs_rejects_unsafe_output_paths(tmp_path: Path) -> None:
         check=False,
     )
     assert proc_nonempty.returncode != 0
+    assert "Refusing" in proc_nonempty.stderr
     assert (unrelated / "keep.txt").is_file()
 
 

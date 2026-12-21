@@ -236,13 +236,13 @@ def _validate_safe_output_dir(output_abs: Path) -> None:
 
 
 def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
+    output_abs = output_dir.resolve()
+    _validate_safe_output_dir(output_abs)
     sync_advisor_assets()
     quarto_bin = shutil.which("quarto")
     if not quarto_bin:
         raise RuntimeError("quarto CLI not found on PATH.")
 
-    output_abs = output_dir.resolve()
-    _validate_safe_output_dir(output_abs)
     if output_abs.exists():
         shutil.rmtree(output_abs)
     output_abs.parent.mkdir(parents=True, exist_ok=True)
