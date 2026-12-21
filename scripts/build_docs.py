@@ -206,6 +206,35 @@ def _write_redirect_stub(dest: Path, target_rel: str, title: str) -> None:
     )
 
 
+def _validate_safe_output_dir(output_abs: Path) -> None:
+    """Refuse to delete repository source directories or unrelated non-empty paths."""
+    protected = (REPO_ROOT.resolve(), GUIDE_DIR.resolve(), PYTHON_SRC.resolve())
+    for p in protected:
+        if output_abs == p or p.is_relative_to(output_abs):
+            msg = f"Refusing unsafe output overlapping source tree: {output_abs}"
+            raise ValueError(msg)
+    if (output_abs / ".git").exists() or (output_abs / "_quarto.yml").exists():
+        msg = (
+            f"Refusing to overwrite repository or Quarto source directory: {output_abs}"
+        )
+        raise ValueError(msg)
+    if output_abs.exists():
+        if not output_abs.is_dir():
+            raise ValueError(f"Output path exists and is not a directory: {output_abs}")
+        entries = list(output_abs.iterdir())
+        has_site_marker = (
+            (output_abs / ".nojekyll").is_file()
+            or (output_abs / "advisor-schema.json").is_file()
+            or (output_abs / "search.json").is_file()
+        )
+        if entries and not has_site_marker:
+            msg = (
+                f"Refusing to delete non-empty directory without docs build markers: "
+                f"{output_abs}"
+            )
+            raise ValueError(msg)
+
+
 def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     sync_advisor_assets()
     quarto_bin = shutil.which("quarto")
@@ -213,6 +242,7 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         raise RuntimeError("quarto CLI not found on PATH.")
 
     output_abs = output_dir.resolve()
+    _validate_safe_output_dir(output_abs)
     if output_abs.exists():
         shutil.rmtree(output_abs)
     output_abs.parent.mkdir(parents=True, exist_ok=True)

@@ -111,11 +111,63 @@ def test_string_and_gpu_join_paths() -> None:
     rec_prefix = advise_configuration(preset="llm-bpe-tokenizer")
     assert rec_prefix.algorithm == "PhPrefix"
     assert "PhPrefixLongest" in rec_prefix.snippets.c_cpp
+    assert "PhString SDK" in rec_prefix.snippets.python_cli
+    assert "PhString.h" in rec_prefix.snippets.python_api
+
+    rec_wide = advise_configuration(preset="ipv6-xdp-routing")
+    assert "PhDownsizeKeys128" in rec_wide.snippets.python_cli
+    assert "PhDownsizeKeys128" in rec_wide.snippets.python_api
+
+    rec_chm02 = advise_configuration(
+        answers={
+            "lifecycle": "online-jit",
+            "platform": "cuda",
+            "key_domain": "u32-with-zero",
+            "priority": "fast-build",
+        },
+        key_count=31016,
+    )
+    assert rec_chm02.algorithm == "Chm02"
+    assert "GPU Chm02 solving" in rec_chm02.snippets.python_cli
+    assert "CUDA_SOLVE" in rec_chm02.snippets.python_api
 
     rec_gpu = advise_configuration(preset="gpu-columnar-join")
     assert rec_gpu.algorithm == "CompactPilot"
     assert rec_gpu.use_cuda is True
     assert "PhOnlineJitCreateTableFromDeviceKeys64Ex" in rec_gpu.snippets.cuda_cpp
+
+
+def test_build_docs_rejects_unsafe_output_paths(tmp_path: Path) -> None:
+    proc_repo = subprocess.run(
+        [
+            "python3",
+            str(REPO_ROOT / "scripts" / "build_docs.py"),
+            "--output",
+            str(REPO_ROOT / "docs" / "guide"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_repo.returncode != 0
+    assert "Refusing" in proc_repo.stderr
+
+    unrelated = tmp_path / "nonempty"
+    unrelated.mkdir()
+    (unrelated / "keep.txt").write_text("do not delete", encoding="utf-8")
+    proc_nonempty = subprocess.run(
+        [
+            "python3",
+            str(REPO_ROOT / "scripts" / "build_docs.py"),
+            "--output",
+            str(unrelated),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_nonempty.returncode != 0
+    assert (unrelated / "keep.txt").is_file()
 
 
 def test_invalid_inputs_raise_value_error() -> None:

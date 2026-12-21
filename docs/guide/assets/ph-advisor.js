@@ -239,6 +239,22 @@
       if (lifecycle === "persistent-mmap") phFlags.push("--binary-only");
       pythonCli = `ph create ${keysFile} out ${phFlags.join(" ")}`;
     }
+    if (algorithm === "PhString" || algorithm === "PhPrefix") {
+      pythonCli =
+        `# Note: ${algorithm} is exposed via the C/C++17 PhString SDK (PhString.h / PhString.hpp).\n` +
+        `# Query the advisor from Python CLI instead:\n` +
+        `ph advise --key-domain ${key_domain}`;
+    } else if (key_domain === "u128-wide") {
+      pythonCli =
+        `# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n` +
+        `# once projected to 32-bit/64-bit .keys, verify with:\n` +
+        pythonCli;
+    } else if (algorithm === "Chm02") {
+      pythonCli =
+        `# Note: GPU Chm02 solving runs via PerfectHashCreate or PerfectHashOnlineJit.h (CUDA_SOLVE).\n` +
+        `# CPU chm01 equivalent:\n` +
+        pythonCli;
+    }
 
     const cudaCmake = use_cuda ? " \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native" : "";
     const linkTarget = use_cuda
@@ -325,11 +341,26 @@
     }
     if (is64) pyKwargs.push("key_size_bytes=8");
     if (probe_pattern === "vector-batch" || key_count >= 250000) pyKwargs.push("prefetch=True");
-    const pythonApi =
+    let pythonApi =
       `from perfecthash import build_table\n\n` +
       `with build_table(keys, ${pyKwargs.join(", ")}) as table:\n` +
       `    slot = table.index(keys[0])\n` +
       `    slots = table.index_many(keys)`;
+    if (algorithm === "PhString" || algorithm === "PhPrefix") {
+      pythonApi =
+        `# Note: ${algorithm} byte-span/prefix dictionaries use PhString.h (C/C++17).\n` +
+        `# Python build_table() currently targets 32-bit and 64-bit integer sequences.`;
+    } else if (key_domain === "u128-wide") {
+      pythonApi =
+        `# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n` +
+        `# Project 128-bit keys via PhDownsizeKeys128 (C/C++17) or pass pre-projected integers:\n` +
+        pythonApi;
+    } else if (algorithm === "Chm02") {
+      pythonApi =
+        `# Note: Python build_table() solves on CPU (Chm01 / CompactPilot).\n` +
+        `# Use PerfectHashOnlineJit.h (CUDA_SOLVE) for GPU Chm02 solving:\n` +
+        pythonApi;
+    }
 
     let cudaCpp;
     if (compact_pilot) {

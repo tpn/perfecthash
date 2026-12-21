@@ -999,6 +999,26 @@ def _build_snippets(
             ph_flags.append("--binary-only")
         python_cli = f"ph create {keys_file} out {' '.join(ph_flags)}"
 
+    if algorithm in {"PhString", "PhPrefix"}:
+        python_cli = (
+            f"# Note: {algorithm} is exposed via the C/C++17 PhString SDK "
+            "(PhString.h / PhString.hpp).\n"
+            f"# Query the advisor from Python CLI instead:\n"
+            f"ph advise --key-domain {key_domain}"
+        )
+    elif key_domain == "u128-wide":
+        python_cli = (
+            "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n"
+            "# once projected to 32-bit/64-bit .keys, verify with:\n"
+            f"{python_cli}"
+        )
+    elif algorithm == "Chm02":
+        python_cli = (
+            "# Note: GPU Chm02 solving runs via PerfectHashCreate or "
+            "PerfectHashOnlineJit.h (CUDA_SOLVE).\n"
+            f"# CPU chm01 equivalent:\n{python_cli}"
+        )
+
     cuda_cmake = (
         " \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native"
         if use_cuda
@@ -1128,6 +1148,26 @@ def _build_snippets(
         "    slot = table.index(keys[0])\n"
         "    slots = table.index_many(keys)"
     )
+    if algorithm in {"PhString", "PhPrefix"}:
+        python_api = (
+            f"# Note: {algorithm} byte-span/prefix dictionaries use PhString.h "
+            "(C/C++17).\n"
+            "# Python build_table() currently targets 32-bit and 64-bit "
+            "integer sequences."
+        )
+    elif key_domain == "u128-wide":
+        python_api = (
+            "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n"
+            "# Project 128-bit keys via PhDownsizeKeys128 (C/C++17) or pass "
+            "pre-projected integers:\n"
+            f"{python_api}"
+        )
+    elif algorithm == "Chm02":
+        python_api = (
+            "# Note: Python build_table() solves on CPU (Chm01 / CompactPilot).\n"
+            "# Use PerfectHashOnlineJit.h (CUDA_SOLVE) for GPU Chm02 solving:\n"
+            f"{python_api}"
+        )
 
     if compact_pilot:
         cuda_width = "64" if is_64 else "32"
