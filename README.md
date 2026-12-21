@@ -307,6 +307,9 @@ By default, PerfectHash adds `-march=native` on supported compilers. An
 explicit `-mcpu=` or `-march=` in the C or C++ flags suppresses that default
 for both languages in the affected configuration. This includes flags
 that CMake picks up from `CFLAGS` and `CXXFLAGS` on the first configure.
+For inherited compile options, PerfectHash respects simple `$<CONFIG:...>`
+guards. A CPU flag inside a more complex generator expression can disable
+the default across configurations.
 
 When building for another CPU, set both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`
 to target it. For example,
