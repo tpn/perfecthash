@@ -46,8 +46,9 @@ ci/cut-release.sh --version X.Y.Z --dry-run
 
 5. For a real release, merge the citation and release notes into the public
    default branch first. The cut helper pushes only the tag. Fetch the branch
-   and confirm that `HEAD` is the intended published release commit and that
-   `date-released` still matches the tag date. Then cut the tag.
+   and confirm that `HEAD` is the intended published release commit.
+   Compare `date-released` with the tagger's local date (`date +%F`) just
+   before cutting. If they differ, correct and publish the metadata first.
 
 ```bash
 ci/cut-release.sh --version X.Y.Z --push
@@ -75,6 +76,8 @@ ci/cut-release.sh --version X.Y.Z --push
      notes. Add it to `CITATION.cff` under `identifiers` as `type: swh`
      on the default branch only while it still describes this version.
      Validate the update with `cffconvert --validate`. Leave the tag intact.
+   - The README example is pinned to an archived release. When choosing a
+     newer example, update its version, year, link and SWHID together.
 8. Record significant release-engineering changes in `agents/RELEASE-ENGINEERING-LOG.md` and keep `agents/RELEASE-ENGINEERING-TODO.md` synchronized.
 
 ## Guardrails
