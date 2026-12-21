@@ -868,6 +868,60 @@ RunMaskedCollisions(
     return TRUE;
 }
 
+//
+// Straddle the signed boundary and exercise both the centered multiply
+// and its fallbacks.  Vary seed parity between calls on the same graph.
+//
+
+static
+BOOLEAN
+RunMsrxFastRangeBoundaries(
+    VOID
+    )
+{
+    KEY Keys[] = {
+        0u, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu,
+        1u, 2u, 0x80000001u, 0xFFFFFFFEu,
+        0x55555555u, 0xAAAAAAAAu, 0x40000000u, 0xC0000000u,
+        3u, 4u, 5u, 6u, 7u, 8u, 9u
+    };
+    static const ULONG Ranges[] = { 2u, 79648u, 79649u, 0x7FFFFFFEu };
+    VERTEX_PAIR Scalar[ARRAYSIZE(Keys)];
+    VERTEX_PAIR Actual[ARRAYSIZE(Keys)];
+    ULONG Index;
+    ULONG Parity;
+    HRESULT Result;
+
+    TestGraph.Flags.UsingAssigned16 = FALSE;
+    TestTable.State.UsingBipartite = TRUE;
+    TestTable.State.UsingFastRange = TRUE;
+    TestTable.HashFunctionId = PerfectHashHashMultiplyShiftRXFunctionId;
+    TestGraph.NumberOfSeeds =
+        HashRoutineNumberOfSeeds[TestTable.HashFunctionId];
+    TestGraph.Seed3 = 0;
+
+    for (Index = 0; Index < ARRAYSIZE(Ranges); Index++) {
+        TestTable.HashMask = Ranges[Index];
+        TestTable.HashModulus = Ranges[Index];
+        for (Parity = 0; Parity < 4; Parity++) {
+            TestGraph.Seed1 = 1u + (Parity & 1u);
+            TestGraph.Seed2 = 0xFFFFFFFFu - (Parity >> 1);
+            Result = RunScalarReference(&TestGraph, ARRAYSIZE(Keys), Keys,
+                                        Scalar, sizeof(Scalar));
+            if (Result != S_OK ||
+                !VerifyRunnerParity(GraphHashKeysNeonAot, "FastRange AOT",
+                                    &TestGraph, ARRAYSIZE(Keys), Keys, Result,
+                                    Scalar, Actual, sizeof(Actual)) ||
+                !VerifyRunnerParity(GraphHashKeys_NEON, "FastRange Auto",
+                                    &TestGraph, ARRAYSIZE(Keys), Keys, Result,
+                                    Scalar, Actual, sizeof(Actual))) {
+                return FALSE;
+            }
+        }
+    }
+    return TRUE;
+}
+
 static
 BOOLEAN
 RunFullMatrixAndCollisionLanes(
@@ -1032,8 +1086,8 @@ RunFullMatrixAndCollisionLanes(
 
 #ifdef PH_HAS_RAWDOG_JIT
                             //
-                            // On the second encounter MultiplyShiftRX
-                            // uses a generated loop only for ST2 stores.
+                            // With these odd seeds and even range, FastRange
+                            // stays static even with explicit ST2 stores.
                             //
 
                             if (StoreMode != PhNeonStoreAuto &&
@@ -1041,7 +1095,8 @@ RunFullMatrixAndCollisionLanes(
                                     PerfectHashHashMultiplyShiftRXFunctionId &&
                                 Count >= 16u && !ExecuteDenied &&
                                 TestGraph.Flags.UsedNeonRawDogKernel !=
-                                    (StoreMode == PhNeonStoreSt2)) {
+                                    (StoreMode == PhNeonStoreSt2 &&
+                                     LayoutIndex != 2)) {
                                 fprintf(stderr, "MSRX dispatch mismatch\n");
                                 return FALSE;
                             }
@@ -1249,6 +1304,7 @@ main(
     }
 #endif
     if (!RunMaskedCollisions() ||
+        !RunMsrxFastRangeBoundaries() ||
         !RunFullMatrixAndCollisionLanes(PhNeonStoreAuto) ||
         !RunFullMatrixAndCollisionLanes(PhNeonStoreZip) ||
         !RunFullMatrixAndCollisionLanes(PhNeonStoreSt2)) {

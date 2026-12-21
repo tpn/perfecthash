@@ -21,7 +21,9 @@ Abstract:
     final shifts (Shift == 16..31) with pair interleaving via odd-halfword
     transpose (TRN2.8H), packs general 16-bit pairs via TRN1.8H without 0xFFFF
     mask vectors, and batches self-loop collision checks once per 16 keys prior
-    to storing output pairs.  Second, a graph-local RawDog ARM64 NEON loop
+    to storing output pairs.  For 32-bit FastRange pairs, a four-key
+    MultiplyShiftRX loop uses signed doubling multiply-high when the range
+    is even and both seeds are odd.  Second, a graph-local RawDog NEON loop
     emitter specializes 16-key kernels for arbitrary
     (Shift1, Shift2, Rot1, Rot2) immediates inside a fresh-VA 64-slot virtual
     arena, falling back seamlessly to static AOT when dynamic code pages are
@@ -2332,10 +2334,10 @@ PhNeonAotMsrxClassic16(
                 uint32x4_t B3;
                 uint32x4_t Eq;
 
-                K0 = vld1q_u32((const uint32_t *)&Keys[Edge]);
-                K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);
-                K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);
-                K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);
+                K0 = vld1q_u32((const uint32_t *)&Keys[0]);
+                K1 = vld1q_u32((const uint32_t *)&Keys[4]);
+                K2 = vld1q_u32((const uint32_t *)&Keys[8]);
+                K3 = vld1q_u32((const uint32_t *)&Keys[12]);
                 A0 = vmulq_u32(K0, Seed1Vec);
                 B0 = vmulq_u32(K0, Seed2Vec);
                 A1 = vmulq_u32(K1, Seed1Vec);
@@ -2353,14 +2355,16 @@ PhNeonAotMsrxClassic16(
                     *Collided = TRUE;
                     return Edge;
                 }
-                vst1q_u32((uint32_t *)&Out16[Edge],
+                vst1q_u32((uint32_t *)&Out16[0],
                           PhNeonPackHigh16Pairs(A0, B0));
-                vst1q_u32((uint32_t *)&Out16[Edge + 4],
+                vst1q_u32((uint32_t *)&Out16[4],
                           PhNeonPackHigh16Pairs(A1, B1));
-                vst1q_u32((uint32_t *)&Out16[Edge + 8],
+                vst1q_u32((uint32_t *)&Out16[8],
                           PhNeonPackHigh16Pairs(A2, B2));
-                vst1q_u32((uint32_t *)&Out16[Edge + 12],
+                vst1q_u32((uint32_t *)&Out16[12],
                           PhNeonPackHigh16Pairs(A3, B3));
+                Keys += 16;
+                Out16 += 16;
             }
             break;
         PH_NEON_MSRX_CLASSIC16_HIGH_CASE(17);
@@ -2630,6 +2634,66 @@ PhNeonAotMsrxBipartite(
         PH_NEON_MSRX_BIPARTITE_CASE(29, PH_NEON_SHR_IMM);
         PH_NEON_MSRX_BIPARTITE_CASE(30, PH_NEON_SHR_IMM);
         PH_NEON_MSRX_BIPARTITE_CASE(31, PH_NEON_SHR_IMM);
+    }
+
+    return Edge;
+}
+
+//
+// Let X be the low 32 bits of Key * Seed and R the even half-graph
+// size.  For odd seeds, 2^31 * Seed == 2^31 modulo 2^32.  Toggling
+// the key's top bit once thus toggles the top bit of both products.
+// Interpreted as signed, each product is now X - 2^31.  SQDMULH
+// with D = R / 2 gives exactly floor(X * R / 2^32) - D.
+// D is nonnegative, so the saturating case is impossible.  Fold the
+// second partition's offset into the bias that restores each result.
+//
+// Process four keys per iteration.  ST2 writes both vectors directly
+// in edge order without materializing zipped pairs.
+//
+
+static
+EDGE
+PhNeonAotMsrxEvenRange32(
+    _In_reads_(VectorEnd4) PKEY Keys,
+    _Out_writes_(VectorEnd4) PVERTEX_PAIR Output,
+    _In_ ULONG VectorEnd4,
+    _In_ PCPH_NEON_KERNEL_PARAMS Params
+    )
+{
+    EDGE Edge;
+    uint32x4_t Seed1;
+    uint32x4_t Seed2;
+    uint32x4_t Sign;
+    uint32x4_t Bias1;
+    uint32x4_t Bias2;
+    int32x4_t Scale;
+
+    Seed1 = vdupq_n_u32(Params->Seed1);
+    Seed2 = vdupq_n_u32(Params->Seed2);
+    Sign = vdupq_n_u32(0x80000000u);
+    Bias1 = vdupq_n_u32(Params->Mask >> 1);
+    Bias2 = vaddq_u32(Bias1, vdupq_n_u32(Params->Mask));
+    Scale = vreinterpretq_s32_u32(Bias1);
+
+    for (Edge = 0; Edge < VectorEnd4; Edge += 4) {
+        uint32x4_t Input;
+        int32x4_t A;
+        int32x4_t B;
+        uint32x4_t Vertex1;
+        uint32x4_t Vertex2;
+
+        Input = vld1q_u32((const uint32_t *)Keys);
+        Input = veorq_u32(Input, Sign);
+        A = vreinterpretq_s32_u32(vmulq_u32(Input, Seed1));
+        B = vreinterpretq_s32_u32(vmulq_u32(Input, Seed2));
+        A = vqdmulhq_s32(A, Scale);
+        B = vqdmulhq_s32(B, Scale);
+        Vertex1 = vaddq_u32(Bias1, vreinterpretq_u32_s32(A));
+        Vertex2 = vaddq_u32(Bias2, vreinterpretq_u32_s32(B));
+        PhNeonStorePairs32((uint32_t *)Output, Vertex1, Vertex2, TRUE);
+        Keys += 4;
+        Output += 4;
     }
 
     return Edge;
@@ -3327,7 +3391,7 @@ HashKeysNeonDispatch(
     _In_reads_(NumberOfKeys) PKEY Keys,
     _In_ PH_NEON_HASH_VARIANT Variant,
     _In_ PH_NEON_EXEC_MODE ExecMode,
-    _In_ BOOLEAN UseSt2
+    _In_ PH_NEON_STORE_MODE StoreMode
     )
 {
     PPERFECT_HASH_TABLE Table;
@@ -3346,7 +3410,12 @@ HashKeysNeonDispatch(
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
     Table = Graph->Context->Table;
-    PhNeonBuildSpecAndParams(Graph, Table, Variant, UseSt2, &Spec, &Params);
+    PhNeonBuildSpecAndParams(Graph,
+                             Table,
+                             Variant,
+                             (StoreMode == PhNeonStoreSt2),
+                             &Spec,
+                             &Params);
 
     Output = Spec.Assigned16
         ? (PVOID)Graph->Vertex16Pairs
@@ -3364,7 +3433,23 @@ HashKeysNeonDispatch(
     Graph->Flags.UsedNeonRawDogKernel = FALSE;
     START_GRAPH_COUNTER();
 
-    if (Blocks16 > 0u) {
+    //
+    // Prefer ST2 for this short loop on both narrow and wide cores.
+    // Honor explicit ZIP and generated-code requests from parity tests.
+    //
+
+    if (Variant == PhNeonMultiplyShiftRX &&
+        Spec.Layout == PhNeonLayoutFastRange &&
+        Spec.Assigned16 == FALSE &&
+        (Params.Mask & 1u) == 0u &&
+        (Params.Seed1 & Params.Seed2 & 1u) != 0u &&
+        StoreMode != PhNeonStoreZip &&
+        ExecMode != PhNeonExecForceRawDog) {
+        Edge = PhNeonAotMsrxEvenRange32(Keys,
+                                        Graph->VertexPairs,
+                                        VectorEnd4,
+                                        &Params);
+    } else if (Blocks16 > 0u) {
         if (ExecMode != PhNeonExecForceRawDog &&
             Spec.UseSt2 == FALSE &&
             (Variant == PhNeonMultiplyShiftRX ||
@@ -3531,13 +3616,9 @@ GraphHashKeysNeonWithMode(
     PH_NEON_STORE_MODE StoreMode
     )
 {
-    BOOLEAN UseSt2;
-
-    UseSt2 = FALSE;
-    if (NumberOfKeys >= 4u && !IsUsingAssigned16(Graph)) {
-        UseSt2 = (StoreMode == PhNeonStoreAuto)
-            ? PhNeonPreferSt2ForAssigned32()
-            : (StoreMode == PhNeonStoreSt2);
+    if (StoreMode == PhNeonStoreAuto && NumberOfKeys >= 4u &&
+        !IsUsingAssigned16(Graph) && PhNeonPreferSt2ForAssigned32()) {
+        StoreMode = PhNeonStoreSt2;
     }
 
     switch ((ULONG)Graph->Context->Table->HashFunctionId) {
@@ -3547,42 +3628,42 @@ GraphHashKeysNeonWithMode(
                                         Keys,
                                         PhNeonMultiplyShiftR,
                                         ExecMode,
-                                        UseSt2);
+                                        StoreMode);
         case PerfectHashHashMultiplyShiftRXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMultiplyShiftRX,
                                         ExecMode,
-                                        UseSt2);
+                                        StoreMode);
         case PerfectHashHashMulshrolate2RXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMulshrolate2RX,
                                         ExecMode,
-                                        UseSt2);
+                                        StoreMode);
         case PerfectHashHashMulshrolate4RXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMulshrolate4RX,
                                         ExecMode,
-                                        UseSt2);
+                                        StoreMode);
         case PerfectHashHashXorShiftMultiplyRXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonXorShiftMultiplyRX,
                                         ExecMode,
-                                        UseSt2);
+                                        StoreMode);
         case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
             return HashKeysNeonDispatch(Graph,
                                         NumberOfKeys,
                                         Keys,
                                         PhNeonMultiplyXorShiftMultiplyRX,
                                         ExecMode,
-                                        UseSt2);
+                                        StoreMode);
         default:
             return IsUsingAssigned16(Graph)
                 ? GraphHashKeys16(Graph, NumberOfKeys, Keys)
