@@ -28,7 +28,11 @@ set(CMAKE_C_FLAGS "${TEST_C}")
 set(CMAKE_CXX_FLAGS "${TEST_CXX}")
 set(CMAKE_C_FLAGS_RELEASE "-DPH_RELEASE ${TEST_RELEASE}")
 set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE ${TEST_CPP_RELEASE}")
-add_compile_options("${TEST_OPTION}")
+if(TEST_BRACKETS)
+    add_compile_options("-DOPEN=[" "${TEST_OPTION}" "-DCLOSE=]")
+else()
+    add_compile_options("${TEST_OPTION}")
+endif()
 include("${PERFECTHASH_ROOT_DIR}/cmake/PerfectHashTargets.cmake")
 add_library(probe OBJECT probe.c probe.cpp)
 perfecthash_apply_common_settings(probe)
@@ -75,7 +79,7 @@ def main():
         def check(
             native, *, c="", cpp="", release="", option="", enabled="ON",
             release_only=False, option_flags="-march=armv8.2-a", debug_flags=None,
-            build_type="Release", cpp_only=False, configs="", arg1="", cpp_release="",
+            build_type="Release", cpp_only=False, configs="", arg1="", cpp_release="", brackets=False,
         ):
             subprocess.run(
                 [
@@ -87,7 +91,7 @@ def main():
                     f"-DPERFECTHASH_ENABLE_NATIVE_ARCH={enabled}",
                     f"-DTEST_C={c}", f"-DTEST_CXX={cpp}", f"-DTEST_ARG1={arg1}",
                     f"-DTEST_RELEASE={release}", f"-DTEST_CPP_RELEASE={cpp_release}",
-                    f"-DTEST_OPTION={option}",
+                    f"-DTEST_OPTION={option}", f"-DTEST_BRACKETS={brackets}",
                 ],
                 check=True,
                 timeout=60,
@@ -140,6 +144,8 @@ def main():
             check(True, release="-mcpu=cortex-a78ae", build_type="")
         check(False, option="-march=armv8.2-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a")
+        check(False, option="SHELL:-O2 -march=armv8.2-a", brackets=True)
+        check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=>-march=armv8.2-a")
         check(False, option="-O3$<SEMICOLON>-march=armv8.2-a")
         check(False, option="$<$<COMPILE_LANGUAGE:C,CXX>:-march=armv8.2-a>")
         check(False, option="SHELL:-O2 '-march=armv8.2-a'")
@@ -190,6 +196,17 @@ def main():
             option="-Wa,-march=$<IF:$<CONFIG:Debug>,armv8-a,armv8-a+crc>",
             option_flags="-Wa,-march=armv8-a+crc",
             debug_flags="-Wa,-march=armv8-a",
+        )
+        check(
+            True,
+            option="-Wa,$<IF:$<CONFIG:Debug>,-march=armv8-a,-march=armv8-a+crc>",
+            option_flags="-Wa,-march=armv8-a+crc",
+            debug_flags="-Wa,-march=armv8-a",
+        )
+        check(
+            True,
+            option="$<$<BOOL:1>:-Wa,-march=armv8-a+crc>",
+            option_flags="-Wa,-march=armv8-a+crc",
         )
         check(True, c="-Xassembler -march=armv8-a+crc")
         check(True, c="-Wa,-march=armv8-a+crc")

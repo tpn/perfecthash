@@ -294,6 +294,9 @@ endfunction()
 function(perfecthash_has_cpu_target output lang config)
     set(${output} FALSE PARENT_SCOPE)
     get_directory_property(active COMPILE_OPTIONS)
+    # Bracket-valued definitions can group unrelated CMake list elements.
+    # Mask brackets only in the copies used for target recognition.
+    string(REGEX REPLACE "[][]" "_" active "${active}")
     string(REPLACE "$<SEMICOLON>" ";" active "${active}")
     string(REGEX MATCHALL "\\$<(CONFIG|COMPILE_LANGUAGE):[^<>]*>" guards "${active}")
     foreach(guard IN LISTS guards)
@@ -320,8 +323,10 @@ function(perfecthash_has_cpu_target output lang config)
     # it removes a CPU selection, suppress the default conservatively. Keep
     # the original operands for the forwarding check below.
     if(active MATCHES "\\$<")
-        string(REGEX MATCHALL "-m(cpu|arch)=" before "${active}")
-        string(GENEX_STRIP "${active}" stripped)
+        # Ignore -Wa, -Wl, and -Wp, operands that cannot introduce a list.
+        string(REGEX REPLACE "-W[alp],(\\$<[^<>;]*>|-m(cpu|arch)=)" "" scan "${active}")
+        string(REGEX MATCHALL "-m(cpu|arch)=" before "${scan}")
+        string(GENEX_STRIP "${scan}" stripped)
         string(REGEX MATCHALL "-m(cpu|arch)=" after "${stripped}")
         if(NOT "${before}" STREQUAL "${after}")
             set(${output} TRUE PARENT_SCOPE)
@@ -331,6 +336,7 @@ function(perfecthash_has_cpu_target output lang config)
 
     separate_arguments(options NATIVE_COMMAND
         "${CMAKE_${lang}_COMPILER_ARG1} ${CMAKE_${lang}_FLAGS} ${CMAKE_${lang}_FLAGS_${config}}")
+    string(REGEX REPLACE "[][]" "_" options "${options}")
     foreach(option IN LISTS active)
         if(option MATCHES "^SHELL:(.*)")
             separate_arguments(group UNIX_COMMAND "${CMAKE_MATCH_1}")
@@ -340,15 +346,14 @@ function(perfecthash_has_cpu_target output lang config)
         endif()
     endforeach()
 
-    # Brackets in separate definitions can group unrelated CMake list
-    # elements. Mask them only in the copy used to recognize options.
-    string(REGEX REPLACE "[][]" "_" options "${options}")
-
     # Skip arguments forwarded to other tools.
     set(forwarded FALSE)
     foreach(arg IN LISTS options)
         if("${arg}" STREQUAL "")
             continue()
+        endif()
+        if(arg MATCHES "^\\$<")
+            string(GENEX_STRIP "${arg}" arg)
         endif()
         if(forwarded)
             set(forwarded FALSE)
