@@ -713,6 +713,15 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     struct _GRAPH *SpareGraph;
 
     //
+    // Zero geometry means no winner.  SetInfo resets both slots before
+    // dispatch.  During a solve the key and vertex counts are immutable,
+    // and only the winning value changes, monotonically, under the lock.
+    //
+
+    volatile LONGLONG BestGraphShadowGeometry;
+    volatile LONGLONG BestGraphShadowValueBits;
+
+    //
     // Captures the attempt number of the first solved graph.
     //
 
@@ -746,9 +755,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     volatile LONG EqualBestGraphCount;
 
     //
-    // Each time a graph is solved, the running value of solutions found ratio
-    // is updated (number of solved attempts divided by number of total
-    // attempts).
+    // Updated at registration and worker completion.  Strict losers can
+    // skip registration, so only the final ratio includes every solution.
     //
 
     _Guarded_by_(BestGraphCriticalSection)
@@ -1312,6 +1320,46 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
 } PERFECT_HASH_CONTEXT;
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
+
+VOID
+PerfectHashContextResetBestGraphShadow(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+FORCEINLINE
+LONGLONG
+PhLoadSolverCounter(
+    _Inout_ volatile LONGLONG *Slot
+    )
+{
+#ifdef PH_WINDOWS
+    return InterlockedCompareExchange64(Slot, 0, 0);
+#else
+    return __atomic_load_n(Slot, __ATOMIC_ACQUIRE);
+#endif
+}
+
+FORCEINLINE
+VOID
+UpdateRunningSolutionsFoundRatio(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    LONGLONG Attempts;
+    LONGLONG Finished;
+
+    //
+    // Workers reserve attempts and solutions outside the best graph lock.
+    // Read the numerator first so the denominator covers those reservations.
+    //
+
+    Finished = PhLoadSolverCounter(&Context->FinishedCount);
+    Attempts = PhLoadSolverCounter(&Context->Attempts);
+    if (Attempts > 0) {
+        Context->RunningSolutionsFoundRatio =
+            (DOUBLE)Finished / (DOUBLE)Attempts;
+    }
+}
 
 #define TryAcquirePerfectHashContextLockExclusive(Context) \
     TryAcquireSRWLockExclusive(&Context->Lock)

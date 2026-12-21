@@ -14,6 +14,9 @@ Abstract:
 
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
+#ifdef PH_HAS_ARM64_NEON
+#include <arm_neon.h>
+#endif
 #ifdef PH_USE_CUDA
 #include "Chm02Private.h"
 #endif
@@ -36,6 +39,11 @@ GRAPH_REGISTER_SOLVED GraphRegisterSolvedNoBestCoverage;
 
 GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
     GraphCalculateAssigned16MemoryCoverage;
+
+#ifdef PH_HAS_ARM64_NEON
+static GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
+    GraphCalculateAssignedMemoryCoverage_NEON;
+#endif
 
 #if defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)
 GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
@@ -345,7 +353,14 @@ GraphInitializeRoutines(
         Graph->Flags.UsedAvx2MemoryCoverageFunction = TRUE;
     }
 
-#endif // _M_AMD64 || _M_X64 || __x86_64__
+#elif defined(PH_HAS_ARM64_NEON)
+
+    if (!IsUsingAssigned16(Graph) && GraphHasNeon()) {
+        Graph->Vtbl->CalculateAssignedMemoryCoverage =
+            GraphCalculateAssignedMemoryCoverage_NEON;
+    }
+
+#endif
 
 }
 
@@ -594,6 +609,213 @@ Return Value:
     return (StopSolving(Context) != FALSE ? FALSE : TRUE);
 }
 
+#ifndef PH_WINDOWS
+#define EventEnabledGraphFoundEvent() (0)
+#define EventEnabledGraphFoundEqualBestEvent() (0)
+#endif
+
+static
+HRESULT
+GraphRegisterSolvedCore(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraphPointer,
+    _In_ BOOLEAN Deferred
+    );
+
+static
+HRESULT
+GraphRegisterSolved16Core(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraphPointer,
+    _In_ BOOLEAN Deferred
+    );
+
+static
+BOOLEAN
+GraphScoreEndpointCandidate(
+    _Inout_ PGRAPH Graph
+    );
+
+static
+HRESULT
+GraphCaptureSolvedTime(
+    _Inout_ PGRAPH Graph
+    )
+{
+    SYSTEMTIME SystemTime;
+
+    GetLocalTime(&SystemTime);
+    if (!SystemTimeToFileTime(&SystemTime, &Graph->SolvedTime.AsFileTime)) {
+        SYS_ERROR(SystemTimeToFileTime);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+    return S_OK;
+}
+
+static
+VOID
+GraphCalculateSolvedCoverage(
+    _Inout_ PGRAPH Graph
+    )
+{
+    PASSIGNED_MEMORY_COVERAGE Coverage;
+    PASSIGNED16_MEMORY_COVERAGE Coverage16;
+
+    //
+    // Calculate memory coverage information if applicable.
+    //
+
+    if (WantsAssignedMemoryCoverage(Graph)) {
+        Graph->Flags.CoverageDirty = TRUE;
+        Graph->Vtbl->CalculateAssignedMemoryCoverage(Graph);
+    } else if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
+        Graph->Flags.CoverageDirty = TRUE;
+        Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset(Graph);
+    }
+
+    if (!IsUsingAssigned16(Graph)) {
+        Coverage = &Graph->AssignedMemoryCoverage;
+        Coverage->MaxGraphTraversalDepth = Graph->MaximumTraversalDepth;
+        Coverage->TotalGraphTraversals = Graph->TotalTraversals;
+        Coverage->NumberOfEmptyVertices = Graph->NumberOfEmptyVertices;
+        Coverage->NumberOfCollisionsDuringAssignment = Graph->Collisions;
+    } else {
+        Coverage16 = &Graph->Assigned16MemoryCoverage;
+        Coverage16->MaxGraphTraversalDepth = Graph->MaximumTraversalDepth;
+        Coverage16->TotalGraphTraversals = Graph->TotalTraversals;
+        Coverage16->NumberOfEmptyVertices = Graph->NumberOfEmptyVertices;
+        Coverage16->NumberOfCollisionsDuringAssignment = Graph->Collisions;
+    }
+}
+
+//
+// The only mutable payload is a single atomic word.  Publish it before
+// the geometry on the first win.  Subsequent stores can only improve the
+// threshold, so comparing against an older word is conservative.  The
+// coordinator drains workers before changing geometry or predicate.
+//
+
+FORCEINLINE
+VOID
+GraphStoreShadow(
+    _Inout_ volatile LONGLONG *Slot,
+    _In_ LONGLONG Value
+    )
+{
+#ifdef PH_WINDOWS
+    InterlockedExchange64(Slot, Value);
+#else
+    __atomic_store_n(Slot, Value, __ATOMIC_RELEASE);
+#endif
+}
+
+FORCEINLINE
+LONGLONG
+GraphShadowGeometry(
+    _In_ PGRAPH Graph
+    )
+{
+    return (LONGLONG)(((ULONGLONG)Graph->NumberOfVertices << 32) |
+                      Graph->NumberOfKeys);
+}
+
+static
+VOID
+GraphPublishBestValue(
+    _In_ PGRAPH Graph,
+    _In_ ULONGLONG Value,
+    _In_ DOUBLE ValueAsDouble
+    )
+{
+    LONGLONG Bits;
+    PPERFECT_HASH_CONTEXT Context;
+
+    Context = Graph->Context;
+    if (Context->AlgorithmId != PerfectHashChm01AlgorithmId) {
+        return;
+    }
+
+    if (DoesBestCoverageTypeUseDouble(Context->BestCoverageType)) {
+        CopyInline(&Bits, &ValueAsDouble, sizeof(Bits));
+    } else {
+        CopyInline(&Bits, &Value, sizeof(Bits));
+    }
+    GraphStoreShadow(&Context->BestGraphShadowValueBits, Bits);
+    GraphStoreShadow(&Context->BestGraphShadowGeometry,
+                     GraphShadowGeometry(Graph));
+}
+
+static
+BOOLEAN
+GraphReadBestValue(
+    _In_ PGRAPH Graph,
+    _Out_ PLONGLONG Bits
+    )
+{
+    PPERFECT_HASH_CONTEXT Context;
+
+    Context = Graph->Context;
+    if (Context->AlgorithmId != PerfectHashChm01AlgorithmId ||
+        IsCuGraph(Graph) || StopSolving(Context) ||
+        EventEnabledGraphFoundEvent() || !Graph->NumberOfVertices ||
+        PhLoadSolverCounter(&Context->BestGraphShadowGeometry) !=
+            GraphShadowGeometry(Graph)) {
+        return FALSE;
+    }
+
+    *Bits = PhLoadSolverCounter(&Context->BestGraphShadowValueBits);
+    return TRUE;
+}
+
+static
+BOOLEAN
+GraphIsStrictlyWorse(
+    _In_ PGRAPH Graph
+    )
+/*++
+
+Routine Description:
+
+    Compare the best value against the candidate in predicate order.
+    Equal slopes must reach the locked intercept and correlation tests.
+
+--*/
+{
+    LONGLONG Bits;
+    DOUBLE BestDouble;
+    BOOLEAN UseDouble;
+    PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
+
+    if (!GraphReadBestValue(Graph, &Bits)) {
+        return FALSE;
+    }
+
+    Type = Graph->Context->BestCoverageType;
+    UseDouble = DoesBestCoverageTypeUseDouble(Type);
+    CopyInline(&BestDouble, &Bits, sizeof(BestDouble));
+
+#define CANDIDATE_FIELD(Name) (IsUsingAssigned16(Graph) ? \
+    Graph->Assigned16MemoryCoverage.Name : Graph->AssignedMemoryCoverage.Name)
+
+#define CHECK_STRICT_LOSER(Name, Comparison, Comparator)                    \
+    case BestCoverageType##Comparison##Name##Id:                            \
+        if (UseDouble) {                                                   \
+            return (BestDouble Comparator (DOUBLE)CANDIDATE_FIELD(Name));  \
+        }                                                                  \
+        return ((ULONGLONG)Bits Comparator (ULONGLONG)CANDIDATE_FIELD(Name));
+
+    switch (Type) {
+        BEST_COVERAGE_TYPE_TABLE_ENTRY(CHECK_STRICT_LOSER)
+        case BestCoverageTypeNullId:
+        case BestCoverageTypeInvalidId:
+        default:
+            return FALSE;
+    }
+
+#undef CHECK_STRICT_LOSER
+#undef CANDIDATE_FIELD
+}
+
 GRAPH_SOLVE GraphSolve;
 
 _Use_decl_annotations_
@@ -636,12 +858,9 @@ Return Value:
     HRESULT Result;
     PGRAPH_INFO Info;
     ULONG NumberOfKeys;
-    SYSTEMTIME SystemTime;
     LONGLONG FinishedCount;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_CONTEXT Context;
-    PASSIGNED_MEMORY_COVERAGE Coverage;
-    PASSIGNED16_MEMORY_COVERAGE Coverage16;
     BOOLEAN DebugCudaSolve;
 
     //
@@ -774,6 +993,24 @@ Return Value:
 
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
+    } else if (!IsCuGraph(Graph) && FindBestMemoryCoverage(Context) &&
+               DoesBestCoverageTypeRequireHostVertexPairs(
+                   Context->BestCoverageType
+               ) && !EventEnabledGraphFoundEvent()) {
+
+        //
+        // Peeling left the endpoint pairs intact.  Only a promotion or
+        // a subscribed event needs the assignment and full histograms.
+        //
+
+        if (!GraphScoreEndpointCandidate(Graph) ||
+            GraphIsStrictlyWorse(Graph)) {
+            return PH_S_CONTINUE_GRAPH_SOLVING;
+        }
+        if (IsUsingAssigned16(Graph)) {
+            return GraphRegisterSolved16Core(Graph, NewGraphPointer, TRUE);
+        }
+        return GraphRegisterSolvedCore(Graph, NewGraphPointer, TRUE);
     }
 
     //
@@ -800,15 +1037,11 @@ Return Value:
         PH_RAISE(Result);
     }
 
-    //
-    // Capture the local solve time.
-    //
-
-    GetLocalTime(&SystemTime);
-    if (!SystemTimeToFileTime(&SystemTime, &Graph->SolvedTime.AsFileTime)) {
-        SYS_ERROR(SystemTimeToFileTime);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto End;
+    if (FirstSolvedGraphWins(Context) || EventEnabledGraphFoundEvent()) {
+        Result = GraphCaptureSolvedTime(Graph);
+        if (FAILED(Result)) {
+            goto End;
+        }
     }
 
     //
@@ -853,56 +1086,16 @@ Return Value:
            Context->FixedAttempts > 0 ||
            Context->TargetNumberOfSolutions > 0);
 
-    //
-    // Calculate memory coverage information if applicable.
-    //
-
-    if (WantsAssignedMemoryCoverage(Graph)) {
-        Graph->Flags.CoverageDirty = TRUE;
-        Graph->Vtbl->CalculateAssignedMemoryCoverage(Graph);
-    } else if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
-        Graph->Flags.CoverageDirty = TRUE;
-        Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset(Graph);
-    }
-
-    //
-    // This is a bit hacky; the graph traversal depth is proving to be more
-    // interesting than initially thought, such that we've recently added a
-    // best coverage type predicate aimed at maximizing it, which means we
-    // need to make the value available from the coverage struct in order for
-    // the X-macro to work, which means we're unnecessarily duplicating the
-    // value at the table and coverage level.  Not particularly elegant.
-    //
-
-    if (!IsUsingAssigned16(Graph)) {
-        Coverage = &Graph->AssignedMemoryCoverage;
-        Coverage->MaxGraphTraversalDepth = Graph->MaximumTraversalDepth;
-
-        //
-        // Ditto for total traversals, empty vertices and collisions.
-        //
-
-        Coverage->TotalGraphTraversals = Graph->TotalTraversals;
-        Coverage->NumberOfEmptyVertices = Graph->NumberOfEmptyVertices;
-        Coverage->NumberOfCollisionsDuringAssignment = Graph->Collisions;
-    } else {
-        Coverage16 = &Graph->Assigned16MemoryCoverage;
-        Coverage16->MaxGraphTraversalDepth = Graph->MaximumTraversalDepth;
-
-        //
-        // Ditto for total traversals, empty vertices and collisions.
-        //
-
-        Coverage16->TotalGraphTraversals = Graph->TotalTraversals;
-        Coverage16->NumberOfEmptyVertices = Graph->NumberOfEmptyVertices;
-        Coverage16->NumberOfCollisionsDuringAssignment = Graph->Collisions;
-    }
+    GraphCalculateSolvedCoverage(Graph);
 
     //
     // Register the solved graph then return the result directly.
     //
 
     if (FindBestMemoryCoverage(Context)) {
+        if (GraphIsStrictlyWorse(Graph)) {
+            return PH_S_CONTINUE_GRAPH_SOLVING;
+        }
         Result = Graph->Vtbl->RegisterSolved(Graph, NewGraphPointer);
     } else {
         if (!IsUsingAssigned16(Graph)) {
@@ -2465,6 +2658,49 @@ Return Value:
 
 static
 BOOLEAN
+GraphHasDisjointLineBanks(
+    _In_ PGRAPH Graph,
+    _In_ ULONG ElementShift
+    )
+{
+    ULONG ElementsPerLine;
+
+    ElementsPerLine = (ULONG)(CACHE_LINE_SIZE >> ElementShift);
+    return (
+        Graph->Context != NULL &&
+        Graph->Context->Table != NULL &&
+        (Graph->Context->Table->State.UsingBipartite != FALSE ||
+         Graph->Context->Table->State.UsingFastRange != FALSE) &&
+        (((Graph->Context->Table->State.UsingAsymmetricBipartite ?
+           Graph->Bank1Vertices : (Graph->NumberOfVertices >> 1)) &
+          (ElementsPerLine - 1u)) == 0)
+    );
+}
+
+static
+ULONG
+GraphMinimumWindowLines(
+    _In_ ULONG WindowSize,
+    _In_ ULONG ElementsPerLine,
+    _In_ ULONG TotalLines,
+    _In_ BOOLEAN DisjointBanks
+    )
+{
+    ULONG Minimum;
+
+    //
+    // A nonempty forest with W edges spans at least W + 1 vertices.
+    //
+
+    Minimum = (WindowSize + ElementsPerLine) / ElementsPerLine;
+    if (DisjointBanks && Minimum < 2u) {
+        Minimum = 2u;
+    }
+    return min(Minimum, TotalLines);
+}
+
+static
+BOOLEAN
 HasReachedOptimalEndpointCoverageBound(
     _In_ PGRAPH BestGraph,
     _In_ ULONG FallbackTotalLines,
@@ -2533,15 +2769,8 @@ Return Value:
     );
 
     ElementsPerLine = (ULONG)(CACHE_LINE_SIZE >> EmittedElementShift);
-    DisjointCacheLineBanks = (
-        BestGraph->Context != NULL &&
-        BestGraph->Context->Table != NULL &&
-        (BestGraph->Context->Table->State.UsingBipartite != FALSE ||
-         BestGraph->Context->Table->State.UsingFastRange != FALSE) &&
-        (((BestGraph->Context->Table->State.UsingAsymmetricBipartite ?
-           BestGraph->Bank1Vertices : (BestGraph->NumberOfVertices >> 1)) &
-          (ElementsPerLine - 1u)) == 0)
-    );
+    DisjointCacheLineBanks = GraphHasDisjointLineBanks(BestGraph,
+                                                        EmittedElementShift);
 
     //
     // When the entire emitted assignment table occupies at most one 64-byte
@@ -2586,19 +2815,10 @@ Return Value:
             ? BestGraph->NumberOfKeys
             : PH_ENDPOINT_WINDOW_MAX_KEYS;
 
-        MinWindowLines = (
-            ((ULONGLONG)WindowSize +
-             1ULL +
-             (ULONGLONG)ElementsPerLine -
-             1ULL) /
-            (ULONGLONG)ElementsPerLine
-        );
-        if (DisjointCacheLineBanks && MinWindowLines < 2ULL) {
-            MinWindowLines = 2ULL;
-        }
-        if (MinWindowLines > (ULONGLONG)TotalEndpointLines) {
-            MinWindowLines = (ULONGLONG)TotalEndpointLines;
-        }
+        MinWindowLines = GraphMinimumWindowLines(WindowSize,
+                                                 ElementsPerLine,
+                                                 TotalEndpointLines,
+                                                 DisjointCacheLineBanks);
 
         MaxWindowLines = 2ULL * (ULONGLONG)WindowSize;
         if ((ULONGLONG)TotalEndpointLines < MaxWindowLines) {
@@ -2676,12 +2896,191 @@ Return Value:
     return FALSE;
 }
 
+FORCEINLINE
+USHORT
+GraphNextLineEpoch(
+    _Inout_ PULONG LastEpoch,
+    _Inout_updates_(TotalLines) PUSHORT LineEpochs,
+    _In_ ULONG TotalLines
+    )
+{
+    if (*LastEpoch == 0 || *LastEpoch >= 0xffffu) {
+
+        //
+        // An odd line count places the stamps on a four-byte boundary.
+        //
+
+        memset(LineEpochs, 0, (SIZE_T)TotalLines * sizeof(USHORT));
+        *LastEpoch = 0;
+    }
+    (*LastEpoch)++;
+    return (USHORT)*LastEpoch;
+}
+
+FORCEINLINE
+VERTEX_PAIR
+GraphEndpointLines(
+    _In_ PGRAPH Graph,
+    _In_ BOOLEAN UseAssigned16Pairs,
+    _In_ ULONG EdgeIndex,
+    _In_ ULONG LineShift,
+    _In_ ULONG TotalLines
+    )
+{
+    VERTEX_PAIR Lines;
+
+    if (UseAssigned16Pairs) {
+        VERTEX16_PAIR Pair;
+
+        Pair = Graph->Vertex16Pairs[EdgeIndex];
+        Lines.Vertex1 = (ULONG)Pair.Vertex1 >> LineShift;
+        Lines.Vertex2 = (ULONG)Pair.Vertex2 >> LineShift;
+    } else {
+        Lines = Graph->VertexPairs[EdgeIndex];
+        Lines.Vertex1 >>= LineShift;
+        Lines.Vertex2 >>= LineShift;
+    }
+    if (Lines.Vertex1 >= TotalLines || Lines.Vertex2 >= TotalLines) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    return Lines;
+}
+
+FORCEINLINE
+ULONG
+GraphStampEndpointLines(
+    _Inout_ PUSHORT LineEpochs,
+    _In_ USHORT Epoch,
+    _In_ VERTEX_PAIR Lines
+    )
+{
+    ULONG Count;
+
+    Count = (LineEpochs[Lines.Vertex1] != Epoch);
+    LineEpochs[Lines.Vertex1] = Epoch;
+    Count += (LineEpochs[Lines.Vertex2] != Epoch);
+    LineEpochs[Lines.Vertex2] = Epoch;
+    return Count;
+}
+
 static
-VOID
+BOOLEAN
+GraphCalculateWindowedLines(
+    _In_ PGRAPH Graph,
+    _In_ BOOLEAN UseAssigned16Pairs,
+    _In_ ULONG ElementShift,
+    _In_ ULONG TotalLines,
+    _Inout_ PUSHORT LineEpochs,
+    _Inout_ PULONG LastEpoch,
+    _In_ DOUBLE BestWindowMean,
+    _Out_ PDOUBLE WindowMean
+    )
+/*++
+
+Routine Description:
+
+    Decode and validate each edge once.  Retain the previous window's
+    line indices in a ring for the overlapping half and for the final
+    window anchored at the last key.  Return FALSE only for a strict
+    loser, including when pruning before the last window.
+
+--*/
+{
+    ULONG EdgeIndex;
+    ULONG WindowSize;
+    ULONG WindowStep;
+    ULONG WindowStart;
+    ULONG WindowEnd;
+    ULONG PreviousEnd;
+    ULONG Remaining;
+    ULONG WindowCount;
+    ULONG WindowsCompleted;
+    ULONG Distinct;
+    ULONG Minimum;
+    ULONG LineShift;
+    USHORT Epoch;
+    ULONGLONG Sum;
+    ULONGLONG BestSum;
+    VERTEX_PAIR Lines;
+    VERTEX_PAIR Ring[PH_ENDPOINT_WINDOW_MAX_KEYS];
+
+    C_ASSERT((PH_ENDPOINT_WINDOW_MAX_KEYS &
+              (PH_ENDPOINT_WINDOW_MAX_KEYS - 1u)) == 0);
+
+    LineShift = CACHE_LINE_SHIFT - ElementShift;
+    WindowSize = min(Graph->NumberOfKeys, PH_ENDPOINT_WINDOW_MAX_KEYS);
+    WindowStep = max(1u, WindowSize >> 1);
+    Remaining = Graph->NumberOfKeys - WindowSize;
+    WindowCount = 1u + (Remaining / WindowStep) +
+                  ((Remaining % WindowStep) != 0);
+    Minimum = 0;
+    BestSum = 0;
+    if (BestWindowMean > 0.0) {
+
+        //
+        // At most 2^25 windows of at most 512 lines.  Multiplying the
+        // published double mean by the same window count recovers the
+        // integer sum with error far below half a line.
+        //
+
+        BestSum = (ULONGLONG)(BestWindowMean * (DOUBLE)WindowCount + 0.5);
+        Minimum = GraphMinimumWindowLines(
+            WindowSize,
+            CACHE_LINE_SIZE >> ElementShift,
+            TotalLines,
+            GraphHasDisjointLineBanks(Graph, ElementShift)
+        );
+    }
+
+    Sum = 0;
+    WindowStart = 0;
+    PreviousEnd = 0;
+    for (WindowsCompleted = 1; ; WindowsCompleted++) {
+        Epoch = GraphNextLineEpoch(LastEpoch, LineEpochs, TotalLines);
+        Distinct = 0;
+        WindowEnd = WindowStart + WindowSize;
+
+        for (EdgeIndex = WindowStart; EdgeIndex < PreviousEnd; EdgeIndex++) {
+            Lines = Ring[EdgeIndex & (PH_ENDPOINT_WINDOW_MAX_KEYS - 1u)];
+            Distinct += GraphStampEndpointLines(LineEpochs, Epoch, Lines);
+        }
+        for (EdgeIndex = PreviousEnd; EdgeIndex < WindowEnd; EdgeIndex++) {
+            Lines = GraphEndpointLines(Graph,
+                                       UseAssigned16Pairs,
+                                       EdgeIndex,
+                                       LineShift,
+                                       TotalLines);
+            Ring[EdgeIndex & (PH_ENDPOINT_WINDOW_MAX_KEYS - 1u)] = Lines;
+            Distinct += GraphStampEndpointLines(LineEpochs, Epoch, Lines);
+        }
+
+        Sum += Distinct;
+        if (BestSum &&
+            Sum + (ULONGLONG)(WindowCount - WindowsCompleted) * Minimum >
+                BestSum &&
+            !StopSolving(Graph->Context) && !EventEnabledGraphFoundEvent()) {
+            return FALSE;
+        }
+        if (WindowEnd == Graph->NumberOfKeys) {
+            break;
+        }
+        PreviousEnd = WindowEnd;
+        WindowStart += min(WindowStep, Graph->NumberOfKeys - WindowEnd);
+    }
+
+    ASSERT(WindowsCompleted == WindowCount);
+    *WindowMean = (DOUBLE)Sum / (DOUBLE)WindowCount;
+    return TRUE;
+}
+
+static
+BOOLEAN
 GraphCalculateEndpointLocalityCoverageCore(
     _In_ PGRAPH Graph,
     _In_ ULONG FallbackTotalLines,
     _In_ BOOLEAN UseAssigned16Pairs,
+    _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Predicate,
     _Out_ PENDPOINT_LOCALITY_SUMMARY Summary
     )
 /*++
@@ -2703,12 +3102,14 @@ Arguments:
     UseAssigned16Pairs - Supplies TRUE to decode 16-bit Vertex16Pairs, or FALSE
         to decode 32-bit VertexPairs.
 
-    Summary - Receives the computed endpoint-locality metrics.
+    Predicate - Supplies the single candidate predicate or Null for full
+        coverage of a materialized graph.
+
+    Summary - Receives the requested endpoint-locality metrics.
 
 Return Value:
 
-    None.  Raises PH_E_INVARIANT_CHECK_FAILED if vertex pairs or preallocated
-    endpoint-locality scratch storage are missing when keys are present.
+    FALSE if the partial window sum proves the candidate strictly worse.
 
 --*/
 {
@@ -2733,16 +3134,16 @@ Return Value:
     ULONG ExtraLineSets;
     ULONG LinesInSet;
     ULONG WindowSize;
-    ULONG WindowStep;
-    ULONG WindowStart;
-    ULONG WindowEnd;
-    ULONG WindowCount;
-    ULONG DistinctInWindow;
+    ULONG LineShift;
+    ULONG LocalEpoch;
+    PULONG LastEpoch;
+    LONGLONG Bits;
+    DOUBLE BestWindowMean;
+    VERTEX_PAIR Lines;
     USHORT Epoch;
     ULONG_PTR Offset1;
     ULONG_PTR Offset2;
     ULONGLONG RequiredScratchBytes;
-    ULONGLONG WindowDistinctSum;
     DOUBLE TotalAccesses;
     DOUBLE InvTotalLines;
     DOUBLE ExpectedSetAccesses;
@@ -2760,8 +3161,6 @@ Return Value:
     PULONG LineHitCounts;
     PUSHORT LineEpochs;
 
-    ZeroInline(Summary, sizeof(*Summary));
-
     NumberOfKeys = Graph->NumberOfKeys;
     Pairs32 = Graph->VertexPairs;
     Pairs16 = Graph->Vertex16Pairs;
@@ -2775,22 +3174,105 @@ Return Value:
     );
 
     if (NumberOfKeys == 0 || TotalLines == 0) {
-        return;
+        ZeroInline(Summary, sizeof(*Summary));
+        return TRUE;
+    }
+
+    if (UseAssigned16Pairs ? (Pairs16 == NULL) : (Pairs32 == NULL)) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    LineShift = CACHE_LINE_SHIFT - ElementShift;
+    if (Predicate ==
+        BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId ||
+        Predicate ==
+        BestCoverageTypeLowestNumberOfKeysWithVerticesMappingToSameCacheLineId) {
+
+        SameLineCount = 0;
+        for (EdgeIndex = 0; EdgeIndex < NumberOfKeys; EdgeIndex++) {
+            Lines = GraphEndpointLines(Graph,
+                                       UseAssigned16Pairs,
+                                       EdgeIndex,
+                                       LineShift,
+                                       TotalLines);
+            SameLineCount += (Lines.Vertex1 == Lines.Vertex2);
+        }
+        Summary->SameLineCount = SameLineCount;
+        return TRUE;
     }
 
     RequiredScratchBytes = GetEndpointLocalityScratchSizeInBytes(TotalLines);
-    if ((UseAssigned16Pairs ? (Pairs16 == NULL) : (Pairs32 == NULL)) ||
-        Graph->EndpointLocalityScratch == NULL ||
-        (ULONGLONG)Graph->EndpointLocalityScratchSizeInBytes <
-            RequiredScratchBytes) {
+    if (Graph->EndpointLocalityScratch == NULL ||
+        Graph->EndpointLocalityScratchSizeInBytes < RequiredScratchBytes) {
         PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
+    //
+    // Only GraphLoadInfo allocations have a private, initialized tail.
+    // Standalone callers can still supply just the original arrays.
+    //
+
+    LocalEpoch = 0;
+    LastEpoch = &LocalEpoch;
+    if (IsGraphInfoLoaded(Graph) &&
+        Graph->EndpointLocalityScratchSizeInBytes >=
+            RequiredScratchBytes + sizeof(YMMWORD)) {
+        LastEpoch = (PULONG)((PBYTE)Graph->EndpointLocalityScratch +
+                            RequiredScratchBytes);
     }
 
     L2SetAccessCounts = (PULONG)Graph->EndpointLocalityScratch;
     LineHitCounts = L2SetAccessCounts + PH_ENDPOINT_L2_NUM_SETS;
     LineEpochs = (PUSHORT)(LineHitCounts + TotalLines);
 
-    ZeroInline(L2SetAccessCounts, (SIZE_T)RequiredScratchBytes);
+    if (Predicate == BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId ||
+        Predicate == BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId ||
+        Predicate == BestCoverageTypeLowestNumberOfEndpointEmptyCacheLinesId ||
+        Predicate == BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId) {
+
+        Epoch = GraphNextLineEpoch(LastEpoch, LineEpochs, TotalLines);
+        EndpointUsedLines = 0;
+        for (EdgeIndex = 0; EdgeIndex < NumberOfKeys; EdgeIndex++) {
+            Lines = GraphEndpointLines(Graph,
+                                       UseAssigned16Pairs,
+                                       EdgeIndex,
+                                       LineShift,
+                                       TotalLines);
+            EndpointUsedLines += GraphStampEndpointLines(LineEpochs,
+                                                        Epoch,
+                                                        Lines);
+        }
+        Summary->EndpointUsedLines = EndpointUsedLines;
+        Summary->EndpointEmptyLines = TotalLines - EndpointUsedLines;
+        return TRUE;
+    }
+
+    if (Predicate == BestCoverageTypeLowestWindowedEndpointCacheLinesId ||
+        Predicate == BestCoverageTypeHighestWindowedEndpointCacheLinesId) {
+        BestWindowMean = 0.0;
+        if (Predicate == BestCoverageTypeLowestWindowedEndpointCacheLinesId &&
+            GraphReadBestValue(Graph, &Bits)) {
+            CopyInline(&BestWindowMean, &Bits, sizeof(BestWindowMean));
+        }
+        return GraphCalculateWindowedLines(
+            Graph,
+            UseAssigned16Pairs,
+            ElementShift,
+            TotalLines,
+            LineEpochs,
+            LastEpoch,
+            BestWindowMean,
+            &Summary->WindowedEndpointCacheLines
+        );
+    }
+
+    //
+    // Hardware score and winner summaries need both passes.  Leave the
+    // stamps intact even when refreshing the hit and L2 set counts.
+    //
+
+    ZeroInline(L2SetAccessCounts,
+               (PH_ENDPOINT_L2_NUM_SETS + (SIZE_T)TotalLines) * sizeof(ULONG));
 
     SameLineCount = 0;
     SamePageCount = 0;
@@ -2865,66 +3347,14 @@ Return Value:
     WindowSize = (NumberOfKeys < PH_ENDPOINT_WINDOW_MAX_KEYS)
         ? NumberOfKeys
         : PH_ENDPOINT_WINDOW_MAX_KEYS;
-    WindowStep = (WindowSize > 1u) ? (WindowSize >> 1u) : 1u;
-    WindowDistinctSum = 0;
-    WindowCount = 0;
-    Epoch = 1;
-    WindowStart = 0;
-
-    for (;;) {
-        if (Epoch == 0) {
-            for (LineIndex = 0; LineIndex < TotalLines; LineIndex++) {
-                LineEpochs[LineIndex] = 0;
-            }
-            Epoch = 1;
-        }
-
-        DistinctInWindow = 0;
-        WindowEnd = WindowStart + WindowSize;
-        for (EdgeIndex = WindowStart; EdgeIndex < WindowEnd; EdgeIndex++) {
-            if (UseAssigned16Pairs) {
-                Pair16 = Pairs16[EdgeIndex];
-                LineIndex1 = (ULONG)((((ULONG_PTR)Pair16.Vertex1)
-                                      << ElementShift) >> CACHE_LINE_SHIFT);
-                LineIndex2 = (ULONG)((((ULONG_PTR)Pair16.Vertex2)
-                                      << ElementShift) >> CACHE_LINE_SHIFT);
-            } else {
-                Pair32 = Pairs32[EdgeIndex];
-                LineIndex1 = (ULONG)((((ULONG_PTR)Pair32.Vertex1)
-                                      << ElementShift) >> CACHE_LINE_SHIFT);
-                LineIndex2 = (ULONG)((((ULONG_PTR)Pair32.Vertex2)
-                                      << ElementShift) >> CACHE_LINE_SHIFT);
-            }
-            if (LineIndex1 >= TotalLines || LineIndex2 >= TotalLines) {
-                PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
-            }
-            if (LineEpochs[LineIndex1] != Epoch) {
-                LineEpochs[LineIndex1] = Epoch;
-                DistinctInWindow++;
-            }
-            if (LineEpochs[LineIndex2] != Epoch) {
-                LineEpochs[LineIndex2] = Epoch;
-                DistinctInWindow++;
-            }
-        }
-
-        WindowDistinctSum += (ULONGLONG)DistinctInWindow;
-        WindowCount++;
-        Epoch++;
-
-        if (WindowStart + WindowSize == NumberOfKeys) {
-            break;
-        }
-        if (NumberOfKeys - (WindowStart + WindowSize) >= WindowStep) {
-            WindowStart += WindowStep;
-        } else {
-            WindowStart = NumberOfKeys - WindowSize;
-        }
-    }
-
-    WindowMeanLines = (WindowCount > 0)
-        ? ((DOUBLE)WindowDistinctSum / (DOUBLE)WindowCount)
-        : (DOUBLE)(2u * WindowSize);
+    GraphCalculateWindowedLines(Graph,
+                                UseAssigned16Pairs,
+                                ElementShift,
+                                TotalLines,
+                                LineEpochs,
+                                LastEpoch,
+                                0.0,
+                                &WindowMeanLines);
 
     ReuseWindow = (DOUBLE)(2u * WindowSize) - WindowMeanLines;
     EmptyLines = (DOUBLE)(TotalLines - EndpointUsedLines);
@@ -2945,6 +3375,82 @@ Return Value:
         (PH_ENDPOINT_SCORE_EMPTY_LINE_WEIGHT * EmptyLines) -
         ImbalancePenalty
     );
+    return TRUE;
+}
+
+static
+BOOLEAN
+GraphScoreEndpointCandidate(
+    _Inout_ PGRAPH Graph
+    )
+/*++
+
+Routine Description:
+
+    Stage only the selected comparison field.  This never dirties the
+    histograms, and a winner overwrites the field with its full summary.
+
+--*/
+{
+    ULONG TotalLines;
+    BOOLEAN Use16;
+    ENDPOINT_LOCALITY_SUMMARY Summary;
+    PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
+
+    Use16 = IsUsingAssigned16(Graph);
+    Type = Graph->Context->BestCoverageType;
+    TotalLines = (Use16 ?
+                  Graph->Assigned16MemoryCoverage.TotalNumberOfCacheLines :
+                  Graph->AssignedMemoryCoverage.TotalNumberOfCacheLines);
+
+    if (!GraphCalculateEndpointLocalityCoverageCore(Graph,
+                                                    TotalLines,
+                                                    Use16,
+                                                    Type,
+                                                    &Summary)) {
+        return FALSE;
+    }
+
+#define SET_FIELD(Name, Value)                              \
+    if (Use16) {                                            \
+        Graph->Assigned16MemoryCoverage.Name = (Value);      \
+    } else {                                                \
+        Graph->AssignedMemoryCoverage.Name = (Value);        \
+    }
+
+    switch ((ULONG)Type) {
+        case BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId:
+        case BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId:
+            SET_FIELD(NumberOfEndpointUsedCacheLines,
+                      Summary.EndpointUsedLines);
+            break;
+        case BestCoverageTypeLowestNumberOfEndpointEmptyCacheLinesId:
+        case BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId:
+            SET_FIELD(NumberOfEndpointEmptyCacheLines,
+                      Summary.EndpointEmptyLines);
+            break;
+        case BestCoverageTypeLowestWindowedEndpointCacheLinesId:
+        case BestCoverageTypeHighestWindowedEndpointCacheLinesId:
+            SET_FIELD(WindowedEndpointCacheLines,
+                      Summary.WindowedEndpointCacheLines);
+            break;
+        case BestCoverageTypeHighestHardwareLocalityScoreId:
+        case BestCoverageTypeLowestHardwareLocalityScoreId:
+            SET_FIELD(HardwareLocalityScore, Summary.HardwareLocalityScore);
+            break;
+        case BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId:
+        case BestCoverageTypeLowestNumberOfKeysWithVerticesMappingToSameCacheLineId:
+            SET_FIELD(NumberOfKeysWithVerticesMappingToSameCacheLine,
+                      Summary.SameLineCount);
+            break;
+        default:
+            PH_RAISE(PH_E_INVALID_BEST_COVERAGE_TYPE_ID);
+            break;
+    }
+
+#undef SET_FIELD
+
+    return TRUE;
 }
 
 static
@@ -2984,6 +3490,7 @@ Return Value:
         Graph,
         Coverage->TotalNumberOfCacheLines,
         FALSE,
+        BestCoverageTypeNullId,
         &Summary
     );
 
@@ -2999,12 +3506,52 @@ Return Value:
     Coverage->HardwareLocalityScore = Summary.HardwareLocalityScore;
 }
 
-GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE GraphCalculateAssignedMemoryCoverage;
+FORCEINLINE
+BYTE
+GraphCountAssignedHalfCacheLine(
+    _In_reads_(Limit) const ASSIGNED *Assigned,
+    _In_ ULONG Limit,
+    _In_ BOOLEAN UseNeon
+    )
+{
+    ULONG Index;
+    BYTE Count = 0;
 
-_Use_decl_annotations_
+#ifdef PH_HAS_ARM64_NEON
+    if (UseNeon && Limit == 8) {
+        const uint32_t *Values = (const uint32_t *)Assigned;
+        uint32x4_t Low;
+        uint32x4_t High;
+
+        //
+        // Two vectors cover a full 32-byte sector.  Each zero lane
+        // contributes one after shifting its all-ones mask.
+        //
+
+        Low = vceqzq_u32(vld1q_u32(Values));
+        High = vceqzq_u32(vld1q_u32(Values + 4));
+        Low = vshrq_n_u32(Low, 31);
+        High = vshrq_n_u32(High, 31);
+        return (BYTE)(8u - vaddvq_u32(vaddq_u32(Low, High)));
+    }
+#else
+    UNREFERENCED_PARAMETER(UseNeon);
+#endif
+
+    for (Index = 0; Index < Limit; Index++) {
+        if (Assigned[Index]) {
+            Count++;
+        }
+    }
+
+    return Count;
+}
+
+FORCEINLINE
 VOID
-GraphCalculateAssignedMemoryCoverage(
-    PGRAPH Graph
+GraphCalculateAssignedMemoryCoverageCore(
+    _In_ PGRAPH Graph,
+    _In_ BOOLEAN UseNeon
     )
 /*++
 
@@ -3020,6 +3567,8 @@ Arguments:
 
     Graph - Supplies a pointer to the graph for which memory coverage of the
         assigned array is to be calculated.
+
+    UseNeon - Selects NEON for each complete 32-byte sector on ARM64.
 
 Return Value:
 
@@ -3052,8 +3601,6 @@ Return Value:
     BOOLEAN UsingEmittedAssigned16 = FALSE;
     PASSIGNED_CACHE_LINE AssignedCacheLine;
     PASSIGNED_MEMORY_COVERAGE Coverage;
-
-    ULONG Index;
     PASSIGNED Assigned;
 
     ASSERT(!IsUsingAssigned16(Graph));
@@ -3099,7 +3646,6 @@ Return Value:
          CacheLineIndex < NumberOfCacheLines;
          CacheLineIndex++) {
 
-        FirstCount = 0;
         SecondCount = 0;
         IsLastCacheLine = (CacheLineIndex == NumberOfCacheLines - 1);
 
@@ -3121,16 +3667,15 @@ Return Value:
                                 TotalNumberOfVertices - SecondBase)
                           : 0;
 
-        for (Index = 0; Index < FirstLimit; Index++) {
-            if (Assigned[Index]) {
-                FirstCount++;
-            }
-        }
-
-        for (Index = 0; Index < SecondLimit; Index++) {
-            if (Assigned[NUM_ASSIGNED_PER_GPU_SECTOR + Index]) {
-                SecondCount++;
-            }
+        FirstCount = GraphCountAssignedHalfCacheLine(Assigned,
+                                                     FirstLimit,
+                                                     UseNeon);
+        if (SecondLimit) {
+            SecondCount = GraphCountAssignedHalfCacheLine(
+                Assigned + NUM_ASSIGNED_PER_GPU_SECTOR,
+                SecondLimit,
+                UseNeon
+            );
         }
 
         Count = (BYTE)(FirstCount + SecondCount);
@@ -3336,6 +3881,27 @@ Return Value:
 
     return;
 }
+
+_Use_decl_annotations_
+VOID
+GraphCalculateAssignedMemoryCoverage(
+    PGRAPH Graph
+    )
+{
+    GraphCalculateAssignedMemoryCoverageCore(Graph, FALSE);
+}
+
+#ifdef PH_HAS_ARM64_NEON
+_Use_decl_annotations_
+static
+VOID
+GraphCalculateAssignedMemoryCoverage_NEON(
+    PGRAPH Graph
+    )
+{
+    GraphCalculateAssignedMemoryCoverageCore(Graph, TRUE);
+}
+#endif
 
 _Use_decl_annotations_
 VOID
@@ -3851,6 +4417,12 @@ GraphCalculateAssignedMemoryCoverage_AVX2(
     PGRAPH Graph
     )
 {
+#ifdef PH_HAS_ARM64_NEON
+    if (GraphHasNeon()) {
+        GraphCalculateAssignedMemoryCoverage_NEON(Graph);
+        return;
+    }
+#endif
     GraphCalculateAssignedMemoryCoverage(Graph);
 }
 #endif
@@ -4324,6 +4896,44 @@ GraphGetReplacementForNewBest(
     return NextGraph;
 }
 
+static
+HRESULT
+GraphFinalizeCandidate(
+    _Inout_ PGRAPH Graph,
+    _Inout_ PBOOLEAN Deferred,
+    _In_ BOOLEAN Winner,
+    _In_ BOOLEAN Equal
+    )
+/*++
+
+Routine Description:
+
+    Complete CPU winners before publishing them.  A traced tie needs the
+    same coverage as a winner, but only the general Found event requires
+    that information for arbitrary losers.
+
+--*/
+{
+    HRESULT Result;
+
+    if (*Deferred &&
+        (Winner || EventEnabledGraphFoundEvent() ||
+         (Equal && (EventEnabledGraphFoundEqualBestEvent() ||
+                    EventEnabledGraphMemoryCoverageCacheLineCountsEvent())))) {
+        Result = Graph->Vtbl->Assign(Graph);
+        if (FAILED(Result)) {
+            PH_RAISE(Result);
+        }
+        GraphCalculateSolvedCoverage(Graph);
+        *Deferred = FALSE;
+    }
+
+    if (Winner && !Graph->SolvedTime.AsULongLong) {
+        return GraphCaptureSolvedTime(Graph);
+    }
+    return S_OK;
+}
+
 GRAPH_REGISTER_SOLVED GraphRegisterSolved;
 
 _Use_decl_annotations_
@@ -4331,6 +4941,17 @@ HRESULT
 GraphRegisterSolved(
     PGRAPH Graph,
     PGRAPH *NewGraphPointer
+    )
+{
+    return GraphRegisterSolvedCore(Graph, NewGraphPointer, FALSE);
+}
+
+static
+HRESULT
+GraphRegisterSolvedCore(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraphPointer,
+    _In_ BOOLEAN Deferred
     )
 /*++
 
@@ -4346,6 +4967,8 @@ Arguments:
     NewGraphPointer - Supplies the address of a variable which will receive the
         address of a new graph instance to be used for solving if the routine
         returns PH_S_USE_NEW_GRAPH_FOR_SOLVING.
+
+    Deferred - TRUE if only the endpoint predicate has been evaluated.
 
 Return Value:
 
@@ -4382,7 +5005,6 @@ Return Value:
     LONG EqualBestGraphIndex = 0;
     LONGLONG Attempt;
     PGRAPH BestGraph;
-    PGRAPH SpareGraph;
     PGRAPH PreviousBestGraph;
     ULONGLONG ElapsedMilliseconds;
     PBEST_GRAPH_INFO BestGraphInfo = NULL;
@@ -4405,7 +5027,7 @@ Return Value:
     Context = Graph->Context;
     Coverage = &Graph->AssignedMemoryCoverage;
     CoverageType = Context->BestCoverageType;
-    Attempt = Coverage->Attempt;
+    Attempt = (Deferred ? (LONGLONG)Graph->Attempt : Coverage->Attempt);
     ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
     IsCoverageValueDouble = DoesBestCoverageTypeUseDouble(CoverageType);
 
@@ -4427,19 +5049,13 @@ Return Value:
     // our current graph, then use the spare graph to continue solving.
     //
 
-    if (Context->BestGraph) {
-        BestGraph = Context->BestGraph;
+    BestGraph = Context->BestGraph;
+    if (BestGraph) {
         ASSERT(Context->NewBestGraphCount > 0);
     } else {
         ASSERT(Context->NewBestGraphCount == 0);
         ASSERT(Context->FirstAttemptSolved == 0);
-        SpareGraph = GraphGetReplacementForNewBest(Graph, NULL);
-        BestGraph = Context->BestGraph = Graph;
-        *NewGraphPointer = SpareGraph;
-        BestGraphIndex = Context->NewBestGraphCount++;
-        Coverage->BestGraphNumber = BestGraphIndex + 1;
-        Context->FirstAttemptSolved = Graph->Attempt;
-        Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
+        FoundBestGraph = TRUE;
         goto End;
     }
 
@@ -4455,11 +5071,7 @@ Return Value:
     // graph.
     //
 
-#define FOUND_BEST_GRAPH()                         \
-    Context->BestGraph = Graph;                    \
-    *NewGraphPointer = GraphGetReplacementForNewBest(Graph, PreviousBestGraph); \
-    BestGraphIndex = Context->NewBestGraphCount++; \
-    Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING
+#define FOUND_BEST_GRAPH() (FoundBestGraph = TRUE)
 
 #define FOUND_EQUAL_BEST_GRAPH()                         \
     Context->EqualBestGraphCount++;                      \
@@ -4563,7 +5175,20 @@ Return Value:
 End:
 
     StopGraphSolving = FALSE;
-    FoundBestGraph = (Result == PH_S_USE_NEW_GRAPH_FOR_SOLVING);
+    if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+        PH_RAISE(Result);
+    }
+
+    Result = GraphFinalizeCandidate(Graph,
+                                    &Deferred,
+                                    FoundBestGraph,
+                                    FoundEqualBestGraph);
+    if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+        return Result;
+    }
+    Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
 
@@ -4593,7 +5218,15 @@ End:
 
     } else if (FoundBestGraph) {
 
-        BestGraph = Graph;
+        PreviousBestGraph = Context->BestGraph;
+        if (PreviousBestGraph == NULL) {
+            Context->FirstAttemptSolved = Graph->Attempt;
+        }
+        *NewGraphPointer = GraphGetReplacementForNewBest(Graph,
+                                                       PreviousBestGraph);
+        BestGraph = Context->BestGraph = Graph;
+        BestGraphIndex = Context->NewBestGraphCount++;
+        Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
         Context->CurrentBestGraphEqualCount = 0;
 
         Graph->AssignedMemoryCoverage.BestGraphNumber = BestGraphIndex + 1;
@@ -4670,10 +5303,7 @@ End:
     // Update the solutions found ratio while holding the critical section.
     //
 
-    Context->RunningSolutionsFoundRatio = (DOUBLE)(
-        ((DOUBLE)Context->FinishedCount) /
-        ((DOUBLE)Context->Attempts)
-    );
+    UpdateRunningSolutionsFoundRatio(Context);
 
     //
     // Any failure code at this point is a critical internal invariant failure.
@@ -4751,6 +5381,12 @@ End:
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
+    }
+
+    if (FoundBestGraph) {
+        GraphPublishBestValue(Graph,
+                              BestCoverageValue,
+                              BestCoverageValueAsDouble);
     }
 
     //
@@ -5011,6 +5647,16 @@ SkipComparatorCheck:
     }
 
     //
+    // A provider attached after arbitration must never see an unassigned
+    // graph.  No winner can reach this point with assignment deferred.
+    //
+
+    if (Deferred) {
+        ASSERT(!FoundBestGraph);
+        return Result;
+    }
+
+    //
     // Emit the relevant ETW event.  (We use different ETW events for graph
     // found, found equal best, and found new best, because they occur at very
     // different frequencies, and have separate ETW keywords (to facilitate
@@ -5135,6 +5781,13 @@ Return Value:
     if (Context->BestGraph == NULL) {
         ASSERT(Context->NewBestGraphCount == 0);
         ASSERT(Context->FirstAttemptSolved == 0);
+        if (!Graph->SolvedTime.AsULongLong) {
+            Result = GraphCaptureSolvedTime(Graph);
+            if (FAILED(Result)) {
+                LeaveCriticalSection(&Context->BestGraphCriticalSection);
+                return Result;
+            }
+        }
         SpareGraph = Context->SpareGraph;
         Context->BestGraph = Graph;
         FoundBestGraph = TRUE;
@@ -5249,6 +5902,16 @@ Return Value:
 
     if (!ARGUMENT_PRESENT(Info)) {
         return E_POINTER;
+    }
+
+    //
+    // Chm01 sets up graph zero before dispatch, including after a resize.
+    // A Chm02 worker can create an index-zero CPU oracle mid-search.
+    //
+
+    if (Graph->Index == 0 && Info->Context != NULL &&
+        Info->Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+        PerfectHashContextResetBestGraphShadow(Info->Context);
     }
 
     Graph->Info = Info;
@@ -5495,6 +6158,21 @@ End:
 
     ReleaseGraphLockExclusive(Graph);
 
+    //
+    // Compatibility workers can finish without a FinishedWork callback.
+    // The last worker to leave accounts for all skipped registrations.
+    //
+
+    if (FindBestMemoryCoverage(Graph->Context) &&
+        Graph->Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+        PPERFECT_HASH_CONTEXT Context;
+
+        Context = Graph->Context;
+        EnterCriticalSection(&Context->BestGraphCriticalSection);
+        UpdateRunningSolutionsFoundRatio(Context);
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+    }
+
     return Result;
 }
 
@@ -5606,9 +6284,7 @@ Return Value:
 
     Graph->Flags.Paranoid = IsParanoid(Table);
 
-    CopyInline(&Graph->Dimensions,
-               &Info->Dimensions,
-               sizeof(Graph->Dimensions));
+    Graph->Dimensions = Info->Dimensions;
 
     //
     // Wire up the keys pointer and file name buffer pointer.
@@ -6080,11 +6756,24 @@ SkipGraphVtblHackery:
     }
 
     if (Info->EndpointLocalityScratchSizeInBytes > 0) {
+        SIZE_T AllocationSize;
+
+        //
+        // Reserve a private, aligned epoch slot beyond the advertised
+        // arrays.  A resize can move every array boundary.
+        //
+
+        AllocationSize = (SIZE_T)Info->EndpointLocalityScratchSizeInBytes +
+                         sizeof(YMMWORD);
+        if (AllocationSize < Info->EndpointLocalityScratchSizeInBytes) {
+            Result = E_OUTOFMEMORY;
+            goto Error;
+        }
         if (Graph->EndpointLocalityScratch == NULL) {
             Graph->EndpointLocalityScratch =
                 Allocator->Vtbl->AlignedMalloc(
                     Allocator,
-                    (ULONG_PTR)Info->EndpointLocalityScratchSizeInBytes,
+                    AllocationSize,
                     YMMWORD_ALIGNMENT
                 );
             if (Graph->EndpointLocalityScratch == NULL) {
@@ -6098,7 +6787,7 @@ SkipGraphVtblHackery:
                 Allocator->Vtbl->AlignedReAlloc(
                     Allocator,
                     Graph->EndpointLocalityScratch,
-                    (ULONG_PTR)Info->EndpointLocalityScratchSizeInBytes,
+                    AllocationSize,
                     YMMWORD_ALIGNMENT
                 );
             if (NewEndpointLocalityScratch == NULL) {
@@ -6107,8 +6796,8 @@ SkipGraphVtblHackery:
             }
             Graph->EndpointLocalityScratch = NewEndpointLocalityScratch;
         }
-        Graph->EndpointLocalityScratchSizeInBytes =
-            (SIZE_T)Info->EndpointLocalityScratchSizeInBytes;
+        Graph->EndpointLocalityScratchSizeInBytes = AllocationSize;
+        ZeroInline(Graph->EndpointLocalityScratch, AllocationSize);
     }
 
     //
@@ -7632,6 +8321,7 @@ Return Value:
         Graph,
         Coverage->TotalNumberOfCacheLines,
         TRUE,
+        BestCoverageTypeNullId,
         &Summary
     );
 
@@ -8068,6 +8758,17 @@ GraphRegisterSolved16(
     PGRAPH Graph,
     PGRAPH *NewGraphPointer
     )
+{
+    return GraphRegisterSolved16Core(Graph, NewGraphPointer, FALSE);
+}
+
+static
+HRESULT
+GraphRegisterSolved16Core(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraphPointer,
+    _In_ BOOLEAN Deferred
+    )
 /*++
 
 Routine Description:
@@ -8082,6 +8783,8 @@ Arguments:
     NewGraphPointer - Supplies the address of a variable which will receive the
         address of a new graph instance to be used for solving if the routine
         returns PH_S_USE_NEW_GRAPH_FOR_SOLVING.
+
+    Deferred - TRUE if only the endpoint predicate has been evaluated.
 
 Return Value:
 
@@ -8117,7 +8820,6 @@ Return Value:
     LONG EqualBestGraphIndex = 0;
     LONGLONG Attempt;
     PGRAPH BestGraph;
-    PGRAPH SpareGraph;
     PGRAPH PreviousBestGraph;
     ULONGLONG ElapsedMilliseconds;
     PBEST_GRAPH_INFO BestGraphInfo = NULL;
@@ -8140,7 +8842,7 @@ Return Value:
     Context = Graph->Context;
     Coverage = &Graph->Assigned16MemoryCoverage;
     CoverageType = Context->BestCoverageType;
-    Attempt = Coverage->Attempt;
+    Attempt = (Deferred ? (LONGLONG)Graph->Attempt : Coverage->Attempt);
     ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
     IsCoverageValueDouble = DoesBestCoverageTypeUseDouble(CoverageType);
 
@@ -8162,19 +8864,13 @@ Return Value:
     // our current graph, then use the spare graph to continue solving.
     //
 
-    if (Context->BestGraph) {
-        BestGraph = Context->BestGraph;
+    BestGraph = Context->BestGraph;
+    if (BestGraph) {
         ASSERT(Context->NewBestGraphCount > 0);
     } else {
         ASSERT(Context->NewBestGraphCount == 0);
         ASSERT(Context->FirstAttemptSolved == 0);
-        SpareGraph = GraphGetReplacementForNewBest(Graph, NULL);
-        BestGraph = Context->BestGraph = Graph;
-        *NewGraphPointer = SpareGraph;
-        BestGraphIndex = Context->NewBestGraphCount++;
-        Coverage->BestGraphNumber = BestGraphIndex + 1;
-        Context->FirstAttemptSolved = Graph->Attempt;
-        Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
+        FoundBestGraph = TRUE;
         goto End;
     }
 
@@ -8190,11 +8886,7 @@ Return Value:
     // graph.
     //
 
-#define FOUND_BEST_GRAPH()                         \
-    Context->BestGraph = Graph;                    \
-    *NewGraphPointer = GraphGetReplacementForNewBest(Graph, PreviousBestGraph); \
-    BestGraphIndex = Context->NewBestGraphCount++; \
-    Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING
+#define FOUND_BEST_GRAPH() (FoundBestGraph = TRUE)
 
 #define FOUND_EQUAL_BEST_GRAPH()                         \
     Context->EqualBestGraphCount++;                      \
@@ -8298,7 +8990,20 @@ Return Value:
 End:
 
     StopGraphSolving = FALSE;
-    FoundBestGraph = (Result == PH_S_USE_NEW_GRAPH_FOR_SOLVING);
+    if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+        PH_RAISE(Result);
+    }
+
+    Result = GraphFinalizeCandidate(Graph,
+                                    &Deferred,
+                                    FoundBestGraph,
+                                    FoundEqualBestGraph);
+    if (FAILED(Result)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+        return Result;
+    }
+    Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
 
@@ -8327,7 +9032,15 @@ End:
 
     } else if (FoundBestGraph) {
 
-        BestGraph = Graph;
+        PreviousBestGraph = Context->BestGraph;
+        if (PreviousBestGraph == NULL) {
+            Context->FirstAttemptSolved = Graph->Attempt;
+        }
+        *NewGraphPointer = GraphGetReplacementForNewBest(Graph,
+                                                       PreviousBestGraph);
+        BestGraph = Context->BestGraph = Graph;
+        BestGraphIndex = Context->NewBestGraphCount++;
+        Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
         Context->CurrentBestGraphEqualCount = 0;
 
         Graph->Assigned16MemoryCoverage.BestGraphNumber = BestGraphIndex + 1;
@@ -8404,10 +9117,7 @@ End:
     // Update the solutions found ratio while holding the critical section.
     //
 
-    Context->RunningSolutionsFoundRatio = (DOUBLE)(
-        ((DOUBLE)Context->FinishedCount) /
-        ((DOUBLE)Context->Attempts)
-    );
+    UpdateRunningSolutionsFoundRatio(Context);
 
     //
     // Any failure code at this point is a critical internal invariant failure.
@@ -8484,6 +9194,12 @@ End:
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
+    }
+
+    if (FoundBestGraph) {
+        GraphPublishBestValue(Graph,
+                              BestCoverageValue,
+                              BestCoverageValueAsDouble);
     }
 
     //
@@ -8740,6 +9456,16 @@ SkipComparatorCheck:
     }
 
     //
+    // A provider attached after arbitration must never see an unassigned
+    // graph.  No winner can reach this point with assignment deferred.
+    //
+
+    if (Deferred) {
+        ASSERT(!FoundBestGraph);
+        return Result;
+    }
+
+    //
     // Emit the relevant ETW event.  (We use different ETW events for graph
     // found, found equal best, and found new best, because they occur at very
     // different frequencies, and have separate ETW keywords (to facilitate
@@ -8872,6 +9598,13 @@ Return Value:
     if (Context->BestGraph == NULL) {
         ASSERT(Context->NewBestGraphCount == 0);
         ASSERT(Context->FirstAttemptSolved == 0);
+        if (!Graph->SolvedTime.AsULongLong) {
+            Result = GraphCaptureSolvedTime(Graph);
+            if (FAILED(Result)) {
+                LeaveCriticalSection(&Context->BestGraphCriticalSection);
+                return Result;
+            }
+        }
         SpareGraph = Context->SpareGraph;
         Context->BestGraph = Graph;
         FoundBestGraph = TRUE;

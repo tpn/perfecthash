@@ -216,6 +216,22 @@ PerfectHashContextSaveCommandLine(
     return PH_E_CONTEXT_LOCKED;
 }
 
+VOID
+PerfectHashContextResetBestGraphShadow(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+/*++
+
+Routine Description:
+
+    Invalidate the previous search before starting any solver workers.
+
+--*/
+{
+    Context->BestGraphShadowGeometry = 0;
+    Context->BestGraphShadowValueBits = 0;
+}
+
 //
 // Main context creation routine.
 //
@@ -342,6 +358,7 @@ Return Value:
     Context->State.AsULong = 0;
     ClearStopSolving(Context);
     Context->Flags.AsULong = 0;
+    PerfectHashContextResetBestGraphShadow(Context);
 
     //
     // Create guarded lists.
@@ -1341,6 +1358,7 @@ Return Value:
 
     _Benign_race_begin_
     Context->BestGraph = NULL;
+    PerfectHashContextResetBestGraphShadow(Context);
     Context->SpareGraph = NULL;
     Context->NewBestGraphCount = 0;
     Context->FirstAttemptSolved = 0;
@@ -1680,6 +1698,7 @@ Return Value:
         //
 
         EnterCriticalSection(&Context->BestGraphCriticalSection);
+        UpdateRunningSolutionsFoundRatio(Context);
 
         if (Context->BestGraph) {
 

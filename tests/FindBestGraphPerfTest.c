@@ -1,0 +1,691 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    FindBestGraphPerfTest.c
+
+Abstract:
+
+    Compare FindBestGraph against an eager, single-worker reference on
+    identical Philox streams. Exercise graph recycling, ties and resizes.
+
+--*/
+
+#include "stdafx.h"
+#include "PerfectHashEventsPrivate.h"
+
+extern GRAPH_VTBL GraphInterface;
+extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
+
+typedef PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID COVERAGE_TYPE;
+
+typedef struct _TEST_GEOMETRY {
+    ULONG NumberOfKeys;
+    BOOLEAN FastRange;
+    BOOLEAN Emit16;
+    USHORT Padding;
+} TEST_GEOMETRY, *PTEST_GEOMETRY;
+
+typedef struct _SEARCH_RESULT {
+    union {
+        ASSIGNED_MEMORY_COVERAGE Coverage;
+        ASSIGNED16_MEMORY_COVERAGE Coverage16;
+    };
+    ULONGLONG Digest;
+    LONGLONG Solutions;
+    LONG NewBest;
+    LONG EqualBest;
+    ULONG CurrentEqual;
+    ULONG NumberOfSeeds;
+    ULONG Seeds[MAX_NUMBER_OF_SEEDS];
+} SEARCH_RESULT, *PSEARCH_RESULT;
+
+#define FIXED_ATTEMPTS 512u
+
+//
+// Read either width without narrowing. The integer fields used by these
+// tests are exactly representable as doubles for the chosen table sizes.
+//
+
+#define FIELD_VALUE(Graph, Name)                         \
+    (IsUsingAssigned16(Graph) ?                          \
+     (DOUBLE)(Graph)->Assigned16MemoryCoverage.Name :   \
+     (DOUBLE)(Graph)->AssignedMemoryCoverage.Name)
+
+static
+LONG
+CompareCoverage(
+    _In_ COVERAGE_TYPE Type,
+    _In_ PGRAPH Candidate,
+    _In_ PGRAPH Best
+    )
+{
+    DOUBLE Left;
+    DOUBLE Right;
+
+#define COMPARE_FIELD(Name, Comparator)                 \
+    Left = FIELD_VALUE(Candidate, Name);                \
+    Right = FIELD_VALUE(Best, Name);                    \
+    if (Left != Right) {                               \
+        return (Left Comparator Right) ? 1 : -1;       \
+    }
+
+    if (Type == BestCoverageTypeLowestSlopeId) {
+        COMPARE_FIELD(Slope, <);
+        COMPARE_FIELD(Intercept, <);
+        COMPARE_FIELD(CorrelationCoefficient, >);
+        return 0;
+    }
+
+#define COMPARE_PREDICATE(Name, Direction, Comparator)    \
+    case BestCoverageType##Direction##Name##Id:          \
+        COMPARE_FIELD(Name, Comparator);                 \
+        return 0;
+
+    switch (Type) {
+        BEST_COVERAGE_TYPE_TABLE_ENTRY(COMPARE_PREDICATE)
+        default:
+            PH_RAISE(PH_E_INVALID_BEST_COVERAGE_TYPE_ID);
+            return 0;
+    }
+
+#undef COMPARE_PREDICATE
+#undef COMPARE_FIELD
+#undef FIELD_VALUE
+}
+
+//
+// Let the normal loader, seed generator, reset and fixed-attempt loop
+// drive an independent registration path. Always assign and evaluate the
+// whole graph, using scalar coverage even on vector-capable hosts.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+SolveEager(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    LONG Comparison;
+    HRESULT Result;
+    PGRAPH Best;
+    PPERFECT_HASH_CONTEXT Context;
+    PPERFECT_HASH_KEYS Keys;
+
+    Context = Graph->Context;
+    Keys = Context->Table->Keys;
+    Result = Graph->Vtbl->AddKeys(Graph,
+                                   Graph->NumberOfKeys,
+                                   (PKEY)Keys->KeyArrayBaseAddress);
+    if (SUCCEEDED(Result)) {
+        Result = Graph->Vtbl->IsAcyclic(Graph);
+    }
+    if (FAILED(Result)) {
+        if (Result != PH_E_GRAPH_VERTEX_COLLISION_FAILURE &&
+            Result != PH_E_GRAPH_CYCLIC_FAILURE) {
+            return Result;
+        }
+        InterlockedIncrement64(&Context->FailedAttempts);
+        return PH_S_CONTINUE_GRAPH_SOLVING;
+    }
+
+    Graph->SolutionNumber = (ULONGLONG)InterlockedIncrement64(
+        &Context->FinishedCount
+    );
+    Result = Graph->Vtbl->Assign(Graph);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+#define RECORD_TRAVERSALS(Coverage)                         \
+    (Coverage).MaxGraphTraversalDepth = Graph->MaximumTraversalDepth; \
+    (Coverage).TotalGraphTraversals = Graph->TotalTraversals;        \
+    (Coverage).NumberOfEmptyVertices = Graph->NumberOfEmptyVertices;  \
+    (Coverage).NumberOfCollisionsDuringAssignment = Graph->Collisions
+
+    Graph->Flags.CoverageDirty = TRUE;
+    if (IsUsingAssigned16(Graph)) {
+        GraphCalculateAssigned16MemoryCoverage(Graph);
+        RECORD_TRAVERSALS(Graph->Assigned16MemoryCoverage);
+    } else {
+        GraphCalculateAssignedMemoryCoverage(Graph);
+        RECORD_TRAVERSALS(Graph->AssignedMemoryCoverage);
+    }
+#undef RECORD_TRAVERSALS
+
+    Result = PH_S_CONTINUE_GRAPH_SOLVING;
+    EnterCriticalSection(&Context->BestGraphCriticalSection);
+    Best = Context->BestGraph;
+    Comparison = Best ? CompareCoverage(Context->BestCoverageType,
+                                         Graph,
+                                         Best) : 1;
+    if (Comparison > 0) {
+        *NewGraph = GraphGetReplacementForNewBest(Graph, Best);
+        Context->BestGraph = Graph;
+        Context->NewBestGraphCount++;
+        Context->CurrentBestGraphEqualCount = 0;
+        if (IsUsingAssigned16(Graph)) {
+            Graph->Assigned16MemoryCoverage.BestGraphNumber =
+                (ULONG)Context->NewBestGraphCount;
+        } else {
+            Graph->AssignedMemoryCoverage.BestGraphNumber =
+                (ULONG)Context->NewBestGraphCount;
+        }
+        Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
+    } else if (Comparison == 0) {
+        Context->EqualBestGraphCount++;
+        Context->CurrentBestGraphEqualCount++;
+    }
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
+    return Result;
+}
+
+//
+// The following counters and function pointer are only used with one
+// worker. Each graph gets a private vtable populated from GraphInterface.
+//
+
+static PGRAPH_ASSIGN OriginalAssign;
+static PGRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE OriginalCoverage;
+static ULONG Attempts;
+static LONG Assignments;
+static LONG FullScans;
+static LONG Timestamps;
+
+static
+HRESULT
+STDAPICALLTYPE
+CountAssignment(
+    _In_ PGRAPH Graph
+    )
+{
+    Assignments++;
+    return OriginalAssign(Graph);
+}
+
+static
+VOID
+STDAPICALLTYPE
+CountCoverage(
+    _In_ PGRAPH Graph
+    )
+{
+    FullScans++;
+    OriginalCoverage(Graph);
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+ObserveSolve(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    HRESULT Result;
+    PPERFECT_HASH_CONTEXT Context;
+
+    Context = Graph->Context;
+    Attempts++;
+    if (Graph->ThreadAttempt == 1 &&
+        Graph->Info->EndpointLocalityScratchSizeInBytes > 0) {
+        SIZE_T Bytes;
+        PULONG LastEpoch;
+        PUSHORT Stamps;
+        ULONG TotalLines;
+        ULONG Index;
+
+        //
+        // Simulate stale stamps from epoch 1. The first window advances
+        // to 0xffff and the next window has to clear the old stamps.
+        //
+
+        Bytes = (SIZE_T)Graph->Info->EndpointLocalityScratchSizeInBytes;
+        if (Graph->EndpointLocalityScratchSizeInBytes <
+            Bytes + sizeof(YMMWORD)) {
+            return E_UNEXPECTED;
+        }
+        LastEpoch = (PULONG)((PBYTE)Graph->EndpointLocalityScratch + Bytes);
+        if (*LastEpoch != 0) {
+            return E_UNEXPECTED;
+        }
+        TotalLines = (ULONG)BYTES_TO_CACHE_LINES(
+            (ULONGLONG)Graph->NumberOfVertices *
+            (Context->Table->State.UsingAssigned16 ? sizeof(USHORT) :
+                                                     sizeof(ULONG))
+        );
+        Stamps = (PUSHORT)((PULONG)Graph->EndpointLocalityScratch +
+                           PH_ENDPOINT_L2_NUM_SETS + TotalLines);
+        for (Index = 0; Index < TotalLines; Index++) {
+            Stamps[Index] = 1;
+        }
+        *LastEpoch = 0xfffeu;
+    }
+    if (Context->MaxNumberOfEqualBestGraphs) {
+        //
+        // Force exact ties by repeating every seed of the first solution.
+        //
+
+        EnterCriticalSection(&Context->BestGraphCriticalSection);
+        if (Context->BestGraph) {
+            memcpy(Graph->Seeds,
+                   Context->BestGraph->Seeds,
+                   sizeof(Graph->Seeds));
+        }
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+    }
+
+    OriginalAssign = Graph->Vtbl->Assign;
+    OriginalCoverage = Graph->Vtbl->CalculateAssignedMemoryCoverage;
+    Graph->Vtbl->Assign = CountAssignment;
+    Graph->Vtbl->CalculateAssignedMemoryCoverage = CountCoverage;
+    Result = GraphSolve(Graph, NewGraph);
+    Graph->Vtbl->Assign = OriginalAssign;
+    Graph->Vtbl->CalculateAssignedMemoryCoverage = OriginalCoverage;
+    if (Graph->SolvedTime.AsULongLong != 0) {
+        Timestamps++;
+    }
+    return Result;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+SolveAfterResize(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    //
+    // Force the first generation to exhaust its resize threshold, then
+    // let all eight workers race on the newly allocated graph buffers.
+    //
+
+    if (Graph->Context->NumberOfTableResizeEvents == 0) {
+        InterlockedIncrement64(&Graph->Context->FailedAttempts);
+        return PH_S_CONTINUE_GRAPH_SOLVING;
+    }
+    return GraphSolve(Graph, NewGraph);
+}
+
+static
+ULONGLONG
+DigestAssigned(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    PBYTE Bytes;
+    SIZE_T Index;
+    ULONGLONG Digest;
+
+    Bytes = (PBYTE)Table->TableDataBaseAddress;
+    Digest = 14695981039346656037ULL;
+    for (Index = 0; Index < Table->TableDataSizeInBytes; Index++) {
+        Digest = (Digest ^ Bytes[Index]) * 1099511628211ULL;
+    }
+    return Digest;
+}
+
+static
+HRESULT
+Search(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ PTEST_GEOMETRY Geometry,
+    _In_ COVERAGE_TYPE Type,
+    _In_ PGRAPH_SOLVE Solve,
+    _In_ BOOLEAN StopOnTies,
+    _Out_ PSEARCH_RESULT Snapshot
+    )
+{
+    HRESULT Result;
+    BOOLEAN Resize;
+    BOOLEAN Solver16;
+    BOOLEAN Tracing = FALSE;
+    ULONG Index;
+    ULONG Actual;
+    LONG ExpectedAssignments;
+    PGRAPH_SOLVE OriginalSolve;
+    PTABLE_INFO_ON_DISK Info;
+    PPERFECT_HASH_TABLE Table = NULL;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[9] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+
+    Resize = (Solve == SolveAfterResize);
+    Solver16 = (Geometry->Emit16 && Geometry->NumberOfKeys <= 32767);
+    Flags.NoFileIo = TRUE;
+    Flags.Quiet = TRUE;
+    Flags.HashAllKeysFirst = TRUE;
+    Flags.FindBestGraph = TRUE;
+    Flags.UseBipartiteGraph = (Geometry->FastRange != FALSE);
+    Flags.UseFastRange = (Geometry->FastRange != FALSE);
+    Flags.DoNotTryUseHash16Impl = !Geometry->Emit16;
+
+    Params[0].Id = TableCreateParameterGraphImplId;
+    Params[0].AsULong = 3;
+    Params[1].Id = TableCreateParameterRngId;
+    Params[1].AsRngId = PerfectHashRngPhilox43210Id;
+    Params[2].Id = TableCreateParameterRngSeedId;
+    Params[2].AsULongLong = 0x2021050819811025ULL;
+    Params[3].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
+    Params[3].AsULong = 1;
+    Params[4].Id = TableCreateParameterBestCoverageTypeId;
+    Params[4].AsBestCoverageType = Type;
+    Params[5].Id = StopOnTies ? TableCreateParameterMaxAttemptsId :
+                                TableCreateParameterFixedAttemptsId;
+    Params[5].AsULong = Resize ? 128 : FIXED_ATTEMPTS;
+    Params[6].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[6].AsULong = Resize ? 64 : FIXED_ATTEMPTS;
+    Params[7].Id = TableCreateParameterBestCoverageAttemptsId;
+    Params[7].AsULongLong = FIXED_ATTEMPTS;
+    Params[8].Id = TableCreateParameterMaxNumberOfEqualBestGraphsId;
+    Params[8].AsULong = StopOnTies ? 2 : 0;
+    Create.SizeOfStruct = sizeof(Create);
+    Create.NumberOfElements = ARRAYSIZE(Params);
+    Create.Params = Params;
+
+    Result = PerfectHashContextInitializeRng(Context, &Flags, &Create);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    Result = Context->Vtbl->CreateInstance(Context,
+                                            NULL,
+                                            &IID_PERFECT_HASH_TABLE,
+                                            PPV(&Table));
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    Attempts = 0;
+    Assignments = 0;
+    FullScans = 0;
+    Timestamps = 0;
+    OriginalSolve = GraphInterface.Solve;
+    GraphInterface.Solve = Solve;
+    Result = Table->Vtbl->Create(Table,
+                                 Context,
+                                 PerfectHashChm01AlgorithmId,
+                                 PerfectHashHashXorShiftMultiplyRXFunctionId,
+                                 PerfectHashAndMaskFunctionId,
+                                 Keys,
+                                 &Flags,
+                                 &Create);
+    GraphInterface.Solve = OriginalSolve;
+    if (Result != S_OK) {
+        goto End;
+    }
+
+    Result = E_UNEXPECTED;
+    Info = Table->TableInfoOnDisk;
+    if (!FindBestMemoryCoverage(Context) ||
+        Table->State.CoverageUsesAssigned16 != Solver16 ||
+        Table->State.UsingAssigned16 != Geometry->Emit16 ||
+        Table->State.UsingFastRange != Geometry->FastRange ||
+        !Context->FinishedCount || !Context->NewBestGraphCount ||
+        !Info->NumberOfSeeds || Info->NumberOfSeeds > MAX_NUMBER_OF_SEEDS ||
+        (Context->NumberOfTableResizeEvents != 0) != Resize ||
+        (!StopOnTies && !Context->State.FixedAttemptsReached)) {
+        goto End;
+    }
+
+    ZeroStructPointerInline(Snapshot);
+    Snapshot->Solutions = Context->FinishedCount;
+    Snapshot->NewBest = Context->NewBestGraphCount;
+    Snapshot->EqualBest = Context->EqualBestGraphCount;
+    Snapshot->CurrentEqual = Context->CurrentBestGraphEqualCount;
+    Snapshot->NumberOfSeeds = Info->NumberOfSeeds;
+    memcpy(Snapshot->Seeds,
+           &Info->FirstSeed,
+           Info->NumberOfSeeds * sizeof(ULONG));
+    Snapshot->Digest = DigestAssigned(Table);
+    if (Solver16) {
+        CopyCoverage16(&Snapshot->Coverage16, Table->Coverage16);
+    } else {
+        CopyCoverage(&Snapshot->Coverage, Table->Coverage);
+    }
+
+    if (StopOnTies && (Snapshot->Solutions != 3 ||
+                       Snapshot->NewBest != 1 ||
+                       Snapshot->EqualBest != 2 ||
+                       Snapshot->CurrentEqual != 2 ||
+                       (ULONGLONG)Context->Attempts !=
+                           Context->FirstAttemptSolved + 2)) {
+        goto End;
+    }
+
+#ifdef PH_WINDOWS
+    Tracing = (EventEnabledGraphFoundEvent() ||
+               EventEnabledGraphFoundEqualBestEvent() ||
+               EventEnabledGraphMemoryCoverageCacheLineCountsEvent());
+#endif
+    if (Solve == ObserveSolve && !StopOnTies && Attempts != FIXED_ATTEMPTS) {
+        goto End;
+    }
+    if (Solve == ObserveSolve && !Tracing) {
+        ExpectedAssignments = DoesBestCoverageTypeRequireHostVertexPairs(Type)
+                                  ? Snapshot->NewBest
+                                  : (LONG)Snapshot->Solutions;
+        if (Assignments != ExpectedAssignments ||
+            FullScans != ExpectedAssignments ||
+            Timestamps != Snapshot->NewBest) {
+            fprintf(stderr,
+                    "Assignments %d, scans %d (expected %d each), "
+                    "timestamps %d (expected %d)\n",
+                    (INT)Assignments,
+                    (INT)FullScans,
+                    (INT)ExpectedAssignments,
+                    (INT)Timestamps,
+                    (INT)Snapshot->NewBest);
+            goto End;
+        }
+    }
+
+    if (Solve != SolveEager &&
+        Context->RunningSolutionsFoundRatio !=
+            (DOUBLE)Context->FinishedCount / (DOUBLE)Context->Attempts) {
+        goto End;
+    }
+    if (Solve != SolveEager && Snapshot->NewBest <= MAX_BEST_GRAPH_INFO) {
+        PBEST_GRAPH_INFO Winner;
+        LONGLONG Attempt;
+        INT Difference;
+
+        Winner = &Context->BestGraphInfo[Snapshot->NewBest - 1];
+        if (Solver16) {
+            Attempt = Snapshot->Coverage16.Attempt;
+            Difference = memcmp(&Winner->Coverage16,
+                                &Snapshot->Coverage16,
+                                sizeof(Snapshot->Coverage16));
+        } else {
+            Attempt = Snapshot->Coverage.Attempt;
+            Difference = memcmp(&Winner->Coverage,
+                                &Snapshot->Coverage,
+                                sizeof(Snapshot->Coverage));
+        }
+        if (!Attempt || Winner->Attempt != Attempt || Difference ||
+            Winner->EqualCount != Snapshot->CurrentEqual ||
+            memcmp(Winner->Seeds, Snapshot->Seeds,
+                   Snapshot->NumberOfSeeds * sizeof(ULONG)) != 0) {
+            goto End;
+        }
+    }
+
+    if (Resize) {
+        for (Index = 0; Index < Geometry->NumberOfKeys; Index++) {
+            ULONG Key;
+
+            Key = ((PULONG)Keys->KeyArrayBaseAddress)[Index];
+            if (Table->Vtbl->Index(Table, Key, &Actual) != S_OK ||
+                Actual != Index) {
+                goto End;
+            }
+        }
+    }
+    Result = S_OK;
+
+End:
+
+    Table->Vtbl->Release(Table);
+    return Result;
+}
+
+static
+HRESULT
+TestGeometry(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PTEST_GEOMETRY Geometry
+    )
+{
+    static const COVERAGE_TYPE Types[] = {
+        BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId,
+        BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId,
+        BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId,
+        BestCoverageTypeLowestNumberOfEndpointEmptyCacheLinesId,
+        BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId,
+        BestCoverageTypeLowestNumberOfKeysWithVerticesMappingToSameCacheLineId,
+        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+        BestCoverageTypeHighestWindowedEndpointCacheLinesId,
+        BestCoverageTypeHighestHardwareLocalityScoreId,
+        BestCoverageTypeLowestHardwareLocalityScoreId,
+        BestCoverageTypeHighestScoreId,
+        BestCoverageTypeHighestRankId,
+        BestCoverageTypeHighestMaxGraphTraversalDepthId,
+        BestCoverageTypeLowestSlopeId
+    };
+    static ULONG Values[35000];
+    HRESULT Result;
+    ULONG Index;
+    ULONG Predicate = 0;
+    PPERFECT_HASH_KEYS Keys;
+    PERFECT_HASH_KEYS_LOAD_FLAGS Flags = { 0 };
+    SEARCH_RESULT Expected;
+    SEARCH_RESULT Actual;
+
+    Result = Context->Vtbl->CreateInstance(Context,
+                                            NULL,
+                                            &IID_PERFECT_HASH_KEYS,
+                                            PPV(&Keys));
+    if (FAILED(Result)) {
+        return Result;
+    }
+    for (Index = 0; Index < Geometry->NumberOfKeys; Index++) {
+        Values[Index] = (Index + 1) * 100003u;
+    }
+    Flags.KeysAreSorted = TRUE;
+    Result = PerfectHashKeysLoadFromArray(Keys,
+                                          &Flags,
+                                          sizeof(ULONG),
+                                          Geometry->NumberOfKeys,
+                                          Values);
+    if (FAILED(Result)) {
+        goto End;
+    }
+    Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+    if (FAILED(Result)) {
+        goto End;
+    }
+    for (Index = 0; Index < ARRAYSIZE(Types); Index++) {
+        Predicate = Types[Index];
+        Result = Search(Context, Keys, Geometry, Types[Index],
+                        SolveEager, FALSE, &Expected);
+        if (Result != S_OK) {
+            goto End;
+        }
+        Result = Search(Context, Keys, Geometry, Types[Index],
+                        ObserveSolve, FALSE, &Actual);
+        if (Result != S_OK) {
+            goto End;
+        }
+        if (memcmp(&Expected, &Actual, sizeof(Actual)) != 0) {
+            fprintf(stderr, "Eager and production winners differ\n");
+            Result = E_UNEXPECTED;
+            goto End;
+        }
+    }
+
+    Predicate = BestCoverageTypeLowestWindowedEndpointCacheLinesId;
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    ObserveSolve, TRUE, &Actual);
+    if (Result != S_OK) {
+        goto End;
+    }
+    Result = Context->Vtbl->SetMaximumConcurrency(Context, 8);
+    if (FAILED(Result)) {
+        goto End;
+    }
+    for (Index = 0; Index < ARRAYSIZE(Types); Index++) {
+        Predicate = Types[Index];
+        Result = Search(Context, Keys, Geometry, Types[Index],
+                        SolveAfterResize, FALSE, &Actual);
+        if (Result != S_OK) {
+            goto End;
+        }
+    }
+
+End:
+
+    if (Result != S_OK) {
+        fprintf(stderr,
+                "Predicate %u, keys %u, fast range %d, emit16 %d, workers %u, "
+                "result %#x\n",
+                (unsigned)Predicate,
+                (unsigned)Geometry->NumberOfKeys,
+                Geometry->FastRange,
+                Geometry->Emit16,
+                (unsigned)Context->MaximumConcurrency,
+                (unsigned)Result);
+    }
+    Keys->Vtbl->Release(Keys);
+    return Result;
+}
+
+INT
+main(
+    VOID
+    )
+{
+    static TEST_GEOMETRY Geometries[] = {
+        { 777, FALSE, FALSE, 0 },
+        { 777, FALSE, TRUE, 0 },
+        { 777, TRUE, FALSE, 0 },
+        { 777, TRUE, TRUE, 0 },
+        { 35000, TRUE, TRUE, 0 }
+    };
+    ULONG Index;
+    HRESULT Result;
+    PICLASSFACTORY Factory;
+    PPERFECT_HASH_CONTEXT Context;
+
+    Result = PerfectHashDllGetClassObject(&CLSID_PERFECT_HASH,
+                                          &IID_PERFECT_HASH_ICLASSFACTORY,
+                                          PPV(&Factory));
+    if (FAILED(Result)) {
+        return 1;
+    }
+    Result = Factory->Vtbl->CreateInstance(Factory,
+                                           NULL,
+                                           &IID_PERFECT_HASH_CONTEXT,
+                                           PPV(&Context));
+    Factory->Vtbl->Release(Factory);
+    if (FAILED(Result)) {
+        return 1;
+    }
+    Result = PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE);
+    if (SUCCEEDED(Result)) {
+        for (Index = 0; Index < ARRAYSIZE(Geometries); Index++) {
+            Result = TestGeometry(Context, &Geometries[Index]);
+            if (Result != S_OK) {
+                break;
+            }
+        }
+    }
+    Context->Vtbl->Release(Context);
+    return (Result == S_OK) ? 0 : 1;
+}
