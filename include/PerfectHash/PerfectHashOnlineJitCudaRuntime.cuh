@@ -609,6 +609,8 @@ ValidRuns(const DESCRIPTOR &D)
                 Mask |= 1u << Output++;
                 Bits >>= 1;
             } while (Bits & 1);
+        } else if (D.RunShift[I]) {
+            return false;
         }
         if (D.RunShift[I] >= 64 || D.RunMask[I] != Mask) {
             return false;

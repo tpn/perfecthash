@@ -1959,7 +1959,8 @@ int main() {
     }
 
     auto verify = [&](const auto &keys, PH_ONLINE_JIT_HASH_FUNCTION hash,
-                      uint32_t flags, uint32_t downsize, uint32_t run_count = 0) {
+                      uint32_t flags, uint32_t downsize,
+                      uint32_t run_count = 0) {
       using Key = typename std::decay_t<decltype(keys)>::value_type;
       PH_ONLINE_JIT_TABLE *raw = nullptr;
       const auto label = "hash=" + std::to_string(hash) +

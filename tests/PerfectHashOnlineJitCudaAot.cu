@@ -154,6 +154,8 @@ VerifyAot(
         Reject("run count on 32-bit CHM table");
         Corrupt.RunMask[0] = 1;
         Reject("run mask on 32-bit CHM table");
+        Corrupt.RunShift[0] = 1;
+        Reject("run shift on 32-bit CHM table");
         Corrupt.MoveMask[0] = 1;
         Reject("move mask on 32-bit CHM table");
     }
@@ -162,6 +164,13 @@ VerifyAot(
         Reject("runs descriptor switched to prefix mode");
         Corrupt.MoveMask[0] = 1;
         Reject("move mask on runs descriptor");
+        Corrupt.Info.DownsizeBitmap = 0x1FFFFFFFFULL;
+        Corrupt.RunCount = 1;
+        for (unsigned I = 0; I < 4; ++I) {
+            Corrupt.RunShift[I] = 0;
+            Corrupt.RunMask[I] = I == 0 ? UINT32_MAX : 0;
+        }
+        Reject("runs descriptor exceeding 32 extracted bits");
         for (unsigned Runs = 0; Runs <= 5; ++Runs) {
             if (Runs != Descriptor.RunCount) {
                 Corrupt.RunCount = Runs;
@@ -183,6 +192,8 @@ VerifyAot(
             } else {
                 Corrupt.RunMask[I] = 1u;
                 Reject("trailing run mask");
+                Corrupt.RunShift[I] = 1u;
+                Reject("trailing run shift");
             }
         }
     }
@@ -201,6 +212,21 @@ VerifyAot(
             Corrupt.MoveMask[Stage] ^= 1ULL;
             Reject("corrupted prefix move mask");
         }
+        uint64_t WideMask = 0x5555555555555557ULL;
+        Corrupt.Info.DownsizeBitmap = WideMask;
+        Corrupt.RunCount = 31;
+        uint64_t Holes = (~WideMask) << 1;
+        for (unsigned Stage = 0; Stage < 6; ++Stage) {
+            uint64_t Prefix = Holes;
+            for (unsigned Step = 1; Step < 64; Step *= 2) {
+                Prefix ^= Prefix << Step;
+            }
+            const uint64_t Move = Prefix & WideMask;
+            Corrupt.MoveMask[Stage] = Move;
+            WideMask = (WideMask ^ Move) | (Move >> (1u << Stage));
+            Holes &= ~Prefix;
+        }
+        Reject("prefix descriptor exceeding 32 extracted bits");
     }
     Corrupt.HashAbiVersion = 0;
     if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue) {
@@ -228,7 +254,7 @@ VerifyAot(
         auto DispatchLegacy = [&](auto KeyTag, auto ElemTag) {
             using Key = decltype(KeyTag);
             using Elem = decltype(ElemTag);
-            if (Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE) {
+            if constexpr (sizeof(Key) == 4) {
                 if (Fast) {
                     LaunchLegacyHelpers<Key, Elem,
                                         PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE, true>(
