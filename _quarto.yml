@@ -1,6 +1,8 @@
 project:
   type: website
   output-dir: docs # Github Pages requires this
+  resources:
+    - site-analytics.js
   preview:
     host: 0.0.0.0
     port: 8081
@@ -17,10 +19,6 @@ website:
   repo-url: "https://github.com/tpn/perfecthash"
   repo-branch: "gh-pages"
   issue-url: "https://github.com/tpn/perfecthash/issues/new/choose"
-  google-analytics:
-    tracking-id: "G-NX516KK8TW"
-    anonymize-ip: false
-    version: 4
   repo-actions: [edit, issue]
   twitter-card: true
   open-graph: true
@@ -54,6 +52,9 @@ website:
       - icon: linkedin
         href: https://www.linkedin.com/in/trent-p-nelson
         text: LinkedIn
+
+include-in-header:
+  - text: <script defer src="/site-analytics.js"></script>
 
 format:
   html:
