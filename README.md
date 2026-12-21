@@ -746,7 +746,9 @@ Identical to Linux, except you don't need `export LD_LIBRARY_PATH=.`:
 
 Cite the version you used. The example below cites
 [v0.74.0 archived by Software Heritage](https://archive.softwareheritage.org/swh:1:rel:b8cc710fddf799459b47c6efb382c7635613b1ab/).
-See [CITATION.cff](CITATION.cff) for the latest release metadata.
+See [CITATION.cff](CITATION.cff) for the latest release metadata and the
+[release checklist](skills/perfecthash-release-engineering/SKILL.md#release-workflow)
+for how to update it and verify the archive.
 Starting with the first GPU release after Wave 1, we plan to provide a
 version-specific Zenodo DOI for each tagged release.
 

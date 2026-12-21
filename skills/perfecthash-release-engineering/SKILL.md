@@ -30,8 +30,10 @@ Primary repo files:
 2. Check `RELEASE-NOTES.md`.
    - Ensure `Unreleased` reflects what is actually being shipped.
 3. Before tagging, set `version` in `CITATION.cff` to `X.Y.Z` (without the
-   leading `v`) and `date-released` to the tag date (`YYYY-MM-DD`). Run
-   `cffconvert --validate` and commit the metadata with the release notes.
+   leading `v`) and `date-released` to the tag date (`YYYY-MM-DD`). Install
+   `cffconvert` in a virtual environment with `python -m pip install cffconvert`
+   if needed. Run `cffconvert --validate` and commit the metadata with the
+   release notes.
 4. Dry-run the cut helper when validating mechanics.
 
 ```bash
@@ -46,10 +48,19 @@ ci/cut-release.sh --version X.Y.Z --push
 
 6. After tag push, rely on `.github/workflows/release.yml` for the cross-platform build and GitHub release publication.
    - For the `full` profile, this now includes bundled standalone Python wheels.
-7. Once the tag is public, run `python3 scripts/save_software_heritage.py --save`
-   to request a Software Heritage visit. Keep the JSON receipt and match its
-   `id` in `python3 scripts/save_software_heritage.py --status`. Check for a
-   successful task and a full visit before recording the `snapshot_swhid`.
+7. Once the tag is public, archive it with Software Heritage. If the public
+   Git URL differs from `https://github.com/tpn/perfecthash`, pass
+   `--origin URL` to both commands.
+   - Run `python3 scripts/save_software_heritage.py --save` and keep the
+     JSON receipt.
+   - Run `python3 scripts/save_software_heritage.py --status` and match the
+     receipt's `id`. Wait for `save_task_status: succeeded` and
+     `visit_status: full`.
+   - Open the returned `snapshot_url` with
+     `?branches_from=refs/tags/vX.Y.Z&branches_count=1` appended. Check that
+     `branches` contains that exact ref and its `target` matches
+     `git rev-parse refs/tags/vX.Y.Z` (the annotated tag object). Only then
+     record the `snapshot_swhid` for this release.
 8. Record significant release-engineering changes in `agents/RELEASE-ENGINEERING-LOG.md` and keep `agents/RELEASE-ENGINEERING-TODO.md` synchronized.
 
 ## Guardrails
