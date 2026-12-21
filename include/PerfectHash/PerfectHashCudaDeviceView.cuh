@@ -13,6 +13,8 @@ Abstract:
     on the host with make(), then pass the reference by value to a kernel.
     Keep every backing allocation immutable and alive through the last use.
     Match the original unsigned key width and supply payloads in slot order.
+    Rebuild CUDA and host C++ translation units together when updating this
+    header.
 
 --*/
 
@@ -214,7 +216,7 @@ struct static_mphf_ref {
                 uint32_t (&Slots)[Items]) const noexcept
     {
         uint64_t Hashes[Items];
-        uint32_t Parts[Items];
+        [[maybe_unused]] uint32_t Parts[SinglePart ? 1 : Items]{};
         size_t Buckets[Items];
         uint8_t Bytes[Items];
 #pragma unroll

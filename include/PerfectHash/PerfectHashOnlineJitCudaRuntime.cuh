@@ -12,7 +12,9 @@ Abstract:
     CUDA C++17 lookup for detached online tables. Call Prepare in a CUDA
     translation unit built with nvcc or Clang CUDA. Call Launch from that
     unit or any host C++17 caller linked to the same CUDA runtime. No
-    source generation or driver module management is required.
+    source generation or driver module management is required. Construct
+    PLAN with Prepare() and rebuild CUDA and host C++ translation units
+    together when updating this header.
 
 --*/
 
@@ -107,30 +109,56 @@ namespace detail {
 
 inline constexpr unsigned Items = 4;
 
-// Keep native 32-bit input distinct from an empty 64-bit bitmap.
-inline constexpr unsigned Native = UINT_MAX;
-inline constexpr unsigned Prefix = 5;
+// Keep native 32-bit input, exact run counts and parallel prefix distinct
+// from the public PH_ONLINE_JIT_CUDA_DOWNSIZE_* mode constants.
+enum class EXTRACTION : unsigned {
+    Runs0 = 0,
+    Runs1 = 1,
+    Runs2 = 2,
+    Runs3 = 3,
+    Runs4 = 4,
+    Prefix = 5,
+    Native = UINT_MAX
+};
 
-template<unsigned Runs>
+template<EXTRACTION Kind>
 __device__ __forceinline__ uint32_t
-Downsize(const DESCRIPTOR &D, uint64_t Key)
+Extract(const DESCRIPTOR &D, uint64_t Key)
 {
-    if constexpr (Runs == 0) {
+    constexpr auto Runs = unsigned(Kind);
+    if constexpr (Kind == EXTRACTION::Runs0) {
         return 0;
-    } else if constexpr (Runs < Prefix) {
+    } else if constexpr (Runs < unsigned(EXTRACTION::Prefix)) {
         uint32_t Result = 0;
 #pragma unroll
         for (unsigned Run = 0; Run < Runs; ++Run) {
             Result |= uint32_t(Key >> D.RunShift[Run]) & D.RunMask[Run];
         }
         return Result;
-    } else if constexpr (Runs == Prefix) {
+    } else if constexpr (Kind == EXTRACTION::Prefix) {
         Key &= D.Info.DownsizeBitmap;
 #pragma unroll
         for (unsigned Stage = 0; Stage < 6; ++Stage) {
             const uint64_t Move = Key & D.MoveMask[Stage];
             Key = (Key ^ Move) | (Move >> (1u << Stage));
         }
+    }
+    return uint32_t(Key);
+}
+
+// Preserve the mode-indexed helper used by standalone CUDA consumers.
+template<unsigned Mode>
+__device__ __forceinline__ uint32_t
+Downsize(const DESCRIPTOR &D, uint64_t Key)
+{
+    static_assert(Mode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
+                  Mode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS ||
+                  Mode == PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX,
+                  "Expected a PH_ONLINE_JIT_CUDA_DOWNSIZE_* mode");
+    if constexpr (Mode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS) {
+        return Extract<EXTRACTION::Runs4>(D, Key);
+    } else if constexpr (Mode == PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX) {
+        return Extract<EXTRACTION::Prefix>(D, Key);
     }
     return uint32_t(Key);
 }
@@ -185,6 +213,20 @@ Vertices(const DESCRIPTOR &D, const SCHEDULE &Schedule, uint32_t Key)
     }
     const uint32_t Offset = Bipartite ? D.SecondOffset : 0;
     return make_uint2(X & Mask, Offset + (Y & Mask));
+}
+
+template<unsigned Hash, bool FastRange>
+__device__ __forceinline__ uint2
+Vertices(const DESCRIPTOR &D, uint32_t Key)
+{
+    const SCHEDULE Schedule{
+        D.Info.Seed3 & 31u,
+        (D.Info.Seed3 >> 8) & 31u,
+        (D.Info.Seed3 >> 16) & 31u,
+        false,
+        0
+    };
+    return Vertices<Hash, FastRange, true>(D, Schedule, Key);
 }
 
 template<bool Smem, class T>
@@ -265,9 +307,11 @@ struct Pilot {
     }
 };
 
-template<class T, unsigned Runs, unsigned Hash, bool FastRange, bool Bipartite>
+template<class T, EXTRACTION Kind, unsigned Hash, bool FastRange,
+         bool Bipartite>
 struct Chm {
-    using Key = std::conditional_t<Runs == Native, uint32_t, uint64_t>;
+    using Key =
+        std::conditional_t<Kind == EXTRACTION::Native, uint32_t, uint64_t>;
     using Element = T;
 
     template<bool Smem, unsigned Items>
@@ -278,7 +322,7 @@ struct Chm {
         uint2 Pair[Items];
 #pragma unroll
         for (unsigned I = 0; I < Items; ++I) {
-            const uint32_t Value = Downsize<Runs>(D, Input[I]);
+            const uint32_t Value = Extract<Kind>(D, Input[I]);
             Pair[I] = Vertices<Hash, FastRange, Bipartite>(D, Schedule, Value);
         }
 #pragma unroll
@@ -443,15 +487,16 @@ SelectPilot(const DESCRIPTOR &D, bool Smem)
                            : SelectStaging<Pilot<Key, false>>(Smem);
 }
 
-template<class Element, bool FastRange, bool Bipartite, unsigned Runs>
+template<class Element, bool FastRange, bool Bipartite, EXTRACTION Kind>
 inline KERNELS
 SelectHash(uint32_t Hash, bool Smem)
 {
     // All six hashes map an empty bitmap to the same vertex pair.
 #define PH_SELECT_HASH(Name)                                                \
     case PhOnlineJitHash##Name:                                             \
-        return SelectStaging<Chm<Element, Runs,                             \
-                                 Runs ? PhOnlineJitHash##Name : 0,          \
+        return SelectStaging<Chm<Element, Kind,                             \
+                                 (Kind != EXTRACTION::Runs0)                \
+                                     ? PhOnlineJitHash##Name : 0,           \
                                  FastRange, Bipartite>>(Smem)
 
     switch (Hash) {
@@ -472,13 +517,13 @@ SelectChm(const DESCRIPTOR &D, bool Smem)
 {
 #define PH_SELECT_RUNS(Count)                                                \
     case Count:                                                              \
-        return SelectHash<Element, FastRange, Bipartite, Count>(              \
-            D.Info.HashFunctionId, Smem)
+        return SelectHash<Element, FastRange, Bipartite,                     \
+                          EXTRACTION::Runs##Count>(D.Info.HashFunctionId, Smem)
 
     switch (D.DownsizeMode) {
         case PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE:
-            return SelectHash<Element, FastRange, Bipartite, Native>(
-                D.Info.HashFunctionId, Smem);
+            return SelectHash<Element, FastRange, Bipartite,
+                              EXTRACTION::Native>(D.Info.HashFunctionId, Smem);
         case PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS:
             switch (D.RunCount) {
                 PH_SELECT_RUNS(0);
@@ -489,8 +534,8 @@ SelectChm(const DESCRIPTOR &D, bool Smem)
             }
             return {};
         case PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX:
-            return SelectHash<Element, FastRange, Bipartite, Prefix>(
-                D.Info.HashFunctionId, Smem);
+            return SelectHash<Element, FastRange, Bipartite,
+                              EXTRACTION::Prefix>(D.Info.HashFunctionId, Smem);
     }
     return {};
 #undef PH_SELECT_RUNS
@@ -509,6 +554,28 @@ SelectGraph(const DESCRIPTOR &D, bool Smem)
     return SelectChm<Element, false, false>(D, Smem);
 }
 
+inline bool
+ZeroRuns(const DESCRIPTOR &D)
+{
+    for (unsigned I = 0; I < 4; ++I) {
+        if (D.RunShift[I] || D.RunMask[I]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool
+ZeroMoves(const DESCRIPTOR &D)
+{
+    for (unsigned Stage = 0; Stage < 6; ++Stage) {
+        if (D.MoveMask[Stage]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Verify the exact extraction schedule before specializing on RunCount.
 // Each skipped zero increases the right shift for all subsequent runs.
 // Set bits fill consecutive positions in the 32-bit output.
@@ -518,7 +585,8 @@ ValidRuns(const DESCRIPTOR &D)
     uint64_t Bits = D.Info.DownsizeBitmap;
     unsigned Shift = 0;
     unsigned Output = 0;
-    if (D.RunCount > 4 || (!D.RunCount && D.Info.NumberOfKeys != 1)) {
+    if (!ZeroMoves(D) || D.RunCount > 4 ||
+        (!D.RunCount && D.Info.NumberOfKeys != 1)) {
         return false;
     }
     for (unsigned I = 0; I < 4; ++I) {
@@ -547,6 +615,60 @@ ValidRuns(const DESCRIPTOR &D)
         }
     }
     return !Bits;
+}
+
+inline bool
+ValidPrefix(const DESCRIPTOR &D)
+{
+    uint64_t Bits = D.Info.DownsizeBitmap;
+    unsigned Runs = 0;
+    unsigned TotalBits = 0;
+    if (!ZeroRuns(D)) {
+        return false;
+    }
+    while (Bits) {
+        while (!(Bits & 1)) {
+            Bits >>= 1;
+        }
+        ++Runs;
+        do {
+            ++TotalBits;
+            Bits >>= 1;
+        } while (Bits & 1);
+    }
+    if (Runs <= 4 || D.RunCount != Runs || TotalBits > 32) {
+        return false;
+    }
+    uint64_t Mask = D.Info.DownsizeBitmap;
+    uint64_t Holes = (~Mask) << 1;
+    for (unsigned Stage = 0; Stage < 6; ++Stage) {
+        uint64_t Prefix = Holes;
+        for (unsigned Step = 1; Step < 64; Step *= 2) {
+            Prefix ^= Prefix << Step;
+        }
+        const uint64_t Move = Prefix & Mask;
+        if (D.MoveMask[Stage] != Move) {
+            return false;
+        }
+        Mask = (Mask ^ Move) | (Move >> (1u << Stage));
+        Holes &= ~Prefix;
+    }
+    return true;
+}
+
+inline bool
+ValidDownsize(const DESCRIPTOR &D)
+{
+    switch (D.DownsizeMode) {
+        case PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE:
+            return !D.Info.DownsizeBitmap && !D.RunCount &&
+                   ZeroRuns(D) && ZeroMoves(D);
+        case PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS:
+            return ValidRuns(D);
+        case PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX:
+            return ValidPrefix(D);
+    }
+    return false;
 }
 
 inline KERNELS
@@ -579,10 +701,7 @@ Select(const DESCRIPTOR &D, bool Smem)
         Info.NumberOfTableElements > UINT32_MAX ||
         (Width == 4) != (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE) ||
         Range + D.SecondOffset != Info.NumberOfTableElements ||
-        D.SecondOffset != (Bipartite ? Range : 0)) {
-        return {};
-    }
-    if (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS && !ValidRuns(D)) {
+        D.SecondOffset != (Bipartite ? Range : 0) || !ValidDownsize(D)) {
         return {};
     }
     if (Bytes == 2) {
