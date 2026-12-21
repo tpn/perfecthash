@@ -9,21 +9,29 @@ export function usePlatform() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const { signal } = controller;
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    let active = true;
     const fetchPlatform = async () => {
       try {
-        const response = await fetch("/api/platform", { signal });
+        const response = await fetch("/api/platform", { signal: controller.signal });
         if (!response.ok) throw new Error();
         const info = await response.json();
-        if (!signal.aborted) setPlatformInfo(info);
+        if (active) setPlatformInfo(info);
       } catch {
-        if (!signal.aborted) setPlatformError("Local runner unavailable. Start npm run dev:full in ui/.");
+        if (active) setPlatformError("Local runner unavailable. Start npm run dev:full in ui/.");
+      } finally {
+        clearTimeout(timeout);
       }
     };
     fetchPlatform();
-    return () => controller.abort();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
 
   const windows = platformInfo ? platformInfo.platform === "win32" : /^Win/.test(navigator.platform);
-  return { platformInfo, platformError, windows };
+  const pending = !platformInfo && !platformError;
+  return { platformInfo, platformError, windows, pending };
 }

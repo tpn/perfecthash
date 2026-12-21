@@ -57,3 +57,33 @@ for (const bulk of [false, true]) {
     }
   });
 }
+
+test("a reconnected terminal receives the retained output once", async ({ page, request }) => {
+  await page.goto("/");
+  const response = await request.post("/api/terminal/start", {
+    data: { command: "cmake", args: ["-E", "echo", "terminal-replay"] }
+  });
+  expect(response.ok()).toBe(true);
+  const { id } = await response.json();
+  const readSession = () => page.evaluate((id) => new Promise((resolve, reject) => {
+    const stream = new EventSource("/api/terminal/stream/" + id);
+    let output = "";
+    stream.addEventListener("output", (event) => {
+      output += JSON.parse(event.data).chunk;
+    });
+    stream.addEventListener("status", (event) => {
+      const status = JSON.parse(event.data);
+      if (status.state !== "exit") return;
+      stream.close();
+      if (status.ok) resolve(output.trim());
+      else reject(new Error("Terminal command failed."));
+    });
+    stream.onerror = () => {
+      stream.close();
+      reject(new Error("Could not read terminal stream."));
+    };
+  }), id);
+  expect(await readSession()).toBe("terminal-replay");
+  expect(await readSession()).toBe("terminal-replay");
+  expect(await readSession()).toBe("terminal-replay");
+});

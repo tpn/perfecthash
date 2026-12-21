@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatCommand } from "../../command.js";
 import { usePlatform } from "../../usePlatform.js";
-import TerminalSession from "../../components/TerminalSession.jsx";
+import TerminalSession, { useTerminalSession } from "../../components/TerminalSession.jsx";
 
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
 
@@ -33,7 +33,7 @@ const multiConfigGenerators = new Set([
 ]);
 
 export default function DeveloperBuild() {
-  const { platformInfo, platformError, windows } = usePlatform();
+  const { platformInfo, platformError, windows, pending } = usePlatform();
   const [selectedGenerator, setGenerator] = useState(() =>
     readStorageValue("perfecthash.generator", "")
   );
@@ -66,12 +66,18 @@ export default function DeveloperBuild() {
   const [cleanFirst, setCleanFirst] = useState(false);
   const [installComponent, setInstallComponent] = useState("");
   const [resetBeforeConfigure, setResetBeforeConfigure] = useState(false);
-  const [session, setSession] = useState(null);
   const [sudoPrompt, setSudoPrompt] = useState(null);
   const [sudoPassword, setSudoPassword] = useState("");
   const [actionStatus, setActionStatus] = useState("");
-  const completionRef = useRef(new Map());
-  const startInFlightRef = useRef(false);
+  const { busy, startSession, terminalProps } = useTerminalSession({
+    platformInfo,
+    windows,
+    onError: setActionStatus,
+    onFinish: () => {
+      setSudoPrompt(null);
+      setSudoPassword("");
+    }
+  });
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -204,114 +210,6 @@ export default function DeveloperBuild() {
     return args;
   }, [buildDir, buildConfig, installPrefix, installComponent]);
 
-  const startSession = async ({
-    title,
-    command,
-    args,
-    allowSudo,
-    section,
-    trackCompletion
-  }) => {
-    if (startInFlightRef.current) {
-      return { id: session?.id ?? null, completion: null };
-    }
-    startInFlightRef.current = true;
-
-    if (session && session.status === "running") {
-      await fetch("/api/terminal/stop", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: session.id })
-      });
-    }
-
-    try {
-      const response = await fetch("/api/terminal/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          command,
-          args,
-          allowSudo,
-          cwd: platformInfo?.rootDir
-        })
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Unable to start terminal session.");
-      }
-
-      const nextSession = {
-        id: payload.id,
-        title,
-        status: "running",
-        minimized: false,
-        commandPreview: formatCommand(command, args, windows),
-        section
-      };
-
-      setSession(nextSession);
-
-      if (trackCompletion) {
-        const completion = new Promise((resolve) => {
-          completionRef.current.set(payload.id, resolve);
-        });
-        return { id: payload.id, completion };
-      }
-
-      return { id: payload.id, completion: null };
-    } finally {
-      startInFlightRef.current = false;
-    }
-  };
-
-  const handleSessionToggle = (id) => {
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      return { ...current, minimized: !current.minimized };
-    });
-  };
-
-  const handleSessionStop = async (id) => {
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      if (current.status !== "running") return current;
-      return { ...current, status: "stopping" };
-    });
-    await fetch("/api/terminal/stop", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id })
-    });
-  };
-
-  const handleSessionStatus = (id, payload) => {
-    if (payload.closed) {
-      setActionStatus("Terminal connection lost. Check the process before retrying.");
-    }
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      if (payload.state === "exit" || payload.closed) {
-        const status = payload.ok ? "success" : "error";
-        return {
-          ...current,
-          status,
-          exitCode: payload.exitCode
-        };
-      }
-      return current;
-    });
-
-    if (payload.state === "exit" || payload.closed) {
-      const resolver = completionRef.current.get(id);
-      if (resolver) {
-        resolver(Boolean(payload.ok));
-        completionRef.current.delete(id);
-      }
-    }
-  };
-
   const handleSudoPrompt = (id, message) => {
     setSudoPrompt({ id, message });
   };
@@ -398,7 +296,12 @@ export default function DeveloperBuild() {
             <h3>CMake configure</h3>
             <p>Generate the build directory with the selected options.</p>
           </div>
-          <button type="button" className="button" onClick={handleConfigure}>
+          <button
+            type="button"
+            className="button"
+            disabled={pending || busy}
+            onClick={handleConfigure}
+          >
             Configure
           </button>
         </div>
@@ -607,14 +510,8 @@ export default function DeveloperBuild() {
           {formatCommand("cmake", configureArgs, windows)}
         </pre>
 
-        {session && session.section === "configure" && (
-          <TerminalSession
-            session={session}
-            onToggle={handleSessionToggle}
-            onStatusChange={handleSessionStatus}
-            onSudoPrompt={handleSudoPrompt}
-            onStop={handleSessionStop}
-          />
+        {terminalProps.session?.section === "configure" && (
+          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
         )}
       </section>
 
@@ -624,7 +521,12 @@ export default function DeveloperBuild() {
             <h3>CMake build</h3>
             <p>Build the selected configuration.</p>
           </div>
-          <button type="button" className="button" onClick={handleBuild}>
+          <button
+            type="button"
+            className="button"
+            disabled={pending || busy}
+            onClick={handleBuild}
+          >
             Build
           </button>
         </div>
@@ -693,14 +595,8 @@ export default function DeveloperBuild() {
           {formatCommand("cmake", buildArgs, windows)}
         </pre>
 
-        {session && session.section === "build" && (
-          <TerminalSession
-            session={session}
-            onToggle={handleSessionToggle}
-            onStatusChange={handleSessionStatus}
-            onSudoPrompt={handleSudoPrompt}
-            onStop={handleSessionStop}
-          />
+        {terminalProps.session?.section === "build" && (
+          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
         )}
       </section>
 
@@ -710,7 +606,12 @@ export default function DeveloperBuild() {
             <h3>CMake install</h3>
             <p>Install artifacts to the configured prefix.</p>
           </div>
-          <button type="button" className="button" onClick={handleInstall}>
+          <button
+            type="button"
+            className="button"
+            disabled={pending || busy}
+            onClick={handleInstall}
+          >
             Install
           </button>
         </div>
@@ -759,14 +660,8 @@ export default function DeveloperBuild() {
           {formatCommand("cmake", installArgs, windows)}
         </pre>
 
-        {session && session.section === "install" && (
-          <TerminalSession
-            session={session}
-            onToggle={handleSessionToggle}
-            onStatusChange={handleSessionStatus}
-            onSudoPrompt={handleSudoPrompt}
-            onStop={handleSessionStop}
-          />
+        {terminalProps.session?.section === "install" && (
+          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
         )}
       </section>
 

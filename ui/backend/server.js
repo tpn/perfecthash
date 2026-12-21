@@ -146,7 +146,6 @@ const createSession = ({ command, args, cwd, env, allowSudo }) => {
     allowSudo: Boolean(allowSudo),
     awaitingSudo: false,
     output: { data: "", size: 0, truncated: false },
-    snapshotSent: false,
     status: "running",
     exitInfo: null,
     clients: new Set()
@@ -402,14 +401,17 @@ app.get("/api/terminal/stream/:id", (req, res) => {
     Connection: "keep-alive"
   });
 
+  res.flushHeaders();
   session.clients.add(res);
 
-  if (session.output.data && !session.snapshotSent) {
-    sendEvent(res, "output", { chunk: session.output.data });
-    session.snapshotSent = true;
+  // Each connection starts with a fresh terminal, including EventSource retries.
+  if (session.output.data) {
+    sendEvent(res, "output", { chunk: finalizeOutput(session.output) });
   }
   if (session.exitInfo) {
     sendEvent(res, "status", session.exitInfo);
+  } else if (session.awaitingSudo) {
+    sendEvent(res, "sudo", { message: "sudo password required" });
   }
 
   req.on("close", () => {

@@ -45,7 +45,7 @@ function buildDirectory(windows) {
     const multi = generator ? /Multi-Config|Visual Studio/.test(generator) : windows;
     return dir + "/bin/" + (multi ? config + "/" : "");
   } catch {
-    return "build/bin/";
+    return windows ? "build/bin/Release/" : "build/bin/";
   }
 }
 
@@ -60,10 +60,12 @@ export function createCommand(form) {
   const defaultExe = buildDirectory(windows) + name + (windows ? ".exe" : "");
   const executable = form.executable.trim() || defaultExe;
   const extra = parseExtraArgs(form.extra);
-  // The native path parser requires a directory separator.
+  // The POSIX parser searches for a separator after the first character.
   const pathArg = (value, placeholder) => {
     if (!value) return placeholder;
-    return windows || value.includes("/") ? value : "./" + value;
+    if (windows || /^(?:[a-z]:|\\\\)/i.test(value)) return value;
+    if (value.indexOf("/", 1) >= 0) return value;
+    return value.startsWith("/") ? "/." + value : "./" + value;
   };
   const args = [
     pathArg(form.keys, bulk ? "<keys-directory>" : "<keys-path>"),
@@ -90,7 +92,7 @@ export function createCommand(form) {
   if (form.verbosity) args.push(form.verbosity);
   if (form.noCsv) args.push("--DisableCsvOutputFile");
   if (form.skipTest) args.push("--SkipTestAfterCreate");
-  if (form.previous) args.push("--UsePreviousTableSize");
+  if (form.resizes === "0" && form.previous) args.push("--UsePreviousTableSize");
   if (form.largePages) args.push("--TryLargePagesForKeysData");
   if (form.width === "32" && form.skipVerify) args.push("--SkipKeysVerification");
   if (!gpu && !form.graph && form.jit) args.push("--TryUseJitHashFunction");

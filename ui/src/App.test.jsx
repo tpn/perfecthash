@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App.jsx";
+import { createCommand, defaults } from "./pages/user/createCommand.js";
 
 const renderApp = (initialEntry) =>
   render(
@@ -17,6 +18,24 @@ afterEach(() => {
 });
 
 describe("PerfectHash UI", () => {
+  it("keeps native paths usable with a POSIX command preview", () => {
+    const form = { ...defaults, shell: "posix", keys: "sample.keys", output: "/tmp" };
+    expect(createCommand(form).args.slice(0, 2)).toEqual(["./sample.keys", "/./tmp"]);
+    const keys = String.raw`C:\data\sample.keys`;
+    const output = String.raw`\\server\share`;
+    expect(createCommand({ ...form, keys, output }).args.slice(0, 2)).toEqual([keys, output]);
+  });
+
+  it("defaults to a Windows Release build when storage is blocked", () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new Error("Storage blocked");
+    });
+    const form = { ...defaults, shell: "powershell", previous: true };
+    expect(createCommand(form).executable).toBe("build/bin/Release/PerfectHashCreate.exe");
+    expect(createCommand(form).args).toContain("--UsePreviousTableSize");
+    expect(createCommand({ ...form, resizes: "1" }).args).not.toContain("--UsePreviousTableSize");
+  });
+
   it("routes to the create page by default", () => {
     renderApp("/");
     expect(

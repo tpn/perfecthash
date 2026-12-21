@@ -1,4 +1,4 @@
-import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, matchPath, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import UserCreate from "./pages/user/Create.jsx";
 import DeveloperEnvironment from "./pages/developer/Environment.jsx";
 import DeveloperBuild from "./pages/developer/Build.jsx";
@@ -26,15 +26,11 @@ const subTabs = {
   ]
 };
 
-function useSection() {
-  const location = useLocation();
-  const [, section] = location.pathname.split("/");
-  return section || "user";
-}
-
 function AppShell() {
-  const section = useSection();
-  const subtabs = subTabs[section] || [];
+  const { pathname } = useLocation();
+  const section = pathname.split("/")[1] || "user";
+  const subtabs = Object.hasOwn(subTabs, section) ? subTabs[section] : [];
+  const current = subtabs.find(({ path }) => matchPath(path, pathname));
 
   return (
     <div className="app-shell">
@@ -50,7 +46,7 @@ function AppShell() {
           {topTabs.map((tab) => (
             <Link
               key={tab.section}
-              to={subTabs[tab.section][0].path}
+              to={section === tab.section && current ? current.path : subTabs[tab.section][0].path}
               aria-current={section === tab.section ? "location" : undefined}
               className={section === tab.section ? "tab tab--active" : "tab"}
             >

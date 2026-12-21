@@ -140,7 +140,9 @@ test("a lost stream keeps tests busy until the same session reports exit", async
   await page.goto("/developer/test");
   const run = page.getByRole("button", { name: "Run", exact: true });
   await run.click();
-  await expect(page.getByRole("alert")).toContainText("Tests may still be running");
+  await expect(page.getByRole("alert")).toContainText("The command may still be running");
+  await page.getByRole("link", { name: "Developer" }).click();
+  await expect(page).toHaveURL(/\/developer\/test$/);
   await expect(run).toBeDisabled();
   await expect(page.getByRole("button", { name: "Unit" })).toBeDisabled();
   await page.getByRole("button", { name: "Reconnect" }).click();
@@ -158,21 +160,40 @@ test("a closed bootstrap stream stops before creating the environment", async ({
     starts++;
     return route.fulfill({ json: { id: "mock-install" } });
   });
-  await page.route("**/api/terminal/stream/mock-install", (route) =>
-    route.fulfill({ status: 404 })
-  );
+  let connections = 0;
+  await page.route("**/api/terminal/stream/mock-install", (route) => {
+    if (++connections === 1) return route.fulfill({ status: 404 });
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: 'event: status\ndata: {"state":"exit","ok":true,"exitCode":0}\n\n'
+    });
+  });
   await page.goto("/developer/environment");
   const bootstrap = page.getByRole("button", { name: "Bootstrap" });
   await bootstrap.click();
   await expect(page.getByText(/Terminal connection lost/)).toBeVisible();
-  await expect(page.getByText("System prerequisites failed.")).toBeVisible();
+  await expect(page.getByText(/Bootstrap interrupted/)).toBeVisible();
+  await expect(bootstrap).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Stop session" })).toBeEnabled();
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect(page.getByTitle("success")).toBeVisible();
   await expect(bootstrap).toBeEnabled();
   expect(starts).toBe(1);
 });
 
 test("runner platform sets defaults without overriding the selected generator", async ({ page }) => {
-  await page.route("**/api/platform", (route) => route.fulfill({ json: { platform: "win32" } }));
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  await page.route("**/api/platform", async (route) => {
+    await pending;
+    await route.fulfill({ json: { platform: "win32" } });
+  });
   await page.goto("/user/create");
+  await page.getByLabel("Keys path").fill("sample.keys");
+  const run = page.getByRole("button", { name: "Run locally" });
+  await expect(run).toBeDisabled();
+  release();
+  await expect(run).toBeEnabled();
   await expect(page.getByLabel("Command shell")).toHaveValue("powershell");
   const preview = page.getByTestId("command-preview");
   await expect(preview).toContainText("build/bin/Release/PerfectHashCreate.exe");
@@ -184,4 +205,31 @@ test("runner platform sets defaults without overriding the selected generator", 
   await expect(preview).toContainText("build/bin/PerfectHashCreate.exe");
   await page.goto("/developer/build");
   await expect(generator).toHaveValue("Ninja");
+});
+
+test("Configure waits for the platform and keeps a disconnected build active", async ({ page }) => {
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  await page.route("**/api/platform", async (route) => {
+    await pending;
+    await route.fulfill({ json: { platform: "win32" } });
+  });
+  await page.route("**/api/terminal/start", (route) =>
+    route.fulfill({ json: { id: "configure" } })
+  );
+  await page.route("**/api/terminal/stream/configure", (route) =>
+    route.fulfill({ status: 404 })
+  );
+  await page.goto("/developer/build");
+  const configure = page.getByRole("button", { name: "Configure" });
+  await expect(configure).toBeDisabled();
+  release();
+  await expect(configure).toBeEnabled();
+  const start = page.waitForRequest("**/api/terminal/start");
+  await configure.click();
+  expect((await start).postDataJSON().args).toContain("Visual Studio 17 2022");
+  await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop session" })).toBeEnabled();
+  await expect(configure).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
 });

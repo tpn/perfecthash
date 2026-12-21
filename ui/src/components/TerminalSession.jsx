@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { formatCommand } from "../command.js";
 import "@xterm/xterm/css/xterm.css";
 
 const terminalTheme = {
@@ -16,6 +17,118 @@ const terminalTheme = {
   white: "#e5edf5"
 };
 
+// A disconnected stream does not tell us whether the process has exited.
+// Keep the session and its Stop control until the runner confirms exit.
+export function useTerminalSession({ platformInfo, windows, onError, onFinish }) {
+  const [session, setSession] = useState(null);
+  const [starting, setStarting] = useState(false);
+  const active = useRef(false);
+  const completion = useRef(null);
+  const busy = starting || session?.status === "running" ||
+    session?.status === "stopping";
+
+  const startSession = async ({
+    title, command, args, env, allowSudo, section, autoMinimizeOnSuccess, trackCompletion
+  }) => {
+    if (active.current) throw new Error("A terminal session is already active.");
+    active.current = true;
+    setStarting(true);
+    try {
+      const response = await fetch("/api/terminal/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command, args, env, allowSudo, cwd: platformInfo?.rootDir })
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error || "Unable to start terminal session.");
+      }
+      setSession({
+        id: payload.id,
+        title,
+        status: "running",
+        minimized: false,
+        autoMinimizeOnSuccess,
+        commandPreview: formatCommand(command, args, windows),
+        section
+      });
+      if (trackCompletion) {
+        return new Promise((resolve, reject) => {
+          completion.current = { resolve, reject };
+        });
+      }
+    } catch (error) {
+      active.current = false;
+      throw error;
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const onToggle = (id) => {
+    setSession((current) => current?.id === id
+      ? { ...current, minimized: !current.minimized }
+      : current);
+  };
+
+  const interruptBootstrap = () => {
+    completion.current?.reject(
+      new Error("Bootstrap interrupted. Check the terminal before restarting.")
+    );
+    completion.current = null;
+  };
+
+  const onStop = async (id) => {
+    // A process can handle the interrupt and still report a successful exit.
+    interruptBootstrap();
+    setSession((current) => {
+      if (current?.id !== id || current.status !== "running") return current;
+      return { ...current, status: "stopping" };
+    });
+    try {
+      const response = await fetch("/api/terminal/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id })
+      });
+      if (!response.ok) throw new Error("Unable to stop terminal session.");
+    } catch (error) {
+      onError(error.message);
+      setSession((current) => {
+        if (current?.id !== id || current.status !== "stopping") return current;
+        return { ...current, status: "running" };
+      });
+    }
+  };
+
+  const onStatusChange = (id, payload) => {
+    if (session?.id !== id || (payload.state !== "exit" && !payload.closed)) return;
+    onFinish?.();
+    if (payload.closed) {
+      interruptBootstrap();
+      return;
+    }
+    active.current = false;
+    setSession((current) => {
+      if (current?.id !== id) return current;
+      return {
+        ...current,
+        status: payload.ok ? "success" : "error",
+        minimized: payload.ok && current.autoMinimizeOnSuccess ? true : current.minimized,
+        exitCode: payload.exitCode
+      };
+    });
+    completion.current?.resolve(Boolean(payload.ok));
+    completion.current = null;
+  };
+
+  return {
+    busy,
+    startSession,
+    terminalProps: { session, onToggle, onStop, onStatusChange }
+  };
+}
+
 export default function TerminalSession({
   session,
   onToggle,
@@ -23,6 +136,8 @@ export default function TerminalSession({
   onSudoPrompt,
   onStop
 }) {
+  const [disconnected, setDisconnected] = useState(false);
+  const [retry, setRetry] = useState(0);
   const terminalRef = useRef(null);
   const xtermRef = useRef(null);
   const pendingOutput = useRef([]);
@@ -85,6 +200,14 @@ export default function TerminalSession({
   useEffect(() => {
     const stream = new EventSource(`/api/terminal/stream/${session.id}`);
 
+    // The runner replays its retained output on every connection. Reset
+    // before replay, including automatic retries of the same EventSource.
+    stream.onopen = () => {
+      setDisconnected(false);
+      pendingOutput.current = [];
+      xtermRef.current?.reset();
+    };
+
     stream.addEventListener("output", (event) => {
       const payload = JSON.parse(event.data);
       if (payload.chunk) {
@@ -113,25 +236,15 @@ export default function TerminalSession({
     });
 
     stream.onerror = () => {
-      callbacks.current.onStatusChange(session.id, {
-        state: "stream-error",
-        closed: stream.readyState === EventSource.CLOSED,
-        message: "Terminal connection lost."
-      });
+      if (stream.readyState !== EventSource.CLOSED) return;
+      setDisconnected(true);
+      callbacks.current.onStatusChange(session.id, { state: "stream-error", closed: true });
     };
 
     return () => {
       stream.close();
     };
-  }, [session.id, session.retry]);
-
-  useEffect(() => {
-    if (xtermRef.current) {
-      xtermRef.current.reset();
-    } else {
-      pendingOutput.current = [];
-    }
-  }, [session.id]);
+  }, [session.id, retry]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -199,6 +312,20 @@ export default function TerminalSession({
           </button>
         </div>
       </header>
+      {disconnected && (
+        <div className="panel" role="alert">
+          <p>
+            Terminal connection lost. The command may still be running.
+            Reconnect to check its status or verify it stopped before reloading the page.
+          </p>
+          <button type="button" className="button" onClick={() => {
+            setDisconnected(false);
+            setRetry((current) => current + 1);
+          }}>
+            Reconnect
+          </button>
+        </div>
+      )}
       <div className="terminal-body" aria-hidden={session.minimized}>
         <div className="terminal-surface" ref={terminalRef} />
       </div>

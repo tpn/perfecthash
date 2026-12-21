@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { formatCommand } from "../../command.js";
 import { usePlatform } from "../../usePlatform.js";
-import TerminalSession from "../../components/TerminalSession.jsx";
+import TerminalSession, { useTerminalSession } from "../../components/TerminalSession.jsx";
 
 const pythonOptions = [
   { value: "3.10", label: "Python 3.10" },
@@ -30,12 +31,6 @@ const basePackages = [
   "pkg-config",
   "pytest"
 ];
-
-const quoteIfNeeded = (value) => {
-  if (!value) return "";
-  if (/\s/.test(value)) return `"${value}"`;
-  return value;
-};
 
 const normalizePython = (value) => {
   if (!value) return { version: "3.13", freeThreaded: false };
@@ -77,13 +72,8 @@ const buildCondaPackages = ({
   return packages;
 };
 
-const formatCommand = (command, args) =>
-  [quoteIfNeeded(command), ...(args || []).map(quoteIfNeeded)]
-    .filter(Boolean)
-    .join(" ");
-
 export default function DeveloperEnvironment() {
-  const { platformInfo, platformError } = usePlatform();
+  const { platformInfo, platformError, windows } = usePlatform();
   const [condaTool, setCondaTool] = useState("mamba");
   const [pythonChoice, setPythonChoice] = useState("3.13");
   const [cudaChoice, setCudaChoice] = useState("none");
@@ -91,14 +81,22 @@ export default function DeveloperEnvironment() {
   const [compilerVersion, setCompilerVersion] = useState("18");
   const [envName, setEnvName] = useState("perfecthash-dev");
   const [includeRust, setIncludeRust] = useState(false);
-  const [session, setSession] = useState(null);
   const [sudoPrompt, setSudoPrompt] = useState(null);
   const [sudoPassword, setSudoPassword] = useState("");
   const [actionStatus, setActionStatus] = useState("");
   const [bootstrapStatus, setBootstrapStatus] = useState("");
   const [isBootstrapping, setIsBootstrapping] = useState(false);
-  const completionRef = useRef(new Map());
-  const startInFlightRef = useRef(false);
+  const { busy, startSession, terminalProps } = useTerminalSession({
+    platformInfo,
+    windows,
+    onError: setActionStatus,
+    onFinish: () => {
+      setSudoPrompt(null);
+      setSudoPassword("");
+    }
+  });
+
+  const launchDisabled = busy || isBootstrapping;
 
   const compilerOptions = useMemo(() => {
     return compilerFamily === "gcc" ? gccVersions : llvmVersions;
@@ -138,121 +136,6 @@ export default function DeveloperEnvironment() {
     if (!includeRust) return null;
     return { WITH_RUST: "1" };
   }, [includeRust]);
-
-  const startSession = async ({
-    title,
-    command,
-    args,
-    env,
-    allowSudo,
-    autoMinimizeOnSuccess,
-    trackCompletion,
-    section
-  }) => {
-    if (startInFlightRef.current) {
-      return { id: session?.id ?? null, completion: null };
-    }
-    startInFlightRef.current = true;
-
-    if (session && session.status === "running") {
-      await fetch("/api/terminal/stop", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: session.id })
-      });
-    }
-    try {
-      const response = await fetch("/api/terminal/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          command,
-          args,
-          env,
-          allowSudo,
-          cwd: platformInfo?.rootDir
-        })
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Unable to start terminal session.");
-      }
-
-      const nextSession = {
-        id: payload.id,
-        title,
-        status: "running",
-        minimized: false,
-        autoMinimizeOnSuccess: Boolean(autoMinimizeOnSuccess),
-        commandPreview: formatCommand(command, args),
-        section
-      };
-
-      setSession(nextSession);
-
-      if (trackCompletion) {
-        const completion = new Promise((resolve) => {
-          completionRef.current.set(payload.id, resolve);
-        });
-        return { id: payload.id, completion };
-      }
-
-      return { id: payload.id, completion: null };
-    } finally {
-      startInFlightRef.current = false;
-    }
-  };
-
-  const handleSessionToggle = (id) => {
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      return { ...current, minimized: !current.minimized };
-    });
-  };
-
-  const handleSessionStop = async (id) => {
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      if (current.status !== "running") return current;
-      return { ...current, status: "stopping" };
-    });
-    await fetch("/api/terminal/stop", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id })
-    });
-  };
-
-  const handleSessionStatus = (id, payload) => {
-    if (payload.closed) {
-      setActionStatus("Terminal connection lost. Check the process before retrying.");
-    }
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      if (payload.state === "exit" || payload.closed) {
-        const status = payload.ok ? "success" : "error";
-        const minimized = payload.ok && current.autoMinimizeOnSuccess
-          ? true
-          : current.minimized;
-        return {
-          ...current,
-          status,
-          minimized,
-          exitCode: payload.exitCode
-        };
-      }
-      return current;
-    });
-
-    if (payload.state === "exit" || payload.closed) {
-      const resolver = completionRef.current.get(id);
-      if (resolver) {
-        resolver(Boolean(payload.ok));
-        completionRef.current.delete(id);
-      }
-    }
-  };
 
   const handleSudoPrompt = (id, message) => {
     setSudoPrompt({ id, message });
@@ -324,13 +207,13 @@ export default function DeveloperEnvironment() {
   };
 
   const handleBootstrap = async () => {
-    if (!systemCommand || isBootstrapping) return;
+    if (!systemCommand || launchDisabled) return;
     setIsBootstrapping(true);
     setBootstrapStatus("Installing system prerequisites...");
     setActionStatus("");
 
     try {
-      const install = await startSession({
+      const installOk = await startSession({
         title: "System prerequisites",
         command: systemCommand.command,
         args: systemCommand.args,
@@ -341,18 +224,13 @@ export default function DeveloperEnvironment() {
         section: "system"
       });
 
-      const installOk = install.completion
-        ? await install.completion
-        : false;
-
       if (!installOk) {
         setBootstrapStatus("System prerequisites failed.");
-        setIsBootstrapping(false);
         return;
       }
 
       setBootstrapStatus("Creating conda environment...");
-      const conda = await startSession({
+      const condaOk = await startSession({
         title: "Conda environment (create)",
         command: condaCreateCommand.command,
         args: condaCreateCommand.args,
@@ -361,7 +239,6 @@ export default function DeveloperEnvironment() {
         section: "conda"
       });
 
-      const condaOk = conda.completion ? await conda.completion : false;
       if (!condaOk) {
         setBootstrapStatus("Conda environment creation failed.");
       } else {
@@ -391,7 +268,7 @@ export default function DeveloperEnvironment() {
               type="button"
               className="button"
               onClick={handleBootstrap}
-              disabled={!systemCommand || isBootstrapping}
+              disabled={!systemCommand || launchDisabled}
             >
               Bootstrap
             </button>
@@ -414,7 +291,7 @@ export default function DeveloperEnvironment() {
             type="button"
             className="button"
             onClick={handleInstallPrereqs}
-            disabled={!systemCommand}
+            disabled={!systemCommand || launchDisabled}
           >
             Install
           </button>
@@ -470,17 +347,11 @@ export default function DeveloperEnvironment() {
         )}
         {systemCommand && (
           <pre className="command-preview">
-            {formatCommand(systemCommand.command, systemCommand.args)}
+            {formatCommand(systemCommand.command, systemCommand.args, windows)}
           </pre>
         )}
-        {session && session.section === "system" && (
-          <TerminalSession
-            session={session}
-            onToggle={handleSessionToggle}
-            onStatusChange={handleSessionStatus}
-            onSudoPrompt={handleSudoPrompt}
-            onStop={handleSessionStop}
-          />
+        {terminalProps.session?.section === "system" && (
+          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
         )}
       </section>
 
@@ -494,10 +365,20 @@ export default function DeveloperEnvironment() {
             </p>
           </div>
           <div className="run-controls">
-            <button type="button" className="button" onClick={handleCreateConda}>
+            <button
+              type="button"
+              className="button"
+              disabled={launchDisabled}
+              onClick={handleCreateConda}
+            >
               Create
             </button>
-            <button type="button" className="button" onClick={handleRunConda}>
+            <button
+              type="button"
+              className="button"
+              disabled={launchDisabled}
+              onClick={handleRunConda}
+            >
               Run
             </button>
           </div>
@@ -596,19 +477,13 @@ export default function DeveloperEnvironment() {
           </label>
         </div>
         <pre className="command-preview">
-          {formatCommand(condaCreateCommand.command, condaCreateCommand.args)}
+          {formatCommand(condaCreateCommand.command, condaCreateCommand.args, windows)}
         </pre>
         <pre className="command-preview">
-          {formatCommand(condaRunCommand.command, condaRunCommand.args)}
+          {formatCommand(condaRunCommand.command, condaRunCommand.args, windows)}
         </pre>
-        {session && session.section === "conda" && (
-          <TerminalSession
-            session={session}
-            onToggle={handleSessionToggle}
-            onStatusChange={handleSessionStatus}
-            onSudoPrompt={handleSudoPrompt}
-            onStop={handleSessionStop}
-          />
+        {terminalProps.session?.section === "conda" && (
+          <TerminalSession {...terminalProps} onSudoPrompt={handleSudoPrompt} />
         )}
       </section>
 

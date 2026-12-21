@@ -4,7 +4,7 @@ import { hashOptions } from "../../hashes.js";
 import { cpuObjectives, createCommand, defaults, objectives } from "./createCommand.js";
 
 export default function UserCreate() {
-  const { windows } = usePlatform();
+  const { windows, pending } = usePlatform();
   const [values, setForm] = useState(defaults);
   const form = { ...values, shell: values.shell || (windows ? "powershell" : "posix") };
   const [copyStatus, setCopyStatus] = useState("");
@@ -13,6 +13,7 @@ export default function UserCreate() {
   const bulk = form.mode === "bulk";
   const gpu = form.algorithm === "Chm02";
   const command = createCommand(form);
+  const waitingForShell = pending && !values.shell;
 
   const update = (changes) => {
     setCopyStatus("");
@@ -52,7 +53,7 @@ export default function UserCreate() {
   };
 
   const handleRun = async () => {
-    if (command.error || running) return;
+    if (command.error || running || waitingForShell) return;
     setRunning(true);
     setResult(null);
     try {
@@ -235,7 +236,7 @@ export default function UserCreate() {
             <summary>Advanced options</summary>
             <div className="options">
               {!gpu && !form.graph && flag("jit", "Try LLVM JIT hashing")}
-              {flag("previous", "Use previous table size if cached")}
+              {form.resizes === "0" && flag("previous", "Use previous table size if cached")}
               {flag("largePages", "Try large pages for keys")}
               {form.width === "32" && flag("skipVerify", "Skip verification of presorted keys")}
             </div>
@@ -276,15 +277,16 @@ export default function UserCreate() {
         <pre className="command-preview" data-testid="command-preview">{command.preview}</pre>
         <div className="run-controls">
           <button type="button" className="button ghost" onClick={handleCopy}
-            disabled={Boolean(command.error)}>
+            disabled={waitingForShell || Boolean(command.error)}>
             Copy command
           </button>
           <button type="button" className="button" onClick={handleRun}
-            disabled={Boolean(command.error) || running}>
+            disabled={waitingForShell || Boolean(command.error) || running}>
             {running ? "Running…" : "Run locally"}
           </button>
         </div>
         <div role="status">
+          {waitingForShell && <p className="status">Detecting runner platform…</p>}
           {command.error && <p className="status">{command.error}</p>}
           {copyStatus && <p className="status">{copyStatus}</p>}
           {result?.error && <p className="status">{result.error}</p>}

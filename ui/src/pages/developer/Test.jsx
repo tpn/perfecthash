@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatCommand } from "../../command.js";
 import { usePlatform } from "../../usePlatform.js";
-import TerminalSession from "../../components/TerminalSession.jsx";
+import TerminalSession, { useTerminalSession } from "../../components/TerminalSession.jsx";
 
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
 
@@ -45,10 +45,12 @@ export default function DeveloperTest() {
   const [ctestParallel, setCtestParallel] = useState("");
   const [outputOnFailure, setOutputOnFailure] = useState(true);
   const [ctestRegex, setCtestRegex] = useState("");
-  const [session, setSession] = useState(null);
-  const [starting, setStarting] = useState(false);
   const [actionStatus, setActionStatus] = useState("");
-  const busy = starting || session?.status === "running" || session?.status === "stopping";
+  const { busy, startSession, terminalProps } = useTerminalSession({
+    platformInfo,
+    windows,
+    onError: setActionStatus
+  });
 
   useEffect(() => {
     try {
@@ -64,76 +66,13 @@ export default function DeveloperTest() {
   if (ctestParallel) ctestArgs.push("--parallel", ctestParallel);
   if (ctestRegex) ctestArgs.push("-R", ctestRegex);
 
-  const startSession = async (title, command, args) => {
-    setStarting(true);
+  const runTest = async (title, command, args) => {
     setActionStatus("");
     try {
-      const response = await fetch("/api/terminal/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ command, args, cwd: platformInfo?.rootDir })
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Unable to start terminal session.");
-      }
-
-      setSession({
-        id: payload.id,
-        title,
-        status: "running",
-        minimized: false,
-        commandPreview: formatCommand(command, args, windows)
-      });
+      await startSession({ title, command, args });
     } catch (error) {
       setActionStatus(error.message);
-    } finally {
-      setStarting(false);
     }
-  };
-
-  const handleSessionToggle = (id) => {
-    setSession((current) => {
-      if (current?.id !== id) return current;
-      return { ...current, minimized: !current.minimized };
-    });
-  };
-
-  const handleSessionStop = async (id) => {
-    setSession((current) => {
-      if (current?.id !== id || current.status !== "running") return current;
-      return { ...current, status: "stopping" };
-    });
-    try {
-      const response = await fetch("/api/terminal/stop", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id })
-      });
-      if (!response.ok) throw new Error("Unable to stop terminal session.");
-    } catch (error) {
-      setActionStatus(error.message);
-      setSession((current) => {
-        if (current?.id !== id || current.status !== "stopping") return current;
-        return { ...current, status: "running" };
-      });
-    }
-  };
-
-  const handleSessionStatus = (id, payload) => {
-    if (payload.state !== "exit" && !payload.closed) return;
-    setSession((current) => {
-      if (current?.id !== id) return current;
-      // A failed stream says nothing about the lifetime of the test process.
-      if (payload.closed) return { ...current, disconnected: true };
-      return {
-        ...current,
-        disconnected: false,
-        status: payload.ok ? "success" : "error",
-        exitCode: payload.exitCode
-      };
-    });
   };
 
   return (
@@ -158,7 +97,7 @@ export default function DeveloperTest() {
           <button
             type="button"
             className="button"
-            onClick={() => startSession("CTest", "ctest", ctestArgs)}
+            onClick={() => runTest("CTest", "ctest", ctestArgs)}
             disabled={busy || !buildDir.trim()}
           >
             Run
@@ -251,7 +190,7 @@ export default function DeveloperTest() {
               type="button"
               className="button"
               disabled={busy}
-              onClick={() => startSession("UI unit tests", "npm", uiUnitArgs)}
+              onClick={() => runTest("UI unit tests", "npm", uiUnitArgs)}
             >
               Unit
             </button>
@@ -259,7 +198,7 @@ export default function DeveloperTest() {
               type="button"
               className="button"
               disabled={busy}
-              onClick={() => startSession("UI e2e tests", "npm", uiE2EArgs)}
+              onClick={() => runTest("UI e2e tests", "npm", uiE2EArgs)}
             >
               E2E
             </button>
@@ -273,27 +212,7 @@ export default function DeveloperTest() {
         </pre>
       </section>
 
-      {session?.disconnected && (
-        <section className="panel" role="alert">
-          <p>Connection lost. Tests may still be running. Reconnect to check
-            their status or verify they stopped before reloading the page.</p>
-          <button type="button" className="button" onClick={() => setSession((current) => ({
-            ...current,
-            disconnected: false,
-            retry: (current.retry || 0) + 1
-          }))}>
-            Reconnect
-          </button>
-        </section>
-      )}
-      {session && (
-        <TerminalSession
-          session={session}
-          onToggle={handleSessionToggle}
-          onStatusChange={handleSessionStatus}
-          onStop={handleSessionStop}
-        />
-      )}
+      {terminalProps.session && <TerminalSession {...terminalProps} />}
     </div>
   );
 }
