@@ -288,6 +288,59 @@ function(perfecthash_apply_common_definitions target)
     endif()
 endfunction()
 
+# A native -march overrides the ISA selected by -mcpu.  Our libraries mix C
+# and C++, so an explicit target in either language must protect both.
+function(perfecthash_native_arch_option output)
+    set(${output} "" PARENT_SCOPE)
+    if(NOT PERFECTHASH_ENABLE_NATIVE_ARCH OR CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        return()
+    endif()
+
+    set(configs "${CMAKE_CONFIGURATION_TYPES}")
+    if(NOT configs)
+        set(configs "${CMAKE_BUILD_TYPE}")
+        if(NOT configs)
+            set(configs "__NOCONFIG__")
+        endif()
+    endif()
+
+    # Conservatively handle inherited SHELL: groups and generator expressions.
+    get_directory_property(directory_options COMPILE_OPTIONS)
+    list(FILTER directory_options INCLUDE REGEX "(^|[ \t:]|^\\$<IF:.*,)-m(cpu|arch)(=|$)")
+    if(directory_options)
+        return()
+    endif()
+
+    set(explicit_configs)
+    foreach(config IN LISTS configs)
+        string(TOUPPER "${config}" upper)
+        set(options)
+        foreach(lang IN ITEMS C CXX)
+            separate_arguments(flags NATIVE_COMMAND
+                "${CMAKE_${lang}_COMPILER_ARG1} ${CMAKE_${lang}_FLAGS} ${CMAKE_${lang}_FLAGS_${upper}}")
+            list(APPEND options ${flags})
+        endforeach()
+        # Ignore options forwarded to other tools, such as -Wa,-march=...
+        list(FILTER options INCLUDE REGEX "^(/clang:)?-m(cpu|arch)(=|$)")
+        if(options)
+            list(APPEND explicit_configs "${config}")
+        endif()
+    endforeach()
+
+    if("${explicit_configs}" STREQUAL "${configs}")
+        return()
+    endif()
+    set(flag "-march=native")
+    if(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set(flag "/clang:${flag}")
+    endif()
+    if(explicit_configs)
+        list(JOIN explicit_configs "," excluded)
+        set(flag "$<$<NOT:$<CONFIG:${excluded}>>:${flag}>")
+    endif()
+    set(${output} "${flag}" PARENT_SCOPE)
+endfunction()
+
 function(perfecthash_apply_common_settings target)
     perfecthash_apply_common_definitions(${target})
 
@@ -372,8 +425,9 @@ function(perfecthash_apply_common_settings target)
             PRIVATE
             $<$<COMPILE_LANGUAGE:C>:-Wno-incompatible-pointer-types>
         )
-        if(PERFECTHASH_ENABLE_NATIVE_ARCH)
-            target_compile_options(${target} PRIVATE -march=native)
+        perfecthash_native_arch_option(native_arch)
+        if(native_arch)
+            target_compile_options(${target} PRIVATE "${native_arch}")
         endif()
         if(CMAKE_C_COMPILER_ID MATCHES Clang)
             target_compile_options(

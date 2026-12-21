@@ -2867,15 +2867,13 @@ endif()
 
 set(PERFECTHASH_HAS_ARM64_SVE2_BITPERM FALSE CACHE INTERNAL "SVE2 BitPerm kernel compiled" FORCE)
 if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
+    perfecthash_native_arch_option(_ph_sve2_native_arch_flag)
     if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
         set(_ph_sve2_kernel_flags "")
-        set(_ph_sve2_native_arch_flag "")
     elseif(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         set(_ph_sve2_kernel_flags "/clang:-march=armv8-a+sve2-bitperm" "/clang:-msve-vector-bits=scalable")
-        set(_ph_sve2_native_arch_flag "/clang:-march=native")
     else()
         set(_ph_sve2_kernel_flags "-march=armv8-a+sve2-bitperm" "-msve-vector-bits=scalable")
-        set(_ph_sve2_native_arch_flag "-march=native")
     endif()
     set(_ph_try_configs "")
     if(CMAKE_CONFIGURATION_TYPES)
@@ -2940,7 +2938,7 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
     )
 
     set(_ph_sve2_probe_fingerprint
-        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_C_STANDARD_LIBRARIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${PERFECTHASH_ENABLE_NATIVE_ARCH}|${_ph_sve2_kernel_flags}|probe:${_ph_sve2_probe_code_sha256}|env:${_ph_sve2_env_sha256}${_ph_sve2_cfg_flags_sig}"
+        "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_ARG1}|${CMAKE_C_COMPILER_LAUNCHER}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN}|${CMAKE_C_STANDARD_INCLUDE_DIRECTORIES}|${CMAKE_C_STANDARD_LIBRARIES}|${CMAKE_SYSROOT}|${CMAKE_SYSROOT_COMPILE}|${CMAKE_SYSROOT_LINK}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}|${CMAKE_CONFIGURATION_TYPES}|${_ph_sve2_native_arch_flag}|${_ph_sve2_kernel_flags}|probe:${_ph_sve2_probe_code_sha256}|env:${_ph_sve2_env_sha256}${_ph_sve2_cfg_flags_sig}"
     )
     unset(_ph_sve2_env_sha256)
     unset(_ph_sve2_probe_code_sha256)
@@ -2993,9 +2991,7 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
             "endif()\n"
             "project(PhSve2Probe LANGUAGES C)\n"
             "add_library(ph_sve2_probe OBJECT sve2_probe.c)\n"
-            "if(PH_ENABLE_NATIVE_ARCH AND NOT \"${_ph_sve2_native_arch_flag}\" STREQUAL \"\")\n"
-            "    target_compile_options(ph_sve2_probe PRIVATE \"${_ph_sve2_native_arch_flag}\")\n"
-            "endif()\n"
+            "target_compile_options(ph_sve2_probe PRIVATE \"${_ph_sve2_native_arch_flag}\")\n"
             "if(NOT \"${_ph_sve2_kernel_flags}\" STREQUAL \"\")\n"
             "    set_source_files_properties(sve2_probe.c PROPERTIES\n"
             "        COMPILE_OPTIONS \"${_ph_sve2_kernel_flags}\"\n"
@@ -3054,7 +3050,6 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
             unset(_ph_sve2_cfg_ok)
             set(_ph_try_cmake_flags
                 "-DPH_PROBE_CFG_CACHE=${_ph_cfg_cache_cmake}"
-                "-DPH_ENABLE_NATIVE_ARCH=${PERFECTHASH_ENABLE_NATIVE_ARCH}"
                 "-DCMAKE_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}"
                 "-DCMAKE_SYSTEM_PROCESSOR=${CMAKE_SYSTEM_PROCESSOR}"
             )

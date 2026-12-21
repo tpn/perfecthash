@@ -1477,6 +1477,18 @@ if(IS_DIRECTORY "${ph_console_cmake}" AND IS_DIRECTORY "${ph_sqlite_cmake}")
     endforeach()
 endif()
 
+if(NOT MSVC AND NOT CMAKE_CROSSCOMPILING AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+    add_test(
+        NAME perfecthash.cmake.native_arch
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cmake_native_arch.py
+            ${CMAKE_COMMAND}
+            ${PERFECTHASH_ROOT_DIR}
+            ${CMAKE_C_COMPILER}
+            ${CMAKE_CXX_COMPILER}
+            "${CMAKE_GENERATOR}"
+    )
+endif()
+
 if(NOT PERFECTHASH_IS_EMSCRIPTEN)
     add_test(
         NAME perfecthash.cmake.pgo_options

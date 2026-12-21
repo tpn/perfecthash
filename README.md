@@ -302,8 +302,19 @@ cmake -S . -B build -G"Ninja Multi-Config"
 cmake --build build --config Release
 cmake --build build --config Debug
 ```
-Note: the default build enables `-march=native` for required SIMD intrinsics.
-Use `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` if you need a portable binary.
+
+By default, PerfectHash adds `-march=native` on supported compilers. An
+explicit `-mcpu=` or `-march=` in the C or C++ flags suppresses that default
+for both languages in the affected configuration. This includes flags
+that CMake picks up from `CFLAGS` and `CXXFLAGS` on the first configure.
+
+When building for another CPU, set both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`
+to target it. For example,
+use `-DCMAKE_C_FLAGS=-mcpu=cortex-a78ae -DCMAKE_CXX_FLAGS=-mcpu=cortex-a78ae`
+when building for Jetson Orin on another Arm host.
+
+Use `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` to disable native defaults without
+specifying a CPU. Explicit CPU flags leave CUDA architecture selection unchanged.
 
 Build profile examples:
 
