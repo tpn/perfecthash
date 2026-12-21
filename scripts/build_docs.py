@@ -412,13 +412,17 @@ def main() -> int:
         print(f"Synced {target.relative_to(REPO_ROOT)}")
         return 0
 
-    if not args.check_only:
-        build_site(
-            args.output,
-            site_url=args.site_url,
-            cname=args.cname or None,
-        )
-    check_site(args.output)
+    try:
+        if not args.check_only:
+            build_site(
+                args.output,
+                site_url=args.site_url,
+                cname=args.cname or None,
+            )
+        check_site(args.output)
+    except (ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     print(f"Verified PerfectHash docs site at {args.output}")
     return 0
 

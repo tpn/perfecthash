@@ -177,6 +177,27 @@ def test_invalid_inputs_raise_value_error() -> None:
         advise_configuration(preset="does-not-exist")
     with pytest.raises(ValueError, match="Invalid value"):
         advise_configuration(answers={"lifecycle": "quantum-teleport"})
+    with pytest.raises(ValueError, match="key_count must be between"):
+        advise_configuration(key_count=0)
+    with pytest.raises(ValueError, match="key_count must be between"):
+        advise_configuration(key_count=5_000_000_000)
+
+
+def test_committed_advisor_js_catalog_is_in_sync() -> None:
+    raw = json.loads(
+        (REPO_ROOT / "python" / "perfecthash" / "advisor_data.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expected = (
+        "// Auto-generated from advisor_data.json by scripts/build_docs.py.\n"
+        "// Run `python3 scripts/build_docs.py --sync-only` after updates.\n"
+        f"globalThis.PERFECTHASH_ADVISOR_CATALOG = {json.dumps(raw, indent=2)};\n"
+    )
+    actual = (REPO_ROOT / "docs" / "guide" / "assets" / "advisor-data.js").read_text(
+        encoding="utf-8"
+    )
+    assert actual == expected
 
 
 def test_cli_advise_json_and_schema() -> None:
@@ -249,6 +270,22 @@ def test_javascript_engine_matches_python_engine() -> None:
                 "key_domain": "u32-with-zero",
             },
             "key_count": 2048,
+        },
+        {
+            "answers": {
+                "lifecycle": "offline-codegen",
+                "membership": "checked-exact",
+                "key_domain": "u32-nonzero",
+            },
+            "key_count": 160,
+        },
+        {
+            "answers": {
+                "lifecycle": "offline-codegen",
+                "membership": "guaranteed-member",
+                "key_domain": "u128-wide",
+            },
+            "key_count": 300,
         },
     ]
     cases = preset_cases + extra_cases

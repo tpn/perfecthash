@@ -330,8 +330,8 @@ def advise_configuration(
             unanswered.append(q_id)
 
     if key_count is not None:
-        if key_count < 1:
-            raise ValueError("key_count must be >= 1")
+        if key_count < 1 or key_count > 4_294_967_295:
+            raise ValueError("key_count must be between 1 and 4,294,967,295")
         effective_count = key_count
         if "key_count_band" not in provided:
             resolved["key_count_band"] = _band_for_count(effective_count)
@@ -357,7 +357,7 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
-    checked = membership == "checked-exact" or is_string or key_domain == "u128-wide"
+    checked = membership == "checked-exact" or is_string
 
     notes: list[AdvisorNote] = []
     rationale: list[str] = []
@@ -370,14 +370,12 @@ def advise_configuration(
                 severity="info",
                 code="wide-projection-verify",
                 message=(
-                    "128-bit projections map only the build set injectively; "
-                    "non-members can collide under PhDownsizeKeys128, so keep "
-                    "full 128-bit verification whenever inputs are not "
-                    "strictly closed."
+                    "Unchecked 128-bit projections assume every queried key "
+                    "belongs to the build set; select Exact Membership "
+                    "whenever non-members or aliases can arrive."
                 ),
             )
         )
-        checked = membership == "checked-exact"
 
     if is_string and membership == "guaranteed-member":
         notes.append(
@@ -910,10 +908,13 @@ def _format_bytes(num_bytes: int) -> str:
     if num_bytes < 1024:
         return f"{num_bytes} B"
     if num_bytes < 1024 * 1024:
-        return f"{num_bytes / 1024.0:.1f} KiB"
+        kib = math.floor((num_bytes / 1024.0) * 10.0 + 0.5) / 10.0
+        return f"{kib:.1f} KiB"
     if num_bytes < 1024 * 1024 * 1024:
-        return f"{num_bytes / (1024.0 * 1024.0):.2f} MiB"
-    return f"{num_bytes / (1024.0 * 1024.0 * 1024.0):.2f} GiB"
+        mib = math.floor((num_bytes / (1024.0 * 1024.0)) * 100.0 + 0.5) / 100.0
+        return f"{mib:.2f} MiB"
+    gib = math.floor((num_bytes / (1024.0 * 1024.0 * 1024.0)) * 100.0 + 0.5) / 100.0
+    return f"{gib:.2f} GiB"
 
 
 def _build_snippets(

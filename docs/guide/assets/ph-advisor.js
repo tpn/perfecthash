@@ -111,9 +111,16 @@
 
   function formatBytes(numBytes) {
     if (numBytes < 1024) return `${numBytes} B`;
-    if (numBytes < 1024 * 1024) return `${(numBytes / 1024).toFixed(1)} KiB`;
-    if (numBytes < 1024 * 1024 * 1024) return `${(numBytes / (1024 * 1024)).toFixed(2)} MiB`;
-    return `${(numBytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+    if (numBytes < 1024 * 1024) {
+      const kib = Math.floor((numBytes / 1024) * 10 + 0.5) / 10;
+      return `${kib.toFixed(1)} KiB`;
+    }
+    if (numBytes < 1024 * 1024 * 1024) {
+      const mib = Math.floor((numBytes / (1024 * 1024)) * 100 + 0.5) / 100;
+      return `${mib.toFixed(2)} MiB`;
+    }
+    const gib = Math.floor((numBytes / (1024 * 1024 * 1024)) * 100 + 0.5) / 100;
+    return `${gib.toFixed(2)} GiB`;
   }
 
   function formatInt(n) {
@@ -449,7 +456,16 @@
 
     let effectiveCount;
     if (input.key_count != null) {
-      effectiveCount = Math.max(1, Math.floor(Number(input.key_count)));
+      const parsedCount = Number(input.key_count);
+      if (
+        !Number.isFinite(parsedCount) ||
+        !Number.isInteger(parsedCount) ||
+        parsedCount < 1 ||
+        parsedCount > 4294967295
+      ) {
+        throw new Error("key_count must be an integer between 1 and 4,294,967,295");
+      }
+      effectiveCount = parsedCount;
       if (!Object.prototype.hasOwnProperty.call(provided, "key_count_band")) {
         resolved.key_count_band = bandForCount(effectiveCount);
       }
@@ -467,7 +483,7 @@
 
     const isCuda = platform === "cuda" || lifecycle === "gpu-device" || host_language === "cuda-cpp";
     const isString = key_domain === "byte-strings" || key_domain === "string-prefixes";
-    let checked = membership === "checked-exact" || isString || key_domain === "u128-wide";
+    const checked = membership === "checked-exact" || isString;
 
     const notes = [];
     const rationale = [];
@@ -479,9 +495,8 @@
         severity: "info",
         code: "wide-projection-verify",
         message:
-          "128-bit projections map only the build set injectively; non-members can collide under PhDownsizeKeys128, so keep full 128-bit verification whenever inputs are not strictly closed.",
+          "Unchecked 128-bit projections assume every queried key belongs to the build set; select Exact Membership whenever non-members or aliases can arrive.",
       });
-      checked = membership === "checked-exact";
     }
 
     if (isString && membership === "guaranteed-member") {
@@ -991,8 +1006,11 @@
         }
       }
       const kParam = params.get("keys");
-      if (kParam && !Number.isNaN(Number(kParam)) && Number(kParam) >= 1) {
-        state.key_count = Math.floor(Number(kParam));
+      if (kParam !== null && kParam !== "") {
+        const kNum = Number(kParam);
+        if (Number.isFinite(kNum) && kNum >= 1 && kNum <= 4294967295) {
+          state.key_count = Math.floor(kNum);
+        }
       }
       const mParam = params.get("mode");
       if (mParam === "wizard" || mParam === "presets" || mParam === "matrix") {
@@ -1680,7 +1698,10 @@
     });
 
     q("[data-key-input]").addEventListener("change", (ev) => {
-      const v = Math.max(1, Math.floor(Number(ev.target.value) || 1));
+      const raw = Number(ev.target.value);
+      const v = Number.isFinite(raw)
+        ? Math.min(4294967295, Math.max(1, Math.floor(raw)))
+        : state.key_count;
       state.preset = null;
       state.key_count = v;
       state.answers.key_count_band = bandForCount(v);

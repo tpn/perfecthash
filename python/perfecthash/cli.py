@@ -591,6 +591,7 @@ def advise(
         typer.Option(
             "--key-count",
             min=1,
+            max=4_294_967_295,
             help="Exact expected distinct key count for footprint/cache sizing.",
         ),
     ] = None,
