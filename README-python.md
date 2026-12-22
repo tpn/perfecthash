@@ -149,8 +149,9 @@ returns that same buffer and writes only the first `len(probes)` slots.
   as uint32 for output. Slice the buffer to the intended elements first.
 - Read-only inputs work. Keep buffers separate and stable during the call.
   Finish all queries before closing the table. Other integer iterables are
-  validated and packed once. For compatibility, each element of a `bytes`
-  or `bytearray` input is one key. NumPy and PyArrow are optional.
+  validated and packed once. For compatibility, each element of a `bytes`,
+  `bytearray`, byte-sized `array` or byte-sized `memoryview` input is one key.
+  NumPy and PyArrow are optional.
 - Slots are table indexes. Chm01 with `preserve_order=True` returns input
   positions. CompactPilot assigns its own permutation. Chm01 requires
   64-bit keys to downsize to 32 bits. Use `algorithm="pilot_mphf"` for

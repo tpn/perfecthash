@@ -74,7 +74,13 @@ def _coerce_key_array(
 ) -> tuple[KeyArray, int, tuple[int, ...] | None]:
     width = key_size_bytes
     snapshot = None
-    if isinstance(keys, Buffer) and not isinstance(keys, (bytes, bytearray)):
+    # Preserve the original iterable-of-integers meaning of byte sequences,
+    # including byte arrays and their views. Arrow uses raw packed storage.
+    if (
+        isinstance(keys, Buffer)
+        and not isinstance(keys, (bytes, bytearray))
+        and not (isinstance(keys, (array, memoryview)) and keys.itemsize == 1)
+    ):
         view = _uint_view(keys, width)
     else:
         maximum = (1 << (8 * width)) - 1
@@ -132,23 +138,23 @@ class IndexBatch:
         self, keys: Keys, out: Buffer | None, *, exact: bool = False
     ) -> tuple[list[int] | Buffer, int]:
         self._ensure_open()
+        if out is not None:
+            view = _uint_view(out, 4)
+            if view.readonly:
+                raise ValueError("output buffer must be writable")
+            if view and ctypes.addressof(ctypes.c_uint32.from_buffer(view)) % 4:
+                raise ValueError("unaligned uint32 output")
         source, count, _ = _coerce_key_array(
             keys, key_size_bytes=self.key_size_bytes, allow_empty=True
         )
         if out is None:
             allocated = array("I", [0]) * count
             view = memoryview(allocated)
-        else:
-            view = _uint_view(out, 4)
-        if view.readonly:
-            raise ValueError("output buffer must be writable")
         if len(view) < count:
             raise ValueError(f"output buffer too small: need {count} elements")
         if count:
             dest = (ctypes.c_uint32 * count).from_buffer(view)
             src, dst = ctypes.addressof(source), ctypes.addressof(dest)
-            if dst % 4:
-                raise ValueError("unaligned uint32 output")
             if src < dst + ctypes.sizeof(dest) and dst < src + ctypes.sizeof(source):
                 raise ValueError("input and output buffers must not overlap")
             self._ensure_open()

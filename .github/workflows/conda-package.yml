@@ -93,6 +93,14 @@ jobs:
           cmp conda/recipe/build-python.sh "$staged/build-python.sh"
           conda-build "$staged" -m conda/recipe/conda_build_config.yaml --output
 
+      - name: Build and test the pinned staged archive
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash -l {0}
+        run: |
+          conda-build conda/staged-recipes/recipes/perfecthash \
+            -m conda/recipe/conda_build_config.yaml --no-anaconda-upload \
+            --croot "$RUNNER_TEMP/staged-build" --output-folder "$RUNNER_TEMP/staged-out"
+
       - name: Render output package list
         shell: bash -l {0}
         run: |

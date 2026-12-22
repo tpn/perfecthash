@@ -55,9 +55,12 @@ def repair_wheel(wheel: Path, dist_dir: Path, version: str) -> Path:
             ]
         )
     elif sys.platform == "darwin":
-        target = os.environ["MACOSX_DEPLOYMENT_TARGET"]
-        major, minor = (target + ".0").split(".")[:2]
-        tag = f"macosx_{int(major)}_{int(minor)}_{arch}"
+        target = os.environ.get("MACOSX_DEPLOYMENT_TARGET")
+        if target not in {"14", "14.0", "14.0.0"}:
+            raise SystemExit(
+                "macOS release wheels require MACOSX_DEPLOYMENT_TARGET=14.0"
+            )
+        tag = f"macosx_14_0_{arch}"
         run(["delocate-wheel", "--require-archs", arch, *output])
     elif sys.platform == "win32":
         tag = "win_amd64"
@@ -155,6 +158,8 @@ assert binary and binary.is_relative_to(package_native_root())
 result = subprocess.run(
     [binary], env=_augment_subprocess_env(), capture_output=True, timeout=60
 )
+# PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS. POSIX keeps the low byte.
+assert result.returncode == (0xE0040349 if sys.platform == "win32" else 0x49), result
 assert b"PerfectHashCreate.exe Usage:" in result.stdout + result.stderr, result
 keys = array("I", range(1, 34))
 out = array("I", [0]) * len(keys)

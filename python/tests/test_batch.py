@@ -51,14 +51,19 @@ def test_batch_slots_and_misses(algorithm: str, bits: int) -> None:
 
 
 @pytest.mark.parametrize("bits", [32, 64])
+@pytest.mark.parametrize("compact_pilot", [False, True])
 def test_single_native_call_without_copies(
-    bits: int, monkeypatch: pytest.MonkeyPatch
+    bits: int, compact_pilot: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     keys = np.arange(1, 8196, 2, dtype=np.uint32 if bits == 32 else np.uint64)
     out = np.empty(keys.size, dtype=np.uint32)
     with build_jit_table(
-        keys, key_size_bytes=4 if bits == 32 else 8, preserve_order=True
+        keys,
+        key_size_bytes=4 if bits == 32 else 8,
+        compact_pilot=compact_pilot,
+        preserve_order=not compact_pilot,
     ) as table:
+        expected = np.array([table.index(int(key)) for key in keys], dtype=np.uint32)
         keys.flags.writeable = False
         for query, name in (
             (table.index_many, f"PhOnlineJitIndex{bits}Batch"),
@@ -72,7 +77,7 @@ def test_single_native_call_without_copies(
             args = native.call_args.args
             assert ctypes.cast(args[1], ctypes.c_void_p).value == keys.ctypes.data
             assert ctypes.cast(args[-1], ctypes.c_void_p).value == out.ctypes.data
-            np.testing.assert_array_equal(out, np.arange(keys.size))
+            np.testing.assert_array_equal(out, expected)
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -81,16 +86,27 @@ def test_pilot_deep_prefetch_flag(
 ) -> None:
     library, path = jit._load_jit_library()
     monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
-    compile_table = Mock(wraps=library.PhOnlineJitCompileTableEx)
-    monkeypatch.setattr(library, "PhOnlineJitCompileTableEx", compile_table)
+    compile_table = library.PhOnlineJitCompileTableEx
+    attempts: list[tuple[bool, int]] = []
+
+    def record_compile(*args: object) -> int:
+        flags = args[5]
+        assert isinstance(flags, ctypes.c_uint32)
+        deep = bool(flags.value & jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH)
+        result = int(compile_table(*args))
+        attempts.append((deep, result))
+        return result
+
+    monkeypatch.setattr(library, "PhOnlineJitCompileTableEx", record_compile)
 
     with build_table(
         range(1, 258), algorithm="pilot_mphf", deep_prefetch_batch=enabled
     ) as table:
-        flags = compile_table.call_args_list[0].args[5].value
-        assert (
-            bool(flags & jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH) is enabled
-        )
+        if enabled and attempts[0][1] < 0:
+            # The CPU or executable mapping policy can rule out D32.
+            assert attempts[0][0] and attempts[1:] == [(False, 0)]
+        else:
+            assert attempts == [(enabled, 0)]
         assert table.lookup_exact_many([1, 258]) == [table.index(1), 0xFFFFFFFF]
 
 
@@ -134,8 +150,30 @@ def test_exact_opt_out_and_legacy_index(monkeypatch: pytest.MonkeyPatch) -> None
         assert online.index_many(keys) == [online.index(k) for k in keys]
 
 
-@pytest.mark.parametrize("keys", [bytes(range(1, 34)), bytearray(range(1, 34))])
-def test_byte_iterables(keys: bytes | bytearray) -> None:
+def test_invalid_output_does_not_consume_keys() -> None:
+    with build_table(range(1, 34)) as table:
+        for query in (table.index_many, table.lookup_exact_many):
+            for out in (
+                memoryview(array("I", [0])).toreadonly(),
+                memoryview(array("f", [0])),
+                memoryview(bytearray(5))[1:].cast("I"),
+            ):
+                keys = iter([7])
+                with pytest.raises(ValueError):
+                    query(keys, out=out)
+                assert next(keys) == 7
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        bytes(range(1, 34)),
+        bytearray(range(1, 34)),
+        array("B", range(1, 34)),
+        memoryview(bytes(range(1, 34))),
+    ],
+)
+def test_byte_iterables(keys: bytes | bytearray | array[int] | memoryview) -> None:
     with build_table(keys, preserve_order=True) as table:
         assert table.index_many(keys) == list(range(len(keys)))
         assert table.lookup_exact_many(keys) == list(range(len(keys)))
@@ -156,10 +194,12 @@ def test_pilot_legacy_prefetch(error: int, monkeypatch: pytest.MonkeyPatch) -> N
     library, path = jit._load_jit_library()
     monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
     compile_table = library.PhOnlineJitCompileTableEx
+    attempts: list[int] = []
 
     def legacy(*args: object) -> int:
         flags = args[5]
         assert isinstance(flags, ctypes.c_uint32)
+        attempts.append(flags.value)
         if flags.value & jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH:
             return error
         assert flags.value == jit.PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH
@@ -168,7 +208,15 @@ def test_pilot_legacy_prefetch(error: int, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(library, "PhOnlineJitCompileTableEx", legacy)
     monkeypatch.setattr(library, "PhOnlineJitPrepareExactEntries", None, raising=False)
     with build_jit_table(range(1, 258), compact_pilot=True, prefetch=True) as table:
-        assert table.effective_vector_width == 16
+        prefetch = jit.PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH
+        assert attempts == [
+            prefetch | jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
+            prefetch,
+        ]
+        if table.effective_backend_id == jit.PH_ONLINE_JIT_BACKEND_AUTO:
+            assert table.effective_vector_width == 1
+        else:
+            assert table.effective_vector_width == 16
         assert table.lookup_exact_many([1, 258]) == [table.index(1), 0xFFFFFFFF]
 
 

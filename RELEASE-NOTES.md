@@ -62,6 +62,11 @@
   tree no longer bundles IACA, pdbex, timemem or deviceQuery.
 - Native archives, CMake installs, Python distributions and conda packages
   include `THIRD-PARTY-NOTICES.md` alongside the project license.
+- Python table construction and batch queries now reject misaligned,
+  non-contiguous, signed or incorrectly sized typed buffers. Use an aligned
+  native uint32 or uint64 buffer matching the table, or pass an iterable
+  of Python integers. Byte sequences and byte-sized Python arrays and
+  memoryviews retain their one-key-per-element behavior.
 - CUDA `Chm02` can screen wider batches during long FastRange searches
   on small graphs when the first solution wins and coverage is skipped.
   A single search using two to eight GPUs can now screen up to 128

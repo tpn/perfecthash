@@ -68,7 +68,7 @@ jobs:
         run: |
           version="${RELEASE_VERSION#v}"
           dist="out/release/$version/full/linux-${{ matrix.arch }}/dist"
-          mkdir -p "$RUNNER_TEMP/wheel"
+          mkdir -p "$RUNNER_TEMP/wheel" "$dist"
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
             -v "$RUNNER_TEMP/wheel:/work" \
             "quay.io/pypa/manylinux_2_28_$(uname -m)" \
@@ -135,10 +135,12 @@ jobs:
         if: env.RELEASE_PROFILE == 'full'
         shell: bash -l {0}
         run: |
+          set -euo pipefail
           release_version="${RELEASE_VERSION#v}"
           platform="macos-${{ matrix.arch }}"
           native_root="${GITHUB_WORKSPACE}/out/release/${release_version}/${RELEASE_PROFILE}/${platform}/install"
           dist_dir="${GITHUB_WORKSPACE}/out/release/${release_version}/${RELEASE_PROFILE}/${platform}/dist"
+          test -f "$native_root/lib/libPerfectHashLLVM.dylib"
           micromamba run -n "${{ matrix.env_name }}" env MACOSX_DEPLOYMENT_TARGET="$WHEEL_MACOS_TARGET" python scripts/build-python-release.py \
             --version "${release_version}" \
             --native-root "${native_root}" \

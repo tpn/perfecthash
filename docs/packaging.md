@@ -44,7 +44,8 @@ selection, CLI, Python version and batch lookup using `array('I')`.
 dispatch and `v*` tag pushes. It compares both recipes' scripts, renders both
 recipes and builds the local multi-output recipe. Pull requests use the
 checkout. Tag builds fetch the corresponding GitHub archive and supply its URL
-and SHA256 to the recipe.
+and SHA256 to the recipe. Manual dispatch also builds and tests the pinned
+staged archive in a separate output directory.
 
 Optional Anaconda.org uploads use `ANACONDA_API_TOKEN` only on tag builds.
 The default target is `--user perfecthash --label main --skip-existing`.
@@ -85,7 +86,10 @@ and packaging. On macOS and Windows, pass `--repair-wheel --smoke-test-wheel`
 to `scripts/build-python-release.py` with the installed native prefix.
 All three platforms verify the filename and internal wheel tag, install
 in a fresh environment, exercise `ph --help` and `ph create --dry-run`,
-and test native batch queries.
+launch the bundled native CLI and test native batch queries. Linux and
+macOS builds require the LLVM plugin. The Windows build uses LLVM when
+the native toolchain provides it. Each wheel must load any plugin included
+in the native installation.
 
 Linux x86-64 also produces a source distribution for the GitHub release.
 It requires a separately installed native runtime. Only repaired wheels
