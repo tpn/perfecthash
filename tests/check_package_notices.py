@@ -45,10 +45,8 @@ add_subdirectory("${PERFECTHASH_SOURCE}" perfecthash)
                 ],
                 check=True,
             )
-            subprocess.run(
-                ["cmake", "--build", build, "--target", "PerfectHashOnlineCore"],
-                check=True,
-            )
+            # The install includes the SDK archives as well as the core.
+            subprocess.run(["cmake", "--build", build], check=True)
             subprocess.run(["cmake", "--install", build], check=True)
             self.assertEqual(
                 (prefix / parent / "LICENSE").read_bytes(), b"Parent license"
