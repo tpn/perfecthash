@@ -228,7 +228,7 @@ set(Source_Files
     "PerfectHashOnlineCreate.c"
     "PerfectHashOnlineJit.c"
     "PerfectHashOnlineRawdog.c"
-    "PilotMphf.c"
+    "PilotMphf.cpp"
     "PerfectHashNames.c"
     "PerfectHashPath.c"
     "PerfectHashPrimes.c"
@@ -2883,6 +2883,18 @@ if(WIN32)
     list(APPEND LLVM_SOURCE_FILES "PerfectHashLLVM.def")
 endif()
 
+set_source_files_properties(
+    "PilotMphf.cpp"
+    PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-fno-exceptions;-fno-rtti>$<$<CXX_COMPILER_ID:MSVC>:/EHs-c-;/GR-;/Zc:threadSafeInit->"
+)
+if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # clang-cl rejects bare GNU flags under /WX.  Its /GR- still leaves
+    # __cpp_rtti enabled, so pass -fno-rtti through the driver.
+    set_property(SOURCE "PilotMphf.cpp" PROPERTY COMPILE_OPTIONS
+        /EHs-c- /clang:-fno-rtti /Zc:threadSafeInit-)
+endif()
+
 if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_X86_64)
     #
     # Only AVX2 is enabled for the whole file; the AVX-512 routines enable
@@ -3496,6 +3508,20 @@ perfecthash_apply_common_settings(${online_target})
 perfecthash_apply_common_settings(${online_static_target})
 perfecthash_apply_common_settings(${online_core_target})
 perfecthash_apply_common_settings(${online_core_static_target})
+
+if(MSVC)
+    # Only PilotMphf.cpp uses C++ in these Windows targets.  Keep the
+    # common /TC option on C sources to avoid conflicting with /TP.
+    foreach(ph_pilot_target IN ITEMS
+            ${target} ${online_target} ${online_static_target}
+            ${online_core_target} ${online_core_static_target})
+        get_target_property(ph_pilot_options ${ph_pilot_target} COMPILE_OPTIONS)
+        list(TRANSFORM ph_pilot_options REPLACE
+            "^/TC$" "$<$<COMPILE_LANGUAGE:C>:/TC>")
+        set_property(TARGET ${ph_pilot_target} PROPERTY COMPILE_OPTIONS
+            "${ph_pilot_options}")
+    endforeach()
+endif()
 
 if(TARGET ${llvm_target})
     set_property(TARGET ${llvm_target} PROPERTY PERFECTHASH_SKIP_RUNTIME_LIBS TRUE)

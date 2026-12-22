@@ -88,7 +88,7 @@
     <ClCompile Include="ChmOnline01RawDogEmit.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="PilotMphf.c">
+    <ClCompile Include="PilotMphf.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="PerfectHashTls.c">
