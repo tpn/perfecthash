@@ -5095,10 +5095,10 @@ static
 HRESULT
 GraphFinalizeCandidate(
     _Inout_ PGRAPH Graph,
-    _Inout_ PBOOLEAN Deferred,
+    _In_ BOOLEAN Deferred,
     _In_ BOOLEAN Winner,
     _In_ BOOLEAN Equal,
-    _Out_ PULONGLONG ElapsedMilliseconds
+    _Out_ PBOOLEAN Notify
     )
 /*++
 
@@ -5117,10 +5117,17 @@ Routine Description:
     PENDPOINT_SCRATCH_STATE State;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
 
-    if (*Deferred &&
-        (Winner || EventEnabledGraphFoundEvent() ||
-         (Equal && (EventEnabledGraphFoundEqualBestEvent() ||
-                    EventEnabledGraphMemoryCoverageCacheLineCountsEvent())))) {
+    //
+    // Decide once whether to prepare and report this candidate.  A
+    // provider attaching after this point must not see a graph that
+    // skipped assignment or elapsed-time sampling.
+    //
+
+    *Notify = (Winner || EventEnabledGraphFoundEvent() ||
+               (Equal &&
+                (EventEnabledGraphFoundEqualBestEvent() ||
+                 EventEnabledGraphMemoryCoverageCacheLineCountsEvent())));
+    if (Deferred && *Notify) {
         Result = Graph->Vtbl->Assign(Graph);
         if (FAILED(Result)) {
             return Result;
@@ -5150,22 +5157,10 @@ Routine Description:
             State->ReuseSummary = FALSE;
             State->StagedWindowMean = 0.0;
         }
-        *Deferred = FALSE;
     }
 
     if (Winner && !Graph->SolvedTime.AsULongLong) {
-        Result = GraphCaptureSolvedTime(Graph);
-        if (FAILED(Result)) {
-            return Result;
-        }
-    }
-
-    *ElapsedMilliseconds = 0;
-    if (Winner ||
-        (!*Deferred && (EventEnabledGraphFoundEvent() ||
-                        (Equal && EventEnabledGraphFoundEqualBestEvent())))) {
-        *ElapsedMilliseconds = GetTickCount64() -
-                               Graph->Context->StartMilliseconds;
+        return GraphCaptureSolvedTime(Graph);
     }
     return S_OK;
 }
@@ -5246,6 +5241,7 @@ Return Value:
 {
     HRESULT Result;
     BOOLEAN HasLimit = FALSE;
+    BOOLEAN Notify;
     BOOLEAN RankingClosed = FALSE;
     BOOLEAN IsLowestComparator = FALSE;
     BOOLEAN FoundBestGraph = FALSE;
@@ -5446,14 +5442,16 @@ End:
     }
 
     Result = GraphFinalizeCandidate(Graph,
-                                    &Deferred,
+                                    Deferred,
                                     FoundBestGraph,
                                     FoundEqualBestGraph,
-                                    &ElapsedMilliseconds);
+                                    &Notify);
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         return Result;
     }
+    ElapsedMilliseconds = (Notify ?
+                           GetTickCount64() - Context->StartMilliseconds : 0);
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
@@ -5915,12 +5913,7 @@ SkipComparatorCheck:
         Result = PH_S_GRAPH_SOLVING_STOPPED;
     }
 
-    //
-    // A provider attached after arbitration must never see an unassigned
-    // graph.  No winner can reach this point with assignment deferred.
-    //
-
-    if (Deferred) {
+    if (!Notify) {
         ASSERT(!FoundBestGraph);
         return Result;
     }
@@ -9235,6 +9228,7 @@ Return Value:
 {
     HRESULT Result;
     BOOLEAN HasLimit = FALSE;
+    BOOLEAN Notify;
     BOOLEAN RankingClosed = FALSE;
     BOOLEAN IsLowestComparator = FALSE;
     BOOLEAN FoundBestGraph = FALSE;
@@ -9434,14 +9428,16 @@ End:
     }
 
     Result = GraphFinalizeCandidate(Graph,
-                                    &Deferred,
+                                    Deferred,
                                     FoundBestGraph,
                                     FoundEqualBestGraph,
-                                    &ElapsedMilliseconds);
+                                    &Notify);
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         return Result;
     }
+    ElapsedMilliseconds = (Notify ?
+                           GetTickCount64() - Context->StartMilliseconds : 0);
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
@@ -9897,12 +9893,7 @@ SkipComparatorCheck:
         Result = PH_S_GRAPH_SOLVING_STOPPED;
     }
 
-    //
-    // A provider attached after arbitration must never see an unassigned
-    // graph.  No winner can reach this point with assignment deferred.
-    //
-
-    if (Deferred) {
+    if (!Notify) {
         ASSERT(!FoundBestGraph);
         return Result;
     }
