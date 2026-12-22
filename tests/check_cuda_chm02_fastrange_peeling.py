@@ -478,7 +478,7 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
          "PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED"),
         ("attempts", 0, 0, ["--MaxAttempts=4096"], 0x60040081,
          "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"),
-        ("tied", 22, 1, ["--AttemptsBeforeTableResize=4"], 0, "S_OK"),
+        ("tied", 22, 2, ["--AttemptsBeforeTableResize=4"], 0, "S_OK"),
     ):
         path.write_text("".join(f"{key << shift}\n" for key in range(1, 513)))
         out = root / f"pinned-{name}"
@@ -494,6 +494,7 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
         code = expected if sys.platform == "win32" else expected & 0xff
         row = read_single_csv_row(out)
         if (result.returncode != code or row["TableCreateResult"] != status or
+                int(row["NumberOfTableResizeEvents"]) != int(status == "S_OK") or
                 int(row["Attempts"]) != 4096):
             raise AssertionError(f"{cmd} returned {result.returncode:#x}: {row}")
 

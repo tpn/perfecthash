@@ -235,6 +235,12 @@
     return Array.from(new Set(items));
   }
 
+  function nativeCFiles(hashFunction) {
+    const table = `input64_Chm01_${hashFunction}_And`;
+    const directory = `out/${table}_Native64`;
+    return { table, directory, source: `${directory}/${table}_Unity.c` };
+  }
+
   function buildSnippets(opts) {
     const {
       algorithm,
@@ -276,8 +282,7 @@
       if (nativeC) cFlags.push("--MaxAttempts=4096");
     }
     if (nativeC) {
-      const table = `input64_Chm01_${hash_function}_And`;
-      const directory = `out/${table}_Native64`;
+      const { table, directory, source } = nativeCFiles(hash_function);
       const mode = fast_range ? "fast-range" : "bipartite";
       const option = fast_range ? "use_fast_range" : "use_bipartite_graph";
       const probe = checked ? "Lookup" : "Index";
@@ -292,7 +297,7 @@
           `cmake -S ${directory} -B build -DCMAKE_BUILD_TYPE=Release\n` +
           `cmake --build build --config Release --target Test_${table}`,
         c_cpp:
-          `${prefix}\n#include "${directory}/${table}_Unity.c"\n\n` +
+          `${prefix}\n#include "${source}"\n\n` +
           "uint32_t\nProbe(\n    uint64_t Key\n    )\n{\n" +
           `    return ${table}_${probe}(Key);\n}`,
         python_api:
@@ -973,7 +978,9 @@
         if (lifecycle === "offline-codegen") {
           runtimeId = "aot-compiled";
           cmakeProfile = "full";
-          primaryHeader = "PerfectHash/CompiledPerfectHash.h";
+          primaryHeader = offlineDense
+            ? nativeCFiles(hashFunction).source
+            : "PerfectHash/CompiledPerfectHash.h";
           docs.push("offline-codegen.html");
           examples.push(
             key_domain === "u128-wide"
@@ -1771,7 +1778,9 @@
         `Algorithm: ${latestRec.algorithm}`,
         `Hash: ${latestRec.hash_function}`,
         `Profile: ${latestRec.cmake_build_profile}${latestRec.use_cuda ? " + CUDA" : ""}`,
-        `Header: ${latestRec.primary_header}`,
+        latestRec.primary_header.endsWith(".c")
+          ? `Generated C: ${latestRec.primary_header}`
+          : `Header: ${latestRec.primary_header}`,
       ];
       if (latestRec.find_best_graph && latestRec.best_coverage_type) {
         badges.push(`Objective: ${latestRec.best_coverage_type}`);

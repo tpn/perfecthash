@@ -25,6 +25,13 @@ test("the advisor clears an oversized CHM request and recovers", async ({ page }
     const state = await page.evaluate(() => window.PerfectHashAdvisor.getState());
     expect(state.key_count).toBe(count);
     expect(state.recommendation !== null).toBe(valid);
+    if (valid) {
+      const rec = state.recommendation;
+      const table = `input64_Chm01_${rec.hash_function}_And`;
+      expect(rec.primary_header).toBe(`out/${table}_Native64/${table}_Unity.c`);
+      expect(rec.snippets.c_cpp).toContain(`#include "${rec.primary_header}"`);
+      await expect(page.locator("[data-rec-badges]")).toContainText(rec.primary_header);
+    }
     const json = await page.locator("#ph-advisor-output").textContent();
     expect(JSON.parse(json)).toEqual(state.recommendation);
     for (const panel of ["pipeline-wrap", "details-grid", "outputs"]) {

@@ -351,6 +351,12 @@ def _band_for_count(key_count: int) -> str:
     return "large"
 
 
+def _native_c_files(hash_function: str) -> tuple[str, str, str]:
+    table = f"input64_Chm01_{hash_function}_And"
+    directory = f"out/{table}_Native64"
+    return table, directory, f"{directory}/{table}_Unity.c"
+
+
 def advise_configuration(
     *,
     preset: str | None = None,
@@ -815,7 +821,10 @@ def advise_configuration(
             if lifecycle == "offline-codegen":
                 runtime_id = "aot-compiled"
                 cmake_profile = "full"
-                primary_header = "PerfectHash/CompiledPerfectHash.h"
+                if offline_dense:
+                    _, _, primary_header = _native_c_files(hash_function)
+                else:
+                    primary_header = "PerfectHash/CompiledPerfectHash.h"
                 docs.append("offline-codegen.html")
                 examples.append(
                     "examples/networking-ipv6-xdp"
@@ -1158,8 +1167,7 @@ def _build_snippets(
             # BestCoverageAttempts counts improvements. Scores can plateau.
             c_flags.append("--MaxAttempts=4096")
     if native_c:
-        table = f"input64_Chm01_{hash_function}_And"
-        directory = f"out/{table}_Native64"
+        table, directory, source = _native_c_files(hash_function)
         mode = "fast-range" if fast_range else "bipartite"
         option = "use_fast_range" if fast_range else "use_bipartite_graph"
         probe = "Lookup" if checked else "Index"
@@ -1188,7 +1196,7 @@ def _build_snippets(
                 f"cmake --build build --config Release --target Test_{table}"
             ),
             c_cpp=(
-                f'{prefix}\n#include "{directory}/{table}_Unity.c"\n\n'
+                f'{prefix}\n#include "{source}"\n\n'
                 "uint32_t\nProbe(\n    uint64_t Key\n    )\n{\n"
                 f"    return {table}_{probe}(Key);\n}}"
             ),
@@ -1545,6 +1553,9 @@ def _build_snippets(
 
 
 def format_recommendation_markdown(rec: AdvisorRecommendation) -> str:
+    file_label = (
+        "Generated C" if rec.primary_header.endswith(".c") else "Primary Header"
+    )
     mode_flag = (
         " (`--UseFastRange`)"
         if rec.fast_range
@@ -1588,7 +1599,7 @@ def format_recommendation_markdown(rec: AdvisorRecommendation) -> str:
                 f"`-DPERFECTHASH_BUILD_PROFILE={rec.cmake_build_profile}`"
                 f"{cuda_flag}"
             ),
-            f"- **Primary Header**: `{rec.primary_header}`",
+            f"- **{file_label}**: `{rec.primary_header}`",
             "",
             "## Why This Configuration",
         ]

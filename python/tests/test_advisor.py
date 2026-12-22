@@ -14,6 +14,7 @@ from perfecthash import (
     advise_configuration,
     load_advisor_catalog,
 )
+from perfecthash.advisor import format_recommendation_markdown
 from perfecthash.cli import app, main
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -158,7 +159,12 @@ def test_offline_native_u64(
     assert rec.snippets.python_cli.startswith("ph create ")
     assert "--key-size-bytes 8" in rec.snippets.python_cli
     assert "--disable-implicit-key-downsizing" in rec.snippets.python_cli
-    assert f"_Native64/input64_Chm01_{hash_name}_And_Unity.c" in rec.snippets.c_cpp
+    table = f"input64_Chm01_{hash_name}_And"
+    assert rec.primary_header == f"out/{table}_Native64/{table}_Unity.c"
+    assert f'#include "{rec.primary_header}"' in rec.snippets.c_cpp
+    assert f"**Generated C**: `{rec.primary_header}`" in format_recommendation_markdown(
+        rec
+    )
     assert f"_{probe}(Key)" in rec.snippets.c_cpp
     assert "run_create_command" in rec.snippets.python_api
 
