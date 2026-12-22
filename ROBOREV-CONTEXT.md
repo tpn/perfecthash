@@ -24,6 +24,22 @@ When reviewing a diff:
 - verify added source files are mirrored in the relevant CMake and Visual
   Studio project files when required.
 
+## Threat Model & Out-of-Scope Findings
+
+- **Trusted local filesystem and build environment**: CLI commands, offline
+  table/code generators, CMake configure and runtime-staging scripts, benchmark
+  drivers, Python helpers, and `examples/**` run under the invoking developer's
+  own account on trusted local inputs. Do **not** flag adversarial concurrent
+  filesystem mutation (mid-command symlink retargeting, inode recycling,
+  `renameat2` / `RENAME_EXCHANGE` rollback races, POSIX/macOS extended ACL or
+  xattr preservation, file leases, NTFS reparse/trailing-dot aliasing, or
+  Unicode NFD caseless path collisions).
+- **Proportionality over defensive bloat**: Prefer small, readable, idiomatic
+  code. Flag over-engineering when defensive wrappers or helper scripts grow
+  disproportionate to the feature, and rely on existing solver attempt/resize
+  bounds rather than requesting static algebraic unsolvability provers for
+  expert/debug flags such as `--Seeds`.
+
 ## Priority Review Areas
 
 - generated-file ordering and callback wiring invariants,
